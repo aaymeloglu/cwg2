@@ -12,7 +12,11 @@ engines share one math library:
   wrapper entries.
 - **drlform.c** (`00461ed0`+) — **DRL fire-power recompute** (`DRL_f_fire_power_*`),
   *not* "formations" as clusters.md guessed. Placed, not fully mapped.
-- **drllos.c** (`00433440`) line-of-sight — placed as a module-seed tag only.
+- **drllos.c** (`00433150`..`00434230`) line-of-sight — ~~placed as a
+  module-seed tag only~~ **fully pinned Stage 14 T1** (line builder
+  `004337d0`, walk `00433440`/`00433750`, wrappers `00433350`/`004333f0`,
+  attack-range mark `00433150`); see "Stage 14 T1 pins" at the end of this
+  file.
 - **terrmod.c** (`004b4f40`) — was a module-seed tag; named in Task 19 as
   `ui_TerrainModDlgApply` (the scenario editor's terrain-mod apply: writes
   `g_TerrainMods[gCurTerrMod]` from 5 edit controls and stamps the hex's
@@ -6168,3 +6172,229 @@ The implementation plan's close-out records the actual 1297/1297 and
 Stage 13 runs and unchanged grind streams. Whole-stage spec/quality audits,
 root play build and final PR/CI checks are still pending at this documentation
 checkpoint; these are T7 code results, not future audit results.
+
+## Stage 14 T1 pins — terrain LOS, Line of Fire, indirect fire (2026-09-30)
+
+Notes-only. Binary `gamefiles/WIN95/Cwg2.exe` sha256 `fefd2c9a…b161`;
+disassembly via capstone with the PE section map (`.rdata` VA `0x4ea000` →
+file `0xe8a00`). All raw windows: `/private/tmp/cwg2-stage14-t1-evidence/
+raw-pins.txt`; corpus checks `corpus-check.log`, `u2-vs-mask.log`,
+`scatter-n0.log`, `los-symmetry.log`, `callsite-census.log`. The binding
+code-level prescriptions live in the Stage 14 plan's "Verified prescriptions"
+section (P-1..P-17); this section is the evidence of record.
+
+### Rounding `00475250` (P-6)
+
+`fldz; fcomp [esp+4]; fnstsw; fld [esp+4]; test ah,0x41; jne +` — C0|C3
+are set when `0 < x` or `0 == x`, so `x >= 0` takes the `jne` to
+`fadd [4ea3f0]` (+0.5) and `x < 0` falls through to `fsub [4ea3f0]`; both tail
+into `__ftol` (`4df1c8`: `fnstcw; or ah,0x0c; fldcw; fistp qword; fldcw`
+= truncate toward zero). Round half away from zero. `4ea3f0` = 0.5
+(`000000000000e03f`); `4ea3f8` = 0.999999999 belongs to the sibling
+`00475280` (ceiling-ish), unused by LOS. `00433eb0(a, d, i, N)` and
+`00433ef0` both compute `a + round(i*d/N)` (`fild i; fimul d; fidiv N` or
+`__adj_fdiv`; `fstp qword` then `00475250`). For map-sized ints the
+quotient's distance from a half-integer is ≥ 1/(2N), far above double
+epsilon, so the exact integer `roundDivHalfAway` is equivalent.
+
+### Line builder `004337d0` (P-7)
+
+Entries are 0x14 bytes at `005f4f50`: `+0` col, `+4` row (filled by
+`00433e30` → `004341e0`), `+8` axial, `+0xc` spine, `+0x10` skipped; count
+`DAT_004f126c`. `00434190` axial = `(W-col)/2 + row` (W even) or
+`(W-col-1)/2 + row` (W odd), `W = g_MapInfo` (map columns); `004341e0` is
+its C-truncating inverse. `00434150(dc, da)` = `max(|dc|,|da|)` unless both
+strictly positive or both strictly negative, then `|dc+da|` (cube distance).
+
+1. Main entries `i = 1..N`: col `c0 + round(dc*i/N)`, axial
+   `a0 + round(da*i/N)`, spine 0 (`433877..4338df`).
+2. Extra entries only when `N % 2 != 1 && dc && da && dc+da`
+   (`4338e1..43390d`).
+3. Vertex directions `00434050`: `2dc+da == 0 || da == dc || dc+2da == 0`.
+   For odd `i` (`43393f..433aa8`): main entry `i-1` gets skipped=1; push
+   spine `(col idx |dc|<=|da| ? i-1 : i, axial idx i)`; then if
+   `|dc| < |da|` push spine `(i, i)` else push spine with col idx `i` and
+   axial `a0 + trunc(da*i/N)` (`433a79 idiv ebx`).
+4. Otherwise `g = 00433db0(dc, da)` (true gcd by downward search; 0 if
+   either is 0) and `00433f30(dc, da, g)` must be non-zero: it returns 0 when
+   `g < 1`; or `sign(da)==sign(dc)` and `((|dc|+|da|)/g)` is odd; or signs
+   differ, `|dc|` even, `(|da|/g)` odd and `|dc| < |da|` (`433fdc jle`); or
+   signs differ, `|da|` even, `(|dc|/g)` odd and `|da| < |dc|` (`434033
+   jge`). `004752b0` sign maps 0 to +1. Then `step = N/(2g)`; for
+   `k = 1..2g`, `i = k*step`, odd `k` only: main entry `i-1` skipped; push
+   `(col i, axial same-sign ? i-1 : i)`, then `(same-sign || |dc|<=|da|) ?
+   (col i-1, axial i) : (col i, axial i-1)` (`433c02 jge`), spine 0.
+
+Golden lines (hand-derived, emulator-confirmed, identical for W=10 and W=9
+because the two axial conventions differ by a constant):
+- 202→602: `(3,2,s0,skip)(4,2)(5,2,s0,skip)(6,2)(3,2,s1)(3,3,s1)(5,2,s1)(5,3,s1)`
+  (dc=4, da=-2, N=4, vertex `dc+2da==0`).
+- 201→205 (vertical, dc=0): `(2,2)(2,3)(2,4)(2,5)`, no extras.
+- 202→306 (crossing, dc=1, da=3, N=4, g=1, `00433f30`=1, step 2):
+  `(2,3)(3,5,skip)(3,5)(3,6)(3,4)(2,4)`. W=10: a0=6, a1=9; i=1 col
+  2+round(.25)=2, axial 6+round(.75)=7, row 7+(2-10)/2=3; i=2 col 3, axial
+  8, row 8+trunc(-7/2)=5; i=3 col 3 axial 8 → (3,5); i=4 (3,6). k=1, i=2:
+  entry 2 skipped; push (col idx 2 → 3, axial idx 1 → 7) = (3,4); push
+  (col idx 1 → 2, axial idx 2 → 8) = (2,4).
+
+**Reversal symmetry (corrects the spec's "not guaranteed symmetric").**
+An independent emulator (`tools/los_ref.py`) compared the non-skipped
+entry structure (singles + spine pairs, endpoints excluded) of A→B against
+B→A for every pair at distance ≤ 20 on 49×64, 90×86 and 25×20 maps
+(5,488,225 pairs): **0 differences**; no spine entry ever coincides with an
+endpoint (10×12 sweeps, W 9/10); 990,000 random elevation/blocking walks on
+a 10×10 map: walk(A,B) == walk(B,A) in every case. The `00433350` sort is
+therefore observationally neutral; ported for fidelity, its mutation is an
+equivalent mutant.
+
+### Walk `00433440` / `00433750` (P-7)
+
+`'c'` save flag early-out; distance `< 2` → visible. High/low endpoints by
+elevation (`hex+0x38` = `MapHex::elevGrid`), tie → the first argument is
+high. For each non-skipped entry with `d1 = dist(high, e) != 0` and
+`d2 = dist(low, e) != 0`: `B = elev(e) + (00414750(hex+0xc) ? 1 : 0)`.
+Non-spine: `H < B` blocks; `L < B` calls `00433750(H, B, L, d1, d2, N)`.
+Spine: the first of the pair is evaluated the same way; if it does not block
+the partner is skipped; if it blocks, the partner (asserted spine,
+`drllos.c` 0x9f) is evaluated without the d≠0 filter and blocks on its own.
+`00433750` (raw `433750..4337c8`): visible if `d1 == 0 || d2 == 0`; if
+`H == B`: block iff `(B-L)*d1 >= d2`; else block iff `(B-L)*d1 > (H-B)*d2`
+(`imul`; `cmp eax,ebx; jle` visible); sixth argument unused; `H == L`
+asserts `HH != LH`.
+
+### Block lookup `00414750` (P-9) — REPLACES the effective-mask key
+
+`00414750(mask)` bsearches `DAT_007d05c0` (stride 0x10, count
+`DAT_00636334`) and returns `row+0xc != 0`. `loader_ReadTransFx` strtok-
+parses columns 0..3 into `+0/+4/+8/+0xc`, so `+0xc` is TRANSFX col 3 "LOS
+Block?". The key passed by the walk is hex `+0xc` (raw `433595..4335a4`:
+`mov ecx,[ecx*8+0x63634c]`), i.e. `MapHex::u2` verbatim — NOT the port's
+`effectiveTerrFxMask`, which differs on 126,505 corpus hexes (orders.md
+"Headline 2" correction); for LOS the difference flips 30 hexes (`u2=33281`
+blocks; port mask 33280 has no row). Shipped TRANSFX: 309 keyed rows, 34
+with LOS 1, 0 blank cells (the 3 blank lines have no key and are skipped by
+`0 < atoi < 999999`); duplicate keys 137 and 1027 carry equal LOS values.
+
+### Wrappers (P-7)
+
+`00433350(unit, hex)`: `local_18 = unit.currentHex`; swap if `hex <
+currentHex` (`FUN_00484330`); `004333f0(lowCol, lowRow, highCol, highRow)`.
+`004333f0` builds the line in caller order (debug flag 1) then walks.
+
+### Attack-range mark `00433150` (P-13) — mark 2 IS distinct
+
+Clears `+0x90` (hex `unk_0x6c+0x24`) map-wide (`00433e80`), then for hexes
+within the weapon Range (UNITTYPE "Spot Range", `+0x54`, when Range < 2):
+`DAT_005f3df9 == 0` → 1; else `00433350(unit, hex)`; a 0 with weapon
+`+0x90 != 0` becomes 2. Readers: only `004b7a40` (plus the debug
+visualiser writes in `004161e0`/`004337d0`). On the artillery/naval branch
+(`LAB_004b7be7`) it draws `g_MoveRangeUnreachableTile` for mark 0, nothing
+for mark 1, and **a distinct overlay `DAT_005a8da0`** for mark 2 —
+registered by `render_LoadMapBits` (`00443dd0:232`) as MAPBITS.LBM rect
+(70, 420, 70, 60) (half-zoom `DAT_005acaf0` (35, 210, 35, 30)), the cell to
+the right of the shade tile (port `gridCell(sheet, 1, 7)`). Callers of
+`00433150`: `0x44ab0b`/`0x44ab79` (`input_SelectUnit`) and `0x4d1b58`
+(menu command).
+
+### Click path and `00490430` (P-2, P-10, P-14, P-15, P-5)
+
+Click precedence: orders.md "Stage 14 T1: empty-hex left-click precedence".
+`00490430` order (raw `4905db..490796`): codes 0xd, 10, 1, 0xb, 3, then
+`00464e50(attacker, target, attackerHex)` (code 2), then `00433350` with
+`DAT_005f3df9` (code 0xc). Only for 0 or 0xc and weapon `+0x90 != 0`: kind
+(`004752d0`) 0, or 2 with spotted `+0xf4 == 0` → modal
+`FUN_00483e50(0x77, 3, 4, "" (DAT_004ed22c), string 407 (DAT_005e1180 =
+slot 0x1b4))`, result `6 → 0`, else `10` (`sub eax,6; cmp eax,1; adc esi,-1;
+and esi,0xa`); kind 2 spotted → 0 (0xc cleared). Then unconditionally
+`DAT_004f9ef4 = 0`, `p = los ? WEAPON+0x94 : +0x98`, `rand() % 100 < p` →
+hit (`idiv 0x64; cmp edx,ebp; jge`); on a miss `*target = 00461ed0(...)`.
+Both draws happen before code 10 is returned. Only then, for code 0, the
+rear-attack modal loop and the shell animation, and at `LAB_00490bc9` the
+fish-in-barrel `0x69` modal when the **final** hex holds two units.
+
+`00464e50` (raw `464e50..464f6c`): threshold 1.2, 1.1 when Range > 1 or
+class 5 formation 0; `combat_DrlCalcAttackNumber(att, target, attHex, 4, 0)
+> threshold` (strict, `fcom; test ah,0x41; jne`) passes; else
+`combat_DrlSumTroopsInHex(target) == 0` FAILS (code 2, string 41). The
+attack number does not read the target's occupants (stat9, leader +0x70,
+terrain Morale for the attacker at the target hex, signed elevation delta
+for Range ≥ 2), so an empty hex passes or fails purely on that number.
+
+String 407 (RT_STRING block 26, lang 1033, 151 UTF-16 chars, LF only, 4th
+line leading space): "Our fusillade might spook a few birds,\nSir, but we
+might better save our shells\nfor an enemy as can shoot back!\n Are you sure
+you want to attack there?"; loaded by `0041a570:471` `FUN_0041cb10(0x197,
+0x1b4)` into `g_ResourceStringCache[0x1b4]` = `005e1180`.
+
+### Scatter `00461ed0` (P-3)
+
+Candidates: `004747e0(target, d)` for d = 0..5 (that function already
+returns -1 for a neighbour failing `00475620`: col ≤ W−2, row ≤ H−2, odd col
+⇒ row ≥ 1), distance from the attacker's current hex ≤ Range and ≠ that hex;
+result `cand[rand() % n]`. `n < 1` asserts (`drlform.c` 0x2c); release
+`util_AssertFail` → `00483a60` MessageBox (Abort/Retry/Ignore): Abort shuts
+down, Retry hits `int3`, Ignore returns and `rand() % 0` faults. Brute force
+over all 33 shipped map sizes, every on-map attacker/target pair with
+1 ≤ distance ≤ R for the shipped indirect ranges {5,6,8,10}: minimum
+candidate count 1, zero cases 0 — unreachable.
+
+### Resolution `0048e740` (P-4, P-11, P-12)
+
+- Forward multiplier LOS: raw `48eb74..48eb81` pushes `[0x519e70]`
+  (`g_ComboDefenderHex`, the final hex) then `[0x519e38]`
+  (`g_ComboAttackerUnit`): `00433350(attacker, finalHex)`. Table
+  (`48eb98..48ebed`): miss ×0.3 (`4ea4b0`); spotted & LOS ×1; spotted &
+  !LOS ×0.7 (`4ea4b8`); !spotted & !LOS ×0.4 (`4ea4c0`); !spotted & LOS
+  ×0.55 (`4ea4c8`); spotted = defender roster `+0xf4`. The second LOS call
+  (`48ef70`, `00433350(defender, g_ComboAttackerHex)`) is inside the
+  `DAT_004f9ee4` counter-battery block (#11), out of scope.
+- Zero defenders (`combat_DrlSetupCombatVariables` sets count = hex
+  occupancy and `g_ComboDefenderUnits[0] = -1`): attacker dug-in cleared
+  unless class 3/7/8/9/10 (:45-47); CR 1, `FUN_00490290(-1)` no-op, CR 2;
+  attacker fire power computed against slot -1 and unused;
+  `video_QueueCombatClip(attacker, attackerHex, 0)` (Attacker-fires) still
+  queued (:95) and played by `video_PlayQueuedClips`; every defender loop
+  skipped; `FUN_00466870/00466730(attacker, 4)` terrain damage; supply −1
+  if > 0; the attacker morale block is skipped (it needs a held ranged
+  defender); `FUN_0040c920(g_ComboDefenderHex)` (pattern.c fort/0x80000
+  overlay refresh) is called vacuously — no port counterpart;
+  `FUN_00462190` (Morale/VPs) and the after-combat report `FUN_0048f7a0`
+  are both gated on `g_ComboDefenderCount > 0` — **no report or
+  Morale/VPs modal**; attacker roster `+0xd4` counter +1 (cap 40) when
+  `DAT_004f9ef8 == 0`; `g_DefendingUnitNum` unchanged (guarded by
+  `g_ComboDefenderUnits != -1`). Fired/MP handling is in
+  `input_ApplyAttackCommand` (`0044d2b0`) after the wrapper, identical to a
+  populated attack. Before the wrapper, `00490430` played the shell
+  animation (unit sfx 3, shell sprite, 300 ms, impact tile, unit sfx 7).
+- Friendly fire `DAT_004f9ef8` (= first defender on the attacker's side,
+  :50-52) gates: `FUN_00467c80(attacker, defender, cas)` credit
+  (:170-172), the rout credit (:310-312), the rout/retreat attribution pair
+  (:364-366, :370-372), the attacker `+0xd4` counter (:482-484; cap 40 at
+  :487), adds an extra `FUN_00467c80(defender, 99999)` (:465-467), and the
+  end-of-attack `g_DefendingUnitNum` selection (:506-508); it is also
+  pushed as
+  `00462190`'s `param_1`. `FUN_00467c80` → `FUN_00467a60` is an org-blended
+  `historyStat` (`unk_0xd4+4`) writer that the port has never ported for any
+  attack (a fourth, previously unrecorded live writer — see the "DISCLOSED
+  GAP" list above); roster `+0xd4` is the unported OPEN shard of the
+  2026-07-11 dyntrace; the port has no persistent `g_DefendingUnitNum`.
+  Only `00462190`'s gate has a port counterpart (`comboMoraleAndVp`'s
+  `attackerDefenderSameSide`), already faithful.
+
+### AI path (P-5, P-8, P-16, P-17)
+
+See ai.md "Stage 14 T1: AI LOS sites". Summary: AI attacks call
+`input_HandleAttackClick` (`00416c10`) directly from
+`ai_DrlProcessOrderMessage` (`00476e60:277`) and only for a kind-2 hex, so
+`00490430` (0xc under the shared `DAT_005f3df9`, the roll and scatter)
+applies to AI ranged/indirect shots; `00477660` case 0x77 answers 6 without
+a draw but is unreachable under Full Visibility.
+
+### WEAPON column identity
+
+`loader_ReadWeaponTable` (`00406960`) case 0x11 → `+0x8c` (col 17 Range),
+0x12 → `+0x90` (Indirect?), 0x13 → `+0x94` (CanSee), 0x14 → `+0x98` (Can't
+See) — confirms `combat.cpp`'s `+0x90 == "Indirect?"` reading. Corpus: 20
+indirect rows (ids 300/301/314/350/351/352/451/470/471/472 and their
+700/800-series twins), all with non-blank cols 0..20; the 121 rows with a
+blank CanSee/Can't See are all non-indirect (strtok collapse is harmless).

@@ -2378,8 +2378,9 @@ for one step S→D:
 
 1. **Seed** = `state_BuildTerrainEffects(unit, D)` (00414c40): start from
    the default record `DAT_004edb10`, then for every id resolved from D's
-   own mask (`D+0xc`, the same bitmask the port's `effectiveTerrFxMask`
-   reproduces; `FUN_004147a0` tries the whole mask as a direct TRANSFX id
+   own mask (`D+0xc` = `MapHex::u2`, MHX field 2 loaded verbatim by
+   `00413d10` case 2; raw `00414cc6 mov eax,[edx+0xc]` → `call 004147a0`;
+   `FUN_004147a0` tries the whole mask as a direct TRANSFX id
    first, else decomposes per bit — exactly `terrFxIdsForMask`), fold the
    TERRFX row (id, class `UNITTYPE+0x2c`, formation `unit+0xb0`) via
    `FUN_004149e0`: **Move/Form/Attack/Flee/Prepared/Natural/O-*/H-* all
@@ -2418,6 +2419,22 @@ for one step S→D:
    (`terrainAllRowsNonZero`, `engine/src/rules/movement.h`/`.cpp`, gating
    `applyDigIn`/`applyRest` in `engine/src/rules/orders.cpp`). See
    Follow-up (a) below, now closed.
+   **CORRECTION (Stage 14 T1, 2026-09-30):** the earlier claim that `D+0xc`
+   is "the same bitmask the port's `effectiveTerrFxMask` reproduces" is
+   FALSE on the corpus. Over all 213 scenario `.MHX` files (615,462 hexes),
+   `u2 != effectiveTerrFxMask(hex)` on 126,505 hexes in 208 files, in exactly
+   two shapes: `u2=32769` (Grass|Tree, TRANSFX Index 0 → the original
+   decomposes to Grass + Tree) vs port mask `32768` (Tree, direct Index 4),
+   126,475 hexes; and `u2=33281` (Grass|Major Road|Tree) vs port `33280`
+   (no TRANSFX row), 30 hexes. The original therefore sums the Grass row
+   into every one of those tree hexes' seeds (e.g. class 1 formation 0 Move
+   3+3=6 vs the port's 3). This is a PRE-EXISTING port divergence in every
+   `terrainEffectSum` consumer (movement cost, terrain combat terms) and is
+   NOT changed by Stage 14 (owner decision pending; evidence
+   `/private/tmp/cwg2-stage14-t1-evidence/u2-vs-mask.log`). It does not
+   change any retreat-admission (Flee `[1,19]`) outcome on shipped data —
+   checked for every class/formation of both shapes. The Stage 14 LOS
+   block lookup keys `u2` directly (combat.md "Stage 14 T1 pins", P-9).
    Then the `.TMD` terrain-mod overlay (`FUN_00414bc0`) if `terrModIdx`
    is valid, then `Move = max(Move, 0)`. The `.TMD` overlay itself never
    touches Dig In?/Rest — Stage 10 Task 4's own column-to-field mapping
@@ -2425,9 +2442,18 @@ for one step S→D:
    not duplicated here.
 2. **Legality** `FUN_00415680(col,row, unit, fleeFlag, seed)`: the seed's
    Move (or Flee when fleeing) must be in **[1, 19]**, else blocked; then a
-   coast/water 7-digit-pattern rule (per-hex side record `unk_0x6c+0xc`,
-   digit-split by `FUN_00499de0`) that mainly gates naval classes 11/12
-   and returns 1 for ordinary land hexes. (Unported; note only.)
+   coast/water 7-digit-pattern rule (hex `+0x78` = `MapHex::u12`, MHX field
+   12, digit-split by `FUN_00499de0`).
+   ~~mainly gates naval classes 11/12 and returns 1 for ordinary land hexes.
+   (Unported; note only.)~~
+   **CORRECTED (Stage 14 T1, 2026-09-30, raw `415680..415953` read to the
+   function end):** the land ladder is NOT "returns 1": it REFUSES
+   water-coded land hexes (e.g. land, Flee 3: `u12=1111111` refuses,
+   `0011110` refuses via the 5/0 wrap pair, `1101010` refuses). The whole
+   routine is pinned in "Stage 14 T1: retreat-candidate admission
+   (`00415680`, flag 1)" below and is PORTED for the retreat search only
+   (Stage 14 T2 `retreatAdmits`); the ordinary-movement use (flag 0) stays
+   unported (spec boundary).
 3. **Road-following** (`FUN_00415200(D, S)` 00415200): find the direction
    `dir` ∈ 0..5 such that `neighbor(D, dir) == S` (`FUN_00474650`, the
    same 18-int parity table as `FUN_004747e0`). Split D's `.MHX` **field
@@ -2784,3 +2810,105 @@ the existing HandtoHand return has different timing. `00464330` pre-fire
 policy remains unported. See combat.md's Stage 12 matrix and Stage 13
 checkpoint, and the implementation plan's close-out for exact task hashes,
 61 mutation records, test counts and pending full-stage audits.
+
+## Stage 14 T1: retreat-candidate admission (`00415680`, flag 1) — PINNED, raw-verified
+
+Read to the function end from raw bytes (`415680..415953`; evidence
+`/private/tmp/cwg2-stage14-t1-evidence/raw-pins.txt` "Q1"), decompile
+`00415680_FUN_00415680.c` agrees. Signature `(col, row, unit*, fleeFlag,
+seed*)`; the live retreat search `0048a490 → 004dca30` passes `fleeFlag=1`
+and `seed=0` (`004dca30` last line), so the seed is always rebuilt by
+`state_BuildTerrainEffects(unit, hex)` (`00414c40`, `4156bd`).
+
+1. **Seed.** `00414c40` folds every TERRFX row resolved from hex `+0xc`
+   (`MapHex::u2`, see the Stage 14 correction in "Headline 2" step 1) for
+   the unit's class (`UNITTYPE+0x2c`) and formation (`unit+0xb0`), then —
+   only when `0 <= terrModIdx < 0x48` (`414da4..414dab`) — calls `00414bc0`
+   with the `.TMD` row pushed as five stack ints. Raw push order
+   (`414db4..414dd9`) puts col 0 at `[esp+0x6c]` and col 1 at `[esp+0x70]`
+   inside `00414bc0`, whose `_DAT_0050203c += in_stack_00000070` therefore
+   adds **TMD col 1 to Flee (+0x1c)** (and to Move +0x10) unconditionally.
+   An unresolved terrain triple asserts (`util_AssertFail` `newterr.c`
+   0x52a/0x52b: release MessageBox, Ignore continues on garbage) — port
+   bound: refuse.
+2. **Flee range** (`4156c5..4156e5`): `fleeFlag != 0` → read `+0x1c`; refuse
+   unless `1 <= Flee <= 19` (`jle`/`cmp 0x14; jl`); then `4156e3 test edx;
+   jne 4156fd` skips the Move (`+0x10`) read entirely.
+3. **Naval early admit** (`4156fd..41573d`): `UNITTYPE[unit+0x60]+0x2c ==
+   0xb` and hex `+0x78 == 0x10f447` (1111111) → return 1.
+4. **Coast code** (`41574a..415779`): `FUN_00499de0(local[7], 7, hex+0x78)`
+   writes `d[i] = (code / 10^(6-i)) % 10`, i.e. `d[0]` = the leading
+   (millions) digit = centre, `d[1..6]` = sides 0..5. Hex `+0x78` is MHX
+   **field 12** (`00413d10` case `0xc` stores `unk_0x6c+0xc`), port
+   `MapHex::u12`. Corpus: every digit of every `u12` over 615,462 hexes is
+   0 or 1 (`corpus-check.log`).
+5. **Counts** (`415780..41580c`): `water` = number of `d[1..6] == 1`;
+   `pair` set when some `k in 2..6` has `d[k] == d[k-1] == centre` for
+   centre 1 (`415788..4157a2`) or centre 0 (`4157a7..4157c0`) — the
+   `ecx > &d[1]` test excludes `k = 1`; then the 6/1 wrap
+   `d[6] == d[1] == centre` only if no pair yet (`4157d0..415807`).
+6. **Naval** = class `0xc` or `0xb` (`41581c..415830`). `mod` = `terrModIdx
+   != 99999 && g_TerrainMods[terrModIdx].col1 > 0` (`[idx*20 + 0x7d05d4]`,
+   `jle` = strictly positive) — **no bounds check** beyond `!= 99999`
+   (the seed's own `< 0x48` bound is separate). Port bound: an index
+   outside `map.terrainMods` is "no mod" (never reached on the corpus:
+   12,074 modded hexes, 0 out of table).
+7. **Naval ladder** (`415843..4158c6`): mod → 0; centre 0 && water <= 4 &&
+   !pair → 0; centre 1 && water >= 3 → 1; centre 1 && water >= 2 && !pair
+   → 1; water >= 4 → 1; else 0.
+8. **Land ladder** (`4158c7..415953`): mod → 1; centre 1 && water >= 2 &&
+   !pair → 0; centre 0 && water <= 3 → 1; centre 0 && water <= 4 && !pair
+   → 1; water <= 2 → 1; else 0.
+
+Literal vectors (land class 4, Flee 3, no mod unless stated): `u12` 0 admit
+(pair of zeros), 1111111 refuse, 0101011 admit (water 4, no pair), 0111100
+refuse (zero pair d5/d6), 0011110 refuse (wrap-only pair d6/d1), 1101010
+refuse (centre 1, water 3, no pair), 1000000 admit (water 0); 1111111 with
+TMD col1 +2 admit (mod, Flee 5). Naval class 11, Flee 3: 1111111 admit
+(early), 0 refuse (water 0 < 4).
+
+Corpus (`corpus-check.log`): every TERRFX row's Flee parses from header
+"Flee" (col 9; 480 data rows, 0 non-numeric); the rows where
+`(1<=Move<=19) != (1<=Flee<=19)` number exactly **60**, set-equal to
+`terrain-divergences.json`, classes {1,2,4,5,7,8,10}. `3VICKS2` unit 2012
+(hex 4411, formation 1): neighbours 4410/4511/4512/4412 all have
+`u12 = 0`, `terrModIdx = 99999`, Flee sums 3 (investigation
+`scenario.stdout`) → centre 0, water 0, pair → admitted by the full
+predicate.
+
+## Stage 14 T1: empty-hex left-click precedence (`004161e0` live branch) — PINNED
+
+Raw `416886..416c07` (decompile `004161e0:216-310`). `00475450` is NOT the
+dispatcher: it is drlsupp.c "check leader levels" (trace strings
+`004f0330`/`004f0310`): when the selected unit's leader block `+0x78 < 61`
+it asks modal `0x67` (Yes replaces the leader) and returns 0 on No. The
+port has no counterpart for any move order (pre-existing, unported, not
+added by Stage 14).
+
+`kind = FUN_004752d0(currentPlayer, -1, col, row)`: 0 empty, 1 own side,
+2 other side. `esi` (passed as `state_ValidateMoveOrder`'s `param_7`, the
+"sound/feedback" flag) starts 1 (`416891`) and is **cleared** at `416958`
+when the selected unit's `formation (+0xb0) == 1` AND either the hex is an
+unspotted kind-2 hex, or it is kind 0/1/spotted-2 with weapon `Indirect?
+(+0x90) != 0` (`416903..41693a`; kind 1 skips the clear).
+
+- kind 2 and spotted (`004b79b0`) → `input_HandleAttackClick` directly.
+- kind 1 → `FUN_0045cd40` stacking check, `00475450`, `state_ValidateMoveOrder`
+  (with `esi`) and the `'M'` command; never reaches an attack
+  (`416bac..416bb1`).
+- kind 0 (or unspotted 2) → `00475450`; if it returns non-zero,
+  `state_ValidateMoveOrder(sel, hex, 0, 0, 0, &out, esi)`; on success the
+  move is submitted and the click ends (`416b72 test ebx; jne`). On a
+  failed validation **or** a 0 from `00475450`, `LAB_00416b7a` calls
+  `input_HandleAttackClick(hex)` only when kind is an unspotted 2, or
+  weapon `+0x90 != 0`; otherwise it returns.
+
+`state_ValidateMoveOrder` plays No_sir (`audio_StartSample(4,1)`) on every
+failure only when `param_7 != 0`, and the no-path + `Range > 1` +
+formation-1 branch shows modal `0x66` instead — both suppressed here for a
+deployed indirect unit because `esi == 0`. Consequence: a deployed
+(formation 1) indirect battery clicking an empty hex gets a **silent** move
+attempt, then the indirect attack path; an undeployed indirect unit gets the
+normal No_sir rejection and then `00490430`, which returns code 10
+(`formation == 0 && UNITTYPE "Form Change" (+0x4c) != 0`, `00490430:50-53`)
+— silent (`00490330` case 10).

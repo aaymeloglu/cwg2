@@ -92,9 +92,9 @@ Grass: Move 5, Flee 0). Evidence: `/private/tmp/cwg2-hq-retreat-investigation/IN
 |---|---|---|
 | line builder | `004337d0`, `00434190`/`004341e0` | Axial interpolation: `N` = hex distance; for `i = 1..N`, column and axial coordinate each `round(start + delta·i/N)` independently, round half away from zero (recheck `475250` bytes); target included. Six vertex directions (`00434050`) add "spine" pairs (+0xc) that block only if **both** block. Vertex-crossing lines (gcd `00433db0` + `00433f30`) mark the original entry skipped (+0x10) and add two alternatives, **either** blocking. |
 | walk | `00433440` (+ `00433750`) | Distance < 2 → visible. Order endpoints high/low by elevation (`MapHex::elevGrid`, hex +0x30+8). Intervening height B = elevation + 1 if the hex blocks LOS. Block if `B > H`; if `L < B < H` block when `(B−L)·d1 > (H−B)·d2`; if `B == H` block when `(H−L)·d1 >= d2` (bytes `433770`). Flat ground: only blocking terrain blocks. |
-| block lookup | `00414750` | Exact-match lookup of the effective terrain mask (hex +0xc; port `effectiveTerrFxMask`) against TRANSFX column 0, returning column 3 "LOS Block?" (parse into `TransFxRow`, `terrfx.h` ~:241). Unmatched mask does not block. |
+| block lookup | `00414750` | Exact-match lookup of hex +0xc = `MapHex::u2` (MHX field 2, loaded verbatim) against TRANSFX column 0, returning column 3 "LOS Block?" (parse into `TransFxRow`, `terrfx.h` ~:241). Unmatched key does not block. *T1 correction (P-9): not `effectiveTerrFxMask`, which differs from `u2` on 126,505 corpus hexes.* |
 | unit wrapper | `00433350` | Sorts the two hex ids low-first, then hex-to-hex. |
-| hex wrapper | `004333f0` | Caller's argument order preserved (the line is not guaranteed symmetric under reversal at tie branches). |
+| hex wrapper | `004333f0` | Caller's argument order preserved. *T1 correction (P-7): the line and walk proved reversal-symmetric on every tested pair (5.5M pairs), so order and the unit wrapper's sort are faithful but unobservable.* |
 
 Dropped and documented: debug visualizer (`4f1260/64/68`, `004161e0`:171-198),
 the `DAT_005f3dfa == 'c'` early-out (only reachable from a hand-edited save),
@@ -111,7 +111,8 @@ elevation" text at `ai_planner.cpp` ~:699-735.
 - 0xc response: No_sir.wav (`audio_PlaySfx(4,1)`), no message (`00490330`
   default branch).
 - Attack-range shading (`00433150`): with Line of Fire on, a hex without LOS is
-  not attackable; an indirect weapon's no-LOS hex gets the distinct mark 2.
+  not attackable; an indirect weapon's no-LOS hex gets the distinct mark 2
+  (drawn by `004b7a40` with MAPBITS cell (70, 420); T1 P-13).
   With Line of Fire off, every in-range hex is marked.
 - Rules receive a `lineOfFire` flag; the shell passes `prefs.lineOfFire`
   (default on, matching new-game `004d03b0`:683-686). The original round-trips
@@ -127,7 +128,7 @@ elevation" text at `ai_planner.cpp` ~:699-735.
 |---|---|
 | `00437f10` fire-richness term (via `00436e90`) | replace the always-true stub at `ai_planner.cpp` ~:694-718 with `losHexToHex(candidateHex, enemyHex)` |
 | `00438030` ranged target list | its callers (the redirect tree, `ai_DrlFindBestReachableHex`) are unported (#17), so it has no live port counterpart (`findNearbyEnemyUnits` is `00437e60`); port it only if T1 finds a live consumer, otherwise document as unported |
-| `00475980` pre-check (from `ai_DrlExecuteOrder`:206, `00478310`:58) | port faithfully, including the quirk that `DAT_005f3168` is never written so LOS is measured from **roster unit 0's** hex; label it |
+| `00475980` pre-check (from `ai_DrlExecuteOrder`:206, `00478310`:58) | *T1 correction (P-17): dead in the original — both call sites sit in `ai_DrlExecuteOrder`'s action 6/7 branch, which the function's own entry test diverts to `ai_DrlRedirectOrder` first; not ported, documented (coordinator/owner acknowledgement requested).* |
 | `0043ae00` group-ordering count | port only if the port has a corresponding consumer; otherwise document as unported |
 
 Any AI behavior change is compared with before/after grinds. The previously

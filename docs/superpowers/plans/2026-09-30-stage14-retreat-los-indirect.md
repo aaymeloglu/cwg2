@@ -520,126 +520,503 @@ exports, corpus files, or evidence.
 
 ## Verified prescriptions — T1 binding amendment for T2–T7
 
-**Status at plan authoring: PROVISIONAL.** Each entry below is the plan
-author's reading of the decompilation (shards listed per entry). T1 replaces
-each "Status: provisional" line with `CONFIRMED (<evidence>)` or `REPLACED`
-plus the replacement prescription. T2–T7 implement only approved entries.
+**Status: T1 AMENDED 2026-09-30 (branch `stage14-t1`), pending independent
+spec-compliance then quality review.** Every entry is now `CONFIRMED` or
+`REPLACED`. Evidence of record: `re/notes/orders.md` "Stage 14 T1:
+retreat-candidate admission" and "…empty-hex left-click precedence",
+`re/notes/combat.md` "Stage 14 T1 pins", `re/notes/ai.md` "Stage 14 T1: AI
+LOS sites"; raw windows and corpus logs in
+`/private/tmp/cwg2-stage14-t1-evidence/` (`INDEX.md`, `raw-pins.txt`,
+`corpus-check.log`, `u2-vs-mask.log`, `scatter-n0.log`, `los-symmetry.log`,
+`callsite-census.log`, emulator `tools/los_ref.py`). Binary sha256
+`fefd2c9a…b161`. Where a REPLACED entry conflicts with task text in T2–T7,
+**this section wins** (the tasks already say "Any T1 REPLACED entry
+overrides the code above"); every replaced literal is given here so no
+implementer has to choose a constant, branch order or column.
 
-**P-1 `retreatAdmits` (00415680 flag 1; shards `00415680`, `004dca30`,
-`00499de0`, `00413d10:146-148`, raw `415680..4158e0`).** Status: provisional.
-Admit iff, in order: (a) the hex resolves and the summed Flee (all decomposed
-TERRFX rows for the unit's class/current formation, plus TMD col 1 when the
-hex's `terrModIdx` row exists) is resolved and in `[1,19]`; Move is never read;
-(b) if class == 11 and `u12 == 1111111` → admit; (c) split `u12` into seven
-digits `d[0]` (centre) and `d[1..6]` (sides 0..5); `water` = count of sides
-== 1; `pair` = some `k` in `2..6` with `d[k] == d[k-1] == centre` for centre ∈
-{0,1}, else the wrap `d[6] == d[1] == centre`; `mod` = `terrModIdx != 99999`
-and a valid `map.terrainMods[terrModIdx].raw[1] > 0` (port bound: an index
-outside `map.terrainMods` is "no mod"); (d) naval (class 11 or 12): `mod` →
-refuse; centre 0 && water<5 && !pair → refuse; centre 1 && water>2 → admit;
-centre 1 && water>1 && !pair → admit; otherwise admit iff water>3; (e) land:
-`mod` → admit; centre 1 && water>1 && !pair → refuse; centre 0 && water<4 →
-admit; centre 0 && water<5 && !pair → admit; otherwise admit iff water<3.
-An unresolved Flee triple refuses (port "never invent" bound for
-`00414c40`'s assert). Literal guard vectors (land, Flee 3): `u12` 0 admit;
-1111111 refuse; 101011 admit; 111100 refuse; 11110 refuse (wrap-only pair);
-1101010 refuse; 1000000 admit; 1111111 with TMD col1 +2 admit (Flee 5).
-Naval (class 11, Flee 3): 1111111 admit; 0 refuse.
+### Cross-cutting replacement X-1 (from P-9): the LOS API has no `TileInfoTable`
 
-**P-2 empty-hex click precedence (004161e0 :216-330).** Status: provisional.
-Human left-click on an empty hex: run the existing move order first; only if
-it does not move the unit (`OrderResult::ok == false`) and the selected unit's
-weapon `Indirect? != 0`, take the indirect attack path for that hex.
-`issueMoveOrder`'s existing rejection presentation (hint + No_sir) is kept
-as-is before the attack path (faithful iff `state_ValidateMoveOrder` plays
-No_sir on failure). Friendly-occupied hexes never reach an attack. The
-`00475450` leader-level modal is an unported pre-existing move gate (not added).
+The block lookup keys `MapHex::u2`, so every LOS-family function drops the
+`tileInfo` parameter, and every T3–T7 call site simply omits that argument:
 
-**P-3 scatter with no candidate (00461ed0).** Status: provisional. Unreachable
-for a legal Range≥2 shot; the port returns the aimed hex as the final hex and
-makes **no** scatter draw, documented as a bound (never `% 0`).
+```cpp
+bool losHexBlocks(const MapHex& hex, const TransFxTable& transFx);
+bool losHexToHex(int fromHexId, int toHexId, const ScenarioMap& map, const TransFxTable& transFx);
+bool losBetweenSorted(int hexA, int hexB, const ScenarioMap& map, const TransFxTable& transFx);
+bool losUnitToHex(const BattleState& state, int unitIdx, int targetHexId, const ScenarioMap& map,
+                  const TransFxTable& transFx);
+AttackRangeMark attackRangeMark(int fromHexId, int hexId, int weaponRange, bool weaponIndirect, bool lineOfFire,
+                                const ScenarioMap& map, const TransFxTable& transFx);
+IndirectShot rollIndirectShot(const BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons,
+                              const ScenarioMap& map, const TransFxTable& transFx, Rng& rng);
+```
 
-**P-4 empty final hex (0048e740 with zero defenders).** Status: provisional.
-`resolveAttack` returns `ok=true`, `defenderIdx=-1`, no defender loop, no
-return fire, no morale checks; attacker effects: the existing class-gated
-dug-in clear, the existing per-attack supply −1, attacker O-/H-Attack terrain
-damage (`applyTerrainStatDamage` with the attacker role, the same call the
-populated path makes), `fired = true`, `movedThisHalf = true`, final MP 0 and
-undo cleared exactly like a populated attack. Presentation: `finalizeAttack`
-plays kAttack then kArtyShellImpact as today; `presentAttackResult` logs the
-ATK line and opens **no** casualty-table modal when `defenderIdx < 0`.
+**Fixture rule (T3, T4, T5, T6, T7):** a blocking hex in an LOS fixture is
+made by setting `.u2 = 32768` (the TRANSFX "Tree" key, LOS 1), never by
+`tileId = 2`; the fixture TILEINFO "Tree" row is then unused and is dropped.
+Concretely: T3 `hexRef(...).tileId = 2` → `.u2 = 32768` (all five uses);
+T4 `f.map.hexes[size_t(4 * 10 + 2)].tileId = 2`, `set.map.hexes[size_t(5 *
+30 + 7)].tileId = 2` and `rulesMap.hexes[size_t(1 * 10 + 4)].tileId = 2` →
+`.u2 = 32768`; T5's tree hexes likewise; T6 `fx()`'s
+`f.map.hexes[...].tileId = 2` → `.u2 = 32768`; T4/T7's shell
+`installTrees` keeps writing `kTransFxTextWithTree` and sets the hex's `u2`
+through the model's map (`set.map.hexes[...].u2 = 32768`) — the TILEINFO
+override is no longer needed.
 
-**P-5 AI path.** Status: provisional. The AI executes attacks through the same
-click path (`004816f0` synthesized input), so: the AI is subject to Line of
-Fire `0xc` under the shared preference; AI indirect attacks perform the same
-roll/scatter draws; `00477660` case `0x77` auto-answers Yes (6) with no draw.
-Port: AI attacks keep using `BattleScreenInput` (`devIssueAttack`), which
-passes `lineOfFireForRules()` and runs the indirect roll; AI-controlled sides
-skip the modal as Yes.
+### P-1 `retreatAdmits` — CONFIRMED
 
-**P-6 rounding.** Status: provisional (plan author read `475250..475272`:
-±0.5 from `4ea3f0` then `__ftol`). Port: `roundDivHalfAway(num, den)` for
-`den > 0`: `num >= 0 ? (2*num + den) / (2*den) : -((2*-num + den) / (2*den))`.
+Raw `415680..415953` read to the function end (orders.md Stage 14 T1 pin):
+Flee `+0x1c` read only when the flag ≠ 0 (`4156cd`), `1..19` (`4156d0..d7`),
+Move skipped (`4156e5`); seed from `00414c40`, whose `00414bc0` push order
+(`414db4..414dd9`) adds TMD **col 1** to Flee (`0050203c`) and Move, only for
+`0 <= terrModIdx < 0x48`; naval early admit `415712..41573d` (class `0xb`,
+hex `+0x78 == 0x10f447`); hex `+0x78` = MHX field 12 (`00413d10` case
+`0xc`) = `MapHex::u12`; `00499de0` digit order leading-first; water/pair
+loop `415780..4157ce` (pair only `k >= 2`), wrap `4157d0..41580c`; naval
+classes `0xb`/`0xc`; mod = `[idx*20 + 0x7d05d4] > 0` guarded only by
+`!= 99999`; both ladders exactly as the provisional text. All ten literal
+guard vectors re-derived by hand (orders.md). Port bounds as written: index
+outside `map.terrainMods` → no mod (corpus: 12,074 modded hexes, 0 out of
+table); unresolved Flee triple → refuse (`00414c40` asserts). Corpus: Flee
+parses from header "Flee" (col 9) on all 480 data rows; 60 Move/Flee
+admission-divergent rows, set-equal to `terrain-divergences.json`;
+`3VICKS2` 4410/4511/4512/4412: `u12 = 0` (centre 0, water 0, pair),
+`terrModIdx = 99999`, Flee 3 → admitted. T2's code and tests stand as
+written. One added obligation: T2's `retreatAdmits` comment must disclose
+that the seed decomposes the port's `effectiveTerrFxMask` while the original
+decomposes `MapHex::u2` (orders.md Stage 14 correction); the difference
+changes no Flee `[1,19]` outcome on shipped data (`u2-vs-mask.log`), so no
+code change.
 
-**P-7 line builder (004337d0 family).** Status: provisional; the code in T3 is
-the reading. Golden case (W=10 and W=9): from 202 to 602 the entries are
-`(3,2,spine0,skipped)`, `(4,2,0,0)`, `(5,2,0,skipped)`, `(6,2,0,0)`,
-`(3,2,spine1,0)`, `(3,3,spine1,0)`, `(5,2,spine1,0)`, `(5,3,spine1,0)`.
-T1 adds the vertical, crossing and asymmetric golden sets.
+### P-2 empty-hex click precedence — REPLACED
 
-**P-8 AI counterparts.** Status: provisional. `00438030` has no port
-counterpart (its callers, the redirect tree, are unported); `0043ae00` has no
-consumer. Both are documented as unported in `ai_planner.h` beside
-`findNearbyEnemyUnits`; no new gatherer is added (S7-22).
+`004161e0` (raw `416886..416c07`) clears `state_ValidateMoveOrder`'s
+feedback flag (`esi`, its `param_7`) when the selected unit's
+`formation == 1` and its weapon `Indirect? != 0` (`416903..416958`), so a
+**deployed** indirect battery's failed move is silent (no No_sir, no `0x66`
+deploy modal) before the attack path; an undeployed indirect unit keeps the
+normal No_sir rejection, and `00490430` then returns code 10 (`formation 0
+&& UNITTYPE "Form Change" != 0`), which `00490330` handles silently.
+`00475450` is the unported leader-level gate (orders.md), not added.
+Friendly-occupied hexes never reach the attack path (unchanged).
 
-**P-9 block lookup key.** Status: provisional. `u2 == effectiveTerrFxMask` on
-the corpus, so the LOS block lookup uses `effectiveTerrFxMask` (the port's
-single mask owner); exact-match `TransFxTable::find`; unmatched → no block;
-blank "LOS Block?" → 0.
+`battle_screen_input.h`: `OrderResult issueMoveOrder(int toHexId, bool
+silentRejection = false);` — in `issueMoveOrder`, the `!result.ok` branch
+calls `rejectHint(...)` only when `!silentRejection`. T7 replaces the
+`handleMapLeftClick` empty-hex tail with:
 
-**P-10 `00464e50` for an empty hex.** Status: scope ruled by Andy; value
-provisional. The gate applies only to indirect empty-hex targets
-(`indirectTargetEligibility`'s empty branch). Provisional value: an empty
-aimed hex passes. If T1 shows it fails, the empty branch returns code 2 with
-string 41 ("This unit is so beat up, they wouldn't attack a chicken coop.")
-exactly as `00490430:65-68` does, and T1 supplies the literal fixture. No
-code-2 gate is added for occupied or non-indirect ranged targets (T8 issue).
+```cpp
+    const BattleUnit* sel =
+        model_.selectedUnit ? &model_.state.units[size_t(*model_.selectedUnit)] : nullptr;
+    const bool indirect = sel && weaponIsIndirect(*sel, weapons_);
+    // 004161e0:416903-416958: a deployed indirect unit validates the move with the
+    // feedback flag cleared (no No_sir / 0x66 modal), then falls through to the attack.
+    const OrderResult moved = issueMoveOrder(hexId, /*silentRejection=*/indirect && sel->formation == 1);
+    if (moved.ok || !indirect) return std::nullopt;
+    // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
+    if (sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
+    return issueIndirectFireOrder(hexId);
+```
 
-**P-11 forward multiplier LOS.** Status: provisional. Forward multiplier LOS
-is `losUnitToHex(attacker, finalHex)`. Counter-fire multipliers (:245-260) are
-out of scope (#11 counter-battery block, spec boundary); the existing
-forward/return rounds are unchanged and no return-fire context gets a
-multiplier.
+(`unitCanChangeFormation` is `rules/orders.h:110`.) Added T7 tests: (a) the
+"moves first, then asks" case additionally asserts the HUD hint is unchanged
+from its pre-click value (no "No, sir" hint for the deployed gun); (b) an
+undeployed (`formation = 0`, `mp = 0` so the move cannot succeed) 506 gun
+clicking empty 508 opens no modal, issues no attack and consumes no RNG
+draw (the No_sir move rejection is expected). Mutations: `silentRejection`
+forced false → (a); code-10 guard removed → (b) (the empty-hex branch's
+`attackGates` unlimber rejection would then surface).
 
-**P-12 friendly fire.** Status: provisional. `friendlyFire` = final hex's
-first live occupant is on the attacker's side. Casualties, morale checks and
-retreats apply to the friendly unit as to any defender; T1 lists the exact
-port sites (if any) to skip; with none found, `AttackResult::friendlyFire` is
-the only new observable and the suppressed original sites are documented.
+### P-3 scatter with no candidate — CONFIRMED
 
-**P-13 mark 2.** Status: provisional. Only `004b7a40` reads `+0x24`, as
-`== 0`; marks 1 and 2 both un-shade. Port keeps the mark at the rules level
-(`attackRangeMark`), used by `attackEligibilityFrom`'s code 0xc gate; the
-renderer API is unchanged. The port's deliberate divergence (un-shading only
-`planAttack` targets, `orders.md` "PORT DIVERGENCE (Stage 6 playtest bug 10)")
-is retained; adopting the original's full firing-fan un-shade is out of scope.
+`00461ed0` asserts `num_hexes>0` (`drlform.c` 0x2c); release
+`util_AssertFail` → `00483a60` Abort/Retry/Ignore MessageBox; Ignore returns
+into `rand() % 0` (divide fault). Unreachable: brute force over all 33
+shipped map sizes, every on-map attacker/target pair with 1 ≤ distance ≤ R,
+R ∈ {5, 6, 8, 10} (all shipped indirect ranges): minimum candidate count 1,
+zero cases 0 (`scatter-n0.log`). The port bound (aimed hex stands, no draw)
+stays; T6's `scatter draw on n==0` mutation is a recorded exemption (no
+reachable corpus input). All five T6 scatter literals re-checked against
+`004747e0`/`00475620` and confirmed: `{204,305,306,206,106,105}`,
+`{204,305,105}`, `{305,306,206,106,105}`, `{804,806,706,705}`,
+`{400,401,302,201}`.
 
-**P-14 roll before fish-in-barrel.** Status: provisional. For indirect
-weapons, the roll/scatter happens first; `stackChoiceRequired` is evaluated
-on the **final** hex; a human answer replays with the same shot (no re-roll).
+### P-4 empty final hex — REPLACED (presentation half)
 
-**P-15 string 407.** Status: provisional. Text (four lines, fourth with a
-leading space): `"Our fusillade might spook a few birds,\nSir, but we might better save our shells\nfor an enemy as can shoot back!\n Are you sure you want to attack there?"`.
+Rules half CONFIRMED (`0048e740` with `g_ComboDefenderCount == 0`,
+`combat_DrlSetupCombatVariables` sets `g_ComboDefenderUnits[0] = -1`):
+`ok = true`, `defenderIdx = -1`, no defender loop, no return fire, no morale
+checks; the existing class-gated dug-in clear (classes 3/7/8/9/10 keep),
+`applyTerrainStatDamage` attacker role, supply −1 when > 0, `fired`,
+`movedThisHalf`, MP 0 and undo cleared exactly as a populated attack
+(`0044d2b0` after the wrapper). `g_DefendingUnitNum` is unchanged; the
+attacker `+0xd4` counter (+1, cap 40) and the vacuous `FUN_0040c920`
+pattern refresh have no port counterpart (not added).
 
-**P-16 elevation term.** Status: ruled by Andy (document-only). The constant
-keeps value 0, renamed `kElevationTermUnported`, with a comment naming it as
-`MapHex::elevGrid` (mhx.md field 6) read by `00436e90`, not LOS; no scoring
-change; T8 files the issue.
+Presentation REPLACED: the original still queues and plays the
+**Attacker-fires clip** (`video_QueueCombatClip(attacker, attackerHex, 0)`,
+`0048e740:95`, unconditional) and shows **no** Morale/VPs or after-combat
+report modal (`00462190` and `0048f7a0` both require
+`g_ComboDefenderCount > 0`). T7 therefore also edits
+`engine/src/rules/presentation.{h,cpp}`: `CombatPresentationInput` gains
+`bool hasDefender = true;  // false: 0048e740 with zero defenders`;
+`buildCombatPresentation` begins:
 
-**P-17 `00475980`.** Status: provisional. Before `devIssueAttack` for a
-Range≥2 attacker, `AiTurnDriver::dispatchMoveOrAttack` calls
-`aiRangedOrderPrecheck`; false skips the direct attack and continues with the
-existing `tryAdjacentAttack` → `tryRelocate` → dig-in chain.
+```cpp
+    if (!input.hasDefender) {  // 0048e740:95 only; 00462190/0048f7a0 need a defender
+        std::vector<PresentationStep> steps;
+        if (input.enabled)
+            tryAddClip(steps, video, variantRng, input.attackerSide, input.attackerUnitType,
+                       VideoAction::kAttackerFires, input.attackerHexTerrain);
+        return steps;
+    }
+```
+
+`buildCombatPresentationInput` sets `hasDefender = result.defenderIdx >= 0`;
+`presentAttackResult` for `result.ok && result.defenderIdx < 0` logs the
+ATK line, plays the returned steps (no casualty table, no Morale/VPs modal)
+and opens nothing else. `finalizeAttack`'s kAttack + kArtyShellImpact
+sounds (the `00490430` shell animation, unit sfx 3 then 7) are unchanged.
+Literal test (`presentation_test.cpp` or the T7 screen test): with
+`hasDefender = false, enabled = true` and a VIDEO table holding the
+attacker's Attacker-fires row, the steps are exactly one clip step for
+`VideoAction::kAttackerFires`; with `enabled = false`, the steps are empty
+(no `kModal`). Mutation: `hasDefender ignored` → the default-Union defender
+counter-fire clip and the trailing `kModal` appear.
+
+### P-5 AI path — CONFIRMED (citation corrected)
+
+AI attacks do not synthesize input through `004816f0` (that function only
+ORs an order flag into roster `+0xd4+0x18`): `ai_DrlProcessOrderMessage`
+(`00476e60:277`) calls `input_HandleAttackClick` (`00416c10`) directly, and
+only for a kind-2 (other-side occupied) hex. `00416c10` sends every Range ≥ 2
+weapon through `00490430`, so: 0xc applies to the AI under the shared
+`DAT_005f3df9`; AI indirect shots roll and scatter (the only setter of
+`DAT_004f9ef4` is `00490430`; it travels in the `'A'` command); `00477660`
+case 0x77 answers 6 with no draw, but the AI never aims at an empty hex
+under Full Visibility, so the auto-Yes branch is reachable only through the
+`devIssueAttack` seam. T4/T7 prescriptions stand (AI uses
+`lineOfFireForRules()`; the auto-Yes branch is kept as the faithful 0x77
+answer and its T7 seam test stays).
+
+### P-6 rounding — CONFIRMED
+
+Raw `475250..475272`: `fldz; fcomp [esp+4]` → `x >= 0` adds `4ea3f0` (0.5,
+`000000000000e03f`), `x < 0` subtracts it, then `__ftol` (`4df1c8`: `or ah,
+0x0c` = round-toward-zero control word, `fistp`). `00433eb0`/`00433ef0`
+= `a + round(i*d/N)` in x87 extended (stored to a double before rounding);
+for map-sized ints the quotient is ≥ 1/(2N) from any half-integer, so
+`roundDivHalfAway(num, den)` as written is exact.
+
+### P-7 line builder — CONFIRMED, with the asymmetric-pair request REPLACED
+
+Raw `004337d0..00433dad`, `00433f30`, `00433db0`, `00434050/4150/4190/41e0`
+match T3's `buildLosLine`, `crossesVertices`, `gcdLike`,
+`vertexDirection`, `axialOf`, `rowOf`, `axialDistance` line for line
+(combat.md "Stage 14 T1 pins"); the walk and `proportionalVisible` match
+`00433440`/`00433750` (raw `433750..4337c8`). The 202→602 and 201→205
+goldens are confirmed (W=10 and W=9). Add to T3's `los_test.cpp`:
+
+```cpp
+TEST_CASE("Line builder: crossing branch 202->306 (dc=1, da=3, N=4, g=1)", "[stage14][los]") {
+    const std::vector<LosLineEntry> expected = {
+        {2, 3, false, false}, {3, 5, false, true}, {3, 5, false, false}, {3, 6, false, false},
+        {3, 4, false, false}, {2, 4, false, false}};
+    for (int width : {10, 9}) {
+        INFO("map width=" << width);
+        CHECK(buildLosLine(202, 306, width) == expected);
+    }
+}
+```
+
+(W=10: a0 = 6, a1 = 9; i=1 → col 2+round(.25)=2, axial 6+round(.75)=7,
+row 7+trunc(-8/2)=3; i=2 → col 3, axial 8, row 8+trunc(-7/2)=5; i=3 → (3,5);
+i=4 → (3,6); `00433f30(1,3,1)` same sign, (1+3)/1 even → 1; step 2, k=1,
+i=2: entry 2 skipped, push (col idx 2 → 3, axial idx 1 → 7) = (3,4), push
+(col idx 1 → 2, axial idx 2 → 8) = (2,4).) Mutation killed: crossing-branch
+`sameSign` inverted (→ different alternatives).
+
+**REPLACED: no forward/reverse pair with different intermediate sets
+exists.** Exhaustive comparison of the non-skipped entry structure (singles
+plus spine pairs, endpoints excluded) for every pair at distance ≤ 20 on
+49×64, 90×86 and 25×20 maps (5,488,225 pairs) found 0 differences, no spine
+entry ever coincides with an endpoint, and 990,000 random elevation/blocking
+walks gave walk(A,B) == walk(B,A) every time (`los-symmetry.log`). Hence:
+T3 keeps `losBetweenSorted` (faithful to `00433350`) and the "Unit wrapper"
+test's equality check, deletes the "T1 (P-7) adds the literal asymmetric
+pair" comment, and records `sort removed from losBetweenSorted` as an
+**equivalent mutant** citing this entry; T5's `hex wrapper order swapped`
+mutation is likewise a recorded equivalent mutant. T3 also adds the X-1
+test that the key is `u2` (see P-9).
+
+### P-8 AI counterparts — CONFIRMED
+
+`00438030` has nine direct call sites, all in the unported `ai_DrlRedirect*`
+tree and `0043b910`; `findNearbyEnemyUnits` is `00437e60`. `0043ae00`'s sole
+caller `004a7460` (from `004a6f20`) sorts an AI group's member list by
+distance to the group destination with LOS-capable ranged units first; the
+port's `formGroups` keeps roster order and has no member sort. No live
+consumer for either; T5's `ai_planner.h` comment stands (amended per P-17).
+No stop-and-ask.
+
+### P-9 block lookup key — REPLACED
+
+`00414750` bsearches TRANSFX (stride 0x10, `+0xc` = col 3 "LOS Block?",
+strtok-parsed cols 0..3) by hex `+0xc` (raw `433595..4335a4`), which
+`00413d10` case 2 loads verbatim from MHX field 2 = `MapHex::u2`. Corpus:
+`u2 != effectiveTerrFxMask` on **126,505 of 615,462** hexes (208 of 213
+files): `u2 = 32769` vs port 32768 (126,475 hexes, same LOS value 1) and
+`u2 = 33281` (blocks) vs port 33280 (no TRANSFX row → would not block, 30
+hexes). TRANSFX: 309 keyed rows, 34 with LOS 1, 0 blank cells (the three
+blank lines carry no key); duplicate keys 137/1027 agree. T3 implements:
+
+```cpp
+// 00414750(hex+0xc): exact TRANSFX match of MapHex::u2 (MHX field 2, verbatim) --
+// NOT effectiveTerrFxMask, which drops the Grass bit on tree hexes (P-9). Unmatched never blocks.
+bool losHexBlocks(const MapHex& hex, const TransFxTable& transFx) {
+    const TransFxRow* row = transFx.find(uint32_t(hex.u2));
+    return row && row->losBlock;
+}
+```
+
+T3's "Unmatched effective mask does not block" test becomes:
+
+```cpp
+TEST_CASE("LOS keys MapHex::u2 (MHX field 2), not the tile-derived mask", "[stage14][los]") {
+    auto f = losFixture(10, 10);
+    hexRef(f.map, 402).u2 = 32769;  // Grass|Tree: absent from this fixture's TRANSFX
+    CHECK(sees(f, 202, 602));
+    auto g = losFixture(10, 10);
+    hexRef(g.map, 402).tileId = 2;  // tile-derived mask would be 32768 (blocking) ...
+    hexRef(g.map, 402).u2 = 1;      // ... but the original reads u2 = Grass
+    CHECK(sees(g, 202, 602));
+    hexRef(g.map, 402).u2 = 32768;
+    CHECK_FALSE(sees(g, 202, 602));
+}
+```
+
+(the second block keeps the fixture's TILEINFO Tree row for this one test).
+Mutation: `key by effectiveTerrFxMask` → second block. The corpus "34" and
+32768/1 assertions stand.
+
+### P-10 `00464e50` for an empty hex — REPLACED
+
+`00464e50` (raw `464e50..464f6c`) passes iff `combat_DrlCalcAttackNumber(
+att, target, attHex, 4, 0) > threshold` (strict: `fcom; test ah,0x41;
+jne` fail); threshold 1.2, **1.1** when Range > 1 (`0x3ff199999999999a`) or
+class 5 formation 0. On failure `combat_DrlSumTroopsInHex(target) == 0`
+returns 0 → `00490430` code 2 → string 41. The attack number ignores the
+hex's occupants, so an empty aimed hex passes or fails **on the number**,
+not unconditionally. Scope unchanged (Andy): only the indirect empty-hex
+branch applies it.
+
+T6 adds to `combat.h` (beside `calcAttackNumber`, whose signature is NOT
+changed — S11-1 not triggered):
+
+```cpp
+// 00464e50's own read: combat_DrlCalcAttackNumber(unit, targetHex, unit's hex, 4, 0) --
+// the same formula as calcAttackNumber, keyed by a HEX (no opponent unit needed).
+double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
+                             const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                             const TileInfoTable& tileInfo, const ScenarioMap& map);
+```
+
+implemented by moving `calcAttackNumber`'s body into a file-local
+`attackNumberCore(state, unitIdx, targetHexId, …, indirectFire,
+rallyRollBonus, ownHexOverride)`; `calcAttackNumber` forwards
+`state.units[opponentIdx].hexId` and `calcAttackNumberAtHex` forwards
+`(targetHexId, false, 0, -1)` — byte-identical results for every existing
+caller. `indirectTargetEligibility`'s empty branch replaces its final
+`return {true, ""};` with:
+
+```cpp
+    // 00490430:64-68 -> 00464e50 (P-10; owner ruling: indirect empty-hex targets only).
+    // Range > 1 -> threshold 1.1; an empty hex has no troops, so failing the number is code 2.
+    constexpr double kRangedAttackNumberFloor = 1.1;  // 0x3ff199999999999a
+    if (!(calcAttackNumberAtHex(state, attackerIdx, aimedHexId, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                map) > kRangedAttackNumberFloor))
+        return {false, "This unit is so beat up, they wouldn't attack a chicken coop."};  // string 41
+    return {true, ""};
+```
+
+and the same branch's reach failure becomes `return {false, "",
+/*beepOnly=*/true};` (code 0xb → `00490330` default: No_sir only, no
+message). T6 test vectors (T6 `fx()`, gun on flat ground, no leader; the
+fixture's terrain Morale term for the gun at the target must be 0 — true
+for `fx()`: unit type idx 4 is class 7 and `makeUniformTerrFx()` has class-1
+rows only, so the term is unresolved → 0; assert the number first with
+`Catch::Approx` (`<catch2/catch_approx.hpp>`) so a non-zero term fails as a
+precondition):
+`gun.stat9 = 69` → `calcAttackNumberAtHex == Approx(1.104)` and empty 205
+is eligible; `gun.stat9 = 68` → `Approx(1.088)`, `ok == false`,
+`reason == "This unit is so beat up, they wouldn't attack a chicken coop."`;
+`gun.stat9 = 68` against an **enemy-occupied** 205 → still eligible (gate
+not applied, owner ruling); `gun.stat9 = 74` (1.184) → eligible (kills a
+1.2 threshold mutant); empty 208 (distance 6 > Range 5) → `ok == false`,
+`beepOnly`, empty reason. Mutations: gate dropped → stat9 68 empty case;
+threshold 1.2 → stat9 74 case; gate applied to occupied targets → occupied
+case; `>=` for `>` → recorded equivalent (no integer stat9 reaches exactly
+1.1 with a zero Morale term).
+
+### P-11 forward multiplier LOS — CONFIRMED
+
+Raw `48eb74..48eb81`: `push [0x519e70]` (`g_ComboDefenderHex`, the final hex
+copied from `g_HexBeingAttacked`), `push [0x519e38]` (`g_ComboAttackerUnit`),
+`call 00433350` → `losUnitToHex(attacker, finalHex)`; table
+`48eb98..48ebed` and constants `4ea4b0/b8/c0/c8` = 0.3/0.7/0.4/0.55
+re-derived. The only other LOS call (`48ef70`, defender → attacker hex) is in
+the `DAT_004f9ee4` counter-battery block (#11): out of scope; the
+return-fire context gets no multiplier.
+
+### P-12 friendly fire — CONFIRMED
+
+`DAT_004f9ef8` (= `g_ComboDefenderUnits[0].side == attacker side`,
+`0048e740:50-52`) gates `FUN_00467c80` credit (:170-172), rout credit
+(:310-312), rout/retreat attribution (:364-366, :370-372), the attacker
+`+0xd4` counter (:482-484), an extra defender `FUN_00467c80` (:465-467) and
+the `g_DefendingUnitNum` selection (:506-508). **No port counterpart exists
+for any of them** (`00467c80` → `00467a60` org-blended `historyStat` writer
+is unported for every attack; roster `+0xd4` is unported; the port has no
+persistent designated target), so nothing is skipped. The one ported
+consumer is `00462190`'s `param_1`: `comboMoraleAndVp(…,
+attackerDefenderSameSide)` already receives `attacker.side ==
+primaryDefender.side`, which becomes **true** on friendly fire —
+suppressing the attacker pool/VP write unless the attacker delta is
+negative. T6's friendly-fire test adds (replacing the "T1 (P-12) adds one
+literal assertion" comment): capture `const int poolBefore =
+f.state.moralePool[0];` before resolving, then `CHECK(r.friendlyFire);
+CHECK(f.state.moralePool[0] - poolBefore == r.defenderMoraleChange +
+std::min(r.attackerMoraleChange, 0));` (both units are side 0). T6 also
+corrects the now-stale "always false / an attack only ever targets an
+enemy-occupied hex" text at `combat.h:621-640` and `combat.cpp:2750-2757`.
+Mutation: same-side flag forced false → the pool assertion (whenever the
+fixture's attacker delta is positive; T6 records the literal deltas).
+
+### P-13 mark 2 — REPLACED
+
+`00433150` (callers `input_SelectUnit` ×2, menu command) marks within-range
+hexes: Line of Fire off → 1; on → `00433350(unit, hex)`; a 0 with weapon
+`Indirect? != 0` becomes 2. Only `004b7a40` reads it, and it **does**
+distinguish 2: on its artillery/naval branch mark 0 draws the shade tile,
+mark 1 draws nothing, mark 2 draws `DAT_005a8da0` — MAPBITS.LBM rect
+(70, 420, 70, 60) (`00443dd0:232`), the cell right of
+`g_MoveRangeUnreachableTile` (0, 420). The rules-level `attackRangeMark` and
+T4's 0xc gate stand. T4 adds the distinct overlay within the port's existing
+planner-accepted posture:
+
+- `battle/map_bits.{h,cpp}`: `std::optional<CellRef>
+  attackRangeIndirectBlind() const;` returning `gridCell(sheet_.get(), 1, 7,
+  HexGeometry::kCellW, HexGeometry::kCellH)` (cite `00443dd0:232`).
+- `battle/map_renderer.{h,cpp}`: `renderUnits` gains a LAST defaulted
+  parameter (existing defaulted parameters keep their order):
+  `const std::unordered_set<int>* indirectBlindHexes = nullptr`. A
+  hex in `attackableHexes` that is also in `indirectBlindHexes` draws
+  `attackRangeIndirectBlind()` where it would otherwise be left unshaded.
+- `BattleScreenInput::recomputeMoveRange`: alongside the attackable set,
+  collect `indirectBlind_` = planner-accepted targets for which the selected
+  unit's weapon is indirect and `attackRangeMark(unitHex, target, range,
+  true, lineOfFireForRules(), map, transFx) == AttackRangeMark::kIndirectBlind`;
+  `BattleScreen` passes it to `renderUnits`.
+- `map_renderer_test.cpp` second case: same layout as T4 Step 5 with weapon
+  506 (indirect; copy `line_of_fire_test.cpp`'s `weaponsWithIndirect()` row
+  locally, gun `weaponIdx = 3`), the tree (`u2 = 32768`) at 104, the
+  renderer fed `attackable` plus the `indirectBlind` set computed the same way
+  as `recomputeMoveRange`, sheet pixel
+  `mapBitsSheet.pixels[424 * 640 + 74] = 11` (inside cell (1,7)); with
+  `lineOfFire = true` the target hex pixel `(p.x + 4, p.y + 4)` reads 11;
+  with `lineOfFire = false` (mark 1) it reads 0. Mutation: mark 2 treated as
+  mark 1 → reads 0 with LoF on.
+
+`map_renderer.cpp` is touched at the shade-draw site only (S7-6's
+`:540-541` resolveUnitRecord site must not be touched).
+
+### P-14 roll before fish-in-barrel — CONFIRMED
+
+`00490430` roll/scatter (`4906fc..490789`, decompile :90-108) precedes the
+`0x69` modal (:139-146, `LAB_00490bc9`), which tests `unitOccupancy == 2`
+on the post-scatter `local_1c/local_20`. T7's "fish-in-barrel on aimed hex"
+mutation is killed with: aimed 205 holding one enemy, 106 holding two enemy
+units, blocking tree `u2 = 32768` at 203, first draw a miss (≥ 60, Can't
+See) and second draw index 4 → final 106 (candidates from 202:
+`{204,305,306,206,106,105}`); assert the pending stack choice targets 106
+and that answering it resolves against 106 without a third draw. T7 may
+inject the shot at the input layer (`PendingStackChoiceAttack::indirectShot`)
+rather than search for a seed.
+
+### P-15 string 407 — CONFIRMED
+
+RT_STRING block 26, lang 1033, id 407, 151 UTF-16 code units, LF line
+breaks, fourth line with one leading space — byte-identical to the provisional
+text; `0041a570:471` `FUN_0041cb10(0x197, 0x1b4)` →
+`g_ResourceStringCache[0x1b4]` = `DAT_005e1180`; modal
+`FUN_00483e50(0x77, 3, 4, DAT_004ed22c = "", text)`, Yes = 6.
+
+### P-16 elevation term — CONFIRMED (owner ruling, document-only)
+
+`00436e90` score `= ((elevGrid(candidateHex) + richness*5)*2 +
+Prepared)*5 + Morale*defensiveMoraleWeight + Natural*6 + 5/(dist+1)`
+(+ `100/nearest` for 2 < nearest < 7); the "unpinned" term is the candidate
+hex's `MapHex::elevGrid` (hex `+0x38`, mhx.md field 6). T5's
+`kElevationTermUnported = 0` rename and comment stand; no scoring change.
+
+### P-17 `00475980` — REPLACED: dead code, nothing to port
+
+`00475980`'s two call sites (`0x475ef0` in `ai_DrlExecuteOrder`, `0x478475`
+in `00478310`, itself called only from `0x475f04`) both sit in
+`ai_DrlExecuteOrder`'s `local_4c == 6 || == 7` branch (`475e36..475f52`),
+but `local_4c` is the action copied at `475c4c..475c50`, after the entry test
+`475b6f..475ba0` has already sent actions 6/7/9/10 to `ai_DrlRedirectOrder`
+and returned (`476730..476740`); nothing between writes 6 or 7. The
+pre-check (and its unit-0 quirk — `DAT_005f3168` is BSS and never stored) is
+unreachable. T5 therefore **does not** add `aiRangedOrderPrecheck`, does not
+change `ai_turn_driver.cpp`, and drops the "00475980 pre-check…" test and the
+`ai_turn_test.cpp` case; T5's files shrink to `ai_planner.h`,
+`ai_planner.cpp`, `ai_planner_test.cpp`. The `ai_planner.h` comment beside
+`findNearbyEnemyUnits` becomes:
+
+```cpp
+// 00438030 (ranged target list) and 0043ae00 (group-ordering count): no port
+// counterpart -- their callers (the ai_DrlRedirect* tree; 004a7460's group member
+// sort) are unported (P-8). 00475980/00478310 are dead in the original: their only
+// call sites sit in ai_DrlExecuteOrder's action 6/7 branch, which its own entry test
+// already diverts to ai_DrlRedirectOrder (P-17, re/notes/ai.md Stage 14 T1).
+```
+
+T5 mutations drop the three pre-check rows. The spec's AI table row is
+corrected accordingly (scope-reducing factual correction, flagged to the
+coordinator).
+
+### Stale implementation comments T2–T7 must correct (identified by T1)
+
+| Site | Stale claim | Owner task |
+|---|---|---|
+| `movement.h:107-121` | `00415680` coast/water gate "DISCLOSED, not ported … digit semantics were not traced" | T2 (now traced; ported for retreat only, movement still unported) |
+| `movement.h:143-146` | "findRetreatHex uses ordinary Move" Flee disclosure | T2 |
+| `movement.h:231-236` | TMD col 1 → Flee "NOT ported: TerrFxRow has no flee member" | T2 |
+| `movement_cost.cpp:104-107` | same Flee overlay disclosure | T2 |
+| `combat.cpp:1758-1771` | `fromHex`/moveCost rationale in `findRetreatHex` | T2 (deleted with the swap) |
+| `combat.cpp:1874-1877`, `combat.h:1214-1222` | destroyed-vs-surrendered selector "OPEN"/always "destroyed" (resolved Stage 8, combat.tsv `00498be0`) | T2 |
+| `combat.cpp:855-857` | `+0x90` "plausible but NOT independently confirmed" | T6 (confirmed: `00406960` case 0x12) |
+| `combat.h:621-640`, `combat.cpp:2750-2757` | same-side flag "always false" | T6 (P-12) |
+| `ai_planner.cpp:699-735` | LOS "always-true" approximation and "UNPINNED" `+0x30+8` | T5 (P-16) |
+| `battle_screen_input.cpp:131-146` (`issueMoveOrder`) | ranged formation-1 modal "DEFERRED" note | T7 may add one line: the indirect empty-hex path suppresses it (P-2); the modal itself stays unported |
+
+### Decision-affecting findings for the coordinator (not decided by T1)
+
+1. **Pre-existing terrain-mask divergence (outside Stage 14 scope).** The
+   original's terrain seed (`00414c40`) decomposes `MapHex::u2`; the port's
+   `terrainEffectSum` decomposes `effectiveTerrFxMask`, which differs on
+   126,505 corpus hexes — every tree hex loses the Grass row (e.g. class 1
+   column Move 6 vs the port's 3). Stage 14 changes only the LOS key
+   (P-9); a movement/combat fix would widen scope → owner decision / T8
+   issue.
+2. **P-17 removes an approved spec item** (the original never executes it).
+3. **P-13 adds a renderer overlay to T4** (the spec's "distinct mark 2").
+4. **New issue candidates for T8:** the unported `00467c80`/`00467a60`
+   org-blended `historyStat` writer (every attack); the original shows
+   No_sir only (no message) for ranged code 0xb, unlike the port's existing
+   "no chance … at this range" modal for ordinary ranged attacks (only the
+   new empty-hex path is made faithful here).
 
 ## Task 2: Lane A — #37 Flee retreat-candidate admission
 
