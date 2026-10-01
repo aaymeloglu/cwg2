@@ -438,6 +438,12 @@ public:
     // rejections, via rejectHint below). Same nullptr-safety as
     // playUnitVoice.
     void playRow(size_t rowIndex);
+    // Test seam, same class as voiceForUnit: how many times playRow(rowIndex)
+    // has been requested, counted even when no SfxPlayer is attached.
+    int rowPlayCountForTest(size_t rowIndex) const {
+        const auto it = rowPlays_.find(rowIndex);
+        return it == rowPlays_.end() ? 0 : it->second;
+    }
     // The centralized rejection path every order-issuing method here (and
     // battle_screen.cpp's own Rest confirm-handler) already funnels through:
     // sets the message-strip hint (hud_.setMapHint, unchanged behavior) AND
@@ -450,7 +456,10 @@ public:
     // port that never had 34 scattered call sites to begin with -- the
     // centralization the original never had is this port's own answer to
     // the same problem.
-    void rejectHint(const std::string& reason, const std::string& fallback);
+    // `beepOnly` with an EMPTY reason (attack code 0xc, 00490330 default) plays
+    // No_sir only -- no hint text. The existing hint is left as is: 00490330's
+    // default branch only calls audio_PlaySfx(4,1) and touches no text.
+    void rejectHint(const std::string& reason, const std::string& fallback, bool beepOnly = false);
 
 private:
     BattleModel& model_;
@@ -523,10 +532,6 @@ private:
     // no asynchronous boundary intervenes before commit.
     AttackResult executeAttackPlan(const AttackPlan&, StackTargetChoice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
-    // Attack-rejection feedback shared by rejectAttackPlan and finalizeAttack:
-    // a beepOnly result with an EMPTY reason (code 0xc, 00490330 default) is
-    // No_sir only -- no hint text; anything else goes through rejectHint.
-    void rejectAttackFeedback(const std::string& reason, bool beepOnly);
     // Shared successful-move presentation, in ordinary move ordering.
     void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
@@ -544,6 +549,7 @@ private:
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;
     std::optional<std::unordered_set<int>> indirectBlind_;
+    std::unordered_map<size_t, int> rowPlays_;  // rowPlayCountForTest
 };
 
 }  // namespace cwg2

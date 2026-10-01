@@ -123,6 +123,13 @@ inline const std::string kTerrFxHeader =
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
     "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
 inline const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
+// The shipped TRANSFX "Tree" row (32768 -> Index 4, LOS Block? 1): an LOS fixture marks a blocking
+// hex with u2 = 32768 (P-9/X-1). The Grass TILEINFO such fixtures need is makeUniformTileInfo().
+inline const std::string kTransFxTreeRow = "32768\t4\t1\t1\tTree\t\t\r\n";
+inline TransFxTable treeTransFx() {
+    const std::string tsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + kTransFxTreeRow;
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
 
 // Grass, class 1, both formations: Move=1 (cheap so units can be positioned
 // adjacently within a small MP budget), Prepared=6, Natural=2 (distinct,

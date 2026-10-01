@@ -6,6 +6,8 @@
 namespace cwg2 {
 
 namespace {
+const char* const kNoChanceHint = "Sir, there is no chance of attacking that enemy at this range.";
+
 std::vector<std::pair<int, BattleUnit>> targetSnapshots(const BattleState& state, int hexId) {
     std::vector<std::pair<int, BattleUnit>> targets;
     for (int idx : state.unitsAt(hexId)) targets.emplace_back(idx, state.units[size_t(idx)]);
@@ -13,16 +15,8 @@ std::vector<std::pair<int, BattleUnit>> targetSnapshots(const BattleState& state
 }
 }  // namespace
 
-void BattleScreenInput::rejectAttackFeedback(const std::string& reason, bool beepOnly) {
-    if (beepOnly && reason.empty()) {
-        if (!model_.aiControlled[size_t(model_.state.currentSide)]) playRow(kSoundFxNoSirRow);  // 0xc
-    } else {
-        rejectHint(reason, "Sir, there is no chance of attacking that enemy at this range.");
-    }
-}
-
 AttackResult BattleScreenInput::rejectAttackPlan(const OrderResult& result) {
-    rejectAttackFeedback(result.reason, result.beepOnly);
+    rejectHint(result.reason, kNoChanceHint, result.beepOnly);
     AttackResult rejected;
     rejected.reason = result.reason;
     rejected.beepOnly = result.beepOnly;
@@ -126,7 +120,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTa
         // complete no-op presentation-wise, matching presentAttackResult's own
         // sibling gate on the modal (battle_screen.cpp) -- both halves of
         // "modal + hint + beep" the owner's playtest bug report covers.
-        rejectAttackFeedback(result.reason, result.beepOnly);
+        rejectHint(result.reason, kNoChanceHint, result.beepOnly);
     }
     return result;
 }

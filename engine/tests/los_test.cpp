@@ -26,8 +26,7 @@ struct LosFixture {
 LosFixture losFixture(int cols, int rows) {
     LosFixture f;
     f.map = makeUniformMap(cols, rows);  // post-T2B: every hex already carries u2 = 1 (Grass)
-    const std::string transTsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + "32768\t4\t1\t1\tTree\t\t\r\n";
-    f.trans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
+    f.trans = treeTransFx();
     return f;
 }
 bool sees(const LosFixture& f, int from, int to) { return losHexToHex(from, to, f.map, f.trans); }

@@ -27,14 +27,9 @@ struct LofFixture {
 };
 LofFixture lofFixture(int weaponIdx, int targetHex, bool tree) {
     LofFixture f;
-    const std::string tileTsv =
-        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     // X-1: no TILEINFO Tree row -- LOS keys MapHex::u2; this TILEINFO only feeds terrain lookups.
-    f.tiles = parseTileInfo(reinterpret_cast<const uint8_t*>(tileTsv.data()), tileTsv.size(), "TILEINFO.TXT");
-    const std::string transTsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + "32768\t4\t1\t1\tTree\t\t\r\n";
-    f.trans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
+    f.tiles = makeUniformTileInfo();
+    f.trans = treeTransFx();
     if (tree) f.map.hexes[size_t(4 * 10 + 2)].u2 = 32768;  // hex 402: TRANSFX Tree key (P-9/X-1)
     BattleUnit gun;
     gun.side = 0; gun.hexId = 202; gun.unitTypeIdx = 4; gun.weaponIdx = weaponIdx;

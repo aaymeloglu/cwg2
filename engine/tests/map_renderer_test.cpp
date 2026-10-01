@@ -1413,13 +1413,9 @@ TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fir
           "[stage14][line-of-fire]") {
     // Rules side: artillery at 106 (Range 5), enemy at 102, tree at 104 on a 10x10 map.
     // planAttack's attackable set is what BattleScreenInput feeds the renderer.
-    const std::string tileTsv = "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     // X-1: no TILEINFO Tree row -- LOS keys MapHex::u2; this TILEINFO only feeds terrain lookups.
-    const auto rulesTiles = parseTileInfo(reinterpret_cast<const uint8_t*>(tileTsv.data()), tileTsv.size(), "TILEINFO.TXT");
-    const std::string transTsv = rules_test::kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n32768\t4\t1\t1\tTree\t\t\r\n";
-    const auto rulesTrans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
+    const auto rulesTiles = rules_test::makeUniformTileInfo();
+    const auto rulesTrans = rules_test::treeTransFx();
     ScenarioMap rulesMap = rules_test::makeUniformMap(10, 10);
     rulesMap.hexes[size_t(1 * 10 + 4)].u2 = 32768;  // hex 104: TRANSFX Tree key (P-9/X-1)
     BattleState st;
@@ -1462,8 +1458,7 @@ TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fir
 
 TEST_CASE("renderUnits: an indirect target without LOS draws the mark-2 cell", "[stage14][line-of-fire]") {
     // 004b7a40 draws DAT_005a8da0 (MAPBITS (70,420,70,60) = cell (1,7)) for mark 2; mark 1 draws nothing.
-    const std::string transTsv = rules_test::kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n32768\t4\t1\t1\tTree\t\t\r\n";
-    const auto rulesTrans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
+    const auto rulesTrans = rules_test::treeTransFx();
     ScenarioMap rulesMap = rules_test::makeUniformMap(10, 10);
     rulesMap.hexes[size_t(1 * 10 + 4)].u2 = 32768;  // tree on 106 -> 102
     IndexedImage mapBitsSheet = blankSheet(640, 480);

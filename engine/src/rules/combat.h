@@ -85,6 +85,10 @@ int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
 // is the only cycle-free shared home. Still reachable from here via that
 // include; resolveAttack's own defender-slot-ordering use is unchanged.
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback);
+// WEAPON "Indirect?" (+0x90) != 0 -- the Line of Fire 0xc exemption and mark 2
+// (and every later #10 gate) test != 0. The mortar-only cover rule in
+// attackSeverity (Indirect == 1) is a different original test and stays separate.
+bool weaponIsIndirect(const BattleUnit& unit, const SpreadTable& weapons);
 int roundHalfAway(double x);
 
 // Stage 8 W3 -- combat_DrlRollStatDamage (`00466b80`)'s own two directions:

@@ -21,11 +21,12 @@ void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
 }
 
 void BattleScreenInput::playRow(size_t rowIndex) {
+    ++rowPlays_[rowIndex];
     if (!sfx_) return;
     if (const std::string* wav = soundFx_.rowFilename(rowIndex)) sfx_->play(*wav);
 }
 
-void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
+void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback, bool beepOnly) {
     // Wave 8 Task R fix: a complete no-op when the acting side is
     // AI-controlled (model_.state.currentSide, read fresh every call --
     // every caller here already only runs for the current side's own unit,
@@ -42,7 +43,7 @@ void BattleScreenInput::rejectHint(const std::string& reason, const std::string&
     // (an AI-half unlimber-gate rejection test's own dig-in fallback left a
     // stray "Cannot dig in here" hint visible before this widened gate).
     if (model_.aiControlled[size_t(model_.state.currentSide)]) return;
-    hud_.setMapHint(reason.empty() ? fallback : reason);
+    if (!(beepOnly && reason.empty())) hud_.setMapHint(reason.empty() ? fallback : reason);
     playRow(kSoundFxNoSirRow);
 }
 
@@ -82,18 +83,19 @@ void BattleScreenInput::recomputeMoveRange() {
         // Line of Fire (00433150) feeds the same planner-accepted set; an
         // accepted target an indirect weapon cannot see is mark 2 (P-13).
         const BattleUnit& sel = model_.state.units[size_t(selIdx)];
-        const bool indirect = weaponIntCol(sel, weapons_, "Indirect?", 0) != 0;
+        const bool indirect = weaponIsIndirect(sel, weapons_);
         const int range = weaponIntCol(sel, weapons_, "Range", 0);
+        const bool lineOfFire = lineOfFireForRules();
         std::unordered_set<int> atk;
         std::unordered_set<int> blind;
         for (const BattleUnit& u : model_.state.units) {
             if (u.side == model_.state.currentSide || u.men <= 0 || atk.count(u.hexId)) continue;
             if (!planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
-                            tileInfo_, terrFx_, transFx_, lineOfFireForRules()).result.ok)
+                            tileInfo_, terrFx_, transFx_, lineOfFire).result.ok)
                 continue;
             atk.insert(u.hexId);
-            if (indirect && attackRangeMark(sel.hexId, u.hexId, range, true, lineOfFireForRules(), model_.set.map,
-                                            transFx_) == AttackRangeMark::kIndirectBlind)
+            if (attackRangeMark(sel.hexId, u.hexId, range, indirect, lineOfFire, model_.set.map, transFx_) ==
+                AttackRangeMark::kIndirectBlind)
                 blind.insert(u.hexId);
         }
         attackRange_ = std::move(atk);

@@ -57,6 +57,10 @@ int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* he
     return cellIntAt(weapons, u.weaponIdx, col, fallback);
 }
 
+bool weaponIsIndirect(const BattleUnit& unit, const SpreadTable& weapons) {
+    return weaponIntCol(unit, weapons, "Indirect?", 0) != 0;
+}
+
 // round-half-away-from-zero (combat.md: "matches std::lround").
 int roundHalfAway(double x) { return int(std::lround(x)); }
 
@@ -396,8 +400,8 @@ OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int
     // and never blocked (00490430:75-89 clears 0xc for it). No message
     // (00490330 default: No_sir only).
     if (lineOfFire && gates.range > 1 &&
-        attackRangeMark(fromHexId, targetHexId, gates.range, weaponIntCol(attacker, weapons, "Indirect?", 0) != 0,
-                        true, map, transFx) == AttackRangeMark::kNone)
+        attackRangeMark(fromHexId, targetHexId, gates.range, weaponIsIndirect(attacker, weapons), true, map,
+                        transFx) == AttackRangeMark::kNone)
         return {false, "", /*beepOnly=*/true};
 
     return {true, ""};
@@ -865,6 +869,7 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     // "Indirect?" (the column immediately following "Range" in WEAPON.TXT's
     // own header, a plausible but NOT independently confirmed +0x90
     // identity -- flagged).
+    // Mortar-only (== 1), deliberately NOT weaponIsIndirect's != 0 (combat.h).
     const bool weaponIndirect = weaponIntCol(attacker, weapons, "Indirect?", 0) == 1;
     if (weaponIndirect && cover > 0) cover = 0;
 

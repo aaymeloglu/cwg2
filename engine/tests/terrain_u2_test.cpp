@@ -32,7 +32,7 @@ TerrFxTable grassTreeTerrFx() {
 }
 // Shipped TRANSFX shape: 1 -> Index 1, 32768 -> Index 4, 32769 (Grass/Tree) -> Index 0 (decompose).
 TransFxTable grassTreeTransFx() {
-    const std::string tsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + "32768\t4\t1\t1\tTree\t\t\r\n" +
+    const std::string tsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + kTransFxTreeRow +
                             "32769\t0\t1\t1\tGrass/Tree\t\t\r\n";
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
 }

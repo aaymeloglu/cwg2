@@ -258,6 +258,7 @@ public:
     // narrow-dev-seam class as devIssueMove / menuBarForTest.
     const std::unordered_set<int>* devAttackRangePtr() const { return input_.attackRangePtr(); }
     const std::unordered_set<int>* devIndirectBlindPtr() const { return input_.indirectBlindPtr(); }  // P-13 mark 2
+    int devRowPlayCount(size_t rowIndex) const { return input_.rowPlayCountForTest(rowIndex); }  // e.g. No_sir
     BattleModel& modelForTest() { return model_; }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }

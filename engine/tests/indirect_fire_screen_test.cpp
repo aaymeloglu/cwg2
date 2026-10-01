@@ -18,7 +18,7 @@ const std::string kWeaponTextIndirect =
     "501\t8\t5\t0\t0\t0\t0\r\n505\t8\t5\t5\t0\t0\t0\r\n506\t8\t5\t5\t2\t100\t60\r\n";
 // LOS keys MapHex::u2 (P-9/X-1): only the TRANSFX row is needed; the tree hex
 // itself is marked in makeArtilleryModel via u2.
-const std::string kTransFxTextWithTree = cwg2::test::kTransFxText + "32768\t4\t1\t1\tTree\t\t\r\n";
+const std::string kTransFxTextWithTree = cwg2::test::kTransFxText + cwg2::rules_test::kTransFxTreeRow;
 
 void installTrees(Harness& h) { cwg2::test::writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT", kTransFxTextWithTree); }
 
@@ -66,12 +66,14 @@ TEST_CASE("Line of Fire preference gates direct-fire shading and clicks", "[stag
         REQUIRE(s.devAttackRangePtr());
         CHECK(s.devAttackRangePtr()->count(509) == (lineOfFire ? 0u : 1u));
         const BattleState before = s.model().state;
+        const int noSirBefore = s.devRowPlayCount(kSoundFxNoSirRow);
         const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
         CHECK(r.ok == !lineOfFire);
         if (lineOfFire) {
             CHECK(s.model().state == before);
             CHECK_FALSE(s.turnModalOpen());      // no "no chance" modal
             CHECK(s.hud().messageText().empty()); // no hint text, No_sir only
+            CHECK(s.devRowPlayCount(kSoundFxNoSirRow) == noSirBefore + 1);  // 00490330 default: audio_PlaySfx(4,1)
         }
     }
 }
