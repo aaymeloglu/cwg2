@@ -3932,7 +3932,7 @@ dispositions and new rows: S7-9 PAID `7b03096`. S10-5's rule is satisfied
 (`ModalKind::kIndirectFire` plus a pixel render test). The S9-5 comment
 half is done; the `corpus_battle_test` half is still open. The S11-1/S7-15
 posture holds: `finalizeAttack` was folded to `AttackOptions`
-(`2fede07`). There are five new WATCH rows. S11-4 re-measure:
+(`2fede07`). There are five new WATCH rows, plus S14-6 (los.cpp/indirect_fire.cpp include `combat.h` for small helpers) and S14-7 (hand-split hex ids) added from the whole-stage quality audit. S11-4 re-measure:
 `battle_screen.cpp` 2322, `battle_hud.cpp` 1175, `combat.cpp` 2880; the new
 owners are `battle_screen_input.cpp` 423, `battle_screen_attack.cpp` 405,
 `los.cpp` 193 and `indirect_fire.cpp` 54. Header layering holds: `los.h`

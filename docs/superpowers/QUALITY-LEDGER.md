@@ -60,6 +60,8 @@ paid and the evidence.
 | S14-3 | `2026-09-30-stage14-retreat-los-indirect.md` Task 8 (close-out S11-4 recheck) | `engine/src/rules/combat.cpp` (eligibility ladder ~:270-460: `attackGates`, `canAttackHex`, `computeAttackMpCostPreview`, `checkAttackMpCost`, `attackEligibilityFrom`, `indirectTargetEligibility`) | Suggested seam for the S11-4 combat.cpp watch (2880 lines): move the attack-eligibility ladder into `combat_eligibility.cpp`. It is self-contained (file-local `attackGates` plus the public predicates) and grew this stage. Do it as a behavior-neutral split at the next growth touch of that ladder. | WATCH |
 | S14-4 | `2026-09-30-stage14-retreat-los-indirect.md` Task 7 (quality re-check note) | `engine/tests/battle_screen_test.cpp` (:452, :4599 local `countIndex` lambdas) | Stage 14 T7 hoisted `countIndex`/`leftClickHex` into `battle_screen_test_util.h`, but two pre-existing local `countIndex` lambdas remain in battle_screen_test.cpp. Switch both to the shared helper at the next touch of either test case. | FOLD at next touch |
 | S14-5 | `2026-09-30-stage14-retreat-los-indirect.md` Task 3 (quality re-review, Andy's Option A ruling 2026-10-01) | `engine/src/rules/los.cpp` (`entryHeight`) | LOS port bound: off-map line entries read the `0049a090` reset record (elevation 5, non-blocking). The original can also read a stale terrain word left by a previously loaded map in the same session; the port does not reproduce that (8,558 corpus pairs would change with a stale blocking word). Revisit only if an oracle shows a map-edge LOS divergence after a second scenario load. | WATCH (note-only) |
+| S14-6 | `2026-09-30-stage14-retreat-los-indirect.md` whole-stage quality audit (Minor) | `engine/src/rules/los.cpp` (:6), `engine/src/rules/indirect_fire.cpp` (:3) | Both include the ~1629-line `combat.h` only for `roundHalfAway` (los) / `weaponIntCol` + `weaponIsIndirect` (indirect_fire). At the next touch of either, move those helpers into a small rules header (no include cycle today; compile-weight/layering hygiene). | WATCH |
+| S14-7 | `2026-09-30-stage14-retreat-los-indirect.md` whole-stage quality audit (Minor) | `engine/src/rules/los.cpp` (:96-98, :138-139), `engine/src/rules/indirect_fire.cpp` (:21) | These sites split hex ids by hand (`id/100`, `id%100`) because `detail::hexColRow` is movement-internal. Fold them onto one public helper if `hexColRow` is made public, or at the next touch of those sites. | WATCH |
 
 
 ## Stage 13 close-out audit at `5fb36b8` (2026-09-30)
@@ -141,6 +143,8 @@ Dispositions:
 - **S9-2:** no save field. Line of Fire stays in `prefs.ini`; the RNG state
   was already saved.
 - **S11-3/S11-2:** `orders.cpp` is unchanged.
+- **S9-4:** `main.cpp` was touched by `beb66bf` (the S7-13 fold), but the
+  `--load-save` block is unchanged, so S9-4's trigger did not fire.
 - **S8-5:** `main.cpp` changed only in `beb66bf` (the S7-13 fold);
   `runScreenshotMode`'s parameters did not change, so S8-5's trigger did
   not fire.
@@ -172,7 +176,7 @@ Dispositions:
 
 Layering: `los.h` and `indirect_fire.h` include only gamedata,
 `battle_state.h` and `rng.h`. Their `.cpp` files include `combat.h`, and
-`combat.h` includes `indirect_fire.h` only. New rows: S14-1..S14-5 (table
+`combat.h` includes `indirect_fire.h` only. New rows: S14-1..S14-7 (S14-6/S14-7 from the whole-stage quality audit; table
 above).
 
 T8 also edits two directly stale source comments, both in `combat.h` and
