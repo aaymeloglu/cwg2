@@ -2912,3 +2912,59 @@ attempt, then the indirect attack path; an undeployed indirect unit gets the
 normal No_sir rejection and then `00490430`, which returns code 10
 (`formation == 0 && UNITTYPE "Form Change" (+0x4c) != 0`, `00490430:50-53`)
 — silent (`00490330` case 10).
+
+## Stage 14 T1 fix round: terrain-value decomposition from u2 (Lane D) — PINNED
+
+Added to Stage 14 by Andy on 2026-09-30 (plan Task 2B, spec "Lane D").
+Evidence: `/private/tmp/cwg2-stage14-t1-evidence/laned-impact.log`
+(`tools/laned.py`), `u2-vs-mask.log`, `raw-pins.txt`.
+
+**Original rule.** `state_BuildTerrainEffects` (`00414c40`) passes hex
+`+0xc` (raw `414cc6 mov eax,[edx+0xc]`) to `FUN_004147a0`, which returns the
+direct TRANSFX id when `0 < 00414700(mask) < 99999` (TRANSFX Index), else
+one id per set bit in the fixed probe order 1, 2, 4, …, 0x1000, 0x20000,
+0x4000, 0x8000, 0x10000, 0x2000, 0x40000, 0x80000 (`00414700(bit)`); each
+id's TERRFX row for (class, formation) is folded by `004149e0` (sums;
+Dig In?/Rest all-rows booleans), then the `.TMD` overlay (`00414bc0`). Hex
+`+0xc` is `MapHex::u2` (`00413d10` case 2, verbatim `atoi`). The other
+original readers of the terrain word read the same `+0xc`: road-following
+`00415200` (`param_1[3]`, bits 0x20/0x40 stripped, then 0x100/0x200/0x4000/
+0x2 and 0x400/0x800 probes), AI `00437190:10`, `00436c90:15`,
+`00437750:27-36`, `00437a70:43`, and LOS `00414750` (combat.md P-9). No
+original rule reads the TILEINFO-derived mask.
+
+**Port divergence.** `terrainEffectSum` (`movement_cost.cpp:34`) and the
+`moveCost` road probe (`:173`) read `effectiveTerrFxMask(hex, tileInfo)`;
+`ai_planner.cpp:670` (`hexHasNeighborStructure`) and `:776`
+(`scoreEngineerHex`) likewise. `battle_hud.cpp:1059` (terrain thumbnail) is a
+presentation proxy, not a rule. Every `terrainEffectSum` caller inherits the
+key: `moveCost`; `retreatAdmits` (T2); `computeAttackMpCostPreview`,
+`firePowerCore` (cover, cavalry), `attackSeverity`, `applyTerrainStatDamage`,
+`refreshUnitMorale`, `calcAttackNumber` (`combat.cpp:131,325,514,700,849,
+1272,1392`); `statFieldRecovery`, `computeFormationToggleCost`, `applyDigIn`,
+`applyRest` (`orders.cpp:214,436,539,573`); `terrainFieldAt`
+(`ai_planner.cpp:652`).
+
+**Corpus impact.** 126,505 of 615,462 hexes in 208 of 213 maps (max 1,649
+per map, CHAT*), two shapes only: `u2 = 32769` → original ids {Grass 1,
+Tree 4} vs port {Tree 4} (126,475 hexes); `u2 = 33281` → {Grass, Major
+Road 7, Tree} vs {Major Road, Tree} (30). Both differ only by the Grass bit,
+so the bit-test readers (road probe, AI structure tests, HUD) are
+behaviour-identical on shipped data; only the summed values change. Per
+class/formation deltas (port → original, `u2 = 32769`): e.g. class 1 form 0
+Move 3→6, Form 1→4, Flee 2→5, Natural 2→1, O-Defend 0→8, H-Defend −2→12;
+class 5 form 1 Move 5→10, Attack 4→14; class 10 form 0 Move 0→5; class 9
+form 0 Move 0→99; Morale and the Dig In?/Rest booleans are unchanged (full
+table in `laned-impact.log`). Ordinary-movement admission changes only for
+class 10 formation 0 (126,465 hexes). Grind scenarios: HARDEE1 1,174,
+BULL1 967, 3VICKS2 624 affected hexes. All 96 distinct shipped `u2` values
+resolve through `004147a0` (no assert, no zero word).
+
+**Retreat (T2) interaction — proven unaffected.** For every differing hex,
+every class/formation pair that resolves, with that hex's own TMD col 1
+added: 2,530,100 cases, Flee `[1,19]` outcome identical in all (0
+differences). T2 needs no change; it inherits the corrected key.
+
+**Corrected rule.** Rules read `MapHex::u2`; `effectiveTerrFxMask` stays for
+the HUD thumbnail only. Data is already loaded (`map.cpp:19`); saves do not
+store hexes; rendering uses `tileId`/`list3`. No stop-and-ask condition.

@@ -5,7 +5,11 @@
 sections during brainstorming, approved the written spec ("proceed"), and ruled
 on two plan-drafting findings (2026-09-30): `00464e50` applies to indirect
 empty-hex targets only; the `00436e90` elevation term is document-only.
-Factual corrections from plan drafting are folded in below.
+Factual corrections from plan drafting are folded in below. **Andy added
+tree-hex terrain values to Stage 14 on 2026-09-30** (Lane D below, from T1's
+finding that the port builds terrain values from the wrong hex word) and
+acknowledged T1's P-17 finding (`00475980` is dead in the original; not
+ported).
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 13 (PR #35) and the Command Tent caption follow-up
 (PR #36), merged at `main @ c8d0482`; 1298/1298 tests green, both CI checks passed.
@@ -128,7 +132,7 @@ elevation" text at `ai_planner.cpp` ~:699-735.
 |---|---|
 | `00437f10` fire-richness term (via `00436e90`) | replace the always-true stub at `ai_planner.cpp` ~:694-718 with `losHexToHex(candidateHex, enemyHex)` |
 | `00438030` ranged target list | its callers (the redirect tree, `ai_DrlFindBestReachableHex`) are unported (#17), so it has no live port counterpart (`findNearbyEnemyUnits` is `00437e60`); port it only if T1 finds a live consumer, otherwise document as unported |
-| `00475980` pre-check (from `ai_DrlExecuteOrder`:206, `00478310`:58) | *T1 correction (P-17): dead in the original — both call sites sit in `ai_DrlExecuteOrder`'s action 6/7 branch, which the function's own entry test diverts to `ai_DrlRedirectOrder` first; not ported, documented (coordinator/owner acknowledgement requested).* |
+| `00475980` pre-check (from `ai_DrlExecuteOrder`:206, `00478310`:58) | *T1 correction (P-17): dead in the original — both call sites sit in `ai_DrlExecuteOrder`'s action 6/7 branch, which the function's own entry test diverts to `ai_DrlRedirectOrder` first; Andy acknowledged 2026-09-30: dead in the original; not ported.* |
 | `0043ae00` group-ordering count | port only if the port has a corresponding consumer; otherwise document as unported |
 
 Any AI behavior change is compared with before/after grinds. The previously
@@ -231,6 +235,85 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 - Mutations: wrong column, miss multiplier, each candidate filter, dropped
   declined-shot draws.
 
+## Lane D — terrain-value decomposition from `u2` (added by Andy, 2026-09-30)
+
+### Defect
+
+The original builds every hex's terrain values (`state_BuildTerrainEffects`,
+`00414c40`) by decomposing the hex's own terrain word at record `+0xc` —
+`MapHex::u2`, MHX field 2, loaded verbatim by `00413d10` case 2 (raw
+`414cc6 mov eax,[edx+0xc]` → `call 004147a0`). Every other original
+terrain-word reader also reads `+0xc`: road-following `00415200`
+(`param_1[3]`), the AI structure/engineer tests `00437190`, `00436c90`,
+`00437750`, `00437a70`, and the LOS block lookup `00414750`. The port's
+`terrainEffectSum` decomposes `effectiveTerrFxMask(hex, tileInfo)` (base tile
+| overlay tiles) instead. On the shipped corpus the two differ on **126,505
+of 615,462 hexes in 208 of 213 maps**, in exactly two shapes: `u2 = 32769`
+(Grass|Tree; TRANSFX Index 0, so the original decomposes it into Grass + Tree)
+vs the port's 32768 (Tree, direct Index 4) on 126,475 hexes, and `u2 = 33281`
+(Grass|Major Road|Tree) vs 33280 on 30 hexes. Every tree hex therefore loses
+the Grass row in the port: e.g. class 1 formation 0 Move 3 vs the original's 6,
+Flee 2 vs 5, Natural 2 vs 1, H-Defend −2 vs 12; class 10 formation 0 Move 0
+vs 5 (126,465 tree hexes the original lets mobile heavy mortars enter).
+Evidence: `re/notes/orders.md` "Stage 14 T1 fix round: terrain-value
+decomposition from u2 (Lane D)", `/private/tmp/cwg2-stage14-t1-evidence/laned-impact.log`.
+
+### Corrected contract
+
+- Every game-rule read of a hex's terrain word uses `MapHex::u2`:
+  `terrainEffectSum` decomposes `terrFxIdsForMask(u2, transFx)` (the existing
+  `004147a0` port: direct TRANSFX id when Index > 0, else per-bit); the
+  `moveCost` road/rail probe, `hexHasNeighborStructure` and `scoreEngineerHex`
+  read `u2`; the LOS lookup already does (P-9).
+- `u2 == 0` (never present in the shipped corpus; every one of the 96
+  distinct shipped values resolves) resolves nothing, so the cost is blocked —
+  the original folds an all-zero seed (Move 0, blocked) for the same input.
+- `effectiveTerrFxMask` remains only as the HUD terrain-thumbnail proxy
+  (Grass is its lowest-priority bit, so no visible change).
+
+### Consumers changed (all through `terrainEffectSum` unless noted)
+
+Movement cost and legality (`moveCost`, `legalMoves`, path search),
+retreat admission (`retreatAdmits`, T2), attack MP
+(`computeAttackMpCostPreview`), firepower cover and cavalry terms
+(`firePowerCore`), `attackSeverity` cover, terrain stat damage
+(`applyTerrainStatDamage`), morale (`refreshUnitMorale`, `calcAttackNumber`
+terrain term), dig-in/rest/formation-toggle/field recovery (`orders.cpp`),
+AI terrain scorers (`terrainFieldAt`), plus the three direct mask reads
+above. Rendering, saves and data loading are unchanged (`u2` is already
+parsed; saves do not store hexes).
+
+### T2 interaction
+
+Retreat admission is unchanged on shipped data: across every differing hex
+and every class/formation, including each hex's own TMD column 1, the Flee
+`[1,19]` outcome is identical in 2,530,100 cases. T2 is implemented first and
+inherits the corrected key through `terrainEffectSum`.
+
+### Boundaries
+
+No change to the retreat search, LOS, presentation, HUD thumbnail, save
+format or loaders. The now-unused `TileInfoTable` parameter of
+`terrainEffectSum`/`moveCost` stays in their signatures (a mechanical sweep is
+deferred to a new ledger WATCH row filed by T8).
+
+### Tests
+
+- Synthetic: a tree-tile hex whose `u2` is 32769 sums Grass + Tree for Move
+  and Flee (and `moveCost` follows); a grass-tile hex whose `u2` is 32768 reads
+  Tree only; `u2 == 0` is unresolved/blocked; retreat admission on the
+  Grass+Tree hex still admits; the AI structure test reads `u2`.
+- Corpus: BULL1 hex 10 (`u2` 32769, tile mask 32768, no TMD), UNITTYPE 1001
+  (class 1) formation 0 → Move 6, Flee 5, Natural 1.
+- Existing fixtures set `u2` to the mask their own TILEINFO already implies, so
+  no existing expectation changes; any corpus expectation that moves is
+  explained by a named tree hex.
+- Mutations: key reverted to `effectiveTerrFxMask`; `u2 == 0` treated as
+  Grass; AI or road probe keyed by the tile mask.
+- Grinds change broadly; each delta is proven by a revert build that restores
+  byte-identical outputs and by attributing the first divergence to a named
+  tree hex.
+
 ## Boundaries (explicitly out of scope)
 
 - Turning Full Visibility off (spotting, `00434300/4500/4610`) stays
@@ -252,6 +335,7 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 |---|---|---|
 | T1 | Notes-only final pins: `00415680` remaining guards; `004161e0` move-first precedence; scatter `n == 0`; empty-hex `combat_DrlDoCombatRule`; AI path through the roll / `4f9ef4`; rounding bytes `475250`; gcd/`00433f30` tie semantics; `00438030` port counterpart. Correct contradicted notes. | — |
 | T2 | Lane A (#37) | T1 (guards) |
+| T2B | Lane D: terrain values from `u2` (added by Andy 2026-09-30) | T1 fix round, T2 (same lane) |
 | T3 | LOS core | T1 |
 | T4 | Line of Fire human + shading | T3 |
 | T5 | AI LOS sites | T3 |
@@ -259,7 +343,8 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 | T7 | #10 shell: targeting, modal, AI auto-Yes | T6 |
 | T8 | Close-out: ledger audit, docs/notes, new issues, regression grinds, PR | all |
 
-T2 can run in parallel with T3–T7 on its own worktree.
+T2 can run in parallel with T3–T7 on its own worktree; T2B follows T2 on
+that lane and does not gate T3–T7.
 
 ## Process (standing rules retained)
 

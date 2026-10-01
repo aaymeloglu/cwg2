@@ -46,7 +46,7 @@ Dependencies:
 
 ```text
 T0 (baseline, c8d0482) ─┐
-T1 (pins + amendment) ──┼─> T2 (#37, own worktree, parallel lane) ─────────────┐
+T1 (pins + amendment) ──┼─> T2 (#37) ─> T2B (Lane D, u2 terrain) ── own lane ──┐
                         └─> T3 (LOS core) ─> T4 (Line of Fire + mark) ─┐        │
                                           ├─> T5 (AI LOS sites)  ──────┼─> T8   │
                                           └─> T6 (#10 rules) ─> T7 (#10 shell)─┘<┘
@@ -54,7 +54,12 @@ T1 (pins + amendment) ──┼─> T2 (#37, own worktree, parallel lane) ──
 
 T0 runs alongside notes-only T1 and must finish before any T2–T7 output
 comparison. T2 may run in parallel with T3–T7 on its own worktree once T1 is
-approved. T3 must be approved before T4/T5/T6 dispatch; T4, T5 and T6 touch
+approved. **T2B** (Lane D, added by Andy 2026-09-30) follows T2 on the same
+lane (both edit `movement_cost.cpp`) and starts after T2 is integrated; it
+does not gate T3–T7 (the LOS lookup keys `u2` directly and never uses the
+terrain decomposition). T2B changes grinds broadly, so every task compares
+its grinds against its own base commit's outputs (re-recorded after any
+rebase), never against T0 once T2/T2B have integrated. T3 must be approved before T4/T5/T6 dispatch; T4, T5 and T6 touch
 different primary files but **serialize their integration** (T4 and T6 both
 edit `combat.{h,cpp}`); T5 may be developed concurrently with T4 and
 integrates after it. T7 starts only after T4 and T6 are integrated (it consumes
@@ -275,8 +280,12 @@ than the excerpts above) in every brief.
 | `engine/src/rules/los.h`, `los.cpp` (new) | T3 pure LOS module; T4 `attackRangeMark` |
 | `engine/src/rules/attack_plan.h`, `attack_plan.cpp` (`planAttack` :8-72) | T4 trailing `bool lineOfFire = false` forwarded to `attackEligibilityFrom` |
 | `engine/src/rules/indirect_fire.h`, `indirect_fire.cpp` (new) | T6 weapon accessors, target kind, on-map test, scatter candidates, roll, multipliers, string 407 |
-| `engine/src/rules/ai_planner.h` (`findNearbyEnemyUnits` :392-394), `ai_planner.cpp` (`scoreFriendlyHex` ranged branch :686-741, LOS stub :694-731, `kUnpinnedField8` :733) | T5 LOS in fire richness, stale-comment correction, `aiRangedOrderPrecheck` (00475980) |
-| `engine/src/shell/screens/ai_turn_driver.cpp` (`dispatchMoveOrAttack` :245-330) | T5 calls `aiRangedOrderPrecheck` before a Range≥2 attack (P-17) |
+| `engine/src/rules/ai_planner.h` (`findNearbyEnemyUnits` :392-394), `ai_planner.cpp` (`scoreFriendlyHex` ranged branch :686-741, LOS stub :694-731, `kUnpinnedField8` :733) | T5 LOS in fire richness, stale-comment correction, `00438030`/`0043ae00`/`00475980` comment (P-8, P-17: no pre-check) |
+| `engine/src/shell/screens/ai_turn_driver.cpp` | not edited (P-17: `00475980` is dead in the original; Andy acknowledged 2026-09-30) |
+| `engine/src/rules/movement_cost.cpp` (`terrainEffectSum` :27-37, road probe :173), `movement.h` docs, `gamedata/terrfx.h` (`effectiveTerrFxMask` doc), `ai_planner.cpp` (:670, :776), test fixture builders and fixture sites | T2B Lane D: rules read `MapHex::u2` |
+| `engine/src/battle/map_bits.{h,cpp}`, `engine/src/battle/map_renderer.{h,cpp}` | T4 mark-2 overlay (P-13) |
+| `engine/src/rules/presentation.{h,cpp}`, `engine/tests/presentation_test.cpp` | T7 zero-defender presentation (P-4) |
+| `engine/tests/terrain_u2_test.cpp` (new) | T2B |
 | `engine/src/shell/screens/battle_screen_input.h`, `battle_screen_input.cpp` (`recomputeMoveRange` :73-93, `issueMoveOrder` :95-156, `handleMapLeftClick` :323-364), `battle_screen_attack.cpp` (`rejectAttackPlan` :16-22, `finalizeAttack` :45-123, `attackWouldExecute` :125-129, `issueAttackOrder` :167-185, `issueAttackOrderWithChoice` :187-306, `executeAttackPlan` :308-323) | T4 `lineOfFireForRules()`, silent 0xc feedback; T7 indirect click path, pending indirect fire, AI auto-Yes |
 | `engine/src/shell/screens/battle_screen.h` (`ModalKind` :757, `openChargeModal`/`onChargeModalDismissed` :785-793, seams :318-338), `battle_screen.cpp` (`presentAttackResult` :831-…, `closeModal` :1205-1240, Charge modal :1467-1497, `handleEvent` modal switch :1786-1810, left-click dispatch :2016-2040) | T7 `ModalKind::kIndirectFire` through the S10-5 fold, zero-defender presentation (P-4) |
 | `engine/tests/retreat_admission_test.cpp` (new) | T2 |
@@ -285,7 +294,7 @@ than the excerpts above) in every brief.
 | `engine/tests/map_renderer_test.cpp` | T4 shading render test (existing helpers) |
 | `engine/tests/indirect_fire_test.cpp` (new) | T6 |
 | `engine/tests/indirect_fire_screen_test.cpp` (new) | T4 shell LoF cases; T7 modal/click/AI cases |
-| `engine/tests/ai_planner_test.cpp`, `ai_turn_test.cpp` | T5 |
+| `engine/tests/ai_planner_test.cpp` | T5 (no `ai_turn_test.cpp` change, P-17) |
 | `engine/tests/combat_morale_test.cpp`, `combat_severity_test.cpp`, `battle_screen_test.cpp`, `ai_battle_e2e_test.cpp`, `corpus_battle_test.cpp` | only directly invalidated assertions, each with its P-number explanation |
 | `engine/CMakeLists.txt` | T3 `los.cpp`, T6 `indirect_fire.cpp` in `cwg2_rules`; test registration per task |
 | `docs/superpowers/QUALITY-LEDGER.md` | T8 dispositions, Stage 14 audit, any new rows |
@@ -529,10 +538,15 @@ LOS sites"; raw windows and corpus logs in
 `/private/tmp/cwg2-stage14-t1-evidence/` (`INDEX.md`, `raw-pins.txt`,
 `corpus-check.log`, `u2-vs-mask.log`, `scatter-n0.log`, `los-symmetry.log`,
 `callsite-census.log`, emulator `tools/los_ref.py`). Binary sha256
-`fefd2c9a…b161`. Where a REPLACED entry conflicts with task text in T2–T7,
-**this section wins** (the tasks already say "Any T1 REPLACED entry
-overrides the code above"); every replaced literal is given here so no
-implementer has to choose a constant, branch order or column.
+`fefd2c9a…b161`. **T1 fix round (2026-09-30): every REPLACED prescription
+below has also been applied in place to the T2–T7 task bodies** (T3 tests,
+header and `los.cpp`; T4 fixtures, `attackRangeMark`, mark-2 renderer step,
+Files and `git add`; T5 rewritten without `00475980`; T6 fixtures,
+`rollIndirectShot`, P-10 gate and tests, P-12 assertion; T7 P-2 tail, P-4
+presentation, Files and `git add`), so the task text and this section agree;
+this section remains the evidence record, and if a discrepancy is ever found
+the REPLACED entry here is authoritative. Lane D (Andy, 2026-09-30) is
+Task 2B.
 
 ### Cross-cutting replacement X-1 (from P-9): the LOS API has no `TileInfoTable`
 
@@ -553,15 +567,10 @@ IndirectShot rollIndirectShot(const BattleState& state, int attackerIdx, int tar
 
 **Fixture rule (T3, T4, T5, T6, T7):** a blocking hex in an LOS fixture is
 made by setting `.u2 = 32768` (the TRANSFX "Tree" key, LOS 1), never by
-`tileId = 2`; the fixture TILEINFO "Tree" row is then unused and is dropped.
-Concretely: T3 `hexRef(...).tileId = 2` → `.u2 = 32768` (all five uses);
-T4 `f.map.hexes[size_t(4 * 10 + 2)].tileId = 2`, `set.map.hexes[size_t(5 *
-30 + 7)].tileId = 2` and `rulesMap.hexes[size_t(1 * 10 + 4)].tileId = 2` →
-`.u2 = 32768`; T5's tree hexes likewise; T6 `fx()`'s
-`f.map.hexes[...].tileId = 2` → `.u2 = 32768`; T4/T7's shell
-`installTrees` keeps writing `kTransFxTextWithTree` and sets the hex's `u2`
-through the model's map (`set.map.hexes[...].u2 = 32768`) — the TILEINFO
-override is no longer needed.
+`tileId = 2`; the TILEINFO "Tree" row is no longer needed for LOS. Applied in
+place: T3 `losFixture` (no TILEINFO, `u2 = 1` baseline, `kTreeU2` uses),
+T4 `lofFixture`/`makeArtilleryModel`/render tests, T5's richness fixture,
+T6 `fx()`; T4/T7's shell `installTrees` writes only the TRANSFX override.
 
 ### P-1 `retreatAdmits` — CONFIRMED
 
@@ -582,11 +591,12 @@ parses from header "Flee" (col 9) on all 480 data rows; 60 Move/Flee
 admission-divergent rows, set-equal to `terrain-divergences.json`;
 `3VICKS2` 4410/4511/4512/4412: `u12 = 0` (centre 0, water 0, pair),
 `terrModIdx = 99999`, Flee 3 → admitted. T2's code and tests stand as
-written. One added obligation: T2's `retreatAdmits` comment must disclose
-that the seed decomposes the port's `effectiveTerrFxMask` while the original
-decomposes `MapHex::u2` (orders.md Stage 14 correction); the difference
-changes no Flee `[1,19]` outcome on shipped data (`u2-vs-mask.log`), so no
-code change.
+written. The seed's decomposition key (`effectiveTerrFxMask` in the port,
+`MapHex::u2` in the original) is corrected by Task 2B (Lane D, added by Andy
+2026-09-30), which `retreatAdmits` inherits through `terrainEffectSum`; the
+difference changes no Flee `[1,19]` outcome on shipped data (2,530,100 hex ×
+class/formation cases including TMD col 1, 0 differences,
+`laned-impact.log`), so T2's code, tests and corpus vectors are unaffected.
 
 ### P-2 empty-hex click precedence — REPLACED
 
@@ -779,25 +789,13 @@ bool losHexBlocks(const MapHex& hex, const TransFxTable& transFx) {
 }
 ```
 
-T3's "Unmatched effective mask does not block" test becomes:
-
-```cpp
-TEST_CASE("LOS keys MapHex::u2 (MHX field 2), not the tile-derived mask", "[stage14][los]") {
-    auto f = losFixture(10, 10);
-    hexRef(f.map, 402).u2 = 32769;  // Grass|Tree: absent from this fixture's TRANSFX
-    CHECK(sees(f, 202, 602));
-    auto g = losFixture(10, 10);
-    hexRef(g.map, 402).tileId = 2;  // tile-derived mask would be 32768 (blocking) ...
-    hexRef(g.map, 402).u2 = 1;      // ... but the original reads u2 = Grass
-    CHECK(sees(g, 202, 602));
-    hexRef(g.map, 402).u2 = 32768;
-    CHECK_FALSE(sees(g, 202, 602));
-}
-```
-
-(the second block keeps the fixture's TILEINFO Tree row for this one test).
-Mutation: `key by effectiveTerrFxMask` → second block. The corpus "34" and
-32768/1 assertions stand.
+T3's "Unmatched effective mask does not block" test is replaced in place by
+"LOS keys MapHex::u2 (MHX field 2), never the tile-derived mask" (an
+unmatched `u2 = 32769` never blocks; a tree overlay tile with `u2` still
+Grass does not block; `u2 = 32768` blocks). Because the LOS API takes no
+`TileInfoTable`, a tile-derived key cannot be expressed; the remaining
+mutation is `unmatched key blocks` → that test's first block. The corpus
+"34" and 32768/1 assertions stand.
 
 ### P-10 `00464e50` for an empty hex — REPLACED
 
@@ -982,9 +980,9 @@ change `ai_turn_driver.cpp`, and drops the "00475980 pre-check…" test and the
 // already diverts to ai_DrlRedirectOrder (P-17, re/notes/ai.md Stage 14 T1).
 ```
 
-T5 mutations drop the three pre-check rows. The spec's AI table row is
-corrected accordingly (scope-reducing factual correction, flagged to the
-coordinator).
+T5 mutations drop the three pre-check rows (applied in place). **Andy
+acknowledged 2026-09-30: dead in the original; not ported**; the spec's AI
+table row says so.
 
 ### Stale implementation comments T2–T7 must correct (identified by T1)
 
@@ -1003,14 +1001,12 @@ coordinator).
 
 ### Decision-affecting findings for the coordinator (not decided by T1)
 
-1. **Pre-existing terrain-mask divergence (outside Stage 14 scope).** The
-   original's terrain seed (`00414c40`) decomposes `MapHex::u2`; the port's
-   `terrainEffectSum` decomposes `effectiveTerrFxMask`, which differs on
-   126,505 corpus hexes — every tree hex loses the Grass row (e.g. class 1
-   column Move 6 vs the port's 3). Stage 14 changes only the LOS key
-   (P-9); a movement/combat fix would widen scope → owner decision / T8
-   issue.
-2. **P-17 removes an approved spec item** (the original never executes it).
+1. **Terrain-mask divergence — RESOLVED by owner ruling 2026-09-30: added
+   to Stage 14 as Task 2B (Lane D).** The original's terrain seed
+   (`00414c40`) decomposes `MapHex::u2`; the port decomposes
+   `effectiveTerrFxMask`, which drops the Grass row on 126,505 corpus hexes.
+2. **P-17 — RESOLVED: Andy acknowledged 2026-09-30** (dead in the original;
+   not ported).
 3. **P-13 adds a renderer overlay to T4** (the spec's "distinct mark 2").
 4. **New issue candidates for T8:** the unported `00467c80`/`00467a60`
    org-blended `historyStat` writer (every attack); the original shows
@@ -1446,6 +1442,285 @@ Claude-Session: https://claude.ai/code/session_01BtjkshijTBGC624jFrRBqp'
   Stage any directly invalidated test file by its explicit path. Spec review
   then quality review on that exact commit.
 
+## Task 2B: Lane D — terrain-value decomposition from `MapHex::u2`
+
+**Added to Stage 14 by Andy, 2026-09-30** (T1 decision item 1). **Dispatch
+gate:** T1 fix round approved (Lane D pin) and T2 integrated. Same lane as T2
+(both edit `movement_cost.cpp`): own worktree
+`/private/tmp/cwg2-stage14-t2b`, branched from the integrated T2 tip. It does
+NOT gate T3–T7: the LOS block lookup already keys `u2` through
+`TransFxTable::find` (P-9) and never calls the terrain decomposition. T2B and
+the T3–T7 chain serialize their integration on `stage14-burn-down`; whichever
+integrates second rebases, re-runs every gate and re-records its grinds
+against its new base (never against T0).
+
+**Defect (pin: `re/notes/orders.md` "Stage 14 T1 fix round: terrain-value
+decomposition from u2 (Lane D)", evidence
+`/private/tmp/cwg2-stage14-t1-evidence/laned-impact.log`).** The original's
+seed builder `state_BuildTerrainEffects` (`00414c40`) decomposes hex `+0xc`
+= `MapHex::u2` (raw `414cc6 mov eax,[edx+0xc]` → `call 004147a0`); every
+other original terrain-word reader also reads `+0xc` (road-following
+`00415200` `param_1[3]`, AI `00437190`, `00436c90`, `00437750`, `00437a70`,
+LOS `00414750`). The port's `terrainEffectSum` decomposes
+`effectiveTerrFxMask(hex, tileInfo)` instead, which on the shipped corpus
+drops the Grass bit on **126,505 of 615,462 hexes in 208 of 213 maps**
+(`u2 = 32769` Grass|Tree vs port 32768 Tree, 126,475 hexes; `u2 = 33281`
+Grass|Major Road|Tree vs port 33280, 30 hexes). The original sums the Grass
+row into every such tree hex, e.g. class 1 formation 0: Move 3 → 6, Form
+1 → 4, Flee 2 → 5, Natural 2 → 1, O-Defend 0 → 8, H-Defend −2 → 12; class
+10 formation 0 Move 0 → 5 (admits ordinary movement on 126,465 tree hexes
+the port blocks); class 9 formation 0 Move 0 → 99 (still blocked).
+Retreat admission (T2) is unchanged on shipped data: 2,530,100 hex ×
+class/formation cases including each hex's own TMD col 1, 0 differences.
+
+**Files:** modify `engine/src/rules/movement_cost.cpp` (`terrainEffectSum`
+:27-37 mask source; `moveCost` road probe :173), `engine/src/rules/movement.h`
+(`terrainEffectSum` doc :204-210 "effectiveTerrFxMask ->" wording; moveCost
+doc step 3 :114-121 "first bit present in D's effectiveTerrFxMask"),
+`engine/src/gamedata/terrfx.h` (`effectiveTerrFxMask` doc :205-219: no longer
+the rules owner — HUD thumbnail proxy only), `engine/src/rules/ai_planner.cpp`
+(`hexHasNeighborStructure` :670, `scoreEngineerHex` :776), test fixture
+builders `engine/tests/combat_test_util.h` (`makeUniformMap` :78-93),
+`engine/tests/battle_screen_test_util.h` (`makeBareMap` :139-150),
+`engine/tests/rules_test_util.h` (:171), and every existing test fixture site
+that assigns `tileId`/`list3` (listed in Step 2); create
+`engine/tests/terrain_u2_test.cpp`; `engine/CMakeLists.txt` (test list).
+`battle_hud.cpp`'s terrain thumbnail keeps `effectiveTerrFxMask` (presentation
+proxy; the Grass bit has the lowest priority there, so no visible change).
+**Ledger (verbatim, `docs/superpowers/QUALITY-LEDGER.md`):**
+
+- S10-2 (`movement_cost.cpp` (`resolveUnitClass`), `combat.h`
+  (`unitClassOf`)): "Unit-class resolution lives twice across the layering
+  seam (combat.h includes movement.h, so movement_cost.cpp can't call
+  unitClassOf). If a 3rd home appears, hoist ONE accessor into movement.h
+  (the cycle-free shared home, same story as `unitStackOf`)." — watch: T2B
+  adds no class resolver.
+- S7-22 (`ai_planner.cpp`): "A 4th "nearest living opposing unit" loop copy
+  (the first three: `computeObjectiveHex`, the `bestAdjacentAttackHex`
+  lambda, `scoreFriendlyHex`'s FUN_0043aac0 computation — e.g. a
+  redirect-tree port) folds all of them." — watch: T2B edits two mask reads
+  only.
+- S7-6 only if `ai_planner.cpp:52-55` (`groupKey`) is touched — it must not
+  be.
+
+No save field (hexes are reloaded from `.MHX`; `u2` is already parsed by
+`map.cpp:19`), no rendering change, no new data.
+
+- [ ] **Step 1: Failing tests.** Create `engine/tests/terrain_u2_test.cpp`:
+
+```cpp
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <string>
+
+#include "combat_test_util.h"
+#include "corpus_util.h"
+#include "gamedata/gamedata_paths.h"
+#include "rules/ai_planner.h"
+#include "rules/movement.h"
+
+using namespace cwg2;
+using namespace cwg2::rules_test;
+
+namespace {
+// Grass (id 1) Move 2 / Flee 3, Tree (id 4) Move 3 / Flee 2, class 1 both formations.
+TerrFxTable grassTreeTerrFx() {
+    std::string tsv = kTerrFxHeader;
+    for (const auto& [id, move, flee] : {std::tuple{1, 2, 3}, std::tuple{4, 3, 2}}) {
+        for (int formation : {0, 1}) {
+            std::vector<std::string> c(29, "0");
+            c[0] = std::to_string(id); c[1] = "T"; c[2] = "1"; c[3] = std::to_string(formation); c[4] = "T";
+            c[6] = std::to_string(move); c[9] = std::to_string(flee); c[11] = "1"; c[27] = "T"; c[28] = "T";
+            for (size_t i = 0; i < c.size(); ++i) tsv += (i ? "\t" : "") + c[i];
+            tsv += "\r\n";
+        }
+    }
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+// Shipped TRANSFX shape: 1 -> Index 1, 32768 -> Index 4, 32769 (Grass/Tree) -> Index 0 (decompose).
+TransFxTable grassTreeTransFx() {
+    const std::string tsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + "32768\t4\t1\t1\tTree\t\t\r\n" +
+                            "32769\t0\t1\t1\tGrass/Tree\t\t\r\n";
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+// TILEINFO: tile 1 = Grass (1), tile 2 = Tree (32768) -- the tile-derived mask the port used to read.
+TileInfoTable grassTreeTiles() {
+    const std::string tsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "2\t32768\tTree\t0\t1\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+}
+BattleUnit infantry(int hexId) {
+    BattleUnit u;
+    u.hexId = hexId; u.unitTypeIdx = 0; u.formation = 0;  // makeUnitTypes row 0: 9001, class 1
+    return u;
+}
+MapHex& hexRef(ScenarioMap& m, int id) {
+    return m.hexes[size_t(id / 100) * size_t(m.info.ysize) + size_t(id % 100)];
+}
+}  // namespace
+
+TEST_CASE("terrainEffectSum decomposes MapHex::u2, not the tile-derived mask (Lane D)", "[stage14][terrain-u2]") {
+    const SpreadTable types = makeUnitTypes();
+    const TerrFxTable terrain = grassTreeTerrFx();
+    const TransFxTable trans = grassTreeTransFx();
+    const TileInfoTable tiles = grassTreeTiles();
+    ScenarioMap map = makeUniformMap(5, 5);
+    hexRef(map, 203).tileId = 2;      // tree tile: effectiveTerrFxMask = 32768 (Tree only)
+    hexRef(map, 203).u2 = 32769;      // the original's word: Grass|Tree -> TRANSFX Index 0 -> Grass + Tree
+    const BattleUnit u = infantry(202);
+    const TerrainEffectSum move = terrainEffectSum(u, types, map, tiles, terrain, trans, 203, &TerrFxRow::move);
+    REQUIRE(move.resolved);
+    CHECK(move.total == 5);  // Grass 2 + Tree 3 (the port read 3)
+    CHECK(terrainEffectSum(u, types, map, tiles, terrain, trans, 203, &TerrFxRow::flee).total == 5);  // 3 + 2
+    CHECK(moveCost(u, types, map, tiles, terrain, trans, 202, 203) == 5);
+    hexRef(map, 204).u2 = 32768;      // grass TILE but the word says Tree -> Tree only
+    CHECK(terrainEffectSum(u, types, map, tiles, terrain, trans, 204, &TerrFxRow::move).total == 3);  // port read 2
+    hexRef(map, 204).u2 = 0;          // no word -> nothing resolves (original: all-zero seed, blocked)
+    CHECK_FALSE(terrainEffectSum(u, types, map, tiles, terrain, trans, 204, &TerrFxRow::move).resolved);
+    CHECK(moveCost(u, types, map, tiles, terrain, trans, 203, 204) == kBlockedMoveCost);
+}
+
+TEST_CASE("Retreat admission is unchanged by the u2 decomposition on a tree hex", "[stage14][terrain-u2]") {
+    const SpreadTable types = makeUnitTypes();
+    ScenarioMap map = makeUniformMap(5, 5);
+    hexRef(map, 203).tileId = 2;
+    hexRef(map, 203).u2 = 32769;  // Flee Grass 3 + Tree 2 = 5: still in [1,19]
+    CHECK(retreatAdmits(infantry(202), types, map, grassTreeTiles(), grassTreeTerrFx(), grassTreeTransFx(), 203));
+}
+
+TEST_CASE("AI structure tests read MapHex::u2 (00437190)", "[stage14][terrain-u2]") {
+    // FUN_00437190: a neighbour with a gate bit (0x20|0x40) AND a structure bit.
+    ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tiles = grassTreeTiles();
+    AiMapContext ctx{&map, &tiles, nullptr, nullptr};
+    CHECK_FALSE(hexHasNeighborStructure(ctx, 202));
+    hexRef(map, 203).u2 = 0x20 | 0x100;  // the word alone carries the bits; no tile does
+    CHECK(hexHasNeighborStructure(ctx, 202));
+}
+
+TEST_CASE("Shipped BULL1 tree hex 10 sums Grass + Trees (class 1 column)", "[corpus][stage14][terrain-u2]") {
+    const auto root = test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable types = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const TileInfoTable tiles = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrain = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable trans = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    const MapHex* hex = hexAt(set.map, 10);
+    REQUIRE(hex);
+    REQUIRE(hex->u2 == 32769);                              // T1 corpus pin (laned-impact.log)
+    REQUIRE(effectiveTerrFxMask(*hex, tiles) == 32768u);    // the port's former key
+    REQUIRE(hex->terrModIdx == 99999);
+    BattleUnit u;
+    const int idCol = findColumn(types, "ID");
+    for (size_t i = 0; i < types.rows.size(); ++i)
+        if (cellIntAt(types, int(i), idCol, -1) == 1001) u.unitTypeIdx = int(i);  // class 1 (stage13 pin)
+    REQUIRE(u.unitTypeIdx >= 0);
+    u.formation = 0;
+    CHECK(terrainEffectSum(u, types, set.map, tiles, terrain, trans, 10, &TerrFxRow::move).total == 6);  // 3 + 3
+    CHECK(terrainEffectSum(u, types, set.map, tiles, terrain, trans, 10, &TerrFxRow::flee).total == 5);  // 3 + 2
+    CHECK(terrainEffectSum(u, types, set.map, tiles, terrain, trans, 10, &TerrFxRow::coverNatural).total == 1);  // 2 -> 1
+}
+```
+
+  (`BattleUnit::unitTypeIdx` defaults to −1; add `#include <tuple>`,
+  `<vector>`, `gamedata/game_set.h`.) Red: the first case reads 3/2/3 and
+  2; the BULL1 case reads 3/2/2; the AI case returns false.
+
+- [ ] **Step 2: Implement.** `movement_cost.cpp` `terrainEffectSum`:
+
+```cpp
+    const MapHex* hex = hexAt(map, hexId);
+    if (!hex) return {};
+    // Lane D [RE 00414c40 -> 004147a0(hex+0xc)]: the original decomposes the hex's own
+    // MHX field-2 word (MapHex::u2, loaded verbatim by 00413d10 case 2), NOT the
+    // tile-derived effectiveTerrFxMask -- which drops the Grass bit on every shipped
+    // tree hex (re/notes/orders.md Stage 14 Lane D pin). An empty/unresolvable word
+    // resolves nothing (the original folds an all-zero seed; Move 0 blocks either way).
+    const std::vector<int> terrainIds = terrFxIdsForMask(uint32_t(hex->u2), transFx);
+    if (terrainIds.empty()) return {};
+```
+
+  (`tileInfo` stays in the public signature, now read only by callers that
+  forward it; `(void)tileInfo;` with a one-line comment. A signature sweep
+  removing it from ~20 call sites is out of scope — record it for T8's ledger
+  audit as a new WATCH row.) `moveCost` road probe (:173): `const
+  std::optional<uint32_t> mask = uint32_t(toHex->u2);` with the citation
+  `00415200 reads D's param_1[3] = hex+0xc` (keep `probeTerrFxId`'s
+  `std::optional` parameter). `ai_planner.cpp`: `hexHasNeighborStructure`
+  uses `const uint32_t mask = uint32_t(nh->u2);` (cite `00437190:10`) and no
+  longer needs `mapCtx.tileInfo` for this test; `scoreEngineerHex` uses
+  `uint32_t(hex->u2)` (cite `00436c90:15`). Rewrite the `terrainEffectSum`,
+  moveCost step 3 and `effectiveTerrFxMask` doc comments accordingly
+  (effectiveTerrFxMask: "presentation proxy for the HUD terrain thumbnail;
+  rules read `MapHex::u2`").
+
+  Fixture migration (behaviour-preserving): `makeUniformMap` and
+  `makeBareMap` set `u2 = 1` (Grass, matching `tileId = 1`). Every existing
+  fixture site that assigns `tileId`/`list3` additionally assigns `u2` to the
+  mask that fixture's OWN TILEINFO yields (OR of base tile and overlays), or
+  `u2 = 0` where the tile is deliberately unresolvable (`999`, `99999`, `-1`):
+  `ai_battle_e2e_test.cpp:191,232,279`; `ai_planner_test.cpp:161-162,1145,
+  1276,1291,1308,1331,1453`; `ai_turn_test.cpp:149`; `attack_plan_test.cpp:
+  71-72,123,134,153,164,174,181,188,198,239,263,311,331,338`;
+  `charge_screen_test.cpp:1139-1140,1419`; `battle_screen_test.cpp:4654-4655,
+  4756`; `combat_dispatch_test.cpp:442-443`; `combat_morale_test.cpp:720-724`;
+  `menu_flow_e2e_test.cpp:328`; `movement_test.cpp:233,279,1258-1262`;
+  `movement_zoc_test.cpp:59-60,95,245,261,432,436`; `orders_test.cpp:63-64`;
+  `stage13_corpus_test.cpp:60-61`; `rules_test_util.h:171`;
+  `combat_test_util.h:87-88`; `battle_screen_test_util.h:148`
+  (re-run `rg -n "tileId\s*=|list3\s*=" engine/tests` and cover any new site).
+  `battle_hud_test.cpp:714,958-959` (HUD thumbnail), `map_renderer_test.cpp`
+  (renderer) and `gamedata_test.cpp`/`terrfx_test.cpp` (they test
+  `effectiveTerrFxMask` itself) are left unchanged. Record the full
+  site → tileId/list3 → u2 table in the evidence index. No existing expected
+  value may change; if one does, the fixture's `u2` is wrong — fix the
+  fixture, not the expectation.
+
+- [ ] **Step 3: Green, mutations, corpus, grinds.** Run `[stage14][terrain-u2]`,
+  `[corpus]`, the full suite serial and parallel, the RE commands.
+  Mutations (each must fail a named assertion in `terrain_u2_test.cpp`):
+  `terrainEffectSum keyed by effectiveTerrFxMask` → first case `move.total ==
+  5` and the BULL1 case; `u2 == 0 treated as Grass` → first case's
+  `resolved`/`kBlockedMoveCost` checks; `AI structure keyed by the tile mask`
+  → AI case; `road probe keyed by the tile mask` → add one `moveCost` case to
+  `terrain_u2_test.cpp` where the road bit (0x100) is present only in `u2`
+  (Road row Contig override from the existing `rules_test_util.h` road
+  fixture) and assert the Contig cost. Existing corpus tests whose numbers
+  move (e.g. `stage13_corpus_test.cpp`, `corpus_battle_test.cpp`) are
+  updated only with an independently pinned explanation naming the tree hex
+  (`u2` 32769/33281) the path crosses.
+
+  **Grinds — this WILL change outputs broadly** (BULL1 967, HARDEE1 1,174,
+  3VICKS2 624 affected hexes). Every delta is explained by this procedure:
+  (1) **revert check:** a scratch build that restores only the
+  `terrainEffectSum` key to `effectiveTerrFxMask` (road/AI reads also
+  reverted) must reproduce the base-commit outputs byte-identically — this
+  proves the decomposition is the sole cause; (2) for each grind, the first
+  differing line is attributed to a named hex whose `u2 != effectiveTerrFxMask`
+  (the per-scenario lists come from re-running
+  `/private/tmp/cwg2-stage14-t1-evidence/tools/laned.py`-style enumeration
+  for HARDEE1/BULL1/3VICKS2) and to the field that changed there (Move for
+  MOV lines, Natural/Prepared/O-/H-Defend for ATK casualty lines, Morale for
+  morale lines); (3) later differences are recorded as cascade from that
+  first divergence. The headless attack grinds (`--grind-unit`) change only
+  if the attacker's or defender's hex is a tree hex — state which.
+
+- [ ] **Step 4: Commit**, then spec and quality review:
+
+```sh
+git add -- engine/src/rules/movement_cost.cpp engine/src/rules/movement.h engine/src/gamedata/terrfx.h engine/src/rules/ai_planner.cpp engine/tests/terrain_u2_test.cpp engine/tests/combat_test_util.h engine/tests/battle_screen_test_util.h engine/tests/rules_test_util.h engine/tests/ai_battle_e2e_test.cpp engine/tests/ai_planner_test.cpp engine/tests/ai_turn_test.cpp engine/tests/attack_plan_test.cpp engine/tests/charge_screen_test.cpp engine/tests/battle_screen_test.cpp engine/tests/combat_dispatch_test.cpp engine/tests/combat_morale_test.cpp engine/tests/menu_flow_e2e_test.cpp engine/tests/movement_test.cpp engine/tests/movement_zoc_test.cpp engine/tests/orders_test.cpp engine/tests/stage13_corpus_test.cpp engine/CMakeLists.txt
+git commit -m 'fix(rules): build terrain values from the hex terrain word u2 (Lane D)' -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BtjkshijTBGC624jFrRBqp'
+```
+
+  (Add any further explicitly-named file the migration touches; never a glob.)
+
 ## Task 3: Terrain LOS core (`rules/los.{h,cpp}`)
 
 **Dispatch gate:** T1 approved (P-6, P-7, P-9). **Files:** create
@@ -1474,20 +1749,17 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
+// P-9/X-1: LOS keys MapHex::u2 (MHX field 2), so no TILEINFO is involved; a
+// blocking hex is made by setting u2 = 32768 (TRANSFX "Tree", LOS Block? 1).
+constexpr int kTreeU2 = 32768;
 struct LosFixture {
     ScenarioMap map;
-    TileInfoTable tiles;
     TransFxTable trans;
 };
 LosFixture losFixture(int cols, int rows) {
     LosFixture f;
     f.map = makeUniformMap(cols, rows);
-    const std::string tileTsv =
-        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
-        "2\t32768\tTree\t0\t1\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
-    f.tiles = parseTileInfo(reinterpret_cast<const uint8_t*>(tileTsv.data()), tileTsv.size(), "TILEINFO.TXT");
+    for (auto& h : f.map.hexes) h.u2 = 1;  // Grass, matching the uniform tile
     const std::string transTsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + "32768\t4\t1\t1\tTree\t\t\r\n";
     f.trans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
     return f;
@@ -1495,7 +1767,7 @@ LosFixture losFixture(int cols, int rows) {
 MapHex& hexRef(ScenarioMap& m, int id) {
     return m.hexes[size_t(id / 100) * size_t(m.info.ysize) + size_t(id % 100)];
 }
-bool sees(const LosFixture& f, int from, int to) { return losHexToHex(from, to, f.map, f.tiles, f.trans); }
+bool sees(const LosFixture& f, int from, int to) { return losHexToHex(from, to, f.map, f.trans); }
 }  // namespace
 
 TEST_CASE("Line builder: straight row 202->602 adds spine pairs at odd steps (W=10 and W=9)", "[stage14][los]") {
@@ -1514,6 +1786,18 @@ TEST_CASE("Line builder: vertical line has no extra entries", "[stage14][los]") 
     CHECK(buildLosLine(201, 205, 10) == expected);
 }
 
+TEST_CASE("Line builder: crossing branch 202->306 (dc=1, da=3, N=4, g=1)", "[stage14][los]") {
+    // P-7 hand derivation: main entries (2,3) (3,5) (3,5) (3,6); k=1, i=2 skips entry 2 and
+    // adds (col idx 2, axial idx 1) = (3,4) and (col idx 1, axial idx 2) = (2,4).
+    const std::vector<LosLineEntry> expected = {
+        {2, 3, false, false}, {3, 5, false, true}, {3, 5, false, false}, {3, 6, false, false},
+        {3, 4, false, false}, {2, 4, false, false}};
+    for (int width : {10, 9}) {
+        INFO("map width=" << width);
+        CHECK(buildLosLine(202, 306, width) == expected);
+    }
+}
+
 TEST_CASE("Axial distance helper equals hexDistance on even and odd widths", "[stage14][los]") {
     for (int width : {9, 10})
         for (int a = 0; a < width * 100; a += 100)
@@ -1528,15 +1812,15 @@ TEST_CASE("Axial distance helper equals hexDistance on even and odd widths", "[s
 TEST_CASE("Flat ground: only blocking terrain blocks; a spine pair blocks only if both block", "[stage14][los]") {
     auto f = losFixture(10, 10);
     CHECK(sees(f, 202, 602));
-    hexRef(f.map, 302).tileId = 2;   // one side of the 302/303 spine pair
+    hexRef(f.map, 302).u2 = kTreeU2;  // one side of the 302/303 spine pair
     CHECK(sees(f, 202, 602));
-    hexRef(f.map, 303).tileId = 2;   // both sides
+    hexRef(f.map, 303).u2 = kTreeU2;  // both sides
     CHECK_FALSE(sees(f, 202, 602));
     auto g = losFixture(10, 10);
-    hexRef(g.map, 402).tileId = 2;   // ordinary interior entry
+    hexRef(g.map, 402).u2 = kTreeU2;  // ordinary interior entry
     CHECK_FALSE(sees(g, 202, 602));
     auto h = losFixture(10, 10);
-    hexRef(h.map, 602).tileId = 2;   // the target itself never blocks
+    hexRef(h.map, 602).u2 = kTreeU2;  // the target itself never blocks
     CHECK(sees(h, 202, 602));
     CHECK(sees(h, 202, 203));        // distance < 2 always visible
 }
@@ -1562,14 +1846,14 @@ TEST_CASE("Elevation block-rule matrix on a vertical line 201->205", "[stage14][
 
 TEST_CASE("Unit wrapper sorts hex ids low-first", "[stage14][los]") {
     auto f = losFixture(10, 10);
-    hexRef(f.map, 402).tileId = 2;
+    hexRef(f.map, 402).u2 = kTreeU2;
     BattleState state;
     BattleUnit u;
     u.hexId = 602;
     state.addUnit(u);
-    CHECK(losUnitToHex(state, 0, 202, f.map, f.tiles, f.trans) == losHexToHex(202, 602, f.map, f.tiles, f.trans));
-    // T1 (P-7) adds the literal asymmetric pair here: losUnitToHex(from=high id) must equal
-    // losHexToHex(low, high) and differ from losHexToHex(high, low).
+    CHECK(losUnitToHex(state, 0, 202, f.map, f.trans) == losHexToHex(202, 602, f.map, f.trans));
+    // P-7: no forward/reverse pair differs (5.49M pairs checked), so the 00433350 sort is
+    // observationally neutral -- kept for fidelity; its mutation is a recorded equivalent mutant.
 }
 
 TEST_CASE("TRANSFX LOS Block? parses for every shipped row", "[corpus][stage14][los]") {
@@ -1586,10 +1870,15 @@ TEST_CASE("TRANSFX LOS Block? parses for every shipped row", "[corpus][stage14][
     CHECK_FALSE(trans.find(1)->losBlock);
 }
 
-TEST_CASE("Unmatched effective mask does not block", "[stage14][los]") {
+TEST_CASE("LOS keys MapHex::u2 (MHX field 2), never the tile-derived mask", "[stage14][los]") {
     auto f = losFixture(10, 10);
-    hexRef(f.map, 402).list3 = {2, 99999, 99999, 99999};  // Grass|Tree = 32769, absent from this TRANSFX
+    hexRef(f.map, 402).u2 = 32769;  // Grass|Tree: absent from this fixture's TRANSFX -> never blocks
     CHECK(sees(f, 202, 602));
+    auto g = losFixture(10, 10);
+    hexRef(g.map, 402).list3 = {2, 99999, 99999, 99999};  // a tree overlay tile id; u2 stays Grass
+    CHECK(sees(g, 202, 602));
+    hexRef(g.map, 402).u2 = kTreeU2;
+    CHECK_FALSE(sees(g, 202, 602));
 }
 ```
 
@@ -1614,7 +1903,6 @@ TEST_CASE("Unmatched effective mask does not block", "[stage14][los]") {
 
 #include "gamedata/game_set.h"
 #include "gamedata/terrfx.h"
-#include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 
 namespace cwg2 {
@@ -1632,17 +1920,16 @@ struct LosLineEntry {
 int losHexDistance(int fromHexId, int toHexId, int mapCols);
 // 004337d0 (debug visualizer, DAT_004f1264 path dropped). mapCols = g_MapInfo.
 std::vector<LosLineEntry> buildLosLine(int fromHexId, int toHexId, int mapCols);
-// 00414750: exact TRANSFX match of the hex's effective mask; unmatched never blocks.
-bool losHexBlocks(const MapHex& hex, const TileInfoTable& tileInfo, const TransFxTable& transFx);
+// 00414750(hex+0xc): exact TRANSFX match of MapHex::u2 (MHX field 2, verbatim) -- NOT
+// effectiveTerrFxMask (P-9); unmatched never blocks.
+bool losHexBlocks(const MapHex& hex, const TransFxTable& transFx);
 // 004333f0 -> 00433440: caller order preserved ('c' save early-out dropped).
-bool losHexToHex(int fromHexId, int toHexId, const ScenarioMap& map, const TileInfoTable& tileInfo,
-                 const TransFxTable& transFx);
-// 00433350's sort: lower hex id first, then losHexToHex.
-bool losBetweenSorted(int hexA, int hexB, const ScenarioMap& map, const TileInfoTable& tileInfo,
-                      const TransFxTable& transFx);
+bool losHexToHex(int fromHexId, int toHexId, const ScenarioMap& map, const TransFxTable& transFx);
+// 00433350's sort: lower hex id first, then losHexToHex (observationally neutral, P-7).
+bool losBetweenSorted(int hexA, int hexB, const ScenarioMap& map, const TransFxTable& transFx);
 // 00433350: from the unit's current hex.
 bool losUnitToHex(const BattleState& state, int unitIdx, int targetHexId, const ScenarioMap& map,
-                  const TileInfoTable& tileInfo, const TransFxTable& transFx);
+                  const TransFxTable& transFx);
 
 }  // namespace cwg2
 ```
@@ -1747,15 +2034,13 @@ std::vector<LosLineEntry> buildLosLine(int fromHexId, int toHexId, int mapCols) 
     return line;
 }
 
-bool losHexBlocks(const MapHex& hex, const TileInfoTable& tileInfo, const TransFxTable& transFx) {
-    const std::optional<uint32_t> mask = effectiveTerrFxMask(hex, tileInfo);
-    if (!mask) return false;
-    const TransFxRow* row = transFx.find(*mask);
+bool losHexBlocks(const MapHex& hex, const TransFxTable& transFx) {
+    // 00414750(hex+0xc): MapHex::u2 verbatim, NOT effectiveTerrFxMask (P-9).
+    const TransFxRow* row = transFx.find(uint32_t(hex.u2));
     return row && row->losBlock;
 }
 
-bool losHexToHex(int fromHexId, int toHexId, const ScenarioMap& map, const TileInfoTable& tileInfo,
-                 const TransFxTable& transFx) {
+bool losHexToHex(int fromHexId, int toHexId, const ScenarioMap& map, const TransFxTable& transFx) {
     const int mapCols = map.info.xsize;
     const int n = losHexDistance(fromHexId, toHexId, mapCols);
     if (n < 2) return true;
@@ -1770,7 +2055,7 @@ bool losHexToHex(int fromHexId, int toHexId, const ScenarioMap& map, const TileI
     const auto height = [&](const LosLineEntry& e, bool& known) {
         const MapHex* h = hexAt(map, e.col * 100 + e.row);
         known = h != nullptr;
-        return h ? h->elevGrid + (losHexBlocks(*h, tileInfo, transFx) ? 1 : 0) : 0;
+        return h ? h->elevGrid + (losHexBlocks(*h, transFx) ? 1 : 0) : 0;
     };
     for (size_t i = 0; i < line.size(); ++i) {
         const LosLineEntry& e = line[i];
@@ -1801,34 +2086,39 @@ bool losHexToHex(int fromHexId, int toHexId, const ScenarioMap& map, const TileI
     return true;
 }
 
-bool losBetweenSorted(int hexA, int hexB, const ScenarioMap& map, const TileInfoTable& tileInfo,
-                      const TransFxTable& transFx) {
-    return losHexToHex(std::min(hexA, hexB), std::max(hexA, hexB), map, tileInfo, transFx);
+bool losBetweenSorted(int hexA, int hexB, const ScenarioMap& map, const TransFxTable& transFx) {
+    return losHexToHex(std::min(hexA, hexB), std::max(hexA, hexB), map, transFx);
 }
 
 bool losUnitToHex(const BattleState& state, int unitIdx, int targetHexId, const ScenarioMap& map,
-                  const TileInfoTable& tileInfo, const TransFxTable& transFx) {
+                  const TransFxTable& transFx) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return true;
-    return losBetweenSorted(state.units[size_t(unitIdx)].hexId, targetHexId, map, tileInfo, transFx);
+    return losBetweenSorted(state.units[size_t(unitIdx)].hexId, targetHexId, map, transFx);
 }
 
 }  // namespace cwg2
 ```
 
   Add `src/rules/los.cpp` to `cwg2_rules` and `tests/los_test.cpp` to
-  `cwg2_tests`. Any T1 REPLACED entry in P-6/P-7/P-9 overrides the code above.
+  `cwg2_tests`. (T1 amendment applied in place: P-9/X-1 `u2` key and no
+  `TileInfoTable` parameter; P-7 crossing golden and symmetry note.)
 
 - [ ] **Step 3: Green** `[stage14][los]` and full gates; grinds byte-identical
-  to T0 (and to T2 if integrated first).
+  to the base commit's outputs (T0, or the integrated T2/T2B tip — never T0
+  once Lane D has integrated).
 - [ ] **Step 4: Mutations:** `B==H rule < instead of <=` (`d2 < (b-low)*d1`) →
   elevation row `{4,1,202,4,false}`; `interior equality admitted as block`
   (drop `p4 - p5 != 0`) → rows `{5,1,204,2,true}` and `{5,1,202,4,true}`;
   `spine AND→OR` (return false when the first of a pair blocks) → "Flat
   ground…" single-tree-at-302 check; `sort removed from losBetweenSorted` →
-  T1's asymmetric pair in "Unit wrapper…"; `rounding half-to-even/truncate`
+  recorded EQUIVALENT mutant (P-7: the line and walk are reversal-symmetric,
+  `los-symmetry.log`); crossing `sameSign` inverted → "crossing branch
+  202->306" golden; `rounding half-to-even/truncate`
   (`roundDivHalfAway` → `num / den`) → straight-row golden line;
   `parity formula swapped` (odd branch for even width) → W=10 golden line;
-  `unmatched mask blocks` → "Unmatched effective mask…".
+  `unmatched key blocks` → "LOS keys MapHex::u2…" first block; `key read
+  from the overlay tile instead of u2` (any TILEINFO-derived key) → its
+  second block.
 - [ ] **Step 5: Commit**, then spec and quality review:
 
 ```sh
@@ -1851,10 +2141,18 @@ Claude-Session: https://claude.ai/code/session_01BtjkshijTBGC624jFrRBqp'
 `finalizeAttack` :58-65 and :111-121, `attackWouldExecute` :127, planAttack
 calls :29, :188, :310); create `engine/tests/line_of_fire_test.cpp`,
 `engine/tests/indirect_fire_screen_test.cpp`; modify
-`engine/tests/map_renderer_test.cpp` (append one case); `engine/CMakeLists.txt`.
-**Ledger:** S11-1, S8-7, S11-4 (combat.cpp, battle_screen_input.cpp). No
-`battle_screen.{h,cpp}` edit is planned in T4; if one becomes necessary, brief
-S7-2/S7-9/S9-5/S10-5/S11-4 first.
+`engine/tests/map_renderer_test.cpp` (append two cases); P-13 (mark 2):
+`engine/src/battle/map_bits.h`/`.cpp` (new `attackRangeIndirectBlind()` beside
+`moveRangeUnreachable()` :95 / :46-49), `engine/src/battle/map_renderer.h`/`.cpp`
+(`renderUnits` decl :157-160, shade site :467-470 only — never the S7-6
+`:540-541` site), `engine/src/shell/screens/battle_screen.h`/`.cpp`
+(`renderUnits` call :2260, optional `devIndirectBlindPtr()` seam beside
+`devAttackRangePtr()` :258); `engine/CMakeLists.txt`.
+**Ledger:** S11-1, S8-7, S11-4 (combat.cpp, battle_screen_input.cpp,
+battle_screen.cpp); the `battle_screen.{h,cpp}` touch also brings S7-2, S7-9,
+S9-5 and S10-5 (quote their full cells from the ledger in the brief; T4 adds
+no modal and no save field, so S10-5/S9-2 stay watches); S7-6 only if
+`map_renderer.cpp:540-541` is touched (it must not be).
 
 - [ ] **Step 1: Failing rules tests.** Create
   `engine/tests/line_of_fire_test.cpp`:
@@ -1897,7 +2195,7 @@ LofFixture lofFixture(int weaponIdx, int targetHex, bool tree) {
     f.tiles = parseTileInfo(reinterpret_cast<const uint8_t*>(tileTsv.data()), tileTsv.size(), "TILEINFO.TXT");
     const std::string transTsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + "32768\t4\t1\t1\tTree\t\t\r\n";
     f.trans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
-    if (tree) f.map.hexes[size_t(4 * 10 + 2)].tileId = 2;  // hex 402
+    if (tree) f.map.hexes[size_t(4 * 10 + 2)].u2 = 32768;  // hex 402: TRANSFX Tree key (P-9/X-1)
     BattleUnit gun;
     gun.side = 0; gun.hexId = 202; gun.unitTypeIdx = 4; gun.weaponIdx = weaponIdx;
     gun.men = gun.origMen = 100; gun.supply = 8; gun.mp = 5; gun.formation = 1;
@@ -1929,12 +2227,12 @@ TEST_CASE("Line of Fire matrix: preference x direct/indirect x adjacent/ranged",
 
 TEST_CASE("attackRangeMark ports 00433150's per-hex marks", "[stage14][line-of-fire]") {
     const auto f = lofFixture(2, 602, true);
-    CHECK(attackRangeMark(202, 602, 5, false, true, f.map, f.tiles, f.trans) == AttackRangeMark::kNone);
-    CHECK(attackRangeMark(202, 602, 5, true, true, f.map, f.tiles, f.trans) == AttackRangeMark::kIndirectBlind);
-    CHECK(attackRangeMark(202, 602, 5, false, false, f.map, f.tiles, f.trans) == AttackRangeMark::kVisible);
-    CHECK(attackRangeMark(202, 802, 5, false, false, f.map, f.tiles, f.trans) == AttackRangeMark::kNone);  // out of range
+    CHECK(attackRangeMark(202, 602, 5, false, true, f.map, f.trans) == AttackRangeMark::kNone);
+    CHECK(attackRangeMark(202, 602, 5, true, true, f.map, f.trans) == AttackRangeMark::kIndirectBlind);
+    CHECK(attackRangeMark(202, 602, 5, false, false, f.map, f.trans) == AttackRangeMark::kVisible);
+    CHECK(attackRangeMark(202, 802, 5, false, false, f.map, f.trans) == AttackRangeMark::kNone);  // out of range
     const auto clear = lofFixture(2, 602, false);
-    CHECK(attackRangeMark(202, 602, 5, true, true, clear.map, clear.tiles, clear.trans) == AttackRangeMark::kVisible);
+    CHECK(attackRangeMark(202, 602, 5, true, true, clear.map, clear.trans) == AttackRangeMark::kVisible);
 }
 
 TEST_CASE("resolveAttack honours AttackOptions::lineOfFire without mutating state", "[stage14][line-of-fire]") {
@@ -1965,16 +2263,16 @@ TEST_CASE("resolveAttack honours AttackOptions::lineOfFire without mutating stat
 // indirect weapon's no-LOS hex. Line of Fire off marks every in-range hex 1.
 enum class AttackRangeMark { kNone = 0, kVisible = 1, kIndirectBlind = 2 };
 AttackRangeMark attackRangeMark(int fromHexId, int hexId, int weaponRange, bool weaponIndirect, bool lineOfFire,
-                                const ScenarioMap& map, const TileInfoTable& tileInfo, const TransFxTable& transFx);
+                                const ScenarioMap& map, const TransFxTable& transFx);
 ```
 
   `los.cpp`:
 
 ```cpp
 AttackRangeMark attackRangeMark(int fromHexId, int hexId, int weaponRange, bool weaponIndirect, bool lineOfFire,
-                                const ScenarioMap& map, const TileInfoTable& tileInfo, const TransFxTable& transFx) {
+                                const ScenarioMap& map, const TransFxTable& transFx) {
     if (hexDistance(fromHexId, hexId) > weaponRange) return AttackRangeMark::kNone;
-    if (!lineOfFire || losBetweenSorted(fromHexId, hexId, map, tileInfo, transFx)) return AttackRangeMark::kVisible;
+    if (!lineOfFire || losBetweenSorted(fromHexId, hexId, map, transFx)) return AttackRangeMark::kVisible;
     return weaponIndirect ? AttackRangeMark::kIndirectBlind : AttackRangeMark::kNone;
 }
 ```
@@ -1993,7 +2291,7 @@ AttackRangeMark attackRangeMark(int fromHexId, int hexId, int weaponRange, bool 
     // (00490330 default: No_sir.wav only).
     if (lineOfFire && gates.range > 1 &&
         attackRangeMark(fromHexId, targetHexId, gates.range, weaponIntCol(attacker, weapons, "Indirect?", 0) != 0,
-                        true, map, tileInfo, transFx) == AttackRangeMark::kNone)
+                        true, map, transFx) == AttackRangeMark::kNone)
         return {false, "", /*beepOnly=*/true};
 ```
 
@@ -2023,20 +2321,17 @@ namespace {
 const std::string kWeaponTextIndirect =
     "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\tCanSee\tCan't See\r\n"
     "501\t8\t5\t0\t0\t0\t0\r\n505\t8\t5\t5\t0\t0\t0\r\n506\t8\t5\t5\t2\t100\t60\r\n";
-const std::string kTileInfoTextWithTree = cwg2::test::kTileInfoText +
-    "2\t32768\tTree\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+// LOS keys MapHex::u2 (P-9/X-1): only the TRANSFX row is needed; the tree hex
+// itself is marked in makeArtilleryModel via u2.
 const std::string kTransFxTextWithTree = cwg2::test::kTransFxText + "32768\t4\t1\t1\tTree\t\t\r\n";
 
-void installTrees(Harness& h) {
-    writeTextFile(h.dir / "SPREAD" / "TILEINFO.TXT", kTileInfoTextWithTree);
-    writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT", kTransFxTextWithTree);
-}
+void installTrees(Harness& h) { writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT", kTransFxTextWithTree); }
 
 // Confederate artillery (9003, deployed) at 505; Union infantry at 509;
 // a tree at 507 when `tree`. Vertical line, no spine pair.
 BattleModel makeArtilleryModel(int weaponId, bool tree, int unionHex = 509) {
     ScenarioSet set = makeBareMap();
-    if (tree) set.map.hexes[size_t(5 * 30 + 7)].tileId = 2;
+    if (tree) set.map.hexes[size_t(5 * 30 + 7)].u2 = 32768;  // hex 507: TRANSFX Tree key
     UnitRecord gun;
     gun.id = 1; gun.side = 0; gun.hexId = 505; gun.movePoints = 5; gun.unitTypeId = 9003;
     gun.weaponId = weaponId; gun.origMen = gun.men = 100; gun.u8 = 85;
@@ -2147,7 +2442,7 @@ TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fir
     const std::string transTsv = rules_test::kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n32768\t4\t1\t1\tTree\t\t\r\n";
     const auto rulesTrans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
     ScenarioMap rulesMap = rules_test::makeUniformMap(10, 10);
-    rulesMap.hexes[size_t(1 * 10 + 4)].tileId = 2;
+    rulesMap.hexes[size_t(1 * 10 + 4)].u2 = 32768;  // hex 104: TRANSFX Tree key (P-9/X-1)
     BattleState st;
     BattleUnit gun; gun.side = 0; gun.hexId = 106; gun.unitTypeIdx = 4; gun.weaponIdx = 2;
     gun.men = gun.origMen = 100; gun.supply = 8; gun.mp = 5; gun.formation = 1;
@@ -2187,8 +2482,94 @@ TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fir
 }
 ```
 
-  Add the includes the case needs (`rules/attack_plan.h`, `combat_test_util.h`)
-  at the file top.
+  Second case (P-13, mark 2 drawn distinctly), same layout, indirect weapon:
+
+```cpp
+TEST_CASE("renderUnits: an indirect target without LOS draws the mark-2 cell", "[stage14][line-of-fire]") {
+    // 004b7a40 draws DAT_005a8da0 (MAPBITS (70,420,70,60) = cell (1,7)) for mark 2; mark 1 draws nothing.
+    const std::string transTsv = rules_test::kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n32768\t4\t1\t1\tTree\t\t\r\n";
+    const auto rulesTrans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
+    ScenarioMap rulesMap = rules_test::makeUniformMap(10, 10);
+    rulesMap.hexes[size_t(1 * 10 + 4)].u2 = 32768;  // tree on 106 -> 102
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[424 * 640 + 4] = 9;    // cell (0,7): the shade tile
+    mapBitsSheet.pixels[424 * 640 + 74] = 11;  // cell (1,7): the mark-2 tile
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitChromeSet chrome = blankChrome();
+    UnitSpriteSet sprites = blankUnitSprites();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+    BattleModel model{makeRosterSet({})};
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    const std::unordered_map<int, int> reachable;
+    const std::unordered_set<int> attackable{102};  // an indirect weapon is never blocked (0xc cleared)
+    const ScreenXY p = hexToScreen(cam, 1, 2);
+    for (bool lof : {true, false}) {
+        INFO("lineOfFire=" << lof);
+        std::unordered_set<int> blind;
+        if (attackRangeMark(106, 102, 5, /*weaponIndirect=*/true, lof, rulesMap, rulesTrans) ==
+            AttackRangeMark::kIndirectBlind)
+            blind.insert(102);
+        IndexedFramebuffer fb;
+        fb.clear(0);
+        renderer.renderUnits(fb, cam, model, &reachable, &attackable, true, nullptr, &blind);
+        CHECK(fb.pixel(p.x + 4, p.y + 4) == (lof ? 11 : 0));
+    }
+}
+```
+
+  Add the includes the cases need (`rules/attack_plan.h`, `rules/los.h`,
+  `combat_test_util.h`) at the file top.
+
+- [ ] **Step 5b: Implement mark 2 (P-13).** `map_bits.h`/`.cpp`:
+
+```cpp
+    // 004b7a40's mark-2 overlay DAT_005a8da0: render_LoadMapBits (00443dd0:232)
+    // registers MAPBITS.LBM rect (70,420,70,60) -- the cell right of the shade tile.
+    std::optional<CellRef> attackRangeIndirectBlind() const;
+
+std::optional<CellRef> MapBitsSet::attackRangeIndirectBlind() const {
+    if (!sheet_) return std::nullopt;
+    return gridCell(sheet_.get(), 1, 7, HexGeometry::kCellW, HexGeometry::kCellH);
+}
+```
+
+  `map_renderer.h`: append a LAST defaulted parameter to `renderUnits`
+  (existing defaulted parameters keep their order):
+  `const std::unordered_set<int>* indirectBlindHexes = nullptr`, documented as
+  "00433150 mark 2 (an indirect weapon's in-range no-LOS target, Line of Fire
+  on): drawn with `attackRangeIndirectBlind()` instead of being left
+  unshaded". `map_renderer.cpp` shade site (:467-470):
+
+```cpp
+            if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end()) {
+                const bool attackable = attackableHexes && attackableHexes->count(hexId);
+                if (!attackable) {
+                    if (const auto shade = mapBits_->moveRangeUnreachable()) blit(fb, *shade, pos.x, pos.y);
+                } else if (indirectBlindHexes && indirectBlindHexes->count(hexId)) {
+                    // 004b7a40 LAB_004b7be7: mark 2 -> DAT_005a8da0 (P-13).
+                    if (const auto blind = mapBits_->attackRangeIndirectBlind()) blit(fb, *blind, pos.x, pos.y);
+                }
+            }
+```
+
+  `BattleScreenInput`: a member `std::optional<std::unordered_set<int>>
+  indirectBlind_` and accessor `indirectBlindPtr()` mirroring
+  `attackRangePtr()`; `recomputeMoveRange` fills it beside `atk`: for each
+  accepted target, when `weaponIntCol(sel, weapons_, "Indirect?", 0) != 0` and
+  `attackRangeMark(sel.hexId, u.hexId, weaponIntCol(sel, weapons_, "Range", 0),
+  true, lineOfFireForRules(), model_.set.map, transFx_) ==
+  AttackRangeMark::kIndirectBlind`, insert it; reset it wherever
+  `attackRange_` resets. `BattleScreen::render` (:2260) keeps its existing
+  arguments (spelling out the current `showVpFlags`/`animSprite` values) and
+  appends `input_.indirectBlindPtr()` as the new last argument. Shell check:
+  the T4 "never blocks an indirect weapon's shading" case additionally asserts
+  `s.devIndirectBlindPtr()->count(509) == 1u` (add that one-line seam beside
+  `devAttackRangePtr()`). Mutations: mark 2 drawn as mark 1 (skip the blit) →
+  the second render case; `indirectBlind_` not filled → the shell assertion.
 
 - [ ] **Step 6: Green, mutations, grinds, commit.** Run
   `[stage14][line-of-fire]`, full gates, grinds. Mutations: `0xc applied to
@@ -2205,56 +2586,46 @@ TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fir
   where an AI direct-fire battery lacks LOS (P-5) — explain each.
 
 ```sh
-git add -- engine/src/rules/los.h engine/src/rules/los.cpp engine/src/rules/combat.h engine/src/rules/combat.cpp engine/src/rules/attack_plan.h engine/src/rules/attack_plan.cpp engine/src/shell/screens/battle_screen_input.h engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/tests/line_of_fire_test.cpp engine/tests/indirect_fire_screen_test.cpp engine/tests/map_renderer_test.cpp engine/CMakeLists.txt
+git add -- engine/src/rules/los.h engine/src/rules/los.cpp engine/src/rules/combat.h engine/src/rules/combat.cpp engine/src/rules/attack_plan.h engine/src/rules/attack_plan.cpp engine/src/shell/screens/battle_screen_input.h engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/src/shell/screens/battle_screen.h engine/src/shell/screens/battle_screen.cpp engine/src/battle/map_bits.h engine/src/battle/map_bits.cpp engine/src/battle/map_renderer.h engine/src/battle/map_renderer.cpp engine/tests/line_of_fire_test.cpp engine/tests/indirect_fire_screen_test.cpp engine/tests/map_renderer_test.cpp engine/CMakeLists.txt
 git commit -m 'feat: gate direct fire on terrain line of sight when Line of Fire is on' -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01BtjkshijTBGC624jFrRBqp'
 ```
 
 ## Task 5: AI LOS sites
 
-**Dispatch gate:** T3 approved; P-8, P-16, P-17 approved. May be developed
-concurrently with T4; integrates after T4. **Files:** modify
-`engine/src/rules/ai_planner.h` (beside `findNearbyEnemyUnits` :392-394, new
-declaration), `engine/src/rules/ai_planner.cpp` (`scoreFriendlyHex` ranged
-branch :694-741; new function after `findNearbyEnemyUnits` :860),
-`engine/src/shell/screens/ai_turn_driver.cpp` (`dispatchMoveOrAttack`
-:313-317); tests in `engine/tests/ai_planner_test.cpp` and
-`engine/tests/ai_turn_test.cpp`. **Ledger:** S7-22 (no 4th nearest-opposing
-loop: the LOS filter edits the existing richness loop only); S7-6 only if
+**Dispatch gate:** T3 approved; P-8, P-16, P-17 approved (P-17 REPLACED:
+`00475980` is dead in the original — Andy acknowledged 2026-09-30, not
+ported). May be developed concurrently with T4; integrates after T4.
+**Files:** modify `engine/src/rules/ai_planner.h` (comment beside
+`findNearbyEnemyUnits` :392-394), `engine/src/rules/ai_planner.cpp`
+(`scoreFriendlyHex` ranged branch :694-741); tests in
+`engine/tests/ai_planner_test.cpp`. No `ai_turn_driver.cpp` or
+`ai_turn_test.cpp` change. **Ledger:** S7-22 (no 4th nearest-opposing loop:
+the LOS filter edits the existing richness loop only); S7-6 only if
 `groupKey` (`ai_planner.cpp:52-55`) is touched — do not touch it.
 
-- [ ] **Step 1: Failing tests** (append to `ai_planner_test.cpp`, using that
-  file's `makeAiMap`, its TILEINFO/TERRFX/TRANSFX builders (`kAiTerrFxHeader`,
-  `kAiTransFxHeader`) and `neutralPrefs()`; add one TILEINFO row `2\t32768\tTree…`
-  and one TRANSFX row `32768\t4\t1\t1\tTree` to a local copy of the context):
+- [ ] **Step 1: Failing test** (append to `ai_planner_test.cpp`, using that
+  file's `makeAiMap`, its TERRFX/TRANSFX builders (`kAiTerrFxHeader`,
+  `kAiTransFxHeader`) and `neutralPrefs()`; add one TRANSFX row
+  `32768\t4\t1\t1\tTree` to a local copy of the context; the tree hex is
+  marked with `u2 = 32768` (P-9/X-1), no TILEINFO row is needed):
 
 ```cpp
 TEST_CASE("Ranged fire richness counts only enemies the candidate hex can see", "[stage14][ai-los]") {
     // Ranged unit (weapon 505, Range 5) at 101; candidate hex 402; enemy at 406
-    // (distance 4, vertical line through 403/404/405). Tree at 404 blocks.
+    // (distance 4, vertical line through 403/404/405). Tree (u2 = 32768) at 404 blocks.
     auto fixture = makeRangedLosFixture(/*tree=*/false);  // local helper: makeAiMap(9) + unit/enemy as above
     const int clear = scoreFriendlyHex(fixture.state, 0, 402, makeUnitTypes(), makeWeapons(), neutralPrefs(), fixture.ctx);
     auto blocked = makeRangedLosFixture(/*tree=*/true);
     const int dark = scoreFriendlyHex(blocked.state, 0, 402, makeUnitTypes(), makeWeapons(), neutralPrefs(), blocked.ctx);
     CHECK(clear - dark == 50);  // one enemy x (5 * 2 * 5), 00437f10 via 004333f0(candidate, enemy)
 }
-
-TEST_CASE("00475980 pre-check measures LOS from roster unit 0's hex", "[stage14][ai-los]") {
-    // Unit 0 (any side) at 202; the AI gun is unit 1 at 702; target 602.
-    // Tree at 402 lies on 202->602 but not on 702->602.
-    auto f = makePrecheckFixture();  // local helper: makeAiMap(9), tree tile at 402
-    CHECK_FALSE(aiRangedOrderPrecheck(f.state, /*gun*/ 1, 602, makeWeapons(), f.ctx));  // unit-0 quirk
-    f.state.moveUnit(0, 802);  // unit 0 now has a clear line to 602
-    CHECK(aiRangedOrderPrecheck(f.state, 1, 602, makeWeapons(), f.ctx));
-    CHECK_FALSE(aiRangedOrderPrecheck(f.state, 1, 102, makeWeapons(), f.ctx));  // beyond Range 5 of 702
-}
 ```
 
-  Write the two local fixture helpers in the test file's anonymous namespace
-  from the file's existing builders (same units the comments describe; unit
-  types 9007 artillery for guns, 9001 infantry for targets; sides 0/1 so the
-  richness loop counts the enemy). Red: richness difference 0; the pre-check
-  stub returns true.
+  Write the local fixture helper in the test file's anonymous namespace from
+  the file's existing builders (unit type 9007 artillery for the gun, 9001
+  infantry for the target; sides 0/1 so the richness loop counts the enemy).
+  Red: richness difference 0.
 
 - [ ] **Step 2: Implement.** In `scoreFriendlyHex`'s richness loop, replace
   the stale `:699-718` comment and add the LOS filter (unconditional; not
@@ -2264,72 +2635,36 @@ TEST_CASE("00475980 pre-check measures LOS from roster unit 0's hex", "[stage14]
             if (hexDistance(hexId, v.hexId) <= range) {
                 // 00437f10 -> 004333f0(candidate, enemy): caller order preserved; the
                 // AI's LOS is unconditional (not the Line of Fire preference).
-                if (mapCtx.map && mapCtx.tileInfo && mapCtx.transFx &&
-                    !losHexToHex(hexId, v.hexId, *mapCtx.map, *mapCtx.tileInfo, *mapCtx.transFx))
+                if (mapCtx.map && mapCtx.transFx && !losHexToHex(hexId, v.hexId, *mapCtx.map, *mapCtx.transFx))
                     continue;
                 ++firingRichness;
             }
 ```
 
-  Replace `kUnpinnedField8` and its `:720-732` comment per P-16 (provisional:
+  Replace `kUnpinnedField8` and its `:720-732` comment per P-16:
   `constexpr int kElevationTermUnported = 0;` with a comment that the term
-  reads `MapHex::elevGrid` (mhx.md field 6, `00436e90`), is map elevation
-  rather than LOS, and stays unported by Andy's ruling pending the T8 issue;
-  value and scoring unchanged). Add to `ai_planner.h`:
+  reads the candidate hex's `MapHex::elevGrid` (mhx.md field 6, `00436e90`:
+  `((elev + richness*5)*2 + Prepared)*5 + …`), is map elevation rather than
+  LOS, and stays unported by Andy's ruling pending the T8 issue; value and
+  scoring unchanged. Add to `ai_planner.h` beside `findNearbyEnemyUnits`:
 
 ```cpp
-// FUN_00475980 (ai_DrlExecuteOrder:206 / 00478310:58): a Range >= 2 order's
-// target must be within weapon range of the unit AND visible from ROSTER UNIT
-// 0's hex -- DAT_005f3168 is never written, so the original measures LOS from
-// unit 0, not the shooter (faithful quirk, labelled). Unconditional (not the
-// Line of Fire preference). Range < 2 returns false (the original asserts).
-bool aiRangedOrderPrecheck(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& weapons,
-                           const AiMapContext& mapCtx);
 // 00438030 (ranged target list) and 0043ae00 (group-ordering count): no port
-// counterpart -- their callers (the ai_DrlRedirect* tree) are unported (P-8).
+// counterpart -- their callers (the ai_DrlRedirect* tree; 004a7460's group member
+// sort) are unported (P-8). 00475980/00478310 are dead in the original: their only
+// call sites sit in ai_DrlExecuteOrder's action 6/7 branch, which its own entry test
+// already diverts to ai_DrlRedirectOrder (P-17, re/notes/ai.md Stage 14 T1).
 ```
-
-  `ai_planner.cpp`:
-
-```cpp
-bool aiRangedOrderPrecheck(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& weapons,
-                           const AiMapContext& mapCtx) {
-    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
-    const BattleUnit& u = state.units[size_t(unitIdx)];
-    const int range = weaponIntCol(u, weapons, "Range", 0);
-    if (range < 2) return false;
-    if (hexDistance(u.hexId, targetHexId) > range) return false;
-    if (!mapCtx.map || !mapCtx.tileInfo || !mapCtx.transFx) return true;
-    return losUnitToHex(state, /*DAT_005f3168 == 0*/ 0, targetHexId, *mapCtx.map, *mapCtx.tileInfo,
-                        *mapCtx.transFx);
-}
-```
-
-  `ai_turn_driver.cpp` `dispatchMoveOrAttack`, before `devIssueAttack` (P-17):
-
-```cpp
-        const bool ranged = weaponIntCol(*unit, weapons_, "Range", 0) >= 2;
-        if (attackable && attackable->count(targetHex) &&
-            (!ranged || aiRangedOrderPrecheck(state, unitIdx, targetHex, weapons_, mapCtx_))) {
-```
-
-  (Only that condition changes; the existing fallback chain follows.) Add an
-  `ai_turn_test.cpp` case using its existing driver harness: a Range-5 AI
-  gun whose target is visible from the gun but not from unit 0 issues no ATK
-  against that target in the driver pass (assert the target's men unchanged
-  and the gun's `fired == false` or the fallback outcome its harness exposes).
 
 - [ ] **Step 3: Green, mutations, grinds.** Mutations: `LOS filter removed` →
   richness `== 50`; `hex wrapper order swapped` (`losHexToHex(v.hexId,
-  hexId)`) → equivalent on the symmetric vertical fixture; T1's asymmetric
-  pair (P-7) supplies a killing richness case or the exemption is recorded;
-  `unit-0 quirk replaced by shooter hex` → first pre-check assertion; `range
-  test removed` → third assertion; `driver precheck dropped` → the
-  `ai_turn_test` case. AI combat-log grinds: record and explain every ATK/MOV
-  delta (P-5/P-17). Commit:
+  hexId)`) → recorded EQUIVALENT mutant (P-7: the LOS line and walk are
+  reversal-symmetric, `los-symmetry.log`). AI combat-log grinds: record and
+  explain every ATK/MOV delta (richness now LOS-filtered; P-5 deltas from T4
+  if integrated). Commit:
 
 ```sh
-git add -- engine/src/rules/ai_planner.h engine/src/rules/ai_planner.cpp engine/src/shell/screens/ai_turn_driver.cpp engine/tests/ai_planner_test.cpp engine/tests/ai_turn_test.cpp
+git add -- engine/src/rules/ai_planner.h engine/src/rules/ai_planner.cpp engine/tests/ai_planner_test.cpp
 git commit -m 'feat(ai): apply terrain line of sight at the original AI LOS sites' -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01BtjkshijTBGC624jFrRBqp'
 ```
@@ -2342,10 +2677,14 @@ P-3, P-4, P-10, P-11, P-12, P-15 approved. **Files:** create
 `engine/tests/indirect_fire_test.cpp`; modify `engine/src/rules/combat.h`
 (`FirePowerContext` :452-461, `AttackResult` fields, `AttackOptions`
 :1570-1576, new `indirectTargetEligibility` declaration after
-`attackEligibilityFrom`), `engine/src/rules/combat.cpp` (`attackGates`
-:276-294, after the stack multiplier :753-762, `attackSeverity` comment
-:855-857 only, `resolveAttack` legality/eligibility :2005-2060 and the
-forward-loop context construction), `engine/CMakeLists.txt`.
+`attackEligibilityFrom`, new `calcAttackNumberAtHex` declaration beside
+`calcAttackNumber` :1060-1063 whose own signature is NOT changed),
+`engine/src/rules/combat.cpp` (`attackGates` :276-294, after the stack
+multiplier :753-762, `attackSeverity` comment :855-857 only,
+`calcAttackNumber` body :1335-1438 moved into a file-local core (P-10),
+same-side comments :2750-2757 (P-12), `resolveAttack` legality/eligibility
+:2005-2060 and the forward-loop context construction), `combat.h` same-side
+comment :621-640 (P-12), `engine/CMakeLists.txt`.
 **Ledger:** S11-1, S8-7, S11-4 (keep new logic in `indirect_fire.cpp`; the
 `combat.cpp` delta is wiring), S7-15 PAID (adding one `FirePowerContext`
 field is the fold's intended use), S10-2 (no new class resolver).
@@ -2408,7 +2747,7 @@ Fx fx(int gunHex, std::vector<std::pair<int, int>> others, std::vector<int> tree
     f.tiles = parseTileInfo(reinterpret_cast<const uint8_t*>(tileTsv.data()), tileTsv.size(), "TILEINFO.TXT");
     const std::string transTsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + "32768\t4\t1\t1\tTree\t\t\r\n";
     f.trans = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
-    for (int t : trees) f.map.hexes[size_t(t / 100 * 10 + t % 100)].tileId = 2;
+    for (int t : trees) f.map.hexes[size_t(t / 100 * 10 + t % 100)].u2 = 32768;  // TRANSFX Tree key (P-9/X-1)
     BattleUnit gun;
     gun.side = 0; gun.hexId = gunHex; gun.unitTypeIdx = 4; gun.weaponIdx = 3;
     gun.men = gun.origMen = 100; gun.supply = 8; gun.mp = 5; gun.formation = 1;
@@ -2448,7 +2787,7 @@ TEST_CASE("Hit roll uses CanSee with LOS and Can't See without; a miss scatters 
     {
         auto f = fx(202, {{205, 1}});
         SequenceRng rng({99});
-        const IndirectShot s = rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.tiles, f.trans, rng);
+        const IndirectShot s = rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng);
         CHECK(s.los);
         CHECK(s.hit);             // 99 < CanSee 100
         CHECK(s.finalHexId == 205);
@@ -2457,7 +2796,7 @@ TEST_CASE("Hit roll uses CanSee with LOS and Can't See without; a miss scatters 
     {
         auto f = fx(202, {{205, 1}}, {203});
         SequenceRng rng({60, 4});
-        const IndirectShot s = rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.tiles, f.trans, rng);
+        const IndirectShot s = rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng);
         CHECK_FALSE(s.los);
         CHECK_FALSE(s.hit);       // 60 is not < Can't See 60
         CHECK(s.finalHexId == 106);  // candidates[4]
@@ -2466,7 +2805,7 @@ TEST_CASE("Hit roll uses CanSee with LOS and Can't See without; a miss scatters 
     {
         auto f = fx(202, {{205, 1}}, {203});
         SequenceRng rng({59});
-        CHECK(rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.tiles, f.trans, rng).hit);
+        CHECK(rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng).hit);
     }
 }
 
@@ -2498,9 +2837,40 @@ TEST_CASE("Indirect target eligibility: empty allowed, friendly refused, Line of
         return indirectTargetEligibility(f.state, 0, hex, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
                                          makeUniformTerrFx(), f.trans);
     };
-    CHECK(check(205).ok);           // empty, no LOS (tree at 203)
+    CHECK(check(205).ok);           // empty, no LOS (tree at 203); stat9 90 -> attack number 1.44 > 1.1
     CHECK_FALSE(check(206).ok);     // friendly-occupied
-    CHECK_FALSE(check(208).ok);     // distance 6 > Range 5 (0xb)
+    const OrderResult far = check(208);  // distance 6 > Range 5 (0xb)
+    CHECK_FALSE(far.ok);
+    CHECK(far.beepOnly);            // 00490330 default: No_sir only
+    CHECK(far.reason.empty());
+}
+
+TEST_CASE("00464e50 gates an indirect EMPTY target on the attack number (> 1.1), code 2 otherwise",
+          "[stage14][indirect]") {
+    // P-10: fx()'s gun is unit type idx 4 = class 7 and makeUniformTerrFx() has class-1 rows only, so
+    // the terrain Morale term is unresolved -> 0; flat map; no leader. AN = stat9 * 0.8 * 0.02.
+    const auto run = [](int stat9, bool occupied) {
+        auto f = occupied ? fx(202, {{205, 1}}) : fx(202, {});
+        f.state.units[0].stat9 = stat9;
+        const double an = calcAttackNumberAtHex(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
+                                                makeUniformTerrFx(), f.trans, f.tiles, f.map);
+        const OrderResult r = indirectTargetEligibility(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
+                                                        f.map, f.tiles, makeUniformTerrFx(), f.trans);
+        return std::make_pair(an, r);
+    };
+    {
+        const auto [an, r] = run(69, false);
+        CHECK(an == Catch::Approx(1.104));
+        CHECK(r.ok);
+    }
+    {
+        const auto [an, r] = run(68, false);
+        CHECK(an == Catch::Approx(1.088));
+        CHECK_FALSE(r.ok);
+        CHECK(r.reason == "This unit is so beat up, they wouldn't attack a chicken coop.");  // string 41
+    }
+    CHECK(run(74, false).second.ok);  // 1.184: passes 1.1 (a 1.2 threshold would refuse)
+    CHECK(run(68, true).second.ok);   // occupied target: gate not applied (owner ruling)
 }
 
 TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][indirect]") {
@@ -2522,6 +2892,7 @@ TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][ind
 TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage14][indirect]") {
     auto f = fx(202, {{205, 1}, {106, 0}});
     const int friendBefore = f.state.units[2].men;
+    const int poolBefore = f.state.moralePool[0];
     StdRng rng(1);
     AttackOptions opts;
     opts.indirect = IndirectShot{205, false, 106, true, 2};
@@ -2531,7 +2902,12 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
     CHECK(r.friendlyFire);
     CHECK(f.state.units[2].men < friendBefore);
     CHECK(f.state.units[1].men == 100);  // the aimed enemy is untouched
-    // T1 (P-12) adds one literal assertion per suppressed bookkeeping site here.
+    // P-12: every DAT_004f9ef8-suppressed site (00467c80 credit, roster +0xd4 counter,
+    // g_DefendingUnitNum) has no port counterpart; the one ported consumer is
+    // 00462190's param_1 = comboMoraleAndVp's attackerDefenderSameSide, now TRUE:
+    // the attacker pool/VP write survives only when the attacker delta is negative.
+    // Both units are side 0, so side 0's pool receives both writes.
+    CHECK(f.state.moralePool[0] - poolBefore == r.defenderMoraleChange + std::min(r.attackerMoraleChange, 0));
 }
 
 TEST_CASE("Shipped indirect weapons: Indirect?/CanSee/Can't See columns", "[corpus][stage14][indirect]") {
@@ -2562,9 +2938,9 @@ TEST_CASE("Shipped indirect weapons: Indirect?/CanSee/Can't See columns", "[corp
   306 (4), 206 (4), 106 (4), 105 (3); from 505, 805's on-map neighbours are
   804/806/706/705 (col 9 > W−2 dropped); from 505, 301's are 300 (odd column
   row 0, dropped), 400 (5), 401 (4), 302 (4), 201 (5), 200 (6, dropped). T1
-  re-checks these against P-3/`00475620` and replaces any literal it
-  corrects; the reviewer rejects computed expectations. Add `<array>`
-  include. Red: stubs return the old
+  re-checked all five literals against `004747e0`/`00475620` (P-3): all
+  confirmed; the reviewer rejects computed expectations. Add `<array>`,
+  `<algorithm>` and `<catch2/catch_approx.hpp>` includes. Red: stubs return the old
   behavior (`indirectTargetEligibility` = `canAttackHex`, no multiplier,
   `AttackOptions::indirect` ignored).
 
@@ -2578,7 +2954,6 @@ TEST_CASE("Shipped indirect weapons: Indirect?/CanSee/Can't See columns", "[corp
 #include "gamedata/game_set.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
-#include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/rng.h"
 
@@ -2604,8 +2979,7 @@ std::vector<int> indirectScatterCandidates(const BattleState& state, int attacke
                                            const SpreadTable& weapons, const ScenarioMap& map);
 // One draw rand()%100 < (LOS ? CanSee : Can't See); a miss draws rand()%n.
 IndirectShot rollIndirectShot(const BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons,
-                              const ScenarioMap& map, const TileInfoTable& tileInfo, const TransFxTable& transFx,
-                              Rng& rng);
+                              const ScenarioMap& map, const TransFxTable& transFx, Rng& rng);
 // 0048e740:136-155 (constants 4ea4b0/b8/c0/c8). Callers pass spotted = true under Full Visibility.
 double indirectFireMultiplier(bool hit, bool spotted, bool los);
 // String 407 (slot 0x1b4), empty title, button table 4 (P-15).
@@ -2646,18 +3020,17 @@ std::vector<int> indirectScatterCandidates(const BattleState& state, int attacke
 }
 
 IndirectShot rollIndirectShot(const BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons,
-                              const ScenarioMap& map, const TileInfoTable& tileInfo, const TransFxTable& transFx,
-                              Rng& rng) {
+                              const ScenarioMap& map, const TransFxTable& transFx, Rng& rng) {
     IndirectShot shot;
     shot.aimedHexId = shot.finalHexId = targetHexId;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    shot.los = losUnitToHex(state, attackerIdx, targetHexId, map, tileInfo, transFx);
+    shot.los = losUnitToHex(state, attackerIdx, targetHexId, map, transFx);
     const int pct = weaponIntCol(attacker, weapons, shot.los ? "CanSee" : "Can't See", 0);  // +0x94 / +0x98
     ++shot.draws;
     shot.hit = rng.roll(0, 99) < pct;  // rand() % 100 < pct
     if (shot.hit) return shot;
     const std::vector<int> candidates = indirectScatterCandidates(state, attackerIdx, targetHexId, weapons, map);
-    if (candidates.empty()) return shot;  // P-3 bound: no draw, aimed hex stands
+    if (candidates.empty()) return shot;  // P-3 bound (unreachable on shipped maps): no draw, aimed hex stands
     ++shot.draws;
     shot.finalHexId = candidates[size_t(rng.roll(0, int(candidates.size()) - 1))];  // rand() % n
     return shot;
@@ -2729,13 +3102,40 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
         attackGates(state, attackerIdx, aimedHexId, unitTypes, weapons, /*allowEmptyTarget=*/true);
     if (!gates.result.ok) return gates.result;
     if (!withinWeaponReach(attacker.hexId, aimedHexId, gates.range))
-        return {false, "Sir, there is no chance of attacking that enemy at this range."};
+        return {false, "", /*beepOnly=*/true};  // 0xb -> 00490330 default: No_sir only, no message
     const AttackMpPreview mp = computeAttackMpCostPreview(aimedHexId, attacker.formation, attacker.mp,
                                                           attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
                                                           transFx, gates.range);
     if (!mp.ok) return {false, mp.reason};
-    return {true, ""};  // P-10: an empty hex passes 00464e50
+    // 00490430:64-68 -> 00464e50 (P-10; owner ruling: indirect empty-hex targets only).
+    // Range > 1 -> threshold 1.1; an empty hex has no troops, so failing the number is code 2.
+    constexpr double kRangedAttackNumberFloor = 1.1;  // 0x3ff199999999999a
+    if (!(calcAttackNumberAtHex(state, attackerIdx, aimedHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map) >
+          kRangedAttackNumberFloor))
+        return {false, "This unit is so beat up, they wouldn't attack a chicken coop."};  // string 41
+    return {true, ""};
 }
+```
+
+  `calcAttackNumberAtHex` (P-10): declare beside `calcAttackNumber` in
+  `combat.h`:
+
+```cpp
+// 00464e50's own read: combat_DrlCalcAttackNumber(unit, targetHex, unit's hex, 4, 0) --
+// the same formula as calcAttackNumber, keyed by a HEX (no opponent unit needed).
+double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
+                             const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                             const TileInfoTable& tileInfo, const ScenarioMap& map);
+```
+
+  and implement it by moving `calcAttackNumber`'s body into a file-local
+  `attackNumberCore(state, unitIdx, targetHexId, unitTypes, weapons, terrFx,
+  transFx, tileInfo, map, indirectFire, rallyRollBonus, ownHexOverride)` that
+  reads `targetHexId` wherever the body read `opponent.hexId`;
+  `calcAttackNumber` forwards `state.units[size_t(opponentIdx)].hexId` with
+  its own trailing arguments, and `calcAttackNumberAtHex` forwards
+  `(targetHexId, /*indirectFire=*/false, 0, -1)` — byte-identical for every
+  existing caller (S11-1: no parameter is added to `calcAttackNumber`).
 ```
 
   In `firePowerCore`, after the stack multiplier block (`:753-762`):
@@ -2751,10 +3151,14 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
   the existing tail rather than copying it) and return `ok = true`,
   `defenderIdx = -1`; (4) otherwise `result.friendlyFire` per P-12; build the
   forward-loop `FirePowerContext` with
-  `indirectFireMultiplier = indirectFireMultiplier(shot.hit, true, losUnitToHex(state, attackerIdx, finalHex, map, tileInfo, transFx))`;
+  `indirectFireMultiplier = indirectFireMultiplier(shot.hit, true, losUnitToHex(state, attackerIdx, finalHex, map, transFx))`;
   the return-fire context is untouched (counter-fire multipliers are #11, out
-  of scope); (5) apply each P-12 suppression at its bound site. Correct the `:855-857` comment: `+0x90` = "Indirect?" is now
-  confirmed by the WEAPON column order (P-9 evidence).
+  of scope); (5) P-12: no suppression site has a port counterpart, so nothing
+  is skipped; correct the stale same-side text at `combat.h:621-640` and
+  `combat.cpp:2750-2757` ("always false … an attack only ever targets an
+  enemy-occupied hex") — it is true on friendly fire. Correct the `:855-857`
+  comment: `+0x90` = "Indirect?" is confirmed (`loader_ReadWeaponTable`
+  `00406960` case 0x12, re/notes/combat.md Stage 14 T1).
 
 - [ ] **Step 4: Green, mutations, grinds.** Run `[stage14][indirect]`, the
   corpus filter, full gates. Mutations: `wrong column` (CanSee/Can't See
@@ -2762,7 +3166,13 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
   `spotted/no-LOS 0.55` → table case; `candidate filter: range ignored` →
   Range 3 case; `attacker hex kept` → adjacent case; `on-map uses hexAt bounds`
   → edge and odd-top cases; `declined-shot draws dropped` belongs to T7;
-  `scatter draw on n==0` → P-3 case added by T1 if reachable, else exempt;
+  `scatter draw on n==0` → recorded exemption (P-3: unreachable on every
+  shipped map size/range, `scatter-n0.log`); P-10 gate dropped → stat9 68
+  empty case; threshold 1.2 → stat9 74 case; gate applied to occupied
+  targets → occupied stat9 68 case; `>=` for `>` → recorded equivalent (no
+  integer stat9 reaches exactly 1.1 with a zero Morale term); reach failure
+  given a message → the `far` beepOnly/empty-reason checks; same-side flag
+  forced false → the friendly-fire pool assertion (record the literal deltas);
   `multiplier applied before stack multiplier` → equivalent (commutative),
   recorded; `friendly hex refused` → friendly-fire case;
   `empty final hex rejected` → empty-hex case. Scope check (no mutant): `rg -n
@@ -2788,7 +3198,9 @@ Claude-Session: https://claude.ai/code/session_01BtjkshijTBGC624jFrRBqp'
 **Files:** modify `engine/src/shell/screens/battle_screen_input.h`
 (`PendingStackChoiceAttack` :195-…, new pending struct beside
 `PendingChargeAttack` :265-276, declarations near `issueAttackOrder` :210),
-`battle_screen_input.cpp` (`handleMapLeftClick` :360-363 only),
+`battle_screen_input.cpp` (`issueMoveOrder` :95-156 `silentRejection`
+parameter and its `:131-146` deferred-modal comment (P-2); `handleMapLeftClick`
+:360-363),
 `battle_screen_attack.cpp` (`finalizeAttack` signature :45-65,
 `resolvePendingStackChoiceAttack` :160-165, `issueAttackOrder` :167-185, new
 functions), `engine/src/shell/screens/battle_screen.h` (`ModalKind` :757,
@@ -2797,8 +3209,12 @@ open/dismiss declarations beside `openChargeModal` :793, seams beside
 :1212-1219, `renderOpenModal` switch, `handleEvent` modal switch :1786-1810,
 left-click dispatch :2029-2037, `onStackChoiceModalDismissed` :1305-1311,
 `devIssueAttack` three-way dispatch in the header :240-248,
-`presentAttackResult` zero-defender branch per P-4); tests in
-`engine/tests/indirect_fire_screen_test.cpp`. **Ledger:** S7-2, S7-9, S9-5
+`buildCombatPresentationInput` :764-…, `presentAttackResult` zero-defender
+branch per P-4); `engine/src/rules/presentation.h` (`CombatPresentationInput`
+:73-…, new `hasDefender` field) and `engine/src/rules/presentation.cpp`
+(`buildCombatPresentation` :130-165) (P-4); tests in
+`engine/tests/indirect_fire_screen_test.cpp` and
+`engine/tests/presentation_test.cpp` (P-4 case). **Ledger:** S7-2, S7-9, S9-5
 (battle_screen.h touch), S10-5 (new modal through the fold + pixel render
 test), S11-4 (battle_screen.cpp growth), S7-6 only if `battle_screen.cpp:664-668`
 is touched (it must not be), S9-2 (no save field — the pending request is
@@ -2967,7 +3383,7 @@ AttackResult BattleScreenInput::resolvePendingIndirectFire(bool yes) {
         model_.state.units[size_t(pending.unitIdx)] != pending.attackerAtRequest)
         return {};  // port-only defensive path: nothing can intervene while the modal is open
     const IndirectShot shot = rollIndirectShot(model_.state, pending.unitIdx, pending.aimedHexId, weapons_,
-                                               model_.set.map, tileInfo_, transFx_, rng_);
+                                               model_.set.map, transFx_, rng_);
     if (!yes) return {};  // code 10: 00490330 case 10, silent
     return finishIndirect(pending.unitIdx, shot);
 }
@@ -2975,7 +3391,7 @@ AttackResult BattleScreenInput::resolvePendingIndirectFire(bool yes) {
 // private helpers
 AttackResult BattleScreenInput::fireIndirect(int unitIdx, int aimedHexId) {
     const IndirectShot shot =
-        rollIndirectShot(model_.state, unitIdx, aimedHexId, weapons_, model_.set.map, tileInfo_, transFx_, rng_);
+        rollIndirectShot(model_.state, unitIdx, aimedHexId, weapons_, model_.set.map, transFx_, rng_);
     return finishIndirect(unitIdx, shot);
 }
 
@@ -2996,14 +3412,25 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
   false, 0, pending.indirectShot)` instead of re-planning (no re-roll).
   `issueAttackOrder`: after the selection/side checks, `if
   (weaponIsIndirect(sel, weapons_)) return issueIndirectFireOrder(toHexId);`
-  before the stack-choice query. `handleMapLeftClick`'s empty-hex tail (P-2):
+  before the stack-choice query. P-2: `battle_screen_input.h` declares
+  `OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);`;
+  in `issueMoveOrder` the `!result.ok` branch calls `rejectHint(result.reason,
+  "No, sir")` only when `!silentRejection`, and its `:131-146` comment gains
+  one line: the indirect empty-hex path suppresses feedback for a deployed gun
+  exactly as `004161e0` clears `param_7` (the `0x66` modal itself stays
+  unported). `handleMapLeftClick`'s empty-hex tail:
 
 ```cpp
-    const OrderResult moved = issueMoveOrder(hexId);
-    if (!moved.ok && model_.selectedUnit &&
-        weaponIsIndirect(model_.state.units[size_t(*model_.selectedUnit)], weapons_))
-        return issueIndirectFireOrder(hexId);
-    return std::nullopt;
+    const BattleUnit* sel =
+        model_.selectedUnit ? &model_.state.units[size_t(*model_.selectedUnit)] : nullptr;
+    const bool indirect = sel && weaponIsIndirect(*sel, weapons_);
+    // 004161e0:416903-416958: a deployed indirect unit validates the move with the
+    // feedback flag cleared (no No_sir / 0x66 modal), then falls through to the attack.
+    const OrderResult moved = issueMoveOrder(hexId, /*silentRejection=*/indirect && sel->formation == 1);
+    if (moved.ok || !indirect) return std::nullopt;
+    // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
+    if (sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
+    return issueIndirectFireOrder(hexId);
 ```
 
   (match the existing `PendingStackChoiceAttack` aggregate field order when
@@ -3044,10 +3471,60 @@ void BattleScreen::onIndirectFireModalDismissed(AppContext& ctx) {
   switch (dispatching to `onIndirectFireModalDismissed`). In the left-click
   dispatch (`:2029-2037`) and `devIssueAttack`'s header dispatch, check
   `input_.pendingIndirectFire()` → `openIndirectFireModal()` before the
-  stack-choice/charge checks. `presentAttackResult`: when `result.ok &&
-  result.defenderIdx < 0` (P-4), log the ATK line and return before clips and
-  modals. `onStackChoiceModalDismissed` already routes a resumed attack to
-  `presentAttackResult`.
+  stack-choice/charge checks. P-4 (zero defenders): the original still plays
+  the Attacker-fires clip (`0048e740:95`) but shows no Morale/VPs or
+  after-combat report (`00462190`, `0048f7a0` need a defender).
+  `presentation.h`: `CombatPresentationInput` gains
+  `bool hasDefender = true;  // false: 0048e740 with zero defenders`;
+  `presentation.cpp` `buildCombatPresentation` begins:
+
+```cpp
+    if (!input.hasDefender) {  // 0048e740:95 only; 00462190/0048f7a0 need a defender
+        std::vector<PresentationStep> steps;
+        if (input.enabled)
+            tryAddClip(steps, video, variantRng, input.attackerSide, input.attackerUnitType,
+                       VideoAction::kAttackerFires, input.attackerHexTerrain);
+        return steps;
+    }
+```
+
+  `buildCombatPresentationInput` sets `input.hasDefender = result.defenderIdx
+  >= 0`; `presentAttackResult` for `result.ok && result.defenderIdx < 0` logs
+  the ATK line, plays the returned steps (the clip, if any) and opens no
+  casualty table and no Morale/VPs modal; an empty step list must leave no
+  modal pending. `finalizeAttack`'s kAttack + kArtyShellImpact sounds are
+  unchanged. `onStackChoiceModalDismissed` already routes a resumed attack to
+  `presentAttackResult`. Append to `presentation_test.cpp`:
+
+```cpp
+TEST_CASE("buildCombatPresentation with zero defenders: Attacker-fires only, no modal [RE 0048e740:95]") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kRangedMutual;
+    in.hasDefender = false;
+    FixedVariantRng rng(0);
+    const std::vector<PresentationStep> steps = buildCombatPresentation(in, video, rng);
+    REQUIRE(steps.size() == 1);
+    CHECK(steps[0].kind == PresentationStepKind::kClip);
+    CHECK(steps[0].clipFilename == clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods));  // e74
+    in.enabled = false;
+    CHECK(buildCombatPresentation(in, video, rng).empty());  // no trailing kModal (00462190/0048f7a0 gated)
+}
+```
+
+  P-2 shell cases (append to `indirect_fire_screen_test.cpp`): (a) in "moves
+  first, then asks", capture `s.hud().messageText()` before the click and
+  assert it is unchanged afterwards (no "No, sir" hint for the deployed gun);
+  (b) an undeployed gun (`m.state.units[0].formation = 0;
+  m.state.units[0].mp = 0;` so the move cannot succeed) clicking empty 508
+  opens no modal, leaves `s.model().state` unchanged and consumes no RNG draw
+  (`buildSaveGame().rngState` equal) — the No_sir move rejection is expected.
+  P-14 case: aimed 205 with one enemy, 106 holding two enemy units, a tree
+  (`u2 = 32768`) at 203; inject `IndirectShot{205, false, 106, false, 2}` at
+  the input layer (or drive `rng_` so draw 1 ≥ 60 and draw 2 = 4: candidates
+  from 202 are `{204,305,306,206,106,105}`) and assert the pending stack
+  choice targets 106 and that answering it resolves against 106 with no
+  further draw.
 
 - [ ] **Step 4: Green, mutations, grinds.** Run `[stage14][indirect-screen]`,
   `[stage14]`, full gates, all grinds. Mutations: `declined-shot draws dropped`
@@ -3056,12 +3533,15 @@ void BattleScreen::onIndirectFireModalDismissed(AppContext& ctx) {
   branch first in `handleMapLeftClick`) → add a case where the empty hex IS a
   legal move for a mobile indirect unit and assert the unit moved and no modal
   opened; `roll before modal` → "moves first, then asks" RNG assertion;
-  `fish-in-barrel on aimed hex` → a two-occupant final-hex case T1 supplies
-  (P-14) or recorded exemption; `render case missing` → the render test.
+  `fish-in-barrel on aimed hex` → the P-14 case above; `silentRejection`
+  forced false → P-2 case (a); code-10 guard removed → P-2 case (b);
+  `hasDefender ignored` → the presentation zero-defender case (the default-
+  Union counter-fire clip and trailing `kModal` appear); `render case
+  missing` → the render test.
   Record AI grind deltas (AI indirect batteries now roll/scatter, P-5).
 
 ```sh
-git add -- engine/src/shell/screens/battle_screen_input.h engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/src/shell/screens/battle_screen.h engine/src/shell/screens/battle_screen.cpp engine/tests/indirect_fire_screen_test.cpp
+git add -- engine/src/shell/screens/battle_screen_input.h engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/src/shell/screens/battle_screen.h engine/src/shell/screens/battle_screen.cpp engine/src/rules/presentation.h engine/src/rules/presentation.cpp engine/tests/indirect_fire_screen_test.cpp engine/tests/presentation_test.cpp
 git commit -m 'feat(shell): target empty hexes with indirect fire behind the original consent (#10)' -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01BtjkshijTBGC624jFrRBqp'
 ```
@@ -3086,7 +3566,7 @@ touched files only, with their ledger rows briefed first.
 ```sh
 wc -l engine/src/rules/combat.cpp engine/src/rules/los.cpp engine/src/rules/indirect_fire.cpp engine/src/rules/movement_cost.cpp engine/src/shell/screens/battle_screen.cpp engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/src/shell/screens/battle_hud.cpp
 rg -n 'UNPINNED|always-true|APPROXIMATION: always|findRetreatHex uses ordinary Move|has no `flee` member|Flee.*DISCLOSED|OPEN item' engine/src/rules engine/src/shell/screens re/notes
-rg -n 'retreatAdmits|losHexToHex|losUnitToHex|losBetweenSorted|attackRangeMark|rollIndirectShot|indirectTargetEligibility|aiRangedOrderPrecheck|lineOfFireForRules' engine/src
+rg -n 'retreatAdmits|losHexToHex|losUnitToHex|losBetweenSorted|attackRangeMark|rollIndirectShot|indirectTargetEligibility|calcAttackNumberAtHex|lineOfFireForRules|effectiveTerrFxMask' engine/src
 ```
 
 - [ ] Ledger audit of the complete `c8d0482..HEAD` diff (changed hunks, not
@@ -3158,7 +3638,7 @@ block lookup, both wrappers, dropped debug/`'c'`/`__adj_fdiv`/sixth param,
 golden/elevation/flat/TRANSFX tests, four named mutations) → T1 P-6/P-7/P-9,
 T3. Line of Fire human (order after 0xd/10/1/0xb/3/00464e50, No_sir only,
 indirect exempt, preference plumbing, shading render test) → T4. AI LOS
-(`00437f10`, `00438030` counterpart ruling, `00475980` unit-0 quirk,
+(`00437f10`, `00438030` counterpart ruling, `00475980` dead-code ruling,
 `0043ae00` ruling, stale UNPINNED text, grinds) → T1 P-8/P-16/P-17, T5.
 Indirect fire (empty-hex targeting with move-first precedence, `00464e50`,
 string 407 modal, code 10 silence, AI auto-Yes, CRT draws including the
@@ -3174,7 +3654,7 @@ Type/name consistency: `retreatAdmits`, `TerrFxRow::flee`,
 `losHexBlocks`, `losHexToHex`, `losBetweenSorted`, `losUnitToHex`,
 `AttackRangeMark`/`attackRangeMark`, `AttackOptions::lineOfFire`,
 `planAttack(..., bool lineOfFire)`, `attackEligibilityFrom(..., bool
-lineOfFire)`, `lineOfFireForRules`, `aiRangedOrderPrecheck`, `IndirectShot`,
+lineOfFire)`, `lineOfFireForRules`, `calcAttackNumberAtHex`, `IndirectShot`,
 `weaponIsIndirect`, `originalHexOnMap`, `indirectScatterCandidates`,
 `rollIndirectShot`, `indirectFireMultiplier`,
 `FirePowerContext::indirectFireMultiplier`, `AttackOptions::indirect`,
