@@ -383,7 +383,9 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     // 004161e0:416903-416958: a deployed indirect unit validates the move with the
     // feedback flag cleared (no No_sir / 0x66 modal), then falls through to the attack.
     const OrderResult moved = issueMoveOrder(hexId, /*silentRejection=*/indirect && sel->formation == 1);
-    if (moved.ok || !indirect) return std::nullopt;
+    // Only the acting side's own battery attacks; a right-click-selected enemy
+    // gun's empty-hex click stays the silent no-op the move path returns.
+    if (moved.ok || !indirect || sel->side != model_.state.currentSide) return std::nullopt;
     // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
     if (sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
     return issueIndirectFireOrder(hexId);

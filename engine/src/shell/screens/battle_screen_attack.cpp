@@ -238,11 +238,19 @@ AttackResult BattleScreenInput::resolvePendingIndirectFire(bool yes) {
 
 AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& shot) {
     if (unitIdx < 0 || size_t(unitIdx) >= model_.state.units.size()) return {};
-    // P-14: 00490430's 0x69 check reads the post-scatter hex.
+    // P-14: 00490430's 0x69 check reads the post-scatter hex -- and only when
+    // the attacker's side (+0xb4) differs from that hex's owner side (+0x30+0xc,
+    // 00490430:138-140). On the attacker's OWN side's hex the question is never
+    // asked and DAT_004f9ee8 keeps the 0 that 00416c10:35 reset it to, i.e.
+    // Just Artillery (0048e740:117-131), for human and AI alike.
+    const std::vector<int>& finalOccupants = model_.state.unitsAt(shot.finalHexId);
+    const int attackerSide = model_.state.units[size_t(unitIdx)].side;
+    if (!finalOccupants.empty() && model_.state.units[size_t(finalOccupants[0])].side == attackerSide)
+        return finalizeAttack(unitIdx, shot.aimedHexId, StackTargetChoice::kJustArtillery, false, 0, shot);
     const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, shot.finalHexId, unitTypes_, weapons_);
     StackTargetChoice choice = StackTargetChoice::kNone;
     if (which != StackChoiceModal::kNone) {
-        if (!model_.aiControlled[size_t(model_.state.units[size_t(unitIdx)].side)]) {
+        if (!model_.aiControlled[size_t(attackerSide)]) {
             pendingStackChoiceAttack_ = PendingStackChoiceAttack{unitIdx, shot.finalHexId, which, shot};
             return {};  // synthetic placeholder -- caller checks pendingStackChoiceAttack() first
         }

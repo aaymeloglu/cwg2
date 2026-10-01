@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <string>
 
 #include "battle_screen_test_util.h"
@@ -34,9 +35,10 @@ Roster resolveIndirectRoster(std::vector<UnitRecord> units) {
 }
 
 // Confederate artillery (9003, deployed) at 505; Union infantry at each of
-// `unionHexes` (state ids 1, 2, ... in order); a tree at 507 when `tree`.
-// Vertical line, no spine pair.
-BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHexes = {509}) {
+// `unionHexes` (state ids 1, 2, ... in order), then Confederate infantry at each
+// of `confedHexes`; a tree at 507 when `tree`. Vertical line, no spine pair.
+BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHexes = {509},
+                               std::vector<int> confedHexes = {}) {
     ScenarioSet set = makeBareMap();
     if (tree) set.map.hexes[size_t(5 * 30 + 7)].u2 = 32768;  // hex 507: TRANSFX Tree key
     UnitRecord gun;
@@ -48,6 +50,12 @@ BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHe
         foe.id = int(units.size()) + 1; foe.side = 1; foe.hexId = hex; foe.movePoints = 5; foe.unitTypeId = 9001;
         foe.weaponId = 501; foe.origMen = foe.men = 100; foe.u7 = 82; foe.u8 = 85;
         units.push_back(foe);
+    }
+    for (int hex : confedHexes) {
+        UnitRecord own;
+        own.id = int(units.size()) + 1; own.side = 0; own.hexId = hex; own.movePoints = 5; own.unitTypeId = 9001;
+        own.weaponId = 501; own.origMen = own.men = 100; own.u7 = 82; own.u8 = 85;
+        units.push_back(own);
     }
     set.roster = resolveIndirectRoster(std::move(units));
     set.placement = buildPlacement(set.roster.units);
@@ -326,4 +334,69 @@ TEST_CASE("A resumed fish-in-barrel answer resolves the rolled shot without re-p
     const int hitLosses = stackLosses(true);
     INFO("miss=" << missLosses << " hit=" << hitLosses);
     CHECK(missLosses < hitLosses);
+}
+
+TEST_CASE("A selected ENEMY indirect battery's empty-hex click stays a silent no-op", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    BattleModel m = makeArtilleryModel(506, false);
+    // The Union unit at 509 becomes a deployed indirect battery (same type/weapon as the gun).
+    m.state.units[1].unitTypeIdx = m.state.units[0].unitTypeIdx;
+    m.state.units[1].weaponIdx = m.state.units[0].weaponIdx;
+    m.state.units[1].formation = 1;
+    BattleScreen s(std::move(m));
+    enterWithGunSelected(s, h);
+    REQUIRE(s.devSelectHex(509));  // right-click-style selection of the enemy battery
+    REQUIRE(s.model().state.units[1].side != s.model().state.currentSide);
+    const BattleState before = s.model().state;
+    const auto saved = s.buildSaveGame();
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
+    CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK_FALSE(s.turnModalOpen());  // no "no chance" modal
+    CHECK(s.model().state == before);
+    CHECK(s.buildSaveGame().rngState == saved.rngState);
+}
+
+TEST_CASE("A shot scattered onto a FRIENDLY stack asks nothing and fires Just Artillery",
+          "[stage14][indirect-screen]") {
+    // 00490430:138-140: the 0x69 question needs the final hex's owner side to
+    // differ from the attacker's; else DAT_004f9ee8 stays 0 (Just Artillery).
+    const std::string heavyWeapons =
+        "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\tCanSee\tCan't See\tPower\r\n"
+        "501\t8\t5\t0\t0\t0\t0\t10\r\n505\t8\t5\t5\t0\t0\t0\t10\r\n506\t8\t5\t5\t2\t100\t60\t200\r\n";
+    // Units 2 and 3 stacked at 509: Confederate (friendly) or Union (enemy, answered "Just Artillery").
+    const auto stackLosses = [&heavyWeapons](bool friendly, AttackResult* out) {
+        Harness h(heavyWeapons);
+        installTrees(h);
+        BattleModel m = friendly ? makeArtilleryModel(506, true, {508}, {509, 509})
+                                 : makeArtilleryModel(506, true, {508, 509, 509});
+        BattleScreen s(std::move(m), 42, 43);
+        enterWithGunSelected(s, h);
+        const int men = s.model().state.units[2].men + s.model().state.units[3].men;
+        const int poolBefore = s.model().state.moralePool[0];
+        const AttackResult r =
+            BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+        if (friendly) {
+            CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+            REQUIRE(r.ok);
+            CHECK(r.friendlyFire);
+            REQUIRE(r.indirect);
+            CHECK(r.indirect->finalHexId == 509);
+            // P-12: comboMoraleAndVp's same-side flag suppresses the attacker's pool credit.
+            CHECK(s.model().state.moralePool[0] - poolBefore ==
+                  r.defenderMoraleChange + std::min(r.attackerMoraleChange, 0));
+            if (out) *out = r;
+        } else {
+            REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // "Just Artillery"
+        }
+        REQUIRE(s.model().state.units[0].fired);
+        return men - (s.model().state.units[2].men + s.model().state.units[3].men);
+    };
+    AttackResult friendlyResult;
+    const int friendlyLosses = stackLosses(true, &friendlyResult);
+    const int enemyJustArtilleryLosses = stackLosses(false, nullptr);
+    INFO("friendly=" << friendlyLosses << " enemyJA=" << enemyJustArtilleryLosses);
+    CHECK(friendlyLosses > 0);
+    CHECK(friendlyLosses == enemyJustArtilleryLosses);  // same seeds, same x0.25 Range<2 split
 }
