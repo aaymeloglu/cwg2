@@ -3932,6 +3932,16 @@ owners are `battle_screen_input.cpp` 423, `battle_screen_attack.cpp` 405,
 and `indirect_fire.h` never include `combat.h`, and `combat.h` includes
 `indirect_fire.h`.
 
+S7-13 follow-up (T8b): the T8 audit flagged S7-13 as fired by touch but
+not folded. It is now PAID (`beb66bf`): `cwg2::makePendingBattleScreen`
+(`shell/screens/battle_handoff.{h,cpp}`) owns the Briefing/Battle
+`pendingBattle`/`pendingRestore` handoff, and main.cpp's factory lambda
+and `menu_flow_e2e_test.cpp`'s `makeScreen()` both call it. The change is
+behavior-neutral: 1357/1357 serial and parallel, corpus green, HARDEE1
+and MALVER2 grinds byte-identical to `9b31146`. A mutation in the shared
+Battle case failed both menu-walk tests. Evidence is in
+`/private/tmp/cwg2-stage14-t8b/engine/build/stage14-evidence/INDEX.md`.
+
 The T8 stale-claim scan and the symbol scan were inspected in context.
 Two directly stale source comments changed, both in `combat.h` and both
 comment-only:
