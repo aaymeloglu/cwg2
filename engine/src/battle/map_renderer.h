@@ -154,10 +154,14 @@ public:
     // final at click time (gameplay.md §1 "commits immediately"); this is a
     // presentation-only replay driven by BattleScreen's MoveAnimation. nullptr
     // = no move in flight, every unit draws at its committed hex.
+    // `indirectBlindHexes`: 00433150 mark 2 (an indirect weapon's in-range
+    // no-LOS target, Line of Fire on): drawn with attackRangeIndirectBlind()
+    // instead of being left unshaded. nullptr = no mark-2 hexes.
     void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                      const std::unordered_map<int, int>* reachableHexes = nullptr,
                      const std::unordered_set<int>* attackableHexes = nullptr,
-                     bool showVpFlags = true, const MoveAnimSprite* animSprite = nullptr) const;
+                     bool showVpFlags = true, const MoveAnimSprite* animSprite = nullptr,
+                     const std::unordered_set<int>* indirectBlindHexes = nullptr) const;
 
 private:
     // One occupant's full marker stack (figure/counter -> org marker ->

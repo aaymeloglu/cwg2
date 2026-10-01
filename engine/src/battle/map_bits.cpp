@@ -48,4 +48,9 @@ std::optional<CellRef> MapBitsSet::moveRangeUnreachable() const {
     return gridCell(sheet_.get(), 0, 7, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
+std::optional<CellRef> MapBitsSet::attackRangeIndirectBlind() const {
+    if (!sheet_) return std::nullopt;
+    return gridCell(sheet_.get(), 1, 7, HexGeometry::kCellW, HexGeometry::kCellH);
+}
+
 }  // namespace cwg2

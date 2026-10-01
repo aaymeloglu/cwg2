@@ -7,6 +7,7 @@
 
 #include "gamedata/roster.h"
 #include "rules/fire_estimate.h"
+#include "rules/los.h"  // attackRangeMark -- Line of Fire code 0xc
 #include "rules/orders.h"  // prepareAttackFormation -- attack-time auto-formation-change
 
 namespace cwg2 {
@@ -359,7 +360,7 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
                                   int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                  const TransFxTable& transFx) {
+                                  const TransFxTable& transFx, bool lineOfFire) {
     const AttackGatesResult gates = attackGates(state, attackerIdx, targetHexId, unitTypes, weapons);
     if (!gates.result.ok) return gates.result;
 
@@ -389,6 +390,15 @@ OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int
         targetHexId, formPreview.resultFormation, formPreview.resultMp, attacker.unitTypeIdx,
         unitTypes, map, tileInfo, terrFx, transFx, weaponIntCol(attacker, weapons, "Range", 0));
     if (!mpPreview.ok) return {false, mpPreview.reason};
+
+    // 00490430:69-72: code 0xc only after 0xd/10/1/0xb/3 and 00464e50; the
+    // ranged path only (Range > 1). An indirect weapon's no-LOS hex is mark 2
+    // and never blocked (00490430:75-89 clears 0xc for it). No message
+    // (00490330 default: No_sir only).
+    if (lineOfFire && gates.range > 1 &&
+        attackRangeMark(fromHexId, targetHexId, gates.range, weaponIntCol(attacker, weapons, "Indirect?", 0) != 0,
+                        true, map, transFx) == AttackRangeMark::kNone)
+        return {false, "", /*beepOnly=*/true};
 
     return {true, ""};
 }
@@ -2042,7 +2052,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // same preview serves direct attacks and hypothetical approach candidates.
     const auto& attackerBeforeReform = state.units[size_t(attackerIdx)];
     const auto eligibility = attackEligibilityFrom(state, attackerIdx, attackerBeforeReform.hexId,
-        attackerBeforeReform.mp, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+        attackerBeforeReform.mp, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx, opts.lineOfFire);
     if (!eligibility.ok) {
         result.reason = eligibility.reason;
         result.beepOnly = eligibility.beepOnly;

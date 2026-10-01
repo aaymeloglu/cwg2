@@ -183,4 +183,11 @@ bool losUnitToHex(const BattleState& state, int unitIdx, int targetHexId, const 
     return losBetweenSorted(state.units[size_t(unitIdx)].hexId, targetHexId, map, transFx);
 }
 
+AttackRangeMark attackRangeMark(int fromHexId, int hexId, int weaponRange, bool weaponIndirect, bool lineOfFire,
+                                const ScenarioMap& map, const TransFxTable& transFx) {
+    if (hexDistance(fromHexId, hexId) > weaponRange) return AttackRangeMark::kNone;
+    if (!lineOfFire || losBetweenSorted(fromHexId, hexId, map, transFx)) return AttackRangeMark::kVisible;
+    return weaponIndirect ? AttackRangeMark::kIndirectBlind : AttackRangeMark::kNone;
+}
+
 }  // namespace cwg2

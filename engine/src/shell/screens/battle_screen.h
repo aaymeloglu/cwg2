@@ -73,6 +73,7 @@ public:
     // RNG streams (re/notes/rng.md); explicit seeds support reproducible runs.
     // A restore bundle must contain both valid streams or construction throws.
     // AI plan history is installed when enter() creates the driver.
+    // SaveGame (save_file.h) is the full disk image; BattleScreenRestore is the narrowed ctor bundle (S9-5).
     explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}(),
                           uint32_t aiRngSeed = std::random_device{}(),
                           const BattleScreenRestore* restore = nullptr);
@@ -256,6 +257,7 @@ public:
     // don't set before re-running recomputeMoveRange via devSelectHex. Same
     // narrow-dev-seam class as devIssueMove / menuBarForTest.
     const std::unordered_set<int>* devAttackRangePtr() const { return input_.attackRangePtr(); }
+    const std::unordered_set<int>* devIndirectBlindPtr() const { return input_.indirectBlindPtr(); }  // P-13 mark 2
     BattleModel& modelForTest() { return model_; }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }

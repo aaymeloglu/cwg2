@@ -342,10 +342,15 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
 // resolveAttack calls this BEFORE reform so rejection spends no fatigue/RNG;
 // planAttack uses the same gates with each exact path's actual result MP.
 // No mutation, RNG, or scratch BattleState is needed.
+// `lineOfFire` (the Line of Fire preference, rules default off): last of all,
+// code 0xc (00490430:69-72) rejects a Range > 1, non-indirect attack whose
+// target has no terrain LOS from `fromHexId` -- `beepOnly` with an EMPTY
+// reason (00490330 default: No_sir.wav only, no message). Indirect weapons
+// are never blocked (their no-LOS hex is attackRangeMark's mark 2).
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
                                   int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                  const TransFxTable& transFx);
+                                  const TransFxTable& transFx, bool lineOfFire = false);
 
 // Wave 5 Task M -- the combat-choice modal. Both real-game dialogs this
 // enum answers (Arm A "fish in a barrel" / Arm B the Specialist target
@@ -1574,6 +1579,9 @@ struct AttackOptions {
     int timeOfDayBonus = 0;
     bool charge = false;
     int chargeRolls = 0;
+    // The Line of Fire preference, forwarded to attackEligibilityFrom (code
+    // 0xc). Rules default off; the shell passes prefs.lineOfFire.
+    bool lineOfFire = false;
 };
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "rules/battle_state.h"
+#include "rules/los.h"  // attackRangeMark -- the mark-2 (indirect no-LOS) overlay set
 #include "shell/combat_log.h"
 #include "shell/sfx_player.h"
 
@@ -78,17 +79,29 @@ void BattleScreenInput::recomputeMoveRange() {
                                 transFx_);
         // Ordinary feasibility is shared with both human and AI execution.
         // Charge affordability and consent intentionally do not affect shading.
+        // Line of Fire (00433150) feeds the same planner-accepted set; an
+        // accepted target an indirect weapon cannot see is mark 2 (P-13).
+        const BattleUnit& sel = model_.state.units[size_t(selIdx)];
+        const bool indirect = weaponIntCol(sel, weapons_, "Indirect?", 0) != 0;
+        const int range = weaponIntCol(sel, weapons_, "Range", 0);
         std::unordered_set<int> atk;
+        std::unordered_set<int> blind;
         for (const BattleUnit& u : model_.state.units) {
             if (u.side == model_.state.currentSide || u.men <= 0 || atk.count(u.hexId)) continue;
-            if (planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
-                           tileInfo_, terrFx_, transFx_).result.ok)
-                atk.insert(u.hexId);
+            if (!planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
+                            tileInfo_, terrFx_, transFx_, lineOfFireForRules()).result.ok)
+                continue;
+            atk.insert(u.hexId);
+            if (indirect && attackRangeMark(sel.hexId, u.hexId, range, true, lineOfFireForRules(), model_.set.map,
+                                            transFx_) == AttackRangeMark::kIndirectBlind)
+                blind.insert(u.hexId);
         }
         attackRange_ = std::move(atk);
+        indirectBlind_ = std::move(blind);
     } else {
         moveRange_.reset();
         attackRange_.reset();
+        indirectBlind_.reset();
     }
 }
 

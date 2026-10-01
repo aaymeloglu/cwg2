@@ -402,7 +402,8 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
 void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                               const std::unordered_map<int, int>* reachableHexes,
                               const std::unordered_set<int>* attackableHexes, bool showVpFlags,
-                              const MoveAnimSprite* animSprite) const {
+                              const MoveAnimSprite* animSprite,
+                              const std::unordered_set<int>* indirectBlindHexes) const {
     const ScenarioMap& map = model.set.map;
     const int mapCols = map.info.xsize;
     const int mapRows = map.info.ysize;
@@ -464,9 +465,14 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // enemy in weapon reach stays unshaded and reads as attackable, not
             // greyed. `attackableHexes` is the caller's canAttackHex-derived
             // set (BattleScreenInput, recomputed with the move range).
-            if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end() &&
-                !(attackableHexes && attackableHexes->count(hexId))) {
-                if (const auto shade = mapBits_->moveRangeUnreachable()) blit(fb, *shade, pos.x, pos.y);
+            if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end()) {
+                const bool attackable = attackableHexes && attackableHexes->count(hexId);
+                if (!attackable) {
+                    if (const auto shade = mapBits_->moveRangeUnreachable()) blit(fb, *shade, pos.x, pos.y);
+                } else if (indirectBlindHexes && indirectBlindHexes->count(hexId)) {
+                    // 004b7a40 LAB_004b7be7: mark 2 -> DAT_005a8da0 (P-13).
+                    if (const auto blind = mapBits_->attackRangeIndirectBlind()) blit(fb, *blind, pos.x, pos.y);
+                }
             }
 
             // VP/objective flag (FUN_004b7a40's "pre-unit hex decoration",

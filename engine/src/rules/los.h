@@ -30,4 +30,10 @@ bool losBetweenSorted(int hexA, int hexB, const ScenarioMap& map, const TransFxT
 bool losUnitToHex(const BattleState& state, int unitIdx, int targetHexId, const ScenarioMap& map,
                   const TransFxTable& transFx);
 
+// 00433150's per-hex mark for a Range >= 2 weapon: 0 none, 1 attackable, 2 an
+// indirect weapon's no-LOS hex. Line of Fire off marks every in-range hex 1.
+enum class AttackRangeMark { kNone = 0, kVisible = 1, kIndirectBlind = 2 };
+AttackRangeMark attackRangeMark(int fromHexId, int hexId, int weaponRange, bool weaponIndirect, bool lineOfFire,
+                                const ScenarioMap& map, const TransFxTable& transFx);
+
 }  // namespace cwg2

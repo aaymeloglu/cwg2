@@ -7,7 +7,7 @@ namespace cwg2 {
 
 AttackPlanResult planAttack(const BattleState& state, int attackerIdx, int targetHexId,
     const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
-    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx, bool lineOfFire) {
     if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size() || !hexAt(map, targetHexId))
         return {{false, ""}, std::nullopt};
     const auto& attacker = state.units[size_t(attackerIdx)];
@@ -20,7 +20,7 @@ AttackPlanResult planAttack(const BattleState& state, int attackerIdx, int targe
     const auto candidate = [&](MovePathPreview movement) -> AttackPlanResult {
         const int from = movement.destinationHexId;
         const auto eligibility = attackEligibilityFrom(state, attackerIdx, from, movement.resultMp,
-            targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+            targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx, lineOfFire);
         if (!eligibility.ok) return {eligibility, std::nullopt};
         const auto form = computeAttackFormationPreview(from, attacker.formation, movement.resultMp,
             attacker.unitTypeIdx, attacker.weaponIdx, unitTypes, weapons, map, tileInfo, terrFx, transFx);

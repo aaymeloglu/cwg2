@@ -2257,8 +2257,9 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
             const int hex = (ma.step == 0) ? ma.originHex : ma.path[ma.step - 1];
             animSprite = MoveAnimSprite{ma.unitIdx, hex};
         }
+        // Stage 14 T4 (P-13): input_.indirectBlindPtr() is the mark-2 subset.
         renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr(), input_.attackRangePtr(),
-                               showVpLocations_, animSprite ? &*animSprite : nullptr);
+                               showVpLocations_, animSprite ? &*animSprite : nullptr, input_.indirectBlindPtr());
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's

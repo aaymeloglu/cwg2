@@ -379,7 +379,7 @@ public:
     // narrower than recomputeMoveRange() itself, which would require a
     // valid model_.selectedUnit/currentSide to reproduce the same "nothing
     // selected" outcome at the point enter() resets state.
-    void resetMoveRange() { moveRange_.reset(); attackRange_.reset(); }
+    void resetMoveRange() { moveRange_.reset(); attackRange_.reset(); indirectBlind_.reset(); }
     const std::unordered_map<int, int>* moveRangePtr() const { return moveRange_ ? &*moveRange_ : nullptr; }
     // Stage 6 playtest bug 10: the enemy hexes the selected current-side unit
     // can attack (rules::canAttackHex), recomputed alongside moveRange_ in
@@ -388,6 +388,12 @@ public:
     // when nothing actionable is selected (same gate as moveRangePtr()).
     const std::unordered_set<int>* attackRangePtr() const {
         return attackRange_ ? &*attackRange_ : nullptr;
+    }
+    // 00433150 mark 2: the attackRangePtr() targets an INDIRECT weapon has no
+    // LOS to (Line of Fire on) -- MapRenderer draws attackRangeIndirectBlind()
+    // on them (P-13). Same lifetime/nullptr gate as attackRangePtr().
+    const std::unordered_set<int>* indirectBlindPtr() const {
+        return indirectBlind_ ? &*indirectBlind_ : nullptr;
     }
 
     // Stage 7 Task 6: the unit-action/combat voice lane (re/notes/av.md's
@@ -475,6 +481,8 @@ private:
     // 0 (Beginner) when prefs_ is unset -- the SAME degrade every
     // difficulty-blind caller already had.
     int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
+    // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
+    bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
     // Stage 9 Task 11: the real turn-schedule day-phase boost (0/4/2 --
     // TurnController::dayPhaseBonus, this file's own setPaths citation),
     // reusing model_'s own set.info/state -- the SAME schedule-index
@@ -515,6 +523,10 @@ private:
     // no asynchronous boundary intervenes before commit.
     AttackResult executeAttackPlan(const AttackPlan&, StackTargetChoice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
+    // Attack-rejection feedback shared by rejectAttackPlan and finalizeAttack:
+    // a beepOnly result with an EMPTY reason (code 0xc, 00490330 default) is
+    // No_sir only -- no hint text; anything else goes through rejectHint.
+    void rejectAttackFeedback(const std::string& reason, bool beepOnly);
     // Shared successful-move presentation, in ordinary move ordering.
     void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
@@ -531,6 +543,7 @@ private:
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;
+    std::optional<std::unordered_set<int>> indirectBlind_;
 };
 
 }  // namespace cwg2
