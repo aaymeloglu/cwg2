@@ -437,12 +437,10 @@ std::optional<int> nearestUnusedEnemyTarget(const BattleState& state, int unitId
 
 // FUN_00437120/FUN_00437190, PINNED: true if ANY of `hexId`'s 6 neighbors
 // carries the gate flags (0x20 OR 0x40) AND one of the structure flags
-// (0x100/0x200/0x400/0x800/0x2000), read via the SAME effectiveTerrFxMask
-// bitmask movement.h/terrfx.h already resolve terrain through (this port's
-// own equivalent of the runtime's per-hex `unk_0xc` bitfield -- the task's
-// own "check whether the port's map/terrain data already exposes these
-// flag bits" question, answered yes). Feeds scoreFriendlyHex's own +100
-// bonus term.
+// (0x100/0x200/0x400/0x800/0x2000), read from the neighbour's terrain word
+// MapHex::u2 -- the runtime's per-hex `+0xc` bitfield itself (00437190:10;
+// Stage 14 Lane D, the same word terrainEffectSum decomposes). Feeds
+// scoreFriendlyHex's own +100 bonus term.
 bool hexHasNeighborStructure(const AiMapContext& mapCtx, int hexId);
 
 // ai_DrlEmitGroupOrders' own 13-arm per-unit dispatch (ai.md's table),

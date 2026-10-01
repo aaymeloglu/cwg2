@@ -97,7 +97,8 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 // operations, matching the pin's own numbered steps exactly:
 //
 //  1. SEED = terrainEffectSum(..., toHexId, &TerrFxRow::move) (state_Build-
-//     TerrainEffects(unit, D), 00414c40): resolves D's terrain-fx mask,
+//     TerrainEffects(unit, D), 00414c40): decomposes D's terrain word
+//     MapHex::u2 (hex +0xc; Stage 14 Lane D),
 //     sums every decomposed id's own Move (the port's pre-Stage-10 model,
 //     now CONFIRMED correct for the seed step -- pin Headline 2 point 1:
 //     "Move/Form/Attack/Flee/... all +=" for every resolved id), then
@@ -118,7 +119,8 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     `MapHex::roadCode` 7-digit field at that side (leading digit = road
 //     TYPE, not a side; side k = digit at 10^(5-k) of the trailing six); if
 //     that digit is nonzero, resolve the TERRFX id via the first bit
-//     present in D's `effectiveTerrFxMask` in probe order Road -> Major
+//     present in D's terrain word `MapHex::u2` (00415200's param_1[3] =
+//     hex +0xc; Stage 14 Lane D) in probe order Road -> Major
 //     Road -> Sunken Road -> City (`kTerrFxRoadBit` etc., gamedata/
 //     terrfx.h); else the same probe over `MapHex::railCode` with Rail ->
 //     Un-Rail; else no road/rail id -- cost stays the seed.
@@ -204,7 +206,7 @@ struct TerrainModContext {
     int weaponRange = -1;
 };
 
-// Shared core of moveCost's own terrain-id resolution (effectiveTerrFxMask ->
+// Shared core of moveCost's own terrain-id resolution (MapHex::u2 ->
 // terrFxIdsForMask -> per-id TerrFxTable::find, SUMMED across every resolved
 // id per terrFxIdsForMask's own tier-2 fallback contract), generalized to ANY
 // TerrFxRow field via pointer-to-member rather than moveCost's own hardcoded
@@ -242,6 +244,13 @@ struct TerrainModContext {
 // digIn/rest/form are untouched -- FUN_00414bc0 never writes those record
 // offsets. A row with fewer than 5 columns (a malformed/hand-built test
 // fixture) is treated the same as "no overlay", never invents a value.
+//
+// Stage 14 Lane D [RE 00414c40 -> 004147a0(hex+0xc)]: the decomposed word is
+// the hex's own MHX field-2 terrain word `MapHex::u2`, never the TILEINFO-
+// derived `effectiveTerrFxMask` (which drops the Grass bit on every shipped
+// tree hex, e.g. u2 32769 Grass|Tree vs tile mask 32768). `u2 == 0` resolves
+// nothing. `tileInfo` is no longer read; it stays in the signature only so
+// the ~20 forwarding callers need no sweep (deferred to a ledger WATCH row).
 TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,

@@ -146,6 +146,7 @@ inline ScenarioSet makeBareMap() {
     set.map.hexes.assign(30 * 30, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
+        h.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
         h.terrModIdx = 99999;  // no terrain mod
         h.labelId = 99999;  // no label
     }

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -67,9 +68,17 @@ struct ApproachFixture {
         terrain = parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
     }
     MapHex& hex(int id) { return map.hexes[size_t(id / 100 * 6 + id % 100)]; }
+    // Lane D: rules read MapHex::u2, so a tile override also writes the word this
+    // fixture's own TILEINFO yields for that tile (0 = no row: unresolvable).
+    void setTile(int id, int tileId) {
+        static const std::map<int, int> kMaskForTile = {{1, 1}, {2, 2}, {3, 4}, {4, 256}};
+        const auto it = kMaskForTile.find(tileId);
+        hex(id).tileId = tileId;
+        hex(id).u2 = it == kMaskForTile.end() ? 0 : it->second;
+    }
     void corridor(std::initializer_list<int> ids) {
-        for (auto& h : map.hexes) h.tileId = 999;
-        for (int id : ids) hex(id).tileId = 1;
+        for (auto& h : map.hexes) { h.tileId = 999; h.u2 = 0; }
+        for (int id : ids) setTile(id, 1);
     }
     void target(int id) {
         BattleUnit unit = state.units[0];
@@ -120,7 +129,7 @@ ApproachFixture alternatives(bool tie) {
     ApproachFixture f;
     f.corridor({101, 102, 103, 201, 202, 203, 303});
     f.state.units[0].formation = 0; f.state.units[0].mp = 6;
-    f.hex(202).tileId = 2; f.hex(203).tileId = 3;
+    f.setTile(202, 2); f.setTile(203, 3);
     f.costs({{2,-1,6,tie ? 2 : 1}, {2,-1,7,tie ? 1 : 4}});
     f.target(303);
     return f;
@@ -131,7 +140,7 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
     for (int weapon : {0, 1}) {
         ApproachFixture f;
         f.state.units[0].weaponIdx = weapon; f.state.units[0].formation = 0;
-        f.corridor({101, 102, 103}); f.hex(102).tileId = 2; f.hex(103).tileId = 3;
+        f.corridor({101, 102, 103}); f.setTile(102, 2); f.setTile(103, 3);
         f.costs({{2,-1,7,2}, {3,1,8,3}, {3,0,8,0}});
         f.target(103);
         f.state.units[0].mp = 6;
@@ -150,7 +159,7 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
         f.state.units[0].mp = 5;
         requireRefusal(f, 103);
 
-        f.state.moveUnit(1, 102); f.hex(101).tileId = 2; f.hex(102).tileId = 3;
+        f.state.moveUnit(1, 102); f.setTile(101, 2); f.setTile(102, 3);
         p = requirePlan(f, 102);
         checkPlan(p, 102, 101, {}, 0, 0, 5, true, 2, 1, 3, 3, 0);
         f.state.units[0].mp = 4;
@@ -161,7 +170,7 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
 TEST_CASE("Approach multi-step and cavalry exemption", "[stage13][approach]") {
     ApproachFixture f;
     f.corridor({101, 102, 103, 104});
-    f.hex(102).tileId = f.hex(103).tileId = 2; f.hex(104).tileId = 3;
+    f.setTile(102, 2); f.setTile(103, 2); f.setTile(104, 3);
     f.costs({{2,-1,6,2}, {3,-1,8,4}});
     f.state.units[0].unitTypeIdx = 3; f.state.units[0].formation = 0;
     f.state.units[0].mp = 8; f.target(104);
@@ -171,21 +180,21 @@ TEST_CASE("Approach multi-step and cavalry exemption", "[stage13][approach]") {
     f.state.units[0].mp = 8; f.state.units[0].weaponIdx = 2; f.state.units[0].formation = 1;
     p = requirePlan(f, 104);
     checkPlan(p, 104, 101, {}, 0, 0, 8, false, 0, 1, 8, 4, 4);
-    f.state.moveUnit(1, 405); f.hex(405).tileId = 3;
+    f.state.moveUnit(1, 405); f.setTile(405, 3);
     CHECK(hexDistance(101, 405) == 6);
     requireRefusal(f, 405);
 }
 
 TEST_CASE("Planner rejects post-move and post-form one MP", "[stage13][approach]") {
     ApproachFixture f;
-    f.corridor({101,102,103}); f.hex(102).tileId = 2;
+    f.corridor({101,102,103}); f.setTile(102, 2);
     f.costs({{2,-1,6,3}, {1,-1,8,1}});
     f.state.units[0].formation = 0; f.target(103);
     const auto movement = previewMovePath(f.state, 0, std::vector<int>{102}, f.types, f.map, f.tiles, f.terrain, f.trans);
     REQUIRE(movement.result.ok); CHECK(movement.terrainCost == 3);
     CHECK(movement.executionDebit == 4); CHECK(movement.resultMp == 0);
     requireRefusal(f, 103);
-    f.state.moveUnit(1, 102); f.hex(101).tileId = 2; f.hex(102).tileId = 1;
+    f.state.moveUnit(1, 102); f.setTile(101, 2); f.setTile(102, 1);
     f.costs({{2,-1,7,3}, {1,-1,8,1}});
     const auto form = computeAttackFormationPreview(101, 0, 4, 0, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans);
     REQUIRE(form.ok); CHECK(form.cost == 3); CHECK(form.resultFormation == 1); CHECK(form.resultMp == 0);
@@ -195,7 +204,7 @@ TEST_CASE("Planner rejects post-move and post-form one MP", "[stage13][approach]
 
 TEST_CASE("Formation collapse and fatigue run exactly once after successful preflight", "[stage13][approach]") {
     ApproachFixture f;
-    f.corridor({101,102}); f.hex(101).tileId = 2;
+    f.corridor({101,102}); f.setTile(101, 2);
     f.costs({{2,-1,7,3}, {2,1,17,2}, {2,1,18,1}, {1,-1,8,1}});
     f.state.units[0].formation = 0; f.state.units[0].dugIn = true; f.target(102);
     const auto before = f.state;
@@ -236,7 +245,7 @@ TEST_CASE("Planner feasible ties use hex ID", "[stage13][approach]") {
 
 TEST_CASE("Planner terrain road climb prices remain distinct", "[stage13][approach]") {
     ApproachFixture f;
-    f.corridor({101,102,103}); f.hex(102).tileId = 4;
+    f.corridor({101,102,103}); f.setTile(102, 4);
     f.hex(102).roadCode = 1100000; f.hex(102).elevGrid = 2;
     f.costs({{4,-1,6,3}, {4,-1,5,2}});
     f.state.units[0].unitTypeIdx = 3; f.state.units[0].mp = 10; f.target(103);
@@ -260,7 +269,7 @@ TEST_CASE("Planner whole-set refusals are pure", "[stage13][approach]") {
     SECTION("dead target") { f.state.units[1].men = 0; f.state.rebuildUnitIndex(); requireRefusal(f, 103); }
     SECTION("fired") { f.state.units[0].fired = true; requireRefusal(f, 103); }
     SECTION("supply") { f.state.units[0].supply = 0; requireRefusal(f, 103); }
-    SECTION("unreachable") { f.hex(102).tileId = 999; requireRefusal(f, 103); }
+    SECTION("unreachable") { f.setTile(102, 999); requireRefusal(f, 103); }
     SECTION("routed approach") { f.state.units[0].outcomeCode = 2; requireRefusal(f, 103); }
     SECTION("ranged deployment before reach") {
         f.state.units[0].weaponIdx = 2; f.state.units[0].formation = 0;
@@ -308,7 +317,7 @@ TEST_CASE("Equivalent attack plans compare every semantic field", "[stage13][app
 
 TEST_CASE("Direct attack never relocates to rescue its formation budget", "[stage13][approach]") {
     ApproachFixture f;
-    f.corridor({101,102,201}); f.hex(101).tileId = 2;
+    f.corridor({101,102,201}); f.setTile(101, 2);
     f.costs({{2,-1,7,4}}); f.state.units[0].formation = 0; f.state.units[0].mp = 6; f.target(102);
     // Direct Form4 leaves2 and succeeds; making it Form5 collapses the last
     // MP, even though moving to201 for Move1+Form1+Attack2 would succeed.
@@ -328,14 +337,14 @@ TEST_CASE("Attack budget preserves raw negative zero and unresolved semantics", 
     }
     // A remainder of one in the attack budget is not a movement debit.
     auto p = requirePlan(f,102); CHECK(p.mpAfterAttackBudget == 1); CHECK(p.finalAttackMp == 0);
-    f.hex(102).tileId = 999;
+    f.setTile(102, 999);
     p = requirePlan(f,102);
     CHECK_FALSE(p.attackCostResolved); CHECK(p.attackCost == 0);
     CHECK(p.mpAfterFormation == 4); CHECK(p.mpAfterAttackBudget == 4);
 
     // Movement collapse remains distinct from raw attack budgeting even on
     // successful plans with a resolved, free Attack.
-    f.state.moveUnit(1,103); f.hex(102).tileId = 2; f.hex(103).tileId = 1;
+    f.state.moveUnit(1,103); f.setTile(102, 2); f.setTile(103, 1);
     f.costs({{2,-1,6,3}, {1,-1,8,0}});
     p = requirePlan(f,103);
     checkPlan(p,103,102,{102},3,4,0,false,0,1,0,0,0);

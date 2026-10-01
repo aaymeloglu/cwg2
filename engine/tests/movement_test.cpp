@@ -231,6 +231,7 @@ TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying pas
     // hex (0,1): base tile 1 (Grass) + River overlay (tile 2) + Major Road
     // overlay (tile 3).
     map.hexes[1].list3 = {2, 3, 99999, 99999};
+    map.hexes[1].u2 = 1 | 64 | 512;  // Lane D: the same 577 word the rules decompose
 
     TileInfoTable tileInfo;
     {
@@ -277,6 +278,7 @@ TEST_CASE("moveCost is blocked when the destination hex's tile id doesn't resolv
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioMap map = makeUniformMap(3, 3);
     map.hexes[0].tileId = 99999;  // no TileInfoTable row for this id
+    map.hexes[0].u2 = 0;          // Lane D: and no terrain word -- unresolvable
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1178,6 +1180,8 @@ TEST_CASE("moveCost: climb adds the elevation delta when ascending, free when de
     // pin's own step ordering (step 7 runs after steps 3-4).
     {
         ScenarioMap map = makeUniformMap(1, 2);
+        // Lane D: tile 1 is Road (256) in this sub-case's TILEINFO -- the word the rules read.
+        for (MapHex& h : map.hexes) h.u2 = 256;
         map.hexes[1].elevGrid = 1;  // hex 1 is 1 higher than hex 0
         // hex 1's roadCode: directionToward(1, 0) -- hex1=(col0,row1), EVEN
         // column, hexNeighbors(0,1)'s own index 0 == (0,0) == hex 0
@@ -1256,9 +1260,11 @@ RoadContigFixture makeRoadContigFixture(int contig, int move = 3) {
     f.map.hexes.assign(2, MapHex{});
     f.map.hexes[0].hexId = 0;
     f.map.hexes[0].tileId = 1;
+    f.map.hexes[0].u2 = 256;  // Lane D: tile 1's mask in this fixture's TILEINFO (Road)
     f.map.hexes[0].list3 = {99999, 99999, 99999, 99999};
     f.map.hexes[1].hexId = 1;
     f.map.hexes[1].tileId = 1;
+    f.map.hexes[1].u2 = 256;
     f.map.hexes[1].list3 = {99999, 99999, 99999, 99999};
     f.map.hexes[1].roadCode = 2100000;  // side 0 nonzero, matching directionToward(1,0)==0
 

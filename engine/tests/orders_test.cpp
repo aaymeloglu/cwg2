@@ -61,6 +61,7 @@ ScenarioMap makeUniformMap(int cols, int rows) {
             MapHex hex;
             hex.hexId = c * 100 + r;
             hex.tileId = 1;
+            hex.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
             hex.list3 = {99999, 99999, 99999, 99999};
             map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
         }
@@ -629,8 +630,9 @@ TEST_CASE("applyDigIn refuses when the hex's terrain mask doesn't resolve to any
     // by this task's rewrite from `gate.total == 0`; regression guard only.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
+    for (MapHex& h : map.hexes) h.u2 = 0;  // Lane D: the word the rules read is likewise empty
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
 
@@ -804,8 +806,9 @@ TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any 
     // by this task's rewrite from `gate.total == 0`; regression guard only.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
+    for (MapHex& h : map.hexes) h.u2 = 0;  // Lane D: the word the rules read is likewise empty
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
 

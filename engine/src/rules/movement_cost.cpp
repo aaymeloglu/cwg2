@@ -29,12 +29,16 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
                                   int TerrFxRow::*field, TerrainModContext ctx) {
+    (void)tileInfo;  // Lane D: no longer read here; kept in the signature for its forwarding callers
     const MapHex* hex = hexAt(map, hexId);
     if (!hex) return {};
 
-    const auto mask = effectiveTerrFxMask(*hex, tileInfo);
-    if (!mask) return {};
-    const std::vector<int> terrainIds = terrFxIdsForMask(*mask, transFx);
+    // Lane D [RE 00414c40 -> 004147a0(hex+0xc)]: the original decomposes the hex's own
+    // MHX field-2 word (MapHex::u2, loaded verbatim by 00413d10 case 2), NOT the
+    // tile-derived effectiveTerrFxMask -- which drops the Grass bit on every shipped
+    // tree hex (re/notes/orders.md Stage 14 Lane D pin). An empty/unresolvable word
+    // resolves nothing (the original folds an all-zero seed; Move 0 blocks either way).
+    const std::vector<int> terrainIds = terrFxIdsForMask(uint32_t(hex->u2), transFx);
     if (terrainIds.empty()) return {};
 
     const int unitClass = resolveUnitClass(unit, unitTypes);
@@ -216,7 +220,8 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     // the original's own D/S-adjacency precondition for FUN_00415200).
     if (toHex) {
         if (const std::optional<int> dir = directionToward(toHexId, fromHexId)) {
-            const std::optional<uint32_t> mask = effectiveTerrFxMask(*toHex, tileInfo);
+            // 00415200 reads D's param_1[3] = hex+0xc: the terrain word MapHex::u2 (Lane D).
+            const std::optional<uint32_t> mask = uint32_t(toHex->u2);
             int roadId = 0;
             if (mhxCodeDigits(toHex->roadCode)[size_t(*dir) + 1] > 0) {
                 roadId = probeTerrFxId(

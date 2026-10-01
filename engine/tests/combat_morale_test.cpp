@@ -718,9 +718,11 @@ TEST_CASE("calcAttackNumberThresholds [RE] fix round (spec-review correction): t
     map.hexes.resize(2);
     map.hexes[0].hexId = 0;    // col 0, row 0 -- the ATTACKER's own hex
     map.hexes[0].tileId = 1;
+    map.hexes[0].u2 = 1;  // Lane D: tile 1's mask (Grass)
     map.hexes[0].list3 = {99999, 99999, 99999, 99999};
     map.hexes[1].hexId = 100;  // col 1, row 0 -- the OPPONENT's hex
     map.hexes[1].tileId = 2;
+    map.hexes[1].u2 = 2;  // Lane D: tile 2's mask (Hills)
     map.hexes[1].list3 = {99999, 99999, 99999, 99999};
 
     const std::string tileInfoTsv =

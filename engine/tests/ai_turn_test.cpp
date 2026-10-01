@@ -148,6 +148,7 @@ ScenarioSet makeBareMap() {
     set.map.hexes.assign(20 * 20, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
+        h.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
         h.terrModIdx = 99999;
         h.labelId = 99999;
     }

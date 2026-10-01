@@ -85,6 +85,7 @@ inline ScenarioMap makeUniformMap(int cols, int rows) {
             MapHex hex;
             hex.hexId = c * 100 + r;
             hex.tileId = 1;
+            hex.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
             hex.list3 = {99999, 99999, 99999, 99999};
             map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
         }

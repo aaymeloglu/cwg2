@@ -169,6 +169,7 @@ inline TwoRowTerrain makeTwoRowTerrain(const std::string& terrFxTsv) {
     TwoRowTerrain fx;
     fx.map = makeUniformMap(3, 3);
     fx.map.hexes[1].list3 = {2, 99999, 99999, 99999};  // hexId 1: Grass base + Road overlay
+    fx.map.hexes[1].u2 = 1 | 256;  // Lane D: the same Grass|Road word the rules decompose
 
     const std::string tileInfoTsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"

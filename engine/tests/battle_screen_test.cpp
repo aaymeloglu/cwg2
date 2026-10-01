@@ -4651,8 +4651,8 @@ BattleModel specialistApproachModel() {
         u.men = u.origMen = 100; u.arrivalTurn = 0;
         u.attackedFromDir.fill(false);
     }
-    for (auto& hex : m.set.map.hexes) hex.tileId = 999;
-    for (int idx : {154, 155, 156}) m.set.map.hexes[size_t(idx)].tileId = 1;
+    for (auto& hex : m.set.map.hexes) { hex.tileId = 999; hex.u2 = 0; }  // Lane D: u2 0 = unresolvable
+    for (int idx : {154, 155, 156}) { m.set.map.hexes[size_t(idx)].tileId = 1; m.set.map.hexes[size_t(idx)].u2 = 1; }
     return m;
 }
 }
@@ -4754,6 +4754,7 @@ TEST_CASE("Infeasible Specialist approach suppresses choice", "[stage13][charge-
                         s.devIssueAttack(h.ctx, 5, 6);
                         REQUIRE(s.stackChoiceModalOpen());
                         const_cast<BattleModel&>(s.model()).set.map.hexes[155].tileId = 999;
+                        const_cast<BattleModel&>(s.model()).set.map.hexes[155].u2 = 0;
                     } else {
                         const auto& m = s.model();
                         const auto types = loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT");

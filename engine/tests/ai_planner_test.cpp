@@ -159,6 +159,7 @@ ScenarioMap makeAiMap(int size = 9) {
             MapHex hex;
             hex.hexId = c * 100 + r;
             hex.tileId = 1;
+            hex.u2 = 1;  // Lane D: the terrain word the rules read (Grass, = tile 1's mask)
             hex.list3 = {99999, 99999, 99999, 99999};
             hex.list8 = {0, 0};
             map.hexes[size_t(c) * size_t(size) + size_t(r)] = hex;
@@ -1143,6 +1144,7 @@ TEST_CASE("hexHasNeighborStructure: requires BOTH a gate bit (0x20|0x40) AND "
 
     // Gate bit only (0x20), no structure bit: still false.
     findHex(map, neighborHex)->tileId = 2;
+    findHex(map, neighborHex)->u2 = 32;  // tile 2's mask under ti2 (Lane D: the rules read u2)
     {
         std::string tsv =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
@@ -1154,6 +1156,7 @@ TEST_CASE("hexHasNeighborStructure: requires BOTH a gate bit (0x20|0x40) AND "
         CHECK_FALSE(hexHasNeighborStructure({&map, &ti2, nullptr, nullptr}, center));
 
         // Structure bit only (0x100), no gate bit: still false.
+        findHex(map, neighborHex)->u2 = 256;  // tile 2's mask under ti3
         std::string tsv2 =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
             "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1164,6 +1167,7 @@ TEST_CASE("hexHasNeighborStructure: requires BOTH a gate bit (0x20|0x40) AND "
         CHECK_FALSE(hexHasNeighborStructure({&map, &ti3, nullptr, nullptr}, center));
 
         // BOTH bits (0x20|0x100=288) on the SAME neighbor: true.
+        findHex(map, neighborHex)->u2 = 288;  // tile 2's mask under ti4
         std::string tsv3 =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
             "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1274,6 +1278,7 @@ TEST_CASE("scoreEngineerHex: Attack strategy, the two independent flag "
     {
         ScenarioMap map = makeAiMap();
         findHex(map, 102)->tileId = 2;
+        findHex(map, 102)->u2 = 0x100 | 0x80000;  // tile 2's mask (Lane D)
         std::string tsv =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
             "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1289,6 +1294,7 @@ TEST_CASE("scoreEngineerHex: Attack strategy, the two independent flag "
     {
         ScenarioMap map = makeAiMap();
         findHex(map, 102)->tileId = 2;
+        findHex(map, 102)->u2 = 0x100 | 0x40;  // tile 2's mask (Lane D)
         std::string tsv =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
             "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1306,6 +1312,7 @@ TEST_CASE("scoreEngineerHex: Defend strategy inverts the 0x80000 test versus "
     Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
     ScenarioMap map = makeAiMap();
     findHex(map, 102)->tileId = 2;
+    findHex(map, 102)->u2 = 256;  // tile 2's mask (Lane D)
     // hasDirectStruct(0x100) only -- no 0x80000, no 0x40.
     std::string tsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
@@ -1329,6 +1336,7 @@ TEST_CASE("scoreEngineerHex: no direct structure flag at all -> base score "
     Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
     ScenarioMap map = makeAiMap();
     findHex(map, 102)->tileId = 2;
+    findHex(map, 102)->u2 = 0x80000 | 0x40;  // tile 2's mask (Lane D)
     std::string tsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
         "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1451,6 +1459,7 @@ TEST_CASE("emitArmForUnit: decision-value 8 (Engineer, class 2) routes "
     Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
     ScenarioMap map = makeAiMap();
     findHex(map, 102)->tileId = 2;  // the one structure-flagged candidate hex within radius 3
+    findHex(map, 102)->u2 = 0x100 | 0x40;  // tile 2's mask (Lane D: the rules read u2)
     std::string tsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
         "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"

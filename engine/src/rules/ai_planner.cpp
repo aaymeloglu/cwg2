@@ -660,20 +660,20 @@ std::optional<int> terrainFieldAt(const BattleUnit& unit, const SpreadTable& uni
 // ---- Wave 8 Task H: the real per-arm scorers ------------------------------
 
 bool hexHasNeighborStructure(const AiMapContext& mapCtx, int hexId) {
-    if (!mapCtx.map || !mapCtx.tileInfo) return false;
+    if (!mapCtx.map) return false;
     const int col = hexId / 100, row = hexId % 100;
     // FUN_00437120's own 6-neighbor loop [RE, PINNED].
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
         if (nc < 0 || nr < 0) continue;  // on-board sanity filter, this file's own established convention
         const MapHex* nh = hexAt(*mapCtx.map, nc * 100 + nr);
         if (!nh) continue;
-        const auto mask = effectiveTerrFxMask(*nh, *mapCtx.tileInfo);
-        if (!mask) continue;
+        // 00437190:10 reads the neighbour's terrain word hex+0xc = MapHex::u2 (Lane D).
+        const uint32_t mask = uint32_t(nh->u2);
         // FUN_00437190's own two-tier bitmask test [RE, PINNED]: gate flags
         // (0x20|0x40) AND one of the structure flags.
         constexpr uint32_t kGateBits = 0x20 | 0x40;
         constexpr uint32_t kStructBits = 0x100 | 0x200 | 0x400 | 0x800 | 0x2000;
-        if ((*mask & kGateBits) != 0 && (*mask & kStructBits) != 0) return true;
+        if ((mask & kGateBits) != 0 && (mask & kStructBits) != 0) return true;
     }
     return false;
 }
@@ -770,10 +770,10 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
 int scoreEngineerHex(const BattleState& state, int unitIdx, int hexId, int globalStrategy,
                      const AiMapContext& mapCtx) {
     const auto& u = state.units[size_t(unitIdx)];
-    if (!mapCtx.map || !mapCtx.tileInfo) return 0;
+    if (!mapCtx.map) return 0;
     const MapHex* hex = hexAt(*mapCtx.map, hexId);
     if (!hex) return 0;
-    const uint32_t mask = effectiveTerrFxMask(*hex, *mapCtx.tileInfo).value_or(0);
+    const uint32_t mask = uint32_t(hex->u2);  // 00436c90:15 reads hex+0xc = MapHex::u2 (Lane D)
 
     // `local_8` [RE, PINNED]: hex carries one of these three flags directly.
     constexpr uint32_t kDirectStructBits = 0x100 | 0x4000 | 0x200;

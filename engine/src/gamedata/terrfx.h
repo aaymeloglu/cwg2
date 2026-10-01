@@ -205,18 +205,17 @@ private:
 TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& name);
 TerrFxTable loadTerrFx(const std::filesystem::path& path);
 
-// The per-hex terrain-fx bitmask newterr.c's state_BuildTerrainEffects reads
-// (its own `param_2+0xc` argument -- re/export/decomp's
-// 00414c40_state_BuildTerrainEffects.c, Stage 6 Task 8 research): an OR of
-// the hex's BASE tile row's TileInfoRow::terrFx bit plus every resolving
-// overlay row's bit (mhx.md field 3's list3, 99999-sentinel-skipped) --
-// the SAME "per-hex effective mask" formula tileinfo.md already establishes.
-// Lives in gamedata/ (not rules/ or battle/) as the SINGLE OWNER: rules/
-// (moveCost/legalMoves, this file's own terrFxIdsForMask) and shell/
-// (battle_hud.cpp's terrain-thumbnail selector) both call this one
-// function -- battle_hud.cpp's own former local copy (Stage 5 era,
-// predates this file) was collapsed into this call post-Task-8 quality
-// review, so there is no duplicate anywhere in the codebase now. nullopt
+// A TILEINFO-derived per-hex terrain-fx bitmask: an OR of the hex's BASE
+// tile row's TileInfoRow::terrFx bit plus every resolving overlay row's bit
+// (mhx.md field 3's list3, 99999-sentinel-skipped) -- the "per-hex effective
+// mask" formula tileinfo.md establishes. PRESENTATION PROXY ONLY, for the HUD
+// terrain thumbnail (battle_hud.cpp); rules read `MapHex::u2`. Stage 14 Lane D
+// (re/notes/orders.md pin): the original's state_BuildTerrainEffects
+// (00414c40), road-following (00415200), the AI structure tests and the LOS
+// lookup all read hex +0xc = MapHex::u2 (MHX field 2, verbatim), not this
+// mask -- which drops the Grass bit on every shipped tree hex (u2 32769
+// Grass|Tree vs this mask's 32768). Grass is the thumbnail's lowest-priority
+// bit, so the HUD shows no visible difference. nullopt
 // if the hex's own base tile id doesn't resolve in `tileInfo` (never a
 // crash -- the same tolerance every other unresolved-id read in this
 // codebase gets).
@@ -265,7 +264,8 @@ private:
 TransFxTable parseTransFx(const uint8_t* data, size_t size, const std::string& name);
 TransFxTable loadTransFx(const std::filesystem::path& path);
 
-// Resolves a per-hex effective TerrFx BITMASK (effectiveTerrFxMask above)
+// Resolves a per-hex TerrFx BITMASK (the rules pass the hex's terrain word
+// MapHex::u2 -- Stage 14 Lane D)
 // to the TERRFX.TXT numeric id(s) (TerrFxRow::id) it maps to, following
 // FUN_004147a0's own two-tier algorithm EXACTLY (re/export/decomp's
 // 004147a0_FUN_004147a0.c, round-2 correction):

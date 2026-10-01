@@ -440,6 +440,8 @@ ScenarioMap makeAttackCostMap(int tileId) {
             MapHex hex;
             hex.hexId = c * 100 + r;
             hex.tileId = tileId;
+            // Lane D: the word makeAttackCostTileInfo yields for tileId (1 Grass .. 5 River).
+            hex.u2 = (tileId >= 1 && tileId <= 5) ? 1 << (tileId - 1) : 0;
             hex.list3 = {99999, 99999, 99999, 99999};
             map.hexes[size_t(c) * 3 + size_t(r)] = hex;
         }
