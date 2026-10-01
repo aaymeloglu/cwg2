@@ -2,7 +2,10 @@
 
 **Date:** 2026-09-30
 **Status:** Andy approved the anchor, size, scope choices and all three design
-sections during brainstorming; written spec awaiting Andy's review.
+sections during brainstorming, approved the written spec ("proceed"), and ruled
+on two plan-drafting findings (2026-09-30): `00464e50` applies to indirect
+empty-hex targets only; the `00436e90` elevation term is document-only.
+Factual corrections from plan drafting are folded in below.
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 13 (PR #35) and the Command Tent caption follow-up
 (PR #36), merged at `main @ c8d0482`; 1298/1298 tests green, both CI checks passed.
@@ -111,19 +114,25 @@ elevation" text at `ai_planner.cpp` ~:699-735.
   not attackable; an indirect weapon's no-LOS hex gets the distinct mark 2.
   With Line of Fire off, every in-range hex is marked.
 - Rules receive a `lineOfFire` flag; the shell passes `prefs.lineOfFire`
-  (default on, matching new-game `004d03b0`:683-686). Saves already round-trip
-  the preference.
+  (default on, matching new-game `004d03b0`:683-686). The original round-trips
+  the option in its saves; the port keeps it in `prefs.ini` only, and no save
+  field is added.
+- Shading keeps the port's existing posture of un-shading only targets the
+  attack planner accepts (the original marks every in-range hex); LOS and the
+  mark-2 distinction feed that planner-accepted set.
 
 ### LOS — AI (unconditional in the original; not gated by the preference)
 
 | Original site | Port target |
 |---|---|
 | `00437f10` fire-richness term (via `00436e90`) | replace the always-true stub at `ai_planner.cpp` ~:694-718 with `losHexToHex(candidateHex, enemyHex)` |
-| `00438030` ranged target list | filter the port's ranged target selection (`findNearbyEnemyUnits` / `nearestUnusedEnemyTarget` or the true counterpart identified in Task 1) |
+| `00438030` ranged target list | its callers (the redirect tree, `ai_DrlFindBestReachableHex`) are unported (#17), so it has no live port counterpart (`findNearbyEnemyUnits` is `00437e60`); port it only if T1 finds a live consumer, otherwise document as unported |
 | `00475980` pre-check (from `ai_DrlExecuteOrder`:206, `00478310`:58) | port faithfully, including the quirk that `DAT_005f3168` is never written so LOS is measured from **roster unit 0's** hex; label it |
 | `0043ae00` group-ordering count | port only if the port has a corresponding consumer; otherwise document as unported |
 
-Any AI behavior change is compared with before/after grinds.
+Any AI behavior change is compared with before/after grinds. The previously
+"UNPINNED" `00436e90` term is map elevation, not LOS: per Andy's ruling, its
+comment is corrected and a new issue is filed; AI scoring is not changed for it.
 
 ### Tests
 
@@ -152,9 +161,13 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 
 - An indirect weapon may target an **empty** hex. Clicking an empty hex still
   attempts a move first; the attack path is taken only when no move was issued
-  (pin `00475450` precedence in Task 1).
-- Empty-hex targets pass `00464e50` (attack number > 1.1, otherwise code 2).
-  Friendly-occupied targets remain rejected.
+  (pin the precedence in `004161e0` at `LAB_00416b7a` in Task 1; `00475450` is
+  an unrelated leader-level helper).
+- Empty-hex indirect targets pass `00464e50` (attack number > 1.1, otherwise
+  code 2). Per Andy's ruling this gate is applied **only** to indirect
+  empty-hex targets; the original applies it to every ranged attack, which the
+  port has never modeled — file a new issue for the general case. Friendly-
+  occupied targets remain rejected.
 - Line of Fire never blocks indirect weapons (0xc cleared for them).
 - Empty hex (or unspotted enemy — unreachable under Full Visibility) shows a
   Yes/No modal, empty title, string 407 (slot 0x1b4: "Our fusillade might spook
@@ -165,16 +178,23 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 
 ### Hit roll and scatter (`00490430`:93-108, `00461ed0`)
 
-- One CRT-stream draw (`rng_RandCrt`): hit iff `rand() % 100 < (losUnitToHex
+- One draw: hit iff `rand() % 100 < (losUnitToHex
   ? CanSee : Can't See)` (WEAPON +0x94 / +0x98).
-- On a miss, one more CRT draw: candidates are the target's neighbours in
-  direction order 0–5 (`004747e0`) that are on the map (`00475620`), within
+- On a miss, one more draw: candidates are the target's neighbours in
+  direction order 0–5 (`004747e0`) that are on the map per the original's own
+  `00475620` test (narrower than the port's map bounds; port that test), within
   weapon range of the attacker's hex, and not the attacker's hex; occupancy and
   passability are not checked; result `cand[rand() % n]`. (Behaviour for
   `n == 0` pinned in Task 1.)
 - Faithful quirk: both draws happen even if the player then declines (code 10
-  is returned after :91-108). The synced combat stream is untouched; the spec
-  names the CRT-stream order change.
+  is returned after :91-108).
+- RNG stream: the original draws from its CRT stream (`rng_RandCrt`). The port
+  has a single gameplay stream (`BattleScreen::rng_`) and already places
+  CRT-stream combat draws there (precedent `00466b80`). These draws follow that
+  precedent, so the gameplay stream's order changes for indirect attacks only;
+  T6 records the before/after grind consequence.
+- The fish-in-barrel check (Arm A) runs on the **final** hex after scatter, as
+  in the original.
 - Whether AI ranged attacks reach this roll (and what sets `4f9ef4` on the AI
   path) is pinned in Task 1; if not, the AI is exempt with citation.
 
@@ -194,8 +214,9 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 | unspotted, LOS | ×0.55 (ported, unreachable) |
 | unspotted, no LOS | ×0.4 (ported, unreachable) |
 
-  Counter-fire by an indirect defender (:245-260, LOS defender→attacker hex)
-  uses the same table without the miss row.
+  The indirect counter-fire multipliers (:245-260) live inside the
+  counter-battery block gated by `DAT_004f9ee4` (#11) and are **out of scope**;
+  the existing ported forward/return rounds are unchanged.
 
 ### Tests
 
@@ -204,7 +225,7 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 - Fixed-seed hit and miss, with and without LOS (column selection).
 - Scatter candidate sets at a map edge, at range limit, excluding the attacker
   hex; friendly-hit bookkeeping.
-- Multiplier matrix and counter-fire; AI auto-Yes; corpus checks of the
+- Multiplier matrix; AI auto-Yes; corpus checks of the
   howitzer/mortar columns.
 - Mutations: wrong column, miss multiplier, each candidate filter, dropped
   declined-shot draws.
@@ -214,7 +235,10 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 - Turning Full Visibility off (spotting, `00434300/4500/4610`) stays
   unsupported; rules treat every unit as spotted and the preference is
   documented as inert for rules.
-- Counter-battery duel (#11), the original retreat-search rewrite (new issue),
+- Counter-battery duel (#11) including its indirect counter-fire multipliers,
+  `00464e50` for non-indirect ranged attacks (new issue), the `00436e90`
+  elevation term (new issue), the `00415680` coast-code guard on
+  ordinary movement, the original retreat-search rewrite (new issue),
   #27, #15, #18, #17, #3, original melee/rear exchange sequencing and
   `00464330` pre-fire policy.
 - Mandatory quality-ledger triggers still apply wherever their sites are touched
@@ -225,7 +249,7 @@ spotted, roster +0xf4 = 1) no fog-of-war system is needed; the issue text's
 
 | Task | Content | Depends on |
 |---|---|---|
-| T1 | Notes-only final pins: `00415680` remaining guards; `00475450` move-first precedence; scatter `n == 0`; empty-hex `combat_DrlDoCombatRule`; AI path through the roll / `4f9ef4`; rounding bytes `475250`; gcd/`00433f30` tie semantics; `00438030` port counterpart. Correct contradicted notes. | — |
+| T1 | Notes-only final pins: `00415680` remaining guards; `004161e0` move-first precedence; scatter `n == 0`; empty-hex `combat_DrlDoCombatRule`; AI path through the roll / `4f9ef4`; rounding bytes `475250`; gcd/`00433f30` tie semantics; `00438030` port counterpart. Correct contradicted notes. | — |
 | T2 | Lane A (#37) | T1 (guards) |
 | T3 | LOS core | T1 |
 | T4 | Line of Fire human + shading | T3 |
