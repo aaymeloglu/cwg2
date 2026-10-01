@@ -102,6 +102,27 @@ struct BattleScreenTestApi {
     static const ConfirmModal* chargeModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kCharge);
     }
+    // Stage 14 #10: the empty-hex indirect-fire consent (string 407, Yes/No).
+    static bool indirectFireModalOpen(const BattleScreen& s) {
+        return isOpen(s, BattleScreen::ModalKind::kIndirectFire);
+    }
+    static const ConfirmModal* indirectFireModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kIndirectFire);
+    }
+    // P-14: inject an already-rolled shot for `unitIdx` (no seed search) and
+    // run the same pending dispatch a real order does.
+    static AttackResult devFinishIndirectShot(BattleScreen& s, AppContext& ctx, int unitIdx,
+                                              const IndirectShot& shot) {
+        const AttackResult r = s.input_.finishIndirect(unitIdx, shot);
+        s.dispatchAttackOutcome(ctx, r);
+        return r;
+    }
+    // The hex a pending combat-choice modal targets (-1 when none) -- an
+    // indirect order's FINAL hex (P-14).
+    static int devPendingStackChoiceHex(const BattleScreen& s) {
+        const auto& pending = s.input_.pendingStackChoiceAttack();
+        return pending ? pending->toHexId : -1;
+    }
     // Drives the open resupply modal's own tier selection then confirms
     // (Enter) -- a test has no pixel coordinates to click with.
     static void devConfirmResupply(BattleScreen& s, AppContext& ctx, SupplyTier tier) {

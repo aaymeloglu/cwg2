@@ -107,7 +107,7 @@ void BattleScreenInput::recomputeMoveRange() {
     }
 }
 
-OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
+OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection) {
     if (!model_.selectedUnit) return {false, ""};
     const int unitIdx = *model_.selectedUnit;
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
@@ -161,8 +161,11 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
         // about doesn't exist here yet. Left for whoever wires WEAPON.TXT
         // range into rules/ (Task 9 or a fidelity pass) to add the modal
         // branch; the exact modal wording is itself unresolved in the RE
-        // notes (orders.md: "not decoded text").
-        rejectHint(result.reason, "No, sir");
+        // notes (orders.md: "not decoded text"). Stage 14 P-2: the indirect
+        // empty-hex path suppresses feedback for a deployed gun exactly as
+        // 004161e0 clears param_7 (`silentRejection`; the 0x66 modal itself
+        // stays unported).
+        if (!silentRejection) rejectHint(result.reason, "No, sir");
         return result;
     }
 
@@ -346,7 +349,8 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     //  - enemy-occupied hex   -> ATTACK (issueAttackOrder);
     //  - FRIENDLY-occupied hex -> MOVE iff it's a legal move destination for
     //    the selected unit (a legal 2-unit STACK), else INERT;
-    //  - empty hex -> MOVE (issueMoveOrder).
+    //  - empty hex -> MOVE (issueMoveOrder); for an indirect weapon, the
+    //    attack path when no move was issued (Stage 14 #10, P-2).
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
     if (!occupants.empty()) {
         if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
@@ -374,8 +378,15 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
         return std::nullopt;
     }
 
-    issueMoveOrder(hexId);
-    return std::nullopt;
+    const BattleUnit* sel = model_.selectedUnit ? &model_.state.units[size_t(*model_.selectedUnit)] : nullptr;
+    const bool indirect = sel && weaponIsIndirect(*sel, weapons_);
+    // 004161e0:416903-416958: a deployed indirect unit validates the move with the
+    // feedback flag cleared (no No_sir / 0x66 modal), then falls through to the attack.
+    const OrderResult moved = issueMoveOrder(hexId, /*silentRejection=*/indirect && sel->formation == 1);
+    if (moved.ok || !indirect) return std::nullopt;
+    // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
+    if (sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
+    return issueIndirectFireOrder(hexId);
 }
 
 std::string BattleScreenInput::mapHint(int x, int y) const {

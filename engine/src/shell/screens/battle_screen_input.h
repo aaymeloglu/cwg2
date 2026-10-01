@@ -154,8 +154,10 @@ public:
     // rejection sets the message-strip hint from OrderResult::reason
     // (silent -- no "No, sir" voice asset: this port has no one-shot SFX
     // player anywhere yet, movement.cpp's own executeMove citation covers
-    // the research).
-    OrderResult issueMoveOrder(int toHexId);
+    // the research). `silentRejection` (P-2, 004161e0:416903-416958): a
+    // deployed indirect battery's empty-hex click validates the move with the
+    // feedback flag cleared -- a failed move shows no hint and plays no No_sir.
+    OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
 
     // Stage 6 Task 10 Commit D: the attack order, hex-id addressed
     // (handleMapLeftClick's own attack-gesture detection, and a future dev
@@ -192,10 +194,14 @@ public:
     // kJustCombat) is resolved and passed straight through, matching
     // ai_turn_driver.cpp's own "never opens a modal" gating pattern used
     // elsewhere (bulk resupply, etc.).
+    // Stage 14 #10 (P-14): an indirect order asks on its FINAL (post-scatter)
+    // hex -- `toHexId` is then that hex and `indirectShot` the already-rolled
+    // shot, which the answer resolves without re-planning or re-rolling.
     struct PendingStackChoiceAttack {
         int unitIdx;
         int toHexId;
         StackChoiceModal which;
+        std::optional<IndirectShot> indirectShot;
     };
     const std::optional<PendingStackChoiceAttack>& pendingStackChoiceAttack() const {
         return pendingStackChoiceAttack_;
@@ -208,6 +214,33 @@ public:
     AttackResult resolvePendingStackChoiceAttack(StackTargetChoice choice);
 
     AttackResult issueAttackOrder(int toHexId);
+
+    // ---- Stage 14 #10: indirect fire (WEAPON "Indirect?" != 0) -------------
+    // 00490430:75-108 for an indirect weapon: legality on the AIMED hex
+    // (indirectTargetEligibility), then the empty-hex consent (human: stashed
+    // here for BattleScreen's Yes/No modal; AI: 00477660 case 0x77 answers Yes
+    // with no draw), then the roll/scatter (rollIndirectShot), then the
+    // fish-in-barrel choice on the FINAL hex (P-14), then resolution.
+    // issueAttackOrder routes every indirect weapon here (the AI's attacks
+    // included, P-5); handleMapLeftClick reaches it for an empty hex only
+    // after a move was not issued (P-2). A stashed consent returns a
+    // synthetic empty AttackResult -- check pendingIndirectFire() first.
+    struct PendingIndirectFire {
+        int unitIdx = -1;
+        int aimedHexId = -1;
+        BattleUnit attackerAtRequest;
+        int currentSideAtRequest = 0;
+    };
+    const std::optional<PendingIndirectFire>& pendingIndirectFire() const { return pendingIndirectFire_; }
+    AttackResult issueIndirectFireOrder(int toHexId);
+    // The consent answer. BOTH answers roll first (00490430:90-108 runs before
+    // code 10 is returned); No then returns silently (00490330 case 10).
+    AttackResult resolvePendingIndirectFire(bool yes);
+    // Resolves an already-rolled shot: the fish-in-barrel check on
+    // shot.finalHexId (human: stashed as a pending stack choice carrying the
+    // shot; AI: its constant answer), else finalizeAttack. Public as the
+    // shot-injection point (BattleScreenTestApi::devFinishIndirectShot).
+    AttackResult finishIndirect(int unitIdx, const IndirectShot& shot);
 
     // ---- Stage 11 Task 5: Charge (orders.md "1b. Charge") -----------------
     // The arm gesture -- `input_HandleUnitActionClick`'s (`00417d20:29-41`)
@@ -504,8 +537,9 @@ private:
 
     // Existing combat, VP, undo, voice and Charge-log owner; called once
     // after the complete plan and any exact approach movement commit.
+    // `indirect`: the rolled shot an indirect order resolves (AttackOptions::indirect).
     AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice, bool charge = false,
-                               int chargeRolls = 0);
+                               int chargeRolls = 0, const std::optional<IndirectShot>& indirect = std::nullopt);
 
     // Stage 11 Task 5 fold: the shared "which unit is THIS panel showing"
     // resolution prepareManualRally() and armCharge() both need (own
@@ -536,6 +570,7 @@ private:
     void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
+    std::optional<PendingIndirectFire> pendingIndirectFire_;
     // Stage 11 Task 5: armCharge's own truth (chargeArmed()/clearChargeArmed()
     // above are thin accessors over this) -- per-side since the arm gesture
     // is scoped to whichever unit hud_.lastSelected(side) currently names for

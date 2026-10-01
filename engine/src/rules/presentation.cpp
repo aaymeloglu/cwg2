@@ -134,6 +134,12 @@ void buildRangedMutual(std::vector<PresentationStep>& steps, const CombatPresent
 std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationInput& input,
                                                        const VideoTable& video, VariantRng& variantRng) {
     std::vector<PresentationStep> steps;
+    if (!input.hasDefender) {  // 0048e740:95 only; 00462190/0048f7a0 need a defender (P-4)
+        if (input.enabled)
+            tryAddClip(steps, video, variantRng, input.attackerSide, input.attackerUnitType,
+                       VideoAction::kAttackerFires, input.attackerHexTerrain);
+        return steps;
+    }
     if (!input.enabled) {
         steps.push_back(PresentationStep{PresentationStepKind::kModal, {}});
         return steps;

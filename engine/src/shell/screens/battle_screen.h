@@ -658,8 +658,9 @@ private:
     // renderOpenModal() -- not four independent sites a future Task 12 could
     // half-do again. kCharge (Stage 11 Task 5) is the first modal to go
     // THROUGH this fold rather than being folded IN by it -- see
-    // openChargeModal()/onChargeModalDismissed() below.
-    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge };
+    // openChargeModal()/onChargeModalDismissed() below; kIndirectFire (Stage
+    // 14 #10) is the second.
+    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire };
     // Sets the slot AND openModal_ together (and applies the shared
     // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
     // so a new modal can never set one without the other. `kind` distinguishes
@@ -697,10 +698,18 @@ private:
     // untouched, matching Rally's own "on modal No, nothing" contract.
     void openChargeModal();
     void onChargeModalDismissed(AppContext& ctx);
+    // Stage 14 #10: the empty-hex indirect-fire consent -- FUN_00483e50(0x77,
+    // 3, 4, "" /*DAT_004ed22c*/, string 407): empty title, Yes/No, opened when
+    // input_.pendingIndirectFire() is set. Both answers roll (00490430:90-108);
+    // No is then silent (code 10), Yes resolves through the stack-choice /
+    // presentAttackResult dispatch.
+    void openIndirectFireModal();
+    void onIndirectFireModalDismissed(AppContext& ctx);
     // After an attack order (a map left-click or devIssueAttack): open the
-    // modal for whatever the input layer stashed -- a stack choice, then a
-    // Charge confirm, then a Charge refusal notice -- else present `result`
-    // (when there is one). The ONE copy of that dispatch order.
+    // modal for whatever the input layer stashed -- an indirect-fire consent,
+    // a stack choice, then a Charge confirm, then a Charge refusal notice --
+    // else present `result` (when there is one). The ONE copy of that
+    // dispatch order.
     void dispatchAttackOutcome(AppContext& ctx, const std::optional<AttackResult>& result);
 
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
