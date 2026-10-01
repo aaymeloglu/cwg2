@@ -335,16 +335,18 @@ deferred to a new ledger WATCH row filed by T8).
 |---|---|---|
 | T1 | Notes-only final pins: `00415680` remaining guards; `004161e0` move-first precedence; scatter `n == 0`; empty-hex `combat_DrlDoCombatRule`; AI path through the roll / `4f9ef4`; rounding bytes `475250`; gcd/`00433f30` tie semantics; `00438030` port counterpart. Correct contradicted notes. | — |
 | T2 | Lane A (#37) | T1 (guards) |
-| T2B | Lane D: terrain values from `u2` (added by Andy 2026-09-30) | T1 fix round, T2 (same lane) |
-| T3 | LOS core | T1 |
+| T2B | Lane D: terrain values from `u2` (added by Andy 2026-09-30) | T2 |
+| T3 | LOS core | T2B |
 | T4 | Line of Fire human + shading | T3 |
-| T5 | AI LOS sites | T3 |
-| T6 | #10 rules: roll, scatter, multipliers, friendly fire, empty-hex resolution | T3 |
+| T5 | AI LOS sites | T4 |
+| T6 | #10 rules: roll, scatter, multipliers, friendly fire, empty-hex resolution | T5 |
 | T7 | #10 shell: targeting, modal, AI auto-Yes | T6 |
-| T8 | Close-out: ledger audit, docs/notes, new issues, regression grinds, PR | all |
+| T8 | Close-out: ledger audit, docs/notes, new issues, regression grinds, PR | T7 (all) |
 
-T2 can run in parallel with T3–T7 on its own worktree; T2B follows T2 on
-that lane and does not gate T3–T7.
+Execution is strictly sequential (coordinator decision, 2026-09-30): T2 →
+T2B → T3 → T4 → T5 → T6 → T7 → T8, each task branching from the previous
+integrated tip of `stage14-burn-down` and comparing its grinds against that
+tip.
 
 ## Process (standing rules retained)
 
