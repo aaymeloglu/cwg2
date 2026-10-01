@@ -537,9 +537,10 @@ private:
 
     // Existing combat, VP, undo, voice and Charge-log owner; called once
     // after the complete plan and any exact approach movement commit.
-    // `indirect`: the rolled shot an indirect order resolves (AttackOptions::indirect).
-    AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice, bool charge = false,
-                               int chargeRolls = 0, const std::optional<IndirectShot>& indirect = std::nullopt);
+    // `opts` carries the order's own choice/charge/chargeRolls/indirect; this
+    // fills difficulty, timeOfDayBonus and lineOfFire (S11-1 posture: no
+    // trailing-parameter tail).
+    AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
 
     // Stage 11 Task 5 fold: the shared "which unit is THIS panel showing"
     // resolution prepareManualRally() and armCharge() both need (own

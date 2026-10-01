@@ -14,6 +14,14 @@ StackTargetChoice aiStackChoiceAnswer(StackChoiceModal which) {
     return which == StackChoiceModal::kFishInBarrel ? StackTargetChoice::kBothUnits : StackTargetChoice::kJustCombat;
 }
 
+// An indirect order's options: its rolled shot and the stack answer (never a Charge).
+AttackOptions indirectOptions(const IndirectShot& shot, StackTargetChoice choice) {
+    AttackOptions opts;
+    opts.choice = choice;
+    opts.indirect = shot;
+    return opts;
+}
+
 std::vector<std::pair<int, BattleUnit>> targetSnapshots(const BattleState& state, int hexId) {
     std::vector<std::pair<int, BattleUnit>> targets;
     for (int idx : state.unitsAt(hexId)) targets.emplace_back(idx, state.units[size_t(idx)]);
@@ -50,8 +58,7 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
     return executeAttackPlan(pending.attackPlan, pending.choice, true, charge.rollsUsed);
 }
 
-AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice, bool charge,
-                                               int chargeRolls, const std::optional<IndirectShot>& indirect) {
+AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackOptions opts) {
     // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
     // boost (setPaths/setPrefs's own citation), threaded into resolveAttack's
     // own per-attack org/health decrement package AND (transitively, via
@@ -59,18 +66,12 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTa
     // melee-reform formation-fatigue decrement -- was resolveAttack's own
     // literal-0 defaults, combat.h's own resolveAttack citation's disclosed
     // pre-existing gap, now paid off.
-    // Stage 11 Task 5: `charge`/`chargeRolls` -- the ALREADY-DECIDED Charge
-    // outcome (issueAttackOrderWithChoice's own citation has the full
-    // decision; this method only forwards it into AttackOptions, same as
-    // `choice` above).
-    AttackOptions opts;
-    opts.choice = choice;
+    // Callers set the order's own decisions (choice, the ALREADY-DECIDED
+    // Charge outcome -- issueAttackOrderWithChoice's own citation -- and an
+    // indirect order's rolled shot); this method fills the shell-owned rest.
     opts.difficulty = difficultyForRules();
     opts.timeOfDayBonus = dayPhaseBonusForRules();
-    opts.charge = charge;
-    opts.chargeRolls = chargeRolls;
     opts.lineOfFire = lineOfFireForRules();  // P-5: AI attacks share this seam
-    opts.indirect = indirect;                // Stage 14 #10: the rolled shot (human and AI, P-5)
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
                                               transFx_, tileInfo_, model_.set.map, rng_, &undo_, opts);
     if (result.ok) {
@@ -103,7 +104,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTa
         // `result.charged`, NOT the `charge` parameter above, so a charge
         // requested against a Range>1/short-no-return dispatch (which
         // resolveAttack silently ignores, AttackOptions::charge's own
-        // citation) never logs. `chargeRolls` is this method's own parameter
+        // citation) never logs. `opts.chargeRolls` is the caller's value
         // -- the ONE place both the free-charge path (issueAttackOrderWithChoice,
         // rollsUsed=0) and the confirmed-Yes replay (resolvePendingChargeAttack,
         // rollsUsed=plan.rollsUsed) already have the right value in scope,
@@ -114,7 +115,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTa
         if (result.charged) {
             if (combatLog_) {
                 combatLog_->logCharge(model_.state.turn, model_.state.currentSide, unitIdx,
-                                      combatLogUnitLabel(model_, unitIdx), chargeRolls, result.chargeCost,
+                                      combatLogUnitLabel(model_, unitIdx), opts.chargeRolls, result.chargeCost,
                                       model_.state.moralePool[size_t(model_.state.units[size_t(unitIdx)].side)]);
             }
         }
@@ -172,8 +173,8 @@ AttackResult BattleScreenInput::resolvePendingStackChoiceAttack(StackTargetChoic
     // P-14: an indirect order's choice was asked on its final hex; resolve the
     // SAME rolled shot (no re-plan, no re-roll).
     if (pending.indirectShot)
-        return finalizeAttack(pending.unitIdx, pending.indirectShot->aimedHexId, choice, false, 0,
-                              pending.indirectShot);
+        return finalizeAttack(pending.unitIdx, pending.indirectShot->aimedHexId,
+                              indirectOptions(*pending.indirectShot, choice));
     return issueAttackOrderWithChoice(pending.unitIdx, pending.toHexId, choice);
 }
 
@@ -246,7 +247,7 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
     const std::vector<int>& finalOccupants = model_.state.unitsAt(shot.finalHexId);
     const int attackerSide = model_.state.units[size_t(unitIdx)].side;
     if (!finalOccupants.empty() && model_.state.units[size_t(finalOccupants[0])].side == attackerSide)
-        return finalizeAttack(unitIdx, shot.aimedHexId, StackTargetChoice::kJustArtillery, false, 0, shot);
+        return finalizeAttack(unitIdx, shot.aimedHexId, indirectOptions(shot, StackTargetChoice::kJustArtillery));
     const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, shot.finalHexId, unitTypes_, weapons_);
     StackTargetChoice choice = StackTargetChoice::kNone;
     if (which != StackChoiceModal::kNone) {
@@ -256,7 +257,7 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
         }
         choice = aiStackChoiceAnswer(which);
     }
-    return finalizeAttack(unitIdx, shot.aimedHexId, choice, false, 0, shot);
+    return finalizeAttack(unitIdx, shot.aimedHexId, indirectOptions(shot, choice));
 }
 
 AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice) {
@@ -394,7 +395,11 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
         if (!moved.ok) return rejectAttackPlan(moved);
         finishMove(plan.attackerIdx, plan.movement.path, plan.movement.originHexId, outcomeBefore);
     }
-    return finalizeAttack(plan.attackerIdx, plan.targetHexId, choice, charge, chargeRolls);
+    AttackOptions opts;
+    opts.choice = choice;
+    opts.charge = charge;
+    opts.chargeRolls = chargeRolls;
+    return finalizeAttack(plan.attackerIdx, plan.targetHexId, opts);
 }
 
 }  // namespace cwg2
