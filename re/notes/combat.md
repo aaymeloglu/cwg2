@@ -6262,6 +6262,35 @@ the partner is skipped; if it blocks, the partner (asserted spine,
 (`imul`; `cmp eax,ebx; jle` visible); sixth argument unused; `H == L`
 asserts `HH != LH`.
 
+**Off-map line entries (Stage 14 T3 fix round, owner ruling 2026-10-01).**
+The walk reads every entry as `g_MapHexGrid[col*100+row]`
+(`0x636340 + idx*0xa8`; elevation `+0x38` at `0x636378`, terrain word `+0xc`
+at `0x63634c`, raw `43357d..4335a4`) with no bounds check. The grid is a
+fixed 100×100 array (`0x636340..0x7d05c0`, in the zero-initialised tail of
+`.data`, whose raw size `0x16400` ends far below it). Before every scenario
+load `00412bd0` (callers include `loader_ReadNscScenario` and
+`save_ReadGameIniSet`) zeroes occupancy over all 100×100 records and calls
+`0049a090`, which rewrites every record (raw `49a156..49a26a`, 100 rows per
+column, `+0x41a0` per column, up to `0x7d05c0`): `49a193 mov [edi+0x38], 5`
+(elevation 5), `+0x30 = 0`, `+0x3c = 2`, `+0x10..+0x1c`, `+0x48`, `+0x94` =
+99999; `+0xc` is **not** written. The MHX load then overwrites only the
+map's own hexes. So an off-map entry reads elevation 5 and a terrain word
+that is 0 in a fresh process (no TRANSFX row, so it never blocks) or whatever
+a previously loaded map left in that record. Row −1 at column `c` addresses
+`(c−1, 99)`. On all 33 shipped map sizes (xsize ≤ 90, ysize ≤ 98) the line
+builder's off-map entries are only row −1 or row == ysize (55.5M lines
+checked: no off-map column, no negative index), so every one is a reset
+record; off-map entries occur only on spine pairs, often mixed with an
+on-map partner. Port (`rules/los.cpp` `entryHeight`): off-map ⇒ elevation 5,
+non-blocking, read through `hexAt(map, col*100+row)` (the same addressing);
+pairs stay aligned exactly as above, and line-entry distances use the raw
+(col, row) form of `00434100`. **Port bound:** a stale terrain word from a
+previously loaded map in the same original session is not reproduced.
+Corpus (213 maps, 170,029,030 pairs at distance 2..10, 92,800 with an
+off-map entry): 0 differences from this model; skipping off-map entries
+instead differed on 2,128 pairs (e.g. `2MAN3` 5700→5900, `WASH2` 100→300);
+a stale blocking word would change 8,558 pairs.
+
 ### Block lookup `00414750` (P-9) — REPLACES the effective-mask key
 
 `00414750(mask)` bsearches `DAT_007d05c0` (stride 0x10, count

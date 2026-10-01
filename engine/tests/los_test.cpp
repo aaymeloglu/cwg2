@@ -7,6 +7,7 @@
 
 #include "combat_test_util.h"
 #include "corpus_util.h"
+#include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "rules/los.h"
 #include "rules/movement.h"
@@ -60,14 +61,22 @@ TEST_CASE("Line builder: crossing branch 202->306 (dc=1, da=3, N=4, g=1)", "[sta
     }
 }
 
-TEST_CASE("Axial distance helper equals hexDistance on even and odd widths", "[stage14][los]") {
+TEST_CASE("Line builder: N = hexDistance main entries, the Nth is the target (even and odd widths)", "[stage14][los]") {
     for (int width : {9, 10})
         for (int a = 0; a < width * 100; a += 100)
             for (int ar = 0; ar < 9; ++ar)
                 for (int b = 0; b < width * 100; b += 100)
                     for (int br = 0; br < 9; ++br) {
-                        INFO("width=" << width << " a=" << a + ar << " b=" << b + br);
-                        CHECK(losHexDistance(a + ar, b + br, width) == hexDistance(a + ar, b + br));
+                        const int from = a + ar, to = b + br, n = hexDistance(from, to);
+                        INFO("width=" << width << " from=" << from << " to=" << to);
+                        const std::vector<LosLineEntry> line = buildLosLine(from, to, width);
+                        if (n == 0) {
+                            CHECK(line.empty());
+                            continue;
+                        }
+                        REQUIRE(line.size() >= size_t(n));  // N main entries, then any added ones
+                        CHECK(line[size_t(n - 1)].col * 100 + line[size_t(n - 1)].row == to);
+                        CHECK_FALSE(line[size_t(n - 1)].spine);
                     }
 }
 
@@ -141,4 +150,60 @@ TEST_CASE("LOS keys MapHex::u2 (MHX field 2), never the tile-derived mask", "[st
     CHECK(sees(g, 202, 602));
     hexRef(g.map, 402).u2 = kTreeU2;
     CHECK_FALSE(sees(g, 202, 602));
+}
+
+TEST_CASE("Off-map line entries read the reset grid record: elevation 5, never blocking", "[stage14][los]") {
+    // 100->500 on W=9, R=6 runs along the top edge: its two spine pairs are (2,-1)/(2,0) and
+    // (4,-1)/(4,0). 00433440 reads (col, -1) as g_MapHexGrid[col*100-1] = (col-1, 99), a record
+    // 0049a090 left at elevation 5 (49a193). Flat ground at elevation 0: the off-map first entry
+    // (B = 5 > H) blocks, so each pair blocks iff its on-map partner blocks.
+    auto f = losFixture(9, 6);
+    CHECK(buildLosLine(100, 500, 9) == std::vector<LosLineEntry>{{2, -1, false, true}, {3, 0, false, false},
+                                                                  {4, -1, false, true}, {5, 0, false, false},
+                                                                  {2, -1, true, false},  {2, 0, true, false},
+                                                                  {4, -1, true, false},  {4, 0, true, false}});
+    CHECK(sees(f, 100, 500));
+    hexRef(f.map, 200).u2 = kTreeU2;  // partner of the first pair: pair 1 blocks (skipping the
+    CHECK_FALSE(sees(f, 100, 500));   // off-map entry instead would leave the line visible)
+    auto g = losFixture(9, 6);
+    hexRef(g.map, 400).u2 = kTreeU2;  // partner of the second pair
+    CHECK_FALSE(sees(g, 100, 500));
+    // The reset elevation is exactly 5: with every hex at 5 the off-map entry (B == H == L) is
+    // visible, so the tree at 200 alone cannot close the pair; at 4 the same line is blocked.
+    for (const auto& [elev, visible] : std::vector<std::pair<int, bool>>{{5, true}, {4, false}}) {
+        INFO("flat elevation " << elev);
+        auto h = losFixture(9, 6);
+        for (auto& x : h.map.hexes) x.elevGrid = elev;
+        hexRef(h.map, 200).u2 = kTreeU2;
+        CHECK(sees(h, 100, 500) == visible);
+    }
+}
+
+TEST_CASE("Map-edge LOS on shipped maps matches the original's reset-record reads", "[corpus][stage14][los]") {
+    // Pairs from the T3 edge probe (all 213 maps, 170M pairs at distance 2..10: 0 differences from
+    // the original model; skipping off-map entries instead differed on 2,128 pairs). Every
+    // "blocked" pair below was visible under the skip.
+    const auto root = test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const auto trans = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    struct Case {
+        const char* stem;
+        int from, to;
+        bool visible;
+    };
+    const std::vector<Case> cases = {
+        {"2MAN3", 5300, 6100, false}, {"2MAN3", 5500, 6100, false}, {"2MAN3", 5700, 5900, false},
+        {"2MAN3", 5900, 5700, false}, {"2MAN3", 5900, 6500, false}, {"2MAN3", 6100, 6300, false},
+        {"2MAN3", 54, 254, true},     {"2MAN3", 100, 300, true},    {"WASH2", 47, 1047, false},
+        {"WASH2", 100, 300, false},   {"WASH2", 100, 500, false},   {"WASH2", 247, 847, false},
+        {"WASH2", 300, 500, false},   {"WASH2", 47, 247, true},     {"WASH2", 447, 647, true}};
+    for (const char* stem : {"2MAN3", "WASH2"}) {
+        const ScenarioSet set = loadScenarioSet(paths, findScenarioManifestByStem(paths, stem));
+        for (const Case& c : cases) {
+            if (std::string(c.stem) != stem) continue;
+            INFO(stem << " " << c.from << "->" << c.to);
+            CHECK(losHexToHex(c.from, c.to, set.map, trans) == c.visible);
+        }
+    }
 }

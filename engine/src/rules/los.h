@@ -17,8 +17,6 @@ struct LosLineEntry {
     bool operator==(const LosLineEntry&) const = default;
 };
 
-// 00434150 over 00434190 axial coordinates; equals hexDistance (tested).
-int losHexDistance(int fromHexId, int toHexId, int mapCols);
 // 004337d0 (debug visualizer, DAT_004f1264 path dropped). mapCols = g_MapInfo.
 std::vector<LosLineEntry> buildLosLine(int fromHexId, int toHexId, int mapCols);
 // 00414750(hex+0xc): exact TRANSFX match of MapHex::u2 (MHX field 2, verbatim) -- NOT
