@@ -222,9 +222,10 @@ public:
     // with no draw), then the roll/scatter (rollIndirectShot), then the
     // fish-in-barrel choice on the FINAL hex (P-14), then resolution.
     // issueAttackOrder routes every indirect weapon here (the AI's attacks
-    // included, P-5); handleMapLeftClick reaches it for an empty hex only
-    // after a move was not issued (P-2). A stashed consent returns a
-    // synthetic empty AttackResult -- check pendingIndirectFire() first.
+    // included, P-5; issueIndirectFireOrder, private below); handleMapLeftClick
+    // reaches it through issueAttackOrder for an empty hex only after a move
+    // was not issued (P-2). A stashed consent returns a synthetic empty
+    // AttackResult -- check pendingIndirectFire() first.
     struct PendingIndirectFire {
         int unitIdx = -1;
         int aimedHexId = -1;
@@ -232,7 +233,6 @@ public:
         int currentSideAtRequest = 0;
     };
     const std::optional<PendingIndirectFire>& pendingIndirectFire() const { return pendingIndirectFire_; }
-    AttackResult issueIndirectFireOrder(int toHexId);
     // The consent answer. BOTH answers roll first (00490430:90-108 runs before
     // code 10 is returned); No then returns silently (00490330 case 10).
     AttackResult resolvePendingIndirectFire(bool yes);
@@ -453,7 +453,7 @@ public:
     // not itself observable headless): a test can assert exactly which wav,
     // if any, a given (real unitIdx, action) pair resolves to via a real
     // BattleScreen's own roster/state, without needing an SfxPlayer at all.
-    // Exposed via BattleScreen::devVoiceForUnit, the same dev/test-seam
+    // Exposed via BattleScreenTestApi::devVoiceForUnit, the same dev/test-seam
     // pattern devIssueMove etc. already establish.
     std::optional<std::string> voiceForUnit(int unitIdx, SoundFxAction action) const;
     // Stage 9 Task 11 test seam, same class as voiceForUnit just above: the
@@ -567,6 +567,9 @@ private:
     // no asynchronous boundary intervenes before commit.
     AttackResult executeAttackPlan(const AttackPlan&, StackTargetChoice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
+    // issueAttackOrder's indirect route; the caller has validated `unitIdx`
+    // (selected, in range, the acting side's).
+    AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
     // Shared successful-move presentation, in ordinary move ordering.
     void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 

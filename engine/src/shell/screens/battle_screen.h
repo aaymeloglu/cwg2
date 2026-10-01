@@ -227,8 +227,9 @@ public:
     // ai_turn_driver.cpp's own calls through this seam never hit that branch
     // (AI never stashes, resolveOrDeferStackChoice's own citation).
     // Stage 11 Task 5: shares handleEvent's left-click dispatch
-    // (dispatchAttackOutcome) -- structurally unreachable for the AI/dev
-    // pending branches today, but one dispatch so it never diverges.
+    // (dispatchAttackOutcome), so every pending branch opens here exactly as
+    // on a click -- e.g. a HUMAN indirect battery aimed at an empty hex opens
+    // the Stage 14 consent modal; the AI's own calls never stash.
     AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow);
     bool moveAnimating() const { return moveAnim_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
@@ -238,14 +239,6 @@ public:
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
     OrderResult devIssueDigIn() { return input_.issueDigIn(); }
-    // Stage 7 Task 6 test seam: the SFX wiring's own testable "decision"
-    // layer (battle_screen_input.h's voiceForUnit citation) -- which wav, if
-    // any, model_.state.units[stateUnitIdx] would play for `action`, via the
-    // SAME unitTypeIdOf + SoundFxTable::selectVoice composition
-    // playUnitVoice uses, without needing an SfxPlayer.
-    std::optional<std::string> devVoiceForUnit(int stateUnitIdx, SoundFxAction action) const {
-        return input_.voiceForUnit(stateUnitIdx, action);
-    }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -286,8 +279,8 @@ public:
     // Which side(s) the computer plays (BattleScreenTestApi::setAiSide is
     // the dev/test-only writer); the REAL vs-AI entry point is
     // ScenarioSelectScreen's START handler (Task 15), which sets
-    // model_.aiControlled BEFORE this screen is even constructed -- enter() reads it once, below, to decide whether
-    // to build aiDriver_ at all. ai.md "Seat encoding": the per-half
+    // model_.aiControlled BEFORE this screen is even constructed -- enter()
+    // reads it once, below, to decide whether to build aiDriver_ at all. ai.md "Seat encoding": the per-half
     // g_AiAutoPlay recompute this array replaces is mirrored not by caching
     // a boolean, but by update() reading `model_.aiControlled[currentSide]`
     // FRESH every frame (see update()'s own citation) -- currentSide already

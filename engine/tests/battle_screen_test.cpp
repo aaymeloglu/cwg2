@@ -383,16 +383,16 @@ TEST_CASE("Stage 7 Task 6: devVoiceForUnit resolves a real unit's voice via the 
     // Inf_Mv_N.wav" row. This exercises the REAL rosterIndex->UnitRecord
     // lookup (unitTypeIdOf), not a synthetic SoundFxTable in isolation
     // (soundfx_test.cpp already covers that pure layer).
-    const auto confedMove = s.devVoiceForUnit(0, SoundFxAction::kMovement);
+    const auto confedMove = BattleScreenTestApi::devVoiceForUnit(s, 0, SoundFxAction::kMovement);
     REQUIRE(confedMove.has_value());
     CHECK(*confedMove == "Inf_Mv_N.wav");
-    const auto unionMove = s.devVoiceForUnit(1, SoundFxAction::kMovement);
+    const auto unionMove = BattleScreenTestApi::devVoiceForUnit(s, 1, SoundFxAction::kMovement);
     REQUIRE(unionMove.has_value());
     CHECK(*unionMove == "Inf_Mv_N.wav");
 
     // No ArtyShellImpact row exists for unit type 9001 in kSoundFxText --
     // never invents a fallback.
-    CHECK(s.devVoiceForUnit(0, SoundFxAction::kArtyShellImpact) == std::nullopt);
+    CHECK(BattleScreenTestApi::devVoiceForUnit(s, 0, SoundFxAction::kArtyShellImpact) == std::nullopt);
 }
 
 TEST_CASE("MUTATION: devVoiceForUnit reads the unit's LIVE formation, not a stale snapshot") {
@@ -404,9 +404,9 @@ TEST_CASE("MUTATION: devVoiceForUnit reads the unit's LIVE formation, not a stal
     // 1 -> Inf_Mv_C.wav. Flipping the unit's own formation must flip which
     // row wins -- proving the lookup re-reads model_.state on every call
     // rather than caching the answer from some earlier point.
-    CHECK(*s.devVoiceForUnit(0, SoundFxAction::kMovement) == "Inf_Mv_N.wav");
+    CHECK(*BattleScreenTestApi::devVoiceForUnit(s, 0, SoundFxAction::kMovement) == "Inf_Mv_N.wav");
     BattleScreenTestApi::modelForTest(s).state.units[0].formation = 1;
-    CHECK(*s.devVoiceForUnit(0, SoundFxAction::kMovement) == "Inf_Mv_C.wav");
+    CHECK(*BattleScreenTestApi::devVoiceForUnit(s, 0, SoundFxAction::kMovement) == "Inf_Mv_C.wav");
 }
 
 TEST_CASE("opens with the turn modal; OK dismisses and selects the first player unit") {

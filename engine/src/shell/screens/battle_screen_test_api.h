@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <unordered_set>
 
@@ -46,6 +47,15 @@ struct BattleScreenTestApi {
     // P-13 mark 2: the indirect-blind subset of the attack-range shading set.
     static const std::unordered_set<int>* devIndirectBlindPtr(const BattleScreen& s) {
         return s.input_.indirectBlindPtr();
+    }
+    // Stage 7 Task 6: the SFX wiring's own testable "decision" layer
+    // (battle_screen_input.h's voiceForUnit citation) -- which wav, if any,
+    // model_.state.units[stateUnitIdx] would play for `action`, via the SAME
+    // unitTypeIdOf + SoundFxTable::selectVoice composition playUnitVoice
+    // uses, without needing an SfxPlayer.
+    static std::optional<std::string> devVoiceForUnit(const BattleScreen& s, int stateUnitIdx,
+                                                      SoundFxAction action) {
+        return s.input_.voiceForUnit(stateUnitIdx, action);
     }
     // How often a SOUNDFX row has played (e.g. No_sir).
     static int devRowPlayCount(const BattleScreen& s, size_t rowIndex) {

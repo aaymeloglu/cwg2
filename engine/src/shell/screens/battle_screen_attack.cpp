@@ -7,6 +7,8 @@ namespace cwg2 {
 
 namespace {
 const char* const kNoChanceHint = "Sir, there is no chance of attacking that enemy at this range.";
+// Stale consent (Charge, indirect fire) or a plan that changed before execution.
+const char* const kAttackChangedReason = "Sir, this attack has changed. Issue a new order.";
 
 // AI never opens the combat-choice modal: the pinned constant answers
 // [RE FUN_00477660 case 0x69->kBothUnits / 0x68->kJustCombat].
@@ -44,7 +46,7 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
     if (!yes) return {};
     const auto fresh = planAttack(model_.state, pending.unitIdx, pending.toHexId, unitTypes_, weapons_,
                                  model_.set.map, tileInfo_, terrFx_, transFx_, lineOfFireForRules());
-    const auto stale = [&] { return rejectAttackPlan({false, "Sir, this attack has changed. Issue a new order."}); };
+    const auto stale = [&] { return rejectAttackPlan({false, kAttackChangedReason}); };
     if (!fresh.result.ok || !equivalentAttackPlan(pending.attackPlan, *fresh.plan)) return stale();
     const auto charge = planCharge(model_.state, pending.unitIdx, pending.toHexId, fresh.plan->fromHexId,
                                   unitTypes_, weapons_, terrFx_, transFx_, tileInfo_, model_.set.map);
@@ -189,7 +191,7 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     if (sel.side != model_.state.currentSide) return {};
     // Stage 14 #10 (P-5): 00416c10 sends every Range >= 2 weapon through
     // 00490430; an indirect one rolls and scatters there, the AI's included.
-    if (weaponIsIndirect(sel, weapons_)) return issueIndirectFireOrder(toHexId);
+    if (weaponIsIndirect(sel, weapons_)) return issueIndirectFireOrder(unitIdx, toHexId);
 
     // Wave 5 Task M: checked BEFORE any move-and-attack repositioning,
     // matching the original's own architecture -- combat_DrlCanWeAttack/
@@ -201,12 +203,8 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     return issueAttackOrderWithChoice(unitIdx, toHexId, *choice);
 }
 
-AttackResult BattleScreenInput::issueIndirectFireOrder(int toHexId) {
-    if (!model_.selectedUnit) return {};
-    const int unitIdx = *model_.selectedUnit;
-    if (unitIdx < 0 || size_t(unitIdx) >= model_.state.units.size()) return {};
+AttackResult BattleScreenInput::issueIndirectFireOrder(int unitIdx, int toHexId) {
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
-    if (sel.side != model_.state.currentSide) return {};
     clearChargeArmed(sel.side);  // "any attack by the unit clears" (issueAttackOrderWithChoice)
     const OrderResult legal = indirectTargetEligibility(model_.state, unitIdx, toHexId, unitTypes_, weapons_,
                                                         model_.set.map, tileInfo_, terrFx_, transFx_);
@@ -226,9 +224,11 @@ AttackResult BattleScreenInput::resolvePendingIndirectFire(bool yes) {
     const PendingIndirectFire pending = *pendingIndirectFire_;
     pendingIndirectFire_.reset();
     // Port-only defensive path: nothing can intervene while the modal is open.
-    if (model_.state.currentSide != pending.currentSideAtRequest ||
+    // Stale consent never rolls; Yes rejects like the Charge precedent, No stays silent.
+    if (pending.unitIdx < 0 || size_t(pending.unitIdx) >= model_.state.units.size() ||
+        model_.state.currentSide != pending.currentSideAtRequest ||
         model_.state.units[size_t(pending.unitIdx)] != pending.attackerAtRequest)
-        return {};
+        return yes ? rejectAttackPlan({false, kAttackChangedReason}) : AttackResult{};
     // 00490430:90-108 rolls BEFORE the answer is acted on: a declined order
     // still consumes the draws (T6 contract), then returns code 10 silently.
     const IndirectShot shot = rollIndirectShot(model_.state, pending.unitIdx, pending.aimedHexId, weapons_,
@@ -387,7 +387,7 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
                                  model_.set.map, tileInfo_, terrFx_, transFx_, lineOfFireForRules());
     if (!fresh.result.ok) return rejectAttackPlan(fresh.result);
     if (!equivalentAttackPlan(plan, *fresh.plan))
-        return rejectAttackPlan({false, "Sir, this attack has changed. Issue a new order."});
+        return rejectAttackPlan({false, kAttackChangedReason});
     if (!plan.movement.path.empty()) {
         const int outcomeBefore = model_.state.units[size_t(plan.attackerIdx)].outcomeCode;
         const auto moved = executeMovePath(model_.state, plan.attackerIdx, plan.movement.path, unitTypes_,

@@ -40,6 +40,8 @@ using cwg2::test::Harness;
 using cwg2::test::makeBareMap;
 using cwg2::test::clickConfedPanel;
 using cwg2::test::installMenuFont;
+using cwg2::test::countIndex;
+using cwg2::test::leftClickHex;
 using cwg2::test::readLines;
 using cwg2::test::linesWithPrefix;
 using cwg2::test::kWeaponText;
@@ -151,11 +153,6 @@ void enterAndDismissTurnModal(BattleScreen& s, AppContext& ctx) {
     s.enter(ctx);
     s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(*s.model().selectedUnit == 0);
-}
-
-UiEvent leftClickHex(const Camera& cam, int col, int row) {
-    const ScreenXY sxy = hexToScreen(cam, col, row);
-    return UiEvent::mouseDown(sxy.x + 35, sxy.y + 30);
 }
 
 // Stage 11 Task 5: the mode/orders icon's own SCRNPART.LBM cells (pinned
@@ -1104,14 +1101,6 @@ TEST_CASE("[INV] render() draws the open Charge confirm modal -- every new modal
     BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85));
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
-
-    auto countIndex = [](const IndexedFramebuffer& f, uint8_t idx) {
-        int n = 0;
-        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
-            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
-                if (f.pixel(x, y) == idx) ++n;
-        return n;
-    };
 
     IndexedFramebuffer fbBefore;
     s.render(h.ctx, fbBefore);

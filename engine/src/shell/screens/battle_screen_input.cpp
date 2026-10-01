@@ -388,7 +388,7 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     if (moved.ok || !indirect || sel->side != model_.state.currentSide) return std::nullopt;
     // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
     if (sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
-    return issueIndirectFireOrder(hexId);
+    return issueAttackOrder(hexId);  // routes the indirect weapon (issueIndirectFireOrder)
 }
 
 std::string BattleScreenInput::mapHint(int x, int y) const {

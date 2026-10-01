@@ -13,11 +13,19 @@
 using namespace cwg2;
 using cwg2::test::Harness;
 using cwg2::test::makeBareMap;
+using cwg2::test::countIndex;
+using cwg2::test::leftClickHex;
 
 namespace {
 const std::string kWeaponTextIndirect =
     "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\tCanSee\tCan't See\r\n"
     "501\t8\t5\t0\t0\t0\t0\r\n505\t8\t5\t5\t0\t0\t0\r\n506\t8\t5\t5\t2\t100\t60\r\n";
+// kWeaponTextIndirect plus a heavy "Power" column (same ids and row order, so
+// the roster's weapon indices still match): enough fire for a firepower
+// multiplier to show in whole men.
+const std::string kWeaponTextIndirectHeavy =
+    "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\tCanSee\tCan't See\tPower\r\n"
+    "501\t8\t5\t0\t0\t0\t0\t10\r\n505\t8\t5\t5\t0\t0\t0\t10\r\n506\t8\t5\t5\t2\t100\t60\t200\r\n";
 // LOS keys MapHex::u2 (P-9/X-1): only the TRANSFX row is needed; the tree hex
 // itself is marked in makeArtilleryModel via u2.
 const std::string kTransFxTextWithTree = cwg2::test::kTransFxText + cwg2::rules_test::kTransFxTreeRow;
@@ -63,13 +71,6 @@ BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHe
     m.state.units[0].formation = 1;  // deployed: clears the unlimber gate
     m.state.units[0].stat9 = 85;     // clears 00464e50's 1.1 floor for an empty aimed hex (P-10)
     return m;
-}
-
-// charge_screen_test.cpp's leftClickHex (a second consumer; promote to
-// battle_screen_test_util.h at a third).
-UiEvent leftClickHex(const Camera& cam, int col, int row) {
-    const ScreenXY sxy = hexToScreen(cam, col, row);
-    return UiEvent::mouseDown(sxy.x + 35, sxy.y + 30);
 }
 
 // Entered, turn modal dismissed, the 505 gun selected (no org table: the
@@ -228,13 +229,6 @@ TEST_CASE("render() draws the open indirect-fire modal (S10-5 rule)", "[stage14]
     cwg2::test::installMenuFont(h.ctx);
     BattleScreen s(makeArtilleryModel(506, false));
     enterWithGunSelected(s, h);
-    const auto countIndex = [](const IndexedFramebuffer& f, uint8_t idx) {
-        int n = 0;
-        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
-            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
-                if (f.pixel(x, y) == idx) ++n;
-        return n;
-    };
     IndexedFramebuffer before;
     s.render(h.ctx, before);
     REQUIRE(countIndex(before, 63) == 0);
@@ -312,14 +306,8 @@ TEST_CASE("A resumed fish-in-barrel answer resolves the rolled shot without re-p
           "[stage14][indirect-screen]") {
     // Same seeds, same final hex 509 (no LOS from 505): a MISS resolves at x0.3,
     // a HIT at x0.7 (0048e740:136-155) -- only if the stashed shot is resolved.
-    // kWeaponTextIndirect plus a heavy "Power" column (same ids and row order, so
-    // the roster's weapon indices still match): enough fire for the multiplier
-    // to show in whole men.
-    const std::string heavyWeapons =
-        "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\tCanSee\tCan't See\tPower\r\n"
-        "501\t8\t5\t0\t0\t0\t0\t10\r\n505\t8\t5\t5\t0\t0\t0\t10\r\n506\t8\t5\t5\t2\t100\t60\t200\r\n";
-    const auto stackLosses = [&heavyWeapons](bool hit) {
-        Harness h(heavyWeapons);
+    const auto stackLosses = [](bool hit) {
+        Harness h(kWeaponTextIndirectHeavy);
         installTrees(h);
         BattleScreen s(makeArtilleryModel(506, /*tree=*/true, {508, 509, 509}), 42, 43);
         enterWithGunSelected(s, h);
@@ -361,12 +349,9 @@ TEST_CASE("A shot scattered onto a FRIENDLY stack asks nothing and fires Just Ar
           "[stage14][indirect-screen]") {
     // 00490430:138-140: the 0x69 question needs the final hex's owner side to
     // differ from the attacker's; else DAT_004f9ee8 stays 0 (Just Artillery).
-    const std::string heavyWeapons =
-        "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\tCanSee\tCan't See\tPower\r\n"
-        "501\t8\t5\t0\t0\t0\t0\t10\r\n505\t8\t5\t5\t0\t0\t0\t10\r\n506\t8\t5\t5\t2\t100\t60\t200\r\n";
     // Units 2 and 3 stacked at 509: Confederate (friendly) or Union (enemy, answered "Just Artillery").
-    const auto stackLosses = [&heavyWeapons](bool friendly, AttackResult* out) {
-        Harness h(heavyWeapons);
+    const auto stackLosses = [](bool friendly, AttackResult* out) {
+        Harness h(kWeaponTextIndirectHeavy);
         installTrees(h);
         BattleModel m = friendly ? makeArtilleryModel(506, true, {508}, {509, 509})
                                  : makeArtilleryModel(506, true, {508, 509, 509});
