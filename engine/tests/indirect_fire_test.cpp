@@ -233,6 +233,9 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
     // the attacker pool/VP write survives only when the attacker delta is negative.
     // Both units are side 0, so side 0's pool receives both writes.
     CHECK(f.state.moralePool[0] - poolBefore == r.defenderMoraleChange + std::min(r.attackerMoraleChange, 0));
+    // 00462190:166-175: g_AttackerGlobalMoraleChange is inside the same gate; the ungated
+    // attacker delta here is +31, so the reported attacker change is 0.
+    CHECK(r.attackerMoraleChange == 0);
 }
 
 TEST_CASE("Shipped indirect weapons: Indirect?/CanSee/Can't See columns", "[corpus][stage14][indirect]") {

@@ -652,19 +652,18 @@ struct CasualtyRatioInput {
 // g_ComboAttackerUnit[0].side` -- i.e. a same-side ("friendly-fire") combo
 // flag. Stage 14 #10 (P-12): an indirect miss can scatter onto a FRIENDLY-
 // occupied hex (AttackResult::friendlyFire), so the flag is live -- the real
-// call site (`resolveAttack`) passes `attacker.side == primaryDefender.side`,
-// TRUE on friendly fire (the attacker pool/VP write then survives only when
+// call site (`resolveAttack`) passes `AttackResult::friendlyFire` (the first
+// defender's side equals the attacker's), TRUE on friendly fire (the attacker pool/VP write then survives only when
 // the attacker delta is negative) and false for every ordinary attack, which
 // only ever targets an enemy-occupied hex. Every other DAT_004f9ef8-gated
 // site in 0048e740 (00467c80 credit, roster +0xd4 counter, rout/retreat
 // attribution, g_DefendingUnitNum) has no port counterpart.
 //
-// `attackerDelta`/`defenderDelta` themselves stay UNGATED (unchanged --
-// `g_AttackerGlobalMoraleChange += iVar4` is technically also inside the
-// gated block in the original; the port's only gate-closed case is friendly
-// fire, where the pool/VP outputs below carry the gate but `attackerDelta`
-// is still reported -- a disclosed, display-only divergence for the
-// friendly-fire Morale/VPs row, not ported this stage).
+// `attackerDelta`/`defenderDelta` themselves stay UNGATED: they are the raw
+// per-side terms. `g_AttackerGlobalMoraleChange += iVar4` sits inside the
+// same gate (00462190:166-175), so the reported attacker change is
+// `attackerPoolDelta` (resolveAttack's AttackResult::attackerMoraleChange),
+// which carries the gate -- 0 on friendly fire unless the delta is negative.
 struct MoraleDelta {
     int attackerDelta = 0;
     int defenderDelta = 0;

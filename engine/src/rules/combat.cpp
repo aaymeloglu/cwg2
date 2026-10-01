@@ -2857,7 +2857,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                     result.defenderOutcomeKind, attackerCasualtyRatio,
                                                     defenderCasualtyRatios,
                                                     /*attackerDefenderSameSide=*/result.friendlyFire);
-        result.attackerMoraleChange = morale.attackerDelta;
+        // 00462190:166-175: g_AttackerGlobalMoraleChange (the report's Morale/VPs
+        // source, 0048fb20:113 / 00429a10:108) is inside the same-side gate.
+        result.attackerMoraleChange = morale.attackerPoolDelta;
         result.defenderMoraleChange = morale.defenderDelta;
 
         // Pool/VP writes (Task 8, combat.h's own citation): a plain "add
