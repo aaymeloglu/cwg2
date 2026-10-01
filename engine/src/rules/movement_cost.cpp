@@ -29,7 +29,9 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
                                   int TerrFxRow::*field, TerrainModContext ctx) {
-    (void)tileInfo;  // Lane D: no longer read here; kept in the signature for its forwarding callers
+    // Lane D: no rules code reads TileInfoTable any more (every rules/ mention only forwards it);
+    // kept to avoid a large signature sweep, tracked as a ledger WATCH row (added at T8).
+    (void)tileInfo;
     const MapHex* hex = hexAt(map, hexId);
     if (!hex) return {};
 
@@ -136,13 +138,11 @@ std::array<int, 7> mhxCodeDigits(int code) {
 // [RE orders.md STATIC PIN step 3] The first bit of `bits` (probed in
 // order) present in `mask`, resolved to a TERRFX id via `transFx` -- the
 // SAME TransFxTable::find(bit)->index join terrFxIdsForMask's own per-bit
-// decomposition uses. 0 (no id) if `mask` is absent or no probed bit
-// resolves to a positive index.
-int probeTerrFxId(const std::optional<uint32_t>& mask, std::initializer_list<uint32_t> bits,
-                  const TransFxTable& transFx) {
-    if (!mask) return 0;
+// decomposition uses. 0 (no id) if no probed bit resolves to a positive
+// index.
+int probeTerrFxId(uint32_t mask, std::initializer_list<uint32_t> bits, const TransFxTable& transFx) {
     for (uint32_t bit : bits) {
-        if ((*mask & bit) == 0) continue;
+        if ((mask & bit) == 0) continue;
         if (const TransFxRow* row = transFx.find(bit); row && row->index > 0) return row->index;
     }
     return 0;
@@ -221,7 +221,7 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     if (toHex) {
         if (const std::optional<int> dir = directionToward(toHexId, fromHexId)) {
             // 00415200 reads D's param_1[3] = hex+0xc: the terrain word MapHex::u2 (Lane D).
-            const std::optional<uint32_t> mask = uint32_t(toHex->u2);
+            const uint32_t mask = uint32_t(toHex->u2);
             int roadId = 0;
             if (mhxCodeDigits(toHex->roadCode)[size_t(*dir) + 1] > 0) {
                 roadId = probeTerrFxId(

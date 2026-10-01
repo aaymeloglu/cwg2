@@ -249,8 +249,10 @@ struct TerrainModContext {
 // the hex's own MHX field-2 terrain word `MapHex::u2`, never the TILEINFO-
 // derived `effectiveTerrFxMask` (which drops the Grass bit on every shipped
 // tree hex, e.g. u2 32769 Grass|Tree vs tile mask 32768). `u2 == 0` resolves
-// nothing. `tileInfo` is no longer read; it stays in the signature only so
-// the ~20 forwarding callers need no sweep (deferred to a ledger WATCH row).
+// nothing. `tileInfo` is no longer read: after Lane D no rules code reads
+// TileInfoTable at all (every rules/ mention only forwards it). It stays in
+// the signature to avoid a large signature sweep, tracked as a ledger WATCH
+// row (added at T8).
 TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,

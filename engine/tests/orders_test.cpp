@@ -26,6 +26,7 @@
 
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
+using cwg2::rules_test::makeUniformMap;
 using cwg2::rules_test::makeTwoRowTerrain;
 using cwg2::rules_test::TwoRowTerrain;
 
@@ -48,25 +49,6 @@ SpreadTable makeWeapons() {
     t.header = {"ID", "Full Supply", "Supply Cost"};
     t.rows = {{"501", "8", "5"}};
     return t;
-}
-
-// A uniform battlefield: every hex is tile id 1 ("Grass", TerrFx bit 1).
-ScenarioMap makeUniformMap(int cols, int rows) {
-    ScenarioMap map;
-    map.info.xsize = cols;
-    map.info.ysize = rows;
-    map.hexes.assign(size_t(cols) * size_t(rows), MapHex{});
-    for (int c = 0; c < cols; ++c) {
-        for (int r = 0; r < rows; ++r) {
-            MapHex hex;
-            hex.hexId = c * 100 + r;
-            hex.tileId = 1;
-            hex.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
-            hex.list3 = {99999, 99999, 99999, 99999};
-            map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
-        }
-    }
-    return map;
 }
 
 TileInfoTable makeUniformTileInfo() {
@@ -632,7 +614,7 @@ TEST_CASE("applyDigIn refuses when the hex's terrain mask doesn't resolve to any
     const SpreadTable weapons = makeWeapons();
     ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
-    for (MapHex& h : map.hexes) h.u2 = 0;  // Lane D: the word the rules read is likewise empty
+    for (MapHex& h : map.hexes) rules_test::setHexTerrain(h, h.tileId, emptyTileInfo);  // -> u2 0
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
 
@@ -808,7 +790,7 @@ TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any 
     const SpreadTable weapons = makeWeapons();
     ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
-    for (MapHex& h : map.hexes) h.u2 = 0;  // Lane D: the word the rules read is likewise empty
+    for (MapHex& h : map.hexes) rules_test::setHexTerrain(h, h.tileId, emptyTileInfo);  // -> u2 0
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
 

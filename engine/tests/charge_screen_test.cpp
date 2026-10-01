@@ -1136,8 +1136,8 @@ namespace {
 void forceChargeApproach(BattleModel& m) {
     m.state.moveUnit(0, 504);
     m.set.roster.units[0].hexId = 504;
-    for (auto& hex : m.set.map.hexes) { hex.tileId = 999; hex.u2 = 0; }  // Lane D: u2 0 = unresolvable
-    for (int idx : {154, 155, 156}) { m.set.map.hexes[size_t(idx)].tileId = 1; m.set.map.hexes[size_t(idx)].u2 = 1; }
+    for (auto& hex : m.set.map.hexes) test::setHarnessHexTerrain(hex, 999);
+    for (int idx : {154, 155, 156}) test::setHarnessHexTerrain(m.set.map.hexes[size_t(idx)], 1);
 }
 void standFastChargeDefender(BattleModel& m, bool combatClass = false) {
     // HQ class4 has retreat threshold2.15 against melee: use the existing
@@ -1416,8 +1416,7 @@ TEST_CASE("Stale accepted route is not replaced", "[stage13][charge-integration]
             auto& live = const_cast<BattleModel&>(s.model());
             auto& state = live.state;
             if (mutation == "route") {
-                live.set.map.hexes[184].tileId = 999;
-                live.set.map.hexes[184].u2 = 0;
+                test::setHarnessHexTerrain(live.set.map.hexes[184], 999);
                 const auto replacement = chargeScreenPlan(h, s, 0, target);
                 REQUIRE(replacement.result.ok);
                 CHECK(replacement.plan->fromHexId == 605);

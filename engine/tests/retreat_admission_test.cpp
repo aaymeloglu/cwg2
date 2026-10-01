@@ -158,12 +158,10 @@ TEST_CASE("00415680 coast-code and terrain-mod guards, land and naval", "[stage1
 TEST_CASE("A genuinely surrounded unit is still destroyed", "[stage14][retreat]") {
     const SpreadTable types = makeUnitTypes();
     ScenarioMap map = makeUniformMap(5, 5);
-    for (auto& hex : map.hexes) { hex.tileId = -1; hex.u2 = 0; }  // unresolved terrain: refused
-    hexRef(map, 202).tileId = 1;
-    hexRef(map, 202).u2 = 1;
-    hexRef(map, 302).tileId = 1;
-    hexRef(map, 302).u2 = 1;
     const TileInfoTable tiles = makeUniformTileInfo();
+    for (auto& hex : map.hexes) setHexTerrain(hex, -1, tiles);  // unresolved terrain: refused
+    setHexTerrain(hexRef(map, 202), 1, tiles);
+    setHexTerrain(hexRef(map, 302), 1, tiles);
     const TransFxTable trans = makeUniformTransFx();
     const TerrFxTable terrain = fleeTerrain({{1, 4, 1, 0, 3}, {1, 1, 1, 3, 3}});
     BattleState state;
@@ -199,14 +197,12 @@ AttackResult attackDeployedHq(bool surrounded, BattleState& st) {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     ScenarioMap map = makeUniformMap(5, 5);
-    if (surrounded) {
-        for (auto& hex : map.hexes) { hex.tileId = -1; hex.u2 = 0; }
-        hexRef(map, 202).tileId = 1;
-        hexRef(map, 202).u2 = 1;
-        hexRef(map, 302).tileId = 1;
-        hexRef(map, 302).u2 = 1;
-    }
     const TileInfoTable tileInfo = makeUniformTileInfo();
+    if (surrounded) {
+        for (auto& hex : map.hexes) setHexTerrain(hex, -1, tileInfo);
+        setHexTerrain(hexRef(map, 202), 1, tileInfo);
+        setHexTerrain(hexRef(map, 302), 1, tileInfo);
+    }
     const TerrFxTable terrFx = fleeTerrain({{1, 4, 0, 3, 3}, {1, 4, 1, 0, 3}, {1, 1, 0, 3, 3}, {1, 1, 1, 3, 3}});
     const TransFxTable transFx = makeUniformTransFx();
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex*/ 302, 0, 9001, 5, 200, 200),
@@ -326,11 +322,9 @@ TEST_CASE("Every shipped TERRFX row: admission follows Flee, 60 rows diverge fro
     std::string tileTsv = "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
                           "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n";
     std::map<int, int> tileForId;
-    std::map<int, uint32_t> maskForId;  // Lane D: the terrain word u2 the rules decompose
     for (const TransFxRow& t : trans.rows) {
         if (t.index <= 0 || tileForId.count(t.index)) continue;
         tileForId[t.index] = 100 + t.index;
-        maskForId[t.index] = t.rawValue;
         tileTsv += std::to_string(100 + t.index) + "\t" + std::to_string(t.rawValue) +
                    "\tT\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     }
@@ -343,8 +337,7 @@ TEST_CASE("Every shipped TERRFX row: admission follows Flee, 60 rows diverge fro
         if (!tileForId.count(r.id) || terrain.find(r.id, r.unitClass, r.formation) != &r) continue;
         ScenarioMap map = makeUniformMap(3, 3);
         for (auto& h : map.hexes) {
-            h.tileId = tileForId[r.id];
-            h.u2 = int(maskForId[r.id]);
+            setHexTerrain(h, tileForId[r.id], tiles);
             h.terrModIdx = 99999;
         }
         BattleUnit u;

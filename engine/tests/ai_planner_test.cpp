@@ -1143,8 +1143,6 @@ TEST_CASE("hexHasNeighborStructure: requires BOTH a gate bit (0x20|0x40) AND "
     CHECK_FALSE(hexHasNeighborStructure({&map, &tileInfo, nullptr, nullptr}, center));
 
     // Gate bit only (0x20), no structure bit: still false.
-    findHex(map, neighborHex)->tileId = 2;
-    findHex(map, neighborHex)->u2 = 32;  // tile 2's mask under ti2 (Lane D: the rules read u2)
     {
         std::string tsv =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
@@ -1153,10 +1151,10 @@ TEST_CASE("hexHasNeighborStructure: requires BOTH a gate bit (0x20|0x40) AND "
             "2\t32\tGateOnly\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
         const TileInfoTable ti2 =
             parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+        rules_test::setHexTerrain(*findHex(map, neighborHex), 2, ti2);  // Lane D: u2 = 32
         CHECK_FALSE(hexHasNeighborStructure({&map, &ti2, nullptr, nullptr}, center));
 
         // Structure bit only (0x100), no gate bit: still false.
-        findHex(map, neighborHex)->u2 = 256;  // tile 2's mask under ti3
         std::string tsv2 =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
             "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1164,10 +1162,10 @@ TEST_CASE("hexHasNeighborStructure: requires BOTH a gate bit (0x20|0x40) AND "
             "2\t256\tStructOnly\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
         const TileInfoTable ti3 =
             parseTileInfo(reinterpret_cast<const uint8_t*>(tsv2.data()), tsv2.size(), "TILEINFO.TXT");
+        rules_test::setHexTerrain(*findHex(map, neighborHex), 2, ti3);  // u2 = 256
         CHECK_FALSE(hexHasNeighborStructure({&map, &ti3, nullptr, nullptr}, center));
 
         // BOTH bits (0x20|0x100=288) on the SAME neighbor: true.
-        findHex(map, neighborHex)->u2 = 288;  // tile 2's mask under ti4
         std::string tsv3 =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
             "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1175,6 +1173,7 @@ TEST_CASE("hexHasNeighborStructure: requires BOTH a gate bit (0x20|0x40) AND "
             "2\t288\tBoth\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
         const TileInfoTable ti4 =
             parseTileInfo(reinterpret_cast<const uint8_t*>(tsv3.data()), tsv3.size(), "TILEINFO.TXT");
+        rules_test::setHexTerrain(*findHex(map, neighborHex), 2, ti4);  // u2 = 288
         CHECK(hexHasNeighborStructure({&map, &ti4, nullptr, nullptr}, center));
     }
 }
@@ -1277,8 +1276,6 @@ TEST_CASE("scoreEngineerHex: Attack strategy, the two independent flag "
     // branch does not fire.
     {
         ScenarioMap map = makeAiMap();
-        findHex(map, 102)->tileId = 2;
-        findHex(map, 102)->u2 = 0x100 | 0x80000;  // tile 2's mask (Lane D)
         std::string tsv =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
             "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1286,6 +1283,7 @@ TEST_CASE("scoreEngineerHex: Attack strategy, the two independent flag "
             "\tX\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
         const TileInfoTable ti =
             parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+        rules_test::setHexTerrain(*findHex(map, 102), 2, ti);  // Lane D: u2 = tile 2's mask
         CHECK(scoreEngineerHex(f.state, 0, 102, /*globalStrategy=*/0, {&map, &ti, nullptr, nullptr}) == 155);
     }
     // hasDirectStruct(0x100) + 0x40 set (no 0x80000), hex empty, Attack(0):
@@ -1293,8 +1291,6 @@ TEST_CASE("scoreEngineerHex: Attack strategy, the two independent flag "
     // branch never contributes (condition false).
     {
         ScenarioMap map = makeAiMap();
-        findHex(map, 102)->tileId = 2;
-        findHex(map, 102)->u2 = 0x100 | 0x40;  // tile 2's mask (Lane D)
         std::string tsv =
             "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
             "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1302,6 +1298,7 @@ TEST_CASE("scoreEngineerHex: Attack strategy, the two independent flag "
             "\tX\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
         const TileInfoTable ti =
             parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+        rules_test::setHexTerrain(*findHex(map, 102), 2, ti);  // Lane D: u2 = tile 2's mask
         CHECK(scoreEngineerHex(f.state, 0, 102, /*globalStrategy=*/0, {&map, &ti, nullptr, nullptr}) == 305);
     }
 }
@@ -1311,8 +1308,6 @@ TEST_CASE("scoreEngineerHex: Defend strategy inverts the 0x80000 test versus "
           "test OPPOSITE polarities on the SAME flag]") {
     Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
     ScenarioMap map = makeAiMap();
-    findHex(map, 102)->tileId = 2;
-    findHex(map, 102)->u2 = 256;  // tile 2's mask (Lane D)
     // hasDirectStruct(0x100) only -- no 0x80000, no 0x40.
     std::string tsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
@@ -1320,6 +1315,7 @@ TEST_CASE("scoreEngineerHex: Defend strategy inverts the 0x80000 test versus "
         "2\t256\tX\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     const TileInfoTable ti =
         parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+    rules_test::setHexTerrain(*findHex(map, 102), 2, ti);  // Lane D: u2 = tile 2's mask
     const AiMapContext ctx{&map, &ti, nullptr, nullptr};
 
     // Defend(1): 0x80000 is CLEAR -> condition (mask&0x80000==0) is TRUE ->
@@ -1335,8 +1331,6 @@ TEST_CASE("scoreEngineerHex: no direct structure flag at all -> base score "
           "tooth on the hasDirectStruct gate]") {
     Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
     ScenarioMap map = makeAiMap();
-    findHex(map, 102)->tileId = 2;
-    findHex(map, 102)->u2 = 0x80000 | 0x40;  // tile 2's mask (Lane D)
     std::string tsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
         "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1344,6 +1338,7 @@ TEST_CASE("scoreEngineerHex: no direct structure flag at all -> base score "
         "\tX\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     const TileInfoTable ti =
         parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+    rules_test::setHexTerrain(*findHex(map, 102), 2, ti);  // Lane D: u2 = tile 2's mask
     const AiMapContext ctx{&map, &ti, nullptr, nullptr};
     CHECK(scoreEngineerHex(f.state, 0, 102, 0, ctx) == 5);
     CHECK(scoreEngineerHex(f.state, 0, 102, 1, ctx) == 5);
@@ -1458,8 +1453,6 @@ TEST_CASE("emitArmForUnit: decision-value 8 (Engineer, class 2) routes "
           "FUN_00436c90 for class-2/Engineer']") {
     Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
     ScenarioMap map = makeAiMap();
-    findHex(map, 102)->tileId = 2;  // the one structure-flagged candidate hex within radius 3
-    findHex(map, 102)->u2 = 0x100 | 0x40;  // tile 2's mask (Lane D: the rules read u2)
     std::string tsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
         "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
@@ -1468,6 +1461,7 @@ TEST_CASE("emitArmForUnit: decision-value 8 (Engineer, class 2) routes "
         "\tStruct\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     const TileInfoTable tileInfo =
         parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+    rules_test::setHexTerrain(*findHex(map, 102), 2, tileInfo);  // Lane D: u2 = tile 2's mask
     const AiMapContext ctx{&map, &tileInfo, nullptr, nullptr};
 
     AiGroup g;

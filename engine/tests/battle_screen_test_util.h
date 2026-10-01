@@ -24,6 +24,7 @@
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
+#include "combat_test_util.h"  // rules_test::setHexTerrain
 #include "gamedata/game_set.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen.h"
@@ -132,6 +133,14 @@ struct Harness {
         ctx.paths = GameDataPaths{dir.path()};
     }
 };
+
+// Lane D: rules_test::setHexTerrain against the harness's own TILEINFO
+// (kTileInfoText) -- a fixture re-tiling a harness hex keeps MapHex::u2 in step.
+inline void setHarnessHexTerrain(MapHex& hex, int tileId) {
+    static const TileInfoTable kTiles = parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfoText.data()),
+                                                      kTileInfoText.size(), "TILEINFO.TXT");
+    rules_test::setHexTerrain(hex, tileId, kTiles);
+}
 
 // A 30x30 map (plenty of scroll room), tileId 1 everywhere (resolves to
 // HEX1.LBM's sole cell via kTileInfoText above). No roster yet -- callers

@@ -100,6 +100,16 @@ inline MapHex& hexRef(ScenarioMap& map, int hexId) {
     return map.hexes[size_t(hexId / 100) * size_t(map.info.ysize) + size_t(hexId % 100)];
 }
 
+// Lane D: the rules read MapHex::u2, so a fixture that picks a hex's tile also
+// derives the matching terrain word from ITS OWN TILEINFO (base tile | list3
+// overlays via effectiveTerrFxMask; 0 = no row -> unresolvable terrain). Tests
+// that deliberately set u2 != the tile mask (terrain_u2_test, LOS trees) write
+// u2 explicitly instead.
+inline void setHexTerrain(MapHex& hex, int tileId, const TileInfoTable& tileInfo) {
+    hex.tileId = tileId;
+    hex.u2 = int(effectiveTerrFxMask(hex, tileInfo).value_or(0));
+}
+
 inline TileInfoTable makeUniformTileInfo() {
     static std::string kTsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"

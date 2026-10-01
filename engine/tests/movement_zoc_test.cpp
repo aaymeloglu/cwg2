@@ -1,7 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -56,16 +55,9 @@ struct ZocFixture {
         state.addUnit(unit);
     }
     MapHex& hex(int id) { return map.hexes[size_t(id / 100 * 6 + id % 100)]; }
-    // Lane D: rules read MapHex::u2, so a tile override also writes the word this
-    // fixture's own TILEINFO yields for that tile (0 = no row: unresolvable).
-    void setTile(int id, int tileId) {
-        static const std::map<int, int> kMaskForTile = {{1, 1}, {2, 2}, {3, 4}};
-        const auto it = kMaskForTile.find(tileId);
-        hex(id).tileId = tileId;
-        hex(id).u2 = it == kMaskForTile.end() ? 0 : it->second;
-    }
+    void setTile(int id, int tileId) { rules_test::setHexTerrain(hex(id), tileId, tiles); }
     void corridor(std::initializer_list<int> ids) {
-        for (auto& h : map.hexes) { h.tileId = 999; h.u2 = 0; }
+        for (auto& h : map.hexes) rules_test::setHexTerrain(h, 999, tiles);
         for (int id : ids) setTile(id, 1);
     }
     int add(int hexId, int type = 1, int side = 1, int formation = 1) {
