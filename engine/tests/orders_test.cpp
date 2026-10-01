@@ -132,24 +132,6 @@ UnitRecord makeUnit(int id, int side, int hexId, int unitTypeId, int weaponId, i
     return u;
 }
 
-// Deterministic scripted RNG for the Task 15 stat-buff tests: returns a fixed
-// sequence of roll() results (ignoring lo/hi, exactly like FixedRng), so a
-// test can pin an EXACT binomial gain -- FixedRng can only force all-or-
-// nothing (v<P for every roll, or never). Past-end reads clamp to the last
-// value (defensive; tests size the sequence to the rolls they trigger).
-class SeqRng final : public Rng {
-public:
-    explicit SeqRng(std::vector<int> seq) : seq_(std::move(seq)) {}
-    int roll(int, int) override {
-        const size_t idx = i_ < seq_.size() ? i_ : seq_.size() - 1;
-        if (i_ < seq_.size()) ++i_;
-        return seq_[idx];
-    }
-private:
-    std::vector<int> seq_;
-    size_t i_ = 0;
-};
-
 // A Grass/class-1 TerrFx table with all four rest/dig-in recovery columns
 // (O-digin/H-digin/O-Rest/H-Rest) independently set -- makeTerrFx above fixes
 // them; the Task 15 stat-buff tests need to vary them. Dig In?/Rest legality
@@ -1080,7 +1062,9 @@ TEST_CASE("applyRest: a scripted RNG pins an EXACT per-field binomial gain -- st
     // stat7 rolls the FIRST 8 values (exactly 3 are < P=65 -> gain 3), stat8
     // the NEXT 8 (exactly 5 are < 65 -> gain 5). Any drift in the roll count,
     // the < P compare, or the field order shifts these exact totals.
-    SeqRng rng({10, 20, 30, 70, 80, 90, 95, 99,   // stat7: 10/20/30 land -> +3
+    // Scripted (combat_test_util.h's ScriptedRng): pins an EXACT binomial gain --
+    // FixedRng can only force all-or-nothing.
+    rules_test::ScriptedRng rng({10, 20, 30, 70, 80, 90, 95, 99,   // stat7: 10/20/30 land -> +3
                 0, 10, 20, 30, 40, 70, 80, 90});  // stat8: 0/10/20/30/40 land -> +5
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
                                     SupplyTier::kFull, rng, RestDigInStatParams{}, nullptr);

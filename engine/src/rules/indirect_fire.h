@@ -33,6 +33,12 @@ std::vector<int> indirectScatterCandidates(const BattleState& state, int attacke
                                            const SpreadTable& weapons, const ScenarioMap& map);
 // One draw rand()%100 < (LOS ? CanSee : Can't See); a miss draws rand()%n. The
 // draws land on the caller's gameplay stream (the 00466b80 CRT-stream precedent).
+// Precondition: `attackerIdx` indexes state.units (an invalid index returns the
+// aimed hex with no draw, like indirectScatterCandidates' empty list) and its
+// weapon is indirect. T7 contract: 00490430:75-106 runs the empty-hex consent
+// modal first and then this roll REGARDLESS of the answer (a declined order
+// still consumes the draws); stackChoiceRequired/opts.choice are evaluated on
+// the shot's finalHexId (the post-scatter hex), never the aimed hex.
 IndirectShot rollIndirectShot(const BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons,
                               const ScenarioMap& map, const TransFxTable& transFx, Rng& rng);
 // 0048e740:136-155 (constants 4ea4b0/b8/c0/c8). Callers pass spotted = true under Full Visibility.

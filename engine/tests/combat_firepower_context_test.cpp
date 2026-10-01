@@ -10,17 +10,6 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-class FirePowerCountingRng final : public Rng {
-public:
-    int calls = 0;
-    int roll(int lo, int hi) override {
-        CHECK(lo == 0);
-        CHECK(hi == 39);
-        ++calls;
-        return 20;
-    }
-};
-
 BattleState coverState(int typeId = 9001, int weaponId = 501, int formation = 0) {
     const SpreadTable types = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
@@ -152,19 +141,19 @@ TEST_CASE("HandtoHand fixes cover mode one regardless of supplied context mode")
 
 TEST_CASE("live firepower mode one rounds after one formula RNG draw") {
     const BattleState state = coverState();
-    FirePowerCountingRng rng;
+    ScriptedRng rng({20});  // the noise term's rand() % 40 draw
     FirePowerContext context;
     context.coverMode = FirePowerCoverMode::kNaturalForMelee;
     const int firePower = attackFirePowerTotal(state, 0, 1, makeUnitTypes(), makeWeapons(), makeUniformTerrFx(),
                                                makeUniformTransFx(), makeUniformTileInfo(), makeUniformMap(3, 3),
                                                rng, context);
     CHECK(firePower == 7);  // round(6 * 2.1 * .5 * 1.04 * 1.0)
-    CHECK(rng.calls == 1);
+    CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 39}});
 }
 
 TEST_CASE("live firepower rounds at the 9900 upper cap boundary") {
     BattleState state = coverState();
-    FirePowerCountingRng rng;
+    ScriptedRng rng({20});
     FirePowerContext context;
     context.coverMode = FirePowerCoverMode::kNaturalForMelee;
     const auto live = [&](int men) {
@@ -178,5 +167,5 @@ TEST_CASE("live firepower rounds at the 9900 upper cap boundary") {
     // 9898.98 -> 9899; 9901.164 -> 9901, capped to 9900.
     CHECK(live(145040) == 9899);
     CHECK(live(145072) == 9900);
-    CHECK(rng.calls == 2);
+    CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 39}, {0, 39}});
 }

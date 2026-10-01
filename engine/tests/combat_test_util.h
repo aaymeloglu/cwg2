@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gamedata/game_set.h"  // ScenarioMap
 #include "gamedata/map.h"        // MapHex
@@ -26,8 +28,29 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"  // BattleUnit
 #include "rules/combat.h"        // roundHalfAway, terrainEffectSum
+#include "rules/rng.h"
 
 namespace cwg2::rules_test {
+
+// The one scripted, recording Rng (Stage 14 T6 quality fold of four per-file copies):
+// returns `values` in order, ignoring (lo, hi) like FixedRng; past the end it repeats
+// the last value (an empty script returns lo). Every call's (lo, hi) is recorded in
+// `calls`, so a test pins the draw count/order with `calls.size()` or an exact list.
+class ScriptedRng final : public Rng {
+public:
+    explicit ScriptedRng(std::vector<int> values) : values_(std::move(values)) {}
+    int roll(int lo, int hi) override {
+        calls.emplace_back(lo, hi);
+        if (values_.empty()) return lo;
+        const size_t idx = next_ < values_.size() ? next_++ : values_.size() - 1;
+        return values_[idx];
+    }
+    std::vector<std::pair<int, int>> calls;
+
+private:
+    std::vector<int> values_;
+    size_t next_ = 0;
+};
 
 // UNITTYPE.TXT "class" legend (combat.md corpus-verified): 1=Infantry, 4=HQ,
 // 5=Cavalry, 7=Artillery, 3=Specialist. "Stack" (Stage 7 Task 9 Wave 2, item B

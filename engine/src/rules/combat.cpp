@@ -420,6 +420,8 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
     if (!attackerIndexValid(state, attackerIdx) || !hexAt(map, aimedHexId)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     if (!weaponIsIndirect(attacker, weapons)) return {false, ""};
+    // An occupied aimed hex keeps the port's pre-existing ranged 0xb message (the original's
+    // 00490330 beeps only) -- tracked for a T8 issue; only the empty-hex branch below beeps.
     if (!state.unitsAt(aimedHexId).empty())
         return attackEligibilityFrom(state, attackerIdx, attacker.hexId, attacker.mp, aimedHexId, unitTypes, weapons,
                                      map, tileInfo, terrFx, transFx, /*lineOfFire=*/false);
@@ -433,10 +435,12 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
                                                           transFx, gates.range);
     if (!mp.ok) return {false, mp.reason};
     // 00490430:64-68 -> 00464e50 (P-10; owner ruling: indirect empty-hex targets only).
-    // Range > 1 -> threshold 1.1; an empty hex has no troops, so failing the number is code 2.
-    constexpr double kRangedAttackNumberFloor = 1.1;  // 0x3ff199999999999a
+    // 00464e50: threshold 1.1 (0x3ff199999999999a) when Range > 1 or class 5 formation 0, else
+    // 1.2; an empty hex has no troops, so failing the number is code 2.
+    const bool lowerFloor = gates.range > 1 || (unitClassOf(attacker, unitTypes) == 5 && attacker.formation == 0);
+    const double attackNumberFloor = lowerFloor ? 1.1 : 1.2;
     if (!(calcAttackNumberAtHex(state, attackerIdx, aimedHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map) >
-          kRangedAttackNumberFloor))
+          attackNumberFloor))
         return {false, "This unit is so beat up, they wouldn't attack a chicken coop."};  // string 41
     return {true, ""};
 }
@@ -2069,6 +2073,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // (0048e740 reads g_ComboDefenderHex, the post-scatter hex); the ordinary gates
     // are never re-run against the final hex (it may be empty or friendly).
     const IndirectShot* const shot = opts.indirect ? &*opts.indirect : nullptr;
+    if (shot && shot->aimedHexId != targetHexId) return result;  // mismatched order (AttackOptions::indirect)
     const OrderResult legality =
         shot ? indirectTargetEligibility(state, attackerIdx, shot->aimedHexId, unitTypes, weapons, map, tileInfo,
                                          terrFx, transFx)
@@ -2137,12 +2142,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // defender set -- no defender loop, return fire or morale checks; the attacker's
     // dug-in clear, terrain decrement, fired/moved/MP/supply and undo clear stand.
     const int resolveHexId = shot ? shot->finalHexId : targetHexId;
-    if (shot) {
-        result.indirect = true;
-        result.indirectHit = shot->hit;
-        result.aimedHexId = shot->aimedHexId;
-        result.finalHexId = shot->finalHexId;
-    }
+    result.indirect = opts.indirect;
 
     // Attack-time auto-formation-change (input_HandleAttackClick 00416c10:128-153,
     // orders.h/prepareAttackFormation citation): the original inserts a

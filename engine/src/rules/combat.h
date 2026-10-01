@@ -651,13 +651,14 @@ struct CasualtyRatioInput {
 // entry and set to `1` ONLY when `g_ComboDefenderUnits[0].side ==
 // g_ComboAttackerUnit[0].side` -- i.e. a same-side ("friendly-fire") combo
 // flag. Stage 14 #10 (P-12): an indirect miss can scatter onto a FRIENDLY-
-// occupied hex (AttackResult::friendlyFire), so the flag is live -- the real
-// call site (`resolveAttack`) passes `AttackResult::friendlyFire` (the first
-// defender's side equals the attacker's), TRUE on friendly fire (the attacker pool/VP write then survives only when
-// the attacker delta is negative) and false for every ordinary attack, which
-// only ever targets an enemy-occupied hex. Every other DAT_004f9ef8-gated
-// site in 0048e740 (00467c80 credit, roster +0xd4 counter, rout/retreat
-// attribution, g_DefendingUnitNum) has no port counterpart.
+// occupied hex, so the flag is live -- the real call site (`resolveAttack`)
+// passes `AttackResult::friendlyFire` (the first defender's side equals the
+// attacker's): TRUE on friendly fire, where the attacker pool/VP write then
+// survives only when the attacker delta is negative, and false for every
+// ordinary attack, which only ever targets an enemy-occupied hex. Every other
+// DAT_004f9ef8-gated site in 0048e740 (00467c80 credit, roster +0xd4
+// counter, rout/retreat attribution, g_DefendingUnitNum) has no port
+// counterpart.
 //
 // `attackerDelta`/`defenderDelta` themselves stay UNGATED: they are the raw
 // per-side terms. `g_AttackerGlobalMoraleChange += iVar4` sits inside the
@@ -1383,8 +1384,9 @@ struct AttackResult {
     // round's own shooter choice already use, combat.cpp's own citations).
     // -1 when no defender existed: on the ok==true path only an indirect
     // order whose final hex is empty (Stage 14 #10, P-4: 0048e740 with zero
-    // defenders); every other attack's target is enemy-occupied (canAttackHex),
-    // or friendly-occupied after an indirect scatter (friendlyFire). Lets a caller (the video-clip bridge) re-index into
+    // defenders); every other attack's target is enemy-occupied
+    // (canAttackHex), or friendly-occupied after an indirect scatter
+    // (friendlyFire). Lets a caller (the video-clip bridge) re-index into
     // BattleState AFTER resolveAttack returns for unit-type/side lookups --
     // state.units is never erased (a destroyed unit keeps men==0 in place,
     // combat_invariants.h's own A1a/A5 citation), so these indices stay
@@ -1524,11 +1526,9 @@ struct AttackResult {
     // false.
     bool charged = false;
     int chargeCost = 0;
-    // Stage 14 #10: an IndirectShot drove this resolution.
-    bool indirect = false;
-    bool indirectHit = false;
-    int aimedHexId = -1;
-    int finalHexId = -1;
+    // Stage 14 #10: echo of AttackOptions::indirect when an IndirectShot drove
+    // this resolution (set only on the ok==true path).
+    std::optional<IndirectShot> indirect;
     bool friendlyFire = false;  // DAT_004f9ef8: final hex's first occupant is the attacker's side
 };
 // `opts.choice` (Wave 5 Task M): the combat-choice modal's answer, when
@@ -1611,8 +1611,10 @@ struct AttackOptions {
     // 0xc). Rules default off; the shell passes prefs.lineOfFire.
     bool lineOfFire = false;
     // Stage 14 #10: the caller's already-rolled indirect order (rollIndirectShot).
-    // Legality is indirectTargetEligibility on `aimedHexId`; resolution runs at
-    // `finalHexId` (empty -> zero defenders; friendly -> friendly fire).
+    // `aimedHexId` must equal resolveAttack's `targetHexId` (a mismatch is
+    // rejected: ok=false, empty reason, state untouched). Legality is
+    // indirectTargetEligibility on that hex; resolution runs at `finalHexId`
+    // (empty -> zero defenders; friendly -> friendly fire).
     std::optional<IndirectShot> indirect;
 };
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,

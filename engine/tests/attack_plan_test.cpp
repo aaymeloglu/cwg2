@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "combat_test_util.h"
 #include "rules/attack_plan.h"
 #include "rules_test_util.h"
 
@@ -113,10 +114,6 @@ void checkPlan(const AttackPlan& p, int target, int from, const std::vector<int>
     CHECK(p.attackCostResolved); CHECK(p.attackCost == attack);
     CHECK(p.mpAfterAttackBudget == budget); CHECK(p.finalAttackMp == 0);
 }
-struct CountingZeroRng final : Rng {
-    int draws = 0;
-    int roll(int, int) override { ++draws; return 0; }
-};
 ApproachFixture alternatives(bool tie) {
     ApproachFixture f;
     f.corridor({101, 102, 103, 201, 202, 203, 303});
@@ -202,21 +199,21 @@ TEST_CASE("Formation collapse and fatigue run exactly once after successful pref
     const auto before = f.state;
     for (bool automatic : {false, true}) {
         auto state = before;
-        CountingZeroRng rng;
+        rules_test::ScriptedRng rng({0});
         UndoStack undo;
         const auto r = automatic
             ? prepareAttackFormation(state, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, &rng)
             : applyFormationToggle(state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, &undo, &rng);
         REQUIRE(r.ok); CHECK(state.units[0].formation == 1); CHECK(state.units[0].mp == 0);
         CHECK_FALSE(state.units[0].dugIn);
-        CHECK(state.units[0].stat7 == 88); CHECK(state.units[0].stat8 == 89); CHECK(rng.draws == 3);
+        CHECK(state.units[0].stat7 == 88); CHECK(state.units[0].stat8 == 89); CHECK(rng.calls.size() == 3);
         if (!automatic) { REQUIRE(undo.undoLast(state)); CHECK(state == before); CHECK(undo.empty()); }
     }
-    CountingZeroRng rng;
+    rules_test::ScriptedRng rng({0});
     UndoStack undo;
     UndoEntry entry; entry.unitIdx = 0; entry.before = before.units[0]; undo.push(entry);
     auto result = resolveAttack(f.state, 0, 102, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo);
-    CHECK_FALSE(result.ok); CHECK(f.state == before); CHECK(rng.draws == 0);
+    CHECK_FALSE(result.ok); CHECK(f.state == before); CHECK(rng.calls.size() == 0);
     CHECK(f.state.units[0].stat7 == 90); CHECK(f.state.units[0].stat8 == 90);
     REQUIRE(undo.undoLast(f.state)); CHECK(f.state == before); CHECK(undo.empty());
 }

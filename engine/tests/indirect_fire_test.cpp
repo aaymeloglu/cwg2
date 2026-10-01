@@ -1,7 +1,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <string>
@@ -18,19 +17,7 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-class SequenceRng final : public Rng {
-public:
-    explicit SequenceRng(std::vector<int> values) : values_(std::move(values)) {}
-    int roll(int lo, int hi) override {
-        calls.emplace_back(lo, hi);
-        REQUIRE(next_ < values_.size());
-        return values_[next_++];
-    }
-    std::vector<std::pair<int, int>> calls;
-private:
-    std::vector<int> values_;
-    size_t next_ = 0;
-};
+using Calls = std::vector<std::pair<int, int>>;
 SpreadTable weaponsWithIndirect(int range = 5) {
     SpreadTable t = makeWeapons();
     t.header.push_back("CanSee");
@@ -95,26 +82,35 @@ TEST_CASE("Hit roll uses CanSee with LOS and Can't See without; a miss scatters 
           "[stage14][indirect]") {
     {
         auto f = fx(202, {{205, 1}});
-        SequenceRng rng({99});
+        ScriptedRng rng({99});
         const IndirectShot s = rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng);
         CHECK(s.los);
         CHECK(s.hit);             // 99 < CanSee 100
         CHECK(s.finalHexId == 205);
-        CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 99}});
+        CHECK(rng.calls == Calls{{0, 99}});
     }
     {
         auto f = fx(202, {{205, 1}}, {203});
-        SequenceRng rng({60, 4});
+        ScriptedRng rng({60, 4});
         const IndirectShot s = rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng);
         CHECK_FALSE(s.los);
         CHECK_FALSE(s.hit);       // 60 is not < Can't See 60
         CHECK(s.finalHexId == 106);  // candidates[4]
-        CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 99}, {0, 5}});
+        CHECK(rng.calls == Calls{{0, 99}, {0, 5}});
     }
     {
         auto f = fx(202, {{205, 1}}, {203});
-        SequenceRng rng({59});
+        ScriptedRng rng({59});
         CHECK(rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng).hit);
+        CHECK(rng.calls == Calls{{0, 99}});
+    }
+    {
+        auto f = fx(202, {{205, 1}});
+        ScriptedRng rng({0});
+        // Precondition guard: an invalid attacker index leaves the aimed hex standing, no draw.
+        CHECK(rollIndirectShot(f.state, 7, 205, weaponsWithIndirect(), f.map, f.trans, rng) ==
+              IndirectShot{205, false, 205, false, 0});
+        CHECK(rng.calls.empty());
     }
 }
 
@@ -185,17 +181,39 @@ TEST_CASE("00464e50 gates an indirect EMPTY target on the attack number (> 1.1),
 TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][indirect]") {
     auto f = fx(202, {});
     const BattleState before = f.state;
-    SequenceRng rng(std::vector<int>(64, 0));
+    ScriptedRng rng({0});
     AttackOptions opts;
     opts.indirect = IndirectShot{/*aimed*/ 205, /*hit*/ true, /*final*/ 205, /*los*/ true, /*draws*/ 1};
     const AttackResult r = resolveAttack(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
                                          f.trans, f.tiles, f.map, rng, nullptr, opts);
     CHECK(r.ok);
-    CHECK(r.indirect);
+    CHECK(r.indirect == opts.indirect);
     CHECK(r.defenderIdx == -1);
-    CHECK(r.finalHexId == 205);
     CHECK(f.state.units[0].fired);
+    CHECK(f.state.units[0].mp == 0);
     CHECK(f.state.units[0].supply == before.units[0].supply - 1);
+    CHECK(r.attackerMoraleChange == 0);
+    CHECK(r.defenderMoraleChange == 0);
+    CHECK(f.state.moralePool == before.moralePool);
+    CHECK(f.state.vpAccrued == before.vpAccrued);
+    // No defender, so no exchange draws; the attacker's terrain stat-damage term is
+    // unresolved for class 7 on makeUniformTerrFx() (class-1 rows only), so no draw at all.
+    CHECK(rng.calls.empty());
+}
+
+TEST_CASE("An indirect order whose aimed hex is not resolveAttack's target is rejected", "[stage14][indirect]") {
+    auto f = fx(202, {{205, 1}, {206, 1}});
+    const BattleState before = f.state;
+    ScriptedRng rng({0});
+    AttackOptions opts;
+    opts.indirect = IndirectShot{205, true, 205, true, 1};
+    const AttackResult r = resolveAttack(f.state, 0, 206, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
+                                         f.trans, f.tiles, f.map, rng, nullptr, opts);
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason.empty());
+    CHECK_FALSE(r.indirect.has_value());
+    CHECK(f.state == before);
+    CHECK(rng.calls.empty());
 }
 
 TEST_CASE("resolveAttack feeds the indirect multiplier into the forward shot", "[stage14][indirect]") {
@@ -232,10 +250,11 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
     // 00462190's param_1 = comboMoraleAndVp's attackerDefenderSameSide, now TRUE:
     // the attacker pool/VP write survives only when the attacker delta is negative.
     // Both units are side 0, so side 0's pool receives both writes.
-    CHECK(f.state.moralePool[0] - poolBefore == r.defenderMoraleChange + std::min(r.attackerMoraleChange, 0));
     // 00462190:166-175: g_AttackerGlobalMoraleChange is inside the same gate; the ungated
     // attacker delta here is +31, so the reported attacker change is 0.
     CHECK(r.attackerMoraleChange == 0);
+    CHECK(r.defenderMoraleChange == -16);
+    CHECK(f.state.moralePool[0] - poolBefore == -16);
 }
 
 TEST_CASE("Shipped indirect weapons: Indirect?/CanSee/Can't See columns", "[corpus][stage14][indirect]") {

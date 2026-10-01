@@ -31,6 +31,7 @@ IndirectShot rollIndirectShot(const BattleState& state, int attackerIdx, int tar
                               const ScenarioMap& map, const TransFxTable& transFx, Rng& rng) {
     IndirectShot shot;
     shot.aimedHexId = shot.finalHexId = targetHexId;
+    if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return shot;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     shot.los = losUnitToHex(state, attackerIdx, targetHexId, map, transFx);
     const int pct = weaponIntCol(attacker, weapons, shot.los ? "CanSee" : "Can't See", 0);  // +0x94 / +0x98
