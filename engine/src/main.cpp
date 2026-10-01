@@ -38,8 +38,8 @@
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
 #include "shell/smk_player.h"
+#include "shell/screens/battle_handoff.h"
 #include "shell/screens/battle_screen.h"
-#include "shell/screens/briefing_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
@@ -55,7 +55,6 @@ using cwg2::AttackResult;
 using cwg2::BattleModel;
 using cwg2::BattleScreen;
 using cwg2::BattleScreenRestore;
-using cwg2::BriefingScreen;
 using cwg2::Camera;
 using cwg2::Color;
 using cwg2::CombatLog;
@@ -1053,44 +1052,16 @@ int main(int argc, char** argv) {
                 case GamePhase::CampaignSelect:
                     return std::make_unique<cwg2::CampaignSelectScreen>();
                 case GamePhase::Briefing:
-                    // Same pendingBattle handoff as GamePhase::Battle below
-                    // (screen.h's AppContext::pendingBattle comment):
-                    // ScenarioSelectScreen's START stages the loaded model
-                    // here before requesting this phase.
-                    if (ctx.pendingBattle) {
-                        BattleModel model = std::move(*ctx.pendingBattle);
-                        ctx.pendingBattle.reset();
-                        return std::make_unique<BriefingScreen>(std::move(model));
-                    }
+                case GamePhase::Battle:
+                    // The ctx.pendingBattle/pendingRestore handoff, shared
+                    // with menu_flow_e2e_test.cpp's makeScreen()
+                    // (battle_handoff.h; ledger S7-13).
+                    if (auto screen = cwg2::makePendingBattleScreen(ctx, p)) return screen;
                     return std::make_unique<BlankScreen>(p);  // defensive: should not happen
                 case GamePhase::Options:
                     return std::make_unique<cwg2::OptionsScreen>();
                 case GamePhase::LoadSaveShell:
                     return std::make_unique<cwg2::LoadSaveShellScreen>();
-                case GamePhase::Battle:
-                    // ctx.pendingBattle is staged by whichever screen (or, for
-                    // --scenario, main() itself below) requested this phase;
-                    // the factory is keyed on GamePhase alone, so this slot is
-                    // the only channel available to hand BattleScreen its ctor
-                    // argument (screen.h's AppContext::pendingBattle comment).
-                    if (ctx.pendingBattle) {
-                        BattleModel model = std::move(*ctx.pendingBattle);
-                        ctx.pendingBattle.reset();
-                        // Stage 9 Task 5: ctx.pendingRestore is this slot's
-                        // own sibling channel (screen.h's own citation) --
-                        // set by a completed Load (LoadSaveShellScreen::
-                        // doLoad()) or --load-save above; nullopt for every
-                        // other route into Battle, which BattleScreen's own
-                        // restore==nullptr default already treats as an
-                        // ordinary fresh-seeded battle.
-                        const BattleScreenRestore* restore =
-                            ctx.pendingRestore ? &*ctx.pendingRestore : nullptr;
-                        auto screen = std::make_unique<BattleScreen>(
-                            std::move(model), std::random_device{}(), std::random_device{}(), restore);
-                        ctx.pendingRestore.reset();
-                        return screen;
-                    }
-                    return std::make_unique<BlankScreen>(p);  // defensive: should not happen
                 default:
                     return std::make_unique<BlankScreen>(p);
             }
