@@ -1213,12 +1213,12 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
 // the unit's remaining strength is tallied into `state.losses.eliminated`
 // (combat.md's set-3, the live replacement for the WHOLE dead surrender/
 // desertion CR family per Task 9b's own confirmation) and the unit is
-// removed from the board. combat.md's own OPEN item (bounded): the real
-// destroyed-vs-surrendered branch selector isn't pinned -- this port always
-// reports/tallies "destroyed", never routes to a separate surrendered
-// counter (state.losses.eliminated is Task 9's own dead-pipeline set 3,
-// reused here as the LIVE elimination tally per the same "one bucket
-// catches both" framing combat.md documents for the dead engine).
+// removed from the board. The destroyed-vs-surrendered presentation selector
+// is RESOLVED (00498be0's adjacency test 004748a0; battle_screen.cpp's
+// trapped-notice block shows the surrender text from this result's
+// `destroyed` flag plus attacker adjacency). This rules layer tallies both
+// into state.losses.eliminated (Task 9's own dead-pipeline set 3, reused as
+// the LIVE elimination tally per the "one bucket catches both" framing).
 struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;

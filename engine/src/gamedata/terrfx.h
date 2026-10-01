@@ -86,6 +86,10 @@ struct TerrFxRow {
     // prepareAttackFormation pays THIS row's formation-1 value, matching
     // FUN_00491760's own transient formation force-to-1 before the read.
     int attack = 0;
+    // col 9 "Flee" (+0x1c). 00415680 reads this slot instead of Move when the
+    // retreat search calls it with flag 1 (0048a490 -> 004dca30 -> 00415680,
+    // raw 004156cd..004156e5; Stage 14 #37).
+    int flee = 0;
     int digIn = 0;           // col 10 "Dig In?" -- dig-in legality gate, 0/1 (Task 8.5)
     int rest = 0;             // col 11 "Rest" -- rest legality gate, 0/1 (Task 8.5)
     // Live cover values from TERRFX (+0x28/+0x2c in the effects record).

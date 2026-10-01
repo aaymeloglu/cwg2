@@ -1,6 +1,7 @@
 #include "rules/movement.h"
 
 #include <algorithm>
+#include <array>
 
 #include "gamedata/spread.h"
 
@@ -100,17 +101,69 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
                 out.total += row[4];
             } else if (field == &TerrFxRow::morale) {
                 out.total += row[0];
+            } else if (field == &TerrFxRow::flee) {
+                out.total += row[1];  // 00414bc0: _DAT_0050203c += col1, unconditional
             }
-            // Flee (col 1, unconditional in the original) has no
-            // `TerrFxRow::flee` member to target -- DISCLOSED, not ported
-            // (this header's own citation); digIn/rest/form are untouched
-            // by FUN_00414bc0 itself, not a port gap.
+            // digIn/rest/form are untouched by FUN_00414bc0 itself, not a
+            // port gap.
         }
     }
     return out;
 }
 
 bool terrainAllRowsNonZero(const TerrainEffectSum& sum) { return sum.resolved && sum.allRowsNonZero; }
+
+namespace {
+// FUN_00499de0(out, 7, code): seven decimal digits, most significant first.
+std::array<int, 7> coastDigits(int code) {
+    static constexpr int kPow10[7] = {1000000, 100000, 10000, 1000, 100, 10, 1};
+    std::array<int, 7> d{};
+    for (size_t i = 0; i < d.size(); ++i) d[i] = (code / kPow10[i]) % 10;
+    return d;
+}
+}  // namespace
+
+bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                   int hexId) {
+    const MapHex* hex = hexAt(map, hexId);
+    if (!hex) return false;
+    const TerrainEffectSum flee =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::flee);
+    if (!flee.resolved || flee.total < 1 || flee.total > 19) return false;  // 004156cd..004156d7
+
+    const int unitClass = resolveUnitClass(unit, unitTypes);
+    constexpr int kAllWaterCode = 1111111;  // 0x10f447, 415730
+    if (unitClass == 11 && hex->u12 == kAllWaterCode) return true;
+
+    const std::array<int, 7> d = coastDigits(hex->u12);
+    const int centre = d[0];
+    const bool binaryCentre = centre == 0 || centre == 1;
+    int water = 0;
+    bool pair = false;
+    for (size_t k = 1; k < d.size(); ++k) {
+        if (d[k] == 1) ++water;
+        if (k > 1 && binaryCentre && d[k] == centre && d[k - 1] == centre) pair = true;
+    }
+    if (!pair && binaryCentre && d[6] == centre && d[1] == centre) pair = true;  // 4157d0..41580c wrap
+
+    const bool mod = hex->terrModIdx != 99999 && hex->terrModIdx >= 0 &&
+                     size_t(hex->terrModIdx) < map.terrainMods.size() &&
+                     map.terrainMods[size_t(hex->terrModIdx)].raw.size() > 1 &&
+                     map.terrainMods[size_t(hex->terrModIdx)].raw[1] > 0;
+    if (unitClass == 11 || unitClass == 12) {
+        if (mod) return false;
+        if (centre == 0 && water < 5 && !pair) return false;
+        if (centre == 1 && water > 2) return true;
+        if (centre == 1 && water > 1 && !pair) return true;
+        return water > 3;
+    }
+    if (mod) return true;
+    if (centre == 1 && water > 1 && !pair) return false;
+    if (centre == 0 && water < 4) return true;
+    if (centre == 0 && water < 5 && !pair) return true;
+    return water < 3;
+}
 
 namespace {
 

@@ -41,6 +41,7 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     // NOT equal to it), so no extra disambiguation is needed here.
     const int formCol = findColumn(t, "Form");
     const int attackCol = findColumn(t, "Attack");
+    const int fleeCol = findColumn(t, "Flee");  // col 9 (terrfx.h's own +0x1c citation)
     const int digInCol = findColumn(t, "Dig In?");
     const int restCol = findColumn(t, "Rest");
     const int coverPreparedCol = findColumn(t, "Prepared");
@@ -77,6 +78,7 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.move = cellIntAt(t, int(r), moveCol, 0);
         row.form = cellIntAt(t, int(r), formCol, 0);
         row.attack = cellIntAt(t, int(r), attackCol, 0);
+        row.flee = cellIntAt(t, int(r), fleeCol, 0);
         row.digIn = cellIntAt(t, int(r), digInCol, 0);
         row.rest = cellIntAt(t, int(r), restCol, 0);
         row.coverPrepared = cellIntAt(t, int(r), coverPreparedCol, 0);

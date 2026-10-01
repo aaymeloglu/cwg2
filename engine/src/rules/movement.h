@@ -107,10 +107,11 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     the pre-Stage-10 "> 0" gate (a seed of 20+ is real shipped data too,
 //     e.g. some Unlimbered-formation rows, and is blocked exactly like a
 //     non-positive one). The coast/water 7-digit pattern gate
-//     `FUN_00415680` also runs here in the original (per-hex side record,
-//     digit-split by `FUN_00499de0`, mainly gating naval classes 11/12) --
-//     DISCLOSED, not ported: this port has no naval-movement consumer yet,
-//     and the pattern's own digit semantics were not traced this pass.
+//     `FUN_00415680` also runs here in the original (MapHex::u12, digit-
+//     split by `FUN_00499de0`, mainly gating naval classes 11/12). Stage 14
+//     T1 traced its digit semantics and #37 ports it in `retreatAdmits`
+//     (below) for RETREAT admission only; moveCost still does not apply it
+//     (bounded: this port has no naval-movement consumer yet).
 //  3. ROAD-FOLLOWING (pin step 3, `FUN_00415200(D, S)`): `directionToward
 //     (toHexId, fromHexId)` finds the direction FROM D TOWARD S (nullopt if
 //     the two hexes aren't adjacent -- no road-following applies). Read D's
@@ -140,10 +141,11 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     (out-of-bounds, a synthetic-test placeholder, etc.) skips the climb
 //     term rather than inventing an elevation delta.
 //
-// The Flee column gets a PARALLEL road-following/Contig treatment in the
-// original (00414e30; executor useFlee selects the Flee slot) -- this
-// port has no flee-path consumer yet (findRetreatHex uses ordinary Move),
-// so that branch is DISCLOSED, not ported.
+// Retreat-candidate ADMISSION reads Flee via `retreatAdmits` (#37), never
+// this function. The Flee column's PARALLEL road-following/Contig treatment
+// of movement EXECUTION in the original (00414e30; executor useFlee,
+// 0045c1e0, selects the Flee slot) has no port consumer and stays
+// DISCLOSED, not ported.
 //
 // Final result: `cost > 0 ? cost : kBlockedMoveCost` -- kBlockedMoveCost
 // semantics are preserved everywhere a prior stage's caller already relied
@@ -228,12 +230,10 @@ struct TerrainModContext {
 // against the frame layout above):
 //   col 0 -> Morale               (+0x38 = _DAT_00502058 += col0)
 //   col 1 -> Move (unconditional) (+0x10 = _DAT_00502030 += col1)
-//   col 1 -> Flee (unconditional) (+0x1c = _DAT_0050203c += col1) -- NOT
-//     ported: TerrFxRow has no `flee` member and this port has no Flee-column
-//     consumer yet. Stage 13 T1's raw-byte pin confirms +0x1c: 0045c1e0
-//     selects that slot when useFlee is set (0045c511; see terrfx.h).
-//     This unported Flee branch is DISCLOSED, matching moveCost's own
-//     parallel Flee disclosure a few lines up in this header.
+//   col 1 -> Flee (unconditional) (+0x1c = _DAT_0050203c += col1) --
+//     ported (Stage 14 #37, TerrFxRow::flee; consumer: retreatAdmits).
+//     Stage 13 T1's raw-byte pin confirms +0x1c: 0045c1e0 selects that slot
+//     when useFlee is set (0045c511; see terrfx.h).
 //   col 2 -> Attack, ONLY when `ctx.weaponRange == 0` (+0x18 =
 //     _DAT_00502038 += col2, gated by `in_stack_00000080 == 0` -- the
 //     caller's sixth argument, the attacker's weapon Range)
@@ -246,6 +246,16 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
                                   int TerrFxRow::*field, TerrainModContext ctx = {});
+
+// Retreat-candidate terrain admission, FUN_00415680 called with flag 1 by the
+// live retreat search (0048a490 -> 004dca30). Pure: Flee (+0x1c, plus .TMD
+// col 1) must lie in [1,19]; Move is never read. Then the routine's naval and
+// coast-code guards on MapHex::u12 (MHX field 12, hex +0x6c+0xc) and the .TMD
+// land override, in original order (re/notes/orders.md Stage 14 pin, P-1).
+// Unresolved terrain refuses. Occupancy/stacking stay findRetreatHex's job.
+bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                   int hexId);
 
 // UNITTYPE.TXT "Stack" column. Originally combat.cpp's own reader (Stage 7
 // Task 9 Wave 2, resolveAttack's defender-slot-ordering citation: corpus-
