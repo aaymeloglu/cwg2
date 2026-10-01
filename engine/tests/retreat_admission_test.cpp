@@ -18,6 +18,8 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/movement.h"
+#include "rules/rng.h"
+#include "rules_test_util.h"
 
 using namespace cwg2;
 using namespace cwg2::rules_test;
@@ -35,6 +37,7 @@ TerrFxTable fleeTerrain(const std::vector<std::array<int, 5>>& rows) {
         cells[4] = "T";
         cells[6] = std::to_string(r[3]);  // Move
         cells[9] = std::to_string(r[4]);  // Flee
+        cells[8] = "1";                   // Attack (only resolveAttack's MP cost reads it)
         cells[11] = "1";                  // Rest
         cells[27] = "T";
         cells[28] = "T";
@@ -163,6 +166,76 @@ TEST_CASE("A genuinely surrounded unit is still destroyed", "[stage14][retreat]"
     CHECK(r.destroyed);
     CHECK_FALSE(r.retreated);
     CHECK(state.units[0].men == 0);
+}
+
+TEST_CASE("Deployed artillery (class 7) on shipped Grass Move0/Flee3 retreats", "[stage14][retreat]") {
+    // Shipped TERRFX.TXT line 13: Grass (id 1), class 7, formation 1, Move 0, Flee 3 --
+    // a terrain-divergences.json row (P-1): ordinary Move refuses, Flee admits.
+    const SpreadTable types = makeUnitTypes();  // idx 4 = 9007 class 7 (artillery)
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tiles = makeUniformTileInfo();
+    const TransFxTable trans = makeUniformTransFx();
+    const TerrFxTable terrain = fleeTerrain({{1, 7, 1, 0, 3}, {1, 1, 1, 3, 3}});
+    BattleState state;
+    state.addUnit(unitOf(/*artillery*/ 4, /*deployed*/ 1, 202, 1));
+    state.addUnit(unitOf(/*infantry*/ 0, 1, 302, 0));
+    REQUIRE(moveCost(state.units[0], types, map, tiles, terrain, trans, 202, 203) == kBlockedMoveCost);
+    CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{203});
+}
+
+namespace {
+// A real melee resolveAttack against a deployed HQ (class 4, formation 1, Move 0 /
+// Flee 3 on Grass) whose default org stats break it; `surrounded` makes every
+// other hex unresolved terrain so no retreat candidate is admitted.
+AttackResult attackDeployedHq(bool surrounded, BattleState& st) {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioMap map = makeUniformMap(5, 5);
+    if (surrounded) {
+        for (auto& hex : map.hexes) hex.tileId = -1;
+        hexRef(map, 202).tileId = 1;
+        hexRef(map, 302).tileId = 1;
+    }
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = fleeTerrain({{1, 4, 0, 3, 3}, {1, 4, 1, 0, 3}, {1, 1, 0, 3, 3}, {1, 1, 1, 3, 3}});
+    const TransFxTable transFx = makeUniformTransFx();
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex*/ 302, 0, 9001, 5, 200, 200),
+                               makeUnit(2000, 1, /*hex*/ 202, 0, 9003, 5, 200, 200, /*formation=*/1)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    FixedRng rng(32767);  // never wins a leader-death roll
+    return resolveAttack(st, 0, /*targetHex=*/202, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+}
+}  // namespace
+
+TEST_CASE("resolveAttack: trapped flag follows the real retreat result (surrender gate input)",
+          "[stage14][retreat]") {
+    // combat.cpp: AttackResult::defenderTrappedDestroyed <- morale.retreat.destroyed; the
+    // shell's surrender notice keys off this flag plus adjacency (004748a0), never casualties.
+    SECTION("open Grass: the deployed HQ retreats (P-1, #37)") {
+        BattleState st;
+        const AttackResult r = attackDeployedHq(false, st);
+        REQUIRE(r.ok);
+        CHECK(r.defenderRetreated);
+        CHECK_FALSE(r.defenderDestroyed);
+        CHECK_FALSE(r.defenderTrappedDestroyed);
+        CHECK(r.defenderRetreatHexId == st.units[1].hexId);
+        CHECK(st.units[1].hexId != 202);
+        CHECK(st.units[1].men > 0);
+    }
+    SECTION("genuinely surrounded: destroyed and flagged trapped") {
+        BattleState st;
+        const AttackResult r = attackDeployedHq(true, st);
+        REQUIRE(r.ok);
+        CHECK_FALSE(r.defenderRetreated);
+        CHECK(r.defenderDestroyed);
+        CHECK(r.defenderTrappedDestroyed);
+        CHECK(st.units[1].men == 0);
+    }
 }
 
 TEST_CASE("Shipped HQ 2001/550 deployed on open Grass retreats, not surrenders",
