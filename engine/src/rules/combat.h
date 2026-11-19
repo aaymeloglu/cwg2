@@ -1353,8 +1353,8 @@ struct AttackResult {
     // (48b3e2, 48bfcd, 48cd6d, 48d986) have no port pass. Q6, Q8.
     CombatOutcomeKind attackerOutcomeKind = CombatOutcomeKind::kNone;
     // When attackerOutcomeKind is kRout or kRetreat: the hex 00498990 left the
-    // attacker on -- usually its own hex (a lone attacker always stays). -1
-    // otherwise.
+    // attacker on -- usually its own hex (a lone attacker on the original map
+    // always stays). -1 otherwise.
     int attackerRetreatHexId = -1;
     // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
     // ported literally onto the attacker (Task 9b's own live-family note:
