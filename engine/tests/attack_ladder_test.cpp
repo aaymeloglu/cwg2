@@ -16,9 +16,10 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-// makeUniformTerrFx()'s class-1 rows (Attack `infantryAttack`, default 0) plus class-7 rows (both formations) with Attack 4 and
-// Morale 0: the ranged MP rung reads a resolved Attack cost, and a class-7 attack number is
-// exactly stat9 * 4 * 0.2 * 0.02 = stat9 * 0.016 (no leader, flat map, Morale 0).
+// makeUniformTerrFx()'s class-1 rows (Attack `infantryAttack`, default 0) plus class-7 rows
+// (both formations) with Attack 4 and Morale 0: the ranged MP rung reads a resolved Attack
+// cost, and a class-7 attack number is exactly stat9 * 4 * 0.2 * 0.02 = stat9 * 0.016 (no
+// leader, flat map, Morale 0).
 TerrFxTable ladderTerrFx(int infantryAttack = 0) {
     const std::string a = std::to_string(infantryAttack);
     const std::string tsv =
@@ -486,19 +487,30 @@ TEST_CASE("004651c0 per difficulty: strict at 24, at t and at u8", "[stage15][me
 }
 
 TEST_CASE("The melee ladder reads the difficulty and the leader block (rung 4 alone)", "[stage15][melee]") {
-    auto f = infantryVsInfantry();
-    BattleUnit& u = f.state.units[0];
-    u.stat7 = u.stat8 = u.stat9 = 50;
-    u.men = 1000;
-    // Rung 5 passes on strength: lround(0.390625 * 1000) = 391 > 4 * 86, so a refusal here is rung 4.
-    CHECK(f.eligible(203, {.difficulty = 0}).ok);
-    requireRefusal(f.eligible(203, {.difficulty = 1}), AttackRefusal::kNotWorthy);  // 160 - 150 = 10 < 0 fails
-    LeaderState leader;
-    leader.u8 = 11;
-    f.state.leaders.push_back(leader);
-    f.state.units[0].leaderIdx = 0;
-    CHECK(f.eligible(203, {.difficulty = 1}).ok);  // 10 < 11
-    {
+    SECTION("leader u8") {
+        auto f = infantryVsInfantry();
+        BattleUnit& u = f.state.units[0];
+        u.stat7 = u.stat8 = u.stat9 = 50;
+        u.men = 1000;
+        // Rung 5 passes on strength: lround(0.390625 * 1000) = 391 > 4 * 86, so a refusal here is rung 4.
+        CHECK(f.eligible(203, {.difficulty = 0}).ok);
+        requireRefusal(f.eligible(203, {.difficulty = 1}), AttackRefusal::kNotWorthy);  // 160 - 150 = 10 < 0 fails
+        LeaderState leader;
+        leader.u8 = 11;
+        f.state.leaders.push_back(leader);
+        f.state.units[0].leaderIdx = 0;
+        CHECK(f.eligible(203, {.difficulty = 1}).ok);  // 10 < 11
+        f.state.leaders[0].u8 = 10;                    // 10 < 10 fails again
+        const BattleState before = f.state;
+        FixedRng rng(0);
+        AttackOptions opts;
+        opts.eligibility.difficulty = 1;
+        const AttackResult r = resolveAttack(f.state, 0, 203, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
+                                             rng, nullptr, opts);
+        CHECK(r.refusal == AttackRefusal::kNotWorthy);  // AttackOptions::eligibility.difficulty reaches the preflight
+        CHECK(f.state == before);
+    }
+    SECTION("no leader: u8 clamps to 1") {
         // 0044aed0 clamps u8 to [1, 99]: without a leader Intermediate reads u8 = 1, so
         // 160 - sum < 1 needs a sum of 160 (54/53/53); 159 (53/53/53) fails.
         auto g = infantryVsInfantry();
@@ -510,15 +522,6 @@ TEST_CASE("The melee ladder reads the difficulty and the leader block (rung 4 al
         v.stat7 = 54;
         CHECK(g.eligible(203, {.difficulty = 1}).ok);  // 160 - 160 = 0 < 1
     }
-    f.state.leaders[0].u8 = 10;                    // 10 < 10 fails again
-    const BattleState before = f.state;
-    FixedRng rng(0);
-    AttackOptions opts;
-    opts.eligibility.difficulty = 1;
-    const AttackResult r = resolveAttack(f.state, 0, 203, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map, rng,
-                                         nullptr, opts);
-    CHECK(r.refusal == AttackRefusal::kNotWorthy);  // AttackOptions::eligibility.difficulty reaches the preflight
-    CHECK(f.state == before);
 }
 
 TEST_CASE("resolveAttack's preflight reads every AttackOptions::eligibility field", "[stage15][melee]") {
@@ -666,29 +669,4 @@ TEST_CASE("Flank probe: a friend-free approach that cannot afford the entry into
         CHECK(planned.plan->fromHexId == 808);
         CHECK(planned.plan->flankWarning == (mp == 5));
     }
-}
-
-TEST_CASE("retreatHexAdmits ports 004dca30 flag 1 (Part B's helper, introduced by T5)", "[stage15][melee]") {
-    auto f = infantryVsInfantry(909);  // attacker 202; the foe parked far away
-    const auto admits = [&](int hex) {
-        return retreatHexAdmits(f.state, 0, hex, f.types, f.map, f.tiles, f.terrFx, f.trans);
-    };
-    CHECK(admits(203));                         // empty, class-1 Flee 3
-    hexRef(f.map, 203).u2 = 0;
-    CHECK_FALSE(admits(203));                   // empty, unresolved terrain (00415680 refuses)
-    hexRef(f.map, 202).u2 = 0;
-    CHECK(admits(202));                         // 4dcae8..4dcaf4: the mover's own hex, terrain never read
-    BattleUnit other = f.state.units[0];
-    other.hexId = 302; other.side = 1;
-    f.state.addUnit(other);
-    CHECK_FALSE(admits(302));                   // 4dcb05: lone enemy
-    other.hexId = 201; other.side = 0;
-    f.state.addUnit(other);
-    CHECK_FALSE(admits(201));                   // same Stack (1, 1)
-    other.hexId = 102; other.unitTypeIdx = 1;   // artillery, Stack 2
-    f.state.addUnit(other);
-    CHECK(admits(102));                         // compatible friend on Flee-3 ground
-    other.hexId = 102; other.unitTypeIdx = 0;
-    f.state.addUnit(other);
-    CHECK_FALSE(admits(102));                   // 4dcaa5: occupancy 2
 }

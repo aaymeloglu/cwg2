@@ -691,6 +691,12 @@ TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged and logs n
 namespace {
 // The charger (9002, MP 15) at 505, two hexes from the Union target at 507; 506 is the
 // straight approach. `elev505` / `elev506` set those hexes' elevGrid (507 stays 0).
+// Built by hand (not makeChargeableAttackModel(), which only positions its own fixed
+// 505/506 pair) so the target's hex is fixed at the ROSTER level, before
+// buildBattleState: BattleState::unitsByHex_ is a cache built once at construction
+// (addUnit/moveUnit's own citation), so writing an already-built BattleUnit::hexId
+// directly would leave the occupancy index stale and the click would resolve as an
+// empty-hex MOVE instead of an ATTACK.
 BattleModel makeApproachChargeModel(int elev505, int elev506, int stat7) {
     ScenarioSet set = makeBareMap();
     OrgRecord confedOrg;
@@ -772,14 +778,7 @@ TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into pla
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     // The charger starts TWO hexes from the target (505 -> 507, straight
     // down column 5) so it must move-and-attack through the intervening
-    // approach hex (506, adjacent to 507) to reach melee range at all. Built
-    // by hand (not makeChargeableAttackModel(), which only positions its own
-    // fixed 505/506 pair) so the target's hex is fixed at the ROSTER level,
-    // before buildBattleState -- BattleState::unitsByHex_ is a cache built
-    // once at construction (addUnit/moveUnit's own citation), so mutating an
-    // already-built BattleUnit::hexId directly (as an earlier draft of this
-    // test did) leaves the occupancy index stale and the click resolves as
-    // an empty-hex MOVE instead of an ATTACK.
+    // approach hex (506, adjacent to 507) to reach melee range at all.
     // See makeApproachChargeModel's construction notes on the elevation trap: the correct
     // fromHexId (506) has elev 0, the wrong one (505) elev 8 -> readiness 0.32 < 1.1.
     BattleModel m = makeApproachChargeModel(/*elev505=*/-8, /*elev506=*/0, /*stat7=*/100);

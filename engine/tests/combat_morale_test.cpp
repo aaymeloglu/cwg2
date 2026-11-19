@@ -338,33 +338,14 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});
 }
 
-TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the first empty one in "
-          "compass order (bug 11 fix, mutation-sensitive)") {
-    // The prior port returned the first empty passable neighbour in a FIXED
-    // hexNeighbors order (only the single facing direction skipped), with no
-    // away-preference -- so a diagonal attacker could send the defender to a
-    // CLOSER hex. Here the attacker sits directly E of the defender:
-    //   defender @ (2,2)=202 (even col); attacker @ (3,2)=302, hexNeighbors'
-    //   own index 1 (rules/movement.cpp's even-column branch: (col,row-1)
-    //   idx0=201, (col+1,row) idx1=302, (col+1,row+1) idx2=303, (col,row+1)
-    //   idx3=203, (col-1,row+1) idx4=103, (col-1,row) idx5=102 -- corrected
-    //   parity, Stage 7 Task 9).
-    // hexDistance from each non-facing neighbour to the attacker (302), under
-    // the TRUE axial/cube metric (Wave 5 Task D fix -- RE-DERIVED, the old
-    // "diamond" formula this test originally baked its 103 expectation
-    // against under-counted 203 by one hex, see hexDistance's own citation):
-    //   201->1, 303->1, 203->2, 103->2, 102->2. 203, 103, AND 102 now tie for
-    // farthest (a three-way tie, not the old two-way 103/102 tie);
-    // hexNeighbors' own index order (stable-sort tiebreak, ties keep their
-    // ORIGINAL relative order) puts 203 (idx3) before 103 (idx4) and 102
-    // (idx5), so the AWAY-ordered code returns 203. The OLD fixed-order code
-    // (skip only the facing idx1, then first-empty in raw index order) would
-    // instead return idx0=201 -- distance 1, NOT farther than the defender's
-    // own start. Mutation guard: revert the away-sort and this returns 201
-    // instead of 203.
+TEST_CASE("findRetreatHex: an adjacent attacker E of an even-column defender sends it straight back SW "
+          "(0048a490 first probe d+3, Stage 15 #38)") {
+    // defender @ (2,2)=202; attacker @ (3,2)=302 = hexNeighbors index 1, so d = 1 and
+    // the probes are 103 (d+3), 203 (d+2), 102 (d+4), 303 (d+1), 201 (d+5); direction
+    // d (302) is never probed. 5x5, so 103 and 203 are inside 00475620's area (row <= 3).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 4);
+    const ScenarioMap map = makeUniformMap(5, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -378,30 +359,21 @@ TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the 
     const std::optional<int> hex =
         findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, unitTypes, map, tileInfo, terrFx, transFx);
     REQUIRE(hex.has_value());
-    CHECK(*hex == 203);  // the away hex (dist 2), NOT the fixed-order-first idx0=201 (dist 1)
+    CHECK(*hex == 103);
 }
 
 TEST_CASE("findRetreatHex: an escape hex holding ONE Stack-compatible friendly (infantry retreating "
           "onto an artillery occupant) is a legal retreat destination, not a hard block (issue #9 fix, "
           "mutation-sensitive) [RE 0048a490 + 004dca30]") {
-    // Mover (infantry, Stack=1) at (1,1)=101; awayFromHex=(1,0)=100 (the
-    // attacker's direction, the facing dir, skipped). hexNeighbors(1,1)
-    // (odd column) gives the other five directions as 200, 201, 102, 1, 0.
-    // Four are enemy-side hard blocks (200, 201, 1, 0); the fifth (102)
-    // holds a FRIENDLY artillery occupant (Stack=2, mover's Stack=1 --
-    // different, so stackPairAllowed admits it). Before this fix,
-    // findRetreatHex is empty-hex-only (combat.h/combat.cpp's own KNOWN
-    // DISCREPANCY note), so 102 only qualifies for the one-ring-deeper
-    // fallback queue -- and that next ring is fully sealed too: 102's own
-    // neighbours are 101/201/1 (already visited from ring 0), 103 (off this
-    // 3x3 map), and 202/2 (additional enemy blocks below). So the OLD code
-    // returns nullopt (trapped -> destroyed by resolveRetreatOrDestroy). The
-    // FIX admits 102 directly at ring 0, same priority as an empty hex --
-    // `0048a490`'s own `FUN_004dca30` gate makes no empty-vs-occupied
-    // distinction (combat.md's Stage 8 Task 4 note).
+    // Mover (infantry, Stack=1) at (1,1)=101; awayFromHex=(1,0)=100 (N, d = 0).
+    // hexNeighbors(1,1) (odd column): probes S 102, SE 201, SW 1, NE 200, NW 0.
+    // 200, 201, 1 and 0 are enemy-held; 102 holds a FRIENDLY artillery occupant
+    // (Stack=2, mover's Stack=1 -- different, so stackPairAllowed admits it) and is
+    // probed first, so 004dca30 admits it directly. 4x4, so 102 (row 2) is inside
+    // 00475620's area (row <= H-2).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    const ScenarioMap map = makeUniformMap(4, 4);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -430,15 +402,14 @@ TEST_CASE("findRetreatHex: negative twin -- a same-Stack friendly occupant (infa
           "still traps, only a Stack-compatible occupant is admitted (issue #9 negative guard) "
           "[RE 0048a490 + 004dca30]") {
     // Identical geometry/blockers to the positive test above, but hex 102
-    // holds a friendly INFANTRY unit (Stack=1, same as the mover) instead of
-    // artillery. stackPairAllowed(1,1) is false (same Stack never mixes),
-    // so 102 does NOT qualify for direct admission even under the fix; it
-    // only queues as 0048a490's own occupancy==1-same-side fallback ring
-    // root, and that next ring is fully sealed by the same blockers -- so
-    // findRetreatHex still returns nullopt (trapped -> destroyed).
+    // holds a friendly INFANTRY unit (Stack=1, same as the mover).
+    // stackPairAllowed(1,1) is false, so 102 is not admitted; it is 0048a490's
+    // occupancy==1-same-side fallback root. Root 102 (away 101, d = 0) probes
+    // S 103 (row 3, outside 00475620's area on 4x4: skipped), then 202, 2, 201, 1,
+    // all enemy-held -- so findRetreatHex returns nullopt (trapped -> destroyed).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    const ScenarioMap map = makeUniformMap(4, 4);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -462,25 +433,17 @@ TEST_CASE("findRetreatHex: negative twin -- a same-Stack friendly occupant (infa
     CHECK_FALSE(hex.has_value());
 }
 
-TEST_CASE("findRetreatHex: a Stack-compatible occupied hex is not deprioritized behind an empty hex at "
-          "the same away-distance -- 0048a490's admission gate treats them identically, direction order "
-          "is the only tie-break (issue #9 ordering pin) [RE 0048a490 + 004dca30]") {
-    // Same base geometry as the "retreats to a hex FARTHER..." test above:
-    // defender @ 202 (even col), awayFromHex=302. Away-distances: 201->1,
-    // 303->1, 203->2, 103->2, 102->2 -- a three-way tie for farthest, tie-
-    // broken by hexNeighbors' own fixed index order: 203 (idx3) before 103
-    // (idx4) before 102 (idx5). Hard-block 203 (enemy side) to remove the
-    // otherwise-winning tied hex; put a Stack-compatible friendly artillery
-    // at 103 (checked SECOND in tie order) and leave 102 (checked THIRD)
-    // empty. 0048a490's own admission gate (`FUN_004dca30`) makes no empty-
-    // vs-occupied distinction (combat.md's Stage 8 Task 4 note) -- so 103
-    // wins here purely because it is reached first in the tie order, NOT
-    // because 102 is skipped for being empty. If the port instead preferred
-    // empty hexes ahead of stack-compatible ones, 102 would win; it does
-    // not.
+TEST_CASE("findRetreatHex: a Stack-compatible friendly hex is admitted at the same priority as an empty "
+          "hex -- 0048a490's gate 004dca30 makes no empty-first distinction (issue #9 ordering pin) "
+          "[RE 0048a490 + 004dca30]") {
+    // defender @ 202 (even col), attacker @ 302 (d = 1): probes 103, 203, 102, ...
+    // 103 holds a Stack-compatible friendly artillery and is probed first, so it
+    // wins although 102 is empty and open; 203 is enemy-held for good measure.
+    // If the port preferred empty hexes, 102 would win. 5x5, so 103 (row 3) is
+    // inside 00475620's area.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 4);
+    const ScenarioMap map = makeUniformMap(5, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -953,7 +916,7 @@ TEST_CASE("attemptRally [INV]: the self-as-opponent call (combat.h's own disclos
     CHECK(onHill == Catch::Approx(onFlat));
 }
 
-TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a legal-hex kRout, and "
+TEST_CASE("resolveMoraleOutcome: BattleUnit::outcomeCode is stamped 2 before the search on a kRout, and "
           "NEVER on a plain kRetreat [RE issue #13 A1 pin: 0048aba0:298-303/0048c510:303,613,663/"
           "0048dee0:171/0048e740:363,393 -- every do_the_combat wrapper gates the roster +0xac write on "
           "outcome==2 (kRout) specifically, with an explicit no-write else arm for outcome==1 (kRetreat)]") {

@@ -117,7 +117,7 @@ OrderResult meleeLadder(const BattleState& state, int attackerIdx, int fromHexId
     if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
     // 8: supply - DAT_004f4924 - 1 < 0 (49149d..4914b2), code 6: rung 7 again for an ordinary
     // attack, supply <= 1 for an armed Charge. The port's only copy of this rule.
-    // PORT BOUND (DRAFTING DECISION 9): the shell plans an armed paid Charge with this rung
+    // PORT BOUND (ledger WATCH): the shell plans an armed paid Charge with this rung
     // BEFORE asking the 0x70 confirm, so supply 1 shows string 44 alone; the original asks
     // 0x70 inside rung 6 and shows string 44 after a Yes.
     if (attacker.supply - (chargeStillArmed ? 1 : 0) - 1 < 0) return attackRefusal(AttackRefusal::kChargeNoSupply);

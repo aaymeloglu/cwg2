@@ -4,8 +4,6 @@
 #include <tuple>
 #include <utility>
 
-#include "rules/indirect_fire.h"  // originalHexOnMap -- 004dca30's 00475620 entry test
-
 namespace cwg2 {
 
 namespace {
@@ -24,7 +22,9 @@ namespace {
 // (a) the entry step is priced with the port's rung-3 budget (Form when a reform is due,
 //     then Attack), not 00415420's "Attack, else Form + Attack(1)"; a non-positive cost,
 //     which 0045e900 refuses (99999) on both probes, is free here as on the relaxed side;
-//     the flood's MP collapses a remainder of 1 to 0, 0045e520's does not;
+//     the flood's MP collapses a remainder of 1 to 0, 0045e520's does not; and when the
+//     unit's outcome code is 2 (routed) 0045e900 prices the step with the hex's +0x1c
+//     value instead of +0x10 (45eaa3);
 // (b) the flank probe's origin is the port's own approach (Stage 13), not the relaxed
 //     path's path[n-2], so fromHexId and the d+1 / d+5 flank hexes can differ;
 // (c) an approach-dependent rung (3, 5 or 6) can fail at the original's strict path end
@@ -40,40 +40,6 @@ bool strictApproachExists(const BattleState& state, int attackerIdx, int targetH
             meleeAttackBudgetFits(attacker, hexId, mpLeft, targetHexId, unitTypes, weapons, map, tileInfo, terrFx,
                                   transFx))
             return true;
-    }
-    return false;
-}
-
-// 004dca30 flag 1 as the flank probe calls it: the 00475620 on-map test at its entry
-// (4dca49) -- which retreatHexAdmits leaves to its callers -- then
-// retreatHexAdmits.
-bool flankHexAdmits(const BattleState& state, int attackerIdx, int col, int row, const SpreadTable& unitTypes,
-                    const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                    const TransFxTable& transFx) {
-    return originalHexOnMap(map, col, row) &&
-           retreatHexAdmits(state, attackerIdx, col * 100 + row, unitTypes, map, tileInfo, terrFx, transFx);
-}
-
-// 00491260 rung 9 (4914b7..4914e7, combat.md Q4, B): 0048ab80(unit, DAT_004f9ed4, target, 1),
-// 0048a490 mode 1 from the attack-from hex toward the target: the target itself (48a5cf),
-// then the origin's neighbours d+1 (48a5ed, +0x38) and d+5 (48a636, +0x50); the first that
-// admits is a safe fallback. An enemy-held target never admits and its same-side recursion
-// (48a67f) never applies, so none admitting is -1. 004748a0(r, target) holds for any found
-// r (both flank hexes border the target).
-bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexId, int targetHexId,
-                         const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
-                         const TerrFxTable& terrFx, const TransFxTable& transFx) {
-    if (flankHexAdmits(state, attackerIdx, targetHexId / 100, targetHexId % 100, unitTypes, map, tileInfo, terrFx,
-                       transFx))
-        return true;
-    // 00434230 is exact for an adjacent target; a melee attack-from hex always is one
-    // (the original asserts path[n-1] == target, 4913c6).
-    const std::optional<int> d = directionToward(fromHexId, targetHexId);
-    if (!d) return true;
-    const auto neighbours = hexNeighbors(fromHexId / 100, fromHexId % 100);
-    for (int step : {1, 5}) {
-        const auto [c, r] = neighbours[size_t((*d + step) % 6)];
-        if (flankHexAdmits(state, attackerIdx, c, r, unitTypes, map, tileInfo, terrFx, transFx)) return true;
     }
     return false;
 }

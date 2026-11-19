@@ -1,17 +1,108 @@
 #include "rules/combat.h"
 
-#include <algorithm>
 #include <array>
 #include <optional>
 #include <vector>
 
+#include "rules/indirect_fire.h"      // originalHexOnMap (00475620)
+#include "rules/los.h"                // buildLosLine (004337d0)
 #include "rules/movement.h"
 #include "rules/movement_internal.h"  // detail::hexColRow
 
-// The retreat resolver family: retreatHexAdmits (004dca30), findRetreatHex
-// (0048a490), resolveRetreatOrDestroy (00498be0) and resolveMoraleOutcome (the
-// wrappers' slot-outcome orchestration). Declarations are in combat.h.
+// The retreat resolver family (Stage 15 Lane B): 004dca30, 0048a490 (mode 0, and
+// mode 1 as the melee ladder's flank probe), 00434230, 00498be0 and the wrappers'
+// rout collapse. Declarations are in combat.h. Facts: re/notes/combat.md "Stage 15
+// T1 pins" Q4, Q5, Q6, Q8, Q13.
 namespace cwg2 {
+namespace {
+
+// 0048ab80 pushes 10; 0048a490 returns -1 on entry with budget < 0 (48a53f).
+constexpr int kRetreatSearchBudget = 10;
+// Mode-0 probe rows in probe order (48a727, 48a7f8, 48a8bc, 48a98c, 48aa55): body
+// esp+0x20 (d+3), +0x68 (d+2), +0x80 (d+4), +0x38 (d+1), +0x50 (d+5). d itself is
+// never probed.
+constexpr std::array<int, 5> kMode0ProbeOffsets{3, 2, 4, 1, 5};
+// Mode-1 flank rows (48a5ed +0x38, 48a636 +0x50).
+constexpr std::array<int, 2> kMode1FlankOffsets{1, 5};
+
+struct RetreatTables {
+    const SpreadTable& unitTypes;
+    const ScenarioMap& map;
+    const TileInfoTable& tileInfo;
+    const TerrFxTable& terrFx;
+    const TransFxTable& transFx;
+};
+
+// 004dca30 flag 1 in full: its 00475620 on-map entry test (4dca49), then
+// retreatHexAdmits. Every 0048a490 probe, in both modes, goes through here
+// (coordinator ruling C5).
+bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int col, int row, const RetreatTables& t) {
+    return originalHexOnMap(t.map, col, row) &&
+           retreatHexAdmits(state, unitIdx, col * 100 + row, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx);
+}
+
+// 00434230(origin, away), Q5: the 004747e0 direction of the first 004337d0 line
+// entry, in builder order and including skipped entries, that neighbours the
+// origin. An adjacent away hex is its own entry 1, so its hex direction is
+// returned directly (DRAFTING DECISION 6: no 00475620 bound on that branch).
+int retreatFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
+    if (const std::optional<int> adjacent = directionToward(originHex, awayHex)) return *adjacent;
+    if (originHex == awayHex) return 0;  // count == 0: returns 0 after the drllos.c 0x207 assert
+    const auto [col, row] = detail::hexColRow(originHex);
+    const auto neighbours = hexNeighbors(col, row);
+    for (const LosLineEntry& e : buildLosLine(originHex, awayHex, map.info.xsize)) {
+        const int id = e.col * 100 + e.row;  // 00475510
+        for (int d = 0; d < 6; ++d) {
+            const auto [nc, nr] = neighbours[size_t(d)];
+            if (originalHexOnMap(map, nc, nr) && nc * 100 + nr == id) return d;  // 004747e0
+        }
+    }
+    // Port bound (WATCH S15-B2): no entry neighbours the origin. The original
+    // asserts and leaves d = 6, which indexes past 0048a490's row tables; never
+    // observed in Q5's sweeps (212,800 interior and 113,120 all-on-map pairs).
+    // Treated like the count == 0 return.
+    return 0;
+}
+
+// 0048a490 mode 0. `excludedHex` is g_ComboAttackerHex (0x519e74), global to the
+// whole recursion; below the root "away" is the parent origin (48ab24..48ab60).
+// No visited set, no scoring: the first admitted hex in depth-first probe order
+// wins, and a loop back to a hex whose lone occupant is the unit returns it.
+std::optional<int> searchMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
+                               int excludedHex, int budget, const RetreatTables& t) {
+    if (budget < 0) return std::nullopt;
+    const int d = retreatFacingDirection(originHex, awayHex, t.map);
+    const auto [col, row] = detail::hexColRow(originHex);
+    const auto neighbours = hexNeighbors(col, row);
+    const int side = state.units[size_t(unitIdx)].side;
+    std::vector<int> fallbacks;
+    for (const int k : kMode0ProbeOffsets) {
+        const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
+        if (nc < 0 || nc >= t.map.info.xsize || nr < 0 || nr >= t.map.info.ysize) continue;
+        const int hex = nc * 100 + nr;
+        if (hex == excludedHex) continue;
+        if (admitsOnOriginalMap(state, unitIdx, nc, nr, t)) return hex;
+        // A fallback root holds exactly one same-side unit. No unit stands outside
+        // 00475620's area in the original, so such a hex is never a root (ruling C5).
+        const std::vector<int>& occupants = state.unitsAt(hex);
+        if (occupants.size() == 1 && state.units[size_t(occupants[0])].side == side &&
+            originalHexOnMap(t.map, nc, nr))
+            fallbacks.push_back(hex);
+    }
+    for (const int root : fallbacks)
+        if (const std::optional<int> found = searchMode0(state, unitIdx, root, originHex, excludedHex, budget - 1, t))
+            return found;
+    return std::nullopt;
+}
+
+// Every wrapper's rout store (Q6): formation <- 0, then (the two history calls,
+// unported) the outcome code <- 2, before 00498be0 / 00498990.
+void collapseRoutedUnit(BattleUnit& unit) {
+    unit.formation = 0;
+    unit.outcomeCode = 2;
+}
+
+}  // namespace
 
 bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
                       const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -28,83 +119,30 @@ bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const Sp
     return retreatAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId);  // 00415680(..., 1, 0)
 }
 
+bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexId, int targetHexId,
+                         const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
+                         const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    const RetreatTables t{unitTypes, map, tileInfo, terrFx, transFx};
+    const auto [targetCol, targetRow] = detail::hexColRow(targetHexId);
+    if (admitsOnOriginalMap(state, attackerIdx, targetCol, targetRow, t)) return true;  // 48a5cf
+    const auto [col, row] = detail::hexColRow(fromHexId);
+    const auto neighbours = hexNeighbors(col, row);
+    const int d = retreatFacingDirection(fromHexId, targetHexId, map);
+    for (const int k : kMode1FlankOffsets) {
+        const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
+        if (admitsOnOriginalMap(state, attackerIdx, nc, nr, t)) return true;
+    }
+    return false;
+}
+
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
                                   const SpreadTable& unitTypes, const ScenarioMap& map,
                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                   const TransFxTable& transFx) {
-    const BattleUnit& unit = state.units[size_t(unitIdx)];
-    const auto [col, row] = detail::hexColRow(unit.hexId);
-    const auto [awayCol, awayRow] = detail::hexColRow(awayFromHex);
-    const int facingDir = hexDirection(col, row, awayCol, awayRow);
-
-    struct QueueItem {
-        int col, row;
-        int ring;
-    };
-    std::vector<QueueItem> frontier{{col, row, 0}};
-    std::vector<int> visited{unit.hexId};
-    constexpr int kMaxRings = 10;
-
-    while (!frontier.empty()) {
-        QueueItem item = frontier.front();
-        frontier.erase(frontier.begin());
-        if (item.ring > kMaxRings) continue;
-
-        const auto neighbors = hexNeighbors(item.col, item.row);
-        // Order the six neighbour directions by AWAY-ness (Stage 6 playtest
-        // bug 11): prefer the neighbour whose hex-distance to the attacker
-        // (`awayFromHex`) is LARGEST, so a retreat never lands closer to the
-        // attacker while a farther legal hex is open. The prior port returned
-        // the first empty hex in a FIXED compass order with no away-preference,
-        // so ~a third of retreats moved TOWARD the attacker. Ties keep
-        // hexNeighbors' own fixed order for determinism; the direction facing
-        // the attacker is still skipped on ring 0 (the original's behaviour),
-        // and the flood-fill's deeper rings handle a fully-sealed ring 0.
-        std::array<int, 6> awayDist{};
-        for (int d = 0; d < 6; ++d) {
-            const auto& n = neighbors[size_t(d)];
-            const bool offMap =
-                n.first < 0 || n.first >= map.info.xsize || n.second < 0 || n.second >= map.info.ysize;
-            awayDist[size_t(d)] = offMap ? -1 : hexDistance(n.first * 100 + n.second, awayFromHex);
-        }
-        std::array<int, 6> order = {0, 1, 2, 3, 4, 5};
-        std::stable_sort(order.begin(), order.end(),
-                         [&](int a, int b) { return awayDist[size_t(a)] > awayDist[size_t(b)]; });
-        for (int d : order) {
-            if (item.ring == 0 && d == facingDir) continue;  // skip the direction facing the attacker
-            const auto [ncol, nrow] = neighbors[size_t(d)];
-            if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
-            const int nhex = ncol * 100 + nrow;
-            if (std::find(visited.begin(), visited.end(), nhex) != visited.end()) continue;
-            visited.push_back(nhex);
-
-            const std::vector<int>& occ = state.unitsAt(nhex);
-            // #37: [RE 0048a490 -> 004dca30 -> 00415680(flag 1)] candidate terrain
-            // admission is the Flee rule, never ordinary Move/road/climb cost.
-            const bool passable = retreatAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, nhex);
-            // RESOLVED (issue #9, Stage 8 Task 4; findRetreatHex's own
-            // header citation): `0048a490`'s admission gate (`FUN_004dca30`)
-            // is called uniformly on EVERY candidate hex and makes no
-            // empty-vs-occupied distinction -- an empty hex and a hex
-            // holding exactly one Stack-COMPATIBLE friendly occupant (e.g.
-            // infantry retreating onto an artillery hex) pass the same
-            // check and are admitted at the same priority, ordered only by
-            // the direction/away-distance walk above (combat.md's Stage 8
-            // Task 4 note has the full decomp citation). A same-side hex
-            // that fails this (cap-2 full, or same-Stack incompatible) still
-            // falls through to the ring-deeper fallback below, matching
-            // `0048a490`'s own occupancy==1-same-side fallback shape.
-            if (passable &&
-                (occ.empty() ||
-                 (occ.size() == 1 && state.units[size_t(occ[0])].side == unit.side &&
-                  stackPairAllowed(unitStackOf(unit, unitTypes),
-                                    unitStackOf(state.units[size_t(occ[0])], unitTypes)))))
-                return nhex;
-            if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side && item.ring < kMaxRings)
-                frontier.push_back({ncol, nrow, item.ring + 1});
-        }
-    }
-    return std::nullopt;
+    // 00498be0 498c5c..498c87: 0048ab80(unit, g_ComboDefenderHex, g_ComboAttackerHex, 0).
+    const RetreatTables t{unitTypes, map, tileInfo, terrFx, transFx};
+    return searchMode0(state, unitIdx, state.units[size_t(unitIdx)].hexId, awayFromHex, awayFromHex,
+                       kRetreatSearchBudget, t);
 }
 
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
@@ -117,58 +155,25 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const std::optional<int> hex =
         findRetreatHex(state, unitIdx, attackFromHex, unitTypes, map, tileInfo, terrFx, transFx);
-    const bool trapped = !hex || *hex == unit.hexId;
-
-    if (!trapped && outcome == MoraleOutcome::kRetreat) {
-        unit.attackedFromDir = {};  // "retreating resets facing history"
-        state.moveUnit(unitIdx, *hex);
-        result.retreated = true;
-        result.destinationHexId = *hex;
-        return result;
-    }
-    if (!trapped && outcome == MoraleOutcome::kRout) {
-        // A legal hex exists but the outcome is a full rout: this port's
-        // own reading treats it the same as a retreat (move to the hex) --
-        // CLOSED (issue #13's Stage 8 Task 5 A1 pass, raw disasm of all
-        // four do_the_combat wrappers -- 0048aba0:252,298-303, 0048c510:256,
-        // 303,615,663, 0048dee0:171, 0048e740:363,393): every wrapper moves
-        // a legal-hex kRout exactly like a kRetreat, and additionally stamps
-        // the unit's own outcome code (BattleUnit::outcomeCode, roster
-        // +0xac) to 2 -- ONLY on this kRout branch, never on kRetreat. The
-        // melee-family wrappers (0048aba0/0048c510) carry this write twice
-        // -- once for the DEFENDER (the defender-loop sites this port's
-        // per-defender call below exercises) and once for the ATTACKER's
-        // own second rout check (252/256, exercised by the kRangedMutual
-        // attacker-side call further down this file) -- battle_state.h's
-        // own outcomeCode citation has the full corrected enumeration
-        // (Stage 8 Task 5 fix round: the attacker-side sites and the
-        // correct 615 write line, not the 613 if-gate, were missing from
-        // the original pass). That's the field the sprite-cell facing
-        // override (unitgfx.md, map_renderer.cpp) reads to render the
-        // routed/fleeing pose.
-        unit.attackedFromDir = {};
-        unit.outcomeCode = 2;
+    // 498c99..498cad: the unit's own hex (+0x8c), or g_ComboDefenderHex in mode 0,
+    // means trapped. The port's search origin IS the unit's hex, so one test covers
+    // both. A rout's formation and outcome code were already written by the caller.
+    if (hex && *hex != unit.hexId) {
+        unit.attackedFromDir = {};  // "retreating resets facing history" (00498be0, D)
         state.moveUnit(unitIdx, *hex);
         result.retreated = true;
         result.destinationHexId = *hex;
         return result;
     }
 
-    // Trapped: destroy in place. The destroyed-vs-surrendered presentation
-    // selector is RESOLVED (00498be0's adjacency test 004748a0; ported in
-    // battle_screen.cpp's trapped-notice block, which keys off this result's
-    // `destroyed` flag). This rules layer tallies both into
-    // state.losses.eliminated (the live replacement for the whole dead
-    // surrender/desertion family per Task 9b's own confirmation).
+    // Trapped (Q8): removed (004974c0), +0xac 5 (498e1f; slot outcome 5 at 498e3b
+    // keeps 00497760 from running). The presenter picks string 31 (adjacent) or 33
+    // from the start hexes (battle_screen.cpp trapped-notice block). Both tallies
+    // stay in losses.eliminated: Q8's 0x7d0f98 / 0x7d0f90 are not the accumulators
+    // state.md maps to the report rows (DRAFTING DECISION 7).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     unit.men = 0;
-    // Corpse-eviction fix (Wave 5 Task C, BattleState::evictUnit's own
-    // citation): the original removes a destroyed unit from the board
-    // entirely (combat.md's combat_DrlResolveRetreatOrDestroy pseudocode) --
-    // this port previously zeroed `men` but left the unit a hex occupant
-    // forever. Reused verbatim for the attacker-side trapped destroy too
-    // (this function's own DRY-reuse citation at its call site in
-    // resolveAttack's kRangedMutual attacker-morale block).
+    unit.outcomeCode = 5;
     state.evictUnit(unitIdx);
     result.destroyed = true;
     return result;
@@ -183,6 +188,10 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                       ? retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx,
                                                     transFx, tileInfo, map, coverRearState)
                                       : rout;
+    // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
+    // 48c121/48dabc have no port pass) and the 0048e740 attacker's 48f450: collapse
+    // before the search, on the found and the trapped branch alike (Q6).
+    if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(unitIdx)]);
     const RetreatResolution retreat =
         resolveRetreatOrDestroy(state, unitIdx, awayFromHex, outcome, unitTypes, map, tileInfo, terrFx, transFx);
 
@@ -191,10 +200,8 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
     if (retreat.destroyed) {
         out.kind = CombatOutcomeKind::kSurrenderDestroy;
     } else if (retreat.retreated) {
-        // A legal-hex kRout still moves the unit (resolveRetreatOrDestroy's
-        // own reading above) but is a DIFFERENT VIDEO.TXT action than
-        // kRetreat (av.md: action 3 Rout vs action 2 Retreat) -- keep
-        // the distinction the tri-state `outcome` already carries.
+        // A legal-hex kRout moves like kRetreat but is a different VIDEO.TXT action
+        // (av.md: action 3 Rout vs action 2 Retreat).
         out.kind = outcome == MoraleOutcome::kRout ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
         out.retreatHexId = retreat.destinationHexId;
     }

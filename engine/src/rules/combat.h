@@ -1080,82 +1080,60 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
                                   const TerrFxTable& terrFx, const TransFxTable& transFx,
                                   const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
 
-// 004dca30(col, row, unit, 1): may `unitIdx` end a retreat in `hexId` -- or,
-// for the melee ladder's mode != 0 flank probe (T5), stand there? Q13 order:
-// occupancy 2 refuses (4dcaa5); a lone occupant that IS the unit admits before
-// any terrain test (4dcae8..4dcaf4); another lone occupant must share the
-// unit's side (4dcb05) and pass stackPairAllowed; then the Flee rule,
-// retreatAdmits (00415680 flag 1). No bounds or attacker-hex test here: an
-// off-map id holds no units and retreatAdmits refuses it.
+// 004dca30(col, row, unit, 1) after its 00475620 entry test: may `unitIdx` end a
+// retreat in `hexId` -- or, for the melee ladder's mode != 0 flank probe, stand
+// there? Q13 order: occupancy 2 refuses (4dcaa5); a lone occupant that IS the unit
+// admits before any terrain test (4dcae8..4dcaf4); another lone occupant must
+// share the unit's side (4dcb05) and pass stackPairAllowed; then the Flee rule,
+// retreatAdmits (00415680 flag 1). No attacker-hex test here, and every caller
+// applies originalHexOnMap first.
 bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
                       const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                       const TransFxTable& transFx);
 
-// combat_DrlFindRetreatHexSearch (`0048a490`, resolved by combat.md's Task
-// 9b follow-up pass). Candidate terrain admission goes through retreatAdmits
-// (movement.h: the Flee rule of 00415680, flag 1; #37). A small flood-fill for a legal retreat hex -- the 5
-// hex directions other than the one facing `awayFromHex`, first legal hex
-// wins immediately (an EMPTY hex or a Stack-COMPATIBLE friendly-occupied hex
-// -- see the RESOLVED note below, they are admitted at the same priority),
-// a friendly hex that fails that admission (cap-2 full, or same-Stack
-// incompatible) is a fallback root for one more ring's search (up to a
-// 10-ring budget). The search itself is the port's own (kept by Stage 14
-// spec Lane A): `hexNeighbors`' order re-sorted farthest-from-`awayFromHex`
-// first (Stage 6 playtest bug 11), skipping the direction facing it on ring
-// 0. It is not the original's five-direction recursive search (budget 10,
-// fallback only through a hex holding exactly one friendly occupant); that
-// difference is a Stage 14 close-out follow-up issue (combat.md "Stage 14
-// close-out"). nullopt = no legal hex found within budget (trapped).
-//
-// RESOLVED (issue #9, Stage 8 Task 4 -- was "KNOWN DISCREPANCY, NOT FIXED
-// THIS TASK", Stage 7 Wave 5 Task S): that task's own raw-disassembly read
-// of `FUN_0048a490` (re/export/decomp/0048a490_combat_DrlFindRetreatHex
-// Search.c) found the ORIGINAL calling `FUN_004dca30` (movement.h's own
-// stack-pair gate, `re/export/decomp/004dca30_FUN_004dca30.c`) on EVERY
-// candidate hex uniformly, empty or occupied, and returning that hex
-// IMMEDIATELY the moment the gate passes -- i.e. the original CAN retreat a
-// unit directly onto a Stack-COMPATIBLE friendly hex (e.g. infantry
-// retreating onto a hex already holding artillery), not only an empty one;
-// the occupancy==1-same-side check further down in `FUN_0048a490`'s body
-// only fires as a FALLBACK when the gate already refused, queuing that hex
-// as a deeper-ring search root instead. This port's `findRetreatHex` below
-// now admits `occ.size()==1 && side==unit.side &&
-// stackPairAllowed(unitStackOf(mover), unitStackOf(occupant))` at the same
-// priority as an empty hex (combat.md's Stage 8 Task 4 note has the full
-// citation, including confirmation there is no separate empty-first
-// preference -- direction/away-distance order is the only tie-break).
+// combat_DrlFindRetreatHexSearch, 0048a490 mode 0, as 00498be0 calls it (#38;
+// re/notes/combat.md "Stage 15 T1 pins" Q5, Q13): origin = the unit's hex, away
+// = and excluded = `awayFromHex` (g_ComboAttackerHex). d = 00434230(origin,
+// away) (adjacent: the hex direction; otherwise the first buildLosLine entry
+// that neighbours the origin; origin == away: 0). Probes d+3, d+2, d+4, d+1,
+// d+5, never d, skipping off-map hexes and the excluded hex; the first hex that
+// passes 00475620 and retreatHexAdmits wins. Failed probes holding exactly one
+// same-side unit, inside 00475620's area, are fallback roots, searched
+// depth-first in probe order with away = the current origin and budget - 1 (10
+// at the root). No visited set: a loop back to the unit's own hex returns that
+// hex, which resolveRetreatOrDestroy treats as trapped. nullopt = -1.
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
                                   const SpreadTable& unitTypes, const ScenarioMap& map,
                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                   const TransFxTable& transFx);
 
-// combat_DrlResolveRetreatOrDestroy (`00498be0`, RESOLVED in combat.md's
-// Task 9b follow-up pass): consumes routCheck/retreatCheck's own tri-state
-// result. kStandFast is a no-op (should not be called with it; callers only
-// invoke this on a nonzero outcome, matching every live wrapper's own gate).
-// kRetreat: pays a supply cost (combat_DrlUpdateSupplyPools, this port's own
-// simplified flat-cost reading -- the pinned retreat-count-keyed cap isn't
-// individually walked, bounded), clears the unit's `attackedFromDir` log
-// ("retreating resets facing history"), and moves it via findRetreatHex; a
-// "trapped" outcome (no legal hex, or the only candidate is the unit's own
-// current hex) escalates to destruction just like kRout. kRout / trapped:
-// the unit's remaining strength is tallied into `state.losses.eliminated`
-// (combat.md's set-3, the live replacement for the WHOLE dead surrender/
-// desertion CR family per Task 9b's own confirmation) and the unit is
-// removed from the board. The destroyed-vs-surrendered presentation selector
-// is RESOLVED (00498be0's adjacency test 004748a0; battle_screen.cpp's
-// trapped-notice block shows the surrender text from this result's
-// `destroyed` flag plus attacker adjacency). This rules layer tallies both
-// into state.losses.eliminated (Task 9's own dead-pipeline set 3, reused as
-// the LIVE elimination tally per the "one bucket catches both" framing).
+// 00491260 rung 9 (4914b7..4914e7, combat.md Q4, B): 0048ab80(unit,
+// DAT_004f9ed4, target, 1), 0048a490 mode 1 from the attack-from hex toward
+// the target: the target itself (48a5cf), then the origin's neighbours d+1
+// (48a5ed, +0x38) and d+5 (48a636, +0x50), d = 00434230(from, target); each
+// through 00475620 and retreatHexAdmits. The first that admits is a safe
+// fallback. An enemy-held target never admits and its same-side recursion
+// (48a67f) never applies, so none admitting is -1 (false). 004748a0(r, target)
+// holds for any found r (both flank hexes border the target).
+bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexId, int targetHexId,
+                         const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
+                         const TerrFxTable& terrFx, const TransFxTable& transFx);
+
+// combat_DrlResolveRetreatOrDestroy, 00498be0 (Q8). kStandFast is a no-op.
+// Otherwise findRetreatHex; a result that is the unit's own hex, or none,
+// means trapped: the unit's men go to losses.eliminated, it is removed from
+// the board and its outcome code becomes 5 (498e1f). A found hex moves the
+// unit and clears its facing history. The caller has already applied a rout's
+// collapse (resolveMoraleOutcome). The surrender (31) vs desertion (33) text
+// is the presenter's, keyed on start-hex adjacency (004748a0).
 struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;
     // The hex the unit actually moved to, whenever `retreated` is true (a
     // legal hex existed, whether the underlying MoraleOutcome was kRetreat
     // OR kRout-with-a-legal-hex -- resolveRetreatOrDestroy moves the unit
-    // either way, this file's own citation on the kRout branch). -1 when
-    // `retreated` is false (trapped/destroyed, or the unit stood fast).
+    // either way). -1 when `retreated` is false (trapped/destroyed, or the
+    // unit stood fast).
     // Stage 7 Task 9: the video-clip presentation layer needs this hex's own
     // terrain for the Retreat clip (av.md: "0048be0's retreat clip uses...
     // the freshly-computed retreat hex", as opposed to Rout/Surrender/
@@ -1175,11 +1153,10 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
 // unit it's checking morale AGAINST (routCheck/retreatCheck's own
 // `opponentIdx` param), `awayFromHex` the hex a legal retreat flees (the
 // opponent's own hex at the moment of the check -- resolveRetreatOrDestroy's
-// own `attackFromHex` param). kRetreat/kRout mirror the tri-state
-// MoraleOutcome the checks return; a legal-hex kRout still MOVES the unit
-// (resolveRetreatOrDestroy's own reading) but is a DIFFERENT VIDEO.TXT
-// action than kRetreat (av.md: action 3 Rout vs action 2 Retreat) -- kept
-// distinct via the tri-state `outcome` this function computes internally.
+// own `attackFromHex` param). A kRout first collapses the unit (formation 0,
+// outcome code 2) before the search, as every wrapper does (Q6); a legal-hex
+// kRout then moves like kRetreat but is a different VIDEO.TXT action (av.md
+// action 3 vs 2).
 // Safe to call unconditionally (never needs an `outcome != kStandFast`
 // guard at the call site): resolveRetreatOrDestroy's own kStandFast branch
 // is a no-op return, so kind stays kNone and retreatHexId stays -1.

@@ -15,6 +15,7 @@
 // `using namespace cwg2::rules_test;`.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -228,6 +229,29 @@ inline TransFxTable makeUniformTransFx() {
     const std::string tsv =
         kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+// {id, class, formation, Move, Flee}; Attack 1 (read only by resolveAttack's MP
+// cost), Rest 1, every other numeric column 0.
+inline TerrFxTable fleeTerrain(const std::vector<std::array<int, 5>>& rows) {
+    std::string tsv = kTerrFxHeader;
+    for (const auto& r : rows) {
+        std::vector<std::string> cells(29, "0");
+        cells[0] = std::to_string(r[0]);
+        cells[1] = "T";
+        cells[2] = std::to_string(r[1]);
+        cells[3] = std::to_string(r[2]);
+        cells[4] = "T";
+        cells[6] = std::to_string(r[3]);  // Move
+        cells[9] = std::to_string(r[4]);  // Flee
+        cells[8] = "1";                   // Attack (only resolveAttack's MP cost reads it)
+        cells[11] = "1";                  // Rest
+        cells[27] = "T";
+        cells[28] = "T";
+        for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
+        tsv += "\r\n";
+    }
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
 }
 
 // A leader whose own `u7` (the `+0x6c` severity-bias slot the FUN_00466640

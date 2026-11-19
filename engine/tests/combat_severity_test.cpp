@@ -111,7 +111,10 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;
-    const ScenarioMap map = makeUniformMap(3, 3);
+    // 4x4: the defender at hex 1 routs straight back (d+3) to hex 2 (row 2), which
+    // 00475620 admits only when the map has at least 4 rows (row <= H-2); on 3x3 the
+    // faithful search lands beside the attacker at 101 instead.
+    const ScenarioMap map = makeUniformMap(4, 4);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     // LOCAL terrfx (not the shared makeUniformTerrFx(), which is class-1
     // ONLY -- W1-A fix round: widening the SHARED table broke other tests'

@@ -345,7 +345,7 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
 
     // HARDEE1 (the owner's own oracle-dyntrace scenario, re/extracted/
     // dyntrace-oracle-w3/): unit 2021 "Hall's Bde" (999 men, defender, hex
-    // 6959) is the SAME unit the 5-real-attack oracle capture broke on its
+    // 6856) is the SAME unit the 5-real-attack oracle capture broke on its
     // 5th attack. Before this Stage 8 W3 package (the per-attack stat7/8
     // decrement was dead code -- combat.md's own "GAP CLOSED" framing), a
     // direct re-run of this EXACT grind against the pre-W3 tip (commit

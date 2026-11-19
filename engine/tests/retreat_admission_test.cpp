@@ -25,29 +25,6 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-// {id, class, formation, Move, Flee}; Attack 1 (read only by resolveAttack's MP
-// cost), Rest 1, every other numeric column 0.
-TerrFxTable fleeTerrain(const std::vector<std::array<int, 5>>& rows) {
-    std::string tsv = kTerrFxHeader;
-    for (const auto& r : rows) {
-        std::vector<std::string> cells(29, "0");
-        cells[0] = std::to_string(r[0]);
-        cells[1] = "T";
-        cells[2] = std::to_string(r[1]);
-        cells[3] = std::to_string(r[2]);
-        cells[4] = "T";
-        cells[6] = std::to_string(r[3]);  // Move
-        cells[9] = std::to_string(r[4]);  // Flee
-        cells[8] = "1";                   // Attack (only resolveAttack's MP cost reads it)
-        cells[11] = "1";                  // Rest
-        cells[27] = "T";
-        cells[28] = "T";
-        for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
-        tsv += "\r\n";
-    }
-    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
-}
-
 SpreadTable typesWithNaval() {
     SpreadTable t = makeUnitTypes();           // idx 2 = 9003 class 4 (HQ)
     t.rows.push_back({"9011", "5", "11", "0"}); // idx 6 = naval class 11
@@ -79,7 +56,8 @@ TEST_CASE("Deployed HQ on Move0/Flee3 Grass retreats instead of being trapped", 
         BattleState state;
         state.addUnit(unitOf(/*HQ*/ 2, formation, 202, 1));
         state.addUnit(unitOf(/*infantry*/ 0, 1, 302, 0));
-        CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{203});
+        // 202 with the attacker at 302 (d = 1): first probe d+3 = SW 103 (0048a490, Q13).
+        CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{103});
     }
 }
 
@@ -186,7 +164,8 @@ TEST_CASE("Deployed artillery (class 7) on shipped Grass Move0/Flee3 retreats", 
     state.addUnit(unitOf(/*artillery*/ 4, /*deployed*/ 1, 202, 1));
     state.addUnit(unitOf(/*infantry*/ 0, 1, 302, 0));
     REQUIRE(moveCost(state.units[0], types, map, tiles, terrain, trans, 202, 203) == kBlockedMoveCost);
-    CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{203});
+    // 202 with the attacker at 302 (d = 1): first probe d+3 = SW 103 (0048a490, Q13).
+    CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{103});
 }
 
 namespace {
@@ -282,7 +261,7 @@ TEST_CASE("Shipped HQ 2001/550 deployed on open Grass retreats, not surrenders",
         const MoraleOutcomeResult out = resolveMoraleOutcome(state, 0, 1, 302, types, weapons, terrain, trans, tiles, map);
         CHECK(out.retreat.retreated);
         CHECK_FALSE(out.retreat.destroyed);
-        CHECK(out.retreat.destinationHexId == 203);
+        CHECK(out.retreat.destinationHexId == 103);  // d = 1, first probe SW 103
         CHECK(state.units[0].men == 100);
     }
 }
