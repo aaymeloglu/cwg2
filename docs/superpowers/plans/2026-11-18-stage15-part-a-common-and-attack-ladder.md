@@ -2888,3 +2888,43 @@ BRANCH row index, written by `004a11e0`) is corrected in T8a's docs step.
 - **T6 grind prediction.** "Byte-identical" was checked against the baseline
   logs (no routed unit at any half start). Re-check it against the T5-tip
   logs, since T5 is expected to change 2VICKS5.
+
+**Rulings from the T3 reviews (2026-11-19, binding; they override task text).**
+
+- **Drafting decision 2 is reversed.** A refusal whose feedback is a message
+  (strings 40, 41, 42, 44, 39, 187) shows the **modal only**. It does not
+  write the hint strip and plays no sound. The original's `00490330` message
+  arms call `004b55a0`, which opens a dialog and never writes the message
+  bar; the strip is one centred line 257 px wide and strings 40 and 187
+  measure 719 and 809 px. "Behaviour changes" item 4 in Task 3 is read
+  accordingly. T4 and T5 follow the same rule for every code they add.
+- **T4.** Hoist the duplicated "Form Change" unit-type fixture
+  (`ladderUnitTypes()` in `attack_ladder_test.cpp`, `makeUnlimberUnitTypes()`
+  in `combat_dispatch_test.cpp`) into `combat_test_util.h` when extending
+  `attack_ladder_test.cpp`.
+- **T5 — options (pays planned WATCH S15-Q1 instead of recording it).**
+  `AttackOptions` gains an `AttackEligibilityOptions eligibility` member;
+  `finalizeAttack` sets it from `eligibilityOptionsForRules()`;
+  `eligibilityOptionsOf` and the per-field copies are removed. Difficulty and
+  Charge intent are added to `AttackEligibilityOptions` only.
+- **T5 — `canAttackHex` and `checkAttackMpCost`** are hand-written parallel
+  copies with no `src` caller. T5 reorders `canAttackHex`'s melee half in the
+  same commit as the melee ladder. WATCH S15-A2 is sharpened: at T10, if
+  either is still test-only, delete it and move its tests onto
+  `attackEligibilityFrom`.
+- **T5 — refusal funnel.** The cue takes its text from one rules helper (the
+  empty-reason fallback and the non-empty test are each decided once);
+  `kReasonThenNoSir` does not write the strip; `orders.cpp` uses
+  `kPortGateFallbackText` instead of repeating the literal.
+- **T5 — overflowing port-only strip texts.** The port-gate cue must not
+  write a text wider than the strip: either skip `setMapHint` when the text
+  is wider than the message bar or drop the strip write and keep No_sir plus
+  the modal. Add a width assertion to the T5 screen test. Covers the 356 px
+  fallback, the 281 px "attack has changed" text and the 610 px Charge supply
+  text (whose gate T5 moves into the ladder as code 6).
+- **T5 — grind log.** `attack_grind` appends the numeric refusal code to its
+  "REJECTED:" line, since codes 10, 0xb and 0xc now carry no reason text and
+  T5 expects 2VICKS5 to change.
+- **T5 or WATCH — TURNTIME parsing.** `nightForRules()` re-parses TURNTIME on
+  every call (about eight parses per human attack click). If T5 adds builder
+  calls, cache night per half-turn; otherwise record WATCH S15-Q4.
