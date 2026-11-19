@@ -38,9 +38,64 @@ six-tier replacement chain `00462e60` with its apply step and mint (T9, closes
     the corpus facts quoted in T8/T9.
 
 **Line numbers.** Every line number below is at `9d2dd8a` (spec head). T2–T7 land
-first and will shift them, mostly in `combat.cpp`/`combat.h` (T2 alone moves the
-eligibility ladder, ~190 lines, out of `combat.cpp`). Locate each site by the
-function or struct name given beside the number; the number is a hint.
+first and will shift them, mostly in `combat.cpp`/`combat.h`. Locate each site by
+the function or struct name given beside the number; the number is a hint. Known
+shifts: part A's T2 moves the eligibility ladder (−220 lines) out of `combat.cpp`
+into `rules/combat_eligibility.cpp`, all of it above the leader block, so the
+leader block (`leaderHealthBand` … `rollLeaderCasualty`, :1140-1273 at `9d2dd8a`)
+sits near :920-1053 when T9 starts. Part B's T6 moves the retreat family
+(`retreatHexAdmits`, `findRetreatHex`, `resolveRetreatOrDestroy`,
+`resolveMoraleOutcome`) to `rules/retreat.cpp`; it lies below the leader block and
+does not shift it. `leaderInfluenceValue` (:1275-1293) is **not** part of the moved
+block (part A's file map says "~:1140-1293"; the move ends at `rollLeaderCasualty`).
+
+## Consistency with parts A and B (the tree T8 starts from)
+
+T8 is cut after T7. Everything below is what part C relies on from the final
+parts A and B (`2026-11-18-stage15-part-a-common-and-attack-ladder.md`, "Names this
+part introduces" and Tasks 3–5; `2026-11-18-stage15-part-b-retreat.md`, Tasks 6–7).
+
+- **Attack signatures after T5.** `attackEligibilityFrom` and `planAttack` take a
+  **required** `const AttackEligibilityOptions&`
+  (`{bool lineOfFire; bool night; int difficulty; ChargeIntent charge;}`, part A
+  decision 1); `resolveAttack` keeps its shape with `AttackOptions` gaining
+  `night` (T3) and feeding the preflight through `eligibilityOptionsOf` (T3/T5).
+  **Part C's new and rewritten code calls none of the three except one existing
+  call it does not change:** `combat_harness_test.cpp` "harness T7"'s
+  `resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
+  fx.tileInfo, fx.map, rng, nullptr)` (default `AttackOptions{}`: difficulty 0,
+  not night, no Charge), kept exactly as T5's census left it. Every other part C
+  test drives the chain through `rollLeaderCasualty` / `selectAndReplaceLeader`
+  directly, so no part C literal depends on a ladder rung. Calls changed by part C:
+  **none.**
+- **Gate fixtures after T4/T5.** The worthiness rung `00464e50` and the
+  difficulty gate `004651c0` refuse attackers whose stat7/stat8/stat9 are ≤ 24 or
+  whose attack number is too low; part A's shared constant is
+  `kGateReadyStat` (`combat_test_util.h`, T5 Step 4). "Harness T7" is the only part
+  C test that resolves a real attack: its attacker already has
+  `kHealthy7`/`kHealthy8` (and whatever T5's census raised to `kGateReadyStat`);
+  T9b changes only the defender's org fixture and the leader assertions, never the
+  attacker's stats, and its assertions (`leaderIdx == 1`, `commanderIdx`, pool
+  slot) do not depend on casualty magnitudes. If T5's census did not raise that
+  attacker and the attack is refused, T9b sets the attacker's `stat9 =
+  kGateReadyStat` (and `stat7`/`stat8` only if ≤ 24) with the T5 comment, never a
+  per-test literal.
+- **`004651c0` reads the attacker's leader u7/u8** (via `leaderInfluenceValue`
+  `kSeverityBias`/`kBreakpoint`) only at Intermediate/Advanced difficulty. T8 does
+  not change u6/u7/u8 and health is not a gate input, so T8c's health default (99)
+  and T8b's new leader fields do not interact with the gate. T9b does: a minted
+  leader now carries u7 = u8 = 50 (was copied from the outgoing leader), so under
+  difficulty 1/2 a unit led by a minted leader faces `160 − sum < 50` /
+  `170 − sum < 50` and the Advanced threshold with u7 = 50. The harness attacker has
+  no leader (`leaderInfluenceValue` returns 0.0) and runs at difficulty 0; the
+  grinds run at difficulty 0 (`attack_grind.cpp` sets `difficulty = 0`; the AI
+  grinds use default prefs, Beginner), so no expected test or grind delta comes
+  from this. T9b's grind attribution names it if a delta appears.
+- **Part B removed `AttackResult::attackerTrappedDestroyed`** (T7 2.3); part C
+  never reads it. The leader-replacement presentation part C cites
+  (`presentAttackResult`, strings 14/15) is unchanged by T3/T7.
+- **Retreat code lives in `rules/retreat.cpp`** (declarations stay in `combat.h`);
+  `retreat_search_test.cpp` holds Lane B's tests. Part C does not touch either.
 
 ## Facts this part adds to the T1 pins (drafting evidence, bytes-verified)
 
@@ -527,8 +582,8 @@ BranchTable loadBranchTable(const std::filesystem::path& path) {
   (`+0x48` is the resolved BRANCH row index written by `004a11e0`, `4a1210`)".
 
 - [ ] **Step 5: Green and gates.** Run `[stage15][branch-rank]`, the `[corpus]`
-  filter and the shared gates. Expected: previous integrated tip count + 9 test
-  cases, serial and parallel, zero skips. The seven grinds are **byte-identical**
+  filter and the shared gates. Expected: previous integrated tip (T7) count + 9
+  test cases — **1416** if T7 ends at 1407 — serial and parallel, zero skips. The seven grinds are **byte-identical**
   to the previous tip (no consumer yet).
 
 - [ ] **Step 6: Mutations** (full suite each, per part A):
@@ -1356,7 +1411,7 @@ void seedPreStage15LeaderChain(BattleState& state, const BattleState& authored, 
 
 - [ ] **Step 7: Green.** Run `[stage15][leader-data]`, `[stage15][save]`, the
   `[corpus]` filter and the shared gates. Expected: T8a tip count + 7 test cases
-  (4 in `battle_state_test.cpp`, 3 in `save_file_test.cpp`); every pre-existing
+  (**1423** from 1416; 4 in `battle_state_test.cpp`, 3 in `save_file_test.cpp`); every pre-existing
   test still passes with no assertion edits other than the fixture writers and the
   save-fixture extension above. The seven grinds are **byte-identical** to the T8a
   tip: no rule reads a new field yet.
@@ -1475,7 +1530,7 @@ TEST_CASE("corpus: every leader's starting health is its .LDR field 10 (HARDEE1,
   its literal updated with that explanation; never weaken an assertion. Record the
   explanation per failure in the evidence index.
 
-- [ ] **Step 5: Green and gates.** Full gates; expected count T8b tip + 2.
+- [ ] **Step 5: Green and gates.** Full gates; expected count T8b tip + 2 (**1425**).
 
 - [ ] **Step 6: Mutations.** health copied as 100 again (`s.health = 100`) → both
   new tests; side derived again (restore the two stamp writes, drop `s.side = l.side`)
@@ -1537,7 +1592,8 @@ integrated tip. Three commits: **T9a** behaviour-neutral move (ledger S11-4),
   (`presentAttackResult`, `battle_screen.cpp:981-996`, strings 14/15), not at the
   point `00462cf0` runs mid-resolution, so the port keeps the AI's answer for both
   seats, as Stage 11 did. The `+0x90` write is ported (tier 5 reads it); `+0x94`
-  has no reader in the chain and is not modelled (DRAFTING DECISION 6).
+  has no reader in the chain and is not modelled (DRAFTING DECISION 6). T10 drafts
+  the follow-up issue for the prompt (coordinator ruling).
 - `00462e60(orgArg, unit)`: org = the unit's `+0x08` org when `0 <= unit <
   g_NumUnits`, else `orgArg` (`462e67..462e86`). Tiers in order, first hit wins:
   1 `004636b0` → `004637e0` → `00463600`; 2 `004634e0` → refill
@@ -1630,7 +1686,7 @@ namespace cwg2 {
   compiles unchanged. Add `src/rules/leader_replacement.cpp` to
   `add_library(cwg2_rules …)` (`engine/CMakeLists.txt:38`).
 
-- [ ] **Step 3: Gates.** Full gates; the test count is **unchanged** and every
+- [ ] **Step 3: Gates.** Full gates; the test count is **unchanged** (**1425**) and every
   grind is **byte-identical** to the T8 tip. `git diff -M --stat` shows the moved
   lines; `wc -l engine/src/rules/combat.cpp` falls by the 134 moved lines (record
   before/after for S11-4).
@@ -2102,7 +2158,10 @@ TEST_CASE("a minted leader's u7 = 50 caps rest/dig-in at 70 [INV] [RE 00462f90 4
   `REQUIRE(st.units[1].leaderPoolIdx.size() == 2)` (:423) with
   `REQUIRE(st.units[1].orgIdx == 0)`; replace :438-439 with
   `CHECK(st.orgs[0].commanderIdx == 1);` and `CHECK(st.orgs[0].poolIdx[0] == -1);`.
-  `st.units[1].leaderIdx == 1` (:437) stays.
+  `st.units[1].leaderIdx == 1` (:437) stays. The `resolveAttack` call and the
+  attacker's stats stay exactly as T5's census left them (see "Consistency with
+  parts A and B"); if the attack is refused (`REQUIRE(r.ok)` fails), raise only the
+  attacker through `kGateReadyStat`.
 
 - [ ] **Step 2: Red.** The new file does not compile against the T9a signature
   (`selectAndReplaceLeader(BattleState&, int)`). Change only the declaration and
@@ -2396,7 +2455,7 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
   HUD keeps drawing nothing for a leader past the `.LDR` rows).
 
 - [ ] **Step 4: Green.** `[stage15][leaders]`, the rewritten cases, the corpus
-  filter and the shared gates. Expected count: T9a count + 11 new − 2 deleted.
+  filter and the shared gates. Expected count: T9a count + 11 new − 2 deleted = T9a + 9 (**1434** from 1425).
   **Fallout rule:** a unit with a leader but no resolved org now gets
   `replaced == false` (the old chain always found or minted someone). List the
   fixtures at risk with
@@ -2475,7 +2534,7 @@ After T9b nothing reads `BattleUnit::leaderPoolIdx` or `LeaderState::assigned`;
   `confedUnit.leaderPoolIdx = {1, 0};` (:92) and the check at :181; replace the
   corruption at :262 with `[](auto& s) { s.state.orgs[0].poolIdx[0] = 9999; },`.
   `grep -rn 'leaderPoolIdx\|\.assigned\|assigned=' engine` must return nothing.
-- [ ] **Step 3: Gates.** Count unchanged from T9b; grinds byte-identical to the T9b
+- [ ] **Step 3: Gates.** Count unchanged from T9b (**1434**); grinds byte-identical to the T9b
   tip. S9-2 for a removal: struct, writer, parser, fixture (the swapped pool value
   is gone with the field), equality (defaulted), `buildSaveGame` (whole-state
   copy) — record each.
@@ -2520,7 +2579,10 @@ committed, not filed) under `/Users/aaymeloglu/git/cwg2/re/export/stage15-eviden
     confirm (T5), recursive search `0048a490`, the line-rule `d`, trapped handling
     and defender rout collapse (T6), attacker relocation `00498990` and the attacker
     collapse sites (T7), BRANCH/RANK and the leader fields (T8), the live chain
-    `00462e60` with tiers, apply and mint (T9). List the standing deviations and
+    `00462e60` with tiers, apply and mint (T9). Record the two owner-facing
+    changes: the Stage 11 AI Charge fall-through is gone (part A decision 8) and
+    the Stage 14 `00464e50` "indirect empty hex only" ruling is superseded (part
+    A C2). List the standing deviations and
     bounds with their ledger rows: the Range 1 full-budget rule (Q2, Stage 13);
     the `0x67` question answered Yes for both seats; `+0x94` not modelled;
     off-board units not counted as referencing a leader; minted portrait drawn and
@@ -2542,7 +2604,7 @@ committed, not filed) under `/Users/aaymeloglu/git/cwg2/re/export/stage15-eviden
     Corps-level choice as a recorded deviation pending #42/Stage 16.
   - `re/notes/implementation.md`: in the Combat row add `rules/combat_eligibility.cpp`
     (attack ladders), `rules/leader_replacement.cpp` (leader chain, `combat.md`
-    Q9/Q10) and part B's retreat files; in the unresolved list drop "initial leader
+    Q9/Q10) and `rules/retreat.cpp` (retreat search, `00498be0`, `00498990`); in the unresolved list drop "initial leader
     health" (now `.LDR` f10) and add "the routed unit's flee move `00497760`".
 
 - [ ] **Step 2: Stale-text and size checks.** Run and inspect each hit in context:
@@ -2564,7 +2626,7 @@ git diff --stat 51635ef..HEAD
   - **S11-4:** re-measure `combat.cpp` (T2 and T9a both shrink it; it must not
     have grown net over the stage), `battle_screen.cpp`, `battle_hud.cpp` (T9b
     comments only); list the new owners with line counts
-    (`combat_eligibility.cpp`, `leader_replacement.cpp`, part B's retreat file).
+    (`combat_eligibility.cpp`, `leader_replacement.cpp`, `retreat.cpp`).
   - **S9-1:** PAID by T8b (cite the commit): six loops through
     `writeNumberedSections`/`parseNumberedSections`.
   - **S9-2:** T8b and T9c each touched all six points (cite the evidence lines).
@@ -2585,7 +2647,11 @@ comm -12 "$E/ledger-files.txt" "$E/stage-files.txt"
 ```
 
     Brace paths in the ledger (`save_file.{h,cpp}`) do not match literally: expand
-    them by hand from the list. Every intersecting row gets an explicit
+    them by hand from the list. The diff covers all three parts' tasks; also
+    cross-check it against the union of the three parts' **Files** lists (part A's
+    "file-structure map", part B's "File responsibilities after Part B", this
+    part's T8/T9 Files) — a file a task's list names but the diff does not touch,
+    or the reverse, is reported. Every intersecting row gets an explicit
     disposition, including "next touch" rows on test files (S7-14, S9-3, S9-5's
     `corpus_battle_test` half, S9-6).
   - **New WATCH rows** (IDs continue the S15 series after part A/B's):
@@ -2604,8 +2670,40 @@ comm -12 "$E/ledger-files.txt" "$E/stage-files.txt"
       or portrait for them (`battle_hud.cpp` :885-891, :1032-1041).
     - BRANCH/RANK first-match resolution vs `004a11e0`'s last match and zero
       default (note-only; ids unique as shipped).
-    - Every port bound part A/B recorded during T2–T7 (each task's "plan
-      deviations" list), one row each.
+    Part C's rows above are **S15-C1** (off-board units), **S15-C2** (`0x67` not
+    asked), **S15-C3** (`+0x94`), **S15-C4** (no depth guard), **S15-C5** (minted
+    portrait/name), **S15-C6** (first-match resolution), in that order. Add the
+    rows parts A and B define, text verbatim from their plans:
+    - **S15-A1** (part A decision 7): the flank rung's `local_4` analog — rung 9
+      runs when the port's chosen approach path enters a friendly-occupied hex;
+      the original runs it when no strict-stacking path exists. WATCH.
+    - **S15-A2** (part A decision 4): `canAttackHex` is kept as a terrain-free
+      partial ladder for its callers. WATCH.
+    - **S15-A3** (proposed id; part A decision 9, accepted, which asks for a WATCH
+      row): the port evaluates rung 8 (supply − Charge) inside `planAttack` before
+      the `0x70` confirm; the original asks `0x70` first. WATCH.
+    - **S15-B1..S15-B4**: part B "Close-out inputs for T10" table, verbatim
+      (unchecked attacker search / assert aftermath; formation-0 return fire in
+      the forward loop; d = 0 for the no-neighbour line; withdrawal callees
+      `00403650`/`00494750` not ported).
+    - Every further port bound a T2–T7 task recorded under "plan deviations".
+  - **Owner-facing changes to earlier rulings** (record in the audit section and
+    in the PR body, not as ledger rows): the Stage 11 AI Charge behaviour changed —
+    a refused or auto-declined AI Charge now refuses the attack instead of falling
+    through to an ordinary attack (part A decision 8 / C3; expect 2VICKS5 deltas);
+    Andy's Stage 14 ruling "`00464e50` applies to indirect empty-hex targets only"
+    is superseded by the Stage 15 spec (part A C2; T4 flipped
+    `indirect_fire_test.cpp:178`).
+  - **Stale spec items** to correct in the spec's status/amendment text (one
+    sentence each, pointing to the binding text): the original task table (T0–T7)
+    is replaced by the amendment table (T0–T10); Lane B's "six defender sites"
+    means four wired sites (two are exchange-2 sites with no port pass) and the
+    trapped branch ends with outcome code 5, not 2 (coordinator ruling on part B);
+    Lane C "Tier 2 (health > 98)" reads as the amendment's ≥ 99; Lane C design item
+    3's portrait/name clause resolved as "consumed and discarded" (part C decision
+    7); Lane A design item 4's "`canAttackHex` … delegates" resolved as the
+    terrain-free subset (part A C6); Lane A item 6's "the shell already resolves
+    it" means `TurnController::isNight`, not `BattleModel::night` (part A C7).
 
 - [ ] **Step 4: Draft the issue bodies and comments** (write each file; do not
   file). Full text:
@@ -2691,6 +2789,32 @@ the Stage 15 collapse, search and relocation code. Depends on the melee
 attacker-rout issue for the attacker sites.
 ```
 
+  `closeout/issue-leader-casualty-prompt.md` — title "Ask the mid-attack leader
+  casualty questions (00462cf0 modals 0x78 and 0x67)" (coordinator ruling):
+
+```markdown
+`00462cf0` runs while the attack resolves, right after the wound roll, and
+presents the casualty before the replacement chain runs (raw
+`re/export/stage15-evidence/t1/laneC/raw_462cf0.txt`; `re/notes/combat.md`
+"Stage 15 T1 pins" Q9):
+
+- health 1..40: modal `0x78`; sets `+0x94` and `+0x90`; replaces.
+- health 0: modal `0x78`; sets `+0x94`; replaces.
+- health 41..60: Yes/No modal `0x67`; sets `+0x94`; on Yes (6) sets `+0x90` and
+  replaces; on No the wounded leader stays in command.
+- The AI answers `0x67` with Yes (`00477660`, decompiler only).
+
+**Port today (Stage 15):** no mid-resolution modal. The port shows its leader
+notices after the attack (`presentAttackResult`, strings 14/15) and applies the
+AI's Yes for both seats, so a human can never keep a leader at 41..60 health in
+command. `+0x90` is written as on Yes; `+0x94` (`.LDR` f15) is not modelled (no
+reader in the replacement chain). Ledger WATCH S15-C2, S15-C3.
+
+**Work:** a modal owner that can pause `resolveAttack` at this point (or an
+equivalent two-phase resolve), the `0x78`/`0x67` texts and buttons, the human No
+path, and `+0x94` if a reader is found. Tests: each band, Yes and No, the AI seat.
+```
+
   `closeout/issue-<gap>.md` — one per tier or rung gap a task recorded as
   "not portable with the data the port has" (part C records none: all six tiers
   and the apply step are ported). If none exist, write
@@ -2760,7 +2884,10 @@ evidence in `re/export/stage15-evidence/` (`hist-gate-findings.txt`,
   **Tests and mutations** (counts per task from the evidence indexes, the mutation
   tables' outcomes); **Grinds, T0 → final** (the Step 7 table with each delta's
   task and cause); **Boundaries** (#42 → Stage 16, #11 with the withdrawal pin,
-  `00497760`, melee attacker rout, exchange 2, fog of war); **Ledger** (Step 3
+  `00497760`, melee attacker rout, exchange 2, the leader-casualty prompt, fog of
+  war); **Changes to earlier behaviour or rulings** (the Stage 11 AI Charge
+  fall-through removed, part A decision 8 / C3; the Stage 14 `00464e50` ruling
+  superseded, part A C2); **Ledger** (Step 3
   dispositions and new rows); **New issues** (links once filed); then
   `Closes #41`, `Closes #39`, `Closes #38`, `Closes #27` on separate lines, and the
   attribution lines the filing session's instructions prescribe. Numbers come from
@@ -2773,7 +2900,7 @@ git add -- re/notes/combat.md re/notes/orders.md re/notes/battlefield.md re/note
 git commit -m 'docs: close out Stage 15 ladder, retreat search and leader replacement' -m 'Co-Authored-By: <author model> <noreply@anthropic.com>'
 ```
 
-  (Replace the part A glob with its exact filename.) Plus any directly stale code
+  Plus any directly stale code
   comment, staged by explicit path with its ledger rows.
 
 - [ ] **Step 6: Whole-stage spec audit.** A fresh full-spec auditor reviews the whole
@@ -2808,6 +2935,7 @@ git commit -m 'docs: close out Stage 15 ladder, retreat search and leader replac
 gh issue create --title "Port the post-rout flee move or surrender 00497760" --body-file /Users/aaymeloglu/git/cwg2/re/export/stage15-evidence/closeout/issue-00497760-flee-move.md
 gh issue create --title "Melee attacker rout and retreat are unported (including the 48cd95 outcome quirk)" --body-file /Users/aaymeloglu/git/cwg2/re/export/stage15-evidence/closeout/issue-melee-attacker-rout.md
 gh issue create --title "The second melee exchange has no morale or rout pass" --body-file /Users/aaymeloglu/git/cwg2/re/export/stage15-evidence/closeout/issue-exchange2-rout.md
+gh issue create --title "Ask the mid-attack leader casualty questions (00462cf0 modals 0x78 and 0x67)" --body-file /Users/aaymeloglu/git/cwg2/re/export/stage15-evidence/closeout/issue-leader-casualty-prompt.md
 gh issue comment 11 --body-file /Users/aaymeloglu/git/cwg2/re/export/stage15-evidence/closeout/comment-11-artillery-withdrawal.md
 gh issue comment 42 --body-file /Users/aaymeloglu/git/cwg2/re/export/stage15-evidence/closeout/comment-42-history-research.md
 git push -u origin stage15
@@ -2850,6 +2978,11 @@ members, `BattleState::orgs`, `BattleUnit::orgIdx`, `LeaderState::branchId`/`ran
 `rollLeaderCasualty` (unchanged signature), `leaderHealthBand`.
 
 ## DRAFTING DECISIONS (for the coordinator to rule)
+
+**Coordinator ruling (2026-11-18, binding; part A "Coordinator rulings"):** all 14
+accepted. Added by the ruling: the unported `0x67` prompt and 41–60 Yes/No get a
+T10 issue draft (`issue-leader-casualty-prompt.md`); the `spread.md` UNITTYPE
+`+0x48` correction is in T8a Step 4.
 
 1. **How the chain gets its data.** Snapshot, not threading: `loadScenarioSet` loads
    BRANCH/RANK into `ScenarioSet`; `buildBattleState` copies into each `OrgState`
@@ -2906,9 +3039,6 @@ members, `BattleState::orgs`, `BattleUnit::orgIdx`, `LeaderState::branchId`/`ran
 
 ## Inconsistencies found while drafting
 
-- The T1 pins (`re/notes/combat.md` "Stage 15 T1 pins", commits `258e104`,
-  `476e5a5`, `2e1c9b7`) are not on `stage15` at `9d2dd8a`; the spec cites them. They
-  must be integrated before T2.
 - `battle_restore.cpp:19` requires `state.leaders.size() == roster.leaders.size()`,
   so any save taken after a mint already fails to restore (latent since Stage 11).
   T8b fixes it.
@@ -2924,3 +3054,31 @@ members, `BattleState::orgs`, `BattleUnit::orgIdx`, `LeaderState::branchId`/`ran
 - Spec Lane C "Tier 2 (health > 98)" and the amendment's "≥ 99" are the same test
   (`cmp 0x63; jl`).
 
+## Name and file conflicts with parts A and B (checked against the final parts)
+
+- **Leader block extent.** Part A's file map gives the T9 leader block as
+  "~:1140-1293"; the moved block ends at `rollLeaderCasualty` (:1273).
+  `leaderInfluenceValue` (:1275-1293) stays in `combat.cpp` (its callers and
+  `leaderU7For` are there). Part C governs; part A's map should read ":1140-1273".
+- **`.LDR`/`.ORG`/`.UDT` fields.** Part A's map lists "`.LDR` fields 3, 10, 14"
+  for `roster.{h,cpp}`; part C also adds `.ORG` f18 (`OrgRecord::u18`) and `.UDT`
+  f22 (`UnitRecord::attachedOrgId`), which the chain needs. An extension, not a
+  conflict.
+- **S7-6.** Part A says T9 must check `battle_hud.cpp:791-794` if it touches
+  leader presentation. T9b edits only comment text at `battle_hud.cpp:885-888` and
+  `:1032-1033`, not the :791-794 join, so S7-6 does not fire; the T9 reviewer
+  confirms.
+- **`combat_test_util.h`.** Part A adds `kGateReadyStat`, part B `fleeTerrain`;
+  part C adds nothing to it (its fixture helpers stay local to
+  `leader_replacement_test.cpp`, `battle_state_test.cpp`, `save_file_test.cpp`)
+  and adds `kRankText`/`kBranchText` to `battle_screen_test_util.h` instead. No
+  clash.
+- **WATCH ids.** Parts A/B use S15-A1, S15-A2, S15-B1..B4; part C uses
+  S15-C1..C6; part A decision 9 asks for a row without an id — T10 proposes
+  S15-A3.
+- **`LeaderInfluenceSlot` / `leaderInfluenceValue`** are read by part A's
+  `004651c0` port; part C does not rename or move them (T9a moves only the leader
+  replacement code). No conflict.
+- **Test counts.** Part A ends T5 at 1388, part B at T6 1401 and T7 1407; part C:
+  T8a 1416, T8b 1423, T8c 1425, T9a 1425, T9b 1434, T9c 1434 (each stated as
+  "previous tip + N" in its step).
