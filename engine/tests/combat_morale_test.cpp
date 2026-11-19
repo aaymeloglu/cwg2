@@ -342,7 +342,7 @@ TEST_CASE("findRetreatHex: an adjacent attacker E of an even-column defender sen
           "(0048a490 first probe d+3, Stage 15 #38)") {
     // defender @ (2,2)=202; attacker @ (3,2)=302 = hexNeighbors index 1, so d = 1 and
     // the probes are 103 (d+3), 203 (d+2), 102 (d+4), 303 (d+1), 201 (d+5); direction
-    // d (302) is never probed. 5x5, so 103 and 203 are inside 00475620's area (row <= 3).
+    // d (302) is never probed. 5x5: 103 and 203 (row 3) are playable.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -369,8 +369,7 @@ TEST_CASE("findRetreatHex: an escape hex holding ONE Stack-compatible friendly (
     // hexNeighbors(1,1) (odd column): probes S 102, SE 201, SW 1, NE 200, NW 0.
     // 200, 201, 1 and 0 are enemy-held; 102 holds a FRIENDLY artillery occupant
     // (Stack=2, mover's Stack=1 -- different, so stackPairAllowed admits it) and is
-    // probed first, so 004dca30 admits it directly. 4x4, so 102 (row 2) is inside
-    // 00475620's area (row <= H-2).
+    // probed first, so 004dca30 admits it directly. 4x4: 102 (row 2) is playable.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 4);
@@ -381,11 +380,11 @@ TEST_CASE("findRetreatHex: an escape hex holding ONE Stack-compatible friendly (
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/100, /*origMen=*/100),  // mover: infantry
          makeUnit(2000, 0, /*hex*/102, 0, 9007, 5, /*men=*/100, /*origMen=*/100),  // friendly artillery (Stack=2)
-         makeUnit(3000, 1, /*hex*/200, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // enemy hard blocks (ring 0)
+         makeUnit(3000, 1, /*hex*/200, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // enemy hard blocks
          makeUnit(3001, 1, /*hex*/201, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
          makeUnit(3002, 1, /*hex*/1, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
          makeUnit(3003, 1, /*hex*/0, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
-         makeUnit(3004, 1, /*hex*/202, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // seals 102's own ring-1
+         makeUnit(3004, 1, /*hex*/202, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // seals 102's own neighbours
          makeUnit(3005, 1, /*hex*/2, 0, 9001, 5, /*men=*/50, /*origMen=*/50)},
         unitTypes, weapons);
     for (auto& u : set.roster.units) u.weaponId = 501;
@@ -405,7 +404,7 @@ TEST_CASE("findRetreatHex: negative twin -- a same-Stack friendly occupant (infa
     // holds a friendly INFANTRY unit (Stack=1, same as the mover).
     // stackPairAllowed(1,1) is false, so 102 is not admitted; it is 0048a490's
     // occupancy==1-same-side fallback root. Root 102 (away 101, d = 0) probes
-    // S 103 (row 3, outside 00475620's area on 4x4: skipped), then 202, 2, 201, 1,
+    // S 103 (row 3, not playable on 4x4: skipped), then 202, 2, 201, 1,
     // all enemy-held -- so findRetreatHex returns nullopt (trapped -> destroyed).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
@@ -439,8 +438,7 @@ TEST_CASE("findRetreatHex: a Stack-compatible friendly hex is admitted at the sa
     // defender @ 202 (even col), attacker @ 302 (d = 1): probes 103, 203, 102, ...
     // 103 holds a Stack-compatible friendly artillery and is probed first, so it
     // wins although 102 is empty and open; 203 is enemy-held for good measure.
-    // If the port preferred empty hexes, 102 would win. 5x5, so 103 (row 3) is
-    // inside 00475620's area.
+    // If the port preferred empty hexes, 102 would win. 5x5: 103 (row 3) is playable.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -916,7 +914,7 @@ TEST_CASE("attemptRally [INV]: the self-as-opponent call (combat.h's own disclos
     CHECK(onHill == Catch::Approx(onFlat));
 }
 
-TEST_CASE("resolveMoraleOutcome: BattleUnit::outcomeCode is stamped 2 before the search on a kRout, and "
+TEST_CASE("resolveMoraleOutcome: BattleUnit::outcomeCode is stamped 2 on a kRout, and "
           "NEVER on a plain kRetreat [RE issue #13 A1 pin: 0048aba0:298-303/0048c510:303,613,663/"
           "0048dee0:171/0048e740:363,393 -- every do_the_combat wrapper gates the roster +0xac write on "
           "outcome==2 (kRout) specifically, with an explicit no-write else arm for outcome==1 (kRetreat)]") {
@@ -1027,14 +1025,11 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Same hex layout as the F2 regression guard above: attacker at 101,
-    // defender at 102, three same-side blockers on the defender's
-    // away-preferred escape hexes so its own post-forward-round rout
-    // (default org stats -- retreatCheck's own stat<2 gate always fires) is
-    // forced to (2,1)=201, a REAL hexNeighbors-neighbour of the attacker
-    // (RE-DERIVED for the Stage 7 Task 9 hex-parity fix -- melee reach needs
-    // exact hexNeighbors membership, not just hex-distance 1; see the F2
-    // guard's own citation for the shared-neighbour derivation) -- INSIDE
+    // Same hex layout as the F2 regression guard above: attacker at 101 (N,
+    // d = 0), defender at 102. Its post-forward-round rout (default org stats
+    // -- retreatCheck's own stat<2 gate always fires) probes 103, 202 and 2,
+    // each a lone same-Stack friend (refused, queued as fallback roots), then
+    // d+1 = (2,1)=201 admits: a neighbour of the attacker -- INSIDE
     // melee reach, so the return-fire round (C3's own reach gate) still runs
     // instead of being dodged by the retreat. The ATTACKER is the fragile one
     // this time (men=1); the defender is massively overmatched-the-other-way

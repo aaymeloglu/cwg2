@@ -149,6 +149,9 @@ inline SpreadTable weaponsWithIndirect(int range = 5) {
     return t;  // idx 3
 }
 
+// The original's playable area (originalHexOnMap, 00475620) is col <= W-2, row <= H-2,
+// and row >= 1 on odd columns; retreat and flank tests need their destination hexes
+// inside it, so size the map one larger than the farthest hex used.
 inline ScenarioMap makeUniformMap(int cols, int rows) {
     ScenarioMap map;
     map.info.xsize = cols;

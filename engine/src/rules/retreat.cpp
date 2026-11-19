@@ -34,8 +34,7 @@ struct RetreatTables {
 };
 
 // 004dca30 flag 1 in full: its 00475620 on-map entry test (4dca49), then
-// retreatHexAdmits. Every 0048a490 probe, in both modes, goes through here
-// (coordinator ruling C5).
+// retreatHexAdmits. Every 0048a490 probe, in both modes, goes through here.
 bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int col, int row, const RetreatTables& t) {
     return originalHexOnMap(t.map, col, row) &&
            retreatHexAdmits(state, unitIdx, col * 100 + row, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx);
@@ -44,7 +43,7 @@ bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int col, int row
 // 00434230(origin, away), Q5: the 004747e0 direction of the first 004337d0 line
 // entry, in builder order and including skipped entries, that neighbours the
 // origin. An adjacent away hex is its own entry 1, so its hex direction is
-// returned directly (DRAFTING DECISION 6: no 00475620 bound on that branch).
+// returned directly, with no 00475620 bound on that branch.
 int retreatFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
     if (const std::optional<int> adjacent = directionToward(originHex, awayHex)) return *adjacent;
     if (originHex == awayHex) return 0;  // count == 0: returns 0 after the drllos.c 0x207 assert
@@ -82,8 +81,12 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
         const int hex = nc * 100 + nr;
         if (hex == excludedHex) continue;
         if (admitsOnOriginalMap(state, unitIdx, nc, nr, t)) return hex;
-        // A fallback root holds exactly one same-side unit. No unit stands outside
-        // 00475620's area in the original, so such a hex is never a root (ruling C5).
+        // A fallback root holds exactly one same-side unit (48a7a6..48a7f4). The
+        // original's root test has no 00475620 call: 00474650 bounds the probe to
+        // [0,xsize) x [0,ysize) only. The on-map test here is a PORT ADDITION: the
+        // port's movement can leave a unit on a hex the original's move-cost
+        // routine 0045e900 refuses (it runs 00475620 on both endpoints), so no
+        // original unit can stand there and such a hex is never a root.
         const std::vector<int>& occupants = state.unitsAt(hex);
         if (occupants.size() == 1 && state.units[size_t(occupants[0])].side == side &&
             originalHexOnMap(t.map, nc, nr))
@@ -170,7 +173,7 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     // keeps 00497760 from running). The presenter picks string 31 (adjacent) or 33
     // from the start hexes (battle_screen.cpp trapped-notice block). Both tallies
     // stay in losses.eliminated: Q8's 0x7d0f98 / 0x7d0f90 are not the accumulators
-    // state.md maps to the report rows (DRAFTING DECISION 7).
+    // state.md maps to the report rows.
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     unit.men = 0;
     unit.outcomeCode = 5;
@@ -190,7 +193,9 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                       : rout;
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
     // 48c121/48dabc have no port pass) and the 0048e740 attacker's 48f450: collapse
-    // before the search, on the found and the trapped branch alike (Q6).
+    // before the search, on the found and the trapped branch alike (Q6). In the
+    // port this also precedes return fire and the second-exchange decrement of the
+    // same defender loop (the original fires first): accepted, WATCH S15-B3.
     if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(unitIdx)]);
     const RetreatResolution retreat =
         resolveRetreatOrDestroy(state, unitIdx, awayFromHex, outcome, unitTypes, map, tileInfo, terrFx, transFx);

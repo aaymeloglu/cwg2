@@ -22,7 +22,6 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/movement.h"
-#include "rules_test_util.h"
 
 using namespace cwg2;
 using namespace cwg2::rules_test;
@@ -77,6 +76,20 @@ struct SearchBoard {
     }
     bool admits(int unitIdx, int hexId) const {
         return retreatHexAdmits(state, unitIdx, hexId, types, map, tiles, terrain, trans);
+    }
+    RetreatResolution resolve(int unitIdx, int awayHex, MoraleOutcome outcome) {
+        return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, types, map, tiles, terrain, trans);
+    }
+    MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
+        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map);
+    }
+    // The research examples' start: the mover on 2020, the attacker N on 2019 (d = 0),
+    // every neighbour of 2020 blocked. Returns the mover.
+    int enclosedAt2020() {
+        const int u = add(0, 2020, 1);
+        add(0, 2019, 0);
+        blockNeighbours(2020);
+        return u;
     }
 };
 
@@ -136,9 +149,7 @@ TEST_CASE("0048a490 fallback: a lone stack-incompatible friend is a root; a lone
     // research example E2b / E2c. Attacker N (d = 0); every other neighbour blocked.
     SECTION("incompatible friend (infantry on infantry): root, its own d+3 admits") {
         SearchBoard b;
-        const int u = b.add(kInfantry, 2020, 1);
-        b.add(kInfantry, 2019, 0);
-        b.blockNeighbours(2020);
+        const int u = b.enclosedAt2020();
         b.add(kInfantry, 2021, 1);
         // Root 2021 is searched with away = 2020, so its d = 0 and its first probe is
         // 2022 (S).
@@ -146,9 +157,7 @@ TEST_CASE("0048a490 fallback: a lone stack-incompatible friend is a root; a lone
     }
     SECTION("compatible friend (artillery, Stack 2): 004dca30 admits it, no recursion") {
         SearchBoard b;
-        const int u = b.add(kInfantry, 2020, 1);
-        b.add(kInfantry, 2019, 0);
-        b.blockNeighbours(2020);
+        const int u = b.enclosedAt2020();
         b.open(2021);
         b.add(kArtillery, 2021, 1);
         CHECK(b.search(u, 2019) == std::optional<int>{2021});
@@ -159,14 +168,11 @@ TEST_CASE("0048a490 fallback: a two-unit friendly stack is never a root", "[stag
     // research example E2: occupancy 2 fails 004dca30 (4dcaa5) and the occupancy == 1
     // root test, so the only way out is closed.
     SearchBoard b;
-    const int u = b.add(kInfantry, 2020, 1);
-    b.add(kInfantry, 2019, 0);
-    b.blockNeighbours(2020);
+    const int u = b.enclosedAt2020();
     b.add(kInfantry, 2021, 1);
     b.add(kArtillery, 2021, 1);
     CHECK(b.search(u, 2019) == std::nullopt);
-    const RetreatResolution r =
-        resolveRetreatOrDestroy(b.state, u, 2019, MoraleOutcome::kRetreat, b.types, b.map, b.tiles, b.terrain, b.trans);
+    const RetreatResolution r = b.resolve(u, 2019, MoraleOutcome::kRetreat);
     CHECK(r.destroyed);
 }
 
@@ -179,17 +185,14 @@ TEST_CASE("0048a490 own-hex loop: the search returns the unit's own hex and 0049
     // root F2 -> F3 -> 2322 is never reached.
     SECTION("loop back to the origin") {
         SearchBoard b;
-        const int u = b.add(kInfantry, 2020, 1);
-        b.add(kInfantry, 2019, 0);
-        b.blockNeighbours(2020);
+        const int u = b.enclosedAt2020();
         b.blockNeighbours(2021);
         b.blockNeighbours(2121);
         b.add(kInfantry, 2021, 1);
         b.add(kInfantry, 2121, 1);
         b.add(kInfantry, 2221, 1);
         CHECK(b.search(u, 2019) == std::optional<int>{2020});
-        const RetreatResolution r = resolveRetreatOrDestroy(b.state, u, 2019, MoraleOutcome::kRetreat, b.types,
-                                                            b.map, b.tiles, b.terrain, b.trans);
+        const RetreatResolution r = b.resolve(u, 2019, MoraleOutcome::kRetreat);
         CHECK(r.destroyed);
         CHECK_FALSE(r.retreated);
         CHECK(b.state.units[size_t(u)].men == 0);
@@ -199,9 +202,7 @@ TEST_CASE("0048a490 own-hex loop: the search returns the unit's own hex and 0049
     }
     SECTION("E3b: without F1 the same board exits through F2 and F3 at 2322") {
         SearchBoard b;
-        const int u = b.add(kInfantry, 2020, 1);
-        b.add(kInfantry, 2019, 0);
-        b.blockNeighbours(2020);
+        const int u = b.enclosedAt2020();
         b.blockNeighbours(2021);
         b.blockNeighbours(2121);
         b.add(kInfantry, 2121, 1);
@@ -239,9 +240,7 @@ TEST_CASE("0048a490 below the root: a fallback can land beside the attacker (res
     // searched with away = O, so its d = 4: first probe 2219 (blocked), second 2119,
     // which neighbours the attacker. Faithful.
     SearchBoard b;
-    const int u = b.add(kInfantry, 2020, 1);
-    b.add(kInfantry, 2019, 0);
-    b.blockNeighbours(2020);
+    const int u = b.enclosedAt2020();
     b.add(kInfantry, 2120, 1);
     b.block(2219);
     CHECK(b.search(u, 2019) == std::optional<int>{2119});
@@ -292,8 +291,7 @@ TEST_CASE("00434230 for a non-adjacent attacker: d comes from the LOS line; the 
     }
 }
 
-// The single "004dca30 order" case (coordinator ruling C5); part A's mutants 16/17
-// and Part B's M13 name it.
+// The single "004dca30 order" case.
 TEST_CASE("retreatHexAdmits ports 004dca30 flag 1", "[stage15][retreat-search]") {
     SearchBoard b;
     b.map = makeUniformMap(5, 5);
@@ -337,8 +335,7 @@ TEST_CASE("Rout collapse precedes the search: formation 0 changes which neighbou
     REQUIRE_FALSE(retreatAdmits(b.state.units[size_t(u)], b.types, b.map, b.tiles, b.terrain, b.trans, 103));
     REQUIRE(retreatAdmits(b.state.units[size_t(u)], b.types, b.map, b.tiles, b.terrain, b.trans, 203));
 
-    const MoraleOutcomeResult out =
-        resolveMoraleOutcome(b.state, u, opp, 302, b.types, b.weapons, b.terrain, b.trans, b.tiles, b.map);
+    const MoraleOutcomeResult out = b.resolveMorale(u, opp, 302);
     CHECK(out.kind == CombatOutcomeKind::kRout);
     CHECK(out.retreatHexId == 103);
     CHECK(b.state.units[size_t(u)].hexId == 103);
@@ -355,8 +352,7 @@ TEST_CASE("Trapped defender: removed with outcome code 5; a rout still collapses
         const int u = b.add(kInfantry, 202, 0, /*formation=*/1);
         const int opp = b.add(kInfantry, 302, 1);
         makeRouter(b, u, opp);
-        const MoraleOutcomeResult out =
-            resolveMoraleOutcome(b.state, u, opp, 302, b.types, b.weapons, b.terrain, b.trans, b.tiles, b.map);
+        const MoraleOutcomeResult out = b.resolveMorale(u, opp, 302);
         CHECK(out.kind == CombatOutcomeKind::kSurrenderDestroy);
         CHECK(out.retreat.destroyed);
         CHECK(b.state.units[size_t(u)].formation == 0);    // the collapse ran (it is before the search)
@@ -371,19 +367,17 @@ TEST_CASE("Trapped defender: removed with outcome code 5; a rout still collapses
         b.terrain = fleeTerrain({{1, 1, 1, 3, 0}});
         const int u = b.add(kInfantry, 202, 0, /*formation=*/1);
         b.add(kInfantry, 302, 1);
-        const RetreatResolution r = resolveRetreatOrDestroy(b.state, u, 302, MoraleOutcome::kRetreat, b.types,
-                                                            b.map, b.tiles, b.terrain, b.trans);
+        const RetreatResolution r = b.resolve(u, 302, MoraleOutcome::kRetreat);
         CHECK(r.destroyed);
         CHECK(b.state.units[size_t(u)].formation == 1);
         CHECK(b.state.units[size_t(u)].outcomeCode == 5);
     }
 }
 
-TEST_CASE("00475620 before 004dca30 (ruling C5): a hex in the port's map but outside the original's playable "
+TEST_CASE("00475620 before 004dca30: a hex in the port's map but outside the original's playable "
           "area (last column, last row, odd column row 0) is neither a destination nor a root",
           "[stage15][retreat-search]") {
-    // originalHexOnMap: col <= W-2, row <= H-2, odd col => row >= 1. On 40x40 the
-    // last column is 39 and the last row 39. Without the check the first literal of
+    // On 40x40 the last column is 39 and the last row 39. Without the check the first literal of
     // each section would be the rejected hex.
     SECTION("last column: origin 3820, attacker NW 3720 (d 5); 3921 and 3920 skipped -> S 3821") {
         SearchBoard b;
@@ -417,7 +411,7 @@ TEST_CASE("00475620 before 004dca30 (ruling C5): a hex in the port's map but out
 
 TEST_CASE("Away hex == origin (the half-start forced retreat): d = 0, so N is never probed",
           "[stage15][retreat-search]") {
-    // PORT BOUND (DRAFTING DECISION 4, WATCH S15-B5): sweepRoutedUnitsForRally
+    // PORT BOUND (WATCH S15-B5): sweepRoutedUnitsForRally
     // (orders.cpp) stands in for the unported 00497760 and passes the unit's own
     // hex; the port then uses Q5's count == 0 value d = 0. Not an original behaviour.
     // Probes: 2021, 2121, 1921, 2120, 1920.

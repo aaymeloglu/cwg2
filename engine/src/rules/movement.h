@@ -276,7 +276,7 @@ constexpr bool isNavalClass(int unitClass) { return unitClass == 0xb || unitClas
 // col 1) must lie in [1,19]; Move is never read. Then the routine's naval and
 // coast-code guards on MapHex::u12 (MHX field 12, hex +0x6c+0xc) and the .TMD
 // land override, in original order (re/notes/orders.md Stage 14 pin, P-1).
-// Unresolved terrain refuses. Occupancy/stacking stay findRetreatHex's job.
+// Unresolved terrain refuses. Occupancy/stacking stay retreatHexAdmits's job.
 bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                    int hexId);

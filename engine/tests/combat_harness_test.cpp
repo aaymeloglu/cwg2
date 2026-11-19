@@ -343,24 +343,9 @@ TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defend
     REQUIRE(r.defenderRetreated);  // [RE combat.cpp:597-655] a moderate-org defender retreats (B3 precondition)
     const int endHex = st.units[1].hexId;
 
-    // [RE combat.cpp:683-701] findRetreatHex orders neighbours by away-distance
-    // and takes the FARTHEST open one -- via the engine's own hexDistance
-    // (combat.h, exported), not a parallel test-local copy (Wave 5 Task D
-    // fix round: this test previously duplicated the metric in a local
-    // `hexDistanceLike` that carried the SAME pre-fix hex-distance bug the
-    // real function had; calling the real one directly is the DRY fix and
-    // stays correct if the formula ever changes again). Of defender 202's
-    // non-facing neighbours, three (203/103/102) now tie at the true
-    // distance 2 from the attacker (302) under the corrected axial/cube
-    // metric (Wave 5 Task D) -- strictly farther than the start's own
-    // distance-1 -- so whichever the stable away-sort lands on, this open
-    // map guarantees a strictly-farther neighbour exists and the away-max
-    // fix MUST reach it, a strict `>`. The bug-11 fixed compass order
-    // instead returns the first empty hex in raw hexNeighbors order (a
-    // distance-1 tie, never strictly closer -- a single step can't beat the
-    // occupied attacker's distance-0 hex -- but NOT farther either), so the
-    // strict inequality is the mutation-sensitive form here; a `>=` would
-    // pass the buggy equal-distance retreat too.
+    // [RE 0048a490 mode 0] 202 with the attacker E (d = 1): first probe d+3 =
+    // 103, at distance 2 > 1 from the attacker (engine hexDistance). Keep the
+    // strict `>`: a distance-1 destination must fail.
     CHECK(hexDistance(endHex, attackerHex) > hexDistance(startHex, attackerHex));
     assertAttackInvariants(before, st, r, 0, 202);
 }

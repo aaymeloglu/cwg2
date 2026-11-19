@@ -111,9 +111,7 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;
-    // 4x4: the defender at hex 1 routs straight back (d+3) to hex 2 (row 2), which
-    // 00475620 admits only when the map has at least 4 rows (row <= H-2); on 3x3 the
-    // faithful search lands beside the attacker at 101 instead.
+    // 4x4: the defender at hex 1 routs straight back (d+3) to hex 2 (row 2).
     const ScenarioMap map = makeUniformMap(4, 4);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     // LOCAL terrfx (not the shared makeUniformTerrFx(), which is class-1
@@ -174,8 +172,10 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     CHECK(r.defenderRetreated);
     CHECK_FALSE(r.defenderDestroyed);
     CHECK(st.units[1].men > 0);
-    // No return fire: the defender fled out of the attacker's Range-0 reach
-    // before it could ever fire back -- the mutation tooth for THIS test's
+    // No return fire: the defender's rout and retreat (to hex 2, out of the
+    // attacker's Range-0 reach) run before the port's return fire. That is the
+    // port's in-loop ordering, not the original's (the original fires first,
+    // WATCH S15-B3) -- the mutation tooth for THIS test's
     // own morale-driven finding (revert the stat8->stat9 fix and the
     // Specialist's attackNumber goes back to reading the static stat8=81,
     // which -- per the ORIGINAL pre-fix reading -- ALSO retreats here
@@ -359,7 +359,7 @@ TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evi
 
     // Defender at 102 (odd column 1) -- hexNeighbors(1,2) (movement.cpp's
     // own table) is exactly {101, 201, 202, 103, 2, 1}. Attacker at 101 is
-    // the facing direction (skipped at ring 0 regardless of occupancy); the
+    // direction d, never probed; the
     // other FIVE real neighbours (201, 202, 103, 2, 1) are sealed by
     // enemy-side blockers -> findRetreatHex returns nullopt -> trapped,
     // regardless of the outcome passed in.

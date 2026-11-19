@@ -1297,25 +1297,15 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     // its own ratio happened to stay under 4.0, retreatCheck's own low-org-
     // stat gate (stat < 2) fires unconditionally regardless -- this test's
     // own point (return fire ignores the rear-attack flag) doesn't depend on
-    // WHICH mechanism routs the defender, only that it does. The bug-11
-    // away-order then sends the fleeing melee defender to the FARTHEST open
-    // hex.
+    // WHICH mechanism routs the defender, only that it does.
     //
-    // RE-DERIVED for the Stage 7 Task 9 hex-parity fix: melee reach
-    // (withinWeaponReach, Range<=1) is gated on hexDirection (exact
-    // hexNeighbors membership), NOT hexDistance -- so the retreat
-    // destination must be a REAL neighbour of the attacker's hex, not just
-    // "hex-distance 1" by the coarser metric. Attacker (1,1)=101 (odd col);
-    // defender (1,2)=102 (odd col; hexNeighbors idx0=101 is the facing
-    // direction, skipped on ring 0). Of defender 102's other 5 neighbours
-    // (idx1=201, idx2=202, idx3=103, idx4=2, idx5=1), only 201 and 1 are
-    // ALSO true hexNeighbors of the attacker (own re-derivation: the two
-    // hexes flanking a shared edge are always the pair of mutual neighbours
-    // of two adjacent hexes) -- i.e. still in melee reach after the
-    // retreat. Blocking idx3=103 (hex-distance 2, the away-sort's own
-    // first choice), idx2=202, and idx4=2 leaves 201 (idx1) as the
-    // earliest-ordered open candidate among the remaining hex-distance-1
-    // ties, so the away-sort lands the defender there.
+    // Melee reach (withinWeaponReach, Range<=1) is exact hexNeighbors
+    // membership. Attacker (1,1)=101 (odd col); defender (1,2)=102, attacker N
+    // (d = 0, never probed). 0048a490 probes 103 (d+3), 202 (d+2), 2 (d+4),
+    // 201 (d+1), 1 (d+5). 103, 202 and 2 each hold a lone same-Stack friend, so
+    // they are refused and queued as fallback roots, not hard blocks; then d+1 =
+    // 201 admits before any root is searched. 201 is also a neighbour of the
+    // attacker, so the defender stays in melee reach.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 5);
@@ -1324,16 +1314,15 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     const TransFxTable transFx = makeUniformTransFx();
 
     auto runOnce = [&](bool markDefenderRear) {
-        // Attacker at (1,1)=101; defender at (1,2)=102 (directly S in
-        // hexNeighbors' own idx0 sense). The three blockers close off every
-        // away-preferred escape hex except (2,1)=201, which is still a real
-        // hexNeighbors-neighbour of the attacker -- in melee reach.
+        // Attacker at (1,1)=101; defender at (1,2)=102. The three lone friends
+        // on 103, 202 and 2 are refused, so the d+1 probe (2,1)=201 wins: a
+        // neighbour of the attacker, in melee reach.
         ScenarioSet set = makeSet(
             {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
              makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
-             makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),   // blocker idx3=(1,3), farthest by hexDistance
-             makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),   // blocker idx2=(2,2)
-             makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},    // blocker idx4=(0,2)
+             makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),   // lone friend on the d+3 probe (1,3)
+             makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),   // lone friend on the d+2 probe (2,2)
+             makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},    // lone friend on the d+4 probe (0,2)
             unitTypes, weapons);
         for (auto& u : set.roster.units) u.weaponId = 501;  // all melee (Range=0)
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
@@ -1402,8 +1391,8 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
         st.units[1].supply = 8;  // defender has ammo -- if it returns fire, it will inflict casualties
         passWorthiness(st.units[0]);
         // Healthy org stats so the defender STANDS rather than retreats -- this
-        // test isolates the return-fire REACH gate, and after the bug-11 fix a
-        // routing defender would flee to a farther hex (out of melee reach),
+        // test isolates the return-fire REACH gate, and a routing defender
+        // flees straight back (d+3), out of melee reach,
         // which is a different mechanic than the one under test here. FIX
         // (W1-A, calcAttackNumber's stat8->stat9 bug): attackNumber's own
         // friendlyCount now reads `stat9`, which `refreshUnitMorale`

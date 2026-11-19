@@ -2033,6 +2033,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const int defenderReach = std::max(weaponIntCol(shooter, weapons, "Range", 0), 1);
         defenderInReach = hexDistance(shooter.hexId, state.units[size_t(attackerIdx)].hexId) <= defenderReach;
     }
+    // WATCH S15-B3: the defender's morale (rout collapse, retreat) already ran in the
+    // loop above, so a routed defender still in reach fires back in formation 0; the
+    // original fires before any rout store.
     if (returnFireWrapper && defenderInReach) {
         const int shooterIdx = defenders[0];
         // Per-shot `rearAttack` is FORWARD-round-only; return fire passes

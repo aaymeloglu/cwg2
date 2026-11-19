@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "combat_test_util.h"  // makeUniformMap -- shared 3x3 uniform-map builder
+#include "combat_test_util.h"  // makeUniformMap -- shared uniform-map builder
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
