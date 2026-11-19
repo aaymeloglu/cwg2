@@ -1932,3 +1932,46 @@ stand-in for `00497760`); trapped tallies unchanged (Q8 addresses vs
 - The brief says "defender rout collapse at the six pinned sites"; two of the
   six (`48c121`, `48dabc`) are exchange-2 sites with no port pass, so four are
   wired.
+
+## Coordinator rulings added after T5 (2026-11-19, binding on T6 and T7)
+
+These override task text where they conflict. Part A's trailing ruling
+sections also bind (C5 `originalHexOnMap` before every `retreatHexAdmits`
+call; comments state current behaviour, address and confidence, with no
+history narration; message refusals are modal-only).
+
+**State of the tree at T6's base.** Test count is 1397 (this part assumed
+1388), so T6 ends at base + 14 and T7 at T6 + 6; "previous tip + N" is the
+binding figure. `combat.cpp` is 2629 lines. `retreatHexAdmits` already exists
+immediately before `findRetreatHex` (added by T5) with a test in
+`attack_ladder_test.cpp`. The flank probe (`flankHexAdmits`,
+`flankFallbackExists`) lives in `rules/attack_plan.cpp`. The shared test
+helpers are `passWorthiness`, `passDifficultyGate`, `passMeleeLadder` and
+`kGateReadyStat` in `combat_test_util.h`; any test that drives a real attack
+must make its attacker pass the ladder with the smallest helper that does
+so, without changing what the test is about.
+
+**T6 also does (folds from the T5 reviews):**
+
+- When moving `retreatHexAdmits` to `rules/retreat.cpp`, rewrite its header:
+  drop the "(T5)" tag and replace the sentence claiming no bounds test is
+  needed with "every caller applies `originalHexOnMap` first".
+- Move `flankHexAdmits` / `flankFallbackExists` out of `attack_plan.cpp` to
+  sit beside the `0048a490` mode-0 search in `retreat.cpp` (they are mode 1
+  of the same routine), and have them use T6's `00434230` direction helper
+  instead of `directionToward`. One on-map-then-admit wrapper serves both
+  modes. Behaviour must not change for adjacent hexes; state in the report
+  whether the direction helper can differ from `directionToward` for the
+  flank probe's inputs.
+- Move the admission test to `retreat_search_test.cpp` and drop the
+  parenthetical from its name.
+- `strictApproachExists` comment (`attack_plan.cpp`), bound (a): add that the
+  original prices the step with the hex's `+0x1c` value instead of `+0x10`
+  when the unit's outcome code is 2 (routed) (`0045e900`, `45eaa3`).
+- Comment minors: `charge_screen_test.cpp` (~:771-785) move the
+  roster-level-hex rationale to `makeApproachChargeModel`'s header and drop
+  "earlier draft"; `movement.h` (~:417) lead `strictStackingMoveRange`'s
+  comment with "returns remaining MP per hex"; `combat_eligibility.cpp`
+  (~:126) "(DRAFTING DECISION 9)" becomes "ledger WATCH";
+  `attack_ladder_test.cpp` (~:19) re-wrap, and (~:501-512) give the no-leader
+  block its own section.
