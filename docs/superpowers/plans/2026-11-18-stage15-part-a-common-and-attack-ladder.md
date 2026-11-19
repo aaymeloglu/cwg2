@@ -2928,3 +2928,29 @@ BRANCH row index, written by `004a11e0`) is corrected in T8a's docs step.
 - **T5 or WATCH — TURNTIME parsing.** `nightForRules()` re-parses TURNTIME on
   every call (about eight parses per human attack click). If T5 adds builder
   calls, cache night per half-turn; otherwise record WATCH S15-Q4.
+
+**Rulings from the T4 quality review (2026-11-19, binding).**
+
+- **T5, first step — fixture helpers.** Add two narrow helpers in
+  `engine/tests/combat_test_util.h`, `passWorthiness(BattleUnit&)` (stat9)
+  and `passDifficultyGate(BattleUnit&)` (stat7, stat8), each carrying its
+  rationale once. Convert T4's 15 `stat9 = kGateReadyStat` sites to
+  `passWorthiness` in the same pass and remove their per-site comments,
+  keeping the note in `combat_morale_test.cpp` (~:1301) on why stat7/stat8
+  stay 0. T5's own census then adds one-word calls. Tidy the
+  `kGateReadyStat` comment (it states the same 1.44 twice).
+- **T5 — `planCharge`.** Switch `planCharge`'s attack-number call
+  (`orders.cpp` ~:890) to `calcAttackNumberAtHex(state, unit, targetHex,
+  fromHex, …)` and delete the now-stale explanation above it.
+- **T5 — strength unpack.** Hoist one `effectiveStrength(const BattleUnit&)`
+  beside `sumTroopsInHex` in `combat.h` and use it in `attackWorthy` and
+  `orders.cpp`; other copies (`battle_hud.cpp`, `fire_estimate.cpp`,
+  `map_renderer.cpp`) become WATCH S15-Q5 unless T5 touches them.
+- **T5 — fixtures.** Switch the local "Form Change" table at
+  `combat_dispatch_test.cpp` (~:1451) to `formChangeUnitTypes()`.
+- **T5 — comments.** `combat_eligibility.h` (~:55) and `combat.h` (~:970)
+  describe the melee rung in the present tense with a "(T5)" tag; T5 makes
+  them true and drops the tag.
+- **T10.** Correct in place the `re/notes/combat.md` passages that still say
+  the port applies `00464e50` only to indirect empty-hex targets (~:6527,
+  :6530, :6583-6585), in addition to appending the close-out section.
