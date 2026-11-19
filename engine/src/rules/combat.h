@@ -1106,7 +1106,7 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
 // DAT_004f9ed4, target, 1), 0048a490 mode 1 from the attack-from hex toward
 // the target: the target itself (48a5cf), then the origin's neighbours d+1
 // (48a5ed, +0x38) and d+5 (48a636, +0x50), d = 00434230(from, target); each
-// through 00475620 and retreatHexAdmits. The first that admits is a safe
+// through admitsOnOriginalMap. The first that admits is a safe
 // fallback. An enemy-held target never admits and its same-side recursion
 // (48a67f) never applies, so none admitting is -1 (false). 004748a0(r, target)
 // holds for any found r (both flank hexes border the target).
@@ -1137,6 +1137,12 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
                                           const ScenarioMap& map, const TileInfoTable& tileInfo,
                                           const TerrFxTable& terrFx, const TransFxTable& transFx);
 
+// routCheck, then retreatCheck when routCheck stands fast: the slot outcome
+// every wrapper computes before its rout/retreat stores.
+MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
+                          const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState);
+
 // The full moraleCheck -> (rout collapse) -> resolveRetreatOrDestroy ->
 // outcome-kind orchestration for resolveAttack's defender loop (the four
 // wired defender rout sites; the 0048e740 attacker uses relocateBrokenAttacker).
@@ -1164,14 +1170,9 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
                                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
 
-// routCheck, then retreatCheck when routCheck stands fast: the slot outcome
-// every wrapper computes before its rout/retreat stores.
-MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                          const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState);
-
 // 00498990's destination for the 0048e740 attacker (Q6, Q8; the attacker never
-// goes through 00498be0 and is never removed). Every probe is the full 004dca30
+// goes through 00498be0, and 00498990 never removes it -- an outcome-2 attacker
+// then reaches the unported 00497760, which can). Every probe is the full 004dca30
 // (admitsOnOriginalMap): (1) its own hex (4989d9) -- always, for a lone attacker
 // on the original map; (2) else the first neighbour, direction order 0..5, that
 // is adjacent to the defender hex (004748a0) and admits (4989eb..498a55); (3)
@@ -1179,8 +1180,8 @@ MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx
 // the defender hex (498a9a), its result not checked by the original.
 struct AttackerRelocation {
     int hexId = -1;
-    bool searched = false;      // step 3 ran: 498a70/498a7b force outcome 2 (no formation write)
-    bool searchFailed = false;  // step 3 found nothing: port bound, the attacker keeps its hex
+    bool searched = false;  // step 3 ran: 498a70/498a7b force outcome 2 (no formation write); a
+                            // failed search keeps the attacker's own hex (port bound)
 };
 AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attackerIdx, int defenderHex,
                                             const SpreadTable& unitTypes, const ScenarioMap& map,
@@ -1347,9 +1348,11 @@ struct AttackResult {
     // attacker slot (48f42f..48f4bd), the one wrapper that runs a morale check
     // on its attacker, gated on the primary defender's weapon Range > 1 and
     // that defender still standing (kNone). The broken attacker goes through
-    // relocateBrokenAttacker (00498990), never 00498be0, and is never removed:
-    // kRout when the check routed or 00498990 step 3 forced outcome 2, kRetreat
-    // when its slot outcome stayed 1 (string 29). The melee attacker rout sites
+    // relocateBrokenAttacker (00498990), never 00498be0, and the port never
+    // removes it (port bound: the original's 00497760, unported, runs after an
+    // outcome-2 attacker and has removal branches and its own notice). kRout
+    // when the check routed or 00498990 step 3 forced outcome 2, kRetreat when
+    // its slot outcome stayed 1 (string 29). The melee attacker rout sites
     // (48b3e2, 48bfcd, 48cd6d, 48d986) have no port pass. Q6, Q8.
     CombatOutcomeKind attackerOutcomeKind = CombatOutcomeKind::kNone;
     // When attackerOutcomeKind is kRout or kRetreat: the hex 00498990 left the

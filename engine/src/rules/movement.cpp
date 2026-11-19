@@ -179,7 +179,7 @@ bool isZocHex(const BattleState& state, int side, int hexId,
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
         // Check coordinates before encoding: negative rows must not wrap.
         if (nc < 0 || nc >= map.info.xsize || nr < 0 || nr >= map.info.ysize) continue;
-        const int neighbor = nc * 100 + nr;
+        const int neighbor = hexIdOf(nc, nr);
         if (!hexAt(map, neighbor)) continue;
         const auto& occupants = state.unitsAt(neighbor);
         if (!enemyOwns(occupants)) continue;

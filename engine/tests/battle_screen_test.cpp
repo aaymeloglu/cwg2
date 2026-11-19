@@ -1743,41 +1743,6 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     CHECK(opened.find("lucky shot") == std::string::npos);
 }
 
-TEST_CASE("Stage 15 T7 [RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows string 29; an "
-          "attacker rout or destroy shows neither retreat notice") {
-    Harness h;
-    BattleScreen s(makeTestModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
-
-    const std::string kDefenderNotice = "Sir, the defender's men have given up their ground.";
-    const std::string kWithdrewNotice = kAttackersWithdrewText;
-
-    AttackResult attackerRetreat;
-    attackerRetreat.ok = true;
-    attackerRetreat.attackerCasualties = 4;
-    attackerRetreat.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
-    s.presentAttackResult(h.ctx, attackerRetreat);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kWithdrewNotice);
-
-    // 498b21: outcome 2 skips the notice (00497760, unported, owns what a routed
-    // attacker shows).
-    AttackResult attackerRout = attackerRetreat;
-    attackerRout.attackerOutcomeKind = CombatOutcomeKind::kRout;
-    s.presentAttackResult(h.ctx, attackerRout);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() != kWithdrewNotice);
-    CHECK(s.arrivalModalMessage() != kDefenderNotice);
-
-    AttackResult attackerDestroyed = attackerRetreat;
-    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    s.presentAttackResult(h.ctx, attackerDestroyed);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() != kWithdrewNotice);
-    CHECK(s.arrivalModalMessage() != kDefenderNotice);
-}
-
 namespace {
 // Drains every remaining queued modal (dismissing via Enter), returning
 // EVERY message shown along the way (the currently-open one first). Guard-
@@ -1794,6 +1759,46 @@ std::vector<std::string> drainAllModals(Harness& h, BattleScreen& s) {
     return seen;
 }
 }  // namespace
+
+TEST_CASE("Stage 15 T7 [RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows string 29; an "
+          "attacker rout or destroy shows neither retreat notice") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kDefenderNotice = kDefenderRetreatedText;
+    const std::string kWithdrewNotice = kAttackersWithdrewText;
+    const auto shows = [](const std::vector<std::string>& modals, const std::string& text) {
+        return std::find(modals.begin(), modals.end(), text) != modals.end();
+    };
+
+    AttackResult attackerRetreat;
+    attackerRetreat.ok = true;
+    attackerRetreat.attackerCasualties = 4;
+    attackerRetreat.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    s.presentAttackResult(h.ctx, attackerRetreat);
+    REQUIRE(s.turnModalOpen());
+    const std::vector<std::string> retreatModals = drainAllModals(h, s);
+    REQUIRE_FALSE(retreatModals.empty());
+    CHECK(retreatModals[0] == kWithdrewNotice);
+    CHECK_FALSE(shows(retreatModals, kDefenderNotice));
+
+    // 498b21: outcome 2 skips the notice (port bound: the unported 00497760 shows its own).
+    AttackResult attackerRout = attackerRetreat;
+    attackerRout.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    s.presentAttackResult(h.ctx, attackerRout);
+    const std::vector<std::string> routModals = drainAllModals(h, s);
+    CHECK_FALSE(shows(routModals, kWithdrewNotice));
+    CHECK_FALSE(shows(routModals, kDefenderNotice));
+
+    AttackResult attackerDestroyed = attackerRetreat;
+    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    s.presentAttackResult(h.ctx, attackerDestroyed);
+    const std::vector<std::string> destroyedModals = drainAllModals(h, s);
+    CHECK_FALSE(shows(destroyedModals, kWithdrewNotice));
+    CHECK_FALSE(shows(destroyedModals, kDefenderNotice));
+}
 
 TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, no-legal-hex "
           "destroy shows a modal instead of silently vanishing off the board -- text picked by "
@@ -1848,7 +1853,7 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
 
     const std::string kSurrenderText = "The brigade had no choice but to surrender.";
     const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
-    const std::string kRetreatNotice = "Sir, the defender's men have given up their ground.";
+    const std::string kRetreatNotice = kDefenderRetreatedText;
 
     // Ordinary retreat (a legal hex existed) -- the pre-existing retreat
     // notice fires as modal #1; drain the WHOLE queue (not just modal #1)

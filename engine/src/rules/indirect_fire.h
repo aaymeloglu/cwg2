@@ -11,8 +11,8 @@
 namespace cwg2 {
 
 // Stage 14 #10 (Lane C): the pure indirect-fire rules of 00490430/00461ed0/0048e740.
-// The indirect predicate itself is combat.h's weaponIsIndirect (WEAPON "Indirect?"
-// != 0); this header cannot include combat.h (combat.h includes it).
+// The indirect predicate itself is rules/combat_basics.h's weaponIsIndirect (WEAPON
+// "Indirect?" != 0).
 
 // The outcome of 00490430:90-108 for one indirect order.
 struct IndirectShot {

@@ -225,6 +225,8 @@ inline constexpr const char* kFlankWarningText =
     "Sir, if we do not capture the enemy position,\nthe brigade has no safe place to fall back,\n"
     "and will surely break and run.\nAre you sure you want the boys to\ncarry out this attack?";
 
+// string_2.txt id 28: the NOTICE 00498be0 shows when a defender retreats.
+inline constexpr const char* kDefenderRetreatedText = "Sir, the defender's men have given up their ground.";
 // string_2.txt id 29 (cache slot 0x1c, 0x5e0b20): the NOTICE body (class 3) 00498990
 // shows at 498b40..498b53 when the 0048e740 attacker withdraws with slot outcome 1
 // (AttackResult::attackerOutcomeKind kRetreat).

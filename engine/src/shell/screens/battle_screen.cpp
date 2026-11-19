@@ -900,9 +900,10 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // Retreat notices BEFORE the result modal (gameplay.md §2), in the original's
     // order: a defender's retreat (00498be0, string 28), then the 0048e740
     // attacker's withdrawal (00498990 498b21..498b53, string 29, only when its
-    // slot outcome is still 1 = kind kRetreat). An attacker rout shows neither
-    // (00498990 skips the notice; 00497760 is unported).
-    if (result.defenderRetreated) modalQueue_.push_back("Sir, the defender's men have given up their ground.");
+    // slot outcome is still 1 = kind kRetreat). An attacker rout shows neither:
+    // 00498990 skips the notice for outcome 2; port bound, the unported 00497760
+    // it then calls has a notice of its own.
+    if (result.defenderRetreated) modalQueue_.push_back(kDefenderRetreatedText);
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);
 
     // Trapped-destroy notice (owner report: a surrounded unit forced to
@@ -932,9 +933,8 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // even during the AI's own half, per this file's own "MODALS (FIX
     // ROUND)" citation; only outright rejections are silenced for the AI).
     //
-    // NARROWED (review round, spec-review catch): gated on
-    // `defenderTrappedDestroyed` (00498990 never traps the attacker), NOT on the
-    // coarser `kSurrenderDestroy` outcome kind. That kind ALSO covers the
+    // Gated on `defenderTrappedDestroyed` (00498990 never traps the attacker), NOT
+    // on the coarser `kSurrenderDestroy` outcome kind. That kind ALSO covers the
     // port's OTHER destroy site -- casualties alone zeroing a unit's men,
     // `applyCasualtySeverity`'s own `evictUnit` call, which goes through
     // `combat_DrlApplyCasualtySeverity` (`00462a60`, read in full) --

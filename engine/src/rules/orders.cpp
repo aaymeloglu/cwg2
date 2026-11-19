@@ -20,12 +20,11 @@ namespace {
 // Half). Out-of-bounds neighbors are silently skipped (never counted),
 // matching every other bounds-tolerant reader in this codebase.
 int friendlyNeighborCount(const BattleState& state, const BattleUnit& unit, const ScenarioMap& map) {
-    const int col = unit.hexId / 100;
-    const int row = unit.hexId % 100;
+    const auto [col, row] = hexColRow(unit.hexId);
     int count = 0;
     for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
         if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
-        const std::vector<int>& occ = state.unitsAt(ncol * 100 + nrow);
+        const std::vector<int>& occ = state.unitsAt(hexIdOf(ncol, nrow));
         if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side) ++count;
     }
     return count;

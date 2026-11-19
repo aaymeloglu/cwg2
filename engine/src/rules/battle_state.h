@@ -10,7 +10,8 @@
 
 namespace cwg2 {
 
-// BattleUnit::outcomeCode (roster +0xac) values the port writes or tests.
+// BattleUnit::outcomeCode (roster +0xac) values the port writes or tests. Tests assert
+// the raw roster values (2, 5), not these names, so a wrong constant fails.
 inline constexpr int kOutcomeActive = 0;
 inline constexpr int kOutcomeRouted = 2;
 inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
@@ -58,7 +59,7 @@ struct BattleUnit {
     // the opposite slot. Retreat/rout clears the history (00498be0).
     std::array<bool, 6> attackedFromDir{};
 
-    // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved (below).
+    // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved (above).
     // Writers: a rout -> 2 (the do_the_combat wrappers' `==2` stores, Q6,
     // retreat.cpp's collapse before the search); 00498990 step 3 -> 2 (498a70,
     // retreat.cpp relocateBrokenAttacker); a trapped retreat -> 5 (00498be0
@@ -73,7 +74,7 @@ struct BattleUnit {
     // kRoutedMoveRefusal citation); the port's prior "a completed move also
     // clears this" compensating deviation is gone now that the real block
     // is in place.
-    int outcomeCode = 0;
+    int outcomeCode = kOutcomeActive;
     // +0xd8: morale-history input. Three live writers, all ported
     // (combat.h's own `historyTerm` citation has the full trail): the melee
     // CR 0x18 site, the manual Rally 'Y'/'B' pair

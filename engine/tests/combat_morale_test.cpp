@@ -1214,9 +1214,8 @@ TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though pre
 // resolved to kNone (still standing).
 // ---------------------------------------------------------------------------
 
-TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long-range defender "
-          "can send the attacker itself into a forced retreat "
-          "[RE 0048e740 disasm: the attacker-slot second morale-check loop, gated on !bVar2]") {
+TEST_CASE("resolveAttack: kRangedMutual attacker rout -- a standing long-range defender routs a lone "
+          "attacker, which 00498990 keeps on its own hex [RE 0048e740 attacker slot, 00498990 step 1]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     // Both artillery-range weapons (Range=5 > 1) so dispatch is kRangedMutual

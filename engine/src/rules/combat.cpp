@@ -27,12 +27,6 @@ namespace {
 // derived from the original's own table).
 constexpr std::array<int, 6> kOppositeDir = {3, 4, 5, 0, 1, 2};
 
-// hexId = col*100+row (movement.cpp's own established convention -- rules/
-// has no shared decoder, `cwg2_rules` links `cwg2_gamedata` ONLY and can't
-// reach battle/hex_geometry.h's HexGeometry).
-int colOf(int hexId) { return hexId / 100; }
-int rowOf(int hexId) { return hexId % 100; }
-
 }  // namespace
 
 // Promoted out of the anonymous namespace above (Stage 6 Task 11, combat.h's
@@ -206,8 +200,11 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange) {
     // that always ends exactly adjacent to the target). Range>1: true
     // long-range/artillery (FUN_00490430, 00490430:58's own `distance<=Range`
     // gate, no movement, no "+1" slack).
-    if (weaponRange <= 1)
-        return hexDirection(colOf(fromHexId), rowOf(fromHexId), colOf(targetHexId), rowOf(targetHexId)) >= 0;
+    if (weaponRange <= 1) {
+        const auto [fromCol, fromRow] = hexColRow(fromHexId);
+        const auto [toCol, toRow] = hexColRow(targetHexId);
+        return hexDirection(fromCol, fromRow, toCol, toRow) >= 0;
+    }
     return hexDistance(fromHexId, targetHexId) <= weaponRange;
 }
 
@@ -234,10 +231,8 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
     if (occupants.empty()) return false;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    const int fromCol = colOf(attacker.hexId);
-    const int fromRow = rowOf(attacker.hexId);
-    const int toCol = colOf(targetHexId);
-    const int toRow = rowOf(targetHexId);
+    const auto [fromCol, fromRow] = hexColRow(attacker.hexId);
+    const auto [toCol, toRow] = hexColRow(targetHexId);
     // Direction as seen from the DEFENDER looking back at the attacker
     // (combat.md's own "FUN_00434230(hexBeingAttacked, attackFromHex)"
     // citation -- the direction FROM the defender's hex TO the attacker's).

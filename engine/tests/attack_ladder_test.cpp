@@ -634,7 +634,7 @@ TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank
         CHECK(plan(f).result.refusal == AttackRefusal::kNoSupply);
     }
     {
-        // 00475620 (ruling C5): on a 10-row map, row 9 is off the original's playable map
+        // 00475620: on a 10-row map, row 9 is off the original's playable map
         // (row <= H-2) though the port's map holds it. Both flanks are empty Flee-3 grass
         // that the terrain rule alone would admit; the on-map test refuses them.
         const auto f = setup({}, 10);

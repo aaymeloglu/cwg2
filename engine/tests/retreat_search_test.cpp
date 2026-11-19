@@ -87,6 +87,21 @@ struct SearchBoard {
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
         return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map);
     }
+    AttackerRelocation relocation(int attacker, int defenderHex) const {
+        return chooseAttackerRelocation(state, attacker, defenderHex, types, map, tiles, terrain, trans);
+    }
+    MoraleOutcomeResult relocate(int attacker, MoraleOutcome outcome, int defenderHex) {
+        return relocateBrokenAttacker(state, attacker, outcome, defenderHex, types, map, tiles, terrain, trans);
+    }
+    // 00498990 boards: the attacker (side 0) and a stack-compatible artillery partner on
+    // 2020 (occupancy 2, so the own hex never admits), the defender on 2220. The
+    // neighbours of 2020 beside 2220 are d 1 = 2120 and d 2 = 2121. Returns the attacker.
+    int stackedAttackerAt2020(int formation = 1) {
+        const int a = add(kInfantry, 2020, 0, formation);
+        add(kArtillery, 2020, 0);
+        add(kInfantry, 2220, 1);
+        return a;
+    }
     // The research examples' start: the mover on 2020, the attacker N on 2019 (d = 0),
     // every neighbour of 2020 blocked. Returns the mover.
     int enclosedAt2020() {
@@ -603,11 +618,9 @@ TEST_CASE("00498990 step 1: a lone attacker keeps its own hex, even on refused t
         SearchBoard b;
         const int a = b.add(kInfantry, 2020, 0);
         b.add(kInfantry, 2220, 1);
-        const AttackerRelocation r =
-            chooseAttackerRelocation(b.state, a, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+        const AttackerRelocation r = b.relocation(a, 2220);
         CHECK(r.hexId == 2020);
         CHECK_FALSE(r.searched);
-        CHECK_FALSE(r.searchFailed);
     }
     SECTION("own hex and every neighbour unresolved") {
         SearchBoard b;
@@ -615,8 +628,7 @@ TEST_CASE("00498990 step 1: a lone attacker keeps its own hex, even on refused t
         b.add(kInfantry, 2220, 1);
         b.block(2020);
         b.blockNeighbours(2020);
-        const AttackerRelocation r =
-            chooseAttackerRelocation(b.state, a, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+        const AttackerRelocation r = b.relocation(a, 2220);
         CHECK(r.hexId == 2020);
         CHECK_FALSE(r.searched);
     }
@@ -627,8 +639,7 @@ TEST_CASE("00498990 step 1: a lone attacker keeps its own hex, even on refused t
         SearchBoard b;
         const int a = b.add(kInfantry, 3920, 0);
         b.add(kInfantry, 3720, 1);
-        const AttackerRelocation r =
-            chooseAttackerRelocation(b.state, a, 3720, b.types, b.map, b.tiles, b.terrain, b.trans);
+        const AttackerRelocation r = b.relocation(a, 3720);
         CHECK(r.hexId == 3820);
         CHECK_FALSE(r.searched);
     }
@@ -636,18 +647,14 @@ TEST_CASE("00498990 step 1: a lone attacker keeps its own hex, even on refused t
 
 TEST_CASE("00498990 step 2: a stacked attacker takes the first neighbour, in direction order, that is "
           "adjacent to the defender and admits", "[stage15][relocation]") {
-    // 4989eb..498a55. Attacker + partner at 2020 (occupancy 2: own hex refused);
-    // defender at 2220. The neighbours of 2020 adjacent to 2220 are d 1 = 2120 and
-    // d 2 = 2121.
+    // 4989eb..498a55: d 1 = 2120 first, then d 2 = 2121.
     SearchBoard b;
-    const int a = b.add(kInfantry, 2020, 0);
-    b.add(kArtillery, 2020, 0);
-    b.add(kInfantry, 2220, 1);
-    AttackerRelocation r = chooseAttackerRelocation(b.state, a, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+    const int a = b.stackedAttackerAt2020();
+    AttackerRelocation r = b.relocation(a, 2220);
     CHECK(r.hexId == 2120);
     CHECK_FALSE(r.searched);
     b.block(2120);
-    r = chooseAttackerRelocation(b.state, a, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+    r = b.relocation(a, 2220);
     CHECK(r.hexId == 2121);
     CHECK_FALSE(r.searched);
 }
@@ -658,21 +665,15 @@ TEST_CASE("00498990 step 3: the mode-0 search runs unchecked and forces outcome 
     // then 0048ab80(attacker, 2020, 2220, 0). d = 00434230(2020, 2220) = 1 (line entry
     // (21,20), the first one, neighbours 2020), so the first probe is d+3 = SW 1921.
     SearchBoard b;
-    const int a = b.add(kInfantry, 2020, 0, /*formation=*/1);
-    b.add(kArtillery, 2020, 0);
-    b.add(kInfantry, 2220, 1);
+    const int a = b.stackedAttackerAt2020();
     b.block({2120, 2121});
-    const AttackerRelocation r =
-        chooseAttackerRelocation(b.state, a, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+    const AttackerRelocation r = b.relocation(a, 2220);
     CHECK(r.hexId == 1921);
     CHECK(r.searched);
-    CHECK_FALSE(r.searchFailed);
 
-    const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kRetreat, 2220, b.types,
-                                                           b.map, b.tiles, b.terrain, b.trans);
+    const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
     CHECK(out.kind == CombatOutcomeKind::kRout);  // a retreat became a rout at 498a70
     CHECK(out.retreatHexId == 1921);
-    CHECK(out.retreat.retreated);
     CHECK(b.state.units[size_t(a)].hexId == 1921);
     CHECK(b.state.units[size_t(a)].outcomeCode == 2);
     CHECK(b.state.units[size_t(a)].formation == 1);  // no formation write on this path
@@ -680,25 +681,20 @@ TEST_CASE("00498990 step 3: the mode-0 search runs unchecked and forces outcome 
 
 TEST_CASE("00498990 step 3 finds nothing: port bound keeps the attacker on its hex, never destroyed",
           "[stage15][relocation]") {
-    // The original hits the CanStackUnitHere assert (combatrl.c 0xc35, 498af8) with an
-    // undetermined aftermath; the port keeps the attacker (ledger WATCH S15-B1).
+    // The original fails the 004dca30 re-check, asserts (combatrl.c 0xc35, 498af8) and
+    // reaches 00497550 with hex -1; the port keeps the hex (ledger WATCH S15-B1).
     SearchBoard b;
     b.blockAllExcept({});
-    const int a = b.add(kInfantry, 2020, 0, /*formation=*/1);
-    b.add(kArtillery, 2020, 0);
-    b.add(kInfantry, 2220, 1);
-    const AttackerRelocation r =
-        chooseAttackerRelocation(b.state, a, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+    const int a = b.stackedAttackerAt2020();
+    const AttackerRelocation r = b.relocation(a, 2220);
     CHECK(r.searched);
-    CHECK(r.searchFailed);
     CHECK(r.hexId == 2020);
 
-    const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kRetreat, 2220, b.types,
-                                                           b.map, b.tiles, b.terrain, b.trans);
+    const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
     CHECK(out.kind == CombatOutcomeKind::kRout);  // 498a70 ran before the search
-    CHECK_FALSE(out.retreat.destroyed);
     CHECK(b.state.units[size_t(a)].hexId == 2020);
     CHECK(b.state.units[size_t(a)].men == 100);
+    CHECK(b.state.unitsAt(2020).size() == 2);
     CHECK(b.state.units[size_t(a)].outcomeCode == 2);
 }
 
@@ -708,8 +704,7 @@ TEST_CASE("0048e740 attacker slot: a rout collapses before 00498990 (48f450, 48f
         SearchBoard b;
         const int a = b.add(kInfantry, 2020, 0, /*formation=*/1);
         b.add(kInfantry, 2220, 1);
-        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kRout, 2220, b.types,
-                                                               b.map, b.tiles, b.terrain, b.trans);
+        const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRout, 2220);
         CHECK(out.kind == CombatOutcomeKind::kRout);
         CHECK(out.retreatHexId == 2020);
         CHECK(b.state.units[size_t(a)].hexId == 2020);
@@ -722,11 +717,8 @@ TEST_CASE("0048e740 attacker slot: a rout collapses before 00498990 (48f450, 48f
         // collapse after 00498990 no hex would admit and step 3 would fail on 2020.
         SearchBoard b;
         b.terrain = fleeTerrain({{1, 1, 0, 3, 3}, {1, 1, 1, 3, 0}});
-        const int a = b.add(kInfantry, 2020, 0, /*formation=*/1);
-        b.add(kArtillery, 2020, 0);
-        b.add(kInfantry, 2220, 1);
-        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kRout, 2220, b.types,
-                                                               b.map, b.tiles, b.terrain, b.trans);
+        const int a = b.stackedAttackerAt2020();
+        const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRout, 2220);
         CHECK(out.kind == CombatOutcomeKind::kRout);
         CHECK(out.retreatHexId == 2120);
         CHECK(b.state.units[size_t(a)].hexId == 2120);
@@ -740,18 +732,16 @@ TEST_CASE("0048e740 attacker slot: a rout collapses before 00498990 (48f450, 48f
         b.add(kInfantry, 2220, 1);
         b.state.units[size_t(a)].attackedFromDir[2] = true;
         b.state.units[size_t(c)].attackedFromDir[2] = true;
-        relocateBrokenAttacker(b.state, a, MoraleOutcome::kRetreat, 2220, b.types, b.map, b.tiles, b.terrain,
-                               b.trans);
+        b.relocate(a, MoraleOutcome::kRetreat, 2220);
         CHECK(b.state.units[size_t(a)].attackedFromDir[2]);
-        relocateBrokenAttacker(b.state, c, MoraleOutcome::kRout, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+        b.relocate(c, MoraleOutcome::kRout, 2220);
         CHECK_FALSE(b.state.units[size_t(c)].attackedFromDir[2]);
     }
     SECTION("stand fast") {
         SearchBoard b;
         const int a = b.add(kInfantry, 2020, 0, /*formation=*/1);
         b.add(kInfantry, 2220, 1);
-        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kStandFast, 2220,
-                                                               b.types, b.map, b.tiles, b.terrain, b.trans);
+        const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kStandFast, 2220);
         CHECK(out.kind == CombatOutcomeKind::kNone);
         CHECK(out.retreatHexId == -1);
         CHECK(b.state.units[size_t(a)].formation == 1);
@@ -761,46 +751,40 @@ TEST_CASE("0048e740 attacker slot: a rout collapses before 00498990 (48f450, 48f
 
 TEST_CASE("00498990 outcome 1 (498b21..498b9e): a withdrawing attacker loses 2 supply, floored at 0; a rout "
           "or a forced step-3 rout does not", "[stage15][relocation]") {
-    // cmp eax,2; jl: supply >= 2 -> supply - 2, else 0.
-    for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 3}, {2, 0}, {1, 0}, {0, 0}}) {
-        INFO("supply before=" << before);
-        SearchBoard b;
-        const int a = b.add(kInfantry, 2020, 0);
-        b.add(kInfantry, 2220, 1);
-        b.state.units[size_t(a)].supply = before;
-        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kRetreat, 2220, b.types,
-                                                               b.map, b.tiles, b.terrain, b.trans);
-        CHECK(out.kind == CombatOutcomeKind::kRetreat);  // the shell's string-29 condition
-        CHECK(b.state.units[size_t(a)].supply == after);
+    SECTION("lone attacker keeps its hex: cmp eax,2; jl -- supply >= 2 loses 2, else 0") {
+        for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 3}, {2, 0}, {1, 0}, {0, 0}}) {
+            INFO("supply before=" << before);
+            SearchBoard b;
+            const int a = b.add(kInfantry, 2020, 0);
+            b.add(kInfantry, 2220, 1);
+            b.state.units[size_t(a)].supply = before;
+            const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
+            CHECK(out.kind == CombatOutcomeKind::kRetreat);  // the shell's string-29 condition
+            CHECK(b.state.units[size_t(a)].supply == after);
+        }
     }
     SECTION("rout (slot outcome 2): no supply change") {
         SearchBoard b;
         const int a = b.add(kInfantry, 2020, 0);
         b.add(kInfantry, 2220, 1);
         b.state.units[size_t(a)].supply = 5;
-        relocateBrokenAttacker(b.state, a, MoraleOutcome::kRout, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+        b.relocate(a, MoraleOutcome::kRout, 2220);
         CHECK(b.state.units[size_t(a)].supply == 5);
     }
     SECTION("retreat forced to rout by step 3 (498a7b): no supply change") {
         SearchBoard b;
-        const int a = b.add(kInfantry, 2020, 0);
-        b.add(kArtillery, 2020, 0);
-        b.add(kInfantry, 2220, 1);
+        const int a = b.stackedAttackerAt2020();
         b.block({2120, 2121});
         b.state.units[size_t(a)].supply = 5;
-        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kRetreat, 2220, b.types,
-                                                               b.map, b.tiles, b.terrain, b.trans);
+        const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
         CHECK(out.kind == CombatOutcomeKind::kRout);
         CHECK(b.state.units[size_t(a)].supply == 5);
     }
     SECTION("step-2 neighbour: still outcome 1, supply - 2") {
         SearchBoard b;
-        const int a = b.add(kInfantry, 2020, 0);
-        b.add(kArtillery, 2020, 0);
-        b.add(kInfantry, 2220, 1);
+        const int a = b.stackedAttackerAt2020();
         b.state.units[size_t(a)].supply = 5;
-        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kRetreat, 2220, b.types,
-                                                               b.map, b.tiles, b.terrain, b.trans);
+        const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
         CHECK(out.kind == CombatOutcomeKind::kRetreat);
         CHECK(out.retreatHexId == 2120);
         CHECK(b.state.units[size_t(a)].supply == 3);

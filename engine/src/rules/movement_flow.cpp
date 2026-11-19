@@ -101,7 +101,7 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
         const auto [col, row] = hexColRow(hexId);
         for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
-            const int neighborHex = ncol * 100 + nrow;
+            const int neighborHex = hexIdOf(ncol, nrow);
             if (strictStacking) {  // 0045e900 with DAT_004f40f8 = 1: any friendly occupant blocks
                 const std::vector<int>& occ = state.unitsAt(neighborHex);
                 if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side) continue;

@@ -291,8 +291,10 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         CHECK(result.attackerRetreatHexId == after.units[size_t(attackerIdx)].hexId);
     }
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.attackerRetreatHexId >= 0);
+    // Return-fire casualties zeroed it: the port's relocation never removes the attacker
+    // (00498990 cannot; the unported 00497760 could).
     if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
-        CHECK(after.units[size_t(attackerIdx)].men == 0);  // return-fire casualties zeroed it (00498990 never removes the attacker)
+        CHECK(after.units[size_t(attackerIdx)].men == 0);
 
     // ---- A4 modal ----
     assertModalWellFormed(result);
