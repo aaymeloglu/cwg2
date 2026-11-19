@@ -1,5 +1,6 @@
 #include "rules/combat_eligibility.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "rules/combat.h"        // weaponIntCol, weaponIsIndirect, unitClassOf, withinWeaponReach, calcAttackNumberAtHex,
@@ -85,46 +86,58 @@ OrderResult meleeLadder(const BattleState& state, int attackerIdx, int fromHexId
     // 2: no path (4912da..491379). Reach from the chosen attack-from hex; planAttack's
     // approach search stands in for state_ComputeMovePath.
     if (!withinWeaponReach(fromHexId, targetHexId, range)) return attackRefusal(AttackRefusal::kNoPath);
-    // 3: 00491760 (4913e5..491407, Q2), code 1. The port keeps the Stage 13 complete
-    // move + Form + Attack budget for Range 0 and 1 (the original's Range 1 exit budgets
-    // only the target's Attack cost; orders.md "Stage 13 T4", a standing deviation).
-    const AttackFormationPreview form = computeAttackFormationPreview(
-        fromHexId, attacker.formation, mpRemaining, attacker.unitTypeIdx, attacker.weaponIdx, unitTypes, weapons, map,
-        tileInfo, terrFx, transFx);
-    if (form.needsReform && !form.ok) return attackRefusal(AttackRefusal::kNoPath);
-    const AttackMpPreview mp = computeAttackMpCostPreview(targetHexId, form.resultFormation, form.resultMp,
-                                                          attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
-                                                          transFx, range);
-    if (!mp.ok) return attackRefusal(AttackRefusal::kNoPath);
-    // 4: 004651c0 (491409..491420, Q3), code 2.
+    // 3: 00491760 (4913e5..491407, Q2), code 1.
+    if (!meleeAttackBudgetFits(attacker, fromHexId, mpRemaining, targetHexId, unitTypes, weapons, map, tileInfo,
+                               terrFx, transFx))
+        return attackRefusal(AttackRefusal::kNoPath);
+    // 4: 004651c0 (491409..491420, Q3), code 2. u7/u8 are 0044aed0's slots, which its tail
+    // clamps to [1, 99] (D, decomp lines ~90-107): a unit without a leader reads 1, not 0.
+    const auto leaderSlot = [&](LeaderInfluenceSlot slot) {
+        return std::clamp(leaderInfluenceValue(state, attacker, slot), 1.0, 99.0);
+    };
     if (!meleeDifficultyGatePasses(opts.difficulty, attacker.stat7, attacker.stat8, attacker.stat9, attacker.stat10,
-                                   attacker.stat11,
-                                   leaderInfluenceValue(state, attacker, LeaderInfluenceSlot::kSeverityBias),
-                                   leaderInfluenceValue(state, attacker, LeaderInfluenceSlot::kBreakpoint)))
+                                   attacker.stat11, leaderSlot(LeaderInfluenceSlot::kSeverityBias),
+                                   leaderSlot(LeaderInfluenceSlot::kBreakpoint)))
         return attackRefusal(AttackRefusal::kNotWorthy);
     // 5: 00464e50(unit, target, DAT_004f9ed4 = attack-from hex) (491429..491447), code 2.
     if (!attackWorthy(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx))
         return attackRefusal(AttackRefusal::kNotWorthy);
     // 6: 00464a70 while a Charge is armed (491450..491477): a non-zero return is the code
     // and clears the flag; 0 (paid or free) keeps it. planCharge is that gate.
-    bool chargeStillArmed = opts.charge == ChargeIntent::kAccepted;
     if (opts.charge == ChargeIntent::kArmed) {
         const ChargePlan charge = planCharge(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons, terrFx,
                                              transFx, tileInfo, map);
         if (charge.refusal == ChargeRefusal::kLosingHeart) return attackRefusal(AttackRefusal::kChargeLosingHeart);
         if (charge.refusal == ChargeRefusal::kInsufficientMorale)  // string 36 is 00464a70's own modal
             return {false, kChargeInsufficientMoraleText, AttackRefusal::kChargeRefused};
-        chargeStillArmed = true;
     }
+    // Past rung 6 an armed Charge is still armed (kArmed passed 00464a70; kAccepted already had).
+    const bool chargeStillArmed = opts.charge != ChargeIntent::kNone;
     // 7: supply - 1 < 0 (491485..491494), code 3.
     if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
     // 8: supply - DAT_004f4924 - 1 < 0 (49149d..4914b2), code 6: rung 7 again for an ordinary
     // attack, supply <= 1 for an armed Charge. The port's only copy of this rule.
+    // PORT BOUND (DRAFTING DECISION 9): the shell plans an armed paid Charge with this rung
+    // BEFORE asking the 0x70 confirm, so supply 1 shows string 44 alone; the original asks
+    // 0x70 inside rung 6 and shows string 44 after a Yes.
     if (attacker.supply - (chargeStillArmed ? 1 : 0) - 1 < 0) return attackRefusal(AttackRefusal::kChargeNoSupply);
     return {true, ""};
 }
 
 }  // namespace
+
+bool meleeAttackBudgetFits(const BattleUnit& attacker, int fromHexId, int mpRemaining, int targetHexId,
+                           const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
+                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    const AttackFormationPreview form = computeAttackFormationPreview(
+        fromHexId, attacker.formation, mpRemaining, attacker.unitTypeIdx, attacker.weaponIdx, unitTypes, weapons, map,
+        tileInfo, terrFx, transFx);
+    if (form.needsReform && !form.ok) return false;
+    return computeAttackMpCostPreview(targetHexId, form.resultFormation, form.resultMp, attacker.unitTypeIdx,
+                                      unitTypes, map, tileInfo, terrFx, transFx,
+                                      weaponIntCol(attacker, weapons, "Range", 0))
+        .ok;
+}
 
 bool attackUsesRangedLadder(const BattleUnit& unit, const SpreadTable& weapons) {
     return weaponIntCol(unit, weapons, "Range", 0) >= 2;  // 416c48..416c52: cmp ebx,2; jl melee

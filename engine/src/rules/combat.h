@@ -1445,7 +1445,7 @@ struct AttackResult {
 // relying on the kNone fallback (clarity/testability, even though the
 // fallback would produce the identical value) -- see ai_turn_driver.cpp's
 // own citation.
-// `opts.difficulty`/`opts.timeOfDayBonus` (Stage 8 W3, folded into
+// `opts.eligibility.difficulty`/`opts.timeOfDayBonus` (Stage 8 W3, folded into
 // `AttackOptions` Stage 11 Task 4 -- see that struct's own citation): thread
 // straight through to the new per-attack org/health decrement package's own
 // `statDamageSuccessProbability`/`applyTerrainStatDamage`/
@@ -1496,12 +1496,10 @@ struct AttackResult {
 // preflight passes to attackEligibilityFrom / indirectTargetEligibility.
 // The shell fills it from eligibilityOptionsForRules(); attack_grind fills every
 // field explicitly. Its `charge` field is ignored: resolveAttack derives the
-// intent from `charge` (kAccepted when set, else kNone). `difficulty` above is the
-// decrement package's input; the shell sets it and `eligibility.difficulty` from the
-// same Prefs::difficulty.
+// intent from `charge` (kAccepted when set, else kNone). `eligibility.difficulty` is
+// also the per-attack decrement package's difficulty (Prefs::difficulty, one field).
 struct AttackOptions {
     StackTargetChoice choice = StackTargetChoice::kNone;
-    int difficulty = 0;
     int timeOfDayBonus = 0;
     bool charge = false;
     int chargeRolls = 0;

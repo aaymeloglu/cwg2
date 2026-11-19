@@ -86,9 +86,9 @@ inline SpreadTable formChangeUnitTypes() {
 inline constexpr int kGateReadyStat = 90;
 
 // 00464e50 (worthiness; ranged rung 6, melee rung 5): the attack number is stat9-driven,
-// so stat9 = kGateReadyStat clears the 1.1 / 1.2 threshold on a flat fixture. For a
-// fixture attacker that is not about worthiness.
-inline void passWorthiness(BattleUnit& attacker) { attacker.stat9 = kGateReadyStat; }
+// so stat9 >= kGateReadyStat clears the 1.1 / 1.2 threshold on a flat fixture. For a
+// fixture attacker that is not about worthiness; never lowers an explicit stat.
+inline void passWorthiness(BattleUnit& attacker) { attacker.stat9 = std::max(attacker.stat9, kGateReadyStat); }
 // 004651c0 (melee rung 4, Beginner): stat7, stat8 and stat9 must each exceed 24. Raises
 // stat7 and stat8 to 25, the smallest passing value (pair with passWorthiness for stat9):
 // both also feed organizationStrength and firepower, so the fixture moves as little as
@@ -97,6 +97,11 @@ inline constexpr int kDifficultyGateStat = 25;
 inline void passDifficultyGate(BattleUnit& attacker) {
     attacker.stat7 = std::max(attacker.stat7, kDifficultyGateStat);
     attacker.stat8 = std::max(attacker.stat8, kDifficultyGateStat);
+}
+// Both melee-ladder stat gates (rungs 4 and 5) for a fixture attacker that is about neither.
+inline void passMeleeLadder(BattleUnit& attacker) {
+    passWorthiness(attacker);
+    passDifficultyGate(attacker);
 }
 
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).

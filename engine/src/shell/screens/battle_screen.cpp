@@ -1528,17 +1528,12 @@ void BattleScreen::onIndirectFireModalDismissed(AppContext& ctx) {
 void BattleScreen::onChargeModalDismissed(AppContext& ctx) {
     const bool yes = confirmModal_->confirmed();
     closeModal();
-    if (!yes) {
-        // 00464a70 returns 5 on a declined confirm: No_sir (presentRefusalCue), no
-        // state change, no modal (orders.md "Correction to §1b").
-        input_.resolvePendingChargeAttack(false);
-        return;
-    }
-    // Revalidate the accepted ordinary plan, unit snapshots and Charge
-    // terms before executing its exact approach. Stale consent rejects
-    // without movement or RNG. A flank WARNING may follow (0x70 is asked at
-    // rung 6, 0x65 after the ladder); finalizeAttack owns the CHARGE log.
-    const AttackResult r = input_.resolvePendingChargeAttack(true);
+    // Yes revalidates the accepted plan, snapshots and Charge terms before its exact
+    // approach (stale consent rejects without movement or RNG); a flank WARNING may follow
+    // (0x70 is asked at rung 6, 0x65 after the ladder). No is 00464a70's code 5: No_sir
+    // (presentRefusalCue), no state change, no modal (orders.md "Correction to §1b").
+    const AttackResult r = input_.resolvePendingChargeAttack(yes);
+    if (!yes) return;
     dispatchAttackOutcome(ctx, r);
 }
 

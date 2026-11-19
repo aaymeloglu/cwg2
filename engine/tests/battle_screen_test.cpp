@@ -756,8 +756,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
 
     set.roster = resolveTestRoster({confedA, enemyE, enemyG, enemyF}, {confedOrg, unionOrg});
     BattleModel m = buildFixtureModel(std::move(set));
-    rules_test::passWorthiness(m.state.units[0]);
-    rules_test::passDifficultyGate(m.state.units[0]);
+    rules_test::passMeleeLadder(m.state.units[0]);
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -1038,8 +1037,7 @@ BattleModel makeEligibilityModel(int weaponId, int formation, int mp, int enemyH
         "WEAPON.TXT");
     set.roster = resolveRoster({attacker, enemy}, {}, {confedOrg, unionOrg}, unitTypes, weapons);
     BattleModel m = buildFixtureModel(std::move(set));
-    rules_test::passWorthiness(m.state.units[0]);
-    rules_test::passDifficultyGate(m.state.units[0]);
+    rules_test::passMeleeLadder(m.state.units[0]);
     return m;
 }
 }  // namespace
@@ -1161,8 +1159,7 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
           "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
     Harness h;
     BattleModel m = buildFixtureModel(makeMoveAndAttackSet(5));
-    rules_test::passWorthiness(m.state.units[0]);
-    rules_test::passDifficultyGate(m.state.units[0]);
+    rules_test::passMeleeLadder(m.state.units[0]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
@@ -1242,8 +1239,7 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     set.roster.units[1].hexId = 506;  // adjacent to A at 505
     Harness h;
     BattleModel m = buildFixtureModel(std::move(set));
-    rules_test::passWorthiness(m.state.units[0]);
-    rules_test::passDifficultyGate(m.state.units[0]);
+    rules_test::passMeleeLadder(m.state.units[0]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));

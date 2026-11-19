@@ -27,22 +27,10 @@ void BattleScreenInput::playRow(size_t rowIndex) {
 }
 
 void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
-    // Wave 8 Task R fix: a complete no-op when the acting side is
-    // AI-controlled (model_.state.currentSide, read fresh every call --
-    // every caller here already only runs for the current side's own unit,
-    // matching issueAttackOrder/issueMoveOrder/etc.'s own currentSide gate).
-    // This is the ONE centralized funnel the move/formation/dig-in rejection
-    // lanes use (this function's own header comment; attack rejections go
-    // through presentRefusalCue, which carries the same gate), so gating it
-    // HERE covers them at once rather than repeating the check at each call
-    // site -- the owner's playtest bug was reported against the attack lane
-    // specifically, but the AI driver's own fallback chain (ai_turn_driver.cpp's
-    // tryRelocate/devIssueDigIn) can
-    // reach a REJECTED move or dig-in too when every fallback in turn comes
-    // up empty, and that rejection funnels through this SAME function --
-    // caught by a mutation-teeth regression run on the attack-lane fix
-    // (an AI-half unlimber-gate rejection test's own dig-in fallback left a
-    // stray "Cannot dig in here" hint visible before this widened gate).
+    // A complete no-op while the acting side is AI-controlled (Q12; currentSide is
+    // read fresh every call). The move, formation and dig-in rejection lanes funnel
+    // here, the AI driver's tryRelocate/devIssueDigIn fallbacks included; attack
+    // rejections go through presentRefusalCue, which carries the same gate.
     if (model_.aiControlled[size_t(model_.state.currentSide)]) return;
     hud_.setMapHint(reason.empty() ? fallback : reason);
     playRow(kSoundFxNoSirRow);

@@ -203,6 +203,9 @@ std::optional<std::string> attackRefusalModalText(AttackRefusal code, const std:
 
 // The port's own fallback for a port-only gate with an empty reason (port text, no original string).
 inline constexpr const char* kPortGateFallbackText = "Sir, there is no chance of attacking that enemy at this range.";
+// Port text (no original string): stale consent (Charge, indirect fire, flank WARNING) or a
+// plan that changed before execution.
+inline constexpr const char* kAttackChangedReason = "Sir, this attack has changed. Issue a new order.";
 // RT_STRING texts (re/export-resources string_3.txt 40-42, string_12.txt 187), joined
 // with "\n" per orders.h's kCharge*Text convention. 41 keeps the port's existing
 // single-line form (its continuation line starts with a space).

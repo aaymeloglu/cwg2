@@ -7,8 +7,6 @@
 namespace cwg2 {
 
 namespace {
-// Stale consent (Charge, indirect fire) or a plan that changed before execution.
-const char* const kAttackChangedReason = "Sir, this attack has changed. Issue a new order.";
 
 // AI never opens the combat-choice modal: the pinned constant answers
 // [RE FUN_00477660 case 0x69->kBothUnits / 0x68->kJustCombat].
@@ -66,7 +64,7 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
     const PendingChargeAttack pending = std::move(*pendingChargeAttack_);
     pendingChargeAttack_.reset();
     // 00464a70: a declined confirm returns 5 -> 00490330's default arm (No_sir).
-    if (!yes) return rejectAttackPlan({false, "", AttackRefusal::kChargeRefused});
+    if (!yes) return rejectAttackPlan(attackRefusal(AttackRefusal::kChargeRefused));
     const auto fresh = planAttack(model_.state, pending.unitIdx, pending.toHexId, unitTypes_, weapons_,
                                  model_.set.map, tileInfo_, terrFx_, transFx_, eligibilityOptionsWithCharge(true));
     const auto stale = [&] { return rejectAttackPlan({false, kAttackChangedReason}); };
@@ -84,19 +82,17 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
 }
 
 AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackOptions opts) {
-    // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
-    // boost (setPaths/setPrefs's own citation), threaded into resolveAttack's
-    // own per-attack org/health decrement package AND (transitively, via
-    // resolveAttack's internal prepareAttackFormation call, combat.cpp) the
-    // melee-reform formation-fatigue decrement -- was resolveAttack's own
-    // literal-0 defaults, combat.h's own resolveAttack citation's disclosed
-    // pre-existing gap, now paid off.
+    // The real Prefs::difficulty + turn-schedule day-phase boost (setPaths/
+    // setPrefs's own citation), threaded into resolveAttack's own per-attack
+    // org/health decrement package AND (transitively, via resolveAttack's
+    // internal prepareAttackFormation call, combat.cpp) the melee-reform
+    // formation-fatigue decrement.
     // Callers set the order's own decisions (choice, the ALREADY-DECIDED
     // Charge outcome -- issueAttackOrderWithChoice's own citation -- and an
     // indirect order's rolled shot); this method fills the shell-owned rest.
-    opts.difficulty = difficultyForRules();
     opts.timeOfDayBonus = dayPhaseBonusForRules();
-    // The ladder inputs (Line of Fire, night, difficulty; P-5: AI attacks share this seam).
+    // The ladder inputs (Line of Fire, night, difficulty -- also the decrement package's;
+    // P-5: AI attacks share this seam).
     // Cannot differ from the ladder's: every entry re-runs the ladder with the builder in the
     // same call, and the resumed modals block end-turn and update() while they are open.
     opts.eligibility = eligibilityOptionsForRules();
@@ -321,7 +317,7 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
         // DAT_004fd4cc). A No makes 00464a70 return 5: the attack is refused, silently.
         if (plan.cost < (model_.state.moralePool[0] >> 2))
             return proceedWithPlan(attackPlan, choice, /*charge=*/true, plan.rollsUsed);
-        return rejectAttackPlan({false, "", AttackRefusal::kChargeRefused});
+        return rejectAttackPlan(attackRefusal(AttackRefusal::kChargeRefused));
     }
     // A human armed it (the AI branch returned above): the 0x70 confirm, format 37.
     pendingChargeAttack_ = PendingChargeAttack{unitIdx, toHexId, choice, plan, attackPlan, sel,
@@ -333,7 +329,7 @@ AttackResult BattleScreenInput::proceedWithPlan(const AttackPlan& plan, StackTar
                                                 int chargeRolls) {
     if (!plan.flankWarning) return executeAttackPlan(plan, choice, charge, chargeRolls);
     if (model_.aiControlled[size_t(model_.state.currentSide)])
-        return rejectAttackPlan({false, "", AttackRefusal::kNoSafeFallback});  // 00477660 case 0x65 -> 7
+        return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));  // 00477660 case 0x65 -> 7
     pendingFlankConfirm_ = PendingFlankConfirm{plan, choice, charge, chargeRolls,
         model_.state.units[size_t(plan.attackerIdx)], targetSnapshots(model_.state, plan.targetHexId),
         model_.state.currentSide};
@@ -344,7 +340,7 @@ AttackResult BattleScreenInput::resolvePendingFlankConfirm(bool yes) {
     if (!pendingFlankConfirm_) return {};
     const PendingFlankConfirm pending = std::move(*pendingFlankConfirm_);
     pendingFlankConfirm_.reset();
-    if (!yes) return rejectAttackPlan({false, "", AttackRefusal::kNoSafeFallback});  // 416d9f -> 00490330 default
+    if (!yes) return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));  // 416d9f -> 00490330 default
     // Port-only defensive path, the Charge/indirect precedent: nothing can intervene while
     // the modal is open, but stale consent never executes.
     if (model_.state.currentSide != pending.currentSideAtRequest ||

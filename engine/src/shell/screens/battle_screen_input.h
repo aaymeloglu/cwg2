@@ -561,7 +561,7 @@ private:
     // Existing combat, VP, undo, voice and Charge-log owner; called once
     // after the complete plan and any exact approach movement commit.
     // `opts` carries the order's own choice/charge/chargeRolls/indirect; this
-    // fills difficulty, timeOfDayBonus and eligibility (S11-1 posture: no
+    // fills timeOfDayBonus and eligibility (S11-1 posture: no
     // trailing-parameter tail).
     AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
 

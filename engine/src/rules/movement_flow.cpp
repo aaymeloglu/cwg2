@@ -62,6 +62,7 @@ namespace {
 struct FloodFillResult {
     std::unordered_map<int, int> reached;
     std::unordered_set<int> transitOnly;
+    std::unordered_map<int, int> remainingMp;  // the MP left on each reached hex's cheapest label
 };
 
 FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
@@ -84,7 +85,8 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
         !hexAt(map, unit.hexId) || unit.mp < 0) return result;
 
     result.reached[unit.hexId] = 0;
-    std::unordered_map<int, int> remainingMp{{unit.hexId, unit.mp}};
+    std::unordered_map<int, int>& remainingMp = result.remainingMp;
+    remainingMp[unit.hexId] = unit.mp;
 
     using QItem = std::pair<int, int>;  // (cost, hexId), min-heap via greater<>
     std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> pq;
@@ -145,7 +147,7 @@ std::unordered_map<int, int> strictStackingMoveRange(const BattleState& state, i
                                                      const TransFxTable& transFx) {
     return floodFillMoveRange(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr,
                               /*strictStacking=*/true)
-        .reached;
+        .remainingMp;
 }
 
 std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,

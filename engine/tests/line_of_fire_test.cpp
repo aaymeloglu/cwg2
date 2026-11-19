@@ -30,8 +30,7 @@ LofFixture lofFixture(int weaponIdx, int targetHex, bool tree) {
     BattleUnit enemy = gun;
     enemy.side = 1; enemy.hexId = targetHex; enemy.unitTypeIdx = 0; enemy.weaponIdx = 0;
     f.state.addUnit(enemy);
-    passWorthiness(f.state.units[0]);
-    passDifficultyGate(f.state.units[0]);
+    passMeleeLadder(f.state.units[0]);
     return f;
 }
 OrderResult eligible(const LofFixture& f, bool lineOfFire) {

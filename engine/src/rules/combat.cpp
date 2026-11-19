@@ -1857,7 +1857,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // unchanged off these, rather than a mechanical `opts.` prefix sweep of
     // the whole function body.
     const StackTargetChoice choice = opts.choice;
-    const int difficulty = opts.difficulty;
+    const int difficulty = opts.eligibility.difficulty;
     const int timeOfDayBonus = opts.timeOfDayBonus;
     AttackResult result;
     // Stage 14 #10: an indirect order (already rolled by the caller, rollIndirectShot)

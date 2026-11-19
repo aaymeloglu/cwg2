@@ -129,15 +129,22 @@ std::vector<std::string> grindLinesOf(const GrindRunResult& r) {
 TEST_CASE("[INV] --grind-unit runs N attacks against a synthetic fixture, printing N GRIND lines "
           "with monotonically non-increasing defender men") {
     Fixture fx;
-    // Both sides healthy/well-supplied (kHealthy-shaped stats) and the
-    // defender's own men (50000) large enough that a 2000-man attacker never
-    // destroys or breaks it -- isolates the "prints one line per attack it
-    // ran, men only ever goes down or holds" invariant from the defender-break
-    // stop (that path gets its own dedicated test below).
+    // Both sides healthy/well-supplied (kHealthy-shaped stats) and the defender's own
+    // men (50000) large enough that it never breaks -- isolates the "prints one line
+    // per attack, men only ever goes down or holds" invariant from any early-stop path
+    // (those get their own tests below). The attacker must stay legal for all five
+    // attacks: a 500-man gun (weapon 505, Range 5, the ranged ladder) three hexes off,
+    // under a leader whose u6 holds its refreshed stat9 up and whose u8 adds 0.396 to
+    // its attack number, so 00464e50 (rung 6, > 1.1) passes every time.
     BattleModel model = buildGrindModel(fx, {
-                                                 {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/2000},   // attacker
-                                                 {/*id=*/38, /*side=*/1, /*hex=*/1, /*men=*/50000},  // defender
+                                                 {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/500},    // attacker
+                                                 {/*id=*/38, /*side=*/1, /*hex=*/3, /*men=*/50000},  // defender
                                              });
+    model.state.units[0].weaponIdx = 2;  // makeWeapons() row 505
+    LeaderState leader;
+    leader.u6 = leader.u7 = leader.u8 = 99;
+    model.state.leaders.push_back(leader);
+    model.state.units[0].leaderIdx = 0;
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
@@ -145,28 +152,46 @@ TEST_CASE("[INV] --grind-unit runs N attacks against a synthetic fixture, printi
     REQUIRE(result.ok);
 
     const std::vector<std::string> grind = grindLinesOf(result);
-    // 00491260 rung 5 (00464e50, Stage 15 T5): after the first exchange's return fire the
-    // 2000-man attacker's attack number falls to 1.14 (stat9 66) and it never reaches 4x the
-    // defender's strength, so the original refuses the second attack ("so beat up", code
-    // 2). The grind still prints one line per attack it ran, then the summary.
-    REQUIRE(grind.size() == 2);
+    REQUIRE(grind.size() == 5);
 
     int prevMen = INT_MAX;
-    for (size_t i = 0; i < 1; ++i) {
+    for (size_t i = 0; i < grind.size(); ++i) {
         CHECK(grind[i].find("|i=" + std::to_string(i + 1) + "|") != std::string::npos);
         const std::string seg = defSegment(grind[i]);
         const int men = intAfter(seg, "men=");
         CHECK(men <= prevMen);  // [INV] casualties only ever remove men, never add
         prevMen = men;
-        CHECK(men < 50000);
         CHECK(seg.find("outcome=none") != std::string::npos);  // sanity: this fixture never breaks
     }
-    CHECK(grind[1].rfind("GRIND|i=2|REJECTED: ", 0) == 0);
-    CHECK(grind[1].find("(code 2)") != std::string::npos);  // the numeric AttackRefusal follows the text
+    CHECK(prevMen < 50000);  // the attacks landed
     // MUTATION target: dropping the per-attack print (or printing fewer
-    // lines than attacks actually ran) fails the size()==2 REQUIRE above.
+    // lines than attacks actually ran) fails the size()==5 REQUIRE above.
+    REQUIRE(result.lines.back().rfind("GRIND-SUMMARY|", 0) == 0);
+    CHECK(result.lines.back().find("ran=5/5") != std::string::npos);
+}
+
+TEST_CASE("[INV] --grind-unit stops at a ladder refusal and prints it with its numeric code") {
+    Fixture fx;
+    // A 2000-man melee attacker against 50000: after the first exchange's return fire its
+    // stat9 is 66 (attack number 1.14) and it never reaches 4x the defender's strength,
+    // so 00491260 rung 5 (00464e50) refuses the second attack: "so beat up", code 2.
+    BattleModel model = buildGrindModel(fx, {
+                                                 {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/2000},   // attacker
+                                                 {/*id=*/38, /*side=*/1, /*hex=*/1, /*men=*/50000},  // defender
+                                             });
+    const GrindRunResult result =
+        runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
+                       /*defenderRosterId=*/38, /*attackerRosterId=*/9, /*attacks=*/5, /*seed=*/1);
+    REQUIRE(result.ok);
+    const std::vector<std::string> grind = grindLinesOf(result);
+    REQUIRE(grind.size() == 2);
+    CHECK(grind[0].find("|i=1|def=") != std::string::npos);
+    CHECK(grind[1].rfind("GRIND|i=2|REJECTED: ", 0) == 0);
+    CHECK(grind[1].find("(code 2)") != std::string::npos);
     REQUIRE(result.lines.back().rfind("GRIND-SUMMARY|", 0) == 0);
     CHECK(result.lines.back().find("ran=2/5") != std::string::npos);
+    CHECK(result.lines.back().find("attack rejected: ") != std::string::npos);
+    CHECK(result.lines.back().find("(code 2)") != std::string::npos);
 }
 
 TEST_CASE("[INV] --grind-unit stops early and prints a summary the moment the defender breaks") {

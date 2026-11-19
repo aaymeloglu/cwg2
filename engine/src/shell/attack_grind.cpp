@@ -190,7 +190,6 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         // notes) stay Beginner/day-calibrated; do not read a grind
         // trajectory as evidence for a non-Beginner or non-day battle.
         AttackOptions grindOpts;  // fixed-condition tool: Beginner, day, Line of Fire off -- all explicit
-        grindOpts.difficulty = 0;
         grindOpts.eligibility.difficulty = 0;
         grindOpts.eligibility.night = false;
         grindOpts.eligibility.lineOfFire = false;
@@ -203,7 +202,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
             // The numeric AttackRefusal code follows the text: codes 0xb, 0xc and -1 carry none.
             out.lines.push_back("GRIND|i=" + std::to_string(i) + "|REJECTED: " + result.reason +
                                 " (code " + std::to_string(static_cast<int>(result.refusal)) + ")");
-            stopReason = "attack rejected: " + result.reason;
+            stopReason = "attack rejected: " + result.reason + " (code " +
+                         std::to_string(static_cast<int>(result.refusal)) + ")";
             break;
         }
 

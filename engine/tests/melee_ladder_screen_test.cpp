@@ -138,6 +138,32 @@ TEST_CASE("Prefs::difficulty reaches the melee ladder (Intermediate refuses 50/5
     }
 }
 
+TEST_CASE("Advanced reaches resolveAttack's preflight too (a stat-20 attacker under a strong leader)",
+          "[stage15][melee-screen]") {
+    // 004651c0 Advanced is not monotone with Beginner: u7 99, stat10 = stat11 = 99 give
+    // t = ((396 + 198) / 6 - 70) * (-1/3) + 24 = 14.33, so stat7 20 passes; 170 - 200 < u8 50.
+    // At Beginner the same unit fails (20 <= 24). The attack must succeed end to end, so
+    // the preflight in resolveAttack has to see Advanced as well (AttackOptions::eligibility).
+    Harness h;
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    BattleModel m = makeFlankModel({606});  // 406 open: no WARNING
+    BattleUnit& a = m.state.units[0];
+    a.stat7 = 20; a.stat8 = 90; a.stat9 = 90; a.stat10 = 99; a.stat11 = 99;
+    LeaderState leader;
+    leader.u7 = 99;
+    leader.u8 = 50;
+    m.state.leaders.push_back(leader);
+    a.leaderIdx = int(m.state.leaders.size()) - 1;
+    BattleScreen s(std::move(m));
+    enterSelectingA(s, h);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 7);
+    CHECK(r.ok);
+    CHECK(r.refusal == AttackRefusal::kNone);
+    CHECK(s.model().state.units[0].fired);
+}
+
 TEST_CASE("render() draws the open WARNING modal (S10-5 rule)", "[stage15][melee-screen]") {
     Harness h;
     cwg2::test::installMenuFont(h.ctx);
@@ -159,14 +185,14 @@ TEST_CASE("render() draws the open WARNING modal (S10-5 rule)", "[stage15][melee
 
 TEST_CASE("No attack refusal writes the 257 px message strip (port-gate texts are wider)",
           "[stage15][melee-screen]") {
-    // The T3 ruling: a port-only text wider than the strip must not reach it. Each text
-    // below measures wider than the strip in the menu font, so the width check has teeth.
+    // A port-only text wider than the strip must not reach it. Each text below measures
+    // wider than the strip in the menu font, so the width check has teeth.
     Harness h;
     cwg2::test::installMenuFont(h.ctx);
     const FontAtlas& font = *h.ctx.menuFont;
     const int stripWidth = BattleHud::messageRect().w;
     REQUIRE(stripWidth == 257);
-    const std::string changed = "Sir, this attack has changed. Issue a new order.";
+    const std::string changed = kAttackChangedReason;
     for (const std::string& text :
          {std::string(kPortGateFallbackText), changed, std::string(kChargeNotEnoughSupplyText)})
         REQUIRE(font.textWidthPreserve(text) > stripWidth);

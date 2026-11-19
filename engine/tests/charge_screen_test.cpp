@@ -518,7 +518,7 @@ TEST_CASE("any attack by the unit clears the armed flag, even an ordinary (non-c
 // Attack while armed: refusal / free charge / confirm modal / Yes / No
 // ---------------------------------------------------------------------------
 
-TEST_CASE("[RE 00464a70] refusal kInsufficientMorale: notice text is string 36 verbatim (no %d's), flag "
+TEST_CASE("[RE 00464a70] refusal kInsufficientMorale: modal text is string 36 verbatim (no %d's), flag "
           "cleared, state untouched") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     RecordingScreenManager rec;
@@ -688,19 +688,10 @@ TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged and logs n
 // Move-and-attack: fromHex threads the APPROACH hex, not the current hex
 // ---------------------------------------------------------------------------
 
-TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into planCharge's fromHexId, "
-          "not the charger's current hex") {
-    Harness h(kWeaponText, kUnitTypeTextWithCharge);
-    // The charger starts TWO hexes from the target (505 -> 507, straight
-    // down column 5) so it must move-and-attack through the intervening
-    // approach hex (506, adjacent to 507) to reach melee range at all. Built
-    // by hand (not makeChargeableAttackModel(), which only positions its own
-    // fixed 505/506 pair) so the target's hex is fixed at the ROSTER level,
-    // before buildBattleState -- BattleState::unitsByHex_ is a cache built
-    // once at construction (addUnit/moveUnit's own citation), so mutating an
-    // already-built BattleUnit::hexId directly (as an earlier draft of this
-    // test did) leaves the occupancy index stale and the click resolves as
-    // an empty-hex MOVE instead of an ATTACK.
+namespace {
+// The charger (9002, MP 15) at 505, two hexes from the Union target at 507; 506 is the
+// straight approach. `elev505` / `elev506` set those hexes' elevGrid (507 stays 0).
+BattleModel makeApproachChargeModel(int elev505, int elev506, int stat7) {
     ScenarioSet set = makeBareMap();
     OrgRecord confedOrg;
     confedOrg.id = 100;
@@ -763,15 +754,35 @@ TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into pla
         return set.map.hexes[size_t(HexGeometry::colOf(hexId)) * size_t(mapRows) + size_t(HexGeometry::rowOf(hexId))]
             .elevGrid;
     };
-    elevAt(505) = -8;
-    elevAt(506) = 0;
+    elevAt(505) = elev505;
+    elevAt(506) = elev506;
     elevAt(507) = 0;
 
     BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
-    m.state.units[0].stat7 = 100;
+    m.state.units[0].stat7 = stat7;
     m.state.units[0].stat9 = 90;
     rules_test::passDifficultyGate(m.state.units[0]);
     m.state.moralePool[0] = 1000;
+    return m;
+}
+}  // namespace
+
+TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into planCharge's fromHexId, "
+          "not the charger's current hex") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    // The charger starts TWO hexes from the target (505 -> 507, straight
+    // down column 5) so it must move-and-attack through the intervening
+    // approach hex (506, adjacent to 507) to reach melee range at all. Built
+    // by hand (not makeChargeableAttackModel(), which only positions its own
+    // fixed 505/506 pair) so the target's hex is fixed at the ROSTER level,
+    // before buildBattleState -- BattleState::unitsByHex_ is a cache built
+    // once at construction (addUnit/moveUnit's own citation), so mutating an
+    // already-built BattleUnit::hexId directly (as an earlier draft of this
+    // test did) leaves the occupancy index stale and the click resolves as
+    // an empty-hex MOVE instead of an ATTACK.
+    // See makeApproachChargeModel's construction notes on the elevation trap: the correct
+    // fromHexId (506) has elev 0, the wrong one (505) elev 8 -> readiness 0.32 < 1.1.
+    BattleModel m = makeApproachChargeModel(/*elev505=*/-8, /*elev506=*/0, /*stat7=*/100);
     BattleScreen s(std::move(m));
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
@@ -783,6 +794,25 @@ TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into pla
     CHECK(s.model().state.units[0].hexId == 506);  // the charger actually relocated to the approach hex
     CHECK(s.model().state.units[0].fired);         // and the charge went through -- proves fromHexId==506, not 505
     CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
+}
+
+TEST_CASE("An armed Charge executes the approach it was planned with, even where kNone would pick another",
+          "[stage15][melee-screen]") {
+    // 506 sits 2 below the target: readiness there is (70*4*0.2 - 2*2) * 0.02 = 1.04 < 1.1,
+    // so the armed plan (rung 6, code 7 at 506) takes 406 (cost 2, the lower id of 406/606),
+    // while an ordinary plan would take 506 (cost 1). executeAttackPlan re-plans with the
+    // same Charge intent; a kNone re-plan would differ and reject "this attack has changed".
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeApproachChargeModel(/*elev505=*/0, /*elev506=*/-2, /*stat7=*/70);
+    m.state.units[0].stat9 = 99;  // an(0) 1.584 > 1.4: a free Charge at a flat approach
+    BattleScreen s(std::move(m));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 7);
+    CHECK(r.ok);
+    CHECK(r.charged);
+    CHECK(s.model().state.units[0].hexId == 406);
 }
 
 // ---------------------------------------------------------------------------

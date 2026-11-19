@@ -16,14 +16,15 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-// makeUniformTerrFx()'s class-1 rows plus class-7 rows (both formations) with Attack 4 and
+// makeUniformTerrFx()'s class-1 rows (Attack `infantryAttack`, default 0) plus class-7 rows (both formations) with Attack 4 and
 // Morale 0: the ranged MP rung reads a resolved Attack cost, and a class-7 attack number is
 // exactly stat9 * 4 * 0.2 * 0.02 = stat9 * 0.016 (no leader, flat map, Morale 0).
-TerrFxTable ladderTerrFx() {
+TerrFxTable ladderTerrFx(int infantryAttack = 0) {
+    const std::string a = std::to_string(infantryAttack);
     const std::string tsv =
         kTerrFxHeader +
-        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
-        "1\tGrass\t1\t1\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
+        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t" + a + "\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
+        "1\tGrass\t1\t1\tGrass\t0\t1\t3\t" + a + "\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
         "1\tGrass\t7\t0\tGrass\t0\t1\t3\t4\t3\t0\t1\t6\t2\t0\t0\t0\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
         "1\tGrass\t7\t1\tGrass\t0\t1\t3\t4\t3\t0\t1\t6\t2\t0\t0\t0\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
@@ -497,6 +498,18 @@ TEST_CASE("The melee ladder reads the difficulty and the leader block (rung 4 al
     f.state.leaders.push_back(leader);
     f.state.units[0].leaderIdx = 0;
     CHECK(f.eligible(203, {.difficulty = 1}).ok);  // 10 < 11
+    {
+        // 0044aed0 clamps u8 to [1, 99]: without a leader Intermediate reads u8 = 1, so
+        // 160 - sum < 1 needs a sum of 160 (54/53/53); 159 (53/53/53) fails.
+        auto g = infantryVsInfantry();
+        BattleUnit& v = g.state.units[0];
+        v.stat8 = v.stat9 = 53;
+        v.stat7 = 53;
+        v.men = 1000;  // rung 5 passes on strength
+        requireRefusal(g.eligible(203, {.difficulty = 1}), AttackRefusal::kNotWorthy);
+        v.stat7 = 54;
+        CHECK(g.eligible(203, {.difficulty = 1}).ok);  // 160 - 160 = 0 < 1
+    }
     f.state.leaders[0].u8 = 10;                    // 10 < 10 fails again
     const BattleState before = f.state;
     FixedRng rng(0);
@@ -626,6 +639,32 @@ TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank
         REQUIRE(planned.result.ok);
         CHECK(planned.plan->flankWarning);
         CHECK(retreatHexAdmits(f.state, 0, 709, f.types, f.map, f.tiles, f.terrFx, f.trans));
+    }
+}
+
+TEST_CASE("Flank probe: a friend-free approach that cannot afford the entry into the target is no strict path",
+          "[stage15][melee]") {
+    // 10-row map: both flanks of 808 (709, 909) are in row 9, off 00475620's map, so rung 9
+    // warns whenever the strict probe fails. Class-1 Attack 3 at the target 809 (0045e900
+    // prices the last step with 00415420's Attack term inside the MP budget). Through the
+    // friend gun at 807: 806 -> 807 -> 808 costs 2. Friend-free: 806 -> 707 -> 708 -> 808
+    // (or -> 709 / 909) costs 3. MP 5 leaves 3 >= 3 through the friend but 2 < 3 on every
+    // friend-free route: reachable, not affordable -> the strict probe fails and rung 9
+    // warns. MP 6 leaves 3 on the friend-free route: the strict probe succeeds, no warning.
+    for (int mp : {5, 6}) {
+        INFO("mp=" << mp);
+        Ladder f = infantryVsInfantry(809);
+        f.map = makeUniformMap(10, 10);
+        f.terrFx = ladderTerrFx(/*infantryAttack=*/3);
+        f.state.moveUnit(0, 806);
+        f.state.units[0].mp = mp;
+        BattleUnit friendGun = f.state.units[0];
+        friendGun.hexId = 807; friendGun.unitTypeIdx = 1; friendGun.weaponIdx = 2;
+        f.state.addUnit(friendGun);
+        const auto planned = planAttack(f.state, 0, 809, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans, {});
+        REQUIRE(planned.result.ok);
+        CHECK(planned.plan->fromHexId == 808);
+        CHECK(planned.plan->flankWarning == (mp == 5));
     }
 }
 

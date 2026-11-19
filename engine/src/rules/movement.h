@@ -418,7 +418,7 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
 // orders.md "Stage 7 Task 1 full re-read"): a hex holding ANY unit of the mover's
 // side is blocked as transit and endpoint. 00491260 rung 2 (4912da..491379, combat.md
 // Q1) probes this first, with the budget 0045e520 takes for param_3 = -1: the unit's
-// live MP (+0xa0). The origin is always included (cost 0).
+// live MP (+0xa0). Returns each reached hex's remaining MP (the origin's is the unit's MP).
 std::unordered_map<int, int> strictStackingMoveRange(const BattleState& state, int unitIdx,
                                                      const SpreadTable& unitTypes, const ScenarioMap& map,
                                                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx,

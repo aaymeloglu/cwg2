@@ -327,8 +327,7 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     st.units[1].supply = 8;
 
     FixedRng rng(32767);
-    passWorthiness(st.units[0]);
-    passDifficultyGate(st.units[0]);
+    passMeleeLadder(st.units[0]);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                       map, rng, nullptr);
@@ -530,8 +529,7 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
     st.units[1].supply = 8;
 
     FixedRng rng(32767);  // never wins a leader-death roll
-    passWorthiness(st.units[0]);
-    passDifficultyGate(st.units[0]);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1042,8 +1040,7 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
     st.units[0].supply = 8;
 
     FixedRng rng(32767);  // max rngTerm -- clamps fp to its own [0,0x26ac] ceiling, pushing severity to its 0.5 cap
-    passWorthiness(st.units[0]);
-    passDifficultyGate(st.units[0]);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);          // the 1-man defender was wiped outright
@@ -1095,8 +1092,7 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     st.units[1].supply = 8;  // the return-fire shooter needs ammo
 
     FixedRng rng(32767);  // never wins a leader-death roll
-    passWorthiness(st.units[0]);
-    passDifficultyGate(st.units[0]);
+    passMeleeLadder(st.units[0]);
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1130,7 +1126,7 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
 // ---------------------------------------------------------------------------
 
 namespace {
-// CR 0x18 fixtures (Stage 15 T5): an attacker the melee ladder admits -- 004651c0 at
+// CR 0x18 fixtures: an attacker the melee ladder admits -- 004651c0 at
 // stat7/8/9 = 25 (Beginner, > 24), 00464e50 on strength (lround(.4375^2 * 100) = 19 >
 // 4 * 3 for the 40-man, zero-stat defender) -- whose own predictBreakOutcome still
 // resolves kRout through the firepower ratio: attack number (25*.8 - 3) * .02 = 0.34 < 0.9,
@@ -1370,8 +1366,7 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
     st.units[1].stat11 = 50;
 
     FixedRng rng(32767);
-    passWorthiness(st.units[0]);
-    passDifficultyGate(st.units[0]);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
                                          transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1514,8 +1509,7 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
         st.units[0].supply = 8;
         REQUIRE(st.units[1].men > 0);  // defensive: should not happen (attrition, not annihilation)
         lastStat9BeforeGate = st.units[1].stat9;
-        passWorthiness(st.units[0]);
-        passDifficultyGate(st.units[0]);
+        passMeleeLadder(st.units[0]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/st.units[1].hexId, unitTypes,
                                              weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
         REQUIRE(r.ok);
@@ -2101,8 +2095,7 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
     st.units[1].supply = 8;
 
     FixedRng rng(32767);
-    passWorthiness(st.units[0]);
-    passDifficultyGate(st.units[0]);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -2184,8 +2177,7 @@ TEST_CASE("resolveAttack: comboMoraleAndVp's pool/VP outputs land in state.moral
     REQUIRE(st.vpHexValue == std::array<int, 2>{0, 0});
 
     FixedRng rng(32767);
-    passWorthiness(st.units[0]);
-    passDifficultyGate(st.units[0]);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -2264,8 +2256,7 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO 
     st.units[0].supply = 8;
 
     FixedRng rng(32767);
-    passWorthiness(st.units[0]);
-    passDifficultyGate(st.units[0]);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);
@@ -2330,7 +2321,7 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     // hatch. No return-fire round runs in this fixture (the 1-man defender
     // dies outright in the forward round), so nothing overwrites these
     // before comboMoraleAndVp reads the attacker's outcome.
-    // 004651c0 (Stage 15 T5): 25, the smallest Beginner pass; 00464e50 passes on strength.
+    // 004651c0: 25, the smallest Beginner pass; 00464e50 passes on strength.
     st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
     st.units[1].supply = 8;
 

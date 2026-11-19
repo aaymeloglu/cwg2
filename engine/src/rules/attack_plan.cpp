@@ -13,23 +13,39 @@ namespace {
 // 00491260 rung 2 (4912da..49137a, combat.md Q1, B): state_ComputeMovePath runs first
 // with the strict-stacking flag DAT_004f40f8 = 1 and the unit's live MP (0045e520,
 // param_3 = -1); only when that finds no path does the relaxed retry run, and a
-// relaxed success sets local_4 = 1, the flank probe's precondition. The port's
-// analog: no hex the strict flood reaches lies within weapon reach of the target.
-// The relaxed half is the caller's (it holds a feasible approach). Port bound: the
-// original's path ends on the enemy hex; the port tests reach from the approach hex.
+// relaxed success sets local_4 = 1, the flank probe's precondition. The path ends on
+// the enemy hex: 0045e900 prices that last step with 00415420's +0x10 (D: TERRFX Attack
+// at the target, or, below 1 for a Form Change type, Form at the from hex plus Attack in
+// formation 1), inside the same MP budget. The port's analog: some hex the strict flood
+// reaches lies within weapon reach of the target AND can still afford the attack from
+// there with its remaining MP (meleeAttackBudgetFits, the port's rung-3 budget). The
+// relaxed half is the caller's (it holds a feasible approach).
+// APPROXIMATION (QUALITY-LEDGER WATCH S15-A1), the remaining bounds:
+// (a) the entry step is priced with the port's rung-3 budget (Form when a reform is due,
+//     then Attack), not 00415420's "Attack, else Form + Attack(1)"; a non-positive cost,
+//     which 0045e900 refuses (99999) on both probes, is free here as on the relaxed side;
+//     the flood's MP collapses a remainder of 1 to 0, 0045e520's does not;
+// (b) the flank probe's origin is the port's own approach (Stage 13), not the relaxed
+//     path's path[n-2], so fromHexId and the d+1 / d+5 flank hexes can differ;
+// (c) an approach-dependent rung (3, 5 or 6) can fail at the original's strict path end
+//     while the port picks another approach: the original refuses (code 1, 2, 5 or 7)
+//     where the port attacks, unwarned.
 bool strictApproachExists(const BattleState& state, int attackerIdx, int targetHexId, int range,
-                          const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
-                          const TerrFxTable& terrFx, const TransFxTable& transFx) {
-    for (const auto& [hexId, cost] :
+                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
+                          const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    for (const auto& [hexId, mpLeft] :
          strictStackingMoveRange(state, attackerIdx, unitTypes, map, tileInfo, terrFx, transFx)) {
-        (void)cost;
-        if (withinWeaponReach(hexId, targetHexId, range)) return true;
+        if (withinWeaponReach(hexId, targetHexId, range) &&
+            meleeAttackBudgetFits(attacker, hexId, mpLeft, targetHexId, unitTypes, weapons, map, tileInfo, terrFx,
+                                  transFx))
+            return true;
     }
     return false;
 }
 
 // 004dca30 flag 1 as the flank probe calls it: the 00475620 on-map test at its entry
-// (4dca49) -- which retreatHexAdmits leaves to its callers (ruling C5) -- then
+// (4dca49) -- which retreatHexAdmits leaves to its callers -- then
 // retreatHexAdmits.
 bool flankHexAdmits(const BattleState& state, int attackerIdx, int col, int row, const SpreadTable& unitTypes,
                     const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -144,11 +160,13 @@ AttackPlanResult planAttack(const BattleState& state, int attackerIdx, int targe
         return result;
     }
     // Rung 9 runs only once every earlier rung passed (4914be test esi,esi) and only
-    // when the strict probe failed (local_4 == 1).
+    // when the strict probe failed (local_4 == 1); the cheap flank test is evaluated
+    // first, the strict flood only when no flank admits (same result).
     result.plan->flankWarning =
-        !strictApproachExists(state, attackerIdx, targetHexId, range, unitTypes, map, tileInfo, terrFx, transFx) &&
         !flankFallbackExists(state, attackerIdx, result.plan->fromHexId, targetHexId, unitTypes, map, tileInfo,
-                             terrFx, transFx);
+                             terrFx, transFx) &&
+        !strictApproachExists(state, attackerIdx, targetHexId, range, unitTypes, weapons, map, tileInfo, terrFx,
+                              transFx);
     return result;
 }
 

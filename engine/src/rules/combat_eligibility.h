@@ -75,8 +75,10 @@ bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, in
                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
 
 // 004651c0 "too beat up" (raw 4651c0..465367, combat.md Q3, B): true = pass. `u7`/`u8`
-// are the leader block 0044aed0's +0x6c/+0x70 (port: leaderInfluenceValue, own leader
-// only -- the disclosed approximation of 0044aed0's blending).
+// are the leader block 0044aed0's +0x6c/+0x70, which 0044aed0 clamps to [1, 99] (port:
+// leaderInfluenceValue, own leader only -- the disclosed approximation of 0044aed0's
+// blending -- clamped by the melee ladder). A unit without a leader reads 1, so
+// Intermediate needs a stat sum above 159 and Advanced uses u7 = 1.
 // 0 Beginner: stat7, stat8, stat9 each > 24. 1 Intermediate: the same, then
 // (160 - stat7 - stat8 - stat9) < u8. 2 Advanced: each stat > t with
 // t = ((4 u7 + stat10 + stat11) * (1/6) - 70) * (-1/3) + 24 (equality fails), then
@@ -88,7 +90,7 @@ bool meleeDifficultyGatePasses(int difficulty, int stat7, int stat8, int stat9, 
 // The terrain-free subset of the two ladders, in ladder order, for callers that
 // hold no terrain tables (Stage 15 T3; QUALITY-LEDGER S15-A2): port-only gates,
 // then -- ranged -- limber (10), reach (0xb), supply (3); melee -- reach (1),
-// supply (3). No night, MP, worthiness, difficulty or Line of Fire rung: use
+// supply (3). No night, MP, worthiness, difficulty, Charge or Line of Fire rung: use
 // attackEligibilityFrom for a complete answer. No src caller; kept for its tests.
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map);
@@ -125,6 +127,15 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
                                            const SpreadTable& unitTypes, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                            const TransFxTable& transFx, int weaponRange = -1);
+
+// The melee ladder's rung 3 (00491760, Q2): reform preview + Attack MP at `targetHexId`
+// from `fromHexId` with `mpRemaining`. The port keeps the Stage 13 complete move + Form +
+// Attack budget for Range 0 and 1 (the original's Range 1 exit budgets only the target's
+// Attack cost; orders.md "Stage 13 T4", a standing deviation). planAttack's strict probe
+// prices the entry step into the target with the same budget.
+bool meleeAttackBudgetFits(const BattleUnit& attacker, int fromHexId, int mpRemaining, int targetHexId,
+                           const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
+                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
 
 // Complete pure attack eligibility at a hypothetical fromHexId and MP (no
 // mutation, RNG or scratch state). Port-only gates first (index, side, already

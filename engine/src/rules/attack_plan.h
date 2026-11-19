@@ -23,9 +23,10 @@ struct AttackPlan {
     int mpAfterAttackBudget = 0;
     int finalAttackMp = 0; // existing successful attack policy, always zero
     // 00491260 rung 9 (code -1, combat.md Q1/Q4): no strict-stacking approach reaches
-    // the target, so the approach enters friendly-held ground, and no flank hex beside
-    // the attack-from hex admits the attacker. Not a refusal: the shell asks the
-    // WARNING modal 0x65 (Yes proceeds); the AI answers No.
+    // and can afford the target, so the approach enters friendly-held ground, and no
+    // flank hex beside the attack-from hex admits the attacker. Not a refusal: the shell
+    // asks the WARNING modal 0x65 (Yes proceeds); the AI answers No. APPROXIMATION
+    // (WATCH S15-A1): attack_plan.cpp's strictApproachExists lists the bounds.
     bool flankWarning = false;
 };
 struct AttackPlanResult {

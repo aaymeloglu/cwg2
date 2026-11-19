@@ -500,7 +500,7 @@ TEST_CASE("[INV] AttackOptions{} default-constructs to the pre-fold three-parame
           "kNone/0/0, plus charge=false/chargeRolls=0") {
     AttackOptions opts;
     CHECK(opts.choice == StackTargetChoice::kNone);
-    CHECK(opts.difficulty == 0);
+    CHECK(opts.eligibility.difficulty == 0);
     CHECK(opts.timeOfDayBonus == 0);
     CHECK_FALSE(opts.charge);
     CHECK(opts.chargeRolls == 0);
@@ -540,8 +540,7 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
-        passWorthiness(st.units[1]);
-        passDifficultyGate(st.units[1]);
+        passMeleeLadder(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
@@ -625,8 +624,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker a
     BattleState st = buildBattleState(set);
     st.units[1].supply = 1;  // one short of the charge's own supply-2 demand
     st.moralePool[0] = 1000;
-    passWorthiness(st.units[1]);
-    passDifficultyGate(st.units[1]);
+    passMeleeLadder(st.units[1]);
     const BattleState before = st;
 
     FixedRng rng(32767);
@@ -654,8 +652,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at EXACTLY supp
     AttackOptions opts;
     opts.charge = true;
     opts.chargeRolls = 3;
-    passWorthiness(st.units[1]);
-    passDifficultyGate(st.units[1]);
+    passMeleeLadder(st.units[1]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                          fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
     REQUIRE(r.ok);
@@ -673,8 +670,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) 
     BattleState st = buildBattleState(set);
     st.units[1].supply = 1;
     st.moralePool[0] = 1000;
-    passWorthiness(st.units[1]);
-    passDifficultyGate(st.units[1]);
+    passMeleeLadder(st.units[1]);
     const BattleState before = st;
 
     FixedRng rng(32767);
@@ -770,8 +766,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"m
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
-        passWorthiness(st.units[1]);
-        passDifficultyGate(st.units[1]);
+        passMeleeLadder(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
@@ -807,8 +802,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange whe
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
-        passWorthiness(st.units[1]);
-        passDifficultyGate(st.units[1]);
+        passMeleeLadder(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
@@ -962,8 +956,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
-        passWorthiness(st.units[1]);
-        passDifficultyGate(st.units[1]);
+        passMeleeLadder(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
