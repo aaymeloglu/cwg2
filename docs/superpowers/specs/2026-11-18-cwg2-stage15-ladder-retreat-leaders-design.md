@@ -3,7 +3,14 @@
 **Date:** 2026-11-18
 **Status:** Andy chose the scope, the split and four design rulings during
 brainstorming and approved the design ("go for it", 2026-11-18). Awaiting his
-review of this written spec.
+review of this written spec. **Andy approved the written spec ("Proceed") and,
+after Task 1's pins, ruled on four findings (2026-11-18):** port the melee
+flank-probe confirm modal; add the BRANCH/RANK loaders and port the full
+leader chain; include the attacker relocation `00498990` in Lane B; file the
+post-rout flee move `00497760`, melee attacker rout and the second-exchange
+rout pass as new issues. T1's pins are in `re/notes/combat.md` "Stage 15 T1
+pins" (commits `258e104`, `476e5a5`); where they replace text below, the
+section "T1 amendments" at the end governs.
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 14 (PR #43), merged at `main @ 51635ef`; 1357/1357
 tests green, both CI checks passed.
@@ -371,3 +378,108 @@ changes scope goes to Andy first.
 - Evidence lives in `re/export/stage15-evidence/` and, for anything a later
   reader needs, in `re/notes`.
 - Andy owns the squash-merge and decides if and when to play-test.
+
+## T1 amendments (2026-11-18)
+
+Task 1 pinned the open items. Each amendment cites its question in
+`re/notes/combat.md` "Stage 15 T1 pins". Where an amendment conflicts with a
+lane section above, the amendment governs.
+
+### Lane A
+
+- **Melee ladder `00491260`, full order (Q1):** 0xd night → 1 (no path: a
+  strict-stacking path probe with a retry) → 1 (`00491760`) → 2 (`004651c0`)
+  → 2 (`00464e50`) → 5 or 7 (`00464a70`, only when a Charge is armed) →
+  3 (supply ≤ 0) → 6 (supply minus Charge cost ≤ 0) → −1 (flank probe).
+  Codes 4, 8 and 9 have no live producer and get no port path.
+- **`00491760` (Q2):** for Range 1 the original checks only the target's
+  Attack cost; the port keeps its full-budget check (Andy's Stage 13 ruling).
+  Recorded as a standing deviation, not changed.
+- **`004651c0` (Q3)** is a stat gate keyed on difficulty, over the unit's
+  stat7, stat8, stat9 and its leader's u7/u8: Beginner — each stat > 24;
+  Intermediate — also `160 − sum < u8`; Advanced — each stat >
+  `((4·u7 + stat10 + stat11)/6 − 70)·(−1/3) + 24`, and `170 − sum < u8`; any
+  other difficulty value refuses. Difficulty becomes a ladder input, taken
+  from `Prefs::difficulty` through the existing `difficultyForRules` path. The
+  exact strictness and rounding are as recorded under Q3.
+- **Charge rungs (codes 5 / 7):** the plan compares `00464a70` with the
+  Stage 11 Charge port and places the existing checks at this ladder position;
+  it adds nothing the Charge port already enforces elsewhere.
+- **Flank probe and confirm modal (Q4; Andy: port it).** The last melee rung
+  runs the mode ≠ 0 branch of `0048a490`: if neither flank hex beside the
+  final approach hex admits the attacker, the result is −1 and the shell shows
+  the WARNING Yes/No modal (dialog `0x65`, string 10). Yes proceeds with the
+  attack; No cancels and plays No_sir. The AI answers No, so it declines such
+  attacks. The shell reuses the Stage 14 Yes/No consent modal.
+- **Ranged 0xc is not final at once (Q13):** the indirect-fire block in
+  `00490430` can clear it. The ranged ladder keeps Stage 14's behaviour for
+  indirect weapons; the plan states the exact condition from Q13.
+- **Night (Q11):** refused only when TURNTIME column 2 == 1; dawn and dusk are
+  allowed. The port's `turnScheduleIsNight` already matches.
+- **AI refusals (Q12, decomp-only):** nothing shown, nothing played.
+- The ladder's success-path notices (rear-attack and no-ammo notices, the
+  Specialist picker `0x68`) are out of scope.
+
+### Lane B
+
+- **`d` for a non-adjacent attacker (Q5):** the direction of the first entry
+  of the `004337d0` line, in builder order, that neighbours the origin. The
+  port computes it from `buildLosLine`. Test literals use this line rule.
+- **Attacker relocation `00498990` (Q6, Q8; Andy: include).** The attacker
+  never uses `00498be0`. `00498990` tries, in order: the attacker's own hex;
+  a neighbour adjacent to the defender; then a mode-0 search whose result is
+  not checked. It applies none of the trapped rules. This replaces the port's
+  attacker search-or-destroy (`combat.cpp:2634-2657`). The original's
+  behaviour when that unchecked search returns nothing (an internal assert)
+  is not determined; the port leaves the attacker in its own hex in that case
+  and documents the bound in a ledger row.
+- **Trapped defender (Q8):** own hex or the defender hex as the search result
+  means trapped; the unit surrenders (string 31) if the attacker is adjacent,
+  otherwise deserts (string 33); it is removed either way.
+- **Collapse sites (Q6):** the six defender sites are confirmed and the five
+  attacker sites are pinned; the plan carries T1's per-site table mapping each
+  to `combat.cpp`. Collapse is ported only at sites whose rout the port
+  already resolves.
+- **Not in this stage (Andy: file as issues):** the post-rout flee move or
+  surrender `00497760`, which runs after every rout and is read only in the
+  decompiler; melee attacker rout, including the `48cd95` quirk; the second
+  melee exchange's own rout sites. Until `00497760` is ported, a routed unit's
+  final hex still differs from the original; the notes say so.
+- **`LAB_0048f3ea` (Q7)** is the defender's artillery withdrawal (dialog
+  `0x6a`, string 47). It stays unported and is recorded on #11.
+- The mode ≠ 0 probe is ported after all, as the flank rung in Lane A.
+
+### Lane C
+
+- **Data (Q9; Andy: add the loaders).** Lane C gains a data task before the
+  chain: loaders for BRANCH.TXT and RANK.TXT with exhaustive corpus tests and
+  format docs under `docs/formats/`; `.LDR` fields 3 and 14; mutable per-org
+  leader-pool state in `BattleState`; and the matching native save-format
+  change (ledger S9-2).
+- **Tier predicates (Q9):** tier 1 takes the lowest rank id with no health
+  check; tier 2 requires health ≥ 99 and runs its refill before the apply;
+  tiers 3 and 4 take the first org in index order, filtered by the
+  BRANCH/RANK rank bands; tier 5 takes the first free leader, with the flags
+  recorded under Q9; the mint's rank is BRANCH's minimum rank.
+- **Trigger (Q9):** replacement runs as `00462cf0` decides; its flags and the
+  `0x67` notice are ported as pinned, the notice only if the port already
+  presents leader casualties at that point.
+- **Leader health (Q10):** live health is `.LDR` field 10. No corpus row
+  holds 100 and 137 rows are not 99, so the port **loads the field** instead
+  of hard-coding 100 (`battle_state.h:111`, `battle_state.cpp:176`).
+
+### Task structure (replaces the table above)
+
+| Task | Content |
+|---|---|
+| T0 | Done: baseline at `51635ef` (`re/export/stage15-evidence/baseline/INDEX.md`) |
+| T1 | Done: notes-only pins |
+| T2 | Behaviour-neutral: ladder split to `combat_eligibility.cpp`; options-struct fold for `attackEligibilityFrom` / `planAttack` |
+| T3 | Lane A, ranged (#41): Range dispatch, ranged ladder order, single ladder in `resolveAttack`, code-based feedback, night and limbered rungs |
+| T4 | Lane A, worthiness (#39): `00464e50` helper with both halves, applied to the ranged ladder and the indirect empty-hex branch |
+| T5 | Lane A, melee: full `00491260` order, `004651c0` difficulty gate, Charge rungs, supply codes, flank probe and confirm modal |
+| T6 | Lane B, defenders (#38): recursive search, `d` by the line rule, trapped handling, defender rout collapse |
+| T7 | Lane B, attackers: `00498990` relocation, attacker collapse sites |
+| T8 | Lane C, data: BRANCH/RANK loaders, `.LDR` fields 3, 10, 14, per-org pool state, save format, real leader health |
+| T9 | Lane C, chain (#27): neutral move to `leader_replacement.cpp`, six tiers, apply step, mint |
+| T10 | Close-out: notes, ledger audit and re-measure, new issues (`00497760`, melee attacker rout, second-exchange rout, tier or rung gaps if any), #11 and #42 updates, whole-stage spec and quality audits, PR |
