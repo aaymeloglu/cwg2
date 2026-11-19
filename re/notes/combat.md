@@ -6827,7 +6827,9 @@ each paired with an `+0xac` store, and no others.
 second exchange), `48ce9d` and `48dabc` (`0048c510`), `48e4a7` (`0048dee0`),
 `48f369` (`0048e740`). Each is in the defender loop (base `0x519e30`), on
 slot outcome == 2 only (`cmp eax,2; jne`): formation ← 0 (a zero register),
-then `+0xac` ← the outcome (2), then the history calls, then `00498be0(unit,
+then the two history calls, then `+0xac` ← the outcome (2) — except `48f369`,
+where `+0xac` (`48f381`) precedes the history calls (`48f39d`, `48f3be`) —
+then `00498be0(unit,
 0, 1)` (`48b585`, `48c194`, `48cf1c`, `48db35`, `48e51f`, `48f3f0`; the
 middle push is the same zero register), then `00497760` if the outcome is 2.
 Outcome 1 (retreat) reaches the same resolver call without the two stores.
@@ -6886,8 +6888,12 @@ the four other wrappers but no address in `48e740..48f600`.
    NOTICE / string 29 ("The attackers withdrew…"), supply −2 (floored at 0)
    and a supply-pool update; outcome 2 → `00497760(attacker, 1)`.
 
-**`00497760` `combat_DrlExecuteRetreatOrSurrender` runs after every rout,
-defender and attacker alike, and is not pinned here (D only).** Its decomp
+**`00497760` `combat_DrlExecuteRetreatOrSurrender` runs after every rout
+except a trapped defender's, and is not pinned here (D only).** A trapped
+defender leaves `00498be0` with slot outcome 5 (`498e3b`), so the wrappers'
+`cmp [slot],2` guard skips the call; a routed attacker reaches it inside
+`00498990`. Its other caller is `00497f60` (the half-start routed sweep,
+`497fb9`). Its decomp
 shows a surrender/removal branch (`00497eb0` test → `004974c0`, `+0xac` 5),
 a flee-target path (`00498810` / `00498710`, roster `+0xe4/+0xe8`, orders.md
 §1a's "retreat-outcome resolution flag"), MP set to
@@ -6937,7 +6943,7 @@ copied into the attack command (`416ca7`); restored from the command by
 and `490d16` (0); read in `0048e740` at `48eac2`, `48edf2`, `48f3de`.
 Writer: after the code-0 path of `00490430` (`LAB_00490bc9`), when the final
 hex holds a Range > 1 unit (`004911e0`) and no class 9/10 unit, modal `0x6a`
-(buttons 2, `0x270f`, title string 388 "Artillery Retreat Question", body string 47 "Defender: Will you
+(audience 2, buttons `0x270f`, title string 388 "Artillery Retreat Question", body string 47 "Defender: Will you
 withdraw your artillery, while the bombardment is just startin'?"); IDYES →
 1. When it is 1, `490d20 jne 490e57` skips the counter-battery question
 (`0x6b`, title 389 "Artillery Duel Question", body string 50, `DAT_004f9ee4`), so the two flags are exclusive. AI
@@ -6993,8 +6999,8 @@ Both ladders test `[0x7d0d20 + g_TurnScheduleIndex(0x5e0624)*0x14] == 1`
 from `g_TurnTimeTable` `0x7d0d10`: the time string at `+0`, the row index at
 `+0xc`, and the second column's `atoi` at `+0x10` (`47066d mov [ebp+0x10],eax`;
 `470675 add ebp,0x14`). So the test reads TURNTIME column 2 of the row at
-`g_TurnScheduleIndex` (0-based). Shipped `SPREAD/TURNTIME.TXT`: 3:00 → 1,
-6:00 → 2, 19:00 → 3, all others 0. Only 1 refuses: dawn (2) and dusk (3) are
+`g_TurnScheduleIndex` (0-based). Shipped `SPREAD/TURNTIME.TXT`: 1 at 3:00,
+20:00 and 24:00; 2 at 6:00; 3 at 19:00; all others 0 (av.md:770 agrees). Only 1 refuses: dawn (2) and dusk (3) are
 allowed. Port: `turnScheduleIsNight` (`gamedata/turn_schedule.cpp:21-25`,
 `fieldInt(t, idx, 1) == 1`) via `TurnController::isNight`
 (`rules/turn.cpp:196-199`) is exactly this test.
@@ -7012,8 +7018,8 @@ allowed. Port: `turnScheduleIsNight` (`gamedata/turn_schedule.cpp:21-25`,
   `DAT_005f3df9` ≠ 0. **Sharpened:** `490623 cmp esi,0xc; je 490630` — 0xc
   does not return at once (B). With an indirect weapon (`DAT_004f9ef0`) the
   `0x77` block can overwrite it (Stage 14 "Click path"); with a direct weapon
-  it reaches `LAB_00490bc9` and is returned (D for that path; the exit
-  `4911cf mov eax,esi` is B). The distance is `00434080(DAT_004f9ed4,
+  it is returned through `490796 jne 490bc9` → `490bcb jne 4911cf` →
+  `4911cf mov eax,esi` (B). The distance is `00434080(DAT_004f9ed4,
   target)` (`490559`), with `DAT_004f9ed4` = the unit's own hex here.
 - **Worthiness `00464e50`** (`t1/raw_464e50.txt`, `464e50..464f6d`): 1.2
   (`0x3ff33333_33333333`), replaced by 1.1 (`0x3ff19999_9999999a`) when Range
@@ -7026,8 +7032,10 @@ allowed. Port: `turnScheduleIsNight` (`gamedata/turn_schedule.cpp:21-25`,
   9→45, 10 → bare `ret` (`4903f3`), 11/12 default, 13→187; codes 0, −1 and
   > 13 take the default. Confirmed; full map in orders.md.
 - **`0048a490`** (`win_0048a490.txt`): rows at body `esp+0x20` d+3, `+0x38`
-  d+1, `+0x50` d+5, `+0x68` d+2, `+0x80` d+4 (the stores at `48a4b9..48a53b`
-  sit before the four pushes, +0x10); `48a53f`: budget < 0 → −1; mode 0
+  d+1, `+0x50` d+5, `+0x68` d+2, `+0x80` d+4 (only the store at `48a49b` precedes
+  the four pushes at `48a49f..48a4a2`, so its `esp+0x10` is body `esp+0x20`;
+  the stores at `48a4b9..48a53b` come after them and are already in body
+  offsets); `48a53f`: budget < 0 → −1; mode 0
   probes d+3, d+2, d+4, d+1, d+5, each skipped off-map or on
   `g_ComboAttackerHex`, `004dca30(…,1)` admits → return; else occupancy == 1
   and same side → fallback; recursion `search(unit, fallback, origin, 0,
@@ -7253,7 +7261,7 @@ therefore draws 1, 2, or 2 + (number of mints along the refill path). Everything
 - The port loads `.UDT`, `.LDR`, `.ORG`, `UNITTYPE.TXT` and `WEAPON.TXT` (`game_set.cpp:193-197`).
   It does **not** load `BRANCH.TXT` or `RANK.TXT` (no loader; `roster.h:65-68` only names them in comments for the `.LDR` field 4/5 joins).
 - `BattleState` (`battle_state.h`) holds no org table. Each `BattleUnit` holds a private copy of
-  its org's pool (`leaderPoolIdx`, built at `battle_state.cpp:47-55`). `LeaderState` (:110-117)
+  its org's pool (`leaderPoolIdx`, built at `battle_state.cpp:47-55`). `LeaderState` (`battle_state.h:110-117`)
   holds only health, assigned, a derived side and u6/u7/u8.
 
 | Tier | Needs | Port status |
@@ -7283,20 +7291,22 @@ therefore draws 1, 2, or 2 + (number of mints along the refill path). Everything
   - Tier 2 requires it `>= 99`; tier 5 requires it `> 0`.
   - The mint writes 99 to both `+0x74` (f9) and `+0x78` (f10).
 - **Corpus** (`ldr_survey.py` → `ldr_survey_output.txt`; 215 files, 413,027 rows):
-  - Field 10 is 99 in 412,890 rows, 80 in 84, 59 in 19, 70 in 7, plus 17 other values (0×3,
-    5…93) from one file. **No row holds 100.**
+  - Field 10 is 99 in 412,890 rows, 80 in 84, 59 in 19, 70 in 7, plus 24 other values in 27 rows
+    (0×3, 5…93), all in `SAVEGAME/TUTOR2.LDR`. **No row holds 100.**
   - Field 9 is 99/80/59/70 only.
   - Fields 9 and 10 differ only in `SAVEGAME/TUTOR2.LDR` (28 rows, `ldr_f9_ne_f10.txt`), the
     saved mid-battle state. Field 10 moves in play and field 9 does not, which fits field 10
     being live health.
   - BULL1.LDR: field 10 = 99 in all 193 rows.
-  - 109 scenario rows in 109 files start wounded (80/70/59 in both fields).
+  - 109 rows in 104 files start wounded (80/70/59 in both fields): 108 in
+    `SCENARIO` (five STONES files have 2 rows each) plus 1 in
+    `SAVEGAME/TUTOR1.LDR`.
   - Fields 14/15 (`+0x90/+0x94`) are 1 only in TUTOR2 (16/19 rows).
 - **Port verdict: wrong.** `LeaderState::health` defaults to 100 (`engine/src/rules/
   battle_state.h:111`, comment :109 "a port assumption"). `buildBattleState` assigns that default
   (`battle_state.cpp:176`) and copies only u6/u7/u8 (:178-182). No code reads `.LDR` field 10.
-  The fix is to **load field 10**, not to change the constant to 99: 137 corpus rows (109 of them
-  in scenario files) differ from 99. The field is already serialized (`save_file.cpp:161,171`),
+  The fix is to **load field 10**, not to change the constant to 99: 137 corpus rows differ from 99
+  (108 in `SCENARIO`, 1 in `TUTOR1`, 28 in `TUTOR2`). The field is already serialized (`save_file.cpp:161,171`),
   so no save-format change is needed for health itself. Consequences of the current 100:
   - Every leader passes tier 2's `>= 99` even after a scenario-authored wound.
   - Post-hit bands are off by one point (and by up to 41 for the 59-health leaders).
@@ -7356,7 +7366,8 @@ the proposed amendment is one line. The spec itself is not edited here.
    own-hex trap and never destroys. A routed or retreating **ranged** attacker
    alone in its hex is not moved by the relocation step (what `00497760`
    then does to a routed one is unpinned, item 20). *Amend item 3:* "Attacker side:
-   formation 0 and `+0xac` 2 on attacker rout at the five pinned sites, then
+   formation 0 on attacker rout at the five pinned sites and `+0xac` 2 at
+   four of them (`48cd95` stores the indexed slot, item 9), then
    `00498990` (own hex → attacker-hex neighbour adjacent to the defender →
    mode-0 search); the port's search-and-destroy of the ranged attacker
    (`combat.cpp:2634-2657`) is replaced."
@@ -7378,8 +7389,9 @@ the proposed amendment is one line. The spec itself is not edited here.
     withdrawal pin (modal `0x6a`, ×0.25, `00498be0` move)."
 
 20. **`00497760` (the routed unit's flee move or surrender) follows every
-    rout** — after `00498be0` for a defender and inside `00498990` for an
-    attacker — and is unported and unpinned (Q6, D only). A routed unit's
+    rout except a trapped defender's** (slot outcome 5 at `498e3b` skips the
+    guard) — after `00498be0` for a defender, inside `00498990` for an
+    attacker, and from `00497f60` (`497fb9`) at half start — and is unported and unpinned (Q6, D only). A routed unit's
     final hex is therefore not decided by the retreat search alone. *Amend
     Lane B / Boundaries:* "`00497760` is out of Stage 15 scope and gets a
     follow-up issue; the T5 rout tests assert the search destination only,
