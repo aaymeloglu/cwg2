@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -21,6 +22,8 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/indirect_fire.h"
+#include "rules/los.h"
 #include "rules/movement.h"
 
 using namespace cwg2;
@@ -289,6 +292,124 @@ TEST_CASE("00434230 for a non-adjacent attacker: d comes from the LOS line; the 
         b.block({2019, 1920, 2120, 1921, 2121});
         CHECK(b.search(u, 2122) == std::nullopt);
     }
+}
+
+namespace {
+// A memo-free transcription of the 0048a490 mode-0 recursion and of 00434230, used
+// only to check that findRetreatHex's per-call memo changes no result.
+int referenceFacing(int origin, int away, const ScenarioMap& map) {
+    if (const std::optional<int> adjacent = directionToward(origin, away)) return *adjacent;
+    if (origin == away) return 0;
+    const auto neighbours = hexNeighbors(origin / 100, origin % 100);
+    for (const LosLineEntry& e : buildLosLine(origin, away, map.info.xsize))
+        for (int d = 0; d < 6; ++d) {
+            const auto [nc, nr] = neighbours[size_t(d)];
+            if (originalHexOnMap(map, nc, nr) && nc * 100 + nr == e.col * 100 + e.row) return d;
+        }
+    return 0;
+}
+std::optional<int> referenceSearch(const SearchBoard& b, int u, int origin, int away, int excluded, int budget) {
+    if (budget < 0) return std::nullopt;
+    const int d = referenceFacing(origin, away, b.map);
+    const auto neighbours = hexNeighbors(origin / 100, origin % 100);
+    std::vector<int> roots;
+    for (int k : {3, 2, 4, 1, 5}) {
+        const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
+        if (nc < 0 || nc >= b.map.info.xsize || nr < 0 || nr >= b.map.info.ysize) continue;
+        const int hex = nc * 100 + nr;
+        if (hex == excluded) continue;
+        if (originalHexOnMap(b.map, nc, nr) && b.admits(u, hex)) return hex;
+        const std::vector<int>& occ = b.state.unitsAt(hex);
+        if (occ.size() == 1 && b.state.units[size_t(occ[0])].side == b.state.units[size_t(u)].side &&
+            originalHexOnMap(b.map, nc, nr))
+            roots.push_back(hex);
+    }
+    for (int root : roots)
+        if (const std::optional<int> found = referenceSearch(b, u, root, origin, excluded, budget - 1)) return found;
+    return std::nullopt;
+}
+
+// The enclosed-stack board: the mover shares 2020 with a stack-compatible artillery
+// (occupancy 2: never admitted or rooted on a loop back), the attacker is N on 2019,
+// every other hex within `radius` of 2020 holds one same-Stack friend (a root), and
+// everything farther is blocked. No probe ever admits.
+SearchBoard enclosedStack(int radius) {
+    SearchBoard b;
+    b.add(kInfantry, 2020, 1);
+    b.add(kArtillery, 2020, 1);
+    b.add(kInfantry, 2019, 0);
+    for (int c = 0; c < 40; ++c)
+        for (int r = 0; r < 40; ++r) {
+            const int h = c * 100 + r;
+            if (hexDistance(2020, h) > radius)
+                b.block(h);
+            else if (h != 2020 && h != 2019)
+                b.add(kInfantry, h, 1);
+        }
+    return b;
+}
+}  // namespace
+
+TEST_CASE("0048a490 memo: an exit-less blob of lone friends around a two-unit origin stack is trapped",
+          "[stage15][retreat-search]") {
+    // Radius 4: 59 friends. Without the per-call memo the faithful recursion walks
+    // ~5^11 frames here (seconds); with it each (origin, away, budget) frame runs once.
+    SearchBoard b = enclosedStack(4);
+    CHECK(b.state.units.size() == 62);
+    CHECK(b.search(0, 2019) == std::nullopt);
+    CHECK(b.resolve(0, 2019, MoraleOutcome::kRetreat).destroyed);
+}
+
+TEST_CASE("0048a490 memo: findRetreatHex equals a memo-free reference on 300 pseudo-random boards",
+          "[stage15][retreat-search]") {
+    std::mt19937 rng(20261119);
+    const auto pick = [&](int n) { return int(rng() % unsigned(n)); };
+    int found = 0, trapped = 0, deep = 0;
+    for (int i = 0; i < 300; ++i) {
+        INFO("board " << i);
+        SearchBoard b;
+        b.map = makeUniformMap(14, 14);
+        const int oc = 4 + pick(6), orow = 4 + pick(6);  // both column parities
+        const int origin = oc * 100 + orow;
+        const int u = b.add(kInfantry, origin, 1);
+        if (pick(2) == 0) b.add(kArtillery, origin, 1);  // half the boards: no loop back to the origin
+        const auto ring = hexNeighbors(oc, orow);
+        int attacker;
+        if (pick(3) == 0) {  // non-adjacent attacker: two steps out
+            const auto [mc, mr] = ring[size_t(pick(6))];
+            const auto [ac, ar] = hexNeighbors(mc, mr)[size_t(pick(6))];
+            attacker = ac * 100 + ar;
+            if (attacker == origin) attacker = mc * 100 + mr;
+        } else {
+            const auto [ac, ar] = ring[size_t(pick(6))];
+            attacker = ac * 100 + ar;
+        }
+        if (pick(2) == 0) b.add(kInfantry, attacker, 0);  // sometimes the melee attacker has left its hex
+        const int friendPct = 40 + pick(35), openPct = 1 + pick(10);
+        for (int c = 0; c < 14; ++c)
+            for (int r = 0; r < 14; ++r) {
+                const int h = c * 100 + r;
+                if (h == origin || h == attacker) continue;
+                const int roll = pick(100), extra = pick(100);
+                if (pick(100) >= openPct) b.block(h);  // most hexes refuse on terrain
+                if (roll < friendPct) {
+                    b.add(kInfantry, h, 1);                    // lone same-Stack friend: a root
+                    if (extra < 6) b.add(kArtillery, h, 1);    // two-unit stack: never a root
+                } else if (extra < 5) {
+                    b.add(kInfantry, h, 0);                    // enemy
+                } else if (extra < 8) {
+                    b.add(kArtillery, h, 1);                   // compatible friend (admits on open terrain)
+                }
+            }
+        const std::optional<int> expected = referenceSearch(b, u, origin, attacker, attacker, 10);
+        CHECK(b.search(u, attacker) == expected);
+        if (!expected) ++trapped;
+        else if (*expected == origin) ++deep;
+        else ++found;
+    }
+    INFO("found " << found << ", own hex " << deep << ", none " << trapped);
+    CHECK(found > 30);
+    CHECK(trapped > 30);
 }
 
 // The single "004dca30 order" case.

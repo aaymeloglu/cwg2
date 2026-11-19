@@ -1101,7 +1101,9 @@ bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const Sp
 // same-side unit, inside 00475620's area, are fallback roots, searched
 // depth-first in probe order with away = the current origin and budget - 1 (10
 // at the root). No visited set: a loop back to the unit's own hex returns that
-// hex, which resolveRetreatOrDestroy treats as trapped. nullopt = -1.
+// hex, which resolveRetreatOrDestroy treats as trapped. nullopt = -1. Each
+// frame's result is cached per (origin, away, budget) for this one call: exact,
+// it only skips repeats of an identical frame.
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
                                   const SpreadTable& unitTypes, const ScenarioMap& map,
                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,

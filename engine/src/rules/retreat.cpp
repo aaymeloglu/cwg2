@@ -1,7 +1,9 @@
 #include "rules/combat.h"
 
 #include <array>
+#include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include "rules/indirect_fire.h"      // originalHexOnMap (00475620)
@@ -63,13 +65,19 @@ int retreatFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
     return 0;
 }
 
-// 0048a490 mode 0. `excludedHex` is g_ComboAttackerHex (0x519e74), global to the
-// whole recursion; below the root "away" is the parent origin (48ab24..48ab60).
-// No visited set, no scoring: the first admitted hex in depth-first probe order
-// wins, and a loop back to a hex whose lone occupant is the unit returns it.
+// One top-level findRetreatHex call's results, keyed by (origin, away, budget).
+using RetreatSearchMemo = std::unordered_map<std::int64_t, std::optional<int>>;
+
 std::optional<int> searchMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
-                               int excludedHex, int budget, const RetreatTables& t) {
-    if (budget < 0) return std::nullopt;
+                               int excludedHex, int budget, const RetreatTables& t, RetreatSearchMemo& memo);
+
+// One 0048a490 mode-0 frame (budget >= 0). `excludedHex` is g_ComboAttackerHex
+// (0x519e74), global to the whole recursion; below the root "away" is the parent
+// origin (48ab24..48ab60). No visited set, no scoring: the first admitted hex in
+// depth-first probe order wins, and a loop back to a hex whose lone occupant is
+// the unit returns it.
+std::optional<int> expandMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
+                               int excludedHex, int budget, const RetreatTables& t, RetreatSearchMemo& memo) {
     const int d = retreatFacingDirection(originHex, awayHex, t.map);
     const auto [col, row] = detail::hexColRow(originHex);
     const auto neighbours = hexNeighbors(col, row);
@@ -93,9 +101,29 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
             fallbacks.push_back(hex);
     }
     for (const int root : fallbacks)
-        if (const std::optional<int> found = searchMode0(state, unitIdx, root, originHex, excludedHex, budget - 1, t))
+        if (const std::optional<int> found =
+                searchMode0(state, unitIdx, root, originHex, excludedHex, budget - 1, t, memo))
             return found;
     return std::nullopt;
+}
+
+// 0048a490 mode 0 with its budget test (48a53f). The recursion is at most 11
+// frames deep (budget 10..0) with up to 5 roots per frame, so the original walks
+// up to ~5^11 frames; that worst case needs an origin it cannot loop back to (a
+// two-unit stack) inside an exit-less blob of lone friends (a lone origin ends
+// through the own-hex loop). A frame's result is a pure function of (origin,
+// away, budget) for one board, unit and excluded hex, so the port caches it for
+// the duration of one findRetreatHex call. The memo is per call and exact: it
+// returns what the uncached recursion would, with no cut-off, visited set or
+// pruning, only fewer repeats of an identical frame.
+std::optional<int> searchMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
+                               int excludedHex, int budget, const RetreatTables& t, RetreatSearchMemo& memo) {
+    if (budget < 0) return std::nullopt;
+    const std::int64_t key = (std::int64_t(originHex) * 10000 + awayHex) * 16 + budget;
+    if (const auto it = memo.find(key); it != memo.end()) return it->second;
+    const std::optional<int> result = expandMode0(state, unitIdx, originHex, awayHex, excludedHex, budget, t, memo);
+    memo.emplace(key, result);
+    return result;
 }
 
 // Every wrapper's rout store (Q6): formation <- 0, then (the two history calls,
@@ -144,8 +172,9 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
                                   const TransFxTable& transFx) {
     // 00498be0 498c5c..498c87: 0048ab80(unit, g_ComboDefenderHex, g_ComboAttackerHex, 0).
     const RetreatTables t{unitTypes, map, tileInfo, terrFx, transFx};
+    RetreatSearchMemo memo;
     return searchMode0(state, unitIdx, state.units[size_t(unitIdx)].hexId, awayFromHex, awayFromHex,
-                       kRetreatSearchBudget, t);
+                       kRetreatSearchBudget, t, memo);
 }
 
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
