@@ -714,8 +714,9 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             // sibling of the already-ported combat_DrlResolveRetreatOrDestroy;
             // reusing the latter here is the disclosed, bounded
             // approximation orders.h's own citation names. `awayFromHex` is
-            // the unit's own hex (no live opponent to derive a real
-            // direction from at half-start -- an honest no-bias reading).
+            // the unit's own hex (no live opponent at half-start), so the
+            // mode-0 search takes 00434230's count == 0 value d = 0 and never
+            // probes N (PORT BOUND, WATCH S15-B5).
             const RetreatResolution retreat = resolveRetreatOrDestroy(
                 state, unitIdx, state.units[i].hexId, MoraleOutcome::kRout, unitTypes, map, tileInfo, terrFx, transFx);
             ++result.forcedRetreat;

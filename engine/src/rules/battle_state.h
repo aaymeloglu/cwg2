@@ -53,11 +53,11 @@ struct BattleUnit {
     // the opposite slot. Retreat/rout clears the history (00498be0).
     std::array<bool, 6> attackedFromDir{};
 
-    // +0xac: 0 active, 2 routed. Writers, Stage 10 Task 9's own
-    // enumeration: rout resolution -> 2 (the four do_the_combat wrappers'
-    // identically-gated `==2` writes, GH #20's own site list -- ported as
-    // combat.cpp's resolveRetreatOrDestroy, plus the two melee-family
-    // attacker-side duplicate call sites further down that file);
+    // +0xac: 0 active, 2 routed, 5 removed (trapped). Writers: rout
+    // resolution -> 2 (the do_the_combat wrappers' `==2` stores, Q6 --
+    // ported as retreat.cpp's resolveMoraleOutcome collapse, before the
+    // search); a trapped retreat -> 5 (00498be0 498e1f, retreat.cpp's
+    // resolveRetreatOrDestroy);
     // sweepRoutedUnitsForRally's automatic rally success -> 0 (orders.cpp,
     // the FIRST writer of 0); the manual 'Y' Rally command
     // (`orders::commitManualRally`, Stage 10 Task 11, orders.md §1a/§5d) is
