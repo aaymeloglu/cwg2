@@ -580,10 +580,10 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     // rejection this test needs; MP 0 over-corrected THAT but then also
     // starved the melee attack's own mandatory pre-attack reform-to-line
     // (combat.cpp's prepareAttackFormation, resolveAttack's own citation --
-    // "an infantry unit ALWAYS fires from line" -- an unaffordable reform
-    // surfaces as this SAME 'no chance of attacking' text, NOT a range
-    // rejection, which is what a 0-MP unit was actually hitting on nearHex
-    // too). MP 3 affords the reform alone (nearHex, no move needed) but not
+    // "an infantry unit ALWAYS fires from line" -- since Stage 15 T3 the
+    // melee ladder's reform-preview rung refuses an unaffordable reform as
+    // code 1 / string 40, the SAME code as the reach rung, which is what a
+    // 0-MP unit was actually hitting on nearHex too). MP 3 affords the reform alone (nearHex, no move needed) but not
     // reform PLUS the 1-MP approach move farHex's move-and-attack would
     // need -- that combined attempt rolls back cleanly (battle_screen_
     // input.cpp's own "commits the move then rolls it back on an

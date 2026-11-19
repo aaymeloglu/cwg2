@@ -56,7 +56,9 @@ void BattleScreenInput::presentRefusalCue(const std::string& reason, AttackRefus
             rejectHint(reason, kPortGateFallbackText);
             return;
         case RefusalPresentation::kMessage:
-            hud_.setMapHint(feedback.text);  // port-only strip; 004b55a0 itself plays no sound
+            // 004b55a0 opens a dialog only (presentAttackResult's modal): no sound and
+            // no message-bar write, so the strip keeps whatever it held (coordinator
+            // re-ruling of drafting decision 2).
             return;
         case RefusalPresentation::kReasonThenNoSir:
             if (!reason.empty()) hud_.setMapHint(reason);

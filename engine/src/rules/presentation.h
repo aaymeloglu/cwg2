@@ -185,7 +185,7 @@ std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationIn
 // before consulting the table.
 enum class RefusalPresentation {
     kPortGate,         // no original code: the port's existing hint + No_sir + modal (reason, else the fallback)
-    kMessage,          // a message arm (004b55a0): modal `text`, no sound; the port also sets the hint strip
+    kMessage,          // a message arm (004b55a0): modal `text` only -- no sound, hint strip untouched
     kNoSir,            // the default arm: audio_PlaySfx(4,1) only
     kReasonThenNoSir,  // code 5: 00464a70 already raised its own modal (the rejection reason, if any), then No_sir
     kSilent,           // code 10: bare ret

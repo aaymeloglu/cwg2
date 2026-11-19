@@ -839,11 +839,10 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
 
     if (!result.ok) {
-        // gameplay.md §2: "Sir, there is no chance of attacking that enemy
-        // at this range..." -- input_.issueAttackOrder already set the
-        // message-strip hint too (hud_.setMapHint), matching the move
-        // order's own "silent + hint" rejection posture; the modal is the
-        // ADDITIONAL out-of-range feedback gameplay.md's own capture pins.
+        // gameplay.md §2: the rejection modal. For a port-only gate
+        // input_.issueAttackOrder already set the message-strip hint too
+        // (presentRefusalCue); a ladder message code shows this modal only
+        // (Stage 15 T3 re-ruling: 00490330's message arms never write the bar).
         // No clip queue for a rejected attack (av.md: clips only ever queue
         // inside an ACTIVE attack resolution, g_AttackInProgress's own gate
         // -- an illegal/rejected attack never reaches the do_the_combat

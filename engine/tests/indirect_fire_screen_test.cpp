@@ -425,10 +425,11 @@ TEST_CASE("Code 10 is silent: a limbered gun's attack shows and plays nothing", 
     CHECK_FALSE(s.turnModalOpen());
 }
 
-TEST_CASE("Code 0xd shows string 187 (modal and hint) without No_sir", "[stage15][ladder-screen]") {
+TEST_CASE("Code 0xd shows string 187 as the modal only, without No_sir", "[stage15][ladder-screen]") {
     Harness h(kWeaponTextIndirect);
     BattleModel m = makeArtilleryModel(505, /*tree=*/false);
     m.state.turn = 3;  // Harness TURNTIME row 2 (20:00, column 2 == 1); makeBareMap's ftime is row 0
+    m.night = false;   // C7: the per-turn rule decides, not the start-of-battle art flag
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
@@ -437,11 +438,30 @@ TEST_CASE("Code 0xd shows string 187 (modal and hint) without No_sir", "[stage15
     // in-range enemy at 509 is not shaded attackable at night.
     REQUIRE(s.devAttackRangePtr());
     CHECK(s.devAttackRangePtr()->count(509) == 0u);
+    const std::string hintBefore = s.hud().messageText();
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
     CHECK(r.refusal == AttackRefusal::kNight);
     CHECK(r.reason == kNightText);
     CHECK(s.turnModalOpen());
-    CHECK(s.hud().messageText() == kNightText);
+    CHECK(s.arrivalModalMessage() == kNightText);  // the last non-handover modal shown
+    // 00490330's message arms open a dialog only (004b55a0); the strip is untouched.
+    CHECK(s.hud().messageText() == hintBefore);
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
+}
+
+TEST_CASE("Night comes from TURNTIME, not BattleModel::night (ruling C7)", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false);
+    m.night = true;  // start-of-battle art flag set, but turn 1 is TURNTIME row 0 (7:00, column 2 == 0)
+    REQUIRE(m.state.turn == 1);
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(s.devAttackRangePtr());
+    CHECK(s.devAttackRangePtr()->count(509) == 1u);  // shaded attackable: day by the schedule
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK(r.refusal != AttackRefusal::kNight);
+    CHECK(r.ok);
 }

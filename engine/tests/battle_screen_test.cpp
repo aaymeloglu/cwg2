@@ -1259,7 +1259,7 @@ TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
 }
 
 TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex attempts an "
-         "attack and gets rejected -- selection/position unchanged, rejection hint + modal shown") {
+         "attack and gets rejected -- selection/position unchanged, rejection modal shown") {
     // Superseded framing: Task 12 originally found left-click fully inert
     // (movement hadn't landed); Task 8 wired movement but left enemy hexes
     // inert pending Task 10's own gesture. Task 10 Commit D wires the real
@@ -1274,12 +1274,14 @@ TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex at
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(*s.model().selectedUnit == 0);
 
+    const std::string hintBefore = s.hud().messageText();
     const ScreenXY sxy = hexToScreen(*s.camera(), 10, 10);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
     CHECK(*s.model().selectedUnit == 0);       // selection unchanged
     CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
-    CHECK(s.hud().messageText() == kNoSupplyText);
+    CHECK(s.hud().messageText() == hintBefore);  // code 3 is a message arm: modal only, strip untouched
     CHECK(s.turnModalOpen());  // presentAttackResult's own rejection modal
+    CHECK(s.arrivalModalMessage() == kNoSupplyText);
 }
 
 TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a COMPLETE "
@@ -1315,7 +1317,7 @@ TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a 
     // owner's bug report covers. Pre-fix, these both fail: presentAttackResult
     // opens the SAME "Sir, there is no chance of attacking..." modal a human
     // would see (turnModalOpen() true), and finalizeAttack's rejectHint sets
-    // the SAME string-42 hint the human test above asserts.
+    // a hint for this rejection (since Stage 15 T3 a message code writes none).
     CHECK_FALSE(s.turnModalOpen());
     CHECK(s.hud().messageText().empty());
 }

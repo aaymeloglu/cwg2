@@ -73,6 +73,8 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     opts.difficulty = difficultyForRules();
     opts.timeOfDayBonus = dayPhaseBonusForRules();
     opts.lineOfFire = lineOfFireForRules();  // P-5: AI attacks share this seam
+    // Cannot differ from the ladder's: every entry re-runs the ladder with the builder in the same call,
+    // and the resumed stack-choice modal blocks end-turn and update() while it is open.
     opts.night = nightForRules();
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
                                               transFx_, tileInfo_, model_.set.map, rng_, &undo_, opts);
