@@ -480,3 +480,26 @@ TEST_CASE("Night comes from TURNTIME, not BattleModel::night (ruling C7)", "[sta
     CHECK(r.refusal != AttackRefusal::kNight);
     CHECK(r.ok);
 }
+
+TEST_CASE("Code 2 shows string 41 as the modal only, without No_sir", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false);
+    m.state.units[0].stat9 = 10;  // AN 0.16; strength 22 vs the 509 infantry's 77
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    // The shading builder runs the same ladder: the in-range enemy is not attackable.
+    REQUIRE(s.devAttackRangePtr());
+    CHECK(s.devAttackRangePtr()->count(509) == 0u);
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK(r.refusal == AttackRefusal::kNotWorthy);
+    CHECK(r.reason == kNotWorthyText);
+    CHECK(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kNotWorthyText);
+    // T3 ruling: 00490330's message arms open a dialog only (004b55a0); the strip is untouched.
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
+}

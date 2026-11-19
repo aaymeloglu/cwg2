@@ -719,6 +719,7 @@ TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary ex
             u.stat11 = 99;
             u.supply = 8;
         }
+        st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
         FixedRng always(0);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);

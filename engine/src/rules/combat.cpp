@@ -1282,12 +1282,12 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
                             transFx, tileInfo, map, indirectFire, rallyRollBonus, ownHexOverride);
 }
 
-double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
-                             const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                             const TileInfoTable& tileInfo, const ScenarioMap& map) {
-    // 00464e50: param_4 = 4 (not the indirect-fire mode 7), param_5 = 0, unit's own hex.
+double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
+                             const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
+                             const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    // 00464e50: param_4 = 4 (not the indirect-fire mode 7), param_5 = 0, own hex = fromHexId.
     return attackNumberCore(state, unitIdx, targetHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                            /*indirectFire=*/false, /*rallyRollBonus=*/0, /*ownHexOverride=*/-1);
+                            /*indirectFire=*/false, /*rallyRollBonus=*/0, /*ownHexOverride=*/fromHexId);
 }
 
 bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,

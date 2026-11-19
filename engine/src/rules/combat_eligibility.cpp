@@ -2,7 +2,9 @@
 
 #include <vector>
 
-#include "rules/combat.h"        // weaponIntCol, weaponIsIndirect, unitClassOf, withinWeaponReach, calcAttackNumberAtHex
+#include "gamedata/roster.h"     // organizationStrength (00475180)
+#include "rules/combat.h"        // weaponIntCol, weaponIsIndirect, unitClassOf, withinWeaponReach, calcAttackNumberAtHex,
+                                 // sumTroopsInHex
 #include "rules/los.h"           // attackRangeMark -- Line of Fire code 0xc
 #include "rules/orders.h"        // unitCanChangeFormation, computeAttackFormationPreview
 #include "rules/presentation.h"  // attackRefusalFeedback
@@ -36,18 +38,6 @@ bool limbered(const BattleUnit& attacker, const SpreadTable& unitTypes) {
     return attacker.formation == 0 && unitCanChangeFormation(attacker, unitTypes);
 }
 
-// Stage 14's private 00464e50 copy (attack number only), kept at ranged rung 6 for
-// an EMPTY aimed hex until T4 replaces it with the shared helper on every target.
-bool stage14EmptyHexWorthy(const BattleState& state, int attackerIdx, int targetHexId, int range,
-                           const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
-                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
-    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    const bool lowerFloor = range > 1 || (unitClassOf(attacker, unitTypes) == 5 && attacker.formation == 0);
-    const double attackNumberFloor = lowerFloor ? 1.1 : 1.2;
-    return calcAttackNumberAtHex(state, attackerIdx, targetHexId, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                 map) > attackNumberFloor;
-}
-
 // The ranged ladder 00490430 (raw 490565..490623, combat.md Q13): the first
 // failing rung wins. `fromHexId` is the attacker's own hex (DAT_004f9ed4 there;
 // a ranged attack never moves) and `mpRemaining` its live MP.
@@ -66,10 +56,9 @@ OrderResult rangedLadder(const BattleState& state, int attackerIdx, int fromHexI
     if (!withinWeaponReach(fromHexId, targetHexId, range))
         return attackRefusal(AttackRefusal::kOutOfReach);                               // 4: 4905c7 distance > Range
     if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);           // 5: 4905d4
-    // 6: 4905f0 00464e50 (code 2). T4 applies it to every target.
-    if (state.unitsAt(targetHexId).empty() &&
-        !stage14EmptyHexWorthy(state, attackerIdx, targetHexId, range, unitTypes, weapons, map, tileInfo, terrFx,
-                               transFx))
+    // 6: 4905f0 00464e50(unit, target, DAT_004f9ed4 = own hex) (code 2), every target.
+    if (!attackWorthy(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons, map, tileInfo, terrFx,
+                      transFx))
         return attackRefusal(AttackRefusal::kNotWorthy);
     // 7: 490609..49061e -- 0xc when Line of Fire is on and the LOS walk fails. Not
     // final at once (490623 cmp esi,0xc; je 490630): an indirect weapon's block
@@ -115,6 +104,31 @@ bool attackUsesRangedLadder(const BattleUnit& unit, const SpreadTable& weapons) 
 OrderResult attackRefusal(AttackRefusal code) {
     const AttackRefusalFeedback feedback = attackRefusalFeedback(code);
     return {false, feedback.text ? feedback.text : "", code};
+}
+
+double worthinessThreshold(int weaponRange, int unitClass, int formation) {
+    // 0x3ff199999999999a / 0x3ff3333333333333
+    return (weaponRange > 1 || (unitClass == 5 && formation == 0)) ? 1.1 : 1.2;
+}
+
+bool worthinessPasses(double attackNumber, double threshold, int effectiveStrength, int troopsInHex) {
+    if (attackNumber > threshold) return true;  // 464f2a..: strict
+    if (troopsInHex == 0) return false;         // 004694d0 == 0
+    return double(effectiveStrength) / double(troopsInHex) > 4.0;  // 4ea230, strict
+}
+
+bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, int fromHexId,
+                  const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
+                  const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    const double threshold =
+        worthinessThreshold(weaponIntCol(attacker, weapons, "Range", 0), unitClassOf(attacker, unitTypes),
+                            attacker.formation);
+    const double attackNumber = calcAttackNumberAtHex(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons,
+                                                      terrFx, transFx, tileInfo, map);
+    return worthinessPasses(attackNumber, threshold,
+                            organizationStrength(attacker.stat7, attacker.stat8, attacker.men),
+                            sumTroopsInHex(state, targetHexId));
 }
 
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,

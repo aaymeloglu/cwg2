@@ -141,14 +141,14 @@ TEST_CASE("Indirect target eligibility: empty allowed, friendly refused, Line of
     CHECK(far.reason.empty());
 }
 
-TEST_CASE("00464e50 gates an indirect EMPTY target on the attack number (> 1.1), code 2 otherwise",
+TEST_CASE("00464e50 gates an indirect target: the attack number (> 1.1), then the 4x strength fallback",
           "[stage14][indirect]") {
     // P-10: fx()'s gun is unit type idx 4 = class 7 and makeUniformTerrFx() has class-1 rows only, so
     // the terrain Morale term is unresolved -> 0; flat map; no leader. AN = stat9 * 0.8 * 0.02.
     const auto run = [](int stat9, bool occupied) {
         auto f = occupied ? fx(202, {{205, 1}}) : fx(202, {});
         f.state.units[0].stat9 = stat9;
-        const double an = calcAttackNumberAtHex(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
+        const double an = calcAttackNumberAtHex(f.state, 0, 205, f.state.units[0].hexId, makeUnitTypes(), weaponsWithIndirect(),
                                                 makeUniformTerrFx(), f.trans, f.tiles, f.map);
         const OrderResult r = indirectTargetEligibility(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
                                                         f.map, f.tiles, makeUniformTerrFx(), f.trans,
@@ -167,7 +167,7 @@ TEST_CASE("00464e50 gates an indirect EMPTY target on the attack number (> 1.1),
         CHECK(r.reason == "This unit is so beat up, they wouldn't attack a chicken coop.");  // string 41
     }
     CHECK(run(74, false).second.ok);  // 1.184: passes 1.1 (a 1.2 threshold would refuse)
-    CHECK(run(68, true).second.ok);   // occupied target: gate not applied (owner ruling)
+    CHECK(run(68, true).second.refusal == AttackRefusal::kNotWorthy);  // occupied: 00464e50 applies (Stage 15 spec Lane A item 2; AN 1.088, strength 86 vs 86)
 }
 
 TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][indirect]") {

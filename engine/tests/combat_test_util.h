@@ -67,6 +67,25 @@ inline SpreadTable makeUnitTypes() {
     return t;
 }
 
+// makeUnitTypes()'s shape plus UNITTYPE "Form Change" (+0x4c), the column the
+// ranged ladder's limber rung and unitCanChangeFormation read (hoisted, Stage 15
+// T4: attack_ladder_test's and combat_dispatch_test's two copies). idx 0 = 9001
+// infantry (class 1), 1 = 9007 artillery (class 7, Form Change 1), 2 = 9009 heavy
+// artillery (class 9, Form Change 0 and Stack 0, corpus-verified: no limber
+// toggle), 3 = 9005 cavalry (class 5), 4 = 9002 infantry (class 1).
+inline SpreadTable formChangeUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "class", "Stack", "Form Change"};
+    t.rows = {{"9001", "5", "1", "1", "1"}, {"9007", "5", "7", "2", "1"}, {"9009", "5", "9", "0", "0"},
+              {"9005", "5", "5", "1", "1"}, {"9002", "5", "1", "1", "1"}};
+    return t;
+}
+
+// Stage 15: an attacker stat that clears 004651c0 (> 24) and, as stat9, 00464e50
+// (90 * 0.016 = 1.44 for a class-7 gun on the ladder fixtures; 90 * 0.8 * 0.02 =
+// 1.44 with an unresolved Morale term). Fixtures raise only the ATTACKER's stats.
+inline constexpr int kGateReadyStat = 90;
+
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
 // "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
 // (combat.cpp's own citation -- not independently confirmed). "HandtoHand"

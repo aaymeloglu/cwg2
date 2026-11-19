@@ -30,6 +30,7 @@ LofFixture lofFixture(int weaponIdx, int targetHex, bool tree) {
     BattleUnit enemy = gun;
     enemy.side = 1; enemy.hexId = targetHex; enemy.unitTypeIdx = 0; enemy.weaponIdx = 0;
     f.state.addUnit(enemy);
+    f.state.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN 1.44 > 1.1; attacker only
     return f;
 }
 OrderResult eligible(const LofFixture& f, bool lineOfFire) {

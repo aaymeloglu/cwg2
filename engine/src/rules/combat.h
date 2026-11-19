@@ -965,11 +965,13 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
                         int rallyRollBonus = 0, int ownHexOverride = -1);
-// 00464e50's own read: combat_DrlCalcAttackNumber(unit, targetHex, unit's hex, 4, 0) --
-// the same formula as calcAttackNumber, keyed by a HEX (no opponent unit needed).
-double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
-                             const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                             const TileInfoTable& tileInfo, const ScenarioMap& map);
+// 00464e50's read: combat_DrlCalcAttackNumber(unit, targetHex, fromHex, 4, 0) -- the same
+// formula as calcAttackNumber, keyed by a HEX (no opponent unit needed). `fromHexId` is
+// DAT_004f9ed4, the elevation term's own hex: the attacker's hex on the ranged ladder, the
+// attack-from hex on the melee ladder (combat.md Q1/Q13). Required, no default (S11-1).
+double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
+                             const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
+                             const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map);
 
 // The three numbers `retreatCheck`'s own attackNumber-vs-threshold band
 // compares (00463f20:1-73's own class/opponent-keyed routMod/retreatMod

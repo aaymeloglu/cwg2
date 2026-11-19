@@ -734,6 +734,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a RANGED (Range>1) attacker 
     ScenarioSet set = makeAttackChargeSet(fx, 97, 200, 200, /*attackerWeaponId=*/505);  // Range 5
     BattleState st = buildBattleState(set);
     st.units[1].supply = 1;  // would refuse a Range<=1 attacker -- must NOT refuse this one
+    st.units[1].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
     st.moralePool[0] = 1000;
 
     FixedRng rng(32767);
@@ -769,6 +770,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a ranged (Range>1) attack is i
         BattleState st = buildBattleState(set);
         st.units[1].supply = 8;
         st.units[2].supply = 8;
+        st.units[1].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
         st.moralePool[0] = 1000;
 
         FixedRng rng(32767);

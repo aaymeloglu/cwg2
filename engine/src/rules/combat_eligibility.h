@@ -41,6 +41,23 @@ bool attackUsesRangedLadder(const BattleUnit& unit, const SpreadTable& weapons);
 // (empty for codes without one) -- the one constructor every ladder rung uses.
 OrderResult attackRefusal(AttackRefusal code);
 
+// 00464e50 (raw 464e50..464f6d, combat.md Q13), split so the strict comparisons
+// are testable with literal doubles.
+// Threshold: 1.1 when weapon Range > 1 (464e96) or the unit is class 5 in
+// formation 0 (464eb9, 464ec0); otherwise 1.2.
+double worthinessThreshold(int weaponRange, int unitClass, int formation);
+// The decision: attackNumber > threshold passes (fcom; test ah,0x41; jne, strict);
+// else troopsInHex == 0 fails (004694d0); else effectiveStrength / troopsInHex
+// > 4.0 passes (4ea230, strict, floating division).
+bool worthinessPasses(double attackNumber, double threshold, int effectiveStrength, int troopsInHex);
+// 00464e50(unit, targetHex, fromHex): reuses calcAttackNumberAtHex,
+// organizationStrength (00475180) and sumTroopsInHex (004694d0). `fromHexId` as
+// calcAttackNumberAtHex documents. The ranged ladder's rung 6 and the melee
+// ladder's rung 5 (T5) both call this; there is no other copy.
+bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, int fromHexId,
+                  const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
+                  const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
+
 // The terrain-free subset of the two ladders, in ladder order, for callers that
 // hold no terrain tables (Stage 15 T3; QUALITY-LEDGER S15-A2): port-only gates,
 // then -- ranged -- limber (10), reach (0xb), supply (3); melee -- supply (3),
@@ -86,7 +103,7 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
 // mutation, RNG or scratch state). Port-only gates first (index, side, already
 // fired, target occupancy); then the ladder chosen by attackUsesRangedLadder:
 // - ranged, 00490430 (Q13): 0xd night, 10 limbered, 1 Attack MP, 0xb reach,
-//   3 supply, 2 worthiness (T4), 0xc Line of Fire (direct weapons only);
+//   3 supply, 2 worthiness (00464e50, every target), 0xc Line of Fire (direct weapons only);
 // - melee, 00491260 (Q1): 0xd night, then (until T5) 3 supply, 1 reach,
 //   1 reform preview, 1 Attack MP. Range 0 and 1 keep the Stage 13 complete
 //   move + Form + Attack budget (orders.md Stage 13 T1; Q2).

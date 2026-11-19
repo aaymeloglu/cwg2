@@ -676,6 +676,7 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
         // investigator's own reconciliation targets' rough order of magnitude.
         st.units[0].stat7 = 80;
         st.units[0].stat8 = 80;
+        st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
         st.units[1].stat7 = 60;
         st.units[1].stat8 = 60;
         st.units[1].dugIn = true;  // Prepared cover eligible on the forward round (Batch C2)

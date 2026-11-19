@@ -1298,6 +1298,9 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     st.units[1].stat9 = 100;  // pre-attack value only -- overwritten by the forward round's own refresh
     st.units[1].stat10 = 100;
     st.units[1].stat11 = 100;
+    // 00464e50 (Stage 15 T4): attacker stat9 only -- stat7/stat8 stay 0 so retreatCheck's
+    // `stat7 < 2` floor still routs the attacker once its own check is reached.
+    st.units[0].stat9 = kGateReadyStat;
 
     FixedRng rng(40);  // clean rngTerm; weak weapon keeps severity/casualties modest either way
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/104, unitTypes, rangedWeapons, terrFx, transFx,
@@ -1755,6 +1758,7 @@ TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when th
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;
+    st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only (stat7/stat8 stay 0, as in the sibling)
 
     FixedRng rng(40);
     const AttackResult r =
@@ -2375,6 +2379,7 @@ TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutc
     st.units[1].supply = 8;
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 10;
+    st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
 
     FixedRng rng(1);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);

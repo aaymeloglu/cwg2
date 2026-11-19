@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <optional>
 #include <string>
 
@@ -14,15 +15,6 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-// UNITTYPE idx 0 = 9001 infantry (class 1), 1 = 9007 artillery (class 7, Form Change 1),
-// 2 = 9009 heavy artillery (class 9, Form Change 0: no limber toggle), 3 = 9005 cavalry (class 5).
-SpreadTable ladderUnitTypes() {
-    SpreadTable t;
-    t.header = {"ID", "MP", "class", "Stack", "Form Change"};
-    t.rows = {{"9001", "5", "1", "1", "1"}, {"9007", "5", "7", "2", "1"}, {"9009", "5", "9", "0", "0"},
-              {"9005", "5", "5", "1", "1"}};
-    return t;
-}
 // makeUniformTerrFx()'s class-1 rows plus class-7 rows (both formations) with Attack 4 and
 // Morale 0: the ranged MP rung reads a resolved Attack cost, and a class-7 attack number is
 // exactly stat9 * 4 * 0.2 * 0.02 = stat9 * 0.016 (no leader, flat map, Morale 0).
@@ -40,7 +32,7 @@ struct Ladder {
     TileInfoTable tiles = makeUniformTileInfo();
     TransFxTable trans = treeTransFx();
     TerrFxTable terrFx = ladderTerrFx();
-    SpreadTable types = ladderUnitTypes();
+    SpreadTable types = formChangeUnitTypes();  // combat_test_util.h: idx 0..3 as documented there
     SpreadTable weapons = weaponsWithIndirect();  // idx 0 501 R0, 1 502 R1, 2 505 R5, 3 506 R5 indirect
     BattleState state;
     OrderResult eligible(int targetHexId, AttackEligibilityOptions opts = {}) const {
@@ -267,5 +259,93 @@ TEST_CASE("canAttackHex is the terrain-free subset of the ladders, in ladder ord
         auto f = infantryVsInfantry(205);
         f.state.units[0].supply = 0;
         requireRefusal(can(f, 205), AttackRefusal::kNoSupply);    // melee interim: supply before reach (T5 flips)
+    }
+}
+
+TEST_CASE("00464e50 threshold: 1.1 for Range > 1 or class 5 in formation 0, else 1.2", "[stage15][worthiness]") {
+    CHECK(worthinessThreshold(/*range*/ 5, /*class*/ 7, /*formation*/ 1) == 1.1);
+    CHECK(worthinessThreshold(2, 1, 1) == 1.1);
+    CHECK(worthinessThreshold(1, 5, 0) == 1.1);  // mounted cavalry
+    CHECK(worthinessThreshold(1, 5, 1) == 1.2);
+    CHECK(worthinessThreshold(0, 1, 0) == 1.2);
+    CHECK(worthinessThreshold(1, 1, 1) == 1.2);
+}
+
+TEST_CASE("00464e50 decision is strict at the threshold and at 4.0", "[stage15][worthiness]") {
+    // fcom; test ah,0x41; jne: equality fails.
+    CHECK_FALSE(worthinessPasses(1.1, 1.1, 0, 0));
+    CHECK(worthinessPasses(std::nextafter(1.1, 2.0), 1.1, 0, 0));
+    CHECK_FALSE(worthinessPasses(1.2, 1.2, 0, 0));
+    CHECK(worthinessPasses(std::nextafter(1.2, 2.0), 1.2, 0, 0));
+    // 004694d0 == 0: an empty hex fails once the number fails, whatever the strength.
+    CHECK_FALSE(worthinessPasses(0.5, 1.2, 1000, 0));
+    // 00475180 / sum > 4.0 (4ea230), strict.
+    CHECK_FALSE(worthinessPasses(0.5, 1.2, 400, 100));
+    CHECK(worthinessPasses(0.5, 1.2, 401, 100));
+    CHECK_FALSE(worthinessPasses(0.5, 1.2, 399, 100));
+}
+
+TEST_CASE("attackWorthy composes calcAttackNumberAtHex, organizationStrength and sumTroopsInHex",
+          "[stage15][worthiness]") {
+    const auto worthy = [](const Ladder& f, int hex, int fromHex) {
+        return attackWorthy(f.state, 0, hex, fromHex, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans);
+    };
+    {
+        auto f = gunVsInfantry();                         // class 7, Range 5: threshold 1.1
+        f.state.units[0].stat9 = 69;                       // AN = 69 * 0.016 = 1.104
+        CHECK(worthy(f, 205, 202));
+        CHECK(worthy(f, 204, 202));                        // the number alone passes an empty hex
+        f.state.units[0].stat9 = 68;                       // AN = 1.088
+        CHECK_FALSE(worthy(f, 204, 202));                  // empty hex fails
+        CHECK_FALSE(worthy(f, 205, 202));                  // 86 / 86 = 1.0
+        f.state.units[0].men = 402;                        // strength lround(0.855625 * 402) = 344 = 4.0 * 86
+        CHECK_FALSE(worthy(f, 205, 202));
+        f.state.units[0].men = 403;                        // 345 / 86 > 4.0
+        CHECK(worthy(f, 205, 202));
+    }
+    {
+        // fromHexId is the elevation term's own hex (DAT_004f9ed4): Range >= 2 subtracts the raw
+        // signed delta, so standing 10 higher adds 10 * 0.02 = 0.2.
+        auto f = gunVsInfantry();
+        f.state.units[0].stat9 = 68;                       // 1.088 from 202 (flat)
+        hexRef(f.map, 302).elevGrid = 10;
+        CHECK_FALSE(worthy(f, 204, 202));
+        CHECK(worthy(f, 204, 302));                        // 1.288
+    }
+    {
+        // Class 5 in formation 0 takes 1.1 even at Range 0; formation 1 takes 1.2.
+        auto f = infantryVsInfantry();
+        f.state.units[0].unitTypeIdx = 3;                  // 9005 cavalry; ladderTerrFx has no class-5 row: Morale 0
+        f.state.units[0].stat9 = 70;                       // AN = 1.12
+        f.state.units[0].formation = 0;
+        CHECK(worthy(f, 204, 202));
+        f.state.units[0].formation = 1;
+        CHECK_FALSE(worthy(f, 204, 202));
+    }
+}
+
+TEST_CASE("Ranged rung 6 applies 00464e50 to every target, occupied included", "[stage15][worthiness]") {
+    auto f = gunVsInfantry();
+    f.state.units[0].stat9 = 60;  // AN 0.96; 86 / 86
+    requireRefusal(f.eligible(205), AttackRefusal::kNotWorthy);
+    auto ind = gunVsInfantry(3);
+    ind.state.units[0].stat9 = 60;
+    requireRefusal(indirectTargetEligibility(ind.state, 0, 205, ind.types, ind.weapons, ind.map, ind.tiles,
+                                             ind.terrFx, ind.trans, {}),
+                   AttackRefusal::kNotWorthy);  // occupied aimed hex (supersedes the Stage 14 empty-only ruling)
+}
+
+TEST_CASE("Ranged double failures around rung 6", "[stage15][worthiness]") {
+    {
+        auto f = gunVsInfantry();
+        f.state.units[0].stat9 = 60;
+        f.state.units[0].supply = 0;
+        requireRefusal(f.eligible(205), AttackRefusal::kNoSupply);  // supply + worthiness
+    }
+    {
+        auto f = gunVsInfantry();
+        f.state.units[0].stat9 = 60;
+        hexRef(f.map, 203).u2 = 32768;
+        requireRefusal(f.eligible(205, {.lineOfFire = true}), AttackRefusal::kNotWorthy);  // worthiness + Line of Fire
     }
 }
