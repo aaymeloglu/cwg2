@@ -636,12 +636,14 @@ TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank
     {
         // 00475620 (ruling C5): on a 10-row map, row 9 is off the original's playable map
         // (row <= H-2) though the port's map holds it. Both flanks are empty Flee-3 grass
-        // that retreatHexAdmits alone would admit; the on-map test refuses them.
+        // that the terrain rule alone would admit; the on-map test refuses them.
         const auto f = setup({}, 10);
         const auto planned = plan(f);
         REQUIRE(planned.result.ok);
         CHECK(planned.plan->flankWarning);
-        CHECK(retreatHexAdmits(f.state, 0, 709, f.types, f.map, f.tiles, f.terrFx, f.trans));
+        CHECK(f.state.unitsAt(709).empty());
+        CHECK(retreatAdmits(f.state.units[0], f.types, f.map, f.tiles, f.terrFx, f.trans, 709));
+        CHECK_FALSE(admitsOnOriginalMap(f.state, 0, 709, f.types, f.map, f.tiles, f.terrFx, f.trans));
     }
 }
 

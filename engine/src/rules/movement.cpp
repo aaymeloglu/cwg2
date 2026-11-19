@@ -8,7 +8,6 @@
 
 #include "assets/parse_util.h"
 #include "gamedata/spread.h"
-#include "rules/movement_internal.h"
 
 namespace cwg2 {
 
@@ -62,23 +61,16 @@ namespace cwg2 {
 // silent-approximation bug lacked.
 int hexDistance(int fromHexId, int toHexId) {
     const auto axialR = [](int col, int row) { return row - (col + (col & 1)) / 2; };
-    const auto [fromCol, fromRow] = detail::hexColRow(fromHexId);
-    const auto [toCol, toRow] = detail::hexColRow(toHexId);
+    const auto [fromCol, fromRow] = hexColRow(fromHexId);
+    const auto [toCol, toRow] = hexColRow(toHexId);
     const int dq = toCol - fromCol;
     const int dr = axialR(toCol, toRow) - axialR(fromCol, fromRow);
     return std::max({std::abs(dq), std::abs(dr), std::abs(dq + dr)});
 }
 
-// hexId -> (col, row), the col*100+row encoding every reader in this
-// codebase shares (map.cpp's own column-major storage). Stage 10 Task 2
-// quality-ledger fold S10-1: this exact `id/100, id%100` pair was hand-
-// rolled independently at THREE sites in this file (hexAt, directionToward,
-// and floodFillMoveRange's per-hex neighbor walk) -- one helper now,
-// matching the project's DRY directive.
-
 // Promoted to movement.h (Stage 7 Task 9) -- see that header's own citation.
 const MapHex* hexAt(const ScenarioMap& map, int hexId) {
-    const auto [col, row] = detail::hexColRow(hexId);
+    const auto [col, row] = hexColRow(hexId);
     if (col < 0 || col >= map.info.xsize || row < 0 || row >= map.info.ysize) return nullptr;
     const size_t idx = size_t(col) * size_t(map.info.ysize) + size_t(row);
     if (idx >= map.hexes.size()) return nullptr;
@@ -132,8 +124,8 @@ std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row) {
 // Promoted to movement.h (Stage 10 Task 1) -- see that header's own
 // citation on why this is distinct from combat.cpp's kOppositeDir.
 std::optional<int> directionToward(int fromHexId, int toHexId) {
-    const auto [fromCol, fromRow] = detail::hexColRow(fromHexId);
-    const auto [toCol, toRow] = detail::hexColRow(toHexId);
+    const auto [fromCol, fromRow] = hexColRow(fromHexId);
+    const auto [toCol, toRow] = hexColRow(toHexId);
     const auto neighbors = hexNeighbors(fromCol, fromRow);
     for (int d = 0; d < 6; ++d) {
         if (neighbors[size_t(d)] == std::make_pair(toCol, toRow)) return d;
@@ -183,7 +175,7 @@ bool isZocHex(const BattleState& state, int side, int hexId,
     if (enemyOwns(state.unitsAt(hexId))) return true;
     const int zocColumn = findColumn(types, "ZOC");
     const int formColumn = findColumn(types, "Form Change");
-    const auto [col, row] = detail::hexColRow(hexId);
+    const auto [col, row] = hexColRow(hexId);
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
         // Check coordinates before encoding: negative rows must not wrap.
         if (nc < 0 || nc >= map.info.xsize || nr < 0 || nr >= map.info.ysize) continue;

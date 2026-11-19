@@ -9,6 +9,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
+#include "rules/combat_basics.h"
 #include "rules/combat_eligibility.h"
 #include "rules/indirect_fire.h"
 #include "rules/movement.h"
@@ -74,11 +75,8 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange);
 // rounding readings firePowerCore already uses, and the DRY directive rules
 // out a second copy). unitClassOf: UNITTYPE.TXT "class" column (1=Infantry
 // 2=Engineer 3=Specialist 4=HQ 5=Cavalry 6=Scout 7=Artillery 9/10=Heavy
-// Artillery/Mortar, combat.md's own corpus-verified legend). weaponIntCol:
-// any named WEAPON.TXT column off the unit's own resolved weapon row,
-// `fallback` on an unresolved index/column. roundHalfAway: round-half-away-
-// from-zero (combat.md: "matches std::lround" -- also `combat_DrlRoundToInt`/
-// `FUN_00475250`'s own confirmed behavior, combat.md's "Dyntrace" cross-check).
+// Artillery/Mortar, combat.md's own corpus-verified legend). weaponIntCol,
+// weaponIsIndirect and roundHalfAway are in rules/combat_basics.h.
 int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
 // unitStackOf (UNITTYPE.TXT "Stack" column) moved to movement.h (Stage 7
 // Wave 5 Task S) -- movement.cpp's own stack-pair admission gate needs it
@@ -86,12 +84,6 @@ int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
 // layering has combat.h depend on movement.h, not the reverse), so movement
 // is the only cycle-free shared home. Still reachable from here via that
 // include; resolveAttack's own defender-slot-ordering use is unchanged.
-int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback);
-// WEAPON "Indirect?" (+0x90) != 0 -- the Line of Fire 0xc exemption and mark 2
-// (and every later #10 gate) test != 0. The mortar-only cover rule in
-// attackSeverity (Indirect == 1) is a different original test and stays separate.
-bool weaponIsIndirect(const BattleUnit& unit, const SpreadTable& weapons);
-int roundHalfAway(double x);
 
 // Stage 8 W3 -- combat_DrlRollStatDamage (`00466b80`)'s own two directions:
 // mode 0 (`kSubtract`) is the per-attack org/health DECREMENT package below
@@ -1080,16 +1072,17 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
                                   const TerrFxTable& terrFx, const TransFxTable& transFx,
                                   const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
 
-// 004dca30(col, row, unit, 1) after its 00475620 entry test: may `unitIdx` end a
-// retreat in `hexId` -- or, for the melee ladder's mode != 0 flank probe, stand
-// there? Q13 order: occupancy 2 refuses (4dcaa5); a lone occupant that IS the unit
-// admits before any terrain test (4dcae8..4dcaf4); another lone occupant must
-// share the unit's side (4dcb05) and pass stackPairAllowed; then the Flee rule,
-// retreatAdmits (00415680 flag 1). No attacker-hex test here, and every caller
-// applies originalHexOnMap first.
-bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
-                      const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                      const TransFxTable& transFx);
+// 004dca30(col, row, unit, 1) in full: may `unitIdx` end a retreat in `hexId`
+// (or, for the melee ladder's flank probe, stand there)? The 00475620 on-map
+// entry test (4dca49, originalHexOnMap) first; then, Q13 order: occupancy 2
+// refuses (4dcaa5); a lone occupant that IS the unit admits before any terrain
+// test (4dcae8..4dcaf4); another lone occupant must share the unit's side
+// (4dcb05) and pass stackPairAllowed; then the Flee rule, retreatAdmits
+// (00415680 flag 1). No attacker-hex test here. Every retreat.cpp probe uses
+// this same check.
+bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
+                         const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                         const TransFxTable& transFx);
 
 // combat_DrlFindRetreatHexSearch, 0048a490 mode 0, as 00498be0 calls it (#38;
 // re/notes/combat.md "Stage 15 T1 pins" Q5, Q13): origin = the unit's hex, away
@@ -1097,7 +1090,7 @@ bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const Sp
 // away) (adjacent: the hex direction; otherwise the first buildLosLine entry
 // that neighbours the origin; origin == away: 0). Probes d+3, d+2, d+4, d+1,
 // d+5, never d, skipping off-map hexes and the excluded hex; the first hex that
-// passes 00475620 and retreatHexAdmits wins. Failed probes holding exactly one
+// admitsOnOriginalMap admits wins. Failed probes holding exactly one
 // same-side unit, inside 00475620's area, are fallback roots, searched
 // depth-first in probe order with away = the current origin and budget - 1 (10
 // at the root). No visited set: a loop back to the unit's own hex returns that
@@ -1121,25 +1114,22 @@ bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexI
                          const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
                          const TerrFxTable& terrFx, const TransFxTable& transFx);
 
-// combat_DrlResolveRetreatOrDestroy, 00498be0 (Q8). kStandFast is a no-op.
+// combat_DrlResolveRetreatOrDestroy, 00498be0 (Q8). `outcome` is only a
+// guard: kStandFast returns at once; kRout and kRetreat are handled alike, and
+// this function never collapses a unit (resolveMoraleOutcome collapses a rout
+// before calling it; the half-start sweep's units are already routed).
 // Otherwise findRetreatHex; a result that is the unit's own hex, or none,
 // means trapped: the unit's men go to losses.eliminated, it is removed from
 // the board and its outcome code becomes 5 (498e1f). A found hex moves the
-// unit and clears its facing history. The caller has already applied a rout's
-// collapse (resolveMoraleOutcome). The surrender (31) vs desertion (33) text
-// is the presenter's, keyed on start-hex adjacency (004748a0).
+// unit and clears its facing history. The surrender (31) vs desertion (33)
+// text is the presenter's, keyed on start-hex adjacency (004748a0).
 struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;
-    // The hex the unit actually moved to, whenever `retreated` is true (a
-    // legal hex existed, whether the underlying MoraleOutcome was kRetreat
-    // OR kRout-with-a-legal-hex -- resolveRetreatOrDestroy moves the unit
-    // either way). -1 when `retreated` is false (trapped/destroyed, or the
-    // unit stood fast).
-    // Stage 7 Task 9: the video-clip presentation layer needs this hex's own
-    // terrain for the Retreat clip (av.md: "0048be0's retreat clip uses...
-    // the freshly-computed retreat hex", as opposed to Rout/Surrender/
-    // Destroy, which use the unit's STATIC pre-combat hex instead).
+    // The hex the unit moved to whenever `retreated` is true, else -1. The
+    // Retreat clip reads its terrain (av.md: "0048be0's retreat clip uses...
+    // the freshly-computed retreat hex"; Rout/Surrender/Destroy use the
+    // static pre-combat hex).
     int destinationHexId = -1;
 };
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,

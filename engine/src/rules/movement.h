@@ -67,6 +67,11 @@ int mpAfterDebit(int mp, int cost);
 // Shared axial distance; unchanged arithmetic hoisted from combat.cpp.
 int hexDistance(int fromHexId, int toHexId);
 
+// The hex id encoding every reader shares, col*100 + row (00475510 composes,
+// 00475530 splits with idiv: truncating, so -1 splits to (0, -1)).
+inline std::pair<int, int> hexColRow(int hexId) { return {hexId / 100, hexId % 100}; }
+inline int hexIdOf(int col, int row) { return col * 100 + row; }
+
 enum class MoveAdmission { blocked, transitOnly, open };
 struct MoveStepContext {
     int fromHexId = -1;
@@ -276,7 +281,7 @@ constexpr bool isNavalClass(int unitClass) { return unitClass == 0xb || unitClas
 // col 1) must lie in [1,19]; Move is never read. Then the routine's naval and
 // coast-code guards on MapHex::u12 (MHX field 12, hex +0x6c+0xc) and the .TMD
 // land override, in original order (re/notes/orders.md Stage 14 pin, P-1).
-// Unresolved terrain refuses. Occupancy/stacking stay retreatHexAdmits's job.
+// Unresolved terrain refuses. Occupancy/stacking are admitsOnOriginalMap's job.
 bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                    int hexId);

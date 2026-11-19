@@ -530,9 +530,8 @@ ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const Spr
 // `moralePool` debited by `unit.men * rollsUsed / -10` (the SAME signed
 // truncating division as the cost estimate, opposite sign), `historyStat +=
 // rollsUsed * 4`, `mp` zeroed UNCONDITIONALLY either way. 'Y' additionally
-// clears `outcomeCode` to 0 (`battle_state.h`'s own citation: the SECOND
-// writer of `outcomeCode==0`, `sweepRoutedUnitsForRally`'s automatic success
-// above being the first) -- 'B' leaves it routed. The roster `+0xe4`
+// clears `outcomeCode` to 0 (`battle_state.h`'s outcomeCode writers; the
+// automatic sweep above is the other) -- 'B' leaves it routed. The roster `+0xe4`
 // retreat-scratch flag 'Y' also zeroes is NOT modeled (orders.md's own "not
 // a state the port needs to model" verdict -- pure scratch space for an
 // in-flight retreat resolution this port has no equivalent concept of).

@@ -5,8 +5,6 @@
 #include <unordered_set>
 #include <utility>
 
-#include "rules/movement_internal.h"
-
 namespace cwg2 {
 
 MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
@@ -100,7 +98,7 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
 
         const int mp = remainingMp.at(hexId);
         if (mp == 0) continue;
-        const auto [col, row] = detail::hexColRow(hexId);
+        const auto [col, row] = hexColRow(hexId);
         for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
             const int neighborHex = ncol * 100 + nrow;

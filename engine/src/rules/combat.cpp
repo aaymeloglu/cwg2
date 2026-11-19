@@ -42,18 +42,6 @@ int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes) {
     return cellIntAt(unitTypes, u.unitTypeIdx, classCol, -1);
 }
 
-int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback) {
-    const int col = findColumn(weapons, header);
-    return cellIntAt(weapons, u.weaponIdx, col, fallback);
-}
-
-bool weaponIsIndirect(const BattleUnit& unit, const SpreadTable& weapons) {
-    return weaponIntCol(unit, weapons, "Indirect?", 0) != 0;
-}
-
-// round-half-away-from-zero (combat.md: "matches std::lround").
-int roundHalfAway(double x) { return int(std::lround(x)); }
-
 int leaderU7For(const BattleState& state, const BattleUnit& unit) {
     // Stage 9 ledger 8+12 fold: was its own bounds-check copy; now a thin
     // wrapper so the check lives in exactly one place (leaderInfluenceValue's

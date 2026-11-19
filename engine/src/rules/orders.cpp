@@ -632,7 +632,7 @@ IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const
     for (size_t i = 0; i < state.units.size(); ++i) {
         BattleUnit& unit = state.units[i];
         if (unit.side != side) continue;
-        if (unit.outcomeCode != 0) continue;              // active only
+        if (unit.outcomeCode != kOutcomeActive) continue;  // active only
         if (unit.arrivalTurn != 0) continue;               // already on-board
         if (unit.mp != unitFullMp(unit, unitTypes)) continue;  // untouched this half
 
@@ -690,10 +690,9 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
         // NOT the manual loop's 1..5 -- an automatic per-half-start attempt
         // gets no roll-count bonus.
         if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, /*roll=*/0)) {
-            // GH #20's own reset semantics -- the FIRST of two writers of
-            // outcomeCode==0 (commitManualRally's own 'Y' path below is the
-            // second, Stage 10 Task 11).
-            state.units[i].outcomeCode = 0;
+            // GH #20's reset (battle_state.h outcomeCode writers; the manual
+            // 'Y' path below is the other rally writer).
+            state.units[i].outcomeCode = kOutcomeActive;
             // MP-zero VERIFIED NOT to apply here, one-line disclosure (Task
             // 11's own investigation): the real `input_ApplyRallyCommand`
             // ('Y') handler this automatic success also routes through
@@ -828,11 +827,11 @@ OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRally
     unit.historyStat += plan.rollsUsed * 4;
     unit.mp = 0;  // unconditional on either outcome
     if (plan.succeeded) {
-        // 'Y' -- the SECOND writer of outcomeCode==0 (battle_state.h's own
-        // citation). The roster +0xe4 retreat-scratch flag 'Y' also zeroes is
+        // 'Y' -- the manual rally writer of outcomeCode 0 (battle_state.h
+        // outcomeCode writers). The roster +0xe4 retreat-scratch flag 'Y' also zeroes is
         // NOT modeled here (orders.md's own "not a state the port needs to
         // model" verdict).
-        unit.outcomeCode = 0;
+        unit.outcomeCode = kOutcomeActive;
     }
     // Rally never takes the undo-snapshot path (param_4 constant 1 at all 3
     // builder call sites) -- grouped with Attack/Dig-in/Rest as an undo

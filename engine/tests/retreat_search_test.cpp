@@ -56,7 +56,7 @@ struct SearchBoard {
         return state.addUnit(u);
     }
     bool onMap(int hexId) const {
-        const int c = hexId / 100, r = hexId % 100;
+        const auto [c, r] = hexColRow(hexId);
         return c >= 0 && c < map.info.xsize && r >= 0 && r < map.info.ysize;
     }
     // Unresolved terrain (u2 0): retreatAdmits refuses it, and an EMPTY blocked hex
@@ -67,8 +67,9 @@ struct SearchBoard {
     }
     void open(int hexId) { setHexTerrain(hexRef(map, hexId), 1, tiles); }
     void blockNeighbours(int hexId) {
-        for (const auto& [c, r] : hexNeighbors(hexId / 100, hexId % 100))
-            if (onMap(c * 100 + r)) block(c * 100 + r);
+        const auto [col, row] = hexColRow(hexId);
+        for (const auto& [c, r] : hexNeighbors(col, row))
+            if (onMap(hexIdOf(c, r))) block(hexIdOf(c, r));
     }
     void blockAllExcept(std::initializer_list<int> keep) {
         for (auto& h : map.hexes) setHexTerrain(h, -1, tiles);
@@ -78,7 +79,7 @@ struct SearchBoard {
         return findRetreatHex(state, unitIdx, awayHex, types, map, tiles, terrain, trans);
     }
     bool admits(int unitIdx, int hexId) const {
-        return retreatHexAdmits(state, unitIdx, hexId, types, map, tiles, terrain, trans);
+        return admitsOnOriginalMap(state, unitIdx, hexId, types, map, tiles, terrain, trans);
     }
     RetreatResolution resolve(int unitIdx, int awayHex, MoraleOutcome outcome) {
         return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, types, map, tiles, terrain, trans);
@@ -410,10 +411,11 @@ TEST_CASE("0048a490 memo: findRetreatHex equals a memo-free reference on 300 pse
     INFO("found " << found << ", own hex " << deep << ", none " << trapped);
     CHECK(found > 30);
     CHECK(trapped > 30);
+    CHECK(deep > 10);
 }
 
 // The single "004dca30 order" case.
-TEST_CASE("retreatHexAdmits ports 004dca30 flag 1", "[stage15][retreat-search]") {
+TEST_CASE("admitsOnOriginalMap ports 004dca30 flag 1", "[stage15][retreat-search]") {
     SearchBoard b;
     b.map = makeUniformMap(5, 5);
     const int u = b.add(kInfantry, 202, 0);
@@ -517,6 +519,16 @@ TEST_CASE("00475620 before 004dca30: a hex in the port's map but outside the ori
         const int u = b.add(kInfantry, 2000, 1);
         b.add(kInfantry, 2001, 0);
         CHECK(b.search(u, 2001) == std::optional<int>{1901});
+    }
+    SECTION("00434230 line rule: origin 3820, attacker 3919 (distance 2); the first line entry beside the "
+            "origin is in column 39, so it does not set d (d 0, first probe S 3821)") {
+        // 004747e0 returns -1 for that neighbour (00475620); counting it would give d 1
+        // and the first probe SW 3721.
+        SearchBoard b;
+        const int u = b.add(kInfantry, 3820, 1);
+        b.add(kInfantry, 3919, 0);
+        REQUIRE(hexDistance(3820, 3919) == 2);
+        CHECK(b.search(u, 3919) == std::optional<int>{3821});
     }
     SECTION("a lone friend on 2100 (odd column row 0) is not a root") {
         // Without the check 2100 would be a root (lone same-side, same Stack) and its

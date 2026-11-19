@@ -10,6 +10,11 @@
 
 namespace cwg2 {
 
+// BattleUnit::outcomeCode (roster +0xac) values the port writes or tests.
+inline constexpr int kOutcomeActive = 0;
+inline constexpr int kOutcomeRouted = 2;
+inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
+
 // Mutable roster fields used by the live DRL combat engine. Offsets below
 // are in Cwg2UnitRosterRec (0xf8), verified by the BULL1 oracle capture:
 // re/notes/combat.md, "Dyntrace 2026-07-11". Authored names and IDs remain
@@ -53,17 +58,15 @@ struct BattleUnit {
     // the opposite slot. Retreat/rout clears the history (00498be0).
     std::array<bool, 6> attackedFromDir{};
 
-    // +0xac: 0 active, 2 routed, 5 removed (trapped). Writers: rout
-    // resolution -> 2 (the do_the_combat wrappers' `==2` stores, Q6 --
-    // ported as retreat.cpp's resolveMoraleOutcome collapse, before the
-    // search); a trapped retreat -> 5 (00498be0 498e1f, retreat.cpp's
-    // resolveRetreatOrDestroy);
-    // sweepRoutedUnitsForRally's automatic rally success -> 0 (orders.cpp,
-    // the FIRST writer of 0); the manual 'Y' Rally command
-    // (`orders::commitManualRally`, Stage 10 Task 11, orders.md §1a/§5d) is
-    // now the SECOND -- both are ports of the same original apply handler,
-    // `input_ApplyRallyCommand`/`0044c850`. state_ResetUnitsForNewTurn never clears this field (#20)
-    // -- a routed unit stays routed across turn boundaries until rallied.
+    // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved (below).
+    // Writers: a rout -> 2 (the do_the_combat wrappers' `==2` stores, Q6,
+    // retreat.cpp's collapse before the search); 00498990 step 3 -> 2 (498a70,
+    // retreat.cpp relocateBrokenAttacker); a trapped retreat -> 5 (00498be0
+    // 498e1f, retreat.cpp resolveRetreatOrDestroy); a rally -> 0, automatic
+    // (orders.cpp sweepRoutedUnitsForRally) or manual 'Y'
+    // (orders::commitManualRally), both ports of input_ApplyRallyCommand
+    // 0044c850. state_ResetUnitsForNewTurn never clears this field (#20): a
+    // routed unit stays routed across turn boundaries until rallied.
     // [RE 0045bd70:30] state_ValidateMoveOrder hard-blocks ANY move order
     // for a routed unit before doing any path work -- ported as
     // movement.cpp's floodFillMoveRange/executeMove gates (movement.h's own
@@ -85,7 +88,7 @@ struct BattleUnit {
 // outcomeCode above -- the one predicate every routed-unit call site (the
 // move-block, the AI planner filter, the render facing override) should
 // share rather than re-spelling the magic number.
-inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == 2; }
+inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == kOutcomeRouted; }
 
 // Shared "full MP" column reader (Stage 10 Task 11 quality fold; hoisted
 // here from rules/orders.h in the T11 quality-review fix round so a

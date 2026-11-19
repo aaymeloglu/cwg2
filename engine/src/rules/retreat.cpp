@@ -6,15 +6,14 @@
 #include <unordered_map>
 #include <vector>
 
-#include "rules/indirect_fire.h"      // originalHexOnMap (00475620)
-#include "rules/los.h"                // buildLosLine (004337d0)
+#include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
+#include "rules/los.h"            // buildLosLine (004337d0)
 #include "rules/movement.h"
-#include "rules/movement_internal.h"  // detail::hexColRow
 
 // The retreat resolver family (Stage 15 Lane B): 004dca30, 0048a490 (mode 0, and
-// mode 1 as the melee ladder's flank probe), 00434230, 00498be0 and the wrappers'
-// rout collapse. Declarations are in combat.h. Facts: re/notes/combat.md "Stage 15
-// T1 pins" Q4, Q5, Q6, Q8, Q13.
+// mode 1 as the melee ladder's flank probe), 00434230, 00498be0, 00498990 and the
+// wrappers' rout collapse. Declarations are in combat.h. Facts: re/notes/combat.md
+// "Stage 15 T1 pins" Q4, Q5, Q6, Q8, Q13.
 namespace cwg2 {
 namespace {
 
@@ -35,11 +34,28 @@ struct RetreatTables {
     const TransFxTable& transFx;
 };
 
+// 004dca30(col, row, unit, 1) after its 00475620 entry test, Q13 order:
+// occupancy 2 refuses (4dcaa5); a lone occupant that IS the unit admits before
+// any terrain test (4dcae8..4dcaf4); another lone occupant must share the unit's
+// side (4dcb05) and pass stackPairAllowed; then the Flee rule, retreatAdmits
+// (00415680 flag 1). No attacker-hex test here. Only `admits` calls it.
+bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const RetreatTables& t) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const std::vector<int>& occupants = state.unitsAt(hexId);
+    if (occupants.size() >= 2) return false;  // 4dcaa5
+    if (occupants.size() == 1) {
+        if (occupants[0] == unitIdx) return true;  // 4dcae8..4dcaf4: before any terrain test
+        const BattleUnit& occupant = state.units[size_t(occupants[0])];
+        if (occupant.side != unit.side) return false;  // 4dcb05
+        if (!stackPairAllowed(unitStackOf(unit, t.unitTypes), unitStackOf(occupant, t.unitTypes))) return false;
+    }
+    return retreatAdmits(unit, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, hexId);  // 00415680(..., 1, 0)
+}
+
 // 004dca30 flag 1 in full: its 00475620 on-map entry test (4dca49), then
-// retreatHexAdmits. Every 0048a490 probe, in both modes, goes through here.
-bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int col, int row, const RetreatTables& t) {
-    return originalHexOnMap(t.map, col, row) &&
-           retreatHexAdmits(state, unitIdx, col * 100 + row, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx);
+// retreatHexAdmits. Every 0048a490 and 00498990 probe goes through here.
+bool admits(const BattleState& state, int unitIdx, int col, int row, const RetreatTables& t) {
+    return originalHexOnMap(t.map, col, row) && retreatHexAdmits(state, unitIdx, hexIdOf(col, row), t);
 }
 
 // 00434230(origin, away), Q5: the 004747e0 direction of the first 004337d0 line
@@ -49,14 +65,13 @@ bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int col, int row
 int retreatFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
     if (const std::optional<int> adjacent = directionToward(originHex, awayHex)) return *adjacent;
     if (originHex == awayHex) return 0;  // count == 0: returns 0 after the drllos.c 0x207 assert
-    const auto [col, row] = detail::hexColRow(originHex);
+    const auto [col, row] = hexColRow(originHex);
     const auto neighbours = hexNeighbors(col, row);
     for (const LosLineEntry& e : buildLosLine(originHex, awayHex, map.info.xsize)) {
-        const int id = e.col * 100 + e.row;  // 00475510
-        for (int d = 0; d < 6; ++d) {
-            const auto [nc, nr] = neighbours[size_t(d)];
-            if (originalHexOnMap(map, nc, nr) && nc * 100 + nr == id) return d;  // 004747e0
-        }
+        // 00475510 composes the entry id; 004747e0 gives -1 for a neighbour off the
+        // original map (00475620), so such a neighbour never matches.
+        const std::optional<int> d = directionToward(originHex, hexIdOf(e.col, e.row));
+        if (d && originalHexOnMap(map, neighbours[size_t(*d)].first, neighbours[size_t(*d)].second)) return *d;
     }
     // Port bound (WATCH S15-B2): no entry neighbours the origin. The original
     // asserts and leaves d = 6, which indexes past 0048a490's row tables; never
@@ -79,16 +94,16 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
 std::optional<int> expandMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
                                int excludedHex, int budget, const RetreatTables& t, RetreatSearchMemo& memo) {
     const int d = retreatFacingDirection(originHex, awayHex, t.map);
-    const auto [col, row] = detail::hexColRow(originHex);
+    const auto [col, row] = hexColRow(originHex);
     const auto neighbours = hexNeighbors(col, row);
     const int side = state.units[size_t(unitIdx)].side;
     std::vector<int> fallbacks;
     for (const int k : kMode0ProbeOffsets) {
         const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
         if (nc < 0 || nc >= t.map.info.xsize || nr < 0 || nr >= t.map.info.ysize) continue;
-        const int hex = nc * 100 + nr;
+        const int hex = hexIdOf(nc, nr);
         if (hex == excludedHex) continue;
-        if (admitsOnOriginalMap(state, unitIdx, nc, nr, t)) return hex;
+        if (admits(state, unitIdx, nc, nr, t)) return hex;
         // A fallback root holds exactly one same-side unit (48a7a6..48a7f4). The
         // original's root test has no 00475620 call: 00474650 bounds the probe to
         // [0,xsize) x [0,ysize) only. The on-map test here is a PORT ADDITION: the
@@ -130,38 +145,30 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
 // unported) the outcome code <- 2, before 00498be0 / 00498990.
 void collapseRoutedUnit(BattleUnit& unit) {
     unit.formation = 0;
-    unit.outcomeCode = 2;
+    unit.outcomeCode = kOutcomeRouted;
 }
 
 }  // namespace
 
-bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
-                      const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                      const TransFxTable& transFx) {
-    const BattleUnit& unit = state.units[size_t(unitIdx)];
-    const std::vector<int>& occupants = state.unitsAt(hexId);
-    if (occupants.size() >= 2) return false;  // 4dcaa5
-    if (occupants.size() == 1) {
-        if (occupants[0] == unitIdx) return true;  // 4dcae8..4dcaf4: before any terrain test
-        const BattleUnit& occupant = state.units[size_t(occupants[0])];
-        if (occupant.side != unit.side) return false;  // 4dcb05
-        if (!stackPairAllowed(unitStackOf(unit, unitTypes), unitStackOf(occupant, unitTypes))) return false;
-    }
-    return retreatAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId);  // 00415680(..., 1, 0)
+bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
+                         const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                         const TransFxTable& transFx) {
+    const auto [col, row] = hexColRow(hexId);
+    return admits(state, unitIdx, col, row, RetreatTables{unitTypes, map, tileInfo, terrFx, transFx});
 }
 
 bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexId, int targetHexId,
                          const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
                          const TerrFxTable& terrFx, const TransFxTable& transFx) {
     const RetreatTables t{unitTypes, map, tileInfo, terrFx, transFx};
-    const auto [targetCol, targetRow] = detail::hexColRow(targetHexId);
-    if (admitsOnOriginalMap(state, attackerIdx, targetCol, targetRow, t)) return true;  // 48a5cf
-    const auto [col, row] = detail::hexColRow(fromHexId);
+    const auto [targetCol, targetRow] = hexColRow(targetHexId);
+    if (admits(state, attackerIdx, targetCol, targetRow, t)) return true;  // 48a5cf
+    const auto [col, row] = hexColRow(fromHexId);
     const auto neighbours = hexNeighbors(col, row);
     const int d = retreatFacingDirection(fromHexId, targetHexId, map);
     for (const int k : kMode1FlankOffsets) {
         const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
-        if (admitsOnOriginalMap(state, attackerIdx, nc, nr, t)) return true;
+        if (admits(state, attackerIdx, nc, nr, t)) return true;
     }
     return false;
 }
@@ -205,7 +212,7 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     // state.md maps to the report rows.
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     unit.men = 0;
-    unit.outcomeCode = 5;
+    unit.outcomeCode = kOutcomeRemoved;
     state.evictUnit(unitIdx);
     result.destroyed = true;
     return result;

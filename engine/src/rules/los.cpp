@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "rules/combat.h"
+#include "rules/combat_basics.h"
 #include "rules/movement.h"
 
 namespace cwg2 {
@@ -76,7 +76,7 @@ constexpr int kResetGridElevation = 5;
 // negative index (the MHX header buffer below the grid) is never produced; it reads
 // the reset value too (port bound).
 int entryHeight(const LosLineEntry& e, const ScenarioMap& map, const TransFxTable& transFx) {
-    const MapHex* h = hexAt(map, e.col * 100 + e.row);
+    const MapHex* h = hexAt(map, hexIdOf(e.col, e.row));
     if (!h) return kResetGridElevation;
     return h->elevGrid + (losHexBlocks(*h, transFx) ? 1 : 0);
 }
@@ -84,10 +84,11 @@ int entryHeight(const LosLineEntry& e, const ScenarioMap& map, const TransFxTabl
 
 std::vector<LosLineEntry> buildLosLine(int fromHexId, int toHexId, int mapCols) {
     std::vector<LosLineEntry> line;
-    const int c0 = fromHexId / 100, r0 = fromHexId % 100;
+    const auto [c0, r0] = hexColRow(fromHexId);
+    const auto [c1, r1] = hexColRow(toHexId);
     const int a0 = axialOf(c0, r0, mapCols);
-    const int dc = toHexId / 100 - c0;
-    const int da = axialOf(toHexId / 100, toHexId % 100, mapCols) - a0;
+    const int dc = c1 - c0;
+    const int da = axialOf(c1, r1, mapCols) - a0;
     const int n = axialDistance(dc, da);
     line.reserve(size_t(2 * n));  // n main entries plus at most n added ones
     const auto push = [&](int colIdx, int axial, bool spine) {  // 00433e30
@@ -145,12 +146,13 @@ bool losHexToHex(int fromHexId, int toHexId, const ScenarioMap& map, const Trans
     const int low = std::min(from->elevGrid, to->elevGrid);
     const int hiHex = high == from->elevGrid ? fromHexId : toHexId;
     const int loHex = hiHex == fromHexId ? toHexId : fromHexId;
+    const std::pair<int, int> hi = hexColRow(hiHex), lo = hexColRow(loHex);
     enum class EntryLos { kAtEndpoint, kVisible, kBlocked };
     // One entry's verdict. The d != 0 filter applies to a single entry or a pair's
     // first entry only; a spine partner is judged without it.
     const auto judge = [&](const LosLineEntry& e, bool endpointFilter) {
-        const int d1 = colRowDistance(hiHex / 100, hiHex % 100, e.col, e.row, mapCols);
-        const int d2 = colRowDistance(loHex / 100, loHex % 100, e.col, e.row, mapCols);
+        const int d1 = colRowDistance(hi.first, hi.second, e.col, e.row, mapCols);
+        const int d2 = colRowDistance(lo.first, lo.second, e.col, e.row, mapCols);
         if (endpointFilter && (d1 == 0 || d2 == 0)) return EntryLos::kAtEndpoint;
         const int b = entryHeight(e, map, transFx);
         const bool blocked = high < b || (low < b && !proportionalVisible(high, b, low, d1, d2));
