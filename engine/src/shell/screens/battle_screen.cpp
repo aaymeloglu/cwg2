@@ -849,14 +849,9 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // -- an illegal/rejected attack never reaches the do_the_combat
         // wrappers at all).
         //
-        // Wave 5 Task U: `beepOnly` rejections (currently only the unlimber
-        // gate, AttackResult::beepOnly's own citation) skip this modal
-        // entirely -- the hint-strip text + beep already fired unconditionally
-        // in finalizeAttack (battle_screen_input.cpp), matching the original's
-        // own modal-vs-beep split by rejection code. This also keeps the AI
-        // driver from pausing on `turnModalOpen()` for a rejection it can
-        // still route around (tryAdjacentAttack/tryRelocate/devIssueDigIn,
-        // ai_turn_driver.cpp) within the same tick.
+        // Stage 15 T3: codes without a modal (0xb, 0xc, -1 No_sir only; 10
+        // silent) open nothing, which also keeps the AI driver from pausing on
+        // a rejection it can route around.
         //
         // Wave 8 Task R fix: also gated on the acting side being HUMAN
         // (aiControlsCurrentSide()'s own established fresh-per-frame
@@ -871,11 +866,13 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // human dialog either way -- FUN_00483e50's own auto-answer branch
         // covers it (ai_turn_driver.h's own citation) -- so this one modal
         // stays a complete no-op for the AI, not merely deferred.
-        if (!result.beepOnly && !aiControlsCurrentSide()) {
-            modalQueue_.push_back(result.reason.empty()
-                                      ? "Sir, there is no chance of attacking that enemy at this range."
-                                      : result.reason);
-            openNextModal();
+        // Stage 15 T3: the modal half of the ONE 00490330 table (rules/presentation.h);
+        // the hint/sound half already ran in BattleScreenInput::presentRefusalCue.
+        if (!aiControlsCurrentSide()) {
+            if (const auto text = attackRefusalModalText(result.refusal, result.reason)) {
+                modalQueue_.push_back(*text);
+                openNextModal();
+            }
         }
         return;
     }

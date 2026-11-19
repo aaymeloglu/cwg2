@@ -282,7 +282,7 @@ TEST_CASE("canAttackHex: rejects a LIMBERED (formation 0) artillery ranged attac
 
     const OrderResult r = canAttackHex(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, map);
     CHECK_FALSE(r.ok);
-    CHECK(r.beepOnly);  // matches the original's own modal-vs-beep split (OrderResult::beepOnly citation)
+    CHECK(r.refusal == AttackRefusal::kLimbered);  // code 10: silent (00490330 bare ret)
 }
 
 TEST_CASE("canAttackHex: a DEPLOYED (formation 1) artillery is NOT blocked by the unlimber gate -- "
@@ -325,7 +325,7 @@ TEST_CASE("canAttackHex: Heavy Artillery (class 9, \"Form Change\"==0) is EXEMPT
     CHECK(canAttackHex(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, map).ok);
 }
 
-TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackResult::beepOnly=true "
+TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackResult::refusal == kLimbered "
           "end to end, and leaves state untouched [Wave 5 Task U]") {
     const SpreadTable unitTypes = makeUnlimberUnitTypes();
     const SpreadTable weapons = makeWeapons();
@@ -347,7 +347,7 @@ TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackRes
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, terrFx,
                                          transFx, tileInfo, map, rng, nullptr);
     CHECK_FALSE(r.ok);
-    CHECK(r.beepOnly);
+    CHECK(r.refusal == AttackRefusal::kLimbered);
     CHECK(st.units[0].supply == 8);  // untouched -- canAttackHex's own "rejection leaves state
                                        // untouched" contract (combat_eligibility.h's citation)
     CHECK_FALSE(st.units[0].fired);
@@ -479,7 +479,10 @@ TEST_CASE("checkAttackMpCost [RE FUN_00491760/FUN_00490430]: a march-formation i
         REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
         const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx);
         CHECK(r.ok == expectOk);
-        if (!expectOk) CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
+        if (!expectOk) {
+            CHECK(r.refusal == AttackRefusal::kNoPath);
+            CHECK(r.reason == kNoPathText);
+        }
     }
 }
 
@@ -645,7 +648,8 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C]: adjacent + affordable succeeds
             attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/2, /*targetHexId=*/1, unitTypes,
                                   weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
         CHECK_FALSE(r.ok);
-        CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
+        CHECK(r.refusal == AttackRefusal::kNoPath);
+        CHECK(r.reason == kNoPathText);
     }
 }
 
@@ -686,7 +690,8 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the owner's screenshot bug]: mo
         attackEligibilityFrom(st, 0, /*fromHexId=*/1, /*mpRemainingAtFrom=*/9, /*targetHexId=*/2, unitTypes,
                               weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
     CHECK_FALSE(refused.ok);
-    CHECK(refused.reason == "Sir, there is no chance of attacking that enemy at this range.");
+    CHECK(refused.refusal == AttackRefusal::kNoPath);
+    CHECK(refused.reason == kNoPathText);
 }
 
 TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the unlimber shading gap]: a LIMBERED (formation "
@@ -713,8 +718,8 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the unlimber shading gap]: a LI
         attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/18, /*targetHexId=*/1, unitTypes,
                               weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
     CHECK_FALSE(limbered.ok);
-    CHECK(limbered.reason == "This unit must be deployed before it can fire.");
-    CHECK(limbered.beepOnly);
+    CHECK(limbered.reason.empty());
+    CHECK(limbered.refusal == AttackRefusal::kLimbered);
 
     st.units[0].formation = 1;  // deployed
     const OrderResult deployed =

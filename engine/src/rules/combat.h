@@ -1201,16 +1201,16 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
 // gameplay.md's own "fired flag blocks re-attack"/"attack also counts as
 // this half's action" pins) and clears `undo` (gameplay.md §5: "attacks
 // cannot be undone" -- Task 9's own dyntrace-confirmed
-// `input_BuildAttackCommand` non-undoable stamp). Legality (canAttackHex) is
-// checked first; a rejection leaves `state` untouched.
+// `input_BuildAttackCommand` non-undoable stamp). Legality (the attack
+// ladder, attackEligibilityFrom) is checked first; a rejection leaves `state`
+// untouched.
 struct AttackResult {
     bool ok = false;
     std::string reason;
-    // Echo of canAttackHex's own OrderResult::beepOnly (Wave 5 Task U) --
-    // only meaningful when `ok==false`; see that field's own citation for
-    // the modal-vs-beep trail. Defaults false (unchanged for every
-    // pre-existing rejection reason).
-    bool beepOnly = false;
+    // Stage 15 T3: the ladder's refusal code when `ok == false` (kNone for a
+    // port-only gate or a rejection from outside the ladder). The shell's ONE
+    // presentation table (rules/presentation.h) reads it; replaces `beepOnly`.
+    AttackRefusal refusal = AttackRefusal::kNone;
     bool rearAttack = false;
     // "Firepower" row (two-column modal): each side's OWN fire-estimate
     // (fireEstimateForOwnUnit) delta across the attack -- snapshotted before
@@ -1269,7 +1269,7 @@ struct AttackResult {
     // -1 when no defender existed: on the ok==true path only an indirect
     // order whose final hex is empty (Stage 14 #10, P-4: 0048e740 with zero
     // defenders); every other attack's target is enemy-occupied
-    // (canAttackHex), or friendly-occupied after an indirect scatter
+    // (the port-only gates), or friendly-occupied after an indirect scatter
     // (friendlyFire). Lets a caller (the video-clip bridge) re-index into
     // BattleState AFTER resolveAttack returns for unit-type/side lookups --
     // state.units is never erased (a destroyed unit keeps men==0 in place,
@@ -1492,6 +1492,9 @@ struct AttackOptions {
     // The Line of Fire preference, forwarded to attackEligibilityFrom (code
     // 0xc). Rules default off; the shell passes prefs.lineOfFire.
     bool lineOfFire = false;
+    // Night (TURNTIME column 2 == 1; combat.md Q11): forwarded to the ladder.
+    // The shell passes TurnController::isNight; attack_grind passes false.
+    bool night = false;
     // Stage 14 #10: the caller's already-rolled indirect order (rollIndirectShot).
     // `aimedHexId` must equal resolveAttack's `targetHexId` (a mismatch is
     // rejected: ok=false, empty reason, state untouched). Legality is
@@ -1503,5 +1506,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
                            const AttackOptions& opts = {});
+// The ladder inputs resolveAttack's preflight passes (Stage 15 T3).
+AttackEligibilityOptions eligibilityOptionsOf(const AttackOptions& opts);
 
 }  // namespace cwg2

@@ -189,8 +189,13 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         // comparisons (attack_grind_test.cpp's acceptance test, playtest
         // notes) stay Beginner/day-calibrated; do not read a grind
         // trajectory as evidence for a non-Beginner or non-day battle.
+        AttackOptions grindOpts;  // fixed-condition tool: Beginner, day, Line of Fire off -- all explicit
+        grindOpts.difficulty = 0;
+        grindOpts.night = false;
+        grindOpts.lineOfFire = false;
         const AttackResult result = resolveAttack(model.state, *attackerIdx, defUnit.hexId, unitTypes, weapons,
-                                                  terrFx, transFx, tileInfo, model.set.map, rng, /*undo=*/nullptr);
+                                                  terrFx, transFx, tileInfo, model.set.map, rng, /*undo=*/nullptr,
+                                                  grindOpts);
         ++ran;
         if (!result.ok) {
             out.lines.push_back("GRIND|i=" + std::to_string(i) + "|REJECTED: " + result.reason);

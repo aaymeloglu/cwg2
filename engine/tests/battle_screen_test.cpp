@@ -1278,7 +1278,7 @@ TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex at
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
     CHECK(*s.model().selectedUnit == 0);       // selection unchanged
     CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
-    CHECK(s.hud().messageText() == "Out of supply");
+    CHECK(s.hud().messageText() == kNoSupplyText);
     CHECK(s.turnModalOpen());  // presentAttackResult's own rejection modal
 }
 
@@ -3705,15 +3705,17 @@ TEST_CASE("Wave 6 Task A: a LIMBERED (formation 0) Range>=2 attacker on a live 2
     REQUIRE(s.devSelectHex(505));
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
 
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));  // never offered -- the attack was already doomed
     CHECK_FALSE(result.ok);
-    CHECK(result.reason == "This unit must be deployed before it can fire.");
-    // beepOnly rejection (canAttackHex's own unlimber-gate citation) skips
-    // the rejection modal entirely -- battle_screen.cpp's own Wave 5 Task U
-    // citation -- so this is hint+beep only, not a second modal type.
+    CHECK(result.reason.empty());
+    CHECK(result.refusal == AttackRefusal::kLimbered);
+    // Code 10 (00490330 bare ret, Stage 15 T3): no modal, no hint, no sound.
     CHECK_FALSE(s.turnModalOpen());
-    CHECK(s.hud().messageText() == "This unit must be deployed before it can fire.");
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
     CHECK_FALSE(s.model().state.units[0].fired);  // nothing committed
 }
 
@@ -3752,8 +3754,8 @@ TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the at
 
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
     CHECK_FALSE(result.ok);
-    CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
-    CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
+    CHECK(result.reason == kNoPathText);
+    CHECK(s.turnModalOpen());  // code 1 is a message arm: string 40 as the modal
     CHECK_FALSE(s.model().state.units[0].fired);
 }
 
@@ -3778,8 +3780,8 @@ TEST_CASE("Wave 6 Task A fix round: a class-3 (Specialist) attacker on a live 2-
 
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));  // suppressed -- the owner's no-modal-for-doomed principle
     CHECK_FALSE(result.ok);
-    CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
-    CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
+    CHECK(result.reason == kNoPathText);
+    CHECK(s.turnModalOpen());  // code 1 is a message arm: string 40 as the modal
     CHECK_FALSE(s.model().state.units[0].fired);
 }
 

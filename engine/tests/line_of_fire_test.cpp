@@ -11,14 +11,6 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-SpreadTable weaponsWithIndirect() {
-    SpreadTable t = makeWeapons();  // 501 Range0, 502 Range1, 505 Range5 Indirect 0
-    t.header.push_back("CanSee");
-    t.header.push_back("Can't See");
-    for (auto& r : t.rows) { r.push_back("0"); r.push_back("0"); }
-    t.rows.push_back({"506", "5", "200", "200", "2", "8", "1", "30", "24", "18", "12", "6", "3", "100", "60"});
-    return t;  // idx 3 = 506 howitzer-shaped
-}
 struct LofFixture {
     ScenarioMap map = makeUniformMap(10, 10);
     TileInfoTable tiles;
@@ -52,7 +44,7 @@ TEST_CASE("Line of Fire matrix: preference x direct/indirect x adjacent/ranged",
         CHECK(eligible(f, false).ok);
         const OrderResult r = eligible(f, true);
         CHECK_FALSE(r.ok);
-        CHECK(r.beepOnly);           // 0xc: No_sir only (00490330 default)
+        CHECK(r.refusal == AttackRefusal::kLineOfFire);  // 0xc: No_sir only (00490330 default)
         CHECK(r.reason.empty());     // and no message
     }
     CHECK(eligible(lofFixture(/*506 indirect*/ 3, 602, true), true).ok);   // never blocks indirect
@@ -69,11 +61,11 @@ TEST_CASE("Line of Fire matrix: preference x direct/indirect x adjacent/ranged",
         CHECK_FALSE(AttackOptions{}.lineOfFire);
     }
     {
-        // 0xc follows 0xb: an out-of-range target behind the tree keeps the reach text.
+        // 0xb (rung 4) precedes 0xc (rung 7): No_sir only.
         const OrderResult r = eligible(lofFixture(2, 802, true), true);
         CHECK_FALSE(r.ok);
-        CHECK_FALSE(r.beepOnly);
-        CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
+        CHECK(r.refusal == AttackRefusal::kOutOfReach);
+        CHECK(r.reason.empty());
     }
 }
 
@@ -96,7 +88,7 @@ TEST_CASE("resolveAttack honours AttackOptions::lineOfFire without mutating stat
     const AttackResult r = resolveAttack(f.state, 0, 602, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
                                          f.trans, f.tiles, f.map, rng, nullptr, opts);
     CHECK_FALSE(r.ok);
-    CHECK(r.beepOnly);
+    CHECK(r.refusal == AttackRefusal::kLineOfFire);
     CHECK(f.state == before);
     const auto plan = planAttack(f.state, 0, 602, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
                                  makeUniformTerrFx(), f.trans, AttackEligibilityOptions{.lineOfFire = true});

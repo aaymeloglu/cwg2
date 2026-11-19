@@ -28,29 +28,28 @@ inline bool attackerIndexValid(const BattleState& state, int attackerIdx) {
 struct AttackEligibilityOptions {
     // The Line of Fire preference (prefs.ini; rules default off). Code 0xc.
     bool lineOfFire = false;
+    // Night: TURNTIME column 2 == 1 at the current schedule row (combat.md Q11).
+    // Both ladders refuse code 0xd first. The shell passes TurnController::isNight;
+    // headless callers pass false explicitly.
+    bool night = false;
 };
 
-// Attack legality (Task 10's own "canAttackHex" brief; combat_DrlCanWeAttack
-// 00491260's shape). Gates ported: attacker belongs to `state.currentSide`;
-// attacker has supply > 0; attacker has not already fired this half
-// (`BattleUnit::fired`, orders.md's own "attacks cannot be undone... fired
-// flag blocks re-attack" pin); `targetHexId` is occupied by the OPPOSING
-// side (never a friendly hex); adjacency/range per the attacker's own
-// WEAPON.TXT "Range" column (findColumn/cellIntAt -- the SAME named column
-// combat.md's dispatch-key section cites by raw offset, `g_WeaponTable
-// [+0x8c]`) via withinWeaponReach -- Range<=1 (melee AND "medium"/short)
-// requires exact adjacency (rules::hexDirection resolves, -1 otherwise),
-// Range>1 (true long-range/artillery) requires hex-distance <= Range -- see
-// withinWeaponReach's own citation (Stage 7 Task 9 Wave 2 fix), a documented
-// simplification of `combat_DrlCanWeAttack`'s own `state_ComputeMovePath`-
-// based reachability probe, not a literal port of it.
-// NOT individually reproduced (bounded, combat_DrlCanWeAttack's own body):
-// the function's finer rejection codes (2/3/6/-1, retreat-hex/path-length
-// edge cases) -- this port collapses every non-supply/non-fired/non-range
-// failure to one generic "out of range" reason string.
+// 00416c10 (raw 416c48..416c52, combat.md Q13): weapon Range >= 2 takes the ranged
+// ladder 00490430, everything else the melee ladder 00491260 -- on Range, not distance.
+bool attackUsesRangedLadder(const BattleUnit& unit, const SpreadTable& weapons);
+// A rejected OrderResult carrying `code` and the 00490330 table's message text
+// (empty for codes without one) -- the one constructor every ladder rung uses.
+OrderResult attackRefusal(AttackRefusal code);
+
+// The terrain-free subset of the two ladders, in ladder order, for callers that
+// hold no terrain tables (Stage 15 T3; QUALITY-LEDGER S15-A2): port-only gates,
+// then -- ranged -- limber (10), reach (0xb), supply (3); melee -- supply (3),
+// reach (1). No night, MP, worthiness, difficulty or Line of Fire rung: use
+// attackEligibilityFrom for a complete answer. resolveAttack no longer calls it.
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map);
 
+// Refuses with code 1 (attackRefusal(AttackRefusal::kNoPath)) when the Attack cost exceeds the live MP.
 // Attack MP cost gate (Wave 5 Task T [RE FUN_00491760/FUN_00490430]): the
 // original charges a per-attack MP requirement off TERRFX.TXT's "Attack"
 // column BEFORE letting an attack (melee OR ranged) through, completely
@@ -75,7 +74,7 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 // AssertFail calls -- an unresolved triple in the port only ever means an
 // INCOMPLETE synthetic test fixture, never a real in-game gap), and
 // refusing here would silently soft-lock an otherwise-legal attack
-// (already gated by canAttackHex's own adjacency/supply/fired checks) on a
+// (already gated by the ladder's port-only gates and earlier rungs) on a
 // missing DATA row rather than a real MP shortfall. This is FUN_00491760's own
 // combined eligibility gate for its FINAL "Attack" term (local_10=1 return,
 // the "Sir, there is no chance of attacking..." modal) -- not a real
@@ -107,7 +106,6 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
 // here -- byte-identical behavior.
 struct AttackMpPreview {
     bool ok = true;
-    std::string reason;
     bool resolved = false;
     int cost = 0; // raw Attack budget, not final MP debit; unresolved stays 0
 };
@@ -120,35 +118,30 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                            const TransFxTable& transFx, int weaponRange = -1);
 
-// Complete pure attack eligibility at a hypothetical fromHexId and MP.
-// Shares whole-set gates (side/fired/supply/enemy target/ranged deployment)
-// with canAttackHex, then checks reach, formation preview, and Attack cost.
-// Post-form MP is AttackFormationPreview::resultMp, including the pinned
-// one-MP collapse, rather than raw MP minus Form. Range0 and Range1 both
-// require complete affordability (the latter deliberately improves on the
-// original 00491760's target-Attack-only budget; orders.md Stage 13 T1).
-// resolveAttack calls this BEFORE reform so rejection spends no fatigue/RNG;
-// planAttack uses the same gates with each exact path's actual result MP.
-// No mutation, RNG, or scratch BattleState is needed.
-// `opts.lineOfFire` (the Line of Fire preference, rules default off): last of all,
-// code 0xc (00490430:69-72) rejects a Range > 1, non-indirect attack whose
-// target has no terrain LOS from `fromHexId` -- `beepOnly` with an EMPTY
-// reason (00490330 default: No_sir.wav only, no message). Indirect weapons
-// are never blocked (their no-LOS hex is attackRangeMark's mark 2).
+// Complete pure attack eligibility at a hypothetical fromHexId and MP (no
+// mutation, RNG or scratch state). Port-only gates first (index, side, already
+// fired, target occupancy); then the ladder chosen by attackUsesRangedLadder:
+// - ranged, 00490430 (Q13): 0xd night, 10 limbered, 1 Attack MP, 0xb reach,
+//   3 supply, 2 worthiness (T4), 0xc Line of Fire (direct weapons only);
+// - melee, 00491260 (Q1): 0xd night, then (until T5) 3 supply, 1 reach,
+//   1 reform preview, 1 Attack MP. Range 0 and 1 keep the Stage 13 complete
+//   move + Form + Attack budget (orders.md Stage 13 T1; Q2).
+// The first failing rung wins; the result carries its AttackRefusal and the
+// table's text. resolveAttack calls this BEFORE reform so rejection spends no
+// fatigue or RNG; planAttack uses it with each exact path's result MP.
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
                                   int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                   const TransFxTable& transFx, const AttackEligibilityOptions& opts);
 
-// 00490430's legality ladder for an indirect weapon's AIMED hex: side/fired/
-// supply/unlimber (attackGates with empty targets allowed), not friendly-
-// occupied (004161e0 never attacks a friendly hex), reach (0xb), Attack MP
-// (1), 00464e50 for an empty hex (P-10). Line of Fire never applies (0xc
-// cleared for indirect weapons). Enemy-occupied aimed hexes use the full
-// attackEligibilityFrom with default options (Line of Fire off).
+// 00490430 for an indirect weapon's AIMED hex: port-only gates with an empty hex
+// allowed (004161e0 never attacks a friendly hex), then the ranged ladder above
+// for both an empty and an occupied hex. 0xc never stands for an indirect weapon
+// (Q13); an empty hex then asks the 0x77 consent in the shell.
 OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx, int aimedHexId,
                                       const SpreadTable& unitTypes, const SpreadTable& weapons,
                                       const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                      const TerrFxTable& terrFx, const TransFxTable& transFx);
+                                      const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                      const AttackEligibilityOptions& opts);
 
 }  // namespace cwg2

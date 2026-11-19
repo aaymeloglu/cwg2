@@ -2,105 +2,142 @@
 
 #include <vector>
 
-#include "rules/combat.h"  // weaponIntCol, weaponIsIndirect, unitClassOf, withinWeaponReach, calcAttackNumberAtHex
-#include "rules/los.h"     // attackRangeMark -- Line of Fire code 0xc
-#include "rules/orders.h"  // unitCanChangeFormation, computeAttackFormationPreview
+#include "rules/combat.h"        // weaponIntCol, weaponIsIndirect, unitClassOf, withinWeaponReach, calcAttackNumberAtHex
+#include "rules/los.h"           // attackRangeMark -- Line of Fire code 0xc
+#include "rules/orders.h"        // unitCanChangeFormation, computeAttackFormationPreview
+#include "rules/presentation.h"  // attackRefusalFeedback
 
 namespace cwg2 {
 
 namespace {
 
-// Wave 6 Task C fold (Wave 6 combined quality-pass fold-now item): the
-// whole-set gates (attacker index/side/already-fired/supply, target-hex
-// occupancy/side) plus the unlimber gate -- the ~15 lines canAttackHex and
-// attackEligibilityFrom used to carry as two byte-identical textual copies,
-// now the ONE shared body both call. `result.ok == false` on the first
-// failing gate, in this order: attacker index -> side -> fired -> supply ->
-// target occupied -> target is an enemy -> unlimber. `range` is the
-// attacker's own resolved WEAPON.TXT "Range" column, valid whether or not
-// `result.ok` (a caller that returns early on `!ok` never reads it; the
-// reach test past this helper, DIFFERENT between the two callers --
-// attacker.hexId for canAttackHex, a hypothetical fromHexId for
-// attackEligibilityFrom -- is why the fold stops here rather than absorbing
-// withinWeaponReach too).
-//
-// combat_DrlCanWeAttack's/FUN_00490430's own adjacency/range probes are real
-// reachability walks/distance gates (withinWeaponReach's own citation, Stage
-// 7 Task 9 Wave 2 fix) -- this port substitutes a hex-distance bound keyed
-// off the attacker's own WEAPON.TXT "Range" column (the SAME named column
-// the dispatch-key/severity/firepower-total functions all read): Range<=1
-// requires exact adjacency, Range>1 requires hex-distance <= Range. The
-// reach test itself is withinWeaponReach (extracted Stage 6 playtest pass 4
-// so the move-and-attack shading overlay reuses it from hypothetical hexes)
-// -- left to each caller, past this helper's own `range` result.
-//
-// Unlimber gate (Wave 5 Task U) [RE FUN_00490430:50-54, own raw-disasm-
-// verified this pass -- the ranged-attack branch of
-// input_HandleAttackClick, asserted `Range>=2` at entry (line 36-38, `if
-// (iVar2 < 2) AssertFail(...)`)]: BEFORE the range/reach check, reject with
-// `if (unit.formation==0 && unitType["Form Change"]!=0)`
-// (`unk_0x9c+0x14`==formation, roster +0xb0; `unitType[+0x4c]`=="Form
-// Change", the SAME column `unitCanChangeFormation`/orders.cpp already reads
-// for the melee auto-reform mechanic) -> reject code `0xa`. A limbered
-// (formation 0) gun with a real limber/deploy toggle can't fire at range
-// until deployed; `unitCanChangeFormation` returning false for Heavy
-// Artillery (class 9, UNITTYPE.TXT "Form Change"=0, corpus-verified -- it
-// has no limber/deploy toggle at all) is the EXEMPTION, data-driven, not a
-// hand-rolled class check. `beepOnly=true`: this rejection's own
-// presentation citation (OrderResult::beepOnly) has the modal-vs-beep trail.
-struct AttackGatesResult {
-    OrderResult result;
-    int range = 0;
-};
-
-// `allowEmptyTarget` (Stage 14 #10): an indirect weapon may aim at an EMPTY hex
-// (indirectTargetEligibility, 00490430:75-91); a friendly-occupied hex is still refused.
-AttackGatesResult attackGates(const BattleState& state, int attackerIdx, int targetHexId,
-                              const SpreadTable& unitTypes, const SpreadTable& weapons,
-                              bool allowEmptyTarget = false) {
-    if (!attackerIndexValid(state, attackerIdx)) return {{false, ""}, 0};
+// Port-only gates (spec Lane A: no original code, "stay ahead of the ladder,
+// unchanged"): attacker index -> side -> already fired -> target occupancy (empty
+// refused unless `allowEmptyTarget`, the Stage 14 indirect aimed hex; a friendly
+// hex always refused). Supply and the unlimber test are ladder rungs (T3).
+OrderResult portOnlyGates(const BattleState& state, int attackerIdx, int targetHexId, bool allowEmptyTarget) {
+    if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (attacker.side != state.currentSide) return {{false, ""}, 0};
-    if (attacker.fired) return {{false, "This unit has already fired"}, 0};
-    if (attacker.supply <= 0) return {{false, "Out of supply"}, 0};
-
+    if (attacker.side != state.currentSide) return {false, ""};
+    if (attacker.fired) return {false, "This unit has already fired"};
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
     if (occupants.empty()) {
-        if (!allowEmptyTarget) return {{false, ""}, 0};
+        if (!allowEmptyTarget) return {false, ""};
     } else if (state.units[size_t(occupants[0])].side == attacker.side) {
-        return {{false, ""}, 0};
+        return {false, ""};
     }
+    return {true, ""};
+}
 
+// 00490430 rung 2 (raw 490588, 4905a3): formation 0 and UNITTYPE "Form Change"
+// (+0x4c) != 0 -- the same column unitCanChangeFormation reads. Heavy Artillery
+// (Form Change 0, corpus-verified) is exempt by data.
+bool limbered(const BattleUnit& attacker, const SpreadTable& unitTypes) {
+    return attacker.formation == 0 && unitCanChangeFormation(attacker, unitTypes);
+}
+
+// Stage 14's private 00464e50 copy (attack number only), kept at ranged rung 6 for
+// an EMPTY aimed hex until T4 replaces it with the shared helper on every target.
+bool stage14EmptyHexWorthy(const BattleState& state, int attackerIdx, int targetHexId, int range,
+                           const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
+                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    const bool lowerFloor = range > 1 || (unitClassOf(attacker, unitTypes) == 5 && attacker.formation == 0);
+    const double attackNumberFloor = lowerFloor ? 1.1 : 1.2;
+    return calcAttackNumberAtHex(state, attackerIdx, targetHexId, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                 map) > attackNumberFloor;
+}
+
+// The ranged ladder 00490430 (raw 490565..490623, combat.md Q13): the first
+// failing rung wins. `fromHexId` is the attacker's own hex (DAT_004f9ed4 there;
+// a ranged attack never moves) and `mpRemaining` its live MP.
+OrderResult rangedLadder(const BattleState& state, int attackerIdx, int fromHexId, int mpRemaining, int targetHexId,
+                         const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
+                         const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                         const AttackEligibilityOptions& opts) {
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     const int range = weaponIntCol(attacker, weapons, "Range", 0);
+    if (opts.night) return attackRefusal(AttackRefusal::kNight);                      // 1: 49056d
+    if (limbered(attacker, unitTypes)) return attackRefusal(AttackRefusal::kLimbered);  // 2: 490588/4905a3
+    const AttackMpPreview mp = computeAttackMpCostPreview(targetHexId, attacker.formation, mpRemaining,
+                                                          attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
+                                                          transFx, range);
+    if (!mp.ok) return attackRefusal(AttackRefusal::kNoPath);                           // 3: 4905bb mp - Attack < 0
+    if (!withinWeaponReach(fromHexId, targetHexId, range))
+        return attackRefusal(AttackRefusal::kOutOfReach);                               // 4: 4905c7 distance > Range
+    if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);           // 5: 4905d4
+    // 6: 4905f0 00464e50 (code 2). T4 applies it to every target.
+    if (state.unitsAt(targetHexId).empty() &&
+        !stage14EmptyHexWorthy(state, attackerIdx, targetHexId, range, unitTypes, weapons, map, tileInfo, terrFx,
+                               transFx))
+        return attackRefusal(AttackRefusal::kNotWorthy);
+    // 7: 490609..49061e -- 0xc when Line of Fire is on and the LOS walk fails. Not
+    // final at once (490623 cmp esi,0xc; je 490630): an indirect weapon's block
+    // clears it (enemy target kind 2, spotted under the port's all-visible model,
+    // 4906c1..4906fa) or replaces it by the 0x77 consent (empty target), so it
+    // stands only for a direct weapon (490796 jne 490bc9 -> 4911cf).
+    if (opts.lineOfFire && !weaponIsIndirect(attacker, weapons) &&
+        attackRangeMark(fromHexId, targetHexId, range, /*weaponIndirect=*/false, /*lineOfFire=*/true, map,
+                        transFx) == AttackRangeMark::kNone)
+        return attackRefusal(AttackRefusal::kLineOfFire);
+    return {true, ""};
+}
 
-    if (range > 1 && attacker.formation == 0 && unitCanChangeFormation(attacker, unitTypes))
-        return {{false, "This unit must be deployed before it can fire.", /*beepOnly=*/true}, range};
-
-    return {{true, ""}, range};
+// The melee ladder 00491260 (combat.md Q1). T3 ports only rung 1 (night, 4912b1);
+// T5 replaces the rest with the full pinned order. Until then the pre-Stage-15
+// order stands: supply (3), reach (1), reform preview (1), Attack MP (1).
+OrderResult meleeLadder(const BattleState& state, int attackerIdx, int fromHexId, int mpRemaining, int targetHexId,
+                        const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
+                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                        const AttackEligibilityOptions& opts) {
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    const int range = weaponIntCol(attacker, weapons, "Range", 0);
+    if (opts.night) return attackRefusal(AttackRefusal::kNight);  // 1: 4912b1
+    if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
+    if (!withinWeaponReach(fromHexId, targetHexId, range)) return attackRefusal(AttackRefusal::kNoPath);
+    const AttackFormationPreview form = computeAttackFormationPreview(
+        fromHexId, attacker.formation, mpRemaining, attacker.unitTypeIdx, attacker.weaponIdx, unitTypes, weapons, map,
+        tileInfo, terrFx, transFx);
+    if (form.needsReform && !form.ok) return attackRefusal(AttackRefusal::kNoPath);
+    const AttackMpPreview mp = computeAttackMpCostPreview(targetHexId, form.resultFormation, form.resultMp,
+                                                          attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
+                                                          transFx, range);
+    if (!mp.ok) return attackRefusal(AttackRefusal::kNoPath);
+    return {true, ""};
 }
 
 }  // namespace
 
+bool attackUsesRangedLadder(const BattleUnit& unit, const SpreadTable& weapons) {
+    return weaponIntCol(unit, weapons, "Range", 0) >= 2;  // 416c48..416c52: cmp ebx,2; jl melee
+}
+
+OrderResult attackRefusal(AttackRefusal code) {
+    const AttackRefusalFeedback feedback = attackRefusalFeedback(code);
+    return {false, feedback.text ? feedback.text : "", code};
+}
+
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map) {
     (void)map;
-    const AttackGatesResult gates = attackGates(state, attackerIdx, targetHexId, unitTypes, weapons);
-    if (!gates.result.ok) return gates.result;
-
-    // gates.result.ok guarantees attackerIdx is valid (attackGates' own
-    // first check) -- safe to index directly.
+    const OrderResult gates = portOnlyGates(state, attackerIdx, targetHexId, /*allowEmptyTarget=*/false);
+    if (!gates.ok) return gates;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (!withinWeaponReach(attacker.hexId, targetHexId, gates.range))
-        return {false, "Sir, there is no chance of attacking that enemy at this range."};
+    const int range = weaponIntCol(attacker, weapons, "Range", 0);
+    if (attackUsesRangedLadder(attacker, weapons)) {
+        if (limbered(attacker, unitTypes)) return attackRefusal(AttackRefusal::kLimbered);
+        if (!withinWeaponReach(attacker.hexId, targetHexId, range)) return attackRefusal(AttackRefusal::kOutOfReach);
+        if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
+        return {true, ""};
+    }
+    if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
+    if (!withinWeaponReach(attacker.hexId, targetHexId, range)) return attackRefusal(AttackRefusal::kNoPath);
     return {true, ""};
 }
 
-// Wave 6 Task C: the pure half of checkAttackMpCost, keyed off HYPOTHETICAL
-// fields rather than a live BattleUnit -- see combat_eligibility.h's own citation. Builds
-// a scratch unit carrying only what terrainEffectSum's own class/formation
-// resolution needs; the "Attack" column is read at `targetHexId` (NOT the
-// scratch unit's own hexId field, which stays default -- checkAttackMpCost's
-// own citation on why the terrain read targets the DEFENDER's hex).
+// The pure half of checkAttackMpCost, keyed off HYPOTHETICAL fields: a scratch
+// unit carries only what terrainEffectSum's class/formation resolution needs; the
+// "Attack" column is read at `targetHexId` (the defender's hex).
 AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
                                            const SpreadTable& unitTypes, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -110,13 +147,9 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
     scratch.unitTypeIdx = unitTypeIdx;
     const TerrainEffectSum cost = terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, targetHexId,
                                                    &TerrFxRow::attack, TerrainModContext{weaponRange});
-    // combat_eligibility.h's own citation: unresolved terrain ALLOWS here (unlike this
-    // codebase's other terrainEffectSum-gated cost checks), so a synthetic
-    // fixture missing the attacker's class row never soft-locks an attack.
-    if (!cost.resolved) return {true, ""};
-    if (cost.total > mpRemaining)
-        return {false, "Sir, there is no chance of attacking that enemy at this range.", true, cost.total};
-    return {true, "", true, cost.total};
+    // Unresolved terrain ALLOWS (combat_eligibility.h's checkAttackMpCost citation).
+    if (!cost.resolved) return {true, false, 0};
+    return {cost.total <= mpRemaining, true, cost.total};
 }
 
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
@@ -125,99 +158,42 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
                               const TerrFxTable& terrFx, const TransFxTable& transFx) {
     if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    const int weaponRange = weaponIntCol(attacker, weapons, "Range", 0);
-    const AttackMpPreview preview = computeAttackMpCostPreview(targetHexId, attacker.formation, attacker.mp,
-                                                                attacker.unitTypeIdx, unitTypes, map, tileInfo,
-                                                                terrFx, transFx, weaponRange);
-    return {preview.ok, preview.reason};
+    const AttackMpPreview preview = computeAttackMpCostPreview(
+        targetHexId, attacker.formation, attacker.mp, attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
+        transFx, weaponIntCol(attacker, weapons, "Range", 0));
+    return preview.ok ? OrderResult{true, ""} : attackRefusal(AttackRefusal::kNoPath);
 }
 
-// Wave 6 Task C: the composed attack-eligibility predicate -- combat_eligibility.h's own
-// citation has the full rationale (the owner-screenshot bug this closes, and
-// the exact three-gate composition order it mirrors from resolveAttack's own
-// preamble (combat.cpp)). Shares canAttackHex's own whole-set gates and unlimber
-// check via attackGates above (Wave 6 combined quality-pass fold-now item --
-// no longer a second textual copy): canAttackHex reads the attacker's LIVE
-// hexId for its own reach test, but this predicate must probe a
-// HYPOTHETICAL `fromHexId` instead, so the reach test itself (and
-// everything after it) stays local to each caller; only the gates that
-// don't depend on which hex is being probed are shared.
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
                                   int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                   const TransFxTable& transFx, const AttackEligibilityOptions& opts) {
-    const AttackGatesResult gates = attackGates(state, attackerIdx, targetHexId, unitTypes, weapons);
-    if (!gates.result.ok) return gates.result;
-
-    // gates.result.ok guarantees attackerIdx is valid (attackGates' own
-    // first check) -- safe to index directly.
-    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-
-    if (!withinWeaponReach(fromHexId, targetHexId, gates.range))
-        return {false, "Sir, there is no chance of attacking that enemy at this range."};
-
-    // Reform preview (orders.h): formation-0, non-cavalry, Range<=1, can-
-    // reform attackers only -- computeAttackFormationPreview's own exemption
-    // ladder decides. `needsReform==false` means exempt/already-settled (cost
-    // 0, formation unchanged) -- no rejection possible from this step.
-    const AttackFormationPreview formPreview = computeAttackFormationPreview(
-        fromHexId, attacker.formation, mpRemainingAtFrom, attacker.unitTypeIdx, attacker.weaponIdx, unitTypes,
-        weapons, map, tileInfo, terrFx, transFx);
-    if (formPreview.needsReform && !formPreview.ok) return {false, formPreview.reason};
-
-    // Attack-MP preview: the reformer's POST-reform formation and POST-reform
-    // MP feed this read, including the formation owner's MP1 collapse.
-    // resolveAttack validates this complete preview before committing reform.
-    // Stage 10 Task 4: same live weapon-Range read checkAttackMpCost's own
-    // wrapper uses -- this preview must match its real-eligibility twin
-    // exactly for the `.TMD` overlay's Attack-column term.
-    const AttackMpPreview mpPreview = computeAttackMpCostPreview(
-        targetHexId, formPreview.resultFormation, formPreview.resultMp, attacker.unitTypeIdx,
-        unitTypes, map, tileInfo, terrFx, transFx, weaponIntCol(attacker, weapons, "Range", 0));
-    if (!mpPreview.ok) return {false, mpPreview.reason};
-
-    // 00490430:69-72: code 0xc only after 0xd/10/1/0xb/3 and 00464e50; the
-    // ranged path only (Range > 1). An indirect weapon's no-LOS hex is mark 2
-    // and never blocked (00490430:75-89 clears 0xc for it). No message
-    // (00490330 default: No_sir only).
-    if (opts.lineOfFire && gates.range > 1 &&
-        attackRangeMark(fromHexId, targetHexId, gates.range, weaponIsIndirect(attacker, weapons), true, map,
-                        transFx) == AttackRangeMark::kNone)
-        return {false, "", /*beepOnly=*/true};
-
-    return {true, ""};
+    const OrderResult gates = portOnlyGates(state, attackerIdx, targetHexId, /*allowEmptyTarget=*/false);
+    if (!gates.ok) return gates;
+    const auto ladder = attackUsesRangedLadder(state.units[size_t(attackerIdx)], weapons) ? rangedLadder : meleeLadder;
+    return ladder(state, attackerIdx, fromHexId, mpRemainingAtFrom, targetHexId, unitTypes, weapons, map, tileInfo,
+                  terrFx, transFx, opts);
 }
 
 OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx, int aimedHexId,
                                       const SpreadTable& unitTypes, const SpreadTable& weapons,
                                       const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                      const TerrFxTable& terrFx, const TransFxTable& transFx) {
+                                      const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                      const AttackEligibilityOptions& opts) {
     if (!attackerIndexValid(state, attackerIdx) || !hexAt(map, aimedHexId)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     if (!weaponIsIndirect(attacker, weapons)) return {false, ""};
-    // An occupied aimed hex keeps the port's pre-existing ranged 0xb message (the original's
-    // 00490330 beeps only) -- tracked for a T8 issue; only the empty-hex branch below beeps.
-    if (!state.unitsAt(aimedHexId).empty())
-        return attackEligibilityFrom(state, attackerIdx, attacker.hexId, attacker.mp, aimedHexId, unitTypes, weapons,
-                                     map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
-    const AttackGatesResult gates =
-        attackGates(state, attackerIdx, aimedHexId, unitTypes, weapons, /*allowEmptyTarget=*/true);
-    if (!gates.result.ok) return gates.result;
-    if (!withinWeaponReach(attacker.hexId, aimedHexId, gates.range))
-        return {false, "", /*beepOnly=*/true};  // 0xb -> 00490330 default: No_sir only, no message
-    const AttackMpPreview mp = computeAttackMpCostPreview(aimedHexId, attacker.formation, attacker.mp,
-                                                          attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
-                                                          transFx, gates.range);
-    if (!mp.ok) return {false, mp.reason};
-    // 00490430:64-68 -> 00464e50 (P-10; owner ruling: indirect empty-hex targets only).
-    // 00464e50: threshold 1.1 (0x3ff199999999999a) when Range > 1 or class 5 formation 0, else
-    // 1.2; an empty hex has no troops, so failing the number is code 2.
-    const bool lowerFloor = gates.range > 1 || (unitClassOf(attacker, unitTypes) == 5 && attacker.formation == 0);
-    const double attackNumberFloor = lowerFloor ? 1.1 : 1.2;
-    if (!(calcAttackNumberAtHex(state, attackerIdx, aimedHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map) >
-          attackNumberFloor))
-        return {false, "This unit is so beat up, they wouldn't attack a chicken coop."};  // string 41
-    return {true, ""};
+    const OrderResult gates = portOnlyGates(state, attackerIdx, aimedHexId, /*allowEmptyTarget=*/true);
+    if (!gates.ok) return gates;
+    return rangedLadder(state, attackerIdx, attacker.hexId, attacker.mp, aimedHexId, unitTypes, weapons, map,
+                        tileInfo, terrFx, transFx, opts);
+}
+
+AttackEligibilityOptions eligibilityOptionsOf(const AttackOptions& opts) {
+    AttackEligibilityOptions eligibility;
+    eligibility.lineOfFire = opts.lineOfFire;
+    eligibility.night = opts.night;
+    return eligibility;
 }
 
 }  // namespace cwg2

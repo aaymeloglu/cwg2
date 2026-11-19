@@ -98,6 +98,19 @@ inline SpreadTable makeWeapons() {
     return t;
 }
 
+// makeWeapons() plus the CanSee/Can't See columns and an indirect 506 row
+// (Range `range`, Indirect? 2, CanSee 100, Can't See 60) at idx 3 -- the
+// Stage 14 howitzer shape (hoisted, Stage 15 T3: third consumer).
+inline SpreadTable weaponsWithIndirect(int range = 5) {
+    SpreadTable t = makeWeapons();
+    t.header.push_back("CanSee");
+    t.header.push_back("Can't See");
+    for (auto& r : t.rows) { r.push_back("0"); r.push_back("0"); }
+    t.rows.push_back({"506", std::to_string(range), "200", "200", "2", "8", "1", "30", "24", "18", "12", "6", "3",
+                      "100", "60"});
+    return t;  // idx 3
+}
+
 inline ScenarioMap makeUniformMap(int cols, int rows) {
     ScenarioMap map;
     map.info.xsize = cols;

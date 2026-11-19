@@ -4,6 +4,7 @@
 
 #include "rules/battle_state.h"
 #include "rules/los.h"  // attackRangeMark -- the mark-2 (indirect no-LOS) overlay set
+#include "rules/presentation.h"  // attackRefusalFeedback -- presentRefusalCue
 #include "shell/combat_log.h"
 #include "shell/sfx_player.h"
 
@@ -26,7 +27,7 @@ void BattleScreenInput::playRow(size_t rowIndex) {
     if (const std::string* wav = soundFx_.rowFilename(rowIndex)) sfx_->play(*wav);
 }
 
-void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback, bool beepOnly) {
+void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
     // Wave 8 Task R fix: a complete no-op when the acting side is
     // AI-controlled (model_.state.currentSide, read fresh every call --
     // every caller here already only runs for the current side's own unit,
@@ -43,8 +44,30 @@ void BattleScreenInput::rejectHint(const std::string& reason, const std::string&
     // (an AI-half unlimber-gate rejection test's own dig-in fallback left a
     // stray "Cannot dig in here" hint visible before this widened gate).
     if (model_.aiControlled[size_t(model_.state.currentSide)]) return;
-    if (!(beepOnly && reason.empty())) hud_.setMapHint(reason.empty() ? fallback : reason);
+    hud_.setMapHint(reason.empty() ? fallback : reason);
     playRow(kSoundFxNoSirRow);
+}
+
+void BattleScreenInput::presentRefusalCue(const std::string& reason, AttackRefusal refusal) {
+    if (model_.aiControlled[size_t(model_.state.currentSide)]) return;  // Q12
+    const AttackRefusalFeedback feedback = attackRefusalFeedback(refusal);
+    switch (feedback.kind) {
+        case RefusalPresentation::kPortGate:
+            rejectHint(reason, kPortGateFallbackText);
+            return;
+        case RefusalPresentation::kMessage:
+            hud_.setMapHint(feedback.text);  // port-only strip; 004b55a0 itself plays no sound
+            return;
+        case RefusalPresentation::kReasonThenNoSir:
+            if (!reason.empty()) hud_.setMapHint(reason);
+            playRow(kSoundFxNoSirRow);
+            return;
+        case RefusalPresentation::kNoSir:
+            playRow(kSoundFxNoSirRow);  // 490341..49035a audio_PlaySfx(4,1)
+            return;
+        case RefusalPresentation::kSilent:
+            return;  // 4903f3 bare ret
+    }
 }
 
 void BattleScreenInput::handleMapRightClick(int x, int y) {

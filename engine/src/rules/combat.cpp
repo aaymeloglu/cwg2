@@ -1852,22 +1852,28 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // are never re-run against the final hex (it may be empty or friendly).
     const IndirectShot* const shot = opts.indirect ? &*opts.indirect : nullptr;
     if (shot && shot->aimedHexId != targetHexId) return result;  // mismatched order (AttackOptions::indirect)
+    if (!attackerIndexValid(state, attackerIdx)) return result;
+    // Stage 15 T3: ONE ladder decides legality and precedence, before any mutation
+    // (00416c10 runs 00490430 / 00491260 before it builds the command). An indirect
+    // order's ladder runs at its AIMED hex; resolution runs at its final hex.
+    const AttackEligibilityOptions eligibilityOpts = eligibilityOptionsOf(opts);
+    const BattleUnit& attackerBefore = state.units[size_t(attackerIdx)];
     const OrderResult legality =
         shot ? indirectTargetEligibility(state, attackerIdx, shot->aimedHexId, unitTypes, weapons, map, tileInfo,
-                                         terrFx, transFx)
-             : canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
+                                         terrFx, transFx, eligibilityOpts)
+             : attackEligibilityFrom(state, attackerIdx, attackerBefore.hexId, attackerBefore.mp, targetHexId,
+                                     unitTypes, weapons, map, tileInfo, terrFx, transFx, eligibilityOpts);
     if (!legality.ok) {
         result.reason = legality.reason;
-        result.beepOnly = legality.beepOnly;
+        result.refusal = legality.refusal;
         return result;
     }
 
     // Two-supply gate (Stage 11 Task 4, FIX ROUND -- team-lead spec review)
     // [RE combat_DrlCanWeAttack 00491260:78-84, input_HandleAttackClick
     // 00416c10:29-40]: the original evaluates an ordinary `supply-1<0` gate
-    // (code 3, unconditional -- this port's existing `canAttackHex`/
-    // `attackGates` supply>0 check, just above) THEN a SEPARATE
-    // `supply-DAT_004f4924-1<0` gate (code 6) -- for an ordinary attack
+    // (code 3, unconditional -- the ladder's supply rung, just above) THEN a
+    // SEPARATE `supply-DAT_004f4924-1<0` gate (code 6) -- for an ordinary attack
     // (`DAT_004f4924==0`) this duplicates the first gate exactly (a no-op
     // here); for a charge (`=1`) it demands one extra point, i.e.
     // `supply < 2`. A GATE only -- the actual per-attack consumption stays
@@ -1875,10 +1881,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // `kNotEnoughSupply` citation has the same rule for the shell's
     // pre-confirm plan; this is resolveAttack's own copy, since a caller can
     // reach this function directly without going through `planCharge`
-    // first). Placed here, in `canAttackHex`'s own supply/fired gate
-    // ordering, before the formation/MP checks below -- matching
-    // `combat_DrlCanWeAttack`'s own gate sequence, which runs this
-    // immediately after the ordinary supply gate.
+    // first). Placed after the ladder (T5 moves it into the melee ladder as
+    // rung 8).
     //
     // CORRECTED (fix round): `combat_DrlCanWeAttack` is the melee/short-range
     // legality function -- `input_HandleAttackClick` (`00416c10:29-40`) only
@@ -1901,20 +1905,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         return result;
     }
 
-    // Complete preflight precedes reform's MP, fatigue and RNG writes. The
-    // same preview serves direct attacks and hypothetical approach candidates.
-    // An indirect order's indirectTargetEligibility above already is its preflight.
-    if (!shot) {
-        const auto& attackerBeforeReform = state.units[size_t(attackerIdx)];
-        const auto eligibility = attackEligibilityFrom(state, attackerIdx, attackerBeforeReform.hexId,
-            attackerBeforeReform.mp, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx,
-            AttackEligibilityOptions{.lineOfFire = opts.lineOfFire});
-        if (!eligibility.ok) {
-            result.reason = eligibility.reason;
-            result.beepOnly = eligibility.beepOnly;
-            return result;
-        }
-    }
     // The hex the exchange resolves at. An empty final hex (P-4: 0048e740 with
     // g_ComboDefenderCount == 0) runs the ordinary success path below with an empty
     // defender set -- no defender loop, return fire or morale checks; the attacker's
@@ -1929,7 +1919,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // formation 1 -- so an infantry unit ALWAYS fires from line, never from
     // march. It never REJECTS on formation; the only formation-driven block is
     // an unaffordable form-toggle MP cost, surfaced here as the ordinary
-    // "no chance of attacking at this range" rejection. Ordered AFTER canAttackHex
+    // "no chance of attacking at this range" rejection. Ordered AFTER the ladder
     // (the original only inserts the 'F' command once combat_DrlCanWeAttack passes,
     // so an out-of-supply/fired/unreachable unit never reforms) and BEFORE the
     // undo clear below (an unaffordable-reform rejection leaves the prior
@@ -2502,7 +2492,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // SAME roll count, `0044d2b0:29-30` -- unclamped, unlike CR 0x18's own
     // `[-20,15]` clamp just below). `attacker.side`, not a raw
     // `g_CurrentPlayer` read: every reachable resolveAttack call is already
-    // gated to the CURRENT side's own units by `canAttackHex`
+    // gated to the CURRENT side's own units by the ladder's port-only gates
     // (`attacker.side != state.currentSide` rejects first), so the two
     // reads are the same value on every real path. The pre-exchange scalar
     // above preserves original pricing. Pool/history writes remain here with successful

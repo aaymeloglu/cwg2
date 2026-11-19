@@ -5,6 +5,7 @@
 
 #include "battle_screen_test_util.h"
 #include "rules/battle_state.h"
+#include "rules/presentation.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
@@ -384,4 +385,59 @@ TEST_CASE("A shot scattered onto a FRIENDLY stack asks nothing and fires Just Ar
     INFO("friendly=" << friendlyLosses << " enemyJA=" << enemyJustArtilleryLosses);
     CHECK(friendlyLosses > 0);
     CHECK(friendlyLosses == enemyJustArtilleryLosses);  // same seeds, same x0.25 Range<2 split
+}
+
+TEST_CASE("Code 0xb plays No_sir once with no text, direct and indirect occupied", "[stage15][ladder-screen]") {
+    for (int weaponId : {505, 506}) {
+        INFO("weapon=" << weaponId);
+        Harness h(kWeaponTextIndirect);
+        BattleScreen s(makeArtilleryModel(weaponId, /*tree=*/false, /*unionHexes=*/{511}));  // distance 6 > Range 5
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+        const std::string hintBefore = s.hud().messageText();
+        const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+        const BattleState before = s.model().state;
+        const AttackResult r = s.devIssueAttack(h.ctx, 5, 11);
+        CHECK_FALSE(r.ok);
+        CHECK(r.refusal == AttackRefusal::kOutOfReach);
+        CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);
+        CHECK(s.hud().messageText() == hintBefore);
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(s.model().state == before);
+    }
+}
+
+TEST_CASE("Code 10 is silent: a limbered gun's attack shows and plays nothing", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false);
+    m.state.units[0].formation = 0;  // limbered; kUnitTypeText 9003 has Form Change 1
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK(r.refusal == AttackRefusal::kLimbered);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK_FALSE(s.turnModalOpen());
+}
+
+TEST_CASE("Code 0xd shows string 187 (modal and hint) without No_sir", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false);
+    m.state.turn = 3;  // Harness TURNTIME row 2 (20:00, column 2 == 1); makeBareMap's ftime is row 0
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK(r.refusal == AttackRefusal::kNight);
+    CHECK(r.reason == kNightText);
+    CHECK(s.turnModalOpen());
+    CHECK(s.hud().messageText() == kNightText);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
 }

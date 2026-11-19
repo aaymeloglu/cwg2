@@ -18,15 +18,6 @@ using namespace cwg2::rules_test;
 
 namespace {
 using Calls = std::vector<std::pair<int, int>>;
-SpreadTable weaponsWithIndirect(int range = 5) {
-    SpreadTable t = makeWeapons();
-    t.header.push_back("CanSee");
-    t.header.push_back("Can't See");
-    for (auto& r : t.rows) { r.push_back("0"); r.push_back("0"); }
-    t.rows.push_back({"506", std::to_string(range), "200", "200", "2", "8", "1", "30", "24", "18", "12", "6", "3",
-                      "100", "60"});
-    return t;  // idx 3
-}
 struct Fx {
     ScenarioMap map = makeUniformMap(10, 10);
     TileInfoTable tiles;
@@ -140,13 +131,13 @@ TEST_CASE("Indirect target eligibility: empty allowed, friendly refused, Line of
     auto f = fx(202, {{206, 0}}, {203});
     const auto check = [&](int hex) {
         return indirectTargetEligibility(f.state, 0, hex, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
-                                         makeUniformTerrFx(), f.trans);
+                                         makeUniformTerrFx(), f.trans, AttackEligibilityOptions{});
     };
     CHECK(check(205).ok);           // empty, no LOS (tree at 203); stat9 90 -> attack number 1.44 > 1.1
     CHECK_FALSE(check(206).ok);     // friendly-occupied
     const OrderResult far = check(208);  // distance 6 > Range 5 (0xb)
     CHECK_FALSE(far.ok);
-    CHECK(far.beepOnly);            // 00490330 default: No_sir only
+    CHECK(far.refusal == AttackRefusal::kOutOfReach);  // 00490330 default: No_sir only
     CHECK(far.reason.empty());
 }
 
@@ -160,7 +151,8 @@ TEST_CASE("00464e50 gates an indirect EMPTY target on the attack number (> 1.1),
         const double an = calcAttackNumberAtHex(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
                                                 makeUniformTerrFx(), f.trans, f.tiles, f.map);
         const OrderResult r = indirectTargetEligibility(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
-                                                        f.map, f.tiles, makeUniformTerrFx(), f.trans);
+                                                        f.map, f.tiles, makeUniformTerrFx(), f.trans,
+                                                        AttackEligibilityOptions{});
         return std::make_pair(an, r);
     };
     {

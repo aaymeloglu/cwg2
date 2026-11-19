@@ -1,9 +1,11 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "gamedata/videotable.h"
+#include "rules/movement.h"
 
 namespace cwg2 {
 
@@ -174,5 +176,42 @@ struct PresentationStep {
 // file resolution enters the picture.
 std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationInput& input,
                                                        const VideoTable& video, VariantRng& variantRng);
+
+// Stage 15 T3: how the shell presents a rejected attack -- the port's mirror of
+// 00490330 (jump table 4903f4; orders.md "Stage 15 T1: refusal code -> feedback
+// map"). The ONE table both shell funnels read: BattleScreenInput::
+// presentRefusalCue (hint strip and sound) and BattleScreen::presentAttackResult
+// (the modal). AI-issued refusals present nothing (Q12); the shell checks that
+// before consulting the table.
+enum class RefusalPresentation {
+    kPortGate,         // no original code: the port's existing hint + No_sir + modal (reason, else the fallback)
+    kMessage,          // a message arm (004b55a0): modal `text`, no sound; the port also sets the hint strip
+    kNoSir,            // the default arm: audio_PlaySfx(4,1) only
+    kReasonThenNoSir,  // code 5: 00464a70 already raised its own modal (the rejection reason, if any), then No_sir
+    kSilent,           // code 10: bare ret
+};
+struct AttackRefusalFeedback {
+    RefusalPresentation kind = RefusalPresentation::kPortGate;
+    const char* text = nullptr;  // kMessage only
+};
+AttackRefusalFeedback attackRefusalFeedback(AttackRefusal code);
+// The modal BattleScreen::presentAttackResult opens for a rejection, or nullopt:
+// kPortGate -> `reason`, else kPortGateFallbackText; kMessage -> the table text;
+// kReasonThenNoSir -> `reason` when non-empty; kNoSir and kSilent -> none.
+std::optional<std::string> attackRefusalModalText(AttackRefusal code, const std::string& reason);
+
+// The port's own fallback for a port-only gate with an empty reason (unchanged text).
+inline constexpr const char* kPortGateFallbackText = "Sir, there is no chance of attacking that enemy at this range.";
+// RT_STRING texts (re/export-resources string_3.txt 40-42, string_12.txt 187), joined
+// with "\n" per orders.h's kCharge*Text convention. 41 keeps the port's existing
+// single-line form (its continuation line starts with a space).
+inline constexpr const char* kNoPathText =
+    "Sir, there is no chance of attacking that enemy.\nTime is too short, they are too far away,\n"
+    "and the countryside is unforgiving.";
+inline constexpr const char* kNotWorthyText = "This unit is so beat up, they wouldn't attack a chicken coop.";
+inline constexpr const char* kNoSupplyText = "What shall we do, stone them?\nWe have no cartridges!";
+inline constexpr const char* kNightText =
+    "Sir, I can scarce see my hand, let alone the enemy.\nNo army can fight by night.\n"
+    "If you must move us, then so be it.\nI say let them as can, sleep.";
 
 }  // namespace cwg2

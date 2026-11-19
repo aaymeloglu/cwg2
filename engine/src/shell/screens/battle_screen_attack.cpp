@@ -6,7 +6,6 @@
 namespace cwg2 {
 
 namespace {
-const char* const kNoChanceHint = "Sir, there is no chance of attacking that enemy at this range.";
 // Stale consent (Charge, indirect fire) or a plan that changed before execution.
 const char* const kAttackChangedReason = "Sir, this attack has changed. Issue a new order.";
 
@@ -32,10 +31,10 @@ std::vector<std::pair<int, BattleUnit>> targetSnapshots(const BattleState& state
 }  // namespace
 
 AttackResult BattleScreenInput::rejectAttackPlan(const OrderResult& result) {
-    rejectHint(result.reason, kNoChanceHint, result.beepOnly);
+    presentRefusalCue(result.reason, result.refusal);
     AttackResult rejected;
     rejected.reason = result.reason;
-    rejected.beepOnly = result.beepOnly;
+    rejected.refusal = result.refusal;
     return rejected;
 }
 
@@ -74,6 +73,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     opts.difficulty = difficultyForRules();
     opts.timeOfDayBonus = dayPhaseBonusForRules();
     opts.lineOfFire = lineOfFireForRules();  // P-5: AI attacks share this seam
+    opts.night = nightForRules();
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
                                               transFx_, tileInfo_, model_.set.map, rng_, &undo_, opts);
     if (result.ok) {
@@ -122,15 +122,15 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
             }
         }
     } else {
-        // The out-of-range rejection hint (gameplay.md §2's verbatim string, or
-        // resolveAttack's own reason when it has one). Complete feasibility
-        // has already run before any approach movement.
-        // rejectHint itself is a no-op for an AI-controlled acting side (Wave 8
-        // Task R fix, its own citation) -- an AI-issued rejection must be a
+        // The rejection's hint and sound by refusal code (Stage 15 T3, the
+        // 00490330 table). Complete feasibility has already run before any
+        // approach movement.
+        // presentRefusalCue is a no-op for an AI-controlled acting side (Wave 8
+        // Task R fix, Q12) -- an AI-issued rejection must be a
         // complete no-op presentation-wise, matching presentAttackResult's own
         // sibling gate on the modal (battle_screen.cpp) -- both halves of
         // "modal + hint + beep" the owner's playtest bug report covers.
-        rejectHint(result.reason, kNoChanceHint, result.beepOnly);
+        presentRefusalCue(result.reason, result.refusal);
     }
     return result;
 }
@@ -207,7 +207,8 @@ AttackResult BattleScreenInput::issueIndirectFireOrder(int unitIdx, int toHexId)
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     clearChargeArmed(sel.side);  // "any attack by the unit clears" (issueAttackOrderWithChoice)
     const OrderResult legal = indirectTargetEligibility(model_.state, unitIdx, toHexId, unitTypes_, weapons_,
-                                                        model_.set.map, tileInfo_, terrFx_, transFx_);
+                                                        model_.set.map, tileInfo_, terrFx_, transFx_,
+                                                        eligibilityOptionsForRules());
     if (!legal.ok) return rejectAttackPlan(legal);
     // 00490430:75-91: an empty aimed hex asks first (string 407); the AI's
     // 00477660 case 0x77 answers Yes with no draw.

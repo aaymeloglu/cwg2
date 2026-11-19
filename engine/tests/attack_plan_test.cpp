@@ -264,8 +264,8 @@ TEST_CASE("Planner whole-set refusals are pure", "[stage13][approach]") {
         f.state.units[0].weaponIdx = 2; f.state.units[0].formation = 0;
         f.state.moveUnit(1, 405);
         requireRefusal(f, 405);
-        CHECK(f.plan(405).result.beepOnly);
-        CHECK(f.plan(405).result.reason == "This unit must be deployed before it can fire.");
+        CHECK(f.plan(405).result.refusal == AttackRefusal::kLimbered);
+        CHECK(f.plan(405).result.reason.empty());
     }
 }
 

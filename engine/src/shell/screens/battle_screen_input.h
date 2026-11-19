@@ -164,8 +164,8 @@ public:
     // seam, both call this). No-op (synthetic rejection, `AttackResult::ok`
     // false) unless a unit of the CURRENT side is selected -- same gate
     // issueMoveOrder's own citation documents. Legality (adjacency/range/
-    // supply/already-fired) is `rules::canAttackHex`'s own job, checked
-    // first inside `rules::resolveAttack` -- a rejection leaves `state`
+    // supply/already-fired) is the attack ladder's job (attackEligibilityFrom),
+    // checked first inside `rules::resolveAttack` -- a rejection leaves `state`
     // untouched. On success: clears `undo_` (gameplay.md §5: "attacks
     // cannot be undone"), recomputes moveRange_ (the attacker's MP/fired
     // state changed), and returns the full delta/outcome summary
@@ -415,7 +415,7 @@ public:
     void resetMoveRange() { moveRange_.reset(); attackRange_.reset(); indirectBlind_.reset(); }
     const std::unordered_map<int, int>* moveRangePtr() const { return moveRange_ ? &*moveRange_ : nullptr; }
     // Stage 6 playtest bug 10: the enemy hexes the selected current-side unit
-    // can attack (rules::canAttackHex), recomputed alongside moveRange_ in
+    // can attack (rules::planAttack), recomputed alongside moveRange_ in
     // recomputeMoveRange(). MapRenderer excludes these from the move-range
     // shading so attackable enemies render normally instead of greyed. nullptr
     // when nothing actionable is selected (same gate as moveRangePtr()).
@@ -489,10 +489,12 @@ public:
     // port that never had 34 scattered call sites to begin with -- the
     // centralization the original never had is this port's own answer to
     // the same problem.
-    // `beepOnly` with an EMPTY reason (attack code 0xc, 00490330 default) plays
-    // No_sir only -- no hint text. The existing hint is left as is: 00490330's
-    // default branch only calls audio_PlaySfx(4,1) and touches no text.
-    void rejectHint(const std::string& reason, const std::string& fallback, bool beepOnly = false);
+    void rejectHint(const std::string& reason, const std::string& fallback);
+    // Stage 15 T3: an attack rejection's hint strip and sound, per the ONE 00490330
+    // table (rules/presentation.h attackRefusalFeedback). The modal half is
+    // BattleScreen::presentAttackResult, reading the same table. A complete no-op
+    // while the acting side is AI-controlled (Q12: an AI refusal shows and plays nothing).
+    void presentRefusalCue(const std::string& reason, AttackRefusal refusal);
 
 private:
     BattleModel& model_;
@@ -525,11 +527,18 @@ private:
     int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
+    // Stage 15 T3: TurnController::isNight for the live turn (TURNTIME column 2 == 1,
+    // combat.md Q11) -- the per-turn rule, NOT BattleModel::night (the start-of-battle
+    // art flag). false when paths_ is unset.
+    bool nightForRules() const {
+        return paths_ ? TurnController::isNight(*paths_, model_.set.info, model_.state) : false;
+    }
     // Stage 15 T2 (S14-2): the ONE builder of the eligibility options every
     // shell and AI attack path passes to planAttack; it fills every field.
     AttackEligibilityOptions eligibilityOptionsForRules() const {
         AttackEligibilityOptions opts;
         opts.lineOfFire = lineOfFireForRules();
+        opts.night = nightForRules();
         return opts;
     }
     // Stage 9 Task 11: the real turn-schedule day-phase boost (0/4/2 --

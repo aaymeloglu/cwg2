@@ -1,5 +1,7 @@
 #include "rules/presentation.h"
 
+#include "rules/orders.h"
+
 namespace cwg2 {
 
 namespace {
@@ -168,6 +170,38 @@ std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationIn
 
     steps.push_back(PresentationStep{PresentationStepKind::kModal, {}});
     return steps;
+}
+
+AttackRefusalFeedback attackRefusalFeedback(AttackRefusal code) {
+    using RP = RefusalPresentation;
+    switch (code) {
+        case AttackRefusal::kNone: return {RP::kPortGate, nullptr};
+        case AttackRefusal::kNoPath: return {RP::kMessage, kNoPathText};                            // 1 -> 40
+        case AttackRefusal::kNotWorthy: return {RP::kMessage, kNotWorthyText};                      // 2 -> 41
+        case AttackRefusal::kNoSupply: return {RP::kMessage, kNoSupplyText};                        // 3 -> 42
+        case AttackRefusal::kChargeRefused: return {RP::kReasonThenNoSir, nullptr};                 // 5 -> default
+        case AttackRefusal::kChargeNoSupply: return {RP::kMessage, kChargeNotEnoughSupplyText};     // 6 -> 44
+        case AttackRefusal::kChargeLosingHeart: return {RP::kMessage, kChargeLosingHeartText};      // 7 -> 39
+        case AttackRefusal::kLimbered: return {RP::kSilent, nullptr};                               // 10 -> ret
+        case AttackRefusal::kNight: return {RP::kMessage, kNightText};                              // 0xd -> 187
+        case AttackRefusal::kOutOfReach:
+        case AttackRefusal::kLineOfFire:
+        case AttackRefusal::kNoSafeFallback: return {RP::kNoSir, nullptr};                          // default arm
+    }
+    return {RP::kNoSir, nullptr};  // 490334..490338: any other code takes the default arm
+}
+
+std::optional<std::string> attackRefusalModalText(AttackRefusal code, const std::string& reason) {
+    const AttackRefusalFeedback fb = attackRefusalFeedback(code);
+    switch (fb.kind) {
+        case RefusalPresentation::kPortGate: return reason.empty() ? std::string(kPortGateFallbackText) : reason;
+        case RefusalPresentation::kMessage: return std::string(fb.text);
+        case RefusalPresentation::kReasonThenNoSir:
+            return reason.empty() ? std::nullopt : std::optional<std::string>(reason);
+        case RefusalPresentation::kNoSir:
+        case RefusalPresentation::kSilent: return std::nullopt;
+    }
+    return std::nullopt;
 }
 
 }  // namespace cwg2
