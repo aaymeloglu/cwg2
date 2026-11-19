@@ -308,12 +308,12 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
     const AttackerRelocation where =
         chooseAttackerRelocation(state, attackerIdx, defenderHex, unitTypes, map, tileInfo, terrFx, transFx);
     if (where.searched) attacker.outcomeCode = kOutcomeRouted;  // 498a70 (+0xac), 498a7b (slot); no formation write
-    // Facing history cleared as for a defender's retreat (00498be0 reading, D);
-    // 00498990 itself does not write it and 00497550 was not walked.
-    attacker.attackedFromDir = {};
     state.moveUnit(attackerIdx, where.hexId);  // 00497550; a no-op on its own hex
     out.kind = outcome == MoraleOutcome::kRout || where.searched ? CombatOutcomeKind::kRout
                                                                  : CombatOutcomeKind::kRetreat;
+    // 00498990 and 00497550 never write +0xa4..+0xa9; an outcome-2 attacker goes on to the
+    // unported 00497760, which clears them (497d71). Port bound: cleared here for kRout.
+    if (out.kind == CombatOutcomeKind::kRout) attacker.attackedFromDir = {};
     out.retreatHexId = where.hexId;
     out.retreat.retreated = true;
     out.retreat.destinationHexId = where.hexId;

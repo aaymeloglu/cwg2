@@ -2170,24 +2170,35 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // kRangedMutual, gated on the PRIMARY defender's weapon Range > 1 and its outcome
     // kNone (still standing), skipped when the attacker is already destroyed. The
     // attacker never goes through 00498be0: relocateBrokenAttacker collapses a rout
-    // and runs 00498990, which keeps a lone attacker on its own hex and never removes
-    // it (re/notes/combat.md Stage 15 T1 Q6, Q8). The melee attacker sites (48b3e2,
-    // 48bfcd, 48cd6d, 48d986) have no port pass.
+    // and runs 00498990 (re/notes/combat.md Stage 15 T1 Q6, Q8). The melee attacker
+    // sites (48b3e2, 48bfcd, 48cd6d, 48d986) have no port pass.
+    std::optional<MoraleOutcome> attackerMorale;
     if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
-        primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone) {
-        const int defenderRangeCol = weaponIntCol(state.units[size_t(primaryDefenderIdx)], weapons, "Range", 0);
-        if (defenderRangeCol > 1) {
-            const MoraleOutcome outcome =
-                moraleCheck(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
-                            map, result.dispatch == CombatDispatch::kRearAttack);
-            const MoraleOutcomeResult morale = relocateBrokenAttacker(
-                state, attackerIdx, outcome, result.defenderHexIdAtStart, unitTypes, map, tileInfo, terrFx, transFx);
-            result.attackerOutcomeKind = morale.kind;
-            result.attackerRetreatHexId = morale.retreatHexId;
-        }
+        primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
+        weaponIntCol(state.units[size_t(primaryDefenderIdx)], weapons, "Range", 0) > 1)
+        attackerMorale = moraleCheck(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx,
+                                     tileInfo, map, /*coverRearState=*/false);
+
+    // Flat per-attack ammo cost (CR 0xd; 0048e740 48ed75..48ed95, 0048dee0 48e37e..48e385,
+    // AttackResult::supplyCost), charged before 00498990 so a withdrawal takes min(2, what
+    // is left). Port bound: the original charges it before the defender loop and every
+    // morale check, while the port's morale checks (in the defender loop and just above)
+    // read the pre-cost supply; this differs only for an attacker entering with supply 1
+    // (thresholds and the retreatCheck ratio's firepower; re/export/stage15-evidence/t7/fix1/
+    // supply_9c_reads.md).
+    BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    if (attacker.supply > 0) {
+        attacker.supply -= 1;
+        result.supplyCost = 1;
+    }
+    if (attackerMorale) {
+        const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, *attackerMorale,
+                                                                  result.defenderHexIdAtStart, unitTypes, map,
+                                                                  tileInfo, terrFx, transFx);
+        result.attackerOutcomeKind = morale.kind;
+        result.attackerRetreatHexId = morale.retreatHexId;
     }
 
-    BattleUnit& attacker = state.units[size_t(attackerIdx)];
     attacker.fired = true;
     attacker.movedThisHalf = true;
     // Attacking ENDS the unit's turn: the port zeroes the attacker's MP after a
@@ -2224,12 +2235,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // sees the pre-attack MP, and consistent with item-2's move-and-attack budget
     // (the move spends its MP first, then the attack zeroes the remainder).
     attacker.mp = 0;
-    // CR 0xd's own flat per-attack ammo consumption (this file's own
-    // AttackResult::supplyCost citation).
-    if (attacker.supply > 0) {
-        attacker.supply -= 1;
-        result.supplyCost = 1;
-    }
     // Charge pool debit + historyStat credit (Stage 11 Task 4, FIX ROUND --
     // team-lead spec review) [RE 0044d2b0:24-32, input_ApplyAttackCommand's
     // payload[2]==3 case]: applies when the charge reaches a melee OR

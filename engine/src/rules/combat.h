@@ -1362,10 +1362,8 @@ struct AttackResult {
     // Severity` but its own `param_6`-keyed internals were never opened,
     // combat.md's "Open/bounded items" #4) -- this port applies the ONE
     // piece that IS pinned (a flat per-attack ammo consumption) rather than
-    // guess the unopened cases 1/2/3. 1 when the attack resolves (`ok==true`),
-    // 0 otherwise -- or 0 when a withdrawing attacker (00498990 outcome 1) had
-    // supply <= 2, since the port charges the withdrawal first and the
-    // relative order is not pinned (Stage 15 Part B DRAFTING DECISION 16).
+    // guess the unopened cases 1/2/3. Always 1 when the attack resolves
+    // (`ok==true`), 0 otherwise.
     int supplyCost = 0;
     // "Morale/VPs" row -- SUPERSEDED (Stage 8 W1-B, 2026-07-26): the prior
     // note here ("no live VP-accumulator write path has actually been found

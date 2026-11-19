@@ -1287,6 +1287,99 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     CHECK(st.units[0].outcomeCode == 2);
 }
 
+namespace {
+// The kRangedMutual duel of the case above, generalised: Range-5 weapon 506 on every
+// unit, the defender (index 1) with stats 100 so it stands fast, the attacker (index 0)
+// with stat9 only (worthiness) unless a case sets more. `partnerHex` >= 0 adds a third,
+// side-0 unit there (a stack partner when it is the attacker's hex).
+struct RangedDuel {
+    SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    ScenarioMap map;
+    TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx = makeUniformTerrFx();
+    TransFxTable transFx = makeUniformTransFx();
+    BattleState st;
+
+    RangedDuel(int cols, int rows, int attackerHex, int defenderHex, int partnerHex = -1)
+        : map(makeUniformMap(cols, rows)) {
+        weapons.rows.push_back({"506", "5", "50", "50", "0", "8", "1"});  // Range 5, weak Power
+        std::vector<UnitRecord> units = {makeUnit(1000, 0, attackerHex, 0, 9001, 5, 200, 200),
+                                         makeUnit(2000, 1, defenderHex, 0, 9002, 5, 200, 200)};
+        if (partnerHex >= 0) units.push_back(makeUnit(1001, 0, partnerHex, 0, 9001, 5, 200, 200));
+        ScenarioSet set = makeSet(units, unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 506;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        st = buildBattleState(set);
+        for (BattleUnit& u : st.units) u.supply = 8;
+        BattleUnit& d = st.units[1];
+        d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 100;
+        passWorthiness(st.units[0]);
+    }
+    AttackResult attack(int targetHex, int rollValue = 40) {
+        FixedRng rng(rollValue);
+        return resolveAttack(st, 0, targetHex, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    }
+};
+}  // namespace
+
+TEST_CASE("resolveAttack: a stacked routed kRangedMutual attacker reaches 00498990 step 2 and step 3 with the "
+          "defender's hex", "[stage15][relocation]") {
+    // Attacker 202 with a partner (own hex refused, occupancy 2), defender 204 at distance
+    // 2. stat7 0 routs it (retreatCheck's floor). 204's only neighbour beside 202 is 203.
+    SECTION("step 2: the defender-adjacent neighbour 203") {
+        RangedDuel f(5, 7, 202, 204, 202);
+        const AttackResult r = f.attack(204);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(r.attackerRetreatHexId == 203);
+        CHECK(f.st.units[0].hexId == 203);
+    }
+    SECTION("step 3: 203 and 201 unresolved; the search from 202 away from 204 (d 3) takes d+2 = NW 102") {
+        RangedDuel f(5, 7, 202, 204, 202);
+        setHexTerrain(hexRef(f.map, 203), -1, f.tileInfo);
+        setHexTerrain(hexRef(f.map, 201), -1, f.tileInfo);
+        const AttackResult r = f.attack(204);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(r.attackerRetreatHexId == 102);
+        CHECK(f.st.units[0].hexId == 102);
+        CHECK(f.st.units[0].outcomeCode == 2);
+    }
+}
+
+TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat attack cost before 00498990's "
+          "withdrawal (48ed75..48ed95 precede 48f4bd)", "[stage15][relocation]") {
+    // stat7 10, stat8 80, stat10/11 100 with roll 40: routCheck stands fast and
+    // retreatCheck returns kRetreat (slot outcome 1). The flat -1 comes first, then the
+    // withdrawal takes min(2, what is left): supplyCost is 1 for every supplied attacker.
+    for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 2}, {3, 0}, {2, 0}, {1, 0}}) {
+        INFO("supply before=" << before);
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = 10;
+        a.stat8 = 80;
+        a.stat10 = a.stat11 = 100;
+        a.supply = before;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
+        CHECK(r.supplyCost == 1);
+        CHECK(f.st.units[0].supply == after);
+    }
+    SECTION("supply 0: refused (code 3), nothing charged") {
+        RangedDuel f(4, 5, 101, 104);
+        f.st.units[0].supply = 0;
+        const AttackResult r = f.attack(104);
+        CHECK_FALSE(r.ok);
+        CHECK(r.supplyCost == 0);
+        CHECK(f.st.units[0].supply == 0);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Stage 8 Task 3: per-attack morale refresh (combat_DrlRecomputeUnitMorale,
 // issue #16) -- refreshUnitMorale itself, plus the resolveAttack/orders.cpp

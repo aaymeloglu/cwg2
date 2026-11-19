@@ -732,6 +732,20 @@ TEST_CASE("0048e740 attacker slot: a rout collapses before 00498990 (48f450, 48f
         CHECK(b.state.units[size_t(a)].hexId == 2120);
         CHECK(b.state.units[size_t(a)].formation == 0);
     }
+    SECTION("facing history: a withdrawal keeps it (00498990/00497550 never write +0xa4..+0xa9), a rout "
+            "loses it (stand-in for 00497760 497d71)") {
+        SearchBoard b;
+        const int a = b.add(kInfantry, 2020, 0);
+        const int c = b.add(kInfantry, 1820, 0);
+        b.add(kInfantry, 2220, 1);
+        b.state.units[size_t(a)].attackedFromDir[2] = true;
+        b.state.units[size_t(c)].attackedFromDir[2] = true;
+        relocateBrokenAttacker(b.state, a, MoraleOutcome::kRetreat, 2220, b.types, b.map, b.tiles, b.terrain,
+                               b.trans);
+        CHECK(b.state.units[size_t(a)].attackedFromDir[2]);
+        relocateBrokenAttacker(b.state, c, MoraleOutcome::kRout, 2220, b.types, b.map, b.tiles, b.terrain, b.trans);
+        CHECK_FALSE(b.state.units[size_t(c)].attackedFromDir[2]);
+    }
     SECTION("stand fast") {
         SearchBoard b;
         const int a = b.add(kInfantry, 2020, 0, /*formation=*/1);
