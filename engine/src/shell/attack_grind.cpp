@@ -251,24 +251,22 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
                 // men<=0 short-circuit -- BOTH sides, defender loop
                 // combat.cpp:~1975-1978, attacker side combat.cpp:~2095-2096
                 // -- sets kSurrenderDestroy DIRECTLY off a dead unit WITHOUT
-                // ever calling resolveMoraleOutcome; routCheck/retreatCheck
+                // running moraleCheck; routCheck/retreatCheck
                 // never ran. The prior version blamed a morale-check
                 // mechanism on EVERY non-kNone outcome including this one --
                 // a real BULL1 grind proved a 1-man defender wiped by plain
                 // casualties printed a false "via routCheck" claim, reasoned
                 // from a post-hoc attackNumber computed on an ALREADY-DEAD
-                // unit. Honest instead of guessed: it's ALSO possible (not
+                // unit. For the DEFENDER it is also possible (not
                 // distinguished here) for kSurrenderDestroy to arise from a
                 // REAL routCheck/retreatCheck outcome that then found no
-                // legal retreat hex (resolveRetreatOrDestroy's own "trapped"
-                // branch) -- AttackResult carries no field that would let
-                // this harness tell the two apart, a documented, bounded
-                // simplification, not a fabrication.
+                // legal retreat hex (resolveRetreatOrDestroy's "trapped"
+                // branch); the attacker is never removed by morale (00498990).
                 via = "destroyed by casualties -- no morale check ran";
             } else {
-                // kRout/kRetreat only ever come from resolveMoraleOutcome's
-                // own routCheck-then-retreatCheck pipeline (combat.cpp's own
-                // citation) -- a real morale check DID run here, so the
+                // kRout/kRetreat only ever come from moraleCheck's
+                // routCheck-then-retreatCheck pair (defender loop or attacker
+                // slot alike) -- a real morale check DID run here, so the
                 // routCheck-vs-retreatCheck attribution below is meaningful.
                 // routCheck ONLY ever returns kRout (never kRetreat, combat.h's
                 // own MoraleOutcome citation), and retreatCheck's own kRout/

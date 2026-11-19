@@ -1137,10 +1137,9 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
                                           const ScenarioMap& map, const TileInfoTable& tileInfo,
                                           const TerrFxTable& terrFx, const TransFxTable& transFx);
 
-// The full routCheck -> retreatCheck -> resolveRetreatOrDestroy -> outcome-
-// kind orchestration, shared by resolveAttack's defender-side per-defender
-// loop and its attacker-side kRangedMutual mirror (Stage 7 Quality fold
-// ledger item 1 -- the two call sites were a near-verbatim ~15-line dup).
+// The full moraleCheck -> (rout collapse) -> resolveRetreatOrDestroy ->
+// outcome-kind orchestration for resolveAttack's defender loop (the four
+// wired defender rout sites; the 0048e740 attacker uses relocateBrokenAttacker).
 // `unitIdx` is the unit whose morale is being checked, `opponentIdx` the
 // unit it's checking morale AGAINST (routCheck/retreatCheck's own
 // `opponentIdx` param), `awayFromHex` the hex a legal retreat flees (the
@@ -1164,6 +1163,39 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
                                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
+
+// routCheck, then retreatCheck when routCheck stands fast: the slot outcome
+// every wrapper computes before its rout/retreat stores.
+MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
+                          const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState);
+
+// 00498990's destination for the 0048e740 attacker (Q6, Q8; the attacker never
+// goes through 00498be0 and is never removed). Every probe is the full 004dca30
+// (admitsOnOriginalMap): (1) its own hex (4989d9) -- always, for a lone attacker
+// on the original map; (2) else the first neighbour, direction order 0..5, that
+// is adjacent to the defender hex (004748a0) and admits (4989eb..498a55); (3)
+// else the mode-0 search with origin = excluded = the attacker's hex and away =
+// the defender hex (498a9a), its result not checked by the original.
+struct AttackerRelocation {
+    int hexId = -1;
+    bool searched = false;      // step 3 ran: 498a70/498a7b force outcome 2 (no formation write)
+    bool searchFailed = false;  // step 3 found nothing: port bound, the attacker keeps its hex
+};
+AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attackerIdx, int defenderHex,
+                                            const SpreadTable& unitTypes, const ScenarioMap& map,
+                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                            const TransFxTable& transFx);
+// 0048e740's attacker slot for a broken attacker (48f42f..48f4bd): a rout
+// collapses first (48f450 formation 0, 48f46c outcome code 2), then 00498990
+// moves it (00497550; a no-op on its own hex). kStandFast is a no-op. The kind
+// is kRout when the check routed or step 3 forced outcome 2, else kRetreat;
+// only kRetreat (slot outcome still 1, 498b21) loses min(2, supply) supply
+// (498b6a..498b9e) and is announced with string 29 (kAttackersWithdrewText).
+MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, MoraleOutcome outcome,
+                                           int defenderHex, const SpreadTable& unitTypes, const ScenarioMap& map,
+                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                           const TransFxTable& transFx);
 
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
@@ -1310,48 +1342,20 @@ struct AttackResult {
     // stays correct and unchanged for clips -- only the NEW notice cares
     // about this finer distinction.
     bool defenderTrappedDestroyed = false;
-    // The ATTACKER's own post-combat outcome. Stage 7 Task 9 FIX ROUND
-    // (spec-review correction -- the original Task 9 pass claimed no live
-    // attacker-side morale/retreat mechanic exists anywhere; that claim was
-    // WRONG, caught by reviewer disasm and independently re-verified against
-    // the decompiled bodies of all four do_the_combat wrappers this pass):
-    // `0048e740` (the ranged/artillery-mutual wrapper -- this port's own
-    // kRangedMutual dispatch, keyed off the SAME attacker-weapon-Range>1
-    // column) uniquely carries a SECOND rout/retreat check, run against the
-    // ATTACKER, that the other three wrappers structurally do not have (their
-    // own `combat_DrlRoutCheck`/`RetreatCheck` calls only ever take the
-    // DEFENDER as the unit being checked, attacker as the opponent arg --
-    // grepped all three decompiled bodies, zero counter-examples). In
-    // `0048e740`: after the defender's own rout/retreat resolves (this port's
-    // own per-defender loop, unchanged), a SECOND check runs against the
-    // attacker, gated on the PRIMARY DEFENDER's own weapon Range column being
-    // >1 AND that defender's own outcome having resolved to "still standing"
-    // (kNone) -- i.e. an artillery duel where the defending battery held its
-    // ground also risks breaking the attacking one. Matches av.md's own
-    // VIDEO.TXT legend comment ("Arty Duel = attacker fires, defender eats a
-    // shell, then defender fires..., then original attacker eats a shell") --
-    // that comment already hinted the duel narrative reaches the attacker's
-    // own fate, not just its casualties. Resolved via the SAME routCheck/
-    // retreatCheck/resolveRetreatOrDestroy pipeline the defender loop uses
-    // (DRY reuse -- `combat_DrlResolveRetreatOrDestroy`/00498be0's own
-    // formula family is what this port already ports; the original's own
-    // attacker-side resolver is the sibling `FUN_00498990`, structurally
-    // similar but not byte-identical to 00498be0's own retreat-hex search --
-    // reusing the port's existing resolveRetreatOrDestroy for both sides is a
-    // documented, bounded simplification, not a fabrication: see
-    // combat.cpp's own citation at the call site). So this field CAN be
-    // kRout/kRetreat now (previously claimed impossible), on top of the
-    // existing kNone/kSurrenderDestroy paths.
+    // The ATTACKER's own post-combat outcome. kSurrenderDestroy: return fire
+    // zeroed its men. kRout/kRetreat: only on kRangedMutual, from 0048e740's
+    // attacker slot (48f42f..48f4bd), the one wrapper that runs a morale check
+    // on its attacker, gated on the primary defender's weapon Range > 1 and
+    // that defender still standing (kNone). The broken attacker goes through
+    // relocateBrokenAttacker (00498990), never 00498be0, and is never removed:
+    // kRout when the check routed or 00498990 step 3 forced outcome 2, kRetreat
+    // when its slot outcome stayed 1 (string 29). The melee attacker rout sites
+    // (48b3e2, 48bfcd, 48cd6d, 48d986) have no port pass. Q6, Q8.
     CombatOutcomeKind attackerOutcomeKind = CombatOutcomeKind::kNone;
-    // Only meaningful when attackerOutcomeKind==kRetreat: the hex the
-    // attacker actually retreated to (RetreatResolution::destinationHexId's
-    // own echo, symmetric with defenderRetreatHexId). -1 otherwise.
+    // When attackerOutcomeKind is kRout or kRetreat: the hex 00498990 left the
+    // attacker on -- usually its own hex (a lone attacker always stays). -1
+    // otherwise.
     int attackerRetreatHexId = -1;
-    // Symmetric with defenderTrappedDestroyed above, for the attacker's own
-    // kSurrenderDestroy (either the return-fire round's men<=0 short-circuit,
-    // or kRangedMutual's second morale check reaching resolveRetreatOrDestroy's
-    // trapped branch) -- same distinction, same rationale.
-    bool attackerTrappedDestroyed = false;
     // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
     // ported literally onto the attacker (Task 9b's own live-family note:
     // `combat_DrlUpdateSupplyPools` is called from `combat_DrlApplyCasualty

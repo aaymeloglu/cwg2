@@ -65,7 +65,7 @@ struct GrindRunResult {
 // outcome just moved it). Fix round (spec review): a kSurrenderDestroy
 // outcome does NOT get this attribution -- resolveAttack's own men<=0
 // short-circuit (both sides) sets that outcome DIRECTLY off a dead unit
-// without ever calling resolveMoraleOutcome, so blaming a morale-check
+// without running any morale check, so blaming a morale-check
 // mechanism on it would be a fabricated claim (attack_grind.cpp's own
 // citation caught this reasoning a post-hoc attackNumber on an already-dead
 // unit); it prints an honest "destroyed by casualties -- no morale check

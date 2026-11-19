@@ -1277,16 +1277,14 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     REQUIRE(st.units[1].men > 0);  // the defender survived casualties -- eligible to "still be standing"
     REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);  // and its own morale check confirms it stood fast
     REQUIRE(st.units[0].men > 0);  // the attacker survived return-fire casualties too -- eligible for its own check
-    // The mutation tooth: without the new block, attackerOutcomeKind would
-    // stay kNone (the pre-fix default) instead of resolving to a real
-    // outcome -- dropping the attacker check fails this.
-    CHECK((r.attackerOutcomeKind == CombatOutcomeKind::kRout ||
-          r.attackerOutcomeKind == CombatOutcomeKind::kRetreat));
-    if (r.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(r.attackerRetreatHexId >= 0);
-    // The attacker really did move (or, in the kRout branch, still moved to
-    // its escape hex -- resolveRetreatOrDestroy's own "legal-hex rout still
-    // moves" reading) away from its start hex.
-    CHECK(st.units[0].hexId != 101);
+    // The attacker's stat7 0 < 2 makes the check a rout (retreatCheck's floor), and
+    // 00498990 keeps a lone attacker on its own hex (Q6, Q8): collapsed, not moved,
+    // never destroyed. Dropping the attacker block leaves the kind kNone.
+    CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+    CHECK(r.attackerRetreatHexId == 101);
+    CHECK(st.units[0].hexId == 101);
+    CHECK(st.units[0].formation == 0);
+    CHECK(st.units[0].outcomeCode == 2);
 }
 
 // ---------------------------------------------------------------------------

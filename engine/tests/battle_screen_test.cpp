@@ -1743,15 +1743,15 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     CHECK(opened.find("lucky shot") == std::string::npos);
 }
 
-TEST_CASE("Stage 7 Task 10 [RE]: an ATTACKER rout/retreat (0048e740's own second morale-check, "
-         "kRangedMutual-only) shows the SAME defender-worded retreat notice -- the original's "
-         "underlying morale machinery has one hardcoded string, no attacker-specific variant") {
+TEST_CASE("Stage 15 T7 [RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows string 29; an "
+          "attacker rout or destroy shows neither retreat notice") {
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
 
-    const std::string kRetreatNotice = "Sir, the defender's men have given up their ground.";
+    const std::string kDefenderNotice = "Sir, the defender's men have given up their ground.";
+    const std::string kWithdrewNotice = kAttackersWithdrewText;
 
     AttackResult attackerRetreat;
     attackerRetreat.ok = true;
@@ -1759,22 +1759,23 @@ TEST_CASE("Stage 7 Task 10 [RE]: an ATTACKER rout/retreat (0048e740's own second
     attackerRetreat.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
     s.presentAttackResult(h.ctx, attackerRetreat);
     REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kRetreatNotice);  // fires even though defenderRetreated is false
+    CHECK(s.arrivalModalMessage() == kWithdrewNotice);
 
+    // 498b21: outcome 2 skips the notice (00497760, unported, owns what a routed
+    // attacker shows).
     AttackResult attackerRout = attackerRetreat;
     attackerRout.attackerOutcomeKind = CombatOutcomeKind::kRout;
     s.presentAttackResult(h.ctx, attackerRout);
     REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kRetreatNotice);
+    CHECK(s.arrivalModalMessage() != kWithdrewNotice);
+    CHECK(s.arrivalModalMessage() != kDefenderNotice);
 
-    // kSurrenderDestroy (the attacker was wiped out outright, not routed/retreated)
-    // must NOT trigger this notice -- only kRout/kRetreat count as "given up
-    // their ground" (mutation tooth: a bare `!= kNone` gate would wrongly fire here).
     AttackResult attackerDestroyed = attackerRetreat;
     attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     s.presentAttackResult(h.ctx, attackerDestroyed);
     REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() != kRetreatNotice);
+    CHECK(s.arrivalModalMessage() != kWithdrewNotice);
+    CHECK(s.arrivalModalMessage() != kDefenderNotice);
 }
 
 namespace {
@@ -1834,22 +1835,6 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     s.presentAttackResult(h.ctx, melee);
     REQUIRE(s.turnModalOpen());
     CHECK(s.arrivalModalMessage() == kSurrenderText);
-
-    // The ATTACKER's own trapped destroy (kRangedMutual's second morale
-    // check, which reuses this same resolveRetreatOrDestroy path per
-    // AttackResult::attackerOutcomeKind's own citation) shows the same
-    // notice family, keyed off attackerTrappedDestroyed instead of
-    // defenderTrappedDestroyed.
-    AttackResult attackerDestroyed;
-    attackerDestroyed.ok = true;
-    attackerDestroyed.attackerCasualties = 40;
-    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    attackerDestroyed.attackerTrappedDestroyed = true;
-    attackerDestroyed.attackerHexIdAtStart = 1010;
-    attackerDestroyed.defenderHexIdAtStart = 2020;  // not adjacent
-    s.presentAttackResult(h.ctx, attackerDestroyed);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kDesertedText);
 }
 
 TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinary retreat/rout, a "

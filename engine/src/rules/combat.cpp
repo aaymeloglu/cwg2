@@ -2166,40 +2166,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         }
     }
 
-    // Attacker-side rout/retreat -- Stage 7 Task 9 FIX ROUND, `0048e740`'s
-    // own second morale-check loop (AttackResult::attackerOutcomeKind's own
-    // citation has the full RE trail). Unique to kRangedMutual; gated on the
-    // PRIMARY DEFENDER's own weapon Range>1 AND its own outcome having
-    // resolved to kNone (still standing) -- read directly off
-    // `result.defenderOutcomeKind`, already fully resolved by the per-
-    // defender loop above regardless of whether a return-fire round ran (the
-    // original's own gate is on the DEFENDER's final state, not on return
-    // fire having landed). Skipped when the attacker is already destroyed
-    // (attackerOutcomeKind!=kNone -- a dead unit can't also rout).
-    // `attackFromHex` for the attacker's own findRetreatHex is the
-    // defender's hex (defenderHexIdAtStart -- the defender never moved, per
-    // this same gate's own "still standing" requirement) -- flee away from
-    // the enemy just fought, the SAME "away from the opponent" semantics the
-    // defender loop's own attackerHexAtStart argument already uses.
+    // Attacker-side rout/retreat: 0048e740's attacker slot (48f42f..48f4bd), only for
+    // kRangedMutual, gated on the PRIMARY defender's weapon Range > 1 and its outcome
+    // kNone (still standing), skipped when the attacker is already destroyed. The
+    // attacker never goes through 00498be0: relocateBrokenAttacker collapses a rout
+    // and runs 00498990, which keeps a lone attacker on its own hex and never removes
+    // it (re/notes/combat.md Stage 15 T1 Q6, Q8). The melee attacker sites (48b3e2,
+    // 48bfcd, 48cd6d, 48d986) have no port pass.
     if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
         primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone) {
         const int defenderRangeCol = weaponIntCol(state.units[size_t(primaryDefenderIdx)], weapons, "Range", 0);
         if (defenderRangeCol > 1) {
-            // No `outcome != kStandFast` guard needed here (the pre-fold code
-            // had one): resolveMoraleOutcome's own resolveRetreatOrDestroy
-            // call no-ops on kStandFast, so calling unconditionally is
-            // behaviorally identical -- matching the defender-side loop
-            // above, which already calls it unconditionally.
-            const MoraleOutcomeResult morale = resolveMoraleOutcome(
-                state, attackerIdx, primaryDefenderIdx, result.defenderHexIdAtStart, unitTypes,
-                weapons, terrFx, transFx, tileInfo, map, result.dispatch == CombatDispatch::kRearAttack);
+            const MoraleOutcome outcome =
+                moraleCheck(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
+                            map, result.dispatch == CombatDispatch::kRearAttack);
+            const MoraleOutcomeResult morale = relocateBrokenAttacker(
+                state, attackerIdx, outcome, result.defenderHexIdAtStart, unitTypes, map, tileInfo, terrFx, transFx);
             result.attackerOutcomeKind = morale.kind;
             result.attackerRetreatHexId = morale.retreatHexId;
-            // AttackResult::attackerTrappedDestroyed's own citation: this
-            // path (unlike the return-fire round's own men<=0 short-circuit
-            // above) always runs through resolveRetreatOrDestroy, so a
-            // kSurrenderDestroy outcome here is always the trapped branch.
-            result.attackerTrappedDestroyed = morale.retreat.destroyed;
         }
     }
 

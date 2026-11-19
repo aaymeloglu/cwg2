@@ -80,7 +80,7 @@ int retreatFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
     return 0;
 }
 
-// One top-level findRetreatHex call's results, keyed by (origin, away, budget).
+// One top-level search's results (one 0048ab80 call), keyed by (origin, away, budget).
 using RetreatSearchMemo = std::unordered_map<std::int64_t, std::optional<int>>;
 
 std::optional<int> searchMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
@@ -128,7 +128,7 @@ std::optional<int> expandMode0(const BattleState& state, int unitIdx, int origin
 // two-unit stack) inside an exit-less blob of lone friends (a lone origin ends
 // through the own-hex loop). A frame's result is a pure function of (origin,
 // away, budget) for one board, unit and excluded hex, so the port caches it for
-// the duration of one findRetreatHex call. The memo is per call and exact: it
+// the duration of one top-level search. The memo is per call and exact: it
 // returns what the uncached recursion would, with no cut-off, visited set or
 // pruning, only fewer repeats of an identical frame.
 std::optional<int> searchMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
@@ -139,6 +139,14 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
     const std::optional<int> result = expandMode0(state, unitIdx, originHex, awayHex, excludedHex, budget, t, memo);
     memo.emplace(key, result);
     return result;
+}
+
+// 0048ab80(unit, origin, away, 0): pushes budget 10 into 0048a490 mode 0, with a
+// fresh memo. `excludedHex` is g_ComboAttackerHex.
+std::optional<int> topLevelSearch(const BattleState& state, int unitIdx, int originHex, int awayHex,
+                                  int excludedHex, const RetreatTables& t) {
+    RetreatSearchMemo memo;
+    return searchMode0(state, unitIdx, originHex, awayHex, excludedHex, kRetreatSearchBudget, t, memo);
 }
 
 // Every wrapper's rout store (Q6): formation <- 0, then (the two history calls,
@@ -178,10 +186,8 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                   const TransFxTable& transFx) {
     // 00498be0 498c5c..498c87: 0048ab80(unit, g_ComboDefenderHex, g_ComboAttackerHex, 0).
-    const RetreatTables t{unitTypes, map, tileInfo, terrFx, transFx};
-    RetreatSearchMemo memo;
-    return searchMode0(state, unitIdx, state.units[size_t(unitIdx)].hexId, awayFromHex, awayFromHex,
-                       kRetreatSearchBudget, t, memo);
+    return topLevelSearch(state, unitIdx, state.units[size_t(unitIdx)].hexId, awayFromHex, awayFromHex,
+                          RetreatTables{unitTypes, map, tileInfo, terrFx, transFx});
 }
 
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
@@ -222,14 +228,11 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
                                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState) {
-    const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, unitTypes);
-    const MoraleOutcome outcome = rout == MoraleOutcome::kStandFast
-                                      ? retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx,
-                                                    transFx, tileInfo, map, coverRearState)
-                                      : rout;
+    const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
+                                              tileInfo, map, coverRearState);
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
-    // 48c121/48dabc have no port pass) and the 0048e740 attacker's 48f450: collapse
-    // before the search, on the found and the trapped branch alike (Q6). In the
+    // 48c121/48dabc have no port pass): collapse before the search, on the found
+    // and the trapped branch alike (Q6). In the
     // port this also precedes return fire and the second-exchange decrement of the
     // same defender loop (the original fires first): accepted, WATCH S15-B3.
     if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(unitIdx)]);
@@ -245,6 +248,81 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
         // (av.md: action 3 Rout vs action 2 Retreat).
         out.kind = outcome == MoraleOutcome::kRout ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
         out.retreatHexId = retreat.destinationHexId;
+    }
+    return out;
+}
+
+MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
+                          const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState) {
+    const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, unitTypes);
+    if (rout != MoraleOutcome::kStandFast) return rout;
+    return retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                        coverRearState);
+}
+
+AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attackerIdx, int defenderHex,
+                                            const SpreadTable& unitTypes, const ScenarioMap& map,
+                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                            const TransFxTable& transFx) {
+    const RetreatTables t{unitTypes, map, tileInfo, terrFx, transFx};
+    // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
+    const int attackerHex = state.units[size_t(attackerIdx)].hexId;
+    const auto [col, row] = hexColRow(attackerHex);
+    AttackerRelocation out;
+    if (admits(state, attackerIdx, col, row, t)) {  // 4989d9
+        out.hexId = attackerHex;
+        return out;
+    }
+    for (const auto& [nc, nr] : hexNeighbors(col, row)) {  // 4989eb..498a55, d = 0..5
+        // 004747e0 gives -1 off the original map; that -1 decodes to (0, -1) (00475530)
+        // and fails 004dca30's 00475620 test, so skipping it here is exact.
+        if (!originalHexOnMap(map, nc, nr)) continue;
+        const int hex = hexIdOf(nc, nr);
+        if (!directionToward(defenderHex, hex)) continue;  // 004748a0(g_ComboDefenderHex, hex)
+        if (admits(state, attackerIdx, nc, nr, t)) {
+            out.hexId = hex;
+            return out;
+        }
+    }
+    // 498a5c..498a9a: 0048ab80(attacker, g_ComboAttackerHex, g_ComboDefenderHex, 0), so
+    // the origin is also the excluded hex and a loop back to it is skipped. The
+    // original does not check the result. Port bound (WATCH S15-B1): on -1 it reaches
+    // the CanStackUnitHere assert (combatrl.c 0xc35, 498af8) with an undetermined
+    // aftermath; the port keeps the attacker on its hex.
+    const std::optional<int> found = topLevelSearch(state, attackerIdx, attackerHex, defenderHex, attackerHex, t);
+    out.searched = true;
+    out.searchFailed = !found;
+    out.hexId = found.value_or(attackerHex);
+    return out;
+}
+
+MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, MoraleOutcome outcome,
+                                           int defenderHex, const SpreadTable& unitTypes, const ScenarioMap& map,
+                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                           const TransFxTable& transFx) {
+    MoraleOutcomeResult out;
+    if (outcome == MoraleOutcome::kStandFast) return out;  // 48f434: slot outcome 0
+    BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(attacker);  // 48f450, 48f46c
+    const AttackerRelocation where =
+        chooseAttackerRelocation(state, attackerIdx, defenderHex, unitTypes, map, tileInfo, terrFx, transFx);
+    if (where.searched) attacker.outcomeCode = kOutcomeRouted;  // 498a70 (+0xac), 498a7b (slot); no formation write
+    // Facing history cleared as for a defender's retreat (00498be0 reading, D);
+    // 00498990 itself does not write it and 00497550 was not walked.
+    attacker.attackedFromDir = {};
+    state.moveUnit(attackerIdx, where.hexId);  // 00497550; a no-op on its own hex
+    out.kind = outcome == MoraleOutcome::kRout || where.searched ? CombatOutcomeKind::kRout
+                                                                 : CombatOutcomeKind::kRetreat;
+    out.retreatHexId = where.hexId;
+    out.retreat.retreated = true;
+    out.retreat.destinationHexId = where.hexId;
+    if (out.kind == CombatOutcomeKind::kRetreat) {
+        // 498b21: slot outcome still 1. The string-29 NOTICE (498b40..498b53) is the
+        // shell's, keyed on this kind; 00475180's result is unused. 498b6a..498b9e:
+        // supply >= 2 loses 2, else drops to 0. 00403650(attacker, hex, 2) and the
+        // 00494750(attacker, removed, 1, 0, 1) pool update are not ported (WATCH S15-B4).
+        attacker.supply = attacker.supply >= 2 ? attacker.supply - 2 : 0;
     }
     return out;
 }

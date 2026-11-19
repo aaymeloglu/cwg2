@@ -797,13 +797,9 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
 
     input.attackerOutcome.kind = result.attackerOutcomeKind;
     input.attackerOutcome.ownHexTerrain = terrainAt(model_.set.map, result.attackerHexIdAtStart);
-    // Stage 7 Task 9 FIX ROUND: attackerOutcome.kind CAN be kRetreat now
-    // (0048e740's own attacker-side rout/retreat mechanic, AttackResult::
-    // attackerOutcomeKind's own citation) -- mirror the defender's own
-    // retreatHexTerrain wiring below rather than leaving this at its
-    // default, which would silently source the Retreat clip's terrain from
-    // the WRONG hex (the attacker's own start hex) instead of where it
-    // actually fled to.
+    // A kRetreat attacker (0048e740's attacker slot, AttackResult::
+    // attackerOutcomeKind) takes the Retreat clip's terrain from the hex
+    // 00498990 left it on, as the defender does from its retreat hex below.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
 
@@ -901,21 +897,13 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // report) both need a defender, so nothing is queued.
     if (zeroDefenderShot(result)) return;
 
-    // Retreat-notice modal BEFORE the result modal (gameplay.md §2's own
-    // pinned sequence). Stage 7 Task 10 [RE] fix: also fires for an
-    // ATTACKER rout/retreat (0048e740's own second morale-check loop, the
-    // kRangedMutual-only mechanic combat.cpp's own attackerOutcomeKind
-    // citation covers) -- combat.md's retreat-notice pin (state 1 of the
-    // shared morale-check state machine) shows this SAME hardcoded string
-    // (`FUN_00483e50`, one literal, no attacker-worded variant exists
-    // anywhere in the string table) from EVERY caller of that machinery,
-    // including the attacker-side check unique to 0048e740 -- so the
-    // original genuinely says "the defender's men" even when the ATTACKER
-    // is the one who broke. Bug-for-bug faithful: not a new string, the
-    // SAME one, now also gated on the attacker outcome.
-    if (result.defenderRetreated || result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
-        result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
-        modalQueue_.push_back("Sir, the defender's men have given up their ground.");
+    // Retreat notices BEFORE the result modal (gameplay.md §2), in the original's
+    // order: a defender's retreat (00498be0, string 28), then the 0048e740
+    // attacker's withdrawal (00498990 498b21..498b53, string 29, only when its
+    // slot outcome is still 1 = kind kRetreat). An attacker rout shows neither
+    // (00498990 skips the notice; 00497760 is unported).
+    if (result.defenderRetreated) modalQueue_.push_back("Sir, the defender's men have given up their ground.");
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);
 
     // Trapped-destroy notice (owner report: a surrounded unit forced to
     // retreat/rout just vanished off the board with no message at all).
@@ -945,7 +933,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // ROUND)" citation; only outright rejections are silenced for the AI).
     //
     // NARROWED (review round, spec-review catch): gated on
-    // `defenderTrappedDestroyed`/`attackerTrappedDestroyed`, NOT on the
+    // `defenderTrappedDestroyed` (00498990 never traps the attacker), NOT on the
     // coarser `kSurrenderDestroy` outcome kind. That kind ALSO covers the
     // port's OTHER destroy site -- casualties alone zeroing a unit's men,
     // `applyCasualtySeverity`'s own `evictUnit` call, which goes through
@@ -970,7 +958,6 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
             "That unit's men could not take any more. They have all deserted.";
         const std::string& destroyText = adjacentAttack ? kSurrenderText : kDesertedText;
         if (result.defenderTrappedDestroyed) modalQueue_.push_back(destroyText);
-        if (result.attackerTrappedDestroyed) modalQueue_.push_back(destroyText);
     }
 
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
