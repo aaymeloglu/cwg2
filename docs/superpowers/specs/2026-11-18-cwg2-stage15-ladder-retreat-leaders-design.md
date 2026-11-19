@@ -483,3 +483,79 @@ lane section above, the amendment governs.
 | T8 | Lane C, data: BRANCH/RANK loaders, `.LDR` fields 3, 10, 14, per-org pool state, save format, real leader health |
 | T9 | Lane C, chain (#27): neutral move to `leader_replacement.cpp`, six tiers, apply step, mint |
 | T10 | Close-out: notes, ledger audit and re-measure, new issues (`00497760`, melee attacker rout, second-exchange rout, tier or rung gaps if any), #11 and #42 updates, whole-stage spec and quality audits, PR |
+
+## Plan-drafting amendments (2026-11-18)
+
+Drafting the plan against the code and the T1 pins sharpened or corrected the
+items below. Where they conflict with earlier text, these govern. The plan is
+in three parts under `docs/superpowers/plans/2026-11-18-stage15-part-{a,b,c}-*.md`;
+part A ends with the coordinator's binding rulings.
+
+### Lane A
+
+- **`canAttackHex` cannot delegate to the full ladder** (Lane A design item 4
+  is corrected): it has no terrain tables or night input. It stays a
+  terrain-free subset of the ladder; `resolveAttack` runs the one full ladder.
+  Ledger WATCH S15-A2.
+- **`00464e50` applies to every ranged target.** This supersedes Andy's
+  Stage 14 ruling that limited it to indirect empty-hex targets; that ruling
+  was scoped to Stage 14, and closing #39 is the Stage 15 choice.
+- **AI Charge.** By the bytes (T1 Q1, Charge rung), a refused or auto-declined
+  AI Charge refuses the attack. The Stage 11 port fell through to an ordinary
+  attack. Stage 15 follows the bytes; this changes Stage 11 behaviour.
+- **Flank-probe precondition — APPROXIMATION.** The original runs the flank
+  probe only when the strict-stacking path search failed and the relaxed
+  retry succeeded (`00491260`, rung 9, `local_4 == 1`). The port has no
+  strict-stacking path search and picks its own approach (a Stage 13
+  deviation), so it runs the probe when the chosen approach path enters a hex
+  held by the attacker's side. This gates the WARNING modal and the AI's
+  declines. It is labelled APPROXIMATION in code and carried as ledger WATCH
+  S15-A1.
+- **Refusal texts.** The original strings 40, 41, 42 and 187 replace the
+  port's short texts for the ladder codes.
+- **Existing fixtures.** Most test units have zero stats, which the new
+  worthiness and difficulty rungs refuse. T4 and T5 migrate fixtures through
+  one shared helper that raises only the attacker's stats.
+
+### Lane B
+
+- **Trapped branch outcome code.** A trapped router ends with outcome code 5
+  (`498e1f`), not 2; the collapse still happens first. This corrects the
+  Lane B test bullet "outcome code is 2 … on both the found and the trapped
+  branch".
+- **Collapse sites wired.** Four of the six defender sites; `48c121` and
+  `48dabc` belong to the second melee exchange, which the port does not run.
+  Of the five attacker sites only `48f450` (ranged wrapper) is wired; the
+  other four wait on the melee-attacker-rout issue.
+- **Withdrawing attacker.** When the attacker's slot outcome is still
+  "retreat" after relocation, the original shows string 29 and deducts 2
+  supply (floor 0), bytes-pinned at `498b21..498bb1`. Ported in T7.
+- **On-map test.** `004dca30` first applies the original on-map test
+  `00475620`; every probe and fallback root applies `originalHexOnMap`.
+- **Half-start forced rout** (`orders.cpp` rout sweep, away hex == own hex):
+  the search gets `d = 0`. Its original counterpart is in the deferred
+  `00497760` family, so this is a port bound tied to that issue, not a pin.
+- **File move.** The retreat family moves to `rules/retreat.cpp`
+  (behaviour-neutral first commit of T6).
+
+### Lane C
+
+- **`.ORG` field 18 and `.UDT` field 22** are also needed by the chain and
+  are added in the data task.
+- **The mid-resolution leader-casualty prompt** (`0x67`, and the 41–60
+  Yes/No) is not ported: the port presents leader casualties after the
+  attack, so both seats take the AI's Yes. New issue at close-out.
+- **Saves stay version 1.** A save without per-org sections has them seeded
+  from the scenario on restore. The data task also fixes a latent Stage 11
+  bug: a save taken after a mint could not be restored
+  (`battle_restore.cpp:19` required the leader count to equal the scenario's).
+- **Mint presentation.** The portrait draw is consumed and discarded; no
+  generated name, no HUD change.
+
+### Task structure
+
+T8 is three commits (T8a loaders, T8b fields and save format with no
+behaviour change, T8c health and side from `.LDR`); T9 is three (T9a neutral
+move, T9b the chain and mint, T9c removal of the old pool fields). T5 is one
+commit because the rules and the shell's Charge flow cannot be split while
+staying buildable.

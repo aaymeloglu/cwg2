@@ -2850,6 +2850,12 @@ difference as a plan deviation.
   T6 keeps a single "`004dca30` order" test; if T5 already added one in
   `attack_ladder_test.cpp`, T6 moves it to `retreat_search_test.cpp` rather
   than duplicating it.
+- **Decision 7 (flank-probe precondition).** The stand-in for the original's
+  `local_4 == 1` (strict-stacking path failed, relaxed retry succeeded) is an
+  APPROXIMATION and must be labelled so in the code comment and in WATCH
+  S15-A1. T5's implementer first checks whether the port's path search can
+  be run with strict stacking to compute the original condition directly; if
+  it can at small cost, do that instead and report it as a plan deviation.
 - **C6.** `canAttackHex` stays a terrain-free subset (WATCH S15-A2).
 - **C7.** Night comes from `TurnController::isNight`, never
   `BattleModel::night`.
