@@ -90,9 +90,14 @@ inline constexpr int kGateReadyStat = 90;
 // fixture attacker that is not about worthiness.
 inline void passWorthiness(BattleUnit& attacker) { attacker.stat9 = kGateReadyStat; }
 // 004651c0 (melee rung 4, Beginner): stat7, stat8 and stat9 must each exceed 24. Raises
-// stat7 and stat8 only (pair with passWorthiness for stat9). They also feed
-// organizationStrength and firepower, so use it only where rung 4 refuses the fixture.
-inline void passDifficultyGate(BattleUnit& attacker) { attacker.stat7 = attacker.stat8 = kGateReadyStat; }
+// stat7 and stat8 to 25, the smallest passing value (pair with passWorthiness for stat9):
+// both also feed organizationStrength and firepower, so the fixture moves as little as
+// the rung allows. Use it only where rung 4 refuses the fixture.
+inline constexpr int kDifficultyGateStat = 25;
+inline void passDifficultyGate(BattleUnit& attacker) {
+    attacker.stat7 = std::max(attacker.stat7, kDifficultyGateStat);
+    attacker.stat8 = std::max(attacker.stat8, kDifficultyGateStat);
+}
 
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
 // "Power" is this port's own reading of the raw g_WeaponTable +0x5c column

@@ -839,10 +839,9 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
 
     if (!result.ok) {
-        // gameplay.md §2: the rejection modal (attackRefusalModalText). A
-        // port-only gate also set the hint strip (presentRefusalCue);
-        // 00490330's message arms call 004b55a0: a dialog only, no sound, no
-        // message-bar write.
+        // gameplay.md §2: the rejection modal (attackRefusalModalText). No
+        // refusal writes the hint strip (presentRefusalCue): 00490330's message
+        // arms call 004b55a0, a dialog only, no sound, no message-bar write.
         // No clip queue for a rejected attack (av.md: clips only ever queue
         // inside an ACTIVE attack resolution, g_AttackInProgress's own gate
         // -- an illegal/rejected attack never reaches the do_the_combat
@@ -866,7 +865,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // covers it (ai_turn_driver.h's own citation) -- so this one modal
         // stays a complete no-op for the AI, not merely deferred.
         // Stage 15 T3: the modal half of the ONE 00490330 table (rules/presentation.h);
-        // the hint/sound half already ran in BattleScreenInput::presentRefusalCue.
+        // the sound half already ran in BattleScreenInput::presentRefusalCue.
         if (!aiControlsCurrentSide()) {
             if (const auto text = attackRefusalModalText(result.refusal, result.reason)) {
                 modalQueue_.push_back(*text);
@@ -1221,7 +1220,8 @@ void BattleScreen::closeModal() {
         case ModalKind::kStackChoice:
         case ModalKind::kRally:
         case ModalKind::kCharge:
-        case ModalKind::kIndirectFire: confirmModal_.reset(); break;
+        case ModalKind::kIndirectFire:
+        case ModalKind::kFlankWarning: confirmModal_.reset(); break;
         case ModalKind::kNone: break;
     }
     openModal_ = ModalKind::kNone;
@@ -1240,6 +1240,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kRally:
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
+        case ModalKind::kFlankWarning:
             if (confirmModal_) confirmModal_->render(ctx, fb);
             break;
         case ModalKind::kNone:
@@ -1484,17 +1485,30 @@ AttackResult BattleScreen::devIssueAttack(AppContext& ctx, int toCol, int toRow)
 }
 
 void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<AttackResult>& result) {
-    if (input_.pendingIndirectFire()) {
+    if (input_.pendingFlankConfirm()) {
+        openFlankWarningModal();
+    } else if (input_.pendingIndirectFire()) {
         openIndirectFireModal();
     } else if (input_.pendingStackChoiceAttack()) {
         openStackChoiceModal();
     } else if (input_.pendingChargeAttack()) {
         openChargeModal();
-    } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
-        if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
     } else if (result) {
         presentAttackResult(ctx, *result);
     }
+}
+
+void BattleScreen::openFlankWarningModal() {
+    if (!input_.pendingFlankConfirm()) return;
+    openConfirmModal(ModalKind::kFlankWarning, std::make_unique<ConfirmModal>(kFlankWarningText));
+}
+
+void BattleScreen::onFlankWarningModalDismissed(AppContext& ctx) {
+    const bool yes = confirmModal_->confirmed();
+    closeModal();
+    const AttackResult r = input_.resolvePendingFlankConfirm(yes);
+    if (!yes) return;  // code -1: No_sir already played (presentRefusalCue); no modal
+    dispatchAttackOutcome(ctx, r);
 }
 
 void BattleScreen::openIndirectFireModal() {
@@ -1515,18 +1529,17 @@ void BattleScreen::onChargeModalDismissed(AppContext& ctx) {
     const bool yes = confirmModal_->confirmed();
     closeModal();
     if (!yes) {
-        // orders.md's own "on modal No, nothing" reading (Rally's own
-        // precedent) -- clears pendingChargeAttack_ with NO state change and
-        // NO presentation.
+        // 00464a70 returns 5 on a declined confirm: No_sir (presentRefusalCue), no
+        // state change, no modal (orders.md "Correction to §1b").
         input_.resolvePendingChargeAttack(false);
         return;
     }
     // Revalidate the accepted ordinary plan, unit snapshots and Charge
     // terms before executing its exact approach. Stale consent rejects
-    // without movement or RNG. Success and rejection use the existing
-    // presentation owner; finalizeAttack owns the committed CHARGE log.
+    // without movement or RNG. A flank WARNING may follow (0x70 is asked at
+    // rung 6, 0x65 after the ladder); finalizeAttack owns the CHARGE log.
     const AttackResult r = input_.resolvePendingChargeAttack(true);
-    presentAttackResult(ctx, r);
+    dispatchAttackOutcome(ctx, r);
 }
 
 void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
@@ -1844,6 +1857,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onIndirectFireModalDismissed(ctx);
             return;
+        case ModalKind::kFlankWarning:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onFlankWarningModalDismissed(ctx);
+            return;
         case ModalKind::kResupply:
         case ModalKind::kNone:
             break;  // kResupply: handled below, after the menu bar; kNone: nothing open
@@ -2059,12 +2076,9 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             // openStackChoiceModal() (below) owns opening the right modal;
             // this click is done either way, no presentAttackResult (the
             // "result" it got back is a synthetic ok=false placeholder, not
-            // a real rejection). Stage 11 Task 5: a Charge needing confirm
-            // stashes the SAME way (pendingChargeAttack()); a REFUSED Charge
-            // plan is a THIRD synthetic-result case -- presented as a notice
-            // (consumeChargeRefusalNotice's own citation on why it can't
-            // travel inside the AttackResult presentAttackResult would
-            // otherwise show as a modal).
+            // a real rejection). A Charge needing confirm and a flank WARNING
+            // stash the same way (pendingChargeAttack(), pendingFlankConfirm());
+            // a refused Charge is an ordinary rejection carrying its code.
             dispatchAttackOutcome(ctx, atk);
         }
         return;

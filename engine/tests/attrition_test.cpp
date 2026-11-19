@@ -614,6 +614,7 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
         // O-Defend/H-Defend independently per stat), kept for clarity only.
 
         FixedRng always(0);
+        passWorthiness(st.units[0]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
         REQUIRE(r.ok);
@@ -675,8 +676,11 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
         st.units[1].stat7 = defenderCluster;
         st.units[1].stat10 = defenderCluster;
         st.units[1].stat11 = defenderCluster;
+        passWorthiness(st.units[0]);
+        passDifficultyGate(st.units[0]);
         FixedRng rng2(0);
-        resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng2, nullptr);
+        REQUIRE(resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng2, nullptr)
+                    .ok);
         return defenderCluster - st.units[1].stat7;
     };
     const int lossStood = totalLoss(99);

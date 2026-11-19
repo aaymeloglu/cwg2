@@ -214,6 +214,8 @@ AttackResult attackDeployedHq(bool surrounded, BattleState& st) {
     st.units[0].supply = 8;
     st.units[1].supply = 8;
     FixedRng rng(32767);  // never wins a leader-death roll
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     return resolveAttack(st, 0, /*targetHex=*/202, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
 }
 }  // namespace

@@ -4,28 +4,13 @@
 #include <cstdlib>
 
 #include "gamedata/roster.h"
-#include "rules/combat.h"  // weaponIntCol / unitClassOf -- prepareAttackFormation's gate reads; refreshUnitMorale
+#include "rules/combat.h"  // weaponIntCol / unitClassOf -- prepareAttackFormation's gate reads; refreshUnitMorale;
+                           // effectiveStrength
+#include "rules/presentation.h"  // kPortGateFallbackText
 
 namespace cwg2 {
 
 namespace {
-
-// gamedata/roster.h's organizationStrength() -- the SAME formula
-// battle_hud.cpp's displayedStrength() calls, hoisted to gamedata/ (Stage 6
-// Task 8.5 quality-review fold-in) precisely so this rules/-layer call site
-// and that shell/-layer one share one canonical implementation instead of
-// two duplicated citation blocks; `cwg2_rules` already links `cwg2_gamedata`
-// PUBLIC, so no layering change was needed, just the hoist. This task's own
-// read of FUN_004bd870/004bda70 (`iVar3 = FUN_00475180(uVar7)`) is what
-// established the resupply-cost formula's multiplier IS this same call.
-// CURRENT men (roster +0xbc = .strength), NOT origMen: FUN_00475180
-// unconditionally reads .strength (types.h:144), so the resupply-cost path
-// reads current men in the original -- the IDENTICAL confirmed bug as
-// combat.cpp's six organization-strength sites (Stage 6 Task 15, combat.md
-// item 10). Matches battle_hud.cpp's displayedStrength() and combat.cpp.
-int effectiveStrength(const BattleUnit& u) {
-    return organizationStrength(u.stat7, u.stat8, u.men);
-}
 
 // FUN_00415960 (drlform.c-adjacent, this task's own decompile read): walks
 // the unit's own six hex neighbors (movement.h's own hexNeighbors, the SAME
@@ -383,7 +368,7 @@ AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, i
     // change formation here" wording.
     if (!cost.resolved || cost.total < 1 || cost.total > mp) {
         out.ok = false;
-        out.reason = "Sir, there is no chance of attacking that enemy at this range.";
+        out.reason = kPortGateFallbackText;
         return out;
     }
     out.cost = cost.total;
@@ -876,19 +861,14 @@ ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, in
         return plan;
     }
 
-    // Steps 4-6: the three "no charge needed" free-charge short-circuits.
-    // An empty target hex is folded in here (no opponent to fight) rather
-    // than computing 'an' first -- troopsInHex==0 would force the SAME
-    // free-charge outcome regardless of 'an', and this port's
-    // calcAttackNumber needs a live opponent UNIT for its own terrain/
-    // elevation reads, which an empty hex doesn't have -- an honest
-    // simplification (orders.h's own citation), not a behavior change.
+    // Steps 4-6: the three "no charge needed" free-charge short-circuits. An empty
+    // target hex (step 5) gives the same answer as troopsInHex == 0 whatever `an` is.
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
+    const int opponentIdx = occupants.empty() ? -1 : occupants[0];  // read only while !occupants.empty()
     bool freeCharge = occupants.empty();
     if (!freeCharge) {
-        const int opponentIdx = occupants[0];
-        const double an = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
-                                           tileInfo, map, /*indirectFire=*/false, /*rallyRollBonus=*/0, fromHexId);
+        const double an = calcAttackNumberAtHex(state, unitIdx, targetHexId, fromHexId, unitTypes, weapons, terrFx,
+                                                transFx, tileInfo, map);
         const int troopsInHex = sumTroopsInHex(state, targetHexId);
         if (an > threshold || troopsInHex == 0) {
             freeCharge = true;
@@ -902,7 +882,6 @@ ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, in
         // loop uses above, but against THIS gate's own threshold/opponent
         // (not attemptRally's class table) and the melee-direct
         // (indirectFire=false) calcAttackNumber convention.
-        const int opponentIdx = occupants[0];
         int rollsUsed = 0;
         for (int roll = 1; roll <= 5; ++roll) {
             const double an = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
@@ -944,20 +923,6 @@ ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, in
     // freeCharge: rollsUsed/cost/pool stay at their 0 default, needsConfirm
     // stays false -- Task 4's own resolveAttack issues this AS a charge
     // (HTHCF on) at once, no modal, no pool debit.
-
-    // Step 9' (combat_DrlCanWeAttack, 00491260:83, evaluated AFTER the gate
-    // above resolved to kNone): the two-supply rule applies to BOTH the
-    // free-charge and confirm paths alike -- overrides whatever the gate
-    // above produced. `kChargeSupplyMinimum` (combat.h, Stage 11 T4 quality
-    // round DRY fold) is the SAME constant `resolveAttack`'s own copy of
-    // this gate compares against -- a shared constant, not a shared
-    // predicate (the two gates have different shapes: this one applies
-    // unconditionally, `resolveAttack`'s own copy is additionally keyed on
-    // the attacker's weapon Range<=1).
-    if (unit.supply < kChargeSupplyMinimum) {
-        plan.refusal = ChargeRefusal::kNotEnoughSupply;
-        plan.needsConfirm = false;
-    }
     return plan;
 }
 

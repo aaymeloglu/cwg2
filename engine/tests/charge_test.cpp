@@ -415,53 +415,6 @@ TEST_CASE("planCharge: pool < cost refuses kInsufficientMorale, cost/pool filled
     CHECK(plan.pool == 10);
 }
 
-TEST_CASE("planCharge: supply < 2 refuses kNotEnoughSupply on an otherwise-clear confirm path -- "
-          "overrides the ladder's own kNone [RE combat_DrlCanWeAttack 00491260:83]") {
-    Fixture fx;
-    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/50, 0, 9001, 5, /*men=*/97, 97),
-                               makeUnit(2000, 0, /*hexId=*/0, 0, 9001, 5, 50, 50),
-                               makeUnit(3000, 1, /*hexId=*/1, 0, 9001, 5, 50, 50)},
-                              fx.unitTypes, fx.weapons);
-    set.roster.units[1].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
-    BattleState st = buildBattleState(set);
-    st.units[1].stat7 = 100;
-    st.units[1].stat8 = 50;
-    st.units[1].stat9 = 85;  // clears at roll 3, cost 58 -- everything else clear
-    st.units[1].supply = 1;  // ONE short
-    st.units[2].stat7 = 50;
-    st.units[2].stat8 = 50;
-    st.moralePool[0] = 1000;
-
-    const ChargePlan plan =
-        planCharge(st, 1, /*targetHexId=*/1, /*fromHexId=*/100, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
-                  fx.tileInfo, fx.map);
-    CHECK(plan.refusal == ChargeRefusal::kNotEnoughSupply);
-    CHECK_FALSE(plan.needsConfirm);
-}
-
-TEST_CASE("planCharge: supply < 2 ALSO refuses kNotEnoughSupply on the FREE-charge path (attack "
-          "number above threshold) -- string 44 applies to both [RE combat_DrlCanWeAttack "
-          "00491260:83]") {
-    Fixture fx;
-    ScenarioSet set = makeChargeSet(fx, /*chargerMen=*/50, /*defenderMen=*/50);
-    BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 50;
-    st.units[0].stat9 = 90;  // an(0) = 1.44 > 1.4 -- free charge
-    st.units[0].supply = 1;  // ONE short
-    st.units[1].stat7 = 50;
-    st.units[1].stat8 = 50;
-
-    const ChargePlan plan =
-        planCharge(st, 0, /*targetHexId=*/1, /*fromHexId=*/100, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
-                  fx.tileInfo, fx.map);
-    CHECK(plan.refusal == ChargeRefusal::kNotEnoughSupply);
-    CHECK_FALSE(plan.needsConfirm);
-    CHECK(plan.rollsUsed == 0);
-    CHECK(plan.cost == 0);
-}
-
 TEST_CASE("planCharge: threads fromHexId into calcAttackNumber's ownHexOverride, NOT unit.hexId -- "
           "a decoy elevation at the unit's own hex would flip this outcome to a free charge if the "
           "override were dropped [RE 00464a70:16,45]") {
@@ -587,6 +540,8 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
+        passWorthiness(st.units[1]);
+        passDifficultyGate(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
@@ -670,6 +625,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker a
     BattleState st = buildBattleState(set);
     st.units[1].supply = 1;  // one short of the charge's own supply-2 demand
     st.moralePool[0] = 1000;
+    passWorthiness(st.units[1]);
+    passDifficultyGate(st.units[1]);
     const BattleState before = st;
 
     FixedRng rng(32767);
@@ -680,6 +637,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker a
                                          fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
     REQUIRE_FALSE(r.ok);
     CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
+    CHECK(r.refusal == AttackRefusal::kChargeNoSupply);  // 00491260 rung 8 via ChargeIntent::kAccepted
     CHECK(st == before);
 }
 
@@ -696,6 +654,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at EXACTLY supp
     AttackOptions opts;
     opts.charge = true;
     opts.chargeRolls = 3;
+    passWorthiness(st.units[1]);
+    passDifficultyGate(st.units[1]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                          fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
     REQUIRE(r.ok);
@@ -713,6 +673,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) 
     BattleState st = buildBattleState(set);
     st.units[1].supply = 1;
     st.moralePool[0] = 1000;
+    passWorthiness(st.units[1]);
+    passDifficultyGate(st.units[1]);
     const BattleState before = st;
 
     FixedRng rng(32767);
@@ -723,6 +685,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) 
                                          fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
     REQUIRE_FALSE(r.ok);
     CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
+    CHECK(r.refusal == AttackRefusal::kChargeNoSupply);  // 00491260 rung 8 via ChargeIntent::kAccepted
     CHECK(st == before);
 }
 
@@ -807,6 +770,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"m
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
+        passWorthiness(st.units[1]);
+        passDifficultyGate(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
@@ -842,6 +807,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange whe
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
+        passWorthiness(st.units[1]);
+        passDifficultyGate(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
@@ -904,6 +871,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
+        passWorthiness(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
@@ -945,6 +913,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
+        passWorthiness(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);
@@ -993,6 +962,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
+        passWorthiness(st.units[1]);
+        passDifficultyGate(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
         REQUIRE(r.ok);

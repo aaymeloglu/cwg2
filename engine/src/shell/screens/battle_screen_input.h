@@ -307,25 +307,26 @@ public:
         int currentSideAtRequest = 0;
     };
     const std::optional<PendingChargeAttack>& pendingChargeAttack() const { return pendingChargeAttack_; }
-    // A refused Charge plan (kLosingHeart/kInsufficientMorale/
-    // kNotEnoughSupply) is presented as a NOTICE (ctx.screens->showNotice),
-    // not a modal -- mirroring handleManualRallyClick's own refusal
-    // presentation, NOT the ordinary out-of-range attack rejection's modal
-    // (presentAttackResult's own citation) -- so it can't travel inside the
-    // AttackResult a caller would otherwise hand straight to
-    // presentAttackResult. This is the "query before trusting an
-    // empty-looking result" idiom pendingStackChoiceAttack()/
-    // prepareRestModal's own nullopt already establish: a caller checks this
-    // BEFORE presentAttackResult, same three-way branch shape
-    // pendingStackChoiceAttack()/pendingChargeAttack() already need.
-    // Move-out-and-clear on read (like resolvePendingChargeAttack's own
-    // pending_.reset()) so a second, unrelated call never re-shows a stale
-    // notice.
-    std::optional<std::string> consumeChargeRefusalNotice() { return std::exchange(chargeRefusalNotice_, std::nullopt); }
-    // Yes rechecks ordinary feasibility, route equivalence and all Charge
-    // terms/snapshots. Stale consent rejects; a fresh command is required.
-    // No clears pending UI only, without gameplay changes or RNG draws.
+    // Yes rechecks ordinary feasibility, route equivalence and all Charge terms/snapshots,
+    // then proceeds (a flank WARNING may follow). Stale consent rejects. No is 00464a70's
+    // code 5: No_sir, no gameplay change.
     AttackResult resolvePendingChargeAttack(bool yes);
+
+    // 00491260 rung 9 (code -1) for a human attacker: the accepted plan and its order
+    // decisions, held while the WARNING modal 0x65 (string 10) is open.
+    struct PendingFlankConfirm {
+        AttackPlan plan;
+        StackTargetChoice choice = StackTargetChoice::kNone;
+        bool charge = false;
+        int chargeRolls = 0;
+        BattleUnit attackerAtRequest;
+        std::vector<std::pair<int, BattleUnit>> targetsAtRequest;
+        int currentSideAtRequest = 0;
+    };
+    const std::optional<PendingFlankConfirm>& pendingFlankConfirm() const { return pendingFlankConfirm_; }
+    // 00416c10 416d7a..416d9f: Yes clears the code to 0 and the attack proceeds (after a
+    // staleness check); No passes -1 to 00490330 (No_sir).
+    AttackResult resolvePendingFlankConfirm(bool yes);
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
     // (synthetic rejection) unless a unit of the CURRENT side is selected,
@@ -490,11 +491,11 @@ public:
     // centralization the original never had is this port's own answer to
     // the same problem.
     void rejectHint(const std::string& reason, const std::string& fallback);
-    // Stage 15 T3: an attack rejection's hint strip and sound, per the ONE 00490330
-    // table (rules/presentation.h attackRefusalFeedback). The modal half is
-    // BattleScreen::presentAttackResult, reading the same table. A complete no-op
-    // while the acting side is AI-controlled (Q12: an AI refusal shows and plays nothing).
-    void presentRefusalCue(const std::string& reason, AttackRefusal refusal);
+    // An attack rejection's sound, per the ONE 00490330 table (rules/presentation.h
+    // attackRefusalFeedback). It never writes the hint strip: the modal half,
+    // BattleScreen::presentAttackResult, shows the text (attackRefusalModalText). A
+    // complete no-op while the acting side is AI-controlled (Q12).
+    void presentRefusalCue(AttackRefusal refusal);
 
 private:
     BattleModel& model_;
@@ -539,8 +540,12 @@ private:
         AttackEligibilityOptions opts;
         opts.lineOfFire = lineOfFireForRules();
         opts.night = nightForRules();
-        return opts;
+        opts.difficulty = difficultyForRules();
+        return opts;  // charge stays kNone: shading and plain feasibility are not Charge consent
     }
+    // The builder's options carrying an order's Charge intent (kArmed / kNone): the
+    // attack order's own plan and every re-plan of it.
+    AttackEligibilityOptions eligibilityOptionsWithCharge(bool charge) const;
     // Stage 9 Task 11: the real turn-schedule day-phase boost (0/4/2 --
     // TurnController::dayPhaseBonus, this file's own setPaths citation),
     // reusing model_'s own set.info/state -- the SAME schedule-index
@@ -554,7 +559,7 @@ private:
     // Existing combat, VP, undo, voice and Charge-log owner; called once
     // after the complete plan and any exact approach movement commit.
     // `opts` carries the order's own choice/charge/chargeRolls/indirect; this
-    // fills difficulty, timeOfDayBonus and lineOfFire (S11-1 posture: no
+    // fills difficulty, timeOfDayBonus and eligibility (S11-1 posture: no
     // trailing-parameter tail).
     AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
 
@@ -582,6 +587,9 @@ private:
     // path directly. Caller has checked current Charge terms and supply;
     // no asynchronous boundary intervenes before commit.
     AttackResult executeAttackPlan(const AttackPlan&, StackTargetChoice, bool charge, int chargeRolls);
+    // Executes `plan` unless it carries the rung-9 flank warning: then a human gets the
+    // WARNING modal (pendingFlankConfirm_) and the AI's 00477660 answer 7 refuses, silently.
+    AttackResult proceedWithPlan(const AttackPlan& plan, StackTargetChoice choice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
     // issueAttackOrder's indirect route; the caller has validated `unitIdx`
     // (selected, in range, the acting side's).
@@ -599,7 +607,7 @@ private:
     // fold citation).
     std::array<bool, 2> chargeArmed_{};
     std::optional<PendingChargeAttack> pendingChargeAttack_;
-    std::optional<std::string> chargeRefusalNotice_;
+    std::optional<PendingFlankConfirm> pendingFlankConfirm_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;

@@ -130,10 +130,10 @@ TEST_CASE("[INV] --grind-unit runs N attacks against a synthetic fixture, printi
           "with monotonically non-increasing defender men") {
     Fixture fx;
     // Both sides healthy/well-supplied (kHealthy-shaped stats) and the
-    // defender's own men (50000) large enough that 5 melee hits from a
-    // 2000-man attacker never destroy or break it -- isolates the "prints
-    // one line per attack, men only ever goes down or holds" invariant from
-    // any early-stop path (that path gets its own dedicated test below).
+    // defender's own men (50000) large enough that a 2000-man attacker never
+    // destroys or breaks it -- isolates the "prints one line per attack it
+    // ran, men only ever goes down or holds" invariant from the defender-break
+    // stop (that path gets its own dedicated test below).
     BattleModel model = buildGrindModel(fx, {
                                                  {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/2000},   // attacker
                                                  {/*id=*/38, /*side=*/1, /*hex=*/1, /*men=*/50000},  // defender
@@ -145,21 +145,28 @@ TEST_CASE("[INV] --grind-unit runs N attacks against a synthetic fixture, printi
     REQUIRE(result.ok);
 
     const std::vector<std::string> grind = grindLinesOf(result);
-    REQUIRE(grind.size() == 5);
+    // 00491260 rung 5 (00464e50, Stage 15 T5): after the first exchange's return fire the
+    // 2000-man attacker's attack number falls to 1.14 (stat9 66) and it never reaches 4x the
+    // defender's strength, so the original refuses the second attack ("so beat up", code
+    // 2). The grind still prints one line per attack it ran, then the summary.
+    REQUIRE(grind.size() == 2);
 
     int prevMen = INT_MAX;
-    for (size_t i = 0; i < grind.size(); ++i) {
+    for (size_t i = 0; i < 1; ++i) {
         CHECK(grind[i].find("|i=" + std::to_string(i + 1) + "|") != std::string::npos);
         const std::string seg = defSegment(grind[i]);
         const int men = intAfter(seg, "men=");
         CHECK(men <= prevMen);  // [INV] casualties only ever remove men, never add
         prevMen = men;
+        CHECK(men < 50000);
         CHECK(seg.find("outcome=none") != std::string::npos);  // sanity: this fixture never breaks
     }
+    CHECK(grind[1].rfind("GRIND|i=2|REJECTED: ", 0) == 0);
+    CHECK(grind[1].find("(code 2)") != std::string::npos);  // the numeric AttackRefusal follows the text
     // MUTATION target: dropping the per-attack print (or printing fewer
-    // lines than attacks actually ran) fails the size()==5 REQUIRE above.
+    // lines than attacks actually ran) fails the size()==2 REQUIRE above.
     REQUIRE(result.lines.back().rfind("GRIND-SUMMARY|", 0) == 0);
-    CHECK(result.lines.back().find("ran=5/5") != std::string::npos);
+    CHECK(result.lines.back().find("ran=2/5") != std::string::npos);
 }
 
 TEST_CASE("[INV] --grind-unit stops early and prints a summary the moment the defender breaks") {

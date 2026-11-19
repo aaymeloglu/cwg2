@@ -1405,6 +1405,7 @@ TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-
     const int moraleBefore = m.state.units[1].stat9;
 
     FixedRng rng(0);
+    rules_test::passWorthiness(m.state.units[0]);
     const AttackResult r = resolveAttack(m.state, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons,
                                          terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);

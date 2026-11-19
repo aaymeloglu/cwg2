@@ -422,6 +422,7 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         REQUIRE(st.units[1].leaderIdx == 0);  // [INV] fixture wired: defender commanded by leaders[0]
         REQUIRE(st.units[1].leaderPoolIdx.size() == 2);  // [INV] fixture wired: org pool resolved
 
+        passWorthiness(st.units[0]);
         const BattleState before = st;
         FixedRng rng(1);  // rngTerm > 0 (firepower nonzero); roll(0,99)=1 lands the wound (pctWound is high)
         const AttackResult r = resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,

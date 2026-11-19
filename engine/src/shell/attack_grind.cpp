@@ -191,14 +191,18 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         // trajectory as evidence for a non-Beginner or non-day battle.
         AttackOptions grindOpts;  // fixed-condition tool: Beginner, day, Line of Fire off -- all explicit
         grindOpts.difficulty = 0;
-        grindOpts.night = false;
-        grindOpts.lineOfFire = false;
+        grindOpts.eligibility.difficulty = 0;
+        grindOpts.eligibility.night = false;
+        grindOpts.eligibility.lineOfFire = false;
+        grindOpts.eligibility.charge = ChargeIntent::kNone;
         const AttackResult result = resolveAttack(model.state, *attackerIdx, defUnit.hexId, unitTypes, weapons,
                                                   terrFx, transFx, tileInfo, model.set.map, rng, /*undo=*/nullptr,
                                                   grindOpts);
         ++ran;
         if (!result.ok) {
-            out.lines.push_back("GRIND|i=" + std::to_string(i) + "|REJECTED: " + result.reason);
+            // The numeric AttackRefusal code follows the text: codes 0xb, 0xc and -1 carry none.
+            out.lines.push_back("GRIND|i=" + std::to_string(i) + "|REJECTED: " + result.reason +
+                                " (code " + std::to_string(static_cast<int>(result.refusal)) + ")");
             stopReason = "attack rejected: " + result.reason;
             break;
         }

@@ -2,11 +2,10 @@
 
 #include <vector>
 
-#include "gamedata/roster.h"     // organizationStrength (00475180)
 #include "rules/combat.h"        // weaponIntCol, weaponIsIndirect, unitClassOf, withinWeaponReach, calcAttackNumberAtHex,
-                                 // sumTroopsInHex
+                                 // effectiveStrength, sumTroopsInHex, leaderInfluenceValue
 #include "rules/los.h"           // attackRangeMark -- Line of Fire code 0xc
-#include "rules/orders.h"        // unitCanChangeFormation, computeAttackFormationPreview
+#include "rules/orders.h"        // unitCanChangeFormation, computeAttackFormationPreview, planCharge
 #include "rules/presentation.h"  // attackRefusalFeedback
 
 namespace cwg2 {
@@ -72,9 +71,10 @@ OrderResult rangedLadder(const BattleState& state, int attackerIdx, int fromHexI
     return {true, ""};
 }
 
-// The melee ladder 00491260 (combat.md Q1). T3 ports only rung 1 (night, 4912b1);
-// T5 replaces the rest with the full pinned order. Until then the pre-Stage-15
-// order stands: supply (3), reach (1), reform preview (1), Attack MP (1).
+// The melee ladder 00491260 (raw 4912b1..4914b2, combat.md Q1, B): first failing rung
+// wins. `fromHexId` is the attack-from hex (DAT_004f9ed4 = path[n-2]: planAttack's
+// chosen approach, or the attacker's own hex for an adjacent target) and
+// `mpRemaining` the MP left there. Rung 9 (code -1) is planAttack's.
 OrderResult meleeLadder(const BattleState& state, int attackerIdx, int fromHexId, int mpRemaining, int targetHexId,
                         const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
                         const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
@@ -82,8 +82,12 @@ OrderResult meleeLadder(const BattleState& state, int attackerIdx, int fromHexId
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     const int range = weaponIntCol(attacker, weapons, "Range", 0);
     if (opts.night) return attackRefusal(AttackRefusal::kNight);  // 1: 4912b1
-    if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
+    // 2: no path (4912da..491379). Reach from the chosen attack-from hex; planAttack's
+    // approach search stands in for state_ComputeMovePath.
     if (!withinWeaponReach(fromHexId, targetHexId, range)) return attackRefusal(AttackRefusal::kNoPath);
+    // 3: 00491760 (4913e5..491407, Q2), code 1. The port keeps the Stage 13 complete
+    // move + Form + Attack budget for Range 0 and 1 (the original's Range 1 exit budgets
+    // only the target's Attack cost; orders.md "Stage 13 T4", a standing deviation).
     const AttackFormationPreview form = computeAttackFormationPreview(
         fromHexId, attacker.formation, mpRemaining, attacker.unitTypeIdx, attacker.weaponIdx, unitTypes, weapons, map,
         tileInfo, terrFx, transFx);
@@ -92,6 +96,31 @@ OrderResult meleeLadder(const BattleState& state, int attackerIdx, int fromHexId
                                                           attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
                                                           transFx, range);
     if (!mp.ok) return attackRefusal(AttackRefusal::kNoPath);
+    // 4: 004651c0 (491409..491420, Q3), code 2.
+    if (!meleeDifficultyGatePasses(opts.difficulty, attacker.stat7, attacker.stat8, attacker.stat9, attacker.stat10,
+                                   attacker.stat11,
+                                   leaderInfluenceValue(state, attacker, LeaderInfluenceSlot::kSeverityBias),
+                                   leaderInfluenceValue(state, attacker, LeaderInfluenceSlot::kBreakpoint)))
+        return attackRefusal(AttackRefusal::kNotWorthy);
+    // 5: 00464e50(unit, target, DAT_004f9ed4 = attack-from hex) (491429..491447), code 2.
+    if (!attackWorthy(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx))
+        return attackRefusal(AttackRefusal::kNotWorthy);
+    // 6: 00464a70 while a Charge is armed (491450..491477): a non-zero return is the code
+    // and clears the flag; 0 (paid or free) keeps it. planCharge is that gate.
+    bool chargeStillArmed = opts.charge == ChargeIntent::kAccepted;
+    if (opts.charge == ChargeIntent::kArmed) {
+        const ChargePlan charge = planCharge(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons, terrFx,
+                                             transFx, tileInfo, map);
+        if (charge.refusal == ChargeRefusal::kLosingHeart) return attackRefusal(AttackRefusal::kChargeLosingHeart);
+        if (charge.refusal == ChargeRefusal::kInsufficientMorale)  // string 36 is 00464a70's own modal
+            return {false, kChargeInsufficientMoraleText, AttackRefusal::kChargeRefused};
+        chargeStillArmed = true;
+    }
+    // 7: supply - 1 < 0 (491485..491494), code 3.
+    if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
+    // 8: supply - DAT_004f4924 - 1 < 0 (49149d..4914b2), code 6: rung 7 again for an ordinary
+    // attack, supply <= 1 for an armed Charge. The port's only copy of this rule.
+    if (attacker.supply - (chargeStillArmed ? 1 : 0) - 1 < 0) return attackRefusal(AttackRefusal::kChargeNoSupply);
     return {true, ""};
 }
 
@@ -126,9 +155,23 @@ bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, in
                             attacker.formation);
     const double attackNumber = calcAttackNumberAtHex(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons,
                                                       terrFx, transFx, tileInfo, map);
-    return worthinessPasses(attackNumber, threshold,
-                            organizationStrength(attacker.stat7, attacker.stat8, attacker.men),
-                            sumTroopsInHex(state, targetHexId));
+    return worthinessPasses(attackNumber, threshold, effectiveStrength(attacker), sumTroopsInHex(state, targetHexId));
+}
+
+bool meleeDifficultyGatePasses(int difficulty, int stat7, int stat8, int stat9, int stat10, int stat11, double u7,
+                               double u8) {
+    switch (difficulty) {
+        case 0:  // 4651e8..465234: cmp 0x18; jg, in order stat7, stat8, stat9
+            return stat7 > 24 && stat8 > 24 && stat9 > 24;
+        case 1:  // 465235..4652aa: then (160 - stat8 - stat9 - stat7) < u8 (0xa0; setl)
+            return stat7 > 24 && stat8 > 24 && stat9 > 24 && double(160 - stat8 - stat9 - stat7) < u8;
+        case 2: {  // 4652ab..465367: 4ea230 4.0, 4ea310 1/6, 4ea318 70.0, 4ea320 -1/3, 4ea328 24.0
+            const double t = ((u7 * 4.0 + stat10 + stat11) * (1.0 / 6.0) - 70.0) * (-1.0 / 3.0) + 24.0;
+            return stat7 > t && stat8 > t && stat9 > t && double(170 - stat7 - stat9 - stat8) < u8;  // 0xaa; setl
+        }
+        default:  // 4651df
+            return false;
+    }
 }
 
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
@@ -144,8 +187,8 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
         if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
         return {true, ""};
     }
-    if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
     if (!withinWeaponReach(attacker.hexId, targetHexId, range)) return attackRefusal(AttackRefusal::kNoPath);
+    if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
     return {true, ""};
 }
 
@@ -201,13 +244,6 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
     if (!gates.ok) return gates;
     return rangedLadder(state, attackerIdx, attacker.hexId, attacker.mp, aimedHexId, unitTypes, weapons, map,
                         tileInfo, terrFx, transFx, opts);
-}
-
-AttackEligibilityOptions eligibilityOptionsOf(const AttackOptions& opts) {
-    AttackEligibilityOptions eligibility;
-    eligibility.lineOfFire = opts.lineOfFire;
-    eligibility.night = opts.night;
-    return eligibility;
 }
 
 }  // namespace cwg2

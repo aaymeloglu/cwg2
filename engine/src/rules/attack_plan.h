@@ -22,13 +22,19 @@ struct AttackPlan {
     int attackCost = 0; // raw affordability; NOT port final MP debit
     int mpAfterAttackBudget = 0;
     int finalAttackMp = 0; // existing successful attack policy, always zero
+    // 00491260 rung 9 (code -1, combat.md Q1/Q4): no strict-stacking approach reaches
+    // the target, so the approach enters friendly-held ground, and no flank hex beside
+    // the attack-from hex admits the attacker. Not a refusal: the shell asks the
+    // WARNING modal 0x65 (Yes proceeds); the AI answers No.
+    bool flankWarning = false;
 };
 struct AttackPlanResult {
     OrderResult result;
     std::optional<AttackPlan> plan; // iff result.ok
 };
 // Read-only complete ordinary feasibility. Range <= 1 may approach; direct
-// attacks never move away to rescue an unaffordable current-hex attack.
+// attacks never move away to rescue an unaffordable current-hex attack. When no
+// approach is feasible, the cheapest reachable approach's own refusal is reported.
 AttackPlanResult planAttack(const BattleState&, int attackerIdx, int targetHexId,
     const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap&,
     const TileInfoTable&, const TerrFxTable&, const TransFxTable&, const AttackEligibilityOptions& opts);

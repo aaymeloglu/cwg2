@@ -756,6 +756,8 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
 
     set.roster = resolveTestRoster({confedA, enemyE, enemyG, enemyF}, {confedOrg, unionOrg});
     BattleModel m = buildFixtureModel(std::move(set));
+    rules_test::passWorthiness(m.state.units[0]);
+    rules_test::passDifficultyGate(m.state.units[0]);
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -1035,7 +1037,10 @@ BattleModel makeEligibilityModel(int weaponId, int formation, int mp, int enemyH
         reinterpret_cast<const uint8_t*>(kEligibilityWeaponText.data()), kEligibilityWeaponText.size(),
         "WEAPON.TXT");
     set.roster = resolveRoster({attacker, enemy}, {}, {confedOrg, unionOrg}, unitTypes, weapons);
-    return buildFixtureModel(std::move(set));
+    BattleModel m = buildFixtureModel(std::move(set));
+    rules_test::passWorthiness(m.state.units[0]);
+    rules_test::passDifficultyGate(m.state.units[0]);
+    return m;
 }
 }  // namespace
 
@@ -1155,7 +1160,10 @@ static ScenarioSet makeMoveAndAttackSet(int moveP) {
 TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy moves the unit "
           "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
     Harness h;
-    BattleScreen s(buildFixtureModel(makeMoveAndAttackSet(5)));
+    BattleModel m = buildFixtureModel(makeMoveAndAttackSet(5));
+    rules_test::passWorthiness(m.state.units[0]);
+    rules_test::passDifficultyGate(m.state.units[0]);
+    BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
@@ -1233,7 +1241,10 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     ScenarioSet set = makeMoveAndAttackSet(/*moveP=*/5);
     set.roster.units[1].hexId = 506;  // adjacent to A at 505
     Harness h;
-    BattleScreen s(buildFixtureModel(std::move(set)));
+    BattleModel m = buildFixtureModel(std::move(set));
+    rules_test::passWorthiness(m.state.units[0]);
+    rules_test::passDifficultyGate(m.state.units[0]);
+    BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
@@ -1264,11 +1275,11 @@ TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex at
     // Superseded framing: Task 12 originally found left-click fully inert
     // (movement hadn't landed); Task 8 wired movement but left enemy hexes
     // inert pending Task 10's own gesture. Task 10 Commit D wires the real
-    // attack attempt -- makeTestModel()'s own confed unit carries no raw
-    // supply field (defaults to 0, the ladder's supply rung), so this
-    // click is a REAL attack attempt rejected on supply -- the outcome (no
-    // move, no selection change) looks the same as the old "inert" framing,
-    // but for a different, now-real reason, with real rejection feedback.
+    // attack attempt -- the enemy at (10,10) is beyond any approach the
+    // unit's 5 MP reaches, so 00491260's rung 2 (no path, code 1) refuses it
+    // before the supply rung (the unit carries no raw supply field) -- the
+    // outcome (no move, no selection change) looks the same as the old
+    // "inert" framing, but for a real reason, with real rejection feedback.
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
@@ -1280,9 +1291,9 @@ TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex at
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
     CHECK(*s.model().selectedUnit == 0);       // selection unchanged
     CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
-    CHECK(s.hud().messageText() == hintBefore);  // code 3 is a message arm: modal only, strip untouched
+    CHECK(s.hud().messageText() == hintBefore);  // code 1 is a message arm: modal only, strip untouched
     CHECK(s.turnModalOpen());  // presentAttackResult's own rejection modal
-    CHECK(s.arrivalModalMessage() == kNoSupplyText);
+    CHECK(s.arrivalModalMessage() == kNoPathText);  // 00491260: rung 2 (no path) precedes rung 7 (supply)
 }
 
 TEST_CASE("Wave 8 Task R: a port-gate attack rejection (already fired) is a COMPLETE "
@@ -1297,9 +1308,9 @@ TEST_CASE("Wave 8 Task R: a port-gate attack rejection (already fired) is a COMP
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.aiControlled(0));
-    // The port-only "already fired" gate (kNone): for a human seat it writes the
-    // hint strip, plays No_sir AND opens the modal, so all three halves of the
-    // AI gate below are tested.
+    // The port-only "already fired" gate (kNone): for a human seat it plays
+    // No_sir AND opens the modal (no refusal writes the hint strip), so both
+    // halves of the AI gate below are tested, and the strip stays untouched.
     BattleScreenTestApi::modelForTest(s).state.units[0].fired = true;
 
     // devIssueAttack is the call ai_turn_driver.cpp's dispatchMoveOrAttack
@@ -1317,10 +1328,8 @@ TEST_CASE("Wave 8 Task R: a port-gate attack rejection (already fired) is a COMP
 
     // THE TOOTH (Q12: an AI-issued refusal shows and plays nothing).
     // turnModalOpen: guarded by presentAttackResult's aiControlsCurrentSide()
-    // gate. messageText and the No_sir count: this kPortGate refusal reaches
-    // rejectHint, so they are guarded by rejectHint's aiControlled gate (and by
-    // presentRefusalCue's own, which returns first). presentRefusalCue's gate
-    // alone is pinned by "Code 0xb during an AI half plays nothing".
+    // gate. The No_sir count: guarded by presentRefusalCue's own aiControlled
+    // gate (also pinned by "Code 0xb during an AI half plays nothing").
     CHECK_FALSE(s.turnModalOpen());
     CHECK(s.hud().messageText() == hintBefore);
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
@@ -1353,6 +1362,7 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     set.placement = buildPlacement(set.roster.units);
     BattleModel m(std::move(set));
     m.playerSide = 0;
+    rules_test::passWorthiness(m.state.units[0]);  // stat7 82 / stat8 85 already clear 004651c0
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
@@ -1385,6 +1395,7 @@ BattleModel makeAdjacentAttackModel() {
     set.placement = buildPlacement(set.roster.units);
     BattleModel m(std::move(set));
     m.playerSide = 0;
+    rules_test::passWorthiness(m.state.units[0]);  // stat7 82 / stat8 85 already clear 004651c0
     return m;
 }
 

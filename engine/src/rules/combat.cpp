@@ -1417,12 +1417,11 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
 // bug 8a) -- introduced here since gap 2 needed it first.
 int sumTroopsInHex(const BattleState& state, int hexId) {
     int total = 0;
-    for (int idx : state.unitsAt(hexId)) {
-        const BattleUnit& u = state.units[size_t(idx)];
-        total += organizationStrength(u.stat7, u.stat8, u.men);
-    }
+    for (int idx : state.unitsAt(hexId)) total += effectiveStrength(state.units[size_t(idx)]);
     return total;
 }
+
+int effectiveStrength(const BattleUnit& unit) { return organizationStrength(unit.stat7, unit.stat8, unit.men); }
 
 AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
                                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
@@ -1583,6 +1582,21 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
     if (attackNumber < routConstant && !wellSupported) return MoraleOutcome::kRout;
     if (wellSupported) return MoraleOutcome::kStandFast;
     return MoraleOutcome::kRetreat;
+}
+
+bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
+                      const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                      const TransFxTable& transFx) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const std::vector<int>& occupants = state.unitsAt(hexId);
+    if (occupants.size() >= 2) return false;  // 4dcaa5
+    if (occupants.size() == 1) {
+        if (occupants[0] == unitIdx) return true;  // 4dcae8..4dcaf4: before any terrain test
+        const BattleUnit& occupant = state.units[size_t(occupants[0])];
+        if (occupant.side != unit.side) return false;  // 4dcb05
+        if (!stackPairAllowed(unitStackOf(unit, unitTypes), unitStackOf(occupant, unitTypes))) return false;
+    }
+    return retreatAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId);  // 00415680(..., 1, 0)
 }
 
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
@@ -1856,7 +1870,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // Stage 15 T3: ONE ladder decides legality and precedence, before any mutation
     // (00416c10 runs 00490430 / 00491260 before it builds the command). An indirect
     // order's ladder runs at its AIMED hex; resolution runs at its final hex.
-    const AttackEligibilityOptions eligibilityOpts = eligibilityOptionsOf(opts);
+    // The Charge intent comes from `charge` alone: an accepted Charge replays rung 8
+    // (supply minus Charge, code 6) without re-running 00464a70 (ChargeIntent::kAccepted).
+    AttackEligibilityOptions eligibilityOpts = opts.eligibility;
+    eligibilityOpts.charge = opts.charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
     const BattleUnit& attackerBefore = state.units[size_t(attackerIdx)];
     const OrderResult legality =
         shot ? indirectTargetEligibility(state, attackerIdx, shot->aimedHexId, unitTypes, weapons, map, tileInfo,
@@ -1866,42 +1883,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     if (!legality.ok) {
         result.reason = legality.reason;
         result.refusal = legality.refusal;
-        return result;
-    }
-
-    // Two-supply gate (Stage 11 Task 4, FIX ROUND -- team-lead spec review)
-    // [RE combat_DrlCanWeAttack 00491260:78-84, input_HandleAttackClick
-    // 00416c10:29-40]: the original evaluates an ordinary `supply-1<0` gate
-    // (code 3, unconditional -- the ladder's supply rung, just above) THEN a
-    // SEPARATE `supply-DAT_004f4924-1<0` gate (code 6) -- for an ordinary attack
-    // (`DAT_004f4924==0`) this duplicates the first gate exactly (a no-op
-    // here); for a charge (`=1`) it demands one extra point, i.e.
-    // `supply < 2`. A GATE only -- the actual per-attack consumption stays
-    // the existing flat `-1` below (`orders::planCharge`'s own
-    // `kNotEnoughSupply` citation has the same rule for the shell's
-    // pre-confirm plan; this is resolveAttack's own copy, since a caller can
-    // reach this function directly without going through `planCharge`
-    // first). Placed after the ladder (T5 moves it into the melee ladder as
-    // rung 8).
-    //
-    // CORRECTED (fix round): `combat_DrlCanWeAttack` is the melee/short-range
-    // legality function -- `input_HandleAttackClick` (`00416c10:29-40`) only
-    // calls it for a Range<=1 attacker (its own `:34` asserts `range <= 1`
-    // before dispatching there); a Range>1 attacker goes through
-    // `FUN_00490430` instead, which never reads `DAT_004f4924` at all. The
-    // prior version of this gate was dispatch-agnostic (fired for ANY
-    // `opts.charge`, including a ranged test caller) -- WRONG, since the
-    // original's own ranged path can't even reach this gate. Read the
-    // attacker's own weapon Range here (the SAME column the dispatch switch
-    // below re-derives, `weaponIntCol`'s own citation) and only apply the
-    // demand when Range<=1 -- matching Range==1's own `kShortNoReturn`
-    // dispatch being gated through `combat_DrlCanWeAttack` too (even though
-    // it never debits/skips further down, `0048dee0:34-35`'s own
-    // unconditional flag clear).
-    const int attackerRangeForChargeGate = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
-    if (opts.charge && attackerRangeForChargeGate <= 1 &&
-        state.units[size_t(attackerIdx)].supply < kChargeSupplyMinimum) {
-        result.reason = kChargeNotEnoughSupplyText;
         return result;
     }
 

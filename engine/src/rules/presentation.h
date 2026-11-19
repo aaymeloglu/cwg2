@@ -215,4 +215,11 @@ inline constexpr const char* kNightText =
     "Sir, I can scarce see my hand, let alone the enemy.\nNo army can fight by night.\n"
     "If you must move us, then so be it.\nI say let them as can, sleep.";
 
+// string_1.txt id 10 -- the body of WARNING modal 0x65 (00416c10 416d7a..416d9f; title
+// string 383 "WARNING", not rendered: ConfirmModal has no title field, the
+// kChargeConfirmFormat precedent).
+inline constexpr const char* kFlankWarningText =
+    "Sir, if we do not capture the enemy position,\nthe brigade has no safe place to fall back,\n"
+    "and will surely break and run.\nAre you sure you want the boys to\ncarry out this attack?";
+
 }  // namespace cwg2

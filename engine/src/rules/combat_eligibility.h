@@ -21,9 +21,17 @@ inline bool attackerIndexValid(const BattleState& state, int attackerIdx) {
     return attackerIdx >= 0 && size_t(attackerIdx) < state.units.size();
 }
 
+// DAT_004f4924 (the armed Charge) as the melee ladder sees it (00491260 rungs 6 and 8, combat.md Q1).
+enum class ChargeIntent {
+    kNone,      // ordinary attack
+    kArmed,     // armed, 00464a70 not yet run: rung 6 runs planCharge (codes 7/5), then rung 8
+    kAccepted,  // 00464a70 already returned 0 for this order (resolveAttack replaying an accepted or
+                // free Charge): rung 6 is not re-run, rung 8 still demands the extra supply point
+};
+
 // The eligibility inputs that are not unit or table state (S14-2 fold of the
 // former trailing `bool lineOfFire = false`). The shell fills EVERY field through its one builder
-// (eligibilityOptionsForRules); resolveAttack derives its own from AttackOptions; rules tests
+// (eligibilityOptionsForRules); resolveAttack reads AttackOptions::eligibility; rules tests
 // that mean "rules defaults" pass `AttackEligibilityOptions{}` explicitly.
 struct AttackEligibilityOptions {
     // The Line of Fire preference (prefs.ini; rules default off). Code 0xc.
@@ -32,6 +40,14 @@ struct AttackEligibilityOptions {
     // Both ladders refuse code 0xd first. The shell passes TurnController::isNight;
     // headless callers pass false explicitly.
     bool night = false;
+    // Prefs::difficulty (DAT_005f3df8: 0 Beginner, 1 Intermediate, 2 Advanced; other values
+    // refuse): the melee ladder's 004651c0 rung (combat.md Q3). The shell passes
+    // difficultyForRules(); attack_grind passes 0 explicitly.
+    int difficulty = 0;
+    // The armed Charge (melee only; 00490430 never reads DAT_004f4924). The shell sets kArmed
+    // from the arm gesture or the AI's own decision; shading leaves kNone; resolveAttack
+    // replaces it with kAccepted / kNone from AttackOptions::charge.
+    ChargeIntent charge = ChargeIntent::kNone;
 };
 
 // 00416c10 (raw 416c48..416c52, combat.md Q13): weapon Range >= 2 takes the ranged
@@ -53,15 +69,26 @@ bool worthinessPasses(double attackNumber, double threshold, int effectiveStreng
 // 00464e50(unit, targetHex, fromHex): reuses calcAttackNumberAtHex,
 // organizationStrength (00475180) and sumTroopsInHex (004694d0). `fromHexId` as
 // calcAttackNumberAtHex documents. The ranged ladder's rung 6 and the melee
-// ladder's rung 5 (T5) both call this; there is no other copy.
+// ladder's rung 5 both call this; there is no other copy.
 bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, int fromHexId,
                   const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
 
+// 004651c0 "too beat up" (raw 4651c0..465367, combat.md Q3, B): true = pass. `u7`/`u8`
+// are the leader block 0044aed0's +0x6c/+0x70 (port: leaderInfluenceValue, own leader
+// only -- the disclosed approximation of 0044aed0's blending).
+// 0 Beginner: stat7, stat8, stat9 each > 24. 1 Intermediate: the same, then
+// (160 - stat7 - stat8 - stat9) < u8. 2 Advanced: each stat > t with
+// t = ((4 u7 + stat10 + stat11) * (1/6) - 70) * (-1/3) + 24 (equality fails), then
+// (170 - sum) < u8. Any other difficulty refuses (4651df). The original evaluates in
+// x87 extended precision, the port in double.
+bool meleeDifficultyGatePasses(int difficulty, int stat7, int stat8, int stat9, int stat10, int stat11, double u7,
+                               double u8);
+
 // The terrain-free subset of the two ladders, in ladder order, for callers that
 // hold no terrain tables (Stage 15 T3; QUALITY-LEDGER S15-A2): port-only gates,
-// then -- ranged -- limber (10), reach (0xb), supply (3); melee -- supply (3),
-// reach (1). No night, MP, worthiness, difficulty or Line of Fire rung: use
+// then -- ranged -- limber (10), reach (0xb), supply (3); melee -- reach (1),
+// supply (3). No night, MP, worthiness, difficulty or Line of Fire rung: use
 // attackEligibilityFrom for a complete answer. No src caller; kept for its tests.
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map);
@@ -104,9 +131,11 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
 // fired, target occupancy); then the ladder chosen by attackUsesRangedLadder:
 // - ranged, 00490430 (Q13): 0xd night, 10 limbered, 1 Attack MP, 0xb reach,
 //   3 supply, 2 worthiness (00464e50, every target), 0xc Line of Fire (direct weapons only);
-// - melee, 00491260 (Q1): 0xd night, then (until T5) 3 supply, 1 reach,
-//   1 reform preview, 1 Attack MP. Range 0 and 1 keep the Stage 13 complete
-//   move + Form + Attack budget (orders.md Stage 13 T1; Q2).
+// - melee, 00491260 (Q1): 0xd night, 1 reach from the attack-from hex, 1 reform
+//   preview + Attack MP (00491760; Range 0 and 1 keep the Stage 13 complete move +
+//   Form + Attack budget, orders.md Stage 13 T4, Q2), 2 004651c0, 2 00464e50, 7/5
+//   00464a70 when a Charge is armed, 3 supply, 6 supply minus Charge. Rung 9 (code -1,
+//   the flank probe) needs the approach path and is planAttack's (AttackPlan::flankWarning).
 // The first failing rung wins; the result carries its AttackRefusal and the
 // table's text. resolveAttack calls this BEFORE reform so rejection spends no
 // fatigue or RNG; planAttack uses it with each exact path's result MP.

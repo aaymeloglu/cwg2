@@ -1006,6 +1006,10 @@ enum class MoraleOutcome { kStandFast = 0, kRetreat = 1, kRout = 2 };
 // both `retreatCheck`'s own org/strength ratio gate and `routCheck`'s own
 // overwhelming-force ratio gate divide by (Stage 8 W1-A gaps 2/3).
 int sumTroopsInHex(const BattleState& state, int hexId);
+// combat_DrlEffectiveStrength (`00475180`) for one unit: organizationStrength(stat7,
+// stat8, men) on CURRENT men (the original reads +0xbc .strength). The per-unit term
+// sumTroopsInHex sums; 00464e50 and 00464a70 compare it against that sum.
+int effectiveStrength(const BattleUnit& unit);
 
 // combat_DrlRoutCheck (`00463df0`): the simpler pre-check, a pure integer/
 // threshold gate (no float formula of its own beyond one ratio compare).
@@ -1075,6 +1079,17 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx,
                                   const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
+
+// 004dca30(col, row, unit, 1): may `unitIdx` end a retreat in `hexId` -- or,
+// for the melee ladder's mode != 0 flank probe (T5), stand there? Q13 order:
+// occupancy 2 refuses (4dcaa5); a lone occupant that IS the unit admits before
+// any terrain test (4dcae8..4dcaf4); another lone occupant must share the
+// unit's side (4dcb05) and pass stackPairAllowed; then the Flee rule,
+// retreatAdmits (00415680 flag 1). No bounds or attacker-hex test here: an
+// off-map id holds no units and retreatAdmits refuses it.
+bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
+                      const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                      const TransFxTable& transFx);
 
 // combat_DrlFindRetreatHexSearch (`0048a490`, resolved by combat.md's Task
 // 9b follow-up pass). Candidate terrain admission goes through retreatAdmits
@@ -1471,32 +1486,26 @@ struct AttackResult {
 // Range==1 attacker zeroes the option at wrapper entry in the original
 // (`0048e740:38-39`/`0048dee0:34-35`) and this port matches that: no debit,
 // no historyStat credit, `AttackResult::charged` stays false. See this
-// file's own `secondExchangeFires`/supply-gate/debit call sites for the
-// exact placement of each of the option's three effects (the two-supply
-// gate, the pool debit + historyStat credit, and the melee/rear-attack
-// "defender still standing" second-exchange skip).
+// file's own `secondExchangeFires`/debit call sites for the exact placement
+// of the option's effects (the pool debit + historyStat credit and the
+// melee/rear-attack "defender still standing" second-exchange skip; the extra
+// supply point is the melee ladder's rung 8, run by resolveAttack's preflight
+// through `ChargeIntent::kAccepted`).
 //
-// `kChargeSupplyMinimum` (Stage 11 Task 4 quality round -- DRY fold): the
-// same `2` both `resolveAttack`'s own two-supply gate and
-// `orders::planCharge`'s own `kNotEnoughSupply` gate compare `supply`
-// against -- a SHARED CONSTANT, not a shared predicate (the two gates have
-// different shapes: `planCharge`'s own ladder evaluates it unconditionally
-// after affordability regardless of dispatch, `resolveAttack`'s own copy is
-// additionally keyed on the attacker's weapon Range<=1).
-inline constexpr int kChargeSupplyMinimum = 2;
-
+// `eligibility`: the ladder inputs (Line of Fire, night, difficulty) the
+// preflight passes to attackEligibilityFrom / indirectTargetEligibility.
+// The shell fills it from eligibilityOptionsForRules(); attack_grind fills every
+// field explicitly. Its `charge` field is ignored: resolveAttack derives the
+// intent from `charge` (kAccepted when set, else kNone). `difficulty` above is the
+// decrement package's input; the shell sets it and `eligibility.difficulty` from the
+// same Prefs::difficulty.
 struct AttackOptions {
     StackTargetChoice choice = StackTargetChoice::kNone;
     int difficulty = 0;
     int timeOfDayBonus = 0;
     bool charge = false;
     int chargeRolls = 0;
-    // The Line of Fire preference, forwarded to attackEligibilityFrom (code
-    // 0xc). Rules default off; the shell passes prefs.lineOfFire.
-    bool lineOfFire = false;
-    // Night (TURNTIME column 2 == 1; combat.md Q11): forwarded to the ladder.
-    // The shell passes TurnController::isNight; attack_grind passes false.
-    bool night = false;
+    AttackEligibilityOptions eligibility;
     // Stage 14 #10: the caller's already-rolled indirect order (rollIndirectShot).
     // `aimedHexId` must equal resolveAttack's `targetHexId` (a mismatch is
     // rejected: ok=false, empty reason, state untouched). Legality is
@@ -1508,7 +1517,5 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
                            const AttackOptions& opts = {});
-// The ladder inputs resolveAttack's preflight passes (Stage 15 T3).
-AttackEligibilityOptions eligibilityOptionsOf(const AttackOptions& opts);
 
 }  // namespace cwg2

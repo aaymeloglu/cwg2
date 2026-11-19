@@ -327,6 +327,8 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     st.units[1].supply = 8;
 
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                       map, rng, nullptr);
@@ -528,6 +530,8 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
     st.units[1].supply = 8;
 
     FixedRng rng(32767);  // never wins a leader-death roll
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1038,6 +1042,8 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
     st.units[0].supply = 8;
 
     FixedRng rng(32767);  // max rngTerm -- clamps fp to its own [0,0x26ac] ceiling, pushing severity to its 0.5 cap
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);          // the 1-man defender was wiped outright
@@ -1089,6 +1095,8 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     st.units[1].supply = 8;  // the return-fire shooter needs ammo
 
     FixedRng rng(32767);  // never wins a leader-death roll
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1121,33 +1129,49 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
 // dispatch site anywhere -- not ported, and guarded against below.
 // ---------------------------------------------------------------------------
 
+namespace {
+// CR 0x18 fixtures (Stage 15 T5): an attacker the melee ladder admits -- 004651c0 at
+// stat7/8/9 = 25 (Beginner, > 24), 00464e50 on strength (lround(.4375^2 * 100) = 19 >
+// 4 * 3 for the 40-man, zero-stat defender) -- whose own predictBreakOutcome still
+// resolves kRout through the firepower ratio: attack number (25*.8 - 3) * .02 = 0.34 < 0.9,
+// and the defender's high-Power weapon 508 makes ratio1 > 0.5 (the mechanism of the
+// "predictBreakOutcome fires" aggregate test below). A zero-stat attacker, whose
+// stat < 2 escape hatch would force the rout, cannot attack at all (rung 4).
+void addHighPowerWeapon(SpreadTable& weapons) {
+    weapons.rows.push_back({"508", "0", "1000000", "50", "0", "8", "1", "", "", "", "", "", ""});
+}
+BattleState cr18State(const SpreadTable& unitTypes, const SpreadTable& weapons) {
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/40, /*origMen=*/40)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster.units[1].weaponId = 508;  // melee, Range 0
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
+    return st;
+}
+}  // namespace
+
 TEST_CASE("resolveAttack: CR 0x18 fires for a kMelee attacker whose own predictBreakOutcome "
           "resolves kRout, decrementing historyStat by exactly 3, and leaves the defender's own "
           "slot untouched (CR 0x19 confirmed dead) [RE 00492130:174-188 (CR 0x18 dispatch), "
           "0048aba0:608 (the ONLY live call site, discriminant 9), FUN_004685c0 case 9 raw-disasm "
           "0x46874d = -3]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
+    SpreadTable weapons = makeWeapons();
+    addHighPowerWeapon(weapons);
     const ScenarioMap map = makeUniformMap(2, 2);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Attacker keeps makeUnit's own default org stats (stat7/8/9=0) --
-    // predictBreakOutcome's own stat<2 escape hatch (combat.h's own
-    // citation, the SAME one retreatCheck/routCheck rely on elsewhere in
-    // this file) always resolves kRout for it, regardless of the defender.
-    // Weapon 501 (Range=0) -> kMelee dispatch (no attackedFromDir log
-    // pre-set, so never kRearAttack).
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
-         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
-        unitTypes, weapons);
-    for (auto& u : set.roster.units) u.weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[1].supply = 8;
+    BattleState st = cr18State(unitTypes, weapons);
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+            MoraleOutcome::kRout);
     REQUIRE(st.units[0].historyStat == 0);
     REQUIRE(st.units[1].historyStat == 0);
 
@@ -1166,22 +1190,15 @@ TEST_CASE("resolveAttack: CR 0x18's own clamp only engages at the floor, -20 -- 
           "[RE FUN_0048f760 raw-disasm: `< -0x14` -> exactly -20 (bytes ec ff ff ff), reproduced via "
           "std::clamp]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
+    SpreadTable weapons = makeWeapons();
+    addHighPowerWeapon(weapons);
     const ScenarioMap map = makeUniformMap(2, 2);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
     auto runOnce = [&](int startingHistoryStat) {
-        ScenarioSet set = makeSet(
-            {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
-             makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
-            unitTypes, weapons);
-        for (auto& u : set.roster.units) u.weaponId = 501;
-        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-        BattleState st = buildBattleState(set);
-        st.units[0].supply = 8;
-        st.units[1].supply = 8;
+        BattleState st = cr18State(unitTypes, weapons);
         // Stands in for "N-1 prior CR 0x18 events already accumulated" --
         // the clamp's own boundary behavior doesn't depend on HOW the field
         // got there, only on what the NEXT -3 does to it.
@@ -1210,25 +1227,21 @@ TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though pre
           "predictBreakOutcome itself IS shared by both wrappers per combat.h's own citation -- this "
           "guards against gating on that shared computation instead of the dispatch kind]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
+    SpreadTable weapons = makeWeapons();
+    addHighPowerWeapon(weapons);
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, 100, 100), makeUnit(2000, 1, 1, 0, 9002, 5, 100, 100)}, unitTypes,
-        weapons);
-    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[1].supply = 8;
+    BattleState st = cr18State(unitTypes, weapons);
     // Pre-mark the OPPOSITE direction into the defender's own log
     // (checkRearAttack's own citation, same mechanism the dedicated
     // kRearAttack dispatch test above uses) so this attack registers as a
     // rear attack rather than plain kMelee.
     st.units[1].attackedFromDir.fill(true);
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, /*coverRearState=*/true) ==
+            MoraleOutcome::kRout);
 
     FixedRng rng(40);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
@@ -1357,6 +1370,8 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
     st.units[1].stat11 = 50;
 
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
                                          transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1499,6 +1514,8 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
         st.units[0].supply = 8;
         REQUIRE(st.units[1].men > 0);  // defensive: should not happen (attrition, not annihilation)
         lastStat9BeforeGate = st.units[1].stat9;
+        passWorthiness(st.units[0]);
+        passDifficultyGate(st.units[0]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/st.units[1].hexId, unitTypes,
                                              weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
         REQUIRE(r.ok);
@@ -2084,6 +2101,8 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
     st.units[1].supply = 8;
 
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -2165,6 +2184,8 @@ TEST_CASE("resolveAttack: comboMoraleAndVp's pool/VP outputs land in state.moral
     REQUIRE(st.vpHexValue == std::array<int, 2>{0, 0});
 
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -2243,6 +2264,8 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO 
     st.units[0].supply = 8;
 
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);
@@ -2307,12 +2330,11 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     // hatch. No return-fire round runs in this fixture (the 1-man defender
     // dies outright in the forward round), so nothing overwrites these
     // before comboMoraleAndVp reads the attacker's outcome.
-    st.units[0].stat7 = 10;
-    st.units[0].stat8 = 20;
-    st.units[0].stat9 = 30;
+    // 004651c0 (Stage 15 T5): 25, the smallest Beginner pass; 00464e50 passes on strength.
+    st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
     st.units[1].supply = 8;
 
-    // Attacker direct: strength round(.325*.4*100000)=13000 and Power 50
+    // Attacker direct: strength round(.4375*.4375*100000)=19141 and Power 50
     // saturate at 9900. Defender mode-0 shot: floored strength 1,
     // (stat8+210)*.01=2.1, Power=1000000 -> 10000, Natural=2 -> 1.04;
     // 1*2.1*10000*1.04=21840, also capped 9900. Firepower ratio 1 > .5.
@@ -2329,7 +2351,7 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     // aggregate-input-only and must never touch this field.
     REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
 
-    // Independently re-derive: stat9=30 yields attackNumber .42 < .9;
+    // Independently re-derive: stat9=25 yields attackNumber (20 - 3) * .02 = .34 < .9;
     // the directed firepower ratio above defeats support, so
     // aggregateAttackerOutcome escalates from kNone to kRout for THIS
     // call's own comboMoraleAndVp input. defenderMen is 0 (destroyed) by

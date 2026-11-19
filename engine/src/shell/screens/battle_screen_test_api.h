@@ -119,6 +119,13 @@ struct BattleScreenTestApi {
     static const ConfirmModal* indirectFireModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kIndirectFire);
     }
+    // The melee flank-probe WARNING (0x65, string 10, Yes/No).
+    static bool flankWarningModalOpen(const BattleScreen& s) {
+        return isOpen(s, BattleScreen::ModalKind::kFlankWarning);
+    }
+    static const ConfirmModal* flankWarningModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kFlankWarning);
+    }
     // P-14: inject an already-rolled shot for `unitIdx` (no seed search) and
     // run the same pending dispatch a real order does.
     static AttackResult devFinishIndirectShot(BattleScreen& s, AppContext& ctx, int unitIdx,

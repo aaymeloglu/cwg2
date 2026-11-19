@@ -31,6 +31,7 @@ LofFixture lofFixture(int weaponIdx, int targetHex, bool tree) {
     enemy.side = 1; enemy.hexId = targetHex; enemy.unitTypeIdx = 0; enemy.weaponIdx = 0;
     f.state.addUnit(enemy);
     passWorthiness(f.state.units[0]);
+    passDifficultyGate(f.state.units[0]);  // the Range-0 case takes the melee ladder
     return f;
 }
 OrderResult eligible(const LofFixture& f, bool lineOfFire) {
@@ -59,7 +60,7 @@ TEST_CASE("Line of Fire matrix: preference x direct/indirect x adjacent/ranged",
                                     makeUniformTerrFx(), f.trans, AttackEligibilityOptions{}).ok);
         CHECK(planAttack(f.state, 0, 602, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(),
                          f.trans, AttackEligibilityOptions{}).result.ok);
-        CHECK_FALSE(AttackOptions{}.lineOfFire);
+        CHECK_FALSE(AttackOptions{}.eligibility.lineOfFire);
     }
     {
         // 0xb (rung 4) precedes 0xc (rung 7): No_sir only.
@@ -80,12 +81,12 @@ TEST_CASE("attackRangeMark ports 00433150's per-hex marks", "[stage14][line-of-f
     CHECK(attackRangeMark(202, 602, 5, true, true, clear.map, clear.trans) == AttackRangeMark::kVisible);
 }
 
-TEST_CASE("resolveAttack honours AttackOptions::lineOfFire without mutating state", "[stage14][line-of-fire]") {
+TEST_CASE("resolveAttack honours AttackOptions::eligibility.lineOfFire without mutating state", "[stage14][line-of-fire]") {
     auto f = lofFixture(2, 602, true);
     const BattleState before = f.state;
     FixedRng rng(0);
     AttackOptions opts;
-    opts.lineOfFire = true;
+    opts.eligibility.lineOfFire = true;
     const AttackResult r = resolveAttack(f.state, 0, 602, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
                                          f.trans, f.tiles, f.map, rng, nullptr, opts);
     CHECK_FALSE(r.ok);

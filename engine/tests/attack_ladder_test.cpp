@@ -3,6 +3,7 @@
 #include <cmath>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "combat_test_util.h"
 #include "rules/attack_plan.h"
@@ -201,7 +202,7 @@ TEST_CASE("resolveAttack runs the same ladder once, before any mutation", "[stag
         const BattleState before = f.state;
         FixedRng rng(0);
         AttackOptions opts;
-        opts.night = true;
+        opts.eligibility.night = true;
         const AttackResult r = resolveAttack(f.state, 0, 205, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
                                              rng, nullptr, opts);
         CHECK(r.refusal == AttackRefusal::kNight);  // night before supply
@@ -258,7 +259,7 @@ TEST_CASE("canAttackHex is the terrain-free subset of the ladders, in ladder ord
     {
         auto f = infantryVsInfantry(205);
         f.state.units[0].supply = 0;
-        requireRefusal(can(f, 205), AttackRefusal::kNoSupply);    // melee interim: supply before reach (T5 flips)
+        requireRefusal(can(f, 205), AttackRefusal::kNoPath);    // melee: reach (rung 2) before supply (rung 7)
     }
 }
 
@@ -351,4 +352,304 @@ TEST_CASE("Ranged double failures around rung 6", "[stage15][worthiness]") {
         hexRef(f.map, 203).u2 = 32768;
         requireRefusal(f.eligible(205, {.lineOfFire = true}), AttackRefusal::kNotWorthy);  // worthiness + Line of Fire
     }
+}
+
+TEST_CASE("Melee ladder: one literal per 00491260 rung", "[stage15][melee]") {
+    using CI = ChargeIntent;
+    CHECK(infantryVsInfantry().eligible(203).ok);
+    requireRefusal(infantryVsInfantry().eligible(203, {.night = true}), AttackRefusal::kNight);   // 1
+    requireRefusal(infantryVsInfantry(205).eligible(205), AttackRefusal::kNoPath);               // 2: not adjacent
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].formation = 0;  // needs the Form 3 reform
+        f.state.units[0].mp = 2;
+        requireRefusal(f.eligible(203), AttackRefusal::kNoPath);                                 // 3: 00491760
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].stat7 = 24;
+        requireRefusal(f.eligible(203), AttackRefusal::kNotWorthy);                              // 4: 004651c0
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].stat9 = 70;  // AN 1.06; strength 86 vs 86
+        requireRefusal(f.eligible(203), AttackRefusal::kNotWorthy);                              // 5: 00464e50
+    }
+    {
+        auto f = infantryVsInfantry();  // moralePool[0] == 0 < cost 40
+        const OrderResult r = f.eligible(203, {.charge = CI::kArmed});
+        CHECK_FALSE(r.ok);
+        CHECK(r.refusal == AttackRefusal::kChargeRefused);                                       // 6: code 5
+        CHECK(r.reason == kChargeInsufficientMoraleText);  // 00464a70's own modal (string 36)
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].stat7 = 60;  // readiness 0.96 < 1.4 - 0.3
+        requireRefusal(f.eligible(203, {.charge = CI::kArmed}), AttackRefusal::kChargeLosingHeart);  // 6: code 7
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].supply = 0;
+        requireRefusal(f.eligible(203), AttackRefusal::kNoSupply);                               // 7
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.moralePool[0] = 1000;  // paid Charge clears: the flag stays set
+        f.state.units[0].supply = 1;
+        CHECK(f.eligible(203).ok);                                                               // ordinary: 1 - 0 - 1 == 0
+        requireRefusal(f.eligible(203, {.charge = CI::kArmed}), AttackRefusal::kChargeNoSupply);  // 8: 1 - 1 - 1 < 0
+        f.state.units[0].supply = 2;
+        CHECK(f.eligible(203, {.charge = CI::kArmed}).ok);
+    }
+    {
+        // kAccepted (resolveAttack replaying an accepted Charge): rung 6 is not re-run, rung 8 still applies.
+        auto f = infantryVsInfantry();  // pool 0 would refuse rung 6
+        CHECK(f.eligible(203, {.charge = CI::kAccepted}).ok);
+        f.state.units[0].supply = 1;
+        requireRefusal(f.eligible(203, {.charge = CI::kAccepted}), AttackRefusal::kChargeNoSupply);
+    }
+    {
+        // Rung 5 reads the elevation at the attack-from hex (DAT_004f9ed4). 202 is not adjacent
+        // to 204, so planAttack approaches (cheapest: 203).
+        auto f = infantryVsInfantry(204);
+        f.state.units[0].stat9 = 79;  // AN at a flat approach: 79 * 0.016 - 0.06 = 1.204 > 1.2
+        CHECK(planAttack(f.state, 0, 204, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans, {}).result.ok);
+        for (int hex : {203, 104, 304, 105, 205, 305}) hexRef(f.map, hex).elevGrid = -1;  // every approach 1 lower
+        CHECK(planAttack(f.state, 0, 204, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans, {}).result.refusal ==
+              AttackRefusal::kNotWorthy);  // 1.204 - 0.02 = 1.184: elevation read at the attack-from hex
+    }
+}
+
+TEST_CASE("Melee ladder double failures: the earlier rung wins", "[stage15][melee]") {
+    using CI = ChargeIntent;
+    requireRefusal(infantryVsInfantry(205).eligible(205, {.night = true}), AttackRefusal::kNight);  // 1 + 2
+    {
+        auto f = infantryVsInfantry(205);
+        f.state.units[0].stat7 = 24;
+        requireRefusal(f.eligible(205), AttackRefusal::kNoPath);  // 2 + 4
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].formation = 0;
+        f.state.units[0].mp = 2;
+        f.state.units[0].stat7 = 24;
+        requireRefusal(f.eligible(203), AttackRefusal::kNoPath);  // 3 + 4
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].stat7 = 24;  // also readiness 0.384: rung 6 would say 7
+        requireRefusal(f.eligible(203, {.charge = CI::kArmed}), AttackRefusal::kNotWorthy);  // 4 + 6
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].stat9 = 70;
+        f.state.units[0].stat7 = 60;
+        requireRefusal(f.eligible(203, {.charge = CI::kArmed}), AttackRefusal::kNotWorthy);  // 5 + 6
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.units[0].stat7 = 60;
+        f.state.units[0].supply = 0;
+        requireRefusal(f.eligible(203, {.charge = CI::kArmed}), AttackRefusal::kChargeLosingHeart);  // 6 + 7
+    }
+    {
+        auto f = infantryVsInfantry();  // pool 0
+        f.state.units[0].supply = 0;
+        CHECK(f.eligible(203, {.charge = CI::kArmed}).refusal == AttackRefusal::kChargeRefused);  // 6 + 7
+    }
+    {
+        auto f = infantryVsInfantry();
+        f.state.moralePool[0] = 1000;
+        f.state.units[0].supply = 0;
+        requireRefusal(f.eligible(203, {.charge = CI::kArmed}), AttackRefusal::kNoSupply);  // 7 + 8
+    }
+}
+
+TEST_CASE("004651c0 per difficulty: strict at 24, at t and at u8", "[stage15][melee]") {
+    // Beginner: each of stat7, stat8, stat9 > 24.
+    CHECK(meleeDifficultyGatePasses(0, 25, 25, 25, 0, 0, 0.0, 0.0));
+    CHECK_FALSE(meleeDifficultyGatePasses(0, 24, 25, 25, 0, 0, 0.0, 0.0));
+    CHECK_FALSE(meleeDifficultyGatePasses(0, 25, 24, 25, 0, 0, 0.0, 0.0));
+    CHECK_FALSE(meleeDifficultyGatePasses(0, 25, 25, 24, 0, 0, 0.0, 0.0));
+    // Intermediate: also (160 - sum) < u8, strict (setl).
+    CHECK_FALSE(meleeDifficultyGatePasses(1, 50, 50, 50, 0, 0, 0.0, 10.0));  // 10 < 10 fails
+    CHECK(meleeDifficultyGatePasses(1, 50, 50, 50, 0, 0, 0.0, 11.0));
+    CHECK_FALSE(meleeDifficultyGatePasses(1, 24, 68, 68, 0, 0, 0.0, 99.0));  // the > 24 tests still apply
+    // Advanced: u7 75, stat10 51, stat11 51 -> 4*75 + 51 + 51 = 402 -> t = (67 - 70) * (-1/3) + 24 = 25.0 exactly.
+    CHECK_FALSE(meleeDifficultyGatePasses(2, 25, 26, 26, 51, 51, 75.0, 99.0));  // 25 > 25 fails
+    CHECK_FALSE(meleeDifficultyGatePasses(2, 26, 26, 26, 51, 51, 75.0, 92.0));  // 170 - 78 = 92 < 92 fails
+    CHECK(meleeDifficultyGatePasses(2, 26, 26, 26, 51, 51, 75.0, 93.0));
+    // Any other difficulty refuses (4651df).
+    CHECK_FALSE(meleeDifficultyGatePasses(3, 90, 90, 90, 90, 90, 90.0, 90.0));
+    CHECK_FALSE(meleeDifficultyGatePasses(-1, 90, 90, 90, 90, 90, 90.0, 90.0));
+}
+
+TEST_CASE("The melee ladder reads the difficulty and the leader block (rung 4 alone)", "[stage15][melee]") {
+    auto f = infantryVsInfantry();
+    BattleUnit& u = f.state.units[0];
+    u.stat7 = u.stat8 = u.stat9 = 50;
+    u.men = 1000;
+    // Rung 5 passes on strength: lround(0.390625 * 1000) = 391 > 4 * 86, so a refusal here is rung 4.
+    CHECK(f.eligible(203, {.difficulty = 0}).ok);
+    requireRefusal(f.eligible(203, {.difficulty = 1}), AttackRefusal::kNotWorthy);  // 160 - 150 = 10 < 0 fails
+    LeaderState leader;
+    leader.u8 = 11;
+    f.state.leaders.push_back(leader);
+    f.state.units[0].leaderIdx = 0;
+    CHECK(f.eligible(203, {.difficulty = 1}).ok);  // 10 < 11
+    f.state.leaders[0].u8 = 10;                    // 10 < 10 fails again
+    const BattleState before = f.state;
+    FixedRng rng(0);
+    AttackOptions opts;
+    opts.eligibility.difficulty = 1;
+    const AttackResult r = resolveAttack(f.state, 0, 203, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map, rng,
+                                         nullptr, opts);
+    CHECK(r.refusal == AttackRefusal::kNotWorthy);  // AttackOptions::eligibility.difficulty reaches the preflight
+    CHECK(f.state == before);
+}
+
+TEST_CASE("resolveAttack's preflight reads every AttackOptions::eligibility field", "[stage15][melee]") {
+    const auto resolve = [](Ladder f, AttackOptions opts, int hex) {
+        FixedRng rng(0);
+        return resolveAttack(f.state, 0, hex, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map, rng, nullptr,
+                             opts);
+    };
+    {
+        AttackOptions opts;
+        opts.eligibility.night = true;
+        CHECK(resolve(infantryVsInfantry(), opts, 203).refusal == AttackRefusal::kNight);
+    }
+    {
+        auto f = gunVsInfantry();
+        hexRef(f.map, 203).u2 = 32768;  // TRANSFX Tree between 202 and 205
+        AttackOptions opts;
+        opts.eligibility.lineOfFire = true;
+        CHECK(resolve(f, opts, 205).refusal == AttackRefusal::kLineOfFire);
+    }
+    {
+        // `charge` (not eligibility.charge) decides the intent: kAccepted runs rung 8 only.
+        auto f = infantryVsInfantry();
+        f.state.units[0].supply = 1;
+        AttackOptions opts;
+        opts.charge = true;
+        CHECK(resolve(f, opts, 203).refusal == AttackRefusal::kChargeNoSupply);
+        opts.charge = false;
+        opts.eligibility.charge = ChargeIntent::kArmed;  // ignored: pool 0 would refuse code 5
+        CHECK(resolve(f, opts, 203).ok);
+    }
+}
+
+TEST_CASE("planAttack reports the cheapest reachable approach's own rung, not 'no path'", "[stage15][melee]") {
+    auto f = infantryVsInfantry(205);  // 202 -> 204 costs 2 (Move 1), 204 borders 205
+    f.state.units[0].supply = 0;
+    const auto planned = planAttack(f.state, 0, 205, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans, {});
+    CHECK_FALSE(planned.result.ok);
+    CHECK(planned.result.refusal == AttackRefusal::kNoSupply);  // rung 7 at the approach
+    f.state.units[0].mp = 0;  // no approach reachable at all
+    CHECK(planAttack(f.state, 0, 205, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans, {}).result.refusal ==
+          AttackRefusal::kNoPath);
+}
+
+TEST_CASE("The Charge intent can change the chosen approach (re-plans must reuse it)", "[stage15][melee]") {
+    // Attacker 202 -> target 204; cheapest approach 203 sits 2 lower. Readiness there:
+    // (70*4*0.2 - |2|*2) * 0.02 = 1.04 < 1.1 -> rung 6 code 7; the attack number there
+    // ((99*4*0.2 - 3 - 4) * 0.02 = 1.444) still clears rung 5. A flat approach keeps
+    // readiness 1.12 and the number 1.524 > 1.4 (a free Charge).
+    auto f = infantryVsInfantry(204);
+    f.state.units[0].stat7 = 70;
+    f.state.units[0].stat9 = 99;
+    hexRef(f.map, 203).elevGrid = -2;
+    const auto plain = planAttack(f.state, 0, 204, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans, {});
+    REQUIRE(plain.result.ok);
+    CHECK(plain.plan->fromHexId == 203);
+    const auto armed = planAttack(f.state, 0, 204, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans,
+                                  {.charge = ChargeIntent::kArmed});
+    REQUIRE(armed.result.ok);
+    CHECK(armed.plan->fromHexId != 203);
+    CHECK_FALSE(equivalentAttackPlan(*plain.plan, *armed.plan));
+}
+
+TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank warns", "[stage15][melee]") {
+    // Attacker A (MP 3: two Move-1 steps, mpAfterDebit collapses the last 1) at 806 ->
+    // target 809. The only approach within two steps is 808, through 807 held by a Stack-2 friend (artillery, compatible with the
+    // Stack-1 attacker): the strict-stacking flood reaches no hex beside 809 (local_4 = 1).
+    // From 808, d = S: flanks d+1 = SW 709 and d+5 = SE 909, both bordering 809.
+    const auto setup = [](std::vector<int> enemyFlanks, int rows) {
+        Ladder f = infantryVsInfantry(809);
+        f.map = makeUniformMap(10, rows);
+        f.state.moveUnit(0, 806);
+        f.state.units[0].mp = 3;
+        BattleUnit friendGun = f.state.units[0];
+        friendGun.hexId = 807; friendGun.unitTypeIdx = 1; friendGun.weaponIdx = 2;
+        f.state.addUnit(friendGun);
+        for (int hex : enemyFlanks) {
+            BattleUnit foe = f.state.units[1];
+            foe.hexId = hex;
+            f.state.addUnit(foe);
+        }
+        return f;
+    };
+    const auto plan = [](const Ladder& f) {
+        return planAttack(f.state, 0, 809, f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans, {});
+    };
+    {
+        const auto f = setup({709, 909}, 11);
+        const auto planned = plan(f);
+        REQUIRE(planned.result.ok);
+        CHECK(planned.plan->fromHexId == 808);
+        CHECK(planned.plan->flankWarning);
+    }
+    {
+        const auto f = setup({909}, 11);  // SW 709 open grass (Flee 3) admits
+        const auto planned = plan(f);
+        REQUIRE(planned.result.ok);
+        CHECK_FALSE(planned.plan->flankWarning);
+    }
+    {
+        auto f = setup({709, 909}, 11);
+        f.state.moveUnit(2, 101);  // 807 now empty: the strict probe reaches 808, rung 9 never runs
+        const auto planned = plan(f);
+        REQUIRE(planned.result.ok);
+        CHECK_FALSE(planned.plan->flankWarning);
+    }
+    {
+        auto f = setup({709, 909}, 11);
+        f.state.units[0].supply = 0;  // rung 7 fails first: code 3, no flank result (4914be: code must be 0)
+        CHECK(plan(f).result.refusal == AttackRefusal::kNoSupply);
+    }
+    {
+        // 00475620 (ruling C5): on a 10-row map, row 9 is off the original's playable map
+        // (row <= H-2) though the port's map holds it. Both flanks are empty Flee-3 grass
+        // that retreatHexAdmits alone would admit; the on-map test refuses them.
+        const auto f = setup({}, 10);
+        const auto planned = plan(f);
+        REQUIRE(planned.result.ok);
+        CHECK(planned.plan->flankWarning);
+        CHECK(retreatHexAdmits(f.state, 0, 709, f.types, f.map, f.tiles, f.terrFx, f.trans));
+    }
+}
+
+TEST_CASE("retreatHexAdmits ports 004dca30 flag 1 (Part B's helper, introduced by T5)", "[stage15][melee]") {
+    auto f = infantryVsInfantry(909);  // attacker 202; the foe parked far away
+    const auto admits = [&](int hex) {
+        return retreatHexAdmits(f.state, 0, hex, f.types, f.map, f.tiles, f.terrFx, f.trans);
+    };
+    CHECK(admits(203));                         // empty, class-1 Flee 3
+    hexRef(f.map, 203).u2 = 0;
+    CHECK_FALSE(admits(203));                   // empty, unresolved terrain (00415680 refuses)
+    hexRef(f.map, 202).u2 = 0;
+    CHECK(admits(202));                         // 4dcae8..4dcaf4: the mover's own hex, terrain never read
+    BattleUnit other = f.state.units[0];
+    other.hexId = 302; other.side = 1;
+    f.state.addUnit(other);
+    CHECK_FALSE(admits(302));                   // 4dcb05: lone enemy
+    other.hexId = 201; other.side = 0;
+    f.state.addUnit(other);
+    CHECK_FALSE(admits(201));                   // same Stack (1, 1)
+    other.hexId = 102; other.unitTypeIdx = 1;   // artillery, Stack 2
+    f.state.addUnit(other);
+    CHECK(admits(102));                         // compatible friend on Flee-3 ground
+    other.hexId = 102; other.unitTypeIdx = 0;
+    f.state.addUnit(other);
+    CHECK_FALSE(admits(102));                   // 4dcaa5: occupancy 2
 }

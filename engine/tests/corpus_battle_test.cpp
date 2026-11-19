@@ -17,6 +17,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "combat_invariants.h"
+#include "combat_test_util.h"  // rules_test::passWorthiness
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/movement.h"
@@ -849,6 +850,7 @@ GrindSample runOneGrindAttack(BullGrindFixture& f, Rng& rng) {
     attacker.mp = 30;
     attacker.fired = false;
     attacker.supply = 10;
+    rules_test::passWorthiness(attacker);
     const AttackResult r = resolveAttack(f.state, f.radford, 7030, f.unitTypes, f.weapons, f.terrFx, f.transFx,
                                          f.tileInfo, f.set.map, rng, nullptr);
     REQUIRE(r.ok);  // [INV] defender never retreats/routs within N=6 (see this block's own header)

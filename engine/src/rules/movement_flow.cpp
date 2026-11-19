@@ -68,7 +68,7 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
                                    const SpreadTable& unitTypes, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo,
                                    const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                   std::unordered_map<int, int>* prev) {
+                                   std::unordered_map<int, int>* prev, bool strictStacking = false) {
     FloodFillResult result;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return result;
     const BattleUnit& unit = state.units[size_t(unitIdx)];
@@ -102,6 +102,10 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
         for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
             const int neighborHex = ncol * 100 + nrow;
+            if (strictStacking) {  // 0045e900 with DAT_004f40f8 = 1: any friendly occupant blocks
+                const std::vector<int>& occ = state.unitsAt(neighborHex);
+                if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side) continue;
+            }
             const auto ev = evaluateMoveStep(state, unitIdx, unitTypes, map, tileInfo, terrFx,
                                               transFx, {hexId, neighborHex, unit.hexId, mp});
             if (ev.admission == MoveAdmission::blocked) continue;
@@ -133,6 +137,15 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
     // transit/endpoint split and its shading-divergence disclosure).
     for (const int hexId : result.transitOnly) result.reached.erase(hexId);
     return result.reached;
+}
+
+std::unordered_map<int, int> strictStackingMoveRange(const BattleState& state, int unitIdx,
+                                                     const SpreadTable& unitTypes, const ScenarioMap& map,
+                                                     const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                                     const TransFxTable& transFx) {
+    return floodFillMoveRange(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr,
+                              /*strictStacking=*/true)
+        .reached;
 }
 
 std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,

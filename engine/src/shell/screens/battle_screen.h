@@ -653,7 +653,7 @@ private:
     // THROUGH this fold rather than being folded IN by it -- see
     // openChargeModal()/onChargeModalDismissed() below; kIndirectFire (Stage
     // 14 #10) is the second.
-    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire };
+    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kFlankWarning };
     // Sets the slot AND openModal_ together (and applies the shared
     // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
     // so a new modal can never set one without the other. `kind` distinguishes
@@ -698,11 +698,15 @@ private:
     // presentAttackResult dispatch.
     void openIndirectFireModal();
     void onIndirectFireModalDismissed(AppContext& ctx);
+    // The melee flank-probe consent -- FUN_00483e50(0x65, 3, 4, title string 383
+    // "WARNING", string 10), opened when input_.pendingFlankConfirm() is set. Yes resumes
+    // the accepted plan through dispatchAttackOutcome; No is code -1 (No_sir, already played).
+    void openFlankWarningModal();
+    void onFlankWarningModalDismissed(AppContext& ctx);
     // After an attack order (a map left-click or devIssueAttack): open the
-    // modal for whatever the input layer stashed -- an indirect-fire consent,
-    // a stack choice, then a Charge confirm, then a Charge refusal notice --
-    // else present `result` (when there is one). The ONE copy of that
-    // dispatch order.
+    // modal for whatever the input layer stashed -- a flank WARNING, an
+    // indirect-fire consent, a stack choice, then a Charge confirm -- else
+    // present `result` (when there is one). The ONE copy of that dispatch order.
     void dispatchAttackOutcome(AppContext& ctx, const std::optional<AttackResult>& result);
 
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &

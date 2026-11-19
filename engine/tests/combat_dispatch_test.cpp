@@ -609,6 +609,8 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C]: adjacent + affordable succeeds
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;
+passWorthiness(st.units[0]);
+passDifficultyGate(st.units[0]);
 
         const OrderResult r =
             attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/13, /*targetHexId=*/1, unitTypes,
@@ -661,6 +663,8 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the owner's screenshot bug]: mo
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
+passWorthiness(st.units[0]);
+passDifficultyGate(st.units[0]);
 
     // Grass combined cost is 10 (Form0=3 + Attack1=7, this file's own Wave 5
     // Task T citation) -- affordable at 10 MP left, refused at 9.
@@ -802,6 +806,8 @@ TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
@@ -865,6 +871,8 @@ TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, 
     REQUIRE_FALSE(undo.empty());
 
     FixedRng rng(32767);  // never wins a leader-death roll (pctWound is always < 100)
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo,
                      map, rng, &undo);
@@ -898,6 +906,8 @@ TEST_CASE("resolveAttack: a routed attacker (outcomeCode==2) can still attack --
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(32767);  // never wins a leader-death roll (pctWound is always < 100)
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo,
                      map, rng, nullptr);
@@ -926,6 +936,8 @@ TEST_CASE("resolveAttack: a Specialist (class 3) attacker resolves against exact
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                      rng, nullptr);
@@ -963,6 +975,8 @@ TEST_CASE("resolveAttack: an Artillery (Stack==2) occupant stacked with a non-ar
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                      rng, nullptr);
@@ -1004,6 +1018,8 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     FixedRng rng(32767);
     AttackOptions opts;
     opts.choice = StackTargetChoice::kJustArtillery;
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
                                          transFx, tileInfo, map, rng, nullptr, opts);
 
@@ -1037,6 +1053,8 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
+passWorthiness(st.units[0]);
+passDifficultyGate(st.units[0]);
 
     for (const StackTargetChoice choice : {StackTargetChoice::kJustCombat, StackTargetChoice::kNone}) {
         BattleState st2 = st;
@@ -1092,6 +1110,8 @@ TEST_CASE("resolveAttack: a Specialist attacking a hex holding a DEAD artillery 
     // instant it hit 0 men, so unitsAt(1) returns ONLY the living infantry --
     // a single-occupant hex the Specialist collapse has nothing to swap.
     FixedRng rng(32767);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                      rng, nullptr);
@@ -1280,8 +1300,8 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     //     flees STRAIGHT back to distance 2 (out of melee reach) -> no return
     //     round at all, which would make this guard vacuous.
     //   * C2 gives a standing dug-in defender Prepared cover.
-    // These fixture units carry makeUnit's default org stats (stat7/8/9 == 0),
-    // so the defender routs regardless of which live mechanism fires first:
+    // The defenders carry makeUnit's default org stats (stat7/8/9 == 0; only the
+    // attacker is raised over the melee ladder's gates), so the defender routs regardless of which live mechanism fires first:
     // routCheck (W1-A gap 3, now live) never escapes its own pre-checks with
     // stat7=stat8=0 (well below any leader-derived breakpoint), and even if
     // its own ratio happened to stay under 4.0, retreatCheck's own low-org-
@@ -1337,6 +1357,8 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
         if (markDefenderRear) st.units[1].attackedFromDir.fill(true);  // forces result.rearAttack = true
 
         FixedRng rng(32767);  // never wins a leader-death roll -- keeps the compare clean
+        passWorthiness(st.units[0]);
+        passDifficultyGate(st.units[0]);
         const AttackResult r =
             resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
         REQUIRE(r.ok);
@@ -1450,11 +1472,9 @@ TEST_CASE("resolveAttack auto-changes a march-formation melee infantry to LINE b
           "resolves the attack (input_HandleAttackClick auto-formation-change)") {
     // The shared makeUnitTypes() carries no "Form Change" column, so its units
     // can never reform and never trigger the auto-change (which is exactly why
-    // every OTHER combat test/harness fixture is unaffected). This local table
-    // adds the column so a class-1 infantry CAN be auto-reformed.
-    SpreadTable unitTypes;
-    unitTypes.header = {"ID", "MP", "class", "Form Change"};
-    unitTypes.rows = {{"9001", "5", "1", "1"}, {"9002", "5", "1", "1"}};
+    // every OTHER combat test/harness fixture is unaffected). formChangeUnitTypes()
+    // adds the column, so its class-1 infantry 9001 and 9002 CAN be auto-reformed.
+    const SpreadTable unitTypes = formChangeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
@@ -1472,6 +1492,8 @@ TEST_CASE("resolveAttack auto-changes a march-formation melee infantry to LINE b
     REQUIRE(st.units[0].formation == 0);  // starts in march/column
 
     FixedRng rng(40);  // clean rngTerm (40/40 = 1.0)
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1514,6 +1536,8 @@ TEST_CASE("resolveAttack: presentation dispatch matches the attacker's own weapo
         st.units[1].supply = 8;
         passWorthiness(st.units[0]);
         FixedRng rng(40);
+        passWorthiness(st.units[0]);
+        passDifficultyGate(st.units[0]);
         return resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     };
 
@@ -1557,6 +1581,8 @@ TEST_CASE("resolveAttack: presentation dispatch is kRearAttack when checkRearAtt
     st.units[1].attackedFromDir.fill(true);
 
     FixedRng rng(40);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.rearAttack);
@@ -1582,6 +1608,8 @@ TEST_CASE("resolveAttack: presentation indices/hex snapshots echo attacker/prima
     st.units[0].supply = 8;
 
     FixedRng rng(40);
+    passWorthiness(st.units[0]);
+    passDifficultyGate(st.units[0]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
                                          transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
