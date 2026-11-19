@@ -626,7 +626,7 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C]: adjacent + affordable succeeds
 
         const OrderResult r =
             attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/13, /*targetHexId=*/1, unitTypes,
-                                  weapons, map, tileInfo, terrFx, transFx);
+                                  weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
         CHECK(r.ok);
     }
     // Adjacent + can't-afford the reform itself (mp=2 < Form0's own 3):
@@ -643,7 +643,7 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C]: adjacent + affordable succeeds
 
         const OrderResult r =
             attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/2, /*targetHexId=*/1, unitTypes,
-                                  weapons, map, tileInfo, terrFx, transFx);
+                                  weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
         CHECK_FALSE(r.ok);
         CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
     }
@@ -679,12 +679,12 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the owner's screenshot bug]: mo
     // Task T citation) -- affordable at 10 MP left, refused at 9.
     const OrderResult ok =
         attackEligibilityFrom(st, 0, /*fromHexId=*/1, /*mpRemainingAtFrom=*/10, /*targetHexId=*/2, unitTypes,
-                              weapons, map, tileInfo, terrFx, transFx);
+                              weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
     CHECK(ok.ok);
 
     const OrderResult refused =
         attackEligibilityFrom(st, 0, /*fromHexId=*/1, /*mpRemainingAtFrom=*/9, /*targetHexId=*/2, unitTypes,
-                              weapons, map, tileInfo, terrFx, transFx);
+                              weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
     CHECK_FALSE(refused.ok);
     CHECK(refused.reason == "Sir, there is no chance of attacking that enemy at this range.");
 }
@@ -711,7 +711,7 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the unlimber shading gap]: a LI
 
     const OrderResult limbered =
         attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/18, /*targetHexId=*/1, unitTypes,
-                              weapons, map, tileInfo, terrFx, transFx);
+                              weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
     CHECK_FALSE(limbered.ok);
     CHECK(limbered.reason == "This unit must be deployed before it can fire.");
     CHECK(limbered.beepOnly);
@@ -719,7 +719,7 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the unlimber shading gap]: a LI
     st.units[0].formation = 1;  // deployed
     const OrderResult deployed =
         attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/18, /*targetHexId=*/1, unitTypes,
-                              weapons, map, tileInfo, terrFx, transFx);
+                              weapons, map, tileInfo, terrFx, transFx, AttackEligibilityOptions{});
     CHECK(deployed.ok);  // Grass Attack(formation1)==7 <= 18
 }
 

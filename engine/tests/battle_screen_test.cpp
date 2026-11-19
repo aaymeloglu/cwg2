@@ -4679,7 +4679,7 @@ TEST_CASE("Specialist approach offers choice before exact movement", "[stage13][
                     loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"),
                     loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"), screen.model().set.map,
                     loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT"),
-                    loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"));
+                    loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"), AttackEligibilityOptions{});
                 REQUIRE(planned.result.ok);
                 const auto& p = *planned.plan;
                 CHECK(p.fromHexId == 505);
@@ -4766,7 +4766,7 @@ TEST_CASE("Infeasible Specialist approach suppresses choice", "[stage13][charge-
                         CHECK(move.terrainCost == 1);
                         CHECK(move.resultMp == 4);
                         const auto planned = planAttack(m.state, 0, 506, types,
-                            loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"), m.set.map, tiles, terrain, trans);
+                            loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"), m.set.map, tiles, terrain, trans, AttackEligibilityOptions{});
                         REQUIRE_FALSE(planned.result.ok);
                         CHECK_FALSE(planned.plan);
                     }

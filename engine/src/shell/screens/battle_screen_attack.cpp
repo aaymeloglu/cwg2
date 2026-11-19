@@ -45,7 +45,7 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
     pendingChargeAttack_.reset();
     if (!yes) return {};
     const auto fresh = planAttack(model_.state, pending.unitIdx, pending.toHexId, unitTypes_, weapons_,
-                                 model_.set.map, tileInfo_, terrFx_, transFx_, lineOfFireForRules());
+                                 model_.set.map, tileInfo_, terrFx_, transFx_, eligibilityOptionsForRules());
     const auto stale = [&] { return rejectAttackPlan({false, kAttackChangedReason}); };
     if (!fresh.result.ok || !equivalentAttackPlan(pending.attackPlan, *fresh.plan)) return stale();
     const auto charge = planCharge(model_.state, pending.unitIdx, pending.toHexId, fresh.plan->fromHexId,
@@ -138,7 +138,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
 bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) const {
     // Complete ordinary feasibility, including charged movement and reform.
     return planAttack(model_.state, attackerIdx, targetHexId, unitTypes_, weapons_, model_.set.map,
-                      tileInfo_, terrFx_, transFx_, lineOfFireForRules()).result.ok;
+                      tileInfo_, terrFx_, transFx_, eligibilityOptionsForRules()).result.ok;
 }
 
 std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(int unitIdx, int toHexId) {
@@ -262,7 +262,7 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
 
 AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice) {
     const auto planned = planAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, model_.set.map,
-                                    tileInfo_, terrFx_, transFx_, lineOfFireForRules());
+                                    tileInfo_, terrFx_, transFx_, eligibilityOptionsForRules());
     if (unitIdx < 0 || size_t(unitIdx) >= model_.state.units.size()) return rejectAttackPlan(planned.result);
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     const int side = sel.side;
@@ -384,7 +384,7 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
 AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackTargetChoice choice,
                                                    bool charge, int chargeRolls) {
     const auto fresh = planAttack(model_.state, plan.attackerIdx, plan.targetHexId, unitTypes_, weapons_,
-                                 model_.set.map, tileInfo_, terrFx_, transFx_, lineOfFireForRules());
+                                 model_.set.map, tileInfo_, terrFx_, transFx_, eligibilityOptionsForRules());
     if (!fresh.result.ok) return rejectAttackPlan(fresh.result);
     if (!equivalentAttackPlan(plan, *fresh.plan))
         return rejectAttackPlan({false, kAttackChangedReason});

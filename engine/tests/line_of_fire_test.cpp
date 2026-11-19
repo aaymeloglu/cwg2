@@ -42,7 +42,7 @@ LofFixture lofFixture(int weaponIdx, int targetHex, bool tree) {
 }
 OrderResult eligible(const LofFixture& f, bool lineOfFire) {
     return attackEligibilityFrom(f.state, 0, 202, 5, f.state.units[1].hexId, makeUnitTypes(), weaponsWithIndirect(),
-                                 f.map, f.tiles, makeUniformTerrFx(), f.trans, lineOfFire);
+                                 f.map, f.tiles, makeUniformTerrFx(), f.trans, AttackEligibilityOptions{.lineOfFire = lineOfFire});
 }
 }  // namespace
 
@@ -63,9 +63,9 @@ TEST_CASE("Line of Fire matrix: preference x direct/indirect x adjacent/ranged",
         // Rules default off: callers that omit the flag (headless grind, existing tests) never see 0xc.
         const auto f = lofFixture(2, 602, true);
         CHECK(attackEligibilityFrom(f.state, 0, 202, 5, 602, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
-                                    makeUniformTerrFx(), f.trans).ok);
+                                    makeUniformTerrFx(), f.trans, AttackEligibilityOptions{}).ok);
         CHECK(planAttack(f.state, 0, 602, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(),
-                         f.trans).result.ok);
+                         f.trans, AttackEligibilityOptions{}).result.ok);
         CHECK_FALSE(AttackOptions{}.lineOfFire);
     }
     {
@@ -99,6 +99,6 @@ TEST_CASE("resolveAttack honours AttackOptions::lineOfFire without mutating stat
     CHECK(r.beepOnly);
     CHECK(f.state == before);
     const auto plan = planAttack(f.state, 0, 602, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
-                                 makeUniformTerrFx(), f.trans, /*lineOfFire=*/true);
+                                 makeUniformTerrFx(), f.trans, AttackEligibilityOptions{.lineOfFire = true});
     CHECK_FALSE(plan.result.ok);
 }

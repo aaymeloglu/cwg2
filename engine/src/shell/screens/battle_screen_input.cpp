@@ -85,13 +85,14 @@ void BattleScreenInput::recomputeMoveRange() {
         const BattleUnit& sel = model_.state.units[size_t(selIdx)];
         const bool indirect = weaponIsIndirect(sel, weapons_);
         const int range = weaponIntCol(sel, weapons_, "Range", 0);
-        const bool lineOfFire = lineOfFireForRules();
+        const AttackEligibilityOptions eligibility = eligibilityOptionsForRules();
+        const bool lineOfFire = eligibility.lineOfFire;
         std::unordered_set<int> atk;
         std::unordered_set<int> blind;
         for (const BattleUnit& u : model_.state.units) {
             if (u.side == model_.state.currentSide || u.men <= 0 || atk.count(u.hexId)) continue;
             if (!planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
-                            tileInfo_, terrFx_, transFx_, lineOfFire).result.ok)
+                            tileInfo_, terrFx_, transFx_, eligibility).result.ok)
                 continue;
             atk.insert(u.hexId);
             if (attackRangeMark(sel.hexId, u.hexId, range, indirect, lineOfFire, model_.set.map, transFx_) ==

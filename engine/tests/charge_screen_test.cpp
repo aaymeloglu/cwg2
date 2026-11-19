@@ -1147,7 +1147,7 @@ AttackPlanResult chargeScreenPlan(const Harness& h, const BattleScreen& s, int a
     return planAttack(s.model().state, attacker, target,
         loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"), loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"),
         s.model().set.map, loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT"),
-        loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"));
+        loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"), AttackEligibilityOptions{});
 }
 void checkChargePurity(const BattleScreen& s, const BattleState& before, const SaveGame& saved,
                        const fs::path& logPath, bool undoBefore) {

@@ -30,7 +30,7 @@ struct AttackPlanResult {
 // attacks never move away to rescue an unaffordable current-hex attack.
 AttackPlanResult planAttack(const BattleState&, int attackerIdx, int targetHexId,
     const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap&,
-    const TileInfoTable&, const TerrFxTable&, const TransFxTable&, bool lineOfFire = false);
+    const TileInfoTable&, const TerrFxTable&, const TransFxTable&, const AttackEligibilityOptions& opts);
 // Successful plans only; presentation reason strings are not semantic state.
 bool equivalentAttackPlan(const AttackPlan&, const AttackPlan&);
 

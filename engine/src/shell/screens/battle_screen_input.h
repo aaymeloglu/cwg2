@@ -525,6 +525,13 @@ private:
     int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
+    // Stage 15 T2 (S14-2): the ONE builder of the eligibility options every
+    // shell and AI attack path passes to planAttack; it fills every field.
+    AttackEligibilityOptions eligibilityOptionsForRules() const {
+        AttackEligibilityOptions opts;
+        opts.lineOfFire = lineOfFireForRules();
+        return opts;
+    }
     // Stage 9 Task 11: the real turn-schedule day-phase boost (0/4/2 --
     // TurnController::dayPhaseBonus, this file's own setPaths citation),
     // reusing model_'s own set.info/state -- the SAME schedule-index
