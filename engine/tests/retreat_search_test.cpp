@@ -716,6 +716,22 @@ TEST_CASE("0048e740 attacker slot: a rout collapses before 00498990 (48f450, 48f
         CHECK(b.state.units[size_t(a)].formation == 0);
         CHECK(b.state.units[size_t(a)].outcomeCode == 2);
     }
+    SECTION("rout, stacked attacker: the collapse comes before the relocation, so the formation-0 Flee "
+            "admits the step-2 neighbour 2120") {
+        // Class 1 Grass: Flee 3 in formation 0, Flee 0 (refused) in formation 1. With the
+        // collapse after 00498990 no hex would admit and step 3 would fail on 2020.
+        SearchBoard b;
+        b.terrain = fleeTerrain({{1, 1, 0, 3, 3}, {1, 1, 1, 3, 0}});
+        const int a = b.add(kInfantry, 2020, 0, /*formation=*/1);
+        b.add(kArtillery, 2020, 0);
+        b.add(kInfantry, 2220, 1);
+        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, MoraleOutcome::kRout, 2220, b.types,
+                                                               b.map, b.tiles, b.terrain, b.trans);
+        CHECK(out.kind == CombatOutcomeKind::kRout);
+        CHECK(out.retreatHexId == 2120);
+        CHECK(b.state.units[size_t(a)].hexId == 2120);
+        CHECK(b.state.units[size_t(a)].formation == 0);
+    }
     SECTION("stand fast") {
         SearchBoard b;
         const int a = b.add(kInfantry, 2020, 0, /*formation=*/1);

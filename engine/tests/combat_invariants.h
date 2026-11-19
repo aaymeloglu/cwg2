@@ -209,7 +209,12 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     CHECK(result.reason.empty());                          // [RE combat.cpp:765-767] ok == true => empty reason
     CHECK(result.defenderCasualties >= 0);                 // [INV]
     CHECK(result.attackerCasualties >= 0);                 // [INV]
-    CHECK(result.supplyCost == 1);                         // [RE combat.cpp:897-900] a resolved attack always spends 1
+    // [RE combat.cpp flat per-attack cost] a resolved attack spends 1, unless the
+    // 00498990 withdrawal (498b6a, charged first) already emptied supply <= 2.
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat && before.units[size_t(attackerIdx)].supply <= 2)
+        CHECK(result.supplyCost == 0);
+    else
+        CHECK(result.supplyCost == 1);
     CHECK(result.leadersReplaced <= result.leadersCasualty);  // [INV] a replacement can't outnumber the rolls that landed
     // [RE combat.cpp -- comboMoraleAndVp] a steady attack (neither side
     // routed, retreated, or was destroyed) contributes NOTHING to either
