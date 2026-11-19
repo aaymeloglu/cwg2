@@ -6597,3 +6597,756 @@ effect on rules. As a result, the unspotted-enemy modal branch and the
 - The original's retreat search (five-direction recursive, budget 10,
   exactly-one-friendly fallback, rout-wrapper formation collapse); see
   orders.md "Stage 14 close-out".
+
+## Stage 15 T1 pins — attack ladders, retreat search, rout collapse, leader chain (2026-11-18)
+
+Notes-only. Binary `gamefiles/WIN95/Cwg2.exe` (sha256 `fefd2c9a…d993b161`,
+image base 0x400000), capstone 5 from system `python3`. Evidence
+(gitignored): `re/export/stage15-evidence/` (research pass: `NOTES.md`,
+`win_*.txt`, `gate-raw-*.txt`, `hist-gate-findings.txt`) and this task's
+`re/export/stage15-evidence/t1/` (`raw_<addr>.txt` from `t1/fn.py`, which
+disassembles from an address to the next decomp shard; `scan_rout_sites.py`;
+`dir434230_model.py`; Lane C under `t1/laneC/`). Tags: **B** = the
+decision-relevant instructions were walked in the raw window cited; **D** =
+decompiler reading only; **M** = model-compared (Python model, not bytes);
+**U** = unresolved. Port lines are at `70271e8`. The refusal code → feedback
+map is in orders.md "Stage 15 T1: refusal code → feedback map".
+
+Roster offsets are absolute (`[0x7d0fc0] + unit*0xf8 + off`); Ghidra's
+`unk_0x4 + N` reads land at `N + 4`. Port names: `+0x74` stat7, `+0x78`
+stat8, `+0x7c` stat9, `+0x84` stat10, `+0x88` stat11, `+0x8c` hexId, `+0x9c`
+supply, `+0xa0` mp, `+0xac` outcomeCode, `+0xb0` formation
+(`battle_state.h:23-33`).
+
+### Q1. Melee ladder `00491260` `combat_DrlCanWeAttack`, end to end (B, `t1/raw_491260.txt`)
+
+Signature `(unit, targetHex, int* pathLen, int* path, int* rollOut)`. The
+code lives in `esi`. Every write to it, in address order: `491403` (result
+of `00491760`), `491420` (2), `491447` (2), `491471` (result of `00464a70`),
+`491494` (3), `4914b2` (6), `4914e7` (−1). Early returns: `4912c3` (0xd) and
+`49136d` (1). Nothing else writes `esi`; the tail exits at `4916d0`,
+`491731` and `491756` return `esi`.
+
+| # | Raw | Condition | Code | Side effects |
+|---|---|---|---|---|
+| 1 | `4912b1..4912d9` | `[0x7d0d20 + g_TurnScheduleIndex*0x14] == 1` (night; Q11) | 0xd | clears `DAT_004f4924` (Charge armed) |
+| 2 | `4912da..491379` | `state_ComputeMovePath(unit, +0x8c, target, pathLen, path, 0, 0)` with the strict-stacking flag `DAT_004f40f8 = 1` (orders.md §2 stacking pin); if `*pathLen <= 0` (`491342 jg`) it retries with the flag 0; if that also gives `<= 0` | 1 | a successful retry sets `local_4 = [esp+0x18] = 1` (`49137a`): the only path passes through a friendly-occupied hex |
+| — | `491382..4913e2` | asserts Range ≤ 1 (`drlcmbt.c` 0xc08) and `path[n-1] == target` (0xc09) | — | `DAT_004f9ed4 = path[n-2]` (`4913ec..4913f0`), the attack-from hex |
+| 3 | `4913e5..491407` | `00491760(unit, target, n, path) != 0` (Q2) | 1 | skips every later rung |
+| 4 | `491409..491420` | `004651c0(unit) == 0` (Q3) | 2 | clears `DAT_004f4924`; skips rung 5 (`491425 jne 491481`) |
+| 5 | `491429..491447` | `00464e50(unit, target, DAT_004f9ed4) == 0` (worthiness, Q13) | 2 | clears `DAT_004f4924` |
+| 6 | `491450..491477` | only if `DAT_004f4924 != 0`: `00464a70(unit, target, DAT_004f9ed4, 1, rollOut)` (Charge affordability, orders.md §1b) | its return, 5 or 7 | non-zero clears `DAT_004f4924`; 0 (including the free charge) keeps it set |
+| 7 | `491485..491494` | `supply - 1 < 0` (`dec; jns`), i.e. supply ≤ 0 | 3 | — |
+| 8 | `49149d..4914b2` | `supply - DAT_004f4924 - 1 < 0`: equals rung 7 for an ordinary attack, supply ≤ 1 for an armed charge | 6 | — |
+| 9 | `4914b7..4914e7` | only if `local_4 == 1` and code 0: `r = 0048ab80(unit, DAT_004f9ed4, target, 1)` (mode 1, Q4); `r == -1` or `004748a0(r, target) == 0` | −1 | — |
+
+Tail, after the code is final:
+
+- `4914ec..491564`, **regardless of the code**: attacker UNITTYPE class
+  (`+0x2c`) == 3 (Specialist) and target occupancy (`grid+0x6363a0`) == 2 →
+  modal `0x68` (title string 386 "Multi unit attack Question", body string 24,
+  buttons `0x276a`); `DAT_004f9ee8 = 1`, then 0 if the answer is `0x929`.
+  The port deliberately shows this picker only after eligibility (combat.md
+  "Wave 6 Task A", Arm B); unchanged here.
+- `491564..491670`, code 0 only: for each target occupant in stack order,
+  `00463840(occ, DAT_004f9ed4, target, 0, attacker)`; the first result 1 shows
+  modal `0x66` NOTICE / string 20 ("attack is coming from behind"), the first
+  result 2 shows "SURPRISE ATTACK !!!" (385) / string 21, or string 48 ("caught
+  them limbered up") when that occupant's Range > 1; then the loop stops.
+- `491670..491753`, code 0 only: the first target occupant with supply ≤ 0
+  shows NOTICE / string 49 (its Range > 1: "cannons … no shells") or string
+  26 ("defenders have no ammunition"). Return 0.
+
+**Codes 4, 8 and 9 are never produced by the live engine (B, by
+enumeration).** The full `esi` write list above, the two early returns, the
+return values of every callee that feeds `esi` (`00491760` 0/1, `004651c0`
+0/1, `00464e50` 0/1, `00464a70` 0/5/7 — all nine `ret` sites in
+`t1/raw_464a70.txt`), and the whole of `00490430` (`t1/raw_490430.txt`: its
+only code constants are 0xd, 0xa, 1, 0xb, 3, 2, 0xc and the 0/0xa of the
+`0x77` answer) produce none of them. `00490330` has exactly two callers,
+`416d3c` (ranged) and `416ff3` (melee) (`t1/xref_lane_a.txt`). The string
+slots of codes 4/8/9 (`5e0b58` = 43, `5e0b44` = 38, `5e0b60` = 45) are
+referenced only by `00490330` and by `00427640` ("show combat error message"),
+the presenter of the dead `Combat.c` engine (callers `45c3b1` pushes 0,
+`45f871` and `46077f` pass the code of `combat_CanWeAttackThisHex` `004205c0`,
+whose only code constants are 9, 2, 3 and 6). So the `00490330` arms 4, 8 and
+9 are unreachable. The spec's "code 4 = no place to fall back to" is the
+mode-1 probe below, and it is code −1, not 4.
+
+**Port mapping.** Today: `attackGates` `combat.cpp:283-304` (fired, supply,
+occupancy, limber), `canAttackHex` :309-321 (adds reach), `attackEligibilityFrom`
+:370-414 (reform, MP, Line of Fire), `resolveAttack` runs `canAttackHex`
+(:2080) before `attackEligibilityFrom` (:2131). Rung 2 = the port's path
+reachability (movement); rung 3 = `checkAttackMpCost` / the MP preview; rung
+4 has no port counterpart; rung 5 exists only for indirect empty hexes
+(:416-446); rung 6 = `planCharge`/`chargeReadiness` (Stage 11); rungs 7/8 =
+the port's supply gate (one test, and supply is checked before MP today); rung
+9 has no port counterpart.
+
+### Q2. `00491760` move-and-attack MP budget (B, `t1/raw_491760.txt`; confirms orders.md:2583)
+
+Inputs `(unit, target, n, path)`; `path[0]` is the unit's hex and
+`path[n-1]` the target. Returns 1 (refuse, code 1) or 0. Budget `mp =
+roster+0xa0`.
+
+- `4917f9`: weapon Range (`WEAPON+0x8c`) > 0 (in this ladder: Range 1) →
+  `mp - TERRFX(unit, target).+0x18 < 0` (`sub; jns`) → 1, else 0. Nothing
+  else.
+- Range 0: for `i = 0 .. n-3` (`ebp = n-2` iterations, skipped when
+  `n-1 <= 1`, `491851 jle`): `mp -= 00414e30(unit, path[i+1], path[i], 0).+0x10`
+  (ordinary step cost; the last edge into the target is excluded).
+- `4918f3..4919ad`: if class ≠ 5, formation (`+0xb0`) == 0 and UNITTYPE
+  "Form Change" (`+0x4c`) ≠ 0: form hex = `path[n-2]` when `n > 2`
+  (`49192f jle`), else the unit's own col/row (`+0x90/+0x94`);
+  `mp -= TERRFX(form hex).+0x14`; a Form cost `<= 0` (`49199f jg`) forces
+  `mp = -1`; formation is set to 1 for the next lookup.
+- `4919b8`: if `mp >= 0`: `mp -= TERRFX(path[local_c]).+0x18` (`local_c` is
+  `n-1`, so the target) and `mp < 0` → 1; `mp < 0` before this also → 1.
+- `491a26..491a31`: the remainder goes to `DAT_00519e24`; formation is
+  restored. No live MP is spent.
+
+Port: `computeAttackMpCostPreview` / `checkAttackMpCost` (`combat.cpp:329-368`)
+and the Stage 13 approach preflight already model this (orders.md "Stage 13
+T1"). No correction.
+
+### Q3. `004651c0` "too beat up" gate (B, `t1/raw_4651c0.txt`)
+
+Switch on the byte `DAT_005f3df8` (the Beginner/Intermediate/Advanced
+difficulty, menu.md:149; combat.md:1353's "combat context" wording names the
+same byte). The leader block is `combat_DrlBuildLeaderInfluenceBlock`
+`0044aed0(unit)`: `+0x6c` = u7, `+0x70` = u8 (after its attached-org and
+adjacency blending). Returns 1 = pass, 0 = code 2 (string 41).
+
+- 0 (Beginner) `4651e8..465234`: pass iff stat7 > 24 and stat8 > 24 and
+  stat9 > 24 (`cmp 0x18; jg`; each test returns 0 on failure, in that order).
+- 1 (Intermediate) `465235..4652aa`: the same three tests, then
+  `(160 - stat8 - stat9 - stat7) < u8` (`0xa0`, `setl`, strict).
+- 2 (Advanced) `4652ab..465367`: `t = ((u7 * 4.0 + stat10 + stat11) * (1/6)
+  - 70.0) * (-1/3) + 24.0` (`4ea230` = 4.0, `4ea310` = 0.16667, `4ea318` =
+  70.0, `4ea320` = −0.33333, `4ea328` = 24.0); pass iff stat7 > t, stat8 > t
+  and stat9 > t (`fcomp; test ah,0x41; je` continues, so equality fails), and
+  `(170 - stat7 - stat9 - stat8) < u8` (`0xaa`, `setl`).
+- Any other value (`4651df`): returns 0 (refuse).
+
+Port inputs: `BattleUnit::stat7/stat8/stat9/stat10/stat11`; u7/u8 =
+`leaderInfluenceValue(…, kSeverityBias / kBreakpoint)` (`combat.cpp:1275-1293`,
+own leader only, the disclosed approximation of `0044aed0`'s blending);
+difficulty = `AttackOptions::difficulty` (`combat.h:1610`) / `Prefs::difficulty`.
+The port has no counterpart of this gate. Second caller: `state_ValidateMoveOrder`
+`0045bd70` at `45c18e` refuses a move (modal `0x74`) when it fails; not
+chased.
+
+### Q4. The mode ≠ 0 search reached from `4914cc` (B, `win_0048a490.txt` `48a5b4..48a726`; `t1/raw_416c10*.txt`)
+
+Call: `0048ab80(unit, DAT_004f9ed4, target, 1)` → `0048a490(…, mode 1,
+budget 10)`, so origin = the attack-from hex and away = the enemy target, and
+`d = 00434230(origin, target)` is exact (adjacent). Mode ≠ 0 does, in order:
+
+1. `48a5cf`: `004dca30(target, unit, 1)` admits → return target (an
+   enemy-held target never admits: `4dcafe` side test, or occupancy 2).
+2. `48a5ed`, `48a636`: the origin's neighbours `d+1` (table `+0x38`) and
+   `d+5` (`+0x50`), no bounds or attacker-hex checks; the first that admits is
+   returned.
+3. `48a67f..48a704`: if the target has occupancy 1 and a same-side occupant,
+   `0048ab80(unit, target, neighbour(target, d), 2)`; else −1.
+
+Both flank hexes are adjacent to the target, so the `004748a0(r, target)`
+test at `4914db` always passes for a found `r`. **What it decides:** a melee
+attack whose only approach path enters friendly-occupied ground (rung 2's
+retry) and whose final approach hex has no admissible flank hex returns −1.
+`00416c10` (`416d7a..416d9f`) then raises modal `0x65` (buttons 4, title
+string 383 "WARNING", body string 10: "Sir, if we do not capture the enemy
+position, the brigade has no safe place to fall back, and will surely break
+and run. Are you sure you want the boys to…"). IDYES (6) clears the code to
+0 and the attack proceeds; any other answer passes −1 to `00490330`, whose
+default arm plays No_sir unless `ai_IsAutoPlayEnabled()`. The AI auto-answer
+for `0x65` is 7 (`00477660`, D), so an AI-issued attack in this situation is
+always refused, silently. Admission is `004dca30` flag 1 (the Flee column,
+orders.md "Stage 14 T1"), with the attacker's current formation.
+
+Port: no counterpart. It is a confirm rung inside the melee ladder, not a
+pure refusal, so spec Lane B item 5 needs a decision (see the findings
+below).
+
+### Q5. `00434230(origin, away)` for a non-adjacent away hex (B for the scan, M for the closed form; `win_00434230.txt`, `t1/dir434230_*.py`)
+
+`434243`: `004337d0(origin, away, 0)` builds the line in **caller order**
+(the third argument only gates the debug visualiser, `004337d0:28,150,172`,
+D). `434261..43429e`: for list entries `k = 0 .. count-1` in builder order
+(main entries `i = 1..N`, then every pushed spine/crossing entry in push
+order; **skipped entries are not skipped**), id = `col*100 + row`
+(`00475510`); for `d = 0..5`, `004747e0(origin, d) == id` → return `d`. The
+first entry that is an origin neighbour wins. With no match the loop leaves
+`d = 6`, the `i < gNumLosHexes` assert fires (`drllos.c` 0x207) and 6 is
+returned; with `count == 0` (origin == away) it returns 0 after the assert.
+`004747e0` returns −1 for a neighbour failing `00475620` (col ≤ W−2,
+row ≤ H−2, odd col ⇒ row ≥ 1), so an off-map main entry is passed over.
+
+Closed form (M; 212,800 interior pairs on 40×40/39×40 at distance ≤ 9, and
+113,120 all-on-map pairs on 20×20/19×20; `dir434230_model_output.txt`,
+`dir434230_edges_output.txt`): `d` is the direction of main entry 1, except
+(a) on the same-sign vertex lines `dc == da` (axial, `dc ≠ 0`), where entry 1
+is 2 hexes away and `d` is the direction of the first spine entry
+`(dc 0, da sign)`, i.e. straight N or S; and (b) 112 edge pairs whose entry 1
+fails `00475620`, where a later entry decides. No interior or edge case
+returned 6. A "neighbour nearest to the away hex, lowest index" rule (the
+research pass's modelled `d` for ranged attackers in `retreat_sim_output.txt`
+section 2) disagrees in 86,320 of the 212,800 pairs, mostly on distance ties.
+
+Port: `buildLosLine` (`rules/los.cpp:85-129`) keeps the original's entry
+order and keeps skipped entries in the list, so `d` is computable from
+existing code: iterate `buildLosLine(origin, away, xsize)` and return the
+first `d` whose `004747e0`-numbered neighbour (port `hexNeighbors` plus the
+`originalHexOnMap` `00475620` bound) equals `col*100+row`. Corner left U: an
+entry `(0, -1)` would encode as −1 and match an off-map neighbour; not
+observed in the sweeps.
+
+### Q6. Rout formation collapse and the attacker side (B, `t1/scan_rout_sites_output.txt`, `t1/raw_48b*.txt`, `t1/raw_48f3b0_48f480.txt`)
+
+Linear sweep of `48aba0..48f600` for every store to roster `+0xb0`/`+0xac`
+and every call to `00498be0`/`00498990`/`00497760`: 11 formation stores,
+each paired with an `+0xac` store, and no others.
+
+**Defender sites (confirmed).** `48b50e` and `48c121` (`0048aba0`, first and
+second exchange), `48ce9d` and `48dabc` (`0048c510`), `48e4a7` (`0048dee0`),
+`48f369` (`0048e740`). Each is in the defender loop (base `0x519e30`), on
+slot outcome == 2 only (`cmp eax,2; jne`): formation ← 0 (a zero register),
+then `+0xac` ← the outcome (2), then the history calls, then `00498be0(unit,
+0, 1)` (`48b585`, `48c194`, `48cf1c`, `48db35`, `48e51f`, `48f3f0`; the
+middle push is the same zero register), then `00497760` if the outcome is 2.
+Outcome 1 (retreat) reaches the same resolver call without the two stores.
+
+**Attacker sites (pinned).** All read `g_ComboAttackerUnit` (`0x519e38`) and
+its outcome slot `0x519e48`:
+
+| Site | Wrapper | Guard | Writes | Resolver |
+|---|---|---|---|---|
+| `48b3e2` / `48b403` | `0048aba0` exchange 1 | `[0x519e48] == 2` (`48b3c8`) | formation ← 0, `+0xac` ← 2 | `00498990(0)` at `48b6cb`, when `local_14 == 2` |
+| `48bfcd` / `48bff6` | `0048aba0` exchange 2 | same | same | `00498990` at `48c2cf` |
+| `48cd6d` / `48cd95` | `0048c510` exchange 1 | same | same | `48d063` |
+| `48d986` / `48d9ad` | `0048c510` exchange 2 | same | same | `48dc76` |
+| `48f450` / `48f46c` | `0048e740` | attacker slot outcome == 2, in the attacker loop (base `0x519e38`, count `DAT_00519e7c`) | same | `00498990(slot)` at `48f4bd`, for outcome 1 or 2 |
+
+`0048dee0` has no attacker store and calls `00498990` unconditionally
+(`48e54c`). The attacker never goes through `00498be0`. Order inside the melee
+wrappers (`48b3b1..48b6d3`): attacker store → `004974c0(attacker)` lifts the
+attacker off its hex (`48b4b2`; the hex is cleared, `currentHex = -1`) →
+defender loop with the `00498be0` calls → advance into an emptied hex
+(`00497550`) when the attacker outcome is 0 → `00498990`. `0048e740` never
+lifts the attacker: the eight `004974c0` callers (`t1/xref_4974c0.txt`) include
+the four other wrappers but no address in `48e740..48f600`.
+
+**`00498990(slot)` relocation (B, `t1/raw_498990.txt`).**
+1. `4989d9`: `004dca30(attackerHex, attacker, 1)` admits → stay there.
+   With the attacker still on its hex (`0048e740`) and alone, the
+   own-occupant rule admits without a terrain test, so **a routed or
+   retreating ranged attacker stays in place**. In the melee wrappers the hex
+   is empty or holds the stack partner, so the Flee admission (with the
+   collapsed formation for a rout) decides.
+2. `4989eb..498a55`: else neighbours `d = 0..5` of the attacker hex that are
+   adjacent to the defender hex (`004748a0`) and admit; the first wins.
+3. `498a5c..498ab2`: else `+0xac` ← 2 and slot outcome ← 2 (**no formation
+   write**), `0048ab80(attacker, attackerHex, defenderHex, 0)` (mode 0). The
+   result is not checked for −1 or for the own hex: a −1 decodes to (0, −1),
+   fails `004dca30`, and hits the `CanStackUnitHere` assert (`combatrl.c`
+   0xc35) before `00497550` (U: what Ignore then does).
+4. `00497550` moves the unit; outcome 1 → NOTICE / string 29 ("The
+   attackers withdrew…"), supply −2 (floored at 0) and a supply-pool update;
+   outcome 2 → `00497760(attacker, 1)`.
+
+**Port mapping.** Defender: `resolveAttack` → `resolveMoraleOutcome`
+(`combat.cpp:2391`) → `resolveRetreatOrDestroy` (:1891-1956) →
+`findRetreatHex` (:1810-1889). The port writes `outcomeCode = 2` only after
+the search, on the found-rout branch (:1931), and never sets formation 0. The
+original's collapse (formation 0, `+0xac` 2) comes before the search (the
+port's `findRetreatHex` call at :1899), on the found and the trapped branch
+alike; the trapped branch then overwrites `+0xac` with 5 when it removes the
+unit. Attacker: the port models only the `0048e740` attacker
+(:2634-2657, `resolveMoraleOutcome` on the attacker), which **searches and
+moves** the attacker, or destroys it when trapped. The original keeps a lone
+ranged attacker in place and never destroys it through this path. The melee
+attacker's outcome feeds only the morale/VP aggregate and the CR 0x18 history
+term (:2260-2266, :2777, :2814); the port has no formation collapse,
+`outcomeCode = 2`, string 29 notice, supply −2 or relocation for it.
+
+### Q7. `LAB_0048f3ea` and `DAT_004f9ee0` (B, `t1/raw_48f3b0_48f480.txt`, `490c80..490dd0`)
+
+`DAT_004f9ee0` = **the defender withdraws its artillery**. References
+(`t1/xref_lane_a.txt`): zeroed by `00416c10` before `00490430` (`416c58`) and
+copied into the attack command (`416ca7`); restored from the command by
+`input_ApplyAttackCommand` (`44d3d7`); written in `00490430` at `490d0a` (1)
+and `490d16` (0); read in `0048e740` at `48eac2`, `48edf2`, `48f3de`.
+Writer: after the code-0 path of `00490430` (`LAB_00490bc9`), when the final
+hex holds a Range > 1 unit (`004911e0`) and no class 9/10 unit, modal `0x6a`
+(buttons 2, `0x270f`, title string 388 "Artillery Retreat Question", body string 47 "Defender: Will you
+withdraw your artillery, while the bombardment is just startin'?"); IDYES →
+1. When it is 1, `490d20 jne 490e57` skips the counter-battery question
+(`0x6b`, title 389 "Artillery Duel Question", body string 50, `DAT_004f9ee4`), so the two flags are exclusive. AI
+answer (`00477660` case `0x6a`, D): one `rng_RandCrt` draw, 7 (No) when
+`(r*100) >> 15 < 0x60`, else 6.
+
+Readers in `0048e740`: `:108` (`48eac2`) multiplies the forward fire power
+against a Range > 1 defender by 0.25 (`4ea478`); `:204` (`48edf2`) is the #11
+duel gate `DAT_004f9ee4 != 0 && DAT_004f9ee0 == 0`; `:358` (`48f3dc..48f3ea`)
+sends the defender at index `local_18` (the last Range > 1 defender, `:53-61`
+and `:322`) with outcome 0 to `00498be0(unit, 0, 1)` — the withdrawal moves
+the battery through the ordinary retreat resolver, without formation collapse
+or `00497760`.
+
+**Not inside the #11 block.** The `48f3dc` test sits in the defender
+resolution loop that starts at `48f346`, after the duel block
+(`0048e740:196-291`, entered at `48edf2`) has ended; it is reached whether or
+not the duel ran. But the mechanic (the modal, the 0.25 multiplier and the
+withdrawal) is one feature that is wholly unported, and #11's issue text
+already names `DAT_004f9ee0` as an unpinned gate term. Port: no counterpart
+(`combat.cpp:2508` only mentions the flag). It stays out of Stage 15 with
+#11; the pin above should be added to #11.
+
+### Q8. `00498be0` and `00498990` consumption of the search (B, `t1/raw_498c60_498cd0.txt`, `win_00498be0.txt`)
+
+`00498be0(unit, mode, check)`; every caller passes `mode = 0`, `check = 1`.
+`498c5c..498c87`: `0048ab80(unit, g_ComboDefenderHex (0x519e70),
+g_ComboAttackerHex (0x519e74), mode)` — origin is the defender hex, away the
+attacker hex. `498c99..498cad`: result == `unit+0x8c` **or** (result ==
+`g_ComboDefenderHex` and mode == 0) → −1 (trapped). A result elsewhere
+retreats: modal string 28 ("the defender's men have given up their
+ground"; string 29 when `mode != 0`), supply −2 (to 0 below 3) when
+`mode == 0`, retreat clip, facing
+history cleared, morale recomputed, `0044d710` move with `DAT_004f40f8 = 0`.
+
+Trapped: naval classes 0xb/0xc get `004b7ec0`. Then `004748a0(defenderHex,
+attackerHex)`: **not adjacent** → string 33 ("deserted"), the unit's
+strength to `g_BattleDestroyedBySide`; **adjacent** → string 31 ("had no
+choice but to surrender"), to `g_BattleSurrenderedBySide`. Both remove the
+unit (`004974c0`), set `+0xac = 5` and its slot outcome 5. Port:
+`resolveRetreatOrDestroy` (`combat.cpp:1901` `trapped = !hex || *hex ==
+unit.hexId`) matches the own-hex rule (line :1901); the presenter keys off `destroyed`
+(battle_screen trapped notice), matching the adjacency selector.
+
+`00498990` (Q6) applies **none** of these rules: own hex first, then
+attacker-hex neighbours beside the defender, then a mode-0 search whose
+result is used unchecked.
+
+### Q11. Night rung (B, `t1/raw_491260.txt` `4912b1`, `t1/raw_490430.txt` `490565`, `t1/raw_turntime_loader.txt`)
+
+Both ladders test `[0x7d0d20 + g_TurnScheduleIndex(0x5e0624)*0x14] == 1`
+(`cmp …,1; jne`). `loader_ReadTurnTimeTable` `00470580` fills 0x14-byte rows
+from `g_TurnTimeTable` `0x7d0d10`: the time string at `+0`, the row index at
+`+0xc`, and the second column's `atoi` at `+0x10` (`47066d mov [ebp+0x10],eax`;
+`470675 add ebp,0x14`). So the test reads TURNTIME column 2 of the row at
+`g_TurnScheduleIndex` (0-based). Shipped `SPREAD/TURNTIME.TXT`: 3:00 → 1,
+6:00 → 2, 19:00 → 3, all others 0. Only 1 refuses: dawn (2) and dusk (3) are
+allowed. Port: `turnScheduleIsNight` (`gamedata/turn_schedule.cpp:21-25`,
+`fieldInt(t, idx, 1) == 1`) via `TurnController::isNight`
+(`rules/turn.cpp:196-199`) is exactly this test.
+
+### Q13. Windows the spec relies on, re-walked (B)
+
+- **Dispatch `00416c10`** (`t1/raw_416c10_head.txt`, `416c48..416c52`): `ebx =
+  WEAPON[+0x8c]` (Range) of the selected unit; `cmp ebx,2; jl 416d4f` → melee
+  `00491260` (`416d70`), else `00490430` (`416c89`). Confirmed.
+- **Ranged `00490430`** (`t1/raw_490430.txt`, `490565..490623`): 0xd night
+  (`49056d`), 10 formation 0 and Form Change ≠ 0 (`490588`, `4905a3`), 1
+  `mp - TERRFX(target).+0x18 < 0` (`4905bb jns`), 0xb `distance > Range`
+  (`4905c7 cmp [esp+0x2c],ebp; jle`), 3 supply ≤ 0 (`4905d4 jg`), 2
+  `00464e50(unit, target, DAT_004f9ed4)` == 0, 0xc `00433350` == 0 and
+  `DAT_005f3df9` ≠ 0. **Sharpened:** `490623 cmp esi,0xc; je 490630` — 0xc
+  does not return at once. With an indirect weapon (`DAT_004f9ef0`) the
+  `0x77` block can overwrite it (Stage 14 "Click path"); with a direct weapon
+  it is returned at `LAB_00490bc9`. The distance is `00434080(DAT_004f9ed4,
+  target)` (`490559`), with `DAT_004f9ed4` = the unit's own hex here.
+- **Worthiness `00464e50`** (`t1/raw_464e50.txt`, `464e50..464f6d`): 1.2
+  (`0x3ff33333_33333333`), replaced by 1.1 (`0x3ff19999_9999999a`) when Range
+  > 1 (`464e96 jle`) or class 5 and formation 0 (`464eb9`, `464ec0`);
+  `00464f70(unit, target, fromHex, 4, 0)`; `fcom; test ah,0x41; jne` →
+  strictly greater passes; `004694d0(target) == 0` fails; `00475180(unit) /
+  sum` compared with 4.0 (`4ea230`), strictly greater passes. Confirmed.
+- **`00490330` jump table `4903f4`** (`gate-raw-490330*.txt`): `dec eax; cmp
+  eax,0xc; ja default`; 1→40, 2→41, 3→42, 4→43, 5 default, 6→44, 7→39, 8→38,
+  9→45, 10 → bare `ret` (`4903f3`), 11/12 default, 13→187; codes 0, −1 and
+  > 13 take the default. Confirmed; full map in orders.md.
+- **`0048a490`** (`win_0048a490.txt`): rows at body `esp+0x20` d+3, `+0x38`
+  d+1, `+0x50` d+5, `+0x68` d+2, `+0x80` d+4 (the stores at `48a4b9..48a53b`
+  sit before the four pushes, +0x10); `48a53f`: budget < 0 → −1; mode 0
+  probes d+3, d+2, d+4, d+1, d+5, each skipped off-map or on
+  `g_ComboAttackerHex`, `004dca30(…,1)` admits → return; else occupancy == 1
+  and same side → fallback; recursion `search(unit, fallback, origin, 0,
+  budget−1)` in fallback order, first ≠ −1 wins. Confirmed (the recursion
+  passes a literal mode 0).
+- **`004dca30`** (`win_004dca30.txt`): occupancy 2 → 0 (`4dcaa5`); occupancy
+  1 and occupant id (`roster+0`) == mover id → 1 (`4dcae8..4dcaf4`), **before**
+  any terrain test; else side must match (`4dcb05`), both UNITTYPE Stack
+  (`+0x34`) non-zero and different; then `00415680(col, row, unit, flag, 0)`.
+  Confirmed.
+
+
+### Q9. Live leader casualty and replacement chain (B unless tagged; `t1/laneC/`)
+
+All windows in `re/export/stage15-evidence/t1/laneC/` (`raw_<addr>.txt`, made by `t1/fn.py`,
+which disassembles from each address to the start of the next decomp shard). Globals read from
+the bytes: `g_UnitDataTable` ptr `7d0fc0` (stride 0xf8), `g_OrgTable` `7d0fc4` (stride 0xe8),
+`g_LeaderTable` `7d0d04` (stride 0xa0), `g_UnitTypeTable` `7d0d0c` (stride 0x64),
+`g_BranchTable` `7d0cd8` (stride 0x18c = 99 dwords), `g_RankTable` `7d0ce0` (stride 0x2c),
+`g_NumUnits` `7d0bd8`, `g_NumOrgs` `7d0bd4`, `g_NumLeaders` `7d0ce8`. Sentinel `0x1869f` = 99999.
+Every table below is **bytes-verified** unless tagged.
+
+**Record offsets this chain uses** (leader offsets from the `.LDR` jump table, Q10; resolver
+offsets from `loader_ResolveRosterRefs` `00408b70`, decomp-only):
+
+| Table | Offset | Meaning | Source |
+|---|---|---|---|
+| roster | `+0x08` | org index (from `.UDT` f1) | 408b70 (D); read at 462e80 (B) |
+| roster | `+0x6c` / `+0x70` | leader id (`.UDT` f6) / resolved leader index | 463600 writes `+0x6c` (B); 462b80 reads `+0x70` (B) |
+| org | `+0x00` | org id | B |
+| org | `+0x58` | resolved UNITTYPE index (`.ORG` f3 — the port's `OrgRecord::parentOrgId` is this unittype id; every BULL1 row holds 1001 etc.) | 408b70 (D) |
+| org | `+0x64` / `+0x68` | commander leader id (`.ORG` f5) / resolved index | 463600 writes `+0x64` (B); 4634e0 reads `+0x68` (B) |
+| org | `+0x84` | side (`.ORG` f12) | B |
+| org | `+0x90` / `+0x98` / `+0xa0` | corps / division / brigade ancestor ids (`.ORG` f15-17) | B |
+| org | `+0xb0..+0xbc` / `+0xc0..+0xcc` | 4 pool leader ids (`.ORG` f19) / resolved indices | B |
+| org | `+0xd0` | unit index that maps to this org (99999 if none) | 408b70 (D) |
+| org | `+0xd4` | level 0 corps … 3 regiment (`.ORG` f20) | B |
+| unittype | `+0x44` / `+0x48` | Branch id / resolved BRANCH row index | `004a11e0` writes `+0x48` (B, below) |
+| leader | `+0x54` `+0x58` `+0x60` | side / branch id / rank id (`.LDR` f3/f4/f5) | B (407040) |
+| leader | `+0x64` | resolved RANK index (position in RANK.TXT) | 408b70 (D) |
+| leader | `+0x78` | live health (`.LDR` f10) | B |
+| leader | `+0x80` | "referenced" flag: reset to 0, set 1 when any unit leader field, org commander, org f18 slot or org pool names the leader | 408b70 (D) |
+| leader | `+0x84` / `+0x88` | current org id / org index | 463600 writes `+0x84` (B); 408b70 resolves `+0x88` (D) |
+| leader | `+0x90` / `+0x94` | out-of-action flags (`.LDR` f14/f15; loader clamps to 0/1) | B (407040 tail 407284..) |
+| branch row | `+0xcc` / `+0x10c` / `+0x14c` | max / target / min rank **id**, 8 dwords each, index `side*4+level` (side 0 Confederate) | `loader_ReadBranchTable` 004074d0 (B: only these 24 dword stores) |
+| branch row | `+0xec` / `+0x12c` / `+0x16c` | the same three arrays as **RANK indices** | `004a11e0` (B, below) |
+
+**Branch/rank index resolver `004a11e0`** (raw `raw_4a1180_branch_rank_resolve.txt`,
+`4a11e0..4a131f`, B): for every unittype, `+0x48` = index of the BRANCH row whose id equals
+`+0x44`; then for every branch row and every RANK row r, each of the 8 dwords at `+0xcc` /
+`+0x14c` / `+0x10c` equal to `rank[r].id` gets `r` stored 0x20 bytes later (`mov [eax+0x20],edx`
+at `4a126f`, `4a12ab`, `4a12e4`). So the band arrays at `+0xec` / `+0x16c` hold rank indices
+(0 = Admiral … 12 = Lieutenant). An earlier fixed-displacement scan found no writer for these
+offsets; this loop writes them through a walking pointer.
+
+#### `00462a60` → `00462b80` casualty roll (raw `raw_462a60.txt` tail, `raw_462b80.txt`)
+
+- `462b46..462b63`: `462b80(unit, severity, rear)` is called only when the 7th argument is 0
+  or 99999 (B). This is the tail of `00462a60`, after `00494750`.
+- `462b80`: `chance = round(100 * ((S*3.0 + 1500.0) * (1/6000) * severity [+0.05 if rear]
+  [*0.5 if class == 4]))`, with `S = 00475180(unit)` (effective strength) and the constants at
+  `4ea228/280/288/290/268/298` = 3.0, 1500.0, 1.6667e-4, 0.05, 0.5, 100.0 (`consts_462b80.txt`).
+  The rounding is `00475250`.
+- **RNG draw 1** `462c29` `rng_RandCrt()%100`. Hit iff `chance > roll` (`462c36 cmp chance,
+  roll; jg`), or the debug force flag `DAT_00519e90 != 0` (its only writer is `484a47`).
+- **RNG draw 2** `462c49` `rng_RandCrt()%130`, only on a hit: `leader[roster+0x70].+0x78 -=`
+  that value, floored at 0 (`462c77 jge`). Health 0 counts a kill: `+1` to a player-relative
+  counter (`6026d4` or `6026d8`) and to `7d0f80[side]`. Otherwise it counts a wound
+  (`6026dc/6026e0`, `7d0f88[side]`).
+- `462ccc`: `462cf0(unit, leaderIdx)` is non-zero ⇒ `462e60(-1, unit)` (`462cd9 push -1`). The
+  function returns the hit leader's index, or 99999 if no casualty. `004df000` is `rng_RandCrt`
+  (`raw_4df000.txt`, the CRT LCG on `4ffe3c`, the same stream as `00466b80`; rng.md Stream 2).
+
+#### `00462cf0` band check (raw `raw_462cf0.txt`)
+
+On `h = leader+0x78`:
+- `1 <= h <= 40` (`462d07 jl` / `462d0c jg`): modal `0x78`; sets `+0x94 = 1` and `+0x90 = 1`;
+  returns 1.
+- `h == 0`: modal `0x78`; sets `+0x94 = 1`; returns 1.
+- `41 <= h <= 60` (`462dda` / `462ddf`): Yes/No modal `0x67`; sets `+0x94 = 1`. On IDYES(6)
+  it also sets `+0x90 = 1` and returns 1.
+- `h > 60`: returns 0.
+
+The AI auto-answer for `0x67` is 6 (`00477660:23-24`, D), so under AI control the 41..60 band
+always replaces.
+
+#### `00462e60(orgArg, unit)` select and replace (raw `raw_462e60.txt`, `462e60..462f87`)
+
+- Entry `462e67..462e86`: if `0 <= unit < g_NumUnits`, then `org = roster[unit]+0x08` and the
+  first argument is ignored. Otherwise `org = orgArg`. **The `-1` from 462b80 is a placeholder
+  org argument**, overwritten from the unit.
+- Tier order, first non-99999 wins:
+
+  | Tier | Call | Then |
+  |---|---|---|
+  | 1 | `4636b0(org)` | `4637e0(L)`, then `463600(org,unit,L)` |
+  | 2 | `4634e0(org)` | `462e60(leader[L]+0x88, -1)` (recursive refill **first**), then `463600(org,unit,L)`. **No `4637e0`.** |
+  | 3 | `463390(org)` | `4637e0(L)`, then `463600` |
+  | 4 | `4632a0(org)` | `4637e0(L)`, then `463600` |
+  | 5 | `4631d0(org)` | `463600` (no pool removal) |
+  | 6 | `462f90(org)` (mint) | `463600` if not 99999; the mint never returns 99999 |
+
+- `4637e0(L)` (`raw_4637e0.txt`, B): in the org at `leader[L]+0x88`, every pool slot whose id
+  (`+0xb0+4k`) != 99999 and whose index (`+0xc0+4k`) == L gets its **id** set to 99999. The index
+  slot is left stale, which is harmless because tier 1 tests the id.
+
+#### Tier predicates
+
+`band(org, ownBranchRow, L)` below means `branch[ownBranchRow].+0xec[i] <= leader[L].+0x64 <=
+branch[ownBranchRow].+0x16c[i]`, both bounds inclusive. Here `i = cand.side*4 + cand.level`
+taken from the **candidate** org (`463751/463757`), and `ownBranchRow = unittype[org.+0x58].+0x48`
+of the **casualty's** org (`46376b`, the second argument).
+
+- **Tier 1 `004636b0`** (`4636b0..463716`): scans the org's 4 pool slots, k = 0..3. It takes slot
+  k if id != 99999, `0 <= index < g_NumLeaders`, and `leader.+0x60 < best` (`463704 cmp best,rank;
+  jle skip`, strict). The result is the lowest rank **id** (most senior), first slot on a tie.
+  **No health, flag or band test.** A dead or wounded pool leader is eligible.
+- **Tier 2 `004634e0`** (`4634e0..4635f8`):
+  - Returns 99999 if `org.level == 3` (`463520`).
+  - Otherwise it scans every org c ≠ org (`463559`) in index order with all of:
+    - `c.level - org.level == 1` (`463563`).
+    - c's parent field equals `org.+0x00`: level 0 tests `c.+0x90`, 1 tests `c.+0x98`, 2 tests
+      `c.+0xa0` (`46356e/46357a/463586`).
+    - `unittype[c.+0x58].+0x44 == unittype[org.+0x58].+0x44` (same branch id, `4635a1`).
+  - On such an org it takes leader `L = c.+0x68` (c's commander) if:
+    - `leader[L].+0x88 != org` (`4635ba`).
+    - `leader[L].+0x78 >= 99` (`4635c2 cmp 0x63; jl skip`, i.e. `> 98`).
+    - `leader[L].+0x60 < best` (`4635cb jge skip`, strict).
+  - Lowest rank id wins; the earliest org wins a tie. `c.+0xd0` is not tested.
+- **Tier 3 `00463390`** (`463390..4634d7`):
+  - Returns 99999 if `org.level == 0` (`4633bb`).
+  - Otherwise it scans orgs c in index order (**c == org is not excluded**) with all of:
+    - `0 <= c.+0xd0 < g_NumUnits` (`463404/46340c`).
+    - `c.level == org.level` (`463418`).
+    - The same parent at the level above: level 1 tests `+0x90`, 2 tests `+0x98`, 3 tests
+      `+0xa0` (`463434/46344d/463466`).
+    - The same branch id (`463485`).
+  - Then `L = 463720(c, ownBranchRow)` (`4634a9`). The **first org** with any L != 99999 returns;
+    there is no comparison across orgs.
+  - `00463720` (`463720..4637d9`) scans c's 4 pool slots: id != 99999, `leader.+0x60 < best`
+    (`463789 jle skip`, strict), and `band` (`4637b0 jg skip`, `4637b8 jl skip`). The result is
+    the lowest rank id inside the band, earliest slot on a tie. No health test.
+- **Tier 4 `004632a0`** (`4632a0..46338e`): as tier 3, without the level-0 refusal and without
+  the parent test. It requires `c.+0xd0` valid, `c.level == org.level`,
+  `c.+0x84 == org.+0x84` (same side, `463328`) and the same branch id (`463342`). Then
+  `463720(c, ownBranchRow)`, first org wins, c == org not excluded.
+- **Tier 5 `004631d0`** (`4631d0..463297`): scans leaders in index order and returns the
+  **first** with all of:
+  - `+0x80 == 0` (`46322b`).
+  - `+0x54 == org.+0x84` (side, `463231`).
+  - `+0x78 > 0` (`463236 jle skip`, strict).
+  - `+0x90 == 0` (`46323c`).
+  - `+0x58 == unittype[org.+0x58].+0x44` (branch, `463242`).
+  - `+0x60 < 99999` (`463247`).
+  - `branch[unittype[org.+0x58].+0x48].+0xec[i] <= +0x64 <= ...+0x16c[i]`, with `i = org.side*4
+    + org.level` of the casualty's own org (`46326c jg skip`, `463274 jge take`).
+
+  There is no rank ordering.
+- **Tier 6 mint `00462f90`** (`raw_462f90.txt`): the mint builds a 0x28-dword stack record R at
+  `esp+0x14` and stores:
+
+  | Address | Store |
+  |---|---|
+  | `462fd7` | `R+0x54` = `org.+0x84` (side) |
+  | `462fdb` | `R+0x58` = `unittype[org.+0x58].+0x44` (branch id) |
+  | `462ff3/462ffd` | `R+0x60` = `branch[row].+0x14c[side*4+level]` (the **min** rank id for that side and echelon) |
+  | `463038..463048` | `R+0x68`, `+0x6c`, `+0x70` = 0x32 (50) |
+  | `46304f..46305b` | `R+0x74`, `+0x78` = 0x63 (99) |
+  | `463064`, `46306b`, `46307d` | `R+0x8c`, `+0x90`, `+0x94` = 0 |
+  | `463072` | `R+0x98` = 1 |
+  | `463084..463098` | **RNG draw 3**: `R+0x7c` = `rng_RandCrt() % 20` (portrait id) |
+  | — | `R+0x2c` = branch name (`row+4`) |
+  | — | `R+4` = per-level branch suffix (`row + 0x2c + level*0x28`) + `" Leader #%d"` (format `4f495c`), retried with ebp = 0,1,… until `0041d5a0` reports the name unique (asserts at 99999) |
+  | — | `R+0` from `0041de30` (per-side id counter) |
+
+  Then `rep movsd` 0x28 dwords to `g_LeaderTable[g_NumLeaders]`, `++g_NumLeaders` (`4631a6`),
+  `00408b70` (re-resolve), and the function returns the old count (`4631b5`). Neither `0041d5a0`
+  nor `0041de30` draws RNG (`../../win_0041d5a0.txt`: only `call 475020`). The mint leaves
+  `+0x5c/+0x64/+0x80/+0x84/+0x88/+0x9c` unwritten. `00408b70` (D) resets or re-derives every one
+  of them (`+0x80 = 0`, `+0x88 = 99999` at entry, rank and branch indices, `+0x9c`).
+- **Apply `00463600(org, unit, L)`** (`463600..4636aa`):
+  - `org.+0x64 = leader[L].+0x00` (`463630`).
+  - `leader[L].+0x84 = org.+0x00` (`463643`).
+  - If `0 <= unit < g_NumUnits`: `roster[unit].+0x6c = leader[L].+0x00` (`46366f`).
+  - Then `00408b70(...)` (`4636a1`).
+  - Nothing is written to the outgoing leader. Its `+0x80` falls back to 0 on re-resolve unless
+    something else still names it.
+
+**Tier-2 refill semantics (B for the call order, inference for the consequence).** The refill
+runs before the parent apply, with `unit = -1`. It therefore rewrites only the subordinate org's
+commander `+0x64`. The subordinate org's own units keep `roster+0x6c` = the promoted leader. So
+after a tier-2 promotion the promoted leader commands the casualty's org **and** still leads the
+subordinate's units. The refill runs the full six-tier chain (it can itself promote with tier 2,
+recursing down to level 3, and it can mint).
+
+**RNG order (B):**
+1. Draw 1, the casualty roll (`462c29`).
+2. Draw 2, the wound amount (`462c49`), only on a hit.
+3. No draws in `462cf0` or tiers 1-5.
+4. One draw per mint (`463084`), only when tiers 1-5 fail for that org.
+
+A tier-2 refill that ends in a mint draws during the recursion, before the outer apply. A chain
+therefore draws 1, 2, or 2 + (number of mints along the refill path). Everything is on the
+`rng_RandCrt` stream.
+
+**Port mapping (at `70271e8`).**
+- `rollLeaderCasualty` `engine/src/rules/combat.cpp:1234-1273` matches 462b80: the formula at
+  :1242-1251, draw 1 `rng.roll(0, 99)` at :1253 with the same strict `roll < chance` (:1254),
+  draw 2 `rng.roll(0, 129)` at :1258, the floor and kill/wound split. The port lacks only the
+  debug force flag and the player-relative counters. Its `[0,100]` clamp is inert.
+- `leaderHealthBand` :1140-1144 matches 462cf0's three bands. The port replaces in the 41..60
+  band without asking, which equals the AI auto-answer; the human Yes/No is not modelled. The
+  port does not set `+0x90/+0x94`.
+- `selectAndReplaceLeader` :1165-1232 is the `00424370` shape and matches **no** live tier:
+  - Its Tier A (:1176-1180) is a first-eligible pool scan gated on `!assigned && health > 60`
+    (`leaderEligible` :1149-1154). Tier 1 has no health or assigned test and picks the lowest
+    rank id.
+  - Its Tier B (:1188-1192) is "any same-side eligible leader" and has no live counterpart.
+  - Its mint (:1217-1230) copies the outgoing triad. The original writes 50/50/50, 99/99, a
+    rank id and rand%20.
+
+**Data the port has / lacks, per tier.**
+- The port loads `.UDT`, `.LDR`, `.ORG`, `UNITTYPE.TXT` and `WEAPON.TXT` (`game_set.cpp:193-197`).
+  It does **not** load `BRANCH.TXT` or `RANK.TXT` (no loader; `roster.h:65-68` only names them in comments for the `.LDR` field 4/5 joins).
+- `BattleState` (`battle_state.h`) holds no org table. Each `BattleUnit` holds a private copy of
+  its org's pool (`leaderPoolIdx`, built at `battle_state.cpp:47-55`). `LeaderState` (:110-117)
+  holds only health, assigned, a derived side and u6/u7/u8.
+
+| Tier | Needs | Port status |
+|---|---|---|
+| 1 | org pool per **org**, mutable (`4637e0` removal is shared by every unit of the org); leader rank id `+0x60` | pool: per-unit copy (needs per-org state); rank id: `LeaderRecord::rankId` (roster.h:70), not in `LeaderState` |
+| 2 | org id, level `+0xd4`, parent ids `+0x90/+0x98/+0xa0`, unittype `+0x58` → Branch `+0x44`; mutable org commander `+0x64/+0x68`; leader current org `+0x88`; health; rank id | static `OrgRecord` has id, `orgLevel`, `corps/division/brigadeOrgId`, `leaderId`, field 3 (= unittype id, misnamed `parentOrgId`); UNITTYPE `Branch` column available. **Missing**: mutable per-org commander and leader→org (`+0x84/+0x88`) state in `BattleState` |
+| 3, 4 | the above, plus org `+0xd0` (org has a unit), org side `+0x84`, BRANCH max/min rank per side×level (`+0xec/+0x16c`), RANK index (`+0x64`) | `+0xd0` derivable from roster units' org (and `.UDT` f22 attached org); side: `OrgRecord::side`. **Missing**: BRANCH.TXT and RANK.TXT |
+| 5 | leader side `+0x54` (`.LDR` f3), `+0x80` referenced flag, `+0x90` flag (`.LDR` f14), branch id, rank id/index, BRANCH band | **Missing / wrong**: `LeaderState::side` is derived only for leaders some unit or pool references (battle_state.cpp:205-223), so an unreferenced Union leader reads side 0. `.LDR` f3 sits in `LeaderRecord::raw`. `assigned` is set only from unit `leaderIdx`, while the original's `+0x80` also counts org commanders, the org f18 slot and pools. `+0x90` is not modelled. BRANCH/RANK are not loaded |
+| 6 | org side and level, unittype branch row, BRANCH min rank id `+0x14c`; name strings only for display | **Missing**: BRANCH.TXT (min rank). Name is display-only |
+
+### Q10. Leader live health (B; `t1/laneC/ldr_*`)
+
+- **`.LDR` reader `00407040` jump table** at `407340`, 17 entries, index = field − 1. Field 0, the
+  id, is stored before the loop at `407105` (`[ebx-0x90]`). Fields > 17 hit `ja 407278` and are
+  skipped, so field 18 is never stored. Decoded by `ldr_jumptable.py` → `ldr_jumptable.txt`
+  (B):
+  - f1 → strcpy `+0x04`; f2 → strcpy `+0x2c`.
+  - f3 → `+0x54`, f4 → `+0x58`, f5 → `+0x60`.
+  - f6 → `+0x68`, f7 → `+0x6c`, f8 → `+0x70`.
+  - **f9 → `+0x74`, f10 → `+0x78`**, f11 → `+0x7c`.
+  - f12 → `+0x84`, f13 → `+0x8c`, f14 → `+0x90`, f15 → `+0x94`, f16 → `+0x98`, f17 → `+0x9c`.
+
+  This upgrades the f6/7/8 → `+0x68/+0x6c/+0x70` mapping from D to **B**.
+- **Live health is `+0x78` = `.LDR` field 10** (B):
+  - 462b80 subtracts from it.
+  - 462cf0 bands it.
+  - Tier 2 requires it `>= 99`; tier 5 requires it `> 0`.
+  - The mint writes 99 to both `+0x74` (f9) and `+0x78` (f10).
+- **Corpus** (`ldr_survey.py` → `ldr_survey_output.txt`; 215 files, 413,027 rows):
+  - Field 10 is 99 in 412,890 rows, 80 in 84, 59 in 19, 70 in 7, plus 17 other values (0×3,
+    5…93) from one file. **No row holds 100.**
+  - Field 9 is 99/80/59/70 only.
+  - Fields 9 and 10 differ only in `SAVEGAME/TUTOR2.LDR` (28 rows, `ldr_f9_ne_f10.txt`), the
+    saved mid-battle state. Field 10 moves in play and field 9 does not, which fits field 10
+    being live health.
+  - BULL1.LDR: field 10 = 99 in all 193 rows.
+  - 109 scenario rows in 109 files start wounded (80/70/59 in both fields).
+  - Fields 14/15 (`+0x90/+0x94`) are 1 only in TUTOR2 (16/19 rows).
+- **Port verdict: wrong.** `LeaderState::health` defaults to 100 (`engine/src/rules/
+  battle_state.h:111`, comment :109 "a port assumption"). `buildBattleState` assigns that default
+  (`battle_state.cpp:176`) and copies only u6/u7/u8 (:178-182). No code reads `.LDR` field 10.
+  The fix is to **load field 10**, not to change the constant to 99: 137 corpus rows (109 of them
+  in scenario files) differ from 99. The field is already serialized (`save_file.cpp:161,171`),
+  so no save-format change is needed for health itself. Consequences of the current 100:
+  - Every leader passes tier 2's `>= 99` even after a scenario-authored wound.
+  - Post-hit bands are off by one point (and by up to 41 for the 59-health leaders).
+
+### Decision-affecting findings (Stage 15 T1)
+
+Each item contradicts or sharpens the spec
+(`docs/superpowers/specs/2026-11-18-cwg2-stage15-ladder-retreat-leaders-design.md`);
+the proposed amendment is one line. The spec itself is not edited here.
+
+**Lane A — ladders**
+
+1. Melee ladder has nine rungs, not six (Q1): Charge affordability `00464a70`
+   (5/7) sits between worthiness and supply, `00491760` gives code 1 like the
+   path rung, and the mode-1 probe gives −1 last. *Amend:* "Melee ladder
+   `00491260`: 0xd night → 1 no path → 1 `00491760` → 2 `004651c0` → 2
+   `00464e50` → 5/7 `00464a70` (Charge armed only) → 3 supply ≤ 0 → 6 supply −
+   charge ≤ 0 → −1 mode-1 probe (only when the strict-stacking path failed)."
+2. Codes 4, 8 and 9 are unreachable in the live engine (Q1). *Amend:* "Codes
+   4/8/9 have no producer; their `00490330` arms are mapped for completeness
+   only and need no rung."
+3. The mode ≠ 0 probe is a **confirm rung** of the melee ladder (Q4): code −1
+   raises WARNING modal `0x65` (string 10, Yes/No); Yes proceeds, No plays
+   No_sir; the AI auto-answers No. *Amend Lane B item 5 / Boundaries:* "Port
+   the mode-1 probe as the melee ladder's last rung with the `0x65` confirm
+   (AI: refuse silently), or record it as an explicit deferral — owner
+   decision."
+4. `004651c0` is a difficulty-keyed stat gate (Q3). *Amend:* "`004651c0`:
+   Beginner stat7/8/9 > 24; Intermediate also `160 − stat7 − stat8 − stat9 <
+   u8`; Advanced stat7/8/9 > `((4·u7 + stat10 + stat11)/6 − 70)·(−1/3) + 24`
+   and `170 − … < u8`; other difficulty values refuse." The ladder therefore
+   needs the difficulty as an input as well as the night flag.
+5. Ranged 0xc does not short-circuit (Q13): `490623` lets 0 and 0xc into the
+   indirect `0x77` block. Already ported (Stage 14), but the "first failure
+   wins" table needs the note. *Amend:* "Ranged rung 7 (0xc) is returned only
+   after the indirect-weapon block, which can clear it."
+6. The melee tail raises notices on success (rear-attack strings 20/21/48 and
+   the no-ammunition strings 26/49) and the Specialist picker `0x68` on any
+   code (Q1). *Amend:* "Out of scope for Stage 15: the ladder's success-path
+   notices and the `0x68` picker timing (Wave 6 Arm B divergence stands)."
+
+**Lane B — retreat search and rout**
+
+7. `d` for a non-adjacent away hex (Q5): the direction of the first
+   `004337d0` line entry, in builder order and including skipped entries,
+   that is an origin neighbour. *Amend item 2:* "For a non-adjacent attacker,
+   `d` = first `buildLosLine(origin, attackerHex)` entry that is a
+   `004747e0` neighbour of the origin; usually main entry 1, the straight N/S
+   spine entry on `dc == da` vertex lines." The research model's
+   nearest-neighbour `d` is wrong in about 40 % of non-adjacent pairs, so the
+   `retreat_sim.py` section-2 literals must be regenerated before T5.
+8. The attacker never goes through `00498be0` (Q6, Q8). `00498990` keeps the
+   attacker on its own hex when it admits, else a neighbour of its hex that is
+   adjacent to the defender, else a mode-0 search used unchecked; it has no
+   own-hex trap and never destroys. A routed or retreating **ranged** attacker
+   alone in its hex therefore stays put. *Amend item 3:* "Attacker side:
+   formation 0 and `+0xac` 2 on attacker rout at the five pinned sites, then
+   `00498990` (own hex → attacker-hex neighbour adjacent to the defender →
+   mode-0 search); the port's search-and-destroy of the ranged attacker
+   (`combat.cpp:2634-2657`) is replaced."
+9. Melee attacker rout/retreat is unported (Q6): the port never collapses,
+   routs or relocates the melee attacker and shows no string 29 / supply −2.
+   *Amend:* "Melee attacker outcome 1/2: port `00498990` (lift, return to own
+   hex under Flee admission, rout state) — in Stage 15 or a filed follow-up,
+   owner decision."
+10. Rout collapse precedes the search on both branches (Q6), and `00498be0`
+    retreats use origin = defender hex, away = attacker hex, with the trap rule
+    `result == own hex || (result == defender hex && mode == 0)` (Q8).
+    Confirms the spec; no amendment.
+11. `LAB_0048f3ea` is the **artillery withdrawal** (`DAT_004f9ee0`, modal
+    `0x6a`, string 47), outside the #11 duel block in address terms but the
+    same unported feature family (Q7). *Amend item 4:* "`LAB_0048f3ea` =
+    defender artillery withdrawal; stays out with #11, and #11 gains the
+    withdrawal pin (modal `0x6a`, ×0.25, `00498be0` move)."
+
+**Lane C — leaders** (details in Q9/Q10)
+
+12. Tier 1 picks the lowest rank id (`.LDR` f5) with no health or assigned
+    test. *Amend:* "Tier 1 `004636b0`: lowest rank id among the org's 4 pool
+    slots (id ≠ 99999), earliest slot on a tie, no health/assigned test."
+13. Tier 2 requires health ≥ 99 (same as the spec's > 98), excludes a
+    leader already in this org, takes the lowest rank id over all directly
+    subordinate same-branch orgs, and refills **before** applying with
+    `unit = −1`. *Amend:* "Tier 2: refill `462e60(leader.org, −1)` (full
+    chain) before the apply; the refill changes only the subordinate org's
+    commander."
+14. Tiers 3/4 return the first org in index order with any in-band pool
+    leader; tier 3 refuses level 0 and tests the parent at the level above;
+    tier 4 tests side instead; both need the org to have a unit. *Amend:*
+    "Tiers 3/4 as pinned in combat.md Q9; both need BRANCH.TXT rank bands and
+    RANK.TXT indices."
+15. Tier 5 takes the first leader by index with unreferenced flag 0, `.LDR`
+    f14 (`+0x90`) 0, `.LDR` f3 side, health > 0, branch match and rank in band.
+    *Amend:* "Tier 5 `004631d0` as pinned; needs `.LDR` f3/f14 and the
+    referenced flag."
+16. The mint's rank is the BRANCH **min** rank id for the org's side and
+    level, and the spec's 50/50/50, 99/99 and one `% 20` draw are confirmed.
+    *Amend:* "Mint rank id = BRANCH min rank for (side, level); one draw per
+    mint, and a tier-2 refill can add mints inside the recursion."
+17. Data the port lacks: BRANCH.TXT, RANK.TXT, a mutable per-org table
+    (commander, shared pool, leader → org), `.LDR` f3 side and f14 flag, and
+    the `+0x80` referenced flag. *Amend design item 2:* "T6 loads BRANCH/RANK,
+    adds per-org mutable state to `BattleState` (save note, S9-2) and loads
+    `.LDR` f3/f14; tiers whose data is still missing get a follow-up issue."
+18. Leader health (Q10): live health is `.LDR` field 10 (`+0x78`); the corpus
+    has no 100 and 137 rows that are not 99. *Amend design item 4:*
+    "Initialise `LeaderState::health` from `.LDR` field 10 (`battle_state.cpp:176`),
+    not from a constant."
+19. The band check `00462cf0` sets `+0x90/+0x94`, which tier 5 reads, and
+    asks the human Yes/No for health 41..60 (modal `0x67`; AI answers Yes).
+    *Amend:* "Model `+0x90` as set by `00462cf0` and loaded from `.LDR` f14;
+    the 41..60 human question stays the AI answer (replace) unless the owner
+    wants the modal."

@@ -786,6 +786,19 @@ test and only matches at Corps level). See `findFirstPlayerUnit()`'s own
 citation for the full argument. Original Step 1 writeup kept below for the
 evidence chain.
 
+**CORRECTION (Stage 15 T1, 2026-11-18): the "no battle-load writer" claim
+above is wrong.** `DAT_004ec18c` is the scenario's `.SCF`/`.SAF` `level=`
+key. `loader_ReadScfMetadata` (`00471f80`) compares the key with `"level="`
+(`0x4ed974`, raw `47213d..47214b`) and stores `atoi(value)` at struct
+`+0x834` (`472163 mov [ebp+0x834], eax`). `loader_ReadNscScenario` passes
+the struct base `0x4eb958` (`40517c push 0x4eb958; 405181 call 0x471f80`),
+and `0x4eb958 + 0x834 = 0x4ec18c`. The `.SAF` reload path writes it too
+(`save_ReadSafState` `0040a990`). Corpus: 147 files `level=2`, 68 `level=3`;
+BULL1 is 2. Evidence: `re/export/stage15-evidence/hist-gate-findings.txt` §A3,
+`hist-raw-level-writer.txt`, `hist-xref-4ec18c-by-function.txt`. What the
+`findFirstPlayerUnit` echelon filter should do with the real value (BULL1 = 2)
+is Stage 16 work (#42); the deviation above is unchanged until then.
+
 **SELECTION LOGIC — confirmed bug, fix deferred [Step 1 original writeup].**
 The oracle's initial
 auto-selected unit (id 1003, "Potomac Army"/Beauregard, movement 18 — see

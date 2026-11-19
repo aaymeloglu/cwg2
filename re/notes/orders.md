@@ -3029,3 +3029,56 @@ signature touch.
 "Stage 14 T1: empty-hex left-click precedence". `00475450`'s
 leader-level question has no port counterpart for any move order; that
 gap predates Stage 14 and is unchanged.
+
+## Stage 15 T1: refusal code → feedback map (`00490330`) — PINNED (2026-11-18)
+
+Evidence and tags as in combat.md "Stage 15 T1 pins" (**B** bytes, **D**
+decomp only). Producers are the two ladders (combat.md Q1, Q13); the
+presenter is `00490330(code)` (`gate-raw-490330*.txt`, B), called only from
+`00416c10` at `416d3c` (ranged) and `416ff3` (melee).
+
+`00490330`: `dec eax; cmp eax,0xc; ja default` (`490334..490338`), so 0, −1
+and anything above 13 take the default arm. Default (`490341..49035a`, B):
+`if (!ai_IsAutoPlayEnabled()) audio_PlaySfx(4, 1)` — No_sir, skipped during
+an AI half. Message arms (B): `004b55a0(1, g_ResourceStringCache[slot])`,
+no autoplay test of their own.
+
+| Code | Produced by | Arm | Human half | AI half |
+|---|---|---|---|---|
+| 0xd | both ladders, night (Q11) | string 187 "…No army can fight by night." (`5e0d9c`) | message | silent (below) |
+| 10 | ranged: limbered with Form Change; or the indirect `0x77` modal declined | bare `ret` (`4903f3`) | nothing | nothing |
+| 1 | ranged: MP; melee: no path, or `00491760` | string 40 | message | silent |
+| 0xb | ranged: distance > Range | default | No_sir | nothing |
+| 3 | both: supply ≤ 0 | string 42 | message | silent |
+| 2 | both: worthiness `00464e50`; melee also `004651c0` | string 41 | message | silent |
+| 0xc | ranged: Line of Fire (`DAT_005f3df9`) and `00433350` fails, direct weapon | default | No_sir | nothing |
+| 5 | melee: Charge, after `00464a70`'s own modal (pool short, or confirm declined) | default | No_sir **after** that modal | nothing |
+| 7 | melee: Charge readiness / ladder exhausted / zero cost | string 39 | message | silent |
+| 6 | melee: supply − Charge ≤ 0 | string 44 | message | silent |
+| −1 | melee: mode-1 probe (combat.md Q4), after WARNING `0x65` (string 10) was not answered Yes | default | No_sir | `0x65` auto-answered No, then nothing |
+| 4, 8, 9 | **no producer** (combat.md Q1) | strings 43, 38, 45 | — | — |
+| 11, 12 | no producer | default | — | — |
+
+**Correction to §1b (line ~606).** Code 5 is not silent: it maps to the
+default arm (`490404` → `490341`), so the human hears No_sir after
+`00464a70`'s own modal.
+
+**Message arms during an AI half (Q12; D).** `004b55a0` →
+`00483e50(0x66, audience 0, 0, "", text)`. In `00483e50`, when
+`FUN_00486e00()` is true (`g_GameType` ∈ {0, 1, 2, 10, 11, 12}, the AI game
+types) and the game is not networked (`DAT_005e069c == 0`), audience 0 during
+an AI half (`ai_IsAutoPlayEnabled()`, i.e. `g_AiAutoPlay`, ai.md "Seat
+encoding") sets "AI answers" and no window: `00477660(0x66)` returns 1 and
+nothing is shown. During a human half, or in hotseat (`g_GameType` 3), the
+window is shown. So **an AI-issued attack that is refused shows nothing and
+plays nothing**, whatever the code; the `0x65` WARNING is answered 7 (No)
+(`00477660`, D) and therefore always refuses. Under computer-vs-computer
+every half is an AI half. `00483e50`'s branch tangle was read in the
+decompiler only; the default arm's autoplay test and the jump table are B.
+
+**Port mapping.** One funnel today: `rejectHint(reason, fallback,
+beepOnly)` (`shell/screens/battle_screen_input.h:495`, called from
+`battle_screen_attack.cpp:35`); `beepOnly` is set for 0xc. The spec's
+code → presentation table replaces it; AI rejections stay silent, which
+matches the table above. The `0x65` confirm and code −1 have no port
+counterpart (combat.md finding 3).
