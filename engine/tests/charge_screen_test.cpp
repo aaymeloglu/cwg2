@@ -770,7 +770,7 @@ TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into pla
     BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
     m.state.units[0].stat7 = 100;
     m.state.units[0].stat9 = 90;
-    rules_test::passDifficultyGate(m.state.units[0]);  // stat8 was 0
+    rules_test::passDifficultyGate(m.state.units[0]);
     m.state.moralePool[0] = 1000;
     BattleScreen s(std::move(m));
     enterAndDismissTurnModal(s, h.ctx);

@@ -1362,7 +1362,7 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     set.placement = buildPlacement(set.roster.units);
     BattleModel m(std::move(set));
     m.playerSide = 0;
-    rules_test::passWorthiness(m.state.units[0]);  // stat7 82 / stat8 85 already clear 004651c0
+    rules_test::passWorthiness(m.state.units[0]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
@@ -1395,7 +1395,7 @@ BattleModel makeAdjacentAttackModel() {
     set.placement = buildPlacement(set.roster.units);
     BattleModel m(std::move(set));
     m.playerSide = 0;
-    rules_test::passWorthiness(m.state.units[0]);  // stat7 82 / stat8 85 already clear 004651c0
+    rules_test::passWorthiness(m.state.units[0]);
     return m;
 }
 

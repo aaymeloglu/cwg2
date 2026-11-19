@@ -31,12 +31,13 @@ void BattleScreenInput::rejectHint(const std::string& reason, const std::string&
     // AI-controlled (model_.state.currentSide, read fresh every call --
     // every caller here already only runs for the current side's own unit,
     // matching issueAttackOrder/issueMoveOrder/etc.'s own currentSide gate).
-    // This is the ONE centralized funnel every order-rejection lane already
-    // uses (this function's own header comment: move/formation/dig-in/attack,
-    // 4 call sites), so gating it HERE covers all four at once rather than
-    // repeating the check at each call site -- the owner's playtest bug was
-    // reported against the attack lane specifically, but the AI driver's own
-    // fallback chain (ai_turn_driver.cpp's tryRelocate/devIssueDigIn) can
+    // This is the ONE centralized funnel the move/formation/dig-in rejection
+    // lanes use (this function's own header comment; attack rejections go
+    // through presentRefusalCue, which carries the same gate), so gating it
+    // HERE covers them at once rather than repeating the check at each call
+    // site -- the owner's playtest bug was reported against the attack lane
+    // specifically, but the AI driver's own fallback chain (ai_turn_driver.cpp's
+    // tryRelocate/devIssueDigIn) can
     // reach a REJECTED move or dig-in too when every fallback in turn comes
     // up empty, and that rejection funnels through this SAME function --
     // caught by a mutation-teeth regression run on the attack-lane fix

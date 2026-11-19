@@ -181,11 +181,11 @@ std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationIn
 // Stage 15 T3: how the shell presents a rejected attack -- the port's mirror of
 // 00490330 (jump table 4903f4; orders.md "Stage 15 T1: refusal code -> feedback
 // map"). The ONE table both shell funnels read: BattleScreenInput::
-// presentRefusalCue (hint strip and sound) and BattleScreen::presentAttackResult
+// presentRefusalCue (the sound) and BattleScreen::presentAttackResult
 // (the modal). AI-issued refusals present nothing (Q12); the shell checks that
 // before consulting the table.
 enum class RefusalPresentation {
-    kPortGate,         // no original code: the port's existing hint + No_sir + modal (reason, else the fallback)
+    kPortGate,         // no original code: No_sir + modal (reason, else the fallback); the strip is never written
     kMessage,          // a message arm (004b55a0): modal `text` only -- no sound, hint strip untouched
     kNoSir,            // the default arm: audio_PlaySfx(4,1) only
     kReasonThenNoSir,  // code 5: 00464a70 already raised its own modal (the rejection reason, if any), then No_sir

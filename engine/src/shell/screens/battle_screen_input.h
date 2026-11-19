@@ -293,8 +293,9 @@ public:
     }
 
     // Paid human consent binds the complete route, Charge terms, and unit
-    // values until the response. No remains a pure cancellation; Yes must
-    // validate the accepted request before any movement or formation fatigue.
+    // values until the response. No is 00464a70's code 5 (No_sir, no gameplay
+    // change); Yes must validate the accepted request before any movement or
+    // formation fatigue.
     struct PendingChargeAttack {
         int unitIdx;
         int toHexId;
@@ -478,14 +479,15 @@ public:
         const auto it = rowPlays_.find(rowIndex);
         return it == rowPlays_.end() ? 0 : it->second;
     }
-    // The centralized rejection path every order-issuing method here (and
-    // battle_screen.cpp's own Rest confirm-handler) already funnels through:
+    // The centralized rejection path the move, formation and dig-in orders here
+    // (and battle_screen.cpp's own Rest confirm-handler) funnel through (attack
+    // rejections go through presentRefusalCue instead):
     // sets the message-strip hint (hud_.setMapHint, unchanged behavior) AND
     // plays the No_sir.wav rejection voice (av.md: "the actually-audible
     // reject/feedback sound is... audio_PlaySfx(4,1)" -- row 4, NOT the dead
     // 0x41b reject-bark constant ~34 call sites in the original push, per
     // that same citation's own dead-code finding). Reusing THIS port's own
-    // already-centralized reject-hint call sites (4 here + Rest's own in
+    // already-centralized reject-hint call sites (3 here + Rest's own in
     // battle_screen.cpp) is what "don't scatter 34 call sites" means for a
     // port that never had 34 scattered call sites to begin with -- the
     // centralization the original never had is this port's own answer to

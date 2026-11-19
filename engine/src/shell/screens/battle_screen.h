@@ -688,7 +688,7 @@ private:
     // input_.resolvePendingChargeAttack(yes) -- Yes commits the
     // ALREADY-RESOLVED plan (rules::planCharge draws no RNG, orders.h's own
     // citation) and logs a CHARGE| line on success; No leaves state
-    // untouched, matching Rally's own "on modal No, nothing" contract.
+    // untouched and plays No_sir (00464a70 returns code 5).
     void openChargeModal();
     void onChargeModalDismissed(AppContext& ctx);
     // Stage 14 #10: the empty-hex indirect-fire consent -- FUN_00483e50(0x77,

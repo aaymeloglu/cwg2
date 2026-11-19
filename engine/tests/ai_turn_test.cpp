@@ -469,7 +469,7 @@ TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its resul
     // unprotected against a silent regression back to auto-drain.
     Harness h;
     BattleModel combat = makeCombatModel();
-    cwg2::rules_test::passWorthiness(combat.state.units[0]);  // stat7 82 / stat8 85 already clear 004651c0
+    cwg2::rules_test::passWorthiness(combat.state.units[0]);
     BattleScreen s(std::move(combat));
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
@@ -593,7 +593,7 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     // unaffordable attack" citation), leaving a genuine, recoverable
     // rejection for the 0x72 fallback to act on.
     m.state.units[0].mp = 3;
-    cwg2::rules_test::passWorthiness(m.state.units[0]);  // stat7 82 / stat8 85 already clear 004651c0
+    cwg2::rules_test::passWorthiness(m.state.units[0]);
     BattleScreen s(std::move(m), /*rngSeed=*/12345);  // fixed: determinism, not the casualty roll itself
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
