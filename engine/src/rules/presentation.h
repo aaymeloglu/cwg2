@@ -126,6 +126,10 @@ struct CombatPresentationInput {
     // clip list, modal only (matching video_PlayQueuedClips's own toggle
     // gate: the ENTIRE queue is skipped, not filtered clip-by-clip).
     bool enabled = true;
+    // false: 0048e740 with zero defenders (an indirect shot whose final hex is
+    // empty, P-4) -- only the Attacker-fires clip and NO kModal step;
+    // 00462190/0048f7a0 (Morale/VPs, after-combat report) need a defender.
+    bool hasDefender = true;
 };
 
 // One step of the built presentation sequence. Sound is deliberately NOT

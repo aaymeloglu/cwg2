@@ -154,8 +154,10 @@ public:
     // rejection sets the message-strip hint from OrderResult::reason
     // (silent -- no "No, sir" voice asset: this port has no one-shot SFX
     // player anywhere yet, movement.cpp's own executeMove citation covers
-    // the research).
-    OrderResult issueMoveOrder(int toHexId);
+    // the research). `silentRejection` (P-2, 004161e0:416903-416958): a
+    // deployed indirect battery's empty-hex click validates the move with the
+    // feedback flag cleared -- a failed move shows no hint and plays no No_sir.
+    OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
 
     // Stage 6 Task 10 Commit D: the attack order, hex-id addressed
     // (handleMapLeftClick's own attack-gesture detection, and a future dev
@@ -192,10 +194,14 @@ public:
     // kJustCombat) is resolved and passed straight through, matching
     // ai_turn_driver.cpp's own "never opens a modal" gating pattern used
     // elsewhere (bulk resupply, etc.).
+    // Stage 14 #10 (P-14): an indirect order asks on its FINAL (post-scatter)
+    // hex -- `toHexId` is then that hex and `indirectShot` the already-rolled
+    // shot, which the answer resolves without re-planning or re-rolling.
     struct PendingStackChoiceAttack {
         int unitIdx;
         int toHexId;
         StackChoiceModal which;
+        std::optional<IndirectShot> indirectShot;
     };
     const std::optional<PendingStackChoiceAttack>& pendingStackChoiceAttack() const {
         return pendingStackChoiceAttack_;
@@ -208,6 +214,33 @@ public:
     AttackResult resolvePendingStackChoiceAttack(StackTargetChoice choice);
 
     AttackResult issueAttackOrder(int toHexId);
+
+    // ---- Stage 14 #10: indirect fire (WEAPON "Indirect?" != 0) -------------
+    // 00490430:75-108 for an indirect weapon: legality on the AIMED hex
+    // (indirectTargetEligibility), then the empty-hex consent (human: stashed
+    // here for BattleScreen's Yes/No modal; AI: 00477660 case 0x77 answers Yes
+    // with no draw), then the roll/scatter (rollIndirectShot), then the
+    // fish-in-barrel choice on the FINAL hex (P-14), then resolution.
+    // issueAttackOrder routes every indirect weapon here (the AI's attacks
+    // included, P-5; issueIndirectFireOrder, private below); handleMapLeftClick
+    // reaches it through issueAttackOrder for an empty hex only after a move
+    // was not issued (P-2). A stashed consent returns a synthetic empty
+    // AttackResult -- check pendingIndirectFire() first.
+    struct PendingIndirectFire {
+        int unitIdx = -1;
+        int aimedHexId = -1;
+        BattleUnit attackerAtRequest;
+        int currentSideAtRequest = 0;
+    };
+    const std::optional<PendingIndirectFire>& pendingIndirectFire() const { return pendingIndirectFire_; }
+    // The consent answer. BOTH answers roll first (00490430:90-108 runs before
+    // code 10 is returned); No then returns silently (00490330 case 10).
+    AttackResult resolvePendingIndirectFire(bool yes);
+    // Resolves an already-rolled shot: the fish-in-barrel check on
+    // shot.finalHexId (human: stashed as a pending stack choice carrying the
+    // shot; AI: its constant answer), else finalizeAttack. Public as the
+    // shot-injection point (BattleScreenTestApi::devFinishIndirectShot).
+    AttackResult finishIndirect(int unitIdx, const IndirectShot& shot);
 
     // ---- Stage 11 Task 5: Charge (orders.md "1b. Charge") -----------------
     // The arm gesture -- `input_HandleUnitActionClick`'s (`00417d20:29-41`)
@@ -379,7 +412,7 @@ public:
     // narrower than recomputeMoveRange() itself, which would require a
     // valid model_.selectedUnit/currentSide to reproduce the same "nothing
     // selected" outcome at the point enter() resets state.
-    void resetMoveRange() { moveRange_.reset(); attackRange_.reset(); }
+    void resetMoveRange() { moveRange_.reset(); attackRange_.reset(); indirectBlind_.reset(); }
     const std::unordered_map<int, int>* moveRangePtr() const { return moveRange_ ? &*moveRange_ : nullptr; }
     // Stage 6 playtest bug 10: the enemy hexes the selected current-side unit
     // can attack (rules::canAttackHex), recomputed alongside moveRange_ in
@@ -388,6 +421,12 @@ public:
     // when nothing actionable is selected (same gate as moveRangePtr()).
     const std::unordered_set<int>* attackRangePtr() const {
         return attackRange_ ? &*attackRange_ : nullptr;
+    }
+    // 00433150 mark 2: the attackRangePtr() targets an INDIRECT weapon has no
+    // LOS to (Line of Fire on) -- MapRenderer draws attackRangeIndirectBlind()
+    // on them (P-13). Same lifetime/nullptr gate as attackRangePtr().
+    const std::unordered_set<int>* indirectBlindPtr() const {
+        return indirectBlind_ ? &*indirectBlind_ : nullptr;
     }
 
     // Stage 7 Task 6: the unit-action/combat voice lane (re/notes/av.md's
@@ -414,14 +453,14 @@ public:
     // not itself observable headless): a test can assert exactly which wav,
     // if any, a given (real unitIdx, action) pair resolves to via a real
     // BattleScreen's own roster/state, without needing an SfxPlayer at all.
-    // Exposed via BattleScreen::devVoiceForUnit, the same dev/test-seam
+    // Exposed via BattleScreenTestApi::devVoiceForUnit, the same dev/test-seam
     // pattern devIssueMove etc. already establish.
     std::optional<std::string> voiceForUnit(int unitIdx, SoundFxAction action) const;
     // Stage 9 Task 11 test seam, same class as voiceForUnit just above: the
     // resolved difficulty/day-phase values issueDigIn/finalizeAttack
     // actually pass to the rules layer (difficultyForRules/
     // dayPhaseBonusForRules, private below), without needing a real RNG roll
-    // to observe them indirectly. Exposed via BattleScreen::
+    // to observe them indirectly. Exposed via BattleScreenTestApi::
     // devDifficultyForRulesForTest/devDayPhaseBonusForRulesForTest.
     int difficultyForRulesForTest() const { return difficultyForRules(); }
     int dayPhaseBonusForRulesForTest() const { return dayPhaseBonusForRules(); }
@@ -432,6 +471,12 @@ public:
     // rejections, via rejectHint below). Same nullptr-safety as
     // playUnitVoice.
     void playRow(size_t rowIndex);
+    // Test seam, same class as voiceForUnit: how many times playRow(rowIndex)
+    // has been requested, counted even when no SfxPlayer is attached.
+    int rowPlayCountForTest(size_t rowIndex) const {
+        const auto it = rowPlays_.find(rowIndex);
+        return it == rowPlays_.end() ? 0 : it->second;
+    }
     // The centralized rejection path every order-issuing method here (and
     // battle_screen.cpp's own Rest confirm-handler) already funnels through:
     // sets the message-strip hint (hud_.setMapHint, unchanged behavior) AND
@@ -444,7 +489,10 @@ public:
     // port that never had 34 scattered call sites to begin with -- the
     // centralization the original never had is this port's own answer to
     // the same problem.
-    void rejectHint(const std::string& reason, const std::string& fallback);
+    // `beepOnly` with an EMPTY reason (attack code 0xc, 00490330 default) plays
+    // No_sir only -- no hint text. The existing hint is left as is: 00490330's
+    // default branch only calls audio_PlaySfx(4,1) and touches no text.
+    void rejectHint(const std::string& reason, const std::string& fallback, bool beepOnly = false);
 
 private:
     BattleModel& model_;
@@ -475,6 +523,8 @@ private:
     // 0 (Beginner) when prefs_ is unset -- the SAME degrade every
     // difficulty-blind caller already had.
     int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
+    // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
+    bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
     // Stage 9 Task 11: the real turn-schedule day-phase boost (0/4/2 --
     // TurnController::dayPhaseBonus, this file's own setPaths citation),
     // reusing model_'s own set.info/state -- the SAME schedule-index
@@ -487,8 +537,10 @@ private:
 
     // Existing combat, VP, undo, voice and Charge-log owner; called once
     // after the complete plan and any exact approach movement commit.
-    AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice, bool charge = false,
-                               int chargeRolls = 0);
+    // `opts` carries the order's own choice/charge/chargeRolls/indirect; this
+    // fills difficulty, timeOfDayBonus and lineOfFire (S11-1 posture: no
+    // trailing-parameter tail).
+    AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
 
     // Stage 11 Task 5 fold: the shared "which unit is THIS panel showing"
     // resolution prepareManualRally() and armCharge() both need (own
@@ -515,10 +567,14 @@ private:
     // no asynchronous boundary intervenes before commit.
     AttackResult executeAttackPlan(const AttackPlan&, StackTargetChoice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
+    // issueAttackOrder's indirect route; the caller has validated `unitIdx`
+    // (selected, in range, the acting side's).
+    AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
     // Shared successful-move presentation, in ordinary move ordering.
     void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
+    std::optional<PendingIndirectFire> pendingIndirectFire_;
     // Stage 11 Task 5: armCharge's own truth (chargeArmed()/clearChargeArmed()
     // above are thin accessors over this) -- per-side since the arm gesture
     // is scoped to whichever unit hud_.lastSelected(side) currently names for
@@ -531,6 +587,8 @@ private:
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;
+    std::optional<std::unordered_set<int>> indirectBlind_;
+    std::unordered_map<size_t, int> rowPlays_;  // rowPlayCountForTest
 };
 
 }  // namespace cwg2

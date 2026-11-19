@@ -28,6 +28,7 @@
 #include "shell/combat_log.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
 #include "ui/font_atlas.h"
 
@@ -39,6 +40,8 @@ using cwg2::test::Harness;
 using cwg2::test::makeBareMap;
 using cwg2::test::clickConfedPanel;
 using cwg2::test::installMenuFont;
+using cwg2::test::countIndex;
+using cwg2::test::leftClickHex;
 using cwg2::test::readLines;
 using cwg2::test::linesWithPrefix;
 using cwg2::test::kWeaponText;
@@ -150,11 +153,6 @@ void enterAndDismissTurnModal(BattleScreen& s, AppContext& ctx) {
     s.enter(ctx);
     s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(*s.model().selectedUnit == 0);
-}
-
-UiEvent leftClickHex(const Camera& cam, int col, int row) {
-    const ScreenXY sxy = hexToScreen(cam, col, row);
-    return UiEvent::mouseDown(sxy.x + 35, sxy.y + 30);
 }
 
 // Stage 11 Task 5: the mode/orders icon's own SCRNPART.LBM cells (pinned
@@ -351,11 +349,11 @@ TEST_CASE("[RE 00417d20:29-41] panel click on an own-side non-routed unit with m
     BattleScreen s(makeChargeableAttackModel());
     enterAndDismissTurnModal(s, h.ctx);
 
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     clickConfedPanel(s, h.ctx);
-    CHECK(s.devChargeArmedForTest(0));
+    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     clickConfedPanel(s, h.ctx);
-    CHECK(s.devChargeArmedForTest(0));  // idempotent -- still armed, no crash/toggle-off
+    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // idempotent -- still armed, no crash/toggle-off
 }
 
 TEST_CASE("[RE 00417d20:29-41] Charge?==0 refuses to arm -- no state change") {
@@ -366,7 +364,7 @@ TEST_CASE("[RE 00417d20:29-41] Charge?==0 refuses to arm -- no state change") {
     enterAndDismissTurnModal(s, h.ctx);
 
     clickConfedPanel(s, h.ctx);
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
 TEST_CASE("[RE 00417d20:29-41] mp<=1 refuses to arm -- no state change") {
@@ -375,7 +373,7 @@ TEST_CASE("[RE 00417d20:29-41] mp<=1 refuses to arm -- no state change") {
     enterAndDismissTurnModal(s, h.ctx);
 
     clickConfedPanel(s, h.ctx);
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
 TEST_CASE("[RE 00417d20] a routed unit's own panel click is ALWAYS the Rally gesture, never arms Charge") {
@@ -388,8 +386,8 @@ TEST_CASE("[RE 00417d20] a routed unit's own panel click is ALWAYS the Rally ges
     enterAndDismissTurnModal(s, h.ctx);
 
     clickConfedPanel(s, h.ctx);
-    CHECK(s.rallyModalOpen());   // the Rally gesture applied instead
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK(BattleScreenTestApi::rallyModalOpen(s));   // the Rally gesture applied instead
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
 // ---------------------------------------------------------------------------
@@ -451,14 +449,14 @@ TEST_CASE("a fresh selection (right-click another unit) clears the armed flag") 
     enterAndDismissTurnModal(s, h.ctx);
 
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.devChargeArmedForTest(0));
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     // Right-click the second Confederate unit's own hex (5,7) -- a fresh
     // selection for side 0.
     s.handleEvent(h.ctx, UiEvent::mouseDown(hexToScreen(*s.camera(), 5, 7).x + 35,
                                             hexToScreen(*s.camera(), 5, 7).y + 30, /*right=*/true));
     REQUIRE(*s.model().selectedUnit == 2);  // the reselect actually landed on unit index 2
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
 TEST_CASE("finishEndTurn clears the armed flag") {
@@ -467,14 +465,14 @@ TEST_CASE("finishEndTurn clears the armed flag") {
     enterAndDismissTurnModal(s, h.ctx);
 
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.devChargeArmedForTest(0));
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // End Turn accelerator -- opens the bulk-resupply modal
     // Drain the bulk-resupply modal with a straight tier-kNo confirm so the
     // half actually advances (devApplyBulkResupply's own idle-sweep runs, an
     // ordinary end-turn side effect unrelated to Charge).
-    if (s.resupplyModalOpen()) s.devConfirmResupply(h.ctx, SupplyTier::kNo);
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    if (s.resupplyModalOpen()) BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
 TEST_CASE("a refused Charge plan clears the armed flag") {
@@ -486,10 +484,10 @@ TEST_CASE("a refused Charge plan clears the armed flag") {
                                              /*moralePool=*/1000, /*attackerStat7=*/0));
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.devChargeArmedForTest(0));
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));  // attack the adjacent Union unit
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     REQUIRE(rec.noticeShown);
     CHECK(rec.noticeText == kChargeLosingHeartText);
 }
@@ -505,10 +503,10 @@ TEST_CASE("any attack by the unit clears the armed flag, even an ordinary (non-c
     BattleScreen s(std::move(m));
     enterAndDismissTurnModal(s, h2.ctx);
     clickConfedPanel(s, h2.ctx);
-    REQUIRE(s.devChargeArmedForTest(0));
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     s.handleEvent(h2.ctx, leftClickHex(*s.camera(), 5, 6));
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
 // ---------------------------------------------------------------------------
@@ -530,8 +528,8 @@ TEST_CASE("[RE 00464a70] refusal kInsufficientMorale: notice text is string 36 v
     clickConfedPanel(s, h.ctx);
 
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-    CHECK_FALSE(s.chargeModalOpen());
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     REQUIRE(rec.noticeShown);
     CHECK(rec.noticeText == kChargeInsufficientMoraleText);
     CHECK(s.model().state == before);
@@ -577,12 +575,12 @@ TEST_CASE("[RE 00464a70] a FREE charge (an>threshold at roll 0) resolves at once
                    /*rngSeed=*/42);
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.devChargeArmedForTest(0));
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-    CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
     CHECK(s.model().state.units[0].fired);
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     const std::vector<std::string> lines = readLines(logPath);
     const std::vector<std::string> charge = linesWithPrefix(lines, "CHARGE|");
@@ -599,13 +597,13 @@ TEST_CASE("[RE 00464a70] a plan needing confirm opens the charge modal with form
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
 
-    CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-    REQUIRE(s.chargeModalOpen());
+    REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
 
     char expected[512];
     std::snprintf(expected, sizeof(expected), kChargeConfirmFormat, /*cost=*/60);
-    CHECK(s.chargeModal()->message() == expected);
+    CHECK(BattleScreenTestApi::chargeModal(s)->message() == expected);
 }
 
 TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credited by rollsUsed, a "
@@ -631,12 +629,12 @@ TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credi
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-    REQUIRE(s.chargeModalOpen());
+    REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
 
     const int historyBefore = s.model().state.units[0].historyStat;
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
-    CHECK_FALSE(s.chargeModalOpen());
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     CHECK(s.model().state.units[0].historyStat == historyBefore + 3);
     CHECK(s.model().state.units[0].fired);
 
@@ -661,10 +659,10 @@ TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged and logs n
     clickConfedPanel(s, h.ctx);
     const BattleState before = s.model().state;
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-    REQUIRE(s.chargeModalOpen());
+    REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
-    CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
     CHECK(s.model().state == before);
 
     const std::vector<std::string> lines = readLines(logPath);
@@ -761,14 +759,14 @@ TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into pla
     BattleScreen s(std::move(m));
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.devChargeArmedForTest(0));
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     // Click the (now 2-away) Union unit -- issueAttackOrderWithChoice's own
     // move-and-attack branch relocates to hex 506 first.
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 7));
     CHECK(s.model().state.units[0].hexId == 506);  // the charger actually relocated to the approach hex
     CHECK(s.model().state.units[0].fired);         // and the charge went through -- proves fromHexId==506, not 505
-    CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
 }
 
 // ---------------------------------------------------------------------------
@@ -783,7 +781,7 @@ TEST_CASE("[INV] an AI-controlled current side's own panel click never arms Char
     s.enter(h.ctx);  // no dismiss needed -- aiControlsCurrentSide() gates the click before selection matters
 
     clickConfedPanel(s, h.ctx);
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
 // Stage 11 Task 6 SUPERSEDES this test's own pre-Task-6 title/claim ("an AI
@@ -818,8 +816,8 @@ TEST_CASE("[RE 004373d0/00476e60] an AI-controlled attacker now makes its OWN ch
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
     CHECK(r.charged);
-    CHECK_FALSE(s.chargeModalOpen());        // AI never opens a modal, charge or not
-    CHECK_FALSE(s.devChargeArmedForTest(0));  // the UI-arm gesture itself never activates for AI
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));        // AI never opens a modal, charge or not
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // the UI-arm gesture itself never activates for AI
 
     const std::vector<std::string> lines = readLines(logPath);
     CHECK(linesWithPrefix(lines, "CHARGE|").size() == 1);
@@ -844,8 +842,8 @@ TEST_CASE("[RE 004373d0] the SAME AI fixture with supply==3 makes an ORDINARY at
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
     CHECK_FALSE(r.charged);
-    CHECK_FALSE(s.chargeModalOpen());
-    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     const std::vector<std::string> lines = readLines(logPath);
     CHECK(linesWithPrefix(lines, "CHARGE|").empty());
@@ -882,7 +880,7 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer says YES when the charge i
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
     CHECK(r.charged);
-    CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
 
     const std::vector<std::string> lines = readLines(logPath);
     const std::vector<std::string> charge = linesWithPrefix(lines, "CHARGE|");
@@ -988,7 +986,7 @@ TEST_CASE("[INV] drawUnitPanel blits the charge-off cell when eligible-but-unarm
     CHECK(sampleConfedModeIcon(fbUnarmed) == kFillConfedOff);
 
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.devChargeArmedForTest(0));
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     IndexedFramebuffer fbArmed;
     s.render(h.ctx, fbArmed);
     CHECK(sampleConfedModeIcon(fbArmed) == kFillConfedOn);
@@ -1071,7 +1069,7 @@ TEST_CASE("[INV] drawUnitPanel blits the Union row's own charge-on cell for the 
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // End Turn -- opens the bulk-resupply modal
     REQUIRE(s.resupplyModalOpen());
-    s.devConfirmResupply(h.ctx, SupplyTier::kNo);
+    BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
     REQUIRE(s.turnModalOpen());  // the Union handover modal
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.model().state.currentSide == 1);
@@ -1086,10 +1084,10 @@ TEST_CASE("[INV] drawUnitPanel blits the Union row's own charge-on cell for the 
     // tripped on the render sample) but selectedUnitMode's class-1-
     // formation-0 icon ladder needs mp>9 -- re-stamped here to prove the
     // ICON, not re-derive turn.cpp's own MP-reset mechanic.
-    s.modelForTest().state.units[1].mp = 10;
+    BattleScreenTestApi::modelForTest(s).state.units[1].mp = 10;
 
     s.handleEvent(h.ctx, UiEvent::mouseDown(BattleHud::panelRect(1).x + 5, BattleHud::panelRect(1).y + 5));
-    REQUIRE(s.devChargeArmedForTest(1));
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 1));
 
     IndexedFramebuffer fb;
     s.render(h.ctx, fb);
@@ -1104,27 +1102,19 @@ TEST_CASE("[INV] render() draws the open Charge confirm modal -- every new modal
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
 
-    auto countIndex = [](const IndexedFramebuffer& f, uint8_t idx) {
-        int n = 0;
-        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
-            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
-                if (f.pixel(x, y) == idx) ++n;
-        return n;
-    };
-
     IndexedFramebuffer fbBefore;
     s.render(h.ctx, fbBefore);
     REQUIRE(countIndex(fbBefore, 63) == 0);
 
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-    REQUIRE(s.chargeModalOpen());
+    REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
 
     IndexedFramebuffer fbOpen;
     s.render(h.ctx, fbOpen);
     CHECK(countIndex(fbOpen, 63) > 100);
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
-    REQUIRE_FALSE(s.chargeModalOpen());
+    REQUIRE_FALSE(BattleScreenTestApi::chargeModalOpen(s));
     IndexedFramebuffer fbClosed;
     s.render(h.ctx, fbClosed);
     CHECK(countIndex(fbClosed, 63) == 0);
@@ -1136,8 +1126,8 @@ namespace {
 void forceChargeApproach(BattleModel& m) {
     m.state.moveUnit(0, 504);
     m.set.roster.units[0].hexId = 504;
-    for (auto& hex : m.set.map.hexes) hex.tileId = 999;
-    for (int idx : {154, 155, 156}) m.set.map.hexes[size_t(idx)].tileId = 1;
+    for (auto& hex : m.set.map.hexes) test::setHarnessHexTerrain(hex, 999);
+    for (int idx : {154, 155, 156}) test::setHarnessHexTerrain(m.set.map.hexes[size_t(idx)], 1);
 }
 void standFastChargeDefender(BattleModel& m, bool combatClass = false) {
     // HQ class4 has retreat threshold2.15 against melee: use the existing
@@ -1202,7 +1192,7 @@ TEST_CASE("Stale accepted price roll and payer are rejected", "[stage13][charge-
                 enterAndDismissTurnModal(s, h.ctx);
                 clickConfedPanel(s, h.ctx);
                 s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-                REQUIRE(s.chargeModalOpen());
+                REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
                 auto& state = const_cast<BattleModel&>(s.model()).state;
                 if (mutation == "price") state.units[0].men = 105;
                 if (mutation == "roll") state.units[0].stat9 = 86;
@@ -1224,7 +1214,7 @@ TEST_CASE("Stale accepted price roll and payer are rejected", "[stage13][charge-
                 const auto saved = s.buildSaveGame();
                 const bool undo = s.undoEmpty();
                 s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-                CHECK_FALSE(s.chargeModalOpen());
+                CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
                 checkChargePurity(s, before, saved, logPath, undo);
             }
         }
@@ -1292,7 +1282,7 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
     CHECK(state.vpOwner == expectedOwners);
     CHECK(state.supplyPool == before.supplyPool);
     CHECK(s.undoEmpty());
-    CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
 }
 void checkForcedChargePlan(const AttackPlan& p) {
     CHECK(p.fromHexId == 505);
@@ -1338,8 +1328,8 @@ TEST_CASE("Approach paid consent Yes and No", "[stage13][charge-integration]") {
                     const auto saved = s.buildSaveGame();
                     const bool undo = s.undoEmpty();
                     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-                    REQUIRE(s.chargeModalOpen());
-                    CHECK(s.chargeModal()->message().find("60") != std::string::npos);
+                    REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
+                    CHECK(BattleScreenTestApi::chargeModal(s)->message().find("60") != std::string::npos);
                     checkChargePurity(s, before, saved, logPath, undo);
                     s.handleEvent(h.ctx, UiEvent::key(yes ? UiKey::Enter : UiKey::Escape));
                     if (yes) {
@@ -1354,8 +1344,8 @@ TEST_CASE("Approach paid consent Yes and No", "[stage13][charge-integration]") {
                         CHECK(s.buildSaveGame().aiRngState == saved.aiRngState);
                         CHECK(s.model().state.units[0].formation == 1);
                     } else checkChargePurity(s, before, saved, logPath, undo);
-                    CHECK_FALSE(s.chargeModalOpen());
-                    CHECK_FALSE(s.devChargeArmedForTest(0));
+                    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
+                    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
                 }
             }
         }
@@ -1412,11 +1402,11 @@ TEST_CASE("Stale accepted route is not replaced", "[stage13][charge-integration]
             CHECK(plan.plan->movement.terrainCost == 1);
             clickConfedPanel(s, h.ctx);
             s.handleEvent(h.ctx, leftClickHex(*s.camera(), target / 100, target % 100));
-            REQUIRE(s.chargeModalOpen());
+            REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
             auto& live = const_cast<BattleModel&>(s.model());
             auto& state = live.state;
             if (mutation == "route") {
-                live.set.map.hexes[184].tileId = 999;
+                test::setHarnessHexTerrain(live.set.map.hexes[184], 999);
                 const auto replacement = chargeScreenPlan(h, s, 0, target);
                 REQUIRE(replacement.result.ok);
                 CHECK(replacement.plan->fromHexId == 605);
@@ -1439,7 +1429,7 @@ TEST_CASE("Stale accepted route is not replaced", "[stage13][charge-integration]
             const bool undo = s.undoEmpty();
             s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
             checkChargePurity(s, before, saved, logPath, undo);
-            CHECK_FALSE(s.chargeModalOpen());
+            CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
         }
     }
 }
@@ -1470,10 +1460,10 @@ TEST_CASE("Nonzero attacker binds unit zero pricing and history", "[stage13][cha
             const auto plan = chargeScreenPlan(h, s, 1);
             REQUIRE(plan.result.ok);
             clickConfedPanel(s, h.ctx);
-            REQUIRE(s.devChargeArmedForTest(0));
+            REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
             s.devIssueAttack(h.ctx, 5, 6);
-            REQUIRE(s.chargeModalOpen());
-            CHECK(s.chargeModal()->message().find("58") != std::string::npos);
+            REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
+            CHECK(BattleScreenTestApi::chargeModal(s)->message().find("58") != std::string::npos);
             if (changePayer) const_cast<BattleModel&>(s.model()).state.units[0].men = 100;
             const auto before = s.model().state;
             const auto saved = s.buildSaveGame();
@@ -1508,13 +1498,13 @@ TEST_CASE("Ordinary shading is not Charge consent", "[stage13][charge-integratio
             REQUIRE(s.devAttackRangePtr());
             CHECK(s.devAttackRangePtr()->count(506) == 1);
             clickConfedPanel(s, h.ctx);
-            REQUIRE(s.devChargeArmedForTest(0));
+            REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
             const auto before = s.model().state;
             const auto saved = s.buildSaveGame();
             const bool undo = s.undoEmpty();
             s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-            CHECK_FALSE(s.devChargeArmedForTest(0));
-            CHECK_FALSE(s.chargeModalOpen());
+            CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+            CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
             REQUIRE(manager.noticeShown);
             CHECK(manager.noticeText == (supplyRefusal ? kChargeNotEnoughSupplyText : kChargeInsufficientMoraleText));
             checkChargePurity(s, before, saved, logPath, undo);
@@ -1573,8 +1563,8 @@ TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integ
             // stat9=73 gives1.168<1.2 but>0.9 with insufficient relative
             // support, so the existing attacker predictor contributes Retreat
             // to pool accounting even though the unit stays at505.
-            CHECK_FALSE(s.stackChoiceModalOpen());
-            CHECK_FALSE(s.chargeModalOpen());
+            CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+            CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
             checkChargeSuccess(s, before, logPath, true, pool == 1000, pool == 1000 ? 3 : 0, pool == 1000 ? 60 : 0, 0, CombatOutcomeKind::kRetreat);
             CHECK(s.model().state.units[0].formation == 0);
         }
@@ -1603,13 +1593,13 @@ TEST_CASE("Rejected Charge plans are pure before commit", "[stage13][charge-inte
             // The approach first pays Move1 to arrive at that same budget.
             REQUIRE_FALSE(chargeScreenPlan(h, s).result.ok);
             clickConfedPanel(s, h.ctx);
-            REQUIRE(s.devChargeArmedForTest(0));
+            REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
             const auto before = s.model().state;
             const auto saved = s.buildSaveGame();
             const bool undo = s.undoEmpty();
             s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-            CHECK_FALSE(s.devChargeArmedForTest(0));
-            CHECK_FALSE(s.chargeModalOpen());
+            CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+            CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
             checkChargePurity(s, before, saved, logPath, undo);
         }
     }

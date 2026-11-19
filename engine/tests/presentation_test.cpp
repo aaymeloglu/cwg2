@@ -272,3 +272,17 @@ TEST_CASE("buildCombatPresentation: kNone outcome queues nothing for that role")
     const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
     CHECK(clips == std::vector<std::string>{clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods)});
 }
+
+TEST_CASE("buildCombatPresentation with zero defenders: Attacker-fires only, no modal [RE 0048e740:95]") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kRangedMutual;
+    in.hasDefender = false;
+    FixedVariantRng rng(0);
+    const std::vector<PresentationStep> steps = buildCombatPresentation(in, video, rng);
+    REQUIRE(steps.size() == 1);
+    CHECK(steps[0].kind == PresentationStepKind::kClip);
+    CHECK(steps[0].clipFilename == clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods));  // e74
+    in.enabled = false;
+    CHECK(buildCombatPresentation(in, video, rng).empty());  // no trailing kModal (00462190/0048f7a0 gated)
+}

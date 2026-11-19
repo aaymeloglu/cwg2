@@ -12,10 +12,13 @@
 #include "battle/modifier_cells.h"
 #include "battle/tile_set.h"
 #include "battle/unit_sprites.h"
+#include "combat_test_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/spread.h"
 #include "gamedata/tileinfo.h"
 #include "render/palette.h"
+#include "rules/attack_plan.h"
+#include "rules/los.h"
 #include "ui/font_atlas.h"
 
 using namespace cwg2;
@@ -1404,4 +1407,85 @@ TEST_CASE("UnitChromeSet::generate produces a distinctly-colored, hollow hex rin
     REQUIRE(sample(*blue, 0, 31) == nearestIndex(pal, Color{0, 0, 245}));
     REQUIRE(sample(*white, 0, 31) == nearestIndex(pal, Color{255, 255, 255}));
     REQUIRE(sample(*red, 0, 31) == nearestIndex(pal, Color{234, 51, 35}));
+}
+
+TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fire is on",
+          "[stage14][line-of-fire]") {
+    // Rules side: artillery at 106 (Range 5), enemy at 102, tree at 104 on a 10x10 map.
+    // planAttack's attackable set is what BattleScreenInput feeds the renderer.
+    // X-1: no TILEINFO Tree row -- LOS keys MapHex::u2; this TILEINFO only feeds terrain lookups.
+    const auto rulesTiles = rules_test::makeUniformTileInfo();
+    const auto rulesTrans = rules_test::treeTransFx();
+    ScenarioMap rulesMap = rules_test::makeUniformMap(10, 10);
+    rulesMap.hexes[size_t(1 * 10 + 4)].u2 = 32768;  // hex 104: TRANSFX Tree key (P-9/X-1)
+    BattleState st;
+    BattleUnit gun; gun.side = 0; gun.hexId = 106; gun.unitTypeIdx = 4; gun.weaponIdx = 2;
+    gun.men = gun.origMen = 100; gun.supply = 8; gun.mp = 5; gun.formation = 1;
+    st.addUnit(gun);
+    BattleUnit foe = gun; foe.side = 1; foe.hexId = 102; foe.unitTypeIdx = 0; foe.weaponIdx = 0;
+    st.addUnit(foe);
+    const auto attackable = [&](bool lof) {
+        std::unordered_set<int> s;
+        if (planAttack(st, 0, 102, rules_test::makeUnitTypes(), rules_test::makeWeapons(), rulesMap, rulesTiles,
+                       rules_test::makeUniformTerrFx(), rulesTrans, lof).result.ok)
+            s.insert(102);
+        return s;
+    };
+    // Renderer side: the same shape as the existing attackable-exclusion test above.
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[424 * 640 + 4] = 9;
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitChromeSet chrome = blankChrome();
+    UnitSpriteSet sprites = blankUnitSprites();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+    BattleModel model{makeRosterSet({})};
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    const std::unordered_map<int, int> reachable;  // nothing reachable: only the attack set un-shades
+    const ScreenXY p = hexToScreen(cam, 1, 2);
+    for (bool lof : {true, false}) {
+        INFO("lineOfFire=" << lof);
+        const auto set = attackable(lof);
+        IndexedFramebuffer fb;
+        fb.clear(0);
+        renderer.renderUnits(fb, cam, model, &reachable, &set);
+        CHECK(fb.pixel(p.x + 4, p.y + 4) == (lof ? 9 : 0));
+    }
+}
+
+TEST_CASE("renderUnits: an indirect target without LOS draws the mark-2 cell", "[stage14][line-of-fire]") {
+    // 004b7a40 draws DAT_005a8da0 (MAPBITS (70,420,70,60) = cell (1,7)) for mark 2; mark 1 draws nothing.
+    const auto rulesTrans = rules_test::treeTransFx();
+    ScenarioMap rulesMap = rules_test::makeUniformMap(10, 10);
+    rulesMap.hexes[size_t(1 * 10 + 4)].u2 = 32768;  // tree on 106 -> 102
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[424 * 640 + 4] = 9;    // cell (0,7): the shade tile
+    mapBitsSheet.pixels[424 * 640 + 74] = 11;  // cell (1,7): the mark-2 tile
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitChromeSet chrome = blankChrome();
+    UnitSpriteSet sprites = blankUnitSprites();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+    BattleModel model{makeRosterSet({})};
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    const std::unordered_map<int, int> reachable;
+    const std::unordered_set<int> attackable{102};  // an indirect weapon is never blocked (0xc cleared)
+    const ScreenXY p = hexToScreen(cam, 1, 2);
+    for (bool lof : {true, false}) {
+        INFO("lineOfFire=" << lof);
+        std::unordered_set<int> blind;
+        if (attackRangeMark(106, 102, 5, /*weaponIndirect=*/true, lof, rulesMap, rulesTrans) ==
+            AttackRangeMark::kIndirectBlind)
+            blind.insert(102);
+        IndexedFramebuffer fb;
+        fb.clear(0);
+        renderer.renderUnits(fb, cam, model, &reachable, &attackable, true, nullptr, &blind);
+        CHECK(fb.pixel(p.x + 4, p.y + 4) == (lof ? 11 : 0));
+    }
 }

@@ -49,10 +49,10 @@ namespace cwg2 {
 // real varying small integers (2-10 range in the corpus) matching the
 // formation-toggle's own observed 13->10->6->0 MP trajectory. The table
 // also carries "O-Move "/"H-Move" (ordered/hidden variants) and further
-// per-action columns (Attack/Flee/Prepared/the O-/H- pairs) that a future
-// task may promote when it needs them -- WHICH of Move/O-Move/H-Move
-// exactly backs state_ComputeHexMoveCost's `+0x10` field is not
-// disassembly-pinned (orders.md: "the result struct's own... column-to-
+// per-action columns (Attack, Flee, Prepared and several O-/H- pairs are
+// now promoted below; the rest stay unread until a task needs them) --
+// WHICH of Move/O-Move/H-Move exactly backs state_ComputeHexMoveCost's
+// `+0x10` field is not disassembly-pinned (orders.md: "the result struct's own... column-to-
 // semantics mapping... is left as an open question -- not chased further
 // this pass"); "Move" (the plain, unqualified column, matching the result
 // field's own "normal" framing) is this port's documented reading -- same
@@ -86,6 +86,10 @@ struct TerrFxRow {
     // prepareAttackFormation pays THIS row's formation-1 value, matching
     // FUN_00491760's own transient formation force-to-1 before the read.
     int attack = 0;
+    // col 9 "Flee" (+0x1c). 00415680 reads this slot instead of Move when the
+    // retreat search calls it with flag 1 (0048a490 -> 004dca30 -> 00415680,
+    // raw 004156cd..004156e5; Stage 14 #37).
+    int flee = 0;
     int digIn = 0;           // col 10 "Dig In?" -- dig-in legality gate, 0/1 (Task 8.5)
     int rest = 0;             // col 11 "Rest" -- rest legality gate, 0/1 (Task 8.5)
     // Live cover values from TERRFX (+0x28/+0x2c in the effects record).
@@ -201,18 +205,17 @@ private:
 TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& name);
 TerrFxTable loadTerrFx(const std::filesystem::path& path);
 
-// The per-hex terrain-fx bitmask newterr.c's state_BuildTerrainEffects reads
-// (its own `param_2+0xc` argument -- re/export/decomp's
-// 00414c40_state_BuildTerrainEffects.c, Stage 6 Task 8 research): an OR of
-// the hex's BASE tile row's TileInfoRow::terrFx bit plus every resolving
-// overlay row's bit (mhx.md field 3's list3, 99999-sentinel-skipped) --
-// the SAME "per-hex effective mask" formula tileinfo.md already establishes.
-// Lives in gamedata/ (not rules/ or battle/) as the SINGLE OWNER: rules/
-// (moveCost/legalMoves, this file's own terrFxIdsForMask) and shell/
-// (battle_hud.cpp's terrain-thumbnail selector) both call this one
-// function -- battle_hud.cpp's own former local copy (Stage 5 era,
-// predates this file) was collapsed into this call post-Task-8 quality
-// review, so there is no duplicate anywhere in the codebase now. nullopt
+// A TILEINFO-derived per-hex terrain-fx bitmask: an OR of the hex's BASE
+// tile row's TileInfoRow::terrFx bit plus every resolving overlay row's bit
+// (mhx.md field 3's list3, 99999-sentinel-skipped) -- the "per-hex effective
+// mask" formula tileinfo.md establishes. PRESENTATION PROXY ONLY, for the HUD
+// terrain thumbnail (battle_hud.cpp); rules read `MapHex::u2`. Stage 14 Lane D
+// (re/notes/orders.md pin): the original's state_BuildTerrainEffects
+// (00414c40), road-following (00415200), the AI structure tests and the LOS
+// lookup all read hex +0xc = MapHex::u2 (MHX field 2, verbatim), not this
+// mask -- which drops the Grass bit on every shipped tree hex (u2 32769
+// Grass|Tree vs this mask's 32768). Grass is the thumbnail's lowest-priority
+// bit, so the HUD shows no visible difference. nullopt
 // if the hex's own base tile id doesn't resolve in `tileInfo` (never a
 // crash -- the same tolerance every other unresolved-id read in this
 // codebase gets).
@@ -241,6 +244,7 @@ std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTab
 struct TransFxRow {
     uint32_t rawValue = 0;  // col 0 "TerrFX ID" -- a bitmask/combo value, NOT a small id
     int index = 0;          // col 1 "Index" -- the real TERRFX.TXT id; 0 for most (but not all) combo rows
+    bool losBlock = false;  // col 3 "LOS Block?" -- 00414750 returns row+0xc != 0 (blank cell -> 0)
 };
 
 class TransFxTable {
@@ -261,7 +265,8 @@ private:
 TransFxTable parseTransFx(const uint8_t* data, size_t size, const std::string& name);
 TransFxTable loadTransFx(const std::filesystem::path& path);
 
-// Resolves a per-hex effective TerrFx BITMASK (effectiveTerrFxMask above)
+// Resolves a per-hex TerrFx BITMASK (the rules pass the hex's terrain word
+// MapHex::u2 -- Stage 14 Lane D)
 // to the TERRFX.TXT numeric id(s) (TerrFxRow::id) it maps to, following
 // FUN_004147a0's own two-tier algorithm EXACTLY (re/export/decomp's
 // 004147a0_FUN_004147a0.c, round-2 correction):

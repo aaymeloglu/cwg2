@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gamedata/game_set.h"  // ScenarioMap
 #include "gamedata/map.h"        // MapHex
@@ -26,8 +28,29 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"  // BattleUnit
 #include "rules/combat.h"        // roundHalfAway, terrainEffectSum
+#include "rules/rng.h"
 
 namespace cwg2::rules_test {
+
+// The one scripted, recording Rng (Stage 14 T6 quality fold of four per-file copies):
+// returns `values` in order, ignoring (lo, hi) like FixedRng; past the end it repeats
+// the last value (an empty script returns lo). Every call's (lo, hi) is recorded in
+// `calls`, so a test pins the draw count/order with `calls.size()` or an exact list.
+class ScriptedRng final : public Rng {
+public:
+    explicit ScriptedRng(std::vector<int> values) : values_(std::move(values)) {}
+    int roll(int lo, int hi) override {
+        calls.emplace_back(lo, hi);
+        if (values_.empty()) return lo;
+        const size_t idx = next_ < values_.size() ? next_++ : values_.size() - 1;
+        return values_[idx];
+    }
+    std::vector<std::pair<int, int>> calls;
+
+private:
+    std::vector<int> values_;
+    size_t next_ = 0;
+};
 
 // UNITTYPE.TXT "class" legend (combat.md corpus-verified): 1=Infantry, 4=HQ,
 // 5=Cavalry, 7=Artillery, 3=Specialist. "Stack" (Stage 7 Task 9 Wave 2, item B
@@ -85,11 +108,29 @@ inline ScenarioMap makeUniformMap(int cols, int rows) {
             MapHex hex;
             hex.hexId = c * 100 + r;
             hex.tileId = 1;
+            hex.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
             hex.list3 = {99999, 99999, 99999, 99999};
             map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
         }
     }
     return map;
+}
+
+// Mutable hex by id: col*ysize+row -- rules::hexAt's own positional indexing
+// (movement.cpp), not a search by MapHex::hexId (some fixtures, e.g.
+// makeBareMap, never set that field).
+inline MapHex& hexRef(ScenarioMap& map, int hexId) {
+    return map.hexes[size_t(hexId / 100) * size_t(map.info.ysize) + size_t(hexId % 100)];
+}
+
+// Lane D: the rules read MapHex::u2, so a fixture that picks a hex's tile also
+// derives the matching terrain word from ITS OWN TILEINFO (base tile | list3
+// overlays via effectiveTerrFxMask; 0 = no row -> unresolvable terrain). Tests
+// that deliberately set u2 != the tile mask (terrain_u2_test, LOS trees) write
+// u2 explicitly instead.
+inline void setHexTerrain(MapHex& hex, int tileId, const TileInfoTable& tileInfo) {
+    hex.tileId = tileId;
+    hex.u2 = int(effectiveTerrFxMask(hex, tileInfo).value_or(0));
 }
 
 inline TileInfoTable makeUniformTileInfo() {
@@ -105,6 +146,13 @@ inline const std::string kTerrFxHeader =
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
     "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
 inline const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
+// The shipped TRANSFX "Tree" row (32768 -> Index 4, LOS Block? 1): an LOS fixture marks a blocking
+// hex with u2 = 32768 (P-9/X-1). The Grass TILEINFO such fixtures need is makeUniformTileInfo().
+inline const std::string kTransFxTreeRow = "32768\t4\t1\t1\tTree\t\t\r\n";
+inline TransFxTable treeTransFx() {
+    const std::string tsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + kTransFxTreeRow;
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
 
 // Grass, class 1, both formations: Move=1 (cheap so units can be positioned
 // adjacently within a small MP budget), Prepared=6, Natural=2 (distinct,

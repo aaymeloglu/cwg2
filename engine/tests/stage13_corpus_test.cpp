@@ -57,8 +57,8 @@ TEST_CASE("Real UNITTYPE projector and Grass approach contract", "[corpus][stage
 
     auto map = rules_test::makeUniformMap(5, 6);
     // Invalid tile -1 blocks every alternative route without editing assets.
-    for (auto& hex : map.hexes) hex.tileId = -1;
-    for (int id : {101,102,103,104}) map.hexes[size_t(id / 100 * 6 + id % 100)].tileId = 1;
+    for (auto& hex : map.hexes) rules_test::setHexTerrain(hex, -1, tiles);
+    for (int id : {101,102,103,104}) rules_test::setHexTerrain(map.hexes[size_t(id / 100 * 6 + id % 100)], 1, tiles);
     BattleState state;
     BattleUnit attacker;
     attacker.rosterIndex = 0; attacker.side = 0; attacker.hexId = 101;

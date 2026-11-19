@@ -177,6 +177,7 @@ inline TwoRowTerrain makeTwoRowTerrain(const std::string& terrFxTsv) {
         "2\t256\tRoad\t0\t1\t0\t9999999\t99\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     fx.tileInfo =
         parseTileInfo(reinterpret_cast<const uint8_t*>(tileInfoTsv.data()), tileInfoTsv.size(), "TILEINFO.TXT");
+    setHexTerrain(fx.map.hexes[1], 1, fx.tileInfo);  // Lane D: u2 = Grass|Road 257
 
     fx.terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(terrFxTsv.data()), terrFxTsv.size(), "TERRFX.TXT");
 

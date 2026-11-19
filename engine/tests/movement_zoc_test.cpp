@@ -55,9 +55,10 @@ struct ZocFixture {
         state.addUnit(unit);
     }
     MapHex& hex(int id) { return map.hexes[size_t(id / 100 * 6 + id % 100)]; }
+    void setTile(int id, int tileId) { rules_test::setHexTerrain(hex(id), tileId, tiles); }
     void corridor(std::initializer_list<int> ids) {
-        for (auto& h : map.hexes) h.tileId = 999;
-        for (int id : ids) hex(id).tileId = 1;
+        for (auto& h : map.hexes) rules_test::setHexTerrain(h, 999, tiles);
+        for (int id : ids) setTile(id, 1);
     }
     int add(int hexId, int type = 1, int side = 1, int formation = 1) {
         BattleUnit unit = state.units[0];
@@ -92,7 +93,7 @@ void checkExecutableEndpoints(const ZocFixture& f) {
 TEST_CASE("Range path and exact execution stop at collapsed one", "[stage13][zoc]") {
     ZocFixture f(3);
     f.corridor({101, 102, 103});
-    f.hex(102).tileId = 2;
+    f.setTile(102, 2);
     f.hex(103).list8 = {7, 0};
     f.state.vpOwner[103] = 1;
     f.state.units[0].dugIn = true;
@@ -242,7 +243,7 @@ TEST_CASE("ZOC full allotment and original origin", "[stage13][zoc]") {
 
 TEST_CASE("ZOC one MP checks precede debit", "[stage13][zoc]") {
     ZocFixture f(3);
-    f.hex(102).tileId = 2;
+    f.setTile(102, 2);
     const int projector = f.add(201);
     auto evaluate = [&](int mp) {
         return evaluateMoveStep(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, {101, 102, 101, mp});
@@ -258,7 +259,7 @@ TEST_CASE("ZOC one MP checks precede debit", "[stage13][zoc]") {
     CHECK(preview.resultMp == 0);
     CHECK(evaluate(1).admission == MoveAdmission::blocked);
     // Keep cost payable so the full-MP refusal cannot hide behind affordability.
-    f.hex(102).tileId = 1;
+    f.setTile(102, 1);
     CHECK(evaluate(1).admission == MoveAdmission::blocked);
     for (const std::string value : {"", "bad", "4junk", "4.5", "0", "-1", "999999999999"}) {
         INFO("invalid configured MP=" << value);
@@ -429,11 +430,11 @@ TEST_CASE("Movement preserves ordered origin stack on undo and validates terrain
     REQUIRE(undo.undoLast(f.state));
     CHECK(f.state.unitsAt(101) == std::vector<int>{0,1});
     CHECK(f.state == before);
-    f.hex(102).tileId = 999;
+    f.setTile(102, 999);
     CHECK_FALSE(previewMovePath(f.state, 0, path, f.types, f.map, f.tiles, f.terrain, f.trans).result.ok);
     for (int cost : {0, -1, 20}) {
         ZocFixture invalid(cost);
-        invalid.hex(102).tileId = 2;
+        invalid.setTile(102, 2);
         CHECK(evaluateMoveStep(invalid.state, 0, invalid.types, invalid.map, invalid.tiles, invalid.terrain,
                                invalid.trans, {101,102,101,30}).admission == MoveAdmission::blocked);
     }

@@ -44,7 +44,9 @@
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/battle_handoff.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/list_skins.h"
 #include "shell/screens/main_menu_screen.h"
@@ -64,11 +66,16 @@ bool haveCorpus() {
 }
 
 // The SAME factory shape main.cpp wires (main.cpp's own ScreenManager
-// lambda): Battle/Briefing consume ctx.pendingBattle exactly as the real
-// shell does, so this test walk can never silently diverge from production
-// by rebuilding a fresh BattleModel/ScenarioSet somewhere along the way (the
-// coordinator's own "prime suspect" hypothesis for wave 1 -- ruled out here
-// by construction, not by inspection).
+// lambda): Battle/Briefing consume ctx.pendingBattle through the SAME
+// production function the real shell calls (battle_handoff.h's
+// makePendingBattleScreen; ledger S7-13 fold, Stage 14 T8b), so this test
+// walk can never silently diverge from production by rebuilding a fresh
+// BattleModel/ScenarioSet somewhere along the way (the coordinator's own
+// "prime suspect" hypothesis for wave 1 -- ruled out here by construction,
+// not by inspection). Only the genuinely test-local differences stay here:
+// this walk never visits Intro/Credits/CampaignSelect/Options/LoadSaveShell,
+// and an unstaged/unknown phase yields nullptr rather than main.cpp's
+// BlankScreen (a main.cpp-private placeholder with no place in a test).
 std::unique_ptr<Screen> makeScreen(AppContext& ctx, GamePhase p) {
     switch (p) {
         case GamePhase::MainMenu:
@@ -76,19 +83,8 @@ std::unique_ptr<Screen> makeScreen(AppContext& ctx, GamePhase p) {
         case GamePhase::ScenarioSelect:
             return std::make_unique<ScenarioSelectScreen>();
         case GamePhase::Briefing:
-            if (ctx.pendingBattle) {
-                BattleModel m = std::move(*ctx.pendingBattle);
-                ctx.pendingBattle.reset();
-                return std::make_unique<BriefingScreen>(std::move(m));
-            }
-            return nullptr;
         case GamePhase::Battle:
-            if (ctx.pendingBattle) {
-                BattleModel m = std::move(*ctx.pendingBattle);
-                ctx.pendingBattle.reset();
-                return std::make_unique<BattleScreen>(std::move(m));
-            }
-            return nullptr;
+            return makePendingBattleScreen(ctx, p);
         default:
             return nullptr;
     }
@@ -164,11 +160,12 @@ TEST_CASE("Stage 7 Task 15 fix round: the REAL BATTLES menu walk (main menu -> "
     // suspect" (a factory rebuilding a fresh BattleModel/ScenarioSet,
     // dropping aiControlled) would break. It doesn't -- main.cpp's own
     // Battle/Briefing factory arms both just move ctx.pendingBattle through
-    // unchanged, and this test's makeScreen() mirrors that exactly.
+    // unchanged, via the same makePendingBattleScreen() this test's
+    // makeScreen() calls.
     CHECK(battle->model().playerSide == 0);          // Confederate, the flag clicked
     CHECK_FALSE(battle->aiControlled(0));             // the human's own side stays human
     CHECK(battle->aiControlled(1));                   // the UNCHOSEN side (Union) is the AI's
-    CHECK(battle->hasAiDriverForTest());              // aiDriver_ actually got built
+    CHECK(BattleScreenTestApi::hasAiDriverForTest(*battle));              // aiDriver_ actually got built
 }
 
 // --- Section B: the deadlock -- update() ALONE must engage the driver ------
@@ -326,6 +323,7 @@ ScenarioSet makeAdjacentPairScenario(int firstPlayer) {
     set.map.hexes.assign(12 * 12, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
+        h.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
         h.terrModIdx = 99999;
         h.labelId = 99999;
     }
@@ -360,7 +358,7 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
     for (BattleUnit& u : m.state.units) u.supply = 8;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    REQUIRE(s.hasAiDriverForTest());
+    REQUIRE(BattleScreenTestApi::hasAiDriverForTest(s));
     REQUIRE(s.model().state.currentSide == 1);
     REQUIRE(s.aiControlled(1));
 

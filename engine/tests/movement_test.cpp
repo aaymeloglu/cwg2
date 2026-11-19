@@ -242,6 +242,7 @@ TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying pas
             "3\t512\tMajor Road\t0\t2\t0\t9999999\t99\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
         tileInfo = parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
     }
+    rules_test::setHexTerrain(map.hexes[1], 1, tileInfo);  // Lane D: u2 = 1|64|512 = 577
 
     TerrFxTable terrFx;
     {
@@ -276,8 +277,8 @@ TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying pas
 TEST_CASE("moveCost is blocked when the destination hex's tile id doesn't resolve") {
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioMap map = makeUniformMap(3, 3);
-    map.hexes[0].tileId = 99999;  // no TileInfoTable row for this id
     const TileInfoTable tileInfo = makeUniformTileInfo();
+    rules_test::setHexTerrain(map.hexes[0], 99999, tileInfo);  // no TileInfoTable row for this id
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
@@ -1192,6 +1193,8 @@ TEST_CASE("moveCost: climb adds the elevation delta when ascending, free when de
                 "1\t256\tRoad\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
             tileInfo = parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
         }
+        // Lane D: tile 1 is Road (256) in this sub-case's TILEINFO -- the word the rules read.
+        for (MapHex& h : map.hexes) rules_test::setHexTerrain(h, 1, tileInfo);
         TerrFxTable terrFx;
         {
             // id 1 "Road" (bit 256, kTerrFxRoadBit), class1/formation0,
@@ -1255,10 +1258,8 @@ RoadContigFixture makeRoadContigFixture(int contig, int move = 3) {
     f.map.info.ysize = 2;
     f.map.hexes.assign(2, MapHex{});
     f.map.hexes[0].hexId = 0;
-    f.map.hexes[0].tileId = 1;
     f.map.hexes[0].list3 = {99999, 99999, 99999, 99999};
     f.map.hexes[1].hexId = 1;
-    f.map.hexes[1].tileId = 1;
     f.map.hexes[1].list3 = {99999, 99999, 99999, 99999};
     f.map.hexes[1].roadCode = 2100000;  // side 0 nonzero, matching directionToward(1,0)==0
 
@@ -1267,6 +1268,7 @@ RoadContigFixture makeRoadContigFixture(int contig, int move = 3) {
         "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
         "1\t256\tRoad\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     f.tileInfo = parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+    for (MapHex& h : f.map.hexes) rules_test::setHexTerrain(h, 1, f.tileInfo);  // Lane D: u2 = Road 256
 
     const std::string terrFxTsv = kTerrFxHeader + "1\tRoad\t1\t0\tRoad\t" + std::to_string(contig) + "\t" +
                                   std::to_string(move) +

@@ -1,6 +1,7 @@
 #include "rules/movement.h"
 
 #include <algorithm>
+#include <array>
 
 #include "gamedata/spread.h"
 
@@ -28,12 +29,18 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
                                   int TerrFxRow::*field, TerrainModContext ctx) {
+    // Lane D: no rules code reads TileInfoTable any more (every rules/ mention only forwards it);
+    // kept to avoid a large signature sweep, tracked as a ledger WATCH row (added at T8).
+    (void)tileInfo;
     const MapHex* hex = hexAt(map, hexId);
     if (!hex) return {};
 
-    const auto mask = effectiveTerrFxMask(*hex, tileInfo);
-    if (!mask) return {};
-    const std::vector<int> terrainIds = terrFxIdsForMask(*mask, transFx);
+    // Lane D [RE 00414c40 -> 004147a0(hex+0xc)]: the original decomposes the hex's own
+    // MHX field-2 word (MapHex::u2, loaded verbatim by 00413d10 case 2), NOT the
+    // tile-derived effectiveTerrFxMask -- which drops the Grass bit on every shipped
+    // tree hex (re/notes/orders.md Stage 14 Lane D pin). An empty/unresolvable word
+    // resolves nothing (the original folds an all-zero seed; Move 0 blocks either way).
+    const std::vector<int> terrainIds = terrFxIdsForMask(uint32_t(hex->u2), transFx);
     if (terrainIds.empty()) return {};
 
     const int unitClass = resolveUnitClass(unit, unitTypes);
@@ -100,11 +107,11 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
                 out.total += row[4];
             } else if (field == &TerrFxRow::morale) {
                 out.total += row[0];
+            } else if (field == &TerrFxRow::flee) {
+                out.total += row[1];  // 00414bc0: _DAT_0050203c += col1, unconditional
             }
-            // Flee (col 1, unconditional in the original) has no
-            // `TerrFxRow::flee` member to target -- DISCLOSED, not ported
-            // (this header's own citation); digIn/rest/form are untouched
-            // by FUN_00414bc0 itself, not a port gap.
+            // digIn/rest/form are untouched by FUN_00414bc0 itself, not a
+            // port gap.
         }
     }
     return out;
@@ -114,34 +121,77 @@ bool terrainAllRowsNonZero(const TerrainEffectSum& sum) { return sum.resolved &&
 
 namespace {
 
-// [RE orders.md STATIC PIN step 3] Side digit k (0..5) of a 7-digit road/
-// rail code: the LEADING digit (10^6 place) is the road/rail TYPE, never a
-// side; the trailing six digits are the six hex sides, side k at
-// 10^(5-k) of those six. Mirrors corpus_gamedata_test.cpp's own
-// already-corpus-verified `sideDigit` lambda exactly (same variable names),
-// not re-derived independently.
-int roadCodeSideDigit(int code, int side) {
-    static constexpr int kPow10[6] = {1, 10, 100, 1000, 10000, 100000};
-    const int trailing = code % 1000000;
-    return (trailing / kPow10[5 - side]) % 10;
+// FUN_00499de0(out, 7, code): the seven decimal digits of a 7-digit .MHX side
+// code, most significant first. d[0] is the LEADING digit (10^6 place: the
+// road/rail TYPE for roadCode/railCode, the centre for the u12 coast code);
+// d[k + 1] is hex side k (0..5), i.e. side k sits at 10^(5-k) of the trailing
+// six [RE orders.md STATIC PIN step 3; Stage 14 T1 coast-code pin step 4].
+// The side reading mirrors corpus_gamedata_test.cpp's corpus-verified
+// `sideDigit` lambda.
+std::array<int, 7> mhxCodeDigits(int code) {
+    static constexpr int kPow10[7] = {1000000, 100000, 10000, 1000, 100, 10, 1};
+    std::array<int, 7> d{};
+    for (size_t i = 0; i < d.size(); ++i) d[i] = (code / kPow10[i]) % 10;
+    return d;
 }
 
 // [RE orders.md STATIC PIN step 3] The first bit of `bits` (probed in
 // order) present in `mask`, resolved to a TERRFX id via `transFx` -- the
 // SAME TransFxTable::find(bit)->index join terrFxIdsForMask's own per-bit
-// decomposition uses. 0 (no id) if `mask` is absent or no probed bit
-// resolves to a positive index.
-int probeTerrFxId(const std::optional<uint32_t>& mask, std::initializer_list<uint32_t> bits,
-                  const TransFxTable& transFx) {
-    if (!mask) return 0;
+// decomposition uses. 0 (no id) if no probed bit resolves to a positive
+// index.
+int probeTerrFxId(uint32_t mask, std::initializer_list<uint32_t> bits, const TransFxTable& transFx) {
     for (uint32_t bit : bits) {
-        if ((*mask & bit) == 0) continue;
+        if ((mask & bit) == 0) continue;
         if (const TransFxRow* row = transFx.find(bit); row && row->index > 0) return row->index;
     }
     return 0;
 }
 
 }  // namespace
+
+bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                   int hexId) {
+    const MapHex* hex = hexAt(map, hexId);
+    if (!hex) return false;
+    const TerrainEffectSum flee =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::flee);
+    if (!flee.resolved || flee.total < 1 || flee.total > 19) return false;  // 004156cd..004156d7
+
+    const int unitClass = resolveUnitClass(unit, unitTypes);
+    constexpr int kAllWaterCode = 1111111;  // 0x10f447, 415730
+    if (unitClass == 11 && hex->u12 == kAllWaterCode) return true;
+
+    const std::array<int, 7> d = mhxCodeDigits(hex->u12);
+    const int centre = d[0];
+    const bool binaryCentre = centre == 0 || centre == 1;
+    int water = 0;
+    bool pair = false;
+    for (size_t k = 1; k < d.size(); ++k) {
+        if (d[k] == 1) ++water;
+        if (k > 1 && binaryCentre && d[k] == centre && d[k - 1] == centre) pair = true;
+    }
+    if (!pair && binaryCentre && d[6] == centre && d[1] == centre) pair = true;  // 4157d0..41580c wrap
+
+    const bool mod = hex->terrModIdx != 99999 && hex->terrModIdx >= 0 &&
+                     size_t(hex->terrModIdx) < map.terrainMods.size() &&
+                     map.terrainMods[size_t(hex->terrModIdx)].raw.size() > 1 &&
+                     map.terrainMods[size_t(hex->terrModIdx)].raw[1] > 0;
+    if (isNavalClass(unitClass)) {
+        if (mod) return false;
+        if (centre == 0 && water < 5 && !pair) return false;
+        if (centre == 1 && water > 2) return true;
+        if (centre == 1 && water > 1 && !pair) return true;
+        return water > 3;
+    }
+    if (mod) return true;
+    if (centre == 1 && water > 1 && !pair) return false;
+    if (centre == 0 && water < 4) return true;
+    if (centre == 0 && water < 5 && !pair) return true;
+    return water < 3;
+}
+
 
 int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
             const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
@@ -170,12 +220,13 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     // the original's own D/S-adjacency precondition for FUN_00415200).
     if (toHex) {
         if (const std::optional<int> dir = directionToward(toHexId, fromHexId)) {
-            const std::optional<uint32_t> mask = effectiveTerrFxMask(*toHex, tileInfo);
+            // 00415200 reads D's param_1[3] = hex+0xc: the terrain word MapHex::u2 (Lane D).
+            const uint32_t mask = uint32_t(toHex->u2);
             int roadId = 0;
-            if (roadCodeSideDigit(toHex->roadCode, *dir) > 0) {
+            if (mhxCodeDigits(toHex->roadCode)[size_t(*dir) + 1] > 0) {
                 roadId = probeTerrFxId(
                     mask, {kTerrFxRoadBit, kTerrFxMajorRoadBit, kTerrFxSunkenRoadBit, kTerrFxCityBit}, transFx);
-            } else if (roadCodeSideDigit(toHex->railCode, *dir) > 0) {
+            } else if (mhxCodeDigits(toHex->railCode)[size_t(*dir) + 1] > 0) {
                 roadId = probeTerrFxId(mask, {kTerrFxRailBit, kTerrFxUnRailBit}, transFx);
             }
             if (roadId > 0) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "rules/battle_state.h"
+#include "rules/los.h"  // attackRangeMark -- the mark-2 (indirect no-LOS) overlay set
 #include "shell/combat_log.h"
 #include "shell/sfx_player.h"
 
@@ -20,11 +21,12 @@ void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
 }
 
 void BattleScreenInput::playRow(size_t rowIndex) {
+    ++rowPlays_[rowIndex];
     if (!sfx_) return;
     if (const std::string* wav = soundFx_.rowFilename(rowIndex)) sfx_->play(*wav);
 }
 
-void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
+void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback, bool beepOnly) {
     // Wave 8 Task R fix: a complete no-op when the acting side is
     // AI-controlled (model_.state.currentSide, read fresh every call --
     // every caller here already only runs for the current side's own unit,
@@ -41,7 +43,7 @@ void BattleScreenInput::rejectHint(const std::string& reason, const std::string&
     // (an AI-half unlimber-gate rejection test's own dig-in fallback left a
     // stray "Cannot dig in here" hint visible before this widened gate).
     if (model_.aiControlled[size_t(model_.state.currentSide)]) return;
-    hud_.setMapHint(reason.empty() ? fallback : reason);
+    if (!(beepOnly && reason.empty())) hud_.setMapHint(reason.empty() ? fallback : reason);
     playRow(kSoundFxNoSirRow);
 }
 
@@ -78,21 +80,34 @@ void BattleScreenInput::recomputeMoveRange() {
                                 transFx_);
         // Ordinary feasibility is shared with both human and AI execution.
         // Charge affordability and consent intentionally do not affect shading.
+        // Line of Fire (00433150) feeds the same planner-accepted set; an
+        // accepted target an indirect weapon cannot see is mark 2 (P-13).
+        const BattleUnit& sel = model_.state.units[size_t(selIdx)];
+        const bool indirect = weaponIsIndirect(sel, weapons_);
+        const int range = weaponIntCol(sel, weapons_, "Range", 0);
+        const bool lineOfFire = lineOfFireForRules();
         std::unordered_set<int> atk;
+        std::unordered_set<int> blind;
         for (const BattleUnit& u : model_.state.units) {
             if (u.side == model_.state.currentSide || u.men <= 0 || atk.count(u.hexId)) continue;
-            if (planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
-                           tileInfo_, terrFx_, transFx_).result.ok)
-                atk.insert(u.hexId);
+            if (!planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
+                            tileInfo_, terrFx_, transFx_, lineOfFire).result.ok)
+                continue;
+            atk.insert(u.hexId);
+            if (attackRangeMark(sel.hexId, u.hexId, range, indirect, lineOfFire, model_.set.map, transFx_) ==
+                AttackRangeMark::kIndirectBlind)
+                blind.insert(u.hexId);
         }
         attackRange_ = std::move(atk);
+        indirectBlind_ = std::move(blind);
     } else {
         moveRange_.reset();
         attackRange_.reset();
+        indirectBlind_.reset();
     }
 }
 
-OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
+OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection) {
     if (!model_.selectedUnit) return {false, ""};
     const int unitIdx = *model_.selectedUnit;
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
@@ -146,8 +161,11 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
         // about doesn't exist here yet. Left for whoever wires WEAPON.TXT
         // range into rules/ (Task 9 or a fidelity pass) to add the modal
         // branch; the exact modal wording is itself unresolved in the RE
-        // notes (orders.md: "not decoded text").
-        rejectHint(result.reason, "No, sir");
+        // notes (orders.md: "not decoded text"). Stage 14 P-2: the indirect
+        // empty-hex path suppresses feedback for a deployed gun exactly as
+        // 004161e0 clears param_7 (`silentRejection`; the 0x66 modal itself
+        // stays unported).
+        if (!silentRejection) rejectHint(result.reason, "No, sir");
         return result;
     }
 
@@ -331,7 +349,8 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     //  - enemy-occupied hex   -> ATTACK (issueAttackOrder);
     //  - FRIENDLY-occupied hex -> MOVE iff it's a legal move destination for
     //    the selected unit (a legal 2-unit STACK), else INERT;
-    //  - empty hex -> MOVE (issueMoveOrder).
+    //  - empty hex -> MOVE (issueMoveOrder); for an indirect weapon, the
+    //    attack path when no move was issued (Stage 14 #10, P-2).
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
     if (!occupants.empty()) {
         if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
@@ -359,8 +378,17 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
         return std::nullopt;
     }
 
-    issueMoveOrder(hexId);
-    return std::nullopt;
+    const BattleUnit* sel = model_.selectedUnit ? &model_.state.units[size_t(*model_.selectedUnit)] : nullptr;
+    const bool indirect = sel && weaponIsIndirect(*sel, weapons_);
+    // 004161e0:416903-416958: a deployed indirect unit validates the move with the
+    // feedback flag cleared (no No_sir / 0x66 modal), then falls through to the attack.
+    const OrderResult moved = issueMoveOrder(hexId, /*silentRejection=*/indirect && sel->formation == 1);
+    // Only the acting side's own battery attacks; a right-click-selected enemy
+    // gun's empty-hex click stays the silent no-op the move path returns.
+    if (moved.ok || !indirect || sel->side != model_.state.currentSide) return std::nullopt;
+    // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
+    if (sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
+    return issueAttackOrder(hexId);  // routes the indirect weapon (issueIndirectFireOrder)
 }
 
 std::string BattleScreenInput::mapHint(int x, int y) const {

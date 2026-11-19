@@ -1582,3 +1582,85 @@ actual decision rule.
 - str-656 ("Enemy troop movements detected!...") auto-answer mechanism is
   pinned (see "Half-turn pacing" above) but its own trigger call site
   is not — bounded dead end, trail documented there.
+
+## Stage 14 T1: AI LOS sites (2026-09-30)
+
+Notes-only pins; raw windows and call-site census in
+`/private/tmp/cwg2-stage14-t1-evidence/` (`raw-pins.txt` "Q17",
+`callsite-census.log`). LOS module itself: combat.md "Stage 14 T1 pins".
+
+- **AI attack execution (P-5).** `ai_DrlProcessOrderMessage` (`00476e60`)
+  action 3/9/0xa/0x4c (and 6/7 unless roster `+0xd4+0x1c & 4`) selects the
+  unit, then calls `input_HandleAttackClick` (`00416c10`, `:277`) directly —
+  not `input_HandleMapClick` — and only when `FUN_004752d0` classifies the
+  target hex as kind 2 (other side, occupied). `00416c10` routes every
+  Range ≥ 2 weapon through `00490430`, so the AI is subject to Line of Fire
+  code 0xc under the shared `DAT_005f3df9`, and AI indirect shots perform
+  the same roll/scatter CRT draws; `DAT_004f9ef4` is only ever set there and
+  travels in the `'A'` command (`input_ApplyAttackCommand` copies
+  `param_1[7]`). The empty-hex consent modal `0x77` is never reached by the
+  AI (no kind-0 target); `00477660` case 0x77 would answer 6 (Yes) with no
+  draw. `FUN_004816f0` is NOT input synthesis: it ORs a flag into roster
+  `+0xd4+0x18` (or the battle-data twin).
+- **`00437f10` fire richness (P-16 site).** Counts other-side units (roster
+  `+0x98 < 1`) within weapon Range of the candidate hex that
+  `004333f0(candidateCol, candidateRow, enemyCol, enemyRow)` can see — caller
+  order, no sort, unconditional (no preference). Sole caller `00436e90`
+  (`0x436f42`). `00436e90` = `((elevGrid(candidate) + richness*5)*2 +
+  Prepared(+0x28))*5 + Morale(+0x38)*g_AiDefensiveMoraleWeight +
+  Natural(+0x2c)*6 + 5/(dist+1)` (+ `100/nearest` for 2 < nearest < 7); the
+  "unpinned +0x30+8" term is `MapHex::elevGrid` of the candidate hex (mhx.md
+  field 6) — map elevation, not LOS. Owner ruling: document-only; the port
+  keeps it 0 (`kElevationTermUnported`), T8 files the issue.
+- **`00438030` (P-8).** Nine call sites, all in the `ai_DrlRedirect*` tree
+  (`0043869f`, `004387df`, `00438b0b`, `00439821`, `00439d5b`, `0043a056`,
+  `0043a16b`, `0043a3ab`) and `0043b910` (`0043b9d8`); the redirect tree is
+  unported (`ai_turn_driver.cpp` default branch), and the port's
+  `findNearbyEnemyUnits` is `00437e60`. No live port consumer.
+- **`0043ae00` (P-8).** Count of other-side units within Range of the
+  unit's own hex that `004333f0(enemy, unit)` can see. Sole caller
+  `004a7460` (`0x4a7571`, drlaibrn.c), which sorts an AI group's phase
+  member list by distance to the group destination with LOS-capable ranged
+  units keyed 0 (first); its own caller is `004a6f20`. The port's
+  `formGroups` keeps roster order and has no member sort — no consumer.
+- **`00475980` / `00478310` (P-17) — DEAD in the original.** Direct call
+  sites: `00475980` ← `0x475ef0` (`ai_DrlExecuteOrder`) and `0x478475`
+  (`00478310`); `00478310` ← `0x475f04` (`ai_DrlExecuteOrder`) only. Both
+  `ai_DrlExecuteOrder` sites sit in the `local_4c == 6 || == 7` branch
+  (`475e36..475f52`), but `local_4c` is copied from the action
+  (`475c4c..475c50`) AFTER the entry test `475b6f..475ba0`, which sends
+  actions 6, 7, 9 and 10 straight to `ai_DrlRedirectOrder` and returns
+  (`476730..476740`). Nothing in between writes 6 or 7. The branch, and
+  with it `00475980`'s unit-0 LOS (`DAT_005f3168`, BSS, never stored: all
+  six references are reads or the save-block round trip), is unreachable —
+  no port counterpart is added.
+
+## Stage 14 close-out (T8): AI LOS as implemented (2026-10-01)
+
+- **Ported (T5 `9817c6f`, `1cfaef7`, `2b8e29c`).** `00437f10`'s fire-richness
+  LOS sits in `scoreFriendlyHex`'s ranged branch, which edits the existing
+  loop (S7-22: no fourth nearest-enemy loop). `losHexToHex(candidate,
+  enemy)` uses caller order and is applied unconditionally (not tied to the
+  Line of Fire preference). The `00436e90` candidate-elevation term is
+  `kElevationTermUnported = 0` (document-only, owner ruling). The melee
+  scorer's matching `unk_0x30+8` term is named map elevation.
+- **AI attack execution (P-5).** AI attacks go through the shell's attack
+  seam, so they share Line of Fire code 0xc (headless default on), the
+  indirect roll and scatter on the single gameplay stream, and auto-Yes for
+  the consent modal. The AI driver pre-filters targets on the LoF-aware
+  `devAttackRangePtr()`, so it does not hit a reject/retry loop. Grind
+  evidence: T4 dropped or retargeted four direct-fire AI attacks in
+  MALVER2/WASH2 whose LOS is blocked. T7's indirect roll changed MALVER2,
+  WASH2 and 2VICKS5 outcomes.
+- **Not ported.** `00438030` (no live consumer: redirect tree); `0043ae00`
+  (no member sort in `formGroups`); `00475980`/`00478310` (dead in the
+  original, P-17). Another site uses the LOS-aware scorer `004369e0`: for
+  Range > 1 it calls `00436e90` → `00437f10`. Its callers are decision 9's
+  `ai_DrlBestAdjacentAttackHex` (`00436540:15,24`),
+  `ai_AssignDefensiveGroupOrder` (`0043bbb0`, via `00436fc0`/`00437020`),
+  `ai_DrlRedirectArtillery67` (`00438780`, via `00439400`), and
+  `00435210` (via `00435480`), as well as `ai_DrlAssignBestScoredHex`
+  (`00436750`), which the port does mirror. The port's
+  `bestAdjacentAttackHex` (`ai_planner.cpp` ~:573) scores by
+  nearest-enemy distance, so decision 9 has no LOS term. A comment for #17
+  is drafted in the T8 evidence.

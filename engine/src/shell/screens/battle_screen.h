@@ -34,7 +34,6 @@
 #include "shell/resupply_modal.h"
 #include "shell/save_file.h"  // SaveGame, AiPlan -- buildSaveGame()/BattleScreenRestore (Stage 9 Task 3)
 #include "shell/screen.h"
-#include "shell/screen_manager.h"  // ScreenManager::showNotice -- devIssueAttack's own inline three-way dispatch needs the complete type
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
 #include "shell/screens/report_screen.h"
@@ -73,6 +72,7 @@ public:
     // RNG streams (re/notes/rng.md); explicit seeds support reproducible runs.
     // A restore bundle must contain both valid streams or construction throws.
     // AI plan history is installed when enter() creates the driver.
+    // SaveGame (save_file.h) is the full disk image; BattleScreenRestore is the narrowed ctor bundle (S9-5).
     explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}(),
                           uint32_t aiRngSeed = std::random_device{}(),
                           const BattleScreenRestore* restore = nullptr);
@@ -92,16 +92,12 @@ public:
     // anywhere on the battle screen.
     bool wantsPaletteCycle() const override { return false; }
 
-    // --- Test seams ---
+    // --- Observers and production-driven seams ---
+    // Test-ONLY seams live in BattleScreenTestApi (battle_screen_test_api.h,
+    // QUALITY-LEDGER S7-9); what stays here is read by production code too
+    // (AiTurnDriver, main.cpp's dev CLI, attack_grind) or is a plain observer.
+    friend struct BattleScreenTestApi;
     const BattleModel& model() const { return model_; }
-    // Stage 6 Task 8.5: BattleState::supplyPool's own initial value is a
-    // genuinely unpinned RE gap (battle_state.h's own citation: "Task
-    // 7/8.5 initializes this from whatever pin lands... zero here is a
-    // build-time placeholder") -- no scenario data source has landed yet,
-    // so tests seed it explicitly rather than relying on a real loader.
-    void setSupplyPoolForTest(int side, int amount) {
-        if (side == 0 || side == 1) model_.state.supplyPool[size_t(side)] = amount;
-    }
     // The composed turn-modal text ("<Side> Commander: ..." \n "Turn 1 out
     // of N"), cached independent of the modal's own lifetime so a test can
     // assert on it before AND after dismiss.
@@ -230,63 +226,19 @@ public:
     // opens the combat-choice modal instead of presenting it as a result.
     // ai_turn_driver.cpp's own calls through this seam never hit that branch
     // (AI never stashes, resolveOrDeferStackChoice's own citation).
-    AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow) {
-        const AttackResult result = input_.issueAttackOrder(toCol * 100 + toRow);
-        // Stage 11 Task 5: mirrors handleMapLeftClick's own three-way dispatch
-        // (its own citation) -- structurally unreachable for the AI/dev paths
-        // this seam serves today (chargeArmed_ is only ever set via the human
-        // panel-click gesture), but kept in parity so this seam never diverges
-        // from the real click path if that ever changes.
-        if (input_.pendingStackChoiceAttack()) {
-            openStackChoiceModal();
-        } else if (input_.pendingChargeAttack()) {
-            openChargeModal();
-        } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
-            if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
-        } else {
-            presentAttackResult(ctx, result);
-        }
-        return result;
-    }
+    // Stage 11 Task 5: shares handleEvent's left-click dispatch
+    // (dispatchAttackOutcome), so every pending branch opens here exactly as
+    // on a click -- e.g. a HUMAN indirect battery aimed at an empty hex opens
+    // the Stage 14 consent modal; the AI's own calls never stash.
+    AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow);
     bool moveAnimating() const { return moveAnim_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
-    // Stage 6 playtest pass 4 (item 5) test seams: the move-and-attack shading
-    // set (which enemy hexes render UNSHADED), and a mutable model handle so a
-    // test can author a field (e.g. supply/fired) the synthetic roster fixtures
-    // don't set before re-running recomputeMoveRange via devSelectHex. Same
-    // narrow-dev-seam class as devIssueMove / menuBarForTest.
+    // Stage 6 playtest pass 4 (item 5): the move-and-attack shading set
+    // (which enemy hexes render UNSHADED) -- AiTurnDriver's target scan too.
     const std::unordered_set<int>* devAttackRangePtr() const { return input_.attackRangePtr(); }
-    BattleModel& modelForTest() { return model_; }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
     OrderResult devIssueDigIn() { return input_.issueDigIn(); }
-    // Stage 7 Task 6 test seam: the SFX wiring's own testable "decision"
-    // layer (battle_screen_input.h's voiceForUnit citation) -- which wav, if
-    // any, model_.state.units[stateUnitIdx] would play for `action`, via the
-    // SAME unitTypeIdOf + SoundFxTable::selectVoice composition
-    // playUnitVoice uses, without needing an SfxPlayer.
-    std::optional<std::string> devVoiceForUnit(int stateUnitIdx, SoundFxAction action) const {
-        return input_.voiceForUnit(stateUnitIdx, action);
-    }
-    // Stage 9 Task 11 test seam, same "testable decision, not side-effect"
-    // class as devVoiceForUnit just above: the difficulty/day-phase values
-    // difficultyForRules()/dayPhaseBonusForRules() (private, below) actually
-    // resolve for devIssueRest/devApplyBulkResupply/finishEndTurn/the
-    // rest-modal confirm handler, without needing a real RNG roll (rng_ is a
-    // concrete StdRng, not FixedRng-injectable) to observe them indirectly.
-    int devDifficultyForRules(const AppContext& ctx) const { return difficultyForRules(ctx); }
-    int devDayPhaseBonusForRules(const AppContext& ctx) const { return dayPhaseBonusForRules(ctx); }
-    // Same seam class, for BattleScreenInput's OWN independent
-    // difficultyForRules()/dayPhaseBonusForRules() (issueDigIn/
-    // finalizeAttack, battle_screen_input.h's own citation) -- a late-bound
-    // seam, not ctx-parameterized like the pair above, so it needs no ctx arg.
-    int devDifficultyForRulesForTest() const { return input_.difficultyForRulesForTest(); }
-    int devDayPhaseBonusForRulesForTest() const { return input_.dayPhaseBonusForRulesForTest(); }
-    // Stage 11 Task 5 test seam, same class as the pair above: whether
-    // `side`'s Charge arm gesture is currently armed (BattleScreenInput::
-    // chargeArmed(), battle_screen_input.h's own citation) -- charge_screen_
-    // test.cpp's own primary state-assertion hook.
-    bool devChargeArmedForTest(int side) const { return input_.chargeArmed(side); }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -307,36 +259,6 @@ public:
     // Stage 6 Task 14 test/dev seams: the menu bar (assert the pinned tree,
     // visibility, dispatch) and the Exit/New confirm modal.
     const MenuBar& menuBar() const { return menuBar_; }
-    MenuBar& menuBarForTest() { return menuBar_; }
-    // S10-5 fold: confirmModal_/stackChoiceModal_/rallyModal_ are now ONE
-    // ConfirmModal slot shared by three purposes (openModal_ says which) --
-    // these three accessor PAIRS stay as thin wrappers so no existing test
-    // call site needs to change; each getter returns the shared widget only
-    // when ITS OWN purpose is the one currently open, nullptr otherwise (so
-    // e.g. `confirmModal()` reads nullptr while a stack-choice or rally
-    // dialog is up, exactly as if it were still a separate never-set member).
-    bool confirmModalOpen() const { return openModal_ == ModalKind::kConfirm; }
-    const ConfirmModal* confirmModal() const {
-        return openModal_ == ModalKind::kConfirm ? confirmModal_.get() : nullptr;
-    }
-    // Wave 5 Task M test/dev seams, same class as confirmModalOpen()/
-    // confirmModal() above.
-    bool stackChoiceModalOpen() const { return openModal_ == ModalKind::kStackChoice; }
-    const ConfirmModal* stackChoiceModal() const {
-        return openModal_ == ModalKind::kStackChoice ? confirmModal_.get() : nullptr;
-    }
-    // Stage 10 Task 12 test/dev seams, same class as confirmModalOpen()/
-    // confirmModal() above.
-    bool rallyModalOpen() const { return openModal_ == ModalKind::kRally; }
-    const ConfirmModal* rallyModal() const {
-        return openModal_ == ModalKind::kRally ? confirmModal_.get() : nullptr;
-    }
-    // Stage 11 Task 5 test/dev seams, same class as confirmModalOpen()/
-    // confirmModal() above -- the Charge confirm (format 37, plan.cost).
-    bool chargeModalOpen() const { return openModal_ == ModalKind::kCharge; }
-    const ConfirmModal* chargeModal() const {
-        return openModal_ == ModalKind::kCharge ? confirmModal_.get() : nullptr;
-    }
     // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
     // devOpenRestModal): open each overlay headlessly so main.cpp's
     // --tent/--casualty/--endgame can dump it for an oracle eyeball.
@@ -352,22 +274,13 @@ public:
     void devOpenObjectivesReport(AppContext& ctx);
     bool resupplyModalOpen() const { return openModal_ == ModalKind::kResupply; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
-    // Drives the open resupply modal's own tier selection then confirms
-    // (Enter) -- the dev CLI has no pixel coordinates to click with.
-    void devConfirmResupply(AppContext& ctx, SupplyTier tier) {
-        if (!resupplyModal_) return;
-        resupplyModal_->selectTier(tier);
-        handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    }
 
     // ---- Stage 7 Task 14/15: AI turn driver seams --------------------------
-    // Which side(s) the computer plays. `setAiSide` remains a dev/test-only
-    // affordance for AiTurnDriver's OWN direct unit tests (which construct
-    // their own driver and never touch this screen's internal aiDriver_ at
-    // all); the REAL vs-AI entry point is ScenarioSelectScreen's START
-    // handler (Task 15), which sets model_.aiControlled BEFORE this screen
-    // is even constructed -- enter() reads it once, below, to decide whether
-    // to build aiDriver_ at all. ai.md "Seat encoding": the per-half
+    // Which side(s) the computer plays (BattleScreenTestApi::setAiSide is
+    // the dev/test-only writer); the REAL vs-AI entry point is
+    // ScenarioSelectScreen's START handler (Task 15), which sets
+    // model_.aiControlled BEFORE this screen is even constructed -- enter()
+    // reads it once, below, to decide whether to build aiDriver_ at all. ai.md "Seat encoding": the per-half
     // g_AiAutoPlay recompute this array replaces is mirrored not by caching
     // a boolean, but by update() reading `model_.aiControlled[currentSide]`
     // FRESH every frame (see update()'s own citation) -- currentSide already
@@ -378,9 +291,6 @@ public:
     // unreachable from any wired entry point today).
     bool aiControlled(int side) const {
         return (side == 0 || side == 1) && model_.aiControlled[size_t(side)];
-    }
-    void setAiSide(int side, bool ai) {
-        if (side == 0 || side == 1) model_.aiControlled[size_t(side)] = ai;
     }
     // Selects `stateUnitIdx` DIRECTLY (unlike devSelectHex's "first occupant
     // of a hex") -- AiTurnDriver's own orders name an exact unit (a stacked
@@ -489,23 +399,11 @@ public:
     // right there), so nothing here gets stomped mid-half by the human's
     // own idle mouse movement while just watching the AI's half play out.
     void devSetAiStatusHint(const std::string& text) { hud_.setMapHint(text); }
-    // Stage 7 Task 15: whether enter() built this screen's own internally-
-    // owned AiTurnDriver (update()'s own citation) -- a test seam for
-    // asserting the WIRING exists (item 2's own remit), independent of the
-    // AI-vs-human battle-outcome tests that drive a separately-constructed
-    // AiTurnDriver directly (ai_turn_test.cpp's own established pattern).
-    bool hasAiDriverForTest() const { return aiDriver_ != nullptr; }
 
     // Captures state (including stack order), both RNG streams, AI history
     // and seat/selection settings. The save UI supplies scenarioStem and
     // displayName before writing; this snapshot alone is not a loadable file.
     SaveGame buildSaveGame() const;
-    // Stage 9 Task 4 test seam: the battle's own quick-save target name --
-    // "" until the first successful Save/Save As write (or, Task 5, a
-    // successful Load). menu_cmd::kSaveGame writes straight to this name
-    // when non-empty; empty routes to Save As instead (spec M1's own
-    // "quick-save to current name or falls into Save As when unnamed").
-    const std::string& currentSaveNameForTest() const { return currentSaveName_; }
 
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
@@ -688,8 +586,8 @@ private:
     // than four independent copies -- `ctx` is already in scope at every one
     // of those call sites, so (unlike `BattleScreenInput`, which needs a
     // late-bound seam) this stays a plain private helper taking `ctx`
-    // directly. Exposed read-only via devDifficultyForRules/
-    // devDayPhaseBonusForRules above for the wiring test.
+    // directly. Exposed read-only via BattleScreenTestApi::devDifficultyForRules/
+    // devDayPhaseBonusForRules for the wiring test.
     int difficultyForRules(const AppContext& ctx) const {
         return ctx.prefs ? static_cast<int>(ctx.prefs->difficulty) : 0;
     }
@@ -753,8 +651,9 @@ private:
     // renderOpenModal() -- not four independent sites a future Task 12 could
     // half-do again. kCharge (Stage 11 Task 5) is the first modal to go
     // THROUGH this fold rather than being folded IN by it -- see
-    // openChargeModal()/onChargeModalDismissed() below.
-    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge };
+    // openChargeModal()/onChargeModalDismissed() below; kIndirectFire (Stage
+    // 14 #10) is the second.
+    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire };
     // Sets the slot AND openModal_ together (and applies the shared
     // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
     // so a new modal can never set one without the other. `kind` distinguishes
@@ -792,6 +691,19 @@ private:
     // untouched, matching Rally's own "on modal No, nothing" contract.
     void openChargeModal();
     void onChargeModalDismissed(AppContext& ctx);
+    // Stage 14 #10: the empty-hex indirect-fire consent -- FUN_00483e50(0x77,
+    // 3, 4, "" /*DAT_004ed22c*/, string 407): empty title, Yes/No, opened when
+    // input_.pendingIndirectFire() is set. Both answers roll (00490430:90-108);
+    // No is then silent (code 10), Yes resolves through the stack-choice /
+    // presentAttackResult dispatch.
+    void openIndirectFireModal();
+    void onIndirectFireModalDismissed(AppContext& ctx);
+    // After an attack order (a map left-click or devIssueAttack): open the
+    // modal for whatever the input layer stashed -- an indirect-fire consent,
+    // a stack choice, then a Charge confirm, then a Charge refusal notice --
+    // else present `result` (when there is one). The ONE copy of that
+    // dispatch order.
+    void dispatchAttackOutcome(AppContext& ctx, const std::optional<AttackResult>& result);
 
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
     // cursor". Takes the caller's already-computed hudConsumed (hud_.
@@ -829,7 +741,7 @@ private:
     void playCombatClips(AppContext& ctx, const AttackResult& result);
 
     BattleModel model_;
-    // Stage 9 Task 4: see currentSaveNameForTest()'s own citation above --
+    // Stage 9 Task 4: see BattleScreenTestApi::currentSaveNameForTest --
     // set on a successful Save/Save As write (openSaveAs's onDismiss
     // callback reads LoadSaveShellScreen::lastSavedName()); Task 5's own
     // load path will set it too, once a battle can actually START from a

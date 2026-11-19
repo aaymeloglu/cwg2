@@ -7,6 +7,7 @@
 
 #include "gamedata/roster.h"
 #include "rules/fire_estimate.h"
+#include "rules/los.h"  // attackRangeMark -- Line of Fire code 0xc
 #include "rules/orders.h"  // prepareAttackFormation -- attack-time auto-formation-change
 
 namespace cwg2 {
@@ -54,6 +55,10 @@ int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes) {
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback) {
     const int col = findColumn(weapons, header);
     return cellIntAt(weapons, u.weaponIdx, col, fallback);
+}
+
+bool weaponIsIndirect(const BattleUnit& unit, const SpreadTable& weapons) {
+    return weaponIntCol(unit, weapons, "Indirect?", 0) != 0;
 }
 
 // round-half-away-from-zero (combat.md: "matches std::lround").
@@ -273,8 +278,11 @@ struct AttackGatesResult {
     int range = 0;
 };
 
+// `allowEmptyTarget` (Stage 14 #10): an indirect weapon may aim at an EMPTY hex
+// (indirectTargetEligibility, 00490430:75-91); a friendly-occupied hex is still refused.
 AttackGatesResult attackGates(const BattleState& state, int attackerIdx, int targetHexId,
-                              const SpreadTable& unitTypes, const SpreadTable& weapons) {
+                              const SpreadTable& unitTypes, const SpreadTable& weapons,
+                              bool allowEmptyTarget = false) {
     if (!attackerIndexValid(state, attackerIdx)) return {{false, ""}, 0};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     if (attacker.side != state.currentSide) return {{false, ""}, 0};
@@ -282,8 +290,11 @@ AttackGatesResult attackGates(const BattleState& state, int attackerIdx, int tar
     if (attacker.supply <= 0) return {{false, "Out of supply"}, 0};
 
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
-    if (occupants.empty()) return {{false, ""}, 0};
-    if (state.units[size_t(occupants[0])].side == attacker.side) return {{false, ""}, 0};
+    if (occupants.empty()) {
+        if (!allowEmptyTarget) return {{false, ""}, 0};
+    } else if (state.units[size_t(occupants[0])].side == attacker.side) {
+        return {{false, ""}, 0};
+    }
 
     const int range = weaponIntCol(attacker, weapons, "Range", 0);
 
@@ -359,7 +370,7 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
                                   int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                  const TransFxTable& transFx) {
+                                  const TransFxTable& transFx, bool lineOfFire) {
     const AttackGatesResult gates = attackGates(state, attackerIdx, targetHexId, unitTypes, weapons);
     if (!gates.result.ok) return gates.result;
 
@@ -390,6 +401,47 @@ OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int
         unitTypes, map, tileInfo, terrFx, transFx, weaponIntCol(attacker, weapons, "Range", 0));
     if (!mpPreview.ok) return {false, mpPreview.reason};
 
+    // 00490430:69-72: code 0xc only after 0xd/10/1/0xb/3 and 00464e50; the
+    // ranged path only (Range > 1). An indirect weapon's no-LOS hex is mark 2
+    // and never blocked (00490430:75-89 clears 0xc for it). No message
+    // (00490330 default: No_sir only).
+    if (lineOfFire && gates.range > 1 &&
+        attackRangeMark(fromHexId, targetHexId, gates.range, weaponIsIndirect(attacker, weapons), true, map,
+                        transFx) == AttackRangeMark::kNone)
+        return {false, "", /*beepOnly=*/true};
+
+    return {true, ""};
+}
+
+OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx, int aimedHexId,
+                                      const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                      const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                      const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    if (!attackerIndexValid(state, attackerIdx) || !hexAt(map, aimedHexId)) return {false, ""};
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    if (!weaponIsIndirect(attacker, weapons)) return {false, ""};
+    // An occupied aimed hex keeps the port's pre-existing ranged 0xb message (the original's
+    // 00490330 beeps only) -- tracked for a T8 issue; only the empty-hex branch below beeps.
+    if (!state.unitsAt(aimedHexId).empty())
+        return attackEligibilityFrom(state, attackerIdx, attacker.hexId, attacker.mp, aimedHexId, unitTypes, weapons,
+                                     map, tileInfo, terrFx, transFx, /*lineOfFire=*/false);
+    const AttackGatesResult gates =
+        attackGates(state, attackerIdx, aimedHexId, unitTypes, weapons, /*allowEmptyTarget=*/true);
+    if (!gates.result.ok) return gates.result;
+    if (!withinWeaponReach(attacker.hexId, aimedHexId, gates.range))
+        return {false, "", /*beepOnly=*/true};  // 0xb -> 00490330 default: No_sir only, no message
+    const AttackMpPreview mp = computeAttackMpCostPreview(aimedHexId, attacker.formation, attacker.mp,
+                                                          attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
+                                                          transFx, gates.range);
+    if (!mp.ok) return {false, mp.reason};
+    // 00490430:64-68 -> 00464e50 (P-10; owner ruling: indirect empty-hex targets only).
+    // 00464e50: threshold 1.1 (0x3ff199999999999a) when Range > 1 or class 5 formation 0, else
+    // 1.2; an empty hex has no troops, so failing the number is code 2.
+    const bool lowerFloor = gates.range > 1 || (unitClassOf(attacker, unitTypes) == 5 && attacker.formation == 0);
+    const double attackNumberFloor = lowerFloor ? 1.1 : 1.2;
+    if (!(calcAttackNumberAtHex(state, attackerIdx, aimedHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map) >
+          attackNumberFloor))
+        return {false, "This unit is so beat up, they wouldn't attack a chicken coop."};  // string 41
     return {true, ""};
 }
 
@@ -759,6 +811,9 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
             firePowerD *= justArtillery ? 0.25 : 0.75;
         }
     }
+    // 0048e740:136-155 indirect multiplier (Stage 14 #10): 1.0 except on an
+    // indirect attack's forward shot (FirePowerContext's own citation).
+    firePowerD *= context.indirectFireMultiplier;
 
     return firePowerD;
 }
@@ -851,10 +906,10 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     int cover = coverSum.resolved ? coverSum.total : 0;
     cover = std::min(cover, 10);
 
-    // WEAPON[attacker].+0x90 == 1 gates cover to 0 -- this port reads
-    // "Indirect?" (the column immediately following "Range" in WEAPON.TXT's
-    // own header, a plausible but NOT independently confirmed +0x90
-    // identity -- flagged).
+    // WEAPON[attacker].+0x90 == 1 gates cover to 0 -- +0x90 is "Indirect?",
+    // CONFIRMED (loader_ReadWeaponTable 00406960 case 0x12, re/notes/combat.md
+    // Stage 14 T1 pins).
+    // Mortar-only (== 1), deliberately NOT weaponIsIndirect's != 0 (combat.h).
     const bool weaponIndirect = weaponIntCol(attacker, weapons, "Indirect?", 0) == 1;
     if (weaponIndirect && cover > 0) cover = 0;
 
@@ -1332,12 +1387,16 @@ double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, i
            kFormulaAttackNumberFinalScale;
 }
 
-double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
+namespace {
+// combat_DrlCalcAttackNumber (00464f70) keyed by its param_2 HEX (Stage 14 T6,
+// P-10): calcAttackNumber forwards the opponent's hex, calcAttackNumberAtHex
+// (00464e50's own read) an aimed hex with no opponent unit -- one body, so both
+// stay byte-identical. Every "opponent's hex" below is `targetHexId`.
+double attackNumberCore(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
                         int rallyRollBonus, int ownHexOverride) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
-    const BattleUnit& opponent = state.units[size_t(opponentIdx)];
     // friendlyCount = unit.stat9 + rallyRollBonus (param_5 -- PORTED, Stage
     // 10 T11 fix round, this file's own header citation has the full
     // raw-byte recovery: 0 at combat_DrlRetreatCheck's own call site per
@@ -1389,7 +1448,7 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // just SUBTRACTED here instead of added, and now at the OPPONENT's hex.
     // Unresolved terrain contributes 0 (never invent a value).
     const TerrainEffectSum terrainSum =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, opponent.hexId, &TerrFxRow::morale);
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, targetHexId, &TerrFxRow::morale);
     const double terrainTerm = terrainSum.resolved ? double(terrainSum.total) : 0.0;
     // elevationDelta (Stage 10 Task 6, issue #23 elevation half; closes the
     // gap #17 tracked). `00464f70:16-22`'s own raw reads: `param_3` (the
@@ -1414,7 +1473,7 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // elevation term for a hex the unit hasn't actually moved to yet.
     const int ownHexId = ownHexOverride >= 0 ? ownHexOverride : unit.hexId;
     const MapHex* ownHex = indirectFire ? nullptr : hexAt(map, ownHexId);
-    const MapHex* oppHex = indirectFire ? nullptr : hexAt(map, opponent.hexId);
+    const MapHex* oppHex = indirectFire ? nullptr : hexAt(map, targetHexId);
     double elevationDelta =
         indirectFire ? 0.0 : double((oppHex ? oppHex->elevGrid : 0) - (ownHex ? ownHex->elevGrid : 0));
     // `00464f70:23-26`'s own second gate: only when the ACTING unit's own
@@ -1434,6 +1493,23 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
                            elevationDelta) *
                           kFormulaAttackNumberFinalScale;
     return attackNumber;
+}
+}  // namespace
+
+double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
+                        const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
+                        int rallyRollBonus, int ownHexOverride) {
+    return attackNumberCore(state, unitIdx, state.units[size_t(opponentIdx)].hexId, unitTypes, weapons, terrFx,
+                            transFx, tileInfo, map, indirectFire, rallyRollBonus, ownHexOverride);
+}
+
+double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
+                             const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                             const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    // 00464e50: param_4 = 4 (not the indirect-fire mode 7), param_5 = 0, unit's own hex.
+    return attackNumberCore(state, unitIdx, targetHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                            /*indirectFire=*/false, /*rallyRollBonus=*/0, /*ownHexOverride=*/-1);
 }
 
 bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
@@ -1540,7 +1616,7 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     // pre-checks above, a naval/fixed unit routs unconditionally, while
     // every OTHER class gets a chance to escape via the ratio.
     const int unitClass = unitClassOf(unit, unitTypes);
-    if (unitClass == 11 || unitClass == 12) return MoraleOutcome::kRout;  // naval/fixed (0xb/0xc): no escape at all
+    if (isNavalClass(unitClass)) return MoraleOutcome::kRout;  // naval/fixed (0xb/0xc): no escape at all
 
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
     const int strengthOpponent = organizationStrength(opponent.stat7, opponent.stat8, opponent.men);
@@ -1755,19 +1831,6 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
         frontier.erase(frontier.begin());
         if (item.ring > kMaxRings) continue;
 
-        // Stage 10 Task 2: moveCost now needs the step's ORIGIN hex (the
-        // road-following/climb terms are edge-, not just destination-,
-        // dependent). `item` already IS that origin for every candidate
-        // `nhex` examined below -- this ring walk's own frontier items are
-        // hexes actually stepped FROM (ring 0 = `unit.hexId` itself, a
-        // deeper ring = the same-side-occupied hex whose neighbors are now
-        // being probed, pushed by this loop's own `frontier.push_back`
-        // below) -- so there's no ambiguity to resolve here, unlike a
-        // general path search: `[RE 0048a490]`'s admission gate is called
-        // per CANDIDATE hex with no path history of its own, and this port's
-        // ring-by-ring BFS structure happens to carry the true one-hop FROM
-        // in `item.col`/`item.row` at every ring, not just ring 0.
-        const int fromHex = item.col * 100 + item.row;
         const auto neighbors = hexNeighbors(item.col, item.row);
         // Order the six neighbour directions by AWAY-ness (Stage 6 playtest
         // bug 11): prefer the neighbour whose hex-distance to the attacker
@@ -1797,8 +1860,9 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
             visited.push_back(nhex);
 
             const std::vector<int>& occ = state.unitsAt(nhex);
-            const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, fromHex, nhex);
-            const bool passable = cost < kBlockedMoveCost;
+            // #37: [RE 0048a490 -> 004dca30 -> 00415680(flag 1)] candidate terrain
+            // admission is the Flee rule, never ordinary Move/road/climb cost.
+            const bool passable = retreatAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, nhex);
             // RESOLVED (issue #9, Stage 8 Task 4; findRetreatHex's own
             // header citation): `0048a490`'s admission gate (`FUN_004dca30`)
             // is called uniformly on EVERY candidate hex and makes no
@@ -1871,10 +1935,12 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
         return result;
     }
 
-    // Trapped: destroy in place. combat.md's own OPEN item (the destroyed-
-    // vs-surrendered branch selector) means this port always reports/tallies
-    // "destroyed" (state.losses.eliminated, the live replacement for the
-    // whole dead surrender/desertion family per Task 9b's own confirmation).
+    // Trapped: destroy in place. The destroyed-vs-surrendered presentation
+    // selector is RESOLVED (00498be0's adjacency test 004748a0; ported in
+    // battle_screen.cpp's trapped-notice block, which keys off this result's
+    // `destroyed` flag). This rules layer tallies both into
+    // state.losses.eliminated (the live replacement for the whole dead
+    // surrender/desertion family per Task 9b's own confirmation).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     unit.men = 0;
     // Corpse-eviction fix (Wave 5 Task C, BattleState::evictUnit's own
@@ -2002,7 +2068,16 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const int difficulty = opts.difficulty;
     const int timeOfDayBonus = opts.timeOfDayBonus;
     AttackResult result;
-    const OrderResult legality = canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
+    // Stage 14 #10: an indirect order (already rolled by the caller, rollIndirectShot)
+    // is legal per 00490430's ladder at its AIMED hex and resolves at its FINAL hex
+    // (0048e740 reads g_ComboDefenderHex, the post-scatter hex); the ordinary gates
+    // are never re-run against the final hex (it may be empty or friendly).
+    const IndirectShot* const shot = opts.indirect ? &*opts.indirect : nullptr;
+    if (shot && shot->aimedHexId != targetHexId) return result;  // mismatched order (AttackOptions::indirect)
+    const OrderResult legality =
+        shot ? indirectTargetEligibility(state, attackerIdx, shot->aimedHexId, unitTypes, weapons, map, tileInfo,
+                                         terrFx, transFx)
+             : canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
     if (!legality.ok) {
         result.reason = legality.reason;
         result.beepOnly = legality.beepOnly;
@@ -2050,14 +2125,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
 
     // Complete preflight precedes reform's MP, fatigue and RNG writes. The
     // same preview serves direct attacks and hypothetical approach candidates.
-    const auto& attackerBeforeReform = state.units[size_t(attackerIdx)];
-    const auto eligibility = attackEligibilityFrom(state, attackerIdx, attackerBeforeReform.hexId,
-        attackerBeforeReform.mp, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
-    if (!eligibility.ok) {
-        result.reason = eligibility.reason;
-        result.beepOnly = eligibility.beepOnly;
-        return result;
+    // An indirect order's indirectTargetEligibility above already is its preflight.
+    if (!shot) {
+        const auto& attackerBeforeReform = state.units[size_t(attackerIdx)];
+        const auto eligibility = attackEligibilityFrom(state, attackerIdx, attackerBeforeReform.hexId,
+            attackerBeforeReform.mp, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx,
+            opts.lineOfFire);
+        if (!eligibility.ok) {
+            result.reason = eligibility.reason;
+            result.beepOnly = eligibility.beepOnly;
+            return result;
+        }
     }
+    // The hex the exchange resolves at. An empty final hex (P-4: 0048e740 with
+    // g_ComboDefenderCount == 0) runs the ordinary success path below with an empty
+    // defender set -- no defender loop, return fire or morale checks; the attacker's
+    // dug-in clear, terrain decrement, fired/moved/MP/supply and undo clear stand.
+    const int resolveHexId = shot ? shot->finalHexId : targetHexId;
+    result.indirect = opts.indirect;
 
     // Attack-time auto-formation-change (input_HandleAttackClick 00416c10:128-153,
     // orders.h/prepareAttackFormation citation): the original inserts a
@@ -2108,7 +2193,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     }
 
     const int attackerHexAtStart = state.units[size_t(attackerIdx)].hexId;
-    result.rearAttack = checkRearAttack(state, attackerIdx, targetHexId, weapons);
+    result.rearAttack = checkRearAttack(state, attackerIdx, resolveHexId, weapons);
     result.attackerIdx = attackerIdx;
     result.attackerHexIdAtStart = attackerHexAtStart;
 
@@ -2137,7 +2222,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // Defender-set fixups (slot ordering + Specialist single-defender
     // collapse): extracted to fixupDefenderSet, above (ledger item 16) -- see
     // that function's own citation for the full RE trail.
-    std::vector<int> defenders = fixupDefenderSet(state, attackerIdx, targetHexId, unitTypes, choice);
+    std::vector<int> defenders = fixupDefenderSet(state, attackerIdx, resolveHexId, unitTypes, choice);
 
     // "Firepower" row snapshot (AttackResult::attackerFirePowerDelta citation):
     // each side's OWN fire-estimate BEFORE any casualties. The primary defender
@@ -2150,6 +2235,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // pre-combat hex the Rout/Surrender/Destroy clips use (AttackResult::
     // defenderHexIdAtStart's own citation).
     result.defenderHexIdAtStart = primaryDefenderIdx >= 0 ? state.units[size_t(primaryDefenderIdx)].hexId : -1;
+    // DAT_004f9ef8 (0048e740:50-52, P-12): g_ComboDefenderUnits[0].side == the attacker's
+    // side -- reachable only when an indirect miss scatters onto a friendly hex.
+    result.friendlyFire = primaryDefenderIdx >= 0 &&
+                          state.units[size_t(primaryDefenderIdx)].side == state.units[size_t(attackerIdx)].side;
     const int attackerFireBefore = fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons);
     const int defenderFireBefore =
         primaryDefenderIdx >= 0 ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) : 0;
@@ -2218,6 +2307,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (severity) applyHotLeadStatDamage(state, idx, *severity, difficulty, timeOfDayBonus, rng);
     };
 
+    // 0048e740:136-155 (P-11): the FORWARD shot's indirect multiplier, LOS read as
+    // 00433350(g_ComboAttackerUnit, g_ComboDefenderHex = the final hex); spotted is
+    // fixed true under Full Visibility. 1.0 for every non-indirect attack.
+    const double forwardIndirectMultiplier =
+        shot ? indirectFireMultiplier(shot->hit, /*spotted=*/true,
+                                      losUnitToHex(state, attackerIdx, resolveHexId, map, transFx))
+             : 1.0;
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         const int fp =
@@ -2225,7 +2321,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                  map, rng,
                                  FirePowerContext{result.rearAttack, false, twoDefenderStack, choice,
                                                   FirePowerCoverMode::kNaturalForMelee,
-                                                  result.dispatch == CombatDispatch::kRearAttack});
+                                                  result.dispatch == CombatDispatch::kRearAttack,
+                                                  forwardIndirectMultiplier});
         // Main/forward round: the defender is the victim -> Prepared cover is
         // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
@@ -2333,7 +2430,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // g_HthcfMode conjunct" claim was wrong.
     const bool chargeStandFastSkip =
         opts.charge && result.defenderOutcomeKind == CombatOutcomeKind::kNone && !result.defenderRetreated &&
-        !result.defenderDestroyed && !state.unitsAt(targetHexId).empty();
+        !result.defenderDestroyed && !state.unitsAt(resolveHexId).empty();
     const bool secondExchangeFires =
         (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) &&
         !chargeStandFastSkip;
@@ -2753,13 +2850,16 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // .side` / `g_ComboDefenderUnits[0].side`) -- never `state.
         // currentSide` or any other candidate index. `attackerDefenderSameSide`
         // feeds `comboMoraleAndVp`'s own attacker gate (its citation has the
-        // `DAT_004f9ef8` pin) -- always false here since an attack only ever
-        // targets an enemy-occupied hex.
+        // `DAT_004f9ef8` pin) -- true only on friendly fire (an indirect miss
+        // scattered onto a friendly-occupied hex, P-12), false for every attack
+        // on an enemy-occupied hex.
         const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome, primaryDefender.men,
                                                     result.defenderOutcomeKind, attackerCasualtyRatio,
                                                     defenderCasualtyRatios,
-                                                    /*attackerDefenderSameSide=*/attacker.side == primaryDefender.side);
-        result.attackerMoraleChange = morale.attackerDelta;
+                                                    /*attackerDefenderSameSide=*/result.friendlyFire);
+        // 00462190:166-175: g_AttackerGlobalMoraleChange (the report's Morale/VPs
+        // source, 0048fb20:113 / 00429a10:108) is inside the same-side gate.
+        result.attackerMoraleChange = morale.attackerPoolDelta;
         result.defenderMoraleChange = morale.defenderDelta;
 
         // Pool/VP writes (Task 8, combat.h's own citation): a plain "add

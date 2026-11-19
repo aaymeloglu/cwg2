@@ -10,6 +10,7 @@
 #include <string>
 
 #include "combat_invariants.h"
+#include "combat_test_util.h"  // hexRef
 #include "corpus_util.h"
 #include "gamedata/aiprefs.h"
 #include "gamedata/game_set.h"
@@ -25,6 +26,7 @@
 #include "rules/rng.h"
 #include "shell/screens/ai_turn_driver.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
 
 namespace fs = std::filesystem;
@@ -147,6 +149,7 @@ ScenarioSet makeBareMap() {
     set.map.hexes.assign(20 * 20, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
+        h.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
         h.terrModIdx = 99999;
         h.labelId = 99999;
     }
@@ -384,7 +387,7 @@ TEST_CASE("plan-history threading: a side's second half sees its first half's pl
           "[RE ai_planner.h: cross-turn AiPlan persistence -- sticky groups]") {
     Harness h;
     BattleScreen s(makeCombatModel(/*aiSide=*/0));
-    s.setAiSide(1, true);  // both sides AI-controlled -- drive the whole battle through the driver
+    BattleScreenTestApi::setAiSide(s, 1, true);  // both sides AI-controlled -- drive the whole battle through the driver
     s.enter(h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
@@ -1132,19 +1135,6 @@ TEST_CASE("corpus: an AI half runs on BULL1 for BOTH sides without throwing, sta
 // above) and building a real AiMapContext in planHalf() every call.
 // ---------------------------------------------------------------------
 
-namespace {
-
-// col*ysize+row -- mirrors rules::hexAt's OWN positional indexing exactly
-// (movement.cpp: `idx = col*map.info.ysize + row`), not a search by
-// MapHex::hexId (makeBareMap's own hexes never set that field -- purely
-// positional, matching hexAt's own contract).
-MapHex& hexAtRef(ScenarioMap& map, int hexId) {
-    const int col = hexId / 100, row = hexId % 100;
-    return map.hexes[size_t(col) * size_t(map.info.ysize) + size_t(row)];
-}
-
-}  // namespace
-
 TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
           "planAiTurn through the driver path -- decision-value 0xc's own "
           "weak-enemy-objective arm (posture kMajorityLight) targets the "
@@ -1159,7 +1149,7 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
     const int enemyHex = 15 * 100 + 15;  // 1515 -- far from both the unit and the VP hex
     const int vpHex = 6 * 100 + 6;       // 606 -- near the unit, enemy-owned, VP-bearing, empty
 
-    hexAtRef(set.map, vpHex).list8 = {0, 10};  // side 1's own VP value at this hex
+    cwg2::rules_test::hexRef(set.map, vpHex).list8 = {0, 10};  // side 1's own VP value at this hex
 
     UnitRecord cav;
     cav.id = 1001;

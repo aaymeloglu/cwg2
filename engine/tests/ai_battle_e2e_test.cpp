@@ -22,6 +22,7 @@
 #include "gamedata/spread.h"
 #include "shell/combat_log.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
 
 namespace fs = std::filesystem;
@@ -189,6 +190,7 @@ ScenarioSet makeShortSchedule() {
     set.map.hexes.assign(20 * 20, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
+        h.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
         h.terrModIdx = 99999;
         h.labelId = 99999;
     }
@@ -230,6 +232,7 @@ ScenarioSet makeClosableSchedule() {
     set.map.hexes.assign(20 * 20, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
+        h.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
         h.terrModIdx = 99999;
         h.labelId = 99999;
     }
@@ -277,6 +280,7 @@ ScenarioSet makeAdjacentChargeScenario() {
     set.map.hexes.assign(20 * 20, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
+        h.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
         h.terrModIdx = 99999;
         h.labelId = 99999;
     }
@@ -313,7 +317,7 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
         // but a fixed seed is still cheap insurance against a future edit).
         BattleScreen s(std::move(hotseat), /*rngSeed=*/101, /*aiRngSeed=*/102);
         s.enter(h.ctx);
-        CHECK_FALSE(s.hasAiDriverForTest());
+        CHECK_FALSE(BattleScreenTestApi::hasAiDriverForTest(s));
     }
 
     // Both sides AI: update() ticks are the ONLY thing that ever runs --
@@ -326,7 +330,7 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
     // hold regardless of RNG, but a fixed seed removes any doubt).
     BattleScreen s(std::move(m), /*rngSeed=*/201, /*aiRngSeed=*/202);
     s.enter(h.ctx);
-    REQUIRE(s.hasAiDriverForTest());
+    REQUIRE(BattleScreenTestApi::hasAiDriverForTest(s));
 
     const BattleState beforeAll = s.model().state;
     pumpAiHalf(s, h.ctx);  // turn 1's first half (side 0, firstPlayer default)
@@ -379,7 +383,7 @@ TEST_CASE("Wave 7 Task K: an AI group several hexes from a stationary enemy, "
     // it needs a pinned seed to be a reliable tooth rather than a flake.
     BattleScreen s(std::move(m), /*rngSeed=*/12345, /*aiRngSeed=*/6789);
     s.enter(h.ctx);
-    REQUIRE(s.hasAiDriverForTest());
+    REQUIRE(BattleScreenTestApi::hasAiDriverForTest(s));
 
     std::vector<int> aiIndices;
     int enemyIdx = -1;
@@ -438,7 +442,7 @@ TEST_CASE("Stage 7 Task 15: a short vs-AI battle (human plays one side, "
         // any doubt and keeps the whole file reproducible).
         BattleScreen s(std::move(m), /*rngSeed=*/301, /*aiRngSeed=*/302);
         s.enter(h.ctx);
-        REQUIRE(s.hasAiDriverForTest());
+        REQUIRE(BattleScreenTestApi::hasAiDriverForTest(s));
 
         int halves = 0;
         while (!s.overlayOpen() && halves++ < 4) {
@@ -492,7 +496,7 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
         // here (all of which read BattleState/units/losses/turn).
         BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
         s.enter(ctx);
-        REQUIRE(s.hasAiDriverForTest());
+        REQUIRE(BattleScreenTestApi::hasAiDriverForTest(s));
 
         int lastTurn = s.model().state.turn;
         int turnsCompleted = 0;
@@ -550,7 +554,7 @@ TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN
     // aiPlans/save-field population, not RNG-dependent outcomes).
     BattleScreen s(std::move(m), /*rngSeed=*/401, /*aiRngSeed=*/402);
     s.enter(h.ctx);
-    REQUIRE(s.hasAiDriverForTest());
+    REQUIRE(BattleScreenTestApi::hasAiDriverForTest(s));
 
     // Before side 0's half has run: buildSaveGame() must not invent a plan.
     SaveGame beforeSave = s.buildSaveGame();
@@ -591,7 +595,7 @@ TEST_CASE("BattleScreen::buildSaveGame() captures a movement-formed (non-ascendi
     // in this file.
     BattleScreen s(std::move(m), /*rngSeed=*/501, /*aiRngSeed=*/502);
 
-    BattleModel& model = s.modelForTest();
+    BattleModel& model = BattleScreenTestApi::modelForTest(s);
     REQUIRE(model.state.units.size() >= 2);
     const int targetHex = model.state.units[1].hexId;
     model.state.moveUnit(0, targetHex);
@@ -610,7 +614,7 @@ TEST_CASE("BattleScreen restores both RNG streams and rejects incomplete bundles
     BattleScreen restored(BattleModel(makeShortSchedule()), 999, 888, &valid);
     CHECK(restored.buildSaveGame().rngState == saved.rngState);
     CHECK(restored.buildSaveGame().aiRngState == saved.aiRngState);
-    CHECK(restored.currentSaveNameForTest() == "MYLOADED");
+    CHECK(BattleScreenTestApi::currentSaveNameForTest(restored) == "MYLOADED");
     for (const auto& bad : {
              BattleScreenRestore{saved.rngState, "invalid", {}, "BADAI"},
              BattleScreenRestore{"invalid", saved.aiRngState, {}, "BADRNG"},
@@ -652,7 +656,7 @@ TEST_CASE("Stage 11 Task 6: an AI-controlled attacker adjacent to a supply-starv
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
     CHECK(r.charged);
-    CHECK_FALSE(s.chargeModalOpen());  // the AI never opens a modal
+    CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));  // the AI never opens a modal
 
     const std::vector<std::string> lines = readLines(logPath);
     CHECK(linesWithPrefix(lines, "CHARGE|").size() == 1);

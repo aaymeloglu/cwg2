@@ -435,12 +435,13 @@ ScenarioMap makeAttackCostMap(int tileId) {
     map.info.xsize = 3;
     map.info.ysize = 3;
     map.hexes.assign(9, MapHex{});
+    const TileInfoTable tiles = makeAttackCostTileInfo();
     for (int c = 0; c < 3; ++c)
         for (int r = 0; r < 3; ++r) {
             MapHex hex;
             hex.hexId = c * 100 + r;
-            hex.tileId = tileId;
             hex.list3 = {99999, 99999, 99999, 99999};
+            setHexTerrain(hex, tileId, tiles);  // Lane D: u2 from makeAttackCostTileInfo
             map.hexes[size_t(c) * 3 + size_t(r)] = hex;
         }
     return map;

@@ -26,6 +26,7 @@
 
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
+using cwg2::rules_test::makeUniformMap;
 using cwg2::rules_test::makeTwoRowTerrain;
 using cwg2::rules_test::TwoRowTerrain;
 
@@ -48,24 +49,6 @@ SpreadTable makeWeapons() {
     t.header = {"ID", "Full Supply", "Supply Cost"};
     t.rows = {{"501", "8", "5"}};
     return t;
-}
-
-// A uniform battlefield: every hex is tile id 1 ("Grass", TerrFx bit 1).
-ScenarioMap makeUniformMap(int cols, int rows) {
-    ScenarioMap map;
-    map.info.xsize = cols;
-    map.info.ysize = rows;
-    map.hexes.assign(size_t(cols) * size_t(rows), MapHex{});
-    for (int c = 0; c < cols; ++c) {
-        for (int r = 0; r < rows; ++r) {
-            MapHex hex;
-            hex.hexId = c * 100 + r;
-            hex.tileId = 1;
-            hex.list3 = {99999, 99999, 99999, 99999};
-            map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
-        }
-    }
-    return map;
 }
 
 TileInfoTable makeUniformTileInfo() {
@@ -148,24 +131,6 @@ UnitRecord makeUnit(int id, int side, int hexId, int unitTypeId, int weaponId, i
     u.raw[14] = std::to_string(supply);
     return u;
 }
-
-// Deterministic scripted RNG for the Task 15 stat-buff tests: returns a fixed
-// sequence of roll() results (ignoring lo/hi, exactly like FixedRng), so a
-// test can pin an EXACT binomial gain -- FixedRng can only force all-or-
-// nothing (v<P for every roll, or never). Past-end reads clamp to the last
-// value (defensive; tests size the sequence to the rolls they trigger).
-class SeqRng final : public Rng {
-public:
-    explicit SeqRng(std::vector<int> seq) : seq_(std::move(seq)) {}
-    int roll(int, int) override {
-        const size_t idx = i_ < seq_.size() ? i_ : seq_.size() - 1;
-        if (i_ < seq_.size()) ++i_;
-        return seq_[idx];
-    }
-private:
-    std::vector<int> seq_;
-    size_t i_ = 0;
-};
 
 // A Grass/class-1 TerrFx table with all four rest/dig-in recovery columns
 // (O-digin/H-digin/O-Rest/H-Rest) independently set -- makeTerrFx above fixes
@@ -629,8 +594,9 @@ TEST_CASE("applyDigIn refuses when the hex's terrain mask doesn't resolve to any
     // by this task's rewrite from `gate.total == 0`; regression guard only.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
+    for (MapHex& h : map.hexes) rules_test::setHexTerrain(h, h.tileId, emptyTileInfo);  // -> u2 0
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
 
@@ -804,8 +770,9 @@ TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any 
     // by this task's rewrite from `gate.total == 0`; regression guard only.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
+    for (MapHex& h : map.hexes) rules_test::setHexTerrain(h, h.tileId, emptyTileInfo);  // -> u2 0
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
 
@@ -1095,7 +1062,9 @@ TEST_CASE("applyRest: a scripted RNG pins an EXACT per-field binomial gain -- st
     // stat7 rolls the FIRST 8 values (exactly 3 are < P=65 -> gain 3), stat8
     // the NEXT 8 (exactly 5 are < 65 -> gain 5). Any drift in the roll count,
     // the < P compare, or the field order shifts these exact totals.
-    SeqRng rng({10, 20, 30, 70, 80, 90, 95, 99,   // stat7: 10/20/30 land -> +3
+    // Scripted (combat_test_util.h's ScriptedRng): pins an EXACT binomial gain --
+    // FixedRng can only force all-or-nothing.
+    rules_test::ScriptedRng rng({10, 20, 30, 70, 80, 90, 95, 99,   // stat7: 10/20/30 land -> +3
                 0, 10, 20, 30, 40, 70, 80, 90});  // stat8: 0/10/20/30/40 land -> +5
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
                                     SupplyTier::kFull, rng, RestDigInStatParams{}, nullptr);

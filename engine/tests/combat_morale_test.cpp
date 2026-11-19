@@ -717,10 +717,8 @@ TEST_CASE("calcAttackNumberThresholds [RE] fix round (spec-review correction): t
     map.info.ysize = 1;
     map.hexes.resize(2);
     map.hexes[0].hexId = 0;    // col 0, row 0 -- the ATTACKER's own hex
-    map.hexes[0].tileId = 1;
     map.hexes[0].list3 = {99999, 99999, 99999, 99999};
     map.hexes[1].hexId = 100;  // col 1, row 0 -- the OPPONENT's hex
-    map.hexes[1].tileId = 2;
     map.hexes[1].list3 = {99999, 99999, 99999, 99999};
 
     const std::string tileInfoTsv =
@@ -730,6 +728,8 @@ TEST_CASE("calcAttackNumberThresholds [RE] fix round (spec-review correction): t
         "2\t2\tHills\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     const TileInfoTable tileInfo =
         parseTileInfo(reinterpret_cast<const uint8_t*>(tileInfoTsv.data()), tileInfoTsv.size(), "TILEINFO.TXT");
+    setHexTerrain(map.hexes[0], 1, tileInfo);  // tile 1 (Grass): the ATTACKER's hex
+    setHexTerrain(map.hexes[1], 2, tileInfo);  // tile 2 (Hills): the OPPONENT's hex
 
     // TRANSFX.TXT: bitmask 1 -> TerrFx id 1 (Grass), bitmask 2 -> TerrFx id 2
     // (Hills) -- direct, single-bit, tier-1 resolution (terrFxIdsForMask's

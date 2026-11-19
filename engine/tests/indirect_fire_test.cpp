@@ -1,0 +1,280 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "combat_test_util.h"
+#include "corpus_util.h"
+#include "gamedata/gamedata_paths.h"
+#include "rules/combat.h"
+#include "rules/indirect_fire.h"
+
+using namespace cwg2;
+using namespace cwg2::rules_test;
+
+namespace {
+using Calls = std::vector<std::pair<int, int>>;
+SpreadTable weaponsWithIndirect(int range = 5) {
+    SpreadTable t = makeWeapons();
+    t.header.push_back("CanSee");
+    t.header.push_back("Can't See");
+    for (auto& r : t.rows) { r.push_back("0"); r.push_back("0"); }
+    t.rows.push_back({"506", std::to_string(range), "200", "200", "2", "8", "1", "30", "24", "18", "12", "6", "3",
+                      "100", "60"});
+    return t;  // idx 3
+}
+struct Fx {
+    ScenarioMap map = makeUniformMap(10, 10);
+    TileInfoTable tiles;
+    TransFxTable trans;
+    BattleState state;
+};
+Fx fx(int gunHex, std::vector<std::pair<int, int>> others, std::vector<int> trees = {}) {
+    Fx f;
+    // X-1: no TILEINFO Tree row -- LOS keys MapHex::u2; this TILEINFO only feeds terrain lookups.
+    f.tiles = makeUniformTileInfo();
+    f.trans = treeTransFx();
+    for (int t : trees) hexRef(f.map, t).u2 = 32768;  // TRANSFX Tree key (P-9/X-1)
+    BattleUnit gun;
+    gun.side = 0; gun.hexId = gunHex; gun.unitTypeIdx = 4; gun.weaponIdx = 3;
+    gun.men = gun.origMen = 100; gun.supply = 8; gun.mp = 5; gun.formation = 1;
+    gun.stat7 = gun.stat8 = gun.stat9 = 90;
+    f.state.addUnit(gun);
+    for (const auto& [hex, side] : others) {
+        BattleUnit u = gun;
+        u.hexId = hex; u.side = side; u.unitTypeIdx = 0; u.weaponIdx = 0;
+        f.state.addUnit(u);
+    }
+    return f;
+}
+}  // namespace
+
+TEST_CASE("Scatter candidates: direction order, range limit, attacker hex, original on-map test",
+          "[stage14][indirect]") {
+    auto open = fx(202, {});
+    CHECK(indirectScatterCandidates(open.state, 0, 205, weaponsWithIndirect(5), open.map) ==
+          std::vector<int>{204, 305, 306, 206, 106, 105});
+    CHECK(indirectScatterCandidates(open.state, 0, 205, weaponsWithIndirect(3), open.map) ==
+          std::vector<int>{204, 305, 105});
+    auto adjacent = fx(204, {});
+    CHECK(indirectScatterCandidates(adjacent.state, 0, 205, weaponsWithIndirect(5), adjacent.map) ==
+          std::vector<int>{305, 306, 206, 106, 105});
+    auto edge = fx(505, {});
+    CHECK(indirectScatterCandidates(edge.state, 0, 805, weaponsWithIndirect(5), edge.map) ==
+          std::vector<int>{804, 806, 706, 705});  // col 9 > W-2 is off the original map
+    auto oddTop = fx(505, {});
+    // Target 301 (odd column, row 1): d0 (3,0) is off 00475620's map (odd column, row 0) and
+    // also distance 6; d5 (2,0) is distance 6 > Range 5.
+    CHECK(indirectScatterCandidates(oddTop.state, 0, 301, weaponsWithIndirect(5), oddTop.map) ==
+          std::vector<int>{400, 401, 302, 201});
+    auto oddNear = fx(303, {});
+    // From 303 (axial r 1) every neighbour of 301 is within Range 5: d0 (3,0) is distance 3 and
+    // dropped ONLY by 00475620's odd-column row>=1 rule; 400 d3, 401 d2, 302 d1, 201 d2, 200 d3.
+    CHECK(indirectScatterCandidates(oddNear.state, 0, 301, weaponsWithIndirect(5), oddNear.map) ==
+          std::vector<int>{400, 401, 302, 201, 200});
+}
+
+TEST_CASE("Hit roll uses CanSee with LOS and Can't See without; a miss scatters with one more draw",
+          "[stage14][indirect]") {
+    {
+        auto f = fx(202, {{205, 1}});
+        ScriptedRng rng({99});
+        const IndirectShot s = rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng);
+        CHECK(s.los);
+        CHECK(s.hit);             // 99 < CanSee 100
+        CHECK(s.finalHexId == 205);
+        CHECK(rng.calls == Calls{{0, 99}});
+    }
+    {
+        auto f = fx(202, {{205, 1}}, {203});
+        ScriptedRng rng({60, 4});
+        const IndirectShot s = rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng);
+        CHECK_FALSE(s.los);
+        CHECK_FALSE(s.hit);       // 60 is not < Can't See 60
+        CHECK(s.finalHexId == 106);  // candidates[4]
+        CHECK(rng.calls == Calls{{0, 99}, {0, 5}});
+    }
+    {
+        auto f = fx(202, {{205, 1}}, {203});
+        ScriptedRng rng({59});
+        CHECK(rollIndirectShot(f.state, 0, 205, weaponsWithIndirect(), f.map, f.trans, rng).hit);
+        CHECK(rng.calls == Calls{{0, 99}});
+    }
+    {
+        auto f = fx(202, {{205, 1}});
+        ScriptedRng rng({0});
+        // Precondition guard: an invalid attacker index leaves the aimed hex standing, no draw.
+        CHECK(rollIndirectShot(f.state, 7, 205, weaponsWithIndirect(), f.map, f.trans, rng) ==
+              IndirectShot{205, false, 205, false, 0});
+        CHECK(rng.calls.empty());
+    }
+}
+
+TEST_CASE("Indirect multiplier table 0048e740:136-155", "[stage14][indirect]") {
+    CHECK(indirectFireMultiplier(false, true, true) == 0.3);
+    CHECK(indirectFireMultiplier(false, false, false) == 0.3);
+    CHECK(indirectFireMultiplier(true, true, true) == 1.0);
+    CHECK(indirectFireMultiplier(true, true, false) == 0.7);
+    CHECK(indirectFireMultiplier(true, false, true) == 0.55);
+    CHECK(indirectFireMultiplier(true, false, false) == 0.4);
+}
+
+TEST_CASE("FirePowerContext multiplier scales the deterministic firepower exactly", "[stage14][indirect]") {
+    auto f = fx(202, {{205, 1}});
+    FirePowerContext base;
+    FirePowerContext scaled;
+    scaled.indirectFireMultiplier = 0.7;
+    const double a = firePowerDeterministic(f.state, 0, 1, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
+                                            f.trans, f.tiles, f.map, base);
+    const double b = firePowerDeterministic(f.state, 0, 1, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
+                                            f.trans, f.tiles, f.map, scaled);
+    CHECK(b == a * 0.7);
+}
+
+TEST_CASE("Indirect target eligibility: empty allowed, friendly refused, Line of Fire ignored",
+          "[stage14][indirect]") {
+    auto f = fx(202, {{206, 0}}, {203});
+    const auto check = [&](int hex) {
+        return indirectTargetEligibility(f.state, 0, hex, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
+                                         makeUniformTerrFx(), f.trans);
+    };
+    CHECK(check(205).ok);           // empty, no LOS (tree at 203); stat9 90 -> attack number 1.44 > 1.1
+    CHECK_FALSE(check(206).ok);     // friendly-occupied
+    const OrderResult far = check(208);  // distance 6 > Range 5 (0xb)
+    CHECK_FALSE(far.ok);
+    CHECK(far.beepOnly);            // 00490330 default: No_sir only
+    CHECK(far.reason.empty());
+}
+
+TEST_CASE("00464e50 gates an indirect EMPTY target on the attack number (> 1.1), code 2 otherwise",
+          "[stage14][indirect]") {
+    // P-10: fx()'s gun is unit type idx 4 = class 7 and makeUniformTerrFx() has class-1 rows only, so
+    // the terrain Morale term is unresolved -> 0; flat map; no leader. AN = stat9 * 0.8 * 0.02.
+    const auto run = [](int stat9, bool occupied) {
+        auto f = occupied ? fx(202, {{205, 1}}) : fx(202, {});
+        f.state.units[0].stat9 = stat9;
+        const double an = calcAttackNumberAtHex(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
+                                                makeUniformTerrFx(), f.trans, f.tiles, f.map);
+        const OrderResult r = indirectTargetEligibility(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
+                                                        f.map, f.tiles, makeUniformTerrFx(), f.trans);
+        return std::make_pair(an, r);
+    };
+    {
+        const auto [an, r] = run(69, false);
+        CHECK(an == Catch::Approx(1.104));
+        CHECK(r.ok);
+    }
+    {
+        const auto [an, r] = run(68, false);
+        CHECK(an == Catch::Approx(1.088));
+        CHECK_FALSE(r.ok);
+        CHECK(r.reason == "This unit is so beat up, they wouldn't attack a chicken coop.");  // string 41
+    }
+    CHECK(run(74, false).second.ok);  // 1.184: passes 1.1 (a 1.2 threshold would refuse)
+    CHECK(run(68, true).second.ok);   // occupied target: gate not applied (owner ruling)
+}
+
+TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][indirect]") {
+    auto f = fx(202, {});
+    const BattleState before = f.state;
+    ScriptedRng rng({0});
+    AttackOptions opts;
+    opts.indirect = IndirectShot{/*aimed*/ 205, /*hit*/ true, /*final*/ 205, /*los*/ true, /*draws*/ 1};
+    const AttackResult r = resolveAttack(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
+                                         f.trans, f.tiles, f.map, rng, nullptr, opts);
+    CHECK(r.ok);
+    CHECK(r.indirect == opts.indirect);
+    CHECK(r.defenderIdx == -1);
+    CHECK(f.state.units[0].fired);
+    CHECK(f.state.units[0].mp == 0);
+    CHECK(f.state.units[0].supply == before.units[0].supply - 1);
+    CHECK(r.attackerMoraleChange == 0);
+    CHECK(r.defenderMoraleChange == 0);
+    CHECK(f.state.moralePool == before.moralePool);
+    CHECK(f.state.vpAccrued == before.vpAccrued);
+    // No defender, so no exchange draws; the attacker's terrain stat-damage term is
+    // unresolved for class 7 on makeUniformTerrFx() (class-1 rows only), so no draw at all.
+    CHECK(rng.calls.empty());
+}
+
+TEST_CASE("An indirect order whose aimed hex is not resolveAttack's target is rejected", "[stage14][indirect]") {
+    auto f = fx(202, {{205, 1}, {206, 1}});
+    const BattleState before = f.state;
+    ScriptedRng rng({0});
+    AttackOptions opts;
+    opts.indirect = IndirectShot{205, true, 205, true, 1};
+    const AttackResult r = resolveAttack(f.state, 0, 206, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
+                                         f.trans, f.tiles, f.map, rng, nullptr, opts);
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason.empty());
+    CHECK_FALSE(r.indirect.has_value());
+    CHECK(f.state == before);
+    CHECK(rng.calls.empty());
+}
+
+TEST_CASE("resolveAttack feeds the indirect multiplier into the forward shot", "[stage14][indirect]") {
+    // A hit with LOS is x1.0, a hit without (tree at 203) x0.7 (P-11: 00433350(attacker, final hex));
+    // the tree is only an intervening hex, so nothing else in the exchange differs.
+    const auto casualties = [](bool blocked) {
+        auto f = blocked ? fx(202, {{205, 1}}, {203}) : fx(202, {{205, 1}});
+        StdRng rng(1);
+        AttackOptions opts;
+        opts.indirect = IndirectShot{205, true, 205, !blocked, 1};
+        const AttackResult r = resolveAttack(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
+                                             makeUniformTerrFx(), f.trans, f.tiles, f.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        return r.defenderCasualties;
+    };
+    CHECK(casualties(false) > casualties(true));
+}
+
+TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage14][indirect]") {
+    auto f = fx(202, {{205, 1}, {106, 0}});
+    const int friendBefore = f.state.units[2].men;
+    const int poolBefore = f.state.moralePool[0];
+    StdRng rng(1);
+    AttackOptions opts;
+    opts.indirect = IndirectShot{205, false, 106, true, 2};
+    const AttackResult r = resolveAttack(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
+                                         f.trans, f.tiles, f.map, rng, nullptr, opts);
+    CHECK(r.ok);
+    CHECK(r.friendlyFire);
+    CHECK(f.state.units[2].men < friendBefore);
+    CHECK(f.state.units[1].men == 100);  // the aimed enemy is untouched
+    // P-12: every DAT_004f9ef8-suppressed site (00467c80 credit, roster +0xd4 counter,
+    // g_DefendingUnitNum) has no port counterpart; the one ported consumer is
+    // 00462190's param_1 = comboMoraleAndVp's attackerDefenderSameSide, now TRUE:
+    // the attacker pool/VP write survives only when the attacker delta is negative.
+    // Both units are side 0, so side 0's pool receives both writes.
+    // 00462190:166-175: g_AttackerGlobalMoraleChange is inside the same gate; the ungated
+    // attacker delta here is +31, so the reported attacker change is 0.
+    CHECK(r.attackerMoraleChange == 0);
+    CHECK(r.defenderMoraleChange == -16);
+    CHECK(f.state.moralePool[0] - poolBefore == -16);
+}
+
+TEST_CASE("Shipped indirect weapons: Indirect?/CanSee/Can't See columns", "[corpus][stage14][indirect]") {
+    const auto root = test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const auto weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const auto rowOf = [&](int id) {
+        for (size_t i = 0; i < weapons.rows.size(); ++i)
+            if (cellIntAt(weapons, int(i), 0, -1) == id) return int(i);
+        return -1;
+    };
+    for (const auto& e : std::vector<std::array<int, 4>>{
+             {300, 2, 100, 60}, {301, 2, 100, 75}, {314, 2, 100, 50}, {350, 1, 85, 60}, {351, 1, 90, 70},
+             {352, 1, 95, 80}, {451, 2, 100, 75}, {470, 1, 85, 60}, {700, 2, 100, 60}, {752, 1, 95, 80}}) {
+        INFO("WEAPON " << e[0]);
+        const int r = rowOf(e[0]);
+        REQUIRE(r >= 0);
+        CHECK(weapons.cellInt(r, "Indirect?") == e[1]);
+        CHECK(weapons.cellInt(r, "CanSee") == e[2]);
+        CHECK(weapons.cellInt(r, "Can't See") == e[3]);
+    }
+}

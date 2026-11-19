@@ -1,0 +1,387 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <string>
+
+#include "battle_screen_test_util.h"
+#include "rules/battle_state.h"
+#include "shell/prefs.h"
+#include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
+#include "shell_test_util.h"
+
+using namespace cwg2;
+using cwg2::test::Harness;
+using cwg2::test::makeBareMap;
+using cwg2::test::countIndex;
+using cwg2::test::leftClickHex;
+
+namespace {
+const std::string kWeaponTextIndirect =
+    "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\tCanSee\tCan't See\r\n"
+    "501\t8\t5\t0\t0\t0\t0\r\n505\t8\t5\t5\t0\t0\t0\r\n506\t8\t5\t5\t2\t100\t60\r\n";
+// kWeaponTextIndirect plus a heavy "Power" column (same ids and row order, so
+// the roster's weapon indices still match): enough fire for a firepower
+// multiplier to show in whole men.
+const std::string kWeaponTextIndirectHeavy =
+    "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\tCanSee\tCan't See\tPower\r\n"
+    "501\t8\t5\t0\t0\t0\t0\t10\r\n505\t8\t5\t5\t0\t0\t0\t10\r\n506\t8\t5\t5\t2\t100\t60\t200\r\n";
+// LOS keys MapHex::u2 (P-9/X-1): only the TRANSFX row is needed; the tree hex
+// itself is marked in makeArtilleryModel via u2.
+const std::string kTransFxTextWithTree = cwg2::test::kTransFxText + cwg2::rules_test::kTransFxTreeRow;
+
+void installTrees(Harness& h) { cwg2::test::writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT", kTransFxTextWithTree); }
+
+// resolveTestRoster's shape against kWeaponTextIndirect (charge_screen_test.cpp's
+// resolveChargeRoster precedent: resolve locally rather than add a shared helper).
+Roster resolveIndirectRoster(std::vector<UnitRecord> units) {
+    const SpreadTable unitTypes = parseSpreadTable(reinterpret_cast<const uint8_t*>(cwg2::test::kUnitTypeText.data()),
+                                                   cwg2::test::kUnitTypeText.size(), "UNITTYPE.TXT");
+    const SpreadTable weapons = parseSpreadTable(reinterpret_cast<const uint8_t*>(kWeaponTextIndirect.data()),
+                                                 kWeaponTextIndirect.size(), "WEAPON.TXT");
+    return resolveRoster(std::move(units), {}, {}, unitTypes, weapons);
+}
+
+// Confederate artillery (9003, deployed) at 505; Union infantry at each of
+// `unionHexes` (state ids 1, 2, ... in order), then Confederate infantry at each
+// of `confedHexes`; a tree at 507 when `tree`. Vertical line, no spine pair.
+BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHexes = {509},
+                               std::vector<int> confedHexes = {}) {
+    ScenarioSet set = makeBareMap();
+    if (tree) set.map.hexes[size_t(5 * 30 + 7)].u2 = 32768;  // hex 507: TRANSFX Tree key
+    UnitRecord gun;
+    gun.id = 1; gun.side = 0; gun.hexId = 505; gun.movePoints = 5; gun.unitTypeId = 9003;
+    gun.weaponId = weaponId; gun.origMen = gun.men = 100; gun.u8 = 85;
+    std::vector<UnitRecord> units{gun};
+    for (int hex : unionHexes) {
+        UnitRecord foe;
+        foe.id = int(units.size()) + 1; foe.side = 1; foe.hexId = hex; foe.movePoints = 5; foe.unitTypeId = 9001;
+        foe.weaponId = 501; foe.origMen = foe.men = 100; foe.u7 = 82; foe.u8 = 85;
+        units.push_back(foe);
+    }
+    for (int hex : confedHexes) {
+        UnitRecord own;
+        own.id = int(units.size()) + 1; own.side = 0; own.hexId = hex; own.movePoints = 5; own.unitTypeId = 9001;
+        own.weaponId = 501; own.origMen = own.men = 100; own.u7 = 82; own.u8 = 85;
+        units.push_back(own);
+    }
+    set.roster = resolveIndirectRoster(std::move(units));
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
+    m.state.units[0].formation = 1;  // deployed: clears the unlimber gate
+    m.state.units[0].stat9 = 85;     // clears 00464e50's 1.1 floor for an empty aimed hex (P-10)
+    return m;
+}
+
+// Entered, turn modal dismissed, the 505 gun selected (no org table: the
+// auto-select finds no unit, so nothing recenters the camera either) and the
+// camera scrolled so rows 5..9 sit clear of the bottom HUD bar.
+void enterWithGunSelected(BattleScreen& s, Harness& h) {
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(s.devCamera());
+    s.devCamera()->scrollTo(0, 4);
+    for (int row : {5, 6, 8, 9}) {
+        const ScreenXY xy = hexToScreen(*s.camera(), 5, row);
+        const std::optional<HexRef> hex = pixelToHex(*s.camera(), xy.x + 35, xy.y + 30);
+        REQUIRE(hex);
+        REQUIRE(hex->col * 100 + hex->row == 500 + row);
+        REQUIRE_FALSE(BattleHud::bottomBarRect().contains(xy.x + 35, xy.y + 30));  // clear of the HUD bar
+    }
+}
+}  // namespace
+
+TEST_CASE("Line of Fire preference gates direct-fire shading and clicks", "[stage14][line-of-fire]") {
+    for (bool lineOfFire : {true, false}) {
+        INFO("lineOfFire=" << lineOfFire);
+        Harness h(kWeaponTextIndirect);
+        installTrees(h);
+        Prefs prefs;
+        prefs.lineOfFire = lineOfFire;
+        h.ctx.prefs = &prefs;
+        BattleScreen s(makeArtilleryModel(505, /*tree=*/true));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
+        REQUIRE(s.devAttackRangePtr());
+        CHECK(s.devAttackRangePtr()->count(509) == (lineOfFire ? 0u : 1u));
+        const BattleState before = s.model().state;
+        const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+        const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+        CHECK(r.ok == !lineOfFire);
+        if (lineOfFire) {
+            CHECK(s.model().state == before);
+            CHECK_FALSE(s.turnModalOpen());      // no "no chance" modal
+            CHECK(s.hud().messageText().empty()); // no hint text, No_sir only
+            CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);  // 00490330 default: audio_PlaySfx(4,1)
+        }
+    }
+}
+
+TEST_CASE("Line of Fire never blocks an indirect weapon's shading", "[stage14][line-of-fire]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    Prefs prefs;  // lineOfFire defaults on
+    h.ctx.prefs = &prefs;
+    BattleScreen s(makeArtilleryModel(506, /*tree=*/true));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
+    REQUIRE(s.devAttackRangePtr());
+    CHECK(s.devAttackRangePtr()->count(509) == 1u);
+    REQUIRE(BattleScreenTestApi::devIndirectBlindPtr(s));
+    CHECK(BattleScreenTestApi::devIndirectBlindPtr(s)->count(509) == 1u);
+}
+
+TEST_CASE("Empty-hex click with an indirect weapon moves first, then asks", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    BattleScreen s(makeArtilleryModel(506, /*tree=*/false));
+    enterWithGunSelected(s, h);
+    // 508 is empty and within Range 5; the deployed gun has no legal move there
+    // (the Harness TERRFX has no class-7 rows, so every step is blocked).
+    REQUIRE(s.devMoveRangePtr());
+    REQUIRE(s.devMoveRangePtr()->count(508) == 0);
+    const auto saved = s.buildSaveGame();
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
+    REQUIRE(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK(BattleScreenTestApi::indirectFireModal(s)->message() == kIndirectEmptyHexConfirmText);
+    CHECK(BattleScreenTestApi::indirectFireModal(s)->leftLabel() == "No");
+    CHECK(BattleScreenTestApi::indirectFireModal(s)->rightLabel() == "Yes");
+    CHECK(s.buildSaveGame().rngState == saved.rngState);  // no draw before the answer
+    // P-2 (a): 004161e0 cleared the move's feedback flag for the deployed gun.
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
+}
+
+TEST_CASE("No on the empty-hex modal returns silently but still consumed the draws", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    BattleScreen s(makeArtilleryModel(506, false));
+    enterWithGunSelected(s, h);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
+    REQUIRE(BattleScreenTestApi::indirectFireModalOpen(s));
+    const BattleState before = s.model().state;
+    const auto saved = s.buildSaveGame();
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK(s.model().state == before);
+    CHECK(s.buildSaveGame().rngState != saved.rngState);  // 00490430:90-108 ran before code 10
+    CHECK_FALSE(s.turnModalOpen());
+}
+
+TEST_CASE("Yes on the empty-hex modal resolves the shot", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    BattleScreen s(makeArtilleryModel(506, false));
+    enterWithGunSelected(s, h);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
+    REQUIRE(BattleScreenTestApi::indirectFireModalOpen(s));
+    const int unionMen = s.model().state.units[1].men;
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK(s.model().state.units[0].fired);
+    CHECK(s.model().state.units[1].men == unionMen);  // CanSee 100 with LOS: hit on the empty 508
+    // P-4: zero defenders -- no Morale/VPs or after-combat report modal.
+    CHECK_FALSE(s.turnModalOpen());
+}
+
+TEST_CASE("An AI-controlled indirect battery auto-answers Yes without a modal", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    BattleModel m = makeArtilleryModel(506, false);
+    m.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    REQUIRE(s.aiSelectUnit(0));
+    const auto saved = s.buildSaveGame();
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 8);
+    CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK(r.ok);
+    REQUIRE(r.indirect);
+    CHECK(r.indirect->aimedHexId == 508);
+    CHECK(r.indirect->hit);
+    CHECK(r.indirect->draws == 1);  // 00477660 case 0x77 answers Yes with no draw of its own
+    CHECK(r.defenderIdx == -1);
+    CHECK(s.buildSaveGame().rngState != saved.rngState);
+    CHECK(s.model().state.units[0].fired);
+}
+
+TEST_CASE("An enemy-occupied target fires without the modal and records the shot", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    BattleScreen s(makeArtilleryModel(506, /*tree=*/true));  // no LOS: Can't See column
+    enterWithGunSelected(s, h);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK(r.ok);
+    REQUIRE(r.indirect);
+    CHECK(r.indirect->aimedHexId == 509);
+    CHECK_FALSE(r.indirect->los);
+}
+
+TEST_CASE("render() draws the open indirect-fire modal (S10-5 rule)", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    cwg2::test::installMenuFont(h.ctx);
+    BattleScreen s(makeArtilleryModel(506, false));
+    enterWithGunSelected(s, h);
+    IndexedFramebuffer before;
+    s.render(h.ctx, before);
+    REQUIRE(countIndex(before, 63) == 0);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
+    REQUIRE(BattleScreenTestApi::indirectFireModalOpen(s));
+    IndexedFramebuffer open;
+    s.render(h.ctx, open);
+    CHECK(countIndex(open, 63) > 100);  // the modal's wood frame
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    IndexedFramebuffer closed;
+    s.render(h.ctx, closed);
+    CHECK(countIndex(closed, 63) == 0);
+}
+
+TEST_CASE("An undeployed indirect gun's empty-hex click is code 10 -- silent with no modal or draw",
+          "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    BattleModel m = makeArtilleryModel(506, false);
+    m.state.units[0].formation = 0;
+    m.state.units[0].mp = 0;  // the move cannot succeed
+    BattleScreen s(std::move(m));
+    enterWithGunSelected(s, h);
+    const BattleState before = s.model().state;
+    const auto saved = s.buildSaveGame();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
+    // Exactly the move's No_sir: the attack path's unlimber rejection never surfaces.
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);
+    CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.model().state == before);
+    CHECK(s.buildSaveGame().rngState == saved.rngState);
+}
+
+TEST_CASE("Fish-in-barrel is asked on the FINAL (post-scatter) hex", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    // One Union unit aimed at 508, two stacked at 509; the tree at 507 blocks 505->508.
+    BattleScreen s(makeArtilleryModel(506, /*tree=*/true, {508, 509, 509}));
+    enterWithGunSelected(s, h);
+    const int aimedMen = s.model().state.units[1].men;
+    const int stackedMen = s.model().state.units[2].men + s.model().state.units[3].men;
+    // P-14: a Can't See miss scattered to 509 (candidates {507,607,608,509,408,407}, index 3).
+    BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+    REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    CHECK(BattleScreenTestApi::devPendingStackChoiceHex(s) == 509);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // "Both Units"
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    CHECK(s.model().state.units[0].fired);
+    CHECK(s.model().state.units[1].men == aimedMen);  // no re-roll re-aims at 508
+    CHECK(s.model().state.units[2].men + s.model().state.units[3].men < stackedMen);
+}
+
+TEST_CASE("An empty-hex click a limbered indirect gun can reach is a move and not an attack",
+          "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    // Class 7 formation 0 Grass row (Move 1) so the limbered gun can step to 506.
+    cwg2::test::writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
+        cwg2::test::kTerrFxText +
+            "1\tGrass\t7\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
+    BattleModel m = makeArtilleryModel(506, false);
+    m.state.units[0].formation = 0;  // limbered, mobile
+    BattleScreen s(std::move(m));
+    enterWithGunSelected(s, h);
+    REQUIRE(s.devMoveRangePtr());
+    REQUIRE(s.devMoveRangePtr()->count(506) == 1);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    CHECK(s.model().state.units[0].hexId == 506);
+    CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
+}
+
+TEST_CASE("A resumed fish-in-barrel answer resolves the rolled shot without re-planning",
+          "[stage14][indirect-screen]") {
+    // Same seeds, same final hex 509 (no LOS from 505): a MISS resolves at x0.3,
+    // a HIT at x0.7 (0048e740:136-155) -- only if the stashed shot is resolved.
+    const auto stackLosses = [](bool hit) {
+        Harness h(kWeaponTextIndirectHeavy);
+        installTrees(h);
+        BattleScreen s(makeArtilleryModel(506, /*tree=*/true, {508, 509, 509}), 42, 43);
+        enterWithGunSelected(s, h);
+        const int men = s.model().state.units[2].men + s.model().state.units[3].men;
+        BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, hit, 509, false, hit ? 1 : 2});
+        REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // "Both Units"
+        REQUIRE(s.model().state.units[0].fired);
+        return men - (s.model().state.units[2].men + s.model().state.units[3].men);
+    };
+    const int missLosses = stackLosses(false);
+    const int hitLosses = stackLosses(true);
+    INFO("miss=" << missLosses << " hit=" << hitLosses);
+    CHECK(missLosses < hitLosses);
+}
+
+TEST_CASE("A selected ENEMY indirect battery's empty-hex click stays a silent no-op", "[stage14][indirect-screen]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    BattleModel m = makeArtilleryModel(506, false);
+    // The Union unit at 509 becomes a deployed indirect battery (same type/weapon as the gun).
+    m.state.units[1].unitTypeIdx = m.state.units[0].unitTypeIdx;
+    m.state.units[1].weaponIdx = m.state.units[0].weaponIdx;
+    m.state.units[1].formation = 1;
+    BattleScreen s(std::move(m));
+    enterWithGunSelected(s, h);
+    REQUIRE(s.devSelectHex(509));  // right-click-style selection of the enemy battery
+    REQUIRE(s.model().state.units[1].side != s.model().state.currentSide);
+    const BattleState before = s.model().state;
+    const auto saved = s.buildSaveGame();
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
+    CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK_FALSE(s.turnModalOpen());  // no "no chance" modal
+    CHECK(s.model().state == before);
+    CHECK(s.buildSaveGame().rngState == saved.rngState);
+}
+
+TEST_CASE("A shot scattered onto a FRIENDLY stack asks nothing and fires Just Artillery",
+          "[stage14][indirect-screen]") {
+    // 00490430:138-140: the 0x69 question needs the final hex's owner side to
+    // differ from the attacker's; else DAT_004f9ee8 stays 0 (Just Artillery).
+    // Units 2 and 3 stacked at 509: Confederate (friendly) or Union (enemy, answered "Just Artillery").
+    const auto stackLosses = [](bool friendly, AttackResult* out) {
+        Harness h(kWeaponTextIndirectHeavy);
+        installTrees(h);
+        BattleModel m = friendly ? makeArtilleryModel(506, true, {508}, {509, 509})
+                                 : makeArtilleryModel(506, true, {508, 509, 509});
+        BattleScreen s(std::move(m), 42, 43);
+        enterWithGunSelected(s, h);
+        const int men = s.model().state.units[2].men + s.model().state.units[3].men;
+        const int poolBefore = s.model().state.moralePool[0];
+        const AttackResult r =
+            BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+        if (friendly) {
+            CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+            REQUIRE(r.ok);
+            CHECK(r.friendlyFire);
+            REQUIRE(r.indirect);
+            CHECK(r.indirect->finalHexId == 509);
+            // P-12: comboMoraleAndVp's same-side flag suppresses the attacker's pool credit.
+            CHECK(s.model().state.moralePool[0] - poolBefore ==
+                  r.defenderMoraleChange + std::min(r.attackerMoraleChange, 0));
+            if (out) *out = r;
+        } else {
+            REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // "Just Artillery"
+        }
+        REQUIRE(s.model().state.units[0].fired);
+        return men - (s.model().state.units[2].men + s.model().state.units[3].men);
+    };
+    AttackResult friendlyResult;
+    const int friendlyLosses = stackLosses(true, &friendlyResult);
+    const int enemyJustArtilleryLosses = stackLosses(false, nullptr);
+    INFO("friendly=" << friendlyLosses << " enemyJA=" << enemyJustArtilleryLosses);
+    CHECK(friendlyLosses > 0);
+    CHECK(friendlyLosses == enemyJustArtilleryLosses);  // same seeds, same x0.25 Range<2 split
+}

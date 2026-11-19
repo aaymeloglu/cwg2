@@ -29,6 +29,7 @@
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/command_tent_screen.h"
 #include "shell/screens/load_save_screen.h"
 #include "shell_test_util.h"
@@ -382,16 +383,16 @@ TEST_CASE("Stage 7 Task 6: devVoiceForUnit resolves a real unit's voice via the 
     // Inf_Mv_N.wav" row. This exercises the REAL rosterIndex->UnitRecord
     // lookup (unitTypeIdOf), not a synthetic SoundFxTable in isolation
     // (soundfx_test.cpp already covers that pure layer).
-    const auto confedMove = s.devVoiceForUnit(0, SoundFxAction::kMovement);
+    const auto confedMove = BattleScreenTestApi::devVoiceForUnit(s, 0, SoundFxAction::kMovement);
     REQUIRE(confedMove.has_value());
     CHECK(*confedMove == "Inf_Mv_N.wav");
-    const auto unionMove = s.devVoiceForUnit(1, SoundFxAction::kMovement);
+    const auto unionMove = BattleScreenTestApi::devVoiceForUnit(s, 1, SoundFxAction::kMovement);
     REQUIRE(unionMove.has_value());
     CHECK(*unionMove == "Inf_Mv_N.wav");
 
     // No ArtyShellImpact row exists for unit type 9001 in kSoundFxText --
     // never invents a fallback.
-    CHECK(s.devVoiceForUnit(0, SoundFxAction::kArtyShellImpact) == std::nullopt);
+    CHECK(BattleScreenTestApi::devVoiceForUnit(s, 0, SoundFxAction::kArtyShellImpact) == std::nullopt);
 }
 
 TEST_CASE("MUTATION: devVoiceForUnit reads the unit's LIVE formation, not a stale snapshot") {
@@ -403,9 +404,9 @@ TEST_CASE("MUTATION: devVoiceForUnit reads the unit's LIVE formation, not a stal
     // 1 -> Inf_Mv_C.wav. Flipping the unit's own formation must flip which
     // row wins -- proving the lookup re-reads model_.state on every call
     // rather than caching the answer from some earlier point.
-    CHECK(*s.devVoiceForUnit(0, SoundFxAction::kMovement) == "Inf_Mv_N.wav");
-    s.modelForTest().state.units[0].formation = 1;
-    CHECK(*s.devVoiceForUnit(0, SoundFxAction::kMovement) == "Inf_Mv_C.wav");
+    CHECK(*BattleScreenTestApi::devVoiceForUnit(s, 0, SoundFxAction::kMovement) == "Inf_Mv_N.wav");
+    BattleScreenTestApi::modelForTest(s).state.units[0].formation = 1;
+    CHECK(*BattleScreenTestApi::devVoiceForUnit(s, 0, SoundFxAction::kMovement) == "Inf_Mv_C.wav");
 }
 
 TEST_CASE("opens with the turn modal; OK dismisses and selects the first player unit") {
@@ -764,7 +765,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     // The synthetic roster doesn't author a raw supply field (defaults 0);
     // canAttackHex's supply gate would empty the set. Author it, then re-select
     // A (which recomputes the shading with the new supply).
-    s.modelForTest().state.units[0].supply = 8;
+    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     REQUIRE(s.devSelectHex(505));  // selects A (index 0) and recomputes shading
     REQUIRE(*s.model().selectedUnit == 0);
 
@@ -775,7 +776,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     CHECK(atk->count(520) == 0);  // F: too far -> SHADED
 
     // Once the unit has fired it can't attack from anywhere: the whole set empties.
-    s.modelForTest().state.units[0].fired = true;
+    BattleScreenTestApi::modelForTest(s).state.units[0].fired = true;
     REQUIRE(s.devSelectHex(505));
     const std::unordered_set<int>* atk2 = s.devAttackRangePtr();
     REQUIRE(atk2 != nullptr);
@@ -851,7 +852,7 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
 
-    s.modelForTest().state.units[0].supply = 8;
+    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     REQUIRE(s.devSelectHex(505));
     REQUIRE(*s.model().selectedUnit == 0);
 
@@ -918,7 +919,7 @@ TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (for
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
 
-    s.modelForTest().state.units[0].supply = 8;
+    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     REQUIRE(s.devSelectHex(505));
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].formation == 0);  // fixture precondition: limbered
@@ -1075,7 +1076,7 @@ TEST_CASE("Wave 6 Task C [INV]: attackable shading and the click lane AGREE, ove
                 BattleScreen s(makeEligibilityModel(axis.weaponId, formation, mp, axis.enemyHex));
                 s.enter(h.ctx);
                 s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
-                s.modelForTest().state.units[0].supply = 8;        // canAttackHex's supply gate
+                BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // canAttackHex's supply gate
                 REQUIRE(s.devSelectHex(505));
                 REQUIRE(*s.model().selectedUnit == 0);
 
@@ -1156,7 +1157,7 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
     BattleScreen s(buildFixtureModel(makeMoveAndAttackSet(5)));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
-    s.modelForTest().state.units[0].supply = 8;        // canAttackHex's supply gate
+    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // canAttackHex's supply gate
     REQUIRE(s.devSelectHex(505));                       // select A, recompute shading
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].hexId == 505);
@@ -1194,8 +1195,8 @@ TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE
     BattleScreen s(BattleModel(makeMoveAndAttackSet(/*moveP=*/2)));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.modelForTest().state.units[0].supply = 8;
-    s.modelForTest().state.units[0].dugIn = true;  // entrenched, so the rollback must restore dug-in
+    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
+    BattleScreenTestApi::modelForTest(s).state.units[0].dugIn = true;  // entrenched, so the rollback must restore dug-in
     REQUIRE(s.devSelectHex(505));
     REQUIRE(*s.model().selectedUnit == 0);
 
@@ -1234,7 +1235,7 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     BattleScreen s(buildFixtureModel(std::move(set)));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.modelForTest().state.units[0].supply = 8;
+    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     REQUIRE(s.devSelectHex(505));
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);  // 506 = col 5, row 6
@@ -2433,7 +2434,7 @@ TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") 
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
     const Rect btn = BattleHud::buttonRect(BattleHud::kDigInButtonIndex, /*side=*/0);
     s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
@@ -2463,13 +2464,13 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase se
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);  // ctx.prefs unset -- BattleScreenInput's own nullptr-safe degrade
-    CHECK(s.devDifficultyForRulesForTest() == 0);
+    CHECK(BattleScreenTestApi::devDifficultyForRulesForTest(s) == 0);
 
     Prefs prefs;
     prefs.difficulty = Difficulty::Advanced;
     h.ctx.prefs = &prefs;
     s.enter(h.ctx);  // re-enter: setPrefs is late-bound, refreshed every enter() (this file's own citation)
-    CHECK(s.devDifficultyForRulesForTest() == 2);  // Difficulty::Advanced's int value, not 0
+    CHECK(BattleScreenTestApi::devDifficultyForRulesForTest(s) == 2);  // Difficulty::Advanced's int value, not 0
 }
 
 TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase seam "
@@ -2484,9 +2485,9 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase se
     // turn 3 -> index (0+2)%3=2 (night), matching the isNight test's own
     // rotation math (turn_test.cpp).
     CHECK(s.model().state.turn == 1);
-    CHECK(s.devDayPhaseBonusForRulesForTest() == 0);  // day
-    s.modelForTest().state.turn = 3;
-    CHECK(s.devDayPhaseBonusForRulesForTest() == 4);  // night
+    CHECK(BattleScreenTestApi::devDayPhaseBonusForRulesForTest(s) == 0);  // day
+    BattleScreenTestApi::modelForTest(s).state.turn = 3;
+    CHECK(BattleScreenTestApi::devDayPhaseBonusForRulesForTest(s) == 4);  // night
 }
 
 TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites "
@@ -2500,11 +2501,11 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites 
 
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
-    CHECK(s.devDifficultyForRules(h.ctx) == 1);  // Difficulty::Intermediate's int value
-    CHECK(s.devDayPhaseBonusForRules(h.ctx) == 0);  // turn 1 -> index 0 -> day
+    CHECK(BattleScreenTestApi::devDifficultyForRules(s, h.ctx) == 1);  // Difficulty::Intermediate's int value
+    CHECK(BattleScreenTestApi::devDayPhaseBonusForRules(s, h.ctx) == 0);  // turn 1 -> index 0 -> day
 
-    s.modelForTest().state.turn = 3;  // -> index 2 -> night (this file's own rotation citation above)
-    CHECK(s.devDayPhaseBonusForRules(h.ctx) == 4);
+    BattleScreenTestApi::modelForTest(s).state.turn = 3;  // -> index 2 -> night (this file's own rotation citation above)
+    CHECK(BattleScreenTestApi::devDayPhaseBonusForRules(s, h.ctx) == 4);
 }
 
 // The seam tests above prove difficultyForRules()/dayPhaseBonusForRules()
@@ -2550,9 +2551,9 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty
     BattleScreen sBeginner(makeTestModel(), /*rngSeed=*/1);
     sBeginner.enter(h.ctx);  // ctx.prefs unset -> devDifficultyForRules degrades to 0 (Beginner)
     sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
-    sBeginner.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(sBeginner, 0, 10000);
     {
-        BattleState& st = sBeginner.modelForTest().state;
+        BattleState& st = BattleScreenTestApi::modelForTest(sBeginner).state;
         LeaderState commander;
         commander.u7 = 99;
         st.leaders.push_back(commander);
@@ -2570,9 +2571,9 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty
     BattleScreen sAdvanced(makeTestModel(), /*rngSeed=*/1);
     sAdvanced.enter(h.ctx);
     sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    sAdvanced.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(sAdvanced, 0, 10000);
     {
-        BattleState& st = sAdvanced.modelForTest().state;
+        BattleState& st = BattleScreenTestApi::modelForTest(sAdvanced).state;
         LeaderState commander;
         commander.u7 = 99;
         st.leaders.push_back(commander);
@@ -2613,9 +2614,9 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueDigIn threads the real Prefs::difficult
     BattleScreen sBeginner(makeTestModel(), /*rngSeed=*/1);  // seed choice: this test's own citation above
     sBeginner.enter(h.ctx);  // ctx.prefs unset -> Beginner; reads the overwritten TERRFX.TXT fresh
     sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
-    sBeginner.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(sBeginner, 0, 10000);
     {
-        BattleState& st = sBeginner.modelForTest().state;
+        BattleState& st = BattleScreenTestApi::modelForTest(sBeginner).state;
         LeaderState commander;
         commander.u7 = 99;
         st.leaders.push_back(commander);
@@ -2633,9 +2634,9 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueDigIn threads the real Prefs::difficult
     BattleScreen sAdvanced(makeTestModel(), /*rngSeed=*/1);
     sAdvanced.enter(h.ctx);
     sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    sAdvanced.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(sAdvanced, 0, 10000);
     {
-        BattleState& st = sAdvanced.modelForTest().state;
+        BattleState& st = BattleScreenTestApi::modelForTest(sAdvanced).state;
         LeaderState commander;
         commander.u7 = 99;
         st.leaders.push_back(commander);
@@ -2701,8 +2702,8 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueAttack (via finalizeAttack/resolveAttac
     // The DEFENDER's own stat10/stat11 (not the attacker's) -- kDefend/hot-
     // lead both key off the unit ROLE they're decrementing, resolveAttack's
     // own applyDecrement(defenderIdx, ...) citation.
-    sAdvanced.modelForTest().state.units[1].stat10 = -1000;
-    sAdvanced.modelForTest().state.units[1].stat11 = -1000;
+    BattleScreenTestApi::modelForTest(sAdvanced).state.units[1].stat10 = -1000;
+    BattleScreenTestApi::modelForTest(sAdvanced).state.units[1].stat11 = -1000;
     const int stat7Before2 = sAdvanced.model().state.units[1].stat7;
     const int stat8Before2 = sAdvanced.model().state.units[1].stat8;
     const AttackResult rAdvanced = sAdvanced.devIssueAttack(h.ctx, /*toCol=*/5, /*toRow=*/6);
@@ -2716,7 +2717,7 @@ TEST_CASE("Task 8.5: the 'R' hotkey opens the rest-and-resupply ladder modal") {
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
     CHECK_FALSE(s.resupplyModalOpen());
 
     s.handleEvent(h.ctx, UiEvent::text('R'));
@@ -2733,7 +2734,7 @@ TEST_CASE("Task 8.5: the Rest button opens the SAME modal the hotkey does, via a
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
     const Rect btn = BattleHud::buttonRect(BattleHud::kRestButtonIndex, /*side=*/0);
     s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
@@ -2746,7 +2747,7 @@ TEST_CASE("Task 8.5: cancelling the rest modal (Escape) applies nothing") {
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
     const int mpBefore = s.model().state.units[0].mp;
 
     s.handleEvent(h.ctx, UiEvent::text('R'));
@@ -2762,7 +2763,7 @@ TEST_CASE("Task 8.5: end-turn's bulk-resupply modal actually debits the pool and
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
     REQUIRE(s.model().state.units[0].supply == 0);  // BattleUnit's default in this fixture
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
@@ -2786,7 +2787,7 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
-    s.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
     // A high-u7 leader wired directly onto unit 0's state so the FUN_00466640
     // rest/dig-in cap (Stage 9 Task 10) doesn't crush the stat7/8 rise this
@@ -2794,7 +2795,7 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
     // no leaders (shared by many other tests, left untouched here), so this
     // one test adds a LeaderState directly rather than widening that fixture.
     {
-        BattleState& st = s.modelForTest().state;
+        BattleState& st = BattleScreenTestApi::modelForTest(s).state;
         LeaderState commander;
         commander.u7 = 99;
         st.leaders.push_back(commander);
@@ -3003,13 +3004,13 @@ TEST_CASE("Stage 6 BUG 3a: map-level Escape opens the abort-confirm (NOT "
     // is Briefing, whose consumed one-shot handoff sends the factory to the grey
     // BlankScreen fallback that then quits the app (BUG 3a; reproduced in
     // screen_manager_test). It opens the SAME abort-confirm File->New uses.
-    REQUIRE(s.confirmModalOpen());
-    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    REQUIRE(BattleScreenTestApi::confirmModalOpen(s));
+    CHECK(BattleScreenTestApi::confirmModal(s)->message() == "Do you wish to abort the game in progress?");
     CHECK_FALSE(rec.lastRequested.has_value());  // no phase change until confirmed
     CHECK_FALSE(h.ctx.quitRequested);
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
-    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
     CHECK(rec.lastRequested == GamePhase::MainMenu);  // main menu, NOT Briefing/previousPhase
     CHECK_FALSE(h.ctx.quitRequested);
 }
@@ -3025,10 +3026,10 @@ TEST_CASE("Stage 6 BUG 3a: cancelling the map-Escape abort (No/Escape) resumes "
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // open abort-confirm
-    REQUIRE(s.confirmModalOpen());
+    REQUIRE(BattleScreenTestApi::confirmModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
-    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
     CHECK_FALSE(rec.lastRequested.has_value());  // battle continues; no phase change
     CHECK_FALSE(h.ctx.quitRequested);
 }
@@ -3436,7 +3437,7 @@ void openAbortConfirm(BattleScreen& s, AppContext& ctx, int cmd) {
     const int entry = entryIndexOf(s.menuBar(), 0, cmd);
     REQUIRE(entry >= 0);
     s.handleEvent(ctx, clickEntryOf(s.menuBar(), 0, entry));
-    REQUIRE(s.confirmModalOpen());
+    REQUIRE(BattleScreenTestApi::confirmModalOpen(s));
 }
 }  // namespace
 
@@ -3450,12 +3451,12 @@ TEST_CASE("Task 15: File>Exit confirm shows the verbatim abort string; Yes quits
     openAbortConfirm(s, h.ctx, menu_cmd::kExit);
 
     // Oracle-pinned verbatim prompt (string id 214), same for New and Exit.
-    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK(BattleScreenTestApi::confirmModal(s)->message() == "Do you wish to abort the game in progress?");
     CHECK_FALSE(h.ctx.quitRequested);            // nothing happens until confirmed
     CHECK_FALSE(rec.lastRequested.has_value());
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
-    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
     CHECK(h.ctx.quitRequested);                  // Exit quits the whole application
     // Mutation check: Exit no longer routes to previousPhase (the old bug).
     CHECK_FALSE(rec.lastRequested.has_value());
@@ -3470,11 +3471,11 @@ TEST_CASE("Task 15: File>New confirm; Yes returns to the main menu (not previous
     BattleScreen s(makeTestModel());
     openAbortConfirm(s, h.ctx, menu_cmd::kNew);
 
-    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK(BattleScreenTestApi::confirmModal(s)->message() == "Do you wish to abort the game in progress?");
     CHECK_FALSE(rec.lastRequested.has_value());
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
-    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
     CHECK(rec.lastRequested == GamePhase::MainMenu);  // main menu, NOT ScenarioSelect
     CHECK_FALSE(h.ctx.quitRequested);                 // New never quits the app
 }
@@ -3489,7 +3490,7 @@ TEST_CASE("Task 15: No/Escape cancels the abort for both New and Exit") {
         openAbortConfirm(s, h.ctx, cmd);
 
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
-        CHECK_FALSE(s.confirmModalOpen());
+        CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
         CHECK_FALSE(h.ctx.quitRequested);        // no quit
         CHECK_FALSE(rec.lastRequested.has_value());  // no phase change
     }
@@ -3588,19 +3589,19 @@ TEST_CASE("Wave 5 Task M: a HUMAN Range>=2 attacker on a live 2-occupant hex ope
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
 
     REQUIRE(s.devSelectHex(505));  // the attacker
-    CHECK_FALSE(s.stackChoiceModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
 
     const AttackResult pending = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
     CHECK_FALSE(pending.ok);  // synthetic placeholder -- the real attack hasn't resolved yet
     CHECK(s.model().state.units[0].men == 2000);  // nothing committed yet -- state untouched
-    REQUIRE(s.stackChoiceModalOpen());
-    CHECK(s.stackChoiceModal()->message() ==
+    REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    CHECK(BattleScreenTestApi::stackChoiceModal(s)->message() ==
           "General, should we target the enemy battery?\nOr blast 'em all, like fish in a barrel?");
-    CHECK(s.stackChoiceModal()->leftLabel() == "Both Units");
-    CHECK(s.stackChoiceModal()->rightLabel() == "Just Artillery");
+    CHECK(BattleScreenTestApi::stackChoiceModal(s)->leftLabel() == "Both Units");
+    CHECK(BattleScreenTestApi::stackChoiceModal(s)->rightLabel() == "Just Artillery");
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // RIGHT button -- "Just Artillery"
-    CHECK_FALSE(s.stackChoiceModalOpen());             // resolved, no longer pending
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));             // resolved, no longer pending
     CHECK(s.model().state.units[0].fired);              // the attack actually ran
 
     // kJustArtillery: the Range>=2 defender (state idx 1) is scaled x1.25,
@@ -3675,7 +3676,7 @@ TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-st
         REQUIRE(s.devSelectHex(505));
         const AttackResult r = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
 
-        CHECK_FALSE(s.stackChoiceModalOpen());  // never opened for an AI-controlled attacker
+        CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));  // never opened for an AI-controlled attacker
         REQUIRE(r.ok);                          // the attack resolved synchronously, no defer
         CHECK(s.model().state.units[0].fired);
 
@@ -3702,10 +3703,10 @@ TEST_CASE("Wave 6 Task A: a LIMBERED (formation 0) Range>=2 attacker on a live 2
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
 
     REQUIRE(s.devSelectHex(505));
-    CHECK_FALSE(s.stackChoiceModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
 
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
-    CHECK_FALSE(s.stackChoiceModalOpen());  // never offered -- the attack was already doomed
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));  // never offered -- the attack was already doomed
     CHECK_FALSE(result.ok);
     CHECK(result.reason == "This unit must be deployed before it can fire.");
     // beepOnly rejection (canAttackHex's own unlimber-gate citation) skips
@@ -3727,7 +3728,7 @@ TEST_CASE("Wave 6 Task A guard: a DEPLOYED (formation 1) Range>=2 attacker on a 
     REQUIRE(s.devSelectHex(505));
     const AttackResult pending = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
     CHECK_FALSE(pending.ok);  // synthetic placeholder -- deferred to the modal, not a real rejection
-    CHECK(s.stackChoiceModalOpen());
+    CHECK(BattleScreenTestApi::stackChoiceModalOpen(s));
 }
 
 TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the attack's own "
@@ -3749,7 +3750,7 @@ TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the at
     REQUIRE(s.devSelectHex(505));
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
 
-    CHECK_FALSE(s.stackChoiceModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
     CHECK_FALSE(result.ok);
     CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
     CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
@@ -3775,7 +3776,7 @@ TEST_CASE("Wave 6 Task A fix round: a class-3 (Specialist) attacker on a live 2-
     REQUIRE(s.devSelectHex(505));
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);  // hex 506 -- adjacent
 
-    CHECK_FALSE(s.stackChoiceModalOpen());  // suppressed -- the owner's no-modal-for-doomed principle
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));  // suppressed -- the owner's no-modal-for-doomed principle
     CHECK_FALSE(result.ok);
     CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
     CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
@@ -3894,7 +3895,7 @@ TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV lin
     // than the vacuous 0->0 every OTHER fixture in this file would
     // produce, while correctly showing NO transition (1->1): nothing
     // writes outcomeCode during a move any more.
-    s.modelForTest().state.units[0].outcomeCode = 1;
+    BattleScreenTestApi::modelForTest(s).state.units[0].outcomeCode = 1;
 
     const OrderResult r = s.devIssueMove(5, 6);  // (5,5) -> (5,6), cost 1
     REQUIRE(r.ok);
@@ -4043,7 +4044,7 @@ TEST_CASE("buildSaveGame() populates moralePool from the screen's own live state
           "-- no separate field-by-field wiring needed, but a regression that DID special-case the "
           "copy would break this") {
     BattleScreen s(makeTestModel());
-    s.modelForTest().state.moralePool = {11, -22};
+    BattleScreenTestApi::modelForTest(s).state.moralePool = {11, -22};
     const SaveGame sg = s.buildSaveGame();
     CHECK(sg.state.moralePool == std::array<int, 2>{11, -22});
     // Mutation guard: buildSaveGame() building `save.state` field-by-field
@@ -4065,7 +4066,7 @@ TEST_CASE("Task 4: Save Game with no scenario identity refuses with a notice, ne
     clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame);
     CHECK(rec.noticeShown);
     CHECK_FALSE(s.overlayOpen());       // never even opens Save As
-    CHECK(s.currentSaveNameForTest().empty());
+    CHECK(BattleScreenTestApi::currentSaveNameForTest(s).empty());
     REQUIRE_FALSE(fs::exists(h.ctx.userSaveDir));  // nothing written, dir never created
 }
 
@@ -4079,7 +4080,7 @@ TEST_CASE("Task 4: quick-save with no name yet opens Save As instead of writing 
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
 
-    REQUIRE(s.currentSaveNameForTest().empty());  // never named yet
+    REQUIRE(BattleScreenTestApi::currentSaveNameForTest(s).empty());  // never named yet
     clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame);
 
     CHECK(s.overlayOpen());  // fell into Save As, not a direct write
@@ -4110,7 +4111,7 @@ TEST_CASE("Task 4: Save As writes a real file, closes the overlay, and remembers
     s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
 
     CHECK_FALSE(s.overlayOpen());  // closed itself on a successful save
-    CHECK(s.currentSaveNameForTest() == "TESTSAV");
+    CHECK(BattleScreenTestApi::currentSaveNameForTest(s) == "TESTSAV");
     REQUIRE(fs::exists(h.ctx.userSaveDir / "TESTSAV.sav"));
 
     std::string err;
@@ -4135,7 +4136,7 @@ TEST_CASE("Task 4: a named quick-save writes straight to the current name, no ov
     for (char c : std::string("MYBTL")) s.handleEvent(h.ctx, UiEvent::text(c));
     const Rect saveBtn = LoadSaveShellScreen::buttonRect(kLoadButton);
     s.handleEvent(h.ctx, UiEvent::mouseDown(saveBtn.x + saveBtn.w / 2, saveBtn.y + saveBtn.h / 2));
-    REQUIRE(s.currentSaveNameForTest() == "MYBTL");
+    REQUIRE(BattleScreenTestApi::currentSaveNameForTest(s) == "MYBTL");
 
     std::string err;
     const std::optional<SaveGame> firstWrite = loadSaveFile(h.ctx.userSaveDir / "MYBTL.sav", &err);
@@ -4160,7 +4161,7 @@ TEST_CASE("Task 4: a named quick-save writes straight to the current name, no ov
 
     clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame, /*showBar=*/false);
     CHECK_FALSE(s.overlayOpen());  // direct write -- no shell screen involved
-    CHECK(s.currentSaveNameForTest() == "MYBTL");
+    CHECK(BattleScreenTestApi::currentSaveNameForTest(s) == "MYBTL");
     REQUIRE(fs::exists(h.ctx.userSaveDir / "MYBTL.sav"));
 
     const std::optional<SaveGame> secondWrite = loadSaveFile(h.ctx.userSaveDir / "MYBTL.sav", &err);
@@ -4213,13 +4214,13 @@ TEST_CASE("Task 4: Load Saved Game routes through the abort confirm; Yes opens L
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
 
     clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame);
-    REQUIRE(s.confirmModalOpen());
-    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    REQUIRE(BattleScreenTestApi::confirmModalOpen(s));
+    CHECK(BattleScreenTestApi::confirmModal(s)->message() == "Do you wish to abort the game in progress?");
     CHECK_FALSE(s.overlayOpen());
     CHECK_FALSE(rec.lastRequested.has_value());  // never a real phase transition
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No -- battle unaffected
-    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
     CHECK_FALSE(s.overlayOpen());
     CHECK_FALSE(rec.lastRequested.has_value());
 
@@ -4227,9 +4228,9 @@ TEST_CASE("Task 4: Load Saved Game routes through the abort confirm; Yes opens L
     // nothing hid it in between -- a second unconditional toggle would turn it
     // back OFF (clickFileMenuEntry's own showBar citation).
     clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame, /*showBar=*/false);
-    REQUIRE(s.confirmModalOpen());
+    REQUIRE(BattleScreenTestApi::confirmModalOpen(s));
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
-    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
     CHECK(s.overlayOpen());
     CHECK(h.ctx.pendingLoadSaveMode == LoadSaveShellMode::kLoad);
     CHECK_FALSE(rec.lastRequested.has_value());  // STILL no real phase change (T5's own seam)
@@ -4262,7 +4263,7 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
 
     clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame, /*showBar=*/false);
     CHECK(rec.noticeShown);
-    CHECK_FALSE(s.confirmModalOpen());  // never even reaches the abort confirm
+    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));  // never even reaches the abort confirm
     CHECK_FALSE(s.overlayOpen());
     CHECK(s.resupplyModalOpen());
 }
@@ -4305,10 +4306,10 @@ BattleModel makeRoutedRallyModel() {
 // the shared setup every refusal/confirm fixture below applies to an
 // already-entered, already-selected BattleScreen.
 void markRoutedForRally(BattleScreen& s, int stat9, int mp, int moralePool) {
-    s.modelForTest().state.units[0].outcomeCode = 2;  // routed
-    s.modelForTest().state.units[0].stat9 = stat9;
-    s.modelForTest().state.units[0].mp = mp;
-    s.modelForTest().state.moralePool[0] = moralePool;
+    BattleScreenTestApi::modelForTest(s).state.units[0].outcomeCode = 2;  // routed
+    BattleScreenTestApi::modelForTest(s).state.units[0].stat9 = stat9;
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp = mp;
+    BattleScreenTestApi::modelForTest(s).state.moralePool[0] = moralePool;
 }
 
 // Quality fix round: 9 of the fixtures below repeated the SAME 4-line
@@ -4333,13 +4334,13 @@ TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -> 00417d20]: a panel click on a routed
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
 
-    CHECK_FALSE(s.rallyModalOpen());  // sanity: nothing open before the click
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));  // sanity: nothing open before the click
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.rallyModalOpen());
+    REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     char expected[512];
     std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
-    CHECK(s.rallyModal()->message() == expected);
+    CHECK(BattleScreenTestApi::rallyModal(s)->message() == expected);
 }
 
 TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed, affordable "
@@ -4350,11 +4351,11 @@ TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed,
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
 
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.rallyModalOpen());
+    REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     char expected[512];
     std::snprintf(expected, sizeof(expected), kRallyConfirmFailureFormat, "Radford's Cavalry", /*cost=*/50);
-    CHECK(s.rallyModal()->message() == expected);
+    CHECK(BattleScreenTestApi::rallyModal(s)->message() == expected);
 }
 
 TEST_CASE("Stage 10 Task 12 [INV]: Yes on a SUCCEEDING confirm commits 'Y' -- outcomeCode "
@@ -4372,10 +4373,10 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a SUCCEEDING confirm commits 'Y' -- ou
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.rallyModalOpen());
+    REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes (ConfirmModal's own Enter==choose(true))
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
 
     CHECK(s.model().state.units[0].outcomeCode == 0);  // 'Y' clears it (the SECOND such writer)
     CHECK(s.model().state.units[0].mp == 0);
@@ -4408,10 +4409,10 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a FAILING confirm commits 'B' -- outco
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.rallyModalOpen());
+    REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
 
     CHECK(s.model().state.units[0].outcomeCode == 2);  // 'B' leaves it routed
     CHECK(s.model().state.units[0].mp == 0);
@@ -4437,10 +4438,10 @@ TEST_CASE("Stage 10 Task 12 [INV]: No on the confirm modal leaves state byte-unc
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
     const BattleState before = s.model().state;
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.rallyModalOpen());
+    REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     CHECK(s.model().state == before);
 
     const std::vector<std::string> lines = readLines(logPath);
@@ -4459,7 +4460,7 @@ TEST_CASE("Stage 10 Task 12 [RE]: a panel click on a NON-routed selected unit is
     REQUIRE(s.model().state.units[0].outcomeCode == 0);  // active, not routed
 
     clickConfedPanel(s, h.ctx);
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     CHECK_FALSE(rec.noticeShown);
 }
 
@@ -4472,7 +4473,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition A]: MP below the unit type
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/4, /*moralePool=*/1000);
 
     clickConfedPanel(s, h.ctx);
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(rec.noticeShown);
     CHECK(rec.noticeText == kRallyNotEnoughMpText);
 }
@@ -4486,7 +4487,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition B]: pool below rallyCost r
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/0);
 
     clickConfedPanel(s, h.ctx);
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(rec.noticeShown);
     char expected[512];
     std::snprintf(expected, sizeof(expected), kRallyInsufficientMoraleFormat, /*cost=*/10, /*pool=*/0);
@@ -4503,15 +4504,15 @@ TEST_CASE("Stage 10 Task 12 [INV]: an AI-controlled current side's own routed-un
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
 
-    s.modelForTest().state.units[0].outcomeCode = 2;
-    s.modelForTest().state.units[0].stat9 = 99;
-    s.modelForTest().state.units[0].mp = 5;
-    s.modelForTest().state.moralePool[0] = 1000;
+    BattleScreenTestApi::modelForTest(s).state.units[0].outcomeCode = 2;
+    BattleScreenTestApi::modelForTest(s).state.units[0].stat9 = 99;
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;
+    BattleScreenTestApi::modelForTest(s).state.moralePool[0] = 1000;
     // No opening-modal dismiss/auto-select needed -- aiControlsCurrentSide()
     // gates the click before prepareManualRally's own selection read matters.
 
     clickConfedPanel(s, h.ctx);
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     CHECK_FALSE(rec.noticeShown);
 }
 
@@ -4521,13 +4522,13 @@ TEST_CASE("Stage 10 Task 12 [INV]: a panel click while another modal is already 
     installMenuFont(h.ctx);
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
-    s.setSupplyPoolForTest(0, 10000);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // opens resupplyModal_
     REQUIRE(s.resupplyModalOpen());
 
     clickConfedPanel(s, h.ctx);
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(s.resupplyModalOpen());  // the earlier modal is still the one owning input
 }
 
@@ -4547,10 +4548,10 @@ TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -- PC_UNIT1, the panel's own unit] (fix
     REQUIRE(s.hud().lastSelected(0) == 0);
 
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.rallyModalOpen());  // still targets unit 0, NOT the now-selected unit 1
+    REQUIRE(BattleScreenTestApi::rallyModalOpen(s));  // still targets unit 0, NOT the now-selected unit 1
     char expected[512];
     std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
-    CHECK(s.rallyModal()->message() == expected);
+    CHECK(BattleScreenTestApi::rallyModal(s)->message() == expected);
 }
 
 TEST_CASE("Stage 10 Task 12 [RE] (fix round, inverse guard): the panel's own displayed unit "
@@ -4567,13 +4568,13 @@ TEST_CASE("Stage 10 Task 12 [RE] (fix round, inverse guard): the panel's own dis
     // gesture: selecting it only moves the global cursor and fills the
     // UNION panel (Task 12's own independent-panel pin), never touching
     // hud().lastSelected(0).
-    s.modelForTest().state.units[1].outcomeCode = 2;
+    BattleScreenTestApi::modelForTest(s).state.units[1].outcomeCode = 2;
     s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));
     REQUIRE(*s.model().selectedUnit == 1);
     REQUIRE(s.model().state.units[*s.model().selectedUnit].outcomeCode == 2);  // global cursor IS routed
 
     clickConfedPanel(s, h.ctx);  // side 0's own panel still shows unit 0, active
-    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
 }
 
 TEST_CASE("Stage 10 Task 12c [INV]: render() draws the open Rally confirm modal -- a modal that "
@@ -4608,7 +4609,7 @@ TEST_CASE("Stage 10 Task 12c [INV]: render() draws the open Rally confirm modal 
     REQUIRE(countIndex(fbBefore, 63) == 0);  // nothing open yet -- no wood frame anywhere
 
     clickConfedPanel(s, h.ctx);
-    REQUIRE(s.rallyModalOpen());
+    REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     IndexedFramebuffer fbOpen;
     s.render(h.ctx, fbOpen);
@@ -4617,7 +4618,7 @@ TEST_CASE("Stage 10 Task 12c [INV]: render() draws the open Rally confirm modal 
     CHECK(countIndex(fbOpen, 63) > 100);  // the modal panel's own wood frame, actually painted
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
-    REQUIRE_FALSE(s.rallyModalOpen());
+    REQUIRE_FALSE(BattleScreenTestApi::rallyModalOpen(s));
 
     IndexedFramebuffer fbClosed;
     s.render(h.ctx, fbClosed);
@@ -4651,8 +4652,8 @@ BattleModel specialistApproachModel() {
         u.men = u.origMen = 100; u.arrivalTurn = 0;
         u.attackedFromDir.fill(false);
     }
-    for (auto& hex : m.set.map.hexes) hex.tileId = 999;
-    for (int idx : {154, 155, 156}) m.set.map.hexes[size_t(idx)].tileId = 1;
+    for (auto& hex : m.set.map.hexes) test::setHarnessHexTerrain(hex, 999);
+    for (int idx : {154, 155, 156}) test::setHarnessHexTerrain(m.set.map.hexes[size_t(idx)], 1);
     return m;
 }
 }
@@ -4699,9 +4700,9 @@ TEST_CASE("Specialist approach offers choice before exact movement", "[stage13][
                 const BattleState before = state;
                 const auto saved = screen.buildSaveGame();
                 screen.devIssueAttack(h.ctx, 5, 6);
-                REQUIRE(screen.stackChoiceModalOpen());
-                CHECK(screen.stackChoiceModal()->leftLabel() == "Just Combat");
-                CHECK(screen.stackChoiceModal()->rightLabel() == "Just Artillery");
+                REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(screen));
+                CHECK(BattleScreenTestApi::stackChoiceModal(screen)->leftLabel() == "Just Combat");
+                CHECK(BattleScreenTestApi::stackChoiceModal(screen)->rightLabel() == "Just Artillery");
                 CHECK(state == before);
                 CHECK(screen.buildSaveGame().rngState == saved.rngState);
                 CHECK(screen.buildSaveGame().aiRngState == saved.aiRngState);
@@ -4709,7 +4710,7 @@ TEST_CASE("Specialist approach offers choice before exact movement", "[stage13][
                 for (const auto* prefix : {"MOV|", "ATK|", "CHARGE|"})
                     CHECK(linesWithPrefix(readLines(logPath), prefix).empty());
                 screen.handleEvent(h.ctx, UiEvent::key(artillery ? UiKey::Enter : UiKey::Escape));
-                CHECK_FALSE(screen.stackChoiceModalOpen());
+                CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(screen));
                 const auto lines = readLines(logPath);
                 const auto moves = linesWithPrefix(lines, "MOV|");
                 const auto attacks = linesWithPrefix(lines, "ATK|");
@@ -4752,8 +4753,8 @@ TEST_CASE("Infeasible Specialist approach suppresses choice", "[stage13][charge-
                     REQUIRE(s.devSelectHex(504));
                     if (blockAfterPicker) {
                         s.devIssueAttack(h.ctx, 5, 6);
-                        REQUIRE(s.stackChoiceModalOpen());
-                        const_cast<BattleModel&>(s.model()).set.map.hexes[155].tileId = 999;
+                        REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+                        test::setHarnessHexTerrain(const_cast<BattleModel&>(s.model()).set.map.hexes[155], 999);
                     } else {
                         const auto& m = s.model();
                         const auto types = loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT");
@@ -4775,7 +4776,7 @@ TEST_CASE("Infeasible Specialist approach suppresses choice", "[stage13][charge-
                     const bool undoBefore = s.undoEmpty();
                     if (blockAfterPicker) s.handleEvent(h.ctx, UiEvent::key(artillery ? UiKey::Enter : UiKey::Escape));
                     else s.devIssueAttack(h.ctx, 5, 6);
-                    CHECK_FALSE(s.stackChoiceModalOpen());
+                    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
                     CHECK(s.model().state == before);
                     CHECK(s.buildSaveGame().rngState == saved.rngState);
                     CHECK(s.buildSaveGame().aiRngState == saved.aiRngState);

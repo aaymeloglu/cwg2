@@ -9,6 +9,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
+#include "rules/indirect_fire.h"
 #include "rules/movement.h"
 #include "rules/presentation.h"
 #include "rules/rng.h"
@@ -85,6 +86,10 @@ int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
 // is the only cycle-free shared home. Still reachable from here via that
 // include; resolveAttack's own defender-slot-ordering use is unchanged.
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback);
+// WEAPON "Indirect?" (+0x90) != 0 -- the Line of Fire 0xc exemption and mark 2
+// (and every later #10 gate) test != 0. The mortar-only cover rule in
+// attackSeverity (Indirect == 1) is a different original test and stays separate.
+bool weaponIsIndirect(const BattleUnit& unit, const SpreadTable& weapons);
 int roundHalfAway(double x);
 
 // Stage 8 W3 -- combat_DrlRollStatDamage (`00466b80`)'s own two directions:
@@ -342,10 +347,26 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
 // resolveAttack calls this BEFORE reform so rejection spends no fatigue/RNG;
 // planAttack uses the same gates with each exact path's actual result MP.
 // No mutation, RNG, or scratch BattleState is needed.
+// `lineOfFire` (the Line of Fire preference, rules default off): last of all,
+// code 0xc (00490430:69-72) rejects a Range > 1, non-indirect attack whose
+// target has no terrain LOS from `fromHexId` -- `beepOnly` with an EMPTY
+// reason (00490330 default: No_sir.wav only, no message). Indirect weapons
+// are never blocked (their no-LOS hex is attackRangeMark's mark 2).
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
                                   int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                  const TransFxTable& transFx);
+                                  const TransFxTable& transFx, bool lineOfFire = false);
+
+// 00490430's legality ladder for an indirect weapon's AIMED hex: side/fired/
+// supply/unlimber (attackGates with empty targets allowed), not friendly-
+// occupied (004161e0 never attacks a friendly hex), reach (0xb), Attack MP
+// (1), 00464e50 for an empty hex (P-10). Line of Fire never applies (0xc
+// cleared for indirect weapons). Enemy-occupied aimed hexes use the full
+// attackEligibilityFrom with lineOfFire=false.
+OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx, int aimedHexId,
+                                      const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                      const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                      const TerrFxTable& terrFx, const TransFxTable& transFx);
 
 // Wave 5 Task M -- the combat-choice modal. Both real-game dialogs this
 // enum answers (Arm A "fish in a barrel" / Arm B the Specialist target
@@ -458,6 +479,10 @@ struct FirePowerContext {
     FirePowerCoverMode coverMode = FirePowerCoverMode::kNaturalForMelee;
     // DAT_004ee810 lasts for the whole rear-attack resolution, including return shots.
     bool coverRearState = false;
+    // 0048e740:136-155 (indirectFireMultiplier, indirect_fire.h): set only on the
+    // FORWARD shot of an indirect attack; the return-fire context keeps 1.0
+    // (the counter-fire multipliers :245-260 are #11, out of scope).
+    double indirectFireMultiplier = 1.0;
 };
 
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
@@ -624,25 +649,22 @@ struct CasualtyRatioInput {
 // `DAT_004f9ef8` -- NOT an opaque untraced global: that same shard
 // (`0048e740_FUN_0048e740.c:40,51`) shows it initialized to `0` at function
 // entry and set to `1` ONLY when `g_ComboDefenderUnits[0].side ==
-// g_ComboAttackerUnit[0].side` -- i.e. a same-side ("friendly-fire"/mutual
-// artillery duel) combo flag. Since this port's `resolveAttack` only ever
-// targets an enemy-occupied hex (attacker.side != defender.side is an
-// invariant of every attack the port models, on every dispatch), `param_1`
-// is 0 at EVERY call this port makes -- so `delta<0 || param_1==0` collapses
-// to unconditionally TRUE for every real attack. The port models the
-// general formula faithfully (the `attackerDefenderSameSide` parameter
-// below) rather than hardcoding "always open", but the real call site
-// (`resolveAttack`) passes the same-side comparison explicitly, which is
-// always false in practice -- matching the finding above exactly, not a
-// guess.
+// g_ComboAttackerUnit[0].side` -- i.e. a same-side ("friendly-fire") combo
+// flag. Stage 14 #10 (P-12): an indirect miss can scatter onto a FRIENDLY-
+// occupied hex, so the flag is live -- the real call site (`resolveAttack`)
+// passes `AttackResult::friendlyFire` (the first defender's side equals the
+// attacker's): TRUE on friendly fire, where the attacker pool/VP write then
+// survives only when the attacker delta is negative, and false for every
+// ordinary attack, which only ever targets an enemy-occupied hex. Every other
+// DAT_004f9ef8-gated site in 0048e740 (00467c80 credit, roster +0xd4
+// counter, rout/retreat attribution, g_DefendingUnitNum) has no port
+// counterpart.
 //
-// `attackerDelta`/`defenderDelta` themselves stay UNGATED (unchanged --
-// `g_AttackerGlobalMoraleChange += iVar4` is technically also inside the
-// gated block in the original, but since the gate is provably always open
-// for every attack this port resolves, gating it here would be behaviorally
-// inert; leaving it as-is avoids re-deriving the always-true gate a second
-// time for no observable difference -- a regression guard, not a
-// simplification of the original's own shape).
+// `attackerDelta`/`defenderDelta` themselves stay UNGATED: they are the raw
+// per-side terms. `g_AttackerGlobalMoraleChange += iVar4` sits inside the
+// same gate (00462190:166-175), so the reported attacker change is
+// `attackerPoolDelta` (resolveAttack's AttackResult::attackerMoraleChange),
+// which carries the gate -- 0 on friendly fire unless the delta is negative.
 struct MoraleDelta {
     int attackerDelta = 0;
     int defenderDelta = 0;
@@ -765,8 +787,10 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // Stage 11 Task 4, by `resolveAttack`'s own `AttackOptions::charge` path
 // (`+= opts.chargeRolls` on `units[0]`, `0044d2b0:29-30`'s own attack-command
 // subtype-3/HTHCF writer -- the unit-zero pricing quirk lands here too, per
-// that field's own citation). ALL THREE of the roster slot's known live
-// writers are now ported -- no longer a partial port.
+// that field's own citation). Those three writers are ported. Stage 14 T1
+// found a fourth live writer that is NOT ported: `00467c80` -> `00467a60`,
+// an org-blended credit called from every combat wrapper and from
+// move/rest/dig-in/supply (combat.md "Stage 14 T1 pins"; follow-up issue).
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio
@@ -1061,6 +1085,11 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
                         int rallyRollBonus = 0, int ownHexOverride = -1);
+// 00464e50's own read: combat_DrlCalcAttackNumber(unit, targetHex, unit's hex, 4, 0) --
+// the same formula as calcAttackNumber, keyed by a HEX (no opponent unit needed).
+double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
+                             const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                             const TileInfoTable& tileInfo, const ScenarioMap& map);
 
 // The three numbers `retreatCheck`'s own attackNumber-vs-threshold band
 // compares (00463f20:1-73's own class/opponent-keyed routMod/retreatMod
@@ -1166,17 +1195,20 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
                                   const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
 
 // combat_DrlFindRetreatHexSearch (`0048a490`, resolved by combat.md's Task
-// 9b follow-up pass): a small flood-fill for a legal retreat hex -- the 5
+// 9b follow-up pass). Candidate terrain admission goes through retreatAdmits
+// (movement.h: the Flee rule of 00415680, flag 1; #37). A small flood-fill for a legal retreat hex -- the 5
 // hex directions other than the one facing `awayFromHex`, first legal hex
 // wins immediately (an EMPTY hex or a Stack-COMPATIBLE friendly-occupied hex
 // -- see the RESOLVED note below, they are admitted at the same priority),
 // a friendly hex that fails that admission (cap-2 full, or same-Stack
 // incompatible) is a fallback root for one more ring's search (up to a
-// 10-ring budget). The exact 5-direction tie-break order is combat.md's own
-// OPEN item (bounded, "shape-read, not walked branch-by-branch") -- this
-// port iterates `hexNeighbors`' own fixed order, skipping the direction
-// facing `awayFromHex`, a reasonable deterministic default per that same
-// citation. nullopt = no legal hex found within budget (trapped).
+// 10-ring budget). The search itself is the port's own (kept by Stage 14
+// spec Lane A): `hexNeighbors`' order re-sorted farthest-from-`awayFromHex`
+// first (Stage 6 playtest bug 11), skipping the direction facing it on ring
+// 0. It is not the original's five-direction recursive search (budget 10,
+// fallback only through a hex holding exactly one friendly occupant); that
+// difference is a Stage 14 close-out follow-up issue (combat.md "Stage 14
+// close-out"). nullopt = no legal hex found within budget (trapped).
 //
 // RESOLVED (issue #9, Stage 8 Task 4 -- was "KNOWN DISCREPANCY, NOT FIXED
 // THIS TASK", Stage 7 Wave 5 Task S): that task's own raw-disassembly read
@@ -1213,12 +1245,12 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
 // the unit's remaining strength is tallied into `state.losses.eliminated`
 // (combat.md's set-3, the live replacement for the WHOLE dead surrender/
 // desertion CR family per Task 9b's own confirmation) and the unit is
-// removed from the board. combat.md's own OPEN item (bounded): the real
-// destroyed-vs-surrendered branch selector isn't pinned -- this port always
-// reports/tallies "destroyed", never routes to a separate surrendered
-// counter (state.losses.eliminated is Task 9's own dead-pipeline set 3,
-// reused here as the LIVE elimination tally per the same "one bucket
-// catches both" framing combat.md documents for the dead engine).
+// removed from the board. The destroyed-vs-surrendered presentation selector
+// is RESOLVED (00498be0's adjacency test 004748a0; battle_screen.cpp's
+// trapped-notice block shows the surrender text from this result's
+// `destroyed` flag plus attacker adjacency). This rules layer tallies both
+// into state.losses.eliminated (Task 9's own dead-pipeline set 3, reused as
+// the LIVE elimination tally per the "one bucket catches both" framing).
 struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;
@@ -1354,9 +1386,11 @@ struct AttackResult {
     // defender (defenders[0] -- the SAME single-defender convention
     // attackerFirePowerDelta/defenderFirePowerDelta and the return-fire
     // round's own shooter choice already use, combat.cpp's own citations).
-    // -1 when no legal defender existed (should not happen on the ok==true
-    // path -- canAttackHex already requires a non-empty, enemy-occupied
-    // target hex). Lets a caller (the video-clip bridge) re-index into
+    // -1 when no defender existed: on the ok==true path only an indirect
+    // order whose final hex is empty (Stage 14 #10, P-4: 0048e740 with zero
+    // defenders); every other attack's target is enemy-occupied
+    // (canAttackHex), or friendly-occupied after an indirect scatter
+    // (friendlyFire). Lets a caller (the video-clip bridge) re-index into
     // BattleState AFTER resolveAttack returns for unit-type/side lookups --
     // state.units is never erased (a destroyed unit keeps men==0 in place,
     // combat_invariants.h's own A1a/A5 citation), so these indices stay
@@ -1496,6 +1530,10 @@ struct AttackResult {
     // false.
     bool charged = false;
     int chargeCost = 0;
+    // Stage 14 #10: echo of AttackOptions::indirect when an IndirectShot drove
+    // this resolution (set only on the ok==true path).
+    std::optional<IndirectShot> indirect;
+    bool friendlyFire = false;  // DAT_004f9ef8: final hex's first occupant is the attacker's side
 };
 // `opts.choice` (Wave 5 Task M): the combat-choice modal's answer, when
 // stackChoiceRequired flagged one is needed -- kNone otherwise (every
@@ -1573,6 +1611,15 @@ struct AttackOptions {
     int timeOfDayBonus = 0;
     bool charge = false;
     int chargeRolls = 0;
+    // The Line of Fire preference, forwarded to attackEligibilityFrom (code
+    // 0xc). Rules default off; the shell passes prefs.lineOfFire.
+    bool lineOfFire = false;
+    // Stage 14 #10: the caller's already-rolled indirect order (rollIndirectShot).
+    // `aimedHexId` must equal resolveAttack's `targetHexId` (a mismatch is
+    // rejected: ok=false, empty reason, state untouched). Legality is
+    // indirectTargetEligibility on that hex; resolution runs at `finalHexId`
+    // (empty -> zero defenders; friendly -> friendly fire).
+    std::optional<IndirectShot> indirect;
 };
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,

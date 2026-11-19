@@ -24,6 +24,7 @@
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
+#include "combat_test_util.h"  // rules_test::setHexTerrain
 #include "gamedata/game_set.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen.h"
@@ -133,6 +134,14 @@ struct Harness {
     }
 };
 
+// Lane D: rules_test::setHexTerrain against the harness's own TILEINFO
+// (kTileInfoText) -- a fixture re-tiling a harness hex keeps MapHex::u2 in step.
+inline void setHarnessHexTerrain(MapHex& hex, int tileId) {
+    static const TileInfoTable kTiles = parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfoText.data()),
+                                                      kTileInfoText.size(), "TILEINFO.TXT");
+    rules_test::setHexTerrain(hex, tileId, kTiles);
+}
+
 // A 30x30 map (plenty of scroll room), tileId 1 everywhere (resolves to
 // HEX1.LBM's sole cell via kTileInfoText above). No roster yet -- callers
 // resolve their own via resolveTestRoster() below.
@@ -146,6 +155,7 @@ inline ScenarioSet makeBareMap() {
     set.map.hexes.assign(30 * 30, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
+        h.u2 = 1;  // Lane D: the terrain word the rules decompose (Grass, = tile 1's mask)
         h.terrModIdx = 99999;  // no terrain mod
         h.labelId = 99999;  // no label
     }
@@ -260,4 +270,20 @@ inline std::vector<std::string> linesWithPrefix(const std::vector<std::string>& 
     return out;
 }
 
+// A left mouse-down inside hex (col,row)'s drawn cell at the current camera
+// (charge_screen_test.cpp / indirect_fire_screen_test.cpp map clicks).
+inline UiEvent leftClickHex(const Camera& cam, int col, int row) {
+    const ScreenXY sxy = hexToScreen(cam, col, row);
+    return UiEvent::mouseDown(sxy.x + 35, sxy.y + 30);
+}
+
+// How many framebuffer pixels hold palette index `idx` -- the modal render
+// tests' "was the wood frame (63) painted" probe (S10-5's standing rule).
+inline int countIndex(const IndexedFramebuffer& f, uint8_t idx) {
+    int n = 0;
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+            if (f.pixel(x, y) == idx) ++n;
+    return n;
+}
 }  // namespace cwg2::test

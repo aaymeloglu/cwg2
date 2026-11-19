@@ -93,6 +93,9 @@ public:
     // twin -- out of scope, matching this class's own half-zoom exclusion
     // (Stage 5's deferred half-zoom art gap, gameplay.md's own scope ruling).
     std::optional<CellRef> moveRangeUnreachable() const;
+    // 004b7a40's mark-2 overlay DAT_005a8da0: render_LoadMapBits (00443dd0:232)
+    // registers MAPBITS.LBM rect (70,420,70,60) -- the cell right of the shade tile.
+    std::optional<CellRef> attackRangeIndirectBlind() const;
 
 private:
     std::unique_ptr<IndexedImage> sheet_;

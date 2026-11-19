@@ -97,7 +97,8 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 // operations, matching the pin's own numbered steps exactly:
 //
 //  1. SEED = terrainEffectSum(..., toHexId, &TerrFxRow::move) (state_Build-
-//     TerrainEffects(unit, D), 00414c40): resolves D's terrain-fx mask,
+//     TerrainEffects(unit, D), 00414c40): decomposes D's terrain word
+//     MapHex::u2 (hex +0xc; Stage 14 Lane D),
 //     sums every decomposed id's own Move (the port's pre-Stage-10 model,
 //     now CONFIRMED correct for the seed step -- pin Headline 2 point 1:
 //     "Move/Form/Attack/Flee/... all +=" for every resolved id), then
@@ -107,17 +108,19 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     the pre-Stage-10 "> 0" gate (a seed of 20+ is real shipped data too,
 //     e.g. some Unlimbered-formation rows, and is blocked exactly like a
 //     non-positive one). The coast/water 7-digit pattern gate
-//     `FUN_00415680` also runs here in the original (per-hex side record,
-//     digit-split by `FUN_00499de0`, mainly gating naval classes 11/12) --
-//     DISCLOSED, not ported: this port has no naval-movement consumer yet,
-//     and the pattern's own digit semantics were not traced this pass.
+//     `FUN_00415680` also runs here in the original (MapHex::u12, digit-
+//     split by `FUN_00499de0`, mainly gating naval classes 11/12). Stage 14
+//     T1 traced its digit semantics and #37 ports it in `retreatAdmits`
+//     (below) for RETREAT admission only; moveCost still does not apply it
+//     (bounded: this port has no naval-movement consumer yet).
 //  3. ROAD-FOLLOWING (pin step 3, `FUN_00415200(D, S)`): `directionToward
 //     (toHexId, fromHexId)` finds the direction FROM D TOWARD S (nullopt if
 //     the two hexes aren't adjacent -- no road-following applies). Read D's
 //     `MapHex::roadCode` 7-digit field at that side (leading digit = road
 //     TYPE, not a side; side k = digit at 10^(5-k) of the trailing six); if
 //     that digit is nonzero, resolve the TERRFX id via the first bit
-//     present in D's `effectiveTerrFxMask` in probe order Road -> Major
+//     present in D's terrain word `MapHex::u2` (00415200's param_1[3] =
+//     hex +0xc; Stage 14 Lane D) in probe order Road -> Major
 //     Road -> Sunken Road -> City (`kTerrFxRoadBit` etc., gamedata/
 //     terrfx.h); else the same probe over `MapHex::railCode` with Rail ->
 //     Un-Rail; else no road/rail id -- cost stays the seed.
@@ -140,10 +143,11 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     (out-of-bounds, a synthetic-test placeholder, etc.) skips the climb
 //     term rather than inventing an elevation delta.
 //
-// The Flee column gets a PARALLEL road-following/Contig treatment in the
-// original (00414e30; executor useFlee selects the Flee slot) -- this
-// port has no flee-path consumer yet (findRetreatHex uses ordinary Move),
-// so that branch is DISCLOSED, not ported.
+// Retreat-candidate ADMISSION reads Flee via `retreatAdmits` (#37), never
+// this function. The Flee column's PARALLEL road-following/Contig treatment
+// of movement EXECUTION in the original (00414e30; executor useFlee,
+// 0045c1e0, selects the Flee slot) has no port consumer and stays
+// DISCLOSED, not ported.
 //
 // Final result: `cost > 0 ? cost : kBlockedMoveCost` -- kBlockedMoveCost
 // semantics are preserved everywhere a prior stage's caller already relied
@@ -202,7 +206,7 @@ struct TerrainModContext {
     int weaponRange = -1;
 };
 
-// Shared core of moveCost's own terrain-id resolution (effectiveTerrFxMask ->
+// Shared core of moveCost's own terrain-id resolution (MapHex::u2 ->
 // terrFxIdsForMask -> per-id TerrFxTable::find, SUMMED across every resolved
 // id per terrFxIdsForMask's own tier-2 fallback contract), generalized to ANY
 // TerrFxRow field via pointer-to-member rather than moveCost's own hardcoded
@@ -228,12 +232,10 @@ struct TerrainModContext {
 // against the frame layout above):
 //   col 0 -> Morale               (+0x38 = _DAT_00502058 += col0)
 //   col 1 -> Move (unconditional) (+0x10 = _DAT_00502030 += col1)
-//   col 1 -> Flee (unconditional) (+0x1c = _DAT_0050203c += col1) -- NOT
-//     ported: TerrFxRow has no `flee` member and this port has no Flee-column
-//     consumer yet. Stage 13 T1's raw-byte pin confirms +0x1c: 0045c1e0
-//     selects that slot when useFlee is set (0045c511; see terrfx.h).
-//     This unported Flee branch is DISCLOSED, matching moveCost's own
-//     parallel Flee disclosure a few lines up in this header.
+//   col 1 -> Flee (unconditional) (+0x1c = _DAT_0050203c += col1) --
+//     ported (Stage 14 #37, TerrFxRow::flee; consumer: retreatAdmits).
+//     Stage 13 T1's raw-byte pin confirms +0x1c: 0045c1e0 selects that slot
+//     when useFlee is set (0045c511; see terrfx.h).
 //   col 2 -> Attack, ONLY when `ctx.weaponRange == 0` (+0x18 =
 //     _DAT_00502038 += col2, gated by `in_stack_00000080 == 0` -- the
 //     caller's sixth argument, the attacker's weapon Range)
@@ -242,10 +244,35 @@ struct TerrainModContext {
 // digIn/rest/form are untouched -- FUN_00414bc0 never writes those record
 // offsets. A row with fewer than 5 columns (a malformed/hand-built test
 // fixture) is treated the same as "no overlay", never invents a value.
+//
+// Stage 14 Lane D [RE 00414c40 -> 004147a0(hex+0xc)]: the decomposed word is
+// the hex's own MHX field-2 terrain word `MapHex::u2`, never the TILEINFO-
+// derived `effectiveTerrFxMask` (which drops the Grass bit on every shipped
+// tree hex, e.g. u2 32769 Grass|Tree vs tile mask 32768). `u2 == 0` resolves
+// nothing. `tileInfo` is no longer read: after Lane D no rules code reads
+// TileInfoTable at all (every rules/ mention only forwards it). It stays in
+// the signature to avoid a large signature sweep, tracked as a ledger WATCH
+// row (added at T8).
 TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
                                   int TerrFxRow::*field, TerrainModContext ctx = {});
+
+// UNITTYPE "Class" 0xb/0xc (Frigate/Gunboat): the naval classes every
+// original naval test reads (00415680 41581c..415830, retreatCheck's
+// 00463f20 reprieve exclusion, ai_DrlGroupHasNavalUnit). Lives here, the
+// cycle-free shared home (combat.h and ai_planner include movement.h).
+constexpr bool isNavalClass(int unitClass) { return unitClass == 0xb || unitClass == 0xc; }
+
+// Retreat-candidate terrain admission, FUN_00415680 called with flag 1 by the
+// live retreat search (0048a490 -> 004dca30). Pure: Flee (+0x1c, plus .TMD
+// col 1) must lie in [1,19]; Move is never read. Then the routine's naval and
+// coast-code guards on MapHex::u12 (MHX field 12, hex +0x6c+0xc) and the .TMD
+// land override, in original order (re/notes/orders.md Stage 14 pin, P-1).
+// Unresolved terrain refuses. Occupancy/stacking stay findRetreatHex's job.
+bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                   int hexId);
 
 // UNITTYPE.TXT "Stack" column. Originally combat.cpp's own reader (Stage 7
 // Task 9 Wave 2, resolveAttack's defender-slot-ordering citation: corpus-

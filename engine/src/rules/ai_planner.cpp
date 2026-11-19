@@ -7,6 +7,7 @@
 #include "gamedata/roster.h"
 #include "rules/combat.h"        // hexDistance, unitClassOf, weaponIntCol, withinWeaponReach
 #include "rules/fire_estimate.h"  // unitFireEstimate/hexFireEstimate -- aiShouldCharge's own two terms
+#include "rules/los.h"            // losHexToHex -- 00437f10's fire-richness LOS filter
 #include "rules/movement.h"      // hexNeighbors
 
 namespace cwg2 {
@@ -136,7 +137,7 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
         // ai_DrlGroupMajorityLightUnits: classes {3,5,6} = Specialist/Cavalry/Scout [RE ai.md].
         if (cls == 3 || cls == 5 || cls == 6) ++lightCount;
         // ai_DrlGroupHasNavalUnit: classes {0xb,0xc} = Frigate/Gunboat [RE ai.md].
-        if (cls == 0xb || cls == 0xc) anyNaval = true;
+        if (isNavalClass(cls)) anyNaval = true;
         // ai_DrlGroupMajorityEngineer: class 2 = Engineer [RE ai.md].
         if (cls == 2) ++engineerCount;
     }
@@ -660,20 +661,20 @@ std::optional<int> terrainFieldAt(const BattleUnit& unit, const SpreadTable& uni
 // ---- Wave 8 Task H: the real per-arm scorers ------------------------------
 
 bool hexHasNeighborStructure(const AiMapContext& mapCtx, int hexId) {
-    if (!mapCtx.map || !mapCtx.tileInfo) return false;
+    if (!mapCtx.map) return false;
     const int col = hexId / 100, row = hexId % 100;
     // FUN_00437120's own 6-neighbor loop [RE, PINNED].
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
         if (nc < 0 || nr < 0) continue;  // on-board sanity filter, this file's own established convention
         const MapHex* nh = hexAt(*mapCtx.map, nc * 100 + nr);
         if (!nh) continue;
-        const auto mask = effectiveTerrFxMask(*nh, *mapCtx.tileInfo);
-        if (!mask) continue;
+        // 00437190:10 reads the neighbour's terrain word hex+0xc = MapHex::u2 (Lane D).
+        const uint32_t mask = uint32_t(nh->u2);
         // FUN_00437190's own two-tier bitmask test [RE, PINNED]: gate flags
         // (0x20|0x40) AND one of the structure flags.
         constexpr uint32_t kGateBits = 0x20 | 0x40;
         constexpr uint32_t kStructBits = 0x100 | 0x200 | 0x400 | 0x800 | 0x2000;
-        if ((*mask & kGateBits) != 0 && (*mask & kStructBits) != 0) return true;
+        if ((mask & kGateBits) != 0 && (mask & kStructBits) != 0) return true;
     }
     return false;
 }
@@ -696,45 +697,23 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
         for (const auto& v : state.units) {
             if (v.side == u.side || v.men <= 0) continue;
             if (hexDistance(hexId, v.hexId) <= range) {
-                // FUN_004333f0, the box/LOS filter FUN_00437f10 also applies --
-                // CORRECTED citation (spec-review fix round): this is NOT one
-                // of ai.md's own "unopened multi-function tree" walls (grep
-                // confirms ai.md has no citation on FUN_004333f0/FUN_00433440/
-                // FUN_004337d0 at all; that framing was wrong). The body IS
-                // readable [re/export/decomp's 004333f0/00433440/004337d0]:
-                // FUN_004337d0 (literally drllos.c -- "DRL Line Of Sight")
-                // builds the hex line between the two points, and FUN_00433440
-                // walks it checking each intervening hex's ELEVATION
-                // (`g_MapHexGrid[...].unk_0x30+8`, plus a +1 "blocking terrain"
-                // bump via a separate hex-flag test) against the two endpoints'
-                // own elevations, returning 0 (blocked) if any hex along the
-                // line exceeds the interpolated bound. The reason this can't be
-                // ported faithfully isn't that the logic is opaque -- it's that
-                // BOTH functions' entire job is reading `unk_0x30+8`, the SAME
-                // field already flagged as UNPINNED two lines below (no ai.md
-                // citation, no corpus source, no port equivalent) -- an
-                // elevation/LOS-block check with no elevation data to check
-                // against degrades to "always visible." APPROXIMATION:
-                // always-true.
+                // 00437f10 -> 004333f0(candidate, enemy): caller order preserved; the
+                // AI's LOS is unconditional (not the Line of Fire preference).
+                if (mapCtx.map && mapCtx.transFx && !losHexToHex(hexId, v.hexId, *mapCtx.map, *mapCtx.transFx))
+                    continue;
                 ++firingRichness;
             }
         }
-        // `g_MapHexGrid[...].unk_0x30+8`: UNPINNED anywhere in ai.md (unlike
-        // its neighbors +0xc/+0x10/+0x14) -- STILL no ai.md citation, no
-        // corpus source, no port equivalent, so still APPROXIMATED as 0
-        // rather than a guessed semantic; but its OWN shape is a bit better
-        // understood now (spec-review fix round, this scorer's own
-        // FUN_004333f0 citation above): FUN_00433440's LOS-block walk reads
-        // this SAME field as an ELEVATION value at each intervening hex.
-        // That's consistent with, not a substitute for, an independent pin
-        // -- no corpus/TERRFX/TERRMOD source for a per-hex elevation number
-        // was found this pass, so "elevation-shaped" doesn't unblock porting
-        // it, it just explains what the number probably means.
-        constexpr int kUnpinnedField8 = 0;
+        // 00436e90's first term (`g_MapHexGrid[...].unk_0x30+8`, hex +0x38) is the
+        // candidate hex's MapHex::elevGrid (mhx.md field 6):
+        // ((elev + richness*5)*2 + Prepared)*5 + Morale*W + Natural*6 + 5/(dist+1).
+        // It is map elevation, not LOS (P-16, re/notes/ai.md Stage 14 T1). Owner
+        // ruling: document-only -- stays unported (0) pending the T8 issue.
+        constexpr int kElevationTermUnported = 0;
         const int coverPrepared = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverPrepared).value_or(0);
         const int coverNatural = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverNatural).value_or(0);
         const int morale = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::morale).value_or(0);
-        int score = ((kUnpinnedField8 + firingRichness * 5) * 2 + coverPrepared) * 5 +
+        int score = ((kElevationTermUnported + firingRichness * 5) * 2 + coverPrepared) * 5 +
                     morale * prefs.defensiveMoraleWeight + coverNatural * 6 + (5 / (dist + 1));
         if (nearestEnemyDist > 2 && nearestEnemyDist < 7) score += 100 / nearestEnemyDist;
         return score;
@@ -760,8 +739,10 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
     // The guard above already proves weapon Range<=1 on this path, so the
     // original's own `local_4<2 ? ...*3 : ...*20` branch always takes its
     // *3 arm here -- the *20 arm is dead code under that guard, not
-    // modeled. The *3 operand itself is the SAME unpinned `unk_0x30+8`
-    // field as the ranged scorer above -- APPROXIMATION: omitted (0).
+    // modeled. The *3 operand itself is the SAME `unk_0x30+8` term as the
+    // ranged scorer's kElevationTermUnported above: the candidate hex's map
+    // elevation (MapHex::elevGrid, as in 00436e90; P-16) -- document-only per
+    // Andy, omitted (0).
     score += coverNatural * 6;
     if (hexHasNeighborStructure(mapCtx, hexId)) score += 100;
     return score;
@@ -770,10 +751,10 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
 int scoreEngineerHex(const BattleState& state, int unitIdx, int hexId, int globalStrategy,
                      const AiMapContext& mapCtx) {
     const auto& u = state.units[size_t(unitIdx)];
-    if (!mapCtx.map || !mapCtx.tileInfo) return 0;
+    if (!mapCtx.map) return 0;
     const MapHex* hex = hexAt(*mapCtx.map, hexId);
     if (!hex) return 0;
-    const uint32_t mask = effectiveTerrFxMask(*hex, *mapCtx.tileInfo).value_or(0);
+    const uint32_t mask = uint32_t(hex->u2);  // 00436c90:15 reads hex+0xc = MapHex::u2 (Lane D)
 
     // `local_8` [RE, PINNED]: hex carries one of these three flags directly.
     constexpr uint32_t kDirectStructBits = 0x100 | 0x4000 | 0x200;

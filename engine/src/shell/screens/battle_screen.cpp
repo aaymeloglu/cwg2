@@ -759,12 +759,17 @@ VideoTerrain terrainAt(const ScenarioMap& map, int hexId) {
     const MapHex* hex = hexAt(map, hexId);
     return videoTerrainBucket(hex ? hex->u2 : 0);
 }
+
+// P-4: 0048e740 with g_ComboDefenderCount == 0 -- only an indirect order whose
+// final hex is empty resolves with no defender (AttackResult::defenderIdx).
+bool zeroDefenderShot(const AttackResult& r) { return r.ok && r.indirect && r.defenderIdx < 0; }
 }  // namespace
 
 CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& ctx,
                                                                     const AttackResult& result) const {
     CombatPresentationInput input;
     input.dispatch = result.dispatch;
+    input.hasDefender = !zeroDefenderShot(result);
 
     const auto& units = model_.state.units;
     if (result.attackerIdx >= 0 && size_t(result.attackerIdx) < units.size()) {
@@ -896,6 +901,10 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // runs before any modal is queued below (av.md's own sound-then-clips-
     // then-modal ordering, av.md's video-mode contract).
     playCombatClips(ctx, result);
+    // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
+    // Attacker-fires clip only; 00462190/0048f7a0 (Morale/VPs, after-combat
+    // report) both need a defender, so nothing is queued.
+    if (zeroDefenderShot(result)) return;
 
     // Retreat-notice modal BEFORE the result modal (gameplay.md §2's own
     // pinned sequence). Stage 7 Task 10 [RE] fix: also fires for an
@@ -1215,7 +1224,8 @@ void BattleScreen::closeModal() {
         case ModalKind::kConfirm:
         case ModalKind::kStackChoice:
         case ModalKind::kRally:
-        case ModalKind::kCharge: confirmModal_.reset(); break;
+        case ModalKind::kCharge:
+        case ModalKind::kIndirectFire: confirmModal_.reset(); break;
         case ModalKind::kNone: break;
     }
     openModal_ = ModalKind::kNone;
@@ -1233,6 +1243,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kStackChoice:
         case ModalKind::kRally:
         case ModalKind::kCharge:
+        case ModalKind::kIndirectFire:
             if (confirmModal_) confirmModal_->render(ctx, fb);
             break;
         case ModalKind::kNone:
@@ -1302,13 +1313,7 @@ void BattleScreen::onStackChoiceModalDismissed(AppContext& ctx) {
     // own dispatch needs, its own citation) -- a stack-choice answer and a
     // charge confirm can chain on the SAME click when a unit is both
     // stack-choice-eligible and charge-armed.
-    if (input_.pendingChargeAttack()) {
-        openChargeModal();
-    } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
-        if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
-    } else {
-        presentAttackResult(ctx, r);
-    }
+    dispatchAttackOutcome(ctx, r);
 }
 
 void BattleScreen::onRallyModalDismissed(AppContext& ctx) {
@@ -1474,6 +1479,40 @@ void BattleScreen::openChargeModal() {
     char buf[512];
     std::snprintf(buf, sizeof(buf), kChargeConfirmFormat, pending->plan.cost);
     openConfirmModal(ModalKind::kCharge, std::make_unique<ConfirmModal>(buf));
+}
+
+AttackResult BattleScreen::devIssueAttack(AppContext& ctx, int toCol, int toRow) {
+    const AttackResult result = input_.issueAttackOrder(toCol * 100 + toRow);
+    dispatchAttackOutcome(ctx, result);
+    return result;
+}
+
+void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<AttackResult>& result) {
+    if (input_.pendingIndirectFire()) {
+        openIndirectFireModal();
+    } else if (input_.pendingStackChoiceAttack()) {
+        openStackChoiceModal();
+    } else if (input_.pendingChargeAttack()) {
+        openChargeModal();
+    } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
+    } else if (result) {
+        presentAttackResult(ctx, *result);
+    }
+}
+
+void BattleScreen::openIndirectFireModal() {
+    if (!input_.pendingIndirectFire()) return;
+    // FUN_00483e50(0x77, 3, 4, "" /*DAT_004ed22c*/, string 407): empty title, Yes/No.
+    openConfirmModal(ModalKind::kIndirectFire, std::make_unique<ConfirmModal>(kIndirectEmptyHexConfirmText));
+}
+
+void BattleScreen::onIndirectFireModalDismissed(AppContext& ctx) {
+    const bool yes = confirmModal_->confirmed();
+    closeModal();
+    const AttackResult r = input_.resolvePendingIndirectFire(yes);
+    if (!yes) return;  // code 10: 00490330 case 10, silent
+    dispatchAttackOutcome(ctx, r);
 }
 
 void BattleScreen::onChargeModalDismissed(AppContext& ctx) {
@@ -1805,6 +1844,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onChargeModalDismissed(ctx);
             return;
+        case ModalKind::kIndirectFire:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onIndirectFireModalDismissed(ctx);
+            return;
         case ModalKind::kResupply:
         case ModalKind::kNone:
             break;  // kResupply: handled below, after the menu bar; kNone: nothing open
@@ -2026,15 +2069,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             // (consumeChargeRefusalNotice's own citation on why it can't
             // travel inside the AttackResult presentAttackResult would
             // otherwise show as a modal).
-            if (input_.pendingStackChoiceAttack()) {
-                openStackChoiceModal();
-            } else if (input_.pendingChargeAttack()) {
-                openChargeModal();
-            } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
-                if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
-            } else if (atk) {
-                presentAttackResult(ctx, *atk);
-            }
+            dispatchAttackOutcome(ctx, atk);
         }
         return;
     }
@@ -2257,8 +2292,9 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
             const int hex = (ma.step == 0) ? ma.originHex : ma.path[ma.step - 1];
             animSprite = MoveAnimSprite{ma.unitIdx, hex};
         }
+        // Stage 14 T4 (P-13): input_.indirectBlindPtr() is the mark-2 subset.
         renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr(), input_.attackRangePtr(),
-                               showVpLocations_, animSprite ? &*animSprite : nullptr);
+                               showVpLocations_, animSprite ? &*animSprite : nullptr, input_.indirectBlindPtr());
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's
