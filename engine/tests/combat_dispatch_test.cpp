@@ -349,7 +349,7 @@ TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackRes
     CHECK_FALSE(r.ok);
     CHECK(r.beepOnly);
     CHECK(st.units[0].supply == 8);  // untouched -- canAttackHex's own "rejection leaves state
-                                       // untouched" contract (combat.h's citation)
+                                       // untouched" contract (combat_eligibility.h's citation)
     CHECK_FALSE(st.units[0].fired);
     CHECK(st.units[1].men == 100);
 }

@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "rules/combat.h"
+#include "rules/combat_eligibility.h"
 #include "rules/movement.h"
 #include "rules/orders.h"
 

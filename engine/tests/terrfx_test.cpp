@@ -24,7 +24,7 @@ static std::string kMini =
 // respectively, matching this task's own oracle-cited values; Attack is 0
 // at formation 0 across all four (a march-formation unit's Attack cost is
 // read from the formation-1 row AFTER its own transient reform -- rules/
-// combat.h's checkAttackMpCost citation -- never from this row directly).
+// combat_eligibility.h's checkAttackMpCost citation -- never from this row directly).
 static std::string kAttackCol =
     " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"

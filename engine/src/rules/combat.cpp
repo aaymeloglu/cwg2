@@ -2245,7 +2245,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const BattleUnit& shooter = state.units[size_t(defenders[0])];
         // Melee weapons read Range==0; their reach is adjacency (1 hex).
         // NOTE (deferred, combat.md item 1): this uses `max(range,1)` with no
-        // `+1` slack, whereas canAttackHex's FORWARD gate above uses `range+1`.
+        // `+1` slack, whereas canAttackHex's FORWARD gate (combat_eligibility.cpp) uses `range+1`.
         // The asymmetry is intentional-for-now (the original's exact return-
         // reach isn't pinned -- it stays with the future WEAPON.TXT accuracy
         // model); do NOT "fix" it to match without that data.

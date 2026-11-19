@@ -870,7 +870,7 @@ TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (for
     // SAME fixture shape as the Range-cap test just above, but Confed A is
     // left at its roster default formation (0, limbered) -- kUnitTypeText's
     // "Form Change"=1 means it CAN deploy, so canAttackHex's own unlimber
-    // gate (combat.cpp) refuses it "This unit must be deployed before it can
+    // gate (combat_eligibility.cpp) refuses it "This unit must be deployed before it can
     // fire" regardless of range. Before this task, the shading overlay never
     // ran that gate at all (it only probed withinWeaponReach), so G (well
     // within Range=5) rendered UNSHADED even though a real click on it was

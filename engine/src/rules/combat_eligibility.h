@@ -22,8 +22,8 @@ inline bool attackerIndexValid(const BattleState& state, int attackerIdx) {
 }
 
 // The eligibility inputs that are not unit or table state (S14-2 fold of the
-// former trailing `bool lineOfFire = false`). Shell and AI callers fill EVERY
-// field through BattleScreenInput::eligibilityOptionsForRules(); rules tests
+// former trailing `bool lineOfFire = false`). The shell fills EVERY field through its one builder
+// (eligibilityOptionsForRules); resolveAttack derives its own from AttackOptions; rules tests
 // that mean "rules defaults" pass `AttackEligibilityOptions{}` explicitly.
 struct AttackEligibilityOptions {
     // The Line of Fire preference (prefs.ini; rules default off). Code 0xc.
@@ -83,7 +83,7 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 // (Stage 7 Task 3's own pin), so nothing is charged here on success.
 //
 // `weapons` (Stage 10 Task 4): resolves the attacker's LIVE weapon Range
-// (`weaponIntCol(attacker, weapons, "Range", 0)`, this file's own established
+// (`weaponIntCol(attacker, weapons, "Range", 0)`, combat.h's own established
 // accessor) to feed terrainEffectSum's TerrainModContext -- the `.TMD`
 // overlay's Attack-column term only applies when Range==0 (movement.h's own
 // citation), matching the original's sixth FUN_00414bc0 argument exactly.

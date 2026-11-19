@@ -775,7 +775,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     CHECK(ticks < 20);
     assertStateInvariants(before, s.model().state);
     // The rejection left the attack itself unresolved (canAttackHex's own "a
-    // rejection leaves state untouched" contract, combat.h's citation) --
+    // rejection leaves state untouched" contract, combat_eligibility.h's citation) --
     // proving the unlimber gate actually fired here, not that the attack
     // silently landed (this port's WEAPON.TXT/UNITTYPE.TXT fixture would
     // otherwise let it succeed: Range 5 covers the 3-hex gap, both sides have
@@ -832,7 +832,7 @@ TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate
     CHECK_FALSE(s.turnModalOpen());
     // Spec review Issue 2, traced to ground: devAttackRangePtr()'s own
     // pre-filter (Wave 8 Task R) composes attackEligibilityFrom, which is
-    // BYTE-IDENTICAL to checkAttackMpCost (combat.h's own citation:
+    // BYTE-IDENTICAL to checkAttackMpCost (combat_eligibility.h's own citation:
     // "checkAttackMpCost is now a thin wrapper... forwards here") -- so this
     // fixture's MP==5 < Attack==7 already excludes unionHex from the
     // attack-range set BEFORE devIssueAttack is ever called (verified: the
@@ -893,7 +893,7 @@ TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-
     // commit its reform (formation 0->1, mp 5->2) -- before checkAttackMpCost
     // rejects. The driver's own pre-filter (devAttackRangePtr()) uses
     // computeAttackFormationPreview/computeAttackMpCostPreview instead
-    // (attackEligibilityFrom's own READ-ONLY preview pair, combat.cpp), so it
+    // (attackEligibilityFrom's own READ-ONLY preview pair, combat_eligibility.cpp), so it
     // predicts the SAME rejection WITHOUT that mutation and skips the
     // attempt outright.
     units[0].movePoints = 5;

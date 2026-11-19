@@ -88,7 +88,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
 // (hexId/formation/unitTypeIdx) rather than a live state.units[idx] -- lets a
 // caller ask "what would reforming cost a unit of this type, in this
 // formation, standing on this hex" without a live BattleUnit to read (e.g. a
-// move-flood probe hex the unit hasn't actually moved to -- combat.h's own
+// move-flood probe hex the unit hasn't actually moved to -- combat_eligibility.h's own
 // attackEligibilityFrom citation is the reason this exists). applyFormationToggle
 // is now a thin wrapper over this: reads the SAME resolved/total<1/total>mp
 // gates it always has, then performs the actual mutation on success -- byte-
@@ -145,7 +145,7 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
 // SAME reform-affordability gate (via computeFormationToggleCost above), but
 // over HYPOTHETICAL fields, so a caller can preview "would this attacker,
 // standing at hexId with mp MP left, need to reform here, and can it afford
-// to" for a hex it hasn't actually moved to yet -- combat.h's own
+// to" for a hex it hasn't actually moved to yet -- combat_eligibility.h's own
 // attackEligibilityFrom citation is the reason this exists (the attackable-
 // shading overlay's per-move-flood-hex probe). `needsReform` distinguishes
 // "exempt, or already settled -- cost 0, resultFormation unchanged" from "a

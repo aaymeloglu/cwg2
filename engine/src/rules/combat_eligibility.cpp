@@ -96,7 +96,7 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 }
 
 // Wave 6 Task C: the pure half of checkAttackMpCost, keyed off HYPOTHETICAL
-// fields rather than a live BattleUnit -- see combat.h's own citation. Builds
+// fields rather than a live BattleUnit -- see combat_eligibility.h's own citation. Builds
 // a scratch unit carrying only what terrainEffectSum's own class/formation
 // resolution needs; the "Attack" column is read at `targetHexId` (NOT the
 // scratch unit's own hexId field, which stays default -- checkAttackMpCost's
@@ -110,7 +110,7 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
     scratch.unitTypeIdx = unitTypeIdx;
     const TerrainEffectSum cost = terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, targetHexId,
                                                    &TerrFxRow::attack, TerrainModContext{weaponRange});
-    // combat.h's own citation: unresolved terrain ALLOWS here (unlike this
+    // combat_eligibility.h's own citation: unresolved terrain ALLOWS here (unlike this
     // codebase's other terrainEffectSum-gated cost checks), so a synthetic
     // fixture missing the attacker's class row never soft-locks an attack.
     if (!cost.resolved) return {true, ""};
@@ -132,10 +132,10 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
     return {preview.ok, preview.reason};
 }
 
-// Wave 6 Task C: the composed attack-eligibility predicate -- combat.h's own
+// Wave 6 Task C: the composed attack-eligibility predicate -- combat_eligibility.h's own
 // citation has the full rationale (the owner-screenshot bug this closes, and
 // the exact three-gate composition order it mirrors from resolveAttack's own
-// preamble below). Shares canAttackHex's own whole-set gates and unlimber
+// preamble (combat.cpp)). Shares canAttackHex's own whole-set gates and unlimber
 // check via attackGates above (Wave 6 combined quality-pass fold-now item --
 // no longer a second textual copy): canAttackHex reads the attacker's LIVE
 // hexId for its own reach test, but this predicate must probe a
