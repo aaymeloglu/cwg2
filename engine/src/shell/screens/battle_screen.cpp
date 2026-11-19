@@ -839,10 +839,10 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
 
     if (!result.ok) {
-        // gameplay.md §2: the rejection modal. For a port-only gate
-        // input_.issueAttackOrder already set the message-strip hint too
-        // (presentRefusalCue); a ladder message code shows this modal only
-        // (Stage 15 T3 re-ruling: 00490330's message arms never write the bar).
+        // gameplay.md §2: the rejection modal (attackRefusalModalText). A
+        // port-only gate also set the hint strip (presentRefusalCue);
+        // 00490330's message arms call 004b55a0: a dialog only, no sound, no
+        // message-bar write.
         // No clip queue for a rejected attack (av.md: clips only ever queue
         // inside an ACTIVE attack resolution, g_AttackInProgress's own gate
         // -- an illegal/rejected attack never reaches the do_the_combat
@@ -2271,7 +2271,7 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // cache (via input_'s own moveRangePtr(), Task 10 Step 0), never
         // recomputes it.
         // Stage 6 playtest bug 10: attackRangePtr() is the selected unit's
-        // canAttackHex set -- MapRenderer leaves those enemy hexes unshaded so
+        // planAttack set -- MapRenderer leaves those enemy hexes unshaded so
         // attackable enemies render normally instead of greyed.
         // Stage 6 Task 14: showVpLocations_ gates the captured-hex VP flag
         // (Display > "Show Victory Point Locations" toggle).

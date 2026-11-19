@@ -199,7 +199,7 @@ TEST_CASE("resolveAttack runs the same ladder once, before any mutation", "[stag
         const AttackResult r = resolveAttack(f.state, 0, 208, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
                                              rng, nullptr);
         CHECK_FALSE(r.ok);
-        CHECK(r.refusal == AttackRefusal::kOutOfReach);  // canAttackHex's supply-first order no longer pre-empts
+        CHECK(r.refusal == AttackRefusal::kOutOfReach);  // reach (rung 4) precedes supply (rung 5)
         CHECK(r.reason.empty());
         CHECK(f.state == before);
     }

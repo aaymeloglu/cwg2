@@ -16,8 +16,9 @@ namespace cwg2 {
 // (`00497760`/`00498990`/`00498be0`). Pure rules/ code -- no SDL/screen/
 // SmkPlayer dependency; a VideoTable + VariantRng resolve actual filenames,
 // but nothing here ever touches a filesystem, BattleState, or AttackResult
-// directly ("rules links gamedata only" -- this file only ever calls into
-// gamedata/videotable.h). Task 6's SfxPlayer wiring stays untouched: sound
+// directly (no SDL or shell dependency: the clip builder reads only
+// gamedata/videotable.h; the refusal table below reads rules/movement.h's
+// AttackRefusal and, in the .cpp, rules/orders.h's Charge texts). Task 6's SfxPlayer wiring stays untouched: sound
 // already fires in `finalizeAttack`, BEFORE this builder's own steps run
 // (av.md's own combat-sound-timing pin, cited again on PresentationStep
 // below) -- this builder never re-emits a sound step.
@@ -200,7 +201,7 @@ AttackRefusalFeedback attackRefusalFeedback(AttackRefusal code);
 // kReasonThenNoSir -> `reason` when non-empty; kNoSir and kSilent -> none.
 std::optional<std::string> attackRefusalModalText(AttackRefusal code, const std::string& reason);
 
-// The port's own fallback for a port-only gate with an empty reason (unchanged text).
+// The port's own fallback for a port-only gate with an empty reason (port text, no original string).
 inline constexpr const char* kPortGateFallbackText = "Sir, there is no chance of attacking that enemy at this range.";
 // RT_STRING texts (re/export-resources string_3.txt 40-42, string_12.txt 187), joined
 // with "\n" per orders.h's kCharge*Text convention. 41 keeps the port's existing

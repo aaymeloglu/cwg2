@@ -603,7 +603,7 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
             u.stat8 = 99;
             u.stat10 = 99;
             u.stat11 = 99;
-            u.supply = 8;  // canAttackHex's own "attacker has supply > 0" gate
+            u.supply = 8;  // the ladder's supply rung (supply > 0)
         }
         st.units[1].stat7 = defenderCluster;
         st.units[1].stat10 = defenderCluster;

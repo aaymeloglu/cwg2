@@ -31,7 +31,7 @@ namespace cwg2 {
 int hexDirection(int fromCol, int fromRow, int toCol, int toRow);  // -1 if not adjacent
 int oppositeHexDirection(int direction);
 
-// The position-dependent half of canAttackHex's own reach test: whether an
+// The position-dependent reach test both attack ladders use: whether an
 // attacker whose WEAPON.TXT "Range" value is `weaponRange`, standing on
 // `fromHexId`, has `targetHexId` within weapon reach.
 //
@@ -226,7 +226,7 @@ double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons);
 //     SAME no-`*0.01` reading, just the flat column instead of an indexed
 //     one) -- own disasm-verified reachable code in FUN_00466350 itself,
 //     but LIKELY UNREACHABLE via any live call this port makes: every real
-//     attack already passed `canAttackHex`/`withinWeaponReach`'s own
+//     attack already passed the ladders' `withinWeaponReach`
 //     `distance <= Range` legality gate before firePowerCore ever runs, so
 //     no live `distance` this function receives should ever exceed the
 //     firing unit's own Range. Implemented faithfully (not asserted away)
@@ -1207,9 +1207,9 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
 struct AttackResult {
     bool ok = false;
     std::string reason;
-    // Stage 15 T3: the ladder's refusal code when `ok == false` (kNone for a
-    // port-only gate or a rejection from outside the ladder). The shell's ONE
-    // presentation table (rules/presentation.h) reads it; replaces `beepOnly`.
+    // The ladder's refusal code when `ok == false` (kNone for a port-only gate
+    // or a rejection from outside the ladder); the shell's 00490330 table
+    // (rules/presentation.h attackRefusalFeedback) presents it.
     AttackRefusal refusal = AttackRefusal::kNone;
     bool rearAttack = false;
     // "Firepower" row (two-column modal): each side's OWN fire-estimate
@@ -1257,7 +1257,7 @@ struct AttackResult {
     // `dispatch`: which of the four live do_the_combat wrappers this attack
     // maps to (presentation.h's own CombatDispatch, av.md's per-wrapper
     // table) -- derived from the attacker's weapon Range column (the SAME
-    // named column canAttackHex/attackFirePowerTotal already read) plus
+    // named column the ladders/attackFirePowerTotal already read) plus
     // `rearAttack` above: Range<=0 (melee) + !rearAttack -> kMelee; Range<=0
     // + rearAttack -> kRearAttack; Range==1 -> kShortNoReturn; Range>1 ->
     // kRangedMutual.

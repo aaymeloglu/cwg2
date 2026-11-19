@@ -162,8 +162,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         atkUnit.supply = 99;
         atkUnit.mp = 99;
         atkUnit.fired = false;
-        // Bypass 3 (documented): side forced directly -- canAttackHex
-        // requires the attacker's side to be the CURRENT side, and this
+        // Bypass 3 (documented): side forced directly -- the ladder's port-only
+        // gates require the attacker's side to be the CURRENT side, and this
         // grind is one repeated attacker, not an alternating-halves battle.
         model.state.currentSide = atkUnit.side;
 

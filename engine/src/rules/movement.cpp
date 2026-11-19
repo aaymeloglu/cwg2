@@ -13,7 +13,7 @@
 namespace cwg2 {
 
 // True hex (cube/axial) distance on the staggered col*100+row grid -- the
-// SAME distance metric canAttackHex's own range check, the return-fire reach
+// SAME distance metric the attack ladders' reach rung, the return-fire reach
 // gate, retreat-hex ordering, and the AI planner/driver's own reach probes
 // all share (this function's own long-standing DRY citation below, unchanged
 // by this fix). Hoisted unchanged to movement in Stage 13 Task 4.
@@ -101,7 +101,7 @@ const MapHex* hexAt(const ScenarioMap& map, int hexId) {
 // (used by the rear-attack-direction lookup, the retreat-hex search, and
 // artillery scatter) AND `FUN_00474650` (the movement/pathfinding
 // flood-fill's OWN neighbor step, `state_FloodFillMoveRange` -- the
-// function that gates canAttackHex/combat_DrlCanWeAttack's own reach test)
+// function that gates combat_DrlCanWeAttack's own reach test)
 // -- TWO independently decompiled functions sharing a byte-identical
 // 18-int lookup table (`{0,1,1,0,-1,-1, -1,0,1,1,1,0, -1,-1,0,1,0,-1}`), no
 // FPU/decompiler-elision risk anywhere in either. Column delta =

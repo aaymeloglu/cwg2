@@ -1,6 +1,7 @@
 #include "shell/screens/battle_screen_input.h"
 
 #include "rules/ai_planner.h"  // aiShouldCharge -- Stage 11 Task 6's own AI charge decision
+#include "rules/presentation.h"  // attackRefusalFeedback -- presentRefusalCue
 #include "shell/combat_log.h"
 
 namespace cwg2 {
@@ -29,6 +30,29 @@ std::vector<std::pair<int, BattleUnit>> targetSnapshots(const BattleState& state
     return targets;
 }
 }  // namespace
+
+void BattleScreenInput::presentRefusalCue(const std::string& reason, AttackRefusal refusal) {
+    if (model_.aiControlled[size_t(model_.state.currentSide)]) return;  // Q12
+    const AttackRefusalFeedback feedback = attackRefusalFeedback(refusal);
+    switch (feedback.kind) {
+        case RefusalPresentation::kPortGate:
+            rejectHint(reason, kPortGateFallbackText);
+            return;
+        case RefusalPresentation::kMessage:
+            // 00490330's message arms call 004b55a0: a dialog only (presentAttackResult);
+            // no sound, no message-bar write.
+            return;
+        case RefusalPresentation::kReasonThenNoSir:
+            if (!reason.empty()) hud_.setMapHint(reason);
+            playRow(kSoundFxNoSirRow);
+            return;
+        case RefusalPresentation::kNoSir:
+            playRow(kSoundFxNoSirRow);  // 490341..49035a audio_PlaySfx(4,1)
+            return;
+        case RefusalPresentation::kSilent:
+            return;  // 4903f3 bare ret
+    }
+}
 
 AttackResult BattleScreenInput::rejectAttackPlan(const OrderResult& result) {
     presentRefusalCue(result.reason, result.refusal);

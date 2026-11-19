@@ -142,7 +142,7 @@ TEST_CASE("harness T1: adjacent melee infantry inflict MUTUAL casualties") {
     FixedRng rng(40);  // rngTerm = 40/40 = 1.0 (clean firepower), never lands a leader roll (no leaders here)
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex*/1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
-    REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+    REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
 
     // [RE gameplay.md:77-78 + combat.cpp:834-858] melee is mutual: an adjacent
     // Range-0 pair both take casualties (the defender's return fire is in
@@ -221,7 +221,7 @@ TEST_CASE("harness T3: a dug-in defender takes fewer casualties than in the open
         FixedRng rng(40);
         const AttackResult r = resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
                                              fx.map, rng, nullptr);
-        REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+        REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
         assertAttackInvariants(before, st, r, 0, 1);
         return r.defenderCasualties;
     };
@@ -286,7 +286,7 @@ TEST_CASE("harness T5: a fresh healthy defender never auto-destroys on a single 
     FixedRng rng(32767);
     const AttackResult r =
         resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
-    REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+    REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
 
     // [RE combat.cpp's own routCheck/retreatCheck citations] routCheck's own
     // pre-checks clear (stat7/8=99 escape the breakpoint), so the always-rout
@@ -339,7 +339,7 @@ TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defend
     FixedRng rng(32767);
     const AttackResult r = resolveAttack(st, 0, /*targetHex*/202, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
                                         fx.tileInfo, fx.map, rng, nullptr);
-    REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+    REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
     REQUIRE(r.defenderRetreated);  // [RE combat.cpp:597-655] a moderate-org defender retreats (B3 precondition)
     const int endHex = st.units[1].hexId;
 
@@ -426,7 +426,7 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         FixedRng rng(1);  // rngTerm > 0 (firepower nonzero); roll(0,99)=1 lands the wound (pctWound is high)
         const AttackResult r = resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
                                              fx.map, rng, nullptr);
-        REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+        REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
         assertAttackInvariants(before, st, r, 0, 1);
 
         // [RE combat.cpp:522-527] a wound in the forced band triggers replacement.

@@ -423,7 +423,7 @@ TEST_CASE("rangedWeaponPowerTerm [RE FUN_00466350]: Range<=1 stays flat Power*0.
     // Range>1, distance > Range: RAW Power column, still unscaled (own
     // disasm-verified reachable code in FUN_00466350 itself -- combat.h's own
     // citation notes this is likely unreachable via any LIVE call this port
-    // makes, since canAttackHex/withinWeaponReach already gate distance<=Range
+    // makes, since the ladders' withinWeaponReach rung already gates distance<=Range
     // before firePowerCore runs, but the function itself has no such
     // precondition).
     CHECK(rangedWeaponPowerTerm(napoleon, weapons, /*distance=*/9) == Catch::Approx(15.0));

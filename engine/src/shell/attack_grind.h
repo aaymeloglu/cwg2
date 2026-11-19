@@ -40,7 +40,7 @@ struct GrindRunResult {
 // out-of-supply/already-fired/no-attack-mp-left gates must never be what
 // rejects the attack this loop exists to exercise) and forces
 // `state.currentSide` to the attacker's own side (a third documented bypass
-// -- canAttackHex requires the attacker's side to be the CURRENT side, and
+// -- the ladder's port-only gates require the attacker's side to be the CURRENT side, and
 // this is one repeated attacker, not an alternating-halves battle), then
 // resolves ONE real attack via rules::resolveAttack directly -- the SAME
 // rules-layer entry point BattleScreen::devIssueAttack ultimately calls,

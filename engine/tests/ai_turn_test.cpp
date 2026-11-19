@@ -216,8 +216,8 @@ ScenarioSet makeCombatSet() {
 // roster's own raw .UDT field, which this file's synthetic UnitRecords never
 // populate -- combat_harness_test.cpp's own buildState() sets it directly
 // post-construction for the same reason). A resolved attack always costs 1
-// supply (combat_invariants.h's own citation) -- without this, canAttackHex
-// rejects every attack this whole file's combat-dispatch tests rely on.
+// supply (combat_invariants.h's own citation) -- without this, the ladder's
+// supply rung rejects every attack this whole file's combat-dispatch tests rely on.
 void seedSupply(BattleState& state, int amount = 8) {
     for (BattleUnit& u : state.units) u.supply = amount;
 }
@@ -539,8 +539,8 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     const int confedHex = 10 * 100 + 10;
     const auto ring1 = hexNeighbors(10, 10);
     const int nearHex = ring1[0].first * 100 + ring1[0].second;  // adjacent to confedHex
-    // farHex must satisfy BOTH: hexDistance(confedHex,farHex)>1 (so canAttackHex's
-    // own range gate -- the SAME hexDistance-based withinWeaponReach this
+    // farHex must satisfy BOTH: hexDistance(confedHex,farHex)>1 (so the ladder's
+    // reach rung -- the SAME hexDistance-based withinWeaponReach this
     // fixture's attack ultimately checks -- genuinely rejects a direct hit)
     // AND nearHex must appear in hexNeighbors(farHex) ITSELF (the exact scan
     // tryAdjacentAttack performs) -- not merely the reverse, since this
@@ -583,7 +583,8 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     // "an infantry unit ALWAYS fires from line" -- since Stage 15 T3 the
     // melee ladder's reform-preview rung refuses an unaffordable reform as
     // code 1 / string 40, the SAME code as the reach rung, which is what a
-    // 0-MP unit was actually hitting on nearHex too). MP 3 affords the reform alone (nearHex, no move needed) but not
+    // 0-MP unit was actually hitting on nearHex too). MP 3 affords the
+    // reform alone (nearHex, no move needed) but not
     // reform PLUS the 1-MP approach move farHex's move-and-attack would
     // need -- that combined attempt rolls back cleanly (battle_screen_
     // input.cpp's own "commits the move then rolls it back on an
@@ -774,7 +775,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // cap if the driver isn't stuck retrying the same rejected order.
     CHECK(ticks < 20);
     assertStateInvariants(before, s.model().state);
-    // The rejection left the attack itself unresolved (canAttackHex's own "a
+    // The rejection left the attack itself unresolved (the ladder's "a
     // rejection leaves state untouched" contract, combat_eligibility.h's citation) --
     // proving the unlimber gate actually fired here, not that the attack
     // silently landed (this port's WEAPON.TXT/UNITTYPE.TXT fixture would

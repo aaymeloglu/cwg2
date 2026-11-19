@@ -463,7 +463,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // §3a: the original's shade tile draws only where the "reached"
             // flag AND the sibling attack/LOS flag (+0x24) BOTH read 0 — so an
             // enemy in weapon reach stays unshaded and reads as attackable, not
-            // greyed. `attackableHexes` is the caller's canAttackHex-derived
+            // greyed. `attackableHexes` is the caller's planAttack-derived
             // set (BattleScreenInput, recomputed with the move range).
             if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end()) {
                 const bool attackable = attackableHexes && attackableHexes->count(hexId);

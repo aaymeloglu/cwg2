@@ -45,65 +45,29 @@ OrderResult attackRefusal(AttackRefusal code);
 // hold no terrain tables (Stage 15 T3; QUALITY-LEDGER S15-A2): port-only gates,
 // then -- ranged -- limber (10), reach (0xb), supply (3); melee -- supply (3),
 // reach (1). No night, MP, worthiness, difficulty or Line of Fire rung: use
-// attackEligibilityFrom for a complete answer. resolveAttack no longer calls it.
+// attackEligibilityFrom for a complete answer. No src caller; kept for its tests.
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map);
 
-// Refuses with code 1 (attackRefusal(AttackRefusal::kNoPath)) when the Attack cost exceeds the live MP.
-// Attack MP cost gate (Wave 5 Task T [RE FUN_00491760/FUN_00490430]): the
-// original charges a per-attack MP requirement off TERRFX.TXT's "Attack"
-// column BEFORE letting an attack (melee OR ranged) through, completely
-// unported before this task. `terrainEffectSum` resolves `TerrFxRow::attack`
-// for the ATTACKER's class/CURRENT formation against the TARGET hex (own
-// read of state_BuildTerrainEffects's args at both call sites -- the target
-// hex's terrain, never the attacker's own launch hex, which is Form's job
-// via applyFormationToggle/prepareAttackFormation instead). This live
-// wrapper reads already-settled formation; resolveAttack instead validates
-// the complete pure preview BEFORE prepareAttackFormation. A melee
-// reformer is already in formation 1 afterward (matching FUN_00491760's transient
-// force-to-1 before its own identical read, so this needs no formation
-// override of its own); ranged/cavalry/already-deployed attackers
-// (prepareAttackFormation's own exemptions) read whatever formation they're
-// actually in, matching FUN_00490430's own unmodified-formation read.
-// Unresolved terrain (`!TerrainEffectSum::resolved`) does NOT refuse --
-// unlike moveCost/applyFormationToggle/applyDigIn/applyRest's own "never
-// invent a value, so refuse" precedent, this gate degrades to ALLOWING the
-// attack: the real TERRFX.TXT corpus always resolves for every unit
-// class/terrain/formation triple a live unit can actually occupy (state_
-// BuildTerrainEffects itself asserts on a miss, 00414c40's own util_
-// AssertFail calls -- an unresolved triple in the port only ever means an
-// INCOMPLETE synthetic test fixture, never a real in-game gap), and
-// refusing here would silently soft-lock an otherwise-legal attack
-// (already gated by the ladder's port-only gates and earlier rungs) on a
-// missing DATA row rather than a real MP shortfall. This is FUN_00491760's own
-// combined eligibility gate for its FINAL "Attack" term (local_10=1 return,
-// the "Sir, there is no chance of attacking..." modal) -- not a real
-// deduction: a successful attack already zeroes the unit's mp afterward
-// (Stage 7 Task 3's own pin), so nothing is charged here on success.
-//
-// `weapons` (Stage 10 Task 4): resolves the attacker's LIVE weapon Range
-// (`weaponIntCol(attacker, weapons, "Range", 0)`, combat.h's own established
-// accessor) to feed terrainEffectSum's TerrainModContext -- the `.TMD`
-// overlay's Attack-column term only applies when Range==0 (movement.h's own
-// citation), matching the original's sixth FUN_00414bc0 argument exactly.
+// The Attack-MP rung on the attacker's LIVE formation and MP: refuses with code 1
+// (attackRefusal(AttackRefusal::kNoPath)) when TERRFX "Attack" (+0x18) at the
+// TARGET hex exceeds the MP (00490430 rung 3, 4905bb `sub; jns`, B; the melee
+// ladder's 00491760 final Attack term, B). The cost is terrainEffectSum for the
+// attacker's class and formation at `targetHexId`, never the launch hex (Form's
+// cost is prepareAttackFormation's). Unresolved terrain ALLOWS: state_
+// BuildTerrainEffects (00414c40) asserts on a miss, so a miss only occurs in an
+// incomplete synthetic fixture (port choice). A pass charges nothing: a successful
+// attack zeroes MP afterwards. `weapons` resolves the live Range for the `.TMD`
+// overlay's Range==0 Attack term (00414bc0's sixth argument).
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
                               const SpreadTable& unitTypes, const SpreadTable& weapons,
                               const ScenarioMap& map, const TileInfoTable& tileInfo,
                               const TerrFxTable& terrFx, const TransFxTable& transFx);
 
-// Pure half of checkAttackMpCost (Wave 6 Task C, attack-eligibility
-// centralization): the SAME "Attack" terrainEffectSum resolution
-// checkAttackMpCost itself gates on above (read at `targetHexId`, the
-// attacker's formation/class -- see checkAttackMpCost's own citation on why
-// the terrain read targets the DEFENDER's hex, never the attacker's launch
-// hex), keyed off HYPOTHETICAL fields (formation/mpRemaining/unitTypeIdx)
-// rather than a live state.units[idx] -- lets a caller preview "would the
-// Attack-MP gate pass for an attacker in THIS formation, with THIS much MP
-// left" without a live unit whose mp/formation have already been mutated by
-// a real reform (attackEligibilityFrom below is why this exists).
-// checkAttackMpCost is now a thin wrapper: reads the attacker's LIVE
-// (already-reformed, if prepareAttackFormation just ran) state and forwards
-// here -- byte-identical behavior.
+// The pure Attack-MP preview both ladders use: the same terrainEffectSum read as
+// checkAttackMpCost (at `targetHexId`), keyed off a HYPOTHETICAL formation, MP
+// and unit type, so a ladder can test a post-move or post-reform state without
+// mutating a live unit. checkAttackMpCost forwards its live unit's fields here.
 struct AttackMpPreview {
     bool ok = true;
     bool resolved = false;

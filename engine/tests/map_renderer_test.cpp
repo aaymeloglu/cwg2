@@ -1024,7 +1024,7 @@ TEST_CASE("renderUnits: an attackable enemy hex is excluded from the move-range 
     // would otherwise shade), but it must render UNSHADED so it reads as
     // attackable, not greyed (orders.md §3a: the shade tile draws only where
     // BOTH the reached flag and the attack/LOS flag are 0). MapRenderer takes
-    // the caller's canAttackHex-derived `attackableHexes` set for exactly this.
+    // the caller's planAttack-derived `attackableHexes` set for exactly this.
     IndexedImage mapBitsSheet = blankSheet(640, 480);
     mapBitsSheet.pixels[424 * 640 + 4] = 9;  // moveRangeUnreachable() -> rect(0,420,70,60)
     MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));

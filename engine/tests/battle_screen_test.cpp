@@ -180,7 +180,7 @@ BattleModel makeStackedTestModel(int side = 0) {
 //
 // `attackerFormation` (Wave 6 Task A, default 1 -- every pre-existing call
 // site stays deployed/byte-identical): 0 puts the attacker in the LIMBERED
-// state canAttackHex's own unlimber gate [RE FUN_00490430:50-54] rejects a
+// state the ranged ladder's limber rung [RE 00490430 490588/4905a3] rejects a
 // Range>1 attacker in, for the doomed-attack/no-modal regression test.
 BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
     ScenarioSet set = makeBareMap();
@@ -216,9 +216,9 @@ BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
     attacker.men = 2000;
     attacker.u7 = 82;
     attacker.u8 = 85;
-    // formation=1 (deployed) by default: canAttackHex's own unlimber gate
+    // formation=1 (deployed) by default: the ranged ladder's limber rung
     // rejects a Range>1 attacker in formation 0 that CAN change formation
-    // (kUnitTypeText's "Form Change"=1 for 9001) -- see canAttackHex's own
+    // (kUnitTypeText's "Form Change"=1 for 9001) -- see the limber rung's own
     // citation. `attackerFormation` (this function's own citation) lets a
     // caller opt INTO that rejection instead.
     attacker.formation = attackerFormation;
@@ -250,7 +250,7 @@ BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
 
     set.roster = resolveTestRoster({attacker, defenderArty, defenderInf}, {confedOrg, unionOrg});
     // BattleState::supply reads a raw UDT field this synthetic UnitRecord
-    // (no .raw blob) never populates -- defaults to 0, which canAttackHex's
+    // (no .raw blob) never populates -- defaults to 0, which the ladder's
     // own supply gate rejects outright. buildFixtureModel's own supply
     // param stamps it directly on the built state, same workaround
     // combat_test.cpp's own fixtures use.
@@ -763,7 +763,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
 
     // The synthetic roster doesn't author a raw supply field (defaults 0);
-    // canAttackHex's supply gate would empty the set. Author it, then re-select
+    // the ladder's supply rung would empty the set. Author it, then re-select
     // A (which recomputes the shading with the new supply).
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     REQUIRE(s.devSelectHex(505));  // selects A (index 0) and recomputes shading
@@ -821,7 +821,7 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     confedA.men = 100;
     // Deployed (formation 1): this test is about the Range CAP, not the
     // unlimber gate (Wave 6 Task C fix round -- attackEligibilityFrom now
-    // reproduces canAttackHex's own unlimber gate for the SHADING overlay
+    // reproduces the ranged ladder's limber rung for the SHADING overlay
     // too, not just the click lane, so a LIMBERED Range>1 attacker left at
     // the roster's default formation 0 would shade EVERY enemy here
     // regardless of Range; see the dedicated unlimber-shading test just
@@ -1076,7 +1076,7 @@ TEST_CASE("Wave 6 Task C [INV]: attackable shading and the click lane AGREE, ove
                 BattleScreen s(makeEligibilityModel(axis.weaponId, formation, mp, axis.enemyHex));
                 s.enter(h.ctx);
                 s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
-                BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // canAttackHex's supply gate
+                BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
                 REQUIRE(s.devSelectHex(505));
                 REQUIRE(*s.model().selectedUnit == 0);
 
@@ -1157,7 +1157,7 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
     BattleScreen s(buildFixtureModel(makeMoveAndAttackSet(5)));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
-    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // canAttackHex's supply gate
+    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
     REQUIRE(s.devSelectHex(505));                       // select A, recompute shading
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].hexId == 505);
@@ -1284,11 +1284,10 @@ TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex at
     CHECK(s.arrivalModalMessage() == kNoSupplyText);
 }
 
-TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a COMPLETE "
-         "presentation no-op when the acting side is AI-controlled -- no modal, no hint/beep "
+TEST_CASE("Wave 8 Task R: a port-gate attack rejection (already fired) is a COMPLETE "
+         "presentation no-op when the acting side is AI-controlled -- no modal, no hint, no No_sir "
          "[owner playtest bug: the AI's own rejected attacks were surfacing the human's "
-         "\"Sir, there is no chance of attacking\" modal repeatedly during its half] -- "
-         "pre-fix-fail (the modal/hint assertions below)") {
+         "rejection modal repeatedly during its half; 00490330 Q12]") {
     Harness h;
     BattleModel m = makeTestModel(/*side=*/1);  // human plays Union (side 1)
     m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
@@ -1297,29 +1296,33 @@ TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.aiControlled(0));
+    // The port-only "already fired" gate (kNone): for a human seat it writes the
+    // hint strip, plays No_sir AND opens the modal, so all three halves of the
+    // AI gate below are tested.
+    BattleScreenTestApi::modelForTest(s).state.units[0].fired = true;
 
-    // Bypasses AiTurnDriver entirely (devIssueAttack is the SAME seam
-    // devIssueMove/devIssueDigIn use, and the exact call ai_turn_driver.cpp's
-    // own dispatchMoveOrAttack makes) -- isolates the PRESENTATION gate
-    // (finalizeAttack/presentAttackResult) from the driver's own separate
-    // pre-filter (devAttackRangePtr(), ai_turn_driver.cpp), which never even
-    // gets a chance to run here since nothing calls it. The SAME rejection
-    // (no supply -- makeTestModel()'s own confed unit, code 3 / string 42) the
-    // human test just above hits.
+    // devIssueAttack is the call ai_turn_driver.cpp's dispatchMoveOrAttack
+    // makes; it bypasses the driver's own pre-filter (devAttackRangePtr()), so
+    // only the presentation gates (presentRefusalCue, presentAttackResult) decide.
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const BattleState before = s.model().state;
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/10, /*row=*/10);
     CHECK_FALSE(result.ok);
-    CHECK(*s.model().selectedUnit == 0);           // selection unchanged
-    CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
-    CHECK_FALSE(s.model().state.units[0].fired);   // canAttackHex's own no-mutation-on-rejection contract
+    CHECK(result.refusal == AttackRefusal::kNone);
+    CHECK(result.reason == "This unit has already fired");
+    CHECK(*s.model().selectedUnit == 0);  // selection unchanged
+    CHECK(s.model().state == before);     // a rejection mutates nothing
 
-    // THE TOOTH: neither the rejection modal nor the hint/beep hint-strip
-    // text fires for the AI -- both halves of "modal + hint + beep" the
-    // owner's bug report covers. Pre-fix, these both fail: presentAttackResult
-    // opens the SAME "Sir, there is no chance of attacking..." modal a human
-    // would see (turnModalOpen() true), and finalizeAttack's rejectHint sets
-    // a hint for this rejection (since Stage 15 T3 a message code writes none).
+    // THE TOOTH (Q12: an AI-issued refusal shows and plays nothing).
+    // turnModalOpen: guarded by presentAttackResult's aiControlsCurrentSide()
+    // gate. messageText and the No_sir count: this kPortGate refusal reaches
+    // rejectHint, so they are guarded by rejectHint's aiControlled gate (and by
+    // presentRefusalCue's own, which returns first). presentRefusalCue's gate
+    // alone is pinned by "Code 0xb during an AI half plays nothing".
     CHECK_FALSE(s.turnModalOpen());
-    CHECK(s.hud().messageText().empty());
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
 }
 
 TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces its strength, "
@@ -1340,7 +1343,7 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     set.roster.units[1].men = 100;
     // makeSet()'s own units carry no `raw` field-14 supply value (its own
     // buildBattleState mapping defaults BattleUnit::supply to 0 when
-    // `raw` is empty) -- canAttackHex's own supply gate would reject the
+    // `raw` is empty) -- the ladder's supply rung would reject the
     // attack below with a fully-defaulted attacker, so this fixture stamps
     // a nonzero supply the same way rules_test::makeRawStats does.
     std::vector<std::string> raw(35, "0");

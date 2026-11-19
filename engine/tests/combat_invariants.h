@@ -137,7 +137,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
 
     // ---- A3 illegal path: a rejected attack leaves state byte-for-byte equal ----
     if (!result.ok) {
-        // [RE combat.cpp:764-768] legality (canAttackHex) is checked BEFORE any mutation.
+        // legality (the attack ladder, resolveAttack's preflight) is checked BEFORE any mutation.
         CHECK(before == after);
         return;  // the remaining sweep presumes a resolved attack
     }

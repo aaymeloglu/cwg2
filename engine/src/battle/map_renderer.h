@@ -129,7 +129,7 @@ public:
     // CURRENT side" scoping (hotseat: never shades for the side that isn't
     // acting).
     // `attackableHexes` (Stage 6 playtest bug 10): the enemy-occupied hexes
-    // the selected unit can currently ATTACK (rules::canAttackHex). These are
+    // the selected unit can currently ATTACK (rules::planAttack). These are
     // excluded from the move-range shading so an attackable enemy renders
     // NORMALLY (visibly attackable), never greyed out — orders.md §3a: the
     // original's shade tile draws only where BOTH the "reached" (move-range)

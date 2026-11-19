@@ -263,7 +263,7 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
     // Mark the CURRENT direction into every occupant's log -- skipped for
     // long-range attackers (Range>1, combat.md's own "skipped when the
     // attacker is artillery" pin, gated here on the SAME WEAPON.TXT "Range"
-    // column canAttackHex/attackFirePowerTotal already read).
+    // column the ladders/attackFirePowerTotal already read).
     const int range = weaponIntCol(attacker, weapons, "Range", 0);
     if (range <= 1) {
         for (int idx : occupants) state.units[size_t(idx)].attackedFromDir[size_t(dir)] = true;
@@ -369,7 +369,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // indirect split these weapon TYPES have, confirming both column
     // identities. The distance is measured to the CURRENT defender
     // (`state.units[defenderIdx].hexId`, both already in scope here) via the
-    // SAME `hexDistance` canAttackHex/withinWeaponReach already share (this
+    // SAME `hexDistance` withinWeaponReach (both ladders' reach rung) uses (this
     // file's own top-of-file citation) -- matching FUN_00466350's own
     // internal `FUN_00434080(attacker.currentHex, param_2.currentHex)` call,
     // param_2 being the SAME defenderIdx slot this function's own signature
@@ -2235,7 +2235,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const BattleUnit& shooter = state.units[size_t(defenders[0])];
         // Melee weapons read Range==0; their reach is adjacency (1 hex).
         // NOTE (deferred, combat.md item 1): this uses `max(range,1)` with no
-        // `+1` slack, whereas canAttackHex's FORWARD gate (combat_eligibility.cpp) uses `range+1`.
+        // `+1` slack, unlike the forward reach rung (withinWeaponReach, both ladders).
         // The asymmetry is intentional-for-now (the original's exact return-
         // reach isn't pinned -- it stays with the future WEAPON.TXT accuracy
         // model); do NOT "fix" it to match without that data.

@@ -408,6 +408,21 @@ TEST_CASE("Code 0xb plays No_sir once with no text, direct and indirect occupied
     }
 }
 
+TEST_CASE("Code 0xb during an AI half plays nothing (Q12)", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false, /*unionHexes=*/{511});
+    m.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.aiControlled(0));
+    REQUIRE(s.devSelectHex(505));
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 11);
+    CHECK(r.refusal == AttackRefusal::kOutOfReach);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
+}
+
 TEST_CASE("Code 10 is silent: a limbered gun's attack shows and plays nothing", "[stage15][ladder-screen]") {
     Harness h(kWeaponTextIndirect);
     BattleModel m = makeArtilleryModel(505, /*tree=*/false);
