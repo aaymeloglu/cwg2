@@ -6642,7 +6642,8 @@ of `00491760`), `491420` (2), `491447` (2), `491471` (result of `00464a70`),
 
 Tail, after the code is final:
 
-- `4914ec..491564`, **regardless of the code**: attacker UNITTYPE class
+- `4914ec..491564`, for **every code that reaches the tail** (all but the
+  early 0xd and 1 returns): attacker UNITTYPE class
   (`+0x2c`) == 3 (Specialist) and target occupancy (`grid+0x6363a0`) == 2 →
   modal `0x68` (title string 386 "Multi unit attack Question", body string 24,
   buttons `0x276a`); `DAT_004f9ee8 = 1`, then 0 if the answer is `0x929`.
@@ -6661,16 +6662,21 @@ Tail, after the code is final:
 enumeration).** The full `esi` write list above, the two early returns, the
 return values of every callee that feeds `esi` (`00491760` 0/1, `004651c0`
 0/1, `00464e50` 0/1, `00464a70` 0/5/7 — all nine `ret` sites in
-`t1/raw_464a70.txt`), and the whole of `00490430` (`t1/raw_490430.txt`: its
-only code constants are 0xd, 0xa, 1, 0xb, 3, 2, 0xc and the 0/0xa of the
-`0x77` answer) produce none of them. `00490330` has exactly two callers,
+`t1/raw_464a70.txt`), and the whole of `00490430` produce none of them.
+`00490430` (`t1/raw_490430.txt`, `490430..4911d8`) has a single exit,
+`4911cf mov eax, esi`, and its every `esi` write is `490436` (0), `490577`
+(0xd), `4905aa` (0xa), `4905c0` (1), `4905cd` (0xb), `4905dd` (3), `4905fc`
+(2), `49061e` (0xc), `4906a8` (0), `4906bb..4906be` (the `0x77` answer: 0 or
+0xa) and `4906fa` (0). `00490330` has exactly two callers,
 `416d3c` (ranged) and `416ff3` (melee) (`t1/xref_lane_a.txt`). The string
 slots of codes 4/8/9 (`5e0b58` = 43, `5e0b44` = 38, `5e0b60` = 45) are
 referenced only by `00490330` and by `00427640` ("show combat error message"),
-the presenter of the dead `Combat.c` engine (callers `45c3b1` pushes 0,
-`45f871` and `46077f` pass the code of `combat_CanWeAttackThisHex` `004205c0`,
-whose only code constants are 9, 2, 3 and 6). So the `00490330` arms 4, 8 and
-9 are unreachable. The spec's "code 4 = no place to fall back to" is the
+the presenter of the `Combat.c` engine that the 2026-07-11 dyntrace found
+not to be the live standalone path (callers: `45c3b1` pushes 0; `45f871` and
+`46077f` pass the code of `combat_CanWeAttackThisHex` `004205c0`, whose only
+`mov reg, imm` code constants are 9, 2, 3 and 6; whether those callers are
+ever reached was not established here). So the `00490330` arms 4, 8 and 9
+have no producer on the live attack path. The spec's "code 4 = no place to fall back to" is the
 mode-1 probe below, and it is code −1, not 4.
 
 **Port mapping.** Today: `attackGates` `combat.cpp:283-304` (fired, supply,
@@ -6705,9 +6711,15 @@ roster+0xa0`.
 - `491a26..491a31`: the remainder goes to `DAT_00519e24`; formation is
   restored. No live MP is spent.
 
-Port: `computeAttackMpCostPreview` / `checkAttackMpCost` (`combat.cpp:329-368`)
-and the Stage 13 approach preflight already model this (orders.md "Stage 13
-T1"). No correction.
+No correction to orders.md:2583. Port: `computeAttackMpCostPreview` /
+`checkAttackMpCost` (`combat.cpp:329-368`) and `planAttack`'s approach preview
+model the Range-0 budget. For Range 1 the port **deliberately** requires the
+full move + Form + Attack budget instead of `00491760`'s Attack-only early
+exit (approved Stage 13 deviation, orders.md "Stage 13 T4" and "Stage 13
+close-out", ~2685 and ~2757), and it picks the approach hex itself (lowest
+raw path cost, then hex id) where the original uses `state_ComputeMovePath`'s
+penultimate hex. A faithful rung 3 for Range 1 would reverse that ruling;
+see the findings.
 
 ### Q3. `004651c0` "too beat up" gate (B, `t1/raw_4651c0.txt`)
 
@@ -6789,9 +6801,13 @@ Closed form (M; 212,800 interior pairs on 40×40/39×40 at distance ≤ 9, and
 is 2 hexes away and `d` is the direction of the first spine entry
 `(dc 0, da sign)`, i.e. straight N or S; and (b) 112 edge pairs whose entry 1
 fails `00475620`, where a later entry decides. No interior or edge case
-returned 6. A "neighbour nearest to the away hex, lowest index" rule (the
-research pass's modelled `d` for ranged attackers in `retreat_sim_output.txt`
-section 2) disagrees in 86,320 of the 212,800 pairs, mostly on distance ties.
+returned 6. The modelled `d` is always one of the origin neighbours at
+minimal distance to the away hex (105,600 of 105,600 pairs at distance
+2..9, `dir434230_mincheck_output.txt`), which is the candidate set
+`retreat_sim.py` section 2 enumerates, so that section's all-candidates
+claims stand. But 86,400 of those pairs have a tie, and there the line rule,
+not any distance rule, picks `d`; a port or a test literal that breaks the tie
+otherwise (e.g. lowest index) picks a different `d` on many of them.
 
 Port: `buildLosLine` (`rules/los.cpp:85-129`) keeps the original's entry
 order and keeps skipped entries in the list, so `d` is computable from
@@ -6816,16 +6832,32 @@ then `+0xac` ← the outcome (2), then the history calls, then `00498be0(unit,
 middle push is the same zero register), then `00497760` if the outcome is 2.
 Outcome 1 (retreat) reaches the same resolver call without the two stores.
 
-**Attacker sites (pinned).** All read `g_ComboAttackerUnit` (`0x519e38`) and
-its outcome slot `0x519e48`:
+**Attacker sites (pinned; `t1/raw_48b300_48b420.txt`,
+`t1/raw_attacker_sites_2_3_4.txt`, `t1/raw_relocate_guards.txt`).** All
+write `g_ComboAttackerUnit` (`0x519e38`), guarded on its outcome slot
+`0x519e48 == 2`; formation ← `esi` = 0 (`xor esi,esi` at `48b3b1`, `48bf98`,
+`48cd38`, `48d951`; `edi` = 0 at `48f450`):
 
 | Site | Wrapper | Guard | Writes | Resolver |
 |---|---|---|---|---|
 | `48b3e2` / `48b403` | `0048aba0` exchange 1 | `[0x519e48] == 2` (`48b3c8`) | formation ← 0, `+0xac` ← 2 | `00498990(0)` at `48b6cb`, when `local_14 == 2` |
 | `48bfcd` / `48bff6` | `0048aba0` exchange 2 | same | same | `00498990` at `48c2cf` |
-| `48cd6d` / `48cd95` | `0048c510` exchange 1 | same | same | `48d063` |
+| `48cd6d` / `48cd95` | `0048c510` exchange 1 | same | formation ← 0; **`+0xac` ← `[0x519e48 + 4*edi]`** (`48cd74`), see below | `48d063` |
 | `48d986` / `48d9ad` | `0048c510` exchange 2 | same | same | `48dc76` |
 | `48f450` / `48f46c` | `0048e740` | attacker slot outcome == 2, in the attacker loop (base `0x519e38`, count `DAT_00519e7c`) | same | `00498990(slot)` at `48f4bd`, for outcome 1 or 2 |
+
+**Quirk at `48cd74` (B).** `edi` there still holds the earlier per-defender
+loop's counter (`48cc78 inc edi; 48cc79 cmp [0x519e78],edi`, then `48cc88 jne
+48cd38` when the attacker outcome is non-zero), i.e. `g_ComboDefenderCount`.
+So the attacker's `+0xac` gets `[0x519e4c]` (attacker slot 1's outcome, set
+only in counter-battery setup, `00495ea0:69`) with one defender, or
+`[0x519e50]` (defender 0's per-exchange accumulator, zeroed by `00495ea0:46`)
+with two — not 2. Decomp `0048c510:256` shows the same `(&DAT_00519e48)[iVar10]`.
+The values at runtime are U (they need a capture); the formation collapse is
+unaffected. The other four sites store 2 (`48b403` `edx = 2`; `48bff6`,
+`48d9ad` `ebx = [0x519e48]`; `48f46c` `ebp = [slot+0x10]`). Relocation
+guards: `48b6c2`, `48c2c6`, `48d043`, `48dc56` all `cmp [esp+0x18], 2; jne`
+then `push 0; call 00498990`.
 
 `0048dee0` has no attacker store and calls `00498990` unconditionally
 (`48e54c`). The attacker never goes through `00498be0`. Order inside the melee
@@ -6837,12 +6869,12 @@ lifts the attacker: the eight `004974c0` callers (`t1/xref_4974c0.txt`) include
 the four other wrappers but no address in `48e740..48f600`.
 
 **`00498990(slot)` relocation (B, `t1/raw_498990.txt`).**
-1. `4989d9`: `004dca30(attackerHex, attacker, 1)` admits → stay there.
+1. `4989d9`: `004dca30(attackerHex, attacker, 1)` admits → keep that hex.
    With the attacker still on its hex (`0048e740`) and alone, the
-   own-occupant rule admits without a terrain test, so **a routed or
-   retreating ranged attacker stays in place**. In the melee wrappers the hex
-   is empty or holds the stack partner, so the Flee admission (with the
-   collapsed formation for a rout) decides.
+   own-occupant rule admits without a terrain test, so **the relocation step
+   leaves a routed or retreating ranged attacker on its own hex**. In the
+   melee wrappers the hex is empty or holds the stack partner, so the Flee
+   admission (with the collapsed formation for a rout) decides.
 2. `4989eb..498a55`: else neighbours `d = 0..5` of the attacker hex that are
    adjacent to the defender hex (`004748a0`) and admit; the first wins.
 3. `498a5c..498ab2`: else `+0xac` ← 2 and slot outcome ← 2 (**no formation
@@ -6850,9 +6882,20 @@ the four other wrappers but no address in `48e740..48f600`.
    result is not checked for −1 or for the own hex: a −1 decodes to (0, −1),
    fails `004dca30`, and hits the `CanStackUnitHere` assert (`combatrl.c`
    0xc35) before `00497550` (U: what Ignore then does).
-4. `00497550` moves the unit; outcome 1 → NOTICE / string 29 ("The
-   attackers withdrew…"), supply −2 (floored at 0) and a supply-pool update;
-   outcome 2 → `00497760(attacker, 1)`.
+4. `00497550` moves the unit (to the same hex in case 1); outcome 1 →
+   NOTICE / string 29 ("The attackers withdrew…"), supply −2 (floored at 0)
+   and a supply-pool update; outcome 2 → `00497760(attacker, 1)`.
+
+**`00497760` `combat_DrlExecuteRetreatOrSurrender` runs after every rout,
+defender and attacker alike, and is not pinned here (D only).** Its decomp
+shows a surrender/removal branch (`00497eb0` test → `004974c0`, `+0xac` 5),
+a flee-target path (`00498810` / `00498710`, roster `+0xe4/+0xe8`, orders.md
+§1a's "retreat-outcome resolution flag"), MP set to
+`round(UNITTYPE.MP * _DAT_004ea540)`, a `state_ExecuteMoveOrder` flee move,
+supply ← 0 during an attack, and removal when no path exists. So the final
+hex of any routed unit — and whether a routed ranged attacker really stays —
+depends on this function. The port has no counterpart (`orders.h:406-409`
+calls it unported). U.
 
 **Port mapping.** Defender: `resolveAttack` → `resolveMoraleOutcome`
 (`combat.cpp:2391`) → `resolveRetreatOrDestroy` (:1891-1956) →
@@ -6863,11 +6906,27 @@ port's `findRetreatHex` call at :1899), on the found and the trapped branch
 alike; the trapped branch then overwrites `+0xac` with 5 when it removes the
 unit. Attacker: the port models only the `0048e740` attacker
 (:2634-2657, `resolveMoraleOutcome` on the attacker), which **searches and
-moves** the attacker, or destroys it when trapped. The original keeps a lone
-ranged attacker in place and never destroys it through this path. The melee
+moves** the attacker, or destroys it when trapped. The original's
+relocation step keeps a lone ranged attacker on its hex and never destroys it;
+what `00497760` then does to a routed one is U (above). The melee
 attacker's outcome feeds only the morale/VP aggregate and the CR 0x18 history
 term (:2260-2266, :2777, :2814); the port has no formation collapse,
 `outcomeCode = 2`, string 29 notice, supply −2 or relocation for it.
+
+Per site (the port has one morale pass per attack; exchange 2 re-applies
+only the stat decrements, `combat.cpp:2595-2620`):
+
+| Original site | Port counterpart |
+|---|---|
+| `48b50e` (`0048aba0` ex. 1, defender) | `resolveMoraleOutcome` defender call :2391 (kMelee); no collapse |
+| `48c121` (`0048aba0` ex. 2, defender) | none — no exchange-2 morale/retreat pass |
+| `48ce9d` (`0048c510` ex. 1, defender) | :2391 (kRearAttack); no collapse |
+| `48dabc` (`0048c510` ex. 2, defender) | none |
+| `48e4a7` (`0048dee0`, defender) | :2391 (`kShortNoReturn`, Range 1); no collapse |
+| `48f369` (`0048e740`, defender) | :2391 (kRangedMutual); no collapse |
+| `48b3e2`, `48bfcd` (`0048aba0` attacker) | none (predictor only, :2260-2266, :2777) |
+| `48cd6d`, `48d986` (`0048c510` attacker) | none (predictor only) |
+| `48f450` (`0048e740` attacker) | :2643 `resolveMoraleOutcome` on the attacker — searches/destroys instead of `00498990` |
 
 ### Q7. `LAB_0048f3ea` and `DAT_004f9ee0` (B, `t1/raw_48f3b0_48f480.txt`, `490c80..490dd0`)
 
@@ -6885,7 +6944,7 @@ withdraw your artillery, while the bombardment is just startin'?"); IDYES →
 answer (`00477660` case `0x6a`, D): one `rng_RandCrt` draw, 7 (No) when
 `(r*100) >> 15 < 0x60`, else 6.
 
-Readers in `0048e740`: `:108` (`48eac2`) multiplies the forward fire power
+Readers in `0048e740` (addresses B, semantics D): `:108` (`48eac2`) multiplies the forward fire power
 against a Range > 1 defender by 0.25 (`4ea478`); `:204` (`48edf2`) is the #11
 duel gate `DAT_004f9ee4 != 0 && DAT_004f9ee0 == 0`; `:358` (`48f3dc..48f3ea`)
 sends the defender at index `local_18` (the last Range > 1 defender, `:53-61`
@@ -6909,13 +6968,13 @@ already names `DAT_004f9ee0` as an unpinned gate term. Port: no counterpart
 g_ComboAttackerHex (0x519e74), mode)` — origin is the defender hex, away the
 attacker hex. `498c99..498cad`: result == `unit+0x8c` **or** (result ==
 `g_ComboDefenderHex` and mode == 0) → −1 (trapped). A result elsewhere
-retreats: modal string 28 ("the defender's men have given up their
+retreats (D for this branch's details): modal string 28 ("the defender's men have given up their
 ground"; string 29 when `mode != 0`), supply −2 (to 0 below 3) when
 `mode == 0`, retreat clip, facing
 history cleared, morale recomputed, `0044d710` move with `DAT_004f40f8 = 0`.
 
 Trapped: naval classes 0xb/0xc get `004b7ec0`. Then `004748a0(defenderHex,
-attackerHex)`: **not adjacent** → string 33 ("deserted"), the unit's
+attackerHex)` (`498d0a`; `498d14 je` → string 33 path, B): **not adjacent** → string 33 ("deserted"), the unit's
 strength to `g_BattleDestroyedBySide`; **adjacent** → string 31 ("had no
 choice but to surrender"), to `g_BattleSurrenderedBySide`. Both remove the
 unit (`004974c0`), set `+0xac = 5` and its slot outcome 5. Port:
@@ -6951,9 +7010,10 @@ allowed. Port: `turnScheduleIsNight` (`gamedata/turn_schedule.cpp:21-25`,
   (`4905c7 cmp [esp+0x2c],ebp; jle`), 3 supply ≤ 0 (`4905d4 jg`), 2
   `00464e50(unit, target, DAT_004f9ed4)` == 0, 0xc `00433350` == 0 and
   `DAT_005f3df9` ≠ 0. **Sharpened:** `490623 cmp esi,0xc; je 490630` — 0xc
-  does not return at once. With an indirect weapon (`DAT_004f9ef0`) the
+  does not return at once (B). With an indirect weapon (`DAT_004f9ef0`) the
   `0x77` block can overwrite it (Stage 14 "Click path"); with a direct weapon
-  it is returned at `LAB_00490bc9`. The distance is `00434080(DAT_004f9ed4,
+  it reaches `LAB_00490bc9` and is returned (D for that path; the exit
+  `4911cf mov eax,esi` is B). The distance is `00434080(DAT_004f9ed4,
   target)` (`490559`), with `DAT_004f9ed4` = the unit's own hex here.
 - **Worthiness `00464e50`** (`t1/raw_464e50.txt`, `464e50..464f6d`): 1.2
   (`0x3ff33333_33333333`), replaced by 1.1 (`0x3ff19999_9999999a`) when Range
@@ -7285,19 +7345,24 @@ the proposed amendment is one line. The spec itself is not edited here.
    that is an origin neighbour. *Amend item 2:* "For a non-adjacent attacker,
    `d` = first `buildLosLine(origin, attackerHex)` entry that is a
    `004747e0` neighbour of the origin; usually main entry 1, the straight N/S
-   spine entry on `dc == da` vertex lines." The research model's
-   nearest-neighbour `d` is wrong in about 40 % of non-adjacent pairs, so the
-   `retreat_sim.py` section-2 literals must be regenerated before T5.
+   spine entry on `dc == da` vertex lines." The line-derived `d` is always
+   one of the minimal-distance neighbours that `retreat_sim.py` section 2
+   enumerates, but about 82 % of non-adjacent pairs have a tie there, so any
+   non-adjacent-attacker test literal must take `d` from the line rule, not
+   from a distance tie-break.
 8. The attacker never goes through `00498be0` (Q6, Q8). `00498990` keeps the
    attacker on its own hex when it admits, else a neighbour of its hex that is
    adjacent to the defender, else a mode-0 search used unchecked; it has no
    own-hex trap and never destroys. A routed or retreating **ranged** attacker
-   alone in its hex therefore stays put. *Amend item 3:* "Attacker side:
+   alone in its hex is not moved by the relocation step (what `00497760`
+   then does to a routed one is unpinned, item 20). *Amend item 3:* "Attacker side:
    formation 0 and `+0xac` 2 on attacker rout at the five pinned sites, then
    `00498990` (own hex → attacker-hex neighbour adjacent to the defender →
    mode-0 search); the port's search-and-destroy of the ranged attacker
    (`combat.cpp:2634-2657`) is replaced."
-9. Melee attacker rout/retreat is unported (Q6): the port never collapses,
+9. Melee attacker rout/retreat is unported (Q6), and `0048c510` exchange 1
+   stores `[0x519e48 + 4*g_ComboDefenderCount]` rather than 2 into the
+   attacker's `+0xac` (`48cd74`, an original quirk): the port never collapses,
    routs or relocates the melee attacker and shows no string 29 / supply −2.
    *Amend:* "Melee attacker outcome 1/2: port `00498990` (lift, return to own
    hex under Flee admission, rout state) — in Stage 15 or a filed follow-up,
@@ -7311,6 +7376,24 @@ the proposed amendment is one line. The spec itself is not edited here.
     same unported feature family (Q7). *Amend item 4:* "`LAB_0048f3ea` =
     defender artillery withdrawal; stays out with #11, and #11 gains the
     withdrawal pin (modal `0x6a`, ×0.25, `00498be0` move)."
+
+20. **`00497760` (the routed unit's flee move or surrender) follows every
+    rout** — after `00498be0` for a defender and inside `00498990` for an
+    attacker — and is unported and unpinned (Q6, D only). A routed unit's
+    final hex is therefore not decided by the retreat search alone. *Amend
+    Lane B / Boundaries:* "`00497760` is out of Stage 15 scope and gets a
+    follow-up issue; the T5 rout tests assert the search destination only,
+    not a routed unit's final hex" (or pin it in T1 follow-up, owner
+    decision).
+21. Exchange 2 of the melee wrappers has its own defender and attacker rout
+    sites (`48c121`, `48dabc`, `48bfcd`, `48d986`) and the port has no
+    exchange-2 morale pass. *Amend:* "Collapse is ported at the exchange-1
+    sites the port has; the exchange-2 morale/retreat pass stays a
+    documented gap (follow-up issue)."
+22. Rung 3 for Range 1 (Q2): the original's `00491760` checks only the
+    target's Attack cost; the port deliberately checks the full budget
+    (Stage 13 ruling). *Amend Lane A item 3:* "The melee ladder's rung 3 keeps
+    the Stage 13 full-budget rule for Range 1 (recorded deviation)."
 
 **Lane C — leaders** (details in Q9/Q10)
 
