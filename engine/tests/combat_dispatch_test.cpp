@@ -245,7 +245,7 @@ TEST_CASE("canAttackHex: rejects a unit that has already fired") {
 // range/reach gate. Uses combat_test_util.h's formChangeUnitTypes() (a
 // separate table from makeUnitTypes(), which has no "Form Change" column:
 // adding one there would ACTIVATE prepareAttackFormation's auto-reform for
-// every melee test that uses it; hoisted Stage 15 T4).
+// every melee test that uses it).
 
 TEST_CASE("canAttackHex: rejects a LIMBERED (formation 0) artillery ranged attack when its own "
           "UNITTYPE \"Form Change\" column is nonzero -- the unlimber gate [RE FUN_00490430:50-54, "

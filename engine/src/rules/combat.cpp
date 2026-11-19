@@ -1168,7 +1168,7 @@ double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, i
 namespace {
 // combat_DrlCalcAttackNumber (00464f70) keyed by its param_2 HEX (Stage 14 T6,
 // P-10): calcAttackNumber forwards the opponent's hex, calcAttackNumberAtHex
-// (00464e50's own read) an aimed hex with no opponent unit -- one body, so both
+// (00464e50's own read) a target hex (occupied or not) and the caller's own hex -- one body, so both
 // stay byte-identical. Every "opponent's hex" below is `targetHexId`.
 double attackNumberCore(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,

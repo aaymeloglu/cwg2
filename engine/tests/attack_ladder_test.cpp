@@ -332,7 +332,10 @@ TEST_CASE("Ranged rung 6 applies 00464e50 to every target, occupied included", "
     ind.state.units[0].stat9 = 60;
     requireRefusal(indirectTargetEligibility(ind.state, 0, 205, ind.types, ind.weapons, ind.map, ind.tiles,
                                              ind.terrFx, ind.trans, {}),
-                   AttackRefusal::kNotWorthy);  // occupied aimed hex (supersedes the Stage 14 empty-only ruling)
+                   AttackRefusal::kNotWorthy);  // occupied aimed hex
+    requireRefusal(indirectTargetEligibility(ind.state, 0, 204, ind.types, ind.weapons, ind.map, ind.tiles,
+                                             ind.terrFx, ind.trans, {}),
+                   AttackRefusal::kNotWorthy);  // empty aimed hex: AN 0.96, no troops
 }
 
 TEST_CASE("Ranged double failures around rung 6", "[stage15][worthiness]") {

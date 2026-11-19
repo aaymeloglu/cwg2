@@ -142,7 +142,7 @@ TEST_CASE("Indirect target eligibility: empty allowed, friendly refused, Line of
 }
 
 TEST_CASE("00464e50 gates an indirect target: the attack number (> 1.1), then the 4x strength fallback",
-          "[stage14][indirect]") {
+          "[stage14][stage15][indirect]") {
     // P-10: fx()'s gun is unit type idx 4 = class 7 and makeUniformTerrFx() has class-1 rows only, so
     // the terrain Morale term is unresolved -> 0; flat map; no leader. AN = stat9 * 0.8 * 0.02.
     const auto run = [](int stat9, bool occupied) {

@@ -68,8 +68,7 @@ inline SpreadTable makeUnitTypes() {
 }
 
 // makeUnitTypes()'s shape plus UNITTYPE "Form Change" (+0x4c), the column the
-// ranged ladder's limber rung and unitCanChangeFormation read (hoisted, Stage 15
-// T4: attack_ladder_test's and combat_dispatch_test's two copies). idx 0 = 9001
+// ranged ladder's limber rung and unitCanChangeFormation read. idx 0 = 9001
 // infantry (class 1), 1 = 9007 artillery (class 7, Form Change 1), 2 = 9009 heavy
 // artillery (class 9, Form Change 0 and Stack 0, corpus-verified: no limber
 // toggle), 3 = 9005 cavalry (class 5), 4 = 9002 infantry (class 1).

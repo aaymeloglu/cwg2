@@ -70,7 +70,7 @@ BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHe
     set.placement = buildPlacement(set.roster.units);
     BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
     m.state.units[0].formation = 1;  // deployed: clears the unlimber gate
-    m.state.units[0].stat9 = 85;     // clears 00464e50's 1.1 floor for an empty aimed hex (P-10)
+    m.state.units[0].stat9 = 85;     // clears 00464e50's 1.1 floor
     return m;
 }
 

@@ -785,6 +785,66 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     CHECK(s.model().state.units[1].men == 100);
 }
 
+TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fires; the same unit at "
+          "kGateReadyStat does [Stage 15 T4, ranged rung 6 (4905f0)]", "[stage15][worthiness]") {
+    // A deployed Range-5 artillery piece three hexes from an infantry target of
+    // equal organization strength (u7 82 / u8 85 both sides: 77 vs 77, not > 4x),
+    // so rung 6 decides on the attack number alone: stat9 10 is far under the
+    // 1.1 floor, kGateReadyStat clears it. Everything else about the order is
+    // legal, so the control run proves the refused run is refused by rung 6.
+    const auto runHalf = [](int attackerStat9) {
+        Harness h;
+        ScenarioSet set = makeBareMap();
+        const int confedHex = 10 * 100 + 10;
+        const int unionHex = 13 * 100 + 10;
+        std::vector<UnitRecord> units = {
+            makeAiUnit(1001, /*side=*/0, confedHex, /*orgNodeId=*/100),
+            makeAiUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),
+        };
+        units[0].unitTypeId = 9002;  // Artillery (class 7)
+        units[0].weaponId = 502;     // Range 5
+        set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+        set.placement = buildPlacement(set.roster.units);
+
+        BattleModel m(set);
+        m.playerSide = 1;
+        m.aiControlled[0] = true;
+        seedSupply(m.state);
+        m.state.units[0].formation = 1;  // deployed: clears the limber rung
+        m.state.units[0].stat9 = attackerStat9;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        dismissEnterModal(s, h.ctx);
+        Deps deps(h.ctx.paths);
+        AiTurnDriver driver = makeDriver(s, deps);
+
+        AiPlan plan;
+        AiOrder atk;
+        atk.unitNum = 0;
+        atk.action = AiAction::kAttack;
+        atk.targetHex = unionHex;
+        atk.groupIndex = 0;
+        plan.orders = {atk};
+        AiOrder term;
+        term.action = AiAction::kTerminator;
+        plan.orders.push_back(term);
+        driver.setPlanForTest(plan);
+
+        const BattleState before = s.model().state;
+        int ticks = 0;
+        CHECK_NOTHROW(ticks = runFullHalfSimulatingHuman(driver, s, h.ctx));
+        CHECK(ticks < 20);
+        assertStateInvariants(before, s.model().state);
+        return std::pair{s.model().state.units[0].fired, s.model().state.units[1].men};
+    };
+    const auto [refusedFired, refusedTargetMen] = runHalf(10);
+    CHECK_FALSE(refusedFired);         // no attack issued against the target
+    CHECK(refusedTargetMen == 100);
+    const auto [readyFired, readyTargetMen] = runHalf(cwg2::rules_test::kGateReadyStat);
+    CHECK(readyFired);                 // control: the same order lands once rung 6 passes
+    CHECK(readyTargetMen < 100);
+}
+
 TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate (checkAttackMpCost) "
           "is handled WITHOUT hanging the AI half -- same rejection lane the unlimber-gate test above "
           "exercises, now for a melee attacker below the terrain's Attack cost [Wave 5 Task T]") {
