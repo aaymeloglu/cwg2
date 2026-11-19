@@ -2870,3 +2870,21 @@ outcome code 5, not 2.
 leader-casualty prompt (`0x67`, and the 41–60 Yes/No) is added to T10's
 new-issue drafts. The `spread.md` error about UNITTYPE `+0x48` (it holds the
 BRANCH row index, written by `004a11e0`) is corrected in T8a's docs step.
+
+**Cross-part notes added after the consistency revisions (binding).**
+
+- **T4 fixture census — one named exception.** The kRangedMutual attacker
+  rout test in `engine/tests/combat_morale_test.cpp` (~:1250-1320) is refused
+  by T4's worthiness rung and is not in the T4 census. Give its attacker
+  `stat9 = kGateReadyStat` only; stat7 and stat8 must stay 0, because the
+  test relies on `retreatCheck`'s `stat7 < 2` floor to rout the attacker.
+  In general, a fixture migration raises the smallest set of attacker stats
+  that passes the new rung and must not change what the test is about.
+- **Test-count chain.** T5 ends at 1388, T6 at 1402, T7 at 1408. Part C's
+  absolute totals assumed 1407, so each is one higher: T8a 1417, T8b 1424,
+  T8c 1426, T9a 1426, T9b 1435, T9c 1435. Each task's "previous tip + N" is
+  the binding figure; absolute totals follow whatever the previous task
+  actually landed.
+- **T6 grind prediction.** "Byte-identical" was checked against the baseline
+  logs (no routed unit at any half start). Re-check it against the T5-tip
+  logs, since T5 is expected to change 2VICKS5.

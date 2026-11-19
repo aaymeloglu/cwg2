@@ -539,8 +539,11 @@ TEST_CASE("00434230 for a non-adjacent attacker: d comes from the LOS line; the 
     }
 }
 
-TEST_CASE("004dca30 order: occupancy 2 refuses, the mover's own hex admits before terrain, a lone other "
-          "occupant needs side and Stack, then the Flee rule", "[stage15][retreat-search]") {
+// The single "004dca30 order" case (coordinator ruling C5): T5 introduced it in
+// attack_ladder_test.cpp under this title; T6 moves it here (Step 3.3a) with this
+// SearchBoard fixture, keeping the title so part A's mutants 16/17 still name it.
+TEST_CASE("retreatHexAdmits ports 004dca30 flag 1 (Part B's helper, introduced by T5)",
+          "[stage15][retreat-search]") {
     SearchBoard b;
     b.map = makeUniformMap(5, 5);
     const int u = b.add(kInfantry, 202, 0);
@@ -624,10 +627,48 @@ TEST_CASE("Trapped defender: removed with outcome code 5; a rout still collapses
     }
 }
 
+TEST_CASE("00475620 before 004dca30 (ruling C5): a hex in the port's map but outside the original's playable "
+          "area (last column, last row, odd column row 0) is neither a destination nor a root",
+          "[stage15][retreat-search]") {
+    // originalHexOnMap: col <= W-2, row <= H-2, odd col => row >= 1. On 40x40 the
+    // last column is 39 and the last row 39. Without the check the first literal of
+    // each section would be the rejected hex.
+    SECTION("last column: origin 3820, attacker NW 3720 (d 5); 3921 and 3920 skipped -> S 3821") {
+        SearchBoard b;
+        const int u = b.add(kInfantry, 3820, 1);
+        b.add(kInfantry, 3720, 0);
+        CHECK(b.search(u, 3720) == std::optional<int>{3821});
+    }
+    SECTION("last row: origin 2038, attacker N 2037 (d 0); 2039, 2139, 1939 skipped -> NE 2138") {
+        SearchBoard b;
+        const int u = b.add(kInfantry, 2038, 1);
+        b.add(kInfantry, 2037, 0);
+        CHECK(b.search(u, 2037) == std::optional<int>{2138});
+    }
+    SECTION("odd column row 0: origin 2000, attacker S 2001 (d 3); N off map, 1900 and 2100 skipped -> SW 1901") {
+        SearchBoard b;
+        const int u = b.add(kInfantry, 2000, 1);
+        b.add(kInfantry, 2001, 0);
+        CHECK(b.search(u, 2001) == std::optional<int>{1901});
+    }
+    SECTION("a lone friend on 2100 (odd column row 0) is not a root") {
+        // Without the check 2100 would be a root (lone same-side, same Stack) and its
+        // d+4 probe 2200 would admit.
+        SearchBoard b;
+        const int u = b.add(kInfantry, 2000, 1);
+        b.add(kInfantry, 2001, 0);
+        b.block({1900, 1901, 2101});
+        b.add(kInfantry, 2100, 1);
+        CHECK(b.search(u, 2001) == std::nullopt);
+    }
+}
+
 TEST_CASE("Away hex == origin (the half-start forced retreat): d = 0, so N is never probed",
           "[stage15][retreat-search]") {
-    // sweepRoutedUnitsForRally (orders.cpp:734) passes the unit's own hex. Q5: an
-    // empty line (count == 0) returns 0. Probes: 2021, 2121, 1921, 2120, 1920.
+    // PORT BOUND (DRAFTING DECISION 4, WATCH S15-B5): sweepRoutedUnitsForRally
+    // (orders.cpp:734) stands in for the unported 00497760 and passes the unit's own
+    // hex; the port then uses Q5's count == 0 value d = 0. Not an original behaviour.
+    // Probes: 2021, 2121, 1921, 2120, 1920.
     SECTION("open field: S") {
         SearchBoard b;
         const int u = b.add(kInfantry, 2020, 1);
@@ -684,15 +725,18 @@ TEST_CASE("HARDEE1 Hall's Bde (2021) at 6856 retreats straight back from 6855 to
   `retreat.cpp` by Step 1). Verify that both are identical to the reference
   copies below (the declaration) and in Step 4.1 (the definition); report any
   difference as a T5 deviation. No red stub is needed: the helper is already
-  final, so the "`004dca30` order" case is green from the start and is the
-  T5-owned guard for mutant M13.
-- [ ] **3.3a** Test placement: if T5 already created
-  `engine/tests/retreat_search_test.cpp` (with the "`004dca30` order" case),
-  keep that case once (do not add a second copy) and make the file's
-  includes, `kInfantry`/`kArtillery`, `SearchBoard` and `makeRouter` match
-  Step 3.1 (they are a superset of anything the admission case needs); then
-  append the other 13 cases. If T5 put the case elsewhere, create the file as
-  in Step 3.1 without that case.
+  final (part A T5 Step 1 used Part B's red stub only for its own red build).
+- [ ] **3.3a** Test placement (ruling C5: one "`004dca30` order" case). T5
+  added "retreatHexAdmits ports 004dca30 flag 1 (Part B's helper, introduced
+  by T5)" to `engine/tests/attack_ladder_test.cpp` on its `infantryVsInfantry`
+  fixture. **Delete that test case from `attack_ladder_test.cpp`** (the whole
+  `TEST_CASE` block; nothing else in that file references it) and keep the
+  same-titled case of Step 3.1 in `retreat_search_test.cpp`: it asserts every
+  check T5's case does (empty Flee 3, unresolved terrain, own hex on
+  unresolved terrain, lone enemy, same Stack, compatible friend, occupancy 2)
+  plus a compatible friend on refused terrain and an off-map id. Net test
+  count change from the move: 0. It is green from the start (the helper is
+  final) and stays the guard for part A's mutants 16/17 and this part's M13.
 
 Reference copy of the declaration (as T5 lands it):
 
@@ -725,7 +769,8 @@ bool retreatHexAdmits(const BattleState& state, int unitIdx, int hexId, const Sp
 | E4 | `2220 == 2119` |
 | attacker hex excluded | `2019 == nullopt` |
 | non-adjacent | facing-only section: `2021 == nullopt` (the other two sections pass) |
-| `004dca30` order | **passes** (helper already final from T5) |
+| `retreatHexAdmits ports 004dca30 flag 1` (moved) | **passes** (helper already final from T5) |
+| 00475620 edge | last-column section: `3921 == 3821` (the old search, like T6 without the C5 line, takes the rejected hex) |
 | rout collapse | `out.retreatHexId`: `203 == 103` |
 | trapped | rout section: `out.kind` is kRetreat-or-kRout, not kSurrenderDestroy; retreat section: `outcomeCode 0 == 5` |
 | away == origin | open section: `2019 == 2021` |
@@ -813,6 +858,10 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
     for (const int k : kMode0ProbeOffsets) {
         const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
         if (nc < 0 || nc >= t.map.info.xsize || nr < 0 || nr >= t.map.info.ysize) continue;
+        // Ruling C5: 004dca30 starts with 00475620 (4dca49). Applied as a skip, so a hex
+        // outside the original's playable area is neither admitted nor a root (no unit
+        // can stand there in the original, so the root test never sees one).
+        if (!originalHexOnMap(t.map, nc, nr)) continue;
         const int hex = nc * 100 + nr;
         if (hex == excludedHex) continue;
         if (retreatHexAdmits(state, unitIdx, hex, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx)) return hex;
@@ -1041,8 +1090,9 @@ TEST_CASE("findRetreatHex: an adjacent attacker E of an even-column defender sen
   first probe hex 1 admits, outcome code stays 2).
 
 - [ ] **4.4** Build; run `[stage15][retreat-search]`, the corpus filter, then
-  the full suite serial and parallel. Expected: all green; count = T5 tip +
-  **13** (the fourteenth case, "`004dca30` order", is T5's).
+  the full suite serial and parallel. Expected: all green; count **1402** = 1388
+  (part A, end of T5) + 13 new cases + the 00475620 edge case; the admission
+  case moves from `attack_ladder_test.cpp` (net 0).
 
 ### Step 5 — mutations (each against the FULL suite; must fail the named test)
 
@@ -1067,13 +1117,13 @@ TEST_CASE("findRetreatHex: an adjacent attacker E of an even-column defender sen
 | M13 | own-occupant admit removed from `retreatHexAdmits` | `004dca30` order (first CHECK) |
 | M14 | `unit.outcomeCode = 5;` removed | trapped, both sections; own-hex loop |
 | M15 | count == 0 value changed: `if (originHex == awayHex) return 3;` | away == origin, open section (2021 → 2019) |
+| M16 | ruling C5 check removed from `searchMode0` | 00475620 edge, all four sections |
 
 Equivalent mutants, recorded not run: (a) deleting the `originHex == awayHex`
 line — an empty `buildLosLine` (n = 0) matches nothing and falls to the
-no-match bound, which also returns 0; (b) dropping the off-map skip. An off-map id
-holds no units (`unitsAt` empty) and `hexAt` refuses it (`movement.cpp:80-86`,
-row −1 decodes to row 99 ≥ ysize), so `retreatHexAdmits` is false and it is
-never a root; the result cannot change.
+no-match bound, which also returns 0; (b) dropping the `[0,xsize) x [0,ysize)`
+skip — the C5 `originalHexOnMap` line rejects every such hex anyway (it is
+strictly tighter), so the bytes' own bounds test is kept for fidelity only.
 
 ### Step 6 — grinds (vs the T5 integrated tip)
 
@@ -1404,6 +1454,15 @@ TEST_CASE("Stage 15 T7 [RE 00498990 498b21..498b53]: a withdrawing attacker (kRe
 - [ ] **1.2** Existing resolveAttack-level assertion
   (`combat_morale_test.cpp:1310-1319`, test "resolveAttack: kRangedMutual
   attacker rout/retreat ..."): the lone ranged attacker at 101 now stays.
+  **Fixture (part A ruling C1):** after T4 the ranged ladder's worthiness rung
+  (`00464e50`) refuses this attacker (stat9 0). The attacker must carry
+  `st.units[0].stat9 = kGateReadyStat;` (part A's shared constant,
+  `combat_test_util.h`, T5) and **keep stat7/stat8 at 0**: the test's
+  mechanism is retreatCheck's `stat7 < 2` floor, so raising stat7/stat8 would
+  make the attacker stand. The melee gate `004651c0` does not apply (Range 5
+  takes the ranged ladder). If T4's census already added the stat9 line, keep
+  it; if it raised stat7/stat8, revert those two. The literals below (101,
+  kRout) depend only on the attacker being alone and stat7 < 2, not on stat9.
   Replace `:1310-1319` (from `    // The mutation tooth: without the new block,`
   to `    CHECK(st.units[0].hexId != 101);`) with:
 
@@ -1650,12 +1709,20 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
 
 - [ ] **2.3** Remove the now-unreachable `AttackResult::attackerTrappedDestroyed`
   (DRAFTING DECISION 10):
-  - `combat.h:1484-1488`: delete the four comment lines `// Symmetric with
+  - Post-T5 shape: T3 replaced `AttackResult::beepOnly` with `refusal` and
+    rewrote only the `if (!result.ok)` branch of
+    `BattleScreen::presentAttackResult` around `attackRefusalModalText`; T5
+    added `dispatchAttackOutcome`, `ModalKind::kFlankWarning` and
+    `AttackPlan::flankWarning` around it. None of them touches
+    `attackerTrappedDestroyed`, the success-path retreat notice or the
+    trapped-notice block, so the anchors below are comment and code text, not
+    line numbers (the pre-Stage numbers are given only as a hint).
+  - `combat.h`, struct `AttackResult` (pre-Stage :1484-1488): delete the four comment lines `// Symmetric with
     defenderTrappedDestroyed above, ...` through `// trapped branch) -- same
     distinction, same rationale.` and `bool attackerTrappedDestroyed = false;`.
-  - `battle_screen.cpp:978`: delete
+  - `BattleScreen::presentAttackResult`, trapped-notice block (pre-Stage `battle_screen.cpp:978`): delete
     `        if (result.attackerTrappedDestroyed) modalQueue_.push_back(destroyText);`.
-  - `battle_screen.cpp:952-953`: replace
+  - Same function, the "NARROWED (review round" comment (pre-Stage :952-953): replace
     `    // NARROWED (review round, spec-review catch): gated on` /
     `    // `defenderTrappedDestroyed`/`attackerTrappedDestroyed`, NOT on the`
     with
@@ -1668,7 +1735,9 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
   - Then `grep -rn attackerTrappedDestroyed engine/` must print nothing
     (fix any comment that still names it).
 
-- [ ] **2.3a** `battle_screen.cpp:909-923`: replace from
+- [ ] **2.3a** `BattleScreen::presentAttackResult`, success path after the
+  `zeroDefenderShot(result)` early return (pre-Stage `battle_screen.cpp:909-923`;
+  T3/T5 leave it as is): replace from
   `    // Retreat-notice modal BEFORE the result modal (gameplay.md §2's own`
   through `        modalQueue_.push_back("Sir, the defender's men have given up their ground.");`
   with:
@@ -1686,8 +1755,8 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
 
 - [ ] **2.4** Build; run `[stage15][relocation]`, `[stage15][retreat-search]`,
   `'Stage 15 T7 [RE 00498990*'`, then the full suite serial and parallel.
-  Expected: all green; count = T6 tip + **6** (5 relocation cases, the supply
-  case; the presentation case replaces an existing one).
+  Expected: all green; count **1408** = 1402 + 6 (5 relocation cases, the
+  supply case; the presentation case replaces an existing one).
 
 ### Step 3 — mutations (FULL suite)
 
@@ -1750,6 +1819,7 @@ Ledger rows to add (WATCH):
 |---|---|
 | S15-B1 | `engine/src/rules/retreat.cpp` (`chooseAttackerRelocation`): `00498990` step 3 returning −1 reaches the `combatrl.c` 0xc35 assert (`498af8`) with an undetermined aftermath; the port keeps the attacker on its hex with outcome code 2. Revisit only with an oracle capture of a stacked ranged attacker whose every exit is closed. WATCH (note-only). |
 | S15-B3 | `engine/src/rules/retreat.cpp` / `combat.cpp` (`resolveAttack`): the rout collapse (formation 0) runs inside the port's forward defender loop, so a routed defender still in reach fires back and takes the second-exchange decrement in formation 0; in the original all fire precedes the rout stores. Accepted deviation (coordinator ruling on DRAFTING DECISION 15); revisit with any reordering of the defender loop. WATCH. |
+| S15-B5 | `engine/src/rules/orders.cpp:734` (`sweepRoutedUnitsForRally` → `resolveRetreatOrDestroy`): the half-start forced rout is a port stand-in for the unported `00497760`; with away = own hex the mode-0 search uses d = 0. Port bound; replace when `00497760` is ported (T10 new issue). WATCH. |
 | S15-B4 | `engine/src/rules/retreat.cpp` (`relocateBrokenAttacker`): on a withdrawal (`498b21`) the port applies string 29 and supply −min(2, s) but not `00403650(attacker, hex, 2)` or `00494750(attacker, removed, 1, 0, 1)` (neither walked). WATCH. |
 | S15-B2 | `engine/src/rules/retreat.cpp` (`retreatFacingDirection`): when no `004337d0` entry neighbours the origin the original asserts and indexes its row tables with d = 6; the port uses d = 0. Never observed in the Q5 sweeps. WATCH (note-only). |
 
@@ -1787,11 +1857,18 @@ stand-in for `00497760`); trapped tallies unchanged (Q8 addresses vs
    removed unit every half. Side effect: an evicted trapped unit also drops
    out of `sweepIdleUnitsForAutoRest` (`orders.cpp:650`), and a unit trapped
    at half start stops being re-swept (today it keeps code 2).
-4. **Away == origin (half-start forced retreat, `orders.cpp:734`)** uses
-   Q5's `count == 0` value d = 0, so the probes are S, SE, SW, NE, NW and N
-   is never tried; today's code tries N first. Alternative: give that caller
-   its own away hex — but the caller is already a disclosed stand-in for the
-   unported `00497760`, so no original value exists.
+4. **PORT BOUND, not faithful: the half-start forced rout (`orders.cpp:734`).**
+   The original runs `00497760` there (deferred to its own issue, filed at
+   T10); the port reuses `resolveRetreatOrDestroy` with away = the unit's own
+   hex, and the new search then takes Q5's `count == 0` value d = 0 (probes
+   S, SE, SW, NE, NW; N never tried; today's code tries N first). Ledger WATCH
+   S15-B5; replaced when `00497760` is ported. Baseline check: none of the
+   five baseline combat logs (`re/export/stage15-evidence/baseline/*.log`) has
+   a routed unit at any half start — every MOV line is `outcomeCode=0->0`,
+   every ATK line `out=att:none/def:none`, no Rally line — so the T6
+   byte-identical prediction stands for the baseline; it must be re-checked
+   against the T5-tip logs (part A decision 8 already expects 2VICKS5 to
+   change).
 5. **No-match `d`** (no line entry neighbours the origin): port bound d = 0,
    WATCH row S15-B2.
 6. **Adjacent away hex → `directionToward`** (no `00475620` bound) instead of
