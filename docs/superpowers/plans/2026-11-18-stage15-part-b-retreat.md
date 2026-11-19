@@ -1975,3 +1975,49 @@ so, without changing what the test is about.
   (~:126) "(DRAFTING DECISION 9)" becomes "ledger WATCH";
   `attack_ladder_test.cpp` (~:19) re-wrap, and (~:501-512) give the no-leader
   block its own section.
+
+## Coordinator rulings added after T6 (2026-11-19, binding on T7)
+
+**State of the tree at T7's base.** Test count is 1413 (T6 landed two more
+cases than planned: the memo tests), so T7 ends at base + 6. `combat.cpp` is
+2442 lines, `retreat.cpp` 245. The retreat search carries an exact per-call
+memo keyed on (origin, away, budget); it replaces drafting decision 12. T7's
+"unchecked mode-0 search" for the attacker reuses the same search and memo.
+
+**T7 also does (folds from the T6 reviews):**
+
+- **Hex id helper (pays ledger S14-7).** Promote `hexColRow` to `movement.h`
+  and add `hexIdOf(col, row)`; use both in `retreat.cpp`, at the `los.cpp`
+  and `indirect_fire.cpp` sites the ledger row names, and in the test
+  helpers that split or compose ids by hand (`SearchBoard::onMap`,
+  `blockNeighbours`).
+- **Outcome codes.** Introduce named constants for `BattleUnit::outcomeCode`
+  values 0, 2 and 5 in `battle_state.h` and use them at every writer and
+  reader (`retreat.cpp`, `orders.cpp`, the attacker store T7 adds).
+- **`searchMode0` bounds.** If the attacker path needs a loop variant, first
+  reduce the three overlapping bounds tests to one leading
+  `originalHexOnMap` test and name the root predicate `isFallbackRoot`, so
+  both share it. Otherwise leave the loop as it is.
+- **`retreatFacingDirection`.** Replace its inner neighbour loop with
+  `directionToward` if, and only if, that is exact neighbour membership
+  (verify by reading it).
+- **`resolveRetreatOrDestroy`'s `outcome` parameter** is now only a
+  stand-fast guard. Either drop it (callers gate on stand-fast) or correct
+  the `combat.h` comment to say the function never collapses and that the
+  half-start sweep's units are already routed.
+- **`retreatHexAdmits`** is public with an unenforced precondition (every
+  caller applies `originalHexOnMap` first). If T7 adds no caller outside
+  `retreat.cpp`, make it file-local and expose the checked form
+  (`admitsOnOriginalMap`) for tests.
+- **Comments.** Remove history narration in the `combat.h` retreat
+  declarations and the attacker-side text T7 makes stale, and in
+  `battle_state.h` (the outcome-code "FIRST writer … now the SECOND" text).
+- Optional: add `CHECK(deep > 10)` at the end of the 300-board equivalence
+  test so the own-hex branch count is pinned.
+
+**New-issue candidate for close-out (not T7 work).** The original's on-map
+test `00475620` treats the map's last column, last row and odd-column row 0
+as off-map, and its move-cost routine `0045e900` refuses moves onto them.
+The port's movement allows them (on turn 1 units can reach 14 such hexes in
+BULL1, 30 in 2VICKS5, 19 in MALVER2). Evidence:
+`re/export/stage15-evidence/t6-spec/edge_probe.txt`.
