@@ -869,9 +869,9 @@ TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (for
           "[battle_screen]") {
     // SAME fixture shape as the Range-cap test just above, but Confed A is
     // left at its roster default formation (0, limbered) -- kUnitTypeText's
-    // "Form Change"=1 means it CAN deploy, so canAttackHex's own unlimber
-    // gate (combat_eligibility.cpp) refuses it "This unit must be deployed before it can
-    // fire" regardless of range. Before this task, the shading overlay never
+    // "Form Change"=1 means it CAN deploy, so the ranged ladder's limber rung
+    // (combat_eligibility.cpp, code 10, silent since Stage 15 T3) refuses it
+    // regardless of range. Before this task, the shading overlay never
     // ran that gate at all (it only probed withinWeaponReach), so G (well
     // within Range=5) rendered UNSHADED even though a real click on it was
     // always going to be refused -- exactly the shading/click-lane
@@ -1264,7 +1264,7 @@ TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex at
     // (movement hadn't landed); Task 8 wired movement but left enemy hexes
     // inert pending Task 10's own gesture. Task 10 Commit D wires the real
     // attack attempt -- makeTestModel()'s own confed unit carries no raw
-    // supply field (defaults to 0, canAttackHex's own FIRST gate), so this
+    // supply field (defaults to 0, the ladder's supply rung), so this
     // click is a REAL attack attempt rejected on supply -- the outcome (no
     // move, no selection change) looks the same as the old "inert" framing,
     // but for a different, now-real reason, with real rejection feedback.
@@ -1302,7 +1302,7 @@ TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a 
     // (finalizeAttack/presentAttackResult) from the driver's own separate
     // pre-filter (devAttackRangePtr(), ai_turn_driver.cpp), which never even
     // gets a chance to run here since nothing calls it. The SAME rejection
-    // (no supply -- makeTestModel()'s own confed unit, "Out of supply") the
+    // (no supply -- makeTestModel()'s own confed unit, code 3 / string 42) the
     // human test just above hits.
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/10, /*row=*/10);
     CHECK_FALSE(result.ok);
@@ -1315,7 +1315,7 @@ TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a 
     // owner's bug report covers. Pre-fix, these both fail: presentAttackResult
     // opens the SAME "Sir, there is no chance of attacking..." modal a human
     // would see (turnModalOpen() true), and finalizeAttack's rejectHint sets
-    // the SAME "Out of supply" hint the human test above asserts.
+    // the SAME string-42 hint the human test above asserts.
     CHECK_FALSE(s.turnModalOpen());
     CHECK(s.hud().messageText().empty());
 }
