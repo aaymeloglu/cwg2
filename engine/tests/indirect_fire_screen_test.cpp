@@ -433,6 +433,10 @@ TEST_CASE("Code 0xd shows string 187 (modal and hint) without No_sir", "[stage15
     s.enter(h.ctx);
     while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.devSelectHex(505));
+    // The shading builder (eligibilityOptionsForRules) carries night too: the
+    // in-range enemy at 509 is not shaded attackable at night.
+    REQUIRE(s.devAttackRangePtr());
+    CHECK(s.devAttackRangePtr()->count(509) == 0u);
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
     CHECK(r.refusal == AttackRefusal::kNight);
