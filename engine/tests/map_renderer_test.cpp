@@ -1424,7 +1424,7 @@ TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fir
     st.addUnit(gun);
     BattleUnit foe = gun; foe.side = 1; foe.hexId = 102; foe.unitTypeIdx = 0; foe.weaponIdx = 0;
     st.addUnit(foe);
-    st.units[0].stat9 = rules_test::kGateReadyStat;  // 00464e50 (Stage 15 T4): AN 1.44 > 1.1; attacker only
+    rules_test::passWorthiness(st.units[0]);
     const auto attackable = [&](bool lof) {
         std::unordered_set<int> s;
         if (planAttack(st, 0, 102, rules_test::makeUnitTypes(), rules_test::makeWeapons(), rulesMap, rulesTiles,

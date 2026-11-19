@@ -853,7 +853,7 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
 
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
-    BattleScreenTestApi::modelForTest(s).state.units[0].stat9 = rules_test::kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
+    rules_test::passWorthiness(BattleScreenTestApi::modelForTest(s).state.units[0]);
     REQUIRE(s.devSelectHex(505));
     REQUIRE(*s.model().selectedUnit == 0);
 

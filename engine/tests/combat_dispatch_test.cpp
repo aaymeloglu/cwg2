@@ -695,7 +695,7 @@ TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the unlimber shading gap]: a LI
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
+    passWorthiness(st.units[0]);
     REQUIRE(st.units[0].formation == 0);  // limbered
 
     const OrderResult limbered =
@@ -826,7 +826,7 @@ TEST_CASE("resolveAttack does NOT clear an ARTILLERY attacker's dug-in state -- 
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
+    passWorthiness(st.units[0]);
     st.units[0].dugIn = true;
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
@@ -1143,7 +1143,7 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;
-    st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
+    passWorthiness(st.units[0]);
     st.units[1].dugIn = true;  // mode-0 return shot selects Prepared, not Natural
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
@@ -1389,7 +1389,7 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;
         st.units[1].supply = 8;  // defender has ammo -- if it returns fire, it will inflict casualties
-        st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
+        passWorthiness(st.units[0]);
         // Healthy org stats so the defender STANDS rather than retreats -- this
         // test isolates the return-fire REACH gate, and after the bug-11 fix a
         // routing defender would flee to a farther hex (out of melee reach),
@@ -1512,7 +1512,7 @@ TEST_CASE("resolveAttack: presentation dispatch matches the attacker's own weapo
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;
         st.units[1].supply = 8;
-        st.units[0].stat9 = kGateReadyStat;  // 00464e50 (Stage 15 T4): AN > 1.1; attacker only
+        passWorthiness(st.units[0]);
         FixedRng rng(40);
         return resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     };

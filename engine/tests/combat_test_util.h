@@ -81,9 +81,18 @@ inline SpreadTable formChangeUnitTypes() {
 }
 
 // Stage 15: an attacker stat that clears 004651c0 (> 24) and, as stat9, 00464e50
-// (90 * 0.016 = 1.44 for a class-7 gun on the ladder fixtures; 90 * 0.8 * 0.02 =
-// 1.44 with an unresolved Morale term). Fixtures raise only the ATTACKER's stats.
+// (90 * 4 * 0.2 * 0.02 = 1.44 before the leader and terrain terms). Fixtures raise
+// only the ATTACKER's stats, and only the ones the refusing rung reads.
 inline constexpr int kGateReadyStat = 90;
+
+// 00464e50 (worthiness; ranged rung 6, melee rung 5): the attack number is stat9-driven,
+// so stat9 = kGateReadyStat clears the 1.1 / 1.2 threshold on a flat fixture. For a
+// fixture attacker that is not about worthiness.
+inline void passWorthiness(BattleUnit& attacker) { attacker.stat9 = kGateReadyStat; }
+// 004651c0 (melee rung 4, Beginner): stat7, stat8 and stat9 must each exceed 24. Raises
+// stat7 and stat8 only (pair with passWorthiness for stat9). They also feed
+// organizationStrength and firepower, so use it only where rung 4 refuses the fixture.
+inline void passDifficultyGate(BattleUnit& attacker) { attacker.stat7 = attacker.stat8 = kGateReadyStat; }
 
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
 // "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
