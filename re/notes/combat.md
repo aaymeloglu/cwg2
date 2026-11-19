@@ -6828,7 +6828,7 @@ second exchange), `48ce9d` and `48dabc` (`0048c510`), `48e4a7` (`0048dee0`),
 `48f369` (`0048e740`). Each is in the defender loop (base `0x519e30`), on
 slot outcome == 2 only (`cmp eax,2; jne`): formation ← 0 (a zero register),
 then the two history calls, then `+0xac` ← the outcome (2) — except `48f369`,
-where `+0xac` (`48f381`) precedes the history calls (`48f39d`, `48f3be`) —
+where `+0xac` (`48f381`) precedes the history calls (`48f39d`, only when `DAT_004f9ef8 == 0`, and `48f3d2`) —
 then `00498be0(unit,
 0, 1)` (`48b585`, `48c194`, `48cf1c`, `48db35`, `48e51f`, `48f3f0`; the
 middle push is the same zero register), then `00497760` if the outcome is 2.
