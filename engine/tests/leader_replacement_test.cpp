@@ -641,3 +641,32 @@ TEST_CASE("a legitimate three-level refill chain passes the depth guard", "[stag
     CHECK(ch.org(120).commanderIdx == ch.leader(5121));
     CHECK(ch.org(121).commanderIdx == 7);  // the mint
 }
+
+TEST_CASE("a removed unit (outcome 5, deleted by 0046c670) no longer gives its org a unit nor references "
+          "its leader",
+          "[stage15][leaders]") {
+    Command c;
+    SECTION("its org is no longer a tier 3 candidate") {
+        c.leaders.push_back(leaderRec(5123, 1009));
+        c.leaders.push_back(leaderRec(5302, 1013));
+        c.leaders.push_back(leaderRec(5303, 1008));
+        c.orgs.insert(c.orgs.begin() + 2, orgRec(123, 3, {100, 110, 120}, 5123, {5302, kNoneId, kNoneId, kNoneId}));
+        c.org(122).leaderPool = {5303, kNoneId, kNoneId, kNoneId};
+        c.units.push_back(unitRec(5, 123, 5123, 105));
+        Chain ch = build(c);
+        REQUIRE(ch.org(123).hasUnit);
+        ch.st.units[4].men = 0;
+        ch.st.units[4].outcomeCode = kOutcomeRemoved;
+        ch.st.evictUnit(4);
+        CHECK(replace(ch, kRegimentUnit) == ch.leader(5303));
+    }
+    SECTION("a leader only its unit named is free for tier 5") {
+        c.leaders.push_back(leaderRec(5600, 1012));
+        c.units.push_back(unitRec(5, 130, 5600, 105));  // led by 5600; brigade 130 is commanded by 5130
+        Chain ch = build(c);
+        ch.st.units[4].men = 0;
+        ch.st.units[4].outcomeCode = kOutcomeRemoved;
+        ch.st.evictUnit(4);
+        CHECK(replace(ch, kRegimentUnit) == ch.leader(5600));
+    }
+}

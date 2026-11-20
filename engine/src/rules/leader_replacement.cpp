@@ -51,16 +51,43 @@ int leaderOrgIdx(const BattleState& s, int leaderIdx) {
     return kNone;
 }
 
+// A unit whose outcome is 5 is gone from the original's roster: every combat wrapper
+// tests +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching
+// sites in each wrapper), which deletes the unit and re-runs 00408b70. The port keeps the
+// slot (BattleUnit::outcomeCode kOutcomeRemoved). Port bound: the other 0046c670 callers
+// (0044d075, 0046bca2, 0046c5ba, 00497832, 00497fd5, 004bc5f5, 004dc089) are not mapped,
+// and a unit destroyed by casualties alone (men 0, outcome unchanged) stays counted.
+bool removedFromRoster(const BattleUnit& u) { return u.outcomeCode == kOutcomeRemoved; }
+
+// Org +0xd0 as 00408b70 re-derives it (408c05/408c1b): a unit names the org in .UDT f1
+// or f22. OrgState::hasUnit is that fact at load; once every kept unit whose own org this
+// is has been removed, the org has none. Port bound: an org also named by an f22
+// attachment or by a unit dropped at load (3 of 15,943 such orgs in the corpus) would
+// still have one in the original.
+bool orgHasUnit(const BattleState& s, int orgIdx) {
+    if (!s.orgs[size_t(orgIdx)].hasUnit) return false;
+    bool named = false;
+    for (const auto* units : {&s.units, &s.pendingReinforcements})
+        for (const BattleUnit& u : *units) {
+            if (u.orgIdx != orgIdx) continue;
+            if (!removedFromRoster(u)) return true;
+            named = true;
+        }
+    return !named;
+}
+
 // 00408b70 +0x80 (reset 408b8c): set on every row whose id a unit's leader (408c9c),
 // an org commander, f18 slot or pool slot (408d46/408d6e/408d9a) carries. The port
-// counts the units it keeps (placed and pending); units dropped at load are not counted.
+// counts the units it keeps (placed and pending) and not yet removed; units dropped at
+// load are not counted.
 std::vector<bool> referencedLeaders(const BattleState& s) {
     std::unordered_set<int> ids;
     const auto mark = [&](int idx) {
         if (validLeader(s, idx)) ids.insert(s.leaders[size_t(idx)].id);
     };
     for (const auto* units : {&s.units, &s.pendingReinforcements})
-        for (const BattleUnit& u : *units) mark(u.leaderIdx);
+        for (const BattleUnit& u : *units)
+            if (!removedFromRoster(u)) mark(u.leaderIdx);
     for (const OrgState& org : s.orgs) {
         mark(org.commanderIdx);
         mark(org.u18LeaderIdx);
@@ -157,7 +184,7 @@ int tier3SiblingPool_00463390(const BattleState& s, int orgIdx) {
     const size_t parent = parentTest ? size_t(org.level - 1) : 0;
     for (size_t c = 0; c < s.orgs.size(); ++c) {
         const OrgState& cand = s.orgs[c];
-        if (!cand.hasUnit || cand.level != org.level) continue;  // 463404/46340c, 463418
+        if (cand.level != org.level || !orgHasUnit(s, int(c))) continue;  // 463418, 463404/46340c
         if (parentTest && cand.ancestorIds[parent] != org.ancestorIds[parent]) continue;
         if (cand.branchId != org.branchId) continue;  // 463485
         if (const int L = poolPickInBand_00463720(s, int(c), org); L != kNone) return L;  // 4634a9
@@ -171,7 +198,7 @@ int tier4EchelonPool_004632a0(const BattleState& s, int orgIdx) {
     const OrgState& org = s.orgs[size_t(orgIdx)];
     for (size_t c = 0; c < s.orgs.size(); ++c) {
         const OrgState& cand = s.orgs[c];
-        if (!cand.hasUnit || cand.level != org.level) continue;  // 463302/46330c, 463312
+        if (cand.level != org.level || !orgHasUnit(s, int(c))) continue;  // 463312, 463302/46330c
         if (cand.side != org.side) continue;                     // 463328
         if (cand.branchId != org.branchId) continue;             // 463342
         if (const int L = poolPickInBand_00463720(s, int(c), org); L != kNone) return L;  // 463360
