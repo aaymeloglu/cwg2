@@ -2021,3 +2021,38 @@ as off-map, and its move-cost routine `0045e900` refuses moves onto them.
 The port's movement allows them (on turn 1 units can reach 14 such hexes in
 BULL1, 30 in 2VICKS5, 19 in MALVER2). Evidence:
 `re/export/stage15-evidence/t6-spec/edge_probe.txt`.
+
+## Coordinator rulings added after T7 (2026-11-19)
+
+T7 is integrated at `78e3504` (1421 tests). Two drafting decisions in this part
+were superseded by bytes found in the T7 spec review:
+
+- **Decision 9 (attacker `attackedFromDir` clear) is superseded.** `00498990` and
+  `00497550` never write roster `+0xa4..+0xa9`; only the unported `00497760`
+  clears it (`497d71`) for an outcome-2 attacker. The port clears it only for a
+  kRout attacker.
+- **Decision 16 (flat supply −1 order "not pinned") is superseded.** `0048e740`
+  charges the attacker's flat −1 at `48ed75..48ed95`, before the defender loop;
+  `0048dee0` at `48e377..48e385`. The port now charges it after the attacker's
+  morale check and before the relocation, so `supplyCost` is 1 for every resolved
+  attack. **Port bound (WATCH S15-B14, new-issue candidate):** the original's
+  defender and attacker morale checks read post-decrement attacker supply; the
+  port's read pre-decrement supply. Reach: attackers entering with supply
+  exactly 1 (kRangedMutual and kShortNoReturn). Pre-existing, not introduced by
+  T7. The supply-1 row of the T7 supply-order test pins the port bound and
+  changes when the issue is fixed. The melee wrappers `0048aba0`/`0048c510` have
+  not been walked for this.
+- Step 1 of the relocation goes through the full `004dca30` (`4989d9` → `4dca49`);
+  the plan's bare-admission code was wrong.
+- `engine/src/rules/movement_internal.h` was deleted after the `hexColRow`/`hexIdOf`
+  fold emptied it; accepted. New file `engine/src/rules/combat_basics.h`
+  (`weaponIntCol`, `weaponIsIndirect`, `roundHalfAway`) pays S14-6 for
+  `los.cpp`/`indirect_fire.cpp`.
+
+Close-out inputs added by T7 (T10): new-issue candidates — S15-B14 above;
+`0048dee0` calls `00498990(0)` unconditionally at `48e54c` after lifting the
+attacker at `48e454`; rout stores stat7 ← 1 at `48f195`/`48f2be` unported; the
+original runs the attacker check against the last standing Range > 1 defender
+(`48f22c..48f275`), the port against the primary defender. WATCH rows S15-B7
+(update), B9–B11, B13, B15 and the paid rows (S14-6 partly, S14-7, S15-B8,
+S15-B12) are listed in `re/export/stage15-evidence/briefs/t7-quality-fixes.md`.

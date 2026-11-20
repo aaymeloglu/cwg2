@@ -3082,3 +3082,28 @@ T10 issue draft (`issue-leader-casualty-prompt.md`); the `spread.md` UNITTYPE
 - **Test counts.** Part A ends T5 at 1388, part B at T6 1401 and T7 1407; part C:
   T8a 1416, T8b 1423, T8c 1425, T9a 1425, T9b 1434, T9c 1434 (each stated as
   "previous tip + N" in its step).
+
+## Coordinator rulings added after T7 (2026-11-19, binding on T8–T10)
+
+- **Base.** T8 is cut from `stage15` at the T7 integration (`78e3504` plus this
+  docs commit): **1421 tests**. Every count in this part is "previous tip + N".
+- **Hex ids.** `movement.h` now has public `hexColRow(hexId)` / `hexIdOf(col,row)`;
+  `movement_internal.h` is gone. New code never composes `col * 100 + row` by hand.
+- **Leaf readers.** `rules/combat_basics.h` holds `weaponIntCol`, `weaponIsIndirect`
+  and `roundHalfAway`. If `unitClassOf` is all `leader_replacement.cpp` needs from
+  `combat.h` (S14-6 row above), T9a moves `unitClassOf` into `combat_basics.h`
+  when that is a verbatim move with no new include cycle, and includes that
+  instead; otherwise it records why not.
+- **Outcome codes.** Use `kOutcomeActive` / `kOutcomeRouted` / `kOutcomeRemoved`
+  (`battle_state.h`) in source; tests pin the raw values.
+- **`combat_invariants.h`.** The `supplyCost == 1` invariant is unconditional
+  again; its tag `[RE combat.cpp:897-900]` is a dead line reference — whichever of
+  T8b/T9 next edits that file changes it to `[RE 0048e740 48ed75..48ed95]`.
+- **Leader clamp (WATCH S15-Q9).** T8c/T9b put the `0044aed0` [1,99] leader-slot
+  clamp in the one accessor, not at call sites.
+- **Comments** carry no process tags ("drafting decision", "ruling C5", task
+  numbers) and no history narration; cite the original address.
+- **Review shape.** T8 is implemented by one author as three commits (T8a, T8b,
+  T8c), each with its own gates and grind comparison recorded under
+  `re/export/stage15-evidence/t8/{a,b,c}/`; one spec review and one quality
+  review cover the whole of T8.
