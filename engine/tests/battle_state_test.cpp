@@ -531,3 +531,38 @@ TEST_CASE("corpus: every leader's starting health is its .LDR field 10 (HARDEE1,
         CHECK(not99 == 1);  // HARDEE1 one leader at 80, WASH2 one at 59
     }
 }
+
+TEST_CASE("org leader joins take the LAST leader row with a duplicated id [RE 00408b70 408d3e/408d60/408d93]",
+          "[stage15][leader-data]") {
+    LeaderRecord first;
+    first.id = 5000;
+    LeaderRecord second = first;  // the same .LDR id on a later row
+    OrgRecord o;
+    o.id = 120;
+    o.leaderId = 5000;
+    o.u18 = 5000;
+    o.leaderPool = {5000, 99999, 99999, 99999};
+    ScenarioSet set;
+    set.roster = resolveRoster({}, {first, second}, {o}, cwg2::rules_test::idOnlyTable(),
+                               cwg2::rules_test::idOnlyTable());
+    const BattleState st = buildBattleState(set);
+    REQUIRE(st.orgs.size() == 1);
+    CHECK(st.orgs[0].commanderIdx == 1);
+    CHECK(st.orgs[0].u18LeaderIdx == 1);
+    CHECK(st.orgs[0].poolIdx == std::array<int, 4>{1, -1, -1, -1});
+}
+
+TEST_CASE("corpus: CHAMP1 org 98's pool resolves the duplicated .LDR id 21012 to its last row [RE 00408b70 408d93]",
+          "[stage15][leader-data][corpus]") {
+    const std::filesystem::path root = cwg2::test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present");
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "CHAMP1.NSC");
+    REQUIRE(set.roster.leaders.size() > 1039);
+    CHECK(set.roster.leaders[340].id == 21012);   // J.W. Estes
+    CHECK(set.roster.leaders[1039].id == 21012);  // W.H. Scales
+    const BattleState st = buildBattleState(set);
+    REQUIRE(st.orgs.size() > 98);
+    CHECK(st.orgs[98].id == 20110);
+    CHECK(st.orgs[98].poolIdx == std::array<int, 4>{726, 1039, -1, -1});
+}
