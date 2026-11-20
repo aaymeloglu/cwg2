@@ -482,6 +482,7 @@ TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restor
     sg.state.orgs = authored.orgs;  // the old port never mutated orgs
     sg.state.leaders[0].outOfAction = authored.leaders[0].outOfAction;  // nor +0x90
     sg.state.leaders[1].outOfAction = authored.leaders[1].outOfAction;
+    sg.state.leaders[1].side = 1 - authored.leaders[1].side;  // the old derived side, not .LDR f3
     std::string err;
     const auto parsed = parseSaveText(withoutStage15LeaderKeys(writeSaveText(sg)), &err);
     INFO(err);
@@ -493,5 +494,6 @@ TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restor
     CHECK(restored.model.state.units[0].orgIdx == sg.state.units[0].orgIdx);
     CHECK(restored.model.state.leaders[0].rankIdx == 0);
     CHECK(restored.model.state.leaders[1].outOfAction);
+    CHECK(restored.model.state.leaders[1].side == authored.leaders[1].side);
     CHECK(restored.model.state.leaders[0].health == 42);  // saved live values are kept
 }
