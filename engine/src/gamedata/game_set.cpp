@@ -62,18 +62,15 @@ std::unordered_map<int, int> buildSpreadIdIndex(const SpreadTable& t) {
     return out;
 }
 
-template <typename Record>
-std::unordered_map<int, int> buildRecordIdIndex(const std::vector<Record>& records) {
-    std::unordered_map<int, int> out;
-    for (size_t i = 0; i < records.size(); ++i) out.emplace(records[i].id, static_cast<int>(i));
-    return out;
-}
+enum class DuplicateId { kFirstWins, kLastWins };
 
-// 00408b70 has no break in its leader loops (units 408c92..408caf, orgs 408d3e/408d60/
-// 408d93, back-edge 408dc5): a duplicated .LDR id resolves to its LAST row.
-std::unordered_map<int, int> buildLastLeaderIdIndex(const std::vector<LeaderRecord>& leaders) {
+template <typename Record>
+std::unordered_map<int, int> buildRecordIdIndex(const std::vector<Record>& records, DuplicateId duplicates) {
     std::unordered_map<int, int> out;
-    for (size_t i = 0; i < leaders.size(); ++i) out[leaders[i].id] = static_cast<int>(i);
+    for (size_t i = 0; i < records.size(); ++i) {
+        if (duplicates == DuplicateId::kLastWins) out[records[i].id] = static_cast<int>(i);
+        else out.emplace(records[i].id, static_cast<int>(i));
+    }
     return out;
 }
 
@@ -106,8 +103,10 @@ Roster resolveRoster(std::vector<UnitRecord> units, std::vector<LeaderRecord> le
         for (const auto& [typeId, row] : r.unitTypeIdToIndex_)
             r.unitTypeIdToBranchId_.emplace(typeId, cellIntAt(unitTypes, row, branchCol, -1));
     r.weaponIdToIndex_ = buildSpreadIdIndex(weapons);
-    r.leaderIdToIndex_ = buildLastLeaderIdIndex(r.leaders);
-    r.orgIdToIndex_ = buildRecordIdIndex(r.orgs);
+    // 00408b70 has no break in its leader loops (units 408c92..408caf, orgs 408d3e/408d60/
+    // 408d93, back-edge 408dc5): a duplicated .LDR id resolves to its LAST row.
+    r.leaderIdToIndex_ = buildRecordIdIndex(r.leaders, DuplicateId::kLastWins);
+    r.orgIdToIndex_ = buildRecordIdIndex(r.orgs, DuplicateId::kFirstWins);
     return r;
 }
 
