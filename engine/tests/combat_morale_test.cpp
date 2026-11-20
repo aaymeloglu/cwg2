@@ -1746,10 +1746,10 @@ TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // u6=40, deliberately far from LeaderState::health's own default (100)
+    // u6=40, deliberately far from LeaderState::health's own default (99, .LDR f10)
     // -- if leaderInfluenceValue regressed to reading .health instead of u6,
     // this test's own independent re-derivation (using u6=40) would NOT
-    // match the production result (which would then use 100).
+    // match the production result (which would then use 99).
     LeaderRecord commander;
     commander.id = 5000;
     commander.u6 = 40;
@@ -1782,12 +1782,12 @@ TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 
     const int expected = expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
                                                  /*leaderBlend=*/40.0);
     CHECK(stat9 == expected);
-    // Mutation guard: if leaderBlend read `.health` (default 100) instead of
-    // u6=40, the helper's own result would land 9 weighted-average points
-    // higher (0.15*(100-40)=9, pre-clamp) -- a DIFFERENT final stat9 than
+    // Mutation guard: if leaderBlend read `.health` (99, .LDR f10) instead of
+    // u6=40, the helper's own result would land 8.85 weighted-average points
+    // higher (0.15*(99-40)=8.85, pre-clamp) -- a DIFFERENT final stat9 than
     // `expected`, not just a different intermediate.
     const int expectedWithHealthMutant =
-        expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*leaderBlend=*/100.0);
+        expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*leaderBlend=*/99.0);
     CHECK(expected != expectedWithHealthMutant);
 }
 

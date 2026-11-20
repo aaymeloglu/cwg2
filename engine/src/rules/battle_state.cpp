@@ -220,6 +220,8 @@ BattleState buildBattleState(const ScenarioSet& set) {
     for (size_t i = 0; i < set.roster.leaders.size(); ++i) {
         const LeaderRecord& l = set.roster.leaders[i];
         LeaderState& s = st.leaders[i];
+        s.health = l.health;
+        s.side = l.side;
         s.u6 = l.u6;
         s.u7 = l.u7;
         s.u8 = l.u8;
@@ -251,22 +253,14 @@ BattleState buildBattleState(const ScenarioSet& set) {
         st.addUnit(unit);
     }
 
-    // Stamp each LeaderState's side (LeaderRecord has no side column) and its
-    // assigned flag from the units that reference it -- the leader-replacement
-    // Tier A/B candidate tests need both honest (combat.cpp). A leader named as
-    // a unit's leaderIdx is ASSIGNED (it commands, on-board or pending); a
-    // leader that only appears in an org leader POOL is a same-side reserve,
-    // left UNASSIGNED so it's an eligible replacement. Both on-board and pending
-    // units contribute their side to every leader they touch.
+    // Mark the leaders a unit names (on-board or pending) as ASSIGNED, the flag
+    // the leader-replacement candidate tests in combat.cpp read; a leader that
+    // only appears in an org pool stays unassigned, an eligible replacement.
+    // Side comes from .LDR f3 above.
     auto stampLeaders = [&](const std::vector<BattleUnit>& us) {
-        for (const BattleUnit& bu : us) {
-            if (bu.leaderIdx >= 0 && size_t(bu.leaderIdx) < st.leaders.size()) {
+        for (const BattleUnit& bu : us)
+            if (bu.leaderIdx >= 0 && size_t(bu.leaderIdx) < st.leaders.size())
                 st.leaders[size_t(bu.leaderIdx)].assigned = true;
-                st.leaders[size_t(bu.leaderIdx)].side = bu.side;
-            }
-            for (int p : bu.leaderPoolIdx)
-                if (p >= 0 && size_t(p) < st.leaders.size()) st.leaders[size_t(p)].side = bu.side;
-        }
     };
     stampLeaders(st.units);
     stampLeaders(st.pendingReinforcements);

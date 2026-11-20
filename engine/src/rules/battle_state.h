@@ -115,10 +115,12 @@ int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 
 // One entry per leader, in .LDR order; a mint (00462f90) appends. Offsets are in
 // g_LeaderTable records (stride 0xa0; combat.md "Stage 15 T1 pins" Q9/Q10).
+// buildBattleState copies every static .LDR column below; health and outOfAction
+// then change in play.
 struct LeaderState {
-    int health = 100;          // +0x78; the initial 100 is a port assumption
+    int health = 99;           // +0x78, live health = .LDR f10 (Q10); 99 matches the corpus and the mint
     bool assigned = false;
-    int side = 0;              // derived from commanding units/org pools
+    int side = 0;              // +0x54, .LDR f3
     int u6 = 0;                // .LDR influence cluster -> +0x68
     int u7 = 0;                // -> +0x6c: damage probability/rest cap
     int u8 = 0;                // -> +0x70: break-point input

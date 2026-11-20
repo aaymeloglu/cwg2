@@ -488,3 +488,46 @@ TEST_CASE("corpus: BULL1's org 0 and its commander snapshot [RE 00408b70]", "[st
     CHECK(st.leaders[2].rankIdx == 7);
     CHECK_FALSE(st.leaders[2].outOfAction);
 }
+
+TEST_CASE("leader health and side come from .LDR fields 10 and 3 [RE 00407040 +0x78/+0x54]",
+          "[stage15][leader-data]") {
+    LeaderRecord commander;
+    commander.id = 5000;
+    commander.health = 59;  // a scenario-authored wound
+    commander.side = 0;
+    LeaderRecord unionReserve;
+    unionReserve.id = 5001;
+    unionReserve.health = 99;
+    unionReserve.side = 1;  // named by nothing: the old derivation left it at 0
+    UnitRecord u = cwg2::rules_test::makeUnit(1, 0, 101, 0, 9001);
+    u.leaderId = 5000;
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {commander, unionReserve}, {}, cwg2::rules_test::idOnlyTable(),
+                               cwg2::rules_test::idOnlyTable());
+    const BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 2);
+    CHECK(st.leaders[0].health == 59);
+    CHECK(st.leaders[1].health == 99);
+    CHECK(st.leaders[0].side == 0);
+    CHECK(st.leaders[1].side == 1);
+}
+
+TEST_CASE("corpus: every leader's starting health is its .LDR field 10 (HARDEE1, WASH2) [RE combat.md Q10]",
+          "[stage15][leader-data][corpus]") {
+    const std::filesystem::path root = cwg2::test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present");
+    const GameDataPaths paths{root / "CWG2DATA"};
+    for (const char* stem : {"HARDEE1", "WASH2"}) {
+        INFO(stem);
+        const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / (std::string(stem) + ".NSC"));
+        const BattleState st = buildBattleState(set);
+        REQUIRE(st.leaders.size() == set.roster.leaders.size());
+        int not99 = 0;
+        for (size_t i = 0; i < st.leaders.size(); ++i) {
+            CHECK(st.leaders[i].health == std::stoi(set.roster.leaders[i].raw.at(10)));
+            CHECK(st.leaders[i].side == std::stoi(set.roster.leaders[i].raw.at(3)));
+            not99 += st.leaders[i].health != 99 ? 1 : 0;
+        }
+        CHECK(not99 == 1);  // HARDEE1 one leader at 80, WASH2 one at 59
+    }
+}
