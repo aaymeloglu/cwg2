@@ -1784,7 +1784,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (state.units[size_t(defenderIdx)].men > 0) {
             const MoraleOutcomeResult morale = resolveMoraleOutcome(
                 state, defenderIdx, attackerIdx, attackerHexAtStart, unitTypes, weapons, terrFx, transFx, tileInfo,
-                map, RetreatRollInputs{difficulty, timeOfDayBonus, rng}, result.dispatch == CombatDispatch::kRearAttack);
+                map, RetreatRollInputs{difficulty, timeOfDayBonus, rng},
+                result.dispatch == CombatDispatch::kRearAttack);
             result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
             result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
             thisOutcomeKind = morale.kind;

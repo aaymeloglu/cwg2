@@ -948,8 +948,8 @@ TEST_CASE("corpus: a BULL1 save written by the pre-Stage-15 port (main @ 51635ef
     const fs::path root = corpusDataRoot();
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
-    // Written by main's own save writer: plain BULL1 with leader 2 wounded to 40 on the old
-    // 100 scale (generator: re/export/stage15-evidence/audit-spec/save-compat/mksave.cpp).
+    // Written by main @ 51635ef's own save writer from a fresh BULL1 state in which leader 2's
+    // health was set to 40 (the old 100 scale) and nothing else was changed.
     const fs::path file =
         fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "bull1-v1-main-51635ef.sav";
     std::string err;
@@ -974,9 +974,9 @@ TEST_CASE("corpus: a BULL1 save holding a pre-Stage-15 leader replacement loads 
     const fs::path root = corpusDataRoot();
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
-    // Written by main @ 51635ef: leader 2 wounded to 40 and replaced by main's own chain,
-    // which put leader 1 on state unit 14 (generator:
-    // re/export/stage15-evidence/audit-spec/reaudit1/save-compat/mksave3.cpp).
+    // Written by main @ 51635ef's own save writer from a fresh BULL1 state in which leader 2's
+    // health was set to 40 and main's own selectAndReplaceLeader then replaced him, putting
+    // leader 1 on state unit 14.
     const fs::path file =
         fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "bull1-v1-main-51635ef-replaced.sav";
     std::string err;
