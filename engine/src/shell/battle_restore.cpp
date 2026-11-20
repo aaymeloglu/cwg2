@@ -10,16 +10,23 @@
 namespace cwg2 {
 namespace {
 
-// The org and leader facts buildBattleState derives from the scenario; a save must
-// carry the same values (the mutable commander, pool, health and +0x90 may differ).
-bool sameOrgFacts(const OrgState& a, const OrgState& b) {
-    return a.id == b.id && a.side == b.side && a.level == b.level && a.ancestorIds == b.ancestorIds &&
-           a.branchId == b.branchId && a.hasUnit == b.hasUnit && a.u18LeaderIdx == b.u18LeaderIdx &&
-           a.bandMaxRankIdx == b.bandMaxRankIdx && a.bandMinRankIdx == b.bandMinRankIdx &&
-           a.mintRankId == b.mintRankId;
+// The scenario's row with the fields play may change copied from the save. Every other
+// field is a load-time fact buildBattleState derives, so a valid save equals this row.
+// Org: 00463600 writes the commander (463630), 004637e0 clears pool slots.
+OrgState withSavedMutables(OrgState authored, const OrgState& saved) {
+    authored.commanderIdx = saved.commanderIdx;
+    authored.poolIdx = saved.poolIdx;
+    return authored;
 }
-bool sameLeaderFacts(const LeaderState& a, const LeaderState& b) {
-    return a.side == b.side && a.branchId == b.branchId && a.rankId == b.rankId && a.rankIdx == b.rankIdx;
+// Leader: health (00462b80), +0x90 (00462cf0), the assigned flag and the influence cluster.
+LeaderState withSavedMutables(LeaderState authored, const LeaderState& saved) {
+    authored.health = saved.health;
+    authored.assigned = saved.assigned;
+    authored.outOfAction = saved.outOfAction;
+    authored.u6 = saved.u6;
+    authored.u7 = saved.u7;
+    authored.u8 = saved.u8;
+    return authored;
 }
 
 // Unit roster index -> the org buildBattleState resolved for it.
@@ -31,8 +38,12 @@ std::vector<int> authoredOrgByRoster(const BattleState& authored, size_t rosterU
     return out;
 }
 
-// A version-1 save without [org N] sections has no org table (docs/formats/sav.md):
-// take the scenario's, which no earlier writer changed.
+// A version-1 save without [org N] sections predates the org table (docs/formats/sav.md).
+// Seeding overwrites the org table, every unit's orgIdx and every authored leader's
+// side, branchId, rankId, rankIdx and outOfAction with the scenario's values, which no
+// earlier writer changed; it keeps each leader's health, assigned flag and u6/u7/u8.
+// The trigger infers an old file from an empty org table, so an old save of a scenario
+// with no .ORG rows is not seeded (and needs nothing seeded).
 void seedMissingLeaderChain(BattleState& state, const BattleState& authored, const std::vector<int>& orgOf) {
     state.orgs = authored.orgs;
     for (auto* units : {&state.units, &state.pendingReinforcements})
@@ -94,14 +105,17 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     const BattleState authored = buildBattleState(scenario);
     const std::vector<int> orgOf = authoredOrgByRoster(authored, scenario.roster.units.size());
     if (state.orgs.empty() && !authored.orgs.empty()) {
-        require(state.leaders.size() == authored.leaders.size(), "save leader table does not match the scenario");
+        require(state.leaders.size() == authored.leaders.size(),
+                "save without an org table cannot hold minted leaders");
         seedMissingLeaderChain(state, authored, orgOf);
     }
     require(state.orgs.size() == authored.orgs.size(), "save org table does not match the scenario");
     for (size_t i = 0; i < state.orgs.size(); ++i)
-        require(sameOrgFacts(state.orgs[i], authored.orgs[i]), "save org does not match the scenario");
+        require(state.orgs[i] == withSavedMutables(authored.orgs[i], state.orgs[i]),
+                "save org does not match the scenario");
     for (size_t i = 0; i < authored.leaders.size(); ++i)
-        require(sameLeaderFacts(state.leaders[i], authored.leaders[i]), "save leader does not match the scenario");
+        require(state.leaders[i] == withSavedMutables(authored.leaders[i], state.leaders[i]),
+                "save leader does not match the scenario");
     for (const auto* units : {&state.units, &state.pendingReinforcements})
         for (const auto& unit : *units)
             require(unit.orgIdx == orgOf[size_t(unit.rosterIndex)], "save unit org does not match the scenario");
@@ -135,7 +149,7 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     require(rng.deserializeState(save.rngState) && aiRng.deserializeState(save.aiRngState),
             "save has missing or invalid random-generator state");
 
-    BattleModel model(std::move(scenario), state);
+    BattleModel model(std::move(scenario), std::move(state));
     model.playerSide = save.playerSide;
     model.night = save.night;
     model.selectedUnit = save.selectedUnit;

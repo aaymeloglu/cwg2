@@ -264,6 +264,10 @@ TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
         {"orgs=2", "orgs=-1"},
         {"commanderidx=1", "commanderidx=9999"},
         {"orgidx=0", "orgidx=9999"},
+        {"orgidx=0", "orgidx=2"},                          // one past the org table
+        {"commanderidx=1", "commanderidx=2"},              // one past the leader table
+        {"u18leaderidx=0", "u18leaderidx=2"},
+        {"poolidx=0,-1,-1,-1", "poolidx=2,-1,-1,-1"},
     };
     for (const auto& [from, to] : corruptions) {
         INFO(to);
@@ -295,6 +299,7 @@ TEST_CASE("shared restore validates references and complete RNG before publishin
         [](auto& s) { s.aiRngState = "garbage"; },
         [](auto& s) { s.rngState += " trailing junk"; },
         [](auto& s) { s.state.orgs[0].side = 1; },          // an authored org fact changed
+        [](auto& s) { s.state.orgs[0].hasUnit = false; },   // another authored org fact
         [](auto& s) { s.state.orgs.pop_back(); },            // org table does not match the scenario
         [](auto& s) { s.state.units[0].orgIdx = 1; },        // unit moved to another org
         [](auto& s) { s.state.leaders[0].rankId = 1009; },   // an authored leader fact changed
@@ -458,7 +463,14 @@ TEST_CASE("org table, unit org and leader chain fields round-trip [INV]", "[stag
     CHECK(parsed->state.orgs == sg.state.orgs);
     CHECK(parsed->state.leaders[0].rankId == 1008);
     CHECK(parsed->state.leaders[1].rankIdx == 1);
-    REQUIRE_NOTHROW(restoreBattle(*parsed, makeFixtureScenarioSet()));
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    CHECK(restored.model.state.orgs == sg.state.orgs);
+    CHECK(restored.model.state.units[0].orgIdx == sg.state.units[0].orgIdx);
+    for (size_t i = 0; i < sg.state.leaders.size(); ++i) {
+        INFO("leader " << i);
+        CHECK(restored.model.state.leaders[i].outOfAction == sg.state.leaders[i].outOfAction);
+        CHECK(restored.model.state.leaders[i].health == sg.state.leaders[i].health);
+    }
 }
 
 TEST_CASE("a save holding a minted leader restores [RE 00462f90 appends to g_LeaderTable]", "[stage15][save]") {

@@ -379,7 +379,7 @@ TEST_CASE("buildBattleState snapshots the org table the leader chain reads [RE 0
     brigade.divisionOrgId = 110;
     brigade.brigadeOrgId = 120;
     brigade.leaderId = 5000;
-    brigade.u18 = 5000;
+    brigade.u18 = 5001;  // .ORG f18 differs from f5 here
     brigade.leaderPool = {99999, 5001, 99999, 99999};
     OrgRecord orphan = brigade;  // no unit names it
     orphan.id = 130;
@@ -408,7 +408,7 @@ TEST_CASE("buildBattleState snapshots the org table the leader chain reads [RE 0
     CHECK(o.branchId == 1001);
     CHECK(o.hasUnit);                       // the unit's .UDT f1 names it (408c05)
     CHECK_FALSE(st.orgs[1].hasUnit);
-    CHECK(o.u18LeaderIdx == 0);
+    CHECK(o.u18LeaderIdx == 1);
     CHECK(o.commanderIdx == 0);
     CHECK(o.poolIdx == std::array<int, 4>{-1, 1, -1, -1});  // 99999 slots stay empty
     // Brigade level 2: Confederate slot 2 -> RANK idx 6..8, Union slot 6 -> 7..9.
