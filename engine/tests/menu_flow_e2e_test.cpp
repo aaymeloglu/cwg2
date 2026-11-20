@@ -38,7 +38,6 @@
 #include <string>
 
 #include "battle/hex_geometry.h"
-#include "battle_screen_test_util.h"  // kBranchText, kRankText
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
@@ -53,6 +52,7 @@
 #include "shell/screens/main_menu_screen.h"
 #include "shell/screens/scenario_select_screen.h"
 #include "shell_test_util.h"
+#include "spread_fixture_text.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;

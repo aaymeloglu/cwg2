@@ -89,22 +89,22 @@ std::vector<OrgState> makeOrgStates(const ScenarioSet& set) {
         s.side = o.side;
         s.level = o.orgLevel;
         s.ancestorIds = {o.corpsOrgId, o.divisionOrgId, o.brigadeOrgId};
-        s.branchId = roster.branchIdOfUnitType(o.parentOrgId);  // f3 is the unit-type id (org.md)
+        s.branchId = roster.branchIdOfUnitType(o.parentOrgId);  // f3 read as a unit-type id; a parent-org id resolves to -1
         s.hasUnit = hasUnit[i];
         s.u18LeaderIdx = leaderRow(o.u18);
         s.commanderIdx = leaderRow(o.leaderId);
         for (size_t k = 0; k < s.poolIdx.size() && k < o.leaderPool.size(); ++k)
             s.poolIdx[k] = leaderRow(o.leaderPool[k]);
         const int row = set.branches.indexOfId(s.branchId);
-        const bool echelon = s.level >= 0 && s.level <= 3 && (s.side == 0 || s.side == 1);
+        const bool echelon = s.level >= 0 && s.level < kOrgLevels && (s.side == 0 || s.side == 1);
         if (row >= 0 && echelon) {
             const BranchRow& b = set.branches.rows[size_t(row)];
             for (int side = 0; side < 2; ++side) {
-                const size_t slot = size_t(branchEchelonSlot(side, s.level));
+                const size_t slot = branchEchelonSlot(side, s.level);
                 s.bandMaxRankIdx[size_t(side)] = set.ranks.indexOfId(b.maxRankId[slot]);
                 s.bandMinRankIdx[size_t(side)] = set.ranks.indexOfId(b.minRankId[slot]);
             }
-            s.mintRankId = b.minRankId[size_t(branchEchelonSlot(s.side, s.level))];
+            s.mintRankId = b.minRankId[branchEchelonSlot(s.side, s.level)];
         }
         out.push_back(s);
     }
@@ -269,7 +269,6 @@ BattleState buildBattleState(const ScenarioSet& set) {
     // Mark the leaders a unit names (on-board or pending) as ASSIGNED, the flag
     // the leader-replacement candidate tests in combat.cpp read; a leader that
     // only appears in an org pool stays unassigned, an eligible replacement.
-    // Side comes from .LDR f3 above.
     auto stampLeaders = [&](const std::vector<BattleUnit>& us) {
         for (const BattleUnit& bu : us)
             if (bu.leaderIdx >= 0 && size_t(bu.leaderIdx) < st.leaders.size())

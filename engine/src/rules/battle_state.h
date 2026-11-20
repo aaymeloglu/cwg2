@@ -125,7 +125,7 @@ struct LeaderState {
     int u7 = 0;                // -> +0x6c: damage probability/rest cap
     int u8 = 0;                // -> +0x70: break-point input
     int branchId = 0;          // +0x58, .LDR f4
-    int rankId = 99999;        // +0x60, .LDR f5; 99999 never wins a rank compare
+    int rankId = kNoneId;      // +0x60, .LDR f5; 99999 never wins a rank compare
     int rankIdx = -1;          // +0x64, RANK.TXT row (00408b70 408eb2..408ec7); -1 unresolved
     bool outOfAction = false;  // +0x90, .LDR f14; set by 00462cf0
     bool operator==(const LeaderState&) const = default;
@@ -140,7 +140,7 @@ struct OrgState {
     int id = 0;                                           // +0x00, .ORG f0
     int side = 0;                                         // +0x84, .ORG f12
     int level = 0;                                        // +0xd4, .ORG f20: 0 corps .. 3 regiment
-    std::array<int, 3> ancestorIds{99999, 99999, 99999};  // +0x90/+0x98/+0xa0, .ORG f15-17
+    std::array<int, 3> ancestorIds{kNoneId, kNoneId, kNoneId};  // +0x90/+0x98/+0xa0, .ORG f15-17
     int branchId = -1;                                    // UNITTYPE +0x44 of .ORG f3 (+0x58)
     bool hasUnit = false;                                 // 0 <= +0xd0 < g_NumUnits (408c05/408c1b)
     int u18LeaderIdx = -1;                                // +0xac, .ORG f18 resolved (408d68)
@@ -149,7 +149,7 @@ struct OrgState {
     // band at the candidate's side (both require equal levels); tier 5 its own side.
     std::array<int, 2> bandMaxRankIdx{-1, -1};
     std::array<int, 2> bandMinRankIdx{-1, -1};
-    int mintRankId = 99999;                               // BRANCH +0x14c[side*4 + level] (00462ff3)
+    int mintRankId = kNoneId;                             // BRANCH +0x14c[side*4 + level] (00462ff3)
     int commanderIdx = -1;                                // +0x64/+0x68, mutable
     std::array<int, 4> poolIdx{-1, -1, -1, -1};           // +0xb0/+0xc0, mutable
     bool operator==(const OrgState&) const = default;

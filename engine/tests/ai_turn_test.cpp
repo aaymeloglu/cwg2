@@ -10,7 +10,6 @@
 #include <string>
 
 #include "combat_invariants.h"
-#include "battle_screen_test_util.h"  // kBranchText, kRankText
 #include "combat_test_util.h"  // hexRef
 #include "corpus_util.h"
 #include "gamedata/aiprefs.h"
@@ -20,6 +19,7 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "spread_fixture_text.h"
 #include "gamedata/turn_schedule.h"
 #include "rules/ai_planner.h"
 #include "rules/combat.h"

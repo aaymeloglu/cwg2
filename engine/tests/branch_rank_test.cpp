@@ -11,6 +11,7 @@
 #include "gamedata/branch_rank.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/spread.h"
+#include "spread_fixture_text.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -32,14 +33,6 @@ std::string syntheticBranchRow(int id) {
     for (int col = 6; col < 30; ++col) row += "\t" + std::to_string(2000 + col);
     return row + "\r\n";
 }
-
-const std::string kBranchHeader =
-    "Branch ID\tName\tsuffix 1\tsuffix 2\tsuffix 3\tsuffix 4\tUnion Corps max rank\tConf Corps max rank\t"
-    "Union Corps target rank\tConf Corps target rank\tUnion Corps min rank\tConf Corps min rank\t"
-    "Union Div max rank\tConf Div max rank\tUnion Div target rank\tConf Div target rank\tUnion Div min rank\t"
-    "Conf Div min rank\tUnion Brig max rank\tConf Brig max rank\tUnion Brig target rank\tConf Brig target rank\t"
-    "Union Brig min rank\tConf Brig min rank\tUnion Reg max rank\tConf Reg max rank\tUnion Reg target rank\t"
-    "Conf Reg target rank\tUnion Reg min rank\tConf Reg min rank\r\n";
 
 fs::path spreadFile(const char* name) {
     const fs::path root = corpusDataRoot();
@@ -66,7 +59,7 @@ TEST_CASE("RankTable::indexOfId returns the first match [RE 00408b70 408eb5..408
 
 TEST_CASE("parseBranchTable maps Union/Confederate columns to side*4+level slots [RE 004078a4]",
           "[stage15][branch-rank]") {
-    const BranchTable t = branchFrom(kBranchHeader + syntheticBranchRow(1001));
+    const BranchTable t = branchFrom(cwg2::test::kBranchHeaderText + syntheticBranchRow(1001));
     REQUIRE(t.rows.size() == 1);
     const BranchRow& b = t.rows[0];
     CHECK(b.id == 1001);
@@ -75,14 +68,14 @@ TEST_CASE("parseBranchTable maps Union/Confederate columns to side*4+level slots
     CHECK(b.maxRankId == std::array<int, 8>{2007, 2013, 2019, 2025, 2006, 2012, 2018, 2024});
     CHECK(b.minRankId == std::array<int, 8>{2011, 2017, 2023, 2029, 2010, 2016, 2022, 2028});
     CHECK(b.raw.size() == 30);
-    CHECK(branchEchelonSlot(1, 2) == 6);
+    CHECK(branchEchelonSlot(1, 2) == 6u);
     CHECK(t.indexOfId(1001) == 0);
     CHECK(t.indexOfId(1004) == -1);
 }
 
 TEST_CASE("parseBranchTable rejects a data row without exactly 30 cells", "[stage15][branch-rank]") {
     const std::string shortRow = "1001\tInfantry\tCorps\r\n";
-    CHECK_THROWS(branchFrom(kBranchHeader + shortRow));
+    CHECK_THROWS(branchFrom(cwg2::test::kBranchHeaderText + shortRow));
 }
 
 TEST_CASE("corpus: every shipped RANK.TXT/BRANCH.TXT parses; one copy of each", "[stage15][branch-rank][corpus]") {

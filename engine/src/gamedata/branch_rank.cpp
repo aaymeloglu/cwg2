@@ -53,12 +53,12 @@ BranchTable parseBranchTable(const uint8_t* data, size_t size, const std::string
         row.id = *id;
         // Per level L the six cells 6+6L..11+6L are Union max, Conf max, Union
         // target, Conf target, Union min, Conf min (jump table 004078a4).
-        for (int level = 0; level < 4; ++level) {
+        for (int level = 0; level < kOrgLevels; ++level) {
             const size_t base = 6 + 6 * size_t(level);
-            row.maxRankId[size_t(branchEchelonSlot(1, level))] = parseIntLenient(cells[base]);
-            row.maxRankId[size_t(branchEchelonSlot(0, level))] = parseIntLenient(cells[base + 1]);
-            row.minRankId[size_t(branchEchelonSlot(1, level))] = parseIntLenient(cells[base + 4]);
-            row.minRankId[size_t(branchEchelonSlot(0, level))] = parseIntLenient(cells[base + 5]);
+            row.maxRankId[branchEchelonSlot(1, level)] = parseIntLenient(cells[base]);
+            row.maxRankId[branchEchelonSlot(0, level)] = parseIntLenient(cells[base + 1]);
+            row.minRankId[branchEchelonSlot(1, level)] = parseIntLenient(cells[base + 4]);
+            row.minRankId[branchEchelonSlot(0, level)] = parseIntLenient(cells[base + 5]);
         }
         row.raw = cells;
         out.rows.push_back(std::move(row));

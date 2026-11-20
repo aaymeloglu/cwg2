@@ -9,13 +9,13 @@
 
 #include "battle/battle_model.h"
 #include "corpus_util.h"
-#include "gamedata/branch_rank.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
+#include "spread_fixture_text.h"
 
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
@@ -343,20 +343,6 @@ SpreadTable unitTypesWithBranch() {
     return t;
 }
 
-// The shipped Infantry BRANCH row's rank slots (branch-rank.md).
-BranchTable infantryBranch() {
-    BranchRow b;
-    b.id = 1001;
-    b.maxRankId = {1005, 1006, 1007, 1008, 1005, 1007, 1008, 1009};
-    b.minRankId = {1007, 1008, 1009, 1013, 1008, 1009, 1010, 1013};
-    return BranchTable{{b}};
-}
-
-RankTable shippedRanks() {
-    RankTable r;
-    for (int id = 1001; id <= 1013; ++id) r.rows.push_back({id, {}});
-    return r;
-}
 
 }  // namespace
 
@@ -395,8 +381,8 @@ TEST_CASE("buildBattleState snapshots the org table the leader chain reads [RE 0
     ScenarioSet set;
     set.roster = resolveRoster({u}, {commander, reserve}, {brigade, orphan}, unitTypesWithBranch(),
                                cwg2::rules_test::idOnlyTable());
-    set.branches = infantryBranch();
-    set.ranks = shippedRanks();
+    set.branches = cwg2::test::infantryBranchTable();
+    set.ranks = cwg2::test::shippedRankTable();
     const BattleState st = buildBattleState(set);
 
     REQUIRE(st.orgs.size() == 2);
@@ -498,7 +484,7 @@ TEST_CASE("leader health and side come from .LDR fields 10 and 3 [RE 00407040 +0
     LeaderRecord unionReserve;
     unionReserve.id = 5001;
     unionReserve.health = 99;
-    unionReserve.side = 1;  // named by nothing: the old derivation left it at 0
+    unionReserve.side = 1;  // named by no unit or pool
     UnitRecord u = cwg2::rules_test::makeUnit(1, 0, 101, 0, 9001);
     u.leaderId = 5000;
     ScenarioSet set;

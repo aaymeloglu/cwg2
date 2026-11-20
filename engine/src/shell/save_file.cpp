@@ -345,7 +345,7 @@ void validateSaveState(const SaveGame& save) {
     for (const auto& leader : state.leaders) require(side(leader.side), "invalid leader side");
     auto leaderRef = [&](int idx) { return idx == -1 || (idx >= 0 && size_t(idx) < state.leaders.size()); };
     for (const auto& org : state.orgs) {
-        require(side(org.side) && org.level >= 0 && org.level <= 3, "invalid org side or level");
+        require(side(org.side) && org.level >= 0 && org.level < kOrgLevels, "invalid org side or level");
         require(leaderRef(org.commanderIdx) && leaderRef(org.u18LeaderIdx) &&
                     std::all_of(org.poolIdx.begin(), org.poolIdx.end(), leaderRef),
                 "org references an absent leader");

@@ -7,6 +7,9 @@
 
 namespace cwg2 {
 
+// The .UDT/.LDR/.ORG "none" id (docs/formats/udt.md, org.md).
+inline constexpr int kNoneId = 99999;
+
 // One .UDT row = one unit. 35 canonical tab fields. Pinned columns are named
 // per evidence (see docs/formats/udt.md, Stage 3 code-correct rename). The
 // full raw row is retained so semantics can be added without reparsing.
@@ -57,7 +60,7 @@ struct UnitRecord {
     // field 22: attachedOrgId, an .ORG id or 99999 (udt.md). 00408b70 sets that
     // org's +0xd0 "has a unit" index from it as well as from field 1 (408c1b), which
     // the leader chain's tiers 3/4 test.
-    int attachedOrgId = 99999;
+    int attachedOrgId = kNoneId;
     std::vector<std::string> raw;  // all 35 fields, verbatim
 };
 
@@ -169,7 +172,7 @@ struct OrgRecord {
     // field 18 -> +0xa8: a second leader slot (org.md). 00408b70 joins it against
     // leader ids exactly like field 5 and marks the leader referenced (408d60..408d80);
     // nothing in the leader chain writes it. 99999 = none.
-    int u18 = 99999;
+    int u18 = kNoneId;
     // field 20: echelon level, 0=Corps/1=Division/2=Brigade/3=Regiment
     // (org.md's orgLevel, raw @+0xd4, BRIGADE==2 proven by assert).
     int orgLevel = 0;

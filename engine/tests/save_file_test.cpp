@@ -8,11 +8,11 @@
 
 #include "battle/battle_model.h"
 #include "corpus_util.h"
-#include "gamedata/branch_rank.h"
 #include "gamedata/roster.h"
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
 #include "rules_test_util.h"
+#include "spread_fixture_text.h"
 #include "shell/save_file.h"
 #include "shell/battle_restore.h"
 #include "rules/combat.h"
@@ -80,12 +80,8 @@ ScenarioSet makeFixtureScenarioSet() {
     unitTypes.rows = {{"9100", "1001"}};
     set.roster = resolveRoster({confed, unionUnit, reinforcement, confed2}, {commander, reserve},
                                 {confedOrg, unionOrg}, unitTypes, idOnlyTable());
-    BranchRow infantry;
-    infantry.id = 1001;
-    infantry.maxRankId = {1005, 1006, 1007, 1008, 1005, 1007, 1008, 1009};
-    infantry.minRankId = {1007, 1008, 1009, 1013, 1008, 1009, 1010, 1013};
-    set.branches = BranchTable{{infantry}};
-    set.ranks = RankTable{{{1008, {}}, {1009, {}}}};
+    set.branches = cwg2::test::infantryBranchTable();
+    set.ranks = cwg2::test::shippedRankTable();
     return set;
 }
 
@@ -455,7 +451,7 @@ TEST_CASE("org table, unit org and leader chain fields round-trip [INV]", "[stag
     CHECK(text.find("commanderidx=1\n") != std::string::npos);
     CHECK(text.find("poolidx=-1,-1,-1,-1\n") != std::string::npos);
     CHECK(text.find("orgidx=0\n") != std::string::npos);
-    CHECK(text.find("rankidx=0\n") != std::string::npos);
+    CHECK(text.find("rankidx=7\n") != std::string::npos);
     std::string err;
     const auto parsed = parseSaveText(text, &err);
     INFO(err);
@@ -463,7 +459,7 @@ TEST_CASE("org table, unit org and leader chain fields round-trip [INV]", "[stag
     CHECK(*parsed == sg);
     CHECK(parsed->state.orgs == sg.state.orgs);
     CHECK(parsed->state.leaders[0].rankId == 1008);
-    CHECK(parsed->state.leaders[1].rankIdx == 1);
+    CHECK(parsed->state.leaders[1].rankIdx == 8);
     const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
     CHECK(restored.model.state.orgs == sg.state.orgs);
     CHECK(restored.model.state.units[0].orgIdx == sg.state.units[0].orgIdx);
@@ -507,7 +503,7 @@ TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restor
     const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
     CHECK(restored.model.state.orgs == sg.state.orgs);
     CHECK(restored.model.state.units[0].orgIdx == sg.state.units[0].orgIdx);
-    CHECK(restored.model.state.leaders[0].rankIdx == 0);
+    CHECK(restored.model.state.leaders[0].rankIdx == 7);
     CHECK(restored.model.state.leaders[1].outOfAction);
     CHECK(restored.model.state.leaders[1].side == authored.leaders[1].side);
     // Damage taken is kept against the .LDR f10 start: max(0, f10 - (100 - saved)).

@@ -32,8 +32,9 @@ struct RankTable {
 // The eight per-echelon slots of each BRANCH rank array: side*4 + level, side 0
 // Confederate, level 0 corps .. 3 regiment (the index 00462ff3 and 00463751/00463757
 // build; 004074d0 stores Confederate cells at +0xcc..+0xd8 and Union at +0xdc..+0xe8).
-inline constexpr size_t kBranchEchelonSlots = 8;
-constexpr int branchEchelonSlot(int side, int level) { return side * 4 + level; }
+inline constexpr int kOrgLevels = 4;  // .ORG f20: 0 corps .. 3 regiment
+inline constexpr size_t kBranchEchelonSlots = 2 * kOrgLevels;
+constexpr size_t branchEchelonSlot(int side, int level) { return size_t(side * kOrgLevels + level); }
 
 // BRANCH.TXT, loader_ReadBranchTable (004074d0): same atoi gate (0040755b/00407563);
 // col 0 -> +0x00 (0040758b), stride 0x18c (00407863). The jump table at 004078a4

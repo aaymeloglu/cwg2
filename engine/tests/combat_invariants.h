@@ -197,19 +197,22 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
 
     // ---- A2c supply ----
     for (const BattleUnit& u : after.units) CHECK(u.supply >= 0);         // [INV] a supply counter never goes negative
-    CHECK((result.supplyCost == 0 || result.supplyCost == 1));            // [RE 0048e740 48ed75..48ed95] flat per-attack ammo cost
+    // [RE 0048e740 48ed75..48ed95] flat per-attack ammo cost
+    CHECK((result.supplyCost == 0 || result.supplyCost == 1));
 
     // ---- A2d leader health band ----
     for (const LeaderState& l : after.leaders) {
         CHECK(l.health >= 0);    // [RE combat.cpp:516] health is floored at 0
-        CHECK(l.health <= 99);   // [RE combat.md Q10] .LDR f10 never exceeds 99 and the mint writes 99; health only drops
+        // [RE combat.md Q10] .LDR f10 never exceeds 99 and the mint writes 99; health only drops
+        CHECK(l.health <= 99);
     }
 
     // ---- A3 completeness (resolved path) ----
     CHECK(result.reason.empty());                          // [RE combat.cpp:765-767] ok == true => empty reason
     CHECK(result.defenderCasualties >= 0);                 // [INV]
     CHECK(result.attackerCasualties >= 0);                 // [INV]
-    CHECK(result.supplyCost == 1);                         // [RE 0048e740 48ed75..48ed95] a resolved attack always spends 1
+    // [RE 0048e740 48ed75..48ed95] a resolved attack always spends 1
+    CHECK(result.supplyCost == 1);
     CHECK(result.leadersReplaced <= result.leadersCasualty);  // [INV] a replacement can't outnumber the rolls that landed
     // [RE combat.cpp -- comboMoraleAndVp] a steady attack (neither side
     // routed, retreated, or was destroyed) contributes NOTHING to either
@@ -322,7 +325,8 @@ inline void assertStateInvariants(const BattleState& before, const BattleState& 
     CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]
     for (const LeaderState& l : after.leaders) {
         CHECK(l.health >= 0);    // [RE combat.cpp:516]
-        CHECK(l.health <= 99);   // [RE combat.md Q10] .LDR f10 never exceeds 99 and the mint writes 99; health only drops
+        // [RE combat.md Q10] .LDR f10 never exceeds 99 and the mint writes 99; health only drops
+        CHECK(l.health <= 99);
     }
 }
 

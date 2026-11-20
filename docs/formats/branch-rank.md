@@ -18,6 +18,7 @@ A line is data iff `atoi(line)` is in (0, 10000) (`0040741b test` / `0040741d jl
 `+0x04` (`0040747e`); later columns are tokenised and ignored. Row stride `0x2c`
 (`0040748f`). Tokens come from `strtok` on the delimiter at `004eb8f8`, so runs of tabs
 collapse; the shipped file has no empty cell, so a non-collapsing reader gives the same rows.
+The name keeps the line's trailing `\r` (display only; the port's reader strips it).
 
 **`loader_ReadBranchTable` `004074d0`** (raw `t1/laneC/raw_4074d0.txt`, jump table decoded in
 `plan-c/branch_jumptable.txt`). Same `atoi` gate (`0040755b`, `00407563`); column 0 →
@@ -33,7 +34,10 @@ max, Confederate max, Union target, Confederate target, Union min, Confederate m
 | 10+6L Union min | `+0x15c+4L` | 11+6L Conf min | `+0x14c+4L` |
 
 So each array is indexed `side*4 + level` with side 0 Confederate (`branchEchelonSlot`).
-Row stride `0x18c` (`00407863`).
+Row stride `0x18c` (`00407863`). The loader reads lines with `fgets` into a 499-byte buffer;
+the shipped header is 537 bytes, so it arrives in two chunks, and the second chunk (starting
+inside a header name) has `atoi` 0 and is skipped by the same gate. Data rows are shorter than
+the buffer.
 
 The port reads both files with `parseTable` (tab, CRLF), gates rows with the same
 `atoi`-in-(0, 10000) test (`legendGatedRowKey`), and requires exactly 2 (RANK) or 30

@@ -46,9 +46,9 @@ unit type has strength-tier art variants at all (0 = no tiers). Full column
 offset map (dword index × 4 relative to record start, `+0` = id): col2 `+0x2c`,
 col3 `+0x30`, col4 `+0x34`, col5 (`graphic id`) `+0x38`, col6
 (`weapon-capable flag`) `+0x3c`, col7 (`side`) `+0x40`, col8 (`branch`) `+0x44`,
-col9 `+0x4c`
-(`+0x48` is the resolved BRANCH row index written by `004a11e0`, `4a1210`), col10 `+0x50`, col11
-`+0x54`, col12 `+0x58`, col13 `+0x5c`, col14 `+0x60`.
+col9 `+0x4c` (`+0x48` is the resolved BRANCH row index written by `004a11e0`,
+`4a1210`), col10 `+0x50`, col11 `+0x54`, col12 `+0x58`, col13 `+0x5c`, col14
+`+0x60`.
 
 **Column 3, `+0x30`, is `MP`** (Stage 10 Task 10 pin, 2026-09-10) — the
 row's own header (`head -1 iso/CWG2DATA/SPREAD/UNITTYPE.TXT`: `ID

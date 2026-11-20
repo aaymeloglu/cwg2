@@ -1787,7 +1787,8 @@ TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 
     // higher (0.15*(99-40)=8.85, pre-clamp) -- a DIFFERENT final stat9 than
     // `expected`, not just a different intermediate.
     const int expectedWithHealthMutant =
-        expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*leaderBlend=*/99.0);
+        expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
+                                /*leaderBlend=*/double(st.leaders[0].health));
     CHECK(expected != expectedWithHealthMutant);
 }
 
