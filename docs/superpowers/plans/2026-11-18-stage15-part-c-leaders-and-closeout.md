@@ -3107,3 +3107,85 @@ T10 issue draft (`issue-leader-casualty-prompt.md`); the `spread.md` UNITTYPE
   T8c), each with its own gates and grind comparison recorded under
   `re/export/stage15-evidence/t8/{a,b,c}/`; one spec review and one quality
   review cover the whole of T8.
+
+## Coordinator rulings added after T8 (2026-11-20, binding on T9–T10)
+
+T8 is integrated at `22139e4` (**1441 tests**). Counts below are "previous tip + N".
+Grind reference from here on: `re/export/stage15-evidence/t8/c/grinds` (T8's
+only grind delta was 2VICKS5; `t6/grinds/c5` is no longer the reference).
+
+**Facts the T8 reviews established (bytes and corpus; evidence `t8-spec/`):**
+
+- **Duplicate `.LDR` ids exist.** Id 21012 appears twice in 18 shipped files.
+  `00408b70`'s org pass has no break (`408d3e`, `408d60`, `408d93`, back-edge
+  `408dc5`): the org's commander / f18 / pool index is the LAST leader row with
+  that id, and EVERY row with that id is marked referenced (`+0x80 = 1`) and
+  given `+0x88`/`+0x84`. `OrgState` indices are already last-match
+  (`makeOrgStates`, local `lastLeaderRow`). Decision 4's on-demand derivation
+  therefore compares leader **ids**, not indices: a leader is referenced if any
+  unit's leader, org commander, org f18 or pool slot carries his id; his org is
+  the last org in index order naming his id (PEACH4H leader 3047: orgs 113 and
+  397 → 397); a leader no org names has `+0x84` = `.LDR` f12 and `+0x88` = the
+  first org with that id. `004637e0` finds the org through the leader's `+0x88`.
+- **Fold S15-D10 in T9b:** move the last-match id→row map into one `Roster` /
+  state accessor used by both `makeOrgStates` and the referenced derivation; no
+  third map.
+- **The per-unit pool copy is first-match** (`battle_state.cpp:57`) and disagrees
+  with `OrgState::poolIdx` for a duplicated id until T9c removes it. T9b's chain
+  reads `OrgState::poolIdx` only.
+- **Writers to existing rows in the original:** `00462b80` leader health
+  (`+0x78`, floor 0 at `462c7c`); `00462cf0` leader `+0x90`/`+0x94`; `00463600`
+  org `+0x64` (`463630`), the new leader's `+0x84` (`463643`), the unit's `+0x6c`
+  (`46366f`), then `00408b70` again (`4636a1`); `004637e0` pool id ← 99999
+  (`46382b`; the stale resolved index is guarded by the id test at `4636dd`,
+  `463817`, so `poolIdx = -1` is equivalent). Nothing writes side, branch, rank,
+  org level, ancestors or f18 on an existing row. The restore check's mutable set
+  (`withSavedMutables`) is already a superset; T9 adds to it only if it adds a
+  stored field that play changes.
+- **Seeded old saves:** an org's `commanderIdx` may differ from its unit's
+  `leaderIdx` (old-port replacements). The chain must not assume they agree.
+- **Sides.** The old derivation had 234k of 412k leaders on the wrong side (all
+  Union marked Confederate; BULL1 74, not the 4 this plan assumed). **Every grind
+  prediction in T9 is made against the T8 head.** 2VICKS5's T8 delta (old Tier B
+  picking leaders 303/304, unit-less org commanders) is expected to move again at
+  T9b, since tier 5 cannot take a referenced leader. Attribute every T9b grind
+  delta leader by leader (casualty, tier, pick), as the T8 spec review did.
+
+**Rulings:**
+
+1. **T9a's first commit carries the T8 leftovers:** `battle_restore.cpp:48-49` and
+   `docs/formats/sav.md:68-69` reworded ("an old save of a scenario with no
+   `.ORG` rows is not seeded and is rejected if the scenario has leaders; no
+   shipped scenario lacks `.ORG` rows"); `battle_state.cpp:92` comment above the
+   statement (line > 120 cols); double blank line at
+   `battle_state_test.cpp:345-346`; include order at `ai_turn_test.cpp:22`; and a
+   restore corruption `s.state.leaders[1].side ^= 1` in "shared restore
+   validates…" (reviewer mutant "side treated as mutable" survives today).
+2. **T9a:** add an accessor (or rename) for `OrgRecord::parentOrgId`'s
+   unit-type reading (S15-D5). Move `unitClassOf` to `combat_basics.h` if that is
+   a verbatim move (ruling after T7).
+3. **T9b — leader-slot clamp (S15-Q9).** The `0044aed0` [1,99] clamp
+   (`44b197..44b209`) moves into the one accessor (`leaderInfluenceValue` or its
+   successor) and the two call-site clamps (`combat.cpp:1067`,
+   `combat_eligibility.cpp:96`) go. This changes only leaderless units (0 → 1 at
+   `combat.cpp:43`, `:1142`, `:1184`, `:1359`), which exist only in hand-built
+   fixtures (0 of 15,943 shipped units). Changed fixture expectations are listed
+   and explained one by one; if any shipped-data grind byte moves because of the
+   clamp, stop and report.
+4. **T9b — out of scope, do NOT port (T10 issue drafts):** the health rescale of
+   u6/u7/u8 (`0044b8b0`/`0044b8f0`, `stat * (100 + trunc((health − 99)/2)) /
+   100`), the attached-org commander override in `0044aed0` (`.UDT` f22), and the
+   neighbouring-echelon blend. Leave a port-bound comment at the accessor.
+5. **T9b tests** include a Union-side replacement (no test covers Union candidate
+   selection today) and a duplicated-id pool case.
+6. **T9c — save version (amends decision 3).** T9c removes saved fields, so it
+   bumps `kSaveFormatVersion` to 2. A version-1 file still loads: seeding runs iff
+   the file is version 1 **and** has no org table (the T8 intermediate format —
+   version 1 with org sections — is accepted unseeded, with the removed keys
+   ignored). This replaces the emptiness inference (S15-D6). The static `[org N]`
+   keys stay serialised this stage (S15-D7 is a WATCH row, not T9c work). Tighten
+   `withSavedMutables(LeaderState)` to drop u6/u7/u8 if no test relies on them
+   (S15-D11).
+7. **Review shape** as for T8: one author, commits T9a / T9b / T9c each with its
+   own gates and grind comparison under `re/export/stage15-evidence/t9/{a,b,c}/`;
+   one spec review and one quality review for the whole of T9.
