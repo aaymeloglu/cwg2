@@ -193,6 +193,12 @@ struct BattleState {
     LossTotals losses;
     std::vector<LeaderState> leaders;
     std::vector<OrgState> orgs;
+    // Units resolveAttack has trapped and removed (outcome 5) during the attack being
+    // resolved. The original deletes them only at the wrapper tail (0046c670 at
+    // 48b7da/48b7e4, 48f618/48f622), after every 00462a60 leader roll, so the leader
+    // chain still counts them until then. Transient: empty outside resolveAttack and
+    // never saved.
+    std::vector<int> removalsPendingThisAttack;
 
     static bool occupiesBoard(const BattleUnit& unit) {
         return unit.men > 0 && unit.arrivalTurn == 0 && unit.hexId >= 0 && unit.hexId < 10000;

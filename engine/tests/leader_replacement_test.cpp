@@ -677,6 +677,39 @@ TEST_CASE("a removed unit (outcome 5, deleted by 0046c670) no longer gives its o
     }
 }
 
+TEST_CASE("a unit trapped by the attack in progress still counts until the wrapper tail deletes it "
+          "(0046c670 at 48b7da/48b7e4, 48f618/48f622, after every 00462a60 roll)",
+          "[stage15][leaders]") {
+    // The same boards as the case above, with unit 4 removed by the attack being
+    // resolved: the chain still sees its org's unit and its leader.
+    Command c;
+    SECTION("its org is still a tier 3 candidate") {
+        c.leaders.push_back(leaderRec(5123, 1009));
+        c.leaders.push_back(leaderRec(5302, 1013));
+        c.leaders.push_back(leaderRec(5303, 1008));
+        c.orgs.insert(c.orgs.begin() + 2, orgRec(123, 3, {100, 110, 120}, 5123, poolOf(5302)));
+        c.setPool(122, poolOf(5303));
+        c.units.push_back(unitRec(5, 123, 5123, 105));
+        Chain removed = build(c);
+        removeUnit(removed, 4);
+        const int afterRemoval = replace(removed, kRegimentUnit);
+        Chain pending = build(c);
+        removeUnit(pending, 4);
+        pending.st.removalsPendingThisAttack = {4};
+        CHECK(replace(pending, kRegimentUnit) != afterRemoval);
+        Chain kept = build(c);
+        CHECK(replace(kept, kRegimentUnit) == pending.st.units[kRegimentUnit].leaderIdx);
+    }
+    SECTION("its leader is still referenced (not free for tier 5)") {
+        c.leaders.push_back(leaderRec(5600, 1012));
+        c.units.push_back(unitRec(5, 130, 5600, 105));
+        Chain pending = build(c);
+        removeUnit(pending, 4);
+        pending.st.removalsPendingThisAttack = {4};
+        CHECK(replace(pending, kRegimentUnit) != pending.leader(5600));
+    }
+}
+
 TEST_CASE("a casualty replaces the commander of the unit's own org (+0x08, 462e80), not of its leader's "
           "+0x88 org",
           "[stage15][leaders]") {

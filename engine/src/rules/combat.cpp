@@ -1790,6 +1790,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             thisOutcomeKind = morale.kind;
             thisRetreatHex = morale.retreatHexId;
             thisTrappedDestroyed = morale.retreat.destroyed;
+            if (thisTrappedDestroyed) state.removalsPendingThisAttack.push_back(defenderIdx);
         } else {
             result.defenderDestroyed = true;
             thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
@@ -2258,6 +2259,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         awardVp(state, primaryDefender.side, morale.defenderVp);
     }
 
+    state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
     result.ok = true;
     return result;
 }

@@ -220,6 +220,8 @@ TEST_CASE("resolveAttack: trapped flag follows the real retreat result (surrende
         CHECK(r.defenderDestroyed);
         CHECK(r.defenderTrappedDestroyed);
         CHECK(st.units[1].men == 0);
+        CHECK(st.units[1].outcomeCode == 5);
+        CHECK(st.removalsPendingThisAttack.empty());  // the wrapper tail's deletion ran
     }
 }
 
