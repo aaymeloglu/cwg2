@@ -788,3 +788,110 @@ TEST_CASE("00498990 outcome 1 (498b21..498b9e): a withdrawing attacker loses 2 s
         CHECK(b.state.units[size_t(a)].supply == 3);
     }
 }
+
+
+namespace {
+// {id, class, formation, Flee, Morale}: the fleeTerrain shape plus TERRFX col 16.
+TerrFxTable fleeMoraleTerrain(const std::vector<std::array<int, 5>>& rows) {
+    std::string tsv = kTerrFxHeader;
+    for (const auto& r : rows) {
+        std::vector<std::string> cells(29, "0");
+        cells[0] = std::to_string(r[0]);
+        cells[1] = cells[4] = cells[27] = cells[28] = "T";
+        cells[2] = std::to_string(r[1]);
+        cells[3] = std::to_string(r[2]);
+        cells[6] = cells[8] = cells[11] = "1";
+        cells[9] = std::to_string(r[3]);
+        cells[16] = std::to_string(r[4]);
+        for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
+        tsv += "\r\n";
+    }
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+// The 00498be0 found-branch board: a 5x5 map, Grass Flee 3 for classes 1 and 7 in both
+// formations; the origin 202 also carries a Tree bit (TRANSFX 32768 -> TERRFX 4, Flee 0,
+// Morale 6) so its terrain Morale differs from every neighbour's. The mover (side 0) is on
+// 202, its opponent on 302 (d = 1), so a retreat takes d+3 = 103. stat7/stat8 40 and
+// stat9 54 make moraleCheck return kRetreat (routCheck stands fast at the 30 breakpoint).
+struct FoundBranchBoard {
+    SearchBoard b;
+    int unit = -1, opp = -1;
+    explicit FoundBranchBoard(int typeIdx) {
+        b.map = makeUniformMap(5, 5);
+        b.trans = treeTransFx();
+        b.terrain = fleeMoraleTerrain({{1, 1, 0, 3, 0}, {1, 1, 1, 3, 0}, {1, 7, 0, 3, 0}, {1, 7, 1, 3, 0},
+                                       {4, 1, 0, 0, 6}, {4, 1, 1, 0, 6}, {4, 7, 0, 0, 6}, {4, 7, 1, 0, 6}});
+        hexRef(b.map, 202).u2 = 1 | 32768;
+        unit = b.add(typeIdx, 202, 0, /*formation=*/1);
+        opp = b.add(kInfantry, 302, 1);
+        BattleUnit& u = b.state.units[size_t(unit)];
+        u.stat7 = u.stat8 = 40;
+        u.stat9 = 54;
+        BattleUnit& o = b.state.units[size_t(opp)];
+        o.men = o.origMen = 1000;
+        o.stat7 = o.stat8 = 50;
+    }
+    MoraleOutcomeResult resolve() { return b.resolveMorale(unit, opp, 302); }
+    BattleUnit& u() { return b.state.units[size_t(unit)]; }
+};
+}  // namespace
+
+TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, morale recomputed at the hex the "
+          "unit leaves, dug-in cleared, formation 0 for classes 2/4/7/8, then the move", "[stage15][retreat-search]") {
+    SECTION("supply: > 2 loses 2, else 0 (498ee4 cmp ecx,2; jle)") {
+        for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 3}, {3, 1}, {2, 0}, {1, 0}}) {
+            INFO("supply before=" << before);
+            FoundBranchBoard f(kInfantry);
+            f.u().supply = before;
+            const MoraleOutcomeResult out = f.resolve();
+            REQUIRE(out.kind == CombatOutcomeKind::kRetreat);
+            CHECK(out.retreatHexId == 103);
+            CHECK(f.u().supply == after);
+        }
+    }
+    SECTION("a rout takes the same branch (every wrapper passes mode 0, flag 1)") {
+        FoundBranchBoard f(kInfantry);
+        makeRouter(f.b, f.unit, f.opp);
+        f.u().supply = 5;
+        const MoraleOutcomeResult out = f.resolve();
+        REQUIRE(out.kind == CombatOutcomeKind::kRout);
+        CHECK(f.u().supply == 3);
+    }
+    SECTION("trapped: none of it (498cb8 takes the other branch)") {
+        FoundBranchBoard f(kInfantry);
+        f.b.blockNeighbours(202);
+        f.u().supply = 5;
+        f.u().dugIn = true;
+        const MoraleOutcomeResult out = f.resolve();
+        REQUIRE(out.kind == CombatOutcomeKind::kSurrenderDestroy);
+        CHECK(f.u().supply == 5);
+        CHECK(f.u().dugIn);
+        CHECK(f.u().stat9 == 54);
+    }
+    SECTION("morale: 467860 at the origin, before the 44d710 move (Tree Morale 6 at 202 only)") {
+        FoundBranchBoard f(kInfantry);
+        BattleState atOrigin = f.b.state;
+        const int expected =
+            refreshUnitMorale(atOrigin, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles, f.b.map);
+        BattleState atDestination = f.b.state;
+        atDestination.moveUnit(f.unit, 103);
+        REQUIRE(refreshUnitMorale(atDestination, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles,
+                                  f.b.map) != expected);
+        REQUIRE(expected != 54);
+        REQUIRE(f.resolve().kind == CombatOutcomeKind::kRetreat);
+        CHECK(f.u().stat9 == expected);
+    }
+    SECTION("44d710: dug-in (+0xd0) cleared; formation 0 for artillery (class 7), kept for infantry (class 1)") {
+        FoundBranchBoard art(kArtillery);
+        art.u().dugIn = true;
+        REQUIRE(art.resolve().kind == CombatOutcomeKind::kRetreat);
+        CHECK_FALSE(art.u().dugIn);
+        CHECK(art.u().formation == 0);
+        FoundBranchBoard inf(kInfantry);
+        inf.u().dugIn = true;
+        REQUIRE(inf.resolve().kind == CombatOutcomeKind::kRetreat);
+        CHECK_FALSE(inf.u().dugIn);
+        CHECK(inf.u().formation == 1);
+    }
+}

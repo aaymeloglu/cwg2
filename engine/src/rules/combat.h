@@ -1025,7 +1025,10 @@ bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexI
 // Otherwise findRetreatHex; a result that is the unit's own hex, or none,
 // means trapped: the unit's men go to losses.eliminated, it is removed from
 // the board and its outcome code becomes 5 (498e1f). A found hex moves the
-// unit and clears its facing history. The surrender (31) vs desertion (33)
+// unit and clears its facing history; nothing else -- this public entry is the
+// half-start sweep's stand-in for 00497760 (WATCH S15-B5). The 00498be0 found
+// branch proper (supply, morale refresh, dug-in, class formation rule) runs
+// only through resolveMoraleOutcome. The surrender (31) vs desertion (33)
 // text is the presenter's, keyed on start-hex adjacency (004748a0).
 struct RetreatResolution {
     bool retreated = false;
@@ -1057,10 +1060,13 @@ MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx
 // own `attackFromHex` param). A kRout first collapses the unit (formation 0,
 // outcome code 2) before the search, as every wrapper does (Q6); a legal-hex
 // kRout then moves like kRetreat but is a different VIDEO.TXT action (av.md
-// action 3 vs 2).
+// action 3 vs 2). A found hex runs 00498be0's found branch before the move
+// (498ec4..498fc0, every wrapper passes mode 0, flag 1): supply -2 (0 when 2 or
+// less), stat9 recomputed at the hex being left (00467860), dug-in cleared and
+// formation 0 for UNITTYPE class 2/4/7/8 (0044d710); retreat.cpp lists the
+// callees left unported.
 // Safe to call unconditionally (never needs an `outcome != kStandFast`
-// guard at the call site): resolveRetreatOrDestroy's own kStandFast branch
-// is a no-op return, so kind stays kNone and retreatHexId stays -1.
+// guard at the call site): kStandFast leaves kind kNone and retreatHexId -1.
 struct MoraleOutcomeResult {
     CombatOutcomeKind kind = CombatOutcomeKind::kNone;
     int retreatHexId = -1;

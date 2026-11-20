@@ -797,6 +797,9 @@ TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
     st.units[0].supply = 8;
     st.units[0].dugIn = true;   // the attacker is entrenched...
     st.units[1].dugIn = true;   // ...and so is the defender (the item-4 clear must NOT touch the defender)
+    // The defender stands fast: a retreating defender un-digs through 00498be0's move
+    // (0044d710 clears +0xd0), which is not what this case is about.
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = st.units[1].stat10 = st.units[1].stat11 = 100;
     REQUIRE(st.units[0].mp > 0);  // ...and the attacker still has MP before firing
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
@@ -810,6 +813,7 @@ TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
     REQUIRE(r.ok);
     CHECK_FALSE(st.units[0].dugIn);  // item 4: attacking un-digs the ATTACKER
     CHECK(st.units[0].mp == 0);      // item 3: attacking ends the unit's turn
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
     CHECK(st.units[1].dugIn);        // the DEFENDER's entrenchment SURVIVES (only the attacker un-digs)
 }
 

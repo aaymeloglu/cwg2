@@ -20,6 +20,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -199,6 +200,20 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     for (const BattleUnit& u : after.units) CHECK(u.supply >= 0);         // [INV] a supply counter never goes negative
     // [RE 0048e740 48ed75..48ed95] flat per-attack ammo cost
     CHECK((result.supplyCost == 0 || result.supplyCost == 1));
+    // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker pays the
+    // flat cost, then a withdrawal takes min(2, what is left); every other unit changes
+    // only when it retreated (00498be0's found branch: > 2 loses 2, else 0).
+    for (size_t i = 0; i < after.units.size(); ++i) {
+        const int b = before.units[i].supply;
+        int expected = b;
+        if (int(i) == attackerIdx) {
+            expected = b - result.supplyCost;
+            if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
+        } else if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId) {
+            expected = b > 2 ? b - 2 : 0;
+        }
+        CHECK(after.units[i].supply == expected);
+    }
 
     // ---- A2d leader health band ----
     for (const LeaderState& l : after.leaders) {

@@ -182,22 +182,42 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
                           RetreatTables{unitTypes, map, tileInfo, terrFx, transFx});
 }
 
-RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
-                                          MoraleOutcome outcome, const SpreadTable& unitTypes,
-                                          const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                          const TerrFxTable& terrFx, const TransFxTable& transFx) {
-    RetreatResolution result;
-    if (outcome == MoraleOutcome::kStandFast) return result;
+namespace {
 
+// 00498be0's found branch for its wrapper callers (all six push mode 0, flag 1, so
+// 498eb3/498ec0 always pass), 498ec4..498fc0, in order, all BEFORE the move:
+// 4946c0 clears the facing history (again at 498f94..498fa9); 00475180's result is
+// unused; supply -2, or 0 when 2 or less (498edb..498ef7); the 494750 pool update,
+// 004c4860 and the string-28 NOTICE (the shell's) and the 00403650 clip are not
+// state; 004671a0/00467340 (unit, 0, 5) are terrain stat-damage rolls on H-Defend /
+// O-Defend that the port does not run (WATCH S15-B16: 00466b80 mode 1 needs the
+// unported 0044acf0 at difficulty 2); 00467860 recomputes stat9 (+0x7c, 498f90) at the
+// hex the unit is leaving; then 0044d710: dug-in (+0xd0) <- 0 and formation (+0xb0)
+// <- 0 for UNITTYPE class 2, 4, 7 or 8 (44d75b..44d76f), before 0045c1e0 moves it.
+void applyFoundBranch(BattleState& state, int unitIdx, const RetreatTables& t, const SpreadTable& weapons) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    const std::optional<int> hex =
-        findRetreatHex(state, unitIdx, attackFromHex, unitTypes, map, tileInfo, terrFx, transFx);
+    unit.supply = unit.supply > 2 ? unit.supply - 2 : 0;
+    refreshUnitMorale(state, unitIdx, t.unitTypes, weapons, t.terrFx, t.transFx, t.tileInfo, t.map);
+    unit.dugIn = false;
+    const int unitClass = unitClassOf(unit, t.unitTypes);
+    if (unitClass == 2 || unitClass == 4 || unitClass == 7 || unitClass == 8) unit.formation = 0;
+}
+
+// The search and its two outcomes. `foundBranchWeapons` is non-null on the 00498be0
+// path (resolveMoraleOutcome) and null for the half-start stand-in, whose original
+// counterpart is 00497760, not 00498be0 (WATCH S15-B5).
+RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex, const RetreatTables& t,
+                                   const SpreadTable* foundBranchWeapons) {
+    RetreatResolution result;
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const std::optional<int> hex = topLevelSearch(state, unitIdx, unit.hexId, attackFromHex, attackFromHex, t);
     // 498c99..498cad: the unit's own hex (+0x8c), or g_ComboDefenderHex in mode 0,
     // means trapped. The port's search origin IS the unit's hex, so one test covers
     // both. A rout's formation and outcome code were already written by the caller.
     if (hex && *hex != unit.hexId) {
-        unit.attackedFromDir = {};  // "retreating resets facing history" (00498be0, D)
-        state.moveUnit(unitIdx, *hex);
+        unit.attackedFromDir = {};  // 4946c0 and 498f94..498fa9
+        if (foundBranchWeapons) applyFoundBranch(state, unitIdx, t, *foundBranchWeapons);
+        state.moveUnit(unitIdx, *hex);  // 0044d710 -> 0045c1e0
         result.retreated = true;
         result.destinationHexId = *hex;
         return result;
@@ -214,6 +234,17 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     state.evictUnit(unitIdx);
     result.destroyed = true;
     return result;
+}
+
+}  // namespace
+
+RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
+                                          MoraleOutcome outcome, const SpreadTable& unitTypes,
+                                          const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                          const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    if (outcome == MoraleOutcome::kStandFast) return {};
+    return retreatOrDestroy(state, unitIdx, attackFromHex, RetreatTables{unitTypes, map, tileInfo, terrFx, transFx},
+                            nullptr);
 }
 
 MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
@@ -238,7 +269,10 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
     // first): accepted, WATCH S15-B3.
     if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(unitIdx)]);
     const RetreatResolution retreat =
-        resolveRetreatOrDestroy(state, unitIdx, awayFromHex, outcome, unitTypes, map, tileInfo, terrFx, transFx);
+        outcome == MoraleOutcome::kStandFast
+            ? RetreatResolution{}
+            : retreatOrDestroy(state, unitIdx, awayFromHex, RetreatTables{unitTypes, map, tileInfo, terrFx, transFx},
+                               &weapons);
 
     MoraleOutcomeResult out;
     out.retreat = retreat;
