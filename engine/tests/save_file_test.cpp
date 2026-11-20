@@ -300,6 +300,19 @@ TEST_CASE("shared restore validates references and complete RNG before publishin
         [](auto& s) { s.state.leaders[0].rankId = 1009; },   // an authored leader fact changed
         [](auto& s) { s.state.leaders[1].side ^= 1; },       // side is a load-time fact, not mutable
         [](auto& s) { s.state.leaders[0].u7 += 1; },         // play never writes u6/u7/u8 on a .LDR row
+        [](auto& s) {                                        // a minted id the counter never gave
+            LeaderState minted;
+            minted.id = 40002;
+            minted.u6 = minted.u7 = minted.u8 = 50;
+            s.state.leaders.push_back(minted);
+        },
+        [](auto& s) {                                        // a minted leader is always 50/50/50
+            LeaderState minted;
+            minted.id = 40001;
+            minted.u6 = minted.u8 = 50;
+            minted.u7 = 49;
+            s.state.leaders.push_back(minted);
+        },
     };
     for (size_t i = 0; i < corruptions.size(); ++i) {
         INFO("restore corruption " << i);
@@ -492,8 +505,8 @@ TEST_CASE("org table, unit org and leader chain fields round-trip [INV]", "[stag
 TEST_CASE("a save holding a minted leader restores [RE 00462f90 appends to g_LeaderTable]", "[stage15][save]") {
     SaveGame sg = makeFixtureSave();
     LeaderState minted;
+    minted.id = 40001;  // 0041de30: side 0's counter, max(40000, 6000) + 1
     minted.u6 = minted.u7 = minted.u8 = 50;
-    minted.rankId = 99999;
     sg.state.leaders.push_back(minted);
     sg.state.units[0].leaderIdx = int(sg.state.leaders.size()) - 1;
     std::string err;

@@ -15,6 +15,7 @@ namespace cwg2 {
 // leader assigned flag; a version-1 file still loads and restoreBattle completes
 // it (docs/formats/sav.md).
 inline constexpr int kSaveFormatVersion = 2;
+inline constexpr int kFirstSaveFormatVersion = 1;
 
 struct SaveGame {
     int version = kSaveFormatVersion;

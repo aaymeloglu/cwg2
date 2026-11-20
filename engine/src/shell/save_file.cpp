@@ -25,7 +25,9 @@ std::string boolStr(bool b) { return b ? "1" : "0"; }
 
 // Version 1 loads too: its removed keys are ignored as unknown keys, and restoreBattle
 // completes what it lacks.
-bool supportedSaveVersion(int version) { return version == 1 || version == kSaveFormatVersion; }
+bool supportedSaveVersion(int version) {
+    return version == kFirstSaveFormatVersion || version == kSaveFormatVersion;
+}
 
 int readInt(const IniDoc& sec, const std::string& key, int fallback) {
     const auto values = sec.values(key);

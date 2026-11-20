@@ -78,7 +78,9 @@ leader). A version-1 leader without it gets the scenario's id for an authored ro
 for a minted row in append order, the id the mint counter would have given it: one
 above the larger of 40000 (side 0) or 80000 (side 1) and the largest id of that side
 among the rows before it. In a version-2 file every authored leader's id must equal
-the scenario's.
+the scenario's, and every minted leader's id must equal that counter value and its
+`u6`-`u8` must be 50 (version 1 keeps a minted row's `u6`-`u8`, but its id must still
+match the counter).
 
 On restore every org and authored leader must equal the scenario's row except for the
 fields play changes: an org's `commanderidx` and `poolidx`; a leader's `health` and
