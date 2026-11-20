@@ -138,9 +138,9 @@ TEST_CASE("planCharge: threshold is 1.2 for class 5 + formation 0 (mounted caval
           "pinned between 0.9 and 1.1 so ONLY the threshold choice decides the readiness gate "
           "[RE 00464a70]") {
     Fixture fx;
-    // stat7=63, no leader (u7=0 -- leaderInfluenceValue's own no-leader
-    // fallback), elev=0 (plain uniform map): readiness = (63*4)*0.2*0.02 =
-    // 252*0.004 = 1.008 -- in [0.9, 1.1]. threshold(1.2)-0.3 = 0.9 <= 1.008
+    // stat7=63, no leader (u7=1 -- leaderInfluenceValue's clamped no-leader
+    // reading), elev=0 (plain uniform map): readiness = (63*4+1)*0.2*0.02 =
+    // 253*0.004 = 1.012 -- in [0.9, 1.1]. threshold(1.2)-0.3 = 0.9 <= 1.008
     // -- passes.
     ScenarioSet set =
         makeSet({makeUnit(2000, 0, /*hexId=*/0, 0, /*unitTypeId=*/9005, 5, 50, 50)}, fx.unitTypes, fx.weapons);
@@ -190,7 +190,7 @@ TEST_CASE("planCharge: readiness < threshold-0.3 refuses kLosingHeart BEFORE any
     set.roster.units[0].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 0;   // readiness = 0 (no leader -> u7=0, elev=0)
+    st.units[0].stat7 = 0;   // readiness = 0.004 (no leader -> u7=1, elev=0)
     st.units[0].supply = 8;
     st.moralePool[0] = 0;    // MUST NOT flip the answer to kInsufficientMorale
 

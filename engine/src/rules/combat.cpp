@@ -892,23 +892,20 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 }
 
 double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot) {
-    if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return 0.0;
-    const LeaderState& leader = state.leaders[size_t(unit.leaderIdx)];
-    // Real leader-quality data (Stage 8 W2-D, combat.h's own citation has
-    // the full disasm trail mapping slot->column): u6 feeds +0x68, u7 feeds
-    // +0x6c (Stage 9 ledger 8+12: folded in from the former leaderU7For
-    // bounds-check copy), u8 feeds +0x70. Does NOT model the attached-org
-    // override or the adjacency blend (disclosed APPROXIMATION, same
-    // citation) -- this returns the unit's OWN leader's real value only.
-    switch (slot) {
-        case LeaderInfluenceSlot::kMoraleBlend:
-            return double(leader.u6);
-        case LeaderInfluenceSlot::kSeverityBias:
-            return double(leader.u7);
-        case LeaderInfluenceSlot::kBreakpoint:
-        default:
-            return double(leader.u8);
+    // 0044aed0: u6 feeds +0x68, u7 +0x6c, u8 +0x70 (combat.h's citation has the slot
+    // mapping). A unit without a resolved leader reads 0 before the clamp.
+    // Not ported (port bound): the u6/u7/u8 health rescale of 0044b8b0/0044b8f0,
+    // the attached-org (.UDT f22) commander override and the neighbouring-echelon
+    // blend; this reads the unit's own leader only.
+    int raw = 0;
+    if (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size()) {
+        const LeaderState& leader = state.leaders[size_t(unit.leaderIdx)];
+        raw = slot == LeaderInfluenceSlot::kMoraleBlend    ? leader.u6
+              : slot == LeaderInfluenceSlot::kSeverityBias ? leader.u7
+                                                            : leader.u8;
     }
+    // 44b197..44b209: every slot is clamped to [1, 99] before any reader sees it.
+    return double(std::clamp(raw, 1, 99));
 }
 
 int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
@@ -916,13 +913,9 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
                       const ScenarioMap& map) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    // Leader-blend term (Stage 8 W2-D: real u6 data, own-leader only -- the
-    // attached-org/adjacency blend stays an APPROXIMATION, combat.h's own
-    // leaderInfluenceValue citation has the full trail): clamped to the SAME
-    // [1,99] the real +0x68 slot itself is clamped to before this function
-    // ever reads it.
-    const double leaderBlend =
-        std::clamp(leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kMoraleBlend), 1.0, 99.0);
+    // Leader-blend term: the +0x68 slot (u6), already clamped to [1, 99] by
+    // leaderInfluenceValue.
+    const double leaderBlend = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kMoraleBlend);
 
     // Weighted stat-cluster average, pinned coefficients summing to 10.0
     // (combat.md's own term table).

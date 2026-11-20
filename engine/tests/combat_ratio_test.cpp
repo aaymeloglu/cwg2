@@ -22,8 +22,8 @@ using namespace cwg2::rules_test;
 
 namespace {
 // attackNumber = ((stat9*4 + leaderStat) * 0.2 - terrainTerm) * 0.02, per
-// calcAttackNumber's own already-pinned formula (leaderStat=0, no leader
-// assigned, throughout this section's fixtures). `terrainTerm` defaults to
+// calcAttackNumber's own already-pinned formula (leaderStat=1: no leader is
+// assigned in this section's fixtures and 0044aed0 clamps the slot to [1,99]). `terrainTerm` defaults to
 // 3.0 (Wave 3 fix: TerrFxRow::morale, this section's shared
 // makeUniformTerrFx() class-1 grass row, resolved at the ATTACKER's own hex
 // 0) -- every fixture below whose attacker is unitTypeId 9001 (class 1)
@@ -31,7 +31,7 @@ namespace {
 // attacker unitTypeId 9008/class 3, a class this shared TerrFx table has no
 // row for) never calls this helper, so it needs no override.
 double expectedAttackNumber(int stat9, double terrainTerm = 3.0) {
-    return (double(stat9) * 4.0 * 0.2 - terrainTerm) * 0.02;
+    return ((double(stat9) * 4.0 + 1.0) * 0.2 - terrainTerm) * 0.02;
 }
 
 TerrFxTable stackTerrain() {

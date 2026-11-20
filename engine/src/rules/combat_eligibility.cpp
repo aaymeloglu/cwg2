@@ -90,14 +90,11 @@ OrderResult meleeLadder(const BattleState& state, int attackerIdx, int fromHexId
     if (!meleeAttackBudgetFits(attacker, fromHexId, mpRemaining, targetHexId, unitTypes, weapons, map, tileInfo,
                                terrFx, transFx))
         return attackRefusal(AttackRefusal::kNoPath);
-    // 4: 004651c0 (491409..491420, Q3), code 2. u7/u8 are 0044aed0's slots, which its tail
-    // clamps to [1, 99] (D, decomp lines ~90-107): a unit without a leader reads 1, not 0.
-    const auto leaderSlot = [&](LeaderInfluenceSlot slot) {
-        return std::clamp(leaderInfluenceValue(state, attacker, slot), 1.0, 99.0);
-    };
+    // 4: 004651c0 (491409..491420, Q3), code 2. u7/u8 are 0044aed0's clamped slots.
     if (!meleeDifficultyGatePasses(opts.difficulty, attacker.stat7, attacker.stat8, attacker.stat9, attacker.stat10,
-                                   attacker.stat11, leaderSlot(LeaderInfluenceSlot::kSeverityBias),
-                                   leaderSlot(LeaderInfluenceSlot::kBreakpoint)))
+                                   attacker.stat11,
+                                   leaderInfluenceValue(state, attacker, LeaderInfluenceSlot::kSeverityBias),
+                                   leaderInfluenceValue(state, attacker, LeaderInfluenceSlot::kBreakpoint)))
         return attackRefusal(AttackRefusal::kNotWorthy);
     // 5: 00464e50(unit, target, DAT_004f9ed4 = attack-from hex) (491429..491447), code 2.
     if (!attackWorthy(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx))

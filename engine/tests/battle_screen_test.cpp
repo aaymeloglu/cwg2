@@ -2671,8 +2671,7 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueDigIn threads the real Prefs::difficult
 // (applyRestDigInCap is a rest/dig-in-only post-step, never called from the
 // attack path) -- the defender's own stat10/stat11 alone, set extreme
 // negative, drive P deeply negative with NO leader at all (leaderU7For's
-// own no-leader-fallback reads 0, which only helps here since it doesn't
-// need to be canceled out). makeAdjacentAttackModel() (this file's own
+// clamped no-leader reading is 1, which barely moves P). makeAdjacentAttackModel() (this file's own
 // Stage 7 Task 9 fixture) puts a live, single (unstacked) defender exactly
 // one hex away, so a single devIssueAttack click resolves immediately, no
 // stack-choice modal.

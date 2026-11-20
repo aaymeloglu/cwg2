@@ -316,13 +316,13 @@ TEST_CASE("attemptRally: the class-keyed threshold table [RE FUN_00463a00] -- a 
     // calcAttackNumber = ((stat9*4.0 + leaderStat)*0.2 - terrainTerm)*0.02,
     // opponent==self (attemptRally's own disclosed approximation) so
     // terrainTerm reads this unit's own hex's Morale column -- 3, in
-    // makeAttritionTerrFx's own fixture row. leaderStat defaults to
-    // leaderInfluenceValue's own unassigned-leader reading (0, no leaderIdx
+    // makeAttritionTerrFx's own fixture row. leaderStat is
+    // leaderInfluenceValue's clamped unassigned-leader reading (1, no leaderIdx
     // resolves here -- this unit has no leader in this minimal fixture).
-    st.units[0].stat9 = 99;  // attackNumber = ((99*4.0)*0.2 - 3)*0.02 = 1.524 -- clears 1.05
+    st.units[0].stat9 = 99;  // attackNumber = ((99*4.0 + 1)*0.2 - 3)*0.02 = 1.528 -- clears 1.05
     CHECK(attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, /*roll=*/0));
 
-    st.units[0].stat9 = 1;  // attackNumber = ((1*4.0)*0.2 - 3)*0.02 = -0.044 -- well under 1.05
+    st.units[0].stat9 = 1;  // attackNumber = ((1*4.0 + 1)*0.2 - 3)*0.02 = -0.04 -- well under 1.05
     CHECK_FALSE(
         attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, /*roll=*/0));
 }
@@ -331,8 +331,8 @@ TEST_CASE("attemptRally: the class-keyed threshold table -- a class-5 (Cavalry, 
           "unit rallies at an attackNumber that a class-1 (Infantry, threshold 1.05) unit does "
           "NOT, proving the table is genuinely read per-class, not one flat constant") {
     Fixture fx;
-    // stat9=67, roll=0 -> attackNumber = ((67*4.0)*0.2 - 3)*0.02 = 1.012 --
-    // strictly between the two thresholds (0.95 < 1.012 < 1.05).
+    // stat9=67, roll=0 -> attackNumber = ((67*4.0 + 1)*0.2 - 3)*0.02 = 1.016 --
+    // strictly between the two thresholds (0.95 < 1.016 < 1.05).
     auto rallyAt = [&](int unitTypeId) {
         ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, unitTypeId, 5, 500, 500)}, fx.unitTypes, fx.weapons);
         set.roster.units[0].weaponId = 501;
@@ -342,8 +342,8 @@ TEST_CASE("attemptRally: the class-keyed threshold table -- a class-5 (Cavalry, 
         return attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
                             /*roll=*/0);
     };
-    CHECK(rallyAt(9005));        // class 5 (Cavalry), threshold 0.95 -- 1.012 clears it
-    CHECK_FALSE(rallyAt(9001));  // class 1 (Infantry), threshold 1.05 -- 1.012 does NOT clear it
+    CHECK(rallyAt(9005));        // class 5 (Cavalry), threshold 0.95 -- 1.016 clears it
+    CHECK_FALSE(rallyAt(9001));  // class 1 (Infantry), threshold 1.05 -- 1.016 does NOT clear it
 }
 
 TEST_CASE("calcAttackNumber: rallyRollBonus is a pure additive term on friendlyCount -- "

@@ -650,57 +650,20 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // citation has the full disasm trail), its ORIGINAL, first-in-the-binary
 // reader.
 //
-// NO-LEADER FALLBACK, framing correction (Stage 9 Task 10 spec review): the
-// original's `0044aed0` itself CANNOT return a raw 0 for any of its three
-// slots -- its own tail (this section's own citation above, decompile lines
-// ~90-107) unconditionally clamps ALL THREE output dwords to `[1,99]`
-// before returning, regardless of which `g_LeaderTable` record got copied.
-// This port's `leaderInfluenceValue` returning `0.0` when `unit.leaderIdx <
-// 0` is therefore a PORT-SIDE SIMPLIFICATION, not a model of any real
-// original fallback -- and it is INERT for real corpus data: a
-// load-time-leaderless unit is structurally unreachable in shipped data
-// (corpus census: 0 of 15,943 units carry the `99999` "no leader"
-// sentinel), and even a naive zero/default leader-index would resolve to
-// `g_LeaderTable[0]`, a REAL leader record, in the original -- not an empty
-// one. The one REACHABLE route to a genuine live `u7 == 0` in this port is
-// `selectAndReplaceLeader`'s own Tier C mint (`combat.cpp`'s own citation
-// there has the disclosure).
+// CLAMP: `0044aed0`'s tail clamps all three output dwords to `[1,99]` before
+// returning (44b197..44b209), whichever `g_LeaderTable` record it copied, so
+// no reader ever sees 0. `leaderInfluenceValue` applies the same clamp, so a
+// unit without a resolved leader (only hand-built fixtures; 0 of 15,943 shipped
+// units carry the 99999 "no leader" sentinel) reads 1 in every slot, and no
+// consumer clamps again.
 //
-// APPROXIMATION (NOT ported, labeled rather than fabricated): `0044aed0`'s
-// own SECOND step -- when the unit's roster `unk_0xc0` field (`re/types.h`'s
-// `unk_0xc0[0x10]`, an unnamed 16-byte blob whose own "attached org id"
-// semantics have never been RE'd or given a port-side field) names an
-// attached org whose own `g_OrgTable+0x68`-indexed designated leader isn't
-// `99999`, the WHOLE 40-dword block is overwritten with THAT leader's
-// record instead of the unit's own -- and the THIRD step, an
-// echelon-neighbor blend with one or two adjacent units' own leaders
-// (gated on roster `unk_0xd4+8`/`+0xc` neighbor counts this port doesn't
-// track, running average /2 for one neighbor, a rounded /4-weighted average
-// for two). Porting either would mean inventing an unverified bridge from
-// this port's own `orgNodeId`/org membership to the original's specific
-// `unk_0xc0` runtime semantics, or a new echelon-adjacency hex scan (the
-// brief's own `sumTroopsInHex`-shaped suggestion) neither of which this pass
-// RE'd to the same address-level standard as the slot mapping above -- left
-// as a disclosed gap, not silently dropped: a unit attached to an org with a
-// notably better/worse designated leader, or fighting adjacent to a
-// friendly unit with a very different leader, reads its OWN leader's
-// unblended value here instead of the real blended one.
-// Clamp asymmetry, NOTED NOT FIXED (Stage 9 Task 10 spec review): kMoraleBlend's
-// own consumer (`refreshUnitMorale`) clamps this function's raw return to
-// `[1,99]` at the CALL SITE before use. kSeverityBias's two consumers
-// (`statDamageSuccessProbability`'s difficulty-2 arm; `applyRestDigInCap`)
-// do NOT -- a raw `u7` (e.g. `0`, from a minted replacement leader --
-// `combat.cpp`'s own `selectAndReplaceLeader` citation) flows through
-// uncapped on both. In the ORIGINAL, this never matters: `u7`'s SOURCE
-// (`0044aed0`) always pre-floors it to `[1,99]` before any reader sees it
-// (this section's own citation above), so neither real consumer needed its
-// own floor. This port's `u7` does NOT carry that same guarantee (a minted
-// `LeaderState` can genuinely hold `u7 == 0`, this file's own
-// `selectAndReplaceLeader` citation), so the two consumers here inherit a
-// gap the original never had to close -- disclosed, not silently patched;
-// whether to floor `leaderInfluenceValue` itself at the source (matching
-// the original's own guarantee) or leave each consumer as-is is an open
-// question for whoever picks up GH #27, not resolved here.
+// PORT BOUND (not ported): `0044aed0` overwrites the whole block with the
+// attached org's commander when the unit's `.UDT` f22 (roster `unk_0xc0`) names
+// an org whose commander is not 99999, and blends one or two neighbouring-
+// echelon leaders (gated on roster `unk_0xd4+8`/`+0xc` neighbour counts);
+// `0044b8b0`/`0044b8f0` rescale u6/u7/u8 by health, `stat * (100 + trunc((health
+// - 99) / 2)) / 100` (identity at health 98..100). This port reads the unit's
+// own leader's unscaled value.
 enum class LeaderInfluenceSlot {
     kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
     kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For); applyRestDigInCap
@@ -711,8 +674,8 @@ double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, Le
 // Small shared reader (Stage 8 W3; Stage 9 ledger 8+12 fold): `unit`'s own
 // commanding leader's `LeaderState::u7` (roster.h's own `LeaderRecord::u7`
 // citation -- `statDamageSuccessProbability`'s difficulty-2 arm is this
-// field's SECOND live reader), 0 when `unit.leaderIdx` doesn't resolve to a
-// real `state.leaders` slot. Thin `int` wrapper over `leaderInfluenceValue`'s
+// field's SECOND live reader), clamped to [1,99] like every 0044aed0 slot, so 1
+// when `unit.leaderIdx` doesn't resolve to a real `state.leaders` slot. Thin `int` wrapper over `leaderInfluenceValue`'s
 // `kSeverityBias` slot -- the bounds check itself now lives in exactly ONE
 // place (`leaderInfluenceValue`'s own body), not duplicated here.
 int leaderU7For(const BattleState& state, const BattleUnit& unit);

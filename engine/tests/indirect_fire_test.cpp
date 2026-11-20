@@ -144,7 +144,8 @@ TEST_CASE("Indirect target eligibility: empty allowed, friendly refused, Line of
 TEST_CASE("00464e50 gates an indirect target: the attack number (> 1.1), then the 4x strength fallback",
           "[stage14][stage15][indirect]") {
     // P-10: fx()'s gun is unit type idx 4 = class 7 and makeUniformTerrFx() has class-1 rows only, so
-    // the terrain Morale term is unresolved -> 0; flat map; no leader. AN = stat9 * 0.8 * 0.02.
+    // the terrain Morale term is unresolved -> 0; flat map; no leader, so the +0x70 slot reads 1
+    // (0044aed0's [1,99] clamp). AN = (4 * stat9 + 1) * 0.2 * 0.02.
     const auto run = [](int stat9, bool occupied) {
         auto f = occupied ? fx(202, {{205, 1}}) : fx(202, {});
         f.state.units[0].stat9 = stat9;
@@ -157,17 +158,17 @@ TEST_CASE("00464e50 gates an indirect target: the attack number (> 1.1), then th
     };
     {
         const auto [an, r] = run(69, false);
-        CHECK(an == Catch::Approx(1.104));
+        CHECK(an == Catch::Approx(1.108));
         CHECK(r.ok);
     }
     {
         const auto [an, r] = run(68, false);
-        CHECK(an == Catch::Approx(1.088));
+        CHECK(an == Catch::Approx(1.092));
         CHECK_FALSE(r.ok);
         CHECK(r.reason == "This unit is so beat up, they wouldn't attack a chicken coop.");  // string 41
     }
-    CHECK(run(74, false).second.ok);  // 1.184: passes 1.1 (a 1.2 threshold would refuse)
-    CHECK(run(68, true).second.refusal == AttackRefusal::kNotWorthy);  // occupied: 00464e50 applies (Stage 15 spec Lane A item 2; AN 1.088, strength 86 vs 86)
+    CHECK(run(74, false).second.ok);  // 1.188: passes 1.1 (a 1.2 threshold would refuse)
+    CHECK(run(68, true).second.refusal == AttackRefusal::kNotWorthy);  // occupied: 00464e50 applies (Stage 15 spec Lane A item 2; AN 1.092, strength 86 vs 86)
 }
 
 TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][indirect]") {

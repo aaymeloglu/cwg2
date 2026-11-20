@@ -1581,7 +1581,9 @@ TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integ
                 terrain += row;
             }
             cwg2::test::writeTextFile(h.dir / "SPREAD/TERRFX.TXT", terrain);
-            auto m = makeChargeableAttackModel(10, 73, 8, pool);
+            // stat9 72: the leaderless attacker's +0x70 slot reads 1 (0044aed0 clamp), so the
+            // Charge ladder needs three rolls, (4 * (72 + 3) + 1) * 0.004 = 1.204 > 1.2.
+            auto m = makeChargeableAttackModel(10, 72, 8, pool);
             standFastChargeDefender(m);
             m.state.units[1].unitTypeIdx = 4;
             m.set.roster.units[1].unitTypeId = 9005;
@@ -1622,7 +1624,7 @@ TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integ
             CHECK(result.charged == (pool == 1000));
             CHECK(result.chargeCost == (pool == 1000 ? 60 : 0));
             CHECK(s.model().state.units[0].men == 99);
-            // stat9=73 gives1.168<1.2 but>0.9 with insufficient relative
+            // stat9=72 gives 1.156<1.2 but>0.9 with insufficient relative
             // support, so the existing attacker predictor contributes Retreat
             // to pool accounting even though the unit stays at505.
             CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));

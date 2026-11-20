@@ -37,8 +37,8 @@ using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fi
 // overwhelming-force ratio ONLY once a unit's own stat7 AND stat8 have
 // BOTH already fallen below a leader-derived `breakPoint` AND a combined
 // leader+stat9+deficit score stays <= 89 (combat.cpp's own routCheck
-// citation has the full derivation). No leader (leaderInfluenceValue=0.0)
-// gives breakPoint=round((200-0)*0.2-10)=30 -- every test below that needs
+// citation has the full derivation). No leader (leaderInfluenceValue=1.0,
+// 0044aed0's clamp) gives breakPoint=round((200-1)*0.2-10)=30 -- every test below that needs
 // to actually REACH the ratio keeps the checked unit's stat7/stat8 at 10
 // (comfortably under 30) unless the test is specifically about the
 // pre-checks themselves.
@@ -524,8 +524,8 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     const TransFxTable transFx = makeUniformTransFx();
 
     // calcAttackNumber (combat.cpp:1087-1123): attackNumber =
-    // (stat9*4*0.2 - terrainTerm)*0.02 = stat9*0.016 - terrainTerm*0.02 (no
-    // leader -> leaderStat=0; elevation stays a hardcoded 0.0 stub, issue #17
+    // ((stat9*4 + 1)*0.2 - terrainTerm)*0.02 = stat9*0.016 + 0.004 - terrainTerm*0.02 (no
+    // leader -> leaderStat=1, 0044aed0's clamp; elevation stays a hardcoded 0.0 stub, issue #17
     // -- terrain is LIVE as of Wave 3: this fixture's makeUniformTerrFx()
     // class-1 grass row resolves TerrFxRow::morale=+3 at this unit's own
     // hexId 202, so terrainTerm=3 below) -- FIX (W1-A, calcAttackNumber's
@@ -729,8 +729,9 @@ TEST_CASE("calcAttackNumberThresholds [RE] fix round (spec-review correction): t
     // [RE] both candidates derived inline from the SAME pinned formula
     // (combat.md's FUN_00464f70 pin), differing ONLY in which hex's Morale
     // value feeds the terrain term.
-    const double usingUnitOwnHex = ((60.0 * 4.0 + 0.0) * 0.2 - 5.0) * 0.02;    // WRONG (the reverted bug)
-    const double usingOpponentHex = ((60.0 * 4.0 + 0.0) * 0.2 - 40.0) * 0.02;  // CORRECT (this fix)
+    // The leaderless unit's +0x70 slot reads 1 (0044aed0's [1,99] clamp).
+    const double usingUnitOwnHex = ((60.0 * 4.0 + 1.0) * 0.2 - 5.0) * 0.02;    // WRONG (the reverted bug)
+    const double usingOpponentHex = ((60.0 * 4.0 + 1.0) * 0.2 - 40.0) * 0.02;  // CORRECT (this fix)
     REQUIRE(usingUnitOwnHex != Catch::Approx(usingOpponentHex));  // sanity: the two candidates must differ
     CHECK(actual.attackNumber == Catch::Approx(usingOpponentHex));
     CHECK(actual.attackNumber != Catch::Approx(usingUnitOwnHex));
@@ -2497,4 +2498,24 @@ TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutc
     const int expectedDefenderDelta = atkRatioSum - int(std::lround(double(defRatioSum) * 0.75)) + defenderClassAdj;
     CHECK(r.attackerMoraleChange == expectedAttackerDelta);
     CHECK(r.defenderMoraleChange == expectedDefenderDelta);
+}
+
+TEST_CASE("leaderInfluenceValue clamps every slot to [1,99]; a leaderless unit reads 1 "
+          "[RE 0044aed0 44b197..44b209]", "[stage15][leaders]") {
+    BattleState st;
+    LeaderState leader;
+    leader.u6 = 0;
+    leader.u7 = 150;
+    leader.u8 = 50;
+    st.leaders = {leader};
+    BattleUnit led;
+    led.leaderIdx = 0;
+    const BattleUnit leaderless;  // leaderIdx -1
+    CHECK(leaderInfluenceValue(st, led, LeaderInfluenceSlot::kMoraleBlend) == 1.0);
+    CHECK(leaderInfluenceValue(st, led, LeaderInfluenceSlot::kSeverityBias) == 99.0);
+    CHECK(leaderInfluenceValue(st, led, LeaderInfluenceSlot::kBreakpoint) == 50.0);
+    for (const auto slot : {LeaderInfluenceSlot::kMoraleBlend, LeaderInfluenceSlot::kSeverityBias,
+                            LeaderInfluenceSlot::kBreakpoint})
+        CHECK(leaderInfluenceValue(st, leaderless, slot) == 1.0);
+    CHECK(leaderU7For(st, leaderless) == 1);
 }
