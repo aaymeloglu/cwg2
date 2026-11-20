@@ -73,8 +73,8 @@ restored unseeded. A version-2 file without org sections is rejected when the
 scenario has `.ORG` rows. A file without an org table cannot hold minted leaders, so
 a pre-Stage-15 save taken after a Stage 11 replacement minted a leader is rejected.
 Re-basing converts the stored value only: a decision the old port made on the 100
-scale (a health band, a tier-2 test) can disagree with what the converted value
-would have given, and only a replay of the battle reproduces the faithful state.
+scale (a leader-health band) can disagree with what the converted value would have
+given, and only a replay of the battle reproduces the faithful state.
 Leaders past the scenario's `.LDR` rows are minted replacements.
 
 Each leader section stores `id=` (`.LDR` f0, or the id `0041de30` gave a minted
