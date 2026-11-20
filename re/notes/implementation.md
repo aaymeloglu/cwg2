@@ -7,16 +7,16 @@ not establish fidelity by itself.
 
 | Area | Live implementation | Evidence and remaining work |
 |---|---|---|
-| Combat | `engine/src/rules/combat.cpp` | `combat.md`: "Dyntrace 2026-07-11" establishes the standalone DRL dispatch; "Live combat formula family" identifies formulas and call sites. Campaign dispatch remains unverified. |
+| Combat | `engine/src/rules/combat.cpp`; `rules/combat_eligibility.cpp` (attack ladders `00490430`/`00491260`); `rules/retreat.cpp` (retreat search `0048a490`, `00498be0`, `00498990`); `rules/leader_replacement.cpp` (leader chain `00462e60`) | `combat.md`: "Dyntrace 2026-07-11" establishes the standalone DRL dispatch; "Live combat formula family" identifies formulas and call sites; "Stage 15 T1 pins" Q1-Q13 and "Stage 15 close-out (T10)" cover the ladders, the retreat search and the leader chain. Campaign dispatch remains unverified. |
 | Board membership | `engine/src/rules/battle_state.h` | `00498be0 -> 004974c0` removes destroyed units from the original board. The port retains their stable slots/last hex for reports but excludes them from occupancy. |
 | Stack order | `BattleState::unitsAt` | `combat.md`: rear-attack and defender selection consume occupant order. Saves must preserve arrival order. |
 | Turn and movement | `rules/turn.cpp`, `movement.cpp`, `orders.cpp` | `orders.md`: reinforcement placement, movement costs, rally and resupply; `gameplay.md` contains observed UI behavior. |
 | AI | `rules/ai_planner.cpp` | `ai.md`: confirmed scorers, approximated assignment wrappers and unresolved behavior. |
 | Save/load | `shell/save_file.cpp`, `shell/battle_restore.h` | `docs/formats/sav.md`: original format and the separate native format. Both UI and CLI use the same validated restore boundary. |
 
-Keep unresolved details explicit: positional stat names, initial leader health,
-the persistent flee driver, manual rally/routed movement, elevation, and AI
-assignment wrappers still need evidence. Their current notes and local code
+Keep unresolved details explicit: positional stat names, the routed unit's
+flee move `00497760` (the persistent flee driver), manual rally/routed movement,
+elevation, and AI assignment wrappers still need evidence. Their current notes and local code
 comments describe the individual limits; this list is not exhaustive.
 
 Use `docs/oracle/setup.md`'s latest addendum for the working Wine launch path,

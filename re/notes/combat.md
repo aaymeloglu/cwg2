@@ -1381,49 +1381,20 @@ Three health bands on the POST-wound leader health byte:
   this pass).
 - **`61-100`**: no effect, no notice.
 
-Replacement SOURCE (`FUN_00424370`, own debug string
-**`select_a_replacement_leader`** — renamed `combat_SelectReplacementLeader`):
-tries, in order, (1) the leader's own record's **dedicated
-second-in-command field** (`g_CombatLeaderTable+0x2f`/`+0x38` — a
-leader-to-leader cross-reference, NOT an org-chain walk and NOT a `.LDR`
-"commandId" lookup — resolving the plan's open question directly), valid
-only if that candidate is unassigned/alive/healthy(>60); (2) a same-side
-leader-database scan matching rank+branch (wildcard-aware); (3) a looser
-same-side scan ignoring rank/branch; (4) mint a fresh default leader
-(health=99, unassigned) if the whole database is exhausted. On success:
-`unit.leaderIdx` is repointed, the new leader's assigned bit is set, the
-old leader's assigned bit clears (and, for the dead/badly-wounded band
-specifically, its "removed" bit `+0x3f` is set permanently), and CR 0x18/
-0x19 (history stat) fires with a discriminant(4/5) on both the replaced
-unit and its opposing-side counterpart (an "enemy gets credit" bookkeeping
-step).
-
-**PORTED (Pass-4 tier fold, 2026-07-15).** `combat_SelectReplacementLeader`
-(`selectAndReplaceLeader`, combat.cpp) now implements the chain end-to-end,
-so a killed/mortally-wounded leader is ALWAYS replaced (and thus always
-announced — Pass-4 item 4, the owner's "leader killed, no modal" report). The
-prior port stopped at the org-pool scan and frequently found no candidate,
-leaving dead leaders silently unreplaced. Port shape vs the four pinned tiers:
-- **Tier A** = the unit's org leader pool (`BattleUnit::leaderPoolIdx`) — the
-  port's stand-in for tier 1's dedicated `+0x2f/+0x38` second-in-command field,
-  which this port does NOT parse (the pool is the unit's same-side reserve set).
-- **Tier B** = a same-side scan over `state.leaders` (tiers 2+3 COLLAPSED). The
-  candidate test is unassigned + healthy(>60). DEFERRED: tier 2's rank+branch
-  match then tier 3's looser scan are collapsed to "any same-side eligible" —
-  `LeaderRecord::rankId/branchId` exist but have NO observable effect in this
-  port (only leader HEALTH feeds combat), so the match is behaviorally inert.
-- **Tier C** = mint a fresh default leader (health=99, same side, unassigned)
-  when the DB is exhausted — FAITHFUL (the original mints; the "never invent a
-  leader id" caution was about UN-pinned inventing, not this pinned mint). A
-  minted leader parallels no `roster.leaders` row, so `battle_hud.cpp` guards
-  its name/portrait reads (`leaderIdx >= roster.leaders.size()` → blank name +
-  the existing placeholder-frame portrait). Name/portrait for a minted leader
-  are UNPINNED — minimal default, flagged.
-Two support changes: `LeaderState` gained a `side` (derived in buildBattleState
-from referencing units — `LeaderRecord` has no side column) and its `assigned`
-flag is now COMPUTED (true only for a unit's `leaderIdx`; org-pool-only reserves
-are unassigned, as tiers A/B require). The old `+0x3f` "removed" bit is still
-not modeled (assigned just clears).
+**Superseded (Stage 15).** This section first read the Combat.c helpers
+`FUN_00423ee0` (`check_for_and_replace_leader`) and `FUN_00424370`
+(`select_a_replacement_leader`: second-in-command field, rank+branch scan,
+looser scan, mint), and the port's first chain (Pass-4 "Tier A/B/C":
+per-unit pool copy `leaderPoolIdx`, a same-side scan, a mint copying the
+outgoing triad, a computed `assigned` flag and a side derived from
+referencing units) was modelled on `00424370`. The live wrappers run a
+different chain: `00462a60` → `00462b80` (wound roll) → `00462cf0` (bands,
+`+0x90`/`+0x94`) → `00462e60` (six tiers, apply, mint), pinned from the bytes
+in "Stage 15 T1 pins" Q9/Q10 below. Stage 15 ports that chain in
+`rules/leader_replacement.cpp` and removes `leaderPoolIdx` and `assigned`;
+the bands are 1-40 / 0 forced, 41-60 asked (`0x67`; the port takes the AI's
+Yes), 61-99 no effect (leader health never exceeds 99, `.LDR` f10). See
+"Stage 15 close-out (T10)" at the end of this file.
 
 ### Leader-modal band→string mapping — DEFERRED (Pass-4 backlog)
 The port fires string_1 **entry 14** (defender) / **entry 15** (attacker) — the
@@ -3069,10 +3040,10 @@ them:
    the retreat-notice/leader-modal treatment (NOT gated on
    `aiControlsCurrentSide()`; only outright rejections are silenced for the
    AI, per this file's own citation).
-   **NARROWED (review round)**: gated on two NEW fields,
-   `AttackResult::defenderTrappedDestroyed`/`attackerTrappedDestroyed`
-   (`combat.h`, set in `combat.cpp` at the two `resolveMoraleOutcome` call
-   sites from `RetreatResolution::destroyed`), NOT on the coarser
+   **NARROWED (review round)**: gated on `AttackResult::defenderTrappedDestroyed`
+   (`combat.h`, set from `RetreatResolution::destroyed`; Stage 15 removed the
+   attacker twin `attackerTrappedDestroyed`, since `00498990` never removes the
+   attacker), NOT on the coarser
    `defenderOutcomeKind`/`attackerOutcomeKind == kSurrenderDestroy`. That
    outcome kind ALSO covers the port's OTHER destroy site
    (`applyCasualtySeverity`'s own `evictUnit` call, casualties alone
@@ -4025,23 +3996,19 @@ exactly where the Stage 6 backlog left it.
    narrative already hinted the attacker's own fate is in play, not just its
    casualties.
 
-   **Port fix**: `rules/combat.cpp`'s `resolveAttack` now runs this second
-   check for `dispatch==kRangedMutual`, gated on the PRIMARY defender's own
-   weapon Range>1 AND `defenderOutcomeKind==kNone` (still standing) --
-   reusing the port's own `routCheck`/`retreatCheck`/`resolveRetreatOrDestroy`
-   pipeline for the attacker too (DRY reuse of the ALREADY-PORTED
-   `00498be0` formula family, rather than porting `FUN_00498990`'s own
-   distinct-but-structurally-similar retreat-hex search as a second,
-   near-duplicate resolver -- a documented, bounded simplification, not a
-   fabrication: this port already treats `00497760`/`00498990`/`00498be0` as
-   one "retreat-or-destroy" family per this file's own earlier salvage-map
-   framing). `AttackResult::attackerOutcomeKind` can now be `kRout`/
-   `kRetreat` (previously claimed impossible -- that claim was WRONG, this
-   is the correction); `AttackResult::attackerRetreatHexId` carries the
-   destination. See `combat.h`'s own citation on `attackerOutcomeKind` for
-   the full trail, and `combat_test.cpp`'s "kRangedMutual attacker
-   rout/retreat" test pair (with a verified mutation tooth) for the port
-   proof.
+   **Port (Stage 15):** `resolveAttack` runs this second check for
+   `dispatch==kRangedMutual`, gated on the PRIMARY defender's weapon Range>1
+   and `defenderOutcomeKind==kNone` (the original uses the last standing
+   Range>1 defender, `48f22c..48f275`; the same unit when there is one
+   defender). A broken attacker goes through `relocateBrokenAttacker`
+   (`rules/retreat.cpp`): formation 0 and outcome 2 on a rout (`48f450`,
+   `48f46c`), then `00498990` (own hex, then a hex adjacent to both, then the
+   mode-0 search) — never the defender's `00498be0`, and never removed. The
+   earlier port reused `resolveRetreatOrDestroy` for the attacker
+   (search-or-destroy); that reading of `00498990` was wrong and is replaced.
+   Unported: `00497760` after an outcome-2 attacker (it can remove the unit
+   and has its own notice).
+
 8. **RESOLVED (Stage 6 Task 15 Batch A F2, 2026-07-12) -- outcome: the
    original does not reuse the forward-only rear firepower multiplier or
    leader-roll flag on the return-fire round; passing `false` addressed
@@ -6527,10 +6494,12 @@ via `combat.h` `weaponIsIndirect`).**
   aimed hex. An occupied aimed hex delegates to `attackEligibilityFrom` with
   Line of Fire off. An empty hex passes the gates with `allowEmptyTarget`.
   An empty hex out of reach is 0xb, No_sir only. The MP preview follows.
-  Then comes `00464e50` (P-10, empty hex only by owner ruling): the
-  `calcAttackNumberAtHex(..., aimedHex)` mode-4 number must exceed 1.1
-  (Range > 1, or class 5 formation 0) or 1.2, otherwise string 41. A
-  friendly-occupied aimed hex is refused.
+  Then comes `00464e50` (P-10): the `calcAttackNumberAtHex(..., aimedHex)`
+  mode-4 number must exceed 1.1 (Range > 1, or class 5 formation 0) or 1.2,
+  otherwise string 41. A friendly-occupied aimed hex is refused. (At Stage 14
+  the port applied `00464e50` to indirect empty-hex targets only, by owner
+  ruling; Stage 15 T4 applies it, with the strength fallback, to every ranged
+  target, as the original does.)
 - Click path (`004161e0`, P-2): `handleMapLeftClick` first tries a move,
   silent when the unit is a deployed indirect unit. It falls through to
   `issueAttackOrder`→`issueIndirectFireOrder` only for the acting side's
@@ -6580,12 +6549,12 @@ effect on rules. As a result, the unspotted-enemy modal branch and the
   (`0048e740:245-260`) and the second LOS call
   `00433350(defender, g_ComboAttackerHex)` (`48ef70`), stays out of scope.
   The forward and return rounds are unchanged.
-- `00464e50` for ordinary (non-indirect) ranged attacks: the original
-  applies it to every ranged attack, but by owner ruling the port applies it
-  only to indirect empty-hex targets. For completeness, when the number
-  fails on a **populated** hex the original does not reject outright. It
-  passes if `00475180(attacker) / 004694d0(target) > 4.0` (`_DAT_004ea230`,
-  raw `464f2a..464f59`), so the T1 "`== 0` FAILS" wording above covers the
+- `00464e50` for ordinary (non-indirect) ranged attacks: **ported in Stage 15
+  T4** (#39) for every ranged target, superseding the Stage 14 owner ruling
+  that limited it to indirect empty-hex targets. When the number fails on a
+  **populated** hex the original does not reject outright: it passes if
+  `00475180(attacker) / 004694d0(target) > 4.0` (`_DAT_004ea230`, raw
+  `464f2a..464f59`), so the T1 "`== 0` FAILS" wording above covers the
   empty case only.
 - The original's No_sir-only feedback for ranged 0xb, and its rejection
   precedence 1 (MP) / 0xb (reach) / 3 (supply). The port shows the "no
@@ -6900,39 +6869,34 @@ a flee-target path (`00498810` / `00498710`, roster `+0xe4/+0xe8`, orders.md
 `round(UNITTYPE.MP * _DAT_004ea540)`, a `state_ExecuteMoveOrder` flee move,
 supply ← 0 during an attack, and removal when no path exists. So the final
 hex of any routed unit — and whether a routed ranged attacker really stays —
-depends on this function. The port has no counterpart (`orders.h:406-409`
-calls it unported). U.
+depends on this function. The port has no counterpart (the `orders.h`
+`sweepRoutedUnitsForRally` comment calls it unported). U.
 
-**Port mapping.** Defender: `resolveAttack` → `resolveMoraleOutcome`
-(`combat.cpp:2391`) → `resolveRetreatOrDestroy` (:1891-1956) →
-`findRetreatHex` (:1810-1889). The port writes `outcomeCode = 2` only after
-the search, on the found-rout branch (:1931), and never sets formation 0. The
-original's collapse (formation 0, `+0xac` 2) comes before the search (the
-port's `findRetreatHex` call at :1899), on the found and the trapped branch
-alike; the trapped branch then overwrites `+0xac` with 5 when it removes the
-unit. Attacker: the port models only the `0048e740` attacker
-(:2634-2657, `resolveMoraleOutcome` on the attacker), which **searches and
-moves** the attacker, or destroys it when trapped. The original's
-relocation step keeps a lone ranged attacker on its hex and never destroys it;
-what `00497760` then does to a routed one is U (above). The melee
-attacker's outcome feeds only the morale/VP aggregate and the CR 0x18 history
-term (:2260-2266, :2777, :2814); the port has no formation collapse,
-`outcomeCode = 2`, string 29 notice, supply −2 or relocation for it.
+**Port mapping (Stage 15 close-out; the T1-time mapping is superseded).**
+Defender: `resolveAttack` → `resolveMoraleOutcome` (`rules/retreat.cpp`)
+collapses a rout (formation 0, `outcomeCode` 2) before the search, then
+`resolveRetreatOrDestroy` → `findRetreatHex` (the `0048a490` mode-0 search);
+the trapped branch overwrites the code with 5 (`498e1f`) and removes the unit.
+Attacker: only the `0048e740` attacker has a pass — `relocateBrokenAttacker`
+collapses a rout and runs `00498990` (never removes; string 29 and supply −2
+on a withdrawal). The melee attacker's outcome still feeds only the morale/VP
+aggregate and the CR 0x18 history term: no collapse, `outcomeCode`, notice,
+supply −2 or relocation (new-issue draft at the close-out).
 
 Per site (the port has one morale pass per attack; exchange 2 re-applies
-only the stat decrements, `combat.cpp:2595-2620`):
+only the stat decrements):
 
 | Original site | Port counterpart |
 |---|---|
-| `48b50e` (`0048aba0` ex. 1, defender) | `resolveMoraleOutcome` defender call :2391 (kMelee); no collapse |
+| `48b50e` (`0048aba0` ex. 1, defender) | `resolveMoraleOutcome` (kMelee), collapse then search |
 | `48c121` (`0048aba0` ex. 2, defender) | none — no exchange-2 morale/retreat pass |
-| `48ce9d` (`0048c510` ex. 1, defender) | :2391 (kRearAttack); no collapse |
+| `48ce9d` (`0048c510` ex. 1, defender) | `resolveMoraleOutcome` (kRearAttack), collapse then search |
 | `48dabc` (`0048c510` ex. 2, defender) | none |
-| `48e4a7` (`0048dee0`, defender) | :2391 (`kShortNoReturn`, Range 1); no collapse |
-| `48f369` (`0048e740`, defender) | :2391 (kRangedMutual); no collapse |
-| `48b3e2`, `48bfcd` (`0048aba0` attacker) | none (predictor only, :2260-2266, :2777) |
+| `48e4a7` (`0048dee0`, defender) | `resolveMoraleOutcome` (`kShortNoReturn`, Range 1), collapse then search |
+| `48f369` (`0048e740`, defender) | `resolveMoraleOutcome` (kRangedMutual), collapse then search |
+| `48b3e2`, `48bfcd` (`0048aba0` attacker) | none (predictor only) |
 | `48cd6d`, `48d986` (`0048c510` attacker) | none (predictor only) |
-| `48f450` (`0048e740` attacker) | :2643 `resolveMoraleOutcome` on the attacker — searches/destroys instead of `00498990` |
+| `48f450` (`0048e740` attacker) | `relocateBrokenAttacker`: collapse on a rout, then `00498990` |
 
 ### Q7. `LAB_0048f3ea` and `DAT_004f9ee0` (B, `t1/raw_48f3b0_48f480.txt`, `490c80..490dd0`)
 
@@ -7059,7 +7023,8 @@ the bytes: `g_UnitDataTable` ptr `7d0fc0` (stride 0xf8), `g_OrgTable` `7d0fc4` (
 Every table below is **bytes-verified** unless tagged.
 
 **Record offsets this chain uses** (leader offsets from the `.LDR` jump table, Q10; resolver
-offsets from `loader_ResolveRosterRefs` `00408b70`, decomp-only):
+offsets from `loader_ResolveRosterRefs` `00408b70`, decomp-only at T1; the rows marked B
+were read from the bytes in plan part C (F3) and the T8/T9 reviews):
 
 | Table | Offset | Meaning | Source |
 |---|---|---|---|
@@ -7071,14 +7036,14 @@ offsets from `loader_ResolveRosterRefs` `00408b70`, decomp-only):
 | org | `+0x84` | side (`.ORG` f12) | B |
 | org | `+0x90` / `+0x98` / `+0xa0` | corps / division / brigade ancestor ids (`.ORG` f15-17) | B |
 | org | `+0xb0..+0xbc` / `+0xc0..+0xcc` | 4 pool leader ids (`.ORG` f19) / resolved indices | B |
-| org | `+0xd0` | unit index that maps to this org (99999 if none) | 408b70 (D) |
+| org | `+0xd0` | unit index that maps to this org (99999 if none) | 408b70 (B, `408c05`/`408c1b`, F3) |
 | org | `+0xd4` | level 0 corps … 3 regiment (`.ORG` f20) | B |
 | unittype | `+0x44` / `+0x48` | Branch id / resolved BRANCH row index | `004a11e0` writes `+0x48` (B, below) |
 | leader | `+0x54` `+0x58` `+0x60` | side / branch id / rank id (`.LDR` f3/f4/f5) | B (407040) |
-| leader | `+0x64` | resolved RANK index (position in RANK.TXT) | 408b70 (D) |
+| leader | `+0x64` | resolved RANK index (position in RANK.TXT) | 408b70 (B, leader pass `408eb2..408ec7`, F3) |
 | leader | `+0x78` | live health (`.LDR` f10) | B |
-| leader | `+0x80` | "referenced" flag: reset to 0, set 1 when any unit leader field, org commander, org f18 slot or org pool names the leader | 408b70 (D) |
-| leader | `+0x84` / `+0x88` | current org id / org index | 463600 writes `+0x84` (B); 408b70 resolves `+0x88` (D) |
+| leader | `+0x80` | "referenced" flag: reset to 0 (`408b8c`), set 1 on every row whose id a unit leader field (`408c9c`), org commander, org f18 slot or org pool (`408d46`/`408d6e`/`408d9a`) carries; no break, so duplicate ids are all marked | 408b70 (B, F3; Stage 15 T8/T9) |
+| leader | `+0x84` / `+0x88` | current org id / org index: the org pass gives `+0x84` the id of the LAST naming org (`408d46..408dac`), the leader pass sets `+0x88` to the first org with that id (`408e61..408e78`) | 463600 writes `+0x84` (B); 408b70 (B, F3; Stage 15 T9) |
 | leader | `+0x90` / `+0x94` | out-of-action flags (`.LDR` f14/f15; loader clamps to 0/1) | B (407040 tail 407284..) |
 | branch row | `+0xcc` / `+0x10c` / `+0x14c` | max / target / min rank **id**, 8 dwords each, index `side*4+level` (side 0 Confederate) | `loader_ReadBranchTable` 004074d0 (B: only these 24 dword stores) |
 | branch row | `+0xec` / `+0x12c` / `+0x16c` | the same three arrays as **RANK indices** | `004a11e0` (B, below) |
@@ -7241,36 +7206,25 @@ A tier-2 refill that ends in a mint draws during the recursion, before the outer
 therefore draws 1, 2, or 2 + (number of mints along the refill path). Everything is on the
 `rng_RandCrt` stream.
 
-**Port mapping (at `70271e8`).**
-- `rollLeaderCasualty` `engine/src/rules/combat.cpp:1234-1273` matches 462b80: the formula at
-  :1242-1251, draw 1 `rng.roll(0, 99)` at :1253 with the same strict `roll < chance` (:1254),
-  draw 2 `rng.roll(0, 129)` at :1258, the floor and kill/wound split. The port lacks only the
-  debug force flag and the player-relative counters. Its `[0,100]` clamp is inert.
-- `leaderHealthBand` :1140-1144 matches 462cf0's three bands. The port replaces in the 41..60
-  band without asking, which equals the AI auto-answer; the human Yes/No is not modelled. The
-  port does not set `+0x90/+0x94`.
-- `selectAndReplaceLeader` :1165-1232 is the `00424370` shape and matches **no** live tier:
-  - Its Tier A (:1176-1180) is a first-eligible pool scan gated on `!assigned && health > 60`
-    (`leaderEligible` :1149-1154). Tier 1 has no health or assigned test and picks the lowest
-    rank id.
-  - Its Tier B (:1188-1192) is "any same-side eligible leader" and has no live counterpart.
-  - Its mint (:1217-1230) copies the outgoing triad. The original writes 50/50/50, 99/99, a
-    rank id and rand%20.
-
-**Data the port has / lacks, per tier.**
-- The port loads `.UDT`, `.LDR`, `.ORG`, `UNITTYPE.TXT` and `WEAPON.TXT` (`game_set.cpp:193-197`).
-  It does **not** load `BRANCH.TXT` or `RANK.TXT` (no loader; `roster.h:65-68` only names them in comments for the `.LDR` field 4/5 joins).
-- `BattleState` (`battle_state.h`) holds no org table. Each `BattleUnit` holds a private copy of
-  its org's pool (`leaderPoolIdx`, built at `battle_state.cpp:47-55`). `LeaderState` (`battle_state.h:110-117`)
-  holds only health, assigned, a derived side and u6/u7/u8.
-
-| Tier | Needs | Port status |
-|---|---|---|
-| 1 | org pool per **org**, mutable (`4637e0` removal is shared by every unit of the org); leader rank id `+0x60` | pool: per-unit copy (needs per-org state); rank id: `LeaderRecord::rankId` (roster.h:70), not in `LeaderState` |
-| 2 | org id, level `+0xd4`, parent ids `+0x90/+0x98/+0xa0`, unittype `+0x58` → Branch `+0x44`; mutable org commander `+0x64/+0x68`; leader current org `+0x88`; health; rank id | static `OrgRecord` has id, `orgLevel`, `corps/division/brigadeOrgId`, `leaderId`, field 3 (= unittype id, misnamed `parentOrgId`); UNITTYPE `Branch` column available. **Missing**: mutable per-org commander and leader→org (`+0x84/+0x88`) state in `BattleState` |
-| 3, 4 | the above, plus org `+0xd0` (org has a unit), org side `+0x84`, BRANCH max/min rank per side×level (`+0xec/+0x16c`), RANK index (`+0x64`) | `+0xd0` derivable from roster units' org (and `.UDT` f22 attached org); side: `OrgRecord::side`. **Missing**: BRANCH.TXT and RANK.TXT |
-| 5 | leader side `+0x54` (`.LDR` f3), `+0x80` referenced flag, `+0x90` flag (`.LDR` f14), branch id, rank id/index, BRANCH band | **Missing / wrong**: `LeaderState::side` is derived only for leaders some unit or pool references (battle_state.cpp:205-223), so an unreferenced Union leader reads side 0. `.LDR` f3 sits in `LeaderRecord::raw`. `assigned` is set only from unit `leaderIdx`, while the original's `+0x80` also counts org commanders, the org f18 slot and pools. `+0x90` is not modelled. BRANCH/RANK are not loaded |
-| 6 | org side and level, unittype branch row, BRANCH min rank id `+0x14c`; name strings only for display | **Missing**: BRANCH.TXT (min rank). Name is display-only |
+**Port mapping (Stage 15 close-out; the T1-time mapping at `70271e8` — `selectAndReplaceLeader`
+in the `00424370` shape with Tier A/B/C, the per-unit `leaderPoolIdx` copy, the computed
+`assigned` flag, a side derived from referencing units and no BRANCH/RANK — is superseded).**
+- `rollLeaderCasualty` (`rules/leader_replacement.cpp`) ports 462b80: the formula, draw 1
+  `roll(0, 99)` with the strict `roll < chance`, draw 2 `roll(0, 129)`, the floor at 0 and the
+  kill/wound split. Missing: the debug force flag and the player-relative counters.
+- `leaderHealthBand` ports 462cf0's three bands; the replacement sets `+0x90` for health 1..60
+  (41..60 takes the AI's Yes for both seats; the `0x67` question is not asked). `+0x94` is not
+  modelled.
+- `selectAndReplaceLeader` → `replaceOrgLeader` ports 00462e60: tiers 1-5 and the mint in order,
+  the tier-2 refill (with a port depth guard; the original is unbounded), `00463600`'s apply
+  (installs the last row of the chosen id), `004637e0`'s pool clear and the mint
+  (`00462f90`: 50/50/50, health 99, the BRANCH minimum rank for the org's side and level, id from
+  `0041de30`, one portrait draw discarded).
+- Data: `ScenarioSet` loads `BRANCH.TXT`/`RANK.TXT` (`gamedata/branch_rank.{h,cpp}`);
+  `BattleState::orgs` (`OrgState`) holds the org table with its mutable commander and pool;
+  `LeaderState` holds `.LDR` f0 id, f3 side, f4 branch, f5 rank (and index), f10 health and f14
+  `+0x90`. `+0x80` and `+0x88` are derived on demand by leader id (`referencedLeaders`,
+  `leaderOrgIdx`); org `+0xd0` is the load-time fact with removed units dropped (`orgHasUnit`).
 
 ### Q10. Leader live health (B; `t1/laneC/ldr_*`)
 
@@ -7302,14 +7256,10 @@ therefore draws 1, 2, or 2 + (number of mints along the refill path). Everything
     `SCENARIO` (five STONES files have 2 rows each) plus 1 in
     `SAVEGAME/TUTOR1.LDR`.
   - Fields 14/15 (`+0x90/+0x94`) are 1 only in TUTOR2 (16/19 rows).
-- **Port verdict: wrong.** `LeaderState::health` defaults to 100 (`engine/src/rules/
-  battle_state.h:111`, comment :109 "a port assumption"). `buildBattleState` assigns that default
-  (`battle_state.cpp:176`) and copies only u6/u7/u8 (:178-182). No code reads `.LDR` field 10.
-  The fix is to **load field 10**, not to change the constant to 99: 137 corpus rows differ from 99
-  (108 in `SCENARIO`, 1 in `TUTOR1`, 28 in `TUTOR2`). The field is already serialized (`save_file.cpp:161,171`),
-  so no save-format change is needed for health itself. Consequences of the current 100:
-  - Every leader passes tier 2's `>= 99` even after a scenario-authored wound.
-  - Post-hit bands are off by one point (and by up to 41 for the 59-health leaders).
+- **Port (Stage 15 T8c):** `buildBattleState` copies `.LDR` field 10 into `LeaderState::health`
+  (the default 99 serves hand-built fixtures only); no leader starts at 100. A pre-Stage-15 save
+  (version 1, no org table) is re-based on load: `max(0, f10 - (100 - saved))`
+  (`docs/formats/sav.md`).
 
 ### Decision-affecting findings (Stage 15 T1)
 
@@ -7445,3 +7395,110 @@ the proposed amendment is one line. The spec itself is not edited here.
     *Amend:* "Model `+0x90` as set by `00462cf0` and loaded from `.LDR` f14;
     the 41..60 human question stays the AI answer (replace) unless the owner
     wants the modal."
+
+## Stage 15 close-out (T10) — what is ported, where, and what is not (2026-11-20)
+
+Branch `stage15` from `51635ef`. Raw-byte facts are in "Stage 15 T1 pins" above (Q1-Q13) and in
+plan part C's F1-F6 (`docs/superpowers/plans/2026-11-18-stage15-part-c-leaders-and-closeout.md`);
+per-task evidence under `re/export/stage15-evidence/t2` … `t9` (local, gitignored).
+
+**Lane A — attack ladders (#41, #39).**
+- `rules/combat_eligibility.{h,cpp}` (split out of `combat.cpp`, `4745e85`): `attackEligibilityFrom`
+  dispatches on weapon Range ≥ 2 (`00416c10`) to the ranged ladder `00490430` (0xd night, 10
+  limbered, 1 Attack MP, 0xb reach, 3 supply, 2 worthiness, 0xc Line of Fire for direct weapons)
+  or the melee ladder `00491260` (0xd, 1 reach, 1 `00491760` reform + MP, 2 `004651c0`, 2
+  `00464e50`, 7/5 `00464a70` when a Charge is armed, 3 supply, 6 supply − Charge). Rung 9 (code
+  −1, the `0048a490` mode-1 flank probe and its `0x65` WARNING) is `planAttack`'s
+  (`rules/attack_plan.cpp`). One options struct `AttackEligibilityOptions` (S14-2).
+- `00464e50` worthiness with the strength fallback (`attackWorthy`), on every ranged
+  target and on the melee ladder (T4, T5). `004651c0` reads the difficulty byte and the leader
+  block; `leaderInfluenceValue` clamps every slot to [1, 99] (`44b197..44b209`, `2247fb5`).
+- Refusal codes (`AttackRefusal`, `rules/movement.h`) and one feedback table
+  (`attackRefusalFeedback`, `rules/presentation.h`) mirroring `00490330`; AI refusals present
+  nothing (Q12).
+
+**Lane B — retreat search and relocation (#38).** `rules/retreat.cpp`: `admitsOnOriginalMap`
+(`004dca30` flag 1 with `00475620`), `findRetreatHex` (`0048a490` mode 0 with `00434230`'s d, an
+exact per-call memo), the rout collapse before the search at the four wired defender sites, the
+trapped branch (outcome 5, `498e1f`), and `relocateBrokenAttacker` / `chooseAttackerRelocation`
+(`00498990`, the `0048e740` attacker only). Details: `orders.md` "Stage 15 close-out (T10)".
+
+**Lane C — leader replacement (#27).** `gamedata/branch_rank.{h,cpp}` (BRANCH/RANK loaders,
+`00407390`/`004074d0`); `BattleState::orgs` and the `LeaderState` chain fields (T8);
+`rules/leader_replacement.{h,cpp}`: `rollLeaderCasualty` (`00462b80` + `00462cf0`),
+`selectAndReplaceLeader` (`00462e60`: tier 1 `004636b0`, tier 2 `004634e0` with the refill, tier
+3 `00463390`, tier 4 `004632a0`, tier 5 `004631d0`, mint `00462f90`; apply `00463600`, pool
+clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
+
+**Findings the tasks made after T1 (they supersede the plan text).**
+- Part B drafting decision 9 is superseded by the bytes: `00498990` and `00497550` never write
+  `+0xa4..+0xa9`; only the unported `00497760` clears facing history (`497d71`). The port clears
+  it only for a routed attacker.
+- Part B drafting decision 16 is superseded: `0048e740` charges the attacker's flat −1 at
+  `48ed75..48ed95`, before the defender loop (`0048dee0` at `48e37e..48e385`). The port charges
+  it after the attacker's morale check and before the relocation (`supplyCost` is 1 for every
+  resolved attack); the morale checks still read pre-cost supply (WATCH S15-B14).
+- Leader id joins are LAST-match: `00408b70`'s org pass and unit join have no break, and `.LDR`
+  id 21012 appears twice in 18 shipped files (CHAMP1 org 98 pool slot 1 → row 1039, not 340).
+  One `Roster` id→row map, last-wins, serves every join. Every row with a referenced id is
+  marked referenced.
+- `LeaderState::id` (`.LDR` f0) exists so `+0x80` and `+0x88` can be derived by id. A mint's id
+  comes from `0041de30` (per-side counters `004ed154`/`004ed158`, static 40000/80000, raised to
+  the side's largest id at load by `004d9920`, incremented before use at `41de3e`/`41de54`). The
+  original's counter lives for the whole process; the port recomputes it from the saved rows,
+  which equals it for a fresh process.
+- `00463600` installs the last row holding the chosen id (`463630`/`46366f` write the id, the
+  re-resolve `4636a1` picks the last row); `004637e0` clears the slot in the leader's last naming
+  org (`4637f1`).
+- The tier-2 refill recursion (`462ec8..462edd`) has no bound in the original. The port counts
+  refills and throws `std::logic_error` past `orgs.size()`: a PORT guard, reachable only from a
+  corrupt or hand-edited save (WATCH S15-D18).
+- A unit with outcome 5 is deleted from the original's roster by `0046c670` (every wrapper tests
+  `+0xac == 5`, e.g. `48b7da`/`48b7e4`) and `00408b70` re-runs, so org `+0xd0` and leader `+0x80`
+  change in play. The port drops such units from `orgHasUnit` and `referencedLeaders`
+  (`45be2e7`); other `0046c670` callers are unmapped (WATCH S15-D19).
+- Save format version 2 (`7ac8a4c`): no per-unit `leaderpoolidx=` or per-leader `assigned=`. A
+  version-1 file is seeded from the scenario only when it has no org table (pre-Stage-15); its
+  leader health is re-based `max(0, f10 − (100 − saved))`, which converts the value but cannot
+  undo a decision the old port took on the 100 scale; such a file holding a Stage 11 minted
+  leader is rejected. A version-1 file with an org table (the interim format) loads unseeded.
+  `docs/formats/sav.md` has the rules.
+
+**Owner-facing changes to earlier behaviour or rulings.**
+- The Stage 11 AI Charge fall-through is gone (part A decision 8 / C3): a refused or
+  auto-declined AI Charge refuses the attack instead of becoming an ordinary attack. No grind
+  moved (no AI Charge was refused in any of the seven grinds, T5 evidence).
+- The Stage 14 ruling "`00464e50` applies to indirect empty-hex targets only" is superseded
+  (part A C2): it applies to every ranged target (`indirect_fire_test.cpp` worthiness case
+  flipped in T4).
+
+**Standing deviations and bounds (ledger rows in `docs/superpowers/QUALITY-LEDGER.md`).**
+- Range 0 and 1 melee keep the Stage 13 complete move + Form + Attack budget (Q2; orders.md
+  "Stage 13 T4").
+- The `0x67` question (health 41..60) is not asked; both seats take the AI's Yes (S15-C2).
+  `+0x94` (`.LDR` f15) is not modelled (S15-C3).
+- Units dropped at load (off-board) do not count as referencing a leader (S15-C1).
+- Minted leaders: the portrait draw is consumed and discarded; no name; the HUD draws neither
+  (S15-C5).
+- BRANCH row and band rank indices resolve first-match where `004a11e0` takes the last match
+  with no default (S15-C6; ids are unique as shipped).
+- The flank rung's approach and bounds (S15-A1), `canAttackHex` as a terrain-free subset
+  (S15-A2), rung 8 before the `0x70` confirm (S15-A3).
+- Retreat bounds S15-B1..B5 and S15-B14 (see `orders.md` close-out).
+- Not ported (port bound at `leaderInfluenceValue`): the u6/u7/u8 health rescale
+  (`0044b8b0`/`0044b8f0`), the attached-org commander override (`.UDT` f22) and the
+  neighbouring-echelon blend in `0044aed0`.
+
+**Unported (new-issue drafts at the close-out).** `00497760` (post-rout flee or surrender), the
+melee attacker rout sites including the `48cd95` quirk, the exchange-2 morale pass, the
+mid-attack leader questions (`00462cf0` modals `0x78`/`0x67`), the defender's artillery
+withdrawal `LAB_0048f3ea` (#11), `0048dee0`'s unconditional `00498990(0)` (`48e54c`), the rout
+stores stat7 ← 1 (`48f195`, `48f2be`), the attacker check against the last Range > 1 defender
+(`48f22c..48f275`), movement onto hexes `00475620` rejects, the leader-rating rescale and
+attached-org override, and the other `0046c670` callers.
+
+**History corrected in place at this close-out:** the Combat.c `00424370` replacement text and the
+Pass-4 Tier A/B/C port description; the `attackerTrappedDestroyed` mention; the attacker
+"search-or-destroy" port fix; the Stage 14 `00464e50` empty-hex-only statements; the Q6 port
+mapping table; the Q9 record table's `00408b70` tags (now B); the Q9 port mapping and data table;
+the Q10 port verdict ("health 100").

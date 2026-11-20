@@ -41,7 +41,9 @@ constexpr size_t kMaxAiGroups = 49;
 // division-level org nodes) -- brigade-level grouping, NOT corps-level
 // (the prior pass's corpsOrgId substitution was materially coarser than
 // the original, a genuine bug this fix round corrects, not a relabeled
-// approximation).
+// approximation). Port bound: DAT_004ec18c is the scenario `level=` key
+// (00471f80), 2 in 147 of the 215 shipped .SCF/.SAF files (BULL1 included), so the
+// original usually takes each function's level-2 branch; revisit with #42.
 //
 // Residual, still-approximated tail: if BOTH brigadeOrgId and
 // divisionOrgId are sentinel/unresolved (a unit whose own org node sits at

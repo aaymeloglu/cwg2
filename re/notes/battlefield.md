@@ -776,10 +776,11 @@ roster/file order. `BattleScreen::findFirstPlayerUnit()` now implements
 this (`battle_screen.cpp`), with ONE pinned deviation from the literal
 disassembly: the outer echelon filter (Corps vs. Division, driven at the
 real address by `DAT_004ec18c`) is fixed to Corps level unconditionally
-rather than reading that global, because `DAT_004ec18c` turns out to be a
-SCENARIO-EDITOR-only UI setting (`ui_ScenEditDlgProc`'s "down to regiment
-level" checkbox, `FUN_00471310`) that no code on the real battle-load path
-ever writes — its raw static value (0) would algebraically select Division
+rather than reading that global. (The reason first given here — that
+`DAT_004ec18c` is a scenario-editor-only setting no battle-load code writes —
+is wrong: the scenario `level=` key writes it; see the Stage 15 correction
+below. The Corps-level choice stays a recorded deviation pending #42 /
+Stage 16.) Its raw static value (0) would algebraically select Division
 level, which a direct BULL1.ORG/BULL1.UDT check rules out for the pinned
 oracle outcome (unit 1003 "Potomac Army" fails the Division-level ancestry
 test and only matches at Corps level). See `findFirstPlayerUnit()`'s own

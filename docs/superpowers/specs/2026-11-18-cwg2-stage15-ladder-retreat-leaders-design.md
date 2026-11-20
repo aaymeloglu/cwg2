@@ -10,7 +10,10 @@ leader chain; include the attacker relocation `00498990` in Lane B; file the
 post-rout flee move `00497760`, melee attacker rout and the second-exchange
 rout pass as new issues. T1's pins are in `re/notes/combat.md` "Stage 15 T1
 pins" (commits `258e104`, `476e5a5`); where they replace text below, the
-section "T1 amendments" at the end governs.
+section "T1 amendments" at the end governs. **Implemented (T2-T9) and documented
+(T10) on `stage15` through `4234033`, 1471 tests (2026-11-20); the whole-stage audits
+and final runs are pending. "Close-out corrections" at the end records where the
+text below was superseded.**
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 14 (PR #43), merged at `main @ 51635ef`; 1357/1357
 tests green, both CI checks passed.
@@ -559,3 +562,28 @@ behaviour change, T8c health and side from `.LDR`); T9 is three (T9a neutral
 move, T9b the chain and mint, T9c removal of the old pool fields). T5 is one
 commit because the rules and the shell's Charge flow cannot be split while
 staying buildable.
+
+## Close-out corrections (2026-11-20)
+
+One sentence each; the binding text is named.
+
+- The original task table (T0-T7, "Task structure") is replaced by the amendment table
+  (T0-T10) and the plan's three parts.
+- Lane B's "six defender sites" means four wired sites (`48b50e`, `48ce9d`, `48e4a7`,
+  `48f369`); `48c121` and `48dabc` belong to the unported second exchange, and the trapped
+  branch ends with outcome code 5, not 2 (part B coordinator ruling; "Plan-drafting
+  amendments", Lane B).
+- Lane C "Tier 2 (health > 98)" reads as the amendment's ≥ 99 (`cmp 0x63; jl`, the same test).
+- Lane C design item 3's portrait/name clause is resolved as "consumed and discarded" (part C
+  decision 7; ledger S15-C5).
+- Lane A design item 4's "`canAttackHex` … delegates" is resolved as the terrain-free subset
+  (part A C6; ledger S15-A2).
+- Lane A item 6's "the shell already resolves it" means `TurnController::isNight`, not
+  `BattleModel::night` (part A C7).
+- "Saves stay version 1" is superseded: T9c removed saved fields and bumped the save format to
+  version 2; a version-1 file without an org table is seeded, one with an org table loads
+  unseeded (part C ruling 6 after T8; `docs/formats/sav.md`).
+- "T5 is one commit" is superseded: T5 landed as a fixture-helper prep commit, the ladder commit
+  and a comment commit, then review fixes (`d36a241`, `7dcfd22`, `bd012aa`, `65f90b1`).
+- The tier-2 refill has a port depth guard (the original has none; part C decision 13 amended
+  by the T9 review, ledger S15-C4).

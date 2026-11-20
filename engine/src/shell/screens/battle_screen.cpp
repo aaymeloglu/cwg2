@@ -142,26 +142,14 @@ std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const std::vector<UnitRecord>& units = roster.units;
     const int classCol = findColumn(unitTypes_, "class");
 
-    // FUN_00449cb0's outer org-table walk additionally filters on echelon
-    // level (Corps=0 vs Division=1), chosen at the real address by
-    // DAT_004ec18c -- but that global is a SCENARIO-EDITOR-only UI setting
-    // (ui_ScenEditDlgProc's "down to regiment level" checkbox pair,
-    // FUN_00471310/ui_ScenEditApplySettings) that no code on the actual
-    // battle-load path ever writes; it is not a scenario property, and its
-    // raw on-disk static value (0) would algebraically select Division level
-    // instead. A direct corpus check settles it: BULL1's pinned selection
-    // (unit 1003 "Potomac Army") is attached directly to ORG id 1000, a
-    // Corps-level node (BULL1.ORG row 168: orgLevel==0, corpsOrgId==1000,
-    // self-inclusive) -- it FAILS the Division-level ancestry test (its own
-    // org's divisionOrgId is 99999, "none") and only matches at Corps level.
-    // This port therefore fixes the search to Corps level (orgLevel==0)
-    // unconditionally -- the one value consistent with the pinned oracle
-    // outcome, not the literal (and, on the evidence above, seemingly
-    // unreachable-during-real-play) disassembly default. Deviation from the
-    // literal DAT_004ec18c read, not from the pinned RESULT; flagged for the
-    // live session if a scenario turns out to have no Corps-level org for a
-    // side at all (this port then falls through to std::nullopt, same as
-    // "no at-start units for this side" today).
+    // FUN_00449cb0's outer org-table walk also filters on echelon level, chosen by
+    // DAT_004ec18c, the scenario's `level=` key (00471f80 stores atoi at struct
+    // +0x834, 0x4eb958 + 0x834 = 0x4ec18c; BULL1 is 2). The port fixes the search to
+    // Corps level (orgLevel == 0): BULL1's pinned selection (unit 1003 "Potomac Army",
+    // attached to Corps-level org 1000, BULL1.ORG row 168, whose divisionOrgId is
+    // 99999) matches only there. Port deviation pending #42: how 00449cb0 maps the
+    // key's value to a level is not re-derived. A side with no Corps-level org falls
+    // through to std::nullopt, as "no at-start units for this side" does.
     for (const OrgRecord& org : roster.orgs) {
         if (org.side != side || org.orgLevel != 0) continue;
 

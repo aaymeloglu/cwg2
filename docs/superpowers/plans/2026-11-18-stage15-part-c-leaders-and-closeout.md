@@ -2950,12 +2950,104 @@ gh pr checks --watch --interval 10
   play-test (suggested: a leader casualty in BULL1, a night attack refusal, a
   flank-probe confirm).
 
-## Stage 15 close-out (T10) — documentation checkpoint
+## Stage 15 close-out (T10) — documentation checkpoint (2026-11-20)
 
-Written by T10 Step 5: task and review provenance, plan deviations folded in from
-every task, acceptance numbers, mutation summary, the T0-vs-final grind table and
-the ledger audit, in the shape of Stage 14's close-out section
-(`2026-09-30-stage14-retreat-los-indirect.md:3756-`).
+Code checkpoint: `4234033` on `stage15`, cut from `main @ 51635ef`. T10 commits: `40b4932`
+(code/test/comment touch), `4234033` (comment and `sav.md` wording), then the docs commit that
+carries this section. T2–T9 each had a spec review and a separate quality review of the committed
+head, with fix rounds re-reviewed before the next dispatch. History is linear; T2–T6 were
+integrated under new hashes (task-branch hashes in the evidence indexes map as listed below).
+The whole-stage spec audit, quality audit, final runs (Steps 6–8) and Step 9 are pending; they
+record their own heads. Evidence: `re/export/stage15-evidence/<task>/INDEX.md` (local,
+gitignored), T10 in `t10/INDEX.md`, drafts in `closeout/`.
+
+### Task and review provenance
+
+| Task | Commits on `stage15` (task-branch hash) | Tests at tip | Outcome |
+|---|---|---|---|
+| Design/plan | `70271e8`, `9d2dd8a`, `6b1fd14`, `6cfb6e9`, `fb08c30`, `3b51b26`; rulings `529db01`, `ff836e1`, `1d9a21d`, `47e5c0e`, `f5aa3df`, `99f03ca` | — | Andy approved the spec; rulings after each task bind later tasks |
+| T0 baseline | none (`51635ef`) | 1357 | seven grinds recorded (`baseline/INDEX.md`) |
+| T1 pins | `41670fb`, `878d99d`, `d057e51`, `d4c9c8d` | 1357 | Q1–Q13 in `combat.md`, `orders.md` |
+| T2 split + options (S14-3, S14-2) | `4745e85` (`fa00f6b`), `57cd9e6` | 1357 | behaviour-neutral; 3/3 mutants killed |
+| T3 ranged ladder, codes, table (#41) | `83e167b` (`372960b`), `3c8805a` (`0ef4166`), `371a4d5` (`de97afc`), `0f7764b` (`a8e4423`), `c03eddb` (`946c145`) | 1371 | 13a survives (argued equivalent) |
+| T4 `00464e50` (#39) | `66e8c1b` (`f426072`), `c47e43d` (`b89bbff`) | 1378 | 10/10 + m11 killed |
+| T5 melee ladder, flank, Charge rungs | `d36a241` (`1c8a376`), `7dcfd22` (`d22373f`), `bd012aa` (`db28be6`), `65f90b1` (`b0eef83`) | 1397 | 31 mutants; 19b killed in the fix round |
+| T6 retreat search (#38) | `1650cf2` (`03a596c`), `d06296a` (`f6307ea`), `bff0e9f` (`038a433`), `f4454e0` (`968d318`), `23b68ad` (`382f210`) | 1413 | 17 + r1 mutants; MEMO-noaway survives (argued equivalent) |
+| T7 attacker relocation `00498990` | `95cc8e6`, `8e73ec4`, `dd29052`, `f7c5f63`, `823c33e`, `78e3504` | 1421 | 21 + X1–X4 killed; decisions 9 and 16 superseded by bytes |
+| T8 BRANCH/RANK, org/leader state, saves, health/side | `dcdf513`, `e57de59`, `a87d7d7`, `f8be0ad`, `863537a`, `2e3b6b5`, `020ec2f`, `22139e4` | 1441 | C3 survives (equivalent); 2VICKS5 delta attributed to the side source |
+| T9 chain `00462e60`, mint, removals | `7886691`, `2247fb5`, `6c65a2b`, `2a0a88f`, `7ac8a4c`, `b3db854`, `df3bd87`, `96af6e6`, `dd59aee`, `45be2e7`, `ad80643`, `5b33716`, `a2acc7b`, `39a8023`, `64bec6b`, `bb28071` | 1471 | 71 + fix-round mutants; equivalents M10b, M22f, M24e, M24f; model vs port 26,664 runs, 0 mismatches |
+| T10 close-out | `40b4932`, `4234033`, docs | 1471 | 0 warnings, serial and parallel green, RE checks green, grinds 31/31 identical to `t9/c/grinds` |
+
+### Deviations from the plan text, folded in
+
+- **Part B decision 9 superseded (T7 spec):** facing history is cleared only for a routed
+  attacker (`00497760` `497d71` is the only clear); a withdrawing attacker keeps it.
+- **Part B decision 16 superseded (T7 spec):** the flat −1 precedes the relocation; `supplyCost`
+  is 1 for every resolved attack; the morale checks still read pre-cost supply (S15-B14).
+- **Part B decision 12 replaced (T6):** an exact per-call memo keyed on (origin, away, budget).
+- **Part C decision 3 amended (ruling 6 after T8):** save format version 2; a version-1 file is
+  seeded only when it has no org table.
+- **Part C decision 13 amended (T9 fix round):** the tier-2 refill has a port depth guard
+  (`std::logic_error` past `orgs.size()`); the original is unbounded (S15-C4, S15-D18).
+- **Part C decision 4 and F3 sharpened (T8/T9 reviews):** every id join is last-match
+  (duplicate `.LDR` id 21012 in 18 files); `+0x80`/`+0x88` are derived by leader id;
+  `LeaderState::id` added; a mint's id comes from `0041de30`; `00463600` installs the last row of
+  the chosen id.
+- **Removed units (T9 spec S1):** a unit with outcome 5 drops out of `orgHasUnit` and
+  `referencedLeaders`, as `0046c670` + `00408b70` do; other `0046c670` callers unmapped (S15-D19).
+- **Clamp (T9b, `2247fb5`):** the `0044aed0` [1,99] clamp sits in `leaderInfluenceValue`; changes
+  only leaderless units (none shipped); grinds unchanged.
+- **Files outside the plan lists:** `movement_internal.h` deleted and `combat_basics.h` added
+  (T7 folds); the rest are listed in the ledger audit.
+- **Counts:** every task ended at "previous tip + N", with extra cases where rulings or mutants
+  needed them (T3 fix rounds +2, T5 +2 and +4, T6 +2 memo cases, T7 fix +2, T8 fix +2, T9b nine
+  over the plan's +9, T9c +2, T9 fix round +8); the per-task counts are in the indexes.
+
+### Grinds, T0 → T10 (`baseline/` vs `t10/c1/grinds`, binary at `40b4932`; `4234033` is comment-only)
+
+| Grind | T0 sha256 | T10 sha256 | Delta | Task and cause |
+|---|---|---|---|---|
+| HARDEE1 unit 2021 seed 1 (stdout) | `9b7d95d7…` | same | none | still 3/8, stops on a defender retreat (destination 6857 since T6; the GRIND line prints no hex) |
+| BULL1 unit 1000 seed 1 (stdout) | `8a65ef61…` | same | none | — |
+| 3VICKS2 ai1 (log, ppm) | `619a1586…`, `affa7ab5…` | same | none | — |
+| BULL1 ai0 (log, ppm) | `b4053aa8…`, `ad47b306…` | same | none | — |
+| MALVER2 ai1 end1 (log, ppm) | `3e5cff96…`, `fb7e20bf…` | same | none | — |
+| WASH2 ai1 end1 (log, ppm) | `15ebee68…`, `84a3cda3…` | same | none | — |
+| 2VICKS5 ai0 end1 (log) | `6f1152d1d09011250b64d42bdcb74c28533ddf72fad69d857d5db2ef5de064b8` | `d83cc81b8c31b5eb9420cafaf21ad478f6be9c7da4c7c77a5c5a691ef59892e6` | first differing line 24 | T8c: leader side from `.LDR` f3 changes the replacement for Burbridge's Bde (log line 24, `def:70` → `def:68`); T9b: the live chain picks rows 739/756 and 636 (log line 26, `def:55` → `def:54`); no mint, no RNG shift |
+| 2VICKS5 ai0 end1 (ppm) | `3b0f85cda8b889d583e3ce2bdd405cef2eed22613d2037fda879fda9c10afd0c` | `de72500aa4bece81c7a5bf64381115a4ce1dbef2cc72f705516871c64fef24aa` | changed | T8c (same cause); T9b left the ppm unchanged |
+
+All stdout of the five AI grinds is empty at both ends. The plan expected 2VICKS5 to change at T5
+(AI Charge, part A decision 8); it did not: no AI order was refused in any grind (T5 probe).
+
+### Ledger
+
+Dispositions and new rows: `docs/superpowers/QUALITY-LEDGER.md` "Stage 15 close-out audit at
+`4234033`".
+
+### Where this part's Task 10 text was wrong or superseded
+
+- Step 1 `battlefield.md:778-783`: the correction was already made at T1 (`41670fb`); T10 only
+  marks the original reason as wrong in place.
+- Step 1 "first-match BRANCH/RANK resolution" stands, but the leader rank index is first-match in
+  the original too (`408eb2..408ec7`); only `004a11e0`'s BRANCH row and band indices are
+  last-match (S15-C6).
+- Step 3 S15-C1: extended — removed units drop out faithfully since `45be2e7`.
+- Step 3 S15-C4 "no depth guard, as in the original": wrong after the T9 fix round; the row
+  records the port guard.
+- Step 3 S14-6 "add `leader_replacement.cpp` (includes `combat.h` for `unitClassOf`)": wrong;
+  `unitClassOf` moved to `combat_basics.h` (`7886691`) and S14-6 is PAID (`95cc8e6`).
+- Step 3 S7-6 "confirm unchanged": not unchanged — `battle_restore.cpp` was rewritten around
+  the join; recorded as fired by touch, not folded.
+- Step 3 S14-3/S14-2 "cite T2's commit": `4745e85` (the evidence index's `fa00f6b` is the
+  task-branch hash).
+- Step 4 `issue-00497760-flee-move.md` "Port today" cited `orders.h:406-409` and "Stage 15
+  T6/T7": the routed defender stays on its search destination, a routed attacker on its
+  `00498990` hex; the citation is now the `sweepRoutedUnitsForRally` comment.
+- Step 4 melee draft "no string 29 … no supply −2": true for the melee attacker only; the
+  ranged attacker has both since T7.
+- Step 4 `issue-<gap>.md`: no tier or rung gap was recorded; `no-gap-issues.md` says so.
+- Step 4 adds seven drafts the plan did not list (coordinator brief).
+- Step 5's `git add` list omits `re/annotations/functions.d/combat.tsv`; added.
 
 ## Self-review (part C)
 

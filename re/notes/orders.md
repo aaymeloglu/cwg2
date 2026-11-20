@@ -2160,18 +2160,10 @@ clamps all three of its output slots to `[1,99]` before returning, and a
 load-time-leaderless unit is structurally unreachable in shipped data (corpus
 census: 0 of 15,943 units carry the `99999` sentinel; even a default/unset
 leader-index resolves to `g_LeaderTable[0]`, a real record, not an empty
-one). This port's `leaderInfluenceValue` returning `0.0` when
-`unit.leaderIdx < 0` (combat.h's own citation) is a PORT-SIDE
-SIMPLIFICATION, not a model of any real original fallback — and inert for
-real data. The one REACHABLE route to a genuine live `u7 == 0` this port
-does have is `selectAndReplaceLeader`'s Tier C mint (`combat.cpp`'s own
-citation), which defaults a fresh `LeaderState`'s `u6`/`u7`/`u8` to 0: `u6`
-floors harmlessly (its consumer clamps `[1,99]` at the call site), but `u7`
-does not (neither of its two consumers applies a floor — combat.h's own
-clamp-asymmetry citation) — so a unit under a minted leader that
-rests/digs-in/settles now gets stat7/stat8 clamped DOWN to 1 by this cap, a
-real, disclosed, reachable gameplay consequence of the mint's own default,
-not a port bug in the cap itself.
+one). Since Stage 15 (`2247fb5`) the port's `leaderInfluenceValue` applies
+the same `[1,99]` clamp (`44b197..44b209`) to every slot, so a leaderless unit
+reads 1, and the Stage 15 mint (`00462f90`) writes 50/50/50 instead of the old
+Tier C default of 0. A live `u7 == 0` is no longer reachable in the port.
 
 **Still deferred:** (2) the difficulty-2
 FPU P branch; (3) twilight (+2) time-of-day, since the port's
@@ -3076,9 +3068,56 @@ plays nothing**, whatever the code; the `0x65` WARNING is answered 7 (No)
 every half is an AI half. `00483e50`'s branch tangle was read in the
 decompiler only; the default arm's autoplay test and the jump table are B.
 
-**Port mapping.** One funnel today: `rejectHint(reason, fallback,
-beepOnly)` (`shell/screens/battle_screen_input.h:495`, called from
-`battle_screen_attack.cpp:35`); `beepOnly` is set for 0xc. The spec's
-code → presentation table replaces it; AI rejections stay silent, which
-matches the table above. The `0x65` confirm and code −1 have no port
-counterpart (combat.md finding 3).
+**Port mapping (Stage 15 close-out; the T1-time `rejectHint` funnel is
+replaced).** A rejected attack carries `AttackRefusal` (`rules/movement.h`).
+One table, `attackRefusalFeedback` (`rules/presentation.h`), mirrors this
+map; `BattleScreenInput::presentRefusalCue` plays the sound half and
+`BattleScreen::presentAttackResult` opens the modal half. No attack refusal
+writes the hint strip. AI-issued refusals present nothing. The `0x65`
+WARNING is a port modal (`ModalKind::kFlankWarning`); the AI answers No.
+
+## Stage 15 close-out (T10): retreat search, relocation and refusal feedback as implemented
+
+Everything below is in `engine/src/rules/retreat.cpp` (declarations in `combat.h`) unless
+named otherwise. Facts and raw windows: `combat.md` "Stage 15 T1 pins" Q4, Q5, Q6, Q8, Q13
+and the close-out section at the end of `combat.md`.
+
+- **Admission (`004dca30` flag 1).** `admitsOnOriginalMap` applies `00475620` (col and row
+  ≥ 0, col ≤ xsize−2, row ≤ ysize−2, row ≥ 1 on odd columns) and then the Stage 14
+  `retreatAdmits` test. Every retreat and flank probe goes through it.
+- **Search (`0048a490` mode 0, as `00498be0` calls it through `0048ab80`).**
+  `findRetreatHex`: d = `00434230(origin, away)` (`retreatFacingDirection`: the hex direction
+  when adjacent, else the first `004337d0` line entry that neighbours the origin, 0 when
+  origin == away). Probes d+3, d+2, d+4, d+1, d+5 (never d), skipping off-map hexes and the
+  excluded hex; the first admitted hex wins. Failed probes holding exactly one same-side unit
+  are fallback roots, searched depth-first with away = the current origin and budget − 1 (10
+  at the root, −1 below 0). No visited set; a loop back to the unit's own hex returns it and
+  counts as trapped. The port adds an on-map test on roots (the original has none) and an
+  exact per-call memo keyed on (origin, away, budget).
+- **Defender (`00498be0`).** `resolveMoraleOutcome` collapses a rout first (formation 0,
+  `outcomeCode` 2 — the wrappers' stores at `48b50e`, `48ce9d`, `48e4a7`, `48f369`), then
+  searches. Found: the unit moves. Trapped: `outcomeCode` 5 (`498e1f`), the unit is removed,
+  string 31 (adjacent attacker) or 33 (ranged).
+- **Attacker (`00498990`, `0048e740` only).** `relocateBrokenAttacker`: formation 0 and code 2
+  on a rout (`48f450`, `48f46c`); then `chooseAttackerRelocation` — step 1 the attacker's own
+  hex, step 2 the first neighbour d = 0..5 that is adjacent to the defender and admitted,
+  step 3 the mode-0 search from the attacker's hex away from the defender (code 2). The
+  attacker is never removed. A withdrawal (`498b21`, slot outcome 1) shows string 29 and
+  loses min(2, supply). Facing history is cleared only for a routed attacker (stand-in for
+  `00497760` `497d71`). The flat attack cost −1 is charged before the relocation.
+- **Half-start sweep.** `sweepRoutedUnitsForRally` (`orders.cpp`) still sends a failed-rally
+  unit through `resolveRetreatOrDestroy` with away = its own hex (d = 0) as a stand-in for
+  the unported `00497760` (WATCH S15-B5).
+- **Flank probe (`0048a490` mode 1, melee rung 9).** `flankFallbackExists` admits the target
+  hex itself first (`48a5cf`), then the d+1 and d+5 neighbours of the attack-from hex, through
+  the same admission. Rung 9 runs when no strict-stacking approach reaches the target
+  (WATCH S15-A1 for the port's approach choice).
+- **Refusal feedback in the shell.** The `00490330` map above is one table
+  (`attackRefusalFeedback`); see "Port mapping" in the Stage 15 T1 section.
+- **Bounds (ledger).** S15-B1 (step 3 finds nothing: the original asserts and moves to −1, the
+  port keeps the hex), S15-B2 (no line entry neighbours the origin: d = 0), S15-B3 (collapse
+  before the port's return fire), S15-B4 (`00403650` and `00494750` on a withdrawal not
+  ported), S15-B5 (half-start stand-in), S15-B14 (flat −1 after the port's morale checks).
+- **Unported (new-issue drafts):** `00497760` after every rout, the melee attacker sites, the
+  exchange-2 sites, `0048dee0`'s unconditional `00498990(0)` at `48e54c`, the rout stores of
+  stat7 ← 1 (`48f195`, `48f2be`), and movement onto hexes `00475620` rejects.

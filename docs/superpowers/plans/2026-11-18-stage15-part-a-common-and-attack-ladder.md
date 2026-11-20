@@ -16,6 +16,8 @@
 | B | `docs/superpowers/plans/2026-11-18-stage15-part-b-retreat.md` | T6–T7 (Lane B: defender search, rout collapse; attacker relocation) |
 | C | `docs/superpowers/plans/2026-11-18-stage15-part-c-leaders-and-closeout.md` | T8–T10 (Lane C data, the chain, close-out) |
 
+**Close-out:** the stage's close-out record (provenance, deviations, numbers, grind table, ledger audit) is part C's section "Stage 15 close-out (T10) — documentation checkpoint".
+
 T0 (baseline) and T1 (notes-only pins) are done. Parts B and C reuse this file's COMMON section verbatim; where they need a type this part introduces, they use the names in "Names this part introduces" below.
 
 ---
