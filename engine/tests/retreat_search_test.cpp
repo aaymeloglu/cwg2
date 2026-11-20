@@ -976,6 +976,44 @@ TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackO
     CHECK(f.u().stat7 == 40);
 }
 
+TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (AttackOptions -> RetreatRollInputs)",
+          "[stage15][retreat-search]") {
+    // A Range-1 attack (kShortNoReturn: no return fire, no second exchange) with every
+    // draw a hit. The defender's stat losses are the hex decrement, the hot-lead rolls and,
+    // when it finds a hex, the found branch; a twin board whose neighbours are unresolved
+    // traps it instead, so the difference is the found branch alone: N8 = round((7 + b) *
+    // 0.5), N7 = round((4 + b) * 0.5).
+    const auto lossesAt = [](int boost, bool trapped) {
+        FoundBranchBoard f(kInfantry);
+        if (trapped) {
+            f.b.blockNeighbours(202);
+            f.b.open(302);
+        }
+        BattleUnit& att = f.b.state.units[size_t(f.opp)];
+        att.weaponIdx = 1;  // makeWeapons 502, Range 1
+        att.supply = 8;
+        att.mp = 5;
+        passWorthiness(att);
+        f.b.state.currentSide = 1;
+        AttackOptions opts;
+        opts.timeOfDayBonus = boost;
+        FixedRng hit(0);
+        const AttackResult r = resolveAttack(f.b.state, f.opp, 202, f.b.types, f.b.weapons, f.b.terrain, f.b.trans,
+                                             f.b.tiles, f.b.map, hit, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        REQUIRE((trapped ? r.defenderTrappedDestroyed : r.defenderRetreated));
+        return std::pair{f.u().stat8, f.u().stat7};
+    };
+    for (const auto& [boost, n8, n7] : std::vector<std::array<int, 3>>{{0, 4, 2}, {4, 6, 4}}) {
+        INFO("boost " << boost);
+        const auto [found8, found7] = lossesAt(boost, false);
+        const auto [trapped8, trapped7] = lossesAt(boost, true);
+        CHECK(trapped8 - found8 == n8);
+        CHECK(trapped7 - found7 == n7);
+    }
+}
+
 TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 00467340 (stat7, O-Defend) through "
           "00466b80, before the 00467860 refresh", "[stage15][retreat-search]") {
     // Tree H-Defend 7, O-Defend -4 at the origin: N = round((|v| + boost if |v| > 0) * 0.5) =
