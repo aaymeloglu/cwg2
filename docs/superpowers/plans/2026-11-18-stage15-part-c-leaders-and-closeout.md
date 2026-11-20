@@ -2997,6 +2997,32 @@ gitignored), T10 in `t10/INDEX.md`, drafts in `closeout/`.
   `referencedLeaders`, as `0046c670` + `00408b70` do; other `0046c670` callers unmapped (S15-D19).
 - **Clamp (T9b, `2247fb5`):** the `0044aed0` [1,99] clamp sits in `leaderInfluenceValue`; changes
   only leaderless units (none shipped); grinds unchanged.
+- **Per task (from each index's "Plan deviations"; details in the indexes):**
+  - T2: cut ranges extended by a trailing blank line; 19 census sites matched by call.
+  - T3: message codes show the modal only, never the hint strip (T3 review ruling; part A
+    item 4 and DRAFTING DECISION 2 said modal and strip); red stub returned `""`; stale
+    comments swept beyond the plan's list; open: hint-strip width for port-only texts, mutant
+    13a.
+  - T4: `kGateReadyStat` introduced in T4; screen test asserts the modal only;
+    `formChangeUnitTypes()` hoisted (9009 Stack 0).
+  - T5: D1 the flank precondition uses a real strict-stacking flood
+    (`strictStackingMoveRange`) bounded by MP, not the "approach enters a friendly hex" stand-in
+    (residual bounds in S15-A1; the fix round prices the entry step); D2 no attack refusal
+    writes the hint strip; D3 one difficulty field after the fix round (`65f90b1`); D4
+    `passDifficultyGate` sets 25; D6/D7 two extra cases; D8 flank fixture changed; D11
+    attack-grind expectations changed.
+  - T6: four functions moved (`retreatHexAdmits` too); the port adds an on-map test on fallback
+    roots; maps resized (4×4 → 5×5, 3×3 → 4×4) where `00475620` now rejects the old
+    destinations; the flank probe moved to `retreat.cpp`; exact memo (`23b68ad`).
+  - T7: steps 1 and 2 admit through the full `004dca30` (`00475620` first), not bare admission;
+    step 2's off-map skip is exact; `movement_internal.h` deleted; `combat_basics.h` created
+    (S14-6); `kAttackersWithdrewText` in `presentation.h`.
+  - T8: S9-2 fixture hole fixed before commit; red in two phases; `csvJoinInts` array overload;
+    last-match org joins (`863537a`); seeded health re-based (`020ec2f`).
+  - T9: `LeaderState::id`; the apply installs the last row of the id; `+0x88` in two steps;
+    `004637e0` clears in the leader's last naming org; one last-match id map; the clamp in its
+    own commit; `unitClassOf` to `combat_basics.h`; citation corrections (tier 2 `46351d`/`46352e`,
+    tier 4 `463302`/`46330c`/`463312`); extra cases; T9b split into three commits.
 - **Files outside the plan lists:** `movement_internal.h` deleted and `combat_basics.h` added
   (T7 folds); the rest are listed in the ledger audit.
 - **Counts:** every task ended at "previous tip + N", with extra cases where rulings or mutants
@@ -3013,7 +3039,7 @@ gitignored), T10 in `t10/INDEX.md`, drafts in `closeout/`.
 | BULL1 ai0 (log, ppm) | `b4053aa8…`, `ad47b306…` | same | none | — |
 | MALVER2 ai1 end1 (log, ppm) | `3e5cff96…`, `fb7e20bf…` | same | none | — |
 | WASH2 ai1 end1 (log, ppm) | `15ebee68…`, `84a3cda3…` | same | none | — |
-| 2VICKS5 ai0 end1 (log) | `6f1152d1d09011250b64d42bdcb74c28533ddf72fad69d857d5db2ef5de064b8` | `d83cc81b8c31b5eb9420cafaf21ad478f6be9c7da4c7c77a5c5a691ef59892e6` | first differing line 24 | T8c: leader side from `.LDR` f3 changes the replacement for Burbridge's Bde (log line 24, `def:70` → `def:68`); T9b: the live chain picks rows 739/756 and 636 (log line 26, `def:55` → `def:54`); no mint, no RNG shift |
+| 2VICKS5 ai0 end1 (log) | `6f1152d1d09011250b64d42bdcb74c28533ddf72fad69d857d5db2ef5de064b8` | `d83cc81b8c31b5eb9420cafaf21ad478f6be9c7da4c7c77a5c5a691ef59892e6` | first differing line 24 | T8c: leader side from `.LDR` f3 changes the replacement for Burbridge's Bde (log line 24, `def:70` → `def:68`); T9b: the live chain promotes row 739 (refill ends in tier 5 with row 303) and row 636 (refill ends in tier 1 with row 756) (log line 26, `def:55` → `def:54`); no mint, no RNG shift |
 | 2VICKS5 ai0 end1 (ppm) | `3b0f85cda8b889d583e3ce2bdd405cef2eed22613d2037fda879fda9c10afd0c` | `de72500aa4bece81c7a5bf64381115a4ce1dbef2cc72f705516871c64fef24aa` | changed | T8c (same cause); T9b left the ppm unchanged |
 
 All stdout of the five AI grinds is empty at both ends. The plan expected 2VICKS5 to change at T5

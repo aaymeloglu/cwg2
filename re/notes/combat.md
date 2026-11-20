@@ -6557,15 +6557,17 @@ effect on rules. As a result, the unspotted-enemy modal branch and the
   `464f2a..464f59`), so the T1 "`== 0` FAILS" wording above covers the
   empty case only.
 - The original's No_sir-only feedback for ranged 0xb, and its rejection
-  precedence 1 (MP) / 0xb (reach) / 3 (supply). The port shows the "no
-  chance … at this range" modal and checks supply, then reach, then MP;
-  this includes the indirect occupied-hex path.
+  precedence 1 (MP) / 0xb (reach) / 3 (supply). **Ported in Stage 15 T3**
+  (#41): the ranged ladder runs in `00490430` order and 0xb plays No_sir
+  only, on the indirect occupied-hex path too. (At Stage 14 the port showed
+  the "no chance … at this range" modal and checked supply, then reach, then
+  MP.)
 - The `00467c80`→`00467a60` org-blended `historyStat` writer is unported for
   every attack. The friendly-fire gates on it, on the `+0xd4` counter and on
   `g_DefendingUnitNum` therefore have no port counterpart.
 - The original's retreat search (five-direction recursive, budget 10,
-  exactly-one-friendly fallback, rout-wrapper formation collapse); see
-  orders.md "Stage 14 close-out".
+  exactly-one-friendly fallback, rout-wrapper formation collapse): **ported in
+  Stage 15 T6** (#38); see orders.md "Stage 15 close-out (T10)".
 
 ## Stage 15 T1 pins — attack ladders, retreat search, rout collapse, leader chain (2026-11-18)
 
@@ -6648,7 +6650,9 @@ ever reached was not established here). So the `00490330` arms 4, 8 and 9
 have no producer on the live attack path. The spec's "code 4 = no place to fall back to" is the
 mode-1 probe below, and it is code −1, not 4.
 
-**Port mapping.** Today: `attackGates` `combat.cpp:283-304` (fired, supply,
+**Port mapping (at T1; superseded — Stage 15 T5 ports the nine rungs in this order in
+`combat_eligibility.cpp` `meleeLadder`, rung 9 in `attack_plan.cpp`; see "Stage 15 close-out
+(T10)").** Then: `attackGates` `combat.cpp:283-304` (fired, supply,
 occupancy, limber), `canAttackHex` :309-321 (adds reach), `attackEligibilityFrom`
 :370-414 (reform, MP, Line of Fire), `resolveAttack` runs `canAttackHex`
 (:2080) before `attackEligibilityFrom` (:2131). Rung 2 = the port's path
@@ -6713,7 +6717,8 @@ Port inputs: `BattleUnit::stat7/stat8/stat9/stat10/stat11`; u7/u8 =
 `leaderInfluenceValue(…, kSeverityBias / kBreakpoint)` (`combat.cpp:1275-1293`,
 own leader only, the disclosed approximation of `0044aed0`'s blending);
 difficulty = `AttackOptions::difficulty` (`combat.h:1610`) / `Prefs::difficulty`.
-The port has no counterpart of this gate. Second caller: `state_ValidateMoveOrder`
+The port had no counterpart of this gate at T1; Stage 15 T5 ports it
+(`meleeDifficultyGatePasses`, melee rung 4). Second caller: `state_ValidateMoveOrder`
 `0045bd70` at `45c18e` refuses a move (modal `0x74`) when it fails; not
 chased.
 
@@ -6745,9 +6750,10 @@ for `0x65` is 7 (`00477660`, D), so an AI-issued attack in this situation is
 always refused, silently. Admission is `004dca30` flag 1 (the Flee column,
 orders.md "Stage 14 T1"), with the attacker's current formation.
 
-Port: no counterpart. It is a confirm rung inside the melee ladder, not a
-pure refusal, so spec Lane B item 5 needs a decision (see the findings
-below).
+Port at T1: no counterpart. It is a confirm rung inside the melee ladder, not a
+pure refusal, so spec Lane B item 5 needed a decision (see the findings
+below). Stage 15 T5 ports it: `flankFallbackExists` (`rules/retreat.cpp`) and the
+`0x65` WARNING modal; the AI answers No (WATCH S15-A1 for the approach).
 
 ### Q5. `00434230(origin, away)` for a non-adjacent away hex (B for the scan, M for the closed form; `win_00434230.txt`, `t1/dir434230_*.py`)
 

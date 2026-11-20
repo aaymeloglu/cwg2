@@ -585,5 +585,11 @@ One sentence each; the binding text is named.
   unseeded (part C ruling 6 after T8; `docs/formats/sav.md`).
 - "T5 is one commit" is superseded: T5 landed as a fixture-helper prep commit, the ladder commit
   and a comment commit, then review fixes (`d36a241`, `7dcfd22`, `bd012aa`, `65f90b1`).
+- "Flank-probe precondition — APPROXIMATION" ("the port has no strict-stacking path search") is
+  superseded: T5 added a strict-stacking flood bounded by MP (`strictStackingMoveRange`), and
+  rung 9 runs when no strict-reachable hex lies within reach of the target; the residual
+  bounds are ledger S15-A1.
+- Message codes show the original string as the modal only; no attack refusal writes the hint
+  strip (T3 review ruling; supersedes part A item 4's "modal and hint strip").
 - The tier-2 refill has a port depth guard (the original has none; part C decision 13 amended
   by the T9 review, ledger S15-C4).

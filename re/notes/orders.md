@@ -2993,14 +2993,14 @@ REFUSED on `u12 = 1111111` with a TMD col 1 mod. The raw bytes
 class-11 early admit, and it uses class 12 to exercise "mod → refuse" on
 the naval ladder.
 
-Not ported (Lane A boundary; follow-up issue drafted at T8): the original
-search `0048a490` is a **five-direction recursive search with budget 10**.
-It uses its own direction permutation table, and its fallback recursion
-goes only through a hex holding **exactly one** friendly occupant. The
-port's search is an away-sorted BFS with a global visited set and a
-same-side fallback through any non-empty stack. The original rout wrappers
-also collapse formation before calling the resolver. The `00415680` coast
-guard on ordinary movement (flag 0) also stays unported.
+Not ported at Stage 14 (Lane A boundary; follow-up issue drafted at T8): the
+original search `0048a490` is a **five-direction recursive search with budget
+10**. It uses its own direction permutation table, and its fallback recursion
+goes only through a hex holding **exactly one** friendly occupant. The original
+rout wrappers also collapse formation before calling the resolver. **Ported in
+Stage 15 T6** (#38), replacing the Stage 14 away-sorted BFS; see "Stage 15
+close-out (T10)" below. The `00415680` coast guard on ordinary movement (flag
+0) stays unported.
 
 **Lane D (T2B `eed7722`, review fold `50c8e0c`; added by Andy
 2026-09-30).** Every rule now reads the hex terrain word `MapHex::u2`.

@@ -15,7 +15,7 @@ not establish fidelity by itself.
 | Save/load | `shell/save_file.cpp`, `shell/battle_restore.h` | `docs/formats/sav.md`: original format and the separate native format. Both UI and CLI use the same validated restore boundary. |
 
 Keep unresolved details explicit: positional stat names, the routed unit's
-flee move `00497760` (the persistent flee driver), manual rally/routed movement,
+flee move `00497760`, the persistent flee driver, manual rally/routed movement,
 elevation, and AI assignment wrappers still need evidence. Their current notes and local code
 comments describe the individual limits; this list is not exhaustive.
 
