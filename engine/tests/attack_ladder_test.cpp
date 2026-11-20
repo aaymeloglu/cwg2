@@ -244,6 +244,14 @@ TEST_CASE("The 00490330 table: one presentation per refusal code", "[stage15][la
     CHECK(std::string(kNoSupplyText) == "What shall we do, stone them?\nWe have no cartridges!");
     CHECK(std::string(kNightText) == "Sir, I can scarce see my hand, let alone the enemy.\nNo army can fight by "
                                      "night.\nIf you must move us, then so be it.\nI say let them as can, sleep.");
+    // string_1.txt 10 and string_2.txt 28/29, verbatim.
+    CHECK(std::string(kFlankWarningText) ==
+          "Sir, if we do not capture the enemy position,\nthe brigade has no safe place to fall back,\n"
+          "and will surely break and run.\nAre you sure you want the boys to\ncarry out this attack?");
+    CHECK(std::string(kDefenderRetreatedText) == "Sir, the defender's men have given up their ground.");
+    CHECK(std::string(kAttackersWithdrewText) ==
+          "The defensive volley was too much,\nThe attackers withdrew, and the defenders\n"
+          "were barely bloodied at all.");
 }
 
 TEST_CASE("canAttackHex is the terrain-free subset of the ladders, in ladder order", "[stage15][ladder]") {

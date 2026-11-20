@@ -560,6 +560,32 @@ TEST_CASE("a version-2 save without an org table is not seeded and is rejected",
     CHECK_THROWS_AS(restoreBattle(*parsed, makeFixtureScenarioSet()), std::runtime_error);
 }
 
+TEST_CASE("a version-2 save that keeps its leader ids but has no org table is rejected for the org table",
+          "[stage15][save]") {
+    std::istringstream in(writeSaveText(makeFixtureSave()));
+    std::string line, noOrgs;
+    bool inOrg = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.front() == '[') inOrg = line.rfind("[org ", 0) == 0;
+        if (inOrg || line.rfind("orgs=", 0) == 0 || line.rfind("orgidx=", 0) == 0) continue;
+        noOrgs += line + "\n";
+    }
+    REQUIRE(noOrgs.find("version=2\n") != std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(noOrgs, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    REQUIRE(parsed->state.orgs.empty());
+    REQUIRE(parsed->state.leaders[0].id == 5000);
+    std::string message;
+    try {
+        restoreBattle(*parsed, makeFixtureScenarioSet());
+    } catch (const std::runtime_error& e) {
+        message = e.what();
+    }
+    CHECK(message == "save org table does not match the scenario");  // seeding is for version 1 only
+}
+
 TEST_CASE("save versions 0 and 3 are rejected at parse", "[stage15][save]") {
     const std::string text = writeSaveText(makeFixtureSave());
     REQUIRE(text.find("version=2\n") != std::string::npos);
