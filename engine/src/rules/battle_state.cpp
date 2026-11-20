@@ -89,7 +89,8 @@ std::vector<OrgState> makeOrgStates(const ScenarioSet& set) {
         s.side = o.side;
         s.level = o.orgLevel;
         s.ancestorIds = {o.corpsOrgId, o.divisionOrgId, o.brigadeOrgId};
-        s.branchId = roster.branchIdOfUnitType(o.parentOrgId);  // f3 read as a unit-type id; a parent-org id resolves to -1
+        // f3 read as a unit-type id; a parent-org id resolves to -1.
+        s.branchId = roster.branchIdOfUnitType(o.unitTypeId());
         s.hasUnit = hasUnit[i];
         s.u18LeaderIdx = leaderRow(o.u18);
         s.commanderIdx = leaderRow(o.leaderId);

@@ -66,7 +66,8 @@ table, every unit's `orgidx` and every authored leader's `side`, `branchid`, `ra
 leader at 100, so the damage taken is applied to the `.LDR` f10 start,
 `max(0, f10 - (100 - saved))`. Each leader's `assigned` and `u6`-`u8` are kept.
 The restore infers "old file" from an empty org table, so an old save of a scenario
-with no `.ORG` rows is not seeded (it has nothing to seed). An old file cannot hold
+with no `.ORG` rows is not seeded and is rejected if the scenario has leaders; no
+shipped scenario lacks `.ORG` rows. An old file cannot hold
 minted leaders. Leaders past the scenario's `.LDR` rows are minted replacements.
 
 On restore every org and authored leader must equal the scenario's row except for the

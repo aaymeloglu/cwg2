@@ -46,7 +46,8 @@ std::vector<int> authoredOrgByRoster(const BattleState& authored, size_t rosterU
 // so the damage taken (100 - saved) is applied to the .LDR f10 start, floored at 0. Each
 // leader's assigned flag and u6/u7/u8 are kept.
 // The trigger infers an old file from an empty org table, so an old save of a scenario
-// with no .ORG rows is not seeded (and needs nothing seeded).
+// with no .ORG rows is not seeded and is rejected if the scenario has leaders; no
+// shipped scenario lacks .ORG rows.
 void seedMissingLeaderChain(BattleState& state, const BattleState& authored, const std::vector<int>& orgOf) {
     state.orgs = authored.orgs;
     for (auto* units : {&state.units, &state.pendingReinforcements})

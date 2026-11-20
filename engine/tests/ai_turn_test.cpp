@@ -12,6 +12,7 @@
 #include "combat_invariants.h"
 #include "combat_test_util.h"  // hexRef
 #include "corpus_util.h"
+#include "spread_fixture_text.h"
 #include "gamedata/aiprefs.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
@@ -19,7 +20,6 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
-#include "spread_fixture_text.h"
 #include "gamedata/turn_schedule.h"
 #include "rules/ai_planner.h"
 #include "rules/combat.h"

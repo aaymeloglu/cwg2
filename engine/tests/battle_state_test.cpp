@@ -343,7 +343,6 @@ SpreadTable unitTypesWithBranch() {
     return t;
 }
 
-
 }  // namespace
 
 TEST_CASE("buildBattleState snapshots the org table the leader chain reads [RE 00408b70]", "[stage15][leader-data]") {

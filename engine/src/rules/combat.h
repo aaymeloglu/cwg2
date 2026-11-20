@@ -12,6 +12,7 @@
 #include "rules/combat_basics.h"
 #include "rules/combat_eligibility.h"
 #include "rules/indirect_fire.h"
+#include "rules/leader_replacement.h"
 #include "rules/movement.h"
 #include "rules/presentation.h"
 #include "rules/rng.h"
@@ -70,14 +71,6 @@ int oppositeHexDirection(int direction);
 //   the exact pinned cap.
 bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange);
 
-// Small shared readers, promoted out of this file's own anonymous namespace
-// (Stage 6 Task 11 -- fire_estimate.cpp needs the SAME class/weapon-column/
-// rounding readings firePowerCore already uses, and the DRY directive rules
-// out a second copy). unitClassOf: UNITTYPE.TXT "class" column (1=Infantry
-// 2=Engineer 3=Specialist 4=HQ 5=Cavalry 6=Scout 7=Artillery 9/10=Heavy
-// Artillery/Mortar, combat.md's own corpus-verified legend). weaponIntCol,
-// weaponIsIndirect and roundHalfAway are in rules/combat_basics.h.
-int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
 // unitStackOf (UNITTYPE.TXT "Stack" column) moved to movement.h (Stage 7
 // Wave 5 Task S) -- movement.cpp's own stack-pair admission gate needs it
 // too, and this file already includes movement.h (`cwg2_rules`'s own
@@ -553,56 +546,6 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
                             CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
                             const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
                             bool attackerDefenderSameSide = false);
-
-// combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
-// "Leader replacement" section -- Task 9b's follow-up pass confirms the
-// LIVE engine shares them): <=0 (dead) or 1-40 (badly wounded) force a
-// replacement outright; 41-60 ("mortally wounded") is a real player CHOICE
-// in the original (a confirm modal, "The defending general received mortal
-// wound...") -- Commit C's rules layer has no UI to ask, so it defaults to
-// the SAME outcome the "replace" choice produces (Commit D's presentation
-// layer owns surfacing this as an actual modal later; this is a documented
-// simplification, not a guess at the original's own default); 61-100 is a
-// no-op.
-enum class LeaderHealthBand { kNoEffect, kMortallyWounded, kForcedReplacement };
-LeaderHealthBand leaderHealthBand(int health);
-
-// combat_DrlSelectAndReplaceLeader (`FUN_00463600`+ family): picks the first
-// health>60 candidate from `unit`'s own `leaderPoolIdx` (battle_state.h's
-// own citation on why this is the ONE tier of the original's own multi-tier
-// search this port reproduces) other than the current leader, reassigns
-// `unit.leaderIdx` to it, and marks the old leader unassigned. No-op
-// (false, no state change) when no such candidate exists -- the original's
-// own further fallback tiers (a same-side-database scan, minting a fresh
-// default leader) are NOT ported, matching combat.md's own "Open/bounded
-// items" list #5 (the tiered-search internals stay unpinned) and this
-// port's own "never invent a leader id/portrait" posture.
-bool selectAndReplaceLeader(BattleState& state, int unitIdx);
-
-// combat_DrlRollLeaderCasualty (`00462b80`, combat.md's Task 9b follow-up
-// pass): rolls `unit`'s own commanding leader's wound chance off `severity`
-// (the SAME per-hit ratio attackSeverity/applyCasualtySeverity already
-// computed) and `rearAttack` (a flat +0.05 bump), via the CRT RNG stream
-// (`rng`, per this port's own single-Rng-seam reading -- see
-// attackFirePowerTotal's own citation). `unit`'s own class==4 (HQ) halves
-// pctWound (combat.md's pinned `*0.5` multiplier, Task 10 fix round: the
-// SpreadTable this needed was threaded in from applyCasualtySeverity's own
-// call site rather than left as an unimplemented gap -- team-lead's own
-// review item). On a hit: decrements `state.leaders[leaderIdx].health`
-// (floored at 0) by a second CRT roll, increments
-// `state.losses.leadersLost[unit.side]`, and (Commit C) applies
-// `leaderHealthBand`'s own verdict -- `kForcedReplacement`/`kMortallyWounded`
-// both call `selectAndReplaceLeader`, `kNoEffect` does nothing further.
-// Returns whether a wound/kill roll landed at all (`rolled`) and whether a
-// replacement actually happened (`replaced`, always false if `!rolled`).
-// No-op (both false) when `unit.leaderIdx` doesn't resolve to a real
-// `state.leaders` slot.
-struct LeaderCasualtyOutcome {
-    bool rolled = false;
-    bool replaced = false;
-};
-LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
-                                         const SpreadTable& unitTypes, Rng& rng);
 
 // combat_DrlRecomputeUnitMorale (`FUN_00467860`, combat.md's Stage 8 Task 2
 // "CR 0x1c/0x1d dispatch topology + FUN_00467860 full unpack" section --

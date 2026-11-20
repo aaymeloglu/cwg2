@@ -300,6 +300,7 @@ TEST_CASE("shared restore validates references and complete RNG before publishin
         [](auto& s) { s.state.orgs.pop_back(); },            // org table does not match the scenario
         [](auto& s) { s.state.units[0].orgIdx = 1; },        // unit moved to another org
         [](auto& s) { s.state.leaders[0].rankId = 1009; },   // an authored leader fact changed
+        [](auto& s) { s.state.leaders[1].side ^= 1; },       // side is a load-time fact, not mutable
     };
     for (size_t i = 0; i < corruptions.size(); ++i) {
         INFO("restore corruption " << i);
