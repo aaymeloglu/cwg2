@@ -109,6 +109,10 @@ inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == kOutcomeRout
 // contract.
 int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
 
+// The authored roster record a battle unit was built from, or nullptr when its
+// rosterIndex is out of range (bad mod data or a corrupt state degrades, never crashes).
+const UnitRecord* unitRecordOf(const BattleUnit& unit, const Roster& roster);
+
 // Original UNITTYPE ID via the authored roster, or -1 if unresolved.
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 

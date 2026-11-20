@@ -114,11 +114,11 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     for (const auto* units : {&state.units, &state.pendingReinforcements}) {
         const bool pending = units == &state.pendingReinforcements;
         for (const auto& unit : *units) {
-            require(unit.rosterIndex >= 0 && size_t(unit.rosterIndex) < seen.size(),
-                    "save unit references an absent roster entry");
+            const UnitRecord* record = unitRecordOf(unit, scenario.roster);
+            require(record != nullptr, "save unit references an absent roster entry");
             require(!seen[size_t(unit.rosterIndex)], "duplicate saved roster entry");
             seen[size_t(unit.rosterIndex)] = true;
-            const auto& authored = scenario.roster.units[size_t(unit.rosterIndex)];
+            const UnitRecord& authored = *record;
             require(unit.side == authored.side, "save unit side does not match its roster");
             // These joins are immutable in the current port. Leader assignment
             // changes during combat and is validated by bounds instead.

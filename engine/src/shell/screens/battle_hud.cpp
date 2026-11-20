@@ -855,17 +855,9 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
     const Roster& roster = model.set.roster;
-    // Ledger S7-6 fix (fold at next touch of this site, paid here): bounds-
-    // checked the same way rules::unitTypeIdOf (battle_state.cpp) reads the
-    // identical rosterIndex join -- a stale/out-of-range index degrades to
-    // "no roster record" (only the org-name draw below needs `u`; every
-    // other read in this method comes off `bu`), never a crash. The other
-    // seven sites this ledger row's own census names stay OPEN -- this is
-    // not the full hoist, just the one site this task's own diff touches.
-    const UnitRecord* u =
-        (bu.rosterIndex >= 0 && size_t(bu.rosterIndex) < roster.units.size())
-            ? &roster.units[size_t(bu.rosterIndex)]
-            : nullptr;
+    // nullptr on a stale/out-of-range rosterIndex: only the org-name draw below
+    // needs `u`; every other read in this method comes off `bu`.
+    const UnitRecord* u = unitRecordOf(bu, roster);
 
     const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
     const Rect panel = panelRect(side);

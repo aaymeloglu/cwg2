@@ -20,9 +20,9 @@ namespace {
 std::string rosterIdLabel(const BattleModel& model, int stateIdx) {
     if (stateIdx < 0 || size_t(stateIdx) >= model.state.units.size()) return "?";
     const BattleUnit& u = model.state.units[size_t(stateIdx)];
-    if (u.rosterIndex < 0 || size_t(u.rosterIndex) >= model.set.roster.units.size()) return "?";
-    const UnitRecord& r = model.set.roster.units[size_t(u.rosterIndex)];
-    return std::to_string(r.id) + "(" + r.name + ")";
+    const UnitRecord* r = unitRecordOf(u, model.set.roster);
+    if (!r) return "?";
+    return std::to_string(r->id) + "(" + r->name + ")";
 }
 
 // A comma-joined "id(name)" list, up to `limit` on-board units -- the
@@ -46,8 +46,8 @@ std::string listRealIds(const BattleModel& model, int limit) {
 std::optional<int> findByRosterId(const BattleModel& model, int rosterId) {
     for (size_t i = 0; i < model.state.units.size(); ++i) {
         const BattleUnit& u = model.state.units[i];
-        if (u.rosterIndex < 0 || size_t(u.rosterIndex) >= model.set.roster.units.size()) continue;
-        if (model.set.roster.units[size_t(u.rosterIndex)].id == rosterId) return int(i);
+        const UnitRecord* r = unitRecordOf(u, model.set.roster);
+        if (r && r->id == rosterId) return int(i);
     }
     return std::nullopt;
 }

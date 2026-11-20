@@ -97,9 +97,14 @@ std::vector<OrgState> makeOrgStates(const ScenarioSet& set) {
 
 }  // namespace
 
+const UnitRecord* unitRecordOf(const BattleUnit& unit, const Roster& roster) {
+    if (unit.rosterIndex < 0 || size_t(unit.rosterIndex) >= roster.units.size()) return nullptr;
+    return &roster.units[size_t(unit.rosterIndex)];
+}
+
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster) {
-    if (unit.rosterIndex < 0 || size_t(unit.rosterIndex) >= roster.units.size()) return -1;
-    return roster.units[size_t(unit.rosterIndex)].unitTypeId;
+    const UnitRecord* rec = unitRecordOf(unit, roster);
+    return rec ? rec->unitTypeId : -1;
 }
 
 int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes) {

@@ -55,9 +55,9 @@ constexpr size_t kMaxAiGroups = 49;
 // shared key for two units this port can't prove share one.
 int groupKey(const BattleState& state, const Roster& roster, int unitIdx) {
     const auto& u = state.units[size_t(unitIdx)];
-    if (u.rosterIndex < 0 || size_t(u.rosterIndex) >= roster.units.size()) return -1000000 - unitIdx;
-    const UnitRecord& rec = roster.units[size_t(u.rosterIndex)];
-    const int orgIdx = roster.orgIndex(rec);
+    const UnitRecord* rec = unitRecordOf(u, roster);
+    if (!rec) return -1000000 - unitIdx;
+    const int orgIdx = roster.orgIndex(*rec);
     if (orgIdx < 0) return -1000000 - unitIdx;
     const OrgRecord& org = roster.orgs[size_t(orgIdx)];
     constexpr int kNoAncestor = 99999;  // org.md's own "no such ancestor" sentinel

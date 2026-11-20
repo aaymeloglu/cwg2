@@ -544,7 +544,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // (attachedOrgId below has no BattleUnit mirror -- it's static org
     // structure, not mutable battle state).
     const BattleUnit& bu = model.state.units[size_t(unitIdx)];
-    const UnitRecord& u = model.set.roster.units[size_t(bu.rosterIndex)];
+    const UnitRecord* u = unitRecordOf(bu, model.set.roster);
     const int typeIdx = bu.unitTypeIdx;
     // -1 = unresolved type (bad mod data): skip decoration, never crash —
     // the same tolerance renderTerrain's tile lookups use.
@@ -642,7 +642,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // 004d9180's `local_1c` gating on `hex.unitOccupancy==2`).
     const int stackPos = (occCount == 2) ? cellIntAt(*unitTypes_, typeIdx, stackCol_, 0) : 0;
 
-    const int attachedOrgId = rawIntAt(u.raw, kAttachedOrgIdField, kNoOrg);
+    const int attachedOrgId = u ? rawIntAt(u->raw, kAttachedOrgIdField, kNoOrg) : kNoOrg;
     // 004d9180:74-77 gates the actual org-marker DRAW (not just the >=99999
     // attachment check above) on `unit.side == g_CampaignSideFlag || <this
     // unit's attached org's leader is assigned>`. Stage 5 Task 9 had no

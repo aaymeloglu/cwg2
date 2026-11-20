@@ -7,8 +7,8 @@ namespace cwg2 {
 std::string combatLogUnitLabel(const BattleModel& model, int stateIdx) {
     if (stateIdx < 0 || size_t(stateIdx) >= model.state.units.size()) return "?";
     const BattleUnit& bu = model.state.units[size_t(stateIdx)];
-    if (bu.rosterIndex < 0 || size_t(bu.rosterIndex) >= model.set.roster.units.size()) return "?";
-    return model.set.roster.units[size_t(bu.rosterIndex)].name;
+    const UnitRecord* rec = unitRecordOf(bu, model.set.roster);
+    return rec ? rec->name : "?";
 }
 
 int combatLogStat9For(const BattleModel& model, int stateIdx) {

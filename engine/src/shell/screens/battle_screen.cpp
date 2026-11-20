@@ -656,8 +656,9 @@ std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& ar
     for (const ArrivalInfo& a : arrivals) {
         if (a.stateIndex < 0 || size_t(a.stateIndex) >= model_.state.units.size()) continue;
         const BattleUnit& bu = model_.state.units[size_t(a.stateIndex)];
-        if (bu.rosterIndex < 0 || size_t(bu.rosterIndex) >= model_.set.roster.units.size()) continue;
-        const UnitRecord& u = model_.set.roster.units[size_t(bu.rosterIndex)];
+        const UnitRecord* rec = unitRecordOf(bu, model_.set.roster);
+        if (!rec) continue;
+        const UnitRecord& u = *rec;
         const int orgIdx = model_.set.roster.orgIndex(u);
         const std::string orgName = orgIdx >= 0 ? model_.set.roster.orgs[size_t(orgIdx)].name : "";
         const std::string typeDesc = cellStringAt(unitTypes_, bu.unitTypeIdx, descCol, "");
