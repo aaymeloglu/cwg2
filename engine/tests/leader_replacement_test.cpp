@@ -627,3 +627,17 @@ TEST_CASE("a tier-2 refill cycle stops at the port's depth guard instead of over
     ScriptedRng rng({});
     CHECK_THROWS_AS(selectAndReplaceLeader(ch.st, 0, rng), std::logic_error);
 }
+
+TEST_CASE("a legitimate three-level refill chain passes the depth guard", "[stage15][leaders]") {
+    // Corps 100 promotes division commander 5110, whose refill promotes brigade
+    // commander 5120, whose refill promotes regiment commander 5121, whose regiment mints.
+    Command c;
+    c.units.push_back(unitRec(5, 100, 5100, 105));
+    Chain ch = build(c);
+    ScriptedRng rng({});
+    REQUIRE_NOTHROW(selectAndReplaceLeader(ch.st, 4, rng));
+    CHECK(ch.org(100).commanderIdx == ch.leader(5110));
+    CHECK(ch.org(110).commanderIdx == ch.leader(5120));
+    CHECK(ch.org(120).commanderIdx == ch.leader(5121));
+    CHECK(ch.org(121).commanderIdx == 7);  // the mint
+}

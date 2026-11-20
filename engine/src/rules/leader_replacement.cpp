@@ -244,9 +244,10 @@ void applyReplacement_00463600(BattleState& s, int orgIdx, int unitIdx, int L) {
 
 // 00462e60 (462e60..462f87): tiers in order, first hit wins. unitIdx -1 is the
 // tier-2 refill, which replaces only the org's commander. `depth` counts refills: the
-// original recurses at 462edd without a bound, and nothing is written before the
-// recursive call, so a refill cycle (only a corrupt or hand-edited save can hold one)
-// would never end. Port guard: more refills than orgs throws.
+// original recurses without a bound (462ec8..462edd push -1 and L's +0x88), nothing is
+// written before the recursive call and tier 2's only exclusion is 4635ba, so more
+// refills than orgs is a cycle the original never leaves (only a corrupt or hand-edited
+// save can hold one). Port guard: it throws instead.
 void replaceOrgLeader_00462e60(BattleState& s, int orgIdx, int unitIdx, Rng& rng, size_t depth) {
     if (!validOrg(s, orgIdx)) return;
     if (depth > s.orgs.size()) throw std::logic_error("leader replacement: tier-2 refill cycle");
