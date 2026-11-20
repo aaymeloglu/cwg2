@@ -202,7 +202,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
 
     // ---- A2d leader health band ----
     for (const LeaderState& l : after.leaders) {
-        CHECK(l.health >= 0);    // [RE combat.cpp:516] health is floored at 0
+        CHECK(l.health >= 0);    // [RE 00462b80 462c7c] health is floored at 0
         // [RE combat.md Q10] .LDR f10 never exceeds 99 and the mint writes 99; health only drops
         CHECK(l.health <= 99);
     }
@@ -324,7 +324,7 @@ inline void assertStateInvariants(const BattleState& before, const BattleState& 
     CHECK(ge2(after.losses.leadersKilled, before.losses.leadersKilled));    // [INV]
     CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]
     for (const LeaderState& l : after.leaders) {
-        CHECK(l.health >= 0);    // [RE combat.cpp:516]
+        CHECK(l.health >= 0);    // [RE 00462b80 462c7c]
         // [RE combat.md Q10] .LDR f10 never exceeds 99 and the mint writes 99; health only drops
         CHECK(l.health <= 99);
     }

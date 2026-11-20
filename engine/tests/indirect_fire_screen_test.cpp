@@ -465,7 +465,7 @@ TEST_CASE("Code 0xd shows string 187 as the modal only, without No_sir", "[stage
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
 }
 
-TEST_CASE("Night comes from TURNTIME, not BattleModel::night (ruling C7)", "[stage15][ladder-screen]") {
+TEST_CASE("Night comes from TURNTIME, not BattleModel::night", "[stage15][ladder-screen]") {
     Harness h(kWeaponTextIndirect);
     BattleModel m = makeArtilleryModel(505, /*tree=*/false);
     m.night = true;  // start-of-battle art flag set, but turn 1 is TURNTIME row 0 (7:00, column 2 == 0)
@@ -499,7 +499,7 @@ TEST_CASE("Code 2 shows string 41 as the modal only, without No_sir", "[stage15]
     CHECK(r.reason == kNotWorthyText);
     CHECK(s.turnModalOpen());
     CHECK(s.arrivalModalMessage() == kNotWorthyText);
-    // T3 ruling: 00490330's message arms open a dialog only (004b55a0); the strip is untouched.
+    // 00490330's message arms open a dialog only (004b55a0); the strip is untouched.
     CHECK(s.hud().messageText() == hintBefore);
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
 }

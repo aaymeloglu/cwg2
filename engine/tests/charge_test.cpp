@@ -210,8 +210,8 @@ TEST_CASE("planCharge: the readiness gate's own margin is EXACTLY 0.3 (raw .rdat
     set.roster.units[0].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
-    // readiness = 72*0.016 = 1.152 -- threshold(1.4)-0.3=1.1 (1.152>=1.1,
-    // passes); threshold-0.2=1.2 (1.152<1.2, would wrongly refuse if the
+    // readiness = 72*0.016 + 0.004 (leaderless u7 = 1) = 1.156 -- threshold(1.4)-0.3=1.1
+    // (1.156>=1.1, passes); threshold-0.2=1.2 (1.156<1.2, would wrongly refuse if the
     // margin constant were 0.2 instead of 0.3).
     st.units[0].stat7 = 72;
     st.units[0].supply = 8;
@@ -226,9 +226,9 @@ TEST_CASE("planCharge: attack number above threshold at roll 0 is a FREE charge 
     Fixture fx;
     ScenarioSet set = makeChargeSet(fx, /*chargerMen=*/50, /*defenderMen=*/50);
     BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 100;  // readiness = 100*0.016 = 1.6 -- passes threshold(1.4)-0.3=1.1
+    st.units[0].stat7 = 100;  // readiness = 100*0.016 + 0.004 = 1.604 -- passes 1.4-0.3=1.1
     st.units[0].stat8 = 50;
-    st.units[0].stat9 = 90;   // an(roll=0) = 90*0.016 = 1.44 > 1.4 -- free charge at step 4
+    st.units[0].stat9 = 90;   // an(roll=0) = 90*0.016 + 0.004 = 1.444 > 1.4 -- free charge at step 4
     st.units[0].supply = 8;
     st.units[1].stat7 = 50;
     st.units[1].stat8 = 50;  // troopsInHex = organizationStrength(50,50,50) = 20 (see ladder test's own derivation)
@@ -250,7 +250,7 @@ TEST_CASE("planCharge: an empty target hex is the SAME free-charge return as an 
     set.roster.units[0].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 100;  // readiness 1.6 -- passes the gate
+    st.units[0].stat7 = 100;  // readiness 1.604 -- passes the gate
     st.units[0].supply = 8;
 
     // targetHexId 201 -- no unit ever placed there.
@@ -267,9 +267,9 @@ TEST_CASE("planCharge: effectiveStrength(unit)/troopsInHex > 6.0 is the SAME fre
     Fixture fx;
     ScenarioSet set = makeChargeSet(fx, /*chargerMen=*/100, /*defenderMen=*/1);
     BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 100;  // readiness 1.6 -- passes the gate; ALSO feeds effectiveStrength below
+    st.units[0].stat7 = 100;  // readiness 1.604 -- passes the gate; ALSO feeds effectiveStrength below
     st.units[0].stat8 = 100;
-    st.units[0].stat9 = 1;    // an(roll=0) = 1*0.016 = 0.016 <= 1.4 -- does NOT free-charge at step 4
+    st.units[0].stat9 = 1;    // an(roll=0) = 1*0.016 + 0.004 = 0.02 <= 1.4 -- does NOT free-charge at step 4
     st.units[0].supply = 8;
     st.units[1].stat7 = 1;
     st.units[1].stat8 = 1;    // organizationStrength(1,1,1): f(1)=(1+99*0.25)*0.01=0.2575; 0.2575^2*1=
@@ -297,10 +297,10 @@ TEST_CASE("planCharge: the roll ladder clears on a genuine roll 3 (the 0.016/rol
     set.roster.units[1].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
-    st.units[1].stat7 = 100;  // readiness 1.6 -- passes
+    st.units[1].stat7 = 100;  // readiness 1.604 -- passes
     st.units[1].stat8 = 50;
-    st.units[1].stat9 = 85;   // an(0)=85*0.016=1.36<=1.4; an(1)=86*0.016=1.376<=1.4;
-                              // an(2)=87*0.016=1.392<=1.4; an(3)=88*0.016=1.408>1.4 -- clears at roll 3
+    st.units[1].stat9 = 85;   // an(r)=(85+r)*0.016+0.004: an(0)=1.364, an(1)=1.38, an(2)=1.396 <= 1.4;
+                              // an(3)=1.412>1.4 -- clears at roll 3
     st.units[1].supply = 8;
     st.units[2].stat7 = 50;
     st.units[2].stat8 = 50;   // troopsInHex(hex 1) = organizationStrength(50,50,50) = 20 (below)
@@ -329,8 +329,8 @@ TEST_CASE("planCharge: the ladder clears EXACTLY on roll 5 (never earlier) -- th
     BattleState st = buildBattleState(set);
     st.units[1].stat7 = 100;
     st.units[1].stat8 = 50;
-    // an(4)=(83+4)*0.016=87*0.016=1.392<=1.4; an(5)=(83+5)*0.016=88*0.016=
-    // 1.408>1.4 -- clears ONLY on the fifth and final try.
+    // an(4)=(83+4)*0.016+0.004=1.396<=1.4; an(5)=(83+5)*0.016+0.004=1.412>1.4
+    // -- clears ONLY on the fifth and final try.
     st.units[1].stat9 = 83;
     st.units[1].supply = 8;
     st.units[2].stat7 = 50;
@@ -351,9 +351,9 @@ TEST_CASE("planCharge: no roll (1..5) clears the threshold -- exhausts to kLosin
     Fixture fx;
     ScenarioSet set = makeChargeSet(fx, /*chargerMen=*/50, /*defenderMen=*/50);
     BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 100;  // readiness 1.6 -- passes
+    st.units[0].stat7 = 100;  // readiness 1.604 -- passes
     st.units[0].stat8 = 50;
-    st.units[0].stat9 = 1;    // an(5) = (1+5)*0.016 = 0.096 -- nowhere near threshold 1.4
+    st.units[0].stat9 = 1;    // an(5) = (1+5)*0.016 + 0.004 = 0.1 -- nowhere near threshold 1.4
     st.units[0].supply = 8;
     st.units[1].stat7 = 50;
     st.units[1].stat8 = 50;   // troopsInHex = 20, ratio(charger ES 31 / 20 = 1.55) <= 6 -- doesn't free-charge
@@ -377,7 +377,7 @@ TEST_CASE("planCharge: cost==0 (units[0].men=4, rollsUsed=1 -> 4*1/5=0) refuses 
     BattleState st = buildBattleState(set);
     st.units[1].stat7 = 100;
     st.units[1].stat8 = 50;
-    st.units[1].stat9 = 87;   // an(0)=87*0.016=1.392<=1.4; an(1)=88*0.016=1.408>1.4 -- rollsUsed=1
+    st.units[1].stat9 = 87;   // an(0)=87*0.016+0.004=1.396<=1.4; an(1)=1.412>1.4 -- rollsUsed=1
     st.units[1].supply = 8;
     st.units[2].stat7 = 50;
     st.units[2].stat8 = 50;
@@ -430,7 +430,7 @@ TEST_CASE("planCharge: threads fromHexId into calcAttackNumber's ownHexOverride,
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
     // readiness (chargeReadiness, SAME target/from hexes, elev=8-4=4,
-    // signedSquare=16): ((100*4+0)*0.2-16)*0.02 = (80-16)*0.02 = 1.28 --
+    // signedSquare=16): ((100*4+1)*0.2-16)*0.02 = (80.2-16)*0.02 = 1.284 --
     // passes threshold(1.4)-0.3=1.1.
     st.units[0].stat7 = 100;
     st.units[0].stat8 = 50;
@@ -441,11 +441,11 @@ TEST_CASE("planCharge: threads fromHexId into calcAttackNumber's ownHexOverride,
     st.moralePool[0] = 1000;
 
     // CORRECT (fromHexId=1, elev=8-4=4, signedSquare=16): an(roll) =
-    // (((50+roll)*4)*0.2-16)*0.02 -- roll 1: (51*0.8-16)*0.02=(40.8-16)*0.02
-    // =0.496; roll 5: (55*0.8-16)*0.02=(44-16)*0.02=0.56 -- NEVER clears
+    // (((50+roll)*4+1)*0.2-16)*0.02 -- roll 1: (205*0.2-16)*0.02=(41-16)*0.02
+    // =0.5; roll 5: (221*0.2-16)*0.02=(44.2-16)*0.02=0.564 -- NEVER clears
     // 1.4 -> kLosingHeart.
     // WRONG (using unit.hexId=0, elev=8-20=-12, signedSquare=-144): an(0) =
-    // ((200)*0.2+144)*0.02 = (40+144)*0.02 = 3.68 > 1.4 -- would wrongly
+    // ((200+1)*0.2+144)*0.02 = (40.2+144)*0.02 = 3.684 > 1.4 -- would wrongly
     // free-charge at step 4 instead.
     const ChargePlan plan =
         planCharge(st, 0, /*targetHexId=*/2, /*fromHexId=*/1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,

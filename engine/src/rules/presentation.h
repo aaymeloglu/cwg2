@@ -178,11 +178,10 @@ struct PresentationStep {
 std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationInput& input,
                                                        const VideoTable& video, VariantRng& variantRng);
 
-// Stage 15 T3: how the shell presents a rejected attack -- the port's mirror of
-// 00490330 (jump table 4903f4; orders.md "Stage 15 T1: refusal code -> feedback
-// map"). The ONE table both shell funnels read: BattleScreenInput::
+// How the shell presents a rejected attack -- the port's mirror of 00490330 (jump
+// table 4903f4). The ONE table both shell funnels read: BattleScreenInput::
 // presentRefusalCue (the sound) and BattleScreen::presentAttackResult
-// (the modal). AI-issued refusals present nothing (Q12); the shell checks that
+// (the modal). AI-issued refusals present nothing; the shell checks that
 // before consulting the table.
 enum class RefusalPresentation {
     kPortGate,         // no original code: No_sir + modal (reason, else the fallback); the strip is never written

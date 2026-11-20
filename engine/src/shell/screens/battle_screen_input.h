@@ -530,14 +530,14 @@ private:
     int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
-    // Stage 15 T3: TurnController::isNight for the live turn (TURNTIME column 2 == 1,
-    // combat.md Q11) -- the per-turn rule, NOT BattleModel::night (the start-of-battle
-    // art flag). false when paths_ is unset.
+    // TurnController::isNight for the live turn (TURNTIME column 2 == 1) -- the
+    // per-turn rule, NOT BattleModel::night (the start-of-battle art flag). false when
+    // paths_ is unset.
     bool nightForRules() const {
         return paths_ ? TurnController::isNight(*paths_, model_.set.info, model_.state) : false;
     }
-    // Stage 15 T2 (S14-2): the ONE builder of the eligibility options every
-    // shell and AI attack path passes to planAttack; it fills every field.
+    // The ONE builder of the eligibility options every shell and AI attack path
+    // passes to planAttack; it fills every field (ledger S14-2).
     AttackEligibilityOptions eligibilityOptionsForRules() const {
         AttackEligibilityOptions opts;
         opts.lineOfFire = lineOfFireForRules();

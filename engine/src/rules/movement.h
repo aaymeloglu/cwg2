@@ -20,13 +20,12 @@ namespace cwg2 {
 // be empty -- some rejections have no captured verbatim text yet, matching
 // battle_screen.cpp's own "" fallback convention for uncaptured hints).
 
-// Stage 15 T3: the original attack refusal code -- the key 00490330 switches on
-// (re/notes/combat.md "Stage 15 T1 pins" Q1/Q13; orders.md "Stage 15 T1:
-// refusal code -> feedback map"). A rejected attack carries it so ONE table
+// The original attack refusal code -- the key 00490330 switches on (jump table
+// 4903f4). A rejected attack carries it so ONE table
 // (rules/presentation.h attackRefusalFeedback) decides the feedback. kNone: no
 // original code -- a port-only gate (invalid index, wrong side, already fired,
 // target occupancy) or a non-attack order. Codes 4, 8 and 9 have no live
-// producer (Q1) and no enumerator; 11 and 12 none either.
+// producer and no enumerator; 11 and 12 none either.
 enum class AttackRefusal : int {
     kNone = 0,
     kNoPath = 1,             // string 40: melee no path / 00491760; ranged Attack MP

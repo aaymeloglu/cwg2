@@ -10,10 +10,9 @@
 #include "rules/los.h"            // buildLosLine (004337d0)
 #include "rules/movement.h"
 
-// The retreat resolver family (Stage 15 Lane B): 004dca30, 0048a490 (mode 0, and
-// mode 1 as the melee ladder's flank probe), 00434230, 00498be0, 00498990 and the
-// wrappers' rout collapse. Declarations are in combat.h. Facts: re/notes/combat.md
-// "Stage 15 T1 pins" Q4, Q5, Q6, Q8, Q13.
+// The retreat resolver family: 004dca30, 0048a490 (mode 0, and mode 1 as the melee
+// ladder's flank probe), 00434230, 00498be0, 00498990 and the wrappers' rout
+// collapse. Declarations are in combat.h.
 namespace cwg2 {
 namespace {
 

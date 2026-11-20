@@ -17,7 +17,7 @@ namespace {
 // Port-only gates (spec Lane A: no original code, "stay ahead of the ladder,
 // unchanged"): attacker index -> side -> already fired -> target occupancy (empty
 // refused unless `allowEmptyTarget`, the Stage 14 indirect aimed hex; a friendly
-// hex always refused). Supply and the unlimber test are ladder rungs (T3).
+// hex always refused). Supply and the unlimber test are ladder rungs.
 OrderResult portOnlyGates(const BattleState& state, int attackerIdx, int targetHexId, bool allowEmptyTarget) {
     if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];

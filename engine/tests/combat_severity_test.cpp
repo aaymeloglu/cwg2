@@ -1,16 +1,15 @@
-// Tests for rules/combat.h (Stage 6 Task 10, Commit B): the LIVE combat
-// formula family (combat.md "Live combat formula family", Task 9b) --
+// Tests for rules/combat.h: the live combat formula family (combat.md "Live combat
+// formula family").
 //
-// Split from the original combat_test.cpp (Stage 8 Task 1, ledger 19) by
-// topic -- attackSeverity/applyCasualtySeverity's own casualty magnitude and application (leader-casualty rolls, corpse eviction, the real-corpus range-sensitivity cases). Pure file-placement move: no assertion or
-// title changes relative to the original.
+// Split from the original combat_test.cpp by topic: attackSeverity/applyCasualtySeverity's
+// casualty magnitude and application (corpse eviction, the real-corpus range-sensitivity
+// cases). The leader-casualty rolls are in leader_replacement_test.cpp.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
-#include "rules/leader_replacement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"

@@ -138,7 +138,7 @@ inline SpreadTable makeWeapons() {
 
 // makeWeapons() plus the CanSee/Can't See columns and an indirect 506 row
 // (Range `range`, Indirect? 2, CanSee 100, Can't See 60) at idx 3 -- the
-// Stage 14 howitzer shape (hoisted, Stage 15 T3: third consumer).
+// Stage 14 howitzer shape.
 inline SpreadTable weaponsWithIndirect(int range = 5) {
     SpreadTable t = makeWeapons();
     t.header.push_back("CanSee");

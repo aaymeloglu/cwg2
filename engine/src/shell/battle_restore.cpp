@@ -33,11 +33,11 @@ LeaderState withSavedMutables(LeaderState authored, const LeaderState& saved) {
 // A minted row's id must be the one 0041de30 gave it: the per-side counters increment
 // before use (41de3e/41de54) and only 004d9920 raises them, at load, so within one battle
 // the mints of a side are consecutive from max(base, largest id); a version-1 row without
-// an id takes that value. A version-2 minted leader is also 50/50/50 (463038..463048); a
-// version-1 file may hold the old port's copied triad. Port bound: the original's counter
+// an id takes that value. A minted row's u6..u8 are not checked: a version-1 file may hold
+// the old port's copied triad and keeps it when re-saved. Port bound: the original's counter
 // lives for the whole process, so a reload after a mint, or the leader dialog 0041d130,
 // makes it skip ids; the port's saves never do.
-void checkLeaderIds(std::vector<LeaderState>& leaders, const std::vector<LeaderState>& authored, int version) {
+void resolveLeaderIds(std::vector<LeaderState>& leaders, const std::vector<LeaderState>& authored, int version) {
     for (size_t i = 0; i < leaders.size(); ++i) {
         LeaderState& l = leaders[i];
         if (i < authored.size()) {
@@ -47,8 +47,6 @@ void checkLeaderIds(std::vector<LeaderState>& leaders, const std::vector<LeaderS
         const int expected = nextMintedLeaderId(std::span(leaders).first(i), l.side);
         if (version == kFirstSaveFormatVersion && l.id == kNoneId) l.id = expected;
         if (l.id != expected) throw std::runtime_error("save minted leader id does not match the mint counter");
-        if (version != kFirstSaveFormatVersion && (l.u6 != 50 || l.u7 != 50 || l.u8 != 50))
-            throw std::runtime_error("save minted leader does not hold the mint's values");
     }
 }
 
@@ -125,7 +123,7 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     }
     const BattleState authored = buildBattleState(scenario);
     const std::vector<int> orgOf = authoredOrgByRoster(authored, scenario.roster.units.size());
-    checkLeaderIds(state.leaders, authored.leaders, save.version);
+    resolveLeaderIds(state.leaders, authored.leaders, save.version);
     if (save.version == kFirstSaveFormatVersion) {
         if (state.orgs.empty()) {
             require(state.leaders.size() == authored.leaders.size(),
@@ -180,6 +178,5 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     model.aiControlled = save.aiControlled;
     return {std::move(model), {save.rngState, save.aiRngState, save.aiPlans, save.displayName}};
 }
-
 
 }  // namespace cwg2

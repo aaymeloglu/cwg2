@@ -872,7 +872,7 @@ TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (for
     // SAME fixture shape as the Range-cap test just above, but Confed A is
     // left at its roster default formation (0, limbered) -- kUnitTypeText's
     // "Form Change"=1 means it CAN deploy, so the ranged ladder's limber rung
-    // (combat_eligibility.cpp, code 10, silent since Stage 15 T3) refuses it
+    // (combat_eligibility.cpp, code 10, silent) refuses it
     // regardless of range. Before this task, the shading overlay never
     // ran that gate at all (it only probed withinWeaponReach), so G (well
     // within Range=5) rendered UNSHADED even though a real click on it was
@@ -1675,7 +1675,7 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     noLeaderEvent.defenderLeaderReplaced = false;
     CHECK(BattleScreen::formatAttackResultModal(noLeaderEvent).find("Leaders Killed") == std::string::npos);
 
-    // Wave 3 fix (owner bug #5): a roll that LANDED but hit the 61-100
+    // Wave 3 fix (owner bug #5): a roll that LANDED but hit the 61-99
     // "no effect, no notice" band (combat.md's leader-replacement section) --
     // leadersCasualty>0 but leadersReplaced==0 and no side flag set -- must NOT
     // produce a footnote. The prior code sourced the footnote from
@@ -1762,7 +1762,7 @@ std::vector<std::string> drainAllModals(Harness& h, BattleScreen& s) {
 }
 }  // namespace
 
-TEST_CASE("Stage 15 T7 [RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows string 29; an "
+TEST_CASE("[RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows string 29; an "
           "attacker rout or destroy shows neither retreat notice") {
     Harness h;
     BattleScreen s(makeTestModel());
@@ -2788,7 +2788,9 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
          "where battle_screen.cpp's own confirm handler called endTurnBulkResupply "
          "straight, bypassing the sweep entirely for a human player") {
     Harness h;
-    BattleScreen s(makeTestModel());
+    // Fixed seed: with the random_device default the binomial gains below are near-certain,
+    // not certain. Seed 1 gives a gain on both stat7 and stat8.
+    BattleScreen s(makeTestModel(), /*rngSeed=*/1);
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
@@ -2817,10 +2819,9 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
     CHECK_FALSE(s.resupplyModalOpen());
 
     // The idle-unit auto-rest sweep's own direct evidence: stat7/stat8 rose
-    // (kTerrFxText's own O-Rest/H-Rest=-8/-8 for every row, FixedRng-free real
-    // StdRng here, so a nonzero binomial gain is near-certain, not merely
-    // possible). Before the fix, this unit's stat7/8 stayed FLAT -- the sweep
-    // never ran on this path at all.
+    // (kTerrFxText's own O-Rest/H-Rest=-8/-8 for every row, real StdRng with
+    // seed 1, which rolls a gain on both). Before the fix, this unit's stat7/8
+    // stayed FLAT -- the sweep never ran on this path at all.
     CHECK(s.model().state.units[0].stat7 > stat7Before);
     CHECK(s.model().state.units[0].stat8 > stat8Before);
 }
@@ -3716,7 +3717,7 @@ TEST_CASE("Wave 6 Task A: a LIMBERED (formation 0) Range>=2 attacker on a live 2
     CHECK_FALSE(result.ok);
     CHECK(result.reason.empty());
     CHECK(result.refusal == AttackRefusal::kLimbered);
-    // Code 10 (00490330 bare ret, Stage 15 T3): no modal, no hint, no sound.
+    // Code 10 (00490330 bare ret): no modal, no hint, no sound.
     CHECK_FALSE(s.turnModalOpen());
     CHECK(s.hud().messageText() == hintBefore);
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);

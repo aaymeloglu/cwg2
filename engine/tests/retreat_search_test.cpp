@@ -1,9 +1,7 @@
-// Stage 15 Lane B: the original retreat search 0048a490 (mode 0), its admission
-// gate 004dca30, 00498be0's trapped rule and the wrappers' rout collapse. Facts:
-// re/notes/combat.md "Stage 15 T1 pins" Q5, Q6, Q8, Q13. Literals were derived by
-// hand from the probe order and cross-checked with
-// re/export/stage15-evidence/retreat_sim.py (orig) and t1/dir434230_model.py (the
-// 00434230 line rule) on the same 40x40 geometry.
+// The original retreat search 0048a490 (mode 0), its admission gate 004dca30,
+// 00498be0's trapped rule and the wrappers' rout collapse. Literals were derived by
+// hand from the probe order and cross-checked against an independent model of the
+// search and of the 00434230 line rule on the same 40x40 geometry.
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>

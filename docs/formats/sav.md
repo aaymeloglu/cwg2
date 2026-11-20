@@ -70,7 +70,11 @@ leader at 100, so the damage taken is applied to the `.LDR` f10 start,
 `max(0, f10 - (100 - saved))`. Seeding runs exactly when the file is version 1 and
 has no org table; a version-1 file with org sections (the interim Stage 15 format) is
 restored unseeded. A version-2 file without org sections is rejected when the
-scenario has `.ORG` rows. A file without an org table cannot hold minted leaders.
+scenario has `.ORG` rows. A file without an org table cannot hold minted leaders, so
+a pre-Stage-15 save taken after a Stage 11 replacement minted a leader is rejected.
+Re-basing converts the stored value only: a decision the old port made on the 100
+scale (a health band, a tier-2 test) can disagree with what the converted value
+would have given, and only a replay of the battle reproduces the faithful state.
 Leaders past the scenario's `.LDR` rows are minted replacements.
 
 Each leader section stores `id=` (`.LDR` f0, or the id `0041de30` gave a minted
@@ -78,9 +82,11 @@ leader). A version-1 leader without it gets the scenario's id for an authored ro
 for a minted row in append order, the id the mint counter would have given it: one
 above the larger of 40000 (side 0) or 80000 (side 1) and the largest id of that side
 among the rows before it. In a version-2 file every authored leader's id must equal
-the scenario's, and every minted leader's id must equal that counter value and its
-`u6`-`u8` must be 50 (version 1 keeps a minted row's `u6`-`u8`, but its id must still
-match the counter).
+the scenario's, and every minted leader's id must equal that counter value. A minted
+row's `u6`-`u8` are not checked: a version-1 file may hold the old port's copied
+values, and they survive a re-save as version 2. The original's counter lives for the
+whole process, so reloading a save after a mint skips ids there; the port recomputes
+the counter from the saved rows.
 
 On restore every org and authored leader must equal the scenario's row except for the
 fields play changes: an org's `commanderidx` and `poolidx`; a leader's `health` and

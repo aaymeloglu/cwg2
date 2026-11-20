@@ -10,9 +10,9 @@
 namespace cwg2 {
 
 // Typed views of SPREAD/RANK.TXT and SPREAD/BRANCH.TXT (docs/formats/branch-rank.md),
-// the two tables the live leader-replacement chain reads (00462e60 family,
-// re/notes/combat.md "Stage 15 T1 pins" Q9). Only the columns that chain reads are
-// named; every row keeps all its cells in `raw`, the roster-record convention.
+// the two tables the live leader-replacement chain reads (00462e60 family). Only the
+// columns that chain reads are named; every row keeps all its cells in `raw`, the
+// roster-record convention.
 
 // RANK.TXT, loader_ReadRankTable (00407390): a line is data iff atoi(line) is in
 // (0, 10000) (0040741b/0040741f); col 0 -> +0x00 (00407448), col 1 -> +0x04

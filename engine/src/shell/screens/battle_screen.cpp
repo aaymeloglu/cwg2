@@ -843,7 +843,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // -- an illegal/rejected attack never reaches the do_the_combat
         // wrappers at all).
         //
-        // Stage 15 T3: codes without a modal (0xb, 0xc, -1 No_sir only; 10
+        // Codes without a modal (0xb, 0xc, -1 No_sir only; 10
         // silent) open nothing, which also keeps the AI driver from pausing on
         // a rejection it can route around.
         //
@@ -860,7 +860,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // human dialog either way -- FUN_00483e50's own auto-answer branch
         // covers it (ai_turn_driver.h's own citation) -- so this one modal
         // stays a complete no-op for the AI, not merely deferred.
-        // Stage 15 T3: the modal half of the ONE 00490330 table (rules/presentation.h);
+        // The modal half of the ONE 00490330 table (rules/presentation.h);
         // the sound half already ran in BattleScreenInput::presentRefusalCue.
         if (!aiControlsCurrentSide()) {
             if (const auto text = attackRefusalModalText(result.refusal, result.reason)) {
@@ -967,7 +967,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // 15 (attacker); the two physical lines are joined with a space (NoticeBox
     // word-wraps the body anyway). The forward round resolves before return
     // fire, so a defender-leader replacement is queued before an attacker one.
-    // Keyed on REPLACEMENT (not a mere wound): a wound landing in the 61-100
+    // Keyed on REPLACEMENT (not a mere wound): a wound landing in the 61-99
     // "no effect, no notice" band leaves both flags false (combat.md leader
     // section). Animation/sound playback itself is Stage-7 deferred (see
     // combat.md); this modal is the pinned textual half.
@@ -1086,7 +1086,7 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // lockstep with a nonzero, PER-SIDE "(0/1)" row -- the row counts
     // REPLACEMENTS, not every landed wound roll.
     // The prior code sourced this from `leadersCasualty` (combat.cpp: incremented
-    // for EVERY landed roll, including the 61-100 "no effect, no notice" band --
+    // for EVERY landed roll, including the 61-99 "no effect, no notice" band --
     // combat.md's own leader-replacement section) as a single combined number.
     // That is owner bug #5 exactly: a no-effect-band roll lands (no modal, by
     // original design -- correct), yet the footnote still reported

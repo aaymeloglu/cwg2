@@ -989,11 +989,10 @@ bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const
                          const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                          const TransFxTable& transFx);
 
-// combat_DrlFindRetreatHexSearch, 0048a490 mode 0, as 00498be0 calls it (#38;
-// re/notes/combat.md "Stage 15 T1 pins" Q5, Q13): origin = the unit's hex, away
-// = and excluded = `awayFromHex` (g_ComboAttackerHex). d = 00434230(origin,
-// away) (adjacent: the hex direction; otherwise the first buildLosLine entry
-// that neighbours the origin; origin == away: 0). Probes d+3, d+2, d+4, d+1,
+// combat_DrlFindRetreatHexSearch, 0048a490 mode 0, as 00498be0 calls it (#38):
+// origin = the unit's hex, away = and excluded = `awayFromHex` (g_ComboAttackerHex).
+// d = 00434230(origin, away) (adjacent: the hex direction; otherwise the first
+// buildLosLine entry that neighbours the origin; origin == away: 0). Probes d+3, d+2, d+4, d+1,
 // d+5, never d, skipping off-map hexes and the excluded hex; the first hex that
 // admitsOnOriginalMap admits wins. Failed probes holding exactly one
 // same-side unit, inside 00475620's area, are fallback roots, searched
@@ -1150,7 +1149,7 @@ struct AttackResult {
     int defenderFirePowerDelta = 0;
     int defenderCasualties = 0;  // "Casualties" row -- defender's own role total this attack
     int attackerCasualties = 0;  // return-fire role total (0 when no return-fire round ran)
-    // count of leader-casualty rolls that landed at all, INCLUDING the 61-100
+    // count of leader-casualty rolls that landed at all, INCLUDING the 61-99
     // "no effect, no notice" band (combat.md's leader-replacement section) --
     // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS
     // (leadersReplaced below), not every landed roll -- using this field for a
@@ -1165,7 +1164,7 @@ struct AttackResult {
     // attacking general fell to a lucky shot, and was replaced by his aide.") --
     // gameplay.md §2's own leader-casualty capture. Kept separate from
     // leadersReplaced (a combined count) precisely because the two rounds pick
-    // different strings; a mere wound with NO replacement (health band 61-100,
+    // different strings; a mere wound with NO replacement (health band 61-99,
     // combat.md's "no effect, no notice") leaves both false.
     bool defenderLeaderReplaced = false;
     bool attackerLeaderReplaced = false;

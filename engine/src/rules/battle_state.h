@@ -113,7 +113,7 @@ int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 
 // One entry per leader, in .LDR order; a mint (00462f90) appends. Offsets are in
-// g_LeaderTable records (stride 0xa0; combat.md "Stage 15 T1 pins" Q9/Q10).
+// g_LeaderTable records (stride 0xa0).
 // buildBattleState copies every static .LDR column below; health and outOfAction
 // then change in play.
 struct LeaderState {

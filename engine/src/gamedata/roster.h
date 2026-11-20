@@ -77,7 +77,7 @@ struct LeaderRecord {
     int rankId = 0;
     // field 3 -> +0x54 (00407040 jump table, f3 case 0040719a): side, 0 Confederate,
     // 1 Union. Equals the side of every unit and pool that names the leader
-    // (stage15-evidence/plan-c/ldr_side_survey_output.txt).
+    // (corpus: 15,982 unit and 67,338 pool references, no exception).
     int side = 0;
     // field 12: the id of the unit or org node this leader commands — joins
     // sibling .UDT (14,234) or .ORG (326,182) ids, or the 99999 "none"
@@ -113,9 +113,9 @@ struct LeaderRecord {
     int u6 = 0;  // field 6 -- feeds +0x68 (refreshUnitMorale's leaderBlend)
     int u7 = 0;  // field 7 -- feeds +0x6c (statDamageSuccessProbability's difficulty-2 arm; applyRestDigInCap)
     int u8 = 0;  // field 8 -- feeds +0x70 (calcAttackNumber/routCheck's breakPoint input)
-    // field 10 -> +0x78 (f10 case 0040720b): live health (combat.md "Stage 15 T1
-    // pins" Q10). 99 in 412,890 of 413,027 corpus rows; no row holds 100. The
-    // default only serves hand-built fixtures.
+    // field 10 -> +0x78 (f10 case 0040720b): live health, which 00462b80 lowers. 99
+    // in 412,890 of 413,027 corpus rows; no row holds 100. The default only serves
+    // hand-built fixtures.
     int health = 99;
     // field 14 -> +0x90 (f14 case 00407243): out-of-action flag. The loader keeps
     // 0 and 1 and stores 0 for any other value (407284..40728f). 00462cf0 sets it

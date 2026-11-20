@@ -1265,7 +1265,7 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout -- a standing long-range d
     st.units[1].stat9 = 100;  // pre-attack value only -- overwritten by the forward round's own refresh
     st.units[1].stat10 = 100;
     st.units[1].stat11 = 100;
-    // 00464e50 (Stage 15 T4): attacker stat9 only -- stat7/stat8 stay 0 so retreatCheck's
+    // 00464e50: attacker stat9 only -- stat7/stat8 stay 0 so retreatCheck's
     // `stat7 < 2` floor still routs the attacker once its own check is reached.
     passWorthiness(st.units[0]);
 

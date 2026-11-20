@@ -11,9 +11,9 @@
 
 namespace cwg2 {
 
-// The attack-eligibility ladder (Stage 15 T2, QUALITY-LEDGER S14-3): moved out
-// of combat.{h,cpp} as a behaviour-neutral split. combat.h includes this header,
-// so every existing includer of combat.h still sees these declarations.
+// The attack-eligibility ladder (QUALITY-LEDGER S14-3), split out of combat.{h,cpp}.
+// combat.h includes this header, so every includer of combat.h sees these
+// declarations.
 
 // Bounds guard shared by every function taking a raw `attackerIdx` into
 // `state.units` (moved from combat.cpp's anonymous namespace; unchanged).
@@ -88,7 +88,7 @@ bool meleeDifficultyGatePasses(int difficulty, int stat7, int stat8, int stat9, 
                                double u8);
 
 // The terrain-free subset of the two ladders, in ladder order, for callers that
-// hold no terrain tables (Stage 15 T3; QUALITY-LEDGER S15-A2): port-only gates,
+// hold no terrain tables (QUALITY-LEDGER S15-A2): port-only gates,
 // then -- ranged -- limber (10), reach (0xb), supply (3); melee -- reach (1),
 // supply (3). No night, MP, worthiness, difficulty, Charge or Line of Fire rung: use
 // attackEligibilityFrom for a complete answer. No src caller; kept for its tests.

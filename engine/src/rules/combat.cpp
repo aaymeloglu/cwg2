@@ -1512,7 +1512,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const IndirectShot* const shot = opts.indirect ? &*opts.indirect : nullptr;
     if (shot && shot->aimedHexId != targetHexId) return result;  // mismatched order (AttackOptions::indirect)
     if (!attackerIndexValid(state, attackerIdx)) return result;
-    // Stage 15 T3: ONE ladder decides legality and precedence, before any mutation
+    // ONE ladder decides legality and precedence, before any mutation
     // (00416c10 runs 00490430 / 00491260 before it builds the command). An indirect
     // order's ladder runs at its AIMED hex; resolution runs at its final hex.
     // The Charge intent comes from `charge` alone: an accepted Charge replays rung 8
@@ -2017,7 +2017,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // kRangedMutual, gated on the PRIMARY defender's weapon Range > 1 and its outcome
     // kNone (still standing), skipped when the attacker is already destroyed. The
     // attacker never goes through 00498be0: relocateBrokenAttacker collapses a rout
-    // and runs 00498990 (re/notes/combat.md Stage 15 T1 Q6, Q8). The melee attacker
+    // and runs 00498990. The melee attacker
     // sites (48b3e2, 48bfcd, 48cd6d, 48d986) have no port pass.
     std::optional<MoraleOutcome> attackerMorale;
     if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
@@ -2031,8 +2031,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // is left). Port bound: the original charges it before the defender loop and every
     // morale check, while the port's morale checks (in the defender loop and just above)
     // read the pre-cost supply; this differs only for an attacker entering with supply 1
-    // (thresholds and the retreatCheck ratio's firepower; re/export/stage15-evidence/t7/fix1/
-    // supply_9c_reads.md).
+    // (thresholds and the retreatCheck ratio's firepower). Ledger WATCH S15-B14.
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
     if (attacker.supply > 0) {
         attacker.supply -= 1;

@@ -58,16 +58,19 @@ int leaderOrgIdx(const BattleState& s, int leaderIdx) {
 // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper
 // tests +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching
 // sites in each wrapper), which deletes the unit and re-runs 00408b70. The port keeps the
-// slot (BattleUnit::outcomeCode kOutcomeRemoved). Port bound: the other 0046c670 callers
-// (0044d075, 0046bca2, 0046c5ba, 00497832, 00497fd5, 004bc5f5, 004dc089) are not mapped,
-// and a unit destroyed by casualties alone (men 0, outcome unchanged) stays counted.
+// slot (BattleUnit::outcomeCode kOutcomeRemoved). A unit destroyed by casualties alone
+// (men 0, outcome unchanged) stays counted, as in the original: 00462a60 only decrements
+// men and no wrapper's 0046c670 call is gated on men. Port bound: the other 0046c670
+// callers (0044d075, 0046bca2, 0046c5ba, 00497832, 00497fd5, 004bc5f5, 004dc089) are not
+// mapped.
 bool removedFromRoster(const BattleUnit& u) { return u.outcomeCode == kOutcomeRemoved; }
 
 // Org +0xd0 as 00408b70 re-derives it (408c05/408c1b): a unit names the org in .UDT f1
 // or f22. OrgState::hasUnit is that fact at load; once every kept unit whose own org this
-// is has been removed, the org has none. Port bound: an org also named by an f22
-// attachment or by a unit dropped at load (3 of 15,943 such orgs in the corpus) would
-// still have one in the original.
+// is has been removed, the org has none. Port bounds: an org also named by an f22
+// attachment or by a unit dropped at load (3 orgs in the corpus) would still have one in
+// the original; and an org whose only unit is a kept unit's f22 attachment keeps its unit
+// here after that unit is removed, where the original drops it (3,148 such orgs).
 bool orgHasUnit(const BattleState& s, int orgIdx) {
     if (!s.orgs[size_t(orgIdx)].hasUnit) return false;
     bool named = false;
@@ -176,8 +179,8 @@ int firstEchelonPool(const BattleState& s, int orgIdx, InGroup inGroup) {
     const OrgState& org = s.orgs[size_t(orgIdx)];
     for (size_t c = 0; c < s.orgs.size(); ++c) {
         const OrgState& cand = s.orgs[c];
-        if (cand.level != org.level || !orgHasUnit(s, int(c))) continue;
-        if (cand.branchId != org.branchId || !inGroup(cand)) continue;
+        if (cand.level != org.level || cand.branchId != org.branchId || !inGroup(cand)) continue;
+        if (!orgHasUnit(s, int(c))) continue;
         const int L = lowestRankIdInPool(s, cand.poolIdx,
                                          [&](const LeaderState& l) { return rankInBand(org, cand.side, l); });
         if (L != kNoIndex) return L;

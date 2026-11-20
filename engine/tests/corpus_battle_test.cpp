@@ -488,7 +488,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         // KEPT grounded facts (not replayed magnitudes):
         CHECK(undo.empty());                                          // [RE combat.cpp:773] an attack clears undo
         CHECK(st.units[size_t(radford)].hexId == 6931);              // [RE combat.cpp:892-894] attacker stays put
-        CHECK(st.units[size_t(radford)].supply == supplyBefore - 1);  // [RE combat.cpp:897-900] flat -1 ammo (B6c)
+        CHECK(st.units[size_t(radford)].supply == supplyBefore - 1);  // [RE 0048e740 48ed75..48ed95] flat -1 ammo
         CHECK(st.units[size_t(radford)].fired);                      // [RE combat.cpp:893] fired stamped
         CHECK(st.units[size_t(radford)].movedThisHalf);              // [RE combat.cpp:894]
     }

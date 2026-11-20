@@ -305,14 +305,6 @@ TEST_CASE("shared restore validates references and complete RNG before publishin
         [](auto& s) {                                        // a minted id the counter never gave
             LeaderState minted;
             minted.id = 40002;
-            minted.u6 = minted.u7 = minted.u8 = 50;
-            s.state.leaders.push_back(minted);
-        },
-        [](auto& s) {                                        // a minted leader is always 50/50/50
-            LeaderState minted;
-            minted.id = 40001;
-            minted.u6 = minted.u8 = 50;
-            minted.u7 = 49;
             s.state.leaders.push_back(minted);
         },
     };
@@ -508,7 +500,10 @@ TEST_CASE("a save holding a minted leader restores [RE 00462f90 appends to g_Lea
     SaveGame sg = makeFixtureSave();
     LeaderState minted;
     minted.id = 40001;  // 0041de30: side 0's counter, max(40000, 6000) + 1
-    minted.u6 = minted.u7 = minted.u8 = 50;
+    // Not the mint's 50/50/50: a re-saved version-1 file keeps the old port's copied values.
+    minted.u6 = 11;
+    minted.u7 = 22;
+    minted.u8 = 33;
     sg.state.leaders.push_back(minted);
     sg.state.units[0].leaderIdx = int(sg.state.leaders.size()) - 1;
     std::string err;

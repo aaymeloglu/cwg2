@@ -151,6 +151,14 @@ int replace(Chain& ch, int unitIdx) {
     return replace(ch, unitIdx, rng);
 }
 
+// A unit the original deletes through 0046c670: outcome 5, evicted from its hex.
+void removeUnit(Chain& ch, int unitIdx) {
+    BattleUnit& u = ch.st.units[size_t(unitIdx)];
+    u.men = 0;
+    u.outcomeCode = kOutcomeRemoved;
+    ch.st.evictUnit(unitIdx);
+}
+
 }  // namespace
 
 TEST_CASE("tier 1 (004636b0): own pool, lowest rank id, no health or band test; 004637e0 clears the slot",
@@ -164,7 +172,7 @@ TEST_CASE("tier 1 (004636b0): own pool, lowest rank id, no health or band test; 
     REQUIRE(selectAndReplaceLeader(ch.st, kBrigadeUnit, rng));
     CHECK(ch.st.units[kBrigadeUnit].leaderIdx == ch.leader(5202));
     CHECK(ch.org(120).commanderIdx == ch.leader(5202));
-    CHECK(ch.org(120).poolIdx == std::array<int, 4>{ch.leader(5201), -1, -1, -1});
+    CHECK(ch.org(120).poolIdx == Pool{ch.leader(5201), -1, -1, -1});
     CHECK(ch.st.leaders.size() == 9);  // no mint
     CHECK(rng.calls.empty());          // tiers 1-5 draw nothing
 }
@@ -270,7 +278,7 @@ TEST_CASE("tier 3 (00463390): first sibling org in index order with an in-band p
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5302));
         CHECK(ch.org(121).commanderIdx == ch.leader(5302));
-        CHECK(ch.org(123).poolIdx == std::array<int, 4>{ch.leader(5301), -1, -1, -1});  // 004637e0 on 123
+        CHECK(ch.org(123).poolIdx == Pool{ch.leader(5301), -1, -1, -1});  // 004637e0 on 123
         CHECK(ch.org(122).poolIdx[0] == ch.leader(5303));
     }
     SECTION("a sibling with no unit (+0xd0) is skipped") {
@@ -390,7 +398,7 @@ TEST_CASE("Union side: a sibling pool leader must sit in the Union band, read at
         c.units.push_back(unitRec(7, 142, 5142, 107, 1));
         Chain ch = build(c);
         CHECK(replace(ch, unionRegimentUnit) == ch.leader(5902));
-        CHECK(ch.org(142).poolIdx == std::array<int, 4>{ch.leader(5901), -1, -1, -1});
+        CHECK(ch.org(142).poolIdx == Pool{ch.leader(5901), -1, -1, -1});
     }
     SECTION("a Union brigade mint: rank 1010 (Union brigade minimum), id 80001") {
         c.leader(5141).health = 50;  // too weak for tier 2
@@ -620,15 +628,12 @@ TEST_CASE("a tier-2 refill cycle stops at the port's depth guard instead of over
     // commanded by D's commander and C by B's, so A promotes Lb and refills C (Lb's
     // +0x88), C promotes Ld and refills A, and so on. Only a corrupt or hand-edited save
     // reaches this; the original recurses without a bound.
-    std::vector<LeaderRecord> leaders{leaderRec(5001, 1008), leaderRec(5002, 1008)};
-    std::vector<OrgRecord> orgs{orgRec(20, 2, {1, 10, 20}, 5001), orgRec(40, 2, {1, 30, 40}, 5002),
-                                orgRec(10, 1, {1, 10, kNoneId}, 5002), orgRec(30, 1, {1, 30, kNoneId}, 5001)};
-    std::vector<UnitRecord> units{unitRec(1, 10, 5002, 101)};
-    Chain ch;
-    ch.set.roster = resolveRoster(units, leaders, orgs, chainUnitTypes(), makeWeapons());
-    ch.set.branches = chainBranches();
-    ch.set.ranks = test::shippedRankTable();
-    ch.st = buildBattleState(ch.set);
+    Command c;
+    c.leaders = {leaderRec(5001, 1008), leaderRec(5002, 1008)};
+    c.orgs = {orgRec(20, 2, {1, 10, 20}, 5001), orgRec(40, 2, {1, 30, 40}, 5002),
+              orgRec(10, 1, {1, 10, kNoneId}, 5002), orgRec(30, 1, {1, 30, kNoneId}, 5001)};
+    c.units = {unitRec(1, 10, 5002, 101)};
+    Chain ch = build(c);
     ScriptedRng rng({});
     CHECK_THROWS_AS(selectAndReplaceLeader(ch.st, 0, rng), std::logic_error);
 }
@@ -660,18 +665,14 @@ TEST_CASE("a removed unit (outcome 5, deleted by 0046c670) no longer gives its o
         c.units.push_back(unitRec(5, 123, 5123, 105));
         Chain ch = build(c);
         REQUIRE(ch.org(123).hasUnit);
-        ch.st.units[4].men = 0;
-        ch.st.units[4].outcomeCode = kOutcomeRemoved;
-        ch.st.evictUnit(4);
+        removeUnit(ch, 4);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5303));
     }
     SECTION("a leader only its unit named is free for tier 5") {
         c.leaders.push_back(leaderRec(5600, 1012));
         c.units.push_back(unitRec(5, 130, 5600, 105));  // led by 5600; brigade 130 is commanded by 5130
         Chain ch = build(c);
-        ch.st.units[4].men = 0;
-        ch.st.units[4].outcomeCode = kOutcomeRemoved;
-        ch.st.evictUnit(4);
+        removeUnit(ch, 4);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5600));
     }
 }
@@ -685,9 +686,10 @@ TEST_CASE("a casualty replaces the commander of the unit's own org (+0x08, 462e8
     Chain ch = build(c);
     REQUIRE(replace(ch, kBrigadeUnit) == ch.leader(5121));  // 5121 now commands 120 and still leads unit 1
     REQUIRE(ch.org(121).commanderIdx == ch.leader(5221));
-    replace(ch, kRegimentUnit);
+    CHECK(replace(ch, kRegimentUnit) == 8);  // the mint, appended after the eight .LDR rows
+    CHECK(ch.st.leaders.size() == 9);
     CHECK(ch.org(120).commanderIdx == ch.leader(5121));
-    CHECK(ch.org(121).commanderIdx != ch.leader(5221));
+    CHECK(ch.org(121).commanderIdx == 8);
 }
 
 TEST_CASE("the commander of a unit-less org that no f18 or pool slot names is referenced (408d46)",
