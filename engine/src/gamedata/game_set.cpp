@@ -83,6 +83,8 @@ int Roster::weaponIndex(const UnitRecord& u) const { return lookup(weaponIdToInd
 int Roster::leaderIndex(const UnitRecord& u) const { return lookup(leaderIdToIndex_, u.leaderId); }
 int Roster::orgIndex(const UnitRecord& u) const { return lookup(orgIdToIndex_, u.orgNodeId); }
 int Roster::leaderIndexById(int leaderId) const { return lookup(leaderIdToIndex_, leaderId); }
+int Roster::orgIndexById(int orgId) const { return lookup(orgIdToIndex_, orgId); }
+int Roster::branchIdOfUnitType(int unitTypeId) const { return lookup(unitTypeIdToBranchId_, unitTypeId); }
 
 Roster resolveRoster(std::vector<UnitRecord> units, std::vector<LeaderRecord> leaders,
                      std::vector<OrgRecord> orgs, const SpreadTable& unitTypes,
@@ -92,6 +94,9 @@ Roster resolveRoster(std::vector<UnitRecord> units, std::vector<LeaderRecord> le
     r.leaders = std::move(leaders);
     r.orgs = std::move(orgs);
     r.unitTypeIdToIndex_ = buildSpreadIdIndex(unitTypes);
+    if (const int branchCol = findColumn(unitTypes, "Branch"); branchCol >= 0)
+        for (const auto& [typeId, row] : r.unitTypeIdToIndex_)
+            r.unitTypeIdToBranchId_.emplace(typeId, cellIntAt(unitTypes, row, branchCol, -1));
     r.weaponIdToIndex_ = buildSpreadIdIndex(weapons);
     r.leaderIdToIndex_ = buildRecordIdIndex(r.leaders);
     r.orgIdToIndex_ = buildRecordIdIndex(r.orgs);
@@ -194,6 +199,8 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
     std::vector<OrgRecord> orgs = loadOrgs(resolveSiblingCaseInsensitive(dir, set.manifest.org));
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
     const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    set.branches = loadBranchTable(paths.spreadDir() / "BRANCH.TXT");
+    set.ranks = loadRankTable(paths.spreadDir() / "RANK.TXT");
     set.roster = resolveRoster(std::move(units), std::move(leaders), std::move(orgs), unitTypes,
                                weapons);
     set.placement = buildPlacement(set.roster.units);

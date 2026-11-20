@@ -96,3 +96,10 @@ BRANCH slots `[C corps, C div, C brig, C reg, U corps, U div, U brig, U reg]`
 As RANK indices, Infantry max = `4 5 6 7 4 6 7 8`, min = `6 7 8 12 7 8 9 12`. Every BRANCH rank
 id resolves in RANK and every max index is ≤ the min index in all 32 slots. UNITTYPE
 "Branch" (col 8, `+0x44`) resolves for all 16 rows.
+
+## Consumers
+
+- `buildBattleState` copies each org's band (both sides, the org's own level) and mint rank
+  into `OrgState`, and each leader's RANK index into `LeaderState`.
+- Those copies are the BRANCH/RANK inputs of the leader replacement chain (`00462e60`
+  family, `re/notes/combat.md` "Stage 15 T1 pins" Q9).

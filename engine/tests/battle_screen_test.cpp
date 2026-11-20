@@ -977,6 +977,8 @@ struct EligibilityHarness {
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kEligibilityUnitTypeText);
         writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kEligibilityWeaponText);
+        writeTextFile(dir / "SPREAD" / "BRANCH.TXT", cwg2::test::kBranchText);
+        writeTextFile(dir / "SPREAD" / "RANK.TXT", cwg2::test::kRankText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kEligibilityTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);

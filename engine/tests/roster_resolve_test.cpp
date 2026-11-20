@@ -127,6 +127,9 @@ fs::path buildFixture(const fs::path& root, const std::vector<TestUnit>& units,
 
     writeFile(root / "SPREAD" / "UNITTYPE.TXT", "ID\tDescription\r\n1001\tInfantry\r\n");
     writeFile(root / "SPREAD" / "WEAPON.TXT", "ID\tDescription\r\n5\tOld Musket\r\n");
+    writeFile(root / "SPREAD" / "RANK.TXT", "Rank ID\tName\r\n1001\tAdmiral\r\n");
+    writeFile(root / "SPREAD" / "BRANCH.TXT",
+              "1001\tInfantry\tCorps\tDiv\tBde\tReg" + [] { std::string s; for (int i = 0; i < 24; ++i) s += "\t1005"; return s; }() + "\r\n");
     writeFile(root / "SPREAD" / "TILEINFO.TXT",
               "ID\tTerrFx ID\tPage\tX\tY\tOverlay\r\n1\t1\t0\t0\t0\t0\r\n");
 

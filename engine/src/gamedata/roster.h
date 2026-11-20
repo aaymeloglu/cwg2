@@ -54,6 +54,10 @@ struct UnitRecord {
     int side = 0;                  // field 19: 0 = Confederate, 1 = Union
     int men = 0;                   // field 20 ("Men" per Read_Arm.wri)
     int origMen = 0;               // field 21 ("Orig Men")
+    // field 22: attachedOrgId, an .ORG id or 99999 (udt.md). 00408b70 sets that
+    // org's +0xd0 "has a unit" index from it as well as from field 1 (408c1b), which
+    // the leader chain's tiers 3/4 test.
+    int attachedOrgId = 99999;
     std::vector<std::string> raw;  // all 35 fields, verbatim
 };
 
@@ -68,6 +72,10 @@ struct LeaderRecord {
     // field 5: joins SPREAD/RANK.TXT's id column (verified corpus-wide,
     // 413,027 of 413,027 rows, zero exceptions — docs/formats/ldr.md).
     int rankId = 0;
+    // field 3 -> +0x54 (00407040 jump table, f3 case 0040719a): side, 0 Confederate,
+    // 1 Union. Equals the side of every unit and pool that names the leader
+    // (stage15-evidence/plan-c/ldr_side_survey_output.txt).
+    int side = 0;
     // field 12: the id of the unit or org node this leader commands — joins
     // sibling .UDT (14,234) or .ORG (326,182) ids, or the 99999 "none"
     // sentinel (71,492); 1,119 of 413,027 (0.27%) resolve to neither, the
@@ -102,6 +110,14 @@ struct LeaderRecord {
     int u6 = 0;  // field 6 -- feeds +0x68 (refreshUnitMorale's leaderBlend)
     int u7 = 0;  // field 7 -- feeds +0x6c (statDamageSuccessProbability's difficulty-2 arm; applyRestDigInCap)
     int u8 = 0;  // field 8 -- feeds +0x70 (calcAttackNumber/routCheck's breakPoint input)
+    // field 10 -> +0x78 (f10 case 0040720b): live health (combat.md "Stage 15 T1
+    // pins" Q10). 99 in 412,890 of 413,027 corpus rows; no row holds 100. The
+    // default only serves hand-built fixtures.
+    int health = 99;
+    // field 14 -> +0x90 (f14 case 00407243): out-of-action flag. The loader keeps
+    // 0 and 1 and stores 0 for any other value (407284..40728f). 00462cf0 sets it
+    // when a leader is replaced; the leader chain's tier 5 skips a set flag (Q9).
+    bool outOfAction = false;
     std::vector<std::string> raw;  // all 19 fields
 };
 
@@ -150,6 +166,10 @@ struct OrgRecord {
     int corpsOrgId = 0;
     int divisionOrgId = 0;
     int brigadeOrgId = 0;
+    // field 18 -> +0xa8: a second leader slot (org.md). 00408b70 joins it against
+    // leader ids exactly like field 5 and marks the leader referenced (408d60..408d80);
+    // nothing in the leader chain writes it. 99999 = none.
+    int u18 = 99999;
     // field 20: echelon level, 0=Corps/1=Division/2=Brigade/3=Regiment
     // (org.md's orgLevel, raw @+0xd4, BRIGADE==2 proven by assert).
     int orgLevel = 0;

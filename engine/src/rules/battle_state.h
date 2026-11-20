@@ -52,6 +52,10 @@ struct BattleUnit {
     int weaponIdx = -1;
     int leaderIdx = -1;
     int unitTypeIdx = -1;
+    // roster +0x08: index into BattleState::orgs of this unit's .UDT f1 org (00408b70
+    // unit pass). 00462e60 replaces the leader of THIS org (462e67..462e86). -1 when
+    // the org does not resolve.
+    int orgIdx = -1;
     int arrivalTurn = 0;       // .UDT column 13; cleared when placed
     std::vector<int> leaderPoolIdx; // .ORG column 19 -> roster leader indices
 
@@ -109,16 +113,44 @@ int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
 // Original UNITTYPE ID via the authored roster, or -1 if unresolved.
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 
-// One entry per ScenarioSet::roster.leaders row (combat.md, leader casualty
-// and replacement sections). Initial health=100 is a port assumption.
+// One entry per leader, in .LDR order; a mint (00462f90) appends. Offsets are in
+// g_LeaderTable records (stride 0xa0; combat.md "Stage 15 T1 pins" Q9/Q10).
 struct LeaderState {
-    int health = 100;
+    int health = 100;          // +0x78; the initial 100 is a port assumption
     bool assigned = false;
     int side = 0;              // derived from commanding units/org pools
     int u6 = 0;                // .LDR influence cluster -> +0x68
     int u7 = 0;                // -> +0x6c: damage probability/rest cap
     int u8 = 0;                // -> +0x70: break-point input
+    int branchId = 0;          // +0x58, .LDR f4
+    int rankId = 99999;        // +0x60, .LDR f5; 99999 never wins a rank compare
+    int rankIdx = -1;          // +0x64, RANK.TXT row (00408b70 408eb2..408ec7); -1 unresolved
+    bool outOfAction = false;  // +0x90, .LDR f14; set by 00462cf0
     bool operator==(const LeaderState&) const = default;
+};
+
+// One entry per .ORG row, in file order (g_OrgTable, stride 0xe8). 00463600 writes
+// commanderIdx (463630) and 004637e0 clears pool slots; every other field is a
+// load-time fact buildBattleState copies once, so the leader chain needs no SPREAD
+// table at resolve time. Leader indices are into BattleState::leaders; -1 is the
+// original's 99999.
+struct OrgState {
+    int id = 0;                                           // +0x00, .ORG f0
+    int side = 0;                                         // +0x84, .ORG f12
+    int level = 0;                                        // +0xd4, .ORG f20: 0 corps .. 3 regiment
+    std::array<int, 3> ancestorIds{99999, 99999, 99999};  // +0x90/+0x98/+0xa0, .ORG f15-17
+    int branchId = -1;                                    // UNITTYPE +0x44 of .ORG f3 (+0x58)
+    bool hasUnit = false;                                 // 0 <= +0xd0 < g_NumUnits (408c05/408c1b)
+    int u18LeaderIdx = -1;                                // +0xac, .ORG f18 resolved (408d68)
+    // This org's branch row at its own level, indexed by side: BRANCH +0xec / +0x16c
+    // [side*4 + level] as RANK indices (004a11e0). Tiers 3/4 read the casualty org's
+    // band at the candidate's side (both require equal levels); tier 5 its own side.
+    std::array<int, 2> bandMaxRankIdx{-1, -1};
+    std::array<int, 2> bandMinRankIdx{-1, -1};
+    int mintRankId = 99999;                               // BRANCH +0x14c[side*4 + level] (00462ff3)
+    int commanderIdx = -1;                                // +0x64/+0x68, mutable
+    std::array<int, 4> poolIdx{-1, -1, -1, -1};           // +0xb0/+0xc0, mutable
+    bool operator==(const OrgState&) const = default;
 };
 
 // Cumulative totals indexed by side. Live casualty/leader writers and
@@ -159,6 +191,7 @@ struct BattleState {
     std::array<int, 2> moralePool{};
     LossTotals losses;
     std::vector<LeaderState> leaders;
+    std::vector<OrgState> orgs;
 
     static bool occupiesBoard(const BattleUnit& unit) {
         return unit.men > 0 && unit.arrivalTurn == 0 && unit.hexId >= 0 && unit.hexId < 10000;

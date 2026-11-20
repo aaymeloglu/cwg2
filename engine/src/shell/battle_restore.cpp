@@ -8,15 +8,55 @@
 #include "rules/rng.h"
 
 namespace cwg2 {
+namespace {
+
+// The org and leader facts buildBattleState derives from the scenario; a save must
+// carry the same values (the mutable commander, pool, health and +0x90 may differ).
+bool sameOrgFacts(const OrgState& a, const OrgState& b) {
+    return a.id == b.id && a.side == b.side && a.level == b.level && a.ancestorIds == b.ancestorIds &&
+           a.branchId == b.branchId && a.hasUnit == b.hasUnit && a.u18LeaderIdx == b.u18LeaderIdx &&
+           a.bandMaxRankIdx == b.bandMaxRankIdx && a.bandMinRankIdx == b.bandMinRankIdx &&
+           a.mintRankId == b.mintRankId;
+}
+bool sameLeaderFacts(const LeaderState& a, const LeaderState& b) {
+    return a.side == b.side && a.branchId == b.branchId && a.rankId == b.rankId && a.rankIdx == b.rankIdx;
+}
+
+// Unit roster index -> the org buildBattleState resolved for it.
+std::vector<int> authoredOrgByRoster(const BattleState& authored, size_t rosterUnits) {
+    std::vector<int> out(rosterUnits, -1);
+    for (const auto* units : {&authored.units, &authored.pendingReinforcements})
+        for (const auto& u : *units)
+            if (u.rosterIndex >= 0 && size_t(u.rosterIndex) < out.size()) out[size_t(u.rosterIndex)] = u.orgIdx;
+    return out;
+}
+
+// A version-1 save without [org N] sections has no org table (docs/formats/sav.md):
+// take the scenario's, which no earlier writer changed.
+void seedMissingLeaderChain(BattleState& state, const BattleState& authored, const std::vector<int>& orgOf) {
+    state.orgs = authored.orgs;
+    for (auto* units : {&state.units, &state.pendingReinforcements})
+        for (auto& u : *units) u.orgIdx = orgOf[size_t(u.rosterIndex)];
+    for (size_t i = 0; i < authored.leaders.size(); ++i) {
+        state.leaders[i].side = authored.leaders[i].side;
+        state.leaders[i].branchId = authored.leaders[i].branchId;
+        state.leaders[i].rankId = authored.leaders[i].rankId;
+        state.leaders[i].rankIdx = authored.leaders[i].rankIdx;
+        state.leaders[i].outOfAction = authored.leaders[i].outOfAction;
+    }
+}
+
+}  // namespace
 
 RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     validateSaveState(save);
     auto require = [](bool valid, const char* message) {
         if (!valid) throw std::runtime_error(message);
     };
-    const BattleState& state = save.state;
+    BattleState state = save.state;
     require(state.firstPlayer == scenario.info.firstPlayer, "save does not match the scenario's opening side");
-    require(state.leaders.size() == scenario.roster.leaders.size(), "save leader table does not match the scenario");
+    // 00462f90 appends minted leaders after the .LDR rows.
+    require(state.leaders.size() >= scenario.roster.leaders.size(), "save leader table does not match the scenario");
     require(scenario.manifestPath.empty() ||
             equalsIgnoreCase(scenario.manifestPath.stem().string(), save.scenarioStem),
             "save does not match the scenario name");
@@ -51,6 +91,20 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
         require(seen[i] == (unit.hexId != 99999 || unit.arrivalTurn != 0),
                 "save roster membership does not match the scenario");
     }
+    const BattleState authored = buildBattleState(scenario);
+    const std::vector<int> orgOf = authoredOrgByRoster(authored, scenario.roster.units.size());
+    if (state.orgs.empty() && !authored.orgs.empty()) {
+        require(state.leaders.size() == authored.leaders.size(), "save leader table does not match the scenario");
+        seedMissingLeaderChain(state, authored, orgOf);
+    }
+    require(state.orgs.size() == authored.orgs.size(), "save org table does not match the scenario");
+    for (size_t i = 0; i < state.orgs.size(); ++i)
+        require(sameOrgFacts(state.orgs[i], authored.orgs[i]), "save org does not match the scenario");
+    for (size_t i = 0; i < authored.leaders.size(); ++i)
+        require(sameLeaderFacts(state.leaders[i], authored.leaders[i]), "save leader does not match the scenario");
+    for (const auto* units : {&state.units, &state.pendingReinforcements})
+        for (const auto& unit : *units)
+            require(unit.orgIdx == orgOf[size_t(unit.rosterIndex)], "save unit org does not match the scenario");
     for (const auto& [hex, owner] : state.vpOwner) {
         (void)owner;
         require(hexAt(scenario.map, hex) != nullptr, "saved victory hex is outside the scenario map");

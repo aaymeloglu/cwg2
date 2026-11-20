@@ -8,6 +8,7 @@
 
 #include "battle/battle_model.h"
 #include "corpus_util.h"
+#include "gamedata/branch_rank.h"
 #include "gamedata/roster.h"
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
@@ -29,15 +30,22 @@ ScenarioSet makeFixtureScenarioSet() {
     commander.u6 = 11;
     commander.u7 = 22;
     commander.u8 = 33;
+    commander.branchId = 1001;
+    commander.rankId = 1008;
     LeaderRecord reserve;
     reserve.id = 6000;
+    reserve.rankId = 1009;
+    reserve.outOfAction = true;
 
     OrgRecord confedOrg;
     confedOrg.id = 100;
     confedOrg.side = 0;
-    confedOrg.orgLevel = 0;
+    confedOrg.orgLevel = 2;
+    confedOrg.parentOrgId = 9100;  // .ORG f3: a unit type no unit uses, Branch 1001
     confedOrg.corpsOrgId = 100;
-    confedOrg.leaderPool = {5000, 6000};
+    confedOrg.leaderId = 5000;
+    confedOrg.u18 = 5000;
+    confedOrg.leaderPool = {99999, 6000, 99999, 99999};
     OrgRecord unionOrg;
     unionOrg.id = 200;
     unionOrg.side = 1;
@@ -66,8 +74,17 @@ ScenarioSet makeFixtureScenarioSet() {
     set.map.info.xsize = 12;
     set.map.info.ysize = 12;
     set.map.hexes.resize(144);
+    SpreadTable unitTypes;
+    unitTypes.header = {"ID", "Branch"};
+    unitTypes.rows = {{"9100", "1001"}};
     set.roster = resolveRoster({confed, unionUnit, reinforcement, confed2}, {commander, reserve},
-                                {confedOrg, unionOrg}, idOnlyTable(), idOnlyTable());
+                                {confedOrg, unionOrg}, unitTypes, idOnlyTable());
+    BranchRow infantry;
+    infantry.id = 1001;
+    infantry.maxRankId = {1005, 1006, 1007, 1008, 1005, 1007, 1008, 1009};
+    infantry.minRankId = {1007, 1008, 1009, 1013, 1008, 1009, 1010, 1013};
+    set.branches = BranchTable{{infantry}};
+    set.ranks = RankTable{{{1008, {}}, {1009, {}}}};
     return set;
 }
 
@@ -119,6 +136,11 @@ SaveGame makeFixtureSave() {
     sg.state.moralePool = {7, -3};  // non-default, exercises a NEGATIVE value too (Task 8)
     sg.state.leaders[0].health = 42;
     sg.state.leaders[1].health = 77;
+    sg.state.orgs[0].commanderIdx = 1;           // 00463600 moved the command to the reserve
+    sg.state.orgs[0].poolIdx = {-1, -1, -1, -1};  // 004637e0 cleared his pool slot
+    sg.state.leaders[1].outOfAction = false;      // mutable +0x90, flipped from its .LDR value
+    sg.state.leaders[0].outOfAction = true;       // 00462cf0 set it when he was replaced
+    sg.state.orgs[1].poolIdx = {0, -1, -1, -1};   // a saved pool that is not the scenario's
 
     sg.playerSide = 1;
     sg.night = true;
@@ -239,6 +261,9 @@ TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
         {"formation=0", "formation=9"},
         {"scenario=BULL1", "scenario=../BULL1"},
         {"name=MYSAVE1", "name=../OTHER"},
+        {"orgs=2", "orgs=-1"},
+        {"commanderidx=1", "commanderidx=9999"},
+        {"orgidx=0", "orgidx=9999"},
     };
     for (const auto& [from, to] : corruptions) {
         INFO(to);
@@ -269,6 +294,10 @@ TEST_CASE("shared restore validates references and complete RNG before publishin
         [](auto& s) { s.rngState.clear(); },
         [](auto& s) { s.aiRngState = "garbage"; },
         [](auto& s) { s.rngState += " trailing junk"; },
+        [](auto& s) { s.state.orgs[0].side = 1; },          // an authored org fact changed
+        [](auto& s) { s.state.orgs.pop_back(); },            // org table does not match the scenario
+        [](auto& s) { s.state.units[0].orgIdx = 1; },        // unit moved to another org
+        [](auto& s) { s.state.leaders[0].rankId = 1009; },   // an authored leader fact changed
     };
     for (size_t i = 0; i < corruptions.size(); ++i) {
         INFO("restore corruption " << i);
@@ -391,4 +420,78 @@ TEST_CASE("loadSaveFile on a missing path fails without throwing") {
     REQUIRE_NOTHROW(loaded = loadSaveFile(tmp / "does_not_exist.sav", &err));
     CHECK_FALSE(loaded.has_value());
     CHECK_FALSE(err.empty());
+}
+
+namespace {
+// Drops every line a pre-Stage-15 writer did not emit: the [org N] sections and the
+// orgs=/orgidx=/branchid=/rankid=/rankidx=/outofaction= keys.
+std::string withoutStage15LeaderKeys(const std::string& text) {
+    std::istringstream in(text);
+    std::string line, out;
+    bool inOrg = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.front() == '[') inOrg = line.rfind("[org ", 0) == 0;
+        if (inOrg) continue;
+        bool dropped = false;
+        for (const char* key : {"orgs=", "orgidx=", "branchid=", "rankid=", "rankidx=", "outofaction="})
+            dropped = dropped || line.rfind(key, 0) == 0;
+        if (!dropped) out += line + "\n";
+    }
+    return out;
+}
+}  // namespace
+
+TEST_CASE("org table, unit org and leader chain fields round-trip [INV]", "[stage15][save]") {
+    const SaveGame sg = makeFixtureSave();
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("orgs=2\n") != std::string::npos);
+    CHECK(text.find("[org 0]\n") != std::string::npos);
+    CHECK(text.find("commanderidx=1\n") != std::string::npos);
+    CHECK(text.find("poolidx=-1,-1,-1,-1\n") != std::string::npos);
+    CHECK(text.find("orgidx=0\n") != std::string::npos);
+    CHECK(text.find("rankidx=0\n") != std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(*parsed == sg);
+    CHECK(parsed->state.orgs == sg.state.orgs);
+    CHECK(parsed->state.leaders[0].rankId == 1008);
+    CHECK(parsed->state.leaders[1].rankIdx == 1);
+    REQUIRE_NOTHROW(restoreBattle(*parsed, makeFixtureScenarioSet()));
+}
+
+TEST_CASE("a save holding a minted leader restores [RE 00462f90 appends to g_LeaderTable]", "[stage15][save]") {
+    SaveGame sg = makeFixtureSave();
+    LeaderState minted;
+    minted.u6 = minted.u7 = minted.u8 = 50;
+    minted.rankId = 99999;
+    sg.state.leaders.push_back(minted);
+    sg.state.units[0].leaderIdx = int(sg.state.leaders.size()) - 1;
+    std::string err;
+    const auto parsed = parseSaveText(writeSaveText(sg), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    CHECK(restored.model.state.leaders.size() == 3);
+}
+
+TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restore", "[stage15][save]") {
+    SaveGame sg = makeFixtureSave();
+    const BattleState authored = buildBattleState(makeFixtureScenarioSet());
+    sg.state.orgs = authored.orgs;  // the old port never mutated orgs
+    sg.state.leaders[0].outOfAction = authored.leaders[0].outOfAction;  // nor +0x90
+    sg.state.leaders[1].outOfAction = authored.leaders[1].outOfAction;
+    std::string err;
+    const auto parsed = parseSaveText(withoutStage15LeaderKeys(writeSaveText(sg)), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->state.orgs.empty());
+    CHECK(parsed->state.units[0].orgIdx == -1);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    CHECK(restored.model.state.orgs == sg.state.orgs);
+    CHECK(restored.model.state.units[0].orgIdx == sg.state.units[0].orgIdx);
+    CHECK(restored.model.state.leaders[0].rankIdx == 0);
+    CHECK(restored.model.state.leaders[1].outOfAction);
+    CHECK(restored.model.state.leaders[0].health == 42);  // saved live values are kept
 }

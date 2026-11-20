@@ -1,12 +1,17 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <filesystem>
 #include <stdexcept>
 #include <functional>
 #include <string>
 #include <vector>
 
 #include "battle/battle_model.h"
+#include "corpus_util.h"
+#include "gamedata/branch_rank.h"
 #include "gamedata/game_set.h"
+#include "gamedata/gamedata_paths.h"
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
 #include "rules/rng.h"
@@ -326,4 +331,160 @@ TEST_CASE("occupancy rebuild excludes destroyed, off-board and pending units") {
     state.moveUnit(0, 606); // a destroyed slot cannot re-enter occupancy
     CHECK(state.unitsAt(606).empty());
     CHECK(state.hasValidUnitIndex());
+}
+
+namespace {
+
+// UNITTYPE rows with the Branch column (+0x44, spread.md): 9001 -> branch 1001.
+SpreadTable unitTypesWithBranch() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "class", "Stack", "Branch"};
+    t.rows = {{"9001", "5", "1", "1", "1001"}};
+    return t;
+}
+
+// The shipped Infantry BRANCH row's rank slots (branch-rank.md).
+BranchTable infantryBranch() {
+    BranchRow b;
+    b.id = 1001;
+    b.maxRankId = {1005, 1006, 1007, 1008, 1005, 1007, 1008, 1009};
+    b.minRankId = {1007, 1008, 1009, 1013, 1008, 1009, 1010, 1013};
+    return BranchTable{{b}};
+}
+
+RankTable shippedRanks() {
+    RankTable r;
+    for (int id = 1001; id <= 1013; ++id) r.rows.push_back({id, {}});
+    return r;
+}
+
+}  // namespace
+
+TEST_CASE("buildBattleState snapshots the org table the leader chain reads [RE 00408b70]", "[stage15][leader-data]") {
+    LeaderRecord commander;
+    commander.id = 5000;
+    commander.branchId = 1001;
+    commander.rankId = 1008;
+    commander.outOfAction = true;
+    LeaderRecord reserve;
+    reserve.id = 5001;
+    reserve.rankId = 1009;
+
+    OrgRecord brigade;
+    brigade.id = 120;
+    brigade.side = 0;
+    brigade.orgLevel = 2;
+    brigade.parentOrgId = 9001;  // .ORG f3 = unit-type id (org.md)
+    brigade.corpsOrgId = 100;
+    brigade.divisionOrgId = 110;
+    brigade.brigadeOrgId = 120;
+    brigade.leaderId = 5000;
+    brigade.u18 = 5000;
+    brigade.leaderPool = {99999, 5001, 99999, 99999};
+    OrgRecord orphan = brigade;  // no unit names it
+    orphan.id = 130;
+    orphan.brigadeOrgId = 130;
+    orphan.leaderId = 5001;
+    orphan.u18 = 99999;
+    orphan.leaderPool = {99999, 99999, 99999, 99999};
+
+    UnitRecord u = cwg2::rules_test::makeUnit(1, 0, 101, 0, 9001);
+    u.orgNodeId = 120;
+    u.leaderId = 5000;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {commander, reserve}, {brigade, orphan}, unitTypesWithBranch(),
+                               cwg2::rules_test::idOnlyTable());
+    set.branches = infantryBranch();
+    set.ranks = shippedRanks();
+    const BattleState st = buildBattleState(set);
+
+    REQUIRE(st.orgs.size() == 2);
+    const OrgState& o = st.orgs[0];
+    CHECK(o.id == 120);
+    CHECK(o.side == 0);
+    CHECK(o.level == 2);
+    CHECK(o.ancestorIds == std::array<int, 3>{100, 110, 120});
+    CHECK(o.branchId == 1001);
+    CHECK(o.hasUnit);                       // the unit's .UDT f1 names it (408c05)
+    CHECK_FALSE(st.orgs[1].hasUnit);
+    CHECK(o.u18LeaderIdx == 0);
+    CHECK(o.commanderIdx == 0);
+    CHECK(o.poolIdx == std::array<int, 4>{-1, 1, -1, -1});  // 99999 slots stay empty
+    // Brigade level 2: Confederate slot 2 -> RANK idx 6..8, Union slot 6 -> 7..9.
+    CHECK(o.bandMaxRankIdx == std::array<int, 2>{6, 7});
+    CHECK(o.bandMinRankIdx == std::array<int, 2>{8, 9});
+    CHECK(o.mintRankId == 1009);            // Confederate brigade min rank (00462ff3)
+
+    REQUIRE(st.units.size() == 1);
+    CHECK(st.units[0].orgIdx == 0);
+    CHECK(st.leaders[0].branchId == 1001);
+    CHECK(st.leaders[0].rankId == 1008);
+    CHECK(st.leaders[0].rankIdx == 7);
+    CHECK(st.leaders[0].outOfAction);
+    CHECK(st.leaders[1].rankIdx == 8);
+}
+
+TEST_CASE("an org named only by a unit's attached-org field still has a unit [RE 408c1b]", "[stage15][leader-data]") {
+    OrgRecord host;
+    host.id = 120;
+    OrgRecord attached;
+    attached.id = 300;
+    UnitRecord u = cwg2::rules_test::makeUnit(1, 0, 101, 0, 9001);
+    u.orgNodeId = 120;
+    u.attachedOrgId = 300;  // .UDT f22
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {}, {host, attached}, cwg2::rules_test::idOnlyTable(),
+                               cwg2::rules_test::idOnlyTable());
+    const BattleState st = buildBattleState(set);
+    REQUIRE(st.orgs.size() == 2);
+    CHECK(st.orgs[0].hasUnit);
+    CHECK(st.orgs[1].hasUnit);
+}
+
+TEST_CASE("an org whose branch has no BRANCH row gets no rank band and the sentinel mint rank",
+          "[stage15][leader-data]") {
+    OrgRecord o;
+    o.id = 120;
+    o.orgLevel = 2;
+    o.parentOrgId = 9001;
+    ScenarioSet set;  // no BRANCH/RANK rows: a hand-built fixture
+    set.roster = resolveRoster({}, {}, {o}, unitTypesWithBranch(), cwg2::rules_test::idOnlyTable());
+    const BattleState st = buildBattleState(set);
+    REQUIRE(st.orgs.size() == 1);
+    CHECK(st.orgs[0].branchId == 1001);
+    CHECK(st.orgs[0].bandMaxRankIdx == std::array<int, 2>{-1, -1});
+    CHECK(st.orgs[0].bandMinRankIdx == std::array<int, 2>{-1, -1});
+    CHECK(st.orgs[0].mintRankId == 99999);
+}
+
+TEST_CASE("corpus: BULL1's org 0 and its commander snapshot [RE 00408b70]", "[stage15][leader-data][corpus]") {
+    const std::filesystem::path root = cwg2::test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present");
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const BattleState st = buildBattleState(set);
+    REQUIRE(st.orgs.size() == 178);
+    REQUIRE(st.leaders.size() == 193);
+    int withUnit = 0, withPool = 0;
+    for (const OrgState& o : st.orgs) {
+        withUnit += o.hasUnit ? 1 : 0;
+        withPool += (o.poolIdx != std::array<int, 4>{-1, -1, -1, -1}) ? 1 : 0;
+    }
+    CHECK(withUnit == 47);
+    CHECK(withPool == 9);
+    const OrgState& bonham = st.orgs[0];  // "Bonham's Bde"
+    CHECK(bonham.id == 1002);
+    CHECK(bonham.level == 2);
+    CHECK(bonham.ancestorIds == std::array<int, 3>{1000, 1001, 1002});
+    CHECK(bonham.branchId == 1001);
+    CHECK(bonham.commanderIdx == 2);
+    CHECK(bonham.u18LeaderIdx == 2);
+    CHECK(bonham.bandMaxRankIdx == std::array<int, 2>{6, 7});
+    CHECK(bonham.bandMinRankIdx == std::array<int, 2>{8, 9});
+    CHECK(bonham.mintRankId == 1009);
+    CHECK(st.leaders[2].branchId == 1001);
+    CHECK(st.leaders[2].rankId == 1008);
+    CHECK(st.leaders[2].rankIdx == 7);
+    CHECK_FALSE(st.leaders[2].outOfAction);
 }

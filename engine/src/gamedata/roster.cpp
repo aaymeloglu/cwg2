@@ -66,6 +66,7 @@ std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::
         u.side = fieldInt(t, r, 19);
         u.men = fieldInt(t, r, 20);
         u.origMen = fieldInt(t, r, 21);
+        u.attachedOrgId = fieldInt(t, r, 22);
         u.raw = t.rows[r];
         out.push_back(std::move(u));
     }
@@ -88,11 +89,14 @@ std::vector<LeaderRecord> parseLeaders(const uint8_t* data, size_t size,
         l.id = fieldInt(t, r, 0);
         l.name = fieldStr(t, r, 1);
         l.unitName = fieldStr(t, r, 2);
+        l.side = fieldInt(t, r, 3);
         l.branchId = fieldInt(t, r, 4);
         l.rankId = fieldInt(t, r, 5);
         l.u6 = fieldInt(t, r, 6);
         l.u7 = fieldInt(t, r, 7);
         l.u8 = fieldInt(t, r, 8);
+        l.health = fieldInt(t, r, 10);
+        l.outOfAction = fieldInt(t, r, 14) == 1;
         l.portraitGfxId = fieldInt(t, r, 11);
         l.commandId = fieldInt(t, r, 12);
         l.raw = t.rows[r];
@@ -122,6 +126,7 @@ std::vector<OrgRecord> parseOrgs(const uint8_t* data, size_t size, const std::st
         o.corpsOrgId = fieldInt(t, r, 15);
         o.divisionOrgId = fieldInt(t, r, 16);
         o.brigadeOrgId = fieldInt(t, r, 17);
+        o.u18 = fieldInt(t, r, 18);
         o.orgLevel = fieldInt(t, r, 20);
         o.leaderPool = parseLeaderPool(t, r, 19);
         o.raw = t.rows[r];

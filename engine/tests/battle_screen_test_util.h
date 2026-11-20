@@ -86,6 +86,26 @@ inline const std::string kTransFxText =
 // (col1=0), index 2 = night (col1=1). ftime=0/ltime=1, same calendar day ->
 // daySpan=0 -> turn count (1-0) + 0*3 + 1 = 2.
 inline const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
+// SPREAD/BRANCH.TXT and RANK.TXT as shipped (docs/formats/branch-rank.md).
+inline const std::string kRankText =
+    "Rank ID\tName\r\n1001\tAdmiral\r\n1002\tCommodore\r\n1003\tCommander\r\n1004\tNavy Captain\r\n"
+    "1005\tGeneral\r\n1006\tLieutenant Gen\r\n1007\tMajor General\r\n1008\tBrigadier Gen\r\n"
+    "1009\tColonel\r\n1010\tLieut. Colonel\r\n1011\tMajor\r\n1012\tCaptain\r\n1013\tLieutenant\r\n";
+inline const std::string kBranchText =
+    "Branch ID\tName\tsuffix 1\tsuffix 2\tsuffix 3\tsuffix 4\tUnion Corps max rank\tConf Corps max rank\t"
+    "Union Corps target rank\tConf Corps target rank\tUnion Corps min rank\tConf Corps min rank\t"
+    "Union Div max rank\tConf Div max rank\tUnion Div target rank\tConf Div target rank\tUnion Div min rank\t"
+    "Conf Div min rank\tUnion Brig max rank\tConf Brig max rank\tUnion Brig target rank\tConf Brig target rank\t"
+    "Union Brig min rank\tConf Brig min rank\tUnion Reg max rank\tConf Reg max rank\tUnion Reg target rank\t"
+    "Conf Reg target rank\tUnion Reg min rank\tConf Reg min rank\r\n"
+    "1001\tInfantry\tCorps\tDiv\tBde\tReg\t1005\t1005\t1007\t1006\t1008\t1007\t1007\t1006\t1008\t1007\t1009\t1008\t"
+    "1008\t1007\t1009\t1008\t1010\t1009\t1009\t1008\t1010\t1009\t1013\t1013\r\n"
+    "1002\tCavalry\tCorps\tCavDiv\tCavBde\tCav\t1005\t1005\t1007\t1006\t1008\t1007\t1007\t1006\t1008\t1007\t1009\t"
+    "1008\t1008\t1007\t1009\t1008\t1010\t1009\t1009\t1008\t1010\t1009\t1013\t1013\r\n"
+    "1003\tArtillery\tCorps\tReserve\tBn\tBtry\t1005\t1005\t1008\t1007\t1010\t1009\t1008\t1008\t1010\t1009\t1012\t"
+    "1011\t1010\t1009\t1012\t1011\t1013\t1012\t1011\t1010\t1013\t1012\t1013\t1013\r\n"
+    "1004\tNaval\tFlotilla\tSquadron\tBoat\tBoat\t1001\t1001\t1001\t1001\t1002\t1002\t1001\t1001\t1002\t1002\t1003\t"
+    "1003\t1002\t1002\t1003\t1003\t1004\t1004\t1003\t1003\t1004\t1004\t1004\t1004\r\n";
 
 // SOUNDFX.TXT (Stage 7 Task 6): one legend row + one real data row
 // (Infantry, both kUnitTypeText formations, Movement) -- see
@@ -125,6 +145,8 @@ struct Harness {
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", unitTypeText);
         writeTextFile(dir / "SPREAD" / "WEAPON.TXT", weaponText);
+        writeTextFile(dir / "SPREAD" / "BRANCH.TXT", kBranchText);
+        writeTextFile(dir / "SPREAD" / "RANK.TXT", kRankText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);

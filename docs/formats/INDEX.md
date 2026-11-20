@@ -13,7 +13,7 @@ Status legend: **parsed ✓** = the loader handles every corpus file without err
 | `.TMD` | 213 | [tmd.md](tmd.md) | parsed ✓, semantics: fully resolved (cols 0-1 mechanism-pinned Stage 3; per-hex reference = `.MHX` field 16; cols 0-4's role inside the terrain-effects bundle code-pinned Stage 10 Task 4, `FUN_00414bc0`) |
 | `.MLB` | 213 | [mlb.md](mlb.md) | parsed ✓, semantics: full (2/2 fields) |
 | `.UDT` | 215 | [udt.md](udt.md) | parsed ✓, semantics: partial (14/35 fields, code-evidenced Stage 3) |
-| `.LDR` | 215 | [ldr.md](ldr.md) | parsed ✓, semantics: partial (6/19 fields) |
+| `.LDR` | 215 | [ldr.md](ldr.md) | parsed ✓, semantics: partial (10/19 fields; `side`/`health`/`outOfAction` pinned Stage 15) |
 | `.ORG` | 215 | [org.md](org.md) | parsed ✓, semantics: partial (11/25 fields, code-evidenced Stage 3) |
 | `.FTD` | 230 | [ftd.md](ftd.md) | parsed ✓ (raw text), semantics: structural; engine consumption pinned Stage 3 (raw-blob readers, no field parser by design) |
 | `.OVW` | 215 | [ovw.md](ovw.md) | parsed ✓, semantics: full (structural — image format/dims fully characterized) |

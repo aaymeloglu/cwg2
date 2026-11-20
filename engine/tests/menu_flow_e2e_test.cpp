@@ -38,6 +38,7 @@
 #include <string>
 
 #include "battle/hex_geometry.h"
+#include "battle_screen_test_util.h"  // kBranchText, kRankText
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
@@ -277,6 +278,8 @@ struct InputGuardHarness {
         cwg2::test::writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "BRANCH.TXT", cwg2::test::kBranchText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "RANK.TXT", cwg2::test::kRankText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);

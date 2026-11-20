@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "assets/parse_util.h"
+#include "gamedata/branch_rank.h"
 
 namespace cwg2 {
 
@@ -44,16 +45,57 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.unitTypeIdx = roster.unitTypeIndex(u);
     bu.arrivalTurn = u.arrivalTurn;
 
-    // Resolve the organization's replacement-leader pool; skip unresolved
-    // IDs, including the .ORG 99999 sentinel (org.md).
-    const int orgIdx = roster.orgIndex(u);
-    if (orgIdx >= 0) {
-        for (int leaderId : roster.orgs[size_t(orgIdx)].leaderPool) {
+    // The unit's own org (roster +0x08), and a per-unit copy of that org's
+    // replacement-leader pool; unresolved ids, including the .ORG 99999
+    // sentinel (org.md), are skipped.
+    bu.orgIdx = roster.orgIndex(u);
+    if (bu.orgIdx >= 0) {
+        for (int leaderId : roster.orgs[size_t(bu.orgIdx)].leaderPool) {
             const int idx = roster.leaderIndexById(leaderId);
             if (idx >= 0) bu.leaderPoolIdx.push_back(idx);
         }
     }
     return bu;
+}
+
+// The org facts the leader chain reads, copied once (00408b70 resolution, 004a11e0
+// BRANCH/RANK indices). hasUnit marks orgs a roster unit names in .UDT f1 or f22.
+std::vector<OrgState> makeOrgStates(const ScenarioSet& set) {
+    const Roster& roster = set.roster;
+    std::vector<bool> hasUnit(roster.orgs.size(), false);
+    for (const UnitRecord& u : roster.units)
+        for (const int orgIdx : {roster.orgIndex(u), roster.orgIndexById(u.attachedOrgId)})
+            if (orgIdx >= 0) hasUnit[size_t(orgIdx)] = true;
+
+    std::vector<OrgState> out;
+    out.reserve(roster.orgs.size());
+    for (size_t i = 0; i < roster.orgs.size(); ++i) {
+        const OrgRecord& o = roster.orgs[i];
+        OrgState s;
+        s.id = o.id;
+        s.side = o.side;
+        s.level = o.orgLevel;
+        s.ancestorIds = {o.corpsOrgId, o.divisionOrgId, o.brigadeOrgId};
+        s.branchId = roster.branchIdOfUnitType(o.parentOrgId);  // f3 is the unit-type id (org.md)
+        s.hasUnit = hasUnit[i];
+        s.u18LeaderIdx = roster.leaderIndexById(o.u18);
+        s.commanderIdx = roster.leaderIndexById(o.leaderId);
+        for (size_t k = 0; k < s.poolIdx.size() && k < o.leaderPool.size(); ++k)
+            s.poolIdx[k] = roster.leaderIndexById(o.leaderPool[k]);  // 99999 -> -1
+        const int row = set.branches.indexOfId(s.branchId);
+        const bool echelon = s.level >= 0 && s.level <= 3 && (s.side == 0 || s.side == 1);
+        if (row >= 0 && echelon) {
+            const BranchRow& b = set.branches.rows[size_t(row)];
+            for (int side = 0; side < 2; ++side) {
+                const size_t slot = size_t(branchEchelonSlot(side, s.level));
+                s.bandMaxRankIdx[size_t(side)] = set.ranks.indexOfId(b.maxRankId[slot]);
+                s.bandMinRankIdx[size_t(side)] = set.ranks.indexOfId(b.minRankId[slot]);
+            }
+            s.mintRankId = b.minRankId[size_t(branchEchelonSlot(s.side, s.level))];
+        }
+        out.push_back(s);
+    }
+    return out;
 }
 
 }  // namespace
@@ -174,12 +216,19 @@ BattleState buildBattleState(const ScenarioSet& set) {
     }
     // Leader state shares the .LDR row index space.
     st.leaders.assign(set.roster.leaders.size(), LeaderState{});
-    // Copy the static .LDR influence cluster once for the combat rules.
+    // Copy the static .LDR columns the combat rules and the leader chain read.
     for (size_t i = 0; i < set.roster.leaders.size(); ++i) {
-        st.leaders[i].u6 = set.roster.leaders[i].u6;
-        st.leaders[i].u7 = set.roster.leaders[i].u7;
-        st.leaders[i].u8 = set.roster.leaders[i].u8;
+        const LeaderRecord& l = set.roster.leaders[i];
+        LeaderState& s = st.leaders[i];
+        s.u6 = l.u6;
+        s.u7 = l.u7;
+        s.u8 = l.u8;
+        s.branchId = l.branchId;
+        s.rankId = l.rankId;
+        s.rankIdx = set.ranks.indexOfId(l.rankId);
+        s.outOfAction = l.outOfAction;
     }
+    st.orgs = makeOrgStates(set);
     const std::vector<UnitRecord>& units = set.roster.units;
     for (size_t i = 0; i < units.size(); ++i) {
         const UnitRecord& u = units[i];

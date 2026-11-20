@@ -36,7 +36,7 @@ Both shipped `.CPS` files (`TUTOR1.CPS`, `TUTOR2.CPS`) are 0 bytes — an empty 
 
 The engine currently writes a separate version-1 INI format. This is not an
 importer for original saves. `[save]` names the version, scenario stem and
-display name; `[session]`, numbered unit/reinforcement/leader sections,
+display name; `[session]`, numbered unit/reinforcement/leader/`[org N]` sections,
 `[vp]`, `[rng]`, `[stacks]` and optional AI sections hold the resumed state.
 The native format reuses session key names where useful without claiming binary
 or semantic equivalence for every original field.
@@ -56,3 +56,9 @@ roster/map/table references and both complete RNG streams. Invalid restoration
 produces an error without replacing the current battle. The original oracle
 defines gameplay behavior; these version/error rules belong to the port's own
 file format.
+
+Stage 15 adds `[org N]` sections (`orgs=` in `[session]`), `orgidx=` per unit and
+`branchid=`/`rankid=`/`rankidx=`/`outofaction=` per leader, all version 1. A version-1
+file without org sections predates Stage 15; the restore boundary seeds those values
+from the scenario, which the port never changed before Stage 15. Leaders past the
+scenario's `.LDR` rows are minted replacements.

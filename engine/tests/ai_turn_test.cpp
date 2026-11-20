@@ -10,6 +10,7 @@
 #include <string>
 
 #include "combat_invariants.h"
+#include "battle_screen_test_util.h"  // kBranchText, kRankText
 #include "combat_test_util.h"  // hexRef
 #include "corpus_util.h"
 #include "gamedata/aiprefs.h"
@@ -130,6 +131,8 @@ struct Harness {
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
         writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        writeTextFile(dir / "SPREAD" / "BRANCH.TXT", cwg2::test::kBranchText);
+        writeTextFile(dir / "SPREAD" / "RANK.TXT", cwg2::test::kRankText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", terrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
