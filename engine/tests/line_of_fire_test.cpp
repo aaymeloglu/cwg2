@@ -35,7 +35,8 @@ LofFixture lofFixture(int weaponIdx, int targetHex, bool tree) {
 }
 OrderResult eligible(const LofFixture& f, bool lineOfFire) {
     return attackEligibilityFrom(f.state, 0, 202, 5, f.state.units[1].hexId, makeUnitTypes(), weaponsWithIndirect(),
-                                 f.map, f.tiles, makeUniformTerrFx(), f.trans, AttackEligibilityOptions{.lineOfFire = lineOfFire});
+                                 f.map, f.tiles, makeUniformTerrFx(), f.trans,
+                                 AttackEligibilityOptions{.lineOfFire = lineOfFire});
 }
 }  // namespace
 
@@ -53,7 +54,8 @@ TEST_CASE("Line of Fire matrix: preference x direct/indirect x adjacent/ranged",
     CHECK(eligible(lofFixture(/*501 melee, Range 0*/ 0, 302, true), true).ok);  // Range 0: guard keeps 0xc off
     CHECK(eligible(lofFixture(2, 602, false), true).ok);                   // clear line
     {
-        // Rules default off: callers that pass AttackEligibilityOptions{} (headless grind, existing tests) never see 0xc.
+        // Rules default off: callers that pass AttackEligibilityOptions{} (headless grind,
+        // existing tests) never see 0xc.
         const auto f = lofFixture(2, 602, true);
         CHECK(attackEligibilityFrom(f.state, 0, 202, 5, 602, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
                                     makeUniformTerrFx(), f.trans, AttackEligibilityOptions{}).ok);
@@ -80,7 +82,8 @@ TEST_CASE("attackRangeMark ports 00433150's per-hex marks", "[stage14][line-of-f
     CHECK(attackRangeMark(202, 602, 5, true, true, clear.map, clear.trans) == AttackRangeMark::kVisible);
 }
 
-TEST_CASE("resolveAttack honours AttackOptions::eligibility.lineOfFire without mutating state", "[stage14][line-of-fire]") {
+TEST_CASE("resolveAttack honours AttackOptions::eligibility.lineOfFire without mutating state",
+          "[stage14][line-of-fire]") {
     auto f = lofFixture(2, 602, true);
     const BattleState before = f.state;
     FixedRng rng(0);

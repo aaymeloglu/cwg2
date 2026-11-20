@@ -149,8 +149,8 @@ TEST_CASE("00464e50 gates an indirect target: the attack number (> 1.1), then th
     const auto run = [](int stat9, bool occupied) {
         auto f = occupied ? fx(202, {{205, 1}}) : fx(202, {});
         f.state.units[0].stat9 = stat9;
-        const double an = calcAttackNumberAtHex(f.state, 0, 205, f.state.units[0].hexId, makeUnitTypes(), weaponsWithIndirect(),
-                                                makeUniformTerrFx(), f.trans, f.tiles, f.map);
+        const double an = calcAttackNumberAtHex(f.state, 0, 205, f.state.units[0].hexId, makeUnitTypes(),
+                                                weaponsWithIndirect(), makeUniformTerrFx(), f.trans, f.tiles, f.map);
         const OrderResult r = indirectTargetEligibility(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
                                                         f.map, f.tiles, makeUniformTerrFx(), f.trans,
                                                         AttackEligibilityOptions{});

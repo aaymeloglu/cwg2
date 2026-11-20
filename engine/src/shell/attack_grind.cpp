@@ -199,7 +199,7 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
                                                   grindOpts);
         ++ran;
         if (!result.ok) {
-            // The numeric AttackRefusal code follows the text: codes 0xb, 0xc and -1 carry none.
+            // The numeric AttackRefusal code follows the text: codes 10, 0xb, 0xc and -1 carry none.
             out.lines.push_back("GRIND|i=" + std::to_string(i) + "|REJECTED: " + result.reason +
                                 " (code " + std::to_string(static_cast<int>(result.refusal)) + ")");
             stopReason = "attack rejected: " + result.reason + " (code " +
@@ -248,9 +248,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
             std::string via;
             if (brokeKind == CombatOutcomeKind::kSurrenderDestroy) {
                 // Fix round (team-lead spec review): resolveAttack's own
-                // men<=0 short-circuit -- BOTH sides, defender loop
-                // combat.cpp:~1975-1978, attacker side combat.cpp:~2095-2096
-                // -- sets kSurrenderDestroy DIRECTLY off a dead unit WITHOUT
+                // men<=0 short-circuit -- BOTH sides, the defender loop and
+                // the attacker side -- sets kSurrenderDestroy DIRECTLY off a dead unit WITHOUT
                 // running moraleCheck; routCheck/retreatCheck
                 // never ran. The prior version blamed a morale-check
                 // mechanism on EVERY non-kNone outcome including this one --

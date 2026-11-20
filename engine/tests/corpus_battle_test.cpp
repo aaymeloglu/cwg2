@@ -486,11 +486,11 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         REQUIRE(r.ok);  // [INV] a legal attack must resolve
         assertAttackInvariants(beforeAtk, st, r, radford, 7030);  // full A-sweep incl. A2b (<=99) + A4 modal
         // KEPT grounded facts (not replayed magnitudes):
-        CHECK(undo.empty());                                          // [RE combat.cpp:773] an attack clears undo
-        CHECK(st.units[size_t(radford)].hexId == 6931);              // [RE combat.cpp:892-894] attacker stays put
+        CHECK(undo.empty());                                          // [RE resolveAttack] an attack clears undo
+        CHECK(st.units[size_t(radford)].hexId == 6931);              // [RE resolveAttack] attacker stays put
         CHECK(st.units[size_t(radford)].supply == supplyBefore - 1);  // [RE 0048e740 48ed75..48ed95] flat -1 ammo
-        CHECK(st.units[size_t(radford)].fired);                      // [RE combat.cpp:893] fired stamped
-        CHECK(st.units[size_t(radford)].movedThisHalf);              // [RE combat.cpp:894]
+        CHECK(st.units[size_t(radford)].fired);                      // [RE resolveAttack] fired stamped
+        CHECK(st.units[size_t(radford)].movedThisHalf);              // [RE resolveAttack]
     }
     tryFormation(confedOthers[0]);  // change-formation
     tryDigIn(confedOthers[1]);      // dig-in
@@ -744,7 +744,7 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // now crosses BELOW retreatConstant's own floor at rounds 2-3
     // (0-indexed), not the round 15 this citation previously recorded.
     // Cause: Stage 8 W3 added a per-attack defender stat7/stat8 decrement
-    // (combat.cpp:2139-2148's own applyDecrement call, landed AFTER this
+    // (resolveAttack's defender applyDecrement call, landed AFTER this
     // citation's round-15 reading was taken) that feeds refreshUnitMorale's
     // own weighted average -- stat7 and stat8 together carry a combined
     // 50% weight there (0.25 each, this file's own weightedAvg citation) --

@@ -18,7 +18,7 @@ namespace cwg2 {
 // but nothing here ever touches a filesystem, BattleState, or AttackResult
 // directly (no SDL or shell dependency: the clip builder reads only
 // gamedata/videotable.h; the refusal table below reads rules/movement.h's
-// AttackRefusal and, in the .cpp, rules/orders.h's Charge texts). Task 6's SfxPlayer wiring stays untouched: sound
+// AttackRefusal and, in the .cpp, rules/orders.h's Charge texts). Sound
 // already fires in `finalizeAttack`, BEFORE this builder's own steps run
 // (av.md's own combat-sound-timing pin, cited again on PresentationStep
 // below) -- this builder never re-emits a sound step.

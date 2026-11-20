@@ -339,7 +339,7 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
 }
 
 TEST_CASE("findRetreatHex: an adjacent attacker E of an even-column defender sends it straight back SW "
-          "(0048a490 first probe d+3, Stage 15 #38)") {
+          "(0048a490 first probe d+3)") {
     // defender @ (2,2)=202; attacker @ (3,2)=302 = hexNeighbors index 1, so d = 1 and
     // the probes are 103 (d+3), 203 (d+2), 102 (d+4), 303 (d+1), 201 (d+5); direction
     // d (302) is never probed. 5x5: 103 and 203 (row 3) are playable.
@@ -523,7 +523,7 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // calcAttackNumber (combat.cpp:1087-1123): attackNumber =
+    // calcAttackNumber (attackNumberCore): attackNumber =
     // ((stat9*4 + 1)*0.2 - terrainTerm)*0.02 = stat9*0.016 + 0.004 - terrainTerm*0.02 (no
     // leader -> leaderStat=1, 0044aed0's clamp; elevation stays a hardcoded 0.0 stub, issue #17
     // -- terrain is LIVE as of Wave 3: this fixture's makeUniformTerrFx()
@@ -572,7 +572,7 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;    // clears the supply<1 constant bump -- keeps the constants at their bare 0.85/1.15
-        st.units[0].stat7 = 100;   // clears retreatCheck's own stat<2 low-org-stat escape hatch (combat.cpp:1161)
+        st.units[0].stat7 = 100;   // clears retreatCheck's own stat<2 low-org-stat escape hatch
         st.units[0].stat8 = 100;   // (this unit's OWN stats -- the opponent's are never read by that gate)
         st.units[0].stat9 = stat9;  // the ONLY term calcAttackNumber's friendlyCount reads (post-fix)
         st.units[1].stat7 = 100;   // opponent: comparably strong (W1-A gap-2 citation above) -- defeats
@@ -1195,8 +1195,8 @@ TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though pre
     // kRearAttack dispatch test above uses) so this attack registers as a
     // rear attack rather than plain kMelee.
     st.units[1].attackedFromDir.fill(true);
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, /*coverRearState=*/true) ==
-            MoraleOutcome::kRout);
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                                /*coverRearState=*/true) == MoraleOutcome::kRout);
 
     FixedRng rng(40);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);

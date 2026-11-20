@@ -100,7 +100,7 @@ struct SearchBoard {
         add(kInfantry, 2220, 1);
         return a;
     }
-    // The research examples' start: the mover on 2020, the attacker N on 2019 (d = 0),
+    // The common start: the mover on 2020, the attacker N on 2019 (d = 0),
     // every neighbour of 2020 blocked. Returns the mover.
     int enclosedAt2020() {
         const int u = add(0, 2020, 1);
@@ -163,7 +163,7 @@ TEST_CASE("0048a490 mode 0, blocked ring: d+3, d+2, d+4, d+1, d+5 in turn, then 
 
 TEST_CASE("0048a490 fallback: a lone stack-incompatible friend is a root; a lone compatible friend is "
           "itself the destination", "[stage15][retreat-search]") {
-    // research example E2b / E2c. Attacker N (d = 0); every other neighbour blocked.
+    // Attacker N (d = 0); every other neighbour blocked.
     SECTION("incompatible friend (infantry on infantry): root, its own d+3 admits") {
         SearchBoard b;
         const int u = b.enclosedAt2020();
@@ -182,7 +182,7 @@ TEST_CASE("0048a490 fallback: a lone stack-incompatible friend is a root; a lone
 }
 
 TEST_CASE("0048a490 fallback: a two-unit friendly stack is never a root", "[stage15][retreat-search]") {
-    // research example E2: occupancy 2 fails 004dca30 (4dcaa5) and the occupancy == 1
+    // Occupancy 2 fails 004dca30 (4dcaa5) and the occupancy == 1
     // root test, so the only way out is closed.
     SearchBoard b;
     const int u = b.enclosedAt2020();
@@ -195,7 +195,7 @@ TEST_CASE("0048a490 fallback: a two-unit friendly stack is never a root", "[stag
 
 TEST_CASE("0048a490 own-hex loop: the search returns the unit's own hex and 00498be0 treats it as trapped, "
           "even though a later root had an exit", "[stage15][retreat-search]") {
-    // research example E3. Friends F1 2021 (S) and F2 2121 (SE) are O's roots in that
+    // Friends F1 2021 (S) and F2 2121 (SE) are O's roots in that
     // order; F3 2221 is F2's. Root F1 (d 0) has only F2 as a root; F2 searched with
     // away = F1 (d 4) probes 2220 (blocked), 2120 (blocked), 2221 (F3, root), then 2020
     // = O, whose lone occupant is the mover (4dcae8..4dcaf4) -> returns O. O's second
@@ -251,7 +251,7 @@ TEST_CASE("0048a490 depth budget: entry budget 10 at the origin, an exit beside 
     }
 }
 
-TEST_CASE("0048a490 below the root: a fallback can land beside the attacker (research example E4)",
+TEST_CASE("0048a490 below the root: a fallback can land beside the attacker",
           "[stage15][retreat-search]") {
     // Only O's d+1 flank 2120 holds a (lone, incompatible) friend. Root 2120 is
     // searched with away = O, so its d = 4: first probe 2219 (blocked), second 2119,

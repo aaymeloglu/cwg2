@@ -1125,7 +1125,8 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     //     round at all, which would make this guard vacuous.
     //   * C2 gives a standing dug-in defender Prepared cover.
     // The defenders carry makeUnit's default org stats (stat7/8/9 == 0; only the
-    // attacker is raised over the melee ladder's gates), so the defender routs regardless of which live mechanism fires first:
+    // attacker is raised over the melee ladder's gates), so the defender routs
+    // regardless of which live mechanism fires first:
     // routCheck (W1-A gap 3, now live) never escapes its own pre-checks with
     // stat7=stat8=0 (well below any leader-derived breakpoint), and even if
     // its own ratio happened to stay under 4.0, retreatCheck's own low-org-

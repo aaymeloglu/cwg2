@@ -24,8 +24,10 @@ TerrFxTable ladderTerrFx(int infantryAttack = 0) {
     const std::string a = std::to_string(infantryAttack);
     const std::string tsv =
         kTerrFxHeader +
-        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t" + a + "\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
-        "1\tGrass\t1\t1\tGrass\t0\t1\t3\t" + a + "\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
+        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t" + a +
+        "\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
+        "1\tGrass\t1\t1\tGrass\t0\t1\t3\t" + a +
+        "\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
         "1\tGrass\t7\t0\tGrass\t0\t1\t3\t4\t3\t0\t1\t6\t2\t0\t0\t0\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
         "1\tGrass\t7\t1\tGrass\t0\t1\t3\t4\t3\t0\t1\t6\t2\t0\t0\t0\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
@@ -223,12 +225,17 @@ TEST_CASE("The 00490330 table: one presentation per refusal code", "[stage15][la
     const auto kind = [](AttackRefusal c) { return attackRefusalFeedback(c).kind; };
     const auto text = [](AttackRefusal c) { return std::string(attackRefusalFeedback(c).text); };
     CHECK(kind(AttackRefusal::kNone) == RP::kPortGate);
-    CHECK(kind(AttackRefusal::kNoPath) == RP::kMessage);            CHECK(text(AttackRefusal::kNoPath) == kNoPathText);
-    CHECK(kind(AttackRefusal::kNotWorthy) == RP::kMessage);         CHECK(text(AttackRefusal::kNotWorthy) == kNotWorthyText);
-    CHECK(kind(AttackRefusal::kNoSupply) == RP::kMessage);          CHECK(text(AttackRefusal::kNoSupply) == kNoSupplyText);
+    CHECK(kind(AttackRefusal::kNoPath) == RP::kMessage);
+    CHECK(text(AttackRefusal::kNoPath) == kNoPathText);
+    CHECK(kind(AttackRefusal::kNotWorthy) == RP::kMessage);
+    CHECK(text(AttackRefusal::kNotWorthy) == kNotWorthyText);
+    CHECK(kind(AttackRefusal::kNoSupply) == RP::kMessage);
+    CHECK(text(AttackRefusal::kNoSupply) == kNoSupplyText);
     CHECK(kind(AttackRefusal::kChargeRefused) == RP::kReasonThenNoSir);
-    CHECK(kind(AttackRefusal::kChargeNoSupply) == RP::kMessage);    CHECK(text(AttackRefusal::kChargeNoSupply) == kChargeNotEnoughSupplyText);
-    CHECK(kind(AttackRefusal::kChargeLosingHeart) == RP::kMessage); CHECK(text(AttackRefusal::kChargeLosingHeart) == kChargeLosingHeartText);
+    CHECK(kind(AttackRefusal::kChargeNoSupply) == RP::kMessage);
+    CHECK(text(AttackRefusal::kChargeNoSupply) == kChargeNotEnoughSupplyText);
+    CHECK(kind(AttackRefusal::kChargeLosingHeart) == RP::kMessage);
+    CHECK(text(AttackRefusal::kChargeLosingHeart) == kChargeLosingHeartText);
     CHECK(kind(AttackRefusal::kLimbered) == RP::kSilent);
     CHECK(kind(AttackRefusal::kOutOfReach) == RP::kNoSir);
     CHECK(kind(AttackRefusal::kLineOfFire) == RP::kNoSir);
@@ -427,7 +434,7 @@ TEST_CASE("Melee ladder: one literal per 00491260 rung", "[stage15][melee]") {
         auto f = infantryVsInfantry();
         f.state.moralePool[0] = 1000;  // paid Charge clears: the flag stays set
         f.state.units[0].supply = 1;
-        CHECK(f.eligible(203).ok);                                                               // ordinary: 1 - 0 - 1 == 0
+        CHECK(f.eligible(203).ok);  // ordinary: 1 - 0 - 1 == 0
         requireRefusal(f.eligible(203, {.charge = CI::kArmed}), AttackRefusal::kChargeNoSupply);  // 8: 1 - 1 - 1 < 0
         f.state.units[0].supply = 2;
         CHECK(f.eligible(203, {.charge = CI::kArmed}).ok);
@@ -621,8 +628,9 @@ TEST_CASE("The Charge intent can change the chosen approach (re-plans must reuse
 
 TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank warns", "[stage15][melee]") {
     // Attacker A (MP 3: two Move-1 steps, mpAfterDebit collapses the last 1) at 806 ->
-    // target 809. The only approach within two steps is 808, through 807 held by a Stack-2 friend (artillery, compatible with the
-    // Stack-1 attacker): the strict-stacking flood reaches no hex beside 809 (local_4 = 1).
+    // target 809. The only approach within two steps is 808, through 807 held by a
+    // Stack-2 friend (artillery, compatible with the Stack-1 attacker): the
+    // strict-stacking flood reaches no hex beside 809 (local_4 = 1).
     // From 808, d = S: flanks d+1 = SW 709 and d+5 = SE 909, both bordering 809.
     const auto setup = [](std::vector<int> enemyFlanks, int rows) {
         Ladder f = infantryVsInfantry(809);

@@ -81,7 +81,7 @@ inline SpreadTable formChangeUnitTypes() {
     return t;
 }
 
-// Stage 15: an attacker stat that clears 004651c0 (> 24) and, as stat9, 00464e50
+// An attacker stat that clears 004651c0 (> 24) and, as stat9, 00464e50
 // (90 * 4 * 0.2 * 0.02 = 1.44 before the leader and terrain terms). Fixtures raise
 // only the ATTACKER's stats, and only the ones the refusing rung reads.
 inline constexpr int kGateReadyStat = 90;

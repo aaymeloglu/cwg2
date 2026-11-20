@@ -146,9 +146,9 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     } else {
         // The rejection's sound by refusal code (the 00490330 table). Complete
         // feasibility has already run before any approach movement.
-        // presentRefusalCue is a no-op for an AI-controlled acting side (Wave 8
-        // Task R fix, Q12), matching presentAttackResult's own sibling gate on
-        // the modal (battle_screen.cpp).
+        // presentRefusalCue is a no-op for an AI-controlled acting side (00483e50
+        // auto-answers during an AI half), matching presentAttackResult's gate on the
+        // modal (battle_screen.cpp).
         presentRefusalCue(result.refusal);
     }
     return result;

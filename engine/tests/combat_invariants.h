@@ -87,7 +87,7 @@ inline void assertModalWellFormed(const AttackResult& result) {
     CHECK(modal.find("Attacker") != std::string::npos);  // [RE gameplay.md:79-85] two-column Attacker|Defender modal
     CHECK(modal.find("Defender") != std::string::npos);  // [RE gameplay.md:79-85]
     // The saturated 0x26ac (=9900) firepower TOTAL must never reach the string.
-    CHECK(modal.find("9900") == std::string::npos);  // [RE combat.cpp:312] the +9900 bug printed this clamp
+    CHECK(modal.find("9900") == std::string::npos);  // [RE attackFirePowerTotal] the +9900 bug printed this clamp
 
     const std::vector<std::string> lines = splitLines(modal);
     auto rowInts = [&](const std::string& label) -> std::vector<int> {
@@ -177,7 +177,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
                          (after.losses.wounded[1] - before.losses.wounded[1]);
     const long casualtyRole = long(result.defenderCasualties) + result.attackerCasualties;
     const int maxHits = int(before.unitsAt(targetHexId).size()) + 1;  // per-defender hits + the one return-fire round
-    // [RE combat.cpp:443-444] killed and wounded are INDEPENDENT round(menKilled*1/3) / round(menKilled*2/3)
+    // [RE applyCasualtySeverity] killed and wounded are INDEPENDENT round(menKilled*1/3) / round(menKilled*2/3)
     // splits, so their sum drifts from the men-lost role total by at most 1 per casualty application. Never
     // asserted EQUAL (that laundered rounding bugs); bounded instead.
     CHECK(std::labs(kwDelta - casualtyRole) <= maxHits);
@@ -192,7 +192,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // ---- A2b THE ANTI-+9900 BOUND ----
     // [RE combat.md:1410] each Firepower cell is a fire-estimate DELTA of two [0,99]-clamped
     // estimates, so |.| <= 99. The +9900 bug leaked attackFirePowerTotal's clamped 0x26ac
-    // internal TOTAL (combat.cpp:312) here instead.
+    // internal TOTAL here instead.
     CHECK(std::abs(result.attackerFirePowerDelta) <= 99);
     CHECK(std::abs(result.defenderFirePowerDelta) <= 99);
 
@@ -223,7 +223,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     }
 
     // ---- A3 completeness (resolved path) ----
-    CHECK(result.reason.empty());                          // [RE combat.cpp:765-767] ok == true => empty reason
+    CHECK(result.reason.empty());                          // [RE resolveAttack] ok == true => empty reason
     CHECK(result.defenderCasualties >= 0);                 // [INV]
     CHECK(result.attackerCasualties >= 0);                 // [INV]
     // [RE 0048e740 48ed75..48ed95] a resolved attack always spends 1

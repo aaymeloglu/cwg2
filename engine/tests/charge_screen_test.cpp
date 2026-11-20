@@ -1256,7 +1256,8 @@ TEST_CASE("Stale accepted price roll and payer are rejected", "[stage13][charge-
                 if (mutation == "price") { CHECK(terms.cost == 63); CHECK(terms.rollsUsed == 3); }
                 if (mutation == "roll") { CHECK(terms.cost == 40); CHECK(terms.rollsUsed == 2); }
                 if (mutation == "pool") { CHECK(terms.cost == 60); CHECK(terms.pool == 999); }
-                if (mutation == "supply") CHECK(terms.refusal == ChargeRefusal::kNone);  // supply-minus-Charge is ladder rung 8
+                // supply-minus-Charge is ladder rung 8
+                if (mutation == "supply") CHECK(terms.refusal == ChargeRefusal::kNone);
                 const auto before = state;
                 const auto saved = s.buildSaveGame();
                 const bool undo = s.undoEmpty();

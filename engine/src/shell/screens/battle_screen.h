@@ -653,7 +653,9 @@ private:
     // THROUGH this fold rather than being folded IN by it -- see
     // openChargeModal()/onChargeModalDismissed() below; kIndirectFire (Stage
     // 14 #10) is the second.
-    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kFlankWarning };
+    enum class ModalKind {
+        kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kFlankWarning
+    };
     // Sets the slot AND openModal_ together (and applies the shared
     // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
     // so a new modal can never set one without the other. `kind` distinguishes

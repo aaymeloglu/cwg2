@@ -196,7 +196,9 @@ TEST_CASE("No attack refusal writes the 257 px message strip (port-gate texts ar
     for (const std::string& text :
          {std::string(kPortGateFallbackText), changed, std::string(kChargeNotEnoughSupplyText)})
         REQUIRE(font.textWidthPreserve(text) > stripWidth);
-    const auto stripFits = [&](const BattleScreen& s) { return font.textWidthPreserve(s.hud().messageText()) <= stripWidth; };
+    const auto stripFits = [&](const BattleScreen& s) {
+        return font.textWidthPreserve(s.hud().messageText()) <= stripWidth;
+    };
     {
         // A port gate with an empty reason (a friendly target hex): the fallback modal, No_sir.
         BattleScreen s(makeFlankModel({}));

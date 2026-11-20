@@ -678,7 +678,8 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
         st.units[1].stat11 = defenderCluster;
         passMeleeLadder(st.units[0]);
         FixedRng rng2(0);
-        REQUIRE(resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng2, nullptr)
+        REQUIRE(resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng2,
+                              nullptr)
                     .ok);
         return defenderCluster - st.units[1].stat7;
     };

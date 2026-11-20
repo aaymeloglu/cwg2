@@ -107,7 +107,7 @@ BattleState buildState(const Fixture& fx, const std::vector<UnitSpec>& specs) {
 // reads `stat9` -- the value `refreshUnitMorale`/`combat_DrlRecomputeUnitMorale`
 // OVERWRITES from the unit's OWN stat7/8/10/11 cluster (+leaderBlend,
 // -attrition, +terrain) right before every rout/retreat check, per this
-// file's own refreshUnitMorale citation (combat.cpp:1033-1084). A pre-set
+// file's own refreshUnitMorale citation. A pre-set
 // `stat9` is therefore NOT what retreatCheck ends up reading -- only
 // stat7/8/10/11 (which feed the refresh) matter now. `kHealthy9` is kept
 // (inert) only so existing brace-init call sites that still list 9 fields
@@ -145,7 +145,7 @@ TEST_CASE("harness T1: adjacent melee infantry inflict MUTUAL casualties") {
         resolveAttack(st, 0, /*targetHex*/1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
     REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
 
-    // [RE gameplay.md:77-78 + combat.cpp:834-858] melee is mutual: an adjacent
+    // [RE gameplay.md:77-78 + resolveAttack return fire] melee is mutual: an adjacent
     // Range-0 pair both take casualties (the defender's return fire is in
     // reach) -- PROVIDED the defender is still standing (still IN the hex,
     // in weapon reach) to fire back. Stage 8 W3 fix round: this fixture's
@@ -194,7 +194,7 @@ TEST_CASE("harness T2: artillery is one-sided out of reach, mutual when adjacent
     // the artillery's Range 5 but well beyond the defender's own reach of 1.
     const AttackResult distant = runVsDefenderAt(300);
     REQUIRE(distant.ok);  // [INV] a legal attack must resolve
-    // [RE gameplay.md:77-78 + combat.cpp:844-858] out-of-reach defender can't answer.
+    // [RE gameplay.md:77-78 + resolveAttack return fire] out-of-reach defender can't answer.
     CHECK(distant.defenderCasualties > 0);
     CHECK(distant.attackerCasualties == 0);
 
@@ -202,7 +202,7 @@ TEST_CASE("harness T2: artillery is one-sided out of reach, mutual when adjacent
     const AttackResult adjacent = runVsDefenderAt(100);
     REQUIRE(adjacent.ok);  // [INV] a legal attack must resolve
     CHECK(adjacent.defenderCasualties > 0);  // [RE gameplay.md:77-78] the artillery still hits at adjacency
-    CHECK(adjacent.attackerCasualties > 0);  // [RE combat.cpp:844-858] in reach -> mutual fire restored
+    CHECK(adjacent.attackerCasualties > 0);  // [RE resolveAttack return fire] in reach -> mutual fire restored
 }
 
 // ===========================================================================
@@ -229,7 +229,7 @@ TEST_CASE("harness T3: a dug-in defender takes fewer casualties than in the open
 
     const int dugInCas = forwardCasualties(/*defenderDugIn=*/true);
     const int openCas = forwardCasualties(/*defenderDugIn=*/false);
-    // [RE combat.cpp:343-348] the main round grants a dug-in defender Prepared
+    // [RE firePowerCore cover mode 0] the main round grants a dug-in defender Prepared
     // cover (6) instead of Natural (2) -> strictly lower severity -> fewer men.
     CHECK(dugInCas < openCas);
 }
@@ -250,7 +250,7 @@ TEST_CASE("harness T4: mounted cavalry fires weaker than dismounted (the 0.8 mou
     const int mounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons);
 
     CHECK(dismounted > 0);  // [INV] a supplied unit with strength has a positive estimate (sanity floor)
-    // [RE combat.cpp:58-62] applyMountedLongRangeScale multiplies a mounted
+    // [RE applyMountedLongRangeScale] multiplies a mounted
     // cavalry unit's strength by 0.8 -- and the fire estimate (fire_estimate.cpp:83)
     // has no other formation term for class 5, so mounted is strictly weaker.
     CHECK(mounted < dismounted);
@@ -341,7 +341,7 @@ TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defend
     const AttackResult r = resolveAttack(st, 0, /*targetHex*/202, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
                                         fx.tileInfo, fx.map, rng, nullptr);
     REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
-    REQUIRE(r.defenderRetreated);  // [RE combat.cpp:597-655] a moderate-org defender retreats (B3 precondition)
+    REQUIRE(r.defenderRetreated);  // [RE retreatCheck] a moderate-org defender retreats (B3 precondition)
     const int endHex = st.units[1].hexId;
 
     // [RE 0048a490 mode 0] 202 with the attacker E (d = 1): first probe d+3 =
@@ -356,9 +356,9 @@ TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defend
 // integrated forced replacement for BOTH an infantry and an HQ defender.
 // ===========================================================================
 TEST_CASE("harness T7: leader health bands and integrated forced replacement (infantry and HQ)") {
-    // B6a: the pure health-band boundaries (combat.cpp:469-473). Exact, but these
+    // B6a: the pure health-band boundaries (leaderHealthBand). Exact, but these
     // are FACTS from the decompile, not replayed magnitudes.
-    // [RE combat.cpp:469-473]
+    // [RE 00462cf0 462d07/462d0c, 462dda/462ddf]
     CHECK(leaderHealthBand(0) == LeaderHealthBand::kForcedReplacement);
     CHECK(leaderHealthBand(40) == LeaderHealthBand::kForcedReplacement);
     CHECK(leaderHealthBand(41) == LeaderHealthBand::kMortallyWounded);
@@ -418,7 +418,7 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
         assertAttackInvariants(before, st, r, 0, 1);
 
-        // [RE combat.cpp:522-527] a wound in the forced band triggers replacement.
+        // [RE 00462cf0 -> 00462e60] a wound in the forced band triggers replacement.
         CHECK(r.leadersCasualty > 0);
         CHECK(r.leadersReplaced > 0);
         // [RE 00462e60 tier 1 004636b0, 004637e0, 00463600] the org's pool leader

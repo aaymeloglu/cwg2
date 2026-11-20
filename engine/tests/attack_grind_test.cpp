@@ -242,7 +242,7 @@ TEST_CASE("[INV] --grind-unit fix round: a defender wiped to 0 by plain CASUALTI
     // strengthDefender ratio saturates `scale` at 3.0, firepower saturates
     // near its own 0x26ac clamp) -- round-half-away(1 man * 0.5 severity) ==
     // 1, wiping the defender's own single man to 0 in ONE hit, DIRECTLY via
-    // resolveAttack's own men<=0 short-circuit (combat.cpp:~1975-1978) --
+    // resolveAttack's own men<=0 short-circuit --
     // this never reaches resolveMoraleOutcome, so routCheck/retreatCheck
     // never run at all. Reproduces the bug spec review caught: the prior
     // version blamed "via routCheck" on this exact case.

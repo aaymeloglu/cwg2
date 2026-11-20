@@ -212,7 +212,7 @@ bool terrainAllRowsNonZero(const TerrainEffectSum& sum);
 // resolve `&TerrFxRow::attack`), and safe for combat.cpp's own Attack
 // reader to override with the attacker's REAL weapon Range (0 = melee, this
 // codebase's own established reading -- combat.cpp's `Melee weapons read
-// Range==0` citation, e.g. combat.cpp:2320).
+// Range==0` citation).
 struct TerrainModContext {
     int weaponRange = -1;
 };

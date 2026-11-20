@@ -1021,7 +1021,7 @@ double attackNumberCore(const BattleState& state, int unitIdx, int targetHexId, 
     // retreatCheck's own `{stat7,stat9,stat8}` citation just below) is
     // ABSOLUTE roster `+0x7c` = `stat9`, NOT `+0x78` = `stat8`. This is the
     // SAME `stat9` `combat_DrlRecomputeUnitMorale`/`refreshUnitMorale` writes
-    // every attack (this file's own citation, `combat.cpp:1083`) -- i.e. the
+    // every attack (refreshUnitMorale's own citation) -- i.e. the
     // attrition-carrying, per-attack-refreshed morale term. Reading `stat8`
     // here (a prior-round snapshot never touched by casualties) made this
     // channel of retreatCheck's own attackNumber threshold completely deaf to

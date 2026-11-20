@@ -1428,7 +1428,8 @@ TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fir
     const auto attackable = [&](bool lof) {
         std::unordered_set<int> s;
         if (planAttack(st, 0, 102, rules_test::makeUnitTypes(), rules_test::makeWeapons(), rulesMap, rulesTiles,
-                       rules_test::makeUniformTerrFx(), rulesTrans, AttackEligibilityOptions{.lineOfFire = lof}).result.ok)
+                       rules_test::makeUniformTerrFx(), rulesTrans, AttackEligibilityOptions{.lineOfFire = lof})
+                .result.ok)
             s.insert(102);
         return s;
     };

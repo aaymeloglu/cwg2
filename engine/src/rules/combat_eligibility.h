@@ -11,12 +11,12 @@
 
 namespace cwg2 {
 
-// The attack-eligibility ladder (QUALITY-LEDGER S14-3), split out of combat.{h,cpp}.
-// combat.h includes this header, so every includer of combat.h sees these
+// The attack-eligibility ladders 00490430 (ranged) and 00491260 (melee) and their
+// helpers. combat.h includes this header, so every includer of combat.h sees these
 // declarations.
 
 // Bounds guard shared by every function taking a raw `attackerIdx` into
-// `state.units` (moved from combat.cpp's anonymous namespace; unchanged).
+// `state.units`.
 inline bool attackerIndexValid(const BattleState& state, int attackerIdx) {
     return attackerIdx >= 0 && size_t(attackerIdx) < state.units.size();
 }
@@ -29,8 +29,8 @@ enum class ChargeIntent {
                 // free Charge): rung 6 is not re-run, rung 8 still demands the extra supply point
 };
 
-// The eligibility inputs that are not unit or table state (S14-2 fold of the
-// former trailing `bool lineOfFire = false`). The shell fills EVERY field through its one builder
+// The eligibility inputs that are not unit or table state. The shell fills EVERY field
+// through its one builder
 // (eligibilityOptionsForRules); resolveAttack reads AttackOptions::eligibility; rules tests
 // that mean "rules defaults" pass `AttackEligibilityOptions{}` explicitly.
 struct AttackEligibilityOptions {

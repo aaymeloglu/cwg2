@@ -1331,8 +1331,7 @@ struct AttackResult {
 // relying on the kNone fallback (clarity/testability, even though the
 // fallback would produce the identical value) -- see ai_turn_driver.cpp's
 // own citation.
-// `opts.eligibility.difficulty`/`opts.timeOfDayBonus` (Stage 8 W3, folded into
-// `AttackOptions` Stage 11 Task 4 -- see that struct's own citation): thread
+// `opts.eligibility.difficulty`/`opts.timeOfDayBonus` (see `AttackOptions`): thread
 // straight through to the new per-attack org/health decrement package's own
 // `statDamageSuccessProbability`/`applyTerrainStatDamage`/
 // `applyHotLeadStatDamage` calls below, AND (via this function's own internal
@@ -1347,13 +1346,10 @@ struct AttackResult {
 // (`shell/attack_grind.cpp`) deliberately keeps the literal-0 defaults --
 // a fixed-condition test tool, not a real player-facing surface.
 //
-// `AttackOptions` (Stage 11 Task 4, folds the prior three trailing
-// parameters -- `choice`/`difficulty`/`timeOfDayBonus`, each kept as a
-// same-named field so every existing reader of those locals inside
-// resolveAttack's own body needed no rename, just an `opts.` prefix -- plus
-// the new `charge`/`chargeRolls` pair): callers build this with named-field
-// assignment or C++20 designated initializers; every pre-existing call site
-// keeps compiling unchanged via the trailing default `= {}`.
+// `AttackOptions` holds `choice`, `timeOfDayBonus`, `charge`, `chargeRolls`,
+// `indirect` and `eligibility` (the ladder inputs, difficulty included): callers
+// build it with named-field assignment or C++20 designated initializers, and the
+// trailing default `= {}` serves callers that need none.
 //
 // `charge`/`chargeRolls`: the melee/rear-attack Charge option (`orders.md`
 // "1b. Charge (Stage 11 Task 2 pin)", `orders::planCharge`'s own citation
