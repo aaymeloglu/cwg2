@@ -13,6 +13,7 @@
 #include "gamedata/branch_rank.h"
 #include "gamedata/game_set.h"
 #include "rules/battle_state.h"
+#include "rules/combat.h"
 #include "rules/leader_replacement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
@@ -708,6 +709,55 @@ TEST_CASE("a unit trapped by the attack in progress still counts until the wrapp
         pending.st.removalsPendingThisAttack = {4};
         CHECK(replace(pending, kRegimentUnit) != pending.leader(5600));
     }
+}
+
+TEST_CASE("resolveAttack: a stacked defender trapped first still counts when the second defender's leader roll "
+          "runs the chain later in the same attack (deletion at the wrapper tail)",
+          "[stage15][leaders]") {
+    // Defenders on 202, in state order: unit 5 (org 130, led by 5600, a leader only it
+    // names) and the regiment-121 unit (5121, health 45). Every neighbour of 202 but the
+    // attacker's 302 is unresolved, so the routed unit 5 is trapped. The regiment unit's
+    // roll (FixedRng 0 wounds it; health 45 is a replacing band) then runs the chain: with
+    // unit 5 still on the roster 5600 is referenced and not free for tier 5 (the case
+    // above, "its leader is still referenced"); were unit 5 already deleted, tier 5 would
+    // take 5600 (the case before it).
+    Command c;
+    c.leaders.push_back(leaderRec(5600, 1012));
+    c.leader(5121).health = 45;
+    c.units.insert(c.units.begin(), unitRec(5, 130, 5600, 202));
+    c.units[2].hexId = 202;              // the regiment-121 unit
+    c.units[1].hexId = 400;              // brigade 120's unit, away from 202
+    c.units[3].hexId = 401;
+    c.units[4].hexId = 404;
+    UnitRecord attacker = makeUnit(9, 1, 302, 0, 9001, 18, 3000, 3000);
+    attacker.weaponId = 501;
+    c.units.push_back(attacker);
+    Chain ch = build(c);
+    const int trapped = 0, regiment = 2, att = 5;
+    REQUIRE(ch.st.units[size_t(trapped)].hexId == 202);
+    REQUIRE(ch.st.units[size_t(regiment)].hexId == 202);
+    REQUIRE(ch.st.unitsAt(202) == std::vector<int>{trapped, regiment});
+    BattleUnit& t = ch.st.units[size_t(trapped)];
+    t.stat7 = t.stat8 = 10;
+    BattleUnit& a = ch.st.units[size_t(att)];
+    a.stat7 = a.stat8 = 60;
+    a.supply = 8;
+    passMeleeLadder(a);
+    ch.st.currentSide = 1;
+
+    const SpreadTable types = chainUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioMap map = makeUniformMap(6, 6);
+    const TileInfoTable tiles = makeUniformTileInfo();
+    for (const int hex : {201, 303, 203, 103, 102}) setHexTerrain(hexRef(map, hex), -1, tiles);
+    FixedRng rng(0);
+    const AttackResult r = resolveAttack(ch.st, att, 202, types, weapons, makeUniformTerrFx(), makeUniformTransFx(),
+                                         tiles, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(ch.st.units[size_t(trapped)].outcomeCode == 5);
+    REQUIRE(r.leadersReplaced >= 1);
+    CHECK(ch.st.units[size_t(regiment)].leaderIdx != ch.leader(5600));
+    CHECK(ch.st.removalsPendingThisAttack.empty());
 }
 
 TEST_CASE("a casualty replaces the commander of the unit's own org (+0x08, 462e80), not of its leader's "
