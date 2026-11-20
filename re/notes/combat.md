@@ -6910,7 +6910,7 @@ only the stat decrements):
 (`t1/xref_lane_a.txt`): zeroed by `00416c10` before `00490430` (`416c58`) and
 copied into the attack command (`416ca7`); restored from the command by
 `input_ApplyAttackCommand` (`44d3d7`); written in `00490430` at `490d0a` (1)
-and `490d16` (0); read in `0048e740` at `48eac2`, `48edf2`, `48f3de`.
+and `490d16` (0); read in `0048e740` by the instructions at `48eac0` and `48edf0` (operand addresses `48eac2`, `48edf2`), and at `48f3de`.
 Writer: after the code-0 path of `00490430` (`LAB_00490bc9`), when the final
 hex holds a Range > 1 unit (`004911e0`) and no class 9/10 unit, modal `0x6a`
 (audience 2, buttons `0x270f`, title string 388 "Artillery Retreat Question", body string 47 "Defender: Will you
@@ -6920,8 +6920,8 @@ withdraw your artillery, while the bombardment is just startin'?"); IDYES →
 answer (`00477660` case `0x6a`, D): one `rng_RandCrt` draw, 7 (No) when
 `(r*100) >> 15 < 0x60`, else 6.
 
-Readers in `0048e740` (addresses B, semantics D): `:108` (`48eac2`) multiplies the forward fire power
-against a Range > 1 defender by 0.25 (`4ea478`); `:204` (`48edf2`) is the #11
+Readers in `0048e740` (addresses B, semantics D): `:108` (instruction at `48eac0`) multiplies the forward fire power
+against a Range > 1 defender by 0.25 (`4ea478`); `:204` (instruction at `48edf0`) is the #11
 duel gate `DAT_004f9ee4 != 0 && DAT_004f9ee0 == 0`; `:358` (`48f3dc..48f3ea`)
 sends the defender at index `local_18` (the last Range > 1 defender, `:53-61`
 and `:322`) with outcome 0 to `00498be0(unit, 0, 1)` — the withdrawal moves
@@ -6930,7 +6930,7 @@ or `00497760`.
 
 **Not inside the #11 block.** The `48f3dc` test sits in the defender
 resolution loop that starts at `48f346`, after the duel block
-(`0048e740:196-291`, entered at `48edf2`) has ended; it is reached whether or
+(`0048e740:196-291`, entered at `48edf0`) has ended; it is reached whether or
 not the duel ran. But the mechanic (the modal, the 0.25 multiplier and the
 withdrawal) is one feature that is wholly unported, and #11's issue text
 already names `DAT_004f9ee0` as an unpinned gate term. Port: no counterpart
@@ -6954,8 +6954,8 @@ attackerHex)` (`498d0a`; `498d14 je` → string 33 path, B): **not adjacent** �
 strength to `g_BattleDestroyedBySide`; **adjacent** → string 31 ("had no
 choice but to surrender"), to `g_BattleSurrenderedBySide`. Both remove the
 unit (`004974c0`), set `+0xac = 5` and its slot outcome 5. Port:
-`resolveRetreatOrDestroy` (`combat.cpp:1901` `trapped = !hex || *hex ==
-unit.hexId`) matches the own-hex rule (line :1901); the presenter keys off `destroyed`
+`resolveRetreatOrDestroy` (`rules/retreat.cpp`: trapped when the search finds no hex or
+returns the unit's own hex) matches the own-hex rule; the presenter keys off `destroyed`
 (battle_screen trapped notice), matching the adjacency selector.
 
 `00498990` (Q6) applies **none** of these rules: own hex first, then
@@ -7426,8 +7426,13 @@ per-task evidence under `re/export/stage15-evidence/t2` … `t9` (local, gitigno
 **Lane B — retreat search and relocation (#38).** `rules/retreat.cpp`: `admitsOnOriginalMap`
 (`004dca30` flag 1 with `00475620`), `findRetreatHex` (`0048a490` mode 0 with `00434230`'s d, an
 exact per-call memo), the rout collapse before the search at the four wired defender sites, the
-trapped branch (outcome 5, `498e1f`), and `relocateBrokenAttacker` / `chooseAttackerRelocation`
-(`00498990`, the `0048e740` attacker only). Details: `orders.md` "Stage 15 close-out (T10)".
+trapped branch (outcome 5, `498e1f`), the found branch's effects (audit fix `c72f40c`: supply −2
+floored at 0, the `00467860` stat9 refresh at the hex being left, `0044d710`'s dug-in clear and
+formation 0 for classes 2/4/7/8, all before the move; the `004671a0`/`00467340` stat rolls are not
+ported, S15-B16), and `relocateBrokenAttacker` / `chooseAttackerRelocation` (`00498990`, the
+`0048e740` attacker only). A unit trapped during an attack stays on the leader chain until the
+attack ends (`BattleState::removalsPendingThisAttack`, `f445a66`), as the wrappers delete it only
+at their tail. Details: `orders.md` "Stage 15 close-out (T10)".
 
 **Lane C — leader replacement (#27).** `gamedata/branch_rank.{h,cpp}` (BRANCH/RANK loaders,
 `00407390`/`004074d0`); `BattleState::orgs` and the `LeaderState` chain fields (T8);
@@ -7490,12 +7495,21 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
   with no default (S15-C6; ids are unique as shipped).
 - The flank rung's approach and bounds (S15-A1), `canAttackHex` as a terrain-free subset
   (S15-A2), rung 8 before the `0x70` confirm (S15-A3).
-- Retreat bounds S15-B1..B5 and S15-B14 (see `orders.md` close-out).
+- Retreat bounds S15-B1..B5, S15-B14, S15-B16 (found-branch stat rolls) and S15-B17 (the on-map
+  test on fallback roots is a port addition); see `orders.md` close-out.
+- The armed Charge flag is cleared by every attack order (S15-D27); the trapped notice is shown
+  for the primary defender only (S15-D31).
+- Spec Lane C design item 2 asked for tier functions named for their addresses; the T9 quality
+  review dropped the address suffixes on purpose (the addresses stay in the comments).
+- `canAttackHex` and `checkAttackMpCost` were deleted in the audit round (`761e799`; S15-A2).
 - Not ported (port bound at `leaderInfluenceValue`): the u6/u7/u8 health rescale
   (`0044b8b0`/`0044b8f0`), the attached-org commander override (`.UDT` f22) and the
   neighbouring-echelon blend in `0044aed0`.
 
-**Unported (new-issue drafts at the close-out).** `00497760` (post-rout flee or surrender), the
+**Unported (new-issue drafts at the close-out).** The Stage 11 second-exchange gate, which the
+whole-stage spec audit found inverted (`0048aba0` `48b68a..48b6de`: exchange 2 runs only in Charge
+mode with no capture; the port runs it for every melee except a stand-fast Charge); `00497760`
+(post-rout flee or surrender), the found branch's stat rolls (`004671a0`/`00467340`), the
 melee attacker rout sites including the `48cd95` quirk, the exchange-2 morale pass, the
 mid-attack leader questions (`00462cf0` modals `0x78`/`0x67`), the defender's artillery
 withdrawal `LAB_0048f3ea` (#11), `0048dee0`'s unconditional `00498990(0)` (`48e54c`), the rout

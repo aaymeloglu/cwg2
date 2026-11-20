@@ -11,8 +11,8 @@ post-rout flee move `00497760`, melee attacker rout and the second-exchange
 rout pass as new issues. T1's pins are in `re/notes/combat.md` "Stage 15 T1
 pins" (commits `258e104`, `476e5a5`); where they replace text below, the
 section "T1 amendments" at the end governs. **Implemented (T2-T9) and documented
-(T10) on `stage15` through `4234033`, 1471 tests (2026-11-20); the whole-stage audits
-and final runs are pending. "Close-out corrections" at the end records where the
+(T10) on `stage15`; both whole-stage audits returned APPROVED WITH FIXES and the fixes are in
+(code at `6bda820`, 1469 tests, 2026-11-20); the final runs are pending. "Close-out corrections" at the end records where the
 text below was superseded.**
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 14 (PR #43), merged at `main @ 51635ef`; 1357/1357
@@ -593,3 +593,7 @@ One sentence each; the binding text is named.
   strip (T3 review ruling; supersedes part A item 4's "modal and hint strip").
 - The tier-2 refill has a port depth guard (the original has none; part C decision 13 amended
   by the T9 review, ledger S15-C4).
+- Lane C design item 2 asked for the tier functions to be named for their addresses; the T9
+  quality review dropped the address suffixes on purpose (addresses stay in the comments).
+- `canAttackHex` (Lane A design item 4, kept as a terrain-free subset) was deleted in the audit
+  fix round (`761e799`): it had no caller outside tests.

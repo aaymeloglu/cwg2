@@ -3029,7 +3029,7 @@ gitignored), T10 in `t10/INDEX.md`, drafts in `closeout/`.
   needed them (T3 fix rounds +2, T5 +2 and +4, T6 +2 memo cases, T7 fix +2, T8 fix +2, T9b nine
   over the plan's +9, T9c +2, T9 fix round +8); the per-task counts are in the indexes.
 
-### Grinds, T0 → T10 (`baseline/` vs `t10/c1/grinds`, binary at `40b4932`; `4234033` is comment-only)
+### Grinds, T0 → final (`baseline/` vs `t10/fix1/grinds`, code at `6bda820`; identical to `t10/c1/grinds` at `40b4932`)
 
 | Grind | T0 sha256 | T10 sha256 | Delta | Task and cause |
 |---|---|---|---|---|
@@ -3049,6 +3049,20 @@ All stdout of the five AI grinds is empty at both ends. The plan expected 2VICKS
 
 Dispositions and new rows: `docs/superpowers/QUALITY-LEDGER.md` "Stage 15 close-out audit at
 `4234033`".
+
+### Whole-stage audits and their fix round (2026-11-20)
+
+The spec audit and the quality audit (Steps 6 and 7, both at `1f92c53`) returned APPROVED WITH
+FIXES; evidence `re/export/stage15-evidence/audit-spec/`, `audit-quality/`, brief
+`briefs/audit-fixes.md`.
+
+| Part | Commits | Tests | Content |
+|---|---|---|---|
+| Lane B (`t11/INDEX.md`) | `c72f40c`, `f445a66`, `af71010` | 1473 | the `00498be0` found branch (supply −2, stat9 refresh, `0044d710`); units trapped by the current attack stay on the leader chain until it ends; S15-B16/B17 |
+| The rest (`t10/INDEX.md`, `t10/fix1/`) | `3b2f9a0` seeding fidelity, `2ccc423` Q1/Q2 pins, `761e799` `canAttackHex`/`checkAttackMpCost` deleted, `e3e6ef4` S7-6 fold, `0c440f4` headless prefs / `unitTypeId` / `kNoneId`, `f767d35` transient-member guard, `6bda820` long lines and comment facts, then docs | 1469 | gates green; grinds 31/31 identical to `t9/c/grinds` |
+
+Not changed in Stage 15: the second-exchange gate the spec audit found inverted (Stage 11; own
+issue draft, high priority) and the found branch's stat rolls (S15-B16, issue draft).
 
 ### Where this part's Task 10 text was wrong or superseded
 

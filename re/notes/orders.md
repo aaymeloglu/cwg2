@@ -3096,8 +3096,12 @@ and the close-out section at the end of `combat.md`.
   exact per-call memo keyed on (origin, away, budget).
 - **Defender (`00498be0`).** `resolveMoraleOutcome` collapses a rout first (formation 0,
   `outcomeCode` 2 — the wrappers' stores at `48b50e`, `48ce9d`, `48e4a7`, `48f369`), then
-  searches. Found: the unit moves. Trapped: `outcomeCode` 5 (`498e1f`), the unit is removed,
-  string 31 (adjacent attacker) or 33 (ranged).
+  searches. Found (audit fix `c72f40c`, gated on the wrapper flag `[0x4ee828] == 1`, `498eb3`):
+  supply −2 floored at 0, the `00467860` stat9 refresh at the hex being left, `0044d710`'s
+  dug-in clear and formation 0 for classes 2/4/7/8, then the move; `004671a0`/`00467340`
+  (terrain stat rolls) are not ported (S15-B16), nor `00494750`/`00403650` (S15-B4). Trapped:
+  `outcomeCode` 5 (`498e1f`), the unit is removed, string 31 (adjacent attacker) or 33
+  (ranged); it stays on the leader chain until the attack ends (`removalsPendingThisAttack`).
 - **Attacker (`00498990`, `0048e740` only).** `relocateBrokenAttacker`: formation 0 and code 2
   on a rout (`48f450`, `48f46c`); then `chooseAttackerRelocation` — step 1 the attacker's own
   hex, step 2 the first neighbour d = 0..5 that is adjacent to the defender and admitted,
@@ -3116,8 +3120,10 @@ and the close-out section at the end of `combat.md`.
   (`attackRefusalFeedback`); see "Port mapping" in the Stage 15 T1 section.
 - **Bounds (ledger).** S15-B1 (step 3 finds nothing: the original asserts and moves to −1, the
   port keeps the hex), S15-B2 (no line entry neighbours the origin: d = 0), S15-B3 (collapse
-  before the port's return fire), S15-B4 (`00403650` and `00494750` on a withdrawal not
-  ported), S15-B5 (half-start stand-in), S15-B14 (flat −1 after the port's morale checks).
+  before the port's return fire; a trapped defender does not fire back), S15-B4 (`00403650`
+  and `00494750` not ported, attacker and defender side), S15-B5 (half-start stand-in, which
+  never ends own-hex trapped), S15-B14 (flat −1 after the port's morale checks), S15-B16
+  (found-branch stat rolls), S15-B17 (the on-map test on fallback roots is a port addition).
 - **Unported (new-issue drafts):** `00497760` after every rout, the melee attacker sites, the
   exchange-2 sites, `0048dee0`'s unconditional `00498990(0)` at `48e54c`, the rout stores of
   stat7 ← 1 (`48f195`, `48f2be`), and movement onto hexes `00475620` rejects.
