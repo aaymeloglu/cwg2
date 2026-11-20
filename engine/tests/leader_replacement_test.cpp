@@ -14,6 +14,7 @@
 #include "gamedata/game_set.h"
 #include "rules/battle_state.h"
 #include "rules/leader_replacement.h"
+#include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 #include "spread_fixture_text.h"
@@ -26,11 +27,15 @@ namespace {
 using Pool = std::array<int, 4>;
 constexpr Pool kEmptyPool{kNoneId, kNoneId, kNoneId, kNoneId};
 
-// UNITTYPE rows with the Branch column (+0x44): 9001 Infantry (1001), 9002 Cavalry (1002).
+// A .ORG f19 pool listing `ids` first, padded with the 99999 sentinel.
+Pool poolOf(int a, int b = kNoneId, int c = kNoneId, int d = kNoneId) { return {a, b, c, d}; }
+
+// UNITTYPE rows with the Branch column (+0x44): 9001 Infantry (1001), 9002 Cavalry (1002),
+// 9003 an HQ (class 4, Infantry branch).
 SpreadTable chainUnitTypes() {
     SpreadTable t;
     t.header = {"ID", "MP", "class", "Stack", "Branch"};
-    t.rows = {{"9001", "5", "1", "1", "1001"}, {"9002", "5", "1", "1", "1002"}};
+    t.rows = {{"9001", "5", "1", "1", "1001"}, {"9002", "5", "1", "1", "1002"}, {"9003", "5", "4", "1", "1001"}};
     return t;
 }
 
@@ -98,6 +103,7 @@ struct Command {
                                 orgRec(122, 3, {100, 110, 120}, 5122),
                                 orgRec(120, 2, {100, 110, 120}, 5120),
                                 orgRec(130, 2, {100, 110, 130}, 5130)};
+    void setPool(int orgId, Pool pool) { org(orgId).leaderPool.assign(pool.begin(), pool.end()); }
     OrgRecord& org(int id) {
         for (OrgRecord& o : orgs)
             if (o.id == id) return o;
@@ -136,10 +142,13 @@ constexpr int kBrigadeUnit = 0;   // brigade 120
 constexpr int kRegimentUnit = 1;  // regiment 121
 
 // The leader that replaced the casualty of `unitIdx` after one chain run.
-int replace(Chain& ch, int unitIdx) {
-    ScriptedRng rng({});
+int replace(Chain& ch, int unitIdx, Rng& rng) {
     REQUIRE(selectAndReplaceLeader(ch.st, unitIdx, rng));
     return ch.st.units[size_t(unitIdx)].leaderIdx;
+}
+int replace(Chain& ch, int unitIdx) {
+    ScriptedRng rng({});
+    return replace(ch, unitIdx, rng);
 }
 
 }  // namespace
@@ -149,7 +158,7 @@ TEST_CASE("tier 1 (004636b0): own pool, lowest rank id, no health or band test; 
     Command c;
     c.leaders.push_back(leaderRec(5201, 1012));
     c.leaders.push_back(leaderRec(5202, 1011, 0, 1001, /*health=*/5));  // wounded, and outside the 6..8 band
-    c.org(120).leaderPool = {5201, 5202, kNoneId, kNoneId};
+    c.setPool(120, poolOf(5201, 5202));
     Chain ch = build(c);
     ScriptedRng rng({});
     REQUIRE(selectAndReplaceLeader(ch.st, kBrigadeUnit, rng));
@@ -164,7 +173,7 @@ TEST_CASE("tier 1 keeps the earliest slot on a rank tie (463704 jle)", "[stage15
     Command c;
     c.leaders.push_back(leaderRec(5201, 1009));
     c.leaders.push_back(leaderRec(5202, 1009));
-    c.org(120).leaderPool = {kNoneId, 5201, 5202, kNoneId};
+    c.setPool(120, Pool{kNoneId, 5201, 5202, kNoneId});
     Chain ch = build(c);
     CHECK(replace(ch, kBrigadeUnit) == ch.leader(5201));
 }
@@ -174,7 +183,7 @@ TEST_CASE("tier 2 (004634e0): promotes the senior subordinate commander and refi
     Command c;
     c.leader(5122).rankId = 1008;  // senior to 5121 (1009)
     c.leaders.push_back(leaderRec(5222, 1012));
-    c.org(122).leaderPool = {5222, kNoneId, kNoneId, kNoneId};
+    c.setPool(122, poolOf(5222));
     Chain ch = build(c);
     ScriptedRng rng({});
     REQUIRE(selectAndReplaceLeader(ch.st, kBrigadeUnit, rng));
@@ -182,7 +191,7 @@ TEST_CASE("tier 2 (004634e0): promotes the senior subordinate commander and refi
     CHECK(ch.org(120).commanderIdx == ch.leader(5122));
     CHECK(ch.org(122).commanderIdx == ch.leader(5222));  // the refill ran the chain on 122: its tier 1
     CHECK(ch.org(122).poolIdx[0] == -1);
-    CHECK(ch.st.units[2].leaderIdx == ch.leader(5122));  // the refill passes unit -1 (Q9, inference)
+    CHECK(ch.st.units[2].leaderIdx == ch.leader(5122));  // the refill passes unit -1 (462ec8), so units keep their leader
     CHECK(ch.org(121).commanderIdx == ch.leader(5121));
     CHECK(rng.calls.empty());
 }
@@ -192,8 +201,8 @@ TEST_CASE("tier 2 takes health 99 and skips 98 (4635c2 cmp 0x63; jl)", "[stage15
     c.leader(5122).rankId = 1008;
     c.leaders.push_back(leaderRec(5221, 1012));
     c.leaders.push_back(leaderRec(5222, 1012));
-    c.org(121).leaderPool = {5221, kNoneId, kNoneId, kNoneId};  // both refills end in tier 1
-    c.org(122).leaderPool = {5222, kNoneId, kNoneId, kNoneId};
+    c.setPool(121, poolOf(5221));  // both refills end in tier 1
+    c.setPool(122, poolOf(5222));
     SECTION("health 98 is passed over") {
         c.leader(5122).health = 98;
         Chain ch = build(c);
@@ -207,7 +216,7 @@ TEST_CASE("tier 2 takes health 99 and skips 98 (4635c2 cmp 0x63; jl)", "[stage15
 }
 
 TEST_CASE("tier 2 filters: one level down, the same parent, the same branch, +0x88 not this org, "
-          "and a regiment never promotes (463520..4635ba)",
+          "and a regiment never promotes (46351d..4635ba)",
           "[stage15][leaders]") {
     Command c;
     SECTION("a commander two levels down is not a subordinate (463563)") {
@@ -237,7 +246,7 @@ TEST_CASE("tier 2 filters: one level down, the same parent, the same branch, +0x
         Chain ch = build(c);
         CHECK(replace(ch, kBrigadeUnit) == ch.leader(5122));
     }
-    SECTION("a regiment never promotes, even over a hand-built level-4 org (463520)") {
+    SECTION("a regiment never promotes, even over a hand-built level-4 org (46351d/46352e)") {
         c.leaders.push_back(leaderRec(5300, 1005));
         c.leaders.push_back(leaderRec(5301, 1012));  // free: tier 5 takes him
         c.orgs.push_back(orgRec(1211, 4, {100, 110, 120}, 5300));
@@ -253,8 +262,8 @@ TEST_CASE("tier 3 (00463390): first sibling org in index order with an in-band p
     c.leaders.push_back(leaderRec(5302, 1013));  // idx 12: the band's junior bound
     c.leaders.push_back(leaderRec(5303, 1008));  // idx 7: the band's senior bound
     // Regiment 123 of brigade 120, listed first; 122 keeps a more senior leader.
-    c.orgs.insert(c.orgs.begin() + 2, orgRec(123, 3, {100, 110, 120}, 5123, {5301, 5302, kNoneId, kNoneId}));
-    c.org(122).leaderPool = {5303, kNoneId, kNoneId, kNoneId};
+    c.orgs.insert(c.orgs.begin() + 2, orgRec(123, 3, {100, 110, 120}, 5123, poolOf(5301, 5302)));
+    c.setPool(122, poolOf(5303));
     SECTION("the first qualifying sibling wins, not the most senior leader") {
         c.units.push_back(unitRec(5, 123, 5123, 105));
         Chain ch = build(c);
@@ -280,7 +289,7 @@ TEST_CASE("tier 3 filters: a corps never looks, and a sibling needs the casualty
         c.leader(5110).health = 98;  // the division commander does not qualify for tier 2
         c.leaders.push_back(leaderRec(5200, 1009, /*side=*/1));
         c.leaders.push_back(leaderRec(5600, 1005, /*side=*/1));  // idx 4, inside the Union corps band 4..7
-        c.orgs.insert(c.orgs.begin(), orgRec(200, 0, {200, kNoneId, kNoneId}, 5200, {5600, kNoneId, kNoneId, kNoneId},
+        c.orgs.insert(c.orgs.begin(), orgRec(200, 0, {200, kNoneId, kNoneId}, 5200, poolOf(5600),
                                              /*side=*/1));
         c.units.push_back(unitRec(6, 200, 5200, 106, /*side=*/1));
         Chain ch = build(c);
@@ -289,7 +298,7 @@ TEST_CASE("tier 3 filters: a corps never looks, and a sibling needs the casualty
         CHECK(ch.org(200).poolIdx[0] == ch.leader(5600));
     }
     SECTION("the parent brigade (level 2) is not a sibling of its regiment") {
-        c.org(120).leaderPool = {5208, kNoneId, kNoneId, kNoneId};
+        c.setPool(120, poolOf(5208));
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5209));
     }
@@ -297,21 +306,21 @@ TEST_CASE("tier 3 filters: a corps never looks, and a sibling needs the casualty
         c.leaders.push_back(leaderRec(5123, 1009, 1));
         c.leaders.push_back(leaderRec(5211, 1008, 1));  // idx 7: in the Confederate band 7..12 only
         c.orgs.insert(c.orgs.begin() + 2,
-                      orgRec(123, 3, {100, 110, 120}, 5123, {5211, kNoneId, kNoneId, kNoneId}, /*side=*/1));
+                      orgRec(123, 3, {100, 110, 120}, 5123, poolOf(5211), /*side=*/1));
         c.units.push_back(unitRec(5, 123, 5123, 105, /*side=*/1));
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5208));  // tier 5: 5208 is in no pool here
     }
     SECTION("00463720 keeps the earliest slot on a rank tie (463789 jle)") {
         c.leaders.push_back(leaderRec(5210, 1010));
-        c.org(122).leaderPool = {kNoneId, 5208, 5210, kNoneId};
+        c.setPool(122, Pool{kNoneId, 5208, 5210, kNoneId});
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5208));
     }
     SECTION("a cavalry regiment of the same brigade is not a sibling") {
         c.leaders.push_back(leaderRec(5123, 1009, 0, 1002));
         c.orgs.insert(c.orgs.begin() + 2,
-                      orgRec(123, 3, {100, 110, 120}, 5123, {5208, kNoneId, kNoneId, kNoneId}, 0, /*unitTypeId=*/9002));
+                      orgRec(123, 3, {100, 110, 120}, 5123, poolOf(5208), 0, /*unitTypeId=*/9002));
         c.units.push_back(unitRec(5, 123, 5123, 105, 0, 9002));
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5209));
@@ -325,9 +334,9 @@ TEST_CASE("tier 4 (004632a0): same side, level and branch outside the parent; si
     c.leaders.push_back(leaderRec(5402, 1010, /*side=*/1));
     // A Union regiment listed before 131, with a unit and an in-band Union pool leader.
     c.orgs.insert(c.orgs.begin() + 2,
-                  orgRec(140, 3, {200, 210, 140}, 5140, {5402, kNoneId, kNoneId, kNoneId}, /*side=*/1));
+                  orgRec(140, 3, {200, 210, 140}, 5140, poolOf(5402), /*side=*/1));
     c.units.push_back(unitRec(6, 140, 5140, 106, /*side=*/1));
-    c.org(131).leaderPool = {5401, kNoneId, kNoneId, kNoneId};
+    c.setPool(131, poolOf(5401));
     Chain ch = build(c);
     CHECK(replace(ch, kRegimentUnit) == ch.leader(5401));
     CHECK(ch.org(131).poolIdx[0] == -1);
@@ -341,19 +350,19 @@ TEST_CASE("tier 4 filters: the candidate needs a unit, the casualty's level and 
     c.leaders.push_back(leaderRec(5209, 1012));  // free: tier 5 takes him
     c.leaders.push_back(leaderRec(5132, 1009));
     SECTION("a regiment of another brigade without a unit") {
-        c.orgs.push_back(orgRec(132, 3, {100, 110, 130}, 5132, {5208, kNoneId, kNoneId, kNoneId}));
+        c.orgs.push_back(orgRec(132, 3, {100, 110, 130}, 5132, poolOf(5208)));
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5209));
     }
     SECTION("another brigade (level 2) with a unit") {
-        c.org(130).leaderPool = {5208, kNoneId, kNoneId, kNoneId};
+        c.setPool(130, poolOf(5208));
         c.units.push_back(unitRec(5, 130, 5130, 105));
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5209));
     }
     SECTION("a cavalry regiment of another brigade with a unit") {
         c.leader(5132).branchId = 1002;
-        c.orgs.push_back(orgRec(132, 3, {100, 110, 130}, 5132, {5208, kNoneId, kNoneId, kNoneId}, 0, 9002));
+        c.orgs.push_back(orgRec(132, 3, {100, 110, 130}, 5132, poolOf(5208), 0, 9002));
         c.units.push_back(unitRec(5, 132, 5132, 105, 0, 9002));
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5209));
@@ -376,7 +385,7 @@ TEST_CASE("Union side: a sibling pool leader must sit in the Union band, read at
         c.leaders.push_back(leaderRec(5142, 1009, 1));
         c.leaders.push_back(leaderRec(5901, 1008, 1));  // idx 7: inside the Confederate band 7..12 only
         c.leaders.push_back(leaderRec(5902, 1010, 1));  // idx 9
-        c.orgs.push_back(orgRec(142, 3, {200, 210, 240}, 5142, {5901, 5902, kNoneId, kNoneId}, 1));
+        c.orgs.push_back(orgRec(142, 3, {200, 210, 240}, 5142, poolOf(5901, 5902), 1));
         c.units.push_back(unitRec(7, 142, 5142, 107, 1));
         Chain ch = build(c);
         CHECK(replace(ch, unionRegimentUnit) == ch.leader(5902));
@@ -436,7 +445,7 @@ TEST_CASE("tier 5 references by leader id: a pending unit's leader, every row of
         c.leaders.push_back(leaderRec(5600, 1012));  // row 7, named only through its id
         c.leaders.push_back(leaderRec(5601, 1012));
         c.leaders.push_back(leaderRec(5600, 1011));  // row 9: brigade 130's pool resolves to this last row
-        c.org(130).leaderPool = {5600, kNoneId, kNoneId, kNoneId};
+        c.setPool(130, poolOf(5600));
         Chain ch = build(c);
         REQUIRE(ch.org(130).poolIdx[0] == 9);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5601));
@@ -465,8 +474,8 @@ TEST_CASE("00463600 installs the LAST row of the chosen leader's id: a tier-5 pi
 TEST_CASE("004637e0 empties the slot in the pool leader's LAST naming org, not the casualty's", "[stage15][leaders]") {
     Command c;
     c.leaders.push_back(leaderRec(5800, 1012));
-    c.org(121).leaderPool = {5800, kNoneId, kNoneId, kNoneId};
-    c.org(122).leaderPool = {5800, kNoneId, kNoneId, kNoneId};  // 122 follows 121 in org order
+    c.setPool(121, poolOf(5800));
+    c.setPool(122, poolOf(5800));  // 122 follows 121 in org order
     Chain ch = build(c);
     CHECK(replace(ch, kRegimentUnit) == ch.leader(5800));
     CHECK(ch.org(121).poolIdx[0] == ch.leader(5800));  // stale in the casualty's own pool, as in the original
@@ -521,43 +530,38 @@ TEST_CASE("tier order: every earlier tier wins over every later one (462e8b..462
     ScriptedRng rng({});
     SECTION("own pool (1) beats a promotable subordinate (2)") {
         c.leaders.push_back(leaderRec(5201, 1012));
-        c.org(120).leaderPool = {5201, kNoneId, kNoneId, kNoneId};
+        c.setPool(120, poolOf(5201));
         Chain ch = build(c);
-        REQUIRE(selectAndReplaceLeader(ch.st, kBrigadeUnit, rng));
-        CHECK(ch.st.units[kBrigadeUnit].leaderIdx == ch.leader(5201));
+        CHECK(replace(ch, kBrigadeUnit, rng) == ch.leader(5201));
     }
     SECTION("a promotable subordinate (2) beats a sibling pool (3)") {
         c.leaders.push_back(leaderRec(5202, 1008));  // in the Confederate brigade band 6..8
         c.leaders.push_back(leaderRec(5221, 1012));
-        c.org(130).leaderPool = {5202, kNoneId, kNoneId, kNoneId};
-        c.org(121).leaderPool = {5221, kNoneId, kNoneId, kNoneId};  // the refill of 121 ends in tier 1, no draw
+        c.setPool(130, poolOf(5202));
+        c.setPool(121, poolOf(5221));  // the refill of 121 ends in tier 1, no draw
         c.units.push_back(unitRec(5, 130, 5130, 105));             // brigade 130 needs a unit for tier 3
         Chain ch = build(c);
-        REQUIRE(selectAndReplaceLeader(ch.st, kBrigadeUnit, rng));
-        CHECK(ch.st.units[kBrigadeUnit].leaderIdx == ch.leader(5121));  // first of two rank-1009 subordinates
+        CHECK(replace(ch, kBrigadeUnit, rng) == ch.leader(5121));  // first of two rank-1009 subordinates
     }
     SECTION("a sibling pool (3) beats a same-echelon pool (4)") {
         c.leaders.push_back(leaderRec(5203, 1012));
         c.leaders.push_back(leaderRec(5204, 1010));
-        c.org(122).leaderPool = {5203, kNoneId, kNoneId, kNoneId};
-        c.org(131).leaderPool = {5204, kNoneId, kNoneId, kNoneId};  // 131 precedes 122 in org order
+        c.setPool(122, poolOf(5203));
+        c.setPool(131, poolOf(5204));  // 131 precedes 122 in org order
         Chain ch = build(c);
-        REQUIRE(selectAndReplaceLeader(ch.st, kRegimentUnit, rng));
-        CHECK(ch.st.units[kRegimentUnit].leaderIdx == ch.leader(5203));
+        CHECK(replace(ch, kRegimentUnit, rng) == ch.leader(5203));
     }
     SECTION("a same-echelon pool (4) beats a free leader (5)") {
         c.leaders.push_back(leaderRec(5204, 1010));
         c.leaders.push_back(leaderRec(5207, 1012));  // free
-        c.org(131).leaderPool = {5204, kNoneId, kNoneId, kNoneId};
+        c.setPool(131, poolOf(5204));
         Chain ch = build(c);
-        REQUIRE(selectAndReplaceLeader(ch.st, kRegimentUnit, rng));
-        CHECK(ch.st.units[kRegimentUnit].leaderIdx == ch.leader(5204));
+        CHECK(replace(ch, kRegimentUnit, rng) == ch.leader(5204));
     }
     SECTION("a free leader (5) beats the mint (6)") {
         c.leaders.push_back(leaderRec(5207, 1012));
         Chain ch = build(c);
-        REQUIRE(selectAndReplaceLeader(ch.st, kRegimentUnit, rng));
-        CHECK(ch.st.units[kRegimentUnit].leaderIdx == ch.leader(5207));
+        CHECK(replace(ch, kRegimentUnit, rng) == ch.leader(5207));
         CHECK(ch.st.leaders.size() == c.leaders.size());
     }
     CHECK(rng.calls.empty());
@@ -595,7 +599,7 @@ TEST_CASE("a tier-2 refill runs the whole chain and can mint, drawing before the
 TEST_CASE("00462cf0 sets +0x90 on a replacement except at health 0", "[stage15][leaders]") {
     Command c;
     c.leaders.push_back(leaderRec(5201, 1012));
-    c.org(121).leaderPool = {5201, kNoneId, kNoneId, kNoneId};  // tier 1: no extra draw
+    c.setPool(121, poolOf(5201));  // tier 1: no extra draw
     const auto run = [&](int startHealth, int damage) {
         c.leader(5121).health = startHealth;
         Chain ch = build(c);
@@ -650,8 +654,8 @@ TEST_CASE("a removed unit (outcome 5, deleted by 0046c670) no longer gives its o
         c.leaders.push_back(leaderRec(5123, 1009));
         c.leaders.push_back(leaderRec(5302, 1013));
         c.leaders.push_back(leaderRec(5303, 1008));
-        c.orgs.insert(c.orgs.begin() + 2, orgRec(123, 3, {100, 110, 120}, 5123, {5302, kNoneId, kNoneId, kNoneId}));
-        c.org(122).leaderPool = {5303, kNoneId, kNoneId, kNoneId};
+        c.orgs.insert(c.orgs.begin() + 2, orgRec(123, 3, {100, 110, 120}, 5123, poolOf(5302)));
+        c.setPool(122, poolOf(5303));
         c.units.push_back(unitRec(5, 123, 5123, 105));
         Chain ch = build(c);
         REQUIRE(ch.org(123).hasUnit);
@@ -676,7 +680,7 @@ TEST_CASE("a casualty replaces the commander of the unit's own org (+0x08, 462e8
           "[stage15][leaders]") {
     Command c;
     c.leaders.push_back(leaderRec(5221, 1012));
-    c.org(121).leaderPool = {5221, kNoneId, kNoneId, kNoneId};
+    c.setPool(121, poolOf(5221));
     Chain ch = build(c);
     REQUIRE(replace(ch, kBrigadeUnit) == ch.leader(5121));  // 5121 now commands 120 and still leads unit 1
     REQUIRE(ch.org(121).commanderIdx == ch.leader(5221));
@@ -700,7 +704,7 @@ TEST_CASE("tier 3 at brigade level compares the division (+0x98, 46344d)", "[sta
     c.leader(5122).health = 98;
     c.leaders.push_back(leaderRec(5202, 1009, /*side=*/1));  // idx 8, inside the Union brigade band 7..9
     c.org(130).side = 1;  // a Union sibling: tier 4's side test rejects it, tier 3 has none
-    c.org(130).leaderPool = {5202, kNoneId, kNoneId, kNoneId};
+    c.setPool(130, poolOf(5202));
     c.units.push_back(unitRec(5, 130, 5130, 105, /*side=*/1));
     Chain ch = build(c);
     CHECK(replace(ch, kBrigadeUnit) == ch.leader(5202));
@@ -709,7 +713,7 @@ TEST_CASE("tier 3 at brigade level compares the division (+0x98, 46344d)", "[sta
 TEST_CASE("the tier-2 refill runs on the promoted leader's +0x88 org, the last org naming him (462ed5)",
           "[stage15][leaders]") {
     Command c;
-    c.org(130).leaderPool = {5121, kNoneId, kNoneId, kNoneId};  // 130 follows 121 in org order
+    c.setPool(130, poolOf(5121));  // 130 follows 121 in org order
     Chain ch = build(c);
     REQUIRE(replace(ch, kBrigadeUnit) == ch.leader(5121));
     CHECK(ch.org(130).commanderIdx == ch.leader(5121));  // 130's refill took him from its own pool
@@ -722,15 +726,65 @@ TEST_CASE("rank id 99999 never wins a rank compare, whatever its RANK index (463
     SECTION("tier 1") {
         c.leaders.push_back(leaderRec(5201, 1012));
         c.leaders.push_back(leaderRec(5202, kNoneId));  // RANK index -1
-        c.org(120).leaderPool = {5201, 5202, kNoneId, kNoneId};
+        c.setPool(120, poolOf(5201, 5202));
         Chain ch = build(c);
         CHECK(replace(ch, kBrigadeUnit) == ch.leader(5201));
     }
     SECTION("tier 2") {
         c.leader(5121).rankId = kNoneId;
         c.leaders.push_back(leaderRec(5222, 1012));
-        c.org(122).leaderPool = {5222, kNoneId, kNoneId, kNoneId};
+        c.setPool(122, poolOf(5222));
         Chain ch = build(c);
         CHECK(replace(ch, kBrigadeUnit) == ch.leader(5122));
     }
+}
+
+TEST_CASE("00462b80: an HQ (class 4) halves the casualty chance", "[stage15][leaders]") {
+    // Units built by makeUnit carry stat7 = stat8 = 0 and 50 men: S = organizationStrength(0, 0, 50) = 3,
+    // so the chance is round(100 * (3 * 3 + 1500) / 6000 * 0.5) = 13, halved 6. Roll 8 sits between.
+    Command c;
+    c.units.push_back(unitRec(5, 120, 5120, 105, 0, /*unitTypeId=*/9003));
+    Chain ch = build(c);
+    FixedRng infantryRng(8), hqRng(8);
+    CHECK(rollLeaderCasualty(ch.st, kBrigadeUnit, 0.5, false, chainUnitTypes(), infantryRng).rolled);
+    CHECK_FALSE(rollLeaderCasualty(ch.st, 4, 0.5, false, chainUnitTypes(), hqRng).rolled);
+}
+
+TEST_CASE("00462b80 rolls nothing for a unit without a resolved leader", "[stage15][leaders]") {
+    Command c;
+    c.units.push_back(unitRec(5, 120, kNoneId, 105));
+    Chain ch = build(c);
+    REQUIRE(ch.st.units[4].leaderIdx == -1);
+    ScriptedRng rng({0});
+    const LeaderCasualtyOutcome out = rollLeaderCasualty(ch.st, 4, 0.5, false, chainUnitTypes(), rng);
+    CHECK_FALSE(out.rolled);
+    CHECK_FALSE(out.replaced);
+    CHECK(rng.calls.empty());
+}
+
+TEST_CASE("a minted leader's u7 = 50 caps rest/dig-in at 70 [INV] [RE 00462f90 463038..463048, 466704-46671d]",
+          "[stage15][leaders]") {
+    Command c;
+    c.leader(5121).health = 30;  // forced band; regiment 121 finds nothing in tiers 1-5 and mints
+    Chain ch = build(c);
+    FixedRng castRng(0);
+    REQUIRE(rollLeaderCasualty(ch.st, kRegimentUnit, 0.5, false, chainUnitTypes(), castRng).replaced);
+    REQUIRE(ch.st.units[kRegimentUnit].leaderIdx == 7);
+    REQUIRE(ch.st.leaders[7].u7 == 50);
+
+    // cap = clamp(round(u7 * strengthFactor * 1.4), 1, 99) with strengthFactor =
+    // ((50 - 50) * 0.5 + 50) / 50 = 1.0: round(50 * 1.0 * 1.4) = 70 (orders.cpp applyRestDigInCap).
+    constexpr int kExpectedCap = 70;
+    BattleUnit& unit = ch.st.units[kRegimentUnit];
+    unit.stat7 = 99;
+    unit.stat8 = 99;
+    ch.st.supplyPool[0] = 10000;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    FixedRng restRng(0);
+    const OrderResult r = applyRest(ch.st, kRegimentUnit, chainUnitTypes(), map, makeUniformTileInfo(),
+                                    makeUniformTerrFx(), makeUniformTransFx(), makeWeapons(), SupplyTier::kFull,
+                                    restRng, RestDigInStatParams{}, nullptr);
+    REQUIRE(r.ok);
+    CHECK(ch.st.units[kRegimentUnit].stat7 == kExpectedCap);
+    CHECK(ch.st.units[kRegimentUnit].stat8 == kExpectedCap);
 }

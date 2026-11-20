@@ -300,6 +300,8 @@ TEST_CASE("shared restore validates references and complete RNG before publishin
         [](auto& s) { s.state.leaders[0].rankId = 1009; },   // an authored leader fact changed
         [](auto& s) { s.state.leaders[1].side ^= 1; },       // side is a load-time fact, not mutable
         [](auto& s) { s.state.leaders[0].u7 += 1; },         // play never writes u6/u7/u8 on a .LDR row
+        [](auto& s) { s.state.leaders[0].id = 5001; },       // a stored id is a load-time fact
+        [](auto& s) { s.state.leaders[0].id = kNoneId; },    // a version-2 leader carries its id
         [](auto& s) {                                        // a minted id the counter never gave
             LeaderState minted;
             minted.id = 40002;
@@ -522,7 +524,6 @@ TEST_CASE("a version-1 save without leader ids takes the scenario's ids and repl
     SaveGame sg = makeFixtureSave();
     sg.version = 1;
     LeaderState minted;
-    minted.rankId = 99999;
     sg.state.leaders.push_back(minted);
     sg.state.leaders.push_back(minted);
     for (LeaderState& l : sg.state.leaders) l.id = kNoneId;  // no id= key in the file
@@ -533,9 +534,6 @@ TEST_CASE("a version-1 save without leader ids takes the scenario's ids and repl
     CHECK(leaders[1].id == 6000);
     CHECK(leaders[2].id == 40001);  // side 0: max(40000, 6000) + 1
     CHECK(leaders[3].id == 40002);
-    SaveGame corrupt = makeFixtureSave();
-    corrupt.state.leaders[0].id = 5001;  // a stored id is a load-time fact
-    CHECK_THROWS_AS(restoreBattle(corrupt, makeFixtureScenarioSet()), std::runtime_error);
 }
 
 TEST_CASE("a version-1 save with an org table loads unseeded; its removed keys are ignored", "[stage15][save]") {
@@ -556,19 +554,20 @@ TEST_CASE("a version-1 save with an org table loads unseeded; its removed keys a
     CHECK(restored.model.state.units == sg.state.units);
 }
 
-TEST_CASE("a version-2 save must carry its org table and leader ids; versions 0 and 3 are rejected",
-          "[stage15][save]") {
-    const std::string text = writeSaveText(makeFixtureSave());
-    REQUIRE(text.find("version=2\n") != std::string::npos);
-    std::string noOrgs = withoutStage15LeaderKeys(text);
+TEST_CASE("a version-2 save without an org table is not seeded and is rejected", "[stage15][save]") {
+    std::string noOrgs = withoutStage15LeaderKeys(writeSaveText(makeFixtureSave()));
     noOrgs.replace(noOrgs.find("version=1\n"), 10, "version=2\n");
     std::string err;
-    const auto parsedNoOrgs = parseSaveText(noOrgs, &err);
-    REQUIRE(parsedNoOrgs);
-    CHECK_THROWS_AS(restoreBattle(*parsedNoOrgs, makeFixtureScenarioSet()), std::runtime_error);
-    SaveGame noIds = makeFixtureSave();
-    noIds.state.leaders[0].id = kNoneId;
-    CHECK_THROWS_AS(restoreBattle(noIds, makeFixtureScenarioSet()), std::runtime_error);
+    const auto parsed = parseSaveText(noOrgs, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK_THROWS_AS(restoreBattle(*parsed, makeFixtureScenarioSet()), std::runtime_error);
+}
+
+TEST_CASE("save versions 0 and 3 are rejected at parse", "[stage15][save]") {
+    const std::string text = writeSaveText(makeFixtureSave());
+    REQUIRE(text.find("version=2\n") != std::string::npos);
+    std::string err;
     for (const char* version : {"version=0\n", "version=3\n"}) {
         INFO(version);
         std::string bad = text;

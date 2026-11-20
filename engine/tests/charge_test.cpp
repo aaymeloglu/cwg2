@@ -140,7 +140,7 @@ TEST_CASE("planCharge: threshold is 1.2 for class 5 + formation 0 (mounted caval
     Fixture fx;
     // stat7=63, no leader (u7=1 -- leaderInfluenceValue's clamped no-leader
     // reading), elev=0 (plain uniform map): readiness = (63*4+1)*0.2*0.02 =
-    // 253*0.004 = 1.012 -- in [0.9, 1.1]. threshold(1.2)-0.3 = 0.9 <= 1.008
+    // 253*0.004 = 1.012 -- in [0.9, 1.1]. threshold(1.2)-0.3 = 0.9 <= 1.012
     // -- passes.
     ScenarioSet set =
         makeSet({makeUnit(2000, 0, /*hexId=*/0, 0, /*unitTypeId=*/9005, 5, 50, 50)}, fx.unitTypes, fx.weapons);
@@ -162,7 +162,7 @@ TEST_CASE("planCharge: threshold is 1.2 for class 5 + formation 0 (mounted caval
 }
 
 TEST_CASE("planCharge: threshold is 1.4 for every non-(class5+formation0) unit -- the SAME "
-          "readiness (1.008, stat7=63) that clears class 5's 1.2 threshold now falls short of "
+          "readiness (1.012, stat7=63) that clears class 5's 1.2 threshold now falls short of "
           "1.4-0.3=1.1, refusing kLosingHeart [RE 00464a70]") {
     Fixture fx;
     ScenarioSet set =

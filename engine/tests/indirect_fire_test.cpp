@@ -168,7 +168,8 @@ TEST_CASE("00464e50 gates an indirect target: the attack number (> 1.1), then th
         CHECK(r.reason == "This unit is so beat up, they wouldn't attack a chicken coop.");  // string 41
     }
     CHECK(run(74, false).second.ok);  // 1.188: passes 1.1 (a 1.2 threshold would refuse)
-    CHECK(run(68, true).second.refusal == AttackRefusal::kNotWorthy);  // occupied: 00464e50 applies (Stage 15 spec Lane A item 2; AN 1.092, strength 86 vs 86)
+    // Occupied: 00464e50 applies to every target (00490430 rung 6); AN 1.092, strength 86 vs 86.
+    CHECK(run(68, true).second.refusal == AttackRefusal::kNotWorthy);
 }
 
 TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][indirect]") {
