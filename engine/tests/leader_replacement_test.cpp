@@ -277,6 +277,7 @@ TEST_CASE("tier 3 filters: a corps never looks, and a sibling needs the casualty
     c.leaders.push_back(leaderRec(5209, 1012));  // free: tier 5 takes him when tiers 3 and 4 find nothing
     SECTION("a corps casualty does not search (a Union corps would qualify without the refusal)") {
         c.units.push_back(unitRec(5, 100, 5100, 105));
+        c.leader(5110).health = 98;  // the division commander does not qualify for tier 2
         c.leaders.push_back(leaderRec(5200, 1009, /*side=*/1));
         c.leaders.push_back(leaderRec(5600, 1005, /*side=*/1));  // idx 4, inside the Union corps band 4..7
         c.orgs.insert(c.orgs.begin(), orgRec(200, 0, {200, kNoneId, kNoneId}, 5200, {5600, kNoneId, kNoneId, kNoneId},
@@ -291,6 +292,21 @@ TEST_CASE("tier 3 filters: a corps never looks, and a sibling needs the casualty
         c.org(120).leaderPool = {5208, kNoneId, kNoneId, kNoneId};
         Chain ch = build(c);
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5209));
+    }
+    SECTION("a Union sibling's pool is read in the Union band (463751): idx 7 is out") {
+        c.leaders.push_back(leaderRec(5123, 1009, 1));
+        c.leaders.push_back(leaderRec(5211, 1008, 1));  // idx 7: in the Confederate band 7..12 only
+        c.orgs.insert(c.orgs.begin() + 2,
+                      orgRec(123, 3, {100, 110, 120}, 5123, {5211, kNoneId, kNoneId, kNoneId}, /*side=*/1));
+        c.units.push_back(unitRec(5, 123, 5123, 105, /*side=*/1));
+        Chain ch = build(c);
+        CHECK(replace(ch, kRegimentUnit) == ch.leader(5208));  // tier 5: 5208 is in no pool here
+    }
+    SECTION("00463720 keeps the earliest slot on a rank tie (463789 jle)") {
+        c.leaders.push_back(leaderRec(5210, 1010));
+        c.org(122).leaderPool = {kNoneId, 5208, 5210, kNoneId};
+        Chain ch = build(c);
+        CHECK(replace(ch, kRegimentUnit) == ch.leader(5208));
     }
     SECTION("a cavalry regiment of the same brigade is not a sibling") {
         c.leaders.push_back(leaderRec(5123, 1009, 0, 1002));
@@ -545,6 +561,19 @@ TEST_CASE("tier order: every earlier tier wins over every later one (462e8b..462
         CHECK(ch.st.leaders.size() == c.leaders.size());
     }
     CHECK(rng.calls.empty());
+}
+
+TEST_CASE("the tier-2 refill runs before the outer apply: the outgoing commander is still referenced "
+          "while his subordinate org is refilled (462edd before 462ee8)",
+          "[stage15][leaders]") {
+    Command c;
+    c.org(120).u18 = kNoneId;  // only the commander slot and unit 0 name 5120
+    Chain ch = build(c);
+    REQUIRE(replace(ch, kBrigadeUnit) == ch.leader(5121));
+    // Applied first, 5120 would be free (side 0, health 99, rank idx 7 in the regiment
+    // band) and tier 5 would hand him to regiment 121.
+    CHECK(ch.org(121).commanderIdx == 7);  // the mint
+    CHECK(ch.st.leaders.size() == 8);
 }
 
 TEST_CASE("a tier-2 refill runs the whole chain and can mint, drawing before the outer apply", "[stage15][leaders]") {
