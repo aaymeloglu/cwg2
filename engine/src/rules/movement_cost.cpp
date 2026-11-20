@@ -4,26 +4,9 @@
 #include <array>
 
 #include "gamedata/spread.h"
+#include "rules/combat_basics.h"  // unitClassOf
 
 namespace cwg2 {
-
-namespace {
-
-// UNITTYPE.TXT "Class" column resolution for `unit` (Stage 10 Task 2
-// quality fold): hand-rolled twice in this file before this pass
-// (terrainEffectSum's own seed-class lookup, moveCost's road-override
-// class lookup) -- one helper now. combat.h's own `unitClassOf` can't be
-// reused here: combat.h includes movement.h, not the reverse (a real
-// library-layering constraint, not an oversight). -1 (never a real class)
-// when the unit's type index itself hasn't resolved, matching every other
-// unresolved-lookup sentinel in this file.
-int resolveUnitClass(const BattleUnit& unit, const SpreadTable& unitTypes) {
-    if (unit.unitTypeIdx < 0) return -1;
-    const int classCol = findColumn(unitTypes, "Class");
-    return cellIntAt(unitTypes, unit.unitTypeIdx, classCol, -1);
-}
-
-}  // namespace
 
 TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
@@ -43,7 +26,7 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
     const std::vector<int> terrainIds = terrFxIdsForMask(uint32_t(hex->u2), transFx);
     if (terrainIds.empty()) return {};
 
-    const int unitClass = resolveUnitClass(unit, unitTypes);
+    const int unitClass = unitClassOf(unit, unitTypes);
     if (unitClass < 0) return {};
 
     // SUM every decomposed bit's own `field` value (this branch only runs on
@@ -159,7 +142,7 @@ bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const S
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::flee);
     if (!flee.resolved || flee.total < 1 || flee.total > 19) return false;  // 004156cd..004156d7
 
-    const int unitClass = resolveUnitClass(unit, unitTypes);
+    const int unitClass = unitClassOf(unit, unitTypes);
     constexpr int kAllWaterCode = 1111111;  // 0x10f447, 415730
     if (unitClass == 11 && hex->u12 == kAllWaterCode) return true;
 
@@ -231,12 +214,11 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
             }
             if (roadId > 0) {
                 // Same (id, class, formation) lookup terrainEffectSum's own
-                // resolution walk uses (resolveUnitClass, Stage 10 Task 2
-                // quality fold -- was hand-rolled a second time here). A
+                // resolution walk uses (unitClassOf). A
                 // resolved id with no row here is "never invent a missing
                 // row's cost" (moveCost's longstanding contract, unchanged)
                 // -- treated as no road, the seed stands.
-                const int unitClass = resolveUnitClass(unit, unitTypes);
+                const int unitClass = unitClassOf(unit, unitTypes);
                 if (unitClass >= 0) {
                     if (const TerrFxRow* row = terrFx.find(roadId, unitClass, unit.formation)) {
                         // Pin step 4: Contig REPLACES the seed (0 = "no
