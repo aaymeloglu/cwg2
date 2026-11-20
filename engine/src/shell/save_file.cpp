@@ -323,6 +323,8 @@ void validateSaveState(const SaveGame& save) {
     auto side = [](int value) { return value == 0 || value == 1; };
     const auto& state = save.state;
     require(supportedSaveVersion(save.version), "unsupported save version");
+    // Transient (resolveAttack clears it before returning); never written or parsed.
+    require(state.removalsPendingThisAttack.empty(), "save holds an attack in progress");
     require(!save.scenarioStem.empty() &&
             save.scenarioStem.find_first_of("/\\\\:") == std::string::npos &&
             save.scenarioStem != "." && save.scenarioStem != "..", "invalid scenario name");

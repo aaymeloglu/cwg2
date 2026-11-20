@@ -586,6 +586,22 @@ TEST_CASE("a version-2 save that keeps its leader ids but has no org table is re
     CHECK(message == "save org table does not match the scenario");  // seeding is for version 1 only
 }
 
+TEST_CASE("the transient removalsPendingThisAttack is never saved, and a state holding one is refused",
+          "[stage15][save]") {
+    const SaveGame sg = makeFixtureSave();
+    SaveGame mid = sg;
+    mid.state.removalsPendingThisAttack = {0};  // only ever non-empty inside resolveAttack
+    CHECK(writeSaveText(mid) == writeSaveText(sg));  // the writer has no key for it
+    std::string err;
+    const auto parsed = parseSaveText(writeSaveText(sg), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->state.removalsPendingThisAttack.empty());
+    CHECK(*parsed == sg);  // equal across the round trip: empty on both sides
+    CHECK_THROWS_AS(validateSaveState(mid), std::runtime_error);
+    CHECK_THROWS_AS(restoreBattle(mid, makeFixtureScenarioSet()), std::runtime_error);
+}
+
 TEST_CASE("save versions 0 and 3 are rejected at parse", "[stage15][save]") {
     const std::string text = writeSaveText(makeFixtureSave());
     REQUIRE(text.find("version=2\n") != std::string::npos);
