@@ -191,7 +191,8 @@ TEST_CASE("tier 2 (004634e0): promotes the senior subordinate commander and refi
     CHECK(ch.org(120).commanderIdx == ch.leader(5122));
     CHECK(ch.org(122).commanderIdx == ch.leader(5222));  // the refill ran the chain on 122: its tier 1
     CHECK(ch.org(122).poolIdx[0] == -1);
-    CHECK(ch.st.units[2].leaderIdx == ch.leader(5122));  // the refill passes unit -1 (462ec8), so units keep their leader
+    // The refill passes unit -1 (462ec8), so the subordinate's units keep their leader.
+    CHECK(ch.st.units[2].leaderIdx == ch.leader(5122));
     CHECK(ch.org(121).commanderIdx == ch.leader(5121));
     CHECK(rng.calls.empty());
 }
