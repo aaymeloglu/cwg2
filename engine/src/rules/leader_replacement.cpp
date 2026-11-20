@@ -18,8 +18,8 @@ LeaderHealthBand leaderHealthBand(int health) {
 
 namespace {
 
-constexpr int kNone = -1;                 // the original's 99999 for a leader or org index
-constexpr int kRankSentinel = kNoneId;    // 0x1869f, every tier's initial best rank id
+constexpr int kNone = -1;               // the original's 99999 for a leader or org index
+constexpr int kRankSentinel = kNoneId;  // 0x1869f, every tier's initial best rank id
 
 bool validLeader(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.leaders.size(); }
 bool validOrg(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.orgs.size(); }

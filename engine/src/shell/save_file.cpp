@@ -23,6 +23,10 @@ std::string trim(const std::string& s) {
 
 std::string boolStr(bool b) { return b ? "1" : "0"; }
 
+// Version 1 loads too: its removed keys are ignored as unknown keys, and restoreBattle
+// completes what it lacks.
+bool supportedSaveVersion(int version) { return version == 1 || version == kSaveFormatVersion; }
+
 int readInt(const IniDoc& sec, const std::string& key, int fallback) {
     const auto values = sec.values(key);
     if (values.empty()) return fallback;
@@ -152,7 +156,6 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         << "unittypeidx=" << u.unitTypeIdx << "\n"
         << "orgidx=" << u.orgIdx << "\n"
         << "arrivalturn=" << u.arrivalTurn << "\n"
-        << "leaderpoolidx=" << csvJoinInts(u.leaderPoolIdx) << "\n"
         << "attackedfromdir=" << maskToStr(u.attackedFromDir) << "\n"
         << "outcomecode=" << u.outcomeCode << "\n"
         << "historystat=" << u.historyStat << "\n";
@@ -182,7 +185,6 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.unitTypeIdx = readInt(sec, "unittypeidx", u.unitTypeIdx);
     u.orgIdx = readInt(sec, "orgidx", u.orgIdx);
     u.arrivalTurn = readInt(sec, "arrivalturn", u.arrivalTurn);
-    u.leaderPoolIdx = csvSplitInts(sec.optValue("leaderpoolidx", ""));
     u.attackedFromDir = maskFromStr(sec.optValue("attackedfromdir", ""));
     u.outcomeCode = readInt(sec, "outcomecode", u.outcomeCode);
     u.historyStat = readInt(sec, "historystat", u.historyStat);
@@ -193,7 +195,6 @@ void writeLeader(std::ostringstream& out, const std::string& header, const Leade
     out << "\n[" << header << "]\n"
         << "id=" << l.id << "\n"
         << "health=" << l.health << "\n"
-        << "assigned=" << boolStr(l.assigned) << "\n"
         << "side=" << l.side << "\n"
         << "u6=" << l.u6 << "\n"
         << "u7=" << l.u7 << "\n"
@@ -208,7 +209,6 @@ LeaderState parseLeader(const IniDoc& sec) {
     LeaderState l;
     l.id = readInt(sec, "id", l.id);
     l.health = readInt(sec, "health", l.health);
-    l.assigned = readBool(sec, "assigned", l.assigned);
     l.side = readInt(sec, "side", l.side);
     l.u6 = readInt(sec, "u6", l.u6);
     l.u7 = readInt(sec, "u7", l.u7);
@@ -320,7 +320,7 @@ void validateSaveState(const SaveGame& save) {
     };
     auto side = [](int value) { return value == 0 || value == 1; };
     const auto& state = save.state;
-    require(save.version == kSaveFormatVersion, "unsupported save version");
+    require(supportedSaveVersion(save.version), "unsupported save version");
     require(!save.scenarioStem.empty() &&
             save.scenarioStem.find_first_of("/\\\\:") == std::string::npos &&
             save.scenarioStem != "." && save.scenarioStem != "..", "invalid scenario name");
@@ -456,7 +456,8 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
 
         const IniDoc& saveSec = root.section("save");
         save.version = parseInt(saveSec.value("version"), "save.version");
-        if (save.version != kSaveFormatVersion) return fail("unsupported save version " + std::to_string(save.version));
+        if (!supportedSaveVersion(save.version))
+            return fail("unsupported save version " + std::to_string(save.version));
         save.scenarioStem = saveSec.value("scenario");
         save.displayName = saveSec.value("name");
 

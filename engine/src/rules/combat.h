@@ -675,8 +675,8 @@ double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, Le
 // commanding leader's `LeaderState::u7` (roster.h's own `LeaderRecord::u7`
 // citation -- `statDamageSuccessProbability`'s difficulty-2 arm is this
 // field's SECOND live reader), clamped to [1,99] like every 0044aed0 slot, so 1
-// when `unit.leaderIdx` doesn't resolve to a real `state.leaders` slot. Thin `int` wrapper over `leaderInfluenceValue`'s
-// `kSeverityBias` slot -- the bounds check itself now lives in exactly ONE
+// when `unit.leaderIdx` doesn't resolve to a real `state.leaders` slot. Thin
+// `int` wrapper over `leaderInfluenceValue`'s `kSeverityBias` slot -- the bounds check itself now lives in exactly ONE
 // place (`leaderInfluenceValue`'s own body), not duplicated here.
 int leaderU7For(const BattleState& state, const BattleUnit& unit);
 

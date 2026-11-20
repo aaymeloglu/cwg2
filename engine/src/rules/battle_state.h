@@ -57,7 +57,6 @@ struct BattleUnit {
     // the org does not resolve.
     int orgIdx = -1;
     int arrivalTurn = 0;       // .UDT column 13; cleared when placed
-    std::vector<int> leaderPoolIdx; // .ORG column 19 -> roster leader indices
 
     // +0xa4..+0xa9: direction order from 004747e0; rear attacks read
     // the opposite slot. Retreat/rout clears the history (00498be0).
@@ -120,7 +119,6 @@ int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 struct LeaderState {
     int id = kNoneId;          // +0x00, .LDR f0; a mint takes 0041de30's per-side counter
     int health = 99;           // +0x78, live health = .LDR f10 (Q10); 99 matches the corpus and the mint
-    bool assigned = false;
     int side = 0;              // +0x54, .LDR f3
     int u6 = 0;                // .LDR influence cluster -> +0x68
     int u7 = 0;                // -> +0x6c: damage probability/rest cap

@@ -45,16 +45,8 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.unitTypeIdx = roster.unitTypeIndex(u);
     bu.arrivalTurn = u.arrivalTurn;
 
-    // The unit's own org (roster +0x08), and a per-unit copy of that org's
-    // replacement-leader pool; unresolved ids, including the .ORG 99999
-    // sentinel (org.md), are skipped.
+    // The unit's own org (roster +0x08).
     bu.orgIdx = roster.orgIndex(u);
-    if (bu.orgIdx >= 0) {
-        for (int leaderId : roster.orgs[size_t(bu.orgIdx)].leaderPool) {
-            const int idx = roster.leaderIndexById(leaderId);
-            if (idx >= 0) bu.leaderPoolIdx.push_back(idx);
-        }
-    }
     return bu;
 }
 
@@ -258,17 +250,6 @@ BattleState buildBattleState(const ScenarioSet& set) {
                 "(orders.md; distinct from the runtime reachability gate)");
         st.addUnit(unit);
     }
-
-    // Mark the leaders a unit names (on-board or pending) as ASSIGNED, the flag
-    // the leader-replacement candidate tests in combat.cpp read; a leader that
-    // only appears in an org pool stays unassigned, an eligible replacement.
-    auto stampLeaders = [&](const std::vector<BattleUnit>& us) {
-        for (const BattleUnit& bu : us)
-            if (bu.leaderIdx >= 0 && size_t(bu.leaderIdx) < st.leaders.size())
-                st.leaders[size_t(bu.leaderIdx)].assigned = true;
-    };
-    stampLeaders(st.units);
-    stampLeaders(st.pendingReinforcements);
     return st;
 }
 

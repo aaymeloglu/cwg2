@@ -21,20 +21,16 @@ OrgState withSavedMutables(OrgState authored, const OrgState& saved) {
     authored.poolIdx = saved.poolIdx;
     return authored;
 }
-// Leader: health (00462b80), +0x90 (00462cf0), the assigned flag and the influence cluster.
+// Leader: health (00462b80) and +0x90 (00462cf0).
 LeaderState withSavedMutables(LeaderState authored, const LeaderState& saved) {
     authored.health = saved.health;
-    authored.assigned = saved.assigned;
     authored.outOfAction = saved.outOfAction;
-    authored.u6 = saved.u6;
-    authored.u7 = saved.u7;
-    authored.u8 = saved.u8;
     return authored;
 }
 
-// A save written before leader ids were stored has none (the parser leaves kNoneId):
-// every authored row takes the scenario's id and every minted row the id 0041de30 gave
-// it, replayed in append order.
+// A version-1 save may lack leader ids (the parser leaves kNoneId): every authored row
+// takes the scenario's id and every minted row the id 0041de30 gave it, replayed in
+// append order.
 void fillMissingLeaderIds(std::vector<LeaderState>& leaders, const std::vector<LeaderState>& authored) {
     for (size_t i = 0; i < leaders.size(); ++i) {
         if (leaders[i].id != kNoneId) continue;
@@ -56,11 +52,7 @@ std::vector<int> authoredOrgByRoster(const BattleState& authored, size_t rosterU
 // Seeding overwrites the org table, every unit's orgIdx and every authored leader's
 // side, branchId, rankId, rankIdx and outOfAction with the scenario's values, which no
 // earlier writer changed. Health is re-based: the old port started every leader at 100,
-// so the damage taken (100 - saved) is applied to the .LDR f10 start, floored at 0. Each
-// leader's assigned flag and u6/u7/u8 are kept.
-// The trigger infers an old file from an empty org table, so an old save of a scenario
-// with no .ORG rows is not seeded and is rejected if the scenario has leaders; no
-// shipped scenario lacks .ORG rows.
+// so the damage taken (100 - saved) is applied to the .LDR f10 start, floored at 0.
 void seedMissingLeaderChain(BattleState& state, const BattleState& authored, const std::vector<int>& orgOf) {
     state.orgs = authored.orgs;
     for (auto* units : {&state.units, &state.pendingReinforcements})
@@ -107,8 +99,6 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
             require(unit.leaderIdx >= -1 &&
                     (unit.leaderIdx == -1 || size_t(unit.leaderIdx) < state.leaders.size()),
                     "save unit references an absent leader");
-            for (int idx : unit.leaderPoolIdx)
-                require(idx >= 0 && size_t(idx) < state.leaders.size(), "invalid saved leader pool");
             require(pending ? unit.arrivalTurn > 0 : unit.arrivalTurn == 0,
                     "save unit is in the wrong arrival list");
             require((pending && unit.hexId == 99999) || hexAt(scenario.map, unit.hexId),
@@ -122,11 +112,13 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     }
     const BattleState authored = buildBattleState(scenario);
     const std::vector<int> orgOf = authoredOrgByRoster(authored, scenario.roster.units.size());
-    fillMissingLeaderIds(state.leaders, authored.leaders);
-    if (state.orgs.empty() && !authored.orgs.empty()) {
-        require(state.leaders.size() == authored.leaders.size(),
-                "save without an org table cannot hold minted leaders");
-        seedMissingLeaderChain(state, authored, orgOf);
+    if (save.version == 1) {
+        fillMissingLeaderIds(state.leaders, authored.leaders);
+        if (state.orgs.empty()) {
+            require(state.leaders.size() == authored.leaders.size(),
+                    "save without an org table cannot hold minted leaders");
+            seedMissingLeaderChain(state, authored, orgOf);
+        }
     }
     require(state.orgs.size() == authored.orgs.size(), "save org table does not match the scenario");
     for (size_t i = 0; i < state.orgs.size(); ++i)
