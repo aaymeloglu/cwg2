@@ -5,7 +5,7 @@
 #include <unordered_set>
 
 #include "gamedata/roster.h"
-#include "rules/combat.h"        // hexDistance, unitClassOf, weaponIntCol, withinWeaponReach
+#include "rules/combat.h"        // hexDistance, withinWeaponReach; unitClassOf, weaponIntCol via combat_basics.h
 #include "rules/fire_estimate.h"  // unitFireEstimate/hexFireEstimate -- aiShouldCharge's own two terms
 #include "rules/los.h"            // losHexToHex -- 00437f10's fire-richness LOS filter
 #include "rules/movement.h"      // hexNeighbors
@@ -41,7 +41,9 @@ constexpr size_t kMaxAiGroups = 49;
 // division-level org nodes) -- brigade-level grouping, NOT corps-level
 // (the prior pass's corpsOrgId substitution was materially coarser than
 // the original, a genuine bug this fix round corrects, not a relabeled
-// approximation).
+// approximation). Port bound: DAT_004ec18c is the scenario `level=` key
+// (00471f80), 2 in 147 of the 215 shipped .SCF/.SAF files (BULL1 included), so the
+// original usually takes each function's level-2 branch; revisit with #42.
 //
 // Residual, still-approximated tail: if BOTH brigadeOrgId and
 // divisionOrgId are sentinel/unresolved (a unit whose own org node sits at
@@ -53,15 +55,14 @@ constexpr size_t kMaxAiGroups = 49;
 // shared key for two units this port can't prove share one.
 int groupKey(const BattleState& state, const Roster& roster, int unitIdx) {
     const auto& u = state.units[size_t(unitIdx)];
-    if (u.rosterIndex < 0 || size_t(u.rosterIndex) >= roster.units.size()) return -1000000 - unitIdx;
-    const UnitRecord& rec = roster.units[size_t(u.rosterIndex)];
-    const int orgIdx = roster.orgIndex(rec);
+    const UnitRecord* rec = unitRecordOf(u, roster);
+    if (!rec) return -1000000 - unitIdx;
+    const int orgIdx = roster.orgIndex(*rec);
     if (orgIdx < 0) return -1000000 - unitIdx;
     const OrgRecord& org = roster.orgs[size_t(orgIdx)];
-    constexpr int kNoAncestor = 99999;  // org.md's own "no such ancestor" sentinel
-    if (org.brigadeOrgId != 0 && org.brigadeOrgId != kNoAncestor) return org.brigadeOrgId;
-    if (org.divisionOrgId != 0 && org.divisionOrgId != kNoAncestor) return org.divisionOrgId;
-    if (org.corpsOrgId != 0 && org.corpsOrgId != kNoAncestor) return org.corpsOrgId;
+    if (org.brigadeOrgId != 0 && org.brigadeOrgId != kNoneId) return org.brigadeOrgId;
+    if (org.divisionOrgId != 0 && org.divisionOrgId != kNoneId) return org.divisionOrgId;
+    if (org.corpsOrgId != 0 && org.corpsOrgId != kNoneId) return org.corpsOrgId;
     return -1000000 - unitIdx;
 }
 

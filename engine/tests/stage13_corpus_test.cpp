@@ -75,7 +75,7 @@ TEST_CASE("Real UNITTYPE projector and Grass approach contract", "[corpus][stage
     REQUIRE(defender.unitTypeIdx >= 0);
     state.addUnit(defender);
     const auto before = state;
-    const auto one = planAttack(state, 0, 103, types, weapons, map, tiles, terrain, trans);
+    const auto one = planAttack(state, 0, 103, types, weapons, map, tiles, terrain, trans, AttackEligibilityOptions{});
     REQUIRE(one.result.ok); REQUIRE(one.plan);
     const auto& p = *one.plan;
     CHECK(p.fromHexId == 102); CHECK(p.movement.path == std::vector<int>{102});
@@ -100,7 +100,7 @@ TEST_CASE("Real UNITTYPE projector and Grass approach contract", "[corpus][stage
     const auto form = computeAttackFormationPreview(103, 0, 7, attacker.unitTypeIdx,
         attacker.weaponIdx, types, weapons, map, tiles, terrain, trans);
     REQUIRE(form.ok); CHECK(form.cost == 3); CHECK(form.resultMp == 4);
-    const auto two = planAttack(state, 0, 104, types, weapons, map, tiles, terrain, trans);
+    const auto two = planAttack(state, 0, 104, types, weapons, map, tiles, terrain, trans, AttackEligibilityOptions{});
     CHECK_FALSE(two.result.ok); CHECK_FALSE(two.plan); CHECK(state == twoBefore);
 
     // Separate real-type projection vector, no affordability gate involved.

@@ -186,7 +186,7 @@ TEST_CASE("parses ORG rows: 25 canonical fields with one sub-list") {
     REQUIRE(orgs.size() == 1);
     CHECK(orgs[0].id == 1000);
     CHECK(orgs[0].name == "Potomac Army");
-    CHECK(orgs[0].parentOrgId == 2001);
+    CHECK(orgs[0].unitTypeId == 2001);
     CHECK(orgs[0].weaponId == 151);
     CHECK(orgs[0].leaderId == 1000);
     // Real BULL1.ORG row (org id 1000, "Potomac Army"): Task 13 pin --

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "gamedata/game_set.h"
+#include "spread_fixture_text.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -127,6 +128,8 @@ fs::path buildFixture(const fs::path& root, const std::vector<TestUnit>& units,
 
     writeFile(root / "SPREAD" / "UNITTYPE.TXT", "ID\tDescription\r\n1001\tInfantry\r\n");
     writeFile(root / "SPREAD" / "WEAPON.TXT", "ID\tDescription\r\n5\tOld Musket\r\n");
+    writeFile(root / "SPREAD" / "RANK.TXT", cwg2::test::kRankText);
+    writeFile(root / "SPREAD" / "BRANCH.TXT", cwg2::test::kBranchText);
     writeFile(root / "SPREAD" / "TILEINFO.TXT",
               "ID\tTerrFx ID\tPage\tX\tY\tOverlay\r\n1\t1\t0\t0\t0\t0\r\n");
 

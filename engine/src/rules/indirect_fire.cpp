@@ -1,6 +1,6 @@
 #include "rules/indirect_fire.h"
 
-#include "rules/combat.h"
+#include "rules/combat_basics.h"
 #include "rules/los.h"
 #include "rules/movement.h"
 
@@ -18,9 +18,10 @@ std::vector<int> indirectScatterCandidates(const BattleState& state, int attacke
     if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return out;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     const int range = weaponIntCol(attacker, weapons, "Range", 0);
-    for (const auto& [col, row] : hexNeighbors(targetHexId / 100, targetHexId % 100)) {
+    const auto [targetCol, targetRow] = hexColRow(targetHexId);
+    for (const auto& [col, row] : hexNeighbors(targetCol, targetRow)) {
         if (!originalHexOnMap(map, col, row)) continue;  // 004747e0 -1 / 00475620
-        const int hex = col * 100 + row;
+        const int hex = hexIdOf(col, row);
         if (hexDistance(attacker.hexId, hex) > range || hex == attacker.hexId) continue;
         out.push_back(hex);
     }

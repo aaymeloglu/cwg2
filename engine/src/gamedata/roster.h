@@ -7,6 +7,9 @@
 
 namespace cwg2 {
 
+// The .UDT/.LDR/.ORG "none" id (docs/formats/udt.md, org.md).
+inline constexpr int kNoneId = 99999;
+
 // One .UDT row = one unit. 35 canonical tab fields. Pinned columns are named
 // per evidence (see docs/formats/udt.md, Stage 3 code-correct rename). The
 // full raw row is retained so semantics can be added without reparsing.
@@ -54,6 +57,10 @@ struct UnitRecord {
     int side = 0;                  // field 19: 0 = Confederate, 1 = Union
     int men = 0;                   // field 20 ("Men" per Read_Arm.wri)
     int origMen = 0;               // field 21 ("Orig Men")
+    // field 22: attachedOrgId, an .ORG id or 99999 (udt.md). 00408b70 sets that
+    // org's +0xd0 "has a unit" index from it as well as from field 1 (408c1b), which
+    // the leader chain's tiers 3/4 test.
+    int attachedOrgId = kNoneId;
     std::vector<std::string> raw;  // all 35 fields, verbatim
 };
 
@@ -68,6 +75,10 @@ struct LeaderRecord {
     // field 5: joins SPREAD/RANK.TXT's id column (verified corpus-wide,
     // 413,027 of 413,027 rows, zero exceptions — docs/formats/ldr.md).
     int rankId = 0;
+    // field 3 -> +0x54 (00407040 jump table, f3 case 0040719a): side, 0 Confederate,
+    // 1 Union. Equals the side of every unit and pool that names the leader
+    // (corpus: 15,982 unit and 67,338 pool references, no exception).
+    int side = 0;
     // field 12: the id of the unit or org node this leader commands — joins
     // sibling .UDT (14,234) or .ORG (326,182) ids, or the 99999 "none"
     // sentinel (71,492); 1,119 of 413,027 (0.27%) resolve to neither, the
@@ -102,6 +113,14 @@ struct LeaderRecord {
     int u6 = 0;  // field 6 -- feeds +0x68 (refreshUnitMorale's leaderBlend)
     int u7 = 0;  // field 7 -- feeds +0x6c (statDamageSuccessProbability's difficulty-2 arm; applyRestDigInCap)
     int u8 = 0;  // field 8 -- feeds +0x70 (calcAttackNumber/routCheck's breakPoint input)
+    // field 10 -> +0x78 (f10 case 0040720b): live health, which 00462b80 lowers. 99
+    // in 412,890 of 413,027 corpus rows; no row holds 100. The default only serves
+    // hand-built fixtures.
+    int health = 99;
+    // field 14 -> +0x90 (f14 case 00407243): out-of-action flag. The loader keeps
+    // 0 and 1 and stores 0 for any other value (407284..40728f). 00462cf0 sets it
+    // when a leader is replaced; the leader chain's tier 5 skips a set flag (Q9).
+    bool outOfAction = false;
     std::vector<std::string> raw;  // all 19 fields
 };
 
@@ -110,12 +129,10 @@ struct LeaderRecord {
 struct OrgRecord {
     int id = 0;        // field 0
     std::string name;  // field 1
-    // field 3: this node's own parent reference. Resolves to a sibling .ORG
-    // id (88,762 of 234,923) or one of a closed 16-value set {1001..1012,
-    // 2001..2004} matching SPREAD/UNITTYPE.TXT's id column exactly
-    // (146,116 + 45) — zero rows resolve to neither. See docs/formats/org.md
-    // and the campaign-series echelon-id finding in udt.md.
-    int parentOrgId = 0;
+    // field 3: the org's SPREAD/UNITTYPE.TXT id (234,923 of 234,923 corpus values are in
+    // that 16-id set; docs/formats/org.md). 00408b70 resolves it against UNITTYPE ids
+    // (org +0x58); that row's Branch column (+0x44) is the org's branch.
+    int unitTypeId = 0;
     // field 4: joins SPREAD/WEAPON.TXT's id column (234,914 of 234,923; the 9
     // exceptions are all weapon id 152 in TUTOR1.ORG, which SPREAD/WEAPON.TXT
     // does not define — docs/formats/org.md).
@@ -150,6 +167,10 @@ struct OrgRecord {
     int corpsOrgId = 0;
     int divisionOrgId = 0;
     int brigadeOrgId = 0;
+    // field 18 -> +0xa8: a second leader slot (org.md). 00408b70 joins it against
+    // leader ids exactly like field 5 and marks the leader referenced (408d60..408d80);
+    // nothing in the leader chain writes it. 99999 = none.
+    int u18 = kNoneId;
     // field 20: echelon level, 0=Corps/1=Division/2=Brigade/3=Regiment
     // (org.md's orgLevel, raw @+0xd4, BRIGADE==2 proven by assert).
     int orgLevel = 0;

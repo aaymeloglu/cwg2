@@ -430,7 +430,14 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       bool tent = false, bool casualty = false, bool endgame = false,
                       int menuBarCol = -2, bool briefing = false, int aiTicks = 0,
                       CombatLog* combatLog = nullptr) {
+    // The headless runner plays with explicit rules preferences equal to the shell's
+    // no-prefs-file defaults: Beginner (difficulty 0) and Line of Fire on. Every other
+    // field keeps its Prefs default, which is also what each null-prefs fallback reads.
+    cwg2::Prefs headlessPrefs;
+    headlessPrefs.difficulty = cwg2::Difficulty::Beginner;
+    headlessPrefs.lineOfFire = true;
     AppContext ctx;
+    ctx.prefs = &headlessPrefs;
     // Stage 8 W1-C: threaded straight onto ctx, same borrowed-pointer
     // contract as ctx.sfx/ctx.music (main()'s own combatLogPtr citation on
     // why this may be nullptr).
@@ -446,7 +453,7 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kSmallFontSpec));
     ctx.nameplateFont =
         std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kNameplateFontSpec));
-    // No cursor, no renderer, no music, no prefs — none of BattleScreen's own
+    // No cursor, no renderer, no music — none of BattleScreen's own
     // render/update path dereferences these unconditionally (they're all
     // guarded the same way the real main loop's absence-tolerant paths are).
 

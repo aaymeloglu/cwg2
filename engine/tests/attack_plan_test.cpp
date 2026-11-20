@@ -80,7 +80,8 @@ struct ApproachFixture {
         state.addUnit(unit);
     }
     AttackPlanResult plan(int target, int attacker = 0) const {
-        return planAttack(state, attacker, target, types, weapons, map, tiles, terrain, trans);
+        return planAttack(state, attacker, target, types, weapons, map, tiles, terrain, trans,
+                          AttackEligibilityOptions{});
     }
 };
 
@@ -188,7 +189,9 @@ TEST_CASE("Planner rejects post-move and post-form one MP", "[stage13][approach]
     const auto form = computeAttackFormationPreview(101, 0, 4, 0, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans);
     REQUIRE(form.ok); CHECK(form.cost == 3); CHECK(form.resultFormation == 1); CHECK(form.resultMp == 0);
     requireRefusal(f, 102);
-    CHECK_FALSE(attackEligibilityFrom(f.state, 0, 101, 4, 102, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans).ok);
+    CHECK_FALSE(attackEligibilityFrom(f.state, 0, 101, 4, 102, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans,
+                                      AttackEligibilityOptions{})
+                    .ok);
 }
 
 TEST_CASE("Formation collapse and fatigue run exactly once after successful preflight", "[stage13][approach]") {
@@ -264,8 +267,8 @@ TEST_CASE("Planner whole-set refusals are pure", "[stage13][approach]") {
         f.state.units[0].weaponIdx = 2; f.state.units[0].formation = 0;
         f.state.moveUnit(1, 405);
         requireRefusal(f, 405);
-        CHECK(f.plan(405).result.beepOnly);
-        CHECK(f.plan(405).result.reason == "This unit must be deployed before it can fire.");
+        CHECK(f.plan(405).result.refusal == AttackRefusal::kLimbered);
+        CHECK(f.plan(405).result.reason.empty());
     }
 }
 
@@ -312,7 +315,9 @@ TEST_CASE("Direct attack never relocates to rescue its formation budget", "[stag
     // MP, even though moving to201 for Move1+Form1+Attack2 would succeed.
     checkPlan(requirePlan(f,102), 102,101,{},0,0,6,true,4,1,2,2,0);
     f.costs({{2,-1,7,5}});
-    REQUIRE(attackEligibilityFrom(f.state,0,201,5,102,f.types,f.weapons,f.map,f.tiles,f.terrain,f.trans).ok);
+    REQUIRE(attackEligibilityFrom(f.state, 0, 201, 5, 102, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans,
+                                  AttackEligibilityOptions{})
+                .ok);
     requireRefusal(f,102);
 }
 

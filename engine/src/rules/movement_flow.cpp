@@ -5,8 +5,6 @@
 #include <unordered_set>
 #include <utility>
 
-#include "rules/movement_internal.h"
-
 namespace cwg2 {
 
 MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
@@ -62,13 +60,14 @@ namespace {
 struct FloodFillResult {
     std::unordered_map<int, int> reached;
     std::unordered_set<int> transitOnly;
+    std::unordered_map<int, int> remainingMp;  // the MP left on each reached hex's cheapest label
 };
 
 FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
                                    const SpreadTable& unitTypes, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo,
                                    const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                   std::unordered_map<int, int>* prev) {
+                                   std::unordered_map<int, int>* prev, bool strictStacking = false) {
     FloodFillResult result;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return result;
     const BattleUnit& unit = state.units[size_t(unitIdx)];
@@ -84,7 +83,8 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
         !hexAt(map, unit.hexId) || unit.mp < 0) return result;
 
     result.reached[unit.hexId] = 0;
-    std::unordered_map<int, int> remainingMp{{unit.hexId, unit.mp}};
+    std::unordered_map<int, int>& remainingMp = result.remainingMp;
+    remainingMp[unit.hexId] = unit.mp;
 
     using QItem = std::pair<int, int>;  // (cost, hexId), min-heap via greater<>
     std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> pq;
@@ -98,10 +98,14 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
 
         const int mp = remainingMp.at(hexId);
         if (mp == 0) continue;
-        const auto [col, row] = detail::hexColRow(hexId);
+        const auto [col, row] = hexColRow(hexId);
         for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
-            const int neighborHex = ncol * 100 + nrow;
+            const int neighborHex = hexIdOf(ncol, nrow);
+            if (strictStacking) {  // 0045e900 with DAT_004f40f8 = 1: any friendly occupant blocks
+                const std::vector<int>& occ = state.unitsAt(neighborHex);
+                if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side) continue;
+            }
             const auto ev = evaluateMoveStep(state, unitIdx, unitTypes, map, tileInfo, terrFx,
                                               transFx, {hexId, neighborHex, unit.hexId, mp});
             if (ev.admission == MoveAdmission::blocked) continue;
@@ -133,6 +137,15 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
     // transit/endpoint split and its shading-divergence disclosure).
     for (const int hexId : result.transitOnly) result.reached.erase(hexId);
     return result.reached;
+}
+
+std::unordered_map<int, int> strictStackingMoveRange(const BattleState& state, int unitIdx,
+                                                     const SpreadTable& unitTypes, const ScenarioMap& map,
+                                                     const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                                     const TransFxTable& transFx) {
+    return floodFillMoveRange(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr,
+                              /*strictStacking=*/true)
+        .remainingMp;
 }
 
 std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,

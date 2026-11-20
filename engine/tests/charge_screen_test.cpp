@@ -20,6 +20,7 @@
 #include "battle/battle_model.h"
 #include "battle/hex_geometry.h"
 #include "battle_screen_test_util.h"
+#include "combat_test_util.h"  // rules_test::passDifficultyGate
 #include "gamedata/game_set.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
@@ -479,17 +480,21 @@ TEST_CASE("a refused Charge plan clears the armed flag") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     RecordingScreenManager rec;
     h.ctx.screens = &rec;
-    // stat7=0 -> readiness 0, well under threshold(1.4)-0.3=1.1 -> kLosingHeart.
+    // stat7=60 -> readiness 60*4*0.2*0.02 = 0.96, under threshold(1.4)-0.3=1.1 -> kLosingHeart
+    // (00491260 rung 6, code 7); 60 > 24 clears rung 4 (004651c0) first.
     BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/99, /*attackerSupply=*/8,
-                                             /*moralePool=*/1000, /*attackerStat7=*/0));
+                                             /*moralePool=*/1000, /*attackerStat7=*/60));
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
     REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
+    const std::string hintBefore = s.hud().messageText();
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));  // attack the adjacent Union unit
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
-    REQUIRE(rec.noticeShown);
-    CHECK(rec.noticeText == kChargeLosingHeartText);
+    CHECK_FALSE(rec.noticeShown);
+    CHECK(s.turnModalOpen());                                // code 7: the 00490330 message arm (string 39)
+    CHECK(s.arrivalModalMessage() == kChargeLosingHeartText);
+    CHECK(s.hud().messageText() == hintBefore);              // modal only, strip untouched
 }
 
 TEST_CASE("any attack by the unit clears the armed flag, even an ordinary (non-charge) one") {
@@ -513,7 +518,7 @@ TEST_CASE("any attack by the unit clears the armed flag, even an ordinary (non-c
 // Attack while armed: refusal / free charge / confirm modal / Yes / No
 // ---------------------------------------------------------------------------
 
-TEST_CASE("[RE 00464a70] refusal kInsufficientMorale: notice text is string 36 verbatim (no %d's), flag "
+TEST_CASE("[RE 00464a70] refusal kInsufficientMorale: modal text is string 36 verbatim (no %d's), flag "
           "cleared, state untouched") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     RecordingScreenManager rec;
@@ -527,28 +532,34 @@ TEST_CASE("[RE 00464a70] refusal kInsufficientMorale: notice text is string 36 v
     const BattleState before = s.model().state;
     clickConfedPanel(s, h.ctx);
 
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
     CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
-    REQUIRE(rec.noticeShown);
-    CHECK(rec.noticeText == kChargeInsufficientMoraleText);
+    CHECK_FALSE(rec.noticeShown);
+    CHECK(s.turnModalOpen());  // code 5: 00464a70's own modal (string 36), then No_sir
+    CHECK(s.arrivalModalMessage() == kChargeInsufficientMoraleText);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);
     CHECK(s.model().state == before);
 }
 
-TEST_CASE("[RE 00464a70] refusal kNotEnoughSupply overrides even the FREE-charge path") {
+TEST_CASE("a free Charge at supply 1 is refused by ladder rung 8 (code 6)") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     RecordingScreenManager rec;
     h.ctx.screens = &rec;
-    // stat9=90 -> an(0)=90*0.016=1.44>1.4 -- free-charge eligible on the
-    // affordability ladder alone, but supply=1 overrides it.
+    // stat9=90 -> an(0)=90*0.016=1.44>1.4 -- a free Charge on 00464a70 alone, but
+    // 00491260 rung 8 (supply - 1 - 1 < 0) refuses it with code 6 (string 44).
     BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/1));
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
 
+    const std::string hintBefore = s.hud().messageText();
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
     CHECK_FALSE(s.model().state.units[0].fired);  // no attack applied
-    REQUIRE(rec.noticeShown);
-    CHECK(rec.noticeText == kChargeNotEnoughSupplyText);
+    CHECK_FALSE(rec.noticeShown);
+    CHECK(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kChargeNotEnoughSupplyText);
+    CHECK(s.hud().messageText() == hintBefore);   // modal only: string 44 is 610 px, wider than the strip
 }
 
 TEST_CASE("[RE 00464a70] a FREE charge (an>threshold at roll 0) resolves at once -- no modal, "
@@ -661,9 +672,13 @@ TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged and logs n
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
     REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
 
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
     CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
     CHECK(s.model().state == before);
+    // 00464a70 returns 5 on a declined confirm: 00490330's default arm (No_sir), no modal.
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);
+    CHECK_FALSE(s.turnModalOpen());
 
     const std::vector<std::string> lines = readLines(logPath);
     CHECK(linesWithPrefix(lines, "CHARGE|").empty());
@@ -673,19 +688,16 @@ TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged and logs n
 // Move-and-attack: fromHex threads the APPROACH hex, not the current hex
 // ---------------------------------------------------------------------------
 
-TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into planCharge's fromHexId, "
-          "not the charger's current hex") {
-    Harness h(kWeaponText, kUnitTypeTextWithCharge);
-    // The charger starts TWO hexes from the target (505 -> 507, straight
-    // down column 5) so it must move-and-attack through the intervening
-    // approach hex (506, adjacent to 507) to reach melee range at all. Built
-    // by hand (not makeChargeableAttackModel(), which only positions its own
-    // fixed 505/506 pair) so the target's hex is fixed at the ROSTER level,
-    // before buildBattleState -- BattleState::unitsByHex_ is a cache built
-    // once at construction (addUnit/moveUnit's own citation), so mutating an
-    // already-built BattleUnit::hexId directly (as an earlier draft of this
-    // test did) leaves the occupancy index stale and the click resolves as
-    // an empty-hex MOVE instead of an ATTACK.
+namespace {
+// The charger (9002, MP 15) at 505, two hexes from the Union target at 507; 506 is the
+// straight approach. `elev505` / `elev506` set those hexes' elevGrid (507 stays 0).
+// Built by hand (not makeChargeableAttackModel(), which only positions its own fixed
+// 505/506 pair) so the target's hex is fixed at the ROSTER level, before
+// buildBattleState: BattleState::unitsByHex_ is a cache built once at construction
+// (addUnit/moveUnit's own citation), so writing an already-built BattleUnit::hexId
+// directly would leave the occupancy index stale and the click would resolve as an
+// empty-hex MOVE instead of an ATTACK.
+BattleModel makeApproachChargeModel(int elev505, int elev506, int stat7) {
     ScenarioSet set = makeBareMap();
     OrgRecord confedOrg;
     confedOrg.id = 100;
@@ -748,14 +760,28 @@ TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into pla
         return set.map.hexes[size_t(HexGeometry::colOf(hexId)) * size_t(mapRows) + size_t(HexGeometry::rowOf(hexId))]
             .elevGrid;
     };
-    elevAt(505) = -8;
-    elevAt(506) = 0;
+    elevAt(505) = elev505;
+    elevAt(506) = elev506;
     elevAt(507) = 0;
 
     BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
-    m.state.units[0].stat7 = 100;
+    m.state.units[0].stat7 = stat7;
     m.state.units[0].stat9 = 90;
+    rules_test::passDifficultyGate(m.state.units[0]);
     m.state.moralePool[0] = 1000;
+    return m;
+}
+}  // namespace
+
+TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into planCharge's fromHexId, "
+          "not the charger's current hex") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    // The charger starts TWO hexes from the target (505 -> 507, straight
+    // down column 5) so it must move-and-attack through the intervening
+    // approach hex (506, adjacent to 507) to reach melee range at all.
+    // See makeApproachChargeModel's construction notes on the elevation trap: the correct
+    // fromHexId (506) has elev 0, the wrong one (505) elev 8 -> readiness 0.32 < 1.1.
+    BattleModel m = makeApproachChargeModel(/*elev505=*/-8, /*elev506=*/0, /*stat7=*/100);
     BattleScreen s(std::move(m));
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedPanel(s, h.ctx);
@@ -767,6 +793,25 @@ TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into pla
     CHECK(s.model().state.units[0].hexId == 506);  // the charger actually relocated to the approach hex
     CHECK(s.model().state.units[0].fired);         // and the charge went through -- proves fromHexId==506, not 505
     CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
+}
+
+TEST_CASE("An armed Charge executes the approach it was planned with, even where kNone would pick another",
+          "[stage15][melee-screen]") {
+    // 506 sits 2 below the target: readiness there is (70*4*0.2 - 2*2) * 0.02 = 1.04 < 1.1,
+    // so the armed plan (rung 6, code 7 at 506) takes 406 (cost 2, the lower id of 406/606),
+    // while an ordinary plan would take 506 (cost 1). executeAttackPlan re-plans with the
+    // same Charge intent; a kNone re-plan would differ and reject "this attack has changed".
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeApproachChargeModel(/*elev505=*/0, /*elev506=*/-2, /*stat7=*/70);
+    m.state.units[0].stat9 = 99;  // an(0) 1.584 > 1.4: a free Charge at a flat approach
+    BattleScreen s(std::move(m));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 7);
+    CHECK(r.ok);
+    CHECK(r.charged);
+    CHECK(s.model().state.units[0].hexId == 406);
 }
 
 // ---------------------------------------------------------------------------
@@ -961,10 +1006,12 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer reads moralePool[0] (the C
     s.aiSelectUnit(0);
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
-    CHECK(r.ok);
     // If the port wrongly read moralePool[side]==moralePool[1]==1000, this
     // would charge (1000>>2=250 > cost 60). Reading moralePool[0]==100
-    // (100>>2=25 < 60) says no -- an ordinary attack.
+    // (100>>2=25 < 60) says no: 00464a70 returns 5 and the attack is refused
+    // (00491260 rung 6 returns the code; silently, Q12).
+    CHECK_FALSE(r.ok);
+    CHECK(r.refusal == AttackRefusal::kChargeRefused);
     CHECK_FALSE(r.charged);
 }
 
@@ -1147,7 +1194,7 @@ AttackPlanResult chargeScreenPlan(const Harness& h, const BattleScreen& s, int a
     return planAttack(s.model().state, attacker, target,
         loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"), loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"),
         s.model().set.map, loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT"),
-        loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"));
+        loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"), AttackEligibilityOptions{});
 }
 void checkChargePurity(const BattleScreen& s, const BattleState& before, const SaveGame& saved,
                        const fs::path& logPath, bool undoBefore) {
@@ -1209,7 +1256,8 @@ TEST_CASE("Stale accepted price roll and payer are rejected", "[stage13][charge-
                 if (mutation == "price") { CHECK(terms.cost == 63); CHECK(terms.rollsUsed == 3); }
                 if (mutation == "roll") { CHECK(terms.cost == 40); CHECK(terms.rollsUsed == 2); }
                 if (mutation == "pool") { CHECK(terms.cost == 60); CHECK(terms.pool == 999); }
-                if (mutation == "supply") CHECK(terms.refusal == ChargeRefusal::kNotEnoughSupply);
+                // supply-minus-Charge is ladder rung 8
+                if (mutation == "supply") CHECK(terms.refusal == ChargeRefusal::kNone);
                 const auto before = state;
                 const auto saved = s.buildSaveGame();
                 const bool undo = s.undoEmpty();
@@ -1502,11 +1550,16 @@ TEST_CASE("Ordinary shading is not Charge consent", "[stage13][charge-integratio
             const auto before = s.model().state;
             const auto saved = s.buildSaveGame();
             const bool undo = s.undoEmpty();
+            const std::string hintBefore = s.hud().messageText();
             s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
             CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
             CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
-            REQUIRE(manager.noticeShown);
-            CHECK(manager.noticeText == (supplyRefusal ? kChargeNotEnoughSupplyText : kChargeInsufficientMoraleText));
+            // The 00490330 table: code 6 (string 44) or code 5 (00464a70's string 36), modal only.
+            CHECK_FALSE(manager.noticeShown);
+            CHECK(s.turnModalOpen());
+            CHECK(s.arrivalModalMessage() ==
+                  (supplyRefusal ? kChargeNotEnoughSupplyText : kChargeInsufficientMoraleText));
+            CHECK(s.hud().messageText() == hintBefore);
             checkChargePurity(s, before, saved, logPath, undo);
         }
     }
@@ -1529,7 +1582,9 @@ TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integ
                 terrain += row;
             }
             cwg2::test::writeTextFile(h.dir / "SPREAD/TERRFX.TXT", terrain);
-            auto m = makeChargeableAttackModel(10, 73, 8, pool);
+            // stat9 72: the leaderless attacker's +0x70 slot reads 1 (0044aed0 clamp), so the
+            // Charge ladder needs three rolls, (4 * (72 + 3) + 1) * 0.004 = 1.204 > 1.2.
+            auto m = makeChargeableAttackModel(10, 72, 8, pool);
             standFastChargeDefender(m);
             m.state.units[1].unitTypeIdx = 4;
             m.set.roster.units[1].unitTypeId = 9005;
@@ -1556,11 +1611,21 @@ TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integ
             CHECK(planned.plan->mpAfterFormation == 9);
             const auto before = s.model().state;
             const auto result = s.devIssueAttack(h.ctx, 5, 6);
+            if (pool != 1000) {
+                // pool 240: the 00477660 auto-answer says No (cost 60 is not < 240 >> 2);
+                // pool 10: 00464a70 refuses (pool short). Either way 00464a70 returns 5
+                // and 00491260 rung 6 refuses the attack, silently for the AI (Q12).
+                CHECK_FALSE(result.ok);
+                CHECK(result.refusal == AttackRefusal::kChargeRefused);
+                CHECK(s.model().state == before);
+                CHECK_FALSE(s.turnModalOpen());
+                continue;
+            }
             REQUIRE(result.ok);
             CHECK(result.charged == (pool == 1000));
             CHECK(result.chargeCost == (pool == 1000 ? 60 : 0));
             CHECK(s.model().state.units[0].men == 99);
-            // stat9=73 gives1.168<1.2 but>0.9 with insufficient relative
+            // stat9=72 gives 1.156<1.2 but>0.9 with insufficient relative
             // support, so the existing attacker predictor contributes Retreat
             // to pool accounting even though the unit stays at505.
             CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));

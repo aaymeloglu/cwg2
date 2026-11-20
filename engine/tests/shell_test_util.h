@@ -294,7 +294,7 @@ inline void humanNoopHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 8) 
 // screen-level fixtures repeated this exact tail (buildPlacement, then wrap
 // in a BattleModel, set playerSide, and -- since a synthetic UnitRecord
 // carries no raw UDT blob, so BattleState::supply defaults to 0, which
-// canAttackHex's own supply gate rejects outright -- optionally stamp every
+// the ladder's supply rung rejects outright -- optionally stamp every
 // unit's supply directly) roughly a dozen times, varying only in playerSide
 // (always 0 in practice, but left open) and whether/what supply value the
 // test needs. The org/roster construction itself stays at the call site:

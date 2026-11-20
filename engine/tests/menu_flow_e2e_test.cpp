@@ -52,6 +52,7 @@
 #include "shell/screens/main_menu_screen.h"
 #include "shell/screens/scenario_select_screen.h"
 #include "shell_test_util.h"
+#include "spread_fixture_text.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -277,6 +278,8 @@ struct InputGuardHarness {
         cwg2::test::writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "BRANCH.TXT", cwg2::test::kBranchText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "RANK.TXT", cwg2::test::kRankText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         cwg2::test::writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);

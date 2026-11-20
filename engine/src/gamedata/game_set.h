@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "gamedata/branch_rank.h"
 #include "gamedata/campaign.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/map.h"
@@ -77,14 +78,17 @@ struct Roster {
 
     int unitTypeIndex(const UnitRecord&) const;  // vs the loaded SPREAD/UNITTYPE.TXT rows
     int weaponIndex(const UnitRecord&) const;    // vs the loaded SPREAD/WEAPON.TXT rows
-    int leaderIndex(const UnitRecord&) const;    // vs this->leaders
+    int leaderIndex(const UnitRecord&) const;    // vs this->leaders, last row with the id
     int orgIndex(const UnitRecord&) const;       // vs this->orgs
-    // Stage 6 Task 10 Commit C: the SAME leaderId->index join as leaderIndex,
-    // but by raw id directly rather than through a UnitRecord's own leaderId
-    // field -- needed for OrgRecord::leaderPool (a raw id LIST, not a single
-    // unit's own reference) when buildBattleState resolves each unit's own
-    // replacement-candidate pool.
+    // The same leaderId->index join as leaderIndex, by raw id: the org commander,
+    // f18 and pool joins. A duplicated .LDR id resolves to its last row, as in
+    // 00408b70 (no break in any of its leader loops).
     int leaderIndexById(int leaderId) const;
+    // .ORG/.UDT org id -> index (the same join as orgIndex), for .UDT field 22.
+    int orgIndexById(int orgId) const;
+    // UNITTYPE.TXT "Branch" (+0x44) for a unit-type id; -1 when the id or the column
+    // does not resolve. The leader chain reads an org's branch through its .ORG f3.
+    int branchIdOfUnitType(int unitTypeId) const;
 
 private:
     friend Roster resolveRoster(std::vector<UnitRecord>, std::vector<LeaderRecord>,
@@ -93,6 +97,7 @@ private:
     std::unordered_map<int, int> weaponIdToIndex_;
     std::unordered_map<int, int> leaderIdToIndex_;
     std::unordered_map<int, int> orgIdToIndex_;
+    std::unordered_map<int, int> unitTypeIdToBranchId_;
 };
 
 // Build a Roster from already-parsed units/leaders/orgs and the two rule
@@ -148,6 +153,10 @@ struct ScenarioSet {
     Roster roster;
     Placement placement;
     MapLabels labels;  // .MLB (manifest.maplabel)
+    // SPREAD/BRANCH.TXT and SPREAD/RANK.TXT (004a0de0 loads both unconditionally).
+    // buildBattleState copies the rank bands the leader chain needs into each org.
+    BranchTable branches;
+    RankTable ranks;
     // Stage 9 T4: the .NSC path this set was loaded from (loadScenarioSet's
     // own `manifestPath` argument, stashed here) -- ScenarioManifest itself
     // only names its SIBLING files (scenario=.scf, maphex=.mhx, ...), never

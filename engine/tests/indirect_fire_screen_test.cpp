@@ -5,6 +5,7 @@
 
 #include "battle_screen_test_util.h"
 #include "rules/battle_state.h"
+#include "rules/presentation.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
@@ -69,7 +70,7 @@ BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHe
     set.placement = buildPlacement(set.roster.units);
     BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
     m.state.units[0].formation = 1;  // deployed: clears the unlimber gate
-    m.state.units[0].stat9 = 85;     // clears 00464e50's 1.1 floor for an empty aimed hex (P-10)
+    m.state.units[0].stat9 = 85;     // clears 00464e50's 1.1 floor
     return m;
 }
 
@@ -384,4 +385,121 @@ TEST_CASE("A shot scattered onto a FRIENDLY stack asks nothing and fires Just Ar
     INFO("friendly=" << friendlyLosses << " enemyJA=" << enemyJustArtilleryLosses);
     CHECK(friendlyLosses > 0);
     CHECK(friendlyLosses == enemyJustArtilleryLosses);  // same seeds, same x0.25 Range<2 split
+}
+
+TEST_CASE("Code 0xb plays No_sir once with no text, direct and indirect occupied", "[stage15][ladder-screen]") {
+    for (int weaponId : {505, 506}) {
+        INFO("weapon=" << weaponId);
+        Harness h(kWeaponTextIndirect);
+        BattleScreen s(makeArtilleryModel(weaponId, /*tree=*/false, /*unionHexes=*/{511}));  // distance 6 > Range 5
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+        const std::string hintBefore = s.hud().messageText();
+        const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+        const BattleState before = s.model().state;
+        const AttackResult r = s.devIssueAttack(h.ctx, 5, 11);
+        CHECK_FALSE(r.ok);
+        CHECK(r.refusal == AttackRefusal::kOutOfReach);
+        CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);
+        CHECK(s.hud().messageText() == hintBefore);
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(s.model().state == before);
+    }
+}
+
+TEST_CASE("Code 0xb during an AI half plays nothing (Q12)", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false, /*unionHexes=*/{511});
+    m.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.aiControlled(0));
+    REQUIRE(s.devSelectHex(505));
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 11);
+    CHECK(r.refusal == AttackRefusal::kOutOfReach);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
+}
+
+TEST_CASE("Code 10 is silent: a limbered gun's attack shows and plays nothing", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false);
+    m.state.units[0].formation = 0;  // limbered; kUnitTypeText 9003 has Form Change 1
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK(r.refusal == AttackRefusal::kLimbered);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK_FALSE(s.turnModalOpen());
+}
+
+TEST_CASE("Code 0xd shows string 187 as the modal only, without No_sir", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false);
+    m.state.turn = 3;  // Harness TURNTIME row 2 (20:00, column 2 == 1); makeBareMap's ftime is row 0
+    m.night = false;   // C7: the per-turn rule decides, not the start-of-battle art flag
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    // The shading builder (eligibilityOptionsForRules) carries night too: the
+    // in-range enemy at 509 is not shaded attackable at night.
+    REQUIRE(s.devAttackRangePtr());
+    CHECK(s.devAttackRangePtr()->count(509) == 0u);
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK(r.refusal == AttackRefusal::kNight);
+    CHECK(r.reason == kNightText);
+    CHECK(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kNightText);  // the last non-handover modal shown
+    // 00490330's message arms open a dialog only (004b55a0); the strip is untouched.
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
+}
+
+TEST_CASE("Night comes from TURNTIME, not BattleModel::night", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false);
+    m.night = true;  // start-of-battle art flag set, but turn 1 is TURNTIME row 0 (7:00, column 2 == 0)
+    REQUIRE(m.state.turn == 1);
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(s.devAttackRangePtr());
+    CHECK(s.devAttackRangePtr()->count(509) == 1u);  // shaded attackable: day by the schedule
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK(r.refusal != AttackRefusal::kNight);
+    CHECK(r.ok);
+}
+
+TEST_CASE("Code 2 shows string 41 as the modal only, without No_sir", "[stage15][ladder-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, /*tree=*/false);
+    m.state.units[0].stat9 = 10;  // AN 0.16; strength 22 vs the 509 infantry's 77
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    // The shading builder runs the same ladder: the in-range enemy is not attackable.
+    REQUIRE(s.devAttackRangePtr());
+    CHECK(s.devAttackRangePtr()->count(509) == 0u);
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK(r.refusal == AttackRefusal::kNotWorthy);
+    CHECK(r.reason == kNotWorthyText);
+    CHECK(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kNotWorthyText);
+    // 00490330's message arms open a dialog only (004b55a0); the strip is untouched.
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
 }

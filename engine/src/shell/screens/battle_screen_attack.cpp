@@ -1,14 +1,12 @@
 #include "shell/screens/battle_screen_input.h"
 
 #include "rules/ai_planner.h"  // aiShouldCharge -- Stage 11 Task 6's own AI charge decision
+#include "rules/presentation.h"  // attackRefusalFeedback -- presentRefusalCue
 #include "shell/combat_log.h"
 
 namespace cwg2 {
 
 namespace {
-const char* const kNoChanceHint = "Sir, there is no chance of attacking that enemy at this range.";
-// Stale consent (Charge, indirect fire) or a plan that changed before execution.
-const char* const kAttackChangedReason = "Sir, this attack has changed. Issue a new order.";
 
 // AI never opens the combat-choice modal: the pinned constant answers
 // [RE FUN_00477660 case 0x69->kBothUnits / 0x68->kJustCombat].
@@ -31,21 +29,44 @@ std::vector<std::pair<int, BattleUnit>> targetSnapshots(const BattleState& state
 }
 }  // namespace
 
+void BattleScreenInput::presentRefusalCue(AttackRefusal refusal) {
+    if (model_.aiControlled[size_t(model_.state.currentSide)]) return;  // Q12
+    // No arm writes the message bar: 00490330's message arms call 004b55a0 (a dialog,
+    // presentAttackResult's), and a port-only text can be wider than the 257 px strip.
+    switch (attackRefusalFeedback(refusal).kind) {
+        case RefusalPresentation::kPortGate:         // port gate: No_sir + the modal
+        case RefusalPresentation::kReasonThenNoSir:  // code 5: 00464a70's own modal (if any), then No_sir
+        case RefusalPresentation::kNoSir:            // default arm: 490341..49035a audio_PlaySfx(4,1)
+            playRow(kSoundFxNoSirRow);
+            return;
+        case RefusalPresentation::kMessage:  // the modal only, no sound
+        case RefusalPresentation::kSilent:   // code 10: 4903f3 bare ret
+            return;
+    }
+}
+
 AttackResult BattleScreenInput::rejectAttackPlan(const OrderResult& result) {
-    rejectHint(result.reason, kNoChanceHint, result.beepOnly);
+    presentRefusalCue(result.refusal);
     AttackResult rejected;
     rejected.reason = result.reason;
-    rejected.beepOnly = result.beepOnly;
+    rejected.refusal = result.refusal;
     return rejected;
+}
+
+AttackEligibilityOptions BattleScreenInput::eligibilityOptionsWithCharge(bool charge) const {
+    AttackEligibilityOptions opts = eligibilityOptionsForRules();
+    opts.charge = charge ? ChargeIntent::kArmed : ChargeIntent::kNone;
+    return opts;
 }
 
 AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
     if (!pendingChargeAttack_) return {};
     const PendingChargeAttack pending = std::move(*pendingChargeAttack_);
     pendingChargeAttack_.reset();
-    if (!yes) return {};
+    // 00464a70: a declined confirm returns 5 -> 00490330's default arm (No_sir).
+    if (!yes) return rejectAttackPlan(attackRefusal(AttackRefusal::kChargeRefused));
     const auto fresh = planAttack(model_.state, pending.unitIdx, pending.toHexId, unitTypes_, weapons_,
-                                 model_.set.map, tileInfo_, terrFx_, transFx_, lineOfFireForRules());
+                                 model_.set.map, tileInfo_, terrFx_, transFx_, eligibilityOptionsWithCharge(true));
     const auto stale = [&] { return rejectAttackPlan({false, kAttackChangedReason}); };
     if (!fresh.result.ok || !equivalentAttackPlan(pending.attackPlan, *fresh.plan)) return stale();
     const auto charge = planCharge(model_.state, pending.unitIdx, pending.toHexId, fresh.plan->fromHexId,
@@ -57,23 +78,24 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
         charge.refusal != pending.plan.refusal || charge.needsConfirm != pending.plan.needsConfirm ||
         charge.rollsUsed != pending.plan.rollsUsed || charge.cost != pending.plan.cost ||
         charge.pool != pending.plan.pool) return stale();
-    return executeAttackPlan(pending.attackPlan, pending.choice, true, charge.rollsUsed);
+    return proceedWithPlan(pending.attackPlan, pending.choice, true, charge.rollsUsed);
 }
 
 AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackOptions opts) {
-    // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
-    // boost (setPaths/setPrefs's own citation), threaded into resolveAttack's
-    // own per-attack org/health decrement package AND (transitively, via
-    // resolveAttack's internal prepareAttackFormation call, combat.cpp) the
-    // melee-reform formation-fatigue decrement -- was resolveAttack's own
-    // literal-0 defaults, combat.h's own resolveAttack citation's disclosed
-    // pre-existing gap, now paid off.
+    // The real Prefs::difficulty + turn-schedule day-phase boost (setPaths/
+    // setPrefs's own citation), threaded into resolveAttack's own per-attack
+    // org/health decrement package AND (transitively, via resolveAttack's
+    // internal prepareAttackFormation call, combat.cpp) the melee-reform
+    // formation-fatigue decrement.
     // Callers set the order's own decisions (choice, the ALREADY-DECIDED
     // Charge outcome -- issueAttackOrderWithChoice's own citation -- and an
     // indirect order's rolled shot); this method fills the shell-owned rest.
-    opts.difficulty = difficultyForRules();
     opts.timeOfDayBonus = dayPhaseBonusForRules();
-    opts.lineOfFire = lineOfFireForRules();  // P-5: AI attacks share this seam
+    // The ladder inputs (Line of Fire, night, difficulty -- also the decrement package's;
+    // P-5: AI attacks share this seam).
+    // Cannot differ from the ladder's: every entry re-runs the ladder with the builder in the
+    // same call, and the resumed modals block end-turn and update() while they are open.
+    opts.eligibility = eligibilityOptionsForRules();
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
                                               transFx_, tileInfo_, model_.set.map, rng_, &undo_, opts);
     if (result.ok) {
@@ -122,15 +144,12 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
             }
         }
     } else {
-        // The out-of-range rejection hint (gameplay.md §2's verbatim string, or
-        // resolveAttack's own reason when it has one). Complete feasibility
-        // has already run before any approach movement.
-        // rejectHint itself is a no-op for an AI-controlled acting side (Wave 8
-        // Task R fix, its own citation) -- an AI-issued rejection must be a
-        // complete no-op presentation-wise, matching presentAttackResult's own
-        // sibling gate on the modal (battle_screen.cpp) -- both halves of
-        // "modal + hint + beep" the owner's playtest bug report covers.
-        rejectHint(result.reason, kNoChanceHint, result.beepOnly);
+        // The rejection's sound by refusal code (the 00490330 table). Complete
+        // feasibility has already run before any approach movement.
+        // presentRefusalCue is a no-op for an AI-controlled acting side (00483e50
+        // auto-answers during an AI half), matching presentAttackResult's gate on the
+        // modal (battle_screen.cpp).
+        presentRefusalCue(result.refusal);
     }
     return result;
 }
@@ -138,7 +157,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
 bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) const {
     // Complete ordinary feasibility, including charged movement and reform.
     return planAttack(model_.state, attackerIdx, targetHexId, unitTypes_, weapons_, model_.set.map,
-                      tileInfo_, terrFx_, transFx_, lineOfFireForRules()).result.ok;
+                      tileInfo_, terrFx_, transFx_, eligibilityOptionsForRules()).result.ok;
 }
 
 std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(int unitIdx, int toHexId) {
@@ -207,7 +226,8 @@ AttackResult BattleScreenInput::issueIndirectFireOrder(int unitIdx, int toHexId)
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     clearChargeArmed(sel.side);  // "any attack by the unit clears" (issueAttackOrderWithChoice)
     const OrderResult legal = indirectTargetEligibility(model_.state, unitIdx, toHexId, unitTypes_, weapons_,
-                                                        model_.set.map, tileInfo_, terrFx_, transFx_);
+                                                        model_.set.map, tileInfo_, terrFx_, transFx_,
+                                                        eligibilityOptionsForRules());
     if (!legal.ok) return rejectAttackPlan(legal);
     // 00490430:75-91: an empty aimed hex asks first (string 407); the AI's
     // 00477660 case 0x77 answers Yes with no draw.
@@ -261,130 +281,81 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
 }
 
 AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice) {
-    const auto planned = planAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, model_.set.map,
-                                    tileInfo_, terrFx_, transFx_, lineOfFireForRules());
-    if (unitIdx < 0 || size_t(unitIdx) >= model_.state.units.size()) return rejectAttackPlan(planned.result);
+    if (unitIdx < 0 || size_t(unitIdx) >= model_.state.units.size()) return rejectAttackPlan({false, ""});
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     const int side = sel.side;
     if (side != model_.state.currentSide) return {};
     const int range = weaponIntCol(sel, weapons_, "Range", 0);
 
-    // Stage 11 Task 5 (orders.md "1b. Charge"): the Charge decision -- read
-    // BEFORE clearing, since clearing must still happen even when the flag
-    // was already false or Range>1 rules Charge out entirely ("any attack by
-    // the unit clears" -- a stale arm must never survive an unrelated
-    // attack). `range<=1` mirrors combat.h's own AttackOptions::charge gate
-    // (a Range>1/short-no-return attacker "zeroes the option at wrapper
-    // entry" -- there is no point even asking planCharge for a dispatch that
-    // will ignore the option regardless).
+    // orders.md "1b. Charge": read the arm BEFORE clearing -- "any attack by the unit
+    // clears", even an unrelated or Range>1 one.
     const bool wasArmed = chargeArmed(side);
     clearChargeArmed(side);
-    if (!planned.result.ok) return rejectAttackPlan(planned.result);
-    const AttackPlan& attackPlan = *planned.plan;
-
-    // Stage 11 Task 6 (orders.md "AI verdict"): the AI seat's OWN charge
-    // decision -- `ai_DrlShouldCharge`/`FUN_004373d0`, the executor-side
-    // analog of the human's `armCharge()` panel gesture (which can never be
-    // true for an AI-controlled side to begin with -- `wasArmed`'s own
-    // citation above). Melee-only (`range<=1`, same gate `wasArmed` is
-    // already checked against just below -- Charge is melee-only by
-    // construction, `0048e740`/`0048dee0`'s own unconditional
-    // `g_HthcfMode=0` at entry, orders.md's own Flow step 7 citation).
-    // `!wasArmed` is defensive symmetry, not load-bearing (the two are
-    // mutually exclusive by construction: `chargeArmed_` is only ever set
-    // via a human panel click, gated `!aiControlled` at BattleScreen's own
-    // dispatch).
+    // orders.md "AI verdict": ai_DrlShouldCharge (004373d0) sets DAT_004f4924 before
+    // 00416c10 -- the AI's analog of the arm gesture. Melee only (0048e740/0048dee0
+    // clear the Charge mode at entry for Range > 1).
     const bool aiWantsCharge = !wasArmed && model_.aiControlled[size_t(side)] && range <= 1 &&
         aiShouldCharge(model_.state, unitIdx, toHexId, unitTypes_, weapons_);
+    const bool charge = (wasArmed || aiWantsCharge) && range <= 1;
 
-    if ((wasArmed || aiWantsCharge) && range <= 1) {
-        const ChargePlan plan = planCharge(model_.state, unitIdx, toHexId, attackPlan.fromHexId, unitTypes_,
-                                           weapons_, terrFx_, transFx_, tileInfo_, model_.set.map);
+    // The armed Charge is a ladder input: rung 6 (00464a70, codes 7/5) and rung 8 (code 6)
+    // sit at their 00491260 positions, so a Charge refusal refuses the attack -- for the
+    // AI too, silently (Q1 rung 6 returns the code; Q12).
+    const auto planned = planAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, model_.set.map,
+                                    tileInfo_, terrFx_, transFx_, eligibilityOptionsWithCharge(charge));
+    if (!planned.result.ok) return rejectAttackPlan(planned.result);
+    const AttackPlan& attackPlan = *planned.plan;
+    if (!charge) return proceedWithPlan(attackPlan, choice, /*charge=*/false, /*chargeRolls=*/0);
 
-        if (aiWantsCharge) {
-            // Stage 11 Task 6: the AI never opens a modal or shows a notice
-            // (same gating pattern ai_turn_driver.cpp/resolveOrDeferStackChoice
-            // already use elsewhere) -- `planCharge` still runs the SAME gate
-            // `00464a70` runs for a human attempt (this port has no separate
-            // `param_4=0` "AI early-checks-only" shape; the pin's own "AI
-            // verdict" section only disclosed `ai_DrlShouldCharge`'s OWN
-            // predicate as AI-specific, not a second copy of the affordability
-            // gate). A refusal here just falls through to an ordinary
-            // (non-charge) attack -- `combat_DrlCanWeAttack`'s own
-            // `00491260:74-76` "a nonzero gate return clears the flag" reading
-            // -- rather than ever being presented.
-            if (plan.refusal != ChargeRefusal::kNone) {
-                return executeAttackPlan(attackPlan, choice, /*charge=*/false, /*chargeRolls=*/0);
-            }
-            if (!plan.needsConfirm) {
-                // Free charge -- same "issue at once" reading the human path
-                // uses just below.
-                return executeAttackPlan(attackPlan, choice, /*charge=*/true, /*chargeRolls=*/0);
-            }
-            // Auto-answer (orders.md's own "Auto-answer verdict" pin,
-            // `FUN_00477660` case `0x70`): `plan.cost < moralePool[0] >> 2` --
-            // the CONFEDERATE slot, hardcoded, read even for a Union
-            // attacker (the original's own genuine quirk -- `DAT_004fd4cc`'s
-            // own staleness is NOT replicated here, per the pin's own
-            // explicit instruction: this port reads the CURRENT charge's own
-            // just-computed cost, not a stale cross-order global this port
-            // has no equivalent of).
-            const bool autoYes = plan.cost < (model_.state.moralePool[0] >> 2);
-            if (autoYes) {
-                return executeAttackPlan(attackPlan, choice, /*charge=*/true, plan.rollsUsed);
-            }
-            return executeAttackPlan(attackPlan, choice, /*charge=*/false, /*chargeRolls=*/0);
-        }
-
-        // Refusals present as a NOTICE (BattleScreen's own click dispatch
-        // checks consumeChargeRefusalNotice() before presentAttackResult),
-        // NOT the ordinary out-of-range attack rejection's modal --
-        // mirroring handleManualRallyClick's own refusal presentation, this
-        // struct's own citation on why the text can't travel inside an
-        // AttackResult a caller would otherwise hand straight to
-        // presentAttackResult.
-        switch (plan.refusal) {
-            case ChargeRefusal::kLosingHeart:
-                chargeRefusalNotice_ = kChargeLosingHeartText;
-                return {};
-            case ChargeRefusal::kInsufficientMorale:
-                // string 36 carries no %d's (orders.h's own citation) --
-                // cost/pool are populated on `plan` for a future caller that
-                // wants them, but the text itself is verbatim, not formatted.
-                chargeRefusalNotice_ = kChargeInsufficientMoraleText;
-                return {};
-            case ChargeRefusal::kNotEnoughSupply:
-                chargeRefusalNotice_ = kChargeNotEnoughSupplyText;
-                return {};
-            case ChargeRefusal::kNone:
-                break;
-        }
-        if (!plan.needsConfirm) {
-            // Free charge (an > threshold at roll 0): issue AT ONCE, no modal
-            // -- combat_DrlCheckAttackMoraleAffordable's own "an>threshold"
-            // return still leaves the affordability flag SET, but this
-            // port's own resolveAttack reads needsConfirm==false as exactly
-            // that: proceed as a charge, no pool debit request (rollsUsed=0).
-            return executeAttackPlan(attackPlan, choice, /*charge=*/true, /*chargeRolls=*/0);
-        }
-        // Needs a human confirm -- unreachable for an AI attacker (the
-        // `aiWantsCharge` branch above already returned before this point):
-        // `wasArmed` can never be true for an AI-controlled side to begin
-        // with (armCharge() only ever sets chargeArmed_ via BattleScreen's
-        // own human panel-click dispatch, gated !aiTurn there), so reaching
-        // HERE means a human attacker armed the charge.
-        pendingChargeAttack_ = PendingChargeAttack{unitIdx, toHexId, choice, plan, attackPlan, sel,
-            targetSnapshots(model_.state, toHexId), model_.state.units[0], model_.state.currentSide};
-        return {};  // synthetic placeholder -- caller checks pendingChargeAttack() first
+    // 00464a70 returned 0 inside the ladder: free (no confirm) or paid (confirm 0x70).
+    const ChargePlan plan = planCharge(model_.state, unitIdx, toHexId, attackPlan.fromHexId, unitTypes_, weapons_,
+                                       terrFx_, transFx_, tileInfo_, model_.set.map);
+    if (!plan.needsConfirm) return proceedWithPlan(attackPlan, choice, /*charge=*/true, /*chargeRolls=*/0);
+    if (aiWantsCharge) {
+        // 00477660 case 0x70 (orders.md "Auto-answer verdict"): cost < moralePool[0] >> 2 --
+        // the Confederate slot for either side, with the charge's own cost (not the stale
+        // DAT_004fd4cc). A No makes 00464a70 return 5: the attack is refused, silently.
+        if (plan.cost < (model_.state.moralePool[0] >> 2))
+            return proceedWithPlan(attackPlan, choice, /*charge=*/true, plan.rollsUsed);
+        return rejectAttackPlan(attackRefusal(AttackRefusal::kChargeRefused));
     }
+    // A human armed it (the AI branch returned above): the 0x70 confirm, format 37.
+    pendingChargeAttack_ = PendingChargeAttack{unitIdx, toHexId, choice, plan, attackPlan, sel,
+        targetSnapshots(model_.state, toHexId), model_.state.units[0], model_.state.currentSide};
+    return {};  // synthetic placeholder -- caller checks pendingChargeAttack() first
+}
 
-    return executeAttackPlan(attackPlan, choice, /*charge=*/false, /*chargeRolls=*/0);
+AttackResult BattleScreenInput::proceedWithPlan(const AttackPlan& plan, StackTargetChoice choice, bool charge,
+                                                int chargeRolls) {
+    if (!plan.flankWarning) return executeAttackPlan(plan, choice, charge, chargeRolls);
+    if (model_.aiControlled[size_t(model_.state.currentSide)])
+        return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));  // 00477660 case 0x65 -> 7
+    pendingFlankConfirm_ = PendingFlankConfirm{plan, choice, charge, chargeRolls,
+        model_.state.units[size_t(plan.attackerIdx)], targetSnapshots(model_.state, plan.targetHexId),
+        model_.state.currentSide};
+    return {};  // synthetic placeholder -- caller checks pendingFlankConfirm() first
+}
+
+AttackResult BattleScreenInput::resolvePendingFlankConfirm(bool yes) {
+    if (!pendingFlankConfirm_) return {};
+    const PendingFlankConfirm pending = std::move(*pendingFlankConfirm_);
+    pendingFlankConfirm_.reset();
+    if (!yes) return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));  // 416d9f -> 00490330 default
+    // Port-only defensive path, the Charge/indirect precedent: nothing can intervene while
+    // the modal is open, but stale consent never executes.
+    if (model_.state.currentSide != pending.currentSideAtRequest ||
+        model_.state.units[size_t(pending.plan.attackerIdx)] != pending.attackerAtRequest ||
+        targetSnapshots(model_.state, pending.plan.targetHexId) != pending.targetsAtRequest)
+        return rejectAttackPlan({false, kAttackChangedReason});
+    return executeAttackPlan(pending.plan, pending.choice, pending.charge, pending.chargeRolls);
 }
 
 AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackTargetChoice choice,
                                                    bool charge, int chargeRolls) {
+    // Re-plans with the intent the plan was chosen with: rung 6 reads the attack-from hex,
+    // so kArmed and kNone can choose different approaches.
     const auto fresh = planAttack(model_.state, plan.attackerIdx, plan.targetHexId, unitTypes_, weapons_,
-                                 model_.set.map, tileInfo_, terrFx_, transFx_, lineOfFireForRules());
+                                 model_.set.map, tileInfo_, terrFx_, transFx_, eligibilityOptionsWithCharge(charge));
     if (!fresh.result.ok) return rejectAttackPlan(fresh.result);
     if (!equivalentAttackPlan(plan, *fresh.plan))
         return rejectAttackPlan({false, kAttackChangedReason});

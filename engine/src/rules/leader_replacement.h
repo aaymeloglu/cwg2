@@ -1,0 +1,48 @@
+#pragma once
+
+#include <span>
+
+#include "gamedata/spread.h"
+#include "rules/battle_state.h"
+#include "rules/rng.h"
+
+namespace cwg2 {
+
+// Leader casualty and replacement: the 00462b80 / 00462cf0 / 00462e60 family
+// (re/notes/combat.md, "Live leader casualty and replacement chain"). This header
+// never includes combat.h.
+
+// 00462cf0's bands on live health: 0 and 1..40 replace, 41..60 replaces on the Yes
+// answer (the port takes the AI's Yes), above 60 nothing.
+enum class LeaderHealthBand { kNoEffect, kMortallyWounded, kForcedReplacement };
+LeaderHealthBand leaderHealthBand(int health);
+
+// 00462e60 for the org of `unitIdx` (BattleUnit::orgIdx, roster +0x08): tiers
+// 004636b0, 004634e0 (with its refill), 00463390, 004632a0, 004631d0, then the mint
+// 00462f90, each applied by 00463600. The mint draws once from `rng`. Returns false
+// only when the unit has no resolved org (hand-built fixtures); otherwise a leader
+// is always installed. Throws std::logic_error on a tier-2 refill cycle (a port guard).
+bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
+
+// 0041de30: the id the next leader minted for `side` gets. Its per-side counter starts
+// at 40000 (side 0, 004ed154) or 80000 (side 1, 004ed158), the loader raises it to the
+// side's largest leader id (4d99e7..4d9a2f) and every mint takes counter + 1, so it is
+// one above the larger of the base and the side's largest id in `leaders`. Another side
+// has no counter: kNoneId.
+int nextMintedLeaderId(std::span<const LeaderState> leaders, int side);
+
+// 00462b80: rolls the casualty chance of `unitIdx`'s leader, round(100 * (S * 3 + 1500)
+// / 6000 * severity [+ 0.05 on a rear attack] [* 0.5 for an HQ, class 4]) with S the
+// effective strength on current men (+0xbc), against rand()%100 (462c29); on a hit it
+// subtracts rand()%130 (462c49) from the leader's health, floored at 0, counts a kill or
+// a wound, and applies 00462cf0: a replacing band sets +0x90 (except at health 0) and
+// calls selectAndReplaceLeader. `rolled` reports the hit, `replaced` the replacement;
+// both stay false when the unit has no resolved leader.
+struct LeaderCasualtyOutcome {
+    bool rolled = false;
+    bool replaced = false;
+};
+LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
+                                         const SpreadTable& unitTypes, Rng& rng);
+
+}  // namespace cwg2

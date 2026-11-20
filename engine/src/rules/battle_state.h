@@ -10,6 +10,12 @@
 
 namespace cwg2 {
 
+// BattleUnit::outcomeCode (roster +0xac) values the port writes or tests. Tests assert
+// the raw roster values (2, 5), not these names, so a wrong constant fails.
+inline constexpr int kOutcomeActive = 0;
+inline constexpr int kOutcomeRouted = 2;
+inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
+
 // Mutable roster fields used by the live DRL combat engine. Offsets below
 // are in Cwg2UnitRosterRec (0xf8), verified by the BULL1 oracle capture:
 // re/notes/combat.md, "Dyntrace 2026-07-11". Authored names and IDs remain
@@ -46,31 +52,32 @@ struct BattleUnit {
     int weaponIdx = -1;
     int leaderIdx = -1;
     int unitTypeIdx = -1;
+    // roster +0x08: index into BattleState::orgs of this unit's .UDT f1 org (00408b70
+    // unit pass). 00462e60 replaces the leader of THIS org (462e67..462e86). -1 when
+    // the org does not resolve.
+    int orgIdx = -1;
     int arrivalTurn = 0;       // .UDT column 13; cleared when placed
-    std::vector<int> leaderPoolIdx; // .ORG column 19 -> roster leader indices
 
     // +0xa4..+0xa9: direction order from 004747e0; rear attacks read
     // the opposite slot. Retreat/rout clears the history (00498be0).
     std::array<bool, 6> attackedFromDir{};
 
-    // +0xac: 0 active, 2 routed. Writers, Stage 10 Task 9's own
-    // enumeration: rout resolution -> 2 (the four do_the_combat wrappers'
-    // identically-gated `==2` writes, GH #20's own site list -- ported as
-    // combat.cpp's resolveRetreatOrDestroy, plus the two melee-family
-    // attacker-side duplicate call sites further down that file);
-    // sweepRoutedUnitsForRally's automatic rally success -> 0 (orders.cpp,
-    // the FIRST writer of 0); the manual 'Y' Rally command
-    // (`orders::commitManualRally`, Stage 10 Task 11, orders.md §1a/§5d) is
-    // now the SECOND -- both are ports of the same original apply handler,
-    // `input_ApplyRallyCommand`/`0044c850`. state_ResetUnitsForNewTurn never clears this field (#20)
-    // -- a routed unit stays routed across turn boundaries until rallied.
+    // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved (above).
+    // Writers: a rout -> 2 (the do_the_combat wrappers' `==2` stores, Q6,
+    // retreat.cpp's collapse before the search); 00498990 step 3 -> 2 (498a70,
+    // retreat.cpp relocateBrokenAttacker); a trapped retreat -> 5 (00498be0
+    // 498e1f, retreat.cpp resolveRetreatOrDestroy); a rally -> 0, automatic
+    // (orders.cpp sweepRoutedUnitsForRally) or manual 'Y'
+    // (orders::commitManualRally), both ports of input_ApplyRallyCommand
+    // 0044c850. state_ResetUnitsForNewTurn never clears this field (#20): a
+    // routed unit stays routed across turn boundaries until rallied.
     // [RE 0045bd70:30] state_ValidateMoveOrder hard-blocks ANY move order
     // for a routed unit before doing any path work -- ported as
     // movement.cpp's floodFillMoveRange/executeMove gates (movement.h's own
     // kRoutedMoveRefusal citation); the port's prior "a completed move also
     // clears this" compensating deviation is gone now that the real block
     // is in place.
-    int outcomeCode = 0;
+    int outcomeCode = kOutcomeActive;
     // +0xd8: morale-history input. Three live writers, all ported
     // (combat.h's own `historyTerm` citation has the full trail): the melee
     // CR 0x18 site, the manual Rally 'Y'/'B' pair
@@ -85,7 +92,7 @@ struct BattleUnit {
 // outcomeCode above -- the one predicate every routed-unit call site (the
 // move-block, the AI planner filter, the render facing override) should
 // share rather than re-spelling the magic number.
-inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == 2; }
+inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == kOutcomeRouted; }
 
 // Shared "full MP" column reader (Stage 10 Task 11 quality fold; hoisted
 // here from rules/orders.h in the T11 quality-review fix round so a
@@ -102,19 +109,53 @@ inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == 2; }
 // contract.
 int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
 
+// The authored roster record a battle unit was built from, or nullptr when its
+// rosterIndex is out of range (bad mod data or a corrupt state degrades, never crashes).
+const UnitRecord* unitRecordOf(const BattleUnit& unit, const Roster& roster);
+
 // Original UNITTYPE ID via the authored roster, or -1 if unresolved.
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 
-// One entry per ScenarioSet::roster.leaders row (combat.md, leader casualty
-// and replacement sections). Initial health=100 is a port assumption.
+// One entry per leader, in .LDR order; a mint (00462f90) appends. Offsets are in
+// g_LeaderTable records (stride 0xa0).
+// buildBattleState copies every static .LDR column below; health and outOfAction
+// then change in play.
 struct LeaderState {
-    int health = 100;
-    bool assigned = false;
-    int side = 0;              // derived from commanding units/org pools
+    int id = kNoneId;          // +0x00, .LDR f0; a mint takes 0041de30's per-side counter
+    int health = 99;           // +0x78, live health = .LDR f10 (Q10); 99 matches the corpus and the mint
+    int side = 0;              // +0x54, .LDR f3
     int u6 = 0;                // .LDR influence cluster -> +0x68
     int u7 = 0;                // -> +0x6c: damage probability/rest cap
     int u8 = 0;                // -> +0x70: break-point input
+    int branchId = 0;          // +0x58, .LDR f4
+    int rankId = kNoneId;      // +0x60, .LDR f5; 99999 never wins a rank compare
+    int rankIdx = -1;          // +0x64, RANK.TXT row (00408b70 408eb2..408ec7); -1 unresolved
+    bool outOfAction = false;  // +0x90, .LDR f14; set by 00462cf0
     bool operator==(const LeaderState&) const = default;
+};
+
+// One entry per .ORG row, in file order (g_OrgTable, stride 0xe8). 00463600 writes
+// commanderIdx (463630) and 004637e0 clears pool slots; every other field is a
+// load-time fact buildBattleState copies once, so the leader chain needs no SPREAD
+// table at resolve time. Leader indices are into BattleState::leaders; -1 is the
+// original's 99999.
+struct OrgState {
+    int id = 0;                                           // +0x00, .ORG f0
+    int side = 0;                                         // +0x84, .ORG f12
+    int level = 0;                                        // +0xd4, .ORG f20: 0 corps .. 3 regiment
+    std::array<int, 3> ancestorIds{kNoneId, kNoneId, kNoneId};  // +0x90/+0x98/+0xa0, .ORG f15-17
+    int branchId = -1;                                    // UNITTYPE +0x44 of .ORG f3 (+0x58)
+    bool hasUnit = false;                                 // 0 <= +0xd0 < g_NumUnits (408c05/408c1b)
+    int u18LeaderIdx = -1;                                // +0xac, .ORG f18 resolved (408d68)
+    // This org's branch row at its own level, indexed by side: BRANCH +0xec / +0x16c
+    // [side*4 + level] as RANK indices (004a11e0). Tiers 3/4 read the casualty org's
+    // band at the candidate's side (both require equal levels); tier 5 its own side.
+    std::array<int, 2> bandMaxRankIdx{-1, -1};
+    std::array<int, 2> bandMinRankIdx{-1, -1};
+    int mintRankId = kNoneId;                             // BRANCH +0x14c[side*4 + level] (00462ff3)
+    int commanderIdx = -1;                                // +0x64/+0x68, mutable
+    std::array<int, 4> poolIdx{-1, -1, -1, -1};           // +0xb0/+0xc0, mutable
+    bool operator==(const OrgState&) const = default;
 };
 
 // Cumulative totals indexed by side. Live casualty/leader writers and
@@ -155,6 +196,14 @@ struct BattleState {
     std::array<int, 2> moralePool{};
     LossTotals losses;
     std::vector<LeaderState> leaders;
+    std::vector<OrgState> orgs;
+    // Units trapped and removed (outcome 5) by resolveAttack's defender loop
+    // (resolveMoraleOutcome) during the attack being resolved. The original deletes
+    // them only at the wrapper tail (0046c670 at 48b7da/48b7e4, 48f618/48f622),
+    // after every 00462a60 leader roll, so the leader
+    // chain still counts them until then. Transient: empty outside resolveAttack and
+    // never saved.
+    std::vector<int> removalsPendingThisAttack;
 
     static bool occupiesBoard(const BattleUnit& unit) {
         return unit.men > 0 && unit.arrivalTurn == 0 && unit.hexId >= 0 && unit.hexId < 10000;

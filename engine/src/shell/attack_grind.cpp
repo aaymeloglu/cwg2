@@ -20,9 +20,9 @@ namespace {
 std::string rosterIdLabel(const BattleModel& model, int stateIdx) {
     if (stateIdx < 0 || size_t(stateIdx) >= model.state.units.size()) return "?";
     const BattleUnit& u = model.state.units[size_t(stateIdx)];
-    if (u.rosterIndex < 0 || size_t(u.rosterIndex) >= model.set.roster.units.size()) return "?";
-    const UnitRecord& r = model.set.roster.units[size_t(u.rosterIndex)];
-    return std::to_string(r.id) + "(" + r.name + ")";
+    const UnitRecord* r = unitRecordOf(u, model.set.roster);
+    if (!r) return "?";
+    return std::to_string(r->id) + "(" + r->name + ")";
 }
 
 // A comma-joined "id(name)" list, up to `limit` on-board units -- the
@@ -46,8 +46,8 @@ std::string listRealIds(const BattleModel& model, int limit) {
 std::optional<int> findByRosterId(const BattleModel& model, int rosterId) {
     for (size_t i = 0; i < model.state.units.size(); ++i) {
         const BattleUnit& u = model.state.units[i];
-        if (u.rosterIndex < 0 || size_t(u.rosterIndex) >= model.set.roster.units.size()) continue;
-        if (model.set.roster.units[size_t(u.rosterIndex)].id == rosterId) return int(i);
+        const UnitRecord* r = unitRecordOf(u, model.set.roster);
+        if (r && r->id == rosterId) return int(i);
     }
     return std::nullopt;
 }
@@ -162,8 +162,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         atkUnit.supply = 99;
         atkUnit.mp = 99;
         atkUnit.fired = false;
-        // Bypass 3 (documented): side forced directly -- canAttackHex
-        // requires the attacker's side to be the CURRENT side, and this
+        // Bypass 3 (documented): side forced directly -- the ladder's port-only
+        // gates require the attacker's side to be the CURRENT side, and this
         // grind is one repeated attacker, not an alternating-halves battle.
         model.state.currentSide = atkUnit.side;
 
@@ -189,12 +189,21 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         // comparisons (attack_grind_test.cpp's acceptance test, playtest
         // notes) stay Beginner/day-calibrated; do not read a grind
         // trajectory as evidence for a non-Beginner or non-day battle.
+        AttackOptions grindOpts;  // fixed-condition tool: Beginner, day, Line of Fire off -- all explicit
+        grindOpts.eligibility.difficulty = 0;
+        grindOpts.eligibility.night = false;
+        grindOpts.eligibility.lineOfFire = false;
+        grindOpts.eligibility.charge = ChargeIntent::kNone;
         const AttackResult result = resolveAttack(model.state, *attackerIdx, defUnit.hexId, unitTypes, weapons,
-                                                  terrFx, transFx, tileInfo, model.set.map, rng, /*undo=*/nullptr);
+                                                  terrFx, transFx, tileInfo, model.set.map, rng, /*undo=*/nullptr,
+                                                  grindOpts);
         ++ran;
         if (!result.ok) {
-            out.lines.push_back("GRIND|i=" + std::to_string(i) + "|REJECTED: " + result.reason);
-            stopReason = "attack rejected: " + result.reason;
+            // The numeric AttackRefusal code follows the text: codes 10, 0xb, 0xc and -1 carry none.
+            out.lines.push_back("GRIND|i=" + std::to_string(i) + "|REJECTED: " + result.reason +
+                                " (code " + std::to_string(static_cast<int>(result.refusal)) + ")");
+            stopReason = "attack rejected: " + result.reason + " (code " +
+                         std::to_string(static_cast<int>(result.refusal)) + ")";
             break;
         }
 
@@ -239,27 +248,25 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
             std::string via;
             if (brokeKind == CombatOutcomeKind::kSurrenderDestroy) {
                 // Fix round (team-lead spec review): resolveAttack's own
-                // men<=0 short-circuit -- BOTH sides, defender loop
-                // combat.cpp:~1975-1978, attacker side combat.cpp:~2095-2096
-                // -- sets kSurrenderDestroy DIRECTLY off a dead unit WITHOUT
-                // ever calling resolveMoraleOutcome; routCheck/retreatCheck
+                // men<=0 short-circuit -- BOTH sides, the defender loop and
+                // the attacker side -- sets kSurrenderDestroy DIRECTLY off a dead unit WITHOUT
+                // running moraleCheck; routCheck/retreatCheck
                 // never ran. The prior version blamed a morale-check
                 // mechanism on EVERY non-kNone outcome including this one --
                 // a real BULL1 grind proved a 1-man defender wiped by plain
                 // casualties printed a false "via routCheck" claim, reasoned
                 // from a post-hoc attackNumber computed on an ALREADY-DEAD
-                // unit. Honest instead of guessed: it's ALSO possible (not
+                // unit. For the DEFENDER it is also possible (not
                 // distinguished here) for kSurrenderDestroy to arise from a
                 // REAL routCheck/retreatCheck outcome that then found no
-                // legal retreat hex (resolveRetreatOrDestroy's own "trapped"
-                // branch) -- AttackResult carries no field that would let
-                // this harness tell the two apart, a documented, bounded
-                // simplification, not a fabrication.
+                // legal retreat hex (resolveRetreatOrDestroy's "trapped"
+                // branch); the port never removes the attacker by morale (00498990
+                // cannot; the unported 00497760 could).
                 via = "destroyed by casualties -- no morale check ran";
             } else {
-                // kRout/kRetreat only ever come from resolveMoraleOutcome's
-                // own routCheck-then-retreatCheck pipeline (combat.cpp's own
-                // citation) -- a real morale check DID run here, so the
+                // kRout/kRetreat only ever come from moraleCheck's
+                // routCheck-then-retreatCheck pair (defender loop or attacker
+                // slot alike) -- a real morale check DID run here, so the
                 // routCheck-vs-retreatCheck attribution below is meaningful.
                 // routCheck ONLY ever returns kRout (never kRetreat, combat.h's
                 // own MoraleOutcome citation), and retreatCheck's own kRout/

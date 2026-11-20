@@ -776,15 +776,29 @@ roster/file order. `BattleScreen::findFirstPlayerUnit()` now implements
 this (`battle_screen.cpp`), with ONE pinned deviation from the literal
 disassembly: the outer echelon filter (Corps vs. Division, driven at the
 real address by `DAT_004ec18c`) is fixed to Corps level unconditionally
-rather than reading that global, because `DAT_004ec18c` turns out to be a
-SCENARIO-EDITOR-only UI setting (`ui_ScenEditDlgProc`'s "down to regiment
-level" checkbox, `FUN_00471310`) that no code on the real battle-load path
-ever writes — its raw static value (0) would algebraically select Division
+rather than reading that global. (The reason first given here — that
+`DAT_004ec18c` is a scenario-editor-only setting no battle-load code writes —
+is wrong: the scenario `level=` key writes it; see the Stage 15 correction
+below. The Corps-level choice stays a recorded deviation pending #42 /
+Stage 16.) Its raw static value (0) would algebraically select Division
 level, which a direct BULL1.ORG/BULL1.UDT check rules out for the pinned
 oracle outcome (unit 1003 "Potomac Army" fails the Division-level ancestry
 test and only matches at Corps level). See `findFirstPlayerUnit()`'s own
 citation for the full argument. Original Step 1 writeup kept below for the
 evidence chain.
+
+**CORRECTION (Stage 15 T1, 2026-11-18): the "no battle-load writer" claim
+above is wrong.** `DAT_004ec18c` is the scenario's `.SCF`/`.SAF` `level=`
+key. `loader_ReadScfMetadata` (`00471f80`) compares the key with `"level="`
+(`0x4ed974`, raw `47213d..47214b`) and stores `atoi(value)` at struct
+`+0x834` (`472163 mov [ebp+0x834], eax`). `loader_ReadNscScenario` passes
+the struct base `0x4eb958` (`40517c push 0x4eb958; 405181 call 0x471f80`),
+and `0x4eb958 + 0x834 = 0x4ec18c`. The `.SAF` reload path writes it too
+(`save_ReadSafState` `0040a990`). Corpus: 147 files `level=2`, 68 `level=3`;
+BULL1 is 2. Evidence: `re/export/stage15-evidence/hist-gate-findings.txt` §A3,
+`hist-raw-level-writer.txt`, `hist-xref-4ec18c-by-function.txt`. What the
+`findFirstPlayerUnit` echelon filter should do with the real value (BULL1 = 2)
+is Stage 16 work (#42); the deviation above is unchanged until then.
 
 **SELECTION LOGIC — confirmed bug, fix deferred [Step 1 original writeup].**
 The oracle's initial

@@ -10,9 +10,12 @@
 
 namespace cwg2 {
 
-// Port-native INI format; not an original .SAV/.SAF importer. Additive keys
-// may retain this version; incompatible layouts require an explicit migration.
-inline constexpr int kSaveFormatVersion = 1;
+// Port-native INI format; not an original .SAV/.SAF importer. Additive keys and
+// sections keep the version. Version 2 drops the per-unit leader pool and the
+// leader assigned flag; a version-1 file still loads and restoreBattle completes
+// it (docs/formats/sav.md).
+inline constexpr int kSaveFormatVersion = 2;
+inline constexpr int kFirstSaveFormatVersion = 1;
 
 struct SaveGame {
     int version = kSaveFormatVersion;

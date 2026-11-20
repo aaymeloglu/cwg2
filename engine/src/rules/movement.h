@@ -19,26 +19,32 @@ namespace cwg2 {
 // and did nothing; `reason` is a message-strip/rejection-modal string (may
 // be empty -- some rejections have no captured verbatim text yet, matching
 // battle_screen.cpp's own "" fallback convention for uncaptured hints).
-//
-// `beepOnly` (Wave 5 Task U): most rejections get BOTH the hint-strip beep
-// (battle_screen_input.cpp's own rejectHint, fired unconditionally for every
-// `!ok`, unaffected by this flag) AND a modal (battle_screen.cpp's
-// presentAttackResult, which queues `reason` as a NoticeBox for every
-// `!ok`) -- but the original's own `FUN_00490330` rejection-code dispatcher
-// does NOT show a modal for every code: its numbered cases (1-4/6-9/0xd)
-// each call the modal helper `FUN_004b55a0`; the unlimber-gate code this
-// flag exists for (`0xa`/10) has its OWN case that just `break`s out of the
-// switch with NEITHER a modal NOR an `audio_PlaySfx` call (`00490330.c:39-
-// 40`, raw-disasm-verified this pass) -- narrower than code 5's `default`
-// branch (uncased codes, confirmed beep-only via `audio_PlaySfx(4,1)`).
-// `beepOnly=true` marks a rejection whose original shows no modal, letting
-// the presentation layer suppress its own; the existing unconditional
-// hint+beep already covers the "beep" half either way, so this flag doesn't
-// need to distinguish "silent" from "beep-only" -- both agree on "no modal".
+
+// The original attack refusal code -- the key 00490330 switches on (jump table
+// 4903f4). A rejected attack carries it so ONE table
+// (rules/presentation.h attackRefusalFeedback) decides the feedback. kNone: no
+// original code -- a port-only gate (invalid index, wrong side, already fired,
+// target occupancy) or a non-attack order. Codes 4, 8 and 9 have no live
+// producer and no enumerator; 11 and 12 none either.
+enum class AttackRefusal : int {
+    kNone = 0,
+    kNoPath = 1,             // string 40: melee no path / 00491760; ranged Attack MP
+    kNotWorthy = 2,          // string 41: 00464e50; melee also 004651c0
+    kNoSupply = 3,           // string 42: supply <= 0
+    kChargeRefused = 5,      // 00464a70's own modal (pool short / confirm declined), then No_sir
+    kChargeNoSupply = 6,     // string 44: supply - Charge - 1 < 0
+    kChargeLosingHeart = 7,  // string 39
+    kLimbered = 10,          // silent (bare ret at 4903f3)
+    kOutOfReach = 0xb,       // No_sir only
+    kLineOfFire = 0xc,       // No_sir only
+    kNight = 0xd,            // string 187
+    kNoSafeFallback = -1,    // melee flank probe; WARNING 0x65 not answered Yes, then No_sir
+};
+
 struct OrderResult {
     bool ok = false;
     std::string reason;
-    bool beepOnly = false;
+    AttackRefusal refusal = AttackRefusal::kNone;
 };
 
 // state_MoveStepLegalCost's own "infinite/blocked" sentinel (0045e900,
@@ -59,6 +65,11 @@ bool isZocHex(const BattleState&, int side, int hexId,
 int mpAfterDebit(int mp, int cost);
 // Shared axial distance; unchanged arithmetic hoisted from combat.cpp.
 int hexDistance(int fromHexId, int toHexId);
+
+// The hex id encoding every reader shares, col*100 + row (00475510 composes,
+// 00475530 splits with idiv: truncating, so -1 splits to (0, -1)).
+inline std::pair<int, int> hexColRow(int hexId) { return {hexId / 100, hexId % 100}; }
+inline int hexIdOf(int col, int row) { return col * 100 + row; }
 
 enum class MoveAdmission { blocked, transitOnly, open };
 struct MoveStepContext {
@@ -201,7 +212,7 @@ bool terrainAllRowsNonZero(const TerrainEffectSum& sum);
 // resolve `&TerrFxRow::attack`), and safe for combat.cpp's own Attack
 // reader to override with the attacker's REAL weapon Range (0 = melee, this
 // codebase's own established reading -- combat.cpp's `Melee weapons read
-// Range==0` citation, e.g. combat.cpp:2320).
+// Range==0` citation).
 struct TerrainModContext {
     int weaponRange = -1;
 };
@@ -269,7 +280,7 @@ constexpr bool isNavalClass(int unitClass) { return unitClass == 0xb || unitClas
 // col 1) must lie in [1,19]; Move is never read. Then the routine's naval and
 // coast-code guards on MapHex::u12 (MHX field 12, hex +0x6c+0xc) and the .TMD
 // land override, in original order (re/notes/orders.md Stage 14 pin, P-1).
-// Unresolved terrain refuses. Occupancy/stacking stay findRetreatHex's job.
+// Unresolved terrain refuses. Occupancy/stacking are admitsOnOriginalMap's job.
 bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                    int hexId);
@@ -406,6 +417,16 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
                                         const SpreadTable& unitTypes, const ScenarioMap& map,
                                         const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                         const TransFxTable& transFx);
+
+// Returns remaining MP per hex for legalMoves' flood in the strict-stacking mode of
+// 0045e900 (DAT_004f40f8 = 1, orders.md "Stage 7 Task 1 full re-read"): a hex holding
+// ANY unit of the mover's side is blocked as transit and endpoint. 00491260 rung 2
+// (4912da..491379, combat.md Q1) probes this first, with the budget 0045e520 takes for
+// param_3 = -1: the unit's live MP (+0xa0). The origin's entry is the unit's MP.
+std::unordered_map<int, int> strictStackingMoveRange(const BattleState& state, int unitIdx,
+                                                     const SpreadTable& unitTypes, const ScenarioMap& map,
+                                                     const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                                     const TransFxTable& transFx);
 
 // The six neighbors of (col,row) in this game's own staggered layout --
 // movement.cpp's own private `neighborsOf`, promoted to a public API (Task

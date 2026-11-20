@@ -164,8 +164,8 @@ public:
     // seam, both call this). No-op (synthetic rejection, `AttackResult::ok`
     // false) unless a unit of the CURRENT side is selected -- same gate
     // issueMoveOrder's own citation documents. Legality (adjacency/range/
-    // supply/already-fired) is `rules::canAttackHex`'s own job, checked
-    // first inside `rules::resolveAttack` -- a rejection leaves `state`
+    // supply/already-fired) is the attack ladder's job (attackEligibilityFrom),
+    // checked first inside `rules::resolveAttack` -- a rejection leaves `state`
     // untouched. On success: clears `undo_` (gameplay.md §5: "attacks
     // cannot be undone"), recomputes moveRange_ (the attacker's MP/fired
     // state changed), and returns the full delta/outcome summary
@@ -293,8 +293,9 @@ public:
     }
 
     // Paid human consent binds the complete route, Charge terms, and unit
-    // values until the response. No remains a pure cancellation; Yes must
-    // validate the accepted request before any movement or formation fatigue.
+    // values until the response. No is 00464a70's code 5 (No_sir, no gameplay
+    // change); Yes must validate the accepted request before any movement or
+    // formation fatigue.
     struct PendingChargeAttack {
         int unitIdx;
         int toHexId;
@@ -307,25 +308,26 @@ public:
         int currentSideAtRequest = 0;
     };
     const std::optional<PendingChargeAttack>& pendingChargeAttack() const { return pendingChargeAttack_; }
-    // A refused Charge plan (kLosingHeart/kInsufficientMorale/
-    // kNotEnoughSupply) is presented as a NOTICE (ctx.screens->showNotice),
-    // not a modal -- mirroring handleManualRallyClick's own refusal
-    // presentation, NOT the ordinary out-of-range attack rejection's modal
-    // (presentAttackResult's own citation) -- so it can't travel inside the
-    // AttackResult a caller would otherwise hand straight to
-    // presentAttackResult. This is the "query before trusting an
-    // empty-looking result" idiom pendingStackChoiceAttack()/
-    // prepareRestModal's own nullopt already establish: a caller checks this
-    // BEFORE presentAttackResult, same three-way branch shape
-    // pendingStackChoiceAttack()/pendingChargeAttack() already need.
-    // Move-out-and-clear on read (like resolvePendingChargeAttack's own
-    // pending_.reset()) so a second, unrelated call never re-shows a stale
-    // notice.
-    std::optional<std::string> consumeChargeRefusalNotice() { return std::exchange(chargeRefusalNotice_, std::nullopt); }
-    // Yes rechecks ordinary feasibility, route equivalence and all Charge
-    // terms/snapshots. Stale consent rejects; a fresh command is required.
-    // No clears pending UI only, without gameplay changes or RNG draws.
+    // Yes rechecks ordinary feasibility, route equivalence and all Charge terms/snapshots,
+    // then proceeds (a flank WARNING may follow). Stale consent rejects. No is 00464a70's
+    // code 5: No_sir, no gameplay change.
     AttackResult resolvePendingChargeAttack(bool yes);
+
+    // 00491260 rung 9 (code -1) for a human attacker: the accepted plan and its order
+    // decisions, held while the WARNING modal 0x65 (string 10) is open.
+    struct PendingFlankConfirm {
+        AttackPlan plan;
+        StackTargetChoice choice = StackTargetChoice::kNone;
+        bool charge = false;
+        int chargeRolls = 0;
+        BattleUnit attackerAtRequest;
+        std::vector<std::pair<int, BattleUnit>> targetsAtRequest;
+        int currentSideAtRequest = 0;
+    };
+    const std::optional<PendingFlankConfirm>& pendingFlankConfirm() const { return pendingFlankConfirm_; }
+    // 00416c10 416d7a..416d9f: Yes clears the code to 0 and the attack proceeds (after a
+    // staleness check); No passes -1 to 00490330 (No_sir).
+    AttackResult resolvePendingFlankConfirm(bool yes);
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
     // (synthetic rejection) unless a unit of the CURRENT side is selected,
@@ -415,7 +417,7 @@ public:
     void resetMoveRange() { moveRange_.reset(); attackRange_.reset(); indirectBlind_.reset(); }
     const std::unordered_map<int, int>* moveRangePtr() const { return moveRange_ ? &*moveRange_ : nullptr; }
     // Stage 6 playtest bug 10: the enemy hexes the selected current-side unit
-    // can attack (rules::canAttackHex), recomputed alongside moveRange_ in
+    // can attack (rules::planAttack), recomputed alongside moveRange_ in
     // recomputeMoveRange(). MapRenderer excludes these from the move-range
     // shading so attackable enemies render normally instead of greyed. nullptr
     // when nothing actionable is selected (same gate as moveRangePtr()).
@@ -477,22 +479,25 @@ public:
         const auto it = rowPlays_.find(rowIndex);
         return it == rowPlays_.end() ? 0 : it->second;
     }
-    // The centralized rejection path every order-issuing method here (and
-    // battle_screen.cpp's own Rest confirm-handler) already funnels through:
+    // The centralized rejection path the move, formation and dig-in orders here
+    // (and battle_screen.cpp's own Rest confirm-handler) funnel through (attack
+    // rejections go through presentRefusalCue instead):
     // sets the message-strip hint (hud_.setMapHint, unchanged behavior) AND
     // plays the No_sir.wav rejection voice (av.md: "the actually-audible
     // reject/feedback sound is... audio_PlaySfx(4,1)" -- row 4, NOT the dead
     // 0x41b reject-bark constant ~34 call sites in the original push, per
     // that same citation's own dead-code finding). Reusing THIS port's own
-    // already-centralized reject-hint call sites (4 here + Rest's own in
+    // already-centralized reject-hint call sites (3 here + Rest's own in
     // battle_screen.cpp) is what "don't scatter 34 call sites" means for a
     // port that never had 34 scattered call sites to begin with -- the
     // centralization the original never had is this port's own answer to
     // the same problem.
-    // `beepOnly` with an EMPTY reason (attack code 0xc, 00490330 default) plays
-    // No_sir only -- no hint text. The existing hint is left as is: 00490330's
-    // default branch only calls audio_PlaySfx(4,1) and touches no text.
-    void rejectHint(const std::string& reason, const std::string& fallback, bool beepOnly = false);
+    void rejectHint(const std::string& reason, const std::string& fallback);
+    // An attack rejection's sound, per the ONE 00490330 table (rules/presentation.h
+    // attackRefusalFeedback). It never writes the hint strip: the modal half,
+    // BattleScreen::presentAttackResult, shows the text (attackRefusalModalText). A
+    // complete no-op while the acting side is AI-controlled (Q12).
+    void presentRefusalCue(AttackRefusal refusal);
 
 private:
     BattleModel& model_;
@@ -525,6 +530,24 @@ private:
     int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
+    // TurnController::isNight for the live turn (TURNTIME column 2 == 1) -- the
+    // per-turn rule, NOT BattleModel::night (the start-of-battle art flag). false when
+    // paths_ is unset.
+    bool nightForRules() const {
+        return paths_ ? TurnController::isNight(*paths_, model_.set.info, model_.state) : false;
+    }
+    // The ONE builder of the eligibility options every shell and AI attack path
+    // passes to planAttack; it fills every field (ledger S14-2).
+    AttackEligibilityOptions eligibilityOptionsForRules() const {
+        AttackEligibilityOptions opts;
+        opts.lineOfFire = lineOfFireForRules();
+        opts.night = nightForRules();
+        opts.difficulty = difficultyForRules();
+        return opts;  // charge stays kNone: shading and plain feasibility are not Charge consent
+    }
+    // The builder's options carrying an order's Charge intent (kArmed / kNone): the
+    // attack order's own plan and every re-plan of it.
+    AttackEligibilityOptions eligibilityOptionsWithCharge(bool charge) const;
     // Stage 9 Task 11: the real turn-schedule day-phase boost (0/4/2 --
     // TurnController::dayPhaseBonus, this file's own setPaths citation),
     // reusing model_'s own set.info/state -- the SAME schedule-index
@@ -538,7 +561,7 @@ private:
     // Existing combat, VP, undo, voice and Charge-log owner; called once
     // after the complete plan and any exact approach movement commit.
     // `opts` carries the order's own choice/charge/chargeRolls/indirect; this
-    // fills difficulty, timeOfDayBonus and lineOfFire (S11-1 posture: no
+    // fills timeOfDayBonus and eligibility (S11-1 posture: no
     // trailing-parameter tail).
     AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
 
@@ -566,6 +589,9 @@ private:
     // path directly. Caller has checked current Charge terms and supply;
     // no asynchronous boundary intervenes before commit.
     AttackResult executeAttackPlan(const AttackPlan&, StackTargetChoice, bool charge, int chargeRolls);
+    // Executes `plan` unless it carries the rung-9 flank warning: then a human gets the
+    // WARNING modal (pendingFlankConfirm_) and the AI's 00477660 answer 7 refuses, silently.
+    AttackResult proceedWithPlan(const AttackPlan& plan, StackTargetChoice choice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
     // issueAttackOrder's indirect route; the caller has validated `unitIdx`
     // (selected, in range, the acting side's).
@@ -583,7 +609,7 @@ private:
     // fold citation).
     std::array<bool, 2> chargeArmed_{};
     std::optional<PendingChargeAttack> pendingChargeAttack_;
-    std::optional<std::string> chargeRefusalNotice_;
+    std::optional<PendingFlankConfirm> pendingFlankConfirm_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;

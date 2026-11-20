@@ -26,24 +26,13 @@ void BattleScreenInput::playRow(size_t rowIndex) {
     if (const std::string* wav = soundFx_.rowFilename(rowIndex)) sfx_->play(*wav);
 }
 
-void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback, bool beepOnly) {
-    // Wave 8 Task R fix: a complete no-op when the acting side is
-    // AI-controlled (model_.state.currentSide, read fresh every call --
-    // every caller here already only runs for the current side's own unit,
-    // matching issueAttackOrder/issueMoveOrder/etc.'s own currentSide gate).
-    // This is the ONE centralized funnel every order-rejection lane already
-    // uses (this function's own header comment: move/formation/dig-in/attack,
-    // 4 call sites), so gating it HERE covers all four at once rather than
-    // repeating the check at each call site -- the owner's playtest bug was
-    // reported against the attack lane specifically, but the AI driver's own
-    // fallback chain (ai_turn_driver.cpp's tryRelocate/devIssueDigIn) can
-    // reach a REJECTED move or dig-in too when every fallback in turn comes
-    // up empty, and that rejection funnels through this SAME function --
-    // caught by a mutation-teeth regression run on the attack-lane fix
-    // (an AI-half unlimber-gate rejection test's own dig-in fallback left a
-    // stray "Cannot dig in here" hint visible before this widened gate).
+void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
+    // A complete no-op while the acting side is AI-controlled (Q12; currentSide is
+    // read fresh every call). The move, formation and dig-in rejection lanes funnel
+    // here, the AI driver's tryRelocate/devIssueDigIn fallbacks included; attack
+    // rejections go through presentRefusalCue, which carries the same gate.
     if (model_.aiControlled[size_t(model_.state.currentSide)]) return;
-    if (!(beepOnly && reason.empty())) hud_.setMapHint(reason.empty() ? fallback : reason);
+    hud_.setMapHint(reason.empty() ? fallback : reason);
     playRow(kSoundFxNoSirRow);
 }
 
@@ -85,13 +74,14 @@ void BattleScreenInput::recomputeMoveRange() {
         const BattleUnit& sel = model_.state.units[size_t(selIdx)];
         const bool indirect = weaponIsIndirect(sel, weapons_);
         const int range = weaponIntCol(sel, weapons_, "Range", 0);
-        const bool lineOfFire = lineOfFireForRules();
+        const AttackEligibilityOptions eligibility = eligibilityOptionsForRules();
+        const bool lineOfFire = eligibility.lineOfFire;
         std::unordered_set<int> atk;
         std::unordered_set<int> blind;
         for (const BattleUnit& u : model_.state.units) {
             if (u.side == model_.state.currentSide || u.men <= 0 || atk.count(u.hexId)) continue;
             if (!planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
-                            tileInfo_, terrFx_, transFx_, lineOfFire).result.ok)
+                            tileInfo_, terrFx_, transFx_, eligibility).result.ok)
                 continue;
             atk.insert(u.hexId);
             if (attackRangeMark(sel.hexId, u.hexId, range, indirect, lineOfFire, model_.set.map, transFx_) ==

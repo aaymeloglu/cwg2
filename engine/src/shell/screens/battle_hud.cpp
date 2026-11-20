@@ -855,17 +855,9 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
     const Roster& roster = model.set.roster;
-    // Ledger S7-6 fix (fold at next touch of this site, paid here): bounds-
-    // checked the same way rules::unitTypeIdOf (battle_state.cpp) reads the
-    // identical rosterIndex join -- a stale/out-of-range index degrades to
-    // "no roster record" (only the org-name draw below needs `u`; every
-    // other read in this method comes off `bu`), never a crash. The other
-    // seven sites this ledger row's own census names stay OPEN -- this is
-    // not the full hoist, just the one site this task's own diff touches.
-    const UnitRecord* u =
-        (bu.rosterIndex >= 0 && size_t(bu.rosterIndex) < roster.units.size())
-            ? &roster.units[size_t(bu.rosterIndex)]
-            : nullptr;
+    // nullptr on a stale/out-of-range rosterIndex: only the org-name draw below
+    // needs `u`; every other read in this method comes off `bu`.
+    const UnitRecord* u = unitRecordOf(bu, roster);
 
     const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
     const Rect panel = panelRect(side);
@@ -882,10 +874,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         // battle state -- map_renderer.cpp's drawOccupant makes the same
         // call), so that lookup stays on the roster.
         const int leaderIdx = bu.leaderIdx;
-        // A leader-replacement Tier C MINT (combat.cpp) points leaderIdx past
+        // A minted leader (00462f90, rules/leader_replacement.cpp) points leaderIdx past
         // roster.leaders (state.leaders grew; the roster is immutable) -- such a
-        // minted leader has no roster row, so draw no name (minimal default; its
-        // name/portrait are unpinned).
+        // minted leader has no roster row, so draw no name (its generated name is
+        // not built).
         if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size())
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                        roster.leaders[size_t(leaderIdx)].name);
@@ -1029,7 +1021,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
     const int leaderIdx = bu.leaderIdx;
     const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
-    // A minted replacement leader (Tier C, combat.cpp) has no roster row -> fall
+    // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row -> fall
     // to the pinned placeholder frame below, the same fallback HQ-less units use.
     if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
         const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;

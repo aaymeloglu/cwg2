@@ -1,6 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <array>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -25,29 +24,6 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-// {id, class, formation, Move, Flee}; Attack 1 (read only by resolveAttack's MP
-// cost), Rest 1, every other numeric column 0.
-TerrFxTable fleeTerrain(const std::vector<std::array<int, 5>>& rows) {
-    std::string tsv = kTerrFxHeader;
-    for (const auto& r : rows) {
-        std::vector<std::string> cells(29, "0");
-        cells[0] = std::to_string(r[0]);
-        cells[1] = "T";
-        cells[2] = std::to_string(r[1]);
-        cells[3] = std::to_string(r[2]);
-        cells[4] = "T";
-        cells[6] = std::to_string(r[3]);  // Move
-        cells[9] = std::to_string(r[4]);  // Flee
-        cells[8] = "1";                   // Attack (only resolveAttack's MP cost reads it)
-        cells[11] = "1";                  // Rest
-        cells[27] = "T";
-        cells[28] = "T";
-        for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
-        tsv += "\r\n";
-    }
-    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
-}
-
 SpreadTable typesWithNaval() {
     SpreadTable t = makeUnitTypes();           // idx 2 = 9003 class 4 (HQ)
     t.rows.push_back({"9011", "5", "11", "0"}); // idx 6 = naval class 11
@@ -79,7 +55,8 @@ TEST_CASE("Deployed HQ on Move0/Flee3 Grass retreats instead of being trapped", 
         BattleState state;
         state.addUnit(unitOf(/*HQ*/ 2, formation, 202, 1));
         state.addUnit(unitOf(/*infantry*/ 0, 1, 302, 0));
-        CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{203});
+        // 202 with the attacker at 302 (d = 1): first probe d+3 = SW 103 (0048a490, Q13).
+        CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{103});
     }
 }
 
@@ -186,7 +163,8 @@ TEST_CASE("Deployed artillery (class 7) on shipped Grass Move0/Flee3 retreats", 
     state.addUnit(unitOf(/*artillery*/ 4, /*deployed*/ 1, 202, 1));
     state.addUnit(unitOf(/*infantry*/ 0, 1, 302, 0));
     REQUIRE(moveCost(state.units[0], types, map, tiles, terrain, trans, 202, 203) == kBlockedMoveCost);
-    CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{203});
+    // 202 with the attacker at 302 (d = 1): first probe d+3 = SW 103 (0048a490, Q13).
+    CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{103});
 }
 
 namespace {
@@ -214,6 +192,7 @@ AttackResult attackDeployedHq(bool surrounded, BattleState& st) {
     st.units[0].supply = 8;
     st.units[1].supply = 8;
     FixedRng rng(32767);  // never wins a leader-death roll
+    passMeleeLadder(st.units[0]);
     return resolveAttack(st, 0, /*targetHex=*/202, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
 }
 }  // namespace
@@ -241,6 +220,8 @@ TEST_CASE("resolveAttack: trapped flag follows the real retreat result (surrende
         CHECK(r.defenderDestroyed);
         CHECK(r.defenderTrappedDestroyed);
         CHECK(st.units[1].men == 0);
+        CHECK(st.units[1].outcomeCode == 5);
+        CHECK(st.removalsPendingThisAttack.empty());  // the wrapper tail's deletion ran
     }
 }
 
@@ -278,10 +259,12 @@ TEST_CASE("Shipped HQ 2001/550 deployed on open Grass retreats, not surrenders",
         a.men = a.origMen = 1000; a.formation = 1;
         state.addUnit(a);
         CHECK(retreatCheck(state, 0, 1, types, weapons, terrain, trans, tiles, map) == MoraleOutcome::kRetreat);
-        const MoraleOutcomeResult out = resolveMoraleOutcome(state, 0, 1, 302, types, weapons, terrain, trans, tiles, map);
+        FixedRng noRolls(99);
+        const MoraleOutcomeResult out = resolveMoraleOutcome(state, 0, 1, 302, types, weapons, terrain, trans, tiles,
+                                                              map, RetreatRollInputs{0, 0, noRolls});
         CHECK(out.retreat.retreated);
         CHECK_FALSE(out.retreat.destroyed);
-        CHECK(out.retreat.destinationHexId == 203);
+        CHECK(out.retreat.destinationHexId == 103);  // d = 1, first probe SW 103
         CHECK(state.units[0].men == 100);
     }
 }

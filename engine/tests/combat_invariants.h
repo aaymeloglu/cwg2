@@ -20,6 +20,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -86,7 +87,7 @@ inline void assertModalWellFormed(const AttackResult& result) {
     CHECK(modal.find("Attacker") != std::string::npos);  // [RE gameplay.md:79-85] two-column Attacker|Defender modal
     CHECK(modal.find("Defender") != std::string::npos);  // [RE gameplay.md:79-85]
     // The saturated 0x26ac (=9900) firepower TOTAL must never reach the string.
-    CHECK(modal.find("9900") == std::string::npos);  // [RE combat.cpp:312] the +9900 bug printed this clamp
+    CHECK(modal.find("9900") == std::string::npos);  // [RE attackFirePowerTotal] the +9900 bug printed this clamp
 
     const std::vector<std::string> lines = splitLines(modal);
     auto rowInts = [&](const std::string& label) -> std::vector<int> {
@@ -137,7 +138,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
 
     // ---- A3 illegal path: a rejected attack leaves state byte-for-byte equal ----
     if (!result.ok) {
-        // [RE combat.cpp:764-768] legality (canAttackHex) is checked BEFORE any mutation.
+        // legality (the attack ladder, resolveAttack's preflight) is checked BEFORE any mutation.
         CHECK(before == after);
         return;  // the remaining sweep presumes a resolved attack
     }
@@ -176,7 +177,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
                          (after.losses.wounded[1] - before.losses.wounded[1]);
     const long casualtyRole = long(result.defenderCasualties) + result.attackerCasualties;
     const int maxHits = int(before.unitsAt(targetHexId).size()) + 1;  // per-defender hits + the one return-fire round
-    // [RE combat.cpp:443-444] killed and wounded are INDEPENDENT round(menKilled*1/3) / round(menKilled*2/3)
+    // [RE applyCasualtySeverity] killed and wounded are INDEPENDENT round(menKilled*1/3) / round(menKilled*2/3)
     // splits, so their sum drifts from the men-lost role total by at most 1 per casualty application. Never
     // asserted EQUAL (that laundered rounding bugs); bounded instead.
     CHECK(std::labs(kwDelta - casualtyRole) <= maxHits);
@@ -191,25 +192,42 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // ---- A2b THE ANTI-+9900 BOUND ----
     // [RE combat.md:1410] each Firepower cell is a fire-estimate DELTA of two [0,99]-clamped
     // estimates, so |.| <= 99. The +9900 bug leaked attackFirePowerTotal's clamped 0x26ac
-    // internal TOTAL (combat.cpp:312) here instead.
+    // internal TOTAL here instead.
     CHECK(std::abs(result.attackerFirePowerDelta) <= 99);
     CHECK(std::abs(result.defenderFirePowerDelta) <= 99);
 
     // ---- A2c supply ----
     for (const BattleUnit& u : after.units) CHECK(u.supply >= 0);         // [INV] a supply counter never goes negative
-    CHECK((result.supplyCost == 0 || result.supplyCost == 1));            // [RE combat.cpp:897-900] flat per-attack ammo cost
+    // [RE 0048e740 48ed75..48ed95] flat per-attack ammo cost
+    CHECK((result.supplyCost == 0 || result.supplyCost == 1));
+    // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker pays the
+    // flat cost, then a withdrawal takes min(2, what is left); every other unit changes
+    // only when it retreated (00498be0's found branch: > 2 loses 2, else 0).
+    for (size_t i = 0; i < after.units.size(); ++i) {
+        const int b = before.units[i].supply;
+        int expected = b;
+        if (int(i) == attackerIdx) {
+            expected = b - result.supplyCost;
+            if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
+        } else if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId) {
+            expected = b > 2 ? b - 2 : 0;
+        }
+        CHECK(after.units[i].supply == expected);
+    }
 
     // ---- A2d leader health band ----
     for (const LeaderState& l : after.leaders) {
-        CHECK(l.health >= 0);    // [RE combat.cpp:516] health is floored at 0
-        CHECK(l.health <= 100);  // [RE battle_state.h:201] health starts at 100 and only ever drops
+        CHECK(l.health >= 0);    // [RE 00462b80 462c7c] health is floored at 0
+        // [RE combat.md Q10] .LDR f10 never exceeds 99 and the mint writes 99; health only drops
+        CHECK(l.health <= 99);
     }
 
     // ---- A3 completeness (resolved path) ----
-    CHECK(result.reason.empty());                          // [RE combat.cpp:765-767] ok == true => empty reason
+    CHECK(result.reason.empty());                          // [RE resolveAttack] ok == true => empty reason
     CHECK(result.defenderCasualties >= 0);                 // [INV]
     CHECK(result.attackerCasualties >= 0);                 // [INV]
-    CHECK(result.supplyCost == 1);                         // [RE combat.cpp:897-900] a resolved attack always spends 1
+    // [RE 0048e740 48ed75..48ed95] a resolved attack always spends 1
+    CHECK(result.supplyCost == 1);
     CHECK(result.leadersReplaced <= result.leadersCasualty);  // [INV] a replacement can't outnumber the rolls that landed
     // [RE combat.cpp -- comboMoraleAndVp] a steady attack (neither side
     // routed, retreated, or was destroyed) contributes NOTHING to either
@@ -282,21 +300,19 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // a resolved hex (resolveRetreatOrDestroy only reports retreated==true
     // with a legal `hex`, echoed verbatim as defenderRetreatHexId).
     if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.defenderRetreatHexId >= 0);
-    // [INV] AttackResult::attackerOutcomeKind's own citation (Stage 7 Task 9
-    // FIX ROUND -- kRout/kRetreat ARE reachable now, `0048e740`'s own second
-    // morale-check loop, corrected from this pass's own earlier wrong claim
-    // that no live attacker-side mechanic exists at all): a kRout/kRetreat
-    // attacker outcome is only ever possible on the kRangedMutual dispatch
-    // (the mechanism's own dispatch gate), and only when the attacker
-    // actually moved (resolveRetreatOrDestroy's own "retreated" contract).
+    // [INV] a kRout/kRetreat attacker outcome comes only from 0048e740's attacker
+    // slot (kRangedMutual), and the reported hex is where 00498990 left the
+    // attacker -- usually its own hex.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
         result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) {
         CHECK(result.dispatch == CombatDispatch::kRangedMutual);
-        CHECK(after.units[size_t(attackerIdx)].hexId != before.units[size_t(attackerIdx)].hexId);
+        CHECK(result.attackerRetreatHexId == after.units[size_t(attackerIdx)].hexId);
     }
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.attackerRetreatHexId >= 0);
+    // Return-fire casualties zeroed it: the port's relocation never removes the attacker
+    // (00498990 cannot; the unported 00497760 could).
     if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
-        CHECK(after.units[size_t(attackerIdx)].men == 0);  // one of the two paths that sets it: casualties or a trapped retreat both zero the attacker
+        CHECK(after.units[size_t(attackerIdx)].men == 0);
 
     // ---- A4 modal ----
     assertModalWellFormed(result);
@@ -323,8 +339,9 @@ inline void assertStateInvariants(const BattleState& before, const BattleState& 
     CHECK(ge2(after.losses.leadersKilled, before.losses.leadersKilled));    // [INV]
     CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]
     for (const LeaderState& l : after.leaders) {
-        CHECK(l.health >= 0);    // [RE combat.cpp:516]
-        CHECK(l.health <= 100);  // [RE battle_state.h:201]
+        CHECK(l.health >= 0);    // [RE 00462b80 462c7c]
+        // [RE combat.md Q10] .LDR f10 never exceeds 99 and the mint writes 99; health only drops
+        CHECK(l.health <= 99);
     }
 }
 

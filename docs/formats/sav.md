@@ -34,17 +34,20 @@ Both shipped `.CPS` files (`TUTOR1.CPS`, `TUTOR2.CPS`) are 0 bytes — an empty 
 
 ## Native port saves
 
-The engine currently writes a separate version-1 INI format. This is not an
+The engine currently writes a separate version-2 INI format. This is not an
 importer for original saves. `[save]` names the version, scenario stem and
-display name; `[session]`, numbered unit/reinforcement/leader sections,
+display name; `[session]`, numbered unit/reinforcement/leader/`[org N]` sections,
 `[vp]`, `[rng]`, `[stacks]` and optional AI sections hold the resumed state.
 The native format reuses session key names where useful without claiming binary
 or semantic equivalence for every original field.
 
-Only version 1 is supported. Unknown keys are ignored and absent optional fields
-retain defaults; malformed known numbers, invalid sides/indices and inconsistent
-stack membership are errors. A future incompatible format needs an explicit
-migration. Existing valid version-1 files retain the same encoding.
+Versions 1 and 2 are supported; any other version is an error. Unknown keys are
+ignored and absent optional fields retain defaults; malformed known numbers, invalid
+sides/indices and inconsistent stack membership are errors. A future incompatible
+format needs an explicit migration. Version 2 removes the per-unit `leaderpoolidx=`
+and the per-leader `assigned=` keys (the org table's `poolidx=` and the leader chain's
+derived "referenced" flag replace them); in a version-1 file they are ignored as
+unknown keys.
 
 Stack membership excludes destroyed and off-board units. The ordered lists in
 `[stacks]` preserve which living unit arrived first; deriving them from unit
@@ -56,3 +59,40 @@ roster/map/table references and both complete RNG streams. Invalid restoration
 produces an error without replacing the current battle. The original oracle
 defines gameplay behavior; these version/error rules belong to the port's own
 file format.
+
+Stage 15 adds `[org N]` sections (`orgs=` in `[session]`), `orgidx=` per unit and
+`id=`/`branchid=`/`rankid=`/`rankidx=`/`outofaction=` per leader. A version-1 file
+without org sections predates Stage 15; the restore boundary seeds it from the
+scenario, which the port never changed before Stage 15. Seeding overwrites the org
+table, every unit's `orgidx` and every authored leader's `side`, `branchid`, `rankid`
+and `rankidx`, and derives what the old port's replacements imply: `outofaction` is the
+scenario's flag, or set when the saved health is 1..60 (the old port replaced every
+such leader, and the original sets `+0x90` on a replacement except at health 0); a pool
+slot whose leader now leads a unit other than as that unit's scenario leader is emptied
+(the original empties the slot of a leader it takes). Leader `health` is re-based:
+those files started every leader at 100, so the damage taken is applied to the `.LDR`
+f10 start, `max(0, f10 - (100 - saved))`. A unit the old port trapped (men 0, outcome
+not 5) still counts for "org has a unit" and "leader referenced". Seeding runs exactly when the file is version 1 and
+has no org table; a version-1 file with org sections (the interim Stage 15 format) is
+restored unseeded. A version-2 file without org sections is rejected when the
+scenario has `.ORG` rows. A file without an org table cannot hold minted leaders, so
+a pre-Stage-15 save taken after a Stage 11 replacement minted a leader is rejected.
+Re-basing converts the stored value only: a decision the old port made on the 100
+scale (a leader-health band) can disagree with what the converted value would have
+given, and only a replay of the battle reproduces the faithful state.
+Leaders past the scenario's `.LDR` rows are minted replacements.
+
+Each leader section stores `id=` (`.LDR` f0, or the id `0041de30` gave a minted
+leader). A version-1 leader without it gets the scenario's id for an authored row and,
+for a minted row in append order, the id the mint counter would have given it: one
+above the larger of 40000 (side 0) or 80000 (side 1) and the largest id of that side
+among the rows before it. In a version-2 file every authored leader's id must equal
+the scenario's, and every minted leader's id must equal that counter value. A minted
+row's `u6`-`u8` are not checked: a version-1 file may hold the old port's copied
+values, and they survive a re-save as version 2. The original's counter lives for the
+whole process, so reloading a save after a mint skips ids there; the port recomputes
+the counter from the saved rows.
+
+On restore every org and authored leader must equal the scenario's row except for the
+fields play changes: an org's `commanderidx` and `poolidx`; a leader's `health` and
+`outofaction`.

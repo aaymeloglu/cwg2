@@ -12,6 +12,7 @@
 #include "combat_invariants.h"
 #include "combat_test_util.h"  // hexRef
 #include "corpus_util.h"
+#include "spread_fixture_text.h"
 #include "gamedata/aiprefs.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
@@ -130,6 +131,8 @@ struct Harness {
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
         writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        writeTextFile(dir / "SPREAD" / "BRANCH.TXT", cwg2::test::kBranchText);
+        writeTextFile(dir / "SPREAD" / "RANK.TXT", cwg2::test::kRankText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", terrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
@@ -216,8 +219,8 @@ ScenarioSet makeCombatSet() {
 // roster's own raw .UDT field, which this file's synthetic UnitRecords never
 // populate -- combat_harness_test.cpp's own buildState() sets it directly
 // post-construction for the same reason). A resolved attack always costs 1
-// supply (combat_invariants.h's own citation) -- without this, canAttackHex
-// rejects every attack this whole file's combat-dispatch tests rely on.
+// supply (combat_invariants.h's own citation) -- without this, the ladder's
+// supply rung rejects every attack this whole file's combat-dispatch tests rely on.
 void seedSupply(BattleState& state, int amount = 8) {
     for (BattleUnit& u : state.units) u.supply = amount;
 }
@@ -468,7 +471,9 @@ TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its resul
     // behavior (auto-drain or genuine pause) and the whole fix round is
     // unprotected against a silent regression back to auto-drain.
     Harness h;
-    BattleScreen s(makeCombatModel());
+    BattleModel combat = makeCombatModel();
+    cwg2::rules_test::passWorthiness(combat.state.units[0]);
+    BattleScreen s(std::move(combat));
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
@@ -539,8 +544,8 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     const int confedHex = 10 * 100 + 10;
     const auto ring1 = hexNeighbors(10, 10);
     const int nearHex = ring1[0].first * 100 + ring1[0].second;  // adjacent to confedHex
-    // farHex must satisfy BOTH: hexDistance(confedHex,farHex)>1 (so canAttackHex's
-    // own range gate -- the SAME hexDistance-based withinWeaponReach this
+    // farHex must satisfy BOTH: hexDistance(confedHex,farHex)>1 (so the ladder's
+    // reach rung -- the SAME hexDistance-based withinWeaponReach this
     // fixture's attack ultimately checks -- genuinely rejects a direct hit)
     // AND nearHex must appear in hexNeighbors(farHex) ITSELF (the exact scan
     // tryAdjacentAttack performs) -- not merely the reverse, since this
@@ -580,16 +585,18 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     // rejection this test needs; MP 0 over-corrected THAT but then also
     // starved the melee attack's own mandatory pre-attack reform-to-line
     // (combat.cpp's prepareAttackFormation, resolveAttack's own citation --
-    // "an infantry unit ALWAYS fires from line" -- an unaffordable reform
-    // surfaces as this SAME 'no chance of attacking' text, NOT a range
-    // rejection, which is what a 0-MP unit was actually hitting on nearHex
-    // too). MP 3 affords the reform alone (nearHex, no move needed) but not
+    // "an infantry unit ALWAYS fires from line" -- the
+    // melee ladder's reform-preview rung refuses an unaffordable reform as
+    // code 1 / string 40, the SAME code as the reach rung, which is what a
+    // 0-MP unit was actually hitting on nearHex too). MP 3 affords the
+    // reform alone (nearHex, no move needed) but not
     // reform PLUS the 1-MP approach move farHex's move-and-attack would
     // need -- that combined attempt rolls back cleanly (battle_screen_
     // input.cpp's own "commits the move then rolls it back on an
     // unaffordable attack" citation), leaving a genuine, recoverable
     // rejection for the 0x72 fallback to act on.
     m.state.units[0].mp = 3;
+    cwg2::rules_test::passWorthiness(m.state.units[0]);
     BattleScreen s(std::move(m), /*rngSeed=*/12345);  // fixed: determinism, not the casualty roll itself
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
@@ -774,8 +781,8 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // cap if the driver isn't stuck retrying the same rejected order.
     CHECK(ticks < 20);
     assertStateInvariants(before, s.model().state);
-    // The rejection left the attack itself unresolved (canAttackHex's own "a
-    // rejection leaves state untouched" contract, combat.h's citation) --
+    // The rejection left the attack itself unresolved (the ladder's "a
+    // rejection leaves state untouched" contract, combat_eligibility.h's citation) --
     // proving the unlimber gate actually fired here, not that the attack
     // silently landed (this port's WEAPON.TXT/UNITTYPE.TXT fixture would
     // otherwise let it succeed: Range 5 covers the 3-hex gap, both sides have
@@ -784,7 +791,67 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     CHECK(s.model().state.units[1].men == 100);
 }
 
-TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate (checkAttackMpCost) "
+TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fires; the same unit at "
+          "kGateReadyStat does [RE ranged rung 6, 4905f0]", "[stage15][worthiness]") {
+    // A deployed Range-5 artillery piece three hexes from an infantry target of
+    // equal organization strength (u7 82 / u8 85 both sides: 77 vs 77, not > 4x),
+    // so rung 6 decides on the attack number alone: stat9 10 is far under the
+    // 1.1 floor, kGateReadyStat clears it. Everything else about the order is
+    // legal, so the control run proves the refused run is refused by rung 6.
+    const auto runHalf = [](int attackerStat9) {
+        Harness h;
+        ScenarioSet set = makeBareMap();
+        const int confedHex = 10 * 100 + 10;
+        const int unionHex = 13 * 100 + 10;
+        std::vector<UnitRecord> units = {
+            makeAiUnit(1001, /*side=*/0, confedHex, /*orgNodeId=*/100),
+            makeAiUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),
+        };
+        units[0].unitTypeId = 9002;  // Artillery (class 7)
+        units[0].weaponId = 502;     // Range 5
+        set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+        set.placement = buildPlacement(set.roster.units);
+
+        BattleModel m(set);
+        m.playerSide = 1;
+        m.aiControlled[0] = true;
+        seedSupply(m.state);
+        m.state.units[0].formation = 1;  // deployed: clears the limber rung
+        m.state.units[0].stat9 = attackerStat9;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        dismissEnterModal(s, h.ctx);
+        Deps deps(h.ctx.paths);
+        AiTurnDriver driver = makeDriver(s, deps);
+
+        AiPlan plan;
+        AiOrder atk;
+        atk.unitNum = 0;
+        atk.action = AiAction::kAttack;
+        atk.targetHex = unionHex;
+        atk.groupIndex = 0;
+        plan.orders = {atk};
+        AiOrder term;
+        term.action = AiAction::kTerminator;
+        plan.orders.push_back(term);
+        driver.setPlanForTest(plan);
+
+        const BattleState before = s.model().state;
+        int ticks = 0;
+        CHECK_NOTHROW(ticks = runFullHalfSimulatingHuman(driver, s, h.ctx));
+        CHECK(ticks < 20);
+        assertStateInvariants(before, s.model().state);
+        return std::pair{s.model().state.units[0].fired, s.model().state.units[1].men};
+    };
+    const auto [refusedFired, refusedTargetMen] = runHalf(10);
+    CHECK_FALSE(refusedFired);         // no attack issued against the target
+    CHECK(refusedTargetMen == 100);
+    const auto [readyFired, readyTargetMen] = runHalf(cwg2::rules_test::kGateReadyStat);
+    CHECK(readyFired);                 // control: the same order lands once rung 6 passes
+    CHECK(readyTargetMen < 100);
+}
+
+TEST_CASE("rejection follow-up: an attack refused by the Attack MP cost rung "
           "is handled WITHOUT hanging the AI half -- same rejection lane the unlimber-gate test above "
           "exercises, now for a melee attacker below the terrain's Attack cost [Wave 5 Task T]") {
     Harness h{kTerrFxTextHighAttackCost};  // Grass Attack==7 at formation 1 (kUnitTypeText's own citation)
@@ -831,9 +898,8 @@ TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate
     CHECK(driver.tick(h.ctx));
     CHECK_FALSE(s.turnModalOpen());
     // Spec review Issue 2, traced to ground: devAttackRangePtr()'s own
-    // pre-filter (Wave 8 Task R) composes attackEligibilityFrom, which is
-    // BYTE-IDENTICAL to checkAttackMpCost (combat.h's own citation:
-    // "checkAttackMpCost is now a thin wrapper... forwards here") -- so this
+    // pre-filter (Wave 8 Task R) composes attackEligibilityFrom, whose
+    // Attack-MP rung is computeAttackMpCostPreview -- so this
     // fixture's MP==5 < Attack==7 already excludes unionHex from the
     // attack-range set BEFORE devIssueAttack is ever called (verified: the
     // unlimber-gate test's own PRE-EXISTING comment above already documents
@@ -890,10 +956,10 @@ TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-
     // isolating the Attack-cost gate from the reform gate), this unit starts
     // LIMBERED/march (formation 0, UnitRecord's own default) so a real
     // devIssueAttack attempt would run prepareAttackFormation FIRST -- and
-    // commit its reform (formation 0->1, mp 5->2) -- before checkAttackMpCost
-    // rejects. The driver's own pre-filter (devAttackRangePtr()) uses
+    // commit its reform (formation 0->1, mp 5->2) -- before the Attack-MP
+    // rung rejects. The driver's own pre-filter (devAttackRangePtr()) uses
     // computeAttackFormationPreview/computeAttackMpCostPreview instead
-    // (attackEligibilityFrom's own READ-ONLY preview pair, combat.cpp), so it
+    // (attackEligibilityFrom's own READ-ONLY preview pair, combat_eligibility.cpp), so it
     // predicts the SAME rejection WITHOUT that mutation and skips the
     // attempt outright.
     units[0].movePoints = 5;

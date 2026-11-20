@@ -1024,7 +1024,7 @@ TEST_CASE("renderUnits: an attackable enemy hex is excluded from the move-range 
     // would otherwise shade), but it must render UNSHADED so it reads as
     // attackable, not greyed (orders.md §3a: the shade tile draws only where
     // BOTH the reached flag and the attack/LOS flag are 0). MapRenderer takes
-    // the caller's canAttackHex-derived `attackableHexes` set for exactly this.
+    // the caller's planAttack-derived `attackableHexes` set for exactly this.
     IndexedImage mapBitsSheet = blankSheet(640, 480);
     mapBitsSheet.pixels[424 * 640 + 4] = 9;  // moveRangeUnreachable() -> rect(0,420,70,60)
     MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
@@ -1424,10 +1424,12 @@ TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fir
     st.addUnit(gun);
     BattleUnit foe = gun; foe.side = 1; foe.hexId = 102; foe.unitTypeIdx = 0; foe.weaponIdx = 0;
     st.addUnit(foe);
+    rules_test::passWorthiness(st.units[0]);
     const auto attackable = [&](bool lof) {
         std::unordered_set<int> s;
         if (planAttack(st, 0, 102, rules_test::makeUnitTypes(), rules_test::makeWeapons(), rulesMap, rulesTiles,
-                       rules_test::makeUniformTerrFx(), rulesTrans, lof).result.ok)
+                       rules_test::makeUniformTerrFx(), rulesTrans, AttackEligibilityOptions{.lineOfFire = lof})
+                .result.ok)
             s.insert(102);
         return s;
     };

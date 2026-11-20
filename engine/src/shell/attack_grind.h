@@ -40,7 +40,7 @@ struct GrindRunResult {
 // out-of-supply/already-fired/no-attack-mp-left gates must never be what
 // rejects the attack this loop exists to exercise) and forces
 // `state.currentSide` to the attacker's own side (a third documented bypass
-// -- canAttackHex requires the attacker's side to be the CURRENT side, and
+// -- the ladder's port-only gates require the attacker's side to be the CURRENT side, and
 // this is one repeated attacker, not an alternating-halves battle), then
 // resolves ONE real attack via rules::resolveAttack directly -- the SAME
 // rules-layer entry point BattleScreen::devIssueAttack ultimately calls,
@@ -65,7 +65,7 @@ struct GrindRunResult {
 // outcome just moved it). Fix round (spec review): a kSurrenderDestroy
 // outcome does NOT get this attribution -- resolveAttack's own men<=0
 // short-circuit (both sides) sets that outcome DIRECTLY off a dead unit
-// without ever calling resolveMoraleOutcome, so blaming a morale-check
+// without running any morale check, so blaming a morale-check
 // mechanism on it would be a fabricated claim (attack_grind.cpp's own
 // citation caught this reasoning a post-hoc attackNumber on an already-dead
 // unit); it prints an honest "destroyed by casualties -- no morale check

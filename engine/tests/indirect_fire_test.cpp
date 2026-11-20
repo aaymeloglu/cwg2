@@ -18,15 +18,6 @@ using namespace cwg2::rules_test;
 
 namespace {
 using Calls = std::vector<std::pair<int, int>>;
-SpreadTable weaponsWithIndirect(int range = 5) {
-    SpreadTable t = makeWeapons();
-    t.header.push_back("CanSee");
-    t.header.push_back("Can't See");
-    for (auto& r : t.rows) { r.push_back("0"); r.push_back("0"); }
-    t.rows.push_back({"506", std::to_string(range), "200", "200", "2", "8", "1", "30", "24", "18", "12", "6", "3",
-                      "100", "60"});
-    return t;  // idx 3
-}
 struct Fx {
     ScenarioMap map = makeUniformMap(10, 10);
     TileInfoTable tiles;
@@ -140,42 +131,45 @@ TEST_CASE("Indirect target eligibility: empty allowed, friendly refused, Line of
     auto f = fx(202, {{206, 0}}, {203});
     const auto check = [&](int hex) {
         return indirectTargetEligibility(f.state, 0, hex, makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
-                                         makeUniformTerrFx(), f.trans);
+                                         makeUniformTerrFx(), f.trans, AttackEligibilityOptions{});
     };
     CHECK(check(205).ok);           // empty, no LOS (tree at 203); stat9 90 -> attack number 1.44 > 1.1
     CHECK_FALSE(check(206).ok);     // friendly-occupied
     const OrderResult far = check(208);  // distance 6 > Range 5 (0xb)
     CHECK_FALSE(far.ok);
-    CHECK(far.beepOnly);            // 00490330 default: No_sir only
+    CHECK(far.refusal == AttackRefusal::kOutOfReach);  // 00490330 default: No_sir only
     CHECK(far.reason.empty());
 }
 
-TEST_CASE("00464e50 gates an indirect EMPTY target on the attack number (> 1.1), code 2 otherwise",
-          "[stage14][indirect]") {
+TEST_CASE("00464e50 gates an indirect target: the attack number (> 1.1), then the 4x strength fallback",
+          "[stage14][stage15][indirect]") {
     // P-10: fx()'s gun is unit type idx 4 = class 7 and makeUniformTerrFx() has class-1 rows only, so
-    // the terrain Morale term is unresolved -> 0; flat map; no leader. AN = stat9 * 0.8 * 0.02.
+    // the terrain Morale term is unresolved -> 0; flat map; no leader, so the +0x70 slot reads 1
+    // (0044aed0's [1,99] clamp). AN = (4 * stat9 + 1) * 0.2 * 0.02.
     const auto run = [](int stat9, bool occupied) {
         auto f = occupied ? fx(202, {{205, 1}}) : fx(202, {});
         f.state.units[0].stat9 = stat9;
-        const double an = calcAttackNumberAtHex(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
-                                                makeUniformTerrFx(), f.trans, f.tiles, f.map);
+        const double an = calcAttackNumberAtHex(f.state, 0, 205, f.state.units[0].hexId, makeUnitTypes(),
+                                                weaponsWithIndirect(), makeUniformTerrFx(), f.trans, f.tiles, f.map);
         const OrderResult r = indirectTargetEligibility(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
-                                                        f.map, f.tiles, makeUniformTerrFx(), f.trans);
+                                                        f.map, f.tiles, makeUniformTerrFx(), f.trans,
+                                                        AttackEligibilityOptions{});
         return std::make_pair(an, r);
     };
     {
         const auto [an, r] = run(69, false);
-        CHECK(an == Catch::Approx(1.104));
+        CHECK(an == Catch::Approx(1.108));
         CHECK(r.ok);
     }
     {
         const auto [an, r] = run(68, false);
-        CHECK(an == Catch::Approx(1.088));
+        CHECK(an == Catch::Approx(1.092));
         CHECK_FALSE(r.ok);
         CHECK(r.reason == "This unit is so beat up, they wouldn't attack a chicken coop.");  // string 41
     }
-    CHECK(run(74, false).second.ok);  // 1.184: passes 1.1 (a 1.2 threshold would refuse)
-    CHECK(run(68, true).second.ok);   // occupied target: gate not applied (owner ruling)
+    CHECK(run(74, false).second.ok);  // 1.188: passes 1.1 (a 1.2 threshold would refuse)
+    // Occupied: 00464e50 applies to every target (00490430 rung 6); AN 1.092, strength 86 vs 86.
+    CHECK(run(68, true).second.refusal == AttackRefusal::kNotWorthy);
 }
 
 TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][indirect]") {

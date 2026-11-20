@@ -29,6 +29,7 @@
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen.h"
 #include "shell_test_util.h"
+#include "spread_fixture_text.h"
 #include "ui/font_atlas.h"
 
 namespace cwg2::test {
@@ -86,7 +87,6 @@ inline const std::string kTransFxText =
 // (col1=0), index 2 = night (col1=1). ftime=0/ltime=1, same calendar day ->
 // daySpan=0 -> turn count (1-0) + 0*3 + 1 = 2.
 inline const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
-
 // SOUNDFX.TXT (Stage 7 Task 6): one legend row + one real data row
 // (Infantry, both kUnitTypeText formations, Movement) -- see
 // battle_screen_test.cpp's own history for why only the FILE'S PRESENCE
@@ -125,6 +125,8 @@ struct Harness {
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", unitTypeText);
         writeTextFile(dir / "SPREAD" / "WEAPON.TXT", weaponText);
+        writeTextFile(dir / "SPREAD" / "BRANCH.TXT", kBranchText);
+        writeTextFile(dir / "SPREAD" / "RANK.TXT", kRankText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);

@@ -1,6 +1,7 @@
 #include "shell/save_file.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <fstream>
 #include <sstream>
@@ -21,6 +22,12 @@ std::string trim(const std::string& s) {
 }
 
 std::string boolStr(bool b) { return b ? "1" : "0"; }
+
+// Version 1 loads too: its removed keys are ignored as unknown keys, and restoreBattle
+// completes what it lacks.
+bool supportedSaveVersion(int version) {
+    return version == kFirstSaveFormatVersion || version == kSaveFormatVersion;
+}
 
 int readInt(const IniDoc& sec, const std::string& key, int fallback) {
     const auto values = sec.values(key);
@@ -97,6 +104,36 @@ bool hasSection(const IniDoc& root, const std::string& name) {
     return !root.sections(name).empty();
 }
 
+// The numbered-section shape every repeated record uses: "[<prefix> <i>]".
+template <typename T, typename WriteFn>
+void writeNumberedSections(std::ostringstream& out, const std::string& prefix, const std::vector<T>& items,
+                           WriteFn write) {
+    for (size_t i = 0; i < items.size(); ++i) write(out, prefix + " " + std::to_string(i), items[i]);
+}
+
+template <typename T, typename ParseFn>
+std::vector<T> parseNumberedSections(const IniDoc& root, const std::string& prefix, int count, ParseFn parse) {
+    std::vector<T> out;
+    out.reserve(static_cast<size_t>(std::max(count, 0)));
+    for (int i = 0; i < count; ++i) out.push_back(parse(root.section(prefix + " " + std::to_string(i))));
+    return out;
+}
+
+template <size_t N>
+std::string csvJoinInts(const std::array<int, N>& a) {
+    return csvJoinInts(std::vector<int>(a.begin(), a.end()));
+}
+
+template <size_t N>
+std::array<int, N> readIntArray(const IniDoc& sec, const char* key, std::array<int, N> fallback) {
+    const std::vector<int> v = csvSplitInts(sec.optValue(key, ""));
+    if (v.empty()) return fallback;
+    if (v.size() != N) throw std::runtime_error(std::string(key) + ": expected " + std::to_string(N) + " values");
+    std::array<int, N> out{};
+    std::copy(v.begin(), v.end(), out.begin());
+    return out;
+}
+
 void writeUnit(std::ostringstream& out, const std::string& header, const BattleUnit& u) {
     out << "\n[" << header << "]\n"
         << "rosterindex=" << u.rosterIndex << "\n"
@@ -119,8 +156,8 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         << "weaponidx=" << u.weaponIdx << "\n"
         << "leaderidx=" << u.leaderIdx << "\n"
         << "unittypeidx=" << u.unitTypeIdx << "\n"
+        << "orgidx=" << u.orgIdx << "\n"
         << "arrivalturn=" << u.arrivalTurn << "\n"
-        << "leaderpoolidx=" << csvJoinInts(u.leaderPoolIdx) << "\n"
         << "attackedfromdir=" << maskToStr(u.attackedFromDir) << "\n"
         << "outcomecode=" << u.outcomeCode << "\n"
         << "historystat=" << u.historyStat << "\n";
@@ -148,33 +185,74 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.weaponIdx = readInt(sec, "weaponidx", u.weaponIdx);
     u.leaderIdx = readInt(sec, "leaderidx", u.leaderIdx);
     u.unitTypeIdx = readInt(sec, "unittypeidx", u.unitTypeIdx);
+    u.orgIdx = readInt(sec, "orgidx", u.orgIdx);
     u.arrivalTurn = readInt(sec, "arrivalturn", u.arrivalTurn);
-    u.leaderPoolIdx = csvSplitInts(sec.optValue("leaderpoolidx", ""));
     u.attackedFromDir = maskFromStr(sec.optValue("attackedfromdir", ""));
     u.outcomeCode = readInt(sec, "outcomecode", u.outcomeCode);
     u.historyStat = readInt(sec, "historystat", u.historyStat);
     return u;
 }
 
-void writeLeader(std::ostringstream& out, int index, const LeaderState& l) {
-    out << "\n[leader " << index << "]\n"
+void writeLeader(std::ostringstream& out, const std::string& header, const LeaderState& l) {
+    out << "\n[" << header << "]\n"
+        << "id=" << l.id << "\n"
         << "health=" << l.health << "\n"
-        << "assigned=" << boolStr(l.assigned) << "\n"
         << "side=" << l.side << "\n"
         << "u6=" << l.u6 << "\n"
         << "u7=" << l.u7 << "\n"
-        << "u8=" << l.u8 << "\n";
+        << "u8=" << l.u8 << "\n"
+        << "branchid=" << l.branchId << "\n"
+        << "rankid=" << l.rankId << "\n"
+        << "rankidx=" << l.rankIdx << "\n"
+        << "outofaction=" << boolStr(l.outOfAction) << "\n";
 }
 
 LeaderState parseLeader(const IniDoc& sec) {
     LeaderState l;
+    l.id = readInt(sec, "id", l.id);
     l.health = readInt(sec, "health", l.health);
-    l.assigned = readBool(sec, "assigned", l.assigned);
     l.side = readInt(sec, "side", l.side);
     l.u6 = readInt(sec, "u6", l.u6);
     l.u7 = readInt(sec, "u7", l.u7);
     l.u8 = readInt(sec, "u8", l.u8);
+    l.branchId = readInt(sec, "branchid", l.branchId);
+    l.rankId = readInt(sec, "rankid", l.rankId);
+    l.rankIdx = readInt(sec, "rankidx", l.rankIdx);
+    l.outOfAction = readBool(sec, "outofaction", l.outOfAction);
     return l;
+}
+
+void writeOrg(std::ostringstream& out, const std::string& header, const OrgState& o) {
+    out << "\n[" << header << "]\n"
+        << "id=" << o.id << "\n"
+        << "side=" << o.side << "\n"
+        << "level=" << o.level << "\n"
+        << "ancestorids=" << csvJoinInts(o.ancestorIds) << "\n"
+        << "branchid=" << o.branchId << "\n"
+        << "hasunit=" << boolStr(o.hasUnit) << "\n"
+        << "u18leaderidx=" << o.u18LeaderIdx << "\n"
+        << "bandmaxrankidx=" << csvJoinInts(o.bandMaxRankIdx) << "\n"
+        << "bandminrankidx=" << csvJoinInts(o.bandMinRankIdx) << "\n"
+        << "mintrankid=" << o.mintRankId << "\n"
+        << "commanderidx=" << o.commanderIdx << "\n"
+        << "poolidx=" << csvJoinInts(o.poolIdx) << "\n";
+}
+
+OrgState parseOrg(const IniDoc& sec) {
+    OrgState o;
+    o.id = readInt(sec, "id", o.id);
+    o.side = readInt(sec, "side", o.side);
+    o.level = readInt(sec, "level", o.level);
+    o.ancestorIds = readIntArray(sec, "ancestorids", o.ancestorIds);
+    o.branchId = readInt(sec, "branchid", o.branchId);
+    o.hasUnit = readBool(sec, "hasunit", o.hasUnit);
+    o.u18LeaderIdx = readInt(sec, "u18leaderidx", o.u18LeaderIdx);
+    o.bandMaxRankIdx = readIntArray(sec, "bandmaxrankidx", o.bandMaxRankIdx);
+    o.bandMinRankIdx = readIntArray(sec, "bandminrankidx", o.bandMinRankIdx);
+    o.mintRankId = readInt(sec, "mintrankid", o.mintRankId);
+    o.commanderIdx = readInt(sec, "commanderidx", o.commanderIdx);
+    o.poolIdx = readIntArray(sec, "poolidx", o.poolIdx);
+    return o;
 }
 
 void writeAiOrder(std::ostringstream& out, const std::string& header, const AiOrder& o) {
@@ -222,10 +300,8 @@ void writeAiPlan(std::ostringstream& out, const std::string& prefix, const AiPla
         << "globalstrategy=" << plan.globalStrategy << "\n"
         << "orders=" << plan.orders.size() << "\n"
         << "groups=" << plan.groups.size() << "\n";
-    for (size_t i = 0; i < plan.orders.size(); ++i)
-        writeAiOrder(out, prefix + " order " + std::to_string(i), plan.orders[i]);
-    for (size_t i = 0; i < plan.groups.size(); ++i)
-        writeAiGroup(out, prefix + " group " + std::to_string(i), plan.groups[i]);
+    writeNumberedSections(out, prefix + " order", plan.orders, writeAiOrder);
+    writeNumberedSections(out, prefix + " group", plan.groups, writeAiGroup);
 }
 
 AiPlan parseAiPlan(const IniDoc& root, const IniDoc& sec, const std::string& prefix) {
@@ -233,12 +309,8 @@ AiPlan parseAiPlan(const IniDoc& root, const IniDoc& sec, const std::string& pre
     plan.globalStrategy = readInt(sec, "globalstrategy", plan.globalStrategy);
     const int orderCount = readCount(root, sec, "orders");
     const int groupCount = readCount(root, sec, "groups");
-    plan.orders.reserve(static_cast<size_t>(std::max(orderCount, 0)));
-    plan.groups.reserve(static_cast<size_t>(std::max(groupCount, 0)));
-    for (int i = 0; i < orderCount; ++i)
-        plan.orders.push_back(parseAiOrder(root.section(prefix + " order " + std::to_string(i))));
-    for (int i = 0; i < groupCount; ++i)
-        plan.groups.push_back(parseAiGroup(root.section(prefix + " group " + std::to_string(i))));
+    plan.orders = parseNumberedSections<AiOrder>(root, prefix + " order", orderCount, parseAiOrder);
+    plan.groups = parseNumberedSections<AiGroup>(root, prefix + " group", groupCount, parseAiGroup);
     return plan;
 }
 
@@ -250,7 +322,9 @@ void validateSaveState(const SaveGame& save) {
     };
     auto side = [](int value) { return value == 0 || value == 1; };
     const auto& state = save.state;
-    require(save.version == kSaveFormatVersion, "unsupported save version");
+    require(supportedSaveVersion(save.version), "unsupported save version");
+    // Transient (resolveAttack clears it before returning); never written or parsed.
+    require(state.removalsPendingThisAttack.empty(), "save holds an attack in progress");
     require(!save.scenarioStem.empty() &&
             save.scenarioStem.find_first_of("/\\\\:") == std::string::npos &&
             save.scenarioStem != "." && save.scenarioStem != "..", "invalid scenario name");
@@ -270,9 +344,18 @@ void validateSaveState(const SaveGame& save) {
             require(unit.formation == 0 || unit.formation == 1, "invalid unit formation");
             require(unit.arrivalTurn >= 0, "invalid arrival turn");
             require((unit.hexId >= 0 && unit.hexId < 10000) || unit.hexId == 99999, "invalid unit hex");
+            require(unit.orgIdx == -1 || (unit.orgIdx >= 0 && size_t(unit.orgIdx) < state.orgs.size()),
+                    "unit references an absent org");
         }
     }
     for (const auto& leader : state.leaders) require(side(leader.side), "invalid leader side");
+    auto leaderRef = [&](int idx) { return idx == -1 || (idx >= 0 && size_t(idx) < state.leaders.size()); };
+    for (const auto& org : state.orgs) {
+        require(side(org.side) && org.level >= 0 && org.level < kOrgLevels, "invalid org side or level");
+        require(leaderRef(org.commanderIdx) && leaderRef(org.u18LeaderIdx) &&
+                    std::all_of(org.poolIdx.begin(), org.poolIdx.end(), leaderRef),
+                "org references an absent leader");
+    }
     for (const auto& [hex, owner] : state.vpOwner)
         require(hex >= 0 && hex < 10000 && side(owner), "invalid victory hex ownership");
     require(state.hasValidUnitIndex(), "invalid occupancy index");
@@ -295,6 +378,7 @@ std::string writeSaveText(const SaveGame& save) {
         << "units=" << save.state.units.size() << "\n"
         << "reinforcements=" << save.state.pendingReinforcements.size() << "\n"
         << "leaders=" << save.state.leaders.size() << "\n"
+        << "orgs=" << save.state.orgs.size() << "\n"
         << "currentturn=" << save.state.turn << "\n"                    // [format doc sav.md:23]
         << "currentplayer=" << save.state.currentSide << "\n"           // [format doc sav.md:23]
         << "first_player=" << save.state.firstPlayer << "\n"            // [format doc sav.md:23]
@@ -312,13 +396,10 @@ std::string writeSaveText(const SaveGame& save) {
         << "weapons_captured=" << loss.weaponCostCaptured[0] << "," << loss.weaponCostCaptured[1] << "\n"  // [format doc sav.md:23]
         << "leaderslost=" << loss.leadersLost[0] << "," << loss.leadersLost[1] << "\n";
 
-    for (size_t i = 0; i < save.state.units.size(); ++i)
-        writeUnit(out, "unit " + std::to_string(i), save.state.units[i]);
-    for (size_t i = 0; i < save.state.pendingReinforcements.size(); ++i)
-        writeUnit(out, "reinforcement " + std::to_string(i), save.state.pendingReinforcements[i]);
-
-    for (size_t i = 0; i < save.state.leaders.size(); ++i)
-        writeLeader(out, static_cast<int>(i), save.state.leaders[i]);
+    writeNumberedSections(out, "unit", save.state.units, writeUnit);
+    writeNumberedSections(out, "reinforcement", save.state.pendingReinforcements, writeUnit);
+    writeNumberedSections(out, "leader", save.state.leaders, writeLeader);
+    writeNumberedSections(out, "org", save.state.orgs, writeOrg);
 
     const auto hexOrders = save.state.multiOccupantHexOrders();
     if (!hexOrders.empty()) {
@@ -379,7 +460,8 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
 
         const IniDoc& saveSec = root.section("save");
         save.version = parseInt(saveSec.value("version"), "save.version");
-        if (save.version != kSaveFormatVersion) return fail("unsupported save version " + std::to_string(save.version));
+        if (!supportedSaveVersion(save.version))
+            return fail("unsupported save version " + std::to_string(save.version));
         save.scenarioStem = saveSec.value("scenario");
         save.displayName = saveSec.value("name");
 
@@ -387,6 +469,7 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
         const int unitCount = readCount(root, sessionSec, "units");
         const int reinforcementCount = readCount(root, sessionSec, "reinforcements");
         const int leaderCount = readCount(root, sessionSec, "leaders");
+        const int orgCount = readCount(root, sessionSec, "orgs");
 
         save.state.turn = readInt(sessionSec, "currentturn", save.state.turn);
         save.state.currentSide = readInt(sessionSec, "currentplayer", save.state.currentSide);
@@ -417,17 +500,11 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
         readPairInto(sessionSec, "weapons_captured", loss.weaponCostCaptured);
         readPairInto(sessionSec, "leaderslost", loss.leadersLost);
 
-        save.state.units.reserve(static_cast<size_t>(std::max(unitCount, 0)));
-        for (int i = 0; i < unitCount; ++i)
-            save.state.units.push_back(parseUnit(root.section("unit " + std::to_string(i))));
-        save.state.pendingReinforcements.reserve(static_cast<size_t>(std::max(reinforcementCount, 0)));
-        for (int i = 0; i < reinforcementCount; ++i)
-            save.state.pendingReinforcements.push_back(
-                parseUnit(root.section("reinforcement " + std::to_string(i))));
-
-        save.state.leaders.reserve(static_cast<size_t>(std::max(leaderCount, 0)));
-        for (int i = 0; i < leaderCount; ++i)
-            save.state.leaders.push_back(parseLeader(root.section("leader " + std::to_string(i))));
+        save.state.units = parseNumberedSections<BattleUnit>(root, "unit", unitCount, parseUnit);
+        save.state.pendingReinforcements =
+            parseNumberedSections<BattleUnit>(root, "reinforcement", reinforcementCount, parseUnit);
+        save.state.leaders = parseNumberedSections<LeaderState>(root, "leader", leaderCount, parseLeader);
+        save.state.orgs = parseNumberedSections<OrgState>(root, "org", orgCount, parseOrg);
 
         save.state.rebuildUnitIndex();
         if (hasSection(root, "stacks")) {

@@ -37,8 +37,8 @@ using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fi
 // overwhelming-force ratio ONLY once a unit's own stat7 AND stat8 have
 // BOTH already fallen below a leader-derived `breakPoint` AND a combined
 // leader+stat9+deficit score stays <= 89 (combat.cpp's own routCheck
-// citation has the full derivation). No leader (leaderInfluenceValue=0.0)
-// gives breakPoint=round((200-0)*0.2-10)=30 -- every test below that needs
+// citation has the full derivation). No leader (leaderInfluenceValue=1.0,
+// 0044aed0's clamp) gives breakPoint=round((200-1)*0.2-10)=30 -- every test below that needs
 // to actually REACH the ratio keeps the checked unit's stat7/stat8 at 10
 // (comfortably under 30) unless the test is specifically about the
 // pre-checks themselves.
@@ -327,6 +327,7 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     st.units[1].supply = 8;
 
     FixedRng rng(32767);
+    passMeleeLadder(st.units[0]);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                       map, rng, nullptr);
@@ -337,33 +338,14 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});
 }
 
-TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the first empty one in "
-          "compass order (bug 11 fix, mutation-sensitive)") {
-    // The prior port returned the first empty passable neighbour in a FIXED
-    // hexNeighbors order (only the single facing direction skipped), with no
-    // away-preference -- so a diagonal attacker could send the defender to a
-    // CLOSER hex. Here the attacker sits directly E of the defender:
-    //   defender @ (2,2)=202 (even col); attacker @ (3,2)=302, hexNeighbors'
-    //   own index 1 (rules/movement.cpp's even-column branch: (col,row-1)
-    //   idx0=201, (col+1,row) idx1=302, (col+1,row+1) idx2=303, (col,row+1)
-    //   idx3=203, (col-1,row+1) idx4=103, (col-1,row) idx5=102 -- corrected
-    //   parity, Stage 7 Task 9).
-    // hexDistance from each non-facing neighbour to the attacker (302), under
-    // the TRUE axial/cube metric (Wave 5 Task D fix -- RE-DERIVED, the old
-    // "diamond" formula this test originally baked its 103 expectation
-    // against under-counted 203 by one hex, see hexDistance's own citation):
-    //   201->1, 303->1, 203->2, 103->2, 102->2. 203, 103, AND 102 now tie for
-    // farthest (a three-way tie, not the old two-way 103/102 tie);
-    // hexNeighbors' own index order (stable-sort tiebreak, ties keep their
-    // ORIGINAL relative order) puts 203 (idx3) before 103 (idx4) and 102
-    // (idx5), so the AWAY-ordered code returns 203. The OLD fixed-order code
-    // (skip only the facing idx1, then first-empty in raw index order) would
-    // instead return idx0=201 -- distance 1, NOT farther than the defender's
-    // own start. Mutation guard: revert the away-sort and this returns 201
-    // instead of 203.
+TEST_CASE("findRetreatHex: an adjacent attacker E of an even-column defender sends it straight back SW "
+          "(0048a490 first probe d+3)") {
+    // defender @ (2,2)=202; attacker @ (3,2)=302 = hexNeighbors index 1, so d = 1 and
+    // the probes are 103 (d+3), 203 (d+2), 102 (d+4), 303 (d+1), 201 (d+5); direction
+    // d (302) is never probed. 5x5: 103 and 203 (row 3) are playable.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 4);
+    const ScenarioMap map = makeUniformMap(5, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -377,30 +359,20 @@ TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the 
     const std::optional<int> hex =
         findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, unitTypes, map, tileInfo, terrFx, transFx);
     REQUIRE(hex.has_value());
-    CHECK(*hex == 203);  // the away hex (dist 2), NOT the fixed-order-first idx0=201 (dist 1)
+    CHECK(*hex == 103);
 }
 
 TEST_CASE("findRetreatHex: an escape hex holding ONE Stack-compatible friendly (infantry retreating "
           "onto an artillery occupant) is a legal retreat destination, not a hard block (issue #9 fix, "
           "mutation-sensitive) [RE 0048a490 + 004dca30]") {
-    // Mover (infantry, Stack=1) at (1,1)=101; awayFromHex=(1,0)=100 (the
-    // attacker's direction, the facing dir, skipped). hexNeighbors(1,1)
-    // (odd column) gives the other five directions as 200, 201, 102, 1, 0.
-    // Four are enemy-side hard blocks (200, 201, 1, 0); the fifth (102)
-    // holds a FRIENDLY artillery occupant (Stack=2, mover's Stack=1 --
-    // different, so stackPairAllowed admits it). Before this fix,
-    // findRetreatHex is empty-hex-only (combat.h/combat.cpp's own KNOWN
-    // DISCREPANCY note), so 102 only qualifies for the one-ring-deeper
-    // fallback queue -- and that next ring is fully sealed too: 102's own
-    // neighbours are 101/201/1 (already visited from ring 0), 103 (off this
-    // 3x3 map), and 202/2 (additional enemy blocks below). So the OLD code
-    // returns nullopt (trapped -> destroyed by resolveRetreatOrDestroy). The
-    // FIX admits 102 directly at ring 0, same priority as an empty hex --
-    // `0048a490`'s own `FUN_004dca30` gate makes no empty-vs-occupied
-    // distinction (combat.md's Stage 8 Task 4 note).
+    // Mover (infantry, Stack=1) at (1,1)=101; awayFromHex=(1,0)=100 (N, d = 0).
+    // hexNeighbors(1,1) (odd column): probes S 102, SE 201, SW 1, NE 200, NW 0.
+    // 200, 201, 1 and 0 are enemy-held; 102 holds a FRIENDLY artillery occupant
+    // (Stack=2, mover's Stack=1 -- different, so stackPairAllowed admits it) and is
+    // probed first, so 004dca30 admits it directly. 4x4: 102 (row 2) is playable.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    const ScenarioMap map = makeUniformMap(4, 4);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -408,11 +380,11 @@ TEST_CASE("findRetreatHex: an escape hex holding ONE Stack-compatible friendly (
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/100, /*origMen=*/100),  // mover: infantry
          makeUnit(2000, 0, /*hex*/102, 0, 9007, 5, /*men=*/100, /*origMen=*/100),  // friendly artillery (Stack=2)
-         makeUnit(3000, 1, /*hex*/200, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // enemy hard blocks (ring 0)
+         makeUnit(3000, 1, /*hex*/200, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // enemy hard blocks
          makeUnit(3001, 1, /*hex*/201, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
          makeUnit(3002, 1, /*hex*/1, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
          makeUnit(3003, 1, /*hex*/0, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
-         makeUnit(3004, 1, /*hex*/202, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // seals 102's own ring-1
+         makeUnit(3004, 1, /*hex*/202, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // seals 102's own neighbours
          makeUnit(3005, 1, /*hex*/2, 0, 9001, 5, /*men=*/50, /*origMen=*/50)},
         unitTypes, weapons);
     for (auto& u : set.roster.units) u.weaponId = 501;
@@ -429,15 +401,14 @@ TEST_CASE("findRetreatHex: negative twin -- a same-Stack friendly occupant (infa
           "still traps, only a Stack-compatible occupant is admitted (issue #9 negative guard) "
           "[RE 0048a490 + 004dca30]") {
     // Identical geometry/blockers to the positive test above, but hex 102
-    // holds a friendly INFANTRY unit (Stack=1, same as the mover) instead of
-    // artillery. stackPairAllowed(1,1) is false (same Stack never mixes),
-    // so 102 does NOT qualify for direct admission even under the fix; it
-    // only queues as 0048a490's own occupancy==1-same-side fallback ring
-    // root, and that next ring is fully sealed by the same blockers -- so
-    // findRetreatHex still returns nullopt (trapped -> destroyed).
+    // holds a friendly INFANTRY unit (Stack=1, same as the mover).
+    // stackPairAllowed(1,1) is false, so 102 is not admitted; it is 0048a490's
+    // occupancy==1-same-side fallback root. Root 102 (away 101, d = 0) probes
+    // S 103 (row 3, not playable on 4x4: skipped), then 202, 2, 201, 1,
+    // all enemy-held -- so findRetreatHex returns nullopt (trapped -> destroyed).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    const ScenarioMap map = makeUniformMap(4, 4);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -461,25 +432,16 @@ TEST_CASE("findRetreatHex: negative twin -- a same-Stack friendly occupant (infa
     CHECK_FALSE(hex.has_value());
 }
 
-TEST_CASE("findRetreatHex: a Stack-compatible occupied hex is not deprioritized behind an empty hex at "
-          "the same away-distance -- 0048a490's admission gate treats them identically, direction order "
-          "is the only tie-break (issue #9 ordering pin) [RE 0048a490 + 004dca30]") {
-    // Same base geometry as the "retreats to a hex FARTHER..." test above:
-    // defender @ 202 (even col), awayFromHex=302. Away-distances: 201->1,
-    // 303->1, 203->2, 103->2, 102->2 -- a three-way tie for farthest, tie-
-    // broken by hexNeighbors' own fixed index order: 203 (idx3) before 103
-    // (idx4) before 102 (idx5). Hard-block 203 (enemy side) to remove the
-    // otherwise-winning tied hex; put a Stack-compatible friendly artillery
-    // at 103 (checked SECOND in tie order) and leave 102 (checked THIRD)
-    // empty. 0048a490's own admission gate (`FUN_004dca30`) makes no empty-
-    // vs-occupied distinction (combat.md's Stage 8 Task 4 note) -- so 103
-    // wins here purely because it is reached first in the tie order, NOT
-    // because 102 is skipped for being empty. If the port instead preferred
-    // empty hexes ahead of stack-compatible ones, 102 would win; it does
-    // not.
+TEST_CASE("findRetreatHex: a Stack-compatible friendly hex is admitted at the same priority as an empty "
+          "hex -- 0048a490's gate 004dca30 makes no empty-first distinction (issue #9 ordering pin) "
+          "[RE 0048a490 + 004dca30]") {
+    // defender @ 202 (even col), attacker @ 302 (d = 1): probes 103, 203, 102, ...
+    // 103 holds a Stack-compatible friendly artillery and is probed first, so it
+    // wins although 102 is empty and open; 203 is enemy-held for good measure.
+    // If the port preferred empty hexes, 102 would win. 5x5: 103 (row 3) is playable.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 4);
+    const ScenarioMap map = makeUniformMap(5, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -528,6 +490,7 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
     st.units[1].supply = 8;
 
     FixedRng rng(32767);  // never wins a leader-death roll
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -560,9 +523,9 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // calcAttackNumber (combat.cpp:1087-1123): attackNumber =
-    // (stat9*4*0.2 - terrainTerm)*0.02 = stat9*0.016 - terrainTerm*0.02 (no
-    // leader -> leaderStat=0; elevation stays a hardcoded 0.0 stub, issue #17
+    // calcAttackNumber (attackNumberCore): attackNumber =
+    // ((stat9*4 + 1)*0.2 - terrainTerm)*0.02 = stat9*0.016 + 0.004 - terrainTerm*0.02 (no
+    // leader -> leaderStat=1, 0044aed0's clamp; elevation stays a hardcoded 0.0 stub, issue #17
     // -- terrain is LIVE as of Wave 3: this fixture's makeUniformTerrFx()
     // class-1 grass row resolves TerrFxRow::morale=+3 at this unit's own
     // hexId 202, so terrainTerm=3 below) -- FIX (W1-A, calcAttackNumber's
@@ -609,13 +572,15 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;    // clears the supply<1 constant bump -- keeps the constants at their bare 0.85/1.15
-        st.units[0].stat7 = 100;   // clears retreatCheck's own stat<2 low-org-stat escape hatch (combat.cpp:1161)
+        st.units[0].stat7 = 100;   // clears retreatCheck's own stat<2 low-org-stat escape hatch
         st.units[0].stat8 = 100;   // (this unit's OWN stats -- the opponent's are never read by that gate)
         st.units[0].stat9 = stat9;  // the ONLY term calcAttackNumber's friendlyCount reads (post-fix)
         st.units[1].stat7 = 100;   // opponent: comparably strong (W1-A gap-2 citation above) -- defeats
         st.units[1].stat8 = 100;   // "well-supported" so the attackNumber band actually decides
+        FixedRng noRolls(99);  // the found-branch stat rolls all miss
         return resolveMoraleOutcome(st, /*unitIdx=*/0, /*opponentIdx=*/1, /*awayFromHex=*/st.units[1].hexId,
-                                    unitTypes, weapons, terrFx, transFx, tileInfo, map);
+                                    unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                                    RetreatRollInputs{0, 0, noRolls});
     };
 
     // stat9=60 -> attackNumber=(60*0.8-3)*0.02=0.9, in [routConstant 0.85,
@@ -766,8 +731,9 @@ TEST_CASE("calcAttackNumberThresholds [RE] fix round (spec-review correction): t
     // [RE] both candidates derived inline from the SAME pinned formula
     // (combat.md's FUN_00464f70 pin), differing ONLY in which hex's Morale
     // value feeds the terrain term.
-    const double usingUnitOwnHex = ((60.0 * 4.0 + 0.0) * 0.2 - 5.0) * 0.02;    // WRONG (the reverted bug)
-    const double usingOpponentHex = ((60.0 * 4.0 + 0.0) * 0.2 - 40.0) * 0.02;  // CORRECT (this fix)
+    // The leaderless unit's +0x70 slot reads 1 (0044aed0's [1,99] clamp).
+    const double usingUnitOwnHex = ((60.0 * 4.0 + 1.0) * 0.2 - 5.0) * 0.02;    // WRONG (the reverted bug)
+    const double usingOpponentHex = ((60.0 * 4.0 + 1.0) * 0.2 - 40.0) * 0.02;  // CORRECT (this fix)
     REQUIRE(usingUnitOwnHex != Catch::Approx(usingOpponentHex));  // sanity: the two candidates must differ
     CHECK(actual.attackNumber == Catch::Approx(usingOpponentHex));
     CHECK(actual.attackNumber != Catch::Approx(usingUnitOwnHex));
@@ -951,7 +917,7 @@ TEST_CASE("attemptRally [INV]: the self-as-opponent call (combat.h's own disclos
     CHECK(onHill == Catch::Approx(onFlat));
 }
 
-TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a legal-hex kRout, and "
+TEST_CASE("resolveMoraleOutcome: BattleUnit::outcomeCode is stamped 2 on a kRout, and "
           "NEVER on a plain kRetreat [RE issue #13 A1 pin: 0048aba0:298-303/0048c510:303,613,663/"
           "0048dee0:171/0048e740:363,393 -- every do_the_combat wrapper gates the roster +0xac write on "
           "outcome==2 (kRout) specifically, with an explicit no-write else arm for outcome==1 (kRetreat)]") {
@@ -990,8 +956,10 @@ TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a le
         st.units[0].stat9 = stat9;
         st.units[1].stat7 = 100;
         st.units[1].stat8 = 100;
+        FixedRng noRolls(99);  // the found-branch stat rolls all miss
         const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons,
-                                                              terrFx, transFx, tileInfo, map);
+                                                              terrFx, transFx, tileInfo, map,
+                                                              RetreatRollInputs{0, 0, noRolls});
         return std::make_pair(out, st.units[0].outcomeCode);
     };
 
@@ -1038,6 +1006,7 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
     st.units[0].supply = 8;
 
     FixedRng rng(32767);  // max rngTerm -- clamps fp to its own [0,0x26ac] ceiling, pushing severity to its 0.5 cap
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);          // the 1-man defender was wiped outright
@@ -1061,14 +1030,11 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Same hex layout as the F2 regression guard above: attacker at 101,
-    // defender at 102, three same-side blockers on the defender's
-    // away-preferred escape hexes so its own post-forward-round rout
-    // (default org stats -- retreatCheck's own stat<2 gate always fires) is
-    // forced to (2,1)=201, a REAL hexNeighbors-neighbour of the attacker
-    // (RE-DERIVED for the Stage 7 Task 9 hex-parity fix -- melee reach needs
-    // exact hexNeighbors membership, not just hex-distance 1; see the F2
-    // guard's own citation for the shared-neighbour derivation) -- INSIDE
+    // Same hex layout as the F2 regression guard above: attacker at 101 (N,
+    // d = 0), defender at 102. Its post-forward-round rout (default org stats
+    // -- retreatCheck's own stat<2 gate always fires) probes 103, 202 and 2,
+    // each a lone same-Stack friend (refused, queued as fallback roots), then
+    // d+1 = (2,1)=201 admits: a neighbour of the attacker -- INSIDE
     // melee reach, so the return-fire round (C3's own reach gate) still runs
     // instead of being dodged by the retreat. The ATTACKER is the fragile one
     // this time (men=1); the defender is massively overmatched-the-other-way
@@ -1089,6 +1055,7 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     st.units[1].supply = 8;  // the return-fire shooter needs ammo
 
     FixedRng rng(32767);  // never wins a leader-death roll
+    passMeleeLadder(st.units[0]);
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1121,33 +1088,49 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
 // dispatch site anywhere -- not ported, and guarded against below.
 // ---------------------------------------------------------------------------
 
+namespace {
+// CR 0x18 fixtures: an attacker the melee ladder admits -- 004651c0 at
+// stat7/8/9 = 25 (Beginner, > 24), 00464e50 on strength (lround(.4375^2 * 100) = 19 >
+// 4 * 3 for the 40-man, zero-stat defender) -- whose own predictBreakOutcome still
+// resolves kRout through the firepower ratio: attack number (25*.8 - 3) * .02 = 0.34 < 0.9,
+// and the defender's high-Power weapon 508 makes ratio1 > 0.5 (the mechanism of the
+// "predictBreakOutcome fires" aggregate test below). A zero-stat attacker, whose
+// stat < 2 escape hatch would force the rout, cannot attack at all (rung 4).
+void addHighPowerWeapon(SpreadTable& weapons) {
+    weapons.rows.push_back({"508", "0", "1000000", "50", "0", "8", "1", "", "", "", "", "", ""});
+}
+BattleState cr18State(const SpreadTable& unitTypes, const SpreadTable& weapons) {
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/40, /*origMen=*/40)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster.units[1].weaponId = 508;  // melee, Range 0
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
+    return st;
+}
+}  // namespace
+
 TEST_CASE("resolveAttack: CR 0x18 fires for a kMelee attacker whose own predictBreakOutcome "
           "resolves kRout, decrementing historyStat by exactly 3, and leaves the defender's own "
           "slot untouched (CR 0x19 confirmed dead) [RE 00492130:174-188 (CR 0x18 dispatch), "
           "0048aba0:608 (the ONLY live call site, discriminant 9), FUN_004685c0 case 9 raw-disasm "
           "0x46874d = -3]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
+    SpreadTable weapons = makeWeapons();
+    addHighPowerWeapon(weapons);
     const ScenarioMap map = makeUniformMap(2, 2);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Attacker keeps makeUnit's own default org stats (stat7/8/9=0) --
-    // predictBreakOutcome's own stat<2 escape hatch (combat.h's own
-    // citation, the SAME one retreatCheck/routCheck rely on elsewhere in
-    // this file) always resolves kRout for it, regardless of the defender.
-    // Weapon 501 (Range=0) -> kMelee dispatch (no attackedFromDir log
-    // pre-set, so never kRearAttack).
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
-         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
-        unitTypes, weapons);
-    for (auto& u : set.roster.units) u.weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[1].supply = 8;
+    BattleState st = cr18State(unitTypes, weapons);
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+            MoraleOutcome::kRout);
     REQUIRE(st.units[0].historyStat == 0);
     REQUIRE(st.units[1].historyStat == 0);
 
@@ -1166,22 +1149,15 @@ TEST_CASE("resolveAttack: CR 0x18's own clamp only engages at the floor, -20 -- 
           "[RE FUN_0048f760 raw-disasm: `< -0x14` -> exactly -20 (bytes ec ff ff ff), reproduced via "
           "std::clamp]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
+    SpreadTable weapons = makeWeapons();
+    addHighPowerWeapon(weapons);
     const ScenarioMap map = makeUniformMap(2, 2);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
     auto runOnce = [&](int startingHistoryStat) {
-        ScenarioSet set = makeSet(
-            {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
-             makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
-            unitTypes, weapons);
-        for (auto& u : set.roster.units) u.weaponId = 501;
-        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-        BattleState st = buildBattleState(set);
-        st.units[0].supply = 8;
-        st.units[1].supply = 8;
+        BattleState st = cr18State(unitTypes, weapons);
         // Stands in for "N-1 prior CR 0x18 events already accumulated" --
         // the clamp's own boundary behavior doesn't depend on HOW the field
         // got there, only on what the NEXT -3 does to it.
@@ -1210,25 +1186,21 @@ TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though pre
           "predictBreakOutcome itself IS shared by both wrappers per combat.h's own citation -- this "
           "guards against gating on that shared computation instead of the dispatch kind]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
+    SpreadTable weapons = makeWeapons();
+    addHighPowerWeapon(weapons);
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, 100, 100), makeUnit(2000, 1, 1, 0, 9002, 5, 100, 100)}, unitTypes,
-        weapons);
-    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[1].supply = 8;
+    BattleState st = cr18State(unitTypes, weapons);
     // Pre-mark the OPPOSITE direction into the defender's own log
     // (checkRearAttack's own citation, same mechanism the dedicated
     // kRearAttack dispatch test above uses) so this attack registers as a
     // rear attack rather than plain kMelee.
     st.units[1].attackedFromDir.fill(true);
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                                /*coverRearState=*/true) == MoraleOutcome::kRout);
 
     FixedRng rng(40);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
@@ -1247,9 +1219,8 @@ TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though pre
 // resolved to kNone (still standing).
 // ---------------------------------------------------------------------------
 
-TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long-range defender "
-          "can send the attacker itself into a forced retreat "
-          "[RE 0048e740 disasm: the attacker-slot second morale-check loop, gated on !bVar2]") {
+TEST_CASE("resolveAttack: kRangedMutual attacker rout -- a standing long-range defender routs a lone "
+          "attacker, which 00498990 keeps on its own hex [RE 0048e740 attacker slot, 00498990 step 1]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     // Both artillery-range weapons (Range=5 > 1) so dispatch is kRangedMutual
@@ -1298,6 +1269,9 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     st.units[1].stat9 = 100;  // pre-attack value only -- overwritten by the forward round's own refresh
     st.units[1].stat10 = 100;
     st.units[1].stat11 = 100;
+    // 00464e50: attacker stat9 only -- stat7/stat8 stay 0 so retreatCheck's
+    // `stat7 < 2` floor still routs the attacker once its own check is reached.
+    passWorthiness(st.units[0]);
 
     FixedRng rng(40);  // clean rngTerm; weak weapon keeps severity/casualties modest either way
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/104, unitTypes, rangedWeapons, terrFx, transFx,
@@ -1307,16 +1281,107 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     REQUIRE(st.units[1].men > 0);  // the defender survived casualties -- eligible to "still be standing"
     REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);  // and its own morale check confirms it stood fast
     REQUIRE(st.units[0].men > 0);  // the attacker survived return-fire casualties too -- eligible for its own check
-    // The mutation tooth: without the new block, attackerOutcomeKind would
-    // stay kNone (the pre-fix default) instead of resolving to a real
-    // outcome -- dropping the attacker check fails this.
-    CHECK((r.attackerOutcomeKind == CombatOutcomeKind::kRout ||
-          r.attackerOutcomeKind == CombatOutcomeKind::kRetreat));
-    if (r.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(r.attackerRetreatHexId >= 0);
-    // The attacker really did move (or, in the kRout branch, still moved to
-    // its escape hex -- resolveRetreatOrDestroy's own "legal-hex rout still
-    // moves" reading) away from its start hex.
-    CHECK(st.units[0].hexId != 101);
+    // The attacker's stat7 0 < 2 makes the check a rout (retreatCheck's floor), and
+    // 00498990 keeps a lone attacker on its own hex (Q6, Q8): collapsed, not moved,
+    // never destroyed. Dropping the attacker block leaves the kind kNone.
+    CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+    CHECK(r.attackerRetreatHexId == 101);
+    CHECK(st.units[0].hexId == 101);
+    CHECK(st.units[0].formation == 0);
+    CHECK(st.units[0].outcomeCode == 2);
+}
+
+namespace {
+// The kRangedMutual duel of the case above, generalised: Range-5 weapon 506 on every
+// unit, the defender (index 1) with stats 100 so it stands fast, the attacker (index 0)
+// with stat9 only (worthiness) unless a case sets more. `partnerHex` >= 0 adds a third,
+// side-0 unit there (a stack partner when it is the attacker's hex).
+struct RangedDuel {
+    SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    ScenarioMap map;
+    TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx = makeUniformTerrFx();
+    TransFxTable transFx = makeUniformTransFx();
+    BattleState st;
+
+    RangedDuel(int cols, int rows, int attackerHex, int defenderHex, int partnerHex = -1)
+        : map(makeUniformMap(cols, rows)) {
+        weapons.rows.push_back({"506", "5", "50", "50", "0", "8", "1"});  // Range 5, weak Power
+        std::vector<UnitRecord> units = {makeUnit(1000, 0, attackerHex, 0, 9001, 5, 200, 200),
+                                         makeUnit(2000, 1, defenderHex, 0, 9002, 5, 200, 200)};
+        if (partnerHex >= 0) units.push_back(makeUnit(1001, 0, partnerHex, 0, 9001, 5, 200, 200));
+        ScenarioSet set = makeSet(units, unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 506;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        st = buildBattleState(set);
+        for (BattleUnit& u : st.units) u.supply = 8;
+        BattleUnit& d = st.units[1];
+        d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 100;
+        passWorthiness(st.units[0]);
+    }
+    AttackResult attack(int targetHex, int rollValue = 40) {
+        FixedRng rng(rollValue);
+        return resolveAttack(st, 0, targetHex, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    }
+};
+}  // namespace
+
+TEST_CASE("resolveAttack: a stacked routed kRangedMutual attacker reaches 00498990 step 2 and step 3 with the "
+          "defender's hex", "[stage15][relocation]") {
+    // Attacker 202 with a partner (own hex refused, occupancy 2), defender 204 at distance
+    // 2. stat7 0 routs it (retreatCheck's floor). 204's only neighbour beside 202 is 203.
+    SECTION("step 2: the defender-adjacent neighbour 203") {
+        RangedDuel f(5, 7, 202, 204, 202);
+        const AttackResult r = f.attack(204);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(r.attackerRetreatHexId == 203);
+        CHECK(f.st.units[0].hexId == 203);
+    }
+    SECTION("step 3: 203 and 201 unresolved; the search from 202 away from 204 (d 3) takes d+2 = NW 102") {
+        RangedDuel f(5, 7, 202, 204, 202);
+        setHexTerrain(hexRef(f.map, 203), -1, f.tileInfo);
+        setHexTerrain(hexRef(f.map, 201), -1, f.tileInfo);
+        const AttackResult r = f.attack(204);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(r.attackerRetreatHexId == 102);
+        CHECK(f.st.units[0].hexId == 102);
+        CHECK(f.st.units[0].outcomeCode == 2);
+    }
+}
+
+TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat attack cost before 00498990's "
+          "withdrawal (48ed75..48ed95 precede 48f4bd)", "[stage15][relocation]") {
+    // stat7 10, stat8 80, stat10/11 100 with roll 40: routCheck stands fast and
+    // retreatCheck returns kRetreat (slot outcome 1). The flat -1 comes first, then the
+    // withdrawal takes min(2, what is left): supplyCost is 1 for every supplied attacker.
+    for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 2}, {3, 0}, {2, 0}, {1, 0}}) {
+        INFO("supply before=" << before);
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = 10;
+        a.stat8 = 80;
+        a.stat10 = a.stat11 = 100;
+        a.supply = before;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
+        CHECK(r.supplyCost == 1);
+        CHECK(f.st.units[0].supply == after);
+    }
+    SECTION("supply 0: refused (code 3), nothing charged") {
+        RangedDuel f(4, 5, 101, 104);
+        f.st.units[0].supply = 0;
+        const AttackResult r = f.attack(104);
+        CHECK_FALSE(r.ok);
+        CHECK(r.supplyCost == 0);
+        CHECK(f.st.units[0].supply == 0);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1354,6 +1419,7 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
     st.units[1].stat11 = 50;
 
     FixedRng rng(32767);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
                                          transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
@@ -1496,6 +1562,7 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
         st.units[0].supply = 8;
         REQUIRE(st.units[1].men > 0);  // defensive: should not happen (attrition, not annihilation)
         lastStat9BeforeGate = st.units[1].stat9;
+        passMeleeLadder(st.units[0]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/st.units[1].hexId, unitTypes,
                                              weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
         REQUIRE(r.ok);
@@ -1684,10 +1751,10 @@ TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // u6=40, deliberately far from LeaderState::health's own default (100)
+    // u6=40, deliberately far from LeaderState::health's own default (99, .LDR f10)
     // -- if leaderInfluenceValue regressed to reading .health instead of u6,
     // this test's own independent re-derivation (using u6=40) would NOT
-    // match the production result (which would then use 100).
+    // match the production result (which would then use 99).
     LeaderRecord commander;
     commander.id = 5000;
     commander.u6 = 40;
@@ -1720,12 +1787,13 @@ TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 
     const int expected = expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
                                                  /*leaderBlend=*/40.0);
     CHECK(stat9 == expected);
-    // Mutation guard: if leaderBlend read `.health` (default 100) instead of
-    // u6=40, the helper's own result would land 9 weighted-average points
-    // higher (0.15*(100-40)=9, pre-clamp) -- a DIFFERENT final stat9 than
+    // Mutation guard: if leaderBlend read `.health` (99, .LDR f10) instead of
+    // u6=40, the helper's own result would land 8.85 weighted-average points
+    // higher (0.15*(99-40)=8.85, pre-clamp) -- a DIFFERENT final stat9 than
     // `expected`, not just a different intermediate.
     const int expectedWithHealthMutant =
-        expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*leaderBlend=*/100.0);
+        expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
+                                /*leaderBlend=*/double(st.leaders[0].health));
     CHECK(expected != expectedWithHealthMutant);
 }
 
@@ -1755,6 +1823,7 @@ TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when th
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;
+    passWorthiness(st.units[0]);
 
     FixedRng rng(40);
     const AttackResult r =
@@ -1814,7 +1883,9 @@ TEST_CASE("retreatCheck: well-supported ratio gates override a sub-retreatConsta
         st.units[0].stat8 = 100;
         st.units[0].stat9 = stat9;
         // opponent: makeUnit's own defaults (stat7=stat8=0, men=50) -- weak
-        return resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+        FixedRng noRolls(99);  // the found-branch stat rolls all miss
+        return resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                                    RetreatRollInputs{0, 0, noRolls});
     };
 
     // Mutation tooth: the pre-gap-2 simplified port (attackNumber>=retreatConstant
@@ -2080,6 +2151,7 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
     st.units[1].supply = 8;
 
     FixedRng rng(32767);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -2161,6 +2233,7 @@ TEST_CASE("resolveAttack: comboMoraleAndVp's pool/VP outputs land in state.moral
     REQUIRE(st.vpHexValue == std::array<int, 2>{0, 0});
 
     FixedRng rng(32767);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
                                          map, rng, nullptr);
     REQUIRE(r.ok);
@@ -2239,6 +2312,7 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO 
     st.units[0].supply = 8;
 
     FixedRng rng(32767);
+    passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);
@@ -2303,12 +2377,11 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     // hatch. No return-fire round runs in this fixture (the 1-man defender
     // dies outright in the forward round), so nothing overwrites these
     // before comboMoraleAndVp reads the attacker's outcome.
-    st.units[0].stat7 = 10;
-    st.units[0].stat8 = 20;
-    st.units[0].stat9 = 30;
+    // 004651c0: 25, the smallest Beginner pass; 00464e50 passes on strength.
+    st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
     st.units[1].supply = 8;
 
-    // Attacker direct: strength round(.325*.4*100000)=13000 and Power 50
+    // Attacker direct: strength round(.4375*.4375*100000)=19141 and Power 50
     // saturate at 9900. Defender mode-0 shot: floored strength 1,
     // (stat8+210)*.01=2.1, Power=1000000 -> 10000, Natural=2 -> 1.04;
     // 1*2.1*10000*1.04=21840, also capped 9900. Firepower ratio 1 > .5.
@@ -2325,7 +2398,7 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     // aggregate-input-only and must never touch this field.
     REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
 
-    // Independently re-derive: stat9=30 yields attackNumber .42 < .9;
+    // Independently re-derive: stat9=25 yields attackNumber (20 - 3) * .02 = .34 < .9;
     // the directed firepower ratio above defeats support, so
     // aggregateAttackerOutcome escalates from kNone to kRout for THIS
     // call's own comboMoraleAndVp input. defenderMen is 0 (destroyed) by
@@ -2375,6 +2448,7 @@ TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutc
     st.units[1].supply = 8;
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 10;
+    passWorthiness(st.units[0]);
 
     FixedRng rng(1);
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
@@ -2430,4 +2504,24 @@ TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutc
     const int expectedDefenderDelta = atkRatioSum - int(std::lround(double(defRatioSum) * 0.75)) + defenderClassAdj;
     CHECK(r.attackerMoraleChange == expectedAttackerDelta);
     CHECK(r.defenderMoraleChange == expectedDefenderDelta);
+}
+
+TEST_CASE("leaderInfluenceValue clamps every slot to [1,99]; a leaderless unit reads 1 "
+          "[RE 0044aed0 44b197..44b209]", "[stage15][leaders]") {
+    BattleState st;
+    LeaderState leader;
+    leader.u6 = 0;
+    leader.u7 = 150;
+    leader.u8 = 50;
+    st.leaders = {leader};
+    BattleUnit led;
+    led.leaderIdx = 0;
+    const BattleUnit leaderless;  // leaderIdx -1
+    CHECK(leaderInfluenceValue(st, led, LeaderInfluenceSlot::kMoraleBlend) == 1.0);
+    CHECK(leaderInfluenceValue(st, led, LeaderInfluenceSlot::kSeverityBias) == 99.0);
+    CHECK(leaderInfluenceValue(st, led, LeaderInfluenceSlot::kBreakpoint) == 50.0);
+    for (const auto slot : {LeaderInfluenceSlot::kMoraleBlend, LeaderInfluenceSlot::kSeverityBias,
+                            LeaderInfluenceSlot::kBreakpoint})
+        CHECK(leaderInfluenceValue(st, leaderless, slot) == 1.0);
+    CHECK(leaderU7For(st, leaderless) == 1);
 }

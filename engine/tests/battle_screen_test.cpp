@@ -180,7 +180,7 @@ BattleModel makeStackedTestModel(int side = 0) {
 //
 // `attackerFormation` (Wave 6 Task A, default 1 -- every pre-existing call
 // site stays deployed/byte-identical): 0 puts the attacker in the LIMBERED
-// state canAttackHex's own unlimber gate [RE FUN_00490430:50-54] rejects a
+// state the ranged ladder's limber rung [RE 00490430 490588/4905a3] rejects a
 // Range>1 attacker in, for the doomed-attack/no-modal regression test.
 BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
     ScenarioSet set = makeBareMap();
@@ -216,9 +216,9 @@ BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
     attacker.men = 2000;
     attacker.u7 = 82;
     attacker.u8 = 85;
-    // formation=1 (deployed) by default: canAttackHex's own unlimber gate
+    // formation=1 (deployed) by default: the ranged ladder's limber rung
     // rejects a Range>1 attacker in formation 0 that CAN change formation
-    // (kUnitTypeText's "Form Change"=1 for 9001) -- see canAttackHex's own
+    // (kUnitTypeText's "Form Change"=1 for 9001) -- see the limber rung's own
     // citation. `attackerFormation` (this function's own citation) lets a
     // caller opt INTO that rejection instead.
     attacker.formation = attackerFormation;
@@ -250,7 +250,7 @@ BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
 
     set.roster = resolveTestRoster({attacker, defenderArty, defenderInf}, {confedOrg, unionOrg});
     // BattleState::supply reads a raw UDT field this synthetic UnitRecord
-    // (no .raw blob) never populates -- defaults to 0, which canAttackHex's
+    // (no .raw blob) never populates -- defaults to 0, which the ladder's
     // own supply gate rejects outright. buildFixtureModel's own supply
     // param stamps it directly on the built state, same workaround
     // combat_test.cpp's own fixtures use.
@@ -756,6 +756,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
 
     set.roster = resolveTestRoster({confedA, enemyE, enemyG, enemyF}, {confedOrg, unionOrg});
     BattleModel m = buildFixtureModel(std::move(set));
+    rules_test::passMeleeLadder(m.state.units[0]);
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -763,7 +764,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
 
     // The synthetic roster doesn't author a raw supply field (defaults 0);
-    // canAttackHex's supply gate would empty the set. Author it, then re-select
+    // the ladder's supply rung would empty the set. Author it, then re-select
     // A (which recomputes the shading with the new supply).
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     REQUIRE(s.devSelectHex(505));  // selects A (index 0) and recomputes shading
@@ -821,7 +822,7 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     confedA.men = 100;
     // Deployed (formation 1): this test is about the Range CAP, not the
     // unlimber gate (Wave 6 Task C fix round -- attackEligibilityFrom now
-    // reproduces canAttackHex's own unlimber gate for the SHADING overlay
+    // reproduces the ranged ladder's limber rung for the SHADING overlay
     // too, not just the click lane, so a LIMBERED Range>1 attacker left at
     // the roster's default formation 0 would shade EVERY enemy here
     // regardless of Range; see the dedicated unlimber-shading test just
@@ -853,6 +854,7 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
 
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
+    rules_test::passWorthiness(BattleScreenTestApi::modelForTest(s).state.units[0]);
     REQUIRE(s.devSelectHex(505));
     REQUIRE(*s.model().selectedUnit == 0);
 
@@ -864,14 +866,13 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
 
 TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (formation 0) Range>1 "
           "attacker shades EVERY enemy, including one genuinely within its weapon Range -- the "
-          "unlimber gate now governs the shading overlay, not just the click lane -- pre-fix-fail "
-          "(the shading loop used to skip canAttackHex's unlimber check entirely)",
+          "unlimber gate now governs the shading overlay, not just the click lane",
           "[battle_screen]") {
     // SAME fixture shape as the Range-cap test just above, but Confed A is
     // left at its roster default formation (0, limbered) -- kUnitTypeText's
-    // "Form Change"=1 means it CAN deploy, so canAttackHex's own unlimber
-    // gate (combat.cpp) refuses it "This unit must be deployed before it can
-    // fire" regardless of range. Before this task, the shading overlay never
+    // "Form Change"=1 means it CAN deploy, so the ranged ladder's limber rung
+    // (combat_eligibility.cpp, code 10, silent) refuses it
+    // regardless of range. Before this task, the shading overlay never
     // ran that gate at all (it only probed withinWeaponReach), so G (well
     // within Range=5) rendered UNSHADED even though a real click on it was
     // always going to be refused -- exactly the shading/click-lane
@@ -975,6 +976,8 @@ struct EligibilityHarness {
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kEligibilityUnitTypeText);
         writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kEligibilityWeaponText);
+        writeTextFile(dir / "SPREAD" / "BRANCH.TXT", cwg2::test::kBranchText);
+        writeTextFile(dir / "SPREAD" / "RANK.TXT", cwg2::test::kRankText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kEligibilityTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
@@ -1034,7 +1037,9 @@ BattleModel makeEligibilityModel(int weaponId, int formation, int mp, int enemyH
         reinterpret_cast<const uint8_t*>(kEligibilityWeaponText.data()), kEligibilityWeaponText.size(),
         "WEAPON.TXT");
     set.roster = resolveRoster({attacker, enemy}, {}, {confedOrg, unionOrg}, unitTypes, weapons);
-    return buildFixtureModel(std::move(set));
+    BattleModel m = buildFixtureModel(std::move(set));
+    rules_test::passMeleeLadder(m.state.units[0]);
+    return m;
 }
 }  // namespace
 
@@ -1076,7 +1081,7 @@ TEST_CASE("Wave 6 Task C [INV]: attackable shading and the click lane AGREE, ove
                 BattleScreen s(makeEligibilityModel(axis.weaponId, formation, mp, axis.enemyHex));
                 s.enter(h.ctx);
                 s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
-                BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // canAttackHex's supply gate
+                BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
                 REQUIRE(s.devSelectHex(505));
                 REQUIRE(*s.model().selectedUnit == 0);
 
@@ -1154,10 +1159,12 @@ static ScenarioSet makeMoveAndAttackSet(int moveP) {
 TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy moves the unit "
           "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
     Harness h;
-    BattleScreen s(buildFixtureModel(makeMoveAndAttackSet(5)));
+    BattleModel m = buildFixtureModel(makeMoveAndAttackSet(5));
+    rules_test::passMeleeLadder(m.state.units[0]);
+    BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
-    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // canAttackHex's supply gate
+    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
     REQUIRE(s.devSelectHex(505));                       // select A, recompute shading
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].hexId == 505);
@@ -1232,7 +1239,9 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     ScenarioSet set = makeMoveAndAttackSet(/*moveP=*/5);
     set.roster.units[1].hexId = 506;  // adjacent to A at 505
     Harness h;
-    BattleScreen s(buildFixtureModel(std::move(set)));
+    BattleModel m = buildFixtureModel(std::move(set));
+    rules_test::passMeleeLadder(m.state.units[0]);
+    BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
@@ -1259,34 +1268,35 @@ TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
 }
 
 TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex attempts an "
-         "attack and gets rejected -- selection/position unchanged, rejection hint + modal shown") {
+         "attack and gets rejected -- selection/position unchanged, rejection modal shown") {
     // Superseded framing: Task 12 originally found left-click fully inert
     // (movement hadn't landed); Task 8 wired movement but left enemy hexes
     // inert pending Task 10's own gesture. Task 10 Commit D wires the real
-    // attack attempt -- makeTestModel()'s own confed unit carries no raw
-    // supply field (defaults to 0, canAttackHex's own FIRST gate), so this
-    // click is a REAL attack attempt rejected on supply -- the outcome (no
-    // move, no selection change) looks the same as the old "inert" framing,
-    // but for a different, now-real reason, with real rejection feedback.
+    // attack attempt -- the enemy at (10,10) is beyond any approach the
+    // unit's 5 MP reaches, so 00491260's rung 2 (no path, code 1) refuses it
+    // before the supply rung (the unit carries no raw supply field) -- the
+    // outcome (no move, no selection change) looks the same as the old
+    // "inert" framing, but for a real reason, with real rejection feedback.
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(*s.model().selectedUnit == 0);
 
+    const std::string hintBefore = s.hud().messageText();
     const ScreenXY sxy = hexToScreen(*s.camera(), 10, 10);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
     CHECK(*s.model().selectedUnit == 0);       // selection unchanged
     CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
-    CHECK(s.hud().messageText() == "Out of supply");
+    CHECK(s.hud().messageText() == hintBefore);  // code 1 is a message arm: modal only, strip untouched
     CHECK(s.turnModalOpen());  // presentAttackResult's own rejection modal
+    CHECK(s.arrivalModalMessage() == kNoPathText);  // 00491260: rung 2 (no path) precedes rung 7 (supply)
 }
 
-TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a COMPLETE "
-         "presentation no-op when the acting side is AI-controlled -- no modal, no hint/beep "
+TEST_CASE("Wave 8 Task R: a port-gate attack rejection (already fired) is a COMPLETE "
+         "presentation no-op when the acting side is AI-controlled -- no modal, no hint, no No_sir "
          "[owner playtest bug: the AI's own rejected attacks were surfacing the human's "
-         "\"Sir, there is no chance of attacking\" modal repeatedly during its half] -- "
-         "pre-fix-fail (the modal/hint assertions below)") {
+         "rejection modal repeatedly during its half; 00490330 Q12]") {
     Harness h;
     BattleModel m = makeTestModel(/*side=*/1);  // human plays Union (side 1)
     m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
@@ -1295,29 +1305,31 @@ TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.aiControlled(0));
+    // The port-only "already fired" gate (kNone): for a human seat it plays
+    // No_sir AND opens the modal (no refusal writes the hint strip), so both
+    // halves of the AI gate below are tested, and the strip stays untouched.
+    BattleScreenTestApi::modelForTest(s).state.units[0].fired = true;
 
-    // Bypasses AiTurnDriver entirely (devIssueAttack is the SAME seam
-    // devIssueMove/devIssueDigIn use, and the exact call ai_turn_driver.cpp's
-    // own dispatchMoveOrAttack makes) -- isolates the PRESENTATION gate
-    // (finalizeAttack/presentAttackResult) from the driver's own separate
-    // pre-filter (devAttackRangePtr(), ai_turn_driver.cpp), which never even
-    // gets a chance to run here since nothing calls it. The SAME rejection
-    // (no supply -- makeTestModel()'s own confed unit, "Out of supply") the
-    // human test just above hits.
+    // devIssueAttack is the call ai_turn_driver.cpp's dispatchMoveOrAttack
+    // makes; it bypasses the driver's own pre-filter (devAttackRangePtr()), so
+    // only the presentation gates (presentRefusalCue, presentAttackResult) decide.
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const BattleState before = s.model().state;
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/10, /*row=*/10);
     CHECK_FALSE(result.ok);
-    CHECK(*s.model().selectedUnit == 0);           // selection unchanged
-    CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
-    CHECK_FALSE(s.model().state.units[0].fired);   // canAttackHex's own no-mutation-on-rejection contract
+    CHECK(result.refusal == AttackRefusal::kNone);
+    CHECK(result.reason == "This unit has already fired");
+    CHECK(*s.model().selectedUnit == 0);  // selection unchanged
+    CHECK(s.model().state == before);     // a rejection mutates nothing
 
-    // THE TOOTH: neither the rejection modal nor the hint/beep hint-strip
-    // text fires for the AI -- both halves of "modal + hint + beep" the
-    // owner's bug report covers. Pre-fix, these both fail: presentAttackResult
-    // opens the SAME "Sir, there is no chance of attacking..." modal a human
-    // would see (turnModalOpen() true), and finalizeAttack's rejectHint sets
-    // the SAME "Out of supply" hint the human test above asserts.
+    // THE TOOTH (Q12: an AI-issued refusal shows and plays nothing).
+    // turnModalOpen: guarded by presentAttackResult's aiControlsCurrentSide()
+    // gate. The No_sir count: guarded by presentRefusalCue's own aiControlled
+    // gate (also pinned by "Code 0xb during an AI half plays nothing").
     CHECK_FALSE(s.turnModalOpen());
-    CHECK(s.hud().messageText().empty());
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
 }
 
 TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces its strength, "
@@ -1338,7 +1350,7 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     set.roster.units[1].men = 100;
     // makeSet()'s own units carry no `raw` field-14 supply value (its own
     // buildBattleState mapping defaults BattleUnit::supply to 0 when
-    // `raw` is empty) -- canAttackHex's own supply gate would reject the
+    // `raw` is empty) -- the ladder's supply rung would reject the
     // attack below with a fully-defaulted attacker, so this fixture stamps
     // a nonzero supply the same way rules_test::makeRawStats does.
     std::vector<std::string> raw(35, "0");
@@ -1347,6 +1359,7 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     set.placement = buildPlacement(set.roster.units);
     BattleModel m(std::move(set));
     m.playerSide = 0;
+    rules_test::passWorthiness(m.state.units[0]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
@@ -1379,6 +1392,7 @@ BattleModel makeAdjacentAttackModel() {
     set.placement = buildPlacement(set.roster.units);
     BattleModel m(std::move(set));
     m.playerSide = 0;
+    rules_test::passWorthiness(m.state.units[0]);
     return m;
 }
 
@@ -1660,7 +1674,7 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     noLeaderEvent.defenderLeaderReplaced = false;
     CHECK(BattleScreen::formatAttackResultModal(noLeaderEvent).find("Leaders Killed") == std::string::npos);
 
-    // Wave 3 fix (owner bug #5): a roll that LANDED but hit the 61-100
+    // Wave 3 fix (owner bug #5): a roll that LANDED but hit the 61-99
     // "no effect, no notice" band (combat.md's leader-replacement section) --
     // leadersCasualty>0 but leadersReplaced==0 and no side flag set -- must NOT
     // produce a footnote. The prior code sourced the footnote from
@@ -1730,40 +1744,6 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     CHECK(opened.find("lucky shot") == std::string::npos);
 }
 
-TEST_CASE("Stage 7 Task 10 [RE]: an ATTACKER rout/retreat (0048e740's own second morale-check, "
-         "kRangedMutual-only) shows the SAME defender-worded retreat notice -- the original's "
-         "underlying morale machinery has one hardcoded string, no attacker-specific variant") {
-    Harness h;
-    BattleScreen s(makeTestModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
-
-    const std::string kRetreatNotice = "Sir, the defender's men have given up their ground.";
-
-    AttackResult attackerRetreat;
-    attackerRetreat.ok = true;
-    attackerRetreat.attackerCasualties = 4;
-    attackerRetreat.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
-    s.presentAttackResult(h.ctx, attackerRetreat);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kRetreatNotice);  // fires even though defenderRetreated is false
-
-    AttackResult attackerRout = attackerRetreat;
-    attackerRout.attackerOutcomeKind = CombatOutcomeKind::kRout;
-    s.presentAttackResult(h.ctx, attackerRout);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kRetreatNotice);
-
-    // kSurrenderDestroy (the attacker was wiped out outright, not routed/retreated)
-    // must NOT trigger this notice -- only kRout/kRetreat count as "given up
-    // their ground" (mutation tooth: a bare `!= kNone` gate would wrongly fire here).
-    AttackResult attackerDestroyed = attackerRetreat;
-    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    s.presentAttackResult(h.ctx, attackerDestroyed);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() != kRetreatNotice);
-}
-
 namespace {
 // Drains every remaining queued modal (dismissing via Enter), returning
 // EVERY message shown along the way (the currently-open one first). Guard-
@@ -1780,6 +1760,46 @@ std::vector<std::string> drainAllModals(Harness& h, BattleScreen& s) {
     return seen;
 }
 }  // namespace
+
+TEST_CASE("[RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows string 29; an "
+          "attacker rout or destroy shows neither retreat notice") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kDefenderNotice = kDefenderRetreatedText;
+    const std::string kWithdrewNotice = kAttackersWithdrewText;
+    const auto shows = [](const std::vector<std::string>& modals, const std::string& text) {
+        return std::find(modals.begin(), modals.end(), text) != modals.end();
+    };
+
+    AttackResult attackerRetreat;
+    attackerRetreat.ok = true;
+    attackerRetreat.attackerCasualties = 4;
+    attackerRetreat.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    s.presentAttackResult(h.ctx, attackerRetreat);
+    REQUIRE(s.turnModalOpen());
+    const std::vector<std::string> retreatModals = drainAllModals(h, s);
+    REQUIRE_FALSE(retreatModals.empty());
+    CHECK(retreatModals[0] == kWithdrewNotice);
+    CHECK_FALSE(shows(retreatModals, kDefenderNotice));
+
+    // 498b21: outcome 2 skips the notice (port bound: the unported 00497760 shows its own).
+    AttackResult attackerRout = attackerRetreat;
+    attackerRout.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    s.presentAttackResult(h.ctx, attackerRout);
+    const std::vector<std::string> routModals = drainAllModals(h, s);
+    CHECK_FALSE(shows(routModals, kWithdrewNotice));
+    CHECK_FALSE(shows(routModals, kDefenderNotice));
+
+    AttackResult attackerDestroyed = attackerRetreat;
+    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    s.presentAttackResult(h.ctx, attackerDestroyed);
+    const std::vector<std::string> destroyedModals = drainAllModals(h, s);
+    CHECK_FALSE(shows(destroyedModals, kWithdrewNotice));
+    CHECK_FALSE(shows(destroyedModals, kDefenderNotice));
+}
 
 TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, no-legal-hex "
           "destroy shows a modal instead of silently vanishing off the board -- text picked by "
@@ -1821,22 +1841,6 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     s.presentAttackResult(h.ctx, melee);
     REQUIRE(s.turnModalOpen());
     CHECK(s.arrivalModalMessage() == kSurrenderText);
-
-    // The ATTACKER's own trapped destroy (kRangedMutual's second morale
-    // check, which reuses this same resolveRetreatOrDestroy path per
-    // AttackResult::attackerOutcomeKind's own citation) shows the same
-    // notice family, keyed off attackerTrappedDestroyed instead of
-    // defenderTrappedDestroyed.
-    AttackResult attackerDestroyed;
-    attackerDestroyed.ok = true;
-    attackerDestroyed.attackerCasualties = 40;
-    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    attackerDestroyed.attackerTrappedDestroyed = true;
-    attackerDestroyed.attackerHexIdAtStart = 1010;
-    attackerDestroyed.defenderHexIdAtStart = 2020;  // not adjacent
-    s.presentAttackResult(h.ctx, attackerDestroyed);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kDesertedText);
 }
 
 TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinary retreat/rout, a "
@@ -1850,7 +1854,7 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
 
     const std::string kSurrenderText = "The brigade had no choice but to surrender.";
     const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
-    const std::string kRetreatNotice = "Sir, the defender's men have given up their ground.";
+    const std::string kRetreatNotice = kDefenderRetreatedText;
 
     // Ordinary retreat (a legal hex existed) -- the pre-existing retreat
     // notice fires as modal #1; drain the WHOLE queue (not just modal #1)
@@ -2666,8 +2670,7 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueDigIn threads the real Prefs::difficult
 // (applyRestDigInCap is a rest/dig-in-only post-step, never called from the
 // attack path) -- the defender's own stat10/stat11 alone, set extreme
 // negative, drive P deeply negative with NO leader at all (leaderU7For's
-// own no-leader-fallback reads 0, which only helps here since it doesn't
-// need to be canceled out). makeAdjacentAttackModel() (this file's own
+// clamped no-leader reading is 1, which barely moves P). makeAdjacentAttackModel() (this file's own
 // Stage 7 Task 9 fixture) puts a live, single (unstacked) defender exactly
 // one hex away, so a single devIssueAttack click resolves immediately, no
 // stack-choice modal.
@@ -2784,7 +2787,9 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
          "where battle_screen.cpp's own confirm handler called endTurnBulkResupply "
          "straight, bypassing the sweep entirely for a human player") {
     Harness h;
-    BattleScreen s(makeTestModel());
+    // Fixed seed: with the random_device default the binomial gains below are near-certain,
+    // not certain. Seed 1 gives a gain on both stat7 and stat8.
+    BattleScreen s(makeTestModel(), /*rngSeed=*/1);
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
@@ -2813,10 +2818,9 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
     CHECK_FALSE(s.resupplyModalOpen());
 
     // The idle-unit auto-rest sweep's own direct evidence: stat7/stat8 rose
-    // (kTerrFxText's own O-Rest/H-Rest=-8/-8 for every row, FixedRng-free real
-    // StdRng here, so a nonzero binomial gain is near-certain, not merely
-    // possible). Before the fix, this unit's stat7/8 stayed FLAT -- the sweep
-    // never ran on this path at all.
+    // (kTerrFxText's own O-Rest/H-Rest=-8/-8 for every row, real StdRng with
+    // seed 1, which rolls a gain on both). Before the fix, this unit's stat7/8
+    // stayed FLAT -- the sweep never ran on this path at all.
     CHECK(s.model().state.units[0].stat7 > stat7Before);
     CHECK(s.model().state.units[0].stat8 > stat8Before);
 }
@@ -3705,15 +3709,17 @@ TEST_CASE("Wave 6 Task A: a LIMBERED (formation 0) Range>=2 attacker on a live 2
     REQUIRE(s.devSelectHex(505));
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
 
+    const std::string hintBefore = s.hud().messageText();
+    const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));  // never offered -- the attack was already doomed
     CHECK_FALSE(result.ok);
-    CHECK(result.reason == "This unit must be deployed before it can fire.");
-    // beepOnly rejection (canAttackHex's own unlimber-gate citation) skips
-    // the rejection modal entirely -- battle_screen.cpp's own Wave 5 Task U
-    // citation -- so this is hint+beep only, not a second modal type.
+    CHECK(result.reason.empty());
+    CHECK(result.refusal == AttackRefusal::kLimbered);
+    // Code 10 (00490330 bare ret): no modal, no hint, no sound.
     CHECK_FALSE(s.turnModalOpen());
-    CHECK(s.hud().messageText() == "This unit must be deployed before it can fire.");
+    CHECK(s.hud().messageText() == hintBefore);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
     CHECK_FALSE(s.model().state.units[0].fired);  // nothing committed
 }
 
@@ -3732,16 +3738,16 @@ TEST_CASE("Wave 6 Task A guard: a DEPLOYED (formation 1) Range>=2 attacker on a 
 }
 
 TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the attack's own "
-          "terrain MP cost does NOT open the choice modal either -- checkAttackMpCost runs in "
+          "terrain MP cost does NOT open the choice modal either -- the Attack-MP rung runs in "
           "the SAME pre-modal probe as the unlimber gate [RE FUN_00490430:55-57 MP gate, part of "
           "the same :47-63-before-:139-144 ordering] -- pre-fix-fail") {
     Harness h(kArtilleryStackWeaponText);
     BattleModel m = makeArtilleryStackTestModel();  // formation=1 (deployed) -- no unlimber rejection
     // kTerrFxText's own "Attack" column is 0 on every row (this shared
-    // fixture's own citation), so checkAttackMpCost's cost.total is always
+    // fixture's own citation), so the Attack-MP preview's cost is always
     // 0 here -- forcing it over budget needs a negative mp directly, the
-    // SAME boundary-poke technique combat_test.cpp's own checkAttackMpCost
-    // tests already use (e.g. `st.units[0].mp = 7` there).
+    // SAME boundary-poke technique combat_dispatch_test.cpp's Attack-MP
+    // preview tests use (e.g. `st.units[0].mp = 7` there).
     m.state.units[0].mp = -1;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
@@ -3752,8 +3758,8 @@ TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the at
 
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
     CHECK_FALSE(result.ok);
-    CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
-    CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
+    CHECK(result.reason == kNoPathText);
+    CHECK(s.turnModalOpen());  // code 1 is a message arm: string 40 as the modal
     CHECK_FALSE(s.model().state.units[0].fired);
 }
 
@@ -3778,8 +3784,8 @@ TEST_CASE("Wave 6 Task A fix round: a class-3 (Specialist) attacker on a live 2-
 
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));  // suppressed -- the owner's no-modal-for-doomed principle
     CHECK_FALSE(result.ok);
-    CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
-    CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
+    CHECK(result.reason == kNoPathText);
+    CHECK(s.turnModalOpen());  // code 1 is a message arm: string 40 as the modal
     CHECK_FALSE(s.model().state.units[0].fired);
 }
 
@@ -4679,7 +4685,8 @@ TEST_CASE("Specialist approach offers choice before exact movement", "[stage13][
                     loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"),
                     loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"), screen.model().set.map,
                     loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT"),
-                    loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"));
+                    loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"),
+                    AttackEligibilityOptions{});
                 REQUIRE(planned.result.ok);
                 const auto& p = *planned.plan;
                 CHECK(p.fromHexId == 505);
@@ -4766,7 +4773,8 @@ TEST_CASE("Infeasible Specialist approach suppresses choice", "[stage13][charge-
                         CHECK(move.terrainCost == 1);
                         CHECK(move.resultMp == 4);
                         const auto planned = planAttack(m.state, 0, 506, types,
-                            loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"), m.set.map, tiles, terrain, trans);
+                            loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"), m.set.map, tiles, terrain, trans,
+                            AttackEligibilityOptions{});
                         REQUIRE_FALSE(planned.result.ok);
                         CHECK_FALSE(planned.plan);
                     }

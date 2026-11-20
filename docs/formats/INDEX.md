@@ -13,7 +13,7 @@ Status legend: **parsed ✓** = the loader handles every corpus file without err
 | `.TMD` | 213 | [tmd.md](tmd.md) | parsed ✓, semantics: fully resolved (cols 0-1 mechanism-pinned Stage 3; per-hex reference = `.MHX` field 16; cols 0-4's role inside the terrain-effects bundle code-pinned Stage 10 Task 4, `FUN_00414bc0`) |
 | `.MLB` | 213 | [mlb.md](mlb.md) | parsed ✓, semantics: full (2/2 fields) |
 | `.UDT` | 215 | [udt.md](udt.md) | parsed ✓, semantics: partial (14/35 fields, code-evidenced Stage 3) |
-| `.LDR` | 215 | [ldr.md](ldr.md) | parsed ✓, semantics: partial (6/19 fields) |
+| `.LDR` | 215 | [ldr.md](ldr.md) | parsed ✓, semantics: partial (10/19 fields; `side`/`health`/`outOfAction` pinned Stage 15) |
 | `.ORG` | 215 | [org.md](org.md) | parsed ✓, semantics: partial (11/25 fields, code-evidenced Stage 3) |
 | `.FTD` | 230 | [ftd.md](ftd.md) | parsed ✓ (raw text), semantics: structural; engine consumption pinned Stage 3 (raw-blob readers, no field parser by design) |
 | `.OVW` | 215 | [ovw.md](ovw.md) | parsed ✓, semantics: full (structural — image format/dims fully characterized) |
@@ -22,6 +22,7 @@ Status legend: **parsed ✓** = the loader handles every corpus file without err
 | `.MRT` | 21 | [mrt.md](mrt.md) | parsed ✓, semantics: full (structural — campaign-overview image) |
 | `.SAV`/`.SAF`/`.CPS` | 2 saves | [sav.md](sav.md) | parsed ✓, semantics: full (`.SAV`, `.CPS`); partial (`.SAF` session-state keys enumerated, not exhaustively verified — only 2 samples) |
 | `SPREAD/*.TXT` | 13 | [spread.md](spread.md) | parsed ✓, semantics: full (8/13: BRANCH, RANK, UNITTYPE, WEAPON, TILEINFO, TRANSFX, TERRFX, CAMPAIGN); structural (5/13: MUSIC/SOUNDFX/VIDEO are not real tabular data; TERRMOD/TURNTIME headerless) |
+| `SPREAD/BRANCH.TXT`, `SPREAD/RANK.TXT` | 1 each | [branch-rank.md](branch-rank.md) | parsed ✓ (typed, Stage 15), semantics: full for the columns the leader chain reads (id, max/min rank slots); the rest kept raw |
 | `SPREAD/TILEINFO.TXT` | 1 | [tileinfo.md](tileinfo.md) | parsed ✓, semantics: full (16/16 cols; sprite-cell mapping `(Page*9+X)*8+Y` + load/extract/draw pipeline code-pinned Stage 3, pixel-verified) |
 | `Data.dat` | 1 | [data-dat.md](data-dat.md) | parsed ✓ (generic INI), semantics: full for the keys; `.scn` link resolved Stage 3 (binary container), on-disk `.scn` provenance still open |
 
@@ -37,7 +38,7 @@ Corpus-wide joins verified and promoted to typed struct fields, each with a corp
 | `LeaderRecord::branchId` (LDR field 4) | → `SPREAD/BRANCH.TXT` id | 413,027/413,027 (100%) |
 | `LeaderRecord::rankId` (LDR field 5) | → `SPREAD/RANK.TXT` id | 413,027/413,027 (100%) |
 | `LeaderRecord::commandId` (LDR field 12) | → sibling `.UDT`/`.ORG` id, or `99999` | 411,908/413,027 resolve (99.73%) |
-| `OrgRecord::parentOrgId` (ORG field 3) | → sibling `.ORG` id, or `SPREAD/UNITTYPE.TXT` id | 234,923/234,923 (100%) — **re-identified Stage 3:** the field is `unitTypeId`, resolved only against UNITTYPE ids; the `.ORG`-id fits were id-space overlap (see org.md) |
+| `OrgRecord::unitTypeId` (ORG field 3; `parentOrgId` before Stage 15) | → sibling `.ORG` id, or `SPREAD/UNITTYPE.TXT` id | 234,923/234,923 (100%) — **re-identified Stage 3:** the field is `unitTypeId`, resolved only against UNITTYPE ids; the `.ORG`-id fits were id-space overlap (see org.md) |
 | `OrgRecord::weaponId` (ORG field 4) | → `SPREAD/WEAPON.TXT` id | 234,914/234,923 (99.996%; 9 exceptions all weapon 152 in `TUTOR1.ORG`, undefined in `WEAPON.TXT`) |
 | `OrgRecord::leaderId` (ORG field 5) | → sibling `.LDR` id, unconditional | 234,923/234,923 (100%) |
 | `OrgRecord::leaderPool` (ORG field 19) | → sibling `.LDR` id, or `99999` | 67,338/67,338 non-sentinel entries (100%) |

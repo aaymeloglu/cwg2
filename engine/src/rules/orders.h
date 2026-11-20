@@ -88,7 +88,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
 // (hexId/formation/unitTypeIdx) rather than a live state.units[idx] -- lets a
 // caller ask "what would reforming cost a unit of this type, in this
 // formation, standing on this hex" without a live BattleUnit to read (e.g. a
-// move-flood probe hex the unit hasn't actually moved to -- combat.h's own
+// move-flood probe hex the unit hasn't actually moved to -- combat_eligibility.h's own
 // attackEligibilityFrom citation is the reason this exists). applyFormationToggle
 // is now a thin wrapper over this: reads the SAME resolved/total<1/total>mp
 // gates it always has, then performs the actual mutation on success -- byte-
@@ -145,7 +145,7 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
 // SAME reform-affordability gate (via computeFormationToggleCost above), but
 // over HYPOTHETICAL fields, so a caller can preview "would this attacker,
 // standing at hexId with mp MP left, need to reform here, and can it afford
-// to" for a hex it hasn't actually moved to yet -- combat.h's own
+// to" for a hex it hasn't actually moved to yet -- combat_eligibility.h's own
 // attackEligibilityFrom citation is the reason this exists (the attackable-
 // shading overlay's per-move-flood-hex probe). `needsReform` distinguishes
 // "exempt, or already settled -- cost 0, resultFormation unchanged" from "a
@@ -530,9 +530,8 @@ ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const Spr
 // `moralePool` debited by `unit.men * rollsUsed / -10` (the SAME signed
 // truncating division as the cost estimate, opposite sign), `historyStat +=
 // rollsUsed * 4`, `mp` zeroed UNCONDITIONALLY either way. 'Y' additionally
-// clears `outcomeCode` to 0 (`battle_state.h`'s own citation: the SECOND
-// writer of `outcomeCode==0`, `sweepRoutedUnitsForRally`'s automatic success
-// above being the first) -- 'B' leaves it routed. The roster `+0xe4`
+// clears `outcomeCode` to 0 (`battle_state.h`'s outcomeCode writers; the
+// automatic sweep above is the other) -- 'B' leaves it routed. The roster `+0xe4`
 // retreat-scratch flag 'Y' also zeroes is NOT modeled (orders.md's own "not
 // a state the port needs to model" verdict -- pure scratch space for an
 // in-flight retreat resolution this port has no equivalent concept of).
@@ -594,8 +593,6 @@ enum class ChargeRefusal {
     kLosingHeart,          // string 39 -- readiness short of threshold-0.3, OR the roll ladder never
                             // clears, OR cost rounds to 0 (00464a70's own fall-through `return 7`)
     kInsufficientMorale,   // string 36 -- pool[side] < cost; cost/pool populated
-    kNotEnoughSupply,      // string 44 -- supply < 2 (00491260:83, evaluated AFTER the affordability
-                            // call, on EVERY non-refused outcome including the free charge)
 };
 
 // Pure plan for a melee attack's Charge option -- `00464a70`'s own gate,
@@ -623,17 +620,15 @@ struct ChargePlan {
 //   1. `threshold = (unitClassOf(unit)==5 && unit.formation==0) ? 1.2 :
 //      1.4` (`00464a70`'s own `0x3ff33333`/`0x3ff66666` raw doubles --
 //      class-5-mounted-cavalry gets the LOWER bar).
-//   2. `an = calcAttackNumber(unit, opponent, ..., indirectFire=false,
-//      rallyRollBonus=0, ownHexOverride=fromHexId)` -- direct (`param_4==4`
-//      in the original, NOT the Rally ladder's indirect `==7`); `opponent`
-//      is the target hex's first occupant (`combat_DrlSumTroopsInHex`'s own
-//      "first occupant" framing -- `state.unitsAt(targetHexId)[0]`).
+//   2. `an = calcAttackNumberAtHex(unit, targetHexId, fromHexId)` -- direct
+//      (`param_4==4` in the original, NOT the Rally ladder's indirect `==7`),
+//      keyed by the target hex with the attack-from hex as the elevation's own hex.
 //   3. `ready = chargeReadiness(unit, targetHexId, fromHexId)`; `ready <
 //      threshold - 0.3` (raw `.rdata` `_DAT_004ea1e0` = 0.3) -> `kLosingHeart`
 //      -- BEFORE any pool check, unconditionally (a pool of 0 does not
 //      change this answer).
 //   4. `an > threshold` -> free charge: `kNone`, `needsConfirm=false`,
-//      `rollsUsed=cost=0` (but STILL subject to step 9 below).
+//      `rollsUsed=cost=0`.
 //   5. `targetHexId` empty (`state.unitsAt(targetHexId).empty()`) -> the
 //      SAME free-charge return as step 4 (no opponent to fight -- a
 //      pathological input this port never actually reaches from a real
@@ -661,11 +656,8 @@ struct ChargePlan {
 //   9. `pool[unit.side] < cost` -> `kInsufficientMorale` (`cost`/`pool`
 //      populated); else `kNone`, `needsConfirm=true`,
 //      `rollsUsed=roll`, `cost`, `pool`.
-//   9'. (from `combat_DrlCanWeAttack`, `00491260:83`, evaluated AFTER the
-//      affordability call above) `unit.supply < 2` -> `kNotEnoughSupply` --
-//      overrides EVERY non-refused outcome above, including the free
-//      charge (a unit with only one supply point can never charge, paid or
-//      free).
+// The supply-minus-Charge rule (00491260 rung 8, code 6) is the melee ladder's
+// (combat_eligibility.cpp), not this gate's.
 //
 // Pure (no state mutation) and draws no RNG (`calcAttackNumber` is
 // deterministic, same as `planManualRally`'s own citation).

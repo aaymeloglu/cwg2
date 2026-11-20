@@ -81,7 +81,7 @@ struct TerrFxRow {
     int form = 0;           // col 7 "Form" -- formation-toggle MP cost (Task 8.5)
     // col 8 "Attack" -- per-attack MP cost (Wave 5 Task T): resolved for the
     // ATTACKER's class/CURRENT formation against the TARGET hex (rules/
-    // combat.h's checkAttackMpCost), separate from Form's own attacker-hex
+    // combat_eligibility.h's computeAttackMpCostPreview), separate from Form's own attacker-hex
     // reform cost above. A melee attacker that reforms (formation 0->1) via
     // prepareAttackFormation pays THIS row's formation-1 value, matching
     // FUN_00491760's own transient formation force-to-1 before the read.

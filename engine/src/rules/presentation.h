@@ -1,9 +1,11 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "gamedata/videotable.h"
+#include "rules/movement.h"
 
 namespace cwg2 {
 
@@ -14,8 +16,9 @@ namespace cwg2 {
 // (`00497760`/`00498990`/`00498be0`). Pure rules/ code -- no SDL/screen/
 // SmkPlayer dependency; a VideoTable + VariantRng resolve actual filenames,
 // but nothing here ever touches a filesystem, BattleState, or AttackResult
-// directly ("rules links gamedata only" -- this file only ever calls into
-// gamedata/videotable.h). Task 6's SfxPlayer wiring stays untouched: sound
+// directly (no SDL or shell dependency: the clip builder reads only
+// gamedata/videotable.h; the refusal table below reads rules/movement.h's
+// AttackRefusal and, in the .cpp, rules/orders.h's Charge texts). Sound
 // already fires in `finalizeAttack`, BEFORE this builder's own steps run
 // (av.md's own combat-sound-timing pin, cited again on PresentationStep
 // below) -- this builder never re-emits a sound step.
@@ -174,5 +177,60 @@ struct PresentationStep {
 // file resolution enters the picture.
 std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationInput& input,
                                                        const VideoTable& video, VariantRng& variantRng);
+
+// How the shell presents a rejected attack -- the port's mirror of 00490330 (jump
+// table 4903f4). The ONE table both shell funnels read: BattleScreenInput::
+// presentRefusalCue (the sound) and BattleScreen::presentAttackResult
+// (the modal). AI-issued refusals present nothing; the shell checks that
+// before consulting the table.
+enum class RefusalPresentation {
+    kPortGate,         // no original code: No_sir + modal (reason, else the fallback); the strip is never written
+    kMessage,          // a message arm (004b55a0): modal `text` only -- no sound, hint strip untouched
+    kNoSir,            // the default arm: audio_PlaySfx(4,1) only
+    kReasonThenNoSir,  // code 5: 00464a70 already raised its own modal (the rejection reason, if any), then No_sir
+    kSilent,           // code 10: bare ret
+};
+struct AttackRefusalFeedback {
+    RefusalPresentation kind = RefusalPresentation::kPortGate;
+    const char* text = nullptr;  // kMessage only
+};
+AttackRefusalFeedback attackRefusalFeedback(AttackRefusal code);
+// The modal BattleScreen::presentAttackResult opens for a rejection, or nullopt:
+// kPortGate -> `reason`, else kPortGateFallbackText; kMessage -> the table text;
+// kReasonThenNoSir -> `reason` when non-empty; kNoSir and kSilent -> none.
+std::optional<std::string> attackRefusalModalText(AttackRefusal code, const std::string& reason);
+
+// The port's own fallback for a port-only gate with an empty reason (port text, no original string).
+inline constexpr const char* kPortGateFallbackText = "Sir, there is no chance of attacking that enemy at this range.";
+// Port text (no original string): stale consent (Charge, indirect fire, flank WARNING) or a
+// plan that changed before execution.
+inline constexpr const char* kAttackChangedReason = "Sir, this attack has changed. Issue a new order.";
+// RT_STRING texts (re/export-resources string_3.txt 40-42, string_12.txt 187), joined
+// with "\n" per orders.h's kCharge*Text convention. 41 keeps the port's existing
+// single-line form (its continuation line starts with a space).
+inline constexpr const char* kNoPathText =
+    "Sir, there is no chance of attacking that enemy.\nTime is too short, they are too far away,\n"
+    "and the countryside is unforgiving.";
+inline constexpr const char* kNotWorthyText = "This unit is so beat up, they wouldn't attack a chicken coop.";
+inline constexpr const char* kNoSupplyText = "What shall we do, stone them?\nWe have no cartridges!";
+inline constexpr const char* kNightText =
+    "Sir, I can scarce see my hand, let alone the enemy.\nNo army can fight by night.\n"
+    "If you must move us, then so be it.\nI say let them as can, sleep.";
+
+// string_1.txt id 10 -- the body of WARNING modal 0x65 (00416c10 416d7a..416d9f; title
+// string 383 "WARNING", not rendered: ConfirmModal has no title field, the
+// kChargeConfirmFormat precedent).
+inline constexpr const char* kFlankWarningText =
+    "Sir, if we do not capture the enemy position,\nthe brigade has no safe place to fall back,\n"
+    "and will surely break and run.\nAre you sure you want the boys to\ncarry out this attack?";
+
+// string_2.txt id 28: the NOTICE 00498be0 shows when a defender retreats.
+inline constexpr const char* kDefenderRetreatedText = "Sir, the defender's men have given up their ground.";
+// string_2.txt id 29 (cache slot 0x1c, 0x5e0b20): the NOTICE body (class 3) 00498990
+// shows at 498b40..498b53 when the 0048e740 attacker withdraws with slot outcome 1
+// (AttackResult::attackerOutcomeKind kRetreat).
+inline constexpr const char* kAttackersWithdrewText =
+    "The defensive volley was too much,\nThe attackers withdrew, and the defenders\n"
+    "were barely bloodied at all.";
 
 }  // namespace cwg2

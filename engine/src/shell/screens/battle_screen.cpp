@@ -142,26 +142,14 @@ std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const std::vector<UnitRecord>& units = roster.units;
     const int classCol = findColumn(unitTypes_, "class");
 
-    // FUN_00449cb0's outer org-table walk additionally filters on echelon
-    // level (Corps=0 vs Division=1), chosen at the real address by
-    // DAT_004ec18c -- but that global is a SCENARIO-EDITOR-only UI setting
-    // (ui_ScenEditDlgProc's "down to regiment level" checkbox pair,
-    // FUN_00471310/ui_ScenEditApplySettings) that no code on the actual
-    // battle-load path ever writes; it is not a scenario property, and its
-    // raw on-disk static value (0) would algebraically select Division level
-    // instead. A direct corpus check settles it: BULL1's pinned selection
-    // (unit 1003 "Potomac Army") is attached directly to ORG id 1000, a
-    // Corps-level node (BULL1.ORG row 168: orgLevel==0, corpsOrgId==1000,
-    // self-inclusive) -- it FAILS the Division-level ancestry test (its own
-    // org's divisionOrgId is 99999, "none") and only matches at Corps level.
-    // This port therefore fixes the search to Corps level (orgLevel==0)
-    // unconditionally -- the one value consistent with the pinned oracle
-    // outcome, not the literal (and, on the evidence above, seemingly
-    // unreachable-during-real-play) disassembly default. Deviation from the
-    // literal DAT_004ec18c read, not from the pinned RESULT; flagged for the
-    // live session if a scenario turns out to have no Corps-level org for a
-    // side at all (this port then falls through to std::nullopt, same as
-    // "no at-start units for this side" today).
+    // FUN_00449cb0's outer org-table walk also filters on echelon level, chosen by
+    // DAT_004ec18c, the scenario's `level=` key (00471f80 stores atoi at struct
+    // +0x834, 0x4eb958 + 0x834 = 0x4ec18c; BULL1 is 2). The port fixes the search to
+    // Corps level (orgLevel == 0): BULL1's pinned selection (unit 1003 "Potomac Army",
+    // attached to Corps-level org 1000, BULL1.ORG row 168, whose divisionOrgId is
+    // 99999) matches only there. Port deviation pending #42: how 00449cb0 maps the
+    // key's value to a level is not re-derived. A side with no Corps-level org falls
+    // through to std::nullopt, as "no at-start units for this side" does.
     for (const OrgRecord& org : roster.orgs) {
         if (org.side != side || org.orgLevel != 0) continue;
 
@@ -668,8 +656,9 @@ std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& ar
     for (const ArrivalInfo& a : arrivals) {
         if (a.stateIndex < 0 || size_t(a.stateIndex) >= model_.state.units.size()) continue;
         const BattleUnit& bu = model_.state.units[size_t(a.stateIndex)];
-        if (bu.rosterIndex < 0 || size_t(bu.rosterIndex) >= model_.set.roster.units.size()) continue;
-        const UnitRecord& u = model_.set.roster.units[size_t(bu.rosterIndex)];
+        const UnitRecord* rec = unitRecordOf(bu, model_.set.roster);
+        if (!rec) continue;
+        const UnitRecord& u = *rec;
         const int orgIdx = model_.set.roster.orgIndex(u);
         const std::string orgName = orgIdx >= 0 ? model_.set.roster.orgs[size_t(orgIdx)].name : "";
         const std::string typeDesc = cellStringAt(unitTypes_, bu.unitTypeIdx, descCol, "");
@@ -790,20 +779,16 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     // port's own leader-casualty signal worth presenting is exactly the
     // FORCED-REPLACEMENT flag the existing text modal already keys off
     // (Pass-4 item 4) -- a mere wound with no replacement is the documented
-    // "no effect, no notice" band (combat.h's own LeaderHealthBand
+    // "no effect, no notice" band (leader_replacement.h's LeaderHealthBand
     // citation), so it queues no leaderkilled clip either.
     input.attackerLeaderKilled = result.attackerLeaderReplaced;
     input.defenderLeaderKilled = result.defenderLeaderReplaced;
 
     input.attackerOutcome.kind = result.attackerOutcomeKind;
     input.attackerOutcome.ownHexTerrain = terrainAt(model_.set.map, result.attackerHexIdAtStart);
-    // Stage 7 Task 9 FIX ROUND: attackerOutcome.kind CAN be kRetreat now
-    // (0048e740's own attacker-side rout/retreat mechanic, AttackResult::
-    // attackerOutcomeKind's own citation) -- mirror the defender's own
-    // retreatHexTerrain wiring below rather than leaving this at its
-    // default, which would silently source the Retreat clip's terrain from
-    // the WRONG hex (the attacker's own start hex) instead of where it
-    // actually fled to.
+    // A kRetreat attacker (0048e740's attacker slot, AttackResult::
+    // attackerOutcomeKind) takes the Retreat clip's terrain from the hex
+    // 00498990 left it on, as the defender does from its retreat hex below.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
 
@@ -839,24 +824,17 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
 
     if (!result.ok) {
-        // gameplay.md §2: "Sir, there is no chance of attacking that enemy
-        // at this range..." -- input_.issueAttackOrder already set the
-        // message-strip hint too (hud_.setMapHint), matching the move
-        // order's own "silent + hint" rejection posture; the modal is the
-        // ADDITIONAL out-of-range feedback gameplay.md's own capture pins.
+        // gameplay.md §2: the rejection modal (attackRefusalModalText). No
+        // refusal writes the hint strip (presentRefusalCue): 00490330's message
+        // arms call 004b55a0, a dialog only, no sound, no message-bar write.
         // No clip queue for a rejected attack (av.md: clips only ever queue
         // inside an ACTIVE attack resolution, g_AttackInProgress's own gate
         // -- an illegal/rejected attack never reaches the do_the_combat
         // wrappers at all).
         //
-        // Wave 5 Task U: `beepOnly` rejections (currently only the unlimber
-        // gate, AttackResult::beepOnly's own citation) skip this modal
-        // entirely -- the hint-strip text + beep already fired unconditionally
-        // in finalizeAttack (battle_screen_input.cpp), matching the original's
-        // own modal-vs-beep split by rejection code. This also keeps the AI
-        // driver from pausing on `turnModalOpen()` for a rejection it can
-        // still route around (tryAdjacentAttack/tryRelocate/devIssueDigIn,
-        // ai_turn_driver.cpp) within the same tick.
+        // Codes without a modal (0xb, 0xc, -1 No_sir only; 10
+        // silent) open nothing, which also keeps the AI driver from pausing on
+        // a rejection it can route around.
         //
         // Wave 8 Task R fix: also gated on the acting side being HUMAN
         // (aiControlsCurrentSide()'s own established fresh-per-frame
@@ -871,11 +849,13 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // human dialog either way -- FUN_00483e50's own auto-answer branch
         // covers it (ai_turn_driver.h's own citation) -- so this one modal
         // stays a complete no-op for the AI, not merely deferred.
-        if (!result.beepOnly && !aiControlsCurrentSide()) {
-            modalQueue_.push_back(result.reason.empty()
-                                      ? "Sir, there is no chance of attacking that enemy at this range."
-                                      : result.reason);
-            openNextModal();
+        // The modal half of the ONE 00490330 table (rules/presentation.h);
+        // the sound half already ran in BattleScreenInput::presentRefusalCue.
+        if (!aiControlsCurrentSide()) {
+            if (const auto text = attackRefusalModalText(result.refusal, result.reason)) {
+                modalQueue_.push_back(*text);
+                openNextModal();
+            }
         }
         return;
     }
@@ -906,21 +886,14 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // report) both need a defender, so nothing is queued.
     if (zeroDefenderShot(result)) return;
 
-    // Retreat-notice modal BEFORE the result modal (gameplay.md §2's own
-    // pinned sequence). Stage 7 Task 10 [RE] fix: also fires for an
-    // ATTACKER rout/retreat (0048e740's own second morale-check loop, the
-    // kRangedMutual-only mechanic combat.cpp's own attackerOutcomeKind
-    // citation covers) -- combat.md's retreat-notice pin (state 1 of the
-    // shared morale-check state machine) shows this SAME hardcoded string
-    // (`FUN_00483e50`, one literal, no attacker-worded variant exists
-    // anywhere in the string table) from EVERY caller of that machinery,
-    // including the attacker-side check unique to 0048e740 -- so the
-    // original genuinely says "the defender's men" even when the ATTACKER
-    // is the one who broke. Bug-for-bug faithful: not a new string, the
-    // SAME one, now also gated on the attacker outcome.
-    if (result.defenderRetreated || result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
-        result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
-        modalQueue_.push_back("Sir, the defender's men have given up their ground.");
+    // Retreat notices BEFORE the result modal (gameplay.md §2), in the original's
+    // order: a defender's retreat (00498be0, string 28), then the 0048e740
+    // attacker's withdrawal (00498990 498b21..498b53, string 29, only when its
+    // slot outcome is still 1 = kind kRetreat). An attacker rout shows neither:
+    // 00498990 skips the notice for outcome 2; port bound, the unported 00497760
+    // it then calls has a notice of its own.
+    if (result.defenderRetreated) modalQueue_.push_back(kDefenderRetreatedText);
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);
 
     // Trapped-destroy notice (owner report: a surrounded unit forced to
     // retreat/rout just vanished off the board with no message at all).
@@ -949,9 +922,8 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // even during the AI's own half, per this file's own "MODALS (FIX
     // ROUND)" citation; only outright rejections are silenced for the AI).
     //
-    // NARROWED (review round, spec-review catch): gated on
-    // `defenderTrappedDestroyed`/`attackerTrappedDestroyed`, NOT on the
-    // coarser `kSurrenderDestroy` outcome kind. That kind ALSO covers the
+    // Gated on `defenderTrappedDestroyed` (00498990 never traps the attacker), NOT
+    // on the coarser `kSurrenderDestroy` outcome kind. That kind ALSO covers the
     // port's OTHER destroy site -- casualties alone zeroing a unit's men,
     // `applyCasualtySeverity`'s own `evictUnit` call, which goes through
     // `combat_DrlApplyCasualtySeverity` (`00462a60`, read in full) --
@@ -975,7 +947,6 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
             "That unit's men could not take any more. They have all deserted.";
         const std::string& destroyText = adjacentAttack ? kSurrenderText : kDesertedText;
         if (result.defenderTrappedDestroyed) modalQueue_.push_back(destroyText);
-        if (result.attackerTrappedDestroyed) modalQueue_.push_back(destroyText);
     }
 
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
@@ -985,7 +956,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // 15 (attacker); the two physical lines are joined with a space (NoticeBox
     // word-wraps the body anyway). The forward round resolves before return
     // fire, so a defender-leader replacement is queued before an attacker one.
-    // Keyed on REPLACEMENT (not a mere wound): a wound landing in the 61-100
+    // Keyed on REPLACEMENT (not a mere wound): a wound landing in the 61-99
     // "no effect, no notice" band leaves both flags false (combat.md leader
     // section). Animation/sound playback itself is Stage-7 deferred (see
     // combat.md); this modal is the pinned textual half.
@@ -1104,7 +1075,7 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // lockstep with a nonzero, PER-SIDE "(0/1)" row -- the row counts
     // REPLACEMENTS, not every landed wound roll.
     // The prior code sourced this from `leadersCasualty` (combat.cpp: incremented
-    // for EVERY landed roll, including the 61-100 "no effect, no notice" band --
+    // for EVERY landed roll, including the 61-99 "no effect, no notice" band --
     // combat.md's own leader-replacement section) as a single combined number.
     // That is owner bug #5 exactly: a no-effect-band roll lands (no modal, by
     // original design -- correct), yet the footnote still reported
@@ -1114,7 +1085,7 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // working as designed for a real forced-replacement band -- no divergence to
     // explain there, just the missing #5 case above.
     // Fix: gate on `leadersReplaced` (only rolls that actually forced a
-    // replacement -- combat.cpp's own `outcome.replaced`, set exactly when
+    // replacement -- leader_replacement.cpp's `outcome.replaced`, set exactly when
     // `leaderHealthBand() != kNoEffect`) and report the SAME per-side
     // Attacker/Defender split as every other row, matching the oracle's "(0/1)"
     // pair and the mortal-wound modal's own side-specific wording one-to-one.
@@ -1225,7 +1196,8 @@ void BattleScreen::closeModal() {
         case ModalKind::kStackChoice:
         case ModalKind::kRally:
         case ModalKind::kCharge:
-        case ModalKind::kIndirectFire: confirmModal_.reset(); break;
+        case ModalKind::kIndirectFire:
+        case ModalKind::kFlankWarning: confirmModal_.reset(); break;
         case ModalKind::kNone: break;
     }
     openModal_ = ModalKind::kNone;
@@ -1244,6 +1216,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kRally:
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
+        case ModalKind::kFlankWarning:
             if (confirmModal_) confirmModal_->render(ctx, fb);
             break;
         case ModalKind::kNone:
@@ -1488,17 +1461,30 @@ AttackResult BattleScreen::devIssueAttack(AppContext& ctx, int toCol, int toRow)
 }
 
 void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<AttackResult>& result) {
-    if (input_.pendingIndirectFire()) {
+    if (input_.pendingFlankConfirm()) {
+        openFlankWarningModal();
+    } else if (input_.pendingIndirectFire()) {
         openIndirectFireModal();
     } else if (input_.pendingStackChoiceAttack()) {
         openStackChoiceModal();
     } else if (input_.pendingChargeAttack()) {
         openChargeModal();
-    } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
-        if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
     } else if (result) {
         presentAttackResult(ctx, *result);
     }
+}
+
+void BattleScreen::openFlankWarningModal() {
+    if (!input_.pendingFlankConfirm()) return;
+    openConfirmModal(ModalKind::kFlankWarning, std::make_unique<ConfirmModal>(kFlankWarningText));
+}
+
+void BattleScreen::onFlankWarningModalDismissed(AppContext& ctx) {
+    const bool yes = confirmModal_->confirmed();
+    closeModal();
+    const AttackResult r = input_.resolvePendingFlankConfirm(yes);
+    if (!yes) return;  // code -1: No_sir already played (presentRefusalCue); no modal
+    dispatchAttackOutcome(ctx, r);
 }
 
 void BattleScreen::openIndirectFireModal() {
@@ -1518,19 +1504,13 @@ void BattleScreen::onIndirectFireModalDismissed(AppContext& ctx) {
 void BattleScreen::onChargeModalDismissed(AppContext& ctx) {
     const bool yes = confirmModal_->confirmed();
     closeModal();
-    if (!yes) {
-        // orders.md's own "on modal No, nothing" reading (Rally's own
-        // precedent) -- clears pendingChargeAttack_ with NO state change and
-        // NO presentation.
-        input_.resolvePendingChargeAttack(false);
-        return;
-    }
-    // Revalidate the accepted ordinary plan, unit snapshots and Charge
-    // terms before executing its exact approach. Stale consent rejects
-    // without movement or RNG. Success and rejection use the existing
-    // presentation owner; finalizeAttack owns the committed CHARGE log.
-    const AttackResult r = input_.resolvePendingChargeAttack(true);
-    presentAttackResult(ctx, r);
+    // Yes revalidates the accepted plan, snapshots and Charge terms before its exact
+    // approach (stale consent rejects without movement or RNG); a flank WARNING may follow
+    // (0x70 is asked at rung 6, 0x65 after the ladder). No is 00464a70's code 5: No_sir
+    // (presentRefusalCue), no state change, no modal (orders.md "Correction to §1b").
+    const AttackResult r = input_.resolvePendingChargeAttack(yes);
+    if (!yes) return;
+    dispatchAttackOutcome(ctx, r);
 }
 
 void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
@@ -1848,6 +1828,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onIndirectFireModalDismissed(ctx);
             return;
+        case ModalKind::kFlankWarning:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onFlankWarningModalDismissed(ctx);
+            return;
         case ModalKind::kResupply:
         case ModalKind::kNone:
             break;  // kResupply: handled below, after the menu bar; kNone: nothing open
@@ -2063,12 +2047,9 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             // openStackChoiceModal() (below) owns opening the right modal;
             // this click is done either way, no presentAttackResult (the
             // "result" it got back is a synthetic ok=false placeholder, not
-            // a real rejection). Stage 11 Task 5: a Charge needing confirm
-            // stashes the SAME way (pendingChargeAttack()); a REFUSED Charge
-            // plan is a THIRD synthetic-result case -- presented as a notice
-            // (consumeChargeRefusalNotice's own citation on why it can't
-            // travel inside the AttackResult presentAttackResult would
-            // otherwise show as a modal).
+            // a real rejection). A Charge needing confirm and a flank WARNING
+            // stash the same way (pendingChargeAttack(), pendingFlankConfirm());
+            // a refused Charge is an ordinary rejection carrying its code.
             dispatchAttackOutcome(ctx, atk);
         }
         return;
@@ -2275,7 +2256,7 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // cache (via input_'s own moveRangePtr(), Task 10 Step 0), never
         // recomputes it.
         // Stage 6 playtest bug 10: attackRangePtr() is the selected unit's
-        // canAttackHex set -- MapRenderer leaves those enemy hexes unshaded so
+        // planAttack set -- MapRenderer leaves those enemy hexes unshaded so
         // attackable enemies render normally instead of greyed.
         // Stage 6 Task 14: showVpLocations_ gates the captured-hex VP flag
         // (Display > "Show Victory Point Locations" toggle).

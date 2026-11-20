@@ -17,6 +17,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "combat_invariants.h"
+#include "combat_test_util.h"  // rules_test::passWorthiness
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/movement.h"
@@ -485,11 +486,11 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         REQUIRE(r.ok);  // [INV] a legal attack must resolve
         assertAttackInvariants(beforeAtk, st, r, radford, 7030);  // full A-sweep incl. A2b (<=99) + A4 modal
         // KEPT grounded facts (not replayed magnitudes):
-        CHECK(undo.empty());                                          // [RE combat.cpp:773] an attack clears undo
-        CHECK(st.units[size_t(radford)].hexId == 6931);              // [RE combat.cpp:892-894] attacker stays put
-        CHECK(st.units[size_t(radford)].supply == supplyBefore - 1);  // [RE combat.cpp:897-900] flat -1 ammo (B6c)
-        CHECK(st.units[size_t(radford)].fired);                      // [RE combat.cpp:893] fired stamped
-        CHECK(st.units[size_t(radford)].movedThisHalf);              // [RE combat.cpp:894]
+        CHECK(undo.empty());                                          // [RE resolveAttack] an attack clears undo
+        CHECK(st.units[size_t(radford)].hexId == 6931);              // [RE resolveAttack] attacker stays put
+        CHECK(st.units[size_t(radford)].supply == supplyBefore - 1);  // [RE 0048e740 48ed75..48ed95] flat -1 ammo
+        CHECK(st.units[size_t(radford)].fired);                      // [RE resolveAttack] fired stamped
+        CHECK(st.units[size_t(radford)].movedThisHalf);              // [RE resolveAttack]
     }
     tryFormation(confedOthers[0]);  // change-formation
     tryDigIn(confedOthers[1]);      // dig-in
@@ -743,7 +744,7 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // now crosses BELOW retreatConstant's own floor at rounds 2-3
     // (0-indexed), not the round 15 this citation previously recorded.
     // Cause: Stage 8 W3 added a per-attack defender stat7/stat8 decrement
-    // (combat.cpp:2139-2148's own applyDecrement call, landed AFTER this
+    // (resolveAttack's defender applyDecrement call, landed AFTER this
     // citation's round-15 reading was taken) that feeds refreshUnitMorale's
     // own weighted average -- stat7 and stat8 together carry a combined
     // 50% weight there (0.25 each, this file's own weightedAvg citation) --
@@ -849,6 +850,7 @@ GrindSample runOneGrindAttack(BullGrindFixture& f, Rng& rng) {
     attacker.mp = 30;
     attacker.fired = false;
     attacker.supply = 10;
+    rules_test::passWorthiness(attacker);
     const AttackResult r = resolveAttack(f.state, f.radford, 7030, f.unitTypes, f.weapons, f.terrFx, f.transFx,
                                          f.tileInfo, f.set.map, rng, nullptr);
     REQUIRE(r.ok);  // [INV] defender never retreats/routs within N=6 (see this block's own header)
@@ -939,4 +941,54 @@ TEST_CASE("save/load: round-trip fixpoint on a real mid-battle BULL1 state (K=3 
 
     const std::string text2 = writeSaveText(*parsed);
     CHECK(text1 == text2);  // [INV] the fixpoint tooth, real mid-battle data
+}
+
+TEST_CASE("corpus: a BULL1 save written by the pre-Stage-15 port (main @ 51635ef) loads seeded",
+          "[corpus][stage15][save]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    // Written by main @ 51635ef's own save writer from a fresh BULL1 state in which leader 2's
+    // health was set to 40 (the old 100 scale) and nothing else was changed.
+    const fs::path file =
+        fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "bull1-v1-main-51635ef.sav";
+    std::string err;
+    const std::optional<SaveGame> save = loadSaveFile(file, &err);
+    INFO(err);
+    REQUIRE(save);
+    CHECK(save->version == 1);
+    CHECK(save->state.orgs.empty());
+    const RestoredBattle restored =
+        restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const BattleState& st = restored.model.state;
+    CHECK(st.orgs.size() == 178);
+    CHECK(st.leaders[2].health == 39);  // 99 - (100 - 40)
+    CHECK(st.leaders[2].outOfAction);   // the old port replaced a leader at 40
+    CHECK(st.leaders[2].id == 1002);
+    CHECK(st.leaders[3].health == 99);  // saved 100: never hit
+    CHECK_FALSE(st.leaders[3].outOfAction);
+}
+
+TEST_CASE("corpus: a BULL1 save holding a pre-Stage-15 leader replacement loads seeded",
+          "[corpus][stage15][save]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    // Written by main @ 51635ef's own save writer from a fresh BULL1 state in which leader 2's
+    // health was set to 40 and main's own selectAndReplaceLeader then replaced him, putting
+    // leader 1 on state unit 14.
+    const fs::path file =
+        fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "bull1-v1-main-51635ef-replaced.sav";
+    std::string err;
+    const std::optional<SaveGame> save = loadSaveFile(file, &err);
+    INFO(err);
+    REQUIRE(save);
+    REQUIRE(save->version == 1);
+    const RestoredBattle restored =
+        restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const BattleState& st = restored.model.state;
+    CHECK(st.leaders[2].health == 39);
+    CHECK(st.leaders[2].outOfAction);  // replaced at 40 by the old port
+    CHECK(st.units[14].leaderIdx == 1);
+    CHECK_FALSE(st.leaders[1].outOfAction);
 }

@@ -17,7 +17,6 @@ namespace {
 constexpr int kNoOverlay = 99999;   // .MHX list3 sentinel (mhx.md field 3)
 constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
-constexpr int kNoOrg = 99999;       // .UDT field 22 (attachedOrgId) sentinel (udt.md)
 
 // UnitRecord::raw index renderUnits still reads directly off the roster (not
 // yet a typed UnitRecord column, and NOT mirrored onto BattleUnit -- it's
@@ -463,7 +462,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // §3a: the original's shade tile draws only where the "reached"
             // flag AND the sibling attack/LOS flag (+0x24) BOTH read 0 — so an
             // enemy in weapon reach stays unshaded and reads as attackable, not
-            // greyed. `attackableHexes` is the caller's canAttackHex-derived
+            // greyed. `attackableHexes` is the caller's planAttack-derived
             // set (BattleScreenInput, recomputed with the move range).
             if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end()) {
                 const bool attackable = attackableHexes && attackableHexes->count(hexId);
@@ -544,7 +543,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // (attachedOrgId below has no BattleUnit mirror -- it's static org
     // structure, not mutable battle state).
     const BattleUnit& bu = model.state.units[size_t(unitIdx)];
-    const UnitRecord& u = model.set.roster.units[size_t(bu.rosterIndex)];
+    const UnitRecord* u = unitRecordOf(bu, model.set.roster);
     const int typeIdx = bu.unitTypeIdx;
     // -1 = unresolved type (bad mod data): skip decoration, never crash —
     // the same tolerance renderTerrain's tile lookups use.
@@ -642,7 +641,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // 004d9180's `local_1c` gating on `hex.unitOccupancy==2`).
     const int stackPos = (occCount == 2) ? cellIntAt(*unitTypes_, typeIdx, stackCol_, 0) : 0;
 
-    const int attachedOrgId = rawIntAt(u.raw, kAttachedOrgIdField, kNoOrg);
+    const int attachedOrgId = u ? rawIntAt(u->raw, kAttachedOrgIdField, kNoneId) : kNoneId;
     // 004d9180:74-77 gates the actual org-marker DRAW (not just the >=99999
     // attachment check above) on `unit.side == g_CampaignSideFlag || <this
     // unit's attached org's leader is assigned>`. Stage 5 Task 9 had no
@@ -664,7 +663,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // assigned would, per the shard, ALSO show a marker; never observed this
     // session (every enemy unit selected/hovered stayed marker-free), so
     // dropping that half is a validated simplification, not a guess.
-    if (attachedOrgId != kNoOrg && bu.side == model.state.currentSide) {
+    if (attachedOrgId != kNoneId && bu.side == model.state.currentSide) {
         // Selected-unit (big-star) variant (g_UnitOrgMarkerSelected) is NOT
         // what the oracle shows: oracle 29 selects an org-attached own unit
         // and the SAME small corner star draws, unchanged in size —

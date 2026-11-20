@@ -151,8 +151,8 @@ TerrFxTable makeTerrFxRecovery(int oDigin, int hDigin, int oRest, int hRest) {
 // lets the FUN_00466640 rest/dig-in cap (Stage 9 Task 10, `orders::
 // applyRestDigInCap`) bind -- the Rest/dig-in stat-buff tests below exercise
 // the binomial recovery roll itself and predate the cap; without a leader
-// (`rules_test::makeSet`'s own `{}`), `leaderU7For` reads 0 and the cap would
-// crush every one of them to 1. The cap's own dedicated tests build a LOW-u7
+// (`rules_test::makeSet`'s own `{}`), `leaderU7For` reads 1 (0044aed0's clamp)
+// and the cap would crush every one of them to 1. The cap's own dedicated tests build a LOW-u7
 // leader on purpose instead (see "The leader/strength cap" section below).
 ScenarioSet makeSetWithLeader(std::vector<UnitRecord> units, const SpreadTable& unitTypes,
                               const SpreadTable& weapons) {

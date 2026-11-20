@@ -2,19 +2,13 @@
 
 // Shared synthetic-fixture builders for the combat tests -- a uniform grass map
 // with a hand-authored TERRFX (Prepared=6, Natural=2) and small UNITTYPE/WEAPON
-// tables. Promoted here (Stage 6 harness quality review) once combat_harness_
-// test.cpp became a second consumer of what combat_test.cpp:46-94 had authored:
-// the four terrain builders + two header constants were BYTE-IDENTICAL across
-// the two files, and the unit-type/weapon tables differed only by the harness's
-// extra cavalry/artillery rows. This header carries the SUPERSET tables (infantry
-// + HQ + cavalry + artillery, melee/medium/artillery weapons); the extra rows are
-// inert for any test that never joins against them. Same "promote shared test
-// scaffolding once it has a second consumer" precedent as rules_test_util.h
-// (created by Task 8's quality review for the same reason). Lives in
-// cwg2::rules_test alongside makeSet/makeUnit; combat tests pull it in with
-// `using namespace cwg2::rules_test;`.
+// tables: the superset rows (infantry, HQ, cavalry, artillery; melee, medium and
+// artillery weapons), inert for any test that never joins against them. Lives in
+// cwg2::rules_test beside rules_test_util.h's makeSet/makeUnit; combat tests pull
+// it in with `using namespace cwg2::rules_test;`.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -67,6 +61,43 @@ inline SpreadTable makeUnitTypes() {
     return t;
 }
 
+// makeUnitTypes()'s shape plus UNITTYPE "Form Change" (+0x4c), the column the
+// ranged ladder's limber rung and unitCanChangeFormation read. idx 0 = 9001
+// infantry (class 1), 1 = 9007 artillery (class 7, Form Change 1), 2 = 9009 heavy
+// artillery (class 9, Form Change 0 and Stack 0, corpus-verified: no limber
+// toggle), 3 = 9005 cavalry (class 5), 4 = 9002 infantry (class 1).
+inline SpreadTable formChangeUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "class", "Stack", "Form Change"};
+    t.rows = {{"9001", "5", "1", "1", "1"}, {"9007", "5", "7", "2", "1"}, {"9009", "5", "9", "0", "0"},
+              {"9005", "5", "5", "1", "1"}, {"9002", "5", "1", "1", "1"}};
+    return t;
+}
+
+// An attacker stat that clears 004651c0 (> 24) and, as stat9, 00464e50
+// (90 * 4 * 0.2 * 0.02 = 1.44 before the leader and terrain terms). Fixtures raise
+// only the ATTACKER's stats, and only the ones the refusing rung reads.
+inline constexpr int kGateReadyStat = 90;
+
+// 00464e50 (worthiness; ranged rung 6, melee rung 5): the attack number is stat9-driven,
+// so stat9 >= kGateReadyStat clears the 1.1 / 1.2 threshold on a flat fixture. For a
+// fixture attacker that is not about worthiness; never lowers an explicit stat.
+inline void passWorthiness(BattleUnit& attacker) { attacker.stat9 = std::max(attacker.stat9, kGateReadyStat); }
+// 004651c0 (melee rung 4, Beginner): stat7, stat8 and stat9 must each exceed 24. Raises
+// stat7 and stat8 to 25, the smallest passing value (pair with passWorthiness for stat9):
+// both also feed organizationStrength and firepower, so the fixture moves as little as
+// the rung allows. Use it only where rung 4 refuses the fixture.
+inline constexpr int kDifficultyGateStat = 25;
+inline void passDifficultyGate(BattleUnit& attacker) {
+    attacker.stat7 = std::max(attacker.stat7, kDifficultyGateStat);
+    attacker.stat8 = std::max(attacker.stat8, kDifficultyGateStat);
+}
+// Both melee-ladder stat gates (rungs 4 and 5) for a fixture attacker that is about neither.
+inline void passMeleeLadder(BattleUnit& attacker) {
+    passWorthiness(attacker);
+    passDifficultyGate(attacker);
+}
+
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
 // "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
 // (combat.cpp's own citation -- not independently confirmed). "HandtoHand"
@@ -98,6 +129,22 @@ inline SpreadTable makeWeapons() {
     return t;
 }
 
+// makeWeapons() plus the CanSee/Can't See columns and an indirect 506 row
+// (Range `range`, Indirect? 2, CanSee 100, Can't See 60) at idx 3 -- the
+// Stage 14 howitzer shape.
+inline SpreadTable weaponsWithIndirect(int range = 5) {
+    SpreadTable t = makeWeapons();
+    t.header.push_back("CanSee");
+    t.header.push_back("Can't See");
+    for (auto& r : t.rows) { r.push_back("0"); r.push_back("0"); }
+    t.rows.push_back({"506", std::to_string(range), "200", "200", "2", "8", "1", "30", "24", "18", "12", "6", "3",
+                      "100", "60"});
+    return t;  // idx 3
+}
+
+// The original's playable area (originalHexOnMap, 00475620) is col <= W-2, row <= H-2,
+// and row >= 1 on odd columns; retreat and flank tests need their destination hexes
+// inside it, so size the map one larger than the farthest hex used.
 inline ScenarioMap makeUniformMap(int cols, int rows) {
     ScenarioMap map;
     map.info.xsize = cols;
@@ -178,6 +225,29 @@ inline TransFxTable makeUniformTransFx() {
     const std::string tsv =
         kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+// {id, class, formation, Move, Flee}; Attack 1 (read only by resolveAttack's MP
+// cost), Rest 1, every other numeric column 0.
+inline TerrFxTable fleeTerrain(const std::vector<std::array<int, 5>>& rows) {
+    std::string tsv = kTerrFxHeader;
+    for (const auto& r : rows) {
+        std::vector<std::string> cells(29, "0");
+        cells[0] = std::to_string(r[0]);
+        cells[1] = "T";
+        cells[2] = std::to_string(r[1]);
+        cells[3] = std::to_string(r[2]);
+        cells[4] = "T";
+        cells[6] = std::to_string(r[3]);  // Move
+        cells[9] = std::to_string(r[4]);  // Flee
+        cells[8] = "1";                   // Attack (only resolveAttack's MP cost reads it)
+        cells[11] = "1";                  // Rest
+        cells[27] = "T";
+        cells[28] = "T";
+        for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
+        tsv += "\r\n";
+    }
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
 }
 
 // A leader whose own `u7` (the `+0x6c` severity-bias slot the FUN_00466640
