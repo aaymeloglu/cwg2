@@ -1062,9 +1062,10 @@ MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx
 // kRout then moves like kRetreat but is a different VIDEO.TXT action (av.md
 // action 3 vs 2). A found hex runs 00498be0's found branch before the move
 // (498ec4..498fc0, every wrapper passes mode 0, flag 1): supply -2 (0 when 2 or
-// less), stat9 recomputed at the hex being left (00467860), dug-in cleared and
-// formation 0 for UNITTYPE class 2/4/7/8 (0044d710); retreat.cpp lists the
-// callees left unported.
+// less), stat8 then stat7 rolled down on the hex's H-/O-Defend (004671a0,
+// 00467340, `rolls`), stat9 recomputed at the hex being left (00467860), dug-in
+// cleared and formation 0 for UNITTYPE class 2/4/7/8 (0044d710); retreat.cpp lists
+// the callees left unported.
 // Safe to call unconditionally (never needs an `outcome != kStandFast`
 // guard at the call site): kStandFast leaves kind kNone and retreatHexId -1.
 struct MoraleOutcomeResult {
@@ -1075,10 +1076,18 @@ struct MoraleOutcomeResult {
     // defenderDestroyed) don't need a second resolveRetreatOrDestroy call.
     RetreatResolution retreat;
 };
+// The found branch's stat rolls (004671a0/00467340 through 00466b80) take the
+// attack's difficulty, its 00466610 time-of-day boost and the roll stream.
+struct RetreatRollInputs {
+    int difficulty = 0;
+    int timeOfDayBonus = 0;
+    Rng& rng;
+};
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
+                                         const TileInfoTable& tileInfo, const ScenarioMap& map,
+                                         const RetreatRollInputs& rolls, bool coverRearState = false);
 
 // 00498990's destination for the 0048e740 attacker (Q6, Q8; the attacker never
 // goes through 00498be0, and 00498990 never removes it -- an outcome-2 attacker

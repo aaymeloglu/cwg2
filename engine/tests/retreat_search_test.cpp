@@ -82,8 +82,14 @@ struct SearchBoard {
     RetreatResolution resolve(int unitIdx, int awayHex, MoraleOutcome outcome) {
         return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, types, map, tiles, terrain, trans);
     }
+    // The found-branch stat rolls all miss (FixedRng 99 >= p) unless a test passes its own.
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
-        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map);
+        FixedRng noRolls(99);
+        return resolveMorale(unitIdx, opponentIdx, awayHex, RetreatRollInputs{0, 0, noRolls});
+    }
+    MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const RetreatRollInputs& rolls) {
+        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map,
+                                    rolls);
     }
     AttackerRelocation relocation(int attacker, int defenderHex) const {
         return chooseAttackerRelocation(state, attacker, defenderHex, types, map, tiles, terrain, trans);
@@ -795,8 +801,9 @@ TEST_CASE("00498990 outcome 1 (498b21..498b9e): a withdrawing attacker loses 2 s
 
 
 namespace {
-// {id, class, formation, Flee, Morale}: the fleeTerrain shape plus TERRFX col 16.
-TerrFxTable fleeMoraleTerrain(const std::vector<std::array<int, 5>>& rows) {
+// {id, class, formation, Flee, Morale, O-Defend, H-Defend}: the fleeTerrain shape plus
+// TERRFX cols 16, 25 and 26.
+TerrFxTable fleeMoraleTerrain(const std::vector<std::array<int, 7>>& rows) {
     std::string tsv = kTerrFxHeader;
     for (const auto& r : rows) {
         std::vector<std::string> cells(29, "0");
@@ -807,25 +814,50 @@ TerrFxTable fleeMoraleTerrain(const std::vector<std::array<int, 5>>& rows) {
         cells[6] = cells[8] = cells[11] = "1";
         cells[9] = std::to_string(r[3]);
         cells[16] = std::to_string(r[4]);
+        cells[25] = std::to_string(r[5]);
+        cells[26] = std::to_string(r[6]);
         for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
         tsv += "\r\n";
     }
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
 }
 
-// The 00498be0 found-branch board: a 5x5 map, Grass Flee 3 for classes 1 and 7 in both
-// formations; the origin 202 also carries a Tree bit (TRANSFX 32768 -> TERRFX 4, Flee 0,
-// Morale 6) so its terrain Morale differs from every neighbour's. The mover (side 0) is on
-// 202, its opponent on 302 (d = 1), so a retreat takes d+3 = 103. stat7/stat8 40 and
-// stat9 54 make moraleCheck return kRetreat (routCheck stands fast at the 30 breakpoint).
+// The 00498be0 found-branch board: a 5x5 map, Grass Flee 3 for every class of
+// foundBranchTypes() in both formations; the origin 202 also carries a Tree bit (TRANSFX
+// 32768 -> TERRFX 4: Flee 0, Morale 6, O-Defend -4, H-Defend 7) so its terrain Morale and
+// Defend columns differ from every neighbour's (Grass: 0). The mover (side 0) is on 202,
+// its opponent on 302 (d = 1), so a retreat takes d+3 = 103. stat7/stat8 40 and stat9 54
+// make moraleCheck return kRetreat (routCheck stands fast at the 30 breakpoint).
+SpreadTable foundBranchTypes() {
+    SpreadTable t = makeUnitTypes();  // idx 0..5: classes 1, 1, 4, 5, 7, 3
+    t.rows.push_back({"9020", "5", "2", "1"});  // idx 6: class 2 (Engineer)
+    t.rows.push_back({"9080", "5", "8", "1"});  // idx 7: class 8
+    t.rows.push_back({"9090", "5", "9", "1"});  // idx 8: class 9 (Heavy Artillery)
+    return t;
+}
+constexpr int kEngineer = 6;
+constexpr int kClass8 = 7;
+constexpr int kHq = 2;
+constexpr int kHeavyArtillery = 8;
+
+std::vector<std::array<int, 7>> foundBranchTerrainRows(int treeODefend, int treeHDefend) {
+    std::vector<std::array<int, 7>> rows;
+    for (const int cls : {1, 2, 4, 7, 8, 9})
+        for (const int formation : {0, 1}) {
+            rows.push_back({1, cls, formation, 3, 0, 0, 0});
+            rows.push_back({4, cls, formation, 0, 6, treeODefend, treeHDefend});
+        }
+    return rows;
+}
+
 struct FoundBranchBoard {
     SearchBoard b;
     int unit = -1, opp = -1;
-    explicit FoundBranchBoard(int typeIdx) {
+    explicit FoundBranchBoard(int typeIdx, int treeODefend = -4, int treeHDefend = 7) {
+        b.types = foundBranchTypes();
         b.map = makeUniformMap(5, 5);
         b.trans = treeTransFx();
-        b.terrain = fleeMoraleTerrain({{1, 1, 0, 3, 0}, {1, 1, 1, 3, 0}, {1, 7, 0, 3, 0}, {1, 7, 1, 3, 0},
-                                       {4, 1, 0, 0, 6}, {4, 1, 1, 0, 6}, {4, 7, 0, 0, 6}, {4, 7, 1, 0, 6}});
+        b.terrain = fleeMoraleTerrain(foundBranchTerrainRows(treeODefend, treeHDefend));
         hexRef(b.map, 202).u2 = 1 | 32768;
         unit = b.add(typeIdx, 202, 0, /*formation=*/1);
         opp = b.add(kInfantry, 302, 1);
@@ -835,6 +867,9 @@ struct FoundBranchBoard {
         BattleUnit& o = b.state.units[size_t(opp)];
         o.men = o.origMen = 1000;
         o.stat7 = o.stat8 = 50;
+    }
+    MoraleOutcomeResult resolve(int difficulty, int timeOfDayBonus, Rng& rng) {
+        return b.resolveMorale(unit, opp, 302, RetreatRollInputs{difficulty, timeOfDayBonus, rng});
     }
     MoraleOutcomeResult resolve() { return b.resolveMorale(unit, opp, 302); }
     BattleUnit& u() { return b.state.units[size_t(unit)]; }
@@ -886,16 +921,103 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
         REQUIRE(f.resolve().kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat9 == expected);
     }
-    SECTION("44d710: dug-in (+0xd0) cleared; formation 0 for artillery (class 7), kept for infantry (class 1)") {
-        FoundBranchBoard art(kArtillery);
-        art.u().dugIn = true;
-        REQUIRE(art.resolve().kind == CombatOutcomeKind::kRetreat);
-        CHECK_FALSE(art.u().dugIn);
-        CHECK(art.u().formation == 0);
-        FoundBranchBoard inf(kInfantry);
-        inf.u().dugIn = true;
-        REQUIRE(inf.resolve().kind == CombatOutcomeKind::kRetreat);
-        CHECK_FALSE(inf.u().dugIn);
-        CHECK(inf.u().formation == 1);
+    SECTION("44d710: dug-in (+0xd0) cleared for every class; formation 0 for classes 2, 4, 7, 8 (44d75b..44d76f), "
+            "kept for 1 and 9 (classes 3, 5, 6 rout on this board)") {
+        const std::vector<std::pair<int, int>> classes = {{kEngineer, 0}, {kHq, 0},       {kArtillery, 0},
+                                                          {kClass8, 0},   {kInfantry, 1}, {kHeavyArtillery, 1}};
+        for (const auto& [typeIdx, formation] : classes) {
+            INFO("unit type idx " << typeIdx);
+            FoundBranchBoard f(typeIdx);
+            f.u().dugIn = true;
+            REQUIRE(f.resolve().kind == CombatOutcomeKind::kRetreat);
+            CHECK_FALSE(f.u().dugIn);
+            CHECK(f.u().formation == formation);
+        }
+    }
+    SECTION("the half-start stand-in (resolveRetreatOrDestroy) moves the unit and runs none of it") {
+        FoundBranchBoard f(kArtillery);
+        f.u().supply = 5;
+        f.u().dugIn = true;
+        const RetreatResolution r = f.b.resolve(f.unit, 302, MoraleOutcome::kRout);
+        REQUIRE(r.retreated);
+        CHECK(f.u().hexId == 103);
+        CHECK(f.u().supply == 5);
+        CHECK(f.u().dugIn);
+        CHECK(f.u().formation == 1);
+        CHECK(f.u().stat7 == 40);
+        CHECK(f.u().stat8 == 40);
+        CHECK(f.u().stat9 == 54);
+    }
+}
+
+TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 00467340 (stat7, O-Defend) through "
+          "00466b80, before the 00467860 refresh", "[stage15][retreat-search]") {
+    // Tree H-Defend 7, O-Defend -4 at the origin: N = round((|v| + boost if |v| > 0) * 0.5) =
+    // 4 and 2 with no boost; each of the N draws (rand() % 100) below p takes a point,
+    // floored at 1. p = 65 at difficulty 0, 50 at 1.
+    SECTION("every draw hits at difficulty 0: stat8 -4, stat7 -2, six draws") {
+        FoundBranchBoard f(kInfantry);
+        ScriptedRng rng({0});
+        REQUIRE(f.resolve(0, 0, rng).kind == CombatOutcomeKind::kRetreat);
+        CHECK(f.u().stat8 == 36);
+        CHECK(f.u().stat7 == 38);
+        CHECK(rng.calls.size() == 6);
+    }
+    SECTION("order: stat8's four draws come first") {
+        FoundBranchBoard f(kInfantry);
+        ScriptedRng rng({0, 0, 0, 0, 99});
+        REQUIRE(f.resolve(0, 0, rng).kind == CombatOutcomeKind::kRetreat);
+        CHECK(f.u().stat8 == 36);
+        CHECK(f.u().stat7 == 40);
+    }
+    SECTION("difficulty: a draw of 55 hits at p 65 (difficulty 0), misses at p 50 (difficulty 1)") {
+        FoundBranchBoard easy(kInfantry);
+        FixedRng r55(55);
+        REQUIRE(easy.resolve(0, 0, r55).kind == CombatOutcomeKind::kRetreat);
+        CHECK(easy.u().stat8 == 36);
+        FoundBranchBoard normal(kInfantry);
+        REQUIRE(normal.resolve(1, 0, r55).kind == CombatOutcomeKind::kRetreat);
+        CHECK(normal.u().stat8 == 40);
+    }
+    SECTION("00466610 boost 2 before the halving: N = round(9 * 0.5) = 5 and round(6 * 0.5) = 3") {
+        FoundBranchBoard f(kInfantry);
+        FixedRng hit(0);
+        REQUIRE(f.resolve(0, 2, hit).kind == CombatOutcomeKind::kRetreat);
+        CHECK(f.u().stat8 == 35);
+        CHECK(f.u().stat7 == 37);
+    }
+    SECTION("a zero field takes no boost (467429 jle): H-Defend 0 gives no stat8 draw") {
+        FoundBranchBoard f(kInfantry, /*treeODefend=*/-4, /*treeHDefend=*/0);
+        ScriptedRng rng({0});
+        REQUIRE(f.resolve(0, 2, rng).kind == CombatOutcomeKind::kRetreat);
+        CHECK(f.u().stat8 == 40);
+        CHECK(f.u().stat7 == 37);
+        CHECK(rng.calls.size() == 3);
+    }
+    SECTION("floored at 1 (467307, 4674a7)") {
+        FoundBranchBoard f(kInfantry);
+        f.u().stat8 = 2;
+        f.u().stat7 = 1;
+        FixedRng hit(0);
+        // stat7/stat8 below the 30 breakpoint: routCheck's other gates decide, so only
+        // the found branch matters here, whatever the kind.
+        const MoraleOutcomeResult out = f.resolve(0, 0, hit);
+        REQUIRE(out.retreat.retreated);
+        CHECK(f.u().stat8 == 1);
+        CHECK(f.u().stat7 == 1);
+    }
+    SECTION("the 00467860 refresh reads the rolled stats") {
+        FoundBranchBoard f(kInfantry);
+        BattleState rolled = f.b.state;
+        rolled.units[size_t(f.unit)].stat8 = 36;
+        rolled.units[size_t(f.unit)].stat7 = 38;
+        const int expected =
+            refreshUnitMorale(rolled, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles, f.b.map);
+        BattleState unrolled = f.b.state;
+        REQUIRE(refreshUnitMorale(unrolled, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles,
+                                  f.b.map) != expected);
+        FixedRng hit(0);
+        REQUIRE(f.resolve(0, 0, hit).kind == CombatOutcomeKind::kRetreat);
+        CHECK(f.u().stat9 == expected);
     }
 }

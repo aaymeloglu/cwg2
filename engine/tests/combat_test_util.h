@@ -2,17 +2,10 @@
 
 // Shared synthetic-fixture builders for the combat tests -- a uniform grass map
 // with a hand-authored TERRFX (Prepared=6, Natural=2) and small UNITTYPE/WEAPON
-// tables. Promoted here (Stage 6 harness quality review) once combat_harness_
-// test.cpp became a second consumer of what combat_test.cpp:46-94 had authored:
-// the four terrain builders + two header constants were BYTE-IDENTICAL across
-// the two files, and the unit-type/weapon tables differed only by the harness's
-// extra cavalry/artillery rows. This header carries the SUPERSET tables (infantry
-// + HQ + cavalry + artillery, melee/medium/artillery weapons); the extra rows are
-// inert for any test that never joins against them. Same "promote shared test
-// scaffolding once it has a second consumer" precedent as rules_test_util.h
-// (created by Task 8's quality review for the same reason). Lives in
-// cwg2::rules_test alongside makeSet/makeUnit; combat tests pull it in with
-// `using namespace cwg2::rules_test;`.
+// tables: the superset rows (infantry, HQ, cavalry, artillery; melee, medium and
+// artillery weapons), inert for any test that never joins against them. Lives in
+// cwg2::rules_test beside rules_test_util.h's makeSet/makeUnit; combat tests pull
+// it in with `using namespace cwg2::rules_test;`.
 
 #include <algorithm>
 #include <array>
