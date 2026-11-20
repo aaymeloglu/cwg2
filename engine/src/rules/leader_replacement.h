@@ -10,7 +10,7 @@ namespace cwg2 {
 
 // Leader casualty and replacement: the 00462b80 / 00462cf0 / 00462e60 family
 // (re/notes/combat.md, "Live leader casualty and replacement chain"). This header
-// never includes combat.h; combat.h includes it.
+// never includes combat.h.
 
 // 00462cf0's bands on live health: 0 and 1..40 replace, 41..60 replaces on the Yes
 // answer (the port takes the AI's Yes), above 60 nothing.
@@ -31,23 +31,13 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 // has no counter: kNoneId.
 int nextMintedLeaderId(std::span<const LeaderState> leaders, int side);
 
-// combat_DrlRollLeaderCasualty (`00462b80`, combat.md's Task 9b follow-up
-// pass): rolls `unit`'s own commanding leader's wound chance off `severity`
-// (the SAME per-hit ratio attackSeverity/applyCasualtySeverity already
-// computed) and `rearAttack` (a flat +0.05 bump), via the CRT RNG stream
-// (`rng`, per this port's own single-Rng-seam reading -- see
-// attackFirePowerTotal's own citation). `unit`'s own class==4 (HQ) halves
-// pctWound (combat.md's pinned `*0.5` multiplier, Task 10 fix round: the
-// SpreadTable this needed was threaded in from applyCasualtySeverity's own
-// call site rather than left as an unimplemented gap -- team-lead's own
-// review item). On a hit: decrements `state.leaders[leaderIdx].health`
-// (floored at 0) by a second CRT roll, increments
-// `state.losses.leadersKilled`/`leadersWounded[unit.side]`, and applies 00462cf0:
-// a replacing band sets +0x90 (except at health 0) and calls selectAndReplaceLeader.
-// Returns whether a wound/kill roll landed at all (`rolled`) and whether a
-// replacement actually happened (`replaced`, always false if `!rolled`).
-// No-op (both false) when `unit.leaderIdx` doesn't resolve to a real
-// `state.leaders` slot.
+// 00462b80: rolls the casualty chance of `unitIdx`'s leader, round(100 * (S * 3 + 1500)
+// / 6000 * severity [+ 0.05 on a rear attack] [* 0.5 for an HQ, class 4]) with S the
+// effective strength on current men (+0xbc), against rand()%100 (462c29); on a hit it
+// subtracts rand()%130 (462c49) from the leader's health, floored at 0, counts a kill or
+// a wound, and applies 00462cf0: a replacing band sets +0x90 (except at health 0) and
+// calls selectAndReplaceLeader. `rolled` reports the hit, `replaced` the replacement;
+// both stay false when the unit has no resolved leader.
 struct LeaderCasualtyOutcome {
     bool rolled = false;
     bool replaced = false;

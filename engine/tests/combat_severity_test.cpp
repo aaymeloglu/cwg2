@@ -10,6 +10,7 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/leader_replacement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"

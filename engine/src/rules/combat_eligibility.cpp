@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <vector>
 
-#include "rules/combat.h"        // weaponIntCol, weaponIsIndirect, unitClassOf, withinWeaponReach, calcAttackNumberAtHex,
-                                 // effectiveStrength, sumTroopsInHex, leaderInfluenceValue
+#include "rules/combat.h"        // withinWeaponReach, calcAttackNumberAtHex, effectiveStrength, sumTroopsInHex,
+                                 // leaderInfluenceValue; weaponIntCol, weaponIsIndirect, unitClassOf via combat_basics.h
 #include "rules/los.h"           // attackRangeMark -- Line of Fire code 0xc
 #include "rules/orders.h"        // unitCanChangeFormation, computeAttackFormationPreview, planCharge
 #include "rules/presentation.h"  // attackRefusalFeedback

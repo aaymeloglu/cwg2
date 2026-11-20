@@ -5,7 +5,7 @@
 #include <unordered_set>
 
 #include "gamedata/roster.h"
-#include "rules/combat.h"        // hexDistance, unitClassOf, weaponIntCol, withinWeaponReach
+#include "rules/combat.h"        // hexDistance, withinWeaponReach; unitClassOf, weaponIntCol via combat_basics.h
 #include "rules/fire_estimate.h"  // unitFireEstimate/hexFireEstimate -- aiShouldCharge's own two terms
 #include "rules/los.h"            // losHexToHex -- 00437f10's fire-richness LOS filter
 #include "rules/movement.h"      // hexNeighbors

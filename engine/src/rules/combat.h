@@ -12,7 +12,6 @@
 #include "rules/combat_basics.h"
 #include "rules/combat_eligibility.h"
 #include "rules/indirect_fire.h"
-#include "rules/leader_replacement.h"
 #include "rules/movement.h"
 #include "rules/presentation.h"
 #include "rules/rng.h"

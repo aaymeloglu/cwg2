@@ -7,6 +7,7 @@
 
 #include "gamedata/roster.h"
 #include "rules/fire_estimate.h"
+#include "rules/leader_replacement.h"  // rollLeaderCasualty
 #include "rules/los.h"  // losUnitToHex -- indirect resolution
 #include "rules/orders.h"  // prepareAttackFormation -- attack-time auto-formation-change
 

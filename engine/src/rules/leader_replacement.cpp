@@ -1,6 +1,7 @@
 #include "rules/leader_replacement.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <unordered_set>
@@ -19,11 +20,14 @@ LeaderHealthBand leaderHealthBand(int health) {
 
 namespace {
 
-constexpr int kNone = -1;               // the original's 99999 for a leader or org index
-constexpr int kRankSentinel = kNoneId;  // 0x1869f, every tier's initial best rank id
+// "No leader / no org" as an index; the original stores 99999 (kNoneId). kNoneId
+// (0x1869f) is also every tier's initial best rank id, so it never wins a compare.
+constexpr int kNoIndex = -1;
 
 bool validLeader(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.leaders.size(); }
 bool validOrg(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.orgs.size(); }
+bool validUnit(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.units.size(); }
+bool validSide(int side) { return side == 0 || side == 1; }
 
 // 00408b70 joins leaders by id, not by row: a slot "names" every row with its id.
 bool slotNamesId(const BattleState& s, int slotIdx, int id) {
@@ -39,16 +43,16 @@ bool orgNamesId(const BattleState& s, const OrgState& org, int id) {
 // +0x84 the id of the LAST org in index order whose commander (408d3e), f18 slot
 // (408d60) or a pool slot (408d93) carries the leader's id, and the leader pass sets
 // +0x88 to the first org with that id (408e61..408e78). The chain reads +0x88 only
-// for leaders an org names; kNone otherwise.
+// for leaders an org names; kNoIndex otherwise.
 int leaderOrgIdx(const BattleState& s, int leaderIdx) {
     const int id = s.leaders[size_t(leaderIdx)].id;
-    int lastNaming = kNone;
+    int lastNaming = kNoIndex;
     for (size_t o = 0; o < s.orgs.size(); ++o)
         if (orgNamesId(s, s.orgs[o], id)) lastNaming = int(o);
-    if (lastNaming == kNone) return kNone;
+    if (lastNaming == kNoIndex) return kNoIndex;
     for (size_t o = 0; o < s.orgs.size(); ++o)
         if (s.orgs[o].id == s.orgs[size_t(lastNaming)].id) return int(o);
-    return kNone;
+    return kNoIndex;
 }
 
 // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper
@@ -102,39 +106,47 @@ std::vector<bool> referencedLeaders(const BattleState& s) {
 int lastLeaderRowWithId(const BattleState& s, int id) {
     for (size_t i = s.leaders.size(); i-- > 0;)
         if (s.leaders[i].id == id) return int(i);
-    return kNone;
+    return kNoIndex;
 }
 
 // The casualty org's BRANCH band at its own level, read for `side`; both bounds
 // inclusive (00463720 4637b0/4637b8; 004631d0 46326c/463274). The senior (max) rank
 // has the lower RANK index.
 bool rankInBand(const OrgState& casualtyOrg, int side, const LeaderState& l) {
-    if (side != 0 && side != 1) return false;
+    if (!validSide(side)) return false;
     const int senior = casualtyOrg.bandMaxRankIdx[size_t(side)];
     const int junior = casualtyOrg.bandMinRankIdx[size_t(side)];
     return senior >= 0 && junior >= 0 && l.rankIdx >= senior && l.rankIdx <= junior;
 }
 
-// Tier 1, 004636b0 (4636b0..463716): the org's four pool slots; lowest rank id,
-// earliest slot on a tie (463704 cmp best,rank; jle skip). No health, flag or band
-// test: a wounded or dead pool leader is eligible.
-int tier1OwnPool_004636b0(const BattleState& s, int orgIdx) {
-    int best = kNone, bestRank = kRankSentinel;
-    for (int idx : s.orgs[size_t(orgIdx)].poolIdx) {
-        if (!validLeader(s, idx) || s.leaders[size_t(idx)].rankId >= bestRank) continue;
+// The lowest rank id among a pool's leaders that `accept` admits, earliest slot on a
+// tie (a strict `<` against the best so far: 004636b0 463704, 00463720 463789).
+template <typename Accept>
+int lowestRankIdInPool(const BattleState& s, const std::array<int, 4>& pool, Accept accept) {
+    int best = kNoIndex, bestRank = kNoneId;
+    for (int idx : pool) {
+        if (!validLeader(s, idx)) continue;
+        const LeaderState& l = s.leaders[size_t(idx)];
+        if (l.rankId >= bestRank || !accept(l)) continue;
         best = idx;
-        bestRank = s.leaders[size_t(idx)].rankId;
+        bestRank = l.rankId;
     }
     return best;
+}
+
+// Tier 1, 004636b0 (4636b0..463716): the org's four pool slots. No health, flag or band
+// test: a wounded or dead pool leader is eligible.
+int tier1OwnPool(const BattleState& s, int orgIdx) {
+    return lowestRankIdInPool(s, s.orgs[size_t(orgIdx)].poolIdx, [](const LeaderState&) { return true; });
 }
 
 // Tier 2, 004634e0 (4634e0..4635f8): the commander of a directly subordinate,
 // same-branch org, health >= 99, whose +0x88 is not this org; lowest rank id, earliest
 // org on a tie. A regiment (level 3) never promotes.
-int tier2Subordinate_004634e0(const BattleState& s, int orgIdx) {
+int tier2Subordinate(const BattleState& s, int orgIdx) {
     const OrgState& org = s.orgs[size_t(orgIdx)];
-    if (org.level == 3) return kNone;  // 46351d/46352e
-    int best = kNone, bestRank = kRankSentinel;
+    if (org.level == 3) return kNoIndex;  // 46351d/46352e
+    int best = kNoIndex, bestRank = kNoneId;
     for (size_t c = 0; c < s.orgs.size(); ++c) {
         if (int(c) == orgIdx) continue;  // 463559
         const OrgState& sub = s.orgs[c];
@@ -146,70 +158,58 @@ int tier2Subordinate_004634e0(const BattleState& s, int orgIdx) {
         const int L = sub.commanderIdx;
         if (!validLeader(s, L) || leaderOrgIdx(s, L) == orgIdx) continue;  // 4635ba
         const LeaderState& l = s.leaders[size_t(L)];
-        if (l.health < 99) continue;          // 4635c2 cmp 0x63; jl
-        if (l.rankId >= bestRank) continue;   // 4635cb jge
+        if (l.health < 99) continue;         // 4635c2 cmp 0x63; jl
+        if (l.rankId >= bestRank) continue;  // 4635cb jge
         best = L;
         bestRank = l.rankId;
     }
     return best;
 }
 
-// 00463720 (463720..4637d9): the lowest rank id among a candidate org's pool slots
-// inside the casualty org's band, read at the candidate's side (463751; the callers
-// require equal levels and branches, so the band row and level are the casualty's).
-int poolPickInBand_00463720(const BattleState& s, int candOrgIdx, const OrgState& casualtyOrg) {
-    const OrgState& cand = s.orgs[size_t(candOrgIdx)];
-    int best = kNone, bestRank = kRankSentinel;
-    for (int idx : cand.poolIdx) {
-        if (!validLeader(s, idx)) continue;
-        const LeaderState& l = s.leaders[size_t(idx)];
-        if (l.rankId >= bestRank) continue;                    // 463789 jle skip
-        if (!rankInBand(casualtyOrg, cand.side, l)) continue;  // 4637b0/4637b8
-        best = idx;
-        bestRank = l.rankId;
+// Tiers 3 and 4 share their scan: the first org in index order (the casualty's own org
+// is not excluded) with the casualty's level, a unit, the casualty's branch and
+// `inGroup`, whose pool holds a leader inside the casualty org's band read at the
+// candidate's side (00463720 463751; equal levels and branches make the band row and
+// level the casualty's, 46376b).
+template <typename InGroup>
+int firstEchelonPool(const BattleState& s, int orgIdx, InGroup inGroup) {
+    const OrgState& org = s.orgs[size_t(orgIdx)];
+    for (size_t c = 0; c < s.orgs.size(); ++c) {
+        const OrgState& cand = s.orgs[c];
+        if (cand.level != org.level || !orgHasUnit(s, int(c))) continue;
+        if (cand.branchId != org.branchId || !inGroup(cand)) continue;
+        const int L = lowestRankIdInPool(s, cand.poolIdx,
+                                         [&](const LeaderState& l) { return rankInBand(org, cand.side, l); });
+        if (L != kNoIndex) return L;
     }
-    return best;
+    return kNoIndex;
 }
 
-// Tier 3, 00463390 (463390..4634d7): the first org in index order (the casualty's
-// own org is not excluded) with a unit, the casualty's level, the same parent one
-// level up and the same branch, whose pool holds an in-band leader. A corps never
-// looks.
-int tier3SiblingPool_00463390(const BattleState& s, int orgIdx) {
+// Tier 3, 00463390 (463390..4634d7): unit 463404/46340c, level 463418, branch 463485,
+// pool 4634a9, and the same parent one level up: level 1 compares +0x90, 2 +0x98, 3 +0xa0
+// (463424..46346d, each behind its own level compare; any other level has no parent
+// test). A corps never looks.
+int tier3SiblingPool(const BattleState& s, int orgIdx) {
     const OrgState& org = s.orgs[size_t(orgIdx)];
-    if (org.level == 0) return kNone;  // 4633bb
-    // 463424..46346d: level 1 compares +0x90, 2 +0x98, 3 +0xa0, each behind its own
-    // level compare; any other level has no parent test.
+    if (org.level == 0) return kNoIndex;  // 4633bb
     const bool parentTest = org.level >= 1 && org.level <= 3;
     const size_t parent = parentTest ? size_t(org.level - 1) : 0;
-    for (size_t c = 0; c < s.orgs.size(); ++c) {
-        const OrgState& cand = s.orgs[c];
-        if (cand.level != org.level || !orgHasUnit(s, int(c))) continue;  // 463418, 463404/46340c
-        if (parentTest && cand.ancestorIds[parent] != org.ancestorIds[parent]) continue;
-        if (cand.branchId != org.branchId) continue;  // 463485
-        if (const int L = poolPickInBand_00463720(s, int(c), org); L != kNone) return L;  // 4634a9
-    }
-    return kNone;
+    return firstEchelonPool(s, orgIdx, [&](const OrgState& cand) {
+        return !parentTest || cand.ancestorIds[parent] == org.ancestorIds[parent];
+    });
 }
 
-// Tier 4, 004632a0 (4632a0..46338e): as tier 3 with the same side instead of the
-// same parent, and no corps refusal.
-int tier4EchelonPool_004632a0(const BattleState& s, int orgIdx) {
+// Tier 4, 004632a0 (4632a0..46338e): unit 463302/46330c, level 463312, branch 463342,
+// pool 463360, and the same side (463328) instead of the same parent; no corps refusal.
+int tier4EchelonPool(const BattleState& s, int orgIdx) {
     const OrgState& org = s.orgs[size_t(orgIdx)];
-    for (size_t c = 0; c < s.orgs.size(); ++c) {
-        const OrgState& cand = s.orgs[c];
-        if (cand.level != org.level || !orgHasUnit(s, int(c))) continue;  // 463312, 463302/46330c
-        if (cand.side != org.side) continue;                     // 463328
-        if (cand.branchId != org.branchId) continue;             // 463342
-        if (const int L = poolPickInBand_00463720(s, int(c), org); L != kNone) return L;  // 463360
-    }
-    return kNone;
+    return firstEchelonPool(s, orgIdx, [&](const OrgState& cand) { return cand.side == org.side; });
 }
 
 // Tier 5, 004631d0 (4631d0..463297): the first leader by index that nothing
 // references, of the org's side, alive, without +0x90, of the org's branch, with a
 // real rank in the org's own band. No rank ordering.
-int tier5FreeLeader_004631d0(const BattleState& s, int orgIdx) {
+int tier5FreeLeader(const BattleState& s, int orgIdx) {
     const OrgState& org = s.orgs[size_t(orgIdx)];
     const std::vector<bool> referenced = referencedLeaders(s);
     for (size_t i = 0; i < s.leaders.size(); ++i) {
@@ -219,23 +219,23 @@ int tier5FreeLeader_004631d0(const BattleState& s, int orgIdx) {
         if (l.health <= 0) continue;                  // 463236 jle
         if (l.outOfAction) continue;                  // 46323c
         if (l.branchId != org.branchId) continue;     // 463242
-        if (l.rankId >= kRankSentinel) continue;      // 463247
+        if (l.rankId >= kNoneId) continue;            // 463247
         if (!rankInBand(org, org.side, l)) continue;  // 46326c/463274
         return int(i);
     }
-    return kNone;
+    return kNoIndex;
 }
 
 // Tier 6, 00462f90: builds a leader record, appends it (4631a6) and returns its
 // index (4631b5). It never fails.
-int tier6Mint_00462f90(BattleState& s, int orgIdx, Rng& rng) {
+int tier6Mint(BattleState& s, int orgIdx, Rng& rng) {
     const OrgState& org = s.orgs[size_t(orgIdx)];
     LeaderState minted;
     minted.side = org.side;          // 462fd7
     minted.branchId = org.branchId;  // 462fdb
     minted.rankId = org.mintRankId;  // 462ff3/462ffd: BRANCH min rank for (side, level)
     // 00408b70's leader pass resolves +0x64 from that rank id (408eb2..408ec7).
-    minted.rankIdx = (org.side == 0 || org.side == 1) ? org.bandMinRankIdx[size_t(org.side)] : kNone;
+    minted.rankIdx = validSide(org.side) ? org.bandMinRankIdx[size_t(org.side)] : kNoIndex;
     minted.u6 = minted.u7 = minted.u8 = 50;  // 463038..463048
     minted.health = 99;                      // 46304f..46305b (+0x78; +0x74 is not modelled)
     minted.outOfAction = false;              // 46306b
@@ -251,11 +251,11 @@ int tier6Mint_00462f90(BattleState& s, int orgIdx, Rng& rng) {
 // 004637e0 (4637e0..46383c): in the org at leader L's +0x88, every pool slot whose
 // resolved index is L is emptied (46382b sets the id to 99999; the stale index is
 // harmless because every reader tests the id first).
-void removeFromOrgPool_004637e0(BattleState& s, int L) {
+void removeFromOrgPool(BattleState& s, int L) {
     const int orgIdx = leaderOrgIdx(s, L);
-    if (orgIdx == kNone) return;
+    if (orgIdx == kNoIndex) return;
     for (int& slot : s.orgs[size_t(orgIdx)].poolIdx)
-        if (slot == L) slot = kNone;
+        if (slot == L) slot = kNoIndex;
 }
 
 // 00463600 (463600..4636aa): writes L's id into the org's commander (463630) and,
@@ -263,10 +263,10 @@ void removeFromOrgPool_004637e0(BattleState& s, int L) {
 // turns each id into the last row holding it. Nothing is written to the outgoing
 // leader. L's +0x84 (463643) is not modelled: the re-resolve overwrites it for every
 // leader an org names, and L is now the org's commander.
-void applyReplacement_00463600(BattleState& s, int orgIdx, int unitIdx, int L) {
+void applyReplacement(BattleState& s, int orgIdx, int unitIdx, int L) {
     const int row = lastLeaderRowWithId(s, s.leaders[size_t(L)].id);
     s.orgs[size_t(orgIdx)].commanderIdx = row;
-    if (unitIdx >= 0 && size_t(unitIdx) < s.units.size()) s.units[size_t(unitIdx)].leaderIdx = row;
+    if (validUnit(s, unitIdx)) s.units[size_t(unitIdx)].leaderIdx = row;
 }
 
 // 00462e60 (462e60..462f87): tiers in order, first hit wins. unitIdx -1 is the
@@ -275,40 +275,40 @@ void applyReplacement_00463600(BattleState& s, int orgIdx, int unitIdx, int L) {
 // written before the recursive call and tier 2's only exclusion is 4635ba, so more
 // refills than orgs is a cycle the original never leaves (only a corrupt or hand-edited
 // save can hold one). Port guard: it throws instead.
-void replaceOrgLeader_00462e60(BattleState& s, int orgIdx, int unitIdx, Rng& rng, size_t depth) {
+void replaceOrgLeader(BattleState& s, int orgIdx, int unitIdx, Rng& rng, size_t depth) {
     if (!validOrg(s, orgIdx)) return;
     if (depth > s.orgs.size()) throw std::logic_error("leader replacement: tier-2 refill cycle");
     const auto takeFromPool = [&](int L) {
-        removeFromOrgPool_004637e0(s, L);
-        applyReplacement_00463600(s, orgIdx, unitIdx, L);
+        removeFromOrgPool(s, L);
+        applyReplacement(s, orgIdx, unitIdx, L);
     };
-    if (const int L = tier1OwnPool_004636b0(s, orgIdx); L != kNone) return takeFromPool(L);  // 462e8b
-    if (const int L = tier2Subordinate_004634e0(s, orgIdx); L != kNone) {                   // 462eb6
-        replaceOrgLeader_00462e60(s, leaderOrgIdx(s, L), -1, rng, depth + 1);  // 462edd: refill first, no pool removal
-        return applyReplacement_00463600(s, orgIdx, unitIdx, L);
+    if (const int L = tier1OwnPool(s, orgIdx); L != kNoIndex) return takeFromPool(L);  // 462e8b
+    if (const int L = tier2Subordinate(s, orgIdx); L != kNoIndex) {  // 462eb6
+        replaceOrgLeader(s, leaderOrgIdx(s, L), -1, rng, depth + 1);  // 462edd: refill first, no pool removal
+        return applyReplacement(s, orgIdx, unitIdx, L);
     }
-    if (const int L = tier3SiblingPool_00463390(s, orgIdx); L != kNone) return takeFromPool(L);  // 462ef5
-    if (const int L = tier4EchelonPool_004632a0(s, orgIdx); L != kNone) return takeFromPool(L);  // 462f20
-    if (const int L = tier5FreeLeader_004631d0(s, orgIdx); L != kNone)                          // 462f4b
-        return applyReplacement_00463600(s, orgIdx, unitIdx, L);                                   // no pool removal
-    applyReplacement_00463600(s, orgIdx, unitIdx, tier6Mint_00462f90(s, orgIdx, rng));            // 462f6a
+    if (const int L = tier3SiblingPool(s, orgIdx); L != kNoIndex) return takeFromPool(L);  // 462ef5
+    if (const int L = tier4EchelonPool(s, orgIdx); L != kNoIndex) return takeFromPool(L);  // 462f20
+    if (const int L = tier5FreeLeader(s, orgIdx); L != kNoIndex)  // 462f4b
+        return applyReplacement(s, orgIdx, unitIdx, L);  // no pool removal
+    applyReplacement(s, orgIdx, unitIdx, tier6Mint(s, orgIdx, rng));  // 462f6a
 }
 
 }  // namespace
 
 int nextMintedLeaderId(std::span<const LeaderState> leaders, int side) {
-    if (side != 0 && side != 1) return kNoneId;  // 0041de65: no counter for another side
-    int counter = side == 0 ? 40000 : 80000;     // 004ed154 / 004ed158 initial values
+    if (!validSide(side)) return kNoneId;     // 0041de65: no counter for another side
+    int counter = side == 0 ? 40000 : 80000;  // 004ed154 / 004ed158 initial values
     for (const LeaderState& l : leaders)
         if (l.side == side) counter = std::max(counter, l.id);  // 4d99e7..4d9a2f, and every earlier mint
     return counter + 1;                                         // 0041de3e / 0041de54
 }
 
 bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng) {
-    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
+    if (!validUnit(state, unitIdx)) return false;
     const int orgIdx = state.units[size_t(unitIdx)].orgIdx;  // roster +0x08 (462e80)
     if (!validOrg(state, orgIdx)) return false;              // a hand-built unit with no org
-    replaceOrgLeader_00462e60(state, orgIdx, unitIdx, rng, 0);
+    replaceOrgLeader(state, orgIdx, unitIdx, rng, 0);
     return true;
 }
 
@@ -316,17 +316,13 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
                                          const SpreadTable& unitTypes, Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     LeaderCasualtyOutcome outcome;
-    if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return outcome;
+    if (!validLeader(state, unit.leaderIdx)) return outcome;
 
-    // CURRENT men (roster +0xbc), not origMen -- Task 15 item 10 (see
-    // firePowerCore's own citation).
+    // 00462b80: chance from the effective strength (00475180) on CURRENT men (+0xbc),
+    // the severity and a rear-attack bonus; an HQ (class 4) halves it.
     const int strength = organizationStrength(unit.stat7, unit.stat8, unit.men);
     double pctWound = (strength * 3.0 + 1500.0) * (1.0 / 6000.0) * severity;
     if (rearAttack) pctWound += 0.05;
-    // class==4 (HQ) halves the chance -- combat.md's own pinned citation.
-    // Fixed (Task 10 fix round, team-lead's own review item): the
-    // SpreadTable this needed was threaded into applyCasualtySeverity's own
-    // call chain rather than left as an unimplemented gap.
     if (unitClassOf(unit, unitTypes) == 4) pctWound *= 0.5;
     pctWound = std::round(pctWound * 100.0);
     pctWound = std::clamp(pctWound, 0.0, 100.0);
@@ -346,7 +342,9 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     // 00462cf0: 1..40 sets +0x90 and replaces; 0 replaces without +0x90 (462d07..462dd9);
     // 41..60 asks Yes/No (modal 0x67, 462dda..462e56) and sets +0x90 on Yes. The port
     // shows leader casualties after the attack (presentAttackResult), not here, so it
-    // keeps the AI's answer, Yes (00477660), for both seats.
+    // keeps the AI's answer, Yes (00477660), for both seats. Port bound: the +0x94 flag
+    // 00462cf0 also sets (462d65, 462dce, 462e3f) has no reader in the chain and is not
+    // modelled.
     if (leaderHealthBand(leader.health) != LeaderHealthBand::kNoEffect) {
         if (leader.health > 0) leader.outOfAction = true;
         // `leader` may dangle after this call: a mint appends to state.leaders.

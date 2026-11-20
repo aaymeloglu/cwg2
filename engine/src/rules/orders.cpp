@@ -4,8 +4,8 @@
 #include <cstdlib>
 
 #include "gamedata/roster.h"
-#include "rules/combat.h"  // weaponIntCol / unitClassOf -- prepareAttackFormation's gate reads; refreshUnitMorale;
-                           // effectiveStrength
+#include "rules/combat.h"  // refreshUnitMorale; effectiveStrength; weaponIntCol / unitClassOf (combat_basics.h)
+                           // for prepareAttackFormation's gate reads
 #include "rules/presentation.h"  // kPortGateFallbackText
 
 namespace cwg2 {

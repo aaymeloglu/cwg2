@@ -790,7 +790,7 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     // port's own leader-casualty signal worth presenting is exactly the
     // FORCED-REPLACEMENT flag the existing text modal already keys off
     // (Pass-4 item 4) -- a mere wound with no replacement is the documented
-    // "no effect, no notice" band (combat.h's own LeaderHealthBand
+    // "no effect, no notice" band (leader_replacement.h's LeaderHealthBand
     // citation), so it queues no leaderkilled clip either.
     input.attackerLeaderKilled = result.attackerLeaderReplaced;
     input.defenderLeaderKilled = result.defenderLeaderReplaced;
@@ -1096,7 +1096,7 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // working as designed for a real forced-replacement band -- no divergence to
     // explain there, just the missing #5 case above.
     // Fix: gate on `leadersReplaced` (only rolls that actually forced a
-    // replacement -- combat.cpp's own `outcome.replaced`, set exactly when
+    // replacement -- leader_replacement.cpp's `outcome.replaced`, set exactly when
     // `leaderHealthBand() != kNoEffect`) and report the SAME per-side
     // Attacker/Defender split as every other row, matching the oracle's "(0/1)"
     // pair and the mortal-wound modal's own side-specific wording one-to-one.

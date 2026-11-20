@@ -35,6 +35,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/leader_replacement.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -370,9 +371,9 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
     // One attacker overwhelming enough that its firepower drives pctWound high,
     // vs a stat-99 defender (which also STANDS) whose commander is pre-wounded
     // into the forced-replacement band; a reserve leader sits in the org pool.
-    // B6b (HQ class-4 halving, combat.cpp:506) still lands the replacement here:
+    // B6b (HQ class-4 halving, 00462b80) still lands the replacement here:
     // pctWound stays well above the roll even halved -- the exact HQ-vs-infantry
-    // probability straddle is combat_test.cpp's own rollLeaderCasualty vector;
+    // probability straddle is leader_replacement_test.cpp's rollLeaderCasualty case;
     // this test asserts the INTEGRATED forced-replacement consequence for both
     // classes.
     auto runForcedReplacement = [&](int defenderTypeId) {
