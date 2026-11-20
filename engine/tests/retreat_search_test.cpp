@@ -950,6 +950,32 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
     }
 }
 
+TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackOptions -> RetreatRollInputs)",
+          "[stage15][retreat-search]") {
+    // The found-branch board as a real melee attack (opponent on 302 attacks the unit on
+    // 202). A constant draw of 55 hits at p 65 (difficulty 0) and misses at p 50
+    // (difficulty 1); at difficulty 1 every stat roll of the attack misses, so the
+    // retreating defender keeps stat7/stat8 40 only if the found branch got difficulty 1.
+    FoundBranchBoard f(kInfantry);
+    BattleUnit& att = f.b.state.units[size_t(f.opp)];
+    att.weaponIdx = 0;  // makeWeapons 501, melee
+    att.supply = 8;
+    att.mp = 5;
+    passMeleeLadder(att);
+    f.u().weaponIdx = 0;
+    f.b.state.currentSide = 1;
+    AttackOptions opts;
+    opts.eligibility.difficulty = 1;
+    FixedRng r55(55);
+    const AttackResult r = resolveAttack(f.b.state, f.opp, 202, f.b.types, f.b.weapons, f.b.terrain, f.b.trans,
+                                         f.b.tiles, f.b.map, r55, nullptr, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.defenderRetreated);
+    REQUIRE(f.u().hexId == 103);
+    CHECK(f.u().stat8 == 40);
+    CHECK(f.u().stat7 == 40);
+}
+
 TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 00467340 (stat7, O-Defend) through "
           "00466b80, before the 00467860 refresh", "[stage15][retreat-search]") {
     // Tree H-Defend 7, O-Defend -4 at the origin: N = round((|v| + boost if |v| > 0) * 0.5) =
