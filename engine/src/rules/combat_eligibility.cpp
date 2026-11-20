@@ -185,25 +185,7 @@ bool meleeDifficultyGatePasses(int difficulty, int stat7, int stat8, int stat9, 
     }
 }
 
-OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
-                         const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map) {
-    (void)map;
-    const OrderResult gates = portOnlyGates(state, attackerIdx, targetHexId, /*allowEmptyTarget=*/false);
-    if (!gates.ok) return gates;
-    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    const int range = weaponIntCol(attacker, weapons, "Range", 0);
-    if (attackUsesRangedLadder(attacker, weapons)) {
-        if (limbered(attacker, unitTypes)) return attackRefusal(AttackRefusal::kLimbered);
-        if (!withinWeaponReach(attacker.hexId, targetHexId, range)) return attackRefusal(AttackRefusal::kOutOfReach);
-        if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
-        return {true, ""};
-    }
-    if (!withinWeaponReach(attacker.hexId, targetHexId, range)) return attackRefusal(AttackRefusal::kNoPath);
-    if (attacker.supply <= 0) return attackRefusal(AttackRefusal::kNoSupply);
-    return {true, ""};
-}
-
-// The pure half of checkAttackMpCost, keyed off HYPOTHETICAL fields: a scratch
+// The Attack-MP preview, keyed off HYPOTHETICAL fields: a scratch
 // unit carries only what terrainEffectSum's class/formation resolution needs; the
 // "Attack" column is read at `targetHexId` (the defender's hex).
 AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
@@ -215,21 +197,9 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
     scratch.unitTypeIdx = unitTypeIdx;
     const TerrainEffectSum cost = terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, targetHexId,
                                                    &TerrFxRow::attack, TerrainModContext{weaponRange});
-    // Unresolved terrain ALLOWS (combat_eligibility.h's checkAttackMpCost citation).
+    // Unresolved terrain ALLOWS (combat_eligibility.h's computeAttackMpCostPreview citation).
     if (!cost.resolved) return {true, false, 0};
     return {cost.total <= mpRemaining, true, cost.total};
-}
-
-OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
-                              const SpreadTable& unitTypes, const SpreadTable& weapons,
-                              const ScenarioMap& map, const TileInfoTable& tileInfo,
-                              const TerrFxTable& terrFx, const TransFxTable& transFx) {
-    if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
-    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    const AttackMpPreview preview = computeAttackMpCostPreview(
-        targetHexId, attacker.formation, attacker.mp, attacker.unitTypeIdx, unitTypes, map, tileInfo, terrFx,
-        transFx, weaponIntCol(attacker, weapons, "Range", 0));
-    return preview.ok ? OrderResult{true, ""} : attackRefusal(AttackRefusal::kNoPath);
 }
 
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,

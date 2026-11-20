@@ -1459,7 +1459,7 @@ namespace {
 //    citation, combat.h).
 //
 //    HISTORY (pre-Task-M rest-state note, kept for why the OLD default
-//    targeted artillery): before this task, `canAttackHex` didn't
+//    targeted artillery): before this task, the port didn't
 //    implement the modal-answer side effect at all, so the value this
 //    port's own control flow actually saw was `DAT_004f9ee8`'s global's
 //    RAW, never-touched .data image byte (RVA 0xf9ee8, raw-PE-verified):

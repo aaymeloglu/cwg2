@@ -37,7 +37,7 @@ int oppositeHexDirection(int direction);
 // `fromHexId`, has `targetHexId` within weapon reach.
 //
 // FIX (Stage 7 Task 9 Wave 2 item C, owner bugs #3/#4/#6, combat.md T15
-// backlog item 1's "canAttackHex hex-dist simplification"): re-derived from
+// backlog item 1, the reach simplification): re-derived from
 // TWO click-time legality functions, not one -- `combat_DrlCanWeAttack`
 // (00491260) and `FUN_00490430`, both raw-PE/decomp-read this pass:
 //

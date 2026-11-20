@@ -134,6 +134,11 @@ TEST_CASE("Ranged ladder double failures: the earlier rung wins", "[stage15][lad
     }
     {
         auto f = gunVsInfantry(2, 208);
+        f.state.units[0].formation = 0;
+        requireRefusal(f.eligible(208), AttackRefusal::kLimbered);  // limbered + reach
+    }
+    {
+        auto f = gunVsInfantry(2, 208);
         f.state.units[0].mp = 3;
         requireRefusal(f.eligible(208), AttackRefusal::kNoPath);  // MP + reach
     }
@@ -254,23 +259,39 @@ TEST_CASE("The 00490330 table: one presentation per refusal code", "[stage15][la
           "were barely bloodied at all.");
 }
 
-TEST_CASE("canAttackHex is the terrain-free subset of the ladders, in ladder order", "[stage15][ladder]") {
-    const auto can = [](const Ladder& f, int hex) {
-        return canAttackHex(f.state, 0, hex, f.types, f.weapons, f.map);
-    };
+TEST_CASE("Port-only gates run ahead of both ladders: wrong side, already fired, friendly target",
+          "[stage15][ladder]") {
     {
-        auto f = gunVsInfantry(2, 208);
-        f.state.units[0].formation = 0;
-        requireRefusal(can(f, 208), AttackRefusal::kLimbered);    // limbered + reach
-        f.state.units[0].formation = 1;
-        f.state.units[0].supply = 0;
-        requireRefusal(can(f, 208), AttackRefusal::kOutOfReach);  // reach + supply
+        auto f = infantryVsInfantry();
+        f.state.units[1].side = 0;  // the target hex holds a friend
+        const OrderResult r = f.eligible(203);
+        CHECK_FALSE(r.ok);
+        CHECK(r.refusal == AttackRefusal::kNone);
+        CHECK(r.reason.empty());
     }
     {
-        auto f = infantryVsInfantry(205);
-        f.state.units[0].supply = 0;
-        requireRefusal(can(f, 205), AttackRefusal::kNoPath);    // melee: reach (rung 2) before supply (rung 7)
+        auto f = gunVsInfantry();
+        f.state.units[0].fired = true;
+        const OrderResult r = f.eligible(205, {.night = true});  // ahead of rung 1
+        CHECK_FALSE(r.ok);
+        CHECK(r.refusal == AttackRefusal::kNone);
+        CHECK(r.reason == "This unit has already fired");
     }
+    {
+        auto f = infantryVsInfantry();
+        f.state.currentSide = 1;  // not the attacker's half
+        CHECK(f.eligible(203).refusal == AttackRefusal::kNone);
+        CHECK_FALSE(f.eligible(203).ok);
+    }
+}
+
+TEST_CASE("A Range 1 weapon takes the melee ladder: two hexes away is no path, not a standoff shot",
+          "[stage15][ladder]") {
+    auto f = infantryVsInfantry(204);  // distance 2
+    f.state.units[0].weaponIdx = 1;    // 502, Range 1
+    requireRefusal(f.eligible(204), AttackRefusal::kNoPath);
+    f.state.moveUnit(1, 203);  // adjacent
+    CHECK(f.eligible(203).ok);
 }
 
 TEST_CASE("00464e50 threshold: 1.1 for Range > 1 or class 5 in formation 0, else 1.2", "[stage15][worthiness]") {
@@ -437,6 +458,11 @@ TEST_CASE("Melee ladder double failures: the earlier rung wins", "[stage15][mele
         auto f = infantryVsInfantry(205);
         f.state.units[0].stat7 = 24;
         requireRefusal(f.eligible(205), AttackRefusal::kNoPath);  // 2 + 4
+    }
+    {
+        auto f = infantryVsInfantry(205);
+        f.state.units[0].supply = 0;
+        requireRefusal(f.eligible(205), AttackRefusal::kNoPath);  // 2 + 7
     }
     {
         auto f = infantryVsInfantry();

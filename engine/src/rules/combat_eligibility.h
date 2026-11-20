@@ -87,33 +87,15 @@ bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, in
 bool meleeDifficultyGatePasses(int difficulty, int stat7, int stat8, int stat9, int stat10, int stat11, double u7,
                                double u8);
 
-// The terrain-free subset of the two ladders, in ladder order, for callers that
-// hold no terrain tables (QUALITY-LEDGER S15-A2): port-only gates,
-// then -- ranged -- limber (10), reach (0xb), supply (3); melee -- reach (1),
-// supply (3). No night, MP, worthiness, difficulty, Charge or Line of Fire rung: use
-// attackEligibilityFrom for a complete answer. No src caller; kept for its tests.
-OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
-                         const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map);
-
-// The Attack-MP rung on the attacker's LIVE formation and MP: refuses with code 1
-// (attackRefusal(AttackRefusal::kNoPath)) when TERRFX "Attack" (+0x18) at the
-// TARGET hex exceeds the MP (00490430 rung 3, 4905bb `sub; jns`, B; the melee
-// ladder's 00491760 final Attack term, B). The cost is terrainEffectSum for the
-// attacker's class and formation at `targetHexId`, never the launch hex (Form's
-// cost is prepareAttackFormation's). Unresolved terrain ALLOWS: state_
-// BuildTerrainEffects (00414c40) asserts on a miss, so a miss only occurs in an
-// incomplete synthetic fixture (port choice). A pass charges nothing: a successful
-// attack zeroes MP afterwards. `weapons` resolves the live Range for the `.TMD`
-// overlay's Range==0 Attack term (00414bc0's sixth argument).
-OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
-                              const SpreadTable& unitTypes, const SpreadTable& weapons,
-                              const ScenarioMap& map, const TileInfoTable& tileInfo,
-                              const TerrFxTable& terrFx, const TransFxTable& transFx);
-
-// The pure Attack-MP preview both ladders use: the same terrainEffectSum read as
-// checkAttackMpCost (at `targetHexId`), keyed off a HYPOTHETICAL formation, MP
-// and unit type, so a ladder can test a post-move or post-reform state without
-// mutating a live unit. checkAttackMpCost forwards its live unit's fields here.
+// The Attack-MP rung both ladders use (00490430 rung 3, 4905bb `sub; jns`, B; the melee
+// ladder's 00491760 final Attack term, B): refused (code 1) when TERRFX "Attack" (+0x18)
+// at the TARGET hex exceeds the MP. The cost is terrainEffectSum for the attacker's class
+// and formation at `targetHexId`, never the launch hex (Form's cost is
+// prepareAttackFormation's), keyed off a HYPOTHETICAL formation, MP and unit type so a
+// ladder can test a post-move or post-reform state without mutating a live unit.
+// Unresolved terrain ALLOWS: state_BuildTerrainEffects (00414c40) asserts on a miss, so a
+// miss only occurs in an incomplete synthetic fixture (port choice). A pass charges
+// nothing: a successful attack zeroes MP afterwards.
 struct AttackMpPreview {
     bool ok = true;
     bool resolved = false;
@@ -122,7 +104,7 @@ struct AttackMpPreview {
 // `weaponRange` (Stage 10 Task 4, default -1/"unknown" -- see movement.h's
 // own TerrainModContext citation): the attacker's weapon Range, forwarded
 // into terrainEffectSum's `.TMD` overlay so the Attack column's
-// Range-gated term applies exactly like checkAttackMpCost's own live read.
+// Range-gated term applies (00414bc0's sixth argument).
 AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
                                            const SpreadTable& unitTypes, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,

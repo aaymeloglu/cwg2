@@ -2,9 +2,8 @@
 // formula family (combat.md "Live combat formula family", Task 9b) --
 //
 // Split from the original combat_test.cpp (Stage 8 Task 1, ledger 19) by
-// topic -- hexDistance/canAttackHex/checkAttackMpCost/attackEligibilityFrom's
-// own pre-fire gating plus resolveAttack's orchestration and presentation
-// dispatch.
+// topic -- hexDistance, the Attack-MP preview and attackEligibilityFrom's own
+// pre-fire gating plus resolveAttack's orchestration and presentation dispatch.
 #include <catch2/catch_test_macros.hpp>
 
 #include "combat_test_util.h"
@@ -126,187 +125,11 @@ TEST_CASE("withinWeaponReach: Range<=1 (melee AND short/medium) is exact adjacen
     CHECK_FALSE(withinWeaponReach(505, 511, /*weaponRange=*/5));  // distance 6 > Range, out of reach
 }
 
-TEST_CASE("canAttackHex: adjacent enemy is legal for a melee (Range=0) unit") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, /*hexId=*/0, 0, 9001), makeUnit(2000, 1, /*hexId=*/1, 0, 9002)}, unitTypes, weapons);
-    set.roster.units[0].weaponId = 501;  // melee
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
-    const ScenarioMap map = makeUniformMap(3, 3);
-
-    const OrderResult r = canAttackHex(st, 0, /*targetHexId=*/1, unitTypes, weapons, map);
-    CHECK(r.ok);
-}
-
-TEST_CASE("canAttackHex: rejects attacking own side") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(1001, 0, 1, 0, 9002)}, unitTypes, weapons);
-    set.roster.units[0].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    const ScenarioMap map = makeUniformMap(3, 3);
-
-    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
-}
-
-TEST_CASE("canAttackHex: rejects a hex outside a melee unit's adjacency") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, /*hexId=*/202, 0, 9002)}, unitTypes, weapons);
-    set.roster.units[0].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    const ScenarioMap map = makeUniformMap(5, 5);
-
-    const OrderResult r = canAttackHex(st, 0, 202, unitTypes, weapons, map);
-    CHECK_FALSE(r.ok);
-    CHECK_FALSE(r.reason.empty());
-}
-
-TEST_CASE("canAttackHex: a Range==1 (short/medium, e.g. a Specialist's Sharpshooter) attacker "
-          "CANNOT fire from 2 hexes away -- owner bug #3, Range==1 is not a standoff distance "
-          "[RE combat_DrlCanWeAttack 00491260, Stage 7 Task 9 Wave 2]") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    // Hex ids are col*100+row: 505 and 507 are 2 hexes apart on this grid
-    // (the SAME pair withinWeaponReach's own test uses).
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, /*hexId=*/505, 0, 9001), makeUnit(2000, 1, /*hexId=*/507, 0, 9002)}, unitTypes, weapons);
-    set.roster.units[0].weaponId = 502;  // Range=1 ("medium"/short, per makeWeapons())
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    const ScenarioMap map = makeUniformMap(8, 8);
-
-    const OrderResult r = canAttackHex(st, 0, 507, unitTypes, weapons, map);
-    CHECK_FALSE(r.ok);
-}
-
-TEST_CASE("canAttackHex: a Range>1 (long-range/artillery) attacker is legal at EXACTLY its Range "
-          "distance and illegal one hex beyond -- no '+1' slack, owner bug #6 "
-          "[RE FUN_00490430:58 'distance<=Range', Stage 7 Task 9 Wave 2]") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, /*hexId=*/505, 0, 9001), makeUnit(2000, 1, /*hexId=*/510, 0, 9002),
-         makeUnit(2001, 1, /*hexId=*/511, 0, 9002)},
-        unitTypes, weapons);
-    set.roster.units[0].weaponId = 505;  // Range=5, artillery (per makeWeapons())
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    const ScenarioMap map = makeUniformMap(8, 12);
-
-    CHECK(canAttackHex(st, 0, 510, unitTypes, weapons, map).ok);        // distance 5 == Range -- legal
-    CHECK_FALSE(canAttackHex(st, 0, 511, unitTypes, weapons, map).ok);  // distance 6 > Range -- illegal
-}
-
-TEST_CASE("canAttackHex: rejects an out-of-supply attacker") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, 1, 0, 9002)}, unitTypes, weapons);
-    set.roster.units[0].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 0;
-    const ScenarioMap map = makeUniformMap(3, 3);
-
-    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
-}
-
-TEST_CASE("canAttackHex: rejects a unit that has already fired") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, 1, 0, 9002)}, unitTypes, weapons);
-    set.roster.units[0].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[0].fired = true;
-    const ScenarioMap map = makeUniformMap(3, 3);
-
-    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
-}
-
 // ---------------------------------------------------------------------------
-// Wave 5 Task U: the unlimber gate. [RE FUN_00490430:50-54, own raw-disasm
-// verification this pass -- the ranged-attack branch of
-// input_HandleAttackClick, entered only when weapon Range>=2 (the function's
-// own entry assert, `if (iVar2 < 2) AssertFail(...)`)]: `if (unit.formation
-// ==0 && unitType["Form Change"]!=0) reject code 0xa`, checked BEFORE the
-// range/reach gate. Uses combat_test_util.h's formChangeUnitTypes() (a
-// separate table from makeUnitTypes(), which has no "Form Change" column:
-// adding one there would ACTIVATE prepareAttackFormation's auto-reform for
-// every melee test that uses it).
-
-TEST_CASE("canAttackHex: rejects a LIMBERED (formation 0) artillery ranged attack when its own "
-          "UNITTYPE \"Form Change\" column is nonzero -- the unlimber gate [RE FUN_00490430:50-54, "
-          "Wave 5 Task U]") {
-    const SpreadTable unitTypes = formChangeUnitTypes();
-    const SpreadTable weapons = makeWeapons();  // 505: Range 5
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, /*hex*/505, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),  // artillery
-         makeUnit(2000, 1, /*hex*/510, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},  // defender
-        unitTypes, weapons);
-    set.roster.units[0].weaponId = 505;  // Range 5 -- the ranged/artillery branch
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[0].formation = 0;  // limbered
-    const ScenarioMap map = makeUniformMap(8, 12);
-
-    const OrderResult r = canAttackHex(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, map);
-    CHECK_FALSE(r.ok);
-    CHECK(r.refusal == AttackRefusal::kLimbered);  // code 10: silent (00490330 bare ret)
-}
-
-TEST_CASE("canAttackHex: a DEPLOYED (formation 1) artillery is NOT blocked by the unlimber gate -- "
-          "the gate only fires while limbered [Wave 5 Task U]") {
-    const SpreadTable unitTypes = formChangeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, /*hex*/505, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),
-         makeUnit(2000, 1, /*hex*/510, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
-        unitTypes, weapons);
-    set.roster.units[0].weaponId = 505;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[0].formation = 1;  // deployed
-    const ScenarioMap map = makeUniformMap(8, 12);
-
-    CHECK(canAttackHex(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, map).ok);
-}
-
-TEST_CASE("canAttackHex: Heavy Artillery (class 9, \"Form Change\"==0) is EXEMPT from the unlimber "
-          "gate and can attack while LIMBERED -- the exemption is data-driven off UNITTYPE.TXT's own "
-          "column, not a hand-rolled class check [Wave 5 Task U]") {
-    const SpreadTable unitTypes = formChangeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, /*hex*/505, 0, /*unitTypeId=*/9009, 5, /*men=*/100, /*origMen=*/100),  // Heavy Arty
-         makeUnit(2000, 1, /*hex*/510, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
-        unitTypes, weapons);
-    set.roster.units[0].weaponId = 505;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[0].formation = 0;  // limbered -- would reject an ORDINARY artillery unit
-    const ScenarioMap map = makeUniformMap(8, 12);
-
-    // Mutation tooth: dropping the `unitCanChangeFormation` check (treating
-    // EVERY Range>1 attacker as gated purely on formation==0) would reject
-    // this attack too -- this assertion pair is what catches that.
-    CHECK(canAttackHex(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, map).ok);
-}
+// The unlimber gate end to end [RE 00490430 rung 2, 490588/4905a3]: the ranged
+// ladder's literal cases (attack_ladder_test.cpp) pin the rung itself; this case
+// pins that resolveAttack refuses before any mutation. Uses combat_test_util.h's
+// formChangeUnitTypes() (makeUnitTypes() has no "Form Change" column).
 
 TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackResult::refusal == kLimbered "
           "end to end, and leaves state untouched [Wave 5 Task U]") {
@@ -331,14 +154,13 @@ TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackRes
                                          transFx, tileInfo, map, rng, nullptr);
     CHECK_FALSE(r.ok);
     CHECK(r.refusal == AttackRefusal::kLimbered);
-    CHECK(st.units[0].supply == 8);  // untouched -- canAttackHex's own "rejection leaves state
-                                       // untouched" contract (combat_eligibility.h's citation)
+    CHECK(st.units[0].supply == 8);  // untouched: a refusal leaves state as it was
     CHECK_FALSE(st.units[0].fired);
     CHECK(st.units[1].men == 100);
 }
 
 // ---------------------------------------------------------------------------
-// Wave 5 Task T: the Attack MP cost gate (checkAttackMpCost), completely
+// Wave 5 Task T: the Attack MP cost (computeAttackMpCostPreview), completely
 // unported before this task. TERRFX.TXT's "Attack" column (own real-corpus
 // values, byte-copied from iso/CWG2DATA/SPREAD/TERRFX.TXT, SAME source
 // terrfx_test.cpp's own kAttackCol fixture uses): class 1 (Infantry), both
@@ -431,7 +253,20 @@ ScenarioMap makeAttackCostMap(int tileId) {
 }
 }  // namespace
 
-TEST_CASE("checkAttackMpCost [RE FUN_00491760/FUN_00490430]: a march-formation infantry with 13 MP "
+namespace {
+// The Attack-MP rung on the attacker's live formation and MP (00490430 rung 3 at 4905bb;
+// the melee ladder's 00491760 Attack term): computeAttackMpCostPreview at the target.
+bool attackMpFits(const BattleState& st, int idx, int targetHexId, const SpreadTable& unitTypes,
+                  const SpreadTable& weapons, const ScenarioMap& map, const TileInfoTable& tileInfo,
+                  const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    const BattleUnit& a = st.units[size_t(idx)];
+    return computeAttackMpCostPreview(targetHexId, a.formation, a.mp, a.unitTypeIdx, unitTypes, map, tileInfo,
+                                      terrFx, transFx, weaponIntCol(a, weapons, "Range", 0))
+        .ok;
+}
+}  // namespace
+
+TEST_CASE("Attack-MP preview [RE FUN_00491760/FUN_00490430]: a march-formation infantry with 13 MP "
           "reforms then attacks -- affordable on Grass/Trees, refused on Swamp/City -- pre-fix-fail "
           "(the attack term was completely unported before this task)") {
     const SpreadTable unitTypes = makeAttackCostUnitTypes();
@@ -460,16 +295,12 @@ TEST_CASE("checkAttackMpCost [RE FUN_00491760/FUN_00490430]: a march-formation i
         const ScenarioMap map = makeAttackCostMap(tileId);
 
         REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
-        const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx);
-        CHECK(r.ok == expectOk);
-        if (!expectOk) {
-            CHECK(r.refusal == AttackRefusal::kNoPath);
-            CHECK(r.reason == kNoPathText);
-        }
+        // A refusal is code 1 / string 40 (ladder literal cases, attack_ladder_test.cpp).
+        CHECK(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx) == expectOk);
     }
 }
 
-TEST_CASE("checkAttackMpCost: a DEPLOYED (formation 1) infantry with 6 MP on Grass is refused -- "
+TEST_CASE("Attack-MP preview: a DEPLOYED (formation 1) infantry with 6 MP on Grass is refused -- "
           "Attack=7 exceeds 6 even with no reform to pay -- pre-fix-fail") {
     const SpreadTable unitTypes = makeAttackCostUnitTypes();
     const SpreadTable weapons = makeAttackCostWeapons();
@@ -490,13 +321,12 @@ TEST_CASE("checkAttackMpCost: a DEPLOYED (formation 1) infantry with 6 MP on Gra
 
     REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
     CHECK(st.units[0].mp == 6);  // untouched -- no reform happened
-    const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx);
-    CHECK_FALSE(r.ok);
+    CHECK_FALSE(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx));
 
     // A unit with MP right AT the Attack cost (7) is allowed -- the boundary
     // is inclusive (`cost.total > attacker.mp`, not `>=`).
     st.units[0].mp = 7;
-    CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+    CHECK(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx));
 }
 
 TEST_CASE("applyFormationToggle/prepareAttackFormation: River's real Form=-50 sentinel HARD-BLOCKS "
@@ -544,14 +374,14 @@ TEST_CASE("applyFormationToggle/prepareAttackFormation: River's real Form=-50 se
         st.units[0].formation = 1;
 
         REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
-        CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+        CHECK(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx));
 
         st.units[0].mp = 2;
-        CHECK_FALSE(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+        CHECK_FALSE(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx));
     }
 }
 
-TEST_CASE("checkAttackMpCost: a RANGED (Range>1) attacker below the Attack cost is refused, at/above "
+TEST_CASE("Attack-MP preview: a RANGED (Range>1) attacker below the Attack cost is refused, at/above "
           "is allowed -- same gate, no reform term (prepareAttackFormation exempts Range>1) [RE "
           "FUN_00490430:55-57, Wave 5 Task T] -- pre-fix-fail") {
     const SpreadTable unitTypes = makeAttackCostUnitTypes();
@@ -575,9 +405,9 @@ TEST_CASE("checkAttackMpCost: a RANGED (Range>1) attacker below the Attack cost 
     CHECK(st.units[0].mp == 6);  // ranged attackers never reform -- untouched
 
     // Grass Attack (formation 1) == 7.
-    CHECK_FALSE(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+    CHECK_FALSE(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx));
     st.units[0].mp = 7;
-    CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+    CHECK(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx));
 }
 
 // ---------------------------------------------------------------------------

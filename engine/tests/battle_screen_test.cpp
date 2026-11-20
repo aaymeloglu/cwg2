@@ -866,8 +866,7 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
 
 TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (formation 0) Range>1 "
           "attacker shades EVERY enemy, including one genuinely within its weapon Range -- the "
-          "unlimber gate now governs the shading overlay, not just the click lane -- pre-fix-fail "
-          "(the shading loop used to skip canAttackHex's unlimber check entirely)",
+          "unlimber gate now governs the shading overlay, not just the click lane",
           "[battle_screen]") {
     // SAME fixture shape as the Range-cap test just above, but Confed A is
     // left at its roster default formation (0, limbered) -- kUnitTypeText's
@@ -3739,16 +3738,16 @@ TEST_CASE("Wave 6 Task A guard: a DEPLOYED (formation 1) Range>=2 attacker on a 
 }
 
 TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the attack's own "
-          "terrain MP cost does NOT open the choice modal either -- checkAttackMpCost runs in "
+          "terrain MP cost does NOT open the choice modal either -- the Attack-MP rung runs in "
           "the SAME pre-modal probe as the unlimber gate [RE FUN_00490430:55-57 MP gate, part of "
           "the same :47-63-before-:139-144 ordering] -- pre-fix-fail") {
     Harness h(kArtilleryStackWeaponText);
     BattleModel m = makeArtilleryStackTestModel();  // formation=1 (deployed) -- no unlimber rejection
     // kTerrFxText's own "Attack" column is 0 on every row (this shared
-    // fixture's own citation), so checkAttackMpCost's cost.total is always
+    // fixture's own citation), so the Attack-MP preview's cost is always
     // 0 here -- forcing it over budget needs a negative mp directly, the
-    // SAME boundary-poke technique combat_test.cpp's own checkAttackMpCost
-    // tests already use (e.g. `st.units[0].mp = 7` there).
+    // SAME boundary-poke technique combat_dispatch_test.cpp's Attack-MP
+    // preview tests use (e.g. `st.units[0].mp = 7` there).
     m.state.units[0].mp = -1;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);

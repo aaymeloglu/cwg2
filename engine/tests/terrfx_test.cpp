@@ -24,7 +24,7 @@ static std::string kMini =
 // respectively, matching this task's own oracle-cited values; Attack is 0
 // at formation 0 across all four (a march-formation unit's Attack cost is
 // read from the formation-1 row AFTER its own transient reform -- rules/
-// combat_eligibility.h's checkAttackMpCost citation -- never from this row directly).
+// combat_eligibility.h's computeAttackMpCostPreview citation -- never from this row directly).
 static std::string kAttackCol =
     " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
@@ -132,7 +132,7 @@ TEST_CASE("parseTerrFx reads the Attack column [RE TERRFX.TXT \"Attack\", Wave 5
     REQUIRE(t.rows.size() == 8);
     // formation 0 (march/column): Attack is 0 across the board -- the raw
     // row's own value, never read directly for a march-formation attacker
-    // (checkAttackMpCost reads the CURRENT formation post-reform instead).
+    // (the Attack-MP rung reads the formation post-reform instead).
     CHECK(t.find(1, 1, 0)->attack == 0);   // Grass
     CHECK(t.find(2, 1, 0)->attack == 0);   // Swamp
     CHECK(t.find(4, 1, 0)->attack == 0);   // Trees

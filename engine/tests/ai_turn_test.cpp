@@ -851,7 +851,7 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
     CHECK(readyTargetMen < 100);
 }
 
-TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate (checkAttackMpCost) "
+TEST_CASE("rejection follow-up: an attack refused by the Attack MP cost rung "
           "is handled WITHOUT hanging the AI half -- same rejection lane the unlimber-gate test above "
           "exercises, now for a melee attacker below the terrain's Attack cost [Wave 5 Task T]") {
     Harness h{kTerrFxTextHighAttackCost};  // Grass Attack==7 at formation 1 (kUnitTypeText's own citation)
@@ -898,9 +898,8 @@ TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate
     CHECK(driver.tick(h.ctx));
     CHECK_FALSE(s.turnModalOpen());
     // Spec review Issue 2, traced to ground: devAttackRangePtr()'s own
-    // pre-filter (Wave 8 Task R) composes attackEligibilityFrom, which is
-    // BYTE-IDENTICAL to checkAttackMpCost (combat_eligibility.h's own citation:
-    // "checkAttackMpCost is now a thin wrapper... forwards here") -- so this
+    // pre-filter (Wave 8 Task R) composes attackEligibilityFrom, whose
+    // Attack-MP rung is computeAttackMpCostPreview -- so this
     // fixture's MP==5 < Attack==7 already excludes unionHex from the
     // attack-range set BEFORE devIssueAttack is ever called (verified: the
     // unlimber-gate test's own PRE-EXISTING comment above already documents
@@ -957,8 +956,8 @@ TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-
     // isolating the Attack-cost gate from the reform gate), this unit starts
     // LIMBERED/march (formation 0, UnitRecord's own default) so a real
     // devIssueAttack attempt would run prepareAttackFormation FIRST -- and
-    // commit its reform (formation 0->1, mp 5->2) -- before checkAttackMpCost
-    // rejects. The driver's own pre-filter (devAttackRangePtr()) uses
+    // commit its reform (formation 0->1, mp 5->2) -- before the Attack-MP
+    // rung rejects. The driver's own pre-filter (devAttackRangePtr()) uses
     // computeAttackFormationPreview/computeAttackMpCostPreview instead
     // (attackEligibilityFrom's own READ-ONLY preview pair, combat_eligibility.cpp), so it
     // predicts the SAME rejection WITHOUT that mutation and skips the

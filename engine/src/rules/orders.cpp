@@ -404,8 +404,8 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
 // class/formation resolution needs (unitTypeIdx -> class, formation); the
 // "Form" column is read at `hexId` (the SAME hex the scratch unit's own
 // `hexId` field carries -- terrainEffectSum's `hexId` parameter and the
-// passed-in unit's own field always agree here, unlike checkAttackMpCost's
-// own target-hex read).
+// passed-in unit's own field always agree here, unlike the Attack-MP
+// preview's own target-hex read).
 FormationToggleCost computeFormationToggleCost(int hexId, int formation, int unitTypeIdx,
                                                const SpreadTable& unitTypes, const ScenarioMap& map,
                                                const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
