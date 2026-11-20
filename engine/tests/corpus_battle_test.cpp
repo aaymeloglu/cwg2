@@ -968,3 +968,27 @@ TEST_CASE("corpus: a BULL1 save written by the pre-Stage-15 port (main @ 51635ef
     CHECK(st.leaders[3].health == 99);  // saved 100: never hit
     CHECK_FALSE(st.leaders[3].outOfAction);
 }
+
+TEST_CASE("corpus: a BULL1 save holding a pre-Stage-15 leader replacement loads seeded",
+          "[corpus][stage15][save]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    // Written by main @ 51635ef: leader 2 wounded to 40 and replaced by main's own chain,
+    // which put leader 1 on state unit 14 (generator:
+    // re/export/stage15-evidence/audit-spec/reaudit1/save-compat/mksave3.cpp).
+    const fs::path file =
+        fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "bull1-v1-main-51635ef-replaced.sav";
+    std::string err;
+    const std::optional<SaveGame> save = loadSaveFile(file, &err);
+    INFO(err);
+    REQUIRE(save);
+    REQUIRE(save->version == 1);
+    const RestoredBattle restored =
+        restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const BattleState& st = restored.model.state;
+    CHECK(st.leaders[2].health == 39);
+    CHECK(st.leaders[2].outOfAction);  // replaced at 40 by the old port
+    CHECK(st.units[14].leaderIdx == 1);
+    CHECK_FALSE(st.leaders[1].outOfAction);
+}
