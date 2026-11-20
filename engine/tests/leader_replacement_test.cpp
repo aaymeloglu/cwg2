@@ -608,3 +608,22 @@ TEST_CASE("00462cf0 sets +0x90 on a replacement except at health 0", "[stage15][
     CHECK(run(30, 129) == std::pair{true, false});  // 0: replaced, +0x90 untouched
     CHECK(run(99, 0) == std::pair{false, false});   // > 60
 }
+
+TEST_CASE("a tier-2 refill cycle stops at the port's depth guard instead of overflowing the stack",
+          "[stage15][leaders]") {
+    // Org order B, D, A, C: divisions A and C, brigade B under A and D under C. A is
+    // commanded by D's commander and C by B's, so A promotes Lb and refills C (Lb's
+    // +0x88), C promotes Ld and refills A, and so on. Only a corrupt or hand-edited save
+    // reaches this; the original recurses without a bound.
+    std::vector<LeaderRecord> leaders{leaderRec(5001, 1008), leaderRec(5002, 1008)};
+    std::vector<OrgRecord> orgs{orgRec(20, 2, {1, 10, 20}, 5001), orgRec(40, 2, {1, 30, 40}, 5002),
+                                orgRec(10, 1, {1, 10, kNoneId}, 5002), orgRec(30, 1, {1, 30, kNoneId}, 5001)};
+    std::vector<UnitRecord> units{unitRec(1, 10, 5002, 101)};
+    Chain ch;
+    ch.set.roster = resolveRoster(units, leaders, orgs, chainUnitTypes(), makeWeapons());
+    ch.set.branches = chainBranches();
+    ch.set.ranks = test::shippedRankTable();
+    ch.st = buildBattleState(ch.set);
+    ScriptedRng rng({});
+    CHECK_THROWS_AS(selectAndReplaceLeader(ch.st, 0, rng), std::logic_error);
+}

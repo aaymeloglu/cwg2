@@ -21,7 +21,7 @@ LeaderHealthBand leaderHealthBand(int health);
 // 004636b0, 004634e0 (with its refill), 00463390, 004632a0, 004631d0, then the mint
 // 00462f90, each applied by 00463600. The mint draws once from `rng`. Returns false
 // only when the unit has no resolved org (hand-built fixtures); otherwise a leader
-// is always installed.
+// is always installed. Throws std::logic_error on a tier-2 refill cycle (a port guard).
 bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 
 // 0041de30: the id the next leader minted for `side` gets. Its per-side counter starts

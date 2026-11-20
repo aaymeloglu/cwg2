@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <unordered_set>
 #include <vector>
 
@@ -242,16 +243,20 @@ void applyReplacement_00463600(BattleState& s, int orgIdx, int unitIdx, int L) {
 }
 
 // 00462e60 (462e60..462f87): tiers in order, first hit wins. unitIdx -1 is the
-// tier-2 refill, which replaces only the org's commander.
-void replaceOrgLeader_00462e60(BattleState& s, int orgIdx, int unitIdx, Rng& rng) {
+// tier-2 refill, which replaces only the org's commander. `depth` counts refills: the
+// original recurses at 462edd without a bound, and nothing is written before the
+// recursive call, so a refill cycle (only a corrupt or hand-edited save can hold one)
+// would never end. Port guard: more refills than orgs throws.
+void replaceOrgLeader_00462e60(BattleState& s, int orgIdx, int unitIdx, Rng& rng, size_t depth) {
     if (!validOrg(s, orgIdx)) return;
+    if (depth > s.orgs.size()) throw std::logic_error("leader replacement: tier-2 refill cycle");
     const auto takeFromPool = [&](int L) {
         removeFromOrgPool_004637e0(s, L);
         applyReplacement_00463600(s, orgIdx, unitIdx, L);
     };
     if (const int L = tier1OwnPool_004636b0(s, orgIdx); L != kNone) return takeFromPool(L);  // 462e8b
     if (const int L = tier2Subordinate_004634e0(s, orgIdx); L != kNone) {                   // 462eb6
-        replaceOrgLeader_00462e60(s, leaderOrgIdx(s, L), -1, rng);  // 462edd: refill first, no pool removal
+        replaceOrgLeader_00462e60(s, leaderOrgIdx(s, L), -1, rng, depth + 1);  // 462edd: refill first, no pool removal
         return applyReplacement_00463600(s, orgIdx, unitIdx, L);
     }
     if (const int L = tier3SiblingPool_00463390(s, orgIdx); L != kNone) return takeFromPool(L);  // 462ef5
@@ -275,7 +280,7 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
     const int orgIdx = state.units[size_t(unitIdx)].orgIdx;  // roster +0x08 (462e80)
     if (!validOrg(state, orgIdx)) return false;              // a hand-built unit with no org
-    replaceOrgLeader_00462e60(state, orgIdx, unitIdx, rng);
+    replaceOrgLeader_00462e60(state, orgIdx, unitIdx, rng, 0);
     return true;
 }
 
