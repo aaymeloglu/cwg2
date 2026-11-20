@@ -670,3 +670,67 @@ TEST_CASE("a removed unit (outcome 5, deleted by 0046c670) no longer gives its o
         CHECK(replace(ch, kRegimentUnit) == ch.leader(5600));
     }
 }
+
+TEST_CASE("a casualty replaces the commander of the unit's own org (+0x08, 462e80), not of its leader's "
+          "+0x88 org",
+          "[stage15][leaders]") {
+    Command c;
+    c.leaders.push_back(leaderRec(5221, 1012));
+    c.org(121).leaderPool = {5221, kNoneId, kNoneId, kNoneId};
+    Chain ch = build(c);
+    REQUIRE(replace(ch, kBrigadeUnit) == ch.leader(5121));  // 5121 now commands 120 and still leads unit 1
+    REQUIRE(ch.org(121).commanderIdx == ch.leader(5221));
+    replace(ch, kRegimentUnit);
+    CHECK(ch.org(120).commanderIdx == ch.leader(5121));
+    CHECK(ch.org(121).commanderIdx != ch.leader(5221));
+}
+
+TEST_CASE("the commander of a unit-less org that no f18 or pool slot names is referenced (408d46)",
+          "[stage15][leaders]") {
+    Command c;
+    c.org(130).u18 = kNoneId;  // 5130 (idx 7, in the regiment band) is named only as 130's commander
+    Chain ch = build(c);
+    CHECK(replace(ch, kRegimentUnit) != ch.leader(5130));
+    CHECK(ch.st.leaders.size() == 8);  // the mint
+}
+
+TEST_CASE("tier 3 at brigade level compares the division (+0x98, 46344d)", "[stage15][leaders]") {
+    Command c;
+    c.leader(5121).health = 98;  // no tier-2 promotion
+    c.leader(5122).health = 98;
+    c.leaders.push_back(leaderRec(5202, 1009, /*side=*/1));  // idx 8, inside the Union brigade band 7..9
+    c.org(130).side = 1;  // a Union sibling: tier 4's side test rejects it, tier 3 has none
+    c.org(130).leaderPool = {5202, kNoneId, kNoneId, kNoneId};
+    c.units.push_back(unitRec(5, 130, 5130, 105, /*side=*/1));
+    Chain ch = build(c);
+    CHECK(replace(ch, kBrigadeUnit) == ch.leader(5202));
+}
+
+TEST_CASE("the tier-2 refill runs on the promoted leader's +0x88 org, the last org naming him (462ed5)",
+          "[stage15][leaders]") {
+    Command c;
+    c.org(130).leaderPool = {5121, kNoneId, kNoneId, kNoneId};  // 130 follows 121 in org order
+    Chain ch = build(c);
+    REQUIRE(replace(ch, kBrigadeUnit) == ch.leader(5121));
+    CHECK(ch.org(130).commanderIdx == ch.leader(5121));  // 130's refill took him from its own pool
+    CHECK(ch.org(130).poolIdx[0] == -1);
+    CHECK(ch.org(121).commanderIdx == ch.leader(5121));  // 121 is not refilled
+}
+
+TEST_CASE("rank id 99999 never wins a rank compare, whatever its RANK index (463704, 4635cb)", "[stage15][leaders]") {
+    Command c;
+    SECTION("tier 1") {
+        c.leaders.push_back(leaderRec(5201, 1012));
+        c.leaders.push_back(leaderRec(5202, kNoneId));  // RANK index -1
+        c.org(120).leaderPool = {5201, 5202, kNoneId, kNoneId};
+        Chain ch = build(c);
+        CHECK(replace(ch, kBrigadeUnit) == ch.leader(5201));
+    }
+    SECTION("tier 2") {
+        c.leader(5121).rankId = kNoneId;
+        c.leaders.push_back(leaderRec(5222, 1012));
+        c.org(122).leaderPool = {5222, kNoneId, kNoneId, kNoneId};
+        Chain ch = build(c);
+        CHECK(replace(ch, kBrigadeUnit) == ch.leader(5122));
+    }
+}
