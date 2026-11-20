@@ -427,7 +427,7 @@ TEST_CASE("loadSaveFile on a missing path fails without throwing") {
 
 namespace {
 // Drops every line a pre-Stage-15 writer did not emit: the [org N] sections and the
-// orgs=/orgidx=/branchid=/rankid=/rankidx=/outofaction= keys.
+// orgs=/orgidx=/id=/branchid=/rankid=/rankidx=/outofaction= keys.
 std::string withoutStage15LeaderKeys(const std::string& text) {
     std::istringstream in(text);
     std::string line, out;
@@ -436,7 +436,7 @@ std::string withoutStage15LeaderKeys(const std::string& text) {
         if (!line.empty() && line.front() == '[') inOrg = line.rfind("[org ", 0) == 0;
         if (inOrg) continue;
         bool dropped = false;
-        for (const char* key : {"orgs=", "orgidx=", "branchid=", "rankid=", "rankidx=", "outofaction="})
+        for (const char* key : {"orgs=", "orgidx=", "id=", "branchid=", "rankid=", "rankidx=", "outofaction="})
             dropped = dropped || line.rfind(key, 0) == 0;
         if (!dropped) out += line + "\n";
     }
@@ -461,6 +461,7 @@ TEST_CASE("org table, unit org and leader chain fields round-trip [INV]", "[stag
     CHECK(parsed->state.orgs == sg.state.orgs);
     CHECK(parsed->state.leaders[0].rankId == 1008);
     CHECK(parsed->state.leaders[1].rankIdx == 8);
+    CHECK(parsed->state.leaders[1].id == 6000);
     const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
     CHECK(restored.model.state.orgs == sg.state.orgs);
     CHECK(restored.model.state.units[0].orgIdx == sg.state.units[0].orgIdx);
@@ -484,6 +485,26 @@ TEST_CASE("a save holding a minted leader restores [RE 00462f90 appends to g_Lea
     REQUIRE(parsed);
     const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
     CHECK(restored.model.state.leaders.size() == 3);
+}
+
+TEST_CASE("a save without leader ids takes the scenario's ids and replays the mint counter "
+          "[RE 0041de30]", "[stage15][save]") {
+    SaveGame sg = makeFixtureSave();
+    LeaderState minted;
+    minted.rankId = 99999;
+    sg.state.leaders.push_back(minted);
+    sg.state.leaders.push_back(minted);
+    for (LeaderState& l : sg.state.leaders) l.id = kNoneId;  // no id= key in the file
+    const RestoredBattle restored = restoreBattle(sg, makeFixtureScenarioSet());
+    const auto& leaders = restored.model.state.leaders;
+    REQUIRE(leaders.size() == 4);
+    CHECK(leaders[0].id == 5000);
+    CHECK(leaders[1].id == 6000);
+    CHECK(leaders[2].id == 40001);  // side 0: max(40000, 6000) + 1
+    CHECK(leaders[3].id == 40002);
+    SaveGame corrupt = makeFixtureSave();
+    corrupt.state.leaders[0].id = 5001;  // a stored id is a load-time fact
+    CHECK_THROWS_AS(restoreBattle(corrupt, makeFixtureScenarioSet()), std::runtime_error);
 }
 
 TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restore", "[stage15][save]") {

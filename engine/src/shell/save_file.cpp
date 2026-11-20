@@ -191,6 +191,7 @@ BattleUnit parseUnit(const IniDoc& sec) {
 
 void writeLeader(std::ostringstream& out, const std::string& header, const LeaderState& l) {
     out << "\n[" << header << "]\n"
+        << "id=" << l.id << "\n"
         << "health=" << l.health << "\n"
         << "assigned=" << boolStr(l.assigned) << "\n"
         << "side=" << l.side << "\n"
@@ -205,6 +206,7 @@ void writeLeader(std::ostringstream& out, const std::string& header, const Leade
 
 LeaderState parseLeader(const IniDoc& sec) {
     LeaderState l;
+    l.id = readInt(sec, "id", l.id);
     l.health = readInt(sec, "health", l.health);
     l.assigned = readBool(sec, "assigned", l.assigned);
     l.side = readInt(sec, "side", l.side);

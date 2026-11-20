@@ -118,6 +118,7 @@ int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 // buildBattleState copies every static .LDR column below; health and outOfAction
 // then change in play.
 struct LeaderState {
+    int id = kNoneId;          // +0x00, .LDR f0; a mint takes 0041de30's per-side counter
     int health = 99;           // +0x78, live health = .LDR f10 (Q10); 99 matches the corpus and the mint
     bool assigned = false;
     int side = 0;              // +0x54, .LDR f3

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <stdexcept>
-#include <unordered_map>
 
 #include "assets/parse_util.h"
 #include "gamedata/branch_rank.h"
@@ -42,8 +41,6 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     // fleeing/fired: no build-time source (see battle_state.h's per-field
     // citations) -- left at their false default-member initializers.
     bu.weaponIdx = roster.weaponIndex(u);
-    // First-match join; 00408b70's unit pass (408c92..408caf) takes the last match, but no
-    // shipped unit names a duplicated .LDR id.
     bu.leaderIdx = roster.leaderIndex(u);
     bu.unitTypeIdx = roster.unitTypeIndex(u);
     bu.arrivalTurn = u.arrivalTurn;
@@ -70,15 +67,9 @@ std::vector<OrgState> makeOrgStates(const ScenarioSet& set) {
         for (const int orgIdx : {roster.orgIndex(u), roster.orgIndexById(u.attachedOrgId)})
             if (orgIdx >= 0) hasUnit[size_t(orgIdx)] = true;
 
-    // 00408b70's org pass compares every leader against the commander (408d3e), f18
-    // (408d60) and pool ids (408d93) with no break (back-edge 408dc5), so a duplicated
-    // .LDR id resolves to its LAST row. 99999 and unknown ids give -1.
-    std::unordered_map<int, int> lastLeaderRow;
-    for (size_t i = 0; i < roster.leaders.size(); ++i) lastLeaderRow[roster.leaders[i].id] = int(i);
-    const auto leaderRow = [&](int leaderId) {
-        const auto it = lastLeaderRow.find(leaderId);
-        return it == lastLeaderRow.end() ? -1 : it->second;
-    };
+    // Commander, f18 and pool ids join by last match (Roster::leaderIndexById); 99999
+    // and unknown ids give -1.
+    const auto leaderRow = [&](int leaderId) { return roster.leaderIndexById(leaderId); };
 
     std::vector<OrgState> out;
     out.reserve(roster.orgs.size());
@@ -234,6 +225,7 @@ BattleState buildBattleState(const ScenarioSet& set) {
     for (size_t i = 0; i < set.roster.leaders.size(); ++i) {
         const LeaderRecord& l = set.roster.leaders[i];
         LeaderState& s = st.leaders[i];
+        s.id = l.id;
         s.health = l.health;
         s.side = l.side;
         s.u6 = l.u6;

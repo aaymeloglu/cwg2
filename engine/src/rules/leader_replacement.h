@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span>
+
 #include "gamedata/spread.h"
 #include "rules/battle_state.h"
 #include "rules/rng.h"
@@ -10,30 +12,24 @@ namespace cwg2 {
 // (re/notes/combat.md, "Live leader casualty and replacement chain"). This header
 // never includes combat.h; combat.h includes it.
 
-// combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
-// "Leader replacement" section -- Task 9b's follow-up pass confirms the
-// LIVE engine shares them): <=0 (dead) or 1-40 (badly wounded) force a
-// replacement outright; 41-60 ("mortally wounded") is a real player CHOICE
-// in the original (a confirm modal, "The defending general received mortal
-// wound...") -- Commit C's rules layer has no UI to ask, so it defaults to
-// the SAME outcome the "replace" choice produces (Commit D's presentation
-// layer owns surfacing this as an actual modal later; this is a documented
-// simplification, not a guess at the original's own default); 61-100 is a
-// no-op.
+// 00462cf0's bands on live health: 0 and 1..40 replace, 41..60 replaces on the Yes
+// answer (the port takes the AI's Yes), above 60 nothing.
 enum class LeaderHealthBand { kNoEffect, kMortallyWounded, kForcedReplacement };
 LeaderHealthBand leaderHealthBand(int health);
 
-// combat_DrlSelectAndReplaceLeader (`FUN_00463600`+ family): picks the first
-// health>60 candidate from `unit`'s own `leaderPoolIdx` (battle_state.h's
-// own citation on why this is the ONE tier of the original's own multi-tier
-// search this port reproduces) other than the current leader, reassigns
-// `unit.leaderIdx` to it, and marks the old leader unassigned. No-op
-// (false, no state change) when no such candidate exists -- the original's
-// own further fallback tiers (a same-side-database scan, minting a fresh
-// default leader) are NOT ported, matching combat.md's own "Open/bounded
-// items" list #5 (the tiered-search internals stay unpinned) and this
-// port's own "never invent a leader id/portrait" posture.
-bool selectAndReplaceLeader(BattleState& state, int unitIdx);
+// 00462e60 for the org of `unitIdx` (BattleUnit::orgIdx, roster +0x08): tiers
+// 004636b0, 004634e0 (with its refill), 00463390, 004632a0, 004631d0, then the mint
+// 00462f90, each applied by 00463600. The mint draws once from `rng`. Returns false
+// only when the unit has no resolved org (hand-built fixtures); otherwise a leader
+// is always installed.
+bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
+
+// 0041de30: the id the next leader minted for `side` gets. Its per-side counter starts
+// at 40000 (side 0, 004ed154) or 80000 (side 1, 004ed158), the loader raises it to the
+// side's largest leader id (4d99e7..4d9a2f) and every mint takes counter + 1, so it is
+// one above the larger of the base and the side's largest id in `leaders`. Another side
+// has no counter: kNoneId.
+int nextMintedLeaderId(std::span<const LeaderState> leaders, int side);
 
 // combat_DrlRollLeaderCasualty (`00462b80`, combat.md's Task 9b follow-up
 // pass): rolls `unit`'s own commanding leader's wound chance off `severity`
@@ -46,9 +42,8 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx);
 // call site rather than left as an unimplemented gap -- team-lead's own
 // review item). On a hit: decrements `state.leaders[leaderIdx].health`
 // (floored at 0) by a second CRT roll, increments
-// `state.losses.leadersLost[unit.side]`, and (Commit C) applies
-// `leaderHealthBand`'s own verdict -- `kForcedReplacement`/`kMortallyWounded`
-// both call `selectAndReplaceLeader`, `kNoEffect` does nothing further.
+// `state.losses.leadersKilled`/`leadersWounded[unit.side]`, and applies 00462cf0:
+// a replacing band sets +0x90 (except at health 0) and calls selectAndReplaceLeader.
 // Returns whether a wound/kill roll landed at all (`rolled`) and whether a
 // replacement actually happened (`replaced`, always false if `!rolled`).
 // No-op (both false) when `unit.leaderIdx` doesn't resolve to a real

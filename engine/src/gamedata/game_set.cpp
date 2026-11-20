@@ -69,6 +69,14 @@ std::unordered_map<int, int> buildRecordIdIndex(const std::vector<Record>& recor
     return out;
 }
 
+// 00408b70 has no break in its leader loops (units 408c92..408caf, orgs 408d3e/408d60/
+// 408d93, back-edge 408dc5): a duplicated .LDR id resolves to its LAST row.
+std::unordered_map<int, int> buildLastLeaderIdIndex(const std::vector<LeaderRecord>& leaders) {
+    std::unordered_map<int, int> out;
+    for (size_t i = 0; i < leaders.size(); ++i) out[leaders[i].id] = static_cast<int>(i);
+    return out;
+}
+
 int lookup(const std::unordered_map<int, int>& map, int id) {
     const auto it = map.find(id);
     return it == map.end() ? -1 : it->second;
@@ -98,7 +106,7 @@ Roster resolveRoster(std::vector<UnitRecord> units, std::vector<LeaderRecord> le
         for (const auto& [typeId, row] : r.unitTypeIdToIndex_)
             r.unitTypeIdToBranchId_.emplace(typeId, cellIntAt(unitTypes, row, branchCol, -1));
     r.weaponIdToIndex_ = buildSpreadIdIndex(weapons);
-    r.leaderIdToIndex_ = buildRecordIdIndex(r.leaders);
+    r.leaderIdToIndex_ = buildLastLeaderIdIndex(r.leaders);
     r.orgIdToIndex_ = buildRecordIdIndex(r.orgs);
     return r;
 }

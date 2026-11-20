@@ -882,10 +882,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         // battle state -- map_renderer.cpp's drawOccupant makes the same
         // call), so that lookup stays on the roster.
         const int leaderIdx = bu.leaderIdx;
-        // A leader-replacement Tier C MINT (combat.cpp) points leaderIdx past
+        // A minted leader (00462f90, rules/leader_replacement.cpp) points leaderIdx past
         // roster.leaders (state.leaders grew; the roster is immutable) -- such a
-        // minted leader has no roster row, so draw no name (minimal default; its
-        // name/portrait are unpinned).
+        // minted leader has no roster row, so draw no name (its generated name is
+        // not built).
         if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size())
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                        roster.leaders[size_t(leaderIdx)].name);
@@ -1029,7 +1029,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
     const int leaderIdx = bu.leaderIdx;
     const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
-    // A minted replacement leader (Tier C, combat.cpp) has no roster row -> fall
+    // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row -> fall
     // to the pinned placeholder frame below, the same fallback HQ-less units use.
     if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
         const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;

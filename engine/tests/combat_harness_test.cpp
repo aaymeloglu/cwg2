@@ -382,7 +382,9 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         reserve.id = 5001;
         OrgRecord org;
         org.id = 7000;
-        org.leaderPool = {5000, 5001};
+        org.leaderId = 5000;
+        org.u18 = 5000;
+        org.leaderPool = {5001};  // the corpus never lists a commander in his own pool
 
         UnitRecord atk = makeUnit(1000, 0, /*hex*/0, 0, 9001, 5, /*men*/100000, /*origMen*/100000);
         atk.weaponId = 501;
@@ -405,7 +407,7 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         st.units[1].stat9 = 99;
         st.leaders[0].health = 30;  // commander in the <=40 forced-replacement band
         REQUIRE(st.units[1].leaderIdx == 0);  // [INV] fixture wired: defender commanded by leaders[0]
-        REQUIRE(st.units[1].leaderPoolIdx.size() == 2);  // [INV] fixture wired: org pool resolved
+        REQUIRE(st.units[1].orgIdx == 0);  // [INV] fixture wired: the defender's org resolved
 
         passWorthiness(st.units[0]);
         const BattleState before = st;
@@ -418,11 +420,11 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         // [RE combat.cpp:522-527] a wound in the forced band triggers replacement.
         CHECK(r.leadersCasualty > 0);
         CHECK(r.leadersReplaced > 0);
-        // [RE combat.cpp:475-489] selectAndReplaceLeader reassigns to the healthy
-        // reserve and frees the old commander.
+        // [RE 00462e60 tier 1 004636b0, 004637e0, 00463600] the org's pool leader
+        // replaces the commander and leaves the pool.
         CHECK(st.units[1].leaderIdx == 1);
-        CHECK(st.leaders[1].assigned);
-        CHECK_FALSE(st.leaders[0].assigned);
+        CHECK(st.orgs[0].commanderIdx == 1);
+        CHECK(st.orgs[0].poolIdx[0] == -1);
     };
 
     runForcedReplacement(/*infantry*/9001);

@@ -70,6 +70,12 @@ with no `.ORG` rows is not seeded and is rejected if the scenario has leaders; n
 shipped scenario lacks `.ORG` rows. An old file cannot hold
 minted leaders. Leaders past the scenario's `.LDR` rows are minted replacements.
 
+Each leader section also stores `id=` (`.LDR` f0, or the id `0041de30` gave a minted
+leader). A file without it (written before the leader chain stored ids) gets the
+scenario's id for every authored row and, for every minted row in append order, the id
+the mint counter would have given it: one above the larger of 40000 (side 0) or 80000
+(side 1) and the largest id of that side among the rows before it.
+
 On restore every org and authored leader must equal the scenario's row except for the
 fields play changes: an org's `commanderidx` and `poolidx`; a leader's `health`,
 `assigned`, `outofaction` and `u6`-`u8`.

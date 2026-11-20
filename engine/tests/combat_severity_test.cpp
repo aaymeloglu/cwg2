@@ -442,18 +442,21 @@ TEST_CASE("rollLeaderCasualty: a roll under pctWound wounds the leader; over mis
     CHECK_FALSE(outcome.replaced);
 }
 
-TEST_CASE("rollLeaderCasualty: a mortal-wound band triggers replacement from the org's leader pool") {
+TEST_CASE("rollLeaderCasualty: a forced band replaces the leader from the org's own pool (tier 1)") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    // Two leaders (ids 5000/5001), one org (id 7000) whose leaderPool lists
-    // both, one unit commanded by leader 5000.
+    // Two leaders (ids 5000/5001), one org (id 7000) commanded by 5000 whose pool
+    // lists 5001 (the corpus never lists a commander in his own pool), one unit
+    // commanded by leader 5000.
     LeaderRecord commander;
     commander.id = 5000;
     LeaderRecord reserve;
     reserve.id = 5001;
     OrgRecord org;
     org.id = 7000;
-    org.leaderPool = {5000, 5001};
+    org.leaderId = 5000;
+    org.u18 = 5000;
+    org.leaderPool = {5001};
 
     UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);
     u.leaderId = 5000;
@@ -464,7 +467,7 @@ TEST_CASE("rollLeaderCasualty: a mortal-wound band triggers replacement from the
     set.roster = resolveRoster({u}, {commander, reserve}, {org}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     REQUIRE(st.leaders.size() == 2);
-    REQUIRE(st.units[0].leaderPoolIdx.size() == 2);  // both pool entries resolved
+    REQUIRE(st.units[0].orgIdx == 0);
 
     // Force the commander (state.leaders[0], matching leaders' construction
     // order = roster.leaders order) into the "badly wounded" band directly
@@ -477,62 +480,23 @@ TEST_CASE("rollLeaderCasualty: a mortal-wound band triggers replacement from the
         rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
     CHECK(outcome.rolled);
     CHECK(outcome.replaced);
-    CHECK(st.units[0].leaderIdx == 1);       // reassigned to the reserve leader
-    CHECK(st.leaders[1].assigned);
-    CHECK_FALSE(st.leaders[0].assigned);     // the old commander is freed
+    CHECK(st.units[0].leaderIdx == 1);  // reassigned to the reserve leader
+    CHECK(st.orgs[0].commanderIdx == 1);
+    CHECK(st.orgs[0].poolIdx[0] == -1);
+    CHECK(st.leaders[0].outOfAction);  // 00462cf0 sets +0x90 in the 1..40 band
 }
 
-TEST_CASE("selectAndReplaceLeader Tier B: a same-side reserve OUTSIDE the org pool is found by the "
-          "database scan before any minting") {
+TEST_CASE("a minted leader's u7 = 50 caps rest/dig-in at 70 [INV] [RE 00462f90 463038..463048, 466704-46671d]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    // Commander 5000 (the unit's leader) + reserve 5001 that is in NO unit's
-    // leaderIdx and NOT in the org pool -> a same-side (default Confederate)
-    // unassigned reserve reachable only by the Tier B DB scan.
-    LeaderRecord commander;
-    commander.id = 5000;
-    LeaderRecord reserve;
-    reserve.id = 5001;
-    OrgRecord org;
-    org.id = 7000;
-    org.leaderPool = {5000};  // pool lists ONLY the commander -> Tier A finds nothing
-
-    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);  // side 0
-    u.leaderId = 5000;
-    u.orgNodeId = 7000;
-    u.weaponId = 501;
-
-    ScenarioSet set;
-    set.roster = resolveRoster({u}, {commander, reserve}, {org}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    REQUIRE(st.leaders.size() == 2);
-    REQUIRE(st.units[0].leaderIdx == 0);
-    REQUIRE_FALSE(st.leaders[1].assigned);  // the reserve is unassigned (no unit commands it)
-
-    st.leaders[0].health = 30;  // badly-wounded band -> forced replacement
-    FixedRng rng(0);
-    const LeaderCasualtyOutcome outcome =
-        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
-    CHECK(outcome.replaced);
-    CHECK(st.leaders.size() == 2);        // reused the reserve -- NO mint
-    CHECK(st.units[0].leaderIdx == 1);    // repointed to the DB-scan reserve
-    CHECK(st.leaders[1].assigned);
-}
-
-TEST_CASE("selectAndReplaceLeader Tier C: an exhausted pool + database still replaces -- a fresh "
-          "leader is minted (health=99), so a killed leader is ALWAYS replaced and announced") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    // ONE leader (the commander); the org pool lists only him and the DB holds
-    // no other. The original's Tier 4 mints; this port must too (Pass-4 item 4:
-    // the leader-killed modal must fire).
     LeaderRecord commander;
     commander.id = 5000;
     OrgRecord org;
     org.id = 7000;
-    org.leaderPool = {5000};
+    org.leaderId = 5000;
+    org.u18 = 5000;  // empty pool, no subordinate, no free leader -> tier 6 mints
 
-    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);  // side 0
+    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);  // side 0, hexId 0, men = origMen = 50
     u.leaderId = 5000;
     u.orgNodeId = 7000;
     u.weaponId = 501;
@@ -540,79 +504,24 @@ TEST_CASE("selectAndReplaceLeader Tier C: an exhausted pool + database still rep
     ScenarioSet set;
     set.roster = resolveRoster({u}, {commander}, {org}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
-    REQUIRE(st.leaders.size() == 1);
-    REQUIRE(st.units[0].leaderIdx == 0);
+    REQUIRE(st.units[0].orgIdx == 0);
 
-    st.leaders[0].health = 30;  // badly-wounded band -> forced replacement
-    // GH #27 stopgap fixture: outgoing triad (0, 41, 53) exercises BOTH
-    // mutation seams in one case -- u6=0 catches a dropped floor (mint
-    // would keep 0 instead of clamping to 1), and u7/u8's distinctive
-    // values catch a "copy from the wrong source" bug (a hardcoded
-    // non-zero default would not reproduce 41/53).
-    st.leaders[0].u6 = 0;
-    st.leaders[0].u7 = 41;
-    st.leaders[0].u8 = 53;
-    FixedRng rng(0);
-    const LeaderCasualtyOutcome outcome =
-        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
-    CHECK(outcome.rolled);
-    CHECK(outcome.replaced);              // ALWAYS succeeds now -> the modal fires
-    REQUIRE(st.leaders.size() == 2);      // a fresh leader was appended (minted)
-    CHECK(st.units[0].leaderIdx == 1);    // unit repointed to the minted leader
-    CHECK(st.leaders[1].health == 99);    // pinned mint default
-    CHECK(st.leaders[1].side == 0);       // same side as the unit
-    CHECK(st.leaders[1].assigned);        // now commands the unit
-    CHECK_FALSE(st.leaders[0].assigned);  // the wounded commander is freed
-    // [INV] GH #27 stopgap: triad copied from the outgoing leader, floored
-    // at 1 -- combat.cpp's own selectAndReplaceLeader Tier C citation.
-    CHECK(st.leaders[1].u6 == 1);         // outgoing u6=0, floored to 1
-    CHECK(st.leaders[1].u7 == 41);        // outgoing u7=41, copied as-is
-    CHECK(st.leaders[1].u8 == 53);        // outgoing u8=53, copied as-is
-}
-
-TEST_CASE("selectAndReplaceLeader Tier C [INV]: the minted leader's copied-and-floored u7 feeds "
-          "orders::applyRestDigInCap with a REAL cap, not the pre-fix 0-triad's clamp-to-1 "
-          "[RE 466704-46671d]") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
-    LeaderRecord commander;
-    commander.id = 5000;
-    OrgRecord org;
-    org.id = 7000;
-    org.leaderPool = {5000};  // exhausted pool + no DB reserve -> Tier C mint
-
-    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);  // side 0, hexId 0, men=origMen=50 (rules_test::makeUnit default)
-    u.leaderId = 5000;
-    u.orgNodeId = 7000;
-    u.weaponId = 501;
-
-    ScenarioSet set;
-    set.roster = resolveRoster({u}, {commander}, {org}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    REQUIRE(st.leaders.size() == 1);
-    REQUIRE(st.units[0].leaderIdx == 0);
-
-    st.leaders[0].health = 30;  // badly-wounded band -> forced replacement
-    st.leaders[0].u7 = 41;      // outgoing u7, copied into the mint (GH #27)
+    st.leaders[0].health = 30;  // forced band
     FixedRng castRng(0);
     const LeaderCasualtyOutcome outcome =
         rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, castRng);
     REQUIRE(outcome.replaced);
     REQUIRE(st.leaders.size() == 2);
-    REQUIRE(st.units[0].leaderIdx == 1);  // now under the minted leader
-    REQUIRE(st.leaders[1].u7 == 41);      // sanity: the mint copied it (this file's own Tier C test)
+    REQUIRE(st.units[0].leaderIdx == 1);
+    REQUIRE(st.leaders[1].u7 == 50);
 
-    // strengthFactor = ((origMen-men)*0.5+men)/men = ((50-50)*0.5+50)/50 =
-    // 1.0 (men untouched by a leader casualty); cap = clamp(round(u7 *
-    // strengthFactor * 1.4), 1, 99) = clamp(round(41*1.0*1.4), 1, 99) =
-    // clamp(round(57.4), 1, 99) = 57 [RE orders.cpp:267-278
-    // applyRestDigInCap]. Pre-fix (u7=0), this same formula would floor to
-    // clamp(round(0),1,99) = 1 -- the exact GH #27 bug.
-    constexpr int kExpectedCap = 57;
-    st.units[0].stat7 = 99;  // above the cap -- the binomial recovery below only ADDS
-    st.units[0].stat8 = 99;  // (rollStatDamage's kAdd mode), so it stays >= 99 pre-cap
+    // cap = clamp(round(u7 * strengthFactor * 1.4), 1, 99) with strengthFactor =
+    // ((50 - 50) * 0.5 + 50) / 50 = 1.0: round(50 * 1.0 * 1.4) = 70 [RE orders.cpp
+    // applyRestDigInCap].
+    constexpr int kExpectedCap = 70;
+    st.units[0].stat7 = 99;
+    st.units[0].stat8 = 99;
     st.supplyPool[0] = 10000;
-
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
@@ -621,9 +530,6 @@ TEST_CASE("selectAndReplaceLeader Tier C [INV]: the minted leader's copied-and-f
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
                                     SupplyTier::kFull, restRng, RestDigInStatParams{}, nullptr);
     REQUIRE(r.ok);
-    // [INV] the minted leader's real (copied, floored) u7 caps stat7/stat8
-    // at 57, NOT the pre-fix bug's clamp-to-1 -- a unit under a minted
-    // replacement leader can still rest/dig-in meaningfully.
     CHECK(st.units[0].stat7 == kExpectedCap);
     CHECK(st.units[0].stat8 == kExpectedCap);
 }

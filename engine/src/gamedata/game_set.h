@@ -78,13 +78,11 @@ struct Roster {
 
     int unitTypeIndex(const UnitRecord&) const;  // vs the loaded SPREAD/UNITTYPE.TXT rows
     int weaponIndex(const UnitRecord&) const;    // vs the loaded SPREAD/WEAPON.TXT rows
-    int leaderIndex(const UnitRecord&) const;    // vs this->leaders
+    int leaderIndex(const UnitRecord&) const;    // vs this->leaders, last row with the id
     int orgIndex(const UnitRecord&) const;       // vs this->orgs
-    // Stage 6 Task 10 Commit C: the SAME leaderId->index join as leaderIndex,
-    // but by raw id directly rather than through a UnitRecord's own leaderId
-    // field -- needed for OrgRecord::leaderPool (a raw id LIST, not a single
-    // unit's own reference) when buildBattleState resolves each unit's own
-    // replacement-candidate pool.
+    // The same leaderId->index join as leaderIndex, by raw id: the org commander,
+    // f18 and pool joins. A duplicated .LDR id resolves to its last row, as in
+    // 00408b70 (no break in any of its leader loops).
     int leaderIndexById(int leaderId) const;
     // .ORG/.UDT org id -> index (the same join as orgIndex), for .UDT field 22.
     int orgIndexById(int orgId) const;
