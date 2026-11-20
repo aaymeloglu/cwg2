@@ -129,16 +129,10 @@ struct LeaderRecord {
 struct OrgRecord {
     int id = 0;        // field 0
     std::string name;  // field 1
-    // field 3: this node's own parent reference. Resolves to a sibling .ORG
-    // id (88,762 of 234,923) or one of a closed 16-value set {1001..1012,
-    // 2001..2004} matching SPREAD/UNITTYPE.TXT's id column exactly
-    // (146,116 + 45) — zero rows resolve to neither. See docs/formats/org.md
-    // and the campaign-series echelon-id finding in udt.md.
-    int parentOrgId = 0;
-    // field 3 as the original reads it: 00408b70 resolves it against UNITTYPE ids
-    // (org +0x58), whose Branch column (+0x44) is the org's branch. A parent-org id
-    // does not resolve there.
-    int unitTypeId() const { return parentOrgId; }
+    // field 3: the org's SPREAD/UNITTYPE.TXT id (234,923 of 234,923 corpus values are in
+    // that 16-id set; docs/formats/org.md). 00408b70 resolves it against UNITTYPE ids
+    // (org +0x58); that row's Branch column (+0x44) is the org's branch.
+    int unitTypeId = 0;
     // field 4: joins SPREAD/WEAPON.TXT's id column (234,914 of 234,923; the 9
     // exceptions are all weapon id 152 in TUTOR1.ORG, which SPREAD/WEAPON.TXT
     // does not define — docs/formats/org.md).

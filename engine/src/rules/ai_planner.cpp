@@ -60,10 +60,9 @@ int groupKey(const BattleState& state, const Roster& roster, int unitIdx) {
     const int orgIdx = roster.orgIndex(*rec);
     if (orgIdx < 0) return -1000000 - unitIdx;
     const OrgRecord& org = roster.orgs[size_t(orgIdx)];
-    constexpr int kNoAncestor = 99999;  // org.md's own "no such ancestor" sentinel
-    if (org.brigadeOrgId != 0 && org.brigadeOrgId != kNoAncestor) return org.brigadeOrgId;
-    if (org.divisionOrgId != 0 && org.divisionOrgId != kNoAncestor) return org.divisionOrgId;
-    if (org.corpsOrgId != 0 && org.corpsOrgId != kNoAncestor) return org.corpsOrgId;
+    if (org.brigadeOrgId != 0 && org.brigadeOrgId != kNoneId) return org.brigadeOrgId;
+    if (org.divisionOrgId != 0 && org.divisionOrgId != kNoneId) return org.divisionOrgId;
+    if (org.corpsOrgId != 0 && org.corpsOrgId != kNoneId) return org.corpsOrgId;
     return -1000000 - unitIdx;
 }
 

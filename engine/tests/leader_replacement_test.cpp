@@ -72,7 +72,7 @@ OrgRecord orgRec(int id, int level, std::array<int, 3> ancestors, int commanderI
     o.leaderId = commanderId;
     o.u18 = commanderId;
     o.side = side;
-    o.parentOrgId = unitTypeId;  // .ORG f3 read as a unit-type id -> the org's branch
+    o.unitTypeId = unitTypeId;  // .ORG f3 read as a unit-type id -> the org's branch
     o.leaderPool.assign(pool.begin(), pool.end());
     return o;
 }

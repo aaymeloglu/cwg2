@@ -43,7 +43,7 @@ ScenarioSet makeFixtureScenarioSet() {
     confedOrg.id = 100;
     confedOrg.side = 0;
     confedOrg.orgLevel = 2;
-    confedOrg.parentOrgId = 9100;  // .ORG f3: a unit type no unit uses, Branch 1001
+    confedOrg.unitTypeId = 9100;  // .ORG f3: a unit type no unit uses, Branch 1001
     confedOrg.corpsOrgId = 100;
     confedOrg.leaderId = 5000;
     confedOrg.u18 = 5000;

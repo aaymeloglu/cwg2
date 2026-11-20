@@ -313,7 +313,7 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     // unit.unitTypeId (field 4) is one of SPREAD/UNITTYPE.TXT's 16 ids;
     // unit.leaderId (field 6) exists in the sibling LDR (99999 = none). All
     // three resolve 100% corpus-wide, zero exceptions — the Stage 2 reading
-    // (leaderId->LDR field 1, parentOrgId->ORG field 4, with a closed-set
+    // (leaderId->LDR field 1, unitTypeId->ORG field 4, with a closed-set
     // "echelon id" carve-out and a 1,477-row LDR gap) was a join-target
     // artifact of heavy per-scenario .ORG/.LDR id-space overlap, dissolved
     // once the fields are joined against the tables the engine actually uses.
@@ -321,7 +321,7 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     // Rule-table id sets for the joins pinned this stage (docs/formats/udt.md,
     // ldr.md, org.md): UDT weaponId -> WEAPON.TXT; UDT unitTypeId ->
     // UNITTYPE.TXT; LDR branchId -> BRANCH.TXT; LDR rankId -> RANK.TXT; ORG's
-    // own parentOrgId, when it isn't a sibling .ORG id, falls in
+    // own unitTypeId, when it isn't a sibling .ORG id, falls in
     // UNITTYPE.TXT's id set exactly (the campaign-series echelon-id finding
     // below — this is OrgRecord's own field 3, a separate, not-yet-renamed
     // reference).
@@ -368,13 +368,13 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
                 ++unresolvedLdrCommand;
         }
         // ORG: weaponId is a rule-table join; leaderId is unconditional
-        // (never 99999); parentOrgId resolves to a sibling .ORG id or the
+        // (never 99999); unitTypeId resolves to a sibling .ORG id or the
         // UNITTYPE.TXT echelon-id set; leaderPool entries resolve to a
         // sibling .LDR id or the 99999 "none" sentinel.
         for (const auto& o : orgRecords) {
             if (weaponIds.count(o.weaponId) == 0) ++unresolvedOrgWeapon;
             if (leaderIds.count(o.leaderId) == 0) ++unresolvedOrgLeader;
-            if (orgIds.count(o.parentOrgId) == 0 && unitTypeIds.count(o.parentOrgId) == 0)
+            if (orgIds.count(o.unitTypeId) == 0 && unitTypeIds.count(o.unitTypeId) == 0)
                 ++unresolvedOrgParent;
             for (int poolId : o.leaderPool)
                 if (poolId != 99999 && leaderIds.count(poolId) == 0) ++unresolvedOrgPool;

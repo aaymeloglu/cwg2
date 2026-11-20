@@ -119,7 +119,7 @@ std::vector<OrgRecord> parseOrgs(const uint8_t* data, size_t size, const std::st
         OrgRecord o;
         o.id = fieldInt(t, r, 0);
         o.name = fieldStr(t, r, 1);
-        o.parentOrgId = fieldInt(t, r, 3);
+        o.unitTypeId = fieldInt(t, r, 3);
         o.weaponId = fieldInt(t, r, 4);
         o.leaderId = fieldInt(t, r, 5);
         o.side = fieldInt(t, r, 12);

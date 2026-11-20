@@ -34,15 +34,17 @@ enum class ChargeIntent {
 // (eligibilityOptionsForRules); resolveAttack reads AttackOptions::eligibility; rules tests
 // that mean "rules defaults" pass `AttackEligibilityOptions{}` explicitly.
 struct AttackEligibilityOptions {
-    // The Line of Fire preference (prefs.ini; rules default off). Code 0xc.
+    // The Line of Fire preference (prefs.ini; rules default off; Prefs default on). Code 0xc.
+    // The shell passes Prefs::lineOfFire (the headless --ai-side runner sets it on);
+    // attack_grind passes false.
     bool lineOfFire = false;
     // Night: TURNTIME column 2 == 1 at the current schedule row (combat.md Q11).
-    // Both ladders refuse code 0xd first. The shell passes TurnController::isNight;
-    // headless callers pass false explicitly.
+    // Both ladders refuse code 0xd first. The shell, headless runner included, passes
+    // TurnController::isNight; attack_grind passes false.
     bool night = false;
     // Prefs::difficulty (DAT_005f3df8: 0 Beginner, 1 Intermediate, 2 Advanced; other values
     // refuse): the melee ladder's 004651c0 rung (combat.md Q3). The shell passes
-    // difficultyForRules(); attack_grind passes 0 explicitly.
+    // difficultyForRules() (the headless runner sets Beginner); attack_grind passes 0.
     int difficulty = 0;
     // The armed Charge (melee only; 00490430 never reads DAT_004f4924). The shell sets kArmed
     // from the arm gesture or the AI's own decision; shading leaves kNone; resolveAttack

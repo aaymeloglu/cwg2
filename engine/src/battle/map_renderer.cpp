@@ -17,7 +17,6 @@ namespace {
 constexpr int kNoOverlay = 99999;   // .MHX list3 sentinel (mhx.md field 3)
 constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
-constexpr int kNoOrg = 99999;       // .UDT field 22 (attachedOrgId) sentinel (udt.md)
 
 // UnitRecord::raw index renderUnits still reads directly off the roster (not
 // yet a typed UnitRecord column, and NOT mirrored onto BattleUnit -- it's
@@ -642,7 +641,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // 004d9180's `local_1c` gating on `hex.unitOccupancy==2`).
     const int stackPos = (occCount == 2) ? cellIntAt(*unitTypes_, typeIdx, stackCol_, 0) : 0;
 
-    const int attachedOrgId = u ? rawIntAt(u->raw, kAttachedOrgIdField, kNoOrg) : kNoOrg;
+    const int attachedOrgId = u ? rawIntAt(u->raw, kAttachedOrgIdField, kNoneId) : kNoneId;
     // 004d9180:74-77 gates the actual org-marker DRAW (not just the >=99999
     // attachment check above) on `unit.side == g_CampaignSideFlag || <this
     // unit's attached org's leader is assigned>`. Stage 5 Task 9 had no
@@ -664,7 +663,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // assigned would, per the shard, ALSO show a marker; never observed this
     // session (every enemy unit selected/hovered stayed marker-free), so
     // dropping that half is a validated simplification, not a guess.
-    if (attachedOrgId != kNoOrg && bu.side == model.state.currentSide) {
+    if (attachedOrgId != kNoneId && bu.side == model.state.currentSide) {
         // Selected-unit (big-star) variant (g_UnitOrgMarkerSelected) is NOT
         // what the oracle shows: oracle 29 selects an org-attached own unit
         // and the SAME small corner star draws, unchanged in size —

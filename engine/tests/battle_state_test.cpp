@@ -359,7 +359,7 @@ TEST_CASE("buildBattleState snapshots the org table the leader chain reads [RE 0
     brigade.id = 120;
     brigade.side = 0;
     brigade.orgLevel = 2;
-    brigade.parentOrgId = 9001;  // .ORG f3 = unit-type id (org.md)
+    brigade.unitTypeId = 9001;  // .ORG f3 = unit-type id (org.md)
     brigade.corpsOrgId = 100;
     brigade.divisionOrgId = 110;
     brigade.brigadeOrgId = 120;
@@ -432,7 +432,7 @@ TEST_CASE("an org whose branch has no BRANCH row gets no rank band and the senti
     OrgRecord o;
     o.id = 120;
     o.orgLevel = 2;
-    o.parentOrgId = 9001;
+    o.unitTypeId = 9001;
     ScenarioSet set;  // no BRANCH/RANK rows: a hand-built fixture
     set.roster = resolveRoster({}, {}, {o}, unitTypesWithBranch(), cwg2::rules_test::idOnlyTable());
     const BattleState st = buildBattleState(set);

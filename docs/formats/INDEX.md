@@ -38,7 +38,7 @@ Corpus-wide joins verified and promoted to typed struct fields, each with a corp
 | `LeaderRecord::branchId` (LDR field 4) | → `SPREAD/BRANCH.TXT` id | 413,027/413,027 (100%) |
 | `LeaderRecord::rankId` (LDR field 5) | → `SPREAD/RANK.TXT` id | 413,027/413,027 (100%) |
 | `LeaderRecord::commandId` (LDR field 12) | → sibling `.UDT`/`.ORG` id, or `99999` | 411,908/413,027 resolve (99.73%) |
-| `OrgRecord::parentOrgId` (ORG field 3) | → sibling `.ORG` id, or `SPREAD/UNITTYPE.TXT` id | 234,923/234,923 (100%) — **re-identified Stage 3:** the field is `unitTypeId`, resolved only against UNITTYPE ids; the `.ORG`-id fits were id-space overlap (see org.md) |
+| `OrgRecord::unitTypeId` (ORG field 3; `parentOrgId` before Stage 15) | → sibling `.ORG` id, or `SPREAD/UNITTYPE.TXT` id | 234,923/234,923 (100%) — **re-identified Stage 3:** the field is `unitTypeId`, resolved only against UNITTYPE ids; the `.ORG`-id fits were id-space overlap (see org.md) |
 | `OrgRecord::weaponId` (ORG field 4) | → `SPREAD/WEAPON.TXT` id | 234,914/234,923 (99.996%; 9 exceptions all weapon 152 in `TUTOR1.ORG`, undefined in `WEAPON.TXT`) |
 | `OrgRecord::leaderId` (ORG field 5) | → sibling `.LDR` id, unconditional | 234,923/234,923 (100%) |
 | `OrgRecord::leaderPool` (ORG field 19) | → sibling `.LDR` id, or `99999` | 67,338/67,338 non-sentinel entries (100%) |
