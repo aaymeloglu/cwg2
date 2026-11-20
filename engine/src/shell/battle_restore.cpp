@@ -50,31 +50,49 @@ void resolveLeaderIds(std::vector<LeaderState>& leaders, const std::vector<Leade
     }
 }
 
-// Unit roster index -> the org buildBattleState resolved for it.
-std::vector<int> authoredOrgByRoster(const BattleState& authored, size_t rosterUnits) {
+// Unit roster index -> the value of `field` buildBattleState gave that unit.
+std::vector<int> authoredByRoster(const BattleState& authored, size_t rosterUnits, int BattleUnit::*field) {
     std::vector<int> out(rosterUnits, -1);
     for (const auto* units : {&authored.units, &authored.pendingReinforcements})
         for (const auto& u : *units)
-            if (u.rosterIndex >= 0 && size_t(u.rosterIndex) < out.size()) out[size_t(u.rosterIndex)] = u.orgIdx;
+            if (u.rosterIndex >= 0 && size_t(u.rosterIndex) < out.size()) out[size_t(u.rosterIndex)] = u.*field;
     return out;
 }
 
 // A version-1 save without [org N] sections predates the org table (docs/formats/sav.md).
 // Seeding overwrites the org table, every unit's orgIdx and every authored leader's
-// side, branchId, rankId, rankIdx and outOfAction with the scenario's values, which no
-// earlier writer changed. Health is re-based: the old port started every leader at 100,
-// so the damage taken (100 - saved) is applied to the .LDR f10 start, floored at 0.
+// side, branchId, rankId and rankIdx with the scenario's values, which no earlier writer
+// changed, and derives what the old port's replacements imply:
+// - outOfAction: the scenario's flag, or set when the saved health is 1..60 — the old
+//   port replaced every such leader, and 00462cf0 sets +0x90 on a replacement except at
+//   health 0 (462d71, 462e4f);
+// - a pool slot whose leader now leads a unit other than as its scenario leader is
+//   emptied, as 004637e0 empties the slot of a leader it takes (46382b).
+// Health is re-based: the old port started every leader at 100, so the damage taken
+// (100 - saved) is applied to the .LDR f10 start, floored at 0. A unit the old port
+// trapped (men 0, outcome not 5) still counts for orgHasUnit and referencedLeaders.
 void seedMissingLeaderChain(BattleState& state, const BattleState& authored, const std::vector<int>& orgOf) {
-    state.orgs = authored.orgs;
+    const std::vector<int> authoredLeaderOf = authoredByRoster(authored, orgOf.size(), &BattleUnit::leaderIdx);
+    std::vector<bool> movedOntoUnit(state.leaders.size());
     for (auto* units : {&state.units, &state.pendingReinforcements})
-        for (auto& u : *units) u.orgIdx = orgOf[size_t(u.rosterIndex)];
+        for (auto& u : *units) {
+            u.orgIdx = orgOf[size_t(u.rosterIndex)];
+            if (u.leaderIdx >= 0 && u.leaderIdx != authoredLeaderOf[size_t(u.rosterIndex)])
+                movedOntoUnit[size_t(u.leaderIdx)] = true;
+        }
+    state.orgs = authored.orgs;
+    for (OrgState& org : state.orgs)
+        for (int& slot : org.poolIdx)
+            if (slot >= 0 && size_t(slot) < movedOntoUnit.size() && movedOntoUnit[size_t(slot)]) slot = -1;
     for (size_t i = 0; i < authored.leaders.size(); ++i) {
-        state.leaders[i].side = authored.leaders[i].side;
-        state.leaders[i].branchId = authored.leaders[i].branchId;
-        state.leaders[i].rankId = authored.leaders[i].rankId;
-        state.leaders[i].rankIdx = authored.leaders[i].rankIdx;
-        state.leaders[i].outOfAction = authored.leaders[i].outOfAction;
-        state.leaders[i].health = std::max(0, authored.leaders[i].health - (100 - state.leaders[i].health));
+        LeaderState& l = state.leaders[i];
+        const bool replacedByOldPort = l.health >= 1 && l.health <= 60;
+        l.side = authored.leaders[i].side;
+        l.branchId = authored.leaders[i].branchId;
+        l.rankId = authored.leaders[i].rankId;
+        l.rankIdx = authored.leaders[i].rankIdx;
+        l.outOfAction = authored.leaders[i].outOfAction || replacedByOldPort;
+        l.health = std::max(0, authored.leaders[i].health - (100 - l.health));
     }
 }
 
@@ -122,7 +140,7 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
                 "save roster membership does not match the scenario");
     }
     const BattleState authored = buildBattleState(scenario);
-    const std::vector<int> orgOf = authoredOrgByRoster(authored, scenario.roster.units.size());
+    const std::vector<int> orgOf = authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::orgIdx);
     resolveLeaderIds(state.leaders, authored.leaders, save.version);
     if (save.version == kFirstSaveFormatVersion) {
         if (state.orgs.empty()) {

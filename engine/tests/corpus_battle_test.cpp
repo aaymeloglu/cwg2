@@ -942,3 +942,29 @@ TEST_CASE("save/load: round-trip fixpoint on a real mid-battle BULL1 state (K=3 
     const std::string text2 = writeSaveText(*parsed);
     CHECK(text1 == text2);  // [INV] the fixpoint tooth, real mid-battle data
 }
+
+TEST_CASE("corpus: a BULL1 save written by the pre-Stage-15 port (main @ 51635ef) loads seeded",
+          "[corpus][stage15][save]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    // Written by main's own save writer: plain BULL1 with leader 2 wounded to 40 on the old
+    // 100 scale (generator: re/export/stage15-evidence/audit-spec/save-compat/mksave.cpp).
+    const fs::path file =
+        fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "bull1-v1-main-51635ef.sav";
+    std::string err;
+    const std::optional<SaveGame> save = loadSaveFile(file, &err);
+    INFO(err);
+    REQUIRE(save);
+    CHECK(save->version == 1);
+    CHECK(save->state.orgs.empty());
+    const RestoredBattle restored =
+        restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const BattleState& st = restored.model.state;
+    CHECK(st.orgs.size() == 178);
+    CHECK(st.leaders[2].health == 39);  // 99 - (100 - 40)
+    CHECK(st.leaders[2].outOfAction);   // the old port replaced a leader at 40
+    CHECK(st.leaders[2].id == 1002);
+    CHECK(st.leaders[3].health == 99);  // saved 100: never hit
+    CHECK_FALSE(st.leaders[3].outOfAction);
+}

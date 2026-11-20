@@ -64,10 +64,15 @@ Stage 15 adds `[org N]` sections (`orgs=` in `[session]`), `orgidx=` per unit an
 `id=`/`branchid=`/`rankid=`/`rankidx=`/`outofaction=` per leader. A version-1 file
 without org sections predates Stage 15; the restore boundary seeds it from the
 scenario, which the port never changed before Stage 15. Seeding overwrites the org
-table, every unit's `orgidx` and every authored leader's `side`, `branchid`, `rankid`,
-`rankidx` and `outofaction`. Leader `health` is re-based: those files started every
-leader at 100, so the damage taken is applied to the `.LDR` f10 start,
-`max(0, f10 - (100 - saved))`. Seeding runs exactly when the file is version 1 and
+table, every unit's `orgidx` and every authored leader's `side`, `branchid`, `rankid`
+and `rankidx`, and derives what the old port's replacements imply: `outofaction` is the
+scenario's flag, or set when the saved health is 1..60 (the old port replaced every
+such leader, and the original sets `+0x90` on a replacement except at health 0); a pool
+slot whose leader now leads a unit other than as that unit's scenario leader is emptied
+(the original empties the slot of a leader it takes). Leader `health` is re-based:
+those files started every leader at 100, so the damage taken is applied to the `.LDR`
+f10 start, `max(0, f10 - (100 - saved))`. A unit the old port trapped (men 0, outcome
+not 5) still counts for "org has a unit" and "leader referenced". Seeding runs exactly when the file is version 1 and
 has no org table; a version-1 file with org sections (the interim Stage 15 format) is
 restored unseeded. A version-2 file without org sections is rejected when the
 scenario has `.ORG` rows. A file without an org table cannot hold minted leaders, so

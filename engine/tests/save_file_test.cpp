@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <fstream>
@@ -570,6 +571,50 @@ TEST_CASE("save versions 0 and 3 are rejected at parse", "[stage15][save]") {
         CHECK_FALSE(parseSaveText(bad, &err));
         CHECK(err.find("unsupported save version") != std::string::npos);
     }
+}
+
+namespace {
+// A pre-Stage-15 file seeded on restore: the fixture with the scenario's org table and
+// +0x90 flags (the old port changed neither), written without the Stage 15 keys.
+RestoredBattle restoreSeeded(SaveGame sg) {
+    const BattleState authored = buildBattleState(makeFixtureScenarioSet());
+    sg.state.orgs = authored.orgs;
+    for (size_t i = 0; i < authored.leaders.size(); ++i)
+        sg.state.leaders[i].outOfAction = authored.leaders[i].outOfAction;
+    std::string err;
+    const auto parsed = parseSaveText(withoutStage15LeaderKeys(writeSaveText(sg)), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    return restoreBattle(*parsed, makeFixtureScenarioSet());
+}
+}  // namespace
+
+TEST_CASE("seeding marks a leader the old port replaced out of action: saved health 1..60 "
+          "[RE 00462cf0 462d71/462e4f]",
+          "[stage15][save]") {
+    // The old port replaced every leader whose health fell to 60 or below (100 scale);
+    // the original sets +0x90 on such a replacement except at health 0.
+    SaveGame sg = makeFixtureSave();
+    const auto outOfActionAt = [&](int savedHealth) {
+        sg.state.leaders[0].health = savedHealth;
+        return restoreSeeded(sg).model.state.leaders[0].outOfAction;
+    };
+    CHECK(outOfActionAt(1));
+    CHECK(outOfActionAt(42));
+    CHECK(outOfActionAt(60));
+    CHECK_FALSE(outOfActionAt(0));
+    CHECK_FALSE(outOfActionAt(61));
+    CHECK_FALSE(outOfActionAt(100));
+}
+
+TEST_CASE("seeding empties the pool slot of a leader the old port moved onto a unit [RE 004637e0 46382b]",
+          "[stage15][save]") {
+    SaveGame sg = makeFixtureSave();
+    sg.state.leaders[0].health = 100;
+    sg.state.units[2].leaderIdx = 1;  // the reserve in org 0's pool slot 1 now leads a unit
+    const RestoredBattle restored = restoreSeeded(sg);
+    CHECK(restored.model.state.orgs[0].poolIdx == std::array<int, 4>{-1, -1, -1, -1});
+    CHECK(restored.model.state.orgs[1].poolIdx == buildBattleState(makeFixtureScenarioSet()).orgs[1].poolIdx);
 }
 
 TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restore", "[stage15][save]") {
