@@ -496,6 +496,9 @@ TEST_CASE("Trapped defender: removed with outcome code 5; a rout still collapses
         CHECK(b.state.units[size_t(u)].men == 0);
         CHECK(b.state.unitsAt(202).empty());
         CHECK(b.state.losses.eliminated[0] == 100);
+        // A wrapper's trapped unit is deleted only at the wrapper tail (0046c670), which
+        // resolveAttack models by clearing this list at its end.
+        CHECK(b.state.removalsPendingThisAttack == std::vector<int>{u});
     }
     SECTION("retreat: no collapse, still code 5 on removal") {
         SearchBoard b;
@@ -507,6 +510,7 @@ TEST_CASE("Trapped defender: removed with outcome code 5; a rout still collapses
         CHECK(r.destroyed);
         CHECK(b.state.units[size_t(u)].formation == 1);
         CHECK(b.state.units[size_t(u)].outcomeCode == 5);
+        CHECK(b.state.removalsPendingThisAttack.empty());  // the half-start stand-in has no wrapper tail
     }
 }
 

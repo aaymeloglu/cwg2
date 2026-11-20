@@ -1790,7 +1790,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             thisOutcomeKind = morale.kind;
             thisRetreatHex = morale.retreatHexId;
             thisTrappedDestroyed = morale.retreat.destroyed;
-            if (thisTrappedDestroyed) state.removalsPendingThisAttack.push_back(defenderIdx);
         } else {
             result.defenderDestroyed = true;
             thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;

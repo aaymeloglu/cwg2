@@ -203,11 +203,11 @@ void applyFoundBranch(BattleState& state, int unitIdx, const RetreatTables& t, c
     if (unitClass == 2 || unitClass == 4 || unitClass == 7 || unitClass == 8) unit.formation = 0;
 }
 
-// The search and its two outcomes. `foundBranchWeapons` is non-null on the 00498be0
-// path (resolveMoraleOutcome) and null for the half-start stand-in, whose original
-// counterpart is 00497760, not 00498be0 (WATCH S15-B5).
+// The search and its two outcomes. `wrapperWeapons` is non-null on the wrappers'
+// 00498be0 path (resolveMoraleOutcome) and null for the half-start stand-in, whose
+// original counterpart is 00497760, not 00498be0 (WATCH S15-B5).
 RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex, const RetreatTables& t,
-                                   const SpreadTable* foundBranchWeapons) {
+                                   const SpreadTable* wrapperWeapons) {
     RetreatResolution result;
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const std::optional<int> hex = topLevelSearch(state, unitIdx, unit.hexId, attackFromHex, attackFromHex, t);
@@ -216,7 +216,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // both. A rout's formation and outcome code were already written by the caller.
     if (hex && *hex != unit.hexId) {
         unit.attackedFromDir = {};  // 4946c0 and 498f94..498fa9
-        if (foundBranchWeapons) applyFoundBranch(state, unitIdx, t, *foundBranchWeapons);
+        if (wrapperWeapons) applyFoundBranch(state, unitIdx, t, *wrapperWeapons);
         state.moveUnit(unitIdx, *hex);  // 0044d710 -> 0045c1e0
         result.retreated = true;
         result.destinationHexId = *hex;
@@ -232,6 +232,9 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     unit.men = 0;
     unit.outcomeCode = kOutcomeRemoved;
     state.evictUnit(unitIdx);
+    // A wrapper deletes the unit only at its tail (0046c670, 48b7da/48b7e4 and the
+    // matching sites), after every leader roll; resolveAttack clears this at its end.
+    if (wrapperWeapons) state.removalsPendingThisAttack.push_back(unitIdx);
     result.destroyed = true;
     return result;
 }
