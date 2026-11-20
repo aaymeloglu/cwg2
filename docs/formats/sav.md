@@ -62,7 +62,9 @@ Stage 15 adds `[org N]` sections (`orgs=` in `[session]`), `orgidx=` per unit an
 file without org sections predates Stage 15; the restore boundary seeds it from the
 scenario, which the port never changed before Stage 15. Seeding overwrites the org
 table, every unit's `orgidx` and every authored leader's `side`, `branchid`, `rankid`,
-`rankidx` and `outofaction`; it keeps each leader's `health`, `assigned` and `u6`-`u8`.
+`rankidx` and `outofaction`. Leader `health` is re-based: those files started every
+leader at 100, so the damage taken is applied to the `.LDR` f10 start,
+`max(0, f10 - (100 - saved))`. Each leader's `assigned` and `u6`-`u8` are kept.
 The restore infers "old file" from an empty org table, so an old save of a scenario
 with no `.ORG` rows is not seeded (it has nothing to seed). An old file cannot hold
 minted leaders. Leaders past the scenario's `.LDR` rows are minted replacements.

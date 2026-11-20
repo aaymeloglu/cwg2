@@ -36,6 +36,7 @@ ScenarioSet makeFixtureScenarioSet() {
     reserve.id = 6000;
     reserve.rankId = 1009;
     reserve.outOfAction = true;
+    reserve.health = 80;  // a scenario-authored wound (.LDR f10)
 
     OrgRecord confedOrg;
     confedOrg.id = 100;
@@ -495,6 +496,8 @@ TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restor
     sg.state.leaders[0].outOfAction = authored.leaders[0].outOfAction;  // nor +0x90
     sg.state.leaders[1].outOfAction = authored.leaders[1].outOfAction;
     sg.state.leaders[1].side = 1 - authored.leaders[1].side;  // the old derived side, not .LDR f3
+    sg.state.leaders[0].health = 42;   // hit for 58 under the old port's 100 start
+    sg.state.leaders[1].health = 100;  // never hit under the old port's 100 start
     std::string err;
     const auto parsed = parseSaveText(withoutStage15LeaderKeys(writeSaveText(sg)), &err);
     INFO(err);
@@ -507,5 +510,7 @@ TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restor
     CHECK(restored.model.state.leaders[0].rankIdx == 0);
     CHECK(restored.model.state.leaders[1].outOfAction);
     CHECK(restored.model.state.leaders[1].side == authored.leaders[1].side);
-    CHECK(restored.model.state.leaders[0].health == 42);  // saved live values are kept
+    // Damage taken is kept against the .LDR f10 start: max(0, f10 - (100 - saved)).
+    CHECK(restored.model.state.leaders[0].health == 99 - 58);
+    CHECK(restored.model.state.leaders[1].health == 80);
 }

@@ -1,5 +1,6 @@
 #include "shell/battle_restore.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <vector>
 
@@ -41,7 +42,9 @@ std::vector<int> authoredOrgByRoster(const BattleState& authored, size_t rosterU
 // A version-1 save without [org N] sections predates the org table (docs/formats/sav.md).
 // Seeding overwrites the org table, every unit's orgIdx and every authored leader's
 // side, branchId, rankId, rankIdx and outOfAction with the scenario's values, which no
-// earlier writer changed; it keeps each leader's health, assigned flag and u6/u7/u8.
+// earlier writer changed. Health is re-based: the old port started every leader at 100,
+// so the damage taken (100 - saved) is applied to the .LDR f10 start, floored at 0. Each
+// leader's assigned flag and u6/u7/u8 are kept.
 // The trigger infers an old file from an empty org table, so an old save of a scenario
 // with no .ORG rows is not seeded (and needs nothing seeded).
 void seedMissingLeaderChain(BattleState& state, const BattleState& authored, const std::vector<int>& orgOf) {
@@ -54,6 +57,7 @@ void seedMissingLeaderChain(BattleState& state, const BattleState& authored, con
         state.leaders[i].rankId = authored.leaders[i].rankId;
         state.leaders[i].rankIdx = authored.leaders[i].rankIdx;
         state.leaders[i].outOfAction = authored.leaders[i].outOfAction;
+        state.leaders[i].health = std::max(0, authored.leaders[i].health - (100 - state.leaders[i].health));
     }
 }
 
