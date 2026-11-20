@@ -12,7 +12,7 @@ rout pass as new issues. T1's pins are in `re/notes/combat.md` "Stage 15 T1
 pins" (commits `258e104`, `476e5a5`); where they replace text below, the
 section "T1 amendments" at the end governs. **Implemented (T2-T9) and documented
 (T10) on `stage15`; both whole-stage audits returned APPROVED WITH FIXES and the fixes are in
-(code at `6bda820`, 1469 tests, 2026-11-20); the final runs are pending. "Close-out corrections" at the end records where the
+(code at `2e53df7`, 1473 tests; 1474 with a second save fixture, 2026-11-20); the final runs are pending. "Close-out corrections" at the end records where the
 text below was superseded.**
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 14 (PR #43), merged at `main @ 51635ef`; 1357/1357

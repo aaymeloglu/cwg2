@@ -3029,21 +3029,20 @@ gitignored), T10 in `t10/INDEX.md`, drafts in `closeout/`.
   needed them (T3 fix rounds +2, T5 +2 and +4, T6 +2 memo cases, T7 fix +2, T8 fix +2, T9b nine
   over the plan's +9, T9c +2, T9 fix round +8); the per-task counts are in the indexes.
 
-### Grinds, T0 → final (`baseline/` vs `t10/fix1/grinds`, code at `6bda820`; identical to `t10/c1/grinds` at `40b4932`)
+### Grinds, T0 → final (`baseline/` vs `t11/b16/grinds`, code at `2e53df7`; re-run at the docs head, 31/31 identical)
 
-| Grind | T0 sha256 | T10 sha256 | Delta | Task and cause |
+| Grind | T0 sha256 | Final sha256 | Delta | Task and cause |
 |---|---|---|---|---|
-| HARDEE1 unit 2021 seed 1 (stdout) | `9b7d95d7…` | same | none | still 3/8, stops on a defender retreat (destination 6857 since T6; the GRIND line prints no hex) |
+| HARDEE1 unit 2021 seed 1 (stdout) | `9b7d95d7…` | `b5667b2c…` | line 4 (i=3) | audit fix `3a9056e`: Hall's found retreat rolls stat8 16 → 13, stat9 52 → 51, attackNumber 1.11 → 1.09; Vaughn's stat8 60 → 59 (later rolls of the same attack read the shifted stream, S15-B16); still stops at 3/8 |
 | BULL1 unit 1000 seed 1 (stdout) | `8a65ef61…` | same | none | — |
 | 3VICKS2 ai1 (log, ppm) | `619a1586…`, `affa7ab5…` | same | none | — |
 | BULL1 ai0 (log, ppm) | `b4053aa8…`, `ad47b306…` | same | none | — |
 | MALVER2 ai1 end1 (log, ppm) | `3e5cff96…`, `fb7e20bf…` | same | none | — |
 | WASH2 ai1 end1 (log, ppm) | `15ebee68…`, `84a3cda3…` | same | none | — |
-| 2VICKS5 ai0 end1 (log) | `6f1152d1d09011250b64d42bdcb74c28533ddf72fad69d857d5db2ef5de064b8` | `d83cc81b8c31b5eb9420cafaf21ad478f6be9c7da4c7c77a5c5a691ef59892e6` | first differing line 24 | T8c: leader side from `.LDR` f3 changes the replacement for Burbridge's Bde (log line 24, `def:70` → `def:68`); T9b: the live chain promotes row 739 (refill ends in tier 5 with row 303) and row 636 (refill ends in tier 1 with row 756) (log line 26, `def:55` → `def:54`); no mint, no RNG shift |
-| 2VICKS5 ai0 end1 (ppm) | `3b0f85cda8b889d583e3ce2bdd405cef2eed22613d2037fda879fda9c10afd0c` | `de72500aa4bece81c7a5bf64381115a4ce1dbef2cc72f705516871c64fef24aa` | changed | T8c (same cause); T9b left the ppm unchanged |
+| 2VICKS5 ai0 end1 (log) | `6f1152d1d09011250b64d42bdcb74c28533ddf72fad69d857d5db2ef5de064b8` | `f71946bfbde6831d6bfb8af33af31c20d561e6e2ac5db4915ceeeb46568052a4` | from line 24 | T8c: leader side from f3 (line 24); T9b: the live chain (line 26); audit fix `3a9056e`: Burbridge's found-retreat rolls (line 26 stat9 54 → 53) and the shifted draws after them (lines 29, 30, 32, 33, 36) |
+| 2VICKS5 ai0 end1 (ppm) | `3b0f85cda8b889d583e3ce2bdd405cef2eed22613d2037fda879fda9c10afd0c` | `de72500aa4bece81c7a5bf64381115a4ce1dbef2cc72f705516871c64fef24aa` | changed | T8c only |
 
-All stdout of the five AI grinds is empty at both ends. The plan expected 2VICKS5 to change at T5
-(AI Charge, part A decision 8); it did not: no AI order was refused in any grind (T5 probe).
+All stdout of the five AI grinds is empty at both ends.
 
 ### Ledger
 
@@ -3061,8 +3060,12 @@ FIXES; evidence `re/export/stage15-evidence/audit-spec/`, `audit-quality/`, brie
 | Lane B (`t11/INDEX.md`) | `c72f40c`, `f445a66`, `af71010` | 1473 | the `00498be0` found branch (supply −2, stat9 refresh, `0044d710`); units trapped by the current attack stay on the leader chain until it ends; S15-B16/B17 |
 | The rest (`t10/INDEX.md`, `t10/fix1/`) | `3b2f9a0` seeding fidelity, `2ccc423` Q1/Q2 pins, `761e799` `canAttackHex`/`checkAttackMpCost` deleted, `e3e6ef4` S7-6 fold, `0c440f4` headless prefs / `unitTypeId` / `kNoneId`, `f767d35` transient-member guard, `6bda820` long lines and comment facts, then docs | 1469 | gates green; grinds 31/31 identical to `t9/c/grinds` |
 
-Not changed in Stage 15: the second-exchange gate the spec audit found inverted (Stage 11; own
-issue draft, high priority) and the found branch's stat rolls (S15-B16, issue draft).
+Final round (re-audit at `43be0ae`): `3a9056e` ports the found branch's stat rolls
+(`004671a0`/`00467340`), `4e4b26d` adds the end-to-end pending-removal case, `69847b6`/`9a92124` pin
+the difficulty and time-of-day threading; 1473 tests; the rolls change the HARDEE1 seeded stdout
+and the 2VICKS5 log (`t11/b16/attribution.md`). Not changed in Stage 15: the second-exchange gate
+the spec audit found inverted (Stage 11; issue draft, high priority) and the difficulty-2 +15 term
+of `00466b80` (S15-B16, issue draft).
 
 ### Where this part's Task 10 text was wrong or superseded
 

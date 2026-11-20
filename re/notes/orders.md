@@ -3097,9 +3097,11 @@ and the close-out section at the end of `combat.md`.
 - **Defender (`00498be0`).** `resolveMoraleOutcome` collapses a rout first (formation 0,
   `outcomeCode` 2 — the wrappers' stores at `48b50e`, `48ce9d`, `48e4a7`, `48f369`), then
   searches. Found (audit fix `c72f40c`, gated on the wrapper flag `[0x4ee828] == 1`, `498eb3`):
-  supply −2 floored at 0, the `00467860` stat9 refresh at the hex being left, `0044d710`'s
-  dug-in clear and formation 0 for classes 2/4/7/8, then the move; `004671a0`/`00467340`
-  (terrain stat rolls) are not ported (S15-B16), nor `00494750`/`00403650` (S15-B4). Trapped:
+  supply −2 floored at 0; the `004671a0` (stat8) then `00467340` (stat7) terrain rolls on the
+  left hex's Defend columns (`3a9056e`; difficulty and time-of-day boost threaded from
+  `resolveAttack` as `RetreatRollInputs`); the `00467860` stat9 refresh at the hex being left;
+  `0044d710`'s dug-in clear and formation 0 for classes 2/4/7/8; then the move. Not ported: the
+  difficulty-2 +15 term of the rolls (S15-B16) and `00494750`/`00403650` (S15-B4). Trapped:
   `outcomeCode` 5 (`498e1f`), the unit is removed, string 31 (adjacent attacker) or 33
   (ranged); it stays on the leader chain until the attack ends (`removalsPendingThisAttack`).
 - **Attacker (`00498990`, `0048e740` only).** `relocateBrokenAttacker`: formation 0 and code 2
@@ -3123,7 +3125,7 @@ and the close-out section at the end of `combat.md`.
   before the port's return fire; a trapped defender does not fire back), S15-B4 (`00403650`
   and `00494750` not ported, attacker and defender side), S15-B5 (half-start stand-in, which
   never ends own-hex trapped), S15-B14 (flat −1 after the port's morale checks), S15-B16
-  (found-branch stat rolls), S15-B17 (the on-map test on fallback roots is a port addition).
+  (the rolls' difficulty-2 +15 term and draw position), S15-B17 (the on-map test on fallback roots is a port addition).
 - **Unported (new-issue drafts):** `00497760` after every rout, the melee attacker sites, the
   exchange-2 sites, `0048dee0`'s unconditional `00498990(0)` at `48e54c`, the rout stores of
   stat7 ← 1 (`48f195`, `48f2be`), and movement onto hexes `00475620` rejects.

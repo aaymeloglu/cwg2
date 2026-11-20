@@ -7427,9 +7427,11 @@ per-task evidence under `re/export/stage15-evidence/t2` … `t9` (local, gitigno
 (`004dca30` flag 1 with `00475620`), `findRetreatHex` (`0048a490` mode 0 with `00434230`'s d, an
 exact per-call memo), the rout collapse before the search at the four wired defender sites, the
 trapped branch (outcome 5, `498e1f`), the found branch's effects (audit fix `c72f40c`: supply −2
-floored at 0, the `00467860` stat9 refresh at the hex being left, `0044d710`'s dug-in clear and
-formation 0 for classes 2/4/7/8, all before the move; the `004671a0`/`00467340` stat rolls are not
-ported, S15-B16), and `relocateBrokenAttacker` / `chooseAttackerRelocation` (`00498990`, the
+floored at 0; the `004671a0` stat8 then `00467340` stat7 rolls on the left hex's Defend columns,
+N = round((|v|, plus the `00466610` time-of-day boost when v ≠ 0) × 0.5) draws through the ported `00466b80`,
+floor 1, audit fix `3a9056e`; the `00467860` stat9 refresh, which now reads the rolled stats;
+`0044d710`'s dug-in clear and formation 0 for classes 2/4/7/8; all before the move. Only the
+difficulty-2 +15 term of `00466b80` is a bound, S15-B16), and `relocateBrokenAttacker` / `chooseAttackerRelocation` (`00498990`, the
 `0048e740` attacker only). A unit trapped during an attack stays on the leader chain until the
 attack ends (`BattleState::removalsPendingThisAttack`, `f445a66`), as the wrappers delete it only
 at their tail. Details: `orders.md` "Stage 15 close-out (T10)".
@@ -7495,7 +7497,8 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
   with no default (S15-C6; ids are unique as shipped).
 - The flank rung's approach and bounds (S15-A1), `canAttackHex` as a terrain-free subset
   (S15-A2), rung 8 before the `0x70` confirm (S15-A3).
-- Retreat bounds S15-B1..B5, S15-B14, S15-B16 (found-branch stat rolls) and S15-B17 (the on-map
+- Retreat bounds S15-B1..B5, S15-B14, S15-B16 (the difficulty-2 +15 term of the found-branch
+  rolls, and their draw position inside the defender loop) and S15-B17 (the on-map
   test on fallback roots is a port addition); see `orders.md` close-out.
 - The armed Charge flag is cleared by every attack order (S15-D27); the trapped notice is shown
   for the primary defender only (S15-D31).
@@ -7509,7 +7512,7 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
 **Unported (new-issue drafts at the close-out).** The Stage 11 second-exchange gate, which the
 whole-stage spec audit found inverted (`0048aba0` `48b68a..48b6de`: exchange 2 runs only in Charge
 mode with no capture; the port runs it for every melee except a stand-fast Charge); `00497760`
-(post-rout flee or surrender), the found branch's stat rolls (`004671a0`/`00467340`), the
+(post-rout flee or surrender), the Advanced-difficulty +15 term of `00466b80` (needs `0044acf0`), the
 melee attacker rout sites including the `48cd95` quirk, the exchange-2 morale pass, the
 mid-attack leader questions (`00462cf0` modals `0x78`/`0x67`), the defender's artillery
 withdrawal `LAB_0048f3ea` (#11), `0048dee0`'s unconditional `00498990(0)` (`48e54c`), the rout
