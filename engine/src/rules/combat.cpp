@@ -8,6 +8,8 @@
 #include "gamedata/roster.h"
 #include "rules/attack_steps.h"
 #include "rules/fire_estimate.h"
+#include "rules/defenses_this_turn.h"
+#include "rules/fire_terms.h"
 #include "rules/leader_replacement.h"  // rollLeaderCasualty
 #include "rules/los.h"  // losUnitToHex -- indirect resolution
 #include "rules/melee_resolution.h"
@@ -118,34 +120,6 @@ void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
     }
 }
 
-double fireEstimateBaseTerm(const BattleState& state, const BattleUnit& u, int difficulty) {
-    if (difficulty == 0) return (u.stat9 + 210.0) * 0.01;  // 4661ae..4661b8
-    const int u6 = int(leaderInfluenceValue(state, u, LeaderInfluenceSlot::kMoraleBlend));  // 4661cc..4661d9
-    return (u6 + u.stat10 + u.stat11 + u.stat9) * 0.01;                                     // 4661e7..4661fe
-}
-
-double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons) {
-    return weaponIntCol(u, weapons, "Power", 0) * 0.01;
-}
-
-// combat.h's own citation has the full FUN_00466350 pin. Unresolved distance
-// column (a fixture/corpus gap -- every real WEAPON.TXT row carries all 16
-// "0".."15" columns for its own Range<=15) falls back to the SAME raw Power
-// reading the distance>Range branch already uses, not the Range<=1 case's
-// *0.01 -- both real "no exact distance-band data" outcomes in FUN_00466350
-// return the flat Power column unscaled, so an unresolved column degrading
-// to that same reading is the pin-faithful choice, not an arbitrary pick.
-double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weapons, int distance) {
-    const int range = weaponIntCol(attacker, weapons, "Range", 0);
-    const int power = weaponIntCol(attacker, weapons, "Power", 0);
-    if (range <= 1) return power * 0.01;
-    if (distance <= range) {
-        const int col = findColumn(weapons, std::to_string(distance).c_str());
-        return cellIntAt(weapons, attacker.weaponIdx, col, power);
-    }
-    return power;
-}
-
 int applyMountedLongRangeScale(int strength, int weaponRange, int unitClass, int formation) {
     if (weaponRange > 1) strength = roundHalfAway(strength * (1.0 / 9.0));          // _DAT_004ea340
     if (unitClass == 5 && formation == 1) strength = roundHalfAway(strength * 0.8);  // _DAT_004ea348
@@ -242,7 +216,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // slot when `attackerIdx`/`attacker` here is actually the defender-
     // turned-shooter -- see the block's own citation for why that matters.
 
-    // term1 -- FUN_00466190 (fireEstimateBaseTerm, combat.h has both arms): stat9 + 210 at
+    // term1 -- FUN_00466190 (fireEstimateBaseTerm, fire_terms.h has both arms): stat9 + 210 at
     // difficulty 0 (4661ae), the leader/stat sum otherwise (Stage 16 T2c, owner ruling 8a).
     const double term1 = fireEstimateBaseTerm(state, attacker, context.difficulty);
 
@@ -322,11 +296,8 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // separate firepower elevation factor remains unported and uses 1.0.
     const double term4 = 1.0;
 
-    // term5 -- FUN_00466590's "defenses this turn" fatigue discount. No
-    // per-attack defense-count tracking exists in BattleState yet (a
-    // fidelity-pass gap) -- defaults to the no-discount reading (0 defenses
-    // this turn).
-    const double term5 = 1.0;
+    // term5 -- FUN_00466590, the shooter's defenses-this-turn discount (fire_terms.h).
+    const double term5 = defensesThisTurnTerm(attacker);
 
     // organizationStrength's third arg is CURRENT men (roster +0xbc), NOT
     // origMen (starting TOE, +0xb8) -- combat.md's Task 15 item 10 (2026-07-11
@@ -836,13 +807,20 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 
 double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot) {
     // 0044aed0: u6 feeds +0x68, u7 +0x6c, u8 +0x70 (combat.h's citation has the slot
-    // mapping). A unit without a resolved leader reads 0 before the clamp.
-    // Not ported (port bound): the u6/u7/u8 health rescale of 0044b8b0/0044b8f0,
-    // the attached-org (.UDT f22) commander override and the neighbouring-echelon
-    // blend; this reads the unit's own leader only.
+    // mapping). The record is the unit's own leader (44af08..44af17) unless the unit has
+    // an attached org (roster +0xc0 != 99999, 44af19), whose commander's whole record
+    // replaces it (44af25..44af54: org[+0xc4].+0x68). Re-resolved on every call, as the
+    // original re-reads org +0x68: 00463600 changes commanders in play. No guard on the
+    // commander in the original; a commanderless attached org (-1 here) reads as no
+    // leader rather than the own leader. A unit without a resolved leader reads 0 before
+    // the clamp.
+    // Not ported (port bounds): the u6/u7/u8 health rescale of 0044b8b0 (44af63) and the
+    // difficulty != 0 neighbouring-echelon blends (44af7e..44b0a3, 44b0c7..44b191).
+    const bool attached = unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size();
+    const int leaderIdx = attached ? state.orgs[size_t(unit.attachedOrgIdx)].commanderIdx : unit.leaderIdx;
     int raw = 0;
-    if (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size()) {
-        const LeaderState& leader = state.leaders[size_t(unit.leaderIdx)];
+    if (leaderIdx >= 0 && size_t(leaderIdx) < state.leaders.size()) {
+        const LeaderState& leader = state.leaders[size_t(leaderIdx)];
         raw = slot == LeaderInfluenceSlot::kMoraleBlend    ? leader.u6
               : slot == LeaderInfluenceSlot::kSeverityBias ? leader.u7
                                                             : leader.u8;
@@ -971,8 +949,8 @@ double attackNumberCore(const BattleState& state, int unitIdx, int targetHexId, 
     // drops (refreshUnitMorale's own attrition term), letting attackNumber
     // drift downward and eventually cross retreatConstant/routConstant.
     const double friendlyCount = unit.stat9 + rallyRollBonus;
-    // leaderTable stat (Stage 8 W2-D: real u8 data, own-leader only --
-    // combat.h's own leaderInfluenceValue citation has the full trail):
+    // leaderTable stat (Stage 8 W2-D: real u8 data, the own or attached-org
+    // commander's record -- combat.h's own leaderInfluenceValue citation):
     // unclamped, matching the real formula's own direct arithmetic use.
     const double leaderStat = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint);
     // Terrain term (Wave 3 fix, issue #23 terrain half; Wave 3 FIX ROUND,
@@ -1136,7 +1114,7 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     //       REPRIEVE, not from routing.
     //
     // `leaderInfluenceValue` (Stage 8 W2-D, combat.h's own citation has the
-    // full trail) now reads the unit's OWN leader's real `u8` column for
+    // full trail) now reads the chosen leader's real `u8` column for
     // `combat_DrlBuildLeaderInfluenceBlock`'s own `+0x70` slot -- a THIRD
     // parallel output of that function's 40-dword blend, distinct from the
     // block's own `+0x68` (refreshUnitMorale's leaderBlend) and the block's
@@ -1144,10 +1122,9 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     // combat.md's "Leader-blend term" section, still unported) -- NEITHER
     // of which is the ROSTER's unrelated `leaderIdx` field (a different
     // structure entirely; a prior draft of this comment wrongly conflated
-    // the two). The attached-org override and adjacency blend those real
-    // slots also incorporate in the original stay an APPROXIMATION
-    // (unported, combat.h's own citation has the full disclosure) -- this
-    // reads the unit's OWN leader's value only.
+    // the two). The attached-org commander override is ported (Stage 16
+    // T2d); the health rescale and the difficulty != 0 adjacency blends
+    // stay port bounds (combat.h's own citation has the full disclosure).
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const double leaderRaw = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint);
     const int breakPoint = roundHalfAway((200.0 - leaderRaw) * 0.2 - 10.0);
@@ -1999,6 +1976,12 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         awardVp(state, primaryDefender.side, morale.defenderVp);
     }
 
+    // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution.
+    // PORT BOUND: 0048c510's exchange-2 tail (48dd0a) skips a defender whose out flag is set
+    // (exchange 1's 00464330 != 0); the port has no out flags, so every defender is passed and such
+    // a defender is over-counted. The task that ports the flags filters `defenders` for that tail
+    // only (the 48d0fe exchange-1 tail does not skip).
+    recordDefensesThisTurn(state, attackerIdx, defenders, unitTypes, weapons);
     state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
     if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;
     result.ok = true;

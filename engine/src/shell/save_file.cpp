@@ -23,10 +23,10 @@ std::string trim(const std::string& s) {
 
 std::string boolStr(bool b) { return b ? "1" : "0"; }
 
-// Version 1 loads too: its removed keys are ignored as unknown keys, and restoreBattle
-// completes what it lacks.
+// Versions 1 and 2 load too: version 1's removed keys are ignored as unknown keys, and
+// restoreBattle completes what either lacks.
 bool supportedSaveVersion(int version) {
-    return version == kFirstSaveFormatVersion || version == kSaveFormatVersion;
+    return version >= kFirstSaveFormatVersion && version <= kSaveFormatVersion;
 }
 
 int readInt(const IniDoc& sec, const std::string& key, int fallback) {
@@ -157,8 +157,10 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         << "leaderidx=" << u.leaderIdx << "\n"
         << "unittypeidx=" << u.unitTypeIdx << "\n"
         << "orgidx=" << u.orgIdx << "\n"
+        << "attachedorgidx=" << u.attachedOrgIdx << "\n"
         << "arrivalturn=" << u.arrivalTurn << "\n"
         << "attackedfromdir=" << maskToStr(u.attackedFromDir) << "\n"
+        << "defensesthisturn=" << u.defensesThisTurn << "\n"
         << "outcomecode=" << u.outcomeCode << "\n"
         << "historystat=" << u.historyStat << "\n";
 }
@@ -186,8 +188,10 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.leaderIdx = readInt(sec, "leaderidx", u.leaderIdx);
     u.unitTypeIdx = readInt(sec, "unittypeidx", u.unitTypeIdx);
     u.orgIdx = readInt(sec, "orgidx", u.orgIdx);
+    u.attachedOrgIdx = readInt(sec, "attachedorgidx", u.attachedOrgIdx);
     u.arrivalTurn = readInt(sec, "arrivalturn", u.arrivalTurn);
     u.attackedFromDir = maskFromStr(sec.optValue("attackedfromdir", ""));
+    u.defensesThisTurn = readInt(sec, "defensesthisturn", u.defensesThisTurn);
     u.outcomeCode = readInt(sec, "outcomecode", u.outcomeCode);
     u.historyStat = readInt(sec, "historystat", u.historyStat);
     return u;
@@ -346,6 +350,10 @@ void validateSaveState(const SaveGame& save) {
             require((unit.hexId >= 0 && unit.hexId < 10000) || unit.hexId == 99999, "invalid unit hex");
             require(unit.orgIdx == -1 || (unit.orgIdx >= 0 && size_t(unit.orgIdx) < state.orgs.size()),
                     "unit references an absent org");
+            require(unit.attachedOrgIdx == -1 ||
+                        (unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size()),
+                    "unit is attached to an absent org");
+            require(unit.defensesThisTurn >= 0, "negative defenses this turn");
         }
     }
     for (const auto& leader : state.leaders) require(side(leader.side), "invalid leader side");

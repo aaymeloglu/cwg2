@@ -120,68 +120,6 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
 void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass role, double casualtySeverityRatio,
                             const StatRollInputs& rolls);
 
-// FUN_00466190, firepower term1 (Stage 16 T2c, owner ruling 8a; oracle-fit F3), switched on
-// the difficulty byte DAT_005f3df8 (466193 `cmp byte [0x5f3df8],0`):
-//   0 (Beginner): (stat9 + 210.0) * 0.01 -- 4661ae fild +0x7c, 4661b2 + 210.0 (4ea368),
-//     4661b8 * 0.01 (4ea200). Not stat8, as the port read before Stage 16.
-//   any other:    (u6 + stat10 + stat11 + stat9) * 0.01, an integer sum with no bias --
-//     4661cc 0044aed0(unit), 4661d9 its +0x68 slot (u6, LeaderInfluenceSlot::kMoraleBlend,
-//     clamped [1, 99]), + roster +0x84, +0x88, +0x7c, 4661fe * 0.01.
-// The one base term: firePowerCore's term1 and every fire estimate (00465b50, 00465df0,
-// 00465a20 call the same address) read it here, with their entry point's difficulty.
-// u6 comes from leaderInfluenceValue, own leader only: see its PORT BOUND block below
-// (LeaderInfluenceSlot). 0044aed0's attached-org commander override (44af19..44af54, the
-// whole leader record) lands in T2d with a saved field; the health rescale and the
-// difficulty != 0 neighbour blends stay port bounds (re/notes/combat.md, Stage 16 T2c).
-double fireEstimateBaseTerm(const BattleState& state, const BattleUnit& u, int difficulty);
-
-// FUN_00466350's weapon-power term, param_3==0 branch, flat sub-case ONLY
-// (Range<=1): the weapon's own "Power" column * 0.01. fire_estimate.cpp's
-// own two wrappers (fireEstimateForOwnUnit/ForEnemyUnit) have no live
-// target/distance concept at all (fire_estimate.h's own citation --
-// `fireEstimateForOwnUnit` doesn't even take a target parameter), so THEIR
-// call keeps this flat reading regardless of the queried unit's own weapon
-// Range -- a documented, bounded simplification specific to that no-target
-// call site, not a claim that FUN_00466350 itself is flat for Range>1
-// (Wave 6 Task B closed that claim for firePowerCore's own term3, see
-// `rangedWeaponPowerTerm` below and combat.md's own backlog item 1
-// resolution note).
-double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons);
-
-// FUN_00466350's weapon-power term, param_3==0 branch, FULL port (Wave 6
-// Task B [RE FUN_00466350 raw disasm 0x466350-0x466490, decomp/
-// 00466350_FUN_00466350.c] -- firePowerCore's own term3, forward round
-// only; the return-fire round's `param_3==1` branch is the separate,
-// unconditionally-flat "HandtoHand" reading firePowerCore already has
-// inline, see its own citation there):
-//   Range<=1 (melee AND "medium"/short) -> Power column * 0.01 (SAME
-//     reading as the flat `weaponPowerTerm` above -- both branches of the
-//     real function converge here at Range<=1, so no distance is needed).
-//   Range>1 (true long-range/artillery), `distance` <= Range -> the
-//     WEAPON.TXT "0".."15" per-distance column (named `std::to_string
-//     (distance)`, RAW column value, distance is NOT distance-1 -- own
-//     objdump read of FUN_00466350:26-27, the row-relative `+0x9c +
-//     distance*4` offset the decompiler renders as a flattened weaponIdx*
-//     0x37+distance multiply-add; corpus-verified against WEAPON.TXT's own
-//     real "0".."15" headers and three real weapon rows' worth of values,
-//     e.g. Napoleon SB id 303 Range 8 col "3"==12). UNSCALED -- no `*0.01`
-//     anywhere in this branch, unlike the Range<=1 case above.
-//   Range>1, `distance` > Range -> the Power column RAW/UNSCALED (the
-//     SAME no-`*0.01` reading, just the flat column instead of an indexed
-//     one) -- own disasm-verified reachable code in FUN_00466350 itself,
-//     but LIKELY UNREACHABLE via any live call this port makes: every real
-//     attack already passed the ladders' `withinWeaponReach`
-//     `distance <= Range` legality gate before firePowerCore ever runs, so
-//     no live `distance` this function receives should ever exceed the
-//     firing unit's own Range. Implemented faithfully (not asserted away)
-//     because FUN_00466350 itself has no such precondition -- a future
-//     caller without that gate would still get the right number.
-//   `distance` is unused entirely at Range<=1 (the flat branch reads it
-//   never touches the caller-supplied value) -- callers may pass any
-//   placeholder (0, an unresolved hexDistance, etc.) for a melee/short
-//   attacker without consequence.
-double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weapons, int distance);
-
 // The mounted/long-range strength scale-ups, shared (Stage 6 Task 11
 // quality-review fold-in -- combat.cpp's firePowerCore and
 // fire_estimate.cpp's fireEstimateCore had the SAME two lines byte-
@@ -596,7 +534,7 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // the first was needed to port this.
 //
 // PORTED (real data, not an approximation): this port's `leaderInfluenceValue`
-// reads the unit's OWN leader's real `u6`/`u7`/`u8` (`LeaderState`, copied
+// reads the chosen leader's real `u6`/`u7`/`u8` (`LeaderState`, copied
 // from `LeaderRecord` at `buildBattleState` time) for the `+0x68`/`+0x6c`/
 // `+0x70` slots respectively -- `LeaderInfluenceSlot` selects which. `+0x6c`/
 // `u7` has TWO live port-side consumers as of Stage 9 Task 10:
@@ -613,13 +551,16 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // units carry the 99999 "no leader" sentinel) reads 1 in every slot, and no
 // consumer clamps again.
 //
-// PORT BOUND (not ported): `0044aed0` overwrites the whole block with the
-// attached org's commander when the unit's `.UDT` f22 (roster `unk_0xc0`) names
-// an org whose commander is not 99999, and blends one or two neighbouring-
-// echelon leaders (gated on roster `unk_0xd4+8`/`+0xc` neighbour counts);
-// `0044b8b0`/`0044b8f0` rescale u6/u7/u8 by health, `stat * (100 + trunc((health
-// - 99) / 2)) / 100` (identity at health 98..100). This port reads the unit's
-// own leader's unscaled value.
+// ATTACHED-ORG OVERRIDE (PORTED, Stage 16 T2d): when the unit's `.UDT` f22
+// (roster `+0xc0`) names an org (`BattleUnit::attachedOrgIdx`, roster `+0xc4`),
+// `0044aed0` copies that org's commander's whole record over the own leader's
+// (`44af19..44af54`), so all three slots come from the commander, re-resolved on
+// every call. A commanderless attached org reads as no leader (1 in every slot).
+// PORT BOUNDS (not ported): `0044b8b0` rescales u6/u7/u8 by the copied record's
+// health, `stat * (100 + trunc((health - 99) / 2)) / 100` (identity at health
+// 98..100); at difficulty != 0 `0044aed0` blends one or two neighbouring-echelon
+// leaders (gated on roster `unk_0xd4+8`/`+0xc` neighbour counts). The writers of
+// `+0xc0`/`+0xc4` in play (`0044d610`, `0046bc16`, `004165ba`) are not ported.
 enum class LeaderInfluenceSlot {
     kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
     kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For); applyRestDigInCap

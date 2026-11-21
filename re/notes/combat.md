@@ -7605,7 +7605,8 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
 - `canAttackHex` and `checkAttackMpCost` were deleted in the audit round (`761e799`; S15-A2).
 - Not ported (port bound at `leaderInfluenceValue`): the u6/u7/u8 health rescale
   (`0044b8b0`/`0044b8f0`), the attached-org commander override (`.UDT` f22) and the
-  neighbouring-echelon blend in `0044aed0`.
+  neighbouring-echelon blend in `0044aed0`. **SUPERSEDED (Stage 16 T2d):** the attached-org
+  override is ported (see "Stage 16 T2d" below); the rescale and the blends stay port bounds.
 
 **Unported (new-issue drafts at the close-out).** The Stage 11 second-exchange gate, which the
 whole-stage spec audit found inverted (`0048aba0` `48b68a..48b6de`: exchange 2 runs only in Charge
@@ -8722,7 +8723,7 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
     difficulty-2 p and the rest/dig-in cap u7; calcAttackNumber and routCheck u8) is affected.
   - **Runtime writers of roster `+0xc0/+0xc4` (PINNED, `t2c/pins/c0c4-writers-all.txt`,
     `c0c4-contexts.txt`; a full .text scan for stores with displacement 0xc0/0xc4):** load —
-    `00406c9c`/`00406cad` (the .UDT loader) and `00408c15` (`loader_ResolveRosterRefs`); **runtime —
+    `00406309` (the .UDT loader `00405ff0`, f22 case: `[ebx+0x30]`, ebx = record + 0x90; **CORRECTED (T2d):** `00406c9c`/`00406cad`, cited here before, lie in `00406960` loader_ReadWeaponTable and store weapon-record fields) and `00408c15` (`loader_ResolveRosterRefs`); **runtime —
     `0044d610` `input_ApplyLeaderAssignCommand`** (the `'C'` order, run from the command queue at
     `44be46`): `44d63b`/`44d651` set the source unit's `+0xc0`/`+0xc4` to 99999, `44d67e`/`44d68b`
     set the target unit's to the org's id and index, then it re-runs `loader_ResolveRosterRefs`;
@@ -9136,3 +9137,44 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
   indirect scatter onto a friendly-occupied hex skips the notice like the original).
 - The notice (`NoticeBox` with a title) is shown to a human attacker only; the AI's turn
   auto-answers `00483e50` audience 3 with no draw (task-time pin), so the AI path never pends.
+
+
+## Stage 16 T2d — the attached-org override, `+0xcc` defenses this turn, `00466590` term5 (2026-11-21)
+
+- **`0044aed0` attached-org override (PORTED, T2d).** `BattleUnit::attachedOrgIdx` mirrors roster
+  `+0xc4` (built from .UDT f22 = `+0xc0` through `orgIndexById`, -1 for 99999). `leaderInfluenceValue`
+  reads `orgs[attachedOrgIdx].commanderIdx`'s whole record instead of the own leader when attached
+  (`44af19 cmp [unit+0xc0],99999`; `44af25..44af54` copy leader `org[+0xc4].+0x68`), re-resolved per call.
+  No guard on the commander in the bytes (`44af25..44af44` index the leader table with whatever org
+  `+0x68` holds); the port reads a commanderless attached org as no leader (1 in every slot). Not
+  reachable from data: 3,151 attached units over the 213 scenarios, 0 with a commanderless org at
+  build time, and `applyReplacement` (00463600) only writes rows of real leaders. Exact check
+  (`attached_org_test.cpp`, `[corpus]`): every one of the 46 HARDEE1 dump units present in the port
+  reproduces its dumped stat9 in a3 and a4 with the override and WITHOUT `0044b8b0`'s health rescale
+  (identity at the scenario's health), and the dump's `+0xc4` equals the port's `attachedOrgIdx` for
+  every unit. Port bounds kept: `0044b8b0`'s rescale (`44af63`); the difficulty != 0 blends; the
+  writers `0044d610`/`0046bc16`/`004165ba` (no feature yet).
+- **`+0xcc`, `00461fd0`, `00466590`: see "Stage 16 task-time pins", subsection "`+0xcc` writers,
+  reset, `00461fd0`, `00466590` arms" above (the pins of record).** Lane A's independent read agrees
+  and adds only:
+  - `0048c510` has two tails: the `48dd0a` loop (inc `48dd42`) **skips a defender whose out flag
+    `[0x519e80+4i]` is set** (`48dd0a cmp [ebp+0x50],ebx; jne`); the `48d0fe` loop (inc `48d12d`) visits
+    every slot, as both `0048aba0` tails do. Each of the six tails ends in its own `ret` (`48b912`,
+    `48c50b`, `48d2b3`, `48dec9`, `48e73d`, `48f753`), so a defender gains at most 1 per attack.
+  - `00406ccf` lies in `00406960` (loader_ReadWeaponTable) and `004076ae` in the branch-table loader:
+    neither stores roster `+0xcc`. The roster's load-time writer is the .UDT loader's **f24** case
+    (`40632b`, `[ebx+0x3c]`, ebx = record + 0x90), which a displacement-0xcc scan cannot see; f24 is 0
+    in all 15,943 corpus units, so every unit starts at 0.
+  - `46611f` is in `00465df0` (the enemy fire estimate) and passes the queried unit (`esi`).
+  - Dump check: 2021's `+0xcc` reads 0, 1, 1, 2, 3 over a1..a5 (reset at the a2/a3 boundary, then
+    +1 per melee).
+- **Port (T2d).** `BattleUnit::defensesThisTurn`; `defenseCountsThisTurn` / `recordDefensesThisTurn`
+  (`rules/defenses_this_turn.*`), called once in resolveAttack's common tail with its defender set
+  (the `48dd0a` flag skip applies once the melee path carries the out flags); `defensesThisTurnTerm`
+  (`rules/fire_terms.*`) in firePowerCore term5 and the enemy fire estimate; the zeroing in
+  `resetUnitsForNewTurn` ahead of its side filter. Port bound: the −0.125 arm (no rules-side
+  "computer's unit" predicate; every difficulty uses −0.25).
+- **Attacked-from bytes cleared at each half start (PORTED, T2d, plan decision 18).** `004c0970`
+  `4c09c7..4c09da` zero `+0xa4..+0xa9` for every unit (same loop, no side test); the oracle shows it
+  (2021's byte 3 cleared across the a2/a3 boundary). `resetUnitsForNewTurn` clears `attackedFromDir`
+  beside `defensesThisTurn`, ahead of its side filter.

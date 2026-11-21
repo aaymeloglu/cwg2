@@ -141,6 +141,18 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     }
     const BattleState authored = buildBattleState(scenario);
     const std::vector<int> orgOf = authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::orgIdx);
+    // Version 3 added attachedorgidx= and defensesthisturn=. An older file takes the
+    // scenario's attached org (.UDT f22; no writer of +0xc0/+0xc4 is ported, so play never
+    // changed it) and no defenses this turn: a mid-half old save loses its counts (port bound).
+    if (save.version < 3) {
+        const std::vector<int> attachedOf =
+            authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::attachedOrgIdx);
+        for (auto* units : {&state.units, &state.pendingReinforcements})
+            for (auto& u : *units) {
+                u.attachedOrgIdx = attachedOf[size_t(u.rosterIndex)];
+                u.defensesThisTurn = 0;
+            }
+    }
     resolveLeaderIds(state.leaders, authored.leaders, save.version);
     if (save.version == kFirstSaveFormatVersion) {
         if (state.orgs.empty()) {

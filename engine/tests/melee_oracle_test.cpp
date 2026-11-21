@@ -72,8 +72,8 @@ std::vector<OracleDecrementRow> callsOf(int attack, bool exchangeOneOnly) {
 // (kOracleBoard), the two participants from their start rows, and the seam injecting the raw DF and AF by
 // role and no leader hit. Not from the dumps (test setup): the
 // attacker's move points, fired flag and the current side are the loaded scenario's / the attacker's,
-// as the grind sets them; the scenario's reinforcements are placed (all had arrived); defensesThisTurn has
-// no port field before T2d; leaderIdx is not applied (the dump's leader reference is not the port's index).
+// as the grind sets them; the scenario's reinforcements are placed (all had arrived); leaderIdx is not
+// applied (the dump's leader reference is not the port's index).
 struct OracleReplay {
     GameDataPaths paths;
     BattleModel model;
@@ -111,6 +111,7 @@ void applyRow(BattleUnit& u, const OracleUnitRow& row) {
     u.dugIn = row.dugIn;
     u.outcomeCode = row.outcomeCode;
     u.attackedFromDir = row.attackedFrom;
+    u.defensesThisTurn = row.defensesThisTurn;  // 00466590 term5 input (T2d)
     u.historyStat = row.historyStat;
 }
 
@@ -339,6 +340,7 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
         CHECK(u.supply == after.supply);
         CHECK(u.hexId == after.hexId);  // a5: the attacker 6859 -> 6959 (capture), the defender -> 6958
         CHECK(u.outcomeCode == after.outcomeCode);
+        CHECK(u.defensesThisTurn == after.defensesThisTurn);  // the tail's 00461fd0 increment (T2d)
     }
     CHECK(r.result.attackerFinalHexId == dumpRow(combo.dump, combo.attacker[0]).hexId);
     CHECK(r.result.captured == (attack == 5));

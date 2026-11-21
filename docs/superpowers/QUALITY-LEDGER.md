@@ -392,7 +392,7 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 ## Stage 16 deferred refactors (open; fold in at the next touch of the file)
 
 - Fire terms (term1, term3, term5 helpers) live together in `rules/fire_estimate.{h,cpp}` or a new
-  `rules/fire_terms.{h,cpp}`, not in `combat.cpp`. Next touch: T2d.
+  `rules/fire_terms.{h,cpp}`, not in `combat.cpp`. Next touch: T2d. **PAID** (`33fde2f` pure move to `rules/fire_terms.{h,cpp}`; term5 added there in `2acc89d`).
 - `difficulty` becomes a required parameter of `firePowerDeterministic` / `attackFirePowerTotal`
   and leaves `FirePowerContext`. Next touch: after Lane A merges into Lane B (coordinator, 2026-11-21:
   batched with the `FirePowerContext` formula/scale-down split and the `resolveAttack` sweep below).
@@ -411,3 +411,6 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 - Mutation survivor (pre-existing, ranged): `resolveFireExchange`'s 0048e740 attacker `moraleCheck`
   passed difficulty 0 instead of the attack's survives the suite. Add a test at the next touch of the
   ranged body (#53).
+- The oracle dump-roster read (stride 0xf8 fields from `re/dumps/dyntrace-oracle-w3/*.roster.bin`) is
+  hand-rolled twice, in `attached_org_test.cpp` and `defenses_this_turn_test.cpp`: one shared reader beside
+  `melee_oracle_fixture.h`. Next touch of either test (T2d review).
