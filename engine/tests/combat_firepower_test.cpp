@@ -741,3 +741,26 @@ TEST_CASE("Stage 16 T2c: the difficulty != 0 arm of 00466190 sums u6 + stat10 + 
     }
     CHECK(fireEstimateBaseTerm(f.st, u, 0) == Catch::Approx(2.7));  // the leader never enters difficulty 0
 }
+
+TEST_CASE("Stage 16 T2c: the morale checks' fire ratios read 00466190 at the caller's difficulty",
+          "[stage16][fire-terms]") {
+    FireTermFixture f;
+    // Unit 0 (stat9 20: attack number ((20*4 + 1)*0.2 - 3)*0.02 = .264, under both thresholds) faces unit 1
+    // (600 men, strength ratio .6 <= .75). Term1: difficulty 0 gives 2.3 vs 3.09, so 1's shot over 0's is
+    // ~.6*1.34 > .5 (not supported: rout); difficulty 1 gives (1+99+99+20)*0.01 = 2.19 vs (1+1+1+99)*0.01 =
+    // 1.02, ~.6*.47 < .5 (supported: stand fast).
+    BattleUnit& u0 = f.st.units[0];
+    BattleUnit& u1 = f.st.units[1];
+    u0.stat9 = 20;
+    u1.men = u1.origMen = 600;
+    u1.stat10 = u1.stat11 = 1;
+    const auto& fx = f.fx;
+    for (const auto& [difficulty, expected] :
+         {std::pair{0, MoraleOutcome::kRout}, std::pair{1, MoraleOutcome::kStandFast}}) {
+        CAPTURE(difficulty);
+        CHECK(retreatCheck(f.st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                           difficulty) == expected);
+        CHECK(predictBreakOutcome(f.st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                                  difficulty) == expected);
+    }
+}
