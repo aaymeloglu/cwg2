@@ -61,6 +61,7 @@ using cwg2::CombatLog;
 using cwg2::FontAtlas;
 using cwg2::GameDataPaths;
 using cwg2::GamePhase;
+using cwg2::GrindRequest;
 using cwg2::GrindRunResult;
 using cwg2::IndexedFramebuffer;
 using cwg2::MusicPlayer;
@@ -307,6 +308,10 @@ uint32_t resolveGrindSeedArg(int argc, char** argv) {
             return static_cast<uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
     return 1;
 }
+
+// --grind-charge (Stage 16 T2): every grind attack is a Charge (AttackOptions::charge,
+// chargeRolls 0, so the unit-zero price is 0); the supply bypass covers the melee ladder's
+// rung 8. Read with hasFlag (GrindRequest::charge).
 
 // --end-turn N: dev-only override for --screenshot mode (Stage 6 Task 7's
 // own self-verification need, same class of flag as --scroll) -- drives
@@ -828,10 +833,11 @@ int main(int argc, char** argv) {
             const cwg2::TerrFxTable terrFx = cwg2::loadTerrFx(gdPaths.spreadDir() / "TERRFX.TXT");
             const cwg2::TransFxTable transFx = cwg2::loadTransFx(gdPaths.spreadDir() / "TRANSFX.TXT");
             const cwg2::TileInfoTable tileInfo = cwg2::loadTileInfo(gdPaths.spreadDir() / "TILEINFO.TXT");
-            const GrindRunResult gr = runAttackGrind(
-                std::move(*pendingBattle), unitTypes, weapons, terrFx, transFx, tileInfo, *grindUnitId,
-                resolveGrindAttackerArg(argc, argv), resolveGrindAttacksArg(argc, argv),
-                resolveGrindSeedArg(argc, argv));
+            const GrindRequest request{*grindUnitId, resolveGrindAttackerArg(argc, argv),
+                                       resolveGrindAttacksArg(argc, argv), resolveGrindSeedArg(argc, argv),
+                                       hasFlag(argc, argv, "--grind-charge")};
+            const GrindRunResult gr = runAttackGrind(std::move(*pendingBattle), unitTypes, weapons, terrFx,
+                                                     transFx, tileInfo, request);
             if (!gr.ok) {
                 std::fprintf(stderr, "%s\n", gr.error.c_str());
                 return 2;

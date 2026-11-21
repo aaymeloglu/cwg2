@@ -148,7 +148,7 @@ TEST_CASE("[INV] --grind-unit runs N attacks against a synthetic fixture, printi
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
-                       /*defenderRosterId=*/38, /*attackerRosterId=*/9, /*attacks=*/5, /*seed=*/1);
+                       GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 5, .seed = 1});
     REQUIRE(result.ok);
 
     const std::vector<std::string> grind = grindLinesOf(result);
@@ -181,7 +181,7 @@ TEST_CASE("[INV] --grind-unit stops at a ladder refusal and prints it with its n
                                              });
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
-                       /*defenderRosterId=*/38, /*attackerRosterId=*/9, /*attacks=*/5, /*seed=*/1);
+                       GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 5, .seed = 1});
     REQUIRE(result.ok);
     const std::vector<std::string> grind = grindLinesOf(result);
     REQUIRE(grind.size() == 2);
@@ -214,7 +214,7 @@ TEST_CASE("[INV] --grind-unit stops early and prints a summary the moment the de
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
-                       /*defenderRosterId=*/38, /*attackerRosterId=*/9, /*attacks=*/5, /*seed=*/1);
+                       GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 5, .seed = 1});
     REQUIRE(result.ok);
 
     const std::vector<std::string> grind = grindLinesOf(result);
@@ -253,7 +253,7 @@ TEST_CASE("[INV] --grind-unit fix round: a defender wiped to 0 by plain CASUALTI
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
-                       /*defenderRosterId=*/38, /*attackerRosterId=*/9, /*attacks=*/5, /*seed=*/1);
+                       GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 5, .seed = 1});
     REQUIRE(result.ok);
 
     const std::vector<std::string> grind = grindLinesOf(result);
@@ -281,7 +281,8 @@ TEST_CASE("[INV] --grind-unit with an unknown defender roster id errors cleanly,
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
-                       /*defenderRosterId=*/9999, /*attackerRosterId=*/std::nullopt, /*attacks=*/5, /*seed=*/1);
+                       GrindRequest{.defenderRosterId = 9999, .attackerRosterId = std::nullopt, .attacks = 5,
+                                    .seed = 1});
     CHECK_FALSE(result.ok);
     CHECK(result.lines.empty());  // MUTATION target: a stray printed line on the error path
     CHECK(result.error.find("9999") != std::string::npos);
@@ -319,8 +320,9 @@ TEST_CASE("[corpus] --grind-unit grinds a real BULL1 unit for 5 attacks -- stat9
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
 
     const GrindRunResult result =
-        runAttackGrind(std::move(model), unitTypes, weapons, terrFx, transFx, tileInfo, defenderId,
-                       /*attackerRosterId=*/std::nullopt, /*attacks=*/5, /*seed=*/1);
+        runAttackGrind(std::move(model), unitTypes, weapons, terrFx, transFx, tileInfo,
+                       GrindRequest{.defenderRosterId = defenderId, .attackerRosterId = std::nullopt, .attacks = 5,
+                                    .seed = 1});
     REQUIRE(result.ok);
 
     const std::vector<std::string> grind = grindLinesOf(result);
@@ -370,8 +372,9 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
 
     const GrindRunResult result =
-        runAttackGrind(std::move(model), unitTypes, weapons, terrFx, transFx, tileInfo, /*defenderRosterId=*/2021,
-                       /*attackerRosterId=*/std::nullopt, /*attacks=*/60, /*seed=*/1);
+        runAttackGrind(std::move(model), unitTypes, weapons, terrFx, transFx, tileInfo,
+                       GrindRequest{.defenderRosterId = 2021, .attackerRosterId = std::nullopt, .attacks = 60,
+                                    .seed = 1});
     REQUIRE(result.ok);
 
     const std::vector<std::string> grind = grindLinesOf(result);

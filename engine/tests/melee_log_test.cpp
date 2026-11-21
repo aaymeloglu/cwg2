@@ -5,16 +5,21 @@
 // it pins what the port does today, so later tasks' predictions can cite the fields.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <fstream>
 #include <string>
 #include <tuple>
 #include <vector>
 
+#include "battle/battle_model.h"
 #include "combat_test_util.h"
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
+#include "shell/attack_grind.h"
+#include "shell/combat_log.h"
 
 using namespace cwg2;
 using namespace cwg2::rules_test;
@@ -30,11 +35,9 @@ SpreadTable unitTypesWithClasses() {
     return t;
 }
 
-BattleUnit occupantOfClass(int unitClass) {
+BattleUnit occupantOfClass(int unitClass) {  // formation 0 and outcome code 0 (the defaults)
     BattleUnit u;
     u.unitTypeIdx = unitClass - 1;
-    u.formation = 0;
-    u.outcomeCode = 0;
     return u;
 }
 
@@ -56,19 +59,28 @@ struct UnitSpec {
     int men;
 };
 
-// Healthy, supplied units (stats 99, supply 8) in `specs` order, so a test's index is
-// its spec's position.
-BattleState buildState(const Tables& t, const std::vector<UnitSpec>& specs) {
+// The roster for `specs`, in order (a test's index is its spec's position).
+ScenarioSet buildSet(const Tables& t, const std::vector<UnitSpec>& specs) {
     std::vector<UnitRecord> recs;
     for (const UnitSpec& s : specs) recs.push_back(makeUnit(s.id, s.side, s.hexId, 0, s.unitTypeId, 5, s.men, s.men));
     ScenarioSet set = makeSet(recs, t.unitTypes, t.weapons);
     for (size_t i = 0; i < specs.size(); ++i) set.roster.units[i].weaponId = specs[i].weaponId;
     set.roster = resolveRoster(set.roster.units, {}, {}, t.unitTypes, t.weapons);
-    BattleState st = buildBattleState(set);
+    set.map = t.map;
+    return set;
+}
+
+// Healthy, supplied units: stats 99, supply 8.
+void makeHealthy(BattleState& st) {
     for (BattleUnit& u : st.units) {
         u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 99;
         u.supply = 8;
     }
+}
+
+BattleState buildState(const Tables& t, const std::vector<UnitSpec>& specs) {
+    BattleState st = buildBattleState(buildSet(t, specs));
+    makeHealthy(st);
     return st;
 }
 
@@ -82,6 +94,67 @@ AttackResult attack(BattleState& st, const Tables& t, int attackerIdx, int targe
 // Attacker 1000 (infantry, melee 501) at 202 against defender 2000 (infantry) at 203.
 constexpr int kAttackerHex = 202;
 constexpr int kDefenderHex = 203;
+
+// The synthetic melee grind: attacker 9 (2000 men) beside defender 38 (50000 men, in line),
+// both with a zero-power melee weapon, so each exchange costs one man a side and the
+// defender stands for every attack.
+struct MeleeGrind {
+    Tables t;
+    MeleeGrind() { t.weapons.rows[0][2] = t.weapons.rows[0][3] = "0"; }  // 501 Power, HandtoHand
+    GrindRunResult run(const GrindRequest& request) const {
+        BattleModel model(
+            buildSet(t, {{9, 0, kAttackerHex, 9001, 501, 2000}, {38, 1, kDefenderHex, 9001, 501, 50000}}));
+        makeHealthy(model.state);
+        standInLine(model.state.units[1]);
+        return runAttackGrind(std::move(model), t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, request);
+    }
+};
+
+bool startsWith(const std::string& s, const std::string& prefix) { return s.rfind(prefix, 0) == 0; }
+bool endsWith(const std::string& s, const std::string& suffix) {
+    return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+std::vector<std::string> linesWithout(const std::vector<std::string>& lines, const std::string& prefix) {
+    std::vector<std::string> out;
+    for (const std::string& l : lines)
+        if (!startsWith(l, prefix)) out.push_back(l);
+    return out;
+}
+
+// The lines CombatLog writes for one logAttack(turn, half, "A", "B", result, 70, 55) call.
+std::vector<std::string> loggedLines(int turn, int half, const AttackResult& result) {
+    TempDir dir("melee_log_test");
+    CombatLog log;
+    REQUIRE(log.open(dir / "combat.log", "# header"));
+    log.logAttack(turn, half, "A", "B", result, 70, 55);
+    std::ifstream in(dir / "combat.log");
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(in, line);) lines.push_back(line);
+    return lines;
+}
+
+// A surprise-dispatched Charge that captured and moved, with every melee field non-default.
+AttackResult handBuiltMeleeResult() {
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.dispatch = CombatDispatch::kRearAttack;
+    r.meleeReason = MeleeDispatchReason::kSurprise;
+    r.meleeReasonOriginal = MeleeDispatchReason::kSurprise;
+    r.defenderPreFireOutcome = {2, -1};
+    r.attackerSlotOutcome = 1;
+    r.exchanges = 1;
+    r.captured = true;
+    r.attackerHexIdAtStart = 3108;
+    r.attackerFinalHexId = 3208;
+    r.defenderSupplyCost = 1;
+    r.defenderCount = 1;
+    r.charged = true;
+    r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    return r;
+}
 
 // The uniform Grass row with O-Defend 0 and H-Defend 8 (every other Stage 8 W3 column as
 // attrition_test.cpp's table): a defender-role terrain call is N 0 for org, 4 for health.
@@ -356,4 +429,132 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
               std::vector<CallKey>{{0, DecrementSource::kFormFatigue, 2, 7}, {0, DecrementSource::kFormFatigue, 2, 8}});
         checkChained(r.decrementLog, before, st);
     }
+}
+
+
+TEST_CASE("CombatLog writes one MELEE line right after a melee ATK line, field for field", "[stage16][log]") {
+    const std::vector<std::string> lines = loggedLines(3, 1, handBuiltMeleeResult());
+    REQUIRE(lines.size() == 4);
+    CHECK(lines[0] == "# header");
+    CHECK(startsWith(lines[1], "ATK|t3h1|"));
+    CHECK(lines[2] == "MELEE|t3h1|reason=2|reasonOriginal=2|preFire=d0:2,d1:-|ao=1|exch=1|captured=1|"
+                      "attHex=3108->3208|defSupply=1|n=1|charge=1");
+    CHECK(startsWith(lines[3], "BRK|t3h1|side=def|"));
+}
+
+TEST_CASE("CombatLog's ATK line keeps its Stage 15 text, and short or ranged attacks get no MELEE line",
+          "[stage16][log]") {
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.dispatch = CombatDispatch::kRangedMutual;
+    r.attackerCasualties = 4;
+    r.defenderCasualties = 17;
+    r.attackerFirePowerDelta = -1;
+    r.defenderFirePowerDelta = 0;
+    r.attackerMoraleChange = 3;
+    r.defenderMoraleChange = -2;
+    r.supplyCost = 1;
+    r.defenderLeaderReplaced = true;
+    r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    for (const CombatDispatch dispatch : {CombatDispatch::kRangedMutual, CombatDispatch::kShortNoReturn}) {
+        r.dispatch = dispatch;
+        const std::vector<std::string> lines = loggedLines(2, 0, r);
+        REQUIRE(lines.size() == 3);
+        if (dispatch == CombatDispatch::kRangedMutual)
+            CHECK(lines[1] == "ATK|t2h0|att=0(A) def=1(B)|kind=rangedMutual|cas=att:4/def:17|fp=att:-1/def:0|"
+                              "morale=att:+3/def:-2|supply=1|leaders=att:0/def:1|out=att:none/def:retreat|"
+                              "stat9=att:70/def:55");
+        CHECK(startsWith(lines[2], "BRK|"));
+    }
+}
+
+TEST_CASE("runAttackGrind prints one GRIND-MELEE line after each melee GRIND line and none for a ranged grind",
+          "[stage16][log]") {
+    const MeleeGrind melee;
+    const GrindRunResult r = melee.run(GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 3});
+    REQUIRE(r.ok);
+    const std::vector<std::string> lines = linesWithout(r.lines, "GRIND-DEC|");
+    REQUIRE(lines.size() == 8);
+    CHECK_FALSE(endsWith(lines[0], " charge=1"));
+    // The GRIND| text before T2 (captured from runAttackGrind at the T2 base).
+    CHECK(lines[1] == "GRIND|i=1|def=38() men=49999/50000 stat7=89 stat8=99 stat9=86 outcome=none|att=9() "
+                      "men=1999/2000 stat7=99 stat8=94 stat9=87 outcome=none|cas=att:1/def:1|attackNumber=1.32 "
+                      "vs retreat=1.15 rout=0.85|morale=att:0/def:0");
+    for (int k = 1; k <= 3; ++k) {
+        CAPTURE(k);
+        const std::string i = "|i=" + std::to_string(k) + "|";
+        CHECK(startsWith(lines[size_t(2 * k - 1)], "GRIND" + i));
+        CHECK(startsWith(lines[size_t(2 * k)], "GRIND-MELEE" + i + "reason=0|reasonOriginal=0|"));
+        CHECK(endsWith(lines[size_t(2 * k)], "|charge=0"));
+    }
+    CHECK(startsWith(lines[7], "GRIND-SUMMARY|"));
+
+    // The ranged grind (attack_grind_test.cpp's first case): a 500-man gun three hexes off.
+    Tables t;
+    BattleModel ranged(buildSet(t, {{9, 0, 200, 9001, 505, 500}, {38, 1, 203, 9001, 501, 50000}}));
+    makeHealthy(ranged.state);
+    LeaderState leader;
+    leader.u6 = leader.u7 = leader.u8 = 99;
+    ranged.state.leaders.push_back(leader);
+    ranged.state.units[0].leaderIdx = 0;
+    const GrindRunResult rr = runAttackGrind(std::move(ranged), t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                             t.tileInfo, GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9,
+                                                                      .attacks = 3});
+    REQUIRE(rr.ok);
+    CHECK_FALSE(endsWith(rr.lines[0], " charge=1"));
+    CHECK(std::count_if(rr.lines.begin(), rr.lines.end(),
+                        [](const std::string& l) { return startsWith(l, "GRIND|"); }) == 3);
+    CHECK(std::none_of(rr.lines.begin(), rr.lines.end(),
+                       [](const std::string& l) { return startsWith(l, "GRIND-MELEE|"); }));
+}
+
+// (The name cannot start with "--": ctest passes it to Catch2 as an argument.)
+TEST_CASE("GrindRequest::charge (--grind-charge) reaches resolveAttack as a Charge", "[stage16][log]") {
+    const MeleeGrind melee;
+    for (const bool charge : {true, false}) {
+        CAPTURE(charge);
+        const GrindRunResult r = melee.run(
+            GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 2, .seed = 1, .charge = charge});
+        REQUIRE(r.ok);
+        CHECK(endsWith(r.lines[0], " charge=1") == charge);
+        int meleeLines = 0;
+        for (const std::string& l : r.lines) {
+            if (!startsWith(l, "GRIND-MELEE|")) continue;
+            ++meleeLines;
+            CHECK(endsWith(l, charge ? "|charge=1" : "|charge=0"));
+            CHECK(l.find(charge ? "|exch=1|" : "|exch=2|") != std::string::npos);  // the defender stands
+        }
+        CHECK(meleeLines == 2);
+    }
+}
+
+TEST_CASE("CombatLog and the grind print DEC| and GRIND-DEC| lines field for field, after MELEE| and before BRK|",
+          "[stage16][log]") {
+    AttackResult r = handBuiltMeleeResult();
+    r.decrementLog = {{1, DecrementSource::kTerrain, 3, 8, 4, 65, 62, 58},
+                      {0, DecrementSource::kFormFatigue, 2, 7, 0, 65, 40, 40}};
+    const std::vector<std::string> lines = loggedLines(3, 1, r);
+    REQUIRE(lines.size() == 6);
+    CHECK(startsWith(lines[2], "MELEE|t3h1|"));
+    CHECK(lines[3] == "DEC|t3h1|unit=1|src=terrain|kind=3|stat=8|n=4|p=65|62->58");
+    CHECK(lines[4] == "DEC|t3h1|unit=0|src=form|kind=2|stat=7|n=0|p=65|40->40");
+    CHECK(startsWith(lines[5], "BRK|t3h1|"));
+
+    // The grind: today's 16 calls per attack on one standing defender (the call-order test
+    // above), each GRIND-DEC| line between its GRIND-MELEE| line and the next GRIND| line.
+    const GrindRunResult g =
+        MeleeGrind().run(GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 2});
+    REQUIRE(g.ok);
+    REQUIRE(g.lines.size() == 1 + 2 * (2 + 16) + 1);
+    for (int k = 1; k <= 2; ++k) {
+        CAPTURE(k);
+        const size_t first = 1 + size_t(k - 1) * 18;
+        const std::string i = "|i=" + std::to_string(k) + "|";
+        CHECK(startsWith(g.lines[first], "GRIND" + i));
+        CHECK(startsWith(g.lines[first + 1], "GRIND-MELEE" + i));
+        for (size_t j = first + 2; j < first + 18; ++j) CHECK(startsWith(g.lines[j], "GRIND-DEC" + i));
+    }
+    CHECK(startsWith(g.lines[3], "GRIND-DEC|i=1|unit=1|src=terrain|kind=3|stat=7|"));
 }

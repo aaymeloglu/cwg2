@@ -41,6 +41,24 @@ const char* outcomeKindStr(CombatOutcomeKind k) {
     return "?";
 }
 
+std::string meleeLogFields(const AttackResult& r) {
+    const auto slot = [](int v) { return v < 0 ? std::string("-") : std::to_string(v); };
+    return "reason=" + std::to_string(static_cast<int>(r.meleeReason)) +
+           "|reasonOriginal=" + std::to_string(static_cast<int>(r.meleeReasonOriginal)) +
+           "|preFire=d0:" + slot(r.defenderPreFireOutcome[0]) + ",d1:" + slot(r.defenderPreFireOutcome[1]) +
+           "|ao=" + std::to_string(r.attackerSlotOutcome) + "|exch=" + std::to_string(r.exchanges) +
+           "|captured=" + (r.captured ? "1" : "0") + "|attHex=" + std::to_string(r.attackerHexIdAtStart) +
+           "->" + std::to_string(r.attackerFinalHexId) + "|defSupply=" + std::to_string(r.defenderSupplyCost) +
+           "|n=" + std::to_string(r.defenderCount) + "|charge=" + (r.charged ? "1" : "0");
+}
+
+std::string decrementLogFields(const DecrementRecord& d) {
+    static constexpr const char* kSrc[] = {"terrain", "hotlead", "found", "form"};
+    return "unit=" + std::to_string(d.unitIdx) + "|src=" + kSrc[static_cast<int>(d.source)] +
+           "|kind=" + std::to_string(d.kind) + "|stat=" + std::to_string(d.stat) + "|n=" + std::to_string(d.n) +
+           "|p=" + std::to_string(d.p) + "|" + std::to_string(d.before) + "->" + std::to_string(d.after);
+}
+
 namespace {
 
 const char* dispatchStr(CombatDispatch d) {
@@ -94,6 +112,8 @@ void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
               "/def:" + outcomeKindStr(result.defenderOutcomeKind) +
               "|stat9=att:" + std::to_string(attackerStat9) +
               "/def:" + std::to_string(defenderStat9));
+    if (isMeleeDispatch(result.dispatch)) writeLine("MELEE|" + stamp + "|" + meleeLogFields(result));
+    for (const DecrementRecord& d : result.decrementLog) writeLine("DEC|" + stamp + "|" + decrementLogFields(d));
 
     if (result.attackerOutcomeKind != CombatOutcomeKind::kNone) {
         writeLine("BRK|" + stamp + "|side=att|unit=" + std::to_string(result.attackerIdx) + "(" +

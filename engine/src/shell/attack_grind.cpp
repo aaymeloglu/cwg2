@@ -82,24 +82,23 @@ std::string fmt2(double v) {
 
 GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, const SpreadTable& weapons,
                               const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
-                              int defenderRosterId, std::optional<int> attackerRosterId, int attacks,
-                              uint32_t seed) {
+                              const GrindRequest& request) {
     GrindRunResult out;
 
-    const std::optional<int> defenderIdx = findByRosterId(model, defenderRosterId);
+    const std::optional<int> defenderIdx = findByRosterId(model, request.defenderRosterId);
     if (!defenderIdx) {
         out.ok = false;
-        out.error = "cwg2: --grind-unit " + std::to_string(defenderRosterId) +
+        out.error = "cwg2: --grind-unit " + std::to_string(request.defenderRosterId) +
                     " not found on the board. A few valid ids: " + listRealIds(model, 5);
         return out;
     }
 
     std::optional<int> attackerIdx;
-    if (attackerRosterId) {
-        attackerIdx = findByRosterId(model, *attackerRosterId);
+    if (request.attackerRosterId) {
+        attackerIdx = findByRosterId(model, *request.attackerRosterId);
         if (!attackerIdx) {
             out.ok = false;
-            out.error = "cwg2: --grind-attacker " + std::to_string(*attackerRosterId) +
+            out.error = "cwg2: --grind-attacker " + std::to_string(*request.attackerRosterId) +
                         " not found on the board. A few valid ids: " + listRealIds(model, 5);
             return out;
         }
@@ -107,23 +106,23 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         attackerIdx = nearestLivingEnemy(model, *defenderIdx);
         if (!attackerIdx) {
             out.ok = false;
-            out.error = "cwg2: --grind-unit " + std::to_string(defenderRosterId) +
+            out.error = "cwg2: --grind-unit " + std::to_string(request.defenderRosterId) +
                         ": no living enemy unit left to attack with (pass --grind-attacker <id> explicitly).";
             return out;
         }
     }
 
-    out.lines.push_back("# grind-unit seed=" + std::to_string(seed) +
+    out.lines.push_back("# grind-unit seed=" + std::to_string(request.seed) +
                         " defender=" + rosterIdLabel(model, *defenderIdx) +
                         " attacker=" + rosterIdLabel(model, *attackerIdx) +
-                        " attacks=" + std::to_string(attacks));
+                        " attacks=" + std::to_string(request.attacks) + (request.charge ? " charge=1" : ""));
 
-    StdRng rng(seed);
+    StdRng rng(request.seed);
     int ran = 0;
     std::string stopReason = "ran the full request";
     std::string mechanism;
 
-    for (int i = 1; i <= attacks; ++i) {
+    for (int i = 1; i <= request.attacks; ++i) {
         BattleUnit& atkUnit = model.state.units[size_t(*attackerIdx)];
         BattleUnit& defUnit = model.state.units[size_t(*defenderIdx)];
         if (atkUnit.men <= 0) {
@@ -194,6 +193,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         grindOpts.eligibility.night = false;
         grindOpts.eligibility.lineOfFire = false;
         grindOpts.eligibility.charge = ChargeIntent::kNone;
+        grindOpts.charge = request.charge;  // resolveAttack derives ChargeIntent::kAccepted from it
+        grindOpts.chargeRolls = 0;
         const AttackResult result = resolveAttack(model.state, *attackerIdx, defUnit.hexId, unitTypes, weapons,
                                                   terrFx, transFx, tileInfo, model.set.map, rng, /*undo=*/nullptr,
                                                   grindOpts);
@@ -237,6 +238,10 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
             " vs retreat=" + fmt2(th.retreatConstant) + " rout=" + fmt2(th.routConstant) +
             "|morale=att:" + signedFieldDiagnostic(result.attackerMoraleChange) +
             "/def:" + signedFieldDiagnostic(result.defenderMoraleChange));
+        if (isMeleeDispatch(result.dispatch))
+            out.lines.push_back("GRIND-MELEE|i=" + std::to_string(i) + "|" + meleeLogFields(result));
+        for (const DecrementRecord& d : result.decrementLog)
+            out.lines.push_back("GRIND-DEC|i=" + std::to_string(i) + "|" + decrementLogFields(d));
 
         const bool defenderBroke = result.defenderOutcomeKind != CombatOutcomeKind::kNone;
         const bool attackerBroke = result.attackerOutcomeKind != CombatOutcomeKind::kNone;
@@ -298,7 +303,7 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         }
     }
 
-    out.lines.push_back("GRIND-SUMMARY|ran=" + std::to_string(ran) + "/" + std::to_string(attacks) +
+    out.lines.push_back("GRIND-SUMMARY|ran=" + std::to_string(ran) + "/" + std::to_string(request.attacks) +
                         "|stopped=" + stopReason + (mechanism.empty() ? "" : "|mechanism=" + mechanism));
     return out;
 }
