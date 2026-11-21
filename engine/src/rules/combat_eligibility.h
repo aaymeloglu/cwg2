@@ -78,8 +78,8 @@ bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, in
 
 // 004651c0 "too beat up" (raw 4651c0..465367, combat.md Q3, B): true = pass. `u7`/`u8`
 // are the leader block 0044aed0's +0x6c/+0x70, which 0044aed0 clamps to [1, 99] (port:
-// leaderInfluenceValue, own leader only -- the disclosed port bound of 0044aed0's
-// blending -- which applies that clamp). A unit without a leader reads 1, so
+// leaderInfluenceValue, the own or attached-org commander's record without 0044aed0's
+// difficulty != 0 blending -- which applies that clamp). A unit without a leader reads 1, so
 // Intermediate needs a stat sum above 159 and Advanced uses u7 = 1.
 // 0 Beginner: stat7, stat8, stat9 each > 24. 1 Intermediate: the same, then
 // (160 - stat7 - stat8 - stat9) < u8. 2 Advanced: each stat > t with

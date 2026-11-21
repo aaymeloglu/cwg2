@@ -4,6 +4,7 @@
 
 #include "gamedata/roster.h"
 #include "rules/combat.h"
+#include "rules/fire_terms.h"
 
 namespace cwg2 {
 
@@ -117,11 +118,8 @@ int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int refer
                              const SpreadTable& unitTypes, const SpreadTable& weapons, int difficulty) {
     if (referenceIdx < 0) return 0;  // DAT_005e1730 == -1 gate (fire_estimate.h's own citation)
 
-    // FUN_00466590's own "defenses this turn" fatigue discount -- defaulted
-    // to 1.0 (no discount), the SAME open item firePowerCore's own term5
-    // already carries (no per-attack defense-count tracking exists in
-    // BattleState yet).
-    const double fatigueTerm = 1.0;
+    // FUN_00466590 (46611f, the queried unit's): the defenses-this-turn discount (fire_terms.h).
+    const double fatigueTerm = defensesThisTurnTerm(state.units[size_t(queriedIdx)]);
     return int(fireEstimateCore(state, queriedIdx, unitTypes, weapons, difficulty, fatigueTerm));
 }
 
@@ -134,7 +132,7 @@ int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& u
     const int weaponRange = weaponIntCol(unit, weapons, "Range", 0);
 
     // FUN_00466350(unit, /*param_2=*/99999, /*param_3=*/0, /*param_4=*/99999,
-    // /*param_5=*/Range<2?99999:weaponRecord+0x5c) -- combat.h's own
+    // /*param_5=*/Range<2?99999:weaponRecord+0x5c) -- fire_terms.h's
     // rangedWeaponPowerTerm citation has the full FUN_00466350 pin. Traced
     // (not assumed) that the 5th argument never actually changes this call
     // site's output: FUN_00466350's own body only ever READS param_5 inside

@@ -8722,7 +8722,7 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
     difficulty-2 p and the rest/dig-in cap u7; calcAttackNumber and routCheck u8) is affected.
   - **Runtime writers of roster `+0xc0/+0xc4` (PINNED, `t2c/pins/c0c4-writers-all.txt`,
     `c0c4-contexts.txt`; a full .text scan for stores with displacement 0xc0/0xc4):** load —
-    `00406c9c`/`00406cad` (the .UDT loader) and `00408c15` (`loader_ResolveRosterRefs`); **runtime —
+    `00406309` (the .UDT loader `00405ff0`, f22 case: `[ebx+0x30]`, ebx = record + 0x90; **CORRECTED (T2d):** `00406c9c`/`00406cad`, cited here before, lie in `00406960` loader_ReadWeaponTable and store weapon-record fields) and `00408c15` (`loader_ResolveRosterRefs`); **runtime —
     `0044d610` `input_ApplyLeaderAssignCommand`** (the `'C'` order, run from the command queue at
     `44be46`): `44d63b`/`44d651` set the source unit's `+0xc0`/`+0xc4` to 99999, `44d67e`/`44d68b`
     set the target unit's to the org's id and index, then it re-runs `loader_ResolveRosterRefs`;
@@ -9124,3 +9124,62 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
 - `004756e0`'s gate `[0x4f2784]` > 1 → 0 (meaning not pinned).
 - In a `0048c510` exchange 2 a flagged defender trapped by `00498be0` is not deleted by that tail.
 - `00466590`'s third caller `0046611f` and the `+0xcc` loader writes were not walked.
+
+
+## Stage 16 T2d — the attached-org override, `+0xcc` defenses this turn, `00466590` term5 (2026-11-21)
+
+- **`0044aed0` attached-org override (PORTED, T2d).** `BattleUnit::attachedOrgIdx` mirrors roster
+  `+0xc4` (built from .UDT f22 = `+0xc0` through `orgIndexById`, -1 for 99999). `leaderInfluenceValue`
+  reads `orgs[attachedOrgIdx].commanderIdx`'s whole record instead of the own leader when attached
+  (`44af19 cmp [unit+0xc0],99999`; `44af25..44af54` copy leader `org[+0xc4].+0x68`), re-resolved per call.
+  No guard on the commander in the bytes (`44af25..44af44` index the leader table with whatever org
+  `+0x68` holds); the port reads a commanderless attached org as no leader (1 in every slot). Not
+  reachable from data: 3,151 attached units over the 213 scenarios, 0 with a commanderless org at
+  build time, and `applyReplacement` (00463600) only writes rows of real leaders. Exact check
+  (`attached_org_test.cpp`, `[corpus]`): every one of the 46 HARDEE1 dump units present in the port
+  reproduces its dumped stat9 in a3 and a4 with the override and WITHOUT `0044b8b0`'s health rescale
+  (identity at the scenario's health), and the dump's `+0xc4` equals the port's `attachedOrgIdx` for
+  every unit. Port bounds kept: `0044b8b0`'s rescale (`44af63`); the difficulty != 0 blends; the
+  writers `0044d610`/`0046bc16`/`004165ba` (no feature yet).
+- **`+0xcc` writers (PINNED, T2d; full .text scan for stores with displacement 0xcc).** Six live
+  increments, one per wrapper path, all `inc [roster + def*0xf8 + 0xcc]` behind `00461fd0(def,
+  [0x519e38])` over the defender slots `0x519e30/34` (!= -1, count `[0x519e78]`), after the path's fire
+  and resolution: `0048aba0` `48b78f` (loop `48b766`) and `48c388` (loop `48c35f`); `0048c510` `48d12d`
+  (loop `48d0fe`) and `48dd42` (loop `48dd0a`, **skips a defender whose out flag `[0x519e80+4i]` is
+  set**: `48dd0a cmp [ebp+0x50],ebx; jne`); `0048dee0` `48e5de` (loop `48e5a5`); `0048e740` `48f5ac`
+  (loop `48f57f`). Each path ends in its own return (e.g. `48b8a1..48b912`), so a defender gains at most
+  1 per attack. So **ranged attacks count too**, whenever `00461fd0` holds (the spec's "melee attacks"
+  was shorthand). The seventh increment, `00492445`, is `00492130` case 0xe
+  (CR_UPDATE_NUM_OF_DEFENSES_THIS_TURN), which no live wrapper dispatches (the live CR list above).
+  Not roster stores: `00406ccf` (in `00406960` loader_ReadWeaponTable), `004076ae` (branch table),
+  `004404d2`/`00441739`/`00441745` (UI records). The scan sees only displacement-0xcc stores: the
+  .UDT loader writes roster `+0xcc` from **f24** at `40632b` (`[ebx+0x3c]`, ebx = record + 0x90);
+  f24 is 0 in all 15,943 corpus units, so the port starts every unit at 0.
+- **`00461fd0(def, att)` (PINNED, `461fd0..462184`; decomp shard agrees).** Attacker index outside
+  [0, g_NumUnits] -> 0. dc/ac = UNITTYPE `+0x2c` class of def/att (via roster `+0x60`), range = WEAPON
+  `+0x8c` of the defender (via roster `+0x68`), s = `00475180` strength. (1) dc and ac both in {1, 5}:
+  s_att == 0 -> 0; s_def/s_att <= 2.0 (`4ea1c0`; `fcomp; test ah,0x41`) -> 1; else fall through.
+  (2) range > 1: ac == 3 -> 0; s_att == 0 -> 0; ratio <= 2.0 -> 1; else fall through. (3) 1 iff dc in
+  {2, 3, 4, 6}. Dump check: a1 (1018 artillery on 2021, class 1, melee weapon) -> 0; a2..a5 (infantry on
+  2021, ratio < 1) -> 1, matching 2021's `+0xcc` 0, 1, (reset) 1, 2, 3.
+- **Reset (PINNED).** `004c0970` (state_ResetUnitsForNewTurn, from state_StartSideHalf `0042af70` and
+  `004c02d0`) walks every roster unit with no side test (`4c0987..4c09e9`): `+0xf0 &= 0xffffd75e`,
+  `+0xa0` = UNITTYPE `+0x30`, `+0xcc` = 0 (`4c09c0`), bytes `+0xa4..+0xa9` = 0 (`4c09c7..4c09da`). So
+  the count is "defenses since the start of the current half", for both sides.
+- **`00466590` (PINNED, `466590..46660d`).** n = roster `+0xcc`, capped at 3 from above only
+  (`4665ac cmp esi,3; jle`). Difficulty 0, or `004756e0(unit)` == 0: 1 + n·(−0.25) (`4ea380`, `4ea208`
+  = 1.0). Difficulty != 0 and `004756e0(unit)` != 0: 1 + n·(−0.125) (`4ea378`). `004756e0`
+  (`4756e0..475733`): `[0x4f2784]` > 1 -> 0; else 1 iff (unit side == g_CurrentPlayer `005f3164`) ==
+  (g_AiAutoPlay `005f4e58` != 0), i.e. the unit is the computer's in a one-player game. Callers:
+  `4655e4` (004654d0) and `465902` (00465830) with the shooter, `46611f` (00465df0) with the queried
+  unit. (The older "clamped [0,3]" pseudocode line above is superseded.)
+- **Port (T2d).** `BattleUnit::defensesThisTurn`; `defenseCountsThisTurn` / `recordDefensesThisTurn`
+  (`rules/defenses_this_turn.*`), called once in resolveAttack's common tail with its defender set
+  (the `48dd0a` flag skip applies once the melee path carries the out flags); `defensesThisTurnTerm`
+  (`rules/fire_terms.*`) in firePowerCore term5 and the enemy fire estimate; the zeroing in
+  `resetUnitsForNewTurn` ahead of its side filter. Port bound: the −0.125 arm (no rules-side
+  "computer's unit" predicate; every difficulty uses −0.25).
+- **Attacked-from bytes cleared at each half start (PORTED, T2d, plan decision 18).** `004c0970`
+  `4c09c7..4c09da` zero `+0xa4..+0xa9` for every unit (same loop, no side test); the oracle shows it
+  (2021's byte 3 cleared across the a2/a3 boundary). `resetUnitsForNewTurn` clears `attackedFromDir`
+  beside `defensesThisTurn`, ahead of its side filter.

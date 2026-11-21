@@ -11,6 +11,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/fire_terms.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
