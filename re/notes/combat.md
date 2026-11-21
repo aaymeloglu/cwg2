@@ -8647,10 +8647,15 @@ xrefs). Constants as in the T2a "Constants" section, reproduced from the LCG by
   auto-reform.** The port now applies it: `applyFormationToggle` takes a required
   `StatRollInputs`, and `BattleScreenInput::issueFormationToggle` passes the Prefs difficulty and
   the day-phase boost.
-  - **Not ported (finding):** `45de1e..45de2c` then calls `00467860(unit)` and stores `+0x7c`
-    (stat9) after the fatigue. The port's toggle has no stat9 refresh (and no `weapons` to compute
-    one). Left for the coordinator's decision.
-- **The +5/+5 at the a2/a3 turn boundary (T2a's T-pin), answered for the stats only.** Under the
+  - **Not ported; handed to T2c (coordinator ruling, 2026-11-21):** `45de1e` `push esi; call
+    00467860` (the stat9 recompute, the port's `refreshUnitMorale`), and `45de26..45de2c` store
+    its result at `+0x7c`. This happens after the fatigue pair, on every successful change, so the
+    human toggle and the attack-time reform both get it. Window:
+    `re/export/stage16-evidence/t2b/pins/45dc00-fatigue-window.txt`. Porting it means threading
+    `weapons` (WEAPON.TXT, which `refreshUnitMorale` reads) into `applyFormationToggle` and
+    `prepareAttackFormation` and their callers.
+- **The +5/+5 at the a2/a3 turn boundary (T2a's T-pin): answered for the stats only; the resupply
+  half is STILL OPEN.** Under the
   fixed roller, the port's idle auto-Rest sweep (`sweepIdleUnitsForAutoRest`, `004c00b0` via
   `004c0070`) was run on 2021 with the after-attack-2 values on the a3 board (hex 6959, full MP,
   side 1). It reads O-Rest = H-Rest = −7 there, so N = 7 and f(7, 65) = 5: 67/55 → **72/60, exactly

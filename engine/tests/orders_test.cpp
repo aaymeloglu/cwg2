@@ -1050,7 +1050,7 @@ TEST_CASE("applyRest: each field gains f(its own N) -- stat7 from O-Rest, stat8 
 }
 
 TEST_CASE("applyDigIn: buffs stat7/stat8 from the O-digin/H-digin columns -- a DIFFERENT source "
-          "than rest's O-Rest/H-Rest (dig-in gain 3 here, where rest would give 8)") {
+          "than rest's O-Rest/H-Rest (dig-in gain 3 here, where rest would give 5)") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(3, 3);
