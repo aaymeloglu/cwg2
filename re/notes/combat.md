@@ -8751,3 +8751,376 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
   oracle fixture; the difficulty != 0 arm of `00466190` (and its threading through resolveAttack,
   the morale checks and the estimates) is covered by unit tests only
   (`combat_firepower_test.cpp`, `[stage16][fire-terms]`). For T5-T7.
+
+
+## Stage 16 task-time pins (2026-11-21)
+
+Every T-pin the Stage 16 spec leaves to task time, settled in one pass per function from
+instruction bytes (`re/export/stage15-evidence/disasm.py`, capstone, over `gamefiles/WIN95/Cwg2.exe`).
+Raw windows, closure outputs and scan scripts are in `re/export/stage16-evidence/pins/` (gitignored).
+Labels: **PINNED** = bytes, with addresses; **NOT ESTABLISHED** = stopped, with what a capture needs.
+Each conditional is quoted as compare, jump, target and the direction taken. Pins answered before
+this pass are cited, not redone: R8 for exchange 1 (T2a "Decrement call sites"), the +5/+5 (T2b),
+`00466190` both arms (T2c `pins/PINS.md`), `00466590` difficulty 0 (oracle-fit F4; re-read below).
+The spec's R9 is "recorded, not changed" and is not a pin.
+
+### R1. CR 1/2/3, CR 0x1c/0x1d, `00490290`, `004aeff0`: RNG draws (Task: T5)
+
+Method: direct-call closure from each body with the CRT treated as leaves, hits on `004df000`
+(rand), `004deff0` (srand), `00466490`, `00466b80`, `00466cf0`, `00403650`; the UI entry points
+(`4842c0` assert box, `483a60`, `483da0`, `483e50`, `419d10`) as leaves (`pins/R1-closures*.txt`).
+Case bodies from `0x492b30` (V-melee `jt-492130.txt`; `pins/cr-cases.txt`).
+- Every case exits through the shared tail `492b0a..492b2c` (two `427990` log calls, `xor eax,eax`).
+- **CR 1** `492169` → `00495ea0`: closure 28 functions, no draw. **PINNED: none.**
+- **CR 3** `4921ba` → `00495a90` (stub): closure 2. **PINNED: none.**
+- **CR 0x1c** `492969` / **CR 0x1d** `4929de`: each calls `427990` (log), `4842c0`, `00467860`;
+  `00467860`'s closure is 17 functions, no draw. `00496e00` (the CR 0x1d loop) adds only log and
+  assert calls around `492130(0x1d)`. **PINNED: none.**
+- **`004aeff0`** (audio_PlayUnitSfx): no draw once `419d10`/`483a60` are leaves. **PINNED: none.**
+- **CR 2** `49218f` → `00496490` then `00485680`. `00485680`: no draw (only the `419d10` UI exit).
+  **`00496490` and `00490290`: NOT ESTABLISHED.** Neither body calls a draw site directly
+  (`490290..490310`: `0044a790(-1, D0, 0)`, `0047b510`, `0047b610`; `00496490` calls in
+  `pins/cr-cases.txt`), but both call `0044a790` (input_SelectUnit), whose static closure reaches
+  `rand` through the move-range recompute (`0045d5d0 → 0045e520 → 0045e900 → 0045fdf0 →
+  004611b0`, a speech pick that returns at `4611b8` unless the modem flag `[0x5e069c]` is set) and,
+  over-approximated, through `004b09c0` (speech) and paths into end-turn code. These are
+  audio/selection-side draws of the same class as the clip draws (port bound 7). Port: draws
+  nothing at these points. A capture would read the CRT seed `[0x4ffe3c]` immediately before
+  `48ad13` and after `48ad3c` in one melee (non-modem game): equal seeds settle "none".
+
+### R2. `00462700` draws nothing (Task: T5) — PINNED
+
+Closure 15 functions; the only hit is the assert via `00475180`. No `rand`, no srand.
+
+### R3. The defenders' volley leader flag (Task: T5) — PINNED
+
+`00462a60(unit, sev, side, arg4, arg5, &acc)` calls the leader roll `00462b80` only when arg4 is 0
+or 99999: `462b46 test ecx,ecx; je 462b53` (0 → roll), `462b4f cmp ecx,0x1869f; jne 462b6b`
+(other values → no roll, returns 99999). Arg4 at the defenders' volley is a register:
+- `0048aba0` ex. 1: `esi` ← 0 at `48ae1c` (before the loop), ← 1 at `48af24` when `00462a60`
+  returned ≠ 99999 (`48af1c cmp ebp,0x1869f; je 48af54` not taken). Never reset inside the loop.
+- `0048c510` ex. 1: `ebx` ← 0 at `48ca9f`, ← 1 at `48cba7` on a hit.
+- Exchange 2: `48b9ab`/`48babd` and `48d6bc`/`48d7ce` (R7 below).
+- Attacker's volley: literal `push 0x1869f` (`48b1e7`, `48c94e`, `48bdc9`, `48d56a`): always rolls.
+So the first shot rolls; after the first leader hit the remaining shots of that volley do not. The
+same register selects the `00403650(A0, tgt, 6)` clip after the loop (`48af64 test esi,esi; je`).
+Port today: `applyCasualtySeverity`'s `arrivalHexOrSentinel` (0/99999 roll) has these semantics.
+
+### R4. Zero-men slots in exchange 1 (Task: T5) — PINNED: no skip
+
+Every exchange-1 loop in both wrappers is bounded only by `i < [0x519e78]` (DF `48adae..48add5`,
+`00464330` `48adf9..48ae1a`, defenders' volley `48ae31..48af5e`, terrain `48afaf..48b001`,
+attacker's volley `48b0ff..48b267`; `0048c510` `48c71f..48cc90`). A scan of both exchange-1
+windows finds no `+0xbc` operand and no `00475180` call (`pins/ex1-*.txt`). `004654d0` draws
+before any men test (T1 Q3). `00462a60` on a 0-men victim removes 0 (`00475180` returns 0 when
+`+0xbc` ≤ 0, `475232..475246`) but still calls `00462b80` (a draw). Exchange 2 likewise (R7).
+
+### R5. `004671a0` kind 6 and `00466cf0` (Task: T6) — PINNED
+
+`004671a0(unit, role, kind)` (`pins/raw-4671a0.txt`):
+- `414c40(unit, cell(unit))` terrain record; `467262 cmp [esp+0x1c],0; je 46726e`: role ≠ 0 →
+  record `+0x58` (H-Attack), role 0 → `+0x60` (**H-Defend**). Absolute value (`467271..467274`).
+- `46728a test ebx,ebx; jle 467295`: value > 0 → + `00466610` (day-phase boost).
+- `467295 cmp [esp+0x20],5; jne 4672c3`: kind 5 → N = round(v × 0.5), `00466b80(unit, N, 1)`
+  (the fixed roller). **Any other kind → N = round(v) = v (no halving), `00466cf0(unit, N, 0)`.**
+- Result subtracted from **stat8 `+0x78`** (`4672fa`), floor 1 (`467307 cmp [eax],1; jge`).
+- All 7 kind-6 sites pass role 0: `48b36f`, `48ccf4`, `48e3fa`, `48f1b2`, `48f2df` (`push 0`),
+  `48bf58` (`edi` = 0 from `48bee2`), `48d90f` (`ebx` = 0 from `48d89d`). So kind 6 = H-Defend
+  health roll of the routed unit's own hex.
+
+`00466cf0(unit, N, flag)` (`pins/raw-466cf0.txt`): p = 65 at difficulty 0 (`466d40 mov ebx,0x41`),
+50 at difficulty 1 (`466d4b cmp byte [0x5f3df8],1; jne`), at difficulty 2 p = round((stat10 +
+stat11) × 0.5) − 20 + (15 when flag ≠ 0 and the `0044acf0` unit is within 3 hexes in formation 1;
+flag is 0 here). **No srand**: the loop `466e13..466e26` draws N values from the live CRT stream
+(`rand() % 100 < p`, `466e20 cmp edx,ebx; jge` = strict) and returns the count; N = 0 draws nothing.
+This is not the fixed roller (T2b WATCH item 2 agrees). In `0048aba0` ex. 1 the last reseed before
+the first kind-6 call is the attacker's terrain pair `00466730(A0,4)` (`48b2d6`), so its draws
+continue a fixed stream position, the same class as port bound 7 (draws in between not enumerated).
+
+Port needs (T6): stat8 −= successes of N live draws from the game `Rng` at p, floor 1, with N =
+|H-Defend of the unit's hex| + boost (when > 0). The spec's "Fixed roller" list and its RNG section
+(kind-6 "rolls … listed for the original's order only") are wrong for kind 6: it draws N times.
+
+### R6, R7, R8 (exchange 2), B11 list (Task: T8)
+
+See "R7. Exchange 2" below (re-derivation of T1 Q8; no row of Q8 is wrong).
+
+### Rounding of scaled amounts (Task: T5, T8) — PINNED
+
+Every scaling of a firepower amount is followed by `call 00475250` on the product before the next
+scaling or use; no bare `fistp`/`_ftol`. Exchange 1: `0048aba0` DO ×0.25 `48ae3e/48ae47`, ×1/6
+`48ae5c/48ae65`; AF ×0.5 `48b071/48b07a`, ×0.25 `48b098/48b0a1`, ×1/6 `48b0bf/48b0c8`; split ×1.5
+`48b127/48b130`, ×0.5 `48b168/48b171`. `0048c510`: `48c7eb/48c7f4`, `48c812/48c81b`, `48c839/48c842`,
+`48c89d/48c8a6`, `48c8de/48c8e7`, `48cac1/48caca`, `48cadf/48cae8`. Exchange 2: R7. `00475250`:
+`475252 fcomp` against 0; x ≥ 0 → +0.5, else −0.5, then `_ftol` (truncate): round half away from
+zero (`pins/raw-475250.txt`). AF is rounded after each successive factor (×0.5, then ×0.25 …).
+One defender: the attacker's amount is the scaled AF itself (`48b194` pushes `edi`).
+
+### The leader roll's rear argument (Task: T5) — PINNED: never set in melee
+
+`00462a60` passes its **fifth** argument through as `00462b80`'s third (`462b53 mov eax,[esp+0x34]`
+= arg5; pushes `462b5f..462b62` = unit, severity, arg5). `00462b80` adds 0.05 (`[0x4ea290]`) to the
+chance only when that argument is non-zero (`462bda cmp [esp+0x28],0; je 462c00`). Chance =
+round(100 × [sev × (3·eff + 1500)/6000 (+0.05)] × (0.5 when the victim unit's class is 4, `462c00 cmp
+ecx,4`)); hit when chance > `rand()%100` (`462c36 cmp [esp+0x10],edx; jg 462c49`), or when
+`[0x519e90]` ≠ 0 (`462c3c`). Arg5 at all 11 call
+sites (`pins/leader-arg-sites.txt`): **0 at all 8 melee sites** (`48aed3`, `48b1e3`, `48ba6c`,
+`48bdc5`, `48c94a`, `48cb56`, `48d566`, `48d77d`), 0 in the counter-battery block (`48f036`), `ebx`
+in `0048e740`'s forward loop (`48ec5a`), and **1 at `0048dee0`'s forward shot (`48e26a`)**.
+Port today: `combat.cpp` passes `result.rearAttack` to the forward shot's leader roll, and
+`rollLeaderCasualty` adds 0.05 (`leader_replacement.cpp:335`). Port needs: rearAttack = false at
+every melee shot (the +0.05 on rear melee goes).
+
+### B10 (1). Ownership at the advance (Task: T7) — PINNED: ownership yes, VP no
+
+The hex owner byte is cell `+0x3c` (`state_ExecuteMoveOrder` writes `[idx*8+0x63637c]` at
+`45c7b1`/`45c951`, the stored `esi` loaded from the mover's `+0xb4` at `45c79a`; port
+`BattleState::vpOwner`). The VP award is `0044cfa0` (`'E'` command; writes
+`0x4ec1a4`, `0x7d0fb0` at `44d02b`/`44d045`), built only by `45caf3 call 0044c260` in the move
+executor. The advance site calls `00497550(A0, target)` (`48b623`/`48cfbb`), `00467c80` (hist 0xc,
+0x13), and the tail calls `0040c920(target)`.
+- `00497550` (`pins/raw-497550.txt`) writes `+0x8c/+0x90/+0x94`, then `4975c5 call 00412950(col,
+  row, roster, 0x604d30, [0x7d05c4])`.
+- **`00412950` rebuilds the cell and, for every roster unit with `+0x8c == cell` and `+0x98 == 0`,
+  stores that unit's side `+0xb4` into the owner byte: `412b1a mov eax,[edi+0x28]` (`edi` = record
+  + 0x8c, so `+0xb4`), `412b1d mov [esi+0x63637c],eax`** (`pins/raw-412950.txt`). An empty cell
+  keeps its owner (the store is inside the occupant loop `412ab1..412b30`).
+- Closures of `00497550`, `00467c80`, `0040c920` (UI leaves; `pins/advance-closures.txt`): no call
+  of `0045c1e0`, `0044c260` or `0044cfa0`; the only write to `0x63637c` is `412b1d`; no write to
+  `0x4ec1a4/a8`, `0x7d0fb0/b4`.
+
+So **the capture sets the target hex's owner to the attacker's side and awards no VP**. Port needs:
+the advance sets `vpOwner[target] = attacker.side` without `awardVp`.
+This contradicts spec B10 / engineering decision 10 ("no ownership write"). The same rebuild runs
+for every `00497550` placement (retreat destinations from `00498be0`, the `00498990` re-place and
+relocation) and for `004974c0`'s old-cell rebuild, so each such destination takes its occupant's
+side; whether the port's retreat moves do this was not checked (decision for the coordinator).
+
+### B10 (2). A defender at 0 men and the capture test (Task: T7) — PINNED: counted
+
+The gate reads cell `+0x60` (`48b5ea`, `48cf82`). Its writers (`pins/writers-cell60.txt`):
+`00412950` (zeroes `412a97`, counts `412b14` every roster unit on the hex with `+0x98 == 0`, no
+men test), `00406450` (loader), and the move executor's `45d4c4`/`45d5c3`. `00462a60` only
+subtracts men (`462acb`). `0046c670` (the only deletion) is called by the wrappers only in their
+tails, after the gate (`48b7e4`, `48b869`, `48c3dd`, `48c462`, `48d185`, `48d20a`, `48dd9b`,
+`48de20`), and before the gate only inside `00497760` (a trapped rout, `497832`). So a 0-men
+defender stays in the cell and **is counted** unless its own outcome moved it: with DO = 0 it goes
+to `00463f20` (its strength ratio uses `00475180` = 0), with DO ≠ 0 to `00498be0`. Port: the
+eviction at 0 men (port bound 4) makes such a hex capturable when the original's is not; spec
+bound 4 is confirmed as stated.
+
+### B9. Stack order on re-place (Task: T7) — PINNED: re-place in roster order
+
+`00497550` → `00412950` rebuilds the destination cell's occupant lists (`+0x50` roster indices at
+`412af8`, `+0x58` ids at `412b0d`) in roster order. Two readers of that order: the dispatch reads
+the first occupant `48ac73 mov ecx,[eax*8+0x636390]` (cell `+0x50`[0]) for `00463840`, and setup
+`495f71..495fc0` walks the occupants in order, placing each in slot 0 unless its UNITTYPE `+0x34`
+== 2 with two occupants (slot 1; `495fa1 cmp eax,2; jne 495fb6`, `495fa6 cmp [0x519e78],2`), so when
+neither unit is stack type 2 the later occupant overwrites D0. Port needs: after a re-place (and
+the capture), order the destination's occupants by roster (unit) index.
+
+### `0046c670` tallies (Task: T7) — PINNED: none
+
+`0046c670` (`pins/raw-46c670.txt`): clears the attached org's `+0xd0` (`46c6dd`), copies the record
+to `0x7d0be0` (`46c70a`), shifts the roster down (`46c73f`), `dec [0x7d0bd8]`, then `004a7890`,
+`00408b70`, `00412b90` (rebuild every cell), `00449cb0`, `004c08b0(side, 1)`. No write to the
+casualty tallies (`0x6026bc/c0`, `0x7d0f70..0x7d0f9c`) or VP cells in it or in those callees'
+closures (UI and `004bf710` as leaves; `pins/cl-*.txt`). The men of a deleted unit are not
+tallied. (The trapped paths tally before deleting: `00498be0` `498d4b`/`498dbd`, `00497760`
+`497be8`/`497c03`, into `0x7d0f90/98`.)
+
+### `00462190` weights for odd slot values (Task: T7) — PINNED: weight 0
+
+Attacker slots (`462322..46238c`, over `[0x519e7c]` slots): three independent equality tests,
+`cmp [ebp],1; jne` → −round(men × 0.1), `cmp [ebp],2; jne` → −round(men × 0.15), `cmp [ebp],5;
+jne` → −round(men × 0.2). Defender slots (`4623a4..46240e`): ==1 → +round(men × 0.2), ==2 → ×0.3,
+==5 → ×0.4 (constants `0x4ea1c8..0x4ea1e8`). The second half (`46257c..462668`, the other side's
+credit) repeats the tests with the roles swapped: defender slots −0.1/−0.15/−0.2, attacker slots
++0.2/+0.3/+0.4, again only `== 1/2/5`. In both halves any other value (0, 3, 4, 6+, a men count from the
+`48cd74` quirk) adds nothing. Note the attacker loop includes A1's slot `0x519e4c` when
+`[0x519e7c]` = 2.
+
+### `00483e50` audience 3 (Task: T4) — PINNED: not shown to the human during an AI attack
+
+`00483e50(msg, audience, …)` (`pins/raw-483e50.txt`); `ebp` = show the box, `ebx` = AI answers.
+In an AI game (`00486e00` true): AI's turn (`004c0a10` ≠ 0) and audience 3 (`483f55 cmp edi,3;
+jne`) → `ebx` = 1, no display; human's turn → `483f64..483f7a` → `ebp` = 1, shown. With `ebp` = 0
+and `ebx` = 1 the box goes to `00477660(0x66)` (`4841e7`), which returns 1 at `4776bc` (no draw,
+no UI). Not an AI game: no modem flag (`[0x5e069c]` = 0) → always shown (`483fe7`); modem → shown
+only on the acting player's machine (`483fa2..483fb6`). So the order-time notice (`00483e50(0x66,
+3, …)`) is shown to a human attacker only. Port needs: no notice on AI attacks (owner ruling 6's
+fallback is not needed).
+
+Ranged ladder `DAT_004f9ed4` (B1, T4): `00490430` writes it at entry from the attacker's own hex
+(`490502 mov ecx,[ecx+0x8c]`, `490509 mov [0x4f9ed4],ecx`; all refs `pins/refs-4f9ed4.txt`). PINNED.
+
+### `+0xcc` writers, reset, `00461fd0`, `00466590` arms (Task: T2d) — PINNED
+
+- **Writers** (`pins/writes-0xcc-all.txt`): the six wrapper tails `inc [rec+0xcc]` (`48b78f`,
+  `48c388`, `48d12d`, `48dd42`, `48e5de`, `48f5ac`), each behind `00461fd0(D[i], A0) != 0`
+  (pushes `push A0; push D`, e.g. `48b773/48b774`); `492445` in CR 0xe (dead: reached only from
+  CR 6, never dispatched); the loaders `00406ccf`, `004076ae` (not walked); the reset `4c09c0`.
+- **Reset**: `state_ResetUnitsForNewTurn` `004c0970` zeroes `+0xcc` (`4c09c0`) for **every**
+  roster unit, both sides, at each half start (the loop `4c0987..4c09e9` has no side test; it also
+  clears `+0xf0` bits, refills MP `+0xa0`, zeroes `+0xa4..+0xa9`). Callers `42af9a`, `4c02f0`.
+- **`00461fd0(D, A)`** (`pins/raw-461fd0.txt`) returns 1 when: (a) class(D) ∈ {1, 5} and class(A)
+  ∈ {1, 5} (`46207a..462094`), eff(A) ≠ 0 (else 0), and eff(D)/eff(A) ≤ 2.0 (`4620cf fcomp
+  [0x4ea1c0]; test ah,0x41; je 4620e9`: > 2 falls on); else (b) D's weapon Range ≥ 2 (`4620e9 cmp
+  ebp,2; jl 462150`), class(A) ≠ 3 (else 0), eff(A) ≠ 0 (else 0), ratio ≤ 2.0; else (c) class(D) ∈
+  {2, 3, 4, 6} (`462150..46216e`). eff = `00475180`. It does not test the attack type: an
+  infantry/cavalry pair counts in a ranged wrapper too. The dumps' a1 (artillery on infantry 2021)
+  fails (a) on class(A) and (c) on class(D) 1: consistent.
+- **`00466590(unit)`** (`pins/raw-466590.txt`): c = min(`+0xcc`, 3) (`4665ac cmp esi,3; jle`).
+  Difficulty 0 (`4665b6 cmp byte [0x5f3df8],0; je 4665ed`) → 1 − 0.25c. Difficulty ≠ 0: `004756e0(unit)`
+  ≠ 0 → 1 − 0.125c (`4665d4 fmul [0x4ea378]` = −0.125), else 1 − 0.25c. `004756e0` = "the unit's
+  side is the computer's": 0 when `[0x4f2784]` > 1 (`4756e0 cmp; jle`; meaning not pinned); else
+  1 when side == current player and AI turn, or side ≠ current player and not AI turn.
+- Callers of `00466590` pass the **shooter**: `4655e4` in F (`ebx` = arg1), `465902` in H (`edi` =
+  arg1), and `46611f` (not walked; the fire-estimate family). So term5 is in both formulas.
+Port needs: increment at each tail with `00461fd0`'s test (ranged tails included); reset every
+unit's count at every half start. The port's `resetUnitsForNewTurn` (`turn.cpp:21`) filters on
+`currentSide`; the original does not (see "Out of scope").
+
+### R7. Exchange 2, both wrappers, re-derived (Task: T8)
+
+Windows: `pins/ex2-48aba0.txt` (`48b6c2..48c50b`), `pins/ex2-48c510.txt` (`48d03b..48deca`),
+`pins/gate1-48aba0.txt`, `pins/gate1-48c510.txt`, `pins/raw-465830.txt`. Notation: H(a, b, p3, p4) =
+`00465830`; "unflagged" = out flag `[0x519e80+4i]` == 0; slot arrays as in T1 Q1. Every Q8 row was
+re-read at its address. CONFIRMED = Q8 holds. ADDED = a step Q8 left out. CORRECTED = Q8 was wrong.
+No row of Q8 is wrong. The additions are below.
+
+**`0048aba0`, entered at `48b6de je 48b913` (L == 0)**
+
+| # | Step (address) | Status |
+|---|---|---|
+| 1 | `48b922 00497550(A0, [0x519e74])` re-place | CONFIRMED |
+| 2 | DF[i] = H(D[i], A0, 1, 1) → `0x519e60+4i` (`48b94a`, store `48b952`), unflagged only (`48b937 cmp [esi],0; jne 48b955` skips flagged) | CONFIRMED |
+| 3 | `48b96e 00496e00(0x1d, −1, 0, −1.0)` (CR 0x1d) | CONFIRMED |
+| 4 | DO[i] = `00464330(D[i], A0, 1)` (`48b994`, store `48b99c`), unflagged only (`48b983 cmp [edi],0; jne 48b99f`) | CONFIRMED |
+| 5 | Defenders' volley `48b9c0..48baf7`, unflagged only (`48b9c0 cmp [ebx+0x20],0; jne 48baed`). amount = DF; DO = 1 → round(DF × 0.25) (`48b9ca cmp [ebx−0x20],1; jne 48b9ea`, `48b9e0 call 00475250`); DO = 2 → round(DF × 1/6) (`48b9ea cmp …,2; jne 48ba08`, `48b9fe call 00475250`). Clip `48ba14 00403650(D[i], tgt, 9)`. `48ba2f 00462700(A0, D[i], amount, [0x519e48+4i], 1, 0)` (for i = 1 it reads `0x519e4c`, as in exchange 1). frac > 0.1 (`48ba34 fcom [0x4ea488]`; `48ba43 test ah,0x41; jne 48ba5f`) → `004b7ec0(A0, tgt, 0)`. `48ba7a 00462a60(A0, frac, 1, esi, 0, &0x519e58)`. Hot-lead `48ba95 004674e0(A0, frac)`, then `48baad 00467640(A0, frac)`. | CONFIRMED; ADDED detail |
+| 6 | Leader flag `esi`: 0 at `48b9ab`; ← 1 at `48babd` when `00462a60` returns ≠ 99999 (`48bab5 cmp ebp,0x1869f; je 48baed`). After the loop, `esi` ≠ 0 → `48bb10 00403650(A0, tgt, 6)`. | ADDED |
+| 7 | `48bb33` CR 0x1c(A0) | ADDED |
+| 8 | Per unflagged defender (`48bb48 cmp [edi+0x50],ebx; jne 48bb8c`): `48bb52 00466870(D,3)`, `48bb5f 00466730(D,3)`, supply −1 if > 0 (`48bb7e test; jle 48bb85; dec`). DO == 0 → all-broken `esi` ← 0 (`48bb85 cmp [edi+0x10],ebx; jne`; `esi` = 1 at `48bb2b`). **No out-flag write in this loop**, so a defender that exchange 2's `00464330` broke stays unflagged. | CONFIRMED; ADDED (no flag write) |
+| 9 | Ratchet only when `esi` == 0 (`48bb98 test esi,esi; jne 48bbd3`): `48bba9 00464760(A0, D0)`; `48bbb1 cmp eax,[0x519e48]; jl 48bbd3`; `48bbce` AO ← `00464760(A0, D0)` again | CONFIRMED |
+| 10 | AF = H(A0, D0, 0, 1) (`48bbe4`, store `48bbf4 0x519e68`). ×1.25 when class(A0) = 5 (`48bc1a cmp [type+0x2c],5; jne 48bc48`) and `+0xb0` == 0 (`48bc21 cmp; jne 48bc48`); ×0.5 when `esi` ≠ 0 (`48bc48 test; je 48bc6a`); ×0.25 when AO = 1 (`48bc6a cmp; jne`); ×1/6 when AO = 2 (`48bc91 cmp; jne`). The four multiplications are sequential and each result goes through `00475250` (round) before the next. | CONFIRMED; ADDED rounding |
+| 11 | Clip `48bcc9 00403650(A0, tgt, 5)`; local `[esp+0x24]` ← 0 (`48bcce`, three pushes outstanding) | ADDED |
+| 12 | Attacker's volley `48bcea..48be49`, unflagged only (`48bcea cmp [ebx+0x50],0; jne 48be3f`). n = 2: D0 gets round(AF × 1.5) (`48bd18`, `48bd21 00475250`); D1 gets round(AF × 0.5) (`48bd59`, `48bd62`). n = 1: AF. `48bd89 00462700(D[i], A0, amount, DO[i], 0, 0)`. **Result stored for every slot** (`48bd8e fstp [esp+0x28]`, then `fld`/`fcomp`): **no `48b188`-style quirk in exchange 2.** `48bdd3 00462a60(D[i], frac, 0, 99999, 0, &0x519e50+4i)`. Hot-lead `48bdea 004674e0(D[i])`, then `48bdff 00467640(D[i])`. A leader hit sets `[esp+0x24]` ← 1 (`48be1a`). After the loop, that flag → `48be65 00403650(D0, tgt, 6)`. | CONFIRMED; ADDED (no quirk) |
+| 13 | CR 0x1c for **every** slot (`48be7c..48be9e`, no flag test) | ADDED |
+| 14 | `48bea8 00466870(A0,4)`, `48beb8 00466730(A0,4)`, attacker supply −1 if > 0 (`48bed9..48bee0`) | CONFIRMED (Q8 listed only the −1) |
+| 15 | Only when AO == 0 (`48bee4 cmp [0x519e48],edi; jne 48bf98`) and the defender is unflagged (`48bf08 cmp [ebx+0x50],edi; jne`): `48bf16 00463df0(D[i], A0)` ≠ 0 (`48bf1e test; je 48bf88`) → DO ← 2 (`48bf23`), stat7 ← 1 (`48bf34`), `004b7ec0(D0, tgt, 0)` (`48bf42` loads `[0x519e30]`), `48bf58 004671a0(D[i], 0, 6)`, then `hist 4` and `hist 5` | CONFIRMED |
+| 16 | AO ≠ 0 (`48bf9a cmp; je 48c0a6`) → L ← 2 (`48bfa6`). AO == 2 (`48bfae cmp; jne 48c05a`) → formation ← 0 (`48bfcd`), `+0xac` ← `[0x519e48]` (`48bff6`), `48c006` CR 0x18 `(0x18, A0, 9, −1, 0, −1.0)`, `hist 8`, `hist 9` for unflagged defenders. Otherwise `hist 6`, and `hist 7` for unflagged defenders. | CONFIRMED |
+| 17 | `48c0c0 004974c0(A0)` (lift) | CONFIRMED |
+| 18 | Defender resolution for unflagged defenders (`48c0d9 cmp [ebx+0x50],ebp; jne 48c1c3`): DO == 0 (`48c0e2 cmp; jne 48c0fb`) → `48c0f0 00463f20` → DO. DO == 2 → formation 0 (`48c121`), `+0xac` ← DO (`48c15c`). DO ≠ 0 → `48c194 00498be0(D, 0, 1)`. Then DO == 2 (`48c19c cmp; jne`) → `48c1a6 00497760(D, 0)`. | CONFIRMED |
+| 19 | Second gate. `48c1d3 cmp AO,0; jne 48c2a7` forces. `48c1f7 cmp [cell+0x60],0; jne 48c297`. Capture: `+0xd0` ← 0, `48c230 00497550(A0, [0x602694])`, L ← 1, `hist 0xc`, cell `+0x40 + +0x44` ≠ 0 → `hist 0x13`. `48c297 cmp AO,0; jne 48c2a7`; `48c2a0 cmp L,0; jne 48c2c6`; `48c2a7` L ← 2 and `hist 0xa`; `48c2c6 cmp L,2; jne 48c2d7` → `48c2cf 00498990(0)`. No exchange-3 test. | CONFIRMED |
+| 20 | Tail `48c2d7..`: `00404260`; L == 1 → `0040c920(tgt)`; `0045a7b0`; `00462190(0)`; `0048f7a0`; `48c31f 00496e00(0x1d, 1, 0, −1.0)`; `48c33c` CR 0x1c(A0). Then every slot whose id ≠ −1 (`48c361 cmp eax,−1; je`; **no flag test**): `00461fd0` → `+0xcc`++, `+0xd4` += 2 capped at 40, `+0xac` == 5 → `48c3dd 0046c670`. Then A0: `+0xd4` += 2 capped at 40, `+0xac` == 5 → `48c462 0046c670`. | CONFIRMED; ADDED the CR 0x1d / 0x1c calls |
+
+**`0048c510`, entered at `48d076 je 48d2b4` (L == 0)**
+
+| # | Step (address) | Status |
+|---|---|---|
+| 1 | `48d2c1 00497550(A0, [0x519e74])` | CONFIRMED |
+| 2 | `48d2d6 00496e00(0x1d, −1, 0, −1.0)`; DO[i] = `00464330(D[i], A0, 1)` (`48d2fc`, store `48d304`), unflagged only (`48d2eb cmp [edi],0; jne 48d307`). **No DF computed here.** | CONFIRMED |
+| 3 | All-broken `edi` (1 at `48d31a`) over **all** slots `0x519e40..` (`48d32c cmp [eax],0; jne`, no flag test). This is equivalent to "unflagged only", because a flagged slot holds its non-zero exchange-1 outcome. | CONFIRMED |
+| 4 | Ratchet when `edi` == 0 (`48d339 test; jne 48d374`): `48d34a`; `48d352 cmp; jl`; store `48d36f` | CONFIRMED |
+| 5 | AF = H(A0, D0, **1**, 1) (`48d385`, store `48d395`). ×1.25 (`48d3bb cmp …,5`, `48d3c2 cmp +0xb0,0`), ×0.5 (`48d3e9`), ×0.25 / ×1/6 (`48d40b`, `48d432`). Each step goes through `00475250`. | CONFIRMED |
+| 6 | Clip `48d46a 00403650(A0, tgt, 5)`. Attacker's volley first, `48d48b..48d5ea`, unflagged only (`48d48b cmp [ebx+0x50],0; jne`). 1.5 / 0.5 split, each rounded with `00475250` (`48d4c2`, `48d503`). Every slot's result is stored (`48d52f fstp`): no quirk. `48d574 00462a60(D[i], frac, 0, 99999, 0, &0x519e50+4i)`. Hot-lead `48d58b 004674e0(D[i])`, then `48d5a0 00467640(D[i])`. A leader hit → `48d606 00403650(D0, tgt, 6)`. | CONFIRMED; ADDED |
+| 7 | CR 0x1c for every slot (`48d61d..48d63f`, no flag test) | ADDED |
+| 8 | `48d649 00466870(A0,4)`, `48d659 00466730(A0,4)`, attacker supply −1 (`48d673..48d681`), between the volleys | CONFIRMED (adds the terrain pair) |
+| 9 | DF[i] = H(D[i], A0, 1, 1) (`48d6a5`, store `48d6ad`), unflagged only (`48d692 cmp [esi],0; jne`), **from post-casualty strength** | CONFIRMED |
+| 10 | Defenders' volley `48d6d1..48d808`, unflagged only. DO scaling with `00475250` (`48d6f1`, `48d70f`). Clip `48d725 00403650(D[i], tgt, 9)`. `48d740 00462700(A0, D[i], amount, [0x519e48+4i], 1, 0)`. `48d78b 00462a60(A0, frac, 1, edi, 0, &0x519e58)`, with leader flag `edi` 0 at `48d6bc` and ← 1 at `48d7ce` on a hit. Hot-lead `48d7a6 004674e0(A0)`, then `48d7be 00467640(A0)`. A hit → `48d821 00403650(A0, tgt, 6)`. | CONFIRMED; ADDED |
+| 11 | `48d83f` CR 0x1c(A0) | ADDED |
+| 12 | Unflagged defenders (`48d854`): `48d85e 00466870(D,3)`, `48d86b 00466730(D,3)`, supply −1 (`48d881..48d88f`). No all-broken update and no flag write. | CONFIRMED |
+| 13 | AO == 0 (`48d89f cmp; jne 48d951`), unflagged (`48d8c3`): `48d8d1 00463df0` → DO ← 2 (`48d8de`), stat7 ← 1 (`48d8ef`), `004b7ec0(D[i], tgt, 0)` (loop unit, `48d8fd`), `48d90f 004671a0(D[i], 0, 6)`, `hist 5`, `hist 4` | CONFIRMED |
+| 14 | AO ≠ 0 → L ← 2 (`48d95f`). AO == 2 → formation 0 (`48d986`), `+0xac` ← `[0x519e48]` (`48d9ad`, **not indexed**: no `48cd74` quirk in exchange 2), `hist 8`, `hist 9` for unflagged defenders. No CR 0x18. | CONFIRMED |
+| 15 | Lift `48da60`. Unflagged resolution: `48da90 00463f20`, `48dabc` formation 0, `48dafc +0xac`, `48db35 00498be0(D,0,1)`, `48db47 00497760(D,0)` | CONFIRMED |
+| 16 | Second gate. `48db75 cmp AO,0; jne 48dc4e`. `48db99 cmp [cell+0x60],0; jne 48dc3e`. Capture `48dbd2 00497550(A0,[0x602694])`, L ← 1, `hist 0xc` / `0x13`. `48dc3e cmp AO,0; jne 48dc4e`; `48dc47 cmp L,0; jne 48dc56`; `48dc4e` L ← 2; `48dc56 cmp L,2; jne 48dc7e` → `hist 0xa`, `48dc76 00498990(0)`. `48dc7e cmp L,0; je 48deca` is dead: L ∈ {1, 2} here. | CONFIRMED |
+| 17 | Tail: `00496e00(0x1d,1,0,−1.0)` (`48dcd1`), CR 0x1c(A0) (`48dcec`). The defender loop **skips flagged slots** (`48dd0a cmp [ebp+0x50],ebx; jne 48dda3`) and ids of −1 (`48dd16`): `00461fd0` → `+0xcc`++, `+0xd4` += 2 capped at 40, `+0xac` == 5 → `48dd9b 0046c670`. Then A0: `48de20`. | CONFIRMED |
+
+### R6. Which argument of `00465830` gates its draw (Task: T8) — PINNED
+
+The frame is `sub esp,0x34` plus four pushes, so arg1 is at `[esp+0x48]` and arg4 at `[esp+0x54]`.
+`46594b cmp dword [esp+0x54],0; je 46595b` skips `465952 call 00466490`, so **arg 4 gates the draw**.
+When it is skipped, the random factor is the 1.0 stored at entry (`46583b`, frame `+0x1c`). Arg 3
+(`[esp+0x50]`, `465967 cmp; je 4659cb`) gates the scale-down block: ×0.1 when the weapon range is > 1
+and the formation is 0 (`465986`/`465990`), ×1/3 for class 1 or 2 in formation 0 (`4659a8..4659c5`). The
+result is rounded with `00475250` and capped at 9900 (`4659fe cmp eax,0x26ac`). Other terms seen in
+passing: class 5 in formation 1 multiplies men by round(men × 0.8) (`465919..465949`), and supply 0
+gives ×1/6 (`4659d4`).
+
+| H call | Args (arg1, arg2, p3, p4) | Draws |
+|---|---|---|
+| `48b94a` (0048aba0, DF) | D[i], A0, 1, 1 | one per unflagged defender |
+| `48bbe4` (0048aba0, AF) | A0, D0, 0, 1 | one |
+| `48d385` (0048c510, AF) | A0, D0, 1, 1 | one |
+| `48d6a5` (0048c510, DF) | D[i], A0, 1, 1 | one per unflagged defender |
+
+"One" means the direct `00466490` site. The draw-free status of H's other callees (`00466190`,
+`00466220`, `00466350`, `004664c0`, `00466590`, `00475180`) was not closure-proven, because a
+static closure from `00475180` escapes into the UI/assert tree. This is the same standing as F's
+"one draw" in T1 Q3.
+
+### R8. Pair order at the exchange-2 sites (Task: T8) — PINNED
+
+Health then org at every pair. Each hot-lead pair uses the victim and that shot's stored fraction.
+- `0048aba0`: hot-lead on A0 `48ba95`/`48baad` (per defender shot); terrain (D[i], 3)
+  `48bb52`/`48bb5f`; hot-lead on D[i] `48bdea`/`48bdff`; terrain (A0, 4) `48bea8`/`48beb8`; on a rout,
+  `004671a0(D[i], 0, 6)` `48bf58`.
+- `0048c510`: hot-lead on D[i] `48d58b`/`48d5a0`; terrain (A0, 4) `48d649`/`48d659`; hot-lead on A0
+  `48d7a6`/`48d7be`; terrain (D[i], 3) `48d85e`/`48d86b`; on a rout, `004671a0(D[i], 0, 6)` `48d90f`.
+
+### B11 list (Task: T8)
+
+- **Which defenders exchange 2's `00464330` covers — PINNED: unflagged only** (`48b983`,
+  `48d2eb`). Out flags are written only by exchange 1 (`48aff0`, `48c76e`). Exchange 2 writes none,
+  so every exchange-2 "unflagged" filter means "not broken pre-fire in exchange 1". A defender broken
+  in exchange 1 by `00463df0`/`00463f20`, or by exchange 2's `00464330`, is still processed.
+- **No reset between exchanges — PINNED.** Between the exchange-1 gate and the exchange-2 volleys
+  (`gate1-*.txt`, `48b913..48b9c0`, `48d2b4..48d48b`) the only slot-array writes are DF (unflagged),
+  DO (unflagged), AO and AF. The men-lost accumulators `0x519e50..0x519e5c` keep their exchange-1
+  totals, and exchange 2's `00462a60` calls add to them. The out flags keep exchange 1's values. A
+  flagged defender's DF slot keeps its exchange-1 value, unused.
+- **`0048c510`'s exchange-1 tail does NOT skip flagged defenders — PINNED.** The loop at `48d0fe`
+  tests only id == −1 (`48d101 cmp eax,−1; je 48d18d`). Only its exchange-2 tail skips them
+  (`48dd0a`). `0048aba0`'s tails skip neither (`48b766`, `48c361`). In passing: a flagged defender
+  that `00498be0` trapped (`+0xac` 5) in a `0048c510` exchange 2 is not deleted by that tail, and gets
+  no `+0xcc`/`+0xd4`.
+- **Exchange-2 clips — PINNED.** `0048aba0`: `00403650(D[i], tgt, 9)` per defender shot, `(A0, tgt, 6)`
+  after a leader hit in the defenders' volley, `(A0, tgt, 5)` before the attacker's volley,
+  `(D0, tgt, 6)` after a leader hit in it. `0048c510`: `(A0, tgt, 5)`, `(D0, tgt, 6)`, `(D[i], tgt, 9)`,
+  `(A0, tgt, 6)`, in its volley order.
+- **Leader flag — PINNED.** In the defenders' volley, `00462a60` arg 4 is a register that starts at 0
+  before the loop and becomes 1 after the first hit (`48b9ab`/`48babd`, `48d6bc`/`48d7ce`). In the
+  attacker's volley it is always 99999 (`48bdc9`, `48d56a`). This matches exchange 1.
+- **Scaling and quirk — PINNED.** DO 1 → ×0.25 and DO 2 → ×1/6 on DF. AF: ×1.25 for class 5 in
+  formation 0, then ×0.5 when all are broken, then ×0.25 / ×1/6 by AO, then the 1.5 / 0.5 split for
+  two defenders. **No fcomp quirk** in either wrapper's exchange 2: D1 gets its own fraction.
+- **Rounding — PINNED.** Every multiplication of a firepower amount in exchange 2 (DO scaling,
+  ×1.25, ×0.5, AO scaling, the split) is followed by `call 00475250` on the product (round half
+  away from zero, T2c P-b) before the next multiplication. None uses `fistp`/`_ftol`.
+- **0-men slots — PINNED: no skip.** No loop in either exchange 2 tests `+0xbc`. The filters are the
+  out flag and, in the tails, id == −1.
+
+### Contradictions with the spec (B1–B13)
+
+1. **B10 / engineering decision 10:** the advance writes hex ownership (via `00412950`), not VP.
+2. **B6, "The fixed roller" list and "RNG draw order":** kind 6 is `00466cf0`, which draws N live
+   CRT values (no srand), on stat8 with N = |H-Defend| + boost, not halved.
+3. **T2d text:** `+0xcc` is not "melee attacks received"; it counts attacks (any wrapper) passing
+   `00461fd0`'s class/strength test, and it is reset for all units at every half start.
+4. **B1 / engineering decision 17:** audience 3 is pinned; the notice is not shown during AI attacks.
+5. **T1 Q18** (read by T2d and T7): "`0048c510` skips flagged defenders" holds only for its
+   exchange-2 tail (`48dd0a`); its exchange-1 tail tests only id == −1 (`48d101`).
+
+### Out of scope, seen in passing
+
+- `0048dee0` passes 1 as `00462a60` arg5 (`48e26a`): +0.05 leader chance on every short-range shot.
+- `00462b80` treats a missed leader roll as a hit when `[0x519e90]` ≠ 0 (`462c3c`; writer not traced).
+- `004c0970` resets fired flags, MP, `+0xcc` and attacked-from bytes for all units each half; the
+  port's `resetUnitsForNewTurn` touches only the current side.
+- Every `00497550`/`004974c0` cell rebuild sets the owner byte (retreats, relocations).
+- `0046c670` calls `004c08b0(side, 1)` and, when it returns non-zero (and not editor mode), sets
+  `[0x4ed160]` and calls `004bf710(0)` (`46c7fb..46c81c`).
+- `00466cf0` at a difficulty outside 0–2 would read an uninitialised local as p (`466d47`).
+- `004756e0`'s gate `[0x4f2784]` > 1 → 0 (meaning not pinned).
+- In a `0048c510` exchange 2 a flagged defender trapped by `00498be0` is not deleted by that tail.
+- `00466590`'s third caller `0046611f` and the `+0xcc` loader writes were not walked.
