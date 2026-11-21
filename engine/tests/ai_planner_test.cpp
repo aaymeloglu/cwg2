@@ -25,6 +25,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::rules_test::kBeginner;
 using cwg2::rules_test::makeUnit;
 using cwg2::test::corpusDataRoot;
 
@@ -1005,9 +1006,9 @@ TEST_CASE("[RE 004373d0] aiShouldCharge: supply<4 gates to false") {
     // still refuse on ratio after deleting the supply guard.
     f.state.units[1].supply = 0;
     f.state.units[1].stat7 = f.state.units[1].stat8 = f.state.units[1].stat9 = 100;
-    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), 0));
+    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), kBeginner));
     f.state.units[0].supply = 4;
-    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), 0));
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), kBeginner));
 }
 
 TEST_CASE("[RE 004373d0/00465370] aiShouldCharge: a defender fire estimate <1 gates to true "
@@ -1026,9 +1027,9 @@ TEST_CASE("[RE 004373d0/00465370] aiShouldCharge: a defender fire estimate <1 ga
     weapons.rows[0][size_t(findColumn(weapons, "Power"))] = "0";
     REQUIRE(f.state.units[0].men == 100);
     REQUIRE(f.state.units[1].men == 100);
-    REQUIRE(unitFireEstimate(f.state, 0, makeUnitTypes(), weapons, 0) == 0);
-    REQUIRE(hexFireEstimate(f.state, 1, makeUnitTypes(), weapons, 0) == 0);
-    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), weapons, 0));
+    REQUIRE(unitFireEstimate(f.state, 0, makeUnitTypes(), weapons, kBeginner) == 0);
+    REQUIRE(hexFireEstimate(f.state, 1, makeUnitTypes(), weapons, kBeginner) == 0);
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), weapons, kBeginner));
 }
 
 TEST_CASE("[RE 004373d0] aiShouldCharge: mounted cavalry (class 5, formation 0) gates to true "
@@ -1047,7 +1048,7 @@ TEST_CASE("[RE 004373d0] aiShouldCharge: mounted cavalry (class 5, formation 0) 
     f.state.units[0].formation = 0;
     f.state.units[1].supply = 8;
     f.state.units[1].stat7 = f.state.units[1].stat8 = f.state.units[1].stat9 = 100;
-    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), 0));
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), kBeginner));
 }
 
 TEST_CASE("[RE 004373d0] aiShouldCharge: own/def ratio > 4.0 gates to true") {
@@ -1060,7 +1061,7 @@ TEST_CASE("[RE 004373d0] aiShouldCharge: own/def ratio > 4.0 gates to true") {
     f.state.units[0].stat7 = f.state.units[0].stat8 = f.state.units[0].stat9 = 100;
     f.state.units[1].supply = 8;
     f.state.units[1].stat7 = f.state.units[1].stat8 = f.state.units[1].stat9 = 100;
-    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), 0));
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), kBeginner));
 }
 
 TEST_CASE("[RE 004373d0] aiShouldCharge: own/def ratio just under 4.0 gates to false "
@@ -1074,14 +1075,14 @@ TEST_CASE("[RE 004373d0] aiShouldCharge: own/def ratio just under 4.0 gates to f
     f.state.units[0].stat7 = f.state.units[0].stat8 = f.state.units[0].stat9 = 100;
     f.state.units[1].supply = 8;
     f.state.units[1].stat7 = f.state.units[1].stat8 = f.state.units[1].stat9 = 100;
-    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), 0));
+    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), kBeginner));
     // Retain the under-boundary vector, then isolate > from >= at equality.
     // With stats100 and Power50, round(men * 1.55) gives124 and31.
     f.state.units[0].men = f.state.units[0].origMen = 80;
     f.state.units[1].men = f.state.units[1].origMen = 20;
-    REQUIRE(unitFireEstimate(f.state, 0, makeUnitTypes(), makeWeapons(), 0) == 124);
-    REQUIRE(hexFireEstimate(f.state, 1, makeUnitTypes(), makeWeapons(), 0) == 31);
-    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), 0));
+    REQUIRE(unitFireEstimate(f.state, 0, makeUnitTypes(), makeWeapons(), kBeginner) == 124);
+    REQUIRE(hexFireEstimate(f.state, 1, makeUnitTypes(), makeWeapons(), kBeginner) == 31);
+    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons(), kBeginner));
 }
 
 // ---------------------------------------------------------------------

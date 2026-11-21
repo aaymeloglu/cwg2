@@ -1128,7 +1128,7 @@ TEST_CASE("resolveAttack: CR 0x18 fires for a kMelee attacker whose own predictB
     const TransFxTable transFx = makeUniformTransFx();
 
     BattleState st = cr18State(unitTypes, weapons);
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, 0) ==
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
             MoraleOutcome::kRout);
     REQUIRE(st.units[0].historyStat == 0);
     REQUIRE(st.units[1].historyStat == 0);
@@ -1198,7 +1198,7 @@ TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though pre
     // kRearAttack dispatch test above uses) so this attack registers as a
     // rear attack rather than plain kMelee.
     st.units[1].attackedFromDir.fill(true);
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, 0,
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner,
                                 /*coverRearState=*/true) == MoraleOutcome::kRout);
 
     FixedRng rng(40);
@@ -2396,9 +2396,9 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
 
     // Attacker direct: strength round(.4375*.4375*100000)=19141 and Power 50
     // saturate at 9900. Defender mode-0 shot: floored strength 1,
-    // (stat8+210)*.01=2.1, Power=1000000 -> 10000, Natural=2 -> 1.04;
+    // term1 (stat9 0 + 210)*.01=2.1, Power=1000000 -> 10000, Natural=2 -> 1.04;
     // 1*2.1*10000*1.04=21840, also capped 9900. Firepower ratio 1 > .5.
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, 0) ==
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
             MoraleOutcome::kRout);
 
     FixedRng rng(32767);

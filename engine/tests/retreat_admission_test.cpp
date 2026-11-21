@@ -258,7 +258,7 @@ TEST_CASE("Shipped HQ 2001/550 deployed on open Grass retreats, not surrenders",
         a.unitTypeIdx = row(types, 1001); a.weaponIdx = row(weapons, 101);
         a.men = a.origMen = 1000; a.formation = 1;
         state.addUnit(a);
-        CHECK(retreatCheck(state, 0, 1, types, weapons, terrain, trans, tiles, map, 0) == MoraleOutcome::kRetreat);
+        CHECK(retreatCheck(state, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner) == MoraleOutcome::kRetreat);
         const MoraleOutcomeResult out = resolveMoraleOutcome(state, 0, 1, 302, types, weapons, terrain, trans, tiles,
                                                               map, kBeginnerNoLog);
         CHECK(out.retreat.retreated);

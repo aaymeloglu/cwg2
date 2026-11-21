@@ -20,9 +20,12 @@
 
 namespace cwg2::rules_test {
 
+// DAT_005f3df8 = 0 (Beginner): the difficulty argument of the rules tests that do not test difficulty.
+inline constexpr int kBeginner = 0;
+
 // The 00466b80 inputs of a Beginner (difficulty 0, p = 65), day-phase (boost 0) roll that records
 // nothing: the common case of the rules tests (Stage 16 T2b).
-inline constexpr StatRollInputs kBeginnerNoLog{/*difficulty=*/0, /*timeOfDayBonus=*/0, /*log=*/nullptr};
+inline constexpr StatRollInputs kBeginnerNoLog{kBeginner, /*timeOfDayBonus=*/0, /*log=*/nullptr};
 
 // Shared scaffolding for the rules-layer tests (battle_state_test.cpp,
 // turn_test.cpp, movement_test.cpp) -- Stage 6 Task 8's own quality-review

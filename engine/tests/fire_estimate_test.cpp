@@ -18,6 +18,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::rules_test::kBeginner;
 using cwg2::rules_test::makeSet;
 using cwg2::rules_test::makeUnit;
 using cwg2::test::corpusDataRoot;
@@ -52,6 +53,10 @@ SpreadTable makeWeapons() {
     return t;
 }
 
+// stat7 = stat8 = stat9 = 100: organizationStrength's f(100) = 1 (strength = men) and
+// 00466190's difficulty-0 term1 (100 + 210) * 0.01 = 3.10.
+void setFullStats(BattleUnit& u) { u.stat7 = u.stat8 = u.stat9 = 100; }
+
 }  // namespace
 
 // --- Hand-computed vectors -------------------------------------------------
@@ -75,9 +80,7 @@ TEST_CASE("fireEstimateForOwnUnit: hand-computed vector, short-range infantry") 
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
+    setFullStats(st.units[0]);
 
     // strength = organizationStrength(100, 100, 100) = round(f(100)*f(100)*100)
     // where f(x) = (x + (100-x)*0.25)*0.01 -> f(100) = 1.0 exactly -> strength = 100.
@@ -85,7 +88,7 @@ TEST_CASE("fireEstimateForOwnUnit: hand-computed vector, short-range infantry") 
     // weaponTerm = 50 * 0.01 = 0.50
     // product = 100 * 1.0 * 1.0 * 0.50 * 3.10 = 155.0
     // result = round(155.0 * 0.01) = round(1.55) = 2, clamped [0,99] -> 2
-    CHECK(fireEstimateForOwnUnit(st, 0, unitTypes, weapons, 0) == 2);
+    CHECK(fireEstimateForOwnUnit(st, 0, unitTypes, weapons, kBeginner) == 2);
 }
 
 TEST_CASE("fireEstimateForOwnUnit: long-range weapon applies the 1/9 strength scale-down") {
@@ -97,15 +100,13 @@ TEST_CASE("fireEstimateForOwnUnit: long-range weapon applies the 1/9 strength sc
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
+    setFullStats(st.units[0]);
 
     // strength = organizationStrength(100,100,900) = 900, then *1/9 (Range>1) ->
     // round(900/9) = 100.
     // base = 3.10, weaponTerm = 0.80.
     // product = 100 * 0.80 * 3.10 = 248.0 -> round(2.48) = 2
-    CHECK(fireEstimateForOwnUnit(st, 0, unitTypes, weapons, 0) == 2);
+    CHECK(fireEstimateForOwnUnit(st, 0, unitTypes, weapons, kBeginner) == 2);
 }
 
 TEST_CASE("fireEstimateForOwnUnit: cavalry mounted (formation==1) scales strength by 0.8, "
@@ -119,18 +120,16 @@ TEST_CASE("fireEstimateForOwnUnit: cavalry mounted (formation==1) scales strengt
 
     BattleState dismounted = buildBattleState(set);
     dismounted.units[0].supply = 8;
-    dismounted.units[0].stat7 = 100;
-    dismounted.units[0].stat8 = 100;
-    dismounted.units[0].stat9 = 100;
+    setFullStats(dismounted.units[0]);
     dismounted.units[0].formation = 0;
     // strength = organizationStrength(100,100,500) = 500 (no scale, dismounted).
     // base = 3.10, weaponTerm = 0.50. product = 500*0.5*3.10 = 775.0 -> round(7.75) = 8
-    CHECK(fireEstimateForOwnUnit(dismounted, 0, unitTypes, weapons, 0) == 8);
+    CHECK(fireEstimateForOwnUnit(dismounted, 0, unitTypes, weapons, kBeginner) == 8);
 
     BattleState mounted = dismounted;
     mounted.units[0].formation = 1;
     // strength = round(500 * 0.8) = 400. product = 400*0.5*3.10 = 620.0 -> round(6.20) = 6
-    CHECK(fireEstimateForOwnUnit(mounted, 0, unitTypes, weapons, 0) == 6);
+    CHECK(fireEstimateForOwnUnit(mounted, 0, unitTypes, weapons, kBeginner) == 6);
     // Mounted reads LOWER than dismounted -- the SAME direction firePowerCore's
     // own cavalry-mounted scale-down already establishes for live combat
     // (combat.cpp, _DAT_004ea348=0.8).
@@ -148,7 +147,6 @@ TEST_CASE("fireEstimateForOwnUnit: supply==0 gates the whole formula to 0 (a rea
     st.units[0].supply = 0;  // an out-of-supply unit, of any class
     st.units[0].stat7 = 100;
     st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
 
     // The gate fires regardless of stat7/stat8/men -- a real code path
     // (fire_estimate.h's own citation, the +0x9c==0 first check both
@@ -158,7 +156,7 @@ TEST_CASE("fireEstimateForOwnUnit: supply==0 gates the whole formula to 0 (a rea
     // Power value instead (see the corpus test below, which probes the
     // real numbers). Both paths to 0 are real; this test exercises the
     // supply gate specifically since the corpus doesn't happen to.
-    CHECK(fireEstimateForOwnUnit(st, 0, unitTypes, weapons, 0) == 0);
+    CHECK(fireEstimateForOwnUnit(st, 0, unitTypes, weapons, kBeginner) == 0);
 }
 
 TEST_CASE("fireEstimateForOwnUnit: clamps to [0, 99]") {
@@ -170,15 +168,13 @@ TEST_CASE("fireEstimateForOwnUnit: clamps to [0, 99]") {
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
+    setFullStats(st.units[0]);
 
     // strength = organizationStrength(100,100,100000) = 100000 (f(100)=1.0
     // exactly, no scale-down for a short-range weapon). product =
     // 100000*1.0*1.0*0.50*3.10 = 155000 -> round(1550.0) = 1550, well past
     // 99 -- the clamp must fire.
-    CHECK(fireEstimateForOwnUnit(st, 0, unitTypes, weapons, 0) == 99);
+    CHECK(fireEstimateForOwnUnit(st, 0, unitTypes, weapons, kBeginner) == 99);
 }
 
 // --- Enemy variant: the DAT_005e1730==-1 reference gate --------------------
@@ -192,11 +188,9 @@ TEST_CASE("fireEstimateForEnemyUnit: no reference (referenceIdx<0) reads 0") {
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
+    setFullStats(st.units[0]);
 
-    CHECK(fireEstimateForEnemyUnit(st, 0, /*referenceIdx=*/-1, unitTypes, weapons, 0) == 0);
+    CHECK(fireEstimateForEnemyUnit(st, 0, /*referenceIdx=*/-1, unitTypes, weapons, kBeginner) == 0);
 }
 
 TEST_CASE("fireEstimateForEnemyUnit: with a valid reference, matches fireEstimateForOwnUnit's own "
@@ -212,13 +206,11 @@ TEST_CASE("fireEstimateForEnemyUnit: with a valid reference, matches fireEstimat
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
+    setFullStats(st.units[0]);
     st.units[1].supply = 8;
 
-    CHECK(fireEstimateForEnemyUnit(st, 0, /*referenceIdx=*/1, unitTypes, weapons, 0) ==
-         fireEstimateForOwnUnit(st, 0, unitTypes, weapons, 0));
+    CHECK(fireEstimateForEnemyUnit(st, 0, /*referenceIdx=*/1, unitTypes, weapons, kBeginner) ==
+         fireEstimateForOwnUnit(st, 0, unitTypes, weapons, kBeginner));
 }
 
 // --- Calibration: gameplay.md Sec.8's observed rows ------------------------
@@ -235,14 +227,12 @@ TEST_CASE("fireEstimateForOwnUnit: enemy distance/adjacency does not move the es
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState nearby = buildBattleState(set);
     nearby.units[0].supply = 8;
-    nearby.units[0].stat7 = 100;
-    nearby.units[0].stat8 = 100;
-    nearby.units[0].stat9 = 100;
-    const int near = fireEstimateForOwnUnit(nearby, 0, unitTypes, weapons, 0);
+    setFullStats(nearby.units[0]);
+    const int near = fireEstimateForOwnUnit(nearby, 0, unitTypes, weapons, kBeginner);
 
     BattleState farAway = nearby;
     farAway.units[0].hexId = 9900;  // relocate, no adjacency to unit 1
-    CHECK(fireEstimateForOwnUnit(farAway, 0, unitTypes, weapons, 0) == near);
+    CHECK(fireEstimateForOwnUnit(farAway, 0, unitTypes, weapons, kBeginner) == near);
     // Explained cleanly by this port's own elevFactor default (1.0
     // regardless of hex distance -- fire_estimate.cpp's own citation): no
     // per-hex elevation grid exists, so distance never enters the formula
@@ -270,18 +260,16 @@ TEST_CASE("fireEstimateForOwnUnit: NOT reconciled -- dug-in and non-cavalry form
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
-    const int baseline = fireEstimateForOwnUnit(st, 0, unitTypes, weapons, 0);
+    setFullStats(st.units[0]);
+    const int baseline = fireEstimateForOwnUnit(st, 0, unitTypes, weapons, kBeginner);
 
     BattleState dugIn = st;
     dugIn.units[0].dugIn = true;
-    CHECK(fireEstimateForOwnUnit(dugIn, 0, unitTypes, weapons, 0) == baseline);
+    CHECK(fireEstimateForOwnUnit(dugIn, 0, unitTypes, weapons, kBeginner) == baseline);
 
     BattleState formationToggled = st;
     formationToggled.units[0].formation = 1;  // infantry, class 1 -- not the cavalry gate
-    CHECK(fireEstimateForOwnUnit(formationToggled, 0, unitTypes, weapons, 0) == baseline);
+    CHECK(fireEstimateForOwnUnit(formationToggled, 0, unitTypes, weapons, kBeginner) == baseline);
 }
 
 TEST_CASE("fireEstimateForOwnUnit: attacking (a men drop from casualties) lowers the estimate "
@@ -293,13 +281,11 @@ TEST_CASE("fireEstimateForOwnUnit: attacking (a men drop from casualties) lowers
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
-    const int before = fireEstimateForOwnUnit(st, 0, unitTypes, weapons, 0);
+    setFullStats(st.units[0]);
+    const int before = fireEstimateForOwnUnit(st, 0, unitTypes, weapons, kBeginner);
 
     st.units[0].men = 300;  // simulate return-fire casualties; origMen stays 500
-    const int after = fireEstimateForOwnUnit(st, 0, unitTypes, weapons, 0);
+    const int after = fireEstimateForOwnUnit(st, 0, unitTypes, weapons, kBeginner);
     CHECK(after < before);
     // Only true because this task deliberately reads `men` (current), not
     // `origMen`, for the fire estimate's own organizationStrength call --
@@ -341,31 +327,31 @@ TEST_CASE("corpus: BULL1 turn-1 fire estimates against the live-oracle 'ammo' ta
     // supply==0") doesn't hold for this specific unit.
     const int hqIdx = findIdx(1003);
     REQUIRE(hqIdx >= 0);
-    CHECK(fireEstimateForOwnUnit(st, hqIdx, unitTypes, weapons, 0) == 0);
+    CHECK(fireEstimateForOwnUnit(st, hqIdx, unitTypes, weapons, kBeginner) == 0);
 
     // Evans' Brigade (1006): oracle FP 6 -- this port's own value matches
     // EXACTLY (strength=round(f(80)*f(78)*1100), weapon Power=26, Range=0).
     const int evansIdx = findIdx(1006);
     REQUIRE(evansIdx >= 0);
-    CHECK(fireEstimateForOwnUnit(st, evansIdx, unitTypes, weapons, 0) == 6);
+    CHECK(fireEstimateForOwnUnit(st, evansIdx, unitTypes, weapons, kBeginner) == 6);
 
     // Porter's Brigade (2009): oracle FP 40 (strength = round(f(77)*f(81)*3700), weapon Power=54,
     // Range=0). Since Stage 16 T2c term1 is 00466190's (stat9 + 210) * 0.01 (4661ae), not
     // stat8's, which gave an unexplained 41. With the loaded stat9 (.UDT col 9 = 90) the port
     // reads 43; with stat9 refreshed by 00467860 (refreshUnitMorale: 74) it reads 40, the
-    // oracle's value -- the panel's stat9 had been refreshed by one of 00467860's callers
-    // (a move refreshes it, oracle-fit F1) before the reading. Evans (stat9 90 -> 71) and the
-    // HQ keep 6 and 0 either way.
+    // oracle's value. The oracle reading is CONSISTENT WITH a refreshed stat9, not proof of one:
+    // any stat9 in 69..75 gives 40, and the oracle screenshot shows Porter at full MP 13 with the
+    // load-time strength 2625. Evans (stat9 90 -> 71) and the HQ keep 6 and 0 either way.
     const int porterIdx = findIdx(2009);
     REQUIRE(porterIdx >= 0);
-    CHECK(fireEstimateForOwnUnit(st, porterIdx, unitTypes, weapons, 0) == 43);
+    CHECK(fireEstimateForOwnUnit(st, porterIdx, unitTypes, weapons, kBeginner) == 43);
     const CorpusRuleTables t = loadCorpusRuleTables(paths);
     for (const int idx : {hqIdx, evansIdx, porterIdx})
         refreshUnitMorale(st, idx, t.view(set.map));
     CHECK(st.units[size_t(porterIdx)].stat9 == 74);
-    CHECK(fireEstimateForOwnUnit(st, porterIdx, unitTypes, weapons, 0) == 40);
-    CHECK(fireEstimateForOwnUnit(st, evansIdx, unitTypes, weapons, 0) == 6);
-    CHECK(fireEstimateForOwnUnit(st, hqIdx, unitTypes, weapons, 0) == 0);
+    CHECK(fireEstimateForOwnUnit(st, porterIdx, unitTypes, weapons, kBeginner) == 40);
+    CHECK(fireEstimateForOwnUnit(st, evansIdx, unitTypes, weapons, kBeginner) == 6);
+    CHECK(fireEstimateForOwnUnit(st, hqIdx, unitTypes, weapons, kBeginner) == 0);
 }
 
 // --- unitFireEstimate / hexFireEstimate (Stage 11 Task 6, orders.md "AI
@@ -395,8 +381,7 @@ TEST_CASE("[RE 00465a20] unitFireEstimate: supply==0 gates to 0") {
     st.units[0].supply = 0;
     st.units[0].stat7 = 100;
     st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
-    CHECK(unitFireEstimate(st, 0, unitTypes, weapons, 0) == 0);
+    CHECK(unitFireEstimate(st, 0, unitTypes, weapons, kBeginner) == 0);
 }
 
 TEST_CASE("[RE 00465a20/FUN_00466350] unitFireEstimate: Range>1 scales strength by 1/9 and reads "
@@ -409,9 +394,7 @@ TEST_CASE("[RE 00465a20/FUN_00466350] unitFireEstimate: Range>1 scales strength 
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
+    setFullStats(st.units[0]);
 
     // strength = organizationStrength(100,100,90) = 90 (f(100)=1.0 exactly)
     //   -> applyMountedLongRangeScale: Range>1 -> round(90/9) = 10
@@ -419,7 +402,7 @@ TEST_CASE("[RE 00465a20/FUN_00466350] unitFireEstimate: Range>1 scales strength 
     //   the traced FUN_00466350 5th-argument reduction, fire_estimate.cpp's own citation)
     // base = (100+210)*0.01 = 3.10
     // result = round(10 * 80 * 3.10) = round(2480.0) = 2480
-    CHECK(unitFireEstimate(st, 0, unitTypes, weapons, 0) == 2480);
+    CHECK(unitFireEstimate(st, 0, unitTypes, weapons, kBeginner) == 2480);
 }
 
 TEST_CASE("[RE 00465a20] unitFireEstimate: mounted cavalry (class 5, formation 1) scales strength "
@@ -432,16 +415,14 @@ TEST_CASE("[RE 00465a20] unitFireEstimate: mounted cavalry (class 5, formation 1
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
+    setFullStats(st.units[0]);
     st.units[0].formation = 1;
 
     // strength = organizationStrength(100,100,100) = 100 -> class==5 && formation==1 -> round(100*0.8) = 80
     // weaponTerm = 50 * 0.01 = 0.5 (Range<=1)
     // base = 3.10
     // result = round(80 * 0.5 * 3.10) = round(124.0) = 124
-    CHECK(unitFireEstimate(st, 0, unitTypes, weapons, 0) == 124);
+    CHECK(unitFireEstimate(st, 0, unitTypes, weapons, kBeginner) == 124);
 }
 
 TEST_CASE("[RE 00465a20] unitFireEstimate: caps at 9999, no floor") {
@@ -453,13 +434,11 @@ TEST_CASE("[RE 00465a20] unitFireEstimate: caps at 9999, no floor") {
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[0].stat7 = 100;
-    st.units[0].stat8 = 100;
-    st.units[0].stat9 = 100;
+    setFullStats(st.units[0]);
 
     // strength = organizationStrength(100,100,100000) = 100000; weaponTerm = 0.5; base = 3.10
     // product = 100000 * 0.5 * 3.10 = 155000 -> capped at 9999
-    CHECK(unitFireEstimate(st, 0, unitTypes, weapons, 0) == 9999);
+    CHECK(unitFireEstimate(st, 0, unitTypes, weapons, kBeginner) == 9999);
 }
 
 TEST_CASE("[RE 00465370] hexFireEstimate sums unitFireEstimate over every occupant of the hex") {
@@ -475,15 +454,13 @@ TEST_CASE("[RE 00465370] hexFireEstimate sums unitFireEstimate over every occupa
     BattleState st = buildBattleState(set);
     for (BattleUnit& u : st.units) {
         u.supply = 8;
-        u.stat7 = 100;
-        u.stat8 = 100;
-        u.stat9 = 100;
+        setFullStats(u);
     }
 
     // unit0: strength=100, weaponTerm=0.5, base=3.10 -> round(155.0) = 155
     // unit1: strength=organizationStrength(100,100,50)=50 -> round(77.5) = 78 (round-half-away)
-    REQUIRE(unitFireEstimate(st, 0, unitTypes, weapons, 0) == 155);
-    REQUIRE(unitFireEstimate(st, 1, unitTypes, weapons, 0) == 78);
-    CHECK(hexFireEstimate(st, 0, unitTypes, weapons, 0) == 233);
-    CHECK(hexFireEstimate(st, 1, unitTypes, weapons, 0) == 233);  // same hex, same sum regardless of which occupant is passed
+    REQUIRE(unitFireEstimate(st, 0, unitTypes, weapons, kBeginner) == 155);
+    REQUIRE(unitFireEstimate(st, 1, unitTypes, weapons, kBeginner) == 78);
+    CHECK(hexFireEstimate(st, 0, unitTypes, weapons, kBeginner) == 233);
+    CHECK(hexFireEstimate(st, 1, unitTypes, weapons, kBeginner) == 233);  // same hex, same sum regardless of which occupant is passed
 }
