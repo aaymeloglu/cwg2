@@ -129,10 +129,8 @@ void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
 //     clamped [1, 99]), + roster +0x84, +0x88, +0x7c, 4661fe * 0.01.
 // The one base term: firePowerCore's term1 and every fire estimate (00465b50, 00465df0,
 // 00465a20 call the same address) read it here, with their entry point's difficulty.
-// u6 comes from leaderInfluenceValue, own leader only: see its PORT BOUND block below
-// (LeaderInfluenceSlot). 0044aed0's attached-org commander override (44af19..44af54, the
-// whole leader record) lands in T2d with a saved field; the health rescale and the
-// difficulty != 0 neighbour blends stay port bounds (re/notes/combat.md, Stage 16 T2c).
+// u6 comes from leaderInfluenceValue (the attached-org commander when there is one; its
+// PORT BOUNDS block below, LeaderInfluenceSlot, lists what stays unported).
 double fireEstimateBaseTerm(const BattleState& state, const BattleUnit& u, int difficulty);
 
 // FUN_00466350's weapon-power term, param_3==0 branch, flat sub-case ONLY
@@ -614,7 +612,7 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // the first was needed to port this.
 //
 // PORTED (real data, not an approximation): this port's `leaderInfluenceValue`
-// reads the unit's OWN leader's real `u6`/`u7`/`u8` (`LeaderState`, copied
+// reads the chosen leader's real `u6`/`u7`/`u8` (`LeaderState`, copied
 // from `LeaderRecord` at `buildBattleState` time) for the `+0x68`/`+0x6c`/
 // `+0x70` slots respectively -- `LeaderInfluenceSlot` selects which. `+0x6c`/
 // `u7` has TWO live port-side consumers as of Stage 9 Task 10:
@@ -631,13 +629,16 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // units carry the 99999 "no leader" sentinel) reads 1 in every slot, and no
 // consumer clamps again.
 //
-// PORT BOUND (not ported): `0044aed0` overwrites the whole block with the
-// attached org's commander when the unit's `.UDT` f22 (roster `unk_0xc0`) names
-// an org whose commander is not 99999, and blends one or two neighbouring-
-// echelon leaders (gated on roster `unk_0xd4+8`/`+0xc` neighbour counts);
-// `0044b8b0`/`0044b8f0` rescale u6/u7/u8 by health, `stat * (100 + trunc((health
-// - 99) / 2)) / 100` (identity at health 98..100). This port reads the unit's
-// own leader's unscaled value.
+// ATTACHED-ORG OVERRIDE (PORTED, Stage 16 T2d): when the unit's `.UDT` f22
+// (roster `+0xc0`) names an org (`BattleUnit::attachedOrgIdx`, roster `+0xc4`),
+// `0044aed0` copies that org's commander's whole record over the own leader's
+// (`44af19..44af54`), so all three slots come from the commander, re-resolved on
+// every call. A commanderless attached org reads as no leader (1 in every slot).
+// PORT BOUNDS (not ported): `0044b8b0` rescales u6/u7/u8 by the copied record's
+// health, `stat * (100 + trunc((health - 99) / 2)) / 100` (identity at health
+// 98..100); at difficulty != 0 `0044aed0` blends one or two neighbouring-echelon
+// leaders (gated on roster `unk_0xd4+8`/`+0xc` neighbour counts). The writers of
+// `+0xc0`/`+0xc4` in play (`0044d610`, `0046bc16`, `004165ba`) are not ported.
 enum class LeaderInfluenceSlot {
     kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
     kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For); applyRestDigInCap

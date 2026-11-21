@@ -56,6 +56,12 @@ struct BattleUnit {
     // unit pass). 00462e60 replaces the leader of THIS org (462e67..462e86). -1 when
     // the org does not resolve.
     int orgIdx = -1;
+    // roster +0xc4: index into BattleState::orgs of the org named by .UDT f22 (roster
+    // +0xc0, 99999 = none), whose commander rides with this unit; -1 when none. 0044aed0
+    // reads that commander's leader record instead of the unit's own (leaderInfluenceValue).
+    // Mutable in the original: 0044d610 ('C' order), 0046bc16 (org dialog) and 004165ba
+    // (map click) rewrite +0xc0/+0xc4. Port bound: none of those writers is ported yet.
+    int attachedOrgIdx = -1;
     int arrivalTurn = 0;       // .UDT column 13; cleared when placed
 
     // +0xa4..+0xa9: direction order from 004747e0; rear attacks read

@@ -141,6 +141,11 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
     }
     const BattleState authored = buildBattleState(scenario);
     const std::vector<int> orgOf = authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::orgIdx);
+    // The attached org (.UDT f22) is not in the save format yet: take the scenario's.
+    const std::vector<int> attachedOf =
+        authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::attachedOrgIdx);
+    for (auto* units : {&state.units, &state.pendingReinforcements})
+        for (auto& u : *units) u.attachedOrgIdx = attachedOf[size_t(u.rosterIndex)];
     resolveLeaderIds(state.leaders, authored.leaders, save.version);
     if (save.version == kFirstSaveFormatVersion) {
         if (state.orgs.empty()) {

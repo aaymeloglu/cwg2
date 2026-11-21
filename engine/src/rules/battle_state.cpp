@@ -47,6 +47,8 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
 
     // The unit's own org (roster +0x08).
     bu.orgIdx = roster.orgIndex(u);
+    // The attached org (roster +0xc0 -> +0xc4, 00408b70); 99999 and unknown ids give -1.
+    bu.attachedOrgIdx = roster.orgIndexById(u.attachedOrgId);
     return bu;
 }
 

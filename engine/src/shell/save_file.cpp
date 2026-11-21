@@ -157,6 +157,7 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         << "leaderidx=" << u.leaderIdx << "\n"
         << "unittypeidx=" << u.unitTypeIdx << "\n"
         << "orgidx=" << u.orgIdx << "\n"
+        << "attachedorgidx=" << u.attachedOrgIdx << "\n"
         << "arrivalturn=" << u.arrivalTurn << "\n"
         << "attackedfromdir=" << maskToStr(u.attackedFromDir) << "\n"
         << "outcomecode=" << u.outcomeCode << "\n"
@@ -186,6 +187,7 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.leaderIdx = readInt(sec, "leaderidx", u.leaderIdx);
     u.unitTypeIdx = readInt(sec, "unittypeidx", u.unitTypeIdx);
     u.orgIdx = readInt(sec, "orgidx", u.orgIdx);
+    u.attachedOrgIdx = readInt(sec, "attachedorgidx", u.attachedOrgIdx);
     u.arrivalTurn = readInt(sec, "arrivalturn", u.arrivalTurn);
     u.attackedFromDir = maskFromStr(sec.optValue("attackedfromdir", ""));
     u.outcomeCode = readInt(sec, "outcomecode", u.outcomeCode);

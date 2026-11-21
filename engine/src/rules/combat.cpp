@@ -869,13 +869,20 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 
 double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot) {
     // 0044aed0: u6 feeds +0x68, u7 +0x6c, u8 +0x70 (combat.h's citation has the slot
-    // mapping). A unit without a resolved leader reads 0 before the clamp.
-    // Not ported (port bound): the u6/u7/u8 health rescale of 0044b8b0/0044b8f0,
-    // the attached-org (.UDT f22) commander override and the neighbouring-echelon
-    // blend; this reads the unit's own leader only.
+    // mapping). The record is the unit's own leader (44af08..44af17) unless the unit has
+    // an attached org (roster +0xc0 != 99999, 44af19), whose commander's whole record
+    // replaces it (44af25..44af54: org[+0xc4].+0x68). Re-resolved on every call, as the
+    // original re-reads org +0x68: 00463600 changes commanders in play. No guard on the
+    // commander in the original; a commanderless attached org (-1 here) reads as no
+    // leader rather than the own leader. A unit without a resolved leader reads 0 before
+    // the clamp.
+    // Not ported (port bounds): the u6/u7/u8 health rescale of 0044b8b0 (44af63) and the
+    // difficulty != 0 neighbouring-echelon blends (44af7e..44b0a3, 44b0c7..44b191).
+    const bool attached = unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size();
+    const int leaderIdx = attached ? state.orgs[size_t(unit.attachedOrgIdx)].commanderIdx : unit.leaderIdx;
     int raw = 0;
-    if (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size()) {
-        const LeaderState& leader = state.leaders[size_t(unit.leaderIdx)];
+    if (leaderIdx >= 0 && size_t(leaderIdx) < state.leaders.size()) {
+        const LeaderState& leader = state.leaders[size_t(leaderIdx)];
         raw = slot == LeaderInfluenceSlot::kMoraleBlend    ? leader.u6
               : slot == LeaderInfluenceSlot::kSeverityBias ? leader.u7
                                                             : leader.u8;

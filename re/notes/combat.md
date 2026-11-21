@@ -8722,7 +8722,7 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
     difficulty-2 p and the rest/dig-in cap u7; calcAttackNumber and routCheck u8) is affected.
   - **Runtime writers of roster `+0xc0/+0xc4` (PINNED, `t2c/pins/c0c4-writers-all.txt`,
     `c0c4-contexts.txt`; a full .text scan for stores with displacement 0xc0/0xc4):** load —
-    `00406c9c`/`00406cad` (the .UDT loader) and `00408c15` (`loader_ResolveRosterRefs`); **runtime —
+    `00406309` (the .UDT loader `00405ff0`, f22 case: `[ebx+0x30]`, ebx = record + 0x90; **CORRECTED (T2d):** `00406c9c`/`00406cad`, cited here before, lie in `00406960` loader_ReadWeaponTable and store weapon-record fields) and `00408c15` (`loader_ResolveRosterRefs`); **runtime —
     `0044d610` `input_ApplyLeaderAssignCommand`** (the `'C'` order, run from the command queue at
     `44be46`): `44d63b`/`44d651` set the source unit's `+0xc0`/`+0xc4` to 99999, `44d67e`/`44d68b`
     set the target unit's to the org's id and index, then it re-runs `loader_ResolveRosterRefs`;
@@ -8751,3 +8751,19 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
   oracle fixture; the difficulty != 0 arm of `00466190` (and its threading through resolveAttack,
   the morale checks and the estimates) is covered by unit tests only
   (`combat_firepower_test.cpp`, `[stage16][fire-terms]`). For T5-T7.
+
+## Stage 16 T2d — the attached-org override, `+0xcc` defenses this turn, `00466590` term5 (2026-11-21)
+
+- **`0044aed0` attached-org override (PORTED, T2d).** `BattleUnit::attachedOrgIdx` mirrors roster
+  `+0xc4` (built from .UDT f22 = `+0xc0` through `orgIndexById`, -1 for 99999). `leaderInfluenceValue`
+  reads `orgs[attachedOrgIdx].commanderIdx`'s whole record instead of the own leader when attached
+  (`44af19 cmp [unit+0xc0],99999`; `44af25..44af54` copy leader `org[+0xc4].+0x68`), re-resolved per call.
+  No guard on the commander in the bytes (`44af25..44af44` index the leader table with whatever org
+  `+0x68` holds); the port reads a commanderless attached org as no leader (1 in every slot). Not
+  reachable from data: 3,151 attached units over the 213 scenarios, 0 with a commanderless org at
+  build time, and `applyReplacement` (00463600) only writes rows of real leaders. Exact check
+  (`attached_org_test.cpp`, `[corpus]`): every one of the 46 HARDEE1 dump units present in the port
+  reproduces its dumped stat9 in a3 and a4 with the override and WITHOUT `0044b8b0`'s health rescale
+  (identity at the scenario's health), and the dump's `+0xc4` equals the port's `attachedOrgIdx` for
+  every unit. Port bounds kept: `0044b8b0`'s rescale (`44af63`); the difficulty != 0 blends; the
+  writers `0044d610`/`0046bc16`/`004165ba` (no feature yet).
