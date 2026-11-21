@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_set>
 
+#include "rules/stat_roller.h"
 #include "shell/screens/battle_screen.h"
 
 namespace cwg2 {

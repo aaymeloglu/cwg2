@@ -12,6 +12,7 @@
 #include "rules/los.h"            // buildLosLine (004337d0)
 #include "rules/movement.h"
 #include "rules/rule_tables.h"
+#include "rules/stat_roller.h"
 
 // The retreat resolver family: 004dca30, 0048a490 (mode 0, and mode 1 as the melee
 // ladder's flank probe), 00434230, 00498be0, 00498990 and the wrappers' rout

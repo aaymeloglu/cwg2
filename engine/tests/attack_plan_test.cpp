@@ -7,6 +7,7 @@
 
 #include "combat_test_util.h"
 #include "rules/attack_plan.h"
+#include "rules/stat_roller.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;

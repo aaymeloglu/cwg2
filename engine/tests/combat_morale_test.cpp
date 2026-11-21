@@ -17,6 +17,7 @@
 #include "rules/combat.h"
 #include "rules/retreat.h"
 #include "rules/rng.h"
+#include "rules/stat_roller.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;

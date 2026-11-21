@@ -25,6 +25,7 @@
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/stat_roller.h"
 #include "shell/combat_log.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"

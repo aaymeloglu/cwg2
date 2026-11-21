@@ -17,7 +17,7 @@
 #include "rules/presentation.h"
 #include "rules/rng.h"
 #include "rules/rule_tables.h"
-#include "rules/stat_roller.h"  // the decrement types and 00466b80 (moved out, Stage 16 T2b)
+#include "rules/stat_roller.h"  // StatRollInputs and DecrementLog in the decrement helpers and AttackResult
 
 namespace cwg2 {
 

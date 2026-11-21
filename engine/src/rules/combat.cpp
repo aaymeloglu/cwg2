@@ -13,6 +13,7 @@
 #include "rules/melee_resolution.h"
 #include "rules/orders.h"  // prepareAttackFormation -- attack-time auto-formation-change
 #include "rules/retreat.h"
+#include "rules/stat_roller.h"
 
 namespace cwg2 {
 

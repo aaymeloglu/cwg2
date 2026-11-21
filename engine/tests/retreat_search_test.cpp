@@ -24,6 +24,7 @@
 #include "rules/indirect_fire.h"
 #include "rules/los.h"
 #include "rules/movement.h"
+#include "rules/stat_roller.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;

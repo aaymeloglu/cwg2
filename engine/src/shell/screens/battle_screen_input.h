@@ -19,6 +19,7 @@
 #include "rules/movement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
+#include "rules/stat_roller.h"
 #include "rules/turn.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_hud.h"

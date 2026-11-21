@@ -8,6 +8,7 @@
                            // for prepareAttackFormation's gate reads
 #include "rules/presentation.h"  // kPortGateFallbackText
 #include "rules/retreat.h"        // resolveRetreatOrDestroy (the half-start rout sweep)
+#include "rules/stat_roller.h"
 
 namespace cwg2 {
 

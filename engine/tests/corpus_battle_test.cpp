@@ -23,6 +23,7 @@
 #include "rules/movement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
+#include "rules/stat_roller.h"
 #include "rules/turn.h"
 #include "rules_test_util.h"
 #include "shell/save_file.h"

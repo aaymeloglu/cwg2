@@ -5,6 +5,7 @@
 #include "rules/combat.h"
 #include "rules/movement.h"
 #include "rules/rng.h"
+#include "rules/stat_roller.h"
 #include "shell/combat_log.h"
 
 namespace cwg2 {
