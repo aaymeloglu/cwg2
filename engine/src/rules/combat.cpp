@@ -1726,10 +1726,14 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             opts.testSeam,
             attackFirePowerTotal(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
                                  map, rng,
-                                 FirePowerContext{result.rearAttack, false, twoDefenderStack, choice,
-                                                  FirePowerCoverMode::kNaturalForMelee,
-                                                  result.dispatch == CombatDispatch::kRearAttack,
-                                                  forwardIndirectMultiplier, rolls.difficulty}));
+                                 FirePowerContext{.rearAttack = result.rearAttack,
+                                                  .isReturnFire = false,
+                                                  .twoDefenderStack = twoDefenderStack,
+                                                  .stackChoice = choice,
+                                                  .coverMode = FirePowerCoverMode::kNaturalForMelee,
+                                                  .coverRearState = result.dispatch == CombatDispatch::kRearAttack,
+                                                  .indirectFireMultiplier = forwardIndirectMultiplier,
+                                                  .difficulty = rolls.difficulty}));
         // Main/forward round: the defender is the victim -> Prepared cover is
         // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
@@ -1932,11 +1936,16 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             opts.testSeam,
             attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                                  rng,
-                                 FirePowerContext{false, useReturnFireFormula, false, StackTargetChoice::kNone,
-                                                  useReturnFireFormula ? FirePowerCoverMode::kNaturalForMelee
-                                                                       : FirePowerCoverMode::kPreparedOrNatural,
-                                                  result.dispatch == CombatDispatch::kRearAttack,
-                                                  /*indirectFireMultiplier=*/1.0, rolls.difficulty}));
+                                 FirePowerContext{.rearAttack = false,
+                                                  .isReturnFire = useReturnFireFormula,
+                                                  .twoDefenderStack = false,
+                                                  .stackChoice = StackTargetChoice::kNone,
+                                                  .coverMode = useReturnFireFormula
+                                                                   ? FirePowerCoverMode::kNaturalForMelee
+                                                                   : FirePowerCoverMode::kPreparedOrNatural,
+                                                  .coverRearState = result.dispatch == CombatDispatch::kRearAttack,
+                                                  .indirectFireMultiplier = 1.0,
+                                                  .difficulty = rolls.difficulty}));
         // Return-fire round: the attacker is the victim -> param_5=1 forces
         // Natural cover (Batch C2), never Prepared.
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,

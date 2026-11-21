@@ -129,6 +129,10 @@ void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
 //     clamped [1, 99]), + roster +0x84, +0x88, +0x7c, 4661fe * 0.01.
 // The one base term: firePowerCore's term1 and every fire estimate (00465b50, 00465df0,
 // 00465a20 call the same address) read it here, with their entry point's difficulty.
+// u6 comes from leaderInfluenceValue, own leader only: see its PORT BOUND block below
+// (LeaderInfluenceSlot). 0044aed0's attached-org commander override (44af19..44af54, the
+// whole leader record) lands in T2d with a saved field; the health rescale and the
+// difficulty != 0 neighbour blends stay port bounds (re/notes/combat.md, Stage 16 T2c).
 double fireEstimateBaseTerm(const BattleState& state, const BattleUnit& u, int difficulty);
 
 // FUN_00466350's weapon-power term, param_3==0 branch, flat sub-case ONLY
