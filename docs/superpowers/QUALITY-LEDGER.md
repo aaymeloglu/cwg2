@@ -394,8 +394,20 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 - Fire terms (term1, term3, term5 helpers) live together in `rules/fire_estimate.{h,cpp}` or a new
   `rules/fire_terms.{h,cpp}`, not in `combat.cpp`. Next touch: T2d.
 - `difficulty` becomes a required parameter of `firePowerDeterministic` / `attackFirePowerTotal`
-  and leaves `FirePowerContext`. Next touch: T3.
-- `AttackTestSeam` gets a mutable cursor or a role-keyed shape. Next touch: T3.
-- The retreat public API and the `resolveAttack` family take `RuleTables`. Next touch: T3.
-- `MeleeDispatchReason` and its predicate move to `rules/melee_resolution.h`. Next touch: T3.
-- Includers use `rules/stat_roller.h` directly instead of through `combat.h`. Next touch: T3.
+  and leaves `FirePowerContext`. Next touch: after Lane A merges into Lane B (coordinator, 2026-11-21:
+  batched with the `FirePowerContext` formula/scale-down split and the `resolveAttack` sweep below).
+- ~~`AttackTestSeam` gets a mutable cursor or a role-keyed shape.~~ PAID (T3, `3e61c5d`): role-keyed
+  lists, cursors in `AttackStepInputs::seamShots`.
+- The retreat public API and the `resolveAttack` family take `RuleTables`. Retreat half PAID (T3c:
+  `moraleCheck`, `resolveMoraleOutcome`, `resolveDefenderSlotOutcome`, the relocation pair). The
+  `resolveAttack` sweep (87 call sites) waits for Lane A's merge (coordinator, 2026-11-21).
+- `MeleeDispatchReason` and its predicate move to `rules/melee_resolution.h`. The enum cannot move
+  there (AttackResult in combat.h holds it, and melee_resolution.h includes combat.h); the predicate and
+  `classifyMeleeDispatch` move at T4, the enum stays in combat.h.
+- ~~Includers use `rules/stat_roller.h` directly instead of through `combat.h`.~~ PAID (T3, `390b968`).
+- S15-D34 (pending removals leave `BattleState`, wrapper inputs explicit): deferred from T3 because it
+  deletes a `BattleState` member and the `validateSaveState` guard (Lane A's files). Next touch: after
+  Lane A merges.
+- Mutation survivor (pre-existing, ranged): `resolveFireExchange`'s 0048e740 attacker `moraleCheck`
+  passed difficulty 0 instead of the attack's survives the suite. Add a test at the next touch of the
+  ranged body (#53).
