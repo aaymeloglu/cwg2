@@ -1490,6 +1490,8 @@ what was open above:
 - Step 2's base term (`FUN_00466190`) is the SAME address `combat.cpp`'s
   `firePowerCore` already calls for its own term1 — `(stat8 + 210.0) *
   0.01`, raw-PE-verified there. NOT a different, untraced function.
+  **SUPERSEDED (Stage 16 T2c):** the term reads stat9 at difficulty 0 (`4661ae`) and
+  (u6 + stat10 + stat11 + stat9)·0.01 otherwise — see "Stage 16 T2c" below.
 - Step 4's `FUN_00466350` is likewise the SAME address as `firePowerCore`'s
   own term3. STALE as of Stage 7 Wave 6 Task B: `firePowerCore`'s own term3
   now ports the per-distance accuracy array (`rangedWeaponPowerTerm`,
@@ -1525,7 +1527,9 @@ what was open above:
   doesn't have.
 - Corpus calibration (BULL1 turn-1, `fire_estimate_test.cpp`): Evans'
   Brigade (1006) matches the oracle's own FP 6 EXACTLY; Porter's Brigade
-  (2009) is one off (41 vs oracle 40); Beauregard/Potomac Army (1003, HQ)
+  (2009) is one off (41 vs oracle 40) — **SUPERSEDED (Stage 16 T2c):** with term1
+  from stat9 Porter reads 43 at the loaded stat9 90 and 40 at a refreshed stat9
+  (any of 69..75; the port's 00467860 gives 74), see "Stage 16 T2c"; Beauregard/Potomac Army (1003, HQ)
   reads 0 — NOT via the `+0x9c` supply gate (his own supply is 6, nonzero)
   but from a low weapon Power value (12) driving the product under the
   final `*0.01` scale's rounding threshold — correcting the earlier
@@ -8680,3 +8684,70 @@ xrefs). Constants as in the T2a "Constants" section, reproduced from the LCG by
   own −1 takes it to 6). The gate that withheld the resupply (the side's tier `DAT_005154d4`, the
   pool, or a different mechanism) is not identified. This is the spec's "Not in this stage" row.
   The replay keeps the inferred start (probe: `t2b/probe/five-five.txt`).
+
+## Stage 16 T2c — 00466190 term1, the 00467860 input gap, the formation-change refresh (2026-11-21)
+
+Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`, `44aed0.txt`,
+`44b8b0.txt`, `45dc00-stat9-window.txt`, `PINS.md`).
+
+- **`00466190` both arms (PINNED).** `466193 cmp byte [0x5f3df8],0; 46619f jne 4661cb`.
+  Difficulty 0: `4661ae fild [roster+0x7c]` (stat9), `4661b2 fadd [4ea368]` (210.0), `4661b8 fmul
+  [4ea200]` (0.01). Difficulty 1 and 2 alike: `4661cc call 0044aed0(unit)`, `4661d9 mov eax,[eax+0x68]`
+  (the block's u6 slot, clamped [1, 99] at `44b197..44b209`), `+ [roster+0x84]` (stat10), `+0x88`
+  (stat11), `+0x7c` (stat9), as an integer sum; `4661fe fmul [4ea200]`. No 210 bias on that arm.
+- **`00467860` (the port's `refreshUnitMorale`) matches term by term (PINNED):** round((stat7·2.5 +
+  blk+0x68·1.5 + stat8·2.5 + stat10·1.5 + stat11·2.0)·0.1) (`4679a7..4679f3`; `4ea398` 2.5, `4ea258`
+  1.5, `4ea1c0` 2.0, `4ea1c8` 0.1) − round((1 − men/origMen)·25) (`467a04..467a2f`, `+0xbc/+0xb8`,
+  `4ea3a8` 25.0) + terrain Morale (`00414c40(...)+0x38`) + round(hist·0.2) (`46794f..467966`) + weapon
+  `+0x64` (`4679b0`); clamp [1, 99]; `00475250` = ±0.5 then truncate.
+- **Why the port's stat9 differs from the dumps by 1–5 (`oracle-fit/morale_check.py`):** the
+  `+0x68` input, not the formula. `0044aed0` copies the unit's own leader record (`44af08..44af17`,
+  roster `+0x70`), then, when roster `+0xc0` (.UDT f22, attached org id) is not 99999, copies the
+  leader at `g_OrgTable[roster+0xc4].+0x68` (the attached org's commander) over it (`44af19..44af54`;
+  no difficulty gate), then rescales u6/u7/u8 by the leader's health (`0044b8b0`: v·(100 +
+  trunc((health − 99)/2))/100, identity at health 99). Both neighbour-echelon blends are skipped at
+  difficulty 0 (`44af7e`, `44b0c7`: `cmp byte [0x5f3df8],0; je`). With the override, every one of the
+  46 dump units present in HARDEE1.UDT reproduces its dumped stat9 in every refreshed dump a1–a4
+  (`t2c/pins/P-b-override-check.txt`). Oracle units 2011, 2013 (attached, +0xc0 60313) and 2025
+  are in the HARDEE1 dumps but not in the port's HARDEE1 roster, so the T2d [corpus] test covers
+  46 of the dumps' 49 units and must say so. The port reads the own
+  leader only (`leaderInfluenceValue`); porting the override needs a BattleUnit mirror of roster
+  `+0xc4` (a state/save touch) — coordinator decision, recorded in the T2c evidence.
+  - **What the override replaces (PINNED):** the WHOLE 40-dword leader record — `44af3f mov ecx,0x28;
+    44af54 rep movsd` into the scratch block `0x5028e0`, the same straight copy as the own-leader copy
+    at `44af03..44af17`. So every slot comes from the commander: u6 `+0x68`, u7 `+0x6c`, u8 `+0x70`
+    and the health `+0x78` that `0044b8b0` then reads (`44af63`, called on whichever record was
+    copied; `44b8b5..44b8eb` rescale `+0x70`, `+0x6c`, `+0x68` by `+0x78`). Every
+    `leaderInfluenceValue` consumer (refreshUnitMorale u6; statDamageSuccessProbability's
+    difficulty-2 p and the rest/dig-in cap u7; calcAttackNumber and routCheck u8) is affected.
+  - **Runtime writers of roster `+0xc0/+0xc4` (PINNED, `t2c/pins/c0c4-writers-all.txt`,
+    `c0c4-contexts.txt`; a full .text scan for stores with displacement 0xc0/0xc4):** load —
+    `00406c9c`/`00406cad` (the .UDT loader) and `00408c15` (`loader_ResolveRosterRefs`); **runtime —
+    `0044d610` `input_ApplyLeaderAssignCommand`** (the `'C'` order, run from the command queue at
+    `44be46`): `44d63b`/`44d651` set the source unit's `+0xc0`/`+0xc4` to 99999, `44d67e`/`44d68b`
+    set the target unit's to the org's id and index, then it re-runs `loader_ResolveRosterRefs`;
+    **`0046bc16`** (function `0046ad40` in functions.txt; the decomp shard
+    `0046b2d0_ui_OrgDlgProc.c` lines 317-320 shows the same store) stores 99999 into a unit's
+    `+0xc0`; **`004165ba`** (`input_HandleMapClick`, the leader-assign map click) stores
+    `DAT_005072e4` into a unit's `+0xc0`. The other 0xc0/0xc4 stores are org-table pool slots
+    (`433100`, `4addbe`, `[0x7d0fc4]`) or stack frames. **So the attachment changes during a battle:**
+    the override needs a saved field. Coordinator ruling (2026-11-21): not ported in T2c; it is the
+    binding first commit of T2d (field saved in save format v3), with the 46-unit stat9 test, the
+    u7/u8 consumer test and a save/load round trip. The health rescale (`0044b8b0`, identity at the
+    corpus health 99) and the difficulty != 0 neighbour blends (`44af7e..44b0a3`, `44b0c7..44b191`)
+    stay recorded port bounds.
+- **`0045dc00` refreshes stat9 (PORTED, T2c):** `45de1e call 00467860`, `45de26..45de2c mov
+  [unit+0x7c],eax`, after the kind-2 fatigue pair and before the flip, so the terrain Morale term reads
+  the pre-change formation's row. One caller (`44cf29`), so the human toggle and the attack-time
+  reform both get it; `applyFormationToggle` now calls `refreshUnitMorale` there and the undo snapshot
+  restores stat9.
+- **`00466190` ported (T2c, owner ruling 8a):** `fireEstimateBaseTerm(state, unit, difficulty)` is
+  the one base term (firePowerCore term1, 00465b50/00465df0/00465a20); difficulty is threaded once
+  per entry point (`FirePowerContext::difficulty` from resolveAttack's StatRollInputs; a required
+  parameter on retreatCheck/predictBreakOutcome/moraleCheck and the estimates; Prefs in the shell).
+  Corroboration: BULL1's live-oracle panel (HQ 0, Evans 6, Porter 40) is reproduced exactly when the
+  panel units' stat9 is the refreshed value (Porter 74); stat8 gave Porter 41.
+- **Known limit (T2c):** only difficulty 0 is exercised by the grinds, the corpus tests and the
+  oracle fixture; the difficulty != 0 arm of `00466190` (and its threading through resolveAttack,
+  the morale checks and the estimates) is covered by unit tests only
+  (`combat_firepower_test.cpp`, `[stage16][fire-terms]`). For T5-T7.

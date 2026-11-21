@@ -377,8 +377,8 @@ TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evi
     REQUIRE(st.unitsAt(102).size() == 1);
 
     const RetreatResolution result = resolveRetreatOrDestroy(st, /*unitIdx=*/0, /*attackFromHex=*/101,
-                                                              MoraleOutcome::kRout, unitTypes, map, tileInfo,
-                                                              terrFx, transFx);
+                                                              MoraleOutcome::kRout,
+                                                              {unitTypes, weapons, map, tileInfo, terrFx, transFx});
 
     REQUIRE(result.destroyed);
     CHECK(st.units[0].men == 0);
@@ -455,25 +455,26 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
     // formula, this file's own citations there):
     //   strengthAttacker = organizationStrength(80,80,500) = round(0.85^2*500) = 361
     //   strength (firepower) = round(361/9) = 40 (Range=8>1 mounted/long-range scale)
-    //   term1=(80+210)*0.01=2.9; term2=1.0 (class 7 has no TerrFx row in this
+    //   term1=(stat9 90 + 210)*0.01=3.0 (00466190; passWorthiness sets stat9 90);
+    //   term2=1.0 (class 7 has no TerrFx row in this
     //     fixture -> unresolved -> coverValue 0, same documented gap the
     //     "Range>1 formation 0" test above already carries); term4=term5=1.0;
     //     rngTerm=1.20 (FixedRng(40)).
-    //   distance 3: term3 = col "3" = 12 (RAW) -> fp = round(40*1.2*12*2.9) = round(1670.4) = 1670
-    //   distance 6: term3 = col "6" = 3  (RAW) -> fp = round(40*1.2*3*2.9)  = round(417.6)  = 418
+    //   distance 3: term3 = col "3" = 12 (RAW) -> fp = round(40*1.2*12*3.0) = 1728
+    //   distance 6: term3 = col "6" = 3  (RAW) -> fp = round(40*1.2*3*3.0)  = 432
     //   strengthDefender = max(1, organizationStrength(60,60,800)) = round(0.7^2*800) = 392
     //   cover = min(6,10) = 6 (dugIn + Prepared-eligible); weapon 303's own
     //     "Indirect?"==0 so the indirect-zeroes-cover rule doesn't fire.
     //   ratio = strengthAttacker(361)/strengthDefender(392) = 0.9209...;
     //     scaleBase = min((ratio+2)*0.25,3.0) = 0.7302...; attackerClass=7 is
     //     neither `excluded` nor 1/5 -> scale stays 1.0 (scaleBase unused).
-    //   severity1(d3) = (1670 - 6*8*0.01*1670) / (4.0-(10000-1670)*0.0001*3.0)
-    //                 = (1670-801.6) / (4.0-2.499) = 868.4/1.501 = 578.55...
-    //     severity(d3) = 578.55e-4 = 0.057855..., clamp[0,0.5] -> 0.057855
-    //     menKilled(d3) = round(392*0.057855) = round(22.68) = 23
-    //   severity1(d6) = (418-6*8*0.01*418) / (4.0-(10000-418)*0.0001*3.0)
-    //                 = (418-200.64) / (4.0-2.8746) = 217.36/1.1254 = 193.15...
-    //     severity(d6) = 193.15e-4 = 0.019315..., menKilled(d6) = round(392*0.019315) = round(7.57) = 8
+    //   severity1(d3) = (1728 - 6*8*0.01*1728) / (4.0-(10000-1728)*0.0001*3.0)
+    //                 = (1728-829.44) / (4.0-2.4816) = 898.56/1.5184 = 591.78...
+    //     severity(d3) = 591.78e-4 = 0.059178..., clamp[0,0.5] -> 0.059178
+    //     menKilled(d3) = round(392*0.059178) = round(23.20) = 23
+    //   severity1(d6) = (432-6*8*0.01*432) / (4.0-(10000-432)*0.0001*3.0)
+    //                 = (432-207.36) / (4.0-2.8704) = 224.64/1.1296 = 198.87...
+    //     severity(d6) = 198.87e-4 = 0.019887..., menKilled(d6) = round(392*0.019887) = round(7.80) = 8
     // Both land inside the investigator's own pinned "8-23" magnitude, and
     // distance 3 is CLEARLY heavier than distance 6 -- the range-sensitivity
     // this whole task exists to restore. (Pre-fix, term3 was a flat

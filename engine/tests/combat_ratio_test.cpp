@@ -36,8 +36,10 @@ double expectedAttackNumber(int stat9, double terrainTerm = 3.0) {
 
 TerrFxTable stackTerrain() {
     const auto row = [](int unitClass, int formation) {
+        // Morale (col 16) 59 holds the attacker's attack number at .42 with stat9 100, so every
+        // shooter's 00466190 term1 is 3.1 (Stage 16 T2c): ((100*4 + 1)*0.2 - 59)*0.02 = .424.
         return "1\tGrass\t" + std::to_string(unitClass) + "\t" + std::to_string(formation) +
-               "\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+               "\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t59\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
     };
     const std::string tsv = kTerrFxHeader + row(1, 0) + row(1, 1) + row(5, 0) + row(5, 1);
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
@@ -52,6 +54,10 @@ TEST_CASE("morale ratios: exact and adjacent firepower and strength support caps
     const TileInfoTable tiles = makeUniformTileInfo();
     TerrFxTable terrain = makeUniformTerrFx();
     for (auto& row : terrain.rows) row.coverNatural = row.coverPrepared = 0;
+    // Every shooter's 00466190 term1 is (stat9 100 + 210) * 0.01 = 3.1 (Stage 16 T2c); the
+    // attacker's attack number is held at .42 by the terrain Morale term instead of a low stat9:
+    // ((100*4 + 1)*0.2 - 59)*0.02 = .424.
+    for (auto& row : terrain.rows) row.morale = 59;
     const TransFxTable trans = makeUniformTransFx();
     auto stateFor = [&](int smallerMen, int largeWeaponId) {
         ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 40, 40),
@@ -61,14 +67,13 @@ TEST_CASE("morale ratios: exact and adjacent firepower and strength support caps
         set.roster = resolveRoster(set.roster.units, {}, {}, types, weapons);
         BattleState st = buildBattleState(set);
         for (auto& u : st.units) u.supply = 8;
-        for (auto& u : st.units) u.stat7 = u.stat8 = 100;
-        st.units[0].stat9 = 30;  // attackNumber .42: both consumers reach ratios.
+        for (auto& u : st.units) u.stat7 = u.stat8 = u.stat9 = 100;  // attackNumber .42: both reach ratios.
         return st;
     };
     auto checkBoth = [&](int smallerMen, int largeWeaponId, MoraleOutcome expected) {
         const BattleState st = stateFor(smallerMen, largeWeaponId);
-        CHECK(predictBreakOutcome(st, 0, 1, types, weapons, terrain, trans, tiles, map) == expected);
-        CHECK(retreatCheck(st, 0, 1, types, weapons, terrain, trans, tiles, map) == expected);
+        CHECK(predictBreakOutcome(st, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner) == expected);
+        CHECK(retreatCheck(st, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner) == expected);
     };
 
     // At equal Power=50 and zero cover, shots are round(men*3.1*.5).
@@ -104,8 +109,8 @@ TEST_CASE("morale ratios: IEEE zero numerator and denominator follow the strict-
         for (auto& u : st.units) { u.supply = 8; u.stat7 = u.stat8 = 100; }
         st.units[0].stat9 = 30;
         // Strength ratio 20/40=.5 throughout, so only firepower decides.
-        CHECK(predictBreakOutcome(st, 0, 1, types, weapons, terrain, trans, tiles, map) == expected);
-        CHECK(retreatCheck(st, 0, 1, types, weapons, terrain, trans, tiles, map) == expected);
+        CHECK(predictBreakOutcome(st, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner) == expected);
+        CHECK(retreatCheck(st, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner) == expected);
     };
     check(507, 507, MoraleOutcome::kStandFast); // 0/0 is unordered; !(NaN > .5).
     check(507, 501, MoraleOutcome::kRout);      // positive/0 exceeds .5.
@@ -136,8 +141,7 @@ TEST_CASE("morale ratios: directed two-shooter stack rounds each mode-zero shot 
         set.roster.units[3].weaponId = 501;
         set.roster = resolveRoster(set.roster.units, {}, {}, types, weapons);
         BattleState st = buildBattleState(set);
-        for (auto& u : st.units) { u.supply = 8; u.stat7 = u.stat8 = 100; }
-        st.units[0].stat9 = 30;
+        for (auto& u : st.units) { u.supply = 8; u.stat7 = u.stat8 = u.stat9 = 100; }
         st.units[retreat ? 0 : 1].dugIn = true;
         return st;
     };
@@ -165,8 +169,8 @@ TEST_CASE("morale ratios: directed two-shooter stack rounds each mode-zero shot 
             CHECK(roundHalfAway(firePowerDeterministic(st, 2, 0, types, weapons, terrain, trans, tiles, map, aggregate)) == 18);
         }
         const auto outcome = [&](const BattleState& value, bool rear) {
-            return retreat ? retreatCheck(value, 0, 1, types, weapons, terrain, trans, tiles, map, rear)
-                           : predictBreakOutcome(value, 0, 1, types, weapons, terrain, trans, tiles, map, rear);
+            return retreat ? retreatCheck(value, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner, rear)
+                           : predictBreakOutcome(value, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner, rear);
         };
         CHECK(outcome(st, false) == (retreat ? MoraleOutcome::kStandFast : MoraleOutcome::kRout));
         // Rear state switches dug infantry to Natural: 14.508->15.
@@ -175,7 +179,7 @@ TEST_CASE("morale ratios: directed two-shooter stack rounds each mode-zero shot 
         if (retreat) {
             BattleState ordinary = st;
             BattleState rear = st;
-            const StatRollInputs rolls{0, 0, nullptr};
+            const StatRollInputs rolls = kBeginnerNoLog;
             CHECK(resolveMoraleOutcome(ordinary, 0, 1, 1, types, weapons, terrain, trans, tiles, map, rolls).kind ==
                   CombatOutcomeKind::kNone);
             CHECK(resolveMoraleOutcome(rear, 0, 1, 1, types, weapons, terrain, trans, tiles, map, rolls, true).kind ==
@@ -208,22 +212,23 @@ TEST_CASE("predictBreakOutcome: weak defender fire and strength support a low-st
     st.units[1].stat9 = 30;
 
     // organizationStrength: attacker = 1000; defender = round(.325^2*50)=5.
-    // Both use weapon 501, equal elevation, no leader, Natural cover 2.
-    // Direct = round(1000*3.1*.5*1.04)=1612; defender mode-0 shot =
-    // round(5*2.2*.5*1.04)=6, so aggregate/direct=6/1612 < .5;
+    // Both use weapon 501, equal elevation, no leader, Natural cover 2. Term1 is
+    // (stat9 + 210)*.01 (00466190, Stage 16 T2c): attacker 2.4 | 2.8 (stat9 30 | 70),
+    // defender 2.4 (stat9 30). Direct = round(1000*2.4|2.8*.5*1.04) = 1248|1456;
+    // defender mode-0 shot = round(5*2.4*.5*1.04)=6, so aggregate/direct < .5;
     // strength support=5/1000 < .75. The former attacker-at-each-target
     // aggregate was the same shot as direct (ratio 1) and fails this case.
     for (int stat9 : {30, 70}) {
         st.units[0].stat9 = stat9;
         REQUIRE(expectedAttackNumber(stat9) < (stat9 == 30 ? 0.9 : 1.2));
-        CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+        CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
               MoraleOutcome::kStandFast);
 
         st.units[1].men = st.units[1].origMen = 10000;
         // Defender strength=round(.325^2*10000)=1056 and mode-0 firepower
-        // round(1056*2.2*.5*1.04)=1208. Thus 1208/1612 >.5 and
+        // round(1056*2.4*.5*1.04)=1318. Thus 1318/1248|1456 >.5 and
         // 1056/1000 >.75; both support gates now fail.
-        CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+        CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
               (stat9 == 30 ? MoraleOutcome::kRout : MoraleOutcome::kRetreat));
         st.units[1].men = st.units[1].origMen = 50;
     }
@@ -250,7 +255,7 @@ TEST_CASE("predictBreakOutcome: attacker's own escape hatch (stat7/8/9 < 2) -> k
                               // was 1.6 pre-terrain-fix) >= retreatConstant(1.2) -> kStandFast
     st.units[0].stat7 = 1;    // escape hatch: stat7 < 2
 
-    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) == MoraleOutcome::kRout);
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) == MoraleOutcome::kRout);
 }
 
 TEST_CASE("predictBreakOutcome: attackNumber >= retreatConstant(0.9 default) -> kStandFast, "
@@ -274,16 +279,17 @@ TEST_CASE("predictBreakOutcome: attackNumber >= retreatConstant(0.9 default) -> 
     st.units[0].stat8 = 20;
     st.units[0].stat9 = 100;  // attackNumber = (100*4*0.2-3)*0.02 = 1.54 (Wave 3, terrain-inclusive)
     st.units[0].supply = 8;
-    st.units[1].stat7 = st.units[1].stat8 = 100;
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = 100;
     st.units[1].supply = 8;
 
     REQUIRE(expectedAttackNumber(100) >= 1.2);
     // As in the low-stat unsupported fixture, attacker strength is
-    // round(.325*.4*200)=26 and defender strength is 200. The attacker
-    // mode-1 shot rounds to 31, defender mode-0 shot to 322 (Natural=2):
-    // both 322/31 > .5 and 200/26 > .75 defeat support. Without this
-    // early return, attackNumber 1.54 would fall through to kRetreat.
-    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+    // round(.325*.4*200)=26 and defender strength is 200. Term1 (stat9 + 210)*.01:
+    // the attacker mode-1 shot is round(26*3.1*.5*1.04)=42, the defender mode-0
+    // shot round(200*3.1*.5*1.04)=322 (Natural=2): both 322/42 > .5 and
+    // 200/26 > .75 defeat support. Without this early return, attackNumber
+    // 1.54 would fall through to kRetreat.
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
          MoraleOutcome::kStandFast);
 }
 
@@ -303,11 +309,11 @@ TEST_CASE("predictBreakOutcome: strong lone defender defeats support and routs a
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 20;
     st.units[0].stat9 = 30;
-    st.units[1].stat7 = st.units[1].stat8 = 100;
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = 100;
     st.units[1].supply = 8;  // 200 strength vs attacker's round(.325*.4*200)=26.
 
     REQUIRE(expectedAttackNumber(30) < 0.9);
-    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) == MoraleOutcome::kRout);
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) == MoraleOutcome::kRout);
 }
 
 // RE 00464760:192-223 -- the routConstant-band gate is skipped entirely in the
@@ -345,12 +351,12 @@ TEST_CASE("predictBreakOutcome: attackNumber in the rout..retreat band, "
     // (70*4*0.2-3)*0.02 = 1.06, comfortably inside [routConstant 0.9,
     // retreatConstant 1.2).
     st.units[0].stat9 = 70;
-    st.units[1].stat7 = st.units[1].stat8 = 100;
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = 100;
     st.units[1].supply = 8;
 
     REQUIRE(expectedAttackNumber(70) >= 0.9);
     REQUIRE(expectedAttackNumber(70) < 1.2);
-    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
          MoraleOutcome::kRetreat);
 }
 
@@ -378,18 +384,18 @@ TEST_CASE("predictBreakOutcome: the override constants (routConstant/retreatCons
     st.units[0].stat8 = 20;
     st.units[0].stat9 = 30;  // attackNumber=0.42 (Wave 3, terrain-inclusive; was 0.48 pre-terrain-fix)
     st.units[0].supply = 8;
-    st.units[1].stat7 = st.units[1].stat8 = 100;
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = 100;
     st.units[1].supply = 8;
 
     REQUIRE(expectedAttackNumber(30) < 0.9);   // fails the DEFAULT routConstant band
     REQUIRE(expectedAttackNumber(30) >= 0.2);  // clears the OVERRIDDEN retreatConstant
     // organizationStrength: attacker round(.325*.4*200)=26; defender 200.
-    // The attacker mode-1 shot is round(26*2.3*.5*1.04)=31. The lone
-    // Specialist's mode-0 shot has no terrain row and is 200*3.1*.5=310.
-    // Thus aggregate/direct=310/31 > .5 and strength support=200/26 > .75:
+    // Term1 (stat9 + 210)*.01: the attacker mode-1 shot is round(26*2.4*.5*1.04)=32.
+    // The lone Specialist's mode-0 shot has no terrain row and is 200*3.1*.5=310.
+    // Thus aggregate/direct=310/32 > .5 and strength support=200/26 > .75:
     // without the Specialist override, .42 < default routConstant .9 and
     // the unsupported attacker routs. With it, .42 >= retreatConstant .2.
-    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
          MoraleOutcome::kStandFast);
 }
 
@@ -412,8 +418,8 @@ TEST_CASE("predictBreakOutcome: the override does NOT fire when the attacker's o
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 20;
     st.units[0].stat9 = 30;
-    st.units[1].stat7 = st.units[1].stat8 = 100;
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = 100;
     st.units[1].supply = 8;
 
-    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) == MoraleOutcome::kRout);
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) == MoraleOutcome::kRout);
 }

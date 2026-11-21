@@ -14,7 +14,7 @@ namespace {
 // gate/fatigue-term difference (fire_estimate.h's own citation). Ported off
 // re/export/decomp's own two files this task, term-by-term:
 //
-//   base = fireEstimateBaseTerm(unit)          // FUN_00466190, step 2
+//   base = fireEstimateBaseTerm(state, unit, difficulty) // FUN_00466190, step 2
 //   weaponTerm = weaponPowerTerm(unit, weapons) // FUN_00466350, step 4 -- the
 //     FLAT Power*0.01 reading ONLY (combat.h's own citation): neither
 //     fireEstimateForOwnUnit nor fireEstimateForEnemyUnit carries a live
@@ -61,11 +61,11 @@ namespace {
 // nearby example -- or the panel painter calls a THIRD function this pass
 // didn't find).
 double fireEstimateCore(const BattleState& state, int queriedIdx, const SpreadTable& unitTypes,
-                        const SpreadTable& weapons, double fatigueTerm) {
+                        const SpreadTable& weapons, int difficulty, double fatigueTerm) {
     const BattleUnit& unit = state.units[size_t(queriedIdx)];
     if (unit.supply == 0) return 0.0;
 
-    const double base = fireEstimateBaseTerm(unit);
+    const double base = fireEstimateBaseTerm(state, unit, difficulty);
     const double weaponTerm = weaponPowerTerm(unit, weapons);
     const double elevFactor = 1.0;
 
@@ -106,15 +106,15 @@ double fireEstimateCore(const BattleState& state, int queriedIdx, const SpreadTa
 }  // namespace
 
 int fireEstimateForOwnUnit(const BattleState& state, int queriedIdx, const SpreadTable& unitTypes,
-                           const SpreadTable& weapons) {
+                           const SpreadTable& weapons, int difficulty) {
     // No FUN_00466590 fatigue term -- the Own variant's own callgraph does
     // NOT include 00466590 (only the Enemy variant does; fire_estimate.h's
     // own citation), so fatigueTerm is a fixed 1.0 here, not an open item.
-    return int(fireEstimateCore(state, queriedIdx, unitTypes, weapons, /*fatigueTerm=*/1.0));
+    return int(fireEstimateCore(state, queriedIdx, unitTypes, weapons, difficulty, /*fatigueTerm=*/1.0));
 }
 
 int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int referenceIdx,
-                             const SpreadTable& unitTypes, const SpreadTable& weapons) {
+                             const SpreadTable& unitTypes, const SpreadTable& weapons, int difficulty) {
     if (referenceIdx < 0) return 0;  // DAT_005e1730 == -1 gate (fire_estimate.h's own citation)
 
     // FUN_00466590's own "defenses this turn" fatigue discount -- defaulted
@@ -122,15 +122,15 @@ int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int refer
     // already carries (no per-attack defense-count tracking exists in
     // BattleState yet).
     const double fatigueTerm = 1.0;
-    return int(fireEstimateCore(state, queriedIdx, unitTypes, weapons, fatigueTerm));
+    return int(fireEstimateCore(state, queriedIdx, unitTypes, weapons, difficulty, fatigueTerm));
 }
 
 int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
-                     const SpreadTable& weapons) {
+                     const SpreadTable& weapons, int difficulty) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     if (unit.supply == 0) return 0;
 
-    const double base = fireEstimateBaseTerm(unit);  // FUN_00466190
+    const double base = fireEstimateBaseTerm(state, unit, difficulty);  // FUN_00466190
     const int weaponRange = weaponIntCol(unit, weapons, "Range", 0);
 
     // FUN_00466350(unit, /*param_2=*/99999, /*param_3=*/0, /*param_4=*/99999,
@@ -160,10 +160,11 @@ int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& u
 }
 
 int hexFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
-                    const SpreadTable& weapons) {
+                    const SpreadTable& weapons, int difficulty) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     int total = 0;
-    for (int occupant : state.unitsAt(unit.hexId)) total += unitFireEstimate(state, occupant, unitTypes, weapons);
+    for (int occupant : state.unitsAt(unit.hexId))
+        total += unitFireEstimate(state, occupant, unitTypes, weapons, difficulty);
     return total;
 }
 

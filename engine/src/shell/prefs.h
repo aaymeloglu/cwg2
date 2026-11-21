@@ -62,6 +62,10 @@ struct Prefs {
     bool save(const std::filesystem::path& path) const;
 };
 
+// The rules layer's difficulty, DAT_005f3df8's int value (0/1/2 = Beginner/Intermediate/
+// Advanced), 0 when no prefs are attached: the one shell read for every rules caller.
+inline int rulesDifficulty(const Prefs* prefs) { return prefs ? static_cast<int>(prefs->difficulty) : 0; }
+
 // Stage 9 Task 4: where a real save game lives --
 // `~/Library/Application Support/CWG2/SAVEGAME/` (beside `Prefs::defaultPath`'s
 // own `prefs.ini`, same $HOME-unset fallback idiom: `SAVEGAME/` in the cwd for

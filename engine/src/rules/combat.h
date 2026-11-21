@@ -16,6 +16,7 @@
 #include "rules/movement.h"
 #include "rules/presentation.h"
 #include "rules/rng.h"
+#include "rules/rule_tables.h"
 #include "rules/stat_roller.h"  // the decrement types and 00466b80 (moved out, Stage 16 T2b)
 
 namespace cwg2 {
@@ -119,13 +120,20 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
 void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass role, double casualtySeverityRatio,
                             const StatRollInputs& rolls);
 
-// FUN_00466190 ("morale-ish" term, non-autoplay branch -- the only one
-// relevant to human hotseat play): `(stat8 + 210.0) * 0.01`, bias raw-PE-
-// verified (`_DAT_004ea368`). Shared between firePowerCore's own term1 and
-// fire_estimate.cpp's identical call to the SAME address (combat.md's "Fire
-// estimate" section + Task 11's own callgraph read: 00465b50/00465df0 both
-// call 00466190 directly).
-double fireEstimateBaseTerm(const BattleUnit& u);
+// FUN_00466190, firepower term1 (Stage 16 T2c, owner ruling 8a; oracle-fit F3), switched on
+// the difficulty byte DAT_005f3df8 (466193 `cmp byte [0x5f3df8],0`):
+//   0 (Beginner): (stat9 + 210.0) * 0.01 -- 4661ae fild +0x7c, 4661b2 + 210.0 (4ea368),
+//     4661b8 * 0.01 (4ea200). Not stat8, as the port read before Stage 16.
+//   any other:    (u6 + stat10 + stat11 + stat9) * 0.01, an integer sum with no bias --
+//     4661cc 0044aed0(unit), 4661d9 its +0x68 slot (u6, LeaderInfluenceSlot::kMoraleBlend,
+//     clamped [1, 99]), + roster +0x84, +0x88, +0x7c, 4661fe * 0.01.
+// The one base term: firePowerCore's term1 and every fire estimate (00465b50, 00465df0,
+// 00465a20 call the same address) read it here, with their entry point's difficulty.
+// u6 comes from leaderInfluenceValue, own leader only: see its PORT BOUND block below
+// (LeaderInfluenceSlot). 0044aed0's attached-org commander override (44af19..44af54, the
+// whole leader record) lands in T2d with a saved field; the health rescale and the
+// difficulty != 0 neighbour blends stay port bounds (re/notes/combat.md, Stage 16 T2c).
+double fireEstimateBaseTerm(const BattleState& state, const BattleUnit& u, int difficulty);
 
 // FUN_00466350's weapon-power term, param_3==0 branch, flat sub-case ONLY
 // (Range<=1): the weapon's own "Power" column * 0.01. fire_estimate.cpp's
@@ -311,6 +319,9 @@ struct FirePowerContext {
     // FORWARD shot of an indirect attack; the return-fire context keeps 1.0
     // (the counter-fire multipliers :245-260 are #11, out of scope).
     double indirectFireMultiplier = 1.0;
+    // DAT_005f3df8, 00466190's arm (fireEstimateBaseTerm): the attack's difficulty, set
+    // once per entry point (resolveAttack, the morale checks); 0 = Beginner.
+    int difficulty = 0;
 };
 
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
@@ -643,9 +654,7 @@ double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, Le
 // place (`leaderInfluenceValue`'s own body), not duplicated here.
 int leaderU7For(const BattleState& state, const BattleUnit& unit);
 
-int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
-                      const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
-                      const ScenarioMap& map);
+int refreshUnitMorale(BattleState& state, int unitIdx, const RuleTables& tables);
 
 // combat_DrlAttemptRally (`00463b40`): BOTH the automatic single-roll
 // variant (`param_2 != 0`, re/annotations/functions.d/sweep.tsv's own
@@ -888,7 +897,8 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
 // Mortar).
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
+                           const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                           bool coverRearState = false);
 
 // combat_DrlPredictBreakOutcome (`00464760`, combat.md's own W1-B fix-round
 // full unpack -- raw-disasm byte-verified end to end after an earlier pass's
@@ -939,7 +949,8 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int defenderIdx,
                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                  const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
+                                  const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                                  bool coverRearState = false);
 
 // 004dca30(col, row, unit, 1) in full: may `unitIdx` end a retreat in `hexId`
 // (or, for the melee ladder's flank probe, stand there)? The 00475620 on-map
@@ -949,9 +960,7 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
 // (4dcb05) and pass stackPairAllowed; then the Flee rule, retreatAdmits
 // (00415680 flag 1). No attacker-hex test here. Every retreat.cpp probe uses
 // this same check.
-bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
-                         const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                         const TransFxTable& transFx);
+bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const RuleTables& tables);
 
 // combat_DrlFindRetreatHexSearch, 0048a490 mode 0, as 00498be0 calls it (#38):
 // origin = the unit's hex, away = and excluded = `awayFromHex` (g_ComboAttackerHex).
@@ -966,9 +975,7 @@ bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const
 // frame's result is cached per (origin, away, budget) for this one call: exact,
 // it only skips repeats of an identical frame.
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
-                                  const SpreadTable& unitTypes, const ScenarioMap& map,
-                                  const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                  const TransFxTable& transFx);
+                                  const RuleTables& tables);
 
 // 00491260 rung 9 (4914b7..4914e7, combat.md Q4, B): 0048ab80(unit,
 // DAT_004f9ed4, target, 1), 0048a490 mode 1 from the attack-from hex toward
@@ -979,8 +986,7 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
 // (48a67f) never applies, so none admitting is -1 (false). 004748a0(r, target)
 // holds for any found r (both flank hexes border the target).
 bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexId, int targetHexId,
-                         const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
-                         const TerrFxTable& terrFx, const TransFxTable& transFx);
+                         const RuleTables& tables);
 
 // combat_DrlResolveRetreatOrDestroy, 00498be0 (Q8). `outcome` is only a
 // guard: kStandFast returns at once; kRout and kRetreat are handled alike, and
@@ -1004,15 +1010,14 @@ struct RetreatResolution {
     int destinationHexId = -1;
 };
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
-                                          MoraleOutcome outcome, const SpreadTable& unitTypes,
-                                          const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                          const TerrFxTable& terrFx, const TransFxTable& transFx);
+                                          MoraleOutcome outcome, const RuleTables& tables);
 
 // routCheck, then retreatCheck when routCheck stands fast: the slot outcome
 // every wrapper computes before its rout/retreat stores.
 MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState);
+                          const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                          bool coverRearState);
 
 // The full moraleCheck -> (rout collapse) -> resolveRetreatOrDestroy ->
 // outcome-kind orchestration for resolveAttack's defender loop (the four
@@ -1062,9 +1067,7 @@ struct AttackerRelocation {
                             // failed search keeps the attacker's own hex (port bound)
 };
 AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attackerIdx, int defenderHex,
-                                            const SpreadTable& unitTypes, const ScenarioMap& map,
-                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                            const TransFxTable& transFx);
+                                            const RuleTables& tables);
 // 0048e740's attacker slot for a broken attacker (48f42f..48f4bd): a rout
 // collapses first (48f450 formation 0, 48f46c outcome code 2), then 00498990
 // moves it (00497550; a no-op on its own hex). kStandFast is a no-op. The kind
@@ -1072,9 +1075,7 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
 // only kRetreat (slot outcome still 1, 498b21) loses min(2, supply) supply
 // (498b6a..498b9e) and is announced with string 29 (kAttackersWithdrewText).
 MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, MoraleOutcome outcome,
-                                           int defenderHex, const SpreadTable& unitTypes, const ScenarioMap& map,
-                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                           const TransFxTable& transFx);
+                                           int defenderHex, const RuleTables& tables);
 
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).

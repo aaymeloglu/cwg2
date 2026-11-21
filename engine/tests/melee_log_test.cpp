@@ -254,7 +254,7 @@ TEST_CASE("resolveAttack fills the Stage 16 melee result fields with today's val
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
         const MoraleOutcome predicted =
-            predictBreakOutcome(before, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, false);
+            predictBreakOutcome(before, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, kBeginner, false);
         REQUIRE(predicted == MoraleOutcome::kRetreat);
         CHECK(r.attackerSlotOutcome == static_cast<int>(predicted));
         CHECK(r.exchanges == 2);

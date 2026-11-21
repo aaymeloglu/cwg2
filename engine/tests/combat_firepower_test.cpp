@@ -10,6 +10,7 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/fire_estimate.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -42,7 +43,7 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
     const TransFxTable transFx = makeUniformTransFx();
 
-    // term1 = (stat8=0 + 210.0) * 0.01 = 2.1
+    // term1 = (stat9=0 + 210.0) * 0.01 = 2.1 (00466190 at difficulty 0, Stage 16 T2c)
     // term2 = Natural(2) * 0.02 + 1.0 = 1.04 (mode 1, Range 0, class 1;
     // Stage 12 raw-PE pin 004ea308)
     // term3 = Power(50) * 0.01 = 0.5
@@ -677,4 +678,125 @@ TEST_CASE("checkRearAttack: a second attack from the opposite side answers true,
     // Second attack, from B (S side, the opposite of A's direction) -- IS a
     // rear attack.
     CHECK(checkRearAttack(st, 1, 101, weapons));
+}
+
+// ---- Stage 16 T2c: 00466190, firepower term1 (owner ruling 8a) ----
+
+namespace {
+// Two healthy 1000-man class-1 infantry with the 501 musket (Power 50, Range 0), adjacent.
+// organizationStrength(99, 99, 1000) = 985, so every 00465a20 estimate is 985 * 0.5 * term1.
+struct FireTermFixture {
+    CombatFixture fx;
+    BattleModel model = healthyCombatModel(fx, {{1000, 0, 0, 9001, 501, 1000}, {2000, 1, 1, 9001, 501, 1000}});
+    BattleState& st = model.state;
+    double firePower(int difficulty) const {
+        FirePowerContext context;
+        context.difficulty = difficulty;
+        return firePowerDeterministic(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                                      context);
+    }
+    int estimate(int difficulty) const { return unitFireEstimate(st, 0, fx.unitTypes, fx.weapons, difficulty); }
+};
+}  // namespace
+
+TEST_CASE("Stage 16 T2c: firePowerCore term1 reads stat9 at difficulty 0 (00466190 4661ae)",
+          "[stage16][fire-terms]") {
+    FireTermFixture f;
+    BattleUnit& u = f.st.units[0];
+    u.stat9 = 60;
+    // 4661ae fild +0x7c (stat9), 4661b2 + 210.0 (4ea368), 4661b8 * 0.01 (4ea200).
+    CHECK(fireEstimateBaseTerm(f.st, u, kBeginner) == Catch::Approx(2.7));
+    u.stat8 = 10;  // stat8 feeds the strength term only, never term1
+    CHECK(fireEstimateBaseTerm(f.st, u, kBeginner) == Catch::Approx(2.7));
+    u.stat8 = 99;
+    const double at60 = f.firePower(kBeginner);
+    u.stat9 = 70;
+    CHECK(f.firePower(kBeginner) / at60 == Catch::Approx(280.0 / 270.0));
+    // The estimates share the one base term: 985 * 0.5 * (stat9 + 210) * 0.01, rounded half away.
+    u.stat9 = 10;
+    CHECK(f.estimate(kBeginner) == 1084);  // 1083.5
+    CHECK(fireEstimateForOwnUnit(f.st, 0, f.fx.unitTypes, f.fx.weapons, kBeginner) == 11);  // 10.835
+    u.stat9 = 99;
+    CHECK(f.estimate(kBeginner) == 1522);  // 1521.825
+    CHECK(fireEstimateForOwnUnit(f.st, 0, f.fx.unitTypes, f.fx.weapons, kBeginner) == 15);  // 15.21825
+}
+
+TEST_CASE("Stage 16 T2c: the difficulty != 0 arm of 00466190 sums u6 + stat10 + stat11 + stat9 with no bias "
+          "(4661cb..466210)", "[stage16][fire-terms]") {
+    FireTermFixture f;
+    BattleUnit& u = f.st.units[0];
+    u.stat9 = 60; u.stat10 = 70; u.stat11 = 80;
+    // No leader: 0044aed0's +0x68 clamps to 1 (44b197..44b209).
+    CHECK(fireEstimateBaseTerm(f.st, u, 1) == Catch::Approx((1 + 70 + 80 + 60) * 0.01));
+    LeaderState leader;
+    leader.u6 = 40; leader.u7 = 5; leader.u8 = 5;
+    f.st.leaders.push_back(leader);
+    u.leaderIdx = 0;
+    for (int difficulty : {1, 2}) {
+        CAPTURE(difficulty);
+        // 4661cc 0044aed0, 4661d9 +0x68 (u6), + stat10 (+0x84), + stat11 (+0x88), + stat9 (+0x7c), * 0.01.
+        CHECK(fireEstimateBaseTerm(f.st, u, difficulty) == Catch::Approx(2.5));
+        CHECK(f.firePower(difficulty) / f.firePower(kBeginner) == Catch::Approx(2.5 / 2.7));
+        CHECK(f.estimate(difficulty) == 1231);  // 985 * 0.5 * 2.5 = 1231.25
+    }
+    CHECK(fireEstimateBaseTerm(f.st, u, kBeginner) == Catch::Approx(2.7));  // the leader never enters difficulty 0
+}
+
+TEST_CASE("Stage 16 T2c: the morale checks' fire ratios read 00466190 at the caller's difficulty",
+          "[stage16][fire-terms]") {
+    FireTermFixture f;
+    // Unit 0 (stat9 20: attack number ((20*4 + 1)*0.2 - 3)*0.02 = .264, under both thresholds) faces unit 1
+    // (600 men, strength ratio .6 <= .75). Term1: difficulty 0 gives 2.3 vs 3.09, so 1's shot over 0's is
+    // ~.6*1.34 > .5 (not supported: rout); difficulty 1 gives (1+99+99+20)*0.01 = 2.19 vs (1+1+1+99)*0.01 =
+    // 1.02, ~.6*.47 < .5 (supported: stand fast).
+    BattleUnit& u0 = f.st.units[0];
+    BattleUnit& u1 = f.st.units[1];
+    u0.stat9 = 20;
+    u1.men = u1.origMen = 600;
+    u1.stat10 = u1.stat11 = 1;
+    const auto& fx = f.fx;
+    for (const auto& [difficulty, expected] :
+         {std::pair{kBeginner, MoraleOutcome::kRout}, std::pair{1, MoraleOutcome::kStandFast}}) {
+        CAPTURE(difficulty);
+        CHECK(retreatCheck(f.st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                           difficulty) == expected);
+        CHECK(predictBreakOutcome(f.st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                                  difficulty) == expected);
+    }
+}
+
+TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to both shots and the defender's morale",
+          "[stage16][fire-terms]") {
+    // Attacker: 600 healthy men, stat10/11 10, so term1 is 3.09 at difficulty 0 and (1 + 10 + 10 + 99) *
+    // 0.01 = 1.2 otherwise. Defender: 10000 men at stat7/8 10 (strength 1056, refreshed stat9 ~40, attack
+    // number under .9) with stat10/11 99, so its term1 is ~2.5 at difficulty 0 and ~2.39 otherwise. At
+    // difficulty 0 the attacker's shot over the defender's own is ~.69 > .5 (unsupported: rout, no return
+    // shot); at difficulty 1 it is ~.28 (supported: stands and fires back). Pinned values come from the
+    // port; each assertion fails if one of resolveAttack's difficulty paths reads 0 instead (mutation
+    // matrix M8-M10: resolveMoraleOutcome, the forward-shot context, the return-shot context).
+    const auto run = [](int difficulty) {
+        FireTermFixture f;
+        BattleUnit& att = f.st.units[0];
+        BattleUnit& def = f.st.units[1];
+        att.men = att.origMen = 600;
+        att.stat10 = att.stat11 = 10;
+        def.men = def.origMen = 10000;
+        def.stat7 = def.stat8 = 10;
+        FixedRng rng(20);
+        AttackOptions opts;
+        opts.eligibility.difficulty = difficulty;
+        return resolveAttack(f.st, 0, def.hexId, f.fx.unitTypes, f.fx.weapons, f.fx.terrFx, f.fx.transFx,
+                             f.fx.tileInfo, f.fx.map, rng, nullptr, opts);
+    };
+    const AttackResult beginner = run(kBeginner);
+    REQUIRE(beginner.ok);
+    CHECK(beginner.defenderCasualties == 42);
+    CHECK(beginner.defenderOutcomeKind == CombatOutcomeKind::kRout);
+    CHECK(beginner.attackerCasualties == 0);
+
+    const AttackResult intermediate = run(1);
+    REQUIRE(intermediate.ok);
+    CHECK(intermediate.defenderCasualties == 19);  // the forward shot at term1 1.2
+    CHECK(intermediate.defenderOutcomeKind == CombatOutcomeKind::kNone);
+    CHECK(intermediate.attackerCasualties == 13);  // the return shot at the defender's difficulty-1 term1
 }

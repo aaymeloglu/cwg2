@@ -130,10 +130,11 @@ struct TerrFxRow {
     // columns 19-22 "O-digin"/"H-digin"/"O-Rest"/"H-Rest":
     //   REST : stat7 <- terrainFX+0x4c = O-Rest (col 21) ; stat8 <- +0x50 = H-Rest (col 22)
     //   DIGIN: stat7 <- terrainFX+0x44 = O-digin (col 19); stat8 <- +0x48 = H-digin (col 20)
-    // Corpus-cross-checked: Grass infantry (id 1, class 1, form 0) carries
-    // O-Rest=-8/H-Rest=-8 -> N=8, matching the live-oracle REST session's
-    // Bonham Org 80->86/Hlth 79->85 (+6, not f(8, 65) = 5 -- that session is
-    // not re-derived under the fixed roller); the "7"/"8"
+    // Live-oracle cross-check: the REST session's Bonham stood on hex 6136 in
+    // column, where O-Rest = H-Rest = -9 -> N = 9 and f(9, 65) = 6, matching
+    // Org 80->86 / Hlth 79->85. orders.md's "Grass -8" is a separate corpus
+    // row check: TERRFX id 1, class 1, formation 0 carries O-Rest = H-Rest = -8
+    // (formation 1: -7). The "7"/"8"
     // suffixes name the BattleUnit stat each feeds, NOT a semantic stat name
     // (the .UDT col 7/8/9 -> experience/health/morale/... order stays OPEN,
     // battle_state.h's own "do not invent" note).

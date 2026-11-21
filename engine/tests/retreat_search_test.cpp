@@ -42,6 +42,7 @@ struct SearchBoard {
     TerrFxTable terrain = makeUniformTerrFx();
     TransFxTable trans = makeUniformTransFx();
     BattleState state;
+    RuleTables tables() const { return {types, weapons, map, tiles, terrain, trans}; }
 
     int add(int typeIdx, int hexId, int side, int formation = 1) {
         BattleUnit u;
@@ -75,13 +76,13 @@ struct SearchBoard {
         for (int id : keep) open(id);
     }
     std::optional<int> search(int unitIdx, int awayHex) const {
-        return findRetreatHex(state, unitIdx, awayHex, types, map, tiles, terrain, trans);
+        return findRetreatHex(state, unitIdx, awayHex, tables());
     }
     bool admits(int unitIdx, int hexId) const {
-        return admitsOnOriginalMap(state, unitIdx, hexId, types, map, tiles, terrain, trans);
+        return admitsOnOriginalMap(state, unitIdx, hexId, tables());
     }
     RetreatResolution resolve(int unitIdx, int awayHex, MoraleOutcome outcome) {
-        return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, types, map, tiles, terrain, trans);
+        return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, tables());
     }
     // Difficulty 0, day phase, no decrement record, unless a test passes its own rolls.
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
@@ -92,10 +93,10 @@ struct SearchBoard {
                                     rolls);
     }
     AttackerRelocation relocation(int attacker, int defenderHex) const {
-        return chooseAttackerRelocation(state, attacker, defenderHex, types, map, tiles, terrain, trans);
+        return chooseAttackerRelocation(state, attacker, defenderHex, tables());
     }
     MoraleOutcomeResult relocate(int attacker, MoraleOutcome outcome, int defenderHex) {
-        return relocateBrokenAttacker(state, attacker, outcome, defenderHex, types, map, tiles, terrain, trans);
+        return relocateBrokenAttacker(state, attacker, outcome, defenderHex, tables());
     }
     // 00498990 boards: the attacker (side 0) and a stack-compatible artillery partner on
     // 2020 (occupancy 2, so the own hex never admits), the defender on 2220. The
@@ -595,10 +596,7 @@ TEST_CASE("HARDEE1 Hall's Bde (2021) at 6856 retreats straight back from 6855 to
     const auto root = test::corpusDataRoot();
     if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
-    const auto types = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
-    const auto tiles = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
-    const auto terrain = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
-    const auto trans = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    const test::CorpusRuleTables tables = test::loadCorpusRuleTables(paths);
     const ScenarioSet set = loadScenarioSet(paths, findScenarioManifestByStem(paths, "HARDEE1"));
     BattleState state = buildBattleState(set);
     const auto byRoster = [&](int id) {
@@ -614,7 +612,7 @@ TEST_CASE("HARDEE1 Hall's Bde (2021) at 6856 retreats straight back from 6855 to
     REQUIRE(state.units[size_t(hall)].formation == 1);
     REQUIRE(state.unitsAt(6855).empty());
     state.moveUnit(vaughn, 6855);
-    CHECK(findRetreatHex(state, hall, 6855, types, set.map, tiles, terrain, trans) == std::optional<int>{6857});
+    CHECK(findRetreatHex(state, hall, 6855, tables.view(set.map)) == std::optional<int>{6857});
 }
 
 TEST_CASE("00498990 step 1: a lone attacker keeps its own hex, even on refused terrain",
@@ -914,11 +912,10 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
         atOrigin.units[size_t(f.unit)].stat8 = 36;  // the found branch's rolls come first: f(4, 65), f(2, 65)
         atOrigin.units[size_t(f.unit)].stat7 = 38;
         const int expected =
-            refreshUnitMorale(atOrigin, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles, f.b.map);
+            refreshUnitMorale(atOrigin, f.unit, f.b.tables());
         BattleState atDestination = f.b.state;
         atDestination.moveUnit(f.unit, 103);
-        REQUIRE(refreshUnitMorale(atDestination, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles,
-                                  f.b.map) != expected);
+        REQUIRE(refreshUnitMorale(atDestination, f.unit, f.b.tables()) != expected);
         REQUIRE(expected != 54);
         REQUIRE(f.resolve().kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat9 == expected);
@@ -1076,10 +1073,9 @@ TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 004
         rolled.units[size_t(f.unit)].stat8 = 36;
         rolled.units[size_t(f.unit)].stat7 = 38;
         const int expected =
-            refreshUnitMorale(rolled, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles, f.b.map);
+            refreshUnitMorale(rolled, f.unit, f.b.tables());
         BattleState unrolled = f.b.state;
-        REQUIRE(refreshUnitMorale(unrolled, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles,
-                                  f.b.map) != expected);
+        REQUIRE(refreshUnitMorale(unrolled, f.unit, f.b.tables()) != expected);
         REQUIRE(f.resolve(0, 0, nullptr).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat9 == expected);
     }

@@ -34,6 +34,7 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "rules/rule_tables.h"
 
 namespace cwg2::test {
 
@@ -49,6 +50,8 @@ struct CorpusRuleTables {
     TerrFxTable terrFx;
     TransFxTable transFx;
     TileInfoTable tileInfo;
+    // The rules' RuleTables over these loaded tables and a scenario map (all borrowed).
+    RuleTables view(const ScenarioMap& map) const { return {unitTypes, weapons, map, tileInfo, terrFx, transFx}; }
 };
 inline CorpusRuleTables loadCorpusRuleTables(const GameDataPaths& paths) {
     return {loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT"), loadSpreadTable(paths.spreadDir() / "WEAPON.TXT"),

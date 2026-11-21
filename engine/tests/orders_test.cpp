@@ -181,7 +181,7 @@ TEST_CASE("applyFormationToggle flips formation and spends the TerrFxRow Form-co
     UndoStack undo;
 
     REQUIRE(st.units[0].formation == 0);
-    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
+    const OrderResult r = applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo, kBeginnerNoLog);
     REQUIRE(r.ok);
     CHECK(st.units[0].formation == 1);
     CHECK(st.units[0].mp == 18 - 3);  // Form=3 at formation 0 (pre-toggle)
@@ -201,7 +201,7 @@ TEST_CASE("applyFormationToggle clears dug-in, and undo restores it (Stage 6 pas
     st.units[0].dugIn = true;  // entrenched before the toggle
     UndoStack undo;
 
-    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog).ok);
+    REQUIRE(applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo, kBeginnerNoLog).ok);
     CHECK_FALSE(st.units[0].dugIn);  // state_ApplyFormationChange 0045dc00:90 -- reforming breaks entrenchment
 
     REQUIRE(undo.undoLast(st));
@@ -222,7 +222,7 @@ TEST_CASE("applyFormationToggle rejects a unit whose type can't change formation
     BattleState st = buildBattleState(set);
     UndoStack undo;
 
-    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
+    const OrderResult r = applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo, kBeginnerNoLog);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].formation == 0);
     CHECK(st.units[0].mp == 18);
@@ -241,7 +241,7 @@ TEST_CASE("applyFormationToggle rejects when the Form cost exceeds remaining MP"
     BattleState st = buildBattleState(set);
     UndoStack undo;
 
-    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
+    const OrderResult r = applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo, kBeginnerNoLog);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].formation == 0);
     CHECK(st.units[0].mp == 18);
@@ -268,7 +268,7 @@ TEST_CASE("applyFormationToggle HARD-BLOCKS a resolved Form total < 1 -- it is N
         BattleState st = buildBattleState(set);
         UndoStack undo;
 
-        const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
+        const OrderResult r = applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo, kBeginnerNoLog);
         CHECK_FALSE(r.ok);
         CHECK(st.units[0].formation == 0);  // no partial/free reform
         CHECK(st.units[0].mp == 18);         // nothing charged
@@ -284,7 +284,7 @@ TEST_CASE("applyFormationToggle HARD-BLOCKS a resolved Form total < 1 -- it is N
         BattleState st = buildBattleState(set);
         UndoStack undo;
 
-        const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
+        const OrderResult r = applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo, kBeginnerNoLog);
         CHECK_FALSE(r.ok);
         CHECK(st.units[0].formation == 0);
         CHECK(st.units[0].mp == 18);
@@ -315,10 +315,10 @@ TEST_CASE("applyFormationToggle's own trajectory matches the observed 13->10->6-
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8, /*movePoints=*/7)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, kBeginnerNoLog).ok);
+    REQUIRE(applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, nullptr, kBeginnerNoLog).ok);
     CHECK(st.units[0].mp == 4);   // 7 - Form(formation0)=3
     CHECK(st.units[0].formation == 1);
-    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, kBeginnerNoLog).ok);
+    REQUIRE(applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, nullptr, kBeginnerNoLog).ok);
     CHECK(st.units[0].mp == 0);   // 4 - Form(formation1)=4
     CHECK(st.units[0].formation == 0);
 }
@@ -342,7 +342,7 @@ TEST_CASE("applyFormationToggle is class-agnostic -- the same function flavors c
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, kBeginnerNoLog).ok);
+    REQUIRE(applyFormationToggle(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, nullptr, kBeginnerNoLog).ok);
     CHECK(st.units[0].formation == 1);  // "mounted" <-> "dismounted", same 0/1 bit as infantry line/march
     CHECK(st.units[0].mp == 18 - 6);
 }
@@ -367,7 +367,7 @@ TEST_CASE("prepareAttackFormation flips a melee infantry from march (0) to line 
     BattleState st = buildBattleState(set);
     REQUIRE(st.units[0].formation == 0);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
+    const OrderResult r = prepareAttackFormation(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
     CHECK(r.ok);
     CHECK(st.units[0].formation == 1);   // now in line -- fires from the deployed formation
     CHECK(st.units[0].mp == 18 - 3);     // charged the Form=3 cost
@@ -386,7 +386,7 @@ TEST_CASE("prepareAttackFormation leaves cavalry (class 5) alone -- it attacks m
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
+    const OrderResult r = prepareAttackFormation(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
     CHECK(r.ok);
     CHECK(st.units[0].formation == 0);  // untouched -- dismounted (0) is its fighting stance
     CHECK(st.units[0].mp == 18);        // no MP spent
@@ -406,7 +406,7 @@ TEST_CASE("prepareAttackFormation leaves a ranged attacker (weapon Range > 1) al
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
+    const OrderResult r = prepareAttackFormation(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
     CHECK(r.ok);
     CHECK(st.units[0].formation == 0);  // ranged units aren't auto-reformed here
     CHECK(st.units[0].mp == 18);
@@ -423,7 +423,7 @@ TEST_CASE("prepareAttackFormation skips (does NOT reject) a unit whose type can'
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9002, 501, 8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
+    const OrderResult r = prepareAttackFormation(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
     CHECK(r.ok);  // the attack still proceeds -- the original only inserts the 'F' command when able
     CHECK(st.units[0].formation == 0);
     CHECK(st.units[0].mp == 18);
@@ -441,7 +441,7 @@ TEST_CASE("prepareAttackFormation is a no-op for a unit already in formation 1 (
     BattleState st = buildBattleState(set);
     st.units[0].formation = 1;  // already deployed
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
+    const OrderResult r = prepareAttackFormation(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
     CHECK(r.ok);
     CHECK(st.units[0].formation == 1);
     CHECK(st.units[0].mp == 18);  // no second toggle
@@ -460,7 +460,7 @@ TEST_CASE("prepareAttackFormation refuses the attack when the reform cost exceed
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8, /*movePoints=*/2)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
+    const OrderResult r = prepareAttackFormation(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
     CHECK_FALSE(r.ok);
     CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
     CHECK(st.units[0].formation == 0);  // no partial reform

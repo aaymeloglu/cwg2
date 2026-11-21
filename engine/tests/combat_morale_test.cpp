@@ -358,7 +358,7 @@ TEST_CASE("findRetreatHex: an adjacent attacker E of an even-column defender sen
     BattleState st = buildBattleState(set);
 
     const std::optional<int> hex =
-        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, unitTypes, map, tileInfo, terrFx, transFx);
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
     REQUIRE(hex.has_value());
     CHECK(*hex == 103);
 }
@@ -393,7 +393,7 @@ TEST_CASE("findRetreatHex: an escape hex holding ONE Stack-compatible friendly (
     BattleState st = buildBattleState(set);
 
     const std::optional<int> hex =
-        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/100, unitTypes, map, tileInfo, terrFx, transFx);
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/100, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
     REQUIRE(hex.has_value());
     CHECK(*hex == 102);
 }
@@ -429,7 +429,7 @@ TEST_CASE("findRetreatHex: negative twin -- a same-Stack friendly occupant (infa
     BattleState st = buildBattleState(set);
 
     const std::optional<int> hex =
-        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/100, unitTypes, map, tileInfo, terrFx, transFx);
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/100, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
     CHECK_FALSE(hex.has_value());
 }
 
@@ -457,7 +457,7 @@ TEST_CASE("findRetreatHex: a Stack-compatible friendly hex is admitted at the sa
     BattleState st = buildBattleState(set);
 
     const std::optional<int> hex =
-        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, unitTypes, map, tileInfo, terrFx, transFx);
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
     REQUIRE(hex.has_value());
     CHECK(*hex == 103);
 }
@@ -1128,7 +1128,7 @@ TEST_CASE("resolveAttack: CR 0x18 fires for a kMelee attacker whose own predictB
     const TransFxTable transFx = makeUniformTransFx();
 
     BattleState st = cr18State(unitTypes, weapons);
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
             MoraleOutcome::kRout);
     REQUIRE(st.units[0].historyStat == 0);
     REQUIRE(st.units[1].historyStat == 0);
@@ -1198,7 +1198,7 @@ TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though pre
     // kRearAttack dispatch test above uses) so this attack registers as a
     // rear attack rather than plain kMelee.
     st.units[1].attackedFromDir.fill(true);
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner,
                                 /*coverRearState=*/true) == MoraleOutcome::kRout);
 
     FixedRng rng(40);
@@ -1473,7 +1473,7 @@ TEST_CASE("refreshUnitMorale: the attacker is refreshed too, and the [1,99] clam
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
         BattleState st = buildBattleState(set);
         st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat10 = st.units[0].stat11 = 0;
-        const int stat9 = refreshUnitMorale(st, /*unitIdx=*/0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+        const int stat9 = refreshUnitMorale(st, /*unitIdx=*/0, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
         CHECK(stat9 == 1);
         CHECK(st.units[0].stat9 == 1);
     }
@@ -1494,7 +1494,7 @@ TEST_CASE("refreshUnitMorale: the attacker is refreshed too, and the [1,99] clam
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
         BattleState st = buildBattleState(set);
         st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat10 = st.units[0].stat11 = 9999;
-        const int stat9 = refreshUnitMorale(st, /*unitIdx=*/0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+        const int stat9 = refreshUnitMorale(st, /*unitIdx=*/0, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
         CHECK(stat9 == 99);
         CHECK(st.units[0].stat9 == 99);
     }
@@ -1657,7 +1657,7 @@ TEST_CASE("refreshUnitMorale: term-level checks for the non-approximated terms "
     st.units[0].stat10 = 60;
     st.units[0].stat11 = 80;
 
-    const int stat9 = refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    const int stat9 = refreshUnitMorale(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
 
     // Attrition term sanity check (this test's own fixture arithmetic, not
     // the shared helper's concern): round((1.0 - men/origMen) * 25.0) =
@@ -1704,7 +1704,7 @@ TEST_CASE("refreshUnitMorale: weaponTerm reads WEAPON.TXT's real 'Morale effect'
         st.units[0].stat8 = 50;
         st.units[0].stat10 = 50;
         st.units[0].stat11 = 50;
-        return refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+        return refreshUnitMorale(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
     };
 
     const int baseline = runOnce(0);
@@ -1740,7 +1740,7 @@ TEST_CASE("refreshUnitMorale: historyTerm reads the real historyStat field, scal
         st.units[0].stat10 = 50;
         st.units[0].stat11 = 50;
         st.units[0].historyStat = historyStat;
-        return refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+        return refreshUnitMorale(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
     };
 
     const int baseline = runOnce(0);
@@ -1786,7 +1786,7 @@ TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 
     REQUIRE(st.units[0].leaderIdx == 0);  // [INV] fixture wired: commander assigned
     REQUIRE(st.leaders[0].u6 == 40);      // [INV] buildBattleState copied LeaderRecord::u6 through
 
-    const int stat9 = refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    const int stat9 = refreshUnitMorale(st, 0, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
 
     // origMen==men here (fresh unit, no casualties in this test) ->
     // attritionTerm==0 inside the shared helper below -- sanity-checked via
@@ -2396,9 +2396,9 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
 
     // Attacker direct: strength round(.4375*.4375*100000)=19141 and Power 50
     // saturate at 9900. Defender mode-0 shot: floored strength 1,
-    // (stat8+210)*.01=2.1, Power=1000000 -> 10000, Natural=2 -> 1.04;
+    // term1 (stat9 0 + 210)*.01=2.1, Power=1000000 -> 10000, Natural=2 -> 1.04;
     // 1*2.1*10000*1.04=21840, also capped 9900. Firepower ratio 1 > .5.
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
             MoraleOutcome::kRout);
 
     FixedRng rng(32767);

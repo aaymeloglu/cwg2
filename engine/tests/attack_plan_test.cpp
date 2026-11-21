@@ -49,6 +49,7 @@ struct ApproachFixture {
         state.currentSide = 0;
         state.addUnit(unit);
     }
+    RuleTables tables() const { return {types, weapons, map, tiles, terrain, trans}; }
     void costs(std::initializer_list<FieldOverride> overrides) {
         std::string tsv = " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
             "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
@@ -142,7 +143,7 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
         UndoStack undo;
         REQUIRE(executeMovePath(executed, 0, p.movement.path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
         CHECK(executed.units[0].hexId == 102); CHECK(executed.units[0].mp == 5);
-        REQUIRE(prepareAttackFormation(executed, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, kBeginnerNoLog).ok);
+        REQUIRE(prepareAttackFormation(executed, 0, f.tables(), kBeginnerNoLog).ok);
         CHECK(executed.units[0].mp == 3); CHECK(executed.units[0].formation == 1);
         FixedRng rng(99);
         REQUIRE(resolveAttack(executed, 0, 103, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo).ok);
@@ -210,8 +211,8 @@ TEST_CASE("Formation collapse and fatigue run exactly once after successful pref
         DecrementLog log;
         const StatRollInputs fatigue{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log};
         const auto r = automatic
-            ? prepareAttackFormation(state, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, fatigue)
-            : applyFormationToggle(state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, &undo, fatigue);
+            ? prepareAttackFormation(state, 0, f.tables(), fatigue)
+            : applyFormationToggle(state, 0, f.tables(), &undo, fatigue);
         REQUIRE(r.ok); CHECK(state.units[0].formation == 1); CHECK(state.units[0].mp == 0);
         CHECK_FALSE(state.units[0].dugIn);
         // One kind-2 pair, health first, from the formation-0 row: H-Form 1 and O-Form 3 give f(1, 65) = 1
@@ -228,6 +229,30 @@ TEST_CASE("Formation collapse and fatigue run exactly once after successful pref
     CHECK_FALSE(result.ok); CHECK(f.state == before); CHECK(rng.calls.size() == 0);
     CHECK(f.state.units[0].stat7 == 90); CHECK(f.state.units[0].stat8 == 90);
     REQUIRE(undo.undoLast(f.state)); CHECK(f.state == before); CHECK(undo.empty());
+}
+
+TEST_CASE("Stage 16 T2c: the formation change refreshes stat9 after the fatigue pair, from the pre-flip row "
+          "(0045dc00 45de1e..45de2c)", "[stage16][fire-terms]") {
+    ApproachFixture f;
+    f.corridor({101,102}); f.setTile(101, 2);
+    // The fatigue rows of the test above, plus Morale (col 16) +4 in column and -4 in line: 00467860 runs
+    // at 45de1e after the kind-2 pair and its result is stored at 45de26..45de2c, before the flip
+    // (45de30..45de4f), so the terrain term reads the formation-0 row.
+    f.costs({{2,-1,7,3}, {2,0,17,3}, {2,0,18,1}, {2,1,17,2}, {2,1,18,0}, {1,-1,8,1}, {2,0,16,4}, {2,1,16,-4}});
+    f.state.units[0].formation = 0; f.target(102);
+    const auto before = f.state;
+    REQUIRE(before.units[0].stat9 == 90);
+    for (bool automatic : {false, true}) {
+        auto state = before;
+        UndoStack undo;
+        const auto r = automatic ? prepareAttackFormation(state, 0, f.tables(), kBeginnerNoLog)
+                                 : applyFormationToggle(state, 0, f.tables(), &undo, kBeginnerNoLog);
+        REQUIRE(r.ok); REQUIRE(state.units[0].stat7 == 87); REQUIRE(state.units[0].stat8 == 89);
+        // round((87*2.5 + u6 1*1.5 + 89*2.5 + 90*1.5 + 90*2.0) * 0.1) = round(75.65) = 76, no attrition,
+        // history or weapon term, + the column row's Morale 4 = 80 (the line row would give 72).
+        CHECK(state.units[0].stat9 == 80);
+        if (!automatic) { REQUIRE(undo.undoLast(state)); CHECK(state == before); }
+    }
 }
 
 TEST_CASE("Planner skips cheaper infeasible endpoint", "[stage13][approach]") {
