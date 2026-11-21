@@ -392,7 +392,7 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 ## Stage 16 deferred refactors (open; fold in at the next touch of the file)
 
 - Fire terms (term1, term3, term5 helpers) live together in `rules/fire_estimate.{h,cpp}` or a new
-  `rules/fire_terms.{h,cpp}`, not in `combat.cpp`. Next touch: T2d.
+  `rules/fire_terms.{h,cpp}`, not in `combat.cpp`. Next touch: T2d. **PAID** (`33fde2f` pure move to `rules/fire_terms.{h,cpp}`; term5 added there in `2acc89d`).
 - `difficulty` becomes a required parameter of `firePowerDeterministic` / `attackFirePowerTotal`
   and leaves `FirePowerContext`. Next touch: T3.
 - `AttackTestSeam` gets a mutable cursor or a role-keyed shape. Next touch: T3.
