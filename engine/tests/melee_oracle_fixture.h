@@ -2,14 +2,15 @@
 
 // GENERATED -- do not edit by hand. Stage 16 T2a: the owner's oracle capture of HARDEE1 melee attacks a2-a5
 // (2026-07-31; standing owner permission to commit artifacts derived from his dumps). Source dumps:
-// re/extracted/dyntrace-oracle-w3/20260731T105605_after-attack-1 .. 20260731T110132_after-attack-5
-// (.roster.bin: roster base 0x011462f0, 49 units, stride 0xf8; .combo.bin: 0x519e30..0x519e7c). Generator
-// (evidence, not committed): re/export/stage16-evidence/t2a/extract_fixture.py (--check diffs this file).
-// The analysis: re/export/stage16-evidence/oracle-fit/INDEX.md (F1 decode, F2 roller and per-call table,
-// F4 men/order/supply, F5 replay); notes: re/notes/combat.md "Stage 16 T2a".
+// re/dumps/dyntrace-oracle-w3/20260731T105605_after-attack-1 .. 20260731T110132_after-attack-5
+// (.roster.bin: roster base 0x011462f0, 49 units, stride 0xf8; .combo.bin: 0x519e30..0x519e7c).
+// Regenerate / check (from the repo root):
+//   python3 re/scripts/dyntrace_oracle_fixture.py > engine/tests/melee_oracle_fixture.h
+//   python3 re/scripts/dyntrace_oracle_fixture.py --check engine/tests/melee_oracle_fixture.h
+// Notes: re/notes/combat.md "Stage 16 T2a" (the oracle fit: Stage 16 evidence oracle-fit/INDEX.md).
 //
 // Session facts (oracle-fit F1, PINNED by exact arithmetic): Beginner (p = 65), day phase on both turns
-// (boost 0); a2 is in the same Confederate half as a1; a full turn boundary (the Union half) lies between
+// (boost 0). From the roster diffs: a2 is in the same Confederate half as a1; a turn boundary lies between
 // the a2 and a3 dumps; a3, a4, a5 are in the next Confederate half. All four are ordinary 0048aba0 melee
 // attacks on Hall's Bde (2021, hex 6959) with one defender and one attacker each.
 //
@@ -39,10 +40,12 @@ struct OracleUnitRow {
 
 // The participants of a2-a5 (2021 defender; 1010, 1009, 1013 attackers; none has a hex mate in any dump)
 // in every dump from after-attack-1 (a2's "before") to after-attack-5 (a5's "after"). An attack's before
-// row is the previous dump's; its after row is its own dump's. Rows in a before dump are NOT the
-// attack-instant state where something happened inside the window: 1010's after-attack-1 row is at 6961
-// (it moved to 6960 before attacking, kOracleBoard holds the attack hex), and 2021's after-attack-2 row
-// predates the turn boundary (see kA3InferredStart).
+// row is the previous dump's; its after row is its own dump's. NOT attack-instant values (do not tune
+// against them): a2's attacker 1010 starts from its after-attack-1 row, before its move to 6960
+// (kOracleBoard holds the attack hex): its stat9 90 is the unrefreshed initial value (the four units that
+// moved in that window without attacking refreshed to 73-77) and its move points were 13 minus the move;
+// a3's attacker 1009 carries the pre-boundary stat9 77 (the a2/a3 boundary refreshed stat9 roster-wide);
+// 2021's after-attack-2 row predates the turn boundary (see kA3InferredStart).
 inline constexpr OracleUnitRow kOracleUnits[] = {
     // after-attack-1
     {"after-attack-1", 2021, 977, 77, 72, 72, 71, 63, 8, 1, false, 6959, 0, 60008,
@@ -91,18 +94,19 @@ inline constexpr OracleUnitRow kOracleUnits[] = {
      {false, false, false, false, false, false}, 0, 16},
 };
 
-// a3's start for 2021. NOT ESTABLISHED: stat7 72 / stat8 60 / men 896 is the UNIQUE exact solution of the
-// a3 replay (oracle-fit fit-a3-search.txt), i.e. the after-attack-2 dump (67/55) plus +5/+5 gained at the
-// turn boundary; +5 = f(7, 65) matches the deterministic Rest roll the other resting Union units show, but
-// the mechanism for 2021 is open (T2b T-pin: the auto-Rest sweep 004c00b0 via 004c0070, or the settling
-// pair; the dumps show no resupply: supply stays 7). stat9 is UNKNOWN at this instant (63 is the
-// after-attack-2 dump's value, kept as a placeholder), and so is historyStat (+0xd8: 2 in the
-// after-attack-2 dump, 12 after a3; the resting Union units gained +8 at the turn boundary; 2 is kept as a
-// placeholder). attackedFrom and defensesThisTurn are the turn reset's (004c0970) zeros, read off the
-// after-attack-3 dump (byte 3 cleared, +0xcc 1 -> 0 -> 1).
+// a3's start for 2021, INFERRED (NOT ESTABLISHED). stat7 72 / stat8 60 / men 896 is the UNIQUE exact
+// solution of the a3 replay (oracle-fit fit-a3-search.txt): the after-attack-2 dump (67/55) plus +5/+5
+// gained at the turn boundary. +5 = f(7, 65) is the deterministic Rest gain the resting Confederate units
+// (side 0) show -- a cross-side analogy; the mechanism for 2021 is open (T2b T-pin: the auto-Rest sweep
+// 004c00b0 via 004c0070, or the settling pair; the dumps show no resupply: supply stays 7). historyStat 10
+// is inferred: each defence adds +2 to +0xd8 (a2 0 -> 2, a4 12 -> 14) and 2021 reads 12 after a3, so 12 - 2
+// (it matters: CR 0x1d at 48ade4 refreshes the defender's stat9 with round(0.2 * h) before 00464330).
+// stat9 63 is the after-attack-2 value and known STALE: the boundary refreshed stat9 roster-wide; the
+// value at a3's start is unknown. attackedFrom and defensesThisTurn are the turn reset's (004c0970) zeros,
+// read off the after-attack-3 dump (byte 3 cleared, +0xcc 1 -> 0 -> 1).
 inline constexpr OracleUnitRow kA3InferredStart =
     {"inferred-a3-start", 2021, 896, 72, 60, 63, 71, 63, 7, 1, false, 6959, 0, 60008,
-        {false, false, false, false, false, false}, 0, 2};
+        {false, false, false, false, false, false}, 0, 10};
 
 // The combo block per dump (0x519e30..0x519e7c, oracle-fit F1). defender/attacker: roster ids of the
 // D0, D1, A0, A1 slots (the dump stores roster-table indices; -1 = beyond the slot count, where the dump
@@ -121,7 +125,9 @@ inline constexpr OracleComboRow kOracleCombos[] = {
     {"after-attack-5", {2021, -1}, {1013, -1}, {1, 0, 0, 0}, {31, 0, 2, 0}, {135, 0, 2016}, 6959, 6859, 1, 1},
 };
 
-// "No leader was hit in a2-a5" (leaderIdx unchanged in every dump): the replay stubs the leader rolls.
+// "No leader was hit in a2-a5": INFERRED from the leader reference (+0x6c) being unchanged in every dump,
+// not pinned by arithmetic. The replay skips the leader rolls (AttackTestSeam::noLeaderHit: no roll and no
+// draw, so a skipped roll is not counted in AttackResult::leadersCasualty -- a skip, not a scored miss).
 inline constexpr bool kOracleNoLeaderHit = true;
 // The 00466b80 success percentage of every call in the session (Beginner).
 inline constexpr int kOracleP = 65;

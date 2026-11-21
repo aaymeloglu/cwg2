@@ -1,0 +1,15 @@
+{
+  "pid": 40194,
+  "label": "after-attack-4",
+  "timestamp": "20260731T110030",
+  "roster_base": "0x011462f0",
+  "unit_count": 49,
+  "roster_records_dumped": 64,
+  "roster_stride": "0xf8",
+  "files": {
+    "roster": "20260731T110030_after-attack-4.roster.bin",
+    "scratch": "20260731T110030_after-attack-4.scratch.bin",
+    "combo": "20260731T110030_after-attack-4.combo.bin",
+    "hexattacked": "20260731T110030_after-attack-4.hexattacked.bin"
+  }
+}
