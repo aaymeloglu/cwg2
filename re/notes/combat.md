@@ -1490,6 +1490,8 @@ what was open above:
 - Step 2's base term (`FUN_00466190`) is the SAME address `combat.cpp`'s
   `firePowerCore` already calls for its own term1 — `(stat8 + 210.0) *
   0.01`, raw-PE-verified there. NOT a different, untraced function.
+  **SUPERSEDED (Stage 16 T2c):** the term reads stat9 at difficulty 0 (`4661ae`) and
+  (u6 + stat10 + stat11 + stat9)·0.01 otherwise — see "Stage 16 T2c" below.
 - Step 4's `FUN_00466350` is likewise the SAME address as `firePowerCore`'s
   own term3. STALE as of Stage 7 Wave 6 Task B: `firePowerCore`'s own term3
   now ports the per-distance accuracy array (`rangedWeaponPowerTerm`,
@@ -1525,7 +1527,9 @@ what was open above:
   doesn't have.
 - Corpus calibration (BULL1 turn-1, `fire_estimate_test.cpp`): Evans'
   Brigade (1006) matches the oracle's own FP 6 EXACTLY; Porter's Brigade
-  (2009) is one off (41 vs oracle 40); Beauregard/Potomac Army (1003, HQ)
+  (2009) is one off (41 vs oracle 40) — **SUPERSEDED (Stage 16 T2c):** with term1
+  from stat9 Porter reads 43 at the loaded stat9 90 and 40 at a refreshed stat9
+  (any of 69..75; the port's 00467860 gives 74), see "Stage 16 T2c"; Beauregard/Potomac Army (1003, HQ)
   reads 0 — NOT via the `+0x9c` supply gate (his own supply is 6, nonzero)
   but from a low weapon Power value (12) driving the product under the
   final `*0.01` scale's rounding threshold — correcting the earlier
@@ -8704,7 +8708,9 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
   trunc((health − 99)/2))/100, identity at health 99). Both neighbour-echelon blends are skipped at
   difficulty 0 (`44af7e`, `44b0c7`: `cmp byte [0x5f3df8],0; je`). With the override, every one of the
   46 dump units present in HARDEE1.UDT reproduces its dumped stat9 in every refreshed dump a1–a4
-  (`t2c/pins/P-b-override-check.txt`; 2011/2013/2025 are not in HARDEE1.UDT). The port reads the own
+  (`t2c/pins/P-b-override-check.txt`). Oracle units 2011, 2013 (attached, +0xc0 60313) and 2025
+  are in the HARDEE1 dumps but not in the port's HARDEE1 roster, so the T2d [corpus] test covers
+  46 of the dumps' 49 units and must say so. The port reads the own
   leader only (`leaderInfluenceValue`); porting the override needs a BattleUnit mirror of roster
   `+0xc4` (a state/save touch) — coordinator decision, recorded in the T2c evidence.
   - **What the override replaces (PINNED):** the WHOLE 40-dword leader record — `44af3f mov ecx,0x28;
@@ -8741,3 +8747,7 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
   parameter on retreatCheck/predictBreakOutcome/moraleCheck and the estimates; Prefs in the shell).
   Corroboration: BULL1's live-oracle panel (HQ 0, Evans 6, Porter 40) is reproduced exactly when the
   panel units' stat9 is the refreshed value (Porter 74); stat8 gave Porter 41.
+- **Known limit (T2c):** only difficulty 0 is exercised by the grinds, the corpus tests and the
+  oracle fixture; the difficulty != 0 arm of `00466190` (and its threading through resolveAttack,
+  the morale checks and the estimates) is covered by unit tests only
+  (`combat_firepower_test.cpp`, `[stage16][fire-terms]`). For T5-T7.
