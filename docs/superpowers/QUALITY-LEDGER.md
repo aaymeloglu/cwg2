@@ -399,3 +399,6 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 - The retreat public API and the `resolveAttack` family take `RuleTables`. Next touch: T3.
 - `MeleeDispatchReason` and its predicate move to `rules/melee_resolution.h`. Next touch: T3.
 - Includers use `rules/stat_roller.h` directly instead of through `combat.h`. Next touch: T3.
+- The oracle dump-roster read (stride 0xf8 fields from `re/dumps/dyntrace-oracle-w3/*.roster.bin`) is
+  hand-rolled twice, in `attached_org_test.cpp` and `defenses_this_turn_test.cpp`: one shared reader beside
+  `melee_oracle_fixture.h`. Next touch of either test (T2d review).

@@ -721,7 +721,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
     std::string line, v2;
     while (std::getline(in, line)) {
         if (line == "version=3") line = "version=2";
-        if (line.rfind("attachedorgidx=", 0) == 0 || line.rfind("defensesthisturn=", 0) == 0) continue;
+        if (isVersion3Key(line)) continue;
         v2 += line + "\n";
     }
     const auto old = parseSaveText(v2, &err);

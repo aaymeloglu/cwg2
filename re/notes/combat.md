@@ -7605,7 +7605,8 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
 - `canAttackHex` and `checkAttackMpCost` were deleted in the audit round (`761e799`; S15-A2).
 - Not ported (port bound at `leaderInfluenceValue`): the u6/u7/u8 health rescale
   (`0044b8b0`/`0044b8f0`), the attached-org commander override (`.UDT` f22) and the
-  neighbouring-echelon blend in `0044aed0`.
+  neighbouring-echelon blend in `0044aed0`. **SUPERSEDED (Stage 16 T2d):** the attached-org
+  override is ported (see "Stage 16 T2d" below); the rescale and the blends stay port bounds.
 
 **Unported (new-issue drafts at the close-out).** The Stage 11 second-exchange gate, which the
 whole-stage spec audit found inverted (`0048aba0` `48b68a..48b6de`: exchange 2 runs only in Charge

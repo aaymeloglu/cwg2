@@ -41,6 +41,7 @@ SpreadTable unitTypesWithClasses() {
 
 // makeWeapons() rows: idx 0 = Range 0, 1 = Range 1, 2 = Range 5.
 constexpr int kMeleeWeapon = 0;
+constexpr int kMediumWeapon = 1;
 constexpr int kRangedWeapon = 2;
 
 BattleUnit unitOf(int unitClass, int weaponIdx, int men) {
@@ -86,6 +87,8 @@ TEST_CASE("00461fd0: which attacks count as a defense [RE 461fd0..462184]", "[st
     // Arm 2: the defender's weapon Range > 1 makes any non-Specialist attacker count at ratio <= 2.0.
     CHECK(Pair(7, kRangedWeapon, 1000, 7, 1000).counts());
     CHECK_FALSE(Pair(7, kRangedWeapon, 3000, 7, 1000).counts());
+    // Range 1 is not "> 1" (4620e9 cmp ebp,2; jl): a Range-1 artillery defender skips arm 2.
+    CHECK_FALSE(Pair(7, kMediumWeapon, 1000, 7, 1000).counts());
     // A Specialist (3) attacker refuses in arm 2 before arm 3 is reached (HQ defender would count there).
     CHECK_FALSE(Pair(4, kRangedWeapon, 1000, 3, 1000).counts());
     CHECK(Pair(4, kMeleeWeapon, 1000, 3, 1000).counts());

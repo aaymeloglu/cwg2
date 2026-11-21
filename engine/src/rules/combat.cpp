@@ -982,8 +982,8 @@ double attackNumberCore(const BattleState& state, int unitIdx, int targetHexId, 
     // drops (refreshUnitMorale's own attrition term), letting attackNumber
     // drift downward and eventually cross retreatConstant/routConstant.
     const double friendlyCount = unit.stat9 + rallyRollBonus;
-    // leaderTable stat (Stage 8 W2-D: real u8 data, own-leader only --
-    // combat.h's own leaderInfluenceValue citation has the full trail):
+    // leaderTable stat (Stage 8 W2-D: real u8 data, the own or attached-org
+    // commander's record -- combat.h's own leaderInfluenceValue citation):
     // unclamped, matching the real formula's own direct arithmetic use.
     const double leaderStat = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint);
     // Terrain term (Wave 3 fix, issue #23 terrain half; Wave 3 FIX ROUND,
@@ -1147,7 +1147,7 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     //       REPRIEVE, not from routing.
     //
     // `leaderInfluenceValue` (Stage 8 W2-D, combat.h's own citation has the
-    // full trail) now reads the unit's OWN leader's real `u8` column for
+    // full trail) now reads the chosen leader's real `u8` column for
     // `combat_DrlBuildLeaderInfluenceBlock`'s own `+0x70` slot -- a THIRD
     // parallel output of that function's 40-dword blend, distinct from the
     // block's own `+0x68` (refreshUnitMorale's leaderBlend) and the block's
@@ -1155,10 +1155,9 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     // combat.md's "Leader-blend term" section, still unported) -- NEITHER
     // of which is the ROSTER's unrelated `leaderIdx` field (a different
     // structure entirely; a prior draft of this comment wrongly conflated
-    // the two). The attached-org override and adjacency blend those real
-    // slots also incorporate in the original stay an APPROXIMATION
-    // (unported, combat.h's own citation has the full disclosure) -- this
-    // reads the unit's OWN leader's value only.
+    // the two). The attached-org commander override is ported (Stage 16
+    // T2d); the health rescale and the difficulty != 0 adjacency blends
+    // stay port bounds (combat.h's own citation has the full disclosure).
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const double leaderRaw = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint);
     const int breakPoint = roundHalfAway((200.0 - leaderRaw) * 0.2 - 10.0);
@@ -2264,6 +2263,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     }
 
     // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution.
+    // PORT BOUND: 0048c510's exchange-2 tail (48dd0a) skips a defender whose out flag is set
+    // (exchange 1's 00464330 != 0); the port has no out flags, so every defender is passed and such
+    // a defender is over-counted. The task that ports the flags filters `defenders` for that tail
+    // only (the 48d0fe exchange-1 tail does not skip).
     recordDefensesThisTurn(state, attackerIdx, defenders, unitTypes, weapons);
     state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
     if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;

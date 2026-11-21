@@ -25,9 +25,10 @@ bool defenseCountsThisTurn(const BattleState& state, int defenderIdx, int attack
 // The wrapper tails' increment, six sites (0048aba0 48b766 and 48c35f, 0048c510 48d0fe and 48dd0a,
 // 0048dee0 48e5b1, 0048e740 48f57f), one per path through a wrapper: after the attack's fire and
 // resolution, for each defender slot != -1, `if (00461fd0(def, attacker)) roster[def]+0xcc++`.
-// Every wrapper, ranged included. The 48dd0a loop of 0048c510 skips defenders whose out flag
-// ([0x519e80 + 4i]) is set; the other five visit every slot. Callers pass only the defenders the
-// tail visits. CR 0xe (00492130 case 0xe, 492445, the binary's other +0xcc increment) has no
+// Every wrapper, ranged included. The 48dd0a loop (0048c510's exchange-2 tail) skips defenders
+// whose out flag ([0x519e80 + 4i], set when exchange 1's 00464330 != 0) is set; the other five
+// visit every slot. The function counts every defender it is given; resolveAttack passes them all
+// (PORT BOUND at its call: no out flags yet). CR 0xe (00492130 case 0xe, 492445, the binary's other +0xcc increment) has no
 // live dispatch.
 void recordDefensesThisTurn(BattleState& state, int attackerIdx, const std::vector<int>& defenders,
                             const SpreadTable& unitTypes, const SpreadTable& weapons);
