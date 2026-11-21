@@ -2433,6 +2433,41 @@ TEST_CASE("Task 8.5: the 'F' hotkey does the same thing as the formation button,
     }
 }
 
+TEST_CASE("Stage 16 T2b: the human formation toggle pays 0045dc00's kind-2 fatigue (health then org, at the "
+          "Prefs difficulty), and undo restores the stats") {
+    // 0045dc00 is the one formation writer ('F', 44cee0: the human toggle and the attack-time
+    // reform alike); 45de0a/45de15 run the kind-2 terrain pair after the MP debit, unconditionally.
+    // kTerrFxText: O-Form 3, H-Form 1 -> N 3 and 1, f(3, 65) = 3, f(1, 65) = 1; at Advanced
+    // (difficulty 2) the impossible-P leader trick of the rest wiring tests gives no loss.
+    for (const bool advanced : {false, true}) {
+        CAPTURE(advanced);
+        Harness h;
+        Prefs prefs;
+        prefs.difficulty = Difficulty::Advanced;
+        if (advanced) h.ctx.prefs = &prefs;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        if (advanced) {
+            BattleState& st = BattleScreenTestApi::modelForTest(s).state;
+            st.units[0].stat10 = -1000;
+            st.units[0].stat11 = -1000;
+        }
+        const BattleUnit before = s.model().state.units[0];
+        REQUIRE(before.formation == 0);
+        s.handleEvent(h.ctx, UiEvent::text('F'));
+        REQUIRE(s.model().state.units[0].formation == 1);
+        CHECK(s.model().state.units[0].stat7 == (advanced ? before.stat7 : before.stat7 - 3));
+        CHECK(s.model().state.units[0].stat8 == (advanced ? before.stat8 : before.stat8 - 1));
+
+        const Rect undoRect = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, s.hud().currentSide());
+        s.handleEvent(h.ctx, UiEvent::mouseDown(undoRect.x + undoRect.w / 2, undoRect.y + undoRect.h / 2));
+        CHECK(s.model().state.units[0].formation == 0);
+        CHECK(s.model().state.units[0].stat7 == before.stat7);
+        CHECK(s.model().state.units[0].stat8 == before.stat8);
+    }
+}
+
 TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") {
     Harness h;
     BattleScreen s(makeTestModel());

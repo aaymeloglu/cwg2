@@ -421,7 +421,7 @@ FormationToggleCost computeFormationToggleCost(int hexId, int formation, int uni
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
-                                 std::optional<StatRollInputs> fatigue) {
+                                 const StatRollInputs& fatigue) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
@@ -457,13 +457,11 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     unit.dugIn = false;
 
     // Stage 8 W3: state_ApplyFormationChange's own severityClass-2 stat
-    // fatigue (combat.h's own TerrainDamageClass::kFormFatigue citation) --
-    // skipped when `fatigue` is absent (orders.h). `entry.before` above already
-    // snapshotted stat7/8 pre-fatigue, so undo restores them correctly.
-    if (fatigue) {
-        applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, unitTypes, map, tileInfo, terrFx,
-                               transFx, *fatigue);
-    }
+    // fatigue (combat.h's own TerrainDamageClass::kFormFatigue citation), on every
+    // successful change (orders.h). `entry.before` above already snapshotted stat7/8
+    // pre-fatigue, so undo restores them correctly.
+    applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, unitTypes, map, tileInfo, terrFx, transFx,
+                           fatigue);
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};

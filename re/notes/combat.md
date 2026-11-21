@@ -8616,3 +8616,47 @@ stat7/stat8 delta of a2–a5 exactly; two exchanges double every row.
 They run the real sequence on the HARDEE1 corpus map with every unit placed from the fixture and
 inject only what depends on the original's unknown stream state, through `AttackOptions::testSeam`
 (`AttackTestSeam`: the raw DF then AF per shot in the faithful firing order, and no leader roll).
+
+## Stage 16 T2b — the fixed roller ported for every caller (2026-11-21)
+
+Raw windows: `re/export/stage16-evidence/t2b/pins/` (the `45dc00` window and the `466730`/`466870`
+xrefs). Constants as in the T2a "Constants" section, reproduced from the LCG by
+`t2b/lcg_check.py` before any code changed.
+
+- **The port.** `rules/stat_roller.{h,cpp}` holds `00466b80` as one pure function of (N, p):
+  `statRollSuccesses` replays the MSVC LCG from srand(0) on every call, and `rollStatDamage(current,
+  n, p, mode)` applies it (floor 1 when subtracting, no ceiling when adding). `rollStatRecorded`
+  is the one "roll, then record" body shared by the four decrement callers: terrain
+  (`00466730`/`00466870`), hot-lead (`004674e0`/`00467640`), found branch (`004671a0`/`00467340`)
+  and formation fatigue. Each caller keeps only its own N. The rest, dig-in and routed-settle
+  recoveries (`004669a0`/`00466a80`, `00466e40`/`00466ff0`) call `rollStatDamage` directly. None of
+  them draws from the game `Rng`; the remaining deviation is the reseed's knock-on on the CRT
+  stream (port bound 7, [rng.md](rng.md)).
+- **Health before org at every terrain pair.** `48afb4`/`48afc1` (defender, kind 3),
+  `48b2c6`/`48b2d6` (attacker, kind 4) and `45de0a`/`45de15` (formation change, kind 2) each call
+  `00466870` (health) before `00466730` (org). The port's terrain helper now records the pair in
+  that order. Under the fixed roller the order changes no value, only the `DEC|` order.
+- **S15-B16:** the draw-order half is moot, because no decrement draws. The difficulty-2 +15 term
+  stays WATCH.
+- **The formation change `0045dc00` (Q: the human toggle).** Its one caller is `44cf29`, the 'F'
+  handler `0044cee0`, which serves both the human toggle and the auto-reform the attack click
+  queues. After the MP debit and the remainder-1 collapse (`45dde9..45de01`) it runs
+  `00466870(unit, 2)` (`45de0a`) and `00466730(unit, 2)` (`45de15`) unconditionally. The only
+  skip in the function is `[0x4ec248]` (`g_EditorMode`) at `45dcd4`, and neither pushed argument
+  (`1, 0`) gates the pair. **So a human formation toggle pays the kind-2 fatigue like the
+  auto-reform.** The port now applies it: `applyFormationToggle` takes a required
+  `StatRollInputs`, and `BattleScreenInput::issueFormationToggle` passes the Prefs difficulty and
+  the day-phase boost.
+  - **Not ported (finding):** `45de1e..45de2c` then calls `00467860(unit)` and stores `+0x7c`
+    (stat9) after the fatigue. The port's toggle has no stat9 refresh (and no `weapons` to compute
+    one). Left for the coordinator's decision.
+- **The +5/+5 at the a2/a3 turn boundary (T2a's T-pin), answered for the stats only.** Under the
+  fixed roller, the port's idle auto-Rest sweep (`sweepIdleUnitsForAutoRest`, `004c00b0` via
+  `004c0070`) was run on 2021 with the after-attack-2 values on the a3 board (hex 6959, full MP,
+  side 1). It reads O-Rest = H-Rest = −7 there, so N = 7 and f(7, 65) = 5: 67/55 → **72/60, exactly
+  the inferred a3 start** (`kA3InferredStart`). The stat half of the mechanism is therefore
+  consistent with the auto-Rest sweep. **The supply half is not:** at tier Full the sweep also
+  resupplies 2021 from 7 to 8 (weapon Full Supply 8, cost 167), but the dumps keep supply 7 (a3's
+  own −1 takes it to 6). The gate that withheld the resupply (the side's tier `DAT_005154d4`, the
+  pool, or a different mechanism) is not identified. This is the spec's "Not in this stage" row.
+  The replay keeps the inferred start (probe: `t2b/probe/five-five.txt`).

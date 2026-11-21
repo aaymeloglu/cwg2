@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <optional>
 #include <string>
 
 #include "gamedata/game_set.h"
@@ -65,19 +64,20 @@ namespace cwg2 {
 // §4's own citation: the toggle clears the SAME undo-bit the move order
 // does) -- pushes an UndoEntry when `undo` is non-null, exactly like
 // executeMove. Does NOT clear the undo stack (only dig-in/rest do that).
-// `fatigue` (Stage 8 W3; Stage 16 T2b an explicit input): when set, applies the
-// formation-change fatigue decrement (`combat::applyTerrainStatDamage`,
-// `TerrainDamageClass::kFormFatigue` -- TERRFX O-Form/H-Form, UNSCALED,
-// `state_ApplyFormationChange`'s own severityClass 2, re/notes/combat.md's
-// Stage 8 W3 section) to the unit AFTER the formation flip/MP charge succeed,
-// before the undo snapshot is pushed (the snapshot itself was already taken
-// from the PRE-fatigue `unit`, so an undo restores stat7/8 along with
-// formation/mp/dugIn, no extra bookkeeping needed). `std::nullopt` skips the
-// fatigue -- today only the human toggle (BattleScreenInput::issueFormationToggle).
+// `fatigue` (Stage 8 W3; Stage 16 T2b required): the formation-change fatigue
+// decrement (`combat::applyTerrainStatDamage`, `TerrainDamageClass::kFormFatigue`
+// -- TERRFX O-Form/H-Form, UNSCALED, severityClass 2, re/notes/combat.md's Stage 8
+// W3 section) applied AFTER the formation flip/MP charge succeed, before the undo
+// snapshot is pushed (the snapshot itself was already taken from the PRE-fatigue
+// `unit`, so an undo restores stat7/8 along with formation/mp/dugIn, no extra
+// bookkeeping needed). Every successful change pays it: 0045dc00 runs the kind-2
+// pair unconditionally after the MP debit (45de0a/45de15) and is the one writer for
+// the human toggle and the attack-time reform alike (44cf29, the 'F' handler).
+// Not ported: its 00467860 stat9 refresh after the pair (45de1e..45de2c).
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
-                                 std::optional<StatRollInputs> fatigue);
+                                 const StatRollInputs& fatigue);
 
 // Pure cost half of applyFormationToggle (Wave 6 Task C, attack-eligibility
 // centralization): the SAME "Form" terrainEffectSum resolution

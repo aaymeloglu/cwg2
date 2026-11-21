@@ -195,8 +195,10 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     const int unitIdx = *model_.selectedUnit;
     if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
 
-    const OrderResult result = applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map,
-                                                     tileInfo_, terrFx_, transFx_, &undo_, std::nullopt);
+    // 0045dc00's kind-2 fatigue at the player's difficulty and the turn's day-phase boost (orders.h).
+    const OrderResult result =
+        applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_, &undo_,
+                             StatRollInputs{difficultyForRules(), dayPhaseBonusForRules(), /*log=*/nullptr});
     if (!result.ok) {
         rejectHint(result.reason, "");
         return result;

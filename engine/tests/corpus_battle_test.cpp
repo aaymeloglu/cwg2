@@ -388,7 +388,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     auto tryFormation = [&](int unitIdx) {
         if (unitIdx < 0) return;
         const BattleState before = st;
-        applyFormationToggle(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &undo, std::nullopt);
+        applyFormationToggle(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &undo, StatRollInputs{0, 0, nullptr});
         assertStateInvariants(before, st);
     };
     auto tryDigIn = [&](int unitIdx) {
