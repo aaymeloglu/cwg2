@@ -8626,12 +8626,24 @@ xrefs). Constants as in the T2a "Constants" section, reproduced from the LCG by
 - **The port.** `rules/stat_roller.{h,cpp}` holds `00466b80` as one pure function of (N, p):
   `statRollSuccesses` replays the MSVC LCG from srand(0) on every call, and `rollStatDamage(current,
   n, p, mode)` applies it (floor 1 when subtracting, no ceiling when adding). `rollStatRecorded`
-  is the one "roll, then record" body shared by the four decrement callers: terrain
-  (`00466730`/`00466870`), hot-lead (`004674e0`/`00467640`), found branch (`004671a0`/`00467340`)
-  and formation fatigue. Each caller keeps only its own N. The rest, dig-in and routed-settle
-  recoveries (`004669a0`/`00466a80`, `00466e40`/`00466ff0`) call `rollStatDamage` directly. None of
-  them draws from the game `Rng`; the remaining deviation is the reseed's knock-on on the CRT
-  stream (port bound 7, [rng.md](rng.md)).
+  (state, unit, stat, N, p, mode, source, kind, log) is the one body every caller shares: terrain
+  (`00466730`/`00466870`), hot-lead (`004674e0`/`00467640`), found branch (`004671a0`/`00467340`),
+  formation fatigue, and through `statFieldRecovery` the rest and dig-in recoveries
+  (`004669a0`/`00466a80`) and the routed settle (`00466e40`/`00466ff0`). Each caller keeps only its
+  own N. None of them draws from the game `Rng`; the remaining deviation is the reseed's knock-on on
+  the CRT stream (port bound 7, [rng.md](rng.md)).
+- **UNPORTED: the routed-settle N scaling** (T2b spec review S1; follow-up issue draft in the T2b
+  evidence INDEX). `00466e40`/`00466ff0` scale N by m × (leader `+0x70` − 30) × 0.025 before
+  calling `00466b80` mode 1: m = 2.5 at difficulty 0, else 3.0 when the rear check fires and 2.0
+  otherwise. The constants are `4ea388` = 30 and `4ea390` = 0.025, at `466f05..466fb4`. The port's
+  settle uses the plain recovery N, so its value is not the original's even with the fixed roller.
+- **WATCH (S15-B16), two items.** (1) The difficulty-2 +15 term of p is taken as false for the
+  rest, dig-in and settle recoveries too. But `0044acf0` is a unit lookup, not the combat
+  opponent, so the term can fire there at difficulty 2 (within 3 hexes, `00434080`, in formation 1).
+  (2) For T6: `004671a0`/`00467340` with kind ≠ 5 (the 8 kind-6 calls in the wrappers,
+  `48b36f`…`48f2df`) go to **`00466cf0`, a second roller with no srand**. It enters its loop at
+  `466e09` directly, so it draws from the live CRT stream, and its difficulty-2 p is
+  (stat10 + stat11) × 0.5 − 20.
 - **Health before org at every terrain pair.** `48afb4`/`48afc1` (defender, kind 3),
   `48b2c6`/`48b2d6` (attacker, kind 4) and `45de0a`/`45de15` (formation change, kind 2) each call
   `00466870` (health) before `00466730` (org). The port's terrain helper now records the pair in
@@ -8641,7 +8653,10 @@ xrefs). Constants as in the T2a "Constants" section, reproduced from the LCG by
 - **The formation change `0045dc00` (Q: the human toggle).** Its one caller is `44cf29`, the 'F'
   handler `0044cee0`, which serves both the human toggle and the auto-reform the attack click
   queues. After the MP debit and the remainder-1 collapse (`45dde9..45de01`) it runs
-  `00466870(unit, 2)` (`45de0a`) and `00466730(unit, 2)` (`45de15`) unconditionally. The only
+  `00466870(unit, 2)` (`45de0a`) and `00466730(unit, 2)` (`45de15`) unconditionally, **before the
+  formation flip** (`45de30..45de4f`; `414c40` reads `+0xb0` at `414c93`), so the fatigue reads the
+  pre-change formation's O-Form/H-Form row. On grass infantry, column→line that is 3/1, not the line
+  row's 2/0. Since the T2b fix round the port rolls before the flip too. The only
   skip in the function is `[0x4ec248]` (`g_EditorMode`) at `45dcd4`, and neither pushed argument
   (`1, 0`) gates the pair. **So a human formation toggle pays the kind-2 fatigue like the
   auto-reform.** The port now applies it: `applyFormationToggle` takes a required
