@@ -8698,6 +8698,7 @@ Method: direct-call closure from each body with the CRT treated as leaves, hits 
 (rand), `004deff0` (srand), `00466490`, `00466b80`, `00466cf0`, `00403650`; the UI entry points
 (`4842c0` assert box, `483a60`, `483da0`, `483e50`, `419d10`) as leaves (`pins/R1-closures*.txt`).
 Case bodies from `0x492b30` (V-melee `jt-492130.txt`; `pins/cr-cases.txt`).
+- Every case exits through the shared tail `492b0a..492b2c` (two `427990` log calls, `xor eax,eax`).
 - **CR 1** `492169` → `00495ea0`: closure 28 functions, no draw. **PINNED: none.**
 - **CR 3** `4921ba` → `00495a90` (stub): closure 2. **PINNED: none.**
 - **CR 0x1c** `492969` / **CR 0x1d** `4929de`: each calls `427990` (log), `4842c0`, `00467860`;
@@ -8760,7 +8761,9 @@ before any men test (T1 Q3). `00462a60` on a 0-men victim removes 0 (`00475180` 
 stat11) × 0.5) − 20 + (15 when flag ≠ 0 and the `0044acf0` unit is within 3 hexes in formation 1;
 flag is 0 here). **No srand**: the loop `466e13..466e26` draws N values from the live CRT stream
 (`rand() % 100 < p`, `466e20 cmp edx,ebx; jge` = strict) and returns the count; N = 0 draws nothing.
-This is not the fixed roller (T2b WATCH item 2 agrees).
+This is not the fixed roller (T2b WATCH item 2 agrees). In `0048aba0` ex. 1 the last reseed before
+the first kind-6 call is the attacker's terrain pair `00466730(A0,4)` (`48b2d6`), so its draws
+continue a fixed stream position, the same class as port bound 7 (draws in between not enumerated).
 
 Port needs (T6): stat8 −= successes of N live draws from the game `Rng` at p, floor 1, with N =
 |H-Defend of the unit's hex| + boost (when > 0). The spec's "Fixed roller" list and its RNG section
@@ -8799,7 +8802,8 @@ every melee shot (the +0.05 on rear melee goes).
 ### B10 (1). Ownership at the advance (Task: T7) — PINNED: ownership yes, VP no
 
 The hex owner byte is cell `+0x3c` (`state_ExecuteMoveOrder` writes `[idx*8+0x63637c]` at
-`45c7b1`/`45c951`; port `BattleState::vpOwner`). The VP award is `0044cfa0` (`'E'` command; writes
+`45c7b1`/`45c951`, the stored `esi` loaded from the mover's `+0xb4` at `45c79a`; port
+`BattleState::vpOwner`). The VP award is `0044cfa0` (`'E'` command; writes
 `0x4ec1a4`, `0x7d0fb0` at `44d02b`/`44d045`), built only by `45caf3 call 0044c260` in the move
 executor. The advance site calls `00497550(A0, target)` (`48b623`/`48cfbb`), `00467c80` (hist 0xc,
 0x13), and the tail calls `0040c920(target)`.
@@ -8814,7 +8818,7 @@ executor. The advance site calls `00497550(A0, target)` (`48b623`/`48cfbb`), `00
   `0x4ec1a4/a8`, `0x7d0fb0/b4`.
 
 So **the capture sets the target hex's owner to the attacker's side and awards no VP**. Port needs:
-the advance sets `vpOwner[target] = attacker.side` (undoable like a move) without `awardVp`.
+the advance sets `vpOwner[target] = attacker.side` without `awardVp`.
 This contradicts spec B10 / engineering decision 10 ("no ownership write"). The same rebuild runs
 for every `00497550` placement (retreat destinations from `00498be0`, the `00498990` re-place and
 relocation) and for `004974c0`'s old-cell rebuild, so each such destination takes its occupant's
@@ -8858,7 +8862,9 @@ tallied. (The trapped paths tally before deleting: `00498be0` `498d4b`/`498dbd`,
 Attacker slots (`462322..46238c`, over `[0x519e7c]` slots): three independent equality tests,
 `cmp [ebp],1; jne` → −round(men × 0.1), `cmp [ebp],2; jne` → −round(men × 0.15), `cmp [ebp],5;
 jne` → −round(men × 0.2). Defender slots (`4623a4..46240e`): ==1 → +round(men × 0.2), ==2 → ×0.3,
-==5 → ×0.4 (constants `0x4ea1c8..0x4ea1e8`). Any other value (0, 3, 4, 6+, a men count from the
+==5 → ×0.4 (constants `0x4ea1c8..0x4ea1e8`). The second half (`46257c..462668`, the other side's
+credit) repeats the tests with the roles swapped: defender slots −0.1/−0.15/−0.2, attacker slots
++0.2/+0.3/+0.4, again only `== 1/2/5`. In both halves any other value (0, 3, 4, 6+, a men count from the
 `48cd74` quirk) adds nothing. Note the attacker loop includes A1's slot `0x519e4c` when
 `[0x519e7c]` = 2.
 
@@ -9030,6 +9036,8 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
 3. **T2d text:** `+0xcc` is not "melee attacks received"; it counts attacks (any wrapper) passing
    `00461fd0`'s class/strength test, and it is reset for all units at every half start.
 4. **B1 / engineering decision 17:** audience 3 is pinned; the notice is not shown during AI attacks.
+5. **T1 Q18** (read by T2d and T7): "`0048c510` skips flagged defenders" holds only for its
+   exchange-2 tail (`48dd0a`); its exchange-1 tail tests only id == −1 (`48d101`).
 
 ### Out of scope, seen in passing
 
