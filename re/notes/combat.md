@@ -8805,3 +8805,7 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
   (`rules/fire_terms.*`) in firePowerCore term5 and the enemy fire estimate; the zeroing in
   `resetUnitsForNewTurn` ahead of its side filter. Port bound: the −0.125 arm (no rules-side
   "computer's unit" predicate; every difficulty uses −0.25).
+- **Attacked-from bytes cleared at each half start (PORTED, T2d, plan decision 18).** `004c0970`
+  `4c09c7..4c09da` zero `+0xa4..+0xa9` for every unit (same loop, no side test); the oracle shows it
+  (2021's byte 3 cleared across the a2/a3 boundary). `resetUnitsForNewTurn` clears `attackedFromDir`
+  beside `defensesThisTurn`, ahead of its side filter.

@@ -200,3 +200,16 @@ TEST_CASE("HARDEE1 oracle dumps: 00461fd0 is false for a1's artillery fire on 20
     loadDump("20260731T105725_after-attack-2");
     CHECK(defenseCountsThisTurn(model.state, idx(2021), idx(1010), tables.unitTypes, tables.weapons));
 }
+
+TEST_CASE("every half start clears every unit's attacked-from bytes [RE 004c0970 4c09c7..4c09da]",
+          "[stage16][defenses]") {
+    CombatFixture fx;
+    BattleModel model = healthyCombatModel(fx, {{1000, 0, 202, 9001, 501, 2000}, {2000, 1, 203, 9001, 501, 2000}});
+    BattleState& st = model.state;
+    st.units[0].attackedFromDir = {true, false, false, true, false, false};
+    st.units[1].attackedFromDir = {false, false, true, false, false, true};
+    REQUIRE(st.currentSide == 0);
+    TurnController::endHalf(st, fx.unitTypes);  // side 1's half starts: side 0's bytes clear too
+    CHECK(st.units[0].attackedFromDir == std::array<bool, 6>{});
+    CHECK(st.units[1].attackedFromDir == std::array<bool, 6>{});
+}

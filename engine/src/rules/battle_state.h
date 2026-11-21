@@ -65,7 +65,8 @@ struct BattleUnit {
     int arrivalTurn = 0;       // .UDT column 13; cleared when placed
 
     // +0xa4..+0xa9: direction order from 004747e0; rear attacks read
-    // the opposite slot. Retreat/rout clears the history (00498be0).
+    // the opposite slot. Retreat/rout clears the history (00498be0), and
+    // 004c0970 clears every unit's at each half start.
     std::array<bool, 6> attackedFromDir{};
 
     // +0xcc: defenses this turn, the count 00466590 (firepower term5, fire_terms.h) discounts.
