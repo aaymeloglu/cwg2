@@ -1846,3 +1846,27 @@ Accepted as drafted: decisions 1–12 and 14–16 (decision 4: the wrapper switc
 
 None.
 
+
+## Coordinator rulings (binding; added 2026-11-20 after drafting)
+
+1. Drafting decisions 1–12, 14–16, 19, 20 and 22 are accepted as drafted. Decision 13 was
+   overruled before the follow-up commit (titles are rendered; see T4).
+2. Decision 17 (the decrement log as a defaulted trailing pointer) is accepted for T2 only. T2b
+   removes the `Rng` parameters from the same helpers; at that touch the T2b author decides,
+   and the T2b quality reviewer rules, whether the log pointer becomes a required member of an
+   inputs struct. No helper may end the stage with more than one defaulted trailing parameter
+   (ledger S11-1).
+3. Decision 18 is accepted: T2d clears `attackedFromDir` at the turn start in its own commit,
+   after the T2d spec reviewer re-derives `004c0970`'s clear of `+0xa4..+0xa9` from bytes. Its
+   grind effect is predicted and attributed separately from the `+0xcc` term.
+4. Decision 21 is accepted: the difficulty ≠ 0 arm of `00466190` is ported only if pinned from
+   bytes; otherwise it is a recorded port bound and a close-out issue draft.
+5. Owner's standing permission (2026-11-20): artifacts derived from his dumps of the original
+   game may be committed without asking. The T2a fixture is a checked-in file.
+6. Owner's words for T2b (ruling 7 of the spec): "Make sure the code is clean and maximally
+   reused as you're doing this." The T2b quality review does not approve while a second roller,
+   a per-caller variant or a parameter that carries nothing survives.
+7. Every fresh worktree needs, before the first test run: `export
+   SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`, an untracked symlink
+   `gamefiles -> /Users/aaymeloglu/git/cwg2/gamefiles`, and `CWG2_DATA=/Users/aaymeloglu/git/cwg2/iso`.
+   Builds and test runs are run in the foreground.
