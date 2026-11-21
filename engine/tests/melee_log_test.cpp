@@ -267,7 +267,7 @@ TEST_CASE("resolveAttack fills the Stage 16 melee result fields with today's val
         CHECK_FALSE(r.captured);
         CHECK(r.attackerFinalHexId == st.units[0].hexId);
         CHECK(r.attackerFinalHexId == r.attackerHexIdAtStart);
-        CHECK(r.defenderSupplyCost == 0);
+        CHECK(r.defenderSupplyCost == 1);  // T5: the defender's -1 (48afd9)
         // T5 head: 00464330 for the one defender slot (a 50000-man fresh defender stands), -1 for the empty one.
         CHECK(r.defenderPreFireOutcome[0] ==
               static_cast<int>(predictDefenderPreFire(before, 1, 0, {t.unitTypes, t.weapons, t.map, t.tileInfo,
@@ -335,7 +335,7 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
           "[stage16][log]") {
     const CombatFixture t;
     const DecrementSource terrain = DecrementSource::kTerrain, hotLead = DecrementSource::kHotLead;
-    SECTION("melee, one standing defender: kCallsPerMeleeAttack calls in today's order") {
+    SECTION("melee, one standing defender: kCallsPerMeleeAttack calls in 0048aba0's order") {
         BattleState st =
             buildState(t, {{1000, 0, kAttackerHex, 9001, 501, 2000}, {2000, 1, kDefenderHex, 9001, 501, 50000}});
         st.units[0].formation = 1;
@@ -347,18 +347,18 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
         REQUIRE(r.exchanges == 2);
         CHECK(callKeys(r.decrementLog) == std::vector<CallKey>{
-                                              {1, terrain, 3, 8}, {1, terrain, 3, 7},  // defender, forward shot
-                                              {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
-                                              {0, hotLead, 4, 8}, {0, hotLead, 4, 7},  // attacker, return shot
+                                              {0, hotLead, 4, 8}, {0, hotLead, 4, 7},  // the defenders' volley
+                                              {1, terrain, 3, 8}, {1, terrain, 3, 7},  // defender terrain
+                                              {1, hotLead, 3, 8}, {1, hotLead, 3, 7},  // the attacker's volley
                                               {0, terrain, 4, 8}, {0, terrain, 4, 7},  // attacker terrain
-                                              {1, terrain, 3, 8}, {1, terrain, 3, 7},  // exchange-2 re-rolls
+                                              {1, terrain, 3, 8}, {1, terrain, 3, 7},  // exchange-2 re-rolls (T7)
                                               {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
                                               {0, terrain, 4, 8}, {0, terrain, 4, 7},
                                               {0, hotLead, 4, 8}, {0, hotLead, 4, 7}});
         REQUIRE(r.decrementLog.size() == kCallsPerMeleeAttack);
         checkChained(r.decrementLog, before, st);
     }
-    SECTION("melee, the defender retreats: the found-branch pair follows its forward-shot pairs") {
+    SECTION("melee, the defender retreats: the found-branch pair follows exchange 1's pairs") {
         BattleState st =
             buildState(t, {{1000, 0, kAttackerHex, 9001, 501, 2000}, {2000, 1, kDefenderHex, 9001, 501, 2000}});
         st.units[0].formation = 1;
@@ -370,10 +370,11 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         REQUIRE(r.ok);
         REQUIRE(r.defenderRetreated);
         REQUIRE(r.decrementLog.size() > 6);
-        CHECK(callKeys({r.decrementLog.begin(), r.decrementLog.begin() + 6}) ==
-              std::vector<CallKey>{{1, terrain, 3, 8}, {1, terrain, 3, 7}, {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
+        REQUIRE(r.decrementLog.size() >= 10);
+        CHECK(callKeys({r.decrementLog.begin(), r.decrementLog.begin() + 10}) ==
+              std::vector<CallKey>{{0, hotLead, 4, 8}, {0, hotLead, 4, 7}, {1, terrain, 3, 8}, {1, terrain, 3, 7},
+                                   {1, hotLead, 3, 8}, {1, hotLead, 3, 7}, {0, terrain, 4, 8}, {0, terrain, 4, 7},
                                    {1, DecrementSource::kFoundBranch, 5, 8}, {1, DecrementSource::kFoundBranch, 5, 7}});
-        CHECK(r.decrementLog[6].unitIdx == 0);  // then the attacker's records
         checkChained(r.decrementLog, before, st);
     }
     SECTION("kRangedMutual: the defender's pair twice, then the attacker's terrain pair") {
@@ -541,5 +542,5 @@ TEST_CASE("CombatLog and the grind print DEC| and GRIND-DEC| lines field for fie
         CHECK(g.lines[first + 1].starts_with("GRIND-MELEE" + i));
         for (size_t j = first + 2; j < first + kLinesPerAttack; ++j) CHECK(g.lines[j].starts_with("GRIND-DEC" + i));
     }
-    CHECK(g.lines[3].starts_with("GRIND-DEC|i=1|unit=1|src=terrain|kind=3|stat=8|"));
+    CHECK(g.lines[3].starts_with("GRIND-DEC|i=1|unit=0|src=hotlead|kind=4|stat=8|"));  // the defenders' volley
 }

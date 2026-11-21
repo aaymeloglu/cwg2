@@ -532,7 +532,8 @@ double firePowerDeterministic(const BattleState& state, int attackerIdx, int def
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
                       const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                       const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                      bool preparedCoverEligible) {
+                      SeverityInputs inputs) {
+    const bool preparedCoverEligible = inputs.preparedCoverEligible;
     const BattleUnit& defender = state.units[size_t(defenderIdx)];
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
 
@@ -617,6 +618,12 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     // *1.1 when the DEFENDER is long-range and the attacker is infantry/cavalry;
     // *1.25 for a class-3 (Specialist) attacker; *1.5 when BOTH weapons are
     // long-range -- all keyed off real UNITTYPE/WEAPON columns.
+    // REVIVED (Stage 16 T5): param_4 is the victim's SLOT outcome in the wrappers (the 0x519e40.. /
+    // 0x519e48.. cells, seeded from +0xac and overwritten by 00464330 / the attacker ratchet), so x1.25 for
+    // 1 and x1.5 for 2 (4629e6..462a00, 004ea250 / 004ea258) are live in melee; capture-confirmed by a5
+    // (oracle-fit F2: the defender's loss is exact only with x1.25 for its pre-fire 1).
+    if (inputs.victimSlotOutcome == 1) severity *= 1.25;
+    if (inputs.victimSlotOutcome == 2) severity *= 1.5;
     if (defenderRange > 1 && (attackerClass == 1 || attackerClass == 5)) severity *= 1.1;
     if (attackerClass == 3) severity *= 1.25;
     if (attackerRange > 1 && defenderRange > 1) severity *= 1.5;
@@ -1476,7 +1483,7 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
                                     .indirectFireMultiplier = forwardIndirectMultiplier,
                                     .difficulty = in.rolls.difficulty};
         // Main/forward round: the defender is the victim -> Prepared cover is eligible (Batch C2).
-        const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, /*preparedCoverEligible=*/true,
+        const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, SeverityInputs{.preparedCoverEligible = true},
                                          /*leaderArg=*/0, /*leaderRearBonus=*/result.rearAttack,
                                          &result.defenderCasualties);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
@@ -1511,7 +1518,7 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
                                     .indirectFireMultiplier = 1.0,
                                     .difficulty = in.rolls.difficulty};
         // The attacker is the victim -> param_5=1 forces Natural cover (Batch C2), never Prepared.
-        const ShotResult shot = fireShot(in, primaryDefenderIdx, attackerIdx, fire, /*preparedCoverEligible=*/false,
+        const ShotResult shot = fireShot(in, primaryDefenderIdx, attackerIdx, fire, SeverityInputs{.preparedCoverEligible = false},
                                          /*leaderArg=*/0, /*leaderRearBonus=*/false, &result.attackerCasualties);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
         // No attacker hot-lead here: 0048e740 has no ordinary return round (Q16); its only attacker-role

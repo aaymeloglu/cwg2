@@ -1,15 +1,16 @@
-// Stage 16 T3: characterization tests for the melee path before it moves into rules/melee_resolution.
-// Each pins one behaviour of today's resolveAttack that no earlier test pinned (plan part A, T3
-// "Survivors at the base"), so the extraction cannot drop it silently. Several pin interim behaviour
-// that part B replaces (T5 re-derives the leader roll's rear argument and the volley order; T7 deletes
-// the exchange-2 decrement re-roll); those tasks rewrite the test with the pin.
+// Stage 16 T3: characterization tests for the melee path before it moved into rules/melee_resolution,
+// each pinning one behaviour no earlier test pinned (plan part A, T3 "Survivors at the base"); T5
+// rewrote them for exchange 1 of the wrappers (B3). T7 deletes the exchange-2 decrement re-roll.
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
+#include <optional>
 #include <vector>
 
 #include "battle/battle_model.h"
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
+#include "rules/attack_test_seam.h"
 #include "rules/combat.h"
 #include "rules/retreat.h"
 #include "rules/rng.h"
@@ -56,7 +57,7 @@ HandShot forwardShotByHand(BattleState& st, const CombatFixture& t, Rng& rng, co
                                         rng, fire);
     HandShot shot;
     shot.severity = attackSeverity(st, 1, 0, fp, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
-                                   /*preparedCoverEligible=*/true);
+                                   SeverityInputs{.preparedCoverEligible = true});
     applyCasualtySeverity(st, 1, shot.severity, &shot.menLost, /*arrivalHexOrSentinel=*/-1, false, t.unitTypes, rng);
     return shot;
 }
@@ -69,63 +70,89 @@ FirePowerContext forwardContext(bool scaleDown, bool coverRearState) {
 
 }  // namespace
 
-TEST_CASE("resolveAttack: a rear or surprise melee's forward shot takes the scale-down flag, an ordinary melee's "
-          "does not (0048c510 48c7cd F arg 4 = 1; 0048aba0 48b053 = 0)",
-          "[stage16][extraction]") {
-    const CombatFixture t;
-    const auto expected = [&](bool rearAttack, bool coverRearState) {
-        BattleModel model = meleePair(t, 9001, 501, 2000, 501, 2000);
-        FixedRng rng(20);
-        return forwardShotByHand(model.state, t, rng, forwardContext(rearAttack, coverRearState)).menLost;
-    };
-    const auto actual = [&](MeleeDispatchReason reason) {
-        BattleModel model = meleePair(t, 9001, 501, 2000, 501, 2000);
+TEST_CASE("resolveAttack: the attacker's shot takes the scale-down flag in 0048c510, not in 0048aba0 "
+          "(48c7cd F arg 4 = 1; 48b053 = 0)",
+          "[stage16][extraction][volley]") {
+    // The defender's weapon has Power 0, so the defenders' volley costs the attacker exactly the casualty floor
+    // of one man and draws no hot-lead (N 0). The attacker's shot is then replayed by hand in each wrapper's
+    // order: 0048aba0 fires after the defenders' volley (the man lost, CR 0x1c on the attacker, the defender's
+    // terrain pair), 0048c510 first. FixedRng returns one value, so the draw order does not matter.
+    CombatFixture t;
+    t.weapons.rows.push_back({"509", "0", "0", "0", "0", "8", "1", "", "", "", "", "", ""});
+    const RuleTables tables = tablesOf(t);
+    const auto setUp = [&](MeleeDispatchReason reason) {
+        BattleModel model = meleePair(t, 9001, 501, 2000, 509, 2000);
         if (reason == MeleeDispatchReason::kRear) makeRear(model.state);
         if (reason == MeleeDispatchReason::kSurprise) model.state.units[1].formation = 0;  // 4639b1
+        return model;
+    };
+    const auto expected = [&](MeleeDispatchReason reason, bool scaleDown) {
+        BattleModel model = setUp(reason);
+        BattleState& st = model.state;
+        FixedRng rng(20);
+        refreshUnitMorale(st, 1, tables);  // CR 0x1d on the unbroken defender
+        const bool rear = reason != MeleeDispatchReason::kOrdinary;
+        if (!rear) {
+            applyCasualtySeverity(st, 0, 0.0, nullptr, -1, false, t.unitTypes, rng);  // the floor: one man
+            refreshUnitMorale(st, 0, tables);
+            applyTerrainStatDamage(st, 1, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
+                                   t.transFx, kBeginnerNoLog);
+        }
+        return forwardShotByHand(st, t, rng, forwardContext(scaleDown, /*coverRearState=*/rear)).menLost;
+    };
+    const auto actual = [&](MeleeDispatchReason reason) {
+        BattleModel model = setUp(reason);
         FixedRng rng(20);
         const AttackResult r = attack(model.state, t, rng);
         REQUIRE(r.ok);
         REQUIRE(r.meleeReason == reason);
-        REQUIRE(r.dispatch == (reason == MeleeDispatchReason::kOrdinary ? CombatDispatch::kMelee
-                                                                         : CombatDispatch::kRearAttack));
+        REQUIRE(r.attackerSlotOutcome == 0);  // no x0.25 / x1/6 on the attacker's shot
+        REQUIRE(r.defenderPreFireOutcome[0] == 0);
         return r.defenderCasualties;
     };
-    // The class-1 attacker's x1/3 is what separates the two rear contexts.
-    REQUIRE(expected(true, true) < expected(false, true));
-    CHECK(actual(MeleeDispatchReason::kOrdinary) == expected(false, false));
-    CHECK(actual(MeleeDispatchReason::kRear) == expected(true, true));
-    CHECK(actual(MeleeDispatchReason::kSurprise) == expected(true, true));
+    // The class-1 attacker's x1/3 is what separates the flag's two values.
+    REQUIRE(expected(MeleeDispatchReason::kRear, true) < expected(MeleeDispatchReason::kRear, false));
+    CHECK(actual(MeleeDispatchReason::kOrdinary) == expected(MeleeDispatchReason::kOrdinary, false));
+    CHECK(actual(MeleeDispatchReason::kRear) == expected(MeleeDispatchReason::kRear, true));
+    CHECK(actual(MeleeDispatchReason::kSurprise) == expected(MeleeDispatchReason::kSurprise, true));
 }
 
-TEST_CASE("resolveAttack: a rear melee rolls the defender leader's casualty with the +0.05 rear bonus "
-          "(interim; part B T5 pins 00462a60's fifth argument)",
-          "[stage16][extraction]") {
-    // A class-5 attacker with a Range-0 weapon: the scale-down flag changes nothing for it, so the rear and the
-    // ordinary forward shots are equal and only the leader roll's rear bonus separates the two runs. The leader
-    // roll is the second draw (after the forward firepower draw); sweeping it over 0..99 counts the hits, so the
-    // bonus shows as exactly five more hits.
+TEST_CASE("resolveAttack: no melee leader roll gets the +0.05 rear bonus (00462a60's fifth argument is 0 at all "
+          "eight melee sites, task-time pin)",
+          "[stage16][extraction][volley]") {
+    // A rear attack (0048c510: the attacker fires first, so its shot sees the pre-attack state). The seam fixes
+    // the attacker's amount; the leader roll on the defender is the second draw (after the firepower draw), swept
+    // over 0..99. The hits are exactly 00462b80's chance without the bonus.
     const CombatFixture t;
-    const auto hits = [&](bool rear, int& casualties) {
-        int count = 0;
-        for (int k = 0; k < 100; ++k) {
-            BattleModel model = meleePair(t, 9005, 501, 2000, 501, 2000);
-            model.state.leaders.assign(1, LeaderState{});
-            model.state.units[1].leaderIdx = 0;
-            if (rear) makeRear(model.state);
-            ScriptedRng rng({20, k});
-            const AttackResult r = attack(model.state, t, rng);
-            REQUIRE(r.ok);
-            casualties = r.defenderCasualties;
-            count += r.leadersCasualty;
+    AttackTestSeam seam;
+    seam.attackerFirePower = {3000};
+    int hits = 0;
+    double severity = 0.0;
+    int strength = 0;
+    for (int k = 0; k < 100; ++k) {
+        BattleModel model = meleePair(t, 9001, 501, 2000, 501, 2000);
+        model.state.leaders.assign(1, LeaderState{});
+        model.state.units[1].leaderIdx = 0;
+        makeRear(model.state);
+        if (k == 0) {  // 00462b80 reads the victim's strength after 00462a60 removed the men
+            const BattleUnit& d = model.state.units[1];
+            severity = attackSeverity(model.state, 1, 0, 3000, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                      t.tileInfo, t.map, SeverityInputs{.preparedCoverEligible = true});
+            const int killed = roundHalfAway(organizationStrength(d.stat7, d.stat8, d.men) * severity);
+            strength = organizationStrength(d.stat7, d.stat8, d.men - killed);
         }
-        return count;
-    };
-    int ordinaryCasualties = 0, rearCasualties = 0;
-    const int ordinaryHits = hits(false, ordinaryCasualties);
-    const int rearHits = hits(true, rearCasualties);
-    REQUIRE(ordinaryCasualties == rearCasualties);
-    REQUIRE(ordinaryHits > 0);
-    CHECK(rearHits == ordinaryHits + 5);
+        ScriptedRng rng({20, k});
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        const AttackResult r = attack(model.state, t, rng, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
+        hits += r.leadersCasualty;
+    }
+    const int chance = int(std::round((strength * 3.0 + 1500.0) / 6000.0 * severity * 100.0));
+    REQUIRE(chance > 0);
+    REQUIRE(chance < 95);
+    CHECK(hits == chance);
 }
 
 namespace {
@@ -156,19 +183,26 @@ TEST_CASE("resolveAttack: the melee predictor uses the wrapper's cover rear stat
         makeRear(st);
         return model;
     };
-    const auto predict = [&](const BattleState& st, bool coverRearState) {
+    const RuleTables tables = tablesOf(t);
+    // 0048c510 ratchets before any fire, after CR 0x1d on the defender (48c717..48c7ab), and only when the
+    // defender's 00464330 stood.
+    const auto predict = [&](BattleState st, bool coverRearState) -> std::optional<MoraleOutcome> {
+        refreshUnitMorale(st, 1, tables);
+        if (predictDefenderPreFire(st, 1, 0, tables, kBeginner, false, true) != MoraleOutcome::kStandFast)
+            return std::nullopt;
         return predictBreakOutcome(st, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
                                    kBeginner, coverRearState);
     };
     int separatingMen = -1;
     for (int men = 100; men <= 800 && separatingMen < 0; men += 10) {
         const BattleModel model = setUp(men);
-        if (predict(model.state, true) != predict(model.state, false)) separatingMen = men;
+        const auto withRear = predict(model.state, true), without = predict(model.state, false);
+        if (withRear && without && *withRear != *without) separatingMen = men;
     }
     REQUIRE(separatingMen > 0);
 
     BattleModel model = setUp(separatingMen);
-    const MoraleOutcome expected = predict(model.state, true);
+    const MoraleOutcome expected = *predict(model.state, true);
     FixedRng rng(20);
     const AttackResult r = attack(model.state, t, rng);
     REQUIRE(r.ok);
@@ -176,55 +210,7 @@ TEST_CASE("resolveAttack: the melee predictor uses the wrapper's cover rear stat
     CHECK(r.attackerSlotOutcome == static_cast<int>(expected));
 }
 
-TEST_CASE("resolveAttack: a rear melee's defender morale check uses the cover rear state (00463f20 under "
-          "DAT_004ee810)",
-          "[stage16][extraction]") {
-    // The defender's own mode-0 shot at itself (the 00465420 hex total) reads Prepared cover when dug in, unless
-    // the rear state is set. The attacker is smaller than the defender (strength ratio under 0.75) but carries the
-    // stronger weapon; its men are searched for a size at which the post-shot morale check disagrees between the
-    // two readings. The forward shot is replayed by hand on a copy, in resolveAttack's order, to find it.
-    CombatFixture t;
-    t.weapons = weaponsWithStrongMelee();
-    const RuleTables tables = tablesOf(t);
-    const auto setUp = [&](int attackerMen) {
-        BattleModel model = meleePair(t, 9001, 507, attackerMen, 501, 3000);
-        BattleState& st = model.state;
-        BattleUnit& def = st.units[1];
-        def.dugIn = true;
-        def.stat10 = def.stat11 = 1;  // a refreshed stat9 well under the 1.15 threshold
-        makeRear(st);
-        return model;
-    };
-    const auto checkAfterShot = [&](int attackerMen, bool coverRearState) {
-        BattleModel model = setUp(attackerMen);
-        BattleState& st = model.state;
-        FixedRng rng(20);
-        const HandShot shot =
-            forwardShotByHand(st, t, rng, forwardContext(/*rearAttack=*/true, /*coverRearState=*/true));
-        applyTerrainStatDamage(st, 1, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
-                               t.transFx, kBeginnerNoLog);
-        applyHotLeadStatDamage(st, 1, TerrainDamageClass::kDefend, shot.severity, kBeginnerNoLog);
-        refreshUnitMorale(st, 1, tables);
-        return moraleCheck(st, 1, 0, tables, kBeginner, coverRearState);
-    };
-    int separatingMen = -1;
-    for (int men = 200; men <= 2000 && separatingMen < 0; men += 20)
-        if (checkAfterShot(men, true) != checkAfterShot(men, false)) separatingMen = men;
-    REQUIRE(separatingMen > 0);
-
-    const MoraleOutcome expected = checkAfterShot(separatingMen, true);
-    BattleModel model = setUp(separatingMen);
-    FixedRng rng(20);
-    const AttackResult r = attack(model.state, t, rng);
-    REQUIRE(r.ok);
-    REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
-    const CombatOutcomeKind expectedKind = expected == MoraleOutcome::kRout      ? CombatOutcomeKind::kRout
-                                           : expected == MoraleOutcome::kRetreat ? CombatOutcomeKind::kRetreat
-                                                                                 : CombatOutcomeKind::kNone;
-    CHECK(r.defenderOutcomeKind == expectedKind);
-}
-
-TEST_CASE("resolveAttack: an ordinary melee attacker takes the return shot's hot-lead pair, then terrain, then "
+TEST_CASE("resolveAttack: an ordinary melee attacker takes the defenders' volley's hot-lead pair, then terrain, then "
           "today's exchange-2 re-roll of both (interim; T7 deletes the re-roll)",
           "[stage16][extraction]") {
     const CombatFixture t;
@@ -246,30 +232,38 @@ TEST_CASE("resolveAttack: the melee predictor reads the attack's difficulty (004
           "[stage16][extraction]") {
     // As the cover-state case: an attacker five times the defender's strength with a low stat9, the defender
     // carrying the stronger weapon. Difficulty 0 reads stat9 for term1, difficulty 1 the leader and stat10/11,
-    // so a defender with stat10/11 of 1 outshoots the attacker only at difficulty 0. The defender's men are
-    // searched for a size at which the two readings disagree.
+    // so an attacker with stat10/11 of 1 fires far weaker at difficulty 1. The defender's men are searched for
+    // a size at which the two readings disagree.
     CombatFixture t;
     t.weapons = weaponsWithStrongMelee();
+    // A rear attack: 0048c510 ratchets before any fire (after CR 0x1d on the defender), when the defender's
+    // 00464330 stood.
+    const RuleTables tables = tablesOf(t);
     const auto setUp = [&](int defenderMen) {
         BattleModel model = meleePair(t, 9001, 501, 3000, 507, defenderMen);
         model.state.units[0].stat9 = 30;
-        model.state.units[1].stat10 = model.state.units[1].stat11 = 1;
+        model.state.units[0].stat10 = model.state.units[0].stat11 = 1;  // term1 2.4 at difficulty 0, 0.32 at 1
+        makeRear(model.state);
         return model;
     };
-    const auto predict = [&](const BattleState& st, int difficulty) {
+    const auto predict = [&](BattleState st, int difficulty) -> std::optional<MoraleOutcome> {
+        refreshUnitMorale(st, 1, tables);
+        if (predictDefenderPreFire(st, 1, 0, tables, difficulty, false, true) != MoraleOutcome::kStandFast)
+            return std::nullopt;
         return predictBreakOutcome(st, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
-                                   difficulty, false);
+                                   difficulty, true);
     };
     int separatingMen = -1;
     for (int men = 100; men <= 600 && separatingMen < 0; men += 10) {
         const BattleModel model = setUp(men);
-        if (predict(model.state, 0) != predict(model.state, 1)) separatingMen = men;
+        const auto d0 = predict(model.state, 0), d1 = predict(model.state, 1);
+        if (d0 && d1 && *d0 != *d1) separatingMen = men;
     }
     REQUIRE(separatingMen > 0);
     for (const int difficulty : {0, 1}) {
         CAPTURE(difficulty);
         BattleModel model = setUp(separatingMen);
-        const MoraleOutcome expected = predict(model.state, difficulty);
+        const MoraleOutcome expected = *predict(model.state, difficulty);
         FixedRng rng(20);
         AttackOptions opts;
         opts.eligibility.difficulty = difficulty;

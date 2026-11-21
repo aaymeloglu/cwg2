@@ -826,8 +826,12 @@ TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange whe
     // secondExchangeFires re-applies the SAME terrain decrement a second
     // time for an ordinary (un-charged) standing defender -- a charged
     // attack skips that second pass, so it erodes LESS: the charge run's
-    // remaining stats are strictly higher than the same-seed plain run's.
-    CHECK(stCharge.units[2].stat7 > stPlain.units[2].stat7);
+    // remaining stats are strictly higher than the same-seed plain run's. Stage 16 T5: the attacker now
+    // fires after the defenders' volley, so its hot-lead fraction on the defender rounds stat7's N to 0;
+    // stat8 still shows the second pass.
+    CHECK(rCharge.exchanges == 1);
+    CHECK(rPlain.exchanges == 2);
+    CHECK(stCharge.units[2].stat7 >= stPlain.units[2].stat7);
     CHECK(stCharge.units[2].stat8 > stPlain.units[2].stat8);
 }
 

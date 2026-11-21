@@ -32,11 +32,19 @@ MeleeDispatchReason classifyMeleeDispatch(BattleState& state, int attackerIdx, i
 // surprise) (spec "Design overview"; re/notes/combat.md Stage 16 T1 Q3/Q4). Part B adds the rest of the
 // spec's fields with the tasks that read them.
 struct MeleeWrapperSpec {
-    bool coverRearState = false;         // DAT_004ee810 <- 1 at 48c65c (0048c510 only), for the whole attack
-    bool attackerScaleDownFlag = false;  // F's fourth argument on the attacker's shot: 48b053 = 0, 48c7cd = 1
+    bool defendersFireFirst = false;         // 0048aba0: the defenders' volley, then the attacker's (B3)
+    bool coverRearState = false;             // DAT_004ee810 <- 1 at 48c65c (0048c510 only), for the whole attack
+    bool attackerScaleDownFlag = false;      // F's fourth argument on the attacker's shot: 48b053 = 0, 48c7cd = 1
+    bool secondDefenderReusesFirst = false;  // 48b188 fcomp: 0048aba0 charges D1 with D0's fraction
 };
-inline constexpr MeleeWrapperSpec kOrdinaryMeleeWrapper{.coverRearState = false, .attackerScaleDownFlag = false};
-inline constexpr MeleeWrapperSpec kRearMeleeWrapper{.coverRearState = true, .attackerScaleDownFlag = true};
+inline constexpr MeleeWrapperSpec kOrdinaryMeleeWrapper{.defendersFireFirst = true,
+                                                        .coverRearState = false,
+                                                        .attackerScaleDownFlag = false,
+                                                        .secondDefenderReusesFirst = true};
+inline constexpr MeleeWrapperSpec kRearMeleeWrapper{.defendersFireFirst = false,
+                                                    .coverRearState = true,
+                                                    .attackerScaleDownFlag = true,
+                                                    .secondDefenderReusesFirst = false};
 // kMelee -> 0048aba0, kRearAttack -> 0048c510. Melee dispatches only.
 const MeleeWrapperSpec& meleeWrapperSpecFor(CombatDispatch dispatch);
 
@@ -54,8 +62,9 @@ struct MeleeContext {
     std::vector<std::pair<int, int>>& defenderCasualtiesByIdx;  // (defender, men lost) for 00462190
 };
 
-// The melee exchange of resolveAttack, between its shared prologue and epilogue. T3: today's sequence,
-// moved unchanged; part B replaces it with the wrappers' own sequence.
+// The melee exchange of resolveAttack, between its shared prologue and epilogue: exchange 1 of 0048aba0 /
+// 0048c510 as the spec's B3 tables give it (T5). Interims until T6/T7: the old per-defender morale step
+// after both volleys, and the old exchange-2 decrement re-rolls.
 void resolveMeleeAttack(MeleeContext& ctx);
 
 }  // namespace cwg2

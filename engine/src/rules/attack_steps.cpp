@@ -30,18 +30,28 @@ int leaderArgFor(const AttackTestSeam* seam, int leaderArg) {
 
 }  // namespace
 
+int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire) {
+    const RuleTables& t = in.tables;
+    return firePowerFor(in, shooterIdx,
+                        attackFirePowerTotal(in.state, shooterIdx, victimIdx, t.unitTypes, t.weapons, t.terrFx,
+                                             t.transFx, t.tileInfo, t.map, in.rng, fire));
+}
+
+CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double severity, int leaderArg,
+                                   bool leaderRearBonus, int* casualtyAccumulator) {
+    return applyCasualtySeverity(in.state, victimIdx, severity, casualtyAccumulator,
+                                 leaderArgFor(in.testSeam, leaderArg), leaderRearBonus, in.tables.unitTypes, in.rng);
+}
+
 ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
-                    bool preparedCoverEligible, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator) {
+                    SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator) {
     const RuleTables& t = in.tables;
     ShotResult shot;
-    shot.firePower = firePowerFor(in, shooterIdx,
-                                  attackFirePowerTotal(in.state, shooterIdx, victimIdx, t.unitTypes, t.weapons,
-                                                       t.terrFx, t.transFx, t.tileInfo, t.map, in.rng, fire));
+    shot.firePower = shotFirePower(in, shooterIdx, victimIdx, fire);
     shot.severity = attackSeverity(in.state, victimIdx, shooterIdx, shot.firePower, t.unitTypes, t.weapons, t.terrFx,
-                                   t.transFx, t.tileInfo, t.map, preparedCoverEligible);
-    shot.casualties = applyCasualtySeverity(in.state, victimIdx, shot.severity, casualtyAccumulator,
-                                            leaderArgFor(in.testSeam, leaderArg), leaderRearBonus, t.unitTypes,
-                                            in.rng);
+                                   t.transFx, t.tileInfo, t.map, severity);
+    shot.casualties = applyShotCasualties(in, victimIdx, shot.severity, leaderArg, leaderRearBonus,
+                                          casualtyAccumulator);
     return shot;
 }
 

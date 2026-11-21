@@ -201,19 +201,36 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // [RE 0048e740 48ed75..48ed95] flat per-attack ammo cost
     CHECK((result.supplyCost == 0 || result.supplyCost == 1));
     // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker pays the
-    // flat cost, then a withdrawal takes min(2, what is left); every other unit changes
-    // only when it retreated (00498be0's found branch: > 2 loses 2, else 0).
+    // flat cost, then a withdrawal takes min(2, what is left); in melee every defender slot
+    // pays 1 when it has any (48afd9 / 48cc57, Stage 16 T5); a unit that retreated then
+    // loses 00498be0's found-branch 2 (> 2 loses 2, else 0).
+    const bool melee = isMeleeDispatch(result.dispatch);
+    const std::vector<int>& targetOccupants =
+        result.defenderHexIdAtStart >= 0 ? before.unitsAt(result.defenderHexIdAtStart) : std::vector<int>{};
+    const auto meleeDefender = [&](int idx) {
+        if (!melee) return false;
+        if (int(targetOccupants.size()) == result.defenderCount)
+            return std::find(targetOccupants.begin(), targetOccupants.end(), idx) != targetOccupants.end();
+        return idx == result.defenderIdx;  // the Specialist collapse keeps one slot
+    };
+    int defenderSupplyPaid = 0;
     for (size_t i = 0; i < after.units.size(); ++i) {
         const int b = before.units[i].supply;
         int expected = b;
         if (int(i) == attackerIdx) {
             expected = b - result.supplyCost;
             if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
-        } else if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId) {
-            expected = b > 2 ? b - 2 : 0;
+        } else {
+            if (meleeDefender(int(i)) && expected > 0) {
+                expected -= 1;
+                ++defenderSupplyPaid;
+            }
+            if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId)
+                expected = expected > 2 ? expected - 2 : 0;
         }
         CHECK(after.units[i].supply == expected);
     }
+    CHECK(result.defenderSupplyCost == defenderSupplyPaid);
 
     // ---- A2d leader health band ----
     for (const LeaderState& l : after.leaders) {

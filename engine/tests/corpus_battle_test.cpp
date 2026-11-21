@@ -853,7 +853,10 @@ GrindSample runOneGrindAttack(BullGrindFixture& f, Rng& rng) {
     attacker.mp = 30;
     attacker.fired = false;
     attacker.supply = 10;
-    rules_test::passWorthiness(attacker);
+    // Stage 16 T5: melee defenders pay a supply point per exchange (48afd9); refilled like the
+    // attacker's, so the defender never reaches 00464330's supply <= 0 band in the window.
+    f.state.units[size_t(f.boone)].supply = 10;
+    rules_test::passMeleeLadder(attacker);  // the defenders' volley wears it below rung 4's 25 otherwise
     const AttackResult r = resolveAttack(f.state, f.radford, 7030, f.unitTypes, f.weapons, f.terrFx, f.transFx,
                                          f.tileInfo, f.set.map, rng, nullptr);
     REQUIRE(r.ok);  // [INV] defender never retreats/routs within N=6 (see this block's own header)

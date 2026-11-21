@@ -290,10 +290,17 @@ double firePowerDeterministic(const BattleState& state, int attackerIdx, int def
 // carries that per-round bit: true on the main round (a dug-in defender then
 // gets Prepared cover), false on the return-fire round (always Natural). The
 // prior port forced Natural on both rounds, under-protecting dug-in defenders.
+// 00462700's fourth to sixth arguments: the victim's slot outcome (param_4: x1.25 for 1, x1.5 for 2,
+// 4629e6..462a00; the wrappers pass the slot cell 0x519e40.. / 0x519e48.., seeded from +0xac) and the cover
+// gate (preparedCoverEligible = param_5 == 0 && param_6 == 0).
+struct SeverityInputs {
+    bool preparedCoverEligible = true;
+    int victimSlotOutcome = 0;
+};
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
                       const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                       const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                      bool preparedCoverEligible);
+                      SeverityInputs inputs);
 
 // combat_DrlApplyCasualtySeverity (`00462a60`): decrements `state.units
 // [unitIdx].men` by round-half-away-from-zero(strength*severity) (floored

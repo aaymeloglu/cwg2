@@ -1,5 +1,8 @@
 #include "rules/melee_resolution.h"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -33,163 +36,252 @@ const MeleeWrapperSpec& meleeWrapperSpecFor(CombatDispatch dispatch) {
     return dispatch == CombatDispatch::kRearAttack ? kRearMeleeWrapper : kOrdinaryMeleeWrapper;
 }
 
+namespace {
+
+// One exchange's slot arrays (CR 1 00495ea0 zeroes them at setup; V-melee "Slot layout") and the steps
+// over them. Slot i is the defender in ctx.defenders[i]; the second-attacker slot A1 (0x519e3c) is not
+// modelled, so its outcome cell 0x519e4c reads 0 (port bound 2).
+struct MeleeExchange {
+    MeleeContext& ctx;
+    AttackStepInputs& in;
+    BattleState& state;
+    const RuleTables& t;
+    AttackResult& result;
+    const MeleeWrapperSpec& spec;
+    int att;
+    size_t n;                                // 0x519e78, 1 or 2
+    std::array<int, 2> defenderOutcome{};    // DO, 0x519e40 + 4i
+    int attackerOutcome = 0;                 // AO, 0x519e48 (seeded from the attacker's +0xac)
+    std::array<int, 2> defenderFire{};       // DF, 0x519e60 + 4i
+    std::array<bool, 2> broke{};             // 0x519e80 + 4i
+    std::array<double, 2> defenderSeverity{};  // each defender's fraction from the attacker's volley
+    double attackerSeverityFromD0 = 0.0;       // the attacker's fraction from defender 0's shot
+    bool haveDefenderSeverity = false, haveAttackerSeverity = false;
+
+    explicit MeleeExchange(MeleeContext& c)
+        : ctx(c), in(c.in), state(c.in.state), t(c.in.tables), result(c.result), spec(c.spec),
+          att(c.attackerIdx), n(std::min<size_t>(c.defenders.size(), 2)) {
+        attackerOutcome = state.units[size_t(att)].outcomeCode;  // CR 1 (00495ea0)
+        for (size_t i = 0; i < n; ++i) defenderOutcome[i] = state.units[size_t(def(i))].outcomeCode;
+    }
+
+    int def(size_t i) const { return ctx.defenders[i]; }
+    bool alive(int idx) const { return state.units[size_t(idx)].men > 0; }
+
+    // F (004654d0), RNG on, with the wrapper's DAT_004ee810. `scaleDown` is F's fourth argument; mode 0 is
+    // the defenders' shot (Prepared-or-Natural), mode 1 the attacker's (Natural for melee).
+    FirePowerContext forwardFire(bool scaleDown, FirePowerCoverMode mode) const {
+        return {.formula = FirePowerFormula::kForward,
+                .scaleDownFlag = scaleDown,
+                .twoDefenderStack = false,
+                .stackChoice = ctx.opts.choice,
+                .coverMode = mode,
+                .coverRearState = spec.coverRearState,
+                .indirectFireMultiplier = 1.0,
+                .difficulty = in.rolls.difficulty};
+    }
+
+    // DF[i] = F(D[i], A0, 1, 1, 0, 0): every defender slot draws, a defender at 0 men included (R4: no skip);
+    // the scale-down flag gives an artillery defender its x0.1 and a class 1 / 2 one its x1/3.
+    void computeDefenderFire() {
+        for (size_t i = 0; i < n; ++i)
+            defenderFire[i] = shotFirePower(in, def(i), att, forwardFire(/*scaleDown=*/true,
+                                                                        FirePowerCoverMode::kPreparedOrNatural));
+    }
+
+    // CR 0x1d (00467860) for every unbroken defender (48ade4 / 48c717). Skipped for a dead unit.
+    void refreshUnbrokenDefenders() {
+        for (size_t i = 0; i < n; ++i)
+            if (!broke[i] && alive(def(i))) refreshUnitMorale(state, def(i), t);
+    }
+
+    // DO[i] = 00464330(D[i], A0, 1) (48ae09 / 48c73c).
+    void predictDefenders() {
+        for (size_t i = 0; i < n; ++i) {
+            defenderOutcome[i] = static_cast<int>(predictDefenderPreFire(state, def(i), att, t, in.rolls.difficulty,
+                                                                         ctx.opts.charge, spec.coverRearState));
+            result.defenderPreFireOutcome[i] = defenderOutcome[i];
+        }
+    }
+
+    void setBrokeFlags() {
+        for (size_t i = 0; i < n; ++i) broke[i] = defenderOutcome[i] != 0;
+    }
+
+    // AO = max(AO, 00464760(A0, D0)) when some defender's pre-fire outcome is 0 (48b014..48b039 /
+    // 48c78e..48c7ab); 00464760 draws nothing, so its two calls agree.
+    void ratchetAttacker() {
+        bool someStand = false;
+        for (size_t i = 0; i < n; ++i) someStand = someStand || defenderOutcome[i] == 0;
+        if (!someStand) return;
+        const int predicted = static_cast<int>(predictBreakOutcome(state, att, def(0), t.unitTypes, t.weapons,
+                                                                   t.terrFx, t.transFx, t.tileInfo, t.map,
+                                                                   in.rolls.difficulty, spec.coverRearState));
+        attackerOutcome = std::max(attackerOutcome, predicted);
+    }
+
+    // The defenders' volley (48ae31..48af5e / 48cab4..48cbe1): DF[i] scaled by its own pre-fire outcome
+    // (x0.25 for 1, x1/6 for 2, each rounded by 00475250), the attacker's fraction 00462700(A0, D[i], amount,
+    // slot 0x519e48 + 4i, 1, 0), its casualties with the leader roll until the first leader hit (R3), and
+    // the hot-lead pair on the attacker.
+    void defendersVolley() {
+        int leaderArg = 0;  // esi / ebx <- 0 before the loop
+        for (size_t i = 0; i < n; ++i) {
+            int amount = defenderFire[i];
+            if (defenderOutcome[i] == 1) amount = roundHalfAway(amount * 0.25);
+            if (defenderOutcome[i] == 2) amount = roundHalfAway(amount * (1.0 / 6.0));
+            const int victimOutcome = i == 0 ? attackerOutcome : 0;  // 0x519e4c: A1, not modelled (bound 2)
+            const double severity =
+                attackSeverity(state, att, def(i), amount, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
+                               t.map, SeverityInputs{.preparedCoverEligible = false, .victimSlotOutcome = victimOutcome});
+            // 00462a60's fifth argument is 0 at every melee site (task-time pin): no rear bonus.
+            const CasualtyResult cas = applyShotCasualties(in, att, severity, leaderArg, /*leaderRearBonus=*/false,
+                                                           &result.attackerCasualties);
+            tallyLeaderCasualty(result, cas, /*victimIsAttacker=*/true);
+            if (cas.leaderRolled) leaderArg = 1;  // 48af24: later shots of this volley roll no leader
+            if (i == 0) {
+                attackerSeverityFromD0 = severity;
+                haveAttackerSeverity = true;
+            }
+            if (alive(att)) applyHotLeadStatDamage(state, att, TerrainDamageClass::kAttack, severity, in.rolls);
+        }
+        if (!alive(att)) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    }
+
+    // The attacker's volley (48b0ff..48b267 / 48c879..48c9ce): AF = F(A0, D0, scaleDown, 1, 1, 0) (one draw),
+    // x0.5 when every defender broke, then x0.25 / x1/6 for the attacker's own outcome 1 / 2, each rounded;
+    // two defenders split it x1.5 / x0.5 (rounded). Each defender's fraction 00462700(D[i], A0, amount,
+    // DO[i], 0, 0), casualties with the leader roll always (99999), hot-lead on the defender. 0048aba0 throws
+    // D1's fraction away and charges D1 with D0's (48b188 fcomp).
+    void attackersVolley() {
+        int af = shotFirePower(in, att, def(0), forwardFire(spec.attackerScaleDownFlag,
+                                                            FirePowerCoverMode::kNaturalForMelee));
+        bool allBroke = true;
+        for (size_t i = 0; i < n; ++i) allBroke = allBroke && broke[i];
+        if (allBroke) af = roundHalfAway(af * 0.5);
+        if (attackerOutcome == 1) af = roundHalfAway(af * 0.25);
+        if (attackerOutcome == 2) af = roundHalfAway(af * (1.0 / 6.0));
+        for (size_t i = 0; i < n; ++i) {
+            const int amount = n == 1 ? af : roundHalfAway(af * (i == 0 ? 1.5 : 0.5));
+            double severity =
+                attackSeverity(state, def(i), att, amount, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
+                               t.map, SeverityInputs{.preparedCoverEligible = true,
+                                                     .victimSlotOutcome = defenderOutcome[i]});
+            if (i == 1 && spec.secondDefenderReusesFirst) severity = defenderSeverity[0];
+            defenderSeverity[i] = severity;
+            int menLost = 0;
+            const CasualtyResult cas = applyShotCasualties(in, def(i), severity, /*leaderArg=*/99999,
+                                                           /*leaderRearBonus=*/false, &menLost);
+            result.defenderCasualties += menLost;
+            ctx.defenderCasualtiesByIdx.emplace_back(def(i), menLost);
+            tallyLeaderCasualty(result, cas, /*victimIsAttacker=*/false);
+            if (alive(def(i)))
+                applyHotLeadStatDamage(state, def(i), TerrainDamageClass::kDefend, severity, in.rolls);
+        }
+        haveDefenderSeverity = true;
+    }
+
+    void refreshAttacker() {  // CR 0x1c on A0
+        if (alive(att)) refreshUnitMorale(state, att, t);
+    }
+    void refreshDefenders() {  // CR 0x1c on every defender
+        for (size_t i = 0; i < n; ++i)
+            if (alive(def(i))) refreshUnitMorale(state, def(i), t);
+    }
+
+    // Supply -1 when positive (the melee half of #50): CR 0xd.
+    static bool payOneSupply(BattleUnit& u) {
+        if (u.supply <= 0) return false;
+        u.supply -= 1;
+        return true;
+    }
+
+    // Per defender: the terrain pair, kind 3 (00466870 health, then 00466730 org), supply -1, broke flag
+    // (48afaf..48b001 / 48cc32..48cc7f).
+    void defendersTerrainAndSupply() {
+        for (size_t i = 0; i < n; ++i) {
+            if (alive(def(i)))
+                applyTerrainStatDamage(state, def(i), TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo,
+                                       t.terrFx, t.transFx, in.rolls);
+            if (payOneSupply(state.units[size_t(def(i))])) result.defenderSupplyCost += 1;
+            broke[i] = defenderOutcome[i] != 0;
+        }
+    }
+
+    // The attacker's terrain pair, kind 4, and its supply -1 (48b2c6..48b2fe / 48ca2d..48ca65).
+    void attackerTerrainAndSupply() {
+        if (alive(att))
+            applyTerrainStatDamage(state, att, TerrainDamageClass::kAttack, t.unitTypes, t.map, t.tileInfo,
+                                   t.terrFx, t.transFx, in.rolls);
+        if (payOneSupply(state.units[size_t(att)])) result.supplyCost = 1;
+    }
+
+    void runExchangeOne() {
+        if (spec.defendersFireFirst) {  // 0048aba0 (B3 first table)
+            computeDefenderFire();
+            refreshUnbrokenDefenders();
+            predictDefenders();
+            defendersVolley();
+            refreshAttacker();
+            defendersTerrainAndSupply();
+            ratchetAttacker();
+            attackersVolley();
+            refreshDefenders();
+            attackerTerrainAndSupply();
+        } else {  // 0048c510 (B3 second table)
+            refreshUnbrokenDefenders();
+            predictDefenders();
+            setBrokeFlags();
+            ratchetAttacker();
+            attackersVolley();
+            refreshDefenders();
+            attackerTerrainAndSupply();
+            computeDefenderFire();
+            defendersVolley();
+            refreshAttacker();
+            defendersTerrainAndSupply();
+        }
+        result.attackerSlotOutcome = attackerOutcome;
+    }
+};
+
+}  // namespace
+
 void resolveMeleeAttack(MeleeContext& ctx) {
     AttackStepInputs& in = ctx.in;
     BattleState& state = in.state;
-    const RuleTables& t = in.tables;
     AttackResult& result = ctx.result;
     const MeleeWrapperSpec& spec = ctx.spec;
     const int att = ctx.attackerIdx;
-    const int primary = ctx.defenders.empty() ? -1 : ctx.defenders[0];
+    if (ctx.defenders.empty()) return;  // melee always has a target; defensive only
+    const int primary = ctx.defenders[0];
 
-    // predictBreakOutcome (combat.h's own citation, W1-B fix round 2): evaluated HERE, before the
-    // per-defender casualty loop can zero out and evict the primary defender, matching the original's own
-    // earliest call site -- `0048aba0`/`0048c510` call `FUN_00464760` before that round's own
-    // severity/firepower calc, reading the defender's then-current hex occupancy. Calling it after the loop
-    // would read a just-evicted defender's hex as EMPTY rather than single-occupant, changing ratio1 to 0 and
-    // making `wellSupported` reachable -- an artifact of this port's own eviction timing. Interim: part B T5
-    // moves it to each wrapper's own ratchet point.
-    // Diagnostic until the body commit uses it: 00464330 per defender slot, before any fire (T5 head).
-    for (size_t i = 0; i < ctx.defenders.size() && i < result.defenderPreFireOutcome.size(); ++i)
-        result.defenderPreFireOutcome[i] = static_cast<int>(predictDefenderPreFire(
-            state, ctx.defenders[i], att, t, in.rolls.difficulty, ctx.opts.charge, spec.coverRearState));
+    MeleeExchange exchange(ctx);
+    exchange.runExchangeOne();
 
-    MoraleOutcome predicted = MoraleOutcome::kStandFast;
-    if (primary >= 0)
-        predicted = predictBreakOutcome(state, att, primary, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
-                                        t.map, in.rolls.difficulty, spec.coverRearState);
-    result.attackerSlotOutcome = static_cast<int>(predicted);
-
-    // Stage 8 W3: the primary defender's own forward-round severity, kept so the "exchange 2" doubling below
-    // can reuse it (a disclosed, bounded approximation; T7 deletes it).
-    double primarySeverity = 0.0;
-    bool havePrimarySeverity = false;
-    for (int def : ctx.defenders) {
-        if (state.units[size_t(def)].men <= 0) continue;
-        const FirePowerContext fire{.formula = FirePowerFormula::kForward,
-                                    .scaleDownFlag = spec.attackerScaleDownFlag,
-                                    .twoDefenderStack = false,
-                                    .stackChoice = ctx.opts.choice,
-                                    .coverMode = FirePowerCoverMode::kNaturalForMelee,
-                                    .coverRearState = spec.coverRearState,
-                                    .indirectFireMultiplier = 1.0,
-                                    .difficulty = in.rolls.difficulty};
-        // Main/forward round: the defender is the victim -> Prepared cover is eligible (Batch C2; a dug-in
-        // defender is protected). The leader roll's rear bonus is keyed on the wrapper (0048c510); interim,
-        // part B T5 pins 00462a60's fifth argument / 00462b80's rear input.
-        const ShotResult shot = fireShot(in, att, def, fire, /*preparedCoverEligible=*/true, /*leaderArg=*/0,
-                                         /*leaderRearBonus=*/spec.coverRearState, &result.defenderCasualties);
-        ctx.defenderCasualtiesByIdx.emplace_back(def, shot.casualties.menKilled);
-        tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/false);
-        if (def == primary) {
-            primarySeverity = shot.severity;
-            havePrimarySeverity = true;
-        }
-        // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3): terrain, then hot-lead
-        // from this defender's own casualty severity.
-        if (state.units[size_t(def)].men > 0) applyRoleDecrement(in, def, TerrainDamageClass::kDefend, shot.severity);
-        // Per-attack morale refresh (00467860, CR 0x1c/0x1d, issue #16): this defender's stat9 off its own
-        // just-applied casualties, BEFORE the rout/retreat check reads it (what makes retreatCheck's stat9<2
-        // escape live). Skipped for a dead unit.
-        if (state.units[size_t(def)].men > 0) refreshUnitMorale(state, def, t);
+    // Interim (T6 replaces it): today's per-defender morale step after both volleys, every defender. A
+    // defender at 0 men is a destroy with no morale check (resolveDefenderMorale).
+    for (const int def : ctx.defenders)
         resolveDefenderMorale(in, result, def, att, ctx.attackerHex, spec.coverRearState, primary);
-    }
 
-    // Melee/rear-attack second exchange (`local_14` in 0048aba0, `local_10` in 0048c510) [RE
-    // 0048aba0:42-43,329; 0048c510:41-42,330]. Both wrappers set the SAME two flags at entry -- `g_HthcfMode =
-    // (param_4==3); DAT_004f4924 = g_HthcfMode;` -- then gate exchange 2 with the IDENTICAL conjunct: `if
-    // ((DAT_00519e48 != 0) || (local_1x == 0 && g_HthcfMode == 0)) goto <force local_1x = 2>` (`local_1x`
-    // already 0 unless a hex-capture sub-branch set it to 1; `DAT_00519e48 == 0` means "defender still
-    // standing"). So exchange 2 is SKIPPED only when the defender stood fast, the hex is still occupied (no
-    // capture), AND `g_HthcfMode != 0` -- an ordinary un-toggled attack always has `g_HthcfMode == 0`,
-    // satisfying the OR's second conjunct on its own, so exchange 2 fires unconditionally for both wrappers
-    // in that case.
-    //
-    // Port rule: `g_HthcfMode` is modeled as `AttackOptions::charge` -- a charge is the one case where the
-    // flag is set, so exchange 2 is skipped iff the defender also stood fast with the hex still occupied, for
-    // kMelee AND kRearAttack dispatch alike.
-    //
-    // CORRECTED (Stage 11 Task 4 fix round): 0048c510:330 carries the same conjunct as 0048aba0:329 -- an
-    // earlier pass's "0048c510 has no g_HthcfMode conjunct" claim was wrong.
+    // Interim (T7 deletes it with the code): the Stage 8 W3 "second exchange", now fed by defender 0's
+    // fraction from the attacker's volley and the attacker's fraction from defender 0's shot. The comment
+    // and the gate are today's; spec B10 replaces both (0048aba0:329 reads the attacker slot outcome, not
+    // the defender's, and only a held Charge on an occupied hex gets exchange 2).
     const bool chargeStandFastSkip = ctx.opts.charge && result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
                                      !result.defenderRetreated && !result.defenderDestroyed &&
                                      !state.unitsAt(ctx.targetHex).empty();
     const bool secondExchangeFires = !chargeStandFastSkip;
     result.exchanges = secondExchangeFires ? 2 : 1;
-
-    // Return-fire round: the primary defender fires back at the attacker when it is alive and the attacker is
-    // within its reach (returnShotInReach; melee keeps mutual fire, an adjacent attacker is 1 hex away).
-    // WATCH S15-B3: the defender's morale (rout collapse, retreat) already ran in the loop above, so a routed
-    // defender still in reach fires back in formation 0; the original fires before any rout store.
-    //
-    // Per-shot rear flag: return fire passes false for its non-cover effects. RESOLVED by raw-disasm (Stage
-    // 6 Task 15 F2, combat.md backlog item 8): combat_DrlCheckRearAttack (00463840) is called at most once
-    // per attack, only in the FORWARD loop, and none of the return round's callees (severity 00462700,
-    // cover-term 00466220, leader-roll 00462b80, apply-casualty 00462a60) read the forward flag as a hidden
-    // global; 00462a60's leader roll passes param_6 = 0 here. Separately, the rear wrapper sets attack-wide
-    // DAT_004ee810; Stage 12 carries it as `coverRearState` through return fire. Formula: the melee wrappers'
-    // return shot uses 00465830 (HandtoHand column, no long-range/9 discount, 1/6-not-hard-zero supply),
-    // which fixes cover mode 1. Interim: part B T5 replaces this single return shot with the defenders'
-    // volley (every defender, F mode 0 with the scale-down flag).
-    double returnSeverity = 0.0;
-    bool haveReturnSeverity = false;
-    if (primary >= 0 && state.units[size_t(primary)].men > 0 && returnShotInReach(state, t.weapons, primary, att)) {
-        // H with the scale-down flag (the old gate: a Range-0 overall attacker and a defender shot).
-        const FirePowerContext fire{.formula = FirePowerFormula::kHandToHand,
-                                    .scaleDownFlag = true,
-                                    .twoDefenderStack = false,
-                                    .stackChoice = StackTargetChoice::kNone,
-                                    .coverMode = FirePowerCoverMode::kNaturalForMelee,
-                                    .coverRearState = spec.coverRearState,
-                                    .indirectFireMultiplier = 1.0,
-                                    .difficulty = in.rolls.difficulty};
-        // Return-fire round: the attacker is the victim -> param_5=1 forces Natural cover (Batch C2), never
-        // Prepared.
-        const ShotResult shot = fireShot(in, primary, att, fire, /*preparedCoverEligible=*/false, /*leaderArg=*/0,
-                                         /*leaderRearBonus=*/false, &result.attackerCasualties);
-        tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
-        returnSeverity = shot.severity;
-        haveReturnSeverity = true;
-        // Stage 8 W3 per-attack org/health decrement, ATTACKER role, hot-lead component (severityClass 4's
-        // hot-lead pair) ONLY: present in the melee wrappers' return-fire pre-step (both hot-lead pairs fire
-        // every exchange). Its terrain sibling is the attacker's unconditional terrain call below, in the
-        // OPPOSITE order (hot-lead first, terrain after), so it is not folded into applyRoleDecrement.
-        if (state.units[size_t(att)].men > 0)
-            applyHotLeadStatDamage(state, att, TerrainDamageClass::kAttack, shot.severity, in.rolls);
-        // Per-attack morale refresh, attacker role (the SAME CR 0x1c mechanic as the defender refresh above),
-        // placed right after the only round that applies casualties to the attacker: a documented SAFE
-        // SIMPLIFICATION (combat.h's refreshUnitMorale PORT-RULE citation). Skipped for a dead unit.
-        if (state.units[size_t(att)].men > 0) refreshUnitMorale(state, att, t);
-        // Presentation outcome (AttackResult::attackerOutcomeKind): casualties alone destroyed the attacker.
-        if (state.units[size_t(att)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    }
-
-    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component ONLY, once per attack,
-    // gated only on the attacker still being alive.
-    if (state.units[size_t(att)].men > 0) applyRoleDecrement(in, att, TerrainDamageClass::kAttack, std::nullopt);
-
-    // Stage 8 W3 -- the second exchange (secondExchangeFires, above): re-applies BOTH roles' decrement a second
-    // time. Terrain is a fresh, severity-independent re-roll; hot-lead REUSES each role's own forward/return
-    // severity already computed above rather than running a second, unmodeled casualty round -- a disclosed,
-    // bounded approximation. The attacker's hot-lead re-application is skipped if no return-fire severity
-    // exists to reuse (defender destroyed/out of reach before firing back). T7 deletes it (the oracle fit:
-    // one exchange reproduces a2-a5).
     if (secondExchangeFires) {
-        if (primary >= 0 && state.units[size_t(primary)].men > 0)
+        if (state.units[size_t(primary)].men > 0)
             applyRoleDecrement(in, primary, TerrainDamageClass::kDefend,
-                               havePrimarySeverity ? std::optional<double>(primarySeverity) : std::nullopt);
+                               exchange.haveDefenderSeverity ? std::optional<double>(exchange.defenderSeverity[0])
+                                                             : std::nullopt);
         if (state.units[size_t(att)].men > 0)
             applyRoleDecrement(in, att, TerrainDamageClass::kAttack,
-                               haveReturnSeverity ? std::optional<double>(returnSeverity) : std::nullopt);
-    }
-
-    // Flat per-attack ammo cost (CR 0xd, AttackResult::supplyCost). Port bound: the port's morale checks
-    // above read the pre-cost supply; part B T5 moves it to each wrapper's position (melee half of #50,
-    // WATCH S15-B14).
-    BattleUnit& attacker = state.units[size_t(att)];
-    if (attacker.supply > 0) {
-        attacker.supply -= 1;
-        result.supplyCost = 1;
+                               exchange.haveAttackerSeverity ? std::optional<double>(exchange.attackerSeverityFromD0)
+                                                             : std::nullopt);
     }
 }
 

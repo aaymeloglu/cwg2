@@ -1072,12 +1072,14 @@ TEST_CASE("resolveAttack: cavalry melee forward uses the opponent's prepared cov
     CHECK(fire(true, -1) == fire(true, 5));
 }
 
-TEST_CASE("resolveAttack: melee defender's HandtoHand return uses natural cover even when dug in") {
+// Stage 16 T5: 0048aba0's exchange-1 defender shot is F (004654d0, "Power") in mode 0 with the scale-down
+// flag (48adc4), not H; mode 0 reads a dug-in shooter's Prepared cover. H stays for exchange 2 (T8).
+TEST_CASE("resolveAttack: a melee defender's exchange-1 shot is the forward formula in mode 0 (Power, Prepared when dug in)") {
     const SpreadTable unitTypes = makeUnitTypes();
     SpreadTable weapons;
     weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
     weapons.rows = {{"501", "0", "0", "0", "0", "8", "1"},
-                    {"506", "0", "0", "20", "0", "8", "1"}};
+                    {"506", "0", "20", "0", "0", "8", "1"}};
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1103,8 +1105,8 @@ TEST_CASE("resolveAttack: melee defender's HandtoHand return uses natural cover 
         REQUIRE(result.defenderCasualties == 1);  // zero Power leaves only the casualty floor
         return result.attackerCasualties;
     };
-    CHECK(fire(6) > 1);      // HandtoHand=20, whereas Power=0 would leave only the floor
-    CHECK(fire(6) == fire(100));  // mode 1 reads Natural=2; Prepared does not enter this shot
+    CHECK(fire(6) > 1);           // Power=20, whereas HandtoHand=0 would leave only the floor
+    CHECK(fire(6) != fire(100));  // mode 0: the dug-in shooter's Prepared cover enters this shot
 }
 
 TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack flag"

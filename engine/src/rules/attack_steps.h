@@ -39,7 +39,14 @@ struct ShotResult {
     CasualtyResult casualties;
 };
 ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
-                    bool preparedCoverEligible, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator);
+                    SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator);
+
+// fireShot's two halves, for the melee volleys, which compute every firepower first and scale it before
+// the severity: the firepower draw (with the seam's override) ...
+int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire);
+// ... and the casualties of a given 00462700 fraction (00462a60, with its leader roll).
+CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double severity, int leaderArg,
+                                   bool leaderRearBonus, int* casualtyAccumulator);
 
 // AttackResult's leader tallies for one shot; `victimIsAttacker` picks which side's replacement flag the
 // result modal reads (string_1 15 for the attacker's leader, 14 for the defender's: gameplay.md §2).

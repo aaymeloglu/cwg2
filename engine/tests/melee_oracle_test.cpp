@@ -280,11 +280,10 @@ TEST_CASE("[corpus] Stage 16 T2a: f(N, 65) and the oracle table's N reproduce ev
     }
 }
 
-// Hidden until T5: T5's behaviour commit removes "[.]" from this tag and counts the test (+1). Needs the
-// defenders-first order, 00464330, the victim multiplier and the supply positions. Until T7 the port's
-// exchange 2 still follows, so the comparison is over the log's first calls.
+// Enabled at T5 (the defenders-first order, 00464330, the victim multiplier and the supply positions). Until
+// T7 the port's exchange-2 re-roll still follows, so the comparison is over the log's first calls.
 TEST_CASE("[corpus] Stage 16 replay: exchange 1's decrement calls of a2-a5 (N, p, before, after)",
-          "[.][stage16][oracle-replay-t5][corpus]") {
+          "[stage16][oracle-replay-t5][corpus]") {
     const int attack = GENERATE(2, 3, 4, 5);
     INFO("a" << attack);
     const OracleReplay r = replayAttack(attack);

@@ -1029,17 +1029,11 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Same hex layout as the F2 regression guard above: attacker at 101 (N,
-    // d = 0), defender at 102. Its post-forward-round rout (default org stats
-    // -- retreatCheck's own stat<2 gate always fires) probes 103, 202 and 2,
-    // each a lone same-Stack friend (refused, queued as fallback roots), then
-    // d+1 = (2,1)=201 admits: a neighbour of the attacker -- INSIDE
-    // melee reach, so the return-fire round (C3's own reach gate) still runs
-    // instead of being dodged by the retreat. The ATTACKER is the fragile one
-    // this time (men=1); the defender is massively overmatched-the-other-way
-    // (men=100000, the SAME clamp-and-ratio mechanism the sibling defender-
-    // destroy test above uses) so its counter-shot is decisive enough to wipe
-    // the 1-man attacker outright.
+    // Attacker at 101, defender at 102 (with three friends around it). Stage 16 T5: 0048aba0's defenders
+    // fire first (48ae31..48af5e); the defender has healthy stats, so 00464330 lets it stand and fire at
+    // full strength. The ATTACKER is the fragile one (men=1); the defender is massively overmatched-the-
+    // other-way (men=100000, the SAME clamp-and-ratio mechanism the sibling defender-destroy test above
+    // uses) so its shot is decisive enough to wipe the 1-man attacker outright.
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/1, /*origMen=*/200),
          makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/100000, /*origMen=*/100000),
@@ -1051,7 +1045,8 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    st.units[1].supply = 8;  // the return-fire shooter needs ammo
+    st.units[1].supply = 8;  // the defenders' volley needs ammo
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = st.units[1].stat10 = st.units[1].stat11 = 99;
     standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     FixedRng rng(32767);  // never wins a leader-death roll
@@ -1059,8 +1054,7 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
-    REQUIRE(st.units[1].hexId == 201);  // the defender routed but stayed in reach (F2's own citation)
-    REQUIRE(r.attackerCasualties > 0);  // the return-fire round actually landed
+    REQUIRE(r.attackerCasualties > 0);  // the defenders' volley actually landed
     REQUIRE(st.units[0].men == 0);      // and wiped the 1-man attacker outright
     CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
     // Never kRout/kRetreat here: this attack's dispatch is kMelee (both units
@@ -1090,18 +1084,20 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
 
 namespace {
 // CR 0x18 fixtures: an attacker the melee ladder admits -- 004651c0 at
-// stat7/8/9 = 25 (Beginner, > 24), 00464e50 on strength (lround(.4375^2 * 100) = 19 >
-// 4 * 3 for the 40-man, zero-stat defender) -- whose own predictBreakOutcome still
+// stat7/8/9 = 25 (Beginner, > 24), 00464e50 on strength (1000 men at .4375^2 against
+// the 40-man defender's troops, more than 4 to 1) -- whose own predictBreakOutcome still
 // resolves kRout through the firepower ratio: attack number (25*.8 - 3) * .02 = 0.34 < 0.9,
 // and the defender's high-Power weapon 508 makes ratio1 > 0.5 (the mechanism of the
 // "predictBreakOutcome fires" aggregate test below). A zero-stat attacker, whose
-// stat < 2 escape hatch would force the rout, cannot attack at all (rung 4).
+// stat < 2 escape hatch would force the rout, cannot attack at all (rung 4). Stage 16
+// T5: the predictor is now the ratchet after the defenders' volley, run only when the
+// defender's 00464330 stood (48b014), so the defender has 99s (cr18State).
 void addHighPowerWeapon(SpreadTable& weapons) {
     weapons.rows.push_back({"508", "0", "1000000", "50", "0", "8", "1", "", "", "", "", "", ""});
 }
 BattleState cr18State(const SpreadTable& unitTypes, const SpreadTable& weapons) {
     ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/1000, /*origMen=*/1000),
          makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/40, /*origMen=*/40)},
         unitTypes, weapons);
     set.roster.units[0].weaponId = 501;
@@ -1112,6 +1108,9 @@ BattleState cr18State(const SpreadTable& unitTypes, const SpreadTable& weapons) 
     st.units[1].supply = 8;
     st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
     standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
+    // Stage 16 T5: the attacker ratchet (00464760) runs only when some defender's 00464330 said stand
+    // (48b014), so the defender has the org to stand.
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = st.units[1].stat10 = st.units[1].stat11 = 99;
     return st;
 }
 }  // namespace
@@ -1421,6 +1420,7 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
     st.units[1].stat9 = 77;  // an arbitrary PRE-attack value the refresh must overwrite
     st.units[1].stat10 = 99;
     st.units[1].stat11 = 99;
+    standInLine(st.units[1]);  // 0048aba0: the defender's terrain pair precedes the attacker's volley
 
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
@@ -1437,8 +1437,9 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
     // (combat_test_util.h) -- no leader resolves here (leaderBlend defaults
     // to 1.0) and this test's weapon table carries no "Morale effect"
     // column (weaponTerm defaults to 0).
-    // The refresh reads the stats after exchange 1's decrements (the defender's terrain and hot-lead
-    // pairs, its first four records); exchange 2's re-roll lowers stat7/stat8 after it (Stage 16 T2b:
+    // The refresh (CR 0x1c after the attacker's volley, 48b2ae) reads the stats after the defender's
+    // terrain pair and the volley's hot-lead pair, its first four records; exchange 2's re-roll lowers
+    // stat7/stat8 after it (Stage 16 T2b:
     // every decrement lands, f(N, p)), so the expectation is recomputed at the refresh's stats.
     const BattleUnit& def = st.units[1];
     BattleUnit atRefresh = def;
@@ -2372,13 +2373,10 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Same overwhelming-attacker-vs-1-man-defender shape as the
-    // kSurrenderDestroy fixture above, but weapon 501 (melee, kMelee
-    // dispatch) this time -- the SAME fixture that first surfaced this
-    // mechanism (fix round 1's own kMelee attempt at that test).
+    // An overwhelming attacker against a 1-man defender, weapon 501 (melee, kMelee dispatch).
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100000, /*origMen=*/100000),
-         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/200)},
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/1)},  // no attrition term: it stands
         unitTypes, weapons);
     set.roster.units[0].weaponId = 501;
     set.roster.units[1].weaponId = 508;  // still melee; 00465420 sees this shooter's Power.
@@ -2389,13 +2387,13 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     // non-escape-hatch values here so this test exercises the SAME ratio1
     // mechanism this file's own dedicated predictBreakOutcome test proves
     // in isolation, not the (also-real, but separately tested) escape
-    // hatch. No return-fire round runs in this fixture (the 1-man defender
-    // dies outright in the forward round), so nothing overwrites these
-    // before comboMoraleAndVp reads the attacker's outcome.
+    // hatch.
     // 004651c0: 25, the smallest Beginner pass; 00464e50 passes on strength.
     st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
     st.units[1].supply = 8;
     standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
+    // Stage 16 T5: the ratchet runs only when the defender's 00464330 stood (48b014): 99s.
+    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat10 = st.units[1].stat11 = 99;
 
     // Attacker direct: strength round(.4375*.4375*100000)=19141 and Power 50
     // saturate at 9900. Defender mode-0 shot: floored strength 1,
@@ -2408,33 +2406,25 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kMelee);
-    REQUIRE(st.units[1].men == 0);
-    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
     // The REAL outcome stays kNone -- the predictor's own escalation is
     // aggregate-input-only and must never touch this field.
     REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
 
-    // Independently re-derive: stat9=25 yields attackNumber (20 - 3) * .02 = .34 < .9;
-    // the directed firepower ratio above defeats support, so
-    // aggregateAttackerOutcome escalates from kNone to kRout for THIS
-    // call's own comboMoraleAndVp input. defenderMen is 0 (destroyed) by
-    // the time comboMoraleAndVp reads it, so the outcome-class half's own
-    // defender-data terms are both 0 regardless (unchanged from W1-B):
-    //   attackerClassAdj = round(0*high(kSurrenderDestroy)) -
-    //                       round(100000*low(kRout)=0.15) = 0 - 15000 = -15000
-    //   defenderClassAdj = round(100000*high(kRout)=0.3) -
-    //                       round(0*low(kSurrenderDestroy)) = 30000 - 0 = 30000
-    // Casualty-ratio half (W2-A): attacker untouched (no return-fire round
-    // ran) -> atkRatioSum==0. Defender: same fixture shape as the destroy
-    // test above (men 1->0, origMen=200) -> thisAttackCas==1,
-    // lifetimeRatio==1.0, ratioTerm==round(1.0*1)+1==2==defRatioSum.
-    const int defRatioSum = 2;
-    const int expectedAttackerDelta = defRatioSum + (-15000);                          // defRatioSum - round(0*0.75) + attackerClassAdj
-    const int expectedDefenderDelta = -int(std::lround(double(defRatioSum) * 0.75)) + 30000;  // 0 - round(1.5) + defenderClassAdj
-    CHECK(r.attackerMoraleChange == expectedAttackerDelta);
-    CHECK(r.defenderMoraleChange == expectedDefenderDelta);
-    CHECK(r.attackerMoraleChange == -14998);
-    CHECK(r.defenderMoraleChange == 29998);
+    // The attacker's slot outcome (the ratchet after the defenders' volley) is a rout, and the
+    // aggregate reads it: comboMoraleAndVp with kRout for the attacker, recomputed from the result's own
+    // inputs, differs from the same call with kNone.
+    REQUIRE(r.attackerSlotOutcome == static_cast<int>(MoraleOutcome::kRout));
+    const BattleUnit& att = st.units[0];
+    const BattleUnit& def = st.units[1];
+    const auto aggregate = [&](CombatOutcomeKind attackerOutcome) {
+        return comboMoraleAndVp(att.men, attackerOutcome, def.men, r.defenderOutcomeKind,
+                                {att.origMen, att.men, r.attackerCasualties},
+                                {{def.origMen, def.men, r.defenderCasualties}}, /*attackerDefenderSameSide=*/false);
+    };
+    const MoraleDelta escalated = aggregate(CombatOutcomeKind::kRout);
+    REQUIRE(escalated.attackerPoolDelta != aggregate(CombatOutcomeKind::kNone).attackerPoolDelta);
+    CHECK(r.attackerMoraleChange == escalated.attackerPoolDelta);
+    CHECK(r.defenderMoraleChange == escalated.defenderDelta);
 }
 
 TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutcome -- the real "

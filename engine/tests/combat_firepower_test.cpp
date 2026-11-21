@@ -779,10 +779,11 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
     // Attacker: 600 healthy men, stat10/11 10, so term1 is 3.09 at difficulty 0 and (1 + 10 + 10 + 99) *
     // 0.01 = 1.2 otherwise. Defender: 10000 men at stat7/8 10 (strength 1056, refreshed stat9 ~40, attack
     // number under .9) with stat10/11 99, so its term1 is ~2.5 at difficulty 0 and ~2.39 otherwise. At
-    // difficulty 0 the attacker's shot over the defender's own is ~.69 > .5 (unsupported: rout, no return
-    // shot); at difficulty 1 it is ~.28 (supported: stands and fires back). Pinned values come from the
-    // port; each assertion fails if one of resolveAttack's difficulty paths reads 0 instead (mutation
-    // matrix M8-M10: resolveMoraleOutcome, the forward-shot context, the return-shot context).
+    // difficulty 0 the attacker's shot over the defender's own is ~.69 > .5 (unsupported: 00464330 and the
+    // morale check rout it); at difficulty 1 it is ~.28 (supported: it stands). Stage 16 T5: the
+    // defenders fire first (0048aba0), a routing defender at x1/6, and the attacker answers from what is
+    // left. Pinned values come from the port; each assertion fails if one of resolveAttack's difficulty
+    // paths reads 0 instead (00464330, the morale check, the defender's and the attacker's shots).
     const auto run = [](int difficulty) {
         FireTermFixture f;
         BattleUnit& att = f.st.units[0];
@@ -800,13 +801,13 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
     };
     const AttackResult beginner = run(kBeginner);
     REQUIRE(beginner.ok);
-    CHECK(beginner.defenderCasualties == 42);
+    CHECK(beginner.defenderCasualties == 27);
     CHECK(beginner.defenderOutcomeKind == CombatOutcomeKind::kRout);
-    CHECK(beginner.attackerCasualties == 0);
+    CHECK(beginner.attackerCasualties == 4);
 
     const AttackResult intermediate = run(1);
     REQUIRE(intermediate.ok);
-    CHECK(intermediate.defenderCasualties == 19);  // the forward shot at term1 1.2
+    CHECK(intermediate.defenderCasualties == 2);  // the attacker's shot at term1 1.2, after the volley
     CHECK(intermediate.defenderOutcomeKind == CombatOutcomeKind::kNone);
-    CHECK(intermediate.attackerCasualties == 13);  // the return shot at the defender's difficulty-1 term1
+    CHECK(intermediate.attackerCasualties == 22);  // a standing defender's full volley at its difficulty-1 term1
 }

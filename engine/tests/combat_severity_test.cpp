@@ -173,17 +173,10 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     CHECK(r.defenderRetreated);
     CHECK_FALSE(r.defenderDestroyed);
     CHECK(st.units[1].men > 0);
-    // No return fire: the defender's rout and retreat (to hex 2, out of the
-    // attacker's Range-0 reach) run before the port's return fire. That is the
-    // port's in-loop ordering, not the original's (the original fires first,
-    // WATCH S15-B3) -- the mutation tooth for THIS test's
-    // own morale-driven finding (revert the stat8->stat9 fix and the
-    // Specialist's attackNumber goes back to reading the static stat8=81,
-    // which -- per the ORIGINAL pre-fix reading -- ALSO retreats here
-    // (1.296 < 1.35), so this specific assertion isn't itself the mutation
-    // tooth for the core bug; combat_morale_test.cpp's own dedicated tests
-    // are).
-    CHECK(r.attackerCasualties == 0);
+    // Stage 16 T5: 0048aba0 fires the defenders' volley first (48adc4..48af5e), before any morale
+    // store, so the Specialist's shot lands even though it then retreats (WATCH S15-B3 resolved for
+    // melee). Before T5 the port resolved the rout first and the attacker took nothing.
+    CHECK(r.attackerCasualties > 0);
 }
 
 TEST_CASE("attackSeverity: hand-computed vector, no cover, matched infantry (excluded matchup)") {
@@ -217,7 +210,7 @@ TEST_CASE("attackSeverity: hand-computed vector, no cover, matched infantry (exc
     // attackerRange(0)>1 false -- no further multipliers.
     const double severity =
         attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, firePower, unitTypes, weapons, TerrFxTable{},
-                       TransFxTable{}, TileInfoTable{}, ScenarioMap{}, /*preparedCoverEligible=*/true);
+                       TransFxTable{}, TileInfoTable{}, ScenarioMap{}, SeverityInputs{.preparedCoverEligible = true});
     // TerrFxTable{}/TransFxTable{}/TileInfoTable{}/ScenarioMap{} are empty
     // (no resolvable cover row) -- terrainEffectSum degrades to
     // resolved=false, cover=0, matching this hand check's own cover=0 case:
@@ -252,7 +245,7 @@ TEST_CASE("attackSeverity: a dug-in defender takes Prepared cover on the main ro
         BattleState st = buildBattleState(set);
         st.units[1].dugIn = defenderDugIn;
         return attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, /*firePower=*/100, unitTypes, weapons,
-                              terrFx, transFx, tileInfo, map, preparedCoverEligible);
+                              terrFx, transFx, tileInfo, map, SeverityInputs{preparedCoverEligible});
     };
 
     // Prepared(6): severity1 = (100 - 6*8*0.01*100)/(4 - 9900*0.0001*3) =
@@ -290,7 +283,7 @@ TEST_CASE("attackSeverity: the return-fire round denies Prepared cover to a dug-
         BattleState st = buildBattleState(set);
         st.units[1].dugIn = defenderDugIn;
         return attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, /*firePower=*/100, unitTypes, weapons,
-                              terrFx, transFx, tileInfo, map, preparedCoverEligible);
+                              terrFx, transFx, tileInfo, map, SeverityInputs{preparedCoverEligible});
     };
 
     const double dugInReturnFire = severityWith(/*defenderDugIn=*/true, /*preparedCoverEligible=*/false);
