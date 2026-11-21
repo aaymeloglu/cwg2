@@ -70,6 +70,7 @@ ScenarioSet makeFixtureScenarioSet() {
     UnitRecord confed2 = makeUnit(/*id=*/4, /*side=*/0, /*hexId=*/606, /*arrivalTurn=*/0,
                                    /*unitTypeId=*/9001, /*movePoints=*/6, /*men=*/80, /*origMen=*/80);
     confed2.orgNodeId = confedOrg.id;
+    confed2.attachedOrgId = confedOrg.id;  // .UDT f22: confedOrg's commander rides with it (T2d)
 
     ScenarioSet set;
     set.info.firstPlayer = 1;
@@ -104,6 +105,8 @@ SaveGame makeFixtureSave() {
     confedUnit.outcomeCode = 2;
     confedUnit.historyStat = -6;
     confedUnit.attackedFromDir = {true, false, true, false, false, true};
+    confedUnit.attachedOrgIdx = 1;    // not the scenario's (-1): version 3 stores it
+    confedUnit.defensesThisTurn = 2;  // roster +0xcc
 
     sg.state.pendingReinforcements[0].men = 37;
     sg.state.pendingReinforcements[0].mp = 4;
@@ -245,7 +248,7 @@ TEST_CASE("combat destruction stays off-board through save, restore and subseque
 TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
     const auto source = writeSaveText(makeFixtureSave());
     const std::vector<std::pair<std::string, std::string>> corruptions = {
-        {"version=2", "version=999"},
+        {"version=3", "version=999"},
         {"currentplayer=1", "currentplayer=7"},
         {"first_player=1", "first_player=-4"},
         {"humanside=1", "humanside=8"},
@@ -264,6 +267,8 @@ TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
         {"commanderidx=1", "commanderidx=2"},              // one past the leader table
         {"u18leaderidx=0", "u18leaderidx=2"},
         {"poolidx=0,-1,-1,-1", "poolidx=2,-1,-1,-1"},
+        {"attachedorgidx=1", "attachedorgidx=2"},          // one past the org table
+        {"defensesthisturn=2", "defensesthisturn=-1"},
     };
     for (const auto& [from, to] : corruptions) {
         INFO(to);
@@ -433,6 +438,11 @@ TEST_CASE("loadSaveFile on a missing path fails without throwing") {
 }
 
 namespace {
+// The per-unit keys version 3 added (Stage 16 T2d); no version-1 or -2 writer emitted them.
+bool isVersion3Key(const std::string& line) {
+    return line.rfind("attachedorgidx=", 0) == 0 || line.rfind("defensesthisturn=", 0) == 0;
+}
+
 // A version-1 file as a pre-Stage-15 writer emitted it: no [org N] sections and none
 // of the orgs=/orgidx=/id=/branchid=/rankid=/rankidx=/outofaction= keys.
 std::string withoutStage15LeaderKeys(const std::string& text) {
@@ -443,7 +453,7 @@ std::string withoutStage15LeaderKeys(const std::string& text) {
         if (!line.empty() && line.front() == '[') inOrg = line.rfind("[org ", 0) == 0;
         if (inOrg) continue;
         if (line == "version=" + std::to_string(kSaveFormatVersion)) line = "version=1";
-        bool dropped = false;
+        bool dropped = isVersion3Key(line);
         for (const char* key : {"orgs=", "orgidx=", "id=", "branchid=", "rankid=", "rankidx=", "outofaction="})
             dropped = dropped || line.rfind(key, 0) == 0;
         if (!dropped) out += line + "\n";
@@ -460,7 +470,7 @@ std::string asInterimVersion1(const std::string& text) {
         if (!line.empty() && line.front() == '[') section = line;
         if (line == "version=" + std::to_string(kSaveFormatVersion)) line = "version=1";
         const bool leader = section.rfind("[leader ", 0) == 0;
-        if (leader && line.rfind("id=", 0) == 0) continue;
+        if ((leader && line.rfind("id=", 0) == 0) || isVersion3Key(line)) continue;
         out += line + "\n";
         if (line.rfind("orgidx=", 0) == 0) out += "leaderpoolidx=1,0\n";
         if (leader && line.rfind("health=", 0) == 0) out += "assigned=1\n";
@@ -547,7 +557,12 @@ TEST_CASE("a version-1 save with an org table loads unseeded; its removed keys a
     const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
     CHECK(restored.model.state.orgs == sg.state.orgs);  // the saved org table, not the scenario's
     CHECK(restored.model.state.leaders == sg.state.leaders);
-    CHECK(restored.model.state.units == sg.state.units);
+    std::vector<BattleUnit> expected = sg.state.units;  // a version-1 unit: the scenario's attached org, 0 defenses
+    for (size_t i = 0; i < expected.size(); ++i) {
+        expected[i].attachedOrgIdx = makeFixtureState().units[i].attachedOrgIdx;
+        expected[i].defensesThisTurn = 0;
+    }
+    CHECK(restored.model.state.units == expected);
 }
 
 TEST_CASE("a version-2 save without an org table is not seeded and is rejected", "[stage15][save]") {
@@ -567,10 +582,10 @@ TEST_CASE("a version-2 save that keeps its leader ids but has no org table is re
     bool inOrg = false;
     while (std::getline(in, line)) {
         if (!line.empty() && line.front() == '[') inOrg = line.rfind("[org ", 0) == 0;
-        if (inOrg || line.rfind("orgs=", 0) == 0 || line.rfind("orgidx=", 0) == 0) continue;
+        if (inOrg || line.rfind("orgs=", 0) == 0 || line.rfind("orgidx=", 0) == 0 || isVersion3Key(line)) continue;
         noOrgs += line + "\n";
     }
-    REQUIRE(noOrgs.find("version=2\n") != std::string::npos);
+    noOrgs.replace(noOrgs.find("version=3\n"), 10, "version=2\n");
     std::string err;
     const auto parsed = parseSaveText(noOrgs, &err);
     INFO(err);
@@ -602,14 +617,14 @@ TEST_CASE("the transient removalsPendingThisAttack is never saved, and a state h
     CHECK_THROWS_AS(restoreBattle(mid, makeFixtureScenarioSet()), std::runtime_error);
 }
 
-TEST_CASE("save versions 0 and 3 are rejected at parse", "[stage15][save]") {
+TEST_CASE("save versions 0 and 4 are rejected at parse", "[stage15][save]") {
     const std::string text = writeSaveText(makeFixtureSave());
-    REQUIRE(text.find("version=2\n") != std::string::npos);
+    REQUIRE(text.find("version=3\n") != std::string::npos);
     std::string err;
-    for (const char* version : {"version=0\n", "version=3\n"}) {
+    for (const char* version : {"version=0\n", "version=4\n"}) {
         INFO(version);
         std::string bad = text;
-        bad.replace(bad.find("version=2\n"), 10, version);
+        bad.replace(bad.find("version=3\n"), 10, version);
         CHECK_FALSE(parseSaveText(bad, &err));
         CHECK(err.find("unsupported save version") != std::string::npos);
     }
@@ -683,4 +698,45 @@ TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restor
     // Damage taken is kept against the .LDR f10 start: max(0, f10 - (100 - saved)).
     CHECK(restored.model.state.leaders[0].health == 99 - 58);
     CHECK(restored.model.state.leaders[1].health == 80);
+}
+
+TEST_CASE("version 3: the attached org and defenses this turn round-trip; a version-2 file takes the scenario's "
+          "attached org and 0 defenses [RE roster +0xc4, +0xcc]",
+          "[stage16][save]") {
+    const SaveGame sg = makeFixtureSave();
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("version=3\n") != std::string::npos);
+    CHECK(text.find("attachedorgidx=1\n") != std::string::npos);
+    CHECK(text.find("defensesthisturn=2\n") != std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(*parsed == sg);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    CHECK(restored.model.state.units == sg.state.units);  // a version-3 file keeps both fields
+
+    // The same file as a version-2 writer emitted it: no attachedorgidx= or defensesthisturn=.
+    std::istringstream in(text);
+    std::string line, v2;
+    while (std::getline(in, line)) {
+        if (line == "version=3") line = "version=2";
+        if (line.rfind("attachedorgidx=", 0) == 0 || line.rfind("defensesthisturn=", 0) == 0) continue;
+        v2 += line + "\n";
+    }
+    const auto old = parseSaveText(v2, &err);
+    INFO(err);
+    REQUIRE(old);
+    REQUIRE(old->version == 2);
+    const BattleState scenario = makeFixtureState();
+    const RestoredBattle oldRestored = restoreBattle(*old, makeFixtureScenarioSet());
+    const BattleState& st = oldRestored.model.state;
+    REQUIRE(st.units.size() == scenario.units.size());
+    CHECK(scenario.units[2].attachedOrgIdx == 0);  // confed2's .UDT f22
+    for (size_t i = 0; i < st.units.size(); ++i) {
+        CAPTURE(i);
+        CHECK(st.units[i].attachedOrgIdx == scenario.units[i].attachedOrgIdx);
+        CHECK(st.units[i].defensesThisTurn == 0);
+    }
+    for (const BattleUnit& u : st.pendingReinforcements) CHECK(u.defensesThisTurn == 0);
 }
