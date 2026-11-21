@@ -866,10 +866,9 @@ TEST_CASE("a minted leader's u7 = 50 caps rest/dig-in at 70 [INV] [RE 00462f90 4
     unit.stat8 = 99;
     ch.st.supplyPool[0] = 10000;
     const ScenarioMap map = makeUniformMap(3, 3);
-    FixedRng restRng(0);
     const OrderResult r = applyRest(ch.st, kRegimentUnit, chainUnitTypes(), map, makeUniformTileInfo(),
                                     makeUniformTerrFx(), makeUniformTransFx(), makeWeapons(), SupplyTier::kFull,
-                                    restRng, RestDigInStatParams{}, nullptr);
+                                    RestDigInStatParams{}, nullptr);
     REQUIRE(r.ok);
     CHECK(ch.st.units[kRegimentUnit].stat7 == kExpectedCap);
     CHECK(ch.st.units[kRegimentUnit].stat8 == kExpectedCap);

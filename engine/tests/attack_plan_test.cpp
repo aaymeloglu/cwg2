@@ -141,7 +141,7 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
         UndoStack undo;
         REQUIRE(executeMovePath(executed, 0, p.movement.path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
         CHECK(executed.units[0].hexId == 102); CHECK(executed.units[0].mp == 5);
-        REQUIRE(prepareAttackFormation(executed, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans).ok);
+        REQUIRE(prepareAttackFormation(executed, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, StatRollInputs{0, 0, nullptr}).ok);
         CHECK(executed.units[0].mp == 3); CHECK(executed.units[0].formation == 1);
         FixedRng rng(99);
         REQUIRE(resolveAttack(executed, 0, 103, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo).ok);
@@ -202,14 +202,19 @@ TEST_CASE("Formation collapse and fatigue run exactly once after successful pref
     const auto before = f.state;
     for (bool automatic : {false, true}) {
         auto state = before;
-        rules_test::ScriptedRng rng({0});
         UndoStack undo;
+        DecrementLog log;
+        const StatRollInputs fatigue{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log};
         const auto r = automatic
-            ? prepareAttackFormation(state, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, &rng)
-            : applyFormationToggle(state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, &undo, &rng);
+            ? prepareAttackFormation(state, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, fatigue)
+            : applyFormationToggle(state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, &undo, fatigue);
         REQUIRE(r.ok); CHECK(state.units[0].formation == 1); CHECK(state.units[0].mp == 0);
         CHECK_FALSE(state.units[0].dugIn);
-        CHECK(state.units[0].stat7 == 88); CHECK(state.units[0].stat8 == 89); CHECK(rng.calls.size() == 3);
+        // One kind-2 pair, health first: O-Form 2 and H-Form 1 give f(2, 65) = 2 and f(1, 65) = 1 (a second
+        // application would give 86 / 88).
+        CHECK(state.units[0].stat7 == 88); CHECK(state.units[0].stat8 == 89);
+        CHECK(log == DecrementLog{{0, DecrementSource::kFormFatigue, 2, 8, 1, 65, 90, 89},
+                                  {0, DecrementSource::kFormFatigue, 2, 7, 2, 65, 90, 88}});
         if (!automatic) { REQUIRE(undo.undoLast(state)); CHECK(state == before); CHECK(undo.empty()); }
     }
     rules_test::ScriptedRng rng({0});

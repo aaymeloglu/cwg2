@@ -94,9 +94,29 @@ Task 18.5 — see [net.md](net.md)); unclaimed yet — `0045df00`, `0045e100`,
   divergence in utility-stream consumption between commands (sounds played,
   AI ticks) is erased at the next reseeded command type, not necessarily at
   the very next command.
-- drlform.c `00466b80` reseeds immediately before its Bernoulli loop; the
-  decompiler does not recover the argument (uninitialized-local artifact in
-  the shard) — seed value at that site unresolved, flagged open below.
+- drlform.c `00466b80` reseeds immediately before its Bernoulli loop with
+  **`srand(0)`** (`466cb3 push 0; 466cb7 call 004deff0`, reached on every
+  difficulty path; Stage 16 oracle-fit F2, re-derived in T2a). Each stat
+  decrement or recovery is therefore a fixed f(N, p) = the count of
+  `rand() % 100 < p` over the first N values after srand(0) (f(0..30, 65) =
+  0 1 2 3 4 5 5 5 5 6 7 8 9 10 10 11 12 13 13 13 13 13 13 14 15 16 17 17 18 19 19).
+
+### Port (Stage 16 T2b, owner ruling 7)
+
+- `rules/stat_roller.{h,cpp}` is the one roller: `statRollSuccesses(n, p)`
+  replays the MSVC LCG from seed 0 on every call, and `rollStatDamage(current,
+  n, p, mode)` applies it. Every caller of `00466b80` that the port has goes
+  through it: terrain, hot-lead, the found branch and formation fatigue (all
+  via `rollStatRecorded`), plus the rest, dig-in and routed-settle recoveries.
+  It draws nothing from the port's `Rng`, and the `Rng` parameters that existed
+  only to feed it are gone.
+- **Remaining deviation (port bound 7):** the original's reseed also resets
+  the CRT stream (stream 2) for everything that draws after a decrement or a
+  Rest. For example, the melee AF factor `00466490` after an O-Defend N of 2
+  reads the fixed post-srand(0) sequence (the oracle's factor 1.18). The port
+  keeps its own combat `Rng` for firepower, the leader rolls and the indirect
+  scatter, so those draws are not the original's. This is not ported in
+  Stage 16.
 
 ## Cross-checks against earlier lanes
 
@@ -136,9 +156,8 @@ Task 18.5 — see [net.md](net.md)); unclaimed yet — `0045df00`, `0045e100`,
 
 ## Open items
 
-- `00466b80`'s `rng_SrandCrt` argument is unrecovered by the decompiler
-  (likely a stack slot the shard shows as an uninitialized local); resolve
-  from disassembly if drlform fidelity ever matters.
+- ~~`00466b80`'s `rng_SrandCrt` argument is unrecovered by the decompiler~~
+  (Resolved in Stage 16: `push 0` at `466cb3`, so srand(0); see the Port note above.)
 - ~~`004c9200` (FORMULA.C-adjacent stream-1 caller) not yet claimed/named by
   any lane; `004575f0`/`00456930` (modem message builder/dispatcher) likewise —
   net-lane candidates, referenced here by address only.~~ (Resolved in

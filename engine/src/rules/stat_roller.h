@@ -3,7 +3,6 @@
 #include <vector>
 
 #include "rules/battle_state.h"
-#include "rules/rng.h"
 
 namespace cwg2 {
 
@@ -70,15 +69,6 @@ using DecrementLog = std::vector<DecrementRecord>;
 int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
                                  int stat11, int leaderU7);
 
-// The shared per-point binomial itself (combat_DrlRollStatDamage's own
-// Bernoulli loop, reused from orders.cpp's pre-existing binomialSuccesses):
-// `n` independent `rng.roll(0,99) < p` trials, direction per `mode`.
-// `kSubtract` floor-clamps the result at 1 (combat.md's own "floor-clamp 1
-// on every write, no exceptions found across any of the 6 stat-writing
-// functions" port-rule); `kAdd` has no ceiling here. The separate
-// `FUN_00466640` leader/strength cap is ported as `applyRestDigInCap` in orders.cpp.
-int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode, Rng& rng);
-
 // 00466b80 (combat_DrlRollStatDamage), Stage 16 T2b, owner ruling 7: srand(0) at 466cb3 before the
 // loop on EVERY call and difficulty path (466bf0 jumps there for difficulty != 2), then N calls of
 // 004df000, the MSVC LCG (seed * 0x343fd + 0x269ec3, (seed >> 16) & 0x7fff; 4df005..4df026),
@@ -87,7 +77,12 @@ int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode, Rng& rng
 // of the CRT stream is NOT ported (port bound 7, re/notes/rng.md).
 int statRollValue(int i);             // the i-th rand() after srand(0) (0-based), before the % 100
 int statRollSuccesses(int n, int p);  // f(n, p)
-// f(n, p) applied in `mode`'s direction; `kSubtract` floors at 1, `kAdd` has no ceiling.
+// f(n, p) applied in `mode`'s direction. `kSubtract` floor-clamps the result at 1 (combat.md's own
+// "floor-clamp 1 on every write, no exceptions found across any of the 6 stat-writing functions"
+// port-rule); `kAdd` has no ceiling here. The separate `FUN_00466640` leader/strength cap is ported as
+// `applyRestDigInCap` in orders.cpp. Every caller of 00466b80 the port has goes through this: the
+// terrain, hot-lead, found-branch and formation-fatigue decrements (rollStatRecorded) and the rest,
+// dig-in and routed-settle recoveries (orders.cpp statFieldRecovery).
 int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode);
 
 // What every stat-decrement caller of 00466b80 needs besides its own N: the attack's difficulty
@@ -103,6 +98,6 @@ struct StatRollInputs {
 // -- the one body the terrain, hot-lead, found-branch and formation-fatigue callers share; each
 // keeps only its own N. `stat` is &BattleUnit::stat7 (org) or &BattleUnit::stat8 (health).
 void rollStatRecorded(BattleUnit& unit, int unitIdx, int BattleUnit::*stat, int n, int p, DecrementSource source,
-                      int kind, DecrementLog* log, Rng& rng);
+                      int kind, DecrementLog* log);
 
 }  // namespace cwg2

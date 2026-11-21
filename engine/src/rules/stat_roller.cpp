@@ -26,23 +26,6 @@ int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearA
 }
 
 namespace {
-int applyGain(int currentValue, int gain, StatDamageMode mode) {
-    if (mode == StatDamageMode::kSubtract) {
-        const int result = currentValue - gain;
-        return result < 1 ? 1 : result;  // floor-clamp 1, combat.md's own port-rule
-    }
-    return currentValue + gain;
-}
-}  // namespace
-
-int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode, Rng& rng) {
-    int gain = 0;
-    for (int i = 0; i < n; ++i)
-        if (rng.roll(0, 99) < p) ++gain;
-    return applyGain(currentValue, gain, mode);
-}
-
-namespace {
 // 004df000 (rand): the MSVC LCG step and its 15-bit result (4df005..4df026).
 int nextRand(unsigned& seed) {
     seed = seed * 0x343fdu + 0x269ec3u;
@@ -66,13 +49,18 @@ int statRollSuccesses(int n, int p) {
 }
 
 int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode) {
-    return applyGain(currentValue, statRollSuccesses(n, p), mode);
+    const int gain = statRollSuccesses(n, p);
+    if (mode == StatDamageMode::kSubtract) {
+        const int result = currentValue - gain;
+        return result < 1 ? 1 : result;  // floor-clamp 1, combat.md's own port-rule
+    }
+    return currentValue + gain;
 }
 
 void rollStatRecorded(BattleUnit& unit, int unitIdx, int BattleUnit::*stat, int n, int p, DecrementSource source,
-                      int kind, DecrementLog* log, Rng& rng) {
+                      int kind, DecrementLog* log) {
     const int before = unit.*stat;
-    unit.*stat = rollStatDamage(before, n, p, StatDamageMode::kSubtract, rng);
+    unit.*stat = rollStatDamage(before, n, p, StatDamageMode::kSubtract);
     if (log) log->push_back({unitIdx, source, kind, stat == &BattleUnit::stat8 ? 8 : 7, n, p, before, unit.*stat});
 }
 

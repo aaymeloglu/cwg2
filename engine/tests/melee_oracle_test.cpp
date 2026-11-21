@@ -120,7 +120,9 @@ void applyRow(BattleUnit& u, const OracleUnitRow& row) {
 // side-wide leader scans are stubbed by noLeaderHit (re/notes/combat.md "Stage 16 T2a").
 constexpr int kNotInShippedScenario[] = {2011, 2013, 2025};
 
-OracleReplay replayAttack(int attack) {
+// The board at the instant of `attack`, before it resolves: every unit on its hex (kOracleBoard) and the two
+// participants from their start rows.
+OracleReplay boardAt(int attack) {
     const std::filesystem::path root = cwg2::test::corpusDataRoot();
     if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     OracleReplay r(root);
@@ -151,7 +153,13 @@ OracleReplay replayAttack(int attack) {
     st.currentSide = st.units[size_t(r.attackerIdx)].side;
     r.attackerBefore = r.unit(r.attackerIdx);
     r.defenderBefore = r.unit(r.defenderIdx);
+    return r;
+}
 
+OracleReplay replayAttack(int attack) {
+    OracleReplay r = boardAt(attack);
+    BattleState& st = r.model.state;
+    const OracleComboRow& combo = comboOf(attack);
     AttackTestSeam seam;
     seam.firePower = {combo.firePower[0], combo.firePower[2]};
     seam.noLeaderHit = kOracleNoLeaderHit;
@@ -339,6 +347,39 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
 }
 
 
+// T2b's per-call check (plan T2b test 3): the terrain and hot-lead helpers, called on the oracle's units on
+// their hexes with each pair's before values (and, for hot-lead, the shot's severity), produce the
+// fixture's records: N, p, before, after, health before org.
+TEST_CASE("[corpus] The decrement helpers reproduce the oracle table call by call", "[stage16][roller][corpus]") {
+    for (int attack = 2; attack <= 5; ++attack) {
+        OracleReplay r = boardAt(attack);
+        BattleState& st = r.model.state;
+        const CorpusRuleTables& t = r.tables;
+        const std::vector<OracleDecrementRow> rows = callsOf(attack, /*exchangeOneOnly=*/true);
+        REQUIRE(rows.size() == 8);
+        for (size_t i = 0; i < rows.size(); i += 2) {
+            const OracleDecrementRow& health = rows[i];
+            const OracleDecrementRow& org = rows[i + 1];
+            INFO("a" << attack << " pair " << i / 2 << " unit " << health.rosterId);
+            REQUIRE(health.stat == 8);
+            REQUIRE(org.stat == 7);
+            REQUIRE(org.rosterId == health.rosterId);
+            const int idx = r.indexOf(health.rosterId);
+            st.units[size_t(idx)].stat8 = health.before;
+            st.units[size_t(idx)].stat7 = org.before;
+            DecrementLog log;
+            const StatRollInputs rolls{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log};
+            const auto cls = static_cast<TerrainDamageClass>(health.kind);
+            if (health.source == DecrementSource::kTerrain)
+                applyTerrainStatDamage(st, idx, cls, t.unitTypes, r.model.set.map, t.tileInfo, t.terrFx, t.transFx,
+                                       rolls);
+            else
+                applyHotLeadStatDamage(st, idx, cls, health.severity, rolls);
+            checkCalls(r, log, {health, org});
+        }
+    }
+}
+
 TEST_CASE("AttackTestSeam: a null or empty seam changes nothing, firepower overrides are consumed in firing order "
           "with the real call still made, and noLeaderHit skips the leader rolls",
           "[stage16][oracle]") {
@@ -364,9 +405,9 @@ TEST_CASE("AttackTestSeam: a null or empty seam changes nothing, firepower overr
     CHECK(skipped.result.defenderCasualties == base.result.defenderCasualties);
 
     // Overrides, front to back in firing order (today: the attacker's forward shot, then the return shot).
-    // The computed attackFirePowerTotal call is still made: the same firepower draws (00466490's
-    // rand % 40, roll(0, 39)) as without overrides. Later draws differ only because the overridden amounts
-    // change the shots' stat-decrement N (the pre-T2b roller draws N times).
+    // The computed attackFirePowerTotal call is still made: the whole draw stream is the one without
+    // overrides (the stat decrements draw nothing since T2b's fixed roller, so the overridden amounts
+    // change no draw).
     AttackTestSeam heavyFirst;
     heavyFirst.firePower = {9000, 1};
     heavyFirst.noLeaderHit = true;
@@ -379,7 +420,7 @@ TEST_CASE("AttackTestSeam: a null or empty seam changes nothing, firepower overr
     CHECK(lightFirst.nextShot == 2);
     CHECK(heavy.result.defenderCasualties > light.result.defenderCasualties);
     CHECK(heavy.result.attackerCasualties < light.result.attackerCasualties);
-    CHECK(firePowerDraws(heavy) == firePowerDraws(skipped));
-    CHECK(firePowerDraws(light) == firePowerDraws(skipped));
+    CHECK(heavy.draws == skipped.draws);
+    CHECK(light.draws == skipped.draws);
     CHECK(firePowerDraws(skipped) == 2);
 }

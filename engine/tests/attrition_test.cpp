@@ -1,7 +1,7 @@
 // Term-level [RE] tests for the Stage 8 W3 attrition-economy package
 // (re/notes/combat.md's "Stage 8 W3" section, re/notes/orders.md §5d): the
 // per-attack org/health decrement (terrain + hot-lead components, the
-// shared binomial roller), the idle-unit auto-rest sweep, and the routed-
+// shared fixed roller, stat_roller.h), the idle-unit auto-rest sweep, and the routed-
 // unit rally sweep. See attack_grind_test.cpp's own HARDEE1 acceptance
 // test for the end-to-end break-speed fidelity check (attack ~5 vs the
 // pre-W3 ~29) -- this file covers each component's own formula in
@@ -10,7 +10,9 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <tuple>
+#include <vector>
 
 #include "combat_test_util.h"
 #include "gamedata/roster.h"
@@ -54,27 +56,27 @@ struct Fixture {
 // ---------------------------------------------------------------------------
 
 TEST_CASE("rollStatDamage: kSubtract floor-clamps at 1, never below") {
-    FixedRng always(0);  // 0 < any real P -> every trial succeeds
-    // 99 - 20 successes = 79, well above the floor.
-    CHECK(rollStatDamage(99, 20, 65, StatDamageMode::kSubtract, always) == 79);
-    // A stat already at 3 losing 5 successes floors at 1, not -2.
-    CHECK(rollStatDamage(3, 5, 65, StatDamageMode::kSubtract, always) == 1);
+    // f(20, 65) = 13 (00466b80 under srand(0), stat_roller.h): 99 - 13 = 86, well above the floor.
+    CHECK(rollStatDamage(99, 20, 65, StatDamageMode::kSubtract) == 86);
+    // A stat already at 3 losing f(5, 65) = 5 floors at 1, not -2.
+    CHECK(rollStatDamage(3, 5, 65, StatDamageMode::kSubtract) == 1);
     // Already at the floor: stays at 1.
-    CHECK(rollStatDamage(1, 10, 65, StatDamageMode::kSubtract, always) == 1);
+    CHECK(rollStatDamage(1, 10, 65, StatDamageMode::kSubtract) == 1);
 }
 
 TEST_CASE("rollStatDamage: kAdd has no ceiling here -- the leader/strength cap (FUN_00466640, "
           "Stage 9 Task 10) is a separate post-processing step callers apply AFTER this roll, "
           "not something rollStatDamage itself does") {
-    FixedRng always(0);
-    CHECK(rollStatDamage(90, 20, 65, StatDamageMode::kAdd, always) == 110);  // past the [1,99] UDT domain, uncapped
+    CHECK(rollStatDamage(90, 20, 65, StatDamageMode::kAdd) == 103);  // + f(20, 65) = 13: past the [1,99] UDT domain
 }
 
-TEST_CASE("rollStatDamage: a roll of 99 never succeeds against any real difficulty arm's P (<=65), "
-          "so N successes with a losing roll leaves the stat exactly unchanged") {
-    FixedRng never(99);
-    CHECK(rollStatDamage(50, 30, 65, StatDamageMode::kSubtract, never) == 50);
-    CHECK(rollStatDamage(50, 30, 65, StatDamageMode::kAdd, never) == 50);
+TEST_CASE("rollStatDamage: the gain is f(N, p) -- N itself for N <= 5 at p 65, 5 at N = 6 (the sixth value, "
+          "97, misses), the p 50 count, and nothing at p 0") {
+    for (int n = 0; n <= 5; ++n) CHECK(rollStatDamage(50, n, 65, StatDamageMode::kSubtract) == 50 - n);
+    CHECK(rollStatDamage(50, 6, 65, StatDamageMode::kSubtract) == 45);
+    CHECK(rollStatDamage(50, 6, 50, StatDamageMode::kSubtract) == 46);  // 38 19 38 37 below 50; 55 97 not
+    CHECK(rollStatDamage(50, 30, 0, StatDamageMode::kSubtract) == 50);
+    CHECK(rollStatDamage(50, 30, 0, StatDamageMode::kAdd) == 50);
 }
 
 TEST_CASE("statDamageSuccessProbability: difficulty 0/1 are flat, difficulty-independent of "
@@ -142,19 +144,18 @@ TEST_CASE("applyTerrainStatDamage: difficulty 2's formula through the REAL leade
     // weighted = (40*2.0+30+20)*0.25 = 32.5 -> roundHalfAway = 33 (half away
     // from zero); kSubtract -> rearAttackBonus structurally 0; P = 0-20+33 =
     // 13.
-
-    FixedRng succeeds(12);  // 12 < 13 -- every trial succeeds
+    DecrementLog log;
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, StatRollInputs{/*difficulty=*/2, /*timeOfDayBonus=*/0, nullptr}, succeeds);
-    // O-Defend=8 -> N=round(8*0.5)=4; H-Defend=14 -> N=round(14*0.5)=7
-    // (makeAttritionTerrFx's own fixture, this file's own kDefend citation).
-    CHECK(st.units[0].stat7 == 46);  // 50-4
-    CHECK(st.units[0].stat8 == 43);  // 50-7
+                           fx.transFx, StatRollInputs{/*difficulty=*/2, /*timeOfDayBonus=*/0, &log});
+    // O-Defend=8 -> N=round(8*0.5)=4; H-Defend=14 -> N=round(14*0.5)=7 (makeAttritionTerrFx's own
+    // fixture). f(7, 13) = f(4, 13) = 0: none of the first seven values after srand(0) (38 19 38 37 55
+    // 97 65) is below 13.
+    CHECK(log == DecrementLog{{0, DecrementSource::kTerrain, 3, 8, 7, 13, 50, 50},
+                              {0, DecrementSource::kTerrain, 3, 7, 4, 13, 50, 50}});
 }
 
 TEST_CASE("applyTerrainStatDamage: difficulty 2's formula through the REAL leader chain -- the "
-          "SAME P=13 boundary, roll==13 (not < 13) fails every trial, proving this is a genuine "
-          "P-threshold test and not merely 'any nonzero roll succeeds'") {
+          "rounding boundary: stat10 26 gives weighted 31.5 -> 32, P 12 (stat10 30 gave 13)") {
     Fixture fx;
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
     set.roster.units[0].weaponId = 501;
@@ -165,17 +166,18 @@ TEST_CASE("applyTerrainStatDamage: difficulty 2's formula through the REAL leade
     set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
     REQUIRE(st.units[0].leaderIdx >= 0);
-    st.units[0].stat10 = 30;
+    st.units[0].stat10 = 26;
     st.units[0].stat11 = 20;
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
     REQUIRE(leaderU7For(st, st.units[0]) == 40);
 
-    FixedRng fails(13);  // 13 < 13 is false -- every trial fails
+    DecrementLog log;
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, StatRollInputs{/*difficulty=*/2, /*timeOfDayBonus=*/0, nullptr}, fails);
-    CHECK(st.units[0].stat7 == 50);  // unchanged
-    CHECK(st.units[0].stat8 == 50);
+                           fx.transFx, StatRollInputs{/*difficulty=*/2, /*timeOfDayBonus=*/0, &log});
+    REQUIRE(log.size() == 2);
+    CHECK(log[0].p == 12);
+    CHECK(log[1].p == 12);
 }
 
 // ---------------------------------------------------------------------------
@@ -193,12 +195,21 @@ TEST_CASE("applyTerrainStatDamage: kDefend reads O-Defend/H-Defend scaled by "
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
 
-    FixedRng always(0);  // p=65 (difficulty 0), 0<65 always succeeds
+    DecrementLog log;
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
-    // O-Defend=8 -> N=round(8*0.5)=4; H-Defend=14 -> N=round(14*0.5)=7.
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log});
+    // O-Defend=8 -> N=round(8*0.5)=4; H-Defend=14 -> N=round(14*0.5)=7. p 65: f(4) = 4, f(7) = 5.
+    // Health (00466870) first, then org (00466730).
+    CHECK(log == DecrementLog{{0, DecrementSource::kTerrain, 3, 8, 7, 65, 50, 45},
+                              {0, DecrementSource::kTerrain, 3, 7, 4, 65, 50, 46}});
     CHECK(st.units[0].stat7 == 46);  // 50-4
-    CHECK(st.units[0].stat8 == 43);  // 50-7
+    CHECK(st.units[0].stat8 == 45);  // 50-5
+
+    // Floor-clamped at 1.
+    st.units[0].stat8 = 3;
+    applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr});
+    CHECK(st.units[0].stat8 == 1);
 }
 
 TEST_CASE("applyTerrainStatDamage: kAttack reads O-Attack/H-Attack (a DIFFERENT pair of columns "
@@ -211,12 +222,14 @@ TEST_CASE("applyTerrainStatDamage: kAttack reads O-Attack/H-Attack (a DIFFERENT 
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
 
-    FixedRng always(0);
+    DecrementLog log;
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kAttack, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
-    // O-Attack=10 -> N=round(10*0.5)=5; H-Attack=20 -> N=round(20*0.5)=10.
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log});
+    // O-Attack=10 -> N=round(10*0.5)=5; H-Attack=20 -> N=round(20*0.5)=10. f(5) = 5, f(10) = 7.
+    CHECK(log == DecrementLog{{0, DecrementSource::kTerrain, 4, 8, 10, 65, 50, 43},
+                              {0, DecrementSource::kTerrain, 4, 7, 5, 65, 50, 45}});
     CHECK(st.units[0].stat7 == 45);  // 50-5
-    CHECK(st.units[0].stat8 == 40);  // 50-10
+    CHECK(st.units[0].stat8 == 43);  // 50-7
 }
 
 TEST_CASE("applyTerrainStatDamage: kFormFatigue reads O-Form/H-Form UNSCALED -- no *0.5, the "
@@ -229,11 +242,13 @@ TEST_CASE("applyTerrainStatDamage: kFormFatigue reads O-Form/H-Form UNSCALED -- 
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
 
-    FixedRng always(0);
+    DecrementLog log;
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kFormFatigue, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
-    // O-Form=6, H-Form=4 -- RAW, not halved (contrast kDefend/kAttack above).
-    CHECK(st.units[0].stat7 == 44);  // 50-6
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log});
+    // O-Form=6, H-Form=4 -- RAW, not halved (contrast kDefend/kAttack above): N 6 and 4, f(6) = 5, f(4) = 4.
+    CHECK(log == DecrementLog{{0, DecrementSource::kFormFatigue, 2, 8, 4, 65, 50, 46},
+                              {0, DecrementSource::kFormFatigue, 2, 7, 6, 65, 50, 45}});
+    CHECK(st.units[0].stat7 == 45);  // 50-5
     CHECK(st.units[0].stat8 == 46);  // 50-4
 }
 
@@ -247,13 +262,16 @@ TEST_CASE("applyTerrainStatDamage: the day-phase boost is added to N only when N
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
 
-    FixedRng always(0);
-    // O-Defend=8 -> base N=round(8*0.5)=4, +4 night boost -> N=8.
-    // H-Defend=14 -> base N=round(14*0.5)=7, +4 night boost -> N=11.
+    // O-Defend=8 -> base N=round(8*0.5)=4, +4 night boost -> N=8 (f = 5).
+    // H-Defend=14 -> base N=round(14*0.5)=7, +4 night boost -> N=11 (f = 8).
+    DecrementLog log;
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/4, nullptr}, always);
-    CHECK(st.units[0].stat7 == 42);  // 50-8
-    CHECK(st.units[0].stat8 == 39);  // 50-11
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/4, &log});
+    REQUIRE(log.size() == 2);
+    CHECK(log[0].n == 11);
+    CHECK(log[1].n == 8);
+    CHECK(st.units[0].stat7 == 45);  // 50-5
+    CHECK(st.units[0].stat8 == 42);  // 50-8
 }
 
 // ---------------------------------------------------------------------------
@@ -275,15 +293,18 @@ TEST_CASE("applyHotLeadStatDamage: health's own final multiplier (3.0) and org's
     // pct' = 20/2.2 = 9.0909...
     // N_health = round(9.0909*3.0) = round(27.27) = 27
     // N_org    = round(9.0909*1.5) = round(13.64) = 14
-    FixedRng always(0);  // p=65, every trial succeeds
-    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.2, StatRollInputs{/*difficulty=*/0,
-                           /*timeOfDayBonus=*/0, nullptr}, always);
-    CHECK(st.units[0].stat8 == 63);  // 90-27
-    CHECK(st.units[0].stat7 == 76);  // 90-14
+    // f(27, 65) = 17, f(14, 65) = 10.
+    DecrementLog log;
+    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.2,
+                           StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log});
+    CHECK(log == DecrementLog{{0, DecrementSource::kHotLead, 3, 8, 27, 65, 90, 73},
+                              {0, DecrementSource::kHotLead, 3, 7, 14, 65, 90, 80}});
+    CHECK(st.units[0].stat8 == 73);  // 90-17
+    CHECK(st.units[0].stat7 == 80);  // 90-10
 }
 
 TEST_CASE("applyHotLeadStatDamage: zero severity does nothing (N rounds to 0 on both stats, no "
-          "RNG draw, no floor-clamp artifact)") {
+          "floor-clamp artifact)") {
     Fixture fx;
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
     set.roster.units[0].weaponId = 501;
@@ -292,9 +313,8 @@ TEST_CASE("applyHotLeadStatDamage: zero severity does nothing (N rounds to 0 on 
     st.units[0].stat7 = 90;
     st.units[0].stat8 = 90;
 
-    FixedRng always(0);
-    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.0, StatRollInputs{/*difficulty=*/0,
-                           /*timeOfDayBonus=*/0, nullptr}, always);
+    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.0,
+                           StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr});
     CHECK(st.units[0].stat7 == 90);
     CHECK(st.units[0].stat8 == 90);
 }
@@ -408,12 +428,11 @@ TEST_CASE("sweepIdleUnitsForAutoRest: qualifies ONLY side-matched, active, full-
     st.units[3].outcomeCode = 2;   // routed -- excluded regardless of mp
     st.supplyPool[0] = 10000;      // ample pool -- applyRest's own affordability gate must clear too
 
-    FixedRng always(0);
     const IdleAutoRestResult result =
         sweepIdleUnitsForAutoRest(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx,
-                                  fx.transFx, SupplyTier::kFull, always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                  fx.transFx, SupplyTier::kFull, /*difficulty=*/0, /*timeOfDayBonus=*/0);
     CHECK(result.unitsRested == 1);          // only unit 1000 qualified
-    CHECK(st.units[0].stat7 > 50);           // idle unit actually got the rest buff
+    CHECK(st.units[0].stat7 == 55);          // idle unit got the rest buff: O-Rest -8 -> N 8, f(8, 65) = 5
     CHECK(st.units[0].mp == 0);              // applyRest's own MP-zeroing tail
     CHECK(st.units[1].stat7 == 50);          // moved unit untouched
     CHECK(st.units[1].mp == fullMp - 1);     // its own mp left exactly as set (not re-zeroed)
@@ -433,10 +452,9 @@ TEST_CASE("sweepIdleUnitsForAutoRest: a pending reinforcement (arrivalTurn>0) ne
     st.units[0].arrivalTurn = 3;  // not yet on the map
     st.supplyPool[0] = 10000;
 
-    FixedRng always(0);
     const IdleAutoRestResult result =
         sweepIdleUnitsForAutoRest(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx,
-                                  fx.transFx, SupplyTier::kFull, always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                  fx.transFx, SupplyTier::kFull, /*difficulty=*/0, /*timeOfDayBonus=*/0);
     CHECK(result.unitsRested == 0);
     CHECK(st.units[0].stat7 == 50);
 }
@@ -464,15 +482,14 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that clears the rally thresho
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
 
-    FixedRng always(0);  // rest-settle roll always succeeds too
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                                 always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                 /*difficulty=*/0, /*timeOfDayBonus=*/0);
     CHECK(result.rallied == 1);
     CHECK(result.forcedRetreat == 0);
     CHECK(st.units[0].outcomeCode == 0);  // GH #20's own reset semantics
-    CHECK(st.units[0].stat7 > 50);        // settle bonus applied (O-Rest, mode kAdd)
-    CHECK(st.units[0].stat8 > 50);
+    CHECK(st.units[0].stat7 == 55);       // settle bonus applied (O-Rest -8: N 8, f(8, 65) = 5, mode kAdd)
+    CHECK(st.units[0].stat8 == 55);
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshold is forced "
@@ -490,15 +507,14 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshol
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
 
-    FixedRng always(0);
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                                 always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                 /*difficulty=*/0, /*timeOfDayBonus=*/0);
     CHECK(result.rallied == 0);
     CHECK(result.forcedRetreat == 1);
     // Still applies the settle bonus before the (failed) rally roll -- both
     // steps run unconditionally, only the rally itself branches.
-    CHECK(st.units[0].stat7 > 50);
+    CHECK(st.units[0].stat7 == 55);
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: the automatic attempt passes roll=0 to attemptRally, NOT 1 -- "
@@ -522,10 +538,9 @@ TEST_CASE("sweepRoutedUnitsForRally: the automatic attempt passes roll=0 to atte
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
 
-    FixedRng always(0);
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                                 always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                 /*difficulty=*/0, /*timeOfDayBonus=*/0);
     CHECK(result.rallied == 0);
     CHECK(result.forcedRetreat == 1);
     CHECK(st.units[0].outcomeCode == 2);  // still routed -- roll=0 correctly failed
@@ -548,15 +563,14 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_0046
     st.units[0].stat9 = 1;        // rally fails; irrelevant to the settle bonus/cap, which run first
     // strengthFactor = ((100-100)*0.5+100)/100 = 1.0; cap =
     // round(50*1.0*1.4) = 70. O-Rest/H-Rest = -8 (makeAttritionTerrFx) -> N=8
-    // each, FixedRng(0) lands every point.
-    st.units[0].stat7 = 65;  // 65+8=73 > cap(70) -> clamped DOWN
-    st.units[0].stat8 = 60;  // 60+8=68 <= cap(70) -> NOT clamped, rolled value stands
+    // each, f(8, 65) = 5.
+    st.units[0].stat7 = 68;  // 68+5=73 > cap(70) -> clamped DOWN
+    st.units[0].stat8 = 60;  // 60+5=65 <= cap(70) -> NOT clamped, rolled value stands
 
-    FixedRng always(0);
     sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                             always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                             /*difficulty=*/0, /*timeOfDayBonus=*/0);
     CHECK(st.units[0].stat7 == 70);
-    CHECK(st.units[0].stat8 == 68);
+    CHECK(st.units[0].stat8 == 65);
 }
 
 // ---------------------------------------------------------------------------
@@ -582,15 +596,18 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_0046
 
 TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this port models no "
           "g_HthcfMode toggle, so its honest always-false default alone forces it) -- the "
-          "defender's own terrain-component org loss is EXACTLY 2x a single exchange's, whether "
-          "it stands fast or breaks [RE 0048aba0:317-340's corrected gate]") {
+          "defender's terrain-component org call runs EXACTLY twice, whether it stands fast or "
+          "breaks [RE 0048aba0:317-340's corrected gate]") {
     Fixture fx;
-    // Terrain magnitude is severity-INDEPENDENT (unlike hot-lead), so this is
-    // an EXACT check, not a qualitative one: O-Defend=8 -> per-exchange
-    // N=round(8*0.5)=4, FixedRng(0) forces every trial to succeed, so ONE
-    // exchange costs exactly 4 org and TWO exchanges cost exactly 8 --
-    // regardless of whether the defender stands or breaks.
-    auto runOnce = [&](int defenderCluster) -> int {
+    // Terrain magnitude is severity-INDEPENDENT (unlike hot-lead), so this is an EXACT check:
+    // O-Defend=8 -> per-exchange N=round(8*0.5)=4, f(4, 65) = 4 -- the decrement record shows each
+    // call, so ONE exchange is one kind-3 terrain org record and TWO exchanges are two, regardless
+    // of whether the defender stands or breaks.
+    struct Run {
+        bool broke;
+        std::vector<DecrementRecord> defenderTerrainOrg;
+    };
+    auto runOnce = [&](int defenderCluster) {
         ScenarioSet set = makeSet(
             {
                 makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),  // attacker
@@ -610,10 +627,6 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
         st.units[1].stat7 = defenderCluster;
         st.units[1].stat10 = defenderCluster;
         st.units[1].stat11 = defenderCluster;
-        // stat8 held fixed and high so the hot-lead component's OWN health
-        // loss doesn't drag stat7 (org, the column this test measures)
-        // through any cross-term -- there is none (terrain's kDefend reads
-        // O-Defend/H-Defend independently per stat), kept for clarity only.
 
         FixedRng always(0);
         passWorthiness(st.units[0]);
@@ -621,77 +634,27 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
         REQUIRE(r.ok);
         REQUIRE((r.dispatch == CombatDispatch::kMelee || r.dispatch == CombatDispatch::kRearAttack));
-        return r.defenderOutcomeKind == CombatOutcomeKind::kNone ? 0 : 1;  // 0=stood, nonzero=broke (for the caller)
+        Run run{r.defenderOutcomeKind != CombatOutcomeKind::kNone, {}};
+        for (const DecrementRecord& rec : r.decrementLog)
+            if (rec.unitIdx == 1 && rec.source == DecrementSource::kTerrain && rec.stat == 7)
+                run.defenderTerrainOrg.push_back(rec);
+        return run;
     };
 
-    // Confirm BOTH a standing-fast and a breaking defender actually occur
-    // across the two clusters (otherwise this test isn't exercising what it
-    // claims to).
-    const bool stood = runOnce(/*defenderCluster=*/99) == 0;
-    const bool broke = runOnce(/*defenderCluster=*/40) != 0;
-    REQUIRE(stood);
-    REQUIRE(broke);
-
-    // Now the REAL assertion: terrain-component org loss is the SAME 2x
-    // multiple for both, read directly off applyTerrainStatDamage in
-    // isolation (no severity, no confound) rather than resolveAttack's own
-    // stat7 (which the hot-lead component also touches, entangled with
-    // severity/casualties). A single kDefend call under FixedRng(0):
-    ScenarioSet set = makeSet({makeUnit(3000, 1, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
-    set.roster.units[0].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
-    BattleState probe = buildBattleState(set);
-    probe.units[0].stat7 = 99;
-    FixedRng always(0);
-    applyTerrainStatDamage(probe, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                          fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
-    const int singleExchangeOrgLoss = 99 - probe.units[0].stat7;
-    REQUIRE(singleExchangeOrgLoss > 0);
-
-    // Both the standing and breaking resolveAttack runs above must show
-    // TWICE this per-exchange magnitude on their own defender's stat7 --
-    // re-run here with the actual terrain fixture's own O-Defend/H-Defend
-    // to read the real resolveAttack-driven loss (isolating terrain's own
-    // contribution requires reading stat7's total drop and subtracting the
-    // hot-lead component's own N, which this test sidesteps by using the
-    // SAME probe call above as the authoritative single-exchange unit, and
-    // asserting resolveAttack's own defender stat7 drop is consistent with
-    // exactly 2 terrain exchanges plus hot-lead -- i.e. AT LEAST 2x the
-    // terrain-only floor, for both outcomes equally, unlike the pre-fix
-    // "outcome-gated" reading this replaces).
-    auto totalLoss = [&](int defenderCluster) {
-        ScenarioSet s2 = makeSet(
-            {
-                makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),
-                makeUnit(2000, 1, 1, 0, 9001, 5, 2000, 2000),
-            },
-            fx.unitTypes, fx.weapons);
-        for (auto& u : s2.roster.units) u.weaponId = 501;
-        s2.roster = resolveRoster(s2.roster.units, {}, {}, fx.unitTypes, fx.weapons);
-        BattleState st = buildBattleState(s2);
-        for (auto& u : st.units) {
-            u.stat7 = 99;
-            u.stat10 = 99;
-            u.stat11 = 99;
-            u.supply = 8;
+    // Both a standing-fast and a breaking defender occur across the two clusters.
+    const Run stood = runOnce(/*defenderCluster=*/99);
+    const Run broke = runOnce(/*defenderCluster=*/40);
+    REQUIRE_FALSE(stood.broke);
+    REQUIRE(broke.broke);
+    for (const Run* run : {&stood, &broke}) {
+        INFO("broke " << run->broke);
+        REQUIRE(run->defenderTerrainOrg.size() == 2);
+        for (const DecrementRecord& rec : run->defenderTerrainOrg) {
+            CHECK(rec.kind == 3);
+            CHECK(rec.n == 4);
+            CHECK(rec.after == std::max(1, rec.before - 4));
         }
-        st.units[1].stat7 = defenderCluster;
-        st.units[1].stat10 = defenderCluster;
-        st.units[1].stat11 = defenderCluster;
-        passMeleeLadder(st.units[0]);
-        FixedRng rng2(0);
-        REQUIRE(resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng2,
-                              nullptr)
-                    .ok);
-        return defenderCluster - st.units[1].stat7;
-    };
-    const int lossStood = totalLoss(99);
-    const int lossBroke = totalLoss(40);
-    // Both must clear at least 2 terrain exchanges' worth (>= 2*4 = 8) --
-    // the unconditional-firing assertion. Neither should be gated by outcome
-    // (both clear the SAME floor).
-    CHECK(lossStood >= singleExchangeOrgLoss * 2);
-    CHECK(lossBroke >= singleExchangeOrgLoss * 2);
+    }
 }
 
 TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary exchange wears "
@@ -738,19 +701,9 @@ TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary ex
         return std::tuple{r.dispatch, 99 - st.units[0].stat8, r.attackerCasualties};
     };
 
-    // The terrain-only floor, read directly (severity-independent, so this
-    // is an exact ceiling check, not a guess): O-Attack/H-Attack's own
-    // magnitude for this fixture, ONE exchange (neither dispatch has a
-    // second-exchange concept).
-    ScenarioSet probeSet = makeSet({makeUnit(3000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
-    probeSet.roster.units[0].weaponId = 501;
-    probeSet.roster = resolveRoster(probeSet.roster.units, {}, {}, fx.unitTypes, fx.weapons);
-    BattleState probe = buildBattleState(probeSet);
-    probe.units[0].stat8 = 99;
-    FixedRng always(0);
-    applyTerrainStatDamage(probe, 0, TerrainDamageClass::kAttack, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                          fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
-    const int terrainOnlyAttackerLoss = 99 - probe.units[0].stat8;
+    // The terrain-only loss, exact (severity-independent): H-Attack 20 for this fixture -> N =
+    // round(20 * 0.5) = 10, f(10, 65) = 7, ONE exchange (neither dispatch has a second exchange).
+    constexpr int terrainOnlyAttackerLoss = 7;
 
     // weapon 502 (Range 1, kShortNoReturn -- combat_test_util.h's own
     // citation): no return-fire round exists at all for this dispatch, so
@@ -788,10 +741,9 @@ TEST_CASE("sweepRoutedUnitsForRally: a non-routed unit (outcomeCode==0) is never
     st.units[0].outcomeCode = 0;
     st.units[0].stat7 = 50;
 
-    FixedRng always(0);
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                                 always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                 /*difficulty=*/0, /*timeOfDayBonus=*/0);
     CHECK(result.rallied == 0);
     CHECK(result.forcedRetreat == 0);
     CHECK(st.units[0].stat7 == 50);  // untouched

@@ -332,7 +332,7 @@ public:
         // (RestDigInStatParams's own citation).
         const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
         const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                                        transFx_, weapons_, tier, rng_, stat, &undo_);
+                                        transFx_, weapons_, tier, stat, &undo_);
         if (r.ok) {
             hud_.setUndoEnabled(!undo_.empty());
             input_.recomputeMoveRange();
@@ -365,7 +365,7 @@ public:
         // literal-0 default this sweep used to share with the dig-in call
         // site's own pre-existing gap.
         sweepIdleUnitsForAutoRest(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map,
-                                  tileInfo_, terrFx_, transFx_, tier, rng_, difficultyForRules(ctx),
+                                  tileInfo_, terrFx_, transFx_, tier, difficultyForRules(ctx),
                                   dayPhaseBonusForRules(ctx));
         return result;
     }

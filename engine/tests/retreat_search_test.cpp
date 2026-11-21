@@ -82,15 +82,13 @@ struct SearchBoard {
     RetreatResolution resolve(int unitIdx, int awayHex, MoraleOutcome outcome) {
         return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, types, map, tiles, terrain, trans);
     }
-    // The found-branch stat rolls all miss (FixedRng 99 >= p) unless a test passes its own.
+    // Difficulty 0, day phase, no decrement record, unless a test passes its own rolls.
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
-        FixedRng noRolls(99);
-        return resolveMorale(unitIdx, opponentIdx, awayHex, StatRollInputs{0, 0, nullptr}, noRolls);
+        return resolveMorale(unitIdx, opponentIdx, awayHex, StatRollInputs{0, 0, nullptr});
     }
-    MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const StatRollInputs& rolls,
-                                      Rng& rng) {
+    MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const StatRollInputs& rolls) {
         return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map,
-                                    rolls, rng);
+                                    rolls);
     }
     AttackerRelocation relocation(int attacker, int defenderHex) const {
         return chooseAttackerRelocation(state, attacker, defenderHex, types, map, tiles, terrain, trans);
@@ -869,8 +867,8 @@ struct FoundBranchBoard {
         o.men = o.origMen = 1000;
         o.stat7 = o.stat8 = 50;
     }
-    MoraleOutcomeResult resolve(int difficulty, int timeOfDayBonus, Rng& rng) {
-        return b.resolveMorale(unit, opp, 302, StatRollInputs{difficulty, timeOfDayBonus, nullptr}, rng);
+    MoraleOutcomeResult resolve(int difficulty, int timeOfDayBonus, DecrementLog* log) {
+        return b.resolveMorale(unit, opp, 302, StatRollInputs{difficulty, timeOfDayBonus, log});
     }
     MoraleOutcomeResult resolve() { return b.resolveMorale(unit, opp, 302); }
     BattleUnit& u() { return b.state.units[size_t(unit)]; }
@@ -912,6 +910,8 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
     SECTION("morale: 467860 at the origin, before the 44d710 move (Tree Morale 6 at 202 only)") {
         FoundBranchBoard f(kInfantry);
         BattleState atOrigin = f.b.state;
+        atOrigin.units[size_t(f.unit)].stat8 = 36;  // the found branch's rolls come first: f(4, 65), f(2, 65)
+        atOrigin.units[size_t(f.unit)].stat7 = 38;
         const int expected =
             refreshUnitMorale(atOrigin, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles, f.b.map);
         BattleState atDestination = f.b.state;
@@ -954,9 +954,7 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
 TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackOptions -> StatRollInputs)",
           "[stage15][retreat-search]") {
     // The found-branch board as a real melee attack (opponent on 302 attacks the unit on
-    // 202). A constant draw of 55 hits at p 65 (difficulty 0) and misses at p 50
-    // (difficulty 1); at difficulty 1 every stat roll of the attack misses, so the
-    // retreating defender keeps stat7/stat8 40 only if the found branch got difficulty 1.
+    // 202) at difficulty 1: the found branch's two records carry p 50 (65 at difficulty 0).
     FoundBranchBoard f(kInfantry);
     BattleUnit& att = f.b.state.units[size_t(f.opp)];
     att.weaponIdx = 0;  // makeWeapons 501, melee
@@ -973,17 +971,20 @@ TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackO
     REQUIRE(r.ok);
     REQUIRE(r.defenderRetreated);
     REQUIRE(f.u().hexId == 103);
-    CHECK(f.u().stat8 == 40);
-    CHECK(f.u().stat7 == 40);
+    std::vector<DecrementRecord> found;
+    for (const DecrementRecord& rec : r.decrementLog)
+        if (rec.source == DecrementSource::kFoundBranch) found.push_back(rec);
+    REQUIRE(found.size() == 2);
+    for (const DecrementRecord& rec : found) CHECK(rec.p == 50);
 }
 
 TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (AttackOptions -> StatRollInputs)",
           "[stage15][retreat-search]") {
-    // A Range-1 attack (kShortNoReturn: no return fire, no second exchange) with every
-    // draw a hit. The defender's stat losses are the hex decrement, the hot-lead rolls and,
-    // when it finds a hex, the found branch; a twin board whose neighbours are unresolved
-    // traps it instead, so the difference is the found branch alone: N8 = round((7 + b) *
-    // 0.5), N7 = round((4 + b) * 0.5).
+    // A Range-1 attack (kShortNoReturn: no return fire, no second exchange). The defender's
+    // stat losses are the hex decrement, the hot-lead rolls and, when it finds a hex, the found
+    // branch; a twin board whose neighbours are unresolved traps it instead, so the difference
+    // is the found branch alone: f(N8) and f(N7), N8 = round((7 + b) * 0.5), N7 = round((4 + b) *
+    // 0.5) -- 4 and 2 (losses 4, 2) with no boost, 6 and 4 (losses f(6, 65) = 5, 4) with boost 4.
     const auto lossesAt = [](int boost, bool trapped) {
         FoundBranchBoard f(kInfantry);
         if (trapped) {
@@ -1006,7 +1007,7 @@ TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (
         REQUIRE((trapped ? r.defenderTrappedDestroyed : r.defenderRetreated));
         return std::pair{f.u().stat8, f.u().stat7};
     };
-    for (const auto& [boost, n8, n7] : std::vector<std::array<int, 3>>{{0, 4, 2}, {4, 6, 4}}) {
+    for (const auto& [boost, n8, n7] : std::vector<std::array<int, 3>>{{0, 4, 2}, {4, 5, 4}}) {
         INFO("boost " << boost);
         const auto [found8, found7] = lossesAt(boost, false);
         const auto [trapped8, trapped7] = lossesAt(boost, true);
@@ -1018,55 +1019,52 @@ TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (
 TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 00467340 (stat7, O-Defend) through "
           "00466b80, before the 00467860 refresh", "[stage15][retreat-search]") {
     // Tree H-Defend 7, O-Defend -4 at the origin: N = round((|v| + boost if |v| > 0) * 0.5) =
-    // 4 and 2 with no boost; each of the N draws (rand() % 100) below p takes a point,
-    // floored at 1. p = 65 at difficulty 0, 50 at 1.
-    SECTION("every draw hits at difficulty 0: stat8 -4, stat7 -2, six draws") {
+    // 4 and 2 with no boost; each stat drops by f(N, p) (00466b80, srand(0) per call), floored at
+    // 1. p = 65 at difficulty 0, 50 at 1.
+    SECTION("difficulty 0: stat8 -f(4) = -4, then stat7 -f(2) = -2, recorded health first") {
         FoundBranchBoard f(kInfantry);
-        ScriptedRng rng({0});
-        REQUIRE(f.resolve(0, 0, rng).kind == CombatOutcomeKind::kRetreat);
+        DecrementLog log;
+        REQUIRE(f.resolve(0, 0, &log).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat8 == 36);
         CHECK(f.u().stat7 == 38);
-        CHECK(rng.calls.size() == 6);
+        CHECK(log == DecrementLog{{f.unit, DecrementSource::kFoundBranch, 5, 8, 4, 65, 40, 36},
+                                  {f.unit, DecrementSource::kFoundBranch, 5, 7, 2, 65, 40, 38}});
     }
-    SECTION("order: stat8's four draws come first") {
-        FoundBranchBoard f(kInfantry);
-        ScriptedRng rng({0, 0, 0, 0, 99});
-        REQUIRE(f.resolve(0, 0, rng).kind == CombatOutcomeKind::kRetreat);
-        CHECK(f.u().stat8 == 36);
-        CHECK(f.u().stat7 == 40);
-    }
-    SECTION("difficulty: a draw of 55 hits at p 65 (difficulty 0), misses at p 50 (difficulty 1)") {
+    SECTION("difficulty: N 5 (boost 2) loses f(5, 65) = 5 at p 65 and f(5, 50) = 4 at p 50") {
         FoundBranchBoard easy(kInfantry);
-        FixedRng r55(55);
-        REQUIRE(easy.resolve(0, 0, r55).kind == CombatOutcomeKind::kRetreat);
-        CHECK(easy.u().stat8 == 36);
+        REQUIRE(easy.resolve(0, 2, nullptr).kind == CombatOutcomeKind::kRetreat);
+        CHECK(easy.u().stat8 == 35);
         FoundBranchBoard normal(kInfantry);
-        REQUIRE(normal.resolve(1, 0, r55).kind == CombatOutcomeKind::kRetreat);
-        CHECK(normal.u().stat8 == 40);
+        REQUIRE(normal.resolve(1, 2, nullptr).kind == CombatOutcomeKind::kRetreat);
+        CHECK(normal.u().stat8 == 36);
     }
     SECTION("00466610 boost 2 before the halving: N = round(9 * 0.5) = 5 and round(6 * 0.5) = 3") {
         FoundBranchBoard f(kInfantry);
-        FixedRng hit(0);
-        REQUIRE(f.resolve(0, 2, hit).kind == CombatOutcomeKind::kRetreat);
+        DecrementLog log;
+        REQUIRE(f.resolve(0, 2, &log).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat8 == 35);
         CHECK(f.u().stat7 == 37);
+        REQUIRE(log.size() == 2);
+        CHECK(log[0].n == 5);
+        CHECK(log[1].n == 3);
     }
-    SECTION("a zero field takes no boost (467429 jle): H-Defend 0 gives no stat8 draw") {
+    SECTION("a zero field takes no boost (467429 jle): H-Defend 0 gives N 0 for stat8") {
         FoundBranchBoard f(kInfantry, /*treeODefend=*/-4, /*treeHDefend=*/0);
-        ScriptedRng rng({0});
-        REQUIRE(f.resolve(0, 2, rng).kind == CombatOutcomeKind::kRetreat);
+        DecrementLog log;
+        REQUIRE(f.resolve(0, 2, &log).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat8 == 40);
         CHECK(f.u().stat7 == 37);
-        CHECK(rng.calls.size() == 3);
+        REQUIRE(log.size() == 2);
+        CHECK(log[0].n == 0);
+        CHECK(log[1].n == 3);
     }
     SECTION("floored at 1 (467307, 4674a7)") {
         FoundBranchBoard f(kInfantry);
         f.u().stat8 = 2;
         f.u().stat7 = 1;
-        FixedRng hit(0);
         // stat7/stat8 below the 30 breakpoint: routCheck's other gates decide, so only
         // the found branch matters here, whatever the kind.
-        const MoraleOutcomeResult out = f.resolve(0, 0, hit);
+        const MoraleOutcomeResult out = f.resolve(0, 0, nullptr);
         REQUIRE(out.retreat.retreated);
         CHECK(f.u().stat8 == 1);
         CHECK(f.u().stat7 == 1);
@@ -1081,8 +1079,7 @@ TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 004
         BattleState unrolled = f.b.state;
         REQUIRE(refreshUnitMorale(unrolled, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles,
                                   f.b.map) != expected);
-        FixedRng hit(0);
-        REQUIRE(f.resolve(0, 0, hit).kind == CombatOutcomeKind::kRetreat);
+        REQUIRE(f.resolve(0, 0, nullptr).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat9 == expected);
     }
 }

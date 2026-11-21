@@ -3124,7 +3124,7 @@ and the close-out section at the end of `combat.md`.
   searches. Found (audit fix `c72f40c`, gated on the wrapper flag `[0x4ee828] == 1`, `498eb3`):
   supply −2 floored at 0; the `004671a0` (stat8) then `00467340` (stat7) terrain rolls on the
   left hex's Defend columns (`3a9056e`; difficulty and time-of-day boost threaded from
-  `resolveAttack` as `RetreatRollInputs`); the `00467860` stat9 refresh at the hex being left;
+  `resolveAttack` as `RetreatRollInputs`, `StatRollInputs` since Stage 16 T2b); the `00467860` stat9 refresh at the hex being left;
   `0044d710`'s dug-in clear and formation 0 for classes 2/4/7/8; then the move. Not ported: the
   difficulty-2 +15 term of the rolls (S15-B16) and `00494750`/`00403650` (S15-B4). Trapped:
   `outcomeCode` 5 (`498e1f`), the unit is removed, string 31 (adjacent attacker) or 33

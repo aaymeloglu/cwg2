@@ -307,7 +307,7 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // (difficultyForRules/dayPhaseBonusForRules, battle_screen.h) -- was the
     // same literal-0 default the idle-rest sweep shared.
     sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
-                            terrFx_, transFx_, rng_, difficultyForRules(ctx), dayPhaseBonusForRules(ctx));
+                            terrFx_, transFx_, difficultyForRules(ctx), dayPhaseBonusForRules(ctx));
     if (combatLog_) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
@@ -1340,7 +1340,7 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
         const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
         const OrderResult r =
             applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                     transFx_, weapons_, tier, rng_, stat, &undo_);
+                     transFx_, weapons_, tier, stat, &undo_);
         if (!r.ok) {
             input_.rejectHint(r.reason, "");
         } else {

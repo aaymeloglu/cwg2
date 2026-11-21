@@ -294,7 +294,7 @@ TEST_CASE("Attack-MP preview [RE FUN_00491760/FUN_00490430]: a march-formation i
         st.units[0].supply = 8;
         const ScenarioMap map = makeAttackCostMap(tileId);
 
-        REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+        REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr}).ok);
         // A refusal is code 1 / string 40 (ladder literal cases, attack_ladder_test.cpp).
         CHECK(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx) == expectOk);
     }
@@ -319,7 +319,7 @@ TEST_CASE("Attack-MP preview: a DEPLOYED (formation 1) infantry with 6 MP on Gra
     st.units[0].supply = 8;
     st.units[0].formation = 1;  // already deployed -- no reform to pay
 
-    REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+    REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr}).ok);
     CHECK(st.units[0].mp == 6);  // untouched -- no reform happened
     CHECK_FALSE(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx));
 
@@ -354,7 +354,7 @@ TEST_CASE("applyFormationToggle/prepareAttackFormation: River's real Form=-50 se
         st.units[0].supply = 8;
         REQUIRE(st.units[0].formation == 0);
 
-        const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+        const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr});
         CHECK_FALSE(r.ok);
         CHECK(st.units[0].formation == 0);  // no partial reform
         CHECK(st.units[0].mp == 18);         // nothing charged
@@ -373,7 +373,7 @@ TEST_CASE("applyFormationToggle/prepareAttackFormation: River's real Form=-50 se
         st.units[0].supply = 8;
         st.units[0].formation = 1;
 
-        REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+        REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr}).ok);
         CHECK(attackMpFits(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx));
 
         st.units[0].mp = 2;
@@ -401,7 +401,7 @@ TEST_CASE("Attack-MP preview: a RANGED (Range>1) attacker below the Attack cost 
     st.units[0].supply = 8;
     st.units[0].formation = 1;  // deployed (the unlimber gate requires this for a real Range>1 attacker)
 
-    REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+    REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr}).ok);
     CHECK(st.units[0].mp == 6);  // ranged attackers never reform -- untouched
 
     // Grass Attack (formation 1) == 7.
@@ -1239,6 +1239,9 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
         st.units[1].stat9 = 99;
         st.units[1].stat10 = 99;
         st.units[1].stat11 = 99;
+        // Dug in (Stage 16 T2b): the stat decrements now always land, and in the open the defender
+        // retreats before it fires back; dug in it stands (combat_harness_test T2 has the numbers).
+        st.units[1].dugIn = true;
         FixedRng rng(32767);     // never wins a leader-death roll
         return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng,
                              nullptr);

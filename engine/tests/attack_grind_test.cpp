@@ -19,6 +19,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "combat_test_util.h"
@@ -259,7 +260,14 @@ TEST_CASE("[corpus] --grind-unit grinds a real BULL1 unit for 5 attacks -- stat9
     REQUIRE(grind.size() >= 2);  // enough real attacks to show a trajectory, even if it broke early
 
     std::set<int> stat9Seen;
-    for (const std::string& line : grind) stat9Seen.insert(intAfter(defSegment(line), "stat9="));
+    std::vector<int> stat9Trajectory;
+    for (const std::string& line : grind) {
+        stat9Seen.insert(intAfter(defSegment(line), "stat9="));
+        stat9Trajectory.push_back(intAfter(defSegment(line), "stat9="));
+    }
+    // The exact trajectory at the Stage 16 T2b tip (the fixed roller; seed 1 for the firepower and
+    // leader draws): re-baselined by the behaviour tasks that move it, never tuned.
+    CHECK(stat9Trajectory == std::vector<int>{65, 61, 57, 53, 46});
     // THE anti-flatline assertion: a real unit taking real repeated attacks
     // does not read the identical stat9 on every line -- this is exactly
     // the signal that was invisible to shard-review and obvious the moment
@@ -328,4 +336,11 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     }
     CHECK(stat7Seen.size() > 1);
     CHECK(stat8Seen.size() > 1);
+
+    // The exact trajectory at the Stage 16 T2b tip (the fixed roller, seed 1): breaks on attack 3.
+    // T5-T7 re-check it (report, never tune); the handful band above is the acceptance bound.
+    std::vector<std::pair<int, int>> trajectory;
+    for (const std::string& line : grind)
+        trajectory.emplace_back(intAfter(defSegment(line), "stat7="), intAfter(defSegment(line), "stat8="));
+    CHECK(trajectory == std::vector<std::pair<int, int>>{{69, 53}, {55, 29}, {39, 2}});
 }

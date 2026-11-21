@@ -148,9 +148,9 @@ TEST_CASE("harness T1: adjacent melee infantry inflict MUTUAL casualties") {
     // [RE gameplay.md:77-78 + resolveAttack return fire] melee is mutual: an adjacent
     // Range-0 pair both take casualties (the defender's return fire is in
     // reach) -- PROVIDED the defender is still standing (still IN the hex,
-    // in weapon reach) to fire back. Stage 8 W3 fix round: this fixture's
-    // own FixedRng(40) forces EVERY per-attack org/health decrement binomial
-    // trial to succeed (40 < both the P=65/50 difficulty arms), which, on
+    // in weapon reach) to fire back. Stage 8 W3 fix round: every per-attack
+    // org/health decrement lands (since Stage 16 T2b the fixed f(N, p) of
+    // 00466b80's reseeded roller), which, on
     // top of this fixture's own real TERRFX Defend/Attack magnitudes, erodes
     // the defender's stat7/8 enough that it now correctly ROUTS on this
     // exchange (moving to a hex out of the attacker's reach) rather than
@@ -179,9 +179,12 @@ TEST_CASE("harness T2: artillery is one-sided out of reach, mutual when adjacent
         BattleState st = buildState(fx, {
             {1000, 0, /*hex*/0, /*type*/9007, /*wpn*/505, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
              kHealthy10, kHealthy11},  // artillery R5
-            {2000, 1, defenderHexId, /*type*/9001, /*wpn*/502, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false,
-             0, kHealthy10, kHealthy11},  // inf R1
+            {2000, 1, defenderHexId, /*type*/9001, /*wpn*/502, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, true,
+             0, kHealthy10, kHealthy11},  // inf R1, dug in
         });
+        // Dug in (Stage 16 T2b): the stat decrements now always land (f(N, p)); in the open the
+        // defender's 99/99 drop to 79/81 and it retreats before it can fire back, which hides the reach
+        // gate under test. Dug in it takes fewer casualties, keeps stat9 78 and stands.
         const BattleState before = st;
         FixedRng rng(32767);  // never lands a leader roll -- keeps the one-sidedness clean
         const AttackResult r = resolveAttack(st, 0, defenderHexId, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,

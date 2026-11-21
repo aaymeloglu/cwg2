@@ -196,7 +196,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
 
     const OrderResult result = applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map,
-                                                     tileInfo_, terrFx_, transFx_, &undo_);
+                                                     tileInfo_, terrFx_, transFx_, &undo_, std::nullopt);
     if (!result.ok) {
         rejectHint(result.reason, "");
         return result;
@@ -224,7 +224,7 @@ OrderResult BattleScreenInput::issueDigIn() {
     // (orders.h's own RestDigInStatParams citation) this task pays off.
     const RestDigInStatParams stat{difficultyForRules(), dayPhaseBonusForRules()};
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
-                                          terrFx_, transFx_, weapons_, rng_, stat, &undo_);
+                                          terrFx_, transFx_, weapons_, stat, &undo_);
     if (!result.ok) {
         rejectHint(result.reason, "");
         return result;

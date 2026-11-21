@@ -2529,29 +2529,21 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites 
 // tests already use) so difficulty 2's own formula (combat.h's own
 // statDamageSuccessProbability citation) computes P = 0 - 20 +
 // round((99*2.0-1000-1000)*0.25) = deeply negative, mathematically BELOW
-// rng.roll(0,99)'s own [0,99] floor -- the rest buff can NEVER succeed a
+// every rand() % 100 in [0,99] -- the rest buff can NEVER succeed a
 // single roll, so stat7/stat8 stay EXACTLY at their starting value.
 // Difficulty 0 (Beginner, ctx.prefs unset) uses the SAME leader but default
-// stat10/stat11 (irrelevant to a flat P=65) -- near-certain (not merely
-// possible, matching this file's own established "FixedRng-free real
-// StdRng... near-certain" precedent above) to succeed at least once across
-// kTerrFxText's own nonzero O-Rest/H-Rest columns, raising stat7/stat8. If
-// devIssueRest silently reverted to the literal difficulty-0 default, the
-// Advanced run would ALSO show P=65's near-certain rise instead of staying
-// flat -- exactly the mutation this test exists to catch.
+// stat10/stat11 (irrelevant to a flat P=65) -- kTerrFxText's own nonzero
+// O-Rest/H-Rest columns raise stat7/stat8 by exactly f(8, 65) = 5 (Stage 16
+// T2b: 00466b80's fixed roller). If devIssueRest silently reverted to the
+// literal difficulty-0 default, the Advanced run would ALSO show P=65's rise
+// instead of staying flat -- exactly the mutation this test exists to catch.
 TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty end to end into "
           "the rest stat buff's actual roll -- Advanced's formula arm computes a mathematically-"
           "impossible P, leaving stat7/stat8 EXACTLY unchanged, while Beginner's P=65 raises them "
           "with the SAME real StdRng, terrain fixture, and cap-never-binds leader") {
     Harness h;
-    // Spec-review fix round: FIXED rngSeed (not the ctor's own random_device
-    // default) -- the Beginner leg's "near-certain" P=65/N=8 rise is near-
-    // certain, not certain, so a random_device-seeded run was a ~1/2200-ish
-    // flake (0.35^8 all-fail chance across 8 trials, times two stat fields).
-    // Seed 1 verified (empirically, this fix round) to roll at least one
-    // success on both stat7/stat8 -- the Advanced leg doesn't need seed
-    // stability at all (P is mathematically impossible regardless of roll
-    // value), so both legs use the SAME fixed seed for symmetry.
+    // A fixed rngSeed for symmetry with the other wiring tests; since Stage 16
+    // T2b the rest buff draws nothing from it (00466b80 reseeds srand(0)).
     BattleScreen sBeginner(makeTestModel(), /*rngSeed=*/1);
     sBeginner.enter(h.ctx);  // ctx.prefs unset -> devDifficultyForRules degrades to 0 (Beginner)
     sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
@@ -2566,8 +2558,9 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty
     const int stat7Before = sBeginner.model().state.units[0].stat7;
     const int stat8Before = sBeginner.model().state.units[0].stat8;
     REQUIRE(sBeginner.devIssueRest(h.ctx, SupplyTier::kFull).ok);
-    CHECK(sBeginner.model().state.units[0].stat7 > stat7Before);
-    CHECK(sBeginner.model().state.units[0].stat8 > stat8Before);
+    // Stage 16 T2b: O-Rest/H-Rest -8 -> N 8, and the fixed roller gives exactly f(8, 65) = 5.
+    CHECK(sBeginner.model().state.units[0].stat7 == stat7Before + 5);
+    CHECK(sBeginner.model().state.units[0].stat8 == stat8Before + 5);
 
     Prefs prefs;
     prefs.difficulty = Difficulty::Advanced;
@@ -2629,8 +2622,9 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueDigIn threads the real Prefs::difficult
     const int stat7Before = sBeginner.model().state.units[0].stat7;
     const int stat8Before = sBeginner.model().state.units[0].stat8;
     REQUIRE(sBeginner.devIssueDigIn().ok);
-    CHECK(sBeginner.model().state.units[0].stat7 > stat7Before);
-    CHECK(sBeginner.model().state.units[0].stat8 > stat8Before);
+    // Stage 16 T2b: O-digin 8 / H-digin 6 -> f(8, 65) = 5 and f(6, 65) = 5, exactly.
+    CHECK(sBeginner.model().state.units[0].stat7 == stat7Before + 5);
+    CHECK(sBeginner.model().state.units[0].stat8 == stat8Before + 5);
 
     Prefs prefs;
     prefs.difficulty = Difficulty::Advanced;
@@ -2787,8 +2781,7 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
          "where battle_screen.cpp's own confirm handler called endTurnBulkResupply "
          "straight, bypassing the sweep entirely for a human player") {
     Harness h;
-    // Fixed seed: with the random_device default the binomial gains below are near-certain,
-    // not certain. Seed 1 gives a gain on both stat7 and stat8.
+    // Fixed seed for the other draws; the rest gains below are the fixed roller's f(8, 65) = 5.
     BattleScreen s(makeTestModel(), /*rngSeed=*/1);
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
@@ -2818,11 +2811,11 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
     CHECK_FALSE(s.resupplyModalOpen());
 
     // The idle-unit auto-rest sweep's own direct evidence: stat7/stat8 rose
-    // (kTerrFxText's own O-Rest/H-Rest=-8/-8 for every row, real StdRng with
-    // seed 1, which rolls a gain on both). Before the fix, this unit's stat7/8
-    // stayed FLAT -- the sweep never ran on this path at all.
-    CHECK(s.model().state.units[0].stat7 > stat7Before);
-    CHECK(s.model().state.units[0].stat8 > stat8Before);
+    // (kTerrFxText's own O-Rest/H-Rest=-8/-8 for every row: N 8, f(8, 65) = 5).
+    // Before the fix, this unit's stat7/8 stayed FLAT -- the sweep never ran on
+    // this path at all.
+    CHECK(s.model().state.units[0].stat7 == stat7Before + 5);
+    CHECK(s.model().state.units[0].stat8 == stat8Before + 5);
 }
 
 TEST_CASE("Task 8.5: cancelling the end-turn bulk modal (Escape) does NOT advance the turn") {

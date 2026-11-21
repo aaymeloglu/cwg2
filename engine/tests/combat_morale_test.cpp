@@ -293,7 +293,7 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     // no retreat hex exists at all.
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/2000, /*origMen=*/2000),  // strong attacker
-         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/100, /*origMen=*/100),    // fresh defender
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/400, /*origMen=*/400),    // fresh defender, 5:1
          makeUnit(1001, 0, /*hex*/103, 0, 9001, 5, 200, 200),                        // blockers (enemy to
          makeUnit(1002, 0, /*hex*/202, 0, 9001, 5, 200, 200),                        // the defender) sealing
          makeUnit(1003, 0, /*hex*/203, 0, 9001, 5, 200, 200),                        // every escape hex
@@ -317,9 +317,10 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     // below retreatConstant's own floor (Wave 3 fix: calcAttackNumber's
     // terrain term is now live too -- attackNumber=(stat9*0.8-terrainTerm)*0.02
     // >= 1.15, a stricter floor than the pre-fix stat9*0.016>=1.15 alone).
-    // This fixture's own casualty count (~17%, far lighter than T5's ~50% --
-    // the five extra blocker units here change the RNG draw sequence)
-    // clears either floor with margin regardless.
+    // Stage 16 T2b: the stat decrements are now the fixed f(N, p) (no all-miss FixedRng escape),
+    // so the defender pays its terrain and hot-lead losses (99 -> 71/69); 400 men (still 5:1, past
+    // the 4:1 ratio gate) keeps the post-attack stat9 above the floor, where 100 men (99 -> 60)
+    // retreated.
     st.units[1].stat7 = 99;
     st.units[1].stat8 = 99;
     st.units[1].stat10 = 99;
@@ -577,10 +578,9 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
         st.units[0].stat9 = stat9;  // the ONLY term calcAttackNumber's friendlyCount reads (post-fix)
         st.units[1].stat7 = 100;   // opponent: comparably strong (W1-A gap-2 citation above) -- defeats
         st.units[1].stat8 = 100;   // "well-supported" so the attackNumber band actually decides
-        FixedRng noRolls(99);  // the found-branch stat rolls all miss
         return resolveMoraleOutcome(st, /*unitIdx=*/0, /*opponentIdx=*/1, /*awayFromHex=*/st.units[1].hexId,
                                     unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                                    StatRollInputs{0, 0, nullptr}, noRolls);
+                                    StatRollInputs{0, 0, nullptr});
     };
 
     // stat9=60 -> attackNumber=(60*0.8-3)*0.02=0.9, in [routConstant 0.85,
@@ -956,10 +956,9 @@ TEST_CASE("resolveMoraleOutcome: BattleUnit::outcomeCode is stamped 2 on a kRout
         st.units[0].stat9 = stat9;
         st.units[1].stat7 = 100;
         st.units[1].stat8 = 100;
-        FixedRng noRolls(99);  // the found-branch stat rolls all miss
         const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons,
                                                               terrFx, transFx, tileInfo, map,
-                                                              StatRollInputs{0, 0, nullptr}, noRolls);
+                                                              StatRollInputs{0, 0, nullptr});
         return std::make_pair(out, st.units[0].outcomeCode);
     };
 
@@ -1402,7 +1401,7 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
 
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/2000, /*origMen=*/2000),
-         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
         unitTypes, weapons);
     for (auto& u : set.roster.units) u.weaponId = 501;  // melee
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
@@ -1412,19 +1411,23 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
     // Healthy org stats so the defender clears retreatCheck's `stat<2` gate
     // and stands fast (isolates THIS test's own concern -- the refresh
     // itself -- from the rout/retreat mechanics test 3 below exercises).
-    st.units[1].stat7 = 50;
-    st.units[1].stat8 = 50;
+    // Stage 16 T2b: every decrement now lands (f(N, p)); a 100-man defender
+    // at 50s routed (and its found branch refreshed stat9 again), so the
+    // defender is 1000 men at 99s.
+    st.units[1].stat7 = 99;
+    st.units[1].stat8 = 99;
     st.units[1].stat9 = 77;  // an arbitrary PRE-attack value the refresh must overwrite
-    st.units[1].stat10 = 50;
-    st.units[1].stat11 = 50;
+    st.units[1].stat10 = 99;
+    st.units[1].stat11 = 99;
 
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
                                          transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
-    REQUIRE(st.units[1].men < 100);  // casualties actually landed -- the attrition term has real input to move
+    REQUIRE(st.units[1].men < 1000);  // casualties actually landed -- the attrition term has real input to move
     REQUIRE(st.units[1].men > 0);    // still alive -- stood fast, not destroyed (isolates the refresh from destroy)
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);  // stood fast: no found-branch refresh after it
 
     // Independently recompute the formula's expected result from the SAME
     // post-casualty state, matching refreshUnitMorale's own citation.
@@ -1432,8 +1435,19 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
     // (combat_test_util.h) -- no leader resolves here (leaderBlend defaults
     // to 1.0) and this test's weapon table carries no "Morale effect"
     // column (weaponTerm defaults to 0).
+    // The refresh reads the stats after exchange 1's decrements (the defender's terrain and hot-lead
+    // pairs, its first four records); exchange 2's re-roll lowers stat7/stat8 after it (Stage 16 T2b:
+    // every decrement lands, f(N, p)), so the expectation is recomputed at the refresh's stats.
     const BattleUnit& def = st.units[1];
-    const int expected = expectedRefreshedMorale(def, unitTypes, map, tileInfo, terrFx, transFx);
+    BattleUnit atRefresh = def;
+    int defenderRecords = 0;
+    for (const DecrementRecord& rec : r.decrementLog) {
+        if (rec.unitIdx != 1 || defenderRecords == 4) continue;
+        (rec.stat == 7 ? atRefresh.stat7 : atRefresh.stat8) = rec.after;
+        ++defenderRecords;
+    }
+    REQUIRE(defenderRecords == 4);
+    const int expected = expectedRefreshedMorale(atRefresh, unitTypes, map, tileInfo, terrFx, transFx);
 
     CHECK(def.stat9 == expected);
     CHECK(def.stat9 != 77);  // the pre-attack value was NOT left in place
@@ -1883,9 +1897,8 @@ TEST_CASE("retreatCheck: well-supported ratio gates override a sub-retreatConsta
         st.units[0].stat8 = 100;
         st.units[0].stat9 = stat9;
         // opponent: makeUnit's own defaults (stat7=stat8=0, men=50) -- weak
-        FixedRng noRolls(99);  // the found-branch stat rolls all miss
         return resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                                    StatRollInputs{0, 0, nullptr}, noRolls);
+                                    StatRollInputs{0, 0, nullptr});
     };
 
     // Mutation tooth: the pre-gap-2 simplified port (attackNumber>=retreatConstant

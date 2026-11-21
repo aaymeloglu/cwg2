@@ -200,12 +200,11 @@ namespace {
 // 004671a0 / 00467340 with sel 0, kind 5: the TERRFX field of the unit's current hex
 // (00414c40) is H-Defend +0x60 (stat8) / O-Defend +0x5c (stat7); N = |v|, plus the
 // 00466610 time-of-day boost when N > 0, then round(N * 0.5) ([0x4ea268]); 00466b80
-// (unit, N, 1) counts N draws below p (combat.h statDamageSuccessProbability, mode
-// 1); the stat drops by the count, floored at 1. Port bound (WATCH S15-B16): the
-// difficulty-2 +15 term (0044acf0's unit within 3 hexes and in formation 1) is
-// taken as false.
-void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& t, const StatRollInputs& rolls,
-                          Rng& rng) {
+// (unit, N, 1) returns f(N, p) (stat_roller.h: srand(0) per call, so no stream draws;
+// p is statDamageSuccessProbability's mode 1); the stat drops by it, floored at 1.
+// Port bound (WATCH S15-B16): the difficulty-2 +15 term (0044acf0's unit within 3
+// hexes and in formation 1) is taken as false.
+void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& t, const StatRollInputs& rolls) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kAdd, /*rearAttackEligible=*/false,
                                                unit.stat10, unit.stat11, leaderU7For(state, unit));
@@ -217,7 +216,7 @@ void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& 
         int magnitude = sum.resolved ? std::abs(sum.total) : 0;
         if (magnitude > 0) magnitude += rolls.timeOfDayBonus;
         const int n = roundHalfAway(double(magnitude) * kFormulaSeverityCap);
-        rollStatRecorded(unit, unitIdx, stat, n, p, DecrementSource::kFoundBranch, 5, rolls.log, rng);
+        rollStatRecorded(unit, unitIdx, stat, n, p, DecrementSource::kFoundBranch, 5, rolls.log);
     }
 }
 
@@ -225,13 +224,12 @@ void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& 
 struct WrapperPath {
     const SpreadTable& weapons;
     const StatRollInputs& rolls;
-    Rng& rng;
 };
 
 void applyFoundBranch(BattleState& state, int unitIdx, const RetreatTables& t, const WrapperPath& wrapper) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     unit.supply = unit.supply > 2 ? unit.supply - 2 : 0;
-    rollFoundBranchStats(state, unitIdx, t, wrapper.rolls, wrapper.rng);
+    rollFoundBranchStats(state, unitIdx, t, wrapper.rolls);
     refreshUnitMorale(state, unitIdx, t.unitTypes, wrapper.weapons, t.terrFx, t.transFx, t.tileInfo, t.map);
     unit.dugIn = false;
     const int unitClass = unitClassOf(unit, t.unitTypes);
@@ -298,7 +296,7 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
                                          const TileInfoTable& tileInfo, const ScenarioMap& map,
-                                         const StatRollInputs& rolls, Rng& rng, bool coverRearState) {
+                                         const StatRollInputs& rolls, bool coverRearState) {
     const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
                                               tileInfo, map, coverRearState);
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
@@ -307,7 +305,7 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
     // the second-exchange decrement of the same defender loop (the original fires
     // first): accepted, WATCH S15-B3.
     if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(unitIdx)]);
-    const WrapperPath wrapper{weapons, rolls, rng};
+    const WrapperPath wrapper{weapons, rolls};
     const RetreatResolution retreat =
         outcome == MoraleOutcome::kStandFast
             ? RetreatResolution{}

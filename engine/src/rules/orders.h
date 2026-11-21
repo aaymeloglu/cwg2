@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 
 #include "gamedata/game_set.h"
@@ -8,9 +9,8 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
-#include "rules/stat_roller.h"  // DecrementLog
 #include "rules/movement.h"
-#include "rules/rng.h"
+#include "rules/stat_roller.h"  // StatRollInputs
 
 namespace cwg2 {
 
@@ -65,24 +65,19 @@ namespace cwg2 {
 // §4's own citation: the toggle clears the SAME undo-bit the move order
 // does) -- pushes an UndoEntry when `undo` is non-null, exactly like
 // executeMove. Does NOT clear the undo stack (only dig-in/rest do that).
-// `rng`/`difficulty`/`timeOfDayBonus` (Stage 8 W3, all trailing-defaulted so
-// every pre-existing call site keeps compiling unchanged): when `rng` is
-// non-null, applies the formation-change fatigue decrement
-// (`combat::applyTerrainStatDamage`, `TerrainDamageClass::kFormFatigue` --
-// TERRFX O-Form/H-Form, UNSCALED, `state_ApplyFormationChange`'s own
-// severityClass 2, re/notes/combat.md's Stage 8 W3 section) to the unit
-// AFTER the formation flip/MP charge succeed, before the undo snapshot is
-// pushed (the snapshot itself was already taken from the PRE-fatigue `unit`,
-// so an undo restores stat7/8 along with formation/mp/dugIn, no extra
-// bookkeeping needed). `rng == nullptr` (every pre-existing call site) skips
-// the fatigue entirely -- a real, disclosed no-fatigue reading for callers
-// that haven't been updated to supply one yet, not a silent behavior change
-// for them.
+// `fatigue` (Stage 8 W3; Stage 16 T2b an explicit input): when set, applies the
+// formation-change fatigue decrement (`combat::applyTerrainStatDamage`,
+// `TerrainDamageClass::kFormFatigue` -- TERRFX O-Form/H-Form, UNSCALED,
+// `state_ApplyFormationChange`'s own severityClass 2, re/notes/combat.md's
+// Stage 8 W3 section) to the unit AFTER the formation flip/MP charge succeed,
+// before the undo snapshot is pushed (the snapshot itself was already taken
+// from the PRE-fatigue `unit`, so an undo restores stat7/8 along with
+// formation/mp/dugIn, no extra bookkeeping needed). `std::nullopt` skips the
+// fatigue -- today only the human toggle (BattleScreenInput::issueFormationToggle).
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
-                                 Rng* rng = nullptr, int difficulty = 0, int timeOfDayBonus = 0,
-                                 DecrementLog* log = nullptr);
+                                 std::optional<StatRollInputs> fatigue);
 
 // Pure cost half of applyFormationToggle (Wave 6 Task C, attack-eligibility
 // centralization): the SAME "Form" terrainEffectSum resolution
@@ -133,14 +128,12 @@ bool unitCanChangeFormation(const BattleUnit& unit, const SpreadTable& unitTypes
 // but unaffordable -- the caller must then refuse the attack. `undo` is
 // intentionally omitted: an attack is non-undoable (gameplay.md §5, resolveAttack
 // clears the stack), so the auto-change never stacks its own undo entry.
-// `rng`/`difficulty`/`timeOfDayBonus` (Stage 8 W3): forwarded to
-// applyFormationToggle's own new trailing params, unchanged defaults for
-// every pre-existing call site (see that function's own citation).
+// `fatigue` (Stage 8 W3): the reform's formation-fatigue inputs, forwarded to
+// applyFormationToggle (the attack's difficulty, boost and decrement log).
 OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
                                    const SpreadTable& weapons, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                   const TransFxTable& transFx, Rng* rng = nullptr, int difficulty = 0,
-                                   int timeOfDayBonus = 0, DecrementLog* log = nullptr);
+                                   const TransFxTable& transFx, const StatRollInputs& fatigue);
 
 // Pure half of prepareAttackFormation (Wave 6 Task C): the SAME exemption
 // ladder (Range>1 / cavalry / already-formation-1-or-can't-reform) and the
@@ -284,10 +277,10 @@ struct RestDigInStatParams {
 // flags as an unread interior -- flagged here as an assumption, not a pin).
 // CLEARS the undo stack on success (gameplay.md §5: "Dig in and resupply...
 // CLEAR the undo stack"), never pushes an entry (dig-in is not itself
-// undoable). `rng` threads the port's own Rng seam (rng.h) for the binomial.
+// undoable). The recovery is 00466b80's fixed f(N, p) (stat_roller.h): no stream draws.
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                       const SpreadTable& weapons, Rng& rng, RestDigInStatParams stat, UndoStack* undo);
+                       const SpreadTable& weapons, RestDigInStatParams stat, UndoStack* undo);
 
 // input_ApplyRestCommand ('R', 0044cbf0) -> ui_ApplyRestEffects (004bb760,
 // orders.md §3c): same terrain legality gate as applyDigIn (TerrFxRow's
@@ -306,10 +299,10 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
 // the same conservative "never silently do less than requested" posture
 // executeMove's own insufficient-MP gate already uses elsewhere in this
 // codebase). The stat buff runs ONLY on the affordable path (a refused rest
-// changes nothing, including stats). `rng`/`stat` as applyDigIn above.
+// changes nothing, including stats). `stat` as applyDigIn above.
 OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                      const SpreadTable& weapons, SupplyTier chosenTier, Rng& rng, RestDigInStatParams stat,
+                      const SpreadTable& weapons, SupplyTier chosenTier, RestDigInStatParams stat,
                       UndoStack* undo);
 
 // One end-turn bulk-resupply pass's outcome, for the caller to report (the
@@ -389,7 +382,7 @@ struct IdleAutoRestResult {
 IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const SpreadTable& unitTypes,
                                             const SpreadTable& weapons, const ScenarioMap& map,
                                             const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                            const TransFxTable& transFx, SupplyTier tier, Rng& rng, int difficulty,
+                                            const TransFxTable& transFx, SupplyTier tier, int difficulty,
                                             int timeOfDayBonus);
 
 // `combat_DrlSweepRoutedUnitsForRally` (`00497f60`): the routed-unit rally/
@@ -422,8 +415,7 @@ struct RoutedRallyResult {
 RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
                                            const SpreadTable& weapons, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                           const TransFxTable& transFx, Rng& rng, int difficulty,
-                                           int timeOfDayBonus);
+                                           const TransFxTable& transFx, int difficulty, int timeOfDayBonus);
 
 // ---- Manual Rally (Stage 10 Task 11, orders.md "1a. Manual Rally") ----
 //

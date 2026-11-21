@@ -283,28 +283,25 @@ TEST_CASE("The decrement helpers append one record per call, an N = 0 call inclu
     t.terrFx = healthOnlyDefendTerrFx();
     BattleState st =
         buildState(t, {{2000, 1, kDefenderHex, 9001, 501, 2000}, {1000, 0, kAttackerHex, 9001, 501, 2000}});
-    SECTION("terrain, kind 3: org N 0 unchanged, health N 4 (8 x 0.5)") {
-        FixedRng hit(0);
+    SECTION("terrain, kind 3: health N 4 (8 x 0.5) first, then org N 0 unchanged") {
         DecrementLog log;
         applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
-                               t.transFx, StatRollInputs{0, 0, &log}, hit);
-        CHECK(log == DecrementLog{{0, DecrementSource::kTerrain, 3, 7, 0, 65, 99, 99},
-                                  {0, DecrementSource::kTerrain, 3, 8, 4, 65, 99, 95}});
+                               t.transFx, StatRollInputs{0, 0, &log});
+        CHECK(log == DecrementLog{{0, DecrementSource::kTerrain, 3, 8, 4, 65, 99, 95},
+                                  {0, DecrementSource::kTerrain, 3, 7, 0, 65, 99, 99}});
     }
     SECTION("hot-lead, severity 0: two N 0 records, health then org") {
-        FixedRng hit(0);
         DecrementLog log;
-        applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, 0.0, StatRollInputs{0, 0, &log}, hit);
+        applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, 0.0, StatRollInputs{0, 0, &log});
         CHECK(log == DecrementLog{{0, DecrementSource::kHotLead, 3, 8, 0, 65, 99, 99},
                                   {0, DecrementSource::kHotLead, 3, 7, 0, 65, 99, 99}});
     }
     SECTION("the found branch through resolveMoraleOutcome: stat 8 then stat 7, kind 5") {
         st.units[0].stat9 = 1;  // the stat9 < 2 escape: a rout, which takes the found branch
-        FixedRng hit(0);
         DecrementLog log;
         const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, kAttackerHex, t.unitTypes, t.weapons,
                                                              t.terrFx, t.transFx, t.tileInfo, t.map,
-                                                             StatRollInputs{0, 0, &log}, hit);
+                                                             StatRollInputs{0, 0, &log});
         REQUIRE(out.kind == CombatOutcomeKind::kRout);
         REQUIRE(out.retreatHexId >= 0);
         CHECK(log == DecrementLog{{0, DecrementSource::kFoundBranch, 5, 8, 4, 65, 99, 95},
@@ -312,16 +309,14 @@ TEST_CASE("The decrement helpers append one record per call, an N = 0 call inclu
     }
     SECTION("a null log records nothing and changes nothing else") {
         BattleState logged = st;
-        StdRng a(7), b(7);
         DecrementLog log;
         applyTerrainStatDamage(logged, 0, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
-                               t.transFx, StatRollInputs{0, 0, &log}, a);
+                               t.transFx, StatRollInputs{0, 0, &log});
         applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
-                               t.transFx, StatRollInputs{0, 0, nullptr}, b);
+                               t.transFx, StatRollInputs{0, 0, nullptr});
         CHECK(log.size() == 2);
         CHECK(st.units[0].stat7 == logged.units[0].stat7);
         CHECK(st.units[0].stat8 == logged.units[0].stat8);
-        CHECK(a.roll(0, 99) == b.roll(0, 99));
     }
 }
 
@@ -341,13 +336,13 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
         REQUIRE(r.exchanges == 2);
         CHECK(callKeys(r.decrementLog) == std::vector<CallKey>{
-                                              {1, terrain, 3, 7}, {1, terrain, 3, 8},  // defender, forward shot
+                                              {1, terrain, 3, 8}, {1, terrain, 3, 7},  // defender, forward shot
                                               {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
                                               {0, hotLead, 4, 8}, {0, hotLead, 4, 7},  // attacker, return shot
-                                              {0, terrain, 4, 7}, {0, terrain, 4, 8},  // attacker terrain
-                                              {1, terrain, 3, 7}, {1, terrain, 3, 8},  // exchange-2 re-rolls
+                                              {0, terrain, 4, 8}, {0, terrain, 4, 7},  // attacker terrain
+                                              {1, terrain, 3, 8}, {1, terrain, 3, 7},  // exchange-2 re-rolls
                                               {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
-                                              {0, terrain, 4, 7}, {0, terrain, 4, 8},
+                                              {0, terrain, 4, 8}, {0, terrain, 4, 7},
                                               {0, hotLead, 4, 8}, {0, hotLead, 4, 7}});
         REQUIRE(r.decrementLog.size() == kCallsPerMeleeAttack);
         checkChained(r.decrementLog, before, st);
@@ -365,7 +360,7 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         REQUIRE(r.defenderRetreated);
         REQUIRE(r.decrementLog.size() > 6);
         CHECK(callKeys({r.decrementLog.begin(), r.decrementLog.begin() + 6}) ==
-              std::vector<CallKey>{{1, terrain, 3, 7}, {1, terrain, 3, 8}, {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
+              std::vector<CallKey>{{1, terrain, 3, 8}, {1, terrain, 3, 7}, {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
                                    {1, DecrementSource::kFoundBranch, 5, 8}, {1, DecrementSource::kFoundBranch, 5, 7}});
         CHECK(r.decrementLog[6].unitIdx == 0);  // then the attacker's records
         checkChained(r.decrementLog, before, st);
@@ -378,9 +373,9 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
-        CHECK(callKeys(r.decrementLog) == std::vector<CallKey>{{1, terrain, 3, 7}, {1, terrain, 3, 8},
+        CHECK(callKeys(r.decrementLog) == std::vector<CallKey>{{1, terrain, 3, 8}, {1, terrain, 3, 7},
                                                                {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
-                                                               {0, terrain, 4, 7}, {0, terrain, 4, 8}});
+                                                               {0, terrain, 4, 8}, {0, terrain, 4, 7}});
         checkChained(r.decrementLog, before, st);
     }
     SECTION("a melee attacker that reforms first: the formation-fatigue pair leads") {
@@ -397,7 +392,7 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         REQUIRE(st.units[0].formation == 1);
         REQUIRE(r.decrementLog.size() >= 2);
         CHECK(callKeys({r.decrementLog[0], r.decrementLog[1]}) ==
-              std::vector<CallKey>{{0, DecrementSource::kFormFatigue, 2, 7}, {0, DecrementSource::kFormFatigue, 2, 8}});
+              std::vector<CallKey>{{0, DecrementSource::kFormFatigue, 2, 8}, {0, DecrementSource::kFormFatigue, 2, 7}});
         checkChained(r.decrementLog, before, st);
     }
 }
@@ -453,9 +448,10 @@ TEST_CASE("runAttackGrind prints one GRIND-MELEE line after each melee GRIND lin
     const std::vector<std::string> melee = linesWithPrefix(r.lines, "GRIND-MELEE|");
     REQUIRE(grind.size() == 3);
     REQUIRE(melee.size() == 3);
-    // The GRIND| text before T2 (captured from runAttackGrind at the T2 base).
+    // The GRIND| text before T2 (captured from runAttackGrind at the T2 base); Stage 16 T2b re-captured it:
+    // the attacker's stat8 is now the fixed roller's 91 (94 under the old Rng roller).
     CHECK(grind[0] == "GRIND|i=1|def=38() men=49999/50000 stat7=89 stat8=99 stat9=86 outcome=none|att=9() "
-                      "men=1999/2000 stat7=99 stat8=94 stat9=87 outcome=none|cas=att:1/def:1|attackNumber=1.32 "
+                      "men=1999/2000 stat7=99 stat8=91 stat9=87 outcome=none|cas=att:1/def:1|attackNumber=1.32 "
                       "vs retreat=1.15 rout=0.85|morale=att:0/def:0");
     for (size_t k = 0; k < 3; ++k) {
         CAPTURE(k);
@@ -483,7 +479,7 @@ TEST_CASE("runAttackGrind prints one GRIND-MELEE line after each melee GRIND lin
         CAPTURE(k);
         const auto at = std::find(rr.lines.begin(), rr.lines.end(), rangedGrind[k]);
         REQUIRE(at + 1 < rr.lines.end());
-        CHECK((at + 1)->starts_with("GRIND-DEC|i=" + std::to_string(k + 1) + "|unit=1|src=terrain|kind=3|stat=7|"));
+        CHECK((at + 1)->starts_with("GRIND-DEC|i=" + std::to_string(k + 1) + "|unit=1|src=terrain|kind=3|stat=8|"));
     }
 }
 
@@ -534,5 +530,5 @@ TEST_CASE("CombatLog and the grind print DEC| and GRIND-DEC| lines field for fie
         CHECK(g.lines[first + 1].starts_with("GRIND-MELEE" + i));
         for (size_t j = first + 2; j < first + kLinesPerAttack; ++j) CHECK(g.lines[j].starts_with("GRIND-DEC" + i));
     }
-    CHECK(g.lines[3].starts_with("GRIND-DEC|i=1|unit=1|src=terrain|kind=3|stat=7|"));
+    CHECK(g.lines[3].starts_with("GRIND-DEC|i=1|unit=1|src=terrain|kind=3|stat=8|"));
 }
