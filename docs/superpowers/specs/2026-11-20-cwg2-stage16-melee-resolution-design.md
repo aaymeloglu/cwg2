@@ -1,10 +1,15 @@
 # CWG2 Stage 16 — Melee Resolution: Design
 
 **Date:** 2026-11-20
-**Status:** Draft for the coordinator and Andy. Andy's scope rulings (below,
-"Owner rulings") are binding. Two items need his ruling ("Rulings
-requested"); everything else is settled here as an engineering decision and
-listed in "Engineering decisions" so it can be overruled.
+**Status:** Draft for the coordinator and Andy. Andy's scope rulings ("Owner
+rulings", including his 2026-11-20 rulings on the first draft's two requests)
+are binding; everything else is settled here as an engineering decision and
+listed in "Engineering decisions" so it can be overruled. **Amendment 1
+(2026-11-20)** folds in the reconciled notes (`re/notes/combat.md` "Stage 16 T1
+pins — melee and ranged wrapper resolution", which govern over the four lane
+files), the Stage 8 W3 decrement re-check (new section and new task T2a), the
+wrong-code-comment assignments and the coordinator's review; the text below is
+the amended text throughout.
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 15 (PR #57), merged at `main @ 05f5f1e`; 1474/1474
 tests green.
@@ -13,30 +18,8 @@ tests green.
 
 ## Rulings requested
 
-1. **Ranged-ladder success notices.** The ranged ladder `00490430` evaluates
-   the same `00463840` test (with marking off) for each target occupant and
-   shows notice 20 ("The attack is coming from behind…") or notice 21 ("We have
-   caught 'em with their britches down boys…") on the success path of a
-   **ranged** order (call at `490817`; V-melee M1 labels the enclosing function
-   `00490330`, but `490817` lies inside `00490430`'s extent, so the label is a
-   typo that the T4 spec reviewer confirms). Your ruling 1 names "the three
-   notices (ids 20, 21, 48)" under melee scope. Should Stage 16 also show 20/21
-   on ranged orders? (`re/notes/combat.md` "Stage 15 T1 pins" Q1 gives
-   `00490430`'s extent as `490430..4911d8` and `00490330`'s only callers as
-   `416d3c`/`416ff3`, which supports the typo reading.)
-   **Recommendation: yes.** The predicate and the modal are
-   the same code the melee ladder needs, so it costs one call site and one
-   test, and leaving it out means the port shows the notice for a melee order
-   but not for an artillery order against the same unit. If you say no, it goes
-   under "Not in this stage".
-2. **(Conditional) Notices during an AI attack.** The box is
-   `00483e50(0x66, 3, 0, title, body)`. Audience argument 3 is not decoded
-   (V-ranged decoded argument 2 only). T4 tries to pin it from the bytes of
-   `00483e50`. If that fails, should the port show the notice to the human when
-   the AI attacks? **Recommendation: show it**, as the port already shows the
-   trapped-unit notice (also a `0x66` box) during the AI's half; the refusal
-   boxes the port suppresses for the AI go through a different path
-   (`00490330`).
+None outstanding. Andy ruled on both requests of the first draft on 2026-11-20
+(owner rulings 5 and 6).
 
 ## Goal, scope, non-goals
 
@@ -73,12 +56,23 @@ below is recorded and skipped.
    outcome code receives the number of men defender 0 lost, with every later
    effect that value has through the next attack's setup (`00495ea0` seeds the
    attacker's slot from it). For one defender the port stores 0 and records a
-   port bound: the original reads a stale cell (`0x519e4c`) that is non-zero
-   only after a counter-battery duel the port does not have.
+   port bound: the original reads the second-attacker slot `0x519e4c`, which
+   setup fills only while `[0x4f9ee4]` (the defending side's Yes to the last
+   counterfire question, modal `0x6b`) is still 1 and the attacker's hex holds
+   two units, and which otherwise keeps whatever an earlier attack left
+   (session history; reconciled notes Q9).
 4. **Out of scope, listed under "Not in this stage" and drafted as issues at
    close-out:** the ranged wrapper's lack of ordinary return fire (the port's
    `kRangedMutual` return round stays); #53; the ranged halves of #50 and #52;
    #51; #45; #42.
+5. **Ranged-ladder notices: yes.** T4 also shows notices 20/21 on the success
+   path of a ranged order (`00490430`, call at `490817`: result 1 → 20, result 2
+   → always 21). Notice only: the ranged wrappers' ×1.5 forward-fire multiplier
+   for result 1 or 2 (`48e1ed`, `48ea9c`) stays out of scope.
+6. **Notices during an AI attack.** T4 pins the audience argument of
+   `00483e50(0x66, 3, 0, …)` from its bytes. If it cannot, the port shows the
+   notice to the human during an AI attack, as it already shows the
+   trapped-unit `0x66` notice (engineering decision 17).
 
 ### What changes for the player
 
@@ -106,8 +100,14 @@ Pins come from four independent T1 write-ups under
 (Q-A1–Q-A6), `B/INDEX.md` (Q-B1–Q-B5) and `V-ranged/INDEX.md` (V1–V4). The two V
 files are unanchored re-derivations; where a V file disagrees with a lane, the V
 file's stated resolution wins unless it says it did not walk the point. The
-reconciled notes section is `re/notes/combat.md` "Stage 16 T1 pins" (written
-concurrently on another branch); plans cite that section by name.
+reconciled notes section is `re/notes/combat.md` "Stage 16 T1 pins — melee and
+ranged wrapper resolution (2026-11-20)" (on `stage16` after this spec's first
+commit, lines ~7617–8499; questions Q1–Q18). **It governs over the four lane
+files where they differ**; plans cite it by section and question number. The
+adjudications this spec follows: the `00465420` argument inside `00464760` is
+the defender's hex; `4960cb` tests class 3 (Specialist); notice ids per ladder
+(B1); `[0x4f9ee4]` is the counterfire answer; cell −1 and cell −101 are zero on
+shipped data.
 
 Labels used below:
 
@@ -278,8 +278,11 @@ dispatch is ordinary (0) while the Stack sort puts the infantry in slot 0. The
 port's `checkRearAttack` already reads `unitsAt(hex)[0]` before
 `fixupDefenderSet`; T3 must keep that order and T4 tests the case.
 
-**Notices (PINNED 2: V-melee M1 and `combat.md` "Stage 15 T1 pins" Q1 tail;
-lane A agrees on the mechanism).** In the tail of the melee ladder `00491260`,
+**Notices (reconciled notes Q2, ADJ; Stage 15 T1 pins Q1 tail).** Ids per
+ladder: result 1 → body 20 in both ladders (title 382 "NOTICE"); result 2 →
+title 385 "SURPRISE ATTACK !!!" with body 21 always in the ranged ladder
+(`00490430`, call `490817`), and in the melee ladder body 48 when that
+occupant's weapon Range > 1, else 21 (the table is also in `re/notes/orders.md`). In the tail of the melee ladder `00491260`,
 **only when the final code is 0** (so never after a flank-probe WARNING, code
 −1), after the Specialist target picker (`0x68`) and before the
 no-ammunition notice (strings 49/26), the ladder loops over the target
@@ -308,9 +311,15 @@ second occupant even though the wrapper choice uses the first.
   showed the flank WARNING — and queues it with the existing `NoticeBox`
   immediately before `finalizeAttack`. The AI driver's attack path calls the
   same predicate.
-- AI attacks: follow the `00483e50` audience-3 pin (T-pin); fallback per
-  "Rulings requested" 2.
-- Ranged ladder notice: per "Rulings requested" 1.
+- AI attacks: T4 pins `00483e50`'s audience argument 3 from bytes; if it
+  cannot, the notice is shown to the human during an AI attack (owner ruling
+  6; engineering decision 17).
+- Ranged ladder notice (owner ruling 5): the same predicate, called by the
+  ranged eligibility path's success branch with result 2 mapped to id 21
+  always; on the ranged path the writer of `DAT_004f9ed4` was not checked by T1
+  (reconciled notes Q2), so T4 pins which hex the ranged call passes (the
+  attacker's own hex is the expected answer, since a ranged unit does not move
+  to attack).
 
 ## B2. Exchange-1 setup
 
@@ -321,9 +330,12 @@ the broke flags, and records the target hex (`0x519e70`) and attacker hex
 (`0x519e74`). Defender slot order: the Stack-2 occupant goes to slot 1 when the
 hex holds two (the port's `fixupDefenderSet` already does this); a class-3
 (Specialist) attacker collapses the target to one defender (also ported). The
-second-attacker slot (`0x519e3c`, only after a counter-battery order) is not
-modelled: the port treats its outcome cell `0x519e4c` as 0 everywhere it is read
-(port bound, per ruling 3).
+second-attacker slot A1 (`0x519e3c`) exists only when `[0x4f9ee4]` — the
+defending side's Yes to the last ranged attack's counterfire question (modal
+`0x6b`) — is still 1 and the attacker's hex holds two units, which can include
+the current melee itself (reconciled notes Q1, Q9). The port has no
+counter-battery state, so it does not model A1: its outcome cell `0x519e4c` is
+read as 0 everywhere (port bound, per ruling 3).
 
 **Port design.** `MeleeContext` holds these slots. The attacker slot outcome is
 seeded from `attacker.outcomeCode`, the defender slots from each defender's
@@ -469,8 +481,10 @@ attacker.
 when the attacker slot outcome is 0; on kRout it sets the slot to 2 and
 `stat7 = 1` (melee half of #52). `004671a0(D, 0, 6)` rolls the H-Defend
 magnitude through `00466cf0` (decompiled body: kind ≠ 5 → round(N) then
-`00466cf0(unit, N, 0)`, stat8 decremented, floor 1). **T-pin:** `00466cf0`
-from bytes (draw count and probability). If pinned, it is ported here through
+`00466cf0(unit, N, 0)`, stat8 decremented, floor 1; reconciled notes Q12 record
+which stat kind 6 rolls as not established). **T-pin:** `004671a0` kind 6 and
+`00466cf0` from bytes (which stat, which TERRFX column, draw count and
+probability). If pinned, it is ported here through
 the existing stat-damage helpers; if not, it is a port bound with a new issue
 and the step draws nothing.
 
@@ -498,8 +512,10 @@ on shipped data.
 The lifted attacker is also the **shooter** of `00463f20`'s direct term
 (`004654d0(att, def, 0, 0, 0, 1)`, mode 1): its cover term reads the shooter's
 terrain at cell −1, and for a class-5 shooter in formation 0 the cavalry block
-reads the cell at (`+0x90`, `+0x94`) = (−1, −1), cell −101 (lane B Q-B1 d 3;
-V-ranged V4 did not trace it).
+reads the cell at (`+0x90`, `+0x94`) = (−1, −1), cell −101 (`0x6320f8..0x63219f`,
+`465700..465724`). Reconciled notes Q15 pin cell −101 as zero on shipped data by
+the same reference scan as cell −1 (its u2 and terrain-mod index are zero, so
+`.TMD` row 0 is overlaid there too).
 
 **Port design.**
 - `liftAttacker(ctx)`: `state.moveUnit(attacker, kLiftedHexId)` (evicts it; the
@@ -511,10 +527,10 @@ V-ranged V4 did not trace it).
   null, so elevation is 0. This one rule covers the morale term, the elevation
   term and the shooter cover term with no new parameter on `calcAttackNumber`
   (ledger S11-1).
-- Cell −101 (cavalry block): **T-pin**, a static sweep of writers into that
-  address range as V-ranged did for cell −1. If it is unwritten `.bss`, the same
-  zero-cell rule applies. If not settleable, the same rule applies as a recorded
-  port bound.
+- Cell −101 (cavalry block) is the same zero cell: the cavalry block of a
+  lifted shooter reads `terrainEffectSum(…, kLiftedHexId, …)` like every other
+  read of the lifted unit's terrain (Q15; bound: register-indexed grid writes
+  were not exhaustively excluded by T1's scan).
 - `resolveDefenders(ctx)`: per slot, `retreatCheck` only when the slot is 0
   (with the lifted attacker), then `resolveDefenderSlotOutcome` for a non-zero
   slot. A routed defender's `00497760` is the Stage 15 stand-in (port bound).
@@ -530,8 +546,10 @@ local becomes 2. If it is 2: formation ← 0 and `+0xac` ← 2 in `0048aba0`
 cell `[0x519e48 + 4·edi]` with edi = the defender count (`48cd74`/`48cd95`):
 - two defenders: `0x519e50`, the men defender 0 lost to this exchange's
   attacker volley (a positive count in practice);
-- one defender: `0x519e4c`, normally 0, otherwise stale from an earlier
-  counter-battery order.
+- one defender: `0x519e4c`, A1's slot outcome: the stack mate's `+0xac` when
+  setup seeded A1 for this melee (the counterfire flag still 1 and two units in
+  the attacker's hex), otherwise whatever an earlier attack left (0 from
+  program start); session history (reconciled notes Q9).
 The slot outcome itself stays 2, so the relocation and its rout tail still run.
 In every case the value survives unless the relocation's step 3 overwrites it
 with 2. Effects of the surviving value: 0 — not routed for movement; 2 — routed;
@@ -608,7 +626,26 @@ overlay refresh with no port counterpart (Stage 14 close-out).
 **Port design.** `decideAfterExchange(ctx, allowExchange2)` implements the
 table; the second gate (B11) calls it with `allowExchange2 = false`.
 `result.captured` and `result.attackerFinalHexId` record the result. The old
-`secondExchangeFires` and its two decrement re-rolls are deleted.
+`secondExchangeFires` and its two decrement re-rolls are deleted (only after
+T2a's oracle replay exists; see "The Stage 8 W3 decrement package").
+
+**T-pins for the T7 spec reviewer (from bytes, before code):**
+- **Objective ownership at the advance.** Confirm that neither `00497550` nor
+  anything the wrapper calls at the advance site (`48b5f8..48b687` /
+  `48cf90..48d01f`) writes hex ownership or VP: the capture also issues history
+  calls 0xc and, when the target cell's two dwords `+0x40`/`+0x44` (meaning not
+  pinned) are non-zero, 0x13, and the tail calls `0040c920(target)`. If any of
+  these turns out to touch ownership or VP (directly or through a callee), the
+  advance must do the same through the port's existing ownership writer
+  (`movement_flow.cpp`, the `state_ExecuteMoveOrder` counterpart) instead of a
+  bare `moveUnit`. Until confirmed, engineering decision 10 is provisional.
+- **A defender at 0 men and the capture test.** Confirm what the gate's cell
+  count (`[cell+0x60]` at `48b5ea`/`48cf82`) sees for a defender whose men reached
+  0 in this exchange: whether `00462a60` or anything before the gate removes a
+  0-men unit from the cell (the notes say `00462a60` only subtracts men), and
+  what `00463f20`/`00498be0` do with it. If the original keeps it in the cell,
+  the port's capture test must count it (engineering decision 12 and port bound
+  4 change accordingly).
 
 ## B11. Exchange 2
 
@@ -678,6 +715,108 @@ attacker-outcome changes) and re-added inside exchange 2 in T8, behind
   `buildRearAttack` (the `0048c510` table). New: the B1 notice on the order's
   success path. No new modal type.
 
+## The Stage 8 W3 decrement package and the oracle re-check
+
+**The package (byte-pinned in Stage 8 W3, `re/notes/combat.md` "Stage 8 W3 — the
+per-attack org/health decrement package"; port `combat.cpp:88-147`).** Two
+components, each rolled through `00466b80` (`rollStatDamage`): N independent
+trials at p (65 at Beginner, 50 at Intermediate, the formula at Advanced), the
+stat dropping by the success count, floor 1.
+- **Terrain pair** (`00466870` org, `00466730` health; `applyTerrainStatDamage`):
+  N = |round(TERRFX column × 0.5)| plus the day-phase boost (0/4/2) when N > 0,
+  columns O/H-Defend (kind 3, defender) or O/H-Attack (kind 4, attacker) at the
+  unit's own hex.
+- **Hot-lead pair** (`004674e0` health, `00467640` org; `applyHotLeadStatDamage`):
+  pct = 100s / (4 − (50 − 100s) × 0.06) for the shot's casualty fraction s;
+  N_health = round(3 × pct), N_org = round(1.5 × pct), plus the boost.
+
+**What one faithful melee exchange applies (reconciled notes Q3, Q4).**
+Defender i: one terrain pair (kind 3) and one hot-lead pair from the attacker's
+shot at it; supply −1. Attacker: one hot-lead pair per defender's shot at it,
+one terrain pair (kind 4); supply −1. On a `00463df0` rout, `004671a0(D, 0, 6)`
+(B6). On a found retreat, the resolver's `004671a0`/`00467340(·, 0, 5)` rolls and
+supply −2 (Stage 15). Nothing else touches stat7/stat8 in the wrapper.
+
+**The present fit.** No parameter was tuned: every constant above is from
+bytes. What Stage 8 W3 "fitted" was the **exchange count**: it read the melee
+gate as giving the owner's captured attacks a2–a5 two exchanges and checked the
+observed stat deltas against two-exchange ceilings ("Validation against the
+owner's 5-attack oracle"). The port then built that count in:
+`resolveAttack` applies exchange 1 (defender terrain and hot-lead in the forward
+loop, attacker hot-lead in the return round, attacker terrain once) and, through
+`secondExchangeFires` (`combat.cpp:1826-1831`, `:2005-2015`), a second terrain
+pair (fresh rolls) and a second hot-lead pair (reusing exchange 1's severities)
+on the primary defender and on the attacker, for every ordinary melee and for a
+Charge whose defender broke. Men, casualties and supply are applied once (the
+defender's supply never). So an ordinary melee in the port costs both sides
+about twice the original's expected stat loss. Reconciled notes Q7 ("Oracle
+check") show one exchange in each of a2–a5 (supply −1 per side; the a5 advance
+from 6859 into 6959) and mark the W3 split superseded.
+
+**Does one faithful exchange reproduce the captures? (drafting computation, to
+be redone exactly in T2a.)** Inputs: Hall's Bde 2021 stood on hex 6959 (TERRFX
+(21, 1, 1): O-Defend 4, H-Defend 8 → terrain N = 2 org, 4 health); the observed
+deltas from the Stage 8 W3 tables; men from V-ranged's `w3-roster-extract.txt`;
+stats reconstructed as `.UDT` baseline minus earlier observed deltas;
+s ≈ men lost / effective strength; day boost 0; p 65.
+
+| Attack | Defender: lost / s | One-exchange ceiling org / health | Observed | Attacker: lost / s | Ceiling | Observed |
+|---|---|---|---|---|---|---|
+| a2 (1010) | 81 / 0.127 | 13 / 26 | 10 / 17 | 67 / 0.047 | 7 / 12 | 6 / 9 (includes unported march fatigue: 1010 moved 6961 → 6960) |
+| a3 (1009) | 75 / 0.168 | 15 / 29 | 6 / 15 | 48 / 0.034 | 5 / 10 | 5 / 7 |
+| a4 (1010) | 53 / 0.166 | 14 / 29 | 12 / 21 | 24 / 0.020 | 4 / 6 | 4 / 6 |
+| a5 (1013) | 31 / 0.167 | 14 / 29, 16 / 33 with the found branch | 14 / 18 | 2 / 0.002 | 1 / 2 | 1 / 2 |
+
+Every observed delta lies within one exchange's ceiling. The defender totals
+over a2–a5 (org 42, health 71) sit near one exchange's expectation at p = 0.65
+(about 38 and 76, found branch included) and near half of two exchanges' (about
+74 and 150). So **deleting the port's exchange-2 decrements brings melee stat
+attrition down to the oracle, not below it**; men and supply are unaffected by
+the deletion itself (the faithful sequence adds the defender's −1). Two
+cautions T2a must resolve: the a4 attacker sits exactly at its ceiling (4/6, a
+chance of about 1 in 75 at p = 0.65), and the a3–a5 attackers at or near theirs,
+which points at an input being low here (the reconstructed stats, the strength
+used for s, or a non-zero day-phase boost); and the stats here are
+reconstructed, while the dumps hold the exact values.
+
+**Effect on existing tests.** `engine/tests/attrition_test.cpp:581` ("melee's
+second exchange fires UNCONDITIONALLY", asserting at least 2× a single
+exchange's terrain loss) encodes the mis-fit; T7 rewrites it to assert one
+exchange for an ordinary melee and two for a held Charge on an occupied hex.
+`engine/tests/attack_grind_test.cpp:338` ("[corpus] Stage 8 W3 ACCEPTANCE:
+HARDEE1's Hall's Bde (2021) breaks in a HANDFUL of attacks", at most 10) is a
+trajectory check against the same oracle; it must keep passing at every task.
+If it fails, that is reported with the trajectory, not tuned.
+
+**Task T2a (before any behaviour change; required by T7's deletion).**
+1. Re-derive the package's per-exchange call sites from bytes in both wrappers
+   (which unit, which kind, which fraction, in what order: the B3 tables'
+   decrement rows) and confirm the Stage 8 constants at `004674e0`, `00467640`,
+   `00466870`, `00466730`, `00466b80`; confirm the HARDEE1 day phase and the
+   difficulty of the capture session (the dumps' `meta.json`), and whether any
+   turn boundary or other order lies between consecutive dumps.
+2. Extract a checked-in literal fixture from the gitignored dumps
+   (`re/extracted/dyntrace-oracle-w3/*.roster.bin`, `*.combo.bin`): for every unit
+   that takes part in a2–a5 (and its hex mates), the fields the sequence reads
+   (men, stat7–stat11, supply, formation, dug-in, hex, outcome code, leader,
+   attacked-from bytes) at each dump, plus each dump's combo slots. The test runs
+   on the HARDEE1 corpus map (`[corpus]`).
+3. **Feasibility test (passes at T2a):** from the observed men losses, the
+   port's helpers give each side's per-exchange N; assert every observed stat
+   delta is ≤ one exchange's N (attacker of a2 excluded: march fatigue
+   `0045df00`/`0045e100` is unported), and record the two-exchange alternative's
+   expected totals in a comment.
+4. **Replay test (written at T2a, tagged pending; T5–T7 enable it, and T7's
+   commit that deletes `secondExchangeFires` must leave it green):** for each of
+   a2–a5, build the state from the previous dump, place the attacker on its
+   attack hex, and run `resolveAttack` with a scripted roll source whose
+   firepower, stat and leader draws are solved so the men losses and the stat
+   deltas equal the dumps, in the B3/RNG draw order. Assert for both sides:
+   men, supply, stat7/stat8 (attacker of a2 excluded), outcome code, hex,
+   including a5's defender 6959 → 6958 and attacker 6859 → 6959. **If no roll
+   script reproduces a dump under the faithful sequence, the task stops and
+   reports; nothing is tuned.**
+
 ## Port bounds recorded this stage
 
 Each becomes a ledger row at close-out (no new issue unless noted):
@@ -696,7 +835,7 @@ Each becomes a ledger row at close-out (no new issue unless noted):
    severity cap on a one-man unit); not chased.
 5. The history calls (`00467c80`, codes 4–0x13), clips, `004b7ec0` markers,
    `0040c920`, `00403650` and `00494750` (S15-B4) are not ported.
-6. If T-pins in B6, B7 (cell −101) or B9 (stack order) fail, their fallbacks.
+6. If T-pins in B6 (kind 6) or B9 (stack order) fail, their fallbacks.
 
 ## Save-format impact
 
@@ -815,7 +954,7 @@ class and `WEAPON` Range):
 | `--scenario 2VICKS1 --grind-unit 2012 --grind-attacker 1016 --grind-attacks 8 --grind-seed 1` | hex 3201 holds battery 2009 (class 7, formation 0, listed first in the `.UDT`) and infantry 2012 (class 1, formation 0): **surprise with two defenders** whichever unit the cell lists first (×1.5/×0.5 split; the two-defender `48cd74` path if the attacker routs) |
 | `--scenario 2FRED1 --grind-unit 2036 --grind-attacker 1010 --grind-attacks 8 --grind-seed 1` | hex 1411: first occupant A MD Arty (class 7, formation 1), slot 0 after the sort 7th MA Reg (class 1, formation 0): **ordinary** dispatch with two defenders — the dispatch unit differs from slot 0 (B1) |
 | `--scenario 3VICKS3H --grind-unit 1001 --grind-attacker 2001 --grind-attacks 8 --grind-seed 1` | Moore's Bde in a two-unit hex, formation 1: ordinary wrapper with **two defenders** (the `48b188` quirk) |
-| `--scenario ANTI5 --grind-unit 2010 --grind-attacker 1000 --grind-attacks 8 --grind-seed 1` | Hampton's CavBde (class 5, formation 0) attacking adjacent infantry: the lifted cavalry shooter (cell −101 question) |
+| `--scenario ANTI5 --grind-unit 2010 --grind-attacker 1000 --grind-attacks 8 --grind-seed 1` | Hampton's CavBde (class 5, formation 0) attacking adjacent infantry: the lifted cavalry shooter (cell −101, zero) |
 | the HARDEE1 and ANTI5 runs again with `--grind-charge` | exchange 2, including ×1.25 for class 5 formation 0 and CR 0x18 |
 | AI runs `--end-turn 1 --ai-ticks 400`: 2VICKS2 `--side 1 --ai-side 0`, HARDEE2 `--side 1 --ai-side 0`, VICKS1 `--side 0 --ai-side 1`, SHILOH1 `--side 1 --ai-side 0`, MCDL1 `--side 0 --ai-side 1`, GETTY1 `--side 1 --ai-side 0` | 9 more melee lines and 4 more Charges in real play (measured at `05f5f1e` while drafting) |
 
@@ -838,7 +977,7 @@ test).**
 
 | Task | Mutants |
 |---|---|
-| T4 | surprise class set without 7; formation test `!= 1` instead of `== 0`; surprise checked before rear; mark before test; notice id 21 where 48 belongs |
+| T4 | surprise class set without 7; formation test `!= 1` instead of `== 0`; surprise checked before rear; mark before test; notice id 21 where 48 belongs; ranged ladder showing 48 |
 | T5 | volley order swapped in one wrapper; ratchet at the other wrapper's time; split 1.0/1.0; fcomp quirk removed / applied to `0048c510`; only defender 0 fires; H kept for exchange-1 defender shots; victim-outcome multiplier dropped; defender supply −1 removed; attacker −1 after morale; pre-fire threshold 1.15 for 1.2; Charge +0.05 dropped |
 | T6 | rout pass run when the attacker outcome is 1; stat7 store on a `00463f20` rout; `00463f20` run for a pre-fire 1; lift skipped (real hex read); zero cell read as unresolved |
 | T7 | capture when the attacker outcome is 1; relocation skipped on an occupied ordinary melee; quirk stores 2; quirk 5 not deleted; step 1 admitting the lifted attacker by its own-occupant rule; supply −2 on outcome 2 |
@@ -863,13 +1002,14 @@ spec review, then a quality review.
 | Task | Content | Neutral? | Expected grind effect |
 |---|---|---|---|
 | T0 | Baseline at `05f5f1e` | — | done (`re/export/stage16-evidence/baseline/INDEX.md`) |
-| T1 | Pins | — | done (four write-ups; notes section in progress) |
+| T1 | Pins | — | done (four write-ups; reconciled notes Q1–Q18 on `stage16`) |
 | T2 | Log and grind fields, `--grind-charge`, new runs and baseline | yes | existing lines byte-identical; new `MELEE`/`GRIND-MELEE` lines; new baseline |
+| T2a | Stage 8 W3 decrement re-derivation, oracle fixture, feasibility test, pending replay test | yes (tests only) | none |
 | T3 | Extraction into `melee_resolution.{h,cpp}`; `FirePowerContext` split; `resolveMoraleOutcome` split; relocation signature; `retreat.h` split | yes | byte-identical |
 | T4 | `00463840` surprise case and the notices | no | lines whose first occupant qualifies for surprise switch to `rearAttack` (the KENNES1 and 2VICKS1 grinds; 2FRED1 does not switch); no draw site is added or removed, but data-dependent draws (leader hits and their damage and replacement draws, stat-roll counts, found-branch rolls) can move once firepower changes |
 | T5 | Exchange-1 fire sequence, `00464330`, attacker slot outcome, scalings, supply order | no (head commit neutral) | every melee line; later lines of the same run shift through the RNG stream |
 | T6 | Post-volley rout pass with stat7, lift and cell −1, defender resolution | no | melee lines where a pre-fire outcome is non-zero, where the attacker outcome blocks `00463df0`, or where cell −1 moves a retreat check |
-| T7 | Attacker outcome consequences, the quirk, relocation, capture, the decision gate | no | melee lines whose attacker outcome is non-zero (withdraw/rout, notice 29, supply −2), captures (2VICKS5 line 26 is the candidate), removal of the two old decrement re-rolls (fewer draws, later lines shift), CR 0x18 removal |
+| T7 | Attacker outcome consequences, the quirk, relocation, capture, the decision gate | no | melee lines whose attacker outcome is non-zero (withdraw/rout, notice 29, supply −2), captures (2VICKS5 line 26 is the candidate), removal of the two old decrement re-rolls (melee stat7/stat8 loss roughly halves on both sides, toward the oracle; fewer draws, later lines shift), CR 0x18 removal |
 | T8 | Exchange 2 and CR 0x18 | no | Charge lines only (2VICKS5 lines 16 and 30, the new AI Charges, the `--grind-charge` runs) |
 | T9 | Close-out | — | final runs at the tip |
 
@@ -880,6 +1020,12 @@ today's values, the `MELEE` log line, the `GRIND-MELEE` line, `meleeReasonOrigin
 records each run's melee line count, reasons and Charges. Tests: the new log
 line's format, `--grind-charge` reaching `resolveAttack` with the flag, and a
 check that the existing `ATK`/`GRIND` lines are unchanged.
+
+**T2a — decrement re-check against the oracle (tests and notes only).** As
+in "The Stage 8 W3 decrement package", items 1–4. Output: the per-exchange
+call-site table in the T2a notes, the literal fixture, the passing feasibility
+test and the pending replay test. Stop-and-report if the feasibility test
+fails with the exact dumped stats.
 
 **T3 — extraction (neutral).** Create `melee_resolution.{h,cpp}` and move the
 melee path of `resolveAttack` there as one function with today's behaviour;
@@ -921,7 +1067,7 @@ supply-1 attacker and defender cases.
 attacker outcome 0 with stat7 ← 1 and the kind-6 roll (T-pin R5); `liftAttacker`
 and the zero-cell rule in `terrainEffectSum`; `retreatCheck` only for slot 0,
 `resolveDefenderSlotOutcome` for every non-zero slot, defender by defender; the
-interim re-place on the setup hex. T-pin: cell −101. Tests: a pre-fire 1 that
+interim re-place on the setup hex. Tests: a pre-fire 1 that
 retreats although `retreatCheck` would stand; no `routCheck` when the attacker
 outcome is 1; stat7 only on a `routCheck` rout; the cell −1 elevation and `.TMD`
 row-0 morale term against a hand-computed attack number; the cavalry shooter.
@@ -934,7 +1080,11 @@ interim for the Charge row (re-place and stop until T8), deletion of
 `secondExchangeFires` and its decrement re-rolls, deletion of the old CR 0x18
 site, the aggregate's attacker input, the result fields and the shell
 presentation. T-pins: stack order on re-place, `0046c670` tallies, `00462190`'s
-weights for odd values. Tests: each decision row in both wrappers; corpus
+weights for odd values. Acceptance includes T2a's replay test green
+(enabled here at the latest) in the same commit that deletes
+`secondExchangeFires`, `attrition_test.cpp:581` rewritten to one exchange, and
+the HARDEE1 `[corpus]` acceptance test still passing. T-pins: B10's two (advance
+ownership, 0-men defender). Tests: each decision row in both wrappers; corpus
 fixtures for CROSS1 1015, FRED4 2035 and the MCDL2 stack as lifted attackers;
 the quirk's 0, 2, 5 and "other" values including a save round-trip and the next
 attack's seed; the AI driver after a capture.
@@ -949,6 +1099,32 @@ exchange-2 attacker rout in `0048aba0`; capture at the second gate.
 rows and re-measure, issue drafts ("Not in this stage" and any failed T-pin),
 updates to #44 #46 #47 #50 #52, whole-stage spec audit, whole-stage quality
 audit, final runs, PR.
+
+## Wrong code comments, by task
+
+`re/export/stage16-evidence/t1/notes/wrong-code-comments.md` lists 15 comments
+(lines at `05f5f1e`) that the T1 pins contradict. Each is corrected, or deleted
+with its code, by the task that touches that code; ranged-only statements that
+stay are relabelled as port bounds with the "Not in this stage" item they belong
+to.
+
+| Comment | Task |
+|---|---|
+| `combat.cpp:1805-1828` (`secondExchangeFires`: `0x519e48` read as the defender's outcome; exchange 2 for every un-toggled attack) | T7 (deleted with the code) |
+| `combat.h:1378-1384` (`AttackOptions::charge`: "defender still standing" skip) | T7 |
+| `combat.cpp:1993-2004` (exchange 2 re-applies the decrements for every melee) | T7 (deleted with the code) |
+| `combat.cpp:2017-2022` (attacker check described as the original's; melee attacker sites "no port pass") | T7 (melee half); the ranged half relabelled as a #53 bound |
+| `combat.cpp:2073-2079` (`+0xac` ← 2 cited for `0048aba0` only) | T7 (add the `48cd95` store) |
+| `combat.h:1264-1270` (`attackerOutcomeKind` only from `0048e740`) | T7 |
+| `combat.cpp:2136-2147` (CR 0x18 "the SAME escalate-only predictor … reused") | T7 deletes the site; T8 writes the correct comment at `48c006`'s port |
+| `combat.h:929-940` (`00464760`'s result never persisted; only 2 written) | T5 (AO's role) and T7 (the `48cd95` store) |
+| `combat.cpp:1840-1848` (melee mutual fire via the reach gate, `defenders[0]` only) | T5 |
+| `combat.cpp:2030-2035` (flat −1 "before the defender loop") | T5 (melee order); the ranged sentence rewritten as S15-B14 with Q11's wording |
+| `presentation.cpp:65`, `presentation.h:28-34` (`0048c510` = rear only) | T4 |
+| `combat.cpp:1833-1837` (return round in every wrapper but `0048dee0`) | T3 (the comment stays with the ranged path; relabelled: `0048e740` has no ordinary return round, a bound under "Not in this stage") |
+| `combat.cpp:1897-1911` (`0048e740` "line 76" ordinary return shot) | T3 (same block; `48e9a3` is a dead store that draws one `rand()` per defender) |
+| `combat.cpp:1940-1945` (hot-lead "absent from 0048e740's ordinary return round") | T3 (wording); the melee hot-lead positions move in T5 |
+| `combat.cpp:1963-1969` (attacker's stat9 never read) | T3 (ranged statement corrected as a #53 bound); the melee refresh positions are T5's |
 
 ## Ledger obligations
 
@@ -987,9 +1163,12 @@ already exists.
 - #42: the `00467c80` history writer.
 - New: the ranged and short wrappers' own `00464330` pre-fire outcomes (fire
   scaling and the `00462700` victim-outcome multiplier there).
-- New: whether `0048e740` treats `00463840`'s result 2 as a rear attack (it
-  stores the result in `0x4f9eec` and multiplies by 1.5 when it is non-zero, by
-  the port's reading); the port's ranged path keeps using rear only.
+- New: the ranged wrappers call `00463840` per defender inside their
+  forward-fire loops (`0048dee0` `48e1ed`, `0048e740` `48ea9c`) and multiply that
+  defender's forward fire ×1.5 for result 1 **or 2** (`48e1fa`/`48eaa9`;
+  reconciled notes Q2); with mark = 1, `0048dee0` (Range 1) also sets the
+  attacked-from bytes. The port calls `checkRearAttack` once per attack and has
+  no surprise case there (owner ruling 5 keeps this out).
 - New: `00463f20`'s `+0xac ≠ 2` supply conjunct (lane B `464107`) is still read as
   "true" by `calcAttackNumberThresholds` (`combat.cpp:1297`).
 - New (seen in passing): `terrainEffectSum` returns unresolved for a hex whose
@@ -1008,9 +1187,9 @@ already exists.
    defender behaviour. Tried: V-melee walked it with a stack trace
    (`stack-464330.txt`); lane A did not. Mitigation: T5's reviewer re-derives it;
    its log values land in T5's head commit before any behaviour depends on them.
-3. **Cell −101 for a lifted cavalry shooter.** Tried: lane B located the read
-   (`465700..465724`); V-ranged pinned only cell −1. Plan: B7 T-pin with a zero
-   fallback.
+3. **Cell −1 and −101 rest on a reference scan** that did not exhaustively
+   exclude register-indexed grid writes (reconciled notes Q15). Accepted as
+   zero on shipped data per owner ruling 1.
 4. **`004671a0` kind 6 (`00466cf0`)** is decompiled only. Plan: B6 T-pin with a
    no-draw fallback and an issue.
 5. **Scope growth.** The ×1.25/×1.5 severity multiplier, the formula switch and
@@ -1020,11 +1199,17 @@ already exists.
 6. **Interim states.** T5 and T6 leave temporary behaviour (morale after both
    volleys; re-place on the setup hex) that T6 and T7 replace. Each interim is
    named in the code and the task notes so a reviewer does not take it as final.
-7. **RNG drift makes grind diffs large.** From T5 on, every line after the first
+7. **The Stage 8 W3 re-check could fail.** If the exact dumped stats put an
+   observed delta above one exchange's ceiling, or no roll script reproduces a
+   capture, the gate reading and the oracle disagree somewhere else (an
+   unported stat writer, a day-phase boost, a different p). Tried: the drafting
+   computation (all deltas fit; the a4 attacker exactly at its ceiling). Plan:
+   T2a stops and reports; nothing is tuned.
+8. **RNG drift makes grind diffs large.** From T5 on, every line after the first
    melee of a run can change. Mitigation: the log's per-attack fields let a
    reviewer separate "rule changed" from "stream moved"; the scripted-RNG unit
    tests pin the draw order directly.
-8. **One wrong label in the evidence** (V-melee's `00490330` for a site inside
+9. **One wrong label in the evidence** (V-melee's `00490330` for a site inside
    `00490430`) suggests other labels may need checking. T4's reviewer confirms.
 
 ## Engineering decisions (recorded; the coordinator may overrule)
@@ -1053,13 +1238,16 @@ already exists.
    shows pre-fire outcomes before they change anything.
 9. A quirk value of 5 deletes the attacker with no casualty tally (as the bytes
    read), pending the `0046c670` T-pin.
-10. A capture moves the attacker with `moveUnit` only: no VP or ownership change
-    (faithful to `00497550`); players may find an unflipped objective
-    surprising.
+10. **Provisional, T7 T-pin (B10).** A capture moves the attacker with
+    `moveUnit` only: no VP or ownership change, as `00497550` reads; the T7
+    reviewer confirms from bytes that the advance site's other calls (history
+    0xc/0x13, `0040c920`) do not change ownership either.
 11. The one-defender `48cd74` value and every other read of `0x519e4c` are 0
     (ruling 3's bound applied consistently).
-12. The port keeps evicting a unit at 0 men (bound 4) rather than modelling a
-    0-men unit standing in its cell.
+12. **Provisional, T7 T-pin (B10).** The port keeps evicting a unit at 0 men
+    (bound 4) rather than modelling a 0-men unit standing in its cell; the T7
+    reviewer confirms from bytes what the gate's cell count sees for such a
+    defender.
 13. `00463f20`'s `+0xac ≠ 2` conjunct is not changed in `retreatCheck` this stage
     (ranged-visible; listed under "Not in this stage"), while `00464330` honours
     its own copy.
@@ -1069,6 +1257,12 @@ already exists.
     AI runs; lifted-attacker step-1 failures are unit tests, not grinds.
 16. The surprise/rear notice is a rules predicate plus the existing `NoticeBox`,
     shown before resolution; no new modal kind.
+17. If T4 cannot pin `00483e50`'s audience argument 3, the notice is shown to
+    the human during an AI attack (owner ruling 6).
+18. The oracle replay (T2a) uses a scripted roll source solved from the dumps
+    rather than the port's generator, because the port does not reproduce the
+    original's CRT stream (`re/notes/rng.md`); it asserts what the faithful
+    sequence makes deterministic once the rolls are fixed.
 
 ## Process (standing rules retained)
 
