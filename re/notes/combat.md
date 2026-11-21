@@ -8707,8 +8707,37 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
   (`t2c/pins/P-b-override-check.txt`; 2011/2013/2025 are not in HARDEE1.UDT). The port reads the own
   leader only (`leaderInfluenceValue`); porting the override needs a BattleUnit mirror of roster
   `+0xc4` (a state/save touch) — coordinator decision, recorded in the T2c evidence.
+  - **What the override replaces (PINNED):** the WHOLE 40-dword leader record — `44af3f mov ecx,0x28;
+    44af54 rep movsd` into the scratch block `0x5028e0`, the same straight copy as the own-leader copy
+    at `44af03..44af17`. So every slot comes from the commander: u6 `+0x68`, u7 `+0x6c`, u8 `+0x70`
+    and the health `+0x78` that `0044b8b0` then reads (`44af63`, called on whichever record was
+    copied; `44b8b5..44b8eb` rescale `+0x70`, `+0x6c`, `+0x68` by `+0x78`). Every
+    `leaderInfluenceValue` consumer (refreshUnitMorale u6; statDamageSuccessProbability's
+    difficulty-2 p and the rest/dig-in cap u7; calcAttackNumber and routCheck u8) is affected.
+  - **Runtime writers of roster `+0xc0/+0xc4` (PINNED, `t2c/pins/c0c4-writers-all.txt`,
+    `c0c4-contexts.txt`; a full .text scan for stores with displacement 0xc0/0xc4):** load —
+    `00406c9c`/`00406cad` (the .UDT loader) and `00408c15` (`loader_ResolveRosterRefs`); **runtime —
+    `0044d610` `input_ApplyLeaderAssignCommand`** (the `'C'` order, run from the command queue at
+    `44be46`): `44d63b`/`44d651` set the source unit's `+0xc0`/`+0xc4` to 99999, `44d67e`/`44d68b`
+    set the target unit's to the org's id and index, then it re-runs `loader_ResolveRosterRefs`;
+    **`0046bc16`** (function `0046ad40` in functions.txt; the decomp shard
+    `0046b2d0_ui_OrgDlgProc.c` lines 317-320 shows the same store) stores 99999 into a unit's
+    `+0xc0`; **`004165ba`** (`input_HandleMapClick`, the leader-assign map click) stores
+    `DAT_005072e4` into a unit's `+0xc0`. The other 0xc0/0xc4 stores are org-table pool slots
+    (`433100`, `4addbe`, `[0x7d0fc4]`) or stack frames. **So the attachment changes during a battle:**
+    the override needs a saved field. Coordinator ruling (2026-11-21): not ported in T2c; it is the
+    binding first commit of T2d (field saved in save format v3), with the 46-unit stat9 test, the
+    u7/u8 consumer test and a save/load round trip. The health rescale (`0044b8b0`, identity at the
+    corpus health 99) and the difficulty != 0 neighbour blends (`44af7e..44b0a3`, `44b0c7..44b191`)
+    stay recorded port bounds.
 - **`0045dc00` refreshes stat9 (PORTED, T2c):** `45de1e call 00467860`, `45de26..45de2c mov
   [unit+0x7c],eax`, after the kind-2 fatigue pair and before the flip, so the terrain Morale term reads
   the pre-change formation's row. One caller (`44cf29`), so the human toggle and the attack-time
   reform both get it; `applyFormationToggle` now calls `refreshUnitMorale` there and the undo snapshot
   restores stat9.
+- **`00466190` ported (T2c, owner ruling 8a):** `fireEstimateBaseTerm(state, unit, difficulty)` is
+  the one base term (firePowerCore term1, 00465b50/00465df0/00465a20); difficulty is threaded once
+  per entry point (`FirePowerContext::difficulty` from resolveAttack's StatRollInputs; a required
+  parameter on retreatCheck/predictBreakOutcome/moraleCheck and the estimates; Prefs in the shell).
+  Corroboration: BULL1's live-oracle panel (HQ 0, Evans 6, Porter 40) is reproduced exactly when the
+  panel units' stat9 is the refreshed value (Porter 74); stat8 gave Porter 41.
