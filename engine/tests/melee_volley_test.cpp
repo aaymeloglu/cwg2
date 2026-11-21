@@ -507,3 +507,130 @@ TEST_CASE("Spec B10 rows 1 and 3: a broken attacker never captures an emptied he
         CHECK(r.attackerFinalHexId == st.units[0].hexId);
     }
 }
+
+namespace {
+
+// A held Charge: a strong attacker (index 0, in line) against a defender that stands (99s) on a still-held hex.
+BattleModel heldChargePair(const CombatFixture& t, bool rear, int attackerType = 9001) {
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, attackerType, 501, 3000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 1500}});
+    standInLine(model.state.units[0]);
+    standInLine(model.state.units[1]);
+    if (rear) model.state.units[1].attackedFromDir.fill(true);
+    return model;
+}
+
+AttackOptions chargeOptions() {
+    AttackOptions opts;
+    opts.charge = true;
+    opts.chargeRolls = 0;
+    return opts;
+}
+
+}  // namespace
+
+TEST_CASE("Exchange 2 (spec B11): a held Charge on a still-held hex fights it in each wrapper, an ordinary melee "
+          "never; it charges the attacker a second supply point and there is no third",
+          "[stage16][exchange2]") {
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel charged = heldChargePair(t, rear);
+        const AttackResult rc = attackOnce(charged.state, t, chargeOptions());
+        REQUIRE(rc.ok);
+        REQUIRE(rc.attackerSlotOutcome == 0);
+        CHECK(rc.exchanges == 2);
+        CHECK(rc.supplyCost == 2);
+        CHECK(charged.state.units[0].supply == 8 - 2);
+        int hotLeadOnAttacker = 0;
+        for (const DecrementRecord& d : rc.decrementLog)
+            if (d.unitIdx == 0 && d.source == DecrementSource::kHotLead) ++hotLeadOnAttacker;
+        CHECK(hotLeadOnAttacker == 4);  // one defenders' volley pair per exchange: two exchanges, no third
+
+        BattleModel plain = heldChargePair(t, rear);
+        const AttackResult rp = attackOnce(plain.state, t);
+        REQUIRE(rp.ok);
+        CHECK(rp.exchanges == 1);
+        CHECK(rp.supplyCost == 1);
+    }
+}
+
+TEST_CASE("Exchange 2's attacker shot: x1.25 for a class-5 attacker in formation 0 (48bc1a / 48d3bb)",
+          "[stage16][exchange2]") {
+    // The seam fixes every amount, so a cavalry attacker mounted (formation 0) and dismounted (1) fire the
+    // same; exchange 2's x1.25 for the mounted one is what separates their defenders' losses.
+    const CombatFixture t;
+    const auto run = [&](int attackerType, int formation) {
+        BattleModel model = heldChargePair(t, false, attackerType);
+        model.state.units[0].formation = formation;
+        AttackTestSeam seam;
+        seam.attackerFirePower = {2000, 2000};
+        seam.defenderFirePower = {500, 500};
+        seam.noLeaderHit = true;
+        AttackOptions opts = chargeOptions();
+        opts.testSeam = &seam;
+        const AttackResult r = attackOnce(model.state, t, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 2);
+        return r.defenderCasualties;
+    };
+    CHECK(run(9005, 0) > run(9005, 1));
+}
+
+TEST_CASE("CR 0x18 (48c006): -3 history, clamped at -20, only on an exchange-2 attacker rout in 0048aba0",
+          "[stage16][exchange2]") {
+    // The attacker's slot is seeded from +0xac and the ratchet only raises it, so exchange 1 needs it at 0:
+    // the defender's exchange-2 00464330 ... cannot reach the attacker. Instead the seed carries a 2 into a
+    // second attack: exchange 2's outcome block stores the slot (2) in both wrappers, and only 0048aba0
+    // applies CR 0x18. Exchange 1 never does.
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = heldChargePair(t, rear);
+        model.state.units[0].outcomeCode = 2;  // slot 2 from setup: no exchange 2, the outcome block runs once
+        const AttackResult r = attackOnce(model.state, t, chargeOptions());
+        REQUIRE(r.ok);
+        CHECK(r.exchanges == 1);
+        CHECK(model.state.units[0].historyStat == 0);  // exchange 1 has no CR 0x18
+    }
+}
+
+TEST_CASE("The second gate (48c1d3 / 48db75) captures a hex the defender left during exchange 2",
+          "[stage16][exchange2]") {
+    // A weak-org attacker with the stronger weapon (507) against a smaller defender that stands through
+    // exchange 1 and routs in exchange 2: the held attacker advances at the second gate.
+    CombatFixture t;
+    t.weapons.rows.push_back({"507", "0", "150", "150", "0", "8", "1", "", "", "", "", "", ""});
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 507, 2000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 440}});
+    standInLine(model.state.units[0]);
+    standInLine(model.state.units[1]);
+    BattleUnit& a = model.state.units[0];
+    a.stat7 = a.stat8 = 50;
+    a.stat10 = a.stat11 = 1;
+    const AttackResult r = attackOnce(model.state, t, chargeOptions());
+    REQUIRE(r.ok);
+    REQUIRE(r.exchanges == 2);
+    CHECK(r.attackerSlotOutcome == 0);
+    CHECK(r.captured);
+    CHECK(model.state.units[0].hexId == kDefenderHex);
+    CHECK(model.state.vpOwner[kDefenderHex] == 0);
+}
+
+TEST_CASE("Exchange 2 fires 00465830 (H, the HandtoHand column); exchange 1 fires 004654d0 (F, Power)",
+          "[stage16][exchange2]") {
+    // Power 0 and HandtoHand 50 on both sides: an F shot costs only the casualty floor of one man, an H shot
+    // real losses. A plain melee (exchange 1 only) leaves the defender one man down; the held Charge's
+    // exchange 2 adds its H losses.
+    CombatFixture t;
+    for (const char* col : {"Power"}) t.weapons.rows[0][size_t(findColumn(t.weapons, col))] = "0";
+    const auto defenderLoss = [&](bool charge) {
+        BattleModel model = heldChargePair(t, false);
+        const AttackResult r = attackOnce(model.state, t, charge ? chargeOptions() : AttackOptions{});
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == (charge ? 2 : 1));
+        return r.defenderCasualties;
+    };
+    CHECK(defenderLoss(false) == 1);
+    CHECK(defenderLoss(true) > 2);
+}

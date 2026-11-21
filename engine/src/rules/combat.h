@@ -1064,7 +1064,8 @@ struct AttackResult {
     // combat.md's "Open/bounded items" #4) -- this port applies the ONE
     // piece that IS pinned (a flat per-attack ammo consumption) rather than
     // guess the unopened cases 1/2/3. Always 1 when the attack resolves
-    // (`ok==true`), 0 otherwise.
+    // (`ok==true`), 0 otherwise -- except a melee exchange 2, which charges the attacker a second point
+    // (48bed2 / 48d673, Stage 16 T8): 2.
     int supplyCost = 0;
     // "Morale/VPs" row -- SUPERSEDED (Stage 8 W1-B, 2026-07-26): the prior
     // note here ("no live VP-accumulator write path has actually been found

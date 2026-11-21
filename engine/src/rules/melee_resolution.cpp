@@ -55,7 +55,8 @@ struct MeleeExchange {
     std::array<int, 2> defenderOutcome{};    // DO, 0x519e40 + 4i
     int attackerOutcome = 0;                 // AO, 0x519e48 (seeded from the attacker's +0xac)
     std::array<int, 2> defenderFire{};       // DF, 0x519e60 + 4i
-    std::array<bool, 2> broke{};             // 0x519e80 + 4i
+    std::array<bool, 2> broke{};             // the out flags, 0x519e80 + 4i: written by exchange 1 only
+    int exchange = 1;                        // 1, or 2 for a held Charge on a still-held hex
     std::array<double, 2> defenderSeverity{};  // each defender's fraction from the attacker's volley
     std::array<int, 2> defenderMenLost{};      // 0x519e50 + 4i: each defender's men lost to that volley
 
@@ -67,6 +68,8 @@ struct MeleeExchange {
     }
 
     int def(size_t i) const { return ctx.defenders[i]; }
+    // Exchange 2 skips a defender whose out flag exchange 1 set (task-time pin B11: "unflagged only").
+    bool active(size_t i) const { return exchange == 1 || !broke[i]; }
     bool alive(int idx) const { return state.units[size_t(idx)].men > 0; }
 
     // F (004654d0), RNG on, with the wrapper's DAT_004ee810. `scaleDown` is F's fourth argument; mode 0 is
@@ -82,12 +85,27 @@ struct MeleeExchange {
                 .difficulty = in.rolls.difficulty};
     }
 
-    // DF[i] = F(D[i], A0, 1, 1, 0, 0): every defender slot draws, a defender at 0 men included (R4: no skip);
-    // the scale-down flag gives an artillery defender its x0.1 and a class 1 / 2 one its x1/3.
+    // H (00465830), RNG on (arg 4 = 1 at every exchange-2 call, R6); it fixes cover mode 1.
+    FirePowerContext handToHandFire(bool scaleDown) const {
+        FirePowerContext fire = forwardFire(scaleDown, FirePowerCoverMode::kNaturalForMelee);
+        fire.formula = FirePowerFormula::kHandToHand;
+        return fire;
+    }
+
+    // The shooter's firepower context per exchange: F in exchange 1 (defenders mode 0, the attacker mode 1),
+    // H in exchange 2 (48b94a / 48bbe4, 48d385 / 48d6a5).
+    FirePowerContext shotFire(bool scaleDown, FirePowerCoverMode exchangeOneMode) const {
+        return exchange == 1 ? forwardFire(scaleDown, exchangeOneMode) : handToHandFire(scaleDown);
+    }
+
+    // DF[i] = F(D[i], A0, 1, 1, 0, 0) / H(D[i], A0, 1, 1): every active slot draws, a defender at 0 men
+    // included (R4: no skip); the scale-down flag gives an artillery defender its x0.1 and a class 1 / 2
+    // one its x1/3.
     void computeDefenderFire() {
         for (size_t i = 0; i < n; ++i)
-            defenderFire[i] = shotFirePower(in, def(i), att, forwardFire(/*scaleDown=*/true,
-                                                                        FirePowerCoverMode::kPreparedOrNatural));
+            if (active(i))
+                defenderFire[i] = shotFirePower(in, def(i), att,
+                                                shotFire(/*scaleDown=*/true, FirePowerCoverMode::kPreparedOrNatural));
     }
 
     // CR 0x1d (00467860) for every unbroken defender (48ade4 / 48c717). Skipped for a dead unit.
@@ -96,12 +114,14 @@ struct MeleeExchange {
             if (!broke[i] && alive(def(i))) refreshUnitMorale(state, def(i), t);
     }
 
-    // DO[i] = 00464330(D[i], A0, 1) (48ae09 / 48c73c).
+    // DO[i] = 00464330(D[i], A0, 1) (48ae09 / 48c73c; exchange 2 48b994 / 48d2fc, active slots). The log
+    // keeps exchange 1's values.
     void predictDefenders() {
         for (size_t i = 0; i < n; ++i) {
+            if (!active(i)) continue;
             defenderOutcome[i] = static_cast<int>(predictDefenderPreFire(state, def(i), att, t, in.rolls.difficulty,
                                                                          ctx.opts.charge, spec.coverRearState));
-            result.defenderPreFireOutcome[i] = defenderOutcome[i];
+            if (exchange == 1) result.defenderPreFireOutcome[i] = defenderOutcome[i];
         }
     }
 
@@ -128,6 +148,7 @@ struct MeleeExchange {
     void defendersVolley() {
         int leaderArg = 0;  // esi / ebx <- 0 before the loop
         for (size_t i = 0; i < n; ++i) {
+            if (!active(i)) continue;
             int amount = defenderFire[i];
             if (defenderOutcome[i] == 1) amount = roundHalfAway(amount * 0.25);
             if (defenderOutcome[i] == 2) amount = roundHalfAway(amount * (1.0 / 6.0));
@@ -151,24 +172,32 @@ struct MeleeExchange {
     // DO[i], 0, 0), casualties with the leader roll always (99999), hot-lead on the defender. 0048aba0 throws
     // D1's fraction away and charges D1 with D0's (48b188 fcomp).
     void attackersVolley() {
-        int af = shotFirePower(in, att, def(0), forwardFire(spec.attackerScaleDownFlag,
-                                                            FirePowerCoverMode::kNaturalForMelee));
+        int af = shotFirePower(in, att, def(0), shotFire(spec.attackerScaleDownFlag,
+                                                         FirePowerCoverMode::kNaturalForMelee));
+        // Exchange 2: x1.25 for a class-5 attacker in formation 0, before the other factors (48bc1a / 48d3bb).
+        const BattleUnit& a = state.units[size_t(att)];
+        if (exchange == 2 && unitClassOf(a, t.unitTypes) == 5 && a.formation == 0) af = roundHalfAway(af * 1.25);
+        // "Every defender broke": exchange 1 reads the out flags, exchange 2 the slot outcomes; a flagged
+        // slot holds its non-zero exchange-1 outcome, so both are "every slot outcome is non-zero".
         bool allBroke = true;
-        for (size_t i = 0; i < n; ++i) allBroke = allBroke && broke[i];
+        for (size_t i = 0; i < n; ++i) allBroke = allBroke && defenderOutcome[i] != 0;
         if (allBroke) af = roundHalfAway(af * 0.5);
         if (attackerOutcome == 1) af = roundHalfAway(af * 0.25);
         if (attackerOutcome == 2) af = roundHalfAway(af * (1.0 / 6.0));
         for (size_t i = 0; i < n; ++i) {
+            if (!active(i)) continue;
             const int amount = n == 1 ? af : roundHalfAway(af * (i == 0 ? 1.5 : 0.5));
             double severity =
                 attackSeverity(state, def(i), att, amount, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
                                t.map, SeverityInputs{.preparedCoverEligible = true,
                                                      .victimSlotOutcome = defenderOutcome[i]});
-            if (i == 1 && spec.secondDefenderReusesFirst) severity = defenderSeverity[0];
+            if (i == 1 && exchange == 1 && spec.secondDefenderReusesFirst) severity = defenderSeverity[0];
             defenderSeverity[i] = severity;
-            int& menLost = defenderMenLost[i];
+            // The 0x519e50 + 4i accumulators keep exchange 1's totals through exchange 2 (B11 pin).
+            int menLost = 0;
             const CasualtyResult cas = applyShotCasualties(in, def(i), severity, /*leaderArg=*/99999,
                                                            /*leaderRearBonus=*/false, &menLost);
+            defenderMenLost[i] += menLost;
             result.defenderCasualties += menLost;
             ctx.defenderCasualtiesByIdx.emplace_back(def(i), menLost);
             tallyLeaderCasualty(result, cas, /*victimIsAttacker=*/false);
@@ -196,11 +225,12 @@ struct MeleeExchange {
     // (48afaf..48b001 / 48cc32..48cc7f).
     void defendersTerrainAndSupply() {
         for (size_t i = 0; i < n; ++i) {
+            if (!active(i)) continue;
             if (alive(def(i)))
                 applyTerrainStatDamage(state, def(i), TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo,
                                        t.terrFx, t.transFx, in.rolls);
             if (payOneSupply(state.units[size_t(def(i))])) result.defenderSupplyCost += 1;
-            broke[i] = defenderOutcome[i] != 0;
+            if (exchange == 1) broke[i] = defenderOutcome[i] != 0;  // exchange 2 writes no flag
         }
     }
 
@@ -209,7 +239,7 @@ struct MeleeExchange {
         if (alive(att))
             applyTerrainStatDamage(state, att, TerrainDamageClass::kAttack, t.unitTypes, t.map, t.tileInfo,
                                    t.terrFx, t.transFx, in.rolls);
-        if (payOneSupply(state.units[size_t(att)])) result.supplyCost = 1;
+        if (payOneSupply(state.units[size_t(att)])) result.supplyCost += 1;
     }
 
     // 00463df0 for every defender (exchange 1: no broke-flag skip), only when the attacker held (AO 0;
@@ -218,7 +248,7 @@ struct MeleeExchange {
     void postVolleyRoutPass() {
         if (attackerOutcome != 0) return;
         for (size_t i = 0; i < n; ++i) {
-            if (!alive(def(i))) continue;
+            if (!active(i) || !alive(def(i))) continue;
             if (routCheck(state, def(i), att, t.unitTypes) == MoraleOutcome::kStandFast) continue;
             defenderOutcome[i] = 2;
             state.units[size_t(def(i))].stat7 = 1;
@@ -238,6 +268,7 @@ struct MeleeExchange {
     void resolveDefenders() {
         const int primary = def(0);
         for (size_t i = 0; i < n; ++i) {
+            if (!active(i)) continue;
             const int d = def(i);
             CombatOutcomeKind kind = CombatOutcomeKind::kNone;
             int retreatHex = -1;
@@ -267,7 +298,8 @@ struct MeleeExchange {
         }
     }
 
-    void runExchangeOne() {
+    void runExchange(int which) {
+        exchange = which;
         if (spec.defendersFireFirst) {  // 0048aba0 (B3 first table)
             computeDefenderFire();
             refreshUnbrokenDefenders();
@@ -282,7 +314,7 @@ struct MeleeExchange {
         } else {  // 0048c510 (B3 second table)
             refreshUnbrokenDefenders();
             predictDefenders();
-            setBrokeFlags();
+            if (exchange == 1) setBrokeFlags();  // 48c74f..48c77b
             ratchetAttacker();
             attackersVolley();
             refreshDefenders();
@@ -302,14 +334,18 @@ struct MeleeExchange {
     // [0x519e48 + 4n] (48cd6d / 48cd95): with two defenders defender 0's men lost to the attacker's volley,
     // with one the second-attacker slot's outcome, 0 in the port (owner ruling 3, port bound 2). The slot
     // itself stays 2.
+    // Exchange 2 (48bfcd / 48d986) stores the slot itself, 2, in both wrappers (48d9ad is not indexed), and
+    // 0048aba0 then applies CR 0x18 (48c006): history stat += 004685c0(A0, 9) = -3, clamped to [-20, 15]
+    // (0048f760). It is the only live CR 0x18 site (spec B12).
     void applyAttackerOutcome() {
         if (attackerOutcome != 2) return;
         BattleUnit& a = state.units[size_t(att)];
         a.formation = 0;
-        if (!spec.routStoreReadsSlotQuirk)
+        if (exchange == 2 || !spec.routStoreReadsSlotQuirk)
             a.outcomeCode = kOutcomeRouted;
         else
             a.outcomeCode = n == 2 ? defenderMenLost[0] : 0;
+        if (exchange == 2 && spec.historyRoutRuleInExchange2) a.historyStat = std::clamp(a.historyStat - 3, -20, 15);
     }
 
     // Spec B10, after every defender's resolution: a non-zero attacker slot relocates (00498990); a held
@@ -366,11 +402,21 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     if (ctx.defenders.empty()) return;  // melee always has a target; defensive only
 
     MeleeExchange exchange(ctx);
-    exchange.runExchangeOne();
+    exchange.runExchange(1);
     result.exchanges = 1;
+    ctx.tailDefenders = ctx.defenders;  // the exchange-1 tails (48b766, 48d0fe) visit every slot
     if (exchange.settleExchange(/*allowExchange2=*/true)) {
-        // Interim until T8 (exchange 2): a held Charge on a still-held hex stops after its re-place.
-        result.exchanges = 1;
+        // Exchange 2 (spec B11, task-time pin R7): the same steps with H, the unflagged defenders and the
+        // x1.25 cavalry term, then the second gate without the Charge row. There is never a third.
+        exchange.runExchange(2);
+        result.exchanges = 2;
+        exchange.settleExchange(/*allowExchange2=*/false);
+        // 0048c510's exchange-2 tail (48dd0a) skips the flagged defenders; 0048aba0's (48c361) does not.
+        if (ctx.spec.routStoreReadsSlotQuirk) {
+            ctx.tailDefenders.clear();
+            for (size_t i = 0; i < exchange.n; ++i)
+                if (!exchange.broke[i]) ctx.tailDefenders.push_back(ctx.defenders[i]);
+        }
     }
 
     // The wrapper tail (48d1fa / 48d20a): an attacker whose +0xac is 5 (only reachable through the 48cd74

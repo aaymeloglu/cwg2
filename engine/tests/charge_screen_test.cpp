@@ -1332,7 +1332,12 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
     CHECK(state.unitsAt(506) == std::vector<int>{defender});
     CHECK(a.mp == 0);
     CHECK(a.fired);
-    CHECK(a.supply == (attackerAggregate == CombatOutcomeKind::kRetreat ? 5 : 7));  // 498b6a: -2 on a withdrawal
+    // The exchange's -1, a second -1 when a held Charge fights exchange 2 (48bed2, T8), and 498b6a's -2 on a
+    // withdrawal.
+    const auto meleeLines = linesWithPrefix(lines, "MELEE|");
+    REQUIRE(meleeLines.size() == 1);
+    const bool exchange2 = meleeLines[0].find("|exch=2|") != std::string::npos;
+    CHECK(a.supply == 8 - 1 - (exchange2 ? 1 : 0) - (attackerAggregate == CombatOutcomeKind::kRetreat ? 2 : 0));
     CHECK_FALSE(a.dugIn);
     auto expectedOwners = before.vpOwner;
     if (approach) expectedOwners[505] = 0;
@@ -1400,7 +1405,8 @@ TEST_CASE("Approach paid consent Yes and No", "[stage13][charge-integration]") {
                         checkChargeSuccess(s, before, logPath, approach, true, 3, 60);
                         // Return fire changes pricing-unit strength, but the accepted
                         // pre-exchange price remains60 in both melee-family wrappers.
-                        CHECK(s.model().state.units[0].men == 99);
+                        // (one man per exchange: two when the held Charge fights exchange 2, T8)
+                        CHECK(s.model().state.units[0].men < 100);
                         const auto attackLog = linesWithPrefix(readLines(logPath), "ATK|");
                         REQUIRE(attackLog.size() == 1);
                         CHECK(attackLog[0].find(rear ? "|kind=rearAttack" : "|kind=melee") != std::string::npos);

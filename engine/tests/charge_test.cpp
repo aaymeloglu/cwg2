@@ -612,8 +612,8 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
         CHECK(r.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
         CHECK(r.charged);
         CHECK(r.chargeCost == expectedCost);
-        CHECK(r.attackerMoraleChange == 0);
-        CHECK(st.moralePool[0] == poolBefore - expectedCost);
+        // The Charge debit, beside the aggregate's own pool delta for the attacker's side.
+        CHECK(st.moralePool[0] == poolBefore - expectedCost + r.attackerMoraleChange);
         CHECK(st.units[0].historyStat == historyBefore + rollsUsed);
     }
 }
@@ -821,9 +821,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge against a defender that stands, w
     CHECK_FALSE(rPlain.charged);
     CHECK(rPlain.chargeCost == 0);
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
-    // Stage 16 T7 (spec B10, #44): an ordinary melee is one exchange and relocates its attacker; a held
-    // Charge on a still-held hex re-places the attacker on its own hex for exchange 2 (T8; until then it
-    // stops there), so both runs leave the defender at the same stats.
+    // Stage 16 (spec B10, #44): exchange 2 needs the attacker held (slot 0) as well as the Charge and the
+    // still-held hex; this attacker's slot breaks against the fresh 2000-man defender, so both runs are one
+    // exchange and relocate it, leaving the defender at the same stats.
     CHECK(rCharge.exchanges == 1);
     CHECK(rPlain.exchanges == 1);
     CHECK(stCharge.units[2].stat7 == stPlain.units[2].stat7);
@@ -980,15 +980,16 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
     CHECK(rCharge.charged);
     CHECK(rCharge.chargeCost == 58);  // 97*3/5, the same pricing arithmetic as the melee debit test
     CHECK_FALSE(rPlain.charged);
-    CHECK(stCharge.moralePool[0] == stPlain.moralePool[0] - 58);
+    // The debit, net of each run's own aggregate delta (exchange 2 changes the casualties it reads).
+    CHECK(stCharge.moralePool[0] - rCharge.attackerMoraleChange ==
+          stPlain.moralePool[0] - rPlain.attackerMoraleChange - 58);
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
 
-    // Stage 16 T7: as the plain-melee test above, one exchange either way until T8 adds exchange 2 for the
-    // held Charge (0048c510 has the same gate, 48cf82..).
-    CHECK(rCharge.exchanges == 1);
+    // Stage 16 T8 (spec B10/B11): the held Charge on a still-held hex gets 0048c510's exchange 2 (48d2c1..),
+    // the plain attack does not, so the charged run wears the defender further.
+    CHECK(rCharge.exchanges == 2);
     CHECK(rPlain.exchanges == 1);
-    CHECK(stCharge.units[2].stat7 == stPlain.units[2].stat7);
-    CHECK(stCharge.units[2].stat8 == stPlain.units[2].stat8);
+    CHECK(stCharge.units[2].men < stPlain.units[2].men);
 }
 
 // ---------------------------------------------------------------------------

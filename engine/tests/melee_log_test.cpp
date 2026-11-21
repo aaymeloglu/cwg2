@@ -509,7 +509,8 @@ TEST_CASE("GrindRequest::charge (--grind-charge) reaches resolveAttack as a Char
             if (!l.starts_with("GRIND-MELEE|")) continue;
             ++meleeLines;
             CHECK(l.ends_with(charge ? "|charge=1" : "|charge=0"));
-            CHECK(l.find("|exch=1|") != std::string::npos);  // T7: one exchange (T8: a held Charge gets two)
+            // A held Charge on a still-held hex fights exchange 2 (spec B10, T8); an ordinary melee never does.
+            CHECK(l.find(charge ? "|exch=2|" : "|exch=1|") != std::string::npos);
         }
         CHECK(meleeLines == 2);
     }

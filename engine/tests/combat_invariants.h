@@ -200,7 +200,8 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // ---- A2c supply ----
     for (const BattleUnit& u : after.units) CHECK(u.supply >= 0);         // [INV] a supply counter never goes negative
     // [RE 0048e740 48ed75..48ed95] flat per-attack ammo cost
-    CHECK((result.supplyCost == 0 || result.supplyCost == 1));
+    CHECK(result.supplyCost >= 0);
+    CHECK(result.supplyCost <= (result.exchanges == 2 ? 2 : 1));  // a melee exchange 2 charges a second point
     // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker pays the
     // flat cost, then a withdrawal takes min(2, what is left); in melee every defender slot
     // pays 1 when it has any (48afd9 / 48cc57, Stage 16 T5); a unit that retreated then
@@ -222,6 +223,9 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
             expected = b - result.supplyCost;
             if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
         } else {
+            // Exchange 2 charges each unflagged defender again (48bb7e / 48d881); which were flagged is
+            // not in the result, so a two-exchange melee's defenders only keep the >= 0 check above.
+            if (meleeDefender(int(i)) && result.exchanges == 2) continue;
             if (meleeDefender(int(i)) && expected > 0) {
                 expected -= 1;
                 ++defenderSupplyPaid;
@@ -231,7 +235,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         }
         CHECK(after.units[i].supply == expected);
     }
-    CHECK(result.defenderSupplyCost == defenderSupplyPaid);
+    if (result.exchanges != 2) CHECK(result.defenderSupplyCost == defenderSupplyPaid);
 
     // ---- A2c' stat7 / stat8 writers ----
     // [Stage 16 T2 DEC record] every stat7/stat8 change of an attack is a recorded decrement call, except

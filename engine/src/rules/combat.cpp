@@ -1733,9 +1733,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // own this-attack casualties, not just `result.defenderCasualties`'s aggregate total.
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
     AttackStepInputs in{state, tables, rng, rolls, attackerIdx, opts.testSeam, {}};
+    std::vector<int> tailDefenders = defenders;  // the wrapper tail's defender loop (melee may narrow it)
     if (isMeleeDispatch(result.dispatch)) {
-        MeleeContext melee{in,           opts,     meleeWrapperSpecFor(result.dispatch), attackerIdx, attackerHexAtStart,
-                           resolveHexId, defenders, result,                               defenderCasualtiesByIdx};
+        MeleeContext melee{in,           opts,      meleeWrapperSpecFor(result.dispatch), attackerIdx,
+                           attackerHexAtStart,     resolveHexId, defenders, result, defenderCasualtiesByIdx,
+                           tailDefenders};
         resolveMeleeAttack(melee);
     } else {
         // 0048e740:136-155 (P-11): the FORWARD shot's indirect multiplier, LOS read as
@@ -1909,12 +1911,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         awardVp(state, primaryDefender.side, morale.defenderVp);
     }
 
-    // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution.
-    // PORT BOUND: 0048c510's exchange-2 tail (48dd0a) skips a defender whose out flag is set
-    // (exchange 1's 00464330 != 0); the port has no out flags, so every defender is passed and such
-    // a defender is over-counted. The task that ports the flags filters `defenders` for that tail
-    // only (the 48d0fe exchange-1 tail does not skip).
-    recordDefensesThisTurn(state, attackerIdx, defenders, unitTypes, weapons);
+    // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution, over the
+    // tail's defenders: 0048c510's exchange-2 tail (48dd0a) skips a defender whose out flag is set
+    // (resolveMeleeAttack narrows tailDefenders); every other tail visits every slot.
+    recordDefensesThisTurn(state, attackerIdx, tailDefenders, unitTypes, weapons);
     state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
     if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;
     result.ok = true;
