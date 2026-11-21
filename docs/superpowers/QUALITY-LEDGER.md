@@ -388,3 +388,14 @@ Closing nits (after both auditors approved `7714a0a`): the commit that adds this
 one 121-column line in `combat.cpp` and states the two save fixtures' provenance without a
 git-ignored path (comment-only), and adds S15-D36; it is the stage's final code head. Grinds stay
 31/31 identical to `t11/b16/grinds`; 1474 tests.
+
+## Stage 16 deferred refactors (open; fold in at the next touch of the file)
+
+- Fire terms (term1, term3, term5 helpers) live together in `rules/fire_estimate.{h,cpp}` or a new
+  `rules/fire_terms.{h,cpp}`, not in `combat.cpp`. Next touch: T2d.
+- `difficulty` becomes a required parameter of `firePowerDeterministic` / `attackFirePowerTotal`
+  and leaves `FirePowerContext`. Next touch: T3.
+- `AttackTestSeam` gets a mutable cursor or a role-keyed shape. Next touch: T3.
+- The retreat public API and the `resolveAttack` family take `RuleTables`. Next touch: T3.
+- `MeleeDispatchReason` and its predicate move to `rules/melee_resolution.h`. Next touch: T3.
+- Includers use `rules/stat_roller.h` directly instead of through `combat.h`. Next touch: T3.
