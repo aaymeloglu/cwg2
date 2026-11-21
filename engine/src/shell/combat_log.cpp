@@ -62,6 +62,7 @@ const char* decrementSourceStr(DecrementSource s) {
         case DecrementSource::kRest: return "rest";
         case DecrementSource::kDigIn: return "digin";
         case DecrementSource::kRallySettle: return "settle";
+        case DecrementSource::kRoutHealth: return "rout";
     }
     return "?";
 }

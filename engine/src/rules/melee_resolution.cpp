@@ -6,6 +6,8 @@
 #include <optional>
 #include <vector>
 
+#include "rules/retreat.h"
+
 namespace cwg2 {
 
 MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes) {
@@ -216,6 +218,61 @@ struct MeleeExchange {
         if (payOneSupply(state.units[size_t(att)])) result.supplyCost = 1;
     }
 
+    // 00463df0 for every defender (exchange 1: no broke-flag skip), only when the attacker held (AO 0;
+    // 48b30a.. / 48cc9a..): a rout sets the slot to 2, stat7 (+0x74) <- 1 (the melee half of #52) and rolls
+    // 004671a0(D, 0, 6). No store on a 00463f20 rout, a pre-fire rout or the attacker.
+    void postVolleyRoutPass() {
+        if (attackerOutcome != 0) return;
+        for (size_t i = 0; i < n; ++i) {
+            if (!alive(def(i))) continue;
+            if (routCheck(state, def(i), att, t.unitTypes) == MoraleOutcome::kStandFast) continue;
+            defenderOutcome[i] = 2;
+            state.units[size_t(def(i))].stat7 = 1;
+            rollRoutHealth(state, def(i), t, in.rolls, in.rng);
+        }
+    }
+
+    // 004974c0: the attacker leaves its cell (+0x8c/+0x90/+0x94 = -1); 0x519e74 keeps its setup hex
+    // (ctx.attackerHex), which the defenders' retreat search flees.
+    void liftAttacker() { state.moveUnit(att, kLiftedHexId); }
+
+    // Per defender in slot order (48b4c0.. / 48ce50..): a slot still 0 takes 00463f20 against the lifted
+    // attacker (whose cell -1 is the zero cell); a non-zero slot goes through 00498be0 (a 2 collapses first)
+    // and may become 5. Each defender is resolved before the next is checked. A routed defender's
+    // 00497760 is the Stage 15 stand-in (port bound 1). A defender at 0 men left the board when its men
+    // reached 0 (port bound 4): a destroy with no check.
+    void resolveDefenders() {
+        const int primary = def(0);
+        for (size_t i = 0; i < n; ++i) {
+            const int d = def(i);
+            CombatOutcomeKind kind = CombatOutcomeKind::kNone;
+            int retreatHex = -1;
+            bool trapped = false;
+            if (!alive(d)) {
+                result.defenderDestroyed = true;
+                kind = CombatOutcomeKind::kSurrenderDestroy;
+            } else {
+                if (defenderOutcome[i] == 0)
+                    defenderOutcome[i] = static_cast<int>(retreatCheck(state, d, att, t.unitTypes, t.weapons, t.terrFx,
+                                                                       t.transFx, t.tileInfo, t.map,
+                                                                       in.rolls.difficulty, spec.coverRearState));
+                const DefenderSlotResolution r =
+                    resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, t, in.rolls);
+                defenderOutcome[i] = r.slotOutcome;
+                result.defenderRetreated = result.defenderRetreated || r.morale.retreat.retreated;
+                result.defenderDestroyed = result.defenderDestroyed || r.morale.retreat.destroyed;
+                kind = r.morale.kind;
+                retreatHex = r.morale.retreatHexId;
+                trapped = r.morale.retreat.destroyed;
+            }
+            if (d == primary) {
+                result.defenderOutcomeKind = kind;
+                result.defenderRetreatHexId = retreatHex;
+                result.defenderTrappedDestroyed = trapped;
+            }
+        }
+    }
+
     void runExchangeOne() {
         if (spec.defendersFireFirst) {  // 0048aba0 (B3 first table)
             computeDefenderFire();
@@ -242,6 +299,12 @@ struct MeleeExchange {
             defendersTerrainAndSupply();
         }
         result.attackerSlotOutcome = attackerOutcome;
+        postVolleyRoutPass();
+        liftAttacker();
+        resolveDefenders();
+        // Interim until T7 (00498990 / the capture / exchange 2): the attacker goes back on its setup hex,
+        // the commonest 00498990 result.
+        state.moveUnit(att, ctx.attackerHex);
     }
 };
 
@@ -251,18 +314,12 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     AttackStepInputs& in = ctx.in;
     BattleState& state = in.state;
     AttackResult& result = ctx.result;
-    const MeleeWrapperSpec& spec = ctx.spec;
     const int att = ctx.attackerIdx;
     if (ctx.defenders.empty()) return;  // melee always has a target; defensive only
     const int primary = ctx.defenders[0];
 
     MeleeExchange exchange(ctx);
     exchange.runExchangeOne();
-
-    // Interim (T6 replaces it): today's per-defender morale step after both volleys, every defender. A
-    // defender at 0 men is a destroy with no morale check (resolveDefenderMorale).
-    for (const int def : ctx.defenders)
-        resolveDefenderMorale(in, result, def, att, ctx.attackerHex, spec.coverRearState, primary);
 
     // Interim (T7 deletes it with the code): the Stage 8 W3 "second exchange", now fed by defender 0's
     // fraction from the attacker's volley and the attacker's fraction from defender 0's shot. The comment

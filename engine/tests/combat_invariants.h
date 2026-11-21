@@ -30,6 +30,7 @@
 
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/stat_roller.h"
 #include "shell/screens/battle_screen.h"
 
 namespace cwg2::harness {
@@ -231,6 +232,22 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         CHECK(after.units[i].supply == expected);
     }
     CHECK(result.defenderSupplyCost == defenderSupplyPaid);
+
+    // ---- A2c' stat7 / stat8 writers ----
+    // [Stage 16 T2 DEC record] every stat7/stat8 change of an attack is a recorded decrement call, except
+    // 00463df0's stat7 <- 1 store, which immediately precedes its kind-6 health roll (T6).
+    {
+        BattleState replay = before;
+        for (const DecrementRecord& d : result.decrementLog) {
+            BattleUnit& u = replay.units[size_t(d.unitIdx)];
+            if (d.source == DecrementSource::kRoutHealth) u.stat7 = 1;
+            (d.stat == 8 ? u.stat8 : u.stat7) = d.after;
+        }
+        for (size_t i = 0; i < after.units.size(); ++i) {
+            CHECK(after.units[i].stat7 == replay.units[i].stat7);
+            CHECK(after.units[i].stat8 == replay.units[i].stat8);
+        }
+    }
 
     // ---- A2d leader health band ----
     for (const LeaderState& l : after.leaders) {

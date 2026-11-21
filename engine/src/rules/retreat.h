@@ -82,6 +82,13 @@ MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx
 // The retreat search's d and 00463840's dir (463892).
 int hexFacingDirection(int originHex, int awayHex, const ScenarioMap& map);
 
+// 004671a0(unit, 0, 6), the health roll after a 00463df0 rout store (task-time pin R5): N = |H-Defend of
+// the unit's own hex| (the 00414c40 record, +0x60), plus the 00466610 boost when N > 0, NOT halved; stat8
+// drops by 00466cf0's successes (liveStatRollSuccesses: N live draws from `rng`), floored at 1. Recorded as a
+// kRoutHealth, kind 6 call.
+void rollRoutHealth(BattleState& state, int unitIdx, const RuleTables& tables, const StatRollInputs& rolls,
+                    Rng& rng);
+
 // Every wrapper's rout store before 00498be0 / 00498990 (Q6): formation (+0xb0) <- 0, then (the
 // two history calls, unported) the outcome code (+0xac) <- 2. Defender sites 48b50e, 48ce9d,
 // 48e4a7, 48f369; the 0048e740 attacker 48f450 / 48f46c.

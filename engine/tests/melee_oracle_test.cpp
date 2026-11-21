@@ -300,9 +300,8 @@ TEST_CASE("[corpus] Stage 16 replay: exchange 1's decrement calls of a2-a5 (N, p
     CHECK(r.result.attackerSlotOutcome == combo.slotOutcome[2]);        // 0
 }
 
-// Hidden until T6: T6's behaviour commit removes "[.]" from this tag and counts the test (+1). a5's
-// defender reaches the found branch (00498be0) from its pre-fire 1.
-TEST_CASE("[corpus] Stage 16 replay: a5's defender resolution", "[.][stage16][oracle-replay-t6][corpus]") {
+// Enabled at T6: a5's defender reaches the found branch (00498be0) from its pre-fire 1.
+TEST_CASE("[corpus] Stage 16 replay: a5's defender resolution", "[stage16][oracle-replay-t6][corpus]") {
     const OracleReplay r = replayAttack(5);
     const OracleUnitRow& after = dumpRow("after-attack-5", 2021);
     const BattleUnit& defender = r.unit(r.defenderIdx);

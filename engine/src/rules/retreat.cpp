@@ -1,5 +1,6 @@
 #include "rules/retreat.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -354,6 +355,18 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
         attacker.supply = attacker.supply >= 2 ? attacker.supply - 2 : 0;
     }
     return out;
+}
+
+void rollRoutHealth(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls, Rng& rng) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const TerrainEffectSum sum = terrainEffectSum(unit, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx,
+                                                  unit.hexId, &TerrFxRow::defendDamage8);  // 467262: role 0
+    int n = sum.resolved ? std::abs(sum.total) : 0;  // 467271..467274
+    if (n > 0) n += rolls.timeOfDayBonus;            // 46728a
+    const int p = liveStatRollProbability(rolls.difficulty, unit.stat10, unit.stat11);
+    const int before = unit.stat8;
+    unit.stat8 = std::max(1, unit.stat8 - liveStatRollSuccesses(rng, n, p));  // 4672fa, floor 467307
+    if (rolls.log) rolls.log->push_back({unitIdx, DecrementSource::kRoutHealth, 6, 8, n, p, before, unit.stat8});
 }
 
 }  // namespace cwg2

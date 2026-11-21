@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "rules/battle_state.h"
+#include "rules/rng.h"
 
 namespace cwg2 {
 
@@ -19,7 +20,7 @@ enum class StatDamageMode {
 // recorded with n = 0 (the original calls 00466b80 with N = 0). The decrement sources (mode 0) are
 // what CombatLog prints as DEC|; the recovery sources (mode 1: rest 004669a0/00466a80 sel 0, dig-in
 // sel 1, the routed settle 00466e40/00466ff0) are only recorded when a caller passes a log.
-enum class DecrementSource { kTerrain, kHotLead, kFoundBranch, kFormFatigue, kRest, kDigIn, kRallySettle };
+enum class DecrementSource { kTerrain, kHotLead, kFoundBranch, kFormFatigue, kRest, kDigIn, kRallySettle, kRoutHealth };
 struct DecrementRecord {
     int unitIdx = -1;
     DecrementSource source = DecrementSource::kTerrain;
@@ -57,6 +58,13 @@ int statRollSuccesses(int n, int p);  // f(n, p)
 // "floor-clamp 1 on every write" port-rule); `kAdd` has no ceiling here (the FUN_00466640 cap is
 // orders.cpp applyRestDigInCap).
 int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode);
+
+// 00466cf0(unit, N, flag): the OTHER roller, used by 004671a0 for every kind but 5 (task-time pin R5). No
+// srand: it counts the successes of N live draws from the CRT stream (`rand() % 100 < p`, strict; N = 0 draws
+// nothing). p = 65 at difficulty 0 (466d40), 50 at 1, and round((stat10 + stat11) * 0.5) - 20 at 2 (the
+// +15 needs flag != 0; every port caller passes 0).
+int liveStatRollProbability(int difficulty, int stat10, int stat11);
+int liveStatRollSuccesses(Rng& rng, int n, int p);
 
 // What every caller of 00466b80 needs besides its own N: the difficulty (p,
 // statDamageSuccessProbability), the 00466610 time-of-day boost (added to N when N > 0) and where

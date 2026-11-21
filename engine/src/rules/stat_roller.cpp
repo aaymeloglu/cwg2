@@ -62,4 +62,19 @@ void rollStatRecorded(BattleState& state, int unitIdx, int BattleUnit::*stat, in
     if (log) log->push_back({unitIdx, source, kind, stat == &BattleUnit::stat8 ? 8 : 7, n, p, before, unit.*stat});
 }
 
+int liveStatRollProbability(int difficulty, int stat10, int stat11) {
+    switch (difficulty) {
+        case 1: return 50;                                          // 466d4b
+        case 2: return roundHalfAway((stat10 + stat11) * 0.5) - 20;  // flag 0: no +15
+        default: return 65;                                         // 466d40
+    }
+}
+
+int liveStatRollSuccesses(Rng& rng, int n, int p) {
+    int successes = 0;
+    for (int i = 0; i < n; ++i)  // 466e13..466e26
+        if (rng.roll(0, 99) < p) ++successes;
+    return successes;
+}
+
 }  // namespace cwg2

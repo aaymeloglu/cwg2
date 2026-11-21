@@ -1,8 +1,10 @@
 // Stage 16 T5: exchange 1 of the two melee wrappers -- 00464330's pre-fire outcomes and the volleys.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -11,6 +13,9 @@
 #include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/movement.h"
+#include "rules/retreat.h"
+#include "rules/stat_roller.h"
 #include "rules/rng.h"
 #include "rules/rule_tables.h"
 #include "rules_test_util.h"
@@ -252,4 +257,87 @@ TEST_CASE("0048c510 ratchets the attacker before any fire (48c78e), so its own o
     REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
     CHECK(r.attackerSlotOutcome == static_cast<int>(ratchet));
     CHECK(r.defenderCasualties == expectedLoss);
+}
+
+TEST_CASE("The lifted attacker's cell -1 is the zero cell: .TMD row 0 over the all-zero template, elevation 0 "
+          "(spec B7, Q15)",
+          "[stage16][resolution]") {
+    CombatFixture t;
+    t.map.terrainMods.assign(1, TerrainMod{{5, 1, 2, 3, 4}});
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 1000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 1000}});
+    const BattleUnit& u = model.state.units[0];
+    const auto at = [&](int TerrFxRow::*field, int weaponRange = 0) {
+        return terrainEffectSum(u, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, kLiftedHexId, field,
+                                TerrainModContext{.weaponRange = weaponRange});
+    };
+    CHECK(at(&TerrFxRow::morale).resolved);
+    CHECK(at(&TerrFxRow::morale).total == 5);
+    CHECK(at(&TerrFxRow::move).total == 1);
+    CHECK(at(&TerrFxRow::attack).total == 2);
+    CHECK(at(&TerrFxRow::attack, 1).total == 0);
+    CHECK(at(&TerrFxRow::coverNatural).total == 3);
+    CHECK(at(&TerrFxRow::coverPrepared).total == 4);
+    CHECK(at(&TerrFxRow::defendDamage8).total == 0);
+    CHECK_FALSE(at(&TerrFxRow::morale).allRowsNonZero);
+    CHECK(hexAt(t.map, kLiftedHexId) == nullptr);
+}
+
+TEST_CASE("004671a0 kind 6 rolls stat8 on 00466cf0: N = |H-Defend| + boost unhalved, N live draws, strict < p, "
+          "floor 1 (R5)",
+          "[stage16][resolution]") {
+    CombatFixture t;
+    {  // Grass, class 1, both formations, H-Defend (col 26) 14
+        std::string tsv = kTerrFxHeader;
+        for (const char* formation : {"0", "1"}) {
+            std::vector<std::string> cells(29, "0");
+            cells[0] = "1"; cells[1] = "Grass"; cells[2] = "1"; cells[3] = formation; cells[4] = "Grass";
+            cells[6] = "1"; cells[9] = "3"; cells[11] = "1"; cells[26] = "14"; cells[27] = "Grass"; cells[28] = "Grass";
+            for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
+            tsv += "\r\n";
+        }
+        t.terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+    }
+    const RuleTables tables = tablesOf(t);
+    BattleModel model = healthyCombatModel(t, {{2000, 1, kDefenderHex, 9001, 501, 1000}});
+    model.state.units[0].stat8 = 40;
+    DecrementLog log;
+    ScriptedRng rng({0, 64, 65, 99});  // two successes at p 65, then 99 repeats (no more)
+    rollRoutHealth(model.state, 0, tables, StatRollInputs{kBeginner, /*timeOfDayBonus=*/2, &log}, rng);
+    REQUIRE(rng.calls.size() == 16);  // N = 14 + 2: every draw is live
+    CHECK(model.state.units[0].stat8 == 38);
+    CHECK(log == DecrementLog{{0, DecrementSource::kRoutHealth, 6, 8, 16, 65, 40, 38}});
+
+    model.state.units[0].stat8 = 3;
+    ScriptedRng hits({0});
+    rollRoutHealth(model.state, 0, tables, kBeginnerNoLog, hits);
+    CHECK(model.state.units[0].stat8 == 1);  // floored
+}
+
+TEST_CASE("The post-volley rout pass runs only when the attacker held: 00463df0 then stat7 <- 1 and the kind-6 "
+          "roll; an attacker slot outcome of 1 skips it",
+          "[stage16][resolution]") {
+    // A weak defender (stat7 below 00463df0's breakpoint) against an attacker more than four times its strength:
+    // 00463df0 routs it. The attacker's slot outcome is seeded from its +0xac (CR 1), so an outcome code of 1
+    // (a quirk value) holds the slot at 1 and the pass does not run.
+    const CombatFixture t;
+    for (const int seed : {0, 1}) {
+        CAPTURE(seed);
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 5000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 1000}});
+        BattleState& st = model.state;
+        standInLine(st.units[0]);
+        standInLine(st.units[1]);
+        st.units[1].stat7 = st.units[1].stat8 = 20;
+        st.units[0].outcomeCode = seed;
+        FixedRng rng(20);
+        const AttackResult r = resolveAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                             t.tileInfo, t.map, rng, nullptr);
+        REQUIRE(r.ok);
+        const bool rolled = std::any_of(r.decrementLog.begin(), r.decrementLog.end(), [](const DecrementRecord& d) {
+            return d.source == DecrementSource::kRoutHealth;
+        });
+        CHECK(rolled == (seed == 0));
+        if (seed == 0) CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+    }
 }

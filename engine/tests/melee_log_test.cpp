@@ -129,10 +129,12 @@ std::vector<CallKey> callKeys(const DecrementLog& log) {
 }
 
 // Replays `log` from `before`'s stats: each record starts from the previous record's value
-// for that unit and stat, and the last value of each equals the unit's stat in `after`.
+// for that unit and stat, and the last value of each equals the unit's stat in `after`. A kind-6
+// rout roll follows 00463df0's stat7 <- 1 store (T6), which the replay applies first.
 void checkChained(const DecrementLog& log, const BattleState& before, const BattleState& after) {
     BattleState replay = before;
     for (const DecrementRecord& d : log) {
+        if (d.source == DecrementSource::kRoutHealth) replay.units[size_t(d.unitIdx)].stat7 = 1;
         int& stat = d.stat == 8 ? replay.units[size_t(d.unitIdx)].stat8 : replay.units[size_t(d.unitIdx)].stat7;
         CHECK(d.before == stat);
         stat = d.after;
@@ -358,7 +360,8 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         REQUIRE(r.decrementLog.size() == kCallsPerMeleeAttack);
         checkChained(r.decrementLog, before, st);
     }
-    SECTION("melee, the defender retreats: the found-branch pair follows exchange 1's pairs") {
+    SECTION("melee, the defender routs: 00463df0's kind-6 roll, then the found-branch pair, follow exchange 1's "
+            "pairs") {
         BattleState st =
             buildState(t, {{1000, 0, kAttackerHex, 9001, 501, 2000}, {2000, 1, kDefenderHex, 9001, 501, 2000}});
         st.units[0].formation = 1;
@@ -369,12 +372,13 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         const AttackResult r = attack(st, t, 0, kDefenderHex);
         REQUIRE(r.ok);
         REQUIRE(r.defenderRetreated);
-        REQUIRE(r.decrementLog.size() > 6);
-        REQUIRE(r.decrementLog.size() >= 10);
-        CHECK(callKeys({r.decrementLog.begin(), r.decrementLog.begin() + 10}) ==
+        REQUIRE(r.decrementLog.size() >= 11);
+        CHECK(callKeys({r.decrementLog.begin(), r.decrementLog.begin() + 11}) ==
               std::vector<CallKey>{{0, hotLead, 4, 8}, {0, hotLead, 4, 7}, {1, terrain, 3, 8}, {1, terrain, 3, 7},
                                    {1, hotLead, 3, 8}, {1, hotLead, 3, 7}, {0, terrain, 4, 8}, {0, terrain, 4, 7},
+                                   {1, DecrementSource::kRoutHealth, 6, 8},
                                    {1, DecrementSource::kFoundBranch, 5, 8}, {1, DecrementSource::kFoundBranch, 5, 7}});
+        CHECK(st.units[1].stat7 == 1);  // 00463df0's store, then the found branch's floor
         checkChained(r.decrementLog, before, st);
     }
     SECTION("kRangedMutual: the defender's pair twice, then the attacker's terrain pair") {
