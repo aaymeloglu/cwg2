@@ -4,6 +4,8 @@
 #include <tuple>
 #include <utility>
 
+#include "rules/retreat.h"  // flankFallbackExists
+
 namespace cwg2 {
 
 namespace {

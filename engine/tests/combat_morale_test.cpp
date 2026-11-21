@@ -15,6 +15,7 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -579,8 +580,7 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
         st.units[1].stat7 = 100;   // opponent: comparably strong (W1-A gap-2 citation above) -- defeats
         st.units[1].stat8 = 100;   // "well-supported" so the attackNumber band actually decides
         return resolveMoraleOutcome(st, /*unitIdx=*/0, /*opponentIdx=*/1, /*awayFromHex=*/st.units[1].hexId,
-                                    unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                                    kBeginnerNoLog);
+                                    {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
     };
 
     // stat9=60 -> attackNumber=(60*0.8-3)*0.02=0.9, in [routConstant 0.85,
@@ -956,9 +956,8 @@ TEST_CASE("resolveMoraleOutcome: BattleUnit::outcomeCode is stamped 2 on a kRout
         st.units[0].stat9 = stat9;
         st.units[1].stat7 = 100;
         st.units[1].stat8 = 100;
-        const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons,
-                                                              terrFx, transFx, tileInfo, map,
-                                                              kBeginnerNoLog);
+        const MoraleOutcomeResult out = resolveMoraleOutcome(
+            st, 0, 1, st.units[1].hexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
         return std::make_pair(out, st.units[0].outcomeCode);
     };
 
@@ -1897,7 +1896,7 @@ TEST_CASE("retreatCheck: well-supported ratio gates override a sub-retreatConsta
         st.units[0].stat8 = 100;
         st.units[0].stat9 = stat9;
         // opponent: makeUnit's own defaults (stat7=stat8=0, men=50) -- weak
-        return resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+        return resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
                                     kBeginnerNoLog);
     };
 

@@ -16,6 +16,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/movement.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
@@ -259,8 +260,8 @@ TEST_CASE("Shipped HQ 2001/550 deployed on open Grass retreats, not surrenders",
         a.men = a.origMen = 1000; a.formation = 1;
         state.addUnit(a);
         CHECK(retreatCheck(state, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner) == MoraleOutcome::kRetreat);
-        const MoraleOutcomeResult out = resolveMoraleOutcome(state, 0, 1, 302, types, weapons, terrain, trans, tiles,
-                                                              map, kBeginnerNoLog);
+        const MoraleOutcomeResult out =
+            resolveMoraleOutcome(state, 0, 1, 302, {types, weapons, map, tiles, terrain, trans}, kBeginnerNoLog);
         CHECK(out.retreat.retreated);
         CHECK_FALSE(out.retreat.destroyed);
         CHECK(out.retreat.destinationHexId == 103);  // d = 1, first probe SW 103

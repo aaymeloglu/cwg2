@@ -8,6 +8,7 @@
 #include "combat_test_util.h"
 #include "rules/attack_plan.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/combat_eligibility.h"
 #include "rules/orders.h"
 #include "rules/presentation.h"

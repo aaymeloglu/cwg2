@@ -11,6 +11,7 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/rng.h"
 #include "rules/rule_tables.h"
 #include "rules/stat_roller.h"
@@ -200,8 +201,7 @@ TEST_CASE("resolveAttack: a rear melee's defender morale check uses the cover re
                                t.transFx, kBeginnerNoLog);
         applyHotLeadStatDamage(st, 1, TerrainDamageClass::kDefend, shot.severity, kBeginnerNoLog);
         refreshUnitMorale(st, 1, tables);
-        return moraleCheck(st, 1, 0, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, kBeginner,
-                           coverRearState);
+        return moraleCheck(st, 1, 0, tables, kBeginner, coverRearState);
     };
     int separatingMen = -1;
     for (int men = 200; men <= 2000 && separatingMen < 0; men += 20)

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/movement.h"
 #include "rules_test_util.h"
 

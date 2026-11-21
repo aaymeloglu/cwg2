@@ -11,6 +11,7 @@
 #include "rules/leader_replacement.h"  // rollLeaderCasualty
 #include "rules/los.h"  // losUnitToHex -- indirect resolution
 #include "rules/orders.h"  // prepareAttackFormation -- attack-time auto-formation-change
+#include "rules/retreat.h"
 
 namespace cwg2 {
 
@@ -1800,9 +1801,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // never sets this true).
         bool thisTrappedDestroyed = false;
         if (state.units[size_t(defenderIdx)].men > 0) {
-            const MoraleOutcomeResult morale = resolveMoraleOutcome(
-                state, defenderIdx, attackerIdx, attackerHexAtStart, unitTypes, weapons, terrFx, transFx, tileInfo,
-                map, rolls, result.dispatch == CombatDispatch::kRearAttack);
+            const MoraleOutcomeResult morale =
+                resolveMoraleOutcome(state, defenderIdx, attackerIdx, attackerHexAtStart, tables, rolls,
+                                     result.dispatch == CombatDispatch::kRearAttack);
             result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
             result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
             thisOutcomeKind = morale.kind;
@@ -2050,8 +2051,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
         primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
         weaponIntCol(state.units[size_t(primaryDefenderIdx)], weapons, "Range", 0) > 1)
-        attackerMorale = moraleCheck(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx,
-                                     tileInfo, map, rolls.difficulty, /*coverRearState=*/false);
+        attackerMorale = moraleCheck(state, attackerIdx, primaryDefenderIdx, tables, rolls.difficulty,
+                                     /*coverRearState=*/false);
 
     // Flat per-attack ammo cost (CR 0xd; 0048e740 48ed75..48ed95, 0048dee0 48e37e..48e385,
     // AttackResult::supplyCost), charged before 00498990 so a withdrawal takes min(2, what
@@ -2064,9 +2065,12 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         attacker.supply -= 1;
         result.supplyCost = 1;
     }
-    if (attackerMorale) {
+    if (attackerMorale && *attackerMorale != MoraleOutcome::kStandFast) {  // 48f434: slot outcome 0 skips
+        if (*attackerMorale == MoraleOutcome::kRout) collapseRoutedUnit(attacker);  // 48f450, 48f46c
+        // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
         const MoraleOutcomeResult morale =
-            relocateBrokenAttacker(state, attackerIdx, *attackerMorale, result.defenderHexIdAtStart, tables);
+            relocateBrokenAttacker(state, attackerIdx, static_cast<int>(*attackerMorale), attackerHexAtStart,
+                                   result.defenderHexIdAtStart, tables);
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
     }

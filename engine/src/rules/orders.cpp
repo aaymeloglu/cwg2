@@ -7,6 +7,7 @@
 #include "rules/combat.h"  // refreshUnitMorale; effectiveStrength; weaponIntCol / unitClassOf (combat_basics.h)
                            // for prepareAttackFormation's gate reads
 #include "rules/presentation.h"  // kPortGateFallbackText
+#include "rules/retreat.h"        // resolveRetreatOrDestroy (the half-start rout sweep)
 
 namespace cwg2 {
 

@@ -6,6 +6,7 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;
@@ -180,9 +181,10 @@ TEST_CASE("morale ratios: directed two-shooter stack rounds each mode-zero shot 
             BattleState ordinary = st;
             BattleState rear = st;
             const StatRollInputs rolls = kBeginnerNoLog;
-            CHECK(resolveMoraleOutcome(ordinary, 0, 1, 1, types, weapons, terrain, trans, tiles, map, rolls).kind ==
+            const RuleTables tables{types, weapons, map, tiles, terrain, trans};
+            CHECK(resolveMoraleOutcome(ordinary, 0, 1, 1, tables, rolls).kind ==
                   CombatOutcomeKind::kNone);
-            CHECK(resolveMoraleOutcome(rear, 0, 1, 1, types, weapons, terrain, trans, tiles, map, rolls, true).kind ==
+            CHECK(resolveMoraleOutcome(rear, 0, 1, 1, tables, rolls, true).kind ==
                   CombatOutcomeKind::kRout);
         }
 

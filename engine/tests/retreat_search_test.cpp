@@ -20,6 +20,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/indirect_fire.h"
 #include "rules/los.h"
 #include "rules/movement.h"
@@ -89,14 +90,18 @@ struct SearchBoard {
         return resolveMorale(unitIdx, opponentIdx, awayHex, kBeginnerNoLog);
     }
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const StatRollInputs& rolls) {
-        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map,
-                                    rolls);
+        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, tables(), rolls);
     }
     AttackerRelocation relocation(int attacker, int defenderHex) const {
-        return chooseAttackerRelocation(state, attacker, defenderHex, tables());
+        return chooseAttackerRelocation(state, attacker, state.units[size_t(attacker)].hexId, defenderHex, tables());
     }
+    // 0048e740's caller of 00498990 (resolveAttack): slot outcome 0 skips (48f434), a rout collapses first
+    // (48f450, 48f46c); the attacker hex is the unit's own (0048e740 never lifts it).
     MoraleOutcomeResult relocate(int attacker, MoraleOutcome outcome, int defenderHex) {
-        return relocateBrokenAttacker(state, attacker, outcome, defenderHex, tables());
+        if (outcome == MoraleOutcome::kStandFast) return {};
+        if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(attacker)]);
+        return relocateBrokenAttacker(state, attacker, static_cast<int>(outcome), state.units[size_t(attacker)].hexId,
+                                      defenderHex, tables());
     }
     // 00498990 boards: the attacker (side 0) and a stack-compatible artillery partner on
     // 2020 (occupancy 2, so the own hex never admits), the defender on 2220. The
@@ -794,6 +799,82 @@ TEST_CASE("00498990 outcome 1 (498b21..498b9e): a withdrawing attacker loses 2 s
         CHECK(out.kind == CombatOutcomeKind::kRetreat);
         CHECK(out.retreatHexId == 2120);
         CHECK(b.state.units[size_t(a)].supply == 3);
+    }
+}
+
+TEST_CASE("00498990 by slot outcome: a value other than 1 or 2 runs steps 1-3 with no tail; the attacker hex is "
+          "the argument, so a lifted attacker relocates from its setup hex",
+          "[stage16][relocation]") {
+    SECTION("slot 37 (a 48cd74 quirk value): kind kNone, no supply or facing change, step 1's hex") {
+        SearchBoard b;
+        const int a = b.add(kInfantry, 2020, 0);
+        b.add(kInfantry, 2220, 1);
+        b.state.units[size_t(a)].attackedFromDir[2] = true;
+        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 37, 2020, 2220, b.tables());
+        CHECK(out.kind == CombatOutcomeKind::kNone);
+        CHECK(out.retreatHexId == 2020);
+        CHECK(b.state.units[size_t(a)].supply == 6);
+        CHECK(b.state.units[size_t(a)].attackedFromDir[2]);
+    }
+    SECTION("slot 0, step 3 forced (498a70 / 498a7b): the slot becomes 2 and the rout tail runs") {
+        SearchBoard b;
+        const int a = b.stackedAttackerAt2020();
+        b.block({2120, 2121});
+        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 0, 2020, 2220, b.tables());
+        CHECK(out.kind == CombatOutcomeKind::kRout);
+        CHECK(b.state.units[size_t(a)].outcomeCode == 2);
+        CHECK(b.state.units[size_t(a)].hexId == 1921);
+    }
+    SECTION("a lifted attacker (off the board) is re-placed on the attacker hex step 1 admits") {
+        // With the attacker out of its cell, step 1's 004dca30 sees an empty hex and only the Flee test
+        // decides (lane B Q-B1 b).
+        SearchBoard b;
+        const int a = b.add(kInfantry, 2020, 0);
+        b.add(kInfantry, 2220, 1);
+        b.state.moveUnit(a, -1);
+        const AttackerRelocation where = chooseAttackerRelocation(b.state, a, 2020, 2220, b.tables());
+        CHECK(where.hexId == 2020);
+        CHECK_FALSE(where.searched);
+        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 1, 2020, 2220, b.tables());
+        CHECK(out.kind == CombatOutcomeKind::kRetreat);
+        CHECK(b.state.units[size_t(a)].hexId == 2020);
+        CHECK(b.state.unitsAt(2020) == std::vector<int>{a});
+        CHECK(b.state.units[size_t(a)].supply == 4);
+    }
+}
+
+TEST_CASE("resolveDefenderSlotOutcome: slot 0 is a no-op, slot 2 collapses before the search, a trapped defender "
+          "returns slot 5", "[stage16][relocation]") {
+    SECTION("slot 0") {
+        SearchBoard b;
+        const int d = b.add(kInfantry, 2020, 1);
+        b.add(kInfantry, 2019, 0);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 0, 2019, b.tables(), kBeginnerNoLog);
+        CHECK(r.slotOutcome == 0);
+        CHECK(r.morale.kind == CombatOutcomeKind::kNone);
+        CHECK(b.state.units[size_t(d)].hexId == 2020);
+        CHECK(b.state.units[size_t(d)].formation == 1);
+    }
+    SECTION("slot 2 with an open retreat: formation 0 and outcome code 2, moved, kind kRout") {
+        SearchBoard b;
+        const int d = b.add(kInfantry, 2020, 1);
+        b.add(kInfantry, 2019, 0);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 2, 2019, b.tables(), kBeginnerNoLog);
+        CHECK(r.slotOutcome == 2);
+        CHECK(r.morale.kind == CombatOutcomeKind::kRout);
+        CHECK(r.morale.retreatHexId != 2020);
+        CHECK(b.state.units[size_t(d)].hexId == r.morale.retreatHexId);
+        CHECK(b.state.units[size_t(d)].formation == 0);
+        CHECK(b.state.units[size_t(d)].outcomeCode == 2);
+    }
+    SECTION("slot 1 with every exit closed: removed, outcome code 5, slot 5 (498e1f, 498e3b)") {
+        SearchBoard b;
+        const int d = b.enclosedAt2020();
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, b.tables(), kBeginnerNoLog);
+        CHECK(r.slotOutcome == 5);
+        CHECK(r.morale.kind == CombatOutcomeKind::kSurrenderDestroy);
+        CHECK(b.state.units[size_t(d)].outcomeCode == kOutcomeRemoved);
+        CHECK(b.state.unitsAt(2020).empty());
     }
 }
 
