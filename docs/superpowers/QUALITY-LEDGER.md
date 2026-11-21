@@ -393,21 +393,27 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 
 - Fire terms (term1, term3, term5 helpers) live together in `rules/fire_estimate.{h,cpp}` or a new
   `rules/fire_terms.{h,cpp}`, not in `combat.cpp`. Next touch: T2d. **PAID** (`33fde2f` pure move to `rules/fire_terms.{h,cpp}`; term5 added there in `2acc89d`).
-- `difficulty` becomes a required parameter of `firePowerDeterministic` / `attackFirePowerTotal`
-  and leaves `FirePowerContext`. Next touch: after Lane A merges into Lane B (coordinator, 2026-11-21:
-  batched with the `FirePowerContext` formula/scale-down split and the `resolveAttack` sweep below).
+- ~~`difficulty` becomes a required parameter of `firePowerDeterministic` / `attackFirePowerTotal`
+  and leaves `FirePowerContext`.~~ PAID (`26730e3`; the formula/scale-down split `014f88f`).
 - ~~`AttackTestSeam` gets a mutable cursor or a role-keyed shape.~~ PAID (T3, `3e61c5d`): role-keyed
   lists, cursors in `AttackStepInputs::seamShots`.
 - The retreat public API and the `resolveAttack` family take `RuleTables`. Retreat half PAID (T3c:
-  `moraleCheck`, `resolveMoraleOutcome`, `resolveDefenderSlotOutcome`, the relocation pair). The
-  `resolveAttack` sweep (87 call sites) waits for Lane A's merge (coordinator, 2026-11-21).
+  `moraleCheck`, `resolveMoraleOutcome`, `resolveDefenderSlotOutcome`, the relocation pair); the
+  `resolveAttack` half PAID (`7fcbc51`).
 - `MeleeDispatchReason` and its predicate move to `rules/melee_resolution.h`. The enum cannot move
   there (AttackResult in combat.h holds it, and melee_resolution.h includes combat.h); the predicate and
   `classifyMeleeDispatch` move at T4, the enum stays in combat.h.
 - ~~Includers use `rules/stat_roller.h` directly instead of through `combat.h`.~~ PAID (T3, `390b968`).
-- S15-D34 (pending removals leave `BattleState`, wrapper inputs explicit): deferred from T3 because it
-  deletes a `BattleState` member and the `validateSaveState` guard (Lane A's files). Next touch: after
-  Lane A merges.
+- S15-D34 (pending removals leave `BattleState`, wrapper inputs explicit): still open. Sized at the
+  Lane B close: `removedFromRoster` sits under `orgHasUnit` / `referencedLeaders`, which about a dozen
+  leader-chain helpers in `leader_replacement.cpp` call, so the list must thread through
+  `applyCasualtySeverity` -> `rollLeaderCasualty` -> `selectAndReplaceLeader` -> `replaceOrgLeader` and
+  every pool helper (or the chain becomes a context object), plus `retreatOrDestroy`'s split into
+  `retreatDestination` / `removeTrappedUnit` and the save guard's deletion. Next touch of
+  `leader_replacement.cpp`.
+- No positive test of CR 0x18 at 48c006 (Stage 16 T8): no synthetic fixture found where exchange 2's
+  ratchet routs an attacker held in exchange 1, so the 0048c510-applies-CR-0x18 mutant survives. A
+  corpus or oracle case, or a ratchet seam, would close it.
 - Mutation survivor (pre-existing, ranged): `resolveFireExchange`'s 0048e740 attacker `moraleCheck`
   passed difficulty 0 instead of the attack's survives the suite. Add a test at the next touch of the
   ranged body (#53).
