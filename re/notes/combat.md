@@ -5528,6 +5528,12 @@ never touches.
 
 ### Validation against the owner's 5-attack oracle (Beginner, p=65% flat)
 
+> **Superseded by Stage 16 T2a (2026-11-20; "Stage 16 T2a — per-exchange decrement call sites and the
+> oracle fixture" at the end of this file):** the decomposition below assumes two exchanges per melee and
+> a random 65 % roller. The exact fit is ONE `0048aba0` exchange per attack with `00466b80` reseeding
+> `srand(0)` on every call (a fixed f(N, p)); the two-exchange split and the stat-decrement tuning built on
+> it are wrong in every row.
+
 **Attacker identity correction, mid-investigation**: the initially-assumed
 attacker (unit 1015) never actually attacked (a port-grind auto-pick leaked
 into the framing) — its stat7/stat8 genuinely never move across all 5 real
@@ -8479,6 +8485,7 @@ for Stage 16 beyond the `+0xac == 5` attacker deletion that follows from Q6/Q9.
   check"), so that fit's component split is wrong; the one-exchange budget (one terrain pair per
   role, one hot-lead pair per volley, the `004671a0(…,6)` roll after a `00463df0` raise, the
   found-branch rolls for a5) was not re-fitted to the stat7/stat8 deltas here.
+  **Re-fitted in Stage 16 T2a** (end of this file): one exchange and the fixed roller fit every row.
 - `[0x519e4c]`'s value for a one-defender `48cd74` store: session history (Q9); a capture at
   `48cd74` settles one session only.
 - `00497760` (#45): its flee destination (whether it can end on a lifted attacker's hex), its
@@ -8497,3 +8504,90 @@ for Stage 16 beyond the `+0xac == 5` attacker deletion that follows from Q6/Q9.
 - `+0xcc`, `+0xd4`, `0040c920`, `0x4f9ef8` bookkeeping: seen, not mapped.
 - The grind predictions (A Q-A6) were not re-run; every line also shifts because the port's
   exchange-2 decrements and return round draw RNG the original does not.
+
+## Stage 16 T2a — per-exchange decrement call sites and the oracle fixture (2026-11-20)
+
+Labels as in the T1 pins. Raw windows: `re/export/stage16-evidence/t2a/pins/` (capstone over
+`gamefiles/WIN95/Cwg2.exe`, sha256 `fefd2c9a…b161`, via `re/export/stage15-evidence/disasm.py`).
+
+### Decrement call sites, exchange 1 (B, both wrappers)
+
+`[0x519e30 + 4i]` is D[i], `[0x519e38]` is A0, `[0x519e78]` the defender count (Q1). Each
+hot-lead pair is `004674e0` (health, `+0x78`) then `00467640` (org, `+0x74`), both on the victim of
+the shot with the stored `00462700` fraction; each terrain pair is `00466870` (health) then
+`00466730` (org) with the kind pushed as an immediate.
+
+| Wrapper | # | Sites | Unit | Call | Loop |
+|---|---|---|---|---|---|
+| `0048aba0` | 1 | `48aefc`, `48af14` | A0 (`[0x519e38]`) | hot-lead pair, per defender shot (the defenders' volley) | over i, back-edge `48af58` |
+| | 2 | `48afb4`, `48afc1` (`push 3`) | D[i] (`[edi]`, `edi = 0x519e30`) | terrain pair, kind 3 | over i, `48b001` |
+| | 3 | `48b208`, `48b21d` | D[i] (`[ebx]`) | hot-lead pair (the attacker's volley) | over i, `48b261` |
+| | 4 | `48b2c6`, `48b2d6` (`push 4`) | A0 | terrain pair, kind 4 | once |
+| `0048c510` | 1 | `48c96f`, `48c984` | D[i] (`[ebx]`) | hot-lead pair (the attacker's volley first) | over i, `48c9c8` |
+| | 2 | `48ca2d`, `48ca3d` (`push 4` at `48ca25`) | A0 | terrain pair, kind 4 | once |
+| | 3 | `48cb7f`, `48cb97` | A0 | hot-lead pair, per defender shot (the defenders' volley) | over i, `48cbdb` |
+| | 4 | `48cc38`, `48cc46` (`push 3`) | D[i] (`[ebp]`, `ebp = 0x519e30`) | terrain pair, kind 3 | over i, `48cc79` |
+
+The found branch `00498be0` (a5's defender) adds `004671a0(D, 0, 5)` (stat8, `498f6d`) then
+`00467340(D, 0, 5)` (stat7, `498f79`). Health before org at every pair. The `0048aba0` rows agree
+with oracle-fit F3's call list.
+
+### Constants (B)
+
+- `004674e0`: N = round(3·pct) (`4675ae fmul [0x4ea228]` = 3.0); `00467640`: N = round(1.5·pct)
+  (`46770e fmul [0x4ea258]` = 1.5); pct = 100s / (4 − (50 − 100s)·0.02·3). The boost (`00466610`,
+  `4675d3`) is added only when N > 0; the call to `00466b80` is made even with N = 0 (`4675ea push 0`,
+  `4675ee call`).
+- `00466870`/`00466730`: N = |round(col × 0.5)| (`fmul [0x4ea268]` = 0.5) + boost when N > 0.
+- `00466b80`: p = 65 when `[0x5f3df8]` = 0 (`466bc9..466bd5`), the caller's p otherwise; then
+  `466cb3 push 0; 466cb7 call 004deff0` (`srand`: `4deff4 mov [0x4ffe3c], eax`) on every path
+  (difficulty ≠ 2 jumps to `466cb3` from `466bf0`), then N calls of `004df000` counting
+  `rand % 100 < p` (`466cd4 cmp edx, ebx; jge`: strict). `004df000` is the MSVC LCG: the `lea/shl`
+  chain at `4df005..4df015` is seed·214013 + 0x269ec3 (214013 = 0x343fd), result
+  `(seed >> 16) & 0x7fff` (`4df021..4df026`). So every decrement is f(N, p); for p = 65,
+  f(0..30) = 0 1 2 3 4 5 5 5 5 6 7 8 9 10 10 11 12 13 13 13 13 13 13 14 15 16 17 17 18 19 19.
+
+### Session facts of the capture (oracle-fit F1; arithmetic)
+
+Beginner (p = 65); day phase on both turns (boost 0; only the (0, 0) boost pair fits); a1 and a2 in
+one Confederate half; a full turn boundary (the Union half) between the a2 and a3 dumps; a3–a5 in
+the next Confederate half. All four melee attacks are ordinary `0048aba0` (2021 is in formation 1
+throughout, no rear byte set at the opposite direction), one defender and one attacker each, no
+Charge in a2–a4 (a5 undetermined: the capture path is the same), no leader hit.
+
+### The fixture (`engine/tests/melee_oracle_fixture.h`, generated)
+
+Generated by `re/export/stage16-evidence/t2a/extract_fixture.py` (evidence; `--check <header>`
+diffs a committed header against the dumps) from `re/extracted/dyntrace-oracle-w3/
+20260731T105605_after-attack-1` .. `20260731T110132_after-attack-5` (roster records, combo block).
+It holds: the participants' roster rows in every dump; each dump's combo block (slot outcomes,
+men-lost accumulators, the raw DF/AF); every unit's hex at each attack instant (the port's HARDEE1
+start positions differ from the session's); the 34 `00466b80` calls of a2–a5 in call order with N,
+before, after and (hot-lead) the shot's severity; `kOracleF65`. The generator asserts that every
+chain of calls takes the before-dump values to the after-dump values and that the severities give
+the combo block's men losses (attacker 67/48/24/2, defender 81/75/53/31). The test
+`[stage16][oracle]` re-checks the chains from the header (f(N) per call, the floor at 1, 8 calls per
+exchange, the found branch only in a5).
+
+**a3's start is inferred, NOT ESTABLISHED.** 2021 starts a3 at stat7 72 / stat8 60 / men 896: the
+a2 dump (67/55) plus +5/+5 at the turn boundary, the unique exact solution of the a3 replay
+(oracle-fit `fit-a3-search.txt`). +5 = f(7, 65), the deterministic Rest gain the other resting
+Union units show, but 2021's supply did not rise (7 → 6 is a3's own −1).
+
+**T-pin open for T2b (spec T2a item 5): the +5/+5 at the turn boundary.** Which original mechanism
+gives a resting unit +5/+5 without resupply: the auto-Rest sweep (`004c00b0` via `004c0070`,
+orders.md §5d; port `sweepIdleUnitsForAutoRest`), whose resupply part has gates (tier, pool), or
+the settling pair. T2b checks the port's sweep against the fixture under the fixed roller; until
+then the replay keeps the inferred start.
+
+**The Stage 8 W3 two-exchange decomposition is superseded** ("Validation against the owner's
+5-attack oracle" above; Q7 "Oracle check"): one exchange and the fixed roller reproduce every
+stat7/stat8 delta of a2–a5 exactly; two exchanges double every row.
+
+### The replay tests (staged)
+
+`engine/tests/melee_oracle_test.cpp` holds the visible f(N) check and three hidden replay tests
+(`[.][oracle-replay-t5]`, `[.][oracle-replay-t6]`, `[.][oracle-replay]`), enabled by T5, T6 and T7.
+They run the real sequence on the HARDEE1 corpus map with every unit placed from the fixture and
+inject only what depends on the original's unknown stream state, through `AttackOptions::testSeam`
+(`AttackTestSeam`: the raw DF then AF per shot in the faithful firing order, and no leader roll).
