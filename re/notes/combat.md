@@ -1772,6 +1772,11 @@ attacking unit). It:
    a genuinely different offset (`+0xac` vs `+0xd8`) with its own confirmed
    identity now.
 
+   > **Superseded by Stage 16 T1 pins (2026-11-20), Q2:** return 2 is pinned (`4639b1`,
+   > `4639c1`, `4639ca..4639e6`) and is the **surprise attack** (order-time notice string 21,
+   > or 48 in the melee ladder when that occupant's Range > 1); it runs the whole `0048c510`
+   > resolution (volley order, predictor timing, supply position), not only a cover change.
+
 `FUN_0048aba0` (a `do_the_combat` wrapper, see below) calls
 `FUN_00463840(g_DefendingUnitNum, g_AttackFromHex, g_HexBeingAttacked, 1,
 attackingUnit)` immediately after computing `g_DefendingUnitNum`, and — this
@@ -2516,6 +2521,13 @@ the "determine via `FUN_00463840`" entry point. `0048dee0`(256 lines)/
 "dig" section's own note) but call the identical `FUN_00462700`/`FUN_00462a60`
 pair with the same argument shape at every site grepped this pass — no
 divergent formula found in any of the four.
+
+> **Superseded by Stage 16 T1 pins (2026-11-20), Q4/Q10:** `DAT_004ee810` is not the only
+> behavioural difference. `0048c510` fires the attacker first, runs the attacker predictor
+> before any fire, charges the attacker's supply before the return volley, passes p4 = 1 to the
+> attacker's firepower, has no `48b188` fraction reuse, stores `[0x519e48+4*edi]` at `48cd95`,
+> and has no CR 0x18 (only `0048aba0` exchange 2 dispatches it; CR 3 is `0048c510`'s alone). It
+> is reached for the surprise attack (`00463840` result 2) as well as the rear attack.
 
 ### Leader-death — RESOLVED below (was: NOT reached from any of the four wrappers, OPEN, Task 9b)
 
@@ -3336,6 +3348,11 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    return gate on a guess -- flagged so a future accuracy-model pass reconciles
    both against the real per-distance-band data together, not piecemeal.
 
+   > **Superseded by Stage 16 T1 pins (2026-11-20), Q16:** for a Range > 1 attacker
+   > (`0048e740`) there is no ordinary return round to gate: the attacker takes casualties only
+   > in the counter-battery block (`48effd`/`48f044`), entered after the defending side's "yes"
+   > to modal `0x6b` and per defender with Range > 1. The reach gate stays meaningful for melee.
+
    **`weaponRangeFlag` (`param_4`) gate -- RESOLVED (Wave 5 Task R, 2026-07-23),
    supersedes "remain open" above for THIS gate specifically** (`coverGate`/
    firepower `param_6` was still untouched at this Wave 5 checkpoint; Stage 12
@@ -3474,6 +3491,12 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    | `0048c510` round 2 (objdump `0x48d385`) | attacker's shot | HTHCF, REAR | 1 |
    | `0048c510` round 2 (objdump `0x48d6a5`) | defender's shot | HTHCF, REAR | 1 |
 
+   > **Superseded by Stage 16 T1 pins (2026-11-20), Q7:** the claim above that every ordinary melee reaches
+   > the second round is reversed. `[0x519e48]` is the attacker's outcome, and the force branch at `48b6a3` sends the attacker to `00498990(0)`
+   > with **no** exchange 2; exchange 2 (`48b913` / `48d2b4`) runs only for a Charge whose
+   > attacker's outcome is 0 and whose target hex is still occupied. The four "round 2" rows are
+   > Charge-only.
+
    (Twelve rows: the `0048e740:204` nested call is the one deliberate
    exception, discussed on its own below — the OTHER eleven fit a single
    rule perfectly.) Also grepped (Issue 1, spec review): FOUR more
@@ -3521,6 +3544,11 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    `0048e740` reuses `FUN_004654d0`'s shape even for its return round, unlike
    `0048aba0`/`0048c510`). What the port does NOT model is the SEPARATE,
    NESTED `0048e740:204` call — see backlog item 15 below, corrected to match.
+
+   > **Superseded by Stage 16 T1 pins (2026-11-20), Q16:** `0048e740:76` (`48e9a3`) is a dead
+   > store: its result in `0x519e60+4i` is never read, though each call draws one `rand()`. It
+   > is not a return round, so the port's `kRangedMutual` return round models nothing in the
+   > original; the nested `:204` call (`48ee24`) is the only defender fire at the attacker.
 
    Regression coverage (`combat_test.cpp`, Wave 5 Task R fix round 2): five
    dedicated tests — an ordinary (non-rear) forward melee strike gets NO
@@ -3968,6 +3996,11 @@ exactly where the Stage 6 backlog left it.
    `0048dee0` does not. Confirmed line-by-line this pass, closing the prior
    Task 15 spot-check item.
 
+   > **Superseded by Stage 16 T1 pins (2026-11-20), Q16 and Q1:** `0048e740`'s roles-swapped
+   > casualty loop is the counter-battery block, not an ordinary return round; and
+   > `DAT_00519e7c` is 2, not 1, when setup takes the `[0x4f9ee4] != 0` branch with two units in
+   > the attacker's hex (`496074`), so the attacker loop below can run twice.
+
    **NEW finding, independently re-verified against all four wrappers'
    decompiled bodies (grepped every `combat_DrlRoutCheck`/`RetreatCheck` call
    site in each): `0048e740` uniquely carries a SECOND rout/retreat check,
@@ -4051,6 +4084,12 @@ exactly where the Stage 6 backlog left it.
    original passes `0`. Those are backlog item 1/forward-round fidelity
    questions, deliberately untouched by F2 (which is scoped to the return-fire
    direction only). combat.h's `resolveAttack` doc note updated to match.
+
+   > **Superseded in part by Stage 16 T1 pins (2026-11-20), Q16:** only two of the three are
+   > return-fire wrappers. `0048e740` has no ordinary return round (`48e9a3` is a dead store); its
+   > only defender fire at the attacker is the counter-battery block. The rear-flag conclusion is
+   > unaffected. `00463840`'s result also feeds `0048e740`'s `0x4f9eec` (Q2).
+
 9. **The fire-estimate panel number (`rules/fire_estimate.cpp`, Stage 6
    Task 11) does NOT explain gameplay.md Sec.8's own "dug-in: FP gained 1"
    or "formation change: FP dropped by 1" (non-cavalry) observations.**
@@ -4356,6 +4395,12 @@ exactly where the Stage 6 backlog left it.
     ports the nested duel mechanic must carry the `*0.1` sub-branch (and its
     own gate) with it separately.
 
+    > **Superseded by Stage 16 T1 pins (2026-11-20), Q16:** the roles are resolved:
+    > `DAT_004f9ee4` = the defending side answered Yes to "Artillery Duel Question" (modal
+    > `0x6b`), `DAT_004f9ee0` = it chose to withdraw its artillery (modal `0x6a`), both decided
+    > at order time in `00490430`; `0x519e38[]` is the attacker slot array. There is no ordinary
+    > return round at `:76`; this block is the only defender fire at the attacker.
+
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,
 genuinely valuable for catching Tasks 11-15's own regressions -- NOT an
@@ -4497,6 +4542,12 @@ a same-side/friendly-combo edge flag — initialized `0` at `0048e740:40`
 and set `1` only when `attacker.side == defender.side` at `0048e740:51`
 (a friendly-fire/self-combo guard for that wrapper's own combo setup, not
 a per-round escalation toggle).
+
+> **Superseded by Stage 16 T1 pins (2026-11-20), Q6/Q9:** `0048c510`'s exchange-1 store at
+> `48cd95` writes `[0x519e48 + 4*edi]` with `edi` = the defender count, i.e. D0's men lost (two
+> defenders) or A1's slot outcome (one defender), not 2. And the ratchet is not unconditional:
+> it runs only when some defender's pre-fire `00464330` outcome is 0 (`48b003`, `48c77d`), and
+> keeps the larger value (`48b01c cmp eax,[0x519e48]; jl`).
 
 **Port-side attacker casualty-timing note (non-blocking; combat.h's own
 predictBreakOutcome citation carries the short version of this).** The
@@ -5419,6 +5470,14 @@ gate found in either body (confirmed by a full-body read of both this
 round). `0048e740` additionally runs its own internal return-fire sub-step
 within that single exchange (both roles' pairs still fire only once each).
 
+> **Superseded by Stage 16 T1 pins (2026-11-20), Q7, Q16:** `DAT_00519e48` is the
+> **attacker's** outcome, not the defender's, and the gate's polarity is the reverse of both
+> readings here: an ordinary melee has **one** exchange; the second runs only for a Charge
+> (`[0x4ee808] != 0`) whose attacker's outcome is 0 and whose target hex is still occupied. The
+> supply deltas in the same dumps show one exchange in each of a2–a5 (Stage 16 Q7 "Oracle
+> check"), so the four "2×" rows below are wrong and the component fit built on them needs
+> redoing. `0048e740` has no return-fire sub-step outside the counter-battery block.
+
 | Wrapper | Kind | Exchange count | Terrain-pair calls (component 1) | Hot-lead-pair calls (component 2) |
 |---|---|---|---|---|
 | `0048aba0` (melee, primary) | direct dispatch, weapon range-class ≤1 | **1× or 2×**, conditional on `local_14` (above) | 2 or 4 (1 defender-role + 1 attacker-role call per exchange) | 2 or 4, same gating |
@@ -5703,6 +5762,15 @@ section's own prior text:
      attrition_test.cpp`'s own updated tests for the byte-derived assertion
      and the kShortNoReturn/kRangedMutual asymmetry's own mutation tooth.
 
+   > **Superseded by Stage 16 T1 pins (2026-11-20), Q7:** this reconciliation reads the
+   > `goto` as "force exchange 2". The bytes (`48b5c6..48b6de`) show the forced branch is
+   > `L = 2` → `hist 0xa` → `00498990(0)` → tail, and `48b6d3 cmp L,0; je 48b913` enters exchange
+   > 2 only when L stayed 0, i.e. AO = 0, hex occupied **and** `[0x4ee808] != 0` (Charge).
+   > `DAT_00519e48` is the attacker's outcome (setup `49602a`), not "defender standing". So the
+   > port rule `secondExchangeFires` unconditional (and its Stage 11 refinement) is inverted.
+   > The oracle never showed a second exchange: supply fell by exactly 1 per side in every melee
+   > (Stage 16 Q7 "Oracle check"), so "the 2-exchange branch fired anyway" was a mis-fit.
+
 **Acceptance result — the headline**: `--grind-unit 2021 --grind-attacks 60`
 against HARDEE1 (Hall's Bde, the SAME unit this section's own oracle
 capture used), seed=1: pre-W3 tip (`e2e0016`) breaks the defender at attack
@@ -5913,6 +5981,12 @@ not approximate decompiler line numbers.
 | `46549c` via `4641ea` | live retreat aggregate | F | hex(U) | U | 0 | attack R (0 or 1) | `hexFirePowerAgainst` in `retreatCheck` |
 | `4645fc` | live `00464330` pre-fire direct | F | O | U | 1 | attack R (0 or 1) | **unported pre-fire policy** |
 | `46549c` via `46461a` | live pre-fire aggregate | F | hex(U) | U | 0 | attack R (0 or 1) | **unported pre-fire policy** |
+
+> **Superseded by Stage 16 T1 pins (2026-11-20), Q16:** row `48e9a3` is not an "ordinary
+> defender return": its result is never read (a dead store that draws one `rand()` per
+> defender), so the port's `kRangedMutual` return shot has no original counterpart; `48ee24`
+> (counter-battery) is the only defender fire at a ranged attacker. Rows `48b94a`, `48bbe4`,
+> `48d385`, `48d6a5` are exchange-2 calls and run only in a Charge (Q7, Q8).
 
 `00465420` has precisely the three callers listed above (`00463f20`,
 `00464330`, `00464760`). The four wrappers call `00464330` in their
@@ -6538,6 +6612,10 @@ via `combat.h` `weaponIsIndirect`).**
   `attackerMoraleChange` and the pool/VP accrual. `AttackResult::indirect`
   carries the shot.
 
+  > **Superseded by Stage 16 T1 pins (2026-11-20), Q16:** `0048e740` has no ordinary return
+  > fire; "keeps the ordinary return-fire" describes the port's round, which has no original
+  > counterpart outside the counter-battery block.
+
 **Full Visibility boundary.** Every unit is treated as spotted (`00434300`
 marks all units, roster `+0xf4 = 1`). Turning Full Visibility off
 (spotting `00434300/4500/4610`) is unsupported, and the preference has no
@@ -6835,6 +6913,11 @@ unaffected. The other four sites store 2 (`48b403` `edx = 2`; `48bff6`,
 `48d9ad` `ebx = [0x519e48]`; `48f46c` `ebp = [slot+0x10]`). Relocation
 guards: `48b6c2`, `48c2c6`, `48d043`, `48dc56` all `cmp [esp+0x18], 2; jne`
 then `push 0; call 00498990`.
+
+> **Superseded by Stage 16 T1 pins (2026-11-20), Q9:** two defenders is settled from code
+> (`[0x519e50]` = D0's men lost to this attack; 5 gets the attacker deleted in the tail). One
+> defender reads A1's slot, seeded only while the last ranged attack's counterfire flag is still
+> set and an attacker hex holds two units: session history, not settleable by one capture.
 
 `0048dee0` has no attacker store and calls `00498990` unconditionally
 (`48e54c`). The attacker never goes through `00498be0`. Order inside the melee
@@ -7451,6 +7534,11 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
   `48ed75..48ed95`, before the defender loop (`0048dee0` at `48e37e..48e385`). The port charges
   it after the attacker's morale check and before the relocation (`supplyCost` is 1 for every
   resolved attack); the morale checks still read pre-cost supply (WATCH S15-B14).
+
+  > **Sharpened by Stage 16 T1 pins (2026-11-20), Q11:** "before the defender loop" means before
+  > the morale loop; the decrement follows the forward-fire loop (`48ea4a..48ecfe`), which reads
+  > the pre-cost supply, so the faithful order is forward fire → −1 → morale.
+
 - Leader id joins are LAST-match: `00408b70`'s org pass and unit join have no break, and `.LDR`
   id 21012 appears twice in 18 shipped files (CHAMP1 org 98 pool slot 1 → row 1039, not 340).
   One `Roster` id→row map, last-wins, serves every join. Every row with a referenced id is
@@ -7525,3 +7613,887 @@ Pass-4 Tier A/B/C port description; the `attackerTrappedDestroyed` mention; the 
 "search-or-destroy" port fix; the Stage 14 `00464e50` empty-hex-only statements; the Q6 port
 mapping table; the Q9 record table's `00408b70` tags (now B); the Q9 port mapping and data table;
 the Q10 port verdict ("health 100").
+
+## Stage 16 T1 pins — melee and ranged wrapper resolution (2026-11-20)
+
+Notes-only. Binary `gamefiles/WIN95/Cwg2.exe` (sha256 `fefd2c9a…d993b161`, image base
+0x400000), capstone 5 from system `python3`. Evidence (gitignored) under
+`re/export/stage16-evidence/t1/`: lane **A** (melee wrappers `0048aba0`/`0048c510`, `A/INDEX.md`),
+lane **B** (ranged wrappers `0048dee0`/`0048e740`, helpers `00498990`, `004974c0`, `004dca30`,
+`B/INDEX.md`), and two independent, unanchored re-derivations, **V-melee** and **V-ranged**
+(`V-melee/INDEX.md`, `V-ranged/INDEX.md`), each ending with its disagreements with the lane.
+This section is the reconciled account; the lane files hold the raw windows and scripts.
+
+Tags: **2D** = two derivations agree (a lane and its verifier, each from its own bytes);
+**1D** = one derivation (named); **ADJ** = the lanes disagreed and the bytes were re-disassembled
+for this section (`re/export/stage15-evidence/disasm.py`); **MODEL** = the port's own pinned
+routines run over the shipped corpus; **U** = not established. Port lines are at `05f5f1e`.
+
+Conventions. Roster `[0x7d0fc0] + unit*0xf8`; offsets as in "Stage 15 T1 pins" (`+0x74` stat7,
+`+0x78` stat8, `+0x7c` stat9, `+0x8c` hex, `+0x90/+0x94` col/row, `+0x9c` supply, `+0xa4..+0xa9`
+attacked-from bytes, `+0xac` outcome code, `+0xb0` formation, `+0xbc` men, `+0xd0` dug in).
+UNITTYPE `[0x7d0d0c] + type*100`, class at `+0x2c` (1 Infantry, 2 Engineer, 3 Specialist, 4 HQ,
+5 Cavalry, 6 Scouts, 7 Artillery, 8 Horse Artillery, 9 Heavy Artillery, 10 Mortar, 11/12
+naval/fixed). WEAPON `[0x7d0fc8] + weapon*0xdc`, Range at `+0x8c`. **Map cell** =
+`0x636340 + (100*col + row)*0xa8`: `+0x0c` u2, `+0x38` elevation, `+0x40/+0x44` two dwords
+read by the capture's history test (meaning not pinned), `+0x50/+0x54` occupant roster
+indices, `+0x58/+0x5c` occupant ids, `+0x60` occupant count, `+0x94` terrModIdx. (Lane A and
+V-melee wrote the same cells from base `0x636380`/`0x636390`, i.e. 0x40/0x50 lower offsets.)
+`hist(u, v, k)` = `00467c80(u, v, 0, k)` (the event/history credit). "AO" = the attacker's slot
+outcome `[0x519e48]`; "DO[i]" = defender `i`'s slot outcome `[0x519e40+4i]`; "L" = the wrappers'
+exchange-state local (`0048aba0` `[esp+0x18]` canon 0x18; `0048c510` canon 0x1c).
+
+### Q1. Slot arrays and setup `00495ea0` (2D: A, V-melee, B, V-ranged)
+
+Both melee wrappers reach setup through `00492130(1, 1, …)` (`48ad05` / `48c64f`; jump table
+`0x492b30[0]` → `492169` → `call 495ea0` with arg 1); `0048dee0` and `0048e740` through
+`push 1` (`48e841` in `0048e740`). Four parallel arrays, stride 4, array stride 0x10; index 0/1 =
+defenders, 2 = attacker A0, 3 = second attacker A1:
+
+| Base | idx 0 / 1 (defenders) | idx 2 (A0) | idx 3 (A1) | Seeded by setup |
+|---|---|---|---|---|
+| `0x519e30` unit ids | `519e30` / `519e34` | `519e38` | `519e3c` | target-hex occupants (`495fc0`); A0 = `[0x6027a8]` (`496005`); A1 the attacker hex's other unit (`496086`) |
+| `0x519e40` slot outcome | `519e40` / `519e44` | **`519e48`** (AO) | `519e4c` | **each unit's roster `+0xac`** (`495fde`, `49602a`, `4960a2`) |
+| `0x519e50` men-lost accumulator | `519e50` / `519e54` | `519e58` | `519e5c` | 0 (`495fd2`, `49600d`, `49608e`); `00462a60` adds the men removed through its last argument (`462abf mov eax,[esp+0x38]; 462ac3 add [eax],edi`) |
+| `0x519e60` firepower | `519e60` / `519e64` | `519e68` | `519e6c` | 0 (`495fea`, `49603f`) |
+| `0x519e80` "out" flag | `519e80` / `519e84` | `519e88` | `519e8c` | 0 (`495fe4`) |
+
+Scalars: `0x519e70` defender hex (= `param_3`, `495f02`), `0x519e74` attacker hex (A0 `+0x8c`,
+`495f38`), `0x519e78` defender count (target cell `+0x60`, `495f0f`), `0x519e7c` attacker count (1,
+or 2 in the A1 branch, `496035`/`496074`).
+
+- **A1** exists only when `[0x4f9ee4] != 0` (`49601e`) and the attacker's hex holds two units
+  (`49601e..4960b8`). Otherwise `0x519e3c/0x519e4c` are never written by setup: `.data` raw size
+  ends at `0x501400`, so the cell is zero-fill at load and afterwards keeps its last value.
+- **Defender slot**: UNITTYPE `+0x34` ≠ 2 → slot 0; == 2 with two occupants → slot 1
+  (`495f9d..495fc0`). Two units both ≠ 2 would both land in slot 0 (seen in passing).
+- **Specialist collapse** (ADJ, item 2 of "Disagreements"): `4960cb cmp [type+0x2c],3; jne 496110`
+  — class 3 = **Specialist**, not artillery. With two defenders and `[0x4f9ee8] == 0`
+  (`4960db`) slot 1 is copied over slot 0 (`4960e4..4960f4`); the count is set to 1 in both
+  branches (`4960fa`, `496106`).
+- **Seed**: AO = A0's `+0xac` at attack start (`496024 mov eax,[att+0xac]; 49602a mov
+  [0x519e48],eax`), DO[i] = each defender's `+0xac`, A1's slot = its `+0xac`.
+- `[0x4ee808]` (Charge) after setup: setup saves, zeroes and restores it, then (arg ≠ 0) sets
+  `[0x4ee808] = [0x4f4924]` (`4963b1..4963be`); the wrapper wrote `(param_4 == 3)` to both cells
+  first (`48ac39`/`48ac3e`; `48c5a0..48c5b5`). No writer of either is reachable before the gates
+  (A static closure, V-melee writer sweep), so **Charge at every gate = `param_4 == 3`**.
+- `[0x4ee810]` (attack-wide rear flag): setup zeroes it (`49630b`); only `0048c510` sets it to 1
+  (`48c65c`).
+
+**Port today:** `resolveAttack` (`engine/src/rules/combat.cpp:1496`) has no slot arrays and never
+reads the attacker's or defenders' `outcomeCode` (`grep outcomeCode rules/combat.cpp` is empty);
+`fixupDefenderSet` (`combat.cpp:1480`, called at `:1619`) does the slot ordering and the
+Specialist collapse. **Port needs:** per-attack slot outcomes seeded from `outcomeCode` for the
+defenders, the attacker and (when it exists) A1; A1 itself only with the counter-battery state
+(Q16).
+
+### Q2. Dispatch `00463840` and the order-time notices (2D; notice ids ADJ)
+
+`0048aba0` has one caller, `0044d3c2` in `0044d2b0` (attack command), with
+`(attacker, attacker+0x8c, targetHex, type)` for `type ∈ {2, 3}`; type 0 → `0048e740`
+(`44d41a`), type 1 → `0048dee0` (`44d44e`). Type 3 is the Charge, whose price the caller paid
+before the call (`44d334..44d38a`). `0048c510` has one caller, `48ac97` in `0048aba0`, same four
+arguments, taken when `48ac87 call 00463840(def0, attackerHex, targetHex, 1, attacker)` returns
+non-zero (`48ac8f test eax,eax; je 48aca7`); `0048aba0` returns right after (`48ac9c..48aca6`).
+`def0` is the target cell's first occupant (cell `+0x50`, stored to `0x5f4d60`).
+
+`00463840(def, attHex, tgtHex, mark, attacker)` (`raw-463840.txt` in A and V-melee):
+
+1. `dir = 00434230(tgtHex, attHex)` (`463892`); `opp(dir)` from the local table {3,4,5,0,1,2}
+   (`463843..46387f`).
+2. `4638b2 cmp byte [def + 0xa4 + opp(dir)], 0; je` → non-zero sets `ebx = 1`.
+3. Only when `mark != 0` (`4638f3`) and the attacker's weapon Range ≤ 1 (`4638fb cmp esi,1;
+   jg 46398e`): every target-hex occupant gets `byte [occ + 0xa4 + dir] = 1` (`463963`). The test
+   in 2 is made **before** this marking.
+4. `46398e test ebx,ebx; je 46399c` → **return 1** (rear attack, a pincer from the opposite
+   side). Takes precedence.
+5. Else **return 2** (`4639e8`) when `def +0xb0 == 0` (`4639b1`, formation 0: march / limbered),
+   `def +0xac == 0` (`4639c1`) and class ∈ {1, 2, 7, 8, 9, 10} (`4639ca..4639e6`): the
+   **surprise attack**. Cavalry, HQ, Specialists and Scouts never qualify.
+6. Else **return 0** (`4639f5`).
+
+**Both 1 and 2 run `0048c510`**; 0 runs `0048aba0`'s own body. `0048c510` also issues CR 3
+(`48c6c9`), whose handler `00495a90` is a stub (two log calls, `xor eax,eax; ret`): no question
+is asked.
+
+**Notices (ADJ).** The wrappers show none. The two order-time ladders call `00463840(occ, DAT_004f9ed4, target, 0, attacker)`
+(`4907e7..490816` pushes; on the ranged path the writer of `DAT_004f9ed4` was not checked)
+for each target occupant and stop at the first non-zero result, then call
+`00483e50(0x66, 3, 0, title, body)`:
+
+| Ladder | Call | Result 1 | Result 2 |
+|---|---|---|---|
+| ranged `00490430` (code-0 branch, `490796 test esi,esi; jne 490bc9` not taken; hostile target `4907cc`) | `490817` | `49084c`: title 382 "NOTICE" (`0x5e10ac`), body **20** "The attack is coming from behind…" (`0x5e0afc`) | `49085a`: title 385 "SURPRISE ATTACK !!!" (`0x5e10b8`), body **21** "We have caught 'em with their britches down boys, have at 'em!" (`0x5e0b00`), always |
+| melee `00491260` (code 0, combat.md Q1) | `4915be` | `4915f3`: NOTICE / **20** | `491601..491668`: SURPRISE / **48** "We have caught them limbered up!…" (`0x5e0b6c`) when that occupant's weapon Range > 1 (`491644 cmp [..+0x8c],1; jle 491655`), else **21** |
+
+String slots → ids from `0041a570`'s `0041cb10(id, slot)` pushes (`push slot; push id`):
+`41a654/41a656` slot 0x13 ← id 20, `41a660/41a662` slot 0x14 ← id 21, `41a7a4/41a7a6` slot 0x2f ←
+id 48, `41bd61/41bd66` slot 0x17f ← id 382, `41bd97/41bd9c` slot 0x182 ← id 385; texts from
+`re/export-resources/string_2.txt`, `string_4.txt`, `string_24.txt`, `string_25.txt`.
+
+**The ranged wrappers also consume the result** (re-read for this section; neither lane
+covered it). `00463840` has nine callers (`--xref`): four in `00438d6a..0043926a` (not walked),
+`48ac87`, the two ladders, and one per ranged wrapper, inside the per-defender forward-fire loop:
+`0048dee0` `48e1ed` and `0048e740` `48ea9c`, both `00463840(D[i], [0x519e74], [0x519e70], 1, A0)`
+(`48ea86..48ea9b`). The result goes to `0x4f9eec` (`48e1f5`, `48eaa4`) and **any non-zero result
+(1 or 2) multiplies that defender's forward fire ×1.5** (`0x4ea498`): `48e1fa test eax,eax; je
+48e20c` / `48eaa9 cmp eax,ebx; je 48eabb` (`ebx` = 0 from `48ea4f`, not written in the loop);
+`48e202`/`48eab1 fmul [0x4ea498]`. With mark = 1 the attacked-from bytes are set when the
+attacker's Range ≤ 1, i.e. by `0048dee0` (Range 1) and never by `0048e740`. So the surprise case
+(2) also boosts ranged and short-range fire, per defender.
+
+**Port today:** `checkRearAttack` (`combat.cpp:224-248`) reproduces steps 1–4 (first occupant,
+test before mark, mark gated on Range ≤ 1) and returns only case 1; it is called once per attack
+(`:1590`) and the dispatch picks `kRearAttack` iff rear and Range ≤ 0 (`combat.cpp:1597-1600`).
+`result.rearAttack` feeds the firepower context and the leader roll (`:1716`, `:1725`), not a
+×1.5. No case 2 and no notice text (no "behind"/"britches"/"limbered"/"SURPRISE" in
+`engine/src`). **Port needs:** case 2 (evaluated only when case 1 fails) selecting the
+`0048c510` path for melee; for the ranged dispatches, a per-defender `00463840` call in the
+forward loop with both cases giving ×1.5 (and the marking for Range 1); the two ladders'
+notices (ids 20/21/48 per the table).
+
+### Q3. `0048aba0` exchange 1, order of events (2D: A, V-melee)
+
+Notation: `462700(victim, shooter, amount, victimOutcome, isAttackerVictim, 0)` returns the
+casualty fraction; `462a60(victim, frac, isAttacker, leaderFlag, 0, &acc)` removes
+`round(men*frac)` (at least 1 when `00475180(victim) > 1`, `462aaf..462aba`) from `+0xbc`;
+`4654d0(shooter, target, p3, p4, p5, p6)` is firepower and draws one `rand()` iff `p5 != 0`
+(`465652 cmp [esp+0x60],0` = arg 5 at frame depth 0x4c; `465659 call 00466490` →
+`466493 call 004df000`; the only earlier exit, `4654ed`/`4654f9`, is for an out-of-range target
+index).
+
+1. `48acec`: attacker `+0xd0` ← 0 unless class ∈ {3, 7, 8, 9, 10} (`48acd3..48acea`).
+2. `48ad05` CR 1 (Q1); `48ad13 00490290(D0)`; `48ad25 004aeff0(attacker, 3, 1)`; `48ad3c` CR 2.
+3. **DF[i] = `4654d0(D[i], A0, 0, 1, 1, 0)`** for every defender (`48adc4`, store `48adcc`):
+   one `rand()` per defender.
+4. `48ade4 00496e00(0x1d, …)`: CR 0x1d (stat9 refresh) for every defender whose out flag is 0.
+5. **DO[i] = `00464330(D[i], A0, 1)`** for every defender (`48ae09`, store `48ae11 mov
+   [edi-4],eax`, `edi` walking `0x519e40`): the defenders' outcomes are first decided here,
+   **before either volley** (ADJ, item 3).
+6. **Defenders' volley** (`48ae31..48af5e`): amount = DF[i] ×0.25 if DO[i] = 1 (`48ae3e`), ×1/6
+   if 2 (`48ae5c`); `00403650(D[i], tgt, 1)` clip; `48ae96 frac = 462700(A0, D[i], amount,
+   [0x519e48+4i], 1, 0)` — for `i = 1` that reads slot 3 `0x519e4c`, not AO; frac > 0.1 →
+   `004b7ec0(A0, tgt, 0)`; **`48aee1 462a60(A0, frac, 1, leader, 0, &0x519e58)`: the attacker
+   loses men first**; `004674e0`/`00467640(A0, frac)` (hot-lead pair); leader hit →
+   `hist(A0,99999,-2)`, `hist(D[i],A0,-1)`. Then `00403650(A0, tgt, 6)` if a leader was hit.
+7. `48af98` CR 0x1c(A0): attacker stat9 refreshed after its casualties.
+8. Defender loop `48afa8..48b001`: `00466870(D,3)`, `00466730(D,3)` (terrain pair), **defender
+   supply −1 if > 0**; DO[i] = 0 → "all broken" cleared, else out flag `[0x519e80+4i]` ← 1
+   (`48aff0`).
+9. **AO ratchet**, only if some DO[i] = 0 (`48b003 test esi,esi; jne 48b03e`): `48b014
+   t = 00464760(A0, D0)`; `48b01c cmp eax,[0x519e48]; jl 48b03e`; `48b031`/`48b039` AO ←
+   `00464760(A0, D0)`. `00464760` draws no `rand()` (its `4654d0` call has p5 = 0, Q5), so both
+   calls return the same value: **AO = max(seed, `00464760(A0, D0)`)**. Opponent is always D0.
+10. **AF = `4654d0(A0, D0, 0, 0, 1, 1)`** (`48b053`, store `0x519e68`): computed after the
+    attacker took the defenders' casualties (one `rand()`). ×0.5 if every defender is broken
+    (`48b071`), ×0.25 if AO = 1 (`48b098`), ×1/6 if AO = 2 (`48b0bf`) (constants `0x4ea490`,
+    `0x4ea478`, `0x4ea480`).
+11. **Attacker's volley** (`48b0ff..48b267`), one AF against D0 for everyone:
+    - one defender: `462700(D0, A0, AF, DO[0], 0, 0)`;
+    - two defenders: D0 gets `round(AF×1.5)` (`48b127`), D1 `round(AF×0.5)` (`48b168`). **Quirk
+      `48b188`:** D1's `462700` result is compared and popped (`fcomp qword [esp+0x28]`), never
+      stored, then `jmp 48b1b3`, so D1 is charged with **D0's casualty fraction** still in that
+      slot (2D).
+    - frac > 0.1 → `004b7ec0(D[i], tgt, 0)`; `48b1f1 462a60(D[i], frac, 0, 99999, 0,
+      &0x519e50+4i)`; hot-lead pair on D[i]; leader handling. Then `00403650(D0, tgt, 6)`.
+12. `48b2ae` CR 0x1c(D[i]) for every defender.
+13. `48b2c6 00466870(A0,4)`, `48b2d6 00466730(A0,4)`, **attacker supply −1 if > 0**
+    (`48b2de..48b2fe`).
+14. Only if AO = 0 (`48b300 cmp [0x519e48],0; jne 48b3b1`), every defender:
+    `48b333 00463df0(D[i], A0)` ≠ 0 (`48b33b test eax,eax; je`) → DO[i] ← 2 (`48b341`), **stat7 ← 1**
+    (`48b352`), `004b7ec0(D[i], tgt, 0)`, `004671a0(D[i], 0, 6)`, `hist(A0,D[i],5)`,
+    `hist(D[i],99999,4)`.
+15. Attacker outcome block `48b3b1..48b498` (Q6).
+16. `48b49a..48b4b2`: `[0x5e1730]` saved, set −1; **`004974c0(A0)` lifts the attacker** (Q14).
+17. Defender resolution `48b4cd..48b5c0`: **only DO[i] = 0** (`48b4cd cmp [ebp+0x10],ebx; jne
+    48b4e7`) → `48b4dc DO[i] = 00463f20(D[i], A0)` (the lifted attacker as opponent, Q15).
+    DO = 0 → `hist(D,99999,0xb)`; DO = 2 → formation ← 0 (`48b50e`), `hist 8`/`9`, `+0xac` ← 2
+    (`48b54b`); other non-zero → `hist 6`/`7`; non-zero → `48b585 00498be0(D[i], 0, 1)`; then
+    DO = 2 (re-read) → `48b598 00497760(D[i], 0)`.
+18. Decision from `48b5c6` (Q7).
+
+So in `0048aba0` the defenders fire first and the attacker fires at its post-casualty strength.
+Defender outcomes: `00464330` before both volleys (final for DO ≠ 0), `00463df0` after both
+volleys only when AO = 0, `00463f20` after the lift only for DO = 0.
+
+**Port today:** `resolveAttack` fires the attacker first, per defender with its own
+`attackFirePowerTotal` (`combat.cpp:1711-1718`; no single-AF split, `twoDefenderStack` is
+`kRangedMutual`-only, `:1667`), runs that defender's morale (`resolveMoraleOutcome`,
+`:1785-1788`, = `routCheck` then `retreatCheck`, `rules/retreat.cpp:286-293`) inside the same
+loop, and then only `defenders[0]` returns fire (`combat.cpp:1875-1981`). No `00464330`, no
+DO/AO firepower scaling, no `00463df0`-only-if-AO-0 gate, no lift. **Port needs:** the order
+above: DF for every defender, `00464330` before fire, defenders first, single AF against D0 with
+the 1.5/0.5 split (and the `48b188` reuse if fidelity is wanted), every defender firing, morale
+after both volleys.
+
+### Q4. `0048c510` exchange 1, order of events (2D: A, V-melee)
+
+1. `48c636` dug-in clear (same exemptions); `48c64f` CR 1; **`48c65c [0x4ee810] ← 1`**;
+   `00490290(D0)`, `004aeff0`, `48c690` CR 2, `48c6c9` CR 3 (stub).
+2. `48c717 00496e00(0x1d)`.
+3. **DO[i] = `00464330(D[i], A0, 1)`** (`48c73c`), before any fire; out flags and "all broken"
+   (`48c74f..48c77b`).
+4. **AO ratchet before any fire** (`48c78e`/`48c7ab`/`48c7b3`), same shape and condition.
+5. **AF = `4654d0(A0, D0, 0, 1, 1, 1)`** (`48c7cd`; p4 = 1 here, 0 in `0048aba0`), scaled
+   ×0.5 / ×0.25 / ×1/6 as in Q3.
+6. `48c85c 00403650(A0, attackerHex, 0)`.
+7. **Attacker's volley first** (`48c879..48c9ce`): 1.5×/0.5× split for two defenders, both
+   results stored (`48c913 fstp`; no `fcomp` quirk here — 1D V-melee); `48c958 462a60(D[i], frac,
+   0, 99999, 0, &0x519e50+4i)` for every defender — **the defenders lose men first**.
+8. `48ca15` CR 0x1c(D[i]).
+9. `48ca2d`/`48ca3d 00466870/00466730(A0,4)`, **attacker supply −1** (`48ca45..48ca65`), before
+   the defenders fire.
+10. **DF[i] = `4654d0(D[i], A0, 0, 1, 1, 0)`** (`48ca8c`), after the defenders' casualties.
+11. **Defenders' volley** (`48cab4..48cbe1`): DF scaled by DO; `48cb19 462700(A0, D[i], amount,
+    [0x519e48+4i], 1, 0)`; `48cb64 462a60(A0, frac, 1, leader, 0, &0x519e58)`.
+12. `48cc16` CR 0x1c(A0).
+13. `48cc32..48cc7f`: defenders' terrain pair `(D,3)`, **defender supply −1**, out flags.
+14. AO = 0 only: `48ccb4 00463df0(D[i], A0)` → DO ← 2, **stat7 ← 1** (`48ccd3`); the clip at
+    `48ccd7` uses D0, not D[i].
+15. Attacker outcome block `48cd38..48ce2c` (Q6, Q9).
+16. `48ce46 004974c0(A0)`; `48ce61..48cf58` defender resolution as Q3 step 17 (`48ce70`
+    `00463f20`, `48cf1c 00498be0`, `48cf2f 00497760`); the `hist` calls here pass A0, not 99999,
+    as second unit (`48ceaf`, `48cec5`, `48cef7`, `48cf0d`; 1D V-melee).
+17. Decision from `48cf5e` (Q7).
+
+Differences from `0048aba0`, all decision-relevant: volley order (attacker first), the AO
+ratchet before any fire, AF's p4 = 1 (the rear flag), the attacker's supply −1 before the return
+volley, `[0x4ee810] = 1` for the whole resolution, no `48b188` quirk, the `48cd74` store (Q9),
+and no CR 0x18 in exchange 2 (Q10).
+
+**Port today:** `kRearAttack` uses the same code path as `kMelee` (`combat.cpp:1711-1981`) with
+the rear flag passed to firepower (`:1716-1718`); `kRearAttack` is selected for case 1 only.
+**Port needs:** the order above for both `00463840` cases.
+
+### Q5. `00464330` and `00464760` internals (1D V-melee; the `00465420` argument ADJ)
+
+**`00464760(A, D)`** (the attacker predictor, `raw-464760.txt`):
+1. A `+0x78` ≤ 1 (`4647a0`), `+0x74` ≤ 1 (`4647aa`) or `+0x7c` ≤ 1 (`4647b4`), each `jle 464a5f`
+   → **return 2** (`464a5f mov eax,2`).
+2. lo = 0.9, hi = 1.2 (`464763..46477b`); if class(D) = 3, D's hex holds one unit and class(A) ∉
+   {2, 3, 4, 6} (`464825..464861`) → lo = 0.1, hi = 0.2.
+3. r = `00464f70(A, D.hex, A.hex, 4, 0)` (`4648b4..4648c9`).
+4. r ≥ hi → **return 0** (`4648e9..4648fb`).
+5. fpA = `4654d0(A, D, 0, 0, 0, 1)` (`46490f`, p5 = 0: no `rand()`), inc = `00465420(A, D.hex,
+   0, 0, 0)` (`46492d`), sA = `00475180(A)`, sD = `004694d0(D.hex)`.
+6. r < lo: inc/fpA > 0.5 or sD/sA > 0.75 → **return 2**.
+7. Otherwise inc/fpA > 0.5 or sD/sA > 0.75 → **return 1**, else **0** (`464a55`). Each test is
+   "strictly greater and ordered" (`test ah,0x41`), so 0/0 fails and x/0 passes.
+
+The `00465420` argument is **D's hex** (ADJ, item 1): `464785 mov esi,[esp+0x2c]` is arg 1 (A);
+`4647be mov ebp,[esp+0x38]` is arg 2 (D); `4647db lea ebx,[eax*8]` makes `ebx = D*0xf8`, which
+nothing writes before `464924 mov ecx,[eax+ebx+0x8c]; push ecx; push esi; call 00465420`. So
+`00465420(A, D.hex, 0, 0, 0)` = the occupants of the defender's hex firing at the attacker.
+
+**`00464330(U, O, F)`** (the defender pre-fire predictor, `raw-464330.txt`): U `+0x78`/`+0x74`/
+`+0x7c` ≤ 1 → 2 (`464362..46437a`). modR = modT = 0; class(U) = 5 → 0.1/0.1; class(U) ∈ {3, 6} →
+0.2/0.2; class(U) = 7 → 0/−0.1; class(U) ∈ {9, 10} → −0.1/−0.2; class(O) = 3 and class(U) ∉ {2,
+3, 4, 6} → −1.0/−0.9; O's Range ≤ 1 and class(U) = 4 → 0/1.0 (later assignments win,
+`4643d8..4644c6`). retreatThr = 1.2 + modR, routThr = 0.9 + modT; F ≠ 0 and Charge → both +0.05
+(`464504..464532`); U `+0xac` ≠ 2 and U supply ≤ 0 → both +0.05 (`46453f..46455f`). r =
+`00464f70(U, O.hex, U.hex, 3, 0)`; r ≥ retreatThr → 0; r < routThr and (`4654d0(O, U, 0,0,0,1)`
+/ `00465420(U, U.hex, 0,0,0)` > 0.5 or `00475180(O)` / `004694d0(U.hex)` > 0.75) → 2; the same
+pair → 1; else 0. No `rand()`.
+
+**Port today:** `predictBreakOutcome` (`combat.cpp:1376`) matches `00464760`'s body, run once
+before any fire for both melee dispatches (`:1654-1660`), and feeds only the VP aggregate and
+CR 0x18 (`:2163`, `:2196-2210`). `00464330` is unported (Stage 12 matrix, "unported pre-fire
+policy"). **Port needs:** `00464330` for every defender of every wrapper before fire, and
+`predictBreakOutcome` at each wrapper's point as the ratchet into AO.
+
+### Q6. The attacker's outcome AO and its consequences (2D)
+
+AO at the decision = `max(A0 +0xac at entry, 00464760(A0, D0))`, the second term only when some
+DO[i] was 0 after `00464330`; nothing else writes `[0x519e48]` before the gate (absolute writers
+`48b039 48bbce 48c7b3 48d36f 49602a 498eae`; indexed `498a7b` in `00498990`, after the gate;
+`00498be0`'s `498eae`/`498e6c` need arg 2 ≠ 0 and every wrapper passes 0, `48b583`/`48cf1a`).
+There is no `00463df0`/`00463f20` check on a melee attacker: all eight call sites pass
+`(defender, attacker)`. Outcome block (`48b3b1..48b498`, `48cd38..48ce2e`):
+
+| AO | Stores | History | Then |
+|---|---|---|---|
+| 0 | none | — | lift; Q7 decides advance / relocation / exchange 2 |
+| 1 | none | `hist(A0,99999,6)`, `hist(D,…,7)` for unflagged defenders | L ← 2 (`48b3c4`/`48cd46`); `hist 0xa`; `00498990(0)`: relocation, then string 29 NOTICE "The defensive volley was too much, The attackers withdrew…", supply −2 floored at 0 (`498b6a..498b9e`), `00494750` pool update |
+| 2 | formation ← 0 (`48b3e2`/`48cd6d`); `+0xac` ← 2 (`48b403`) / **← `[0x519e48+4*edi]`** in `0048c510` (`48cd95`, Q9) | `hist 8`, `hist 9` on unflagged defenders (`0048aba0` passes 0x1869f as second unit, `0048c510` A0) | L ← 2; `hist 0xa`; `00498990(0)` → relocation, then `00497760(A0, 1)` (`498bc6`) |
+| other (only a seeded value) | none | as 1 | as 1 but `00498990` runs neither tail (no notice, no supply loss, no `00497760`); no AF scaling |
+
+Then, unconditionally, the lift (`48b4b2`/`48ce46`) and the defender resolution. `00497760`
+writes `+0xac` only as 5, on its two trapped paths (`49781b` after `00497eb0 != 0`, then
+`0046c670` deletes the unit at `497832`; `497c7a`, deleted by the tail) — 1D A
+(`re/export/stage15-evidence/t7-spec/my_497760_full.s`). The wrapper tail deletes any attacker
+with `+0xac == 5` (`48b859 → 48b869`, `48d1fa → 48d20a`; exchange-2 tails `48c452 → 48c462`,
+`48de10 → 48de20`) and adds `+0xd4 += 2` capped at 40 (`48b81b`, `48d1bc`).
+
+**Port today:** no melee attacker outcome: no formation/`+0xac` store, no `00498990`, no notice
+or supply −2 (`combat.cpp:2017-2022` "the melee attacker sites … have no port pass"); the
+predictor feeds only the aggregate. **Port needs:** AO as above with its stores, history, the
+relocation and `00497760` (#45) for each value.
+
+### Q7. After exchange 1: the decision and the gate bytes (2D)
+
+L's writers before the gate (A `espslots-*.txt`, V-melee `stack-*.txt`): entry 0 (`48aba3` /
+`48c513`), 2 when AO ≠ 0 (`48b3c4` / `48cd46`), 1 after the capture (`48b628` / `48cfc0`), 2 on the
+force (`48b6aa` / `48d03b`). Gate, `0048aba0` (copy in `0048c510` `48cf5e..48d076`):
+
+```
+48b5c6 cmp [0x519e48],0 ; jne 48b6a3      AO != 0: force L = 2 (no capture test)
+48b5ea cmp [cell+0x60],0 ; jne 48b68a     hex still occupied: skip the capture
+   capture: +0xd0 <- 0; 00497550(A0,[0x519e70]); L = 1; hist(A0,…,0xc);
+            cell +0x40 + cell +0x44 != 0 -> hist(A0,…,0x13)
+48b68a cmp [0x519e48],0 ; jne 48b6a3
+48b693 cmp L,0          ; jne 48b6c2      captured: no force
+48b69a cmp [0x4ee808],0 ; jne 48b6c2      Charge: no force, L stays 0
+48b6a3 hist(A0,…,0xa); L = 2
+48b6c2 cmp L,2 ; jne 48b6d3 ; push 0 ; call 00498990
+48b6d3 cmp L,0 ; je 48b913                exchange 2 (else the tail at 48b6e4)
+```
+
+`0048c510`'s compares are `48cf5e cmp [0x519e48],0`, `48cf82 cmp [cell+0x60],0` and
+`48d032 cmp [0x4ee808],0`; it moves `hist 0xa` behind its `L == 2` test (`48d043 cmp L,2; jne 48d06b`; `00498990(0)`
+at `48d063`); the runs that get it are the same. The hex test reads the cell's live count after
+every defender's `00498be0` and the lift.
+
+| AO after exchange 1 | Target hex | Charge | Result (both wrappers) |
+|---|---|---|---|
+| ≠ 0 | not tested | any | `hist 0xa`, **`00498990(0)`**, no exchange 2, tail; no advance even if the hex emptied |
+| 0 | empty | any | **advance**: A0 into the target hex (`00497550`, `48b623` / `48cfbb`), dug-in cleared, `hist 0xc` (+`0x13`); no relocation, no exchange 2; the tail calls `0040c920(defHex)` |
+| 0 | occupied | no | `hist 0xa`, **`00498990(0)`** (normally back to its own hex, Q14), no exchange 2 |
+| 0 | occupied | **yes** | **exchange 2** (`48b913` / `48d2b4`) |
+
+After exchange 2 the second gate (`0048aba0` `48c1d3..48c2d7`, `0048c510` `48db75..48dc89`) is
+the same capture test followed by a force **without** the Charge conjunct (`48c297 cmp
+[0x519e48],0; jne 48c2a7; 48c2a0 cmp L,0; jne 48c2c6`): AO ≠ 0 → `00498990(0)`; hex empty →
+advance into `[0x602694]` (= `param_3` = `[0x519e70]`); else `00498990(0)` (`48c2cf` / `48dc76`).
+There is never a third exchange (`0048c510`'s `48dc7e cmp L,0; je 48deca` is dead; `48deca` is a
+bare return).
+
+**Oracle check (the owner's 2026-07-31 dumps, `re/extracted/dyntrace-oracle-w3/*.roster.bin`;
+V-ranged `w3-roster-extract.txt`).** Each melee exchange costs the attacker and every defender 1
+supply (Q11), so two exchanges would show −2 on each side. Observed supply (`+0x9c`) across the
+melee attacks on Hall's Bde 2021: a2 attacker 1010 8 → 7, defender 8 → 7; a3 attacker 1009 8 → 7,
+defender 7 → 6; a4 attacker 1010 7 → 6, defender 6 → 5; a5 attacker 1013 8 → 7, defender 5 → 2
+(−1 for the exchange, −2 for the retreat's found branch; the defender moved 6959 → 6958 and the
+attacker 6859 → 6959, the advance into the emptied hex). **Every melee had exactly one
+exchange**, and a5 shows the capture rule. This confirms the gate reading against play and
+contradicts the Stage 8 W3 "2×" decomposition (see the pointer in "Firing count per attack").
+
+**Port today:** `secondExchangeFires` (`combat.cpp:1829-1831`) runs its exchange 2 for every
+`kMelee`/`kRearAttack` except a Charge whose defender stood with the hex occupied — the inverse —
+and its exchange 2 is two `applyDecrement` calls (`:2005-2015`). There is no advance anywhere
+in `rules/` and no melee `00498990`. **Port needs:** the table: advance on AO = 0 and empty hex;
+`00498990(0)` on AO ≠ 0 or (AO = 0, occupied, not a Charge); a real exchange 2 only for a Charge
+with AO = 0 and the hex occupied, then the Charge-less second gate.
+
+### Q8. Exchange 2 (1D A; not re-derived by V-melee)
+
+Entered only with AO = 0, Charge, hex occupied. Order:
+
+| Step | `0048aba0` | `0048c510` |
+|---|---|---|
+| re-place A0 on its own hex | `48b922 00497550(A0,[0x519e74])` | `48d2c1` |
+| defender firepower / prediction | `00465830(D, A0, 1, 1)` → `0x519e60+4i` for unflagged defenders (`48b94a`), `00496e00(0x1d)`, `00464330(D, A0, 1)` → DO (`48b994`) | `00496e00(0x1d)`, `00464330` → DO (`48d2fc`) |
+| "all broken" | over unflagged defenders, after the return volley (`48bb48..`) | over all slots, before fire (`48d321..`) |
+| AO ratchet | `00464760(A0, D0)` (`48bba9`), after the return volley | `48d34a`, before fire |
+| first volley | **defenders → A0** (`48b9c0..48baf7`) | **A0 → defenders** (`48d48b..48d5ea`) |
+| defender supply −1 | `48bb75..48bb83` (unflagged; with `00466870/00466730(D,3)`) | after the return volley, `48d881..48d88f` |
+| attacker firepower | `00465830(A0, D0, 0, 1)` (`48bbe4`); ×1.25 if class 5 and `+0xb0 == 0` (`48bc1a..48bc46`); ×0.5 all broken; ×0.25 / ×1/6 by AO | `48d385`, same incl. ×1.25 (`48d3bb`) |
+| second volley | A0 → defenders (`48bcea..48be49`) | defenders → A0 (`48d6d1..48d808`), DF from `00465830(D, A0, 1, 1)` (`48d6a5`) |
+| attacker supply −1 (second) | `48bec0..48bee0`, after both volleys | `48d661..48d681`, between the volleys |
+| `00463df0` raise (AO = 0, unflagged) | `48bf16`; stat7 ← 1 (`48bf34`); `004b7ec0` is called with **D0** (`48bf42`), not the loop unit | `48d8d1`; stat7 ← 1 (`48d8ef`); loop unit |
+| attacker outcome | L ← 2 (`48bfa6`); if 2: formation ← 0 (`48bfcd`), `+0xac` ← `[0x519e48]` (= 2, `48bff6`), **CR 0x18** (`48c006`), `hist 8/9`; else `hist 6/7` | L ← 2 (`48d95f`); if 2: `48d986`, `+0xac` ← `[0x519e48]` (`48d9ad`), `hist 8/9`; **no CR 0x18** |
+| lift | `48c0c0` | `48da60` |
+| defender resolution | unflagged: `48c0f0 00463f20`; rout: `48c121`, `48c15c`; `48c194 00498be0`; `48c1a6 00497760` | `48da90`, `48dabc`, `48dafc`, `48db35`, `48db47` |
+| second gate, `00498990` | Q7 (`48c2cf`, guard `48c2c6`) | Q7 (`48dc76`, guard `48dc56`) |
+| tail | defenders (all slots ≠ −1): `00461fd0` → `+0xcc`++, `+0xd4 += 2` cap 40, `+0xac == 5` → `0046c670` (`48c3dd`); A0 `+0xd4 += 2`, `+0xac == 5` → `0046c670` (`48c462`) | the defender loop **skips flagged defenders** (`48dd0a`); A0 `48de20` |
+
+The out flags come only from `00464330` (`48aff0`, `48c76e`): a defender routed in exchange 1
+by `00463df0`/`00463f20` keeps flag 0 and is processed again in exchange 2 (seen in passing).
+The exchange-2 morale reads the state exchange 1 left (casualties, the terrain pairs, both
+supply decrements, collapsed formations, re-seeded DO).
+
+**Port today:** `combat.cpp:2005-2015` (two decrements, for the wrong set of attacks); no fire,
+morale, rout, second supply −1 or ×1.25. **Port needs:** this table for the Charge-only
+exchange 2, reusing `resolveMoraleOutcome` (`rules/retreat.cpp:295`) and the attacker relocation
+(`rules/retreat.cpp:363`).
+
+### Q9. The `48cd74` quirk (2D for `edi`; the one-defender residue U)
+
+```
+48cd74  mov ebx, dword ptr [edi*4 + 0x519e48]
+48cd95  mov dword ptr [eax + edx*8 + 0xac], ebx      ; A0
+```
+
+`edi`: `48cc07 xor edi,edi`; the defender loop `48cc32..48cc7f` (`48cc78 inc edi; 48cc79 cmp
+[0x519e78],edi; jg 48cc32`) exits with `edi = count`; the calls inside (`00492130`, `00466870`,
+`00466730`) save and restore `edi`; `48cc81 cmp [0x519e48],0; jne 48cd38`; nothing between
+`48cd38` and `48cd74` writes `edi`. The other route into `48cd38` (out of the `00463df0` loop,
+which writes `edi`) needs AO to change inside that loop, and no writer is in its closure. So
+**`edi` = defender count**:
+
+- **two defenders:** `+0xac` ← `[0x519e50]` = D0's men lost to this attack (the attacker's
+  volley fired first, step 7 of Q4): a men count, positive in practice. Settled from code.
+- **one defender:** `+0xac` ← `[0x519e4c]` = A1's slot outcome: written
+  only by setup's A1 branch (`4960a2`), `0048e740`'s attacker loop for its second attacker
+  (`48f2a7` ← 2, `48f323` ← its outcome) and `00498990` step 3 with slot 1 (`498a7b`, called with
+  slot 1 only from `48f4bd`). Setup seeds A1 whenever `[0x4f9ee4]` (the last ranged attack's
+  counterfire answer, Q16) is still 1 and the current attacker's hex holds two units — which
+  includes the current melee itself (then the cell is the stack mate's `+0xac`, usually 0).
+  Otherwise the cell keeps the last value any such attack left (0 from program start). Session
+  history: not settleable from code or by one capture.
+
+The slot AO itself stays 2, so `00498990` runs its outcome-2 tail and `00497760(A0, 1)`; those
+overwrite `+0xac` only when the attacker is trapped (2 at `498a70`, or 5 and deletion). Otherwise
+the stored value persists until a Rally or the next outcome-2 write (Q17):
+
+| Stored | Effect |
+|---|---|
+| 0 | not routed for movement (`0045bd70` refuses only `== 2`, `45bda9`); next setup seeds AO 0 |
+| 1 | as 0 for movement; next attack seeds AO 1 (withdrawing from the start: ×0.25 fire, `hist 6`, string 29 and supply −2 through `00498990`); as a defender `00464330` overwrites the seed |
+| 2 | the intended value |
+| 5 | **the attacker is deleted** in the tail (`48d1fa cmp [..+0xac],5; jne` → `48d20a call 0046c670`): two defenders and D0 lost exactly 5 men |
+| other (≥ 3, ≠ 5) | not routed; next setup seeds AO with it: the ratchet (`jl`) never lowers it, so every later attack treats the unit as broken (L = 2, `hist 6`), fire not scaled; it suppresses `00463840` case 2 for that unit as a defender (`4639c1`) and, in `0048dee0`, skips the `00463df0` loop (`48e387`) |
+
+**Port today:** no store (no melee attacker pass). **Port needs:** an owner ruling: reproduce
+`+0xac ← [0x519e50]` for two defenders and `← A1's slot` (0 unless the port carries the
+counter-battery state across attacks) for one, or normalise to 2 and record the deviation.
+
+### Q10. CR 0x18 placement (2D)
+
+The only CR 0x18 in either melee wrapper is `48c004 push 0x18; 48c006 call 00492130` in
+`0048aba0`'s **exchange-2** attacker block, behind `48bf9a cmp [0x519e48],0; je` and `48bfae cmp
+[0x519e48],2; jne`: `00492130(0x18, A0, 9, −1, 0, −1.0)` → case 0x18 (`4926a6`): `A0 +0xd8 +=
+004685c0(A0, 9)` (−3) then the clamp `0048f760`. Exchange 1 has none (`48b3c8..48b44c`);
+`0048c510` has none (its `00492130` modes are 1, 2, 3, 0x1c). In game terms: a Charge, the
+attacker held in exchange 1, the defender still held the hex, and the attacker routed in
+exchange 2 (on the `0048aba0` path only).
+
+**Port today:** `combat.cpp:2163-2164` applies historyStat −3 whenever `kMelee` and the single
+pre-fire prediction is a rout. **Port needs:** only on that exchange-2 rout, `0048aba0` path.
+
+### Q11. Flat supply −1, melee and ranged order (#50)
+
+| Wrapper | Attacker −1 (if > 0) | Position | Tag |
+|---|---|---|---|
+| `0048aba0` ex. 1 | `48b2de..48b2fe` | after both volleys and the attacker's terrain pair; **before** the `00463df0` raise, the attacker block, `00463f20`, the gate and `00498990` | 2D |
+| `0048c510` ex. 1 | `48ca45..48ca65` | after the ratchet and the attacker's volley; **before** the defenders' volley and all morale | 2D |
+| `0048aba0` ex. 2 | `48bec0..48bee0` | second −1, after both volleys | 1D A |
+| `0048c510` ex. 2 | `48d661..48d681` | second −1, between the volleys | 1D A |
+| `0048e740` | `48ed75..48ed95` (`mov eax,[att+0x9c]; test; jle; dec; mov`) | after the forward-fire loop (`48ea4a..48ecfe`), CR 0x1c per defender and `00466870/00466730(att,4)`; before the duel, every morale check and `00498990` | 2D |
+| `0048dee0` | `48e365..48e385` | after the forward fire, CR 0x1c per defender and the attacker's terrain pair; before the `00463df0` loop, the lift, `00463f20` and `00498990` | 1D B (Stage 15 close-out cites `48e37e..48e385`) |
+
+No backward jump crosses any of them. No Charge cost inside the wrappers (the price is the
+caller's, `44d334..44d38a`); a Charge reaching exchange 2 pays −1 twice. Defenders pay −1 in each
+melee exchange (Q3 step 8, Q4 step 13) and in `0048e740` only in the duel (`48f110..48f11e`).
+
+The forward fire reads the **pre**-cost supply in every wrapper: `0048aba0` AF `48b053`,
+`0048c510` AF `48c7cd`, `0048e740` `48ea16`, `0048dee0` `48e129`, and the ranged forward fire is
+computed **once against D0 and reused for every defender** (`48ea51 fild [0x519e68]` inside the
+loop; 2D). `004654d0` tests the SHOOTER's supply (`4657c8 cmp [ecx+esi+0x9c],0`, `esi` =
+arg 1 × 0xf8 from `465530`; 1D B). Reads after the −1 (1D B, `cg_9c_*.txt`, direct calls to
+depth 2): `00463f20(def, att)` reads the defender's supply (`464114`) and the attacker's as
+shooter (`4641cc` → `4657c8`); the `0048e740` attacker check reads the attacker's (`464114`) and
+its hex occupants' (`00465420`); `00498be0` −2 on the defender; `00498990` −2 on a slot-1
+attacker. `00463df0`, `00467860`, `004671a0`, `00467340`, `00462700`, `00462a60` read none.
+
+**Port today:** one −1 for every resolved attack, after the forward loop, the in-loop defender
+morale, the return round and the ranged attacker check (`combat.cpp:2030-2040`), so every
+morale check reads pre-cost supply (WATCH S15-B14), in melee too. **Port needs:** all forward
+fire, then the −1, then all morale; for `0048c510` the −1 also precedes the defenders' volley;
+a second −1 inside the Charge exchange 2. "−1 before the defender loop" is wrong: it would zero
+a supply-1 attacker's forward fire, which the original computes before the decrement. The
+port's per-defender fire-then-morale loop has to be split.
+
+### Q12. stat7 ← 1 (#52)
+
+Every store is `mov [unit+0x74], 1` on the branch where **`00463df0` returned non-zero**:
+
+| Site | Wrapper | Unit | Condition | Tag |
+|---|---|---|---|---|
+| `48b352` | `0048aba0` ex. 1 | defender | AO = 0 (`48b300`), `00463df0(D, A0) != 0` (`48b33b`) | 2D |
+| `48ccd3` | `0048c510` ex. 1 | defender | `48cc81`, `48ccbc` | 2D |
+| `48bf34` | `0048aba0` ex. 2 | defender | same, unflagged only (`48bf08`) | 1D A |
+| `48d8ef` | `0048c510` ex. 2 | defender | `48d89f`, `48d8d9` | 1D A |
+| `48e3db` | `0048dee0` | defender | AO (= the attacker's entry `+0xac`) = 0 (`48e387 jne 48e440`) and `00463df0 != 0` (`48e3c3`) | 1D B |
+| `48f195` | `0048e740` | defender | `00463df0(D, A) != 0` (`48f17a test; je 48f1ee`) | 2D |
+| `48f2be` | `0048e740` | attacker slot unit | the attacker loop runs (Q13) and `00463df0(A, D_L18) != 0` (`48f2a3`) | 1D B |
+
+None on the `00463f20` rout path, none for a pre-fire `00464330` 2, none for a melee attacker,
+none in `00498990`, `00498be0`, `004974c0`, `00497550`, `00463df0`, `00463f20`, `004671a0`,
+`00467860` (depth 0, literal displacement). Each store is followed by `004b7ec0(unit, hex, 0)` and
+`004671a0(unit, 0, 6)` (which stat kind 6 rolls is U). A later `00498be0` found branch rolls stat7
+down floored at 1 (`00467340`, `4674a7`), so the net value is 1. Consumers: `00464760` returns 2 at
+once for an attacker with `+0x74 ≤ 1` (`4647aa`), `00464330` likewise for the checked unit
+(`464362..46437a`), and `00463f20` reads the checked unit's stat7/8/9 at `463f52..463f6a`.
+
+**Port today:** `moraleCheck` (`rules/retreat.cpp:286-293`) runs `routCheck` then `retreatCheck`
+with no store; the found branch rolls stat7 (`rules/retreat.cpp:194-216`). **Port needs:** stat7
+← 1 exactly when `routCheck` fires, at the sites above, before the found-branch roll; not in
+`collapseRoutedUnit` (which also covers `retreatCheck` routs).
+
+### Q13. The `0048e740` attacker check and the stat9 refresh (#53; 2D for the gate and opponent)
+
+L18 = `[esp+0x18]`: `48e88c` ← 99999; `48e8a3..48e8e0` ← index of the last defender with Range > 1
+(`48e8cc cmp [weapon+0x8c],esi(1); jle`), before any fire; `48f23d` ← index of the last defender
+with Range > 1 **and** final slot outcome 0. Morale loop `48f14a..48f24b` per defender: CR 0x1c
+(`48f161`); `00463df0(D, A)` → 2, stat7 ← 1, …; if the slot ≠ 2 → slot = `00463f20(D, A)`; then
+`48f22c cmp [Range],ebp(1); jle 48f241` and `48f235 cmp [edi+0x10],0; jne` → `ebx` = 0, L18 = i.
+
+Gate `48f251 test ebx,ebx; jne 48f336`: the attacker loop runs iff some defender has Range > 1
+and final outcome 0. Opponent `ebp = &defender[L18]` (`48f26c..48f275`), the last such defender.
+The loop `48f27c..48f330` runs once per **attacker slot** (`[0x519e7c]`, 2 only with A1),
+against that one opponent: **CR 0x1c on the attacker (`48f28c`)**, `00463df0(A, opp)` → slot 2,
+stat7 ← 1 (`48f2be`), `004b7ec0(A, attHex, 0)`, `004671a0(A, 0, 6)`, `hist 4`/`5`; if the slot ≠
+2 → slot = `00463f20(A, opp)` (`48f31b`). A seeded AO of 2 survives a zero `00463df0`
+(`48f30e cmp [edi+0x10],2; je 48f326`). `00463f20` reads the CHECKED unit's stat9 (`463f66`), so
+the refresh at `48f28c` matters. `0048dee0` has no attacker check (its `00463df0`/`00463f20`
+calls, `48e3bb`/`48e47b`, are `(defender, attacker)`).
+
+Port differences (two defenders D0 = primary, D1): D0 Range ≤ 1 and D1 Range > 1 standing →
+the original checks against D1, the port not at all; both Range > 1 and standing → original D1,
+port D0; D0 broken and D1 standing with Range > 1 → original D1, port none; the port skips a
+destroyed attacker (the original has no such test); "standing" in the port is `kNone` from its
+own loop, in the original the slot after `00463df0`/`00463f20` (a pre-fire 2 that `00463df0` did
+not override stays 2).
+
+If the loop is skipped, `48f42f` reads the seed directly: 1 → history and `00498990`; 2 →
+formation 0, `+0xac` 2, `00498990` → `00497760(A, 1)`; the history calls at `48f473`/`48f494`
+then index the defender slots with L18, which is 99999 when no defender has Range > 1 (an
+out-of-array read at `0x519e30 + 4*99999`; 2D).
+
+**Port today:** `combat.cpp:2023-2028`: `kRangedMutual`, attacker not destroyed, primary
+defender `kNone` with Range > 1 → `moraleCheck(attacker, primary)`; the attacker's stat9 is
+refreshed only after the return round (`:1972`). **Port needs:** gate on "some defender with
+Range > 1 and final outcome 0", opponent = the last such defender in slot order, one check per
+attacker slot, CR 0x1c on the attacker immediately before.
+
+### Q14. The lift, `00498990`, and `0048dee0`'s unconditional `00498990(0)` (#51)
+
+**`004974c0(unit)`** (2D B, V-ranged): `00475530(unit+0x8c, &col, &row)`; `+0x8c/+0x90/+0x94` ←
+−1 (`4974fc..49751b`); `00412950(col, row, …)` rebuilds the old cell from every roster unit with
+`+0x8c == cell+0x00` and `+0x98 == 0`, in roster order. Nothing else in the record, no global;
+`[0x519e74]` keeps the old hex. The wrappers clear `[0x5e1730]` (UI selection) around it. Lifts:
+`48b4b2`, `48c0c0`, `48ce46`, `48da60`, `48e454`; **`0048e740` never lifts** before its morale
+calls (its lifts happen inside `00498be0`/`00497760`/`00498990`).
+
+**`00498990(slot)`** (1D B, `raw-498990.txt`; agrees with Stage 15 Q6): locals `L1/L0` =
+`[0x519e74]` decoded; unit `[0x519e38+4*slot]`; it tests the SLOT outcome `[0x519e48+4*slot]`
+and never reads `+0xac`.
+1. `4989d9 004dca30(L1, L0, unit, 1)` admits → keep the attacker hex.
+2. `4989e9..498a55`: directions 0–5 of `[0x519e74]` adjacent to `[0x519e70]` (`004748a0`), the
+   first that admits (the locals are overwritten even for a refused neighbour).
+3. `498a5c..498ab2`: `+0xac` ← 2 (`498a70`), slot ← 2 (`498a7b`), **no formation write**;
+   `0048ab80(unit, [0x519e74], [0x519e70], 0)`; the result is not tested.
+4. `498ab5..498b19`: re-check `004dca30`; on failure the `combatrl.c` 0xc35 assert, then fall
+   through; `00497550(unit, hex)` (writes `+0x8c/+0x90/+0x94`, rebuilds the new cell only).
+   A −1 search result decodes to (0, −1): `+0x8c` = −1 and `00412950` returns at its bounds
+   test, so **the unit is left off the board**.
+5. Slot 1 tail (`498b21`): `00403650(unit, hex, 2)`, NOTICE string 29 (`[0x5e0b20]`, slot 28 ← id
+   29 at `41a6c0..41a6c4`), `00475180`, supply `s ≥ 2 ? s−2 : 0` (`498b85`), `00494750`.
+6. Slot 2 tail (`498bb4`): `00497760(unit, 1)`. Other values: neither tail.
+
+**`004dca30(col, row, unit, 1)`** (1D B): off-map → refuse (`00475620`); count 2 → refuse; count 1
+→ own id admits at once, else enemy refuse, else the UNITTYPE `+0x34` stack pair (0 or equal →
+refuse); then `00415680(col, row, unit, 1, 0)` (Flee 1..19, Move skipped; Stage 14 pin). So an
+**unlifted** attacker alone on its hex is admitted without a terrain test; a **lifted** one is
+judged on terrain (Flee, with its current formation), the stack-mate pair, or refused by an enemy
+occupant.
+
+**`0048dee0`** (1D B for the order; 2D for the lift): forward fire → CR 0x1c per defender →
+`00466870/00466730(att,4)` → supply −1 → if AO = 0: `00463df0` for every defender (stat7) → lift
+(`48e440..48e454`) → per defender `00463f20` if its slot is 0 (lifted attacker as opponent), then
+that defender's `00498be0`/`00497760` (`48e46d..48e543`) → **`48e549 xor ebx,ebx; push ebx;
+48e54c call 00498990`**, no guard → `00404260`, `00462190(0)`, `0048f7a0` → CR 0x1c on the
+attacker (`48e567..48e596`) → tail.
+
+Corpus result (MODEL, B `own_hex_readmit_scan.cpp`, all 213 shipped scenarios, the port's
+pinned `retreatAdmits`/`terrainEffectSum`/`stackPairAllowed`/`originalHexOnMap`): weapon Range 1
+is carried only by class 3 (355 units); a lifted Specialist always passes step 1 on its own hex
+(no refused at-start hex, no hex enterable but Flee-refused, no refused stack pair) unless an
+enemy now stands there. The defenders' search cannot put one there (`0048a490` mode 0 skips
+`[0x519e74]` at `48a77c`, `48a849`, `48a914`, `48a9e1`, `48aaaa`); whether a routed defender's
+`00497760` flee can end there is U. So step 1–4 leave a Specialist where it was.
+
+**Seed caveat (2D for the seed):** the slot outcome at `48e54c` is the attacker's `+0xac` at
+attack start, not 0, and `0048dee0` never writes it. A seed of 1 would give string 29 and supply
+−2; 2 would give `00497760(att, 1)`; any other non-zero value skips the `00463df0` loop and both
+tails. Whether a unit with `+0xac ≠ 0` can reach an attack is U (Q17).
+
+**Melee attackers** (lifted, Q7) **can** fail step 1 on shipped data (MODEL): `.TMD` rows with a
+large col 1 give Flee 56–58 (> 19) — e.g. CROSS1 unit 1015 (class 1) at hex 4127 (terrModIdx 70);
+CROSS5 1002/1003/1004, PREP3 2007/2013, PREP5 1000/1002/1006/1008/1015, SHILOH1–5/SHILOD1
+2004/2002, TUTORIAL 2002 (25 Flee-refused melee units with FRED4 2035 at hex 2118, Flee −47); and
+the MCDL2 class-1 stack 1008/1014 at hex 2519 is refused on the stack pair. So melee needs steps
+2–3, the forced rout of step 3 and the off-board −1 case. Classes 7, 9 and 10 (Flee 0 on most
+terrain) are `0048e740` attackers: unlifted, admitted alone by the own-occupant rule.
+
+**Port today:** no lift; `chooseAttackerRelocation`/`relocateBrokenAttacker`
+(`rules/retreat.cpp:328-389`) implement steps 1–3 for the unlifted `0048e740` attacker only
+(`admits`, `rules/retreat.cpp:40`, sees the attacker in its own cell); a −1 result keeps the hex
+(WATCH S15-B1); no `00403650`, `00494750`, `00497760`. `kShortNoReturn` never relocates.
+**Port needs:** for `0048dee0`, at least the seed caveat recorded as a bound (the relocation is
+a no-op on shipped data); for melee, the full `00498990` on a lifted attacker (steps 1–4, the
+forced rout, the −1 case, `00497760`).
+
+### Q15. Hex cell −1 (and −101) (ADJ, item 5)
+
+After a lift, `00463f20(def, att)` runs `00464f70(def, att+0x8c = −1, def+0x8c, 3, 0)`
+(`46416f..464182`; no sign test): `00475530(−1)` gives (0, −1), cell index −1 =
+**`0x636298..0x63633f`**. `00464f70` reads its elevation (`464fca`, `0x6362d0`), subtracts the
+defender hex's (then the signed square when the defender's Range < 2, `465021..465034`), and
+builds the terrain record `00414c40(def, cell −1)` (`46504e..465057`; u2 at `0x6362a4`, terrModIdx
+at `0x63632c`). `4641cc 4654d0(att, def, 0,0,0,1)` makes the lifted attacker the shooter: its
+`004664c0` elevation factor reads cell −1, and for a **class-5 shooter in formation 0** with arg 6
+≠ 0 (`4656d8 cmp edi,5`, `4656e8 cmp [..+0xb0],0`, `4656f5 cmp [esp+0x64],0`) it builds
+`00414c40(att, cell(+0x90,+0x94))` = cell −101 = **`0x6320f8..0x63219f`** (`465700..465724`).
+
+Where: the melee wrappers' `00463f20` after their lifts (`48b4b2 → 48b4dc`, `48c0c0 → 48c0f0`,
+`48ce46 → 48ce70`, `48da60 → 48da90`) and `0048dee0` (`48e454 → 48e47b`). **Never in
+`0048e740`.**
+
+Values, **zero on shipped data**:
+- Both ranges are `.data` above its raw size (`0x501400`): zero at load.
+- A reference scan of `.text` operands and data words in `[0x631000, 0x636340)` (`t1/notes/scanrefs.py`,
+  output `t1/notes/scanrefs-631000-636340.txt`) finds only: `413db9 mov edi,0x636140` (the `.MHX` loader's buffer
+  copy), the global `0x636334` (written `4a0e5f`; it is cell −1's `+0x9c`, read by none of the
+  readers above), and `00412c60`'s bases `0x632204`/`0x63220c`, whose stores are gated to column
+  ≥ 0 and row ≥ 0 (`412ce6`, `412d00`, `412d13`); `.rsrc`/`.data` words in the range are bitmap
+  bytes, not code pointers. Register-indexed grid writes were not exhaustively excluded (bound).
+- `00413d10` reads each `.MHX` line with `fgets(buf, 0x1f3, fp)` (`413d6f..413d75`) and copies the
+  first line whose `atoi` is ≤ 0 or ≥ 10000 (`413d92..413d9b`) verbatim, `strlen+1` bytes, to
+  `0x636140` (`413da1..413dc6`, once per load). Cell −1 begins at buffer offset 0x158 (344). In all
+  215 shipped `.MHX` files that line is 84–97 bytes (no shipped line exceeds 112), so the copy
+  never reaches cell −1; cell −101 is below the buffer.
+
+With zeros (consequences 1D B): elevation term `−elev(defender hex)`; `00414c40` with u2 = 0 skips
+the per-bit loop and both asserts and overlays `.TMD` row 0 (terrModIdx 0 passes
+`414da4..414dab`), so the opponent-hex morale term is that scenario's `.TMD` row 0 col 0. The
+same holds for cell −101 (fields `+0x0c` at `0x632104`, `+0x94` at `0x63218c`). V-ranged's
+`0x6320ec` for cell −101 is an arithmetic slip (101 × 0xa8 = 0x4248).
+
+**Port today:** `calcAttackNumber` / `attackNumberCore` (`combat.cpp:1112`, `:1063-1091`) use the
+attacker's real hex for the elevation delta and the opponent-hex terrain term; the firepower
+elevation factor is a 1.0 no-op (Stage 12). **Port needs:** where a melee or `0048dee0` defender's
+retreat check runs after the lift, treat the opponent hex as an all-zero cell (elevation 0,
+`.TMD` row 0 overlay), and the same for a dismounted cavalry attacker's shooter terrain; or record
+the bound (owner ruling).
+
+### Q16. `0048e740` has no ordinary return fire; the counter-battery block (2D; flags 1D V-ranged)
+
+Every instruction that applies casualties to an attacker-slot unit is `00462700` at `48effd` and
+`00462a60` at `48f044`, both inside the counter-battery block (closure scans: B `cg_bc_nonduel.txt`,
+V-ranged `closure-48e740-bc.txt`, 1,543 functions, only `00462acb` writes roster `+0xbc`). The
+block (`48eda6..48f131`) is entered per defender only when `[0x4f9ee4] != 0` (`48edb1`), that
+defender's Range > 1 (`48edbe..48edea`) and `[0x4f9ee0] == 0` (`48edf0`); it computes
+`4654d0(D, A, [0x4f9ee4], 1, 1, 0)` (`48ee24`, stored `48ee2e`), scales by DO, hits **every
+attacker slot** (`48ee9b` loop over `[0x519e7c]`; ×0.5 if that slot's outcome ≠ 0, stack and
+LOS terms), and charges the defender −1 supply (`48f110..48f11e`). Its clips are `48ee06`
+`(defender, e70, 0)` and `48f0d9` `(attacker, e74, 6)`: av.md's "counter-fire" clip and its
+leaderkilled are inside the block.
+
+**The `48e9a3` call is a dead store that consumes `rand()` (ADJ, item 6).** `48e983..48e9b4`:
+for each defender `4654d0(D, [0x519e38], [0x4f9ee4], 0, 1, 0)` (pushes `48e98b..48e9a2`) →
+`48e9ab mov [esi-4],eax` = `0x519e60+4i`. No instruction reads that value before the next
+setup zeroes it (absolute xrefs: the melee wrappers' own loops, setup `495fea`, and `0048e740`'s
+duel write `48ee2e`; every `±0x30` operand in `48e740..48f754` is `48e988`, `48ee2e` or a stack
+slot). Arg 5 = 1, so each call draws one `rand()` (`465652` → `466490` → `004df000`, LCG at
+`0x4ffe3c`); the forward fire `48ea16` (arg 5 = 1) draws one more, after them.
+
+**The flags are decided at order time by the defending side** (1D V-ranged; the `0x6b` arm and
+the AI bodies re-read here). `00416c10` (the single attack entry for human and AI, `416c4f`
+Range ≥ 2) zeroes `0x4f9ee0/ee4/ee8/ef0` (`416c58..416c79`) and calls the ranged ladder
+`00490430`; the command record copies them (`416ca5..416cdd`) and `0044d2b0` restores them before
+the call (`44d3d6`, `44d3de`). In `00490430`, after every rejection passes:
+1. friendly target → no questions (`490c00`); two target units → modal `0x69` (title 386, body 23)
+   sets `0x4f9ee8` (`490c31`/`490c45`).
+2. `004911e0` = 0 (no target unit with Range > 1) → no questions (`490c59`).
+3. No class-9/10 unit in the hex (`490cc4`, `490cc9`) → modal **`0x6a`** "Artillery Retreat
+   Question" (string 388; body 47 "Defender: Will you withdraw your artillery, while the
+   bombardment is just startin'?"): IDYES → `0x4f9ee0 = 1` (`490d0a`), else 0 (`490d16`).
+4. If not withdrawn (`490d20`): `0x4f9ee4 = 0` (`490d34`); the target unit with the higher Range;
+   it must be in formation 1 or class 11/12 (`490de2..490e06`), the attacker within its Range
+   (`490e0b`), the attacker spotted (`+0xf4`, `490e1a`), the defender with supply > 0
+   (`490e24 cmp [ebx+0x9c],0; jle 490e57`) → modal **`0x6b`** "Artillery Duel Question" (string
+   389; body 50 "Defender: Should we counterfire the enemy's battery?") via `490e40 call
+   00483e50(0x6b, 2, 4, …)`; `490e48 cmp eax,6; jne` → **`490e4d [0x4f9ee4] = 1`**.
+
+Who answers (`00483e50`, audience 2): human attacks the AI → `00477660` auto-answers: `0x6a` →
+`4776e0`: `rand()*100 >> 15 > 0x5f` → 6 (withdraw, 1310/32768 ≈ 4.0 %), else 7; `0x6b` →
+`477711`: `≤ 0x5a` → 6 (counterfire, 29819/32768 ≈ 91.0 %), else 7 (bodies re-read; the jump-table
+mapping is 1D V-ranged). AI attacks the human → the box is shown to the human defender. Hotseat
+→ shown. Modem → the remote defender's answer. AI vs AI: U.
+
+`0x4f9ee0 = 1` also scales the attacker's fire on that defender ×0.25 (`48eabb`/`48eac0`) and
+sends the defender at index L18 with outcome 0 to `00498be0(def, 0, 1)` after combat
+(`48f3dc..48f3f0`). `0x4f9ee4 = 1` is also arg 3 of every `4654d0` call in the wrapper and makes
+setup seed A1 when the attacker's hex holds two units (Q1), so the counter-battery fire hits
+**both** units. Lane A's reading of `[0x4f9ee4]` as "the second unit also fires" is superseded:
+it is the counterfire answer. During a melee it holds the last ranged attack's answer (only
+`416c5e`, `44d3de` on the type-0 path, `490d34` and `490e4d` write it).
+
+**Captured evidence (1D V-ranged, from `re/extracted/dyntrace-oracle-w3/`):** attack a1, artillery
+1018 (Range 8) on infantry 2021 (Range 0): defender men 999 → 977, **attacker men 116 → 116**,
+attacker supply 12 → 11, defender supply unchanged. Consistent with "no counter-battery block
+when the defender's Range ≤ 1"; no capture exercises a Range > 1 defender.
+
+**Port today:** `combat.cpp:1851-1852` (`returnFireWrapper = attackerRange != 1 && …`) and
+`:1875` give every `kRangedMutual` attack an ordinary return round when the attacker is within the
+defender's `max(Range, 1)`; the comment at `:1897-1915` cites `48e9a3` ("line 76") as that round.
+No questions, no `0x4f9ee4`/`0x4f9ee0`, no A1. **Port needs:** remove the ordinary return round for
+`kRangedMutual`; model the counter-battery block with the order-time decisions (the two
+questions, the AI's `rand()` answers, the human dialog when the AI attacks), the per-slot Range
+> 1 re-check, A1, the defender's −1, the withdraw ×0.25 and its `00498be0`; keep the dead
+`4654d0` `rand()` draws if the port ever tracks the original stream (owner ruling; #11).
+
+### Q17. The `+0xac` lifecycle (writers 1D V-ranged; the order-path readers 2D)
+
+Roster `+0xac` writers (V-ranged `writes-0xac-all.txt`): **0** only by Rally `0044c850` at
+`44c8eb` (manual, and the automatic half-start rally routed through the same handler, per
+orders.md); **2** by the wrappers' defender loops (`48b54b 48c15c 48cee0 48dafc 48e4e6 48f381`), the
+attacker blocks (`48b403 48bff6 48d9ad 48f46c`), `00498990` (`498a70`), `00498be0` (`498ea7`) and
+the dead DRL CR 8/9 (`00494f4f`, `004950cd`); **`[0x519e48+4*edi]`** at `48cd95` (Q9); **3** by
+`00497040` (dead CR cases); **5** by `00497760` (`49781b`, `497c7a`) and `00498be0` (`498e1f`). Whole-
+record copies (`46c73f` removal shift, the AI planner's snapshot restore `4351fa`/`4352f0`,
+`4d1d65`, save load) move values without changing them. Nothing resets it at turn or half start
+apart from the rally.
+
+Readers: the **order-acceptance path has none** — `00416c10`, `00490430`, `00491260` have no
+`+0xac` operand (2D: B `cg_scan.py --depth 0`, V-ranged), nor `0044d2b0` or `00476e60`
+(V-ranged). Moves refuse a routed unit (`0045bd70`, `45bda9 cmp [..+0xac],2`, string 167); the
+unit action click sends routed units to Rally (`417d57`); button predicates and AI planners test
+it. **The resolution path does read it:** the setup seeds (`495fde`, `49602a`, `4960a2`),
+`00463840` case 2 (`4639c1`), `00463f20`'s skip at `464107`, `00464330`'s supply term
+(`46453f`), and `0045c1e0` inside `00497760`'s tree (`45c9ca`, whose unit is not pinned). Whether
+a routed unit has the AP the ladders demand is U, so whether a seeded AO of 2 occurs in play is
+U.
+
+**Port today:** `outcomeCode` (`rules/battle_state.h:80`, `isRouted` `:95`); automatic rally
+`rules/orders.cpp:660-692`, manual `:831`; the combat path writes it (`rules/retreat.cpp:150`, `:266`,
+`:373`) but never reads it. **Port needs:** the setup seeds from `outcomeCode`; no routed-unit
+attack refusal that the original lacks.
+
+### Q18. Post-fire tails (1D: A for melee, B for ranged)
+
+- Melee (both wrappers, after the gate): `40c920(defHex)` when L = 1, `45a7b0`, `00462190`,
+  `0048f7a0`; defenders `00461fd0` → `+0xcc`++, `+0xd4 += 2` cap 40, `+0xac == 5` → `0046c670`
+  (`0048c510` skips flagged defenders); attacker `+0xd4 += 2` cap 40, `+0xac == 5` → `0046c670`.
+- `0048dee0` (`48e599..48e646`): defenders `00461fd0` → `+0xcc`++, `+0xd4`++ cap 40, `+0xac == 5`
+  → `0046c670`; attacker `+0xd4 += 2` (`48e64c..48e68a`); all defender slots non-zero →
+  `0040c920(defHex)` (`48e68a..48e699`).
+- `0048e740`: defender resolution `48f336..48f414` (2 → formation 0 `48f369`, `+0xac` 2 `48f381`,
+  history 9 only when `[0x4f9ef8] == 0`; `00498be0`; the withdrawal; `00497760`); attacker
+  resolution `48f41a..48f4cf` per slot with outcome ≠ 0 (2 → formation 0 `48f450`, `+0xac` ←
+  slot `48f46c`; `00498990(slot)` `48f4bd`); `0040c920` on all-broken sides (`48f4d5..48f541`);
+  `00404260`, `00462190([0x4f9ef8])`, `0048f7a0`; defenders `+0xcc`++, `+0xd4`++ only for index
+  L18 (`48f5b3`), `+0xac == 5` → `0046c670` (`48f622`); attacker slots `+0xd4`++, `+0xac == 5` →
+  `0046c670` (`48f6b7`). No attacker CR 0x1c after relocation (unlike `0048dee0`).
+
+**Port today:** the aggregate (`combat.cpp:2176-2215`), deletions via
+`removalsPendingThisAttack`; `+0xcc`, `+0xd4` and `0040c920` unported. **Port needs:** nothing new
+for Stage 16 beyond the `+0xac == 5` attacker deletion that follows from Q6/Q9.
+
+### Disagreements adjudicated (re-disassembled for this section)
+
+1. **`00465420` argument inside `00464760`.** Lane A: "`attacker+0x8c`, unit register not
+   traced". V-melee: the defender's hex. **V-melee is right** (`464785`, `4647be`, `4647db`,
+   `464924`; Q5).
+2. **The class tested at `4960cb`.** Lane A: "an artillery-class attacker". V-melee: class 3,
+   Specialist. **V-melee is right**: `cmp [type+0x2c],3`, and class 3 is the Specialist (Q1).
+3. **Defender outcomes first decided pre-fire by `00464330`.** Lane A's finding 3 ("both
+   originals resolve all defender morale after both volleys") omits it; V-melee says they are.
+   **V-melee is right on substance** (`48ae09`/`48ae11`, `48c73c`; `48b4cd`/`48ce61` re-check only
+   DO = 0); lane A records the seeding itself in its Q-A1(c) and Q-A6 row 2, so this corrects
+   the finding's wording, not lane A's data.
+4. **Surprise-attack notice ids.** Lane A listed only "caught them limbered up" (48). V-melee:
+   21, or 48 in `00491260` when that occupant's Range > 1 — **right on the ids**, but it
+   attributed the `490817` call to `00490330`; `490817` is inside the ranged ladder `00490430`
+   (`00490330` is the refusal presenter, `490330..49035a`). Per ladder: `00490430` result 2 →
+   always 21; `00491260` → 48 if Range > 1, else 21; result 1 → 20 in both (Q2). The existing
+   Stage 15 Q1 text is right for the melee ladder.
+5. **Is hex cell −1 provably zero?** Lane B: values not established, needs a capture. V-ranged:
+   zero on shipped data. **V-ranged is right for shipped data** (Q15: bss, the only writer near
+   it is the `.MHX` line buffer, shipped lines ≤ 97 bytes against a 344-byte offset; the
+   reference scan was re-run here), with the bounds stated there. Cell −101 (not covered by
+   either lane) is zero by the same scan.
+6. **Does the `48e9a3` call consume `rand()`?** Lane B: "result never read" (silent on RNG).
+   V-ranged: one `rand()` per defender. **V-ranged is right** (`465652` tests arg 5, which the
+   pushes at `48e98b..48e9a2` set to 1; the only earlier exit needs an invalid target index; Q16).
+7. **`[0x4f9ee4]`'s meaning** (found while reconciling). Lane A: "the last ranged attack also
+   fired the second unit of the stack". **V-ranged is right**: `490e4d` sets it after modal
+   `0x6b` (the counterfire question) is answered Yes (`490e2d..490e4d` re-read); setup's A1 is
+   the attacker's stack mate as a casualty target.
+
+### Decision-affecting findings (Stage 16 T1)
+
+1. **#44 is confirmed and sharpened.** Exchange 2 runs only for a Charge whose attacker's
+   outcome is 0 and whose target hex is still occupied after exchange 1; an ordinary melee
+   never has one. The owner's 2026-07-31 dumps agree (supply −1 per side in every melee, and
+   the advance in a5), so the Stage 8 W3 "2×" fit, and the stat-decrement tuning built on it,
+   were mis-decomposed. A hex emptied in exchange 1 is captured (the attacker advances) when AO = 0;
+   every other melee sends the attacker through `00498990(0)`. The port has the gate inverted,
+   no advance, no melee relocation and no attacker outcome (Q6, Q7).
+2. **`0048c510` is also the surprise attack.** `00463840` returns 2 for an unrouted
+   Infantry/Engineer/artillery-class first defender in formation 0, and both non-zero results
+   run `0048c510`; the port sends case 2 to `kMelee`. The wrappers differ in volley order,
+   predictor timing, AF's rear flag, supply position, the `48b188` quirk, the `48cd74` store and
+   CR 0x18 (Q2, Q4). This widens Stage 16 or needs a scope ruling.
+3. **Defender morale has three stages**: `00464330` before any fire (final when non-zero; it
+   scales the defender's own fire), `00463df0` after both volleys only when AO = 0, `00463f20`
+   after the lift only for DO = 0. The port has one per-defender check before the return round
+   (Q3).
+4. **AO = max(seed `+0xac`, `00464760(A0, D0)`)**, the predictor running only when some
+   defender's pre-fire outcome is 0; no `00463df0`/`00463f20` on a melee attacker. #46 is the
+   predictor's value, and reproducing it needs `00464330` (Q5, Q6).
+5. **The `48cd74` store** is settled for two defenders (D0's men lost; 5 deletes the attacker,
+   other values leave it permanently "broken" as an attacker) and is session history for one
+   defender (A1's slot, 0 unless counter-battery state carried over). Owner ruling: reproduce or
+   normalise (Q9).
+6. **CR 0x18 belongs only to `0048aba0`'s exchange-2 attacker rout**; the port applies it to
+   every `kMelee` with a predicted rout (Q10).
+7. **#50:** the faithful order is all forward fire, then −1, then all morale (and in `0048c510`
+   before the return volley; a second −1 in the Charge exchange 2); "−1 before the defender
+   loop" would zero a supply-1 attacker's forward fire. The port's fire/morale loop must be
+   split (Q11).
+8. **#52:** stat7 ← 1 goes with `00463df0` returning non-zero (seven sites, four of them 1D),
+   never with `00463f20`, pre-fire or attacker-melee routs; in `0048dee0` only when the seed is
+   0 (Q12).
+9. **#53:** one check per attacker slot against the last defender with Range > 1 and final
+   outcome 0, after a CR 0x1c refresh of the attacker; the port's comment that the attacker's
+   stat9 is never read is wrong (Q13).
+10. **#51:** `0048dee0`'s `00498990(0)` is a board no-op on shipped data (MODEL) but its tails
+    key on the seeded `+0xac`; the lift before it feeds the defenders' retreat checks cell −1
+    (all zero on shipped data). Melee attackers can fail step 1 on shipped data, so the melee
+    port needs `00498990` in full (Q14, Q15).
+11. **`0048e740` has no ordinary return fire.** The attacker takes casualties only in the
+    counter-battery block, which needs the defending side's "yes" to modal `0x6b` (the AI says
+    yes ≈ 91 %, withdraws ≈ 4 % at `0x6a`). The `48e9a3` shots are dead but draw `rand()`. The
+    port's `kRangedMutual` return round has no counterpart outside #11; removing it changes
+    every ranged attack's attacker casualties (Q16). Ruling needed with #11's scope.
+12. **Two-defender fire**: one AF against D0 split ×1.5/×0.5 in melee, the ranged forward fire
+    computed once and reused; every melee defender fires; `0048aba0` charges D1 with D0's
+    fraction (Q3, Q11). Fidelity ruling if two-unit hexes matter.
+
+### Open after T1
+
+- **The Stage 8 W3 stat-decrement fit** ("Validation against the owner's 5-attack oracle")
+  assumed two exchanges for a2–a5. The supply deltas in the same dumps show one (Q7, "Oracle
+  check"), so that fit's component split is wrong; the one-exchange budget (one terrain pair per
+  role, one hot-lead pair per volley, the `004671a0(…,6)` roll after a `00463df0` raise, the
+  found-branch rolls for a5) was not re-fitted to the stat7/stat8 deltas here.
+- `[0x519e4c]`'s value for a one-defender `48cd74` store: session history (Q9); a capture at
+  `48cd74` settles one session only.
+- `00497760` (#45): its flee destination (whether it can end on a lifted attacker's hex), its
+  `+0xac` paths beyond the two 5-stores, and `0045c1e0`'s `+0xac` test.
+- Whether a unit with `+0xac ≠ 0` can attack (the AP refresh of a routed unit was not traced).
+- Who answers modals `0x6a`/`0x6b` in AI-vs-AI play.
+- Which stat `004671a0(unit, 0, 6)` rolls (only kind 5 is pinned).
+- Exchange-2 internals (Q8), the `00497760` 5-paths, the `00498990` step list for a lifted
+  attacker, the corpus MODEL, the stores `48e3db`/`48f2be`, the Q11 supply read table and the
+  `0048dee0`/`0048e740` tail tables are one derivation each.
+- What the `0xc35` assert's Ignore does on the −1 relocation path; `00497550` leaving a moved
+  `0048e740` attacker listed in its old cell.
+- Cell −1/−101: register-indexed grid writes not exhaustively excluded; a non-shipped `.MHX` with
+  a first non-hex line of 357+ characters loaded earlier in the same process would change cell
+  −1; save-written `.mhx` files were not measured.
+- `+0xcc`, `+0xd4`, `0040c920`, `0x4f9ef8` bookkeeping: seen, not mapped.
+- The grind predictions (A Q-A6) were not re-run; every line also shifts because the port's
+  exchange-2 decrements and return round draw RNG the original does not.

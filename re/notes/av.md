@@ -410,6 +410,13 @@ defenders).
 | `0048e740` ranged/artillery, mutual return-fire | weapon range-class `>1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **counter-fire "Attacker-fires"** (`defender[i], e70, 0` — the RETURNING defender takes the "Attacker fires" role for its own counter-shot) → optional **leaderkilled** (`attacker, e74, 6`) |
 | `00497760`/`00498990`/`00498be0` retreat/destroy resolution (called by ALL four wrappers, once per unit whose post-combat outcome came back nonzero — confirmed LIVE via callgraph.txt, not the dead Combat.c engine) | — | on no legal retreat hex: **surrender** (`unit, e70, 8`) then **destroyenemyunit** (`unit, e70 or e74, 7`, role-selected); on a legal hex: **Rout** (`unit, e70, 3`) or **Retreat** (`unit, newHex, 2`) |
 
+> **Superseded in part by Stage 16 T1 pins (2026-11-20), combat.md Q2/Q16:** `0048c510` runs for
+> the surprise attack (`00463840` result 2) as well as the rear attack. `0048e740` has no ordinary
+> return fire: the counter-fire clip (`48ee06`, `(defender, e70, 0)`) and its leaderkilled
+> (`48f0d9`, `(attacker, e74, 6)`) are inside the counter-battery block, which runs only after the defending side's Yes to modal `0x6b`
+> (`[0x4f9ee4] != 0`) and only for a defender with Range > 1; the clip sequences above are
+> otherwise unchanged.
+
 This confirms gameplay.md §2's observed order (sound → **defender** animation
 → **attacker** animation → result modal) for the common melee case, and
 VIDEO.TXT's own legend narrative for the two special cases: a **rear attack**
