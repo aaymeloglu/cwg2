@@ -8,8 +8,11 @@ listed in "Engineering decisions" so it can be overruled. **Amendment 1
 (2026-11-20)** folds in the reconciled notes (`re/notes/combat.md` "Stage 16 T1
 pins — melee and ranged wrapper resolution", which govern over the four lane
 files), the Stage 8 W3 decrement re-check (new section and new task T2a), the
-wrong-code-comment assignments and the coordinator's review; the text below is
-the amended text throughout.
+wrong-code-comment assignments and the coordinator's review. **Amendment 2
+(2026-11-20)** folds in the exact oracle fit
+(`re/export/stage16-evidence/oracle-fit/INDEX.md`) and owner rulings 7 (the
+fixed roller) and 8 (the two fire terms): new tasks T2b–T2d, a revised T2a, and
+the corrections the fit found. The text below is the amended text throughout.
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 15 (PR #57), merged at `main @ 05f5f1e`; 1474/1474
 tests green.
@@ -73,6 +76,21 @@ below is recorded and skipped.
    `00483e50(0x66, 3, 0, …)` from its bytes. If it cannot, the port shows the
    notice to the human during an AI attack, as it already shows the
    trapped-unit `0x66` notice (engineering decision 17).
+7. **Adopt the fixed roller** for every `00466b80` caller (the reseed-to-0
+   roller replaces the port's mt19937 stat rolls, the deviation recorded in
+   `re/notes/rng.md`), as its own task with every grind line attributed. Andy:
+   "Make sure the code is clean and maximally reused as you're doing this" —
+   one roller implementation used by every caller, no second copy, no
+   per-caller variants, the dead `Rng` plumbing removed. The reseed's knock-on
+   effect on the other draws from the original's C runtime stream (for example
+   the melee attacker's fire factor becoming effectively fixed at 1.18) is not
+   ported this stage (port bound; "Not in this stage").
+8. **Include both fire terms**, each after an independent byte re-derivation by
+   its task's spec reviewer: (a) `00466190` reads stat9 (`+0x7c` at `4661ae`)
+   where the port uses stat8 (`combat.cpp:149`) — every attack, ranged included;
+   (b) `00466590` = 1 − 0.25 × min(`+0xcc`, 3), `+0xcc` counting the melee
+   attacks the unit received this turn — new per-unit state with its save
+   impact.
 
 ### What changes for the player
 
@@ -90,8 +108,12 @@ ordinary melee is one exchange; a Charge whose attacker held against a defender
 who stayed gets a second exchange (today the port does the opposite). Attacking
 a column on the march or limbered artillery is now a "surprise attack" with its
 own notice: the attacker fires first, as in an attack from behind. Defenders pay
-a supply point per melee exchange as attackers do. Grinds will change on every
-melee line.
+a supply point per melee exchange as attackers do. Loss of organisation and
+health becomes a fixed amount for a given situation instead of a dice roll, as
+in the original, and units fire a little weaker once worn down (firepower reads
+the morale figure stat9) and markedly weaker the more times they have been
+assaulted in the same turn (−25 % per assault, down to −75 %). Grinds will
+change on every line.
 
 ## Evidence and how this spec cites it
 
@@ -358,12 +380,12 @@ display field; no RNG, no unit state) and the UI calls are omitted.
 | 3 | DO[i] = `00464330(D[i], A0, 1)` (`48ae09`) | `predictDefenderPreFire` (B4) |
 | 4 | defenders' volley, i = 0..n−1: amount = DF[i] × (0.25 if DO[i] = 1, 1/6 if 2); severity `00462700(A0, D[i], amount, slot [0x519e48+4i], 1, 0)`; `00462a60(A0, …, leader flag, …, &acc)`; hot-lead `004674e0`/`00467640` on A0 (`48ae31..48af5e`) | `attackSeverity` with victim outcome = attacker slot outcome for i = 0, 0 for i = 1; `applyCasualtySeverity`; `applyHotLeadStatDamage(A0)` |
 | 5 | CR 0x1c on A0 (`48af98`) | `refreshUnitMorale(A0)` |
-| 6 | per defender: terrain rolls `00466870/00466730(D, 3)`, supply −1 if > 0, broke flag ← 1 if DO ≠ 0 (`48afaf..48b001`) | `applyTerrainStatDamage(D, kDefend)`, supply |
+| 6 | per defender: terrain pair `00466870` (health) then `00466730` (org), kind 3, supply −1 if > 0, broke flag ← 1 if DO ≠ 0 (`48afaf..48b001`) | `applyTerrainStatDamage(D, kDefend)`, supply |
 | 7 | if some DO = 0: attacker slot outcome ← max(itself, `00464760(A0, D0)`) (`48b014..48b039`) | `predictBreakOutcome` (B5) |
 | 8 | AF = F(A0, D0, scale-down 0, RNG on, mode 1) (`48b053`); ×0.5 if every defender broke, ×0.25 if attacker outcome 1, ×1/6 if 2 | formula F, mode 1, cover rear state 0 |
 | 9 | attacker's volley, i = 0..n−1: n = 1: amount = AF; n = 2: D0 round(AF×1.5), D1 round(AF×0.5); severity `00462700(D[i], A0, amount, DO[i], 0, 0)` **but for i = 1 the result is discarded (`48b188 fcomp`) and D1 is charged D0's fraction**; `00462a60(D[i], …, 99999, …)`; hot-lead on D[i] (`48b0ff..48b267`) | `attackSeverity` (victim outcome DO[i]); quirk per `secondDefenderReusesFirst` |
 | 10 | CR 0x1c on every defender (`48b2ae`) | `refreshUnitMorale` |
-| 11 | attacker terrain rolls `00466870/00466730(A0, 4)`, attacker supply −1 if > 0 (`48b2c6..48b2fe`) | `applyTerrainStatDamage(A0, kAttack)`, supply |
+| 11 | attacker terrain pair `00466870` (health) then `00466730` (org), kind 4, attacker supply −1 if > 0 (`48b2c6..48b2fe`) | `applyTerrainStatDamage(A0, kAttack)`, supply |
 | 12 | post-volley rout check (B6) | |
 | 13 | attacker outcome consequences (B8), lift (B7), defender resolution (B7), gate (B10) | |
 
@@ -404,8 +426,10 @@ argument `arrivalHexOrSentinel` already has these semantics (0 or 99999 roll).
 - **The attacker's shot is computed once against D0** and split; the scaled
   amounts are fed to `attackSeverity` for each defender.
 - **Victim-outcome multiplier.** With pre-fire outcomes ported, `00462700`'s
-  ×1.25 / ×1.5 for a victim slot outcome of 1 / 2 is live in melee (it was
-  dormant while slots only held `+0xac`; `combat.md` "Stage 6 Task 15 Batch C").
+  ×1.25 / ×1.5 for a victim slot outcome of 1 / 2 (`4629e6..462a00`) is live in
+  melee (it was dormant while slots only held `+0xac`; `combat.md` "Stage 6 Task
+  15 Batch C"). Capture-confirmed: a5's defender loss is exact only with ×1.25
+  for its pre-fire outcome 1 (oracle-fit F2).
 - **Supply.** The attacker's −1 and each defender's −1 sit at the rows above
   (melee half of #50). `AttackResult::supplyCost` stays the attacker's; the new
   `defenderSupplyCost` is logged.
@@ -715,107 +739,195 @@ attacker-outcome changes) and re-added inside exchange 2 in T8, behind
   `buildRearAttack` (the `0048c510` table). New: the B1 notice on the order's
   success path. No new modal type.
 
-## The Stage 8 W3 decrement package and the oracle re-check
+## The Stage 8 W3 decrement package, the oracle fit and the fixed roller
 
-**The package (byte-pinned in Stage 8 W3, `re/notes/combat.md` "Stage 8 W3 — the
-per-attack org/health decrement package"; port `combat.cpp:88-147`).** Two
-components, each rolled through `00466b80` (`rollStatDamage`): N independent
-trials at p (65 at Beginner, 50 at Intermediate, the formula at Advanced), the
-stat dropping by the success count, floor 1.
-- **Terrain pair** (`00466870` org, `00466730` health; `applyTerrainStatDamage`):
-  N = |round(TERRFX column × 0.5)| plus the day-phase boost (0/4/2) when N > 0,
-  columns O/H-Defend (kind 3, defender) or O/H-Attack (kind 4, attacker) at the
-  unit's own hex.
-- **Hot-lead pair** (`004674e0` health, `00467640` org; `applyHotLeadStatDamage`):
-  pct = 100s / (4 − (50 − 100s) × 0.06) for the shot's casualty fraction s;
-  N_health = round(3 × pct), N_org = round(1.5 × pct), plus the boost.
+Sources: `re/notes/combat.md` "Stage 8 W3" (the package) and "Stage 16 T1 pins"
+Q7 ("Oracle check"); the exact fit in `re/export/stage16-evidence/oracle-fit/`
+(`INDEX.md`, `f2-table.md`, `dump-diffs.txt`), which governs where it differs
+from the Stage 8 text. Labels below are the fit's (PINNED = bytes or exact
+integer arithmetic on dump values).
 
-**What one faithful melee exchange applies (reconciled notes Q3, Q4).**
-Defender i: one terrain pair (kind 3) and one hot-lead pair from the attacker's
-shot at it; supply −1. Attacker: one hot-lead pair per defender's shot at it,
-one terrain pair (kind 4); supply −1. On a `00463df0` rout, `004671a0(D, 0, 6)`
-(B6). On a found retreat, the resolver's `004671a0`/`00467340(·, 0, 5)` rolls and
-supply −2 (Stage 15). Nothing else touches stat7/stat8 in the wrapper.
+### The package (byte-pinned)
 
-**The present fit.** No parameter was tuned: every constant above is from
-bytes. What Stage 8 W3 "fitted" was the **exchange count**: it read the melee
-gate as giving the owner's captured attacks a2–a5 two exchanges and checked the
-observed stat deltas against two-exchange ceilings ("Validation against the
-owner's 5-attack oracle"). The port then built that count in:
-`resolveAttack` applies exchange 1 (defender terrain and hot-lead in the forward
-loop, attacker hot-lead in the return round, attacker terrain once) and, through
-`secondExchangeFires` (`combat.cpp:1826-1831`, `:2005-2015`), a second terrain
-pair (fresh rolls) and a second hot-lead pair (reusing exchange 1's severities)
-on the primary defender and on the attacker, for every ordinary melee and for a
-Charge whose defender broke. Men, casualties and supply are applied once (the
-defender's supply never). So an ordinary melee in the port costs both sides
-about twice the original's expected stat loss. Reconciled notes Q7 ("Oracle
-check") show one exchange in each of a2–a5 (supply −1 per side; the a5 advance
-from 6859 into 6959) and mark the W3 split superseded.
+Every stat decrement goes through `00466b80` (`rollStatDamage`): count the
+successes of N trials at chance p (65 at Beginner, 50 at Intermediate, the
+formula at Advanced); the stat drops by the count, floor 1.
+- **Terrain pair**: `00466870` = **health** (stat8; H-Defend for kind 3,
+  H-Attack for kind 4) **called first**, then `00466730` = **org** (stat7;
+  O-Defend / O-Attack) (`48afb4/48afc1`, `48b2c6/48b2d6`). N = |round(column ×
+  0.5)| plus the day-phase boost (0/4/2) when N > 0. (Amendment 2 corrects the
+  first draft, which had the two labels swapped; the port's
+  `applyTerrainStatDamage` also rolls org first, `combat.cpp:100`.)
+- **Hot-lead pair**: `004674e0` health then `00467640` org. pct = 100s / (4 −
+  (50 − 100s) × 0.06) for the shot's `00462700` fraction s; N_health = round(3 ×
+  pct), N_org = round(1.5 × pct), plus the boost.
+- **Found branch** (`00498be0`): `004671a0(D, 0, 5)` stat8 then `00467340(D, 0,
+  5)` stat7, N = round((|v| + boost) × 0.5) with H-/O-Defend (Stage 15).
 
-**Does one faithful exchange reproduce the captures? (drafting computation, to
-be redone exactly in T2a.)** Inputs: Hall's Bde 2021 stood on hex 6959 (TERRFX
-(21, 1, 1): O-Defend 4, H-Defend 8 → terrain N = 2 org, 4 health); the observed
-deltas from the Stage 8 W3 tables; men from V-ranged's `w3-roster-extract.txt`;
-stats reconstructed as `.UDT` baseline minus earlier observed deltas;
-s ≈ men lost / effective strength; day boost 0; p 65.
+### The fixed roller (PINNED, oracle-fit F2)
 
-| Attack | Defender: lost / s | One-exchange ceiling org / health | Observed | Attacker: lost / s | Ceiling | Observed |
-|---|---|---|---|---|---|---|
-| a2 (1010) | 81 / 0.127 | 13 / 26 | 10 / 17 | 67 / 0.047 | 7 / 12 | 6 / 9 (includes unported march fatigue: 1010 moved 6961 → 6960) |
-| a3 (1009) | 75 / 0.168 | 15 / 29 | 6 / 15 | 48 / 0.034 | 5 / 10 | 5 / 7 |
-| a4 (1010) | 53 / 0.166 | 14 / 29 | 12 / 21 | 24 / 0.020 | 4 / 6 | 4 / 6 |
-| a5 (1013) | 31 / 0.167 | 14 / 29, 16 / 33 with the found branch | 14 / 18 | 2 / 0.002 | 1 / 2 | 1 / 2 |
+`00466b80` calls **`srand(0)` at `466cb3` before its roll loop on every call**
+(reached on every difficulty path), then draws N values from the MSVC LCG
+(`seed·0x343fd + 0x269ec3`, returning `(seed >> 16) & 0x7fff`) and counts those
+with `rand % 100 < p`. Every call therefore sees the same sequence (first values
+mod 100: 38 19 38 37 55 97 65 85 50 12 53 0 42 81 …), and each decrement is a
+fixed function **f(N, p)**. At p = 65: N = 0…30 → 0 1 2 3 4 5 5 5 5 6 7 8 9 10
+10 11 12 13 13 13 13 13 13 14 15 16 17 17 18 19 19 (`rng0-table.txt`); f(N) = N
+for N ≤ 5. The callers call `00466b80` even when N = 0. The port's
+`rollStatDamage` instead draws N rolls from the injected gameplay `Rng`
+(mt19937), a deviation recorded in `re/notes/rng.md`; owner ruling 7 replaces it.
 
-Every observed delta lies within one exchange's ceiling. The defender totals
-over a2–a5 (org 42, health 71) sit near one exchange's expectation at p = 0.65
-(about 38 and 76, found branch included) and near half of two exchanges' (about
-74 and 150). So **deleting the port's exchange-2 decrements brings melee stat
-attrition down to the oracle, not below it**; men and supply are unaffected by
-the deletion itself (the faithful sequence adds the defender's −1). Two
-cautions T2a must resolve: the a4 attacker sits exactly at its ceiling (4/6, a
-chance of about 1 in 75 at p = 0.65), and the a3–a5 attackers at or near theirs,
-which points at an input being low here (the reconstructed stats, the strength
-used for s, or a non-zero day-phase boost); and the stats here are
-reconstructed, while the dumps hold the exact values.
+### The present fit, and what the oracle shows
 
-**Effect on existing tests.** `engine/tests/attrition_test.cpp:581` ("melee's
-second exchange fires UNCONDITIONALLY", asserting at least 2× a single
-exchange's terrain loss) encodes the mis-fit; T7 rewrites it to assert one
-exchange for an ordinary melee and two for a held Charge on an occupied hex.
-`engine/tests/attack_grind_test.cpp:338` ("[corpus] Stage 8 W3 ACCEPTANCE:
-HARDEE1's Hall's Bde (2021) breaks in a HANDFUL of attacks", at most 10) is a
-trajectory check against the same oracle; it must keep passing at every task.
-If it fails, that is reported with the trajectory, not tuned.
+No parameter was ever tuned. Stage 8 W3 "fitted" the **exchange count**: it read
+the melee gate as giving the captured attacks a2–a5 two exchanges, and checked
+the observed deltas against two-exchange ceilings under a random-roll reading.
+The port built the count in: exchange 1's decrements, then `secondExchangeFires`
+(`combat.cpp:1826-1831`, `:2005-2015`) adds a second terrain pair and a second
+hot-lead pair (reusing exchange 1's severities) on the primary defender and the
+attacker, for every ordinary melee. Men, casualties and supply are applied once.
 
-**Task T2a (before any behaviour change; required by T7's deletion).**
-1. Re-derive the package's per-exchange call sites from bytes in both wrappers
-   (which unit, which kind, which fraction, in what order: the B3 tables'
-   decrement rows) and confirm the Stage 8 constants at `004674e0`, `00467640`,
-   `00466870`, `00466730`, `00466b80`; confirm the HARDEE1 day phase and the
-   difficulty of the capture session (the dumps' `meta.json`), and whether any
-   turn boundary or other order lies between consecutive dumps.
-2. Extract a checked-in literal fixture from the gitignored dumps
-   (`re/extracted/dyntrace-oracle-w3/*.roster.bin`, `*.combo.bin`): for every unit
-   that takes part in a2–a5 (and its hex mates), the fields the sequence reads
-   (men, stat7–stat11, supply, formation, dug-in, hex, outcome code, leader,
-   attacked-from bytes) at each dump, plus each dump's combo slots. The test runs
-   on the HARDEE1 corpus map (`[corpus]`).
-3. **Feasibility test (passes at T2a):** from the observed men losses, the
-   port's helpers give each side's per-exchange N; assert every observed stat
-   delta is ≤ one exchange's N (attacker of a2 excluded: march fatigue
-   `0045df00`/`0045e100` is unported), and record the two-exchange alternative's
-   expected totals in a comment.
-4. **Replay test (written at T2a, tagged pending; T5–T7 enable it, and T7's
-   commit that deletes `secondExchangeFires` must leave it green):** for each of
-   a2–a5, build the state from the previous dump, place the attacker on its
-   attack hex, and run `resolveAttack` with a scripted roll source whose
-   firepower, stat and leader draws are solved so the men losses and the stat
-   deltas equal the dumps, in the B3/RNG draw order. Assert for both sides:
-   men, supply, stat7/stat8 (attacker of a2 excluded), outcome code, hex,
-   including a5's defender 6959 → 6958 and attacker 6859 → 6959. **If no roll
-   script reproduces a dump under the faithful sequence, the task stops and
-   reports; nothing is tuned.**
+The exact fit (oracle-fit F1–F4) settles it: **one faithful `0048aba0` exchange
+reproduces every stat7/stat8, men and supply value of a2–a5, attacker and
+defender, exactly**, with the fixed roller, Beginner (p = 65, the only exact p)
+and day phase on both turns (boost 0, the only exact pair). The two-exchange
+sequence doubles every term and fails every row not pinned by the floor at 1.
+The men losses (attacker 67/48/24/2, defender 81/75/53/31) are exact only in the
+**defenders-first** order; "attacker first" (the port's order and `0048c510`'s)
+mismatches all four. a5 needs `00462700`'s ×1.25 for victim outcome 1 (the
+defender's pre-fire `00464330` result DO0 = 1, stored in the dump's combo
+block): the victim-outcome multiplier is **capture-confirmed**. All four attacks
+ran `0048aba0` (Hall's Bde was in formation 1 and no opposite attacked-from byte
+was set); a2–a4 were ordinary melees (a Charge would have run exchange 2); a5's
+order type is not established from the dumps (capture takes the same path).
+
+Corrections to Stage 8: hex 6959 is **Grass + Abatis** by per-bit decomposition
+(TRANSFX 524289 has Index 0; Stage 8 read its Graphic id 21 as a TERRFX id):
+O-Defend 3, H-Defend 7, natural cover 1 — terrain N 2 (org) / 4 (health),
+unchanged. The "a4 attacker exactly at its ceiling, 1 in 75" of amendment 1 was
+the fixed roller (f(N) = N for small N), not chance.
+
+Two inputs are inferred, not observed:
+- **a3's start.** Between the a2 and a3 dumps lies a turn boundary. Hall's Bde
+  must have gained +5 stat7 / +5 stat8 there, so a3 starts from **72/60, 896
+  men** (the unique exact solution, `fit-a3-search.txt`), while its supply did
+  not rise. +5/+5 = f(7) is what a Rest roll on O-Rest/H-Rest −7 would give (the
+  resting Union units show the same); the mechanism for 2021 is **NOT
+  ESTABLISHED**.
+- **The stat9 at the fire instants** is not in the dumps; the port's
+  `refreshUnitMorale` reproduces the dumped stat9 only within 1–2 points
+  (`morale_check.py`). So the replay injects firepower rather than computing it.
+
+**Effect on the port.** Deleting exchange 2 halves the port's melee stat
+attrition exactly (each doubled term goes) and lands it on the oracle; with the
+fixed roller every decrement becomes an exact, predictable value.
+
+### Task T2a — the oracle fixture and replay (revised by amendment 2)
+
+1. Re-derive the per-exchange decrement call sites from bytes in both wrappers
+   (the oracle-fit call list for `0048aba0`; the `0048c510` rows by the same
+   method), confirming the constants and the health-then-org order.
+2. Commit a literal fixture extracted from the owner's dumps (standing owner
+   permission: artifacts derived from his dumps may be committed): for a2–a5,
+   every participant's fields the sequence reads (men, stat7–stat11, supply,
+   formation, dug-in, hex, outcome code, leader, attacked-from bytes) before and
+   after each attack, each dump's combo block (slot outcomes, men-lost
+   accumulators, raw DF/AF), and a3's inferred start (2021 = 72/60/896, marked
+   NOT ESTABLISHED in the fixture). The test runs on the HARDEE1 corpus map
+   (`[corpus]`).
+3. **Replay test, running the real roller (no solved roll script).** Inject only
+   what depends on the original's unknown stream state: each defender's fire
+   amount (the stored DF: 1015, 960, 398, 135), the attacker's fire amount (the
+   stored AF: 2612, 2656, 2320, 2016; in the original AF's factor is fixed at
+   1.18 by the reseed, see "Not in this stage"), and the leader rolls (no leader
+   was hit in a2–a5). The injection is a test seam on the melee sequence (a
+   firepower override per shot and a leader-roll stub), not a scripted `Rng`.
+   Assert exactly, both sides, every attack: men, stat7/stat8 including the floor
+   at 1 (a5 defender health), supply (including a5's found-branch −2), hexes (a5:
+   defender 6959 → 6958, attacker 6859 → 6959), `+0xac` (0 throughout), the slot
+   outcomes (a5 DO0 = 1, AO 0) and **every decrement call's N and result** (the
+   oracle-fit table). If any assertion cannot be met by the faithful sequence,
+   the task in hand stops and reports; nothing is tuned.
+4. **When it can be green.** At T2a the test is written and tagged pending,
+   together with a pure check that passes at once: f(N, 65) and the table's N
+   values reproduce every observed delta. After T2b (fixed roller) the decrement
+   helpers reproduce each row's per-call results in isolation (a unit test over
+   the table's (N → decrement) pairs). The full replay needs the defenders-first
+   order, `00464330`, the victim multiplier and the supply positions (T5), the
+   found branch reached from a pre-fire 1 (T6) and the single exchange plus the
+   capture (T7): it must be green in T7's commit that deletes
+   `secondExchangeFires`, and T5 and T6 enable its sub-assertions for their
+   parts (the per-call N log of exchange 1 from T5; a5's resolution from T6).
+5. **T-pin (T2b, carried in T2a's notes): the +5/+5 at the turn boundary.**
+   Which original mechanism gives a resting unit +5/+5 = f(7) at the turn
+   boundary without resupply: the auto-Rest sweep (`004c00b0` via `004c0070`,
+   `orders.md` §5d; port `sweepIdleUnitsForAutoRest`), whose resupply part has
+   gates (tier, pool) that may withhold supply, or the settling pair. The port's
+   sweep should give +f(7) = +5/+5 under the fixed roller if 2021 qualifies (full
+   MP, active, on board); T2b checks this with the fixture and says whether the
+   port also resupplies it (the dumps say no). Until pinned, a3 starts from the
+   inferred state.
+
+### The fixed roller (owner ruling 7) — task T2b
+
+One implementation, `rules/stat_roller.{h,cpp}`: `int statRollSuccesses(int n,
+int p)` counts the successes over the first n values of the MSVC LCG seeded 0
+(a precomputed or lazily computed sequence; pure, no state, no `Rng`), and
+`rollStatDamage(currentValue, n, p, mode)` applies it with the existing floor
+and direction. Every caller uses it: the attack decrements (`applyTerrainStatDamage`,
+`applyHotLeadStatDamage`, melee and ranged), the found branch
+(`rollFoundBranchStats`), the Rest / Dig In / settle recovery in `orders.cpp`
+(`statFieldRecovery`, then the existing `00466640` cap `applyRestDigInCap`), the formation fatigue (`kFormFatigue`), the
+kind-6 roll when it lands (B6), and anything else that calls `rollStatDamage`.
+No second copy, no per-caller variant. The `Rng&` parameter is removed from
+`rollStatDamage` and from every call path where it then carries nothing
+(`applyTerrainStatDamage`, `applyHotLeadStatDamage`, `RetreatRollInputs::rng`
+if nothing else in the found branch draws, the orders.cpp rest/dig-in helpers).
+`applyTerrainStatDamage` rolls health before org (the bytes' order; values do
+not depend on it under the fixed roller). `re/notes/rng.md`'s deviation entry is
+rewritten: the roller is now exact; what remains a deviation is the reseed's
+effect on the rest of the CRT stream (port bound).
+
+Prediction: deterministic. T2's per-decrement log (N, p, before, after) lets
+the T2b author predict every stat value on every grind line exactly before
+running; every changed line is attributed (stat values move everywhere; the
+gameplay stream also shifts, because the old roller consumed `Rng` draws, so
+firepower and leader rolls move too, which the prediction states as "stream
+shift" per line).
+
+### The two fire terms (owner ruling 8) — tasks T2c and T2d
+
+Each is one derivation plus the dump fit today; the task's spec reviewer
+re-derives it from bytes independently before code.
+- **T2c — `00466190` reads stat9.** Firepower term1 at difficulty 0 is
+  (stat9 + 210) × 0.01 (`+0x7c` read at `4661ae`), not stat8
+  (`fireEstimateBaseTerm`, `combat.cpp:149`). At difficulty ≠ 0 the oracle-fit
+  saw (leader `+0x68` + stat10 + stat11 + stat9) × 0.01 (not re-derived): the
+  reviewer pins both arms and the task ports what is pinned (any arm left
+  unpinned keeps today's term and becomes a bound). `fireEstimateBaseTerm` is
+  shared with `fire_estimate.cpp` (the HUD estimate and the AI's
+  `aiShouldCharge` terms), so this moves every attack (ranged included), the HUD
+  numbers and possibly AI Charge decisions; its own commit, every grind line
+  attributed.
+- **T2d — `00466590`, the defenses-this-turn discount.** term5 = 1 − 0.25 ×
+  min(`+0xcc`, 3) at difficulty 0 (`4665ed..4665fb`), where `+0xcc` counts the
+  melee attacks the unit received this turn (2021: 0 → 1 → 2 → 3 across a2, a4,
+  a5 within one turn; not moved by a1's artillery fire; cleared at the turn
+  boundary). At difficulty ≠ 0 the oracle-fit saw −0.125 per defense when
+  `004756e0(unit)` is non-zero (not re-derived; same pin-or-bound rule). New
+  state: `BattleUnit::defensesThisTurn` (roster `+0xcc`). **T-pin (writers of
+  `+0xcc` from bytes):** the tails increment it when `00461fd0(def, att)` returns
+  non-zero (`0048aba0`/`0048c510` tails and their exchange-2 tails, `0048dee0`
+  `48e599..`, `0048e740` `48f565..`; reconciled notes Q18), and the per-turn
+  reset (expected in the turn-start reset `004c0970`, which also zeroes the
+  attacked-from bytes): the reviewer pins what `00461fd0` tests (the dumps imply
+  that a1's ranged fire did not count) and the reset site, and the port
+  increments and resets at the same points. It feeds every F shot's term5 and
+  the enemy-variant fire estimate (`fire_estimate.cpp`, which documents the
+  missing `00466590` term). Save format: a new `defensesthisturn=` key; following
+  the Stage 15 v2 precedent the format becomes **version 3**, and a version-1 or
+  -2 file loads the field as 0 (a mid-turn old save loses the count: recorded).
+  Own commit (state, save, term), before T5 so T5's diff is the sequence alone.
 
 ## Port bounds recorded this stage
 
@@ -836,6 +948,16 @@ Each becomes a ledger row at close-out (no new issue unless noted):
 5. The history calls (`00467c80`, codes 4–0x13), clips, `004b7ec0` markers,
    `0040c920`, `00403650` and `00494750` (S15-B4) are not ported.
 6. If T-pins in B6 (kind 6) or B9 (stack order) fail, their fallbacks.
+7. **The reseed's knock-on on the CRT stream** (owner ruling 7): in the original
+   every `00466b80` call leaves the stream at `srand(0)` + N draws, so the next
+   draw (the melee AF factor, fixed at 1.18 after a defender O-Defend N of 2; a
+   leader roll; any draw after a Rest) is a fixed value; the port keeps drawing
+   them from its own generator. The original also calls `00466b80` with N = 0,
+   which in the port has no effect at all.
+8. Any difficulty-≠0 arm of `00466190` / `00466590` that T2c / T2d cannot pin
+   keeps today's term.
+9. A version-1 or -2 save loaded mid-turn starts every unit's
+   defenses-this-turn count at 0.
 
 ## Save-format impact
 
@@ -846,15 +968,22 @@ reaches a save, and `validateSaveState`'s hex check stays as is. The odd
 is a plain int, `save_file.cpp:162/191`, with no range check), and they must
 round-trip: T7 adds a save/restore test with outcome code 37 and one with 1. The
 "attacked from" bytes (`attackedfromdir=`) are already saved; surprise attacks
-mark them exactly as rear attacks do. The save format version does not change
-(ledger S9-2: note only).
+mark them exactly as rear attacks do. **T2d adds the one new persistent field**,
+`BattleUnit::defensesThisTurn` (roster `+0xcc`, key `defensesthisturn=`): the
+save format becomes version 3, following the Stage 15 version-2 precedent, and a
+version-1 or -2 file loads the field as 0 (port bound 9). Ledger S9-2: all six
+touch points (writer, reader, validator, restore, fixture, equality helper).
 
 ## AI impact
 
-- **Planning is unaffected.** `ai_planner.cpp` estimates melee with fire
-  estimates (`aiShouldCharge`: `unitFireEstimate`, `hexFireEstimate`), not with
-  `resolveAttack` or `predictBreakOutcome`, so nothing it computes assumed the
-  old resolution. Left alone.
+- **Planning code is left alone, but two of its inputs change.** `ai_planner.cpp`
+  estimates melee with fire estimates (`aiShouldCharge`: `unitFireEstimate`,
+  `hexFireEstimate`), not with `resolveAttack` or `predictBreakOutcome`, so
+  nothing it computes assumed the old resolution. Those estimates share
+  `fireEstimateBaseTerm` (`00466190`, T2c: stat9 instead of stat8), and the enemy
+  variant gains `00466590`'s defenses discount (T2d), as in the original; AI
+  Charge decisions can therefore change at T2c/T2d, and those grind lines are
+  attributed there.
 - **Execution.** AI attacks go through the same `resolveAttack`, so they get
   the new sequence, captures and relocations. T7 checks that the AI turn driver
   (`shell/screens/ai_turn_driver.cpp`) re-reads the attacker's hex after an
@@ -870,11 +999,19 @@ mark them exactly as rear attacks do. The save format version does not change
 
 ## RNG draw order
 
-The port's gameplay stream stands for the original's CRT `rand()`. Draws per
-melee attack, in order, as far as pinned. "Leader roll" = `00462a60` →
-`00462b80` (one draw, a damage draw on a hit, then the replacement chain's draws,
-Stage 15 Q9); "hot-lead" = `004674e0` then `00467640` (Stage 8 counts);
-"terrain" = `00466870` then `00466730` (Stage 8 counts).
+The port's gameplay stream stands for the original's CRT `rand()`. **From T2b
+on, no stat decrement draws from it**: the fixed roller (owner ruling 7) is a
+pure function, so the hot-lead, terrain, found-branch, kind-6 and rest/dig-in
+rolls below are listed for the original's order and the call order only. In the
+original each of those calls reseeds the CRT stream to 0 and leaves it at
+S[N], so the draw that follows (for example AF after the defenders' terrain
+pair, factor 1.18 when that pair's org N is 2) is a fixed value; the port keeps
+drawing those from its own stream (port bound). The clip calls `00403650` also
+consume CRT draws in the original (`re/notes/rng.md`); the port has no clips in
+its rules stream. "Leader roll" = `00462a60` → `00462b80` (one draw, a damage
+draw on a hit, then the replacement chain's draws, Stage 15 Q9); "hot-lead" =
+`004674e0` then `00467640`; "terrain" = `00466870` (health) then `00466730`
+(org).
 
 **Before the wrapper** (unchanged this stage): Charge consent, then
 `prepareAttackFormation`'s reform draws.
@@ -912,10 +1049,10 @@ argument is set (T-pin).
 | R2 | `00462700` draws nothing | T5 |
 | R3 | The defenders' volley leader flag: exact reset and set points | T5 |
 | R4 | Whether any volley or firepower loop skips a 0-men slot (exchange 1) | T5 |
-| R5 | `00466cf0` draws (kind 6) | T6 |
+| R5 | `004671a0` kind 6 / `00466cf0`: which stat, which column, and whether it is the same fixed roller | T6 |
 | R6 | Which `00465830` argument gates its `00466490` draw (`465952`) | T8 |
 | R7 | Exchange 2's internal order (the whole B11 table is SINGLE) | T8 |
-| R8 | Hot-lead and terrain pair order at these new call sites (Stage 8 pinned them at the old ones) | T5 |
+| R8 | Hot-lead and terrain pair call order at the new call sites (no value effect under the fixed roller; kept for the call log) | T5 |
 | R9 | The port's existing skip of the leader roll when 0 men die (`applyCasualtySeverity`, an "intentional deviation") versus `00462a60` always rolling | recorded, not changed |
 
 ## Verification design
@@ -934,8 +1071,12 @@ separate line after each melee `ATK` line:
 MELEE|t1h0|reason=0|reasonOriginal=2|preFire=d0:-,d1:-|ao=0|exch=1|captured=0|attHex=3108->3108|defSupply=0
 ```
 
-and the grind prints one `GRIND-MELEE|i=…|…` line after each `GRIND|` line. T2
-also adds `--grind-charge` (sets `AttackOptions::charge`, `chargeRolls = 0`;
+and the grind prints one `GRIND-MELEE|i=…|…` line after each `GRIND|` line.
+T2 also records every stat-decrement call of the attack, for every dispatch, in
+`AttackResult::decrementLog` (unit, original function, kind, N, p, value before,
+value after), printed as one `DEC|` line per call after the `ATK` (and
+`GRIND-DEC|` in the grind); with the fixed roller this makes every stat
+prediction exact. T2 also adds `--grind-charge` (sets `AttackOptions::charge`, `chargeRolls = 0`;
 the grind's supply bypass covers the Charge supply rung), so exchange 2 can be
 grinded.
 
@@ -967,16 +1108,43 @@ cases. T2 records the new baseline (outputs at the T2 tip) under
 `commands.txt` and an `INDEX.md`.
 
 **(c) Predictions.** Before running any grind, each behaviour task writes the
-expected change of every melee line it touches, from the logged inputs
-(reason, pre-fire outcomes, attacker outcome, hex counts), and after running
-attributes every changed line to a rule, including lines that change only
-because the RNG stream moved. An unexplained difference blocks the task.
+expected change of every line it touches, from the logged inputs (reason,
+pre-fire outcomes, attacker outcome, hex counts, and each `DEC|` call's N and
+p), and after running attributes every changed line to a rule, including lines
+that change only because the RNG stream moved. From T2b on, every stat value is
+predicted exactly from its logged N and p (f(N, p)); only firepower, casualty
+and leader values carry stream uncertainty. An unexplained difference blocks the
+task.
+
+**(c2) Existing tests that assert rolled stats or statistical bounds** (found by
+grepping `engine/tests` for `rollStatDamage`, `applyTerrainStatDamage`,
+`applyHotLeadStatDamage`, `statDamageSuccessProbability`, the rest/dig-in and
+sweep entry points, and the seed-loop harnesses). T2b rewrites each as an exact
+assertion against f(N, p), keeping its intent; the implementer re-greps and
+accounts for every hit, including any not listed here.
+
+| Test | Today | Rewrite |
+|---|---|---|
+| `attrition_test.cpp:56-79` (`rollStatDamage` floor, no ceiling, roll 99 never succeeds) | drive the roller with `FixedRng` values | exact: f(N, p) for chosen N and p (including N ≤ 5 → N, N = 6 → 5 at p 65, p 50 values), floor at 1, the `kAdd` direction |
+| `attrition_test.cpp:80-120` (`statDamageSuccessProbability`) | p per difficulty | unchanged (p is not rolled) |
+| `attrition_test.cpp:121-300` (`applyTerrainStatDamage` kinds, columns, ×0.5, boost; `applyHotLeadStatDamage` multipliers, zero severity) | `FixedRng(0)` forces every trial to succeed, asserting N | assert the exact decrement f(N, p) and, through the `DEC|`-style call record, N itself; health-before-org order |
+| `attrition_test.cpp:376-580` (auto-rest and routed-rally sweeps, settle bonus with the `00466640` cap) | `FixedRng`-forced gains | exact gains f(N, p) then the cap |
+| `attrition_test.cpp:581` ("melee's second exchange fires UNCONDITIONALLY", ≥ 2× terrain loss) | encodes the mis-fit | T2b: exact values; T7: one exchange for an ordinary melee, two for a held Charge on an occupied hex |
+| `attrition_test.cpp:695` (no attacker hot-lead in `kShortNoReturn`/`kRangedMutual`) | qualitative | exact attacker stats unchanged by hot-lead |
+| `retreat_search_test.cpp:879, :953, :979, :1017` (found-branch stat rolls, difficulty and boost threading) | forced or scripted rolls | exact f(N, p) for the found branch's two calls |
+| `orders_test.cpp` rest / dig-in / formation-fatigue tests (`:356-640` and any other that asserts a rolled stat) | stat gains/losses via the injected `Rng` where asserted | exact values; drop the `Rng` argument where the signature loses it |
+| `battle_screen_test.cpp:2542, :2612` (difficulty threaded into rest / dig-in) | gain under a forced roll | exact gain at p 65 / 50 |
+| `attack_grind_test.cpp:292` (`[corpus]` BULL1 stat9 moves) and `:338` (`[corpus]` HARDEE1 Hall's Bde breaks within 10 attacks) | trajectory bounds under mt19937 rolls | T2b re-baselines both as exact trajectories at the T2b tip (the grind seed only drives firepower and leader rolls now); the HARDEE1 one keeps its "breaks in a handful" intent and is re-checked at T5, T6 and T7 — if it no longer breaks within the bound, the task reports with the trajectory rather than tuning |
+
 
 **(d) Sensitivity mutants (each against the full suite; each must fail a named
 test).**
 
 | Task | Mutants |
 |---|---|
+| T2b | roller seeded 1 instead of 0; `<=` for `<` against p; one caller left on the old `Rng` roller; terrain order org-then-health in the call record; floor at 0 |
+| T2c | term1 back to stat8; difficulty-≠0 arm swapped with difficulty 0 |
+| T2d | `min(+0xcc, 3)` without the cap; counter not reset at the turn; counter incremented by ranged fire; save drops the field |
 | T4 | surprise class set without 7; formation test `!= 1` instead of `== 0`; surprise checked before rear; mark before test; notice id 21 where 48 belongs; ranged ladder showing 48 |
 | T5 | volley order swapped in one wrapper; ratchet at the other wrapper's time; split 1.0/1.0; fcomp quirk removed / applied to `0048c510`; only defender 0 fires; H kept for exchange-1 defender shots; victim-outcome multiplier dropped; defender supply −1 removed; attacker −1 after morale; pre-fire threshold 1.15 for 1.2; Charge +0.05 dropped |
 | T6 | rout pass run when the attacker outcome is 1; stat7 store on a `00463f20` rout; `00463f20` run for a pre-fire 1; lift skipped (real hex read); zero cell read as unresolved |
@@ -985,10 +1153,10 @@ test).**
 
 **(e) Claims that rest on one derivation** (the task's spec reviewer
 re-derives them from bytes before code): `00464330`'s internals (V-melee only;
-T5); `00462700`'s victim-outcome tests (×1.25 for 1, ×1.5 for 2): T1 pinned
-which value is pushed, but the tests themselves come from the older
-pseudocode in `combat.md` (~:2091, which called them dormant) and become live
-here (T5); the B11 exchange-2 table (lane A only; T8); `00498990`'s steps for a
+T5); the two fire terms (`00466190`'s stat9 read and `00466590`'s defenses
+discount with the `+0xcc` writers: one derivation plus the dump fit; T2c, T2d);
+the fixed roller's sequence (pinned once from bytes and the oracle; T2b
+re-checks `466cb3` and the LCG constants); the B11 exchange-2 table (lane A only; T8); `00498990`'s steps for a
 lifted attacker and the corpus step-1 failures (lane B only; T7); the
 `00497760` outcome-5 paths behind the quirk table (lane A, from Stage 15
 evidence; T7); the notice ids and the `00491260` loop (V-melee only; T4); the
@@ -1004,12 +1172,15 @@ spec review, then a quality review.
 | T0 | Baseline at `05f5f1e` | — | done (`re/export/stage16-evidence/baseline/INDEX.md`) |
 | T1 | Pins | — | done (four write-ups; reconciled notes Q1–Q18 on `stage16`) |
 | T2 | Log and grind fields, `--grind-charge`, new runs and baseline | yes | existing lines byte-identical; new `MELEE`/`GRIND-MELEE` lines; new baseline |
-| T2a | Stage 8 W3 decrement re-derivation, oracle fixture, feasibility test, pending replay test | yes (tests only) | none |
+| T2a | Decrement call-site re-derivation, committed oracle fixture, f(N) check, pending replay test (real roller, injected DF/AF/leader) | yes (tests only) | none |
+| T2b | The fixed roller for every `00466b80` caller, `Rng` plumbing removed, terrain health-before-org, test rewrites (c2) | no | every stat value on every line (exactly predictable from `DEC|`); the gameplay stream shifts because the old roller drew from it, so firepower, casualties and leader rolls move on every line after the first decrement |
+| T2c | `00466190` term1 reads stat9 (both difficulty arms as pinned) | no | every attack's firepower, ranged included; HUD fire estimates; possibly AI Charge decisions |
+| T2d | `+0xcc` defenses-this-turn state (increment, reset, save v3) and `00466590` term5 | no | fire of any unit already assaulted this turn (second and later melee on the same defender: −25 % each, to −75 %); the enemy fire estimate |
 | T3 | Extraction into `melee_resolution.{h,cpp}`; `FirePowerContext` split; `resolveMoraleOutcome` split; relocation signature; `retreat.h` split | yes | byte-identical |
 | T4 | `00463840` surprise case and the notices | no | lines whose first occupant qualifies for surprise switch to `rearAttack` (the KENNES1 and 2VICKS1 grinds; 2FRED1 does not switch); no draw site is added or removed, but data-dependent draws (leader hits and their damage and replacement draws, stat-roll counts, found-branch rolls) can move once firepower changes |
 | T5 | Exchange-1 fire sequence, `00464330`, attacker slot outcome, scalings, supply order | no (head commit neutral) | every melee line; later lines of the same run shift through the RNG stream |
 | T6 | Post-volley rout pass with stat7, lift and cell −1, defender resolution | no | melee lines where a pre-fire outcome is non-zero, where the attacker outcome blocks `00463df0`, or where cell −1 moves a retreat check |
-| T7 | Attacker outcome consequences, the quirk, relocation, capture, the decision gate | no | melee lines whose attacker outcome is non-zero (withdraw/rout, notice 29, supply −2), captures (2VICKS5 line 26 is the candidate), removal of the two old decrement re-rolls (melee stat7/stat8 loss roughly halves on both sides, toward the oracle; fewer draws, later lines shift), CR 0x18 removal |
+| T7 | Attacker outcome consequences, the quirk, relocation, capture, the decision gate | no | melee lines whose attacker outcome is non-zero (withdraw/rout, notice 29, supply −2), captures (2VICKS5 line 26 is the candidate), removal of the two old decrement re-rolls (each doubled decrement goes: melee stat7/stat8 loss halves exactly on both sides, matching the oracle), CR 0x18 removal; T2a replay green |
 | T8 | Exchange 2 and CR 0x18 | no | Charge lines only (2VICKS5 lines 16 and 30, the new AI Charges, the `--grind-charge` runs) |
 | T9 | Close-out | — | final runs at the tip |
 
@@ -1021,11 +1192,33 @@ records each run's melee line count, reasons and Charges. Tests: the new log
 line's format, `--grind-charge` reaching `resolveAttack` with the flag, and a
 check that the existing `ATK`/`GRIND` lines are unchanged.
 
-**T2a — decrement re-check against the oracle (tests and notes only).** As
-in "The Stage 8 W3 decrement package", items 1–4. Output: the per-exchange
-call-site table in the T2a notes, the literal fixture, the passing feasibility
-test and the pending replay test. Stop-and-report if the feasibility test
-fails with the exact dumped stats.
+**T2a — oracle fixture and replay (tests and notes only).** As in "Task T2a —
+the oracle fixture and replay", items 1–5. Output: the call-site table, the
+committed fixture, the passing f(N) check and the pending replay test. Stop and
+report if the f(N) check fails.
+
+**T2b — the fixed roller (owner ruling 7).** As in "The fixed roller":
+`rules/stat_roller.{h,cpp}`, every caller switched, dead `Rng` parameters
+removed, the terrain pair's health-before-org order, the (c2) test rewrites,
+`re/notes/rng.md` updated. The +5/+5 T-pin (T2a item 5) is answered here. After
+T2b, T2a's per-call check over the oracle table passes. Prediction: exact per
+stat value from T2's `DEC|` lines; full attribution.
+
+**T2c — term1 reads stat9 (owner ruling 8a).** Reviewer re-derives `00466190`
+first (both arms). One commit; every grind line attributed, ranged included.
+
+**T2d — defenses this turn (owner ruling 8b).** Reviewer pins `+0xcc`'s writers
+and reset and `00466590`'s arms first. Field, increment and reset at the
+original's points, term5 in `firePowerCore` and the enemy fire estimate, save
+format version 3 with a v1/v2 default of 0, save round-trip test.
+
+Why this order: the fixed roller goes first because it makes every later
+prediction exact and the replay needs it; it precedes every melee behaviour task
+so T5–T8's diffs carry no roller noise. The two fire terms follow as separate
+commits so their effect on ranged lines is attributed apart from the melee
+rewrite; T2c before T2d because term5 multiplies term1. All three precede T3's
+extraction only because they touch shared code (`firePowerCore`,
+`rollStatDamage`) that T3 does not move; T3 could equally run first.
 
 **T3 — extraction (neutral).** Create `melee_resolution.{h,cpp}` and move the
 melee path of `resolveAttack` there as one function with today's behaviour;
@@ -1136,13 +1329,13 @@ to.
 | S15-B7 | Paid in T3: `rules/retreat.h` |
 | S15-D34 | Triggered by T3's touch of `resolveMoraleOutcome`: move the pending-removal list into the resolve call's context and pass the wrapper inputs explicitly |
 | S15-B3 | Melee half paid in T5/T6 (all fire before every rout store); ranged half stays WATCH |
-| S15-B16 | Its draw-order half goes with S15-B3: melee half paid in T6 |
+| S15-B16 | Its draw-order half is moot after T2b (the found-branch rolls no longer draw from the stream); the difficulty-2 +15 term stays WATCH |
 | S15-B14 | Melee half paid in T5; ranged half stays WATCH (#50) |
 | S15-B1 | Extended to melee (T7) |
 | S15-D19 | The four melee attacker-slot `0046c670` sites become reachable (T7) |
 | S15-D33 | `combat.h` include note: apply if T3 touches those includes |
 | S15-Q7 | Charge spellings: unify if T8 touches them |
-| S9-2 | Save note only (no format change) |
+| S9-2 | T2d: save format version 3 for `defensesThisTurn`; all S9-2 touch points |
 
 Implementer briefs quote every open row for the files they touch (ledger rule 1).
 
@@ -1150,6 +1343,19 @@ Implementer briefs quote every open row for the files they touch (ledger rule 1)
 
 One line each; each is drafted as an issue at close-out unless an issue
 already exists.
+
+- New (owner ruling 7): the `00466b80` reseed's knock-on on the rest of the CRT
+  stream (fixed AF factor 1.18 in melee, fixed draws after any decrement or
+  Rest); port bound 7.
+- New (seen in the fit): the firepower elevation factor `004664c0` ((|d|·d)·0.1
+  + 1 for a Range ≤ 1 shooter) is still `term4 = 1.0`.
+- New (seen in the fit): roster `+0xd4` (+2 per melee, +1 per ranged fight,
+  never cleared) and `+0xd8` aggregate changes are unported (with #42).
+- New (seen in the fit): the turn-boundary Rest withheld Hall's Bde's resupply
+  while applying its stat recovery; the gate is not identified (T2b T-pin
+  covers the stat part only).
+- New (seen in the fit): `refreshUnitMorale` reproduces the dumped stat9 only
+  within 1–2 points.
 
 - The ranged wrapper `0048e740` has no ordinary return fire; attacker casualties
   come only from the #11 counter-battery duel. The port's `kRangedMutual`
@@ -1199,13 +1405,12 @@ already exists.
 6. **Interim states.** T5 and T6 leave temporary behaviour (morale after both
    volleys; re-place on the setup hex) that T6 and T7 replace. Each interim is
    named in the code and the task notes so a reviewer does not take it as final.
-7. **The Stage 8 W3 re-check could fail.** If the exact dumped stats put an
-   observed delta above one exchange's ceiling, or no roll script reproduces a
-   capture, the gate reading and the oracle disagree somewhere else (an
-   unported stat writer, a day-phase boost, a different p). Tried: the drafting
-   computation (all deltas fit; the a4 attacker exactly at its ceiling). Plan:
-   T2a stops and reports; nothing is tuned.
-8. **RNG drift makes grind diffs large.** From T5 on, every line after the first
+7. **The fixed roller moves every stat trajectory in the game** (attacks,
+   Rest, Dig In, settling, formation fatigue), so T2b's test and grind churn is
+   large. Mitigation: the `DEC|` log makes every stat value exactly predictable;
+   the (c2) list names every test to rewrite. The oracle fit (exact on all 16
+   stat rows of a2–a5) is the evidence the roller is right.
+8. **RNG drift makes grind diffs large.** From T2b on, every line after the first
    melee of a run can change. Mitigation: the log's per-attack fields let a
    reviewer separate "rule changed" from "stream moved"; the scripted-RNG unit
    tests pin the draw order directly.
@@ -1259,10 +1464,17 @@ already exists.
     shown before resolution; no new modal kind.
 17. If T4 cannot pin `00483e50`'s audience argument 3, the notice is shown to
     the human during an AI attack (owner ruling 6).
-18. The oracle replay (T2a) uses a scripted roll source solved from the dumps
-    rather than the port's generator, because the port does not reproduce the
-    original's CRT stream (`re/notes/rng.md`); it asserts what the faithful
-    sequence makes deterministic once the rolls are fixed.
+18. **Replaced by amendment 2.** The oracle replay (T2a) runs the real fixed
+    roller and injects only the firepower amounts and leader rolls, through a
+    test seam on the melee sequence; no solved roll script.
+19. Task order T2 → T2a → T2b → T2c → T2d → T3 … (reasons under T2d in the task
+    descriptions).
+20. The roller lives in its own `rules/stat_roller.{h,cpp}` with one entry
+    point; `rollStatDamage` keeps its name and loses its `Rng&`.
+21. The `+0xcc` term lands as its own task (T2d), not inside T5, so its effect on
+    ranged and repeated-assault lines is attributed alone.
+22. T2's log gains a per-call decrement record (`DEC|`) for every dispatch, so
+    T2b's and every later stat prediction is exact.
 
 ## Process (standing rules retained)
 
