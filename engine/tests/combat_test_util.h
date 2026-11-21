@@ -98,6 +98,10 @@ inline void passMeleeLadder(BattleUnit& attacker) {
     passDifficultyGate(attacker);
 }
 
+// Formation 1 (line): not a surprise target (00463840 4639b1). A fixture about an ordinary
+// melee uses it on its defender, so T4's surprise case does not change what the test is about.
+inline void standInLine(BattleUnit& u) { u.formation = 1; }
+
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
 // "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
 // (combat.cpp's own citation -- not independently confirmed). "HandtoHand"

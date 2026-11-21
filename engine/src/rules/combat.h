@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -288,6 +289,18 @@ StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, 
 // against the hex's first occupant (matching combat_DrlCanWeAttack's own
 // single call before its per-defender loop), not re-evaluated per defender.
 bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons);
+
+// 00463840's return value (combat.md "Stage 16 T1 pins" Q2): 0 runs 0048aba0's own body;
+// 1 (rear) and 2 (surprise) both run 0048c510 (48ac87 -> 48ac97). Also the log's `reason`.
+enum class MeleeDispatchReason { kOrdinary = 0, kRear = 1, kSurprise = 2 };
+
+// 00463840 for ONE target occupant, without its marking (step 3, 4638f3..463963). `dir` is
+// 00434230(target hex, attack-from hex) (463892); a negative `dir` (the port's "not adjacent")
+// skips the rear test. Rear: byte [occ + 0xa4 + opp(dir)] != 0 (4638b2), tested before any
+// marking and taking precedence (46398e). Else surprise when formation +0xb0 == 0 (4639b1),
+// outcome code +0xac == 0 (4639c1) and UNITTYPE class in {1, 2, 7, 8, 9, 10} (4639ca..4639e6);
+// else ordinary (4639f5). No RNG, no state.
+MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes);
 
 // combat_DrlAttackFirePowerTotal (`FUN_004654d0`, combat.md's own addition
 // pinning it at Task 10's own request -- every CONSTANT is now raw-PE-
@@ -1326,6 +1339,24 @@ struct AttackResult {
     // this resolution (set only on the ok==true path).
     std::optional<IndirectShot> indirect;
     bool friendlyFire = false;  // DAT_004f9ef8: final hex's first occupant is the attacker's side
+
+    // ---- Stage 16 melee diagnostics (spec "Verification design" (a); filled for kMelee /
+    // kRearAttack only, defaults otherwise -- except defenderCount, set for every dispatch).
+    // Logged by CombatLog's MELEE| line and the grind's GRIND-MELEE| line (shell/combat_log.h
+    // meleeLogFields).
+    // 00463840 as dispatched (T2: kRear iff rearAttack; T4: all three values).
+    MeleeDispatchReason meleeReason = MeleeDispatchReason::kOrdinary;
+    // Diagnostic: the full predicate on the cell's first occupant before the attack marks.
+    MeleeDispatchReason meleeReasonOriginal = MeleeDispatchReason::kOrdinary;
+    // 00464330's pre-fire outcome per defender slot (0x519e40 + 4i); -1 = not computed / empty.
+    std::array<int, 2> defenderPreFireOutcome{-1, -1};
+    // The attacker's slot outcome (0x519e48). T2: predictBreakOutcome's value at the early call.
+    int attackerSlotOutcome = 0;
+    bool captured = false;          // B10 row 2 (T7)
+    int attackerFinalHexId = -1;    // the attacker's hex when resolveAttack returns
+    int exchanges = 0;              // 1 or 2 for melee (T2: 2 when the old decrement re-roll ran)
+    int defenderSupplyCost = 0;     // sum of the defenders' -1s (T5)
+    int defenderCount = 0;          // defender slots after fixupDefenderSet (0x519e78); every dispatch
 };
 // `opts.choice` (Wave 5 Task M): the combat-choice modal's answer, when
 // stackChoiceRequired flagged one is needed -- kNone otherwise (every

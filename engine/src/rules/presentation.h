@@ -39,6 +39,11 @@ enum class CombatDispatch {
     kRangedMutual,
 };
 
+// The two wrappers 0048aba0 / 0048c510 (Stage 16): the dispatches resolveMeleeAttack owns.
+inline bool isMeleeDispatch(CombatDispatch d) {
+    return d == CombatDispatch::kMelee || d == CombatDispatch::kRearAttack;
+}
+
 // A unit's post-combat resolution outcome (av.md's shared
 // `00497760`/`00498990`/`00498be0` coda: "on no legal retreat hex:
 // surrender then destroyenemyunit; on a legal hex: Rout or Retreat"). kNone

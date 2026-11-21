@@ -248,6 +248,15 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
     return rearAttack;
 }
 
+MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes) {
+    if (dir >= 0 && occupant.attackedFromDir[size_t(oppositeHexDirection(dir))]) return MeleeDispatchReason::kRear;
+    if (occupant.formation != 0 || occupant.outcomeCode != 0) return MeleeDispatchReason::kOrdinary;
+    switch (unitClassOf(occupant, unitTypes)) {
+        case 1: case 2: case 7: case 8: case 9: case 10: return MeleeDispatchReason::kSurprise;
+        default: return MeleeDispatchReason::kOrdinary;
+    }
+}
+
 namespace {
 
 // Shared core between attackFirePowerTotal (rngTerm from a real CRT roll)
@@ -1587,6 +1596,15 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     }
 
     const int attackerHexAtStart = state.units[size_t(attackerIdx)].hexId;
+    // Stage 16 T2 diagnostic: 00463840 on the cell's FIRST occupant (48ac73 reads [hexrec+0],
+    // before CR 1's slot sort), evaluated before checkRearAttack marks (test-before-mark, Q2).
+    MeleeDispatchReason reasonOriginal = MeleeDispatchReason::kOrdinary;
+    if (const std::vector<int>& occupants = state.unitsAt(resolveHexId); !occupants.empty()) {
+        const auto [fromCol, fromRow] = hexColRow(attackerHexAtStart);
+        const auto [toCol, toRow] = hexColRow(resolveHexId);
+        reasonOriginal = meleeDispatchReasonFor(state.units[size_t(occupants[0])],
+                                                hexDirection(toCol, toRow, fromCol, fromRow), unitTypes);
+    }
     result.rearAttack = checkRearAttack(state, attackerIdx, resolveHexId, weapons);
     result.attackerIdx = attackerIdx;
     result.attackerHexIdAtStart = attackerHexAtStart;
@@ -1603,6 +1621,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         else
             result.dispatch = CombatDispatch::kRangedMutual;
     }
+    if (isMeleeDispatch(result.dispatch)) {
+        result.meleeReason = result.rearAttack ? MeleeDispatchReason::kRear : MeleeDispatchReason::kOrdinary;
+        result.meleeReasonOriginal = reasonOriginal;
+    }
 
     // Charge price is sampled before casualties: input_ApplyAttackCommand
     // reads unit-zero +0xbc at 0044d35e, debits at 0044d36c, then calls the
@@ -1617,6 +1639,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // collapse): extracted to fixupDefenderSet, above (ledger item 16) -- see
     // that function's own citation for the full RE trail.
     std::vector<int> defenders = fixupDefenderSet(state, attackerIdx, resolveHexId, unitTypes, choice);
+    result.defenderCount = int(defenders.size());
 
     // "Firepower" row snapshot (AttackResult::attackerFirePowerDelta citation):
     // each side's OWN fire-estimate BEFORE any casualties. The primary defender
@@ -1658,6 +1681,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             predictBreakOutcome(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx,
                                 tileInfo, map, result.dispatch == CombatDispatch::kRearAttack);
     }
+    if (isMeleeDispatch(result.dispatch)) result.attackerSlotOutcome = static_cast<int>(earlyPredictedOutcome);
 
     // Wave 5 Task M, Arm A gate: `DAT_00519e78==2`'s own port-side echo --
     // true only for the kRangedMutual FORWARD loop below with a genuine
@@ -1829,6 +1853,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const bool secondExchangeFires =
         (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) &&
         !chargeStandFastSkip;
+    if (isMeleeDispatch(result.dispatch)) result.exchanges = secondExchangeFires ? 2 : 1;
 
     // Return-fire round: every wrapper EXCEPT the medium-range one
     // (0048dee0, weapon Range==1) per this file's own header citation. Which
@@ -2260,6 +2285,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     }
 
     state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
+    if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;
     result.ok = true;
     return result;
 }
