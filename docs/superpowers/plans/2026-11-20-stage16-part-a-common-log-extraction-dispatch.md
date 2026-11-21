@@ -1,10 +1,10 @@
-# CWG2 Stage 16 — Melee Resolution: Implementation Plan (Part A — common section, T2, T2a, T3, T4)
+# CWG2 Stage 16 — Melee Resolution: Implementation Plan (Part A — common section, T2, T2a, T2b, T2c, T2d, T3, T4)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Resolve a melee attack as the original's two melee wrappers do, `0048aba0` (ordinary) and `0048c510` (rear or surprise), closing #44, #46, #47 and the melee halves of #50 and #52. Part A builds the measuring instruments (T2), re-checks the Stage 8 W3 decrement fit against the owner's oracle (T2a), extracts melee resolution into its own translation unit without changing behaviour (T3), and ports the `00463840` dispatch with its surprise case and the order-time notices 20/21/48 (T4).
+**Goal:** Resolve a melee attack as the original's two melee wrappers do, `0048aba0` (ordinary) and `0048c510` (rear or surprise), closing #44, #46, #47 and the melee halves of #50 and #52. Part A builds the measuring instruments (T2), commits the owner's oracle as a fixture with a staged replay test (T2a), ports the fixed stat-damage roller for every caller (T2b, owner ruling 7) and the two firepower terms — term1 reads stat9 (T2c) and the defenses-this-turn discount with its new per-unit state (T2d, owner ruling 8) — extracts melee resolution into its own translation unit without changing behaviour (T3), and ports the `00463840` dispatch with its surprise case and the order-time notices 20/21/48 (T4).
 
-**Architecture:** T2 adds diagnostic `AttackResult` fields, a `MELEE|` combat-log line and a `GRIND-MELEE|` grind line after each melee line (every existing line unchanged), the pure `00463840` predicate as a diagnostic, and `--grind-charge`; it records the Stage 16 grind baseline. T2a adds tests only. T3 splits `FirePowerContext::isReturnFire` into `formula` and `scaleDownFlag`, moves the retreat declarations to `rules/retreat.h`, splits `resolveMoraleOutcome`, gives the relocation functions an explicit attacker hex and an int slot outcome, factors the per-shot steps both bodies share into `rules/attack_steps.{h,cpp}`, and moves the melee path of `resolveAttack` into `rules/melee_resolution.{h,cpp}` as `resolveMeleeAttack(MeleeContext&)`, parameterised by `MeleeWrapperSpec` — byte-identical on every grind. T4 replaces `checkRearAttack` with `classifyMeleeDispatch` (all three results), routes result 2 to the `0048c510` wrapper, and adds the order-time notice (rules predicate in the ladders, shell `NoticeBox` before resolution, ranged ladder included per owner ruling 5). Part B (T5–T8, written after T3 lands against the real extracted file) and Part C (T9 close-out) follow.
+**Architecture:** T2 adds diagnostic `AttackResult` fields, a `MELEE|` combat-log line and a `GRIND-MELEE|` grind line after each melee line (every existing line unchanged), the pure `00463840` predicate as a diagnostic, and `--grind-charge`; it records the Stage 16 grind baseline. It also records every stat-decrement call (`DEC|` / `GRIND-DEC|` lines) so later stat predictions are exact. T2a commits the oracle fixture, a passing f(N) check and a staged replay test behind a null-default firepower/leader test seam. T2b replaces the mt19937 stat rolls with one pure `rules/stat_roller.{h,cpp}` (the original's `srand(0)`-per-call `00466b80`) used by every caller and removes the dead `Rng` plumbing. T2c makes `00466190` read stat9. T2d adds `BattleUnit::defensesThisTurn` (`+0xcc`), its increment and reset, `00466590`'s term5 and save format version 3. T3 splits `FirePowerContext::isReturnFire` into `formula` and `scaleDownFlag`, moves the retreat declarations to `rules/retreat.h`, splits `resolveMoraleOutcome`, gives the relocation functions an explicit attacker hex and an int slot outcome, factors the per-shot steps both bodies share into `rules/attack_steps.{h,cpp}`, and moves the melee path of `resolveAttack` into `rules/melee_resolution.{h,cpp}` as `resolveMeleeAttack(MeleeContext&)`, parameterised by `MeleeWrapperSpec` — byte-identical on every grind. T4 replaces `checkRearAttack` with `classifyMeleeDispatch` (all three results), routes result 2 to the `0048c510` wrapper, and adds the order-time notice (rules predicate in the ladders, shell `NoticeBox` before resolution, ranged ladder included per owner ruling 5). Part B (T5–T8, written after T3 lands against the real extracted file) and Part C (T9 close-out) follow.
 
 **Tech Stack:** C++20 (`engine/CMakeLists.txt:4`), CMake, Catch2 v3.7.1 / ctest, Python 3 RE validators, the original PE `gamefiles/WIN95/Cwg2.exe` and its decompilation (`re/export/decomp`), the shipped corpus (`iso/CWG2DATA`); SDL2 through sdl2-compat.
 
@@ -12,7 +12,7 @@
 
 | Part | File | Tasks |
 |---|---|---|
-| A (this file) | `docs/superpowers/plans/2026-11-20-stage16-part-a-common-log-extraction-dispatch.md` | COMMON section (every brief is cut from it), T2, T2a (replay design pending), T3, T4 |
+| A (this file) | `docs/superpowers/plans/2026-11-20-stage16-part-a-common-log-extraction-dispatch.md` | COMMON section (every brief is cut from it), T2, T2a, T2b, T2c, T2d, T3, T4 |
 | B | written after T3 lands | T5–T8 (exchange-1 fire, defender resolution, attacker outcome / relocation / capture / gate, exchange 2) |
 | C | written with B | T9 close-out |
 
@@ -24,14 +24,14 @@ T0 (baseline) and T1 (notes-only pins) are done. Parts B and C reuse this file's
 
 Read in full before any task:
 
-- The approved spec, binding: `docs/superpowers/specs/2026-11-20-cwg2-stage16-melee-resolution-design.md` (on `stage16` at `88c4b9d`; amendment 1 included). Owner rulings 1–6 are binding; "Engineering decisions" 1–18 are the spec author's and stand unless the coordinator overrules them.
+- The approved spec, binding: `docs/superpowers/specs/2026-11-20-cwg2-stage16-melee-resolution-design.md` (on `stage16` at `e630606`; amendments 1 and 2 included — amendment 2 adds owner rulings 7 (fixed roller) and 8 (the two fire terms), tasks T2b–T2d, the revised T2a, the (c2) test table and engineering decisions 18–22). Owner rulings 1–8 are binding; "Engineering decisions" 1–22 are the spec author's and stand unless the coordinator overrules them.
 - T1 pins: `re/notes/combat.md` section "Stage 16 T1 pins — melee and ranged wrapper resolution (2026-11-20)" (lines 7617–8499 at `88c4b9d`; Q1–Q18, "Disagreements adjudicated", "Decision-affecting findings", "Open after T1"). **It governs over the four lane files.** `re/notes/orders.md` "Success-path notices (Stage 16 T1 pins, 2026-11-20; combat.md Q2)" (lines 3065–3077) holds the notice table. Every original-behaviour claim below cites its address and Q number from there.
 - Wrong code comments to correct, by task: `re/export/stage16-evidence/t1/notes/wrong-code-comments.md` (15 rows, lines at `05f5f1e` = `88c4b9d` for the engine tree) and the spec table "Wrong code comments, by task".
-- Raw evidence (gitignored, durable, read-only): `/Users/aaymeloglu/git/cwg2/re/export/stage16-evidence/` (`t1/A`, `t1/B`, `t1/V-melee`, `t1/V-ranged`, `t1/notes`, `oracle-fit/INDEX.md` — the oracle-fit researcher's output, which appeared just before this plan was committed and is not yet folded in; see Contradictions C7); decomp shards `/Users/aaymeloglu/git/cwg2/re/export/decomp/` (`00463840_combat_DrlCheckRearAttack.c`, `00490430_FUN_00490430.c`, `00491260_combat_DrlCanWeAttack.c`, `00483e50_FUN_00483e50.c`); resource strings `/Users/aaymeloglu/git/cwg2/re/export-resources/string_*.txt`; the owner's 2026-07-31 dumps `/Users/aaymeloglu/git/cwg2/re/extracted/dyntrace-oracle-w3/`.
+- Raw evidence (gitignored, durable, read-only): `/Users/aaymeloglu/git/cwg2/re/export/stage16-evidence/` (`t1/A`, `t1/B`, `t1/V-melee`, `t1/V-ranged`, `t1/notes`, `oracle-fit/INDEX.md` — the exact oracle fit of a2–a5 (F1 dump decode, F2 the fixed roller and `rng0-table.txt`, F3 the fire terms, F4 men/order/supply, F5 the replay; `f2-table.md` is the per-call decrement table, `morale_check.py` the stat9 calibration) — binding input for T2a–T2d); decomp shards `/Users/aaymeloglu/git/cwg2/re/export/decomp/` (`00463840_combat_DrlCheckRearAttack.c`, `00490430_FUN_00490430.c`, `00491260_combat_DrlCanWeAttack.c`, `00483e50_FUN_00483e50.c`); resource strings `/Users/aaymeloglu/git/cwg2/re/export-resources/string_*.txt`; the owner's 2026-07-31 dumps `/Users/aaymeloglu/git/cwg2/re/extracted/dyntrace-oracle-w3/`.
 - Baseline at `05f5f1e` (engine tree identical at `88c4b9d`): `/Users/aaymeloglu/git/cwg2/re/export/stage16-evidence/baseline/INDEX.md` and `commands.txt` — 1474 tests, the seven grinds, hashes.
 - Model and house style: `docs/superpowers/plans/2026-11-18-stage15-part-a-common-and-attack-ladder.md` (its COMMON section and its "Coordinator rulings" are the precedent this plan follows); ledger `docs/superpowers/QUALITY-LEDGER.md`.
 
-Line numbers in this plan are at `88c4b9d`. T3 moves code into new files; from T4 on, line numbers in `combat.cpp` are "the T3 tip's" and the plan names the function, which is the binding anchor. Measurements quoted as "measured at `88c4b9d`" were taken by the plan author in worktree `.claude/worktrees/stage16-plan-a` with a temporary, uncommitted probe (the `00463840` predicate printed per melee attack, and a Charge switch in the grind); the probe was reverted before this file was committed.
+Line numbers in this plan are at `88c4b9d` (the engine tree is identical at `e630606`). T2–T2d edit `combat.cpp`/`combat.h` before T3, so T3's and T4's line numbers are "at `88c4b9d`" and shift by those tasks' insertions; the function named beside each is the binding anchor. T3 moves code into new files; from T4 on, line numbers in `combat.cpp` are "the T3 tip's" and the plan names the function, which is the binding anchor. Measurements quoted as "measured at `88c4b9d`" were taken by the plan author in worktree `.claude/worktrees/stage16-plan-a` with a temporary, uncommitted probe (the `00463840` predicate printed per melee attack, and a Charge switch in the grind); the probe was reverted before this file was committed.
 
 ## COMMON — environment (every brief carries this section)
 
@@ -86,7 +86,7 @@ git diff --check
 
 Expected at baseline: build exit 0 with 0 warnings; the POST_BUILD discovery-count guard (`engine/cmake/CheckTestDiscoveryCount.cmake`) passes; **1474/1474** serial and parallel, 0 skipped; 1429732 assertions; LintAnnotations OK; CheckCoverage 2403/2403 and 33/33; Python 36 OK; `git diff --check` clean. Each task states its expected count as the previous tip plus the `TEST_CASE`s it adds minus those it removes; the "previous tip + N" figure is binding, the absolute total follows what the previous task actually landed. Hidden Catch2 tests (tag `[.]`) are not discovered by ctest and are not counted. Capture exit status as well as output; never let a pipe hide a failure (the `PIPESTATUS` echo above).
 
-New tests use the tag `[stage16]` plus a lane tag (`[log]`, `[dispatch-reason]`, `[oracle]`, `[extraction]`, `[dispatch]`, `[notice]`, `[notice-screen]`); original-data tests also carry `[corpus]` and use `cwg2::test::corpusDataRoot()`. Register each new test `.cpp` in `add_executable(cwg2_tests ...)` (`engine/CMakeLists.txt:104`) and each new rules source in `add_library(cwg2_rules ...)` (`engine/CMakeLists.txt:38`). Focused runs (verify the filter matches cases before relying on it): `./engine/build/cwg2_tests '[stage16]'`, `'[stage16][log]'`, `'[stage16][extraction]'`, `'[stage16][dispatch]'`, `'[stage16][notice-screen]'`.
+New tests use the tag `[stage16]` plus a lane tag (`[log]`, `[dispatch-reason]`, `[oracle]`, `[roller]`, `[fire-terms]`, `[extraction]`, `[dispatch]`, `[notice]`, `[notice-screen]`; the staged replay tests `[.][oracle-replay-t5]`, `[.][oracle-replay-t6]`, `[.][oracle-replay]`); original-data tests also carry `[corpus]` and use `cwg2::test::corpusDataRoot()`. Register each new test `.cpp` in `add_executable(cwg2_tests ...)` (`engine/CMakeLists.txt:104`) and each new rules source in `add_library(cwg2_rules ...)` (`engine/CMakeLists.txt:38`). Focused runs (verify the filter matches cases before relying on it): `./engine/build/cwg2_tests '[stage16]'`, `'[stage16][log]'`, `'[stage16][extraction]'`, `'[stage16][dispatch]'`, `'[stage16][notice-screen]'`.
 
 ## COMMON — grind commands and attribution
 
@@ -175,7 +175,7 @@ The six new AI runs hold 9 melee lines and 4 Charges, as the spec says. **Measur
 ### Comparison levels
 
 - **Strict:** `cmp` (stderr after `sed "s#$O#OUT#"`; `.ppm` by `shasum -a 256`). Used for every artifact of a neutral task, and for every artifact a behaviour task predicts unchanged.
-- **New-lines-only (T2 alone):** for an artifact T2 extends, `grep -v '^MELEE|' <log>` (logs) or `grep -v '^GRIND-MELEE|' <stdout>` (seeded grinds) must `cmp` equal to the base artifact. At `88c4b9d` this applies to the HARDEE1 grind stdout (3 new lines) and the 2VICKS5 log (7 new lines); every other T0 artifact is strict.
+- **New-lines-only (T2 alone; coordinator ruling C2):** an artifact passes when, after deleting every line that **starts with** one of the four new prefixes `MELEE|`, `DEC|`, `GRIND-MELEE|`, `GRIND-DEC|`, the remaining file is byte-identical (`cmp`) to the base artifact — same lines, same order, same bytes, same trailing newline. Command: `grep -v -E '^(MELEE|DEC|GRIND-MELEE|GRIND-DEC)\|' <artifact> | cmp - <base artifact>`. No other line may be added, removed, reordered or changed. At `88c4b9d` this applies to every artifact that holds an attack: the HARDEE1 and BULL1 grind stdouts and the MALVER2-ai1-end1, WASH2-ai1-end1 and 2VICKS5-ai0-end1 logs (and every new run); 3VICKS2-ai1 and BULL1-ai0 hold no attack and stay strict, as do every `.ppm`, `.exit` and substituted `.stderr`.
 
 Compare against the **previous integrated tip** (the task's base), whose outputs the previous task recorded under `re/export/stage16-evidence/<prev>/grinds/<base>/`; for T2 the base for the seven T0 runs is `baseline/`, and the fourteen new runs have no base (T2 creates it).
 
@@ -194,7 +194,7 @@ Before running, the implementer writes the **prediction** into the task's `INDEX
 - **T-pins.** A task's T-pins are re-derived **from bytes** by its spec reviewer before code is reviewed, and the implementer pins them first (raw windows saved under the task's evidence directory). If a pin cannot be made, the spec's stated fallback applies and a port bound is recorded for T9.
 - **Mutations.** For each mutant in the task's list: edit exactly one site, rebuild (confirm the edited object recompiled), run the **full suite** (`ctest -j8`), record the failing test names and the first failed assertion, restore with `git checkout -- <file>`, rebuild, rerun the full suite green. A mutant killed only by an unrelated gate does not count; the task's table names the test expected to kill each one. Record everything in `re/export/stage16-evidence/<T>/mutation-matrix.md`.
 - **Evidence layout.** `re/export/stage16-evidence/<T>/`: `INDEX.md` (commands, exits, counts, assertion totals, grind comparison, prediction, attribution, mutation matrix pointer, file sizes, T-pin results), `commands.txt`, `grinds/<commit>/` (the 21 runs), `mutation-matrix.md`, `pins/` (raw windows for this task's T-pins), `probe/` (probe diffs and outputs). Reviewers write `re/export/stage16-evidence/<T>-spec/REVIEW.md` and `<T>-quality/REVIEW.md`. Evidence is never committed; anything a later reader needs goes to `re/notes`.
-- **Size check.** Each task ends by recording `wc -l` for every touched file on ledger watch: `engine/src/rules/combat.cpp` (2267 at `88c4b9d`; S11-4: must not grow net over the stage, T3 must shrink it), `engine/src/rules/combat.h` (1410), `engine/src/shell/screens/battle_screen.cpp` (2303), `engine/src/shell/screens/battle_screen_attack.cpp` (376), `engine/src/shell/screens/battle_screen_input.cpp` (413), `engine/src/shell/screens/battle_hud.cpp` (1175), plus the files the task creates.
+- **Size check.** Each task ends by recording `wc -l` for every touched file on ledger watch: `engine/src/rules/combat.cpp` (2267 at `88c4b9d`; S11-4: must not grow net over the stage, T3 must shrink it), `engine/src/rules/combat.h` (1410), `engine/src/shell/screens/battle_screen.cpp` (2303), `engine/src/shell/screens/battle_screen_attack.cpp` (376), `engine/src/shell/screens/battle_screen_input.cpp` (413), `engine/src/shell/screens/battle_hud.cpp` (1175), `engine/src/rules/orders.cpp`, `engine/src/shell/save_file.cpp`, plus the files the task creates.
 - **Dense byte-citation comments are policy.** Every ported rule carries its address(es) and Q number in a comment at the code site; a comment the T1 pins contradict is corrected or deleted by the task that touches it (spec table "Wrong code comments, by task").
 - **Definition of done (every task).** (1) Every step's checkbox ticked; (2) build 0 warnings, full suite serial and parallel at the stated count, 0 skipped, RE checks and `git diff --check` clean; (3) every grind compared at the stated level, behaviour tasks with a written prediction made before the run and every difference attributed; (4) every mutant killed by its named test; (5) T-pins pinned (or fallback + bound recorded); (6) sizes recorded and within budget; (7) evidence `INDEX.md` complete; (8) commits as listed, explicit paths; (9) spec review and quality review both pass on the final head.
 
@@ -216,13 +216,21 @@ Re-read `docs/superpowers/QUALITY-LEDGER.md` at dispatch and quote each matching
 | S15-Q7 | Charge spellings | "Unify at the next Charge touch." | T2 adds `GrindRequest::charge` (a grind input, not a new Charge spelling in rules); not triggered |
 | S10-5 | `battle_screen.{h,cpp}` modal fold | a new modal goes through the fold and gets a pixel render test | T4 (the order notice reuses `ModalKind::kTurn`'s `NoticeBox`; a render test is still required — project rule "modals get render tests") |
 | S14-4 | `battle_screen_test.cpp` local `countIndex` lambdas | switch to the shared helper at the next touch of either test case | only if T4 edits those cases (its plan does not) |
-| S9-2 | save format | six points per field | not triggered (no save field in part A) |
+| S9-2 | save format | six points per field | **T2d** (`defensesThisTurn`, format v3): all six points |
+| S15-B16 | `retreat.cpp` (`rollFoundBranchStats`) | found-branch roll draw order; difficulty-2 +15 term | T2b makes the draw-order half moot (no stream draws); the +15 term stays WATCH |
 
 ## COMMON — file-structure map (part A)
 
 | File | Status | Tasks | Responsibility |
 |---|---|---|---|
-| `engine/src/rules/combat.h` | modify | T2 (`MeleeDispatchReason`, `meleeDispatchReasonFor`, `AttackResult` fields), T3 (`FirePowerFormula`, `FirePowerContext` split, `scaleDownFlagFor`; retreat declarations out), T4 (`classifyMeleeDispatch` replaces `checkRearAttack`) | |
+| `engine/src/rules/stat_roller.h`, `stat_roller.cpp` | **new** (T2b) | T2b; every later stat decrement | `StatDamageMode`, `statDamageSuccessProbability`, `statRollValue`, `statRollSuccesses`, `rollStatDamage` |
+| `engine/src/rules/fire_estimate.{h,cpp}`, `ai_planner.cpp`, `battle_hud.cpp` | modify | T2c (term1; difficulty if pinned), T2d (term5 in the enemy estimate) | |
+| `engine/src/rules/turn.cpp`, `battle_state.h` | modify | T2d (`defensesThisTurn`, the reset; DD 18 attacked-from clear) | |
+| `engine/src/shell/save_file.{h,cpp}`, `battle_screen.cpp` (`buildSaveGame`), save fixture/equality helper | modify | T2d (v3) | |
+| `engine/src/rules/orders.{h,cpp}` | modify | T2 (log parameter), T2b (roller callers, `Rng` removal, fatigue flag) | |
+| `engine/src/shell/notice.{h,cpp}` | modify | T4 (`setTitle`) | |
+| `engine/tests/stat_roller_test.cpp` | **new** (T2b) | T2b | roller and oracle per-call tests |
+| `engine/src/rules/combat.h` | modify | T2 (`MeleeDispatchReason`, `DecrementRecord`, `meleeDispatchReasonFor`, `AttackResult` fields), T3 (`FirePowerFormula`, `FirePowerContext` split, `scaleDownFlagFor`; retreat declarations out), T4 (`classifyMeleeDispatch` replaces `checkRearAttack`) | |
 | `engine/src/rules/combat.cpp` | modify | T2 (fields filled; predicate), T3 (`firePowerCore` gate; melee path out; shot steps out; epilogue reads `result.attackerSlotOutcome`), T4 (dispatch) | must shrink in T3; must not grow net over the stage |
 | `engine/src/rules/retreat.h` | **new** (T3) | T3, T4 | the retreat/relocation declarations moved from `combat.h:980-1118`, `resolveDefenderSlotOutcome`, `collapseRoutedUnit`; T4 `hexFacingDirection` |
 | `engine/src/rules/retreat.cpp` | modify | T3 (split, signatures, D34), T4 (`hexFacingDirection` public) | |
@@ -252,6 +260,11 @@ Re-read `docs/superpowers/QUALITY-LEDGER.md` at dispatch and quote each matching
 | `meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes)` | `00463840` steps 2, 4, 5, 6 for one occupant, no marking | T2 | `combat.h`/`combat.cpp` |
 | `AttackResult::{meleeReason, meleeReasonOriginal, defenderPreFireOutcome, attackerSlotOutcome, captured, attackerFinalHexId, exchanges, defenderSupplyCost, defenderCount}` | result fields | T2 | `combat.h` |
 | `meleeLogFields(const AttackResult&)` | the shared `MELEE|`/`GRIND-MELEE|` field formatter | T2 | `combat_log.h` |
+| `DecrementSource`, `DecrementRecord`, `DecrementLog`, `AttackResult::decrementLog`, `decrementLogFields` | the per-call decrement record and its `DEC|`/`GRIND-DEC|` formatter | T2 | `combat.h`, `combat_log.h` |
+| `AttackTestSeam`, `AttackOptions::testSeam` | the oracle replay's injection (firepower per shot, no-leader-hit) | T2a | `combat.h` |
+| `statRollValue`, `statRollSuccesses`, `rollStatDamage(current, n, p, mode)` | the fixed roller | T2b | `stat_roller.h` |
+| `BattleUnit::defensesThisTurn` | roster `+0xcc` | T2d | `battle_state.h` |
+| `NoticeBox::setTitle`, `NoticeBox::title` | optional title | T4 | `notice.h` |
 | `GrindRequest {int defenderRosterId; std::optional<int> attackerRosterId; int attacks; uint32_t seed; bool charge;}` | `runAttackGrind`'s run parameters (fold) | T2 | `attack_grind.h` |
 | `FirePowerFormula { kForward, kHandToHand }`, `FirePowerContext::{formula, scaleDownFlag}`, `scaleDownFlagFor(int overallAttackerRange, bool defenderShot, bool rearForwardShot)` | F/H selector, F arg 4 / H arg 3 | T3 | `combat.h` |
 | `rules/retreat.h` | the retreat declarations | T3 | |
@@ -270,9 +283,9 @@ Re-read `docs/superpowers/QUALITY-LEDGER.md` at dispatch and quote each matching
 ## Task 2: Neutral log and grind extension, new grinds and the Stage 16 baseline
 
 **Dispatch gate:** `stage16` at `88c4b9d` (or the coordinator's integrated tip). Branch `stage16-t2`.
-**Files:** modify `engine/src/rules/combat.h` (after `checkRearAttack` :290: the enum and predicate; `AttackResult` :1145-1329: the new block before `};` :1329), `engine/src/rules/combat.cpp` (after `checkRearAttack` :249: the predicate; `resolveAttack` :1589-1605, :1619, :1660, :1831, :2263: the fields), `engine/src/rules/presentation.h` (after `CombatDispatch` :37-42: `isMeleeDispatch`), `engine/src/shell/combat_log.h` (after `outcomeKindStr` :61), `engine/src/shell/combat_log.cpp` (`logAttack` :77-110), `engine/src/shell/attack_grind.h` (:15-86), `engine/src/shell/attack_grind.cpp` (:83-119, :192-239), `engine/src/main.cpp` (:301-310 area, :831-834), `engine/tests/attack_grind_test.cpp` (the seven call sites :150, :183, :216, :255, :283, :322, :373), `engine/CMakeLists.txt` (:104); create `engine/tests/melee_log_test.cpp`.
+**Files:** modify `engine/src/rules/combat.h` (after `checkRearAttack` :290: the enum and predicate; `AttackResult` :1145-1329: the new block before `};` :1329), `engine/src/rules/combat.cpp` (after `checkRearAttack` :249: the predicate; `resolveAttack` :1589-1605, :1619, :1660, :1831, :2263: the fields), `engine/src/rules/presentation.h` (after `CombatDispatch` :37-42: `isMeleeDispatch`), `engine/src/shell/combat_log.h` (after `outcomeKindStr` :61), `engine/src/shell/combat_log.cpp` (`logAttack` :77-110), `engine/src/shell/attack_grind.h` (:15-86), `engine/src/shell/attack_grind.cpp` (:83-119, :192-239), `engine/src/main.cpp` (:301-310 area, :831-834), `engine/tests/attack_grind_test.cpp` (the seven call sites :150, :183, :216, :255, :283, :322, :373), `engine/CMakeLists.txt` (:104); for the decrement record also `combat.h` (:91-175, the decrement package declarations), `combat.cpp` (`applyTerrainStatDamage` :88-112, `applyHotLeadStatDamage` :114-147, `resolveAttack`'s `applyDecrement` lambda :1698-1702 and the hot-lead call :1954, the `prepareAttackFormation` call :1553), `retreat.cpp` (`rollFoundBranchStats` :207-221; `RetreatRollInputs` in `combat.h` :1081-1085), `orders.h`/`orders.cpp` (`prepareAttackFormation`, `applyFormationChange`'s fatigue call :466-469); create `engine/tests/melee_log_test.cpp`.
 **Ledger:** none paid. S15-Q7 not triggered (a grind input, not a rules Charge spelling).
-**Contract:** no behaviour change. Every T0 artifact is byte-identical (strict), except the HARDEE1 grind stdout and the 2VICKS5 log, which are identical after removing the new lines (new-lines-only). Test count **1474 + 9 = 1483**.
+**Contract:** no behaviour change. Every T0 artifact without an attack is strict; every artifact with an attack passes "new-lines-only" (COMMON). Test count **1474 + 12 = 1486**.
 
 ### Exact line formats (binding; later predictions cite these fields)
 
@@ -294,7 +307,23 @@ GRIND-MELEE|i=<i>|reason=<R>|reasonOriginal=<R0>|preFire=d0:<P0>,d1:<P1>|ao=<A>|
 | `N` | `defenderCount` | defender slots after `fixupDefenderSet` (`0x519e78`) | — |
 | `K` | `charged` | 1 when the Charge applied | — |
 
-The `MELEE|` line follows its `ATK|` line immediately (before any `BRK|`); it is written only for `kMelee`/`kRearAttack`. The `GRIND-MELEE|` line follows its `GRIND|` line immediately, only for a melee dispatch, never after a `REJECTED` line. Fields `n` and `charge` are appended after the spec's example (DRAFTING DECISION 1). The `# grind-unit` header gains ` charge=1` only when `--grind-charge` is given (so every existing header is unchanged).
+The decrement record (spec "Verification design" (a), engineering decision 22): one `DEC|` line per stat-decrement **call** of the attack, every dispatch, in call order, and one `GRIND-DEC|` line per call in the grind:
+
+```
+DEC|t<turn>h<half>|unit=<idx>|src=<terrain|hotlead|found|form>|kind=<3|4|5|2>|stat=<7|8>|n=<N>|p=<p>|<before>-><after>
+GRIND-DEC|i=<i>|unit=<idx>|src=<…>|kind=<…>|stat=<7|8>|n=<N>|p=<p>|<before>-><after>
+```
+
+| Field | Meaning |
+|---|---|
+| `src` | `terrain` = `00466870` (health, stat 8) / `00466730` (org, stat 7), `applyTerrainStatDamage` kinds 3/4; `hotlead` = `004674e0` (health) / `00467640` (org), `applyHotLeadStatDamage`; `found` = `004671a0` (stat 8) / `00467340` (stat 7), `rollFoundBranchStats` (kind 5); `form` = the attack-time reform's formation fatigue (`applyTerrainStatDamage` `kFormFatigue`, kind 2, via `prepareAttackFormation`) |
+| `n` | the trial count passed to the roller **including** the day-phase boost; a call the port skips because N ≤ 0 or the terrain does not resolve is still recorded, with `n=0` and `before == after` (the original calls `00466b80` even with N = 0, spec "The fixed roller") |
+| `p` | `statDamageSuccessProbability`'s value for that call |
+| `before->after` | the stat before and after the call |
+
+Order of lines after a resolved attack: `ATK|`, then (melee only) `MELEE|`, then every `DEC|`, then the `BRK|` lines. In the grind: `GRIND|`, `GRIND-MELEE|` (melee only), every `GRIND-DEC|`. At T2 the terrain pair still logs org then health (today's order, `combat.cpp:100`); T2b flips it to the bytes' health-then-org.
+
+The `MELEE|` line follows its `ATK|` line immediately (before any `DEC|` or `BRK|`); it is written only for `kMelee`/`kRearAttack`. The `GRIND-MELEE|` line follows its `GRIND|` line immediately, only for a melee dispatch, never after a `REJECTED` line. Fields `n` and `charge` are appended after the spec's example (DRAFTING DECISION 1). The `# grind-unit` header gains ` charge=1` only when `--grind-charge` is given (so every existing header is unchanged).
 
 ### Step 1: Record the base
 
@@ -312,9 +341,12 @@ Fixture helper first, in `engine/tests/combat_test_util.h` (used by T2, T3 and T
 6. `TEST_CASE("CombatLog writes one MELEE line right after a melee ATK line, field for field", "[stage16][log]")` — `CombatLog::open` on a temp file; `logAttack` with a hand-built `AttackResult` (`dispatch = kRearAttack`, `meleeReason = kSurprise`, `meleeReasonOriginal = kSurprise`, `defenderPreFireOutcome = {2, -1}`, `attackerSlotOutcome = 1`, `exchanges = 1`, `captured = true`, `attackerHexIdAtStart = 3108`, `attackerFinalHexId = 3208`, `defenderSupplyCost = 1`, `defenderCount = 1`, `charged = true`, `defenderOutcomeKind = kRetreat`); asserts the file's lines are exactly `[header, ATK…, "MELEE|t3h1|reason=2|reasonOriginal=2|preFire=d0:2,d1:-|ao=1|exch=1|captured=1|attHex=3108->3208|defSupply=1|n=1|charge=1", BRK…]` (the ATK and BRK lines checked by prefix only).
 7. `TEST_CASE("CombatLog's ATK line keeps its Stage 15 text, and short or ranged attacks get no MELEE line", "[stage16][log]")` — a fixed `AttackResult` (`kRangedMutual`, casualties 4/17, fp −1/+0, morale +3/−2, supply 1, leaders 0/1, outcomes none/retreat, stat9 70/55, labels "A"/"B", turn 2 half 0) logs exactly `ATK|t2h0|att=0(A) def=1(B)|kind=rangedMutual|cas=att:4/def:17|fp=att:-1/def:0|morale=att:+3/def:-2|supply=1|leaders=att:0/def:1|out=att:none/def:retreat|stat9=att:70/def:55` followed by one `BRK|` line and no `MELEE|` line; the same with `kShortNoReturn` — no `MELEE|` line. (The literal is the pre-T2 format; write it from today's `logAttack` before editing it, then keep it.)
 8. `TEST_CASE("runAttackGrind prints one GRIND-MELEE line after each melee GRIND line and none for a ranged grind", "[stage16][log]")` — the synthetic melee grind (two class-1 units adjacent, defender 50000 men so it never breaks, 3 attacks): `lines` alternate `GRIND|i=k|…` / `GRIND-MELEE|i=k|reason=0|reasonOriginal=…|…|charge=0` for k = 1..3, then `GRIND-SUMMARY`; the existing ranged synthetic grind (weapon 505) has no `GRIND-MELEE|` line; neither header ends with ` charge=1`; and the melee grind's first `GRIND|` line equals a literal captured from today's `runAttackGrind` before T2's edits (the `GRIND|` format pinned like test 7 pins `ATK|`).
+10. `TEST_CASE("The decrement helpers append one record per call, an N = 0 call included", "[stage16][log]")` — `applyTerrainStatDamage` (kind 3) on a hex whose O-Defend column is 0 and H-Defend 8: two records, the org one `n=0` and unchanged, the health one `n=4` (8 × 0.5) with `after == before − <roll count>`; `applyHotLeadStatDamage` with severity 0: two `n=0` records; `rollFoundBranchStats` through `resolveMoraleOutcome` on a free retreat: two `src=found` records (stat 8 then stat 7, `RetreatRollInputs::log`); a null log pointer records nothing and changes nothing else (the same seed gives the same stats).
+11. `TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call order, for every dispatch", "[stage16][log]")` — a melee (defender terrain pair + hot-lead pair, attacker hot-lead, attacker terrain pair, today's exchange-2 re-rolls on the defender and the attacker: 16 records for one defender, in today's order) and a `kRangedMutual` attack (defender pair ×2, attacker terrain pair: 6 records); a melee whose attacker reforms first: `src=form` records lead; every record's `after` equals the unit's stat when read back in order.
+12. `TEST_CASE("CombatLog and the grind print DEC| and GRIND-DEC| lines field for field, after MELEE| and before BRK|", "[stage16][log]")` — a hand-built result with two records gives exactly `DEC|t3h1|unit=1|src=terrain|kind=3|stat=8|n=4|p=65|62->58` and a second literal line in place; `runAttackGrind` on the melee fixture prints `GRIND-DEC|i=1|…` lines after `GRIND-MELEE|i=1|…` and before `GRIND|i=2|…`; their count equals `result.decrementLog.size()`.
 9. `TEST_CASE("--grind-charge reaches resolveAttack as a Charge", "[stage16][log]")` — `GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 2, .seed = 1, .charge = true}` on the melee fixture: header ends with ` charge=1`; every `GRIND-MELEE|` line ends with `|charge=1` and, while the defender stands, has `exch=1`; the same request with `.charge = false` gives `exch=2` and `charge=0`.
 
-Red: tests 1–4 fail to compile without the declarations — add `MeleeDispatchReason`, `meleeDispatchReasonFor` (stub returning `kOrdinary`) and the result fields first (record the red build), then they fail on their assertions; 5–9 fail on their assertions.
+Red: tests 1–4 and 10–11 fail to compile without the declarations — add `MeleeDispatchReason`, `meleeDispatchReasonFor` (stub returning `kOrdinary`), `DecrementRecord`/`DecrementLog`, the defaulted log parameters (recording nothing) and the result fields first (record the red build), then they fail on their assertions; 5–9 and 12 fail on their assertions.
 
 ### Step 3: Implementation — rules
 
@@ -409,6 +441,29 @@ MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, 
 
   No other line of `resolveAttack` changes in T2 (the repeated `dispatch == kMelee || dispatch == kRearAttack` conditions are T3's to fold).
 
+- [ ] **The decrement record.** `combat.h`, beside `StatDamageMode` (:91):
+
+```cpp
+// One stat-decrement call (Stage 16 T2; engineering decision 22): what the original's 00466b80
+// was asked to do and what it did. `n` includes the day-phase boost; a call the port skips
+// (N <= 0, unresolved terrain) is recorded with n = 0 (the original calls 00466b80 with N = 0).
+enum class DecrementSource { kTerrain, kHotLead, kFoundBranch, kFormFatigue };
+struct DecrementRecord {
+    int unitIdx = -1;
+    DecrementSource source = DecrementSource::kTerrain;
+    int kind = 0;   // 3 defender / 4 attacker (terrain, hot-lead), 5 found branch, 2 formation fatigue
+    int stat = 7;   // 7 (org, +0x74) or 8 (health, +0x78)
+    int n = 0;
+    int p = 0;
+    int before = 0;
+    int after = 0;
+    bool operator==(const DecrementRecord&) const = default;
+};
+using DecrementLog = std::vector<DecrementRecord>;
+```
+
+  `applyTerrainStatDamage` and `applyHotLeadStatDamage` gain a trailing `DecrementLog* log = nullptr` (defaulted so the 33 `attrition_test.cpp` sites stay untouched until T2b rewrites them; T2b removes the `Rng&` before it). Each pushes one record per pair member it reaches, before its `continue` for an unresolved or non-positive N (`n = 0`, `before == after`). `RetreatRollInputs` (`combat.h` :1081) gains `DecrementLog* log = nullptr;` and `rollFoundBranchStats` records its two calls (kind 5). `prepareAttackFormation` and `applyFormationChange` (`orders.h`) gain a trailing `DecrementLog* log = nullptr` forwarded to the `kFormFatigue` call (kind 2). `AttackResult` gains `DecrementLog decrementLog;` (in the Stage 16 block); `resolveAttack` passes `&result.decrementLog` to its `prepareAttackFormation` call (:1553), its `applyDecrement` lambda (:1698-1702), the melee attacker hot-lead (:1954) and its `RetreatRollInputs` (:1787). Everything is a log; no value or draw changes.
+
 ### Step 4: Implementation — shell and CLI
 
 - [ ] `combat_log.h`, after `outcomeKindStr` (:61):
@@ -439,6 +494,18 @@ std::string meleeLogFields(const AttackResult& r) {
 
 ```cpp
     if (isMeleeDispatch(result.dispatch)) writeLine("MELEE|" + stamp + "|" + meleeLogFields(result));
+    for (const DecrementRecord& d : result.decrementLog) writeLine("DEC|" + stamp + "|" + decrementLogFields(d));
+```
+
+  with `decrementLogFields` declared beside `meleeLogFields` (`combat_log.h`) and defined in `combat_log.cpp`:
+
+```cpp
+std::string decrementLogFields(const DecrementRecord& d) {
+    static constexpr const char* kSrc[] = {"terrain", "hotlead", "found", "form"};
+    return "unit=" + std::to_string(d.unitIdx) + "|src=" + kSrc[static_cast<int>(d.source)] +
+           "|kind=" + std::to_string(d.kind) + "|stat=" + std::to_string(d.stat) + "|n=" + std::to_string(d.n) +
+           "|p=" + std::to_string(d.p) + "|" + std::to_string(d.before) + "->" + std::to_string(d.after);
+}
 ```
 
   Extend the `logAttack` header comment (`combat_log.h` :79-87): "One ATK line, then (melee dispatches only) one MELEE line, then 0-2 BRK lines".
@@ -474,6 +541,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
 ```cpp
         if (isMeleeDispatch(result.dispatch))
             out.lines.push_back("GRIND-MELEE|i=" + std::to_string(i) + "|" + meleeLogFields(result));
+        for (const DecrementRecord& d : result.decrementLog)
+            out.lines.push_back("GRIND-DEC|i=" + std::to_string(i) + "|" + decrementLogFields(d));
 ```
 
 - [ ] `main.cpp`: after `resolveGrindSeedArg` (:304-310) add the flag's comment block (`// --grind-charge (Stage 16 T2): …`, same text as `GrindRequest::charge`); at :831-834 build the request:
@@ -492,15 +561,15 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
 
 ### Step 5: Green
 
-- [ ] Build 0 warnings; full suite serial and parallel **1483/1483**, 0 skipped; RE checks; `git diff --check`.
+- [ ] Build 0 warnings; full suite serial and parallel **1486/1486**, 0 skipped; RE checks; `git diff --check`.
 
 ### Step 6: Grinds and the Stage 16 baseline
 
 - [ ] Run all **21** commands for the head into `re/export/stage16-evidence/t2/grinds/<head>/`.
-- [ ] Seven T0 runs: strict against Step 1's base for 3VICKS2-ai1, BULL1-ai0, MALVER2-ai1-end1, WASH2-ai1-end1, BULL1 grind (each byte-identical); new-lines-only for the HARDEE1 grind stdout (`grep -v '^GRIND-MELEE|'`) and the 2VICKS5 log (`grep -v '^MELEE|'`). Their `.ppm`, `.stderr` (after substitution) and `.exit` are strict.
+- [ ] Seven T0 runs: strict for 3VICKS2-ai1 and BULL1-ai0 (no attack); new-lines-only (COMMON definition) for the HARDEE1 and BULL1 grind stdouts and the MALVER2, WASH2 and 2VICKS5 logs. Every `.ppm`, `.stderr` (after substitution) and `.exit` is strict. Also check, per artifact, that the number of `DEC|`/`GRIND-DEC|` lines per attack matches the call count the port makes for that dispatch (melee today: 4 per defender, plus 2 attacker hot-lead when the return shot ran, 2 attacker terrain, and the exchange-2 re-rolls' 4 + 4; `kRangedMutual` and `kShortNoReturn`: 4 per defender plus 2 attacker terrain; plus 2 per found branch and 2 per reform; `n=0` entries included).
 - [ ] Twelve non-Charge new runs: the same comparison against Step 1's pre-T2 reference of the same run (new-lines-only for stdout/log, strict for everything else).
 - [ ] Count check against the table "What each run contains" (COMMON): per run, the number of `GRIND-MELEE|` / `MELEE|` lines, their `reasonOriginal`, `n` and `charge` values, and the `CHARGE|` count. Expected `exch`: 2 on every non-Charge melee line; on a Charge line 1 while the defender stood (outcome none) and 2 on the line where it retreated (today's `chargeStandFastSkip`). Expected `attHex`: H0 = H1 on every line (HARDEE1 6855, KENNES1 509, 2VICKS1 3200, 2FRED1 1410, 3VICKS3H 4114, ANTI5 3108). Any mismatch with the table is a finding for the coordinator before T2 closes (the table was measured with a probe, not with T2's code).
-- [ ] Write `re/export/stage16-evidence/t2/INDEX.md` as **the Stage 16 baseline index**: per run, sha256 of the stdout/log, melee line count, `kind=` per melee line, `reason`/`reasonOriginal`/`n`/`ao`/`exch`/`charge` per melee line (a table per run), the `CHARGE|` count, attacks run and the stop reason; and `commands.txt` (21 lines) plus `grinds.sh`. From T3 on, "the base" for every run is the previous task's `grinds/<commit>/`.
+- [ ] Write `re/export/stage16-evidence/t2/INDEX.md` as **the Stage 16 baseline index**: per run, sha256 of the stdout/log, `DEC|` line count, melee line count, `kind=` per melee line, `reason`/`reasonOriginal`/`n`/`ao`/`exch`/`charge` per melee line (a table per run), the `CHARGE|` count, attacks run and the stop reason; and `commands.txt` (21 lines) plus `grinds.sh`. From T3 on, "the base" for every run is the previous task's `grinds/<commit>/`.
 
 ### Step 7: Mutations (full suite each)
 
@@ -515,91 +584,273 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
 | `meleeLogFields`: `preFire` prints `-1` instead of `-` | test 6 |
 | `attack_grind.cpp`: `grindOpts.charge = false` | test 9 |
 | `attack_grind.cpp`: `GRIND-MELEE` pushed before the `GRIND|` line | test 8 |
+| `applyTerrainStatDamage`: no record for an `n=0` member | test 10 |
+| `rollFoundBranchStats`: records stat 7 before stat 8 | test 10 |
+| `logAttack`: `DEC|` lines after the `BRK|` lines | test 12 |
+| `resolveAttack`: `prepareAttackFormation` called without the log | test 11 (reform section) |
 
 ### Step 8: Size check and commit
 
-Budget: `combat.h` ≤ 1440 (1410 + ~28), `combat.cpp` ≤ 2300 (2267 + ~30; T3 removes far more), `combat_log.cpp` ≤ 165, `attack_grind.cpp` ≤ 320, `main.cpp` ≤ 1222, `melee_log_test.cpp` ≤ 420. Record actuals.
+Budget: `combat.h` ≤ 1465 (1410 + ~50), `combat.cpp` ≤ 2320 (2267 + ~50; T3 removes far more), `combat_log.cpp` ≤ 180, `attack_grind.cpp` ≤ 325, `main.cpp` ≤ 1222, `melee_log_test.cpp` ≤ 560. Record actuals.
 
-Two commits (both neutral):
+Three commits (all neutral):
 
 ```sh
 git add engine/src/rules/combat.h engine/src/rules/combat.cpp engine/src/rules/presentation.h \
   engine/tests/melee_log_test.cpp engine/tests/combat_test_util.h engine/CMakeLists.txt
 git commit   # "Stage 16 T2: melee diagnostics in AttackResult and the 00463840 predicate (neutral)"
+git add engine/src/rules/combat.h engine/src/rules/combat.cpp engine/src/rules/retreat.cpp engine/src/rules/orders.h \
+  engine/src/rules/orders.cpp engine/tests/melee_log_test.cpp
+git commit   # "Stage 16 T2: the per-call stat-decrement record (neutral)"
 git add engine/src/shell/combat_log.h engine/src/shell/combat_log.cpp engine/src/shell/attack_grind.h \
   engine/src/shell/attack_grind.cpp engine/src/main.cpp engine/tests/attack_grind_test.cpp engine/tests/melee_log_test.cpp
-git commit   # "Stage 16 T2: MELEE| and GRIND-MELEE| lines, GrindRequest and --grind-charge (neutral)"
+git commit   # "Stage 16 T2: MELEE|, DEC|, GRIND-MELEE| and GRIND-DEC| lines, GrindRequest and --grind-charge (neutral)"
 ```
 
-(The first commit carries tests 1–5; the second adds 6–9 to the same file. Each commit builds and passes on its own: 1479 after the first, 1483 after the second.)
+(Commit 1 carries tests 1–5, commit 2 tests 10–11, commit 3 tests 6–9 and 12. Each commit builds and passes on its own: 1479, 1481, 1486.)
 
 ### Reviewer checklists
 
 **Spec reviewer (bytes to re-derive):** `00463840` steps 2, 4, 5, 6 from `t1/A/raw-463840.txt` or a fresh disassembly (`4638b2`, `46398e`, `4639b1`, `4639c1`, `4639ca..4639e6`, `4639e8`, `4639f5`), in particular the class set {1, 2, 7, 8, 9, 10} and that the formation test is `== 0`; `48ac73` (the dispatch unit is the cell's first occupant, read before CR 1's sort). Confirm every field in "Exact line formats" carries today's value as stated, and that no existing line changed (re-run the comparison levels).
-**Quality reviewer:** one formatter shared by both lines (no second copy of the field list); `isMeleeDispatch` used in all new code; the `GrindRequest` fold leaves no positional four-tuple anywhere; the predicate has no state parameter; the test helpers are not a third copy of `buildGrindModel` without a reason (DRAFTING DECISION 2).
+**Quality reviewer:** one formatter per record type shared by the log and the grind (`meleeLogFields`, `decrementLogFields`; no second copy of a field list); the record is pushed in exactly one place per helper; `isMeleeDispatch` used in all new code; the `GrindRequest` fold leaves no positional four-tuple anywhere; the predicate has no state parameter; the test helpers are not a third copy of `buildGrindModel` without a reason (DRAFTING DECISION 2).
 
 ---
 
-## Task 2a: Stage 8 W3 decrement re-check against the oracle (tests and notes only)
+## Task 2a: The oracle fixture, the f(N) check and the staged replay test
 
-**Status: replay-test design PENDING the oracle-fit result.** A researcher recomputed the captured attacks a2–a5 from exact dump values; its `/Users/aaymeloglu/git/cwg2/re/export/stage16-evidence/oracle-fit/INDEX.md` appeared as this plan was committed and is not folded in. The coordinator amends Steps 3–4 from it before T2a dispatches; two of its findings already conflict with the spec's replay design (Contradictions C7). Steps 1–3 and 6–8 are as the spec defines them and do not depend on that result.
-
-**Dispatch gate:** T2 merged into `stage16`; `oracle-fit/INDEX.md` exists and the coordinator has amended this section. Branch `stage16-t2a`.
-**Files:** create `engine/tests/melee_oracle_fixture.h` (literal fixture), `engine/tests/melee_oracle_test.cpp`; modify `engine/CMakeLists.txt` (:104); append to `re/notes/combat.md` a section "Stage 16 T2a — per-exchange decrement call sites and the oracle re-check".
-**Contract:** no engine source changes. Grinds byte-identical (strict, all 21). Test count **T2 tip + 1** (the feasibility test; the replay test is hidden, `[.]`, until T5–T7 enable it).
+**Dispatch gate:** T2 merged into `stage16`. Branch `stage16-t2a`.
+**Inputs:** spec "Task T2a — the oracle fixture and replay (revised by amendment 2)" items 1–5; `oracle-fit/INDEX.md` (F1 dump decode and combo blocks, F2 `f2-table.md` per-call table and `rng0-table.txt`, F4 men/order/supply, F5 replay consequences).
+**Files:** create `engine/tests/melee_oracle_fixture.h` (literal fixture), `engine/tests/melee_oracle_test.cpp`; modify `engine/src/rules/combat.h` (`AttackTestSeam`, `AttackOptions::testSeam`), `engine/src/rules/combat.cpp` (`resolveAttack`'s two `attackFirePowerTotal` calls and the two `applyCasualtySeverity` calls consult the seam), `engine/CMakeLists.txt` (:104); append to `re/notes/combat.md` "Stage 16 T2a — per-exchange decrement call sites and the oracle fixture".
+**Contract:** neutral (tests, a null-default test seam, notes). All 21 grinds strict-identical to T2's. Test count **T2 tip + 1** (the f(N) check); the three staged replay tests are hidden (`[.]`) and not counted.
 
 ### Step 1: Pins (implementer first; the spec reviewer re-derives)
 
-- [ ] Re-derive from bytes the decrement package's per-exchange call sites in both wrappers — which unit, which kind (3 defender / 4 attacker), which casualty fraction, in what order — i.e. the decrement rows of the spec's B3 tables: `0048aba0` `48ae31..48af5e` (defenders' volley: `004674e0`/`00467640` on A0 per defender shot), `48afaf..48b001` (`00466870`/`00466730(D, 3)` per defender), `48b0ff..48b267` (attacker's volley: hot-lead on D[i]), `48b2c6..48b2fe` (`00466870`/`00466730(A0, 4)`); `0048c510` `48c879..48c9ce`, `48ca2d..48ca65`, `48cab4..48cbe1`, `48cc32..48cc7f`. Save the windows under `re/export/stage16-evidence/t2a/pins/`.
-- [ ] Confirm the Stage 8 constants at `004674e0` (health: N = round(3 × pct)), `00467640` (org: N = round(1.5 × pct)), `00466870`/`00466730` (N = |round(TERRFX column × 0.5)| + day-phase boost when N > 0), `00466b80` (N trials at p, floor 1) against `re/notes/combat.md` "Stage 8 W3 — the per-attack org/health decrement package" and `combat.cpp:88-147`.
-- [ ] From the dumps' `meta.json` (or the lldb command logs): the capture session's difficulty (p) and HARDEE1's day phase (the boost), and whether any turn boundary or other order lies between consecutive dumps (a march between dumps adds `0045df00`/`0045e100` fatigue; the spec already excludes a2's attacker for this reason).
+- [ ] Re-derive from bytes the per-exchange decrement call sites in both wrappers (which unit, which kind, which fraction, in what order), saving the windows under `re/export/stage16-evidence/t2a/pins/`: `0048aba0` — defenders' volley hot-lead on A0 per defender shot (`48ae31..48af5e`), defender terrain pair `00466870` (health) **then** `00466730` (org), kind 3 (`48afb4/48afc1`), attacker's volley hot-lead on D[i] (`48b0ff..48b267`), attacker terrain pair kind 4 (`48b2c6/48b2d6`); `0048c510` — the same rows by the same method (`48c879..48c9ce`, `48ca2d..48ca65`, `48cab4..48cbe1`, `48cc32..48cc7f`). Confirm against the oracle-fit call list for `0048aba0`.
+- [ ] Confirm the constants (`004674e0` N = round(3·pct), `00467640` N = round(1.5·pct), `00466870`/`00466730` N = |round(col × 0.5)| + boost when N > 0, `00466b80`'s reseed `srand(0)` at `466cb3` and the LCG `seed·0x343fd + 0x269ec3`, `(seed >> 16) & 0x7fff`), and the session facts F1 pins: Beginner (p = 65), day phase both turns (boost 0), the turn boundary between the a2 and a3 dumps.
+- [ ] Carry the +5/+5 T-pin (spec item 5) into the notes as **open for T2b**.
 
-### Step 2: The literal fixture (`engine/tests/melee_oracle_fixture.h`)
+### Step 2: The committed fixture (`engine/tests/melee_oracle_fixture.h`)
 
-- [ ] Extract from the gitignored dumps (`re/extracted/dyntrace-oracle-w3/*.roster.bin`, `*.combo.bin`; V-ranged's `w3-roster-extract.txt` and `oracle-fit/` scripts show the offsets) a checked-in literal table: for every unit taking part in a2–a5 and its hex mates, at each dump, `men`, stat7–stat11, `supply`, `formation`, `dugIn`, hex, `outcomeCode`, leader index and the six attacked-from bytes; plus each dump's combo slots (`0x519e30..0x519e8c`, Q1 layout). One `struct OracleUnitRow { int dump; int rosterId; … };` array and one `struct OracleComboRow`, each row commented with its dump file name. The script that produced it is kept in `re/export/stage16-evidence/t2a/` (not committed); the header says so.
+Owner's standing permission: artifacts derived from his dumps may be committed.
 
-### Step 3: Feasibility test (passes at T2a)
+- [ ] Literal tables, data only: `struct OracleUnitRow { const char* dump; int rosterId; int men, stat7, stat8, stat9, stat10, stat11, supply, formation; bool dugIn; int hexId, outcomeCode, leaderIdx; std::array<bool, 6> attackedFrom; int defensesThisTurn; };` for every participant of a2–a5 and its hex mates, before and after each attack (dump names in a comment per row); `struct OracleComboRow { const char* dump; int defender[2], attacker[2], slotOutcome[4], menLost[4], firePower[3], defenderHex, attackerHex, defenderCount, attackerCount; };` (F1 "Combo block per dump"); `struct OracleDecrementRow { int attack; int rosterId; DecrementSource source; int kind, stat, n, before, after; };` (`f2-table.md`, every call including `n = 0` ones); and `kOracleF65[31]` = f(N, 65) for N = 0…30 from `rng0-table.txt` (`0 1 2 3 4 5 5 5 5 6 7 8 9 10 10 11 12 13 13 13 13 13 13 14 15 16 17 17 18 19 19`).
+- [ ] a3's start: a separate row `kA3InferredStart` for 2021 = stat7 72, stat8 60, men 896 (stat9 unknown), commented **NOT ESTABLISHED** (the unique exact solution of `fit-a3-search.txt`; mechanism open, T2b T-pin).
+- [ ] Injected amounts (F5): stored DF a2 1015, a3 960, a4 398, a5 135; stored AF a2 2612, a3 2656, a4 2320, a5 2016 (`0x519e60`, `0x519e68` per dump); "no leader was hit in a2–a5".
+- [ ] The extraction script stays in `re/export/stage16-evidence/t2a/` (not committed); the header names it and the dumps (`re/extracted/dyntrace-oracle-w3/20260731T1054..T1101*`).
 
-- [ ] `TEST_CASE("[corpus] Stage 16 T2a: every oracle stat delta of a2-a5 fits one melee exchange", "[stage16][oracle][corpus]")` — on the HARDEE1 corpus map, for each attack and each side: from the observed men loss, compute the casualty fraction s and, with the port's own helpers (the same arithmetic as `applyTerrainStatDamage`/`applyHotLeadStatDamage`, exposed through a small test-only computation of N, not a reimplementation of the formula), each side's per-exchange N for org and health (terrain pair at the unit's own dump hex, hot-lead pair from s, boost per Step 1). Assert every observed stat7/stat8 drop ≤ one exchange's N (a2's attacker excluded: unported march fatigue). A comment records the two-exchange alternative's expected totals and the spec's drafting numbers (a2–a5 defender org 42 / health 71 observed vs ≈38/76 one-exchange expectation at p = 0.65). **If this test fails with the exact dumped stats, T2a stops and reports to the coordinator; nothing is tuned** (spec risk 7).
+### Step 3: The test seam (null default, neutral)
 
-### Step 4: Replay test — PENDING the oracle-fit result
+- [ ] `combat.h`, before `AttackOptions`:
 
-Design as the spec states it (item 4), to be made concrete by the coordinator's amendment:
+```cpp
+// Test-only injection for the oracle replay (spec T2a item 3): the amounts that depend on the
+// original's unknown CRT stream state. `firePower` overrides attackFirePowerTotal's result shot by
+// shot, in the order the sequence fires (consumed front to back; an exhausted list falls back to the
+// computed value); `noLeaderHit` makes every leader-casualty roll a miss without drawing. Never set
+// outside tests (null in every shell and AI call).
+struct AttackTestSeam {
+    std::vector<int> firePower;
+    bool noLeaderHit = false;
+    mutable size_t nextShot = 0;
+};
+```
 
-- `TEST_CASE("[corpus] Stage 16 T2a replay: a2-a5 reproduce the dumps under the faithful sequence", "[.][stage16][oracle-replay][corpus]")` — hidden until enabled. For each of a2–a5: build the state from the previous dump (fixture rows), place the attacker on its attack hex, run `resolveAttack` with a scripted roll source — the existing `cwg2::rules_test::ScriptedRng` (`engine/tests/combat_test_util.h:33`, the one recording scripted `Rng`; the test asserts `calls.size()` equals the script length, so a draw-count mismatch fails instead of silently repeating the last value) — whose firepower, stat and leader draws are solved so the men losses and the stat deltas equal the dumps, in the B3 / "RNG draw order" sequence. Assert for both sides: men, supply, stat7/stat8 (a2's attacker excluded), outcome code, hex — including a5's defender 6959 → 6958 and attacker 6859 → 6959.
-- Enabled by T5–T7: T7's commit that deletes `secondExchangeFires` must leave it green (spec "Task T2a" item 4; T7 acceptance). Each enabling task removes `[.]` only when its part of the sequence is in.
-- **PENDING items for the amendment:** the solved roll script per attack (from `oracle-fit/`), whether every dump is reproducible (if no roll script reproduces a dump under the faithful sequence, T2a stops and reports), the draw count per attack the script must cover, and which T5–T7 sub-step enables which attack.
+  `AttackOptions` gains `const AttackTestSeam* testSeam = nullptr;`. In `resolveAttack` the forward and return `attackFirePowerTotal` calls go through one file-local `firePowerFor(seam, …)` that still makes the call (so the RNG stream is unchanged when the seam is null) and returns the override when present; `applyCasualtySeverity`'s leader roll is skipped when `noLeaderHit`. T3 moves this into `fireShot` (one site); part B's volleys inherit it.
 
-### Step 5: Notes
+### Step 4: Tests (`engine/tests/melee_oracle_test.cpp`)
 
-- [ ] Append to `re/notes/combat.md` "Stage 16 T2a — per-exchange decrement call sites and the oracle re-check": the per-exchange call-site table from Step 1 (both wrappers, with addresses), the confirmed constants, p and boost for the capture session, the feasibility numbers per attack and side, and a pointer marking the Stage 8 W3 "Validation against the owner's 5-attack oracle" two-exchange decomposition as superseded (Q7 "Oracle check").
+1. Visible, passes at T2a: `TEST_CASE("[corpus] Stage 16 T2a: f(N, 65) and the oracle table's N reproduce every observed stat delta of a2-a5", "[stage16][oracle][corpus]")` — for every `OracleDecrementRow`: `after == max(1, before − kOracleF65[n])`; and per attack and unit, the chained rows take the dump's before value to the dump's after value (a3's defender from `kA3InferredStart`). It also asserts the call count per attack equals one exchange's (the two-exchange alternative would double every row; a comment states the drafting numbers). **If it fails, T2a stops and reports; nothing is tuned.**
+2. Hidden, enabled by **T5**: `TEST_CASE("[corpus] Stage 16 replay: exchange 1's decrement calls of a2-a5 (N, p, before, after)", "[.][stage16][oracle-replay-t5][corpus]")` — each attack built from its pre-attack rows on the HARDEE1 corpus map, the attacker on its attack hex, `AttackOptions{.testSeam = &seam}` with that attack's DF and AF and `noLeaderHit`; asserts `result.decrementLog` equals the attack's `OracleDecrementRow`s in order (exchange-1 rows), men of both sides (67/48/24/2 attacker, 81/75/53/31 defender), supply −1 per side, and the slot outcomes in `MELEE|` terms (`defenderPreFireOutcome[0]` = 1 in a5, `attackerSlotOutcome` 0).
+3. Hidden, enabled by **T6**: `TEST_CASE("[corpus] Stage 16 replay: a5's defender resolution", "[.][stage16][oracle-replay-t6][corpus]")` — a5 only: the defender's pre-fire 1 reaches the found branch: supply 5 → 2, stat8 floor at 1, the two `src=found` records as in the table, defender 6959 → 6958.
+4. Hidden, enabled by **T7** (and green in T7's commit that deletes `secondExchangeFires`): `TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the faithful sequence", "[.][stage16][oracle-replay][corpus]")` — every attack, both sides: men, stat7/stat8, supply, hexes (a5 attacker 6859 → 6959, the capture), `outcomeCode` 0 throughout, the slot outcomes, the whole `decrementLog`, a single exchange (`exchanges == 1`).
 
-### Step 6: Green, grinds, mutation
+Each enabling task removes the `[.]` from its test in its own behaviour commit and counts it (+1 each at T5, T6, T7). If a sub-assertion cannot be met by the faithful sequence, the task in hand stops and reports.
 
-- [ ] Full suite serial and parallel: T2 tip + 1, 0 skipped. The hidden replay test is run explicitly once (`./engine/build/cwg2_tests '[oracle-replay]'`) and its expected red is recorded (it cannot pass before T5–T7).
-- [ ] All 21 grinds strict-identical to T2's.
-- [ ] Mutant: in the feasibility test's N computation, use `TerrainDamageClass::kAttack` for the defender (wrong TERRFX column) — the test must fail on at least one defender row (proves the assertion reads the right column); record.
+- [ ] Before T2b the roller is mt19937, so tests 2–4 are expected red when run explicitly (`./engine/build/cwg2_tests '[oracle-replay-t5]'`, etc.); record the red output. After T2b the per-call rows are checked in isolation by T2b's own test 3 (not by these).
 
-### Step 7: Commit
+### Step 5: Notes, green, grinds, mutation, commits
+
+- [ ] Append the call-site table (both wrappers), the constants, the session facts, the fixture's provenance and the a3 inference to `re/notes/combat.md` "Stage 16 T2a — per-exchange decrement call sites and the oracle fixture"; mark the Stage 8 W3 two-exchange decomposition superseded (Q7 "Oracle check", oracle-fit headline).
+- [ ] Full suite: T2 tip + 1; 21 grinds strict.
+- [ ] Mutants: in test 1, a row's `n` read off by one (`kOracleF65[n + 1]`) — fails on a6/… rows where f(N+1) ≠ f(N) (record which); in `firePowerFor`, the override ignored — test 2 still red after T5 (recorded at T5).
+- [ ] Commits (the fixture and the f(N) check first, as the coordinator asked):
 
 ```sh
 git add engine/tests/melee_oracle_fixture.h engine/tests/melee_oracle_test.cpp engine/CMakeLists.txt re/notes/combat.md
-git commit   # "Stage 16 T2a: oracle fixture, one-exchange feasibility test, pending replay test (tests and notes only)"
+git commit   # "Stage 16 T2a: oracle fixture from the owner's dumps and the f(N) check (tests and notes)"
+git add engine/src/rules/combat.h engine/src/rules/combat.cpp engine/tests/melee_oracle_test.cpp
+git commit   # "Stage 16 T2a: null-default attack test seam and the staged replay tests (neutral)"
 ```
 
-### Reviewer checklists
+**Spec reviewer:** re-derive Step 1 from bytes (both wrappers, health-then-org); check every fixture row against the dumps by re-running the extraction; check `kOracleF65` against an independent LCG computation; check DF/AF against F1's combo blocks. **Quality reviewer:** the fixture is data only; `kOracleF65` is the one f table in the tests (T2b's roller test compares against it, no second copy); the seam is consumed in one function and is null everywhere outside tests.
 
-**Spec reviewer:** re-derive Step 1's call-site table from bytes (both wrappers) and the five constants; check every fixture row against the dumps by re-running the extraction script; check p and the boost against `meta.json`.
-**Quality reviewer:** the fixture is data only (no logic); the N computation reuses the port's helpers rather than restating the formula; the replay uses `rules_test::ScriptedRng` (no second scripted-RNG helper — grep `class .*Rng` in `engine/tests`).
+---
+
+## Task 2b: The fixed stat-damage roller for every caller (owner ruling 7)
+
+> Andy: "Make sure the code is clean and maximally reused as you're doing this."
+
+**Dispatch gate:** T2a merged. Branch `stage16-t2b`.
+**Original** (oracle-fit F2, PINNED; spec "The fixed roller"): `00466b80` calls `srand(0)` at `466cb3` before its loop on every call and difficulty path, draws N values from the MSVC LCG and counts `rand % 100 < p`; each decrement is a fixed f(N, p). The callers call it even with N = 0.
+**Files:** create `engine/src/rules/stat_roller.h`, `engine/src/rules/stat_roller.cpp`, `engine/tests/stat_roller_test.cpp`; modify `engine/src/rules/combat.h`/`.cpp` (`StatDamageMode` :91-94, `statDamageSuccessProbability` :44-59 and `rollStatDamage` :61-70 move out; `applyTerrainStatDamage` :88-112, `applyHotLeadStatDamage` :114-147 lose `Rng&`; terrain order), `engine/src/rules/retreat.cpp` (`rollFoundBranchStats`), `combat.h` `RetreatRollInputs` (`rng` goes if nothing else draws), `engine/src/rules/orders.h`/`.cpp` (`statFieldRecovery` :194, `applyRestDigInStatBuff` :285-311, the settle sweep :665-680, `applyFormationChange`'s `Rng* rng` fatigue flag :466-469, `prepareAttackFormation`, every rest/dig-in/resupply entry point that threads `Rng&` only for the roller: `orders.h` :83, :140, :288, :310, :390, :423), their shell callers (`battle_screen*.cpp`, `ai_turn_driver.cpp`), `re/notes/rng.md`, and every test in the spec's (c2) table plus any the re-grep finds; `engine/CMakeLists.txt` (:38, :104).
+**Ledger:** S15-B16's draw-order half becomes moot (record); new WATCH for the reseed's knock-on (port bound 7). S9-2 not triggered (no save field).
+**Contract:** behaviour change: every stat value moves; prediction below. Test count **T2a tip + 3**.
+
+### Step 1: Pins
+
+- [ ] Spec reviewer re-checks `466cb3` (`srand(0)`, reached on every difficulty path), the LCG constants and the success test (`rand % 100 < p`, strict); the implementer reproduces `rng0-table.txt` from the constants before coding.
+- [ ] **+5/+5 T-pin (T2a item 5):** which original mechanism gives a resting unit +5/+5 = f(7) at the turn boundary without resupply — the auto-Rest sweep (`004c00b0` via `004c0070`, orders.md §5d; port `sweepIdleUnitsForAutoRest`) or the settling pair. Check with the fixture: does the port's sweep, under the fixed roller, give 2021 (full MP, active, on board, hex 6959 O-Rest/H-Rest) +5/+5, and does it also resupply it (the dumps say no)? Record the answer in the notes; the replay keeps the inferred a3 start either way.
+
+### Step 2: Failing tests (`engine/tests/stat_roller_test.cpp`, new; `[stage16][roller]`)
+
+1. `TEST_CASE("statRollSuccesses reproduces 00466b80's reseeded sequence: f(N, 65) for N = 0..30", "[stage16][roller]")` — equals `kOracleF65` (from `melee_oracle_fixture.h`) for every N; plus the first fourteen values mod 100 (38 19 38 37 55 97 65 85 50 12 53 0 42 81) through a test-visible `statRollValue(i)`; f(N, 50) for N = 0..12 against an independent expectation written out in the test (computed from the same listed values: count < 50).
+2. `TEST_CASE("rollStatDamage applies f(N, p) with the floor at 1 for subtract and no ceiling for add", "[stage16][roller]")` — subtract 10 by f(6, 65) = 5 → 5; subtract 3 by f(6, 65) → 1 (floor); add 50 by f(7, 65) → 55; N = 0 → unchanged; no `Rng` in the signature (compile-time: the test calls it with four arguments).
+3. `TEST_CASE("[corpus] The decrement helpers reproduce the oracle table call by call", "[stage16][roller][corpus]")` — for every `OracleDecrementRow` of a terrain or hot-lead call: place the unit from the fixture (HARDEE1 map, its dump hex) and call `applyTerrainStatDamage` / `applyHotLeadStatDamage` with the row's kind (and, for hot-lead, the severity that gives the row's N — the fixture stores it); assert the record's `n`, `before`, `after` equal the row (health before org). This is the spec's "after T2b the per-call check over the oracle table passes".
+
+Red: the roller test needs the header (stub `statRollSuccesses` returning n); 1–3 fail on their assertions.
+
+### Step 3: Implementation
+
+- [ ] `stat_roller.h` — the one roller (spec engineering decision 20):
+
+```cpp
+#pragma once
+// 00466b80 (combat_DrlRollStatDamage), Stage 16 T2b, owner ruling 7: srand(0) at 466cb3 before the
+// loop on EVERY call, then N draws of the MSVC LCG (seed*0x343fd + 0x269ec3, (seed >> 16) & 0x7fff),
+// counting rand % 100 < p. A pure function of (N, p): the decrement is f(N, p). The callers' p is
+// statDamageSuccessProbability. The reseed's effect on the rest of the CRT stream is NOT ported
+// (port bound, spec "Not in this stage").
+namespace cwg2 {
+enum class StatDamageMode { kSubtract, kAdd };  // moved from combat.h
+int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
+                                 int stat11, int leaderU7);  // moved from combat.h/.cpp, unchanged
+int statRollValue(int i);                 // the i-th value (0-based) after srand(0), mod-free
+int statRollSuccesses(int n, int p);      // f(n, p)
+int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode);  // floor 1 for kSubtract
+}
+```
+
+  `stat_roller.cpp`: the LCG loop (no table, no static state; N is small) and the moved bodies. `combat.h` includes `stat_roller.h` (so existing includers keep compiling) and drops the moved declarations and their comments (the comments move with them).
+- [ ] Every caller of `rollStatDamage` passes no `Rng`: `applyTerrainStatDamage` (also **health first**, then org: iterate `{true, false}` and record in that order — the bytes' order `48afb4/48afc1`), `applyHotLeadStatDamage`, `rollFoundBranchStats`, `statFieldRecovery`. Then remove every `Rng`/`Rng*` parameter whose only remaining use was the roller, transitively (spec: "the dead `Rng` plumbing removed"): `applyTerrainStatDamage`, `applyHotLeadStatDamage`, `RetreatRollInputs::rng` (the found branch draws nothing else — confirm), `statFieldRecovery`, `applyRestDigInStatBuff`, the settle sweep, the rest/dig-in/resupply entry points, `prepareAttackFormation`'s `Rng*`. `applyFormationChange`'s `Rng* rng` doubles today as the "apply the formation fatigue" flag (`if (rng)`, orders.cpp:466): replace it by an explicit `std::optional<StatRollInputs>` (or a `bool applyFatigue` with the difficulty/boost it already receives) so no pointer is used as a flag. `resolveAttack` keeps its `Rng&` (firepower and leader rolls). The evidence lists every parameter removed and every one kept with the draw that keeps it.
+- [ ] `re/notes/rng.md`: rewrite the deviation entry — the roller is exact; what remains a deviation is the reseed's knock-on on the rest of the CRT stream (port bound 7, e.g. the melee AF factor fixed at 1.18 after an O-Defend N of 2).
+
+### Step 4: Existing tests (spec table (c2)) — rewrite exactly, keep intent
+
+Re-grep `engine/tests` for `rollStatDamage`, `applyTerrainStatDamage`, `applyHotLeadStatDamage`, `statDamageSuccessProbability`, `statFieldRecovery`, `applyRest`, `applyDigIn`, `sweepIdleUnitsForAutoRest`, `sweepRoutedUnitsForRally`, `applyFormationChange`, `prepareAttackFormation`, `FixedRng`/`ScriptedRng` near a stat assertion, and the seed-loop harnesses; account for every hit in the evidence (rewritten / unchanged with reason). The spec's list, with the rewrite rule:
+
+| Test | Rewrite |
+|---|---|
+| `attrition_test.cpp:56-79` (`rollStatDamage`) | exact f(N, p) cases (N ≤ 5 → N; N = 6 → 5 at p 65; p 50 values), floor at 1, `kAdd` |
+| `attrition_test.cpp:80-120` (`statDamageSuccessProbability`) | unchanged (moved function, same values) |
+| `attrition_test.cpp:121-300` (terrain kinds, columns, ×0.5, boost; hot-lead multipliers, zero severity) | assert f(N, p) and, through `DecrementLog`, N itself; health-before-org order |
+| `attrition_test.cpp:376-580` (auto-rest, routed-rally sweeps, settle bonus with the `00466640` cap) | exact gains f(N, p) then the cap |
+| `attrition_test.cpp:581` (second exchange "UNCONDITIONALLY") | exact values under today's two passes (T7 rewrites to one) |
+| `attrition_test.cpp:695` (no attacker hot-lead in short/ranged) | exact attacker stats |
+| `retreat_search_test.cpp:879, :953, :979, :1017` (found branch) | exact f(N, p) for both calls |
+| `orders_test.cpp` rest / dig-in / formation fatigue (`:356-640` and any other) | exact values; drop the `Rng` argument |
+| `battle_screen_test.cpp:2542, :2612` (difficulty into rest / dig-in) | exact gain at p 65 / 50 |
+| `attack_grind_test.cpp:292` (`[corpus]` BULL1 stat9 moves), `:338` (`[corpus]` HARDEE1 breaks within 10) | re-baselined as exact trajectories at the T2b tip; `:338` keeps its "breaks in a handful" bound and is re-checked at T5–T7 (report, never tune) |
+| T2's `melee_log_test.cpp` tests 10–12 | their stat values become exact; the org-then-health record order flips to health-then-org |
+
+Stop and report if a test's **intent** cannot be kept with an exact assertion.
+
+### Step 5: Grind prediction (written before running, exact where the stream allows)
+
+The roller no longer draws from the gameplay stream, so: (a) every stat value is a pure function of its logged N and p; (b) every gameplay draw after the first decrement call with N > 0 shifts (the old roller consumed N draws per call). The written prediction, produced by a script `t2b/predict.py` (evidence, not committed) from T2's base `DEC|`/`GRIND-DEC|` lines:
+
+1. **Invariant (every head line, all 21 runs):** each head `DEC|`/`GRIND-DEC|` record satisfies `after == max(1, before − f(n, p))` (subtract kinds) and is in health-then-org order within each pair. The script checks all of them; any violation blocks.
+2. **Exact pre-shift lines:** in every run, the decrement calls up to the first gameplay draw that follows a base decrement call with n > 0 keep their N (N depends on terrain, boost and the shot's severity, all computed before that draw): their head `after` = `max(1, before − f(n, p))` from the base record's `before` and `n`. Concretely, per melee attack 1 of each seeded grind: the defender's terrain and hot-lead records (the forward shot's fire and leader draws precede them), its found-branch records if it retreats, and — because today's exchange-2 re-roll reuses the forward severity and the same terrain N — the defender's exchange-2 records too. So **the defender's stat7/stat8 on every `GRIND|i=1|` line are predicted exactly** (unless its morale outcome changes with the new stats; then the line is attributed to that change). The `ATK|`/`GRIND|` defender casualties of attack 1 are unchanged (drawn before any decrement); the attacker's casualties are stream-shifted.
+3. **AI runs:** Rest/Dig In/settle sweeps (not logged) change stats before the first attack, and the first attack's draws shift; the prediction states "stream shift from the first roller call" for every line after the first `DEC|` and lists the exact pre-shift records as in 2. Stat values in `TURN|` lines are not logged per unit; attribute them to the sweeps.
+4. **Ranged runs (MALVER2, WASH2, BULL1 grind):** same rules; a `kRangedMutual` attack's defender records are exact pre-shift, the attacker terrain pair too (its N depends only on terrain).
+
+After running: every changed artifact attributed (invariant passes everywhere; the exact pre-shift values match; every other change named as "stream shift after the first roller call at line L" or "morale outcome changed by the new stats at line L").
+
+### Step 6: Mutations (full suite each)
+
+| Mutant (spec (d) T2b row) | Expected killer |
+|---|---|
+| roller seeded 1 instead of 0 | T2b test 1 |
+| `<=` for `<` against p | T2b test 1 (an N where a value mod 100 equals 65 — value 65 at index 6) |
+| one caller left on an old `Rng` roller (e.g. `rollFoundBranchStats` keeps drawing) | the found-branch tests in `retreat_search_test.cpp` (exact values) and T2b test 3 |
+| terrain order org-then-health in the call record | T2b test 3, T2 test 10 |
+| floor at 0 | T2b test 2 |
+| `applyFormationChange` applies fatigue when its fatigue input is absent | the rewritten `orders_test.cpp` formation tests |
+
+### Step 7: Sizes and commits
+
+Budget: `stat_roller.cpp` ≤ 90, `.h` ≤ 50; `combat.cpp` shrinks by the moved bodies; `orders.cpp`/`orders.h` must not grow. Commits:
+
+```sh
+git add engine/src/rules/stat_roller.h engine/src/rules/stat_roller.cpp engine/tests/stat_roller_test.cpp engine/CMakeLists.txt \
+  engine/src/rules/combat.h engine/src/rules/combat.cpp
+git commit   # "Stage 16 T2b: rules/stat_roller -- 00466b80's reseeded roller as one pure function (moves only)"
+git add <every caller, shell call site and rewritten test> re/notes/rng.md
+git commit   # "Stage 16 T2b: every stat decrement and recovery uses the fixed roller; Rng plumbing removed"
+```
+
+(The first commit may keep a temporary forwarding `rollStatDamage(…, Rng&)` overload only if the tree must build between the two commits; the second deletes it. The quality reviewer checks it is gone.)
+
+**Spec reviewer:** `466cb3`, the LCG, the strict comparison, every caller of `00466b80` the port has (terrain, hot-lead, found branch, rest/dig-in/settle, formation fatigue; and the kind-6 roll when T6 lands), the health-then-org order; the +5/+5 answer. **Quality reviewer (enforces the owner's words):** exactly one roller implementation (`grep -rn "roll(0, 99)\|% 100" engine/src/rules` finds nothing outside `stat_roller.cpp`); no per-caller variant or wrapper that re-implements counting; no `Rng`/`Rng*` parameter left whose only purpose was the roller (list each surviving `Rng` parameter with the draw that justifies it); no pointer used as a flag; the moved comments travel with the code; every (c2) test asserts an exact value.
+
+---
+
+## Task 2c: `00466190` — firepower term1 reads stat9 (owner ruling 8a)
+
+**Dispatch gate:** T2b merged. Branch `stage16-t2c`.
+**Original** (oracle-fit F3; spec "The two fire terms"): term1 at difficulty 0 is (stat9 + 210) × 0.01 (`+0x7c` read at `4661ae`), not stat8 (`fireEstimateBaseTerm`, `combat.cpp:149`). At difficulty ≠ 0 the fit saw (leader `+0x68` + stat10 + stat11 + stat9) × 0.01 (not re-derived).
+**Files:** `engine/src/rules/combat.h`/`.cpp` (`fireEstimateBaseTerm` :149 and its declaration :176; `firePowerCore` :305; `FirePowerContext` gains `int difficulty = 0` only if the difficulty ≠ 0 arm is pinned), `engine/src/rules/fire_estimate.{h,cpp}` (:68, :133 and the comments at :17, :74), `ai_planner.cpp` (:553, :557 only if a difficulty argument is needed), `battle_hud.cpp:922` (same), `engine/tests/` (new cases in `combat_firepower_test.cpp`; the fire-estimate and HUD tests whose literals move); possibly `orders.cpp`/`combat.cpp` `refreshUnitMorale` (the T-pin below, own commit).
+**Contract:** behaviour change, every attack's firepower (ranged included), the HUD estimates, possibly AI Charge decisions. Test count **T2b tip + 2** (+1 if the stat9 refresh fix lands).
+
+### T-pins (spec reviewer, from bytes, before code)
+
+- P-a: `00466190` both arms: the difficulty-0 read at `4661ae` and the difficulty ≠ 0 formula; the leader field `+0x68` (which `LeaderState` member). Any arm left unpinned keeps today's term (stat8) and becomes a port bound (spec port bound 8).
+- **P-b (coordinator ruling): `refreshUnitMorale` (CR 0x1c/0x1d, `00467860`) reproduces the dumped stat9 only within 1–2 points** (`oracle-fit/morale_check.py`: 2021 62/58/49/38 vs 63/59/50/39; 1009 71 vs 73; 1013 76 vs 75). Stat9 feeds firepower from this task on, so the reviewer finds the cause from `00467860`'s bytes and the dumps (re-run `morale_check.py` with candidate fixes). Outcomes: (i) a missing term or a rounding difference → T2c fixes it in its own commit (attributed separately in the grinds, with a test that reproduces the dumped stat9 for the fixture's units exactly); (ii) anything larger than a term or a rounding (a missing input the port does not model, a different formula) → T2c stops and reports to the coordinator before landing the term1 change.
+
+### Steps
+
+- [ ] Tests first (`combat_firepower_test.cpp`, `[stage16][fire-terms]`): (1) `TEST_CASE("firePowerCore term1 reads stat9 at difficulty 0 (00466190 4661ae)", …)` — two units identical but stat8 differ: equal firepower; stat9 differ by 10: firepower ratio (stat9a + 210)/(stat9b + 210) before rounding (use `firePowerDeterministic`); the fire estimate (`unitFireEstimate`) moves the same way. (2) `TEST_CASE("the difficulty != 0 arm of 00466190", …)` — the pinned formula, or (if unpinned) stat8 kept at difficulty 1/2 and stat9 at 0, documented as the bound. (3, conditional on P-b (i)) `TEST_CASE("[corpus] refreshUnitMorale reproduces the dumped stat9 of the oracle units", …)` from the fixture.
+- [ ] Implement: `fireEstimateBaseTerm` reads `u.stat9` at difficulty 0 (comment cites `4661ae`, Q/F3, owner ruling 8a); if the second arm is pinned, it takes `(const BattleState&, const BattleUnit&, int difficulty)` and every caller passes the attack's/estimate's difficulty (shell estimates: `eligibilityOptionsForRules().difficulty`; grind: 0); otherwise the signature stays and the bound is recorded.
+- [ ] Prediction (written first): every `ATK|` and `GRIND|` line's casualties move where the firer's stat9 ≠ stat8 (nearly always): firepower × (stat9 + 210)/(stat8 + 210) before rounding, per shot, logged in the probe; severities and therefore hot-lead N move (visible in `DEC|` n); morale/VP deltas move; AI runs: `aiShouldCharge` inputs move → list each `CHARGE|` change; no draw count changes inside firepower itself (one draw per shot as before), so stream shifts come only through changed leader-roll outcomes and changed AI decisions. The HUD estimate tests' literals move by the same ratio.
+- [ ] Mutants: term1 back to stat8 (test 1); difficulty ≠ 0 arm swapped with difficulty 0 (test 2).
+- [ ] Commits: (optional, first) `"Stage 16 T2c: refreshUnitMorale matches 00467860 (<cause>)"`; then `"Stage 16 T2c: 00466190 term1 reads stat9"`. Each with its own grind attribution.
+
+**Quality reviewer:** one base-term function shared by `firePowerCore` and `fire_estimate.cpp` (no second stat9 read); difficulty threaded once per entry point, not re-read per call.
+
+---
+
+## Task 2d: `+0xcc` defenses this turn and `00466590`'s term5 (owner ruling 8b; save format v3)
+
+**Dispatch gate:** T2c merged. Branch `stage16-t2d`.
+**Original** (oracle-fit F3, F1 roster diffs; spec "The two fire terms"): term5 = 1 − 0.25 × min(`+0xcc`, 3) at difficulty 0 (`4665ed..4665fb`), `+0xcc` counting the melee attacks the unit received this turn (2021: 0 → 1 → 2 → 3 across a2, a4, a5; not moved by a1's artillery fire; cleared at the turn boundary). Difficulty ≠ 0: −0.125 per defense when `004756e0(unit)` ≠ 0 (not re-derived).
+**Files:** `engine/src/rules/battle_state.h` (`BattleUnit::defensesThisTurn`), `engine/src/rules/combat.cpp` (`firePowerCore` term5 :383-387; the increment in `resolveAttack`'s shared epilogue), `engine/src/rules/turn.cpp` (`resetUnitsForNewTurn` :22-50, the reset), `engine/src/rules/fire_estimate.cpp` (the enemy variant, :121 comment), `engine/src/shell/save_file.{h,cpp}` (`kSaveFormatVersion` 2 → 3, `supportedSaveVersion`, writer, parser, validator), `BattleScreen::buildSaveGame`/restore, the save fixture and equality helper (S9-2's six points), tests.
+**Contract:** behaviour change; save format v3. Test count **T2c tip + 4**.
+
+### T-pins (spec reviewer, from bytes, before code)
+
+- P-a: `00466590` both arms (`4665ed..4665fb`; `004756e0`).
+- **P-b (coordinator): what `00461fd0(def, att)` tests before the `+0xcc` increment** — the wrapper tails increment it when `00461fd0` returns non-zero (`0048aba0`/`0048c510` tails and their exchange-2 tails, `0048dee0` `48e599..`, `0048e740` `48f565..`; Q18); the a1 artillery capture did **not** increment it, so the test excludes that case (Range? adjacency? attacker class?). Pin the test and port it exactly.
+- **P-c: the reset point.** Expected in the turn-start reset `004c0970` (orders.md §5b), which the port mirrors as `resetUnitsForNewTurn` (`turn.cpp:22`) for the new current side's units; confirm the scope (current side only, as the port's reset already assumes) and that nothing else writes `+0xcc`.
+
+### Steps
+
+- [ ] Tests first (`[stage16][fire-terms]`): (1) term5 values: `defensesThisTurn` 0/1/2/3/5 → ×1, 0.75, 0.5, 0.25, 0.25 at difficulty 0 (`firePowerDeterministic` ratio), and the difficulty ≠ 0 arm or its bound; (2) the increment: a melee on a defender increments it once per attack per 00461fd0's rule; the a1-shaped case (per P-b) does not; (3) the reset: `TurnController::endHalf` → the new side's units have 0, the other side's keep theirs; (4) save: v3 round-trip with `defensesthisturn=2`; a v2 file loads it as 0 (port bound 9); a v4 file is refused.
+- [ ] Implement: field `int defensesThisTurn = 0;  // roster +0xcc: melee attacks received this turn (00461fd0-gated tail increment; 004c0970 reset)`; the increment in the shared epilogue of `resolveAttack` per defender per P-b (T3 keeps it in the epilogue); the reset in `resetUnitsForNewTurn` (replace the stale "+0xcc … not modeled" sentence, :46-49); `firePowerCore` term5 reads the **firer's** count (`attacker` in `firePowerCore`'s naming) — comment cites `4665ed..4665fb`; the enemy fire estimate applies the same term (its "missing `00466590`" comment goes); save v3 at all six S9-2 points.
+- [ ] Prediction (written first): seeded grinds — the defender's own fire (today: the return shot) on attack i is × (1 − 0.25 × min(i − 1, 3)) relative to T2c (attacks 2, 3, 4… within one turn: −25 %, −50 %, −75 %); the attacker is never a defender in a grind, so its fire is unchanged; attacker casualties fall accordingly, later lines shift through severities (DEC n) and leader outcomes. AI runs: only units assaulted twice or more in the same half change; list them from the T2c logs (count `ATK|` lines with the same `def=` per half). Ranged attacks: a defender with `defensesThisTurn > 0` fires back weaker in `kRangedMutual`. HUD/AI estimates of assaulted units drop.
+- [ ] Mutants (spec (d) T2d row): `min(+0xcc, 3)` without the cap (test 1, count 5); counter not reset at the turn (test 3); counter incremented by ranged fire (test 2, a1 shape); save drops the field (test 4).
+- [ ] Commit: `"Stage 16 T2d: defenses this turn (+0xcc), 00466590 term5, save format v3"` (one commit: state, save and term together, spec decision 21).
+
+**Quality reviewer:** S9-2's six points all touched (the fixture at a non-default value); one term5 helper shared by `firePowerCore` and the estimate; the increment in one place.
+
+**Found while planning (DRAFTING DECISION 18):** `resetUnitsForNewTurn`'s comment says `004c0970` also zeroes `+0xa4..+0xa9` and that "no BattleUnit mirror exists" — but `BattleUnit::attackedFromDir` has mirrored them since Stage 7, and nothing in the port ever clears them at the turn start (the only clears are the retreat found branch and the attacker rout stand-in, `retreat.cpp:251`, `:379`). The oracle shows the clear (2021's byte 3 cleared across the a2/a3 turn boundary, F1). A stale byte makes `00463840` return 1 (rear) on a later turn where the original returns 0 or 2, so it changes T4's dispatch. Proposed: T2d's reset commit also clears `attackedFromDir` at the same site, as a separate commit `"Stage 16 T2d: 004c0970 also clears the attacked-from bytes"` with its own test (+1) and grind attribution (only runs that cross a half boundary with marked units can change: the `--end-turn 1` AI runs). The coordinator may move it elsewhere or defer it.
 
 ---
 
 ## Task 3: Neutral extraction of melee resolution (`rules/melee_resolution.{h,cpp}`) and the neutral splits
 
-**Dispatch gate:** T2a merged into `stage16`. Branch `stage16-t3`.
+**Dispatch gate:** T2d merged into `stage16`. Branch `stage16-t3`. T2–T2d have edited `combat.cpp` (the decrement record and test seam in `resolveAttack`, the roller moved out, term1, term5, the `+0xcc` increment in the epilogue); every ":line" below is at `88c4b9d` and the implementer re-locates it by the function and the quoted code. The prologue/epilogue split is unchanged by them: the `+0xcc` increment (T2d) and the decrement record belong to the shared epilogue and to the shot steps respectively.
 **Files:** create `engine/src/rules/retreat.h`, `engine/src/rules/attack_steps.h`, `engine/src/rules/attack_steps.cpp`, `engine/src/rules/melee_resolution.h`, `engine/src/rules/melee_resolution.cpp`, `engine/tests/melee_extraction_test.cpp`; modify `engine/src/rules/combat.h` (:313-350 `FirePowerContext`; :980-1118 out; :1378-1384 left for T7), `engine/src/rules/combat.cpp` (`firePowerCore` :267-574; `retreatCheck`/`predictBreakOutcome` contexts :1357, :1403; `hexFirePowerAgainst` :1318; `resolveAttack` :1496-2265), `engine/src/rules/retreat.cpp`, `engine/src/rules/leader_replacement.{h,cpp}`, `engine/src/rules/battle_state.h` (:206), `engine/src/shell/save_file.cpp` (:327), `engine/src/rules/attack_plan.cpp` and every `src`/`tests` file that uses a moved retreat declaration (add `#include "rules/retreat.h"`), the `FirePowerContext` test sites (census below), `engine/tests/{retreat_search_test,retreat_admission_test,leader_replacement_test,save_file_test,combat_morale_test}.cpp` (D34 and signature sites), `engine/CMakeLists.txt` (:38, :104).
 **Ledger:** S15-B7 **paid**; S15-D34 **paid** (commit T3e); S11-4 (combat.cpp shrinks; record); S15-B3/S15-B14/S15-B1 carried verbatim. Wrong-comment rows owned by T3 (spec table): `combat.cpp:1833-1837`, `:1897-1911`, `:1940-1945`, `:1963-1969` — all four sit in the return-fire block and are corrected in the copy that stays with the ranged path.
-**Contract:** byte-identical. Every one of the 21 grinds strict-identical to T2a's tip; every existing test unchanged in meaning (the `FirePowerContext` sites migrate mechanically, census below). Test count **T2a tip + 9 − 1 = T2a tip + 8**.
+**Contract:** byte-identical. Every one of the 21 grinds strict-identical to T2d's tip; every existing test unchanged in meaning (the `FirePowerContext` sites migrate mechanically, census below). Test count **T2d tip + 9 − 1 = T2d tip + 8**.
 
 ### The port today (what moves)
 
@@ -653,10 +904,10 @@ Mutating today's melee path shows which behaviours no test pins — the move wou
 Fixtures: `combat_test_util.h` tables (`makeUnitTypes` 9001 class 1, 9005 class 5; `makeWeapons` 501 Range 0), a uniform map, attacker in formation 1 (no reform draws), **every defender `standInLine` (formation 1)** so the ordinary runs stay `kMelee` after T4, both sides healthy, `StdRng` with a fixed seed unless noted. "Rear" = the defender's `attackedFromDir[opp(dir)]` pre-set so `checkRearAttack` returns true. Each test's comment names the mutant it kills and the original address.
 
 1. `TEST_CASE("resolveAttack: a rear melee's forward shot takes the scale-down, an ordinary melee's does not (0048c510 48c7cd F arg 4 = 1; 0048aba0 48b053 = 0)", "[stage16][extraction]")` — class-1 attacker vs class-1 defender, same seed. Expected casualties are computed in the test from a copy of the pre-attack state: `attackFirePowerTotal(copy, att, def, …, StdRng(seed), <context with the scale-down on / off>)` → `attackSeverity(copy, def, att, fp, …, true)` → `applyCasualtySeverity` on the copy. Asserts `ordinary.defenderCasualties == expected(off)`, `rear.defenderCasualties == expected(on)`, and `expected(on) < expected(off)`. Kills M1.
-2. `TEST_CASE("resolveAttack: a rear melee rolls the defender leader's casualty with the rear bonus (interim; T5 T-pin on 00462a60's fifth argument)", "[stage16][extraction]")` — defender with a leader; `ScriptedRng` whose firepower draw is fixed and whose leader-roll draw sits in the band that `rollLeaderCasualty`'s `+0.05` (`leader_replacement.cpp:335`) moves across; asserts the rear run records the leader casualty (`leadersCasualty == 1`) and the ordinary run does not (`== 0`). Kills M3.
+2. `TEST_CASE("resolveAttack: a rear melee rolls the defender leader's casualty with the rear bonus (interim; T5 T-pin on 00462a60's fifth argument)", "[stage16][extraction]")` — defender with a leader; `ScriptedRng` (after T2b the stat decrements draw nothing, so the script holds only firepower and leader draws) whose firepower draw is fixed and whose leader-roll draw sits in the band that `rollLeaderCasualty`'s `+0.05` (`leader_replacement.cpp:335`) moves across; asserts the rear run records the leader casualty (`leadersCasualty == 1`) and the ordinary run does not (`== 0`). Kills M3.
 3. `TEST_CASE("resolveAttack: the melee predictor uses the wrapper's cover rear state (00464760 with DAT_004ee810)", "[stage16][extraction]")` — a dug-in defender on a hex whose TERRFX Prepared and Natural cover differ, chosen so that `predictBreakOutcome(pre, att, def, …, true) != predictBreakOutcome(pre, att, def, …, false)` (the test REQUIREs that the fixture separates them); asserts `rear.attackerSlotOutcome == static_cast<int>(predictBreakOutcome(pre, …, true))` (the T2 field). Kills M6.
 4. `TEST_CASE("resolveAttack: a rear melee's defender morale check uses the cover rear state", "[stage16][extraction]")` — a dug-in defender whose post-fire `retreatCheck` margin is crossed only when Prepared cover is excluded. Separation proof (one method): on a copy of the pre-attack state, apply the forward shot by hand in `resolveAttack`'s order — `attackFirePowerTotal` with `StdRng(seed)` and the rear context, `attackSeverity`, `applyCasualtySeverity`, `applyTerrainStatDamage(kDefend)`, `applyHotLeadStatDamage`, `refreshUnitMorale` — then REQUIRE `retreatCheck(copy, def, att, …, true) == kRetreat` and `retreatCheck(copy, def, att, …, false) == kStandFast`. Then assert the real rear run's `defenderOutcomeKind == kRetreat`. Kills M8.
-5. `TEST_CASE("resolveAttack: a melee attacker takes the hot-lead pair from the return shot, twice with today's exchange-2 re-roll", "[stage16][extraction]")` — `ScriptedRng` with every stat-roll draw at 0 (each trial succeeds at any p > 0) after the two firepower draws; asserts the attacker's stat8 drop equals `2 × N_terrain_health(kind 4) + 2 × N_hotlead_health(return severity)` (today's two passes, `:1952-1955`, `:2011-2014`), with N computed from the fixture's TERRFX and `applyHotLeadStatDamage`'s formula (comment shows the arithmetic). Kills M9; T7 rewrites the factor to 1.
+5. `TEST_CASE("resolveAttack: a melee attacker takes the hot-lead pair from the return shot, twice with today's exchange-2 re-roll", "[stage16][extraction]")` — asserts the attacker's `src=hotlead` records in `result.decrementLog`: two pairs (the return shot's at `:1952-1955` and the exchange-2 re-roll at `:2011-2014`), each with `n` = round(3·pct) / round(1.5·pct) of the return severity and `after == max(1, before − statRollSuccesses(n, p))` (T2b's fixed roller; exact). Kills M9; T7 rewrites it to one pair.
 
 - [ ] Run each test green on the base; then apply M1, M3, M6, M8, M9 one at a time (full suite) and record that the new test kills each. Commit T3a (tests only):
 
@@ -723,10 +974,11 @@ inline bool scaleDownFlagFor(int overallAttackerRange, bool defenderShot, bool r
 | 11 | `combat_firepower_context_test.cpp:72` | `context.rearAttack = false;` | delete (default) |
 | 12–13 | `combat_firepower_context_test.cpp:130, :136` | `context.isReturnFire = true;` | `context.formula = FirePowerFormula::kHandToHand; context.scaleDownFlag = scaleDownFlagFor(<Range of the call's defenderIdx unit>, true, false);` |
 | — | `combat.cpp:1318, :1357, :1403`, `combat_ratio_test.cpp`, `indirect_fire_test.cpp` | set only `coverMode`/`coverRearState`/`indirectFireMultiplier` by name | unchanged (re-read each to confirm) |
+| — | any `difficulty` field T2c added to `FirePowerContext` | kept as is, listed after `coverRearState` | unchanged |
 
   For each `<…>` the implementer records the fixture's actual Range and the resulting literal in the evidence census table; where the result is a constant, the test may pass the literal with a one-line comment (`// scaleDownFlagFor(0, true, false)`). The tests' comments about "the gate" (`:187-196`, `:462`, `:528`) are reworded to say the caller computes the flag.
 - [ ] Add test 6 (same file): `TEST_CASE("scaleDownFlagFor reproduces the pre-Stage-16 gate's truth table", "[stage16][extraction]")` — all 8 combinations of (Range 0 / Range 2, defenderShot, rearForwardShot) plus Range 1: true exactly for Range 0 with either flag.
-- [ ] Build; full suite (T2a tip + 6); 21 grinds strict. Commit T3b:
+- [ ] Build; full suite (T2d tip + 6); 21 grinds strict. Commit T3b:
 
 ```sh
 git add engine/src/rules/combat.h engine/src/rules/combat.cpp engine/tests/combat_firepower_test.cpp \
@@ -838,7 +1090,7 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
 - [ ] Tests 7–8 (same file):
   7. `TEST_CASE("resolveDefenderSlotOutcome: slot 0 is a no-op, slot 2 collapses before the search, a trapped defender returns slot 5", "[stage16][extraction]")` — (a) slot 0: state unchanged, `slotOutcome == 0`, kind `kNone`; (b) slot 2 with a free retreat hex: formation 0, outcome code 2, unit moved, kind `kRout`; (c) slot 1 with every exit closed: unit evicted, `outcomeCode == kOutcomeRemoved`, `slotOutcome == 5`, kind `kSurrenderDestroy`.
   8. `TEST_CASE("relocateBrokenAttacker: the tail follows the slot outcome; any other value runs steps 1-3 without a tail; the attacker hex is the argument", "[stage16][extraction]")` — slot 1: kind `kRetreat`, supply 5 → 3; slot 2: kind `kRout`, facing history cleared, supply unchanged; slot 37 (a quirk value): kind `kNone`, supply and facing unchanged, `retreatHexId` = step 1's hex; and with the unit temporarily moved off its setup hex (to emulate a lift), `chooseAttackerRelocation` searches from the `attackerHex` argument, not the unit's live hex.
-- [ ] Build; full suite (T2a tip + 8); 21 grinds strict. Commit T3c:
+- [ ] Build; full suite (T2d tip + 8); 21 grinds strict. Commit T3c:
 
 ```sh
 git add engine/src/rules/retreat.h engine/src/rules/retreat.cpp engine/src/rules/combat.h engine/src/rules/combat.cpp \
@@ -872,15 +1124,18 @@ struct AttackStepInputs {
     const TransFxTable& transFx;
     const TileInfoTable& tileInfo;
     const ScenarioMap& map;
-    Rng& rng;
+    Rng& rng;                // firepower (00466490) and leader rolls only; stat decrements draw nothing (T2b)
     int difficulty = 0;      // AttackOptions::eligibility.difficulty (the decrement package's p)
     int timeOfDayBonus = 0;  // 00466610
+    DecrementLog* decrements = nullptr;           // &AttackResult::decrementLog (T2)
+    const AttackTestSeam* testSeam = nullptr;    // AttackOptions::testSeam (T2a), null outside tests
 };
 
 // One shot, in the original's order: firepower (004654d0 / 00465830, one draw), severity
 // (00462700, no draw), casualties with the leader roll (00462a60 -> 00462b80). `leaderArg` is
 // 00462a60's arrival/sentinel argument (0 or 99999 roll, anything else does not);
-// `leaderRearBonus` the +0.05 (rollLeaderCasualty). The men lost add to *casualtyAccumulator.
+// `leaderRearBonus` the +0.05 (rollLeaderCasualty). The men lost add to *casualtyAccumulator. The T2a
+// test seam's firepower override and leader stub are honoured here, the one consumption site.
 struct ShotResult {
     int firePower = 0;
     double severity = 0.0;
@@ -912,7 +1167,7 @@ void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defen
 }  // namespace cwg2
 ```
 
-  `attack_steps.cpp` defines them by moving today's code: `fireShot` from :1713-1725 / :1917-1929; `tallyLeaderCasualty` from :1727-1731 / :1930-1934; `applyRoleDecrement` from the lambda :1698-1702 (with the lambda's comment :1684-1697, minus its now-obsolete "NOT used for the attacker's hot-lead…" sentence, which moves to the melee return shot); `returnShotInReach` from :1869-1870 (with :1840-1849 and :1863-1868); `resolveDefenderMorale` from :1776-1802 (with :1749-1775's refresh comment staying at the call sites and the "Intentional deviation" paragraph :1760-1770 moving here).
+  `attack_steps.cpp` defines them by moving today's code (as it stands at the T2d tip — `applyRoleDecrement` takes no `Rng` and passes `in.decrements`; `fireShot` absorbs T2a's `firePowerFor` seam helper and the `noLeaderHit` skip): `fireShot` from :1713-1725 / :1917-1929; `tallyLeaderCasualty` from :1727-1731 / :1930-1934; `applyRoleDecrement` from the lambda :1698-1702 (with the lambda's comment :1684-1697, minus its now-obsolete "NOT used for the attacker's hot-lead…" sentence, which moves to the melee return shot); `returnShotInReach` from :1869-1870 (with :1840-1849 and :1863-1868); `resolveDefenderMorale` from :1776-1802 (with :1749-1775's refresh comment staying at the call sites and the "Intentional deviation" paragraph :1760-1770 moving here).
 - [ ] Create `engine/src/rules/melee_resolution.h`:
 
 ```cpp
@@ -1028,7 +1283,7 @@ void resolveMeleeAttack(MeleeContext& ctx) {
         returnSeverity = shot.severity;
         haveReturnSeverity = true;
         if (state.units[size_t(att)].men > 0)  // [moved: :1938-1951, melee half]
-            applyHotLeadStatDamage(state, att, shot.severity, in.difficulty, in.timeOfDayBonus, in.rng);
+            applyHotLeadStatDamage(state, att, shot.severity, in.difficulty, in.timeOfDayBonus, in.decrements);
         if (state.units[size_t(att)].men > 0)  // [moved: :1957-1970]
             refreshUnitMorale(state, att, in.unitTypes, in.weapons, in.terrFx, in.transFx, in.tileInfo, in.map);
         if (state.units[size_t(att)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
@@ -1056,7 +1311,8 @@ void resolveMeleeAttack(MeleeContext& ctx) {
 - [ ] `combat.cpp` `resolveAttack` after T3d (prologue unchanged through :1638, epilogue from :2049):
 
 ```cpp
-    AttackStepInputs in{state, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, difficulty, timeOfDayBonus};
+    AttackStepInputs in{state, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, difficulty, timeOfDayBonus,
+                        &result.decrementLog, opts.testSeam};
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // [moved: :1668-1673 comment]
     // [moved: :1704-1706 comment] 1.0 for every non-indirect attack.
     const double forwardIndirectMultiplier =
@@ -1083,7 +1339,7 @@ void resolveMeleeAttack(MeleeContext& ctx) {
 - [ ] Epilogue edits: CR 0x18 (:2163) becomes `if (result.dispatch == CombatDispatch::kMelee && result.attackerSlotOutcome == static_cast<int>(MoraleOutcome::kRout))` (its comment's last sentence: "reads the attacker slot outcome resolveMeleeAttack stored (`result.attackerSlotOutcome`)"; the rest stays for T7); the aggregate (:2200-2205) reads `const MoraleOutcome predicted = static_cast<MoraleOutcome>(result.attackerSlotOutcome);` inside `if (isMeleeDispatch(result.dispatch))`; the Charge-debit conditions (:1612-1613, :2121-2122) use `isMeleeDispatch`. The T2 lines that set `attackerSlotOutcome` and `exchanges` in `resolveAttack` are deleted (now in `resolveMeleeAttack`); `meleeReason`, `meleeReasonOriginal`, `defenderCount` and `attackerFinalHexId` stay in `resolveAttack`.
 - [ ] `engine/CMakeLists.txt:38`: add `src/rules/attack_steps.cpp` and `src/rules/melee_resolution.cpp` after `src/rules/combat_eligibility.cpp`.
 - [ ] Test 9 (same file): `TEST_CASE("meleeWrapperSpecFor maps kMelee to 0048aba0's spec and kRearAttack to 0048c510's", "[stage16][extraction]")` — field-literal checks of both constants and the mapping; `meleeWrapperSpecFor(kShortNoReturn)` is not called (document: melee dispatches only).
-- [ ] Build; full suite (T2a tip + 9); 21 grinds strict. Commit T3d:
+- [ ] Build; full suite (T2d tip + 9); 21 grinds strict. Commit T3d:
 
 ```sh
 git add engine/src/rules/attack_steps.h engine/src/rules/attack_steps.cpp engine/src/rules/melee_resolution.h \
@@ -1096,7 +1352,7 @@ git commit   # "Stage 16 T3d: resolveMeleeAttack in rules/melee_resolution, shar
 - [ ] Replace the transient `BattleState::removalsPendingThisAttack` (`battle_state.h:206`) with a per-attack value: `struct PendingRemovals { std::vector<int> units; };` declared in `retreat.h`. `resolveAttack` owns one (`AttackStepInputs` gains `PendingRemovals& removals`), passes it to `resolveDefenderSlotOutcome` (new last parameter `PendingRemovals* removals`, null for no wrapper tail) and, as `std::span<const int>`, through `applyCasualtySeverity` (new parameter after `rearAttack`) → `rollLeaderCasualty` → the chain → `orgHasUnit`/`removedFromRoster` (`leader_replacement.cpp:68-104`), which compare indices, not addresses. Delete the member, the `validateSaveState` guard (`save_file.cpp:327`) and its test (`save_file_test.cpp:589` "the transient removalsPendingThisAttack is never saved, and a state holding one is refused"; −1 test). `resolveAttack`'s `state.removalsPendingThisAttack.clear()` (:2262) goes (the list dies with the attack); its comment ("the wrapper tail's 0046c670 deletions") moves to the `PendingRemovals` declaration.
 - [ ] "Pass the wrapper inputs explicitly": `retreat.cpp`'s `WrapperPath*`-as-flag goes. Split `retreatOrDestroy` into `std::optional<int> retreatDestination(state, unitIdx, attackFromHex, t)` (nullopt = trapped: no hex, or the unit's own hex, 498c99..498cad) and `void removeTrappedUnit(state, unitIdx)` (498e1f, `losses.eliminated`, outcome 5, evict); `resolveRetreatOrDestroy` (the half-start stand-in) moves and clears facing or removes; `resolveDefenderSlotOutcome` runs `applyFoundBranch(state, unitIdx, t, weapons, rolls)` before the move, or removes and appends to `*removals`.
 - [ ] Sites to update (from `grep -rn "removalsPendingThisAttack\|applyCasualtySeverity(\|rollLeaderCasualty(" engine/src engine/tests`): `retreat_admission_test.cpp:224`, `retreat_search_test.cpp:507, :519`, `leader_replacement_test.cpp:699, :709, :760` (pending lists become `PendingRemovals` passed to the call), the eight `applyCasualtySeverity` and ten `rollLeaderCasualty` call sites (an empty span where no attack is in progress).
-- [ ] Build; full suite (**T2a tip + 8**); 21 grinds strict. Commit T3e:
+- [ ] Build; full suite (**T2d tip + 8**); 21 grinds strict. Commit T3e:
 
 ```sh
 git add engine/src/rules/battle_state.h engine/src/rules/retreat.h engine/src/rules/retreat.cpp engine/src/rules/attack_steps.h \
@@ -1107,7 +1363,7 @@ git add engine/src/rules/battle_state.h engine/src/rules/retreat.h engine/src/ru
 git commit   # "Stage 16 T3e: pending removals travel with the attack, wrapper inputs explicit (S15-D34, neutral)"
 ```
 
-  If the coordinator prefers to defer S15-D34 (DRAFTING DECISION 7), drop this step; the count is then T2a tip + 9.
+  If the coordinator prefers to defer S15-D34 (DRAFTING DECISION 7), drop this step; the count is then T2d tip + 9.
 
 ### Step 6: Mutations after the move (full suite each; every one must be killed)
 
@@ -1131,7 +1387,7 @@ git commit   # "Stage 16 T3e: pending removals travel with the attack, wrapper i
 
 ### Step 7: Sizes, commits, evidence
 
-Budget (record actuals): `combat.cpp` ≤ 2080 **and** at least 200 lines below the T2a tip; `combat.h` ≤ 1310; `retreat.h` ≤ 175; `retreat.cpp` ≤ 410; `attack_steps.h` ≤ 90, `attack_steps.cpp` ≤ 230; `melee_resolution.h` ≤ 90, `melee_resolution.cpp` ≤ 200; `melee_extraction_test.cpp` ≤ 600. Five commits T3a–T3e, all neutral, each green on its own with 21 strict-identical grinds (record per commit).
+Budget (record actuals): `combat.cpp` ≤ 2080 **and** at least 200 lines below the T2d tip; `combat.h` ≤ 1310; `retreat.h` ≤ 175; `retreat.cpp` ≤ 410; `attack_steps.h` ≤ 90, `attack_steps.cpp` ≤ 230; `melee_resolution.h` ≤ 90, `melee_resolution.cpp` ≤ 200; `melee_extraction_test.cpp` ≤ 600. Five commits T3a–T3e, all neutral, each green on its own with 21 strict-identical grinds (record per commit).
 
 ### Ledger rows paid
 
@@ -1158,9 +1414,9 @@ S15-B7 (`rules/retreat.h`), S15-D34 (T3e), the S11-4 re-measure entry (combat.cp
 ## Task 4: The `00463840` surprise case and the notices 20/21/48 (ranged orders included, owner ruling 5)
 
 **Dispatch gate:** T3 merged into `stage16`. Branch `stage16-t4`.
-**Files:** modify `engine/src/rules/combat.h` (`checkRearAttack` :280-290 → `classifyMeleeDispatch`), `engine/src/rules/combat.cpp` (`checkRearAttack` :224-249; `resolveAttack` dispatch :1589-1605 and T2's `reasonOriginal` block), `engine/src/rules/retreat.h`/`retreat.cpp` (`retreatFacingDirection` :59-75 → public `hexFacingDirection`), `engine/src/rules/combat_eligibility.h`/`.cpp` (`LadderKind`, `LadderNotice`, `orderLadderNotice`), `engine/src/rules/attack_plan.h`/`.cpp` (`AttackPlan::ladderNotice`, `planAttack`'s two returns, `equivalentAttackPlan`), `engine/src/rules/presentation.h`/`.cpp` (notice texts; the `kRearAttack` comments :28-34, :65), `engine/src/shell/screens/battle_screen_input.h`, `battle_screen_attack.cpp` (`proceedWithPlan` :328-337, `finishIndirect` :260-281, new `resolvePendingOrderNotice`), `engine/src/shell/screens/battle_screen.h`/`.cpp` (`ModalQueuePurpose` :910, `onTurnModalDismissed` :1227 and its caller :1809, `dispatchAttackOutcome` :1462-1475, `presentAttackResult` only under the P2 fallback), `engine/src/shell/screens/battle_screen_test_api.h` (`orderNoticeOpen`, `orderNoticeText`), `engine/tests/combat_test_util.h` (`standInLine`), the existing tests in Step 6, `engine/CMakeLists.txt` (:104); create `engine/tests/melee_dispatch_test.cpp`, `engine/tests/order_notice_screen_test.cpp`.
+**Files:** modify `engine/src/rules/combat.h` (`checkRearAttack` :280-290 → `classifyMeleeDispatch`), `engine/src/rules/combat.cpp` (`checkRearAttack` :224-249; `resolveAttack` dispatch :1589-1605 and T2's `reasonOriginal` block), `engine/src/rules/retreat.h`/`retreat.cpp` (`retreatFacingDirection` :59-75 → public `hexFacingDirection`), `engine/src/rules/combat_eligibility.h`/`.cpp` (`LadderKind`, `LadderNotice`, `orderLadderNotice`), `engine/src/rules/attack_plan.h`/`.cpp` (`AttackPlan::ladderNotice`, `planAttack`'s two returns, `equivalentAttackPlan`), `engine/src/rules/presentation.h`/`.cpp` (notice texts; the `kRearAttack` comments :28-34, :65), `engine/src/shell/screens/battle_screen_input.h`, `battle_screen_attack.cpp` (`proceedWithPlan` :328-337, `finishIndirect` :260-281, new `resolvePendingOrderNotice`), `engine/src/shell/screens/battle_screen.h`/`.cpp` (`ModalQueuePurpose` :910, `onTurnModalDismissed` :1227 and its caller :1809, `dispatchAttackOutcome` :1462-1475, `presentAttackResult` only under the P2 fallback), `engine/src/shell/screens/battle_screen_test_api.h` (`orderNoticeOpen`, `orderNoticeText`, `orderNoticeTitle`), `engine/src/shell/notice.h`/`notice.cpp` (`NoticeBox::setTitle`, coordinator ruling on decision 13), `engine/tests/notice_test.cpp`, `engine/tests/combat_test_util.h` (`standInLine`), the existing tests in Step 6, `engine/CMakeLists.txt` (:104); create `engine/tests/melee_dispatch_test.cpp`, `engine/tests/order_notice_screen_test.cpp`.
 **Ledger:** S10-5 (render test for the notice modal, which reuses `ModalKind::kTurn`'s `NoticeBox`), S11-4 (record `battle_screen*.cpp` growth). Wrong-comment row owned by T4: `presentation.cpp:65` and `presentation.h:28-34` (`0048c510` is also the surprise attack, Q2).
-**Contract:** behaviour change; commits split rules-dispatch / notice-rules / notice-shell. Test count **T3 tip + 19** (18 if T-pin P6 shows the indirect branch never reaches `490817`; record which).
+**Contract:** behaviour change; commits split rules-dispatch / notice-rules / notice-shell. Test count **T3 tip + 20** (19 if T-pin P6 shows the indirect branch never reaches `490817`; record which).
 
 ### T4 determination: does the wrapper switch for reason 2 belong here or in T5?
 
@@ -1254,7 +1510,8 @@ MeleeDispatchReason classifyMeleeDispatch(BattleState& state, int attackerIdx, i
 ```cpp
 // The order ladders' success-path notices (combat.md Stage 16 T1 Q2; orders.md "Success-path
 // notices"): 00483e50(0x66, 3, 0, title, body) at 490817 (00490430) and 4915be (00491260).
-// Titles are pinned but not rendered (NoticeBox has no title field; the kFlankWarningText precedent).
+// Both title and body are shown: the title through NoticeBox::setTitle (coordinator ruling on
+// drafting decision 13: the player must see "SURPRISE ATTACK !!!" as the original shows it).
 inline constexpr int kNoticeTitleId = 382;          // string_24.txt
 inline constexpr int kSurpriseAttackTitleId = 385;  // string_25.txt
 inline constexpr const char* kNoticeTitleText = "NOTICE";
@@ -1321,17 +1578,29 @@ git commit   # "Stage 16 T4a: 00463840 surprise case routes to 0048c510; order-l
 
 Fixtures: the `Harness` + `buildFixtureModel` pattern of `melee_ladder_screen_test.cpp` (Confederate infantry at 505 selecting, Union target at 506), the target in formation 0 for a surprise, `standInLine` for an ordinary control; hoist `drainAllModals` from `battle_screen_test.cpp` (:1740-1760 area) into `battle_screen_test_util.h` and use it from both files.
 
-12. `TEST_CASE("A human melee order on a surprise target shows SURPRISE ATTACK body 21 before resolving; OK resolves it", "[stage16][notice-screen]")` — after `devIssueAttack`: `BattleScreenTestApi::orderNoticeOpen(s)`, `orderNoticeText(s) == kCaughtBritchesDownText`, state and `rngState` unchanged, attacker not fired; Enter → the attack resolves (`units[0].fired`), the result modal sequence opens (`turnModalOpen()`, last entry the result table).
+12. `TEST_CASE("A human melee order on a surprise target shows SURPRISE ATTACK body 21 before resolving; OK resolves it", "[stage16][notice-screen]")` — after `devIssueAttack`: `BattleScreenTestApi::orderNoticeOpen(s)`, `orderNoticeTitle(s) == kSurpriseAttackTitleText`, `orderNoticeText(s) == kCaughtBritchesDownText`, state and `rngState` unchanged, attacker not fired; Enter → the attack resolves (`units[0].fired`), the result modal sequence opens (`turnModalOpen()`, last entry the result table).
 13. `TEST_CASE("No notice on an ordinary target, after a flank WARNING Yes, or on a refused order", "[stage16][notice-screen]")` — ordinary (standInLine) target: the result modal directly; the flank fixture with a surprise target: WARNING, Yes → resolves with no order notice; a refused order (no supply): the refusal modal only.
 14. `TEST_CASE("The notice follows the Charge confirm and the Specialist picker", "[stage16][notice-screen]")` — an armed paid Charge on a surprise target: the Charge confirm first; Yes → the order notice; OK → resolution; a Specialist attacker on a two-unit surprise hex: the `0x68` picker first, then the notice.
 15. `TEST_CASE("An AI attack on a surprise target shows no order notice (00483e50 audience 3 under autoplay)", "[stage16][notice-screen]")` — AI-controlled current side, `devIssueAttack`: no order notice, the attack resolved, `result.meleeReason == kSurprise`. **Under the P2 fallback** this test instead asserts the notice text is the first entry of the result modal queue and the attack resolved before it (Step 5b).
-16. `TEST_CASE("render() draws the open order notice (S10-5 rule)", "[stage16][notice-screen]")` — `installMenuFont`; before: `countIndex(before, 63) == 0`; with the notice open: `countIndex(open, 63) > 100` (the wood frame); after Enter and draining the result modals: `== 0`.
+16. `TEST_CASE("render() draws the open order notice with its title (S10-5 rule)", "[stage16][notice-screen]")` — `installMenuFont`; before: `countIndex(before, 63) == 0`; with the notice open: `countIndex(open, 63) > 100` (the wood frame) and body-ink pixels present in the title band above the body (the band `NoticeBox` reports for its title, below); after Enter and draining the result modals: `== 0`.
+20. `TEST_CASE("NoticeBox draws an optional title above the body and keeps its untitled layout unchanged", "[stage16][notice-screen]")` (in `notice_test.cpp`) — an untitled box renders byte-identically to today (framebuffer hash before/after the change, captured first); a titled box's panel is taller by one line height, the title is centred and drawn in the body ink, the OK button and dismiss keys behave as before; `title()` returns the literal.
 17. `TEST_CASE("A ranged order on a hostile hex whose first occupant was attacked from behind shows NOTICE body 20 before resolving", "[stage16][notice-screen]")` — a Range 5 attacker; the target's opposite byte set for the direction from the attacker (P7); notice `kAttackFromBehindText`; OK resolves.
 18. `TEST_CASE("An indirect order shows the notice for its final hex", "[stage16][notice-screen]")` — only if P6 shows `490817` is reached for indirect orders: a forced hit (`FixedRng` as `indirect_fire_screen_test.cpp` does) on a surprise-qualifying hostile hex → `{385, 21}` before resolution; a scatter onto a friendly hex → no notice. Otherwise omitted (count + 18) and the omission recorded with P6's evidence.
 19. `TEST_CASE("A real map left-click on a surprise target opens the order notice; OK resolves the attack", "[stage16][notice-screen]")` — the click path (`BattleScreen::handleEvent` → `BattleScreenInput::handleMapLeftClick` → `dispatchAttackOutcome`, `battle_screen.cpp:2043-2053`), using `cwg2::test::leftClickHex` from `battle_screen_test_util.h`: the notice opens, nothing resolved; Enter → resolved and the result modals follow.
 
 ### Step 5 (shell): implementation
 
+- [ ] `notice.h`/`notice.cpp` — the optional title (one field, one draw call, reusable by any titled notice):
+
+```cpp
+    // An optional title line drawn centred above the body (the original's 00483e50 title
+    // argument, e.g. 382 "NOTICE", 385 "SURPRISE ATTACK !!!"). Empty = today's untitled layout,
+    // byte-identical. Set before the first render.
+    void setTitle(std::string title) { title_ = std::move(title); }
+    const std::string& title() const { return title_; }
+```
+
+  `layout` adds one line height above the body when `title_` is non-empty; `render` draws it with one `drawText` call in the body ink, centred in the panel. No other widget changes. **The WARNING title (383, `kFlankWarningText`)** is shown by `ConfirmModal`, not `NoticeBox`, so it cannot use this field; the same one-field change on `ConfirmModal` would serve it, the Charge confirm's 387 and the indirect question's empty title. Out of T4's scope: recorded as a WATCH row for T9 (DRAFTING DECISION 13). The result-queue NOTICE boxes (strings 28, 29, 31/33: title 382 in the original) could also use `setTitle`; also listed for T9, not changed here (it would alter every attack-result screen and its render tests).
 - [ ] `battle_screen_input.h`: beside `PendingFlankConfirm`:
 
 ```cpp
@@ -1403,8 +1672,9 @@ void BattleScreen::openOrderNotice() {
     modalQueue_.clear();
     pendingAttackTable_.reset();
     modalQueuePurpose_ = ModalQueuePurpose::kOrderNotice;
-    modalQueue_.push_back(ladderNoticeBody(pending->notice.bodyId));  // title pinned, not rendered
-    openNextModal();
+    auto box = std::make_unique<NoticeBox>(ladderNoticeBody(pending->notice.bodyId));
+    box->setTitle(ladderNoticeTitle(pending->notice.titleId));  // 382 "NOTICE" / 385 "SURPRISE ATTACK !!!"
+    openTurnModal(std::move(box));  // the same wood-styled kTurn modal; the queue stays empty
 }
 ```
 
@@ -1420,7 +1690,7 @@ void BattleScreen::openOrderNotice() {
     openNextModal();
 ```
 
-  and its caller (:1809) passes `ctx`. `battle_screen_test_api.h`: `orderNoticeOpen(s)` (= a kTurn modal open with purpose kOrderNotice) and `orderNoticeText(s)`.
+  and its caller (:1809) passes `ctx`. `battle_screen_test_api.h`: `orderNoticeOpen(s)` (= a kTurn modal open with purpose kOrderNotice), `orderNoticeText(s)` and `orderNoticeTitle(s)`.
 - [ ] **Step 5b (only under the P2 fallback):** the AI branch does not pend; `executeAttackPlan`'s result for an AI side carries the notice (`AttackResult::orderNotice`, `std::optional<LadderNotice>`, set by `proceedWithPlan` after the call; resolveAttack never sets it) and `presentAttackResult` pushes `ladderNoticeBody(...)` as the first queue entry, before the retreat notices; the AI driver therefore never sees a pending placeholder. Record the ordering difference (notice after the clips) as a port bound.
 - [ ] Build; tests 12–18 green.
 
@@ -1457,7 +1727,7 @@ The emulation keyed rows 1–3 of the determination table on the dispatch, as T4
 
 ### Step 7: Green, mutations, grinds
 
-- [ ] Full suite serial and parallel: **T3 tip + 19** (or 18), 0 skipped.
+- [ ] Full suite serial and parallel: **T3 tip + 20** (or 19), 0 skipped.
 - [ ] Mutations (full suite each):
 
 | Mutant | Expected killer |
@@ -1475,10 +1745,12 @@ The emulation keyed rows 1–3 of the determination table on the dispatch, as T4
 | `planAttack` sets the notice on a flank-WARNING plan | T4 test 10, test 13 |
 | `proceedWithPlan` shows the notice for the AI | T4 test 15 |
 | `onTurnModalDismissed` resolves the pending notice before the queue drains | T4 test 12 |
+| `openOrderNotice` omits `setTitle` | T4 tests 12, 16 |
+| `NoticeBox::layout` reserves the title line even when the title is empty | T4 test 20 (untitled hash) |
 
 - [ ] **Written prediction (before running the grinds), in `t4/INDEX.md`:**
   - Byte-identical (strict): BULL1 grind, 3VICKS2-ai1, BULL1-ai0, MALVER2-ai1-end1, WASH2-ai1-end1 (no melee); HARDEE1 grind and its Charge run, ANTI5 and its Charge run, 2FRED1, 3VICKS3H, 2VICKS5, HARDEE2, VICKS1, MCDL1, GETTY1 (every melee line has reasonOriginal 0, so the dispatch, the RNG stream and every value stay; the notice predicate draws nothing). AI runs: the screenshots stay identical if P2 holds (no modal for the AI); under the P2 fallback a run whose last attack was a surprise ends with a modal open — none of the strict runs has one.
-  - Changed: KENNES1 2012, KENNES1 2013, 2VICKS1 (seeded), 2VICKS2-ai0-end1 and SHILOH1-ai0-end1 (AI). On each line whose `reasonOriginal` is 2: `ATK|…|kind=melee` → `kind=rearAttack`; `MELEE|…|reason=0` → `reason=2`; forward firepower gets the scale-down (attackers class 1 or 2: ×1/3 before rounding; record each attacker's class), so defender casualties drop to roughly a third (severity is close to linear below the 0.5 cap); the defender leader roll gets +0.05 (DRAFTING DECISION 3); `coverRearState` = 1 on the predictor and the morale check (record `ao` and the outcome), no CR 0x18 (only matters when `ao` = 2). Every later line of the same run can shift through the RNG stream (fewer casualties → smaller hot-lead N → fewer stat draws) and, in the AI runs, through changed AI decisions; attribute each by the first earlier line whose draw count changed. The seeded grinds may run more attacks before the defender retreats (smaller casualties).
+  - Changed: KENNES1 2012, KENNES1 2013, 2VICKS1 (seeded), 2VICKS2-ai0-end1 and SHILOH1-ai0-end1 (AI). On each line whose `reasonOriginal` is 2: `ATK|…|kind=melee` → `kind=rearAttack`; `MELEE|…|reason=0` → `reason=2`; forward firepower gets the scale-down (attackers class 1 or 2: ×1/3 before rounding; record each attacker's class), so defender casualties drop to roughly a third (severity is close to linear below the 0.5 cap); the defender leader roll gets +0.05 (DRAFTING DECISION 3); `coverRearState` = 1 on the predictor and the morale check (record `ao` and the outcome), no CR 0x18 (only matters when `ao` = 2). Stat decrements draw nothing after T2b, so their changes are exact from the `DEC|` n values (smaller severities → smaller hot-lead N → f(N, p)); later lines shift through the RNG stream only where a leader-roll outcome changes the draw count (a hit draws damage and replacement draws) and, in the AI runs, through changed AI decisions; attribute each by the first earlier line whose draw count changed. With T2d in, a surprise switch also changes nothing about `defensesThisTurn` (the increment does not depend on the wrapper unless P-b of T2d says so — check). The seeded grinds may run more attacks before the defender retreats (smaller casualties).
 - [ ] Run the 21 commands; compare against T3's `grinds/<tip>/`; attribute every difference per the procedure (probe: print `reason`, the forward `scaleDownFlag`, `fp` and the leader-roll threshold for the first differing attack at base and head).
 
 ### Step 8: Size check and commits
@@ -1491,7 +1763,8 @@ Commits (rules first; the shell commit builds on it):
 # T4a -- see Step 3 (rules dispatch + predicate + census)
 git add engine/src/shell/screens/battle_screen_input.h engine/src/shell/screens/battle_screen_attack.cpp \
   engine/src/shell/screens/battle_screen.h engine/src/shell/screens/battle_screen.cpp \
-  engine/src/shell/screens/battle_screen_test_api.h engine/tests/order_notice_screen_test.cpp \
+  engine/src/shell/screens/battle_screen_test_api.h engine/src/shell/notice.h engine/src/shell/notice.cpp \
+  engine/tests/notice_test.cpp engine/tests/order_notice_screen_test.cpp \
   engine/tests/battle_screen_test_util.h engine/tests/battle_screen_test.cpp engine/CMakeLists.txt
 git commit   # "Stage 16 T4b: the order notice (20/21/48) before resolution, melee and ranged ladders"
 ```
@@ -1513,29 +1786,63 @@ If the coordinator wants the dispatch and the notices reviewed apart, T4a may it
 4. **The wrapper switch stays in T4** (determination above). Alternative: T4 lands only the predicate, the log field, the marking and the notices, and T5 switches the dispatch — rejected because no effect of the switch is rewritten by T5.
 5. **`meleeReasonOriginal` kept after T4** as a diagnostic equal to `meleeReason`, so the log's field order never changes mid-stage; T9 decides whether to drop it. Alternative: delete it in T4 and print `reasonOriginal=` from `meleeReason`.
 6. **`GrindRequest` fold.** T2 folds `runAttackGrind`'s four trailing run parameters plus the new `charge` into `GrindRequest` (the S14-2 posture applied to a fifth parameter). Alternative: a fifth trailing `bool charge` parameter.
-7. **S15-D34 in T3 (commit T3e).** The ledger trigger fires on T3's split of `resolveMoraleOutcome`, so T3 pays it, touching `applyCasualtySeverity`'s and `rollLeaderCasualty`'s signatures (18 call sites) and deleting one save test. It is neutral and separately committed; the coordinator may defer it to a later touch (the count is then T2a tip + 9).
+7. **S15-D34 in T3 (commit T3e).** The ledger trigger fires on T3's split of `resolveMoraleOutcome`, so T3 pays it, touching `applyCasualtySeverity`'s and `rollLeaderCasualty`'s signatures (18 call sites) and deleting one save test. It is neutral and separately committed; the coordinator may defer it to a later touch (the count is then T2d tip + 9).
 8. **`attack_steps.{h,cpp}`** is a new translation unit holding the per-shot primitives both bodies share, so T3 does not leave the forward loop and the return shot written twice. Alternative: keep the ranged body untouched in `combat.cpp` and copy the shared parts into `melee_resolution.cpp` (shorter T3, duplicated code until T5).
 9. **The CR 0x18 site stays in the epilogue in T3**, reading `result.attackerSlotOutcome`, because it must follow the Charge's `units[0].historyStat` credit to stay byte-identical when the attacker is `units[0]`; T7 deletes it, T8 re-adds it inside exchange 2.
 10. **`orderLadderNotice`, not `meleeLadderNotice`.** The spec names the predicate `meleeLadderNotice`; owner ruling 5 extends it to the ranged ladder, so the plan names it `orderLadderNotice` with a `LadderKind` parameter. Alternative: keep the spec's name.
 11. **The notice is computed by `planAttack`** (`AttackPlan::ladderNotice`), at plan time, so it is evaluated in the pre-move state exactly where the original's ladder runs, for human and AI alike, and the flank-WARNING exclusion falls out of the plan. Alternative: compute it in the shell's `proceedWithPlan`.
 12. **The notice is shown before resolution for a human** (spec B1 "immediately before `finalizeAttack`", engineering decision 16 "shown before resolution; no new modal kind"): a pending state like the flank confirm, displayed through the existing `ModalKind::kTurn` `NoticeBox` with a new `ModalQueuePurpose::kOrderNotice`, and the attack executes on OK. This reuses the modal kind (no S10-5 fold entry) but still gets a render test. Alternative: queue the notice as the first entry of the attack-result modals (after the clips) — simpler, but shows it after the combat instead of before.
-13. **Titles are pinned but not rendered** (382 "NOTICE", 385 "SURPRISE ATTACK !!!"), following the established precedent (`kFlankWarningText`'s title 383, the trapped-unit notice): `NoticeBox` has no title field. Body 21 does not say "surprise", so the player loses that word. Alternative: render the title as the first body line of these two notices only (or add a title field to `NoticeBox` for every modal — a wider change).
+13. **(Overruled by the coordinator; now:) titles are rendered.** `NoticeBox` gains one optional title field (`setTitle`), drawn centred above the body; the order notice uses it for 382/385, pinned by literal and render tests. `kFlankWarningText`'s WARNING (383) is a `ConfirmModal`, which this field does not reach; adding the same field to `ConfirmModal` (WARNING 383, Charge 387) and using `setTitle` on the result-queue NOTICE boxes (28, 29, 31/33) is listed as a T9 WATCH row, not done in T4.
 14. **The ranged notice vs the `0x69` picker order** (T-pin P6): if the original shows the notice before the picker, the port keeps its order (picker first, then the notice) and records a port bound rather than restructuring `resolveOrDeferStackChoice`.
 15. **T4's census migrates fixtures with `standInLine` (formation 1)** rather than changing expected values, with a stop-and-report threshold of 5 changed expected values (21 tests measured — 19 from the rules switch, 2 more from the pending notice — all fixture-only by inspection of their subjects, plus T2's own test 4(a), rewritten deliberately).
-16. **T2a's replay test is hidden (`[.]`)** until T5–T7 enable it, so it neither counts nor fails the suite before the faithful sequence exists; it reuses `rules_test::ScriptedRng`.
+16. **T2a's replay tests are hidden (`[.]`)** and staged: one visible f(N) check at T2a; three hidden tests enabled by T5 (exchange-1 decrement calls), T6 (a5's resolution) and T7 (everything). The injection is a null-default `AttackTestSeam` in `AttackOptions` (firepower per shot, a no-leader-hit stub), consumed in one place (`resolveAttack` until T3, then `fireShot`), not a scripted `Rng`.
+17. **The decrement record's plumbing** is a defaulted trailing `DecrementLog* log = nullptr` on the three decrement helpers, `RetreatRollInputs` and `prepareAttackFormation`/`applyFormationChange`, so T2 leaves the 33 `attrition_test.cpp` call sites alone (T2b rewrites them anyway); T3 carries it in `AttackStepInputs`. Alternative: a required parameter in T2 (more churn twice).
+18. **T2d also clears `attackedFromDir` at the turn start** (errata 2), as its own commit with a test, because `004c0970` zeroes `+0xcc` and `+0xa4..+0xa9` at the same site and a stale byte changes T4's dispatch on later turns. Alternative: leave it for a later stage with a ledger row.
+19. **T2b moves `statDamageSuccessProbability` and `StatDamageMode` into `stat_roller.h`** with the roller, so the decrement's p and its count live in one header. Alternative: keep p in `combat.cpp`.
+20. **T2b's `kOracleF65` is the one f table in the tests**, introduced by T2a's fixture (T2a must check observed deltas before the roller exists) and reused by T2b's roller test; no second hand-written table.
+21. **T2c's difficulty ≠ 0 arm**: if pinned, `fireEstimateBaseTerm` takes the difficulty and every caller threads it from one entry point per path; if not pinned, the signature stays and difficulty 1/2 keep stat8 (port bound 8). The stat9-refresh discrepancy (coordinator T-pin) is fixed in its own commit before the term1 commit, or T2c stops.
+22. **T2d's `+0xcc` increment lives in `resolveAttack`'s shared epilogue** (all four dispatches, per `00461fd0`'s pinned test), so T3's extraction does not move it and part B's melee sequence need not repeat it.
 
 ## Contradictions found in the spec or notes
 
-- **C1 — the surprise lines in the standard runs.** The spec's task table (T4 row) says the lines that switch are "the KENNES1 and 2VICKS1 grinds; 2FRED1 does not switch". Measured at `88c4b9d`, the two new AI runs **2VICKS2-ai0-end1** (both melee lines, hex 4315: a battery in formation 0 listed first; one line is a Charge) and **SHILOH1-ai0-end1** (its single, Charged melee line, a class-1 defender in formation 0) also have `reasonOriginal` 2 and will switch. T4's prediction includes them.
+- **C1** — moved to "Spec errata found while planning" (coordinator ruling).
 - **C2 — "every existing line byte-identical" (spec (a)).** True for the lines themselves, but the HARDEE1 grind stdout and the 2VICKS5 log are not byte-identical files after T2 (they gain the new lines); the plan defines the "new-lines-only" comparison level for exactly those two artifacts.
 - **C3 — unpinned melee behaviours.** At `88c4b9d` no test kills four mutants of today's melee path (rear forward scale-down, leader-roll rear bonus, predictor and morale `coverRearState`) nor the melee attacker's hot-lead from the return shot (survivors table in T3). The spec's T3 says "all 1474 tests" prove neutrality; they do not cover these, so T3 adds characterization tests first.
 - **C4 — engineering decision 16 vs "shown before resolution".** "No new modal kind" and "shown before resolution" are both satisfiable only by deferring the attack behind the existing `NoticeBox` (DRAFTING DECISION 12); the spec's "queues it with the existing NoticeBox immediately before `finalizeAttack`" reads as that.
 - **C5 — fixture blast radius of the surprise case.** The spec does not mention that `BattleUnit::formation` defaults to 0, which makes most synthetic melee defenders surprise targets after T4; 19 existing tests fail (Step 6).
 - **C6 — the ranged notice's target hex.** The spec (B1) speaks of the ranged path's attack-from hex as the open question; the decomp also shows the ranged call takes the post-scatter `*param_2` as its target, so an indirect order's notice follows its final hex (T-pin P3/P6, test 18).
 
-- **C7 — the oracle fit vs the replay design (T2a).** `oracle-fit/INDEX.md` (appeared as this plan was committed) reports that one faithful `0048aba0` exchange reproduces every a2–a5 delta exactly, at Beginner (p = 65) and day phase (boost 0), "with the stat roller's per-call `srand(0)`". If the stat roller reseeds per call, its draws are not free variables to be "solved" (spec T2a item 4 and Step 4 above) — they are fixed by the reseed, and the port's `rollStatDamage` would need the same reseed for the replay to be exact (a fidelity question in its own right, outside part A). It also reports that a3 is exact only from an inferred start state (+5 stat7 / +5 stat8 for 2021 across the turn boundary between the a2 and a3 dumps, mechanism not established), so "build the state from the previous dump" fails for a3 as written. The coordinator's amendment of T2a must settle both before dispatch.
+- **C7 — resolved by amendment 2.** The oracle fit's two findings (the reseeding roller; a3's inferred start) are built into the amended T2a (real roller, injected DF/AF/leader, a3 from 72/60/896 marked NOT ESTABLISHED) and T2b.
+
+## Spec errata found while planning
+
+Recorded for the coordinator; the spec is not reopened for them.
+
+1. **T4's expected surprise lines are incomplete.** The spec's task table (T4 row) names the KENNES1 and 2VICKS1 grinds and says 2FRED1 does not switch. Measured at `88c4b9d`, the AI runs **2VICKS2-ai0-end1** (both melee lines, hex 4315: a battery in formation 0 listed first; one line a Charge) and **SHILOH1-ai0-end1** (its single Charged melee line, a class-1 defender in formation 0) also have `reasonOriginal` 2 and switch at T4. T4's prediction lists all five runs.
+2. **The port never clears the attacked-from bytes at the turn start.** `004c0970` zeroes `+0xa4..+0xa9` (orders.md §5b; oracle F1: 2021's byte 3 cleared across the a2/a3 boundary), but `resetUnitsForNewTurn` (`turn.cpp:46-49`) still says "no BattleUnit mirror exists" although `attackedFromDir` has mirrored them since Stage 7. Not in the spec's scope list; it changes `00463840`'s rear result on later turns. Proposed fix inside T2d's reset commit (DRAFTING DECISION 18).
+3. **`applyFormationChange` uses its `Rng*` as the "apply formation fatigue" flag** (`orders.cpp:466`); the spec's T2b list says "the formation fatigue (`kFormFatigue`)" without noting that removing the `Rng` removes the flag. T2b replaces it with an explicit input.
+4. **The decrement record's N = 0 calls.** The spec says the callers call `00466b80` even with N = 0; the port's helpers skip such calls before reaching the roller. T2 records them with `n=0` so the `DEC|` call list matches the original's call list; no value is affected.
+
+## Test-count chain (previous tip + N is binding)
+
+| Task | + | Total if every earlier task lands as planned |
+|---|---|---|
+| base `e630606` | — | 1474 |
+| T2 | +12 | 1486 |
+| T2a | +1 (3 hidden) | 1487 |
+| T2b | +3 | 1490 |
+| T2c | +2 (+1 if the stat9 refresh fix lands) | 1492 (1493) |
+| T2d | +4 (+1 for DRAFTING DECISION 18) | 1496 (1498) |
+| T3 | +8 (T3e deletes one save test; +9 if S15-D34 is deferred) | 1504 (1506) |
+| T4 | +20 (19 if the indirect notice test is omitted per P6) | 1524 (1526) |
+
+Part B adds +1 each when T5, T6 and T7 enable the staged replay tests.
+
+## Coordinator rulings on part A (2026-11-20, binding)
+
+Accepted as drafted: decisions 1–12 and 14–16 (decision 4: the wrapper switch stays in T4; decision 7: S15-D34 in T3e; decision 12: the notice before resolution through a pending state, `kOrderNotice`, render test). The T3a characterization tests stay. **Decision 13 overruled:** the titles are rendered (now decision 13 as written). C1 moved to the errata; C2's "new-lines-only" level accepted and defined in COMMON. T2 gains the `DEC|` record; T2a is planned per amendment 2 with staged greens; T2b, T2c, T2d added; T2c carries the stat9-refresh T-pin and T2d the `00461fd0`/reset T-pins. Decisions 17–22 are new in this revision and await the coordinator.
 
 ## Questions for the owner
 
-None. (DRAFTING DECISION 13 — whether to render the "SURPRISE ATTACK !!!" title — is the closest to a fidelity choice; the plan follows the existing no-title precedent and leaves it to the coordinator.)
+None.
 
