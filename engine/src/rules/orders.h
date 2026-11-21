@@ -74,7 +74,8 @@ namespace cwg2 {
 // Every successful change pays it: 0045dc00 runs the kind-2 pair unconditionally
 // after the MP debit (45de0a/45de15) and is the one writer for
 // the human toggle and the attack-time reform alike (44cf29, the 'F' handler).
-// Not ported: its 00467860 stat9 refresh after the pair (45de1e..45de2c).
+// After the pair, still before the flip, it refreshes stat9 (00467860 at 45de1e, stored
+// at 45de26..45de2c; refreshUnitMorale), which an undo restores too (Stage 16 T2c).
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
                                  const StatRollInputs& fatigue);
 

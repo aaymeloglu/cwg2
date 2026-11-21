@@ -424,7 +424,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTabl
 
     UndoEntry entry;
     entry.unitIdx = unitIdx;
-    entry.before = unit;  // snapshot BEFORE any mutation -- restores formation, mp, dugIn AND stat7/8 on undo
+    entry.before = unit;  // snapshot BEFORE any mutation -- restores formation, mp, dugIn AND stat7/8/9 on undo
 
     // state_ApplyFormationChange's own severityClass-2 stat fatigue (combat.h's own
     // TerrainDamageClass::kFormFatigue citation), on every successful change (orders.h), read
@@ -433,6 +433,11 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTabl
     // (45de30..45de4f). The MP debit before it (45dde9..45de01) does not affect the roll.
     applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, tables.unitTypes, tables.map,
                            tables.tileInfo, tables.terrFx, tables.transFx, fatigue);
+    // Then the stat9 refresh: 45de1e `call 00467860` and the store at 45de26..45de2c, still
+    // before the flip, so its terrain term reads the pre-change formation's Morale row too.
+    // Captured in `entry.before`, so an undo restores stat9 with stat7/8 (Stage 16 T2c).
+    refreshUnitMorale(state, unitIdx, tables.unitTypes, tables.weapons, tables.terrFx, tables.transFx,
+                      tables.tileInfo, tables.map);
 
     unit.formation = unit.formation == 0 ? 1 : 0;
     unit.mp = mpAfterDebit(unit.mp, cost.total); // 0045dc00 also collapses remainder 1 to 0
