@@ -204,4 +204,21 @@ std::optional<std::string> attackRefusalModalText(AttackRefusal code, const std:
     return std::nullopt;
 }
 
+const char* ladderNoticeTitle(int stringId) {
+    switch (stringId) {
+        case kNoticeTitleId: return kNoticeTitleText;
+        case kSurpriseAttackTitleId: return kSurpriseAttackTitleText;
+        default: return nullptr;
+    }
+}
+
+const char* ladderNoticeBody(int stringId) {
+    switch (stringId) {
+        case kAttackFromBehindId: return kAttackFromBehindText;
+        case kCaughtBritchesDownId: return kCaughtBritchesDownText;
+        case kCaughtLimberedUpId: return kCaughtLimberedUpText;
+        default: return nullptr;
+    }
+}
+
 }  // namespace cwg2

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "gamedata/game_set.h"
@@ -148,5 +149,25 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
                                       const ScenarioMap& map, const TileInfoTable& tileInfo,
                                       const TerrFxTable& terrFx, const TransFxTable& transFx,
                                       const AttackEligibilityOptions& opts);
+
+// Which order ladder a notice belongs to (00416c10: Range >= 2 -> 00490430, else 00491260).
+enum class LadderKind { kRanged, kMelee };
+// One success-path notice: title and body string ids (presentation.h ladderNoticeTitle/Body).
+struct LadderNotice {
+    int titleId = 0;
+    int bodyId = 0;
+    bool operator==(const LadderNotice&) const = default;
+};
+// The order ladders' success-path notice (490817 in 00490430, 4915be in 00491260; Q2): over the
+// target cell's occupants in stack order, 00463840(occ, fromHexId, targetHexId, mark = 0,
+// attacker); the first non-zero result decides: 1 -> {382, 20}; 2 -> {385, 21}, except the melee
+// ladder's {385, 48} when that occupant's weapon Range > 1 (491644). `fromHexId` is the ladder's
+// DAT_004f9ed4: the melee ladder's path[n-2] (AttackPlan::fromHexId), the ranged ladder's
+// attacker hex (490502..490509). The direction is 00434230 (hexFacingDirection), so a distant
+// ranged attacker has one. No marking, no RNG. The caller asks only on code 0 (never after the
+// flank WARNING) and, for the ranged ladder, only for a hostile target hex (4907cc).
+std::optional<LadderNotice> orderLadderNotice(const BattleState& state, int fromHexId, int targetHexId,
+                                              LadderKind ladder, const SpreadTable& unitTypes,
+                                              const SpreadTable& weapons, const ScenarioMap& map);
 
 }  // namespace cwg2

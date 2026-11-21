@@ -77,6 +77,11 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
 MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& tables,
                           int difficulty, bool coverRearState);
 
+// 00434230(origin, away), Q5: the hex direction when adjacent; otherwise the 004747e0
+// direction of the first 004337d0 line entry that neighbours the origin; origin == away: 0.
+// The retreat search's d and 00463840's dir (463892).
+int hexFacingDirection(int originHex, int awayHex, const ScenarioMap& map);
+
 // Every wrapper's rout store before 00498be0 / 00498990 (Q6): formation (+0xb0) <- 0, then (the
 // two history calls, unported) the outcome code (+0xac) <- 2. Defender sites 48b50e, 48ce9d,
 // 48e4a7, 48f369; the 0048e740 attacker 48f450 / 48f46c.

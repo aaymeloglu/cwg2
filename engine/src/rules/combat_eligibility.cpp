@@ -7,8 +7,10 @@
                                  // leaderInfluenceValue; weaponIntCol, weaponIsIndirect and unitClassOf
                                  // come through its combat_basics.h
 #include "rules/los.h"           // attackRangeMark -- Line of Fire code 0xc
+#include "rules/melee_resolution.h"  // meleeDispatchReasonFor (00463840)
 #include "rules/orders.h"        // unitCanChangeFormation, computeAttackFormationPreview, planCharge
 #include "rules/presentation.h"  // attackRefusalFeedback
+#include "rules/retreat.h"       // hexFacingDirection (00434230)
 
 namespace cwg2 {
 
@@ -225,6 +227,25 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
     if (!gates.ok) return gates;
     return rangedLadder(state, attackerIdx, attacker.hexId, attacker.mp, aimedHexId, unitTypes, weapons, map,
                         tileInfo, terrFx, transFx, opts);
+}
+
+std::optional<LadderNotice> orderLadderNotice(const BattleState& state, int fromHexId, int targetHexId,
+                                              LadderKind ladder, const SpreadTable& unitTypes,
+                                              const SpreadTable& weapons, const ScenarioMap& map) {
+    const int dir = hexFacingDirection(targetHexId, fromHexId, map);  // 463892
+    for (const int occ : state.unitsAt(targetHexId)) {
+        const BattleUnit& occupant = state.units[size_t(occ)];
+        switch (meleeDispatchReasonFor(occupant, dir, unitTypes)) {
+            case MeleeDispatchReason::kRear: return LadderNotice{kNoticeTitleId, kAttackFromBehindId};
+            case MeleeDispatchReason::kSurprise:
+                return LadderNotice{kSurpriseAttackTitleId,
+                                    ladder == LadderKind::kMelee && weaponIntCol(occupant, weapons, "Range", 0) > 1
+                                        ? kCaughtLimberedUpId
+                                        : kCaughtBritchesDownId};
+            case MeleeDispatchReason::kOrdinary: break;
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace cwg2

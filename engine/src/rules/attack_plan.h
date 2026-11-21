@@ -28,6 +28,10 @@ struct AttackPlan {
     // asks the WARNING modal 0x65 (Yes proceeds); the AI answers No. APPROXIMATION
     // (WATCH S15-A1): attack_plan.cpp's strictApproachExists lists the bounds.
     bool flankWarning = false;
+    // 00491260 4915be / 00490430 490817 (Q2): the notice the ladder shows on code 0, evaluated at plan
+    // time, before any approach move (the original's ladder runs before the move). Never set with
+    // flankWarning (rung 9's -1 skips the notice block).
+    std::optional<LadderNotice> ladderNotice;
 };
 struct AttackPlanResult {
     OrderResult result;

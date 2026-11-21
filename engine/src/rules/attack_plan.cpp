@@ -95,7 +95,16 @@ AttackPlanResult planAttack(const BattleState& state, int attackerIdx, int targe
     // An in-reach attack considers only the current hex, even if another hex
     // could afford reform; its strict probe trivially succeeds (no rung 9).
     // Range>1 always remains direct-only.
-    if (withinWeaponReach(attacker.hexId, targetHexId, range) || range > 1) return result;
+    // The ladder's success-path notice, on a code-0 plan only.
+    const auto withNotice = [&](AttackPlanResult r) {
+        if (r.plan && !r.plan->flankWarning)
+            r.plan->ladderNotice = orderLadderNotice(
+                state, r.plan->fromHexId, targetHexId,
+                attackUsesRangedLadder(attacker, weapons) ? LadderKind::kRanged : LadderKind::kMelee, unitTypes,
+                weapons, map);
+        return r;
+    };
+    if (withinWeaponReach(attacker.hexId, targetHexId, range) || range > 1) return withNotice(std::move(result));
 
     // Bounded port ordering: cheapest fully feasible endpoint, then hex ID.
     // This replaces original path-to-enemy/penultimate fallback machinery;
@@ -135,7 +144,7 @@ AttackPlanResult planAttack(const BattleState& state, int attackerIdx, int targe
                              {unitTypes, weapons, map, tileInfo, terrFx, transFx}) &&
         !strictApproachExists(state, attackerIdx, targetHexId, range, unitTypes, weapons, map, tileInfo, terrFx,
                               transFx);
-    return result;
+    return withNotice(std::move(result));
 }
 
 bool equivalentAttackPlan(const AttackPlan& a, const AttackPlan& b) {
@@ -144,7 +153,8 @@ bool equivalentAttackPlan(const AttackPlan& a, const AttackPlan& b) {
             p.movement.originHexId, p.movement.destinationHexId, p.movement.path,
             p.movement.terrainCost, p.movement.executionDebit, p.movement.resultMp,
             p.needsReform, p.formationCost, p.resultFormation, p.mpAfterFormation,
-            p.attackCostResolved, p.attackCost, p.mpAfterAttackBudget, p.finalAttackMp, p.flankWarning);
+            p.attackCostResolved, p.attackCost, p.mpAfterAttackBudget, p.finalAttackMp, p.flankWarning,
+            p.ladderNotice);
     };
     return fields(a) == fields(b);
 }

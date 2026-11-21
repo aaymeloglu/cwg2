@@ -13,9 +13,12 @@
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/scenario.h"
+#include "rules/attack_plan.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/melee_resolution.h"
+#include "rules/presentation.h"
+#include "rules/retreat.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -152,5 +155,102 @@ TEST_CASE("[corpus] 2FRED1 hex 1411 is an ordinary melee; KENNES1 Drury's Bn and
         REQUIRE(hexDistance(c.approachHex, targetHex) == 1);
         CHECK(classifyMeleeDispatch(model.state, *att, targetHex, tables.unitTypes, tables.weapons, false) ==
               c.expected);
+    }
+}
+
+TEST_CASE("The order notices use the original strings 20, 21 and 48 and titles 382 and 385", "[stage16][notice]") {
+    CHECK(std::string(ladderNoticeTitle(382)) == "NOTICE");
+    CHECK(std::string(ladderNoticeTitle(385)) == "SURPRISE ATTACK !!!");
+    CHECK(std::string(ladderNoticeBody(20)) ==
+          "The attack is coming from behind.\nDefender: brace yourself for heavy casualties.");
+    CHECK(std::string(ladderNoticeBody(21)) == "We have caught 'em with their britches down boys, have at 'em!");
+    CHECK(std::string(ladderNoticeBody(48)) == "We have caught them limbered up!\nButcher them, men!");
+    CHECK(ladderNoticeTitle(20) == nullptr);
+    CHECK(ladderNoticeBody(382) == nullptr);
+}
+
+TEST_CASE("orderLadderNotice: rear gives NOTICE/20 in both ladders; surprise gives 21, or 48 in the melee ladder when "
+          "that occupant's weapon Range > 1; the ranged ladder gives 21 always",
+          "[stage16][notice]") {
+    const CombatFixture t;
+    for (const int occupantWeapon : {501, 505}) {
+        for (const LadderKind ladder : {LadderKind::kMelee, LadderKind::kRanged}) {
+            CAPTURE(occupantWeapon, int(ladder));
+            BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, occupantWeapon, 2000}});
+            const LadderNotice expectedSurprise{
+                385, ladder == LadderKind::kMelee && occupantWeapon == 505 ? 48 : 21};
+            CHECK(orderLadderNotice(st, kAttackerHex, kDefenderHex, ladder, t.unitTypes, t.weapons, t.map) ==
+                  expectedSurprise);
+            standInLine(st.units[2]);
+            CHECK_FALSE(orderLadderNotice(st, kAttackerHex, kDefenderHex, ladder, t.unitTypes, t.weapons, t.map));
+            st.units[2].attackedFromDir[size_t(oppositeHexDirection(directionFromTarget(kAttackerHex)))] = true;
+            CHECK(orderLadderNotice(st, kAttackerHex, kDefenderHex, ladder, t.unitTypes, t.weapons, t.map) ==
+                  LadderNotice{382, 20});
+        }
+    }
+}
+
+TEST_CASE("orderLadderNotice walks the occupants in cell order and stops at the first non-zero; the second occupant "
+          "can produce it; nothing is marked",
+          "[stage16][notice]") {
+    const CombatFixture t;
+    const int opposite = oppositeHexDirection(directionFromTarget(kAttackerHex));
+    SECTION("[artillery in line, infantry in formation 0]: surprise from the second") {
+        BattleState st = pairState(t, 501, {{2001, 1, kDefenderHex, 9007, 501, 2000},
+                                            {2000, 1, kDefenderHex, 9001, 501, 2000}});
+        standInLine(st.units[2]);
+        const BattleState before = st;
+        CHECK(orderLadderNotice(st, kAttackerHex, kDefenderHex, LadderKind::kMelee, t.unitTypes, t.weapons, t.map) ==
+              LadderNotice{385, 21});
+        CHECK(st == before);
+    }
+    SECTION("[infantry attacked from behind, artillery in formation 0]: rear from the first") {
+        BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, 501, 2000},
+                                            {2001, 1, kDefenderHex, 9007, 501, 2000}});
+        standInLine(st.units[2]);
+        st.units[2].attackedFromDir[size_t(opposite)] = true;
+        CHECK(orderLadderNotice(st, kAttackerHex, kDefenderHex, LadderKind::kMelee, t.unitTypes, t.weapons, t.map) ==
+              LadderNotice{382, 20});
+    }
+}
+
+TEST_CASE("orderLadderNotice reads the direction from the attack-from hex, through 00434230 for a distant attacker",
+          "[stage16][notice]") {
+    const CombatFixture t(12, 12);
+    BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, 501, 2000}});
+    standInLine(st.units[2]);
+    SECTION("the approach hex of a move-and-attack, not the attacker's own hex") {
+        st.units[2].attackedFromDir[size_t(oppositeHexDirection(directionFromTarget(kOppositeHex)))] = true;
+        CHECK(orderLadderNotice(st, kOppositeHex, kDefenderHex, LadderKind::kMelee, t.unitTypes, t.weapons, t.map) ==
+              LadderNotice{382, 20});
+        CHECK_FALSE(orderLadderNotice(st, kAttackerHex, kDefenderHex, LadderKind::kMelee, t.unitTypes, t.weapons,
+                                      t.map));
+    }
+    SECTION("a gun three hexes away: the line-of-sight direction") {
+        const int gunHex = 503;
+        const int dir = hexFacingDirection(kDefenderHex, gunHex, t.map);
+        REQUIRE(hexDistance(gunHex, kDefenderHex) == 3);
+        st.units[2].attackedFromDir[size_t(oppositeHexDirection(dir))] = true;
+        CHECK(orderLadderNotice(st, gunHex, kDefenderHex, LadderKind::kRanged, t.unitTypes, t.weapons, t.map) ==
+              LadderNotice{382, 20});
+    }
+}
+
+TEST_CASE("planAttack carries the ladder notice on a code-0 plan, melee and ranged", "[stage16][notice]") {
+    const CombatFixture t;
+    const auto plan = [&](BattleState& st) {
+        return planAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx, {});
+    };
+    SECTION("melee on a surprise target: {385, 21}; in line: none") {
+        BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, 501, 2000}});
+        standInLine(st.units[0]);
+        passMeleeLadder(st.units[0]);
+        const AttackPlanResult surprise = plan(st);
+        REQUIRE(surprise.plan);
+        CHECK(surprise.plan->ladderNotice == LadderNotice{385, 21});
+        standInLine(st.units[2]);
+        const AttackPlanResult ordinary = plan(st);
+        REQUIRE(ordinary.plan);
+        CHECK_FALSE(ordinary.plan->ladderNotice);
     }
 }

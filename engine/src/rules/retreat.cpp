@@ -46,28 +46,6 @@ bool admits(const BattleState& state, int unitIdx, int col, int row, const RuleT
     return retreatAdmits(unit, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, hexId);  // 00415680(..., 1, 0)
 }
 
-// 00434230(origin, away), Q5: the 004747e0 direction of the first 004337d0 line
-// entry, in builder order and including skipped entries, that neighbours the
-// origin. An adjacent away hex is its own entry 1, so its hex direction is
-// returned directly, with no 00475620 bound on that branch.
-int retreatFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
-    if (const std::optional<int> adjacent = directionToward(originHex, awayHex)) return *adjacent;
-    if (originHex == awayHex) return 0;  // count == 0: returns 0 after the drllos.c 0x207 assert
-    const auto [col, row] = hexColRow(originHex);
-    const auto neighbours = hexNeighbors(col, row);
-    for (const LosLineEntry& e : buildLosLine(originHex, awayHex, map.info.xsize)) {
-        // 00475510 composes the entry id; 004747e0 gives -1 for a neighbour off the
-        // original map (00475620), so such a neighbour never matches.
-        const std::optional<int> d = directionToward(originHex, hexIdOf(e.col, e.row));
-        if (d && originalHexOnMap(map, neighbours[size_t(*d)].first, neighbours[size_t(*d)].second)) return *d;
-    }
-    // Port bound (WATCH S15-B2): no entry neighbours the origin. The original
-    // asserts and leaves d = 6, which indexes past 0048a490's row tables; never
-    // observed in Q5's sweeps (212,800 interior and 113,120 all-on-map pairs).
-    // Treated like the count == 0 return.
-    return 0;
-}
-
 // One top-level search's results (one 0048ab80 call), keyed by (origin, away, budget).
 using RetreatSearchMemo = std::unordered_map<std::int64_t, std::optional<int>>;
 
@@ -81,7 +59,7 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
 // the unit returns it.
 std::optional<int> expandMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
                                int excludedHex, int budget, const RuleTables& t, RetreatSearchMemo& memo) {
-    const int d = retreatFacingDirection(originHex, awayHex, t.map);
+    const int d = hexFacingDirection(originHex, awayHex, t.map);
     const auto [col, row] = hexColRow(originHex);
     const auto neighbours = hexNeighbors(col, row);
     const int side = state.units[size_t(unitIdx)].side;
@@ -139,6 +117,28 @@ std::optional<int> topLevelSearch(const BattleState& state, int unitIdx, int ori
 
 }  // namespace
 
+// 00434230(origin, away), Q5: the 004747e0 direction of the first 004337d0 line
+// entry, in builder order and including skipped entries, that neighbours the
+// origin. An adjacent away hex is its own entry 1, so its hex direction is
+// returned directly, with no 00475620 bound on that branch.
+int hexFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
+    if (const std::optional<int> adjacent = directionToward(originHex, awayHex)) return *adjacent;
+    if (originHex == awayHex) return 0;  // count == 0: returns 0 after the drllos.c 0x207 assert
+    const auto [col, row] = hexColRow(originHex);
+    const auto neighbours = hexNeighbors(col, row);
+    for (const LosLineEntry& e : buildLosLine(originHex, awayHex, map.info.xsize)) {
+        // 00475510 composes the entry id; 004747e0 gives -1 for a neighbour off the
+        // original map (00475620), so such a neighbour never matches.
+        const std::optional<int> d = directionToward(originHex, hexIdOf(e.col, e.row));
+        if (d && originalHexOnMap(map, neighbours[size_t(*d)].first, neighbours[size_t(*d)].second)) return *d;
+    }
+    // Port bound (WATCH S15-B2): no entry neighbours the origin. The original
+    // asserts and leaves d = 6, which indexes past 0048a490's row tables; never
+    // observed in Q5's sweeps (212,800 interior and 113,120 all-on-map pairs).
+    // Treated like the count == 0 return.
+    return 0;
+}
+
 void collapseRoutedUnit(BattleUnit& unit) {
     unit.formation = 0;
     unit.outcomeCode = kOutcomeRouted;
@@ -155,7 +155,7 @@ bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexI
     if (admits(state, attackerIdx, targetCol, targetRow, t)) return true;  // 48a5cf
     const auto [col, row] = hexColRow(fromHexId);
     const auto neighbours = hexNeighbors(col, row);
-    const int d = retreatFacingDirection(fromHexId, targetHexId, t.map);
+    const int d = hexFacingDirection(fromHexId, targetHexId, t.map);
     for (const int k : kMode1FlankOffsets) {
         const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
         if (admits(state, attackerIdx, nc, nr, t)) return true;
