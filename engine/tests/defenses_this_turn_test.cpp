@@ -133,6 +133,17 @@ TEST_CASE("resolveAttack's tail counts a defense for melee and ranged alike; eve
         CHECK(st.units[0].defensesThisTurn == 0);
         CHECK(st.units[1].defensesThisTurn == 0);
     }
+    SECTION("an attack 00461fd0 refuses leaves the count alone") {
+        // Infantry on infantry with s_def / s_att far above 2.0 and a melee weapon: arms 1-3 all refuse.
+        BattleModel model =
+            healthyCombatModel(fx, {{1000, 0, 202, 9001, 501, 2000}, {2000, 1, 203, 9001, 501, 50000}});
+        BattleState& st = model.state;
+        standInLine(st.units[1]);
+        REQUIRE(resolveAttack(st, 0, 203, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng,
+                              nullptr)
+                    .ok);
+        CHECK(st.units[1].defensesThisTurn == 0);
+    }
     SECTION("ranged: the gun's target counts when 00461fd0 holds") {
         BattleModel model = rangedGrindModel(fx);
         BattleState& st = model.state;
