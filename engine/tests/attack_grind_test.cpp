@@ -337,10 +337,11 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     CHECK(stat7Seen.size() > 1);
     CHECK(stat8Seen.size() > 1);
 
-    // The exact trajectory at the Stage 16 T2b tip (the fixed roller, seed 1): breaks on attack 3.
+    // The exact trajectory at the Stage 16 T2c tip (the fixed roller, term1 from stat9, seed 1): breaks
+    // on attack 3; T2b's {39, 2} became {39, 1} (attack 3's hot-lead N rose with the shooter's term1).
     // T5-T7 re-check it (report, never tune); the handful band above is the acceptance bound.
     std::vector<std::pair<int, int>> trajectory;
     for (const std::string& line : grind)
         trajectory.emplace_back(intAfter(defSegment(line), "stat7="), intAfter(defSegment(line), "stat8="));
-    CHECK(trajectory == std::vector<std::pair<int, int>>{{69, 53}, {55, 29}, {39, 2}});
+    CHECK(trajectory == std::vector<std::pair<int, int>>{{69, 53}, {55, 29}, {39, 1}});
 }

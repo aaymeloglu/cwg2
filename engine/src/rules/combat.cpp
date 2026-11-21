@@ -115,7 +115,11 @@ void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
     }
 }
 
-double fireEstimateBaseTerm(const BattleUnit& u) { return (u.stat8 + 210.0) * 0.01; }
+double fireEstimateBaseTerm(const BattleState& state, const BattleUnit& u, int difficulty) {
+    if (difficulty == 0) return (u.stat9 + 210.0) * 0.01;  // 4661ae..4661b8
+    const int u6 = int(leaderInfluenceValue(state, u, LeaderInfluenceSlot::kMoraleBlend));  // 4661cc..4661d9
+    return (u6 + u.stat10 + u.stat11 + u.stat9) * 0.01;                                     // 4661e7..4661fe
+}
 
 double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons) {
     return weaponIntCol(u, weapons, "Power", 0) * 0.01;
@@ -271,16 +275,9 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // slot when `attackerIdx`/`attacker` here is actually the defender-
     // turned-shooter -- see the block's own citation for why that matters.
 
-    // term1 -- FUN_00466190's "morale-ish" term (non-autoplay branch, the
-    // only one relevant to human hotseat play): (stat8 + bias) * 0.01. Bias
-    // raw-PE-verified this task (team-lead's guardrail 2): _DAT_004ea368 =
-    // 210.0 (a scratch RVA->file-offset double reader, uncommitted per
-    // convention, same technique Task 9/9b used -- sanity-checked against
-    // three ALREADY-known constants, 004ea200/004ea1c0/004ea228, before
-    // trusting the new reads). Extracted to `fireEstimateBaseTerm` (combat.h,
-    // Stage 6 Task 11) -- fire_estimate.cpp's own two functions call the SAME
-    // address, confirmed by this task's own callgraph read.
-    const double term1 = fireEstimateBaseTerm(attacker);
+    // term1 -- FUN_00466190 (fireEstimateBaseTerm, combat.h has both arms): stat9 + 210 at
+    // difficulty 0 (4661ae), the leader/stat sum otherwise (Stage 16 T2c, owner ruling 8a).
+    const double term1 = fireEstimateBaseTerm(state, attacker, context.difficulty);
 
     const int attackerWeaponRange = weaponIntCol(attacker, weapons, "Range", 0);
     const int attackerClass = unitClassOf(attacker, unitTypes);
@@ -1291,11 +1288,12 @@ namespace {
 int hexFirePowerAgainst(const BattleState& state, int shooterHexId, int targetIdx,
                         const SpreadTable& unitTypes, const SpreadTable& weapons,
                         const TerrFxTable& terrFx, const TransFxTable& transFx,
-                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState) {
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty, bool coverRearState) {
     int total = 0;
     FirePowerContext context;
     context.coverMode = FirePowerCoverMode::kPreparedOrNatural;
     context.coverRearState = coverRearState;
+    context.difficulty = difficulty;
     for (int shooterIdx : state.unitsAt(shooterHexId)) {
         const double fp = firePowerDeterministic(state, shooterIdx, targetIdx, unitTypes, weapons,
                                                  terrFx, transFx, tileInfo, map, context);
@@ -1307,7 +1305,8 @@ int hexFirePowerAgainst(const BattleState& state, int shooterHexId, int targetId
 
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState) {
+                           const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                           bool coverRearState) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     // Field identity VERIFIED (Task 10 fix round, team-lead's own review
     // item): 00463f20's own raw reads are `unk_0x4+0x74/0x70/0x78`, which
@@ -1335,10 +1334,11 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
     FirePowerContext directContext;
     directContext.coverMode = FirePowerCoverMode::kNaturalForMelee;
     directContext.coverRearState = coverRearState;
+    directContext.difficulty = difficulty;
     const int fpOpponent = std::min(roundHalfAway(firePowerDeterministic(
         state, opponentIdx, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, directContext)), 0x26ac);
     const int fpHexTotal = hexFirePowerAgainst(state, unit.hexId, unitIdx, unitTypes, weapons,
-                                               terrFx, transFx, tileInfo, map, coverRearState);
+                                               terrFx, transFx, tileInfo, map, difficulty, coverRearState);
     const double ratio1 = double(fpOpponent) / double(fpHexTotal);
 
     const int strengthOpponent = organizationStrength(opp.stat7, opp.stat8, opp.men);
@@ -1354,7 +1354,8 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int defenderIdx,
                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                  const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState) {
+                                  const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                                  bool coverRearState) {
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     // Escape hatch, attacker's OWN stats (combat.h's own citation -- the
     // SAME {stat7,stat8,stat9}<2 triple retreatCheck already uses, applied
@@ -1381,10 +1382,11 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
     FirePowerContext directContext;
     directContext.coverMode = FirePowerCoverMode::kNaturalForMelee;
     directContext.coverRearState = coverRearState;
+    directContext.difficulty = difficulty;
     const int fpDirect = std::min(roundHalfAway(firePowerDeterministic(
         state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, directContext)), 0x26ac);
     const int fpHexTotal = hexFirePowerAgainst(state, defender.hexId, attackerIdx, unitTypes, weapons,
-                                               terrFx, transFx, tileInfo, map, coverRearState);
+                                               terrFx, transFx, tileInfo, map, difficulty, coverRearState);
     const double ratio1 = double(fpHexTotal) / double(fpDirect);
 
     const int strengthAttacker = organizationStrength(attacker.stat7, attacker.stat8, attacker.men);
@@ -1640,9 +1642,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // side -- reachable only when an indirect miss scatters onto a friendly hex.
     result.friendlyFire = primaryDefenderIdx >= 0 &&
                           state.units[size_t(primaryDefenderIdx)].side == state.units[size_t(attackerIdx)].side;
-    const int attackerFireBefore = fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons);
+    const int attackerFireBefore = fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons, rolls.difficulty);
     const int defenderFireBefore =
-        primaryDefenderIdx >= 0 ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) : 0;
+        primaryDefenderIdx >= 0
+            ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons, rolls.difficulty)
+            : 0;
 
     // predictBreakOutcome (combat.h's own citation, W1-B fix round 2):
     // evaluated HERE, before the per-defender casualty loop can zero out
@@ -1663,7 +1667,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
         earlyPredictedOutcome =
             predictBreakOutcome(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx,
-                                tileInfo, map, result.dispatch == CombatDispatch::kRearAttack);
+                                tileInfo, map, rolls.difficulty, result.dispatch == CombatDispatch::kRearAttack);
     }
     if (isMeleeDispatch(result.dispatch)) result.attackerSlotOutcome = static_cast<int>(earlyPredictedOutcome);
 
@@ -1725,7 +1729,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                  FirePowerContext{result.rearAttack, false, twoDefenderStack, choice,
                                                   FirePowerCoverMode::kNaturalForMelee,
                                                   result.dispatch == CombatDispatch::kRearAttack,
-                                                  forwardIndirectMultiplier}));
+                                                  forwardIndirectMultiplier, rolls.difficulty}));
         // Main/forward round: the defender is the victim -> Prepared cover is
         // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
@@ -1931,7 +1935,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                  FirePowerContext{false, useReturnFireFormula, false, StackTargetChoice::kNone,
                                                   useReturnFireFormula ? FirePowerCoverMode::kNaturalForMelee
                                                                        : FirePowerCoverMode::kPreparedOrNatural,
-                                                  result.dispatch == CombatDispatch::kRearAttack}));
+                                                  result.dispatch == CombatDispatch::kRearAttack,
+                                                  /*indirectFireMultiplier=*/1.0, rolls.difficulty}));
         // Return-fire round: the attacker is the victim -> param_5=1 forces
         // Natural cover (Batch C2), never Prepared.
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,
@@ -2037,7 +2042,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
         weaponIntCol(state.units[size_t(primaryDefenderIdx)], weapons, "Range", 0) > 1)
         attackerMorale = moraleCheck(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx,
-                                     tileInfo, map, /*coverRearState=*/false);
+                                     tileInfo, map, rolls.difficulty, /*coverRearState=*/false);
 
     // Flat per-attack ammo cost (CR 0xd; 0048e740 48ed75..48ed95, 0048dee0 48e37e..48e385,
     // AttackResult::supplyCost), charged before 00498990 so a withdrawal takes min(2, what
@@ -2179,10 +2184,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // own AttackResult citation). Negative as each side's strength drops with
     // casualties. Captured AFTER all casualties/return-fire, before returning.
     result.attackerFirePowerDelta =
-        fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons) - attackerFireBefore;
+        fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons, rolls.difficulty) - attackerFireBefore;
     result.defenderFirePowerDelta =
         primaryDefenderIdx >= 0
-            ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) - defenderFireBefore
+            ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons, rolls.difficulty) -
+                  defenderFireBefore
             : 0;
 
     // "Morale/VPs" row (combat.h's own comboMoraleAndVp citation): the SAME

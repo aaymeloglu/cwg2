@@ -10,6 +10,7 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/fire_estimate.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -677,4 +678,66 @@ TEST_CASE("checkRearAttack: a second attack from the opposite side answers true,
     // Second attack, from B (S side, the opposite of A's direction) -- IS a
     // rear attack.
     CHECK(checkRearAttack(st, 1, 101, weapons));
+}
+
+// ---- Stage 16 T2c: 00466190, firepower term1 (owner ruling 8a) ----
+
+namespace {
+// Two healthy 1000-man class-1 infantry with the 501 musket (Power 50, Range 0), adjacent.
+// organizationStrength(99, 99, 1000) = 985, so every 00465a20 estimate is 985 * 0.5 * term1.
+struct FireTermFixture {
+    CombatFixture fx;
+    BattleModel model = healthyCombatModel(fx, {{1000, 0, 0, 9001, 501, 1000}, {2000, 1, 1, 9001, 501, 1000}});
+    BattleState& st = model.state;
+    double firePower(int difficulty) const {
+        FirePowerContext context;
+        context.difficulty = difficulty;
+        return firePowerDeterministic(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                                      context);
+    }
+    int estimate(int difficulty) const { return unitFireEstimate(st, 0, fx.unitTypes, fx.weapons, difficulty); }
+};
+}  // namespace
+
+TEST_CASE("Stage 16 T2c: firePowerCore term1 reads stat9 at difficulty 0 (00466190 4661ae)",
+          "[stage16][fire-terms]") {
+    FireTermFixture f;
+    BattleUnit& u = f.st.units[0];
+    u.stat9 = 60;
+    // 4661ae fild +0x7c (stat9), 4661b2 + 210.0 (4ea368), 4661b8 * 0.01 (4ea200).
+    CHECK(fireEstimateBaseTerm(f.st, u, 0) == Catch::Approx(2.7));
+    u.stat8 = 10;  // stat8 feeds the strength term only, never term1
+    CHECK(fireEstimateBaseTerm(f.st, u, 0) == Catch::Approx(2.7));
+    u.stat8 = 99;
+    const double at60 = f.firePower(0);
+    u.stat9 = 70;
+    CHECK(f.firePower(0) / at60 == Catch::Approx(280.0 / 270.0));
+    // The estimates share the one base term: 985 * 0.5 * (stat9 + 210) * 0.01, rounded half away.
+    u.stat9 = 10;
+    CHECK(f.estimate(0) == 1084);  // 1083.5
+    CHECK(fireEstimateForOwnUnit(f.st, 0, f.fx.unitTypes, f.fx.weapons, 0) == 11);  // 10.835
+    u.stat9 = 99;
+    CHECK(f.estimate(0) == 1522);  // 1521.825
+    CHECK(fireEstimateForOwnUnit(f.st, 0, f.fx.unitTypes, f.fx.weapons, 0) == 15);  // 15.21825
+}
+
+TEST_CASE("Stage 16 T2c: the difficulty != 0 arm of 00466190 sums u6 + stat10 + stat11 + stat9 with no bias "
+          "(4661cb..466210)", "[stage16][fire-terms]") {
+    FireTermFixture f;
+    BattleUnit& u = f.st.units[0];
+    u.stat9 = 60; u.stat10 = 70; u.stat11 = 80;
+    // No leader: 0044aed0's +0x68 clamps to 1 (44b197..44b209).
+    CHECK(fireEstimateBaseTerm(f.st, u, 1) == Catch::Approx((1 + 70 + 80 + 60) * 0.01));
+    LeaderState leader;
+    leader.u6 = 40; leader.u7 = 5; leader.u8 = 5;
+    f.st.leaders.push_back(leader);
+    u.leaderIdx = 0;
+    for (int difficulty : {1, 2}) {
+        CAPTURE(difficulty);
+        // 4661cc 0044aed0, 4661d9 +0x68 (u6), + stat10 (+0x84), + stat11 (+0x88), + stat9 (+0x7c), * 0.01.
+        CHECK(fireEstimateBaseTerm(f.st, u, difficulty) == Catch::Approx(2.5));
+        CHECK(f.firePower(difficulty) / f.firePower(0) == Catch::Approx(2.5 / 2.7));
+        CHECK(f.estimate(difficulty) == 1231);  // 985 * 0.5 * 2.5 = 1231.25
+    }
+    CHECK(fireEstimateBaseTerm(f.st, u, 0) == Catch::Approx(2.7));  // the leader never enters difficulty 0
 }

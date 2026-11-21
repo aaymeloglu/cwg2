@@ -534,7 +534,7 @@ private:
     // arm selector -- stat_roller.h's statDamageSuccessProbability),
     // 0 (Beginner) when prefs_ is unset -- the SAME degrade every
     // difficulty-blind caller already had.
-    int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
+    int difficultyForRules() const { return rulesDifficulty(prefs_); }
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
     // TurnController::isNight for the live turn (TURNTIME column 2 == 1) -- the

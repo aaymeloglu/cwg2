@@ -248,9 +248,9 @@ TEST_CASE("harness T4: mounted cavalry fires weaker than dismounted (the 0.8 mou
     });
 
     st.units[0].formation = 0;  // dismounted
-    const int dismounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons);
+    const int dismounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons, 0);
     st.units[0].formation = 1;  // mounted
-    const int mounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons);
+    const int mounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons, 0);
 
     CHECK(dismounted > 0);  // [INV] a supplied unit with strength has a positive estimate (sanity floor)
     // [RE applyMountedLongRangeScale] multiplies a mounted

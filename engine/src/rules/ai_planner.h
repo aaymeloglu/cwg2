@@ -271,8 +271,9 @@ int countEnemiesWithinRange(const BattleState& state, int unitIdx, int hexId, in
 // hex holds a live enemy, orders.md's own "AI verdict" citation); an empty
 // hex degrades to `false` here defensively rather than asserting, matching
 // this codebase's usual bounds-tolerant convention.
+// `difficulty`: DAT_005f3df8 for both estimates' 00466190 term (Prefs::difficulty).
 bool aiShouldCharge(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
-                    const SpreadTable& weapons);
+                    const SpreadTable& weapons, int difficulty);
 
 // ai_DrlShouldDigInInstead (ai.md "the recurring dig-in-instead gate, cases
 // 2/3/5/7"): `countEnemiesWithinRange(unit, unit.currentHex, 2) != 0` --

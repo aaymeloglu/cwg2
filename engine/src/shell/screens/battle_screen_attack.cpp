@@ -295,7 +295,7 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
     // 00416c10 -- the AI's analog of the arm gesture. Melee only (0048e740/0048dee0
     // clear the Charge mode at entry for Range > 1).
     const bool aiWantsCharge = !wasArmed && model_.aiControlled[size_t(side)] && range <= 1 &&
-        aiShouldCharge(model_.state, unitIdx, toHexId, unitTypes_, weapons_);
+        aiShouldCharge(model_.state, unitIdx, toHexId, unitTypes_, weapons_, difficultyForRules());
     const bool charge = (wasArmed || aiWantsCharge) && range <= 1;
 
     // The armed Charge is a ladder input: rung 6 (00464a70, codes 7/5) and rung 8 (code 6)

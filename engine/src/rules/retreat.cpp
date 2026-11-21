@@ -279,10 +279,11 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
 
 MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState) {
+                          const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                          bool coverRearState) {
     const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, unitTypes);
     if (rout != MoraleOutcome::kStandFast) return rout;
-    return retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+    return retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, difficulty,
                         coverRearState);
 }
 
@@ -292,7 +293,7 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const TileInfoTable& tileInfo, const ScenarioMap& map,
                                          const StatRollInputs& rolls, bool coverRearState) {
     const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
-                                              tileInfo, map, coverRearState);
+                                              tileInfo, map, rolls.difficulty, coverRearState);
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
     // 48c121/48dabc have no port pass): collapse before the search, on the found and
     // the trapped branch alike (Q6). In the port this also precedes return fire and

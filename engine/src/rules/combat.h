@@ -119,13 +119,16 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
 void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass role, double casualtySeverityRatio,
                             const StatRollInputs& rolls);
 
-// FUN_00466190 ("morale-ish" term, non-autoplay branch -- the only one
-// relevant to human hotseat play): `(stat8 + 210.0) * 0.01`, bias raw-PE-
-// verified (`_DAT_004ea368`). Shared between firePowerCore's own term1 and
-// fire_estimate.cpp's identical call to the SAME address (combat.md's "Fire
-// estimate" section + Task 11's own callgraph read: 00465b50/00465df0 both
-// call 00466190 directly).
-double fireEstimateBaseTerm(const BattleUnit& u);
+// FUN_00466190, firepower term1 (Stage 16 T2c, owner ruling 8a; oracle-fit F3), switched on
+// the difficulty byte DAT_005f3df8 (466193 `cmp byte [0x5f3df8],0`):
+//   0 (Beginner): (stat9 + 210.0) * 0.01 -- 4661ae fild +0x7c, 4661b2 + 210.0 (4ea368),
+//     4661b8 * 0.01 (4ea200). Not stat8, as the port read before Stage 16.
+//   any other:    (u6 + stat10 + stat11 + stat9) * 0.01, an integer sum with no bias --
+//     4661cc 0044aed0(unit), 4661d9 its +0x68 slot (u6, LeaderInfluenceSlot::kMoraleBlend,
+//     clamped [1, 99]), + roster +0x84, +0x88, +0x7c, 4661fe * 0.01.
+// The one base term: firePowerCore's term1 and every fire estimate (00465b50, 00465df0,
+// 00465a20 call the same address) read it here, with their entry point's difficulty.
+double fireEstimateBaseTerm(const BattleState& state, const BattleUnit& u, int difficulty);
 
 // FUN_00466350's weapon-power term, param_3==0 branch, flat sub-case ONLY
 // (Range<=1): the weapon's own "Power" column * 0.01. fire_estimate.cpp's
@@ -311,6 +314,9 @@ struct FirePowerContext {
     // FORWARD shot of an indirect attack; the return-fire context keeps 1.0
     // (the counter-fire multipliers :245-260 are #11, out of scope).
     double indirectFireMultiplier = 1.0;
+    // DAT_005f3df8, 00466190's arm (fireEstimateBaseTerm): the attack's difficulty, set
+    // once per entry point (resolveAttack, the morale checks); 0 = Beginner.
+    int difficulty = 0;
 };
 
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
@@ -888,7 +894,8 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
 // Mortar).
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
+                           const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                           bool coverRearState = false);
 
 // combat_DrlPredictBreakOutcome (`00464760`, combat.md's own W1-B fix-round
 // full unpack -- raw-disasm byte-verified end to end after an earlier pass's
@@ -939,7 +946,8 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int defenderIdx,
                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                  const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
+                                  const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                                  bool coverRearState = false);
 
 // 004dca30(col, row, unit, 1) in full: may `unitIdx` end a retreat in `hexId`
 // (or, for the melee ladder's flank probe, stand there)? The 00475620 on-map
@@ -1012,7 +1020,8 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
 // every wrapper computes before its rout/retreat stores.
 MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState);
+                          const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                          bool coverRearState);
 
 // The full moraleCheck -> (rout collapse) -> resolveRetreatOrDestroy ->
 // outcome-kind orchestration for resolveAttack's defender loop (the four
