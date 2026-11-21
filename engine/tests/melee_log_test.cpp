@@ -53,8 +53,8 @@ BattleState buildState(const CombatFixture& fx, const std::vector<CombatUnitSpec
 AttackResult attack(BattleState& st, const CombatFixture& t, int attackerIdx, int targetHexId,
                     const AttackOptions& opts = {}) {
     FixedRng rng(40);
-    return resolveAttack(st, attackerIdx, targetHexId, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
-                         t.map, rng, nullptr, opts);
+    return resolveAttack(st, attackerIdx, targetHexId, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                         rng, nullptr, opts);
 }
 
 // Attacker 1000 (infantry, melee 501) at 202 against defender 2000 (infantry) at 203.

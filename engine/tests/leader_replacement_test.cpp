@@ -751,8 +751,9 @@ TEST_CASE("resolveAttack: a stacked defender trapped first still counts when the
     const TileInfoTable tiles = makeUniformTileInfo();
     for (const int hex : {201, 303, 203, 103, 102}) setHexTerrain(hexRef(map, hex), -1, tiles);
     FixedRng rng(0);
-    const AttackResult r = resolveAttack(ch.st, att, 202, types, weapons, makeUniformTerrFx(), makeUniformTransFx(),
-                                         tiles, map, rng, nullptr);
+    const AttackResult r = resolveAttack(ch.st, att, 202,
+                                         {types, weapons, map, tiles, makeUniformTerrFx(), makeUniformTransFx()},
+                                         rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(ch.st.units[size_t(trapped)].outcomeCode == 5);
     REQUIRE(r.leadersReplaced >= 1);

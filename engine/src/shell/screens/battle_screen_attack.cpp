@@ -96,8 +96,9 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     // Cannot differ from the ladder's: every entry re-runs the ladder with the builder in the
     // same call, and the resumed modals block end-turn and update() while they are open.
     opts.eligibility = eligibilityOptionsForRules();
-    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
-                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_, opts);
+    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId,
+                                              {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_},
+                                              rng_, &undo_, opts);
     if (result.ok) {
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows

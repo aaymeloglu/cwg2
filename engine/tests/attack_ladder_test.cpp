@@ -199,7 +199,7 @@ TEST_CASE("resolveAttack runs the same ladder once, before any mutation", "[stag
         f.state.units[0].supply = 0;
         const BattleState before = f.state;
         FixedRng rng(0);
-        const AttackResult r = resolveAttack(f.state, 0, 208, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
+        const AttackResult r = resolveAttack(f.state, 0, 208, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans},
                                              rng, nullptr);
         CHECK_FALSE(r.ok);
         CHECK(r.refusal == AttackRefusal::kOutOfReach);  // reach (rung 4) precedes supply (rung 5)
@@ -213,7 +213,7 @@ TEST_CASE("resolveAttack runs the same ladder once, before any mutation", "[stag
         FixedRng rng(0);
         AttackOptions opts;
         opts.eligibility.night = true;
-        const AttackResult r = resolveAttack(f.state, 0, 205, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
+        const AttackResult r = resolveAttack(f.state, 0, 205, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans},
                                              rng, nullptr, opts);
         CHECK(r.refusal == AttackRefusal::kNight);  // night before supply
         CHECK(r.reason == kNightText);
@@ -547,7 +547,7 @@ TEST_CASE("The melee ladder reads the difficulty and the leader block (rung 4 al
         FixedRng rng(0);
         AttackOptions opts;
         opts.eligibility.difficulty = 1;
-        const AttackResult r = resolveAttack(f.state, 0, 203, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
+        const AttackResult r = resolveAttack(f.state, 0, 203, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans},
                                              rng, nullptr, opts);
         CHECK(r.refusal == AttackRefusal::kNotWorthy);  // AttackOptions::eligibility.difficulty reaches the preflight
         CHECK(f.state == before);
@@ -569,7 +569,7 @@ TEST_CASE("The melee ladder reads the difficulty and the leader block (rung 4 al
 TEST_CASE("resolveAttack's preflight reads every AttackOptions::eligibility field", "[stage15][melee]") {
     const auto resolve = [](Ladder f, AttackOptions opts, int hex) {
         FixedRng rng(0);
-        return resolveAttack(f.state, 0, hex, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map, rng, nullptr,
+        return resolveAttack(f.state, 0, hex, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans}, rng, nullptr,
                              opts);
     };
     {

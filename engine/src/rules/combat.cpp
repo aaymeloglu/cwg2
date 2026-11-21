@@ -1568,10 +1568,14 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
 }
 }  // namespace
 
-AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
-                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
-                           const AttackOptions& opts) {
+AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const RuleTables& tables, Rng& rng,
+                           UndoStack* undo, const AttackOptions& opts) {
+    const SpreadTable& unitTypes = tables.unitTypes;
+    const SpreadTable& weapons = tables.weapons;
+    const TerrFxTable& terrFx = tables.terrFx;
+    const TransFxTable& transFx = tables.transFx;
+    const TileInfoTable& tileInfo = tables.tileInfo;
+    const ScenarioMap& map = tables.map;
     // Same-named locals as the pre-fold three trailing parameters (combat.h's
     // own AttackOptions citation): every existing reader below keeps working
     // unchanged off these, rather than a mechanical `opts.` prefix sweep of
@@ -1580,7 +1584,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     AttackResult result;
     // Every stat-decrement call of this attack: its difficulty, day-phase boost and record.
     const StatRollInputs rolls{opts.eligibility.difficulty, opts.timeOfDayBonus, &result.decrementLog};
-    const RuleTables tables{unitTypes, weapons, map, tileInfo, terrFx, transFx};
     // Stage 14 #10: an indirect order (already rolled by the caller, rollIndirectShot)
     // is legal per 00490430's ladder at its AIMED hex and resolves at its FINAL hex
     // (0048e740 reads g_ComboDefenderHex, the post-scatter hex); the ordinary gates

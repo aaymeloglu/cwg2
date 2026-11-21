@@ -172,8 +172,9 @@ OracleReplay replayAttack(int attack) {
     opts.testSeam = &seam;
     StdRng rng(1);
     const CorpusRuleTables& t = r.tables;
-    r.result = resolveAttack(st, r.attackerIdx, combo.defenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx,
-                             t.tileInfo, r.model.set.map, rng, /*undo=*/nullptr, opts);
+    r.result = resolveAttack(st, r.attackerIdx, combo.defenderHex,
+                             {t.unitTypes, t.weapons, r.model.set.map, t.tileInfo, t.terrFx, t.transFx},
+                             rng, /*undo=*/nullptr, opts);
     // Preconditions, so that a red replay is red on the oracle's values: the attack ran as one melee on one
     // defender from the combo block's hexes.
     REQUIRE(r.result.ok);
@@ -221,7 +222,7 @@ SeamRun runSeamAttack(const AttackTestSeam* seam) {
     AttackOptions opts;
     opts.testSeam = seam;
     SeamRun run;
-    run.result = resolveAttack(model.state, 0, 203, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
+    run.result = resolveAttack(model.state, 0, 203, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
                                rng, /*undo=*/nullptr, opts);
     REQUIRE(run.result.ok);
     REQUIRE(isMeleeDispatch(run.result.dispatch));

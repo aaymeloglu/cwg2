@@ -40,7 +40,7 @@ BattleModel meleePair(const CombatFixture& t, int attackerType, int attackerWeap
 void makeRear(BattleState& st) { st.units[1].attackedFromDir.fill(true); }  // 00463840 step 2 hits
 
 AttackResult attack(BattleState& st, const CombatFixture& t, Rng& rng, const AttackOptions& opts = {}) {
-    return resolveAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, rng,
+    return resolveAttack(st, 0, kDefenderHex, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng,
                          nullptr, opts);
 }
 
@@ -290,8 +290,9 @@ TEST_CASE("resolveAttack: a ranged attack's forward shot reads the attack's diff
         FixedRng rng(20);
         AttackOptions opts;
         opts.eligibility.difficulty = difficulty;
-        const AttackResult r = resolveAttack(model.state, 0, 3, t.unitTypes, t.weapons, t.terrFx, t.transFx,
-                                             t.tileInfo, t.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(model.state, 0, 3,
+                                             {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
         CHECK(r.defenderCasualties == byHand(difficulty));

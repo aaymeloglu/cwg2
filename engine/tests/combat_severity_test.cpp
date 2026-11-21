@@ -141,7 +141,7 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     // roll, not a cherry-picked extreme.
     FixedRng rng(20);
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
                      rng, nullptr);
     REQUIRE(r.ok);
     // RE-DERIVED (W1-A gap 3 fix round, spec-review correction): re-verified
@@ -441,7 +441,7 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
         st.units[1].stat8 = 60;
         st.units[1].dugIn = true;  // Prepared cover eligible on the forward round (Batch C2)
         FixedRng rng(40);  // rngTerm=1.20; both units' leaderIdx defaults to -1, no leader-roll confound
-        return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        return resolveAttack(st, 0, defenderHexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     };
 
     // Hand-computed through the port's own chain (organizationStrength's own

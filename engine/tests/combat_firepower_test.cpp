@@ -794,8 +794,9 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
         FixedRng rng(20);
         AttackOptions opts;
         opts.eligibility.difficulty = difficulty;
-        return resolveAttack(f.st, 0, def.hexId, f.fx.unitTypes, f.fx.weapons, f.fx.terrFx, f.fx.transFx,
-                             f.fx.tileInfo, f.fx.map, rng, nullptr, opts);
+        return resolveAttack(f.st, 0, def.hexId,
+                             {f.fx.unitTypes, f.fx.weapons, f.fx.map, f.fx.tileInfo, f.fx.terrFx, f.fx.transFx},
+                             rng, nullptr, opts);
     };
     const AttackResult beginner = run(kBeginner);
     REQUIRE(beginner.ok);

@@ -115,7 +115,7 @@ TEST_CASE("resolveAttack's tail counts a defense for melee and ranged alike; eve
         BattleModel model = healthyCombatModel(fx, {{1000, 0, 202, 9001, 501, 2000}, {2000, 1, 203, 9001, 501, 2000}});
         BattleState& st = model.state;
         standInLine(st.units[1]);
-        REQUIRE(resolveAttack(st, 0, 203, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng,
+        REQUIRE(resolveAttack(st, 0, 203, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}, rng,
                               nullptr)
                     .ok);
         CHECK(st.units[1].defensesThisTurn == 1);
@@ -123,7 +123,8 @@ TEST_CASE("resolveAttack's tail counts a defense for melee and ranged alike; eve
         st.units[0].mp = 99;
         st.units[0].fired = false;
         const AttackResult second =
-            resolveAttack(st, 0, 203, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
+            resolveAttack(st, 0, 203, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                          rng, nullptr);
         INFO(second.reason);
         REQUIRE(second.ok);
         CHECK(st.units[1].defensesThisTurn == 2);
@@ -142,7 +143,7 @@ TEST_CASE("resolveAttack's tail counts a defense for melee and ranged alike; eve
             healthyCombatModel(fx, {{1000, 0, 202, 9001, 501, 2000}, {2000, 1, 203, 9001, 501, 50000}});
         BattleState& st = model.state;
         standInLine(st.units[1]);
-        REQUIRE(resolveAttack(st, 0, 203, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng,
+        REQUIRE(resolveAttack(st, 0, 203, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}, rng,
                               nullptr)
                     .ok);
         CHECK(st.units[1].defensesThisTurn == 0);
@@ -151,7 +152,7 @@ TEST_CASE("resolveAttack's tail counts a defense for melee and ranged alike; eve
         BattleModel model = rangedGrindModel(fx);
         BattleState& st = model.state;
         st.units[1].men = st.units[1].origMen = 500;  // s_def / s_att near 1
-        REQUIRE(resolveAttack(st, 0, 3, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng,
+        REQUIRE(resolveAttack(st, 0, 3, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}, rng,
                               nullptr)
                     .ok);
         CHECK(st.units[1].defensesThisTurn == 1);

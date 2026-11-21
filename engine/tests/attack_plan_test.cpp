@@ -147,7 +147,8 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
         REQUIRE(prepareAttackFormation(executed, 0, f.tables(), kBeginnerNoLog).ok);
         CHECK(executed.units[0].mp == 3); CHECK(executed.units[0].formation == 1);
         FixedRng rng(99);
-        REQUIRE(resolveAttack(executed, 0, 103, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo).ok);
+        REQUIRE(resolveAttack(executed, 0, 103, {f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans},
+                              rng, &undo).ok);
         CHECK(executed.units[0].mp == 0);
         f.state.units[0].mp = 5;
         requireRefusal(f, 103);
@@ -226,7 +227,7 @@ TEST_CASE("Formation collapse and fatigue run exactly once after successful pref
     rules_test::ScriptedRng rng({0});
     UndoStack undo;
     UndoEntry entry; entry.unitIdx = 0; entry.before = before.units[0]; undo.push(entry);
-    auto result = resolveAttack(f.state, 0, 102, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo);
+    auto result = resolveAttack(f.state, 0, 102, {f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans}, rng, &undo);
     CHECK_FALSE(result.ok); CHECK(f.state == before); CHECK(rng.calls.size() == 0);
     CHECK(f.state.units[0].stat7 == 90); CHECK(f.state.units[0].stat8 == 90);
     REQUIRE(undo.undoLast(f.state)); CHECK(f.state == before); CHECK(undo.empty());

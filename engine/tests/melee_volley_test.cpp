@@ -130,7 +130,7 @@ BattleModel twoDefenderMelee(const CombatFixture& t, bool rear) {
 }
 
 AttackResult runMelee(BattleState& st, const CombatFixture& t, Rng& rng, const AttackOptions& opts = {}) {
-    return resolveAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, rng,
+    return resolveAttack(st, 0, kDefenderHex, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng,
                          nullptr, opts);
 }
 
@@ -331,8 +331,9 @@ TEST_CASE("The post-volley rout pass runs only when the attacker held: 00463df0 
         st.units[1].stat7 = st.units[1].stat8 = 20;
         st.units[0].outcomeCode = seed;
         FixedRng rng(20);
-        const AttackResult r = resolveAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx,
-                                             t.tileInfo, t.map, rng, nullptr);
+        const AttackResult r = resolveAttack(st, 0, kDefenderHex,
+                                             {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                             rng, nullptr);
         REQUIRE(r.ok);
         const bool rolled = std::any_of(r.decrementLog.begin(), r.decrementLog.end(), [](const DecrementRecord& d) {
             return d.source == DecrementSource::kRoutHealth;
@@ -346,7 +347,7 @@ namespace {
 
 AttackResult attackOnce(BattleState& st, const CombatFixture& t, const AttackOptions& opts = {}) {
     FixedRng rng(20);
-    return resolveAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, rng,
+    return resolveAttack(st, 0, kDefenderHex, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng,
                          nullptr, opts);
 }
 

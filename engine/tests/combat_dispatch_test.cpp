@@ -150,8 +150,8 @@ TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackRes
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(0);
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, terrFx,
-                                         transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/510,
+                                         {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     CHECK_FALSE(r.ok);
     CHECK(r.refusal == AttackRefusal::kLimbered);
     CHECK(st.units[0].supply == 8);  // untouched: a refusal leaves state as it was
@@ -639,7 +639,7 @@ TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        resolveAttack(st, 0, /*targetHex*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     CHECK_FALSE(st.units[0].dugIn);  // item 4: attacking un-digs the ATTACKER
     CHECK(st.units[0].mp == 0);      // item 3: attacking ends the unit's turn
@@ -672,7 +672,7 @@ TEST_CASE("resolveAttack does NOT clear an ARTILLERY attacker's dug-in state -- 
 
     FixedRng rng(32767);
     const AttackResult r =
-        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        resolveAttack(st, 0, /*targetHex*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);     // item 4 fix: artillery KEEPS its entrenchment (and Prepared cover)
     CHECK(st.units[0].mp == 0);   // item 3 still applies to all classes -- the attack ends the turn
@@ -704,8 +704,8 @@ TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, 
     FixedRng rng(32767);  // never wins a leader-death roll (pctWound is always < 100)
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo,
-                     map, rng, &undo);
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
+                      rng, &undo);
 
     CHECK(r.ok);
     CHECK(st.units[1].men < 100);            // defender took casualties
@@ -738,8 +738,8 @@ TEST_CASE("resolveAttack: a routed attacker (outcomeCode==2) can still attack --
     FixedRng rng(32767);  // never wins a leader-death roll (pctWound is always < 100)
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo,
-                     map, rng, nullptr);
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
+                      rng, nullptr);
 
     CHECK(r.ok);
     CHECK(st.units[1].men < 100);  // defender took casualties, exactly like the non-routed fixture above
@@ -767,7 +767,7 @@ TEST_CASE("resolveAttack: a Specialist (class 3) attacker resolves against exact
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
                      rng, nullptr);
 
     REQUIRE(r.ok);
@@ -805,7 +805,7 @@ TEST_CASE("resolveAttack: an Artillery (Stack==2) occupant stacked with a non-ar
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
                      rng, nullptr);
 
     REQUIRE(r.ok);
@@ -846,8 +846,8 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     AttackOptions opts;
     opts.choice = StackTargetChoice::kJustArtillery;
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
-                                         transFx, tileInfo, map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1,
+                                         {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr, opts);
 
     REQUIRE(r.ok);
     // Mutation tooth: swapping the collapse back to defenders[0] (the prior,
@@ -886,8 +886,8 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
         FixedRng rng(32767);
         AttackOptions opts;
         opts.choice = choice;
-        const AttackResult r = resolveAttack(st2, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
-                                             transFx, tileInfo, map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st2, /*attackerIdx=*/0, /*targetHexId=*/1,
+                                             {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr, opts);
         REQUIRE(r.ok);
         CHECK(st2.units[1].men == 100);  // the ARTILLERY (roster index 1) is untouched
         CHECK(st2.units[2].men < 100);   // the non-artillery occupant (roster index 2) took casualties
@@ -937,7 +937,7 @@ TEST_CASE("resolveAttack: a Specialist attacking a hex holding a DEAD artillery 
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
                      rng, nullptr);
 
     REQUIRE(r.ok);
@@ -1000,7 +1000,7 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
 
     FixedRng rng(40);  // rngTerm=1.0; both units' leaderIdx defaults to -1 (no leader roll to confound)
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
                      rng, nullptr);
 
     REQUIRE(r.ok);
@@ -1056,8 +1056,8 @@ TEST_CASE("resolveAttack: cavalry melee forward uses the opponent's prepared cov
 
         const TerrFxTable terrFx = makeIntegrationCoverTerrain(6, cavalryPrepared);
         FixedRng rng(40);
-        const AttackResult result = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                                  map, rng, nullptr);
+        const AttackResult result = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
+                                                  rng, nullptr);
         REQUIRE(result.ok);
         REQUIRE(result.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
         REQUIRE(result.defenderCasualties > 0);
@@ -1098,8 +1098,8 @@ TEST_CASE("resolveAttack: a melee defender's exchange-1 shot is the forward form
         standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
         const TerrFxTable terrFx = makeIntegrationCoverTerrain(defenderPrepared, 6);
         FixedRng rng(40);
-        const AttackResult result = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                                  map, rng, nullptr);
+        const AttackResult result = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
+                                                  rng, nullptr);
         REQUIRE(result.ok);
         REQUIRE(result.dispatch == CombatDispatch::kMelee);
         REQUIRE(result.defenderCasualties == 1);  // zero Power leaves only the casualty floor
@@ -1177,7 +1177,7 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
         FixedRng rng(32767);  // never wins a leader-death roll -- keeps the compare clean
         passMeleeLadder(st.units[0]);
         const AttackResult r =
-            resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+            resolveAttack(st, 0, /*targetHex=*/102, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
         REQUIRE(r.ok);
         REQUIRE(r.rearAttack == markDefenderRear);  // the forward flag really did differ between runs
         REQUIRE(r.defenderRetreated);               // the defender fled laterally (still adjacent)
@@ -1247,7 +1247,7 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
         // retreats before it fires back; dug in it stands (combat_harness_test T2 has the numbers).
         st.units[1].dugIn = true;
         FixedRng rng(32767);     // never wins a leader-death roll
-        return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng,
+        return resolveAttack(st, 0, defenderHexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng,
                              nullptr);
     };
 
@@ -1283,7 +1283,7 @@ TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched")
 
     FixedRng rng(0);
     const AttackResult r =
-        resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     CHECK_FALSE(r.ok);
     CHECK(st.units[1].men == st.units[1].origMen);  // untouched
 }
@@ -1314,7 +1314,7 @@ TEST_CASE("resolveAttack auto-changes a march-formation melee infantry to LINE b
     FixedRng rng(40);  // clean rngTerm (40/40 = 1.0)
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        resolveAttack(st, 0, /*targetHex*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].formation == 1);  // auto-changed to line before firing
     // Attacking ENDS the unit's turn -- MP is zeroed after the attack resolves
@@ -1357,7 +1357,7 @@ TEST_CASE("resolveAttack: presentation dispatch matches the attacker's own weapo
         passWorthiness(st.units[0]);
         if (weaponId != 505) passDifficultyGate(st.units[0]);  // 004651c0 is the melee ladder's (Range <= 1)
         FixedRng rng(40);
-        return resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        return resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     };
 
     // weapon 501: Range=0 (melee), no prior attackedFromDir log -> kMelee.
@@ -1401,7 +1401,7 @@ TEST_CASE("resolveAttack: presentation dispatch is kRearAttack when 00463840 fin
 
     FixedRng rng(40);
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.rearAttack);
     CHECK(r.dispatch == CombatDispatch::kRearAttack);
@@ -1427,8 +1427,8 @@ TEST_CASE("resolveAttack: presentation indices/hex snapshots echo attacker/prima
 
     FixedRng rng(40);
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
-                                         transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1,
+                                         {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     CHECK(r.attackerIdx == 0);
     CHECK(r.defenderIdx == 1);
@@ -1451,7 +1451,7 @@ TEST_CASE("resolveAttack: an unresolved (rejected) attack leaves every presentat
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(40);
-    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE_FALSE(r.ok);
     CHECK(r.dispatch == CombatDispatch::kMelee);  // struct default, never touched
     CHECK(r.attackerIdx == -1);

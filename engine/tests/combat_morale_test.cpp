@@ -332,8 +332,8 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
-                      map, rng, nullptr);
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/102, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
+                      rng, nullptr);
     REQUIRE(r.ok);
     CHECK_FALSE(r.defenderDestroyed);          // stood fast -- not routed to destruction
     CHECK_FALSE(r.defenderRetreated);          // and did not flee either
@@ -494,8 +494,8 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
 
     FixedRng rng(32767);  // never wins a leader-death roll
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                         map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
+                                         rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.defenderRetreated);
     REQUIRE(st.units[1].hexId == 201);  // the forced lateral escape hex (F2's own citation)
@@ -1006,7 +1006,7 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
 
     FixedRng rng(32767);  // max rngTerm -- clamps fp to its own [0,0x26ac] ceiling, pushing severity to its 0.5 cap
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);          // the 1-man defender was wiped outright
     CHECK_FALSE(r.defenderRetreated);        // never reached resolveRetreatOrDestroy at all
@@ -1054,7 +1054,7 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     FixedRng rng(32767);  // never wins a leader-death roll
     passMeleeLadder(st.units[0]);
     const AttackResult r =
-        resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        resolveAttack(st, 0, /*targetHex=*/102, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.attackerCasualties > 0);  // the defenders' volley actually landed
     REQUIRE(st.units[0].men == 0);      // and wiped the 1-man attacker outright
@@ -1143,7 +1143,7 @@ TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though pre
                                 /*coverRearState=*/true) == MoraleOutcome::kRout);
 
     FixedRng rng(40);
-    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
     CHECK(st.units[0].historyStat == 0);
@@ -1214,8 +1214,8 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout -- a standing long-range d
     passWorthiness(st.units[0]);
 
     FixedRng rng(40);  // clean rngTerm; weak weapon keeps severity/casualties modest either way
-    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/104, unitTypes, rangedWeapons, terrFx, transFx,
-                                         tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/104,
+                                         {unitTypes, rangedWeapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);  // the gating dispatch this mechanism needs
     REQUIRE(st.units[1].men > 0);  // the defender survived casualties -- eligible to "still be standing"
@@ -1262,7 +1262,7 @@ struct RangedDuel {
     }
     AttackResult attack(int targetHex, int rollValue = 40) {
         FixedRng rng(rollValue);
-        return resolveAttack(st, 0, targetHex, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        return resolveAttack(st, 0, targetHex, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     }
 };
 }  // namespace
@@ -1364,8 +1364,8 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
 
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
-                                         transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1,
+                                         {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men < 1000);  // casualties actually landed -- the attrition term has real input to move
     REQUIRE(st.units[1].men > 0);    // still alive -- stood fast, not destroyed (isolates the refresh from destroy)
@@ -1520,8 +1520,8 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
         REQUIRE(st.units[1].men > 0);  // defensive: should not happen (attrition, not annihilation)
         lastStat9BeforeGate = st.units[1].stat9;
         passMeleeLadder(st.units[0]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/st.units[1].hexId, unitTypes,
-                                             weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/st.units[1].hexId,
+                                             {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
         REQUIRE(r.ok);
         // `defenderRetreated` (a genuine kRetreat, or a kRout with a legal
         // escape hex -- both go THROUGH resolveMoraleOutcome, i.e. through
@@ -1784,7 +1784,7 @@ TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when th
 
     FixedRng rng(40);
     const AttackResult r =
-        resolveAttack(st, 0, /*targetHex=*/104, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        resolveAttack(st, 0, /*targetHex=*/104, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
     // Range==1 on the defender means NO return-fire round at all (this
@@ -2108,8 +2108,8 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
 
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                         map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
+                                         rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.defenderRetreated);  // same F2 fixture as above -- kRout or kRetreat, never destroyed
     // No return-fire round landed casualties on the attacker here (the
@@ -2190,8 +2190,8 @@ TEST_CASE("resolveAttack: comboMoraleAndVp's pool/VP outputs land in state.moral
 
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                         map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
+                                         rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.defenderRetreated);
     REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
@@ -2269,7 +2269,7 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO 
 
     FixedRng rng(32767);
     passMeleeLadder(st.units[0]);
-    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);
     REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
@@ -2340,7 +2340,7 @@ TEST_CASE("resolveAttack: a kMelee attack whose attacker slot outcome is a rout 
             MoraleOutcome::kRout);
 
     FixedRng rng(32767);
-    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kMelee);
     // Stage 16 T7: the broken attacker relocates; its slot 2 runs 00498990's rout tail.
@@ -2393,7 +2393,7 @@ TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutc
     passWorthiness(st.units[0]);
 
     FixedRng rng(1);
-    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
     // Whatever the real ladder decides for the attacker (kNone if the

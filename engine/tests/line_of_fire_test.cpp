@@ -89,8 +89,9 @@ TEST_CASE("resolveAttack honours AttackOptions::eligibility.lineOfFire without m
     FixedRng rng(0);
     AttackOptions opts;
     opts.eligibility.lineOfFire = true;
-    const AttackResult r = resolveAttack(f.state, 0, 602, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                         f.trans, f.tiles, f.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(f.state, 0, 602,
+                                         {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                         rng, nullptr, opts);
     CHECK_FALSE(r.ok);
     CHECK(r.refusal == AttackRefusal::kLineOfFire);
     CHECK(f.state == before);

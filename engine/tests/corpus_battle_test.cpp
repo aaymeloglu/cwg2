@@ -485,7 +485,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         const int supplyBefore = st.units[size_t(radford)].supply;
         const BattleState beforeAtk = st;
         const AttackResult r =
-            resolveAttack(st, radford, 7030, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, &undo);
+            resolveAttack(st, radford, 7030, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, &undo);
         REQUIRE(r.ok);  // [INV] a legal attack must resolve
         assertAttackInvariants(beforeAtk, st, r, radford, 7030);  // full A-sweep incl. A2b (<=99) + A4 modal
         // KEPT grounded facts (not replayed magnitudes):
@@ -706,8 +706,8 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
         REQUIRE(defender.men > 0);  // defensive: should not happen (attrition, not annihilation)
         lastStat9BeforeGate = defender.stat9;
 
-        const AttackResult r = resolveAttack(st, radford, 7030, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                             set.map, rng, nullptr);
+        const AttackResult r = resolveAttack(st, radford, 7030, {unitTypes, weapons, set.map, tileInfo, terrFx, transFx},
+                                             rng, nullptr);
         REQUIRE(r.ok);
         // [INV] the whole point of this sweep: stat9 is a CLAMPED [1,99]
         // scalar at every single refresh, real corpus data included -- never
@@ -857,8 +857,9 @@ GrindSample runOneGrindAttack(BullGrindFixture& f, Rng& rng) {
     // attacker's, so the defender never reaches 00464330's supply <= 0 band in the window.
     f.state.units[size_t(f.boone)].supply = 10;
     rules_test::passMeleeLadder(attacker);  // the defenders' volley wears it below rung 4's 25 otherwise
-    const AttackResult r = resolveAttack(f.state, f.radford, 7030, f.unitTypes, f.weapons, f.terrFx, f.transFx,
-                                         f.tileInfo, f.set.map, rng, nullptr);
+    const AttackResult r = resolveAttack(f.state, f.radford, 7030,
+                                         {f.unitTypes, f.weapons, f.set.map, f.tileInfo, f.terrFx, f.transFx},
+                                         rng, nullptr);
     REQUIRE(r.ok);  // [INV] defender never retreats/routs within N=6 (see this block's own header)
     const AttackNumberThresholds th = calcAttackNumberThresholds(
         f.state, f.boone, f.radford, f.unitTypes, f.weapons, f.terrFx, f.transFx, f.tileInfo, f.set.map);

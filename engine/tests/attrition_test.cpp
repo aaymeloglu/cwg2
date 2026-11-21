@@ -630,8 +630,9 @@ TEST_CASE("resolveAttack: an ordinary melee is ONE exchange -- the defender's te
 
         FixedRng always(0);
         passWorthiness(st.units[0]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             always, nullptr);
         REQUIRE(r.ok);
         REQUIRE((r.dispatch == CombatDispatch::kMelee || r.dispatch == CombatDispatch::kRearAttack));
         Run run{r.defenderOutcomeKind != CombatOutcomeKind::kNone, {}};
@@ -690,8 +691,9 @@ TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary ex
         }
         passWorthiness(st.units[0]);
         FixedRng always(0);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             always, nullptr);
         REQUIRE(r.ok);
         // dispatch + attacker's own health loss + this attack's own return-
         // fire casualty count (so the ranged-mutual call site below can

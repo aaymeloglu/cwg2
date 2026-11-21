@@ -542,8 +542,9 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         return std::pair{r, st};
@@ -605,8 +606,9 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
         AttackOptions opts;
         opts.charge = true;
         opts.chargeRolls = rollsUsed;
-        const AttackResult r = resolveAttack(st, 1, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
-                                             fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, 1, 1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         INFO("rear=" << rear);
         REQUIRE(r.ok);
         CHECK(r.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
@@ -633,8 +635,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker a
     AttackOptions opts;
     opts.charge = true;
     opts.chargeRolls = 3;
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
     REQUIRE_FALSE(r.ok);
     CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
     CHECK(r.refusal == AttackRefusal::kChargeNoSupply);  // 00491260 rung 8 via ChargeIntent::kAccepted
@@ -655,8 +658,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at EXACTLY supp
     opts.charge = true;
     opts.chargeRolls = 3;
     passMeleeLadder(st.units[1]);
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
     REQUIRE(r.ok);
     CHECK(r.charged);
     CHECK(st.units[1].supply == 1);
@@ -679,8 +683,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) 
     AttackOptions opts;
     opts.charge = true;
     opts.chargeRolls = 3;
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
     REQUIRE_FALSE(r.ok);
     CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
     CHECK(r.refusal == AttackRefusal::kChargeNoSupply);  // 00491260 rung 8 via ChargeIntent::kAccepted
@@ -702,8 +707,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a RANGED (Range>1) attacker 
     AttackOptions opts;
     opts.charge = true;
     opts.chargeRolls = 3;
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
     // The ordinary flat -1 still applies (CR 0xd) -- only the CHARGE's own
@@ -738,8 +744,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a ranged (Range>1) attack is i
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
         return std::pair{r, st};
@@ -769,8 +776,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"m
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
         return std::pair{r, st};
@@ -804,8 +812,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge against a defender that stands, w
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);  // stood fast -- the skip's own precondition
@@ -869,8 +878,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passWorthiness(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         REQUIRE(r.defenderRetreated);
@@ -912,8 +922,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passWorthiness(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         CHECK(st.units[2].men == 0);
@@ -959,8 +970,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.rearAttack);
         REQUIRE(r.dispatch == CombatDispatch::kRearAttack);

@@ -96,8 +96,9 @@ TEST_CASE("resolveAttack routes a surprise attack to the 0048c510 wrapper; a def
         standInLine(st.units[0]);
         if (inLine) standInLine(st.units[2]);
         FixedRng rng(20);
-        const AttackResult r = resolveAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx,
-                                             t.tileInfo, t.map, rng, nullptr);
+        const AttackResult r = resolveAttack(st, 0, kDefenderHex,
+                                             {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                             rng, nullptr);
         REQUIRE(r.ok);
         CHECK(r.dispatch == (inLine ? CombatDispatch::kMelee : CombatDispatch::kRearAttack));
         CHECK(r.meleeReason == (inLine ? MeleeDispatchReason::kOrdinary : MeleeDispatchReason::kSurprise));
@@ -118,8 +119,9 @@ TEST_CASE("resolveAttack dispatches on the cell's first occupant, before the slo
         const int infantryIdx = artilleryFirst ? 3 : 2;
         standInLine(st.units[size_t(artilleryIdx)]);  // the artillery in line, the infantry in formation 0
         FixedRng rng(20);
-        const AttackResult r = resolveAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx,
-                                             t.tileInfo, t.map, rng, nullptr);
+        const AttackResult r = resolveAttack(st, 0, kDefenderHex,
+                                             {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                             rng, nullptr);
         REQUIRE(r.ok);
         CHECK(r.defenderIdx == infantryIdx);  // slot 0 after fixupDefenderSet's Stack sort, either way
         CHECK(r.dispatch == (artilleryFirst ? CombatDispatch::kMelee : CombatDispatch::kRearAttack));

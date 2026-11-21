@@ -1209,9 +1209,7 @@ struct AttackOptions {
     // Stage 16 T2a: the oracle replay's seam (AttackTestSeam); null outside tests.
     const AttackTestSeam* testSeam = nullptr;
 };
-AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
-                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
-                           const AttackOptions& opts = {});
+AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const RuleTables& tables, Rng& rng,
+                           UndoStack* undo, const AttackOptions& opts = {});
 
 }  // namespace cwg2

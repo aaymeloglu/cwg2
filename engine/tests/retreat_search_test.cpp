@@ -1046,8 +1046,9 @@ TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackO
     AttackOptions opts;
     opts.eligibility.difficulty = 1;
     FixedRng r55(55);
-    const AttackResult r = resolveAttack(f.b.state, f.opp, 202, f.b.types, f.b.weapons, f.b.terrain, f.b.trans,
-                                         f.b.tiles, f.b.map, r55, nullptr, opts);
+    const AttackResult r = resolveAttack(f.b.state, f.opp, 202,
+                                         {f.b.types, f.b.weapons, f.b.map, f.b.tiles, f.b.terrain, f.b.trans},
+                                         r55, nullptr, opts);
     REQUIRE(r.ok);
     REQUIRE(r.defenderRetreated);
     REQUIRE(f.u().hexId == 103);
@@ -1080,8 +1081,9 @@ TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (
         AttackOptions opts;
         opts.timeOfDayBonus = boost;
         FixedRng combatDraws(0);  // firepower and leader rolls only; the stat rolls draw nothing (T2b)
-        const AttackResult r = resolveAttack(f.b.state, f.opp, 202, f.b.types, f.b.weapons, f.b.terrain, f.b.trans,
-                                             f.b.tiles, f.b.map, combatDraws, nullptr, opts);
+        const AttackResult r = resolveAttack(f.b.state, f.opp, 202,
+                                             {f.b.types, f.b.weapons, f.b.map, f.b.tiles, f.b.terrain, f.b.trans},
+                                             combatDraws, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
         REQUIRE((trapped ? r.defenderTrappedDestroyed : r.defenderRetreated));
