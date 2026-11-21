@@ -37,7 +37,7 @@ TerrFxTable coverTerrainFor(int unitClass, int prepared, int natural) {
 double coverFirepower(const BattleState& state, const TerrFxTable& terrain, FirePowerContext context,
                       const SpreadTable& weapons = makeWeapons()) {
     return firePowerDeterministic(state, 0, 1, makeUnitTypes(), weapons, terrain, makeUniformTransFx(),
-                                  makeUniformTileInfo(), makeUniformMap(3, 3), context);
+                                  makeUniformTileInfo(), makeUniformMap(3, 3), context, 0);
 }
 }  // namespace
 
@@ -57,9 +57,9 @@ TEST_CASE("firepower cover modes select prepared or natural for dug-in shooter")
     const TransFxTable trans = makeUniformTransFx();
     FirePowerContext context;
     context.coverMode = FirePowerCoverMode::kPreparedOrNatural;
-    const double prepared = firePowerDeterministic(state, 0, 1, types, weapons, terrain, trans, tiles, map, context);
+    const double prepared = firePowerDeterministic(state, 0, 1, types, weapons, terrain, trans, tiles, map, context, 0);
     context.coverMode = FirePowerCoverMode::kNaturalForMelee;
-    const double natural = firePowerDeterministic(state, 0, 1, types, weapons, terrain, trans, tiles, map, context);
+    const double natural = firePowerDeterministic(state, 0, 1, types, weapons, terrain, trans, tiles, map, context, 0);
     CHECK(prepared == Catch::Approx(7.056));  // 6 * 2.1 * .5 * (1 + 6 * .02)
     CHECK(natural == Catch::Approx(6.552));   // 6 * 2.1 * .5 * (1 + 2 * .02)
 }
@@ -147,7 +147,7 @@ TEST_CASE("live firepower mode one rounds after one formula RNG draw") {
     context.coverMode = FirePowerCoverMode::kNaturalForMelee;
     const int firePower = attackFirePowerTotal(state, 0, 1, makeUnitTypes(), makeWeapons(), makeUniformTerrFx(),
                                                makeUniformTransFx(), makeUniformTileInfo(), makeUniformMap(3, 3),
-                                               rng, context);
+                                               rng, context, 0);
     CHECK(firePower == 7);  // round(6 * 2.1 * .5 * 1.04 * 1.0)
     CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 39}});
 }
@@ -162,7 +162,7 @@ TEST_CASE("live firepower rounds at the 9900 upper cap boundary") {
         state.units[0].origMen = men;
         return attackFirePowerTotal(state, 0, 1, makeUnitTypes(), makeWeapons(), makeUniformTerrFx(),
                                     makeUniformTransFx(), makeUniformTileInfo(), makeUniformMap(3, 3), rng,
-                                    context);
+                                    context, 0);
     };
     // Strengths round to 9065 and 9067. Multiply by 1.04 * .5 * 2.1:
     // 9898.98 -> 9899; 9901.164 -> 9901, capped to 9900.

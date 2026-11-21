@@ -245,15 +245,12 @@ struct FirePowerContext {
     // FORWARD shot of an indirect attack; the return-fire context keeps 1.0
     // (the counter-fire multipliers :245-260 are #11, out of scope).
     double indirectFireMultiplier = 1.0;
-    // DAT_005f3df8, 00466190's arm (fireEstimateBaseTerm): the attack's difficulty, set
-    // once per entry point (resolveAttack, the morale checks); 0 = Beginner.
-    int difficulty = 0;
 };
 
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         Rng& rng, const FirePowerContext& context);
+                         Rng& rng, const FirePowerContext& context, int difficulty);
 
 // Deterministic core of attackFirePowerTotal, with the SAME multiplication
 // chain minus the `rngTerm` sub-term (added Task 10 polish round -- team-
@@ -273,7 +270,10 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
 double firePowerDeterministic(const BattleState& state, int attackerIdx, int defenderIdx,
                               const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                               const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                              const FirePowerContext& context);
+                              const FirePowerContext& context, int difficulty);
+
+// `difficulty` (both): DAT_005f3df8, 00466190's arm (fireEstimateBaseTerm), passed by every entry point
+// (resolveAttack, the morale checks); 0 = Beginner.
 
 // combat_DrlAttackSeverity (`00462700`, combat.md's own "Live combat formula
 // family" section): the casualty-severity RATIO (0..0.5) applied to

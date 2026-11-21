@@ -34,7 +34,7 @@ int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const Fir
     const RuleTables& t = in.tables;
     return firePowerFor(in, shooterIdx,
                         attackFirePowerTotal(in.state, shooterIdx, victimIdx, t.unitTypes, t.weapons, t.terrFx,
-                                             t.transFx, t.tileInfo, t.map, in.rng, fire));
+                                             t.transFx, t.tileInfo, t.map, in.rng, fire, in.rolls.difficulty));
 }
 
 CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double severity, int leaderArg,

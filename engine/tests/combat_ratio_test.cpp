@@ -166,9 +166,9 @@ TEST_CASE("morale ratios: directed two-shooter stack rounds each mode-zero shot 
             FirePowerContext direct;
             FirePowerContext aggregate;
             aggregate.coverMode = FirePowerCoverMode::kPreparedOrNatural;
-            CHECK(roundHalfAway(firePowerDeterministic(st, 1, 0, types, weapons, terrain, trans, tiles, map, direct)) == 17);
-            CHECK(roundHalfAway(firePowerDeterministic(st, 0, 0, types, weapons, terrain, trans, tiles, map, aggregate)) == 16);
-            CHECK(roundHalfAway(firePowerDeterministic(st, 2, 0, types, weapons, terrain, trans, tiles, map, aggregate)) == 18);
+            CHECK(roundHalfAway(firePowerDeterministic(st, 1, 0, types, weapons, terrain, trans, tiles, map, direct, 0)) == 17);
+            CHECK(roundHalfAway(firePowerDeterministic(st, 0, 0, types, weapons, terrain, trans, tiles, map, aggregate, 0)) == 16);
+            CHECK(roundHalfAway(firePowerDeterministic(st, 2, 0, types, weapons, terrain, trans, tiles, map, aggregate, 0)) == 18);
         }
         const auto outcome = [&](const BattleState& value, bool rear) {
             return retreat ? retreatCheck(value, 0, 1, types, weapons, terrain, trans, tiles, map, kBeginner, rear)

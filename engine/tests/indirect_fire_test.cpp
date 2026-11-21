@@ -120,9 +120,9 @@ TEST_CASE("FirePowerContext multiplier scales the deterministic firepower exactl
     FirePowerContext scaled;
     scaled.indirectFireMultiplier = 0.7;
     const double a = firePowerDeterministic(f.state, 0, 1, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                            f.trans, f.tiles, f.map, base);
+                                            f.trans, f.tiles, f.map, base, 0);
     const double b = firePowerDeterministic(f.state, 0, 1, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                            f.trans, f.tiles, f.map, scaled);
+                                            f.trans, f.tiles, f.map, scaled, 0);
     CHECK(b == a * 0.7);
 }
 

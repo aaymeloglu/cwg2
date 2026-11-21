@@ -190,7 +190,7 @@ namespace {
 double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx, const SpreadTable& unitTypes,
                      const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                      const TileInfoTable& tileInfo, const ScenarioMap& map, double rngTerm,
-                     const FirePowerContext& context) {
+                     const FirePowerContext& context, int difficulty) {
     const bool isReturnFire = context.formula == FirePowerFormula::kHandToHand;
     const bool twoDefenderStack = context.twoDefenderStack;
     const StackTargetChoice stackChoice = context.stackChoice;
@@ -217,7 +217,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
 
     // term1 -- FUN_00466190 (fireEstimateBaseTerm, fire_terms.h has both arms): stat9 + 210 at
     // difficulty 0 (4661ae), the leader/stat sum otherwise (Stage 16 T2c, owner ruling 8a).
-    const double term1 = fireEstimateBaseTerm(state, attacker, context.difficulty);
+    const double term1 = fireEstimateBaseTerm(state, attacker, difficulty);
 
     const int attackerWeaponRange = weaponIntCol(attacker, weapons, "Range", 0);
     const int attackerClass = unitClassOf(attacker, unitTypes);
@@ -472,7 +472,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         Rng& rng, const FirePowerContext& context) {
+                         Rng& rng, const FirePowerContext& context, int difficulty) {
     // FIX (Stage 7 Task 9 Wave 2 fix round, item #8 -- THE decompiler-mangled
     // noise term, root cause of the "casualties seem whacked" report):
     // FUN_00466490's decompiled C (`iVar1 = rng_RandCrt(); return iVar1 /
@@ -510,7 +510,7 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     const double rngTerm = (double(rng.roll(0, 39)) + 80.0) * 0.01;
     const double firePowerD =
         firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                     rngTerm, context);
+                     rngTerm, context, difficulty);
     int firePower = roundHalfAway(firePowerD);
     // FUN_004654d0/00465830 round first, then cap only values above 9900.
     // Valid roster data produces nonnegative firepower; no lower clamp is in
@@ -522,11 +522,11 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
 double firePowerDeterministic(const BattleState& state, int attackerIdx, int defenderIdx,
                               const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                               const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                              const FirePowerContext& context) {
+                              const FirePowerContext& context, int difficulty) {
     // Current deterministic callers use the no-op stack choice (false/kNone);
     // the context keeps that choice explicit without consuming RNG.
     return firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                         1.0, context);
+                         1.0, context, difficulty);
 }
 
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
@@ -1238,10 +1238,9 @@ int hexFirePowerAgainst(const BattleState& state, int shooterHexId, int targetId
     FirePowerContext context;
     context.coverMode = FirePowerCoverMode::kPreparedOrNatural;
     context.coverRearState = coverRearState;
-    context.difficulty = difficulty;
     for (int shooterIdx : state.unitsAt(shooterHexId)) {
         const double fp = firePowerDeterministic(state, shooterIdx, targetIdx, unitTypes, weapons,
-                                                 terrFx, transFx, tileInfo, map, context);
+                                                 terrFx, transFx, tileInfo, map, context, difficulty);
         total += std::min(roundHalfAway(fp), 0x26ac);
     }
     return total;
@@ -1257,9 +1256,8 @@ int directFirePower(const BattleState& state, int shooterIdx, int targetIdx, con
     FirePowerContext context;
     context.coverMode = FirePowerCoverMode::kNaturalForMelee;
     context.coverRearState = coverRearState;
-    context.difficulty = difficulty;
     return std::min(roundHalfAway(firePowerDeterministic(state, shooterIdx, targetIdx, unitTypes, weapons, terrFx,
-                                                         transFx, tileInfo, map, context)),
+                                                         transFx, tileInfo, map, context, difficulty)),
                     0x26ac);
 }
 
@@ -1480,8 +1478,7 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
                                     .stackChoice = opts.choice,
                                     .coverMode = FirePowerCoverMode::kNaturalForMelee,
                                     .coverRearState = false,
-                                    .indirectFireMultiplier = forwardIndirectMultiplier,
-                                    .difficulty = in.rolls.difficulty};
+                                    .indirectFireMultiplier = forwardIndirectMultiplier};
         // Main/forward round: the defender is the victim -> Prepared cover is eligible (Batch C2).
         const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, SeverityInputs{.preparedCoverEligible = true},
                                          /*leaderArg=*/0, /*leaderRearBonus=*/result.rearAttack,
@@ -1515,8 +1512,7 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
                                     .stackChoice = StackTargetChoice::kNone,
                                     .coverMode = FirePowerCoverMode::kPreparedOrNatural,
                                     .coverRearState = false,
-                                    .indirectFireMultiplier = 1.0,
-                                    .difficulty = in.rolls.difficulty};
+                                    .indirectFireMultiplier = 1.0};
         // The attacker is the victim -> param_5=1 forces Natural cover (Batch C2), never Prepared.
         const ShotResult shot = fireShot(in, primaryDefenderIdx, attackerIdx, fire, SeverityInputs{.preparedCoverEligible = false},
                                          /*leaderArg=*/0, /*leaderRearBonus=*/false, &result.attackerCasualties);

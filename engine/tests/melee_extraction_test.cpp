@@ -52,9 +52,10 @@ struct HandShot {
     int menLost = 0;
     double severity = 0.0;
 };
-HandShot forwardShotByHand(BattleState& st, const CombatFixture& t, Rng& rng, const FirePowerContext& fire) {
+HandShot forwardShotByHand(BattleState& st, const CombatFixture& t, Rng& rng, const FirePowerContext& fire,
+                           int difficulty = 0) {
     const int fp = attackFirePowerTotal(st, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
-                                        rng, fire);
+                                        rng, fire, difficulty);
     HandShot shot;
     shot.severity = attackSeverity(st, 1, 0, fp, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
                                    SeverityInputs{.preparedCoverEligible = true});
@@ -279,8 +280,8 @@ TEST_CASE("resolveAttack: a ranged attack's forward shot reads the attack's diff
     const auto byHand = [&](int difficulty) {
         BattleModel model = rangedGrindModel(t);
         FixedRng rng(20);
-        const FirePowerContext fire{.coverMode = FirePowerCoverMode::kNaturalForMelee, .difficulty = difficulty};
-        return forwardShotByHand(model.state, t, rng, fire).menLost;
+        const FirePowerContext fire{.coverMode = FirePowerCoverMode::kNaturalForMelee};
+        return forwardShotByHand(model.state, t, rng, fire, difficulty).menLost;
     };
     REQUIRE(byHand(0) != byHand(1));
     for (const int difficulty : {0, 1}) {

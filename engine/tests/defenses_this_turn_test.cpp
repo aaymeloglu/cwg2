@@ -165,7 +165,7 @@ TEST_CASE("term5 scales the shooter's firepower and the enemy fire estimate [RE 
     BattleState& st = model.state;
     const auto firePower = [&] {
         return firePowerDeterministic(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
-                                      FirePowerContext{});
+                                      FirePowerContext{}, 0);
     };
     const auto enemyEstimate = [&] { return fireEstimateForEnemyUnit(st, 0, 1, fx.unitTypes, fx.weapons, 0); };
     const auto ownEstimate = [&] { return fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons, 0); };

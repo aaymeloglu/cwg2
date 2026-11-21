@@ -81,8 +81,7 @@ struct MeleeExchange {
                 .stackChoice = ctx.opts.choice,
                 .coverMode = mode,
                 .coverRearState = spec.coverRearState,
-                .indirectFireMultiplier = 1.0,
-                .difficulty = in.rolls.difficulty};
+                .indirectFireMultiplier = 1.0};
     }
 
     // H (00465830), RNG on (arg 4 = 1 at every exchange-2 call, R6); it fixes cover mode 1.
