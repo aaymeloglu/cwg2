@@ -9124,3 +9124,15 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
 - `004756e0`'s gate `[0x4f2784]` > 1 → 0 (meaning not pinned).
 - In a `0048c510` exchange 2 a flagged defender trapped by `00498be0` is not deleted by that tail.
 - `00466590`'s third caller `0046611f` and the `+0xcc` loader writes were not walked.
+
+## Stage 16 T4 port bounds (2026-11-21)
+
+- Direct ranged order on a two-unit hex: the original shows the 490817 notice before the
+  fish-in-barrel `0x69` question (`LAB_00490bc9`); the port asks `0x69` first
+  (`resolveOrDeferStackChoice` runs before `planAttack`), then the notice. Indirect orders keep
+  the original order (`finishIndirect`: notice, then `0x69`).
+- The ranged ladder's hostile-hex test (`4907cc`) reads the target cell's owner side; the port
+  reads the first occupant's side (the direct ladder already refuses a friendly target; an
+  indirect scatter onto a friendly-occupied hex skips the notice like the original).
+- The notice (`NoticeBox` with a title) is shown to a human attacker only; the AI's turn
+  auto-answers `00483e50` audience 3 with no draw (task-time pin), so the AI path never pends.

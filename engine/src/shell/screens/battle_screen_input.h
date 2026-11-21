@@ -237,8 +237,9 @@ public:
     // The consent answer. BOTH answers roll first (00490430:90-108 runs before
     // code 10 is returned); No then returns silently (00490330 case 10).
     AttackResult resolvePendingIndirectFire(bool yes);
-    // Resolves an already-rolled shot: the fish-in-barrel check on
-    // shot.finalHexId (human: stashed as a pending stack choice carrying the
+    // Resolves an already-rolled shot: on a hostile final hex the ranged ladder's
+    // notice (490817, human only: pendingOrderNotice_), then the fish-in-barrel check
+    // on shot.finalHexId (human: stashed as a pending stack choice carrying the
     // shot; AI: its constant answer), else finalizeAttack. Public as the
     // shot-injection point (BattleScreenTestApi::devFinishIndirectShot).
     AttackResult finishIndirect(int unitIdx, const IndirectShot& shot);
@@ -329,6 +330,28 @@ public:
     // 00416c10 416d7a..416d9f: Yes clears the code to 0 and the attack proceeds (after a
     // staleness check); No passes -1 to 00490330 (No_sir).
     AttackResult resolvePendingFlankConfirm(bool yes);
+
+    // 00491260 4915be / 00490430 490817 (Q2): the ladder's NOTICE / SURPRISE box for a
+    // human attacker, held before the attack executes (the original shows it inside the
+    // ladder, before the approach move). An AI attacker never sees it: 00483e50's
+    // audience 3 auto-answers on the AI's turn with no draw (combat.md task-time pins).
+    // Nothing can intervene while it is open; resumption re-checks the snapshots anyway.
+    struct PendingOrderNotice {
+        LadderNotice notice;
+        AttackPlan plan;                       // the plan to execute (unused for an indirect order)
+        StackTargetChoice choice = StackTargetChoice::kNone;
+        bool charge = false;
+        int chargeRolls = 0;
+        std::optional<IndirectShot> indirect;  // an indirect order resumes at its stack choice
+        int attackerIdx = -1;
+        int targetHexId = -1;                  // the hex whose occupants were snapshotted
+        BattleUnit attackerAtRequest;
+        std::vector<std::pair<int, BattleUnit>> targetsAtRequest;
+        int currentSideAtRequest = 0;
+    };
+    const std::optional<PendingOrderNotice>& pendingOrderNotice() const { return pendingOrderNotice_; }
+    // OK on the notice: the attack runs now (after a staleness check).
+    AttackResult resolvePendingOrderNotice();
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
     // (synthetic rejection) unless a unit of the CURRENT side is selected,
@@ -601,6 +624,13 @@ private:
     // WARNING modal (pendingFlankConfirm_) and the AI's 00477660 answer 7 refuses, silently.
     AttackResult proceedWithPlan(const AttackPlan& plan, StackTargetChoice choice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
+    // finishIndirect after the notice: the fish-in-barrel check, then finalizeAttack.
+    AttackResult finishIndirectStackChoice(int unitIdx, const IndirectShot& shot);
+    // Whether the state an order was accepted in still holds (the pending modals' port-only
+    // defensive check): the side to move, the attacker and the target hex's occupants.
+    bool orderStateUnchanged(int attackerIdx, int targetHexId, const BattleUnit& attackerAtRequest,
+                             const std::vector<std::pair<int, BattleUnit>>& targetsAtRequest,
+                             int currentSideAtRequest) const;
     // issueAttackOrder's indirect route; the caller has validated `unitIdx`
     // (selected, in range, the acting side's).
     AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
@@ -618,6 +648,7 @@ private:
     std::array<bool, 2> chargeArmed_{};
     std::optional<PendingChargeAttack> pendingChargeAttack_;
     std::optional<PendingFlankConfirm> pendingFlankConfirm_;
+    std::optional<PendingOrderNotice> pendingOrderNotice_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;

@@ -657,6 +657,15 @@ TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank
         REQUIRE(planned.result.ok);
         CHECK(planned.plan->fromHexId == 808);
         CHECK(planned.plan->flankWarning);
+        // Stage 16 T4: rung 9's -1 skips the notice block (4915be), so the plan carries none even when
+        // 00463840 would answer for the target from the attack-from hex.
+        auto surprise = f;
+        surprise.state.units[1].attackedFromDir.fill(true);
+        REQUIRE(orderLadderNotice(surprise.state, 808, 809, LadderKind::kMelee, f.types, f.weapons, f.map));
+        const auto flankPlan = plan(surprise);
+        REQUIRE(flankPlan.plan);
+        CHECK(flankPlan.plan->flankWarning);
+        CHECK_FALSE(flankPlan.plan->ladderNotice);
     }
     {
         const auto f = setup({909}, 11);  // SW 709 open grass (Flee 3) admits

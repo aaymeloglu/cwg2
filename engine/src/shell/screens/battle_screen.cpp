@@ -1223,7 +1223,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
     }
 }
 
-void BattleScreen::onTurnModalDismissed() {
+void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     // openNextModal() opens modalQueue_'s next message (the ending-side
     // arrival modal, the handover modal, or the new-side arrival modal --
     // whichever is left) or, once the queue is drained, runs the
@@ -1232,6 +1232,11 @@ void BattleScreen::onTurnModalDismissed() {
     // between enter()'s own centering call and this dismiss) and a real
     // handover re-center on every half after.
     closeModal();
+    if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice) {
+        modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
+        dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now
+        return;
+    }
     openNextModal();
 }
 
@@ -1465,9 +1470,22 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
         openStackChoiceModal();
     } else if (input_.pendingChargeAttack()) {
         openChargeModal();
+    } else if (input_.pendingOrderNotice()) {
+        openOrderNotice();
     } else if (result) {
         presentAttackResult(ctx, *result);
     }
+}
+
+void BattleScreen::openOrderNotice() {
+    const auto& pending = input_.pendingOrderNotice();
+    if (!pending) return;
+    modalQueue_.clear();
+    pendingAttackTable_.reset();
+    modalQueuePurpose_ = ModalQueuePurpose::kOrderNotice;
+    auto box = std::make_unique<NoticeBox>(ladderNoticeBody(pending->notice.bodyId));
+    box->setTitle(ladderNoticeTitle(pending->notice.titleId));  // 382 "NOTICE" / 385 "SURPRISE ATTACK !!!"
+    openTurnModal(std::move(box));
 }
 
 void BattleScreen::openFlankWarningModal() {
@@ -1802,7 +1820,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     switch (openModal_) {
         case ModalKind::kTurn:
             turnModal_->handleEvent(ctx, e);
-            if (turnModal_->dismissed()) onTurnModalDismissed();
+            if (turnModal_->dismissed()) onTurnModalDismissed(ctx);
             return;  // the modal swallows every event while open (notice.h)
         case ModalKind::kConfirm:
             confirmModal_->handleEvent(ctx, e);

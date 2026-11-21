@@ -120,6 +120,17 @@ struct BattleScreenTestApi {
     static const ConfirmModal* flankWarningModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kFlankWarning);
     }
+    // The order ladders' NOTICE / SURPRISE box (pendingOrderNotice), shown before the attack.
+    static bool orderNoticeOpen(const BattleScreen& s) {
+        return isOpen(s, BattleScreen::ModalKind::kTurn) &&
+               s.modalQueuePurpose_ == BattleScreen::ModalQueuePurpose::kOrderNotice;
+    }
+    static std::string orderNoticeTitle(const BattleScreen& s) {
+        return orderNoticeOpen(s) ? s.turnModal_->title() : std::string();
+    }
+    static std::string orderNoticeText(const BattleScreen& s) {
+        return orderNoticeOpen(s) ? s.turnModal_->message() : std::string();
+    }
     // P-14: inject an already-rolled shot for `unitIdx` (no seed search) and
     // run the same pending dispatch a real order does.
     static AttackResult devFinishIndirectShot(BattleScreen& s, AppContext& ctx, int unitIdx,

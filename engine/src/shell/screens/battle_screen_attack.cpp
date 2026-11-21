@@ -268,6 +268,22 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
     const int attackerSide = model_.state.units[size_t(unitIdx)].side;
     if (!finalOccupants.empty() && model_.state.units[size_t(finalOccupants[0])].side == attackerSide)
         return finalizeAttack(unitIdx, shot.aimedHexId, indirectOptions(shot, StackTargetChoice::kJustArtillery));
+    // 490817: on a hostile hex the notice loop runs on the post-scatter hex from the
+    // attacker's own hex (490502), before the 0x69 question (LAB_00490bc9).
+    if (!model_.aiControlled[size_t(attackerSide)]) {
+        const BattleUnit& attacker = model_.state.units[size_t(unitIdx)];
+        if (const auto notice = orderLadderNotice(model_.state, attacker.hexId, shot.finalHexId, LadderKind::kRanged,
+                                                  unitTypes_, weapons_, model_.set.map)) {
+            pendingOrderNotice_ = PendingOrderNotice{*notice, {}, StackTargetChoice::kNone, false, 0, shot, unitIdx,
+                shot.finalHexId, attacker, targetSnapshots(model_.state, shot.finalHexId), model_.state.currentSide};
+            return {};  // synthetic placeholder -- caller checks pendingOrderNotice() first
+        }
+    }
+    return finishIndirectStackChoice(unitIdx, shot);
+}
+
+AttackResult BattleScreenInput::finishIndirectStackChoice(int unitIdx, const IndirectShot& shot) {
+    const int attackerSide = model_.state.units[size_t(unitIdx)].side;
     const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, shot.finalHexId, unitTypes_, weapons_);
     StackTargetChoice choice = StackTargetChoice::kNone;
     if (which != StackChoiceModal::kNone) {
@@ -325,9 +341,26 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
     return {};  // synthetic placeholder -- caller checks pendingChargeAttack() first
 }
 
+bool BattleScreenInput::orderStateUnchanged(int attackerIdx, int targetHexId, const BattleUnit& attackerAtRequest,
+                                            const std::vector<std::pair<int, BattleUnit>>& targetsAtRequest,
+                                            int currentSideAtRequest) const {
+    return model_.state.currentSide == currentSideAtRequest &&
+           model_.state.units[size_t(attackerIdx)] == attackerAtRequest &&
+           targetSnapshots(model_.state, targetHexId) == targetsAtRequest;
+}
+
 AttackResult BattleScreenInput::proceedWithPlan(const AttackPlan& plan, StackTargetChoice choice, bool charge,
                                                 int chargeRolls) {
-    if (!plan.flankWarning) return executeAttackPlan(plan, choice, charge, chargeRolls);
+    if (!plan.flankWarning) {
+        // The notice belongs to code 0 only: a flank plan never carries one.
+        if (plan.ladderNotice && !model_.aiControlled[size_t(model_.state.currentSide)]) {
+            pendingOrderNotice_ = PendingOrderNotice{*plan.ladderNotice, plan, choice, charge, chargeRolls,
+                std::nullopt, plan.attackerIdx, plan.targetHexId, model_.state.units[size_t(plan.attackerIdx)],
+                targetSnapshots(model_.state, plan.targetHexId), model_.state.currentSide};
+            return {};  // synthetic placeholder -- caller checks pendingOrderNotice() first
+        }
+        return executeAttackPlan(plan, choice, charge, chargeRolls);
+    }
     if (model_.aiControlled[size_t(model_.state.currentSide)])
         return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));  // 00477660 case 0x65 -> 7
     pendingFlankConfirm_ = PendingFlankConfirm{plan, choice, charge, chargeRolls,
@@ -343,10 +376,21 @@ AttackResult BattleScreenInput::resolvePendingFlankConfirm(bool yes) {
     if (!yes) return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));  // 416d9f -> 00490330 default
     // Port-only defensive path, the Charge/indirect precedent: nothing can intervene while
     // the modal is open, but stale consent never executes.
-    if (model_.state.currentSide != pending.currentSideAtRequest ||
-        model_.state.units[size_t(pending.plan.attackerIdx)] != pending.attackerAtRequest ||
-        targetSnapshots(model_.state, pending.plan.targetHexId) != pending.targetsAtRequest)
+    if (!orderStateUnchanged(pending.plan.attackerIdx, pending.plan.targetHexId, pending.attackerAtRequest,
+                             pending.targetsAtRequest, pending.currentSideAtRequest))
         return rejectAttackPlan({false, kAttackChangedReason});
+    return executeAttackPlan(pending.plan, pending.choice, pending.charge, pending.chargeRolls);
+}
+
+AttackResult BattleScreenInput::resolvePendingOrderNotice() {
+    if (!pendingOrderNotice_) return {};
+    const PendingOrderNotice pending = std::move(*pendingOrderNotice_);
+    pendingOrderNotice_.reset();
+    // Port-only defensive path (the Charge / flank precedent).
+    if (!orderStateUnchanged(pending.attackerIdx, pending.targetHexId, pending.attackerAtRequest,
+                             pending.targetsAtRequest, pending.currentSideAtRequest))
+        return rejectAttackPlan({false, kAttackChangedReason});
+    if (pending.indirect) return finishIndirectStackChoice(pending.attackerIdx, *pending.indirect);
     return executeAttackPlan(pending.plan, pending.choice, pending.charge, pending.chargeRolls);
 }
 

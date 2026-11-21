@@ -92,3 +92,33 @@ TEST_CASE("setStyle overrides the panel style and the message-body ink for this 
     stillPlain.render(ctx, fbUnaffected);
     CHECK(fbUnaffected.pixel(kPanel.x, kPanel.y) != 9);
 }
+
+TEST_CASE("NoticeBox draws an optional title above the message and keeps the untitled layout", "[stage16][notice-screen]") {
+    AppContext ctx{};
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
+    ctx.style.resolve(ctx.palette.master());
+    const int lineH = ctx.menuFont->height() + 2;
+    constexpr int kUntitledH = 76;  // the one-line panel of the setStyle case above
+    const auto panelTop = [](int h) { return (IndexedFramebuffer::kHeight - h) / 2; };
+
+    IndexedFramebuffer untitled;
+    untitled.clear(200);
+    NoticeBox plain("One line");
+    plain.render(ctx, untitled);
+    CHECK(plain.title().empty());
+    CHECK(untitled.pixel((IndexedFramebuffer::kWidth - 360) / 2, panelTop(kUntitledH)) != 200);
+    CHECK(untitled.pixel((IndexedFramebuffer::kWidth - 360) / 2, panelTop(kUntitledH) - 1) == 200);
+
+    IndexedFramebuffer titled;
+    titled.clear(200);
+    NoticeBox box("One line");
+    box.setTitle("NOTICE");
+    box.render(ctx, titled);
+    CHECK(box.title() == "NOTICE");
+    // One more line: the panel grows by a line height, centred, so its top moves up by half of it.
+    const int titledTop = panelTop(kUntitledH + lineH);
+    CHECK(titled.pixel((IndexedFramebuffer::kWidth - 360) / 2, titledTop) != 200);
+    CHECK(titled.pixel((IndexedFramebuffer::kWidth - 360) / 2, titledTop - 1) == 200);
+    box.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    CHECK(box.dismissed());
+}

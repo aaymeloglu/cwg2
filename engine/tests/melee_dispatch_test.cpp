@@ -253,4 +253,15 @@ TEST_CASE("planAttack carries the ladder notice on a code-0 plan, melee and rang
         REQUIRE(ordinary.plan);
         CHECK_FALSE(ordinary.plan->ladderNotice);
     }
+    SECTION("ranged (a Range-5 gun three hexes away) on a target attacked from behind: {382, 20}") {
+        BattleModel model = rangedGrindModel(t);
+        BattleState& st = model.state;
+        standInLine(st.units[1]);
+        const int dir = hexFacingDirection(3, 0, t.map);
+        st.units[1].attackedFromDir[size_t(oppositeHexDirection(dir))] = true;
+        const AttackPlanResult ranged =
+            planAttack(st, 0, 3, t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx, {});
+        REQUIRE(ranged.plan);
+        CHECK(ranged.plan->ladderNotice == LadderNotice{382, 20});
+    }
 }

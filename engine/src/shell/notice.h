@@ -82,6 +82,13 @@ public:
     // unchanged. Set before the first render (layout reads it lazily).
     void setTable(ModalTable table) { table_ = std::move(table); }
 
+    // An optional title line drawn centred above the message (the original's 00483e50 title
+    // argument, e.g. 382 "NOTICE", 385 "SURPRISE ATTACK !!!"). Empty keeps the untitled layout
+    // unchanged. Message mode only; set before the first render.
+    void setTitle(std::string title) { title_ = std::move(title); }
+    const std::string& title() const { return title_; }
+    const std::string& message() const { return message_; }
+
 private:
     void layout(AppContext&);  // lazy, on first render
     void layoutTable(AppContext&);
@@ -89,6 +96,7 @@ private:
     const WidgetStyle& activeStyle(AppContext& ctx) const;
 
     std::string message_;
+    std::string title_;
     std::vector<std::string> lines_;
     std::optional<ModalTable> table_;
     // Per-column right edges (x), filled by layoutTable when table_ is set --

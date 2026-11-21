@@ -1381,6 +1381,13 @@ TEST_CASE("Approach paid consent Yes and No", "[stage13][charge-integration]") {
                     CHECK(BattleScreenTestApi::chargeModal(s)->message().find("60") != std::string::npos);
                     checkChargePurity(s, before, saved, logPath, undo);
                     s.handleEvent(h.ctx, UiEvent::key(yes ? UiKey::Enter : UiKey::Escape));
+                    if (yes && rear) {
+                        // 00491260 4915be: after the Charge consent (rung 6), the rear notice; OK attacks.
+                        REQUIRE(BattleScreenTestApi::orderNoticeOpen(s));
+                        CHECK(BattleScreenTestApi::orderNoticeTitle(s) == kNoticeTitleText);
+                        CHECK(BattleScreenTestApi::orderNoticeText(s) == kAttackFromBehindText);
+                        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+                    }
                     if (yes) {
                         checkChargeSuccess(s, before, logPath, approach, true, 3, 60);
                         // Return fire changes pricing-unit strength, but the accepted

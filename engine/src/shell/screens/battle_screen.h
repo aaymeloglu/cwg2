@@ -653,7 +653,7 @@ private:
     // each definition), only moved into named methods so handleEvent's switch
     // can dispatch to them by name instead of inlining five separate `if`
     // blocks.
-    void onTurnModalDismissed();
+    void onTurnModalDismissed(AppContext& ctx);
     void onConfirmModalDismissed(AppContext& ctx);
     void onStackChoiceModalDismissed(AppContext& ctx);
     void onRallyModalDismissed(AppContext& ctx);
@@ -680,6 +680,9 @@ private:
     // "WARNING", string 10), opened when input_.pendingFlankConfirm() is set. Yes resumes
     // the accepted plan through dispatchAttackOutcome; No is code -1 (No_sir, already played).
     void openFlankWarningModal();
+    // 00491260 4915be / 00490430 490817: the pending order notice (title 382/385, body
+    // 20/21/48) in the wood-styled turn modal; OK resolves the attack.
+    void openOrderNotice();
     void onFlankWarningModalDismissed(AppContext& ctx);
     // After an attack order (a map left-click or devIssueAttack): open the
     // modal for whatever the input layer stashed -- a flank WARNING, an
@@ -883,7 +886,9 @@ private:
     // behavior: auto-select + camera-center) or kAttackResult
     // (presentAttackResult's own sequences: do nothing further, the
     // player's selection/camera stay exactly where they were).
-    enum class ModalQueuePurpose { kHalfTransition, kAttackResult };
+    // kOrderNotice: the ladder's NOTICE / SURPRISE box shown before an attack resolves
+    // (openOrderNotice); its dismissal runs the pending attack.
+    enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kOrderNotice };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // Pass-4 item 3: the aligned ModalTable for the TERMINAL (result) modal of a
     // kAttackResult sequence -- presentAttackResult builds it, and openNextModal
