@@ -934,6 +934,16 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
                                   const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
                                   bool coverRearState = false);
 
+// 00464330(U, O, F): a defender's pre-fire outcome, decided before either volley (CR 1's slot 0x519e40+4i;
+// combat.md Stage 16 T1 V-melee M3). U's stat8, stat7 or stat9 <= 1 -> rout. Thresholds 1.2 / 0.9 plus the
+// class modifier table retreatCheck uses; both +0.05 when F (1 at both call sites) and Charge
+// (DAT_004ee808, `charge`); both +0.05 when U's outcome code != 2 and its supply <= 0. Attack number at
+// or above the retreat threshold -> stand fast; then the checked unit's support ratios (retreatCheck's
+// pair): supported -> stand fast; unsupported -> rout under the rout threshold, else retreat. No RNG.
+// `coverRearState` is the wrapper's DAT_004ee810 (both ratio shots read it).
+MoraleOutcome predictDefenderPreFire(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& tables,
+                                     int difficulty, bool charge, bool coverRearState);
+
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
 // Order: (1) rear-attack determination; (2) for EACH defender occupying the

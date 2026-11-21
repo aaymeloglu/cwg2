@@ -49,6 +49,11 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     // would read a just-evicted defender's hex as EMPTY rather than single-occupant, changing ratio1 to 0 and
     // making `wellSupported` reachable -- an artifact of this port's own eviction timing. Interim: part B T5
     // moves it to each wrapper's own ratchet point.
+    // Diagnostic until the body commit uses it: 00464330 per defender slot, before any fire (T5 head).
+    for (size_t i = 0; i < ctx.defenders.size() && i < result.defenderPreFireOutcome.size(); ++i)
+        result.defenderPreFireOutcome[i] = static_cast<int>(predictDefenderPreFire(
+            state, ctx.defenders[i], att, t, in.rolls.difficulty, ctx.opts.charge, spec.coverRearState));
+
     MoraleOutcome predicted = MoraleOutcome::kStandFast;
     if (primary >= 0)
         predicted = predictBreakOutcome(state, att, primary, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,

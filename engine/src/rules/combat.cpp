@@ -1199,10 +1199,15 @@ int sumTroopsInHex(const BattleState& state, int hexId) {
 
 int effectiveStrength(const BattleUnit& unit) { return organizationStrength(unit.stat7, unit.stat8, unit.men); }
 
-AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
-                                                  const SpreadTable& unitTypes, const SpreadTable& weapons,
-                                                  const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                                  const TileInfoTable& tileInfo, const ScenarioMap& map) {
+namespace {
+// The class modifier table 00463f20 and 00464330 share (4643d8..4644c6 / the 00463f20
+// equivalent), later assignments winning; each caller adds its own base constants.
+struct ThresholdModifiers {
+    double rout = 0.0;
+    double retreat = 0.0;
+};
+ThresholdModifiers classThresholdModifiers(const BattleState& state, int unitIdx, int opponentIdx,
+                                           const SpreadTable& unitTypes, const SpreadTable& weapons) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int unitClass = unitClassOf(unit, unitTypes);
     double routMod = 0.0, retreatMod = 0.0;
@@ -1231,10 +1236,19 @@ AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int 
         routMod = 0.0;
         retreatMod = 1.0;
     }
+    return {routMod, retreatMod};
+}
+}  // namespace
 
+AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
+                                                  const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                                  const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                                  const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const ThresholdModifiers mods = classThresholdModifiers(state, unitIdx, opponentIdx, unitTypes, weapons);
     AttackNumberThresholds out;
-    out.routConstant = routMod + 0.85;
-    out.retreatConstant = retreatMod + 1.15;
+    out.routConstant = mods.rout + 0.85;
+    out.retreatConstant = mods.retreat + 1.15;
     // outcome code (+0xac) != 2 check: this port reads it as "not already
     // marked rout" via a state this port doesn't track per-unit yet
     // (bounded, same class of gap as routCheck's own high-water-mark note)
@@ -1269,6 +1283,42 @@ int hexFirePowerAgainst(const BattleState& state, int shooterHexId, int targetId
 }
 }  // namespace
 
+namespace {
+// 004654d0(shooter, target, 0, 0, 0, 1): the direct shot both morale predictors read, mode 1, no RNG,
+// rounded and capped at 0x26ac.
+int directFirePower(const BattleState& state, int shooterIdx, int targetIdx, const SpreadTable& unitTypes,
+                    const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                    const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty, bool coverRearState) {
+    FirePowerContext context;
+    context.coverMode = FirePowerCoverMode::kNaturalForMelee;
+    context.coverRearState = coverRearState;
+    context.difficulty = difficulty;
+    return std::min(roundHalfAway(firePowerDeterministic(state, shooterIdx, targetIdx, unitTypes, weapons, terrFx,
+                                                         transFx, tileInfo, map, context)),
+                    0x26ac);
+}
+
+// The ratio pair 00463f20 and 00464330 test for the checked unit (QUALITY-LEDGER S8-7): the opponent's
+// direct shot at it over its own hex's mode-0 shots at it (> 0.5), and the opponent's strength over its
+// hex's troops (> 0.75), each an x87 "strictly greater and ordered" test, so 0/0 admits. True when
+// either fails. 00464760 tests the same pair from the attacker's side (predictBreakOutcome).
+bool checkedUnitUnsupported(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
+                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                            const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
+                            bool coverRearState) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const BattleUnit& opp = state.units[size_t(opponentIdx)];
+    const int fpOpponent = directFirePower(state, opponentIdx, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                           map, difficulty, coverRearState);
+    const int fpHexTotal = hexFirePowerAgainst(state, unit.hexId, unitIdx, unitTypes, weapons, terrFx, transFx,
+                                               tileInfo, map, difficulty, coverRearState);
+    const double ratio1 = double(fpOpponent) / double(fpHexTotal);
+    const double ratio2 = double(organizationStrength(opp.stat7, opp.stat8, opp.men)) /
+                          double(sumTroopsInHex(state, unit.hexId));
+    return ratio1 > 0.5 || ratio2 > 0.75;
+}
+}  // namespace
+
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, int difficulty,
@@ -1293,26 +1343,10 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
     const double attackNumber = th.attackNumber;
     if (attackNumber >= retreatConstant) return MoraleOutcome::kStandFast;
 
-    // 00463f20: direct opponent -> checked unit in mode 1, divided by
-    // mode-0 shots from every checked-hex occupant -> checked unit. Both
-    // ratio gates admit unordered (0/0) just as the original x87 test does.
-    const BattleUnit& opp = state.units[size_t(opponentIdx)];
-    FirePowerContext directContext;
-    directContext.coverMode = FirePowerCoverMode::kNaturalForMelee;
-    directContext.coverRearState = coverRearState;
-    directContext.difficulty = difficulty;
-    const int fpOpponent = std::min(roundHalfAway(firePowerDeterministic(
-        state, opponentIdx, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, directContext)), 0x26ac);
-    const int fpHexTotal = hexFirePowerAgainst(state, unit.hexId, unitIdx, unitTypes, weapons,
-                                               terrFx, transFx, tileInfo, map, difficulty, coverRearState);
-    const double ratio1 = double(fpOpponent) / double(fpHexTotal);
-
-    const int strengthOpponent = organizationStrength(opp.stat7, opp.stat8, opp.men);
-    const int hexSupport = sumTroopsInHex(state, unit.hexId);
-    const double ratio2 = double(strengthOpponent) / double(hexSupport);
-
-    const bool wellSupported = !(ratio1 > 0.5) && !(ratio2 > 0.75);
-    if (wellSupported) return MoraleOutcome::kStandFast;
+    // 00463f20: the checked unit's support ratios (checkedUnitUnsupported).
+    if (!checkedUnitUnsupported(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                                difficulty, coverRearState))
+        return MoraleOutcome::kStandFast;
     if (attackNumber >= routConstant) return MoraleOutcome::kRetreat;
     return MoraleOutcome::kRout;
 }
@@ -1345,12 +1379,8 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
 
     // 00464760: defender-hex occupants shoot at the attacker in mode 0;
     // that aggregate is divided by the attacker's mode-1 shot at defender.
-    FirePowerContext directContext;
-    directContext.coverMode = FirePowerCoverMode::kNaturalForMelee;
-    directContext.coverRearState = coverRearState;
-    directContext.difficulty = difficulty;
-    const int fpDirect = std::min(roundHalfAway(firePowerDeterministic(
-        state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, directContext)), 0x26ac);
+    const int fpDirect = directFirePower(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                         map, difficulty, coverRearState);
     const int fpHexTotal = hexFirePowerAgainst(state, defender.hexId, attackerIdx, unitTypes, weapons,
                                                terrFx, transFx, tileInfo, map, difficulty, coverRearState);
     const double ratio1 = double(fpHexTotal) / double(fpDirect);
@@ -1363,6 +1393,31 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
     if (attackNumber < routConstant && !wellSupported) return MoraleOutcome::kRout;
     if (wellSupported) return MoraleOutcome::kStandFast;
     return MoraleOutcome::kRetreat;
+}
+
+MoraleOutcome predictDefenderPreFire(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
+                                     int difficulty, bool charge, bool coverRearState) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    if (unit.stat8 <= 1 || unit.stat7 <= 1 || unit.stat9 <= 1) return MoraleOutcome::kRout;  // 464362..46437a
+    const ThresholdModifiers mods = classThresholdModifiers(state, unitIdx, opponentIdx, t.unitTypes, t.weapons);
+    double retreatThreshold = 1.2 + mods.retreat;  // 4644f5..464517
+    double routThreshold = 0.9 + mods.rout;
+    if (charge) {  // F (1 at both call sites) and DAT_004ee808 (464504..464532)
+        retreatThreshold += 0.05;
+        routThreshold += 0.05;
+    }
+    if (unit.outcomeCode != kOutcomeRouted && unit.supply <= 0) {  // 46453f..46455f
+        retreatThreshold += 0.05;
+        routThreshold += 0.05;
+    }
+    // 4645b2: 00464f70(U, O.hex, U.hex, 3, 0), the attack number retreatCheck reads too.
+    const double attackNumber = calcAttackNumber(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx,
+                                                 t.transFx, t.tileInfo, t.map, /*indirectFire=*/false);
+    if (attackNumber >= retreatThreshold) return MoraleOutcome::kStandFast;  // 4645d2..4645e4
+    if (!checkedUnitUnsupported(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
+                                t.map, difficulty, coverRearState))
+        return MoraleOutcome::kStandFast;
+    return attackNumber < routThreshold ? MoraleOutcome::kRout : MoraleOutcome::kRetreat;  // 4646c8..464746
 }
 
 namespace {

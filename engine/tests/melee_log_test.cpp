@@ -268,7 +268,12 @@ TEST_CASE("resolveAttack fills the Stage 16 melee result fields with today's val
         CHECK(r.attackerFinalHexId == st.units[0].hexId);
         CHECK(r.attackerFinalHexId == r.attackerHexIdAtStart);
         CHECK(r.defenderSupplyCost == 0);
-        CHECK(r.defenderPreFireOutcome == std::array<int, 2>{-1, -1});
+        // T5 head: 00464330 for the one defender slot (a 50000-man fresh defender stands), -1 for the empty one.
+        CHECK(r.defenderPreFireOutcome[0] ==
+              static_cast<int>(predictDefenderPreFire(before, 1, 0, {t.unitTypes, t.weapons, t.map, t.tileInfo,
+                                                                     t.terrFx, t.transFx},
+                                                      kBeginner, false, false)));
+        CHECK(r.defenderPreFireOutcome[1] == -1);
         CHECK(r.defenderCount == 1);
         CHECK_FALSE(r.charged);
     }
