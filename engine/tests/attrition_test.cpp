@@ -276,7 +276,8 @@ TEST_CASE("applyHotLeadStatDamage: health's own final multiplier (3.0) and org's
     // N_health = round(9.0909*3.0) = round(27.27) = 27
     // N_org    = round(9.0909*1.5) = round(13.64) = 14
     FixedRng always(0);  // p=65, every trial succeeds
-    applyHotLeadStatDamage(st, 0, /*casualtySeverityRatio=*/0.2, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.2, /*difficulty=*/0,
+                           /*timeOfDayBonus=*/0, always);
     CHECK(st.units[0].stat8 == 63);  // 90-27
     CHECK(st.units[0].stat7 == 76);  // 90-14
 }
@@ -292,7 +293,8 @@ TEST_CASE("applyHotLeadStatDamage: zero severity does nothing (N rounds to 0 on 
     st.units[0].stat8 = 90;
 
     FixedRng always(0);
-    applyHotLeadStatDamage(st, 0, /*casualtySeverityRatio=*/0.0, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.0, /*difficulty=*/0,
+                           /*timeOfDayBonus=*/0, always);
     CHECK(st.units[0].stat7 == 90);
     CHECK(st.units[0].stat8 == 90);
 }

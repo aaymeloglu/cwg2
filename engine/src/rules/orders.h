@@ -8,6 +8,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
+#include "rules/combat.h"  // DecrementLog
 #include "rules/movement.h"
 #include "rules/rng.h"
 
@@ -80,7 +81,8 @@ namespace cwg2 {
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
-                                 Rng* rng = nullptr, int difficulty = 0, int timeOfDayBonus = 0);
+                                 Rng* rng = nullptr, int difficulty = 0, int timeOfDayBonus = 0,
+                                 DecrementLog* log = nullptr);
 
 // Pure cost half of applyFormationToggle (Wave 6 Task C, attack-eligibility
 // centralization): the SAME "Form" terrainEffectSum resolution
@@ -138,7 +140,7 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
                                    const SpreadTable& weapons, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                    const TransFxTable& transFx, Rng* rng = nullptr, int difficulty = 0,
-                                   int timeOfDayBonus = 0);
+                                   int timeOfDayBonus = 0, DecrementLog* log = nullptr);
 
 // Pure half of prepareAttackFormation (Wave 6 Task C): the SAME exemption
 // ladder (Range>1 / cavalry / already-formation-1-or-can't-reform) and the

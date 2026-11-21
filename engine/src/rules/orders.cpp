@@ -377,7 +377,8 @@ AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, i
 OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
                                    const SpreadTable& weapons, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                   const TransFxTable& transFx, Rng* rng, int difficulty, int timeOfDayBonus) {
+                                   const TransFxTable& transFx, Rng* rng, int difficulty, int timeOfDayBonus,
+                                   DecrementLog* log) {
     if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return {true, ""};
     const BattleUnit& atk = state.units[size_t(attackerIdx)];
 
@@ -395,7 +396,7 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
     // `timeOfDayBonus` forwarded (Stage 8 W3) for the SAME formation-fatigue
     // decrement applyFormationToggle's own citation describes.
     return applyFormationToggle(state, attackerIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr, rng,
-                                difficulty, timeOfDayBonus);
+                                difficulty, timeOfDayBonus, log);
 }
 
 // Wave 6 Task C: the pure cost half of applyFormationToggle, keyed off
@@ -422,7 +423,7 @@ FormationToggleCost computeFormationToggleCost(int hexId, int formation, int uni
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
-                                 Rng* rng, int difficulty, int timeOfDayBonus) {
+                                 Rng* rng, int difficulty, int timeOfDayBonus, DecrementLog* log) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
@@ -465,7 +466,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     // snapshotted stat7/8 pre-fatigue, so undo restores them correctly.
     if (rng) {
         applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, unitTypes, map, tileInfo, terrFx,
-                               transFx, difficulty, timeOfDayBonus, *rng);
+                               transFx, difficulty, timeOfDayBonus, *rng, log);
     }
 
     if (undo) undo->push(std::move(entry));

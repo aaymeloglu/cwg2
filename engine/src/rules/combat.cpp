@@ -87,7 +87,8 @@ int TerrFxRow::*terrainDamageColumn(TerrainDamageClass cls, bool healthField) {
 
 void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass cls, const SpreadTable& unitTypes,
                             const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                            const TransFxTable& transFx, int difficulty, int timeOfDayBonus, Rng& rng) {
+                            const TransFxTable& transFx, int difficulty, int timeOfDayBonus, Rng& rng,
+                            DecrementLog* log) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(difficulty, StatDamageMode::kSubtract, /*rearAttackEligible=*/false,
                                                unit.stat10, unit.stat11, leaderU7For(state, unit));
@@ -97,22 +98,29 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
     constexpr double kFormulaSeverityCap = 0.5;
     const bool scaled = cls != TerrainDamageClass::kFormFatigue;
 
+    const DecrementSource source =
+        cls == TerrainDamageClass::kFormFatigue ? DecrementSource::kFormFatigue : DecrementSource::kTerrain;
     for (const bool healthField : {false, true}) {
         int TerrFxRow::*col = terrainDamageColumn(cls, healthField);
         const TerrainEffectSum sum = terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx,
                                                       unit.hexId, col);
-        if (!sum.resolved) continue;
-        const int raw = scaled ? roundHalfAway(double(sum.total) * kFormulaSeverityCap) : sum.total;
-        int n = std::abs(raw);
-        if (n <= 0) continue;
-        n += timeOfDayBonus;
         int& stat = healthField ? unit.stat8 : unit.stat7;
-        stat = rollStatDamage(stat, n, p, StatDamageMode::kSubtract, rng);
+        const int before = stat;
+        int n = 0;
+        if (sum.resolved) {
+            const int raw = scaled ? roundHalfAway(double(sum.total) * kFormulaSeverityCap) : sum.total;
+            n = std::abs(raw);
+            if (n > 0) {
+                n += timeOfDayBonus;
+                stat = rollStatDamage(stat, n, p, StatDamageMode::kSubtract, rng);
+            }
+        }
+        if (log) log->push_back({unitIdx, source, static_cast<int>(cls), healthField ? 8 : 7, n, p, before, stat});
     }
 }
 
-void applyHotLeadStatDamage(BattleState& state, int unitIdx, double casualtySeverityRatio, int difficulty,
-                            int timeOfDayBonus, Rng& rng) {
+void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass role, double casualtySeverityRatio,
+                            int difficulty, int timeOfDayBonus, Rng& rng, DecrementLog* log) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(difficulty, StatDamageMode::kSubtract, /*rearAttackEligible=*/false,
                                                unit.stat10, unit.stat11, leaderU7For(state, unit));
@@ -133,16 +141,16 @@ void applyHotLeadStatDamage(BattleState& state, int unitIdx, double casualtySeve
 
     // Health's own final multiplier (3.0) vs org's DIFFERENT one (1.5) --
     // NOT formula-identical, the spec-review catch combat.md's own citation
-    // documents byte-for-byte (004674e0 vs 00467640).
-    int nHealth = roundHalfAway(pct * kSeveritySatDenomWeight);
-    if (nHealth > 0) {
-        nHealth += timeOfDayBonus;
-        unit.stat8 = rollStatDamage(unit.stat8, nHealth, p, StatDamageMode::kSubtract, rng);
-    }
-    int nOrg = roundHalfAway(pct * kSeverityLongRangeBonus);
-    if (nOrg > 0) {
-        nOrg += timeOfDayBonus;
-        unit.stat7 = rollStatDamage(unit.stat7, nOrg, p, StatDamageMode::kSubtract, rng);
+    // documents byte-for-byte (004674e0 vs 00467640). Health first, then org.
+    for (const auto& [multiplier, stat] : {std::pair{kSeveritySatDenomWeight, &BattleUnit::stat8},
+                                           std::pair{kSeverityLongRangeBonus, &BattleUnit::stat7}}) {
+        const int before = unit.*stat;
+        const int raw = roundHalfAway(pct * multiplier);
+        const int n = raw > 0 ? raw + timeOfDayBonus : 0;
+        if (raw > 0) unit.*stat = rollStatDamage(unit.*stat, n, p, StatDamageMode::kSubtract, rng);
+        if (log)
+            log->push_back({unitIdx, DecrementSource::kHotLead, static_cast<int>(role),
+                            stat == &BattleUnit::stat8 ? 8 : 7, n, p, before, unit.*stat});
     }
 }
 
@@ -1560,7 +1568,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // undo clear below (an unaffordable-reform rejection leaves the prior
     // move-undo intact -- nothing was committed).
     const OrderResult prep = prepareAttackFormation(state, attackerIdx, unitTypes, weapons, map, tileInfo, terrFx,
-                                                    transFx, &rng, difficulty, timeOfDayBonus);
+                                                    transFx, &rng, difficulty, timeOfDayBonus, &result.decrementLog);
     if (!prep.ok) {
         result.reason = prep.reason;
         return result;
@@ -1721,8 +1729,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // silently reorder that site's RNG draws relative to today's behavior.
     auto applyDecrement = [&](int idx, TerrainDamageClass cls, std::optional<double> severity) {
         applyTerrainStatDamage(state, idx, cls, unitTypes, map, tileInfo, terrFx, transFx, difficulty,
-                               timeOfDayBonus, rng);
-        if (severity) applyHotLeadStatDamage(state, idx, *severity, difficulty, timeOfDayBonus, rng);
+                               timeOfDayBonus, rng, &result.decrementLog);
+        if (severity)
+            applyHotLeadStatDamage(state, idx, cls, *severity, difficulty, timeOfDayBonus, rng, &result.decrementLog);
     };
 
     // 0048e740:136-155 (P-11): the FORWARD shot's indirect multiplier, LOS read as
@@ -1808,7 +1817,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (state.units[size_t(defenderIdx)].men > 0) {
             const MoraleOutcomeResult morale = resolveMoraleOutcome(
                 state, defenderIdx, attackerIdx, attackerHexAtStart, unitTypes, weapons, terrFx, transFx, tileInfo,
-                map, RetreatRollInputs{difficulty, timeOfDayBonus, rng},
+                map, RetreatRollInputs{difficulty, timeOfDayBonus, rng, &result.decrementLog},
                 result.dispatch == CombatDispatch::kRearAttack);
             result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
             result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
@@ -1976,7 +1985,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // per resolveAttack call regardless of return fire, below.
         if (state.units[size_t(attackerIdx)].men > 0 &&
             (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
-            applyHotLeadStatDamage(state, attackerIdx, severity, difficulty, timeOfDayBonus, rng);
+            applyHotLeadStatDamage(state, attackerIdx, TerrainDamageClass::kAttack, severity, difficulty,
+                                   timeOfDayBonus, rng, &result.decrementLog);
         }
 
         // Per-attack morale refresh, attacker role (combat.h's own

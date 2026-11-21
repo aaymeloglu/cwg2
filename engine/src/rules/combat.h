@@ -94,6 +94,23 @@ enum class StatDamageMode {
     kAdd = 1,
 };
 
+// One stat-decrement call (Stage 16 T2; engineering decision 22): what the original's 00466b80
+// was asked to do and what it did. `n` includes the day-phase boost; a call the port skips
+// (N <= 0, unresolved terrain) is recorded with n = 0 (the original calls 00466b80 with N = 0).
+enum class DecrementSource { kTerrain, kHotLead, kFoundBranch, kFormFatigue };
+struct DecrementRecord {
+    int unitIdx = -1;
+    DecrementSource source = DecrementSource::kTerrain;
+    int kind = 0;   // 3 defender / 4 attacker (terrain, hot-lead), 5 found branch, 2 formation fatigue
+    int stat = 7;   // 7 (org, +0x74) or 8 (health, +0x78)
+    int n = 0;
+    int p = 0;
+    int before = 0;
+    int after = 0;
+    bool operator==(const DecrementRecord&) const = default;
+};
+using DecrementLog = std::vector<DecrementRecord>;
+
 // combat_DrlRollStatDamage's own difficulty-keyed per-point success
 // probability P (combat.md's Stage 8 W3 section): difficulty 0 (Beginner,
 // the owner's own confirmed setting) -> 65; 1 -> 50; 2 takes a real formula
@@ -149,7 +166,8 @@ enum class TerrainDamageClass {
 };
 void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass cls, const SpreadTable& unitTypes,
                             const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                            const TransFxTable& transFx, int difficulty, int timeOfDayBonus, Rng& rng);
+                            const TransFxTable& transFx, int difficulty, int timeOfDayBonus, Rng& rng,
+                            DecrementLog* log = nullptr);
 
 // Stage 8 W3 component 2 -- combat_DrlApplyHotLeadOrgDamage/HealthDamage
 // (`00467640`/`004674e0`, own debug strings `DRL_f_org_hot_lead for unit#`/
@@ -165,8 +183,10 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
 // alternate-branch gate (`DAT_004ffe2c`, combat.md's own open item 4,
 // possibly a night-combat flag) is UNCHARACTERIZED -- this port always takes
 // the normal division branch, never inventing the unpinned alternate.
-void applyHotLeadStatDamage(BattleState& state, int unitIdx, double casualtySeverityRatio, int difficulty,
-                            int timeOfDayBonus, Rng& rng);
+// `role` (kDefend / kAttack) is the decrement record's kind only: the original's pair takes
+// no kind argument and the role changes no value.
+void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass role, double casualtySeverityRatio,
+                            int difficulty, int timeOfDayBonus, Rng& rng, DecrementLog* log = nullptr);
 
 // FUN_00466190 ("morale-ish" term, non-autoplay branch -- the only one
 // relevant to human hotseat play): `(stat8 + 210.0) * 0.01`, bias raw-PE-
@@ -1095,6 +1115,7 @@ struct RetreatRollInputs {
     int difficulty = 0;
     int timeOfDayBonus = 0;
     Rng& rng;
+    DecrementLog* log = nullptr;  // the two calls' records (kind 5)
 };
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
@@ -1357,6 +1378,9 @@ struct AttackResult {
     int exchanges = 0;              // 1 or 2 for melee (T2: 2 when the old decrement re-roll ran)
     int defenderSupplyCost = 0;     // sum of the defenders' -1s (T5)
     int defenderCount = 0;          // defender slots after fixupDefenderSet (0x519e78); every dispatch
+    // Every stat-decrement call of the attack in call order, every dispatch (CombatLog DEC|,
+    // grind GRIND-DEC|): terrain and hot-lead pairs, found-branch rolls, the reform's fatigue.
+    DecrementLog decrementLog;
 };
 // `opts.choice` (Wave 5 Task M): the combat-choice modal's answer, when
 // stackChoiceRequired flagged one is needed -- kNone otherwise (every

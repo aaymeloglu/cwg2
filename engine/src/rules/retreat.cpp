@@ -216,7 +216,11 @@ void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& 
         int magnitude = sum.resolved ? std::abs(sum.total) : 0;
         if (magnitude > 0) magnitude += rolls.timeOfDayBonus;
         const int n = roundHalfAway(double(magnitude) * kFormulaSeverityCap);
+        const int before = unit.*stat;
         unit.*stat = rollStatDamage(unit.*stat, n, p, StatDamageMode::kSubtract, rolls.rng);
+        if (rolls.log)
+            rolls.log->push_back({unitIdx, DecrementSource::kFoundBranch, 5, stat == &BattleUnit::stat8 ? 8 : 7, n,
+                                  p, before, unit.*stat});
     }
 }
 
