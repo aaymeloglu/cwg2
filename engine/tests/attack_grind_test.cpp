@@ -39,6 +39,8 @@ namespace fs = std::filesystem;
 using namespace cwg2;
 using namespace cwg2::rules_test;  // makeSet/makeUnit + makeUnitTypes/makeWeapons/makeUniform*
 using cwg2::test::corpusDataRoot;
+using cwg2::test::CorpusRuleTables;
+using cwg2::test::loadCorpusRuleTables;
 
 namespace {
 
@@ -244,14 +246,11 @@ TEST_CASE("[corpus] --grind-unit grinds a real BULL1 unit for 5 attacks -- stat9
     REQUIRE(defenderId >= 0);
 
     BattleModel model(std::move(set));
-    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
-    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
-    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
-    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
-    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const CorpusRuleTables tables = loadCorpusRuleTables(paths);
 
     const GrindRunResult result =
-        runAttackGrind(std::move(model), unitTypes, weapons, terrFx, transFx, tileInfo,
+        runAttackGrind(std::move(model), tables.unitTypes, tables.weapons, tables.terrFx, tables.transFx,
+                       tables.tileInfo,
                        GrindRequest{.defenderRosterId = defenderId, .attackerRosterId = std::nullopt, .attacks = 5,
                                     .seed = 1});
     REQUIRE(result.ok);
@@ -296,14 +295,11 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     // seed=1 the CLI defaults to.
     ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "HARDEE1.NSC");
     BattleModel model(std::move(set));
-    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
-    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
-    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
-    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
-    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const CorpusRuleTables tables = loadCorpusRuleTables(paths);
 
     const GrindRunResult result =
-        runAttackGrind(std::move(model), unitTypes, weapons, terrFx, transFx, tileInfo,
+        runAttackGrind(std::move(model), tables.unitTypes, tables.weapons, tables.terrFx, tables.transFx,
+                       tables.tileInfo,
                        GrindRequest{.defenderRosterId = 2021, .attackerRosterId = std::nullopt, .attacks = 60,
                                     .seed = 1});
     REQUIRE(result.ok);

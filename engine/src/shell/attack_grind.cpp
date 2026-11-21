@@ -67,21 +67,13 @@ std::string fmt2(double v) {
 
 }  // namespace
 
-std::optional<int> findByRosterId(const BattleModel& model, int rosterId) {
-    for (size_t i = 0; i < model.state.units.size(); ++i) {
-        const BattleUnit& u = model.state.units[i];
-        const UnitRecord* r = unitRecordOf(u, model.set.roster);
-        if (r && r->id == rosterId) return int(i);
-    }
-    return std::nullopt;
-}
-
 GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, const SpreadTable& weapons,
                               const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                               const GrindRequest& request) {
     GrindRunResult out;
 
-    const std::optional<int> defenderIdx = findByRosterId(model, request.defenderRosterId);
+    const std::optional<int> defenderIdx =
+        unitIndexByRosterId(model.state, model.set.roster, request.defenderRosterId);
     if (!defenderIdx) {
         out.ok = false;
         out.error = "cwg2: --grind-unit " + std::to_string(request.defenderRosterId) +
@@ -91,7 +83,7 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
 
     std::optional<int> attackerIdx;
     if (request.attackerRosterId) {
-        attackerIdx = findByRosterId(model, *request.attackerRosterId);
+        attackerIdx = unitIndexByRosterId(model.state, model.set.roster, *request.attackerRosterId);
         if (!attackerIdx) {
             out.ok = false;
             out.error = "cwg2: --grind-attacker " + std::to_string(*request.attackerRosterId) +

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "gamedata/roster.h"
+#include "rules/attack_test_seam.h"
 #include "rules/fire_estimate.h"
 #include "rules/leader_replacement.h"  // rollLeaderCasualty
 #include "rules/los.h"  // losUnitToHex -- indirect resolution
@@ -1509,17 +1510,20 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
     return defenders;
 }
 
-// AttackTestSeam's consumer (Stage 16 T2a): `computed` is the shot's attackFirePowerTotal result, called
-// whether or not a seam is set, so the Rng stream is the same either way; the seam's next amount, when
-// it has one, replaces it.
+// AttackTestSeam's firepower consumer (Stage 16 T2a; contract in attack_test_seam.h): `computed` is the
+// shot's attackFirePowerTotal result, called whether or not a seam is set; the seam's next amount, when it
+// has one, replaces it.
 int firePowerFor(const AttackTestSeam* seam, int computed) {
     if (!seam || seam->nextShot >= seam->firePower.size()) return computed;
     return seam->firePower[seam->nextShot++];
 }
 
-// applyCasualtySeverity's arrivalHexOrSentinel: 0 (an on-board resolution, the leader roll runs) unless the
-// seam stubs the leader rolls; any value but 0/99999 skips the roll without a draw.
-int casualtyArrivalFor(const AttackTestSeam* seam) { return seam && seam->noLeaderHit ? -1 : 0; }
+// applyCasualtySeverity's arrivalHexOrSentinel when the seam skips the leader rolls: any value but 0/99999
+// skips 00462a60's leader roll (rollLeaderCasualty) without a draw.
+constexpr int kSkipLeaderRoll = -1;
+int leaderArgFor(const AttackTestSeam* seam, int leaderArg) {
+    return seam && seam->noLeaderHit ? kSkipLeaderRoll : leaderArg;
+}
 }  // namespace
 
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
@@ -1769,7 +1773,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                transFx, tileInfo, map, /*preparedCoverEligible=*/true);
         const CasualtyResult cas =
             applyCasualtySeverity(state, defenderIdx, severity, &result.defenderCasualties,
-                                  casualtyArrivalFor(opts.testSeam), result.rearAttack, unitTypes, rng);
+                                  leaderArgFor(opts.testSeam, 0), result.rearAttack, unitTypes, rng);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, cas.menKilled);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) {
@@ -1976,7 +1980,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                transFx, tileInfo, map, /*preparedCoverEligible=*/false);
         const CasualtyResult cas =
             applyCasualtySeverity(state, attackerIdx, severity, &result.attackerCasualties,
-                                  casualtyArrivalFor(opts.testSeam), /*rearAttack=*/false, unitTypes, rng);
+                                  leaderArgFor(opts.testSeam, 0), /*rearAttack=*/false, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) {
             result.leadersReplaced++;

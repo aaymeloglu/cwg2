@@ -113,6 +113,12 @@ int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
 // rosterIndex is out of range (bad mod data or a corrupt state degrades, never crashes).
 const UnitRecord* unitRecordOf(const BattleUnit& unit, const Roster& roster);
 
+struct BattleState;
+// state.units index whose authored roster record (unitRecordOf) has .UDT id `rosterId`; nullopt if no
+// unit in state.units resolves to it (pending reinforcements and off-board roster entries are not in
+// state.units). The grind's --grind-unit lookup and the oracle replay test use it.
+std::optional<int> unitIndexByRosterId(const BattleState& state, const Roster& roster, int rosterId);
+
 // Original UNITTYPE ID via the authored roster, or -1 if unresolved.
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 

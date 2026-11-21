@@ -1386,6 +1386,9 @@ struct AttackResult {
     // grind GRIND-DEC|): terrain and hot-lead pairs, found-branch rolls, the reform's fatigue.
     DecrementLog decrementLog;
 };
+
+struct AttackTestSeam;  // rules/attack_test_seam.h: the oracle replay's test-only injection (Stage 16 T2a)
+
 // `opts.choice` (Wave 5 Task M): the combat-choice modal's answer, when
 // stackChoiceRequired flagged one is needed -- kNone otherwise (every
 // pre-existing call site). A trigger firing (Arm A's Range>=2/2-defenders
@@ -1448,18 +1451,6 @@ struct AttackResult {
 // field explicitly. Its `charge` field is ignored: resolveAttack derives the
 // intent from `charge` (kAccepted when set, else kNone). `eligibility.difficulty` is
 // also the per-attack decrement package's difficulty (Prefs::difficulty, one field).
-// Test-only injection for the oracle replay (Stage 16 T2a; spec T2a item 3): the amounts that depend on
-// the original's unknown CRT stream state. `firePower` overrides attackFirePowerTotal's result shot by
-// shot, in the order the sequence fires (consumed front to back; an exhausted list falls back to the
-// computed value, and the computed call is always made, so the Rng stream does not move); `noLeaderHit`
-// skips every leader-casualty roll without drawing. Never set outside tests (null in every shell, AI and
-// grind call).
-struct AttackTestSeam {
-    std::vector<int> firePower;
-    bool noLeaderHit = false;
-    mutable size_t nextShot = 0;
-};
-
 struct AttackOptions {
     StackTargetChoice choice = StackTargetChoice::kNone;
     int timeOfDayBonus = 0;

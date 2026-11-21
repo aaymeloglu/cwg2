@@ -102,6 +102,14 @@ const UnitRecord* unitRecordOf(const BattleUnit& unit, const Roster& roster) {
     return &roster.units[size_t(unit.rosterIndex)];
 }
 
+std::optional<int> unitIndexByRosterId(const BattleState& state, const Roster& roster, int rosterId) {
+    for (size_t i = 0; i < state.units.size(); ++i) {
+        const UnitRecord* r = unitRecordOf(state.units[i], roster);
+        if (r && r->id == rosterId) return int(i);
+    }
+    return std::nullopt;
+}
+
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster) {
     const UnitRecord* rec = unitRecordOf(unit, roster);
     return rec ? rec->unitTypeId : -1;
