@@ -1162,3 +1162,21 @@ TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 004
         CHECK(f.u().stat9 == expected);
     }
 }
+
+TEST_CASE("00498990 re-places the attacker with 00497550, which rebuilds the destination cell in roster order "
+          "(task-time pin B9)",
+          "[stage16][relocation]") {
+    // A lifted attacker (index 0) whose own hex refuses it (unresolved terrain): step 2 takes 2120, where a
+    // stack-compatible friend with a HIGHER index already stands. Appending would list [1, 0]; 00412950 lists
+    // roster order, [0, 1].
+    SearchBoard b;
+    const int a = b.add(kInfantry, 2020, 0);
+    const int gun = b.add(kArtillery, 2120, 0);
+    b.add(kInfantry, 2220, 1);
+    REQUIRE(gun > a);
+    b.block(2020);
+    b.state.moveUnit(a, -1);
+    const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 1, 2020, 2220, b.tables());
+    CHECK(out.retreatHexId == 2120);
+    CHECK(b.state.unitsAt(2120) == std::vector<int>{a, gun});
+}

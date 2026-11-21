@@ -1014,8 +1014,10 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
     CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
     // Wave 5 Task C corpse-eviction fix: a casualties-alone kill gets the
     // SAME board-removal treatment as the trapped-retreat path -- the
-    // defender's hex (1) is now empty, not still "occupied" by a 0-men corpse.
-    CHECK(st.unitsAt(1).empty());
+    // defender's hex (1) holds no 0-men corpse; the held attacker captures the emptied hex (spec B10,
+    // Stage 16 T7), so the attacker is its only occupant.
+    CHECK(r.captured);
+    CHECK(st.unitsAt(1) == std::vector<int>{0});
 }
 
 TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-fire casualties "
@@ -1076,10 +1078,10 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
 
 // ---------------------------------------------------------------------------
 // Stage 9 Task 9: historyStat accumulator, CR 0x18
-// (CR_ATTACKER_UPDATE_HISTORY_STAT). combat.cpp's own resolveAttack citation
-// has the full RE trail (raw-disasm-confirmed dead call args, discriminant
-// table, live-site census, clamp). CR 0x19 (the defender echo) has no live
-// dispatch site anywhere -- not ported, and guarded against below.
+// (CR_ATTACKER_UPDATE_HISTORY_STAT). Its one live site is 48c006, in 0048aba0's
+// exchange 2 (spec B12): Stage 16 T7 deleted the old exchange-1 site and T8 tests
+// the exchange-2 one. CR 0x19 (the defender echo) has no live dispatch site
+// anywhere -- not ported, and guarded against below.
 // ---------------------------------------------------------------------------
 
 namespace {
@@ -1115,69 +1117,7 @@ BattleState cr18State(const SpreadTable& unitTypes, const SpreadTable& weapons) 
 }
 }  // namespace
 
-TEST_CASE("resolveAttack: CR 0x18 fires for a kMelee attacker whose own predictBreakOutcome "
-          "resolves kRout, decrementing historyStat by exactly 3, and leaves the defender's own "
-          "slot untouched (CR 0x19 confirmed dead) [RE 00492130:174-188 (CR 0x18 dispatch), "
-          "0048aba0:608 (the ONLY live call site, discriminant 9), FUN_004685c0 case 9 raw-disasm "
-          "0x46874d = -3]") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    SpreadTable weapons = makeWeapons();
-    addHighPowerWeapon(weapons);
-    const ScenarioMap map = makeUniformMap(2, 2);
-    const TileInfoTable tileInfo = makeUniformTileInfo();
-    const TerrFxTable terrFx = makeUniformTerrFx();
-    const TransFxTable transFx = makeUniformTransFx();
 
-    BattleState st = cr18State(unitTypes, weapons);
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) ==
-            MoraleOutcome::kRout);
-    REQUIRE(st.units[0].historyStat == 0);
-    REQUIRE(st.units[1].historyStat == 0);
-
-    FixedRng rng(40);
-    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
-    REQUIRE(r.ok);
-    REQUIRE(r.dispatch == CombatDispatch::kMelee);
-    CHECK(st.units[0].historyStat == -3);
-    // Mutation guard: CR 0x19 has no live dispatch site -- the defender's
-    // own slot must stay exactly 0, not also decrement.
-    CHECK(st.units[1].historyStat == 0);
-}
-
-TEST_CASE("resolveAttack: CR 0x18's own clamp only engages at the floor, -20 -- an attacker mid-range "
-          "decrements freely, one that would overshoot the floor lands exactly on it, not past it "
-          "[RE FUN_0048f760 raw-disasm: `< -0x14` -> exactly -20 (bytes ec ff ff ff), reproduced via "
-          "std::clamp]") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    SpreadTable weapons = makeWeapons();
-    addHighPowerWeapon(weapons);
-    const ScenarioMap map = makeUniformMap(2, 2);
-    const TileInfoTable tileInfo = makeUniformTileInfo();
-    const TerrFxTable terrFx = makeUniformTerrFx();
-    const TransFxTable transFx = makeUniformTransFx();
-
-    auto runOnce = [&](int startingHistoryStat) {
-        BattleState st = cr18State(unitTypes, weapons);
-        // Stands in for "N-1 prior CR 0x18 events already accumulated" --
-        // the clamp's own boundary behavior doesn't depend on HOW the field
-        // got there, only on what the NEXT -3 does to it.
-        st.units[0].historyStat = startingHistoryStat;
-        FixedRng rng(40);
-        const AttackResult r =
-            resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
-        REQUIRE(r.ok);
-        REQUIRE(r.dispatch == CombatDispatch::kMelee);
-        return st.units[0].historyStat;
-    };
-
-    // -16 - 3 = -19, still within [-20, 15] -- no clamp.
-    CHECK(runOnce(-16) == -19);
-    // -19 - 3 = -22, floored to -20 -- mutation guard: removing the clamp
-    // would land this at -22.
-    CHECK(runOnce(-19) == -20);
-    // Already at the floor: -20 - 3 = -23, stays clamped at -20.
-    CHECK(runOnce(-20) == -20);
-}
 
 TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though predictBreakOutcome "
           "resolves kRout for the same default-stat attacker -- the live dispatch is 0048aba0/kMelee "
@@ -2358,11 +2298,8 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO 
     CHECK(r.defenderMoraleChange != 0);
 }
 
-TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires changes the aggregate "
-          "deltas, even though attackerOutcomeKind correctly stays kNone -- fix round 2's own "
-          "wiring [RE combat.cpp's own aggregateAttackerOutcome citation; mutation: pinning the "
-          "predictor's own local to kNone unconditionally reproduces the pre-fix-round-2 numbers "
-          "and fails this test]") {
+TEST_CASE("resolveAttack: a kMelee attack whose attacker slot outcome is a rout feeds it to the aggregate "
+          "(00462190 reads the slot, 0x519e48) and relocates the attacker as a rout (00498990)") {
     const SpreadTable unitTypes = makeUnitTypes();
     SpreadTable weapons = makeWeapons();
     // A one-man defender can still present strong predictive fire: this
@@ -2406,9 +2343,8 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kMelee);
-    // The REAL outcome stays kNone -- the predictor's own escalation is
-    // aggregate-input-only and must never touch this field.
-    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+    // Stage 16 T7: the broken attacker relocates; its slot 2 runs 00498990's rout tail.
+    CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
 
     // The attacker's slot outcome (the ratchet after the defenders' volley) is a rout, and the
     // aggregate reads it: comboMoraleAndVp with kRout for the attacker, recomputed from the result's own

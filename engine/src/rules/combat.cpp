@@ -1829,44 +1829,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         state.moralePool[size_t(attacker.side)] -= chargeCost;
         pricingUnit.historyStat += opts.chargeRolls;
     }
-    // historyStat accumulator -- CR 0x18 (CR_ATTACKER_UPDATE_HISTORY_STAT,
-    // combat_DrlDoCombatRule case 0x18, `00492130:174-188`). Roster
-    // `unk_0xd4+4` (BattleUnit::historyStat) += a small lookup-table
-    // return from `FUN_004685c0(unit, discriminant)` -- raw-disasm
-    // confirmed (0x4685c0-0x4687ef) that function reads only its two real
-    // stack args (unit, discriminant); the four extra doubles and the
-    // 0xffffffff/0xbff00000 the call site pushes are genuinely dead, not a
-    // dropped-args hazard. The ONLY live dispatch of CR 0x18 in the whole
-    // engine is `0048aba0:608` (discriminant 9 -> -3, raw-disasm confirmed
-    // at 0x46874d), gated on `DAT_00519e48==2` -- the SAME escalate-only
-    // attacker-rout predictor `predictBreakOutcome` resolveMeleeAttack
-    // stored in `result.attackerSlotOutcome`, reused here. kMelee
-    // dispatch only: confirmed ABSENT from `0048c510`/kRearAttack by grep
-    // over the whole decompiled corpus, even though `predictBreakOutcome`
-    // itself is shared by both wrappers (combat.h's own citation). This
-    // inherits that same call's own already-disclosed single-evaluation
-    // simplification (pre-return-fire-casualty prediction,
-    // vs the original's own two-round escalate-only ratchet into
-    // `DAT_00519e48`) -- not a new gap. CR 0x19 (the defender echo) has no
-    // live dispatch site anywhere (Stage 8 W2 census); not ported. After
-    // the write, the original clamps the field to [-20, 15] via
-    // `FUN_0048f760` (raw-verified: `< -0x14` -> -20, `> 0xf` -> 15).
-    //
-    // Roster `unk_0xd4+4` has two OTHER live writers outside the CR 0x18
-    // mechanism, both now ported: `input_ApplyAttackCommand`
-    // (`0044d2b0:29-30`, attack-command subtype 3 / HTHCF, adds
-    // `param_1[8]` directly -- this file's own `AttackOptions::charge`
-    // debit block, just above, ports it as `pricingUnit.historyStat +=
-    // opts.chargeRolls`) and the manual Rally command pair
-    // (`input_ApplyRallyCommand`/`'Y'`/`0044c850` and
-    // `input_ApplyRallyFailCommand`/`'B'`/`0044ca90`, both add
-    // `param_1[1]*4` -- ported as `orders::commitManualRally`). All three
-    // of the roster slot's known live writers are ported; historyStat is no
-    // longer a partial port (combat.h's own `historyTerm` citation).
-    if (result.dispatch == CombatDispatch::kMelee &&
-        result.attackerSlotOutcome == static_cast<int>(MoraleOutcome::kRout)) {
-        attacker.historyStat = std::clamp(attacker.historyStat - 3, -20, 15);
-    }
+    // CR 0x18 (the history-stat change, 004685c0(unit, 9) = -3, clamped to [-20, 15]) has one live site,
+    // 48c006 in 0048aba0's exchange 2 (spec B12): resolveMeleeAttack's exchange 2 (T8). The other live
+    // writers of roster unk_0xd4+4 (BattleUnit::historyStat) are the Charge credit above and the manual
+    // Rally pair (orders::commitManualRally).
     // "Firepower" row delta: after-minus-before own fire-estimate per side (its
     // own AttackResult citation). Negative as each side's strength drops with
     // casualties. Captured AFTER all casualties/return-fire, before returning.
@@ -1886,41 +1852,19 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // comboMoraleAndVp's own citation). No primary defender (empty target
     // hex) -> both deltas stay 0 (comboMoraleAndVp(0, kNone, 0, kNone)).
     if (primaryDefenderIdx >= 0) {
-        // predictBreakOutcome's OWN evaluation already ran above, before the
-        // per-defender loop could evict the primary defender (that call
-        // site's own citation has the full timing rationale) -- this feeds
-        // an ESCALATE-ONLY estimate into the aggregate's own attacker
-        // input, kMelee/kRearAttack dispatch ONLY (confirmed absent from the
-        // other two wrappers by grep over the whole decompiled corpus). A
-        // DISTINCT local -- `aggregateAttackerOutcome` -- carries this;
-        // `result.attackerOutcomeKind` is NEVER touched (it correctly stays
-        // kNone for a real melee attacker, or kSurrenderDestroy if
-        // return-fire casualties actually killed it -- Stage 7's own pin).
-        // "Escalate-only" mirrors the original's own `DAT_00519e48 <=
-        // predictorResult` ratchet: keep whichever of the real outcome and
-        // the predictor's own guess is WORSE. The predictor never returns
-        // worse than kRout, so an already-kSurrenderDestroy attacker (a
-        // strictly worse outcome) is never downgraded by it.
-        CombatOutcomeKind aggregateAttackerOutcome = result.attackerOutcomeKind;
-        if (isMeleeDispatch(result.dispatch)) {
-            const MoraleOutcome earlyPredictedOutcome = static_cast<MoraleOutcome>(result.attackerSlotOutcome);
-            const CombatOutcomeKind predictedKind = earlyPredictedOutcome == MoraleOutcome::kRout
-                                                        ? CombatOutcomeKind::kRout
-                                                    : earlyPredictedOutcome == MoraleOutcome::kRetreat
-                                                        ? CombatOutcomeKind::kRetreat
-                                                        : CombatOutcomeKind::kNone;
-            const auto severityRank = [](CombatOutcomeKind k) {
-                switch (k) {
-                    case CombatOutcomeKind::kNone: return 0;
-                    case CombatOutcomeKind::kRetreat: return 1;
-                    case CombatOutcomeKind::kRout: return 2;
-                    case CombatOutcomeKind::kSurrenderDestroy: return 3;
-                }
-                return 0;
-            };
-            if (severityRank(predictedKind) > severityRank(aggregateAttackerOutcome))
-                aggregateAttackerOutcome = predictedKind;
-        }
+        // 00462190's attacker input: for melee the final attacker SLOT outcome (0x519e48), whose
+        // weights apply only to 1, 2 and 5 (task-time pin: any other value, the 48cd74 quirk's men count
+        // included, weighs 0); the ranged and short wrappers keep the attacker's presentation kind.
+        const auto slotKind = [](int slot) {
+            switch (slot) {
+                case 1: return CombatOutcomeKind::kRetreat;
+                case 2: return CombatOutcomeKind::kRout;
+                case 5: return CombatOutcomeKind::kSurrenderDestroy;
+                default: return CombatOutcomeKind::kNone;
+            }
+        };
+        const CombatOutcomeKind aggregateAttackerOutcome =
+            isMeleeDispatch(result.dispatch) ? slotKind(result.attackerSlotOutcome) : result.attackerOutcomeKind;
         // Casualty-ratio half's own real inputs (W2-A, combat.h's own
         // citation): the attacker's post-attack (origMen, men,
         // thisAttackCas=result.attackerCasualties -- the SAME single

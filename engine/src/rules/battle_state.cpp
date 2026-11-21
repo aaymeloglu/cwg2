@@ -148,6 +148,12 @@ void BattleState::moveUnit(int unitIdx, int toHexId) {
     if (occupiesBoard(unit)) unitsByHex_[toHexId].push_back(unitIdx);
 }
 
+void BattleState::placeUnitInRosterOrder(int unitIdx, int toHexId) {
+    moveUnit(unitIdx, toHexId);
+    const auto it = unitsByHex_.find(toHexId);
+    if (it != unitsByHex_.end()) std::sort(it->second.begin(), it->second.end());
+}
+
 void BattleState::evictUnit(int unitIdx) {
     const BattleUnit& unit = units[size_t(unitIdx)];
     const auto it = unitsByHex_.find(unit.hexId);

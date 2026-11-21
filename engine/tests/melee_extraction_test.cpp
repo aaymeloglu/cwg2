@@ -210,8 +210,8 @@ TEST_CASE("resolveAttack: the melee predictor uses the wrapper's cover rear stat
     CHECK(r.attackerSlotOutcome == static_cast<int>(expected));
 }
 
-TEST_CASE("resolveAttack: an ordinary melee attacker takes the defenders' volley's hot-lead pair, then terrain, then "
-          "today's exchange-2 re-roll of both (interim; T7 deletes the re-roll)",
+TEST_CASE("resolveAttack: an ordinary melee attacker takes the defenders' volley's hot-lead pair, then its terrain "
+          "pair, and nothing more (one exchange, T7)",
           "[stage16][extraction]") {
     const CombatFixture t;
     BattleModel model = meleePair(t, 9001, 501, 2000, 501, 2000);
@@ -219,13 +219,12 @@ TEST_CASE("resolveAttack: an ordinary melee attacker takes the defenders' volley
     const AttackResult r = attack(model.state, t, rng);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kMelee);
-    REQUIRE(r.exchanges == 2);
+    REQUIRE(r.exchanges == 1);
     std::vector<DecrementSource> attackerCalls;
     for (const DecrementRecord& rec : r.decrementLog)
         if (rec.unitIdx == 0) attackerCalls.push_back(rec.source);
     using enum DecrementSource;
-    CHECK(attackerCalls == std::vector<DecrementSource>{kHotLead, kHotLead, kTerrain, kTerrain, kTerrain, kTerrain,
-                                                        kHotLead, kHotLead});
+    CHECK(attackerCalls == std::vector<DecrementSource>{kHotLead, kHotLead, kTerrain, kTerrain});
 }
 
 TEST_CASE("resolveAttack: the melee predictor reads the attack's difficulty (00466190's arm inside 00464760)",

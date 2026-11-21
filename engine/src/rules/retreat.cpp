@@ -339,7 +339,7 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
         attacker.outcomeCode = kOutcomeRouted;  // 498a70 (+0xac); 498a7b slot <- 2; no formation write
         slot = 2;
     }
-    state.moveUnit(attackerIdx, where.hexId);  // 00497550; a no-op on its own hex
+    state.placeUnitInRosterOrder(attackerIdx, where.hexId);  // 00497550 (412950: roster order)
     out.retreatHexId = where.hexId;
     if (slot == 2) {
         out.kind = CombatOutcomeKind::kRout;

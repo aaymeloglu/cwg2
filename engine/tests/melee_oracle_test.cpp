@@ -320,10 +320,9 @@ TEST_CASE("[corpus] Stage 16 replay: a5's defender resolution", "[stage16][oracl
     checkCalls(r, found, rows);
 }
 
-// Hidden until T7: T7's commit that deletes secondExchangeFires removes "[.]" from this tag (the tag is
-// [oracle-replay], without a task suffix) and counts the test (+1). Every attack reproduces the dumps.
+// Enabled at T7 (one exchange, the capture): every attack reproduces the dumps.
 TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the faithful sequence",
-          "[.][stage16][oracle-replay][corpus]") {
+          "[stage16][oracle-replay][corpus]") {
     const int attack = GENERATE(2, 3, 4, 5);
     INFO("a" << attack);
     const OracleReplay r = replayAttack(attack);

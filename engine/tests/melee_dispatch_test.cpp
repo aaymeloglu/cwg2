@@ -17,6 +17,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/melee_resolution.h"
+#include "rules/movement.h"
 #include "rules/presentation.h"
 #include "rules/retreat.h"
 #include "rules/rng.h"
@@ -263,5 +264,35 @@ TEST_CASE("planAttack carries the ladder notice on a code-0 plan, melee and rang
             planAttack(st, 0, 3, t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx, {});
         REQUIRE(ranged.plan);
         CHECK(ranged.plan->ladderNotice == LadderNotice{382, 20});
+    }
+}
+
+TEST_CASE("[corpus] 00498990 step 1 can refuse a lifted melee attacker on shipped data (lane B Q-B1 corpus "
+          "model): CROSS1 1015 at 4127, FRED4 2035, the MCDL2 stack 1008/1014 at 2519",
+          "[stage16][decision][corpus]") {
+    const std::filesystem::path root = cwg2::test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const cwg2::test::CorpusRuleTables tables = cwg2::test::loadCorpusRuleTables(paths);
+    struct Case {
+        const char* scenario;
+        int rosterId;
+    };
+    // While a lone unit stands in its cell, step 1 admits it (the lone occupant is the unit); lifted, the cell
+    // no longer holds it and the Flee test (or, for the stack, the stack-pair test against its mate) decides,
+    // which these units fail, so 00498990 goes on to step 2 or 3.
+    for (const Case& c : {Case{"CROSS1", 1015}, Case{"FRED4", 2035}, Case{"MCDL2", 1008}, Case{"MCDL2", 1014}}) {
+        CAPTURE(c.scenario, c.rosterId);
+        BattleModel model(loadScenarioSet(paths, paths.scenarioDir() / (std::string(c.scenario) + ".NSC")));
+        const std::optional<int> idx = unitIndexByRosterId(model.state, model.set.roster, c.rosterId);
+        REQUIRE(idx.has_value());
+        const int hex = model.state.units[size_t(*idx)].hexId;
+        const RuleTables t = tables.view(model.set.map);
+        const auto [col, row] = hexColRow(hex);
+        const int defenderHex = hexIdOf(hexNeighbors(col, row)[0].first, hexNeighbors(col, row)[0].second);
+        if (model.state.unitsAt(hex).size() == 1)  // a stacked unit fails step 1 either way (4dcaa5)
+            CHECK(chooseAttackerRelocation(model.state, *idx, hex, defenderHex, t).hexId == hex);
+        model.state.moveUnit(*idx, kLiftedHexId);
+        CHECK_FALSE(admitsOnOriginalMap(model.state, *idx, hex, t));
     }
 }

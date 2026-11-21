@@ -36,15 +36,18 @@ struct MeleeWrapperSpec {
     bool coverRearState = false;             // DAT_004ee810 <- 1 at 48c65c (0048c510 only), for the whole attack
     bool attackerScaleDownFlag = false;      // F's fourth argument on the attacker's shot: 48b053 = 0, 48c7cd = 1
     bool secondDefenderReusesFirst = false;  // 48b188 fcomp: 0048aba0 charges D1 with D0's fraction
+    bool routStoreReadsSlotQuirk = false;    // 48cd74: 0048c510 stores the cell [0x519e48 + 4n] as +0xac
 };
 inline constexpr MeleeWrapperSpec kOrdinaryMeleeWrapper{.defendersFireFirst = true,
                                                         .coverRearState = false,
                                                         .attackerScaleDownFlag = false,
-                                                        .secondDefenderReusesFirst = true};
+                                                        .secondDefenderReusesFirst = true,
+                                                        .routStoreReadsSlotQuirk = false};
 inline constexpr MeleeWrapperSpec kRearMeleeWrapper{.defendersFireFirst = false,
                                                     .coverRearState = true,
                                                     .attackerScaleDownFlag = true,
-                                                    .secondDefenderReusesFirst = false};
+                                                    .secondDefenderReusesFirst = false,
+                                                    .routStoreReadsSlotQuirk = true};
 // kMelee -> 0048aba0, kRearAttack -> 0048c510. Melee dispatches only.
 const MeleeWrapperSpec& meleeWrapperSpecFor(CombatDispatch dispatch);
 

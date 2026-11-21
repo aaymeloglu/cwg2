@@ -842,14 +842,12 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 // already-proven shape). A cheap, escalate-only sibling of `retreatCheck`,
 // called from the kMelee/kRearAttack wrappers ONLY (`0048aba0`/`0048c510` --
 // confirmed absent from `0048dee0`/`0048e740` by grep over the whole
-// decompiled corpus) to feed a scratch outcome-class slot that
-// `comboMoraleAndVp` reads for the ATTACKER's own input -- this predictor's
-// result is AGGREGATE-INPUT ONLY, never persisted to the roster's own
-// `+0xac` field (that write only ever happens for the literal value `2`,
-// from a DIFFERENT, unrelated call site -- see combat.md's own corrected
-// persistence note) and never touches `AttackResult::attackerOutcomeKind`
-// (which correctly stays kNone for a real melee attacker -- Stage 7's own
-// pin that the original never routs one for real).
+// decompiled corpus). Its result ratchets the attacker's slot outcome
+// (0x519e48: max of the +0xac seed and this, when some defender's 00464330
+// stood), which scales the attacker's fire, gates the post-volley rout pass
+// and decides the attacker's consequences: a 2 writes formation 0 and +0xac
+// (2, or 0048c510's 48cd74 cell), any non-zero value relocates the attacker
+// through 00498990, and 00462190 reads the slot (Stage 16 T5/T7).
 //
 // Algorithm (attacker plays the "unit being evaluated" role, defender the
 // "opponent" role -- opposite of retreatCheck's own unitIdx/opponentIdx
@@ -1044,17 +1042,16 @@ struct AttackResult {
     // stays correct and unchanged for clips -- only the NEW notice cares
     // about this finer distinction.
     bool defenderTrappedDestroyed = false;
-    // The ATTACKER's own post-combat outcome. kSurrenderDestroy: return fire
-    // zeroed its men. kRout/kRetreat: only on kRangedMutual, from 0048e740's
-    // attacker slot (48f42f..48f4bd), the one wrapper that runs a morale check
-    // on its attacker, gated on the primary defender's weapon Range > 1 and
-    // that defender still standing (kNone). The broken attacker goes through
-    // relocateBrokenAttacker (00498990), never 00498be0, and the port never
-    // removes it (port bound: the original's 00497760, unported, runs after an
-    // outcome-2 attacker and has removal branches and its own notice). kRout
-    // when the check routed or 00498990 step 3 forced outcome 2, kRetreat when
-    // its slot outcome stayed 1 (string 29). The melee attacker rout sites
-    // (48b3e2, 48bfcd, 48cd6d, 48d986) have no port pass. Q6, Q8.
+    // The ATTACKER's own post-combat outcome. kSurrenderDestroy: casualties
+    // zeroed its men, or the wrapper tail deleted it (+0xac 5). kRout/kRetreat:
+    // from 00498990 after the attacker's slot outcome broke -- 0048e740's
+    // attacker slot (48f42f..48f4bd; gated on the primary defender's weapon
+    // Range > 1 and that defender still standing) or a melee wrapper's
+    // (48b3c4 / 48cd46, Stage 16 T7; also a held melee attacker relocated on a
+    // still-held hex when step 3 forces outcome 2). kRout when the slot is 2 or
+    // step 3 ran, kRetreat when it stayed 1 (string 29). The port never removes
+    // a broken attacker (port bound: the original's 00497760, unported, runs
+    // after an outcome-2 attacker and has removal branches). Q6, Q8.
     CombatOutcomeKind attackerOutcomeKind = CombatOutcomeKind::kNone;
     // When attackerOutcomeKind is kRout or kRetreat: the hex 00498990 left the
     // attacker on -- usually its own hex (a lone attacker on the original map
@@ -1184,11 +1181,11 @@ struct AttackTestSeam;  // rules/attack_test_seam.h: the oracle replay's test-on
 // Range==1 attacker zeroes the option at wrapper entry in the original
 // (`0048e740:38-39`/`0048dee0:34-35`) and this port matches that: no debit,
 // no historyStat credit, `AttackResult::charged` stays false. See this
-// file's own `secondExchangeFires`/debit call sites for the exact placement
-// of the option's effects (the pool debit + historyStat credit and the
-// melee/rear-attack "defender still standing" second-exchange skip; the extra
-// supply point is the melee ladder's rung 8, run by resolveAttack's preflight
-// through `ChargeIntent::kAccepted`).
+// file's own debit call site and resolveMeleeAttack for the option's effects
+// (the pool debit + historyStat credit; the melee wrappers' exchange 2 for a
+// held Charge on a still-held hex, spec B10, `g_HthcfMode` = param_4 == 3; the
+// extra supply point is the melee ladder's rung 8, run by resolveAttack's
+// preflight through `ChargeIntent::kAccepted`).
 //
 // `eligibility`: the ladder inputs (Line of Fire, night, difficulty) the
 // preflight passes to attackEligibilityFrom / indirectTargetEligibility.

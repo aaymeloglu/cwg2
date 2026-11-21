@@ -334,12 +334,13 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // a resolved hex (resolveRetreatOrDestroy only reports retreated==true
     // with a legal `hex`, echoed verbatim as defenderRetreatHexId).
     if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.defenderRetreatHexId >= 0);
-    // [INV] a kRout/kRetreat attacker outcome comes only from 0048e740's attacker
-    // slot (kRangedMutual), and the reported hex is where 00498990 left the
-    // attacker -- usually its own hex.
+    // [INV] a kRout/kRetreat attacker outcome comes from 0048e740's attacker slot
+    // (kRangedMutual) or a melee wrapper's attacker slot (Stage 16 T7), never from
+    // kShortNoReturn, and the reported hex is where 00498990 left the attacker --
+    // usually its own hex.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
         result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) {
-        CHECK(result.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(result.dispatch != CombatDispatch::kShortNoReturn);
         CHECK(result.attackerRetreatHexId == after.units[size_t(attackerIdx)].hexId);
     }
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.attackerRetreatHexId >= 0);

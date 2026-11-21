@@ -341,3 +341,169 @@ TEST_CASE("The post-volley rout pass runs only when the attacker held: 00463df0 
         if (seed == 0) CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
     }
 }
+
+namespace {
+
+AttackResult attackOnce(BattleState& st, const CombatFixture& t, const AttackOptions& opts = {}) {
+    FixedRng rng(20);
+    return resolveAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, rng,
+                         nullptr, opts);
+}
+
+// Attacker (index 0, in line, dug in) at 202 against one defender (index 1) at 203, rear or ordinary.
+BattleModel decisionPair(const CombatFixture& t, bool rear) {
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 3000}});
+    standInLine(model.state.units[0]);
+    standInLine(model.state.units[1]);
+    model.state.units[0].dugIn = true;  // 9001 is infantry: the wrapper's entry clear runs (class not 3/7-10)
+    if (rear) model.state.units[1].attackedFromDir.fill(true);
+    return model;
+}
+
+}  // namespace
+
+TEST_CASE("Spec B10 in both wrappers: a held attacker captures an emptied hex (owner byte, no VP of its own); "
+          "on a held hex an ordinary melee relocates, a Charge re-places for exchange 2",
+          "[stage16][decision]") {
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        SECTION("capture: the defender breaks before the volleys (00464330: stat <= 1) and leaves; the attacker "
+                "advances") {
+            BattleModel model = decisionPair(t, rear);
+            BattleState& st = model.state;
+            st.units[1].stat8 = 1;  // not recomputed by CR 0x1d (stat9 is)
+            st.vpOwner[kDefenderHex] = 1;
+            const AttackResult r = attackOnce(st, t);
+            REQUIRE(r.ok);
+            REQUIRE(r.attackerSlotOutcome == 0);
+            CHECK(r.captured);
+            CHECK(st.units[0].hexId == kDefenderHex);
+            CHECK(r.attackerFinalHexId == kDefenderHex);
+            CHECK(st.unitsAt(kAttackerHex).empty());
+            CHECK(st.vpOwner[kDefenderHex] == 0);  // 00497550 -> 00412950 stores the occupant's side
+            CHECK_FALSE(st.units[0].dugIn);
+            CHECK(r.exchanges == 1);
+        }
+        SECTION("held hex, no Charge: 00498990 keeps a lone attacker on its own hex") {
+            BattleModel model = decisionPair(t, rear);
+            BattleState& st = model.state;
+            const AttackResult r = attackOnce(st, t);
+            REQUIRE(r.ok);
+            REQUIRE(r.attackerSlotOutcome == 0);
+            REQUIRE_FALSE(st.unitsAt(kDefenderHex).empty());
+            CHECK_FALSE(r.captured);
+            CHECK(st.units[0].hexId == kAttackerHex);
+            CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+        }
+    }
+}
+
+TEST_CASE("The attacker outcome block: 0048aba0 stores +0xac 2; 0048c510 stores the 48cd74 cell -- defender 0's "
+          "men lost with two defenders, 0 (port bound) with one",
+          "[stage16][decision]") {
+    // The attacker's slot is seeded from its +0xac (CR 1) and the ratchet never lowers it, so a seed of 2 makes
+    // the slot 2 in either wrapper.
+    const CombatFixture t;
+    SECTION("0048aba0") {
+        BattleModel model = decisionPair(t, /*rear=*/false);
+        model.state.units[0].outcomeCode = 2;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        CHECK(r.attackerSlotOutcome == 2);
+        CHECK(model.state.units[0].outcomeCode == 2);
+        CHECK(model.state.units[0].formation == 0);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+    }
+    SECTION("0048c510, one defender: 0") {
+        BattleModel model = decisionPair(t, /*rear=*/true);
+        model.state.units[0].outcomeCode = 2;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        CHECK(model.state.units[0].outcomeCode == 0);
+        CHECK(model.state.units[0].formation == 0);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);  // the slot stays 2: the rout tail runs
+    }
+    SECTION("0048c510, two defenders: defender 0's men lost to the attacker's volley") {
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 1000},
+                                                   {2001, 1, kDefenderHex, 9001, 501, 1000}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        model.state.units[1].attackedFromDir.fill(true);
+        model.state.units[0].outcomeCode = 2;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
+        const int lost0 = 1000 - model.state.units[1].men;
+        REQUIRE(lost0 > 0);
+        CHECK(model.state.units[0].outcomeCode == lost0);
+    }
+}
+
+TEST_CASE("Odd +0xac values (the 48cd74 quirk): 5 deletes the attacker at the wrapper tail; any other value "
+          "relocates it with no tail and survives to seed the next attack",
+          "[stage16][decision]") {
+    const CombatFixture t;
+    SECTION("5: off the board, men 0, no casualty tally (0046c670)") {
+        BattleModel model = decisionPair(t, false);
+        BattleState& st = model.state;
+        st.units[0].outcomeCode = kOutcomeRemoved;
+        const LossTotals before = st.losses;
+        const AttackResult r = attackOnce(st, t);
+        REQUIRE(r.ok);
+        CHECK(st.units[0].men == 0);
+        CHECK(st.unitsAt(kAttackerHex).empty());
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+        CHECK(st.losses.eliminated == before.eliminated);
+    }
+    SECTION("37: no tail (no supply loss, no facing clear), not routed, the value kept") {
+        BattleModel model = decisionPair(t, false);
+        BattleState& st = model.state;
+        st.units[0].outcomeCode = 37;
+        st.units[0].attackedFromDir[3] = true;
+        const int supply = st.units[0].supply;
+        const AttackResult r = attackOnce(st, t);
+        REQUIRE(r.ok);
+        CHECK(r.attackerSlotOutcome == 37);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK(st.units[0].outcomeCode == 37);
+        CHECK(st.units[0].hexId == kAttackerHex);
+        CHECK(st.units[0].supply == supply - 1);  // only the exchange's flat -1
+        CHECK(st.units[0].attackedFromDir[3]);
+    }
+}
+
+TEST_CASE("Spec B10 rows 1 and 3: a broken attacker never captures an emptied hex; on a held hex an ordinary melee "
+          "relocates through 00498990, which moves an attacker whose own (lifted) hex refuses it",
+          "[stage16][decision]") {
+    const CombatFixture t;
+    SECTION("slot 1 (seeded): the defender leaves, yet no capture -- 00498990 withdraws the attacker") {
+        BattleModel model = decisionPair(t, false);
+        BattleState& st = model.state;
+        st.units[0].outcomeCode = 1;
+        st.units[1].stat8 = 1;  // breaks before the volleys and leaves (00464330)
+        const int supply = st.units[0].supply;
+        const AttackResult r = attackOnce(st, t);
+        REQUIRE(r.ok);
+        REQUIRE(st.unitsAt(kDefenderHex).empty());
+        CHECK_FALSE(r.captured);
+        CHECK(st.units[0].hexId == kAttackerHex);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
+        CHECK(st.units[0].supply == std::max(0, supply - 1 - 2));  // the exchange's -1, then 498b6a's -2
+    }
+    SECTION("slot 0, held hex, own hex refusing the lifted attacker: step 2 moves it beside the defender") {
+        CombatFixture blocked;
+        setHexTerrain(hexRef(blocked.map, kAttackerHex), -1, blocked.tileInfo);  // unresolved: Flee refuses
+        BattleModel model = decisionPair(blocked, false);
+        BattleState& st = model.state;
+        st.units[1].men = st.units[1].origMen = 600;  // a defender the attacker's predictor does not fear
+        const AttackResult r = attackOnce(st, blocked);
+        REQUIRE(r.ok);
+        REQUIRE(r.attackerSlotOutcome == 0);
+        REQUIRE_FALSE(st.unitsAt(kDefenderHex).empty());
+        CHECK(st.units[0].hexId != kAttackerHex);
+        CHECK(hexDistance(st.units[0].hexId, kDefenderHex) == 1);
+        CHECK(r.attackerFinalHexId == st.units[0].hexId);
+    }
+}

@@ -75,10 +75,10 @@ struct MeleeGrind {
     }
 };
 
-// Today's stat-decrement calls for one melee attack on one standing defender (the call-order
-// test below): the defender's terrain and hot-lead pairs, the attacker's hot-lead and terrain
-// pairs, and exchange 2's re-roll of both.
-constexpr size_t kCallsPerMeleeAttack = 16;
+// The stat-decrement calls of one ordinary melee exchange on one standing defender (the call-order
+// test below): the attacker's hot-lead pair (the defenders' volley), the defender's terrain pair, the
+// defender's hot-lead pair (the attacker's volley), the attacker's terrain pair.
+constexpr size_t kCallsPerMeleeAttack = 8;
 
 // The lines CombatLog writes for one logAttack(turn, half, "A", "B", result, 70, 55) call.
 std::vector<std::string> loggedLines(int turn, int half, const AttackResult& result) {
@@ -241,11 +241,11 @@ TEST_CASE("resolveAttack: meleeReason and meleeReasonOriginal are the first occu
     }
 }
 
-TEST_CASE("resolveAttack fills the Stage 16 melee result fields with today's values", "[stage16][log]") {
-    // A dismounted cavalry attacker (class 5, formation 0: melee worthiness threshold 1.1,
-    // 00464e50) at stat9 72 has an attack number in [1.1, 1.2), so the ladder accepts it while
-    // the early predictBreakOutcome call (retreat constant 1.2) answers kRetreat against a
-    // 50000-man defender: attackerSlotOutcome carries a non-default value.
+TEST_CASE("resolveAttack fills the Stage 16 melee result fields", "[stage16][log]") {
+    // A dismounted cavalry attacker (class 5, formation 0: melee worthiness threshold 1.1, 00464e50) at
+    // stat9 72 has an attack number in [1.1, 1.2), so the ladder accepts it while the ratchet (00464760,
+    // retreat constant 1.2, after the defenders' volley) breaks it against a 50000-man defender: the attacker
+    // slot is non-zero, so the attacker relocates (00498990) instead of capturing.
     const CombatFixture t;
     const auto standingFixture = [&] {
         BattleState st =
@@ -261,16 +261,15 @@ TEST_CASE("resolveAttack fills the Stage 16 melee result fields with today's val
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
-        const MoraleOutcome predicted =
-            predictBreakOutcome(before, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, kBeginner, false);
-        REQUIRE(predicted == MoraleOutcome::kRetreat);
-        CHECK(r.attackerSlotOutcome == static_cast<int>(predicted));
-        CHECK(r.exchanges == 2);
+        CHECK(r.attackerSlotOutcome != 0);
+        CHECK(r.attackerOutcomeKind == (r.attackerSlotOutcome == 1 ? CombatOutcomeKind::kRetreat
+                                                                    : CombatOutcomeKind::kRout));
+        CHECK(r.exchanges == 1);
         CHECK_FALSE(r.captured);
         CHECK(r.attackerFinalHexId == st.units[0].hexId);
-        CHECK(r.attackerFinalHexId == r.attackerHexIdAtStart);
+        CHECK(r.attackerFinalHexId == r.attackerHexIdAtStart);  // 00498990 step 1: a lone attacker stays
         CHECK(r.defenderSupplyCost == 1);  // T5: the defender's -1 (48afd9)
-        // T5 head: 00464330 for the one defender slot (a 50000-man fresh defender stands), -1 for the empty one.
+        // 00464330 for the one defender slot (a 50000-man fresh defender stands), -1 for the empty one.
         CHECK(r.defenderPreFireOutcome[0] ==
               static_cast<int>(predictDefenderPreFire(before, 1, 0, {t.unitTypes, t.weapons, t.map, t.tileInfo,
                                                                      t.terrFx, t.transFx},
@@ -279,7 +278,7 @@ TEST_CASE("resolveAttack fills the Stage 16 melee result fields with today's val
         CHECK(r.defenderCount == 1);
         CHECK_FALSE(r.charged);
     }
-    SECTION("a Charge the defender stands against skips exchange 2 (chargeStandFastSkip)") {
+    SECTION("a Charge the defender stands against: one exchange here, since the broken attacker relocates") {
         BattleState st = standingFixture();
         AttackOptions opts;
         opts.charge = true;
@@ -347,16 +346,12 @@ TEST_CASE("resolveAttack's decrementLog lists every stat-decrement call in call 
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
-        REQUIRE(r.exchanges == 2);
+        REQUIRE(r.exchanges == 1);
         CHECK(callKeys(r.decrementLog) == std::vector<CallKey>{
                                               {0, hotLead, 4, 8}, {0, hotLead, 4, 7},  // the defenders' volley
                                               {1, terrain, 3, 8}, {1, terrain, 3, 7},  // defender terrain
                                               {1, hotLead, 3, 8}, {1, hotLead, 3, 7},  // the attacker's volley
-                                              {0, terrain, 4, 8}, {0, terrain, 4, 7},  // attacker terrain
-                                              {1, terrain, 3, 8}, {1, terrain, 3, 7},  // exchange-2 re-rolls (T7)
-                                              {1, hotLead, 3, 8}, {1, hotLead, 3, 7},
-                                              {0, terrain, 4, 8}, {0, terrain, 4, 7},
-                                              {0, hotLead, 4, 8}, {0, hotLead, 4, 7}});
+                                              {0, terrain, 4, 8}, {0, terrain, 4, 7}});  // attacker terrain
         REQUIRE(r.decrementLog.size() == kCallsPerMeleeAttack);
         checkChained(r.decrementLog, before, st);
     }
@@ -464,10 +459,11 @@ TEST_CASE("runAttackGrind prints one GRIND-MELEE line after each melee GRIND lin
     const std::vector<std::string> melee = linesWithPrefix(r.lines, "GRIND-MELEE|");
     REQUIRE(grind.size() == 3);
     REQUIRE(melee.size() == 3);
-    // The GRIND| text before T2 (captured from runAttackGrind at the T2 base); Stage 16 T2b re-captured it:
-    // the attacker's stat8 is now the fixed roller's 91 (94 under the old Rng roller).
-    CHECK(grind[0] == "GRIND|i=1|def=38() men=49999/50000 stat7=89 stat8=99 stat9=86 outcome=none|att=9() "
-                      "men=1999/2000 stat7=99 stat8=91 stat9=87 outcome=none|cas=att:1/def:1|attackNumber=1.32 "
+    // The GRIND| text before T2 (captured from runAttackGrind at the T2 base); Stage 16 T2b re-captured it
+    // (the fixed roller), and T7 again: one exchange, so neither side takes the old exchange-2 re-roll
+    // (defender stat7 94, attacker stat8 95).
+    CHECK(grind[0] == "GRIND|i=1|def=38() men=49999/50000 stat7=94 stat8=99 stat9=86 outcome=none|att=9() "
+                      "men=1999/2000 stat7=99 stat8=95 stat9=87 outcome=none|cas=att:1/def:1|attackNumber=1.32 "
                       "vs retreat=1.15 rout=0.85|morale=att:0/def:0");
     for (size_t k = 0; k < 3; ++k) {
         CAPTURE(k);
@@ -513,7 +509,7 @@ TEST_CASE("GrindRequest::charge (--grind-charge) reaches resolveAttack as a Char
             if (!l.starts_with("GRIND-MELEE|")) continue;
             ++meleeLines;
             CHECK(l.ends_with(charge ? "|charge=1" : "|charge=0"));
-            CHECK(l.find(charge ? "|exch=1|" : "|exch=2|") != std::string::npos);  // the defender stands
+            CHECK(l.find("|exch=1|") != std::string::npos);  // T7: one exchange (T8: a held Charge gets two)
         }
         CHECK(meleeLines == 2);
     }

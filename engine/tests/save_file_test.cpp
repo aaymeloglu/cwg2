@@ -740,3 +740,15 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
     }
     for (const BattleUnit& u : st.pendingReinforcements) CHECK(u.defensesThisTurn == 0);
 }
+
+TEST_CASE("Odd attacker outcome codes (Stage 16 T7, the 48cd74 quirk) round-trip through the save text") {
+    for (const int code : {1, 37}) {
+        CAPTURE(code);
+        SaveGame sg = makeFixtureSave();
+        sg.state.units[0].outcomeCode = code;
+        std::string err;
+        const std::optional<SaveGame> parsed = parseSaveText(writeSaveText(sg), &err);
+        REQUIRE(parsed.has_value());
+        CHECK(parsed->state.units[0].outcomeCode == code);
+    }
+}

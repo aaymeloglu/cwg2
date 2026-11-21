@@ -1157,11 +1157,18 @@ static ScenarioSet makeMoveAndAttackSet(int moveP) {
     return set;
 }
 
+namespace {
+// A defender with the org to stand (Stage 16 T7): a zero-stat one breaks before the volleys (00464330) and
+// the attacker then captures its emptied hex (spec B10), which these movement tests are not about.
+void standFirm(BattleUnit& u) { u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 99; }
+}  // namespace
+
 TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy moves the unit "
           "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
     Harness h;
     BattleModel m = buildFixtureModel(makeMoveAndAttackSet(5));
     rules_test::passMeleeLadder(m.state.units[0]);
+    standFirm(m.state.units[1]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
@@ -1242,6 +1249,7 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     Harness h;
     BattleModel m = buildFixtureModel(std::move(set));
     rules_test::passMeleeLadder(m.state.units[0]);
+    standFirm(m.state.units[1]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));

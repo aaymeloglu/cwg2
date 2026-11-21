@@ -595,15 +595,14 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_0046
 // in the 2-exchange branch).
 // ---------------------------------------------------------------------------
 
-TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this port models no "
-          "g_HthcfMode toggle, so its honest always-false default alone forces it) -- the "
-          "defender's terrain-component org call runs EXACTLY twice, whether it stands fast or "
-          "breaks [RE 0048aba0:317-340's corrected gate]") {
+TEST_CASE("resolveAttack: an ordinary melee is ONE exchange -- the defender's terrain-component org call "
+          "runs exactly once, whether it stands fast or breaks (spec B10: exchange 2 only for a held "
+          "Charge on a still-held hex; the oracle fit F1)") {
     Fixture fx;
     // Terrain magnitude is severity-INDEPENDENT (unlike hot-lead), so this is an EXACT check:
     // O-Defend=8 -> per-exchange N=round(8*0.5)=4, f(4, 65) = 4 -- the decrement record shows each
-    // call, so ONE exchange is one kind-3 terrain org record and TWO exchanges are two, regardless
-    // of whether the defender stands or breaks.
+    // call, so ONE exchange is one kind-3 terrain org record, regardless of whether the defender
+    // stands or breaks. (Before Stage 16 T7 the port ran a second re-roll here: two records.)
     struct Run {
         bool broke;
         std::vector<DecrementRecord> defenderTerrainOrg;
@@ -649,7 +648,7 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
     REQUIRE(broke.broke);
     for (const Run* run : {&stood, &broke}) {
         INFO("broke " << run->broke);
-        REQUIRE(run->defenderTerrainOrg.size() == 2);
+        REQUIRE(run->defenderTerrainOrg.size() == 1);
         for (const DecrementRecord& rec : run->defenderTerrainOrg) {
             CHECK(rec.kind == 3);
             CHECK(rec.n == 4);
@@ -659,8 +658,8 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
 }
 
 TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary exchange wears "
-          "the attacker via the hot-lead component -- only melee/rear-attack's second exchange "
-          "(and the still-unported GH #11 duel block) touches attacker-role hot-lead [RE: "
+          "the attacker via the hot-lead component -- only the melee wrappers' defenders' volleys "
+          "(and the still-unported GH #11 duel block) touch attacker-role hot-lead [RE: "
           "0048dee0/0048e740 grepped zero times for a g_ComboAttackerUnit-indexed hot-lead call "
           "outside the duel block]") {
     Fixture fx;

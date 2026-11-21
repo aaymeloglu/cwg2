@@ -769,6 +769,10 @@ BattleModel makeApproachChargeModel(int elev505, int elev506, int stat7) {
     m.state.units[0].stat9 = 90;
     rules_test::passDifficultyGate(m.state.units[0]);
     m.state.moralePool[0] = 1000;
+    // The target stands (Stage 16 T7): a zero-stat one breaks before the volleys and the charger would
+    // capture its hex, moving off the approach hex these tests read.
+    BattleUnit& target = m.state.units[1];
+    target.stat7 = target.stat8 = target.stat9 = target.stat10 = target.stat11 = 99;
     return m;
 }
 }  // namespace
@@ -1300,7 +1304,11 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
         CHECK(std::find(lines.begin(), lines.end(), charges[0]) < std::find(lines.begin(), lines.end(), attacks[0]));
     }
     INFO(attacks[0]);
-    REQUIRE(attacks[0].find("|out=att:none/def:none") != std::string::npos);
+    // T7: an attacker whose slot outcome broke relocates (00498990): 1 withdraws (string 29, supply -2).
+    const char* attackerOut = attackerAggregate == CombatOutcomeKind::kRetreat ? "retreat"
+                              : attackerAggregate == CombatOutcomeKind::kRout  ? "rout"
+                                                                               : "none";
+    REQUIRE(attacks[0].find(std::string("|out=att:") + attackerOut + "/def:none") != std::string::npos);
     const auto cas = attacks[0].find("|cas=att:");
     REQUIRE(cas != std::string::npos);
     const int attackerCas = std::stoi(attacks[0].substr(cas + 9));
@@ -1324,7 +1332,7 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
     CHECK(state.unitsAt(506) == std::vector<int>{defender});
     CHECK(a.mp == 0);
     CHECK(a.fired);
-    CHECK(a.supply == 7);
+    CHECK(a.supply == (attackerAggregate == CombatOutcomeKind::kRetreat ? 5 : 7));  // 498b6a: -2 on a withdrawal
     CHECK_FALSE(a.dugIn);
     auto expectedOwners = before.vpOwner;
     if (approach) expectedOwners[505] = 0;

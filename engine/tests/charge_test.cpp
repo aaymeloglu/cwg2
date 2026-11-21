@@ -784,10 +784,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"m
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange when the defender "
-          "stands fast with the hex still occupied -- compared against the SAME seed with "
-          "charge=false, the standing defender's own org-stat decrement is smaller (one terrain "
-          "pass instead of two) [RE 0048aba0:317-340]") {
+TEST_CASE("resolveAttack: AttackOptions.charge against a defender that stands, with the hex still held, "
+          "compared against the SAME seed with charge=false [RE 0048aba0 48b5ea..48b6aa, spec B10]") {
     Fixture fx;
     auto run = [&](bool charge) {
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
@@ -823,16 +821,13 @@ TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange whe
     CHECK_FALSE(rPlain.charged);
     CHECK(rPlain.chargeCost == 0);
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
-    // secondExchangeFires re-applies the SAME terrain decrement a second
-    // time for an ordinary (un-charged) standing defender -- a charged
-    // attack skips that second pass, so it erodes LESS: the charge run's
-    // remaining stats are strictly higher than the same-seed plain run's. Stage 16 T5: the attacker now
-    // fires after the defenders' volley, so its hot-lead fraction on the defender rounds stat7's N to 0;
-    // stat8 still shows the second pass.
+    // Stage 16 T7 (spec B10, #44): an ordinary melee is one exchange and relocates its attacker; a held
+    // Charge on a still-held hex re-places the attacker on its own hex for exchange 2 (T8; until then it
+    // stops there), so both runs leave the defender at the same stats.
     CHECK(rCharge.exchanges == 1);
-    CHECK(rPlain.exchanges == 2);
-    CHECK(stCharge.units[2].stat7 >= stPlain.units[2].stat7);
-    CHECK(stCharge.units[2].stat8 > stPlain.units[2].stat8);
+    CHECK(rPlain.exchanges == 1);
+    CHECK(stCharge.units[2].stat7 == stPlain.units[2].stat7);
+    CHECK(stCharge.units[2].stat8 == stPlain.units[2].stat8);
 }
 
 TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange when the primary "
@@ -940,10 +935,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
     CHECK(charged.second == plain.second);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO debits/credits AND "
-          "skips the second exchange when the defender stands fast -- 0048c510:330 carries the "
-          "IDENTICAL HTHCF conjunct as 0048aba0:329 (Stage 11 T4 fix round: the prior \"0048c510 "
-          "has no HTHCF conjunct\" reading was WRONG) [RE 0048c510:41-42,330]") {
+TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO debits/credits, and takes "
+          "0048c510's same post-exchange gate [RE 0048c510:41-42, 48cf82]") {
     Fixture fx;
     auto run = [&](bool charge) {
         // Stage 12's pinned .02 cover term reduces the rear-shot severity.
@@ -990,12 +983,12 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
     CHECK(stCharge.moralePool[0] == stPlain.moralePool[0] - 58);
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
 
-    // The second-exchange skip: like the plain-melee stand-fast test above,
-    // and UNLIKE this test's own prior (wrong) expectation, the rear
-    // dispatch's own decrement is SMALLER with charge than without -- the
-    // skip engages for kRearAttack too.
-    CHECK(stCharge.units[2].stat7 > stPlain.units[2].stat7);
-    CHECK(stCharge.units[2].stat8 > stPlain.units[2].stat8);
+    // Stage 16 T7: as the plain-melee test above, one exchange either way until T8 adds exchange 2 for the
+    // held Charge (0048c510 has the same gate, 48cf82..).
+    CHECK(rCharge.exchanges == 1);
+    CHECK(rPlain.exchanges == 1);
+    CHECK(stCharge.units[2].stat7 == stPlain.units[2].stat7);
+    CHECK(stCharge.units[2].stat8 == stPlain.units[2].stat8);
 }
 
 // ---------------------------------------------------------------------------

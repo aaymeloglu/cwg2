@@ -57,8 +57,7 @@ struct MeleeExchange {
     std::array<int, 2> defenderFire{};       // DF, 0x519e60 + 4i
     std::array<bool, 2> broke{};             // 0x519e80 + 4i
     std::array<double, 2> defenderSeverity{};  // each defender's fraction from the attacker's volley
-    double attackerSeverityFromD0 = 0.0;       // the attacker's fraction from defender 0's shot
-    bool haveDefenderSeverity = false, haveAttackerSeverity = false;
+    std::array<int, 2> defenderMenLost{};      // 0x519e50 + 4i: each defender's men lost to that volley
 
     explicit MeleeExchange(MeleeContext& c)
         : ctx(c), in(c.in), state(c.in.state), t(c.in.tables), result(c.result), spec(c.spec),
@@ -141,10 +140,6 @@ struct MeleeExchange {
                                                            &result.attackerCasualties);
             tallyLeaderCasualty(result, cas, /*victimIsAttacker=*/true);
             if (cas.leaderRolled) leaderArg = 1;  // 48af24: later shots of this volley roll no leader
-            if (i == 0) {
-                attackerSeverityFromD0 = severity;
-                haveAttackerSeverity = true;
-            }
             if (alive(att)) applyHotLeadStatDamage(state, att, TerrainDamageClass::kAttack, severity, in.rolls);
         }
         if (!alive(att)) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
@@ -171,7 +166,7 @@ struct MeleeExchange {
                                                      .victimSlotOutcome = defenderOutcome[i]});
             if (i == 1 && spec.secondDefenderReusesFirst) severity = defenderSeverity[0];
             defenderSeverity[i] = severity;
-            int menLost = 0;
+            int& menLost = defenderMenLost[i];
             const CasualtyResult cas = applyShotCasualties(in, def(i), severity, /*leaderArg=*/99999,
                                                            /*leaderRearBonus=*/false, &menLost);
             result.defenderCasualties += menLost;
@@ -180,7 +175,6 @@ struct MeleeExchange {
             if (alive(def(i)))
                 applyHotLeadStatDamage(state, def(i), TerrainDamageClass::kDefend, severity, in.rolls);
         }
-        haveDefenderSeverity = true;
     }
 
     void refreshAttacker() {  // CR 0x1c on A0
@@ -300,11 +294,65 @@ struct MeleeExchange {
         }
         result.attackerSlotOutcome = attackerOutcome;
         postVolleyRoutPass();
-        liftAttacker();
+        applyAttackerOutcome();
+    }
+
+    // The attacker outcome block before the lift (48b3c4.. / 48cd46..): a non-zero slot will relocate; a 2
+    // writes formation 0 and +0xac -- 2 in 0048aba0 (48b3e2 / 48b403), and in 0048c510 the cell
+    // [0x519e48 + 4n] (48cd6d / 48cd95): with two defenders defender 0's men lost to the attacker's volley,
+    // with one the second-attacker slot's outcome, 0 in the port (owner ruling 3, port bound 2). The slot
+    // itself stays 2.
+    void applyAttackerOutcome() {
+        if (attackerOutcome != 2) return;
+        BattleUnit& a = state.units[size_t(att)];
+        a.formation = 0;
+        if (!spec.routStoreReadsSlotQuirk)
+            a.outcomeCode = kOutcomeRouted;
+        else
+            a.outcomeCode = n == 2 ? defenderMenLost[0] : 0;
+    }
+
+    // Spec B10, after every defender's resolution: a non-zero attacker slot relocates (00498990); a held
+    // attacker captures an emptied hex (dug-in cleared, 00497550 onto the target, whose owner byte becomes
+    // the attacker's side through 00412950, no VP; task-time pin B10 (1)); on a still-held hex a Charge
+    // re-places the attacker on its own hex for exchange 2 (`allowExchange2`), anything else relocates.
+    // Returns true when exchange 2 follows.
+    bool decideAfterExchange(bool allowExchange2) {
+        BattleUnit& a = state.units[size_t(att)];
+        if (attackerOutcome == 0 && state.unitsAt(ctx.targetHex).empty()) {
+            a.dugIn = false;
+            state.placeUnitInRosterOrder(att, ctx.targetHex);
+            state.vpOwner[ctx.targetHex] = a.side;
+            result.captured = true;
+            return false;
+        }
+        if (attackerOutcome == 0 && allowExchange2 && ctx.opts.charge) {
+            state.placeUnitInRosterOrder(att, ctx.attackerHex);
+            return true;
+        }
+        const MoraleOutcomeResult moved =
+            relocateBrokenAttacker(state, att, attackerOutcome, ctx.attackerHex, ctx.targetHex, t);
+        if (moved.kind != CombatOutcomeKind::kNone) {
+            result.attackerOutcomeKind = moved.kind;
+            result.attackerRetreatHexId = moved.retreatHexId;
+        }
+        if (moved.kind == CombatOutcomeKind::kRout) attackerOutcome = 2;  // 498a7b: step 3 forced the slot
+        return false;
+    }
+
+    // After the attacker's slot and the defenders are settled: lift, resolve, decide. A dead attacker (0 men,
+    // evicted at once by the port, port bound 4) is not lifted or moved.
+    bool settleExchange(bool allowExchange2) {
+        const bool attackerAlive = alive(att);
+        if (attackerAlive) liftAttacker();
         resolveDefenders();
-        // Interim until T7 (00498990 / the capture / exchange 2): the attacker goes back on its setup hex,
-        // the commonest 00498990 result.
-        state.moveUnit(att, ctx.attackerHex);
+        if (!attackerAlive) {
+            state.units[size_t(att)].hexId = ctx.attackerHex;
+            return false;
+        }
+        const bool exchange2 = decideAfterExchange(allowExchange2);
+        result.attackerSlotOutcome = attackerOutcome;
+        return exchange2;
     }
 };
 
@@ -316,29 +364,22 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     AttackResult& result = ctx.result;
     const int att = ctx.attackerIdx;
     if (ctx.defenders.empty()) return;  // melee always has a target; defensive only
-    const int primary = ctx.defenders[0];
 
     MeleeExchange exchange(ctx);
     exchange.runExchangeOne();
+    result.exchanges = 1;
+    if (exchange.settleExchange(/*allowExchange2=*/true)) {
+        // Interim until T8 (exchange 2): a held Charge on a still-held hex stops after its re-place.
+        result.exchanges = 1;
+    }
 
-    // Interim (T7 deletes it with the code): the Stage 8 W3 "second exchange", now fed by defender 0's
-    // fraction from the attacker's volley and the attacker's fraction from defender 0's shot. The comment
-    // and the gate are today's; spec B10 replaces both (0048aba0:329 reads the attacker slot outcome, not
-    // the defender's, and only a held Charge on an occupied hex gets exchange 2).
-    const bool chargeStandFastSkip = ctx.opts.charge && result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
-                                     !result.defenderRetreated && !result.defenderDestroyed &&
-                                     !state.unitsAt(ctx.targetHex).empty();
-    const bool secondExchangeFires = !chargeStandFastSkip;
-    result.exchanges = secondExchangeFires ? 2 : 1;
-    if (secondExchangeFires) {
-        if (state.units[size_t(primary)].men > 0)
-            applyRoleDecrement(in, primary, TerrainDamageClass::kDefend,
-                               exchange.haveDefenderSeverity ? std::optional<double>(exchange.defenderSeverity[0])
-                                                             : std::nullopt);
-        if (state.units[size_t(att)].men > 0)
-            applyRoleDecrement(in, att, TerrainDamageClass::kAttack,
-                               exchange.haveAttackerSeverity ? std::optional<double>(exchange.attackerSeverityFromD0)
-                                                             : std::nullopt);
+    // The wrapper tail (48d1fa / 48d20a): an attacker whose +0xac is 5 (only reachable through the 48cd74
+    // quirk value) is deleted by 0046c670 -- off the board, men 0, no casualty tally (task-time pin).
+    BattleUnit& attacker = state.units[size_t(att)];
+    if (attacker.outcomeCode == kOutcomeRemoved && attacker.men > 0) {
+        state.evictUnit(att);
+        attacker.men = 0;
+        result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     }
 }
 
