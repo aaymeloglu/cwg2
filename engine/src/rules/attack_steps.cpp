@@ -1,6 +1,7 @@
 #include "rules/attack_steps.h"
 
 #include <algorithm>
+#include <vector>
 
 #include "rules/attack_test_seam.h"
 #include "rules/movement.h"  // hexDistance
@@ -10,11 +11,14 @@ namespace cwg2 {
 namespace {
 
 // AttackTestSeam's firepower consumer (Stage 16 T2a; contract in attack_test_seam.h): `computed` is the
-// shot's attackFirePowerTotal result, called whether or not a seam is set; the seam's next amount, when it
-// has one, replaces it.
-int firePowerFor(const AttackTestSeam* seam, int computed) {
-    if (!seam || seam->nextShot >= seam->firePower.size()) return computed;
-    return seam->firePower[seam->nextShot++];
+// shot's attackFirePowerTotal result, called whether or not a seam is set; the shooter role's next amount,
+// when the seam has one, replaces it.
+int firePowerFor(AttackStepInputs& in, int shooterIdx, int computed) {
+    if (!in.testSeam) return computed;
+    const bool attackerShot = shooterIdx == in.attackerIdx;
+    const std::vector<int>& amounts = attackerShot ? in.testSeam->attackerFirePower : in.testSeam->defenderFirePower;
+    size_t& next = attackerShot ? in.seamShots.attacker : in.seamShots.defender;
+    return next < amounts.size() ? amounts[next++] : computed;
 }
 
 // applyCasualtySeverity's arrivalHexOrSentinel when the seam skips the leader rolls: any value but 0/99999
@@ -30,9 +34,9 @@ ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const F
                     bool preparedCoverEligible, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator) {
     const RuleTables& t = in.tables;
     ShotResult shot;
-    shot.firePower = firePowerFor(in.testSeam, attackFirePowerTotal(in.state, shooterIdx, victimIdx, t.unitTypes,
-                                                                    t.weapons, t.terrFx, t.transFx, t.tileInfo,
-                                                                    t.map, in.rng, fire));
+    shot.firePower = firePowerFor(in, shooterIdx,
+                                  attackFirePowerTotal(in.state, shooterIdx, victimIdx, t.unitTypes, t.weapons,
+                                                       t.terrFx, t.transFx, t.tileInfo, t.map, in.rng, fire));
     shot.severity = attackSeverity(in.state, victimIdx, shooterIdx, shot.firePower, t.unitTypes, t.weapons, t.terrFx,
                                    t.transFx, t.tileInfo, t.map, preparedCoverEligible);
     shot.casualties = applyCasualtySeverity(in.state, victimIdx, shot.severity, casualtyAccumulator,

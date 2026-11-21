@@ -69,8 +69,8 @@ std::vector<OracleDecrementRow> callsOf(int attack, bool exchangeOneOnly) {
 }
 
 // One oracle attack replayed on the HARDEE1 corpus map: every unit on its hex at that instant
-// (kOracleBoard), the two participants from their start rows, and the seam injecting the raw DF then AF
-// (the 0048aba0 firing order: defenders first) and no leader hit. Not from the dumps (test setup): the
+// (kOracleBoard), the two participants from their start rows, and the seam injecting the raw DF and AF by
+// role and no leader hit. Not from the dumps (test setup): the
 // attacker's move points, fired flag and the current side are the loaded scenario's / the attacker's,
 // as the grind sets them; the scenario's reinforcements are placed (all had arrived); defensesThisTurn has
 // no port field before T2d; leaderIdx is not applied (the dump's leader reference is not the port's index).
@@ -162,7 +162,8 @@ OracleReplay replayAttack(int attack) {
     BattleState& st = r.model.state;
     const OracleComboRow& combo = comboOf(attack);
     AttackTestSeam seam;
-    seam.firePower = {combo.firePower[0], combo.firePower[2]};
+    seam.defenderFirePower = {combo.firePower[0]};
+    seam.attackerFirePower = {combo.firePower[2]};
     seam.noLeaderHit = kOracleNoLeaderHit;
     AttackOptions opts;
     opts.eligibility.difficulty = 0;  // Beginner: p = 65
@@ -381,7 +382,7 @@ TEST_CASE("[corpus] The decrement helpers reproduce the oracle table call by cal
     }
 }
 
-TEST_CASE("AttackTestSeam: a null or empty seam changes nothing, firepower overrides are consumed in firing order "
+TEST_CASE("AttackTestSeam: a null or empty seam changes nothing, firepower overrides are consumed by shooter role "
           "with the real call still made, and noLeaderHit skips the leader rolls",
           "[stage16][oracle]") {
     const SeamRun base = runSeamAttack(nullptr);
@@ -405,20 +406,20 @@ TEST_CASE("AttackTestSeam: a null or empty seam changes nothing, firepower overr
     CHECK(skipped.result.attackerCasualties == base.result.attackerCasualties);
     CHECK(skipped.result.defenderCasualties == base.result.defenderCasualties);
 
-    // Overrides, front to back in firing order (today: the attacker's forward shot, then the return shot).
-    // The computed attackFirePowerTotal call is still made: the whole draw stream is the one without
-    // overrides (the stat decrements draw nothing since T2b's fixed roller, so the overridden amounts
-    // change no draw).
-    AttackTestSeam heavyFirst;
-    heavyFirst.firePower = {9000, 1};
-    heavyFirst.noLeaderHit = true;
-    AttackTestSeam lightFirst;
-    lightFirst.firePower = {1, 9000};
-    lightFirst.noLeaderHit = true;
-    const SeamRun heavy = runSeamAttack(&heavyFirst);
-    const SeamRun light = runSeamAttack(&lightFirst);
-    CHECK(heavyFirst.nextShot == 2);
-    CHECK(lightFirst.nextShot == 2);
+    // Overrides by role: the attacker's list feeds the attacker's shots, the defenders' list the defenders'
+    // shots, whatever the firing order. The computed attackFirePowerTotal call is still made: the whole draw
+    // stream is the one without overrides (the stat decrements draw nothing since T2b's fixed roller, so the
+    // overridden amounts change no draw).
+    AttackTestSeam heavyAttacker;
+    heavyAttacker.attackerFirePower = {9000};
+    heavyAttacker.defenderFirePower = {1};
+    heavyAttacker.noLeaderHit = true;
+    AttackTestSeam heavyDefender;
+    heavyDefender.attackerFirePower = {1};
+    heavyDefender.defenderFirePower = {9000};
+    heavyDefender.noLeaderHit = true;
+    const SeamRun heavy = runSeamAttack(&heavyAttacker);
+    const SeamRun light = runSeamAttack(&heavyDefender);
     CHECK(heavy.result.defenderCasualties > light.result.defenderCasualties);
     CHECK(heavy.result.attackerCasualties < light.result.attackerCasualties);
     CHECK(heavy.draws == skipped.draws);

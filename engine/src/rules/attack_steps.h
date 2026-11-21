@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <optional>
 
 #include "rules/battle_state.h"
@@ -19,7 +20,12 @@ struct AttackStepInputs {
     const RuleTables& tables;
     Rng& rng;                     // firepower (00466490) and leader rolls; stat decrements draw nothing (T2b)
     const StatRollInputs& rolls;  // difficulty, 00466610 boost and the attack's decrement record
+    int attackerIdx = -1;                      // A0: tells fireShot the attacker's shots from the defenders'
     const AttackTestSeam* testSeam = nullptr;  // AttackOptions::testSeam (T2a), null outside tests
+    struct SeamShots {
+        size_t attacker = 0;
+        size_t defender = 0;
+    } seamShots;  // the seam's cursors: shots of each role taken so far this attack
 };
 
 // One shot in the original's order: firepower (004654d0 / 00465830, one draw), severity (00462700, no

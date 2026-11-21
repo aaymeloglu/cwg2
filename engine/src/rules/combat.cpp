@@ -1751,7 +1751,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // comboMoraleAndVp's own casualty-ratio half (W2-A, combat.h's own citation): needs EACH real defender's
     // own this-attack casualties, not just `result.defenderCasualties`'s aggregate total.
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
-    AttackStepInputs in{state, tables, rng, rolls, opts.testSeam};
+    AttackStepInputs in{state, tables, rng, rolls, attackerIdx, opts.testSeam, {}};
     if (isMeleeDispatch(result.dispatch)) {
         MeleeContext melee{in,           opts,     meleeWrapperSpecFor(result.dispatch), attackerIdx, attackerHexAtStart,
                            resolveHexId, defenders, result,                               defenderCasualtiesByIdx};
