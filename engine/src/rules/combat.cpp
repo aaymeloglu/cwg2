@@ -8,6 +8,7 @@
 #include "gamedata/roster.h"
 #include "rules/attack_test_seam.h"
 #include "rules/fire_estimate.h"
+#include "rules/fire_terms.h"
 #include "rules/leader_replacement.h"  // rollLeaderCasualty
 #include "rules/los.h"  // losUnitToHex -- indirect resolution
 #include "rules/orders.h"  // prepareAttackFormation -- attack-time auto-formation-change
@@ -113,34 +114,6 @@ void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
         rollStatRecorded(state, unitIdx, stat, n, p, StatDamageMode::kSubtract, DecrementSource::kHotLead,
                          static_cast<int>(role), rolls.log);
     }
-}
-
-double fireEstimateBaseTerm(const BattleState& state, const BattleUnit& u, int difficulty) {
-    if (difficulty == 0) return (u.stat9 + 210.0) * 0.01;  // 4661ae..4661b8
-    const int u6 = int(leaderInfluenceValue(state, u, LeaderInfluenceSlot::kMoraleBlend));  // 4661cc..4661d9
-    return (u6 + u.stat10 + u.stat11 + u.stat9) * 0.01;                                     // 4661e7..4661fe
-}
-
-double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons) {
-    return weaponIntCol(u, weapons, "Power", 0) * 0.01;
-}
-
-// combat.h's own citation has the full FUN_00466350 pin. Unresolved distance
-// column (a fixture/corpus gap -- every real WEAPON.TXT row carries all 16
-// "0".."15" columns for its own Range<=15) falls back to the SAME raw Power
-// reading the distance>Range branch already uses, not the Range<=1 case's
-// *0.01 -- both real "no exact distance-band data" outcomes in FUN_00466350
-// return the flat Power column unscaled, so an unresolved column degrading
-// to that same reading is the pin-faithful choice, not an arbitrary pick.
-double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weapons, int distance) {
-    const int range = weaponIntCol(attacker, weapons, "Range", 0);
-    const int power = weaponIntCol(attacker, weapons, "Power", 0);
-    if (range <= 1) return power * 0.01;
-    if (distance <= range) {
-        const int col = findColumn(weapons, std::to_string(distance).c_str());
-        return cellIntAt(weapons, attacker.weaponIdx, col, power);
-    }
-    return power;
 }
 
 int applyMountedLongRangeScale(int strength, int weaponRange, int unitClass, int formation) {
@@ -275,7 +248,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // slot when `attackerIdx`/`attacker` here is actually the defender-
     // turned-shooter -- see the block's own citation for why that matters.
 
-    // term1 -- FUN_00466190 (fireEstimateBaseTerm, combat.h has both arms): stat9 + 210 at
+    // term1 -- FUN_00466190 (fireEstimateBaseTerm, fire_terms.h has both arms): stat9 + 210 at
     // difficulty 0 (4661ae), the leader/stat sum otherwise (Stage 16 T2c, owner ruling 8a).
     const double term1 = fireEstimateBaseTerm(state, attacker, context.difficulty);
 

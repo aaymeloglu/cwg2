@@ -4,6 +4,7 @@
 
 #include "gamedata/roster.h"
 #include "rules/combat.h"
+#include "rules/fire_terms.h"
 
 namespace cwg2 {
 
@@ -134,7 +135,7 @@ int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& u
     const int weaponRange = weaponIntCol(unit, weapons, "Range", 0);
 
     // FUN_00466350(unit, /*param_2=*/99999, /*param_3=*/0, /*param_4=*/99999,
-    // /*param_5=*/Range<2?99999:weaponRecord+0x5c) -- combat.h's own
+    // /*param_5=*/Range<2?99999:weaponRecord+0x5c) -- fire_terms.h's
     // rangedWeaponPowerTerm citation has the full FUN_00466350 pin. Traced
     // (not assumed) that the 5th argument never actually changes this call
     // site's output: FUN_00466350's own body only ever READS param_5 inside
