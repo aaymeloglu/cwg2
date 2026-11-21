@@ -197,42 +197,6 @@ StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, 
     return StackChoiceModal::kNone;
 }
 
-bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons) {
-    const std::vector<int>& occupants = state.unitsAt(targetHexId);
-    if (occupants.empty()) return false;
-    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    const auto [fromCol, fromRow] = hexColRow(attacker.hexId);
-    const auto [toCol, toRow] = hexColRow(targetHexId);
-    // Direction as seen from the DEFENDER looking back at the attacker
-    // (combat.md's own "FUN_00434230(hexBeingAttacked, attackFromHex)"
-    // citation -- the direction FROM the defender's hex TO the attacker's).
-    const int dir = hexDirection(toCol, toRow, fromCol, fromRow);
-    if (dir < 0) return false;  // not adjacent -- direction-log mechanic doesn't apply
-    const int opposite = oppositeHexDirection(dir);
-
-    const int firstDefenderIdx = occupants[0];
-    const bool rearAttack = state.units[size_t(firstDefenderIdx)].attackedFromDir[size_t(opposite)];
-
-    // Mark the CURRENT direction into every occupant's log -- skipped for
-    // long-range attackers (Range>1, combat.md's own "skipped when the
-    // attacker is artillery" pin, gated here on the SAME WEAPON.TXT "Range"
-    // column the ladders/attackFirePowerTotal already read).
-    const int range = weaponIntCol(attacker, weapons, "Range", 0);
-    if (range <= 1) {
-        for (int idx : occupants) state.units[size_t(idx)].attackedFromDir[size_t(dir)] = true;
-    }
-    return rearAttack;
-}
-
-MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes) {
-    if (dir >= 0 && occupant.attackedFromDir[size_t(oppositeHexDirection(dir))]) return MeleeDispatchReason::kRear;
-    if (occupant.formation != 0 || occupant.outcomeCode != 0) return MeleeDispatchReason::kOrdinary;
-    switch (unitClassOf(occupant, unitTypes)) {
-        case 1: case 2: case 7: case 8: case 9: case 10: return MeleeDispatchReason::kSurprise;
-        default: return MeleeDispatchReason::kOrdinary;
-    }
-}
-
 namespace {
 
 // Shared core between attackFirePowerTotal (rngTerm from a real CRT roll)
@@ -1682,34 +1646,30 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     }
 
     const int attackerHexAtStart = state.units[size_t(attackerIdx)].hexId;
-    // Stage 16 T2 diagnostic: 00463840 on the cell's FIRST occupant (48ac73 reads [hexrec+0],
-    // before CR 1's slot sort), evaluated before checkRearAttack marks (test-before-mark, Q2).
-    MeleeDispatchReason reasonOriginal = MeleeDispatchReason::kOrdinary;
-    if (const std::vector<int>& occupants = state.unitsAt(resolveHexId); !occupants.empty()) {
-        const auto [fromCol, fromRow] = hexColRow(attackerHexAtStart);
-        const auto [toCol, toRow] = hexColRow(resolveHexId);
-        reasonOriginal = meleeDispatchReasonFor(state.units[size_t(occupants[0])],
-                                                hexDirection(toCol, toRow, fromCol, fromRow), unitTypes);
-    }
-    result.rearAttack = checkRearAttack(state, attackerIdx, resolveHexId, weapons);
+    // 00463840 at 48ac87: the cell's first occupant, before fixupDefenderSet's slot sort, mark = 1.
+    // The ranged and short paths read only kRear (engineering decision 14).
+    const MeleeDispatchReason reason =
+        classifyMeleeDispatch(state, attackerIdx, resolveHexId, unitTypes, weapons, /*mark=*/true);
+    result.rearAttack = reason == MeleeDispatchReason::kRear;
     result.attackerIdx = attackerIdx;
     result.attackerHexIdAtStart = attackerHexAtStart;
 
     // Presentation dispatch (combat.h's own AttackResult::dispatch citation,
-    // presentation.h's CombatDispatch): the SAME weapon Range column the
-    // return-fire gate below reads, plus the rearAttack flag just resolved.
+    // presentation.h's CombatDispatch): the attacker's weapon Range column, plus
+    // 00463840's reason: 1 (rear) or 2 (surprise) runs 0048c510 (48ac97).
     {
         const int range = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
         if (range <= 0)
-            result.dispatch = result.rearAttack ? CombatDispatch::kRearAttack : CombatDispatch::kMelee;
+            result.dispatch =
+                reason != MeleeDispatchReason::kOrdinary ? CombatDispatch::kRearAttack : CombatDispatch::kMelee;
         else if (range == 1)
             result.dispatch = CombatDispatch::kShortNoReturn;
         else
             result.dispatch = CombatDispatch::kRangedMutual;
     }
     if (isMeleeDispatch(result.dispatch)) {
-        result.meleeReason = result.rearAttack ? MeleeDispatchReason::kRear : MeleeDispatchReason::kOrdinary;
-        result.meleeReasonOriginal = reasonOriginal;
+        result.meleeReason = reason;
+        result.meleeReasonOriginal = reason;  // diagnostic, kept for the log's field order
     }
 
     // Charge price is sampled before casualties: input_ApplyAttackCommand

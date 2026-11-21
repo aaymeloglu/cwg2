@@ -10,6 +10,7 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/melee_resolution.h"
 #include "rules/fire_estimate.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
@@ -657,7 +658,7 @@ TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT me
     CHECK(fp == 4);
 }
 
-TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {
+TEST_CASE("classifyMeleeDispatch: a second attack from the opposite side answers kRear, and marks the log") {
     const SpreadTable weapons = makeWeapons();
     const SpreadTable unitTypes = makeUnitTypes();
     // Defender at (1,1); attacker A comes from the N neighbor (1,0),
@@ -670,14 +671,15 @@ TEST_CASE("checkRearAttack: a second attack from the opposite side answers true,
     for (auto& u : set.roster.units) u.weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
+    standInLine(st.units[2]);  // not a surprise target (4639b1)
 
     // First attack, from A (N side) -- not a rear attack (log starts empty).
-    CHECK_FALSE(checkRearAttack(st, 0, 101, weapons));
+    CHECK(classifyMeleeDispatch(st, 0, 101, unitTypes, weapons, /*mark=*/true) == MeleeDispatchReason::kOrdinary);
     CHECK(st.units[2].attackedFromDir != std::array<bool, 6>{});  // something got marked
 
     // Second attack, from B (S side, the opposite of A's direction) -- IS a
     // rear attack.
-    CHECK(checkRearAttack(st, 1, 101, weapons));
+    CHECK(classifyMeleeDispatch(st, 1, 101, unitTypes, weapons, /*mark=*/true) == MeleeDispatchReason::kRear);
 }
 
 // ---- Stage 16 T2c: 00466190, firepower term1 (owner ruling 8a) ----
@@ -782,6 +784,7 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
         att.stat10 = att.stat11 = 10;
         def.men = def.origMen = 10000;
         def.stat7 = def.stat8 = 10;
+        standInLine(def);  // an ordinary melee (not a 00463840 surprise target)
         FixedRng rng(20);
         AttackOptions opts;
         opts.eligibility.difficulty = difficulty;

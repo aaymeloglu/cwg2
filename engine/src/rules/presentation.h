@@ -27,11 +27,11 @@ namespace cwg2 {
 // (av.md's own per-wrapper table). Task 9's own job, not this one: derive
 // this from the port's existing weapon-range-class dispatch
 // (rules::withinWeaponReach's own Range<=0 / ==1 / >1 bands, combat.h) plus
-// `AttackResult::rearAttack` -- melee range (`Range<=0`) with `rearAttack`
-// false is `kMelee` (0048aba0); melee range with `rearAttack` true is
-// `kRearAttack` (0048c510, "reached only via 0048aba0's internal redirect,
-// never dispatched directly", av.md); `Range==1` is `kShortNoReturn`
-// (0048dee0); `Range>1` is `kRangedMutual` (0048e740).
+// 00463840's reason (`AttackResult::meleeReason`) -- melee range (`Range<=0`)
+// with reason 0 is `kMelee` (0048aba0); melee range with reason 1 (rear) or 2
+// (surprise) is `kRearAttack` (0048c510, "reached only via 0048aba0's internal
+// redirect, never dispatched directly", av.md; 48ac97); `Range==1` is
+// `kShortNoReturn` (0048dee0); `Range>1` is `kRangedMutual` (0048e740).
 enum class CombatDispatch {
     kMelee,
     kRearAttack,

@@ -62,7 +62,7 @@ void buildMelee(std::vector<PresentationStep>& steps, const CombatPresentationIn
     }
 }
 
-// `0048c510` -- rear attack, reached only via `0048aba0`'s own internal
+// `0048c510` -- rear or surprise attack, reached only via `0048aba0`'s own internal
 // redirect (av.md). The attacker fires FIRST, from its own hex (`e74`) --
 // an ambush; the defender never gets an opening shot. Charge moves the
 // attacker onto the defender's hex (`e70`); everything from Charge onward

@@ -69,8 +69,8 @@ FirePowerContext forwardContext(bool rearAttack, bool coverRearState) {
 
 }  // namespace
 
-TEST_CASE("resolveAttack: a rear melee's forward shot takes the scale-down flag, an ordinary melee's does not "
-          "(0048c510 48c7cd F arg 4 = 1; 0048aba0 48b053 = 0)",
+TEST_CASE("resolveAttack: a rear or surprise melee's forward shot takes the scale-down flag, an ordinary melee's "
+          "does not (0048c510 48c7cd F arg 4 = 1; 0048aba0 48b053 = 0)",
           "[stage16][extraction]") {
     const CombatFixture t;
     const auto expected = [&](bool rearAttack, bool coverRearState) {
@@ -78,19 +78,23 @@ TEST_CASE("resolveAttack: a rear melee's forward shot takes the scale-down flag,
         FixedRng rng(20);
         return forwardShotByHand(model.state, t, rng, forwardContext(rearAttack, coverRearState)).menLost;
     };
-    const auto actual = [&](bool rear) {
+    const auto actual = [&](MeleeDispatchReason reason) {
         BattleModel model = meleePair(t, 9001, 501, 2000, 501, 2000);
-        if (rear) makeRear(model.state);
+        if (reason == MeleeDispatchReason::kRear) makeRear(model.state);
+        if (reason == MeleeDispatchReason::kSurprise) model.state.units[1].formation = 0;  // 4639b1
         FixedRng rng(20);
         const AttackResult r = attack(model.state, t, rng);
         REQUIRE(r.ok);
-        REQUIRE(r.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
+        REQUIRE(r.meleeReason == reason);
+        REQUIRE(r.dispatch == (reason == MeleeDispatchReason::kOrdinary ? CombatDispatch::kMelee
+                                                                         : CombatDispatch::kRearAttack));
         return r.defenderCasualties;
     };
     // The class-1 attacker's x1/3 is what separates the two rear contexts.
     REQUIRE(expected(true, true) < expected(false, true));
-    CHECK(actual(false) == expected(false, false));
-    CHECK(actual(true) == expected(true, true));
+    CHECK(actual(MeleeDispatchReason::kOrdinary) == expected(false, false));
+    CHECK(actual(MeleeDispatchReason::kRear) == expected(true, true));
+    CHECK(actual(MeleeDispatchReason::kSurprise) == expected(true, true));
 }
 
 TEST_CASE("resolveAttack: a rear melee rolls the defender leader's casualty with the +0.05 rear bonus "

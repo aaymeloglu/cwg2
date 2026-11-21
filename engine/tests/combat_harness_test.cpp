@@ -138,6 +138,7 @@ TEST_CASE("harness T1: adjacent melee infantry inflict MUTUAL casualties") {
         {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
          kHealthy10, kHealthy11},  // defender
     });
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     const BattleState before = st;
     FixedRng rng(40);  // rngTerm = 40/40 = 1.0 (clean firepower), never lands a leader roll (no leaders here)
@@ -221,6 +222,7 @@ TEST_CASE("harness T3: a dug-in defender takes fewer casualties than in the open
             {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/3000, kHealthy7, kHealthy8, kHealthy9, /*supply*/8,
              defenderDugIn},
         });
+        standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
         const BattleState before = st;
         FixedRng rng(40);
         const AttackResult r = resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
@@ -285,6 +287,7 @@ TEST_CASE("harness T5: a fresh healthy defender never auto-destroys on a single 
         {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/100, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
          kHealthy10, kHealthy11},  // fresh defender (badly outnumbered -- its OWN healthy org stats save it)
     });
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     const BattleState before = st;
     FixedRng rng(32767);
@@ -336,6 +339,7 @@ TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defend
         {1000, 0, /*hex*/302, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
         {2000, 1, /*hex*/202, /*type*/9001, /*wpn*/501, /*men*/2000, /*stat7*/10, /*stat8*/60, /*stat9*/10},  // defender
     });
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     const int startHex = st.units[1].hexId;
     const int attackerHex = st.units[0].hexId;
@@ -409,6 +413,7 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         st.units[1].stat7 = 99;
         st.units[1].stat8 = 99;
         st.units[1].stat9 = 99;
+        standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
         st.leaders[0].health = 30;  // commander in the <=40 forced-replacement band
         REQUIRE(st.units[1].leaderIdx == 0);  // [INV] fixture wired: defender commanded by leaders[0]
         REQUIRE(st.units[1].orgIdx == 0);  // [INV] fixture wired: the defender's org resolved

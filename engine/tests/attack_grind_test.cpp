@@ -186,6 +186,7 @@ TEST_CASE("[INV] --grind-unit fix round: a defender wiped to 0 by plain CASUALTI
     // version blamed "via routCheck" on this exact case.
     BattleModel model = healthyCombatModel(fx, {{/*id=*/9, 0, /*hex=*/0, 9001, 501, /*men=*/5000},
                                                 {/*id=*/38, 1, /*hex=*/1, 9001, 501, /*men=*/1}});
+    standInLine(model.state.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,

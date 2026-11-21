@@ -532,6 +532,7 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
         set.roster.units[2].weaponId = 501;
         set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[2].supply = 8;
         st.moralePool[0] = 1000;
@@ -586,6 +587,7 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
     for (const bool rear : {false, true}) {
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[2].supply = 8;
         st.units[1].stat7 = st.units[1].stat8 = 99;
@@ -790,6 +792,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange whe
     auto run = [&](bool charge) {
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[2].supply = 8;
         st.units[2].stat7 = 90;
@@ -846,6 +849,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         set.roster.units[2].weaponId = 501;
         set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[1].stat7 = st.units[1].stat8 = 90;
         st.units[2].supply = 8;
@@ -899,6 +903,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         // entirely, regardless of charge.
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/100000, /*defenderMen=*/1);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[1].stat7 = st.units[1].stat8 = 90;
         st.moralePool[0] = 1000;

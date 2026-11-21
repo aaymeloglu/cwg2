@@ -1052,6 +1052,7 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;  // the return-fire shooter needs ammo
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     FixedRng rng(32767);  // never wins a leader-death roll
     passMeleeLadder(st.units[0]);
@@ -1110,6 +1111,7 @@ BattleState cr18State(const SpreadTable& unitTypes, const SpreadTable& weapons) 
     st.units[0].supply = 8;
     st.units[1].supply = 8;
     st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
     return st;
 }
 }  // namespace
@@ -2393,6 +2395,7 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     // 004651c0: 25, the smallest Beginner pass; 00464e50 passes on strength.
     st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
     st.units[1].supply = 8;
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     // Attacker direct: strength round(.4375*.4375*100000)=19141 and Power 50
     // saturate at 9900. Defender mode-0 shot: floored strength 1,

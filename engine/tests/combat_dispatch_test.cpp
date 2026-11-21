@@ -1051,6 +1051,7 @@ TEST_CASE("resolveAttack: cavalry melee forward uses the opponent's prepared cov
         BattleState st = buildBattleState(set);
         st.units[0].supply = st.units[1].supply = 8;
         st.units[1].dugIn = true;  // cavalry selector reads the opponent
+        standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
         if (rear) st.units[1].attackedFromDir.fill(true);
 
         const TerrFxTable terrFx = makeIntegrationCoverTerrain(6, cavalryPrepared);
@@ -1092,6 +1093,7 @@ TEST_CASE("resolveAttack: melee defender's HandtoHand return uses natural cover 
         BattleState st = buildBattleState(set);
         st.units[0].supply = st.units[1].supply = 8;
         st.units[1].dugIn = true;
+        standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
         const TerrFxTable terrFx = makeIntegrationCoverTerrain(defenderPrepared, 6);
         FixedRng rng(40);
         const AttackResult result = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo,
@@ -1349,6 +1351,7 @@ TEST_CASE("resolveAttack: presentation dispatch matches the attacker's own weapo
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;
         st.units[1].supply = 8;
+        standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
         passWorthiness(st.units[0]);
         if (weaponId != 505) passDifficultyGate(st.units[0]);  // 004651c0 is the melee ladder's (Range <= 1)
         FixedRng rng(40);
@@ -1372,7 +1375,7 @@ TEST_CASE("resolveAttack: presentation dispatch matches the attacker's own weapo
     CHECK(ranged.dispatch == CombatDispatch::kRangedMutual);
 }
 
-TEST_CASE("resolveAttack: presentation dispatch is kRearAttack when checkRearAttack fires "
+TEST_CASE("resolveAttack: presentation dispatch is kRearAttack when 00463840 finds a rear attack "
           "(melee + rearAttack==true) [RE presentation.h CombatDispatch citation]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();

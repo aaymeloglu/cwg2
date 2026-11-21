@@ -1,8 +1,33 @@
 #include "rules/melee_resolution.h"
 
 #include <optional>
+#include <vector>
 
 namespace cwg2 {
+
+MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes) {
+    if (dir >= 0 && occupant.attackedFromDir[size_t(oppositeHexDirection(dir))]) return MeleeDispatchReason::kRear;
+    if (occupant.formation != 0 || occupant.outcomeCode != 0) return MeleeDispatchReason::kOrdinary;
+    switch (unitClassOf(occupant, unitTypes)) {
+        case 1: case 2: case 7: case 8: case 9: case 10: return MeleeDispatchReason::kSurprise;
+        default: return MeleeDispatchReason::kOrdinary;
+    }
+}
+
+MeleeDispatchReason classifyMeleeDispatch(BattleState& state, int attackerIdx, int targetHexId,
+                                          const SpreadTable& unitTypes, const SpreadTable& weapons, bool mark) {
+    const std::vector<int>& occupants = state.unitsAt(targetHexId);
+    if (occupants.empty()) return MeleeDispatchReason::kOrdinary;
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    const auto [fromCol, fromRow] = hexColRow(attacker.hexId);
+    const auto [toCol, toRow] = hexColRow(targetHexId);
+    const int dir = hexDirection(toCol, toRow, fromCol, fromRow);
+    if (dir < 0) return MeleeDispatchReason::kOrdinary;  // not adjacent: the direction log does not apply
+    const MeleeDispatchReason reason = meleeDispatchReasonFor(state.units[size_t(occupants[0])], dir, unitTypes);
+    if (mark && weaponIntCol(attacker, weapons, "Range", 0) <= 1)
+        for (int idx : occupants) state.units[size_t(idx)].attackedFromDir[size_t(dir)] = true;
+    return reason;
+}
 
 const MeleeWrapperSpec& meleeWrapperSpecFor(CombatDispatch dispatch) {
     return dispatch == CombatDispatch::kRearAttack ? kRearMeleeWrapper : kOrdinaryMeleeWrapper;

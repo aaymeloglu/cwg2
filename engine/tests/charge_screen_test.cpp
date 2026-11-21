@@ -1182,6 +1182,7 @@ void standFastChargeDefender(BattleModel& m, bool combatClass = false) {
     if (combatClass) {
         m.state.units[1].unitTypeIdx = 1;
         m.set.roster.units[1].unitTypeId = 9002;
+        rules_test::standInLine(m.state.units[1]);  // class 1 in formation 0 would be a 00463840 surprise target
     }
     auto& d = m.state.units[1];
     d.stat7 = d.stat8 = 90;

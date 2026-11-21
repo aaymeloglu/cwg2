@@ -237,29 +237,11 @@ enum class StackChoiceModal { kNone, kFishInBarrel, kSpecialistTarget };
 StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
                                      const SpreadTable& unitTypes, const SpreadTable& weapons);
 
-// combat_DrlCheckRearAttack (00463840, combat.md "Task 10 dig" section):
-// mutates `state.units[...].attackedFromDir` for the target hex's own
-// occupants (marks the CURRENT direction into every occupant's log, skipped
-// when the attacker's weapon Range column is >1 -- long-range attacks don't
-// count toward facing history, matching the pinned gate), and returns true
-// iff the FIRST occupant's OPPOSITE-direction slot was already logged (a
-// pincer/flanking mechanic: land two attacks on opposite sides of the same
-// stack, the second answers "rear attack"). Ported as a single upfront call
-// against the hex's first occupant (matching combat_DrlCanWeAttack's own
-// single call before its per-defender loop), not re-evaluated per defender.
-bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons);
-
 // 00463840's return value (combat.md "Stage 16 T1 pins" Q2): 0 runs 0048aba0's own body;
 // 1 (rear) and 2 (surprise) both run 0048c510 (48ac87 -> 48ac97). Also the log's `reason`.
+// The predicate and classifyMeleeDispatch are in rules/melee_resolution.h.
 enum class MeleeDispatchReason { kOrdinary = 0, kRear = 1, kSurprise = 2 };
 
-// 00463840 for ONE target occupant, without its marking (step 3, 4638f3..463963). `dir` is
-// 00434230(target hex, attack-from hex) (463892); a negative `dir` (the port's "not adjacent")
-// skips the rear test. Rear: byte [occ + 0xa4 + opp(dir)] != 0 (4638b2), tested before any
-// marking and taking precedence (46398e). Else surprise when formation +0xb0 == 0 (4639b1),
-// outcome code +0xac == 0 (4639c1) and UNITTYPE class in {1, 2, 7, 8, 9, 10} (4639ca..4639e6);
-// else ordinary (4639f5). No RNG, no state.
-MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes);
 
 // combat_DrlAttackFirePowerTotal (`FUN_004654d0`, combat.md's own addition
 // pinning it at Task 10's own request -- every CONSTANT is now raw-PE-
@@ -984,6 +966,7 @@ struct AttackResult {
     // or a rejection from outside the ladder); the shell's 00490330 table
     // (rules/presentation.h attackRefusalFeedback) presents it.
     AttackRefusal refusal = AttackRefusal::kNone;
+    // 00463840's reason 1 (rear) only; the ranged and short paths' rear flag (engineering decision 14).
     bool rearAttack = false;
     // "Firepower" row (two-column modal): each side's OWN fire-estimate
     // (fireEstimateForOwnUnit) delta across the attack -- snapshotted before
@@ -1031,9 +1014,9 @@ struct AttackResult {
     // maps to (presentation.h's own CombatDispatch, av.md's per-wrapper
     // table) -- derived from the attacker's weapon Range column (the SAME
     // named column the ladders/attackFirePowerTotal already read) plus
-    // `rearAttack` above: Range<=0 (melee) + !rearAttack -> kMelee; Range<=0
-    // + rearAttack -> kRearAttack; Range==1 -> kShortNoReturn; Range>1 ->
-    // kRangedMutual.
+    // 00463840's reason (meleeReason): Range<=0 (melee) with reason 0 -> kMelee
+    // (0048aba0); Range<=0 with reason 1 (rear) or 2 (surprise) -> kRearAttack
+    // (0048c510, 48ac97); Range==1 -> kShortNoReturn; Range>1 -> kRangedMutual.
     CombatDispatch dispatch = CombatDispatch::kMelee;
     // Echo of the resolveAttack call's own attackerIdx, and the PRIMARY
     // defender (defenders[0] -- the SAME single-defender convention

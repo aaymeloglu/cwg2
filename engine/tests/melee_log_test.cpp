@@ -15,6 +15,7 @@
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/melee_resolution.h"
 #include "rules/retreat.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
@@ -186,8 +187,8 @@ TEST_CASE("meleeDispatchReasonFor: the opposite attacked-from byte gives rear an
     CHECK(meleeDispatchReasonFor(u, -1, unitTypes) == MeleeDispatchReason::kSurprise);  // not adjacent
 }
 
-TEST_CASE("resolveAttack: meleeReasonOriginal is the first occupant's 00463840 value before marking, while "
-          "meleeReason keeps today's 0/1",
+TEST_CASE("resolveAttack: meleeReason and meleeReasonOriginal are the first occupant's 00463840 value before "
+          "marking (they agree from T4 on)",
           "[stage16][dispatch-reason]") {
     const CombatFixture t;
     SECTION("(a) a lone infantry defender in formation 0") {
@@ -195,9 +196,10 @@ TEST_CASE("resolveAttack: meleeReasonOriginal is the first occupant's 00463840 v
             buildState(t, {{1000, 0, kAttackerHex, 9001, 501, 2000}, {2000, 1, kDefenderHex, 9001, 501, 2000}});
         const AttackResult r = attack(st, t, 0, kDefenderHex);
         REQUIRE(r.ok);
-        CHECK(r.dispatch == CombatDispatch::kMelee);
-        CHECK(r.meleeReason == MeleeDispatchReason::kOrdinary);
+        CHECK(r.dispatch == CombatDispatch::kRearAttack);  // 0048c510 (48ac97)
+        CHECK(r.meleeReason == MeleeDispatchReason::kSurprise);
         CHECK(r.meleeReasonOriginal == MeleeDispatchReason::kSurprise);
+        CHECK_FALSE(r.rearAttack);
     }
     SECTION("(b) the cell lists artillery in formation 1 first and infantry in formation 0 second "
             "(the 2FRED1 1411 shape)") {
@@ -208,6 +210,8 @@ TEST_CASE("resolveAttack: meleeReasonOriginal is the first occupant's 00463840 v
         REQUIRE(st.unitsAt(kDefenderHex) == std::vector<int>{1, 2});
         const AttackResult r = attack(st, t, 0, kDefenderHex);
         REQUIRE(r.ok);
+        CHECK(r.dispatch == CombatDispatch::kMelee);
+        CHECK(r.meleeReason == MeleeDispatchReason::kOrdinary);
         CHECK(r.meleeReasonOriginal == MeleeDispatchReason::kOrdinary);
         CHECK(r.defenderCount == 2);
         CHECK(r.defenderIdx == 2);  // slot 0 after fixupDefenderSet's sort is the infantry
