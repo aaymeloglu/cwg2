@@ -21,6 +21,9 @@ namespace {
 // rather than silently assumed.
 void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
     for (BattleUnit& bu : state.units) {
+        // 004c0970 has no side test (4c0987..4c09e9 walk every roster unit): +0xcc is zeroed
+        // for both sides at every half start (4c09c0), so it counts the defenses since then.
+        bu.defensesThisTurn = 0;
         if (bu.side != state.currentSide) continue;
         // orders.md §5b: "+0xf0 &= 0xffffd75e -- includes the FIRED flag
         // among the cleared bits". BattleUnit.fired is a discrete bool, not
@@ -45,10 +48,8 @@ void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
         // Stage 10 Task 11 quality fold) rather than a hand-rolled
         // `findColumn`/`cellIntAt` pair duplicated a second time in this file.
         bu.mp = unitFullMp(bu, unitTypes);
-        // orders.md §5b also names a small cluster of other per-turn fields
-        // (+0xcc, +0xa4..+0xa9) this same original function zeroes -- no
-        // BattleUnit mirror exists for any of them (battle_state.h only
-        // mirrors pinned/consumed fields), so they are not modeled here.
+        // orders.md §5b: this original function also zeroes +0xa4..+0xa9
+        // (attackedFromDir) -- not modeled here yet.
     }
 }
 

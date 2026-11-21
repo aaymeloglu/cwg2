@@ -68,6 +68,11 @@ struct BattleUnit {
     // the opposite slot. Retreat/rout clears the history (00498be0).
     std::array<bool, 6> attackedFromDir{};
 
+    // +0xcc: defenses this turn, the count 00466590 (firepower term5, fire_terms.h) discounts.
+    // Each wrapper tail adds 1 per defender for which 00461fd0 holds (recordDefensesThisTurn,
+    // defenses_this_turn.h); 004c0970 zeroes it for every unit at each half start.
+    int defensesThisTurn = 0;
+
     // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved (above).
     // Writers: a rout -> 2 (the do_the_combat wrappers' `==2` stores, Q6,
     // retreat.cpp's collapse before the search); 00498990 step 3 -> 2 (498a70,

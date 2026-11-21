@@ -8767,3 +8767,41 @@ Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`
   (identity at the scenario's health), and the dump's `+0xc4` equals the port's `attachedOrgIdx` for
   every unit. Port bounds kept: `0044b8b0`'s rescale (`44af63`); the difficulty != 0 blends; the
   writers `0044d610`/`0046bc16`/`004165ba` (no feature yet).
+- **`+0xcc` writers (PINNED, T2d; full .text scan for stores with displacement 0xcc).** Six live
+  increments, one per wrapper path, all `inc [roster + def*0xf8 + 0xcc]` behind `00461fd0(def,
+  [0x519e38])` over the defender slots `0x519e30/34` (!= -1, count `[0x519e78]`), after the path's fire
+  and resolution: `0048aba0` `48b78f` (loop `48b766`) and `48c388` (loop `48c35f`); `0048c510` `48d12d`
+  (loop `48d0fe`) and `48dd42` (loop `48dd0a`, **skips a defender whose out flag `[0x519e80+4i]` is
+  set**: `48dd0a cmp [ebp+0x50],ebx; jne`); `0048dee0` `48e5de` (loop `48e5a5`); `0048e740` `48f5ac`
+  (loop `48f57f`). Each path ends in its own return (e.g. `48b8a1..48b912`), so a defender gains at most
+  1 per attack. So **ranged attacks count too**, whenever `00461fd0` holds (the spec's "melee attacks"
+  was shorthand). The seventh increment, `00492445`, is `00492130` case 0xe
+  (CR_UPDATE_NUM_OF_DEFENSES_THIS_TURN), which no live wrapper dispatches (the live CR list above).
+  Not roster stores: `00406ccf` (in `00406960` loader_ReadWeaponTable), `004076ae` (branch table),
+  `004404d2`/`00441739`/`00441745` (UI records). The scan sees only displacement-0xcc stores: the
+  .UDT loader writes roster `+0xcc` from **f24** at `40632b` (`[ebx+0x3c]`, ebx = record + 0x90);
+  f24 is 0 in all 15,943 corpus units, so the port starts every unit at 0.
+- **`00461fd0(def, att)` (PINNED, `461fd0..462184`; decomp shard agrees).** Attacker index outside
+  [0, g_NumUnits] -> 0. dc/ac = UNITTYPE `+0x2c` class of def/att (via roster `+0x60`), range = WEAPON
+  `+0x8c` of the defender (via roster `+0x68`), s = `00475180` strength. (1) dc and ac both in {1, 5}:
+  s_att == 0 -> 0; s_def/s_att <= 2.0 (`4ea1c0`; `fcomp; test ah,0x41`) -> 1; else fall through.
+  (2) range > 1: ac == 3 -> 0; s_att == 0 -> 0; ratio <= 2.0 -> 1; else fall through. (3) 1 iff dc in
+  {2, 3, 4, 6}. Dump check: a1 (1018 artillery on 2021, class 1, melee weapon) -> 0; a2..a5 (infantry on
+  2021, ratio < 1) -> 1, matching 2021's `+0xcc` 0, 1, (reset) 1, 2, 3.
+- **Reset (PINNED).** `004c0970` (state_ResetUnitsForNewTurn, from state_StartSideHalf `0042af70` and
+  `004c02d0`) walks every roster unit with no side test (`4c0987..4c09e9`): `+0xf0 &= 0xffffd75e`,
+  `+0xa0` = UNITTYPE `+0x30`, `+0xcc` = 0 (`4c09c0`), bytes `+0xa4..+0xa9` = 0 (`4c09c7..4c09da`). So
+  the count is "defenses since the start of the current half", for both sides.
+- **`00466590` (PINNED, `466590..46660d`).** n = roster `+0xcc`, capped at 3 from above only
+  (`4665ac cmp esi,3; jle`). Difficulty 0, or `004756e0(unit)` == 0: 1 + n·(−0.25) (`4ea380`, `4ea208`
+  = 1.0). Difficulty != 0 and `004756e0(unit)` != 0: 1 + n·(−0.125) (`4ea378`). `004756e0`
+  (`4756e0..475733`): `[0x4f2784]` > 1 -> 0; else 1 iff (unit side == g_CurrentPlayer `005f3164`) ==
+  (g_AiAutoPlay `005f4e58` != 0), i.e. the unit is the computer's in a one-player game. Callers:
+  `4655e4` (004654d0) and `465902` (00465830) with the shooter, `46611f` (00465df0) with the queried
+  unit. (The older "clamped [0,3]" pseudocode line above is superseded.)
+- **Port (T2d).** `BattleUnit::defensesThisTurn`; `defenseCountsThisTurn` / `recordDefensesThisTurn`
+  (`rules/defenses_this_turn.*`), called once in resolveAttack's common tail with its defender set
+  (the `48dd0a` flag skip applies once the melee path carries the out flags); `defensesThisTurnTerm`
+  (`rules/fire_terms.*`) in firePowerCore term5 and the enemy fire estimate; the zeroing in
+  `resetUnitsForNewTurn` ahead of its side filter. Port bound: the −0.125 arm (no rules-side
+  "computer's unit" predicate; every difficulty uses −0.25).

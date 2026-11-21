@@ -1,5 +1,6 @@
 #include "rules/fire_terms.h"
 
+#include <algorithm>
 #include <string>
 
 #include "rules/combat.h"  // leaderInfluenceValue
@@ -33,6 +34,10 @@ double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weap
         return cellIntAt(weapons, attacker.weaponIdx, col, power);
     }
     return power;
+}
+
+double defensesThisTurnTerm(const BattleUnit& u) {
+    return 1.0 + std::min(u.defensesThisTurn, 3) * -0.25;  // 4665ac..4665fb
 }
 
 }  // namespace cwg2

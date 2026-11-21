@@ -118,11 +118,8 @@ int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int refer
                              const SpreadTable& unitTypes, const SpreadTable& weapons, int difficulty) {
     if (referenceIdx < 0) return 0;  // DAT_005e1730 == -1 gate (fire_estimate.h's own citation)
 
-    // FUN_00466590's own "defenses this turn" fatigue discount -- defaulted
-    // to 1.0 (no discount), the SAME open item firePowerCore's own term5
-    // already carries (no per-attack defense-count tracking exists in
-    // BattleState yet).
-    const double fatigueTerm = 1.0;
+    // FUN_00466590 (46611f, the queried unit's): the defenses-this-turn discount (fire_terms.h).
+    const double fatigueTerm = defensesThisTurnTerm(state.units[size_t(queriedIdx)]);
     return int(fireEstimateCore(state, queriedIdx, unitTypes, weapons, difficulty, fatigueTerm));
 }
 

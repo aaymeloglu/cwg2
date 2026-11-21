@@ -8,6 +8,7 @@
 #include "gamedata/roster.h"
 #include "rules/attack_test_seam.h"
 #include "rules/fire_estimate.h"
+#include "rules/defenses_this_turn.h"
 #include "rules/fire_terms.h"
 #include "rules/leader_replacement.h"  // rollLeaderCasualty
 #include "rules/los.h"  // losUnitToHex -- indirect resolution
@@ -328,11 +329,8 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // separate firepower elevation factor remains unported and uses 1.0.
     const double term4 = 1.0;
 
-    // term5 -- FUN_00466590's "defenses this turn" fatigue discount. No
-    // per-attack defense-count tracking exists in BattleState yet (a
-    // fidelity-pass gap) -- defaults to the no-discount reading (0 defenses
-    // this turn).
-    const double term5 = 1.0;
+    // term5 -- FUN_00466590, the shooter's defenses-this-turn discount (fire_terms.h).
+    const double term5 = defensesThisTurnTerm(attacker);
 
     // organizationStrength's third arg is CURRENT men (roster +0xbc), NOT
     // origMen (starting TOE, +0xb8) -- combat.md's Task 15 item 10 (2026-07-11
@@ -2265,6 +2263,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         awardVp(state, primaryDefender.side, morale.defenderVp);
     }
 
+    // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution.
+    recordDefensesThisTurn(state, attackerIdx, defenders, unitTypes, weapons);
     state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
     if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;
     result.ok = true;
