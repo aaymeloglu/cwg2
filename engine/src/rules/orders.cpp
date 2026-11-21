@@ -295,7 +295,7 @@ void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const S
 
     applyRestDigInCap(state, unitIdx);
 
-    refreshUnitMorale(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    refreshUnitMorale(state, unitIdx, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
 }
 
 }  // namespace
@@ -436,8 +436,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTabl
     // Then the stat9 refresh: 45de1e `call 00467860` and the store at 45de26..45de2c, still
     // before the flip, so its terrain term reads the pre-change formation's Morale row too.
     // Captured in `entry.before`, so an undo restores stat9 with stat7/8 (Stage 16 T2c).
-    refreshUnitMorale(state, unitIdx, tables.unitTypes, tables.weapons, tables.terrFx, tables.transFx,
-                      tables.tileInfo, tables.map);
+    refreshUnitMorale(state, unitIdx, tables);
 
     unit.formation = unit.formation == 0 ? 1 : 0;
     unit.mp = mpAfterDebit(unit.mp, cost.total); // 0045dc00 also collapses remainder 1 to 0
@@ -686,7 +685,8 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             // mode-0 search takes 00434230's count == 0 value d = 0 and never
             // probes N (PORT BOUND, WATCH S15-B5).
             const RetreatResolution retreat = resolveRetreatOrDestroy(
-                state, unitIdx, state.units[i].hexId, MoraleOutcome::kRout, unitTypes, map, tileInfo, terrFx, transFx);
+                state, unitIdx, state.units[i].hexId, MoraleOutcome::kRout,
+                {unitTypes, weapons, map, tileInfo, terrFx, transFx});
             ++result.forcedRetreat;
             if (retreat.destroyed) ++result.destroyed;
         }

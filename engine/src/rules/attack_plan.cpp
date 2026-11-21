@@ -129,8 +129,8 @@ AttackPlanResult planAttack(const BattleState& state, int attackerIdx, int targe
     // when the strict probe failed (local_4 == 1); the cheap flank test is evaluated
     // first, the strict flood only when no flank admits (same result).
     result.plan->flankWarning =
-        !flankFallbackExists(state, attackerIdx, result.plan->fromHexId, targetHexId, unitTypes, map, tileInfo,
-                             terrFx, transFx) &&
+        !flankFallbackExists(state, attackerIdx, result.plan->fromHexId, targetHexId,
+                             {unitTypes, weapons, map, tileInfo, terrFx, transFx}) &&
         !strictApproachExists(state, attackerIdx, targetHexId, range, unitTypes, weapons, map, tileInfo, terrFx,
                               transFx);
     return result;

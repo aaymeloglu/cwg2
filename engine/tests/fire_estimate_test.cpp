@@ -361,7 +361,7 @@ TEST_CASE("corpus: BULL1 turn-1 fire estimates against the live-oracle 'ammo' ta
     CHECK(fireEstimateForOwnUnit(st, porterIdx, unitTypes, weapons, 0) == 43);
     const CorpusRuleTables t = loadCorpusRuleTables(paths);
     for (const int idx : {hqIdx, evansIdx, porterIdx})
-        refreshUnitMorale(st, idx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, set.map);
+        refreshUnitMorale(st, idx, t.view(set.map));
     CHECK(st.units[size_t(porterIdx)].stat9 == 74);
     CHECK(fireEstimateForOwnUnit(st, porterIdx, unitTypes, weapons, 0) == 40);
     CHECK(fireEstimateForOwnUnit(st, evansIdx, unitTypes, weapons, 0) == 6);

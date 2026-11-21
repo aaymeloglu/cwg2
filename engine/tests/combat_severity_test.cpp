@@ -377,8 +377,8 @@ TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evi
     REQUIRE(st.unitsAt(102).size() == 1);
 
     const RetreatResolution result = resolveRetreatOrDestroy(st, /*unitIdx=*/0, /*attackFromHex=*/101,
-                                                              MoraleOutcome::kRout, unitTypes, map, tileInfo,
-                                                              terrFx, transFx);
+                                                              MoraleOutcome::kRout,
+                                                              {unitTypes, weapons, map, tileInfo, terrFx, transFx});
 
     REQUIRE(result.destroyed);
     CHECK(st.units[0].men == 0);

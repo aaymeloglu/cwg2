@@ -685,7 +685,7 @@ TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank
         CHECK(planned.plan->flankWarning);
         CHECK(f.state.unitsAt(709).empty());
         CHECK(retreatAdmits(f.state.units[0], f.types, f.map, f.tiles, f.terrFx, f.trans, 709));
-        CHECK_FALSE(admitsOnOriginalMap(f.state, 0, 709, f.types, f.map, f.tiles, f.terrFx, f.trans));
+        CHECK_FALSE(admitsOnOriginalMap(f.state, 0, 709, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans}));
     }
 }
 

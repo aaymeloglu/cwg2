@@ -56,7 +56,7 @@ TEST_CASE("Deployed HQ on Move0/Flee3 Grass retreats instead of being trapped", 
         state.addUnit(unitOf(/*HQ*/ 2, formation, 202, 1));
         state.addUnit(unitOf(/*infantry*/ 0, 1, 302, 0));
         // 202 with the attacker at 302 (d = 1): first probe d+3 = SW 103 (0048a490, Q13).
-        CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{103});
+        CHECK(findRetreatHex(state, 0, 302, {types, SpreadTable{}, map, tiles, terrain, trans}) == std::optional<int>{103});
     }
 }
 
@@ -144,8 +144,8 @@ TEST_CASE("A genuinely surrounded unit is still destroyed", "[stage14][retreat]"
     BattleState state;
     state.addUnit(unitOf(2, 1, 202, 1));
     state.addUnit(unitOf(0, 1, 302, 0));
-    const RetreatResolution r = resolveRetreatOrDestroy(state, 0, 302, MoraleOutcome::kRetreat, types, map,
-                                                        tiles, terrain, trans);
+    const RetreatResolution r = resolveRetreatOrDestroy(state, 0, 302, MoraleOutcome::kRetreat,
+                                                        {types, SpreadTable{}, map, tiles, terrain, trans});
     CHECK(r.destroyed);
     CHECK_FALSE(r.retreated);
     CHECK(state.units[0].men == 0);
@@ -164,7 +164,7 @@ TEST_CASE("Deployed artillery (class 7) on shipped Grass Move0/Flee3 retreats", 
     state.addUnit(unitOf(/*infantry*/ 0, 1, 302, 0));
     REQUIRE(moveCost(state.units[0], types, map, tiles, terrain, trans, 202, 203) == kBlockedMoveCost);
     // 202 with the attacker at 302 (d = 1): first probe d+3 = SW 103 (0048a490, Q13).
-    CHECK(findRetreatHex(state, 0, 302, types, map, tiles, terrain, trans) == std::optional<int>{103});
+    CHECK(findRetreatHex(state, 0, 302, {types, SpreadTable{}, map, tiles, terrain, trans}) == std::optional<int>{103});
 }
 
 namespace {

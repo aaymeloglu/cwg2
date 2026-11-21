@@ -884,10 +884,9 @@ double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, Le
     return double(std::clamp(raw, 1, 99));
 }
 
-int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
-                      const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
-                      const ScenarioMap& map) {
+int refreshUnitMorale(BattleState& state, int unitIdx, const RuleTables& tables) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
+    const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
 
     // Leader-blend term: the +0x68 slot (u6), already clamped to [1, 99] by
     // leaderInfluenceValue.
@@ -1500,6 +1499,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     AttackResult result;
     // Every stat-decrement call of this attack: its difficulty, day-phase boost and record.
     const StatRollInputs rolls{opts.eligibility.difficulty, opts.timeOfDayBonus, &result.decrementLog};
+    const RuleTables tables{unitTypes, weapons, map, tileInfo, terrFx, transFx};
     // Stage 14 #10: an indirect order (already rolled by the caller, rollIndirectShot)
     // is legal per 00490430's ladder at its AIMED hex and resolves at its FINAL hex
     // (0048e740 reads g_ComboDefenderHex, the post-scatter hex); the ordinary gates
@@ -1546,7 +1546,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // undo clear below (an unaffordable-reform rejection leaves the prior
     // move-undo intact -- nothing was committed).
     const OrderResult prep =
-        prepareAttackFormation(state, attackerIdx, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rolls);
+        prepareAttackFormation(state, attackerIdx, tables, rolls);
     if (!prep.ok) {
         result.reason = prep.reason;
         return result;
@@ -1769,7 +1769,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // dead unit (men<=0), mirroring this loop's own existing guard on
         // the resolveMoraleOutcome call just below.
         if (state.units[size_t(defenderIdx)].men > 0)
-            refreshUnitMorale(state, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+            refreshUnitMorale(state, defenderIdx, tables);
 
         // Intentional deviation: rout/retreat resolution runs INSIDE this
         // per-defender loop (immediately after each defender's own
@@ -1986,7 +1986,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // sufficient; do NOT chase 0048dee0's own late-attacker timing.
         // Skipped for a dead unit, mirroring the defender loop's own guard.
         if (state.units[size_t(attackerIdx)].men > 0)
-            refreshUnitMorale(state, attackerIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+            refreshUnitMorale(state, attackerIdx, tables);
 
         // Presentation outcome (AttackResult::attackerOutcomeKind's own
         // citation): the SAME "casualties alone destroyed the unit outright"
@@ -2056,9 +2056,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         result.supplyCost = 1;
     }
     if (attackerMorale) {
-        const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, *attackerMorale,
-                                                                  result.defenderHexIdAtStart, unitTypes, map,
-                                                                  tileInfo, terrFx, transFx);
+        const MoraleOutcomeResult morale =
+            relocateBrokenAttacker(state, attackerIdx, *attackerMorale, result.defenderHexIdAtStart, tables);
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
     }
