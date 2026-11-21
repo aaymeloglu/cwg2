@@ -1,0 +1,109 @@
+#include "rules/attack_steps.h"
+
+#include <algorithm>
+
+#include "rules/attack_test_seam.h"
+#include "rules/movement.h"  // hexDistance
+#include "rules/retreat.h"
+
+namespace cwg2 {
+namespace {
+
+// AttackTestSeam's firepower consumer (Stage 16 T2a; contract in attack_test_seam.h): `computed` is the
+// shot's attackFirePowerTotal result, called whether or not a seam is set; the seam's next amount, when it
+// has one, replaces it.
+int firePowerFor(const AttackTestSeam* seam, int computed) {
+    if (!seam || seam->nextShot >= seam->firePower.size()) return computed;
+    return seam->firePower[seam->nextShot++];
+}
+
+// applyCasualtySeverity's arrivalHexOrSentinel when the seam skips the leader rolls: any value but 0/99999
+// skips 00462a60's leader roll (rollLeaderCasualty) without a draw.
+constexpr int kSkipLeaderRoll = -1;
+int leaderArgFor(const AttackTestSeam* seam, int leaderArg) {
+    return seam && seam->noLeaderHit ? kSkipLeaderRoll : leaderArg;
+}
+
+}  // namespace
+
+ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
+                    bool preparedCoverEligible, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator) {
+    const RuleTables& t = in.tables;
+    ShotResult shot;
+    shot.firePower = firePowerFor(in.testSeam, attackFirePowerTotal(in.state, shooterIdx, victimIdx, t.unitTypes,
+                                                                    t.weapons, t.terrFx, t.transFx, t.tileInfo,
+                                                                    t.map, in.rng, fire));
+    shot.severity = attackSeverity(in.state, victimIdx, shooterIdx, shot.firePower, t.unitTypes, t.weapons, t.terrFx,
+                                   t.transFx, t.tileInfo, t.map, preparedCoverEligible);
+    shot.casualties = applyCasualtySeverity(in.state, victimIdx, shot.severity, casualtyAccumulator,
+                                            leaderArgFor(in.testSeam, leaderArg), leaderRearBonus, t.unitTypes,
+                                            in.rng);
+    return shot;
+}
+
+void tallyLeaderCasualty(AttackResult& result, const CasualtyResult& casualties, bool victimIsAttacker) {
+    if (casualties.leaderRolled) result.leadersCasualty++;
+    if (casualties.leaderReplaced) {
+        result.leadersReplaced++;
+        // Pass-4 item 4: the side whose leader was replaced picks the modal's string.
+        (victimIsAttacker ? result.attackerLeaderReplaced : result.defenderLeaderReplaced) = true;
+    }
+}
+
+// Stage 9 ledger 11 fold: the repeated "terrain component, then -- if a severity is available -- the
+// hot-lead component" per-attack decrement shape (Stage 8 W3). `cls` distinguishes defender-role (kDefend)
+// from attacker-role (kAttack) decrements; `severity` absent means "terrain only".
+void applyRoleDecrement(AttackStepInputs& in, int unitIdx, TerrainDamageClass cls, std::optional<double> severity) {
+    const RuleTables& t = in.tables;
+    applyTerrainStatDamage(in.state, unitIdx, cls, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, in.rolls);
+    if (severity) applyHotLeadStatDamage(in.state, unitIdx, cls, *severity, in.rolls);
+}
+
+bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int targetIdx) {
+    const BattleUnit& shooter = state.units[size_t(shooterIdx)];
+    // Melee weapons read Range==0; their reach is adjacency (1 hex). NOTE (deferred, combat.md item 1): this
+    // uses `max(range,1)` with no `+1` slack, unlike the forward reach rung (withinWeaponReach, both ladders).
+    // The asymmetry is intentional-for-now (the original's exact return-reach isn't pinned -- it stays with
+    // the future WEAPON.TXT accuracy model); do NOT "fix" it to match without that data. An artillery attack
+    // stays one-sided: a defender of Range 1 six hexes away is out of reach and the attacker takes 0. This is
+    // a behavioral range-reach gate, NOT the full WEAPON.TXT range-accuracy array (+0x9c, 16-col), which stays
+    // UNPORTED (combat.md backlog item 1).
+    const int defenderReach = std::max(weaponIntCol(shooter, weapons, "Range", 0), 1);
+    return hexDistance(shooter.hexId, state.units[size_t(targetIdx)].hexId) <= defenderReach;
+}
+
+void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx, int attackerIdx,
+                           int awayFromHex, bool coverRearState, int primaryDefenderIdx) {
+    BattleState& state = in.state;
+    // Intentional deviation: rout/retreat resolution runs INSIDE the per-defender loop (immediately after
+    // each defender's own casualties), not after the whole loop. For a single-occupant hex (the
+    // overwhelming common case) this is behaviorally identical either way; it only matters for a
+    // multi-occupant hex, where this port resolves each defender's own morale/retreat before moving to the
+    // next rather than batching all casualties first (WATCH S15-B3; part B T6 replaces it for melee).
+    // Presentation outcome kind (AttackResult::defenderOutcomeKind's own citation): tracked alongside the
+    // retreated/destroyed bools, for the PRIMARY defender only.
+    CombatOutcomeKind thisOutcomeKind = CombatOutcomeKind::kNone;
+    int thisRetreatHex = -1;
+    // Stage 8 (review narrowing): whether THIS defender's kSurrenderDestroy (if any) came from the trapped
+    // branch specifically (AttackResult::defenderTrappedDestroyed); the men<=0 short-circuit never sets it.
+    bool thisTrappedDestroyed = false;
+    if (state.units[size_t(defenderIdx)].men > 0) {
+        const MoraleOutcomeResult morale =
+            resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, coverRearState);
+        result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
+        result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
+        thisOutcomeKind = morale.kind;
+        thisRetreatHex = morale.retreatHexId;
+        thisTrappedDestroyed = morale.retreat.destroyed;
+    } else {
+        result.defenderDestroyed = true;
+        thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    }
+    if (defenderIdx == primaryDefenderIdx) {
+        result.defenderOutcomeKind = thisOutcomeKind;
+        result.defenderRetreatHexId = thisRetreatHex;
+        result.defenderTrappedDestroyed = thisTrappedDestroyed;
+    }
+}
+
+}  // namespace cwg2

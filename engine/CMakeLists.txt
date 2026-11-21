@@ -35,7 +35,7 @@ target_include_directories(cwg2_gamedata PUBLIC src)
 target_compile_options(cwg2_gamedata PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_gamedata PUBLIC cwg2_assets)
 
-add_library(cwg2_rules src/rules/battle_state.cpp src/rules/turn.cpp src/rules/movement.cpp src/rules/movement_cost.cpp src/rules/movement_flow.cpp src/rules/orders.cpp src/rules/attack_plan.cpp src/rules/combat.cpp src/rules/stat_roller.cpp src/rules/leader_replacement.cpp src/rules/retreat.cpp src/rules/combat_eligibility.cpp src/rules/fire_estimate.cpp src/rules/presentation.cpp src/rules/ai_planner.cpp src/rules/los.cpp src/rules/indirect_fire.cpp)
+add_library(cwg2_rules src/rules/battle_state.cpp src/rules/turn.cpp src/rules/movement.cpp src/rules/movement_cost.cpp src/rules/movement_flow.cpp src/rules/orders.cpp src/rules/attack_plan.cpp src/rules/combat.cpp src/rules/stat_roller.cpp src/rules/leader_replacement.cpp src/rules/retreat.cpp src/rules/combat_eligibility.cpp src/rules/attack_steps.cpp src/rules/melee_resolution.cpp src/rules/fire_estimate.cpp src/rules/presentation.cpp src/rules/ai_planner.cpp src/rules/los.cpp src/rules/indirect_fire.cpp)
 target_include_directories(cwg2_rules PUBLIC src)
 target_compile_options(cwg2_rules PRIVATE -Wall -Wextra)
 # Pure game logic, no render/SDL/ui dependency (spec §Architecture) -- gamedata

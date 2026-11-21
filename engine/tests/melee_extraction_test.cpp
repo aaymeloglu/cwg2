@@ -237,3 +237,65 @@ TEST_CASE("resolveAttack: an ordinary melee attacker takes the return shot's hot
     CHECK(attackerCalls == std::vector<DecrementSource>{kHotLead, kHotLead, kTerrain, kTerrain, kTerrain, kTerrain,
                                                         kHotLead, kHotLead});
 }
+
+TEST_CASE("resolveAttack: the melee predictor reads the attack's difficulty (00466190's arm inside 00464760)",
+          "[stage16][extraction]") {
+    // As the cover-state case: an attacker five times the defender's strength with a low stat9, the defender
+    // carrying the stronger weapon. Difficulty 0 reads stat9 for term1, difficulty 1 the leader and stat10/11,
+    // so a defender with stat10/11 of 1 outshoots the attacker only at difficulty 0. The defender's men are
+    // searched for a size at which the two readings disagree.
+    CombatFixture t;
+    t.weapons = weaponsWithStrongMelee();
+    const auto setUp = [&](int defenderMen) {
+        BattleModel model = meleePair(t, 9001, 501, 3000, 507, defenderMen);
+        model.state.units[0].stat9 = 30;
+        model.state.units[1].stat10 = model.state.units[1].stat11 = 1;
+        return model;
+    };
+    const auto predict = [&](const BattleState& st, int difficulty) {
+        return predictBreakOutcome(st, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
+                                   difficulty, false);
+    };
+    int separatingMen = -1;
+    for (int men = 100; men <= 600 && separatingMen < 0; men += 10) {
+        const BattleModel model = setUp(men);
+        if (predict(model.state, 0) != predict(model.state, 1)) separatingMen = men;
+    }
+    REQUIRE(separatingMen > 0);
+    for (const int difficulty : {0, 1}) {
+        CAPTURE(difficulty);
+        BattleModel model = setUp(separatingMen);
+        const MoraleOutcome expected = predict(model.state, difficulty);
+        FixedRng rng(20);
+        AttackOptions opts;
+        opts.eligibility.difficulty = difficulty;
+        const AttackResult r = attack(model.state, t, rng, opts);
+        REQUIRE(r.ok);
+        CHECK(r.attackerSlotOutcome == static_cast<int>(expected));
+    }
+}
+
+TEST_CASE("resolveAttack: a ranged attack's forward shot reads the attack's difficulty", "[stage16][extraction]") {
+    // rangedGrindModel: a gun (Range 5) three hexes from a large target. The forward shot by hand with the
+    // difficulty in its context gives the defender's casualties at each difficulty, and they differ.
+    const CombatFixture t;
+    const auto byHand = [&](int difficulty) {
+        BattleModel model = rangedGrindModel(t);
+        FixedRng rng(20);
+        const FirePowerContext fire{.coverMode = FirePowerCoverMode::kNaturalForMelee, .difficulty = difficulty};
+        return forwardShotByHand(model.state, t, rng, fire).menLost;
+    };
+    REQUIRE(byHand(0) != byHand(1));
+    for (const int difficulty : {0, 1}) {
+        CAPTURE(difficulty);
+        BattleModel model = rangedGrindModel(t);
+        FixedRng rng(20);
+        AttackOptions opts;
+        opts.eligibility.difficulty = difficulty;
+        const AttackResult r = resolveAttack(model.state, 0, 3, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                             t.tileInfo, t.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(r.defenderCasualties == byHand(difficulty));
+    }
+}

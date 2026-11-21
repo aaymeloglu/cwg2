@@ -1,0 +1,57 @@
+#pragma once
+
+#include <optional>
+
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/rng.h"
+#include "rules/rule_tables.h"
+#include "rules/stat_roller.h"
+
+namespace cwg2 {
+
+struct AttackTestSeam;
+
+// The per-shot steps both exchange bodies share: resolveAttack's ranged / short body (combat.cpp) and
+// resolveMeleeAttack (melee_resolution.cpp). One attack's inputs, built once by resolveAttack.
+struct AttackStepInputs {
+    BattleState& state;
+    const RuleTables& tables;
+    Rng& rng;                     // firepower (00466490) and leader rolls; stat decrements draw nothing (T2b)
+    const StatRollInputs& rolls;  // difficulty, 00466610 boost and the attack's decrement record
+    const AttackTestSeam* testSeam = nullptr;  // AttackOptions::testSeam (T2a), null outside tests
+};
+
+// One shot in the original's order: firepower (004654d0 / 00465830, one draw), severity (00462700, no
+// draw), casualties with the leader roll (00462a60 -> 00462b80). `leaderArg` is 00462a60's
+// arrival/sentinel argument (0 or 99999 roll, anything else does not); `leaderRearBonus` its +0.05
+// (rollLeaderCasualty). The men lost add to *casualtyAccumulator. The one consumer of the T2a test seam's
+// firepower override and leader stub.
+struct ShotResult {
+    int firePower = 0;
+    double severity = 0.0;
+    CasualtyResult casualties;
+};
+ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
+                    bool preparedCoverEligible, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator);
+
+// AttackResult's leader tallies for one shot; `victimIsAttacker` picks which side's replacement flag the
+// result modal reads (string_1 15 for the attacker's leader, 14 for the defender's: gameplay.md §2).
+void tallyLeaderCasualty(AttackResult& result, const CasualtyResult& casualties, bool victimIsAttacker);
+
+// The Stage 8 W3 per-attack decrement for one unit: terrain (00466870 health, then 00466730 org; kind 3
+// defender, 4 attacker) then, when `severity` is given, hot-lead (004674e0 / 00467640) from that shot's
+// 00462700 fraction. applyTerrainStatDamage / applyHotLeadStatDamage carry the RE citations (combat.h).
+void applyRoleDecrement(AttackStepInputs& in, int unitIdx, TerrainDamageClass cls, std::optional<double> severity);
+
+// The port's return-shot reach gate (Stage 6 Task 15 Batch C3, combat.md backlog item 1-adjacent): the
+// defender fires back only if the attacker's hex is within the defender's OWN weapon reach, max(Range, 1).
+bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int targetIdx);
+
+// resolveAttack's per-defender morale step (moraleCheck -> resolveDefenderSlotOutcome) folded into the
+// result: defenderRetreated / defenderDestroyed for every defender; the outcome kind, retreat hex and
+// trapped flag for the primary one. A defender at 0 men is a destroy with no morale check.
+void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx, int attackerIdx,
+                           int awayFromHex, bool coverRearState, int primaryDefenderIdx);
+
+}  // namespace cwg2
