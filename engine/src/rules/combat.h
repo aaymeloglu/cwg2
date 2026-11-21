@@ -98,8 +98,7 @@ enum class TerrainDamageClass {
 };
 void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass cls, const SpreadTable& unitTypes,
                             const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                            const TransFxTable& transFx, int difficulty, int timeOfDayBonus, Rng& rng,
-                            DecrementLog* log = nullptr);
+                            const TransFxTable& transFx, const StatRollInputs& rolls, Rng& rng);
 
 // Stage 8 W3 component 2 -- combat_DrlApplyHotLeadOrgDamage/HealthDamage
 // (`00467640`/`004674e0`, own debug strings `DRL_f_org_hot_lead for unit#`/
@@ -118,7 +117,7 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
 // `role` (kDefend or kAttack, never kFormFatigue) is the decrement record's kind only: the
 // original's pair takes no kind argument and the role changes no value.
 void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass role, double casualtySeverityRatio,
-                            int difficulty, int timeOfDayBonus, Rng& rng, DecrementLog* log = nullptr);
+                            const StatRollInputs& rolls, Rng& rng);
 
 // FUN_00466190 ("morale-ish" term, non-autoplay branch -- the only one
 // relevant to human hotseat play): `(stat8 + 210.0) * 0.01`, bias raw-PE-
@@ -1042,18 +1041,12 @@ struct MoraleOutcomeResult {
     RetreatResolution retreat;
 };
 // The found branch's stat rolls (004671a0/00467340 through 00466b80) take the
-// attack's difficulty, its 00466610 time-of-day boost and the roll stream.
-struct RetreatRollInputs {
-    int difficulty = 0;
-    int timeOfDayBonus = 0;
-    Rng& rng;
-    DecrementLog* log = nullptr;  // the two calls' records (kind 5)
-};
+// attack's difficulty, its 00466610 time-of-day boost and its decrement log (kind 5).
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
                                          const TileInfoTable& tileInfo, const ScenarioMap& map,
-                                         const RetreatRollInputs& rolls, bool coverRearState = false);
+                                         const StatRollInputs& rolls, Rng& rng, bool coverRearState = false);
 
 // 00498990's destination for the 0048e740 attacker (Q6, Q8; the attacker never
 // goes through 00498be0, and 00498990 never removes it -- an outcome-2 attacker

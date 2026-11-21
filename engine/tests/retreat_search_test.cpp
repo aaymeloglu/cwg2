@@ -85,11 +85,12 @@ struct SearchBoard {
     // The found-branch stat rolls all miss (FixedRng 99 >= p) unless a test passes its own.
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
         FixedRng noRolls(99);
-        return resolveMorale(unitIdx, opponentIdx, awayHex, RetreatRollInputs{0, 0, noRolls});
+        return resolveMorale(unitIdx, opponentIdx, awayHex, StatRollInputs{0, 0, nullptr}, noRolls);
     }
-    MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const RetreatRollInputs& rolls) {
+    MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const StatRollInputs& rolls,
+                                      Rng& rng) {
         return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map,
-                                    rolls);
+                                    rolls, rng);
     }
     AttackerRelocation relocation(int attacker, int defenderHex) const {
         return chooseAttackerRelocation(state, attacker, defenderHex, types, map, tiles, terrain, trans);
@@ -869,7 +870,7 @@ struct FoundBranchBoard {
         o.stat7 = o.stat8 = 50;
     }
     MoraleOutcomeResult resolve(int difficulty, int timeOfDayBonus, Rng& rng) {
-        return b.resolveMorale(unit, opp, 302, RetreatRollInputs{difficulty, timeOfDayBonus, rng});
+        return b.resolveMorale(unit, opp, 302, StatRollInputs{difficulty, timeOfDayBonus, nullptr}, rng);
     }
     MoraleOutcomeResult resolve() { return b.resolveMorale(unit, opp, 302); }
     BattleUnit& u() { return b.state.units[size_t(unit)]; }
@@ -950,7 +951,7 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
     }
 }
 
-TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackOptions -> RetreatRollInputs)",
+TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackOptions -> StatRollInputs)",
           "[stage15][retreat-search]") {
     // The found-branch board as a real melee attack (opponent on 302 attacks the unit on
     // 202). A constant draw of 55 hits at p 65 (difficulty 0) and misses at p 50
@@ -976,7 +977,7 @@ TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackO
     CHECK(f.u().stat7 == 40);
 }
 
-TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (AttackOptions -> RetreatRollInputs)",
+TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (AttackOptions -> StatRollInputs)",
           "[stage15][retreat-search]") {
     // A Range-1 attack (kShortNoReturn: no return fire, no second exchange) with every
     // draw a hit. The defender's stat losses are the hex decrement, the hot-lead rolls and,

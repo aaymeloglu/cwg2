@@ -287,14 +287,14 @@ TEST_CASE("The decrement helpers append one record per call, an N = 0 call inclu
         FixedRng hit(0);
         DecrementLog log;
         applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
-                               t.transFx, 0, 0, hit, &log);
+                               t.transFx, StatRollInputs{0, 0, &log}, hit);
         CHECK(log == DecrementLog{{0, DecrementSource::kTerrain, 3, 7, 0, 65, 99, 99},
                                   {0, DecrementSource::kTerrain, 3, 8, 4, 65, 99, 95}});
     }
     SECTION("hot-lead, severity 0: two N 0 records, health then org") {
         FixedRng hit(0);
         DecrementLog log;
-        applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, 0.0, 0, 0, hit, &log);
+        applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, 0.0, StatRollInputs{0, 0, &log}, hit);
         CHECK(log == DecrementLog{{0, DecrementSource::kHotLead, 3, 8, 0, 65, 99, 99},
                                   {0, DecrementSource::kHotLead, 3, 7, 0, 65, 99, 99}});
     }
@@ -304,7 +304,7 @@ TEST_CASE("The decrement helpers append one record per call, an N = 0 call inclu
         DecrementLog log;
         const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, kAttackerHex, t.unitTypes, t.weapons,
                                                              t.terrFx, t.transFx, t.tileInfo, t.map,
-                                                             RetreatRollInputs{0, 0, hit, &log});
+                                                             StatRollInputs{0, 0, &log}, hit);
         REQUIRE(out.kind == CombatOutcomeKind::kRout);
         REQUIRE(out.retreatHexId >= 0);
         CHECK(log == DecrementLog{{0, DecrementSource::kFoundBranch, 5, 8, 4, 65, 99, 95},
@@ -315,9 +315,9 @@ TEST_CASE("The decrement helpers append one record per call, an N = 0 call inclu
         StdRng a(7), b(7);
         DecrementLog log;
         applyTerrainStatDamage(logged, 0, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
-                               t.transFx, 0, 0, a, &log);
+                               t.transFx, StatRollInputs{0, 0, &log}, a);
         applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
-                               t.transFx, 0, 0, b, nullptr);
+                               t.transFx, StatRollInputs{0, 0, nullptr}, b);
         CHECK(log.size() == 2);
         CHECK(st.units[0].stat7 == logged.units[0].stat7);
         CHECK(st.units[0].stat8 == logged.units[0].stat8);

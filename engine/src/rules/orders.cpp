@@ -466,7 +466,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     // snapshotted stat7/8 pre-fatigue, so undo restores them correctly.
     if (rng) {
         applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, unitTypes, map, tileInfo, terrFx,
-                               transFx, difficulty, timeOfDayBonus, *rng, log);
+                               transFx, StatRollInputs{difficulty, timeOfDayBonus, log}, *rng);
     }
 
     if (undo) undo->push(std::move(entry));

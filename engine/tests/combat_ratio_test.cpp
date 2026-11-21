@@ -176,10 +176,10 @@ TEST_CASE("morale ratios: directed two-shooter stack rounds each mode-zero shot 
             BattleState ordinary = st;
             BattleState rear = st;
             FixedRng noRolls(99);
-            const RetreatRollInputs rolls{0, 0, noRolls};
-            CHECK(resolveMoraleOutcome(ordinary, 0, 1, 1, types, weapons, terrain, trans, tiles, map, rolls).kind ==
+            const StatRollInputs rolls{0, 0, nullptr};
+            CHECK(resolveMoraleOutcome(ordinary, 0, 1, 1, types, weapons, terrain, trans, tiles, map, rolls, noRolls).kind ==
                   CombatOutcomeKind::kNone);
-            CHECK(resolveMoraleOutcome(rear, 0, 1, 1, types, weapons, terrain, trans, tiles, map, rolls, true).kind ==
+            CHECK(resolveMoraleOutcome(rear, 0, 1, 1, types, weapons, terrain, trans, tiles, map, rolls, noRolls, true).kind ==
                   CombatOutcomeKind::kRout);
         }
 

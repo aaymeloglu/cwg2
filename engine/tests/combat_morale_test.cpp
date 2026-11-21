@@ -580,7 +580,7 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
         FixedRng noRolls(99);  // the found-branch stat rolls all miss
         return resolveMoraleOutcome(st, /*unitIdx=*/0, /*opponentIdx=*/1, /*awayFromHex=*/st.units[1].hexId,
                                     unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                                    RetreatRollInputs{0, 0, noRolls});
+                                    StatRollInputs{0, 0, nullptr}, noRolls);
     };
 
     // stat9=60 -> attackNumber=(60*0.8-3)*0.02=0.9, in [routConstant 0.85,
@@ -959,7 +959,7 @@ TEST_CASE("resolveMoraleOutcome: BattleUnit::outcomeCode is stamped 2 on a kRout
         FixedRng noRolls(99);  // the found-branch stat rolls all miss
         const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons,
                                                               terrFx, transFx, tileInfo, map,
-                                                              RetreatRollInputs{0, 0, noRolls});
+                                                              StatRollInputs{0, 0, nullptr}, noRolls);
         return std::make_pair(out, st.units[0].outcomeCode);
     };
 
@@ -1885,7 +1885,7 @@ TEST_CASE("retreatCheck: well-supported ratio gates override a sub-retreatConsta
         // opponent: makeUnit's own defaults (stat7=stat8=0, men=50) -- weak
         FixedRng noRolls(99);  // the found-branch stat rolls all miss
         return resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                                    RetreatRollInputs{0, 0, noRolls});
+                                    StatRollInputs{0, 0, nullptr}, noRolls);
     };
 
     // Mutation tooth: the pre-gap-2 simplified port (attackNumber>=retreatConstant

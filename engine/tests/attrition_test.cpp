@@ -145,7 +145,7 @@ TEST_CASE("applyTerrainStatDamage: difficulty 2's formula through the REAL leade
 
     FixedRng succeeds(12);  // 12 < 13 -- every trial succeeds
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, /*difficulty=*/2, /*timeOfDayBonus=*/0, succeeds);
+                           fx.transFx, StatRollInputs{/*difficulty=*/2, /*timeOfDayBonus=*/0, nullptr}, succeeds);
     // O-Defend=8 -> N=round(8*0.5)=4; H-Defend=14 -> N=round(14*0.5)=7
     // (makeAttritionTerrFx's own fixture, this file's own kDefend citation).
     CHECK(st.units[0].stat7 == 46);  // 50-4
@@ -173,7 +173,7 @@ TEST_CASE("applyTerrainStatDamage: difficulty 2's formula through the REAL leade
 
     FixedRng fails(13);  // 13 < 13 is false -- every trial fails
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, /*difficulty=*/2, /*timeOfDayBonus=*/0, fails);
+                           fx.transFx, StatRollInputs{/*difficulty=*/2, /*timeOfDayBonus=*/0, nullptr}, fails);
     CHECK(st.units[0].stat7 == 50);  // unchanged
     CHECK(st.units[0].stat8 == 50);
 }
@@ -195,7 +195,7 @@ TEST_CASE("applyTerrainStatDamage: kDefend reads O-Defend/H-Defend scaled by "
 
     FixedRng always(0);  // p=65 (difficulty 0), 0<65 always succeeds
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
     // O-Defend=8 -> N=round(8*0.5)=4; H-Defend=14 -> N=round(14*0.5)=7.
     CHECK(st.units[0].stat7 == 46);  // 50-4
     CHECK(st.units[0].stat8 == 43);  // 50-7
@@ -213,7 +213,7 @@ TEST_CASE("applyTerrainStatDamage: kAttack reads O-Attack/H-Attack (a DIFFERENT 
 
     FixedRng always(0);
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kAttack, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
     // O-Attack=10 -> N=round(10*0.5)=5; H-Attack=20 -> N=round(20*0.5)=10.
     CHECK(st.units[0].stat7 == 45);  // 50-5
     CHECK(st.units[0].stat8 == 40);  // 50-10
@@ -231,7 +231,7 @@ TEST_CASE("applyTerrainStatDamage: kFormFatigue reads O-Form/H-Form UNSCALED -- 
 
     FixedRng always(0);
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kFormFatigue, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
     // O-Form=6, H-Form=4 -- RAW, not halved (contrast kDefend/kAttack above).
     CHECK(st.units[0].stat7 == 44);  // 50-6
     CHECK(st.units[0].stat8 == 46);  // 50-4
@@ -251,7 +251,7 @@ TEST_CASE("applyTerrainStatDamage: the day-phase boost is added to N only when N
     // O-Defend=8 -> base N=round(8*0.5)=4, +4 night boost -> N=8.
     // H-Defend=14 -> base N=round(14*0.5)=7, +4 night boost -> N=11.
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/4, always);
+                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/4, nullptr}, always);
     CHECK(st.units[0].stat7 == 42);  // 50-8
     CHECK(st.units[0].stat8 == 39);  // 50-11
 }
@@ -276,8 +276,8 @@ TEST_CASE("applyHotLeadStatDamage: health's own final multiplier (3.0) and org's
     // N_health = round(9.0909*3.0) = round(27.27) = 27
     // N_org    = round(9.0909*1.5) = round(13.64) = 14
     FixedRng always(0);  // p=65, every trial succeeds
-    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.2, /*difficulty=*/0,
-                           /*timeOfDayBonus=*/0, always);
+    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.2, StatRollInputs{/*difficulty=*/0,
+                           /*timeOfDayBonus=*/0, nullptr}, always);
     CHECK(st.units[0].stat8 == 63);  // 90-27
     CHECK(st.units[0].stat7 == 76);  // 90-14
 }
@@ -293,8 +293,8 @@ TEST_CASE("applyHotLeadStatDamage: zero severity does nothing (N rounds to 0 on 
     st.units[0].stat8 = 90;
 
     FixedRng always(0);
-    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.0, /*difficulty=*/0,
-                           /*timeOfDayBonus=*/0, always);
+    applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.0, StatRollInputs{/*difficulty=*/0,
+                           /*timeOfDayBonus=*/0, nullptr}, always);
     CHECK(st.units[0].stat7 == 90);
     CHECK(st.units[0].stat8 == 90);
 }
@@ -644,7 +644,7 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
     probe.units[0].stat7 = 99;
     FixedRng always(0);
     applyTerrainStatDamage(probe, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                          fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+                          fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
     const int singleExchangeOrgLoss = 99 - probe.units[0].stat7;
     REQUIRE(singleExchangeOrgLoss > 0);
 
@@ -749,7 +749,7 @@ TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary ex
     probe.units[0].stat8 = 99;
     FixedRng always(0);
     applyTerrainStatDamage(probe, 0, TerrainDamageClass::kAttack, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                          fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+                          fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr}, always);
     const int terrainOnlyAttackerLoss = 99 - probe.units[0].stat8;
 
     // weapon 502 (Range 1, kShortNoReturn -- combat_test_util.h's own

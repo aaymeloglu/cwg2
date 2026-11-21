@@ -69,4 +69,11 @@ int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode) {
     return applyGain(currentValue, statRollSuccesses(n, p), mode);
 }
 
+void rollStatRecorded(BattleUnit& unit, int unitIdx, int BattleUnit::*stat, int n, int p, DecrementSource source,
+                      int kind, DecrementLog* log, Rng& rng) {
+    const int before = unit.*stat;
+    unit.*stat = rollStatDamage(before, n, p, StatDamageMode::kSubtract, rng);
+    if (log) log->push_back({unitIdx, source, kind, stat == &BattleUnit::stat8 ? 8 : 7, n, p, before, unit.*stat});
+}
+
 }  // namespace cwg2

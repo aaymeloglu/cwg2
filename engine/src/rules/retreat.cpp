@@ -204,7 +204,8 @@ namespace {
 // 1); the stat drops by the count, floored at 1. Port bound (WATCH S15-B16): the
 // difficulty-2 +15 term (0044acf0's unit within 3 hexes and in formation 1) is
 // taken as false.
-void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& t, const RetreatRollInputs& rolls) {
+void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& t, const StatRollInputs& rolls,
+                          Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kAdd, /*rearAttackEligible=*/false,
                                                unit.stat10, unit.stat11, leaderU7For(state, unit));
@@ -216,24 +217,21 @@ void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& 
         int magnitude = sum.resolved ? std::abs(sum.total) : 0;
         if (magnitude > 0) magnitude += rolls.timeOfDayBonus;
         const int n = roundHalfAway(double(magnitude) * kFormulaSeverityCap);
-        const int before = unit.*stat;
-        unit.*stat = rollStatDamage(unit.*stat, n, p, StatDamageMode::kSubtract, rolls.rng);
-        if (rolls.log)
-            rolls.log->push_back({unitIdx, DecrementSource::kFoundBranch, 5, stat == &BattleUnit::stat8 ? 8 : 7, n,
-                                  p, before, unit.*stat});
+        rollStatRecorded(unit, unitIdx, stat, n, p, DecrementSource::kFoundBranch, 5, rolls.log, rng);
     }
 }
 
 // The wrapper path's extra inputs: WEAPON.TXT for the morale refresh and the rolls.
 struct WrapperPath {
     const SpreadTable& weapons;
-    const RetreatRollInputs& rolls;
+    const StatRollInputs& rolls;
+    Rng& rng;
 };
 
 void applyFoundBranch(BattleState& state, int unitIdx, const RetreatTables& t, const WrapperPath& wrapper) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     unit.supply = unit.supply > 2 ? unit.supply - 2 : 0;
-    rollFoundBranchStats(state, unitIdx, t, wrapper.rolls);
+    rollFoundBranchStats(state, unitIdx, t, wrapper.rolls, wrapper.rng);
     refreshUnitMorale(state, unitIdx, t.unitTypes, wrapper.weapons, t.terrFx, t.transFx, t.tileInfo, t.map);
     unit.dugIn = false;
     const int unitClass = unitClassOf(unit, t.unitTypes);
@@ -300,7 +298,7 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
                                          const TileInfoTable& tileInfo, const ScenarioMap& map,
-                                         const RetreatRollInputs& rolls, bool coverRearState) {
+                                         const StatRollInputs& rolls, Rng& rng, bool coverRearState) {
     const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
                                               tileInfo, map, coverRearState);
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
@@ -309,7 +307,7 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
     // the second-exchange decrement of the same defender loop (the original fires
     // first): accepted, WATCH S15-B3.
     if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(unitIdx)]);
-    const WrapperPath wrapper{weapons, rolls};
+    const WrapperPath wrapper{weapons, rolls, rng};
     const RetreatResolution retreat =
         outcome == MoraleOutcome::kStandFast
             ? RetreatResolution{}

@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "rules/battle_state.h"
 #include "rules/rng.h"
 
 namespace cwg2 {
@@ -88,5 +89,20 @@ int statRollValue(int i);             // the i-th rand() after srand(0) (0-based
 int statRollSuccesses(int n, int p);  // f(n, p)
 // f(n, p) applied in `mode`'s direction; `kSubtract` floors at 1, `kAdd` has no ceiling.
 int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode);
+
+// What every stat-decrement caller of 00466b80 needs besides its own N: the attack's difficulty
+// (p, statDamageSuccessProbability), its 00466610 time-of-day boost (added to N when N > 0) and
+// where to record the call (null: not recorded). Every member is set at the call site.
+struct StatRollInputs {
+    int difficulty;
+    int timeOfDayBonus;
+    DecrementLog* log;
+};
+
+// One decrement call: `unit.*stat` rolled down by N at p (floor 1), recorded in `log` when non-null
+// -- the one body the terrain, hot-lead, found-branch and formation-fatigue callers share; each
+// keeps only its own N. `stat` is &BattleUnit::stat7 (org) or &BattleUnit::stat8 (health).
+void rollStatRecorded(BattleUnit& unit, int unitIdx, int BattleUnit::*stat, int n, int p, DecrementSource source,
+                      int kind, DecrementLog* log, Rng& rng);
 
 }  // namespace cwg2
