@@ -8,7 +8,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
-#include "rules/combat.h"  // DecrementLog
+#include "rules/stat_roller.h"  // DecrementLog
 #include "rules/movement.h"
 #include "rules/rng.h"
 

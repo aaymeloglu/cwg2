@@ -38,38 +38,6 @@ int leaderU7For(const BattleState& state, const BattleUnit& unit) {
     return int(leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kSeverityBias));
 }
 
-// combat.h's own citation has the full derivation. difficulty 2's own
-// rearAttackBonus term is a `mode != kSubtract` (add/restore-direction-only)
-// gate in the real bytes -- structurally 0 for every kSubtract caller
-// (this task's own decrement package) regardless of `rearAttackEligible`.
-int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
-                                 int stat11, int leaderU7) {
-    switch (difficulty) {
-        case 1:
-            return 50;
-        case 2: {
-            const int rearAttackBonus = (mode != StatDamageMode::kSubtract && rearAttackEligible) ? 15 : 0;
-            constexpr double kSeverityRatioBias = 2.0;   // g_FormulaSeverityRatioBias, 004ea1c0
-            constexpr double kSeverityRatioScale = 0.25;  // g_FormulaSeverityRatioScale, 004ea238
-            const double weighted = (double(leaderU7) * kSeverityRatioBias + stat10 + stat11) * kSeverityRatioScale;
-            return rearAttackBonus - 20 + roundHalfAway(weighted);
-        }
-        default:
-            return 65;  // difficulty 0 (Beginner, the owner's own confirmed setting)
-    }
-}
-
-int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode, Rng& rng) {
-    int gain = 0;
-    for (int i = 0; i < n; ++i)
-        if (rng.roll(0, 99) < p) ++gain;
-    if (mode == StatDamageMode::kSubtract) {
-        const int result = currentValue - gain;
-        return result < 1 ? 1 : result;  // floor-clamp 1, combat.md's own port-rule
-    }
-    return currentValue + gain;
-}
-
 namespace {
 // Terrain-column selector for applyTerrainStatDamage's own severityClass
 // (combat.h's own TerrainDamageClass citation).

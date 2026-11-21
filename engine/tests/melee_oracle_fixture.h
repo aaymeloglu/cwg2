@@ -18,7 +18,7 @@
 
 #include <array>
 
-#include "rules/combat.h"
+#include "rules/stat_roller.h"  // DecrementSource
 
 namespace cwg2::oracle {
 
