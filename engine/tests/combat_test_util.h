@@ -98,6 +98,16 @@ inline void passMeleeLadder(BattleUnit& attacker) {
     passDifficultyGate(attacker);
 }
 
+// The scale-down flag the port derived inside firePowerCore before the Stage 16 FirePowerContext split (the
+// twelve-site census in combat.cpp): set iff the OVERALL attacker's weapon Range is 0 (for a HandtoHand shot
+// the victim, else the shooter) and the shot is H or a rear-attack forward shot. Tests that predate the split
+// pass it so their contexts mean what they meant.
+inline bool legacyScaleDownFlag(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int victimIdx,
+                                bool handToHand, bool rearShot) {
+    const int overallRange = weaponIntCol(state.units[size_t(handToHand ? victimIdx : shooterIdx)], weapons, "Range", 0);
+    return overallRange == 0 && (handToHand || rearShot);
+}
+
 // Formation 1 (line): not a surprise target (00463840 4639b1). A fixture about an ordinary
 // melee uses it on its defender, so T4's surprise case does not change what the test is about.
 inline void standInLine(BattleUnit& u) { u.formation = 1; }

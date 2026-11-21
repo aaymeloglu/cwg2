@@ -202,16 +202,20 @@ enum class MeleeDispatchReason { kOrdinary = 0, kRear = 1, kSurprise = 2 };
 // report (Stage 7 Task 9 Wave 2 fix round, item #8) -- always consumed,
 // same confirmed-always-1 elevGate as above.
 //
-// `isReturnFire` selects the separate HandtoHand formula family
+// `formula == kHandToHand` selects the separate HandtoHand formula family
 // (FUN_00465830, raw-disasm-verified at 0x48b94a and 0x48bbe4), which
 // differs from FUN_004654d0 in THREE confirmed ways: no
 // long-range/9 strength discount, the weapon-power term reads "HandtoHand"
 // instead of "Power" (a defender fighting back uses its close-combat rating,
 // not its firing power), and an out-of-supply shooter is scaled by 1/6
 // rather than hard-zeroed. Ordinary ranged defender shots still use
-// FUN_004654d0, with `isReturnFire=false` and cover mode 0. `true` selects
-// FUN_00465830 for the melee/rear defender HandtoHand shots modeled here --
-// see firePowerCore's own per-divergence citations in combat.cpp.
+// FUN_004654d0 (kForward) and cover mode 0. kHandToHand selects
+// FUN_00465830 for the melee wrappers' exchange-2 shots -- see firePowerCore's
+// own per-divergence citations in combat.cpp.
+//
+// `scaleDownFlag` is F's fourth / H's third argument, a literal per call site in
+// the original: the scale-down block (004654d0:51-59, 00465830:40-47), x0.1 for a
+// Range > 1 shooter and x1/3 for class 1 or 2.
 //
 // `twoDefenderStack`/`stackChoice` (Wave 5 Task M, Arm A "fish in a
 // barrel"): both default to the no-op reading (false/kNone) so every
@@ -226,10 +230,12 @@ enum class MeleeDispatchReason { kOrdinary = 0, kRear = 1, kSurprise = 2 };
 // Original FUN_004654d0 sixth argument: 0 or 1; FUN_00465830 fixes mode 1.
 enum class FirePowerCoverMode { kPreparedOrNatural, kNaturalForMelee };
 
+// 004654d0 ("F", the forward formula) or 00465830 ("H", HandtoHand).
+enum class FirePowerFormula { kForward, kHandToHand };
+
 struct FirePowerContext {
-    bool rearAttack = false;
-    // Selects the 00465830 formula family, not every defender shot.
-    bool isReturnFire = false;
+    FirePowerFormula formula = FirePowerFormula::kForward;
+    bool scaleDownFlag = false;
     bool twoDefenderStack = false;
     StackTargetChoice stackChoice = StackTargetChoice::kNone;
     FirePowerCoverMode coverMode = FirePowerCoverMode::kNaturalForMelee;

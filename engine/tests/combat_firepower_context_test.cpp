@@ -69,7 +69,6 @@ TEST_CASE("firepower cover rear state selects natural without forward rear effec
     FirePowerContext context;
     context.coverMode = FirePowerCoverMode::kPreparedOrNatural;
     context.coverRearState = true;
-    context.rearAttack = false;
     CHECK(coverFirepower(state, makeUniformTerrFx(), context) == Catch::Approx(6.552));
 }
 
@@ -127,13 +126,15 @@ TEST_CASE("cavalry adjustment is absent in mode zero, formation one, and HandtoH
     CHECK(coverFirepower(state, terrain, context) == Catch::Approx(6.3));
     context.coverMode = FirePowerCoverMode::kNaturalForMelee;
     CHECK(coverFirepower(coverState(9005, 501, 1), terrain, context) == Catch::Approx(5.46));
-    context.isReturnFire = true;
+    context.formula = FirePowerFormula::kHandToHand;
+    context.scaleDownFlag = true;  // legacyScaleDownFlag: a Range-0 victim
     CHECK(coverFirepower(state, terrain, context) == Catch::Approx(6.552));
 }
 
 TEST_CASE("HandtoHand fixes cover mode one regardless of supplied context mode") {
     FirePowerContext context;
-    context.isReturnFire = true;
+    context.formula = FirePowerFormula::kHandToHand;
+    context.scaleDownFlag = true;  // legacyScaleDownFlag: a Range-0 victim
     context.coverMode = FirePowerCoverMode::kPreparedOrNatural;
     // HandtoHand's existing class-1/formation-0 melee gate multiplies by 1/3.
     CHECK(coverFirepower(coverState(), makeUniformTerrFx(), context) == Catch::Approx(2.184));

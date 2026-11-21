@@ -191,8 +191,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
                      const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                      const TileInfoTable& tileInfo, const ScenarioMap& map, double rngTerm,
                      const FirePowerContext& context) {
-    const bool rearAttack = context.rearAttack;
-    const bool isReturnFire = context.isReturnFire;
+    const bool isReturnFire = context.formula == FirePowerFormula::kHandToHand;
     const bool twoDefenderStack = context.twoDefenderStack;
     const StackTargetChoice stackChoice = context.stackChoice;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
@@ -385,28 +384,10 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // above -- round 1 AND round 2, both wrappers, both roles -- fits ONE
     // rule with zero exceptions: `param_4=1` iff the OVERALL attacking unit's
     // own weapon Range==0 AND (this shot is the defender's return fire OR
-    // this shot happens during a rear attack). Ported as `overallAttackerRange
-    // == 0 && (isReturnFire || rearAttack)` below. `overallAttackerRange`
-    // needs its own read because `isReturnFire` calls put the DEFENDER
-    // (now the shooter) in the `attacker` slot -- `attackerWeaponRange` at
-    // that point is the DEFENDER's own weapon, not the original attacking
-    // unit's; `defenderIdx` holds the original attacker's index in that case
-    // (resolveAttack's own return-fire call site, `attackFirePowerTotal(state,
-    // shooterIdx, attackerIdx, ...)` -- see this function's own `defenderIdx`
-    // citation above). This is also why the `attackerWeaponRange > 1 -> *0.1`
-    // sub-branch is RESTORED here (Fix Round 1 deleted it as dead-in-the-port;
-    // that was wrong under the corrected gate): a Range>1 unit (e.g. dug-in
-    // artillery) defending against a melee (Range==0) assault fires back
-    // through this SAME gate as its own shooter, own weapon Range, own
-    // formation -- genuinely reachable, not dead. The gate's own Range==0
-    // requirement is on the OVERALL attacker, not the current firer, so the
-    // ranged-side fix (a Range>1 ATTACKER never eats this block) is
-    // unaffected: for a forward Range>1 attack, `overallAttackerRange` reads
-    // `attackerWeaponRange` directly (the real attacker, isReturnFire=false)
-    // and is >0, so the whole gate is false regardless of rearAttack.
-    const int overallAttackerRange =
-        isReturnFire ? weaponIntCol(state.units[size_t(defenderIdx)], weapons, "Range", 0) : attackerWeaponRange;
-    if (overallAttackerRange == 0 && (isReturnFire || rearAttack)) {
+    // this shot happens during a rear attack). Until Stage 16 T5 the port derived the
+    // flag from that rule here; the callers now pass each site's literal (a Range > 1
+    // defender firing in a melee takes the x0.1 through the same block).
+    if (context.scaleDownFlag) {
         if (attackerWeaponRange > 1) firePowerD *= 0.1;
         if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);
     }
@@ -1485,8 +1466,9 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     const bool twoDefenderStack = result.dispatch == CombatDispatch::kRangedMutual && defenders.size() == 2;
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
-        const FirePowerContext fire{.rearAttack = result.rearAttack,
-                                    .isReturnFire = false,
+        // A Range >= 1 attacker: the old gate's Range-0 term made the flag 0 (0048dee0 / 0048e740 pass 0).
+        const FirePowerContext fire{.formula = FirePowerFormula::kForward,
+                                    .scaleDownFlag = false,
                                     .twoDefenderStack = twoDefenderStack,
                                     .stackChoice = opts.choice,
                                     .coverMode = FirePowerCoverMode::kNaturalForMelee,
@@ -1520,8 +1502,8 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     if (result.dispatch == CombatDispatch::kRangedMutual && primaryDefenderIdx >= 0 &&
         state.units[size_t(primaryDefenderIdx)].men > 0 &&
         returnShotInReach(state, t.weapons, primaryDefenderIdx, attackerIdx)) {
-        const FirePowerContext fire{.rearAttack = false,
-                                    .isReturnFire = false,
+        const FirePowerContext fire{.formula = FirePowerFormula::kForward,
+                                    .scaleDownFlag = false,
                                     .twoDefenderStack = false,
                                     .stackChoice = StackTargetChoice::kNone,
                                     .coverMode = FirePowerCoverMode::kPreparedOrNatural,

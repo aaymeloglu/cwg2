@@ -61,8 +61,8 @@ HandShot forwardShotByHand(BattleState& st, const CombatFixture& t, Rng& rng, co
     return shot;
 }
 
-FirePowerContext forwardContext(bool rearAttack, bool coverRearState) {
-    return {.rearAttack = rearAttack,
+FirePowerContext forwardContext(bool scaleDown, bool coverRearState) {
+    return {.scaleDownFlag = scaleDown,
             .coverMode = FirePowerCoverMode::kNaturalForMelee,
             .coverRearState = coverRearState};
 }

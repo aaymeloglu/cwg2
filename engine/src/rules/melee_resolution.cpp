@@ -66,8 +66,8 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     bool havePrimarySeverity = false;
     for (int def : ctx.defenders) {
         if (state.units[size_t(def)].men <= 0) continue;
-        const FirePowerContext fire{.rearAttack = spec.attackerScaleDownFlag,
-                                    .isReturnFire = false,
+        const FirePowerContext fire{.formula = FirePowerFormula::kForward,
+                                    .scaleDownFlag = spec.attackerScaleDownFlag,
                                     .twoDefenderStack = false,
                                     .stackChoice = ctx.opts.choice,
                                     .coverMode = FirePowerCoverMode::kNaturalForMelee,
@@ -134,8 +134,9 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     double returnSeverity = 0.0;
     bool haveReturnSeverity = false;
     if (primary >= 0 && state.units[size_t(primary)].men > 0 && returnShotInReach(state, t.weapons, primary, att)) {
-        const FirePowerContext fire{.rearAttack = false,
-                                    .isReturnFire = true,
+        // H with the scale-down flag (the old gate: a Range-0 overall attacker and a defender shot).
+        const FirePowerContext fire{.formula = FirePowerFormula::kHandToHand,
+                                    .scaleDownFlag = true,
                                     .twoDefenderStack = false,
                                     .stackChoice = StackTargetChoice::kNone,
                                     .coverMode = FirePowerCoverMode::kNaturalForMelee,

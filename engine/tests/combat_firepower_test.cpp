@@ -138,7 +138,7 @@ TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a ba
     auto fp = [&](int defenderIdx, bool twoDefenderStack, StackTargetChoice choice) {
         FixedRng rng(40);
         return attackFirePowerTotal(st, /*attackerIdx=*/0, defenderIdx, unitTypes, weapons, terrFx, transFx,
-                                    tileInfo, map, rng, FirePowerContext{false, false, twoDefenderStack, choice});
+                                    tileInfo, map, rng, FirePowerContext{.twoDefenderStack = twoDefenderStack, .stackChoice = choice});
     };
 
     CHECK(fp(1, false, StackTargetChoice::kNone) == 151);  // baseline, defender A
@@ -206,7 +206,8 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, rngReturn,
-                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                              FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 1, true, false)});
     CHECK(fpReturn == 1);
 }
 
@@ -261,7 +262,8 @@ TEST_CASE("attackFirePowerTotal: isReturnFire has NO long-range/9 strength disco
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, rngReturn,
-                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                              FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 0, true, false)});
     CHECK(fpReturn > fpForward * 8);  // return-fire is roughly 9x forward, not merely "bigger"
 }
 
@@ -296,7 +298,8 @@ TEST_CASE("attackFirePowerTotal: isReturnFire scales an OUT-OF-SUPPLY shooter by
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, rngReturn,
-                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                              FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 1, true, false)});
     CHECK(fpReturn > 0);  // return-fire round reduces (1/6) but does NOT hard-zero
 }
 
@@ -501,7 +504,7 @@ TEST_CASE("attackFirePowerTotal: a REAR-ATTACK forward melee strike DOES get the
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
-                                        FirePowerContext{true, false, false, StackTargetChoice::kNone});
+                                        FirePowerContext{.scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 1, false, true)});
     CHECK(fp == 3);
 }
 
@@ -534,7 +537,8 @@ TEST_CASE("attackFirePowerTotal: the DEFENDER's return shot in a melee (Range==0
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
-                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                        FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 1, true, false)});
     CHECK(fp == 8);
 }
 
@@ -570,7 +574,8 @@ TEST_CASE("attackFirePowerTotal: a defender's return shot against a Range>1 (lon
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
-                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                        FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 1, 0, true, false)});
     CHECK(fp == 25);
 }
 
@@ -609,7 +614,8 @@ TEST_CASE("attackFirePowerTotal: a Range>1 (artillery) DEFENDER's return shot in
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
-                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                        FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 1, 0, true, false)});
     CHECK(fp == 3);
 }
 
