@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "battle/battle_model.h"
 #include "combat_test_util.h"  // makeUniformMap -- shared uniform-map builder
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
@@ -141,6 +142,72 @@ inline UnitRecord makeUnit(int id, int side, int hexId, int arrivalTurn, int uni
     u.origMen = origMen;
     u.formation = formation;
     return u;
+}
+
+// The synthetic combat fixture (combat_test_util.h's superset tables on a uniform Grass map),
+// shared by attack_grind_test.cpp and melee_log_test.cpp; combat_harness_test.cpp's local
+// copy moves here at its next touch. Here rather than in combat_test_util.h because it builds
+// on makeSet/makeUnit above, and this header already includes that one.
+struct CombatFixture {
+    SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    ScenarioMap map;
+    TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx = makeUniformTerrFx();
+    TransFxTable transFx = makeUniformTransFx();
+    explicit CombatFixture(int cols = 6, int rows = 6) : map(makeUniformMap(cols, rows)) {}
+};
+
+// One synthetic on-board unit; `id` is the roster id.
+struct CombatUnitSpec {
+    int id;
+    int side;
+    int hexId;
+    int unitTypeId;
+    int weaponId;
+    int men;
+};
+
+// The roster for `specs` (all on-board, so buildBattleState's units[i] is specs[i]) on
+// fx.map.
+inline ScenarioSet buildCombatSet(const CombatFixture& fx, const std::vector<CombatUnitSpec>& specs) {
+    std::vector<UnitRecord> recs;
+    for (const CombatUnitSpec& s : specs)
+        recs.push_back(makeUnit(s.id, s.side, s.hexId, 0, s.unitTypeId, 5, s.men, s.men));
+    ScenarioSet set = makeSet(recs, fx.unitTypes, fx.weapons);
+    for (size_t i = 0; i < specs.size(); ++i) set.roster.units[i].weaponId = specs[i].weaponId;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    set.map = fx.map;
+    return set;
+}
+
+// Healthy, supplied units (combat_harness_test.cpp's kHealthy shape): stat7..11 99, supply 8.
+// Stats this high clear retreatCheck's threshold, so a unit stands unless a test weakens it.
+inline void makeHealthy(BattleState& st) {
+    for (BattleUnit& u : st.units) {
+        u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 99;
+        u.supply = 8;
+    }
+}
+
+// buildCombatSet's battle with every unit healthy.
+inline BattleModel healthyCombatModel(const CombatFixture& fx, const std::vector<CombatUnitSpec>& specs) {
+    BattleModel model(buildCombatSet(fx, specs));
+    makeHealthy(model.state);
+    return model;
+}
+
+// The ranged grind: roster id 9, a 500-man gun (weapon 505, Range 5) at hex 0, three hexes
+// from roster id 38, 50000 men at hex 3 (it never breaks), both healthy. The gun's leader
+// (u6, u7, u8 99) holds its refreshed stat9 up and adds 0.396 to its attack number, so
+// 00464e50 (ranged rung 6, > 1.1) passes on every attack.
+inline BattleModel rangedGrindModel(const CombatFixture& fx) {
+    BattleModel model = healthyCombatModel(fx, {{9, 0, 0, 9001, 505, 500}, {38, 1, 3, 9001, 501, 50000}});
+    LeaderState leader;
+    leader.u6 = leader.u7 = leader.u8 = 99;
+    model.state.leaders.push_back(leader);
+    model.state.units[0].leaderIdx = 0;
+    return model;
 }
 
 // A two-row terrain fixture: hexId 1 (col 0, row 1 of a 3x3 uniform map) is

@@ -18,7 +18,6 @@
 // them yet.
 #pragma once
 
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -252,24 +251,6 @@ inline void installMenuFont(AppContext& ctx) {
     sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
     for (auto& c : sheet.palette) c = Color{200, 200, 200};
     ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
-}
-
-// Stage 8 W1-C --combat-log diagnostics: the two small helpers every
-// combat-log-reading test (battle_screen_test.cpp's own, and
-// charge_screen_test.cpp's own CHARGE| line test) shares.
-inline std::vector<std::string> readLines(const std::filesystem::path& path) {
-    std::vector<std::string> lines;
-    std::ifstream in(path);
-    std::string line;
-    while (std::getline(in, line)) lines.push_back(line);
-    return lines;
-}
-
-inline std::vector<std::string> linesWithPrefix(const std::vector<std::string>& lines, const std::string& prefix) {
-    std::vector<std::string> out;
-    for (const std::string& l : lines)
-        if (l.rfind(prefix, 0) == 0) out.push_back(l);
-    return out;
 }
 
 // A left mouse-down inside hex (col,row)'s drawn cell at the current camera

@@ -52,9 +52,21 @@ std::string meleeLogFields(const AttackResult& r) {
            "|n=" + std::to_string(r.defenderCount) + "|charge=" + (r.charged ? "1" : "0");
 }
 
+namespace {
+const char* decrementSourceStr(DecrementSource s) {
+    switch (s) {
+        case DecrementSource::kTerrain: return "terrain";
+        case DecrementSource::kHotLead: return "hotlead";
+        case DecrementSource::kFoundBranch: return "found";
+        case DecrementSource::kFormFatigue: return "form";
+    }
+    return "?";
+}
+
+}  // namespace
+
 std::string decrementLogFields(const DecrementRecord& d) {
-    static constexpr const char* kSrc[] = {"terrain", "hotlead", "found", "form"};
-    return "unit=" + std::to_string(d.unitIdx) + "|src=" + kSrc[static_cast<int>(d.source)] +
+    return "unit=" + std::to_string(d.unitIdx) + "|src=" + decrementSourceStr(d.source) +
            "|kind=" + std::to_string(d.kind) + "|stat=" + std::to_string(d.stat) + "|n=" + std::to_string(d.n) +
            "|p=" + std::to_string(d.p) + "|" + std::to_string(d.before) + "->" + std::to_string(d.after);
 }

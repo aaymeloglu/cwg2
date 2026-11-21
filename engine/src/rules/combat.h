@@ -101,7 +101,10 @@ enum class DecrementSource { kTerrain, kHotLead, kFoundBranch, kFormFatigue };
 struct DecrementRecord {
     int unitIdx = -1;
     DecrementSource source = DecrementSource::kTerrain;
-    int kind = 0;   // 3 defender / 4 attacker (terrain, hot-lead), 5 found branch, 2 formation fatigue
+    // Terrain: 00466730/00466870's severityClass (2 formation fatigue, 3 defender, 4 attacker);
+    // found branch: 5 (004671a0/00467340's kind argument); hot-lead: 3/4 is the port's role
+    // label only -- 004674e0/00467640 take no kind argument.
+    int kind = 0;
     int stat = 7;   // 7 (org, +0x74) or 8 (health, +0x78)
     int n = 0;
     int p = 0;
@@ -183,8 +186,8 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
 // alternate-branch gate (`DAT_004ffe2c`, combat.md's own open item 4,
 // possibly a night-combat flag) is UNCHARACTERIZED -- this port always takes
 // the normal division branch, never inventing the unpinned alternate.
-// `role` (kDefend / kAttack) is the decrement record's kind only: the original's pair takes
-// no kind argument and the role changes no value.
+// `role` (kDefend or kAttack, never kFormFatigue) is the decrement record's kind only: the
+// original's pair takes no kind argument and the role changes no value.
 void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass role, double casualtySeverityRatio,
                             int difficulty, int timeOfDayBonus, Rng& rng, DecrementLog* log = nullptr);
 
@@ -1362,7 +1365,8 @@ struct AttackResult {
     bool friendlyFire = false;  // DAT_004f9ef8: final hex's first occupant is the attacker's side
 
     // ---- Stage 16 melee diagnostics (spec "Verification design" (a); filled for kMelee /
-    // kRearAttack only, defaults otherwise -- except defenderCount, set for every dispatch).
+    // kRearAttack only, defaults otherwise -- except defenderCount and decrementLog, set for
+    // every dispatch).
     // Logged by CombatLog's MELEE| line and the grind's GRIND-MELEE| line (shell/combat_log.h
     // meleeLogFields).
     // 00463840 as dispatched (T2: kRear iff rearAttack; T4: all three values).

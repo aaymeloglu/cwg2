@@ -133,6 +133,14 @@ inline SpreadTable makeWeapons() {
     return t;
 }
 
+// makeWeapons() with 501's Power and HandtoHand 0: every melee exchange then costs the casualty
+// floor of one man a side, so neither side breaks on casualties.
+inline SpreadTable weaponsWithZeroMeleePower() {
+    SpreadTable t = makeWeapons();
+    for (const char* col : {"Power", "HandtoHand"}) t.rows[0][size_t(findColumn(t, col))] = "0";
+    return t;
+}
+
 // makeWeapons() plus the CanSee/Can't See columns and an indirect 506 row
 // (Range `range`, Indirect? 2, CanSee 100, Can't See 60) at idx 3 -- the
 // Stage 14 howitzer shape.

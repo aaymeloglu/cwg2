@@ -42,58 +42,6 @@ using cwg2::test::corpusDataRoot;
 
 namespace {
 
-// Everything runAttackGrind needs beyond the BattleModel -- the SAME
-// superset tables combat_harness_test.cpp's own Fixture uses (Stage 6/8
-// precedent: promote shared synthetic scaffolding once it has a second
-// consumer).
-struct Fixture {
-    SpreadTable unitTypes = makeUnitTypes();
-    SpreadTable weapons = makeWeapons();
-    ScenarioMap map = makeUniformMap(6, 6);
-    TileInfoTable tileInfo = makeUniformTileInfo();
-    TerrFxTable terrFx = makeUniformTerrFx();
-    TransFxTable transFx = makeUniformTransFx();
-};
-
-// One synthetic on-board unit. `id` is the ROSTER id the test passes to
-// runAttackGrind's own defenderRosterId/attackerRosterId params -- NOT a
-// state.units index, matching the tool's whole "resolve by the id the owner
-// sees" contract. stat7/8/9/10/11 default to 99 (combat_harness_test.cpp's
-// own kHealthy* precedent: high enough that retreatCheck's own attackNumber
-// clears its retreat threshold, so a fixture unit stands fast by default
-// unless a test deliberately weakens one).
-struct UnitSpec {
-    int id;
-    int side;
-    int hexId;
-    int men;
-    int stat7 = 99, stat8 = 99, stat9 = 99, stat10 = 99, stat11 = 99;
-};
-
-// makeUnitTypes()'s own 9001 row (class 1, Infantry) + makeWeapons()'s own
-// 501 row (melee, Range 0, Power 50) for every spec -- this file's tests
-// never need a second class/weapon, unlike combat_harness_test.cpp's own
-// broader matrix.
-BattleModel buildGrindModel(const Fixture& fx, const std::vector<UnitSpec>& specs) {
-    std::vector<UnitRecord> recs;
-    for (const auto& s : specs) recs.push_back(makeUnit(s.id, s.side, s.hexId, 0, 9001, 5, s.men, s.men));
-    ScenarioSet set = makeSet(recs, fx.unitTypes, fx.weapons);
-    for (size_t i = 0; i < specs.size(); ++i) set.roster.units[i].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
-    set.map = fx.map;
-
-    BattleModel model(std::move(set));
-    for (size_t i = 0; i < specs.size(); ++i) {
-        model.state.units[i].stat7 = specs[i].stat7;
-        model.state.units[i].stat8 = specs[i].stat8;
-        model.state.units[i].stat9 = specs[i].stat9;
-        model.state.units[i].stat10 = specs[i].stat10;
-        model.state.units[i].stat11 = specs[i].stat11;
-        model.state.units[i].supply = 8;
-    }
-    return model;
-}
-
 // The integer following `key` in `segment`, up to the next non-digit -- a
 // GRIND line's own "men=X/Y"/"stat9=N" sub-fields. REQUIREs the key is
 // present (a missing field is itself a test failure, not a silent 0).
@@ -128,23 +76,12 @@ std::vector<std::string> grindLinesOf(const GrindRunResult& r) {
 
 TEST_CASE("[INV] --grind-unit runs N attacks against a synthetic fixture, printing N GRIND lines "
           "with monotonically non-increasing defender men") {
-    Fixture fx;
-    // Both sides healthy/well-supplied (kHealthy-shaped stats) and the defender's own
-    // men (50000) large enough that it never breaks -- isolates the "prints one line
-    // per attack, men only ever goes down or holds" invariant from any early-stop path
-    // (those get their own tests below). The attacker must stay legal for all five
-    // attacks: a 500-man gun (weapon 505, Range 5, the ranged ladder) three hexes off,
-    // under a leader whose u6 holds its refreshed stat9 up and whose u8 adds 0.396 to
-    // its attack number, so 00464e50 (rung 6, > 1.1) passes every time.
-    BattleModel model = buildGrindModel(fx, {
-                                                 {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/500},    // attacker
-                                                 {/*id=*/38, /*side=*/1, /*hex=*/3, /*men=*/50000},  // defender
-                                             });
-    model.state.units[0].weaponIdx = 2;  // makeWeapons() row 505
-    LeaderState leader;
-    leader.u6 = leader.u7 = leader.u8 = 99;
-    model.state.leaders.push_back(leader);
-    model.state.units[0].leaderIdx = 0;
+    CombatFixture fx;
+    // Both sides healthy and the defender's own men (50000) large enough that it never
+    // breaks -- isolates the "prints one line per attack, men only ever goes down or
+    // holds" invariant from any early-stop path (those get their own tests below); the
+    // gun stays legal for all five attacks (rangedGrindModel's citation).
+    BattleModel model = rangedGrindModel(fx);
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
@@ -171,14 +108,13 @@ TEST_CASE("[INV] --grind-unit runs N attacks against a synthetic fixture, printi
 }
 
 TEST_CASE("[INV] --grind-unit stops at a ladder refusal and prints it with its numeric code") {
-    Fixture fx;
+    CombatFixture fx;
     // A 2000-man melee attacker against 50000: after the first exchange's return fire its
     // stat9 is 66 (attack number 1.14) and it never reaches 4x the defender's strength,
     // so 00491260 rung 5 (00464e50) refuses the second attack: "so beat up", code 2.
-    BattleModel model = buildGrindModel(fx, {
-                                                 {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/2000},   // attacker
-                                                 {/*id=*/38, /*side=*/1, /*hex=*/1, /*men=*/50000},  // defender
-                                             });
+    BattleModel model =
+        healthyCombatModel(fx, {{/*id=*/9, 0, /*hex=*/0, 9001, 501, /*men=*/2000},     // attacker
+                                {/*id=*/38, 1, /*hex=*/1, 9001, 501, /*men=*/50000}});  // defender
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
                        GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 5, .seed = 1});
@@ -195,7 +131,7 @@ TEST_CASE("[INV] --grind-unit stops at a ladder refusal and prints it with its n
 }
 
 TEST_CASE("[INV] --grind-unit stops early and prints a summary the moment the defender breaks") {
-    Fixture fx;
+    CombatFixture fx;
     // The attacker is healthy/strong (2000 men, full stats); the defender is
     // deliberately WEAK (stat7=stat8=1, 50 men) -- organizationStrength's
     // own f(x)=(x+(100-x)*0.25)*0.01 curve makes the attacker's own
@@ -205,12 +141,11 @@ TEST_CASE("[INV] --grind-unit stops early and prints a summary the moment the de
     // has NO Rng dependency (combat.h's own MoraleOutcome family, routCheck
     // signature), so this breaks deterministically on the very first
     // attack, independent of the attack's own RNG-driven casualty roll.
-    BattleModel model = buildGrindModel(
-        fx, {
-                {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/2000},
-                {/*id=*/38, /*side=*/1, /*hex=*/1, /*men=*/50, /*stat7=*/1, /*stat8=*/1, /*stat9=*/1,
-                 /*stat10=*/1, /*stat11=*/1},
-            });
+    BattleModel model =
+        healthyCombatModel(fx, {{/*id=*/9, 0, /*hex=*/0, 9001, 501, /*men=*/2000},
+                                {/*id=*/38, 1, /*hex=*/1, 9001, 501, /*men=*/50}});
+    BattleUnit& weak = model.state.units[1];
+    weak.stat7 = weak.stat8 = weak.stat9 = weak.stat10 = weak.stat11 = 1;
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
@@ -232,7 +167,7 @@ TEST_CASE("[INV] --grind-unit stops early and prints a summary the moment the de
 TEST_CASE("[INV] --grind-unit fix round: a defender wiped to 0 by plain CASUALTIES (no morale check "
           "ever ran) prints an honest 'no morale check ran' label, NOT a fabricated routCheck/"
           "retreatCheck attribution") {
-    Fixture fx;
+    CombatFixture fx;
     // A 1-man defender with HEALTHY stats (99s) -- if a real morale check
     // somehow ran on it, healthy stats would almost certainly clear
     // retreatConstant and stand it fast (combat_harness_test.cpp's own
@@ -246,10 +181,8 @@ TEST_CASE("[INV] --grind-unit fix round: a defender wiped to 0 by plain CASUALTI
     // this never reaches resolveMoraleOutcome, so routCheck/retreatCheck
     // never run at all. Reproduces the bug spec review caught: the prior
     // version blamed "via routCheck" on this exact case.
-    BattleModel model = buildGrindModel(fx, {
-                                                 {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/5000},
-                                                 {/*id=*/38, /*side=*/1, /*hex=*/1, /*men=*/1},
-                                             });
+    BattleModel model = healthyCombatModel(fx, {{/*id=*/9, 0, /*hex=*/0, 9001, 501, /*men=*/5000},
+                                                {/*id=*/38, 1, /*hex=*/1, 9001, 501, /*men=*/1}});
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
@@ -273,11 +206,9 @@ TEST_CASE("[INV] --grind-unit fix round: a defender wiped to 0 by plain CASUALTI
 }
 
 TEST_CASE("[INV] --grind-unit with an unknown defender roster id errors cleanly, naming real ids") {
-    Fixture fx;
-    BattleModel model = buildGrindModel(fx, {
-                                                 {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/2000},
-                                                 {/*id=*/38, /*side=*/1, /*hex=*/1, /*men=*/2000},
-                                             });
+    CombatFixture fx;
+    BattleModel model = healthyCombatModel(fx, {{/*id=*/9, 0, /*hex=*/0, 9001, 501, /*men=*/2000},
+                                                {/*id=*/38, 1, /*hex=*/1, 9001, 501, /*men=*/2000}});
 
     const GrindRunResult result =
         runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,

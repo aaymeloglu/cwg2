@@ -309,9 +309,7 @@ uint32_t resolveGrindSeedArg(int argc, char** argv) {
     return 1;
 }
 
-// --grind-charge (Stage 16 T2): every grind attack is a Charge (AttackOptions::charge,
-// chargeRolls 0, so the unit-zero price is 0); the supply bypass covers the melee ladder's
-// rung 8. Read with hasFlag (GrindRequest::charge).
+// --grind-charge: read with hasFlag; see GrindRequest::charge (shell/attack_grind.h).
 
 // --end-turn N: dev-only override for --screenshot mode (Stage 6 Task 7's
 // own self-verification need, same class of flag as --scroll) -- drives
@@ -833,9 +831,11 @@ int main(int argc, char** argv) {
             const cwg2::TerrFxTable terrFx = cwg2::loadTerrFx(gdPaths.spreadDir() / "TERRFX.TXT");
             const cwg2::TransFxTable transFx = cwg2::loadTransFx(gdPaths.spreadDir() / "TRANSFX.TXT");
             const cwg2::TileInfoTable tileInfo = cwg2::loadTileInfo(gdPaths.spreadDir() / "TILEINFO.TXT");
-            const GrindRequest request{*grindUnitId, resolveGrindAttackerArg(argc, argv),
-                                       resolveGrindAttacksArg(argc, argv), resolveGrindSeedArg(argc, argv),
-                                       hasFlag(argc, argv, "--grind-charge")};
+            const GrindRequest request{.defenderRosterId = *grindUnitId,
+                                       .attackerRosterId = resolveGrindAttackerArg(argc, argv),
+                                       .attacks = resolveGrindAttacksArg(argc, argv),
+                                       .seed = resolveGrindSeedArg(argc, argv),
+                                       .charge = hasFlag(argc, argv, "--grind-charge")};
             const GrindRunResult gr = runAttackGrind(std::move(*pendingBattle), unitTypes, weapons, terrFx,
                                                      transFx, tileInfo, request);
             if (!gr.ok) {
