@@ -49,6 +49,7 @@ struct ApproachFixture {
         state.currentSide = 0;
         state.addUnit(unit);
     }
+    RuleTables tables() const { return {types, weapons, map, tiles, terrain, trans}; }
     void costs(std::initializer_list<FieldOverride> overrides) {
         std::string tsv = " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
             "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
@@ -142,7 +143,7 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
         UndoStack undo;
         REQUIRE(executeMovePath(executed, 0, p.movement.path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
         CHECK(executed.units[0].hexId == 102); CHECK(executed.units[0].mp == 5);
-        REQUIRE(prepareAttackFormation(executed, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, kBeginnerNoLog).ok);
+        REQUIRE(prepareAttackFormation(executed, 0, f.tables(), kBeginnerNoLog).ok);
         CHECK(executed.units[0].mp == 3); CHECK(executed.units[0].formation == 1);
         FixedRng rng(99);
         REQUIRE(resolveAttack(executed, 0, 103, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo).ok);
@@ -210,8 +211,8 @@ TEST_CASE("Formation collapse and fatigue run exactly once after successful pref
         DecrementLog log;
         const StatRollInputs fatigue{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log};
         const auto r = automatic
-            ? prepareAttackFormation(state, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, fatigue)
-            : applyFormationToggle(state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, &undo, fatigue);
+            ? prepareAttackFormation(state, 0, f.tables(), fatigue)
+            : applyFormationToggle(state, 0, f.tables(), &undo, fatigue);
         REQUIRE(r.ok); CHECK(state.units[0].formation == 1); CHECK(state.units[0].mp == 0);
         CHECK_FALSE(state.units[0].dugIn);
         // One kind-2 pair, health first, from the formation-0 row: H-Form 1 and O-Form 3 give f(1, 65) = 1

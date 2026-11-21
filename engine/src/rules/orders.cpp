@@ -357,16 +357,14 @@ AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, i
     return out;
 }
 
-OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
-                                   const SpreadTable& weapons, const ScenarioMap& map,
-                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                   const TransFxTable& transFx, const StatRollInputs& fatigue) {
+OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const RuleTables& tables,
+                                   const StatRollInputs& fatigue) {
     if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return {true, ""};
     const BattleUnit& atk = state.units[size_t(attackerIdx)];
 
     const AttackFormationPreview preview = computeAttackFormationPreview(
-        atk.hexId, atk.formation, atk.mp, atk.unitTypeIdx, atk.weaponIdx, unitTypes, weapons, map, tileInfo,
-        terrFx, transFx);
+        atk.hexId, atk.formation, atk.mp, atk.unitTypeIdx, atk.weaponIdx, tables.unitTypes, tables.weapons,
+        tables.map, tables.tileInfo, tables.terrFx, tables.transFx);
     if (!preview.needsReform) return {true, ""};
     if (!preview.ok) return {false, preview.reason};
 
@@ -377,7 +375,7 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
     // (resolveAttack clears the stack regardless). `fatigue` forwarded (Stage 8
     // W3) for the SAME formation-fatigue decrement applyFormationToggle's own
     // citation describes.
-    return applyFormationToggle(state, attackerIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr, fatigue);
+    return applyFormationToggle(state, attackerIdx, tables, nullptr, fatigue);
 }
 
 // Wave 6 Task C: the pure cost half of applyFormationToggle, keyed off
@@ -401,19 +399,18 @@ FormationToggleCost computeFormationToggleCost(int hexId, int formation, int uni
     return {sum.resolved, sum.total};
 }
 
-OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
-                                 const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
+OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
                                  const StatRollInputs& fatigue) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
     // Capability gate: UNITTYPE.TXT's own "Form Change" column (spread.md's
     // record +0x4c, orders.md §3b's citation) must be nonzero.
-    if (!unitCanChangeFormation(unit, unitTypes)) return {false, "This unit cannot change formation"};
+    if (!unitCanChangeFormation(unit, tables.unitTypes)) return {false, "This unit cannot change formation"};
 
-    const FormationToggleCost cost = computeFormationToggleCost(unit.hexId, unit.formation, unit.unitTypeIdx,
-                                                                 unitTypes, map, tileInfo, terrFx, transFx);
+    const FormationToggleCost cost =
+        computeFormationToggleCost(unit.hexId, unit.formation, unit.unitTypeIdx, tables.unitTypes, tables.map,
+                                   tables.tileInfo, tables.terrFx, tables.transFx);
     if (!cost.resolved) return {false, "Cannot change formation here"};
     // Sentinel: a resolved Form total < 1 (0 = "no formation change defined
     // here" per state_ApplyFormationChange's own `iVar2==0` refuse,
@@ -434,8 +431,8 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     // from the PRE-flip formation's O-Form/H-Form row: 0045dc00 rolls 466870/466730 at
     // 45de0a/45de15 (414c40 reads +0xb0 at 414c93) and flips the formation only afterwards
     // (45de30..45de4f). The MP debit before it (45dde9..45de01) does not affect the roll.
-    applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, unitTypes, map, tileInfo, terrFx, transFx,
-                           fatigue);
+    applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, tables.unitTypes, tables.map,
+                           tables.tileInfo, tables.terrFx, tables.transFx, fatigue);
 
     unit.formation = unit.formation == 0 ? 1 : 0;
     unit.mp = mpAfterDebit(unit.mp, cost.total); // 0045dc00 also collapses remainder 1 to 0

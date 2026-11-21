@@ -1543,8 +1543,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // so an out-of-supply/fired/unreachable unit never reforms) and BEFORE the
     // undo clear below (an unaffordable-reform rejection leaves the prior
     // move-undo intact -- nothing was committed).
-    const OrderResult prep = prepareAttackFormation(state, attackerIdx, unitTypes, weapons, map, tileInfo, terrFx,
-                                                    transFx, rolls);
+    const OrderResult prep =
+        prepareAttackFormation(state, attackerIdx, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rolls);
     if (!prep.ok) {
         result.reason = prep.reason;
         return result;
