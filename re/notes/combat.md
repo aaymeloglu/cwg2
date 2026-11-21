@@ -8680,3 +8680,35 @@ xrefs). Constants as in the T2a "Constants" section, reproduced from the LCG by
   own −1 takes it to 6). The gate that withheld the resupply (the side's tier `DAT_005154d4`, the
   pool, or a different mechanism) is not identified. This is the spec's "Not in this stage" row.
   The replay keeps the inferred start (probe: `t2b/probe/five-five.txt`).
+
+## Stage 16 T2c — 00466190 term1, the 00467860 input gap, the formation-change refresh (2026-11-21)
+
+Windows: `re/export/stage16-evidence/t2c/pins/` (`466190-full.txt`, `467860.txt`, `44aed0.txt`,
+`44b8b0.txt`, `45dc00-stat9-window.txt`, `PINS.md`).
+
+- **`00466190` both arms (PINNED).** `466193 cmp byte [0x5f3df8],0; 46619f jne 4661cb`.
+  Difficulty 0: `4661ae fild [roster+0x7c]` (stat9), `4661b2 fadd [4ea368]` (210.0), `4661b8 fmul
+  [4ea200]` (0.01). Difficulty 1 and 2 alike: `4661cc call 0044aed0(unit)`, `4661d9 mov eax,[eax+0x68]`
+  (the block's u6 slot, clamped [1, 99] at `44b197..44b209`), `+ [roster+0x84]` (stat10), `+0x88`
+  (stat11), `+0x7c` (stat9), as an integer sum; `4661fe fmul [4ea200]`. No 210 bias on that arm.
+- **`00467860` (the port's `refreshUnitMorale`) matches term by term (PINNED):** round((stat7·2.5 +
+  blk+0x68·1.5 + stat8·2.5 + stat10·1.5 + stat11·2.0)·0.1) (`4679a7..4679f3`; `4ea398` 2.5, `4ea258`
+  1.5, `4ea1c0` 2.0, `4ea1c8` 0.1) − round((1 − men/origMen)·25) (`467a04..467a2f`, `+0xbc/+0xb8`,
+  `4ea3a8` 25.0) + terrain Morale (`00414c40(...)+0x38`) + round(hist·0.2) (`46794f..467966`) + weapon
+  `+0x64` (`4679b0`); clamp [1, 99]; `00475250` = ±0.5 then truncate.
+- **Why the port's stat9 differs from the dumps by 1–5 (`oracle-fit/morale_check.py`):** the
+  `+0x68` input, not the formula. `0044aed0` copies the unit's own leader record (`44af08..44af17`,
+  roster `+0x70`), then, when roster `+0xc0` (.UDT f22, attached org id) is not 99999, copies the
+  leader at `g_OrgTable[roster+0xc4].+0x68` (the attached org's commander) over it (`44af19..44af54`;
+  no difficulty gate), then rescales u6/u7/u8 by the leader's health (`0044b8b0`: v·(100 +
+  trunc((health − 99)/2))/100, identity at health 99). Both neighbour-echelon blends are skipped at
+  difficulty 0 (`44af7e`, `44b0c7`: `cmp byte [0x5f3df8],0; je`). With the override, every one of the
+  46 dump units present in HARDEE1.UDT reproduces its dumped stat9 in every refreshed dump a1–a4
+  (`t2c/pins/P-b-override-check.txt`; 2011/2013/2025 are not in HARDEE1.UDT). The port reads the own
+  leader only (`leaderInfluenceValue`); porting the override needs a BattleUnit mirror of roster
+  `+0xc4` (a state/save touch) — coordinator decision, recorded in the T2c evidence.
+- **`0045dc00` refreshes stat9 (PORTED, T2c):** `45de1e call 00467860`, `45de26..45de2c mov
+  [unit+0x7c],eax`, after the kind-2 fatigue pair and before the flip, so the terrain Morale term reads
+  the pre-change formation's row. One caller (`44cf29`), so the human toggle and the attack-time
+  reform both get it; `applyFormationToggle` now calls `refreshUnitMorale` there and the undo snapshot
+  restores stat9.
