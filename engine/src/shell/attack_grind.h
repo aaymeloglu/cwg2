@@ -96,4 +96,10 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
                               const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                               const GrindRequest& request);
 
+// state.units index whose roster .UDT id == `rosterId`; nullopt if no on-board unit resolves to it
+// (off-board/pending-reinforcement roster entries are invisible here, same as every other on-board-only
+// scan in this codebase -- combat_log.cpp's own combatLogSideSummaryFor citation). The grind's own
+// lookup; the oracle replay test (melee_oracle_test.cpp) reuses it.
+std::optional<int> findByRosterId(const BattleModel& model, int rosterId);
+
 }  // namespace cwg2

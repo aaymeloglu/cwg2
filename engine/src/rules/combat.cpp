@@ -1508,6 +1508,18 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
     }
     return defenders;
 }
+
+// AttackTestSeam's consumer (Stage 16 T2a): `computed` is the shot's attackFirePowerTotal result, called
+// whether or not a seam is set, so the Rng stream is the same either way; the seam's next amount, when
+// it has one, replaces it.
+int firePowerFor(const AttackTestSeam* seam, int computed) {
+    if (!seam || seam->nextShot >= seam->firePower.size()) return computed;
+    return seam->firePower[seam->nextShot++];
+}
+
+// applyCasualtySeverity's arrivalHexOrSentinel: 0 (an on-board resolution, the leader roll runs) unless the
+// seam stubs the leader rolls; any value but 0/99999 skips the roll without a draw.
+int casualtyArrivalFor(const AttackTestSeam* seam) { return seam && seam->noLeaderHit ? -1 : 0; }
 }  // namespace
 
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
@@ -1743,19 +1755,21 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
              : 1.0;
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
-        const int fp =
+        const int fp = firePowerFor(
+            opts.testSeam,
             attackFirePowerTotal(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
                                  map, rng,
                                  FirePowerContext{result.rearAttack, false, twoDefenderStack, choice,
                                                   FirePowerCoverMode::kNaturalForMelee,
                                                   result.dispatch == CombatDispatch::kRearAttack,
-                                                  forwardIndirectMultiplier});
+                                                  forwardIndirectMultiplier}));
         // Main/forward round: the defender is the victim -> Prepared cover is
         // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map, /*preparedCoverEligible=*/true);
-        const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, &result.defenderCasualties, 0,
-                                                         result.rearAttack, unitTypes, rng);
+        const CasualtyResult cas =
+            applyCasualtySeverity(state, defenderIdx, severity, &result.defenderCasualties,
+                                  casualtyArrivalFor(opts.testSeam), result.rearAttack, unitTypes, rng);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, cas.menKilled);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) {
@@ -1948,19 +1962,21 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // own gate excludes Range==1).
         const bool useReturnFireFormula =
             result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack;
-        const int fp = attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx,
-                                            tileInfo, map, rng,
-                                            FirePowerContext{false, useReturnFireFormula, false,
-                                                             StackTargetChoice::kNone,
-                                                             useReturnFireFormula ? FirePowerCoverMode::kNaturalForMelee
-                                                                                  : FirePowerCoverMode::kPreparedOrNatural,
-                                                             result.dispatch == CombatDispatch::kRearAttack});
+        const int fp = firePowerFor(
+            opts.testSeam,
+            attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                                 rng,
+                                 FirePowerContext{false, useReturnFireFormula, false, StackTargetChoice::kNone,
+                                                  useReturnFireFormula ? FirePowerCoverMode::kNaturalForMelee
+                                                                       : FirePowerCoverMode::kPreparedOrNatural,
+                                                  result.dispatch == CombatDispatch::kRearAttack}));
         // Return-fire round: the attacker is the victim -> param_5=1 forces
         // Natural cover (Batch C2), never Prepared.
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map, /*preparedCoverEligible=*/false);
-        const CasualtyResult cas = applyCasualtySeverity(state, attackerIdx, severity, &result.attackerCasualties, 0,
-                                                         /*rearAttack=*/false, unitTypes, rng);
+        const CasualtyResult cas =
+            applyCasualtySeverity(state, attackerIdx, severity, &result.attackerCasualties,
+                                  casualtyArrivalFor(opts.testSeam), /*rearAttack=*/false, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) {
             result.leadersReplaced++;

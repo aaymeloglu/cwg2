@@ -39,19 +39,6 @@ std::string listRealIds(const BattleModel& model, int limit) {
     return s;
 }
 
-// state.units index whose roster .UDT id == `rosterId`; nullopt if no
-// on-board unit resolves to it (off-board/pending-reinforcement roster
-// entries are invisible here, same as every other on-board-only scan in
-// this codebase -- combat_log.cpp's own combatLogSideSummaryFor citation).
-std::optional<int> findByRosterId(const BattleModel& model, int rosterId) {
-    for (size_t i = 0; i < model.state.units.size(); ++i) {
-        const BattleUnit& u = model.state.units[i];
-        const UnitRecord* r = unitRecordOf(u, model.set.roster);
-        if (r && r->id == rosterId) return int(i);
-    }
-    return std::nullopt;
-}
-
 // The nearest LIVING enemy unit to `defenderIdx` (opposite side, minimum
 // rules::hexDistance) -- --grind-attacker's own fallback when the caller
 // doesn't name one explicitly. nullopt if the defender's side has no living
@@ -79,6 +66,15 @@ std::string fmt2(double v) {
 }
 
 }  // namespace
+
+std::optional<int> findByRosterId(const BattleModel& model, int rosterId) {
+    for (size_t i = 0; i < model.state.units.size(); ++i) {
+        const BattleUnit& u = model.state.units[i];
+        const UnitRecord* r = unitRecordOf(u, model.set.roster);
+        if (r && r->id == rosterId) return int(i);
+    }
+    return std::nullopt;
+}
 
 GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, const SpreadTable& weapons,
                               const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,

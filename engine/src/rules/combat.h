@@ -1448,6 +1448,18 @@ struct AttackResult {
 // field explicitly. Its `charge` field is ignored: resolveAttack derives the
 // intent from `charge` (kAccepted when set, else kNone). `eligibility.difficulty` is
 // also the per-attack decrement package's difficulty (Prefs::difficulty, one field).
+// Test-only injection for the oracle replay (Stage 16 T2a; spec T2a item 3): the amounts that depend on
+// the original's unknown CRT stream state. `firePower` overrides attackFirePowerTotal's result shot by
+// shot, in the order the sequence fires (consumed front to back; an exhausted list falls back to the
+// computed value, and the computed call is always made, so the Rng stream does not move); `noLeaderHit`
+// skips every leader-casualty roll without drawing. Never set outside tests (null in every shell, AI and
+// grind call).
+struct AttackTestSeam {
+    std::vector<int> firePower;
+    bool noLeaderHit = false;
+    mutable size_t nextShot = 0;
+};
+
 struct AttackOptions {
     StackTargetChoice choice = StackTargetChoice::kNone;
     int timeOfDayBonus = 0;
@@ -1460,6 +1472,8 @@ struct AttackOptions {
     // indirectTargetEligibility on that hex; resolution runs at `finalHexId`
     // (empty -> zero defenders; friendly -> friendly fire).
     std::optional<IndirectShot> indirect;
+    // Stage 16 T2a: the oracle replay's seam (AttackTestSeam); null outside tests.
+    const AttackTestSeam* testSeam = nullptr;
 };
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
