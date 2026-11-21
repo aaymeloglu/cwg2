@@ -198,7 +198,10 @@ TEST_CASE("Planner rejects post-move and post-form one MP", "[stage13][approach]
 TEST_CASE("Formation collapse and fatigue run exactly once after successful preflight", "[stage13][approach]") {
     ApproachFixture f;
     f.corridor({101,102}); f.setTile(101, 2);
-    f.costs({{2,-1,7,3}, {2,1,17,2}, {2,1,18,1}, {1,-1,8,1}});
+    // O-Form/H-Form (cols 17/18) differ by formation, as on grass infantry (column 3/1, line 2/0): the
+    // fatigue reads the PRE-flip row (0045dc00 rolls 466870/466730 at 45de0a/45de15, 414c40 reading
+    // +0xb0 at 414c93, before the flip at 45de30..45de4f).
+    f.costs({{2,-1,7,3}, {2,0,17,3}, {2,0,18,1}, {2,1,17,2}, {2,1,18,0}, {1,-1,8,1}});
     f.state.units[0].formation = 0; f.state.units[0].dugIn = true; f.target(102);
     const auto before = f.state;
     for (bool automatic : {false, true}) {
@@ -211,11 +214,11 @@ TEST_CASE("Formation collapse and fatigue run exactly once after successful pref
             : applyFormationToggle(state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, &undo, fatigue);
         REQUIRE(r.ok); CHECK(state.units[0].formation == 1); CHECK(state.units[0].mp == 0);
         CHECK_FALSE(state.units[0].dugIn);
-        // One kind-2 pair, health first: O-Form 2 and H-Form 1 give f(2, 65) = 2 and f(1, 65) = 1 (a second
-        // application would give 86 / 88).
-        CHECK(state.units[0].stat7 == 88); CHECK(state.units[0].stat8 == 89);
+        // One kind-2 pair, health first, from the formation-0 row: H-Form 1 and O-Form 3 give f(1, 65) = 1
+        // and f(3, 65) = 3 (the post-flip row would give 0 and 2; a second application 88 / 84).
+        CHECK(state.units[0].stat7 == 87); CHECK(state.units[0].stat8 == 89);
         CHECK(log == DecrementLog{{0, DecrementSource::kFormFatigue, 2, 8, 1, 65, 90, 89},
-                                  {0, DecrementSource::kFormFatigue, 2, 7, 2, 65, 90, 88}});
+                                  {0, DecrementSource::kFormFatigue, 2, 7, 3, 65, 90, 87}});
         if (!automatic) { REQUIRE(undo.undoLast(state)); CHECK(state == before); CHECK(undo.empty()); }
     }
     rules_test::ScriptedRng rng({0});

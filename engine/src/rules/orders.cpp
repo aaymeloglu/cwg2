@@ -427,7 +427,15 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
 
     UndoEntry entry;
     entry.unitIdx = unitIdx;
-    entry.before = unit;  // snapshot BEFORE any mutation -- restores formation, mp, AND dugIn on undo
+    entry.before = unit;  // snapshot BEFORE any mutation -- restores formation, mp, dugIn AND stat7/8 on undo
+
+    // state_ApplyFormationChange's own severityClass-2 stat fatigue (combat.h's own
+    // TerrainDamageClass::kFormFatigue citation), on every successful change (orders.h), read
+    // from the PRE-flip formation's O-Form/H-Form row: 0045dc00 rolls 466870/466730 at
+    // 45de0a/45de15 (414c40 reads +0xb0 at 414c93) and flips the formation only afterwards
+    // (45de30..45de4f). The MP debit before it (45dde9..45de01) does not affect the roll.
+    applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, unitTypes, map, tileInfo, terrFx, transFx,
+                           fatigue);
 
     unit.formation = unit.formation == 0 ? 1 : 0;
     unit.mp = mpAfterDebit(unit.mp, cost.total); // 0045dc00 also collapses remainder 1 to 0
@@ -438,13 +446,6 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     // (The attack-time reform routes through here too, but those non-arty classes
     // already clear dugIn in resolveAttack's own entry clear -- consistent.)
     unit.dugIn = false;
-
-    // Stage 8 W3: state_ApplyFormationChange's own severityClass-2 stat
-    // fatigue (combat.h's own TerrainDamageClass::kFormFatigue citation), on every
-    // successful change (orders.h). `entry.before` above already snapshotted stat7/8
-    // pre-fatigue, so undo restores them correctly.
-    applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, unitTypes, map, tileInfo, terrFx, transFx,
-                           fatigue);
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};

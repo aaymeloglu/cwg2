@@ -67,11 +67,11 @@ namespace cwg2 {
 // `fatigue` (Stage 8 W3; Stage 16 T2b required): the formation-change fatigue
 // decrement (`combat::applyTerrainStatDamage`, `TerrainDamageClass::kFormFatigue`
 // -- TERRFX O-Form/H-Form, UNSCALED, severityClass 2, re/notes/combat.md's Stage 8
-// W3 section) applied AFTER the formation flip/MP charge succeed, before the undo
-// snapshot is pushed (the snapshot itself was already taken from the PRE-fatigue
-// `unit`, so an undo restores stat7/8 along with formation/mp/dugIn, no extra
-// bookkeeping needed). Every successful change pays it: 0045dc00 runs the kind-2
-// pair unconditionally after the MP debit (45de0a/45de15) and is the one writer for
+// W3 section) applied once the gates pass, BEFORE the formation flips, so it reads
+// the pre-change formation's row (45de0a/45de15 precede the flip at 45de30), and
+// after the undo snapshot (so an undo restores stat7/8 along with formation/mp/dugIn).
+// Every successful change pays it: 0045dc00 runs the kind-2 pair unconditionally
+// after the MP debit (45de0a/45de15) and is the one writer for
 // the human toggle and the attack-time reform alike (44cf29, the 'F' handler).
 // Not ported: its 00467860 stat9 refresh after the pair (45de1e..45de2c).
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
