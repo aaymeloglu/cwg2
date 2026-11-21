@@ -4,10 +4,7 @@
 
 namespace cwg2 {
 
-// stat_roller.h's own citation has the full derivation. difficulty 2's own
-// rearAttackBonus term is a `mode != kSubtract` (add/restore-direction-only)
-// gate in the real bytes -- structurally 0 for every kSubtract caller
-// (this task's own decrement package) regardless of `rearAttackEligible`.
+// stat_roller.h has the derivation.
 int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
                                  int stat11, int leaderU7) {
     switch (difficulty) {
@@ -57,10 +54,11 @@ int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode) {
     return currentValue + gain;
 }
 
-void rollStatRecorded(BattleUnit& unit, int unitIdx, int BattleUnit::*stat, int n, int p, DecrementSource source,
-                      int kind, DecrementLog* log) {
+void rollStatRecorded(BattleState& state, int unitIdx, int BattleUnit::*stat, int n, int p, StatDamageMode mode,
+                      DecrementSource source, int kind, DecrementLog* log) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
     const int before = unit.*stat;
-    unit.*stat = rollStatDamage(before, n, p, StatDamageMode::kSubtract);
+    unit.*stat = rollStatDamage(before, n, p, mode);
     if (log) log->push_back({unitIdx, source, kind, stat == &BattleUnit::stat8 ? 8 : 7, n, p, before, unit.*stat});
 }
 

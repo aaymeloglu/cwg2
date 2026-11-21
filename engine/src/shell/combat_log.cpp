@@ -59,6 +59,9 @@ const char* decrementSourceStr(DecrementSource s) {
         case DecrementSource::kHotLead: return "hotlead";
         case DecrementSource::kFoundBranch: return "found";
         case DecrementSource::kFormFatigue: return "form";
+        case DecrementSource::kRest: return "rest";
+        case DecrementSource::kDigIn: return "digin";
+        case DecrementSource::kRallySettle: return "settle";
     }
     return "?";
 }

@@ -57,7 +57,7 @@ int TerrFxRow::*terrainDamageColumn(TerrainDamageClass cls, bool healthField) {
 void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass cls, const SpreadTable& unitTypes,
                             const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                             const TransFxTable& transFx, const StatRollInputs& rolls) {
-    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kSubtract,
                                                /*rearAttackEligible=*/false, unit.stat10, unit.stat11,
                                                leaderU7For(state, unit));
@@ -77,14 +77,14 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
                         : scaled      ? roundHalfAway(double(sum.total) * kFormulaSeverityCap)
                                       : sum.total;
         const int n = raw != 0 ? std::abs(raw) + rolls.timeOfDayBonus : 0;
-        rollStatRecorded(unit, unitIdx, healthField ? &BattleUnit::stat8 : &BattleUnit::stat7, n, p, source,
-                         static_cast<int>(cls), rolls.log);
+        rollStatRecorded(state, unitIdx, healthField ? &BattleUnit::stat8 : &BattleUnit::stat7, n, p,
+                         StatDamageMode::kSubtract, source, static_cast<int>(cls), rolls.log);
     }
 }
 
 void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass role, double casualtySeverityRatio,
                             const StatRollInputs& rolls) {
-    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kSubtract,
                                                /*rearAttackEligible=*/false, unit.stat10, unit.stat11,
                                                leaderU7For(state, unit));
@@ -110,7 +110,8 @@ void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
                                            std::pair{kSeverityLongRangeBonus, &BattleUnit::stat7}}) {
         const int raw = roundHalfAway(pct * multiplier);
         const int n = raw > 0 ? raw + rolls.timeOfDayBonus : 0;
-        rollStatRecorded(unit, unitIdx, stat, n, p, DecrementSource::kHotLead, static_cast<int>(role), rolls.log);
+        rollStatRecorded(state, unitIdx, stat, n, p, StatDamageMode::kSubtract, DecrementSource::kHotLead,
+                         static_cast<int>(role), rolls.log);
     }
 }
 

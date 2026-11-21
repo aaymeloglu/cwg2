@@ -304,10 +304,9 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // independent of this sweep: neither reads mp/fired/movedThisHalf, the
     // only fields endHalf's own tail touches).
     // Stage 9 Task 11: real Prefs::difficulty + turn-schedule day-phase boost
-    // (difficultyForRules/dayPhaseBonusForRules, battle_screen.h) -- was the
-    // same literal-0 default the idle-rest sweep shared.
+    // (BattleScreenInput::statRollInputsForRules).
     sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
-                            terrFx_, transFx_, difficultyForRules(ctx), dayPhaseBonusForRules(ctx));
+                            terrFx_, transFx_, input_.statRollInputsForRules());
     if (combatLog_) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
@@ -1332,15 +1331,12 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
     pendingResupply_ = PendingResupply::kNone;
     if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
         const int unitIdx = *model_.selectedUnit;
-        // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule
-        // day-phase boost (dayPhaseBonusForRules -- the full 0/4/2
-        // day/night/dawn-dusk reading, paying off the prior binary-night
-        // approximation) AND the real Prefs::difficulty (difficultyForRules,
-        // battle_screen.h).
-        const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
+        // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule day-phase
+        // boost (the full 0/4/2 reading) AND the real Prefs::difficulty
+        // (BattleScreenInput::statRollInputsForRules).
         const OrderResult r =
             applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                     transFx_, weapons_, tier, stat, &undo_);
+                     transFx_, weapons_, tier, input_.statRollInputsForRules(), &undo_);
         if (!r.ok) {
             input_.rejectHint(r.reason, "");
         } else {

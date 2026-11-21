@@ -24,11 +24,13 @@
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules/turn.h"
+#include "rules_test_util.h"
 #include "shell/save_file.h"
 #include "shell/battle_restore.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::rules_test::kBeginnerNoLog;
 using cwg2::test::corpusDataRoot;
 
 TEST_CASE("corpus: TILEINFO loads with the documented shape", "[corpus]") {
@@ -360,7 +362,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     using cwg2::harness::assertAttackInvariants;
     using cwg2::harness::assertStateInvariants;
     UndoStack undo;
-    const RestDigInStatParams stat;  // defaults (difficulty 0, day)
+    const StatRollInputs stat = kBeginnerNoLog;
 
     auto findByHex = [&](int hexId) {
         for (size_t i = 0; i < st.units.size(); ++i)
@@ -388,7 +390,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     auto tryFormation = [&](int unitIdx) {
         if (unitIdx < 0) return;
         const BattleState before = st;
-        applyFormationToggle(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &undo, StatRollInputs{0, 0, nullptr});
+        applyFormationToggle(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
         assertStateInvariants(before, st);
     };
     auto tryDigIn = [&](int unitIdx) {

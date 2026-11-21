@@ -1329,8 +1329,8 @@ struct AttackTestSeam;  // rules/attack_test_seam.h: the oracle replay's test-on
 // `statDamageSuccessProbability`/`applyTerrainStatDamage`/
 // `applyHotLeadStatDamage` calls below, AND (via this function's own internal
 // `prepareAttackFormation` call) the melee-reform formation-fatigue
-// decrement. Matches `RestDigInStatParams`'s own established convention
-// (orders.h) of a caller-supplied difficulty/day-phase pair rather than
+// decrement. Matches the rest/dig-in orders' convention (`StatRollInputs`,
+// stat_roller.h) of a caller-supplied difficulty/day-phase pair rather than
 // resolveAttack reaching into `Prefs`/`GameDataPaths` itself. WIRED (Stage 9
 // Task 11): `BattleScreenInput::finalizeAttack` -- the one shell call site,
 // covering every human/AI attack path via `issueAttackOrder`/`devIssueAttack`

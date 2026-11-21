@@ -2489,13 +2489,13 @@ TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") 
 // exhaustively formula-tested in attrition_test.cpp with hand-picked ints;
 // what THOSE tests can't see is whether the shell actually supplies the
 // real Prefs::difficulty/turn-schedule values instead of the literal-0
-// defaults every call site used to hand RestDigInStatParams/resolveAttack
-// (orders.h's own RestDigInStatParams citation, combat.h's own resolveAttack
+// defaults every call site used to hand the rest/dig-in stat inputs and resolveAttack
+// (now StatRollInputs, stat_roller.h; combat.h's own resolveAttack
 // citation). rng_ is a concrete StdRng (not FixedRng-injectable through
 // BattleScreen, this class's own constructor citation), so a value-boundary
 // test through a real RNG roll would be non-deterministic; these tests
-// instead check the RESOLVED values devDifficultyForRules/
-// devDayPhaseBonusForRules actually feed the rules layer -- the same
+// instead check the RESOLVED values (devStatRollInputsForRules and the
+// input seam's own pair) actually fed to the rules layer -- the same
 // "testable decision, not side-effect" seam class as devVoiceForUnit.
 TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase seam "
           "(issueDigIn/finalizeAttack) reads the real Prefs::difficulty, not the literal-0 "
@@ -2532,7 +2532,7 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase se
 TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites "
           "(devIssueRest/devApplyBulkResupply/finishEndTurn/the rest-modal confirm handler) "
           "read the SAME real Prefs::difficulty and turn-schedule day-phase boost through "
-          "difficultyForRules/dayPhaseBonusForRules, not a literal-0 default") {
+          "statRollInputsForRules, not a literal-0 default") {
     Harness h;
     Prefs prefs;
     prefs.difficulty = Difficulty::Intermediate;
@@ -2540,16 +2540,17 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites 
 
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
-    CHECK(BattleScreenTestApi::devDifficultyForRules(s, h.ctx) == 1);  // Difficulty::Intermediate's int value
-    CHECK(BattleScreenTestApi::devDayPhaseBonusForRules(s, h.ctx) == 0);  // turn 1 -> index 0 -> day
+    CHECK(BattleScreenTestApi::devStatRollInputsForRules(s).difficulty == 1);  // Difficulty::Intermediate's int value
+    CHECK(BattleScreenTestApi::devStatRollInputsForRules(s).timeOfDayBonus == 0);  // turn 1 -> index 0 -> day
+    CHECK(BattleScreenTestApi::devStatRollInputsForRules(s).log == nullptr);
 
     BattleScreenTestApi::modelForTest(s).state.turn = 3;  // -> index 2 -> night (this file's own rotation citation above)
-    CHECK(BattleScreenTestApi::devDayPhaseBonusForRules(s, h.ctx) == 4);
+    CHECK(BattleScreenTestApi::devStatRollInputsForRules(s).timeOfDayBonus == 4);
 }
 
 // The seam tests above prove difficultyForRules()/dayPhaseBonusForRules()
 // (the HELPERS) resolve correctly; they can't catch a call site that stops
-// USING the helper (e.g. a revert back to a literal RestDigInStatParams{}).
+// USING the helper (e.g. a revert back to literal difficulty-0/day-phase-0 inputs).
 // This test drives the real devIssueRest() call site end to end through a
 // real StdRng (rng_ is a concrete StdRng, not FixedRng-injectable, this
 // class's own constructor citation) to an OBSERVABLE stat outcome. Both runs
@@ -2580,7 +2581,7 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty
     // A fixed rngSeed for symmetry with the other wiring tests; since Stage 16
     // T2b the rest buff draws nothing from it (00466b80 reseeds srand(0)).
     BattleScreen sBeginner(makeTestModel(), /*rngSeed=*/1);
-    sBeginner.enter(h.ctx);  // ctx.prefs unset -> devDifficultyForRules degrades to 0 (Beginner)
+    sBeginner.enter(h.ctx);  // ctx.prefs unset -> difficulty degrades to 0 (Beginner)
     sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
     BattleScreenTestApi::setSupplyPoolForTest(sBeginner, 0, 10000);
     {
@@ -2623,8 +2624,8 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty
 // Spec-review fix round (MEDIUM): the seam tests above only prove
 // BattleScreenInput's difficultyForRules()/dayPhaseBonusForRules() (the
 // HELPERS) resolve correctly -- reverting issueDigIn's own
-// `RestDigInStatParams{difficultyForRules(), dayPhaseBonusForRules()}` back
-// to a literal `RestDigInStatParams{}` left the full 1118-test suite GREEN,
+// `statRollInputsForRules()` back
+// to literal difficulty-0/day-phase-0 inputs left the full 1118-test suite GREEN,
 // because nothing exercised the CALL SITE end to end. This is devIssueRest's
 // own test, retargeted at devIssueDigIn: SAME cap-never-binds leader (u7=99)
 // + extreme-negative stat10/stat11 trick for the impossible-P Advanced leg

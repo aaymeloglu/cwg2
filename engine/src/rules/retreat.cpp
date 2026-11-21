@@ -205,7 +205,7 @@ namespace {
 // Port bound (WATCH S15-B16): the difficulty-2 +15 term (0044acf0's unit within 3
 // hexes and in formation 1) is taken as false.
 void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& t, const StatRollInputs& rolls) {
-    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kAdd, /*rearAttackEligible=*/false,
                                                unit.stat10, unit.stat11, leaderU7For(state, unit));
     constexpr double kFormulaSeverityCap = 0.5;  // 004ea268
@@ -216,7 +216,8 @@ void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& 
         int magnitude = sum.resolved ? std::abs(sum.total) : 0;
         if (magnitude > 0) magnitude += rolls.timeOfDayBonus;
         const int n = roundHalfAway(double(magnitude) * kFormulaSeverityCap);
-        rollStatRecorded(unit, unitIdx, stat, n, p, DecrementSource::kFoundBranch, 5, rolls.log);
+        rollStatRecorded(state, unitIdx, stat, n, p, StatDamageMode::kSubtract, DecrementSource::kFoundBranch, 5,
+                         rolls.log);
     }
 }
 

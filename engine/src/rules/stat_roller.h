@@ -6,32 +6,26 @@
 
 namespace cwg2 {
 
-// Stage 8 W3 -- combat_DrlRollStatDamage (`00466b80`)'s own two directions:
-// mode 0 (`kSubtract`) is the per-attack org/health DECREMENT package
-// (combat.h's `applyTerrainStatDamage`/`applyHotLeadStatDamage`); mode 1 (`kAdd`) is the
-// pre-existing Rest/DigIn stat buff's own "restore" direction
-// (`orders.cpp`'s `applyRestDigInStatBuff`, hoisted to share this SAME
-// roller rather than keeping a second private copy -- combat.md's own
-// citation on this function names both callers). Kept as the original's own
-// numeric encoding (0/1), not an arbitrary enum ordering, since
-// `statDamageSuccessProbability`'s own difficulty-2 arm branches on the
-// LITERAL `mode != 0` test below (raw-PE-verified) -- renaming/reordering
-// the values would silently change that branch's meaning.
+// 00466b80's mode argument: 0 subtracts (the decrements), 1 adds (the rest, dig-in and settle
+// recoveries). The values are the original's: statDamageSuccessProbability's difficulty-2 arm tests
+// `mode != 0`.
 enum class StatDamageMode {
     kSubtract = 0,
     kAdd = 1,
 };
 
-// One stat-decrement call (Stage 16 T2; engineering decision 22): what the original's 00466b80
-// was asked to do and what it did. `n` includes the day-phase boost; a call the port skips
-// (N <= 0, unresolved terrain) is recorded with n = 0 (the original calls 00466b80 with N = 0).
-enum class DecrementSource { kTerrain, kHotLead, kFoundBranch, kFormFatigue };
+// One 00466b80 call (Stage 16 T2; engineering decision 22): what it was asked to do and what it
+// did. `n` includes the day-phase boost; a call the port skips (N <= 0, unresolved terrain) is
+// recorded with n = 0 (the original calls 00466b80 with N = 0). The decrement sources (mode 0) are
+// what CombatLog prints as DEC|; the recovery sources (mode 1: rest 004669a0/00466a80 sel 0, dig-in
+// sel 1, the routed settle 00466e40/00466ff0) are only recorded when a caller passes a log.
+enum class DecrementSource { kTerrain, kHotLead, kFoundBranch, kFormFatigue, kRest, kDigIn, kRallySettle };
 struct DecrementRecord {
     int unitIdx = -1;
     DecrementSource source = DecrementSource::kTerrain;
     // Terrain: 00466730/00466870's severityClass (2 formation fatigue, 3 defender, 4 attacker);
     // found branch: 5 (004671a0/00467340's kind argument); hot-lead: 3/4 is the port's role
-    // label only -- 004674e0/00467640 take no kind argument.
+    // label only -- 004674e0/00467640 take no kind argument; recoveries: 0.
     int kind = 0;
     int stat = 7;   // 7 (org, +0x74) or 8 (health, +0x78)
     int n = 0;
@@ -42,30 +36,12 @@ struct DecrementRecord {
 };
 using DecrementLog = std::vector<DecrementRecord>;
 
-// combat_DrlRollStatDamage's own difficulty-keyed per-point success
-// probability P (combat.md's Stage 8 W3 section): difficulty 0 (Beginner,
-// the owner's own confirmed setting) -> 65; 1 -> 50; 2 takes a real formula
-// this pass grounds (raw-PE-confirmed constants), superseding the prior
-// "DEFERRED, falls back to 65" reading (orders.cpp's own now-stale comment,
-// updated alongside this): `rearAttackBonus - 20 +
-// round((leaderU7 * g_FormulaSeverityRatioBias[2.0, 004ea1c0] + stat10 +
-// stat11) * g_FormulaSeverityRatioScale[0.25, 004ea238])`.
-// `rearAttackBonus` is 15 when ALL of: `mode != kSubtract` (the bonus is a
-// mode==kAdd/restore-direction-only term in the real bytes -- it structurally
-// never fires for this task's own decrement-package callers, which always
-// pass kSubtract; kept faithful rather than special-cased away, since a
-// future kAdd caller, e.g. the routed-rally settle bonus, legitimately needs
-// it), `rearAttackEligible` (the caller's own pre-resolved "recent-attack
-// hex-direction check via FUN_00434080" -- this port reuses the SAME
-// `rearAttack` flag `combat_DrlCheckRearAttack`/`checkRearAttack` already
-// produces elsewhere, not a fresh hex-direction recomputation), and the
-// OTHER unit's formation==1 (also caller-resolved, since this function has
-// no opponent handle of its own) -- else 0. `leaderU7` is
-// `LeaderRecord::u7`/`LeaderState::u7` (roster.h's own citation: this
-// function is u7's SECOND live reader, superseding the "sole reader...
-// stays unported" note there), read via `combat_DrlBuildLeaderInfluenceBlock`
-// the SAME way `leaderInfluenceValue` reads u6/u8 for its own slots. `stat10`/
-// `stat11` are the unit's own roster +0x84/+0x88 fields.
+// 00466b80's per-point success percentage p: 65 at difficulty 0, 50 at 1; at 2,
+// rearAttackBonus - 20 + round((leaderU7 * 2.0 [004ea1c0] + stat10 + stat11) * 0.25 [004ea238]).
+// rearAttackBonus is 15 only when mode != 0 (466bd0..466bf0), `rearAttackEligible` and the other
+// unit is in formation 1, else 0; every port caller passes false (S15-B16 WATCH: for the kAdd
+// recoveries 0044acf0 is a unit lookup, not the combat opponent, so it can fire there). leaderU7 is
+// leaderU7For (0044aed0's +0x6c); stat10/stat11 are roster +0x84/+0x88.
 int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
                                  int stat11, int leaderU7);
 
@@ -78,26 +54,24 @@ int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearA
 int statRollValue(int i);             // the i-th rand() after srand(0) (0-based), before the % 100
 int statRollSuccesses(int n, int p);  // f(n, p)
 // f(n, p) applied in `mode`'s direction. `kSubtract` floor-clamps the result at 1 (combat.md's own
-// "floor-clamp 1 on every write, no exceptions found across any of the 6 stat-writing functions"
-// port-rule); `kAdd` has no ceiling here. The separate `FUN_00466640` leader/strength cap is ported as
-// `applyRestDigInCap` in orders.cpp. Every caller of 00466b80 the port has goes through this: the
-// terrain, hot-lead, found-branch and formation-fatigue decrements (rollStatRecorded) and the rest,
-// dig-in and routed-settle recoveries (orders.cpp statFieldRecovery).
+// "floor-clamp 1 on every write" port-rule); `kAdd` has no ceiling here (the FUN_00466640 cap is
+// orders.cpp applyRestDigInCap).
 int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode);
 
-// What every stat-decrement caller of 00466b80 needs besides its own N: the attack's difficulty
-// (p, statDamageSuccessProbability), its 00466610 time-of-day boost (added to N when N > 0) and
-// where to record the call (null: not recorded). Every member is set at the call site.
+// What every caller of 00466b80 needs besides its own N: the difficulty (p,
+// statDamageSuccessProbability), the 00466610 time-of-day boost (added to N when N > 0) and where
+// to record the call (null: not recorded). Every member is set at the call site.
 struct StatRollInputs {
     int difficulty;
     int timeOfDayBonus;
     DecrementLog* log;
 };
 
-// One decrement call: `unit.*stat` rolled down by N at p (floor 1), recorded in `log` when non-null
-// -- the one body the terrain, hot-lead, found-branch and formation-fatigue callers share; each
-// keeps only its own N. `stat` is &BattleUnit::stat7 (org) or &BattleUnit::stat8 (health).
-void rollStatRecorded(BattleUnit& unit, int unitIdx, int BattleUnit::*stat, int n, int p, DecrementSource source,
-                      int kind, DecrementLog* log);
+// One 00466b80 call: unit `unitIdx`'s `stat` (&BattleUnit::stat7 org or stat8 health) moved by
+// f(N, p) in `mode`'s direction, recorded in `log` when non-null. The one body every caller shares
+// (terrain, hot-lead, found branch, formation fatigue, rest, dig-in, routed settle); each keeps
+// only its own N.
+void rollStatRecorded(BattleState& state, int unitIdx, int BattleUnit::*stat, int n, int p, StatDamageMode mode,
+                      DecrementSource source, int kind, DecrementLog* log);
 
 }  // namespace cwg2

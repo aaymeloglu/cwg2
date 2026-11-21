@@ -117,7 +117,7 @@ public:
     // full 0/4/2 day/night/dawn-dusk boost (gamedata/turn_schedule.h's own
     // `turnScheduleDamageBoost` -- combat_DrlTurnScheduleDamageBoost,
     // 00466610, re/notes/combat.md's Stage 8 W3 section) rather than the
-    // binary night flag `RestDigInStatParams`'s own callers had been reduced
+    // binary night flag the rest/dig-in stat callers had been reduced
     // to (`orders.h`'s own "twilight stays a TODO" citation, now paid off).
     // Reuses `turnScheduleIndex` exactly like `isNight` does -- one
     // schedule-index resolution, two independent readers of it -- rather

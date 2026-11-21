@@ -12,12 +12,17 @@
 #include "combat_test_util.h"  // makeUniformMap -- shared uniform-map builder
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
+#include "rules/stat_roller.h"
 #include "gamedata/scenario.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 
 namespace cwg2::rules_test {
+
+// The 00466b80 inputs of a Beginner (difficulty 0, p = 65), day-phase (boost 0) roll that records
+// nothing: the common case of the rules tests (Stage 16 T2b).
+inline constexpr StatRollInputs kBeginnerNoLog{/*difficulty=*/0, /*timeOfDayBonus=*/0, /*log=*/nullptr};
 
 // Shared scaffolding for the rules-layer tests (battle_state_test.cpp,
 // turn_test.cpp, movement_test.cpp) -- Stage 6 Task 8's own quality-review

@@ -25,6 +25,7 @@
 #include "rules_test_util.h"
 
 using namespace cwg2;
+using cwg2::rules_test::kBeginnerNoLog;
 using cwg2::rules_test::makeSet;
 using cwg2::rules_test::makeUniformMap;
 using cwg2::rules_test::makeTwoRowTerrain;
@@ -180,7 +181,7 @@ TEST_CASE("applyFormationToggle flips formation and spends the TerrFxRow Form-co
     UndoStack undo;
 
     REQUIRE(st.units[0].formation == 0);
-    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
     REQUIRE(r.ok);
     CHECK(st.units[0].formation == 1);
     CHECK(st.units[0].mp == 18 - 3);  // Form=3 at formation 0 (pre-toggle)
@@ -200,7 +201,7 @@ TEST_CASE("applyFormationToggle clears dug-in, and undo restores it (Stage 6 pas
     st.units[0].dugIn = true;  // entrenched before the toggle
     UndoStack undo;
 
-    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, StatRollInputs{0, 0, nullptr}).ok);
+    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog).ok);
     CHECK_FALSE(st.units[0].dugIn);  // state_ApplyFormationChange 0045dc00:90 -- reforming breaks entrenchment
 
     REQUIRE(undo.undoLast(st));
@@ -221,7 +222,7 @@ TEST_CASE("applyFormationToggle rejects a unit whose type can't change formation
     BattleState st = buildBattleState(set);
     UndoStack undo;
 
-    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].formation == 0);
     CHECK(st.units[0].mp == 18);
@@ -240,7 +241,7 @@ TEST_CASE("applyFormationToggle rejects when the Form cost exceeds remaining MP"
     BattleState st = buildBattleState(set);
     UndoStack undo;
 
-    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].formation == 0);
     CHECK(st.units[0].mp == 18);
@@ -267,7 +268,7 @@ TEST_CASE("applyFormationToggle HARD-BLOCKS a resolved Form total < 1 -- it is N
         BattleState st = buildBattleState(set);
         UndoStack undo;
 
-        const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, StatRollInputs{0, 0, nullptr});
+        const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
         CHECK_FALSE(r.ok);
         CHECK(st.units[0].formation == 0);  // no partial/free reform
         CHECK(st.units[0].mp == 18);         // nothing charged
@@ -283,7 +284,7 @@ TEST_CASE("applyFormationToggle HARD-BLOCKS a resolved Form total < 1 -- it is N
         BattleState st = buildBattleState(set);
         UndoStack undo;
 
-        const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, StatRollInputs{0, 0, nullptr});
+        const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo, kBeginnerNoLog);
         CHECK_FALSE(r.ok);
         CHECK(st.units[0].formation == 0);
         CHECK(st.units[0].mp == 18);
@@ -314,10 +315,10 @@ TEST_CASE("applyFormationToggle's own trajectory matches the observed 13->10->6-
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8, /*movePoints=*/7)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, StatRollInputs{0, 0, nullptr}).ok);
+    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, kBeginnerNoLog).ok);
     CHECK(st.units[0].mp == 4);   // 7 - Form(formation0)=3
     CHECK(st.units[0].formation == 1);
-    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, StatRollInputs{0, 0, nullptr}).ok);
+    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, kBeginnerNoLog).ok);
     CHECK(st.units[0].mp == 0);   // 4 - Form(formation1)=4
     CHECK(st.units[0].formation == 0);
 }
@@ -341,7 +342,7 @@ TEST_CASE("applyFormationToggle is class-agnostic -- the same function flavors c
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, StatRollInputs{0, 0, nullptr}).ok);
+    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr, kBeginnerNoLog).ok);
     CHECK(st.units[0].formation == 1);  // "mounted" <-> "dismounted", same 0/1 bit as infantry line/march
     CHECK(st.units[0].mp == 18 - 6);
 }
@@ -366,7 +367,7 @@ TEST_CASE("prepareAttackFormation flips a melee infantry from march (0) to line 
     BattleState st = buildBattleState(set);
     REQUIRE(st.units[0].formation == 0);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
     CHECK(r.ok);
     CHECK(st.units[0].formation == 1);   // now in line -- fires from the deployed formation
     CHECK(st.units[0].mp == 18 - 3);     // charged the Form=3 cost
@@ -385,7 +386,7 @@ TEST_CASE("prepareAttackFormation leaves cavalry (class 5) alone -- it attacks m
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
     CHECK(r.ok);
     CHECK(st.units[0].formation == 0);  // untouched -- dismounted (0) is its fighting stance
     CHECK(st.units[0].mp == 18);        // no MP spent
@@ -405,7 +406,7 @@ TEST_CASE("prepareAttackFormation leaves a ranged attacker (weapon Range > 1) al
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
     CHECK(r.ok);
     CHECK(st.units[0].formation == 0);  // ranged units aren't auto-reformed here
     CHECK(st.units[0].mp == 18);
@@ -422,7 +423,7 @@ TEST_CASE("prepareAttackFormation skips (does NOT reject) a unit whose type can'
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9002, 501, 8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
     CHECK(r.ok);  // the attack still proceeds -- the original only inserts the 'F' command when able
     CHECK(st.units[0].formation == 0);
     CHECK(st.units[0].mp == 18);
@@ -440,7 +441,7 @@ TEST_CASE("prepareAttackFormation is a no-op for a unit already in formation 1 (
     BattleState st = buildBattleState(set);
     st.units[0].formation = 1;  // already deployed
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
     CHECK(r.ok);
     CHECK(st.units[0].formation == 1);
     CHECK(st.units[0].mp == 18);  // no second toggle
@@ -459,7 +460,7 @@ TEST_CASE("prepareAttackFormation refuses the attack when the reform cost exceed
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8, /*movePoints=*/2)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, StatRollInputs{0, 0, nullptr});
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx, kBeginnerNoLog);
     CHECK_FALSE(r.ok);
     CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
     CHECK(st.units[0].formation == 0);  // no partial reform
@@ -488,7 +489,7 @@ TEST_CASE("applyDigIn sets dugIn, zeroes MP, and clears the undo stack") {
 
     // These tests assert supply/MP/undo/cost, not the Task 15 stat buff (covered by its own tests below).
     const OrderResult r =
-        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, RestDigInStatParams{},
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, kBeginnerNoLog,
                    &undo);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);
@@ -512,7 +513,7 @@ TEST_CASE("applyDigIn rejects on terrain where Dig In? is 0, no state change") {
     st.supplyPool[0] = 10000;
 
     const OrderResult r =
-        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, RestDigInStatParams{}, nullptr);
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK_FALSE(st.units[0].dugIn);
     CHECK(st.units[0].mp == 18);
@@ -533,7 +534,7 @@ TEST_CASE("applyDigIn still digs in (entrenchment) even when the pool can't affo
     st.supplyPool[0] = 0;  // empty pool -- can't afford anything
 
     const OrderResult r =
-        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, RestDigInStatParams{}, nullptr);
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);
     CHECK(st.units[0].mp == 0);
@@ -555,7 +556,7 @@ TEST_CASE("applyDigIn refuses when ONE folded row's Dig In? is 0, even though th
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyDigIn(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons,
-                                     RestDigInStatParams{}, nullptr);
+                                     kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK_FALSE(st.units[0].dugIn);
     CHECK(st.units[0].mp == 18);
@@ -575,7 +576,7 @@ TEST_CASE("applyDigIn allows dig-in when BOTH folded rows' Dig In? are nonzero")
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyDigIn(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons,
-                                     RestDigInStatParams{}, nullptr);
+                                     kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);
 }
@@ -598,7 +599,7 @@ TEST_CASE("applyDigIn refuses when the hex's terrain mask doesn't resolve to any
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyDigIn(st, 0, unitTypes, map, emptyTileInfo, terrFx, transFx, weapons,
-                                     RestDigInStatParams{}, nullptr);
+                                     kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK_FALSE(st.units[0].dugIn);
     CHECK(st.units[0].mp == 18);
@@ -624,7 +625,7 @@ TEST_CASE("applyRest applies the chosen ladder tier, debits the pool, zeroes MP,
     undo.push(stale);
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, &undo);
+                                    SupplyTier::kFull, kBeginnerNoLog, &undo);
     REQUIRE(r.ok);
     CHECK(st.units[0].supply == 8);  // Full == weapon's own capacity
     CHECK(st.units[0].mp == 0);
@@ -662,7 +663,7 @@ TEST_CASE("applyRest cost reads a DAMAGED unit's CURRENT men, not origMen "
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     const int spent = 10000 - st.supplyPool[0];
     // Formula: SupplyCost(5) * deficit(8) * effectiveStrength / FullSupply(8),
@@ -687,7 +688,7 @@ TEST_CASE("applyRest refuses (no state change) when the chosen tier's cost excee
     st.supplyPool[0] = 1;  // far too little for a Full-tier refill
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].supply == 0);
     CHECK(st.units[0].mp == 18);
@@ -707,7 +708,7 @@ TEST_CASE("applyRest rejects on terrain where Rest is 0") {
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].mp == 18);
 }
@@ -726,7 +727,7 @@ TEST_CASE("applyRest refuses when ONE folded row's Rest is 0, even though the OT
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].mp == 18);
 }
@@ -744,7 +745,7 @@ TEST_CASE("applyRest allows resting when BOTH folded rows' Rest are nonzero") {
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].mp == 0);
 }
@@ -767,7 +768,7 @@ TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any 
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, emptyTileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].mp == 18);
 }
@@ -936,7 +937,7 @@ TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a Full request prices at H
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].supply == 8);  // GRANTED Full's own target (capacity) -- NOT capped
     const int spent = 10000 - st.supplyPool[0];
@@ -966,7 +967,7 @@ TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a No-Supply request still 
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kNo, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kNo, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     // GRANTED Half's own target (capacity>>1 = 4) even though No Supply was
     // requested -- resolveGrantTier's own citation: `0x412 < param_2` is
@@ -1002,7 +1003,7 @@ TEST_CASE("applyRest: stat7/stat8 each rise by f(N, 65), N the abs of the O-Rest
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].stat7 == 82 + 5);  // O-Rest = -8 -> N=8, f(8, 65) = 5
     CHECK(st.units[0].stat8 == 85 + 5);  // H-Rest = -8 -> N=8, f(8, 65) = 5
@@ -1021,7 +1022,7 @@ TEST_CASE("applyRest: a zero O-Rest/H-Rest recovery amount (N = 0) leaves stat7/
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].stat7 == 82);
     CHECK(st.units[0].stat8 == 85);
@@ -1043,7 +1044,7 @@ TEST_CASE("applyRest: each field gains f(its own N) -- stat7 from O-Rest, stat8 
     // Each call reseeds (srand(0)), so each field's gain is f(N) of its own column: f(8, 65) = 5 and
     // f(12, 65) = 9. Swapping the columns, or carrying one sequence across both fields, moves these.
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].stat7 == 82 + 5);
     CHECK(st.units[0].stat8 == 85 + 9);
@@ -1066,7 +1067,7 @@ TEST_CASE("applyDigIn: buffs stat7/stat8 from the O-digin/H-digin columns -- a D
 
     // f(3, 65) = 3.
     const OrderResult r =
-        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, RestDigInStatParams{},
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, kBeginnerNoLog,
                    nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);
@@ -1087,7 +1088,7 @@ TEST_CASE("applyRest: the night time-of-day bonus adds 4 to N before the roll") 
     BattleState st = buildBattleState(set);
     st.supplyPool[0] = 10000;
 
-    const RestDigInStatParams night{/*difficulty=*/0, /*timeOfDayBonus=*/4};
+    const StatRollInputs night{/*difficulty=*/0, /*timeOfDayBonus=*/4, /*log=*/nullptr};
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
                                     SupplyTier::kFull, night, nullptr);
     REQUIRE(r.ok);
@@ -1109,14 +1110,14 @@ TEST_CASE("applyRest: difficulty 1 lowers P from 65 to 50 -- the same N gains f(
     BattleState easy = buildBattleState(setEasy);
     easy.supplyPool[0] = 10000;
     REQUIRE(applyRest(easy, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull,
-                      RestDigInStatParams{/*difficulty=*/0, 0}, nullptr).ok);
+                      kBeginnerNoLog, nullptr).ok);
     CHECK(easy.units[0].stat7 == 82 + 5);
 
     ScenarioSet setHard = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState hard = buildBattleState(setHard);
     hard.supplyPool[0] = 10000;
     REQUIRE(applyRest(hard, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull,
-                      RestDigInStatParams{/*difficulty=*/1, 0}, nullptr).ok);
+                      StatRollInputs{/*difficulty=*/1, /*timeOfDayBonus=*/0, /*log=*/nullptr}, nullptr).ok);
     CHECK(hard.units[0].stat7 == 82 + 4);
 }
 
@@ -1137,7 +1138,7 @@ TEST_CASE("applyRest: stat9 is RECOMPUTED by refreshUnitMorale (clamped [1,99]),
     REQUIRE(st.units[0].stat9 == 0);  // makeUnit's raw[9] == "0" -> initial stat9 0
 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     // stat9 now holds refreshUnitMorale's own result for the freshly-buffed
     // unit (stat7/stat8 already rolled by applyRest above), clamped to
@@ -1192,7 +1193,7 @@ TEST_CASE("applyRest: the FUN_00466640 leader/strength cap clamps a stat DOWN wh
 
     // N = 8 each: f(8, 65) = 5.
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, RestDigInStatParams{}, nullptr);
+                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].stat7 == 70);  // 68+5=73 > cap(70) -> clamped DOWN to the cap
     CHECK(st.units[0].stat8 == 65);  // 60+5=65 <= cap(70) -> NOT clamped, rolled value stands
@@ -1222,7 +1223,7 @@ TEST_CASE("applyRest: a damaged unit's strengthFactor > 1 raises the cap -- the 
         st.supplyPool[0] = 10000;
         st.units[0].stat7 = 90;  // the SAME baseline and gain (N=8, f(8, 65) = 5) in both runs
 
-        REQUIRE(applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, RestDigInStatParams{}, nullptr).ok);
+        REQUIRE(applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, kBeginnerNoLog, nullptr).ok);
         return st.units[0].stat7;
     };
 

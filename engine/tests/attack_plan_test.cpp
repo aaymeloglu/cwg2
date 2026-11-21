@@ -10,6 +10,7 @@
 #include "rules_test_util.h"
 
 using namespace cwg2;
+using cwg2::rules_test::kBeginnerNoLog;
 
 namespace {
 // T1 literal fixture: overrides apply to complete TSV rows before parsing,
@@ -141,7 +142,7 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
         UndoStack undo;
         REQUIRE(executeMovePath(executed, 0, p.movement.path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
         CHECK(executed.units[0].hexId == 102); CHECK(executed.units[0].mp == 5);
-        REQUIRE(prepareAttackFormation(executed, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, StatRollInputs{0, 0, nullptr}).ok);
+        REQUIRE(prepareAttackFormation(executed, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, kBeginnerNoLog).ok);
         CHECK(executed.units[0].mp == 3); CHECK(executed.units[0].formation == 1);
         FixedRng rng(99);
         REQUIRE(resolveAttack(executed, 0, 103, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo).ok);

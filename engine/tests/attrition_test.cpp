@@ -208,7 +208,7 @@ TEST_CASE("applyTerrainStatDamage: kDefend reads O-Defend/H-Defend scaled by "
     // Floor-clamped at 1.
     st.units[0].stat8 = 3;
     applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
-                           fx.transFx, StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr});
+                           fx.transFx, kBeginnerNoLog);
     CHECK(st.units[0].stat8 == 1);
 }
 
@@ -314,7 +314,7 @@ TEST_CASE("applyHotLeadStatDamage: zero severity does nothing (N rounds to 0 on 
     st.units[0].stat8 = 90;
 
     applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, /*casualtySeverityRatio=*/0.0,
-                           StatRollInputs{/*difficulty=*/0, /*timeOfDayBonus=*/0, nullptr});
+                           kBeginnerNoLog);
     CHECK(st.units[0].stat7 == 90);
     CHECK(st.units[0].stat8 == 90);
 }
@@ -430,7 +430,7 @@ TEST_CASE("sweepIdleUnitsForAutoRest: qualifies ONLY side-matched, active, full-
 
     const IdleAutoRestResult result =
         sweepIdleUnitsForAutoRest(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx,
-                                  fx.transFx, SupplyTier::kFull, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                  fx.transFx, SupplyTier::kFull, kBeginnerNoLog);
     CHECK(result.unitsRested == 1);          // only unit 1000 qualified
     CHECK(st.units[0].stat7 == 55);          // idle unit got the rest buff: O-Rest -8 -> N 8, f(8, 65) = 5
     CHECK(st.units[0].mp == 0);              // applyRest's own MP-zeroing tail
@@ -454,7 +454,7 @@ TEST_CASE("sweepIdleUnitsForAutoRest: a pending reinforcement (arrivalTurn>0) ne
 
     const IdleAutoRestResult result =
         sweepIdleUnitsForAutoRest(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx,
-                                  fx.transFx, SupplyTier::kFull, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                  fx.transFx, SupplyTier::kFull, kBeginnerNoLog);
     CHECK(result.unitsRested == 0);
     CHECK(st.units[0].stat7 == 50);
 }
@@ -484,7 +484,7 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that clears the rally thresho
 
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                                 /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                 kBeginnerNoLog);
     CHECK(result.rallied == 1);
     CHECK(result.forcedRetreat == 0);
     CHECK(st.units[0].outcomeCode == 0);  // GH #20's own reset semantics
@@ -509,7 +509,7 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshol
 
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                                 /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                 kBeginnerNoLog);
     CHECK(result.rallied == 0);
     CHECK(result.forcedRetreat == 1);
     // Still applies the settle bonus before the (failed) rally roll -- both
@@ -540,7 +540,7 @@ TEST_CASE("sweepRoutedUnitsForRally: the automatic attempt passes roll=0 to atte
 
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                                 /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                 kBeginnerNoLog);
     CHECK(result.rallied == 0);
     CHECK(result.forcedRetreat == 1);
     CHECK(st.units[0].outcomeCode == 2);  // still routed -- roll=0 correctly failed
@@ -568,7 +568,7 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_0046
     st.units[0].stat8 = 60;  // 60+5=65 <= cap(70) -> NOT clamped, rolled value stands
 
     sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                             /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                             kBeginnerNoLog);
     CHECK(st.units[0].stat7 == 70);
     CHECK(st.units[0].stat8 == 65);
 }
@@ -743,7 +743,7 @@ TEST_CASE("sweepRoutedUnitsForRally: a non-routed unit (outcomeCode==0) is never
 
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
-                                 /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                 kBeginnerNoLog);
     CHECK(result.rallied == 0);
     CHECK(result.forcedRetreat == 0);
     CHECK(st.units[0].stat7 == 50);  // untouched

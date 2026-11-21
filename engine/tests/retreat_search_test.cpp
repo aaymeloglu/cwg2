@@ -23,6 +23,7 @@
 #include "rules/indirect_fire.h"
 #include "rules/los.h"
 #include "rules/movement.h"
+#include "rules_test_util.h"
 
 using namespace cwg2;
 using namespace cwg2::rules_test;
@@ -84,7 +85,7 @@ struct SearchBoard {
     }
     // Difficulty 0, day phase, no decrement record, unless a test passes its own rolls.
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
-        return resolveMorale(unitIdx, opponentIdx, awayHex, StatRollInputs{0, 0, nullptr});
+        return resolveMorale(unitIdx, opponentIdx, awayHex, kBeginnerNoLog);
     }
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const StatRollInputs& rolls) {
         return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map,
@@ -999,9 +1000,9 @@ TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (
         f.b.state.currentSide = 1;
         AttackOptions opts;
         opts.timeOfDayBonus = boost;
-        FixedRng hit(0);
+        FixedRng combatDraws(0);  // firepower and leader rolls only; the stat rolls draw nothing (T2b)
         const AttackResult r = resolveAttack(f.b.state, f.opp, 202, f.b.types, f.b.weapons, f.b.terrain, f.b.trans,
-                                             f.b.tiles, f.b.map, hit, nullptr, opts);
+                                             f.b.tiles, f.b.map, combatDraws, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
         REQUIRE((trapped ? r.defenderTrappedDestroyed : r.defenderRetreated));

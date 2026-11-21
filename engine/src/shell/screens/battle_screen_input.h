@@ -112,8 +112,8 @@ public:
     // same reason (ctx.paths/ctx.prefs aren't available at this object's own
     // construction time) -- BattleScreen::enter(ctx) sets both together. Pays
     // off the "no GameDataPaths handle" gap this class's own issueDigIn/
-    // finalizeAttack previously disclosed (orders.h's own RestDigInStatParams
-    // citation, combat.h's own resolveAttack citation): both now resolve the
+    // finalizeAttack previously disclosed (combat.h's own resolveAttack
+    // citation): both now resolve the
     // REAL Prefs::difficulty and the real turn-schedule day-phase boost via
     // difficultyForRules()/dayPhaseBonusForRules() below instead of the
     // literal-0 defaults. nullptr-safe (headless/test constructions that
@@ -466,6 +466,13 @@ public:
     // devDifficultyForRulesForTest/devDayPhaseBonusForRulesForTest.
     int difficultyForRulesForTest() const { return difficultyForRules(); }
     int dayPhaseBonusForRulesForTest() const { return dayPhaseBonusForRules(); }
+
+    // The ONE builder of the 00466b80 inputs every shell roll passes (the human formation
+    // toggle, dig-in, and BattleScreen's rest and half-boundary sweeps): Prefs difficulty, the
+    // turn's day-phase boost, no decrement log (only resolveAttack records DEC|).
+    StatRollInputs statRollInputsForRules() const {
+        return StatRollInputs{difficultyForRules(), dayPhaseBonusForRules(), /*log=*/nullptr};
+    }
     // The misc/system-bucket UI sounds, resolved by direct row index
     // (SoundFxTable::rowFilename, av.md's own citation) rather than the
     // UnitTypeID/Formation/Action scan -- Butpress.wav (button-strip clicks,
@@ -524,7 +531,7 @@ private:
     const Prefs* prefs_ = nullptr;
 
     // Stage 9 Task 11: `Prefs::difficulty`'s int value (`FUN_00466b80`'s own
-    // arm selector -- combat.h's own statDamageSuccessProbability citation),
+    // arm selector -- stat_roller.h's statDamageSuccessProbability),
     // 0 (Beginner) when prefs_ is unset -- the SAME degrade every
     // difficulty-blind caller already had.
     int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }

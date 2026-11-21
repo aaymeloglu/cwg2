@@ -229,34 +229,6 @@ struct SupplyTierOption {
 std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const BattleUnit& unit,
                                                const ScenarioMap& map, const WeaponSupplyInfo& weapon);
 
-// Tuning for the rest/dig-in per-point stat recovery (Stage 6 Task 15
-// fidelity fix -- applyRestDigInStatBuff, orders.cpp). Both members default to
-// the common case so callers that don't model them stay terse.
-struct RestDigInStatParams {
-    // Per-point success probability P, difficulty-driven (FUN_00466b80's own
-    // INLINE immediates, orders.md §9): difficulty 0 (default) -> P=65,
-    // 1 -> P=50. Difficulty 2 -- RESOLVED (Stage 8 W3, combat.h's own
-    // statDamageSuccessProbability) -- takes the real leader-u7/stat10/
-    // stat11 formula, superseding the prior "DEFERRED, falls back to P=65"
-    // reading. WIRED (Stage 9 Task 11): every shell call site now threads the
-    // real `Prefs::difficulty` value in via BattleScreenInput's
-    // difficultyForRules()/BattleScreen's own equivalent ctx.prefs read
-    // (battle_screen_input.h's setPrefs citation) -- the default 0 here is
-    // only what a headless/test construction with no Prefs degrades to.
-    int difficulty = 0;
-    // Added to N when N>0 (FUN_00466610, now cross-referenced as
-    // `combat_DrlTurnScheduleDamageBoost` -- combat.md's Stage 8 W3 section:
-    // the SAME table this bonus, the per-attack decrement's own boost, AND
-    // the Night/Dawn/Dusk turn-cue audio all read): +0 day / +4 night / +2
-    // twilight. WIRED (Stage 9 Task 11): every shell call site now reads the
-    // real 3-way boost via `TurnController::dayPhaseBonus` (rules/turn.h --
-    // the same schedule-index resolution `TurnController::isNight` already
-    // used, just the full `turnScheduleDamageBoost` lookup instead of the
-    // binary night flag) -- the default 0 here is only what a headless/test
-    // construction with no `GameDataPaths` handle degrades to.
-    int timeOfDayBonus = 0;
-};
-
 // input_ApplyDigInCommand ('D', 0044cda0) -> ui_ApplyDigInEffects (004bc690,
 // orders.md §3c): gates on TerrFxRow's own "Dig In?" column (the current
 // hex/class/formation triple, via terrainEffectSum) being nonzero --
@@ -265,7 +237,7 @@ struct RestDigInStatParams {
 // hex case, where a strict ==1 could miss a legitimately-summed multi-id
 // hex; the overwhelming common single-terrain-id case reduces to a clean
 // 0/1 read either way). On success: the SHARED rest/dig-in stat buff
-// (applyRestDigInStatBuff, discriminant dig-in=1: binomial per-point recovery
+// (applyRestDigInStatBuff, discriminant dig-in=1: the fixed f(N, p) recovery
 // on stat7/stat8 from the O-digin/H-digin TERRFX columns, then a stat9
 // fire-estimate recompute -- Stage 6 Task 15, orders.md §9's own
 // now-RESOLVED "Per-unit dig-in/rest stat effects" dead-end), `dugIn` set,
@@ -278,14 +250,16 @@ struct RestDigInStatParams {
 // CLEARS the undo stack on success (gameplay.md §5: "Dig in and resupply...
 // CLEAR the undo stack"), never pushes an entry (dig-in is not itself
 // undoable). The recovery is 00466b80's fixed f(N, p) (stat_roller.h): no stream draws.
+// `rolls`: the player's difficulty and the turn's day-phase boost (no log: rest
+// and dig-in print no DEC| line).
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                       const SpreadTable& weapons, RestDigInStatParams stat, UndoStack* undo);
+                       const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo);
 
 // input_ApplyRestCommand ('R', 0044cbf0) -> ui_ApplyRestEffects (004bb760,
 // orders.md §3c): same terrain legality gate as applyDigIn (TerrFxRow's
 // "Rest" column instead of "Dig In?"), same MP-zeroing effect, same SHARED
-// stat buff (applyRestDigInStatBuff, discriminant rest=0: binomial per-point
+// stat buff (applyRestDigInStatBuff, discriminant rest=0: the fixed f(N, p)
 // recovery on stat7/stat8 from the O-Rest/H-Rest TERRFX columns, then a stat9
 // fire-estimate recompute -- Stage 6 Task 15), same undo-CLEARING contract --
 // but `chosenTier` comes from the player's own radio-ladder pick
@@ -299,10 +273,10 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
 // the same conservative "never silently do less than requested" posture
 // executeMove's own insufficient-MP gate already uses elsewhere in this
 // codebase). The stat buff runs ONLY on the affordable path (a refused rest
-// changes nothing, including stats). `stat` as applyDigIn above.
+// changes nothing, including stats). `rolls` as applyDigIn above.
 OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                      const SpreadTable& weapons, SupplyTier chosenTier, RestDigInStatParams stat,
+                      const SpreadTable& weapons, SupplyTier chosenTier, const StatRollInputs& rolls,
                       UndoStack* undo);
 
 // One end-turn bulk-resupply pass's outcome, for the caller to report (the
@@ -354,7 +328,7 @@ std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state
 // called by `state_AdvanceTurnCampaign` BEFORE the phase flip, for the
 // ENDING side. NOT a separate bulk formula -- the game auto-issues each
 // qualifying idle unit's own manual Rest-and-Resupply command
-// (`applyRest`'s existing binomial stat-buff + supply-pool chain, reused
+// (`applyRest`'s existing fixed-roller stat-buff + supply-pool chain, reused
 // here UNCHANGED), so the only new logic is the qualification predicate,
 // an AND of ALL of (orders.md §5d, raw-disasm-verified conjunct order,
 // spec-review fix round -- an earlier draft wrongly rendered the last two
@@ -373,17 +347,16 @@ std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state
 // silently dropped (it would never evaluate false anyway).
 // `tier` is the ladder amount to apply (orders.md §5d: `DAT_005154d4`, the
 // player's own choice in the end-turn bulk-resupply modal for a human side;
-// the caller's own citation covers the AI-autoplay default). `difficulty`/
-// `timeOfDayBonus` thread straight to the reused `applyRest`/
-// `applyRestDigInStatBuff` stat-buff chain.
+// the caller's own citation covers the AI-autoplay default). `rolls` threads
+// straight to the reused `applyRest`/`applyRestDigInStatBuff` stat-buff chain.
 struct IdleAutoRestResult {
     int unitsRested = 0;
 };
 IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const SpreadTable& unitTypes,
                                             const SpreadTable& weapons, const ScenarioMap& map,
                                             const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                            const TransFxTable& transFx, SupplyTier tier, int difficulty,
-                                            int timeOfDayBonus);
+                                            const TransFxTable& transFx, SupplyTier tier,
+                                            const StatRollInputs& rolls);
 
 // `combat_DrlSweepRoutedUnitsForRally` (`00497f60`): the routed-unit rally/
 // settle sweep, called by `state_AdvanceTurnCampaign` AFTER the phase flip,
@@ -415,7 +388,7 @@ struct RoutedRallyResult {
 RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
                                            const SpreadTable& weapons, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                           const TransFxTable& transFx, int difficulty, int timeOfDayBonus);
+                                           const TransFxTable& transFx, const StatRollInputs& rolls);
 
 // ---- Manual Rally (Stage 10 Task 11, orders.md "1a. Manual Rally") ----
 //

@@ -121,8 +121,8 @@ struct TerrFxRow {
     // appliers FUN_004669a0 (roster +0x74 = .UDT col 7 = BattleUnit::stat7)
     // and FUN_00466a80 (roster +0x78 = .UDT col 8 = BattleUnit::stat8), each
     // reading N = abs(recovery amount) from a state_BuildTerrainEffects result
-    // dword and rolling a binomial(N, P) recovery into that stat (orders.cpp's
-    // applyRestDigInStatBuff). The result struct's own +0x10-stride
+    // dword and adding 00466b80's fixed f(N, p) to that stat (orders.cpp's
+    // applyRestDigInStatBuff; rules/stat_roller.h). The result struct's own +0x10-stride
     // dword-per-numeric-column pattern (terrfx.h's Move/Form/.../Prepared/
     // Natural citation above) continues past Natural's +0x2c: O-Move(+0x30)/
     // H-Move/Morale/O-Form/H-Form/O-digin(+0x44)/H-digin(+0x48)/O-Rest(+0x4c)/
@@ -132,7 +132,8 @@ struct TerrFxRow {
     //   DIGIN: stat7 <- terrainFX+0x44 = O-digin (col 19); stat8 <- +0x48 = H-digin (col 20)
     // Corpus-cross-checked: Grass infantry (id 1, class 1, form 0) carries
     // O-Rest=-8/H-Rest=-8 -> N=8, matching the live-oracle REST session's
-    // Bonham Org 80->86/Hlth 79->85 (binomial(8, 0.65) E[5.2]); the "7"/"8"
+    // Bonham Org 80->86/Hlth 79->85 (+6, not f(8, 65) = 5 -- that session is
+    // not re-derived under the fixed roller); the "7"/"8"
     // suffixes name the BattleUnit stat each feeds, NOT a semantic stat name
     // (the .UDT col 7/8/9 -> experience/health/morale/... order stays OPEN,
     // battle_state.h's own "do not invent" note).
@@ -156,8 +157,8 @@ struct TerrFxRow {
     // i.e. after any move-to-attack step -- combat.md's own "ordering note
     // for the port" citation: using the attacker's origin hex gives a hard
     // N=0 contradiction against the oracle). Each raw magnitude is scaled by
-    // `g_FormulaSeverityCap` (0.5) before N = abs(raw) feeds the shared
-    // binomial roller -- see rules/combat.cpp's own citation on
+    // `g_FormulaSeverityCap` (0.5) before N = abs(raw) feeds 00466b80
+    // (rules/stat_roller.h) -- see rules/combat.cpp's own citation on
     // applyTerrainStatDamage, not repeated here (this struct only carries
     // the raw TERRFX.TXT values, unscaled).
     int formFatigue7 = 0;    // col 17 "O-Form"   -> stat7 fatigue on formation change (severityClass 2)

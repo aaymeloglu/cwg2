@@ -313,7 +313,7 @@ TEST_CASE("The decrement helpers append one record per call, an N = 0 call inclu
         applyTerrainStatDamage(logged, 0, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
                                t.transFx, StatRollInputs{0, 0, &log});
         applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
-                               t.transFx, StatRollInputs{0, 0, nullptr});
+                               t.transFx, kBeginnerNoLog);
         CHECK(log.size() == 2);
         CHECK(st.units[0].stat7 == logged.units[0].stat7);
         CHECK(st.units[0].stat8 == logged.units[0].stat8);
