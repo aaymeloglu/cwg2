@@ -411,9 +411,6 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
   every pool helper (or the chain becomes a context object), plus `retreatOrDestroy`'s split into
   `retreatDestination` / `removeTrappedUnit` and the save guard's deletion. Next touch of
   `leader_replacement.cpp`.
-- No positive test of CR 0x18 at 48c006 (Stage 16 T8): no synthetic fixture found where exchange 2's
-  ratchet routs an attacker held in exchange 1, so the 0048c510-applies-CR-0x18 mutant survives. A
-  corpus or oracle case, or a ratchet seam, would close it.
 - Mutation survivor (pre-existing, ranged): `resolveFireExchange`'s 0048e740 attacker `moraleCheck`
   passed difficulty 0 instead of the attack's survives the suite. Add a test at the next touch of the
   ranged body (#53).
