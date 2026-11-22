@@ -311,9 +311,10 @@ TEST_CASE("The decrement helpers append one record per call, an N = 0 call inclu
     SECTION("the found branch through resolveMoraleOutcome: stat 8 then stat 7, kind 5") {
         st.units[0].stat9 = 1;  // the stat9 < 2 escape: a rout, which takes the found branch
         DecrementLog log;
+        FixedRng rng(50);
         const MoraleOutcomeResult out =
             resolveMoraleOutcome(st, 0, 1, kAttackerHex, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
-                                 StatRollInputs{0, 0, &log});
+                                 StatRollInputs{0, 0, &log}, rng);
         REQUIRE(out.kind == CombatOutcomeKind::kRout);
         REQUIRE(out.retreatHexId >= 0);
         CHECK(log == DecrementLog{{0, DecrementSource::kFoundBranch, 5, 8, 4, 65, 99, 95},

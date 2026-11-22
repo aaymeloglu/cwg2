@@ -1503,10 +1503,33 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         // carry the defender-role pair in their forward step.
         if (state.units[size_t(defenderIdx)].men > 0)
             applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, shot.severity);
-        // Per-attack morale refresh (00467860, CR 0x1c/0x1d) before the defender's morale check reads stat9.
+        // Per-attack morale refresh (00467860, CR 0x1c at 48ed45) before the defender's morale check reads
+        // stat9. The original refreshes every defender in a pass after all fire (48ed22..48ed53) and again in
+        // the morale loop (48f161); the port's single refresh matches them unless a later defender's shot
+        // changes an input other than this defender's stats (e.g. a leader casualty that changes its leader).
         if (state.units[size_t(defenderIdx)].men > 0) refreshUnitMorale(state, defenderIdx, t);
-        resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart, /*coverRearState=*/false,
-                              primaryDefenderIdx);
+    }
+
+    // Flat per-attack ammo cost (CR 0xd, AttackResult::supplyCost): after all forward fire, which reads the
+    // pre-cost supply (48ea16, 48e129), and before every morale check and 00498990 (0048e740 48ed75..48ed95;
+    // 0048dee0 48e365..48e385; combat.md Stage 16 T1 Q11). The checks read the attacker's supply through
+    // 00463f20 (4641cc -> 4657c8) and 00465420, so a supply-1 attacker is seen with 0 (#50).
+    BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    if (payOneSupply(attacker)) result.supplyCost = 1;
+
+    // The morale loop (0048e740 48f14a..48f24b; 0048dee0 48e3b1..48e543), in slot order after all fire.
+    // Port bound (WATCH S15-B3, ranged half): each defender's retreat or removal (00498be0) runs here, beside
+    // its check. 0048e740 runs every check first and the resolver after the attacker's check; 0048dee0 runs
+    // the 00463df0 pass over every defender first, then 00463f20 and 00498be0 per defender (Q14).
+    // 48f22c..48f23d: the attacker's opponent is the last defender with weapon Range > 1 whose final slot
+    // outcome is 0 (#53; combat.md Stage 16 T1 Q13). Port bound: a defender killed by fire counts as
+    // broken (kSurrenderDestroy); the original's loop has no men test and checks it anyway (U).
+    int attackerOpponentIdx = -1;
+    for (int defenderIdx : defenders) {
+        const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
+                                                             /*coverRearState=*/false, primaryDefenderIdx);
+        if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
+            attackerOpponentIdx = defenderIdx;
     }
 
     // Return shot: the port gives kRangedMutual an ordinary return round. The original 0048e740 has none --
@@ -1534,42 +1557,36 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         // No attacker hot-lead here: 0048e740 has no ordinary return round (Q16); its only attacker-role
         // hot-lead call is inside the counter-battery block (#11).
         //
-        // Port bound (#53): 0048e740 refreshes the attacker's stat9 (CR 0x1c at 48f28c) right before checking
-        // it with 00463f20(att, opp), which reads the checked unit's stat9 (463f66, Q13); the port refreshes
-        // it after the return round instead, and its gate and opponent differ (the attacker check below).
+        // The counter-battery block refreshes the attacker after its fire (CR 0x1c at 48f0fa); the port's
+        // return round, its stand-in, does the same.
         if (state.units[size_t(attackerIdx)].men > 0) refreshUnitMorale(state, attackerIdx, t);
         // Presentation outcome (AttackResult::attackerOutcomeKind): casualties alone destroyed the attacker.
         if (state.units[size_t(attackerIdx)].men <= 0)
             result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     }
 
-    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component ONLY: unconditional in both
-    // wrappers (0048dee0's and 0048e740's tail `FUN_00466870(g_ComboAttackerUnit,4)` calls fire whether or
-    // not a return round happened), gated only on the attacker still being alive.
+    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component ONLY: 00466870/00466730(att,
+    // 4), unconditional in both wrappers, gated here on the attacker still being alive. Port bound (WATCH
+    // S15-B3): the original runs the pair once, before the flat -1 and every morale check (0048e740
+    // 48ed5d/48ed6d, 0048dee0 48e34d/48e35d), so the defender checks read the attacker's stat7/stat8 after
+    // it; the port runs it after the defender morale loop and the return round.
     if (state.units[size_t(attackerIdx)].men > 0)
         applyRoleDecrement(in, attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
 
-    // Attacker-side rout/retreat: 0048e740's attacker slot (48f42f..48f4bd), only for kRangedMutual, gated on
-    // the PRIMARY defender's weapon Range > 1 and its outcome kNone (still standing), skipped when the
-    // attacker is already destroyed. The attacker never goes through 00498be0: the rout store and 00498990
-    // follow below. Port bound (#53): the original's gate and opponent differ.
+    // The attacker check (0048e740 48f251..48f330), kRangedMutual only: it runs iff some defender has Range > 1
+    // and stood (48f251), against the last such defender, after CR 0x1c on the attacker (48f28c) -- 00463f20
+    // reads the checked unit's stat9 (463f66). One attacker slot in the port. Port bound: skipped for an
+    // attacker the port's return round destroyed (the original has no such round and no men test). The
+    // attacker never goes through 00498be0: the rout store and 00498990 follow below.
     std::optional<MoraleOutcome> attackerMorale;
     if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
-        primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
-        weaponIntCol(state.units[size_t(primaryDefenderIdx)], t.weapons, "Range", 0) > 1)
-        attackerMorale = moraleCheck(state, attackerIdx, primaryDefenderIdx, t, in.rolls.difficulty,
-                                     /*coverRearState=*/false);
-
-    // Flat per-attack ammo cost (CR 0xd, AttackResult::supplyCost), charged before 00498990 so a withdrawal
-    // takes min(2, what is left). The original charges it after the forward-fire loop (which reads the
-    // pre-cost supply: 48ea16, 48e129) and before every morale check (0048e740 48ed75..48ed95; 0048dee0
-    // 48e365..48e385); the port's morale checks above read the pre-cost supply. Differs only for an attacker
-    // entering with supply 1. Ledger WATCH S15-B14 (#50, ranged half).
-    BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (attacker.supply > 0) {
-        attacker.supply -= 1;
-        result.supplyCost = 1;
+        attackerOpponentIdx >= 0) {
+        refreshUnitMorale(state, attackerIdx, t);
+        attackerMorale = moraleCheckWithRoutStore(state, attackerIdx, attackerOpponentIdx, t, in.rolls, in.rng,
+                                                  /*coverRearState=*/false);
     }
+
+    // The flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left).
     if (attackerMorale && *attackerMorale != MoraleOutcome::kStandFast) {  // 48f434: slot outcome 0 skips
         if (*attackerMorale == MoraleOutcome::kRout) collapseRoutedUnit(attacker);  // 48f450, 48f46c
         // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.

@@ -86,15 +86,14 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
     return hexDistance(shooter.hexId, state.units[size_t(targetIdx)].hexId) <= defenderReach;
 }
 
-void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx, int attackerIdx,
-                           int awayFromHex, bool coverRearState, int primaryDefenderIdx) {
+CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
+                                        int attackerIdx, int awayFromHex, bool coverRearState,
+                                        int primaryDefenderIdx) {
     BattleState& state = in.state;
-    // Intentional deviation: rout/retreat resolution runs INSIDE the per-defender loop (immediately after
-    // each defender's own casualties), not after the whole loop. For a single-occupant hex (the
-    // overwhelming common case) this is behaviorally identical either way; it only matters for a
-    // multi-occupant hex, where this port resolves each defender's own morale/retreat before moving to the
-    // next rather than batching all casualties first (WATCH S15-B3, ranged half). The ranged and short body
-    // is its only caller; the melee wrappers resolve their defenders in melee_resolution.cpp.
+    // Called once per defender from the ranged and short morale loop, after all forward fire and the flat
+    // -1 (#50). Port bound (WATCH S15-B3, ranged half): the defender's 00498be0 resolution runs here beside
+    // its check; the original runs every check first. The melee wrappers resolve their defenders in
+    // melee_resolution.cpp.
     // Presentation outcome kind (AttackResult::defenderOutcomeKind's own citation): tracked alongside the
     // retreated/destroyed bools, for the PRIMARY defender only.
     CombatOutcomeKind thisOutcomeKind = CombatOutcomeKind::kNone;
@@ -104,7 +103,8 @@ void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defen
     bool thisTrappedDestroyed = false;
     if (state.units[size_t(defenderIdx)].men > 0) {
         const MoraleOutcomeResult morale =
-            resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, coverRearState);
+            resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
+                                 coverRearState);
         result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
         result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
         thisOutcomeKind = morale.kind;
@@ -120,6 +120,7 @@ void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defen
         result.defenderRetreatHexId = thisRetreatHex;
         result.defenderTrappedDestroyed = thisTrappedDestroyed;
     }
+    return thisOutcomeKind;
 }
 
 }  // namespace cwg2

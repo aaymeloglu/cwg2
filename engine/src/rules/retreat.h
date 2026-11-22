@@ -75,11 +75,6 @@ struct RetreatResolution {
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
                                           MoraleOutcome outcome, const RuleTables& tables);
 
-// routCheck, then retreatCheck when routCheck stands fast: the slot outcome
-// every wrapper computes before its rout/retreat stores.
-MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& tables,
-                          int difficulty, bool coverRearState);
-
 // 00434230(origin, away), Q5: the hex direction when adjacent; otherwise the 004747e0
 // direction of the first 004337d0 line entry that neighbours the origin; origin == away: 0.
 // The retreat search's d and 00463840's dir (463892).
@@ -92,12 +87,25 @@ int hexFacingDirection(int originHex, int awayHex, const ScenarioMap& map);
 void rollRoutHealth(BattleState& state, int unitIdx, const RuleTables& tables, const StatRollInputs& rolls,
                     Rng& rng);
 
+// A wrapper's morale step when 00463df0 (routCheck) returns non-zero (combat.md Stage 16 T1 Q12): stat7
+// (+0x74) <- 1, then 004671a0(unit, 0, 6) (rollRoutHealth; 004b7ec0 between them is presentation). Sites
+// 48b352, 48ccd3, 48bf34, 48d8ef (melee, both exchanges), 48e3db, 48f195 (ranged defenders), 48f2be (the
+// 0048e740 attacker). Not on a 00463f20 rout, so not in collapseRoutedUnit.
+void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& tables, const StatRollInputs& rolls,
+                         Rng& rng);
+
+// The slot outcome a wrapper's morale step computes: routCheck, and on a rout applyRoutCheckStore;
+// otherwise retreatCheck. The ranged and short wrappers' check of a defender (48f172/48f1fd; 48e3bb/48e47b) and of
+// the 0048e740 attacker (48f2a3/48f31b).
+MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& tables,
+                                       const StatRollInputs& rolls, Rng& rng, bool coverRearState);
+
 // Every wrapper's rout store before 00498be0 / 00498990 (Q6): formation (+0xb0) <- 0, then (the
 // two history calls, unported) the outcome code (+0xac) <- 2. Defender sites 48b50e, 48ce9d,
 // 48e4a7, 48f369; the 0048e740 attacker 48f450 / 48f46c.
 void collapseRoutedUnit(BattleUnit& unit);
 
-// The full moraleCheck -> resolveDefenderSlotOutcome composition for resolveAttack's
+// The full moraleCheckWithRoutStore -> resolveDefenderSlotOutcome composition for resolveAttack's
 // defender loop (the four wired defender rout sites; the 0048e740 attacker uses
 // relocateBrokenAttacker).
 // `unitIdx` is the unit whose morale is being checked, `opponentIdx` the
@@ -126,7 +134,7 @@ struct MoraleOutcomeResult {
 // The found branch's stat rolls (004671a0/00467340 through 00466b80) take the
 // attack's difficulty, its 00466610 time-of-day boost and its decrement log (kind 5).
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
-                                         const RuleTables& tables, const StatRollInputs& rolls,
+                                         const RuleTables& tables, const StatRollInputs& rolls, Rng& rng,
                                          bool coverRearState = false);
 
 // The resolver half of resolveMoraleOutcome, for a slot outcome the caller already has

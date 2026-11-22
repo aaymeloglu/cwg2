@@ -264,14 +264,6 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     return retreatOrDestroy(state, unitIdx, attackFromHex, state.units[size_t(unitIdx)].hexId, t, nullptr);
 }
 
-MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
-                          int difficulty, bool coverRearState) {
-    const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, t.unitTypes);
-    if (rout != MoraleOutcome::kStandFast) return rout;
-    return retreatCheck(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
-                        difficulty, coverRearState);
-}
-
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
                                                   int targetHex, const RuleTables& t, const StatRollInputs& rolls) {
     DefenderSlotResolution out;
@@ -279,9 +271,8 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
     if (slotOutcome == 0) return out;
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
     // 48c121/48dabc have no port pass): collapse before the search, on the found and
-    // the trapped branch alike (Q6). In the port this also precedes return fire and
-    // the second-exchange decrement of the same defender loop (the original fires
-    // first): accepted, WATCH S15-B3.
+    // the trapped branch alike (Q6). In the ranged port this still precedes the port's
+    // return round, which the original does not have: accepted, WATCH S15-B3.
     if (slotOutcome == 2) collapseRoutedUnit(state.units[size_t(unitIdx)]);
     const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, &rolls);
     out.morale.retreat = retreat;
@@ -297,9 +288,29 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
     return out;
 }
 
+void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls,
+                         Rng& rng) {
+    state.units[size_t(unitIdx)].stat7 = 1;
+    rollRoutHealth(state, unitIdx, t, rolls, rng);
+}
+
+MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
+                                       const StatRollInputs& rolls, Rng& rng, bool coverRearState) {
+    if (routCheck(state, unitIdx, opponentIdx, t.unitTypes) != MoraleOutcome::kStandFast) {
+        applyRoutCheckStore(state, unitIdx, t, rolls, rng);
+        return MoraleOutcome::kRout;
+    }
+    return retreatCheck(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
+                        rolls.difficulty, coverRearState);
+}
+
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
-                                         const RuleTables& t, const StatRollInputs& rolls, bool coverRearState) {
-    const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, t, rolls.difficulty, coverRearState);
+                                         const RuleTables& t, const StatRollInputs& rolls, Rng& rng,
+                                         bool coverRearState) {
+    // Port bound: 0048dee0 runs its 00463df0 loop (and so the 48e3db store) only when the attacker's entry
+    // +0xac is 0 (48e387), and scales its forward fire x0.25 / x1/6 for an entry +0xac of 1 / 2
+    // (48e133..48e184); whether a unit with a non-zero +0xac can attack is U (Q17).
+    const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState);
     // The ranged and short wrappers resolve a defender still on the target hex.
     const int targetHex = state.units[size_t(unitIdx)].hexId;
     return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, targetHex, t, rolls)

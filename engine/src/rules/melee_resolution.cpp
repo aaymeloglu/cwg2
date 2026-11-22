@@ -212,13 +212,6 @@ struct MeleeExchange {
             if (alive(def(i))) refreshUnitMorale(state, def(i), t);
     }
 
-    // Supply -1 when positive (the melee half of #50): CR 0xd.
-    static bool payOneSupply(BattleUnit& u) {
-        if (u.supply <= 0) return false;
-        u.supply -= 1;
-        return true;
-    }
-
     // Per defender: the terrain pair, kind 3 (00466870 health, then 00466730 org), supply -1, broke flag
     // (48afaf..48b001 / 48cc32..48cc7f).
     void defendersTerrainAndSupply() {
@@ -249,8 +242,7 @@ struct MeleeExchange {
             if (!active(i) || !alive(def(i))) continue;
             if (routCheck(state, def(i), att, t.unitTypes) == MoraleOutcome::kStandFast) continue;
             defenderOutcome[i] = 2;
-            state.units[size_t(def(i))].stat7 = 1;
-            rollRoutHealth(state, def(i), t, in.rolls, in.rng);
+            applyRoutCheckStore(state, def(i), t, in.rolls, in.rng);
         }
     }
 
