@@ -9259,7 +9259,13 @@ Audit findings, none needed for #50/#52/#53 (1D, the auditor's reading of `my_48
 ## Stage 18 — the ranged wrappers' remaining order fixes (#70, #71, #72, #73) (2026-11-22)
 
 Ported from the Stage 17 audit findings A2, A3, B1, B2 (above). The coordinator re-read each against
-`objdump` of the exe (`0048dee0`, `0048e740`); all hold, so they are now 2D:
+`objdump` of the exe (`0048dee0`, `0048e740`); all hold, so they are now 2D. The lane review and the
+whole-stage audit each walked both wrappers again and found the stage faithful (the audit also confirmed
+that CR 0x1c and 0x1d in `00492130` both just call `00467860` and ignore params 3–6, and that `00466b80`
+reseeds on every call, so pair-versus-pair order changes only the decrement-log order). No oracle dump
+covers a ranged or short-range attack, so these rest on the bytes.
+
+Original pins:
 - **#70 (A2).** `48e0dc..48e112`: one loop over every defender slot, `00466870(D, 3)` then
   `00466730(D, 3)`, no men test, before the single `004654d0` call at `48e129`. Only the hot-lead pair
   (`48e28f`/`48e2a4`) sits in the per-defender fire loop.
