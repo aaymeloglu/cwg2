@@ -635,3 +635,52 @@ TEST_CASE("Exchange 2 fires 00465830 (H, the HandtoHand column); exchange 1 fire
     CHECK(defenderLoss(false) == 1);
     CHECK(defenderLoss(true) > 2);
 }
+
+namespace {
+// Grass, class 1, both formations, Flee 3, Rest 1, with the given H-Attack (col 24) and H-Defend (col 26).
+TerrFxTable grassWithDamage(int hAttack, int hDefend) {
+    std::string tsv = kTerrFxHeader;
+    for (const char* formation : {"0", "1"}) {
+        std::vector<std::string> cells(29, "0");
+        cells[0] = "1"; cells[1] = "Grass"; cells[2] = "1"; cells[3] = formation; cells[4] = "Grass";
+        cells[6] = "1"; cells[9] = "3"; cells[11] = "1"; cells[12] = "6"; cells[13] = "2"; cells[16] = "3";
+        cells[24] = std::to_string(hAttack); cells[26] = std::to_string(hDefend); cells[27] = "Grass"; cells[28] = "Grass";
+        for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
+        tsv += "\r\n";
+    }
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+}  // namespace
+
+TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchange 1's terrain pair floors is "
+          "routed by exchange 2's ratchet: -3 history in 0048aba0 (clamped at -20), none in 0048c510",
+          "[stage16][exchange2]") {
+    // H-Attack 60: the attacker's kind-4 health roll (N 30, f = 19) runs after exchange 1's ratchet, taking
+    // stat8 from 25 to the floor before exchange 2's ratchet, whose stat < 2 escape (00464760) routs it.
+    CombatFixture t;
+    t.terrFx = grassWithDamage(/*hAttack=*/60, /*hDefend=*/0);
+    t.weapons.rows.push_back({"507", "0", "150", "150", "0", "8", "1", "", "", "", "", "", ""});
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        // The attacker stands in exchange 1 on its attack number (a 99s leader lifts it over 1.2); the defender,
+        // carrying the stronger weapon, stands on its support ratios.
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
+                                                   {2000, 1, kDefenderHex, 9001, 507, 1500}});
+        standInLine(model.state.units[0]);
+        standInLine(model.state.units[1]);
+        if (rear) model.state.units[1].attackedFromDir.fill(true);
+        LeaderState leader;
+        leader.u6 = leader.u7 = leader.u8 = 99;
+        model.state.leaders.push_back(leader);
+        BattleUnit& a = model.state.units[0];
+        a.leaderIdx = 0;
+        a.stat8 = 25;
+        a.historyStat = -19;
+        const AttackResult r = attackOnce(model.state, t, chargeOptions());
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 2);
+        REQUIRE(r.attackerSlotOutcome == 2);
+        CHECK(model.state.units[0].outcomeCode == 2);  // exchange 2 stores the slot in both wrappers
+        CHECK(model.state.units[0].historyStat == (rear ? -19 : -20));
+    }
+}

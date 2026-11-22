@@ -151,7 +151,10 @@ void BattleState::moveUnit(int unitIdx, int toHexId) {
 void BattleState::placeUnitInRosterOrder(int unitIdx, int toHexId) {
     moveUnit(unitIdx, toHexId);
     const auto it = unitsByHex_.find(toHexId);
-    if (it != unitsByHex_.end()) std::sort(it->second.begin(), it->second.end());
+    // Roster order, not vector order: an arrived reinforcement is appended to `units` (addUnit).
+    if (it != unitsByHex_.end())
+        std::sort(it->second.begin(), it->second.end(),
+                  [this](int a, int b) { return units[size_t(a)].rosterIndex < units[size_t(b)].rosterIndex; });
 }
 
 void BattleState::evictUnit(int unitIdx) {

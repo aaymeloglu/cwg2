@@ -231,7 +231,7 @@ struct BattleState {
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
     int addUnit(BattleUnit unit);
     void moveUnit(int unitIdx, int toHexId);
-    // 00497550: moveUnit, then the destination cell's occupant list in roster (unit index) order, as
+    // 00497550: moveUnit, then the destination cell's occupant list in roster (rosterIndex) order, as
     // 00412950 rebuilds it (task-time pin B9; the dispatch and the slot setup read that order).
     void placeUnitInRosterOrder(int unitIdx, int toHexId);
     // Original removal clears the hex (00498be0 -> 004974c0). The port keeps

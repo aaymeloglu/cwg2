@@ -614,8 +614,9 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
         CHECK(r.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
         CHECK(r.charged);
         CHECK(r.chargeCost == expectedCost);
-        // The Charge debit, beside the aggregate's own pool delta for the attacker's side.
-        CHECK(st.moralePool[0] == poolBefore - expectedCost + r.attackerMoraleChange);
+        // The equal casualty-floor losses cancel in the aggregate, so the pool shows the Charge debit alone.
+        CHECK(r.attackerMoraleChange == 0);
+        CHECK(st.moralePool[0] == poolBefore - expectedCost);
         CHECK(st.units[0].historyStat == historyBefore + rollsUsed);
     }
 }

@@ -1,6 +1,7 @@
 // Stage 16 T4: 00463840's three results (classifyMeleeDispatch) and the wrapper they select.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <optional>
@@ -296,5 +297,12 @@ TEST_CASE("[corpus] 00498990 step 1 can refuse a lifted melee attacker on shippe
             CHECK(chooseAttackerRelocation(model.state, *idx, hex, defenderHex, t).hexId == hex);
         model.state.moveUnit(*idx, kLiftedHexId);
         CHECK_FALSE(admitsOnOriginalMap(model.state, *idx, hex, t));
+        // 00498990 still re-places the lifted attacker somewhere on the board (step 2, step 3, or the port
+        // bound S15-B1 keeping its hex when step 3 finds nothing).
+        relocateBrokenAttacker(model.state, *idx, 0, hex, defenderHex, t);
+        const int placed = model.state.units[size_t(*idx)].hexId;
+        CHECK(placed != kLiftedHexId);
+        const std::vector<int>& there = model.state.unitsAt(placed);
+        CHECK(std::find(there.begin(), there.end(), *idx) != there.end());
     }
 }

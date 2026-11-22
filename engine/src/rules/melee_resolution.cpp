@@ -198,7 +198,6 @@ struct MeleeExchange {
                                                            /*leaderRearBonus=*/false, &menLost);
             defenderMenLost[i] += menLost;
             result.defenderCasualties += menLost;
-            ctx.defenderCasualtiesByIdx.emplace_back(def(i), menLost);
             tallyLeaderCasualty(result, cas, /*victimIsAttacker=*/false);
             if (alive(def(i)))
                 applyHotLeadStatDamage(state, def(i), TerrainDamageClass::kDefend, severity, in.rolls);
@@ -417,6 +416,11 @@ void resolveMeleeAttack(MeleeContext& ctx) {
                 if (!exchange.broke[i]) ctx.tailDefenders.push_back(ctx.defenders[i]);
         }
     }
+
+    // 00462190 walks the defender slots once, reading each slot's men-lost accumulator (0x519e50 + 4i), which
+    // spans both exchanges.
+    for (size_t i = 0; i < exchange.n; ++i)
+        ctx.defenderCasualtiesByIdx.emplace_back(ctx.defenders[i], exchange.defenderMenLost[i]);
 
     // The wrapper tail (48d1fa / 48d20a): an attacker whose +0xac is 5 (only reachable through the 48cd74
     // quirk value) is deleted by 0046c670 -- off the board, men 0, no casualty tally (task-time pin).

@@ -30,6 +30,7 @@
 
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/movement.h"
 #include "rules/stat_roller.h"
 #include "shell/screens/battle_screen.h"
 
@@ -252,6 +253,9 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
             CHECK(after.units[i].stat8 == replay.units[i].stat8);
         }
     }
+
+    // ---- A2e no unit leaves an attack lifted (Stage 16 T6: kLiftedHexId never outlives resolveAttack) ----
+    for (const BattleUnit& u : after.units) CHECK(u.hexId != kLiftedHexId);
 
     // ---- A2d leader health band ----
     for (const LeaderState& l : after.leaders) {
