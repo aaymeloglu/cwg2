@@ -896,6 +896,33 @@ TEST_CASE("resolveDefenderSlotOutcome: slot 0 is a no-op, slot 2 collapses befor
         CHECK(r.morale.retreatHexId == fromTarget);
         CHECK(b.state.units[size_t(d)].hexId == fromTarget);
     }
+    SECTION("a search result equal to the target hex traps it too (498ca1..498cab, mode 0)") {
+        // Everything is closed but the empty target hex 2020 and two lone stack-incompatible friends on two
+        // of its neighbours that touch each other. From 2020 both are roots; from one, the other is a root;
+        // from that one the empty 2020 admits, so the search from 2020 ends on 2020.
+        SearchBoard b;
+        const auto [col, row] = hexColRow(2020);
+        const auto around = hexNeighbors(col, row);
+        int first = -1;
+        for (size_t k = 0; k < 6 && first < 0; ++k) {
+            const int a = hexIdOf(around[k].first, around[k].second);
+            const int c = hexIdOf(around[(k + 1) % 6].first, around[(k + 1) % 6].second);
+            if (a != 2019 && c != 2019) first = int(k);
+        }
+        REQUIRE(first >= 0);
+        const int f1 = hexIdOf(around[size_t(first)].first, around[size_t(first)].second);
+        const int f2 = hexIdOf(around[size_t(first + 1) % 6].first, around[size_t(first + 1) % 6].second);
+        b.blockAllExcept({2020, f1, f2, 2030});
+        const int d = b.add(kInfantry, 2030, 1);
+        b.add(kInfantry, 2019, 0);
+        b.add(kInfantry, f1, 1);
+        b.add(kInfantry, f2, 1);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(),
+                                                                    kBeginnerNoLog);
+        CHECK(r.slotOutcome == 5);
+        CHECK(r.morale.kind == CombatOutcomeKind::kSurrenderDestroy);
+        CHECK(b.state.unitsAt(2020).empty());
+    }
     SECTION("a search result equal to the unit's own hex traps it (498c99)") {
         SearchBoard fresh;
         const int f = fresh.add(kInfantry, 2020, 1);
