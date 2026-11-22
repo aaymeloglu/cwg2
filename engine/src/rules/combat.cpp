@@ -1483,6 +1483,13 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     // collapsed `defenders` to size 1; Arm A/B are mutually exclusive in real play, see stackChoiceRequired's
     // own citation).
     const bool twoDefenderStack = result.dispatch == CombatDispatch::kRangedMutual && defenders.size() == 2;
+    const bool shortRange = result.dispatch == CombatDispatch::kShortNoReturn;
+    // 0048dee0 runs every defender's terrain pair 00466870/00466730(D, 3) before its forward fire
+    // (48e0dc..48e112, no men test), so the shot reads the defenders after it (#70). 0048e740 runs its pair
+    // after the fire, beside the hot-lead pair (below).
+    if (shortRange)
+        for (int defenderIdx : defenders)
+            applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, std::nullopt);
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         // A Range >= 1 attacker: the old gate's Range-0 term made the flag 0 (0048dee0 / 0048e740 pass 0).
@@ -1494,15 +1501,24 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
                                     .coverRearState = false,
                                     .indirectFireMultiplier = forwardIndirectMultiplier};
         // Main/forward round: the defender is the victim -> Prepared cover is eligible (Batch C2).
+        // The leader roll's rear argument (00462a60 arg 5, +0.05 at 462bda) is fixed per wrapper, not the
+        // attack's rear flag (#72): 0048dee0 pushes 1 (48e26a); 0048e740 pushes ebx, zeroed at 48ea4f and
+        // not rewritten before 48ec5a.
         const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, SeverityInputs{.preparedCoverEligible = true},
-                                         /*leaderArg=*/0, /*leaderRearBonus=*/result.rearAttack,
+                                         /*leaderArg=*/0, /*leaderRearBonus=*/shortRange,
                                          &result.defenderCasualties);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/false);
-        // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3): both ranged wrappers
-        // carry the defender-role pair in their forward step.
-        if (state.units[size_t(defenderIdx)].men > 0)
-            applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, shot.severity);
+        // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3), in the forward step:
+        // both pairs in 0048e740, hot-lead first (48ec7d/48ec92, then terrain 48ec9f/48ecac; the port runs
+        // terrain first: same values, since every stat roll reseeds, only the decrement-log order differs);
+        // hot-lead only in 0048dee0 (48e28f/48e2a4), whose terrain pair ran before the fire.
+        if (state.units[size_t(defenderIdx)].men > 0) {
+            if (shortRange)
+                applyHotLeadStatDamage(state, defenderIdx, TerrainDamageClass::kDefend, shot.severity, in.rolls);
+            else
+                applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, shot.severity);
+        }
         // Per-attack morale refresh (00467860, CR 0x1c at 48ed45) before the defender's morale check reads
         // stat9. The original refreshes every defender in a pass after all fire (48ed22..48ed53) and again in
         // the morale loop (48f161); the port's single refresh matches them unless a later defender's shot
@@ -1515,6 +1531,11 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     // 0048dee0 48e365..48e385; combat.md Stage 16 T1 Q11). The checks read the attacker's supply through
     // 00463f20 (4641cc -> 4657c8) and 00465420, so a supply-1 attacker is seen with 0 (#50).
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component only: 00466870/00466730(att,
+    // 4), once in both wrappers, after all forward fire and before the flat -1 and every morale check (0048e740
+    // 48ed5d/48ed6d, 0048dee0 48e34d/48e35d; #73). The defender checks read the attacker after it (routCheck's
+    // ratio, checkedUnitUnsupported ratio2, the shooter strength). The attacker takes no fire before here.
+    applyRoleDecrement(in, attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
     if (payOneSupply(attacker)) result.supplyCost = 1;
 
     // The morale loop (0048e740 48f14a..48f24b; 0048dee0 48e3b1..48e543), in slot order after all fire.
@@ -1564,14 +1585,6 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         if (state.units[size_t(attackerIdx)].men <= 0)
             result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     }
-
-    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component ONLY: 00466870/00466730(att,
-    // 4), unconditional in both wrappers, gated here on the attacker still being alive. Port bound (WATCH
-    // S15-B3): the original runs the pair once, before the flat -1 and every morale check (0048e740
-    // 48ed5d/48ed6d, 0048dee0 48e34d/48e35d), so the defender checks read the attacker's stat7/stat8 after
-    // it; the port runs it after the defender morale loop and the return round.
-    if (state.units[size_t(attackerIdx)].men > 0)
-        applyRoleDecrement(in, attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
 
     // The attacker check (0048e740 48f251..48f330), kRangedMutual only: it runs iff some defender has Range > 1
     // and stood (48f251), against the last such defender, after CR 0x1c on the attacker (48f28c) -- 00463f20
@@ -1947,6 +1960,16 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         awardVp(state, attacker.side, morale.attackerVp);
         state.moralePool[size_t(primaryDefender.side)] += morale.defenderPoolDelta;
         awardVp(state, primaryDefender.side, morale.defenderVp);
+    }
+
+    // 0048dee0's tail stat9 refresh (48e567..48e596, #71), after 00498990, 00462190 and 0048f7a0:
+    // 00496e00(0x1d, 1, ...) runs CR 0x1d on each defender whose out flag is clear (496e4b; the ranged
+    // wrappers never set one), then CR 0x1c on the attacker, at their final hexes. A 0-men unit is skipped
+    // (the melee tails' port bound 4). 0048e740 has no tail refresh.
+    if (result.dispatch == CombatDispatch::kShortNoReturn) {
+        for (int defenderIdx : defenders)
+            if (state.units[size_t(defenderIdx)].men > 0) refreshUnitMorale(state, defenderIdx, tables);
+        if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);
     }
 
     // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution, over the

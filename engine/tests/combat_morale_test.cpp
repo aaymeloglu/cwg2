@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
 #include <vector>
 
 #include "combat_test_util.h"
@@ -1182,15 +1183,31 @@ struct RangedDuel {
     TransFxTable transFx = makeUniformTransFx();
     BattleState st;
 
-    RangedDuel(int cols, int rows, int attackerHex, int defenderHex, int partnerHex = -1)
+    // Every unit carries `weaponId` (default 506; 502 makes an adjacent attack kShortNoReturn). With
+    // `ledDefender`, the defender (units[1]) is led by leader 5000, the commander of org 7000.
+    RangedDuel(int cols, int rows, int attackerHex, int defenderHex, int partnerHex = -1, int weaponId = 506,
+               bool ledDefender = false)
         : map(makeUniformMap(cols, rows)) {
         weapons.rows.push_back({"506", "5", "50", "50", "0", "8", "1"});  // Range 5, weak Power
         std::vector<UnitRecord> units = {makeUnit(1000, 0, attackerHex, 0, 9001, 5, 200, 200),
                                          makeUnit(2000, 1, defenderHex, 0, 9002, 5, 200, 200)};
         if (partnerHex >= 0) units.push_back(makeUnit(1001, 0, partnerHex, 0, 9001, 5, 200, 200));
-        ScenarioSet set = makeSet(units, unitTypes, weapons);
-        for (auto& u : set.roster.units) u.weaponId = 506;
-        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        for (auto& u : units) u.weaponId = weaponId;
+        std::vector<LeaderRecord> leaders;
+        std::vector<OrgRecord> orgs;
+        if (ledDefender) {
+            LeaderRecord commander;
+            commander.id = 5000;
+            OrgRecord org;
+            org.id = 7000;
+            org.leaderId = org.u18 = 5000;
+            leaders.push_back(commander);
+            orgs.push_back(org);
+            units[1].leaderId = 5000;
+            units[1].orgNodeId = 7000;
+        }
+        ScenarioSet set;
+        set.roster = resolveRoster(units, leaders, orgs, unitTypes, weapons);
         st = buildBattleState(set);
         for (BattleUnit& u : st.units) u.supply = 8;
         BattleUnit& d = st.units[1];
@@ -2600,4 +2617,152 @@ TEST_CASE("leaderInfluenceValue clamps every slot to [1,99]; a leaderless unit r
                             LeaderInfluenceSlot::kBreakpoint})
         CHECK(leaderInfluenceValue(st, leaderless, slot) == 1.0);
     CHECK(leaderU7For(st, leaderless) == 1);
+}
+
+namespace {
+// makeUniformTerrFx()'s Grass rows (H-Rest 0) with the terrain damage columns O-Attack, H-Attack, O-Defend
+// and H-Defend set as given.
+TerrFxTable grassTerrFx(int oAttack, int hAttack, int oDefend, int hDefend) {
+    std::string tsv = kTerrFxHeader;
+    for (const char* formation : {"0", "1"}) {
+        tsv += std::string("1\tGrass\t1\t") + formation + "\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t" +
+               std::to_string(oAttack) + "\t" + std::to_string(hAttack) + "\t" + std::to_string(oDefend) + "\t" +
+               std::to_string(hDefend) + "\tGrass\tGrass\r\n";
+    }
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+size_t firstRecord(const AttackResult& r, int unitIdx, DecrementSource source, int kind) {
+    const auto it = std::find_if(r.decrementLog.begin(), r.decrementLog.end(), [&](const DecrementRecord& rec) {
+        return rec.unitIdx == unitIdx && rec.source == source && rec.kind == kind;
+    });
+    return size_t(it - r.decrementLog.begin());
+}
+}  // namespace
+
+TEST_CASE("resolveAttack: 0048dee0 runs the defender terrain pair before its shot, so the Defend columns change "
+          "short-range casualties; 0048e740 runs it after the fire (#70: 48e0dc..48e112)", "[stage18][terrain-pair]") {
+    const auto casualties = [](int weaponId, int defenderHex, int oDefend, int hDefend) {
+        RangedDuel f(4, 5, 101, defenderHex, -1, weaponId);
+        f.terrFx = grassTerrFx(0, 0, oDefend, hDefend);
+        passDifficultyGate(f.st.units[0]);  // the short-range ladder's 004651c0 rung
+        for (BattleUnit& u : f.st.units) u.men = u.origMen = 4000;  // casualties well above the 1-man floor
+        f.st.units[1].stat7 = f.st.units[1].stat8 = 30;             // below 00475180's saturation
+        const AttackResult r = f.attack(defenderHex);
+        REQUIRE(r.ok);
+        return std::make_pair(r.dispatch, r.defenderCasualties);
+    };
+    SECTION("kShortNoReturn: O-/H-Defend 8/14 lower the defender's stat7/stat8 before the shot reads them") {
+        const auto [dispatch, withTerrain] = casualties(502, 102, 8, 14);
+        REQUIRE(dispatch == CombatDispatch::kShortNoReturn);
+        CHECK(withTerrain != casualties(502, 102, 0, 0).second);
+    }
+    SECTION("kRangedMutual: the pair follows the fire, so the casualties do not depend on it") {
+        const auto [dispatch, withTerrain] = casualties(506, 104, 8, 14);
+        REQUIRE(dispatch == CombatDispatch::kRangedMutual);
+        CHECK(withTerrain == casualties(506, 104, 0, 0).second);
+    }
+}
+
+TEST_CASE("resolveAttack: the ranged leader roll's rear argument is fixed per wrapper, 1 in 0048dee0 and 0 in "
+          "0048e740, whatever the attack's rear flag (#72: 48e26a; 48ea4f, 48ec5a)", "[stage18][leader-rear]") {
+    // Adjacent, so 00463840 can mark the attack rear. Every draw is 3. The shot alone leaves 00462b80's
+    // chance below 3 points, so the leader is hit only when the rear argument adds its 5 (462bda).
+    const auto leaderHits = [](int weaponId, int defenderHex, bool rear) {
+        RangedDuel f(4, 5, 101, defenderHex, -1, weaponId, /*ledDefender=*/true);
+        REQUIRE(f.st.units[1].leaderIdx >= 0);
+        passDifficultyGate(f.st.units[0]);
+        if (rear) f.st.units[1].attackedFromDir.fill(true);
+        const AttackResult r = f.attack(defenderHex, /*rollValue=*/3);
+        REQUIRE(r.ok);
+        REQUIRE(r.rearAttack == rear);
+        return std::make_pair(r.dispatch, r.leadersCasualty);
+    };
+    for (const bool rear : {false, true}) {
+        INFO("rear=" << rear);
+        CHECK(leaderHits(502, 102, rear) == std::make_pair(CombatDispatch::kShortNoReturn, 1));
+        CHECK(leaderHits(506, 102, rear) == std::make_pair(CombatDispatch::kRangedMutual, 0));
+    }
+}
+
+TEST_CASE("resolveAttack: a kShortNoReturn attack ends with CR 0x1d on each defender and CR 0x1c on the attacker "
+          "(#71: 00496e00 at 48e571, 48e591)", "[stage18][tail-refresh]") {
+    RangedDuel f(4, 5, 101, 102, -1, 502);
+    passDifficultyGate(f.st.units[0]);
+    const int attackerStat9Before = f.st.units[0].stat9;
+    const AttackResult r = f.attack(102);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+    REQUIRE(f.st.units[1].men > 0);
+    // Each stored stat9 is what a refresh of the final state gives; the attacker's moved off its pre-attack value.
+    BattleState fresh = f.st;
+    const RuleTables tables{f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx};
+    for (int idx : {0, 1}) {
+        INFO("unit " << idx);
+        refreshUnitMorale(fresh, idx, tables);
+        CHECK(f.st.units[size_t(idx)].stat9 == fresh.units[size_t(idx)].stat9);
+    }
+    CHECK(f.st.units[0].stat9 != attackerStat9Before);
+}
+
+TEST_CASE("resolveAttack: the kShortNoReturn tail refresh reaches a retreated defender at its final hex "
+          "(#71: 00496e00 at 48e571)", "[stage18][tail-refresh]") {
+    // The [rout-store] defender routs and retreats. The found branch refreshes it at the hex it left
+    // (applyFoundBranch); only the tail refresh reads its destination, here "Woods" (u2 2, TerrFx 2), whose
+    // Morale is 13 against Grass's 3.
+    const auto run = [](int woodsHex) {
+        RangedDuel f(4, 5, 101, 102, -1, 502);
+        const std::string transTsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n2\t2\t0\t0\tWoods\t\t\r\n";
+        f.transFx = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
+        std::string fxTsv = kTerrFxHeader;
+        for (const char* id : {"1", "2"})
+            for (const char* formation : {"0", "1"})
+                fxTsv += std::string(id) + "\tT\t1\t" + formation + "\tT\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t" +
+                         (id[0] == '1' ? "3" : "13") + "\t1\t0\t0\t-8\t-8\t0\t0\t0\t0\t0\tT\tT\r\n";
+        f.terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(fxTsv.data()), fxTsv.size(), "TERRFX.TXT");
+        if (woodsHex >= 0) hexRef(f.map, woodsHex).u2 = 2;
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+        BattleUnit& d = f.st.units[1];
+        d.stat7 = d.stat8 = 5;
+        d.stat10 = d.stat11 = 0;
+        const AttackResult r = f.attack(102);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        REQUIRE(f.st.units[1].men > 0);
+        BattleState fresh = f.st;
+        refreshUnitMorale(fresh, 1, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx});
+        return std::make_tuple(r.defenderRetreatHexId, f.st.units[1].stat9, fresh.units[1].stat9);
+    };
+    const int destination = std::get<0>(run(-1));
+    REQUIRE(destination >= 0);
+    REQUIRE(destination != 102);
+    const auto [hex, stored, refreshed] = run(destination);
+    REQUIRE(hex == destination);
+    CHECK(stored == refreshed);
+    CHECK(stored != std::get<1>(run(-1)));  // the Woods Morale really reached the stored value
+}
+
+TEST_CASE("resolveAttack: the ranged attacker's terrain pair runs after the forward fire and before the defender "
+          "morale checks (#73: 48ed5d/48ed6d, 48e34d/48e35d)", "[stage18][terrain-pair]") {
+    for (const auto& [weaponId, defenderHex] : std::vector<std::pair<int, int>>{{506, 104}, {502, 102}}) {
+        INFO("weapon " << weaponId);
+        // The [rout-store] defender: routCheck fires, so its check leaves a kind-6 health record.
+        RangedDuel f(4, 5, 101, defenderHex, -1, weaponId);
+        f.terrFx = grassTerrFx(6, 6, 0, 0);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+        BattleUnit& d = f.st.units[1];
+        d.stat7 = d.stat8 = 5;
+        d.stat10 = d.stat11 = 0;
+        const AttackResult r = f.attack(defenderHex);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        const size_t attackerPair = firstRecord(r, 0, DecrementSource::kTerrain, 4);
+        const size_t defenderCheck = firstRecord(r, 1, DecrementSource::kRoutHealth, 6);
+        REQUIRE(defenderCheck < r.decrementLog.size());
+        CHECK(attackerPair < defenderCheck);
+        CHECK(firstRecord(r, 1, DecrementSource::kHotLead, 3) < attackerPair);
+    }
 }

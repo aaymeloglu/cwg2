@@ -9255,3 +9255,41 @@ Audit findings, none needed for #50/#52/#53 (1D, the auditor's reading of `my_48
 - **C4.** `0x4f4924` (the armed Charge flag) is zeroed on entry to both ranged wrappers (`48e7c7`,
   `48df69`), so the port's clear on every ranged order is faithful; ledger S15-D27's "only at the four
   ladder sites" is wrong.
+
+## Stage 18 — the ranged wrappers' remaining order fixes (#70, #71, #72, #73) (2026-11-22)
+
+Ported from the Stage 17 audit findings A2, A3, B1, B2 (above). The coordinator re-read each against
+`objdump` of the exe (`0048dee0`, `0048e740`); all hold, so they are now 2D. The lane review and the
+whole-stage audit each walked both wrappers again and found the stage faithful (the audit also confirmed
+that CR 0x1c and 0x1d in `00492130` both just call `00467860` and ignore params 3–6, and that `00466b80`
+reseeds on every call, so pair-versus-pair order changes only the decrement-log order). No oracle dump
+covers a ranged or short-range attack, so these rest on the bytes.
+
+Original pins:
+- **#70 (A2).** `48e0dc..48e112`: one loop over every defender slot, `00466870(D, 3)` then
+  `00466730(D, 3)`, no men test, before the single `004654d0` call at `48e129`. Only the hot-lead pair
+  (`48e28f`/`48e2a4`) sits in the per-defender fire loop.
+- **#71 (A3).** `48e567`: `00496e00(0x1d, 1, 0, −1.0)`, then `48e591` `00492130(0x1c, att, 0, −1, 0,
+  −1.0)`. `00496e00` runs CR 0x1d on each defender slot whose out flag `[0x519e80+4i]` is 0 (`496e4b`);
+  `0048dee0` never writes that array, so every slot is refreshed. Port: 0-men units skipped (the melee
+  tails' port bound 4).
+- **#72 (B1).** `48e26a` pushes 1 as `00462a60` arg 5; `0048e740` pushes `ebx` at `48ec5a`, and no
+  instruction between `48ea4f` (`xor ebx, ebx`) and `48ec5a` writes `ebx`.
+- **#73 (B2).** `48ed5d`/`48ed6d` follow the defender CR 0x1c pass (`48ed22..48ed53`) and precede the −1
+  at `48ed75`; `48e34d`/`48e35d` follow the CR 0x1c pass (`48e312..48e343`) and precede the −1 at
+  `48e365`. The port's return round (its counter-battery stand-in, `48eda6..48f131`) now runs after the
+  pair, as the block it stands in for does.
+
+Seen again, not ported: `0048dee0` calls `004654d0` once (`48e129`, against slot 0) and reuses that
+firepower for every defender (`48e1b8..48e2ee`); the port draws firepower per defender. Already recorded
+for both wrappers under the Stage 16 T1 supply-order facts ("computed once against D0").
+
+Grind attribution (`origin/main` vs each commit; the Stage 16 baseline command set):
+- #73: WASH2 t1h1 ranged attack 0→136, attacker casualties 3→2 (the port's return round reads the
+  attacker after its terrain pair); side-1 men +1.
+- #71: the reported attacker stat9 of the three short-range attacks is now refreshed (2VICKS5 att 57:
+  90→74; WASH2 att 43: 90→79; BULL1 grind att 2006: 90→81 on every line). No casualty or outcome change.
+- #72: BULL1 grind (short-range Specialist): a leader hit in attack 3 (stat9 57→55, same casualties),
+  then attacks 4–5 follow from it.
+- #70: 2VICKS5 att 57's casualties 31→29 (and the knock-on pool changes); BULL1 grind casualties fall
+  in every attack (113→104 in attack 1), stat9 of attack 5 46→47.
