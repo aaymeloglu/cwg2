@@ -1321,6 +1321,74 @@ TEST_CASE("resolveAttack: a kRangedMutual routCheck rout stores stat7 <- 1 and r
     }
 }
 
+namespace {
+// A kRangedMutual attack on a hex holding two defenders, D0 (units[1], the primary) and D1 (units[2]). The
+// attacker's org stats sit below its breakpoint, so routCheck's ratio (opponent strength over the
+// attacker's hex) decides it: a full-strength opponent routs it, a 20-man one does not.
+struct TwoDefenderVolley {
+    RangedDuel f{4, 5, 101, 104};
+    TwoDefenderVolley(int d0Weapon, int d1Weapon, int d0Men, int d1Men) {
+        std::vector<UnitRecord> units = {makeUnit(1000, 0, 101, 0, 9001, 5, 200, 200),
+                                         makeUnit(2000, 1, 104, 0, 9002, 5, d0Men, 200),
+                                         makeUnit(2001, 1, 104, 0, 9002, 5, d1Men, 200)};
+        ScenarioSet set = makeSet(units, f.unitTypes, f.weapons);
+        set.roster.units[0].weaponId = 506;
+        set.roster.units[1].weaponId = d0Weapon;
+        set.roster.units[2].weaponId = d1Weapon;
+        set.roster = resolveRoster(set.roster.units, {}, {}, f.unitTypes, f.weapons);
+        f.st = buildBattleState(set);
+        for (BattleUnit& u : f.st.units) u.supply = 8;
+        for (int i : {1, 2}) {
+            BattleUnit& d = f.st.units[size_t(i)];
+            d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 100;
+        }
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = 5;
+        passWorthiness(a);
+    }
+};
+}  // namespace
+
+TEST_CASE("resolveAttack: the kRangedMutual attacker check runs against the last standing Range > 1 "
+          "defender (#53: 48f22c..48f275)", "[stage17][attacker-check]") {
+    SECTION("D0 Range 1, D1 Range 5: checked against D1 (full strength), so routCheck routs it. D0 is out of "
+            "return reach, so only CR 0x1c at 48f28c replaces the stale stat9 99; with org stats 28, just below "
+            "the breakpoint, stat9 99 would put routCheck's combined score over 89 and stand fast") {
+        TwoDefenderVolley v(502, 506, 200, 200);
+        v.f.st.units[0].stat7 = v.f.st.units[0].stat8 = 28;
+        v.f.st.units[0].stat9 = 99;
+        const AttackResult r = v.f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(hasRoutHealthRecord(r, 0));
+    }
+    SECTION("D0 Range 5, D1 Range 1: checked against D0") {
+        TwoDefenderVolley v(506, 502, 200, 200);
+        const AttackResult r = v.f.attack(104);
+        REQUIRE(r.ok);
+        CHECK(hasRoutHealthRecord(r, 0));
+    }
+    SECTION("both Range 5: the last one, D1 -- a 20-man D1 does not rout the attacker, a 20-man D0 does not "
+            "spare it") {
+        TwoDefenderVolley weakLast(506, 506, 200, 20);
+        const AttackResult r1 = weakLast.f.attack(104);
+        REQUIRE(r1.ok);
+        CHECK_FALSE(hasRoutHealthRecord(r1, 0));
+        TwoDefenderVolley weakFirst(506, 506, 20, 200);
+        const AttackResult r2 = weakFirst.f.attack(104);
+        REQUIRE(r2.ok);
+        CHECK(hasRoutHealthRecord(r2, 0));
+    }
+    SECTION("neither Range > 1: no attacker check") {
+        TwoDefenderVolley v(502, 502, 200, 200);
+        const AttackResult r = v.f.attack(104);
+        REQUIRE(r.ok);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK_FALSE(hasRoutHealthRecord(r, 0));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Stage 8 Task 3: per-attack morale refresh (combat_DrlRecomputeUnitMorale,
 // issue #16) -- refreshUnitMorale itself, plus the resolveAttack/orders.cpp

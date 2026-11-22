@@ -1519,9 +1519,16 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     // The morale loop (0048e740 48f14a..48f24b; 0048dee0 48e3b1..48e543), in slot order after all fire.
     // Port bound (WATCH S15-B3, ranged half): each defender's retreat or removal (00498be0) runs here, beside
     // its check; the original runs every check first and the resolver after the attacker's check.
-    for (int defenderIdx : defenders)
-        resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart, /*coverRearState=*/false,
-                              primaryDefenderIdx);
+    // 48f22c..48f23d: the attacker's opponent is the last defender with weapon Range > 1 whose final slot
+    // outcome is 0 (#53; combat.md Stage 16 T1 Q13). Port bound: a defender killed by fire counts as
+    // broken (kSurrenderDestroy); the original's loop has no men test and checks it anyway (U).
+    int attackerOpponentIdx = -1;
+    for (int defenderIdx : defenders) {
+        const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
+                                                             /*coverRearState=*/false, primaryDefenderIdx);
+        if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
+            attackerOpponentIdx = defenderIdx;
+    }
 
     // Return shot: the port gives kRangedMutual an ordinary return round. The original 0048e740 has none --
     // attacker casualties come only from the counter-battery block 48eda6..48f131 (combat.md Stage 16 T1
@@ -1548,9 +1555,8 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         // No attacker hot-lead here: 0048e740 has no ordinary return round (Q16); its only attacker-role
         // hot-lead call is inside the counter-battery block (#11).
         //
-        // Port bound (#53): 0048e740 refreshes the attacker's stat9 (CR 0x1c at 48f28c) right before checking
-        // it with 00463f20(att, opp), which reads the checked unit's stat9 (463f66, Q13); the port refreshes
-        // it after the return round instead, and its gate and opponent differ (the attacker check below).
+        // The counter-battery block refreshes the attacker after its fire (CR 0x1c at 48f0fa); the port's
+        // return round, its stand-in, does the same.
         if (state.units[size_t(attackerIdx)].men > 0) refreshUnitMorale(state, attackerIdx, t);
         // Presentation outcome (AttackResult::attackerOutcomeKind): casualties alone destroyed the attacker.
         if (state.units[size_t(attackerIdx)].men <= 0)
@@ -1563,16 +1569,18 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     if (state.units[size_t(attackerIdx)].men > 0)
         applyRoleDecrement(in, attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
 
-    // Attacker-side rout/retreat: 0048e740's attacker slot (48f42f..48f4bd), only for kRangedMutual, gated on
-    // the PRIMARY defender's weapon Range > 1 and its outcome kNone (still standing), skipped when the
-    // attacker is already destroyed. The attacker never goes through 00498be0: the rout store and 00498990
-    // follow below. Port bound (#53): the original's gate and opponent differ.
+    // The attacker check (0048e740 48f251..48f330), kRangedMutual only: it runs iff some defender has Range > 1
+    // and stood (48f251), against the last such defender, after CR 0x1c on the attacker (48f28c) -- 00463f20
+    // reads the checked unit's stat9 (463f66). One attacker slot in the port. Port bound: skipped for an
+    // attacker the port's return round destroyed (the original has no such round and no men test). The
+    // attacker never goes through 00498be0: the rout store and 00498990 follow below.
     std::optional<MoraleOutcome> attackerMorale;
     if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
-        primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
-        weaponIntCol(state.units[size_t(primaryDefenderIdx)], t.weapons, "Range", 0) > 1)
-        attackerMorale = moraleCheckWithRoutStore(state, attackerIdx, primaryDefenderIdx, t, in.rolls, in.rng,
+        attackerOpponentIdx >= 0) {
+        refreshUnitMorale(state, attackerIdx, t);
+        attackerMorale = moraleCheckWithRoutStore(state, attackerIdx, attackerOpponentIdx, t, in.rolls, in.rng,
                                                   /*coverRearState=*/false);
+    }
 
     // The flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left).
     if (attackerMorale && *attackerMorale != MoraleOutcome::kStandFast) {  // 48f434: slot outcome 0 skips

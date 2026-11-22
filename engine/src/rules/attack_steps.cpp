@@ -86,8 +86,9 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
     return hexDistance(shooter.hexId, state.units[size_t(targetIdx)].hexId) <= defenderReach;
 }
 
-void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx, int attackerIdx,
-                           int awayFromHex, bool coverRearState, int primaryDefenderIdx) {
+CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
+                                        int attackerIdx, int awayFromHex, bool coverRearState,
+                                        int primaryDefenderIdx) {
     BattleState& state = in.state;
     // Called once per defender from the ranged and short morale loop, after all forward fire and the flat
     // -1 (#50). Port bound (WATCH S15-B3, ranged half): the defender's 00498be0 resolution runs here beside
@@ -119,6 +120,7 @@ void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defen
         result.defenderRetreatHexId = thisRetreatHex;
         result.defenderTrappedDestroyed = thisTrappedDestroyed;
     }
+    return thisOutcomeKind;
 }
 
 }  // namespace cwg2

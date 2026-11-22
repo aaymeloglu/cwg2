@@ -74,10 +74,12 @@ inline bool payOneSupply(BattleUnit& unit) {
 // defender fires back only if the attacker's hex is within the defender's OWN weapon reach, max(Range, 1).
 bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int targetIdx);
 
-// resolveAttack's per-defender morale step (moraleCheck -> resolveDefenderSlotOutcome) folded into the
-// result: defenderRetreated / defenderDestroyed for every defender; the outcome kind, retreat hex and
-// trapped flag for the primary one. A defender at 0 men is a destroy with no morale check.
-void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx, int attackerIdx,
-                           int awayFromHex, bool coverRearState, int primaryDefenderIdx);
+// resolveAttack's per-defender morale step (moraleCheckWithRoutStore -> resolveDefenderSlotOutcome) folded
+// into the result: defenderRetreated / defenderDestroyed for every defender; the outcome kind, retreat hex
+// and trapped flag for the primary one. A defender at 0 men is a destroy with no morale check. Returns this
+// defender's outcome kind (kNone: it stood).
+CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
+                                        int attackerIdx, int awayFromHex, bool coverRearState,
+                                        int primaryDefenderIdx);
 
 }  // namespace cwg2
