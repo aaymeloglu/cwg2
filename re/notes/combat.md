@@ -9203,3 +9203,55 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
   `4c09c7..4c09da` zero `+0xa4..+0xa9` for every unit (same loop, no side test); the oracle shows it
   (2021's byte 3 cleared across the a2/a3 boundary). `resetUnitsForNewTurn` clears `attackedFromDir`
   beside `defensesThisTurn`, ahead of its side filter.
+
+## Stage 17 — the ranged and short morale order (#50, #52, #53) and the whole-stage audit (2026-11-22)
+
+Ported from the Stage 16 T1 pins Q11–Q13 (no re-derivation). `resolveFireExchange` now runs all forward
+fire, then the attacker's flat −1, then the defender morale loop; every ranged and short check goes
+through `moraleCheckWithRoutStore` (routCheck → stat7 ← 1 and `004671a0(unit, 0, 6)`; otherwise
+retreatCheck); the `0048e740` attacker check is gated on and run against the last defender with Range > 1
+and outcome 0, after CR 0x1c on the attacker. The lane reviewer re-checked the three 1D pins against raw
+bytes (`48e3db`: `edi` = 1 at `48e3ac`; `48f2be`: `esi` = 1 at `48f270`; `0048dee0` −1 at `48e365..48e385`,
+no backward jump across it): all hold, so those three are now 2D.
+
+Facts derived at task time (1D, `t1/V-ranged/raw-48e740.txt`):
+- The morale loop `48f14a..48f24b` has no men (`+0xbc`) test: a defender killed by fire is still checked
+  (what `00463df0`/`00463f20` return at 0 men is U). Port bound: such a defender counts as broken.
+- `48f0fa` is CR 0x1c on the attacker slot inside the counter-battery block (the port's return round,
+  its stand-in, refreshes the attacker likewise); `0048e740` has no tail refresh of the attacker.
+- Constants (raw PE): `[0x4ea478]` = 0.25, `[0x4ea480]` = 1/6 (the `0048dee0` entry-`+0xac` fire scale,
+  `fmul` at `48e14c` / `48e173`), `[0x4ea498]` = 1.5 (A1 below).
+
+Grind attribution (`origin/main` vs each commit; the Stage 16 baseline command set): #50 and #52 change
+nothing (no ranged routCheck rout and no supply-1 attacker occurs). #53 lowers the attacker's reported
+stat9 in 10 ranged attacks (MALVER2-ai1-end1 4, WASH2-ai1-end1 3, 2VICKS5-ai0-end1 3; by 1–14): the new
+CR 0x1c before the check now reads the attacker after its terrain pair. No casualty or outcome changes.
+
+Audit findings, none needed for #50/#52/#53 (1D, the auditor's reading of `my_48e740.s`, `raw-48e740.txt`,
+`my_48dee0.s`); issue drafts unless noted:
+- **A1.** `0048e740` `48eb50..48eb68`: with one defender (`[0x519e78]` = 1) whose weapon Range > 1, the
+  forward fire is ×1.5 (`[0x4ea498]`). The port has only the two-defender arm. Observable on every ranged
+  attack on a lone artillery defender. (Addition to #67.)
+- **A2.** `0048dee0` `48e0dc..48e112`: the defender terrain pair `00466870/00466730(D, 3)` runs before the
+  forward shot (`48e129`); only the hot-lead pair follows it (`48e28f`/`48e2a4`). The port runs terrain
+  after the shot, so short-range casualties on a non-zero O-/H-Defend hex differ (stat7/8 feed the
+  severity strength ratio and the men-killed count). `0048e740` runs it after the fire, as the port does.
+- **A3.** `0048dee0` `48e567..48e596`: after `00498990`, `00496e00(0x1d, 1, 0, …)` refreshes every
+  defender's stat9 at its final hex, then CR 0x1c on the attacker; the port's `kShortNoReturn` path has
+  neither (the melee path has the equivalent). Low impact.
+- **B1.** The leader roll's rear argument (`00462a60` arg 5, +0.05 at `462bda`): `0048e740` passes 0
+  (`ebx` zeroed at `48ea4f`, `48ec5a`), `0048dee0` a literal 1 (`48e26a`); the port passes
+  `result.rearAttack`. (Already noted under "The leader roll's rear argument (Task: T5)"; no issue yet.)
+- **B2.** The attacker terrain pair runs before the −1 and every morale check (`48ed5d`/`48ed6d`;
+  `48e34d`/`48e35d`); the port runs it after the morale loop and the return round, so the defender checks
+  read the attacker's pre-pair stat7/stat8 (routCheck's ratio via `00475180(opponent)` at
+  `463eb3..463ecf`, `checkedUnitUnsupported` ratio2, the shooter strength). Recorded in ledger S15-B3.
+- **C1.** The `0048dee0` entry-`+0xac` fire scale (`48e133..48e184`): same unknown as Q17; recorded in the
+  `resolveMoraleOutcome` port-bound comment.
+- **C2.** The pre-fire `00496e00(0x1d)` (`48e9c3`, `48e0a4`) has no effect in the port today (the post-fire
+  refresh overwrites it first); its only consumer would be `00464330` (#67).
+- **C3.** The ranged tails also call `0040c920` (the abatis strip): `0048dee0` `48e68a..48e699` when every
+  defender slot broke, `0048e740` `48f4d5..48f541` when either side all broke. (Addition to #61.)
+- **C4.** `0x4f4924` (the armed Charge flag) is zeroed on entry to both ranged wrappers (`48e7c7`,
+  `48df69`), so the port's clear on every ranged order is faithful; ledger S15-D27's "only at the four
+  ladder sites" is wrong.
