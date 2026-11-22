@@ -279,9 +279,8 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
     if (slotOutcome == 0) return out;
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
     // 48c121/48dabc have no port pass): collapse before the search, on the found and
-    // the trapped branch alike (Q6). In the port this also precedes return fire and
-    // the second-exchange decrement of the same defender loop (the original fires
-    // first): accepted, WATCH S15-B3.
+    // the trapped branch alike (Q6). In the ranged port this still precedes the port's
+    // return round, which the original does not have: accepted, WATCH S15-B3.
     if (slotOutcome == 2) collapseRoutedUnit(state.units[size_t(unitIdx)]);
     const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, &rolls);
     out.morale.retreat = retreat;

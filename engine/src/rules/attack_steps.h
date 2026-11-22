@@ -63,6 +63,13 @@ void tallyLeaderCasualty(AttackResult& result, const CasualtyResult& casualties,
 // 00462700 fraction. applyTerrainStatDamage / applyHotLeadStatDamage carry the RE citations (combat.h).
 void applyRoleDecrement(AttackStepInputs& in, int unitIdx, TerrainDamageClass cls, std::optional<double> severity);
 
+// Every wrapper's flat supply -1, when positive (CR 0xd; combat.md Stage 16 T1 Q11). True when charged.
+inline bool payOneSupply(BattleUnit& unit) {
+    if (unit.supply <= 0) return false;
+    unit.supply -= 1;
+    return true;
+}
+
 // The port's return-shot reach gate (Stage 6 Task 15 Batch C3, combat.md backlog item 1-adjacent): the
 // defender fires back only if the attacker's hex is within the defender's OWN weapon reach, max(Range, 1).
 bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int targetIdx);

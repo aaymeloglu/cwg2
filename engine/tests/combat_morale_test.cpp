@@ -1235,7 +1235,7 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
     // stat7 10, stat8 80, stat10/11 100 with roll 40: routCheck stands fast and
     // retreatCheck returns kRetreat (slot outcome 1). The flat -1 comes first, then the
     // withdrawal takes min(2, what is left): supplyCost is 1 for every supplied attacker.
-    for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 2}, {3, 0}, {2, 0}, {1, 0}}) {
+    for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 2}, {3, 0}, {2, 0}}) {
         INFO("supply before=" << before);
         RangedDuel f(4, 5, 101, 104);
         BattleUnit& a = f.st.units[0];
@@ -1248,6 +1248,20 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
         REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
         CHECK(r.supplyCost == 1);
         CHECK(f.st.units[0].supply == after);
+    }
+    SECTION("supply 1: the check reads the post-cost 0 (#50), whose +0.05 on both thresholds "
+            "(46453f..46455f) turns the withdrawal into a rout; no -2 on a rout") {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = 10;
+        a.stat8 = 80;
+        a.stat10 = a.stat11 = 100;
+        a.supply = 1;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(r.supplyCost == 1);
+        CHECK(f.st.units[0].supply == 0);
     }
     SECTION("supply 0: refused (code 3), nothing charged") {
         RangedDuel f(4, 5, 101, 104);

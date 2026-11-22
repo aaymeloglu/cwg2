@@ -1503,11 +1503,25 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         // carry the defender-role pair in their forward step.
         if (state.units[size_t(defenderIdx)].men > 0)
             applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, shot.severity);
-        // Per-attack morale refresh (00467860, CR 0x1c/0x1d) before the defender's morale check reads stat9.
+        // Per-attack morale refresh (00467860, CR 0x1c at 48ed45) before the defender's morale check reads
+        // stat9. The morale loop's own CR 0x1c (48f161) would recompute the same value: nothing between the
+        // two writes this defender's stats.
         if (state.units[size_t(defenderIdx)].men > 0) refreshUnitMorale(state, defenderIdx, t);
+    }
+
+    // Flat per-attack ammo cost (CR 0xd, AttackResult::supplyCost): after all forward fire, which reads the
+    // pre-cost supply (48ea16, 48e129), and before every morale check and 00498990 (0048e740 48ed75..48ed95;
+    // 0048dee0 48e365..48e385; combat.md Stage 16 T1 Q11). The checks read the attacker's supply through
+    // 00463f20 (4641cc -> 4657c8) and 00465420, so a supply-1 attacker is seen with 0 (#50).
+    BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    if (payOneSupply(attacker)) result.supplyCost = 1;
+
+    // The morale loop (0048e740 48f14a..48f24b; 0048dee0 48e3b1..48e543), in slot order after all fire.
+    // Port bound (WATCH S15-B3, ranged half): each defender's retreat or removal (00498be0) runs here, beside
+    // its check; the original runs every check first and the resolver after the attacker's check.
+    for (int defenderIdx : defenders)
         resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart, /*coverRearState=*/false,
                               primaryDefenderIdx);
-    }
 
     // Return shot: the port gives kRangedMutual an ordinary return round. The original 0048e740 has none --
     // attacker casualties come only from the counter-battery block 48eda6..48f131 (combat.md Stage 16 T1
@@ -1560,16 +1574,7 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         attackerMorale = moraleCheck(state, attackerIdx, primaryDefenderIdx, t, in.rolls.difficulty,
                                      /*coverRearState=*/false);
 
-    // Flat per-attack ammo cost (CR 0xd, AttackResult::supplyCost), charged before 00498990 so a withdrawal
-    // takes min(2, what is left). The original charges it after the forward-fire loop (which reads the
-    // pre-cost supply: 48ea16, 48e129) and before every morale check (0048e740 48ed75..48ed95; 0048dee0
-    // 48e365..48e385); the port's morale checks above read the pre-cost supply. Differs only for an attacker
-    // entering with supply 1. Ledger WATCH S15-B14 (#50, ranged half).
-    BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (attacker.supply > 0) {
-        attacker.supply -= 1;
-        result.supplyCost = 1;
-    }
+    // The flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left).
     if (attackerMorale && *attackerMorale != MoraleOutcome::kStandFast) {  // 48f434: slot outcome 0 skips
         if (*attackerMorale == MoraleOutcome::kRout) collapseRoutedUnit(attacker);  // 48f450, 48f46c
         // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
