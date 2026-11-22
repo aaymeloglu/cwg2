@@ -1515,6 +1515,11 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     // 0048dee0 48e365..48e385; combat.md Stage 16 T1 Q11). The checks read the attacker's supply through
     // 00463f20 (4641cc -> 4657c8) and 00465420, so a supply-1 attacker is seen with 0 (#50).
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component only: 00466870/00466730(att,
+    // 4), once in both wrappers, after all forward fire and before the flat -1 and every morale check (0048e740
+    // 48ed5d/48ed6d, 0048dee0 48e34d/48e35d; #73). The defender checks read the attacker after it (routCheck's
+    // ratio, checkedUnitUnsupported ratio2, the shooter strength). The attacker takes no fire before here.
+    applyRoleDecrement(in, attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
     if (payOneSupply(attacker)) result.supplyCost = 1;
 
     // The morale loop (0048e740 48f14a..48f24b; 0048dee0 48e3b1..48e543), in slot order after all fire.
@@ -1564,14 +1569,6 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         if (state.units[size_t(attackerIdx)].men <= 0)
             result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     }
-
-    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component ONLY: 00466870/00466730(att,
-    // 4), unconditional in both wrappers, gated here on the attacker still being alive. Port bound (WATCH
-    // S15-B3): the original runs the pair once, before the flat -1 and every morale check (0048e740
-    // 48ed5d/48ed6d, 0048dee0 48e34d/48e35d), so the defender checks read the attacker's stat7/stat8 after
-    // it; the port runs it after the defender morale loop and the return round.
-    if (state.units[size_t(attackerIdx)].men > 0)
-        applyRoleDecrement(in, attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
 
     // The attacker check (0048e740 48f251..48f330), kRangedMutual only: it runs iff some defender has Range > 1
     // and stood (48f251), against the last such defender, after CR 0x1c on the attacker (48f28c) -- 00463f20
