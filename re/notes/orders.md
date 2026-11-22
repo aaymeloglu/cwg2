@@ -3154,3 +3154,38 @@ and the close-out section at the end of `combat.md`.
 - **Unported (new-issue drafts):** `00497760` after every rout, the melee attacker sites, the
   exchange-2 sites, `0048dee0`'s unconditional `00498990(0)` at `48e54c`, the rout stores of
   stat7 ← 1 (`48f195`, `48f2be`), and movement onto hexes `00475620` rejects.
+
+## Stage 19 (#62 #63 #49)
+
+- **#62, `state_ResetUnitsForNewTurn` (`004c0970`).** No side test: every roster unit gets
+  `+0xf0 &= 0xffffd75e` (fired among the bits), `+0xa0` ← UNITTYPE `+0x30` MP (no arrival or men
+  condition), `+0xcc` ← 0, `+0xa4..+0xa9` ← 0. `resetUnitsForNewTurn` now resets fired and MP for
+  both sides; `movedThisHalf` (port bookkeeping) stays starting-side. Readers of the other side's
+  MP/fired: none in the rules (eligibility reads the attacker; the auto-rest sweep runs for the
+  ending side before the flip; the outline renderer filters on the current side). Only the HUD's MP
+  figure for a selected enemy changes.
+- **#63, ownership on placements.** Two routes:
+  - `00497550` → `00412950` (capture, Charge re-place, `00498990` relocation): `412b1d` stores each
+    occupant's `+0xb4` in cell `+0x3c`, no VP (Stage 16 B10 (1)). `placeUnitInRosterOrder` does it.
+  - Retreat, `0044d710` → `0045c1e0(unit, dest, 0, 1, 1)` (`44d78b`): each step writes `+0x3c`
+    (`45c7b1`/`45c951`) after an `'N'` no-op sync (`input_BuildNoopSyncCommand` `0044c790`) when the
+    owner changes on a cell with `+0x40` non-zero, which awards nothing. The VP capture `'E'`
+    (`0044c260` at `45caf3`) runs only at the final hex, when cell `+0x40[side]` ≠ 0, cell
+    `+0x98[side]` ≠ 0, unit `+0xac` = 0, and modal `0x76` returns 6; the modal is asked only when
+    `fleeing_unit` = 0, else the result stays 7. A retreat passes 1: owner only. Port bound: the port
+    moves straight to the destination, so a multi-step flee path (exchange 2 after a move, audit F5)
+    claims only the destination.
+- **#49, `0045e900` and `00475620`.** Both endpoints are tested first (`45e90e`, `45e928`; 99999 on
+  failure). `evaluateMoveStep` applies `originalHexOnMap` to both, so legal moves, paths, the
+  approach flood, the executor and the HUD's reachable shading all refuse them.
+- **Grind attribution** (`origin/main` vs each commit; HARDEE1 and BULL1 grinds, AI seats on
+  3VICKS2, BULL1, 2VICKS5, MALVER2, WASH2): #62 changes only the HUD MP digits in the 2VICKS5 and BULL1
+  screenshots. #63 changes nothing. #49: 2VICKS5 t1h1 Lindsey's Bde moves 4623→4524 (mp 9) instead
+  of 4623→4622 (last row); the reachable shading on the last column goes in the WASH2 and 2VICKS5
+  screenshots.
+- **Issue drafts (not filed):**
+  1. The port's move executor awards list8 VP on every ownership flip along the path; the original's
+     `'E'` award is final-hex only, behind the `+0x40`/`+0x98`/`+0xac` gates and modal `0x76`.
+  2. `00412950` also runs at scenario load (battlefield.md "baseTileRowIdx"); whether it seeds
+     occupied cells' owner byte at load (over `.MHX` field 7) is unchecked. The port has no load-time
+     ownership.
