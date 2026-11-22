@@ -489,8 +489,10 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that clears the rally thresho
     CHECK(result.rallied == 1);
     CHECK(result.forcedRetreat == 0);
     CHECK(st.units[0].outcomeCode == 0);  // GH #20's own reset semantics
-    CHECK(st.units[0].stat7 == 55);       // settle bonus applied (O-Rest -8: N 8, f(8, 65) = 5, mode kAdd)
-    CHECK(st.units[0].stat8 == 55);
+    // The settle runs, but this leader's u8 (+0x70) is 0, read as 1: N' = round(8 * (1 - 30) * 0.025 * 2.5)
+    // < 0, so 00466b80 draws nothing (#65). The scaling has its own tests below.
+    CHECK(st.units[0].stat7 == 50);
+    CHECK(st.units[0].stat8 == 50);
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshold is forced "
@@ -513,9 +515,8 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshol
                                  kBeginnerNoLog);
     CHECK(result.rallied == 0);
     CHECK(result.forcedRetreat == 1);
-    // Still applies the settle bonus before the (failed) rally roll -- both
-    // steps run unconditionally, only the rally itself branches.
-    CHECK(st.units[0].stat7 == 55);
+    // The settle runs before the (failed) rally roll, but with u8 0 it recovers nothing (#65).
+    CHECK(st.units[0].stat7 == 50);
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: the automatic attempt passes roll=0 to attemptRally, NOT 1 -- "
@@ -557,6 +558,7 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_0046
     LeaderRecord commander;
     commander.id = 9000;
     commander.u7 = 50;  // +0x6c severity-bias slot
+    commander.u8 = 70;  // +0x70: settle d = (70 - 30) * 0.025 = 1.0
     set.roster.units[0].leaderId = commander.id;
     set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
@@ -564,14 +566,61 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_0046
     st.units[0].stat9 = 1;        // rally fails; irrelevant to the settle bonus/cap, which run first
     // strengthFactor = ((100-100)*0.5+100)/100 = 1.0; cap =
     // round(50*1.0*1.4) = 70. O-Rest/H-Rest = -8 (makeAttritionTerrFx) -> N=8
-    // each, f(8, 65) = 5.
-    st.units[0].stat7 = 68;  // 68+5=73 > cap(70) -> clamped DOWN
-    st.units[0].stat8 = 60;  // 60+5=65 <= cap(70) -> NOT clamped, rolled value stands
+    // each, scaled N' = round(8 * 1.0 * 2.5) = 20, f(20, 65) = 13.
+    st.units[0].stat7 = 68;  // 68+13=81 > cap(70) -> clamped DOWN
+    st.units[0].stat8 = 40;  // 40+13=53 <= cap(70) -> NOT clamped, rolled value stands
 
     sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
                              kBeginnerNoLog);
     CHECK(st.units[0].stat7 == 70);
-    CHECK(st.units[0].stat8 == 65);
+    CHECK(st.units[0].stat8 == 53);
+}
+
+// #65: 00466e40/00466ff0 scale the settle N by (leader +0x70 - 30) * 0.025 * m before 00466b80,
+// m = 2.5 at difficulty 0 and 2.0 otherwise (the 3.0 arm needs 0044acf0, unported: #56). Read from
+// the recorded calls: both fields' N' per leader rating and difficulty, after the time-of-day boost.
+TEST_CASE("sweepRoutedUnitsForRally: the settle N scales by the leader's +0x70 rating and the difficulty (#65)") {
+    struct Case {
+        int u8, difficulty, timeOfDay, expectedN;
+    };
+    // O-Rest/H-Rest = -8 (makeAttritionTerrFx): N = 8 (+ time of day).
+    const Case cases[] = {
+        {70, 0, 0, 20},  // 8 * 1.0 * 2.5
+        {70, 1, 0, 16},  // 8 * 1.0 * 2.0
+        {70, 2, 0, 16},
+        {50, 0, 0, 10},  // 8 * 0.5 * 2.5
+        {70, 0, 2, 25},  // (8 + 2) * 1.0 * 2.5: the boost is added before the scaling
+        {31, 0, 0, 1},   // round(8 * 0.025 * 2.5) = round(0.5) = 1, half away from zero
+        {30, 0, 0, 0},   // d = 0: no recovery
+        {10, 0, 0, -10}, // d < 0: N' < 0, 00466b80 draws nothing
+    };
+    for (const Case& c : cases) {
+        INFO("u8 " << c.u8 << " difficulty " << c.difficulty << " tod " << c.timeOfDay);
+        Fixture fx;
+        ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+        set.roster.units[0].weaponId = 501;
+        LeaderRecord commander = rules_test::makeCapNeverBindsLeader();
+        commander.u8 = c.u8;
+        set.roster.units[0].leaderId = commander.id;
+        set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].outcomeCode = 2;
+        st.units[0].stat7 = 40;
+        st.units[0].stat8 = 40;
+        DecrementLog log;
+        sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx,
+                                 fx.transFx, StatRollInputs{c.difficulty, c.timeOfDay, &log});
+        std::vector<DecrementRecord> settle;
+        for (const DecrementRecord& r : log)
+            if (r.source == DecrementSource::kRallySettle) settle.push_back(r);
+        REQUIRE(settle.size() == 2);
+        CHECK(settle[0].stat == 8);  // 00497f60: 00466e40 (stat8), then 00466ff0 (stat7)
+        CHECK(settle[1].stat == 7);
+        for (const DecrementRecord& r : settle) {
+            CHECK(r.n == c.expectedN);
+            CHECK(r.after - r.before == (c.expectedN > 0 ? statRollSuccesses(c.expectedN, r.p) : 0));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

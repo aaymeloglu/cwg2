@@ -137,16 +137,15 @@ int probeTerrFxId(uint32_t mask, std::initializer_list<uint32_t> bits, const Tra
     return 0;
 }
 
-}  // namespace
-
-bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
-                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                   int hexId) {
+// 00415680 in full: `rangeField` is the flag's column (flag 1 Flee, flag 0 Move), then the shared tail.
+bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
+                   int TerrFxRow::*rangeField) {
     const MapHex* hex = hexAt(map, hexId);
     if (!hex) return false;
-    const TerrainEffectSum flee =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::flee);
-    if (!flee.resolved || flee.total < 1 || flee.total > 19) return false;  // 004156cd..004156d7
+    const TerrainEffectSum range =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, rangeField);
+    if (!range.resolved || range.total < 1 || range.total > 19) return false;  // 004156cd..004156f3
 
     const int unitClass = unitClassOf(unit, unitTypes);
     constexpr int kAllWaterCode = 1111111;  // 0x10f447, 415730
@@ -179,6 +178,20 @@ bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const S
     if (centre == 0 && water < 4) return true;
     if (centre == 0 && water < 5 && !pair) return true;
     return water < 3;
+}
+
+}  // namespace
+
+bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                   int hexId) {
+    return terrainAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::flee);
+}
+
+bool arrivalTerrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                          const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                          int hexId) {
+    return terrainAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::move);
 }
 
 

@@ -177,27 +177,40 @@ ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const W
     return {true, cost};
 }
 
-// One stat field's recovery (FUN_004669a0/FUN_00466a80, and the routed settle
-// pair 00466e40/00466ff0 -- see sweepRoutedUnitsForRally for the N scaling those
-// two add, unported): N = abs(the resolved TERRFX recovery amount for `field` at
-// the unit's own hex/class/formation, via the SAME terrainEffectSum walk
-// moveCost/applyFormationToggle use), plus the 00466610 time-of-day boost when
-// N > 0, then 00466b80 mode 1 (stat_roller.h rollStatRecorded: + f(N, p), no
-// ceiling here -- the FUN_00466640 cap is applied by each caller after BOTH
-// fields, applyRestDigInCap below). An unresolved or zero amount is N = 0 (no
+// The routed settle pair's N scaling (re/notes/orders.md "Stage 20"): N' = round(N * d * m),
+// d = (leader +0x70 - 30) * 0.025, m = 2.5 at difficulty 0, else 2.0. 00466e40 (stat8) multiplies
+// N*d*m (466fa5..466fad), 00466ff0 (stat7) N*m*d (467155..46715d). A leader +0x70 at or below 30
+// gives N' <= 0: no recovery. PORT BOUNDS: at any difficulty != 0, m is 3.0 when 0044acf0's unit is
+// within 3 hexes in formation 1 (466f3c..466f96); 0044acf0 is unported (#56), so m stays 2.0. d reads
+// leaderInfluenceValue, which omits 0044aed0's 0044b8b0 rescale and difficulty != 0 echelon blends of
+// the +0x70 slot (#54); near a rating of 30 that can turn the recovery on or off.
+enum class SettleProduct { kNone, kNdm, kNmd };
+int settleScaledN(const BattleState& state, const BattleUnit& unit, int n, int difficulty, SettleProduct product) {
+    const double d = (leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint) - 30.0) * 0.025;
+    const double m = difficulty == 0 ? 2.5 : 2.0;
+    return roundHalfAway(product == SettleProduct::kNdm ? double(n) * d * m : double(n) * m * d);
+}
+
+// One stat field's recovery (FUN_004669a0/FUN_00466a80, and with `settle` the routed settle pair
+// 00466e40/00466ff0): N = abs(the resolved TERRFX recovery amount for `field` at the unit's own
+// hex/class/formation, via the SAME terrainEffectSum walk moveCost/applyFormationToggle use), plus
+// the 00466610 time-of-day boost when N > 0, scaled by settleScaledN for the settle pair, then
+// 00466b80 mode 1 (stat_roller.h rollStatRecorded: + f(N, p), no ceiling here -- the FUN_00466640
+// cap is applied by each caller after BOTH fields, applyRestDigInCap below). An unresolved or zero amount is N = 0 (no
 // change, never an invented recovery). p is the unit's statDamageSuccessProbability
 // at mode 1; rearAttackEligible is false (no combat opponent; S15-B16 WATCH).
 void statFieldRecovery(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                        int TerrFxRow::*field, int BattleUnit::*stat, const StatRollInputs& rolls,
-                       DecrementSource source) {
+                       DecrementSource source, SettleProduct settle = SettleProduct::kNone) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kAdd, /*rearAttackEligible=*/false,
                                                unit.stat10, unit.stat11, leaderU7For(state, unit));
     const TerrainEffectSum sum =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, field);
     const int amount = sum.resolved ? std::abs(sum.total) : 0;
-    const int n = amount > 0 ? amount + rolls.timeOfDayBonus : 0;
+    int n = amount > 0 ? amount + rolls.timeOfDayBonus : 0;
+    if (settle != SettleProduct::kNone) n = settleScaledN(state, unit, n, rolls.difficulty, settle);
     rollStatRecorded(state, unitIdx, stat, n, p, StatDamageMode::kAdd, source, /*kind=*/0, rolls.log);
 }
 
@@ -641,17 +654,15 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
         // 00466e40/00466ff0): the SAME O-Rest/H-Rest columns and 00466b80 mode 1
         // applyRest's own stat buff uses, through statFieldRecovery (no supply-
         // pool/legality-gate/mp-zero side effects -- a DIFFERENT, smaller
-        // mechanism than applyRest, orders.h's own citation). UNPORTED (Stage 16
-        // T2b spec review S1, follow-up issue): the pair scales N by
-        // m * (leader+0x70 - 30) * 0.025 before 00466b80 (m 2.5 at difficulty 0,
-        // else 2.0 or 3.0; 4ea388 = 30, 4ea390 = 0.025; 466f05..466fb4); the port
-        // uses the plain recovery N. Both are real `FUN_00466640` callers too
-        // (callgraph-confirmed, Stage 9 Task 10) -- the cap applies here exactly
+        // mechanism than applyRest, orders.h's own citation), with the pair's
+        // leader-rating N scaling (settleScaledN, #65). Both are real `FUN_00466640`
+        // callers too (callgraph-confirmed, Stage 9 Task 10) -- the cap applies here exactly
         // as in `applyRestDigInStatBuff`.
-        statFieldRecovery(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &TerrFxRow::restRecover7,
-                          &BattleUnit::stat7, rolls, DecrementSource::kRallySettle);
+        // 00497f60 calls 00466e40 (stat8) first, then 00466ff0 (stat7).
         statFieldRecovery(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &TerrFxRow::restRecover8,
-                          &BattleUnit::stat8, rolls, DecrementSource::kRallySettle);
+                          &BattleUnit::stat8, rolls, DecrementSource::kRallySettle, SettleProduct::kNdm);
+        statFieldRecovery(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &TerrFxRow::restRecover7,
+                          &BattleUnit::stat7, rolls, DecrementSource::kRallySettle, SettleProduct::kNmd);
         applyRestDigInCap(state, unitIdx);
 
         // roll=0 -- combat_DrlAttemptRally's own automatic single-roll branch

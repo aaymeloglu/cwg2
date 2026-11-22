@@ -8,6 +8,7 @@
 #include "gamedata/scenario.h"
 #include "gamedata/spread.h"
 #include "rules/battle_state.h"
+#include "rules/rule_tables.h"
 
 namespace cwg2 {
 
@@ -73,10 +74,9 @@ struct BattleEndResult {
 //      (ui.tsv:404) runs alongside it: a reinforcement-arrival pass
 //      (state_ArriveReinforcements(g_CurrentPlayer,g_CurrentTurn, <a 3rd
 //      argument the callee never reads>)) for the ending side, at the turn
-//      value still in effect -- a second chance for a reinforcement
-//      blocked at this side's own half-START (same turn) to arrive if its
-//      stored hex has since cleared, before control passes to the other
-//      side. Real placements (state.units/unitsByHex_ mutate), surfaced in
+//      value still in effect -- another chance for any due reinforcement
+//      (+0x98 <= turn) no hex admitted so far, before control passes to the
+//      other side. Real placements (state.units/unitsByHex_ mutate), surfaced in
 //      EndHalfResult::endingSideArrivals (round-3: NOT suppressed -- the
 //      original mode-flag reading that justified suppressing this is
 //      refuted).
@@ -92,13 +92,11 @@ struct BattleEndResult {
 //      citation). Both due reinforcement arrivals (surfaced in
 //      EndHalfResult::arrivals) and fired-clear/MP refresh are scoped to
 //      the NEW side's own units only.
-// `unitTypes` is the SAME SPREAD/UNITTYPE.TXT table the caller resolved the
-// roster against when it built BattleState (BattleUnit::unitTypeIdx indexes
-// its rows) -- passed explicitly rather than stashed on BattleState, per the
-// porting principle (spec §Decisions 7: explicit params over globals).
+// `tables` are the rule tables BattleState was built against (BattleUnit::unitTypeIdx indexes
+// tables.unitTypes); arrival admission reads the map and terrain tables.
 class TurnController {
 public:
-    static EndHalfResult endHalf(BattleState& state, const SpreadTable& unitTypes);
+    static EndHalfResult endHalf(BattleState& state, const RuleTables& tables);
 
     // The TURNTIME.TXT day/night flag for `state`'s CURRENT turn. Reuses
     // gamedata/turn_schedule.h's turnScheduleIsNight/turnScheduleIndex

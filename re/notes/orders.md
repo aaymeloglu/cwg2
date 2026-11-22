@@ -3198,3 +3198,32 @@ and the close-out section at the end of `combat.md`.
   4. `00412950` is also called from `00417610` and `004161e0` (deployment?); not chased.
 - **Review.** One reviewer for the stage (lane review and audit): (a)–(d) above confirmed from bytes;
   the arrival site and two vacuous #49 tests fixed in the branch.
+
+## Stage 20 (#65 #78)
+
+- **#65, routed settle `00466e40` / `00466ff0`.** Sole caller `00497f60` (callgraph), the port's
+  `sweepRoutedUnitsForRally`. `00466e40` reads TERRFX effect `+0x50` and adds to `+0x78` (stat8,
+  `466fcf`); `00466ff0` reads `+0x4c` and adds to `+0x74` (stat7, `46717f`). Both: N = |amount|,
+  plus `00466610` when N > 0 (`466efa..466f03`); d = (leader `+0x70` − 30.0 [`4ea388`]) × 0.025
+  [`4ea390`] (`466f10..466f19`), the 0044aed0 `+0x70` slot (`kBreakpoint`, clamped [1,99]); m = 2.0
+  (prologue `466e43`/`466e4b`), 2.5 when difficulty byte `[0x5f3df8]` = 0 (`466f2d`), else 3.0 when
+  `0044acf0(unit)` is a unit within 3 hexes (`00434080` ≤ 3) in formation 1 (`466f96`). N' =
+  `00475250`(N·d·m) for `00466e40` (`466fa5..466fad`), N·m·d for `00466ff0` (`467155..46715d`); then
+  `00466b80(unit, N', 1)` (N' ≤ 0 draws nothing) and `00466640`. So a leader `+0x70` ≤ 30 (or no
+  leader: the slot reads 1) gives no settle recovery at all. Port bound: the 3.0 arm needs
+  `0044acf0` (org-chart lookup: org `+0x94` or `+0x9c` by `[0x4ec18c]`, then `+0xd0`), unported, the
+  same predicate as #56's +15; the port uses 2.0 there.
+- **#78, `state_ArriveReinforcements` `004c0320`.** Callers `004c0070` (ending side, before the
+  flip) and `004c02d0` (new side), as ported. Due: side matches, `+0x98` ≤ turn and `+0x98` ≠ 0 (the
+  port tested `== turn`, so a deferred unit never arrived later). Per due unit, in roster order:
+  formation `+0xb0` is saved and zeroed around the tests and restored after; `004dca30(col, row,
+  unit, 0)` = `00475620` on-map, occupancy (`state_CountHexUnitMatches` counts on-board units only:
+  2 refuses; 1 needs the same side and a stack pair), then `00415680` flag 0: Move (effect `+0x10`)
+  in [1,19] and the coast/naval tail (flag 1, retreat, reads Flee `+0x1c` instead). On refusal,
+  `00474650(col, row, k)` for k = 0..5; the first neighbour that admits replaces `+0x90`/`+0x94`/
+  `+0x8c`. If none admits, `+0x98` is kept and the unit retries at the next pass. Admitted:
+  `+0x98` ← 0, `00412950` on the cell. Each arrival is on the board before the next unit is tested.
+- **Corpus scan** (213 scenarios, 2611 pending units): none stored off the original map, none on a
+  hex whose formation-0 Move is outside [1,19]. 439 share their stored hex with an earlier same-side,
+  same-turn reinforcement or an on-board unit; 30 of them are at least the third, so they were never
+  placed before this stage.

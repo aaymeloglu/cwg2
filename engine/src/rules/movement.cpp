@@ -135,8 +135,8 @@ std::optional<int> directionToward(int fromHexId, int toHexId) {
 
 // See movement.h's own citation for both of these -- public linkage (not in
 // the anonymous namespace below) since combat.cpp (unitStackOf, the
-// defender-slot-ordering use it had first) and turn.cpp (both, the
-// reinforcement-arrival lane) need them too.
+// defender-slot-ordering use it had first) and retreat.cpp (admitsUnit, the
+// 004dca30 port retreat and reinforcement arrival share) need them too.
 int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes) {
     const int stackCol = findColumn(unitTypes, "Stack");
     return cellIntAt(unitTypes, u.unitTypeIdx, stackCol, -1);

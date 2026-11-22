@@ -30,21 +30,32 @@ constexpr std::array<int, 5> kMode0ProbeOffsets{3, 2, 4, 1, 5};
 // Mode-1 flank rows (48a5ed +0x38, 48a636 +0x50).
 constexpr std::array<int, 2> kMode1FlankOffsets{1, 5};
 
-// 004dca30(col, row, unit, 1) in full; combat.h admitsOnOriginalMap has the rule
-// order. Every 0048a490 and 00498990 probe goes through here.
-bool admits(const BattleState& state, int unitIdx, int col, int row, const RuleTables& t) {
+}  // namespace
+
+// 004dca30(col, row, unit, flag) in full; combat.h admitsOnOriginalMap has the rule order. `selfIdx`
+// is the unit's board index (-1 for a reinforcement not yet placed); `fleeFlag` is the flag passed on
+// to 00415680 (1 Flee for retreat probes, 0 Move for arrival).
+bool admitsUnit(const BattleState& state, const BattleUnit& unit, int selfIdx, int col, int row,
+                const RuleTables& t, bool fleeFlag) {
     if (!originalHexOnMap(t.map, col, row)) return false;  // 4dca49
     const int hexId = hexIdOf(col, row);
-    const BattleUnit& unit = state.units[size_t(unitIdx)];
     const std::vector<int>& occupants = state.unitsAt(hexId);
     if (occupants.size() >= 2) return false;  // 4dcaa5
     if (occupants.size() == 1) {
-        if (occupants[0] == unitIdx) return true;  // 4dcae8..4dcaf4: before any terrain test
+        if (occupants[0] == selfIdx) return true;  // 4dcae8..4dcaf4: before any terrain test
         const BattleUnit& occupant = state.units[size_t(occupants[0])];
         if (occupant.side != unit.side) return false;  // 4dcb05
         if (!stackPairAllowed(unitStackOf(unit, t.unitTypes), unitStackOf(occupant, t.unitTypes))) return false;
     }
-    return retreatAdmits(unit, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, hexId);  // 00415680(..., 1, 0)
+    return fleeFlag ? retreatAdmits(unit, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, hexId)
+                    : arrivalTerrainAdmits(unit, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, hexId);
+}
+
+namespace {
+
+// 004dca30(col, row, unit, 1). Every 0048a490 and 00498990 probe goes through here.
+bool admits(const BattleState& state, int unitIdx, int col, int row, const RuleTables& t) {
+    return admitsUnit(state, state.units[size_t(unitIdx)], unitIdx, col, row, t, /*fleeFlag=*/true);
 }
 
 // One top-level search's results (one 0048ab80 call), keyed by (origin, away, budget).

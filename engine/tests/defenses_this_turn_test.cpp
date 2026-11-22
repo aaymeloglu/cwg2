@@ -132,7 +132,7 @@ TEST_CASE("resolveAttack's tail counts a defense for melee and ranged alike; eve
         // cleared as well as the new current side (1).
         st.units[0].defensesThisTurn = 4;
         REQUIRE(st.currentSide == 0);
-        TurnController::endHalf(st, fx.unitTypes);
+        TurnController::endHalf(st, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx});
         REQUIRE(st.currentSide == 1);
         CHECK(st.units[0].defensesThisTurn == 0);
         CHECK(st.units[1].defensesThisTurn == 0);
@@ -224,7 +224,7 @@ TEST_CASE("every half start clears every unit's attacked-from bytes [RE 004c0970
     st.units[0].attackedFromDir = {true, false, false, true, false, false};
     st.units[1].attackedFromDir = {false, false, true, false, false, true};
     REQUIRE(st.currentSide == 0);
-    TurnController::endHalf(st, fx.unitTypes);  // side 1's half starts: side 0's bytes clear too
+    TurnController::endHalf(st, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx});  // side 1's half starts: side 0's bytes clear too
     CHECK(st.units[0].attackedFromDir == std::array<bool, 6>{});
     CHECK(st.units[1].attackedFromDir == std::array<bool, 6>{});
 }
