@@ -774,6 +774,36 @@ TerrFxTable grassWithDamage(int hAttack, int hDefend) {
 }
 }  // namespace
 
+TEST_CASE("The melee tails refresh stat9 at the final stats: CR 0x1d on each unflagged defender (496e4b skips the "
+          "flagged), then CR 0x1c on the attacker (48b726/48b743, 48d0be/48d0db; audit F1)",
+          "[stage16][resolution]") {
+    // H-Attack / H-Defend 60: the terrain pairs take many points off stat8, so a stat9 not refreshed at the
+    // tail visibly lags the final stats.
+    CombatFixture t;
+    t.terrFx = grassWithDamage(/*hAttack=*/60, /*hDefend=*/60);
+    const RuleTables tables = tablesOf(t);
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/true);
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 1);
+        REQUIRE(r.defenderPreFireOutcome[0] == 0);
+        REQUIRE(r.defenderPreFireOutcome[1] != 0);
+        const auto refreshed = [&](int idx) {
+            BattleState copy = model.state;
+            return refreshUnitMorale(copy, idx, tables);
+        };
+        const BattleState& st = model.state;
+        // The attacker's terrain pair, and in 0048c510 the defenders' too, comes after the last in-attack refresh.
+        CHECK(st.units[0].stat9 == refreshed(0));
+        CHECK(st.units[1].stat9 == refreshed(1));
+        // The flagged D1 retreated: 00498be0's found branch refreshed it at its new hex, so the 496e4b skip is
+        // not visible here. A flagged defender ends found (refreshed there) or trapped (0 men, skipped), so
+        // the skip has no observable effect in the port; it is kept for fidelity.
+    }
+}
+
 TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchange 1's terrain pair floors is "
           "routed by exchange 2's ratchet: -3 history in 0048aba0 (clamped at -20), none in 0048c510",
           "[stage16][exchange2]") {

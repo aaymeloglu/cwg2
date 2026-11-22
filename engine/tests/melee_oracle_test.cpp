@@ -344,8 +344,14 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
         CHECK(u.attackedFromDir == after.attackedFrom);
         CHECK(u.stat10 == after.stat10);
         CHECK(u.stat11 == after.stat11);
-        // stat9 and historyStat are left out on purpose: the 00467c80 history writer (#42) is unported, so
-        // both differ from the dumps (e.g. stat9 71 vs 70, historyStat 0 vs -2).
+        // stat9 is the tail's CR 0x1d / 0x1c (audit F1) at the final stats. historyStat is left out: the
+        // 00467c80 history writer (#42) is unported (e.g. a5's attacker 0 vs 16). stat9 is compared without
+        // its history term (round(0.2 x historyStat), 00467860) for the same reason. a5 is left out: its
+        // flagged defender keeps the in-attack refresh's stat9 (496e4b skips it), taken before the history
+        // writes, and its attacker still differs by 1 after the history term.
+        const auto withoutHistory = [](int stat9, int history) { return stat9 - roundHalfAway(history * 0.2); };
+        if (attack != 5)
+            CHECK(withoutHistory(u.stat9, u.historyStat) == withoutHistory(after.stat9, after.historyStat));
     }
     CHECK(r.result.attackerFinalHexId == dumpRow(combo.dump, combo.attacker[0]).hexId);
     CHECK(r.result.captured == (attack == 5));

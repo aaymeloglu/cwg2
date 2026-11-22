@@ -414,6 +414,14 @@ void resolveMeleeAttack(MeleeContext& ctx) {
         }
     }
 
+    // Every tail's stat9 refresh (48b726/48b743, 48c31f/48c33c, 48d0be/48d0db, 48dcd1/48dcec; audit F1):
+    // 00496e00 runs CR 0x1d on each defender whose out flag is clear (496e4b), then CR 0x1c on A0, at their
+    // final hexes and stats. A 0-men unit is skipped (port bound 4).
+    for (size_t i = 0; i < exchange.n; ++i)
+        if (!exchange.broke[i] && state.units[size_t(ctx.defenders[i])].men > 0)
+            refreshUnitMorale(state, ctx.defenders[i], ctx.in.tables);
+    if (state.units[size_t(att)].men > 0) refreshUnitMorale(state, att, ctx.in.tables);
+
     // 00462190 walks the defender slots once, reading each slot's men-lost accumulator (0x519e50 + 4i), which
     // spans both exchanges.
     for (size_t i = 0; i < exchange.n; ++i)

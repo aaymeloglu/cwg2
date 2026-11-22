@@ -461,9 +461,10 @@ TEST_CASE("runAttackGrind prints one GRIND-MELEE line after each melee GRIND lin
     REQUIRE(melee.size() == 3);
     // The GRIND| text before T2 (captured from runAttackGrind at the T2 base); Stage 16 T2b re-captured it
     // (the fixed roller), and T7 again: one exchange, so neither side takes the old exchange-2 re-roll
-    // (defender stat7 94, attacker stat8 95).
+    // (defender stat7 94, attacker stat8 95), and the audit's F1 fix: the tail's CR 0x1c refreshes the
+    // attacker's stat9 after its own terrain pair (87 -> 86).
     CHECK(grind[0] == "GRIND|i=1|def=38() men=49999/50000 stat7=94 stat8=99 stat9=86 outcome=none|att=9() "
-                      "men=1999/2000 stat7=99 stat8=95 stat9=87 outcome=none|cas=att:1/def:1|attackNumber=1.32 "
+                      "men=1999/2000 stat7=99 stat8=95 stat9=86 outcome=none|cas=att:1/def:1|attackNumber=1.32 "
                       "vs retreat=1.15 rout=0.85|morale=att:0/def:0");
     for (size_t k = 0; k < 3; ++k) {
         CAPTURE(k);
