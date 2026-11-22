@@ -603,7 +603,7 @@ TEST_CASE("legalMoves/computeMovePath/executeMove: a Stack-pair-incompatible fri
           "a hex beyond, but a move landing directly on it is refused exactly like any other "
           "unreachable destination [RE 0045e900 / orders.md:183-189, Stage 10 Task 2b]") {
     const SpreadTable unitTypes = makeStackUnitTypes();
-    const ScenarioMap map = makeUniformMap(5, 5);
+    const ScenarioMap map = makeUniformMap(6, 6);  // 6 rows: row 4 (hex 204) is not the last row, which 00475620 refuses (#49)
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
     const TransFxTable transFx = makeUniformTransFx();
@@ -1602,4 +1602,31 @@ TEST_CASE("[corpus] Radford's REAL 18 MP, on the UNTOUCHED BULL1 turn-1 placemen
         CHECK(h6932->roadCode == 0);  // the ACTUAL quantity moveCost reads (destination's own code) -- 0
         CHECK(h6932->railCode == 0);
     }
+}
+
+TEST_CASE("legalMoves/executeMove refuse the hexes 00475620 puts off the map: the last column, the last row "
+          "and row 0 of odd columns (#49)") {
+    // 0045e900 tests both endpoints with 00475620 (45e90e, 45e928): col <= xsize - 2,
+    // row <= ysize - 2, and row >= 1 on an odd column. A 6x6 board: column 5 and row 5 are off.
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(6, 6);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1004, /*movePoints=*/20)},
+                              unitTypes);
+    BattleState st = buildBattleState(set);
+
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(reached.count(200) == 1);  // row 0 of an even column is on the map
+    CHECK(reached.count(404) == 1);  // col 4 = xsize - 2, row 4 = ysize - 2
+    CHECK(reached.count(100) == 0);  // row 0, odd column
+    CHECK(reached.count(300) == 0);
+    CHECK(reached.count(205) == 0);  // the last row
+    CHECK(reached.count(502) == 0);  // the last column
+
+    UndoStack undo;
+    const OrderResult r = executeMove(st, 0, 300, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[0].hexId == 202);
 }
