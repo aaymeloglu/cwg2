@@ -9274,8 +9274,9 @@ Ported from the Stage 17 audit findings A2, A3, B1, B2 (above). The coordinator 
   `48e365`. The port's return round (its counter-battery stand-in, `48eda6..48f131`) now runs after the
   pair, as the block it stands in for does.
 
-Seen in passing, not ported: `0048dee0` calls `004654d0` once (`48e129`, against slot 0) and reuses that
-firepower for every defender's severity (`48e1b8..48e2ee`); the port draws firepower per defender.
+Seen again, not ported: `0048dee0` calls `004654d0` once (`48e129`, against slot 0) and reuses that
+firepower for every defender (`48e1b8..48e2ee`); the port draws firepower per defender. Already recorded
+for both wrappers under the Stage 16 T1 supply-order facts ("computed once against D0").
 
 Grind attribution (`origin/main` vs each commit; the Stage 16 baseline command set):
 - #73: WASH2 t1h1 ranged attack 0→136, attacker casualties 3→2 (the port's return round reads the
