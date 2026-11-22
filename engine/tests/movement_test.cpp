@@ -663,7 +663,7 @@ TEST_CASE("legalMoves: a hex already at the 2-unit stacking cap blocks BOTH tran
           "endpoint, unlike the Stack-pair gate -- cap-2 IS the original's own transit rule "
           "[RE 0045e900 / orders.md:183-189] (regression guard, Stage 10 Task 2b)") {
     const SpreadTable unitTypes = makeStackUnitTypes();
-    const ScenarioMap map = makeUniformMap(5, 5);
+    const ScenarioMap map = makeUniformMap(6, 6);  // 204 must not be the last row, which 00475620 refuses (#49)
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
     const TransFxTable transFx = makeUniformTransFx();
@@ -721,7 +721,7 @@ TEST_CASE("directionToward resolves the hexNeighbors index toward an adjacent he
 
 TEST_CASE("computeMovePath returns the cheapest hex sequence, empty when unreachable") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const ScenarioMap map = makeUniformMap(5, 5);
+    const ScenarioMap map = makeUniformMap(6, 6);  // 400 must not be the last column, which 00475620 refuses (#49)
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
     const TransFxTable transFx = makeUniformTransFx();
@@ -1629,4 +1629,11 @@ TEST_CASE("legalMoves/executeMove refuse the hexes 00475620 puts off the map: th
     const OrderResult r = executeMove(st, 0, 300, unitTypes, map, tileInfo, terrFx, transFx, &undo);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].hexId == 202);
+
+    // The source endpoint too (45e928): a unit standing on an off-map hex cannot step anywhere.
+    st.moveUnit(0, 300);
+    const auto fromOff = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(fromOff.count(301) == 0);
+    CHECK(fromOff.count(201) == 0);
+    CHECK(fromOff.count(401) == 0);
 }

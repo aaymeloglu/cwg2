@@ -165,6 +165,18 @@ TEST_CASE("endHalf places a due reinforcement for the starting side at its own s
     CHECK(st.unitsAt(404) == std::vector<int>{0});  // addUnit kept unitsAt coherent
 }
 
+TEST_CASE("an arriving reinforcement takes its hex's ownership, with no VP (004c0320 -> 00412950, #63)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet(
+        {makeUnit(/*id=*/2001, /*side=*/1, /*hexId=*/404, /*arrivalTurn=*/1, /*unitTypeId=*/9002)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    st.vpOwner[404] = 0;  // a Confederate unit passed through the entry hex
+    TurnController::endHalf(st, unitTypes);
+    REQUIRE(st.units.size() == 1);
+    CHECK(st.vpOwner.at(404) == 1);
+    CHECK(st.vpAccrued == std::array<int, 2>{0, 0});
+}
+
 TEST_CASE("endHalf leaves a not-yet-due reinforcement pending, for either side") {
     // NOTE: a (side=0, arrivalTurn=1) unit is NOT a "wrong side" case for the
     // FIRST endHalf() call any more -- the ending-side pass (below) checks

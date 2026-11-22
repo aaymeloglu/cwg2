@@ -112,6 +112,9 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
             // must pass that gate exactly like an at-start one.
             bu.arrivalTurn = 0;
             const int idx = state.addUnit(std::move(bu));
+            // 004c0320 then calls 00412950 on the arrival cell: the cell is rebuilt in roster order
+            // and takes the arriving unit's side as its owner (412b1d), no VP (#63).
+            state.placeUnitInRosterOrder(idx, state.units[size_t(idx)].hexId);
             arrivals.push_back(ArrivalInfo{idx});
         } else {
             stillPending.push_back(std::move(bu));
