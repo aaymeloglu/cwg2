@@ -91,7 +91,8 @@ struct SearchBoard {
         return resolveMorale(unitIdx, opponentIdx, awayHex, kBeginnerNoLog);
     }
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const StatRollInputs& rolls) {
-        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, tables(), rolls);
+        FixedRng rng(50);
+        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, tables(), rolls, rng);
     }
     AttackerRelocation relocation(int attacker, int defenderHex) const {
         return chooseAttackerRelocation(state, attacker, state.units[size_t(attacker)].hexId, defenderHex, tables());
@@ -1123,10 +1124,18 @@ TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackO
 TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (AttackOptions -> StatRollInputs)",
           "[stage15][retreat-search]") {
     // A Range-1 attack (kShortNoReturn: no return fire, no second exchange). The defender's
-    // stat losses are the hex decrement, the hot-lead rolls and, when it finds a hex, the found
-    // branch; a twin board whose neighbours are unresolved traps it instead, so the difference
-    // is the found branch alone: f(N8) and f(N7), N8 = round((7 + b) * 0.5), N7 = round((4 + b) *
-    // 0.5) -- 4 and 2 (losses 4, 2) with no boost, 6 and 4 (losses f(6, 65) = 5, 4) with boost 4.
+    // stat8 losses are the hex decrement, the hot-lead rolls, (on a routCheck rout) the
+    // 004671a0(D, 0, 6) roll and, when it finds a hex, the found branch; a twin board whose neighbours
+    // are unresolved traps it instead, so the stat8 difference is the found branch alone: f(N8), N8 =
+    // round((7 + b) * 0.5) -- 4 (loss 4) with no boost, 6 (loss f(6, 65) = 5) with boost 4. With no
+    // boost the defender retreats through retreatCheck (no store); the boost's extra hex losses make
+    // routCheck fire, whose store (#52) leaves stat7 at 1 before the found branch. So the stat7 roll
+    // is read from its record: N7 = round((4 + b) * 0.5) = 2, then 4.
+    struct Losses {
+        int stat8 = 0;
+        int stat7 = 0;
+        int foundN7 = -1;
+    };
     const auto lossesAt = [](int boost, bool trapped) {
         FoundBranchBoard f(kInfantry);
         if (trapped) {
@@ -1141,21 +1150,26 @@ TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (
         f.b.state.currentSide = 1;
         AttackOptions opts;
         opts.timeOfDayBonus = boost;
-        FixedRng combatDraws(0);  // firepower and leader rolls only; the stat rolls draw nothing (T2b)
+        FixedRng combatDraws(0);  // firepower, leader and kind-6 rolls; the found-branch rolls draw nothing (T2b)
         const AttackResult r = resolveAttack(f.b.state, f.opp, 202,
                                              {f.b.types, f.b.weapons, f.b.map, f.b.tiles, f.b.terrain, f.b.trans},
                                              combatDraws, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
         REQUIRE((trapped ? r.defenderTrappedDestroyed : r.defenderRetreated));
-        return std::pair{f.u().stat8, f.u().stat7};
+        Losses out{.stat8 = f.u().stat8, .stat7 = f.u().stat7};
+        for (const DecrementRecord& rec : r.decrementLog)
+            if (rec.source == DecrementSource::kFoundBranch && rec.stat == 7) out.foundN7 = rec.n;
+        return out;
     };
-    for (const auto& [boost, n8, n7] : std::vector<std::array<int, 3>>{{0, 4, 2}, {4, 5, 4}}) {
+    for (const auto& [boost, n8, n7, routStore] : std::vector<std::array<int, 4>>{{0, 4, 2, 0}, {4, 5, 4, 1}}) {
         INFO("boost " << boost);
-        const auto [found8, found7] = lossesAt(boost, false);
-        const auto [trapped8, trapped7] = lossesAt(boost, true);
-        CHECK(trapped8 - found8 == n8);
-        CHECK(trapped7 - found7 == n7);
+        const Losses found = lossesAt(boost, false);
+        const Losses trapped = lossesAt(boost, true);
+        CHECK(trapped.stat8 - found.stat8 == n8);
+        CHECK(found.foundN7 == n7);
+        CHECK(trapped.foundN7 == -1);
+        CHECK((trapped.stat7 == 1) == bool(routStore));
     }
 }
 

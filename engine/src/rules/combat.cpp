@@ -1571,8 +1571,8 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
         primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
         weaponIntCol(state.units[size_t(primaryDefenderIdx)], t.weapons, "Range", 0) > 1)
-        attackerMorale = moraleCheck(state, attackerIdx, primaryDefenderIdx, t, in.rolls.difficulty,
-                                     /*coverRearState=*/false);
+        attackerMorale = moraleCheckWithRoutStore(state, attackerIdx, primaryDefenderIdx, t, in.rolls, in.rng,
+                                                  /*coverRearState=*/false);
 
     // The flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left).
     if (attackerMorale && *attackerMorale != MoraleOutcome::kStandFast) {  // 48f434: slot outcome 0 skips

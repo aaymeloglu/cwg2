@@ -296,9 +296,28 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
     return out;
 }
 
+void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls,
+                         Rng& rng) {
+    state.units[size_t(unitIdx)].stat7 = 1;
+    rollRoutHealth(state, unitIdx, t, rolls, rng);
+}
+
+MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
+                                       const StatRollInputs& rolls, Rng& rng, bool coverRearState) {
+    if (routCheck(state, unitIdx, opponentIdx, t.unitTypes) != MoraleOutcome::kStandFast) {
+        applyRoutCheckStore(state, unitIdx, t, rolls, rng);
+        return MoraleOutcome::kRout;
+    }
+    return retreatCheck(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
+                        rolls.difficulty, coverRearState);
+}
+
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
-                                         const RuleTables& t, const StatRollInputs& rolls, bool coverRearState) {
-    const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, t, rolls.difficulty, coverRearState);
+                                         const RuleTables& t, const StatRollInputs& rolls, Rng& rng,
+                                         bool coverRearState) {
+    // Port bound: 0048dee0 runs its 00463df0 loop (and so the 48e3db store) only when the attacker's entry
+    // +0xac is 0 (48e387); whether a unit with a non-zero +0xac can attack is U (Q17).
+    const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState);
     // The ranged and short wrappers resolve a defender still on the target hex.
     const int targetHex = state.units[size_t(unitIdx)].hexId;
     return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, targetHex, t, rolls)

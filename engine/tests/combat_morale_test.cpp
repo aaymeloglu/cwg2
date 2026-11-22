@@ -580,8 +580,9 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
         st.units[0].stat9 = stat9;  // the ONLY term calcAttackNumber's friendlyCount reads (post-fix)
         st.units[1].stat7 = 100;   // opponent: comparably strong (W1-A gap-2 citation above) -- defeats
         st.units[1].stat8 = 100;   // "well-supported" so the attackNumber band actually decides
+        FixedRng rng(50);
         return resolveMoraleOutcome(st, /*unitIdx=*/0, /*opponentIdx=*/1, /*awayFromHex=*/st.units[1].hexId,
-                                    {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
+                                    {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog, rng);
     };
 
     // stat9=60 -> attackNumber=(60*0.8-3)*0.02=0.9, in [routConstant 0.85,
@@ -957,8 +958,9 @@ TEST_CASE("resolveMoraleOutcome: BattleUnit::outcomeCode is stamped 2 on a kRout
         st.units[0].stat9 = stat9;
         st.units[1].stat7 = 100;
         st.units[1].stat8 = 100;
+        FixedRng rng(50);
         const MoraleOutcomeResult out = resolveMoraleOutcome(
-            st, 0, 1, st.units[1].hexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog);
+            st, 0, 1, st.units[1].hexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, kBeginnerNoLog, rng);
         return std::make_pair(out, st.units[0].outcomeCode);
     };
 
@@ -1270,6 +1272,52 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
         CHECK_FALSE(r.ok);
         CHECK(r.supplyCost == 0);
         CHECK(f.st.units[0].supply == 0);
+    }
+}
+
+namespace {
+bool hasRoutHealthRecord(const AttackResult& r, int unitIdx) {
+    return std::any_of(r.decrementLog.begin(), r.decrementLog.end(), [&](const DecrementRecord& rec) {
+        return rec.unitIdx == unitIdx && rec.source == DecrementSource::kRoutHealth && rec.kind == 6 && rec.stat == 8;
+    });
+}
+}  // namespace
+
+TEST_CASE("resolveAttack: a kRangedMutual routCheck rout stores stat7 <- 1 and rolls 004671a0(unit, 0, 6); a "
+          "retreatCheck rout does not (#52: 48f195, 48f2be)", "[stage17][rout-store]") {
+    SECTION("defender (48f195): routCheck fires against a strong attacker") {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+        BattleUnit& d = f.st.units[1];
+        d.stat7 = d.stat8 = 5;
+        d.stat10 = d.stat11 = 0;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(hasRoutHealthRecord(r, 1));
+        CHECK(f.st.units[1].stat7 == 1);
+    }
+    SECTION("defender: a retreatCheck rout (stat8 < 2 behind a passing stat7 pre-check) keeps stat7") {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& d = f.st.units[1];
+        d.stat8 = 1;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK_FALSE(hasRoutHealthRecord(r, 1));
+        CHECK(f.st.units[1].stat7 > 1);
+    }
+    SECTION("attacker (48f2be): the attacker's routCheck against the standing Range > 1 defender") {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = 5;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(hasRoutHealthRecord(r, 0));
+        CHECK(f.st.units[0].stat7 == 1);
     }
 }
 
@@ -1789,8 +1837,9 @@ TEST_CASE("retreatCheck: well-supported ratio gates override a sub-retreatConsta
         st.units[0].stat8 = 100;
         st.units[0].stat9 = stat9;
         // opponent: makeUnit's own defaults (stat7=stat8=0, men=50) -- weak
+        FixedRng rng(50);
         return resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
-                                    kBeginnerNoLog);
+                                    kBeginnerNoLog, rng);
     };
 
     // Mutation tooth: the pre-gap-2 simplified port (attackNumber>=retreatConstant

@@ -102,7 +102,8 @@ void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defen
     bool thisTrappedDestroyed = false;
     if (state.units[size_t(defenderIdx)].men > 0) {
         const MoraleOutcomeResult morale =
-            resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, coverRearState);
+            resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
+                                 coverRearState);
         result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
         result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
         thisOutcomeKind = morale.kind;

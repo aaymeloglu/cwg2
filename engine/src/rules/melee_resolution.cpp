@@ -242,8 +242,7 @@ struct MeleeExchange {
             if (!active(i) || !alive(def(i))) continue;
             if (routCheck(state, def(i), att, t.unitTypes) == MoraleOutcome::kStandFast) continue;
             defenderOutcome[i] = 2;
-            state.units[size_t(def(i))].stat7 = 1;
-            rollRoutHealth(state, def(i), t, in.rolls, in.rng);
+            applyRoutCheckStore(state, def(i), t, in.rolls, in.rng);
         }
     }
 
