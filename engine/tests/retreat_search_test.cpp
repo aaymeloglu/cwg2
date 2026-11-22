@@ -684,7 +684,9 @@ TEST_CASE("00498990 step 3: the mode-0 search runs unchecked and forces outcome 
     CHECK(r.hexId == 1921);
     CHECK(r.searched);
 
+    b.state.vpOwner[1921] = 1;  // enemy-owned before the re-place
     const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
+    CHECK(b.state.vpOwner.at(1921) == 0);  // 00497550 -> 00412950 (412b1d), #63
     CHECK(out.kind == CombatOutcomeKind::kRout);  // a retreat became a rout at 498a70
     CHECK(out.retreatHexId == 1921);
     CHECK(b.state.units[size_t(a)].hexId == 1921);
@@ -1256,4 +1258,22 @@ TEST_CASE("00498990 re-places the attacker with 00497550, which rebuilds the des
     const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 1, 2020, 2220, b.tables());
     CHECK(out.retreatHexId == 2120);
     CHECK(b.state.unitsAt(2120) == std::vector<int>{a, gun});
+}
+
+TEST_CASE("A retreat onto an enemy-owned empty hex takes its ownership and awards no VP (#63)",
+          "[stage19][retreat-search]") {
+    // 0044d710 -> 0045c1e0 writes the owner byte on the stepped hex (45c7b1/45c951). Its VP
+    // capture (44c260 at 45caf3) needs modal 0x76's answer, asked only when fleeing_unit == 0;
+    // a retreat passes 1 (44d78b). The open-field search sends 2020 straight back to 2021.
+    SearchBoard b;
+    const int u = b.add(kInfantry, 2020, 1);
+    b.add(kInfantry, 2019, 0);
+    hexRef(b.map, 2021).list8 = {5, 7};
+    b.state.vpOwner[2021] = 0;
+    const RetreatResolution r = b.resolve(u, 2019, MoraleOutcome::kRetreat);
+    REQUIRE(r.retreated);
+    REQUIRE(r.destinationHexId == 2021);
+    CHECK(b.state.vpOwner.at(2021) == 1);
+    CHECK(b.state.vpAccrued == std::array<int, 2>{0, 0});
+    CHECK(b.state.vpHexValue == std::array<int, 2>{0, 0});
 }

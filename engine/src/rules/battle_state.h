@@ -233,6 +233,8 @@ struct BattleState {
     void moveUnit(int unitIdx, int toHexId);
     // 00497550: moveUnit, then the destination cell's occupant list in roster (rosterIndex) order, as
     // 00412950 rebuilds it (task-time pin B9; the dispatch and the slot setup read that order).
+    // The rebuild also stores each occupant's side in the cell's owner byte (412b1d, #63): an
+    // on-board placement takes ownership, with no VP award.
     void placeUnitInRosterOrder(int unitIdx, int toHexId);
     // Original removal clears the hex (00498be0 -> 004974c0). The port keeps
     // its stable slot/last hex for reports but excludes it from occupancy.

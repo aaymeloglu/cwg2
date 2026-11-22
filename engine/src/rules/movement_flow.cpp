@@ -5,6 +5,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
+
 namespace cwg2 {
 
 MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
@@ -16,6 +18,12 @@ MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
         !hexAt(map, step.fromHexId) || !hexAt(map, step.toHexId) ||
         !hexAt(map, step.originalOriginHexId) || step.remainingMp < 0 ||
         !directionToward(step.fromHexId, step.toHexId) || isRouted(unit)) return {};
+    // 0045e900 tests both endpoints with 00475620 first (45e90e, 45e928) and returns 99999 when
+    // either fails: the last column, the last row and row 0 of odd columns are off the map (#49).
+    for (const int hex : {step.fromHexId, step.toHexId}) {
+        const auto [col, row] = hexColRow(hex);
+        if (!originalHexOnMap(map, col, row)) return {};
+    }
 
     // 0045e900 enemy/cap-two transit admission precedes the owner's
     // destination-only Stack-pair rule. The immutable index still contains

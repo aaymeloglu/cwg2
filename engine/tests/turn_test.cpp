@@ -114,7 +114,9 @@ TEST_CASE("endHalf: when Union opens (firstPlayer=1) the turn rolls over on side
     CHECK(r2.turnAdvanced);
 }
 
-TEST_CASE("endHalf resets fired + refreshes MP from UNITTYPE.TXT's MP column, scoped to the starting side only") {
+// 004c0970 has no side test (#62): both sides' fired flags and MP reset at every half start.
+// movedThisHalf is port bookkeeping and stays scoped to the starting side.
+TEST_CASE("endHalf resets fired + refreshes MP from UNITTYPE.TXT's MP column for both sides") {
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioSet set = makeSet(
         {
@@ -128,14 +130,18 @@ TEST_CASE("endHalf resets fired + refreshes MP from UNITTYPE.TXT's MP column, sc
     REQUIRE(st.units.size() == 2);
     st.units[0].fired = true;  // Confederate, side 0
     st.units[0].mp = 0;        // spent this half
+    st.units[0].movedThisHalf = true;
     st.units[1].fired = true;  // Union, side 1 -- not acting yet
     st.units[1].mp = 0;
+    st.units[1].movedThisHalf = true;
 
     TurnController::endHalf(st, unitTypes);  // Confederate ends -> Union's half starts
     CHECK(st.units[1].fired == false);  // Union: reset
     CHECK(st.units[1].mp == 7);         // Union: refreshed from unit type 9002's MP col
-    CHECK(st.units[0].fired == true);   // Confederate: untouched -- not this side's half
-    CHECK(st.units[0].mp == 0);
+    CHECK(st.units[1].movedThisHalf == false);
+    CHECK(st.units[0].fired == false);  // Confederate: reset too (no side test)
+    CHECK(st.units[0].mp == 12);        // refreshed from unit type 9001's MP col
+    CHECK(st.units[0].movedThisHalf == true);  // port bookkeeping: starting side only
 }
 
 TEST_CASE("endHalf places a due reinforcement for the starting side at its own stored hex") {
@@ -157,6 +163,18 @@ TEST_CASE("endHalf places a due reinforcement for the starting side at its own s
     REQUIRE(r.arrivals.size() == 1);
     CHECK(r.arrivals[0].stateIndex == 0);
     CHECK(st.unitsAt(404) == std::vector<int>{0});  // addUnit kept unitsAt coherent
+}
+
+TEST_CASE("an arriving reinforcement takes its hex's ownership, with no VP (004c0320 -> 00412950, #63)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet(
+        {makeUnit(/*id=*/2001, /*side=*/1, /*hexId=*/404, /*arrivalTurn=*/1, /*unitTypeId=*/9002)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    st.vpOwner[404] = 0;  // a Confederate unit passed through the entry hex
+    TurnController::endHalf(st, unitTypes);
+    REQUIRE(st.units.size() == 1);
+    CHECK(st.vpOwner.at(404) == 1);
+    CHECK(st.vpAccrued == std::array<int, 2>{0, 0});
 }
 
 TEST_CASE("endHalf leaves a not-yet-due reinforcement pending, for either side") {

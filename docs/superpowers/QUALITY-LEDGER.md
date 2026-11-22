@@ -429,3 +429,6 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
   slots included; the leader rolls, R3; AF; the rout pass's kind-6 N live draws; the retreat search), and
   the spec's RNG section corrected for kind 6 (the live roller `00466cf0`, pins contradiction 2). Next
   touch of `melee_resolution.cpp`.
+- Stage 19: `originalHexOnMap` (00475620) is declared in `indirect_fire.h` but now serves movement,
+  retreat and indirect fire. Move it beside `hexAt`/`hexColRow`. Next touch of `indirect_fire.h` or
+  `movement.h`.

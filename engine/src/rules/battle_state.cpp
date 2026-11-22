@@ -150,6 +150,7 @@ void BattleState::moveUnit(int unitIdx, int toHexId) {
 
 void BattleState::placeUnitInRosterOrder(int unitIdx, int toHexId) {
     moveUnit(unitIdx, toHexId);
+    if (occupiesBoard(units[size_t(unitIdx)])) vpOwner[toHexId] = units[size_t(unitIdx)].side;  // 412b1d
     const auto it = unitsByHex_.find(toHexId);
     // Roster order, not vector order: an arrived reinforcement is appended to `units` (addUnit).
     if (it != unitsByHex_.end())

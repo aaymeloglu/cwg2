@@ -11,45 +11,23 @@ namespace cwg2 {
 namespace {
 
 // state_ResetUnitsForNewTurn (004c0970, orders.md §5b) -- called from
-// state_StartSideHalf "for the NEW g_CurrentPlayer" (already-confirmed
-// roster-based function; see turn.h's own citation). orders.md's "per
-// roster unit" phrasing doesn't itself name a side filter, but scoping this
-// to state.currentSide's own units is the only reading consistent with a
-// two-half turn actually working: a side's MP pool is spent during its OWN
-// half and meaningless outside it, so refreshing the OTHER side's MP here
-// would let it act twice before its own half starts. Judgment call, flagged
-// rather than silently assumed.
+// state_StartSideHalf. It has no side test (4c0987..4c09e9 walk every roster
+// unit), so every reset below applies to both sides at every half start (#62).
 void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
     for (BattleUnit& bu : state.units) {
-        // 004c0970 has no side test (4c0987..4c09e9 walk every roster unit): +0xcc (4c09c0) and
-        // the attacked-from bytes +0xa4..+0xa9 (4c09c7..4c09da) are zeroed for both sides at
-        // every half start, so both describe the attacks since then.
+        // +0xcc (4c09c0) and the attacked-from bytes +0xa4..+0xa9 (4c09c7..4c09da):
+        // both describe the attacks since the last half start.
         bu.defensesThisTurn = 0;
         bu.attackedFromDir = {};
-        if (bu.side != state.currentSide) continue;
-        // orders.md §5b: "+0xf0 &= 0xffffd75e -- includes the FIRED flag
-        // among the cleared bits". BattleUnit.fired is a discrete bool, not
-        // a bitfield mirror of +0xf0 (battle_state.h's own field citation),
-        // so clearing it is simply this assignment.
+        // +0xf0 &= 0xffffd75e, which includes the FIRED flag (orders.md §5b).
         bu.fired = false;
-        // BattleUnit::movedThisHalf's own citation (battle_state.h, Task
-        // 8.5): a fresh half means no orders have been issued yet, same
-        // rationale as `fired`'s own reset one line above.
-        bu.movedThisHalf = false;
-        // Re-reads the unit's OWN unit-TYPE row's MP column every
-        // half-start -- NOT the .UDT col-15 movePoints snapshot
-        // buildBattleState seeded `mp` from at battle start. orders.md §5b:
-        // "replenishes movement points (+0xa0 = UNITTYPE[typeIdx].MP,
-        // g_UnitTypeTable +0x30 -- the primary evidence udt.md already
-        // cites for column 15 = movePoints)" -- the TYPE table's own MP
-        // rating, read via the SAME resolved row index (unitTypeIdx)
-        // buildBattleState already cached, not a fresh roster-column read.
-        // A missing "MP" column (col<0) or unresolved type row degrades to
-        // the unit's current mp (never throws, per rules/'s own contract).
-        // Reads via the shared `unitFullMp` helper (battle_state.h/.cpp,
-        // Stage 10 Task 11 quality fold) rather than a hand-rolled
-        // `findColumn`/`cellIntAt` pair duplicated a second time in this file.
+        // +0xa0 = UNITTYPE[typeIdx].MP (g_UnitTypeTable +0x30), unconditionally: the type
+        // table's MP rating, not the .UDT movePoints snapshot buildBattleState seeded.
+        // `unitFullMp` degrades to the current mp when the column or row is unresolved.
         bu.mp = unitFullMp(bu, unitTypes);
+        // Port bookkeeping for the bulk-resupply gate (battle_state.h), not an original
+        // field; it stays scoped to the side whose half begins.
+        if (bu.side == state.currentSide) bu.movedThisHalf = false;
     }
 }
 
@@ -134,6 +112,9 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
             // must pass that gate exactly like an at-start one.
             bu.arrivalTurn = 0;
             const int idx = state.addUnit(std::move(bu));
+            // 004c0320 then calls 00412950 on the arrival cell: the cell is rebuilt in roster order
+            // and takes the arriving unit's side as its owner (412b1d), no VP (#63).
+            state.placeUnitInRosterOrder(idx, state.units[size_t(idx)].hexId);
             arrivals.push_back(ArrivalInfo{idx});
         } else {
             stillPending.push_back(std::move(bu));
