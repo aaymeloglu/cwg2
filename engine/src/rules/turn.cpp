@@ -1,10 +1,12 @@
 #include "rules/turn.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include "gamedata/turn_schedule.h"
-#include "rules/movement.h"  // unitStackOf/stackPairAllowed -- Stage 7 Wave 5 Task S's own citation below
+#include "rules/movement.h"  // hexColRow/hexIdOf/hexNeighbors
+#include "rules/retreat.h"   // admitsUnit (004dca30)
 
 namespace cwg2 {
 
@@ -46,79 +48,45 @@ void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
 // the callee, and both outcome branches call the identical
 // FUN_00483e50(0x66,0,0,...) regardless of caller. See orders.md §5c's
 // own REFUTED note and endHalf's citation for the corrected picture --
-// both passes' placements are now surfaced to the caller.) Moves every
-// pendingReinforcements entry matching `side`/`turn` into `state.units` at
-// its own authored hexId. udt.md field
-// 12's own citation -- "the turn-start arrival scan places every unit... at
-// its stored hex and zeroes the field (004c0320)" -- settles that the entry
-// hex IS the unit's own roster hexId, not a separate area-table search
-// result; buildBattleState's identical per-unit conversion already carried
-// it onto the pending BattleUnit.
+// both passes' placements are now surfaced to the caller.) The entry hex is
+// the unit's own stored roster hexId (udt.md field 12), or a neighbour of it.
 //
-// Legality: the DAT_005f4e3c nearest-reinforcement-area fallback search
-// orders.md §5c describes (state_FindNearestReinforcementArea/
-// state_FindReinforcementEntryHex/state_IsReinforcementHexLegal) is the
-// candidate mechanism for a blocked stored hex, but `state_
-// FindNearestReinforcementArea` (00447400) is NOT demonstrated to belong to
-// either reinforcement path at the call-site level -- state.tsv's own row
-// notes it is "Also called from combat's morale/retreat lane (00425f80) and
-// two other sites -- a shared nearest-area utility" (orders.md §5c's own
-// CORRECTED note, Stage 6 Task 7 spec review). `state_FindReinforcementEntryHex`/
-// `state_IsReinforcementHexLegal` ARE reinforcement-specific, but their
-// relationship to THIS (roster-side) function's own internals --
-// FUN_004dca30/FUN_00474650 -- were explicitly left UNTRACED by RE-prep A
-// ("left OPEN for whoever implements Task 7", orders.md §5c). This ports the
-// pinned OUTER shape only: due AND the stored hex has room -> place; due but
-// blocked -> defer to this side's next half-start (gameplay.md's "try again
-// later" observation), without inventing the un-RE'd nearest-area
-// substitute for the blocked case.
-//
-// "Has room" (Stage 7 Wave 5 Task S) -- orders.md §5c itself names
-// `state_ArriveReinforcements`'s entry-hex-search as calling FUN_004dca30
-// directly ("its OWN, independent entry-hex-search calls (FUN_004dca30/
-// FUN_00474650)"), the SAME predicate movement.h's own stack-pair citation
-// ports for the movement-admission gate -- so this lane gets the full
-// occupancy==2 cap AND (Stage 7 Wave 5 Task S, new) the occupancy==1
-// stack-pair check, not just the flat cap movement.h's stacking-cap comment
-// names. An enemy-held stored hex also refuses (FUN_004dca30's own
-// occupancy==1 side-mismatch branch, already ported for movement as
-// isEnemyOccupied) -- defensive here since a reinforcement's authored hex
-// should always be the owning side's own territory in real scenario data.
-bool reinforcementHexHasRoom(const BattleState& state, const BattleUnit& bu,
-                             const SpreadTable& unitTypes) {
-    const std::vector<int>& occ = state.unitsAt(bu.hexId);
-    if (occ.empty()) return true;
-    if (occ.size() >= 2) return false;
-    const BattleUnit& occupant = state.units[size_t(occ[0])];
-    if (occupant.side != bu.side) return false;
-    return stackPairAllowed(unitStackOf(bu, unitTypes), unitStackOf(occupant, unitTypes));
+// Admission (#78; re/notes/orders.md "Stage 20"): per due unit (+0x98 <= turn, +0x98 != 0), in
+// roster order, with its formation zeroed for the tests: 004dca30(col, row, unit, 0) on the stored
+// hex (on-map, occupancy and stack pair, 00415680's Move column and coast tail), then on refusal the
+// 00474650 neighbours k = 0..5, the first that admits replacing the stored hex. A unit no hex admits
+// stays pending with its arrival turn, so the next pass retries it. Each arrival is on the board
+// before the next unit is tested.
+std::optional<int> admittedArrivalHex(const BattleState& state, const BattleUnit& bu, const RuleTables& t) {
+    BattleUnit probe = bu;
+    probe.formation = 0;  // +0xb0 saved, zeroed and restored around the tests
+    const auto [col, row] = hexColRow(bu.hexId);
+    if (admitsUnit(state, probe, /*selfIdx=*/-1, col, row, t, /*fleeFlag=*/false)) return bu.hexId;
+    for (const auto& [nc, nr] : hexNeighbors(col, row))
+        if (admitsUnit(state, probe, /*selfIdx=*/-1, nc, nr, t, /*fleeFlag=*/false)) return hexIdOf(nc, nr);
+    return std::nullopt;
 }
 
-std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int turn,
-                                              const SpreadTable& unitTypes) {
+std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int turn, const RuleTables& t) {
     std::vector<ArrivalInfo> arrivals;
     std::vector<BattleUnit> stillPending;
     stillPending.reserve(state.pendingReinforcements.size());
     for (BattleUnit& bu : state.pendingReinforcements) {
-        const bool due = bu.side == side && bu.arrivalTurn == turn;
-        if (due && reinforcementHexHasRoom(state, bu, unitTypes)) {
-            // udt.md field 12's own citation: "the turn-start arrival scan
-            // places every unit... at its stored hex and ZEROES THE FIELD
-            // (004c0320)" -- the original's on-board arrivalTurn becomes 0
-            // once a reinforcement arrives, the same "< 1 == eligible" state
-            // an at-start unit always had. BattleScreen::findFirstPlayerUnit
-            // reads this same field (off BattleUnit, not the static roster
-            // UnitRecord) to decide selectability, so a just-arrived unit
-            // must pass that gate exactly like an at-start one.
-            bu.arrivalTurn = 0;
-            const int idx = state.addUnit(std::move(bu));
-            // 004c0320 then calls 00412950 on the arrival cell: the cell is rebuilt in roster order
-            // and takes the arriving unit's side as its owner (412b1d), no VP (#63).
-            state.placeUnitInRosterOrder(idx, state.units[size_t(idx)].hexId);
-            arrivals.push_back(ArrivalInfo{idx});
-        } else {
+        const bool due = bu.side == side && bu.arrivalTurn != 0 && bu.arrivalTurn <= turn;
+        const std::optional<int> hex = due ? admittedArrivalHex(state, bu, t) : std::nullopt;
+        if (!hex) {
             stillPending.push_back(std::move(bu));
+            continue;
         }
+        // udt.md field 12: the arrival zeroes +0x98, the same "< 1 == eligible" state an at-start
+        // unit has (BattleScreen::findFirstPlayerUnit reads it for selectability).
+        bu.arrivalTurn = 0;
+        bu.hexId = *hex;
+        const int idx = state.addUnit(std::move(bu));
+        // 004c0320 then calls 00412950 on the arrival cell: the cell is rebuilt in roster order
+        // and takes the arriving unit's side as its owner (412b1d), no VP (#63).
+        state.placeUnitInRosterOrder(idx, state.units[size_t(idx)].hexId);
+        arrivals.push_back(ArrivalInfo{idx});
     }
     state.pendingReinforcements = std::move(stillPending);
     return arrivals;
@@ -126,7 +94,8 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
 
 }  // namespace
 
-EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& unitTypes) {
+EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables) {
+    const SpreadTable& unitTypes = tables.unitTypes;
     EndHalfResult result;
 
     // 1. end-half work for the ENDING side. state_EndSideHalf itself (TOP of
@@ -143,7 +112,7 @@ EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& uni
     //    modal while showing the other's; see orders.md §5c's own REFUTED
     //    note).
     const int endingSide = state.currentSide;
-    result.endingSideArrivals = arriveReinforcements(state, endingSide, state.turn, unitTypes);
+    result.endingSideArrivals = arriveReinforcements(state, endingSide, state.turn, tables);
 
     // 2. flip.
     state.currentSide = 1 - state.currentSide;
@@ -169,7 +138,7 @@ EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& uni
     //    gets the SAME fired-clear/MP-refresh pass every other unit of its
     //    side gets, rather than being left on whatever MP value
     //    buildBattleState's roster-snapshot seeded it with.
-    result.arrivals = arriveReinforcements(state, state.currentSide, state.turn, unitTypes);
+    result.arrivals = arriveReinforcements(state, state.currentSide, state.turn, tables);
     resetUnitsForNewTurn(state, unitTypes);
 
     return result;

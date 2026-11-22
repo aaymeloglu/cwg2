@@ -295,7 +295,8 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // no other boundary that resets it.
     input_.clearChargeArmed(0);
     input_.clearChargeArmed(1);
-    const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
+    const EndHalfResult result = TurnController::endHalf(
+        model_.state, RuleTables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_});
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
     // combat_DrlSweepRoutedUnitsForRally 00497f60): runs for the NEW
     // (incoming) `model_.state.currentSide` immediately after endHalf's own

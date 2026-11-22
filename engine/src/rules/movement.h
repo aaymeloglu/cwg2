@@ -291,6 +291,11 @@ constexpr bool isNavalClass(int unitClass) { return unitClass == 0xb || unitClas
 bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                    int hexId);
+// The same routine called with flag 0 (reinforcement arrival, 004c0320 -> 004dca30(..., 0)): Move
+// (effect +0x10) must lie in [1,19] instead of Flee (4156cb je 4156e7..4156f3); the tail is shared.
+bool arrivalTerrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                          const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                          int hexId);
 
 // UNITTYPE.TXT "Stack" column. Originally combat.cpp's own reader (Stage 7
 // Task 9 Wave 2, resolveAttack's defender-slot-ordering citation: corpus-

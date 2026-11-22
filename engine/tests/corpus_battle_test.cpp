@@ -500,7 +500,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     tryRest(confedOthers[2]);       // rest
 
     // ---- end Confederate half -> Union ----
-    TurnController::endHalf(st, unitTypes);
+    TurnController::endHalf(st, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
     CHECK(st.currentSide == 1);  // [RE turn.h:83] half flips the side
     CHECK(st.turn == 1);         // [RE turn.h:84-87] the turn advances on the FIRST side's half, not the second's
 
@@ -509,7 +509,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     tryFormation(unionUnits[0]);
 
     // ---- end Union half -> Turn 2 Confederate ----
-    TurnController::endHalf(st, unitTypes);
+    TurnController::endHalf(st, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
     CHECK(st.currentSide == 0);  // [RE turn.h:83]
     CHECK(st.turn == 2);         // [RE turn.h:84-87] turn increments as side 0's half begins
 
@@ -521,8 +521,8 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     tryMove(confedOthers[0]);
 
     // ---- close out turn 2 -> Turn 3 (a genuine 3-turn, both-sides run) ----
-    TurnController::endHalf(st, unitTypes);  // -> Union
-    TurnController::endHalf(st, unitTypes);  // -> Confederate, turn 3
+    TurnController::endHalf(st, {unitTypes, weapons, map, tileInfo, terrFx, transFx});  // -> Union
+    TurnController::endHalf(st, {unitTypes, weapons, map, tileInfo, terrFx, transFx});  // -> Confederate, turn 3
     CHECK(st.currentSide == 0);  // [RE turn.h:83]
     CHECK(st.turn == 3);         // [RE turn.h:84-87]
 }

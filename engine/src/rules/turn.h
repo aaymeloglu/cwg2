@@ -8,6 +8,7 @@
 #include "gamedata/scenario.h"
 #include "gamedata/spread.h"
 #include "rules/battle_state.h"
+#include "rules/rule_tables.h"
 
 namespace cwg2 {
 
@@ -92,13 +93,11 @@ struct BattleEndResult {
 //      citation). Both due reinforcement arrivals (surfaced in
 //      EndHalfResult::arrivals) and fired-clear/MP refresh are scoped to
 //      the NEW side's own units only.
-// `unitTypes` is the SAME SPREAD/UNITTYPE.TXT table the caller resolved the
-// roster against when it built BattleState (BattleUnit::unitTypeIdx indexes
-// its rows) -- passed explicitly rather than stashed on BattleState, per the
-// porting principle (spec §Decisions 7: explicit params over globals).
+// `tables` are the rule tables BattleState was built against (BattleUnit::unitTypeIdx indexes
+// tables.unitTypes); arrival admission reads the map and terrain tables.
 class TurnController {
 public:
-    static EndHalfResult endHalf(BattleState& state, const SpreadTable& unitTypes);
+    static EndHalfResult endHalf(BattleState& state, const RuleTables& tables);
 
     // The TURNTIME.TXT day/night flag for `state`'s CURRENT turn. Reuses
     // gamedata/turn_schedule.h's turnScheduleIsNight/turnScheduleIndex

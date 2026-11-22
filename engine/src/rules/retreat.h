@@ -21,6 +21,10 @@ namespace cwg2 {
 // (00415680 flag 1). No attacker-hex test here. Every retreat.cpp probe uses
 // this same check.
 bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const RuleTables& tables);
+// The same 004dca30 for any unit record, on or off the board: `selfIdx` is its board index (-1 off
+// board), `fleeFlag` selects 00415680's Flee (1, retreat) or Move (0, arrival) column.
+bool admitsUnit(const BattleState& state, const BattleUnit& unit, int selfIdx, int col, int row,
+                const RuleTables& tables, bool fleeFlag);
 
 // combat_DrlFindRetreatHexSearch, 0048a490 mode 0, as 00498be0 calls it (#38):
 // origin = the unit's hex, away = and excluded = `awayFromHex` (g_ComboAttackerHex).

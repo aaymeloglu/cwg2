@@ -12,6 +12,7 @@
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
 #include "rules/battle_state.h"
+#include "rules/movement.h"
 #include "rules/turn.h"
 #include "rules_test_util.h"
 
@@ -21,6 +22,12 @@ using cwg2::rules_test::makeSet;
 using cwg2::rules_test::makeUnit;
 using cwg2::rules_test::TempDir;
 using cwg2::rules_test::writeTextFile;
+using cwg2::rules_test::fleeTerrain;
+using cwg2::rules_test::hexRef;
+using cwg2::rules_test::makeUniformMap;
+using cwg2::rules_test::makeUniformTerrFx;
+using cwg2::rules_test::makeUniformTileInfo;
+using cwg2::rules_test::makeUniformTransFx;
 
 namespace {
 
@@ -30,8 +37,8 @@ namespace {
 // from "left at whatever buildBattleState originally seeded".
 SpreadTable makeUnitTypes() {
     SpreadTable t;
-    t.header = {"ID", "MP"};
-    t.rows = {{"9001", "12"}, {"9002", "7"}};
+    t.header = {"ID", "MP", "Class"};
+    t.rows = {{"9001", "12", "1"}, {"9002", "7", "1"}};
     return t;
 }
 
@@ -41,11 +48,36 @@ SpreadTable makeUnitTypes() {
 // type -- reused here rather than adding a THIRD land-arm row), 9006
 // (Artillery, Stack 2). Real corpus ids/values (this task's own UNITTYPE.TXT
 // read), same rationale as movement_test.cpp's makeStackUnitTypes().
+// Every row is Class 1 so makeUniformTerrFx resolves its Move column: arrival admission (004dca30
+// flag 0, #78) refuses unresolved terrain.
 SpreadTable makeStackUnitTypes() {
     SpreadTable t;
-    t.header = {"ID", "MP", "Stack"};
-    t.rows = {{"9001", "12", "1"}, {"9002", "7", "1"}, {"9006", "12", "2"}};
+    t.header = {"ID", "MP", "Stack", "Class"};
+    t.rows = {{"9001", "12", "1", "1"}, {"9002", "7", "1", "1"}, {"9006", "12", "2", "1"}};
     return t;
+}
+
+// endHalf's rule tables: a uniform Grass map (12x12, so every hex these tests use is inside
+// 00475620's area) and the shared uniform terrain tables. A test that needs other terrain edits its
+// own copy.
+struct TurnTerrain {
+    ScenarioMap map = makeUniformMap(12, 12);
+    TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx = makeUniformTerrFx();
+    TransFxTable transFx = makeUniformTransFx();
+    SpreadTable weapons = cwg2::rules_test::idOnlyTable();
+    RuleTables view(const SpreadTable& unitTypes) const { return {unitTypes, weapons, map, tileInfo, terrFx, transFx}; }
+};
+RuleTables turnTables(const SpreadTable& unitTypes) {
+    static const TurnTerrain terrain;
+    return terrain.view(unitTypes);
+}
+
+// The six 00474650 neighbours of `hexId` resolve no terrain (u2 0), so the arrival fallback (#78)
+// finds nothing there.
+void blockNeighbours(ScenarioMap& map, int hexId) {
+    const auto [col, row] = hexColRow(hexId);
+    for (const auto& [c, r] : hexNeighbors(col, row)) hexRef(map, hexIdOf(c, r)).u2 = 0;
 }
 
 }  // namespace
@@ -57,7 +89,7 @@ TEST_CASE("endHalf flips currentSide without advancing the turn on the first hal
     REQUIRE(st.currentSide == 0);
     REQUIRE(st.turn == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, unitTypes);
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));
     CHECK(st.currentSide == 1);
     CHECK(st.turn == 1);  // unchanged -- the 0x3a0->0x3a1 branch doesn't bump it
     CHECK_FALSE(r.turnAdvanced);
@@ -68,11 +100,11 @@ TEST_CASE("endHalf increments the turn counter and flags turnAdvanced only on th
     ScenarioSet set = makeSet({}, unitTypes);
     BattleState st = buildBattleState(set);
 
-    TurnController::endHalf(st, unitTypes);  // Confederate ends -> Union begins
+    TurnController::endHalf(st, turnTables(unitTypes));  // Confederate ends -> Union begins
     REQUIRE(st.currentSide == 1);
     REQUIRE(st.turn == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, unitTypes);  // Union ends -> Confederate begins
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union ends -> Confederate begins
     CHECK(st.currentSide == 0);
     CHECK(st.turn == 2);
     CHECK(r.turnAdvanced);
@@ -102,13 +134,13 @@ TEST_CASE("endHalf: when Union opens (firstPlayer=1) the turn rolls over on side
     REQUIRE(st.turn == 1);
 
     // First half (Union) ends -> Confederate's second half begins, turn stays 1.
-    const EndHalfResult r1 = TurnController::endHalf(st, unitTypes);
+    const EndHalfResult r1 = TurnController::endHalf(st, turnTables(unitTypes));
     CHECK(st.currentSide == 0);
     CHECK(st.turn == 1);
     CHECK_FALSE(r1.turnAdvanced);
 
     // Second half (Confederate) ends -> Union's first half of turn 2 begins.
-    const EndHalfResult r2 = TurnController::endHalf(st, unitTypes);
+    const EndHalfResult r2 = TurnController::endHalf(st, turnTables(unitTypes));
     CHECK(st.currentSide == 1);
     CHECK(st.turn == 2);
     CHECK(r2.turnAdvanced);
@@ -135,7 +167,7 @@ TEST_CASE("endHalf resets fired + refreshes MP from UNITTYPE.TXT's MP column for
     st.units[1].mp = 0;
     st.units[1].movedThisHalf = true;
 
-    TurnController::endHalf(st, unitTypes);  // Confederate ends -> Union's half starts
+    TurnController::endHalf(st, turnTables(unitTypes));  // Confederate ends -> Union's half starts
     CHECK(st.units[1].fired == false);  // Union: reset
     CHECK(st.units[1].mp == 7);         // Union: refreshed from unit type 9002's MP col
     CHECK(st.units[1].movedThisHalf == false);
@@ -152,7 +184,7 @@ TEST_CASE("endHalf places a due reinforcement for the starting side at its own s
     REQUIRE(st.units.empty());
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, unitTypes);  // Union's half starts, turn stays 1
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union's half starts, turn stays 1
     REQUIRE(st.pendingReinforcements.empty());
     REQUIRE(st.units.size() == 1);
     CHECK(st.units[0].hexId == 404);
@@ -171,7 +203,7 @@ TEST_CASE("an arriving reinforcement takes its hex's ownership, with no VP (004c
         {makeUnit(/*id=*/2001, /*side=*/1, /*hexId=*/404, /*arrivalTurn=*/1, /*unitTypeId=*/9002)}, unitTypes);
     BattleState st = buildBattleState(set);
     st.vpOwner[404] = 0;  // a Confederate unit passed through the entry hex
-    TurnController::endHalf(st, unitTypes);
+    TurnController::endHalf(st, turnTables(unitTypes));
     REQUIRE(st.units.size() == 1);
     CHECK(st.vpOwner.at(404) == 1);
     CHECK(st.vpAccrued == std::array<int, 2>{0, 0});
@@ -195,7 +227,7 @@ TEST_CASE("endHalf leaves a not-yet-due reinforcement pending, for either side")
     // Confederate's half ends (ending-side pass, side 0 @ turn 1 -- neither
     // due) -> Union's half starts (new-side pass, side 1 @ turn 1 --
     // neither due).
-    const EndHalfResult r = TurnController::endHalf(st, unitTypes);
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));
     CHECK(st.pendingReinforcements.size() == 2);  // neither is due yet
     CHECK(r.endingSideArrivals.empty());
     CHECK(r.arrivals.empty());
@@ -223,7 +255,7 @@ TEST_CASE("endHalf's ending-side pass places a due reinforcement for the ENDING 
     REQUIRE(st.currentSide == 0);
     REQUIRE(st.turn == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, unitTypes);  // Confederate's half ends
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Confederate's half ends
     // Placed by the ENDING-side pass (Confederate) -- turn was still 1
     // (pre-flip, pre-increment) when it ran, matching the unit's own
     // arrivalTurn.
@@ -265,10 +297,13 @@ TEST_CASE("endHalf's ending-side pass retries a reinforcement blocked at this si
     BattleState st = buildBattleState(set);
     REQUIRE(st.units.size() == 2);
     REQUIRE(st.pendingReinforcements.size() == 1);
+    TurnTerrain terrain;
+    blockNeighbours(terrain.map, 707);  // no 00474650 fallback hex either (#78)
+    const RuleTables tables = terrain.view(unitTypes);
 
     // Half 1: Confederate (turn 1) ends -> Union begins, turn stays 1.
     // Neither pass touches this side-0/turn-2 unit (wrong side, wrong turn).
-    TurnController::endHalf(st, unitTypes);
+    TurnController::endHalf(st, tables);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
     // Half 2: Union ends -> Confederate begins, turn advances to 2. The
@@ -276,7 +311,7 @@ TEST_CASE("endHalf's ending-side pass retries a reinforcement blocked at this si
     // (side=0, arrivalTurn=2) -- but hex 707 is STILL full (both at-start
     // occupants haven't moved yet), so it's deferred again, matching
     // gameplay.md's "try again later" framing.
-    const EndHalfResult r2 = TurnController::endHalf(st, unitTypes);
+    const EndHalfResult r2 = TurnController::endHalf(st, tables);
     REQUIRE(st.turn == 2);
     CHECK(r2.arrivals.empty());
     REQUIRE(st.pendingReinforcements.size() == 1);
@@ -295,7 +330,7 @@ TEST_CASE("endHalf's ending-side pass retries a reinforcement blocked at this si
     // is the exact "blocked at half-start, frees mid-half, placed by the
     // ending-side retry pass" scenario Task 7's turn.h citation and Task 8's
     // own brief both point at.
-    const EndHalfResult r3 = TurnController::endHalf(st, unitTypes);
+    const EndHalfResult r3 = TurnController::endHalf(st, tables);
     CHECK(st.pendingReinforcements.empty());
     REQUIRE(r3.endingSideArrivals.size() == 1);
     CHECK(st.units[size_t(r3.endingSideArrivals[0].stateIndex)].hexId == 707);
@@ -303,7 +338,8 @@ TEST_CASE("endHalf's ending-side pass retries a reinforcement blocked at this si
     CHECK(st.unitsAt(707).size() == 2);  // the retried arrival plus occupant #2
 }
 
-TEST_CASE("endHalf defers a due reinforcement whose stored hex is already full") {
+TEST_CASE("a due reinforcement whose stored hex is full arrives on the first admitting 00474650 neighbour "
+          "[RE 004c0320, #78]") {
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioSet set = makeSet(
         {
@@ -316,12 +352,82 @@ TEST_CASE("endHalf defers a due reinforcement whose stored hex is already full")
     REQUIRE(st.units.size() == 2);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    TurnController::endHalf(st, unitTypes);  // Union's half starts, turn 1
-    CHECK(st.units.size() == 2);                 // still just the two at-start occupants
-    CHECK(st.pendingReinforcements.size() == 1);  // deferred, not dropped
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union's half starts
+    CHECK(st.pendingReinforcements.empty());
+    REQUIRE(r.arrivals.size() == 1);
+    // Odd column 7: 00474650 k = 0 is (7, 6).
+    CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 706);
+    CHECK(st.unitsAt(706).size() == 1);
 }
 
-TEST_CASE("endHalf defers a due reinforcement whose stored hex holds a Stack-incompatible "
+TEST_CASE("the fallback walks 00474650's k order and skips hexes off the original map [RE 004c0320, #78]") {
+    // Last column (11 of 12) is outside 00475620's area. Odd column 11, row 5: k = 0..3 are (11, 4),
+    // (12, 4), (12, 5), (11, 6) -- all off the original map -- and k = 4 is (10, 5).
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet({makeUnit(2001, /*side=*/1, 1105, /*arrivalTurn=*/1, 9002)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));
+    REQUIRE(r.arrivals.size() == 1);
+    CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 1005);
+}
+
+TEST_CASE("a reinforcement no hex admits stays pending and arrives at a later turn once room opens "
+          "(+0x98 <= turn) [RE 004c0320, #78]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(2000, /*side=*/1, 707, /*arrivalTurn=*/0, 9002),
+            makeUnit(2003, /*side=*/1, 707, /*arrivalTurn=*/0, 9002),
+            makeUnit(2001, /*side=*/1, 707, /*arrivalTurn=*/1, 9002),  // due turn 1
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    TurnTerrain terrain;
+    blockNeighbours(terrain.map, 707);
+    const RuleTables tables = terrain.view(unitTypes);
+
+    TurnController::endHalf(st, tables);  // Union's half starts, turn 1: blocked
+    CHECK(st.units.size() == 2);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+    CHECK(st.pendingReinforcements[0].arrivalTurn == 1);  // kept, not zeroed
+    TurnController::endHalf(st, tables);  // Union ends (turn 1), Confederate's turn 2 begins
+    REQUIRE(st.turn == 2);
+    CHECK(st.pendingReinforcements.size() == 1);
+
+    st.moveUnit(0, /*toHexId=*/303);
+    TurnController::endHalf(st, tables);  // Union's half of turn 2: 1 <= 2, and 707 has room
+    CHECK(st.pendingReinforcements.empty());
+    CHECK(st.unitsAt(707).size() == 2);
+}
+
+TEST_CASE("arrival admission reads the Move column at formation 0, and the unit keeps its formation "
+          "[RE 004c0320 +0xb0, 00415680 flag 0, #78]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    // {id, class, formation, Move, Flee}
+    SECTION("Move in range at formation 0 admits a formation-1 unit whose own row would refuse") {
+        TurnTerrain terrain;
+        terrain.terrFx = fleeTerrain({{1, 1, 0, /*Move=*/1, /*Flee=*/0}, {1, 1, 1, /*Move=*/0, /*Flee=*/0}});
+        ScenarioSet set = makeSet({makeUnit(2001, /*side=*/1, 404, /*arrivalTurn=*/1, 9002)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        REQUIRE(st.pendingReinforcements.size() == 1);
+        st.pendingReinforcements[0].formation = 1;
+        const EndHalfResult r = TurnController::endHalf(st, terrain.view(unitTypes));
+        REQUIRE(r.arrivals.size() == 1);
+        CHECK(st.units[0].hexId == 404);
+        CHECK(st.units[0].formation == 1);  // restored after the tests
+    }
+    SECTION("Flee alone does not admit: no hex admits, the unit stays pending") {
+        TurnTerrain terrain;
+        terrain.terrFx = fleeTerrain({{1, 1, 0, /*Move=*/0, /*Flee=*/3}, {1, 1, 1, /*Move=*/0, /*Flee=*/3}});
+        ScenarioSet set = makeSet({makeUnit(2001, /*side=*/1, 404, /*arrivalTurn=*/1, 9002)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        const EndHalfResult r = TurnController::endHalf(st, terrain.view(unitTypes));
+        CHECK(r.arrivals.empty());
+        CHECK(st.pendingReinforcements.size() == 1);
+    }
+}
+
+TEST_CASE("endHalf moves a due reinforcement off a stored hex holding a Stack-incompatible "
           "friendly occupant, even though occupancy is only 1 -- [RE FUN_004dca30] + owner "
           "ruling, orders.md §5c's own citation that state_ArriveReinforcements calls "
           "FUN_004dca30 directly") {
@@ -336,9 +442,11 @@ TEST_CASE("endHalf defers a due reinforcement whose stored hex holds a Stack-inc
     REQUIRE(st.units.size() == 1);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    TurnController::endHalf(st, unitTypes);  // Union's half starts, turn 1
-    CHECK(st.units.size() == 1);                 // NOT placed -- Stack 1==1 refuses
-    CHECK(st.pendingReinforcements.size() == 1);  // deferred, not dropped
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union's half starts, turn 1
+    // Stack 1 == 1 refuses the stored hex; the 00474650 fallback (#78) takes k = 0, (7, 6).
+    REQUIRE(r.arrivals.size() == 1);
+    CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 706);
+    CHECK(st.unitsAt(707).size() == 1);
 }
 
 TEST_CASE("endHalf places a due reinforcement onto a hex holding a Stack-COMPATIBLE friendly "
@@ -354,7 +462,7 @@ TEST_CASE("endHalf places a due reinforcement onto a hex holding a Stack-COMPATI
     REQUIRE(st.units.size() == 1);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, unitTypes);  // Union's half starts, turn 1
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union's half starts, turn 1
     CHECK(st.pendingReinforcements.empty());
     REQUIRE(st.units.size() == 2);
     REQUIRE(r.arrivals.size() == 1);
