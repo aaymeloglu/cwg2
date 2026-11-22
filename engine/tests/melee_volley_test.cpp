@@ -835,6 +835,81 @@ TEST_CASE("00462190 weighs every defender slot's men by its own final slot outco
     }
 }
 
+TEST_CASE("00462190 reads each unit's men before the port's early removal: a trapped defender (melee and ranged) "
+          "and the 48cd74-deleted attacker (records copied at 48b70e / 48d0a6, before the tail's 0046c670)",
+          "[stage16][resolution]") {
+    // The expected deltas are recomputed with the men the original still holds: start men minus this
+    // attack's casualties. A zero there (the port's early removal) would change the deltas.
+    const auto expect = [](const BattleState& before, const BattleState& st, const AttackResult& r, int att, int def,
+                           CombatOutcomeKind attackerKind, CombatOutcomeKind defenderKind) {
+        const int attMen = before.units[size_t(att)].men - r.attackerCasualties;
+        const int defMen = before.units[size_t(def)].men - r.defenderCasualties;
+        const auto with = [&](int a, int d) {
+            return comboMoraleAndVp(a, attackerKind, {{d, defenderKind}},
+                                    {st.units[size_t(att)].origMen, a, r.attackerCasualties},
+                                    {{st.units[size_t(def)].origMen, d, r.defenderCasualties}});
+        };
+        return std::tuple{with(attMen, defMen), with(st.units[size_t(att)].men, st.units[size_t(def)].men)};
+    };
+    SECTION("melee: a trapped defender") {
+        CombatFixture t;
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 200}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        BattleUnit& d = model.state.units[1];
+        d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 10;
+        for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kAttackerHex), 1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kDefenderHex), 1, t.tileInfo);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderTrappedDestroyed);
+        REQUIRE(r.defenderSlotOutcome[0] == 5);
+        const auto [held, zeroed] = expect(before, model.state, r, 0, 1, meleeSlotOutcomeKind(r.attackerSlotOutcome),
+                                           CombatOutcomeKind::kSurrenderDestroy);
+        REQUIRE(held.defenderDelta != zeroed.defenderDelta);
+        CHECK(r.defenderMoraleChange == held.defenderDelta);
+        CHECK(r.attackerMoraleChange == held.attackerPoolDelta);
+    }
+    SECTION("ranged: a trapped defender") {
+        CombatFixture t;
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 505, 4000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 200}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        BattleUnit& d = model.state.units[1];
+        d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 10;
+        for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kAttackerHex), 1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kDefenderHex), 1, t.tileInfo);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE_FALSE(isMeleeDispatch(r.dispatch));
+        REQUIRE(r.defenderTrappedDestroyed);
+        const auto [held, zeroed] =
+            expect(before, model.state, r, 0, 1, r.attackerOutcomeKind, r.defenderOutcomeKind);
+        REQUIRE(held.defenderDelta != zeroed.defenderDelta);
+        CHECK(r.defenderMoraleChange == held.defenderDelta);
+        CHECK(r.attackerMoraleChange == held.attackerPoolDelta);
+    }
+    SECTION("melee: the attacker deleted for +0xac 5 (48d20a after 00462190 at 48d0a6)") {
+        const CombatFixture t;
+        BattleModel model = decisionPair(t, false);
+        model.state.units[0].outcomeCode = kOutcomeRemoved;
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(model.state.units[0].men == 0);
+        REQUIRE(r.attackerSlotOutcome == 5);
+        const auto [held, zeroed] = expect(before, model.state, r, 0, 1, CombatOutcomeKind::kSurrenderDestroy,
+                                           meleeSlotOutcomeKind(r.defenderSlotOutcome[0]));
+        REQUIRE(held.defenderDelta != zeroed.defenderDelta);
+        CHECK(r.defenderMoraleChange == held.defenderDelta);
+        CHECK(r.attackerMoraleChange == held.attackerPoolDelta);
+    }
+}
+
 TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchange 1's terrain pair floors is "
           "routed by exchange 2's ratchet: -3 history in 0048aba0 (clamped at -20), none in 0048c510",
           "[stage16][exchange2]") {

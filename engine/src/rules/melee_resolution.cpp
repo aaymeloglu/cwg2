@@ -288,6 +288,7 @@ struct MeleeExchange {
                 kind = r.morale.kind;
                 retreatHex = r.morale.retreatHexId;
                 trapped = r.morale.retreat.destroyed;
+                if (trapped) in.menBeforeRemoval.emplace_back(d, r.morale.retreat.menBeforeRemoval);
             }
             if (d == primary) {
                 result.defenderOutcomeKind = kind;
@@ -434,6 +435,7 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     // quirk value) is deleted by 0046c670 -- off the board, men 0, no casualty tally (task-time pin).
     BattleUnit& attacker = state.units[size_t(att)];
     if (attacker.outcomeCode == kOutcomeRemoved && attacker.men > 0) {
+        ctx.in.menBeforeRemoval.emplace_back(att, attacker.men);  // 00462190 (48d0a6) reads them first
         state.evictUnit(att);
         attacker.men = 0;
         result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;

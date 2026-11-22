@@ -1745,7 +1745,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // comboMoraleAndVp's own casualty-ratio half (W2-A, combat.h's own citation): needs EACH real defender's
     // own this-attack casualties, not just `result.defenderCasualties`'s aggregate total.
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
-    AttackStepInputs in{state, tables, rng, rolls, attackerIdx, opts.testSeam, {}};
+    AttackStepInputs in{state, tables, rng, rolls, attackerIdx, opts.testSeam, {}, {}};
     std::vector<int> tailDefenders = defenders;  // the wrapper tail's defender loop (melee may narrow it)
     if (isMeleeDispatch(result.dispatch)) {
         MeleeContext melee{in,           opts,      meleeWrapperSpecFor(result.dispatch), attackerIdx,
@@ -1880,13 +1880,19 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // DAT_00519e58's own single-attacker accumulation) plus one entry
         // per REAL defender this loop actually processed (never a
         // fabricated per-unit split of the aggregate total).
-        const CasualtyRatioInput attackerCasualtyRatio{attacker.origMen, attacker.men, result.attackerCasualties};
+        // Men as 00462190's record copies hold them: before the port's early zeroing of a trapped defender
+        // or the 48cd74-deleted attacker (the original deletes them only at the tail, 0046c670).
+        const auto aggregateMen = [&](int idx) {
+            for (const auto& [unit, men] : in.menBeforeRemoval)
+                if (unit == idx) return men;
+            return state.units[size_t(idx)].men;
+        };
+        const int attackerMen = aggregateMen(attackerIdx);
+        const CasualtyRatioInput attackerCasualtyRatio{attacker.origMen, attackerMen, result.attackerCasualties};
         std::vector<CasualtyRatioInput> defenderCasualtyRatios;
         defenderCasualtyRatios.reserve(defenderCasualtiesByIdx.size());
-        for (const auto& [defIdx, defCas] : defenderCasualtiesByIdx) {
-            const BattleUnit& d = state.units[size_t(defIdx)];
-            defenderCasualtyRatios.push_back({d.origMen, d.men, defCas});
-        }
+        for (const auto& [defIdx, defCas] : defenderCasualtiesByIdx)
+            defenderCasualtyRatios.push_back({state.units[size_t(defIdx)].origMen, aggregateMen(defIdx), defCas});
         const BattleUnit& primaryDefender = state.units[size_t(primaryDefenderIdx)];
         // Side index for the pool/VP writes below (Task 7's own raw-disasm
         // pin, combat.h's own moralePool citation): the attacker's own side
@@ -1903,11 +1909,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (isMeleeDispatch(result.dispatch)) {
             for (size_t i = 0; i < defenders.size() && i < result.defenderSlotOutcome.size(); ++i)
                 defenderOutcomes.push_back(
-                    {state.units[size_t(defenders[i])].men, meleeSlotOutcomeKind(result.defenderSlotOutcome[i])});
+                    {aggregateMen(defenders[i]), meleeSlotOutcomeKind(result.defenderSlotOutcome[i])});
         } else {
-            defenderOutcomes.push_back({primaryDefender.men, result.defenderOutcomeKind});
+            defenderOutcomes.push_back({aggregateMen(primaryDefenderIdx), result.defenderOutcomeKind});
         }
-        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome, defenderOutcomes,
+        const MoraleDelta morale = comboMoraleAndVp(attackerMen, aggregateAttackerOutcome, defenderOutcomes,
                                                     attackerCasualtyRatio, defenderCasualtyRatios,
                                                     /*attackerDefenderSameSide=*/result.friendlyFire);
         // 00462190:166-175: g_AttackerGlobalMoraleChange (the report's Morale/VPs

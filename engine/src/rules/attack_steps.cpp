@@ -110,6 +110,7 @@ void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defen
         thisOutcomeKind = morale.kind;
         thisRetreatHex = morale.retreatHexId;
         thisTrappedDestroyed = morale.retreat.destroyed;
+        if (morale.retreat.destroyed) in.menBeforeRemoval.emplace_back(defenderIdx, morale.retreat.menBeforeRemoval);
     } else {
         result.defenderDestroyed = true;
         thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;

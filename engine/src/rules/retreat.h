@@ -68,6 +68,9 @@ struct RetreatResolution {
     // the freshly-computed retreat hex"; Rout/Surrender/Destroy use the
     // static pre-combat hex).
     int destinationHexId = -1;
+    // Trapped: the men the port zeroes at once; the original keeps them until the wrapper tail's 0046c670
+    // (498cc1..498e53 has no +0xbc store), so 00462190 reads them.
+    int menBeforeRemoval = 0;
 };
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
                                           MoraleOutcome outcome, const RuleTables& tables);

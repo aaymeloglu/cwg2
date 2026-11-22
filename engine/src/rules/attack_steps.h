@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "rules/battle_state.h"
 #include "rules/combat.h"
@@ -26,6 +28,10 @@ struct AttackStepInputs {
         size_t attacker = 0;
         size_t defender = 0;
     } seamShots;  // the seam's cursors: shots of each role taken so far this attack
+    // (unit, men) for each unit the port zeroed during the attack that the original still holds when
+    // 00462190 copies the records (48b70e / 48c307 / 48d0a6 / 48dcba): trapped defenders and the
+    // 48cd74-deleted attacker.
+    std::vector<std::pair<int, int>> menBeforeRemoval;
 };
 
 // One shot in the original's order: firepower (004654d0 / 00465830, one draw), severity (00462700, no

@@ -245,6 +245,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // stay in losses.eliminated: Q8's 0x7d0f98 / 0x7d0f90 are not the accumulators
     // state.md maps to the report rows.
     state.losses.eliminated[size_t(unit.side)] += unit.men;
+    result.menBeforeRemoval = unit.men;
     unit.men = 0;
     unit.outcomeCode = kOutcomeRemoved;
     state.evictUnit(unitIdx);

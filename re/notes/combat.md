@@ -9151,8 +9151,17 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
   - `00462190` reads the trapped defender's men before the tail; the port's 0 weighs nothing (F6's
     outcome term and the casualty-ratio lifetime ratio).
   Reachable only with two defenders and a held Charge (the first two) or a trap (the third).
-- `00462190` for the ranged and short wrappers still weighs only the primary defender (audit F6 fixed the
-  melee path only; ranged belongs with #53).
+- Ranged `0048e740`'s `00462190` loops every defender slot; the port weighs only the primary there
+  (audit F6 fixed the melee path only; with #53).
+- `00462190` reads each unit's men as its record copies hold them (`48b70e` / `48c307` / `48d0a6` /
+  `48dcba`), before the tail's `0046c670`: the port zeroes a trapped defender at the trap and the
+  `48cd74`-deleted attacker at the tail, so it keeps their men in `AttackStepInputs::menBeforeRemoval`
+  for the aggregate (melee and ranged).
+- The oracle replay's a5 stat9 is left out. Attacker 1013: the residual 1 point (after the history term)
+  is the unported capture strip of the Abatis bit (audit F3: `0040c920` -> `004102b0` clears u2 `0x80000`
+  on hex 6959 before the tail refresh at `48b743`; TERRFX Morale Abatis 1 -> Grass 0). Defender 2021
+  (41 vs 39): NOT ESTABLISHED; the order of the found branch matches (the refresh at `498f90` before the
+  move, no later refresh); the working explanation is #42 history writes after `498f90`.
 
 
 ## Stage 16 T2d — the attached-org override, `+0xcc` defenses this turn, `00466590` term5 (2026-11-21)

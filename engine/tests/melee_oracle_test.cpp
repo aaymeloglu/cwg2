@@ -346,9 +346,12 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
         CHECK(u.stat11 == after.stat11);
         // stat9 is the tail's CR 0x1d / 0x1c (audit F1) at the final stats. historyStat is left out: the
         // 00467c80 history writer (#42) is unported (e.g. a5's attacker 0 vs 16). stat9 is compared without
-        // its history term (round(0.2 x historyStat), 00467860) for the same reason. a5 is left out: its
-        // flagged defender keeps the in-attack refresh's stat9 (496e4b skips it), taken before the history
-        // writes, and its attacker still differs by 1 after the history term.
+        // its history term (round(0.2 x historyStat), 00467860) for the same reason. a5 is left out, for two
+        // reasons that are not #42 alone. Attacker 1013: the residual 1 point is the unported capture strip of
+        // the Abatis bit (audit F3: 0040c920 -> 004102b0 clears u2 0x80000 on hex 6959 before the tail
+        // refresh at 48b743; TERRFX Morale Abatis 1 -> Grass 0). Defender 2021 (41 vs 39): NOT ESTABLISHED.
+        // The order of the found branch matches (the refresh at 498f90 before the move, no later refresh);
+        // the working explanation is #42 history writes after 498f90.
         const auto withoutHistory = [](int stat9, int history) { return stat9 - roundHalfAway(history * 0.2); };
         if (attack != 5)
             CHECK(withoutHistory(u.stat9, u.historyStat) == withoutHistory(after.stat9, after.historyStat));
