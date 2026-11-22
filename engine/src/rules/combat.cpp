@@ -1510,8 +1510,9 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/false);
         // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3), in the forward step:
-        // terrain then hot-lead in 0048e740; hot-lead only in 0048dee0 (004674e0/00467640 at 48e28f/48e2a4),
-        // whose terrain pair ran before the fire.
+        // both pairs in 0048e740, hot-lead first (48ec7d/48ec92, then terrain 48ec9f/48ecac; the port runs
+        // terrain first: same values, since every stat roll reseeds, only the decrement-log order differs);
+        // hot-lead only in 0048dee0 (48e28f/48e2a4), whose terrain pair ran before the fire.
         if (state.units[size_t(defenderIdx)].men > 0) {
             if (shortRange)
                 applyHotLeadStatDamage(state, defenderIdx, TerrainDamageClass::kDefend, shot.severity, in.rolls);

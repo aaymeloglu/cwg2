@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
 #include <vector>
 
 #include "combat_test_util.h"
@@ -2702,6 +2703,45 @@ TEST_CASE("resolveAttack: a kShortNoReturn attack ends with CR 0x1d on each defe
         CHECK(f.st.units[size_t(idx)].stat9 == fresh.units[size_t(idx)].stat9);
     }
     CHECK(f.st.units[0].stat9 != attackerStat9Before);
+}
+
+TEST_CASE("resolveAttack: the kShortNoReturn tail refresh reaches a retreated defender at its final hex "
+          "(#71: 00496e00 at 48e571)", "[stage18][tail-refresh]") {
+    // The [rout-store] defender routs and retreats. The found branch refreshes it at the hex it left
+    // (applyFoundBranch); only the tail refresh reads its destination, here "Woods" (u2 2, TerrFx 2), whose
+    // Morale is 13 against Grass's 3.
+    const auto run = [](int woodsHex) {
+        RangedDuel f(4, 5, 101, 102, -1, 502);
+        const std::string transTsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n2\t2\t0\t0\tWoods\t\t\r\n";
+        f.transFx = parseTransFx(reinterpret_cast<const uint8_t*>(transTsv.data()), transTsv.size(), "TRANSFX.TXT");
+        std::string fxTsv = kTerrFxHeader;
+        for (const char* id : {"1", "2"})
+            for (const char* formation : {"0", "1"})
+                fxTsv += std::string(id) + "\tT\t1\t" + formation + "\tT\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t" +
+                         (id[0] == '1' ? "3" : "13") + "\t1\t0\t0\t-8\t-8\t0\t0\t0\t0\t0\tT\tT\r\n";
+        f.terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(fxTsv.data()), fxTsv.size(), "TERRFX.TXT");
+        if (woodsHex >= 0) hexRef(f.map, woodsHex).u2 = 2;
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+        BattleUnit& d = f.st.units[1];
+        d.stat7 = d.stat8 = 5;
+        d.stat10 = d.stat11 = 0;
+        const AttackResult r = f.attack(102);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        REQUIRE(f.st.units[1].men > 0);
+        BattleState fresh = f.st;
+        refreshUnitMorale(fresh, 1, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx});
+        return std::make_tuple(r.defenderRetreatHexId, f.st.units[1].stat9, fresh.units[1].stat9);
+    };
+    const int destination = std::get<0>(run(-1));
+    REQUIRE(destination >= 0);
+    REQUIRE(destination != 102);
+    const auto [hex, stored, refreshed] = run(destination);
+    REQUIRE(hex == destination);
+    CHECK(stored == refreshed);
+    CHECK(stored != std::get<1>(run(-1)));  // the Woods Morale really reached the stored value
 }
 
 TEST_CASE("resolveAttack: the ranged attacker's terrain pair runs after the forward fire and before the defender "
