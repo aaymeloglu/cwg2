@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_set>
 
+#include "rules/stat_roller.h"
 #include "shell/screens/battle_screen.h"
 
 namespace cwg2 {
@@ -61,21 +62,14 @@ struct BattleScreenTestApi {
     static int devRowPlayCount(const BattleScreen& s, size_t rowIndex) {
         return s.input_.rowPlayCountForTest(rowIndex);
     }
-    // Stage 9 Task 11: the difficulty/day-phase values difficultyForRules()/
-    // dayPhaseBonusForRules() actually resolve for devIssueRest/
-    // devApplyBulkResupply/finishEndTurn/the rest-modal confirm handler,
-    // without needing a real RNG roll (rng_ is a concrete StdRng, not
-    // FixedRng-injectable) to observe them indirectly.
-    static int devDifficultyForRules(const BattleScreen& s, const AppContext& ctx) {
-        return s.difficultyForRules(ctx);
+    // Stage 9 Task 11 / Stage 16 T2b: the StatRollInputs every shell roll passes
+    // (devIssueRest, devApplyBulkResupply, finishEndTurn, the rest-modal confirm
+    // handler, issueDigIn, the formation toggle) -- BattleScreenInput's one builder.
+    static StatRollInputs devStatRollInputsForRules(const BattleScreen& s) {
+        return s.input_.statRollInputsForRules();
     }
-    static int devDayPhaseBonusForRules(const BattleScreen& s, const AppContext& ctx) {
-        return s.dayPhaseBonusForRules(ctx);
-    }
-    // Same seam class, for BattleScreenInput's OWN independent
-    // difficultyForRules()/dayPhaseBonusForRules() (issueDigIn/
-    // finalizeAttack, battle_screen_input.h's own citation) -- a late-bound
-    // seam, not ctx-parameterized like the pair above, so it needs no ctx arg.
+    // BattleScreenInput's difficultyForRules()/dayPhaseBonusForRules() (issueDigIn/
+    // finalizeAttack, battle_screen_input.h's own citation), a late-bound seam.
     static int devDifficultyForRulesForTest(const BattleScreen& s) { return s.input_.difficultyForRulesForTest(); }
     static int devDayPhaseBonusForRulesForTest(const BattleScreen& s) {
         return s.input_.dayPhaseBonusForRulesForTest();
@@ -125,6 +119,17 @@ struct BattleScreenTestApi {
     }
     static const ConfirmModal* flankWarningModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kFlankWarning);
+    }
+    // The order ladders' NOTICE / SURPRISE box (pendingOrderNotice), shown before the attack.
+    static bool orderNoticeOpen(const BattleScreen& s) {
+        return isOpen(s, BattleScreen::ModalKind::kTurn) &&
+               s.modalQueuePurpose_ == BattleScreen::ModalQueuePurpose::kOrderNotice;
+    }
+    static std::string orderNoticeTitle(const BattleScreen& s) {
+        return orderNoticeOpen(s) ? s.turnModal_->title() : std::string();
+    }
+    static std::string orderNoticeText(const BattleScreen& s) {
+        return orderNoticeOpen(s) ? s.turnModal_->message() : std::string();
     }
     // P-14: inject an already-rolled shot for `unitIdx` (no seed search) and
     // run the same pending dispatch a real order does.

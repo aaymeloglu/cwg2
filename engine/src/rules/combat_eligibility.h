@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "gamedata/game_set.h"
@@ -78,8 +79,8 @@ bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, in
 
 // 004651c0 "too beat up" (raw 4651c0..465367, combat.md Q3, B): true = pass. `u7`/`u8`
 // are the leader block 0044aed0's +0x6c/+0x70, which 0044aed0 clamps to [1, 99] (port:
-// leaderInfluenceValue, own leader only -- the disclosed port bound of 0044aed0's
-// blending -- which applies that clamp). A unit without a leader reads 1, so
+// leaderInfluenceValue, the own or attached-org commander's record without 0044aed0's
+// difficulty != 0 blending -- which applies that clamp). A unit without a leader reads 1, so
 // Intermediate needs a stat sum above 159 and Advanced uses u7 = 1.
 // 0 Beginner: stat7, stat8, stat9 each > 24. 1 Intermediate: the same, then
 // (160 - stat7 - stat8 - stat9) < u8. 2 Advanced: each stat > t with
@@ -148,5 +149,25 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
                                       const ScenarioMap& map, const TileInfoTable& tileInfo,
                                       const TerrFxTable& terrFx, const TransFxTable& transFx,
                                       const AttackEligibilityOptions& opts);
+
+// Which order ladder a notice belongs to (00416c10: Range >= 2 -> 00490430, else 00491260).
+enum class LadderKind { kRanged, kMelee };
+// One success-path notice: title and body string ids (presentation.h ladderNoticeTitle/Body).
+struct LadderNotice {
+    int titleId = 0;
+    int bodyId = 0;
+    bool operator==(const LadderNotice&) const = default;
+};
+// The order ladders' success-path notice (490817 in 00490430, 4915be in 00491260; Q2): over the
+// target cell's occupants in stack order, 00463840(occ, fromHexId, targetHexId, mark = 0,
+// attacker); the first non-zero result decides: 1 -> {382, 20}; 2 -> {385, 21}, except the melee
+// ladder's {385, 48} when that occupant's weapon Range > 1 (491644). `fromHexId` is the ladder's
+// DAT_004f9ed4: the melee ladder's path[n-2] (AttackPlan::fromHexId), the ranged ladder's
+// attacker hex (490502..490509). The direction is 00434230 (hexFacingDirection), so a distant
+// ranged attacker has one. No marking, no RNG. The caller asks only on code 0 (never after the
+// flank WARNING) and, for the ranged ladder, only for a hostile target hex (4907cc).
+std::optional<LadderNotice> orderLadderNotice(const BattleState& state, int fromHexId, int targetHexId,
+                                              LadderKind ladder, const SpreadTable& unitTypes,
+                                              const SpreadTable& weapons, const ScenarioMap& map);
 
 }  // namespace cwg2

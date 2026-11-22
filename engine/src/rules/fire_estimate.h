@@ -46,8 +46,10 @@ namespace cwg2 {
 // elevation grid, the SAME gap firePowerCore's own term4 carries -- see
 // fire_estimate.cpp), the gate has NO numeric effect here, so this port
 // takes no reference parameter at all (documented, not silently dropped).
+// `difficulty` (every function in this file): DAT_005f3df8, the arm of 00466190
+// (fireEstimateBaseTerm) -- Prefs::difficulty in the shell, 0 in the grind.
 int fireEstimateForOwnUnit(const BattleState& state, int queriedIdx, const SpreadTable& unitTypes,
-                           const SpreadTable& weapons);
+                           const SpreadTable& weapons, int difficulty);
 
 // combat_FireEstimateForEnemyUnit (00465df0): "how hard would THIS enemy
 // hit ME" -- `referenceIdx` plays DAT_005e1730's role (the globally-selected
@@ -57,7 +59,7 @@ int fireEstimateForOwnUnit(const BattleState& state, int queriedIdx, const Sprea
 // unit selected means every enemy's fire estimate reads 0. `referenceIdx <
 // 0` plays that role here.
 int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int referenceIdx,
-                             const SpreadTable& unitTypes, const SpreadTable& weapons);
+                             const SpreadTable& unitTypes, const SpreadTable& weapons, int difficulty);
 
 // combat_DrlUnitFireEstimate (`00465a20`) / combat_DrlHexFireEstimateSum
 // (`00465370`) -- Stage 11 Task 6 (orders.md "AI verdict"): the AI's OWN
@@ -71,12 +73,13 @@ int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int refer
 // final `*0.01` scale, no `[0,99]` clamp (capped at 9999 instead). Ported
 // term-by-term off `re/export/decomp/00465a20_FUN_00465a20.c`:
 //   if supply==0: return 0
-//   base = fireEstimateBaseTerm(unit)                    // FUN_00466190
+//   base = fireEstimateBaseTerm(state, unit, difficulty) // FUN_00466190
 //   weaponTerm = <see .cpp -- the FUN_00466350 5th-argument trace>
 //   strength = organizationStrength(stat7, stat8, men)    // combat_DrlEffectiveStrength
 //   strength = applyMountedLongRangeScale(strength, weaponRange, class, formation)
 //   result = round(strength * weaponTerm * base), capped at 9999 (no floor)
-int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons);
+int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                     int difficulty);
 
 // `combat_DrlHexFireEstimateSum` (`00465370`): sums `unitFireEstimate` over
 // every occupant of `unitIdx`'s OWN current hex -- the real function takes a
@@ -85,6 +88,7 @@ int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& u
 // `ai_DrlShouldCharge`'s own call site passes the target hex's FIRST
 // occupant here precisely to re-derive that hex and sum the WHOLE
 // defending stack's fire estimate, not just the one unit's.
-int hexFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons);
+int hexFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                    int difficulty);
 
 }  // namespace cwg2

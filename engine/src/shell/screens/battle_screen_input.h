@@ -19,6 +19,7 @@
 #include "rules/movement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
+#include "rules/stat_roller.h"
 #include "rules/turn.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_hud.h"
@@ -112,8 +113,8 @@ public:
     // same reason (ctx.paths/ctx.prefs aren't available at this object's own
     // construction time) -- BattleScreen::enter(ctx) sets both together. Pays
     // off the "no GameDataPaths handle" gap this class's own issueDigIn/
-    // finalizeAttack previously disclosed (orders.h's own RestDigInStatParams
-    // citation, combat.h's own resolveAttack citation): both now resolve the
+    // finalizeAttack previously disclosed (combat.h's own resolveAttack
+    // citation): both now resolve the
     // REAL Prefs::difficulty and the real turn-schedule day-phase boost via
     // difficultyForRules()/dayPhaseBonusForRules() below instead of the
     // literal-0 defaults. nullptr-safe (headless/test constructions that
@@ -236,8 +237,9 @@ public:
     // The consent answer. BOTH answers roll first (00490430:90-108 runs before
     // code 10 is returned); No then returns silently (00490330 case 10).
     AttackResult resolvePendingIndirectFire(bool yes);
-    // Resolves an already-rolled shot: the fish-in-barrel check on
-    // shot.finalHexId (human: stashed as a pending stack choice carrying the
+    // Resolves an already-rolled shot: on a hostile final hex the ranged ladder's
+    // notice (490817, human only: pendingOrderNotice_), then the fish-in-barrel check
+    // on shot.finalHexId (human: stashed as a pending stack choice carrying the
     // shot; AI: its constant answer), else finalizeAttack. Public as the
     // shot-injection point (BattleScreenTestApi::devFinishIndirectShot).
     AttackResult finishIndirect(int unitIdx, const IndirectShot& shot);
@@ -328,6 +330,28 @@ public:
     // 00416c10 416d7a..416d9f: Yes clears the code to 0 and the attack proceeds (after a
     // staleness check); No passes -1 to 00490330 (No_sir).
     AttackResult resolvePendingFlankConfirm(bool yes);
+
+    // 00491260 4915be / 00490430 490817 (Q2): the ladder's NOTICE / SURPRISE box for a
+    // human attacker, held before the attack executes (the original shows it inside the
+    // ladder, before the approach move). An AI attacker never sees it: 00483e50's
+    // audience 3 auto-answers on the AI's turn with no draw (combat.md task-time pins).
+    // Nothing can intervene while it is open; resumption re-checks the snapshots anyway.
+    struct PendingOrderNotice {
+        LadderNotice notice;
+        AttackPlan plan;                       // the plan to execute (unused for an indirect order)
+        StackTargetChoice choice = StackTargetChoice::kNone;
+        bool charge = false;
+        int chargeRolls = 0;
+        std::optional<IndirectShot> indirect;  // an indirect order resumes at its stack choice
+        int attackerIdx = -1;
+        int targetHexId = -1;                  // the hex whose occupants were snapshotted
+        BattleUnit attackerAtRequest;
+        std::vector<std::pair<int, BattleUnit>> targetsAtRequest;
+        int currentSideAtRequest = 0;
+    };
+    const std::optional<PendingOrderNotice>& pendingOrderNotice() const { return pendingOrderNotice_; }
+    // OK on the notice: the attack runs now (after a staleness check).
+    AttackResult resolvePendingOrderNotice();
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
     // (synthetic rejection) unless a unit of the CURRENT side is selected,
@@ -466,6 +490,13 @@ public:
     // devDifficultyForRulesForTest/devDayPhaseBonusForRulesForTest.
     int difficultyForRulesForTest() const { return difficultyForRules(); }
     int dayPhaseBonusForRulesForTest() const { return dayPhaseBonusForRules(); }
+
+    // The ONE builder of the 00466b80 inputs every shell roll passes (the human formation
+    // toggle, dig-in, and BattleScreen's rest and half-boundary sweeps): Prefs difficulty, the
+    // turn's day-phase boost, no decrement log (only resolveAttack records DEC|).
+    StatRollInputs statRollInputsForRules() const {
+        return StatRollInputs{difficultyForRules(), dayPhaseBonusForRules(), /*log=*/nullptr};
+    }
     // The misc/system-bucket UI sounds, resolved by direct row index
     // (SoundFxTable::rowFilename, av.md's own citation) rather than the
     // UnitTypeID/Formation/Action scan -- Butpress.wav (button-strip clicks,
@@ -524,10 +555,10 @@ private:
     const Prefs* prefs_ = nullptr;
 
     // Stage 9 Task 11: `Prefs::difficulty`'s int value (`FUN_00466b80`'s own
-    // arm selector -- combat.h's own statDamageSuccessProbability citation),
+    // arm selector -- stat_roller.h's statDamageSuccessProbability),
     // 0 (Beginner) when prefs_ is unset -- the SAME degrade every
     // difficulty-blind caller already had.
-    int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
+    int difficultyForRules() const { return rulesDifficulty(prefs_); }
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
     // TurnController::isNight for the live turn (TURNTIME column 2 == 1) -- the
@@ -593,6 +624,13 @@ private:
     // WARNING modal (pendingFlankConfirm_) and the AI's 00477660 answer 7 refuses, silently.
     AttackResult proceedWithPlan(const AttackPlan& plan, StackTargetChoice choice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
+    // finishIndirect after the notice: the fish-in-barrel check, then finalizeAttack.
+    AttackResult finishIndirectStackChoice(int unitIdx, const IndirectShot& shot);
+    // Whether the state an order was accepted in still holds (the pending modals' port-only
+    // defensive check): the side to move, the attacker and the target hex's occupants.
+    bool orderStateUnchanged(int attackerIdx, int targetHexId, const BattleUnit& attackerAtRequest,
+                             const std::vector<std::pair<int, BattleUnit>>& targetsAtRequest,
+                             int currentSideAtRequest) const;
     // issueAttackOrder's indirect route; the caller has validated `unitIdx`
     // (selected, in range, the acting side's).
     AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
@@ -610,6 +648,7 @@ private:
     std::array<bool, 2> chargeArmed_{};
     std::optional<PendingChargeAttack> pendingChargeAttack_;
     std::optional<PendingFlankConfirm> pendingFlankConfirm_;
+    std::optional<PendingOrderNotice> pendingOrderNotice_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;

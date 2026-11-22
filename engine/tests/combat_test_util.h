@@ -98,6 +98,20 @@ inline void passMeleeLadder(BattleUnit& attacker) {
     passDifficultyGate(attacker);
 }
 
+// The scale-down flag the port derived inside firePowerCore before the Stage 16 FirePowerContext split (the
+// twelve-site census in combat.cpp): set iff the OVERALL attacker's weapon Range is 0 (for a HandtoHand shot
+// the victim, else the shooter) and the shot is H or a rear-attack forward shot. Tests that predate the split
+// pass it so their contexts mean what they meant.
+inline bool legacyScaleDownFlag(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int victimIdx,
+                                bool handToHand, bool rearShot) {
+    const int overallRange = weaponIntCol(state.units[size_t(handToHand ? victimIdx : shooterIdx)], weapons, "Range", 0);
+    return overallRange == 0 && (handToHand || rearShot);
+}
+
+// Formation 1 (line): not a surprise target (00463840 4639b1). A fixture about an ordinary
+// melee uses it on its defender, so T4's surprise case does not change what the test is about.
+inline void standInLine(BattleUnit& u) { u.formation = 1; }
+
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
 // "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
 // (combat.cpp's own citation -- not independently confirmed). "HandtoHand"
@@ -126,6 +140,14 @@ inline SpreadTable makeWeapons() {
         {"502", "1", "50", "50", "0", "8", "1", "", "", "", "", "", ""},
         {"505", "5", "200", "200", "0", "8", "1", "30", "24", "18", "12", "6", "3"},
     };
+    return t;
+}
+
+// makeWeapons() with 501's Power and HandtoHand 0: every melee exchange then costs the casualty
+// floor of one man a side, so neither side breaks on casualties.
+inline SpreadTable weaponsWithZeroMeleePower() {
+    SpreadTable t = makeWeapons();
+    for (const char* col : {"Power", "HandtoHand"}) t.rows[0][size_t(findColumn(t, col))] = "0";
     return t;
 }
 

@@ -1,5 +1,6 @@
-#include "rules/combat.h"
+#include "rules/retreat.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -11,10 +12,12 @@
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 #include "rules/los.h"            // buildLosLine (004337d0)
 #include "rules/movement.h"
+#include "rules/rule_tables.h"
+#include "rules/stat_roller.h"
 
 // The retreat resolver family: 004dca30, 0048a490 (mode 0, and mode 1 as the melee
 // ladder's flank probe), 00434230, 00498be0, 00498990 and the wrappers' rout
-// collapse. Declarations are in combat.h.
+// collapse. Declarations are in retreat.h.
 namespace cwg2 {
 namespace {
 
@@ -27,17 +30,9 @@ constexpr std::array<int, 5> kMode0ProbeOffsets{3, 2, 4, 1, 5};
 // Mode-1 flank rows (48a5ed +0x38, 48a636 +0x50).
 constexpr std::array<int, 2> kMode1FlankOffsets{1, 5};
 
-struct RetreatTables {
-    const SpreadTable& unitTypes;
-    const ScenarioMap& map;
-    const TileInfoTable& tileInfo;
-    const TerrFxTable& terrFx;
-    const TransFxTable& transFx;
-};
-
 // 004dca30(col, row, unit, 1) in full; combat.h admitsOnOriginalMap has the rule
 // order. Every 0048a490 and 00498990 probe goes through here.
-bool admits(const BattleState& state, int unitIdx, int col, int row, const RetreatTables& t) {
+bool admits(const BattleState& state, int unitIdx, int col, int row, const RuleTables& t) {
     if (!originalHexOnMap(t.map, col, row)) return false;  // 4dca49
     const int hexId = hexIdOf(col, row);
     const BattleUnit& unit = state.units[size_t(unitIdx)];
@@ -52,33 +47,11 @@ bool admits(const BattleState& state, int unitIdx, int col, int row, const Retre
     return retreatAdmits(unit, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, hexId);  // 00415680(..., 1, 0)
 }
 
-// 00434230(origin, away), Q5: the 004747e0 direction of the first 004337d0 line
-// entry, in builder order and including skipped entries, that neighbours the
-// origin. An adjacent away hex is its own entry 1, so its hex direction is
-// returned directly, with no 00475620 bound on that branch.
-int retreatFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
-    if (const std::optional<int> adjacent = directionToward(originHex, awayHex)) return *adjacent;
-    if (originHex == awayHex) return 0;  // count == 0: returns 0 after the drllos.c 0x207 assert
-    const auto [col, row] = hexColRow(originHex);
-    const auto neighbours = hexNeighbors(col, row);
-    for (const LosLineEntry& e : buildLosLine(originHex, awayHex, map.info.xsize)) {
-        // 00475510 composes the entry id; 004747e0 gives -1 for a neighbour off the
-        // original map (00475620), so such a neighbour never matches.
-        const std::optional<int> d = directionToward(originHex, hexIdOf(e.col, e.row));
-        if (d && originalHexOnMap(map, neighbours[size_t(*d)].first, neighbours[size_t(*d)].second)) return *d;
-    }
-    // Port bound (WATCH S15-B2): no entry neighbours the origin. The original
-    // asserts and leaves d = 6, which indexes past 0048a490's row tables; never
-    // observed in Q5's sweeps (212,800 interior and 113,120 all-on-map pairs).
-    // Treated like the count == 0 return.
-    return 0;
-}
-
 // One top-level search's results (one 0048ab80 call), keyed by (origin, away, budget).
 using RetreatSearchMemo = std::unordered_map<std::int64_t, std::optional<int>>;
 
 std::optional<int> searchMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
-                               int excludedHex, int budget, const RetreatTables& t, RetreatSearchMemo& memo);
+                               int excludedHex, int budget, const RuleTables& t, RetreatSearchMemo& memo);
 
 // One 0048a490 mode-0 frame (budget >= 0). `excludedHex` is g_ComboAttackerHex
 // (0x519e74), global to the whole recursion; below the root "away" is the parent
@@ -86,8 +59,8 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
 // depth-first probe order wins, and a loop back to a hex whose lone occupant is
 // the unit returns it.
 std::optional<int> expandMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
-                               int excludedHex, int budget, const RetreatTables& t, RetreatSearchMemo& memo) {
-    const int d = retreatFacingDirection(originHex, awayHex, t.map);
+                               int excludedHex, int budget, const RuleTables& t, RetreatSearchMemo& memo) {
+    const int d = hexFacingDirection(originHex, awayHex, t.map);
     const auto [col, row] = hexColRow(originHex);
     const auto neighbours = hexNeighbors(col, row);
     const int side = state.units[size_t(unitIdx)].side;
@@ -126,7 +99,7 @@ std::optional<int> expandMode0(const BattleState& state, int unitIdx, int origin
 // returns what the uncached recursion would, with no cut-off, visited set or
 // pruning, only fewer repeats of an identical frame.
 std::optional<int> searchMode0(const BattleState& state, int unitIdx, int originHex, int awayHex,
-                               int excludedHex, int budget, const RetreatTables& t, RetreatSearchMemo& memo) {
+                               int excludedHex, int budget, const RuleTables& t, RetreatSearchMemo& memo) {
     if (budget < 0) return std::nullopt;
     const std::int64_t key = (std::int64_t(originHex) * 10000 + awayHex) * 16 + budget;
     if (const auto it = memo.find(key); it != memo.end()) return it->second;
@@ -138,36 +111,52 @@ std::optional<int> searchMode0(const BattleState& state, int unitIdx, int origin
 // 0048ab80(unit, origin, away, 0): pushes budget 10 into 0048a490 mode 0, with a
 // fresh memo. `excludedHex` is g_ComboAttackerHex.
 std::optional<int> topLevelSearch(const BattleState& state, int unitIdx, int originHex, int awayHex,
-                                  int excludedHex, const RetreatTables& t) {
+                                  int excludedHex, const RuleTables& t) {
     RetreatSearchMemo memo;
     return searchMode0(state, unitIdx, originHex, awayHex, excludedHex, kRetreatSearchBudget, t, memo);
 }
 
-// Every wrapper's rout store (Q6): formation <- 0, then (the two history calls,
-// unported) the outcome code <- 2, before 00498be0 / 00498990.
+}  // namespace
+
+// 00434230(origin, away), Q5: the 004747e0 direction of the first 004337d0 line
+// entry, in builder order and including skipped entries, that neighbours the
+// origin. An adjacent away hex is its own entry 1, so its hex direction is
+// returned directly, with no 00475620 bound on that branch.
+int hexFacingDirection(int originHex, int awayHex, const ScenarioMap& map) {
+    if (const std::optional<int> adjacent = directionToward(originHex, awayHex)) return *adjacent;
+    if (originHex == awayHex) return 0;  // count == 0: returns 0 after the drllos.c 0x207 assert
+    const auto [col, row] = hexColRow(originHex);
+    const auto neighbours = hexNeighbors(col, row);
+    for (const LosLineEntry& e : buildLosLine(originHex, awayHex, map.info.xsize)) {
+        // 00475510 composes the entry id; 004747e0 gives -1 for a neighbour off the
+        // original map (00475620), so such a neighbour never matches.
+        const std::optional<int> d = directionToward(originHex, hexIdOf(e.col, e.row));
+        if (d && originalHexOnMap(map, neighbours[size_t(*d)].first, neighbours[size_t(*d)].second)) return *d;
+    }
+    // Port bound (WATCH S15-B2): no entry neighbours the origin. The original
+    // asserts and leaves d = 6, which indexes past 0048a490's row tables; never
+    // observed in Q5's sweeps (212,800 interior and 113,120 all-on-map pairs).
+    // Treated like the count == 0 return.
+    return 0;
+}
+
 void collapseRoutedUnit(BattleUnit& unit) {
     unit.formation = 0;
     unit.outcomeCode = kOutcomeRouted;
 }
 
-}  // namespace
-
-bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
-                         const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                         const TransFxTable& transFx) {
+bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const RuleTables& t) {
     const auto [col, row] = hexColRow(hexId);
-    return admits(state, unitIdx, col, row, RetreatTables{unitTypes, map, tileInfo, terrFx, transFx});
+    return admits(state, unitIdx, col, row, t);
 }
 
 bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexId, int targetHexId,
-                         const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
-                         const TerrFxTable& terrFx, const TransFxTable& transFx) {
-    const RetreatTables t{unitTypes, map, tileInfo, terrFx, transFx};
+                         const RuleTables& t) {
     const auto [targetCol, targetRow] = hexColRow(targetHexId);
     if (admits(state, attackerIdx, targetCol, targetRow, t)) return true;  // 48a5cf
     const auto [col, row] = hexColRow(fromHexId);
     const auto neighbours = hexNeighbors(col, row);
-    const int d = retreatFacingDirection(fromHexId, targetHexId, map);
+    const int d = hexFacingDirection(fromHexId, targetHexId, t.map);
     for (const int k : kMode1FlankOffsets) {
         const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
         if (admits(state, attackerIdx, nc, nr, t)) return true;
@@ -175,13 +164,9 @@ bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexI
     return false;
 }
 
-std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
-                                  const SpreadTable& unitTypes, const ScenarioMap& map,
-                                  const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                  const TransFxTable& transFx) {
+std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex, const RuleTables& t) {
     // 00498be0 498c5c..498c87: 0048ab80(unit, g_ComboDefenderHex, g_ComboAttackerHex, 0).
-    return topLevelSearch(state, unitIdx, state.units[size_t(unitIdx)].hexId, awayFromHex, awayFromHex,
-                          RetreatTables{unitTypes, map, tileInfo, terrFx, transFx});
+    return topLevelSearch(state, unitIdx, state.units[size_t(unitIdx)].hexId, awayFromHex, awayFromHex, t);
 }
 
 namespace {
@@ -200,12 +185,12 @@ namespace {
 // 004671a0 / 00467340 with sel 0, kind 5: the TERRFX field of the unit's current hex
 // (00414c40) is H-Defend +0x60 (stat8) / O-Defend +0x5c (stat7); N = |v|, plus the
 // 00466610 time-of-day boost when N > 0, then round(N * 0.5) ([0x4ea268]); 00466b80
-// (unit, N, 1) counts N draws below p (combat.h statDamageSuccessProbability, mode
-// 1); the stat drops by the count, floored at 1. Port bound (WATCH S15-B16): the
-// difficulty-2 +15 term (0044acf0's unit within 3 hexes and in formation 1) is
-// taken as false.
-void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& t, const RetreatRollInputs& rolls) {
-    BattleUnit& unit = state.units[size_t(unitIdx)];
+// (unit, N, 1) returns f(N, p) (stat_roller.h: srand(0) per call, so no stream draws;
+// p is statDamageSuccessProbability's mode 1); the stat drops by it, floored at 1.
+// Port bound (WATCH S15-B16): the difficulty-2 +15 term (0044acf0's unit within 3
+// hexes and in formation 1) is taken as false.
+void rollFoundBranchStats(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kAdd, /*rearAttackEligible=*/false,
                                                unit.stat10, unit.stat11, leaderU7For(state, unit));
     constexpr double kFormulaSeverityCap = 0.5;  // 004ea268
@@ -216,40 +201,38 @@ void rollFoundBranchStats(BattleState& state, int unitIdx, const RetreatTables& 
         int magnitude = sum.resolved ? std::abs(sum.total) : 0;
         if (magnitude > 0) magnitude += rolls.timeOfDayBonus;
         const int n = roundHalfAway(double(magnitude) * kFormulaSeverityCap);
-        unit.*stat = rollStatDamage(unit.*stat, n, p, StatDamageMode::kSubtract, rolls.rng);
+        rollStatRecorded(state, unitIdx, stat, n, p, StatDamageMode::kSubtract, DecrementSource::kFoundBranch, 5,
+                         rolls.log);
     }
 }
 
-// The wrapper path's extra inputs: WEAPON.TXT for the morale refresh and the rolls.
-struct WrapperPath {
-    const SpreadTable& weapons;
-    const RetreatRollInputs& rolls;
-};
-
-void applyFoundBranch(BattleState& state, int unitIdx, const RetreatTables& t, const WrapperPath& wrapper) {
+void applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     unit.supply = unit.supply > 2 ? unit.supply - 2 : 0;
-    rollFoundBranchStats(state, unitIdx, t, wrapper.rolls);
-    refreshUnitMorale(state, unitIdx, t.unitTypes, wrapper.weapons, t.terrFx, t.transFx, t.tileInfo, t.map);
+    rollFoundBranchStats(state, unitIdx, t, rolls);
+    refreshUnitMorale(state, unitIdx, t);
     unit.dugIn = false;
     const int unitClass = unitClassOf(unit, t.unitTypes);
     if (unitClass == 2 || unitClass == 4 || unitClass == 7 || unitClass == 8) unit.formation = 0;
 }
 
-// The search and its two outcomes. `wrapper` is non-null on the wrappers' 00498be0
-// path (resolveMoraleOutcome) and null for the half-start stand-in, whose original
-// counterpart is 00497760, not 00498be0 (WATCH S15-B5).
-RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex, const RetreatTables& t,
-                                   const WrapperPath* wrapper) {
+// The search and its two outcomes. `wrapperRolls` (the found branch's roll inputs) is
+// non-null on the wrappers' 00498be0 path (resolveMoraleOutcome) and null for the
+// half-start stand-in, whose original counterpart is 00497760, not 00498be0 (WATCH S15-B5).
+// `targetHex` is g_ComboDefenderHex (0x519e70): 00498be0 searches from it, not from the unit's
+// hex (498c6b..498c87: 0048ab80(unit, [0x519e70], [0x519e74], mode)). The two differ only for a
+// defender resolved again in exchange 2 after it moved in exchange 1 (audit F5).
+RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex, int targetHex,
+                                   const RuleTables& t, const StatRollInputs* wrapperRolls) {
     RetreatResolution result;
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    const std::optional<int> hex = topLevelSearch(state, unitIdx, unit.hexId, attackFromHex, attackFromHex, t);
-    // 498c99..498cad: the unit's own hex (+0x8c), or g_ComboDefenderHex in mode 0,
-    // means trapped. The port's search origin IS the unit's hex, so one test covers
-    // both. A rout's formation and outcome code were already written by the caller.
-    if (hex && *hex != unit.hexId) {
+    const std::optional<int> hex = topLevelSearch(state, unitIdx, targetHex, attackFromHex, attackFromHex, t);
+    // 498c99..498cad: the unit's own hex (+0x8c), or g_ComboDefenderHex in mode 0 (every
+    // caller here), means trapped. A rout's formation and outcome code were already written
+    // by the caller.
+    if (hex && *hex != unit.hexId && *hex != targetHex) {
         unit.attackedFromDir = {};  // 4946c0 and 498f94..498fa9
-        if (wrapper) applyFoundBranch(state, unitIdx, t, *wrapper);
+        if (wrapperRolls) applyFoundBranch(state, unitIdx, t, *wrapperRolls);
         state.moveUnit(unitIdx, *hex);  // 0044d710 -> 0045c1e0
         result.retreated = true;
         result.destinationHexId = *hex;
@@ -262,12 +245,13 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // stay in losses.eliminated: Q8's 0x7d0f98 / 0x7d0f90 are not the accumulators
     // state.md maps to the report rows.
     state.losses.eliminated[size_t(unit.side)] += unit.men;
+    result.menBeforeRemoval = unit.men;
     unit.men = 0;
     unit.outcomeCode = kOutcomeRemoved;
     state.evictUnit(unitIdx);
     // A wrapper deletes the unit only at its tail (0046c670, 48b7da/48b7e4 and the
     // matching sites), after every leader roll; resolveAttack clears this at its end.
-    if (wrapper) state.removalsPendingThisAttack.push_back(unitIdx);
+    if (wrapperRolls) state.removalsPendingThisAttack.push_back(unitIdx);
     result.destroyed = true;
     return result;
 }
@@ -275,63 +259,55 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
 }  // namespace
 
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
-                                          MoraleOutcome outcome, const SpreadTable& unitTypes,
-                                          const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                          const TerrFxTable& terrFx, const TransFxTable& transFx) {
+                                          MoraleOutcome outcome, const RuleTables& t) {
     if (outcome == MoraleOutcome::kStandFast) return {};
-    return retreatOrDestroy(state, unitIdx, attackFromHex, RetreatTables{unitTypes, map, tileInfo, terrFx, transFx},
-                            nullptr);
+    return retreatOrDestroy(state, unitIdx, attackFromHex, state.units[size_t(unitIdx)].hexId, t, nullptr);
 }
 
-MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                          const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                          const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState) {
-    const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, unitTypes);
+MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
+                          int difficulty, bool coverRearState) {
+    const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, t.unitTypes);
     if (rout != MoraleOutcome::kStandFast) return rout;
-    return retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                        coverRearState);
+    return retreatCheck(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
+                        difficulty, coverRearState);
 }
 
-MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
-                                         const SpreadTable& unitTypes, const SpreadTable& weapons,
-                                         const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                         const TileInfoTable& tileInfo, const ScenarioMap& map,
-                                         const RetreatRollInputs& rolls, bool coverRearState) {
-    const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
-                                              tileInfo, map, coverRearState);
+DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
+                                                  int targetHex, const RuleTables& t, const StatRollInputs& rolls) {
+    DefenderSlotResolution out;
+    out.slotOutcome = slotOutcome;
+    if (slotOutcome == 0) return out;
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
     // 48c121/48dabc have no port pass): collapse before the search, on the found and
     // the trapped branch alike (Q6). In the port this also precedes return fire and
     // the second-exchange decrement of the same defender loop (the original fires
     // first): accepted, WATCH S15-B3.
-    if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(unitIdx)]);
-    const WrapperPath wrapper{weapons, rolls};
-    const RetreatResolution retreat =
-        outcome == MoraleOutcome::kStandFast
-            ? RetreatResolution{}
-            : retreatOrDestroy(state, unitIdx, awayFromHex, RetreatTables{unitTypes, map, tileInfo, terrFx, transFx},
-                               &wrapper);
-
-    MoraleOutcomeResult out;
-    out.retreat = retreat;
+    if (slotOutcome == 2) collapseRoutedUnit(state.units[size_t(unitIdx)]);
+    const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, &rolls);
+    out.morale.retreat = retreat;
     if (retreat.destroyed) {
-        out.kind = CombatOutcomeKind::kSurrenderDestroy;
+        out.morale.kind = CombatOutcomeKind::kSurrenderDestroy;
+        out.slotOutcome = 5;  // 498e3b
     } else if (retreat.retreated) {
-        // A legal-hex kRout moves like kRetreat but is a different VIDEO.TXT action
+        // A legal-hex rout moves like a retreat but is a different VIDEO.TXT action
         // (av.md: action 3 Rout vs action 2 Retreat).
-        out.kind = outcome == MoraleOutcome::kRout ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
-        out.retreatHexId = retreat.destinationHexId;
+        out.morale.kind = slotOutcome == 2 ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
+        out.morale.retreatHexId = retreat.destinationHexId;
     }
     return out;
 }
 
-AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attackerIdx, int defenderHex,
-                                            const SpreadTable& unitTypes, const ScenarioMap& map,
-                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                            const TransFxTable& transFx) {
-    const RetreatTables t{unitTypes, map, tileInfo, terrFx, transFx};
-    // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
-    const int attackerHex = state.units[size_t(attackerIdx)].hexId;
+MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
+                                         const RuleTables& t, const StatRollInputs& rolls, bool coverRearState) {
+    const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, t, rolls.difficulty, coverRearState);
+    // The ranged and short wrappers resolve a defender still on the target hex.
+    const int targetHex = state.units[size_t(unitIdx)].hexId;
+    return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, targetHex, t, rolls)
+        .morale;
+}
+
+AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attackerIdx, int attackerHex,
+                                            int defenderHex, const RuleTables& t) {
     const auto [col, row] = hexColRow(attackerHex);
     AttackerRelocation out;
     if (admits(state, attackerIdx, col, row, t)) {  // 4989d9
@@ -341,7 +317,7 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {  // 4989eb..498a55, d = 0..5
         // Redundant with admits' own 00475620 test (an off-map -1 decodes to (0, -1) and
         // fails it); kept so the loop reads in the original's order.
-        if (!originalHexOnMap(map, nc, nr)) continue;
+        if (!originalHexOnMap(t.map, nc, nr)) continue;
         const int hex = hexIdOf(nc, nr);
         if (!directionToward(defenderHex, hex)) continue;  // 004748a0(g_ComboDefenderHex, hex)
         if (admits(state, attackerIdx, nc, nr, t)) {
@@ -360,25 +336,25 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
     return out;
 }
 
-MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, MoraleOutcome outcome,
-                                           int defenderHex, const SpreadTable& unitTypes, const ScenarioMap& map,
-                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                           const TransFxTable& transFx) {
+MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, int slotOutcome, int attackerHex,
+                                           int defenderHex, const RuleTables& t) {
     MoraleOutcomeResult out;
-    if (outcome == MoraleOutcome::kStandFast) return out;  // 48f434: slot outcome 0
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(attacker);  // 48f450, 48f46c
-    const AttackerRelocation where =
-        chooseAttackerRelocation(state, attackerIdx, defenderHex, unitTypes, map, tileInfo, terrFx, transFx);
-    if (where.searched) attacker.outcomeCode = kOutcomeRouted;  // 498a70 (+0xac), 498a7b (slot); no formation write
-    state.moveUnit(attackerIdx, where.hexId);  // 00497550; a no-op on its own hex
-    out.kind = outcome == MoraleOutcome::kRout || where.searched ? CombatOutcomeKind::kRout
-                                                                 : CombatOutcomeKind::kRetreat;
-    // 00498990 and 00497550 never write +0xa4..+0xa9; an outcome-2 attacker goes on to the
-    // unported 00497760, which clears them (497d71). Port bound: cleared here for kRout.
-    if (out.kind == CombatOutcomeKind::kRout) attacker.attackedFromDir = {};
+    const AttackerRelocation where = chooseAttackerRelocation(state, attackerIdx, attackerHex, defenderHex, t);
+    int slot = slotOutcome;
+    if (where.searched) {
+        attacker.outcomeCode = kOutcomeRouted;  // 498a70 (+0xac); 498a7b slot <- 2; no formation write
+        slot = 2;
+    }
+    state.placeUnitInRosterOrder(attackerIdx, where.hexId);  // 00497550 (412950: roster order)
     out.retreatHexId = where.hexId;
-    if (out.kind == CombatOutcomeKind::kRetreat) {
+    if (slot == 2) {
+        out.kind = CombatOutcomeKind::kRout;
+        // 00498990 and 00497550 never write +0xa4..+0xa9; an outcome-2 attacker goes on to the
+        // unported 00497760, which clears them (497d71). Port bound: cleared here.
+        attacker.attackedFromDir = {};
+    } else if (slot == 1) {
+        out.kind = CombatOutcomeKind::kRetreat;
         // 498b21: slot outcome still 1. The string-29 NOTICE (498b40..498b53) is the
         // shell's, keyed on this kind; 00475180's result is unused. 498b6a..498b9e:
         // supply >= 2 loses 2, else drops to 0. 00403650(attacker, hex, 2) and the
@@ -386,6 +362,18 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
         attacker.supply = attacker.supply >= 2 ? attacker.supply - 2 : 0;
     }
     return out;
+}
+
+void rollRoutHealth(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls, Rng& rng) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const TerrainEffectSum sum = terrainEffectSum(unit, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx,
+                                                  unit.hexId, &TerrFxRow::defendDamage8);  // 467262: role 0
+    int n = sum.resolved ? std::abs(sum.total) : 0;  // 467271..467274
+    if (n > 0) n += rolls.timeOfDayBonus;            // 46728a
+    const int p = liveStatRollProbability(rolls.difficulty, unit.stat10, unit.stat11);
+    const int before = unit.stat8;
+    unit.stat8 = std::max(1, unit.stat8 - liveStatRollSuccesses(rng, n, p));  // 4672fa, floor 467307
+    if (rolls.log) rolls.log->push_back({unitIdx, DecrementSource::kRoutHealth, 6, 8, n, p, before, unit.stat8});
 }
 
 }  // namespace cwg2

@@ -8,6 +8,7 @@
 #include "combat_test_util.h"
 #include "rules/attack_plan.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/combat_eligibility.h"
 #include "rules/orders.h"
 #include "rules/presentation.h"
@@ -198,7 +199,7 @@ TEST_CASE("resolveAttack runs the same ladder once, before any mutation", "[stag
         f.state.units[0].supply = 0;
         const BattleState before = f.state;
         FixedRng rng(0);
-        const AttackResult r = resolveAttack(f.state, 0, 208, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
+        const AttackResult r = resolveAttack(f.state, 0, 208, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans},
                                              rng, nullptr);
         CHECK_FALSE(r.ok);
         CHECK(r.refusal == AttackRefusal::kOutOfReach);  // reach (rung 4) precedes supply (rung 5)
@@ -212,7 +213,7 @@ TEST_CASE("resolveAttack runs the same ladder once, before any mutation", "[stag
         FixedRng rng(0);
         AttackOptions opts;
         opts.eligibility.night = true;
-        const AttackResult r = resolveAttack(f.state, 0, 205, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
+        const AttackResult r = resolveAttack(f.state, 0, 205, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans},
                                              rng, nullptr, opts);
         CHECK(r.refusal == AttackRefusal::kNight);  // night before supply
         CHECK(r.reason == kNightText);
@@ -546,7 +547,7 @@ TEST_CASE("The melee ladder reads the difficulty and the leader block (rung 4 al
         FixedRng rng(0);
         AttackOptions opts;
         opts.eligibility.difficulty = 1;
-        const AttackResult r = resolveAttack(f.state, 0, 203, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map,
+        const AttackResult r = resolveAttack(f.state, 0, 203, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans},
                                              rng, nullptr, opts);
         CHECK(r.refusal == AttackRefusal::kNotWorthy);  // AttackOptions::eligibility.difficulty reaches the preflight
         CHECK(f.state == before);
@@ -568,7 +569,7 @@ TEST_CASE("The melee ladder reads the difficulty and the leader block (rung 4 al
 TEST_CASE("resolveAttack's preflight reads every AttackOptions::eligibility field", "[stage15][melee]") {
     const auto resolve = [](Ladder f, AttackOptions opts, int hex) {
         FixedRng rng(0);
-        return resolveAttack(f.state, 0, hex, f.types, f.weapons, f.terrFx, f.trans, f.tiles, f.map, rng, nullptr,
+        return resolveAttack(f.state, 0, hex, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans}, rng, nullptr,
                              opts);
     };
     {
@@ -656,6 +657,15 @@ TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank
         REQUIRE(planned.result.ok);
         CHECK(planned.plan->fromHexId == 808);
         CHECK(planned.plan->flankWarning);
+        // Stage 16 T4: rung 9's -1 skips the notice block (4915be), so the plan carries none even when
+        // 00463840 would answer for the target from the attack-from hex.
+        auto surprise = f;
+        surprise.state.units[1].attackedFromDir.fill(true);
+        REQUIRE(orderLadderNotice(surprise.state, 808, 809, LadderKind::kMelee, f.types, f.weapons, f.map));
+        const auto flankPlan = plan(surprise);
+        REQUIRE(flankPlan.plan);
+        CHECK(flankPlan.plan->flankWarning);
+        CHECK_FALSE(flankPlan.plan->ladderNotice);
     }
     {
         const auto f = setup({909}, 11);  // SW 709 open grass (Flee 3) admits
@@ -685,7 +695,7 @@ TEST_CASE("Flank probe (rung 9): no friend-free approach and no admissible flank
         CHECK(planned.plan->flankWarning);
         CHECK(f.state.unitsAt(709).empty());
         CHECK(retreatAdmits(f.state.units[0], f.types, f.map, f.tiles, f.terrFx, f.trans, 709));
-        CHECK_FALSE(admitsOnOriginalMap(f.state, 0, 709, f.types, f.map, f.tiles, f.terrFx, f.trans));
+        CHECK_FALSE(admitsOnOriginalMap(f.state, 0, 709, {f.types, f.weapons, f.map, f.tiles, f.terrFx, f.trans}));
     }
 }
 

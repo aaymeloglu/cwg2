@@ -27,17 +27,22 @@ namespace cwg2 {
 // (av.md's own per-wrapper table). Task 9's own job, not this one: derive
 // this from the port's existing weapon-range-class dispatch
 // (rules::withinWeaponReach's own Range<=0 / ==1 / >1 bands, combat.h) plus
-// `AttackResult::rearAttack` -- melee range (`Range<=0`) with `rearAttack`
-// false is `kMelee` (0048aba0); melee range with `rearAttack` true is
-// `kRearAttack` (0048c510, "reached only via 0048aba0's internal redirect,
-// never dispatched directly", av.md); `Range==1` is `kShortNoReturn`
-// (0048dee0); `Range>1` is `kRangedMutual` (0048e740).
+// 00463840's reason (`AttackResult::meleeReason`) -- melee range (`Range<=0`)
+// with reason 0 is `kMelee` (0048aba0); melee range with reason 1 (rear) or 2
+// (surprise) is `kRearAttack` (0048c510, "reached only via 0048aba0's internal
+// redirect, never dispatched directly", av.md; 48ac97); `Range==1` is
+// `kShortNoReturn` (0048dee0); `Range>1` is `kRangedMutual` (0048e740).
 enum class CombatDispatch {
     kMelee,
     kRearAttack,
     kShortNoReturn,
     kRangedMutual,
 };
+
+// The two wrappers 0048aba0 / 0048c510 (Stage 16): the dispatches resolveMeleeAttack owns.
+inline bool isMeleeDispatch(CombatDispatch d) {
+    return d == CombatDispatch::kMelee || d == CombatDispatch::kRearAttack;
+}
 
 // A unit's post-combat resolution outcome (av.md's shared
 // `00497760`/`00498990`/`00498be0` coda: "on no legal retreat hex:
@@ -232,5 +237,22 @@ inline constexpr const char* kDefenderRetreatedText = "Sir, the defender's men h
 inline constexpr const char* kAttackersWithdrewText =
     "The defensive volley was too much,\nThe attackers withdrew, and the defenders\n"
     "were barely bloodied at all.";
+
+// The order ladders' success-path notices (combat.md Stage 16 T1 Q2): 00483e50(0x66, 3, 0, title,
+// body) at 490817 (00490430) and 4915be (00491260). The title ids index string_24/25.txt, the
+// bodies string_2/4.txt (slots from 0041a570).
+inline constexpr int kNoticeTitleId = 382;          // string_24.txt
+inline constexpr int kSurpriseAttackTitleId = 385;  // string_25.txt
+inline constexpr int kAttackFromBehindId = 20;      // string_2.txt, slot 0x13
+inline constexpr int kCaughtBritchesDownId = 21;    // string_2.txt, slot 0x14
+inline constexpr int kCaughtLimberedUpId = 48;      // string_4.txt, slot 0x2f
+inline constexpr const char* kNoticeTitleText = "NOTICE";
+inline constexpr const char* kSurpriseAttackTitleText = "SURPRISE ATTACK !!!";
+inline constexpr const char* kAttackFromBehindText =
+    "The attack is coming from behind.\nDefender: brace yourself for heavy casualties.";
+inline constexpr const char* kCaughtBritchesDownText = "We have caught 'em with their britches down boys, have at 'em!";
+inline constexpr const char* kCaughtLimberedUpText = "We have caught them limbered up!\nButcher them, men!";
+const char* ladderNoticeTitle(int stringId);  // 382 / 385, else nullptr
+const char* ladderNoticeBody(int stringId);   // 20 / 21 / 48, else nullptr
 
 }  // namespace cwg2

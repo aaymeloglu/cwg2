@@ -304,10 +304,9 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // independent of this sweep: neither reads mp/fired/movedThisHalf, the
     // only fields endHalf's own tail touches).
     // Stage 9 Task 11: real Prefs::difficulty + turn-schedule day-phase boost
-    // (difficultyForRules/dayPhaseBonusForRules, battle_screen.h) -- was the
-    // same literal-0 default the idle-rest sweep shared.
+    // (BattleScreenInput::statRollInputsForRules).
     sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
-                            terrFx_, transFx_, rng_, difficultyForRules(ctx), dayPhaseBonusForRules(ctx));
+                            terrFx_, transFx_, input_.statRollInputsForRules());
     if (combatLog_) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
@@ -1224,7 +1223,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
     }
 }
 
-void BattleScreen::onTurnModalDismissed() {
+void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     // openNextModal() opens modalQueue_'s next message (the ending-side
     // arrival modal, the handover modal, or the new-side arrival modal --
     // whichever is left) or, once the queue is drained, runs the
@@ -1233,6 +1232,11 @@ void BattleScreen::onTurnModalDismissed() {
     // between enter()'s own centering call and this dismiss) and a real
     // handover re-center on every half after.
     closeModal();
+    if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice) {
+        modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
+        dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now
+        return;
+    }
     openNextModal();
 }
 
@@ -1332,15 +1336,12 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
     pendingResupply_ = PendingResupply::kNone;
     if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
         const int unitIdx = *model_.selectedUnit;
-        // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule
-        // day-phase boost (dayPhaseBonusForRules -- the full 0/4/2
-        // day/night/dawn-dusk reading, paying off the prior binary-night
-        // approximation) AND the real Prefs::difficulty (difficultyForRules,
-        // battle_screen.h).
-        const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
+        // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule day-phase
+        // boost (the full 0/4/2 reading) AND the real Prefs::difficulty
+        // (BattleScreenInput::statRollInputsForRules).
         const OrderResult r =
             applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                     transFx_, weapons_, tier, rng_, stat, &undo_);
+                     transFx_, weapons_, tier, input_.statRollInputsForRules(), &undo_);
         if (!r.ok) {
             input_.rejectHint(r.reason, "");
         } else {
@@ -1469,9 +1470,22 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
         openStackChoiceModal();
     } else if (input_.pendingChargeAttack()) {
         openChargeModal();
+    } else if (input_.pendingOrderNotice()) {
+        openOrderNotice();
     } else if (result) {
         presentAttackResult(ctx, *result);
     }
+}
+
+void BattleScreen::openOrderNotice() {
+    const auto& pending = input_.pendingOrderNotice();
+    if (!pending) return;
+    modalQueue_.clear();
+    pendingAttackTable_.reset();
+    modalQueuePurpose_ = ModalQueuePurpose::kOrderNotice;
+    auto box = std::make_unique<NoticeBox>(ladderNoticeBody(pending->notice.bodyId));
+    box->setTitle(ladderNoticeTitle(pending->notice.titleId));  // 382 "NOTICE" / 385 "SURPRISE ATTACK !!!"
+    openTurnModal(std::move(box));
 }
 
 void BattleScreen::openFlankWarningModal() {
@@ -1806,7 +1820,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     switch (openModal_) {
         case ModalKind::kTurn:
             turnModal_->handleEvent(ctx, e);
-            if (turnModal_->dismissed()) onTurnModalDismissed();
+            if (turnModal_->dismissed()) onTurnModalDismissed(ctx);
             return;  // the modal swallows every event while open (notice.h)
         case ModalKind::kConfirm:
             confirmModal_->handleEvent(ctx, e);

@@ -492,7 +492,7 @@ TEST_CASE("[INV] planCharge is pure -- state is byte-identical before/after, and
 
 // ---------------------------------------------------------------------------
 // resolveAttack -- AttackOptions::charge [RE 0044d2b0:24-32, 00491260:78-84,
-// 0048aba0:317-340, 0048c510:679-700, 0048e740:38-39, 0048dee0:34-35]
+// 0048e740:38-39, 0048dee0:34-35; the melee exchange-2 gate is spec B10]
 // (Stage 11 Task 4)
 // ---------------------------------------------------------------------------
 
@@ -532,6 +532,7 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
         set.roster.units[2].weaponId = 501;
         set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[2].supply = 8;
         st.moralePool[0] = 1000;
@@ -541,8 +542,9 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         return std::pair{r, st};
@@ -586,6 +588,7 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
     for (const bool rear : {false, true}) {
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[2].supply = 8;
         st.units[1].stat7 = st.units[1].stat8 = 99;
@@ -603,13 +606,15 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
         AttackOptions opts;
         opts.charge = true;
         opts.chargeRolls = rollsUsed;
-        const AttackResult r = resolveAttack(st, 1, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
-                                             fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, 1, 1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         INFO("rear=" << rear);
         REQUIRE(r.ok);
         CHECK(r.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
         CHECK(r.charged);
         CHECK(r.chargeCost == expectedCost);
+        // The equal casualty-floor losses cancel in the aggregate, so the pool shows the Charge debit alone.
         CHECK(r.attackerMoraleChange == 0);
         CHECK(st.moralePool[0] == poolBefore - expectedCost);
         CHECK(st.units[0].historyStat == historyBefore + rollsUsed);
@@ -631,8 +636,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker a
     AttackOptions opts;
     opts.charge = true;
     opts.chargeRolls = 3;
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
     REQUIRE_FALSE(r.ok);
     CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
     CHECK(r.refusal == AttackRefusal::kChargeNoSupply);  // 00491260 rung 8 via ChargeIntent::kAccepted
@@ -653,8 +659,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at EXACTLY supp
     opts.charge = true;
     opts.chargeRolls = 3;
     passMeleeLadder(st.units[1]);
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
     REQUIRE(r.ok);
     CHECK(r.charged);
     CHECK(st.units[1].supply == 1);
@@ -677,8 +684,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) 
     AttackOptions opts;
     opts.charge = true;
     opts.chargeRolls = 3;
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
     REQUIRE_FALSE(r.ok);
     CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
     CHECK(r.refusal == AttackRefusal::kChargeNoSupply);  // 00491260 rung 8 via ChargeIntent::kAccepted
@@ -700,8 +708,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a RANGED (Range>1) attacker 
     AttackOptions opts;
     opts.charge = true;
     opts.chargeRolls = 3;
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
     REQUIRE(r.ok);
     REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
     // The ordinary flat -1 still applies (CR 0xd) -- only the CHARGE's own
@@ -736,8 +745,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a ranged (Range>1) attack is i
         AttackOptions opts;
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
         return std::pair{r, st};
@@ -767,8 +777,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"m
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
         return std::pair{r, st};
@@ -782,14 +793,13 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"m
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange when the defender "
-          "stands fast with the hex still occupied -- compared against the SAME seed with "
-          "charge=false, the standing defender's own org-stat decrement is smaller (one terrain "
-          "pass instead of two) [RE 0048aba0:317-340]") {
+TEST_CASE("resolveAttack: AttackOptions.charge against a defender that stands, with the hex still held, "
+          "compared against the SAME seed with charge=false [RE 0048aba0 48b5ea..48b6aa, spec B10]") {
     Fixture fx;
     auto run = [&](bool charge) {
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[2].supply = 8;
         st.units[2].stat7 = 90;
@@ -803,8 +813,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange whe
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);  // stood fast -- the skip's own precondition
@@ -820,18 +831,18 @@ TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange whe
     CHECK_FALSE(rPlain.charged);
     CHECK(rPlain.chargeCost == 0);
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
-    // secondExchangeFires re-applies the SAME terrain decrement a second
-    // time for an ordinary (un-charged) standing defender -- a charged
-    // attack skips that second pass, so it erodes LESS: the charge run's
-    // remaining stats are strictly higher than the same-seed plain run's.
-    CHECK(stCharge.units[2].stat7 > stPlain.units[2].stat7);
-    CHECK(stCharge.units[2].stat8 > stPlain.units[2].stat8);
+    // Stage 16 (spec B10, #44): exchange 2 needs the attacker held (slot 0) as well as the Charge and the
+    // still-held hex; this attacker's slot breaks against the fresh 2000-man defender, so both runs are one
+    // exchange and relocate it, leaving the defender at the same stats.
+    CHECK(rCharge.exchanges == 1);
+    CHECK(rPlain.exchanges == 1);
+    CHECK(stCharge.units[2].stat7 == stPlain.units[2].stat7);
+    CHECK(stCharge.units[2].stat8 == stPlain.units[2].stat8);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange when the primary "
-          "defender retreats instead of standing fast -- the skip's own defenderOutcomeKind==kNone "
-          "precondition fails, so the decrement matches charge=false exactly at the SAME seed [RE "
-          "0048aba0:317-340 outcome conjunct]") {
+TEST_CASE("resolveAttack: a Charge whose defender retreats off the hex runs no exchange 2 -- the "
+          "attacker's stats match charge=false exactly at the SAME seed (spec B10: exchange 2 needs the "
+          "hex still held)") {
     Fixture fx;
     fx.map = makeUniformMap(6, 6);
     // Keep the surviving attacker above the stat floor, with a nonzero
@@ -846,6 +857,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         set.roster.units[2].weaponId = 501;
         set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[1].stat7 = st.units[1].stat8 = 90;
         st.units[2].supply = 8;
@@ -866,8 +878,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passWorthiness(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         REQUIRE(r.defenderRetreated);
@@ -883,9 +896,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
     CHECK(stat8Charge == stat8Plain);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange when casualties "
-          "alone destroy the defender outright (the hex empties, no morale check ever runs) [RE "
-          "0048aba0:317-340 outcome conjunct]") {
+TEST_CASE("resolveAttack: a Charge whose casualties alone destroy the defender runs no exchange 2 (the "
+          "hex empties, no morale check ever runs; spec B10)") {
     Fixture fx;
     // The dead defender cannot expose a missing second pass. Its surviving
     // attacker can, with nonzero local terrain fatigue and unclamped stats.
@@ -894,11 +906,11 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         // Reuses combat_morale_test.cpp's own men=1-vs-men=100000 "casualties "
         // alone zero the defender" shape (that file's own kSurrenderDestroy "
         // citation) -- a massively overmatched one-man defender guarantees the
-        // men<=0 short-circuit fires, bypassing routCheck/retreatCheck (and
-        // therefore the skip's own defenderOutcomeKind==kNone precondition)
+        // men<=0 short-circuit fires, bypassing routCheck/retreatCheck
         // entirely, regardless of charge.
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/100000, /*defenderMen=*/1);
         BattleState st = buildBattleState(set);
+        standInLine(st.units[2]);  // an ordinary melee (not a 00463840 surprise target)
         st.units[1].supply = 8;
         st.units[1].stat7 = st.units[1].stat8 = 90;
         st.moralePool[0] = 1000;
@@ -908,8 +920,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passWorthiness(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         CHECK(st.units[2].men == 0);
@@ -931,10 +944,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
     CHECK(charged.second == plain.second);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO debits/credits AND "
-          "skips the second exchange when the defender stands fast -- 0048c510:330 carries the "
-          "IDENTICAL HTHCF conjunct as 0048aba0:329 (Stage 11 T4 fix round: the prior \"0048c510 "
-          "has no HTHCF conjunct\" reading was WRONG) [RE 0048c510:41-42,330]") {
+TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO debits/credits, and takes "
+          "0048c510's same post-exchange gate [RE 0048c510:41-42, 48cf82]") {
     Fixture fx;
     auto run = [&](bool charge) {
         // Stage 12's pinned .02 cover term reduces the rear-shot severity.
@@ -957,8 +968,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
-        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.rearAttack);
         REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
@@ -978,15 +990,16 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
     CHECK(rCharge.charged);
     CHECK(rCharge.chargeCost == 58);  // 97*3/5, the same pricing arithmetic as the melee debit test
     CHECK_FALSE(rPlain.charged);
-    CHECK(stCharge.moralePool[0] == stPlain.moralePool[0] - 58);
+    // The debit, net of each run's own aggregate delta (exchange 2 changes the casualties it reads).
+    CHECK(stCharge.moralePool[0] - rCharge.attackerMoraleChange ==
+          stPlain.moralePool[0] - rPlain.attackerMoraleChange - 58);
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
 
-    // The second-exchange skip: like the plain-melee stand-fast test above,
-    // and UNLIKE this test's own prior (wrong) expectation, the rear
-    // dispatch's own decrement is SMALLER with charge than without -- the
-    // skip engages for kRearAttack too.
-    CHECK(stCharge.units[2].stat7 > stPlain.units[2].stat7);
-    CHECK(stCharge.units[2].stat8 > stPlain.units[2].stat8);
+    // Stage 16 T8 (spec B10/B11): the held Charge on a still-held hex gets 0048c510's exchange 2 (48d2c1..),
+    // the plain attack does not, so the charged run wears the defender further.
+    CHECK(rCharge.exchanges == 2);
+    CHECK(rPlain.exchanges == 1);
+    CHECK(stCharge.units[2].men < stPlain.units[2].men);
 }
 
 // ---------------------------------------------------------------------------

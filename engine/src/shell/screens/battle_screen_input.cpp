@@ -195,8 +195,9 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     const int unitIdx = *model_.selectedUnit;
     if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
 
-    const OrderResult result = applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map,
-                                                     tileInfo_, terrFx_, transFx_, &undo_);
+    // 0045dc00's kind-2 fatigue at the player's difficulty and the turn's day-phase boost (orders.h).
+    const RuleTables tables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_};
+    const OrderResult result = applyFormationToggle(model_.state, unitIdx, tables, &undo_, statRollInputsForRules());
     if (!result.ok) {
         rejectHint(result.reason, "");
         return result;
@@ -219,12 +220,9 @@ OrderResult BattleScreenInput::issueDigIn() {
     if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
 
     // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
-    // boost (setPaths/setPrefs's own citation) -- was RestDigInStatParams{}'s
-    // literal difficulty-0/day-phase-0 defaults, a disclosed pre-existing gap
-    // (orders.h's own RestDigInStatParams citation) this task pays off.
-    const RestDigInStatParams stat{difficultyForRules(), dayPhaseBonusForRules()};
+    // boost (statRollInputsForRules), not literal-0 defaults.
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
-                                          terrFx_, transFx_, weapons_, rng_, stat, &undo_);
+                                          terrFx_, transFx_, weapons_, statRollInputsForRules(), &undo_);
     if (!result.ok) {
         rejectHint(result.reason, "");
         return result;

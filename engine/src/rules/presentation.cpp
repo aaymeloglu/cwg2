@@ -62,7 +62,7 @@ void buildMelee(std::vector<PresentationStep>& steps, const CombatPresentationIn
     }
 }
 
-// `0048c510` -- rear attack, reached only via `0048aba0`'s own internal
+// `0048c510` -- rear or surprise attack, reached only via `0048aba0`'s own internal
 // redirect (av.md). The attacker fires FIRST, from its own hex (`e74`) --
 // an ambush; the defender never gets an opening shot. Charge moves the
 // attacker onto the defender's hex (`e70`); everything from Charge onward
@@ -202,6 +202,23 @@ std::optional<std::string> attackRefusalModalText(AttackRefusal code, const std:
         case RefusalPresentation::kSilent: return std::nullopt;
     }
     return std::nullopt;
+}
+
+const char* ladderNoticeTitle(int stringId) {
+    switch (stringId) {
+        case kNoticeTitleId: return kNoticeTitleText;
+        case kSurpriseAttackTitleId: return kSurpriseAttackTitleText;
+        default: return nullptr;
+    }
+}
+
+const char* ladderNoticeBody(int stringId) {
+    switch (stringId) {
+        case kAttackFromBehindId: return kAttackFromBehindText;
+        case kCaughtBritchesDownId: return kCaughtBritchesDownText;
+        case kCaughtLimberedUpId: return kCaughtLimberedUpText;
+        default: return nullptr;
+    }
 }
 
 }  // namespace cwg2

@@ -1370,7 +1370,7 @@ TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-
 
     // Same adjacent-melee recipe attrition_test.cpp's own "melee second
     // exchange" test already proves legal (hex 0 -> hex 1, unitType 9001,
-    // weapon 501/melee, FixedRng(0) forcing every roll to succeed) -- reused
+    // weapon 501/melee, FixedRng(0)) -- reused
     // rather than re-derived, since this test's own point is BattleHud's
     // wiring to live state, not combat's legality rules (already covered
     // by attrition_test.cpp/combat_morale_test.cpp).
@@ -1406,8 +1406,8 @@ TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-
 
     FixedRng rng(0);
     rules_test::passWorthiness(m.state.units[0]);
-    const AttackResult r = resolveAttack(m.state, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons,
-                                         terrFx, transFx, tileInfo, map, rng, nullptr);
+    const AttackResult r = resolveAttack(m.state, /*attackerIdx=*/0, /*targetHexId=*/1,
+                                         {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     const int moraleAfter = m.state.units[1].stat9;
     // The core [INV] claim: a real rules-API call changed the live field the

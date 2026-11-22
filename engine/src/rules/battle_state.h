@@ -56,11 +56,23 @@ struct BattleUnit {
     // unit pass). 00462e60 replaces the leader of THIS org (462e67..462e86). -1 when
     // the org does not resolve.
     int orgIdx = -1;
+    // roster +0xc4: index into BattleState::orgs of the org named by .UDT f22 (roster
+    // +0xc0, 99999 = none), whose commander rides with this unit; -1 when none. 0044aed0
+    // reads that commander's leader record instead of the unit's own (leaderInfluenceValue).
+    // Mutable in the original: 0044d610 ('C' order), 0046bc16 (org dialog) and 004165ba
+    // (map click) rewrite +0xc0/+0xc4. Port bound: none of those writers is ported yet.
+    int attachedOrgIdx = -1;
     int arrivalTurn = 0;       // .UDT column 13; cleared when placed
 
     // +0xa4..+0xa9: direction order from 004747e0; rear attacks read
-    // the opposite slot. Retreat/rout clears the history (00498be0).
+    // the opposite slot. Retreat/rout clears the history (00498be0), and
+    // 004c0970 clears every unit's at each half start.
     std::array<bool, 6> attackedFromDir{};
+
+    // +0xcc: defenses this turn, the count 00466590 (firepower term5, fire_terms.h) discounts.
+    // Each wrapper tail adds 1 per defender for which 00461fd0 holds (recordDefensesThisTurn,
+    // defenses_this_turn.h); 004c0970 zeroes it for every unit at each half start.
+    int defensesThisTurn = 0;
 
     // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved (above).
     // Writers: a rout -> 2 (the do_the_combat wrappers' `==2` stores, Q6,
@@ -112,6 +124,12 @@ int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
 // The authored roster record a battle unit was built from, or nullptr when its
 // rosterIndex is out of range (bad mod data or a corrupt state degrades, never crashes).
 const UnitRecord* unitRecordOf(const BattleUnit& unit, const Roster& roster);
+
+struct BattleState;
+// state.units index whose authored roster record (unitRecordOf) has .UDT id `rosterId`; nullopt if no
+// unit in state.units resolves to it (pending reinforcements and off-board roster entries are not in
+// state.units). The grind's --grind-unit lookup and the oracle replay test use it.
+std::optional<int> unitIndexByRosterId(const BattleState& state, const Roster& roster, int rosterId);
 
 // Original UNITTYPE ID via the authored roster, or -1 if unresolved.
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
@@ -213,6 +231,9 @@ struct BattleState {
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
     int addUnit(BattleUnit unit);
     void moveUnit(int unitIdx, int toHexId);
+    // 00497550: moveUnit, then the destination cell's occupant list in roster (rosterIndex) order, as
+    // 00412950 rebuilds it (task-time pin B9; the dispatch and the slot setup read that order).
+    void placeUnitInRosterOrder(int unitIdx, int toHexId);
     // Original removal clears the hex (00498be0 -> 004974c0). The port keeps
     // its stable slot/last hex for reports but excludes it from occupancy.
     void evictUnit(int unitIdx);

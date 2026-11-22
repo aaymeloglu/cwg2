@@ -10,6 +10,7 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
@@ -140,7 +141,7 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     // roll, not a cherry-picked extreme.
     FixedRng rng(20);
     const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
                      rng, nullptr);
     REQUIRE(r.ok);
     // RE-DERIVED (W1-A gap 3 fix round, spec-review correction): re-verified
@@ -172,17 +173,10 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     CHECK(r.defenderRetreated);
     CHECK_FALSE(r.defenderDestroyed);
     CHECK(st.units[1].men > 0);
-    // No return fire: the defender's rout and retreat (to hex 2, out of the
-    // attacker's Range-0 reach) run before the port's return fire. That is the
-    // port's in-loop ordering, not the original's (the original fires first,
-    // WATCH S15-B3) -- the mutation tooth for THIS test's
-    // own morale-driven finding (revert the stat8->stat9 fix and the
-    // Specialist's attackNumber goes back to reading the static stat8=81,
-    // which -- per the ORIGINAL pre-fix reading -- ALSO retreats here
-    // (1.296 < 1.35), so this specific assertion isn't itself the mutation
-    // tooth for the core bug; combat_morale_test.cpp's own dedicated tests
-    // are).
-    CHECK(r.attackerCasualties == 0);
+    // Stage 16 T5: 0048aba0 fires the defenders' volley first (48adc4..48af5e), before any morale
+    // store, so the Specialist's shot lands even though it then retreats (WATCH S15-B3 resolved for
+    // melee). Before T5 the port resolved the rout first and the attacker took nothing.
+    CHECK(r.attackerCasualties > 0);
 }
 
 TEST_CASE("attackSeverity: hand-computed vector, no cover, matched infantry (excluded matchup)") {
@@ -216,7 +210,7 @@ TEST_CASE("attackSeverity: hand-computed vector, no cover, matched infantry (exc
     // attackerRange(0)>1 false -- no further multipliers.
     const double severity =
         attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, firePower, unitTypes, weapons, TerrFxTable{},
-                       TransFxTable{}, TileInfoTable{}, ScenarioMap{}, /*preparedCoverEligible=*/true);
+                       TransFxTable{}, TileInfoTable{}, ScenarioMap{}, SeverityInputs{.preparedCoverEligible = true});
     // TerrFxTable{}/TransFxTable{}/TileInfoTable{}/ScenarioMap{} are empty
     // (no resolvable cover row) -- terrainEffectSum degrades to
     // resolved=false, cover=0, matching this hand check's own cover=0 case:
@@ -251,7 +245,7 @@ TEST_CASE("attackSeverity: a dug-in defender takes Prepared cover on the main ro
         BattleState st = buildBattleState(set);
         st.units[1].dugIn = defenderDugIn;
         return attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, /*firePower=*/100, unitTypes, weapons,
-                              terrFx, transFx, tileInfo, map, preparedCoverEligible);
+                              terrFx, transFx, tileInfo, map, SeverityInputs{preparedCoverEligible});
     };
 
     // Prepared(6): severity1 = (100 - 6*8*0.01*100)/(4 - 9900*0.0001*3) =
@@ -289,7 +283,7 @@ TEST_CASE("attackSeverity: the return-fire round denies Prepared cover to a dug-
         BattleState st = buildBattleState(set);
         st.units[1].dugIn = defenderDugIn;
         return attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, /*firePower=*/100, unitTypes, weapons,
-                              terrFx, transFx, tileInfo, map, preparedCoverEligible);
+                              terrFx, transFx, tileInfo, map, SeverityInputs{preparedCoverEligible});
     };
 
     const double dugInReturnFire = severityWith(/*defenderDugIn=*/true, /*preparedCoverEligible=*/false);
@@ -377,8 +371,8 @@ TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evi
     REQUIRE(st.unitsAt(102).size() == 1);
 
     const RetreatResolution result = resolveRetreatOrDestroy(st, /*unitIdx=*/0, /*attackFromHex=*/101,
-                                                              MoraleOutcome::kRout, unitTypes, map, tileInfo,
-                                                              terrFx, transFx);
+                                                              MoraleOutcome::kRout,
+                                                              {unitTypes, weapons, map, tileInfo, terrFx, transFx});
 
     REQUIRE(result.destroyed);
     CHECK(st.units[0].men == 0);
@@ -447,7 +441,7 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
         st.units[1].stat8 = 60;
         st.units[1].dugIn = true;  // Prepared cover eligible on the forward round (Batch C2)
         FixedRng rng(40);  // rngTerm=1.20; both units' leaderIdx defaults to -1, no leader-roll confound
-        return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        return resolveAttack(st, 0, defenderHexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     };
 
     // Hand-computed through the port's own chain (organizationStrength's own
@@ -455,25 +449,26 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
     // formula, this file's own citations there):
     //   strengthAttacker = organizationStrength(80,80,500) = round(0.85^2*500) = 361
     //   strength (firepower) = round(361/9) = 40 (Range=8>1 mounted/long-range scale)
-    //   term1=(80+210)*0.01=2.9; term2=1.0 (class 7 has no TerrFx row in this
+    //   term1=(stat9 90 + 210)*0.01=3.0 (00466190; passWorthiness sets stat9 90);
+    //   term2=1.0 (class 7 has no TerrFx row in this
     //     fixture -> unresolved -> coverValue 0, same documented gap the
     //     "Range>1 formation 0" test above already carries); term4=term5=1.0;
     //     rngTerm=1.20 (FixedRng(40)).
-    //   distance 3: term3 = col "3" = 12 (RAW) -> fp = round(40*1.2*12*2.9) = round(1670.4) = 1670
-    //   distance 6: term3 = col "6" = 3  (RAW) -> fp = round(40*1.2*3*2.9)  = round(417.6)  = 418
+    //   distance 3: term3 = col "3" = 12 (RAW) -> fp = round(40*1.2*12*3.0) = 1728
+    //   distance 6: term3 = col "6" = 3  (RAW) -> fp = round(40*1.2*3*3.0)  = 432
     //   strengthDefender = max(1, organizationStrength(60,60,800)) = round(0.7^2*800) = 392
     //   cover = min(6,10) = 6 (dugIn + Prepared-eligible); weapon 303's own
     //     "Indirect?"==0 so the indirect-zeroes-cover rule doesn't fire.
     //   ratio = strengthAttacker(361)/strengthDefender(392) = 0.9209...;
     //     scaleBase = min((ratio+2)*0.25,3.0) = 0.7302...; attackerClass=7 is
     //     neither `excluded` nor 1/5 -> scale stays 1.0 (scaleBase unused).
-    //   severity1(d3) = (1670 - 6*8*0.01*1670) / (4.0-(10000-1670)*0.0001*3.0)
-    //                 = (1670-801.6) / (4.0-2.499) = 868.4/1.501 = 578.55...
-    //     severity(d3) = 578.55e-4 = 0.057855..., clamp[0,0.5] -> 0.057855
-    //     menKilled(d3) = round(392*0.057855) = round(22.68) = 23
-    //   severity1(d6) = (418-6*8*0.01*418) / (4.0-(10000-418)*0.0001*3.0)
-    //                 = (418-200.64) / (4.0-2.8746) = 217.36/1.1254 = 193.15...
-    //     severity(d6) = 193.15e-4 = 0.019315..., menKilled(d6) = round(392*0.019315) = round(7.57) = 8
+    //   severity1(d3) = (1728 - 6*8*0.01*1728) / (4.0-(10000-1728)*0.0001*3.0)
+    //                 = (1728-829.44) / (4.0-2.4816) = 898.56/1.5184 = 591.78...
+    //     severity(d3) = 591.78e-4 = 0.059178..., clamp[0,0.5] -> 0.059178
+    //     menKilled(d3) = round(392*0.059178) = round(23.20) = 23
+    //   severity1(d6) = (432-6*8*0.01*432) / (4.0-(10000-432)*0.0001*3.0)
+    //                 = (432-207.36) / (4.0-2.8704) = 224.64/1.1296 = 198.87...
+    //     severity(d6) = 198.87e-4 = 0.019887..., menKilled(d6) = round(392*0.019887) = round(7.80) = 8
     // Both land inside the investigator's own pinned "8-23" magnitude, and
     // distance 3 is CLEARLY heavier than distance 6 -- the range-sensitivity
     // this whole task exists to restore. (Pre-fix, term3 was a flat

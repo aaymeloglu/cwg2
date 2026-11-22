@@ -1,0 +1,945 @@
+// Stage 16 T5: exchange 1 of the two melee wrappers -- 00464330's pre-fire outcomes and the volleys.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "battle/battle_model.h"
+#include "combat_test_util.h"
+#include "rules/attack_test_seam.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/movement.h"
+#include "rules/retreat.h"
+#include "rules/stat_roller.h"
+#include "rules/rng.h"
+#include "rules/rule_tables.h"
+#include "rules_test_util.h"
+
+using namespace cwg2;
+using namespace cwg2::rules_test;
+
+namespace {
+
+constexpr int kAttackerHex = 202;
+constexpr int kDefenderHex = 203;
+
+RuleTables tablesOf(const CombatFixture& t) { return {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}; }
+
+// A 1000-man defender (index 1) checked against a 3000-man attacker (index 0): the strength ratio 3 > 0.75,
+// so the support ratios fail and only the attack number against the thresholds decides.
+BattleModel unsupportedDefender(const CombatFixture& t) {
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 1000}});
+    standInLine(model.state.units[1]);
+    return model;
+}
+
+double attackNumberOf(const BattleState& st, const CombatFixture& t) {
+    return calcAttackNumber(st, 1, 0, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, false);
+}
+
+// The defender's stat9 whose attack number is the smallest one at or above `floor`.
+std::optional<int> stat9AtOrAbove(BattleModel model, const CombatFixture& t, double floor) {
+    for (int s9 = 2; s9 <= 99; ++s9) {
+        model.state.units[1].stat9 = s9;
+        if (attackNumberOf(model.state, t) >= floor) return s9;
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+TEST_CASE("predictDefenderPreFire (00464330): stat <= 1 routs; 1.2 / 0.9 thresholds; Charge and the supply "
+          "conjunct each add 0.05",
+          "[stage16][prefire]") {
+    const CombatFixture t;
+    const RuleTables tables = tablesOf(t);
+    const auto predict = [&](const BattleState& st, bool charge) {
+        return predictDefenderPreFire(st, 1, 0, tables, kBeginner, charge, false);
+    };
+    SECTION("stat7, stat8 or stat9 at 1 routs before anything else (464362..46437a)") {
+        for (int BattleUnit::*stat : {&BattleUnit::stat7, &BattleUnit::stat8, &BattleUnit::stat9}) {
+            BattleModel model = unsupportedDefender(t);
+            model.state.units[1].*stat = 1;
+            CHECK(predict(model.state, false) == MoraleOutcome::kRout);
+        }
+    }
+    SECTION("the retreat threshold is 1.2, not retreatCheck's 1.15") {
+        BattleModel model = unsupportedDefender(t);
+        const std::optional<int> s9 = stat9AtOrAbove(model, t, 1.15);
+        REQUIRE(s9);
+        model.state.units[1].stat9 = *s9;
+        REQUIRE(attackNumberOf(model.state, t) < 1.2);
+        CHECK(predict(model.state, false) == MoraleOutcome::kRetreat);
+        model.state.units[1].stat9 = *stat9AtOrAbove(model, t, 1.2);
+        CHECK(predict(model.state, false) == MoraleOutcome::kStandFast);
+    }
+    SECTION("Charge (+0.05): an attack number in [1.2, 1.25) stands without it and retreats with it") {
+        BattleModel model = unsupportedDefender(t);
+        const std::optional<int> s9 = stat9AtOrAbove(model, t, 1.2);
+        REQUIRE(s9);
+        model.state.units[1].stat9 = *s9;
+        REQUIRE(attackNumberOf(model.state, t) < 1.25);
+        CHECK(predict(model.state, false) == MoraleOutcome::kStandFast);
+        CHECK(predict(model.state, true) == MoraleOutcome::kRetreat);
+    }
+    SECTION("supply <= 0 adds 0.05 unless the outcome code is 2 (46453f..46455f)") {
+        BattleModel model = unsupportedDefender(t);
+        model.state.units[1].stat9 = *stat9AtOrAbove(model, t, 1.2);
+        REQUIRE(attackNumberOf(model.state, t) < 1.25);
+        model.state.units[1].supply = 0;
+        CHECK(predict(model.state, false) == MoraleOutcome::kRetreat);
+        model.state.units[1].outcomeCode = kOutcomeRouted;
+        CHECK(predict(model.state, false) == MoraleOutcome::kStandFast);
+    }
+    SECTION("under the 0.9 rout threshold: rout; at 0.9: retreat") {
+        BattleModel model = unsupportedDefender(t);
+        const std::optional<int> s9 = stat9AtOrAbove(model, t, 0.9);
+        REQUIRE(s9);
+        model.state.units[1].stat9 = *s9;
+        CHECK(predict(model.state, false) == MoraleOutcome::kRetreat);
+        model.state.units[1].stat9 = *s9 - 1;
+        REQUIRE(attackNumberOf(model.state, t) < 0.9);
+        CHECK(predict(model.state, false) == MoraleOutcome::kRout);
+    }
+    SECTION("a well-supported defender stands whatever its attack number") {
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 300},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 3000}});
+        model.state.units[1].stat9 = 20;
+        REQUIRE(attackNumberOf(model.state, t) < 0.9);
+        CHECK(predict(model.state, false) == MoraleOutcome::kStandFast);
+    }
+}
+
+namespace {
+
+// Attacker (index 0, in line) at 202; two identical defenders (indices 1 and 2) at 203, in line (ordinary,
+// 0048aba0) or with the opposite attacked-from byte set (rear, 0048c510).
+BattleModel twoDefenderMelee(const CombatFixture& t, bool rear) {
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 1000},
+                                               {2001, 1, kDefenderHex, 9001, 501, 1000}});
+    for (BattleUnit& u : model.state.units) standInLine(u);
+    if (rear) model.state.units[1].attackedFromDir.fill(true);
+    return model;
+}
+
+AttackResult runMelee(BattleState& st, const CombatFixture& t, Rng& rng, const AttackOptions& opts = {}) {
+    return resolveAttack(st, 0, kDefenderHex, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng,
+                         nullptr, opts);
+}
+
+}  // namespace
+
+TEST_CASE("Exchange 1's draws follow each wrapper's order: 0048aba0 every DF, the defenders' leader rolls, then AF; "
+          "0048c510 AF first, then every DF and the defenders' leader rolls",
+          "[stage16][volley]") {
+    const CombatFixture t;
+    using Calls = std::vector<std::pair<int, int>>;
+    constexpr std::pair<int, int> kFire{0, 39}, kLeader{0, 99}, kDamage{0, 129};
+    const auto drawsOf = [&](bool rear, std::vector<int> script) {
+        BattleModel model = twoDefenderMelee(t, rear);
+        model.state.leaders.assign(1, LeaderState{});
+        model.state.units[0].leaderIdx = 0;  // only the attacker has a leader: only the defenders' volley rolls
+        ScriptedRng rng(std::move(script));
+        const AttackResult r = runMelee(model.state, t, rng);
+        REQUIRE(r.ok);
+        return rng.calls;
+    };
+    SECTION("no leader hit (every roll 99)") {
+        CHECK(drawsOf(false, {99}) == Calls{kFire, kFire, kLeader, kLeader, kFire});
+        CHECK(drawsOf(true, {99}) == Calls{kFire, kFire, kFire, kLeader, kLeader});
+    }
+    SECTION("a leader hit on the first defender's shot stops the volley's leader rolls (R3: 48af24)") {
+        // Roll 0 hits; the damage roll 0 leaves health 99 (no replacement); D1's shot then rolls nothing.
+        CHECK(drawsOf(false, {20, 20, 0, 0, 20}) == Calls{kFire, kFire, kLeader, kDamage, kFire});
+    }
+}
+
+TEST_CASE("Two defenders: the attacker's fire splits x1.5 / x0.5 (48b127/48b168, 48c89d/48c8de); 0048aba0 then "
+          "charges the second with the first's fraction (48b188)",
+          "[stage16][volley]") {
+    // The seam fixes AF, so each defender's loss is round(strength x 00462700(D[i], A0, round(AF x 1.5 or 0.5)))
+    // on the state at the attacker's shot. 0048c510 fires first, so that is the setup state. 0048aba0 fires
+    // after the defenders' volley and their terrain and supply pair: the attacker has its final men and every
+    // decrement logged before the first hot-lead record on a defender has landed.
+    const CombatFixture t;
+    constexpr int kAf = 600;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = twoDefenderMelee(t, rear);
+        BattleState atShot = model.state;
+        AttackTestSeam seam;
+        seam.attackerFirePower = {kAf};
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        FixedRng rng(20);
+        const AttackResult r = runMelee(model.state, t, rng, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 1);
+        REQUIRE(r.defenderCount == 2);
+        REQUIRE(r.defenderPreFireOutcome == std::array<int, 2>{0, 0});
+        REQUIRE(r.attackerSlotOutcome == 0);
+        if (!rear) {
+            atShot.units[0].men = model.state.units[0].men;
+            for (const DecrementRecord& rec : r.decrementLog) {
+                if (rec.source == DecrementSource::kHotLead && rec.unitIdx != 0) break;
+                BattleUnit& u = atShot.units[size_t(rec.unitIdx)];
+                (rec.stat == 7 ? u.stat7 : u.stat8) = rec.after;
+            }
+        }
+        const auto severityOf = [&](int defender, int amount) {
+            return attackSeverity(atShot, defender, 0, amount, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                  t.tileInfo, t.map, SeverityInputs{.preparedCoverEligible = true});
+        };
+        const auto lossOf = [&](int defender, double severity) {
+            const BattleUnit& d = atShot.units[size_t(defender)];
+            const int strength = organizationStrength(d.stat7, d.stat8, d.men);
+            const int loss = roundHalfAway(strength * severity);
+            return loss == 0 && strength > 1 ? 1 : loss;
+        };
+        const double severity0 = severityOf(1, roundHalfAway(kAf * 1.5));
+        const double severity1 = rear ? severityOf(2, roundHalfAway(kAf * 0.5)) : severity0;  // 48b188
+        const int lost0 = 1000 - model.state.units[1].men;
+        const int lost1 = 1000 - model.state.units[2].men;
+        CHECK(lost0 == lossOf(1, severity0));
+        CHECK(lost1 == lossOf(2, severity1));
+        CHECK(lost0 != lossOf(1, severityOf(1, kAf)));  // the fixture separates x1.5 from x1
+        CHECK(r.defenderCasualties == lost0 + lost1);
+    }
+}
+
+TEST_CASE("Supply in melee: the attacker and every defender pay 1 when they have any (48afd9, 48b2f2; the melee half "
+          "of #50)",
+          "[stage16][volley]") {
+    const CombatFixture t;
+    BattleModel model = twoDefenderMelee(t, false);
+    BattleState& st = model.state;
+    st.units[0].supply = 1;
+    st.units[1].supply = 1;
+    st.units[2].supply = 0;
+    FixedRng rng(20);
+    const AttackResult r = runMelee(st, t, rng);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].supply == 0);
+    CHECK(r.supplyCost == 1);
+    CHECK(st.units[1].supply == 0);
+    CHECK(st.units[2].supply == 0);
+    CHECK(r.defenderSupplyCost == 1);
+}
+
+TEST_CASE("0048c510 ratchets the attacker before any fire (48c78e), so its own outcome scales its shot "
+          "(x0.25 / x1/6)",
+          "[stage16][volley]") {
+    // A weak attacker (stat9 30) five times the defender's strength, against a defender in line whose
+    // stronger weapon (507) breaks the attacker's 00464760 fire ratio: the ratchet answers retreat or rout
+    // before the attacker fires. The seam fixes the attacker's amount, so the defender's loss is the scaled
+    // amount's fraction of its strength.
+    CombatFixture t;
+    t.weapons.rows.push_back({"507", "0", "150", "150", "0", "8", "1", "", "", "", "", "", ""});
+    const RuleTables tables = tablesOf(t);
+    const auto setUp = [&](int defenderMen) {
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
+                                                   {2000, 1, kDefenderHex, 9001, 507, defenderMen}});
+        standInLine(model.state.units[0]);
+        standInLine(model.state.units[1]);
+        model.state.units[0].stat9 = 30;
+        model.state.units[1].attackedFromDir.fill(true);  // rear: 0048c510
+        return model;
+    };
+    const auto ratchetState = [&](BattleState st) {  // CR 0x1d on the defender, as before the ratchet
+        refreshUnitMorale(st, 1, tables);
+        return st;
+    };
+    std::optional<BattleModel> found;
+    MoraleOutcome ratchet = MoraleOutcome::kStandFast;
+    for (int men = 100; men <= 800 && !found; men += 10) {
+        BattleModel model = setUp(men);
+        const BattleState st = ratchetState(model.state);
+        if (predictDefenderPreFire(st, 1, 0, tables, kBeginner, false, true) != MoraleOutcome::kStandFast) continue;
+        ratchet = predictBreakOutcome(st, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
+                                      kBeginner, true);
+        if (ratchet != MoraleOutcome::kStandFast) found = std::move(model);
+    }
+    REQUIRE(found);
+    const BattleState st = ratchetState(found->state);
+    const int amount = roundHalfAway(3000 * (ratchet == MoraleOutcome::kRetreat ? 0.25 : 1.0 / 6.0));
+    const double severity = attackSeverity(st, 1, 0, amount, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                           t.tileInfo, t.map, SeverityInputs{.preparedCoverEligible = true});
+    const BattleUnit& d = st.units[1];
+    const int strength = organizationStrength(d.stat7, d.stat8, d.men);
+    int expectedLoss = roundHalfAway(strength * severity);
+    if (expectedLoss == 0 && strength > 1) expectedLoss = 1;
+
+    AttackTestSeam seam;
+    seam.attackerFirePower = {3000};
+    seam.noLeaderHit = true;
+    AttackOptions opts;
+    opts.testSeam = &seam;
+    FixedRng rng(20);
+    const AttackResult r = runMelee(found->state, t, rng, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
+    CHECK(r.attackerSlotOutcome == static_cast<int>(ratchet));
+    CHECK(r.defenderCasualties == expectedLoss);
+}
+
+TEST_CASE("The lifted attacker's cell -1 is the zero cell: .TMD row 0 over the all-zero template, elevation 0 "
+          "(spec B7, Q15)",
+          "[stage16][resolution]") {
+    CombatFixture t;
+    t.map.terrainMods.assign(1, TerrainMod{{5, 1, 2, 3, 4}});
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 1000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 1000}});
+    const BattleUnit& u = model.state.units[0];
+    const auto at = [&](int TerrFxRow::*field, int weaponRange = 0) {
+        return terrainEffectSum(u, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, kLiftedHexId, field,
+                                TerrainModContext{.weaponRange = weaponRange});
+    };
+    CHECK(at(&TerrFxRow::morale).resolved);
+    CHECK(at(&TerrFxRow::morale).total == 5);
+    CHECK(at(&TerrFxRow::move).total == 1);
+    CHECK(at(&TerrFxRow::attack).total == 2);
+    CHECK(at(&TerrFxRow::attack, 1).total == 0);
+    CHECK(at(&TerrFxRow::coverNatural).total == 3);
+    CHECK(at(&TerrFxRow::coverPrepared).total == 4);
+    CHECK(at(&TerrFxRow::defendDamage8).total == 0);
+    CHECK_FALSE(at(&TerrFxRow::morale).allRowsNonZero);
+    CHECK(hexAt(t.map, kLiftedHexId) == nullptr);
+}
+
+TEST_CASE("004671a0 kind 6 rolls stat8 on 00466cf0: N = |H-Defend| + boost unhalved, N live draws, strict < p, "
+          "floor 1 (R5)",
+          "[stage16][resolution]") {
+    CombatFixture t;
+    {  // Grass, class 1, both formations, H-Defend (col 26) 14
+        std::string tsv = kTerrFxHeader;
+        for (const char* formation : {"0", "1"}) {
+            std::vector<std::string> cells(29, "0");
+            cells[0] = "1"; cells[1] = "Grass"; cells[2] = "1"; cells[3] = formation; cells[4] = "Grass";
+            cells[6] = "1"; cells[9] = "3"; cells[11] = "1"; cells[26] = "14"; cells[27] = "Grass"; cells[28] = "Grass";
+            for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
+            tsv += "\r\n";
+        }
+        t.terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+    }
+    const RuleTables tables = tablesOf(t);
+    BattleModel model = healthyCombatModel(t, {{2000, 1, kDefenderHex, 9001, 501, 1000}});
+    model.state.units[0].stat8 = 40;
+    DecrementLog log;
+    ScriptedRng rng({0, 64, 65, 99});  // two successes at p 65, then 99 repeats (no more)
+    rollRoutHealth(model.state, 0, tables, StatRollInputs{kBeginner, /*timeOfDayBonus=*/2, &log}, rng);
+    REQUIRE(rng.calls.size() == 16);  // N = 14 + 2: every draw is live
+    CHECK(model.state.units[0].stat8 == 38);
+    CHECK(log == DecrementLog{{0, DecrementSource::kRoutHealth, 6, 8, 16, 65, 40, 38}});
+
+    model.state.units[0].stat8 = 3;
+    ScriptedRng hits({0});
+    rollRoutHealth(model.state, 0, tables, kBeginnerNoLog, hits);
+    CHECK(model.state.units[0].stat8 == 1);  // floored
+}
+
+TEST_CASE("The post-volley rout pass runs only when the attacker held: 00463df0 then stat7 <- 1 and the kind-6 "
+          "roll; an attacker slot outcome of 1 skips it",
+          "[stage16][resolution]") {
+    // A weak defender (stat7 below 00463df0's breakpoint) against an attacker more than four times its strength:
+    // 00463df0 routs it. The attacker's slot outcome is seeded from its +0xac (CR 1), so an outcome code of 1
+    // (a quirk value) holds the slot at 1 and the pass does not run.
+    const CombatFixture t;
+    for (const int seed : {0, 1}) {
+        CAPTURE(seed);
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 5000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 1000}});
+        BattleState& st = model.state;
+        standInLine(st.units[0]);
+        standInLine(st.units[1]);
+        st.units[1].stat7 = st.units[1].stat8 = 20;
+        st.units[0].outcomeCode = seed;
+        FixedRng rng(20);
+        const AttackResult r = resolveAttack(st, 0, kDefenderHex,
+                                             {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                             rng, nullptr);
+        REQUIRE(r.ok);
+        const bool rolled = std::any_of(r.decrementLog.begin(), r.decrementLog.end(), [](const DecrementRecord& d) {
+            return d.source == DecrementSource::kRoutHealth;
+        });
+        CHECK(rolled == (seed == 0));
+        if (seed == 0) CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+    }
+}
+
+namespace {
+
+AttackResult attackOnce(BattleState& st, const CombatFixture& t, const AttackOptions& opts = {}) {
+    FixedRng rng(20);
+    return resolveAttack(st, 0, kDefenderHex, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng,
+                         nullptr, opts);
+}
+
+// Attacker (index 0, in line, dug in) at 202 against one defender (index 1) at 203, rear or ordinary.
+BattleModel decisionPair(const CombatFixture& t, bool rear) {
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 3000}});
+    standInLine(model.state.units[0]);
+    standInLine(model.state.units[1]);
+    model.state.units[0].dugIn = true;  // 9001 is infantry: the wrapper's entry clear runs (class not 3/7-10)
+    if (rear) model.state.units[1].attackedFromDir.fill(true);
+    return model;
+}
+
+}  // namespace
+
+TEST_CASE("Spec B10 in both wrappers: a held attacker captures an emptied hex (owner byte, no VP of its own); "
+          "on a held hex an ordinary melee relocates, a Charge re-places for exchange 2",
+          "[stage16][decision]") {
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        SECTION("capture: the defender breaks before the volleys (00464330: stat <= 1) and leaves; the attacker "
+                "advances") {
+            BattleModel model = decisionPair(t, rear);
+            BattleState& st = model.state;
+            st.units[1].stat8 = 1;  // not recomputed by CR 0x1d (stat9 is)
+            st.vpOwner[kDefenderHex] = 1;
+            const AttackResult r = attackOnce(st, t);
+            REQUIRE(r.ok);
+            REQUIRE(r.attackerSlotOutcome == 0);
+            CHECK(r.captured);
+            CHECK(st.units[0].hexId == kDefenderHex);
+            CHECK(r.attackerFinalHexId == kDefenderHex);
+            CHECK(st.unitsAt(kAttackerHex).empty());
+            CHECK(st.vpOwner[kDefenderHex] == 0);  // 00497550 -> 00412950 stores the occupant's side
+            CHECK_FALSE(st.units[0].dugIn);
+            CHECK(r.exchanges == 1);
+        }
+        SECTION("held hex, no Charge: 00498990 keeps a lone attacker on its own hex") {
+            BattleModel model = decisionPair(t, rear);
+            BattleState& st = model.state;
+            const AttackResult r = attackOnce(st, t);
+            REQUIRE(r.ok);
+            REQUIRE(r.attackerSlotOutcome == 0);
+            REQUIRE_FALSE(st.unitsAt(kDefenderHex).empty());
+            CHECK_FALSE(r.captured);
+            CHECK(st.units[0].hexId == kAttackerHex);
+            CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+        }
+    }
+}
+
+TEST_CASE("The attacker outcome block: 0048aba0 stores +0xac 2; 0048c510 stores the 48cd74 cell -- defender 0's "
+          "men lost with two defenders, 0 (port bound) with one",
+          "[stage16][decision]") {
+    // The attacker's slot is seeded from its +0xac (CR 1) and the ratchet never lowers it, so a seed of 2 makes
+    // the slot 2 in either wrapper.
+    const CombatFixture t;
+    SECTION("0048aba0") {
+        BattleModel model = decisionPair(t, /*rear=*/false);
+        model.state.units[0].outcomeCode = 2;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        CHECK(r.attackerSlotOutcome == 2);
+        CHECK(model.state.units[0].outcomeCode == 2);
+        CHECK(model.state.units[0].formation == 0);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+    }
+    SECTION("0048c510, one defender: 0") {
+        BattleModel model = decisionPair(t, /*rear=*/true);
+        model.state.units[0].outcomeCode = 2;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        CHECK(model.state.units[0].outcomeCode == 0);
+        CHECK(model.state.units[0].formation == 0);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRout);  // the slot stays 2: the rout tail runs
+    }
+    SECTION("0048c510, two defenders: defender 0's men lost to the attacker's volley") {
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 1000},
+                                                   {2001, 1, kDefenderHex, 9001, 501, 1000}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        model.state.units[1].attackedFromDir.fill(true);
+        model.state.units[0].outcomeCode = 2;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
+        const int lost0 = 1000 - model.state.units[1].men;
+        REQUIRE(lost0 > 0);
+        CHECK(model.state.units[0].outcomeCode == lost0);
+    }
+}
+
+TEST_CASE("Odd +0xac values (the 48cd74 quirk): 5 deletes the attacker at the wrapper tail; any other value "
+          "relocates it with no tail and survives to seed the next attack",
+          "[stage16][decision]") {
+    const CombatFixture t;
+    SECTION("5: off the board, men 0, no casualty tally (0046c670)") {
+        BattleModel model = decisionPair(t, false);
+        BattleState& st = model.state;
+        st.units[0].outcomeCode = kOutcomeRemoved;
+        const LossTotals before = st.losses;
+        const AttackResult r = attackOnce(st, t);
+        REQUIRE(r.ok);
+        CHECK(st.units[0].men == 0);
+        CHECK(st.unitsAt(kAttackerHex).empty());
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+        CHECK(st.losses.eliminated == before.eliminated);
+    }
+    SECTION("37: no tail (no supply loss, no facing clear), not routed, the value kept") {
+        BattleModel model = decisionPair(t, false);
+        BattleState& st = model.state;
+        st.units[0].outcomeCode = 37;
+        st.units[0].attackedFromDir[3] = true;
+        const int supply = st.units[0].supply;
+        const AttackResult r = attackOnce(st, t);
+        REQUIRE(r.ok);
+        CHECK(r.attackerSlotOutcome == 37);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK(st.units[0].outcomeCode == 37);
+        CHECK(st.units[0].hexId == kAttackerHex);
+        CHECK(st.units[0].supply == supply - 1);  // only the exchange's flat -1
+        CHECK(st.units[0].attackedFromDir[3]);
+    }
+}
+
+TEST_CASE("Spec B10 rows 1 and 3: a broken attacker never captures an emptied hex; on a held hex an ordinary melee "
+          "relocates through 00498990, which moves an attacker whose own (lifted) hex refuses it",
+          "[stage16][decision]") {
+    const CombatFixture t;
+    SECTION("slot 1 (seeded): the defender leaves, yet no capture -- 00498990 withdraws the attacker") {
+        BattleModel model = decisionPair(t, false);
+        BattleState& st = model.state;
+        st.units[0].outcomeCode = 1;
+        st.units[1].stat8 = 1;  // breaks before the volleys and leaves (00464330)
+        const int supply = st.units[0].supply;
+        const AttackResult r = attackOnce(st, t);
+        REQUIRE(r.ok);
+        REQUIRE(st.unitsAt(kDefenderHex).empty());
+        CHECK_FALSE(r.captured);
+        CHECK(st.units[0].hexId == kAttackerHex);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
+        CHECK(st.units[0].supply == std::max(0, supply - 1 - 2));  // the exchange's -1, then 498b6a's -2
+    }
+    SECTION("slot 0, held hex, own hex refusing the lifted attacker: step 2 moves it beside the defender") {
+        CombatFixture blocked;
+        setHexTerrain(hexRef(blocked.map, kAttackerHex), -1, blocked.tileInfo);  // unresolved: Flee refuses
+        BattleModel model = decisionPair(blocked, false);
+        BattleState& st = model.state;
+        st.units[1].men = st.units[1].origMen = 600;  // a defender the attacker's predictor does not fear
+        const AttackResult r = attackOnce(st, blocked);
+        REQUIRE(r.ok);
+        REQUIRE(r.attackerSlotOutcome == 0);
+        REQUIRE_FALSE(st.unitsAt(kDefenderHex).empty());
+        CHECK(st.units[0].hexId != kAttackerHex);
+        CHECK(hexDistance(st.units[0].hexId, kDefenderHex) == 1);
+        CHECK(r.attackerFinalHexId == st.units[0].hexId);
+    }
+}
+
+namespace {
+
+// A held Charge: a strong attacker (index 0, in line) against a defender that stands (99s) on a still-held hex.
+BattleModel heldChargePair(const CombatFixture& t, bool rear, int attackerType = 9001) {
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, attackerType, 501, 3000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 1500}});
+    standInLine(model.state.units[0]);
+    standInLine(model.state.units[1]);
+    if (rear) model.state.units[1].attackedFromDir.fill(true);
+    return model;
+}
+
+AttackOptions chargeOptions() {
+    AttackOptions opts;
+    opts.charge = true;
+    opts.chargeRolls = 0;
+    return opts;
+}
+
+}  // namespace
+
+TEST_CASE("Exchange 2 (spec B11): a held Charge on a still-held hex fights it in each wrapper, an ordinary melee "
+          "never; it charges the attacker a second supply point and there is no third",
+          "[stage16][exchange2]") {
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel charged = heldChargePair(t, rear);
+        const AttackResult rc = attackOnce(charged.state, t, chargeOptions());
+        REQUIRE(rc.ok);
+        REQUIRE(rc.attackerSlotOutcome == 0);
+        CHECK(rc.exchanges == 2);
+        CHECK(rc.supplyCost == 2);
+        CHECK(charged.state.units[0].supply == 8 - 2);
+        int hotLeadOnAttacker = 0;
+        for (const DecrementRecord& d : rc.decrementLog)
+            if (d.unitIdx == 0 && d.source == DecrementSource::kHotLead) ++hotLeadOnAttacker;
+        CHECK(hotLeadOnAttacker == 4);  // one defenders' volley pair per exchange: two exchanges, no third
+
+        BattleModel plain = heldChargePair(t, rear);
+        const AttackResult rp = attackOnce(plain.state, t);
+        REQUIRE(rp.ok);
+        CHECK(rp.exchanges == 1);
+        CHECK(rp.supplyCost == 1);
+    }
+}
+
+TEST_CASE("Exchange 2's attacker shot: x1.25 for a class-5 attacker in formation 0 (48bc1a / 48d3bb)",
+          "[stage16][exchange2]") {
+    // The seam fixes every amount, so a cavalry attacker mounted (formation 0) and dismounted (1) fire the
+    // same; exchange 2's x1.25 for the mounted one is what separates their defenders' losses.
+    const CombatFixture t;
+    const auto run = [&](int attackerType, int formation) {
+        BattleModel model = heldChargePair(t, false, attackerType);
+        model.state.units[0].formation = formation;
+        AttackTestSeam seam;
+        seam.attackerFirePower = {2000, 2000};
+        seam.defenderFirePower = {500, 500};
+        seam.noLeaderHit = true;
+        AttackOptions opts = chargeOptions();
+        opts.testSeam = &seam;
+        const AttackResult r = attackOnce(model.state, t, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 2);
+        return r.defenderCasualties;
+    };
+    CHECK(run(9005, 0) > run(9005, 1));
+}
+
+namespace {
+// A held Charge against two defenders on a still-held hex: D0 (index 1) stands on 99s; D1 (index 2) stands
+// too unless `d1Breaks`, which leaves it few men and low stats so its 00464330 breaks it pre-fire (flagged).
+BattleModel heldChargeTwoDefenders(const CombatFixture& t, bool rear, bool d1Breaks) {
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 1500},
+                                               {2001, 1, kDefenderHex, 9001, 501, d1Breaks ? 200 : 1500}});
+    for (BattleUnit& u : model.state.units) standInLine(u);
+    if (d1Breaks) {
+        BattleUnit& d1 = model.state.units[2];
+        d1.stat7 = d1.stat8 = d1.stat9 = d1.stat10 = d1.stat11 = 10;
+    }
+    if (rear) model.state.units[1].attackedFromDir.fill(true);
+    return model;
+}
+
+// The defenders' hot-lead N per shot, in shot order: exchange 1's D0, D1, then exchange 2's.
+std::vector<std::pair<int, int>> defenderHotLeadN(const AttackResult& r) {
+    std::vector<std::pair<int, int>> shots;  // (unit, N of the health record)
+    for (const DecrementRecord& d : r.decrementLog)
+        if (d.unitIdx != 0 && d.source == DecrementSource::kHotLead && d.stat == 8) shots.emplace_back(d.unitIdx, d.n);
+    return shots;
+}
+}  // namespace
+
+TEST_CASE("Two-defender exchange 2: D1 gets its own fraction in both wrappers (48b188 is exchange 1 only)",
+          "[stage16][exchange2]") {
+    // The hot-lead N is a function of the shot's fraction alone, so equal Ns mean an equal fraction.
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/false);
+        AttackTestSeam seam;
+        seam.attackerFirePower = {600, 600};
+        seam.noLeaderHit = true;
+        AttackOptions opts = chargeOptions();
+        opts.testSeam = &seam;
+        const AttackResult r = attackOnce(model.state, t, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 2);
+        const auto shots = defenderHotLeadN(r);
+        REQUIRE(shots.size() == 4);
+        REQUIRE(shots[0].first == 1);
+        REQUIRE(shots[1].first == 2);
+        REQUIRE(shots[2].first == 1);
+        REQUIRE(shots[3].first == 2);
+        if (rear)
+            CHECK(shots[1].second < shots[0].second);  // x0.5 against x1.5
+        else
+            CHECK(shots[1].second == shots[0].second);  // exchange 1: D0's fraction (48b188)
+        CHECK(shots[3].second < shots[2].second);       // exchange 2: its own
+    }
+}
+
+TEST_CASE("Two-defender exchange 2: a defender flagged in exchange 1 neither fires nor is shot in exchange 2 (B11), "
+          "and only 0048aba0's exchange-2 tail counts its +0xcc (48dd0a skips it in 0048c510)",
+          "[stage16][exchange2]") {
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        const auto run = [&](bool charge) {
+            BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/true);
+            AttackResult r = attackOnce(model.state, t, charge ? chargeOptions() : AttackOptions{});
+            REQUIRE(r.ok);
+            REQUIRE(r.defenderPreFireOutcome[0] == 0);
+            REQUIRE(r.defenderPreFireOutcome[1] != 0);
+            return std::pair{r, model.state.units[2]};
+        };
+        const auto [rc, d1Charged] = run(true);
+        const auto [rp, d1Plain] = run(false);
+        REQUIRE(rc.exchanges == 2);
+        REQUIRE(rp.exchanges == 1);
+        REQUIRE(d1Charged.men > 0);
+        // Exchange 1 is the same with or without the Charge, so exchange 2 left D1 alone.
+        CHECK(d1Charged.men == d1Plain.men);
+        CHECK(d1Charged.stat7 == d1Plain.stat7);
+        CHECK(d1Charged.stat8 == d1Plain.stat8);
+        CHECK(d1Charged.hexId == d1Plain.hexId);
+        int d1HotLead = 0, attackerHotLead = 0;
+        for (const DecrementRecord& d : rc.decrementLog) {
+            if (d.source != DecrementSource::kHotLead) continue;
+            if (d.unitIdx == 2) ++d1HotLead;
+            if (d.unitIdx == 0) ++attackerHotLead;
+        }
+        CHECK(d1HotLead == 2);         // exchange 1's pair only: not shot in exchange 2
+        CHECK(attackerHotLead == 6);   // D0's and D1's shots in exchange 1, D0's alone in exchange 2
+        CHECK(d1Plain.defensesThisTurn == 1);  // the one-exchange tail visits every slot
+        CHECK(d1Charged.defensesThisTurn == (rear ? 0 : 1));
+    }
+}
+
+TEST_CASE("CR 0x18 (48c006) never fires in exchange 1: an attacker seeded at slot 2 runs one exchange and "
+          "keeps its history, in both wrappers",
+          "[stage16][exchange2]") {
+    // The slot is seeded from +0xac (2), so the held-attacker conjunct of the exchange-2 gate fails and
+    // the outcome block runs once. CR 0x18 lives only in exchange 2; its positive case is below.
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = heldChargePair(t, rear);
+        model.state.units[0].outcomeCode = 2;  // slot 2 from setup: no exchange 2, the outcome block runs once
+        const AttackResult r = attackOnce(model.state, t, chargeOptions());
+        REQUIRE(r.ok);
+        CHECK(r.exchanges == 1);
+        CHECK(model.state.units[0].historyStat == 0);  // exchange 1 has no CR 0x18
+    }
+}
+
+TEST_CASE("The second gate (48c1d3 / 48db75) captures a hex the defender left during exchange 2",
+          "[stage16][exchange2]") {
+    // A weak-org attacker with the stronger weapon (507) against a smaller defender that stands through
+    // exchange 1 and routs in exchange 2: the held attacker advances at the second gate.
+    CombatFixture t;
+    t.weapons.rows.push_back({"507", "0", "150", "150", "0", "8", "1", "", "", "", "", "", ""});
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 507, 2000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 440}});
+    standInLine(model.state.units[0]);
+    standInLine(model.state.units[1]);
+    BattleUnit& a = model.state.units[0];
+    a.stat7 = a.stat8 = 50;
+    a.stat10 = a.stat11 = 1;
+    const AttackResult r = attackOnce(model.state, t, chargeOptions());
+    REQUIRE(r.ok);
+    REQUIRE(r.exchanges == 2);
+    CHECK(r.attackerSlotOutcome == 0);
+    CHECK(r.captured);
+    CHECK(model.state.units[0].hexId == kDefenderHex);
+    CHECK(model.state.vpOwner[kDefenderHex] == 0);
+}
+
+TEST_CASE("Exchange 2 fires 00465830 (H, the HandtoHand column); exchange 1 fires 004654d0 (F, Power)",
+          "[stage16][exchange2]") {
+    // Power 0 and HandtoHand 50 on both sides: an F shot costs only the casualty floor of one man, an H shot
+    // real losses. A plain melee (exchange 1 only) leaves the defender one man down; the held Charge's
+    // exchange 2 adds its H losses.
+    CombatFixture t;
+    for (const char* col : {"Power"}) t.weapons.rows[0][size_t(findColumn(t.weapons, col))] = "0";
+    const auto defenderLoss = [&](bool charge) {
+        BattleModel model = heldChargePair(t, false);
+        const AttackResult r = attackOnce(model.state, t, charge ? chargeOptions() : AttackOptions{});
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == (charge ? 2 : 1));
+        return r.defenderCasualties;
+    };
+    CHECK(defenderLoss(false) == 1);
+    CHECK(defenderLoss(true) > 2);
+}
+
+namespace {
+// Grass, class 1, both formations, Flee 3, Rest 1, with the given H-Attack (col 24) and H-Defend (col 26).
+TerrFxTable grassWithDamage(int hAttack, int hDefend) {
+    std::string tsv = kTerrFxHeader;
+    for (const char* formation : {"0", "1"}) {
+        std::vector<std::string> cells(29, "0");
+        cells[0] = "1"; cells[1] = "Grass"; cells[2] = "1"; cells[3] = formation; cells[4] = "Grass";
+        cells[6] = "1"; cells[9] = "3"; cells[11] = "1"; cells[12] = "6"; cells[13] = "2"; cells[16] = "3";
+        cells[24] = std::to_string(hAttack); cells[26] = std::to_string(hDefend); cells[27] = "Grass"; cells[28] = "Grass";
+        for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
+        tsv += "\r\n";
+    }
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+}  // namespace
+
+TEST_CASE("The melee tails refresh stat9 at the final stats: CR 0x1d on each unflagged defender (496e4b skips the "
+          "flagged), then CR 0x1c on the attacker (48b726/48b743, 48d0be/48d0db; audit F1)",
+          "[stage16][resolution]") {
+    // H-Attack / H-Defend 60: the terrain pairs take many points off stat8, so a stat9 not refreshed at the
+    // tail visibly lags the final stats.
+    CombatFixture t;
+    t.terrFx = grassWithDamage(/*hAttack=*/60, /*hDefend=*/60);
+    const RuleTables tables = tablesOf(t);
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/true);
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 1);
+        REQUIRE(r.defenderPreFireOutcome[0] == 0);
+        REQUIRE(r.defenderPreFireOutcome[1] != 0);
+        const auto refreshed = [&](int idx) {
+            BattleState copy = model.state;
+            return refreshUnitMorale(copy, idx, tables);
+        };
+        const BattleState& st = model.state;
+        // The attacker's terrain pair, and in 0048c510 the defenders' too, comes after the last in-attack refresh.
+        CHECK(st.units[0].stat9 == refreshed(0));
+        CHECK(st.units[1].stat9 == refreshed(1));
+        // The flagged D1 retreated: 00498be0's found branch refreshed it at its new hex, so the 496e4b skip is
+        // not visible here. A flagged defender ends found (refreshed there) or trapped (0 men, skipped), so
+        // the skip has no observable effect in the port; it is kept for fidelity.
+    }
+}
+
+TEST_CASE("00462190 weighs every defender slot's men by its own final slot outcome (462390..46240e; audit F6)",
+          "[stage16][resolution]") {
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/true);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        const BattleState& st = model.state;
+        REQUIRE(r.defenderSlotOutcome[0] == 0);
+        REQUIRE(r.defenderSlotOutcome[1] != 0);
+        REQUIRE(st.units[2].men > 0);
+        const auto ratio = [&](int idx) {
+            const BattleUnit& u = st.units[size_t(idx)];
+            return CasualtyRatioInput{u.origMen, u.men, before.units[size_t(idx)].men - u.men};
+        };
+        const auto slot = [&](int i) {
+            return DefenderOutcomeInput{st.units[size_t(i + 1)].men, meleeSlotOutcomeKind(r.defenderSlotOutcome[i])};
+        };
+        const auto morale = [&](const std::vector<DefenderOutcomeInput>& outcomes) {
+            return comboMoraleAndVp(st.units[0].men, meleeSlotOutcomeKind(r.attackerSlotOutcome), outcomes,
+                                    ratio(0), {ratio(1), ratio(2)});
+        };
+        const MoraleDelta both = morale({slot(0), slot(1)});
+        REQUIRE(both.defenderDelta != morale({slot(0)}).defenderDelta);  // D1's term is not zero here
+        CHECK(r.defenderMoraleChange == both.defenderDelta);
+        CHECK(r.attackerMoraleChange == both.attackerPoolDelta);
+    }
+}
+
+TEST_CASE("00462190 reads each unit's men before the port's early removal: a trapped defender (melee and ranged) "
+          "and the 48cd74-deleted attacker (records copied at 48b70e / 48d0a6, before the tail's 0046c670)",
+          "[stage16][resolution]") {
+    // The expected deltas are recomputed with the men the original still holds: start men minus this
+    // attack's casualties. A zero there (the port's early removal) would change the deltas.
+    const auto expect = [](const BattleState& before, const BattleState& st, const AttackResult& r, int att, int def,
+                           CombatOutcomeKind attackerKind, CombatOutcomeKind defenderKind) {
+        const int attMen = before.units[size_t(att)].men - r.attackerCasualties;
+        const int defMen = before.units[size_t(def)].men - r.defenderCasualties;
+        const auto with = [&](int a, int d) {
+            return comboMoraleAndVp(a, attackerKind, {{d, defenderKind}},
+                                    {st.units[size_t(att)].origMen, a, r.attackerCasualties},
+                                    {{st.units[size_t(def)].origMen, d, r.defenderCasualties}});
+        };
+        return std::tuple{with(attMen, defMen), with(st.units[size_t(att)].men, st.units[size_t(def)].men)};
+    };
+    SECTION("melee: a trapped defender") {
+        CombatFixture t;
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 200}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        BattleUnit& d = model.state.units[1];
+        d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 10;
+        for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kAttackerHex), 1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kDefenderHex), 1, t.tileInfo);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderTrappedDestroyed);
+        REQUIRE(r.defenderSlotOutcome[0] == 5);
+        const auto [held, zeroed] = expect(before, model.state, r, 0, 1, meleeSlotOutcomeKind(r.attackerSlotOutcome),
+                                           CombatOutcomeKind::kSurrenderDestroy);
+        REQUIRE(held.defenderDelta != zeroed.defenderDelta);
+        CHECK(r.defenderMoraleChange == held.defenderDelta);
+        CHECK(r.attackerMoraleChange == held.attackerPoolDelta);
+    }
+    SECTION("ranged: a trapped defender") {
+        CombatFixture t;
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 505, 4000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 200}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        BattleUnit& d = model.state.units[1];
+        d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 10;
+        for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kAttackerHex), 1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kDefenderHex), 1, t.tileInfo);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE_FALSE(isMeleeDispatch(r.dispatch));
+        REQUIRE(r.defenderTrappedDestroyed);
+        const auto [held, zeroed] =
+            expect(before, model.state, r, 0, 1, r.attackerOutcomeKind, r.defenderOutcomeKind);
+        REQUIRE(held.defenderDelta != zeroed.defenderDelta);
+        CHECK(r.defenderMoraleChange == held.defenderDelta);
+        CHECK(r.attackerMoraleChange == held.attackerPoolDelta);
+    }
+    SECTION("melee: the attacker deleted for +0xac 5 (48d20a after 00462190 at 48d0a6)") {
+        const CombatFixture t;
+        BattleModel model = decisionPair(t, false);
+        model.state.units[0].outcomeCode = kOutcomeRemoved;
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(model.state.units[0].men == 0);
+        REQUIRE(r.attackerSlotOutcome == 5);
+        const auto [held, zeroed] = expect(before, model.state, r, 0, 1, CombatOutcomeKind::kSurrenderDestroy,
+                                           meleeSlotOutcomeKind(r.defenderSlotOutcome[0]));
+        REQUIRE(held.defenderDelta != zeroed.defenderDelta);
+        CHECK(r.defenderMoraleChange == held.defenderDelta);
+        CHECK(r.attackerMoraleChange == held.attackerPoolDelta);
+    }
+}
+
+TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchange 1's terrain pair floors is "
+          "routed by exchange 2's ratchet: -3 history in 0048aba0 (clamped at -20), none in 0048c510",
+          "[stage16][exchange2]") {
+    // H-Attack 60: the attacker's kind-4 health roll (N 30, f = 19) runs after exchange 1's ratchet, taking
+    // stat8 from 25 to the floor before exchange 2's ratchet, whose stat < 2 escape (00464760) routs it.
+    CombatFixture t;
+    t.terrFx = grassWithDamage(/*hAttack=*/60, /*hDefend=*/0);
+    t.weapons.rows.push_back({"507", "0", "150", "150", "0", "8", "1", "", "", "", "", "", ""});
+    for (const auto& [rear, history, expected] : {std::tuple{false, 0, -3}, std::tuple{false, -19, -20},
+                                                  std::tuple{true, 0, 0}, std::tuple{true, -19, -19}}) {
+        CAPTURE(rear, history);
+        // The attacker stands in exchange 1 on its attack number (a 99s leader lifts it over 1.2); the defender,
+        // carrying the stronger weapon, stands on its support ratios.
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
+                                                   {2000, 1, kDefenderHex, 9001, 507, 1500}});
+        standInLine(model.state.units[0]);
+        standInLine(model.state.units[1]);
+        if (rear) model.state.units[1].attackedFromDir.fill(true);
+        LeaderState leader;
+        leader.u6 = leader.u7 = leader.u8 = 99;
+        model.state.leaders.push_back(leader);
+        BattleUnit& a = model.state.units[0];
+        a.leaderIdx = 0;
+        a.stat8 = 25;
+        a.historyStat = history;
+        const AttackResult r = attackOnce(model.state, t, chargeOptions());
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 2);
+        REQUIRE(r.attackerSlotOutcome == 2);
+        CHECK(model.state.units[0].outcomeCode == 2);  // exchange 2 stores the slot in both wrappers
+        CHECK(model.state.units[0].historyStat == expected);
+    }
+}

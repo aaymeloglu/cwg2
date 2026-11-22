@@ -15,6 +15,7 @@
 #include "rules/ai_planner.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "shell/prefs.h"  // rulesDifficulty
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
 #include "ui/leader_portrait.h"
@@ -919,8 +920,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     if (unitTypes_ && weapons_) {
         const bool ownPanel = side == model.state.currentSide;
         const int referenceIdx = lastSelected_[size_t(model.state.currentSide)].value_or(-1);
-        const int fp = ownPanel ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_)
-                                : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_);
+        const int difficulty = rulesDifficulty(ctx.prefs);  // 00466190's arm
+        const int fp = ownPanel
+                           ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_, difficulty)
+                           : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_, difficulty);
         font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 22, std::to_string(fp));
     }
 

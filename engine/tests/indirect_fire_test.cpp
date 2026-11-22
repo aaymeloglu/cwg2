@@ -120,9 +120,9 @@ TEST_CASE("FirePowerContext multiplier scales the deterministic firepower exactl
     FirePowerContext scaled;
     scaled.indirectFireMultiplier = 0.7;
     const double a = firePowerDeterministic(f.state, 0, 1, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                            f.trans, f.tiles, f.map, base);
+                                            f.trans, f.tiles, f.map, base, 0);
     const double b = firePowerDeterministic(f.state, 0, 1, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                            f.trans, f.tiles, f.map, scaled);
+                                            f.trans, f.tiles, f.map, scaled, 0);
     CHECK(b == a * 0.7);
 }
 
@@ -178,8 +178,9 @@ TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][ind
     ScriptedRng rng({0});
     AttackOptions opts;
     opts.indirect = IndirectShot{/*aimed*/ 205, /*hit*/ true, /*final*/ 205, /*los*/ true, /*draws*/ 1};
-    const AttackResult r = resolveAttack(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                         f.trans, f.tiles, f.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(f.state, 0, 205,
+                                         {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                         rng, nullptr, opts);
     CHECK(r.ok);
     CHECK(r.indirect == opts.indirect);
     CHECK(r.defenderIdx == -1);
@@ -201,8 +202,9 @@ TEST_CASE("An indirect order whose aimed hex is not resolveAttack's target is re
     ScriptedRng rng({0});
     AttackOptions opts;
     opts.indirect = IndirectShot{205, true, 205, true, 1};
-    const AttackResult r = resolveAttack(f.state, 0, 206, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                         f.trans, f.tiles, f.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(f.state, 0, 206,
+                                         {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                         rng, nullptr, opts);
     CHECK_FALSE(r.ok);
     CHECK(r.reason.empty());
     CHECK_FALSE(r.indirect.has_value());
@@ -218,8 +220,9 @@ TEST_CASE("resolveAttack feeds the indirect multiplier into the forward shot", "
         StdRng rng(1);
         AttackOptions opts;
         opts.indirect = IndirectShot{205, true, 205, !blocked, 1};
-        const AttackResult r = resolveAttack(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(),
-                                             makeUniformTerrFx(), f.trans, f.tiles, f.map, rng, nullptr, opts);
+        const AttackResult r = resolveAttack(f.state, 0, 205,
+                                             {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                             rng, nullptr, opts);
         REQUIRE(r.ok);
         return r.defenderCasualties;
     };
@@ -233,8 +236,9 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
     StdRng rng(1);
     AttackOptions opts;
     opts.indirect = IndirectShot{205, false, 106, true, 2};
-    const AttackResult r = resolveAttack(f.state, 0, 205, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                         f.trans, f.tiles, f.map, rng, nullptr, opts);
+    const AttackResult r = resolveAttack(f.state, 0, 205,
+                                         {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                         rng, nullptr, opts);
     CHECK(r.ok);
     CHECK(r.friendlyFire);
     CHECK(f.state.units[2].men < friendBefore);

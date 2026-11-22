@@ -1,0 +1,308 @@
+// Stage 16 T4: 00463840's three results (classifyMeleeDispatch) and the wrapper they select.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "battle/battle_model.h"
+#include "combat_test_util.h"
+#include "corpus_util.h"
+#include "gamedata/game_set.h"
+#include "gamedata/gamedata_paths.h"
+#include "gamedata/scenario.h"
+#include "rules/attack_plan.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/melee_resolution.h"
+#include "rules/movement.h"
+#include "rules/presentation.h"
+#include "rules/retreat.h"
+#include "rules/rng.h"
+#include "rules_test_util.h"
+
+using namespace cwg2;
+using namespace cwg2::rules_test;
+
+namespace {
+
+constexpr int kAttackerHex = 202;
+constexpr int kDefenderHex = 203;
+constexpr int kOppositeHex = 204;  // the defender's neighbour on the far side from 202
+
+BattleState pairState(const CombatFixture& t, int attackerWeapon, std::vector<CombatUnitSpec> defenders) {
+    std::vector<CombatUnitSpec> specs{{1000, 0, kAttackerHex, 9001, attackerWeapon, 2000},
+                                      {1001, 0, kOppositeHex, 9001, 501, 2000}};
+    specs.insert(specs.end(), defenders.begin(), defenders.end());
+    return healthyCombatModel(t, specs).state;
+}
+
+int directionFromTarget(int attackerHex) {
+    const auto [fromCol, fromRow] = hexColRow(attackerHex);
+    const auto [toCol, toRow] = hexColRow(kDefenderHex);
+    return hexDirection(toCol, toRow, fromCol, fromRow);
+}
+
+}  // namespace
+
+TEST_CASE("classifyMeleeDispatch tests the opposite byte before it marks, marks every occupant only for "
+          "Range <= 1 and mark != 0, and returns all three reasons",
+          "[stage16][dispatch]") {
+    const CombatFixture t;
+    REQUIRE(directionFromTarget(kOppositeHex) == oppositeHexDirection(directionFromTarget(kAttackerHex)));
+    const auto twoDefenders = [&](int attackerWeapon) {
+        return pairState(t, attackerWeapon,
+                         {{2000, 1, kDefenderHex, 9001, 501, 2000}, {2001, 1, kDefenderHex, 9001, 501, 2000}});
+    };
+    const int dir = directionFromTarget(kAttackerHex);
+    SECTION("first occupant infantry in formation 0: surprise, both occupants marked; then the opposite side: rear") {
+        BattleState st = twoDefenders(501);
+        CHECK(classifyMeleeDispatch(st, 0, kDefenderHex, t.unitTypes, t.weapons, true) ==
+              MeleeDispatchReason::kSurprise);
+        CHECK(st.units[2].attackedFromDir[size_t(dir)]);
+        CHECK(st.units[3].attackedFromDir[size_t(dir)]);
+        CHECK(classifyMeleeDispatch(st, 1, kDefenderHex, t.unitTypes, t.weapons, true) == MeleeDispatchReason::kRear);
+    }
+    SECTION("a Range-2+ attacker gets the same reason but marks nothing (4638fb)") {
+        BattleState st = twoDefenders(505);
+        CHECK(classifyMeleeDispatch(st, 0, kDefenderHex, t.unitTypes, t.weapons, true) ==
+              MeleeDispatchReason::kSurprise);
+        CHECK(st.units[2].attackedFromDir == std::array<bool, 6>{});
+        CHECK(st.units[3].attackedFromDir == std::array<bool, 6>{});
+    }
+    SECTION("mark = 0 marks nothing") {
+        BattleState st = twoDefenders(501);
+        CHECK(classifyMeleeDispatch(st, 0, kDefenderHex, t.unitTypes, t.weapons, false) ==
+              MeleeDispatchReason::kSurprise);
+        CHECK(st.units[2].attackedFromDir == std::array<bool, 6>{});
+    }
+    SECTION("a non-adjacent attacker: ordinary, nothing marked") {
+        BattleState st = twoDefenders(501);
+        st.moveUnit(0, 0);
+        CHECK(classifyMeleeDispatch(st, 0, kDefenderHex, t.unitTypes, t.weapons, true) ==
+              MeleeDispatchReason::kOrdinary);
+        CHECK(st.units[2].attackedFromDir == std::array<bool, 6>{});
+    }
+}
+
+TEST_CASE("resolveAttack routes a surprise attack to the 0048c510 wrapper; a defender in line stays ordinary",
+          "[stage16][dispatch]") {
+    const CombatFixture t;
+    for (const bool inLine : {false, true}) {
+        CAPTURE(inLine);
+        BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, 501, 2000}});
+        standInLine(st.units[0]);
+        if (inLine) standInLine(st.units[2]);
+        FixedRng rng(20);
+        const AttackResult r = resolveAttack(st, 0, kDefenderHex,
+                                             {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                             rng, nullptr);
+        REQUIRE(r.ok);
+        CHECK(r.dispatch == (inLine ? CombatDispatch::kMelee : CombatDispatch::kRearAttack));
+        CHECK(r.meleeReason == (inLine ? MeleeDispatchReason::kOrdinary : MeleeDispatchReason::kSurprise));
+        CHECK_FALSE(r.rearAttack);  // the ranged path's rear flag means reason 1 only
+    }
+}
+
+TEST_CASE("resolveAttack dispatches on the cell's first occupant, before the slot sort (2FRED1 hex 1411 shape)",
+          "[stage16][dispatch]") {
+    const CombatFixture t;
+    const CombatUnitSpec artillery{2001, 1, kDefenderHex, 9007, 501, 2000};
+    const CombatUnitSpec infantry{2000, 1, kDefenderHex, 9001, 501, 2000};
+    for (const bool artilleryFirst : {true, false}) {
+        CAPTURE(artilleryFirst);
+        BattleState st = artilleryFirst ? pairState(t, 501, {artillery, infantry}) : pairState(t, 501, {infantry, artillery});
+        standInLine(st.units[0]);
+        const int artilleryIdx = artilleryFirst ? 2 : 3;
+        const int infantryIdx = artilleryFirst ? 3 : 2;
+        standInLine(st.units[size_t(artilleryIdx)]);  // the artillery in line, the infantry in formation 0
+        FixedRng rng(20);
+        const AttackResult r = resolveAttack(st, 0, kDefenderHex,
+                                             {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                             rng, nullptr);
+        REQUIRE(r.ok);
+        CHECK(r.defenderIdx == infantryIdx);  // slot 0 after fixupDefenderSet's Stack sort, either way
+        CHECK(r.dispatch == (artilleryFirst ? CombatDispatch::kMelee : CombatDispatch::kRearAttack));
+        CHECK(r.meleeReason == (artilleryFirst ? MeleeDispatchReason::kOrdinary : MeleeDispatchReason::kSurprise));
+    }
+}
+
+TEST_CASE("[corpus] 2FRED1 hex 1411 is an ordinary melee; KENNES1 Drury's Bn and King's Bde and 2VICKS1 hex 3201 "
+          "are surprise attacks",
+          "[stage16][dispatch][corpus]") {
+    const std::filesystem::path root = cwg2::test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const cwg2::test::CorpusRuleTables tables = cwg2::test::loadCorpusRuleTables(paths);
+    struct Case {
+        const char* scenario;
+        int defender, attacker, approachHex;
+        MeleeDispatchReason expected;
+    };
+    // The Stage 16 grind pairs (spec "Verification design" (b)); the approach hex is the one the grind places
+    // the attacker on.
+    for (const Case& c : {Case{"2FRED1", 2036, 1010, 1410, MeleeDispatchReason::kOrdinary},
+                          Case{"KENNES1", 2012, 1013, 509, MeleeDispatchReason::kSurprise},
+                          Case{"KENNES1", 2013, 1013, 509, MeleeDispatchReason::kSurprise},
+                          Case{"2VICKS1", 2012, 1016, 3200, MeleeDispatchReason::kSurprise}}) {
+        CAPTURE(c.scenario, c.defender);
+        BattleModel model(loadScenarioSet(paths, paths.scenarioDir() / (std::string(c.scenario) + ".NSC")));
+        const std::optional<int> def = unitIndexByRosterId(model.state, model.set.roster, c.defender);
+        const std::optional<int> att = unitIndexByRosterId(model.state, model.set.roster, c.attacker);
+        REQUIRE(def.has_value());
+        REQUIRE(att.has_value());
+        const int targetHex = model.state.units[size_t(*def)].hexId;
+        if (model.state.units[size_t(*att)].hexId != c.approachHex) model.state.moveUnit(*att, c.approachHex);
+        REQUIRE(hexDistance(c.approachHex, targetHex) == 1);
+        CHECK(classifyMeleeDispatch(model.state, *att, targetHex, tables.unitTypes, tables.weapons, false) ==
+              c.expected);
+    }
+}
+
+TEST_CASE("The order notices use the original strings 20, 21 and 48 and titles 382 and 385", "[stage16][notice]") {
+    CHECK(std::string(ladderNoticeTitle(382)) == "NOTICE");
+    CHECK(std::string(ladderNoticeTitle(385)) == "SURPRISE ATTACK !!!");
+    CHECK(std::string(ladderNoticeBody(20)) ==
+          "The attack is coming from behind.\nDefender: brace yourself for heavy casualties.");
+    CHECK(std::string(ladderNoticeBody(21)) == "We have caught 'em with their britches down boys, have at 'em!");
+    CHECK(std::string(ladderNoticeBody(48)) == "We have caught them limbered up!\nButcher them, men!");
+    CHECK(ladderNoticeTitle(20) == nullptr);
+    CHECK(ladderNoticeBody(382) == nullptr);
+}
+
+TEST_CASE("orderLadderNotice: rear gives NOTICE/20 in both ladders; surprise gives 21, or 48 in the melee ladder when "
+          "that occupant's weapon Range > 1; the ranged ladder gives 21 always",
+          "[stage16][notice]") {
+    const CombatFixture t;
+    for (const int occupantWeapon : {501, 505}) {
+        for (const LadderKind ladder : {LadderKind::kMelee, LadderKind::kRanged}) {
+            CAPTURE(occupantWeapon, int(ladder));
+            BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, occupantWeapon, 2000}});
+            const LadderNotice expectedSurprise{
+                385, ladder == LadderKind::kMelee && occupantWeapon == 505 ? 48 : 21};
+            CHECK(orderLadderNotice(st, kAttackerHex, kDefenderHex, ladder, t.unitTypes, t.weapons, t.map) ==
+                  expectedSurprise);
+            standInLine(st.units[2]);
+            CHECK_FALSE(orderLadderNotice(st, kAttackerHex, kDefenderHex, ladder, t.unitTypes, t.weapons, t.map));
+            st.units[2].attackedFromDir[size_t(oppositeHexDirection(directionFromTarget(kAttackerHex)))] = true;
+            CHECK(orderLadderNotice(st, kAttackerHex, kDefenderHex, ladder, t.unitTypes, t.weapons, t.map) ==
+                  LadderNotice{382, 20});
+        }
+    }
+}
+
+TEST_CASE("orderLadderNotice walks the occupants in cell order and stops at the first non-zero; the second occupant "
+          "can produce it; nothing is marked",
+          "[stage16][notice]") {
+    const CombatFixture t;
+    const int opposite = oppositeHexDirection(directionFromTarget(kAttackerHex));
+    SECTION("[artillery in line, infantry in formation 0]: surprise from the second") {
+        BattleState st = pairState(t, 501, {{2001, 1, kDefenderHex, 9007, 501, 2000},
+                                            {2000, 1, kDefenderHex, 9001, 501, 2000}});
+        standInLine(st.units[2]);
+        const BattleState before = st;
+        CHECK(orderLadderNotice(st, kAttackerHex, kDefenderHex, LadderKind::kMelee, t.unitTypes, t.weapons, t.map) ==
+              LadderNotice{385, 21});
+        CHECK(st == before);
+    }
+    SECTION("[infantry attacked from behind, artillery in formation 0]: rear from the first") {
+        BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, 501, 2000},
+                                            {2001, 1, kDefenderHex, 9007, 501, 2000}});
+        standInLine(st.units[2]);
+        st.units[2].attackedFromDir[size_t(opposite)] = true;
+        CHECK(orderLadderNotice(st, kAttackerHex, kDefenderHex, LadderKind::kMelee, t.unitTypes, t.weapons, t.map) ==
+              LadderNotice{382, 20});
+    }
+}
+
+TEST_CASE("orderLadderNotice reads the direction from the attack-from hex, through 00434230 for a distant attacker",
+          "[stage16][notice]") {
+    const CombatFixture t(12, 12);
+    BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, 501, 2000}});
+    standInLine(st.units[2]);
+    SECTION("the approach hex of a move-and-attack, not the attacker's own hex") {
+        st.units[2].attackedFromDir[size_t(oppositeHexDirection(directionFromTarget(kOppositeHex)))] = true;
+        CHECK(orderLadderNotice(st, kOppositeHex, kDefenderHex, LadderKind::kMelee, t.unitTypes, t.weapons, t.map) ==
+              LadderNotice{382, 20});
+        CHECK_FALSE(orderLadderNotice(st, kAttackerHex, kDefenderHex, LadderKind::kMelee, t.unitTypes, t.weapons,
+                                      t.map));
+    }
+    SECTION("a gun three hexes away: the line-of-sight direction") {
+        const int gunHex = 503;
+        const int dir = hexFacingDirection(kDefenderHex, gunHex, t.map);
+        REQUIRE(hexDistance(gunHex, kDefenderHex) == 3);
+        st.units[2].attackedFromDir[size_t(oppositeHexDirection(dir))] = true;
+        CHECK(orderLadderNotice(st, gunHex, kDefenderHex, LadderKind::kRanged, t.unitTypes, t.weapons, t.map) ==
+              LadderNotice{382, 20});
+    }
+}
+
+TEST_CASE("planAttack carries the ladder notice on a code-0 plan, melee and ranged", "[stage16][notice]") {
+    const CombatFixture t;
+    const auto plan = [&](BattleState& st) {
+        return planAttack(st, 0, kDefenderHex, t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx, {});
+    };
+    SECTION("melee on a surprise target: {385, 21}; in line: none") {
+        BattleState st = pairState(t, 501, {{2000, 1, kDefenderHex, 9001, 501, 2000}});
+        standInLine(st.units[0]);
+        passMeleeLadder(st.units[0]);
+        const AttackPlanResult surprise = plan(st);
+        REQUIRE(surprise.plan);
+        CHECK(surprise.plan->ladderNotice == LadderNotice{385, 21});
+        standInLine(st.units[2]);
+        const AttackPlanResult ordinary = plan(st);
+        REQUIRE(ordinary.plan);
+        CHECK_FALSE(ordinary.plan->ladderNotice);
+    }
+    SECTION("ranged (a Range-5 gun three hexes away) on a target attacked from behind: {382, 20}") {
+        BattleModel model = rangedGrindModel(t);
+        BattleState& st = model.state;
+        standInLine(st.units[1]);
+        const int dir = hexFacingDirection(3, 0, t.map);
+        st.units[1].attackedFromDir[size_t(oppositeHexDirection(dir))] = true;
+        const AttackPlanResult ranged =
+            planAttack(st, 0, 3, t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx, {});
+        REQUIRE(ranged.plan);
+        CHECK(ranged.plan->ladderNotice == LadderNotice{382, 20});
+    }
+}
+
+TEST_CASE("[corpus] 00498990 step 1 can refuse a lifted melee attacker on shipped data (lane B Q-B1 corpus "
+          "model): CROSS1 1015 at 4127, FRED4 2035, the MCDL2 stack 1008/1014 at 2519",
+          "[stage16][decision][corpus]") {
+    const std::filesystem::path root = cwg2::test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const cwg2::test::CorpusRuleTables tables = cwg2::test::loadCorpusRuleTables(paths);
+    struct Case {
+        const char* scenario;
+        int rosterId;
+    };
+    // While a lone unit stands in its cell, step 1 admits it (the lone occupant is the unit); lifted, the cell
+    // no longer holds it and the Flee test (or, for the stack, the stack-pair test against its mate) decides,
+    // which these units fail, so 00498990 goes on to step 2 or 3.
+    for (const Case& c : {Case{"CROSS1", 1015}, Case{"FRED4", 2035}, Case{"MCDL2", 1008}, Case{"MCDL2", 1014}}) {
+        CAPTURE(c.scenario, c.rosterId);
+        BattleModel model(loadScenarioSet(paths, paths.scenarioDir() / (std::string(c.scenario) + ".NSC")));
+        const std::optional<int> idx = unitIndexByRosterId(model.state, model.set.roster, c.rosterId);
+        REQUIRE(idx.has_value());
+        const int hex = model.state.units[size_t(*idx)].hexId;
+        const RuleTables t = tables.view(model.set.map);
+        const auto [col, row] = hexColRow(hex);
+        const int defenderHex = hexIdOf(hexNeighbors(col, row)[0].first, hexNeighbors(col, row)[0].second);
+        if (model.state.unitsAt(hex).size() == 1)  // a stacked unit fails step 1 either way (4dcaa5)
+            CHECK(chooseAttackerRelocation(model.state, *idx, hex, defenderHex, t).hexId == hex);
+        model.state.moveUnit(*idx, kLiftedHexId);
+        CHECK_FALSE(admitsOnOriginalMap(model.state, *idx, hex, t));
+        // 00498990 still re-places the lifted attacker somewhere on the board (step 2, step 3, or the port
+        // bound S15-B1 keeping its hex when step 3 finds nothing).
+        relocateBrokenAttacker(model.state, *idx, 0, hex, defenderHex, t);
+        const int placed = model.state.units[size_t(*idx)].hexId;
+        CHECK(placed != kLiftedHexId);
+        const std::vector<int>& there = model.state.unitsAt(placed);
+        CHECK(std::find(there.begin(), there.end(), *idx) != there.end());
+    }
+}

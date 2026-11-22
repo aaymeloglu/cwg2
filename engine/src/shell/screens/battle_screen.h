@@ -323,16 +323,13 @@ public:
     // bookkeeping, only the widget is skipped. `tier` is caller-chosen
     // (AiTurnDriver cites its own SupplyTier::kFull default, ai.md's "0x411
     // literal" pin for the Rest arm).
-    OrderResult devIssueRest(AppContext& ctx, SupplyTier tier) {
+    OrderResult devIssueRest(AppContext& /*ctx*/, SupplyTier tier) {
         if (!model_.selectedUnit) return OrderResult{false, ""};
         const int unitIdx = *model_.selectedUnit;
         // Stage 9 Task 11: real Prefs::difficulty + the full turn-schedule
-        // day-phase boost (difficultyForRules/dayPhaseBonusForRules, below),
-        // superseding the prior difficulty-0/binary-night reading
-        // (RestDigInStatParams's own citation).
-        const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
+        // day-phase boost (BattleScreenInput::statRollInputsForRules).
         const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                                        transFx_, weapons_, tier, rng_, stat, &undo_);
+                                        transFx_, weapons_, tier, input_.statRollInputsForRules(), &undo_);
         if (r.ok) {
             hud_.setUndoEnabled(!undo_.empty());
             input_.recomputeMoveRange();
@@ -347,7 +344,7 @@ public:
     // resolves silently" -- this is the "resolves" half (the effect still
     // happens), devFinishEndTurn below is the "silently" half (no modal
     // wrapper, no bulk-resupply PREVIEW dialog).
-    BulkResupplyResult devApplyBulkResupply(AppContext& ctx, SupplyTier tier) {
+    BulkResupplyResult devApplyBulkResupply(AppContext& /*ctx*/, SupplyTier tier) {
         const BulkResupplyResult result =
             endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
         // Stage 8 W3 -- the idle-unit auto-rest sweep (orders.md §5d,
@@ -359,14 +356,11 @@ public:
         // resupply modal" is this exact tier for a human side; AI sides
         // reuse whatever `devApplyBulkResupply` was called with
         // (AiTurnDriver's own SupplyTier::kFull default). Stage 9 Task 11:
-        // difficulty/day-phase bonus now thread the real Prefs::difficulty +
-        // turn-schedule boost (difficultyForRules/dayPhaseBonusForRules,
-        // below -- same read devIssueRest above shares) instead of the
-        // literal-0 default this sweep used to share with the dig-in call
-        // site's own pre-existing gap.
+        // the real Prefs::difficulty + turn-schedule boost
+        // (BattleScreenInput::statRollInputsForRules, the same read devIssueRest
+        // above shares).
         sweepIdleUnitsForAutoRest(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map,
-                                  tileInfo_, terrFx_, transFx_, tier, rng_, difficultyForRules(ctx),
-                                  dayPhaseBonusForRules(ctx));
+                                  tileInfo_, terrFx_, transFx_, tier, input_.statRollInputsForRules());
         return result;
     }
     // Clears the undo stack without touching anything else -- AiTurnDriver's
@@ -577,24 +571,6 @@ private:
     // arrival one rather than the cached handover text.
     void openNextModal();
 
-    // Stage 9 Task 11: `Prefs::difficulty`'s int value / the real turn-
-    // schedule day-phase boost (`TurnController::dayPhaseBonus`, reusing the
-    // SAME schedule-index resolution `TurnController::isNight` already
-    // used), shared by this class's own four call sites (devIssueRest,
-    // devApplyBulkResupply, finishEndTurn, the rest-modal confirm handler in
-    // handleEvent) so the read lives in exactly one place per value rather
-    // than four independent copies -- `ctx` is already in scope at every one
-    // of those call sites, so (unlike `BattleScreenInput`, which needs a
-    // late-bound seam) this stays a plain private helper taking `ctx`
-    // directly. Exposed read-only via BattleScreenTestApi::devDifficultyForRules/
-    // devDayPhaseBonusForRules for the wiring test.
-    int difficultyForRules(const AppContext& ctx) const {
-        return ctx.prefs ? static_cast<int>(ctx.prefs->difficulty) : 0;
-    }
-    int dayPhaseBonusForRules(const AppContext& ctx) const {
-        return TurnController::dayPhaseBonus(ctx.paths, model_.set.info, model_.state);
-    }
-
     // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
     // input_.prepareRestModal() (Task 10 Step 0's extraction) validates the
     // selection and computes the pool/ladder; this wrapper turns that into
@@ -677,7 +653,7 @@ private:
     // each definition), only moved into named methods so handleEvent's switch
     // can dispatch to them by name instead of inlining five separate `if`
     // blocks.
-    void onTurnModalDismissed();
+    void onTurnModalDismissed(AppContext& ctx);
     void onConfirmModalDismissed(AppContext& ctx);
     void onStackChoiceModalDismissed(AppContext& ctx);
     void onRallyModalDismissed(AppContext& ctx);
@@ -704,6 +680,9 @@ private:
     // "WARNING", string 10), opened when input_.pendingFlankConfirm() is set. Yes resumes
     // the accepted plan through dispatchAttackOutcome; No is code -1 (No_sir, already played).
     void openFlankWarningModal();
+    // 00491260 4915be / 00490430 490817: the pending order notice (title 382/385, body
+    // 20/21/48) in the wood-styled turn modal; OK resolves the attack.
+    void openOrderNotice();
     void onFlankWarningModalDismissed(AppContext& ctx);
     // After an attack order (a map left-click or devIssueAttack): open the
     // modal for whatever the input layer stashed -- a flank WARNING, an
@@ -907,7 +886,9 @@ private:
     // behavior: auto-select + camera-center) or kAttackResult
     // (presentAttackResult's own sequences: do nothing further, the
     // player's selection/camera stay exactly where they were).
-    enum class ModalQueuePurpose { kHalfTransition, kAttackResult };
+    // kOrderNotice: the ladder's NOTICE / SURPRISE box shown before an attack resolves
+    // (openOrderNotice); its dismissal runs the pending attack.
+    enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kOrderNotice };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // Pass-4 item 3: the aligned ModalTable for the TERMINAL (result) modal of a
     // kAttackResult sequence -- presentAttackResult builds it, and openNextModal

@@ -388,3 +388,44 @@ Closing nits (after both auditors approved `7714a0a`): the commit that adds this
 one 121-column line in `combat.cpp` and states the two save fixtures' provenance without a
 git-ignored path (comment-only), and adds S15-D36; it is the stage's final code head. Grinds stay
 31/31 identical to `t11/b16/grinds`; 1474 tests.
+
+## Stage 16 deferred refactors (open; fold in at the next touch of the file)
+
+- Fire terms (term1, term3, term5 helpers) live together in `rules/fire_estimate.{h,cpp}` or a new
+  `rules/fire_terms.{h,cpp}`, not in `combat.cpp`. Next touch: T2d. **PAID** (`33fde2f` pure move to `rules/fire_terms.{h,cpp}`; term5 added there in `2acc89d`).
+- ~~`difficulty` becomes a required parameter of `firePowerDeterministic` / `attackFirePowerTotal`
+  and leaves `FirePowerContext`.~~ PAID (`26730e3`; the formula/scale-down split `014f88f`).
+- ~~`AttackTestSeam` gets a mutable cursor or a role-keyed shape.~~ PAID (T3, `3e61c5d`): role-keyed
+  lists, cursors in `AttackStepInputs::seamShots`.
+- The retreat public API and the `resolveAttack` family take `RuleTables`. Retreat half PAID (T3c:
+  `moraleCheck`, `resolveMoraleOutcome`, `resolveDefenderSlotOutcome`, the relocation pair); the
+  `resolveAttack` half PAID (`7fcbc51`).
+- `MeleeDispatchReason` and its predicate move to `rules/melee_resolution.h`. The enum cannot move
+  there (AttackResult in combat.h holds it, and melee_resolution.h includes combat.h); the predicate and
+  `classifyMeleeDispatch` move at T4, the enum stays in combat.h.
+- ~~Includers use `rules/stat_roller.h` directly instead of through `combat.h`.~~ PAID (T3, `390b968`).
+- S15-D34 (pending removals leave `BattleState`, wrapper inputs explicit): still open. Sized at the
+  Lane B close: `removedFromRoster` sits under `orgHasUnit` / `referencedLeaders`, which about a dozen
+  leader-chain helpers in `leader_replacement.cpp` call, so the list must thread through
+  `applyCasualtySeverity` -> `rollLeaderCasualty` -> `selectAndReplaceLeader` -> `replaceOrgLeader` and
+  every pool helper (or the chain becomes a context object), plus `retreatOrDestroy`'s split into
+  `retreatDestination` / `removeTrappedUnit` and the save guard's deletion. Next touch of
+  `leader_replacement.cpp`.
+- Mutation survivor (pre-existing, ranged): `resolveFireExchange`'s 0048e740 attacker `moraleCheck`
+  passed difficulty 0 instead of the attack's survives the suite. Add a test at the next touch of the
+  ranged body (#53).
+- The oracle dump-roster read (stride 0xf8 fields from `re/dumps/dyntrace-oracle-w3/*.roster.bin`) is
+  hand-rolled twice, in `attached_org_test.cpp` and `defenses_this_turn_test.cpp`: one shared reader beside
+  `melee_oracle_fixture.h`. Next touch of either test (T2d review).
+- Lane B review L1: `resolveDefenders` (`melee_resolution.cpp`) repeats the primary-defender bookkeeping
+  and the 0-men destroy of `resolveDefenderMorale` (`attack_steps.cpp`). Fold them into one helper. Next
+  touch of either (the ranged body, #53).
+- Lane B review L2: the `combat_invariants.h` supply check skips a two-exchange melee's defenders, because
+  the out flags (who paid in exchange 2) are not in `AttackResult`. Expose them and restore the check.
+  Next touch of `combat_invariants.h` or the melee result.
+- Lane B review L3: `PendingOrderNotice` (`battle_screen_input.h`) joins S15-Q6's `ConsentSnapshot` fold;
+  `orderStateUnchanged` already shares the staleness check.
+- Lane B review L4: a draw-order summary on `MeleeExchange::runExchange` (F / H per active slot, 0-men
+  slots included; the leader rolls, R3; AF; the rout pass's kind-6 N live draws; the retreat search), and
+  the spec's RNG section corrected for kind 6 (the live roller `00466cf0`, pins contradiction 2). Next
+  touch of `melee_resolution.cpp`.

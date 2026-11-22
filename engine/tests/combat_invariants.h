@@ -30,6 +30,8 @@
 
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/movement.h"
+#include "rules/stat_roller.h"
 #include "shell/screens/battle_screen.h"
 
 namespace cwg2::harness {
@@ -199,21 +201,61 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // ---- A2c supply ----
     for (const BattleUnit& u : after.units) CHECK(u.supply >= 0);         // [INV] a supply counter never goes negative
     // [RE 0048e740 48ed75..48ed95] flat per-attack ammo cost
-    CHECK((result.supplyCost == 0 || result.supplyCost == 1));
+    CHECK(result.supplyCost >= 0);
+    CHECK(result.supplyCost <= (result.exchanges == 2 ? 2 : 1));  // a melee exchange 2 charges a second point
     // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker pays the
-    // flat cost, then a withdrawal takes min(2, what is left); every other unit changes
-    // only when it retreated (00498be0's found branch: > 2 loses 2, else 0).
+    // flat cost, then a withdrawal takes min(2, what is left); in melee every defender slot
+    // pays 1 when it has any (48afd9 / 48cc57, Stage 16 T5); a unit that retreated then
+    // loses 00498be0's found-branch 2 (> 2 loses 2, else 0).
+    const bool melee = isMeleeDispatch(result.dispatch);
+    const std::vector<int>& targetOccupants =
+        result.defenderHexIdAtStart >= 0 ? before.unitsAt(result.defenderHexIdAtStart) : std::vector<int>{};
+    const auto meleeDefender = [&](int idx) {
+        if (!melee) return false;
+        if (int(targetOccupants.size()) == result.defenderCount)
+            return std::find(targetOccupants.begin(), targetOccupants.end(), idx) != targetOccupants.end();
+        return idx == result.defenderIdx;  // the Specialist collapse keeps one slot
+    };
+    int defenderSupplyPaid = 0;
     for (size_t i = 0; i < after.units.size(); ++i) {
         const int b = before.units[i].supply;
         int expected = b;
         if (int(i) == attackerIdx) {
             expected = b - result.supplyCost;
             if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
-        } else if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId) {
-            expected = b > 2 ? b - 2 : 0;
+        } else {
+            // Exchange 2 charges each unflagged defender again (48bb7e / 48d881); which were flagged is
+            // not in the result, so a two-exchange melee's defenders only keep the >= 0 check above.
+            if (meleeDefender(int(i)) && result.exchanges == 2) continue;
+            if (meleeDefender(int(i)) && expected > 0) {
+                expected -= 1;
+                ++defenderSupplyPaid;
+            }
+            if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId)
+                expected = expected > 2 ? expected - 2 : 0;
         }
         CHECK(after.units[i].supply == expected);
     }
+    if (result.exchanges != 2) CHECK(result.defenderSupplyCost == defenderSupplyPaid);
+
+    // ---- A2c' stat7 / stat8 writers ----
+    // [Stage 16 T2 DEC record] every stat7/stat8 change of an attack is a recorded decrement call, except
+    // 00463df0's stat7 <- 1 store, which immediately precedes its kind-6 health roll (T6).
+    {
+        BattleState replay = before;
+        for (const DecrementRecord& d : result.decrementLog) {
+            BattleUnit& u = replay.units[size_t(d.unitIdx)];
+            if (d.source == DecrementSource::kRoutHealth) u.stat7 = 1;
+            (d.stat == 8 ? u.stat8 : u.stat7) = d.after;
+        }
+        for (size_t i = 0; i < after.units.size(); ++i) {
+            CHECK(after.units[i].stat7 == replay.units[i].stat7);
+            CHECK(after.units[i].stat8 == replay.units[i].stat8);
+        }
+    }
+
+    // ---- A2e no unit leaves an attack lifted (Stage 16 T6: kLiftedHexId never outlives resolveAttack) ----
+    for (const BattleUnit& u : after.units) CHECK(u.hexId != kLiftedHexId);
 
     // ---- A2d leader health band ----
     for (const LeaderState& l : after.leaders) {
@@ -300,12 +342,13 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // a resolved hex (resolveRetreatOrDestroy only reports retreated==true
     // with a legal `hex`, echoed verbatim as defenderRetreatHexId).
     if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.defenderRetreatHexId >= 0);
-    // [INV] a kRout/kRetreat attacker outcome comes only from 0048e740's attacker
-    // slot (kRangedMutual), and the reported hex is where 00498990 left the
-    // attacker -- usually its own hex.
+    // [INV] a kRout/kRetreat attacker outcome comes from 0048e740's attacker slot
+    // (kRangedMutual) or a melee wrapper's attacker slot (Stage 16 T7), never from
+    // kShortNoReturn, and the reported hex is where 00498990 left the attacker --
+    // usually its own hex.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
         result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) {
-        CHECK(result.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(result.dispatch != CombatDispatch::kShortNoReturn);
         CHECK(result.attackerRetreatHexId == after.units[size_t(attackerIdx)].hexId);
     }
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.attackerRetreatHexId >= 0);

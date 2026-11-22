@@ -751,8 +751,9 @@ TEST_CASE("resolveAttack: a stacked defender trapped first still counts when the
     const TileInfoTable tiles = makeUniformTileInfo();
     for (const int hex : {201, 303, 203, 103, 102}) setHexTerrain(hexRef(map, hex), -1, tiles);
     FixedRng rng(0);
-    const AttackResult r = resolveAttack(ch.st, att, 202, types, weapons, makeUniformTerrFx(), makeUniformTransFx(),
-                                         tiles, map, rng, nullptr);
+    const AttackResult r = resolveAttack(ch.st, att, 202,
+                                         {types, weapons, map, tiles, makeUniformTerrFx(), makeUniformTransFx()},
+                                         rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(ch.st.units[size_t(trapped)].outcomeCode == 5);
     REQUIRE(r.leadersReplaced >= 1);
@@ -866,10 +867,9 @@ TEST_CASE("a minted leader's u7 = 50 caps rest/dig-in at 70 [INV] [RE 00462f90 4
     unit.stat8 = 99;
     ch.st.supplyPool[0] = 10000;
     const ScenarioMap map = makeUniformMap(3, 3);
-    FixedRng restRng(0);
     const OrderResult r = applyRest(ch.st, kRegimentUnit, chainUnitTypes(), map, makeUniformTileInfo(),
                                     makeUniformTerrFx(), makeUniformTransFx(), makeWeapons(), SupplyTier::kFull,
-                                    restRng, RestDigInStatParams{}, nullptr);
+                                    kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(ch.st.units[kRegimentUnit].stat7 == kExpectedCap);
     CHECK(ch.st.units[kRegimentUnit].stat8 == kExpectedCap);

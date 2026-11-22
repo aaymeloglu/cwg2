@@ -52,7 +52,8 @@ void NoticeBox::layout(AppContext& ctx) {
     // Size and center the panel: message lines + a gap + the OK button.
     const int lineH = linePitch(font);
     constexpr int kBtnW = 72, kBtnH = 22, kGap = 12;
-    const int bodyH = static_cast<int>(lines_.size()) * lineH;
+    const int titleH = title_.empty() ? 0 : lineH;
+    const int bodyH = titleH + static_cast<int>(lines_.size()) * lineH;
     const int panelH = kPad + bodyH + kGap + kBtnH + kPad;
     panel_ = {(IndexedFramebuffer::kWidth - kPanelW) / 2,
               (IndexedFramebuffer::kHeight - panelH) / 2, kPanelW, panelH};
@@ -147,6 +148,10 @@ void NoticeBox::render(AppContext& ctx, IndexedFramebuffer& fb) {
         return;
     }
     int ty = panel_.y + kPad;
+    if (!title_.empty()) {
+        font.drawText(fb, panel_.x + (panel_.w - font.textWidth(title_)) / 2, ty, title_, ink);
+        ty += lineH;
+    }
     for (const auto& l : lines_) {
         font.drawText(fb, panel_.x + kPad, ty, l, ink);
         ty += lineH;

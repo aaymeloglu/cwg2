@@ -503,3 +503,20 @@ TEST_CASE("Code 2 shows string 41 as the modal only, without No_sir", "[stage15]
     CHECK(s.hud().messageText() == hintBefore);
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
 }
+
+TEST_CASE("An indirect hit on a hostile hex whose first occupant was attacked from behind shows NOTICE body 20 "
+          "before resolving (00490430 490817, the post-scatter hex)",
+          "[stage16][notice-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(506, /*tree=*/false);
+    m.state.units[1].attackedFromDir.fill(true);
+    BattleScreen s(std::move(m));
+    enterWithGunSelected(s, h);
+    BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{509, true, 509, true, 1});
+    REQUIRE(BattleScreenTestApi::orderNoticeOpen(s));
+    CHECK(BattleScreenTestApi::orderNoticeTitle(s) == kNoticeTitleText);
+    CHECK(BattleScreenTestApi::orderNoticeText(s) == kAttackFromBehindText);
+    CHECK_FALSE(s.model().state.units[0].fired);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.model().state.units[0].fired);
+}

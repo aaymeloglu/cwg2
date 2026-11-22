@@ -264,6 +264,13 @@ struct TerrainModContext {
 // TileInfoTable at all (every rules/ mention only forwards it). It stays in
 // the signature to avoid a large signature sweep, tracked as a ledger WATCH
 // row (added at T8).
+// The hex a melee attacker carries while lifted (004974c0 writes +0x8c/+0x90/+0x94 = -1; spec B7). Its
+// terrain record is the original's cell -1 (and, for the cavalry block's (-1, -1) read, cell -101): zero on
+// shipped data, so terrainEffectSum resolves it as the all-zero template with .TMD row 0 overlaid (combat.md
+// Stage 16 T1 Q15). hexAt(kLiftedHexId) is null, so its elevation reads 0. A unit never leaves resolveAttack
+// lifted.
+inline constexpr int kLiftedHexId = -1;
+
 TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,

@@ -138,19 +138,21 @@ TEST_CASE("harness T1: adjacent melee infantry inflict MUTUAL casualties") {
         {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
          kHealthy10, kHealthy11},  // defender
     });
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     const BattleState before = st;
     FixedRng rng(40);  // rngTerm = 40/40 = 1.0 (clean firepower), never lands a leader roll (no leaders here)
     const AttackResult r =
-        resolveAttack(st, 0, /*targetHex*/1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
+        resolveAttack(st, 0, /*targetHex*/1, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                      rng, nullptr);
     REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
 
     // [RE gameplay.md:77-78 + resolveAttack return fire] melee is mutual: an adjacent
     // Range-0 pair both take casualties (the defender's return fire is in
     // reach) -- PROVIDED the defender is still standing (still IN the hex,
-    // in weapon reach) to fire back. Stage 8 W3 fix round: this fixture's
-    // own FixedRng(40) forces EVERY per-attack org/health decrement binomial
-    // trial to succeed (40 < both the P=65/50 difficulty arms), which, on
+    // in weapon reach) to fire back. Stage 8 W3 fix round: every per-attack
+    // org/health decrement lands (since Stage 16 T2b the fixed f(N, p) of
+    // 00466b80's reseeded roller), which, on
     // top of this fixture's own real TERRFX Defend/Attack magnitudes, erodes
     // the defender's stat7/8 enough that it now correctly ROUTS on this
     // exchange (moving to a hex out of the attacker's reach) rather than
@@ -179,13 +181,17 @@ TEST_CASE("harness T2: artillery is one-sided out of reach, mutual when adjacent
         BattleState st = buildState(fx, {
             {1000, 0, /*hex*/0, /*type*/9007, /*wpn*/505, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
              kHealthy10, kHealthy11},  // artillery R5
-            {2000, 1, defenderHexId, /*type*/9001, /*wpn*/502, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false,
-             0, kHealthy10, kHealthy11},  // inf R1
+            {2000, 1, defenderHexId, /*type*/9001, /*wpn*/502, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, true,
+             0, kHealthy10, kHealthy11},  // inf R1, dug in
         });
+        // Dug in (Stage 16 T2b): the stat decrements now always land (f(N, p)); in the open the
+        // defender's 99/99 drop to 79/81 and it retreats before it can fire back, which hides the reach
+        // gate under test. Dug in it takes fewer casualties, keeps stat9 78 and stands.
         const BattleState before = st;
         FixedRng rng(32767);  // never lands a leader roll -- keeps the one-sidedness clean
-        const AttackResult r = resolveAttack(st, 0, defenderHexId, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
-                                             fx.tileInfo, fx.map, rng, nullptr);
+        const AttackResult r = resolveAttack(st, 0, defenderHexId,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr);
         assertAttackInvariants(before, st, r, 0, defenderHexId);
         return r;
     };
@@ -218,10 +224,12 @@ TEST_CASE("harness T3: a dug-in defender takes fewer casualties than in the open
             {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/3000, kHealthy7, kHealthy8, kHealthy9, /*supply*/8,
              defenderDugIn},
         });
+        standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
         const BattleState before = st;
         FixedRng rng(40);
-        const AttackResult r = resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
-                                             fx.map, rng, nullptr);
+        const AttackResult r = resolveAttack(st, 0, 1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr);
         REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
         assertAttackInvariants(before, st, r, 0, 1);
         return r.defenderCasualties;
@@ -245,9 +253,9 @@ TEST_CASE("harness T4: mounted cavalry fires weaker than dismounted (the 0.8 mou
     });
 
     st.units[0].formation = 0;  // dismounted
-    const int dismounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons);
+    const int dismounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons, kBeginner);
     st.units[0].formation = 1;  // mounted
-    const int mounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons);
+    const int mounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons, kBeginner);
 
     CHECK(dismounted > 0);  // [INV] a supplied unit with strength has a positive estimate (sanity floor)
     // [RE applyMountedLongRangeScale] multiplies a mounted
@@ -282,11 +290,12 @@ TEST_CASE("harness T5: a fresh healthy defender never auto-destroys on a single 
         {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/100, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
          kHealthy10, kHealthy11},  // fresh defender (badly outnumbered -- its OWN healthy org stats save it)
     });
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     const BattleState before = st;
     FixedRng rng(32767);
     const AttackResult r =
-        resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
+        resolveAttack(st, 0, 1, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}, rng, nullptr);
     REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
 
     // [RE combat.cpp's own routCheck/retreatCheck citations] routCheck's own
@@ -333,13 +342,15 @@ TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defend
         {1000, 0, /*hex*/302, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
         {2000, 1, /*hex*/202, /*type*/9001, /*wpn*/501, /*men*/2000, /*stat7*/10, /*stat8*/60, /*stat9*/10},  // defender
     });
+    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
 
     const int startHex = st.units[1].hexId;
     const int attackerHex = st.units[0].hexId;
     const BattleState before = st;
     FixedRng rng(32767);
-    const AttackResult r = resolveAttack(st, 0, /*targetHex*/202, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
-                                        fx.tileInfo, fx.map, rng, nullptr);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex*/202,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr);
     REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
     REQUIRE(r.defenderRetreated);  // [RE retreatCheck] a moderate-org defender retreats (B3 precondition)
     const int endHex = st.units[1].hexId;
@@ -406,6 +417,7 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         st.units[1].stat7 = 99;
         st.units[1].stat8 = 99;
         st.units[1].stat9 = 99;
+        standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
         st.leaders[0].health = 30;  // commander in the <=40 forced-replacement band
         REQUIRE(st.units[1].leaderIdx == 0);  // [INV] fixture wired: defender commanded by leaders[0]
         REQUIRE(st.units[1].orgIdx == 0);  // [INV] fixture wired: the defender's org resolved
@@ -413,8 +425,9 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         passWorthiness(st.units[0]);
         const BattleState before = st;
         FixedRng rng(1);  // rngTerm > 0 (firepower nonzero); roll(0,99)=1 lands the wound (pctWound is high)
-        const AttackResult r = resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
-                                             fx.map, rng, nullptr);
+        const AttackResult r = resolveAttack(st, 0, 1,
+                                             {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                             rng, nullptr);
         REQUIRE(r.ok);  // [INV] a legal attack must resolve (the ladder passed)
         assertAttackInvariants(before, st, r, 0, 1);
 

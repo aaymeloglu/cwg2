@@ -10,6 +10,9 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/melee_resolution.h"
+#include "rules/fire_estimate.h"
+#include "rules/fire_terms.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -42,7 +45,7 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
     const TransFxTable transFx = makeUniformTransFx();
 
-    // term1 = (stat8=0 + 210.0) * 0.01 = 2.1
+    // term1 = (stat9=0 + 210.0) * 0.01 = 2.1 (00466190 at difficulty 0, Stage 16 T2c)
     // term2 = Natural(2) * 0.02 + 1.0 = 1.04 (mode 1, Range 0, class 1;
     // Stage 12 raw-PE pin 004ea308)
     // term3 = Power(50) * 0.01 = 0.5
@@ -64,7 +67,7 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     // firePower = round(7.8624) = 8
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, rng, FirePowerContext{});
+                                        transFx, tileInfo, map, rng, FirePowerContext{}, 0);
     CHECK(fp == 8);
 }
 
@@ -135,7 +138,7 @@ TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a ba
     auto fp = [&](int defenderIdx, bool twoDefenderStack, StackTargetChoice choice) {
         FixedRng rng(40);
         return attackFirePowerTotal(st, /*attackerIdx=*/0, defenderIdx, unitTypes, weapons, terrFx, transFx,
-                                    tileInfo, map, rng, FirePowerContext{false, false, twoDefenderStack, choice});
+                                    tileInfo, map, rng, FirePowerContext{.twoDefenderStack = twoDefenderStack, .stackChoice = choice}, 0);
     };
 
     CHECK(fp(1, false, StackTargetChoice::kNone) == 151);  // baseline, defender A
@@ -197,13 +200,14 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
     //   firePowerD = 6*1.20*1.04*0.1*2.1 = 1.57248 -> *1/3 = 0.52416 -> round = 1
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                               transFx, tileInfo, map, rngFwd, FirePowerContext{});
+                                               transFx, tileInfo, map, rngFwd, FirePowerContext{}, 0);
     CHECK(fpForward == 157);
 
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, rngReturn,
-                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                              FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 1, true, false)}, 0);
     CHECK(fpReturn == 1);
 }
 
@@ -254,11 +258,12 @@ TEST_CASE("attackFirePowerTotal: isReturnFire has NO long-range/9 strength disco
     // unit this test never intends to represent "the original attacker".
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                               transFx, tileInfo, map, rngFwd, FirePowerContext{});
+                                               transFx, tileInfo, map, rngFwd, FirePowerContext{}, 0);
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, rngReturn,
-                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                              FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 0, true, false)}, 0);
     CHECK(fpReturn > fpForward * 8);  // return-fire is roughly 9x forward, not merely "bigger"
 }
 
@@ -287,13 +292,14 @@ TEST_CASE("attackFirePowerTotal: isReturnFire scales an OUT-OF-SUPPLY shooter by
 
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                               transFx, tileInfo, map, rngFwd, FirePowerContext{});
+                                               transFx, tileInfo, map, rngFwd, FirePowerContext{}, 0);
     CHECK(fpForward == 0);  // forward round hard-zeroes out-of-supply
 
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, rngReturn,
-                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                              FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 1, true, false)}, 0);
     CHECK(fpReturn > 0);  // return-fire round reduces (1/6) but does NOT hard-zero
 }
 
@@ -372,7 +378,7 @@ TEST_CASE("attackFirePowerTotal: a Range>1 attacker in formation 0 still gets th
     // value, not a coincidence of either prior simplification.)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, rng, FirePowerContext{});
+                                        transFx, tileInfo, map, rng, FirePowerContext{}, 0);
     CHECK(fp == 60);
 }
 
@@ -465,7 +471,7 @@ TEST_CASE("attackFirePowerTotal: an ORDINARY (non-rear) forward melee strike doe
     // skipped regardless of class/formation. round(7.8624) = 8.
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, rng, FirePowerContext{});
+                                        transFx, tileInfo, map, rng, FirePowerContext{}, 0);
     CHECK(fp == 8);
 }
 
@@ -498,7 +504,7 @@ TEST_CASE("attackFirePowerTotal: a REAR-ATTACK forward melee strike DOES get the
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
-                                        FirePowerContext{true, false, false, StackTargetChoice::kNone});
+                                        FirePowerContext{.scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 1, false, true)}, 0);
     CHECK(fp == 3);
 }
 
@@ -531,7 +537,8 @@ TEST_CASE("attackFirePowerTotal: the DEFENDER's return shot in a melee (Range==0
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
-                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                        FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 0, 1, true, false)}, 0);
     CHECK(fp == 8);
 }
 
@@ -567,7 +574,8 @@ TEST_CASE("attackFirePowerTotal: a defender's return shot against a Range>1 (lon
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
-                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                        FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 1, 0, true, false)}, 0);
     CHECK(fp == 25);
 }
 
@@ -606,7 +614,8 @@ TEST_CASE("attackFirePowerTotal: a Range>1 (artillery) DEFENDER's return shot in
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
-                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
+                                        FirePowerContext{.formula = FirePowerFormula::kHandToHand,
+                                                               .scaleDownFlag = legacyScaleDownFlag(st, weapons, 1, 0, true, false)}, 0);
     CHECK(fp == 3);
 }
 
@@ -652,11 +661,11 @@ TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT me
     //   origMen: 6 * ...                = 7.8624 -> round = 8 (the men-vs-origMen bug this test guards)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, rng, FirePowerContext{});
+                                        transFx, tileInfo, map, rng, FirePowerContext{}, 0);
     CHECK(fp == 4);
 }
 
-TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {
+TEST_CASE("classifyMeleeDispatch: a second attack from the opposite side answers kRear, and marks the log") {
     const SpreadTable weapons = makeWeapons();
     const SpreadTable unitTypes = makeUnitTypes();
     // Defender at (1,1); attacker A comes from the N neighbor (1,0),
@@ -669,12 +678,135 @@ TEST_CASE("checkRearAttack: a second attack from the opposite side answers true,
     for (auto& u : set.roster.units) u.weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
+    standInLine(st.units[2]);  // not a surprise target (4639b1)
 
     // First attack, from A (N side) -- not a rear attack (log starts empty).
-    CHECK_FALSE(checkRearAttack(st, 0, 101, weapons));
+    CHECK(classifyMeleeDispatch(st, 0, 101, unitTypes, weapons, /*mark=*/true) == MeleeDispatchReason::kOrdinary);
     CHECK(st.units[2].attackedFromDir != std::array<bool, 6>{});  // something got marked
 
     // Second attack, from B (S side, the opposite of A's direction) -- IS a
     // rear attack.
-    CHECK(checkRearAttack(st, 1, 101, weapons));
+    CHECK(classifyMeleeDispatch(st, 1, 101, unitTypes, weapons, /*mark=*/true) == MeleeDispatchReason::kRear);
+}
+
+// ---- Stage 16 T2c: 00466190, firepower term1 (owner ruling 8a) ----
+
+namespace {
+// Two healthy 1000-man class-1 infantry with the 501 musket (Power 50, Range 0), adjacent.
+// organizationStrength(99, 99, 1000) = 985, so every 00465a20 estimate is 985 * 0.5 * term1.
+struct FireTermFixture {
+    CombatFixture fx;
+    BattleModel model = healthyCombatModel(fx, {{1000, 0, 0, 9001, 501, 1000}, {2000, 1, 1, 9001, 501, 1000}});
+    BattleState& st = model.state;
+    double firePower(int difficulty) const {
+        return firePowerDeterministic(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                                      FirePowerContext{}, difficulty);
+    }
+    int estimate(int difficulty) const { return unitFireEstimate(st, 0, fx.unitTypes, fx.weapons, difficulty); }
+};
+}  // namespace
+
+TEST_CASE("Stage 16 T2c: firePowerCore term1 reads stat9 at difficulty 0 (00466190 4661ae)",
+          "[stage16][fire-terms]") {
+    FireTermFixture f;
+    BattleUnit& u = f.st.units[0];
+    u.stat9 = 60;
+    // 4661ae fild +0x7c (stat9), 4661b2 + 210.0 (4ea368), 4661b8 * 0.01 (4ea200).
+    CHECK(fireEstimateBaseTerm(f.st, u, kBeginner) == Catch::Approx(2.7));
+    u.stat8 = 10;  // stat8 feeds the strength term only, never term1
+    CHECK(fireEstimateBaseTerm(f.st, u, kBeginner) == Catch::Approx(2.7));
+    u.stat8 = 99;
+    const double at60 = f.firePower(kBeginner);
+    u.stat9 = 70;
+    CHECK(f.firePower(kBeginner) / at60 == Catch::Approx(280.0 / 270.0));
+    // The estimates share the one base term: 985 * 0.5 * (stat9 + 210) * 0.01, rounded half away.
+    u.stat9 = 10;
+    CHECK(f.estimate(kBeginner) == 1084);  // 1083.5
+    CHECK(fireEstimateForOwnUnit(f.st, 0, f.fx.unitTypes, f.fx.weapons, kBeginner) == 11);  // 10.835
+    u.stat9 = 99;
+    CHECK(f.estimate(kBeginner) == 1522);  // 1521.825
+    CHECK(fireEstimateForOwnUnit(f.st, 0, f.fx.unitTypes, f.fx.weapons, kBeginner) == 15);  // 15.21825
+}
+
+TEST_CASE("Stage 16 T2c: the difficulty != 0 arm of 00466190 sums u6 + stat10 + stat11 + stat9 with no bias "
+          "(4661cb..466210)", "[stage16][fire-terms]") {
+    FireTermFixture f;
+    BattleUnit& u = f.st.units[0];
+    u.stat9 = 60; u.stat10 = 70; u.stat11 = 80;
+    // No leader: 0044aed0's +0x68 clamps to 1 (44b197..44b209).
+    CHECK(fireEstimateBaseTerm(f.st, u, 1) == Catch::Approx((1 + 70 + 80 + 60) * 0.01));
+    LeaderState leader;
+    leader.u6 = 40; leader.u7 = 5; leader.u8 = 5;
+    f.st.leaders.push_back(leader);
+    u.leaderIdx = 0;
+    for (int difficulty : {1, 2}) {
+        CAPTURE(difficulty);
+        // 4661cc 0044aed0, 4661d9 +0x68 (u6), + stat10 (+0x84), + stat11 (+0x88), + stat9 (+0x7c), * 0.01.
+        CHECK(fireEstimateBaseTerm(f.st, u, difficulty) == Catch::Approx(2.5));
+        CHECK(f.firePower(difficulty) / f.firePower(kBeginner) == Catch::Approx(2.5 / 2.7));
+        CHECK(f.estimate(difficulty) == 1231);  // 985 * 0.5 * 2.5 = 1231.25
+    }
+    CHECK(fireEstimateBaseTerm(f.st, u, kBeginner) == Catch::Approx(2.7));  // the leader never enters difficulty 0
+}
+
+TEST_CASE("Stage 16 T2c: the morale checks' fire ratios read 00466190 at the caller's difficulty",
+          "[stage16][fire-terms]") {
+    FireTermFixture f;
+    // Unit 0 (stat9 20: attack number ((20*4 + 1)*0.2 - 3)*0.02 = .264, under both thresholds) faces unit 1
+    // (600 men, strength ratio .6 <= .75). Term1: difficulty 0 gives 2.3 vs 3.09, so 1's shot over 0's is
+    // ~.6*1.34 > .5 (not supported: rout); difficulty 1 gives (1+99+99+20)*0.01 = 2.19 vs (1+1+1+99)*0.01 =
+    // 1.02, ~.6*.47 < .5 (supported: stand fast).
+    BattleUnit& u0 = f.st.units[0];
+    BattleUnit& u1 = f.st.units[1];
+    u0.stat9 = 20;
+    u1.men = u1.origMen = 600;
+    u1.stat10 = u1.stat11 = 1;
+    const auto& fx = f.fx;
+    for (const auto& [difficulty, expected] :
+         {std::pair{kBeginner, MoraleOutcome::kRout}, std::pair{1, MoraleOutcome::kStandFast}}) {
+        CAPTURE(difficulty);
+        CHECK(retreatCheck(f.st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                           difficulty) == expected);
+        CHECK(predictBreakOutcome(f.st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                                  difficulty) == expected);
+    }
+}
+
+TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to both shots and the defender's morale",
+          "[stage16][fire-terms]") {
+    // Attacker: 600 healthy men, stat10/11 10, so term1 is 3.09 at difficulty 0 and (1 + 10 + 10 + 99) *
+    // 0.01 = 1.2 otherwise. Defender: 10000 men at stat7/8 10 (strength 1056, refreshed stat9 ~40, attack
+    // number under .9) with stat10/11 99, so its term1 is ~2.5 at difficulty 0 and ~2.39 otherwise. At
+    // difficulty 0 the attacker's shot over the defender's own is ~.69 > .5 (unsupported: 00464330 and the
+    // morale check rout it); at difficulty 1 it is ~.28 (supported: it stands). Stage 16 T5: the
+    // defenders fire first (0048aba0), a routing defender at x1/6, and the attacker answers from what is
+    // left. Pinned values come from the port; each assertion fails if one of resolveAttack's difficulty
+    // paths reads 0 instead (00464330, the morale check, the defender's and the attacker's shots).
+    const auto run = [](int difficulty) {
+        FireTermFixture f;
+        BattleUnit& att = f.st.units[0];
+        BattleUnit& def = f.st.units[1];
+        att.men = att.origMen = 600;
+        att.stat10 = att.stat11 = 10;
+        def.men = def.origMen = 10000;
+        def.stat7 = def.stat8 = 10;
+        standInLine(def);  // an ordinary melee (not a 00463840 surprise target)
+        FixedRng rng(20);
+        AttackOptions opts;
+        opts.eligibility.difficulty = difficulty;
+        return resolveAttack(f.st, 0, def.hexId,
+                             {f.fx.unitTypes, f.fx.weapons, f.fx.map, f.fx.tileInfo, f.fx.terrFx, f.fx.transFx},
+                             rng, nullptr, opts);
+    };
+    const AttackResult beginner = run(kBeginner);
+    REQUIRE(beginner.ok);
+    CHECK(beginner.defenderCasualties == 27);
+    CHECK(beginner.defenderOutcomeKind == CombatOutcomeKind::kRout);
+    CHECK(beginner.attackerCasualties == 4);
+
+    const AttackResult intermediate = run(1);
+    REQUIRE(intermediate.ok);
+    CHECK(intermediate.defenderCasualties == 2);  // the attacker's shot at term1 1.2, after the volley
+    CHECK(intermediate.defenderOutcomeKind == CombatOutcomeKind::kNone);
+    CHECK(intermediate.attackerCasualties == 22);  // a standing defender's full volley at its difficulty-1 term1
 }

@@ -7,9 +7,11 @@
 
 #include "combat_test_util.h"
 #include "rules/attack_plan.h"
+#include "rules/stat_roller.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;
+using cwg2::rules_test::kBeginnerNoLog;
 
 namespace {
 // T1 literal fixture: overrides apply to complete TSV rows before parsing,
@@ -48,6 +50,7 @@ struct ApproachFixture {
         state.currentSide = 0;
         state.addUnit(unit);
     }
+    RuleTables tables() const { return {types, weapons, map, tiles, terrain, trans}; }
     void costs(std::initializer_list<FieldOverride> overrides) {
         std::string tsv = " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
             "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
@@ -141,10 +144,11 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
         UndoStack undo;
         REQUIRE(executeMovePath(executed, 0, p.movement.path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
         CHECK(executed.units[0].hexId == 102); CHECK(executed.units[0].mp == 5);
-        REQUIRE(prepareAttackFormation(executed, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans).ok);
+        REQUIRE(prepareAttackFormation(executed, 0, f.tables(), kBeginnerNoLog).ok);
         CHECK(executed.units[0].mp == 3); CHECK(executed.units[0].formation == 1);
         FixedRng rng(99);
-        REQUIRE(resolveAttack(executed, 0, 103, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo).ok);
+        REQUIRE(resolveAttack(executed, 0, 103, {f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans},
+                              rng, &undo).ok);
         CHECK(executed.units[0].mp == 0);
         f.state.units[0].mp = 5;
         requireRefusal(f, 103);
@@ -197,28 +201,60 @@ TEST_CASE("Planner rejects post-move and post-form one MP", "[stage13][approach]
 TEST_CASE("Formation collapse and fatigue run exactly once after successful preflight", "[stage13][approach]") {
     ApproachFixture f;
     f.corridor({101,102}); f.setTile(101, 2);
-    f.costs({{2,-1,7,3}, {2,1,17,2}, {2,1,18,1}, {1,-1,8,1}});
+    // O-Form/H-Form (cols 17/18) differ by formation, as on grass infantry (column 3/1, line 2/0): the
+    // fatigue reads the PRE-flip row (0045dc00 rolls 466870/466730 at 45de0a/45de15, 414c40 reading
+    // +0xb0 at 414c93, before the flip at 45de30..45de4f).
+    f.costs({{2,-1,7,3}, {2,0,17,3}, {2,0,18,1}, {2,1,17,2}, {2,1,18,0}, {1,-1,8,1}});
     f.state.units[0].formation = 0; f.state.units[0].dugIn = true; f.target(102);
     const auto before = f.state;
     for (bool automatic : {false, true}) {
         auto state = before;
-        rules_test::ScriptedRng rng({0});
         UndoStack undo;
+        DecrementLog log;
+        const StatRollInputs fatigue{/*difficulty=*/0, /*timeOfDayBonus=*/0, &log};
         const auto r = automatic
-            ? prepareAttackFormation(state, 0, f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans, &rng)
-            : applyFormationToggle(state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, &undo, &rng);
+            ? prepareAttackFormation(state, 0, f.tables(), fatigue)
+            : applyFormationToggle(state, 0, f.tables(), &undo, fatigue);
         REQUIRE(r.ok); CHECK(state.units[0].formation == 1); CHECK(state.units[0].mp == 0);
         CHECK_FALSE(state.units[0].dugIn);
-        CHECK(state.units[0].stat7 == 88); CHECK(state.units[0].stat8 == 89); CHECK(rng.calls.size() == 3);
+        // One kind-2 pair, health first, from the formation-0 row: H-Form 1 and O-Form 3 give f(1, 65) = 1
+        // and f(3, 65) = 3 (the post-flip row would give 0 and 2; a second application 88 / 84).
+        CHECK(state.units[0].stat7 == 87); CHECK(state.units[0].stat8 == 89);
+        CHECK(log == DecrementLog{{0, DecrementSource::kFormFatigue, 2, 8, 1, 65, 90, 89},
+                                  {0, DecrementSource::kFormFatigue, 2, 7, 3, 65, 90, 87}});
         if (!automatic) { REQUIRE(undo.undoLast(state)); CHECK(state == before); CHECK(undo.empty()); }
     }
     rules_test::ScriptedRng rng({0});
     UndoStack undo;
     UndoEntry entry; entry.unitIdx = 0; entry.before = before.units[0]; undo.push(entry);
-    auto result = resolveAttack(f.state, 0, 102, f.types, f.weapons, f.terrain, f.trans, f.tiles, f.map, rng, &undo);
+    auto result = resolveAttack(f.state, 0, 102, {f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans}, rng, &undo);
     CHECK_FALSE(result.ok); CHECK(f.state == before); CHECK(rng.calls.size() == 0);
     CHECK(f.state.units[0].stat7 == 90); CHECK(f.state.units[0].stat8 == 90);
     REQUIRE(undo.undoLast(f.state)); CHECK(f.state == before); CHECK(undo.empty());
+}
+
+TEST_CASE("Stage 16 T2c: the formation change refreshes stat9 after the fatigue pair, from the pre-flip row "
+          "(0045dc00 45de1e..45de2c)", "[stage16][fire-terms]") {
+    ApproachFixture f;
+    f.corridor({101,102}); f.setTile(101, 2);
+    // The fatigue rows of the test above, plus Morale (col 16) +4 in column and -4 in line: 00467860 runs
+    // at 45de1e after the kind-2 pair and its result is stored at 45de26..45de2c, before the flip
+    // (45de30..45de4f), so the terrain term reads the formation-0 row.
+    f.costs({{2,-1,7,3}, {2,0,17,3}, {2,0,18,1}, {2,1,17,2}, {2,1,18,0}, {1,-1,8,1}, {2,0,16,4}, {2,1,16,-4}});
+    f.state.units[0].formation = 0; f.target(102);
+    const auto before = f.state;
+    REQUIRE(before.units[0].stat9 == 90);
+    for (bool automatic : {false, true}) {
+        auto state = before;
+        UndoStack undo;
+        const auto r = automatic ? prepareAttackFormation(state, 0, f.tables(), kBeginnerNoLog)
+                                 : applyFormationToggle(state, 0, f.tables(), &undo, kBeginnerNoLog);
+        REQUIRE(r.ok); REQUIRE(state.units[0].stat7 == 87); REQUIRE(state.units[0].stat8 == 89);
+        // round((87*2.5 + u6 1*1.5 + 89*2.5 + 90*1.5 + 90*2.0) * 0.1) = round(75.65) = 76, no attrition,
+        // history or weapon term, + the column row's Morale 4 = 80 (the line row would give 72).
+        CHECK(state.units[0].stat9 == 80);
+        if (!automatic) { REQUIRE(undo.undoLast(state)); CHECK(state == before); }
+    }
 }
 
 TEST_CASE("Planner skips cheaper infeasible endpoint", "[stage13][approach]") {

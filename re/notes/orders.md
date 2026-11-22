@@ -415,6 +415,13 @@ called out prominently below, not just in the Unpinned list.**
    unconditionally either way. `0048e740:38-39`/`0048dee0:34-35` both
    zero `g_HthcfMode`/`DAT_004f4924` unconditionally at entry — confirmed,
    a charge is melee-only by construction.
+
+   > **Superseded by Stage 16 T1 pins (2026-11-20), combat.md Q7:** the `goto` target is not
+   > "force second exchange": it sets the local to 2, which sends the attacker through
+   > `00498990(0)` and skips exchange 2. `DAT_00519e48` is the attacker's outcome. Exchange 2
+   > runs only for a Charge whose attacker's outcome is 0 and whose target hex is still
+   > occupied, in both wrappers; an ordinary attack never has one.
+
 8. **AI** — see "AI verdict" below; **CORRECTION 2, the brainstorm's second
    AI site is dead code.**
 
@@ -2806,6 +2813,10 @@ policy remains unported. See combat.md's Stage 12 matrix and Stage 13
 checkpoint, and the implementation plan's close-out for exact task hashes,
 61 mutation records, test counts and pending full-stage audits.
 
+> **Superseded by Stage 16 T1 pins (2026-11-20), combat.md Q2/Q7:** the conjunct's polarity is
+> inverted in the port (exchange 2 is Charge-only), and `0048c510` is also the surprise-attack
+> wrapper (`00463840` result 2), not only the rear one.
+
 ## Stage 14 T1: retreat-candidate admission (`00415680`, flag 1) — PINNED, raw-verified
 
 Read to the function end from raw bytes (`415680..415953`; evidence
@@ -3051,6 +3062,20 @@ no autoplay test of their own.
 | 4, 8, 9 | **no producer** (combat.md Q1) | strings 43, 38, 45 | — | — |
 | 11, 12 | no producer | default | — | — |
 
+**Success-path notices (Stage 16 T1 pins, 2026-11-20; combat.md Q2).** On code 0 both ladders
+call `00463840(occ, DAT_004f9ed4, target, 0, attacker)` for each target occupant in stack order
+(ranged pushes `4907e7..490816`; on the ranged path the writer of the attack-from hex `DAT_004f9ed4`
+was not checked), stop at the first non-zero result, and show `00483e50(0x66, 3, 0, title, body)`:
+
+| Ladder | Call | `00463840` = 1 (rear) | `00463840` = 2 (surprise) |
+|---|---|---|---|
+| ranged `00490430` (`490796` code 0, hostile target `4907cc`) | `490817` | title 382 "NOTICE", body **20** "The attack is coming from behind…" | title 385 "SURPRISE ATTACK !!!", body **21** "We have caught 'em with their britches down boys, have at 'em!" (always) |
+| melee `00491260` | `4915be` | NOTICE / **20** | SURPRISE / **48** "We have caught them limbered up!…" when that occupant's weapon Range > 1 (`491644`), else **21** |
+
+Slots → ids: 0x13 ← 20, 0x14 ← 21, 0x2f ← 48, 0x17f ← 382, 0x182 ← 385 (`0041a570`, `41a654`,
+`41a660`, `41a7a4`, `41bd61`, `41bd97`). The melee ladder then shows the no-ammunition notice
+(strings 26/49, combat.md Q1). The port shows none of these.
+
 **Correction to §1b (line ~606).** Code 5 is not silent: it maps to the
 default arm (`490404` → `490341`), so the human hears No_sir after
 `00464a70`'s own modal.
@@ -3099,7 +3124,7 @@ and the close-out section at the end of `combat.md`.
   searches. Found (audit fix `c72f40c`, gated on the wrapper flag `[0x4ee828] == 1`, `498eb3`):
   supply −2 floored at 0; the `004671a0` (stat8) then `00467340` (stat7) terrain rolls on the
   left hex's Defend columns (`3a9056e`; difficulty and time-of-day boost threaded from
-  `resolveAttack` as `RetreatRollInputs`); the `00467860` stat9 refresh at the hex being left;
+  `resolveAttack` as `RetreatRollInputs`, `StatRollInputs` since Stage 16 T2b); the `00467860` stat9 refresh at the hex being left;
   `0044d710`'s dug-in clear and formation 0 for classes 2/4/7/8; then the move. Not ported: the
   difficulty-2 +15 term of the rolls (S15-B16) and `00494750`/`00403650` (S15-B4). Trapped:
   `outcomeCode` 5 (`498e1f`), the unit is removed, string 31 (adjacent attacker) or 33

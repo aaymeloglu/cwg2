@@ -230,3 +230,17 @@ TEST_CASE("No attack refusal writes the 257 px message strip (port-gate texts ar
         CHECK(stripFits(s));
     }
 }
+
+TEST_CASE("A flank WARNING plan carries no order notice even on a surprise target (rung 9's -1 skips 4915be)",
+          "[stage16][notice-screen]") {
+    Harness h;
+    BattleModel m = makeFlankModel({406, 606});
+    m.state.units[2].unitTypeIdx = 1;  // T becomes 9002, class 1 in formation 0: a 00463840 surprise target
+    BattleScreen s(std::move(m));
+    enterSelectingA(s, h);
+    s.devIssueAttack(h.ctx, 5, 7);
+    REQUIRE(BattleScreenTestApi::flankWarningModalOpen(s));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(BattleScreenTestApi::orderNoticeOpen(s));
+    CHECK(s.model().state.units[0].fired);
+}

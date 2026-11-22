@@ -47,6 +47,8 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
 
     // The unit's own org (roster +0x08).
     bu.orgIdx = roster.orgIndex(u);
+    // The attached org (roster +0xc0 -> +0xc4, 00408b70); 99999 and unknown ids give -1.
+    bu.attachedOrgIdx = roster.orgIndexById(u.attachedOrgId);
     return bu;
 }
 
@@ -102,6 +104,14 @@ const UnitRecord* unitRecordOf(const BattleUnit& unit, const Roster& roster) {
     return &roster.units[size_t(unit.rosterIndex)];
 }
 
+std::optional<int> unitIndexByRosterId(const BattleState& state, const Roster& roster, int rosterId) {
+    for (size_t i = 0; i < state.units.size(); ++i) {
+        const UnitRecord* r = unitRecordOf(state.units[i], roster);
+        if (r && r->id == rosterId) return int(i);
+    }
+    return std::nullopt;
+}
+
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster) {
     const UnitRecord* rec = unitRecordOf(unit, roster);
     return rec ? rec->unitTypeId : -1;
@@ -136,6 +146,15 @@ void BattleState::moveUnit(int unitIdx, int toHexId) {
     evictUnit(unitIdx);
     unit.hexId = toHexId;
     if (occupiesBoard(unit)) unitsByHex_[toHexId].push_back(unitIdx);
+}
+
+void BattleState::placeUnitInRosterOrder(int unitIdx, int toHexId) {
+    moveUnit(unitIdx, toHexId);
+    const auto it = unitsByHex_.find(toHexId);
+    // Roster order, not vector order: an arrived reinforcement is appended to `units` (addUnit).
+    if (it != unitsByHex_.end())
+        std::sort(it->second.begin(), it->second.end(),
+                  [this](int a, int b) { return units[size_t(a)].rosterIndex < units[size_t(b)].rosterIndex; });
 }
 
 void BattleState::evictUnit(int unitIdx) {

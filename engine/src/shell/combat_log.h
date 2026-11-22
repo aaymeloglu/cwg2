@@ -6,6 +6,7 @@
 
 #include "battle/battle_model.h"
 #include "rules/combat.h"
+#include "rules/stat_roller.h"
 
 namespace cwg2 {
 
@@ -59,6 +60,14 @@ std::string signedField(int v);
 std::string signedFieldDiagnostic(int v);
 const char* outcomeKindStr(CombatOutcomeKind k);
 
+// The Stage 16 melee diagnostics shared by CombatLog's MELEE| line and the grind's
+// GRIND-MELEE| line: "reason=R|reasonOriginal=R0|preFire=d0:P0,d1:P1|ao=A|exch=E|captured=C|
+// attHex=H0->H1|defSupply=S|n=N|charge=K" (P is "-" for -1). Plan part A, T2 "Exact line formats".
+std::string meleeLogFields(const AttackResult& result);
+// One stat-decrement call, shared by CombatLog's DEC| line and the grind's GRIND-DEC| line:
+// "unit=U|src=terrain|hotlead|found|form|kind=K|stat=7|8|n=N|p=P|before->after".
+std::string decrementLogFields(const DecrementRecord& record);
+
 // A tiny, append-only diagnostic writer (Stage 8 W1-C): a dev/support tool
 // the owner asked for after a playtest he couldn't capture evidence from
 // ("I don't know if you can see/take logs, but you should probably have
@@ -89,10 +98,11 @@ public:
     bool open(const std::filesystem::path& path, const std::string& headerLine);
     bool isOpen() const { return out_.is_open(); }
 
-    // One ATK line for the resolved attack, followed by 0-2 BRK lines (one
-    // per side whose AttackResult::{attacker,defender}OutcomeKind != kNone --
-    // the shared rout/retreat/destroy outcome domain, presentation.h's own
-    // CombatOutcomeKind). No-op (not even a partial write) when !isOpen().
+    // One ATK line for the resolved attack, then (melee dispatches only) one
+    // MELEE line, then one DEC line per AttackResult::decrementLog record, then
+    // 0-2 BRK lines (one per side whose AttackResult::{attacker,defender}
+    // OutcomeKind != kNone -- the shared rout/retreat/destroy outcome domain,
+    // presentation.h's own CombatOutcomeKind). No-op (not even a partial write) when !isOpen().
     // `attackerStat9`/`defenderStat9` (Stage 8 W2-C): the POST-attack stat9
     // of each side (combatLogStat9For above, read by the caller AFTER
     // resolveAttack) -- the owner's playtest showed `morale=att:0/def:0` on

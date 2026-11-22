@@ -16,6 +16,10 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
     // kept to avoid a large signature sweep, tracked as a ledger WATCH row (added at T8).
     (void)tileInfo;
     const MapHex* hex = hexAt(map, hexId);
+    // The lifted unit's cell -1: a zero u2 skips the decomposition, the record stays the all-zero template,
+    // and .TMD row 0 is overlaid (terrain-mod index 0; kLiftedHexId).
+    static const MapHex kZeroCell{};
+    if (hexId == kLiftedHexId) hex = &kZeroCell;
     if (!hex) return {};
 
     // Lane D [RE 00414c40 -> 004147a0(hex+0xc)]: the original decomposes the hex's own
@@ -23,8 +27,9 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
     // tile-derived effectiveTerrFxMask -- which drops the Grass bit on every shipped
     // tree hex (re/notes/orders.md Stage 14 Lane D pin). An empty/unresolvable word
     // resolves nothing (the original folds an all-zero seed; Move 0 blocks either way).
-    const std::vector<int> terrainIds = terrFxIdsForMask(uint32_t(hex->u2), transFx);
-    if (terrainIds.empty()) return {};
+    const bool zeroCell = hexId == kLiftedHexId;
+    const std::vector<int> terrainIds = zeroCell ? std::vector<int>{} : terrFxIdsForMask(uint32_t(hex->u2), transFx);
+    if (terrainIds.empty() && !zeroCell) return {};
 
     const int unitClass = unitClassOf(unit, unitTypes);
     if (unitClass < 0) return {};
@@ -69,6 +74,7 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
         // cheap, and keeps this the ONE walk over `terrainIds`.
         if (row->*field == 0) out.allRowsNonZero = false;
     }
+    if (zeroCell) out.allRowsNonZero = false;  // the all-zero template
     out.resolved = true;
 
     // Stage 10 Task 4: the `.TMD` terrain-mod overlay [RE 00414bc0 /

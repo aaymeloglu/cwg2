@@ -20,9 +20,12 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/retreat.h"
 #include "rules/indirect_fire.h"
 #include "rules/los.h"
 #include "rules/movement.h"
+#include "rules/stat_roller.h"
+#include "rules_test_util.h"
 
 using namespace cwg2;
 using namespace cwg2::rules_test;
@@ -41,6 +44,7 @@ struct SearchBoard {
     TerrFxTable terrain = makeUniformTerrFx();
     TransFxTable trans = makeUniformTransFx();
     BattleState state;
+    RuleTables tables() const { return {types, weapons, map, tiles, terrain, trans}; }
 
     int add(int typeIdx, int hexId, int side, int formation = 1) {
         BattleUnit u;
@@ -74,28 +78,31 @@ struct SearchBoard {
         for (int id : keep) open(id);
     }
     std::optional<int> search(int unitIdx, int awayHex) const {
-        return findRetreatHex(state, unitIdx, awayHex, types, map, tiles, terrain, trans);
+        return findRetreatHex(state, unitIdx, awayHex, tables());
     }
     bool admits(int unitIdx, int hexId) const {
-        return admitsOnOriginalMap(state, unitIdx, hexId, types, map, tiles, terrain, trans);
+        return admitsOnOriginalMap(state, unitIdx, hexId, tables());
     }
     RetreatResolution resolve(int unitIdx, int awayHex, MoraleOutcome outcome) {
-        return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, types, map, tiles, terrain, trans);
+        return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, tables());
     }
-    // The found-branch stat rolls all miss (FixedRng 99 >= p) unless a test passes its own.
+    // Difficulty 0, day phase, no decrement record, unless a test passes its own rolls.
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
-        FixedRng noRolls(99);
-        return resolveMorale(unitIdx, opponentIdx, awayHex, RetreatRollInputs{0, 0, noRolls});
+        return resolveMorale(unitIdx, opponentIdx, awayHex, kBeginnerNoLog);
     }
-    MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const RetreatRollInputs& rolls) {
-        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, types, weapons, terrain, trans, tiles, map,
-                                    rolls);
+    MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex, const StatRollInputs& rolls) {
+        return resolveMoraleOutcome(state, unitIdx, opponentIdx, awayHex, tables(), rolls);
     }
     AttackerRelocation relocation(int attacker, int defenderHex) const {
-        return chooseAttackerRelocation(state, attacker, defenderHex, types, map, tiles, terrain, trans);
+        return chooseAttackerRelocation(state, attacker, state.units[size_t(attacker)].hexId, defenderHex, tables());
     }
+    // 0048e740's caller of 00498990 (resolveAttack): slot outcome 0 skips (48f434), a rout collapses first
+    // (48f450, 48f46c); the attacker hex is the unit's own (0048e740 never lifts it).
     MoraleOutcomeResult relocate(int attacker, MoraleOutcome outcome, int defenderHex) {
-        return relocateBrokenAttacker(state, attacker, outcome, defenderHex, types, map, tiles, terrain, trans);
+        if (outcome == MoraleOutcome::kStandFast) return {};
+        if (outcome == MoraleOutcome::kRout) collapseRoutedUnit(state.units[size_t(attacker)]);
+        return relocateBrokenAttacker(state, attacker, static_cast<int>(outcome), state.units[size_t(attacker)].hexId,
+                                      defenderHex, tables());
     }
     // 00498990 boards: the attacker (side 0) and a stack-compatible artillery partner on
     // 2020 (occupancy 2, so the own hex never admits), the defender on 2220. The
@@ -595,10 +602,7 @@ TEST_CASE("HARDEE1 Hall's Bde (2021) at 6856 retreats straight back from 6855 to
     const auto root = test::corpusDataRoot();
     if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
-    const auto types = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
-    const auto tiles = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
-    const auto terrain = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
-    const auto trans = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    const test::CorpusRuleTables tables = test::loadCorpusRuleTables(paths);
     const ScenarioSet set = loadScenarioSet(paths, findScenarioManifestByStem(paths, "HARDEE1"));
     BattleState state = buildBattleState(set);
     const auto byRoster = [&](int id) {
@@ -614,7 +618,7 @@ TEST_CASE("HARDEE1 Hall's Bde (2021) at 6856 retreats straight back from 6855 to
     REQUIRE(state.units[size_t(hall)].formation == 1);
     REQUIRE(state.unitsAt(6855).empty());
     state.moveUnit(vaughn, 6855);
-    CHECK(findRetreatHex(state, hall, 6855, types, set.map, tiles, terrain, trans) == std::optional<int>{6857});
+    CHECK(findRetreatHex(state, hall, 6855, tables.view(set.map)) == std::optional<int>{6857});
 }
 
 TEST_CASE("00498990 step 1: a lone attacker keeps its own hex, even on refused terrain",
@@ -799,6 +803,143 @@ TEST_CASE("00498990 outcome 1 (498b21..498b9e): a withdrawing attacker loses 2 s
     }
 }
 
+TEST_CASE("00498990 by slot outcome: a value other than 1 or 2 runs steps 1-3 with no tail; the attacker hex is "
+          "the argument, so a lifted attacker relocates from its setup hex",
+          "[stage16][relocation]") {
+    SECTION("slot 37 (a 48cd74 quirk value): kind kNone, no supply or facing change, step 1's hex") {
+        SearchBoard b;
+        const int a = b.add(kInfantry, 2020, 0);
+        b.add(kInfantry, 2220, 1);
+        b.state.units[size_t(a)].attackedFromDir[2] = true;
+        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 37, 2020, 2220, b.tables());
+        CHECK(out.kind == CombatOutcomeKind::kNone);
+        CHECK(out.retreatHexId == 2020);
+        CHECK(b.state.units[size_t(a)].supply == 6);
+        CHECK(b.state.units[size_t(a)].attackedFromDir[2]);
+    }
+    SECTION("slot 0, step 3 forced (498a70 / 498a7b): the slot becomes 2 and the rout tail runs") {
+        SearchBoard b;
+        const int a = b.stackedAttackerAt2020();
+        b.block({2120, 2121});
+        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 0, 2020, 2220, b.tables());
+        CHECK(out.kind == CombatOutcomeKind::kRout);
+        CHECK(b.state.units[size_t(a)].outcomeCode == 2);
+        CHECK(b.state.units[size_t(a)].hexId == 1921);
+    }
+    SECTION("a lifted attacker (off the board) is re-placed on the attacker hex step 1 admits") {
+        // With the attacker out of its cell, step 1's 004dca30 sees an empty hex and only the Flee test
+        // decides (lane B Q-B1 b).
+        SearchBoard b;
+        const int a = b.add(kInfantry, 2020, 0);
+        b.add(kInfantry, 2220, 1);
+        b.state.moveUnit(a, -1);
+        const AttackerRelocation where = chooseAttackerRelocation(b.state, a, 2020, 2220, b.tables());
+        CHECK(where.hexId == 2020);
+        CHECK_FALSE(where.searched);
+        const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 1, 2020, 2220, b.tables());
+        CHECK(out.kind == CombatOutcomeKind::kRetreat);
+        CHECK(b.state.units[size_t(a)].hexId == 2020);
+        CHECK(b.state.unitsAt(2020) == std::vector<int>{a});
+        CHECK(b.state.units[size_t(a)].supply == 4);
+    }
+}
+
+TEST_CASE("resolveDefenderSlotOutcome: slot 0 is a no-op, slot 2 collapses before the search, a trapped defender "
+          "returns slot 5", "[stage16][relocation]") {
+    SECTION("slot 0") {
+        SearchBoard b;
+        const int d = b.add(kInfantry, 2020, 1);
+        b.add(kInfantry, 2019, 0);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 0, 2019, 2020, b.tables(), kBeginnerNoLog);
+        CHECK(r.slotOutcome == 0);
+        CHECK(r.morale.kind == CombatOutcomeKind::kNone);
+        CHECK(b.state.units[size_t(d)].hexId == 2020);
+        CHECK(b.state.units[size_t(d)].formation == 1);
+    }
+    SECTION("slot 2 with an open retreat: formation 0 and outcome code 2, moved, kind kRout") {
+        SearchBoard b;
+        const int d = b.add(kInfantry, 2020, 1);
+        b.add(kInfantry, 2019, 0);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 2, 2019, 2020, b.tables(), kBeginnerNoLog);
+        CHECK(r.slotOutcome == 2);
+        CHECK(r.morale.kind == CombatOutcomeKind::kRout);
+        CHECK(r.morale.retreatHexId != 2020);
+        CHECK(b.state.units[size_t(d)].hexId == r.morale.retreatHexId);
+        CHECK(b.state.units[size_t(d)].formation == 0);
+        CHECK(b.state.units[size_t(d)].outcomeCode == 2);
+    }
+    SECTION("slot 1 with every exit closed: removed, outcome code 5, slot 5 (498e1f, 498e3b)") {
+        SearchBoard b;
+        const int d = b.enclosedAt2020();
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(), kBeginnerNoLog);
+        CHECK(r.slotOutcome == 5);
+        CHECK(r.morale.kind == CombatOutcomeKind::kSurrenderDestroy);
+        CHECK(b.state.units[size_t(d)].outcomeCode == kOutcomeRemoved);
+        CHECK(b.state.unitsAt(2020).empty());
+    }
+    SECTION("a defender that already left the target hex searches from the target hex (498c6b..498c87; audit F5)") {
+        // Exchange 2 resolves an unflagged defender again after it retreated in exchange 1. The search
+        // starts at g_ComboDefenderHex (2020), so the destination is the one found from 2020, not a hex
+        // beside the unit's own (2030).
+        SearchBoard fresh;
+        const int f = fresh.add(kInfantry, 2020, 1);
+        fresh.add(kInfantry, 2019, 0);
+        const int fromTarget = resolveDefenderSlotOutcome(fresh.state, f, 1, 2019, 2020, fresh.tables(),
+                                                          kBeginnerNoLog).morale.retreatHexId;
+        REQUIRE(fromTarget != -1);
+        SearchBoard b;
+        const int d = b.add(kInfantry, 2030, 1);
+        b.add(kInfantry, 2019, 0);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(),
+                                                                    kBeginnerNoLog);
+        CHECK(r.morale.kind == CombatOutcomeKind::kRetreat);
+        CHECK(r.morale.retreatHexId == fromTarget);
+        CHECK(b.state.units[size_t(d)].hexId == fromTarget);
+    }
+    SECTION("a search result equal to the target hex traps it too (498ca1..498cab, mode 0)") {
+        // Everything is closed but the empty target hex 2020 and two lone stack-incompatible friends on two
+        // of its neighbours that touch each other. From 2020 both are roots; from one, the other is a root;
+        // from that one the empty 2020 admits, so the search from 2020 ends on 2020.
+        SearchBoard b;
+        const auto [col, row] = hexColRow(2020);
+        const auto around = hexNeighbors(col, row);
+        int first = -1;
+        for (size_t k = 0; k < 6 && first < 0; ++k) {
+            const int a = hexIdOf(around[k].first, around[k].second);
+            const int c = hexIdOf(around[(k + 1) % 6].first, around[(k + 1) % 6].second);
+            if (a != 2019 && c != 2019) first = int(k);
+        }
+        REQUIRE(first >= 0);
+        const int f1 = hexIdOf(around[size_t(first)].first, around[size_t(first)].second);
+        const int f2 = hexIdOf(around[size_t(first + 1) % 6].first, around[size_t(first + 1) % 6].second);
+        b.blockAllExcept({2020, f1, f2, 2030});
+        const int d = b.add(kInfantry, 2030, 1);
+        b.add(kInfantry, 2019, 0);
+        b.add(kInfantry, f1, 1);
+        b.add(kInfantry, f2, 1);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(),
+                                                                    kBeginnerNoLog);
+        CHECK(r.slotOutcome == 5);
+        CHECK(r.morale.kind == CombatOutcomeKind::kSurrenderDestroy);
+        CHECK(b.state.unitsAt(2020).empty());
+    }
+    SECTION("a search result equal to the unit's own hex traps it (498c99)") {
+        SearchBoard fresh;
+        const int f = fresh.add(kInfantry, 2020, 1);
+        fresh.add(kInfantry, 2019, 0);
+        const int fromTarget = resolveDefenderSlotOutcome(fresh.state, f, 1, 2019, 2020, fresh.tables(),
+                                                          kBeginnerNoLog).morale.retreatHexId;
+        REQUIRE(fromTarget != -1);
+        SearchBoard b;
+        const int d = b.add(kInfantry, fromTarget, 1);  // already where the search from 2020 leads
+        b.add(kInfantry, 2019, 0);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(),
+                                                                    kBeginnerNoLog);
+        CHECK(r.slotOutcome == 5);
+        CHECK(r.morale.kind == CombatOutcomeKind::kSurrenderDestroy);
+    }
+}
+
 
 namespace {
 // {id, class, formation, Flee, Morale, O-Defend, H-Defend}: the fleeTerrain shape plus
@@ -868,8 +1009,8 @@ struct FoundBranchBoard {
         o.men = o.origMen = 1000;
         o.stat7 = o.stat8 = 50;
     }
-    MoraleOutcomeResult resolve(int difficulty, int timeOfDayBonus, Rng& rng) {
-        return b.resolveMorale(unit, opp, 302, RetreatRollInputs{difficulty, timeOfDayBonus, rng});
+    MoraleOutcomeResult resolve(int difficulty, int timeOfDayBonus, DecrementLog* log) {
+        return b.resolveMorale(unit, opp, 302, StatRollInputs{difficulty, timeOfDayBonus, log});
     }
     MoraleOutcomeResult resolve() { return b.resolveMorale(unit, opp, 302); }
     BattleUnit& u() { return b.state.units[size_t(unit)]; }
@@ -911,12 +1052,13 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
     SECTION("morale: 467860 at the origin, before the 44d710 move (Tree Morale 6 at 202 only)") {
         FoundBranchBoard f(kInfantry);
         BattleState atOrigin = f.b.state;
+        atOrigin.units[size_t(f.unit)].stat8 = 36;  // the found branch's rolls come first: f(4, 65), f(2, 65)
+        atOrigin.units[size_t(f.unit)].stat7 = 38;
         const int expected =
-            refreshUnitMorale(atOrigin, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles, f.b.map);
+            refreshUnitMorale(atOrigin, f.unit, f.b.tables());
         BattleState atDestination = f.b.state;
         atDestination.moveUnit(f.unit, 103);
-        REQUIRE(refreshUnitMorale(atDestination, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles,
-                                  f.b.map) != expected);
+        REQUIRE(refreshUnitMorale(atDestination, f.unit, f.b.tables()) != expected);
         REQUIRE(expected != 54);
         REQUIRE(f.resolve().kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat9 == expected);
@@ -950,12 +1092,10 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
     }
 }
 
-TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackOptions -> RetreatRollInputs)",
+TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackOptions -> StatRollInputs)",
           "[stage15][retreat-search]") {
     // The found-branch board as a real melee attack (opponent on 302 attacks the unit on
-    // 202). A constant draw of 55 hits at p 65 (difficulty 0) and misses at p 50
-    // (difficulty 1); at difficulty 1 every stat roll of the attack misses, so the
-    // retreating defender keeps stat7/stat8 40 only if the found branch got difficulty 1.
+    // 202) at difficulty 1: the found branch's two records carry p 50 (65 at difficulty 0).
     FoundBranchBoard f(kInfantry);
     BattleUnit& att = f.b.state.units[size_t(f.opp)];
     att.weaponIdx = 0;  // makeWeapons 501, melee
@@ -967,22 +1107,26 @@ TEST_CASE("resolveAttack hands its difficulty to the found-branch rolls (AttackO
     AttackOptions opts;
     opts.eligibility.difficulty = 1;
     FixedRng r55(55);
-    const AttackResult r = resolveAttack(f.b.state, f.opp, 202, f.b.types, f.b.weapons, f.b.terrain, f.b.trans,
-                                         f.b.tiles, f.b.map, r55, nullptr, opts);
+    const AttackResult r = resolveAttack(f.b.state, f.opp, 202,
+                                         {f.b.types, f.b.weapons, f.b.map, f.b.tiles, f.b.terrain, f.b.trans},
+                                         r55, nullptr, opts);
     REQUIRE(r.ok);
     REQUIRE(r.defenderRetreated);
     REQUIRE(f.u().hexId == 103);
-    CHECK(f.u().stat8 == 40);
-    CHECK(f.u().stat7 == 40);
+    std::vector<DecrementRecord> found;
+    for (const DecrementRecord& rec : r.decrementLog)
+        if (rec.source == DecrementSource::kFoundBranch) found.push_back(rec);
+    REQUIRE(found.size() == 2);
+    for (const DecrementRecord& rec : found) CHECK(rec.p == 50);
 }
 
-TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (AttackOptions -> RetreatRollInputs)",
+TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (AttackOptions -> StatRollInputs)",
           "[stage15][retreat-search]") {
-    // A Range-1 attack (kShortNoReturn: no return fire, no second exchange) with every
-    // draw a hit. The defender's stat losses are the hex decrement, the hot-lead rolls and,
-    // when it finds a hex, the found branch; a twin board whose neighbours are unresolved
-    // traps it instead, so the difference is the found branch alone: N8 = round((7 + b) *
-    // 0.5), N7 = round((4 + b) * 0.5).
+    // A Range-1 attack (kShortNoReturn: no return fire, no second exchange). The defender's
+    // stat losses are the hex decrement, the hot-lead rolls and, when it finds a hex, the found
+    // branch; a twin board whose neighbours are unresolved traps it instead, so the difference
+    // is the found branch alone: f(N8) and f(N7), N8 = round((7 + b) * 0.5), N7 = round((4 + b) *
+    // 0.5) -- 4 and 2 (losses 4, 2) with no boost, 6 and 4 (losses f(6, 65) = 5, 4) with boost 4.
     const auto lossesAt = [](int boost, bool trapped) {
         FoundBranchBoard f(kInfantry);
         if (trapped) {
@@ -997,15 +1141,16 @@ TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (
         f.b.state.currentSide = 1;
         AttackOptions opts;
         opts.timeOfDayBonus = boost;
-        FixedRng hit(0);
-        const AttackResult r = resolveAttack(f.b.state, f.opp, 202, f.b.types, f.b.weapons, f.b.terrain, f.b.trans,
-                                             f.b.tiles, f.b.map, hit, nullptr, opts);
+        FixedRng combatDraws(0);  // firepower and leader rolls only; the stat rolls draw nothing (T2b)
+        const AttackResult r = resolveAttack(f.b.state, f.opp, 202,
+                                             {f.b.types, f.b.weapons, f.b.map, f.b.tiles, f.b.terrain, f.b.trans},
+                                             combatDraws, nullptr, opts);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
         REQUIRE((trapped ? r.defenderTrappedDestroyed : r.defenderRetreated));
         return std::pair{f.u().stat8, f.u().stat7};
     };
-    for (const auto& [boost, n8, n7] : std::vector<std::array<int, 3>>{{0, 4, 2}, {4, 6, 4}}) {
+    for (const auto& [boost, n8, n7] : std::vector<std::array<int, 3>>{{0, 4, 2}, {4, 5, 4}}) {
         INFO("boost " << boost);
         const auto [found8, found7] = lossesAt(boost, false);
         const auto [trapped8, trapped7] = lossesAt(boost, true);
@@ -1017,55 +1162,52 @@ TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (
 TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 00467340 (stat7, O-Defend) through "
           "00466b80, before the 00467860 refresh", "[stage15][retreat-search]") {
     // Tree H-Defend 7, O-Defend -4 at the origin: N = round((|v| + boost if |v| > 0) * 0.5) =
-    // 4 and 2 with no boost; each of the N draws (rand() % 100) below p takes a point,
-    // floored at 1. p = 65 at difficulty 0, 50 at 1.
-    SECTION("every draw hits at difficulty 0: stat8 -4, stat7 -2, six draws") {
+    // 4 and 2 with no boost; each stat drops by f(N, p) (00466b80, srand(0) per call), floored at
+    // 1. p = 65 at difficulty 0, 50 at 1.
+    SECTION("difficulty 0: stat8 -f(4) = -4, then stat7 -f(2) = -2, recorded health first") {
         FoundBranchBoard f(kInfantry);
-        ScriptedRng rng({0});
-        REQUIRE(f.resolve(0, 0, rng).kind == CombatOutcomeKind::kRetreat);
+        DecrementLog log;
+        REQUIRE(f.resolve(0, 0, &log).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat8 == 36);
         CHECK(f.u().stat7 == 38);
-        CHECK(rng.calls.size() == 6);
+        CHECK(log == DecrementLog{{f.unit, DecrementSource::kFoundBranch, 5, 8, 4, 65, 40, 36},
+                                  {f.unit, DecrementSource::kFoundBranch, 5, 7, 2, 65, 40, 38}});
     }
-    SECTION("order: stat8's four draws come first") {
-        FoundBranchBoard f(kInfantry);
-        ScriptedRng rng({0, 0, 0, 0, 99});
-        REQUIRE(f.resolve(0, 0, rng).kind == CombatOutcomeKind::kRetreat);
-        CHECK(f.u().stat8 == 36);
-        CHECK(f.u().stat7 == 40);
-    }
-    SECTION("difficulty: a draw of 55 hits at p 65 (difficulty 0), misses at p 50 (difficulty 1)") {
+    SECTION("difficulty: N 5 (boost 2) loses f(5, 65) = 5 at p 65 and f(5, 50) = 4 at p 50") {
         FoundBranchBoard easy(kInfantry);
-        FixedRng r55(55);
-        REQUIRE(easy.resolve(0, 0, r55).kind == CombatOutcomeKind::kRetreat);
-        CHECK(easy.u().stat8 == 36);
+        REQUIRE(easy.resolve(0, 2, nullptr).kind == CombatOutcomeKind::kRetreat);
+        CHECK(easy.u().stat8 == 35);
         FoundBranchBoard normal(kInfantry);
-        REQUIRE(normal.resolve(1, 0, r55).kind == CombatOutcomeKind::kRetreat);
-        CHECK(normal.u().stat8 == 40);
+        REQUIRE(normal.resolve(1, 2, nullptr).kind == CombatOutcomeKind::kRetreat);
+        CHECK(normal.u().stat8 == 36);
     }
     SECTION("00466610 boost 2 before the halving: N = round(9 * 0.5) = 5 and round(6 * 0.5) = 3") {
         FoundBranchBoard f(kInfantry);
-        FixedRng hit(0);
-        REQUIRE(f.resolve(0, 2, hit).kind == CombatOutcomeKind::kRetreat);
+        DecrementLog log;
+        REQUIRE(f.resolve(0, 2, &log).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat8 == 35);
         CHECK(f.u().stat7 == 37);
+        REQUIRE(log.size() == 2);
+        CHECK(log[0].n == 5);
+        CHECK(log[1].n == 3);
     }
-    SECTION("a zero field takes no boost (467429 jle): H-Defend 0 gives no stat8 draw") {
+    SECTION("a zero field takes no boost (467429 jle): H-Defend 0 gives N 0 for stat8") {
         FoundBranchBoard f(kInfantry, /*treeODefend=*/-4, /*treeHDefend=*/0);
-        ScriptedRng rng({0});
-        REQUIRE(f.resolve(0, 2, rng).kind == CombatOutcomeKind::kRetreat);
+        DecrementLog log;
+        REQUIRE(f.resolve(0, 2, &log).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat8 == 40);
         CHECK(f.u().stat7 == 37);
-        CHECK(rng.calls.size() == 3);
+        REQUIRE(log.size() == 2);
+        CHECK(log[0].n == 0);
+        CHECK(log[1].n == 3);
     }
     SECTION("floored at 1 (467307, 4674a7)") {
         FoundBranchBoard f(kInfantry);
         f.u().stat8 = 2;
         f.u().stat7 = 1;
-        FixedRng hit(0);
         // stat7/stat8 below the 30 breakpoint: routCheck's other gates decide, so only
         // the found branch matters here, whatever the kind.
-        const MoraleOutcomeResult out = f.resolve(0, 0, hit);
+        const MoraleOutcomeResult out = f.resolve(0, 0, nullptr);
         REQUIRE(out.retreat.retreated);
         CHECK(f.u().stat8 == 1);
         CHECK(f.u().stat7 == 1);
@@ -1076,12 +1218,28 @@ TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 004
         rolled.units[size_t(f.unit)].stat8 = 36;
         rolled.units[size_t(f.unit)].stat7 = 38;
         const int expected =
-            refreshUnitMorale(rolled, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles, f.b.map);
+            refreshUnitMorale(rolled, f.unit, f.b.tables());
         BattleState unrolled = f.b.state;
-        REQUIRE(refreshUnitMorale(unrolled, f.unit, f.b.types, f.b.weapons, f.b.terrain, f.b.trans, f.b.tiles,
-                                  f.b.map) != expected);
-        FixedRng hit(0);
-        REQUIRE(f.resolve(0, 0, hit).kind == CombatOutcomeKind::kRetreat);
+        REQUIRE(refreshUnitMorale(unrolled, f.unit, f.b.tables()) != expected);
+        REQUIRE(f.resolve(0, 0, nullptr).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat9 == expected);
     }
+}
+
+TEST_CASE("00498990 re-places the attacker with 00497550, which rebuilds the destination cell in roster order "
+          "(task-time pin B9)",
+          "[stage16][relocation]") {
+    // A lifted attacker (index 0) whose own hex refuses it (unresolved terrain): step 2 takes 2120, where a
+    // stack-compatible friend with a HIGHER index already stands. Appending would list [1, 0]; 00412950 lists
+    // roster order, [0, 1].
+    SearchBoard b;
+    const int a = b.add(kInfantry, 2020, 0);
+    const int gun = b.add(kArtillery, 2120, 0);
+    b.add(kInfantry, 2220, 1);
+    REQUIRE(gun > a);
+    b.block(2020);
+    b.state.moveUnit(a, -1);
+    const MoraleOutcomeResult out = relocateBrokenAttacker(b.state, a, 1, 2020, 2220, b.tables());
+    CHECK(out.retreatHexId == 2120);
+    CHECK(b.state.unitsAt(2120) == std::vector<int>{a, gun});
 }

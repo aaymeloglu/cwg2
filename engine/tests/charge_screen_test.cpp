@@ -769,6 +769,10 @@ BattleModel makeApproachChargeModel(int elev505, int elev506, int stat7) {
     m.state.units[0].stat9 = 90;
     rules_test::passDifficultyGate(m.state.units[0]);
     m.state.moralePool[0] = 1000;
+    // The target stands (Stage 16 T7): a zero-stat one breaks before the volleys and the charger would
+    // capture its hex, moving off the approach hex these tests read.
+    BattleUnit& target = m.state.units[1];
+    target.stat7 = target.stat8 = target.stat9 = target.stat10 = target.stat11 = 99;
     return m;
 }
 }  // namespace
@@ -1182,6 +1186,7 @@ void standFastChargeDefender(BattleModel& m, bool combatClass = false) {
     if (combatClass) {
         m.state.units[1].unitTypeIdx = 1;
         m.set.roster.units[1].unitTypeId = 9002;
+        rules_test::standInLine(m.state.units[1]);  // class 1 in formation 0 would be a 00463840 surprise target
     }
     auto& d = m.state.units[1];
     d.stat7 = d.stat8 = 90;
@@ -1299,14 +1304,18 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
         CHECK(std::find(lines.begin(), lines.end(), charges[0]) < std::find(lines.begin(), lines.end(), attacks[0]));
     }
     INFO(attacks[0]);
-    REQUIRE(attacks[0].find("|out=att:none/def:none") != std::string::npos);
+    // T7: an attacker whose slot outcome broke relocates (00498990): 1 withdraws (string 29, supply -2).
+    const char* attackerOut = attackerAggregate == CombatOutcomeKind::kRetreat ? "retreat"
+                              : attackerAggregate == CombatOutcomeKind::kRout  ? "rout"
+                                                                               : "none";
+    REQUIRE(attacks[0].find(std::string("|out=att:") + attackerOut + "/def:none") != std::string::npos);
     const auto cas = attacks[0].find("|cas=att:");
     REQUIRE(cas != std::string::npos);
     const int attackerCas = std::stoi(attacks[0].substr(cas + 9));
     const int defenderCas = std::stoi(attacks[0].substr(attacks[0].find("/def:", cas) + 5));
     CHECK(a.men == before.units[size_t(attacker)].men - attackerCas);
     CHECK(d.men == before.units[size_t(defender)].men - defenderCas);
-    const auto morale = comboMoraleAndVp(a.men, attackerAggregate, d.men, CombatOutcomeKind::kNone,
+    const auto morale = comboMoraleAndVp(a.men, attackerAggregate, {{d.men, CombatOutcomeKind::kNone}},
         {a.origMen, a.men, attackerCas}, {{d.origMen, d.men, defenderCas}});
     CHECK(state.moralePool[0] == before.moralePool[0] + morale.attackerPoolDelta - price);
     CHECK(state.moralePool[1] == before.moralePool[1] + morale.defenderPoolDelta);
@@ -1323,7 +1332,12 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
     CHECK(state.unitsAt(506) == std::vector<int>{defender});
     CHECK(a.mp == 0);
     CHECK(a.fired);
-    CHECK(a.supply == 7);
+    // The exchange's -1, a second -1 when a held Charge fights exchange 2 (48bed2, T8), and 498b6a's -2 on a
+    // withdrawal.
+    const auto meleeLines = linesWithPrefix(lines, "MELEE|");
+    REQUIRE(meleeLines.size() == 1);
+    const bool exchange2 = meleeLines[0].find("|exch=2|") != std::string::npos;
+    CHECK(a.supply == 8 - 1 - (exchange2 ? 1 : 0) - (attackerAggregate == CombatOutcomeKind::kRetreat ? 2 : 0));
     CHECK_FALSE(a.dugIn);
     auto expectedOwners = before.vpOwner;
     if (approach) expectedOwners[505] = 0;
@@ -1380,11 +1394,19 @@ TEST_CASE("Approach paid consent Yes and No", "[stage13][charge-integration]") {
                     CHECK(BattleScreenTestApi::chargeModal(s)->message().find("60") != std::string::npos);
                     checkChargePurity(s, before, saved, logPath, undo);
                     s.handleEvent(h.ctx, UiEvent::key(yes ? UiKey::Enter : UiKey::Escape));
+                    if (yes && rear) {
+                        // 00491260 4915be: after the Charge consent (rung 6), the rear notice; OK attacks.
+                        REQUIRE(BattleScreenTestApi::orderNoticeOpen(s));
+                        CHECK(BattleScreenTestApi::orderNoticeTitle(s) == kNoticeTitleText);
+                        CHECK(BattleScreenTestApi::orderNoticeText(s) == kAttackFromBehindText);
+                        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+                    }
                     if (yes) {
                         checkChargeSuccess(s, before, logPath, approach, true, 3, 60);
                         // Return fire changes pricing-unit strength, but the accepted
                         // pre-exchange price remains60 in both melee-family wrappers.
-                        CHECK(s.model().state.units[0].men == 99);
+                        // (one man per exchange: two when the held Charge fights exchange 2, T8)
+                        CHECK(s.model().state.units[0].men < 100);
                         const auto attackLog = linesWithPrefix(readLines(logPath), "ATK|");
                         REQUIRE(attackLog.size() == 1);
                         CHECK(attackLog[0].find(rear ? "|kind=rearAttack" : "|kind=melee") != std::string::npos);

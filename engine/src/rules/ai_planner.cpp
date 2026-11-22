@@ -546,15 +546,15 @@ int countEnemiesWithinRange(const BattleState& state, int unitIdx, int hexId, in
 }
 
 bool aiShouldCharge(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
-                    const SpreadTable& weapons) {
+                    const SpreadTable& weapons, int difficulty) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     if (unit.supply < 4) return false;
 
-    const int own = unitFireEstimate(state, unitIdx, unitTypes, weapons);  // combat_DrlUnitFireEstimate
+    const int own = unitFireEstimate(state, unitIdx, unitTypes, weapons, difficulty);  // combat_DrlUnitFireEstimate
 
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
     if (occupants.empty()) return false;  // defensive -- see this function's own header citation
-    const int def = hexFireEstimate(state, occupants[0], unitTypes, weapons);  // combat_DrlHexFireEstimateSum
+    const int def = hexFireEstimate(state, occupants[0], unitTypes, weapons, difficulty);  // combat_DrlHexFireEstimateSum
     if (def < 1) return true;
 
     // class==5 && formation==0 ("mounted cavalry" per the raw bytes' own

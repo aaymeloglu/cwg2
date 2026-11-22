@@ -15,14 +15,16 @@ namespace cwg2 {
 // main.cpp's --grind-unit dev harness (process-improvement tool, Stage 8):
 // four gameplay-visible bugs this stage were invisible to shard-review and
 // obvious the moment anyone printed a real per-attack trajectory -- this is
-// that five-second check, standing. `ok==false` means `defenderRosterId`/
-// `attackerRosterId` (the .UDT id column, the ids the owner sees) didn't
+// that five-second check, standing. `ok==false` means `request.defenderRosterId`/
+// `request.attackerRosterId` (the .UDT id column, the ids the owner sees) didn't
 // resolve to a real ON-BOARD unit; `error` then holds a message (a few real
 // ids, so the next attempt has something to copy) and `lines` is empty.
 // `lines` is the FULL text to print, one line per std::string, in order: a
 // "# grind-unit ..." header naming the seed/defender/attacker/attack count,
-// one "GRIND|..." line per attack actually resolved, and a final
-// "GRIND-SUMMARY|..." line. Returned as data (not written to stdout
+// one "GRIND|..." line per attack actually resolved (after it, for a melee
+// dispatch, one "GRIND-MELEE|..." line (meleeLogFields), then one
+// "GRIND-DEC|..." line per stat-decrement call (decrementLogFields)), and a
+// final "GRIND-SUMMARY|..." line. Returned as data (not written to stdout
 // directly) so a test can assert on it without capturing process output --
 // main.cpp's --grind-unit handler is the only real caller that prints these.
 struct GrindRunResult {
@@ -31,9 +33,9 @@ struct GrindRunResult {
     std::vector<std::string> lines;
 };
 
-// Resolves `defenderRosterId` and either `attackerRosterId` or the nearest
-// LIVING enemy unit (opposite side, minimum rules::hexDistance), then up to
-// `attacks` times: teleports the attacker adjacent to the defender directly
+// Resolves `request.defenderRosterId` and either `request.attackerRosterId` or
+// the nearest LIVING enemy unit (opposite side, minimum rules::hexDistance),
+// then up to `request.attacks` times: teleports the attacker adjacent to the defender directly
 // via BattleState::moveUnit (a documented dev bypass of movement legality --
 // this instrument measures combat RESOLUTION, not pathing), refreshes its
 // mp/supply/fired directly (a second documented bypass -- the dev-irrelevant
@@ -71,7 +73,7 @@ struct GrindRunResult {
 // unit); it prints an honest "destroyed by casualties -- no morale check
 // ran" label instead.
 //
-// Deterministic: `seed` feeds a fresh StdRng, echoed in the header line.
+// Deterministic: `request.seed` feeds a fresh StdRng, echoed in the header line.
 // `unitTypes`/`weapons`/`terrFx`/`transFx`/`tileInfo` are the SAME loaded
 // gamedata tables BattleScreen::enter() would load from `model`'s own data
 // root -- passed in already-loaded (not a path) so this function does no
@@ -79,8 +81,19 @@ struct GrindRunResult {
 // file's own tests reuse the SAME parseSpreadTable/parseTerrFx/... in-memory
 // builders combat_test.cpp/battle_screen_test.cpp already use) -- main.cpp's
 // own --grind-unit handler is the one real caller that loads them from disk.
+// The run parameters (Stage 16 T2 fold of the former trailing defenderRosterId /
+// attackerRosterId / attacks / seed, adding `charge`).
+struct GrindRequest {
+    int defenderRosterId = 0;
+    std::optional<int> attackerRosterId;  // nullopt: the nearest living enemy
+    int attacks = 1;
+    uint32_t seed = 1;
+    // --grind-charge: every attack is a Charge (AttackOptions::charge, chargeRolls 0, so the
+    // unit-zero price is 0); the supply bypass covers the melee ladder's rung 8.
+    bool charge = false;
+};
 GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, const SpreadTable& weapons,
                               const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
-                              int defenderRosterId, std::optional<int> attackerRosterId, int attacks, uint32_t seed);
+                              const GrindRequest& request);
 
 }  // namespace cwg2

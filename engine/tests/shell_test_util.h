@@ -312,4 +312,22 @@ inline BattleModel buildFixtureModel(ScenarioSet set, int playerSide = 0, int su
     return m;
 }
 
+// Stage 8 W1-C --combat-log diagnostics: the two small helpers every
+// combat-log- or grind-reading test (battle_screen_test.cpp, charge_screen_test.cpp,
+// melee_log_test.cpp) shares.
+inline std::vector<std::string> readLines(const std::filesystem::path& path) {
+    std::vector<std::string> lines;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(line);
+    return lines;
+}
+
+inline std::vector<std::string> linesWithPrefix(const std::vector<std::string>& lines, const std::string& prefix) {
+    std::vector<std::string> out;
+    for (const std::string& l : lines)
+        if (l.rfind(prefix, 0) == 0) out.push_back(l);
+    return out;
+}
+
 }  // namespace cwg2::test
