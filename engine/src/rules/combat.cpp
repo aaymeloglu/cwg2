@@ -1494,8 +1494,12 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
                                     .coverRearState = false,
                                     .indirectFireMultiplier = forwardIndirectMultiplier};
         // Main/forward round: the defender is the victim -> Prepared cover is eligible (Batch C2).
+        // The leader roll's rear argument (00462a60 arg 5, +0.05 at 462bda) is fixed per wrapper, not the
+        // attack's rear flag (#72): 0048dee0 pushes 1 (48e26a); 0048e740 pushes ebx, zeroed at 48ea4f and
+        // not rewritten before 48ec5a.
         const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, SeverityInputs{.preparedCoverEligible = true},
-                                         /*leaderArg=*/0, /*leaderRearBonus=*/result.rearAttack,
+                                         /*leaderArg=*/0,
+                                         /*leaderRearBonus=*/result.dispatch == CombatDispatch::kShortNoReturn,
                                          &result.defenderCasualties);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/false);
