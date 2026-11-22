@@ -1849,7 +1849,7 @@ TEST_CASE("comboMoraleAndVp: cross-term math -- attackerDelta = round(defenderMe
     // Mutation guard: a (wrong) strict-negation implementation would print
     // defenderDelta == -65 here instead of the correct -10.
     const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
-                                          /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy,
+                                          /*defenders=*/{{200, CombatOutcomeKind::kSurrenderDestroy}},
                                           CasualtyRatioInput{}, {});
     CHECK(d.attackerDelta == 65);
     CHECK(d.defenderDelta == -10);
@@ -1867,7 +1867,7 @@ TEST_CASE("comboMoraleAndVp: kNone contributes ZERO weight (both low and high) r
     // 2-round(500*0.1)=2-50=-48 instead of the expected +2, and defenderDelta
     // would read round(500*0.2)-1=99 instead of -1.
     const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/500, CombatOutcomeKind::kNone,
-                                          /*defenderMen=*/10, CombatOutcomeKind::kRetreat,
+                                          /*defenders=*/{{10, CombatOutcomeKind::kRetreat}},
                                           CasualtyRatioInput{}, {});
     CHECK(d.attackerDelta == 2);
     CHECK(d.defenderDelta == -1);
@@ -1882,7 +1882,7 @@ TEST_CASE("comboMoraleAndVp: same outcome, same strength on BOTH sides yields EQ
     // not a negated pair. Mutation guard: a (wrong) strict-negation
     // implementation would print defenderDelta == -10 here.
     const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRetreat,
-                                          /*defenderMen=*/100, CombatOutcomeKind::kRetreat,
+                                          /*defenders=*/{{100, CombatOutcomeKind::kRetreat}},
                                           CasualtyRatioInput{}, {});
     CHECK(d.attackerDelta == 10);
     CHECK(d.defenderDelta == 10);
@@ -1891,12 +1891,12 @@ TEST_CASE("comboMoraleAndVp: same outcome, same strength on BOTH sides yields EQ
 TEST_CASE("comboMoraleAndVp: both sides kNone (a fully steady attack) -- both deltas land at "
           "exactly 0, for every strength pairing [RE 00462190 -- both weight tables map kNone to "
           "0.0, combat_invariants.h's own A3 invariant mirrors this]") {
-    const MoraleDelta d1 = comboMoraleAndVp(137, CombatOutcomeKind::kNone, 251, CombatOutcomeKind::kNone,
+    const MoraleDelta d1 = comboMoraleAndVp(137, CombatOutcomeKind::kNone, {{251, CombatOutcomeKind::kNone}},
                                             CasualtyRatioInput{}, {});
     CHECK(d1.attackerDelta == 0);
     CHECK(d1.defenderDelta == 0);
     const MoraleDelta d2 =
-        comboMoraleAndVp(0, CombatOutcomeKind::kNone, 0, CombatOutcomeKind::kNone, CasualtyRatioInput{}, {});
+        comboMoraleAndVp(0, CombatOutcomeKind::kNone, {}, CasualtyRatioInput{}, {});
     CHECK(d2.attackerDelta == 0);
     CHECK(d2.defenderDelta == 0);
 }
@@ -1922,7 +1922,7 @@ TEST_CASE("comboMoraleAndVp: casualty-ratio half (W2-A corrected pin) -- ratioTe
     const CasualtyRatioInput attackerRatio{/*origMen=*/100, /*men=*/80, /*thisAttackCasualties=*/20};
     const std::vector<CasualtyRatioInput> defenderRatios = {{/*origMen=*/200, /*men=*/160, /*thisAttackCasualties=*/40}};
     const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/999, CombatOutcomeKind::kNone,
-                                          /*defenderMen=*/999, CombatOutcomeKind::kNone, attackerRatio,
+                                          /*defenders=*/{{999, CombatOutcomeKind::kNone}}, attackerRatio,
                                           defenderRatios);
     CHECK(d.attackerDelta == 30);
     CHECK(d.defenderDelta == -12);
@@ -1950,7 +1950,7 @@ TEST_CASE("comboMoraleAndVp: VP/pool outputs on the cross-term fixture -- pool[s
     // the banker's-rounding 6 a round-half-to-even implementation would give).
     // -10*0.1=-1.0 is exact, no rounding ambiguity on the defender side here.
     const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
-                                          /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy,
+                                          /*defenders=*/{{200, CombatOutcomeKind::kSurrenderDestroy}},
                                           CasualtyRatioInput{}, {});
     CHECK(d.attackerDelta == 65);
     CHECK(d.defenderDelta == -10);
@@ -1975,7 +1975,7 @@ TEST_CASE("comboMoraleAndVp: attacker gate -- CLOSED (no pool/VP write) when att
     // false), zeroing BOTH attacker pool/VP fields; the defender pair is
     // untouched by the attacker's own gate.
     const MoraleDelta closed = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
-                                               /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy,
+                                               /*defenders=*/{{200, CombatOutcomeKind::kSurrenderDestroy}},
                                                CasualtyRatioInput{}, {}, /*attackerDefenderSameSide=*/true);
     CHECK(closed.attackerDelta == 65);       // unchanged -- the gate never touches this field
     CHECK(closed.attackerPoolDelta == 0);
@@ -1994,7 +1994,7 @@ TEST_CASE("comboMoraleAndVp: attacker gate -- CLOSED (no pool/VP write) when att
     // spec calls for, pinned unconditionally (no gate on the defender at all).
     const CasualtyRatioInput attackerRatio{/*origMen=*/100, /*men=*/100, /*thisAttackCasualties=*/25};
     const MoraleDelta open = comboMoraleAndVp(/*attackerMen=*/0, CombatOutcomeKind::kNone,
-                                             /*defenderMen=*/0, CombatOutcomeKind::kNone, attackerRatio, {},
+                                             /*defenders=*/{{0, CombatOutcomeKind::kNone}}, attackerRatio, {},
                                              /*attackerDefenderSameSide=*/true);
     CHECK(open.attackerDelta == -19);
     CHECK(open.defenderDelta == 25);
@@ -2288,7 +2288,7 @@ TEST_CASE("resolveAttack: a kMelee attack whose attacker slot outcome is a rout 
     const BattleUnit& att = st.units[0];
     const BattleUnit& def = st.units[1];
     const auto aggregate = [&](CombatOutcomeKind attackerOutcome) {
-        return comboMoraleAndVp(att.men, attackerOutcome, def.men, r.defenderOutcomeKind,
+        return comboMoraleAndVp(att.men, attackerOutcome, {{def.men, meleeSlotOutcomeKind(r.defenderSlotOutcome[0])}},
                                 {att.origMen, att.men, r.attackerCasualties},
                                 {{def.origMen, def.men, r.defenderCasualties}}, /*attackerDefenderSameSide=*/false);
     };

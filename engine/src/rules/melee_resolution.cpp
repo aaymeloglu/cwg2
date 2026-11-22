@@ -425,8 +425,10 @@ void resolveMeleeAttack(MeleeContext& ctx) {
 
     // 00462190 walks the defender slots once, reading each slot's men-lost accumulator (0x519e50 + 4i), which
     // spans both exchanges.
-    for (size_t i = 0; i < exchange.n; ++i)
+    for (size_t i = 0; i < exchange.n; ++i) {
         ctx.defenderCasualtiesByIdx.emplace_back(ctx.defenders[i], exchange.defenderMenLost[i]);
+        result.defenderSlotOutcome[i] = exchange.defenderOutcome[i];  // and each slot's final outcome (F6)
+    }
 
     // The wrapper tail (48d1fa / 48d20a): an attacker whose +0xac is 5 (only reachable through the 48cd74
     // quirk value) is deleted by 0046c670 -- off the board, men 0, no casualty tally (task-time pin).

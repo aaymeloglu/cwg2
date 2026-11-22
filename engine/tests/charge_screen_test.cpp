@@ -1315,7 +1315,7 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
     const int defenderCas = std::stoi(attacks[0].substr(attacks[0].find("/def:", cas) + 5));
     CHECK(a.men == before.units[size_t(attacker)].men - attackerCas);
     CHECK(d.men == before.units[size_t(defender)].men - defenderCas);
-    const auto morale = comboMoraleAndVp(a.men, attackerAggregate, d.men, CombatOutcomeKind::kNone,
+    const auto morale = comboMoraleAndVp(a.men, attackerAggregate, {{d.men, CombatOutcomeKind::kNone}},
         {a.origMen, a.men, attackerCas}, {{d.origMen, d.men, defenderCas}});
     CHECK(state.moralePool[0] == before.moralePool[0] + morale.attackerPoolDelta - price);
     CHECK(state.moralePool[1] == before.moralePool[1] + morale.defenderPoolDelta);

@@ -754,8 +754,18 @@ constexpr double kMoraleVpRawScale = 10.0;         // `_DAT_004ea1f8` @ `004ea1f
 constexpr double kSeverityCoverScale = 0.01;       // `_g_FormulaSeverityCoverScale` @ `004ea200`
 }  // namespace
 
-MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
-                            CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
+CombatOutcomeKind meleeSlotOutcomeKind(int slotOutcome) {
+    switch (slotOutcome) {
+        case 1: return CombatOutcomeKind::kRetreat;
+        case 2: return CombatOutcomeKind::kRout;
+        case 5: return CombatOutcomeKind::kSurrenderDestroy;
+        default: return CombatOutcomeKind::kNone;
+    }
+}
+
+MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
+                            const std::vector<DefenderOutcomeInput>& defenderOutcomes,
+                            const CasualtyRatioInput& attackerCasualtyRatio,
                             const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
                             bool attackerDefenderSameSide) {
     // Casualty-ratio half (W2-A): each side's OWN ratioSum dampened by 0.75,
@@ -765,16 +775,20 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
     const int defRatioSum = moraleRatioSum(defenderCasualtyRatios);
 
     // Outcome-class half (W1-B, unchanged): the OPPONENT's own data at the
-    // HIGH weight, minus this side's OWN data at the LOW weight.
-    const int attackerClassAdj = roundHalfAway(defenderMen * moraleWeightHigh(defenderOutcome)) -
-                                 roundHalfAway(attackerMen * moraleWeightLow(attackerOutcome));
+    // HIGH weight, minus this side's OWN data at the LOW weight. Each defender slot is rounded on its own
+    // (462390..46240e).
+    int defendersHigh = 0, defendersLow = 0;
+    for (const DefenderOutcomeInput& d : defenderOutcomes) {
+        defendersHigh += roundHalfAway(d.men * moraleWeightHigh(d.outcome));
+        defendersLow += roundHalfAway(d.men * moraleWeightLow(d.outcome));
+    }
+    const int attackerClassAdj = defendersHigh - roundHalfAway(attackerMen * moraleWeightLow(attackerOutcome));
     // NOT `-attackerClassAdj` -- the two halves are not a zero-sum pair (an
     // earlier pass here mistakenly claimed they were; both terms can be
     // positive simultaneously, e.g. a mutual engagement where both sides
     // carry a nonzero outcome class -- matching the oracle screenshot's own
     // Attacker +22 / Defender +24, not a signed opposite pair).
-    const int defenderClassAdj = roundHalfAway(attackerMen * moraleWeightHigh(attackerOutcome)) -
-                                 roundHalfAway(defenderMen * moraleWeightLow(defenderOutcome));
+    const int defenderClassAdj = roundHalfAway(attackerMen * moraleWeightHigh(attackerOutcome)) - defendersLow;
     MoraleDelta out;
     out.attackerDelta = defRatioSum - roundHalfAway(atkRatioSum * kMoraleRatioDampenFactor) + attackerClassAdj;
     out.defenderDelta = atkRatioSum - roundHalfAway(defRatioSum * kMoraleRatioDampenFactor) + defenderClassAdj;
@@ -1856,16 +1870,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // 00462190's attacker input: for melee the final attacker SLOT outcome (0x519e48), whose
         // weights apply only to 1, 2 and 5 (task-time pin: any other value, the 48cd74 quirk's men count
         // included, weighs 0); the ranged and short wrappers keep the attacker's presentation kind.
-        const auto slotKind = [](int slot) {
-            switch (slot) {
-                case 1: return CombatOutcomeKind::kRetreat;
-                case 2: return CombatOutcomeKind::kRout;
-                case 5: return CombatOutcomeKind::kSurrenderDestroy;
-                default: return CombatOutcomeKind::kNone;
-            }
-        };
         const CombatOutcomeKind aggregateAttackerOutcome =
-            isMeleeDispatch(result.dispatch) ? slotKind(result.attackerSlotOutcome) : result.attackerOutcomeKind;
+            isMeleeDispatch(result.dispatch) ? meleeSlotOutcomeKind(result.attackerSlotOutcome)
+                                             : result.attackerOutcomeKind;
         // Casualty-ratio half's own real inputs (W2-A, combat.h's own
         // citation): the attacker's post-attack (origMen, men,
         // thisAttackCas=result.attackerCasualties -- the SAME single
@@ -1890,9 +1897,18 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // `DAT_004f9ef8` pin) -- true only on friendly fire (an indirect miss
         // scattered onto a friendly-occupied hex, P-12), false for every attack
         // on an enemy-occupied hex.
-        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome, primaryDefender.men,
-                                                    result.defenderOutcomeKind, attackerCasualtyRatio,
-                                                    defenderCasualtyRatios,
+        // The outcome-class half (audit F6): melee weighs every defender slot by its own final slot outcome
+        // (1, 2, 5; anything else 0); the ranged and short wrappers keep the primary's presentation kind.
+        std::vector<DefenderOutcomeInput> defenderOutcomes;
+        if (isMeleeDispatch(result.dispatch)) {
+            for (size_t i = 0; i < defenders.size() && i < result.defenderSlotOutcome.size(); ++i)
+                defenderOutcomes.push_back(
+                    {state.units[size_t(defenders[i])].men, meleeSlotOutcomeKind(result.defenderSlotOutcome[i])});
+        } else {
+            defenderOutcomes.push_back({primaryDefender.men, result.defenderOutcomeKind});
+        }
+        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome, defenderOutcomes,
+                                                    attackerCasualtyRatio, defenderCasualtyRatios,
                                                     /*attackerDefenderSameSide=*/result.friendlyFire);
         // 00462190:166-175: g_AttackerGlobalMoraleChange (the report's Morale/VPs
         // source, 0048fb20:113 / 00429a10:108) is inside the same-side gate.

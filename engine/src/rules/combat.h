@@ -449,8 +449,18 @@ struct MoraleDelta {
     int attackerVp = 0;         // roundHalfAway(attackerPoolDelta * 0.1) -- vpHexValue/vpAccrued[attacker.side] +=
     int defenderVp = 0;         // roundHalfAway(defenderPoolDelta * 0.1) -- vpHexValue/vpAccrued[defender.side] +=
 };
-MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
-                            CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
+// One defender slot's outcome-class input: 00462190 weighs EVERY defender slot's men by that slot's own
+// outcome (462390..46240e, mirrored at 46257c..462668; audit F6).
+struct DefenderOutcomeInput {
+    int men = 0;
+    CombatOutcomeKind outcome = CombatOutcomeKind::kNone;
+};
+// The weight class 00462190 reads from a melee slot outcome: 1, 2 and 5 weigh; any other value (the
+// 48cd74 quirk's men count included) weighs 0 (task-time pin).
+CombatOutcomeKind meleeSlotOutcomeKind(int slotOutcome);
+MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
+                            const std::vector<DefenderOutcomeInput>& defenderOutcomes,
+                            const CasualtyRatioInput& attackerCasualtyRatio,
                             const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
                             bool attackerDefenderSameSide = false);
 
@@ -1118,6 +1128,8 @@ struct AttackResult {
     MeleeDispatchReason meleeReasonOriginal = MeleeDispatchReason::kOrdinary;
     // 00464330's pre-fire outcome per defender slot (0x519e40 + 4i); -1 = not computed / empty.
     std::array<int, 2> defenderPreFireOutcome{-1, -1};
+    // Melee: each defender slot's final outcome (0x519e40 + 4i) as 00462190 reads it; -1 = no slot.
+    std::array<int, 2> defenderSlotOutcome{-1, -1};
     // The attacker's slot outcome (0x519e48). T2: predictBreakOutcome's value at the early call.
     int attackerSlotOutcome = 0;
     bool captured = false;          // B10 row 2 (T7)

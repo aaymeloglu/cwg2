@@ -804,6 +804,37 @@ TEST_CASE("The melee tails refresh stat9 at the final stats: CR 0x1d on each unf
     }
 }
 
+TEST_CASE("00462190 weighs every defender slot's men by its own final slot outcome (462390..46240e; audit F6)",
+          "[stage16][resolution]") {
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/true);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        const BattleState& st = model.state;
+        REQUIRE(r.defenderSlotOutcome[0] == 0);
+        REQUIRE(r.defenderSlotOutcome[1] != 0);
+        REQUIRE(st.units[2].men > 0);
+        const auto ratio = [&](int idx) {
+            const BattleUnit& u = st.units[size_t(idx)];
+            return CasualtyRatioInput{u.origMen, u.men, before.units[size_t(idx)].men - u.men};
+        };
+        const auto slot = [&](int i) {
+            return DefenderOutcomeInput{st.units[size_t(i + 1)].men, meleeSlotOutcomeKind(r.defenderSlotOutcome[i])};
+        };
+        const auto morale = [&](const std::vector<DefenderOutcomeInput>& outcomes) {
+            return comboMoraleAndVp(st.units[0].men, meleeSlotOutcomeKind(r.attackerSlotOutcome), outcomes,
+                                    ratio(0), {ratio(1), ratio(2)});
+        };
+        const MoraleDelta both = morale({slot(0), slot(1)});
+        REQUIRE(both.defenderDelta != morale({slot(0)}).defenderDelta);  // D1's term is not zero here
+        CHECK(r.defenderMoraleChange == both.defenderDelta);
+        CHECK(r.attackerMoraleChange == both.attackerPoolDelta);
+    }
+}
+
 TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchange 1's terrain pair floors is "
           "routed by exchange 2's ratchet: -3 history in 0048aba0 (clamped at -20), none in 0048c510",
           "[stage16][exchange2]") {
