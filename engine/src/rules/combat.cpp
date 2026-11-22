@@ -1946,6 +1946,16 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         awardVp(state, primaryDefender.side, morale.defenderVp);
     }
 
+    // 0048dee0's tail stat9 refresh (48e567..48e596, #71), after 00498990, 00462190 and 0048f7a0:
+    // 00496e00(0x1d, 1, ...) runs CR 0x1d on each defender whose out flag is clear (496e4b; the ranged
+    // wrappers never set one), then CR 0x1c on the attacker, at their final hexes. A 0-men unit is skipped
+    // (the melee tails' port bound 4). 0048e740 has no tail refresh.
+    if (result.dispatch == CombatDispatch::kShortNoReturn) {
+        for (int defenderIdx : defenders)
+            if (state.units[size_t(defenderIdx)].men > 0) refreshUnitMorale(state, defenderIdx, tables);
+        if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);
+    }
+
     // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution, over the
     // tail's defenders: 0048c510's exchange-2 tail (48dd0a) skips a defender whose out flag is set
     // (resolveMeleeAttack narrows tailDefenders); every other tail visits every slot.
