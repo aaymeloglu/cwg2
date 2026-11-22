@@ -1,7 +1,7 @@
 // Tests for rules/turn.h (Stage 6 Task 7): TurnController::endHalf's pinned
 // ordering (end-half/flip/turn-counter+schedule/start-half), MP/fired
-// resets scoped to the starting side, reinforcement arrival due/deferral/
-// entry-legality via BattleState::addUnit, and isNight's turn_schedule
+// resets, reinforcement arrival (due test, 004dca30 admission, the 00474650
+// fallback, retry) via BattleState::addUnit, and isNight's turn_schedule
 // reuse. Field-mapping/citation discipline mirrors battle_state_test.cpp.
 #include <catch2/catch_test_macros.hpp>
 
@@ -358,6 +358,21 @@ TEST_CASE("a due reinforcement whose stored hex is full arrives on the first adm
     // Odd column 7: 00474650 k = 0 is (7, 6).
     CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 706);
     CHECK(st.unitsAt(706).size() == 1);
+}
+
+TEST_CASE("two reinforcements due on one hex in the same pass: the first is placed before the second is "
+          "tested [RE 004c0320, #78]") {
+    // Both Stack 1: the first takes 707, so the second sees one occupant, fails the stack pair and
+    // falls back to k = 0, (7, 6).
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    ScenarioSet set = makeSet(
+        {makeUnit(2001, /*side=*/1, 707, /*arrivalTurn=*/1, 9002), makeUnit(2002, /*side=*/1, 707, 1, 9002)},
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));
+    REQUIRE(r.arrivals.size() == 2);
+    CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 707);
+    CHECK(st.units[size_t(r.arrivals[1].stateIndex)].hexId == 706);
 }
 
 TEST_CASE("the fallback walks 00474650's k order and skips hexes off the original map [RE 004c0320, #78]") {

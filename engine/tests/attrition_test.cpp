@@ -614,8 +614,8 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle N scales by the leader's +0x70 r
         for (const DecrementRecord& r : log)
             if (r.source == DecrementSource::kRallySettle) settle.push_back(r);
         REQUIRE(settle.size() == 2);
-        CHECK(settle[0].stat == 7);
-        CHECK(settle[1].stat == 8);
+        CHECK(settle[0].stat == 8);  // 00497f60: 00466e40 (stat8), then 00466ff0 (stat7)
+        CHECK(settle[1].stat == 7);
         for (const DecrementRecord& r : settle) {
             CHECK(r.n == c.expectedN);
             CHECK(r.after - r.before == (c.expectedN > 0 ? statRollSuccesses(c.expectedN, r.p) : 0));

@@ -137,10 +137,6 @@ int probeTerrFxId(uint32_t mask, std::initializer_list<uint32_t> bits, const Tra
     return 0;
 }
 
-}  // namespace
-
-namespace {
-
 // 00415680 in full: `rangeField` is the flag's column (flag 1 Flee, flag 0 Move), then the shared tail.
 bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,

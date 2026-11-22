@@ -299,11 +299,11 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
         model_.state, RuleTables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_});
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
     // combat_DrlSweepRoutedUnitsForRally 00497f60): runs for the NEW
-    // (incoming) `model_.state.currentSide` immediately after endHalf's own
-    // flip -- matching the original's own "immediately before FUN_004c02d0"
-    // ordering (endHalf's own arrival/reset pass, above, is order-
-    // independent of this sweep: neither reads mp/fired/movedThisHalf, the
-    // only fields endHalf's own tail touches).
+    // (incoming) `model_.state.currentSide` after endHalf's flip. KNOWN ORDER
+    // DEFECT (Stage 20 review, tracked as a GitHub issue): 004bf710 runs this
+    // sweep BEFORE 004c02d0's arrivals and resets, but endHalf has already run
+    // them here. Arrival admission reads occupancy and a forced retreat changes
+    // it, so the two orders can place units differently.
     // Stage 9 Task 11: real Prefs::difficulty + turn-schedule day-phase boost
     // (BattleScreenInput::statRollInputsForRules).
     sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
