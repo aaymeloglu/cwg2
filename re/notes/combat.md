@@ -9137,10 +9137,22 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
   indirect scatter onto a friendly-occupied hex skips the notice like the original).
 - The notice (`NoticeBox` with a title) is shown to a human attacker only; the AI's turn
   auto-answers `00483e50` audience 3 with no draw (task-time pin), so the AI path never pends.
-- A 0048c510 Charge that reaches exchange 2: a defender flagged in exchange 1 and trapped there is
-  never deleted by the original (the exchange-2 tail `48dd0a` skips flagged slots, so its removal never
-  runs); the port evicts it when exchange 1 resolves it. Lane B review L5; reachable only with two
-  defenders, a held Charge and a trapped flagged defender.
+- A defender trapped by `00498be0` keeps its men and its slot until the wrapper tail in the original:
+  the trapped path (`498cc1..498e53`) tallies its men, lifts it and writes `+0xac` <- 5 and the slot <- 5,
+  with no `+0xbc` store; deletion waits for the tail's `+0xac == 5` test. The port zeroes its men and
+  evicts it at the trap (`retreat.cpp` `retreatOrDestroy`). Consequences in the original that the port
+  does not reproduce (Lane B review L5; whole-stage audit F4, `re/export/stage16-evidence/audit/INDEX.md`):
+  - In a held Charge's exchange 2, an UNFLAGGED defender trapped in exchange 1 fights again at full men
+    (H at `48b94a`/`48d6a5`), takes fire and the terrain pair, and is resolved again; with slot 2 the
+    `+0xac` <- 2 (`48c15c`/`48dafc`) overwrites the 5, and a found retreat places it back, so the tail
+    no longer deletes it (derived from the walked sites, not run). The port's copy has 0 men in exchange 2.
+  - In a 0048c510 Charge that reaches exchange 2, a FLAGGED defender trapped in exchange 1 is never
+    deleted (the exchange-2 tail `48dd0a` skips flagged slots).
+  - `00462190` reads the trapped defender's men before the tail; the port's 0 weighs nothing (F6's
+    outcome term and the casualty-ratio lifetime ratio).
+  Reachable only with two defenders and a held Charge (the first two) or a trap (the third).
+- `00462190` for the ranged and short wrappers still weighs only the primary defender (audit F6 fixed the
+  melee path only; ranged belongs with #53).
 
 
 ## Stage 16 T2d — the attached-org override, `+0xcc` defenses this turn, `00466590` term5 (2026-11-21)
