@@ -349,8 +349,7 @@ struct MeleeExchange {
         BattleUnit& a = state.units[size_t(att)];
         if (attackerOutcome == 0 && state.unitsAt(ctx.targetHex).empty()) {
             a.dugIn = false;
-            state.placeUnitInRosterOrder(att, ctx.targetHex);
-            state.vpOwner[ctx.targetHex] = a.side;
+            state.placeUnitInRosterOrder(att, ctx.targetHex);  // also takes the hex's ownership
             result.captured = true;
             return false;
         }

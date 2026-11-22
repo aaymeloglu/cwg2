@@ -1339,8 +1339,10 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
     const bool exchange2 = meleeLines[0].find("|exch=2|") != std::string::npos;
     CHECK(a.supply == 8 - 1 - (exchange2 ? 1 : 0) - (attackerAggregate == CombatOutcomeKind::kRetreat ? 2 : 0));
     CHECK_FALSE(a.dugIn);
+    // The approach step writes 505's owner (0045c1e0); without one, the lifted attacker's re-place on 505
+    // (00497550 -> 00412950, 412b1d) writes it (#63).
     auto expectedOwners = before.vpOwner;
-    if (approach) expectedOwners[505] = 0;
+    expectedOwners[505] = 0;
     CHECK(state.vpOwner == expectedOwners);
     CHECK(state.supplyPool == before.supplyPool);
     CHECK(s.undoEmpty());
