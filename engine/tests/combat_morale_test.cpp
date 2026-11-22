@@ -2639,6 +2639,30 @@ size_t firstRecord(const AttackResult& r, int unitIdx, DecrementSource source, i
 }
 }  // namespace
 
+TEST_CASE("resolveAttack: 0048dee0 runs the defender terrain pair before its shot, so the Defend columns change "
+          "short-range casualties; 0048e740 runs it after the fire (#70: 48e0dc..48e112)", "[stage18][terrain-pair]") {
+    const auto casualties = [](int weaponId, int defenderHex, int oDefend, int hDefend) {
+        RangedDuel f(4, 5, 101, defenderHex, -1, weaponId);
+        f.terrFx = grassTerrFx(0, 0, oDefend, hDefend);
+        passDifficultyGate(f.st.units[0]);  // the short-range ladder's 004651c0 rung
+        for (BattleUnit& u : f.st.units) u.men = u.origMen = 4000;  // casualties well above the 1-man floor
+        f.st.units[1].stat7 = f.st.units[1].stat8 = 30;             // below 00475180's saturation
+        const AttackResult r = f.attack(defenderHex);
+        REQUIRE(r.ok);
+        return std::make_pair(r.dispatch, r.defenderCasualties);
+    };
+    SECTION("kShortNoReturn: O-/H-Defend 8/14 lower the defender's stat7/stat8 before the shot reads them") {
+        const auto [dispatch, withTerrain] = casualties(502, 102, 8, 14);
+        REQUIRE(dispatch == CombatDispatch::kShortNoReturn);
+        CHECK(withTerrain != casualties(502, 102, 0, 0).second);
+    }
+    SECTION("kRangedMutual: the pair follows the fire, so the casualties do not depend on it") {
+        const auto [dispatch, withTerrain] = casualties(506, 104, 8, 14);
+        REQUIRE(dispatch == CombatDispatch::kRangedMutual);
+        CHECK(withTerrain == casualties(506, 104, 0, 0).second);
+    }
+}
+
 TEST_CASE("resolveAttack: the ranged leader roll's rear argument is fixed per wrapper, 1 in 0048dee0 and 0 in "
           "0048e740, whatever the attack's rear flag (#72: 48e26a; 48ea4f, 48ec5a)", "[stage18][leader-rear]") {
     // Adjacent, so 00463840 can mark the attack rear. Every draw is 3. The shot alone leaves 00462b80's

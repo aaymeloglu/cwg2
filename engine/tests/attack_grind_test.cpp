@@ -268,8 +268,9 @@ TEST_CASE("[corpus] --grind-unit grinds a real BULL1 unit for 5 attacks -- stat9
     }
     // The exact trajectory at the Stage 16 T2b tip (the fixed roller; seed 1 for the firepower and
     // leader draws): re-baselined by the behaviour tasks that move it, never tuned. The attacker is a
-    // short-range Specialist; #72's +0.05 on its leader roll lands a leader hit in attack 3.
-    CHECK(stat9Trajectory == std::vector<int>{65, 61, 55, 51, 46});
+    // short-range Specialist; #72's +0.05 on its leader roll lands a leader hit in attack 3, and #70's
+    // defender terrain pair before the shot lowers every attack's casualties.
+    CHECK(stat9Trajectory == std::vector<int>{65, 61, 55, 51, 47});
     // THE anti-flatline assertion: a real unit taking real repeated attacks
     // does not read the identical stat9 on every line -- this is exactly
     // the signal that was invisible to shard-review and obvious the moment

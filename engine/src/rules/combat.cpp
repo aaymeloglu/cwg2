@@ -1483,6 +1483,13 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     // collapsed `defenders` to size 1; Arm A/B are mutually exclusive in real play, see stackChoiceRequired's
     // own citation).
     const bool twoDefenderStack = result.dispatch == CombatDispatch::kRangedMutual && defenders.size() == 2;
+    const bool shortRange = result.dispatch == CombatDispatch::kShortNoReturn;
+    // 0048dee0 runs every defender's terrain pair 00466870/00466730(D, 3) before its forward fire
+    // (48e0dc..48e112, no men test), so the shot reads the defenders after it (#70). 0048e740 runs its pair
+    // after the fire, beside the hot-lead pair (below).
+    if (shortRange)
+        for (int defenderIdx : defenders)
+            applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, std::nullopt);
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         // A Range >= 1 attacker: the old gate's Range-0 term made the flag 0 (0048dee0 / 0048e740 pass 0).
@@ -1498,15 +1505,19 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         // attack's rear flag (#72): 0048dee0 pushes 1 (48e26a); 0048e740 pushes ebx, zeroed at 48ea4f and
         // not rewritten before 48ec5a.
         const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, SeverityInputs{.preparedCoverEligible = true},
-                                         /*leaderArg=*/0,
-                                         /*leaderRearBonus=*/result.dispatch == CombatDispatch::kShortNoReturn,
+                                         /*leaderArg=*/0, /*leaderRearBonus=*/shortRange,
                                          &result.defenderCasualties);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/false);
-        // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3): both ranged wrappers
-        // carry the defender-role pair in their forward step.
-        if (state.units[size_t(defenderIdx)].men > 0)
-            applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, shot.severity);
+        // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3), in the forward step:
+        // terrain then hot-lead in 0048e740; hot-lead only in 0048dee0 (004674e0/00467640 at 48e28f/48e2a4),
+        // whose terrain pair ran before the fire.
+        if (state.units[size_t(defenderIdx)].men > 0) {
+            if (shortRange)
+                applyHotLeadStatDamage(state, defenderIdx, TerrainDamageClass::kDefend, shot.severity, in.rolls);
+            else
+                applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, shot.severity);
+        }
         // Per-attack morale refresh (00467860, CR 0x1c at 48ed45) before the defender's morale check reads
         // stat9. The original refreshes every defender in a pass after all fire (48ed22..48ed53) and again in
         // the morale loop (48f161); the port's single refresh matches them unless a later defender's shot
