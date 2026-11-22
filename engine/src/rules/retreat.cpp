@@ -219,15 +219,18 @@ void applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, cons
 // The search and its two outcomes. `wrapperRolls` (the found branch's roll inputs) is
 // non-null on the wrappers' 00498be0 path (resolveMoraleOutcome) and null for the
 // half-start stand-in, whose original counterpart is 00497760, not 00498be0 (WATCH S15-B5).
-RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex, const RuleTables& t,
-                                   const StatRollInputs* wrapperRolls) {
+// `targetHex` is g_ComboDefenderHex (0x519e70): 00498be0 searches from it, not from the unit's
+// hex (498c6b..498c87: 0048ab80(unit, [0x519e70], [0x519e74], mode)). The two differ only for a
+// defender resolved again in exchange 2 after it moved in exchange 1 (audit F5).
+RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex, int targetHex,
+                                   const RuleTables& t, const StatRollInputs* wrapperRolls) {
     RetreatResolution result;
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    const std::optional<int> hex = topLevelSearch(state, unitIdx, unit.hexId, attackFromHex, attackFromHex, t);
-    // 498c99..498cad: the unit's own hex (+0x8c), or g_ComboDefenderHex in mode 0,
-    // means trapped. The port's search origin IS the unit's hex, so one test covers
-    // both. A rout's formation and outcome code were already written by the caller.
-    if (hex && *hex != unit.hexId) {
+    const std::optional<int> hex = topLevelSearch(state, unitIdx, targetHex, attackFromHex, attackFromHex, t);
+    // 498c99..498cad: the unit's own hex (+0x8c), or g_ComboDefenderHex in mode 0 (every
+    // caller here), means trapped. A rout's formation and outcome code were already written
+    // by the caller.
+    if (hex && *hex != unit.hexId && *hex != targetHex) {
         unit.attackedFromDir = {};  // 4946c0 and 498f94..498fa9
         if (wrapperRolls) applyFoundBranch(state, unitIdx, t, *wrapperRolls);
         state.moveUnit(unitIdx, *hex);  // 0044d710 -> 0045c1e0
@@ -257,7 +260,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
                                           MoraleOutcome outcome, const RuleTables& t) {
     if (outcome == MoraleOutcome::kStandFast) return {};
-    return retreatOrDestroy(state, unitIdx, attackFromHex, t, nullptr);
+    return retreatOrDestroy(state, unitIdx, attackFromHex, state.units[size_t(unitIdx)].hexId, t, nullptr);
 }
 
 MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
@@ -269,7 +272,7 @@ MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx
 }
 
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
-                                                  const RuleTables& t, const StatRollInputs& rolls) {
+                                                  int targetHex, const RuleTables& t, const StatRollInputs& rolls) {
     DefenderSlotResolution out;
     out.slotOutcome = slotOutcome;
     if (slotOutcome == 0) return out;
@@ -279,7 +282,7 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
     // the second-exchange decrement of the same defender loop (the original fires
     // first): accepted, WATCH S15-B3.
     if (slotOutcome == 2) collapseRoutedUnit(state.units[size_t(unitIdx)]);
-    const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, t, &rolls);
+    const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, &rolls);
     out.morale.retreat = retreat;
     if (retreat.destroyed) {
         out.morale.kind = CombatOutcomeKind::kSurrenderDestroy;
@@ -296,7 +299,10 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const RuleTables& t, const StatRollInputs& rolls, bool coverRearState) {
     const MoraleOutcome outcome = moraleCheck(state, unitIdx, opponentIdx, t, rolls.difficulty, coverRearState);
-    return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, t, rolls).morale;
+    // The ranged and short wrappers resolve a defender still on the target hex.
+    const int targetHex = state.units[size_t(unitIdx)].hexId;
+    return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, targetHex, t, rolls)
+        .morale;
 }
 
 AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attackerIdx, int attackerHex,

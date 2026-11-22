@@ -130,13 +130,14 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
 // (spec "New and changed types"): 0 is a no-op; any other value goes through 00498be0's
 // wrapper path (mode 0, flag 1) -- a 2 collapses first (collapseRoutedUnit), then the
 // found branch or the trapped removal. Returns the slot outcome after it (5 when trapped,
-// 498e3b; otherwise unchanged) and the presentation result.
+// 498e3b; otherwise unchanged) and the presentation result. `targetHex` (g_ComboDefenderHex) is the
+// search origin, and a result equal to it is trapped (498c6b..498cab).
 struct DefenderSlotResolution {
     int slotOutcome = 0;
     MoraleOutcomeResult morale;
 };
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
-                                                  const RuleTables& tables, const StatRollInputs& rolls);
+                                                  int targetHex, const RuleTables& tables, const StatRollInputs& rolls);
 
 // 00498990's destination for a broken attacker (Q6, Q8; the attacker never goes
 // through 00498be0, and 00498990 never removes it -- an outcome-2 attacker then

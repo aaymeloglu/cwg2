@@ -850,7 +850,7 @@ TEST_CASE("resolveDefenderSlotOutcome: slot 0 is a no-op, slot 2 collapses befor
         SearchBoard b;
         const int d = b.add(kInfantry, 2020, 1);
         b.add(kInfantry, 2019, 0);
-        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 0, 2019, b.tables(), kBeginnerNoLog);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 0, 2019, 2020, b.tables(), kBeginnerNoLog);
         CHECK(r.slotOutcome == 0);
         CHECK(r.morale.kind == CombatOutcomeKind::kNone);
         CHECK(b.state.units[size_t(d)].hexId == 2020);
@@ -860,7 +860,7 @@ TEST_CASE("resolveDefenderSlotOutcome: slot 0 is a no-op, slot 2 collapses befor
         SearchBoard b;
         const int d = b.add(kInfantry, 2020, 1);
         b.add(kInfantry, 2019, 0);
-        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 2, 2019, b.tables(), kBeginnerNoLog);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 2, 2019, 2020, b.tables(), kBeginnerNoLog);
         CHECK(r.slotOutcome == 2);
         CHECK(r.morale.kind == CombatOutcomeKind::kRout);
         CHECK(r.morale.retreatHexId != 2020);
@@ -871,11 +871,45 @@ TEST_CASE("resolveDefenderSlotOutcome: slot 0 is a no-op, slot 2 collapses befor
     SECTION("slot 1 with every exit closed: removed, outcome code 5, slot 5 (498e1f, 498e3b)") {
         SearchBoard b;
         const int d = b.enclosedAt2020();
-        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, b.tables(), kBeginnerNoLog);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(), kBeginnerNoLog);
         CHECK(r.slotOutcome == 5);
         CHECK(r.morale.kind == CombatOutcomeKind::kSurrenderDestroy);
         CHECK(b.state.units[size_t(d)].outcomeCode == kOutcomeRemoved);
         CHECK(b.state.unitsAt(2020).empty());
+    }
+    SECTION("a defender that already left the target hex searches from the target hex (498c6b..498c87; audit F5)") {
+        // Exchange 2 resolves an unflagged defender again after it retreated in exchange 1. The search
+        // starts at g_ComboDefenderHex (2020), so the destination is the one found from 2020, not a hex
+        // beside the unit's own (2030).
+        SearchBoard fresh;
+        const int f = fresh.add(kInfantry, 2020, 1);
+        fresh.add(kInfantry, 2019, 0);
+        const int fromTarget = resolveDefenderSlotOutcome(fresh.state, f, 1, 2019, 2020, fresh.tables(),
+                                                          kBeginnerNoLog).morale.retreatHexId;
+        REQUIRE(fromTarget != -1);
+        SearchBoard b;
+        const int d = b.add(kInfantry, 2030, 1);
+        b.add(kInfantry, 2019, 0);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(),
+                                                                    kBeginnerNoLog);
+        CHECK(r.morale.kind == CombatOutcomeKind::kRetreat);
+        CHECK(r.morale.retreatHexId == fromTarget);
+        CHECK(b.state.units[size_t(d)].hexId == fromTarget);
+    }
+    SECTION("a search result equal to the unit's own hex traps it (498c99)") {
+        SearchBoard fresh;
+        const int f = fresh.add(kInfantry, 2020, 1);
+        fresh.add(kInfantry, 2019, 0);
+        const int fromTarget = resolveDefenderSlotOutcome(fresh.state, f, 1, 2019, 2020, fresh.tables(),
+                                                          kBeginnerNoLog).morale.retreatHexId;
+        REQUIRE(fromTarget != -1);
+        SearchBoard b;
+        const int d = b.add(kInfantry, fromTarget, 1);  // already where the search from 2020 leads
+        b.add(kInfantry, 2019, 0);
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(),
+                                                                    kBeginnerNoLog);
+        CHECK(r.slotOutcome == 5);
+        CHECK(r.morale.kind == CombatOutcomeKind::kSurrenderDestroy);
     }
 }
 

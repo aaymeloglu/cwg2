@@ -280,7 +280,8 @@ struct MeleeExchange {
                                                                        t.transFx, t.tileInfo, t.map,
                                                                        in.rolls.difficulty, spec.coverRearState));
                 const DefenderSlotResolution r =
-                    resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, t, in.rolls);
+                    resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, ctx.targetHex, t,
+                                               in.rolls);
                 defenderOutcome[i] = r.slotOutcome;
                 result.defenderRetreated = result.defenderRetreated || r.morale.retreat.retreated;
                 result.defenderDestroyed = result.defenderDestroyed || r.morale.retreat.destroyed;
