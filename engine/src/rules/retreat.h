@@ -89,8 +89,8 @@ void rollRoutHealth(BattleState& state, int unitIdx, const RuleTables& tables, c
 
 // A wrapper's morale step when 00463df0 (routCheck) returns non-zero (combat.md Stage 16 T1 Q12): stat7
 // (+0x74) <- 1, then 004671a0(unit, 0, 6) (rollRoutHealth; 004b7ec0 between them is presentation). Sites
-// 48b352, 48ccd3 (melee exchange 1), 48e3db, 48f195 (ranged defenders), 48f2be (the 0048e740 attacker). Not
-// on a 00463f20 rout, so not in collapseRoutedUnit.
+// 48b352, 48ccd3, 48bf34, 48d8ef (melee, both exchanges), 48e3db, 48f195 (ranged defenders), 48f2be (the
+// 0048e740 attacker). Not on a 00463f20 rout, so not in collapseRoutedUnit.
 void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& tables, const StatRollInputs& rolls,
                          Rng& rng);
 
