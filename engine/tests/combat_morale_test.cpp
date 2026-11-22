@@ -1265,6 +1265,34 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
         CHECK(r.supplyCost == 1);
         CHECK(f.st.units[0].supply == 0);
     }
+    SECTION("supply 1: the defender's check reads the post-cost 0 too (00463f20 -> 4641cc -> 4657c8): a "
+            "supply-0 shooter's direct fire is 0, so ratio1 no longer leaves the defender unsupported") {
+        const auto defenderOutcome = [](int supply) {
+            RangedDuel f(4, 5, 101, 104);
+            BattleUnit& a = f.st.units[0];
+            a.stat7 = a.stat8 = 20;
+            a.supply = supply;
+            BattleUnit& d = f.st.units[1];
+            d.stat7 = d.stat8 = 50;
+            d.stat10 = d.stat11 = 40;
+            const AttackResult r = f.attack(104);
+            REQUIRE(r.ok);
+            return r.defenderOutcomeKind;
+        };
+        CHECK(defenderOutcome(2) == CombatOutcomeKind::kRout);
+        CHECK(defenderOutcome(1) == CombatOutcomeKind::kNone);
+    }
+    SECTION("supply 1: the forward fire reads the pre-cost supply (48ea16), so it kills as many as supply 2") {
+        const auto casualties = [](int supply) {
+            RangedDuel f(4, 5, 101, 104);
+            f.st.units[0].supply = supply;
+            const AttackResult r = f.attack(104);
+            REQUIRE(r.ok);
+            return r.defenderCasualties;
+        };
+        CHECK(casualties(1) > 0);
+        CHECK(casualties(1) == casualties(2));
+    }
     SECTION("supply 0: refused (code 3), nothing charged") {
         RangedDuel f(4, 5, 101, 104);
         f.st.units[0].supply = 0;
@@ -1380,6 +1408,24 @@ TEST_CASE("resolveAttack: the kRangedMutual attacker check runs against the last
         REQUIRE(r2.ok);
         CHECK(hasRoutHealthRecord(r2, 0));
     }
+    SECTION("both Range 5, D1 broken (stat8 1: a retreatCheck rout): checked against the standing D0, a 20-man "
+            "unit that does not rout the attacker") {
+        TwoDefenderVolley v(506, 506, 20, 200);
+        v.f.st.units[2].stat8 = 1;
+        const AttackResult r = v.f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(v.f.st.units[2].outcomeCode == 2);
+        CHECK_FALSE(hasRoutHealthRecord(r, 0));
+    }
+    SECTION("D0 Range 1, the only Range > 1 defender D1 broken: no attacker check") {
+        TwoDefenderVolley v(502, 506, 200, 200);
+        v.f.st.units[2].stat8 = 1;
+        const AttackResult r = v.f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(v.f.st.units[2].outcomeCode == 2);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK_FALSE(hasRoutHealthRecord(r, 0));
+    }
     SECTION("neither Range > 1: no attacker check") {
         TwoDefenderVolley v(502, 502, 200, 200);
         const AttackResult r = v.f.attack(104);
@@ -1387,6 +1433,28 @@ TEST_CASE("resolveAttack: the kRangedMutual attacker check runs against the last
         CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
         CHECK_FALSE(hasRoutHealthRecord(r, 0));
     }
+}
+
+TEST_CASE("moraleCheckWithRoutStore hands its difficulty to retreatCheck (ledger: the 0048e740 attacker check's "
+          "difficulty survivor)", "[stage17][attacker-check]") {
+    // Org stats 30 stand routCheck fast at the 30 breakpoint. Against a 20-man opponent, retreatCheck's
+    // ratio1 depends on term1 (fireEstimateBaseTerm: stat9 + 210 at difficulty 0, the leader/stat sum
+    // otherwise), so retreatCheck stands the unit fast at difficulty 0 and routs it at 1.
+    RangedDuel f(4, 5, 101, 104);
+    BattleUnit& a = f.st.units[0];
+    a.stat7 = a.stat8 = 30;
+    a.stat9 = 10;
+    BattleUnit& opp = f.st.units[1];
+    opp.men = 20;
+    opp.stat7 = opp.stat8 = opp.stat9 = 30;
+    const RuleTables t{f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx};
+    REQUIRE(routCheck(f.st, 0, 1, t.unitTypes) == MoraleOutcome::kStandFast);
+    REQUIRE(retreatCheck(f.st, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map, 0) ==
+            MoraleOutcome::kStandFast);
+    FixedRng rng(40);
+    CHECK(moraleCheckWithRoutStore(f.st, 0, 1, t, StatRollInputs{1, 0, nullptr}, rng, false) ==
+          MoraleOutcome::kRout);
+    CHECK(f.st.units[0].stat7 == 30);  // a retreatCheck rout: no store
 }
 
 // ---------------------------------------------------------------------------

@@ -245,7 +245,7 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
                 // Fix round (team-lead spec review): resolveAttack's own
                 // men<=0 short-circuit -- BOTH sides, the defender loop and
                 // the attacker side -- sets kSurrenderDestroy DIRECTLY off a dead unit WITHOUT
-                // running moraleCheck; routCheck/retreatCheck
+                // running moraleCheckWithRoutStore; routCheck/retreatCheck
                 // never ran. The prior version blamed a morale-check
                 // mechanism on EVERY non-kNone outcome including this one --
                 // a real BULL1 grind proved a 1-man defender wiped by plain
@@ -259,7 +259,7 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
                 // cannot; the unported 00497760 could).
                 via = "destroyed by casualties -- no morale check ran";
             } else {
-                // kRout/kRetreat only ever come from moraleCheck's
+                // kRout/kRetreat only ever come from moraleCheckWithRoutStore's
                 // routCheck-then-retreatCheck pair (defender loop or attacker
                 // slot alike) -- a real morale check DID run here, so the
                 // routCheck-vs-retreatCheck attribution below is meaningful.

@@ -1504,8 +1504,9 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
         if (state.units[size_t(defenderIdx)].men > 0)
             applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, shot.severity);
         // Per-attack morale refresh (00467860, CR 0x1c at 48ed45) before the defender's morale check reads
-        // stat9. The morale loop's own CR 0x1c (48f161) would recompute the same value: nothing between the
-        // two writes this defender's stats.
+        // stat9. The original refreshes every defender in a pass after all fire (48ed22..48ed53) and again in
+        // the morale loop (48f161); the port's single refresh matches them unless a later defender's shot
+        // changes an input other than this defender's stats (e.g. a leader casualty that changes its leader).
         if (state.units[size_t(defenderIdx)].men > 0) refreshUnitMorale(state, defenderIdx, t);
     }
 
@@ -1518,7 +1519,8 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
 
     // The morale loop (0048e740 48f14a..48f24b; 0048dee0 48e3b1..48e543), in slot order after all fire.
     // Port bound (WATCH S15-B3, ranged half): each defender's retreat or removal (00498be0) runs here, beside
-    // its check; the original runs every check first and the resolver after the attacker's check.
+    // its check. 0048e740 runs every check first and the resolver after the attacker's check; 0048dee0 runs
+    // the 00463df0 pass over every defender first, then 00463f20 and 00498be0 per defender (Q14).
     // 48f22c..48f23d: the attacker's opponent is the last defender with weapon Range > 1 whose final slot
     // outcome is 0 (#53; combat.md Stage 16 T1 Q13). Port bound: a defender killed by fire counts as
     // broken (kSurrenderDestroy); the original's loop has no men test and checks it anyway (U).
@@ -1563,9 +1565,11 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
             result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     }
 
-    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component ONLY: unconditional in both
-    // wrappers (0048dee0's and 0048e740's tail `FUN_00466870(g_ComboAttackerUnit,4)` calls fire whether or
-    // not a return round happened), gated only on the attacker still being alive.
+    // Stage 8 W3 per-attack org/health decrement, ATTACKER role, terrain component ONLY: 00466870/00466730(att,
+    // 4), unconditional in both wrappers, gated here on the attacker still being alive. Port bound (WATCH
+    // S15-B3): the original runs the pair once, before the flat -1 and every morale check (0048e740
+    // 48ed5d/48ed6d, 0048dee0 48e34d/48e35d), so the defender checks read the attacker's stat7/stat8 after
+    // it; the port runs it after the defender morale loop and the return round.
     if (state.units[size_t(attackerIdx)].men > 0)
         applyRoleDecrement(in, attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
 

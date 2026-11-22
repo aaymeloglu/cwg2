@@ -264,14 +264,6 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     return retreatOrDestroy(state, unitIdx, attackFromHex, state.units[size_t(unitIdx)].hexId, t, nullptr);
 }
 
-MoraleOutcome moraleCheck(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
-                          int difficulty, bool coverRearState) {
-    const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, t.unitTypes);
-    if (rout != MoraleOutcome::kStandFast) return rout;
-    return retreatCheck(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
-                        difficulty, coverRearState);
-}
-
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
                                                   int targetHex, const RuleTables& t, const StatRollInputs& rolls) {
     DefenderSlotResolution out;
@@ -316,7 +308,8 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const RuleTables& t, const StatRollInputs& rolls, Rng& rng,
                                          bool coverRearState) {
     // Port bound: 0048dee0 runs its 00463df0 loop (and so the 48e3db store) only when the attacker's entry
-    // +0xac is 0 (48e387); whether a unit with a non-zero +0xac can attack is U (Q17).
+    // +0xac is 0 (48e387), and scales its forward fire x0.25 / x1/6 for an entry +0xac of 1 / 2
+    // (48e133..48e184); whether a unit with a non-zero +0xac can attack is U (Q17).
     const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState);
     // The ranged and short wrappers resolve a defender still on the target hex.
     const int targetHex = state.units[size_t(unitIdx)].hexId;

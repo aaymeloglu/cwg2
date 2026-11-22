@@ -969,7 +969,7 @@ TerrFxTable fleeMoraleTerrain(const std::vector<std::array<int, 7>>& rows) {
 // 32768 -> TERRFX 4: Flee 0, Morale 6, O-Defend -4, H-Defend 7) so its terrain Morale and
 // Defend columns differ from every neighbour's (Grass: 0). The mover (side 0) is on 202,
 // its opponent on 302 (d = 1), so a retreat takes d+3 = 103. stat7/stat8 40 and stat9 54
-// make moraleCheck return kRetreat (routCheck stands fast at the 30 breakpoint).
+// make moraleCheckWithRoutStore return kRetreat (routCheck stands fast at the 30 breakpoint).
 SpreadTable foundBranchTypes() {
     SpreadTable t = makeUnitTypes();  // idx 0..5: classes 1, 1, 4, 5, 7, 3
     t.rows.push_back({"9020", "5", "2", "1"});  // idx 6: class 2 (Engineer)
