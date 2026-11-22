@@ -3167,6 +3167,8 @@ and the close-out section at the end of `combat.md`.
 - **#63, ownership on placements.** Two routes:
   - `00497550` → `00412950` (capture, Charge re-place, `00498990` relocation): `412b1d` stores each
     occupant's `+0xb4` in cell `+0x3c`, no VP (Stage 16 B10 (1)). `placeUnitInRosterOrder` does it.
+  - Reinforcement arrival, `004c0320`: zeroes `+0x98`, then calls `00412950` on the arrival cell
+    directly (found by the lane review). `arriveReinforcements` now ends in `placeUnitInRosterOrder`.
   - Retreat, `0044d710` → `0045c1e0(unit, dest, 0, 1, 1)` (`44d78b`): each step writes `+0x3c`
     (`45c7b1`/`45c951`) after an `'N'` no-op sync (`input_BuildNoopSyncCommand` `0044c790`) when the
     owner changes on a cell with `+0x40` non-zero, which awards nothing. The VP capture `'E'`
@@ -3180,7 +3182,7 @@ and the close-out section at the end of `combat.md`.
   approach flood, the executor and the HUD's reachable shading all refuse them.
 - **Grind attribution** (`origin/main` vs each commit; HARDEE1 and BULL1 grinds, AI seats on
   3VICKS2, BULL1, 2VICKS5, MALVER2, WASH2): #62 changes only the HUD MP digits in the 2VICKS5 and BULL1
-  screenshots. #63 changes nothing. #49: 2VICKS5 t1h1 Lindsey's Bde moves 4623→4524 (mp 9) instead
+  screenshots. #63 changes nothing (arrival included). #49: 2VICKS5 t1h1 Lindsey's Bde moves 4623→4524 (mp 9) instead
   of 4623→4622 (last row); the reachable shading on the last column goes in the WASH2 and 2VICKS5
   screenshots.
 - **Issue drafts (not filed):**
@@ -3189,3 +3191,10 @@ and the close-out section at the end of `combat.md`.
   2. `00412950` also runs at scenario load (battlefield.md "baseTileRowIdx"); whether it seeds
      occupied cells' owner byte at load (over `.MHX` field 7) is unchecked. The port has no load-time
      ownership.
+  3. `reinforcementHexHasRoom` lacks `004dca30`'s `00475620` entry test (`4dca49`) and the `00474650`
+     neighbour fallback of `004c0320`; with #49, a reinforcement stored on an off-map edge hex would
+     arrive and never move. Stage 15's edge probe found none in HARDEE1, BULL1, 2VICKS5, MALVER2; the
+     rest of the corpus is unchecked.
+  4. `00412950` is also called from `00417610` and `004161e0` (deployment?); not chased.
+- **Review.** One reviewer for the stage (lane review and audit): (a)–(d) above confirmed from bytes;
+  the arrival site and two vacuous #49 tests fixed in the branch.
