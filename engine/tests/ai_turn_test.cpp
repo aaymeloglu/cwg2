@@ -622,12 +622,12 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     runFullHalfSimulatingHuman(driver, s, h.ctx);
 
     CHECK(s.model().state.units[2].men == farMenBefore);  // the far, out-of-range enemy is never reachable
-    // A resolved attack always spends exactly 1 supply and sets `fired`
-    // regardless of the casualty roll (combat_invariants.h's own "a resolved
-    // attack always spends 1" citation) -- a DETERMINISTIC proof the 0x72
-    // fallback's attack on the near enemy was ACCEPTED (not merely a 0-
-    // casualty miss on the far one, which men-deltas alone can't tell apart).
-    CHECK(s.model().state.units[0].fired);
+    // A resolved attack always spends exactly 1 supply regardless of the
+    // casualty roll (combat_invariants.h's own "a resolved attack always spends
+    // 1" citation) -- a DETERMINISTIC proof the 0x72 fallback's attack on the
+    // near enemy was ACCEPTED (not merely a 0-casualty miss on the far one,
+    // which men-deltas alone can't tell apart). `fired` is no proof here: the
+    // full half ends and the next half start clears it for both sides (#62).
     CHECK(s.model().state.units[0].supply == 7);  // Full Supply 8 - 1
 }
 
@@ -841,7 +841,9 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
         CHECK_NOTHROW(ticks = runFullHalfSimulatingHuman(driver, s, h.ctx));
         CHECK(ticks < 20);
         assertStateInvariants(before, s.model().state);
-        return std::pair{s.model().state.units[0].fired, s.model().state.units[1].men};
+        // A resolved attack spends 1 supply; `fired` is cleared again by the next half start (#62).
+        const bool attacked = s.model().state.units[0].supply < before.units[0].supply;
+        return std::pair{attacked, s.model().state.units[1].men};
     };
     const auto [refusedFired, refusedTargetMen] = runHalf(10);
     CHECK_FALSE(refusedFired);         // no attack issued against the target
