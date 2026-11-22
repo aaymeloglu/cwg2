@@ -9137,6 +9137,10 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
   indirect scatter onto a friendly-occupied hex skips the notice like the original).
 - The notice (`NoticeBox` with a title) is shown to a human attacker only; the AI's turn
   auto-answers `00483e50` audience 3 with no draw (task-time pin), so the AI path never pends.
+- A 0048c510 Charge that reaches exchange 2: a defender flagged in exchange 1 and trapped there is
+  never deleted by the original (the exchange-2 tail `48dd0a` skips flagged slots, so its removal never
+  runs); the port evicts it when exchange 1 resolves it. Lane B review L5; reachable only with two
+  defenders, a held Charge and a trapped flagged defender.
 
 
 ## Stage 16 T2d — the attached-org override, `+0xcc` defenses this turn, `00466590` term5 (2026-11-21)

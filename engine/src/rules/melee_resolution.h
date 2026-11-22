@@ -28,9 +28,8 @@ MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, 
 MeleeDispatchReason classifyMeleeDispatch(BattleState& state, int attackerIdx, int targetHexId,
                                           const SpreadTable& unitTypes, const SpreadTable& weapons, bool mark);
 
-// What differs between the two melee wrappers, 0048aba0 (ordinary) and 0048c510 (rear; from T4 also
-// surprise) (spec "Design overview"; re/notes/combat.md Stage 16 T1 Q3/Q4). Part B adds the rest of the
-// spec's fields with the tasks that read them.
+// What differs between the two melee wrappers, 0048aba0 (ordinary) and 0048c510 (rear or surprise)
+// (spec "Design overview"; re/notes/combat.md Stage 16 T1 Q3/Q4, task-time pin R7).
 struct MeleeWrapperSpec {
     bool defendersFireFirst = false;         // 0048aba0: the defenders' volley, then the attacker's (B3)
     bool coverRearState = false;             // DAT_004ee810 <- 1 at 48c65c (0048c510 only), for the whole attack
@@ -38,24 +37,27 @@ struct MeleeWrapperSpec {
     bool secondDefenderReusesFirst = false;  // 48b188 fcomp: 0048aba0 charges D1 with D0's fraction
     bool routStoreReadsSlotQuirk = false;    // 48cd74: 0048c510 stores the cell [0x519e48 + 4n] as +0xac
     bool historyRoutRuleInExchange2 = false; // CR 0x18 at 48c006: 0048aba0 only
+    bool exchange2TailSkipsFlagged = false;  // 48dd0a: 0048c510's exchange-2 tail skips flagged defenders
 };
 inline constexpr MeleeWrapperSpec kOrdinaryMeleeWrapper{.defendersFireFirst = true,
                                                         .coverRearState = false,
                                                         .attackerScaleDownFlag = false,
                                                         .secondDefenderReusesFirst = true,
                                                         .routStoreReadsSlotQuirk = false,
-                                                        .historyRoutRuleInExchange2 = true};
+                                                        .historyRoutRuleInExchange2 = true,
+                                                        .exchange2TailSkipsFlagged = false};
 inline constexpr MeleeWrapperSpec kRearMeleeWrapper{.defendersFireFirst = false,
                                                     .coverRearState = true,
                                                     .attackerScaleDownFlag = true,
                                                     .secondDefenderReusesFirst = false,
                                                     .routStoreReadsSlotQuirk = true,
-                                                    .historyRoutRuleInExchange2 = false};
+                                                    .historyRoutRuleInExchange2 = false,
+                                                    .exchange2TailSkipsFlagged = true};
 // kMelee -> 0048aba0, kRearAttack -> 0048c510. Melee dispatches only.
 const MeleeWrapperSpec& meleeWrapperSpecFor(CombatDispatch dispatch);
 
-// One melee attack's working state (the original's per-attack slot arrays, CR 1 00495ea0, grow here in
-// part B).
+// One melee attack's inputs and outputs; the per-attack slot arrays (CR 1 00495ea0) live in
+// melee_resolution.cpp's MeleeExchange.
 struct MeleeContext {
     AttackStepInputs& in;
     const AttackOptions& opts;
@@ -69,9 +71,11 @@ struct MeleeContext {
     std::vector<int>& tailDefenders;  // out: the defenders the wrapper tail visits (+0xcc, 00461fd0)
 };
 
-// The melee exchange of resolveAttack, between its shared prologue and epilogue: exchange 1 of 0048aba0 /
-// 0048c510 as the spec's B3 tables give it (T5). Interims until T6/T7: the old per-defender morale step
-// after both volleys, and the old exchange-2 decrement re-rolls.
+// The melee exchanges of resolveAttack, between its shared prologue and epilogue: exchange 1 in each
+// wrapper's order (spec B3), the post-volley rout pass, the attacker outcome block, the lift and the
+// defenders (B6-B8), the post-exchange gate (B10: relocation, capture or exchange 2), exchange 2 for a
+// held Charge on a still-held hex (B11) with its second gate, then the tail: the 00462190 casualty inputs,
+// the tail's defender list and the +0xac 5 deletion.
 void resolveMeleeAttack(MeleeContext& ctx);
 
 }  // namespace cwg2

@@ -380,10 +380,7 @@ struct MeleeExchange {
         const bool attackerAlive = alive(att);
         if (attackerAlive) liftAttacker();
         resolveDefenders();
-        if (!attackerAlive) {
-            state.units[size_t(att)].hexId = ctx.attackerHex;
-            return false;
-        }
+        if (!attackerAlive) return false;
         const bool exchange2 = decideAfterExchange(allowExchange2);
         result.attackerSlotOutcome = attackerOutcome;
         return exchange2;
@@ -410,7 +407,7 @@ void resolveMeleeAttack(MeleeContext& ctx) {
         result.exchanges = 2;
         exchange.settleExchange(/*allowExchange2=*/false);
         // 0048c510's exchange-2 tail (48dd0a) skips the flagged defenders; 0048aba0's (48c361) does not.
-        if (ctx.spec.routStoreReadsSlotQuirk) {
+        if (ctx.spec.exchange2TailSkipsFlagged) {
             ctx.tailDefenders.clear();
             for (size_t i = 0; i < exchange.n; ++i)
                 if (!exchange.broke[i]) ctx.tailDefenders.push_back(ctx.defenders[i]);

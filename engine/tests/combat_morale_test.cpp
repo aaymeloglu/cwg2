@@ -1079,75 +1079,10 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
 // ---------------------------------------------------------------------------
 // Stage 9 Task 9: historyStat accumulator, CR 0x18
 // (CR_ATTACKER_UPDATE_HISTORY_STAT). Its one live site is 48c006, in 0048aba0's
-// exchange 2 (spec B12): Stage 16 T7 deleted the old exchange-1 site and T8 tests
-// the exchange-2 one. CR 0x19 (the defender echo) has no live dispatch site
-// anywhere -- not ported, and guarded against below.
+// exchange 2 (spec B12): Stage 16 T7 deleted the old exchange-1 site; its tests
+// (both wrappers, the -20 floor) are in melee_volley_test.cpp. CR 0x19 (the
+// defender echo) has no live dispatch site anywhere -- not ported.
 // ---------------------------------------------------------------------------
-
-namespace {
-// CR 0x18 fixtures: an attacker the melee ladder admits -- 004651c0 at
-// stat7/8/9 = 25 (Beginner, > 24), 00464e50 on strength (1000 men at .4375^2 against
-// the 40-man defender's troops, more than 4 to 1) -- whose own predictBreakOutcome still
-// resolves kRout through the firepower ratio: attack number (25*.8 - 3) * .02 = 0.34 < 0.9,
-// and the defender's high-Power weapon 508 makes ratio1 > 0.5 (the mechanism of the
-// "predictBreakOutcome fires" aggregate test below). A zero-stat attacker, whose
-// stat < 2 escape hatch would force the rout, cannot attack at all (rung 4). Stage 16
-// T5: the predictor is now the ratchet after the defenders' volley, run only when the
-// defender's 00464330 stood (48b014), so the defender has 99s (cr18State).
-void addHighPowerWeapon(SpreadTable& weapons) {
-    weapons.rows.push_back({"508", "0", "1000000", "50", "0", "8", "1", "", "", "", "", "", ""});
-}
-BattleState cr18State(const SpreadTable& unitTypes, const SpreadTable& weapons) {
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/1000, /*origMen=*/1000),
-         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/40, /*origMen=*/40)},
-        unitTypes, weapons);
-    set.roster.units[0].weaponId = 501;
-    set.roster.units[1].weaponId = 508;  // melee, Range 0
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[1].supply = 8;
-    st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = kDifficultyGateStat;
-    standInLine(st.units[1]);  // an ordinary melee (not a 00463840 surprise target)
-    // Stage 16 T5: the attacker ratchet (00464760) runs only when some defender's 00464330 said stand
-    // (48b014), so the defender has the org to stand.
-    st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = st.units[1].stat10 = st.units[1].stat11 = 99;
-    return st;
-}
-}  // namespace
-
-
-
-TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though predictBreakOutcome "
-          "resolves kRout for the same default-stat attacker -- the live dispatch is 0048aba0/kMelee "
-          "ONLY, confirmed absent from 0048c510/kRearAttack by grepping every combat_DrlDoCombatRule "
-          "call site in the whole decompiled corpus [RE 00492130's own case-0x18 census; "
-          "predictBreakOutcome itself IS shared by both wrappers per combat.h's own citation -- this "
-          "guards against gating on that shared computation instead of the dispatch kind]") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    SpreadTable weapons = makeWeapons();
-    addHighPowerWeapon(weapons);
-    const ScenarioMap map = makeUniformMap(3, 3);
-    const TileInfoTable tileInfo = makeUniformTileInfo();
-    const TerrFxTable terrFx = makeUniformTerrFx();
-    const TransFxTable transFx = makeUniformTransFx();
-
-    BattleState st = cr18State(unitTypes, weapons);
-    // Pre-mark the OPPOSITE direction into the defender's own log
-    // (checkRearAttack's own citation, same mechanism the dedicated
-    // kRearAttack dispatch test above uses) so this attack registers as a
-    // rear attack rather than plain kMelee.
-    st.units[1].attackedFromDir.fill(true);
-    REQUIRE(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner,
-                                /*coverRearState=*/true) == MoraleOutcome::kRout);
-
-    FixedRng rng(40);
-    const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
-    REQUIRE(r.ok);
-    REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
-    CHECK(st.units[0].historyStat == 0);
-}
 
 // ---------------------------------------------------------------------------
 // Stage 7 Task 9 FIX ROUND: attacker-side rout/retreat, unique to 0048e740
@@ -1378,9 +1313,9 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
     // to 1.0) and this test's weapon table carries no "Morale effect"
     // column (weaponTerm defaults to 0).
     // The refresh (CR 0x1c after the attacker's volley, 48b2ae) reads the stats after the defender's
-    // terrain pair and the volley's hot-lead pair, its first four records; exchange 2's re-roll lowers
-    // stat7/stat8 after it (Stage 16 T2b:
-    // every decrement lands, f(N, p)), so the expectation is recomputed at the refresh's stats.
+    // terrain pair and the volley's hot-lead pair, its first four records; the records after those
+    // four lower stat7/stat8 after it (Stage 16 T2b: every decrement
+    // lands, f(N, p)), so the expectation is recomputed at the refresh's stats.
     const BattleUnit& def = st.units[1];
     BattleUnit atRefresh = def;
     int defenderRecords = 0;

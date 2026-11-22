@@ -492,7 +492,7 @@ TEST_CASE("[INV] planCharge is pure -- state is byte-identical before/after, and
 
 // ---------------------------------------------------------------------------
 // resolveAttack -- AttackOptions::charge [RE 0044d2b0:24-32, 00491260:78-84,
-// 0048aba0:317-340, 0048c510:679-700, 0048e740:38-39, 0048dee0:34-35]
+// 0048e740:38-39, 0048dee0:34-35; the melee exchange-2 gate is spec B10]
 // (Stage 11 Task 4)
 // ---------------------------------------------------------------------------
 
@@ -840,10 +840,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge against a defender that stands, w
     CHECK(stCharge.units[2].stat8 == stPlain.units[2].stat8);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange when the primary "
-          "defender retreats instead of standing fast -- the skip's own defenderOutcomeKind==kNone "
-          "precondition fails, so the decrement matches charge=false exactly at the SAME seed [RE "
-          "0048aba0:317-340 outcome conjunct]") {
+TEST_CASE("resolveAttack: a Charge whose defender retreats off the hex runs no exchange 2 -- the "
+          "attacker's stats match charge=false exactly at the SAME seed (spec B10: exchange 2 needs the "
+          "hex still held)") {
     Fixture fx;
     fx.map = makeUniformMap(6, 6);
     // Keep the surviving attacker above the stat floor, with a nonzero
@@ -897,9 +896,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
     CHECK(stat8Charge == stat8Plain);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange when casualties "
-          "alone destroy the defender outright (the hex empties, no morale check ever runs) [RE "
-          "0048aba0:317-340 outcome conjunct]") {
+TEST_CASE("resolveAttack: a Charge whose casualties alone destroy the defender runs no exchange 2 (the "
+          "hex empties, no morale check ever runs; spec B10)") {
     Fixture fx;
     // The dead defender cannot expose a missing second pass. Its surviving
     // attacker can, with nonzero local terrain fatigue and unclamped stats.
@@ -908,8 +906,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         // Reuses combat_morale_test.cpp's own men=1-vs-men=100000 "casualties "
         // alone zero the defender" shape (that file's own kSurrenderDestroy "
         // citation) -- a massively overmatched one-man defender guarantees the
-        // men<=0 short-circuit fires, bypassing routCheck/retreatCheck (and
-        // therefore the skip's own defenderOutcomeKind==kNone precondition)
+        // men<=0 short-circuit fires, bypassing routCheck/retreatCheck
         // entirely, regardless of charge.
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/100000, /*defenderMen=*/1);
         BattleState st = buildBattleState(set);

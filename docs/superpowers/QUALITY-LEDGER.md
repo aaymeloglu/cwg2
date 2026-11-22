@@ -417,3 +417,15 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 - The oracle dump-roster read (stride 0xf8 fields from `re/dumps/dyntrace-oracle-w3/*.roster.bin`) is
   hand-rolled twice, in `attached_org_test.cpp` and `defenses_this_turn_test.cpp`: one shared reader beside
   `melee_oracle_fixture.h`. Next touch of either test (T2d review).
+- Lane B review L1: `resolveDefenders` (`melee_resolution.cpp`) repeats the primary-defender bookkeeping
+  and the 0-men destroy of `resolveDefenderMorale` (`attack_steps.cpp`). Fold them into one helper. Next
+  touch of either (the ranged body, #53).
+- Lane B review L2: the `combat_invariants.h` supply check skips a two-exchange melee's defenders, because
+  the out flags (who paid in exchange 2) are not in `AttackResult`. Expose them and restore the check.
+  Next touch of `combat_invariants.h` or the melee result.
+- Lane B review L3: `PendingOrderNotice` (`battle_screen_input.h`) joins S15-Q6's `ConsentSnapshot` fold;
+  `orderStateUnchanged` already shares the staleness check.
+- Lane B review L4: a draw-order summary on `MeleeExchange::runExchange` (F / H per active slot, 0-men
+  slots included; the leader rolls, R3; AF; the rout pass's kind-6 N live draws; the retreat search), and
+  the spec's RNG section corrected for kind 6 (the live roller `00466cf0`, pins contradiction 2). Next
+  touch of `melee_resolution.cpp`.

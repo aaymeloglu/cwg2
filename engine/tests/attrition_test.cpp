@@ -575,24 +575,9 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_0046
 }
 
 // ---------------------------------------------------------------------------
-// The second exchange -- melee/rear-attack only, end to end via resolveAttack
-// itself -- combat.cpp's own `secondExchangeFires` gate.
-//
-// FIX ROUND (mandatory reconciliation, team-lead-flagged): a direct
-// line-by-line re-read of 0048aba0:317-340/0048c510:679-700 (combat.cpp's own
-// updated citation at the `secondExchangeFires` definition has the full
-// trail) found the ORIGINAL "fires only when the defender's outcome is
-// nonzero" reading backwards -- the real skip condition needs the defender
-// to STAND FAST *and* a player-toggled `g_HthcfMode` flag this port doesn't
-// model (traced to DAT_004f4924, an action-panel UI toggle
-// `input_ResetSelectionUiState` zeroes on every fresh selection) to be
-// nonzero; an ordinary, un-toggled attack always has that flag at its honest
-// default (0/false), which ALONE is sufficient to force the second exchange
-// regardless of outcome. So for THIS port (no toggle modeled), melee/rear-
-// attack's second exchange fires UNCONDITIONALLY, not gated on whether the
-// defender broke -- exactly matching the owner's own oracle (Hall's Bde
-// stood fast on attacks 1-4 of an ordinary attack sequence, and all 4 land
-// in the 2-exchange branch).
+// The second exchange -- melee only, end to end via resolveAttack. Spec B10
+// (#44): exchange 2 runs only for a held Charge (attacker slot outcome 0)
+// on a still-held hex; an ordinary melee is one exchange (the oracle fit F1).
 // ---------------------------------------------------------------------------
 
 TEST_CASE("resolveAttack: an ordinary melee is ONE exchange -- the defender's terrain-component org call "

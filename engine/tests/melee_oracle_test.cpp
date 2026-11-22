@@ -281,8 +281,7 @@ TEST_CASE("[corpus] Stage 16 T2a: f(N, 65) and the oracle table's N reproduce ev
     }
 }
 
-// Enabled at T5 (the defenders-first order, 00464330, the victim multiplier and the supply positions). Until
-// T7 the port's exchange-2 re-roll still follows, so the comparison is over the log's first calls.
+// Enabled at T5 (the defenders-first order, 00464330, the victim multiplier and the supply positions).
 TEST_CASE("[corpus] Stage 16 replay: exchange 1's decrement calls of a2-a5 (N, p, before, after)",
           "[stage16][oracle-replay-t5][corpus]") {
     const int attack = GENERATE(2, 3, 4, 5);
@@ -290,9 +289,10 @@ TEST_CASE("[corpus] Stage 16 replay: exchange 1's decrement calls of a2-a5 (N, p
     const OracleReplay r = replayAttack(attack);
     const OracleComboRow& combo = comboOf(attack);
     const std::vector<OracleDecrementRow> rows = callsOf(attack, /*exchangeOneOnly=*/true);
-    const DecrementLog& log = r.result.decrementLog;
-    checkCalls(r, DecrementLog(log.begin(), log.begin() + std::ptrdiff_t(std::min(log.size(), rows.size()))),
-               rows);
+    DecrementLog exchangeOne;  // the same filter as callsOf: a5's found-branch pair belongs to T6's case
+    for (const DecrementRecord& rec : r.result.decrementLog)
+        if (rec.source != DecrementSource::kFoundBranch) exchangeOne.push_back(rec);
+    checkCalls(r, exchangeOne, rows);
     CHECK(r.result.attackerCasualties == combo.menLost[2]);  // 67 / 48 / 24 / 2
     CHECK(r.result.defenderCasualties == combo.menLost[0]);  // 81 / 75 / 53 / 31
     CHECK(r.unit(r.attackerIdx).supply == r.attackerBefore.supply - 1);
@@ -339,6 +339,13 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
         CHECK(u.hexId == after.hexId);  // a5: the attacker 6859 -> 6959 (capture), the defender -> 6958
         CHECK(u.outcomeCode == after.outcomeCode);
         CHECK(u.defensesThisTurn == after.defensesThisTurn);  // the tail's 00461fd0 increment (T2d)
+        CHECK(u.formation == after.formation);
+        CHECK(u.dugIn == after.dugIn);
+        CHECK(u.attackedFromDir == after.attackedFrom);
+        CHECK(u.stat10 == after.stat10);
+        CHECK(u.stat11 == after.stat11);
+        // stat9 and historyStat are left out on purpose: the 00467c80 history writer (#42) is unported, so
+        // both differ from the dumps (e.g. stat9 71 vs 70, historyStat 0 vs -2).
     }
     CHECK(r.result.attackerFinalHexId == dumpRow(combo.dump, combo.attacker[0]).hexId);
     CHECK(r.result.captured == (attack == 5));

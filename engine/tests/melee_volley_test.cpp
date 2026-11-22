@@ -5,6 +5,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -161,25 +162,56 @@ TEST_CASE("Exchange 1's draws follow each wrapper's order: 0048aba0 every DF, th
     }
 }
 
-TEST_CASE("Two defenders: 0048aba0 charges the second with the first's fraction (48b188); 0048c510 splits the "
-          "attacker's fire x1.5 / x0.5",
+TEST_CASE("Two defenders: the attacker's fire splits x1.5 / x0.5 (48b127/48b168, 48c89d/48c8de); 0048aba0 then "
+          "charges the second with the first's fraction (48b188)",
           "[stage16][volley]") {
+    // The seam fixes AF, so each defender's loss is round(strength x 00462700(D[i], A0, round(AF x 1.5 or 0.5)))
+    // on the state at the attacker's shot. 0048c510 fires first, so that is the setup state. 0048aba0 fires
+    // after the defenders' volley and their terrain and supply pair: the attacker has its final men and every
+    // decrement logged before the first hot-lead record on a defender has landed.
     const CombatFixture t;
+    constexpr int kAf = 600;
     for (const bool rear : {false, true}) {
         CAPTURE(rear);
         BattleModel model = twoDefenderMelee(t, rear);
+        BattleState atShot = model.state;
+        AttackTestSeam seam;
+        seam.attackerFirePower = {kAf};
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
         FixedRng rng(20);
-        const AttackResult r = runMelee(model.state, t, rng);
+        const AttackResult r = runMelee(model.state, t, rng, opts);
         REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 1);
         REQUIRE(r.defenderCount == 2);
         REQUIRE(r.defenderPreFireOutcome == std::array<int, 2>{0, 0});
+        REQUIRE(r.attackerSlotOutcome == 0);
+        if (!rear) {
+            atShot.units[0].men = model.state.units[0].men;
+            for (const DecrementRecord& rec : r.decrementLog) {
+                if (rec.source == DecrementSource::kHotLead && rec.unitIdx != 0) break;
+                BattleUnit& u = atShot.units[size_t(rec.unitIdx)];
+                (rec.stat == 7 ? u.stat7 : u.stat8) = rec.after;
+            }
+        }
+        const auto severityOf = [&](int defender, int amount) {
+            return attackSeverity(atShot, defender, 0, amount, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                  t.tileInfo, t.map, SeverityInputs{.preparedCoverEligible = true});
+        };
+        const auto lossOf = [&](int defender, double severity) {
+            const BattleUnit& d = atShot.units[size_t(defender)];
+            const int strength = organizationStrength(d.stat7, d.stat8, d.men);
+            const int loss = roundHalfAway(strength * severity);
+            return loss == 0 && strength > 1 ? 1 : loss;
+        };
+        const double severity0 = severityOf(1, roundHalfAway(kAf * 1.5));
+        const double severity1 = rear ? severityOf(2, roundHalfAway(kAf * 0.5)) : severity0;  // 48b188
         const int lost0 = 1000 - model.state.units[1].men;
         const int lost1 = 1000 - model.state.units[2].men;
-        REQUIRE(lost0 > 0);
-        if (rear)
-            CHECK(lost1 < lost0);  // x0.5 against x1.5 of the same AF
-        else
-            CHECK(lost1 == lost0);  // identical defenders, the same fraction
+        CHECK(lost0 == lossOf(1, severity0));
+        CHECK(lost1 == lossOf(2, severity1));
+        CHECK(lost0 != lossOf(1, severityOf(1, kAf)));  // the fixture separates x1.5 from x1
         CHECK(r.defenderCasualties == lost0 + lost1);
     }
 }
@@ -578,12 +610,102 @@ TEST_CASE("Exchange 2's attacker shot: x1.25 for a class-5 attacker in formation
     CHECK(run(9005, 0) > run(9005, 1));
 }
 
-TEST_CASE("CR 0x18 (48c006): -3 history, clamped at -20, only on an exchange-2 attacker rout in 0048aba0",
+namespace {
+// A held Charge against two defenders on a still-held hex: D0 (index 1) stands on 99s; D1 (index 2) stands
+// too unless `d1Breaks`, which leaves it few men and low stats so its 00464330 breaks it pre-fire (flagged).
+BattleModel heldChargeTwoDefenders(const CombatFixture& t, bool rear, bool d1Breaks) {
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 1500},
+                                               {2001, 1, kDefenderHex, 9001, 501, d1Breaks ? 200 : 1500}});
+    for (BattleUnit& u : model.state.units) standInLine(u);
+    if (d1Breaks) {
+        BattleUnit& d1 = model.state.units[2];
+        d1.stat7 = d1.stat8 = d1.stat9 = d1.stat10 = d1.stat11 = 10;
+    }
+    if (rear) model.state.units[1].attackedFromDir.fill(true);
+    return model;
+}
+
+// The defenders' hot-lead N per shot, in shot order: exchange 1's D0, D1, then exchange 2's.
+std::vector<std::pair<int, int>> defenderHotLeadN(const AttackResult& r) {
+    std::vector<std::pair<int, int>> shots;  // (unit, N of the health record)
+    for (const DecrementRecord& d : r.decrementLog)
+        if (d.unitIdx != 0 && d.source == DecrementSource::kHotLead && d.stat == 8) shots.emplace_back(d.unitIdx, d.n);
+    return shots;
+}
+}  // namespace
+
+TEST_CASE("Two-defender exchange 2: D1 gets its own fraction in both wrappers (48b188 is exchange 1 only)",
           "[stage16][exchange2]") {
-    // The attacker's slot is seeded from +0xac and the ratchet only raises it, so exchange 1 needs it at 0:
-    // the defender's exchange-2 00464330 ... cannot reach the attacker. Instead the seed carries a 2 into a
-    // second attack: exchange 2's outcome block stores the slot (2) in both wrappers, and only 0048aba0
-    // applies CR 0x18. Exchange 1 never does.
+    // The hot-lead N is a function of the shot's fraction alone, so equal Ns mean an equal fraction.
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/false);
+        AttackTestSeam seam;
+        seam.attackerFirePower = {600, 600};
+        seam.noLeaderHit = true;
+        AttackOptions opts = chargeOptions();
+        opts.testSeam = &seam;
+        const AttackResult r = attackOnce(model.state, t, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.exchanges == 2);
+        const auto shots = defenderHotLeadN(r);
+        REQUIRE(shots.size() == 4);
+        REQUIRE(shots[0].first == 1);
+        REQUIRE(shots[1].first == 2);
+        REQUIRE(shots[2].first == 1);
+        REQUIRE(shots[3].first == 2);
+        if (rear)
+            CHECK(shots[1].second < shots[0].second);  // x0.5 against x1.5
+        else
+            CHECK(shots[1].second == shots[0].second);  // exchange 1: D0's fraction (48b188)
+        CHECK(shots[3].second < shots[2].second);       // exchange 2: its own
+    }
+}
+
+TEST_CASE("Two-defender exchange 2: a defender flagged in exchange 1 neither fires nor is shot in exchange 2 (B11), "
+          "and only 0048aba0's exchange-2 tail counts its +0xcc (48dd0a skips it in 0048c510)",
+          "[stage16][exchange2]") {
+    const CombatFixture t;
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        const auto run = [&](bool charge) {
+            BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/true);
+            AttackResult r = attackOnce(model.state, t, charge ? chargeOptions() : AttackOptions{});
+            REQUIRE(r.ok);
+            REQUIRE(r.defenderPreFireOutcome[0] == 0);
+            REQUIRE(r.defenderPreFireOutcome[1] != 0);
+            return std::pair{r, model.state.units[2]};
+        };
+        const auto [rc, d1Charged] = run(true);
+        const auto [rp, d1Plain] = run(false);
+        REQUIRE(rc.exchanges == 2);
+        REQUIRE(rp.exchanges == 1);
+        REQUIRE(d1Charged.men > 0);
+        // Exchange 1 is the same with or without the Charge, so exchange 2 left D1 alone.
+        CHECK(d1Charged.men == d1Plain.men);
+        CHECK(d1Charged.stat7 == d1Plain.stat7);
+        CHECK(d1Charged.stat8 == d1Plain.stat8);
+        CHECK(d1Charged.hexId == d1Plain.hexId);
+        int d1HotLead = 0, attackerHotLead = 0;
+        for (const DecrementRecord& d : rc.decrementLog) {
+            if (d.source != DecrementSource::kHotLead) continue;
+            if (d.unitIdx == 2) ++d1HotLead;
+            if (d.unitIdx == 0) ++attackerHotLead;
+        }
+        CHECK(d1HotLead == 2);         // exchange 1's pair only: not shot in exchange 2
+        CHECK(attackerHotLead == 6);   // D0's and D1's shots in exchange 1, D0's alone in exchange 2
+        CHECK(d1Plain.defensesThisTurn == 1);  // the one-exchange tail visits every slot
+        CHECK(d1Charged.defensesThisTurn == (rear ? 0 : 1));
+    }
+}
+
+TEST_CASE("CR 0x18 (48c006) never fires in exchange 1: an attacker seeded at slot 2 runs one exchange and "
+          "keeps its history, in both wrappers",
+          "[stage16][exchange2]") {
+    // The slot is seeded from +0xac (2), so the held-attacker conjunct of the exchange-2 gate fails and
+    // the outcome block runs once. CR 0x18 lives only in exchange 2; its positive case is below.
     const CombatFixture t;
     for (const bool rear : {false, true}) {
         CAPTURE(rear);
@@ -660,8 +782,9 @@ TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchan
     CombatFixture t;
     t.terrFx = grassWithDamage(/*hAttack=*/60, /*hDefend=*/0);
     t.weapons.rows.push_back({"507", "0", "150", "150", "0", "8", "1", "", "", "", "", "", ""});
-    for (const bool rear : {false, true}) {
-        CAPTURE(rear);
+    for (const auto& [rear, history, expected] : {std::tuple{false, 0, -3}, std::tuple{false, -19, -20},
+                                                  std::tuple{true, 0, 0}, std::tuple{true, -19, -19}}) {
+        CAPTURE(rear, history);
         // The attacker stands in exchange 1 on its attack number (a 99s leader lifts it over 1.2); the defender,
         // carrying the stronger weapon, stands on its support ratios.
         BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
@@ -675,12 +798,12 @@ TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchan
         BattleUnit& a = model.state.units[0];
         a.leaderIdx = 0;
         a.stat8 = 25;
-        a.historyStat = -19;
+        a.historyStat = history;
         const AttackResult r = attackOnce(model.state, t, chargeOptions());
         REQUIRE(r.ok);
         REQUIRE(r.exchanges == 2);
         REQUIRE(r.attackerSlotOutcome == 2);
         CHECK(model.state.units[0].outcomeCode == 2);  // exchange 2 stores the slot in both wrappers
-        CHECK(model.state.units[0].historyStat == (rear ? -19 : -20));
+        CHECK(model.state.units[0].historyStat == expected);
     }
 }

@@ -93,7 +93,8 @@ void resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defen
     // each defender's own casualties), not after the whole loop. For a single-occupant hex (the
     // overwhelming common case) this is behaviorally identical either way; it only matters for a
     // multi-occupant hex, where this port resolves each defender's own morale/retreat before moving to the
-    // next rather than batching all casualties first (WATCH S15-B3; part B T6 replaces it for melee).
+    // next rather than batching all casualties first (WATCH S15-B3, ranged half). The ranged and short body
+    // is its only caller; the melee wrappers resolve their defenders in melee_resolution.cpp.
     // Presentation outcome kind (AttackResult::defenderOutcomeKind's own citation): tracked alongside the
     // retreated/destroyed bools, for the PRIMARY defender only.
     CombatOutcomeKind thisOutcomeKind = CombatOutcomeKind::kNone;
