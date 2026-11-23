@@ -11,7 +11,7 @@
 
 namespace cwg2 {
 
-inline constexpr uint32_t kAbatisTerrFxBit = 0x80000;  // TERRFX/TILEINFO "Abatis" (TILEINFO rows 1096..1102)
+inline constexpr uint32_t kAbatisTerrFxBit = 0x80000;  // TERRFX/TILEINFO "Abatis" (TILEINFO ids 1096..1102)
 
 // 004102b0 on one hex: clears u2 bit 0x80000 (00474140) and, through 00499a90, every list3 overlay
 // slot whose TILEINFO TerrFx has the bit (it becomes 99999). Returns false, changing nothing, when u2

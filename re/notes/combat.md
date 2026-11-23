@@ -8401,6 +8401,7 @@ attack refusal that the original lacks.
 **Port today:** the aggregate (`combat.cpp:2176-2215`), deletions via
 `removalsPendingThisAttack`; `+0xcc`, `+0xd4` and `0040c920` unported. **Port needs:** nothing new
 for Stage 16 beyond the `+0xac == 5` attacker deletion that follows from Q6/Q9.
+(`0040c920` unported: superseded by Stage 21 (#61), its Abatis half is ported.)
 
 ### Disagreements adjudicated (re-disassembled for this section)
 
@@ -9162,6 +9163,7 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
   on hex 6959 before the tail refresh at `48b743`; TERRFX Morale Abatis 1 -> Grass 0). Defender 2021
   (41 vs 39): NOT ESTABLISHED; the order of the found branch matches (the refresh at `498f90` before the
   move, no later refresh); the working explanation is #42 history writes after `498f90`.
+  (Attacker 1013 left out: superseded by Stage 21 (#61), now compared; defender 2021 still left out.)
 
 
 ## Stage 16 T2d — the attached-org override, `+0xcc` defenses this turn, `00466590` term5 (2026-11-21)
@@ -9313,7 +9315,7 @@ it runs `00412950` once per record in `local_498 .. local_3f0`, a 42-dword span:
 **`00499a90(hexRec, bit)`**: for each of the four overlay slots at `+0x10..+0x1c` (`MapHex::list3`) that
 is not 99999, if `TILEINFO[+0x20 + 4i].terrFx` (the cached row index of that overlay, types.h
 `overlayTileRowIdx`) has the bit, the slot becomes 99999; any change calls `00499bf0(hexRec)`
-(re-render). The Abatis overlay art goes with the bit. TILEINFO rows 1096..1102 are the Abatis tiles
+(re-render). The Abatis overlay art goes with the bit. TILEINFO ids 1096..1102 are the Abatis tiles
 (TerrFx `0x80000`, Overlay 1).
 
 **`00412950(col, row, …)` after the strip** rebuilds the cell twice over:
@@ -9361,5 +9363,14 @@ map writable (`LiveRuleTables`); `stripAbatisAt` writes the record and the map t
 re-applies the record to the freshly loaded map (save format 4). Undo cannot span a strip:
 `resolveAttack` clears the undo stack before any strip site. Ranged: a defender killed by fire counts as
 broken (the existing port bound of the ranged morale loop); an attacker destroyed by the port's return
-round has no slot outcome and is not stripped. Mutation checks: `re/export/stage21-evidence/mutate.py`
+round has no slot outcome and is not stripped.
+
+**Port bound (the ranged gates are not exact; Q17).** `combat_DrlSetupCombatVariables` seeds the attacker
+slot `[0x519e48]` from the attacker's `+0xac` (`496024`/`49602a`). `0048e740` overwrites it only inside its
+attacker check (`48f2a7`/`48f323`), which runs only when a Range > 1 defender stood (`48f251`). So a routed
+attacker, or a two-unit attacker slot (`[0x519e7c]` == 2), can pass `48f51b` and strip its hex at `48f53c`
+where the port strips nothing. The same seed makes `48e387` skip `0048dee0`'s `00463df0` loop, so its
+defender slots keep their pre-fire `00464330` values for the `48e5aa` gate. The port tests the outcomes it
+resolves (entry `+0xac` 0, one attacker slot). This extends the Q17 bound (whether a unit with a non-zero
+`+0xac` can attack is U); issue to be filed by the coordinator. Mutation checks: `re/export/stage21-evidence/mutate.py`
 (11 mutations of the gates, the hexes, the overlay clear, the cell rebuild and the restore; all killed).

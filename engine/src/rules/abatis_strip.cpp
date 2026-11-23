@@ -6,10 +6,6 @@
 
 namespace cwg2 {
 
-namespace {
-constexpr int kNoOverlayId = 99999;  // .MHX list3 sentinel (mhx.md field 3)
-}  // namespace
-
 bool clearAbatis(MapHex& hex, const TileInfoTable& tileInfo) {
     if ((uint32_t(hex.u2) & kAbatisTerrFxBit) == 0) return false;  // 004102b0's own entry test
     hex.u2 = int(uint32_t(hex.u2) & ~kAbatisTerrFxBit);

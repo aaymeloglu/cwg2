@@ -1474,6 +1474,13 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
 // Which sides of a ranged or short exchange had every slot outcome non-zero: the tails' 0040c920 tests
 // (0048dee0 48e5aa..48e68c over the defenders; 0048e740 48f4d5..48f4fd over the defenders and
 // 48f50d..48f534 over the attacker slots; #61). An empty slot list passes.
+// PORT BOUND (Q17): the original's attacker slot [0x519e48] is seeded from the attacker's entry +0xac
+// (combat_DrlSetupCombatVariables 496024/49602a). 0048e740 overwrites it only in its attacker check
+// (48f2a7/48f323), which runs only when a Range > 1 defender stood (48f251), so a routed attacker (or a
+// two-unit attacker slot, [0x519e7c] == 2) could pass 48f51b and strip its hex at 48f53c where the port
+// strips nothing; and a non-zero seed makes 48e387 skip 0048dee0's 00463df0 loop, so its defender slots
+// keep their pre-fire 00464330 values for the 48e5aa gate. The port reads the slots it resolves (entry
+// +0xac 0, one attacker slot); whether a unit with a non-zero +0xac can attack is U.
 struct BrokenSides {
     bool defenders = true;
     bool attacker = false;
@@ -1485,7 +1492,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
                                 const std::vector<int>& defenders, double forwardIndirectMultiplier, AttackResult& result,
                                 std::vector<std::pair<int, int>>& defenderCasualtiesByIdx) {
     BattleState& state = in.state;
-    const RuleTables& t = in.tables;
+    const RuleTables t = in.tables;
     const int primaryDefenderIdx = defenders.empty() ? -1 : defenders[0];
     // Wave 5 Task M, Arm A gate: `DAT_00519e78==2`'s own port-side echo -- true only for the kRangedMutual
     // FORWARD loop with a genuine 2-occupant target hex (never true for a Specialist attack, which has already
@@ -1619,7 +1626,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
                                    result.defenderHexIdAtStart, t);
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
-        broken.attacker = true;  // the one attacker slot's outcome is non-zero
+        broken.attacker = true;  // the one attacker slot's outcome is non-zero (seed bound above BrokenSides)
     }
     return broken;
 }
@@ -1789,7 +1796,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // comboMoraleAndVp's own casualty-ratio half (W2-A, combat.h's own citation): needs EACH real defender's
     // own this-attack casualties, not just `result.defenderCasualties`'s aggregate total.
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
-    AttackStepInputs in{state, tables, liveTables.map, rng, rolls, attackerIdx, opts.testSeam, {}, {}};
+    AttackStepInputs in{state, liveTables, rng, rolls, attackerIdx, opts.testSeam, {}, {}};
     std::vector<int> tailDefenders = defenders;  // the wrapper tail's defender loop (melee may narrow it)
     std::optional<BrokenSides> broken;           // set by the ranged and short exchange only
     if (isMeleeDispatch(result.dispatch)) {

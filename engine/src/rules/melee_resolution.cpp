@@ -48,7 +48,7 @@ struct MeleeExchange {
     MeleeContext& ctx;
     AttackStepInputs& in;
     BattleState& state;
-    const RuleTables& t;
+    const RuleTables t;  // a view over in.tables (a struct of references)
     AttackResult& result;
     const MeleeWrapperSpec& spec;
     int att;
@@ -410,7 +410,7 @@ void resolveMeleeAttack(MeleeContext& ctx) {
 
     // L == 1 -> 0040c920(target hex) (48b6f6, 48c2ef, 48d08e, 48dca1; #61): a capture strips the hex's Abatis
     // before the tail refresh below reads the attacker's terrain. Its Fort half is not ported.
-    if (result.captured) stripAbatisAt(state, in.liveMap, in.tables.tileInfo, ctx.targetHex);
+    if (result.captured) stripAbatisAt(state, in.tables.map, in.tables.tileInfo, ctx.targetHex);
 
     // Every tail's stat9 refresh (48b726/48b743, 48c31f/48c33c, 48d0be/48d0db, 48dcd1/48dcec; audit F1):
     // 00496e00 runs CR 0x1d on each defender whose out flag is clear (496e4b), then CR 0x1c on A0, at their

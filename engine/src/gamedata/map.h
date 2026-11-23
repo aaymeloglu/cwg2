@@ -7,6 +7,9 @@
 
 namespace cwg2 {
 
+// The .MHX list3 overlay sentinel: no overlay tile in that slot (mhx.md field 3).
+inline constexpr int kNoOverlayId = 99999;
+
 // One .MHX row = one hex. 21 canonical tab fields (measured uniform across
 // all 215 files); fields at indices 3, 8, 10, 18 are comma sub-lists.
 // Pinned semantics: field 0 is the hex id (Read_Map.wri numbering:

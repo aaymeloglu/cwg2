@@ -11,8 +11,9 @@
 namespace cwg2 {
 
 // Port-native INI format; not an original .SAV/.SAF importer. Additive keys and
-// sections keep the version unless an older file needs a restore default (versions 3
-// and 4). Version 2 drops the per-unit leader pool and the
+// sections keep the version unless an older build would misread the file without
+// them: version 3's keys need a restore default, and a pre-version-4 build would
+// silently ignore version 4's [map] and bring the stripped Abatis back. Version 2 drops the per-unit leader pool and the
 // leader assigned flag; a version-1 file still loads and restoreBattle completes
 // it. Version 3 adds the per-unit attachedorgidx= (roster +0xc4) and
 // defensesthisturn= (roster +0xcc); restoreBattle gives a version-1 or -2 unit
