@@ -94,7 +94,8 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
 
 }  // namespace
 
-EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables) {
+EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables,
+                                     const std::function<void(BattleState&)>& beforeNewSideStart) {
     const SpreadTable& unitTypes = tables.unitTypes;
     EndHalfResult result;
 
@@ -129,6 +130,11 @@ EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tabl
         ++state.turn;
         result.turnAdvanced = true;
     }
+
+    // 3b. 004bf710's 00497f60 (the routed rally sweep) for the NEW side, before 004c02d0's
+    //     arrivals and resets (#80): a forced retreat can take or free a hex an arrival's
+    //     admission then reads.
+    if (beforeNewSideStart) beforeNewSideStart(state);
 
     // 4. start-half work for the NEW current side -- 004c02d0 (ui.tsv:406,
     //    mode=1, Stage 6 Task 7 spec review): "calls

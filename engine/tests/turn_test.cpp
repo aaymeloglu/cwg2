@@ -785,3 +785,73 @@ TEST_CASE("computeBattleOutcome: the early-finish +/-1 nudge, gated and clamped"
     CHECK(computeBattleOutcome({100, 10}, 0, 5, 48, EarlyFinish::kFavorsSide).tier == 1);
     CHECK(computeBattleOutcome({10, 100}, 0, 5, 48, EarlyFinish::kFavorsEnemy).tier == 5);
 }
+
+// #80: 004bf710 runs 00497f60 (the routed rally sweep) after the flip and turn++ and before
+// 004c02d0's arrivals and resets (gate 4bfecf, call 4bfede, 004c02d0 at 4bfeee). endHalf's
+// beforeNewSideStart hook is that slot; BattleScreen::finishEndTurn passes the sweep. These stand
+// the sweep's forced retreat in with a direct move so the arrival competition is deterministic.
+TEST_CASE("endHalf runs beforeNewSideStart on the flipped state, before arrivals and resets [RE 004bf710, #80]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, /*side=*/0, 303, /*arrivalTurn=*/0, 9001),
+            makeUnit(2000, /*side=*/1, 505, /*arrivalTurn=*/0, 9002),
+            makeUnit(1001, /*side=*/0, 808, /*arrivalTurn=*/2, 9001),  // Confederate, due turn 2
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    TurnController::endHalf(st, turnTables(unitTypes));  // Confederate ends -> Union's half, turn 1
+    REQUIRE(st.currentSide == 1);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+
+    bool ran = false;
+    TurnController::endHalf(st, turnTables(unitTypes), [&](BattleState& s) {
+        ran = true;
+        CHECK(s.currentSide == 0);                     // after the flip
+        CHECK(s.turn == 2);                            // after turn++
+        CHECK(s.pendingReinforcements.size() == 1);    // before 004c02d0's arrivals
+        s.units[0].mp = 0;                             // undone by the reset that follows
+    });
+    CHECK(ran);
+    CHECK(st.pendingReinforcements.empty());
+    CHECK(st.units[0].mp == 12);
+}
+
+TEST_CASE("a routed unit retreating into a due reinforcement's stored hex takes it first; the "
+          "reinforcement falls back to a neighbour [RE 004bf710 00497f60 before 004c02d0, #80]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(2000, /*side=*/1, 708, /*arrivalTurn=*/0, 9002),  // Cavalry, Stack 1: the "routed" unit
+            makeUnit(2001, /*side=*/1, 707, /*arrivalTurn=*/1, 9001),  // Infantry, Stack 1, due turn 1
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), [](BattleState& s) {
+        s.moveUnit(0, /*toHexId=*/707);  // the sweep's forced retreat
+    });
+    REQUIRE(r.arrivals.size() == 1);
+    CHECK(st.units[0].hexId == 707);
+    // Stack 1 + 1 refuses 707; the 00474650 fallback (#78) takes k = 0, (7, 6).
+    CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 706);
+}
+
+TEST_CASE("a routed unit leaving a due reinforcement's stored hex frees it before the arrival "
+          "[RE 004bf710 00497f60 before 004c02d0, #80]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(2000, /*side=*/1, 707, /*arrivalTurn=*/0, 9002),  // Cavalry, Stack 1: the "routed" unit
+            makeUnit(2001, /*side=*/1, 707, /*arrivalTurn=*/1, 9001),  // Infantry, Stack 1, due turn 1
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), [](BattleState& s) {
+        s.moveUnit(0, /*toHexId=*/303);  // the sweep's forced retreat
+    });
+    REQUIRE(r.arrivals.size() == 1);
+    CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 707);
+}

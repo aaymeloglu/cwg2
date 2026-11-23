@@ -295,19 +295,17 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // no other boundary that resets it.
     input_.clearChargeArmed(0);
     input_.clearChargeArmed(1);
-    const EndHalfResult result = TurnController::endHalf(
-        model_.state, RuleTables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_});
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
-    // combat_DrlSweepRoutedUnitsForRally 00497f60): runs for the NEW
-    // (incoming) `model_.state.currentSide` after endHalf's flip. KNOWN ORDER
-    // DEFECT (Stage 20 review, tracked as a GitHub issue): 004bf710 runs this
-    // sweep BEFORE 004c02d0's arrivals and resets, but endHalf has already run
-    // them here. Arrival admission reads occupancy and a forced retreat changes
-    // it, so the two orders can place units differently.
-    // Stage 9 Task 11: real Prefs::difficulty + turn-schedule day-phase boost
-    // (BattleScreenInput::statRollInputsForRules).
-    sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
-                            terrFx_, transFx_, input_.statRollInputsForRules());
+    // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. endHalf runs it
+    // after the flip and before 004c02d0's arrivals and resets, the original's order (#80).
+    // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
+    // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
+    const EndHalfResult result = TurnController::endHalf(
+        model_.state, RuleTables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_},
+        [this](BattleState& state) {
+            sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
+                                     terrFx_, transFx_, input_.statRollInputsForRules());
+        });
     if (combatLog_) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));

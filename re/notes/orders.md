@@ -3227,3 +3227,19 @@ and the close-out section at the end of `combat.md`.
   hex whose formation-0 Move is outside [1,19]. 439 share their stored hex with an earlier same-side,
   same-turn reinforcement or an on-board unit; 30 of them are at least the third, so they were never
   placed before this stage.
+
+## Stage 21 — #80 the routed rally sweep runs before the new side's arrivals (2026-11-22)
+
+- `004bf710` after the flip and turn++ (`0x3a0`/`0x3a1` block): `4bfecf cmp [0x4ed160],0; jne 4bfee6`,
+  `4bfed8 push [0x5f3164]; 4bfede call 00497f60` (the routed rally/settle sweep), then
+  `4bfee6..4bfeee push 0; push [0x5f3164]; call 004c02d0` (arrivals `004c0320`, then
+  `state_ResetUnitsForNewTurn` `004c0970`, then `0044abe0`; its own `DAT_004ed160 == 0` gate). The block
+  sits inside `if (state_CheckBattleEnd() == 0)`. The code between the flip and `4bfecf` is UI, phase,
+  date and the day-phase cue; it does not change the board.
+- `DAT_004ed160` is set to 1 only around the turn-advance re-runs at scenario and save load (`00405080`,
+  `0040bfa0`, `004057a0`) and reset to 0 after. Not modelled: the port never re-runs the advance on load.
+- Port: `TurnController::endHalf` takes a `beforeNewSideStart` hook called between the turn++ and the
+  arrivals; `BattleScreen::finishEndTurn` passes `sweepRoutedUnitsForRally` with its roll inputs read inside
+  the hook (after turn++). Consequences: a forced retreat now competes for a due reinforcement's stored hex
+  before the arrival does (and can free it), and the reset that follows refills the mp of every unit, so
+  the 'Y' handler's mp zero on a sweep rally is unobservable.

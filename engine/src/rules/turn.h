@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -89,14 +90,20 @@ struct BattleEndResult {
 //      "calls state_ArriveReinforcements... THEN
 //      state_ResetUnitsForNewTurn" -- the ARRIVALS-THEN-RESETS ordering is
 //      CONFIRMED by this row directly, not inferred (see turn.cpp's own
-//      citation). Both due reinforcement arrivals (surfaced in
-//      EndHalfResult::arrivals) and fired-clear/MP refresh are scoped to
-//      the NEW side's own units only.
+//      citation). Arrivals (surfaced in EndHalfResult::arrivals) are the
+//      NEW side's only; the fired-clear/MP refresh covers every unit (#62).
+//   Between 3 and 4, `beforeNewSideStart` (when set) runs on the flipped state: 004bf710 calls
+//   00497f60, the routed rally/settle sweep, after the flip and turn++ and before 004c02d0
+//   (gate 4bfecf, call 4bfede, then 004c02d0 at 4bfeee; both are passed [0x5f3164]; #80). The
+//   sweep's call and 004c02d0's arrivals both sit behind DAT_004ed160 == 0, which is 1 only while a
+//   scenario or save load re-runs the turn advance (00405080, 0040bfa0, 004057a0), so it is not
+//   modelled. Nothing between the flip and 00497f60 changes the board (UI, phase and date only).
 // `tables` are the rule tables BattleState was built against (BattleUnit::unitTypeIdx indexes
 // tables.unitTypes); arrival admission reads the map and terrain tables.
 class TurnController {
 public:
-    static EndHalfResult endHalf(BattleState& state, const RuleTables& tables);
+    static EndHalfResult endHalf(BattleState& state, const RuleTables& tables,
+                                 const std::function<void(BattleState&)>& beforeNewSideStart = {});
 
     // The TURNTIME.TXT day/night flag for `state`'s CURRENT turn. Reuses
     // gamedata/turn_schedule.h's turnScheduleIsNight/turnScheduleIndex
