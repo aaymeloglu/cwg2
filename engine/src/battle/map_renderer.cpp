@@ -14,7 +14,6 @@ namespace cwg2 {
 
 namespace {
 
-constexpr int kNoOverlay = 99999;   // .MHX list3 sentinel (mhx.md field 3)
 constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
 
@@ -351,7 +350,7 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
             // allows ("if the static result is just 'draw the cell like any
             // other', say so in a comment and move on").
             for (const int overlayId : hex.list3) {
-                if (overlayId == kNoOverlay) continue;
+                if (overlayId == kNoOverlayId) continue;
                 if (const auto overlay = tiles_->cellForTileId(overlayId))
                     blitImageRect(fb, *overlay->sheet, overlay->srcX, overlay->srcY, overlay->w,
                                  overlay->h, pos.x, pos.y, /*colorKey0=*/true);

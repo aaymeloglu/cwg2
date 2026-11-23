@@ -19,7 +19,7 @@ struct AttackTestSeam;
 // resolveMeleeAttack (melee_resolution.cpp). One attack's inputs, built once by resolveAttack.
 struct AttackStepInputs {
     BattleState& state;
-    const RuleTables& tables;
+    const LiveRuleTables& tables;  // the map writable for the tails' Abatis strip (#61, stripAbatisAt)
     Rng& rng;                     // firepower (00466490) and leader rolls; stat decrements draw nothing (T2b)
     const StatRollInputs& rolls;  // difficulty, 00466610 boost and the attack's decrement record
     int attackerIdx = -1;                      // A0: tells fireShot the attacker's shots from the defenders'

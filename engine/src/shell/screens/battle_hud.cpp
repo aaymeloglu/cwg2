@@ -1131,7 +1131,6 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
     // this is a thumbnail of everything, unlike the main map's viewport-
     // limited sweep.
     if (tiles_) {
-        static constexpr int kNoOverlayId = 99999;  // .MHX list3 sentinel (mhx.md field 3)
         for (int col = 0; col < mapCols_; ++col) {
             for (int row = 0; row < mapRows_; ++row) {
                 const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows_) + size_t(row)];

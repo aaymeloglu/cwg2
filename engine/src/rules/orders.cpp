@@ -674,19 +674,10 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             // GH #20's reset (battle_state.h outcomeCode writers; the manual
             // 'Y' path below is the other rally writer).
             state.units[i].outcomeCode = kOutcomeActive;
-            // MP-zero VERIFIED NOT to apply here, one-line disclosure (Task
-            // 11's own investigation): the real `input_ApplyRallyCommand`
-            // ('Y') handler this automatic success also routes through
-            // (orders.md's own "auto/single-roll 'Y'" payload[1] row)
-            // unconditionally zeroes `movePoints` too -- but THIS caller
-            // (battle_screen.cpp's finishEndTurn) runs `TurnController::
-            // endHalf()` (which already replenishes this same side's `mp` to
-            // full via `resetUnitsForNewTurn`) BEFORE this sweep, not after,
-            // so a freshly-reset `mp` is not "moot" here -- it is left
-            // un-zeroed, a pre-existing divergence from the original this
-            // task's own brief asked to be surfaced, not silently fixed
-            // (out of Task 11's own scope: `applyManualRally`, not this
-            // already-shipped automatic sweep).
+            // The 'Y' handler (input_ApplyRallyCommand) this success also routes through zeroes
+            // movePoints. Not ported: 004c02d0's state_ResetUnitsForNewTurn runs right after
+            // this sweep (endHalf's hook, #80) and refills mp for every unit, so the zero
+            // can never be observed.
             ++result.rallied;
         } else {
             // Forced retreat/surrender -- 00497f60's own real target

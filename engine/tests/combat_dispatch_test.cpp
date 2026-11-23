@@ -144,7 +144,7 @@ TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackRes
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[0].formation = 0;
-    const ScenarioMap map = makeUniformMap(8, 12);
+    ScenarioMap map = makeUniformMap(8, 12);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -631,7 +631,7 @@ TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
     // (0044d710 clears +0xd0), which is not what this case is about.
     st.units[1].stat7 = st.units[1].stat8 = st.units[1].stat9 = st.units[1].stat10 = st.units[1].stat11 = 100;
     REQUIRE(st.units[0].mp > 0);  // ...and the attacker still has MP before firing
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -665,7 +665,7 @@ TEST_CASE("resolveAttack does NOT clear an ARTILLERY attacker's dug-in state -- 
     st.units[0].supply = 8;
     passWorthiness(st.units[0]);
     st.units[0].dugIn = true;
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -690,7 +690,7 @@ TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, 
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -730,7 +730,7 @@ TEST_CASE("resolveAttack: a routed attacker (outcomeCode==2) can still attack --
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
     st.units[0].outcomeCode = 2;  // routed -- attacks must stay eligible regardless
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -759,7 +759,7 @@ TEST_CASE("resolveAttack: a Specialist (class 3) attacker resolves against exact
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -797,7 +797,7 @@ TEST_CASE("resolveAttack: an Artillery (Stack==2) occupant stacked with a non-ar
     st.units[0].supply = 8;
     st.units[1].supply = 8;
     st.units[2].supply = 8;
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -837,7 +837,7 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -875,7 +875,7 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -910,7 +910,7 @@ TEST_CASE("resolveAttack: a Specialist attacking a hex holding a DEAD artillery 
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -989,7 +989,7 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
     st.units[1].supply = 8;
     passWorthiness(st.units[0]);
     st.units[1].dugIn = true;  // mode-0 return shot selects Prepared, not Natural
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     TerrFxTable terrFx = makeUniformTerrFx();
     for (auto& row : terrFx.rows) {
@@ -1036,7 +1036,7 @@ TEST_CASE("resolveAttack: cavalry melee forward uses the opponent's prepared cov
     SpreadTable weapons = makeWeapons();
     weapons.rows[0][2] = "5";  // keep both cavalry outcomes below the casualty cap
     weapons.rows[0][3] = "5";
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TransFxTable transFx = makeUniformTransFx();
     auto fire = [&](bool rear, int cavalryPrepared) {
@@ -1080,7 +1080,7 @@ TEST_CASE("resolveAttack: a melee defender's exchange-1 shot is the forward form
     weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
     weapons.rows = {{"501", "0", "0", "0", "0", "8", "1"},
                     {"506", "0", "20", "0", "0", "8", "1"}};
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TransFxTable transFx = makeUniformTransFx();
     auto fire = [&](int defenderPrepared) {
@@ -1147,7 +1147,7 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     // attacker, so the defender stays in melee reach.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
     const TransFxTable transFx = makeUniformTransFx();
@@ -1212,7 +1212,7 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
     weapons.rows = {{"505", "5", "200", "0", "8", "1"},   // artillery, long reach
                     {"502", "1", "50", "0", "8", "1"}};   // short-range defender
 
-    const ScenarioMap map = makeUniformMap(8, 3);
+    ScenarioMap map = makeUniformMap(8, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1276,7 +1276,7 @@ TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched")
     set.roster.units[0].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1296,7 +1296,7 @@ TEST_CASE("resolveAttack auto-changes a march-formation melee infantry to LINE b
     // adds the column, so its class-1 infantry 9001 and 9002 CAN be auto-reformed.
     const SpreadTable unitTypes = formChangeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();  // "Form" cost 3
     const TransFxTable transFx = makeUniformTransFx();
@@ -1338,7 +1338,7 @@ TEST_CASE("resolveAttack: presentation dispatch matches the attacker's own weapo
           "[RE presentation.h CombatDispatch citation]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1381,7 +1381,7 @@ TEST_CASE("resolveAttack: presentation dispatch is kRearAttack when 00463840 fin
           "(melee + rearAttack==true) [RE presentation.h CombatDispatch citation]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1411,7 +1411,7 @@ TEST_CASE("resolveAttack: presentation indices/hex snapshots echo attacker/prima
           "and their pre-combat hexes [RE combat.h AttackResult citation]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1445,7 +1445,7 @@ TEST_CASE("resolveAttack: an unresolved (rejected) attack leaves every presentat
     set.roster.units[0].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
