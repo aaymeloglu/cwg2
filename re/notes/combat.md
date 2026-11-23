@@ -9323,8 +9323,8 @@ is not 99999, if `TILEINFO[+0x20 + 4i].terrFx` (the cached row index of that ove
 - occupants: the cell's list in roster order and the owner byte (`412b1d`) from each occupant (see
   Stage 19 #63).
 
-Corpus check (scratch script over all 213 scenario `.MHX` and `SPREAD/TILEINFO.TXT`, rows parsed as
-`atoi` reads them): 3,795 hexes carry `0x80000`, with u2 one of 524289, 524545, 524801, 525313,
+Corpus check (`re/export/stage21-evidence/abatis_corpus.py`, log beside it; gitignored like the earlier
+stage evidence; over all 213 scenario `.MHX` and `SPREAD/TILEINFO.TXT`, rows parsed as `atoi` reads them): 3,795 hexes carry `0x80000`, with u2 one of 524289, 524545, 524801, 525313,
 525569, 540673. In every one the bit comes from an Abatis overlay and never from the base tile, the
 loaded u2 equals the `00412950` recompute, and recompute(stripped list3) equals `u2 & ~0x80000`. So
 the u2 half of `00412950` is a no-op relative to clearing the bit. The occupant half matches the port
@@ -9361,4 +9361,5 @@ map writable (`LiveRuleTables`); `stripAbatisAt` writes the record and the map t
 re-applies the record to the freshly loaded map (save format 4). Undo cannot span a strip:
 `resolveAttack` clears the undo stack before any strip site. Ranged: a defender killed by fire counts as
 broken (the existing port bound of the ranged morale loop); an attacker destroyed by the port's return
-round has no slot outcome and is not stripped.
+round has no slot outcome and is not stripped. Mutation checks: `re/export/stage21-evidence/mutate.py`
+(11 mutations of the gates, the hexes, the overlay clear, the cell rebuild and the restore; all killed).

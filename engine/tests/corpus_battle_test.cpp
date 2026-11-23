@@ -546,7 +546,7 @@ TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script ->
     // cleanly here instead of sailing past the guard and failing messily.
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
-    ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
     const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
@@ -555,9 +555,10 @@ TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script ->
 
     BattleState a = buildBattleState(set);
     BattleState b = buildBattleState(set);
+    ScenarioMap mapA = set.map, mapB = set.map;  // each run's own live map: an attack may strip Abatis (#61)
     StdRng rngA(12345), rngB(12345);  // identical seed -> identical stream
-    runBull1Script(a, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rngA);
-    runBull1Script(b, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rngB);
+    runBull1Script(a, unitTypes, weapons, tileInfo, terrFx, transFx, mapA, rngA);
+    runBull1Script(b, unitTypes, weapons, tileInfo, terrFx, transFx, mapB, rngB);
 
     CHECK(a == b);  // [INV] complete state, including occupancy order
 }
