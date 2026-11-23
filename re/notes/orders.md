@@ -1827,7 +1827,8 @@ shared by the human bulk-modal-confirm path and `AiTurnDriver`) and
 `BattleScreen::finishEndTurn` (routed sweep, incoming side, right after
 `TurnController::endHalf`'s own flip) — standalone functions called around
 `TurnController::endHalf` rather than folded into its own signature, so
-none of that function's 8+ pre-existing call sites needed touching. The
+none of that function's 8+ pre-existing call sites needed touching. (Superseded by Stage 21, #80: the routed sweep now runs inside `endHalf` through its
+`beforeNewSideStart` hook, before the arrivals and resets.) The
 automatic rally roll is `rules::attemptRally` (`combat.h`/`combat.cpp`);
 GH #20 is now PARTIALLY landed (comment posted on the issue) — the
 automatic single-roll path works, the player-driven 5-attempt manual Rally
@@ -3236,8 +3237,12 @@ and the close-out section at the end of `combat.md`.
   `state_ResetUnitsForNewTurn` `004c0970`, then `0044abe0`; its own `DAT_004ed160 == 0` gate). The block
   sits inside `if (state_CheckBattleEnd() == 0)`. The code between the flip and `4bfecf` is UI, phase,
   date and the day-phase cue; it does not change the board.
-- `DAT_004ed160` is set to 1 only around the turn-advance re-runs at scenario and save load (`00405080`,
-  `0040bfa0`, `004057a0`) and reset to 0 after. Not modelled: the port never re-runs the advance on load.
+- `DAT_004ed160` is set to 1 around the turn-advance re-runs at scenario and save load (`00405080`,
+  `0040bfa0`, `004057a0`, reset to 0 after), and by unit delete `0046c670` at `46c810` (`004c08b0(side, 1)`
+  returns 1 = no unit of that side left, and `[0x4ec248] == 0`), which then calls `004bf710(0)` and never
+  clears it. `00497f60` reaches `0046c670` at `497fd5`, so a sweep surrender that empties the new side
+  re-enters the advance and skips `004c02d0`. Not modelled (#83). The same loop does `inc ebx` (`497fe3`)
+  after the delete with no compensation for the roster shift, so it skips the next unit (#84).
 - Port: `TurnController::endHalf` takes a `beforeNewSideStart` hook called between the turn++ and the
   arrivals; `BattleScreen::finishEndTurn` passes `sweepRoutedUnitsForRally` with its roll inputs read inside
   the hook (after turn++). Consequences: a forced retreat now competes for a due reinforcement's stored hex
