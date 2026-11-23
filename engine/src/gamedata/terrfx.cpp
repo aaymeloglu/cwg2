@@ -114,7 +114,6 @@ std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTab
     const int baseRow = tileInfo.rowForId(hex.tileId);
     if (baseRow < 0) return std::nullopt;
     uint32_t mask = tileInfo.rows[size_t(baseRow)].terrFx;
-    constexpr int kNoOverlayId = 99999;  // .MHX list3 sentinel (mhx.md field 3)
     for (const int overlayId : hex.list3) {
         if (overlayId == kNoOverlayId) continue;
         const int row = tileInfo.rowForId(overlayId);

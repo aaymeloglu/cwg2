@@ -1376,7 +1376,7 @@ TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-
     // by attrition_test.cpp/combat_morale_test.cpp).
     const SpreadTable unitTypes = rules_test::makeUnitTypes();
     const SpreadTable weapons = rules_test::makeWeapons();
-    const ScenarioMap map = rules_test::makeUniformMap(6, 6);
+    ScenarioMap map = rules_test::makeUniformMap(6, 6);
     const TileInfoTable tileInfo = rules_test::makeUniformTileInfo();
     const TerrFxTable terrFx = rules_test::makeUniformTerrFx();
     const TransFxTable transFx = rules_test::makeUniformTransFx();

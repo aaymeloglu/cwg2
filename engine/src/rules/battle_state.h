@@ -222,6 +222,10 @@ struct BattleState {
     // chain still counts them until then. Transient: empty outside resolveAttack and
     // never saved.
     std::vector<int> removalsPendingThisAttack;
+    // Hexes whose Abatis was stripped (0040c920 -> 004102b0, #61), ascending. The canonical record of a
+    // change the battle's live map also carries (stripAbatisAt writes both); saved, and re-applied to the
+    // loaded map by restoreBattle (applyAbatisStrips).
+    std::vector<int> abatisStrippedHexes;
 
     static bool occupiesBoard(const BattleUnit& unit) {
         return unit.men > 0 && unit.arrivalTurn == 0 && unit.hexId >= 0 && unit.hexId < 10000;

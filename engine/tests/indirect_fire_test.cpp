@@ -196,6 +196,28 @@ TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][ind
     CHECK(rng.calls.empty());
 }
 
+TEST_CASE("Empty final hex: 0048e740's all-broke test passes with no defender slots and strips the hex's Abatis "
+          "(#61: 48f4d5 leaves the flag at 1, 48f505)",
+          "[stage21][abatis][indirect]") {
+    auto f = fx(202, {});
+    f.tiles = abatisTileInfo();
+    f.trans = abatisTransFx();
+    placeAbatis(f.map, 205);
+    placeAbatis(f.map, 202);
+    ScriptedRng rng({0});
+    AttackOptions opts;
+    opts.indirect = IndirectShot{/*aimed*/ 205, /*hit*/ true, /*final*/ 205, /*los*/ true, /*draws*/ 1};
+    const AttackResult r = resolveAttack(f.state, 0, 205,
+                                         {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                         rng, nullptr, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.defenderIdx == -1);
+    CHECK(hexRef(f.map, 205).u2 == 1);
+    CHECK(hexRef(f.map, 205).list3 == std::vector<int>{kGrassOverlayTileId, 99999, 99999, 99999});
+    CHECK(hexRef(f.map, 202).u2 == kGrassAbatisU2);  // the attacker slot did not break
+    CHECK(f.state.abatisStrippedHexes == std::vector<int>{205});
+}
+
 TEST_CASE("An indirect order whose aimed hex is not resolveAttack's target is rejected", "[stage14][indirect]") {
     auto f = fx(202, {{205, 1}, {206, 1}});
     const BattleState before = f.state;

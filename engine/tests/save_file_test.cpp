@@ -89,6 +89,9 @@ ScenarioSet makeFixtureScenarioSet() {
 
 BattleState makeFixtureState() { return buildBattleState(makeFixtureScenarioSet()); }
 
+// restoreBattle's TILEINFO (the fixture map's uniform Grass tiles).
+const TileInfoTable kFixtureTileInfo = rules_test::makeUniformTileInfo();
+
 SaveGame makeFixtureSave() {
     SaveGame sg;
     sg.version = kSaveFormatVersion;
@@ -237,7 +240,7 @@ TEST_CASE("combat destruction stays off-board through save, restore and subseque
     INFO(err);
     REQUIRE(parsed);
     REQUIRE(*parsed == save);
-    auto restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    auto restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
     CHECK(restored.model.state == save.state);
     save.state.moveUnit(2, 707);
     restored.model.state.moveUnit(2, 707);
@@ -248,7 +251,7 @@ TEST_CASE("combat destruction stays off-board through save, restore and subseque
 TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
     const auto source = writeSaveText(makeFixtureSave());
     const std::vector<std::pair<std::string, std::string>> corruptions = {
-        {"version=3", "version=999"},
+        {"version=4", "version=999"},
         {"currentplayer=1", "currentplayer=7"},
         {"first_player=1", "first_player=-4"},
         {"humanside=1", "humanside=8"},
@@ -284,7 +287,7 @@ TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
 
 TEST_CASE("shared restore validates references and complete RNG before publishing a battle") {
     const SaveGame valid = makeFixtureSave();
-    REQUIRE_NOTHROW(restoreBattle(valid, makeFixtureScenarioSet()));
+    REQUIRE_NOTHROW(restoreBattle(valid, makeFixtureScenarioSet(), kFixtureTileInfo));
     const std::vector<std::function<void(SaveGame&)>> corruptions = {
         [](auto& s) { s.state.units[0].rosterIndex = 9999; },
         [](auto& s) { s.state.units[0].rosterIndex = s.state.units[1].rosterIndex; },
@@ -318,7 +321,7 @@ TEST_CASE("shared restore validates references and complete RNG before publishin
         INFO("restore corruption " << i);
         SaveGame save = valid;
         corruptions[i](save);
-        REQUIRE_THROWS_AS(restoreBattle(save, makeFixtureScenarioSet()), std::runtime_error);
+        REQUIRE_THROWS_AS(restoreBattle(save, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
         CHECK(valid == makeFixtureSave());
     }
 }
@@ -497,7 +500,7 @@ TEST_CASE("org table, unit org and leader chain fields round-trip [INV]", "[stag
     CHECK(parsed->state.leaders[0].rankId == 1008);
     CHECK(parsed->state.leaders[1].rankIdx == 8);
     CHECK(parsed->state.leaders[1].id == 6000);
-    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
     CHECK(restored.model.state.orgs == sg.state.orgs);
     CHECK(restored.model.state.units[0].orgIdx == sg.state.units[0].orgIdx);
     for (size_t i = 0; i < sg.state.leaders.size(); ++i) {
@@ -521,7 +524,7 @@ TEST_CASE("a save holding a minted leader restores [RE 00462f90 appends to g_Lea
     const auto parsed = parseSaveText(writeSaveText(sg), &err);
     INFO(err);
     REQUIRE(parsed);
-    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
     CHECK(restored.model.state.leaders.size() == 3);
 }
 
@@ -533,7 +536,7 @@ TEST_CASE("a version-1 save without leader ids takes the scenario's ids and repl
     sg.state.leaders.push_back(minted);
     sg.state.leaders.push_back(minted);
     for (LeaderState& l : sg.state.leaders) l.id = kNoneId;  // no id= key in the file
-    const RestoredBattle restored = restoreBattle(sg, makeFixtureScenarioSet());
+    const RestoredBattle restored = restoreBattle(sg, makeFixtureScenarioSet(), kFixtureTileInfo);
     const auto& leaders = restored.model.state.leaders;
     REQUIRE(leaders.size() == 4);
     CHECK(leaders[0].id == 5000);
@@ -554,7 +557,7 @@ TEST_CASE("a version-1 save with an org table loads unseeded; its removed keys a
     REQUIRE(parsed);
     CHECK(parsed->version == 1);
     CHECK(parsed->state.leaders[0].id == kNoneId);
-    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
     CHECK(restored.model.state.orgs == sg.state.orgs);  // the saved org table, not the scenario's
     CHECK(restored.model.state.leaders == sg.state.leaders);
     std::vector<BattleUnit> expected = sg.state.units;  // a version-1 unit: the scenario's attached org, 0 defenses
@@ -572,7 +575,7 @@ TEST_CASE("a version-2 save without an org table is not seeded and is rejected",
     const auto parsed = parseSaveText(noOrgs, &err);
     INFO(err);
     REQUIRE(parsed);
-    CHECK_THROWS_AS(restoreBattle(*parsed, makeFixtureScenarioSet()), std::runtime_error);
+    CHECK_THROWS_AS(restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
 }
 
 TEST_CASE("a version-2 save that keeps its leader ids but has no org table is rejected for the org table",
@@ -585,7 +588,7 @@ TEST_CASE("a version-2 save that keeps its leader ids but has no org table is re
         if (inOrg || line.rfind("orgs=", 0) == 0 || line.rfind("orgidx=", 0) == 0 || isVersion3Key(line)) continue;
         noOrgs += line + "\n";
     }
-    noOrgs.replace(noOrgs.find("version=3\n"), 10, "version=2\n");
+    noOrgs.replace(noOrgs.find("version=4\n"), 10, "version=2\n");
     std::string err;
     const auto parsed = parseSaveText(noOrgs, &err);
     INFO(err);
@@ -594,7 +597,7 @@ TEST_CASE("a version-2 save that keeps its leader ids but has no org table is re
     REQUIRE(parsed->state.leaders[0].id == 5000);
     std::string message;
     try {
-        restoreBattle(*parsed, makeFixtureScenarioSet());
+        restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
     } catch (const std::runtime_error& e) {
         message = e.what();
     }
@@ -614,17 +617,17 @@ TEST_CASE("the transient removalsPendingThisAttack is never saved, and a state h
     CHECK(parsed->state.removalsPendingThisAttack.empty());
     CHECK(*parsed == sg);  // equal across the round trip: empty on both sides
     CHECK_THROWS_AS(validateSaveState(mid), std::runtime_error);
-    CHECK_THROWS_AS(restoreBattle(mid, makeFixtureScenarioSet()), std::runtime_error);
+    CHECK_THROWS_AS(restoreBattle(mid, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
 }
 
-TEST_CASE("save versions 0 and 4 are rejected at parse", "[stage15][save]") {
+TEST_CASE("save versions 0 and 5 are rejected at parse", "[stage15][save]") {
     const std::string text = writeSaveText(makeFixtureSave());
-    REQUIRE(text.find("version=3\n") != std::string::npos);
+    REQUIRE(text.find("version=4\n") != std::string::npos);
     std::string err;
-    for (const char* version : {"version=0\n", "version=4\n"}) {
+    for (const char* version : {"version=0\n", "version=5\n"}) {
         INFO(version);
         std::string bad = text;
-        bad.replace(bad.find("version=3\n"), 10, version);
+        bad.replace(bad.find("version=4\n"), 10, version);
         CHECK_FALSE(parseSaveText(bad, &err));
         CHECK(err.find("unsupported save version") != std::string::npos);
     }
@@ -642,7 +645,7 @@ RestoredBattle restoreSeeded(SaveGame sg) {
     const auto parsed = parseSaveText(withoutStage15LeaderKeys(writeSaveText(sg)), &err);
     INFO(err);
     REQUIRE(parsed);
-    return restoreBattle(*parsed, makeFixtureScenarioSet());
+    return restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
 }
 }  // namespace
 
@@ -689,7 +692,7 @@ TEST_CASE("a pre-Stage-15 save is seeded with the scenario's org table on restor
     REQUIRE(parsed);
     CHECK(parsed->state.orgs.empty());
     CHECK(parsed->state.units[0].orgIdx == -1);
-    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
     CHECK(restored.model.state.orgs == sg.state.orgs);
     CHECK(restored.model.state.units[0].orgIdx == sg.state.units[0].orgIdx);
     CHECK(restored.model.state.leaders[0].rankIdx == 7);
@@ -705,7 +708,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
           "[stage16][save]") {
     const SaveGame sg = makeFixtureSave();
     const std::string text = writeSaveText(sg);
-    CHECK(text.find("version=3\n") != std::string::npos);
+    CHECK(text.find("version=4\n") != std::string::npos);  // version 4 keeps the version-3 keys
     CHECK(text.find("attachedorgidx=1\n") != std::string::npos);
     CHECK(text.find("defensesthisturn=2\n") != std::string::npos);
     std::string err;
@@ -713,14 +716,14 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
     INFO(err);
     REQUIRE(parsed);
     CHECK(*parsed == sg);
-    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet());
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
     CHECK(restored.model.state.units == sg.state.units);  // a version-3 file keeps both fields
 
     // The same file as a version-2 writer emitted it: no attachedorgidx= or defensesthisturn=.
     std::istringstream in(text);
     std::string line, v2;
     while (std::getline(in, line)) {
-        if (line == "version=3") line = "version=2";
+        if (line == "version=4") line = "version=2";
         if (isVersion3Key(line)) continue;
         v2 += line + "\n";
     }
@@ -729,7 +732,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
     REQUIRE(old);
     REQUIRE(old->version == 2);
     const BattleState scenario = makeFixtureState();
-    const RestoredBattle oldRestored = restoreBattle(*old, makeFixtureScenarioSet());
+    const RestoredBattle oldRestored = restoreBattle(*old, makeFixtureScenarioSet(), kFixtureTileInfo);
     const BattleState& st = oldRestored.model.state;
     REQUIRE(st.units.size() == scenario.units.size());
     CHECK(scenario.units[2].attachedOrgIdx == 0);  // confed2's .UDT f22
@@ -750,5 +753,68 @@ TEST_CASE("Odd attacker outcome codes (Stage 16 T7, the 48cd74 quirk) round-trip
         const std::optional<SaveGame> parsed = parseSaveText(writeSaveText(sg), &err);
         REQUIRE(parsed.has_value());
         CHECK(parsed->state.units[0].outcomeCode == code);
+    }
+}
+
+using rules_test::abatisTileInfo, rules_test::hexRef, rules_test::kGrassAbatisU2, rules_test::kGrassOverlayTileId,
+    rules_test::placeAbatis;
+
+TEST_CASE("version 4: the stripped Abatis hexes round-trip and restoreBattle strips them from the scenario map; a "
+          "version-3 file has none [#61]",
+          "[stage21][abatis][save]") {
+    SaveGame sg = makeFixtureSave();
+    sg.state.abatisStrippedHexes = {303, 505};
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("\n[map]\nabatisstripped=303,505\n") != std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(*parsed == sg);
+
+    const auto abatisScenario = [] {
+        ScenarioSet scenario = makeFixtureScenarioSet();
+        for (int hex : {303, 505, 707}) placeAbatis(scenario.map, hex);
+        return scenario;
+    };
+    const RestoredBattle restored = restoreBattle(*parsed, abatisScenario(), abatisTileInfo());
+    CHECK(restored.model.state == sg.state);
+    ScenarioMap map = restored.model.set.map;
+    for (int hex : {303, 505}) {
+        INFO("hex " << hex);
+        CHECK(hexRef(map, hex).u2 == 1);
+        CHECK(hexRef(map, hex).list3 == std::vector<int>{kGrassOverlayTileId, 99999, 99999, 99999});
+    }
+    CHECK(hexRef(map, 707).u2 == kGrassAbatisU2);  // never stripped
+
+    // A record the scenario's map cannot back (no Abatis there) is refused.
+    CHECK_THROWS_AS(restoreBattle(*parsed, makeFixtureScenarioSet(), abatisTileInfo()), std::runtime_error);
+
+    // The same file as a version-3 writer emitted it: no [map] section.
+    std::istringstream in(text);
+    std::string line, v3;
+    while (std::getline(in, line)) {
+        if (line == "version=4") line = "version=3";
+        if (line == "[map]" || line.rfind("abatisstripped=", 0) == 0) continue;
+        v3 += line + "\n";
+    }
+    const auto old = parseSaveText(v3, &err);
+    INFO(err);
+    REQUIRE(old);
+    REQUIRE(old->version == 3);
+    CHECK(old->state.abatisStrippedHexes.empty());
+    const RestoredBattle oldRestored = restoreBattle(*old, abatisScenario(), abatisTileInfo());
+    ScenarioMap oldMap = oldRestored.model.set.map;
+    CHECK(hexRef(oldMap, 303).u2 == kGrassAbatisU2);
+}
+
+TEST_CASE("save parsing rejects a stripped-Abatis list that is unsorted, repeated or off the board [#61]",
+          "[stage21][abatis][save]") {
+    for (const std::vector<int>& bad : {std::vector<int>{505, 303}, {303, 303}, {10000}, {-1}}) {
+        SaveGame sg = makeFixtureSave();
+        sg.state.abatisStrippedHexes = bad;
+        std::string err;
+        CHECK_FALSE(parseSaveText(writeSaveText(sg), &err));
+        CHECK(err.find("invalid stripped abatis hexes") != std::string::npos);
     }
 }

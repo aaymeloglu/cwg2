@@ -326,7 +326,10 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          bool coverRearState) {
     // Port bound: 0048dee0 runs its 00463df0 loop (and so the 48e3db store) only when the attacker's entry
     // +0xac is 0 (48e387), and scales its forward fire x0.25 / x1/6 for an entry +0xac of 1 / 2
-    // (48e133..48e184); whether a unit with a non-zero +0xac can attack is U (Q17).
+    // (48e133..48e184); whether a unit with a non-zero +0xac can attack is U (Q17). The same seed feeds the
+    // 0040c920 tests (#61, BrokenSides in combat.cpp): with 48e387 skipping that loop the defender slots keep
+    // their pre-fire 00464330 values at 48e5aa, and 0048e740's attacker slot keeps the seed unless its
+    // attacker check runs, so such an attacker could strip where the port does not.
     const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState);
     // The ranged and short wrappers resolve a defender still on the target hex.
     const int targetHex = state.units[size_t(unitIdx)].hexId;

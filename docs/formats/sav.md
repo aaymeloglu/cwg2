@@ -34,14 +34,14 @@ Both shipped `.CPS` files (`TUTOR1.CPS`, `TUTOR2.CPS`) are 0 bytes — an empty 
 
 ## Native port saves
 
-The engine currently writes a separate version-3 INI format. This is not an
+The engine currently writes a separate version-4 INI format. This is not an
 importer for original saves. `[save]` names the version, scenario stem and
 display name; `[session]`, numbered unit/reinforcement/leader/`[org N]` sections,
-`[vp]`, `[rng]`, `[stacks]` and optional AI sections hold the resumed state.
+`[vp]`, `[rng]`, `[stacks]`, `[map]` and optional AI sections hold the resumed state.
 The native format reuses session key names where useful without claiming binary
 or semantic equivalence for every original field.
 
-Versions 1 to 3 are supported; any other version is an error. Unknown keys are
+Versions 1 to 4 are supported; any other version is an error. Unknown keys are
 ignored and absent optional fields retain defaults; malformed known numbers, invalid
 sides/indices and inconsistent stack membership are errors. A future incompatible
 format needs an explicit migration. Version 2 removes the per-unit `leaderpoolidx=`
@@ -53,7 +53,12 @@ leader record `0044aed0` reads instead of the unit's own; and `defensesthisturn=
 (roster `+0xcc`, the count firepower term5 discounts, zeroed at every half start). A
 version-1 or -2 unit takes the scenario's attached org (no writer of the attachment is
 ported, so play never changed it) and 0 defenses: an old save taken mid-half loses
-those counts.
+those counts. Version 4 (Stage 21, #61) adds `[map] abatisstripped=`, the ascending hex
+ids whose Abatis a capture or a broken side stripped (`0040c920` -> `004102b0`); the
+section is written only when the list is non-empty. Saves hold no hexes, so the restore
+boundary re-applies the list to the scenario map (u2 bit `0x80000` and the Abatis
+overlay slots, by TILEINFO) and rejects a hex that has no Abatis in the scenario. A
+version-1 to -3 file has no strips.
 
 Stack membership excludes destroyed and off-board units. The ordered lists in
 `[stacks]` preserve which living unit arrived first; deriving them from unit

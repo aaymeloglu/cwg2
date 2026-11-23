@@ -31,7 +31,7 @@ int leaderArgFor(const AttackTestSeam* seam, int leaderArg) {
 }  // namespace
 
 int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire) {
-    const RuleTables& t = in.tables;
+    const RuleTables t = in.tables;
     return firePowerFor(in, shooterIdx,
                         attackFirePowerTotal(in.state, shooterIdx, victimIdx, t.unitTypes, t.weapons, t.terrFx,
                                              t.transFx, t.tileInfo, t.map, in.rng, fire, in.rolls.difficulty));
@@ -45,7 +45,7 @@ CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double s
 
 ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
                     SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator) {
-    const RuleTables& t = in.tables;
+    const RuleTables t = in.tables;
     ShotResult shot;
     shot.firePower = shotFirePower(in, shooterIdx, victimIdx, fire);
     shot.severity = attackSeverity(in.state, victimIdx, shooterIdx, shot.firePower, t.unitTypes, t.weapons, t.terrFx,
@@ -68,7 +68,7 @@ void tallyLeaderCasualty(AttackResult& result, const CasualtyResult& casualties,
 // hot-lead component" per-attack decrement shape (Stage 8 W3). `cls` distinguishes defender-role (kDefend)
 // from attacker-role (kAttack) decrements; `severity` absent means "terrain only".
 void applyRoleDecrement(AttackStepInputs& in, int unitIdx, TerrainDamageClass cls, std::optional<double> severity) {
-    const RuleTables& t = in.tables;
+    const RuleTables t = in.tables;
     applyTerrainStatDamage(in.state, unitIdx, cls, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, in.rolls);
     if (severity) applyHotLeadStatDamage(in.state, unitIdx, cls, *severity, in.rolls);
 }

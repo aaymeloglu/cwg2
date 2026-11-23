@@ -210,6 +210,27 @@ inline TileInfoTable makeUniformTileInfo() {
     return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
 }
 
+// #61 (the Abatis strip). TILEINFO: Grass (1), a Grass-detail overlay (600, TerrFx 1) and the shipped
+// Abatis overlay (1096, TerrFx 0x80000).
+inline constexpr int kAbatisTileId = 1096;
+inline constexpr int kGrassOverlayTileId = 600;
+inline constexpr int kGrassAbatisU2 = 0x80001;  // 524289, HARDEE1 hex 6959's word
+inline TileInfoTable abatisTileInfo() {
+    static const std::string kTsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "600\t1\tGrass detail\t1\t0\t0\t9999999\t99\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "1096\t524288\tAbatis\t15\t1\t0\t9999999\t1\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
+}
+// Hex `hexId` as Grass with both overlays, the Abatis in slot 1.
+inline void placeAbatis(ScenarioMap& map, int hexId) {
+    MapHex& hex = hexRef(map, hexId);
+    hex.u2 = kGrassAbatisU2;
+    hex.list3 = {kGrassOverlayTileId, kAbatisTileId, 99999, 99999};
+}
+
 inline const std::string kTerrFxHeader =
     " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
@@ -246,6 +267,14 @@ inline TerrFxTable makeUniformTerrFx() {
 inline TransFxTable makeUniformTransFx() {
     const std::string tsv =
         kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+// TRANSFX for placeAbatis hexes: Grass, and the Grass + Abatis word resolving to TERRFX id
+// `abatisTerrFxId` (1, the Grass row, by default: an attack on the hex then runs as on Grass).
+inline TransFxTable abatisTransFx(int abatisTerrFxId = 1) {
+    const std::string tsv = kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\r\n" + std::to_string(kGrassAbatisU2) + "\t" +
+                            std::to_string(abatisTerrFxId) + "\t0\t0\tGrass+Abatis\t\t\r\n";
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
 }
 

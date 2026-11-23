@@ -432,3 +432,9 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 - Stage 19: `originalHexOnMap` (00475620) is declared in `indirect_fire.h` but now serves movement,
   retreat and indirect fire. Move it beside `hexAt`/`hexColRow`. Next touch of `indirect_fire.h` or
   `movement.h`.
+
+## Stage 21 deferred refactors (open; fold in at the next touch of the file)
+
+- S21-1: `CombatFixture::map` (`engine/tests/rules_test_util.h`) is `mutable` so a `const CombatFixture`
+  can hand `resolveAttack` a writable map (`LiveRuleTables`, #61). A const lie, accepted for now: drop the
+  `mutable` and the `const` on the fixtures that attack. Next touch of `rules_test_util.h`.

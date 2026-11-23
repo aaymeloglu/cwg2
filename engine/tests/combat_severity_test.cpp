@@ -113,7 +113,7 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     st.units[0].supply = 8;
     st.units[1].supply = 8;
     // 4x4: the defender at hex 1 routs straight back (d+3) to hex 2 (row 2).
-    const ScenarioMap map = makeUniformMap(4, 4);
+    ScenarioMap map = makeUniformMap(4, 4);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     // LOCAL terrfx (not the shared makeUniformTerrFx(), which is class-1
     // ONLY -- W1-A fix round: widening the SHARED table broke other tests'
@@ -413,7 +413,7 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
         {"303", "8", "15", "0", "8", "1", "20", "17", "15", "12", "11", "5", "3", "3", "2"},
         {"501", "0", "50", "0", "8", "1", "", "", "", "", "", "", "", "", ""},  // defender: melee musket
     };
-    const ScenarioMap map = makeUniformMap(9, 3);
+    ScenarioMap map = makeUniformMap(9, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2 -- class 1 rows only
     const TransFxTable transFx = makeUniformTransFx();

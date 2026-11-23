@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "gamedata/roster.h"
+#include "rules/abatis_strip.h"
 #include "rules/attack_steps.h"
 #include "rules/fire_estimate.h"
 #include "rules/defenses_this_turn.h"
@@ -1470,13 +1471,28 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
     return defenders;
 }
 
+// Which sides of a ranged or short exchange had every slot outcome non-zero: the tails' 0040c920 tests
+// (0048dee0 48e5aa..48e68c over the defenders; 0048e740 48f4d5..48f4fd over the defenders and
+// 48f50d..48f534 over the attacker slots; #61). An empty slot list passes.
+// PORT BOUND (Q17): the original's attacker slot [0x519e48] is seeded from the attacker's entry +0xac
+// (combat_DrlSetupCombatVariables 496024/49602a). 0048e740 overwrites it only in its attacker check
+// (48f2a7/48f323), which runs only when a Range > 1 defender stood (48f251), so a routed attacker (or a
+// two-unit attacker slot, [0x519e7c] == 2) could pass 48f51b and strip its hex at 48f53c where the port
+// strips nothing; and a non-zero seed makes 48e387 skip 0048dee0's 00463df0 loop, so its defender slots
+// keep their pre-fire 00464330 values for the 48e5aa gate. The port reads the slots it resolves (entry
+// +0xac 0, one attacker slot); whether a unit with a non-zero +0xac can attack is U.
+struct BrokenSides {
+    bool defenders = true;
+    bool attacker = false;
+};
+
 // The ranged and short exchange of resolveAttack (kShortNoReturn = 0048dee0, kRangedMutual = 0048e740),
 // between its shared prologue and epilogue; the melee exchange is resolveMeleeAttack.
-void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int attackerIdx, int attackerHexAtStart,
-                         const std::vector<int>& defenders, double forwardIndirectMultiplier, AttackResult& result,
-                         std::vector<std::pair<int, int>>& defenderCasualtiesByIdx) {
+BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int attackerIdx, int attackerHexAtStart,
+                                const std::vector<int>& defenders, double forwardIndirectMultiplier, AttackResult& result,
+                                std::vector<std::pair<int, int>>& defenderCasualtiesByIdx) {
     BattleState& state = in.state;
-    const RuleTables& t = in.tables;
+    const RuleTables t = in.tables;
     const int primaryDefenderIdx = defenders.empty() ? -1 : defenders[0];
     // Wave 5 Task M, Arm A gate: `DAT_00519e78==2`'s own port-side echo -- true only for the kRangedMutual
     // FORWARD loop with a genuine 2-occupant target hex (never true for a Specialist attack, which has already
@@ -1546,9 +1562,11 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
     // outcome is 0 (#53; combat.md Stage 16 T1 Q13). Port bound: a defender killed by fire counts as
     // broken (kSurrenderDestroy); the original's loop has no men test and checks it anyway (U).
     int attackerOpponentIdx = -1;
+    BrokenSides broken;
     for (int defenderIdx : defenders) {
         const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
                                                              /*coverRearState=*/false, primaryDefenderIdx);
+        if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
         if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
             attackerOpponentIdx = defenderIdx;
     }
@@ -1608,12 +1626,15 @@ void resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int at
                                    result.defenderHexIdAtStart, t);
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
+        broken.attacker = true;  // the one attacker slot's outcome is non-zero (seed bound above BrokenSides)
     }
+    return broken;
 }
 }  // namespace
 
-AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const RuleTables& tables, Rng& rng,
+AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const LiveRuleTables& liveTables, Rng& rng,
                            UndoStack* undo, const AttackOptions& opts) {
+    const RuleTables tables = liveTables;
     const SpreadTable& unitTypes = tables.unitTypes;
     const SpreadTable& weapons = tables.weapons;
     const TerrFxTable& terrFx = tables.terrFx;
@@ -1775,8 +1796,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // comboMoraleAndVp's own casualty-ratio half (W2-A, combat.h's own citation): needs EACH real defender's
     // own this-attack casualties, not just `result.defenderCasualties`'s aggregate total.
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
-    AttackStepInputs in{state, tables, rng, rolls, attackerIdx, opts.testSeam, {}, {}};
+    AttackStepInputs in{state, liveTables, rng, rolls, attackerIdx, opts.testSeam, {}, {}};
     std::vector<int> tailDefenders = defenders;  // the wrapper tail's defender loop (melee may narrow it)
+    std::optional<BrokenSides> broken;           // set by the ranged and short exchange only
     if (isMeleeDispatch(result.dispatch)) {
         MeleeContext melee{in,           opts,      meleeWrapperSpecFor(result.dispatch), attackerIdx,
                            attackerHexAtStart,     resolveHexId, defenders, result, defenderCasualtiesByIdx,
@@ -1790,8 +1812,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             shot ? indirectFireMultiplier(shot->hit, /*spotted=*/true,
                                           losUnitToHex(state, attackerIdx, resolveHexId, map, transFx))
                  : 1.0;
-        resolveFireExchange(in, opts, attackerIdx, attackerHexAtStart, defenders, forwardIndirectMultiplier, result,
-                            defenderCasualtiesByIdx);
+        broken = resolveFireExchange(in, opts, attackerIdx, attackerHexAtStart, defenders, forwardIndirectMultiplier,
+                                     result, defenderCasualtiesByIdx);
     }
 
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
@@ -1971,6 +1993,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             if (state.units[size_t(defenderIdx)].men > 0) refreshUnitMorale(state, defenderIdx, tables);
         if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);
     }
+
+    // The ranged tails' 0040c920 (#61): 0048dee0 48e694 after its refresh, 0048e740 48f505 / 48f53c (it has
+    // no refresh). The defender hex (g_ComboDefenderHex, an indirect shot's final hex) when every defender
+    // slot broke; then, 0048e740 only, the attacker's setup hex when its slot broke. Only the hex's Abatis
+    // is stripped; the Fort half is not ported.
+    if (broken && broken->defenders) stripAbatisAt(state, liveTables.map, tileInfo, resolveHexId);
+    if (broken && broken->attacker) stripAbatisAt(state, liveTables.map, tileInfo, attackerHexAtStart);
 
     // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution, over the
     // tail's defenders: 0048c510's exchange-2 tail (48dd0a) skips a defender whose out flag is set
