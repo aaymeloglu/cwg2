@@ -159,7 +159,7 @@ inline UnitRecord makeUnit(int id, int side, int hexId, int arrivalTurn, int uni
 struct CombatFixture {
     SpreadTable unitTypes = makeUnitTypes();
     SpreadTable weapons = makeWeapons();
-    ScenarioMap map;
+    mutable ScenarioMap map;  // the live map resolveAttack writes (LiveRuleTables, #61), even from a const fixture
     TileInfoTable tileInfo = makeUniformTileInfo();
     TerrFxTable terrFx = makeUniformTerrFx();
     TransFxTable transFx = makeUniformTransFx();

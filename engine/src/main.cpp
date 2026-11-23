@@ -771,7 +771,8 @@ int main(int argc, char** argv) {
         }
         try {
             ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
-            auto restored = cwg2::restoreBattle(*sg, std::move(set));
+            auto restored = cwg2::restoreBattle(*sg, std::move(set),
+                                                cwg2::loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
             pendingBattle = std::move(restored.model);
             pendingRestore = std::move(restored.screen);
         } catch (const std::exception& e) {

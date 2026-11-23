@@ -14,6 +14,7 @@
 #include "assets/lbm.h"
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
+#include "gamedata/tileinfo.h"
 #include "render/blit.h"
 #include "render/palette.h"  // nearestIndex
 #include "shell/screen_manager.h"
@@ -249,7 +250,8 @@ void LoadSaveShellScreen::doLoad(AppContext& ctx, const std::string& name) {
         return;
     }
     try {
-        auto restored = restoreBattle(*sg, loadScenarioSet(ctx.paths, manifest));
+        auto restored = restoreBattle(*sg, loadScenarioSet(ctx.paths, manifest),
+                                      loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT"));
         auto model = std::make_unique<BattleModel>(std::move(restored.model));
         ctx.pendingRestore = std::move(restored.screen);
         ctx.pendingBattle = std::move(model);

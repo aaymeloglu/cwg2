@@ -346,18 +346,25 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
         CHECK(u.stat11 == after.stat11);
         // stat9 is the tail's CR 0x1d / 0x1c (audit F1) at the final stats. historyStat is left out: the
         // 00467c80 history writer (#42) is unported (e.g. a5's attacker 0 vs 16). stat9 is compared without
-        // its history term (round(0.2 x historyStat), 00467860) for the same reason. a5 is left out, for two
-        // reasons that are not #42 alone. Attacker 1013: the residual 1 point is the unported capture strip of
-        // the Abatis bit (audit F3: 0040c920 -> 004102b0 clears u2 0x80000 on hex 6959 before the tail
-        // refresh at 48b743; TERRFX Morale Abatis 1 -> Grass 0). Defender 2021 (41 vs 39): NOT ESTABLISHED.
-        // The order of the found branch matches (the refresh at 498f90 before the move, no later refresh);
-        // the working explanation is #42 history writes after 498f90.
+        // its history term (round(0.2 x historyStat), 00467860) for the same reason. a5's attacker 1013 reads
+        // the captured hex 6959 after the Abatis strip (#61: 0040c920 -> 004102b0 at 48b6f6, before the
+        // refresh at 48b743; TERRFX Morale Abatis 1 -> Grass 0). a5's defender 2021 is left out (41 vs 39):
+        // NOT ESTABLISHED. The order of the found branch matches (the refresh at 498f90 before the move, no
+        // later refresh); the working explanation is #42 history writes after 498f90.
         const auto withoutHistory = [](int stat9, int history) { return stat9 - roundHalfAway(history * 0.2); };
-        if (attack != 5)
+        if (attack != 5 || rosterId == combo.attacker[0])
             CHECK(withoutHistory(u.stat9, u.historyStat) == withoutHistory(after.stat9, after.historyStat));
     }
     CHECK(r.result.attackerFinalHexId == dumpRow(combo.dump, combo.attacker[0]).hexId);
     CHECK(r.result.captured == (attack == 5));
+    // a5's capture strips hex 6959 (Grass + Abatis overlay) and records it (#61); a2-a4 strip nothing.
+    CHECK(r.model.state.abatisStrippedHexes == (attack == 5 ? std::vector<int>{6959} : std::vector<int>{}));
+    if (attack == 5) {
+        const MapHex* captured = hexAt(r.model.set.map, 6959);
+        REQUIRE(captured);
+        CHECK(captured->u2 == 1);  // 524289 & ~0x80000: Grass
+        CHECK(std::find(captured->list3.begin(), captured->list3.end(), 1096) == captured->list3.end());
+    }
     CHECK(r.result.defenderPreFireOutcome[0] == combo.slotOutcome[0]);
     CHECK(r.result.attackerSlotOutcome == combo.slotOutcome[2]);
     CHECK(r.result.exchanges == 1);

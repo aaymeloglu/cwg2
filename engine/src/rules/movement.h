@@ -476,6 +476,10 @@ std::optional<int> directionToward(int fromHexId, int toHexId);
 // already had privately -- duplicating it a third time would violate the
 // project's DRY directive for no reason.
 const MapHex* hexAt(const ScenarioMap& map, int hexId);
+// The same lookup on a writable map (the battle's live map: rules/abatis_strip.h).
+inline MapHex* hexAt(ScenarioMap& map, int hexId) {
+    return const_cast<MapHex*>(hexAt(static_cast<const ScenarioMap&>(map), hexId));
+}
 
 // The cheapest hex-by-hex path from the unit's current hex to `toHexId`
 // within its current MP budget (Dijkstra, sharing legalMoves' own flood-

@@ -1221,7 +1221,9 @@ struct AttackOptions {
     // Stage 16 T2a: the oracle replay's seam (AttackTestSeam); null outside tests.
     const AttackTestSeam* testSeam = nullptr;
 };
-AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const RuleTables& tables, Rng& rng,
+// `liveTables.map` is the battle's live map: a capture or a broken side strips that hex's Abatis (#61,
+// stripAbatisAt).
+AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const LiveRuleTables& liveTables, Rng& rng,
                            UndoStack* undo, const AttackOptions& opts = {});
 
 }  // namespace cwg2

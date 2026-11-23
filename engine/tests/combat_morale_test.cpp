@@ -10,10 +10,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <tuple>
 #include <vector>
 
 #include "combat_test_util.h"
+#include "rules/abatis_strip.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/retreat.h"
@@ -284,7 +286,7 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     // and this strong-attacker case routs -> trapped -> destroyed -> fails.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -475,7 +477,7 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
     // hex-distance 1, so the forced escape hex is (2,1)=201, not (2,2)=202).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -983,7 +985,7 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
           "[RE combat.h AttackResult::defenderOutcomeKind citation]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1029,7 +1031,7 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
           "[RE combat.h AttackResult::attackerOutcomeKind citation]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1107,7 +1109,7 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout -- a standing long-range d
     SpreadTable rangedWeapons = weapons;
     rangedWeapons.rows.push_back(
         {"506", "5", "50", "50", "0", "8", "1"});  // Range=5, weak Power (no one-shot kill)
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1485,7 +1487,7 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
           "OWN result -- not left at its pre-attack value [RE combat_DrlRecomputeUnitMorale/FUN_00467860]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1601,7 +1603,7 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
           "retreatCheck's threshold compare]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -1909,7 +1911,7 @@ TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when th
           "[RE 0048e740 disasm: bVar2's own defenderWeaponRange>1 test]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -2232,7 +2234,7 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
           "outcome kind itself is the one still-open branch this test derives from, not asserts)") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -2314,7 +2316,7 @@ TEST_CASE("resolveAttack: comboMoraleAndVp's pool/VP outputs land in state.moral
           "citation on comboMoraleAndVp]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(4, 5);
+    ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -2393,7 +2395,7 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO 
           "version of this test asserted 0/0 here -- superseded by the W2-A ratio-half correction]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -2456,7 +2458,7 @@ TEST_CASE("resolveAttack: a kMelee attack whose attacker slot outcome is a rout 
     // A one-man defender can still present strong predictive fire: this
     // synthetic high-Power weapon isolates that directed firepower gate.
     weapons.rows.push_back({"508", "0", "1000000", "50", "0", "8", "1", "", "", "", "", "", ""});
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -2520,7 +2522,7 @@ TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutc
           "FUN_00464760 call site by grep over the whole decompiled corpus]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
@@ -2742,6 +2744,123 @@ TEST_CASE("resolveAttack: the kShortNoReturn tail refresh reaches a retreated de
     REQUIRE(hex == destination);
     CHECK(stored == refreshed);
     CHECK(stored != std::get<1>(run(-1)));  // the Woods Morale really reached the stored value
+}
+
+namespace {
+// #61: makeUniformTerrFx()'s Grass rows as TERRFX id 1 (Morale 3) and the same rows as id 21 with Morale 4,
+// so a Grass + Abatis word resolved to 21 (abatisTransFx(21)) differs from Grass in Morale only.
+TerrFxTable grassAndMoraleAbatisTerrFx() {
+    std::string tsv = kTerrFxHeader;
+    for (const auto& [id, morale] : {std::pair{"1", "3"}, std::pair{"21", "4"}})
+        for (const char* formation : {"0", "1"})
+            tsv += std::string(id) + "\tT\t1\t" + formation + "\tT\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t" + morale +
+                   "\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tT\tT\r\n";
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+// Abatis on each of `hexes`, resolving as Grass (the duel runs as it would on Grass).
+void withAbatis(RangedDuel& f, std::initializer_list<int> hexes) {
+    f.tileInfo = abatisTileInfo();
+    f.transFx = abatisTransFx();
+    for (int hex : hexes) placeAbatis(f.map, hex);
+}
+bool hasAbatis(ScenarioMap& map, int hexId) { return (uint32_t(hexRef(map, hexId).u2) & kAbatisTerrFxBit) != 0; }
+
+// The [rout-store] pair: a strong attacker and a defender that breaks.
+void breakingDefender(RangedDuel& f) {
+    BattleUnit& a = f.st.units[0];
+    a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+    BattleUnit& d = f.st.units[1];
+    d.stat7 = d.stat8 = 5;
+    d.stat10 = d.stat11 = 0;
+}
+}  // namespace
+
+TEST_CASE("resolveAttack: a melee capture strips the captured hex's Abatis before the tail refresh, so the "
+          "attacker's stat9 reads Grass (#61: 0040c920 at 48b6f6, before 48b743)",
+          "[stage21][abatis]") {
+    RangedDuel f(4, 5, 101, 102, -1, /*melee=*/501);
+    withAbatis(f, {102});
+    f.transFx = abatisTransFx(/*Morale 4=*/21);
+    f.terrFx = grassAndMoraleAbatisTerrFx();
+    breakingDefender(f);
+    passMeleeLadder(f.st.units[0]);
+    const AttackResult r = f.attack(102);
+    REQUIRE(r.ok);
+    REQUIRE(isMeleeDispatch(r.dispatch));
+    REQUIRE(r.captured);
+    REQUIRE(f.st.units[0].hexId == 102);
+    CHECK_FALSE(hasAbatis(f.map, 102));
+    CHECK(hexRef(f.map, 102).list3 == std::vector<int>{kGrassOverlayTileId, 99999, 99999, 99999});
+    CHECK(f.st.abatisStrippedHexes == std::vector<int>{102});
+    // The stored stat9 is a refresh on the stripped hex; on the Abatis it would be one point higher.
+    BattleState onGrass = f.st, onAbatis = f.st;
+    refreshUnitMorale(onGrass, 0, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx});
+    ScenarioMap unstripped = f.map;
+    placeAbatis(unstripped, 102);
+    refreshUnitMorale(onAbatis, 0, {f.unitTypes, f.weapons, unstripped, f.tileInfo, f.terrFx, f.transFx});
+    CHECK(f.st.units[0].stat9 == onGrass.units[0].stat9);
+    CHECK(onAbatis.units[0].stat9 == f.st.units[0].stat9 + 1);
+}
+
+TEST_CASE("resolveAttack: a melee attack that does not capture strips nothing (#61: 0040c920 only when L == 1)",
+          "[stage21][abatis]") {
+    RangedDuel f(4, 5, 101, 102, -1, /*melee=*/501);  // the defender's stats 100: it holds
+    withAbatis(f, {101, 102});
+    passMeleeLadder(f.st.units[0]);
+    const AttackResult r = f.attack(102);
+    REQUIRE(r.ok);
+    REQUIRE(isMeleeDispatch(r.dispatch));
+    REQUIRE_FALSE(r.captured);
+    CHECK(hasAbatis(f.map, 101));
+    CHECK(hasAbatis(f.map, 102));
+    CHECK(f.st.abatisStrippedHexes.empty());
+}
+
+TEST_CASE("resolveAttack: 0048dee0 strips the defender hex when every defender broke, never the attacker's "
+          "(#61: 48e5aa..48e699)",
+          "[stage21][abatis]") {
+    RangedDuel f(4, 5, 101, 102, -1, /*Range 1=*/502);
+    withAbatis(f, {101, 102});
+    breakingDefender(f);
+    const AttackResult r = f.attack(102);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+    REQUIRE(r.defenderOutcomeKind != CombatOutcomeKind::kNone);
+    CHECK_FALSE(hasAbatis(f.map, 102));
+    CHECK(hasAbatis(f.map, 101));
+    CHECK(f.st.abatisStrippedHexes == std::vector<int>{102});
+}
+
+TEST_CASE("resolveAttack: 0048e740 strips the defender hex when every defender broke (#61: 48f4d5..48f505)",
+          "[stage21][abatis]") {
+    RangedDuel f(4, 5, 101, 104);
+    withAbatis(f, {101, 104});
+    breakingDefender(f);
+    const AttackResult r = f.attack(104);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+    REQUIRE(r.defenderOutcomeKind != CombatOutcomeKind::kNone);
+    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+    CHECK_FALSE(hasAbatis(f.map, 104));
+    CHECK(hasAbatis(f.map, 101));
+    CHECK(f.st.abatisStrippedHexes == std::vector<int>{104});
+}
+
+TEST_CASE("resolveAttack: 0048e740 strips the attacker's hex when its slot broke and keeps a held defender hex "
+          "(#61: 48f50d..48f53c)",
+          "[stage21][abatis]") {
+    RangedDuel f(4, 5, 101, 104);  // the case above the RangedDuel: the attacker routs, kept on 101
+    withAbatis(f, {101, 104});
+    const AttackResult r = f.attack(104);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kRout);
+    REQUIRE(f.st.units[0].hexId == 101);
+    CHECK_FALSE(hasAbatis(f.map, 101));
+    CHECK(hasAbatis(f.map, 104));
+    CHECK(f.st.abatisStrippedHexes == std::vector<int>{101});
 }
 
 TEST_CASE("resolveAttack: the ranged attacker's terrain pair runs after the forward fire and before the defender "

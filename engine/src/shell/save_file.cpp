@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_set>
@@ -366,6 +367,10 @@ void validateSaveState(const SaveGame& save) {
     }
     for (const auto& [hex, owner] : state.vpOwner)
         require(hex >= 0 && hex < 10000 && side(owner), "invalid victory hex ownership");
+    const auto& stripped = state.abatisStrippedHexes;
+    require(std::all_of(stripped.begin(), stripped.end(), [](int hex) { return hex >= 0 && hex < 10000; }) &&
+                std::adjacent_find(stripped.begin(), stripped.end(), std::greater_equal<>()) == stripped.end(),
+            "invalid stripped abatis hexes");
     require(state.hasValidUnitIndex(), "invalid occupancy index");
 }
 
@@ -415,6 +420,10 @@ std::string writeSaveText(const SaveGame& save) {
         for (const auto& [hexId, order] : hexOrders)
             out << "hex" << hexId << "=" << csvJoinInts(order) << "\n";
     }
+
+    if (!save.state.abatisStrippedHexes.empty())
+        out << "\n[map]\n"
+            << "abatisstripped=" << csvJoinInts(save.state.abatisStrippedHexes) << "\n";
 
     {
         std::vector<std::pair<int, int>> vpOwnerSorted(save.state.vpOwner.begin(), save.state.vpOwner.end());
@@ -530,6 +539,9 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
                                 " order doesn't match its own unit membership");
             }
         }
+
+        if (hasSection(root, "map"))
+            save.state.abatisStrippedHexes = csvSplitInts(root.section("map").optValue("abatisstripped", ""));
 
         if (hasSection(root, "vp")) {
             const IniDoc& vpSec = root.section("vp");

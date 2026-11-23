@@ -11,12 +11,14 @@
 namespace cwg2 {
 
 // Port-native INI format; not an original .SAV/.SAF importer. Additive keys and
-// sections keep the version. Version 2 drops the per-unit leader pool and the
+// sections keep the version unless an older file needs a restore default (versions 3
+// and 4). Version 2 drops the per-unit leader pool and the
 // leader assigned flag; a version-1 file still loads and restoreBattle completes
 // it. Version 3 adds the per-unit attachedorgidx= (roster +0xc4) and
 // defensesthisturn= (roster +0xcc); restoreBattle gives a version-1 or -2 unit
-// the scenario's attached org and 0 defenses (docs/formats/sav.md).
-inline constexpr int kSaveFormatVersion = 3;
+// the scenario's attached org and 0 defenses (docs/formats/sav.md). Version 4 adds
+// [map] abatisstripped= (BattleState::abatisStrippedHexes, #61); an older file has none.
+inline constexpr int kSaveFormatVersion = 4;
 inline constexpr int kFirstSaveFormatVersion = 1;
 
 struct SaveGame {

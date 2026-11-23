@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "assets/parse_util.h"
+#include "rules/abatis_strip.h"
 #include "rules/leader_replacement.h"
 #include "rules/movement.h"
 #include "rules/rng.h"
@@ -98,7 +99,7 @@ void seedMissingLeaderChain(BattleState& state, const BattleState& authored, con
 
 }  // namespace
 
-RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
+RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const TileInfoTable& tileInfo) {
     validateSaveState(save);
     auto require = [](bool valid, const char* message) {
         if (!valid) throw std::runtime_error(message);
@@ -197,6 +198,8 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario) {
                     "invalid saved AI order group");
         }
     }
+    // The live map carries the saved Abatis strips (#61); each must be an Abatis hex of the scenario.
+    require(applyAbatisStrips(scenario.map, tileInfo, state), "saved abatis strip does not match the scenario map");
     StdRng rng(0), aiRng(0);
     require(rng.deserializeState(save.rngState) && aiRng.deserializeState(save.aiRngState),
             "save has missing or invalid random-generator state");

@@ -20,6 +20,7 @@ struct AttackTestSeam;
 struct AttackStepInputs {
     BattleState& state;
     const RuleTables& tables;
+    ScenarioMap& liveMap;         // tables.map, writable: the tails' Abatis strip (#61, stripAbatisAt)
     Rng& rng;                     // firepower (00466490) and leader rolls; stat decrements draw nothing (T2b)
     const StatRollInputs& rolls;  // difficulty, 00466610 boost and the attack's decrement record
     int attackerIdx = -1;                      // A0: tells fireShot the attacker's shots from the defenders'

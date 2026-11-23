@@ -178,6 +178,7 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
     // distinct per udt.md's own field-18 row -- every seeded BattleUnit
     // (on-board AND pending reinforcements, both built by makeBattleUnit)
     // must land in that same domain.
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
     size_t formationOutOfRange = 0;
     for (const auto& e : list.entries) {
         INFO(e.manifestPath.string());
@@ -195,7 +196,7 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
             const auto parsed = parseSaveText(writeSaveText(save), &error);
             INFO(error);
             REQUIRE(parsed);
-            CHECK(restoreBattle(*parsed, set).model.state == st);
+            CHECK(restoreBattle(*parsed, set, tileInfo).model.state == st);
 
             size_t expectedPlaced = 0;
             for (const auto& u : set.roster.units)
@@ -358,7 +359,7 @@ namespace {
 // still holds) and stays deterministic across runs.
 void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, const cwg2::SpreadTable& weapons,
                     const cwg2::TileInfoTable& tileInfo, const cwg2::TerrFxTable& terrFx,
-                    const cwg2::TransFxTable& transFx, const cwg2::ScenarioMap& map, cwg2::Rng& rng) {
+                    const cwg2::TransFxTable& transFx, cwg2::ScenarioMap& map, cwg2::Rng& rng) {
     using namespace cwg2;
     using cwg2::harness::assertAttackInvariants;
     using cwg2::harness::assertStateInvariants;
@@ -545,7 +546,7 @@ TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script ->
     // cleanly here instead of sailing past the guard and failing messily.
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
-    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
     const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
@@ -578,7 +579,7 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
     // cleanly here instead of sailing past the guard and failing messily.
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
-    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
     const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
@@ -602,7 +603,7 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // cleanly here instead of sailing past the guard and failing messily.
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
-    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
     const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
@@ -966,7 +967,8 @@ TEST_CASE("corpus: a BULL1 save written by the pre-Stage-15 port (main @ 51635ef
     CHECK(save->version == 1);
     CHECK(save->state.orgs.empty());
     const RestoredBattle restored =
-        restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+        restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"),
+                      loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
     const BattleState& st = restored.model.state;
     CHECK(st.orgs.size() == 178);
     CHECK(st.leaders[2].health == 39);  // 99 - (100 - 40)
@@ -992,7 +994,8 @@ TEST_CASE("corpus: a BULL1 save holding a pre-Stage-15 leader replacement loads 
     REQUIRE(save);
     REQUIRE(save->version == 1);
     const RestoredBattle restored =
-        restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+        restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"),
+                      loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
     const BattleState& st = restored.model.state;
     CHECK(st.leaders[2].health == 39);
     CHECK(st.leaders[2].outOfAction);  // replaced at 40 by the old port
