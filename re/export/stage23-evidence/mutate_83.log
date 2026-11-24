@@ -1,0 +1,9 @@
+baseline: 7 test cases pass
+no-elimination-report: killed
+test-other-side: killed
+report-on-any-delete: killed
+endHalf-ignores-hook: killed
+endHalf-bare-emptiness: killed
+end-but-run-004c02d0: killed
+wrong-winner: killed
+screen-ignores-end: killed

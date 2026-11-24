@@ -5,17 +5,17 @@
 namespace cwg2 {
 
 // stat_roller.h has the derivation.
-int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
+int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool hqNearInLine, int stat10,
                                  int stat11, int leaderU7) {
     switch (difficulty) {
         case 1:
             return 50;
         case 2: {
-            const int rearAttackBonus = (mode != StatDamageMode::kSubtract && rearAttackEligible) ? 15 : 0;
+            const int hqBonus = (mode != StatDamageMode::kSubtract && hqNearInLine) ? 15 : 0;
             constexpr double kSeverityRatioBias = 2.0;   // g_FormulaSeverityRatioBias, 004ea1c0
             constexpr double kSeverityRatioScale = 0.25;  // g_FormulaSeverityRatioScale, 004ea238
             const double weighted = (double(leaderU7) * kSeverityRatioBias + stat10 + stat11) * kSeverityRatioScale;
-            return rearAttackBonus - 20 + roundHalfAway(weighted);
+            return hqBonus - 20 + roundHalfAway(weighted);
         }
         default:
             return 65;  // difficulty 0 (Beginner, the owner's own confirmed setting)

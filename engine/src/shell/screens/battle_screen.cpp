@@ -302,9 +302,17 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     const EndHalfResult result = TurnController::endHalf(
         model_.state, RuleTables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_},
         [this](BattleState& state) {
-            sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
-                                     terrFx_, transFx_, input_.statRollInputsForRules());
+            return sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map,
+                                            tileInfo_, terrFx_, transFx_, input_.statRollInputsForRules())
+                .sideEliminated;
         });
+    // #83: the sweep deleted the new side's last unit. The state is post-flip, and post-turn++ only
+    // when the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then
+    // reads the advanced turn). The report reads only playerSide, turn and the tallies.
+    if (result.battleEnd.over) {
+        openEndgameReport(ctx, result.battleEnd, totalTurns);
+        return;
+    }
     if (combatLog_) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));

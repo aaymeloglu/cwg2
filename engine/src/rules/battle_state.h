@@ -200,6 +200,9 @@ struct BattleState {
     // Static seats: which side(s) the computer plays. The current half's entry is g_AiAutoPlay
     // (005f4e58, re-derived each half: ai.md "Seat encoding"); term5's 004756e0 reads it (fire_terms.h).
     std::array<bool, 2> aiControlled{false, false};
+    // The .SCF `level=` key ([0x4ec18c]); 0044acf0 reads it (commandingHqUnit). A load-time fact:
+    // not saved, restoreBattle takes the scenario's.
+    int scenarioLevel = 0;
     int turn = 1;
 
     // Capture ownership and cumulative VP awards (0044cfa0, state.md).

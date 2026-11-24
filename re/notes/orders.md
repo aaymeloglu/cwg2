@@ -3213,7 +3213,7 @@ and the close-out section at the end of `combat.md`.
   `00466b80(unit, N', 1)` (N' ≤ 0 draws nothing) and `00466640`. So a leader `+0x70` ≤ 30 (or no
   leader: the slot reads 1) gives no settle recovery at all. Port bound: the 3.0 arm needs
   `0044acf0` (org-chart lookup: org `+0x94` or `+0x9c` by `[0x4ec18c]`, then `+0xd0`), unported, the
-  same predicate as #56's +15; the port uses 2.0 there.
+  same predicate as #56's +15; the port used 2.0 there until Stage 23 (#56, below).
 - **#78, `state_ArriveReinforcements` `004c0320`.** Callers `004c0070` (ending side, before the
   flip) and `004c02d0` (new side), as ported. Due: side matches, `+0x98` ≤ turn and `+0x98` ≠ 0 (the
   port tested `== turn`, so a deferred unit never arrived later). Per due unit, in roster order:
@@ -3241,7 +3241,7 @@ and the close-out section at the end of `combat.md`.
   `0040bfa0`, `004057a0`, reset to 0 after), and by unit delete `0046c670` at `46c810` (`004c08b0(side, 1)`
   returns 1 = no unit of that side left, and `[0x4ec248] == 0`), which then calls `004bf710(0)` and never
   clears it. `00497f60` reaches `0046c670` at `497fd5`, so a sweep surrender that empties the new side
-  re-enters the advance and skips `004c02d0`. Not modelled (#83). The same loop does `inc ebx` (`497fe3`)
+  re-enters the advance and skips `004c02d0`. Not modelled (#83; ported in Stage 23). The same loop does `inc ebx` (`497fe3`)
   after the delete with no compensation for the roster shift, so it skips the next unit (#84).
 - Port: `TurnController::endHalf` takes a `beforeNewSideStart` hook called between the turn++ and the
   arrivals; `BattleScreen::finishEndTurn` passes `sweepRoutedUnitsForRally` with its roll inputs read inside
@@ -3278,3 +3278,106 @@ and the close-out section at the end of `combat.md`.
   side and finds units), and the flag stays 1 until a load (`405744`, `405bd8`, `40c5b9` are the only
   clears). While it is 1, `004bf710` skips `004c0070`, `0045a8a0`, the sweep and `004c02d0`'s arrivals and
   resets (`4c02d0`).
+
+## Stage 23 — #83 sweep delete ends the battle (2026-11-23)
+
+- Ruling (c), Andy: a rally-sweep delete that leaves the swept side with no living unit ends the
+  battle at once. `sweepRoutedUnitsForRally` sets `RoutedRallyResult::sideEliminated`; the
+  `beforeNewSideStart` hook returns it; `endHalf` skips `004c02d0` (arrivals, resets) and reports
+  `kOwnEliminated` for the new side, the other side winning (the `0x3a1` arm: `4c0750` with the new
+  side current, `4c0800`); `finishEndTurn` opens the endgame report before the combat-log line, cue
+  and modals. Only a sweep delete triggers it, not a bare emptiness check in `endHalf`.
+- DEVIATION (original bug, not ported): from `0x3a0` (the new side is the first player) the nested
+  `004bf710(0)` at `46c810` flips again (`4bf803`), hands the half to the other side (`4bf869` finds
+  units) and leaves `[0x4ed160]` at 1 until a load. The port ends the battle in both phase cases.
+  In that case the turn has already advanced, so the report and its early-finish gate read the new
+  turn (never past the total: `checkBattleEnd`'s turn-limit test runs first).
+- DEVIATION (same bug): `46c7e4..46c7fb` reads `+0xb4` of the record after the deleted one (post
+  compaction), so an emptied side whose next record is the other side's goes undetected. The port
+  tests the deleted unit's own side.
+- `[0x4ec248]` (the `46c810` conjunct) is `g_EditorMode` (state.md, tentative name), 0 in battle.
+- Audit: the record now at the deleted slot counts toward its own side, so `46c7fb` can only return 1
+  when the deleted unit was the roster's last record (the stale copy) and its side is empty; the
+  Stage 22 wording ("the record after must belong to an emptied side") describes a case that cannot
+  happen. In practice the original almost never detects the elimination.
+- PORT BOUND (#91): the living test is `sideHasLivingUnits` (men > 0). `004c08b0` tests `+0xac != 3`,
+  and nothing live stores 3 (only `49710d` in `00497040`, reached from undispatched `00492130` cases),
+  so the original asks "any record of the side left". A side whose only remaining units are
+  casualties-only men-0 units ends here and continues there. Pre-existing (`checkBattleEnd` too).
+- Out of scope: `0046c670`'s tail also fires on combat deletes (a mid-half battle end). That belongs
+  to #55.
+- Mutation check: `re/export/stage23-evidence/mutate_83.py` (8 mutants, all killed).
+
+
+## Stage 23 — #56 pins: 0044acf0 and the +15 / ×3.0 terms (2026-11-23)
+
+Bytes via `re/export/stage15-evidence/disasm.py`. `0044acf0` re-read (`44acf0..44ad72`): agrees with the
+#56 pin (org index at record `+0x08`; dword `[0x4ec18c] == 2` → `+0x94`, else `+0x9c`; valid and `!= org`
+→ `org[anc].+0xd0`, else 99999). No org-table dump exists (`re/dumps/` holds BULL1 roster dumps only,
+every unit arrived and on-board), so nothing below is settled by data beyond the corpus counts.
+
+- **Unresolved ancestor → index 0.** `00406580` writes the raw ids only (+0x90/+0x98/+0xa0, cases 15-17).
+  Each reader caller allocates zeroed first (`004df330` = `HeapAlloc(…, HEAP_ZERO_MEMORY)`; `4052f2..405339`,
+  `405ce6..405d0e`, `40c250..40c27c`). `00408b70` resets only org `+0xd0` (`408bb0..408bc5`) and stores
+  +0x94/+0x9c/+0xa4 only under `cmp; jne` (`408ddb..408e03`). So no match leaves **0**, kept across
+  re-resolves (`0046c670`; orgs are not compacted): `0044acf0` returns `org[0].+0xd0`, or 99999 if the
+  unit's own org is index 0. Corpus at each scenario's own `level=` (146 at 2, 67 at 3): never reached.
+- **Corpus result at load.** Level 2: 9,189 units get a partner; 693 get 99999 because their org is the
+  corps; 2,068 get 99999 because no unit names the corps org. Level 3: 2,597 / 152 / 1,244. The partner is
+  always the f1 (HQ) unit, never an f22 attachment, and 1,401 partners are not-yet-arrived reinforcements.
+- **`00434080(a, b)`**: `00475530` split (truncating `/100`, `%100`); `00434190` y = row + `(W-col)/2`
+  (`(W-col-1)/2` for odd width `[0x518630]`); `00434150` gives `|dx+dy|` for same-sign deltas, else
+  `max(|dx|,|dy|)`. Symmetric, and equal to the port's `hexDistance` (`rules/movement.h`) for
+  `0 <= col < W` (audit fuzz: they differ at `col == W` for odd W, off the map). **Hex −1 is not special-cased**: it is (col 0, row −1) and gives a finite distance,
+  ≤ 3 only near the (0,0) corner. Hex 99999 is never within 3. Neither site gates on arrival.
+- **Where +0x8c is −1.** `004974c0` sets it (and +0x90/+0x94 to −1). Its call sites are `48b4b2 48c0c0`
+  (`0048aba0`), `48ce46 48da60` (`0048c510`), `48e454` (`0048dee0`), `497802 497c6d` (`00497760`) and `498e0b`
+  (`00498be0`, the trapped removal = port `retreat.cpp` `evictUnit`). Which unit the wrapper sites clear
+  (they push `[0x519e38]`) is not read, so whether the port's casualties-only eviction (`combat.cpp`
+  men 0) maps to −1 is OPEN. The port's `evictUnit` keeps the last `hexId`.
+- **Not-yet-arrived units.** `00405ff0` stores `.UDT` col 12 raw at `+0x8c` (udt.md); `004c0320` places from
+  the decoded `+0x90/+0x94`. So a pending partner is measured from its entry hex, with its `.UDT` col-18
+  formation. Port: `pendingReinforcements[].hexId` / `.formation`.
+- **Formation = record `+0xb0`** of the partner (`466c4e`, `466f84`, `467134`: `cmp [..+0xb0],1`, stride
+  0xf8). Port `BattleUnit::formation` (1 = line for infantry, mounted for cavalry).
+- **`00466b80` +15** (`466bf6..466c58`): difficulty 2, flag ≠ 0, partner in `[0, 99999)`,
+  `00434080(partner.+0x8c, unit.+0x8c)` ≤ 3 (`cmp eax,3; jg`), partner `+0xb0 == 1`. `00466cf0` has the same
+  gate (`466d6e`), but both its callers pass 0.
+- **Flags at each call** (the `push` just before it):
+
+  | caller | site | roller, flag | port |
+  |---|---|---|---|
+  | `00466730` / `00466870` terrain | `46683c` / `46696e` | b80, 0 | `applyTerrainStatDamage` |
+  | `004674e0` / `00467640` hot lead | `4675ee` / `46774e` | b80, 0 | `applyHotLeadStatDamage` |
+  | `004669a0` / `00466a80` rest, dig-in | `466a5e` / `466b5c` | b80, **1** | `statFieldRecovery` |
+  | `00466e40` / `00466ff0` settle | `466fc0` / `467170` | b80, **1** | `statFieldRecovery` (settle) |
+  | `004671a0` / `00467340` kind 5 | `4672bc` / `46745c` | b80, **1** | `rollFoundBranchStats` |
+  | `004671a0` kind ≠ 5 | `4672dd` | cf0, 0 | `rollRoutHealth` |
+
+  Kind 5 is passed only by `00498be0` (`498f69`; `00467340`'s only caller is `498f79`). The wrapper calls
+  `48b36f 48bf58 48ccf4 48d90f 48e3fa 48f1b2 48f2df` all pass kind 6. Kind 5 is a damage roll that is
+  subtracted, so there the +15 makes the damage larger. The port's `StatDamageMode` is the flag.
+- **Settle ×3.0** (`466f05..466f96`, `4670b5..467146`): m = 2.0 (`466e4b`, `466ffb`); difficulty 0 → 2.5;
+  otherwise m = 3.0 under the same partner, distance and formation test as `00466b80` (same argument
+  order). It runs just before the settle's own `00466b80(unit, N', 1)`, so at difficulty 2 one test gives
+  both the ×3.0 and the +15.
+- **Port pieces.** `level=` is `Scenario::level` and is not carried into the rules (see #42's Corps-level
+  convention). `Roster::orgIndexById` is first-wins, but no corpus `.ORG` repeats an id. Finding the
+  partner means taking the highest `rosterIndex` that is not `removedFromRoster`, with f1 or f22 equal to
+  the ancestor org. The original's search also covers load-dropped units (only in `ScenarioSet::roster`);
+  the port searches `units` and `pendingReinforcements`. `orgHasUnit` (`rules/leader_replacement.cpp`) is
+  the sibling walk. Deletes keep roster order.
+- **Ported** (#56): `commandingHqUnit` / `commandingHqNearInLine` (`rules/leader_replacement.cpp`), the
+  level as `BattleState::scenarioLevel` (not saved; `restoreBattle` takes the scenario's). The test feeds
+  the `00466b80` flag-1 callers (`statFieldRecovery` rest, dig-in, settle; `rollFoundBranchStats`) and the
+  settle ×3.0 (`settleScaledN`). Mutation check: `re/export/stage23-evidence/mutate_56.py`.
+- **Port bounds.**
+  - Load-dropped units (off-board, not pending) are not searched, so a partner the original finds among
+    them is none here. The corpus has none (0 dropped): the port's counts at load equal the pin above
+    exactly, 1,401 pending partners included (`corpus_battle_test.cpp`, "#56 corpus").
+  - A casualties-only men-0 unit keeps its last `hexId` in the port (`evictUnit`). Whether the original's
+    `004974c0` writes −1 for it is open (above), so here it can still be a partner at its old hex.
+  - A partner trapped earlier in the same attack (`00498be0` `498e0b` → `004974c0`, hex −1 until the
+    wrapper tail's `0046c670`) is measured from hex −1 in the original; the port's `evictUnit` keeps its
+    old hex, so a later found-branch roll at difficulty 2 can get a +15 the original does not give (#91).
+  - `orgHasUnit` still counts f1 only; folding it onto this walk would change its result (ledger S23-1).

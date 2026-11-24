@@ -21,6 +21,7 @@
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
+#include "rules/turn.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;
@@ -89,22 +90,13 @@ TEST_CASE("statDamageSuccessProbability: difficulty 0/1 are flat, difficulty-ind
 }
 
 TEST_CASE("statDamageSuccessProbability: difficulty 2's real formula, hand-derived "
-          "[RE: rearAttackBonus - 20 + round((leaderU7*2.0 + stat10 + stat11) * 0.25)]") {
-    // leaderU7=50, stat10=50, stat11=50: weighted = (50*2.0+50+50)*0.25 = 50.0.
-    // kSubtract -> rearAttackBonus is structurally 0 regardless of
-    // rearAttackEligible (the formula's own "mode != kSubtract" gate) --
-    // THE load-bearing distinction this task's own read of the raw bytes
-    // corrected (a naive port might apply the bonus to decrement rolls too).
-    CHECK(statDamageSuccessProbability(2, StatDamageMode::kSubtract, /*rearAttackEligible=*/true, 50, 50, 50) ==
-          30);  // 0 - 20 + 50
-    CHECK(statDamageSuccessProbability(2, StatDamageMode::kSubtract, /*rearAttackEligible=*/false, 50, 50, 50) == 30);
-    // kAdd + rearAttackEligible=true: the +15 bonus DOES apply (a real,
-    // narrow case -- e.g. a future routed-rally settle-bonus caller with a
-    // genuine recent-attack context).
-    CHECK(statDamageSuccessProbability(2, StatDamageMode::kAdd, /*rearAttackEligible=*/true, 50, 50, 50) ==
-          45);  // 15 - 20 + 50
-    CHECK(statDamageSuccessProbability(2, StatDamageMode::kAdd, /*rearAttackEligible=*/false, 50, 50, 50) ==
-          30);  // bonus gate needs BOTH mode!=kSubtract AND rearAttackEligible
+          "[RE: hqBonus - 20 + round((leaderU7*2.0 + stat10 + stat11) * 0.25)]") {
+    // leaderU7=50, stat10=50, stat11=50: weighted = (50*2.0+50+50)*0.25 = 50.0. The +15 needs the
+    // flag (mode) != 0 and hqNearInLine (466bf6..466c58).
+    CHECK(statDamageSuccessProbability(2, StatDamageMode::kSubtract, /*hqNearInLine=*/true, 50, 50, 50) == 30);
+    CHECK(statDamageSuccessProbability(2, StatDamageMode::kSubtract, /*hqNearInLine=*/false, 50, 50, 50) == 30);
+    CHECK(statDamageSuccessProbability(2, StatDamageMode::kAdd, /*hqNearInLine=*/true, 50, 50, 50) == 45);
+    CHECK(statDamageSuccessProbability(2, StatDamageMode::kAdd, /*hqNearInLine=*/false, 50, 50, 50) == 30);
 }
 
 // T8 spec-review input (Stage 9 Task 11's own citation): the difficulty-2
@@ -577,7 +569,7 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_0046
 }
 
 // #65: 00466e40/00466ff0 scale the settle N by (leader +0x70 - 30) * 0.025 * m before 00466b80,
-// m = 2.5 at difficulty 0 and 2.0 otherwise (the 3.0 arm needs 0044acf0, unported: #56). Read from
+// m = 2.5 at difficulty 0 and 2.0 otherwise (no org chart here, so no 3.0 arm: #56 below). Read from
 // the recorded calls: both fields' N' per leader rating and difficulty, after the time-of-day boost.
 TEST_CASE("sweepRoutedUnitsForRally: the settle N scales by the leader's +0x70 rating and the difficulty (#65)") {
     struct Case {
@@ -621,6 +613,88 @@ TEST_CASE("sweepRoutedUnitsForRally: the settle N scales by the leader's +0x70 r
             CHECK(r.after - r.before == (c.expectedN > 0 ? statRollSuccesses(c.expectedN, r.p) : 0));
         }
     }
+}
+
+namespace {
+// The #65 fixture's routed unit at hex 0 (leader u8 70: d = 1.0), with a commanding HQ (addCommandingHq)
+// at `hqHex` in `hqFormation`. Returns the two settle records (stat8, stat7).
+std::vector<DecrementRecord> settleWithHq(int difficulty, int hqHex, int hqFormation, bool pending = false) {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    LeaderRecord commander = rules_test::makeCapNeverBindsLeader();
+    commander.u8 = 70;
+    set.roster.units[0].leaderId = commander.id;
+    set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    addCommandingHq(st, 0, hqHex, hqFormation, pending);
+    st.units[0].outcomeCode = 2;
+    st.units[0].stat7 = 40;
+    st.units[0].stat8 = 40;
+    DecrementLog log;
+    sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
+                             StatRollInputs{difficulty, 0, &log});
+    std::vector<DecrementRecord> settle;
+    for (const DecrementRecord& r : log)
+        if (r.source == DecrementSource::kRallySettle) settle.push_back(r);
+    return settle;
+}
+}  // namespace
+
+TEST_CASE("#56 settle: m = 3.0 at difficulty 1 and 2 when the commanding HQ is within 3 hexes in formation 1; "
+          "2.5 still at 0 [466f3c..466f96]") {
+    struct Case {
+        int difficulty, hqHex, hqFormation, expectedN;
+    };
+    // N = 8, d = 1.0. Hex 3 is 3 hexes from hex 0, hex 4 is 4.
+    const Case cases[] = {
+        {1, 3, 1, 24}, {2, 3, 1, 24},  // 8 * 3.0
+        {1, 4, 1, 16}, {2, 4, 1, 16},  // too far: 2.0
+        {1, 3, 0, 16}, {2, 3, 0, 16},  // formation 0: 2.0
+        {0, 3, 1, 20},                 // difficulty 0: 2.5 regardless
+    };
+    for (const Case& c : cases) {
+        INFO("difficulty " << c.difficulty << " hq hex " << c.hqHex << " formation " << c.hqFormation);
+        const std::vector<DecrementRecord> settle = settleWithHq(c.difficulty, c.hqHex, c.hqFormation);
+        REQUIRE(settle.size() == 2);
+        for (const DecrementRecord& r : settle) CHECK(r.n == c.expectedN);
+    }
+}
+
+TEST_CASE("#56 settle: the +15 lands on the settle's own 00466b80 at difficulty 2 only, with the same test") {
+    const auto pOf = [](int difficulty, int hqHex, int hqFormation, bool pending = false) {
+        const std::vector<DecrementRecord> settle = settleWithHq(difficulty, hqHex, hqFormation, pending);
+        REQUIRE(settle.size() == 2);
+        CHECK(settle[0].p == settle[1].p);
+        return settle[0].p;
+    };
+    const int base = pOf(2, 4, 1);
+    CHECK(pOf(2, 3, 1) == base + 15);
+    CHECK(pOf(2, 3, 0) == base);
+    CHECK(pOf(2, 3, 1, /*pending=*/true) == base + 15);  // a pending HQ at its stored hex
+    CHECK(pOf(1, 3, 1) == 50);
+    CHECK(pOf(0, 3, 1) == 65);
+}
+
+TEST_CASE("#56 the flag-0 callers never take the +15: terrain and hot-lead decrements at difficulty 2") {
+    const auto ps = [](bool nearHq) {
+        Fixture fx;
+        ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+        set.roster.units[0].weaponId = 501;
+        BattleState st = buildBattleState(set);
+        addCommandingHq(st, 0, nearHq ? 3 : 5, 1);
+        st.units[0].stat7 = st.units[0].stat8 = 50;
+        DecrementLog log;
+        applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                               fx.transFx, StatRollInputs{2, 0, &log});
+        applyHotLeadStatDamage(st, 0, TerrainDamageClass::kDefend, 0.5, StatRollInputs{2, 0, &log});
+        std::vector<int> out;
+        for (const DecrementRecord& r : log) out.push_back(r.p);
+        return out;
+    };
+    const std::vector<int> near = ps(true);
+    REQUIRE(near.size() == 4);
+    CHECK(near == ps(false));
 }
 
 // ---------------------------------------------------------------------------
@@ -1247,4 +1321,86 @@ TEST_CASE("sweepRoutedUnitsForRally: the walk is in roster order, not state.unit
     CHECK(result.destroyed == 1);
     CHECK(result.rallied == 0);
     CHECK(b.byRoster(1).outcomeCode == 2);
+}
+
+// ---------------------------------------------------------------------------
+// #83: a sweep delete that leaves the swept side with no living unit ends the battle. 0046c670's
+// tail (46c810) re-enters 004bf710; the port ends in both phase cases (Andy's ruling) and skips
+// 004c02d0. These run the real sweep through endHalf, side 1 ending so side 0 is swept.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+EndHalfResult endHalfWithSweep(SweepBoard& b, int firstPlayer) {
+    b.st.firstPlayer = firstPlayer;
+    b.st.currentSide = 1;
+    for (BattleUnit& u : b.st.units)
+        if (u.side == 1) u.fired = true;  // cleared by 004c02d0's resets when they run
+    return TurnController::endHalf(b.st, {b.fx.unitTypes, b.fx.weapons, b.fx.map, b.fx.tileInfo, b.fx.terrFx,
+                                          b.fx.transFx},
+                                   [&](BattleState& s) { return b.sweep(s.currentSide).sideEliminated; });
+}
+
+bool otherSideFired(const SweepBoard& b) {
+    for (const BattleUnit& u : b.st.units)
+        if (u.side == 1) return u.fired;
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("endHalf: a sweep delete that empties the new side ends the battle and skips 004c02d0, "
+          "for either first player (#83)") {
+    for (const int firstPlayer : {0, 1}) {
+        CAPTURE(firstPlayer);
+        // The record after the deleted one is the other side's: the original's post-shift side read
+        // (46c7e4..46c7fb) would miss this; the port tests the deleted unit's own side.
+        SweepBoard b({{0, true}, {1, false, 0, 505}});
+        const EndHalfResult r = endHalfWithSweep(b, firstPlayer);
+        CHECK(b.byRoster(0).outcomeCode == kOutcomeRemoved);
+        CHECK(r.battleEnd.over);
+        CHECK(r.battleEnd.reason == BattleEndReason::kOwnEliminated);
+        CHECK(r.battleEnd.winningSide == 1);
+        CHECK(r.arrivals.empty());
+        CHECK(otherSideFired(b));  // no resets
+        CHECK(b.st.currentSide == 0);
+        CHECK(r.turnAdvanced == (firstPlayer == 0));
+    }
+}
+
+TEST_CASE("endHalf: the deleted unit being the last roster record still ends the battle (#83)") {
+    SweepBoard b({{1, false, 0, 505}, {0, true}});
+    const EndHalfResult r = endHalfWithSweep(b, 0);
+    CHECK(r.battleEnd.over);
+    CHECK(otherSideFired(b));
+}
+
+TEST_CASE("endHalf: a sweep delete that leaves the side a living unit does not end the battle (#83)") {
+    for (const int firstPlayer : {0, 1}) {
+        CAPTURE(firstPlayer);
+        SweepBoard b({{0, true}, {0, false}, {1, false, 0, 505}});  // roster 1 is skipped (#84) but alive
+        const EndHalfResult r = endHalfWithSweep(b, firstPlayer);
+        CHECK(b.byRoster(0).outcomeCode == kOutcomeRemoved);
+        CHECK_FALSE(r.battleEnd.over);
+        CHECK_FALSE(otherSideFired(b));  // resets ran
+    }
+}
+
+TEST_CASE("endHalf: a living pending reinforcement keeps the swept side alive (#83)") {
+    for (const int firstPlayer : {0, 1}) {
+        CAPTURE(firstPlayer);
+        SweepBoard b({{0, true}, {0, false, /*arrivalTurn=*/9}, {1, false, 0, 505}});
+        REQUIRE(b.st.pendingReinforcements.size() == 1);
+        const EndHalfResult r = endHalfWithSweep(b, firstPlayer);
+        CHECK(b.byRoster(0).outcomeCode == kOutcomeRemoved);
+        CHECK_FALSE(r.battleEnd.over);
+        CHECK_FALSE(otherSideFired(b));
+    }
+}
+
+TEST_CASE("endHalf: a new side already empty with no sweep delete does not end the battle there (#83)") {
+    SweepBoard b({{1, false, 0, 505}});
+    const EndHalfResult r = endHalfWithSweep(b, 0);
+    CHECK_FALSE(r.battleEnd.over);
+    CHECK_FALSE(otherSideFired(b));
 }

@@ -23,6 +23,26 @@ struct ArrivalInfo {
     int stateIndex = -1;  // BattleState::units index of the newly placed unit
 };
 
+// Why a battle ended (Stage 6 Task 12), in the exact test PRIORITY
+// state_CheckBattleEnd (004c0750) applies: own-side elimination is checked
+// before the enemy's, and the turn limit only on the second half.
+enum class BattleEndReason {
+    kNotOver,          // battle continues
+    kOwnEliminated,    // the side whose half just ended has no living units (a sweep end, #83:
+                       // the new side, emptied by the rally sweep)
+    kEnemyEliminated,  // that side's opponent has no living units
+    kTurnLimit,        // the turn limit was reached (2nd half, turn == total)
+};
+
+struct BattleEndResult {
+    bool over = false;
+    BattleEndReason reason = BattleEndReason::kNotOver;
+    // The side that WON by elimination (0/1), or -1 for a turn-limit end (no
+    // decisive winner -- the outcome is VP-graded by computeBattleOutcome).
+    // Undefined when `over` is false.
+    int winningSide = -1;
+};
+
 // One endHalf() call's worth of what changed, for BattleScreen to react to
 // (which modal(s) to show). Pure data -- no rendering, no UI.
 struct EndHalfResult {
@@ -42,25 +62,9 @@ struct EndHalfResult {
     // Placed by the NEW side's start-half pass, AFTER the flip
     // (004c02d0/ui.tsv:406). Shown AFTER the handover modal.
     std::vector<ArrivalInfo> arrivals;
-};
-
-// Why a battle ended (Stage 6 Task 12), in the exact test PRIORITY
-// state_CheckBattleEnd (004c0750) applies: own-side elimination is checked
-// before the enemy's, and the turn limit only on the second half.
-enum class BattleEndReason {
-    kNotOver,          // battle continues
-    kOwnEliminated,    // the side whose half just ended has no living units
-    kEnemyEliminated,  // that side's opponent has no living units
-    kTurnLimit,        // the turn limit was reached (2nd half, turn == total)
-};
-
-struct BattleEndResult {
-    bool over = false;
-    BattleEndReason reason = BattleEndReason::kNotOver;
-    // The side that WON by elimination (0/1), or -1 for a turn-limit end (no
-    // decisive winner -- the outcome is VP-graded by computeBattleOutcome).
-    // Undefined when `over` is false.
-    int winningSide = -1;
+    // Set when beforeNewSideStart reports that the rally sweep deleted the new side's last unit
+    // (#83): kOwnEliminated for the new side, the other side wins. 004c02d0 is then skipped.
+    BattleEndResult battleEnd;
 };
 
 // Advances BattleState by one side-half, porting state_AdvanceTurnLocal's
@@ -99,13 +103,14 @@ struct BattleEndResult {
 //   scenario and save load re-runs of the turn advance (00405080, 0040bfa0, 004057a0) and by unit
 //   delete 0046c670 at 46c810, which re-enters 004bf710 when the deleted unit's side has no units
 //   left and never clears the flag (so a sweep surrender that empties the new side skips 004c02d0).
-//   Not modelled (#83). Nothing between the flip and 00497f60 changes the board (UI, phase and date only).
+//   The hook returns true for that case (#83): endHalf skips step 4 and reports the end in
+//   EndHalfResult::battleEnd. Nothing between the flip and 00497f60 changes the board (UI, phase and date only).
 // `tables` are the rule tables BattleState was built against (BattleUnit::unitTypeIdx indexes
 // tables.unitTypes); arrival admission reads the map and terrain tables.
 class TurnController {
 public:
     static EndHalfResult endHalf(BattleState& state, const RuleTables& tables,
-                                 const std::function<void(BattleState&)>& beforeNewSideStart = {});
+                                 const std::function<bool(BattleState&)>& beforeNewSideStart = {});
 
     // The TURNTIME.TXT day/night flag for `state`'s CURRENT turn. Reuses
     // gamedata/turn_schedule.h's turnScheduleIsNight/turnScheduleIndex
@@ -168,8 +173,10 @@ public:
 // state_CheckSideHasLivingUnits' (004c08b0) roster scan for a `status != 3`
 // (not-eliminated) unit. Task 10's combat marks a destroyed unit by setting
 // men to 0 and leaving it in state.units (combat.cpp never erases -- its own
-// citation), so `men > 0` is the living test, the direct analogue of the
-// original's eliminated sentinel.
+// citation), so `men > 0` is the living test. PORT BOUND (#91): in live play
+// nothing stores +0xac = 3 (only 0049710d, unreached), so 004c08b0 really asks
+// "is any record of this side left in the roster"; a men-0 casualties-only unit
+// stays in the original's roster and counts as living there.
 bool sideHasLivingUnits(const BattleState& state, int side);
 
 // campaign_ComputeBattleOutcome's (00430da0) five outcome tiers, from the

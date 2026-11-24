@@ -264,4 +264,32 @@ inline TwoRowTerrain makeTwoRowTerrain(const std::string& terrFxTsv) {
     return fx;
 }
 
+// A two-org chart for the 0044acf0 tests (#56): org 0 a corps (id 100), org 1 a brigade (id 120)
+// under it, scenario level 2 (corps ancestor). `unitIdx` joins the brigade; a partner joining the
+// corps is added on the board, or pending at its stored hex. Returns the partner's roster index.
+inline int addCommandingHq(BattleState& st, int unitIdx, int hexId, int formation, bool pending = false) {
+    OrgState corps, brigade;
+    corps.id = 100;
+    brigade.id = 120;
+    brigade.ancestorIds = {100, 110, kNoneId};
+    st.orgs = {corps, brigade};
+    st.scenarioLevel = 2;
+    BattleUnit& unit = st.units[size_t(unitIdx)];
+    unit.orgIdx = 1;
+    BattleUnit hq = unit;
+    hq.rosterIndex = 1000;
+    hq.orgIdx = 0;
+    hq.attachedOrgIdx = -1;
+    hq.hexId = hexId;
+    hq.formation = formation;
+    hq.outcomeCode = kOutcomeActive;
+    if (pending) {
+        hq.arrivalTurn = 5;
+        st.pendingReinforcements.push_back(hq);
+    } else {
+        st.addUnit(hq);
+    }
+    return hq.rosterIndex;
+}
+
 }  // namespace cwg2::rules_test

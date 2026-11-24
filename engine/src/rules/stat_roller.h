@@ -38,12 +38,11 @@ struct DecrementRecord {
 using DecrementLog = std::vector<DecrementRecord>;
 
 // 00466b80's per-point success percentage p: 65 at difficulty 0, 50 at 1; at 2,
-// rearAttackBonus - 20 + round((leaderU7 * 2.0 [004ea1c0] + stat10 + stat11) * 0.25 [004ea238]).
-// rearAttackBonus is 15 only when mode != 0 (466bd0..466bf0), `rearAttackEligible` and the other
-// unit is in formation 1, else 0; every port caller passes false (S15-B16 WATCH: for the kAdd
-// recoveries 0044acf0 is a unit lookup, not the combat opponent, so it can fire there). leaderU7 is
-// leaderU7For (0044aed0's +0x6c); stat10/stat11 are roster +0x84/+0x88.
-int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
+// hqBonus - 20 + round((leaderU7 * 2.0 [004ea1c0] + stat10 + stat11) * 0.25 [004ea238]).
+// hqBonus is 15 only when the flag (`mode`) is not 0 and `hqNearInLine` (466bf6..466c58), else 0.
+// The flag-1 callers pass commandingHqNearInLine (leader_replacement.h); the flag-0 callers false.
+// leaderU7 is leaderU7For (0044aed0's +0x6c); stat10/stat11 are roster +0x84/+0x88.
+int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool hqNearInLine, int stat10,
                                  int stat11, int leaderU7);
 
 // 00466b80 (combat_DrlRollStatDamage), Stage 16 T2b, owner ruling 7: srand(0) at 466cb3 before the

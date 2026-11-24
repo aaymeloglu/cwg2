@@ -39,6 +39,14 @@ TEST_CASE("buildBattleState copies placed units only, raw .UDT order") {
     CHECK(st.pendingReinforcements[0].rosterIndex == 3);
 }
 
+TEST_CASE("#56 buildBattleState carries the scenario's level= key (0044acf0's [0x4ec18c])") {
+    for (const int level : {2, 3}) {
+        ScenarioSet set = makeSet({makeUnitWithStats(1000, 0, 101, 0, 50, 50)});
+        set.info.level = level;
+        CHECK(buildBattleState(set).scenarioLevel == level);
+    }
+}
+
 TEST_CASE("BattleUnit fields map the pinned roster columns") {
     ScenarioSet set = makeSet({
         makeUnitWithStats(/*id=*/1000, /*side=*/1, /*hexId=*/512, /*arrivalTurn=*/0, /*men=*/123,

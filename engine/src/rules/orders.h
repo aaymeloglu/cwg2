@@ -384,6 +384,8 @@ struct RoutedRallyResult {
     int rallied = 0;
     int forcedRetreat = 0;
     int destroyed = 0;
+    // A destroy left the swept side with no living unit (#83): the battle ends.
+    bool sideEliminated = false;
 };
 RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
                                            const SpreadTable& weapons, const ScenarioMap& map,

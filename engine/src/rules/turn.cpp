@@ -95,7 +95,7 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
 }  // namespace
 
 EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables,
-                                     const std::function<void(BattleState&)>& beforeNewSideStart) {
+                                     const std::function<bool(BattleState&)>& beforeNewSideStart) {
     const SpreadTable& unitTypes = tables.unitTypes;
     EndHalfResult result;
 
@@ -134,7 +134,16 @@ EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tabl
     // 3b. 004bf710's 00497f60 (the routed rally sweep) for the NEW side, before 004c02d0's
     //     arrivals and resets (#80): a forced retreat can take or free a hex an arrival's
     //     admission then reads.
-    if (beforeNewSideStart) beforeNewSideStart(state);
+    //     A sweep delete that empties the new side ends the battle (#83): 0046c670's tail
+    //     (46c810) re-enters 004bf710, whose 0x3a1 arm runs 004c0750 with the new side current
+    //     and ends on own-side elimination (4c0800). [0x4ed160] stays 1, so 004c02d0 is skipped.
+    //     DEVIATION: from 0x3a0 (the new side is the first player) the nested advance hands the
+    //     half over instead (4bf803, 4bf869) and leaves [0x4ed160] stuck at 1 until a load, an
+    //     original bug. The port ends the battle in both cases (Andy's ruling on #83).
+    if (beforeNewSideStart && beforeNewSideStart(state)) {
+        result.battleEnd = {true, BattleEndReason::kOwnEliminated, 1 - state.currentSide};
+        return result;
+    }
 
     // 4. start-half work for the NEW current side -- 004c02d0 (ui.tsv:406,
     //    mode=1, Stage 6 Task 7 spec review): "calls

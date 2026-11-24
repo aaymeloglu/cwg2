@@ -28,6 +28,8 @@
 #include "rules_test_util.h"
 #include "shell/save_file.h"
 #include "shell/battle_restore.h"
+#include "rules/leader_replacement.h"
+#include <map>
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -908,6 +910,7 @@ TEST_CASE("save/load: continuation equality -- restoring rng+state via the REAL 
     // seed, not that the seeds happened to coincide), attacks K+1..N.
     BullGrindFixture restored = f;      // reuse the same gamedata tables/indices
     restored.state = parsed->state;
+    restored.state.scenarioLevel = f.state.scenarioLevel;  // a load-time fact restoreBattle copies
     StdRng freshRng(24601);
     REQUIRE(freshRng.deserializeState(parsed->rngState));
     std::vector<GrindSample> continuedRestored;
@@ -1002,4 +1005,33 @@ TEST_CASE("corpus: a BULL1 save holding a pre-Stage-15 leader replacement loads 
     CHECK(st.leaders[2].outOfAction);  // replaced at 40 by the old port
     CHECK(st.units[14].leaderIdx == 1);
     CHECK_FALSE(st.leaders[1].outOfAction);
+}
+
+TEST_CASE("#56 corpus: commandingHqUnit at each scenario's own level= matches the static pin "
+          "(re/notes/orders.md Stage 23)", "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    // level -> {partner, own org is the ancestor, no unit names the ancestor, pending partner}
+    std::map<int, std::array<int, 4>> counts;
+    size_t dropped = 0;
+    for (const auto& e : listScenarios(paths).entries) {
+        const ScenarioSet set = loadScenarioSet(paths, e.manifestPath);
+        const BattleState st = buildBattleState(set);
+        dropped += set.roster.units.size() - st.units.size() - st.pendingReinforcements.size();
+        auto& c = counts[st.scenarioLevel];
+        for (const auto* units : {&st.units, &st.pendingReinforcements})
+            for (const BattleUnit& u : *units) {
+                if (const BattleUnit* p = commandingHqUnit(st, u)) {
+                    ++c[0];
+                    if (p->arrivalTurn != 0) ++c[3];
+                    continue;
+                }
+                const int id = st.orgs[size_t(u.orgIdx)].ancestorIds[st.scenarioLevel == 2 ? 0 : 1];
+                const bool own = st.orgs[size_t(u.orgIdx)].id == id || (id == kNoneId && u.orgIdx == 0);
+                ++c[own ? 1 : 2];
+            }
+    }
+    CHECK(dropped == 0);  // the load-dropped port bound is never reached
+    CHECK(counts == std::map<int, std::array<int, 4>>{{2, {9189, 693, 2068, 1278}}, {3, {2597, 152, 1244, 123}}});
 }
