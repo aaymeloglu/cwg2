@@ -1,5 +1,5 @@
 """Mutation check for the #83 sweep-delete battle end. Each mutant must fail a #83 test."""
-import pathlib, subprocess, sys
+import pathlib, re, subprocess, sys
 root = pathlib.Path(__file__).resolve().parents[3]
 ORDERS = "engine/src/rules/orders.cpp"
 TURN = "engine/src/rules/turn.cpp"
@@ -23,6 +23,15 @@ MUTANTS = {
 results = {}
 build = ["cmake", "--build", str(root / "build"), "--target", "cwg2_tests"]
 originals = {f: (root / f).read_text() for f in {ORDERS, TURN, SCREEN}}
+def baseline(filt):
+    """The clean tree must pass with a non-empty match, or every 'killed' is vacuous."""
+    subprocess.run(build, check=True, capture_output=True)
+    ls = subprocess.run([str(root / "build/cwg2_tests"), filt, "--list-tests"], capture_output=True, text=True).stdout
+    n = int(re.search(r"(\d+) matching test case", ls).group(1))
+    assert n > 0, "filter matches no tests"
+    assert subprocess.run([str(root / "build/cwg2_tests"), filt], capture_output=True).returncode == 0, "clean tree fails"
+    print(f"baseline: {n} test cases pass")
+baseline("*#83*")
 try:
     for name, (f, old, new) in MUTANTS.items():
         assert originals[f].count(old) == 1, name

@@ -1,3 +1,4 @@
+baseline: 7 test cases pass
 no-elimination-report: killed
 test-other-side: killed
 report-on-any-delete: killed

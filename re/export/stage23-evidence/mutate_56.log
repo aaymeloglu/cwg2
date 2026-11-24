@@ -1,3 +1,4 @@
+baseline: 13 test cases pass
 distance-lt-3: killed
 distance-le-4: killed
 no-formation-test: killed

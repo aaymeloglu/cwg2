@@ -173,8 +173,10 @@ public:
 // state_CheckSideHasLivingUnits' (004c08b0) roster scan for a `status != 3`
 // (not-eliminated) unit. Task 10's combat marks a destroyed unit by setting
 // men to 0 and leaving it in state.units (combat.cpp never erases -- its own
-// citation), so `men > 0` is the living test, the direct analogue of the
-// original's eliminated sentinel.
+// citation), so `men > 0` is the living test. PORT BOUND (#91): in live play
+// nothing stores +0xac = 3 (only 0049710d, unreached), so 004c08b0 really asks
+// "is any record of this side left in the roster"; a men-0 casualties-only unit
+// stays in the original's roster and counts as living there.
 bool sideHasLivingUnits(const BattleState& state, int side);
 
 // campaign_ComputeBattleOutcome's (00430da0) five outcome tiers, from the

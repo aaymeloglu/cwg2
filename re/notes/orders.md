@@ -3241,7 +3241,7 @@ and the close-out section at the end of `combat.md`.
   `0040bfa0`, `004057a0`, reset to 0 after), and by unit delete `0046c670` at `46c810` (`004c08b0(side, 1)`
   returns 1 = no unit of that side left, and `[0x4ec248] == 0`), which then calls `004bf710(0)` and never
   clears it. `00497f60` reaches `0046c670` at `497fd5`, so a sweep surrender that empties the new side
-  re-enters the advance and skips `004c02d0`. Not modelled (#83). The same loop does `inc ebx` (`497fe3`)
+  re-enters the advance and skips `004c02d0`. Not modelled (#83; ported in Stage 23). The same loop does `inc ebx` (`497fe3`)
   after the delete with no compensation for the roster shift, so it skips the next unit (#84).
 - Port: `TurnController::endHalf` takes a `beforeNewSideStart` hook called between the turn++ and the
   arrivals; `BattleScreen::finishEndTurn` passes `sweepRoutedUnitsForRally` with its roll inputs read inside
@@ -3295,6 +3295,15 @@ and the close-out section at the end of `combat.md`.
 - DEVIATION (same bug): `46c7e4..46c7fb` reads `+0xb4` of the record after the deleted one (post
   compaction), so an emptied side whose next record is the other side's goes undetected. The port
   tests the deleted unit's own side.
+- `[0x4ec248]` (the `46c810` conjunct) is `g_EditorMode` (state.md, tentative name), 0 in battle.
+- Audit: the record now at the deleted slot counts toward its own side, so `46c7fb` can only return 1
+  when the deleted unit was the roster's last record (the stale copy) and its side is empty; the
+  Stage 22 wording ("the record after must belong to an emptied side") describes a case that cannot
+  happen. In practice the original almost never detects the elimination.
+- PORT BOUND (#91): the living test is `sideHasLivingUnits` (men > 0). `004c08b0` tests `+0xac != 3`,
+  and nothing live stores 3 (only `49710d` in `00497040`, reached from undispatched `00492130` cases),
+  so the original asks "any record of the side left". A side whose only remaining units are
+  casualties-only men-0 units ends here and continues there. Pre-existing (`checkBattleEnd` too).
 - Out of scope: `0046c670`'s tail also fires on combat deletes (a mid-half battle end). That belongs
   to #55.
 - Mutation check: `re/export/stage23-evidence/mutate_83.py` (8 mutants, all killed).
@@ -3319,7 +3328,7 @@ every unit arrived and on-board), so nothing below is settled by data beyond the
 - **`00434080(a, b)`**: `00475530` split (truncating `/100`, `%100`); `00434190` y = row + `(W-col)/2`
   (`(W-col-1)/2` for odd width `[0x518630]`); `00434150` gives `|dx+dy|` for same-sign deltas, else
   `max(|dx|,|dy|)`. Symmetric, and equal to the port's `hexDistance` (`rules/movement.h`) for
-  `0 <= col <= W`. **Hex −1 is not special-cased**: it is (col 0, row −1) and gives a finite distance,
+  `0 <= col < W` (audit fuzz: they differ at `col == W` for odd W, off the map). **Hex −1 is not special-cased**: it is (col 0, row −1) and gives a finite distance,
   ≤ 3 only near the (0,0) corner. Hex 99999 is never within 3. Neither site gates on arrival.
 - **Where +0x8c is −1.** `004974c0` sets it (and +0x90/+0x94 to −1). Its call sites are `48b4b2 48c0c0`
   (`0048aba0`), `48ce46 48da60` (`0048c510`), `48e454` (`0048dee0`), `497802 497c6d` (`00497760`) and `498e0b`
@@ -3368,4 +3377,7 @@ every unit arrived and on-board), so nothing below is settled by data beyond the
     exactly, 1,401 pending partners included (`corpus_battle_test.cpp`, "#56 corpus").
   - A casualties-only men-0 unit keeps its last `hexId` in the port (`evictUnit`). Whether the original's
     `004974c0` writes −1 for it is open (above), so here it can still be a partner at its old hex.
+  - A partner trapped earlier in the same attack (`00498be0` `498e0b` → `004974c0`, hex −1 until the
+    wrapper tail's `0046c670`) is measured from hex −1 in the original; the port's `evictUnit` keeps its
+    old hex, so a later found-branch roll at difficulty 2 can get a +15 the original does not give (#91).
   - `orgHasUnit` still counts f1 only; folding it onto this walk would change its result (ledger S23-1).
