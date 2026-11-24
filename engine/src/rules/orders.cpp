@@ -9,6 +9,7 @@
 #include "rules/presentation.h"  // kPortGateFallbackText
 #include "rules/retreat.h"        // resolveRetreatOrDestroy (the half-start rout sweep)
 #include "rules/stat_roller.h"
+#include "rules/turn.h"  // sideHasLivingUnits
 
 namespace cwg2 {
 
@@ -730,6 +731,12 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
                 // `add esi, 0xf8; inc ebx` (497fdd..497fe3), so the next record is never visited:
                 // no settle, no rally roll, none of its draws.
                 skipRoster = nextRosterRecordAfter(state, state.units[i].rosterIndex);
+                // #83: 0046c670's tail ends the battle when the side has no unit left (004c08b0,
+                // 46c810). DEVIATION: the original reads +0xb4 of the record now at the deleted
+                // slot (46c7e4..46c7fb, after the shift), the next record's side, so an emptied
+                // side whose next record is the other side's goes undetected. The port tests the
+                // deleted unit's own side (Andy's ruling on #83).
+                if (!sideHasLivingUnits(state, state.units[i].side)) result.sideEliminated = true;
             }
         }
     }

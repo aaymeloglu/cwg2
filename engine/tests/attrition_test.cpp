@@ -21,6 +21,7 @@
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
+#include "rules/turn.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;
@@ -1247,4 +1248,86 @@ TEST_CASE("sweepRoutedUnitsForRally: the walk is in roster order, not state.unit
     CHECK(result.destroyed == 1);
     CHECK(result.rallied == 0);
     CHECK(b.byRoster(1).outcomeCode == 2);
+}
+
+// ---------------------------------------------------------------------------
+// #83: a sweep delete that leaves the swept side with no living unit ends the battle. 0046c670's
+// tail (46c810) re-enters 004bf710; the port ends in both phase cases (Andy's ruling) and skips
+// 004c02d0. These run the real sweep through endHalf, side 1 ending so side 0 is swept.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+EndHalfResult endHalfWithSweep(SweepBoard& b, int firstPlayer) {
+    b.st.firstPlayer = firstPlayer;
+    b.st.currentSide = 1;
+    for (BattleUnit& u : b.st.units)
+        if (u.side == 1) u.fired = true;  // cleared by 004c02d0's resets when they run
+    return TurnController::endHalf(b.st, {b.fx.unitTypes, b.fx.weapons, b.fx.map, b.fx.tileInfo, b.fx.terrFx,
+                                          b.fx.transFx},
+                                   [&](BattleState& s) { return b.sweep(s.currentSide).sideEliminated; });
+}
+
+bool otherSideFired(const SweepBoard& b) {
+    for (const BattleUnit& u : b.st.units)
+        if (u.side == 1) return u.fired;
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("endHalf: a sweep delete that empties the new side ends the battle and skips 004c02d0, "
+          "for either first player (#83)") {
+    for (const int firstPlayer : {0, 1}) {
+        CAPTURE(firstPlayer);
+        // The record after the deleted one is the other side's: the original's post-shift side read
+        // (46c7e4..46c7fb) would miss this; the port tests the deleted unit's own side.
+        SweepBoard b({{0, true}, {1, false, 0, 505}});
+        const EndHalfResult r = endHalfWithSweep(b, firstPlayer);
+        CHECK(b.byRoster(0).outcomeCode == kOutcomeRemoved);
+        CHECK(r.battleEnd.over);
+        CHECK(r.battleEnd.reason == BattleEndReason::kOwnEliminated);
+        CHECK(r.battleEnd.winningSide == 1);
+        CHECK(r.arrivals.empty());
+        CHECK(otherSideFired(b));  // no resets
+        CHECK(b.st.currentSide == 0);
+        CHECK(r.turnAdvanced == (firstPlayer == 0));
+    }
+}
+
+TEST_CASE("endHalf: the deleted unit being the last roster record still ends the battle (#83)") {
+    SweepBoard b({{1, false, 0, 505}, {0, true}});
+    const EndHalfResult r = endHalfWithSweep(b, 0);
+    CHECK(r.battleEnd.over);
+    CHECK(otherSideFired(b));
+}
+
+TEST_CASE("endHalf: a sweep delete that leaves the side a living unit does not end the battle (#83)") {
+    for (const int firstPlayer : {0, 1}) {
+        CAPTURE(firstPlayer);
+        SweepBoard b({{0, true}, {0, false}, {1, false, 0, 505}});  // roster 1 is skipped (#84) but alive
+        const EndHalfResult r = endHalfWithSweep(b, firstPlayer);
+        CHECK(b.byRoster(0).outcomeCode == kOutcomeRemoved);
+        CHECK_FALSE(r.battleEnd.over);
+        CHECK_FALSE(otherSideFired(b));  // resets ran
+    }
+}
+
+TEST_CASE("endHalf: a living pending reinforcement keeps the swept side alive (#83)") {
+    for (const int firstPlayer : {0, 1}) {
+        CAPTURE(firstPlayer);
+        SweepBoard b({{0, true}, {0, false, /*arrivalTurn=*/9}, {1, false, 0, 505}});
+        REQUIRE(b.st.pendingReinforcements.size() == 1);
+        const EndHalfResult r = endHalfWithSweep(b, firstPlayer);
+        CHECK(b.byRoster(0).outcomeCode == kOutcomeRemoved);
+        CHECK_FALSE(r.battleEnd.over);
+        CHECK_FALSE(otherSideFired(b));
+    }
+}
+
+TEST_CASE("endHalf: a new side already empty with no sweep delete does not end the battle there (#83)") {
+    SweepBoard b({{1, false, 0, 505}});
+    const EndHalfResult r = endHalfWithSweep(b, 0);
+    CHECK_FALSE(r.battleEnd.over);
+    CHECK_FALSE(otherSideFired(b));
 }

@@ -3278,3 +3278,23 @@ and the close-out section at the end of `combat.md`.
   side and finds units), and the flag stays 1 until a load (`405744`, `405bd8`, `40c5b9` are the only
   clears). While it is 1, `004bf710` skips `004c0070`, `0045a8a0`, the sweep and `004c02d0`'s arrivals and
   resets (`4c02d0`).
+
+## Stage 23 — #83 sweep delete ends the battle (2026-11-23)
+
+- Ruling (c), Andy: a rally-sweep delete that leaves the swept side with no living unit ends the
+  battle at once. `sweepRoutedUnitsForRally` sets `RoutedRallyResult::sideEliminated`; the
+  `beforeNewSideStart` hook returns it; `endHalf` skips `004c02d0` (arrivals, resets) and reports
+  `kOwnEliminated` for the new side, the other side winning (the `0x3a1` arm: `4c0750` with the new
+  side current, `4c0800`); `finishEndTurn` opens the endgame report before the combat-log line, cue
+  and modals. Only a sweep delete triggers it, not a bare emptiness check in `endHalf`.
+- DEVIATION (original bug, not ported): from `0x3a0` (the new side is the first player) the nested
+  `004bf710(0)` at `46c810` flips again (`4bf803`), hands the half to the other side (`4bf869` finds
+  units) and leaves `[0x4ed160]` at 1 until a load. The port ends the battle in both phase cases.
+  In that case the turn has already advanced, so the report and its early-finish gate read the new
+  turn (never past the total: `checkBattleEnd`'s turn-limit test runs first).
+- DEVIATION (same bug): `46c7e4..46c7fb` reads `+0xb4` of the record after the deleted one (post
+  compaction), so an emptied side whose next record is the other side's goes undetected. The port
+  tests the deleted unit's own side.
+- Out of scope: `0046c670`'s tail also fires on combat deletes (a mid-half battle end). That belongs
+  to #55.
+- Mutation check: `re/export/stage23-evidence/mutate_83.py` (8 mutants, all killed).

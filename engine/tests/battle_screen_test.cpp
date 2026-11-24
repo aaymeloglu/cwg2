@@ -3401,6 +3401,36 @@ TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then t
     CHECK(mgr.lastRequested == GamePhase::MainMenu);
 }
 
+TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndTurn to the endgame report") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal (turn 1, side 0)
+
+    // The Union's only unit: routed, failing the rally (stat9 1), trapped in the corner hex with
+    // every on-map neighbour impassable, so the sweep's forced retreat deletes it.
+    BattleModel& m = BattleScreenTestApi::modelForTest(s);
+    const size_t u = size_t(*m.state.stateIndexForRoster(1));
+    REQUIRE(m.state.units[u].side == 1);
+    m.state.moveUnit(int(u), /*toHexId=*/0);
+    for (int hex : {1, 100, 101}) cwg2::test::setHarnessHexTerrain(rules_test::hexRef(m.set.map, hex), -1);
+    m.state.units[u].outcomeCode = kOutcomeRouted;
+    m.state.units[u].stat9 = 1;
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> endHalf -> sweep
+    CHECK(m.state.units[u].outcomeCode == kOutcomeRemoved);
+    REQUIRE(s.overlayOpen());  // the endgame report, not the handover modal
+    CHECK_FALSE(s.turnModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(mgr.lastRequested == GamePhase::MainMenu);
+}
+
 // --- Stage 6 Task 14: the battle menu bar ------------------------------------
 
 namespace {

@@ -811,6 +811,7 @@ TEST_CASE("endHalf runs beforeNewSideStart on the flipped state, before arrivals
         CHECK(s.turn == 2);                            // after turn++
         CHECK(s.pendingReinforcements.size() == 1);    // before 004c02d0's arrivals
         s.units[0].mp = 0;                             // undone by the reset that follows
+        return false;
     });
     CHECK(ran);
     CHECK(st.pendingReinforcements.empty());
@@ -831,6 +832,7 @@ TEST_CASE("a routed unit retreating into a due reinforcement's stored hex takes 
 
     const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), [](BattleState& s) {
         s.moveUnit(0, /*toHexId=*/707);  // the sweep's forced retreat
+        return false;
     });
     REQUIRE(r.arrivals.size() == 1);
     CHECK(st.units[0].hexId == 707);
@@ -851,7 +853,33 @@ TEST_CASE("a routed unit leaving a due reinforcement's stored hex frees it befor
 
     const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), [](BattleState& s) {
         s.moveUnit(0, /*toHexId=*/303);  // the sweep's forced retreat
+        return false;
     });
     REQUIRE(r.arrivals.size() == 1);
     CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 707);
+}
+
+TEST_CASE("endHalf: a hook reporting the new side eliminated skips 004c02d0's arrivals and resets (#83)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, /*side=*/0, 303, /*arrivalTurn=*/0, 9001),
+            makeUnit(2000, /*side=*/1, 505, /*arrivalTurn=*/0, 9002),
+            makeUnit(1001, /*side=*/0, 808, /*arrivalTurn=*/2, 9001),  // Confederate, due turn 2
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    TurnController::endHalf(st, turnTables(unitTypes));  // Confederate ends -> Union's half, turn 1
+    REQUIRE(st.pendingReinforcements.size() == 1);
+    st.units[0].mp = 0;
+    st.units[1].fired = true;
+
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), [](BattleState&) { return true; });
+    CHECK(r.battleEnd.over);
+    CHECK(r.battleEnd.reason == BattleEndReason::kOwnEliminated);
+    CHECK(r.battleEnd.winningSide == 1);
+    CHECK(r.arrivals.empty());
+    CHECK(st.pendingReinforcements.size() == 1);
+    CHECK(st.units[0].mp == 0);
+    CHECK(st.units[1].fired);
 }
