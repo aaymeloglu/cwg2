@@ -3248,3 +3248,33 @@ and the close-out section at the end of `combat.md`.
   the hook (after turn++). Consequences: a forced retreat now competes for a due reinforcement's stored hex
   before the arrival does (and can free it), and the reset that follows refills the mp of every unit, so
   the 'Y' handler's mp zero on a sweep rally is unobservable.
+
+## Stage 22 — #84 the rally sweep skips the record after a deleted unit (2026-11-23)
+
+- `00497f60` (`497f60..497ff0`): `ebx` = roster index, `esi` = record offset, bound `[0x7d0bd8]`
+  (`g_NumUnits`) re-read each pass (`497fe4`). Per record: `+0xb4 == side` and `+0xac == 2`, then
+  `00466e40`, `00466ff0`, `00463b40(ebx, 1)`; on 0, `00497760(ebx, 0)`; on 0 and `+0x8c == -1`,
+  `497fd5 call 0046c670(ebx)`. Every path ends at `497fdd add esi, 0xf8; 497fe3 inc ebx`.
+- `00497760` deletes the unit itself on one path: `497eb0` non-zero (`4977c3`) → `4974c0`, `+0xac = 5`
+  (`49781b`), `497832 call 0046c670(edi)`, return -1 (`497855`), so the sweep does not delete again. On the
+  trapped path it stores `+0xac = 5` after `4974c0` (`497c7a`) and returns 0 (`497c85`), and the sweep
+  deletes. Either way one record is deleted per iteration.
+- `0046c670` shifts every later record down one slot. So after a delete the record that followed the
+  deleted one sits at `ebx` and is never visited: no settle, no rally roll, none of its draws. Two deletes
+  in a row each skip their own next record.
+- Port: `sweepRoutedUnitsForRally` walks `state.units` by `rosterIndex` (arrivals are appended out of
+  roster order) and, when the forced retreat destroys the unit (`kOutcomeRemoved`), skips the next roster
+  record. That is the next roster index not already `kOutcomeRemoved`; a pending reinforcement, an
+  off-board unit or an other-side unit counts as a record, takes the skip, and is not swept anyway.
+  PORT BOUND: only outcome 5 is read as deleted from the roster; a unit at men 0 by casualties alone is
+  taken to stay. The `497eb0` path of `00497760` is unported (#45), so the port deletes only through the
+  trapped path.
+- Not ported (#83, parked): the `0046c670` tail. `46c7e4..46c7fb` reads `+0xb4` of record `param_1` after
+  the shift (the next record's side; the deleted unit's own stale record only when it was last, since the
+  compaction never writes the last slot). When `004c08b0(thatSide, 1)` finds no unit of that side with
+  `+0xac != 3`, `46c810` sets `[0x4ed160] = 1` and calls `004bf710(0)`. That nested advance flips the phase
+  again (`4bf803`). From `0x3a1` it runs `4c0750` with the new side as current, which ends the battle on
+  own-side elimination (`4c0800`). From `0x3a0` it hands the half to the other side (`4bf869` tests that
+  side and finds units), and the flag stays 1 until a load (`405744`, `405bd8`, `40c5b9` are the only
+  clears). While it is 1, `004bf710` skips `004c0070`, `0045a8a0`, the sweep and `004c02d0`'s arrivals and
+  resets (`4c02d0`).

@@ -378,6 +378,8 @@ IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const
 // from" direction from -- an honest no-directional-bias reading, not an
 // invented one, since `hexDirection(hex, hex)` never excludes any of the 6
 // neighbors).
+// The walk is in roster order (rosterIndex), and a unit the forced retreat destroys makes the walk
+// skip the next roster record, as 00497f60's loop does after 0046c670 shifts the roster down (#84).
 struct RoutedRallyResult {
     int rallied = 0;
     int forcedRetreat = 0;
