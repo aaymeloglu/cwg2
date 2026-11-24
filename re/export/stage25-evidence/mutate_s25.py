@@ -8,9 +8,10 @@ AI = "engine/src/rules/ai_planner.cpp"
 MUTANTS = {
     "93-no-defender-add": [(COMBAT, "    result.defenderCasualties += result.defenderTrappedStrength;\n", "")],
     "93-no-attacker-add": [(COMBAT, "    result.attackerCasualties += result.attackerTrappedStrength;\n", "")],
-    "93-zeroed-men": [(COMBAT, "return organizationStrength(u.stat7, u.stat8, men);", "return organizationStrength(u.stat7, u.stat8, u.men);")],
-    "93-raw-men": [(COMBAT, "return organizationStrength(u.stat7, u.stat8, men);", "return men;")],
+    "93-zeroed-men": [(COMBAT, "organizationStrength(u.stat7, u.stat8, aggregateMen(idx)) : 0;", "organizationStrength(u.stat7, u.stat8, u.men) : 0;")],
+    "93-raw-men": [(COMBAT, "organizationStrength(u.stat7, u.stat8, aggregateMen(idx)) : 0;", "aggregateMen(idx) : 0;")],
     "93-defender-to-attacker": [(COMBAT, "result.defenderCasualties += result.defenderTrappedStrength;", "result.attackerCasualties += result.defenderTrappedStrength;")],
+    "93-primary-only": [(COMBAT, "for (int defenderIdx : defenders) result.defenderTrappedStrength += trappedStrength(defenderIdx);", "result.defenderTrappedStrength += trappedStrength(primaryDefenderIdx);")],
     "40-ranged-no-elev": [(AI, "const int elevation = elevationAt(mapCtx, hexId);", "const int elevation = 0;")],
     "40-ranged-elev-x5": [(AI, "int score = ((elevation + firingRichness * 5) * 2 + coverPrepared) * 5 +", "int score = ((firingRichness * 5) * 2 + coverPrepared) * 5 + elevation * 5 +")],
     "40-melee-no-elev": [(AI, " + elevationAt(mapCtx, hexId) * 3;", ";")],

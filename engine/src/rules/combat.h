@@ -952,8 +952,10 @@ struct AttackResult {
     // (Stage 6 playtest bug: the modal was showing that raw saturated number).
     int attackerFirePowerDelta = 0;
     int defenderFirePowerDelta = 0;
-    int defenderCasualties = 0;  // "Casualties" row -- defender's own role total this attack
-    int attackerCasualties = 0;  // return-fire role total (0 when no return-fire round ran)
+    // The "Casualties" row: men lost to fire this attack (the defenders', and the attacker's from return
+    // fire), plus the trapped-strength adds below.
+    int defenderCasualties = 0;
+    int attackerCasualties = 0;
     // The part of each Casualties total that 0048f7a0 adds at the tail (#93): the effective strength of
     // every slot trapped this attack (+0xac 5), already included in the two totals above.
     int defenderTrappedStrength = 0;

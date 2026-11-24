@@ -4,6 +4,7 @@ baseline: 3 test cases pass
 93-zeroed-men: killed
 93-raw-men: killed
 93-defender-to-attacker: killed
+93-primary-only: killed
 40-ranged-no-elev: killed
 40-ranged-elev-x5: killed
 40-melee-no-elev: killed

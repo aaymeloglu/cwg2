@@ -1039,7 +1039,7 @@ TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's 
         return model;
     };
     const auto shotLosses = [](const AttackResult& r) { return r.defenderCasualties - r.defenderTrappedStrength; };
-    for (const int weapon : {501, 505}) {  // melee, ranged
+    SECTION("a lone trapped defender, melee and ranged") for (const int weapon : {501, 505}) {
         CAPTURE(weapon);
         CombatFixture t;
         BattleModel model = trappedDefenderBoard(t, weapon);
@@ -1058,7 +1058,26 @@ TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's 
         CHECK(r.defenderCasualties == before.units[1].men - heldMen + r.defenderTrappedStrength);
         CHECK(r.attackerTrappedStrength == 0);
     }
-    SECTION("the attacker deleted for +0xac 5 (48cd74 quirk) is added to the attacker's counter") {
+    SECTION("two defenders: the standing primary adds nothing, the trapped second slot adds its strength") {
+        CombatFixture t;
+        BattleModel model = heldChargeTwoDefenders(t, /*rear=*/false, /*d1Breaks=*/true);
+        for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kAttackerHex), 1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kDefenderHex), 1, t.tileInfo);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(model.state.units[1].men > 0);
+        REQUIRE(model.state.units[1].outcomeCode != kOutcomeRemoved);
+        const BattleUnit& d1 = model.state.units[2];
+        REQUIRE(d1.outcomeCode == kOutcomeRemoved);
+        const int heldMen = model.state.losses.eliminated[1] - before.losses.eliminated[1];
+        REQUIRE(heldMen > 0);
+        CHECK(r.defenderTrappedStrength == organizationStrength(d1.stat7, d1.stat8, heldMen));
+        CHECK(r.defenderTrappedStrength > 0);
+    }
+    // The outcome code is seeded here; the 48cd74 store itself is covered by the 00462190 test above.
+    SECTION("an attacker whose +0xac is 5 is added to the attacker's counter") {
         const CombatFixture t;
         BattleModel model = decisionPair(t, false);
         model.state.units[0].outcomeCode = kOutcomeRemoved;

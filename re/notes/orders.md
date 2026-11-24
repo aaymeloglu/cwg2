@@ -3461,4 +3461,5 @@ Bytes via `re/export/stage15-evidence/disasm.py`; decomp `0048f7a0`, `0048fb20`.
   with 2, in which case `0048f7a0` adds nothing for it. Not ported (the deviation removes that path).
 - Tests: `melee_volley_test.cpp`, "0048f7a0 adds each +0xac 5 slot's effective strength". The A1
   conservation invariant (`combat_invariants.h`) subtracts the add. Mutation check:
-  `re/export/stage25-evidence/mutate_s25.py` (with #40; 9 mutants, all killed).
+  `re/export/stage25-evidence/mutate_s25.py` (with #40; 10 mutants, all killed). The Firepower row's per-slot term in
+  the same loops (`48f867`, `48f914`; `00465a20` reads men) is filed as #97.
