@@ -297,7 +297,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     const double term4 = 1.0;
 
     // term5 -- FUN_00466590, the shooter's defenses-this-turn discount (fire_terms.h).
-    const double term5 = defensesThisTurnTerm(attacker);
+    const double term5 = defensesThisTurnTerm(state, attacker, difficulty);
 
     // organizationStrength's third arg is CURRENT men (roster +0xbc), NOT
     // origMen (starting TOE, +0xb8) -- combat.md's Task 15 item 10 (2026-07-11

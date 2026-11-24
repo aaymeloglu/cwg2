@@ -35,7 +35,7 @@ BattleModel makeMeleeModel(bool targetInLine, bool aiAttacker = false) {
     m.state.units[0].stat9 = 85;     // 004651c0 (> 24) and 00464e50 (85 * 0.016 = 1.36 > 1.2)
     m.state.units[0].stat7 = m.state.units[0].stat8 = 85;
     if (targetInLine) m.state.units[1].formation = 1;
-    m.aiControlled[0] = aiAttacker;
+    m.state.aiControlled[0] = aiAttacker;
     if (aiAttacker) m.state.units[0].supply = 3;  // aiShouldCharge's supply < 4 gate: an ordinary attack
     return m;
 }

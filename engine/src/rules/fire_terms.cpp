@@ -36,8 +36,14 @@ double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weap
     return power;
 }
 
-double defensesThisTurnTerm(const BattleUnit& u) {
-    return 1.0 + std::min(u.defensesThisTurn, 3) * -0.25;  // 4665ac..4665fb
+bool unitIsComputers(const BattleState& state, const BattleUnit& u) {
+    const bool autoPlay = state.aiControlled[size_t(state.currentSide)];  // [0x5f4e58]
+    return (u.side == state.currentSide) == autoPlay;                       // 475703, 47570b / 475722
+}
+
+double defensesThisTurnTerm(const BattleState& state, const BattleUnit& u, int difficulty) {
+    const double slope = difficulty != 0 && unitIsComputers(state, u) ? -0.125 : -0.25;  // 4665b6..4665ca
+    return 1.0 + std::min(u.defensesThisTurn, 3) * slope;                                 // 4665ac..4665fb
 }
 
 }  // namespace cwg2

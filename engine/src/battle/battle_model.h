@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -28,8 +27,6 @@ struct BattleModel {
     int playerSide = 0;                 // 0 Confederate, 1 Union
     bool night = false;
     std::optional<int> selectedUnit;
-    // Static seats; the current half selects which one acts (ai.md, "Seat encoding").
-    std::array<bool, 2> aiControlled{false, false};
 };
 
 }  // namespace cwg2

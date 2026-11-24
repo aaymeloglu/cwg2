@@ -26,11 +26,10 @@ struct SaveGame {
     int version = kSaveFormatVersion;
     std::string scenarioStem;
     std::string displayName;
-    BattleState state; // includes ordered occupancy; no duplicate stack snapshot
+    BattleState state; // includes ordered occupancy and the AI seats; no duplicate stack snapshot
     int playerSide = 0;
     bool night = false;
     std::optional<int> selectedUnit;
-    std::array<bool, 2> aiControlled{false, false};
     std::string rngState, aiRngState;
     std::array<std::optional<AiPlan>, 2> aiPlans;
     bool operator==(const SaveGame&) const = default;

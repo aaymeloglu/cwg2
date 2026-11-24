@@ -456,8 +456,8 @@ TEST_CASE("Stage 7 Task 15: ctx.vsAiEntry seats the AI on the UNCHOSEN side; "
         // flip this to the CHOSEN side (index 0) and the assertion below
         // fails, proving the test actually pins which side, not merely
         // that SOME side got flagged].
-        CHECK_FALSE(ctx.pendingBattle->aiControlled[0]);  // the human's own side stays human
-        CHECK(ctx.pendingBattle->aiControlled[1]);        // the UNCHOSEN side is the AI's
+        CHECK_FALSE(ctx.pendingBattle->state.aiControlled[0]);  // the human's own side stays human
+        CHECK(ctx.pendingBattle->state.aiControlled[1]);        // the UNCHOSEN side is the AI's
     }
 
     // The same lane, but the human picks the OTHER flag -- the AI seat must
@@ -476,8 +476,8 @@ TEST_CASE("Stage 7 Task 15: ctx.vsAiEntry seats the AI on the UNCHOSEN side; "
         clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
         REQUIRE(ctx.pendingBattle != nullptr);
         CHECK(ctx.pendingBattle->playerSide == 1);
-        CHECK(ctx.pendingBattle->aiControlled[0]);         // the UNCHOSEN side is the AI's
-        CHECK_FALSE(ctx.pendingBattle->aiControlled[1]);   // the human's own side stays human
+        CHECK(ctx.pendingBattle->state.aiControlled[0]);         // the UNCHOSEN side is the AI's
+        CHECK_FALSE(ctx.pendingBattle->state.aiControlled[1]);   // the human's own side stays human
     }
 
     // MULTI PLAYER (vsAiEntry=false): the SAME flag-pick/START flow leaves
@@ -496,8 +496,8 @@ TEST_CASE("Stage 7 Task 15: ctx.vsAiEntry seats the AI on the UNCHOSEN side; "
         clickFirstRow(s, ctx, /*historical=*/true);
         clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
         REQUIRE(ctx.pendingBattle != nullptr);
-        CHECK_FALSE(ctx.pendingBattle->aiControlled[0]);
-        CHECK_FALSE(ctx.pendingBattle->aiControlled[1]);
+        CHECK_FALSE(ctx.pendingBattle->state.aiControlled[0]);
+        CHECK_FALSE(ctx.pendingBattle->state.aiControlled[1]);
     }
 }
 

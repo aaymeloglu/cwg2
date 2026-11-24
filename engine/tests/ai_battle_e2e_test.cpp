@@ -1,6 +1,6 @@
 // Stage 7 Task 15: end-to-end AI battle -- the entry split's own deliverable
 // is BattleScreen's INTERNAL AiTurnDriver wiring (battle_screen.h's own
-// aiDriver_ citation: built in enter() when model_.aiControlled has a seat,
+// aiDriver_ citation: built in enter() when model_.state.aiControlled has a seat,
 // ticked once per frame by update() whenever the CURRENT side is
 // AI-controlled). Every test here drives that wiring directly through the
 // screen's own public update()/handleEvent() surface -- NOT by hand-
@@ -326,7 +326,7 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
     // this test sends no UiKey::T at all, so if the battle still reaches a
     // graded outcome, the wiring (not a human simulating anything) did it.
     BattleModel m(makeShortSchedule());
-    m.aiControlled = {true, true};
+    m.state.aiControlled = {true, true};
     seedSupply(m.state);
     // GH #31: pinned (this test's assertions are outcome-shape checks that
     // hold regardless of RNG, but a fixed seed removes any doubt).
@@ -376,7 +376,7 @@ TEST_CASE("Wave 7 Task K: an AI group several hexes from a stationary enemy, "
     Harness h;
     BattleModel m(makeClosableSchedule());
     m.playerSide = 1;  // human plays the stationary Union side
-    m.aiControlled = {true, false};
+    m.state.aiControlled = {true, false};
     seedSupply(m.state);
     // Fixed seeds (BattleScreen's own default is std::random_device{}() --
     // genuinely non-deterministic): this test's own assertions depend on
@@ -429,7 +429,7 @@ TEST_CASE("Stage 7 Task 15: a short vs-AI battle (human plays one side, "
          "graded outcome for EITHER seat assignment [INV]") {
     // [Mutation tooth -- recompute equivalence]: this loop exercises BOTH
     // aiControlled assignments precisely so a port bug that hardcodes
-    // "side 1 is always the AI" (rather than reading model_.aiControlled[
+    // "side 1 is always the AI" (rather than reading model_.state.aiControlled[
     // currentSide] fresh, battle_screen.h's own aiControlled() citation)
     // would make the aiSide==0 iteration fail here while aiSide==1 passes --
     // a single-assignment test could not catch that class of bug.
@@ -437,7 +437,7 @@ TEST_CASE("Stage 7 Task 15: a short vs-AI battle (human plays one side, "
         Harness h;
         BattleModel m(makeShortSchedule());
         m.playerSide = 1 - aiSide;
-        m.aiControlled[size_t(aiSide)] = true;
+        m.state.aiControlled[size_t(aiSide)] = true;
         seedSupply(m.state);
         // GH #31: pinned (this test's assertions are a turn-limit graded
         // outcome that holds regardless of RNG, but a fixed seed removes
@@ -480,7 +480,7 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
         ctx.paths = paths;
         BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
         m.playerSide = 1 - aiSide;
-        m.aiControlled[size_t(aiSide)] = true;
+        m.state.aiControlled[size_t(aiSide)] = true;
 
         // GH #31 fix: BattleScreen's default ctor draws BOTH RNG seeds from
         // std::random_device{}() (battle_screen.h's own citation), so
@@ -550,7 +550,7 @@ TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN
           "state exactly") {
     Harness h;
     BattleModel m(makeShortSchedule());
-    m.aiControlled = {true, false};  // side 0 only -- side 1 never plans in this test
+    m.state.aiControlled = {true, false};  // side 0 only -- side 1 never plans in this test
     seedSupply(m.state);
     // GH #31: pinned for reproducibility (this test's assertions check
     // aiPlans/save-field population, not RNG-dependent outcomes).
@@ -576,7 +576,7 @@ TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN
     CHECK(save.playerSide == s.model().playerSide);
     CHECK(save.night == s.model().night);
     CHECK(save.selectedUnit == s.model().selectedUnit);
-    CHECK(save.aiControlled == s.model().aiControlled);
+    CHECK(save.state.aiControlled == s.model().state.aiControlled);
     CHECK(save.state.turn == s.model().state.turn);
     CHECK_FALSE(save.rngState.empty());
     CHECK_FALSE(save.aiRngState.empty());
@@ -639,7 +639,7 @@ TEST_CASE("Stage 11 Task 6: an AI-controlled attacker adjacent to a supply-starv
     h.ctx.combatLog = &log;
 
     BattleModel m(makeAdjacentChargeScenario());
-    m.aiControlled = {true, false};
+    m.state.aiControlled = {true, false};
     seedSupply(m.state, 8);
     m.state.units[0].stat7 = 100;
     // an(0) = stat9*0.016 = 90*0.016 = 1.44 > 1.4 (class 1, non-mounted
@@ -674,7 +674,7 @@ TEST_CASE("Stage 11 Task 6: the SAME fixture with the attacker's supply at 3 mak
     h.ctx.combatLog = &log;
 
     BattleModel m(makeAdjacentChargeScenario());
-    m.aiControlled = {true, false};
+    m.state.aiControlled = {true, false};
     seedSupply(m.state, 8);
     m.state.units[0].supply = 3;  // below aiShouldCharge's own supply>=4 gate
     m.state.units[0].stat7 = 100;

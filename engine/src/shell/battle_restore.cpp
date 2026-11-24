@@ -208,7 +208,6 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     model.playerSide = save.playerSide;
     model.night = save.night;
     model.selectedUnit = save.selectedUnit;
-    model.aiControlled = save.aiControlled;
     return {std::move(model), {save.rngState, save.aiRngState, save.aiPlans, save.displayName}};
 }
 
