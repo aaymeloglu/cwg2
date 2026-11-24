@@ -133,6 +133,13 @@ std::optional<int> BattleState::stateIndexForRoster(int rosterIndex) const {
     return std::nullopt;
 }
 
+bool BattleState::removedFromRoster(const BattleUnit& u) const {
+    if (u.outcomeCode != kOutcomeRemoved) return false;
+    for (const int idx : removalsPendingThisAttack)
+        if (&units[size_t(idx)] == &u) return false;
+    return true;
+}
+
 int BattleState::addUnit(BattleUnit unit) {
     const int idx = static_cast<int>(units.size());
     if (occupiesBoard(unit)) unitsByHex_[unit.hexId].push_back(idx);

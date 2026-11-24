@@ -1183,6 +1183,15 @@ TEST_CASE("sweepRoutedUnitsForRally: the unit after a destroyed one is not visit
     CHECK(b.byRoster(1).outcomeCode == 2);  // skipped: still routed
 }
 
+TEST_CASE("sweepRoutedUnitsForRally: two deletes in one sweep each skip their own next record (#84)") {
+    SweepBoard b({{0, true}, {0, false}, {0, true}, {0, false}});
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 2);
+    CHECK(result.rallied == 0);
+    CHECK(b.byRoster(1).outcomeCode == 2);
+    CHECK(b.byRoster(3).outcomeCode == 2);
+}
+
 TEST_CASE("sweepRoutedUnitsForRally: a unit before the destroyed one is visited as usual (#84)") {
     SweepBoard b({{0, false}, {0, true}});
     const RoutedRallyResult result = b.sweep();

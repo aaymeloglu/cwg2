@@ -641,16 +641,15 @@ IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const
 namespace {
 
 // The roster index of the record that follows `rosterIndex` in the original's roster: the next index
-// not already deleted by 0046c670. The port keeps deleted units in state.units as kOutcomeRemoved;
-// every other roster record (on board, pending reinforcement, off-board, men 0) is still a record.
-// PORT BOUND: only outcome 5 is read as deleted; a unit at men 0 by casualties alone is taken to stay
-// in the roster (not pinned for every casualty path).
+// 0046c670 has not deleted (BattleState::removedFromRoster). A pending reinforcement or an other-side
+// unit is still a record. A row off the board at start (hex 99999, no arrival turn) is dropped by
+// buildBattleState and would count as a record too; no shipped .UDT has one.
 int nextRosterRecordAfter(const BattleState& state, int rosterIndex) {
     if (rosterIndex < 0) return -1;
     int next = rosterIndex + 1;
     for (;;) {
         const std::optional<int> idx = state.stateIndexForRoster(next);
-        if (!idx || state.units[size_t(*idx)].outcomeCode != kOutcomeRemoved) return next;
+        if (!idx || !state.removedFromRoster(state.units[size_t(*idx)])) return next;
         ++next;
     }
 }
@@ -666,7 +665,7 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
     // state.units by rosterIndex: arrivals are appended to state.units, out of roster order.
     std::vector<int> order(state.units.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = int(i);
-    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+    std::sort(order.begin(), order.end(), [&](int a, int b) {  // rosterIndex is unique
         return state.units[size_t(a)].rosterIndex < state.units[size_t(b)].rosterIndex;
     });
     int skipRoster = -1;  // the roster record a deletion this walk shifted into the deleted slot (#84)

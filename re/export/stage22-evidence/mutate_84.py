@@ -5,10 +5,12 @@ src = root / "engine/src/rules/orders.cpp"
 orig = src.read_text()
 MUTANTS = {
     "no-skip": ("skipRoster = nextRosterRecordAfter(state, state.units[i].rosterIndex);", "(void)0;"),
-    "state-order-walk": ("std::stable_sort(order.begin(), order.end(),", "if (false) std::stable_sort(order.begin(), order.end(),"),
-    "removed-counts-as-record": ("if (!idx || state.units[size_t(*idx)].outcomeCode != kOutcomeRemoved) return next;", "return next;"),
-    "pending-not-a-record": ("if (!idx || state.units[size_t(*idx)].outcomeCode != kOutcomeRemoved) return next;",
-                             "if (idx && state.units[size_t(*idx)].outcomeCode != kOutcomeRemoved) return next; if (next > 64) return -1;"),
+    "state-order-walk": ("std::sort(order.begin(), order.end(),", "if (false) std::sort(order.begin(), order.end(),"),
+    "removed-counts-as-record": ("if (!idx || !state.removedFromRoster(state.units[size_t(*idx)])) return next;", "return next;"),
+    "pending-not-a-record": ("if (!idx || !state.removedFromRoster(state.units[size_t(*idx)])) return next;",
+                             "if (idx && !state.removedFromRoster(state.units[size_t(*idx)])) return next; if (next > 64) return -1;"),
+    "one-skip-per-sweep": ("skipRoster = nextRosterRecordAfter(state, state.units[i].rosterIndex);",
+                           "{ static int once = 0; if (once++ == 0) skipRoster = nextRosterRecordAfter(state, state.units[i].rosterIndex); }"),
     "skip-two": ("if (skipped) continue;", "if (skipped) { skipRoster = state.units[i].rosterIndex + 1; continue; }"),
 }
 results = {}
@@ -23,5 +25,6 @@ try:
         results[name] = "killed" if t.returncode != 0 else "SURVIVED"
 finally:
     src.write_text(orig)
+    subprocess.run(["cmake", "--build", str(root / "build"), "--target", "cwg2_tests"], capture_output=True)
 for k, v in results.items(): print(f"{k}: {v}")
 sys.exit(0 if all(v == "killed" for v in results.values()) else 1)
