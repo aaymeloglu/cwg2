@@ -46,6 +46,12 @@ oracle) is documented in `docs/oracle/setup.md`.
 Current implementation boundaries and RE entry points are in
 [`re/notes/implementation.md`](re/notes/implementation.md).
 
+## Deviations from the original
+
+The port reproduces the original's behaviour, quirks included, except where the original has a
+genuine bug. Each bug the port fixes instead of reproducing is listed in
+[`re/notes/deviations.md`](re/notes/deviations.md), with its ruling and the addresses it rests on.
+
 ## Documents
 
 - Design spec: `docs/superpowers/specs/2026-07-04-cwg2-mac-port-design.md`
