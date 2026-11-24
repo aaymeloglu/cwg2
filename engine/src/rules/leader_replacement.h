@@ -31,15 +31,6 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 // has no counter: kNoneId.
 int nextMintedLeaderId(std::span<const LeaderState> leaders, int side);
 
-// 0044acf0: the unit leading the org one echelon up the chart -- the corps (.ORG f15) when the
-// scenario's `level=` is 2, else the division (f16) -- or null when that org is the unit's own or no
-// unit names it. The highest-rosterIndex unit not removed whose .UDT f1 or f22 names the org,
-// placed or pending.
-const BattleUnit* commandingHqUnit(const BattleState& state, const BattleUnit& unit);
-// The test 00466b80's +15 and the routed settle's x3.0 share: commandingHqUnit is within 3 hexes
-// of `unit` and in formation 1.
-bool commandingHqNearInLine(const BattleState& state, const BattleUnit& unit);
-
 // 00462b80: rolls the casualty chance of `unitIdx`'s leader, round(100 * (S * 3 + 1500)
 // / 6000 * severity [+ 0.05 on a rear attack] [* 0.5 for an HQ, class 4]) with S the
 // effective strength on current men (+0xbc), against rand()%100 (462c29); on a hit it

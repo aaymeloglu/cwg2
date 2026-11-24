@@ -29,6 +29,7 @@
 #include "shell/save_file.h"
 #include "shell/battle_restore.h"
 #include "rules/leader_replacement.h"
+#include "rules/org_chart.h"
 #include <map>
 
 namespace fs = std::filesystem;

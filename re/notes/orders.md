@@ -3367,7 +3367,7 @@ every unit arrived and on-board), so nothing below is settled by data beyond the
   the ancestor org. The original's search also covers load-dropped units (only in `ScenarioSet::roster`);
   the port searches `units` and `pendingReinforcements`. `orgHasUnit` (`rules/leader_replacement.cpp`) is
   the sibling walk. Deletes keep roster order.
-- **Ported** (#56): `commandingHqUnit` / `commandingHqNearInLine` (`rules/leader_replacement.cpp`), the
+- **Ported** (#56): `commandingHqUnit` / `commandingHqNearInLine` (`rules/org_chart.cpp` since Stage 24), the
   level as `BattleState::scenarioLevel` (not saved; `restoreBattle` takes the scenario's). The test feeds
   the `00466b80` flag-1 callers (`statFieldRecovery` rest, dig-in, settle; `rollFoundBranchStats`) and the
   settle ×3.0 (`settleScaledN`). Mutation check: `re/export/stage23-evidence/mutate_56.py`.
@@ -3375,9 +3375,44 @@ every unit arrived and on-board), so nothing below is settled by data beyond the
   - Load-dropped units (off-board, not pending) are not searched, so a partner the original finds among
     them is none here. The corpus has none (0 dropped): the port's counts at load equal the pin above
     exactly, 1,401 pending partners included (`corpus_battle_test.cpp`, "#56 corpus").
-  - A casualties-only men-0 unit keeps its last `hexId` in the port (`evictUnit`). Whether the original's
-    `004974c0` writes −1 for it is open (above), so here it can still be a partner at its old hex.
-  - A partner trapped earlier in the same attack (`00498be0` `498e0b` → `004974c0`, hex −1 until the
-    wrapper tail's `0046c670`) is measured from hex −1 in the original; the port's `evictUnit` keeps its
-    old hex, so a later found-branch roll at difficulty 2 can get a +15 the original does not give (#91).
+  - A casualties-only men-0 unit keeps its last `hexId` in the port (`evictUnit`), and in the original it
+    keeps its `+0x8c` (Stage 24 below: no wrapper `004974c0` site clears it), so both measure it there.
+  - A partner trapped earlier in the same attack: measured from hex −1 (Stage 24 below).
   - `orgHasUnit` still counts f1 only; folding it onto this walk would change its result (ledger S23-1).
+
+
+## Stage 24 — #91 trapped partner at hex −1, #64 trapped defender in exchange 2 (2026-11-24)
+
+Bytes via `re/export/stage15-evidence/disasm.py` (needs `/opt/homebrew/bin/python3.14` for capstone).
+
+- **Wrapper `004974c0` sites lift the attacker.** `48b4b2`, `48c0c0` (`0048aba0`), `48ce46`, `48da60`
+  (`0048c510`) and `48e454` (`0048dee0`) each push `[0x519e38]` = `g_ComboAttackerUnit` (av.md), on a path
+  every outcome reaches (`48b3b9 je 48b49a`; `48b44c jmp 48b49a`). So no live site clears a defender's
+  `+0x8c` except `00498be0`'s trapped path (`498e0b`) and `00497760` (`497802`, `497c6d`). The Stage 23
+  open item is closed: a casualties-only men-0 defender keeps its hex in the original.
+- **Men-0 reach.** `00462a60` subtracts `round(00475180 × severity)` from `+0xbc` with no floor;
+  `00475180` scales men by two `(Max − s)·w + s` factors times the percent scale, floored at 1 for men > 0.
+  With severity ≤ 0.5 one hit takes at most `round(men/2)` when the factors are ≤ 1, so a hit can take a
+  unit to 0 (men 1, or an effective strength of 1) but not below. Nothing in the wrappers tests `+0xbc`
+  (`grep` of the decomp: only `00494750`'s sign test and the tallies read it). So a men-0 unit stays on its
+  hex in the roster, and `004c08b0` counts it as living. **The port evicts it at 0 men** (`combat.cpp`
+  `applyCasualtySeverity`, `occupiesBoard` needs men > 0) and treats it as destroyed with no morale check
+  (`melee_resolution.cpp` `resolveDefenders`, port bound 4). Switching `sideHasLivingUnits` alone would
+  leave an off-board unit that keeps its side alive and cannot be attacked, so the living test is
+  unchanged; the ruling is asked on #91.
+- **Ported (#91 partner half).** `BattleState::recordHexId` gives −1 for a unit in
+  `removalsPendingThisAttack` (trapped, not yet deleted by the tail), else `hexId`.
+  `commandingHqNearInLine` measures both units from it. `hexDistance(−1, h)` equals the pinned `00434080`
+  for every on-map `h` at even and odd widths (`leader_replacement_test.cpp`, "#91"): within 3 only for
+  `h` ∈ {0, 1, 2, 100, 101, 102, 200, 201, 300, 301}.
+- **DEVIATION (#64, original defect, not ported).** The trapped path keeps `+0xbc` and sets no out flag, so
+  in a held Charge's exchange 2 the original has the trapped unit fire at full men (`48b94a`/`48d6a5`), take
+  fire, be resolved again, and with slot 2 (`48c15c`/`48dafc` overwrite `+0xac` 5) and a found hex come
+  back on the map undeleted; `0048c510`'s exchange-2 tail (`48dd0a`) skips a flagged trapped slot and never
+  deletes it. A destroyed unit fighting on and returning contradicts the game's intent (Andy's 2026-11-23
+  rule), so the port keeps its behaviour: men 0 at the trap, no exchange-2 shot taken, deleted at the tail.
+  `00462190` reads the original's men through `menBeforeRemoval` (Stage 16). Tests:
+  `melee_volley_test.cpp`, "#64".
+- Mutation check: `re/export/stage24-evidence/mutate_s24.py` (6 mutants, 5 killed). The survivor,
+  `trap-not-pending`, is an existing test gap (QUALITY-LEDGER S24-1); the #91 test sets the pending list
+  directly.

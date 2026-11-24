@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
-#include "rules/leader_replacement.h"  // commandingHqNearInLine
+#include "rules/org_chart.h"           // commandingHqNearInLine
 #include "rules/los.h"            // buildLosLine (004337d0)
 #include "rules/movement.h"
 #include "rules/rule_tables.h"
@@ -262,6 +262,13 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // from the start hexes (battle_screen.cpp trapped-notice block). Both tallies
     // stay in losses.eliminated: Q8's 0x7d0f98 / 0x7d0f90 are not the accumulators
     // state.md maps to the report rows.
+    // DEVIATION (#64, original defect, not ported): the trapped path has no +0xbc store
+    // and sets no out flag, so in a held Charge's exchange 2 the original has the unit
+    // fight again at full men, be resolved again and, with slot 2 and a found hex, come
+    // back on the map undeleted; 0048c510's exchange-2 tail (48dd0a) also skips a flagged
+    // trapped slot and never deletes it. The port zeroes the men here and the tail always
+    // deletes it. 00462190 still reads the men (menBeforeRemoval). Until the tail, its
+    // +0x8c reads -1 (BattleState::recordHexId, #91).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
     unit.men = 0;

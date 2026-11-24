@@ -6,7 +6,7 @@
 #include "gamedata/roster.h"
 #include "rules/combat.h"  // refreshUnitMorale; effectiveStrength; weaponIntCol / unitClassOf (combat_basics.h)
                            // for prepareAttackFormation's gate reads
-#include "rules/leader_replacement.h"  // commandingHqNearInLine
+#include "rules/org_chart.h"           // commandingHqNearInLine
 #include "rules/presentation.h"  // kPortGateFallbackText
 #include "rules/retreat.h"        // resolveRetreatOrDestroy (the half-start rout sweep)
 #include "rules/stat_roller.h"

@@ -248,6 +248,11 @@ struct BattleState {
     // mapped. A unit trapped by the attack still being resolved (removalsPendingThisAttack) is not
     // deleted yet: the wrapper tail runs after every leader roll of that attack.
     bool removedFromRoster(const BattleUnit& u) const;
+    // A unit trapped by the attack still being resolved: 004974c0 (498e0b) has set its +0x8c to -1,
+    // and the wrapper tail has not deleted it yet. The port keeps hexId for reports and the
+    // presenter, so a reader of the original's +0x8c takes it from here (#91).
+    bool pendingRemovalThisAttack(const BattleUnit& u) const;
+    int recordHexId(const BattleUnit& u) const { return pendingRemovalThisAttack(u) ? -1 : u.hexId; }
     int addUnit(BattleUnit unit);
     void moveUnit(int unitIdx, int toHexId);
     // 00497550: moveUnit, then the destination cell's occupant list in roster (rosterIndex) order, as
