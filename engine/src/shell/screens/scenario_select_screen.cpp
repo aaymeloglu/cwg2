@@ -270,7 +270,7 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 // (vsAi_ false) leaves aiControlled at BattleModel's own
                 // {false,false} default -- both sides human, unchanged.
                 if (vsAi_) {
-                    model->aiControlled[static_cast<size_t>(1 - playerSide)] = true;
+                    model->state.aiControlled[static_cast<size_t>(1 - playerSide)] = true;
                 }
                 ctx.pendingBattle = std::move(model);
                 // Task 10.5: START opens the pre-battle briefing, not the

@@ -825,7 +825,7 @@ TEST_CASE("An armed Charge executes the approach it was planned with, even where
 TEST_CASE("[INV] an AI-controlled current side's own panel click never arms Charge") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     BattleModel m = makeChargeableAttackModel();
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);  // no dismiss needed -- aiControlsCurrentSide() gates the click before selection matters
 
@@ -857,7 +857,7 @@ TEST_CASE("[RE 004373d0/00476e60] an AI-controlled attacker now makes its OWN ch
 
     BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/8,
                                               /*moralePool=*/1000);
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.aiSelectUnit(0);
@@ -883,7 +883,7 @@ TEST_CASE("[RE 004373d0] the SAME AI fixture with supply==3 makes an ORDINARY at
 
     BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/3,
                                               /*moralePool=*/1000);
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.aiSelectUnit(0);
@@ -921,7 +921,7 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer says YES when the charge i
     // auto-answer code path at all.
     BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
                                               /*moralePool=*/1000);
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.aiSelectUnit(0);
@@ -997,7 +997,7 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer reads moralePool[0] (the C
     m.state.units[0].stat9 = 85;  // clears at roll 3 -> cost = 100*3/5 = 60
     m.state.units[1].stat7 = 50;
     m.state.units[1].stat8 = 50;  // troopsInHex(506) nonzero divisor, same convention as makeChargeableAttackModel
-    m.aiControlled[1] = true;     // the attacker's OWN side (Union)
+    m.state.aiControlled[1] = true;     // the attacker's OWN side (Union)
     // planCharge's own "pool[unit.side] < cost" gate (step 9) reads the
     // ATTACKER's real side (moralePool[1]) -- ample here so it resolves to
     // needsConfirm==true rather than refusing outright, which is what puts
@@ -1617,7 +1617,7 @@ TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integ
             m.set.roster = resolveRoster(m.set.roster.units, m.set.roster.leaders, m.set.roster.orgs,
                 loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"), loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"));
             forceChargeApproach(m);
-            m.aiControlled[0] = true;
+            m.state.aiControlled[0] = true;
             CombatLog log;
             const auto logPath = h.dir / "combat.log";
             REQUIRE(log.open(logPath, "# stage13"));

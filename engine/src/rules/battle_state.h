@@ -197,6 +197,9 @@ struct BattleState {
     std::vector<BattleUnit> pendingReinforcements;
     int currentSide = 0;
     int firstPlayer = 0;        // .SCF first_player; independent of human side
+    // Static seats: which side(s) the computer plays. The current half's entry is g_AiAutoPlay
+    // (005f4e58, re-derived each half: ai.md "Seat encoding").
+    std::array<bool, 2> aiControlled{false, false};
     int turn = 1;
 
     // Capture ownership and cumulative VP awards (0044cfa0, state.md).

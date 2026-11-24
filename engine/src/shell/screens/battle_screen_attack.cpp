@@ -30,7 +30,7 @@ std::vector<std::pair<int, BattleUnit>> targetSnapshots(const BattleState& state
 }  // namespace
 
 void BattleScreenInput::presentRefusalCue(AttackRefusal refusal) {
-    if (model_.aiControlled[size_t(model_.state.currentSide)]) return;  // Q12
+    if (model_.state.aiControlled[size_t(model_.state.currentSide)]) return;  // Q12
     // No arm writes the message bar: 00490330's message arms call 004b55a0 (a dialog,
     // presentAttackResult's), and a port-only text can be wider than the 257 px strip.
     switch (attackRefusalFeedback(refusal).kind) {
@@ -174,7 +174,7 @@ std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(in
     if (which == StackChoiceModal::kNone) return StackTargetChoice::kNone;
 
     const int side = model_.state.units[size_t(unitIdx)].side;
-    if (model_.aiControlled[size_t(side)]) {
+    if (model_.state.aiControlled[size_t(side)]) {
         // AI never opens a modal (same gating pattern ai_turn_driver.cpp
         // already uses elsewhere, e.g. bulk resupply) -- passes the pinned
         // constant explicitly rather than relying on kNone's own identical
@@ -232,7 +232,7 @@ AttackResult BattleScreenInput::issueIndirectFireOrder(int unitIdx, int toHexId)
     if (!legal.ok) return rejectAttackPlan(legal);
     // 00490430:75-91: an empty aimed hex asks first (string 407); the AI's
     // 00477660 case 0x77 answers Yes with no draw.
-    if (model_.state.unitsAt(toHexId).empty() && !model_.aiControlled[size_t(sel.side)]) {
+    if (model_.state.unitsAt(toHexId).empty() && !model_.state.aiControlled[size_t(sel.side)]) {
         pendingIndirectFire_ = PendingIndirectFire{unitIdx, toHexId, sel, model_.state.currentSide};
         return {};  // synthetic placeholder -- caller checks pendingIndirectFire() first
     }
@@ -271,7 +271,7 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
         return finalizeAttack(unitIdx, shot.aimedHexId, indirectOptions(shot, StackTargetChoice::kJustArtillery));
     // 490817: on a hostile hex the notice loop runs on the post-scatter hex from the
     // attacker's own hex (490502), before the 0x69 question (LAB_00490bc9).
-    if (!model_.aiControlled[size_t(attackerSide)]) {
+    if (!model_.state.aiControlled[size_t(attackerSide)]) {
         const BattleUnit& attacker = model_.state.units[size_t(unitIdx)];
         if (const auto notice = orderLadderNotice(model_.state, attacker.hexId, shot.finalHexId, LadderKind::kRanged,
                                                   unitTypes_, weapons_, model_.set.map)) {
@@ -288,7 +288,7 @@ AttackResult BattleScreenInput::finishIndirectStackChoice(int unitIdx, const Ind
     const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, shot.finalHexId, unitTypes_, weapons_);
     StackTargetChoice choice = StackTargetChoice::kNone;
     if (which != StackChoiceModal::kNone) {
-        if (!model_.aiControlled[size_t(attackerSide)]) {
+        if (!model_.state.aiControlled[size_t(attackerSide)]) {
             pendingStackChoiceAttack_ = PendingStackChoiceAttack{unitIdx, shot.finalHexId, which, shot};
             return {};  // synthetic placeholder -- caller checks pendingStackChoiceAttack() first
         }
@@ -311,7 +311,7 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
     // orders.md "AI verdict": ai_DrlShouldCharge (004373d0) sets DAT_004f4924 before
     // 00416c10 -- the AI's analog of the arm gesture. Melee only (0048e740/0048dee0
     // clear the Charge mode at entry for Range > 1).
-    const bool aiWantsCharge = !wasArmed && model_.aiControlled[size_t(side)] && range <= 1 &&
+    const bool aiWantsCharge = !wasArmed && model_.state.aiControlled[size_t(side)] && range <= 1 &&
         aiShouldCharge(model_.state, unitIdx, toHexId, unitTypes_, weapons_, difficultyForRules());
     const bool charge = (wasArmed || aiWantsCharge) && range <= 1;
 
@@ -354,7 +354,7 @@ AttackResult BattleScreenInput::proceedWithPlan(const AttackPlan& plan, StackTar
                                                 int chargeRolls) {
     if (!plan.flankWarning) {
         // The notice belongs to code 0 only: a flank plan never carries one.
-        if (plan.ladderNotice && !model_.aiControlled[size_t(model_.state.currentSide)]) {
+        if (plan.ladderNotice && !model_.state.aiControlled[size_t(model_.state.currentSide)]) {
             pendingOrderNotice_ = PendingOrderNotice{*plan.ladderNotice, plan, choice, charge, chargeRolls,
                 std::nullopt, plan.attackerIdx, plan.targetHexId, model_.state.units[size_t(plan.attackerIdx)],
                 targetSnapshots(model_.state, plan.targetHexId), model_.state.currentSide};
@@ -362,7 +362,7 @@ AttackResult BattleScreenInput::proceedWithPlan(const AttackPlan& plan, StackTar
         }
         return executeAttackPlan(plan, choice, charge, chargeRolls);
     }
-    if (model_.aiControlled[size_t(model_.state.currentSide)])
+    if (model_.state.aiControlled[size_t(model_.state.currentSide)])
         return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));  // 00477660 case 0x65 -> 7
     pendingFlankConfirm_ = PendingFlankConfirm{plan, choice, charge, chargeRolls,
         model_.state.units[size_t(plan.attackerIdx)], targetSnapshots(model_.state, plan.targetHexId),

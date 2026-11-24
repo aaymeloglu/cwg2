@@ -357,7 +357,7 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
 
     BattleModel m(makeAdjacentPairScenario(/*firstPlayer=*/1));  // Union (AI) opens
     m.playerSide = 0;
-    m.aiControlled[1] = true;
+    m.state.aiControlled[1] = true;
     for (BattleUnit& u : m.state.units) u.supply = 8;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);

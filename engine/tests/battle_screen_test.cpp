@@ -1308,7 +1308,7 @@ TEST_CASE("Wave 8 Task R: a port-gate attack rejection (already fired) is a COMP
          "rejection modal repeatedly during its half; 00490330 Q12]") {
     Harness h;
     BattleModel m = makeTestModel(/*side=*/1);  // human plays Union (side 1)
-    m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
+    m.state.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
@@ -3574,7 +3574,7 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     Harness h;
     installMenuFont(h.ctx);
     BattleModel m = makeTestModel(/*side=*/1);  // human plays Union (side 1)
-    m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
+    m.state.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
@@ -3709,7 +3709,7 @@ TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-st
         CAPTURE(seed);
         Harness h(kArtilleryStackWeaponText);
         BattleModel m = makeArtilleryStackTestModel();
-        m.aiControlled[0] = true;  // the attacker's own side -- AI never opens a modal
+        m.state.aiControlled[0] = true;  // the attacker's own side -- AI never opens a modal
         BattleScreen s(std::move(m), /*rngSeed=*/seed);
         s.enter(h.ctx);
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
@@ -4544,7 +4544,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: an AI-controlled current side's own routed-un
     RecordingScreenManager rec;
     h.ctx.screens = &rec;
     BattleModel m = makeTestModel();
-    m.aiControlled[0] = true;  // AI plays Confederate (side 0) -- opens first
+    m.state.aiControlled[0] = true;  // AI plays Confederate (side 0) -- opens first
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
 

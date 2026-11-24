@@ -228,7 +228,7 @@ void seedSupply(BattleState& state, int amount = 8) {
 BattleModel makeCombatModel(int aiSide = 0) {
     BattleModel m(makeCombatSet());
     m.playerSide = 1 - aiSide;
-    m.aiControlled[size_t(aiSide)] = true;
+    m.state.aiControlled[size_t(aiSide)] = true;
     seedSupply(m.state);
     return m;
 }
@@ -575,7 +575,7 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
 
     BattleModel m(set);
     m.playerSide = 1;
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     seedSupply(m.state);
     // MP 3, exactly this fixture's own melee reform cost (kTerrFxText's
     // "Form" column) -- found the hard way (a temporary diagnostic pass):
@@ -713,7 +713,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
 
     BattleModel m(set);
     m.playerSide = 1;
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     seedSupply(m.state);
     REQUIRE(m.state.units[0].formation == 0);  // limbered -- UnitRecord::formation's own default, unset above
     BattleScreen s(std::move(m));
@@ -814,7 +814,7 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
 
         BattleModel m(set);
         m.playerSide = 1;
-        m.aiControlled[0] = true;
+        m.state.aiControlled[0] = true;
         seedSupply(m.state);
         m.state.units[0].formation = 1;  // deployed: clears the limber rung
         m.state.units[0].stat9 = attackerStat9;
@@ -873,7 +873,7 @@ TEST_CASE("rejection follow-up: an attack refused by the Attack MP cost rung "
 
     BattleModel m(set);
     m.playerSide = 1;
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     seedSupply(m.state);
     m.state.units[0].formation = 1;  // already deployed -- isolates the Attack-cost gate from the reform gate
     BattleScreen s(std::move(m));
@@ -970,7 +970,7 @@ TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-
 
     BattleModel m(set);
     m.playerSide = 1;
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     seedSupply(m.state);
     REQUIRE(m.state.units[0].formation == 0);  // limbered/march -- the default, unset above
     BattleScreen s(std::move(m));
@@ -1043,7 +1043,7 @@ TEST_CASE("Wave 8 Task S: str-656 is NEVER shown -- not at battle start (vs-AI o
     {
         Harness h;
         BattleModel hotseat = makeCombatModel();
-        hotseat.aiControlled[0] = false;  // makeCombatModel(aiSide=0) sets this true by default
+        hotseat.state.aiControlled[0] = false;  // makeCombatModel(aiSide=0) sets this true by default
         BattleScreen s(std::move(hotseat));
         s.enter(h.ctx);
         REQUIRE(s.turnModalOpen());
@@ -1144,7 +1144,7 @@ TEST_CASE("corpus: an AI half runs on BULL1 for BOTH sides without throwing, sta
     ctx.paths = paths;
     BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
     m.playerSide = 0;
-    m.aiControlled = {true, true};  // drive both halves through the driver
+    m.state.aiControlled = {true, true};  // drive both halves through the driver
 
     BattleScreen s(std::move(m));
     s.enter(ctx);
@@ -1238,7 +1238,7 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
 
     BattleModel m(set);
     m.playerSide = 1;
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     seedSupply(m.state);
     m.state.vpOwner[vpHex] = 1;  // enemy-owned -- the OTHER half of findWeakEnemyObjectiveHexes' own gate
 

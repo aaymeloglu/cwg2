@@ -104,7 +104,7 @@ TEST_CASE("One admissible flank hex means no WARNING", "[stage15][melee-screen]"
 TEST_CASE("The AI answers WARNING No: the attack is refused silently", "[stage15][melee-screen]") {
     Harness h;
     BattleModel m = makeFlankModel({406, 606});
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     m.state.units[0].supply = 3;  // aiShouldCharge's supply < 4 gate: an ordinary attack, so rung 9 decides
     BattleScreen s(std::move(m));
     s.enter(h.ctx);

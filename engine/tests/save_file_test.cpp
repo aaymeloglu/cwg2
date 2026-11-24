@@ -148,7 +148,7 @@ SaveGame makeFixtureSave() {
     sg.playerSide = 1;
     sg.night = true;
     sg.selectedUnit = 0;
-    sg.aiControlled = {false, true};
+    sg.state.aiControlled = {false, true};
     sg.rngState = StdRng(42).serializeState();
     sg.aiRngState = StdRng(43).serializeState();
 
@@ -221,6 +221,26 @@ TEST_CASE("a selectedUnit of nullopt round-trips as unset, not 0 [INV]") {
     const std::optional<SaveGame> parsed = parseSaveText(text, &err);
     REQUIRE(parsed.has_value());
     CHECK_FALSE(parsed->selectedUnit.has_value());
+}
+
+TEST_CASE("the AI seats live in BattleState and survive save then restore under the same key and bytes") {
+    for (const std::array<bool, 2> seats :
+         {std::array{false, false}, std::array{false, true}, std::array{true, false}, std::array{true, true}}) {
+        CAPTURE(seats[0], seats[1]);
+        SaveGame sg = makeFixtureSave();
+        sg.state.aiControlled = seats;
+        const std::string text = writeSaveText(sg);
+        // The pre-move writer's line, byte for byte: "aicontrolled=<0|1>,<0|1>".
+        const std::string line = std::string("aicontrolled=") + (seats[0] ? "1" : "0") + "," + (seats[1] ? "1" : "0") + "\n";
+        CHECK(text.find(line) != std::string::npos);
+        std::string err;
+        const auto parsed = parseSaveText(text, &err);
+        INFO(err);
+        REQUIRE(parsed);
+        CHECK(parsed->state.aiControlled == seats);
+        const auto restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+        CHECK(restored.model.state.aiControlled == seats);
+    }
 }
 
 TEST_CASE("combat destruction stays off-board through save, restore and subsequent moves") {

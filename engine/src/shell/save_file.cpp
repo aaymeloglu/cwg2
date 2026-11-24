@@ -398,7 +398,7 @@ std::string writeSaveText(const SaveGame& save) {
         << "humanside=" << save.playerSide << "\n"                      // [format doc sav.md:23]
         << "night=" << boolStr(save.night) << "\n"
         << "selectedunit=" << save.selectedUnit.value_or(-1) << "\n"
-        << "aicontrolled=" << boolStr(save.aiControlled[0]) << "," << boolStr(save.aiControlled[1]) << "\n"
+        << "aicontrolled=" << boolStr(save.state.aiControlled[0]) << "," << boolStr(save.state.aiControlled[1]) << "\n"
         << "men_killed=" << loss.killed[0] << "," << loss.killed[1] << "\n"                    // [format doc sav.md:23]
         << "men_wounded=" << loss.wounded[0] << "," << loss.wounded[1] << "\n"                 // [format doc sav.md:23]
         << "ldrs_killed=" << loss.leadersKilled[0] << "," << loss.leadersKilled[1] << "\n"     // [format doc sav.md:23]
@@ -502,8 +502,8 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
             const std::vector<int> ac = csvSplitInts(sessionSec.optValue("aicontrolled", ""));
             if (ac.size() > 2 || std::any_of(ac.begin(), ac.end(), [](int v) { return v != 0 && v != 1; }))
                 return fail("invalid AI seats");
-            save.aiControlled[0] = ac.size() > 0 && ac[0] != 0;
-            save.aiControlled[1] = ac.size() > 1 && ac[1] != 0;
+            save.state.aiControlled[0] = ac.size() > 0 && ac[0] != 0;
+            save.state.aiControlled[1] = ac.size() > 1 && ac[1] != 0;
         }
 
         LossTotals& loss = save.state.losses;
