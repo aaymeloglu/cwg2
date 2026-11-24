@@ -9152,6 +9152,7 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
   - `00462190` reads the trapped defender's men before the tail; the port's 0 weighs nothing (F6's
     outcome term and the casualty-ratio lifetime ratio).
   Reachable only with two defenders and a held Charge (the first two) or a trap (the third).
+  Stage 24 (#64): the first two are original defects, not ported; see orders.md "Stage 24".
 - Ranged `0048e740`'s `00462190` loops every defender slot; the port weighs only the primary there
   (audit F6 fixed the melee path only; with #53).
 - `00462190` reads each unit's men as its record copies hold them (`48b70e` / `48c307` / `48d0a6` /

@@ -40,7 +40,7 @@ using DecrementLog = std::vector<DecrementRecord>;
 // 00466b80's per-point success percentage p: 65 at difficulty 0, 50 at 1; at 2,
 // hqBonus - 20 + round((leaderU7 * 2.0 [004ea1c0] + stat10 + stat11) * 0.25 [004ea238]).
 // hqBonus is 15 only when the flag (`mode`) is not 0 and `hqNearInLine` (466bf6..466c58), else 0.
-// The flag-1 callers pass commandingHqNearInLine (leader_replacement.h); the flag-0 callers false.
+// The flag-1 callers pass commandingHqNearInLine (org_chart.h); the flag-0 callers false.
 // leaderU7 is leaderU7For (0044aed0's +0x6c); stat10/stat11 are roster +0x84/+0x88.
 int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool hqNearInLine, int stat10,
                                  int stat11, int leaderU7);

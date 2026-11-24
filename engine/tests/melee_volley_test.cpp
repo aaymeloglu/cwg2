@@ -943,3 +943,80 @@ TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchan
         CHECK(model.state.units[0].historyStat == expected);
     }
 }
+
+TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits out -- it neither fires nor is shot "
+          "nor pays supply, is not placed back, and the tail deletes it (DEVIATION: the original keeps its men, 498cc1..498e53)",
+          "[stage24][exchange2]") {
+    // D0 (index 1) and D1 (index 2: 400 men, stats 94 but morale 99) both hold before the fire; exchange 1's
+    // fire takes D1 under its threshold. Every hex but the attacker's and the target is unresolved, so D1's
+    // exchange-1 resolution traps it while D0 holds the hex and the Charge goes on. In the original D1 is unflagged, so exchange 2 has it fire at full men (48b94a / 48d6a5), take fire
+    // and be resolved again; a slot 2 there overwrites +0xac 5 (48c15c / 48dafc) and a found hex places it
+    // back undeleted (re/notes/combat.md "Stage 16 T4 port bounds"). Ported as intended: a trapped unit is gone.
+    const auto run = [](bool charge) {
+        CombatFixture t;
+        for (int col = 0; col < 6; ++col)
+            for (int row = 0; row < 6; ++row) {
+                const int h = hexIdOf(col, row);
+                if (h != kAttackerHex && h != kDefenderHex) setHexTerrain(hexRef(t.map, h), -1, t.tileInfo);
+            }
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 1500},
+                                                   {2001, 1, kDefenderHex, 9001, 501, 400}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        BattleUnit& d1 = model.state.units[2];
+        d1.stat7 = d1.stat8 = d1.stat10 = d1.stat11 = 94;
+        const AttackResult r = attackOnce(model.state, t, charge ? chargeOptions() : AttackOptions{});
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderPreFireOutcome[0] == 0);
+        REQUIRE(r.defenderPreFireOutcome[1] == 0);
+        int d1HotLead = 0;
+        for (const DecrementRecord& d : r.decrementLog)
+            if (d.unitIdx == 2 && d.source == DecrementSource::kHotLead) ++d1HotLead;
+        return std::tuple{r, d1HotLead, model.state};
+    };
+    const auto [chargeResult, chargeHotLead, charged] = run(true);
+    const auto [plainResult, plainHotLead, plain] = run(false);
+    REQUIRE(chargeResult.exchanges == 2);
+    REQUIRE(plainResult.exchanges == 1);
+    for (const BattleState* st : {&charged, &plain}) {
+        const BattleUnit& d1 = st->units[2];
+        CHECK(d1.outcomeCode == kOutcomeRemoved);
+        CHECK(d1.men == 0);
+        CHECK(d1.hexId == kDefenderHex);  // not placed back
+        CHECK(st->removalsPendingThisAttack.empty());
+        CHECK(st->removedFromRoster(d1));  // the tail deleted it
+        const std::vector<int>& left = st->unitsAt(kDefenderHex);
+        CHECK(std::find(left.begin(), left.end(), 2) == left.end());
+    }
+    // Exchange 2 left D1 as exchange 1 did: no hot lead, no stat change. (D0 is trapped in exchange 2 and
+    // the attacker takes the hex; D0's tally is the only one exchange 2 adds.)
+    CHECK(chargeHotLead == plainHotLead);
+    CHECK(charged.units[2].stat7 == plain.units[2].stat7);
+    CHECK(charged.units[2].stat8 == plain.units[2].stat8);
+    CHECK(charged.units[2].stat9 == plain.units[2].stat9);
+    // ... and it sat out: exchange 2's only defender supply is D0's, and D1 fired nothing at the attacker.
+    CHECK(chargeResult.defenderSupplyCost == plainResult.defenderSupplyCost + 1);
+    CHECK(charged.units[2].supply == plain.units[2].supply);
+}
+
+TEST_CASE("#64 0048c510 exchange 2: a defender flagged and trapped in exchange 1 is still deleted (DEVIATION: "
+          "the original's exchange-2 tail 48dd0a skips flagged slots, so it never deletes it)",
+          "[stage24][exchange2]") {
+    CombatFixture t;
+    for (int col = 0; col < 6; ++col)
+        for (int row = 0; row < 6; ++row) {
+            const int h = hexIdOf(col, row);
+            if (h != kAttackerHex && h != kDefenderHex) setHexTerrain(hexRef(t.map, h), -1, t.tileInfo);
+        }
+    BattleModel model = heldChargeTwoDefenders(t, /*rear=*/true, /*d1Breaks=*/true);
+    const AttackResult r = attackOnce(model.state, t, chargeOptions());
+    REQUIRE(r.ok);
+    REQUIRE(r.exchanges == 2);
+    REQUIRE(r.defenderPreFireOutcome[1] != 0);  // flagged in exchange 1
+    const BattleUnit& d1 = model.state.units[2];
+    REQUIRE(d1.outcomeCode == kOutcomeRemoved);  // trapped
+    // A regression marker: the port's tail clears every pending removal (resolveAttack), so these hold
+    // whenever the trap does; they pin that no 48dd0a-style skip is ever added.
+    CHECK(model.state.removalsPendingThisAttack.empty());
+    CHECK(model.state.removedFromRoster(d1));
+}

@@ -441,14 +441,19 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 
 ## Stage 23 deferred refactors (open; fold in at the next touch of the file)
 
-- S23-1: `orgHasUnit` and `commandingHqUnit` (`engine/src/rules/leader_replacement.cpp`) both walk
+- S23-1: `orgHasUnit` (`engine/src/rules/leader_replacement.cpp`) and `commandingHqUnit` (`rules/org_chart.cpp`) both walk
   `units` and `pendingReinforcements` for the org `+0xd0` unit, but `orgHasUnit` counts f1 only (an org
   named only by an f22 attachment keeps its unit after that unit is removed). Folding it onto
   `commandingHqUnit`'s walk (f1 or f22, not removed) would move its result toward the original (its f22
   port bound), leaving only the load-dropped `hasUnit` part. Factor the walk as `orgUnit(s, orgIdx)` and
-  fold. Next touch of `orgHasUnit`.
-- S23-2: 0044acf0's port is an org-chart lookup only the stat rollers use; consider moving
-  `commandingHqUnit`/`commandingHqNearInLine` (and later `orgHasUnit`) to `rules/org_chart.{h,cpp}`, and
-  sharing the "first org with this id" loop with `leaderOrgIdx`. Next touch of `leader_replacement.cpp`.
+  fold (into `rules/org_chart.cpp`, with S23-2's move done in Stage 24). Next touch of `orgHasUnit`.
 - S23-3: `corpus_battle_test.cpp`'s continuation test copies `scenarioLevel` by hand because it skips
   `restoreBattle` (no AI rng state saved). Route it through `restoreBattle` at the next touch.
+
+## Stage 24 deferred refactors (open; fold in at the next touch of the file)
+
+- S24-1: `leader_replacement_test.cpp` "resolveAttack: a stacked defender trapped first still counts..."
+  does not test what it says. With `retreat.cpp`'s `removalsPendingThisAttack.push_back` deleted, the
+  regiment's replacement is leader 8 either way (5600 is index 7), so the test passes. Rework the board
+  so the chain reaches tier 5 only when the trapped unit is deleted early, and add a `resolveAttack` case
+  where a later found-branch roll reads a trapped partner at −1 (#91). Next touch of that test.

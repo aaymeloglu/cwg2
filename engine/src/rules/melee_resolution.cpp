@@ -282,6 +282,10 @@ struct MeleeExchange {
                 retreatHex = r.morale.retreatHexId;
                 trapped = r.morale.retreat.destroyed;
                 if (trapped) in.menBeforeRemoval.emplace_back(d, r.morale.retreat.menBeforeRemoval);
+                // DEVIATION (#64): a slot trapped in exchange 1 sits out exchange 2 as a flagged slot does
+                // (no shot, no prediction, no fire taken, no supply; the split and "every defender broke"
+                // read its non-zero slot). The original leaves it unflagged and fights it at full men.
+                if (trapped && exchange == 1) broke[i] = true;
             }
             if (d == primary) {
                 result.defenderOutcomeKind = kind;
