@@ -55,23 +55,6 @@ int leaderOrgIdx(const BattleState& s, int leaderIdx) {
     return kNoIndex;
 }
 
-// A unit whose outcome is 5 is gone from the original's roster: every combat wrapper
-// tests +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching
-// sites in each wrapper), which deletes the unit and re-runs 00408b70. The port keeps the
-// slot (BattleUnit::outcomeCode kOutcomeRemoved). A unit destroyed by casualties alone
-// (men 0, outcome unchanged) stays counted, as in the original: 00462a60 only decrements
-// men and no wrapper's 0046c670 call is gated on men. Port bound: the other 0046c670
-// callers (0044d075, 0046bca2, 0046c5ba, 00497832, 00497fd5, 004bc5f5, 004dc089) are not
-// mapped. A unit trapped by the attack still being resolved
-// (BattleState::removalsPendingThisAttack) is not deleted yet: the wrapper tail runs
-// after every leader roll of that attack.
-bool removedFromRoster(const BattleState& s, const BattleUnit& u) {
-    if (u.outcomeCode != kOutcomeRemoved) return false;
-    for (const int idx : s.removalsPendingThisAttack)
-        if (&s.units[size_t(idx)] == &u) return false;
-    return true;
-}
-
 // Org +0xd0 as 00408b70 re-derives it (408c05/408c1b): a unit names the org in .UDT f1
 // or f22. OrgState::hasUnit is that fact at load; once every kept unit whose own org this
 // is has been removed, the org has none. Port bounds: an org also named by an f22
@@ -84,7 +67,7 @@ bool orgHasUnit(const BattleState& s, int orgIdx) {
     for (const auto* units : {&s.units, &s.pendingReinforcements})
         for (const BattleUnit& u : *units) {
             if (u.orgIdx != orgIdx) continue;
-            if (!removedFromRoster(s, u)) return true;
+            if (!s.removedFromRoster(u)) return true;
             named = true;
         }
     return !named;
@@ -101,7 +84,7 @@ std::vector<bool> referencedLeaders(const BattleState& s) {
     };
     for (const auto* units : {&s.units, &s.pendingReinforcements})
         for (const BattleUnit& u : *units)
-            if (!removedFromRoster(s, u)) mark(u.leaderIdx);
+            if (!s.removedFromRoster(u)) mark(u.leaderIdx);
     for (const OrgState& org : s.orgs) {
         mark(org.commanderIdx);
         mark(org.u18LeaderIdx);

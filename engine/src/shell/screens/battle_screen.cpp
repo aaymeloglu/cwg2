@@ -130,7 +130,6 @@ SaveGame BattleScreen::buildSaveGame() const {
     save.playerSide = model_.playerSide;
     save.night = model_.night;
     save.selectedUnit = model_.selectedUnit;
-    save.aiControlled = model_.aiControlled;
     save.rngState = rng_.serializeState();
     save.aiRngState = aiChanceRng_.serializeState();
     if (aiDriver_) save.aiPlans = aiDriver_->previousPlans();
@@ -836,7 +835,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         //
         // Wave 8 Task R fix: also gated on the acting side being HUMAN
         // (aiControlsCurrentSide()'s own established fresh-per-frame
-        // pattern -- read model_.aiControlled[currentSide] every call, not a
+        // pattern -- read model_.state.aiControlled[currentSide] every call, not a
         // cached flag). An AI-issued rejection was surfacing this SAME modal
         // to the human mid-enemy-turn ("Sir, there is no chance of
         // attacking..." repeatedly) -- the owner's playtest report. Unlike
@@ -1654,14 +1653,14 @@ void BattleScreen::enter(AppContext& ctx) {
         renderer_.emplace(tiles_, mods_, sprites_, mapBits_, chrome_, unitTypes_);
 
         // Stage 7 Task 15: the AI turn driver, built ONLY when this battle
-        // actually has an AI seat (model_.aiControlled, set before this
+        // actually has an AI seat (model_.state.aiControlled, set before this
         // screen was even constructed -- ScenarioSelectScreen's START
         // handler or main.cpp's --ai-side dev flag). A fully-human/hotseat
         // battle never allocates one -- aiControlled()'s own citation on why
         // update()'s per-frame currentSide check needs no separate "which
         // side" plumbing here; ONE driver instance covers whichever side(s)
         // end up AI-controlled across the whole battle.
-        if (model_.aiControlled[0] || model_.aiControlled[1]) {
+        if (model_.state.aiControlled[0] || model_.state.aiControlled[1]) {
             aiPrefs_ = loadAiPrefs(ctx.paths);
             aiTotalTurns_ = battleTurnCount(ctx.paths, model_.set.info);
             // Wave 8 Task H fix round: thread the REAL map/terrain tables

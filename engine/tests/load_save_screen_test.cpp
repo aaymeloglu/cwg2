@@ -290,7 +290,7 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     sg.playerSide = 1;
     sg.night = true;
     sg.selectedUnit = 0;
-    sg.aiControlled = {false, true};
+    sg.state.aiControlled = {false, true};
     sg.rngState = StdRng(42).serializeState();
     sg.aiRngState = StdRng(43).serializeState();
     AiPlan plan;
@@ -326,7 +326,7 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     CHECK(h.ctx.pendingBattle->playerSide == 1);
     CHECK(h.ctx.pendingBattle->night);
     CHECK(h.ctx.pendingBattle->selectedUnit == 0);
-    CHECK(h.ctx.pendingBattle->aiControlled == std::array<bool, 2>{false, true});
+    CHECK(h.ctx.pendingBattle->state.aiControlled == std::array<bool, 2>{false, true});
     CHECK(h.ctx.pendingBattle->state.unitsAt(targetHex) == std::vector<int>{1, 0});
 
     REQUIRE(h.ctx.pendingRestore.has_value());

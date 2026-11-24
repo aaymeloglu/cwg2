@@ -230,7 +230,7 @@ int resolveSideArg(int argc, char** argv) {
 }
 
 // --ai-side 0|1 (Stage 7 Task 15): dev-only headless AI seat, composing with
-// --scenario/--side/--screenshot -- sets BattleModel::aiControlled[N]=true
+// --scenario/--side/--screenshot -- sets BattleState::aiControlled[N]=true
 // directly, the SAME field ScenarioSelectScreen's real vs-AI entry lane
 // writes, so a --scenario run can exercise the exact same AiTurnDriver
 // wiring (battle_screen.h's own aiDriver_ citation) without going through
@@ -738,7 +738,7 @@ int main(int argc, char** argv) {
             // --scenario dev path -- see resolveAiSideArg's own citation.
             if (const std::optional<int> aiSide = resolveAiSideArg(argc, argv);
                 aiSide && (*aiSide == 0 || *aiSide == 1)) {
-                model.aiControlled[static_cast<size_t>(*aiSide)] = true;
+                model.state.aiControlled[static_cast<size_t>(*aiSide)] = true;
             }
             pendingBattle = std::move(model);
         } catch (const std::exception& e) {
@@ -800,8 +800,8 @@ int main(int argc, char** argv) {
         std::string header = "# combat-log opened";
         if (pendingBattle) {
             header += " scenario=\"" + pendingBattle->set.info.fullName + "\"" +
-                      " side0=" + (pendingBattle->aiControlled[0] ? "ai" : "human") +
-                      " side1=" + (pendingBattle->aiControlled[1] ? "ai" : "human");
+                      " side0=" + (pendingBattle->state.aiControlled[0] ? "ai" : "human") +
+                      " side1=" + (pendingBattle->state.aiControlled[1] ? "ai" : "human");
             if (!screenshotPath.empty()) header += " seed=1";
         } else {
             header += " (no scenario preloaded yet -- interactive main-menu flow)";

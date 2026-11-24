@@ -66,12 +66,77 @@ struct Pair {
 
 }  // namespace
 
-TEST_CASE("00466590 term5: 1 - 0.25 * min(defensesThisTurn, 3) [RE 4665a5..4665fb]", "[stage16][defenses]") {
+TEST_CASE("00466590 term5: 1 - 0.25 * min(defensesThisTurn, 3) at Beginner [RE 4665a5..4665fb]", "[stage16][defenses]") {
+    BattleState st;
+    st.aiControlled = {false, true};
     BattleUnit u;
+    u.side = 1;  // the computer's unit on its own half: the -0.125 arm needs difficulty != 0
+    st.currentSide = 1;
+    REQUIRE(unitIsComputers(st, u));
     const double expected[] = {1.0, 0.75, 0.5, 0.25, 0.25, 0.25};
     for (int n = 0; n < 6; ++n) {
         u.defensesThisTurn = n;
-        CHECK(defensesThisTurnTerm(u) == expected[n]);
+        CHECK(defensesThisTurnTerm(st, u, 0) == expected[n]);
+    }
+}
+
+TEST_CASE("004756e0: (side == current) == autoplay, autoplay = the current half's seat [RE 4756e0..475733]",
+          "[stage22][defenses]") {
+    // Every seat layout: hot-seat, one AI seat either way, computer-vs-computer.
+    for (const std::array<bool, 2> seats :
+         {std::array{false, false}, std::array{false, true}, std::array{true, false}, std::array{true, true}}) {
+        for (int current = 0; current < 2; ++current) {
+            for (int side = 0; side < 2; ++side) {
+                CAPTURE(seats[0], seats[1], current, side);
+                BattleState st;
+                st.aiControlled = seats;
+                st.currentSide = current;
+                BattleUnit u;
+                u.side = side;
+                const bool autoPlay = seats[size_t(current)];
+                CHECK(unitIsComputers(st, u) == (side == current ? autoPlay : !autoPlay));
+            }
+        }
+    }
+    // One AI seat: exactly the computer's units, whichever half it is.
+    BattleState st;
+    st.aiControlled = {false, true};
+    BattleUnit human, computer;
+    computer.side = 1;
+    for (int current = 0; current < 2; ++current) {
+        st.currentSide = current;
+        CHECK_FALSE(unitIsComputers(st, human));
+        CHECK(unitIsComputers(st, computer));
+    }
+    // Hot-seat: the non-current side's units; computer-vs-computer: the current side's.
+    st.aiControlled = {false, false};
+    st.currentSide = 0;
+    CHECK_FALSE(unitIsComputers(st, human));
+    CHECK(unitIsComputers(st, computer));
+    st.aiControlled = {true, true};
+    CHECK(unitIsComputers(st, human));
+    CHECK_FALSE(unitIsComputers(st, computer));
+}
+
+TEST_CASE("00466590 term5 above Beginner: -0.125 for the computer's unit, -0.25 otherwise [RE 4665b6..4665f5]",
+          "[stage22][defenses]") {
+    BattleState st;
+    st.aiControlled = {false, true};
+    BattleUnit human, computer;
+    computer.side = 1;
+    const double computerArm[] = {1.0, 0.875, 0.75, 0.625, 0.625};
+    const double otherArm[] = {1.0, 0.75, 0.5, 0.25, 0.25};
+    for (int current = 0; current < 2; ++current) {  // the computer's unit as current and as non-current side
+        st.currentSide = current;
+        for (int difficulty = 1; difficulty <= 2; ++difficulty) {
+            for (int n = 0; n < 5; ++n) {
+                CAPTURE(current, difficulty, n);
+                human.defensesThisTurn = computer.defensesThisTurn = n;
+                CHECK(defensesThisTurnTerm(st, computer, difficulty) == computerArm[n]);
+                CHECK(defensesThisTurnTerm(st, human, difficulty) == otherArm[n]);
+                CHECK(defensesThisTurnTerm(st, computer, 0) == otherArm[n]);
+            }
+        }
     }
 }
 
@@ -181,6 +246,55 @@ TEST_CASE("term5 scales the shooter's firepower and the enemy fire estimate [RE 
     CHECK(enemyEstimate() == Catch::Approx(freshEnemy * 0.5).margin(1));
     CHECK(enemyEstimate() < freshEnemy);
     CHECK(ownEstimate() == freshOwn);  // 00465b50 has no 00466590 call
+}
+
+namespace {
+// Shooter / queried unit 0 (side 0, 4000 men) has defended twice, on its own half; unit 1 is side 1.
+// Seats {false,false} (hot-seat): unit 0 is not the computer's (term5 .5); {true,false}: it is (.75).
+struct SeatFixture {
+    CombatFixture fx;
+    BattleModel model = healthyCombatModel(fx, {{1000, 0, 0, 9001, 501, 4000}, {2000, 1, 1, 9001, 501, 1000}});
+    BattleState& st = model.state;
+    SeatFixture() {
+        st.units[0].defensesThisTurn = 2;
+        REQUIRE(st.currentSide == 0);
+    }
+};
+}  // namespace
+
+TEST_CASE("term5's seat reaches the live shot: attackFirePowerTotal, forward and HandtoHand "
+          "[RE 004654d0 4655e4, 00465830 465902 -> 4665c0]",
+          "[stage22][defenses]") {
+    SeatFixture f;
+    const auto live = [&](std::array<bool, 2> seats, int difficulty, FirePowerFormula formula) {
+        f.st.aiControlled = seats;
+        FixedRng rng(40);
+        FirePowerContext context;
+        context.formula = formula;
+        return attackFirePowerTotal(f.st, 0, 1, f.fx.unitTypes, f.fx.weapons, f.fx.terrFx, f.fx.transFx,
+                                    f.fx.tileInfo, f.fx.map, rng, context, difficulty);
+    };
+    for (const FirePowerFormula formula : {FirePowerFormula::kForward, FirePowerFormula::kHandToHand}) {
+        CAPTURE(formula == FirePowerFormula::kForward);
+        const int human = live({false, false}, 1, formula);
+        REQUIRE(human > 20);
+        CHECK(live({true, false}, 1, formula) == Catch::Approx(human * 1.5).margin(1));  // .5 -> .75
+        CHECK(live({true, false}, 0, formula) == live({false, false}, 0, formula));     // Beginner: no seat
+    }
+}
+
+TEST_CASE("term5's seat reaches the HUD enemy estimate: fireEstimateForEnemyUnit [RE 00465df0 46611f -> 4665c0]",
+          "[stage22][defenses]") {
+    SeatFixture f;
+    const auto enemy = [&](std::array<bool, 2> seats, int difficulty) {
+        f.st.aiControlled = seats;
+        return fireEstimateForEnemyUnit(f.st, 0, 1, f.fx.unitTypes, f.fx.weapons, difficulty);
+    };
+    const int human = enemy({false, false}, 1);
+    REQUIRE(human > 20);
+    CHECK(enemy({true, false}, 1) == Catch::Approx(human * 1.5).margin(1));
+    CHECK(enemy({true, false}, 1) > human);
+    CHECK(enemy({true, false}, 0) == enemy({false, false}, 0));
 }
 
 TEST_CASE("HARDEE1 oracle dumps: 00461fd0 is false for a1's artillery fire on 2021 and true for a2's melee "

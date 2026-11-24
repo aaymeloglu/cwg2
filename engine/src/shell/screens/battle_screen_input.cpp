@@ -31,7 +31,7 @@ void BattleScreenInput::rejectHint(const std::string& reason, const std::string&
     // read fresh every call). The move, formation and dig-in rejection lanes funnel
     // here, the AI driver's tryRelocate/devIssueDigIn fallbacks included; attack
     // rejections go through presentRefusalCue, which carries the same gate.
-    if (model_.aiControlled[size_t(model_.state.currentSide)]) return;
+    if (model_.state.aiControlled[size_t(model_.state.currentSide)]) return;
     hud_.setMapHint(reason.empty() ? fallback : reason);
     playRow(kSoundFxNoSirRow);
 }

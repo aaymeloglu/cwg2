@@ -38,10 +38,10 @@ struct BattleScreenTestApi {
     static BattleModel& modelForTest(BattleScreen& s) { return s.model_; }
     // Which side(s) the computer plays -- a dev/test-only affordance; the REAL
     // vs-AI entry point is ScenarioSelectScreen's START handler (Task 15),
-    // which sets model_.aiControlled BEFORE the screen is even constructed
+    // which sets model_.state.aiControlled BEFORE the screen is even constructed
     // (BattleScreen::aiControlled's own citation).
     static void setAiSide(BattleScreen& s, int side, bool ai) {
-        if (side == 0 || side == 1) s.model_.aiControlled[size_t(side)] = ai;
+        if (side == 0 || side == 1) s.model_.state.aiControlled[size_t(side)] = ai;
     }
 
     // ---- input-layer observers ---------------------------------------------

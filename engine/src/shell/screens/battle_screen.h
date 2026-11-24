@@ -279,10 +279,10 @@ public:
     // Which side(s) the computer plays (BattleScreenTestApi::setAiSide is
     // the dev/test-only writer); the REAL vs-AI entry point is
     // ScenarioSelectScreen's START handler (Task 15), which sets
-    // model_.aiControlled BEFORE this screen is even constructed -- enter()
+    // model_.state.aiControlled BEFORE this screen is even constructed -- enter()
     // reads it once, below, to decide whether to build aiDriver_ at all. ai.md "Seat encoding": the per-half
     // g_AiAutoPlay recompute this array replaces is mirrored not by caching
-    // a boolean, but by update() reading `model_.aiControlled[currentSide]`
+    // a boolean, but by update() reading `model_.state.aiControlled[currentSide]`
     // FRESH every frame (see update()'s own citation) -- currentSide already
     // flips at half boundaries via the existing turn machinery, so indexing
     // this fixed per-side array by the live currentSide reproduces the
@@ -290,7 +290,7 @@ public:
     // owner scoped this task to (CvC, aiControlled=={true,true}, is
     // unreachable from any wired entry point today).
     bool aiControlled(int side) const {
-        return (side == 0 || side == 1) && model_.aiControlled[size_t(side)];
+        return (side == 0 || side == 1) && model_.state.aiControlled[size_t(side)];
     }
     // Selects `stateUnitIdx` DIRECTLY (unlike devSelectHex's "first occupant
     // of a hex") -- AiTurnDriver's own orders name an exact unit (a stacked
@@ -437,7 +437,7 @@ private:
     // intervening, but says nothing about mere observation either. JUDGED,
     // cited here rather than silently narrowed.
     bool aiControlsCurrentSide() const {
-        return model_.aiControlled[size_t(model_.state.currentSide)];
+        return model_.state.aiControlled[size_t(model_.state.currentSide)];
     }
 
     // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
@@ -819,7 +819,7 @@ private:
     // each call; aiDriver_ needs it at CONSTRUCTION time, before any
     // finishEndTurn() call has happened yet.
     int aiTotalTurns_ = 0;
-    // Built in enter() ONLY when model_.aiControlled has an AI seat
+    // Built in enter() ONLY when model_.state.aiControlled has an AI seat
     // (nullptr for a fully-human/hotseat battle -- no wasted allocation).
     // update() ticks it once per frame whenever this screen's OWN
     // aiControlled(currentSide) reads true; see update()'s and

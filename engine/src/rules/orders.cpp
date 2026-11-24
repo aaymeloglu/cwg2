@@ -638,17 +638,48 @@ IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const
     return result;
 }
 
+namespace {
+
+// The roster index of the record that follows `rosterIndex` in the original's roster: the next index
+// 0046c670 has not deleted (BattleState::removedFromRoster). A pending reinforcement or an other-side
+// unit is still a record. A row off the board at start (hex 99999, no arrival turn) is dropped by
+// buildBattleState and would count as a record too; no shipped .UDT has one.
+int nextRosterRecordAfter(const BattleState& state, int rosterIndex) {
+    if (rosterIndex < 0) return -1;
+    int next = rosterIndex + 1;
+    for (;;) {
+        const std::optional<int> idx = state.stateIndexForRoster(next);
+        if (!idx || !state.removedFromRoster(state.units[size_t(*idx)])) return next;
+        ++next;
+    }
+}
+
+}  // namespace
+
 RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
                                            const SpreadTable& weapons, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                            const TransFxTable& transFx, const StatRollInputs& rolls) {
     RoutedRallyResult result;
-    for (size_t i = 0; i < state.units.size(); ++i) {
+    // 00497f60 walks the roster in roster order (ebx index, esi record offset), so the port walks
+    // state.units by rosterIndex: arrivals are appended to state.units, out of roster order.
+    std::vector<int> order(state.units.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = int(i);
+    std::sort(order.begin(), order.end(), [&](int a, int b) {  // rosterIndex is unique
+        return state.units[size_t(a)].rosterIndex < state.units[size_t(b)].rosterIndex;
+    });
+    int skipRoster = -1;  // the roster record a deletion this walk shifted into the deleted slot (#84)
+    for (const int unitIdx : order) {
+        const size_t i = size_t(unitIdx);
+        if (skipRoster >= 0 && state.units[i].rosterIndex >= skipRoster) {
+            const bool skipped = state.units[i].rosterIndex == skipRoster;
+            skipRoster = -1;
+            if (skipped) continue;
+        }
         // Stage 10 Task 11 fold: the raw `outcomeCode == 2` compare replaced
         // by the shared `isRouted` predicate (battle_state.h, Task 9) --
         // same value, one named spelling instead of a re-typed magic number.
         if (state.units[i].side != side || !isRouted(state.units[i])) continue;
-        const int unitIdx = int(i);
 
         // Settle bonus (combat_DrlApplyRestSettlingHealthRecover/OrgRecover,
         // 00466e40/00466ff0): the SAME O-Rest/H-Rest columns and 00466b80 mode 1
@@ -692,7 +723,14 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
                 state, unitIdx, state.units[i].hexId, MoraleOutcome::kRout,
                 {unitTypes, weapons, map, tileInfo, terrFx, transFx});
             ++result.forcedRetreat;
-            if (retreat.destroyed) ++result.destroyed;
+            if (retreat.destroyed) {
+                ++result.destroyed;
+                // #84: a deleted unit (0046c670 at 497fd5, or 00497760's own delete at 497832)
+                // shifts every later record down one slot, and the loop still steps
+                // `add esi, 0xf8; inc ebx` (497fdd..497fe3), so the next record is never visited:
+                // no settle, no rally roll, none of its draws.
+                skipRoster = nextRosterRecordAfter(state, state.units[i].rosterIndex);
+            }
         }
     }
     return result;

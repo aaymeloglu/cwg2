@@ -194,7 +194,7 @@ TEST_CASE("An AI-controlled indirect battery auto-answers Yes without a modal", 
     Harness h(kWeaponTextIndirect);
     installTrees(h);
     BattleModel m = makeArtilleryModel(506, false);
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     REQUIRE(s.aiSelectUnit(0));
@@ -411,7 +411,7 @@ TEST_CASE("Code 0xb plays No_sir once with no text, direct and indirect occupied
 TEST_CASE("Code 0xb during an AI half plays nothing (Q12)", "[stage15][ladder-screen]") {
     Harness h(kWeaponTextIndirect);
     BattleModel m = makeArtilleryModel(505, /*tree=*/false, /*unionHexes=*/{511});
-    m.aiControlled[0] = true;
+    m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));

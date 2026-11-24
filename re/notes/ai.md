@@ -434,8 +434,8 @@ counterparts):
 
 | `g_GameType` | meaning | `g_AiAutoPlay=1` when |
 |---|---|---|
-| `0` (standalone) / `10` (campaign) | human plays side 0 | `g_CurrentPhase==0x3a1` (side 1's half) |
-| `1` (standalone) / `0xb` (campaign) | human plays side 1 | `g_CurrentPhase==0x3a0` (side 0's half) |
+| `0` (standalone) / `10` (campaign) | human plays the first player (loader 4055e7..4055fe, 40c502..40c519: type 0 iff g_ScenFirstPlayer == local side) | `g_CurrentPhase==0x3a1` (the second half) |
+| `1` (standalone) / `0xb` (campaign) | human plays the second player | `g_CurrentPhase==0x3a0` (the first half) |
 | `2` (standalone) / `0xc` (campaign) | Computer vs Computer | always (both halves) |
 | `3` (standalone hotseat) | two human players | never (`FUN_00486e00`, "is_ai_game_type()", returns 0 for this value — no AI ever runs) |
 

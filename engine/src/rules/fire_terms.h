@@ -69,16 +69,20 @@ double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons);
 //   attacker without consequence.
 double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weapons, int distance);
 
-// FUN_00466590, firepower term5 (Stage 16 T2d, owner ruling 8b): the defenses-this-turn
-// discount, 1 - 0.25 * min(BattleUnit::defensesThisTurn, 3) (4665a5 reads roster +0xcc,
-// 4665ac..4665b1 caps it at 3 from above only; 4665ed..4665fb: * -0.25 (4ea380) + 1.0
-// (4ea208)). Read for the SHOOTER of firePowerCore (004654d0 4655e4, 00465830 465902) and the
-// queried unit of the enemy fire estimate (00465df0 46611f); the other estimates do not call it.
-// PORT BOUND: at difficulty != 0, when 004756e0(unit) is non-zero (4665b6..4665ca), the slope
-// is -0.125 (4ea378). 004756e0 reads the unit's side against g_CurrentPlayer (005f3164), the
-// autoplay flag (005f4e58) and an unidentified [0x4f2784] (> 1 returns 0): in a one-player game
-// it is "this unit is the computer's". The rules have no such predicate, so every difficulty
-// takes the -0.25 arm.
-double defensesThisTurnTerm(const BattleUnit& u);
+// FUN_004756e0, "this unit counts as the computer's" (combat.md "Stage 22"; raw 4756e0..475733):
+// (unit.side == g_CurrentPlayer) == (g_AiAutoPlay != 0), g_AiAutoPlay being the current half's seat
+// (state.aiControlled[currentSide]). Hot-seat (no seat) therefore names the NON-current side's units, and
+// computer-vs-computer the current side's.
+// PORT BOUND: 4756e0 first returns 0 when [0x4f2784] (g_NetPlayerCount) > 1, i.e. inside a modem/network/PBM
+// session; the port has no network play, so that arm is not ported.
+bool unitIsComputers(const BattleState& state, const BattleUnit& u);
+
+// FUN_00466590, firepower term5 (Stage 16 T2d, owner ruling 8b; #66): the defenses-this-turn discount
+// 1 + slope * min(BattleUnit::defensesThisTurn, 3) (4665a5 reads roster +0xcc, 4665ac..4665b1 caps it at 3
+// from above only). slope is -0.125 (4665d4, 4ea378) when the difficulty byte is non-zero (4665b6) AND
+// unitIsComputers (4665c0..4665ca), else -0.25 (4665f5, 4ea380); + 1.0 (4ea208). Read for the SHOOTER of
+// firePowerCore (004654d0 4655e4, 00465830 465902) and the queried unit of the enemy fire estimate
+// (00465df0 46611f); the other estimates do not call it. `difficulty`: DAT_005f3df8, the caller's.
+double defensesThisTurnTerm(const BattleState& state, const BattleUnit& u, int difficulty);
 
 }  // namespace cwg2

@@ -1119,3 +1119,132 @@ TEST_CASE("commitManualRally: a kInsufficientMorale-refused plan returns a short
     CHECK(r.reason == "Insufficient Army morale to rally");
     CHECK(st == before);
 }
+
+// ---------------------------------------------------------------------------
+// #84: 00497f60 skips the roster record after a deleted unit. 0046c670 (497fd5, or 00497760's
+// own delete at 497832) shifts every later record down one slot and the loop still steps
+// `add esi, 0xf8; inc ebx` (497fdd..497fe3).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// One roster row for the sweep tests: `trapped` units sit on hex 0 with every on-map neighbour
+// blocked and fail the rally (stat9 1), so the forced retreat destroys them; the others are
+// healthy (stat9 99) and rally if the walk visits them.
+struct SweepRow {
+    int side = 0;
+    bool trapped = false;
+    int arrivalTurn = 0;
+    int hexId = 303;
+};
+
+struct SweepBoard {
+    Fixture fx;
+    ScenarioSet set;
+    BattleState st;
+
+    explicit SweepBoard(const std::vector<SweepRow>& rows) {
+        std::vector<UnitRecord> units;
+        const LeaderRecord commander = rules_test::makeCapNeverBindsLeader();
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const SweepRow& r = rows[i];
+            UnitRecord u = makeUnit(1000 + int(i), r.side, r.trapped ? 0 : r.hexId, r.arrivalTurn, 9001, 5, 500, 500);
+            u.weaponId = 501;
+            u.leaderId = commander.id;
+            units.push_back(u);
+        }
+        set = makeSet(units, fx.unitTypes, fx.weapons);
+        set.roster = resolveRoster(units, {commander}, {}, fx.unitTypes, fx.weapons);
+        for (int hex : {1, 100, 101}) rules_test::setHexTerrain(rules_test::hexRef(fx.map, hex), -1, fx.tileInfo);
+        st = buildBattleState(set);
+        for (BattleUnit& u : st.units) {
+            const SweepRow& r = rows[size_t(u.rosterIndex)];
+            u.outcomeCode = kOutcomeRouted;
+            u.stat9 = r.trapped ? 1 : 99;
+            u.stat7 = 50;
+            u.stat8 = 50;
+        }
+    }
+    BattleUnit& byRoster(int rosterIndex) { return st.units[size_t(*st.stateIndexForRoster(rosterIndex))]; }
+    RoutedRallyResult sweep(int side = 0) {
+        return sweepRoutedUnitsForRally(st, side, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx,
+                                        fx.transFx, kBeginnerNoLog);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("sweepRoutedUnitsForRally: the unit after a destroyed one is not visited (#84)") {
+    SweepBoard b({{0, true}, {0, false}});
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 1);
+    CHECK(b.byRoster(0).outcomeCode == 5);
+    CHECK(result.rallied == 0);
+    CHECK(b.byRoster(1).outcomeCode == 2);  // skipped: still routed
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: two deletes in one sweep each skip their own next record (#84)") {
+    SweepBoard b({{0, true}, {0, false}, {0, true}, {0, false}});
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 2);
+    CHECK(result.rallied == 0);
+    CHECK(b.byRoster(1).outcomeCode == 2);
+    CHECK(b.byRoster(3).outcomeCode == 2);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: a unit before the destroyed one is visited as usual (#84)") {
+    SweepBoard b({{0, false}, {0, true}});
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 1);
+    CHECK(result.rallied == 1);
+    CHECK(b.byRoster(0).outcomeCode == 0);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: a unit deleted before the sweep is not a roster record, so the skip "
+          "passes over it to the next unit (#84)") {
+    SweepBoard b({{0, true}, {0, false}, {0, false}});
+    b.byRoster(1).outcomeCode = kOutcomeRemoved;  // deleted by an earlier attack's tail
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 1);
+    CHECK(result.rallied == 0);
+    CHECK(b.byRoster(2).outcomeCode == 2);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: a pending reinforcement is a roster record and takes the skip (#84)") {
+    SweepBoard b({{0, true}, {0, false, /*arrivalTurn=*/5}, {0, false}});
+    REQUIRE(b.st.pendingReinforcements.size() == 1);
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 1);
+    CHECK(result.rallied == 1);
+    CHECK(b.byRoster(2).outcomeCode == 0);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: an other-side record after the destroyed unit takes the skip (#84)") {
+    SweepBoard b({{0, true}, {1, false, 0, 505}, {0, false}});
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 1);
+    CHECK(result.rallied == 1);
+    CHECK(b.byRoster(1).outcomeCode == 2);  // other side: never swept
+    CHECK(b.byRoster(2).outcomeCode == 0);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: the walk is in roster order, not state.units order (#84)") {
+    // Roster 0 is a reinforcement that arrived after roster 1 was placed, so it sits last in
+    // state.units. Walked in roster order it is destroyed first and roster 1 is skipped.
+    SweepBoard b({{0, true, /*arrivalTurn=*/2}, {0, false}});
+    REQUIRE(b.st.pendingReinforcements.size() == 1);
+    BattleUnit arrived = b.st.pendingReinforcements.front();
+    b.st.pendingReinforcements.clear();
+    arrived.arrivalTurn = 0;
+    arrived.hexId = 0;
+    arrived.outcomeCode = kOutcomeRouted;
+    arrived.stat9 = 1;
+    arrived.stat7 = 50;
+    arrived.stat8 = 50;
+    b.st.addUnit(arrived);
+    REQUIRE(b.st.units.back().rosterIndex == 0);
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 1);
+    CHECK(result.rallied == 0);
+    CHECK(b.byRoster(1).outcomeCode == 2);
+}

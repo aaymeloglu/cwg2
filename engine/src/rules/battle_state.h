@@ -197,6 +197,9 @@ struct BattleState {
     std::vector<BattleUnit> pendingReinforcements;
     int currentSide = 0;
     int firstPlayer = 0;        // .SCF first_player; independent of human side
+    // Static seats: which side(s) the computer plays. The current half's entry is g_AiAutoPlay
+    // (005f4e58, re-derived each half: ai.md "Seat encoding"); term5's 004756e0 reads it (fire_terms.h).
+    std::array<bool, 2> aiControlled{false, false};
     int turn = 1;
 
     // Capture ownership and cumulative VP awards (0044cfa0, state.md).
@@ -233,6 +236,15 @@ struct BattleState {
 
     const std::vector<int>& unitsAt(int hexId) const;
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
+    // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper tests
+    // +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching sites in each
+    // wrapper), and the rally sweep deletes through 497fd5 / 00497760's 497832. The port keeps the
+    // slot (kOutcomeRemoved). A unit destroyed by casualties alone (men 0, outcome unchanged) stays,
+    // as in the original: 00462a60 only decrements men and no 0046c670 call is gated on men. Port
+    // bound: the other 0046c670 callers (0044d075, 0046bca2, 0046c5ba, 004bc5f5, 004dc089) are not
+    // mapped. A unit trapped by the attack still being resolved (removalsPendingThisAttack) is not
+    // deleted yet: the wrapper tail runs after every leader roll of that attack.
+    bool removedFromRoster(const BattleUnit& u) const;
     int addUnit(BattleUnit unit);
     void moveUnit(int unitIdx, int toHexId);
     // 00497550: moveUnit, then the destination cell's occupant list in roster (rosterIndex) order, as
