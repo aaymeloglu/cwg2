@@ -3300,7 +3300,7 @@ and the close-out section at the end of `combat.md`.
   when the deleted unit was the roster's last record (the stale copy) and its side is empty; the
   Stage 22 wording ("the record after must belong to an emptied side") describes a case that cannot
   happen. In practice the original almost never detects the elimination.
-- PORT BOUND (#91): the living test is `sideHasLivingUnits` (men > 0). `004c08b0` tests `+0xac != 3`,
+- DEVIATION (#91, ruled 2026-11-24; was a port bound): the living test is `sideHasLivingUnits` (men > 0). `004c08b0` tests `+0xac != 3`,
   and nothing live stores 3 (only `49710d` in `00497040`, reached from undispatched `00492130` cases),
   so the original asks "any record of the side left". A side whose only remaining units are
   casualties-only men-0 units ends here and continues there. Pre-existing (`checkBattleEnd` too).
@@ -3402,7 +3402,9 @@ Bytes via `re/export/stage15-evidence/disasm.py` (needs `/opt/homebrew/bin/pytho
   0 men** (`combat.cpp` `applyCasualtySeverity`; `occupiesBoard` needs men > 0) and treats it as destroyed
   with no check (`melee_resolution.cpp` `resolveDefenders`, port bound 4). Switching `sideHasLivingUnits`
   alone would leave an off-board unit that keeps its side alive and cannot be attacked, so the living test
-  is unchanged; the ruling is asked on #91.
+  is unchanged. **Ruling (Andy, 2026-11-24, option (b)):** this is an original defect. A 0-man unit is
+  destroyed; the port's eviction and `men > 0` living test are the intended behaviour. Recorded as a
+  deviation (`turn.cpp` `sideHasLivingUnits`); no code change.
 - **Ported (#91 partner half).** `BattleState::recordHexId` gives −1 for a unit in
   `removalsPendingThisAttack` (trapped, not yet deleted by the tail), else `hexId`.
   `commandingHqNearInLine` measures both units from it. `hexDistance(−1, h)` equals the pinned `00434080`

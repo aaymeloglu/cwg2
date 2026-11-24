@@ -170,6 +170,10 @@ int TurnController::dayPhaseBonus(const GameDataPaths& paths, const ScenarioInfo
 }
 
 bool sideHasLivingUnits(const BattleState& state, int side) {
+    // DEVIATION (#91, ruled by Andy 2026-11-24 as an original defect): 004c08b0 tests +0xac != 3,
+    // and nothing live stores 3 there, so the original counts a casualties-only 0-man unit as living
+    // and keeps the battle going. The port treats a 0-man unit as destroyed (men > 0 here, eviction
+    // in applyCasualtySeverity). re/notes/orders.md "Stage 24".
     for (const BattleUnit& bu : state.units)
         if (bu.side == side && bu.men > 0) return true;
     // A unit still due to arrive as a reinforcement is NOT eliminated: the
