@@ -1642,7 +1642,7 @@ Notes-only pins; raw windows and call-site census in
   loop (S7-22: no fourth nearest-enemy loop). `losHexToHex(candidate,
   enemy)` uses caller order and is applied unconditionally (not tied to the
   Line of Fire preference). The `00436e90` candidate-elevation term is
-  `kElevationTermUnported = 0` (document-only, owner ruling). The melee
+  `kElevationTermUnported = 0` (document-only, owner ruling; ported in Stage 25, #40). The melee
   scorer's matching `unk_0x30+8` term is named map elevation.
 - **AI attack execution (P-5).** AI attacks go through the shell's attack
   seam, so they share Line of Fire code 0xc (headless default on), the
@@ -1664,3 +1664,26 @@ Notes-only pins; raw windows and call-site census in
   `bestAdjacentAttackHex` (`ai_planner.cpp` ~:573) scores by
   nearest-enemy distance, so decision 9 has no LOS term. A comment for #17
   is drafted in the T8 evidence.
+
+
+## Stage 25 — #40 the AI hex scorers' map-elevation term (2026-11-24)
+
+- **Pin.** `g_MapHexGrid[hex].unk_0x30+8` (hex `+0x38`) is MHX field 6, stored raw by `00413d10` case 6
+  (`_atoi`). That is the only write to it in the decompilation, so it is static map data
+  (`MapHex::elevGrid`). `00436e90:19` opens the ranged score with it:
+  `((elev + richness*5)*2 + Prepared)*5 + Morale*W + Natural*6 + 5/(dist+1)` (+ `100/nearest` for
+  2 < nearest < 7). `004369e0:38-43` adds `elev*3` (Range < 2; the `*20` arm is dead under the Range > 1
+  delegation) after the VP term, beside `Natural*6`.
+- **Ported.** `elevationAt` (`ai_planner.cpp`) feeds both arms of `scoreFriendlyHex`. The Stage 14
+  "document-only" hold was pending this issue.
+- **Reach.** The five standard AI grinds (3VICKS2, BULL1, 2VICKS5, MALVER2, WASH2; `--end-turn 1
+  --ai-ticks 400`, and `--end-turn 6 --ai-ticks 4000` on four of them) never call `scoreFriendlyHex`
+  (decisions 8 / 10 / 0xb), so their logs, stdout and screenshots are byte-identical before and after. A
+  throwaway corpus probe over all 213 scenarios at load (every on-board unit's radius-3 candidates through
+  `findNearbyFriendlyHexes`) found that the term changes the best-scoring hex for 1,181 of 13,332 units
+  (435 of them ranged). Every map has non-zero elevations.
+- **Side finding (for #76).** `004369e0`'s VP gate reads `unk_0x98[0] + unk_0x98[1] < 1`: cell `+0x98`, which
+  `00413d10` case 0x12 loads from MHX field 18, and which `0045c1e0`'s capture gate also reads. The port
+  models that gate with `vpOwner` (no entry = unclaimed). Whether `+0x98` is ownership is unpinned.
+- Tests: `ai_planner_test.cpp`, "scoreFriendlyHex adds the candidate hex's map elevation". Mutation check:
+  `re/export/stage25-evidence/mutate_s25.py`.

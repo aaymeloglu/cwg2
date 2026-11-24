@@ -3433,3 +3433,33 @@ Bytes via `re/export/stage15-evidence/disasm.py` (needs `/opt/homebrew/bin/pytho
   reads −1 there too; the port should use `recordHexId` when #45 ports it. `0048f7a0` adds each `+0xac` 5
   slot's effective strength to the casualty counters when the after-combat report is on (`[0x5f3dfc]`),
   which the port does not (filed as an issue).
+
+
+## Stage 25 — #93 trapped strength in the report's Casualties (2026-11-24)
+
+Bytes via `re/export/stage15-evidence/disasm.py`; decomp `0048f7a0`, `0048fb20`.
+
+- **`0048f7a0`** is called once from each wrapper tail, after `00462190`: `48b716`, `48c30f` (`0048aba0`),
+  `48d0ae`, `48dcc2` (`0048c510`), `48e562` (`0048dee0`), `48f560` (`0048e740`). It returns early unless the
+  report preference `[0x5f3dfc]` is on (2 and 3 also test `g_AiAutoPlay`). Over the defender slots, then the
+  attacker slots (`[0x519e7c]` of them), it adds the Firepower row's per-slot term, and for a slot whose
+  `+0xac` is 5 (`48f87f cmp [..+0xac], ebp`) adds `00475180` (effective strength, current men) to
+  `g_DefenderCasualties` (`48f891 add [0x6026c0], eax`) or `g_AttackerCasualties`. It then runs the dialog.
+- **Readers.** Every other access to the two counters is a `+=` (casualty application, the morale and
+  desertion checks, `00493940`/`004937e0`). They are read only by the report dialogs `0048fb20` (`48ffd1`,
+  rows at `0048fb20:111/127`) and the legacy `00429a10`. So the add is display-only; it does not reach
+  `00462190`, which ran before it.
+- **Ported.** `resolveAttack` adds `organizationStrength(stat7, stat8, men)` for each slot with
+  `outcomeCode == kOutcomeRemoved`, men from `menBeforeRemoval` (the port zeroes a trapped unit at the trap;
+  the original keeps `+0xbc` until the tail). The adds are kept as `AttackResult::defenderTrappedStrength` /
+  `attackerTrappedStrength` and included in the Casualties totals, after the `00462190` ratio. Every push to
+  `menBeforeRemoval` is a code-5 path: the trapped branch of `00498be0` (`retreat.cpp`, melee and ranged)
+  and the `48cd74`-quirk attacker (`melee_resolution.cpp`). The port adds whatever the report preference
+  is; with the report off nothing reads the counters.
+- **Port bound.** Under the #64 deviation the port measures the trapped slot at trap time; in the
+  original's held-Charge exchange 2 the trapped unit fights on and `48c15c`/`48dafc` can overwrite its 5
+  with 2, in which case `0048f7a0` adds nothing for it. Not ported (the deviation removes that path).
+- Tests: `melee_volley_test.cpp`, "0048f7a0 adds each +0xac 5 slot's effective strength". The A1
+  conservation invariant (`combat_invariants.h`) subtracts the add. Mutation check:
+  `re/export/stage25-evidence/mutate_s25.py` (with #40; 10 mutants, all killed). The Firepower row's per-slot term in
+  the same loops (`48f867`, `48f914`; `00465a20` reads men) is filed as #97.

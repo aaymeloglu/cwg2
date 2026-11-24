@@ -645,6 +645,15 @@ int vpAt(const AiMapContext& mapCtx, int hexId, int side) {
     return hex->list8[size_t(side)];
 }
 
+// The candidate hex's map elevation, `g_MapHexGrid[hex].unk_0x30+8` (MHX field 6, MapHex::elevGrid;
+// written only by the loader, 00413d10 case 6), as both AI hex scorers read it (#40). 0 when `mapCtx` has
+// no map or the hex doesn't resolve.
+int elevationAt(const AiMapContext& mapCtx, int hexId) {
+    if (!mapCtx.map) return 0;
+    const MapHex* hex = hexAt(*mapCtx.map, hexId);
+    return hex ? hex->elevGrid : 0;
+}
+
 // Thin wrapper over rules::terrainEffectSum (movement.h) -- nullopt when
 // `mapCtx` is incomplete or the field doesn't resolve, matching
 // terrainEffectSum's own "never invent a missing row's value" contract.
@@ -706,16 +715,13 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
                 ++firingRichness;
             }
         }
-        // 00436e90's first term (`g_MapHexGrid[...].unk_0x30+8`, hex +0x38) is the
-        // candidate hex's MapHex::elevGrid (mhx.md field 6):
+        // 00436e90:19's first term is the candidate hex's map elevation (elevationAt, #40):
         // ((elev + richness*5)*2 + Prepared)*5 + Morale*W + Natural*6 + 5/(dist+1).
-        // It is map elevation, not LOS (P-16, re/notes/ai.md Stage 14 T1). Owner
-        // ruling: document-only -- stays unported (0) pending the T8 issue.
-        constexpr int kElevationTermUnported = 0;
+        const int elevation = elevationAt(mapCtx, hexId);
         const int coverPrepared = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverPrepared).value_or(0);
         const int coverNatural = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverNatural).value_or(0);
         const int morale = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::morale).value_or(0);
-        int score = ((kElevationTermUnported + firingRichness * 5) * 2 + coverPrepared) * 5 +
+        int score = ((elevation + firingRichness * 5) * 2 + coverPrepared) * 5 +
                     morale * prefs.defensiveMoraleWeight + coverNatural * 6 + (5 / (dist + 1));
         if (nearestEnemyDist > 2 && nearestEnemyDist < 7) score += 100 / nearestEnemyDist;
         return score;
@@ -738,14 +744,10 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
                 vpAt(mapCtx, hexId, u.side) * prefs.defensiveVpWeight;
     }
     const int coverNatural = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverNatural).value_or(0);
-    // The guard above already proves weapon Range<=1 on this path, so the
-    // original's own `local_4<2 ? ...*3 : ...*20` branch always takes its
-    // *3 arm here -- the *20 arm is dead code under that guard, not
-    // modeled. The *3 operand itself is the SAME `unk_0x30+8` term as the
-    // ranged scorer's kElevationTermUnported above: the candidate hex's map
-    // elevation (MapHex::elevGrid, as in 00436e90; P-16) -- document-only per
-    // Andy, omitted (0).
-    score += coverNatural * 6;
+    // 004369e0:38-43: the guard above already proves weapon Range<=1 on this path, so the
+    // `local_4<2 ? elev*3 : elev*20` branch always takes its *3 arm -- the *20 arm is dead code
+    // under that guard, not modeled. elev is the candidate hex's map elevation (elevationAt, #40).
+    score += coverNatural * 6 + elevationAt(mapCtx, hexId) * 3;
     if (hexHasNeighborStructure(mapCtx, hexId)) score += 100;
     return score;
 }

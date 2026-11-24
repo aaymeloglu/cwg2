@@ -1918,6 +1918,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // contributes 0 to the attacker's term (a disclosed approximation, see
     // comboMoraleAndVp's own citation). No primary defender (empty target
     // hex) -> both deltas stay 0 (comboMoraleAndVp(0, kNone, 0, kNone)).
+    // Men as 00462190's record copies and 0048f7a0 hold them: before the port's early zeroing of a trapped
+    // defender or the 48cd74-deleted attacker (the original deletes them only at the tail, 0046c670).
+    const auto aggregateMen = [&](int idx) {
+        for (const auto& [unit, men] : in.menBeforeRemoval)
+            if (unit == idx) return men;
+        return state.units[size_t(idx)].men;
+    };
     if (primaryDefenderIdx >= 0) {
         // 00462190's attacker input: for melee the final attacker SLOT outcome (0x519e48), whose
         // weights apply only to 1, 2 and 5 (task-time pin: any other value, the 48cd74 quirk's men count
@@ -1932,13 +1939,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // DAT_00519e58's own single-attacker accumulation) plus one entry
         // per REAL defender this loop actually processed (never a
         // fabricated per-unit split of the aggregate total).
-        // Men as 00462190's record copies hold them: before the port's early zeroing of a trapped defender
-        // or the 48cd74-deleted attacker (the original deletes them only at the tail, 0046c670).
-        const auto aggregateMen = [&](int idx) {
-            for (const auto& [unit, men] : in.menBeforeRemoval)
-                if (unit == idx) return men;
-            return state.units[size_t(idx)].men;
-        };
         const int attackerMen = aggregateMen(attackerIdx);
         const CasualtyRatioInput attackerCasualtyRatio{attacker.origMen, attackerMen, result.attackerCasualties};
         std::vector<CasualtyRatioInput> defenderCasualtyRatios;
@@ -1983,6 +1983,20 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         state.moralePool[size_t(primaryDefender.side)] += morale.defenderPoolDelta;
         awardVp(state, primaryDefender.side, morale.defenderVp);
     }
+
+    // 0048f7a0 (every wrapper tail, after 00462190: 48b716, 48c30f, 48d0ae, 48dcc2, 48e562, 48f560) adds
+    // the effective strength (00475180) of each slot whose +0xac is 5 to the report's Casualties counters
+    // (48f87f / 48f891 defenders, the attacker loop likewise). Only the report dialogs (0048fb20,
+    // 00429a10) read the counters, so the add is display-only and comes after the 00462190 ratio above.
+    // The men are aggregateMen's, held until the tail as in the original.
+    const auto trappedStrength = [&](int idx) {
+        const BattleUnit& u = state.units[size_t(idx)];
+        return u.outcomeCode == kOutcomeRemoved ? organizationStrength(u.stat7, u.stat8, aggregateMen(idx)) : 0;
+    };
+    for (int defenderIdx : defenders) result.defenderTrappedStrength += trappedStrength(defenderIdx);
+    result.attackerTrappedStrength = trappedStrength(attackerIdx);
+    result.defenderCasualties += result.defenderTrappedStrength;
+    result.attackerCasualties += result.attackerTrappedStrength;
 
     // 0048dee0's tail stat9 refresh (48e567..48e596, #71), after 00498990, 00462190 and 0048f7a0:
     // 00496e00(0x1d, 1, ...) runs CR 0x1d on each defender whose out flag is clear (496e4b; the ranged

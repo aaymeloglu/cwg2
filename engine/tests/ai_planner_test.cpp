@@ -1710,3 +1710,45 @@ TEST_CASE("Ranged fire richness counts only enemies the candidate hex can see", 
     const int dark = scoreFriendlyHex(blocked.state, 0, 402, makeUnitTypes(), makeWeapons(), neutralPrefs(), blocked.ctx);
     CHECK(clear - dark == 50);  // one enemy x (5 * 2 * 5), 00437f10 via 004333f0(candidate, enemy)
 }
+
+TEST_CASE("scoreFriendlyHex adds the candidate hex's map elevation: elev*3 melee (004369e0:39), "
+          "(elev*2)*5 ranged (00436e90:19); a gated melee hex stays 0 (#40)",
+          "[stage25][ai]") {
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TransFxTable transFx = makeAiTransFx();
+    SECTION("melee") {
+        Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+        ScenarioMap map = makeAiMap();
+        findHex(map, 101)->list8 = {4, 6};
+        findHex(map, 101)->elevGrid = 4;
+        const TerrFxTable terrFx = makeAiTerrFx(1, 5, 9, 3, 2);
+        AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+        AiPrefs prefs;
+        prefs.defensiveMoraleWeight = 15;
+        prefs.defensiveVpWeight = 10;
+        // The flat-map 128 above, + 4*3.
+        CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), prefs, ctx) == 140);
+    }
+    SECTION("melee, Morale<0 gate") {
+        Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+        ScenarioMap map = makeAiMap();
+        findHex(map, 101)->elevGrid = 4;
+        const TerrFxTable terrFx = makeAiTerrFx(1, 5, 0, 0, -1);
+        AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+        CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), AiPrefs{}, ctx) == 0);
+    }
+    SECTION("ranged") {
+        Fixture f = makeFixture(
+            {makeAiUnit(1000, 0, 101, 9007, 505, 1), makeAiUnit(2000, 1, 102, 9001, 501, 2),
+             makeAiUnit(2001, 1, 100, 9001, 501, 2)},
+            {makeOrg(1, 1), makeOrg(2, 2)});
+        ScenarioMap map = makeAiMap();
+        findHex(map, 101)->elevGrid = 3;
+        const TerrFxTable terrFx = makeAiTerrFx(7, 9, 7, 2, 1);
+        AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+        AiPrefs prefs;
+        prefs.defensiveMoraleWeight = 15;
+        // The flat-map 167 above: ((3 + 2*5)*2 + 7)*5 + 15 + 12 + 5 = 197.
+        CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), prefs, ctx) == 197);
+    }
+}
