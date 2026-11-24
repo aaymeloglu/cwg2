@@ -9232,7 +9232,7 @@ Raw bytes (`004756e0..475733`, `004665b6..4665fb`); constants from the PE: `[0x4
   `0044de40` (quit to menu, reached from 0044d0e0's abort path). The rest (`0041ea90`, `00456870`,
   `00456930` at `456d78`, `00457200`, `00457da0`, `004a1780`) are classified as modem/net code from their
   bodies (game types 4/5, `DAT_005184ac`, net_SendModemMessage); their callers were not walked. None of
-  the writers read sets it between half start and a firepower call, so autoplay = "the computer plays
+  the single-machine writers sets it between half start and a firepower call, so autoplay = "the computer plays
   the current half". No oracle dump was taken above Beginner, so this arm has no differential test.
 - **Meaning.** A one-AI game works out to "this unit is the computer's". In computer-vs-computer
   (autoplay 1 on both halves) it means "the unit is the current side's". In hot-seat (game type 3,

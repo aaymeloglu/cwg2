@@ -267,7 +267,7 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 // bit the AI seat needs (ai.md "Seat encoding": the original's
                 // 0x9cac/0x9cad menu commands write g_GameType from exactly
                 // this same "which side did the human pick" choice). Hotseat
-                // (vsAi_ false) leaves aiControlled at BattleModel's own
+                // (vsAi_ false) leaves aiControlled at BattleState's own
                 // {false,false} default -- both sides human, unchanged.
                 if (vsAi_) {
                     model->state.aiControlled[static_cast<size_t>(1 - playerSide)] = true;
