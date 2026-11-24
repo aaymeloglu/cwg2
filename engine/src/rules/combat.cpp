@@ -65,7 +65,7 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
                             const TransFxTable& transFx, const StatRollInputs& rolls) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kSubtract,
-                                               /*rearAttackEligible=*/false, unit.stat10, unit.stat11,
+                                               /*hqNearInLine=*/false, unit.stat10, unit.stat11,
                                                leaderU7For(state, unit));
     // g_FormulaSeverityCap (0.5) scales the Defend/Attack raw magnitude
     // (combat.md's own citation); the Form-fatigue class reads its column
@@ -92,7 +92,7 @@ void applyHotLeadStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
                             const StatRollInputs& rolls) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kSubtract,
-                                               /*rearAttackEligible=*/false, unit.stat10, unit.stat11,
+                                               /*hqNearInLine=*/false, unit.stat10, unit.stat11,
                                                leaderU7For(state, unit));
 
     // Shared pct computation (combat.md's own citation, both twins byte-

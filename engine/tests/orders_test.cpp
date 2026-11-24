@@ -1122,6 +1122,36 @@ TEST_CASE("applyRest: difficulty 1 lowers P from 65 to 50 -- the same N gains f(
     CHECK(hard.units[0].stat7 == 82 + 4);
 }
 
+TEST_CASE("#56 applyRest / applyDigIn: flag 1, so the difficulty-2 +15 applies when the commanding HQ is within "
+          "3 hexes in formation 1") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFxRecovery(-3, -3, -8, -8);
+    const TransFxTable transFx = makeUniformTransFx();
+    const auto ps = [&](bool digIn, int hqHex) {
+        ScenarioSet set = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.supplyPool[0] = 10000;
+        rules_test::addCommandingHq(st, 0, hqHex, /*formation=*/1, /*pending=*/true);
+        DecrementLog log;
+        const StatRollInputs rolls{/*difficulty=*/2, /*timeOfDayBonus=*/0, &log};
+        const OrderResult r =
+            digIn ? applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, rolls, nullptr)
+                  : applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, rolls,
+                              nullptr);
+        REQUIRE(r.ok);
+        REQUIRE(log.size() == 2);
+        CHECK(log[0].p == log[1].p);
+        return log[0].p;
+    };
+    for (const bool digIn : {false, true}) {
+        INFO("dig-in " << digIn);
+        CHECK(ps(digIn, /*hqHex=*/2) == ps(digIn, /*hqHex=*/1010) + 15);
+    }
+}
+
 TEST_CASE("applyRest: stat9 is RECOMPUTED by refreshUnitMorale (clamped [1,99]), not carried over "
           "or binomially rolled [RE combat_DrlRecomputeUnitMorale/FUN_00467860, Stage 8 Task 3 "
           "reconciliation -- this call site previously read fireEstimateForOwnUnit under the SAME "

@@ -9,6 +9,7 @@
 
 #include "gamedata/roster.h"      // organizationStrength
 #include "rules/combat_basics.h"  // unitClassOf
+#include "rules/movement.h"       // hexDistance (00434080)
 
 namespace cwg2 {
 
@@ -72,6 +73,43 @@ bool orgHasUnit(const BattleState& s, int orgIdx) {
         }
     return !named;
 }
+
+// The org index 00408b70 stores for an ancestor id (+0x94 from +0x90, +0x9c from +0x98): the
+// matching row, else 0 -- the table is zero-allocated and the store is skipped on no match
+// (re/notes/orders.md "Stage 23"). The corpus never reaches the 0 case.
+int ancestorOrgIndex(const BattleState& s, int ancestorId) {
+    for (size_t o = 0; o < s.orgs.size(); ++o)
+        if (s.orgs[o].id == ancestorId) return int(o);
+    return 0;
+}
+
+}  // namespace
+
+// 0044acf0 (44acf0..44ad72). The partner is org +0xd0 as 00408b70 re-derives it: the last unit in
+// roster order naming the org in .UDT f1 or f22. Unlike orgHasUnit it counts f22 (QUALITY-LEDGER
+// S23-1). Port bound: units dropped at load are not searched.
+const BattleUnit* commandingHqUnit(const BattleState& s, const BattleUnit& unit) {
+    if (!validOrg(s, unit.orgIdx)) return nullptr;  // port guard: hand-built fixtures without orgs
+    const OrgState& org = s.orgs[size_t(unit.orgIdx)];
+    const int ancestor = ancestorOrgIndex(s, org.ancestorIds[s.scenarioLevel == 2 ? 0 : 1]);
+    if (ancestor == unit.orgIdx) return nullptr;
+    const BattleUnit* partner = nullptr;
+    for (const auto* units : {&s.units, &s.pendingReinforcements})
+        for (const BattleUnit& u : *units)
+            if ((u.orgIdx == ancestor || u.attachedOrgIdx == ancestor) && !s.removedFromRoster(u) &&
+                (!partner || u.rosterIndex > partner->rosterIndex))
+                partner = &u;
+    return partner;
+}
+
+// 466bf6..466c58 (+15) and 466f3c..466f96 / 4670ec..467146 (settle x3.0): 00434080 <= 3, then the
+// partner's +0xb0 == 1. A pending partner is measured from its stored hex and formation.
+bool commandingHqNearInLine(const BattleState& s, const BattleUnit& unit) {
+    const BattleUnit* partner = commandingHqUnit(s, unit);
+    return partner && hexDistance(partner->hexId, unit.hexId) <= 3 && partner->formation == 1;
+}
+
+namespace {
 
 // 00408b70 +0x80 (reset 408b8c): set on every row whose id a unit's leader (408c9c),
 // an org commander, f18 slot or pool slot (408d46/408d6e/408d9a) carries. The port

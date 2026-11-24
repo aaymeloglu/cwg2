@@ -141,6 +141,7 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
                 "save roster membership does not match the scenario");
     }
     const BattleState authored = buildBattleState(scenario);
+    state.scenarioLevel = authored.scenarioLevel;  // not saved
     const std::vector<int> orgOf = authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::orgIdx);
     // Version 3 added attachedorgidx= and defensesthisturn=. An older file takes the
     // scenario's attached org (.UDT f22; no writer of +0xc0/+0xc4 is ported, so play never

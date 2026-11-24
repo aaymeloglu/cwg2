@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
+#include "rules/leader_replacement.h"  // commandingHqNearInLine
 #include "rules/los.h"            // buildLosLine (004337d0)
 #include "rules/movement.h"
 #include "rules/rule_tables.h"
@@ -197,13 +198,13 @@ namespace {
 // (00414c40) is H-Defend +0x60 (stat8) / O-Defend +0x5c (stat7); N = |v|, plus the
 // 00466610 time-of-day boost when N > 0, then round(N * 0.5) ([0x4ea268]); 00466b80
 // (unit, N, 1) returns f(N, p) (stat_roller.h: srand(0) per call, so no stream draws;
-// p is statDamageSuccessProbability's mode 1); the stat drops by it, floored at 1.
-// Port bound (WATCH S15-B16): the difficulty-2 +15 term (0044acf0's unit within 3
-// hexes and in formation 1) is taken as false.
+// p is statDamageSuccessProbability's mode 1, so its difficulty-2 +15 applies and here
+// makes the drop larger); the stat drops by it, floored at 1.
 void rollFoundBranchStats(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
-    const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kAdd, /*rearAttackEligible=*/false,
-                                               unit.stat10, unit.stat11, leaderU7For(state, unit));
+    const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kAdd,
+                                               commandingHqNearInLine(state, unit), unit.stat10, unit.stat11,
+                                               leaderU7For(state, unit));
     constexpr double kFormulaSeverityCap = 0.5;  // 004ea268
     for (const auto& [field, stat] : {std::pair{&TerrFxRow::defendDamage8, &BattleUnit::stat8},
                                       std::pair{&TerrFxRow::defendDamage7, &BattleUnit::stat7}}) {

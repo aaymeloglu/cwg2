@@ -227,6 +227,7 @@ BattleState buildBattleState(const ScenarioSet& set) {
     // Keep the opening side stable while currentSide alternates each half.
     st.firstPlayer = set.info.firstPlayer;
     st.currentSide = set.info.firstPlayer;
+    st.scenarioLevel = set.info.level;
     // Initial pools match .SCF supply in [Confederate, Union] order:
     // oracle BULL1 10000/40000 (orders.md §9). Missing values leave 0/0.
     if (set.info.supply.size() >= 2) {

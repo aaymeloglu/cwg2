@@ -1175,6 +1175,22 @@ TEST_CASE("resolveAttack hands its time-of-day boost to the found-branch rolls (
     }
 }
 
+TEST_CASE("#56 00498be0 found-branch rolls at difficulty 2: flag 1, so the +15 applies with the commanding HQ "
+          "near in formation 1 (a larger drop)", "[retreat-search]") {
+    const auto ps = [](int hqHex, int hqFormation) {
+        FoundBranchBoard f(kInfantry);
+        addCommandingHq(f.b.state, f.unit, hqHex, hqFormation, /*pending=*/true);
+        DecrementLog log;
+        REQUIRE(f.resolve(2, 0, &log).kind == CombatOutcomeKind::kRetreat);
+        REQUIRE(log.size() == 2);
+        CHECK(log[0].p == log[1].p);
+        return log[0].p;
+    };
+    const int far = ps(206, 1);  // 4 hexes from 202
+    CHECK(ps(205, 1) == far + 15);
+    CHECK(ps(205, 0) == far);
+}
+
 TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 00467340 (stat7, O-Defend) through "
           "00466b80, before the 00467860 refresh", "[stage15][retreat-search]") {
     // Tree H-Defend 7, O-Defend -4 at the origin: N = round((|v| + boost if |v| > 0) * 0.5) =
