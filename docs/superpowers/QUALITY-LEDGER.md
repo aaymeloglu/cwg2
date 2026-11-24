@@ -455,4 +455,5 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 - S24-1: `leader_replacement_test.cpp` "resolveAttack: a stacked defender trapped first still counts..."
   does not test what it says. With `retreat.cpp`'s `removalsPendingThisAttack.push_back` deleted, the
   regiment's replacement is leader 8 either way (5600 is index 7), so the test passes. Rework the board
-  so the chain reaches tier 5 only when the trapped unit is deleted early. Next touch of that test.
+  so the chain reaches tier 5 only when the trapped unit is deleted early, and add a `resolveAttack` case
+  where a later found-branch roll reads a trapped partner at −1 (#91). Next touch of that test.

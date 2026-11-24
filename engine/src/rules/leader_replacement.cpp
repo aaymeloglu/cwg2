@@ -26,7 +26,6 @@ namespace {
 constexpr int kNoIndex = -1;
 
 bool validLeader(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.leaders.size(); }
-bool validOrg(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.orgs.size(); }
 bool validUnit(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.units.size(); }
 bool validSide(int side) { return side == 0 || side == 1; }
 

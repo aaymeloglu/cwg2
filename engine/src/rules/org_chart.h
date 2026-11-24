@@ -11,6 +11,7 @@ namespace cwg2 {
 // The first org index with this id (00408b70's id joins: 408e61..408e78 for leader +0x88, and the
 // +0x94/+0x9c ancestor stores), or none.
 std::optional<int> firstOrgWithId(const BattleState& state, int id);
+inline bool validOrg(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.orgs.size(); }
 
 // 0044acf0: the unit leading the org one echelon up the chart -- the corps (.ORG f15) when the
 // scenario's `level=` is 2, else the division (f16) -- or null when that org is the unit's own or no

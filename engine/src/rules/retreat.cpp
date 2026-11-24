@@ -266,8 +266,8 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // and sets no out flag, so in a held Charge's exchange 2 the original has the unit
     // fight again at full men, be resolved again and, with slot 2 and a found hex, come
     // back on the map undeleted; 0048c510's exchange-2 tail (48dd0a) also skips a flagged
-    // trapped slot and never deletes it. The port zeroes the men here and the tail always
-    // deletes it. 00462190 still reads the men (menBeforeRemoval). Until the tail, its
+    // trapped slot and never deletes it. The port zeroes the men here, the slot sits out
+    // exchange 2 (melee_resolution.cpp resolveDefenders) and the tail always deletes it. 00462190 still reads the men (menBeforeRemoval). Until the tail, its
     // +0x8c reads -1 (BattleState::recordHexId, #91).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;

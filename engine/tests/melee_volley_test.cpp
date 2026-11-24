@@ -944,8 +944,8 @@ TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchan
     }
 }
 
-TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 is gone -- it is not shot, not resolved "
-          "again and not placed back, and the tail deletes it (DEVIATION: the original keeps its men, 498cc1..498e53)",
+TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits out -- it neither fires nor is shot "
+          "nor pays supply, is not placed back, and the tail deletes it (DEVIATION: the original keeps its men, 498cc1..498e53)",
           "[stage24][exchange2]") {
     // D0 (index 1) and D1 (index 2: 400 men, stats 94 but morale 99) both hold before the fire; exchange 1's
     // fire takes D1 under its threshold. Every hex but the attacker's and the target is unresolved, so D1's
@@ -972,12 +972,12 @@ TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 is gone
         int d1HotLead = 0;
         for (const DecrementRecord& d : r.decrementLog)
             if (d.unitIdx == 2 && d.source == DecrementSource::kHotLead) ++d1HotLead;
-        return std::tuple{r.exchanges, d1HotLead, model.state};
+        return std::tuple{r, d1HotLead, model.state};
     };
-    const auto [chargeExchanges, chargeHotLead, charged] = run(true);
-    const auto [plainExchanges, plainHotLead, plain] = run(false);
-    REQUIRE(chargeExchanges == 2);
-    REQUIRE(plainExchanges == 1);
+    const auto [chargeResult, chargeHotLead, charged] = run(true);
+    const auto [plainResult, plainHotLead, plain] = run(false);
+    REQUIRE(chargeResult.exchanges == 2);
+    REQUIRE(plainResult.exchanges == 1);
     for (const BattleState* st : {&charged, &plain}) {
         const BattleUnit& d1 = st->units[2];
         CHECK(d1.outcomeCode == kOutcomeRemoved);
@@ -994,6 +994,9 @@ TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 is gone
     CHECK(charged.units[2].stat7 == plain.units[2].stat7);
     CHECK(charged.units[2].stat8 == plain.units[2].stat8);
     CHECK(charged.units[2].stat9 == plain.units[2].stat9);
+    // ... and it sat out: exchange 2's only defender supply is D0's, and D1 fired nothing at the attacker.
+    CHECK(chargeResult.defenderSupplyCost == plainResult.defenderSupplyCost + 1);
+    CHECK(charged.units[2].supply == plain.units[2].supply);
 }
 
 TEST_CASE("#64 0048c510 exchange 2: a defender flagged and trapped in exchange 1 is still deleted (DEVIATION: "
@@ -1012,6 +1015,8 @@ TEST_CASE("#64 0048c510 exchange 2: a defender flagged and trapped in exchange 1
     REQUIRE(r.defenderPreFireOutcome[1] != 0);  // flagged in exchange 1
     const BattleUnit& d1 = model.state.units[2];
     REQUIRE(d1.outcomeCode == kOutcomeRemoved);  // trapped
+    // A regression marker: the port's tail clears every pending removal (resolveAttack), so these hold
+    // whenever the trap does; they pin that no 48dd0a-style skip is ever added.
     CHECK(model.state.removalsPendingThisAttack.empty());
     CHECK(model.state.removedFromRoster(d1));
 }

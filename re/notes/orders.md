@@ -3403,16 +3403,18 @@ Bytes via `re/export/stage15-evidence/disasm.py` (needs `/opt/homebrew/bin/pytho
 - **Ported (#91 partner half).** `BattleState::recordHexId` gives −1 for a unit in
   `removalsPendingThisAttack` (trapped, not yet deleted by the tail), else `hexId`.
   `commandingHqNearInLine` measures both units from it. `hexDistance(−1, h)` equals the pinned `00434080`
-  for every on-map `h` at even and odd widths (`leader_replacement_test.cpp`, "#91"): within 3 only for
+  for every on-map `h` at even and odd widths (`org_chart_test.cpp`, "#91"): within 3 only for
   `h` ∈ {0, 1, 2, 100, 101, 102, 200, 201, 300, 301}.
 - **DEVIATION (#64, original defect, not ported).** The trapped path keeps `+0xbc` and sets no out flag, so
   in a held Charge's exchange 2 the original has the trapped unit fire at full men (`48b94a`/`48d6a5`), take
   fire, be resolved again, and with slot 2 (`48c15c`/`48dafc` overwrite `+0xac` 5) and a found hex come
   back on the map undeleted; `0048c510`'s exchange-2 tail (`48dd0a`) skips a flagged trapped slot and never
   deletes it. A destroyed unit fighting on and returning contradicts the game's intent (Andy's 2026-11-23
-  rule), so the port keeps its behaviour: men 0 at the trap, no exchange-2 shot taken, deleted at the tail.
+  rule). The port zeroes the men at the trap, sits the slot out of exchange 2 as a flagged slot (no shot, no
+  prediction, no fire, no supply; the ×1.5 / ×0.5 split and "every defender broke" still see two slots, as
+  for a flagged one) and deletes it at the tail.
   `00462190` reads the original's men through `menBeforeRemoval` (Stage 16). Tests:
   `melee_volley_test.cpp`, "#64".
-- Mutation check: `re/export/stage24-evidence/mutate_s24.py` (6 mutants, 5 killed). The survivor,
-  `trap-not-pending`, is an existing test gap (QUALITY-LEDGER S24-1); the #91 test sets the pending list
-  directly.
+- Mutation check: `re/export/stage24-evidence/mutate_s24.py` (7 mutants, all killed; `trap-not-pending` only
+  by `retreat_search_test.cpp`'s direct pending-list check). No test drives a trap through `resolveAttack` to
+  a later roll that reads −1 (QUALITY-LEDGER S24-1).

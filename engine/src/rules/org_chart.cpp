@@ -14,8 +14,7 @@ std::optional<int> firstOrgWithId(const BattleState& s, int id) {
 // roster order naming the org in .UDT f1 or f22. Unlike orgHasUnit it counts f22 (QUALITY-LEDGER
 // S23-1). Port bound: units dropped at load are not searched.
 const BattleUnit* commandingHqUnit(const BattleState& s, const BattleUnit& unit) {
-    // Port guard: hand-built fixtures without orgs.
-    if (unit.orgIdx < 0 || size_t(unit.orgIdx) >= s.orgs.size()) return nullptr;
+    if (!validOrg(s, unit.orgIdx)) return nullptr;  // port guard: hand-built fixtures without orgs
     const OrgState& org = s.orgs[size_t(unit.orgIdx)];
     // 00408b70 stores the matching row for an ancestor id (+0x94 from +0x90, +0x9c from +0x98), else 0: the
     // table is zero-allocated and the store is skipped on no match. The corpus never reaches the 0 case.
