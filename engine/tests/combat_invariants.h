@@ -170,14 +170,17 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // [INV] men lost == casualty ROLE totals (applyCasualtySeverity decrements, which feed
     // defender/attackerCasualties one-for-one) + a destroyed unit's residual strength (which
     // lands in losses.eliminated). Dropping any casualty breaks this equality.
-    CHECK(totalMenLost == long(result.defenderCasualties) + result.attackerCasualties + elimDelta);
+    // The totals also hold 0048f7a0's trapped-strength add (#93), which removes no men; take it out.
+    const long shotLosses = long(result.defenderCasualties - result.defenderTrappedStrength) +
+                            (result.attackerCasualties - result.attackerTrappedStrength);
+    CHECK(totalMenLost == shotLosses + elimDelta);
 
     // ---- A1d killed/wounded rounding bound ----
     const long kwDelta = long(after.losses.killed[0] - before.losses.killed[0]) +
                          (after.losses.killed[1] - before.losses.killed[1]) +
                          (after.losses.wounded[0] - before.losses.wounded[0]) +
                          (after.losses.wounded[1] - before.losses.wounded[1]);
-    const long casualtyRole = long(result.defenderCasualties) + result.attackerCasualties;
+    const long casualtyRole = shotLosses;
     const int maxHits = int(before.unitsAt(targetHexId).size()) + 1;  // per-defender hits + the one return-fire round
     // [RE applyCasualtySeverity] killed and wounded are INDEPENDENT round(menKilled*1/3) / round(menKilled*2/3)
     // splits, so their sum drifts from the men-lost role total by at most 1 per casualty application. Never

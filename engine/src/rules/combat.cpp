@@ -1984,6 +1984,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         awardVp(state, primaryDefender.side, morale.defenderVp);
     }
 
+    // 0048f7a0 (every wrapper tail, after 00462190: 48b716, 48c30f, 48d0ae, 48dcc2, 48e562, 48f560) adds
+    // the effective strength (00475180) of each slot whose +0xac is 5 to the report's Casualties counters
+    // (48f87f / 48f891 defenders, the attacker loop likewise). Only the report dialogs (0048fb20,
+    // 00429a10) read the counters, so the add is display-only and comes after the 00462190 ratio above.
+    // The original keeps the trapped unit's men until the tail; the port zeroed them at the trap, so the
+    // strength is taken from menBeforeRemoval.
+    const auto trappedStrength = [&](int idx) {
+        const BattleUnit& u = state.units[size_t(idx)];
+        if (u.outcomeCode != kOutcomeRemoved) return 0;
+        for (const auto& [unit, men] : in.menBeforeRemoval)
+            if (unit == idx) return organizationStrength(u.stat7, u.stat8, men);
+        return 0;
+    };
+    for (int defenderIdx : defenders) result.defenderTrappedStrength += trappedStrength(defenderIdx);
+    result.attackerTrappedStrength = trappedStrength(attackerIdx);
+    result.defenderCasualties += result.defenderTrappedStrength;
+    result.attackerCasualties += result.attackerTrappedStrength;
+
     // 0048dee0's tail stat9 refresh (48e567..48e596, #71), after 00498990, 00462190 and 0048f7a0:
     // 00496e00(0x1d, 1, ...) runs CR 0x1d on each defender whose out flag is clear (496e4b; the ranged
     // wrappers never set one), then CR 0x1c on the attacker, at their final hexes. A 0-men unit is skipped

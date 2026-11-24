@@ -954,6 +954,10 @@ struct AttackResult {
     int defenderFirePowerDelta = 0;
     int defenderCasualties = 0;  // "Casualties" row -- defender's own role total this attack
     int attackerCasualties = 0;  // return-fire role total (0 when no return-fire round ran)
+    // The part of each Casualties total that 0048f7a0 adds at the tail (#93): the effective strength of
+    // every slot trapped this attack (+0xac 5), already included in the two totals above.
+    int defenderTrappedStrength = 0;
+    int attackerTrappedStrength = 0;
     // count of leader-casualty rolls that landed at all, INCLUDING the 61-99
     // "no effect, no notice" band (combat.md's leader-replacement section) --
     // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS

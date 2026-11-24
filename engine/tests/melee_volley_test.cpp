@@ -842,12 +842,13 @@ TEST_CASE("00462190 reads each unit's men before the port's early removal: a tra
     // attack's casualties. A zero there (the port's early removal) would change the deltas.
     const auto expect = [](const BattleState& before, const BattleState& st, const AttackResult& r, int att, int def,
                            CombatOutcomeKind attackerKind, CombatOutcomeKind defenderKind) {
-        const int attMen = before.units[size_t(att)].men - r.attackerCasualties;
-        const int defMen = before.units[size_t(def)].men - r.defenderCasualties;
+        // Shot losses only: the totals also hold 0048f7a0's trapped-strength add (#93).
+        const int attMen = before.units[size_t(att)].men - (r.attackerCasualties - r.attackerTrappedStrength);
+        const int defMen = before.units[size_t(def)].men - (r.defenderCasualties - r.defenderTrappedStrength);
         const auto with = [&](int a, int d) {
             return comboMoraleAndVp(a, attackerKind, {{d, defenderKind}},
-                                    {st.units[size_t(att)].origMen, a, r.attackerCasualties},
-                                    {{st.units[size_t(def)].origMen, d, r.defenderCasualties}});
+                                    {st.units[size_t(att)].origMen, a, r.attackerCasualties - r.attackerTrappedStrength},
+                                    {{st.units[size_t(def)].origMen, d, r.defenderCasualties - r.defenderTrappedStrength}});
         };
         return std::tuple{with(attMen, defMen), with(st.units[size_t(att)].men, st.units[size_t(def)].men)};
     };
@@ -1019,4 +1020,61 @@ TEST_CASE("#64 0048c510 exchange 2: a defender flagged and trapped in exchange 1
     // whenever the trap does; they pin that no 48dd0a-style skip is ever added.
     CHECK(model.state.removalsPendingThisAttack.empty());
     CHECK(model.state.removedFromRoster(d1));
+}
+
+TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's Casualties counters "
+          "(48f87f / 48f891; #93)",
+          "[stage25][report]") {
+    // The add uses the men the original still holds at the tail: start men minus this attack's shot
+    // losses. organizationStrength is 00475180 (combat_DrlEffectiveStrength).
+    const auto trappedDefenderBoard = [](CombatFixture& t, int attackerWeapon) {
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, attackerWeapon, 4000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 200}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        BattleUnit& d = model.state.units[1];
+        d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 10;
+        for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kAttackerHex), 1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kDefenderHex), 1, t.tileInfo);
+        return model;
+    };
+    const auto shotLosses = [](const AttackResult& r) { return r.defenderCasualties - r.defenderTrappedStrength; };
+    for (const int weapon : {501, 505}) {  // melee, ranged
+        CAPTURE(weapon);
+        CombatFixture t;
+        BattleModel model = trappedDefenderBoard(t, weapon);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderTrappedDestroyed);
+        const BattleUnit& d = model.state.units[1];
+        REQUIRE(d.men == 0);
+        const int heldMen = before.units[1].men - shotLosses(r);
+        REQUIRE(heldMen > 0);
+        CHECK(r.defenderTrappedStrength == organizationStrength(d.stat7, d.stat8, heldMen));
+        CHECK(r.defenderTrappedStrength > 0);
+        CHECK(r.attackerTrappedStrength == 0);
+    }
+    SECTION("the attacker deleted for +0xac 5 (48cd74 quirk) is added to the attacker's counter") {
+        const CombatFixture t;
+        BattleModel model = decisionPair(t, false);
+        model.state.units[0].outcomeCode = kOutcomeRemoved;
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(model.state.units[0].men == 0);
+        const BattleUnit& a = model.state.units[0];
+        const int heldMen = before.units[0].men - (r.attackerCasualties - r.attackerTrappedStrength);
+        CHECK(r.attackerTrappedStrength == organizationStrength(a.stat7, a.stat8, heldMen));
+        CHECK(r.attackerTrappedStrength > 0);
+    }
+    SECTION("no slot trapped: nothing is added") {
+        const CombatFixture t;
+        BattleModel model = decisionPair(t, false);
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE_FALSE(r.defenderTrappedDestroyed);
+        CHECK(r.defenderTrappedStrength == 0);
+        CHECK(r.attackerTrappedStrength == 0);
+    }
 }
