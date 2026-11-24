@@ -1,0 +1,10 @@
+baseline: 3 test cases pass
+93-no-defender-add: killed
+93-no-attacker-add: killed
+93-zeroed-men: killed
+93-raw-men: killed
+93-defender-to-attacker: killed
+40-ranged-no-elev: killed
+40-ranged-elev-x5: killed
+40-melee-no-elev: killed
+40-melee-x20: killed

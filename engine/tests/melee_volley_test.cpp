@@ -1049,10 +1049,13 @@ TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's 
         REQUIRE(r.defenderTrappedDestroyed);
         const BattleUnit& d = model.state.units[1];
         REQUIRE(d.men == 0);
-        const int heldMen = before.units[1].men - shotLosses(r);
+        // The men the trap removed land in losses.eliminated (retreat.cpp), independent of the totals.
+        const int heldMen = model.state.losses.eliminated[1] - before.losses.eliminated[1];
         REQUIRE(heldMen > 0);
+        CHECK(shotLosses(r) == before.units[1].men - heldMen);
         CHECK(r.defenderTrappedStrength == organizationStrength(d.stat7, d.stat8, heldMen));
         CHECK(r.defenderTrappedStrength > 0);
+        CHECK(r.defenderCasualties == before.units[1].men - heldMen + r.defenderTrappedStrength);
         CHECK(r.attackerTrappedStrength == 0);
     }
     SECTION("the attacker deleted for +0xac 5 (48cd74 quirk) is added to the attacker's counter") {
