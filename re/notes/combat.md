@@ -9200,11 +9200,50 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
   (the `48dd0a` flag skip applies once the melee path carries the out flags); `defensesThisTurnTerm`
   (`rules/fire_terms.*`) in firePowerCore term5 and the enemy fire estimate; the zeroing in
   `resetUnitsForNewTurn` ahead of its side filter. Port bound: the −0.125 arm (no rules-side
-  "computer's unit" predicate; every difficulty uses −0.25).
+  "computer's unit" predicate; every difficulty uses −0.25). Ported in Stage 22 (#66, below).
 - **Attacked-from bytes cleared at each half start (PORTED, T2d, plan decision 18).** `004c0970`
   `4c09c7..4c09da` zero `+0xa4..+0xa9` for every unit (same loop, no side test); the oracle shows it
   (2021's byte 3 cleared across the a2/a3 boundary). `resetUnitsForNewTurn` clears `attackedFromDir`
   beside `defensesThisTurn`, ahead of its side filter.
+
+## Stage 22 — `004756e0`, the computer's-unit test behind term5's −0.125 arm (#66, 2026-11-23)
+
+Raw bytes (`004756e0..475733`, `004665b6..4665fb`); constants from the PE: `[0x4ea378]` = −0.125,
+`[0x4ea380]` = −0.25, `[0x4ea208]` = 1.0.
+- **`00466590`**: c = min(roster `+0xcc`, 3). `4665b6 cmp byte [0x5f3df8],0; je 4665ed` sends difficulty 0 to
+  1 − 0.25c. Otherwise `4665c0 call 004756e0(unit)`; non-zero (`4665ca je 4665ed` falls through) gives
+  1 − 0.125c (`4665d4`), and zero gives 1 − 0.25c (`4665f5`). Call sites by E8 scan: `4655e4` (F), `465902`
+  (H), `46611f` (`00465df0`, the enemy estimate; its callers are `0049c5e0`/`0049d120`). `004756e0` has one
+  caller, `4665c0`. The AI planner's estimates (`00465b50`, `00465a20`) never reach it.
+- **`004756e0(unit)`**: `4756e0 cmp [0x4f2784],1; jle` gives 0 when the count is > 1. Otherwise s = roster
+  `+0xb4` (side; stride 0xf8, `4756f0..4756fc`). If s == `[0x5f3164]` (g_CurrentPlayer), it returns
+  `[0x5f4e58]` != 0 (`47570b..475719`). If s != current, it returns `[0x5f4e58]` == 0 (`475722..475730`).
+  The `47571a` re-compare is dead (same operands). In closed form: **(side == current) == (autoplay != 0)**.
+- **`[0x4f2784]`** (g_NetPlayerCount): .data, initial 0. Writers: 2 in `0044dbb0` (`44dbc9`, host) and
+  `0044dc80` (`44dca6`, join), both called only from `ui_SelectSessionDlgProc` (004b5900); 1 in `0044dcd0`
+  (`44dd3b`, net session end) and `004a0c60` (`4a0d71`, game init). The session dialog (0xb8) opens only
+  from `004dcee0`'s case 0x378, the multiplayer front end (`DialogBoxParamA(.., 0xb8, ..)`). Hot-seat is
+  `004d03b0`'s case 0x9cab, which only stores `g_GameType = 3` and writes no net count. So the count is > 1
+  only inside a modem/network/PBM session. Every single-machine game type (0–3, 10–12) runs
+  004756e0's side test.
+- **`[0x5f4e58]`** (g_AiAutoPlay), single-machine writers: `0042c4a0` (scenario load), `004bf710` /
+  `004c4050` (per half; ai.md "Seat encoding"), and the resets in `004c0800` (battle end), `00458d30`
+  (campaign finish), `0049f370` (a reset to 0; not identified, callers `0041a250`/`0041f0b0`) and
+  `0044de40` (quit to menu, reached from 0044d0e0's abort path). The rest (`0041ea90`, `00456870`,
+  `00456930` at `456d78`, `00457200`, `00457da0`, `004a1780`) are classified as modem/net code from their
+  bodies (game types 4/5, `DAT_005184ac`, net_SendModemMessage); their callers were not walked. None of
+  the writers read sets it between half start and a firepower call, so autoplay = "the computer plays
+  the current half". No oracle dump was taken above Beginner, so this arm has no differential test.
+- **Meaning.** A one-AI game works out to "this unit is the computer's". In computer-vs-computer
+  (autoplay 1 on both halves) it means "the unit is the current side's". In hot-seat (game type 3,
+  autoplay always 0) it means **the non-current side's units**: there, at difficulty != 0, the defender
+  returning fire (H, or F on a ranged return) takes −0.125 and the attacker −0.25.
+- **Port (#66).** `BattleState::aiControlled` holds the static seats (moved from BattleModel and SaveGame;
+  the save key `aicontrolled=` is unchanged). `unitIsComputers` (`rules/fire_terms.*`) ports 004756e0
+  with autoplay = `aiControlled[currentSide]`. `defensesThisTurnTerm(state, unit, difficulty)` takes the
+  −0.125 arm. Its two callers (firePowerCore, used by the live shots and the morale predictors'
+  shots, and fireEstimateForEnemyUnit) pass their own difficulty. The `[0x4f2784]` gate is not ported:
+  the port has no network play.
 
 ## Stage 17 — the ranged and short morale order (#50, #52, #53) and the whole-stage audit (2026-11-22)
 

@@ -119,7 +119,7 @@ int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int refer
     if (referenceIdx < 0) return 0;  // DAT_005e1730 == -1 gate (fire_estimate.h's own citation)
 
     // FUN_00466590 (46611f, the queried unit's): the defenses-this-turn discount (fire_terms.h).
-    const double fatigueTerm = defensesThisTurnTerm(state.units[size_t(queriedIdx)]);
+    const double fatigueTerm = defensesThisTurnTerm(state, state.units[size_t(queriedIdx)], difficulty);
     return int(fireEstimateCore(state, queriedIdx, unitTypes, weapons, difficulty, fatigueTerm));
 }
 

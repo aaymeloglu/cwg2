@@ -1,6 +1,7 @@
 // Directed morale firepower ratio and predictor tests (Stage 12 T4).
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <string>
 
 #include "combat_test_util.h"
@@ -426,4 +427,44 @@ TEST_CASE("predictBreakOutcome: the override does NOT fire when the attacker's o
     st.units[1].supply = 8;
 
     CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, kBeginner) == MoraleOutcome::kRout);
+}
+
+TEST_CASE("term5's seat reaches the morale predictors: 00464760's defender-hex shot at difficulty != 0 "
+          "[RE 00464760 -> 00465420 -> 004654d0 4655e4 -> 00466590 4665c0]",
+          "[stage22][defenses]") {
+    const SpreadTable types = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    weapons.rows.push_back({"506", "0", "100", "100", "0", "8", "1", "", "", "", "", "", ""});
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tiles = makeUniformTileInfo();
+    TerrFxTable terrain = makeUniformTerrFx();
+    for (auto& row : terrain.rows) row.coverNatural = row.coverPrepared = 0;
+    for (auto& row : terrain.rows) row.morale = 59;  // attack number .42, as above: both ratios are reached
+    const TransFxTable trans = makeUniformTransFx();
+    // Attacker 0 (side 0, Power 50, 40 men) on its own half; defender 1 (side 1, Power 100, 24 men) has
+    // defended 3 times. Its mode-0 shot at the attacker over the attacker's direct shot is about 1.2 * term5;
+    // strength support 24/40 stays under .75.
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 40, 40), makeUnit(2000, 1, 1, 0, 9002, 5, 24, 24)},
+                              types, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster.units[1].weaponId = 506;
+    set.roster = resolveRoster(set.roster.units, {}, {}, types, weapons);
+    BattleState st = buildBattleState(set);
+    for (auto& u : st.units) u.supply = 8;
+    for (auto& u : st.units) u.stat7 = u.stat8 = u.stat9 = 100;
+    st.units[1].defensesThisTurn = 3;
+    REQUIRE(st.currentSide == 0);
+    const auto predict = [&](std::array<bool, 2> seats, int difficulty) {
+        st.aiControlled = seats;
+        return predictBreakOutcome(st, 0, 1, types, weapons, terrain, trans, tiles, map, difficulty);
+    };
+    // The computer attacking (seat 0): the defender is not the computer's, term5 .25, ratio ~.3 -> stand.
+    // Hot-seat: the non-current defender counts as the computer's, term5 .625, ratio ~.75 -> unsupported.
+    CHECK(predict({true, false}, 1) == MoraleOutcome::kStandFast);
+    CHECK(predict({false, false}, 1) == MoraleOutcome::kRout);
+    // Computer-vs-computer: autoplay on, the non-current defender is not "the computer's" here.
+    CHECK(predict({true, true}, 1) == MoraleOutcome::kStandFast);
+    // Beginner ignores the seat: -0.25 either way.
+    CHECK(predict({true, false}, 0) == MoraleOutcome::kStandFast);
+    CHECK(predict({false, false}, 0) == MoraleOutcome::kStandFast);
 }
