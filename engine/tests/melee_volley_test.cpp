@@ -1159,5 +1159,24 @@ TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x 
         const int beforeTerm = term(before, t, 1, 0.01, before.units[1].men);
         REQUIRE(after > 0);
         CHECK(r.defenderFirePowerDelta == after - beforeTerm);
+    }    SECTION("melee samples after ahead of the tail's stat9 refresh (48b716 before 48b726)") {
+        // A capture moves the attacker onto the target hex, and the tail refresh then reads that hex's
+        // terrain morale. The row holds the stat9 the attacker had on its own hex.
+        CombatFixture t;
+        BattleModel model = decisionPair(t, /*rear=*/false);
+        BattleState& st = model.state;
+        st.scenarioLevel = 3;
+        st.units[1].stat8 = 1;  // breaks before the volleys and leaves (the B10 capture case)
+        setHexTerrain(hexRef(t.map, kAttackerHex), -1, t.tileInfo);
+        const BattleState before = st;
+        const AttackResult r = attackOnce(st, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.captured);
+        BattleState atSample = st;
+        atSample.moveUnit(0, kAttackerHex);
+        refreshUnitMorale(atSample, 0, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx});
+        const int sampled = term(atSample, t, 0, 0.05, atSample.units[0].men);
+        REQUIRE(sampled != term(st, t, 0, 0.05, st.units[0].men));
+        CHECK(r.attackerFirePowerDelta == sampled - term(before, t, 0, 0.05, before.units[0].men));
     }
 }

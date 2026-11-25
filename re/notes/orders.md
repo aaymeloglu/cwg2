@@ -3495,7 +3495,8 @@ Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/ex
   `resolveMeleeAttack` samples after ahead of its tail refresh. One attacker slot (existing bound).
 - **Port bounds.** "Before" uses whatever stat9 the units carry (#99). An empty-hex indirect shot still
   yields a result with a 0 row; the original shows no report.
-- Tests: `melee_volley_test.cpp`, "The report's Firepower row".
+- Tests: `melee_volley_test.cpp`, "The report's Firepower row". Mutation check:
+  `re/export/stage26-evidence/mutate_s26.py` (8 mutants, all killed).
 
 ### `00412950`: callers (#79), load pass (#77), u2 recompute (#85)
 
