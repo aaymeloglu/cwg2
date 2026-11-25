@@ -206,7 +206,8 @@ struct BattleState {
     int turn = 1;
 
     // Capture ownership and cumulative VP awards (0044cfa0, state.md).
-    // Initial .MHX ownership and decrement-on-loss remain unresolved.
+    // Not seeded at load: the original starts each occupied hex owned by its occupant and each empty
+    // hex at .MHX field 7 (00412b90 at 40556f; orders.md "Stage 26", #77). Decrement-on-loss is unresolved.
     std::unordered_map<int, int> vpOwner;
     std::array<int, 2> vpAccrued{}, vpHexValue{};
     std::array<int, 2> supplyPool{}; // .SCF supply; oracle BULL1 10000/40000

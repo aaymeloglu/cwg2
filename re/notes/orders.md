@@ -3191,12 +3191,12 @@ and the close-out section at the end of `combat.md`.
      `'E'` award is final-hex only, behind the `+0x40`/`+0x98`/`+0xac` gates and modal `0x76`.
   2. `00412950` also runs at scenario load (battlefield.md "baseTileRowIdx"); whether it seeds
      occupied cells' owner byte at load (over `.MHX` field 7) is unchecked. The port has no load-time
-     ownership.
+     ownership. (Pinned in Stage 26: it does; #77.)
   3. `reinforcementHexHasRoom` lacks `004dca30`'s `00475620` entry test (`4dca49`) and the `00474650`
      neighbour fallback of `004c0320`; with #49, a reinforcement stored on an off-map edge hex would
      arrive and never move. Stage 15's edge probe found none in HARDEE1, BULL1, 2VICKS5, MALVER2; the
      rest of the corpus is unchecked.
-  4. `00412950` is also called from `00417610` and `004161e0` (deployment?); not chased.
+  4. `00412950` is also called from `00417610` and `004161e0` (deployment?); not chased. (Stage 26: both editor only; #79.)
 - **Review.** One reviewer for the stage (lane review and audit): (a)–(d) above confirmed from bytes;
   the arrival site and two vacuous #49 tests fixed in the branch.
 
@@ -3463,3 +3463,69 @@ Bytes via `re/export/stage15-evidence/disasm.py`; decomp `0048f7a0`, `0048fb20`.
   conservation invariant (`combat_invariants.h`) subtracts the add. Mutation check:
   `re/export/stage25-evidence/mutate_s25.py` (with #40; 10 mutants, all killed). The Firepower row's per-slot term in
   the same loops (`48f867`, `48f914`; `00465a20` reads men) is filed as #97.
+
+## Stage 26 — #97 the report's Firepower row; `00412950` callers, load pass and u2 recompute (#79 #85 #77) (2026-11-24)
+
+Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/export/stage26-evidence/`
+(`pins-97.md`, `pins-412950.md`).
+
+### #97 Firepower row
+
+- **Cells.** `0048fb20` prints `[0x6026b4] − [0x6026ac]` for the attacker (`48fe0f`) and
+  `[0x6026b8] − [0x6026b0]` for the defender (`48ff8c`), plain `%d`, no clamp.
+- **Before** is written only in CR 1 setup `00495ea0`: `4961ef` (defender slots), `496274` (attacker
+  slots), after the bulk zero of `0x6026a0` (`496142..496166`). **After** is written only in `0048f7a0`
+  (`48f867`, `48f914`). Both walk the same slot arrays with no per-slot gate (no skip for `+0xac` 5, men 0
+  or a retreat).
+- **Term.** `round(00465a20(unit) × k)`, `k` = 0.01, or 0.05 when `[0x4ec18c]` (scenario `level=`) is 3.
+  `00465a20` is the port's `unitFireEstimate`, not `fireEstimateForOwnUnit` (`00465b50`).
+- **Order.** Every tail runs `00462190` → `0048f7a0` → the stat9 tail refresh → the `0046c670` deletes.
+  So "after" reads stat9 before the tail refresh, and a trapped slot still holds its men. `0048e740` skips
+  `0048f7a0` with no defender (`48f557`).
+- **Dumps.** The `dyntrace-oracle-w3` scratch dumps (`re/extracted/`, gitignored) cover `0x6026a0..dc`.
+  `fp_row_check.py` recomputes the terms from the rosters for the five attacks: after 10 of 10, before 8
+  of 10. Rows (attacker/defender): 0/−2, −4/−4, −3/−3, −3/−2, 0/−2. All five are one slot a side; the
+  slot sum, the trapped slot and `k` = 0.05 rest on bytes.
+- **Setup stat9 refresh, not ported (#99).** `00495ea0` stores `00467860` into `+0x7c` for each slot just
+  before its "before" sample (`49618a`/`49619f`, `49620f`/`496224`). The two "before" misses are the
+  attackers still at load-time stat9 90; the dumped values need a refreshed stat9. It is not
+  display-only, so it is filed rather than ported here.
+- **Ported.** `reportFirepowerSums` (`attack_steps.cpp`): per side, the slot sum of the term, men from
+  `menHeldAtTail` (`menBeforeRemoval`). `resolveAttack` samples before at setup and after on return;
+  `resolveMeleeAttack` samples after ahead of its tail refresh. One attacker slot (existing bound).
+- **Port bounds.** "Before" uses whatever stat9 the units carry (#99). An empty-hex indirect shot still
+  yields a result with a 0 row; the original shows no report.
+- Tests: `melee_volley_test.cpp`, "The report's Firepower row".
+
+### `00412950`: callers (#79), load pass (#77), u2 recompute (#85)
+
+- **Load pass.** `loader_ReadNscScenario` `00405080` reads the `.MHX` (`4051fa`) and `.UDT` (`4054cd`),
+  then calls `00412b90` (`40556f`), which runs `00412950` over all 100×100 cells (`412b93..412bbb`). The
+  occupant loop (gates `+0x8c == cell`, `+0x98 == 0`: `412ab1..412abb`) stores the unit's side at
+  `412b1d`. `.MHX` field 7 is stored raw at cell `+0x3c` (`413fa1`) earlier in the file loop. So at
+  battle start an occupied hex belongs to its occupant and an empty hex keeps field 7 (0, 1, or 2 =
+  unowned). The save loader `0040bfa0` does the same (`40c492`). Campaign battles 2+ load through
+  `004057a0` (`405a1d`), which has no `.UDT` read; the roster state at that call was not chased.
+- **Corpus** (`owner_corpus.py`): field 7 is 0 / 1 / 2 on 13,269 / 13,737 / 588,456 hexes. 12,480 of
+  12,869 occupied hexes already agree with their occupant; the pass rewrites 389 hexes in 21 maps, 2 of
+  them VP hexes (CHANCE5 1409 and 1817).
+- **`+0x3c` is not `+0x98[side]`.** Cell `+0x98` is `.MHX` field 18, a static per-side flag; its only
+  writers are the loader (`4141b6`) and the editor (`45b5cb..45b5e2`). The port's `vpOwner` stands in
+  for both: `ai_planner.cpp`'s `0043ba70` and `004369e0` readers use it for `+0x98`, and the flag art and
+  `0043b2f0` reader assume it holds VP hexes only (the originals gate on list8). Seeding `vpOwner` at
+  load needs those readers split first (`MapHex::list18` is parsed and unread). Not ported; #77 holds
+  the reader table.
+- **Callers (#79).** 42 call sites in 41 functions (`caller-table.txt`). Placement: `00497550`,
+  `004974c0`, `004c0320` (modelled). Battle-time terrain edits: `0040ca10`, `0040d710`, `004100d0`,
+  `004102b0`, `00410550`, `00410760` and helpers. All-cells `00412b90`: 4 load sites, 7 editor sites,
+  the unit deletion `0046c670` (`46c7d0`) and the Undo command `0x9cc3` (`4d1d84`). The rest are editor
+  only: the pattern functions reached through `004159f0` (behind `g_EditorMode != 0`: `4166a5`,
+  `417100`), `004161e0` (site `41664b`, gates `4163fb` and `g_EditorMode` at `416408`) and `00417610`
+  (sites `41775a`/`417777`, editor tool 0x10). Given the load pass, an occupied hex always has owner ==
+  occupant side, so every unmodelled battle-time call rewrites the owner it already had. No port change.
+- **Lead (decomp only).** Undo restores the unit record and reruns `00412b90`, which cannot un-own the
+  hexes the undone move passed through; the port's undo reverts them.
+- **u2 recompute (#85).** `u2_corpus.py` compares the `00412950` recompute with the loaded field 2 on
+  every hex: 0 differences over 213 scenario maps (615,462 hexes) and the 2 save maps. Dropping the
+  overlay arm gives 206,977 mismatches, so the check is not vacuous. On 126,505 hexes the base TerrFx is
+  0x8000 and the function keeps the loaded u2. Nothing to port.
