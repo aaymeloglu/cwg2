@@ -3886,7 +3886,7 @@ TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled write
     // NO Power column at all -- every weaponPowerTerm read floors to 0,
     // flooring attackerFirePowerDelta/defenderFirePowerDelta to 0 on every
     // attack regardless of casualties): row 501 (both units' weaponId here)
-    // carries Power=50, so fireEstimateForOwnUnit's own men-scaled term
+    // carries Power=50, so the row's men-scaled term (unitFireEstimate)
     // actually MOVES once the defender takes casualties -- see this
     // constant's own citation, above, for the fuller Wave 5 Task M
     // derivation (same fixture, reused here for the same "need a real

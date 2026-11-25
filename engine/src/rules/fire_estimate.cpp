@@ -124,7 +124,7 @@ int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int refer
 }
 
 int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
-                     const SpreadTable& weapons, int difficulty) {
+                     const SpreadTable& weapons, int difficulty, std::optional<int> men) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     if (unit.supply == 0) return 0;
 
@@ -149,7 +149,7 @@ int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& u
     // shared helper doesn't take.
     const double weaponTerm = rangedWeaponPowerTerm(unit, weapons, weaponRange + 1);
 
-    int strength = organizationStrength(unit.stat7, unit.stat8, unit.men);  // combat_DrlEffectiveStrength
+    int strength = organizationStrength(unit.stat7, unit.stat8, men.value_or(unit.men));  // combat_DrlEffectiveStrength
     const int unitClass = unitClassOf(unit, unitTypes);
     strength = applyMountedLongRangeScale(strength, weaponRange, unitClass, unit.formation);
 

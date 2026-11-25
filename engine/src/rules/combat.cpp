@@ -1772,10 +1772,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     std::vector<int> defenders = fixupDefenderSet(state, attackerIdx, resolveHexId, unitTypes, choice);
     result.defenderCount = int(defenders.size());
 
-    // "Firepower" row snapshot (AttackResult::attackerFirePowerDelta citation):
-    // each side's OWN fire-estimate BEFORE any casualties. The primary defender
-    // (first occupant) speaks for the defender column, matching the return-fire
-    // round's own defenders[0] shooter choice.
     const int primaryDefenderIdx = defenders.empty() ? -1 : defenders[0];
     result.defenderIdx = primaryDefenderIdx;
     // Snapshotted BEFORE the per-defender loop below can move (retreat) or
@@ -1787,16 +1783,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // side -- reachable only when an indirect miss scatters onto a friendly hex.
     result.friendlyFire = primaryDefenderIdx >= 0 &&
                           state.units[size_t(primaryDefenderIdx)].side == state.units[size_t(attackerIdx)].side;
-    const int attackerFireBefore = fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons, rolls.difficulty);
-    const int defenderFireBefore =
-        primaryDefenderIdx >= 0
-            ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons, rolls.difficulty)
-            : 0;
-
     // comboMoraleAndVp's own casualty-ratio half (W2-A, combat.h's own citation): needs EACH real defender's
     // own this-attack casualties, not just `result.defenderCasualties`'s aggregate total.
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
-    AttackStepInputs in{state, liveTables, rng, rolls, attackerIdx, opts.testSeam, {}, {}};
+    AttackStepInputs in{state, liveTables, rng, rolls, attackerIdx, opts.testSeam, {}, {}, {}};
+    // The Firepower row's "before" sums: CR 1 setup, every slot, before any exchange step (4961ef, 496274).
+    // The setup's stat9 refresh just ahead of each sample (49618a, 49620f) is not ported (#99).
+    const FirepowerRowSums firepowerBefore = reportFirepowerSums(in, defenders);
     std::vector<int> tailDefenders = defenders;  // the wrapper tail's defender loop (melee may narrow it)
     std::optional<BrokenSides> broken;           // set by the ranged and short exchange only
     if (isMeleeDispatch(result.dispatch)) {
@@ -1900,16 +1893,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // 48c006 in 0048aba0's exchange 2 (spec B12): resolveMeleeAttack's exchange 2 (T8). The other live
     // writers of roster unk_0xd4+4 (BattleUnit::historyStat) are the Charge credit above and the manual
     // Rally pair (orders::commitManualRally).
-    // "Firepower" row delta: after-minus-before own fire-estimate per side (its
-    // own AttackResult citation). Negative as each side's strength drops with
-    // casualties. Captured AFTER all casualties/return-fire, before returning.
-    result.attackerFirePowerDelta =
-        fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons, rolls.difficulty) - attackerFireBefore;
-    result.defenderFirePowerDelta =
-        primaryDefenderIdx >= 0
-            ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons, rolls.difficulty) -
-                  defenderFireBefore
-            : 0;
+    // The Firepower row's "after" sums: 0048f7a0, in every tail after 00462190 and before the tail's stat9
+    // refresh. The melee wrappers took theirs ahead of that refresh; 0048dee0's refresh is further down.
+    const FirepowerRowSums firepowerAfter = in.firepowerAfter.value_or(reportFirepowerSums(in, defenders));
+    result.attackerFirePowerDelta = firepowerAfter.attacker - firepowerBefore.attacker;
+    result.defenderFirePowerDelta = firepowerAfter.defenders - firepowerBefore.defenders;
 
     // "Morale/VPs" row (combat.h's own comboMoraleAndVp citation): the SAME
     // "captured after everything, before returning" moment as the Firepower
@@ -1920,11 +1908,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // hex) -> both deltas stay 0 (comboMoraleAndVp(0, kNone, 0, kNone)).
     // Men as 00462190's record copies and 0048f7a0 hold them: before the port's early zeroing of a trapped
     // defender or the 48cd74-deleted attacker (the original deletes them only at the tail, 0046c670).
-    const auto aggregateMen = [&](int idx) {
-        for (const auto& [unit, men] : in.menBeforeRemoval)
-            if (unit == idx) return men;
-        return state.units[size_t(idx)].men;
-    };
+    const auto aggregateMen = [&](int idx) { return menHeldAtTail(in, idx); };
     if (primaryDefenderIdx >= 0) {
         // 00462190's attacker input: for melee the final attacker SLOT outcome (0x519e48), whose
         // weights apply only to 1, 2 and 5 (task-time pin: any other value, the 48cd74 quirk's men count

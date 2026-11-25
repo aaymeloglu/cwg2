@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "gamedata/spread.h"
 #include "rules/battle_state.h"
 
@@ -78,8 +80,10 @@ int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int refer
 //   strength = organizationStrength(stat7, stat8, men)    // combat_DrlEffectiveStrength
 //   strength = applyMountedLongRangeScale(strength, weaponRange, class, formation)
 //   result = round(strength * weaponTerm * base), capped at 9999 (no floor)
+// `men` replaces the unit's own men when given: the report's Firepower row (reportFirepowerSums) reads a
+// trapped slot at the men the original still holds.
 int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
-                     int difficulty);
+                     int difficulty, std::optional<int> men = std::nullopt);
 
 // `combat_DrlHexFireEstimateSum` (`00465370`): sums `unitFireEstimate` over
 // every occupant of `unitIdx`'s OWN current hex -- the real function takes a
