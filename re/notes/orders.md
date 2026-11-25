@@ -3483,20 +3483,23 @@ Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/ex
   So "after" reads stat9 before the tail refresh, and a trapped slot still holds its men. `0048e740` skips
   `0048f7a0` with no defender (`48f557`).
 - **Dumps.** The `dyntrace-oracle-w3` scratch dumps (`re/extracted/`, gitignored) cover `0x6026a0..dc`.
-  `fp_row_check.py` recomputes the terms from the rosters for the five attacks: after 10 of 10, before 8
+  `fp_row_check.py` recomputes the terms from the rosters for the five attacks: after 10 of 10, before 7
   of 10. Rows (attacker/defender): 0/−2, −4/−4, −3/−3, −3/−2, 0/−2. All five are one slot a side; the
   slot sum, the trapped slot and `k` = 0.05 rest on bytes.
 - **Setup stat9 refresh, not ported (#99).** `00495ea0` stores `00467860` into `+0x7c` for each slot just
-  before its "before" sample (`49618a`/`49619f`, `49620f`/`496224`). The two "before" misses are the
-  attackers still at load-time stat9 90; the dumped values need a refreshed stat9. It is not
-  display-only, so it is filed rather than ported here.
+  before its "before" sample (`49618a`/`49619f`, `49620f`/`496224`). The three "before" misses are units
+  whose stored stat9 is not the setup value: attackers 42 and 10 still at load-time 90 (computed 4 and 28
+  against 3 and 26), and defender 38 in attack 3 at its previous tail's 63 (7 against 8; 8 needs stat9 of
+  about 70 or more). Each fits a setup refresh; `refreshUnitMorale` was not run on the dump state. It is
+  not display-only, so it is filed rather than ported here.
 - **Ported.** `reportFirepowerSums` (`attack_steps.cpp`): per side, the slot sum of the term, men from
   `menHeldAtTail` (`menBeforeRemoval`). `resolveAttack` samples before at setup and after on return;
   `resolveMeleeAttack` samples after ahead of its tail refresh. One attacker slot (existing bound).
-- **Port bounds.** "Before" uses whatever stat9 the units carry (#99). An empty-hex indirect shot still
-  yields a result with a 0 row; the original shows no report.
-- Tests: `melee_volley_test.cpp`, "The report's Firepower row". Mutation check:
-  `re/export/stage26-evidence/mutate_s26.py` (8 mutants, all killed).
+- **Port bounds.** "Before" uses whatever stat9 the units carry (#99). For an empty-hex indirect shot the
+  original shows no report (`48f557`); the shell also shows none (`battle_screen.cpp`, the
+  `defenderIdx < 0` case), though the result's attacker cell can be non-zero.
+- Tests: `melee_volley_test.cpp`, "The report's Firepower row"; `combat_morale_test.cpp`, "the ranged and short wrappers sample the Firepower row's after sums". Mutation check:
+  `re/export/stage26-evidence/mutate_s26.py` (10 mutants, all killed).
 
 ### `00412950`: callers (#79), load pass (#77), u2 recompute (#85)
 
@@ -3504,7 +3507,8 @@ Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/ex
   then calls `00412b90` (`40556f`), which runs `00412950` over all 100×100 cells (`412b93..412bbb`). The
   occupant loop (gates `+0x8c == cell`, `+0x98 == 0`: `412ab1..412abb`) stores the unit's side at
   `412b1d`. `.MHX` field 7 is stored raw at cell `+0x3c` (`413fa1`) earlier in the file loop. So at
-  battle start an occupied hex belongs to its occupant and an empty hex keeps field 7 (0, 1, or 2 =
+  the start of a single battle or campaign battle 1 an occupied hex belongs to its occupant and an empty
+  hex keeps field 7 (0, 1, or 2 =
   unowned). The save loader `0040bfa0` does the same (`40c492`). Campaign battles 2+ load through
   `004057a0` (`405a1d`), which has no `.UDT` read; the roster state at that call was not chased.
 - **Corpus** (`owner_corpus.py`): field 7 is 0 / 1 / 2 on 13,269 / 13,737 / 588,456 hexes. 12,480 of
@@ -3524,6 +3528,8 @@ Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/ex
   `417100`), `004161e0` (site `41664b`, gates `4163fb` and `g_EditorMode` at `416408`) and `00417610`
   (sites `41775a`/`417777`, editor tool 0x10). Given the load pass, an occupied hex always has owner ==
   occupant side, so every unmodelled battle-time call rewrites the owner it already had. No port change.
+  This rests on the load pass: in a campaign battle 2+ (`004057a0`, roster state unchased) the first
+  `0046c670` → `00412b90` could be a real owner write.
 - **Lead (decomp only).** Undo restores the unit record and reruns `00412b90`, which cannot un-own the
   hexes the undone move passed through; the port's undo reverts them.
 - **u2 recompute (#85).** `u2_corpus.py` compares the `00412950` recompute with the loaded field 2 on

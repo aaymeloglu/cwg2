@@ -15,13 +15,14 @@ namespace cwg2 {
 
 struct AttackTestSeam;
 
-// The per-shot steps both exchange bodies share: resolveAttack's ranged / short body (combat.cpp) and
-// resolveMeleeAttack (melee_resolution.cpp). One attack's inputs, built once by resolveAttack.
 // One sample of the report's Firepower row, per side (reportFirepowerSums below).
 struct FirepowerRowSums {
     int attacker = 0;
     int defenders = 0;
 };
+
+// The per-shot steps both exchange bodies share: resolveAttack's ranged / short body (combat.cpp) and
+// resolveMeleeAttack (melee_resolution.cpp). One attack's inputs, built once by resolveAttack.
 
 struct AttackStepInputs {
     BattleState& state;

@@ -15,8 +15,8 @@
 //     contact) -- caught structurally by the callers' B2 setups, and the
 //     eliminated/retreat bookkeeping here backs them via A1 conservation;
 //   * the +9900 modal (the raw 0x26ac firepower TOTAL leaking into the modal's
-//     Firepower cell) -- caught by A2b (|firePowerDelta| <= 99) and A4 (no
-//     "9900" reaches the modal string, every Firepower cell |.| <= 99).
+//     Firepower cell) -- caught by A2b (each Firepower cell within its slot-sum
+//     bound) and A4 (no "9900" reaches the modal string).
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -36,18 +36,18 @@
 
 namespace cwg2::harness {
 
-// Elementwise >= for the per-side loss accumulators (the monotonicity test,
-// used by both invariant sweeps).
 // The largest per-slot term of the report's Firepower row: round(9999 x 0.05) (reportFirepowerSums).
 constexpr int kFirepowerSlotTermMax = 500;
 
+// Elementwise >= for the per-side loss accumulators (the monotonicity test,
+// used by both invariant sweeps).
 inline bool ge2(const std::array<int, 2>& x, const std::array<int, 2>& y) { return x[0] >= y[0] && x[1] >= y[1]; }
 
 // ---------------------------------------------------------------------------
 // A4 modal completeness -- drive formatAttackResultModal DIRECTLY and prove the
 // +9900 / single-column class can't recur: both column headers present, all
 // four rows present, every numeric cell parses and matches its AttackResult
-// source, Firepower magnitudes <= 99, and no "9900" sentinel reaches the string.
+// source, Firepower magnitudes within the A2b bound, and no "9900" sentinel reaches the string.
 // ---------------------------------------------------------------------------
 
 // Pull every signed integer token out of one modal line. Labels ("Firepower",

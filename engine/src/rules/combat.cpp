@@ -8,7 +8,6 @@
 #include "gamedata/roster.h"
 #include "rules/abatis_strip.h"
 #include "rules/attack_steps.h"
-#include "rules/fire_estimate.h"
 #include "rules/defenses_this_turn.h"
 #include "rules/fire_terms.h"
 #include "rules/leader_replacement.h"  // rollLeaderCasualty
@@ -1899,9 +1898,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     result.attackerFirePowerDelta = firepowerAfter.attacker - firepowerBefore.attacker;
     result.defenderFirePowerDelta = firepowerAfter.defenders - firepowerBefore.defenders;
 
-    // "Morale/VPs" row (combat.h's own comboMoraleAndVp citation): the SAME
-    // "captured after everything, before returning" moment as the Firepower
-    // deltas just above -- a primary defender destroyed this attack already
+    // "Morale/VPs" row (combat.h's own comboMoraleAndVp citation): captured
+    // after everything, before returning (for the ranged and short wrappers
+    // the Firepower sample's moment too; melee took that one before its tail
+    // refresh) -- a primary defender destroyed this attack already
     // has `men==0` here (resolveRetreatOrDestroy's own zero-out), so it
     // contributes 0 to the attacker's term (a disclosed approximation, see
     // comboMoraleAndVp's own citation). No primary defender (empty target
