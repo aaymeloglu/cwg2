@@ -940,16 +940,9 @@ struct AttackResult {
     AttackRefusal refusal = AttackRefusal::kNone;
     // 00463840's reason 1 (rear) only; the ranged and short paths' rear flag (engineering decision 14).
     bool rearAttack = false;
-    // "Firepower" row (two-column modal): each side's OWN fire-estimate
-    // (fireEstimateForOwnUnit) delta across the attack -- snapshotted before
-    // any casualties and again after all of them, after-minus-before. This is
-    // the DOCUMENTED Task 3/10 HYPOTHESIS for what the modal's Firepower row
-    // shows (combat.md's own caveat: oracle-plausible -- small per-side values
-    // matching the owner's -1/-3 capture -- but NOT instruction-confirmed as
-    // the modal's real source). Replaces the prior `firePower` field, which
-    // printed attackFirePowerTotal's CLAMPED internal TOTAL (0x26ac saturating
-    // for big units) -- an internal per-hit total, never a per-side delta
-    // (Stage 6 playtest bug: the modal was showing that raw saturated number).
+    // The report's "Firepower" row (0048fb20: 48fe0f attacker, 48ff8c defender): each side's
+    // reportFirepowerSums (attack_steps.h) after the attack minus before it (#97). Not
+    // attackFirePowerTotal, the per-shot total.
     int attackerFirePowerDelta = 0;
     int defenderFirePowerDelta = 0;
     // The "Casualties" row: men lost to fire this attack (the defenders', and the attacker's from return

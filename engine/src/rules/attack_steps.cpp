@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "rules/attack_test_seam.h"
+#include "rules/fire_estimate.h"
 #include "rules/movement.h"  // hexDistance
 #include "rules/retreat.h"
 
@@ -29,6 +30,25 @@ int leaderArgFor(const AttackTestSeam* seam, int leaderArg) {
 }
 
 }  // namespace
+
+int menHeldAtTail(const AttackStepInputs& in, int unitIdx) {
+    for (const auto& [unit, men] : in.menBeforeRemoval)
+        if (unit == unitIdx) return men;
+    return in.state.units[size_t(unitIdx)].men;
+}
+
+FirepowerRowSums reportFirepowerSums(const AttackStepInputs& in, const std::vector<int>& defenders) {
+    const RuleTables t = in.tables;
+    const double scale = in.state.scenarioLevel == 3 ? 0.05 : 0.01;  // 0048f7a0 / 00495ea0 on [0x4ec18c]
+    const auto term = [&](int idx) {
+        return roundHalfAway(unitFireEstimate(in.state, idx, t.unitTypes, t.weapons, in.rolls.difficulty,
+                                              menHeldAtTail(in, idx)) * scale);
+    };
+    FirepowerRowSums sums;
+    sums.attacker = term(in.attackerIdx);
+    for (int defenderIdx : defenders) sums.defenders += term(defenderIdx);
+    return sums;
+}
 
 int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire) {
     const RuleTables t = in.tables;

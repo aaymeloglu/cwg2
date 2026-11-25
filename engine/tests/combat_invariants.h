@@ -15,8 +15,8 @@
 //     contact) -- caught structurally by the callers' B2 setups, and the
 //     eliminated/retreat bookkeeping here backs them via A1 conservation;
 //   * the +9900 modal (the raw 0x26ac firepower TOTAL leaking into the modal's
-//     Firepower cell) -- caught by A2b (|firePowerDelta| <= 99) and A4 (no
-//     "9900" reaches the modal string, every Firepower cell |.| <= 99).
+//     Firepower cell) -- caught by A2b (each Firepower cell within its slot-sum
+//     bound) and A4 (no "9900" reaches the modal string).
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -36,6 +36,9 @@
 
 namespace cwg2::harness {
 
+// The largest per-slot term of the report's Firepower row: round(9999 x 0.05) (reportFirepowerSums).
+constexpr int kFirepowerSlotTermMax = 500;
+
 // Elementwise >= for the per-side loss accumulators (the monotonicity test,
 // used by both invariant sweeps).
 inline bool ge2(const std::array<int, 2>& x, const std::array<int, 2>& y) { return x[0] >= y[0] && x[1] >= y[1]; }
@@ -44,7 +47,7 @@ inline bool ge2(const std::array<int, 2>& x, const std::array<int, 2>& y) { retu
 // A4 modal completeness -- drive formatAttackResultModal DIRECTLY and prove the
 // +9900 / single-column class can't recur: both column headers present, all
 // four rows present, every numeric cell parses and matches its AttackResult
-// source, Firepower magnitudes <= 99, and no "9900" sentinel reaches the string.
+// source, Firepower magnitudes within the A2b bound, and no "9900" sentinel reaches the string.
 // ---------------------------------------------------------------------------
 
 // Pull every signed integer token out of one modal line. Labels ("Firepower",
@@ -102,8 +105,8 @@ inline void assertModalWellFormed(const AttackResult& result) {
     REQUIRE(fp.size() == 2);  // [RE gameplay.md:79-85] Firepower row carries BOTH side cells (single-column drops one)
     CHECK(fp[0] == result.attackerFirePowerDelta);  // [INV] cell mirrors its AttackResult source
     CHECK(fp[1] == result.defenderFirePowerDelta);  // [INV]
-    CHECK(std::abs(fp[0]) <= 99);  // [RE combat.md:1410] fire-estimate clamp [0,99] -> delta magnitude <= 99
-    CHECK(std::abs(fp[1]) <= 99);  // [RE combat.md:1410]
+    CHECK(std::abs(fp[0]) <= kFirepowerSlotTermMax);  // the A2b bound below
+    CHECK(std::abs(fp[1]) <= 2 * kFirepowerSlotTermMax);
 
     const std::vector<int> cas = rowInts("Casualties");
     REQUIRE(cas.size() == 2);  // [RE gameplay.md:79-85]
@@ -195,11 +198,11 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         CHECK(result.attackerCasualties <= before.units[size_t(attackerIdx)].men);  // [INV] return fire <= attacker strength
 
     // ---- A2b THE ANTI-+9900 BOUND ----
-    // [RE combat.md:1410] each Firepower cell is a fire-estimate DELTA of two [0,99]-clamped
-    // estimates, so |.| <= 99. The +9900 bug leaked attackFirePowerTotal's clamped 0x26ac
-    // internal TOTAL here instead.
-    CHECK(std::abs(result.attackerFirePowerDelta) <= 99);
-    CHECK(std::abs(result.defenderFirePowerDelta) <= 99);
+    // Each Firepower cell is a difference of slot sums of round(00465a20 x k) (#97): 00465a20 caps at
+    // 9999 and k is at most 0.05, so a slot term is at most 500; one attacker slot, two defender slots.
+    // The +9900 bug leaked attackFirePowerTotal's clamped 0x26ac internal TOTAL here instead.
+    CHECK(std::abs(result.attackerFirePowerDelta) <= kFirepowerSlotTermMax);
+    CHECK(std::abs(result.defenderFirePowerDelta) <= 2 * kFirepowerSlotTermMax);
 
     // ---- A2c supply ----
     for (const BattleUnit& u : after.units) CHECK(u.supply >= 0);         // [INV] a supply counter never goes negative

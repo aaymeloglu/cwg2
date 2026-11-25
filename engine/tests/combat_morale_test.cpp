@@ -18,6 +18,7 @@
 #include "rules/abatis_strip.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/fire_estimate.h"
 #include "rules/retreat.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
@@ -2883,5 +2884,43 @@ TEST_CASE("resolveAttack: the ranged attacker's terrain pair runs after the forw
         REQUIRE(defenderCheck < r.decrementLog.size());
         CHECK(attackerPair < defenderCheck);
         CHECK(firstRecord(r, 1, DecrementSource::kHotLead, 3) < attackerPair);
+    }
+}
+
+TEST_CASE("resolveAttack: the ranged and short wrappers sample the Firepower row's after sums before 0048dee0's "
+          "tail refresh (0048f7a0 at 48e562, 48f560; #97)",
+          "[stage26][report]") {
+    const auto term = [](const RangedDuel& f, const BattleState& st, int idx) {
+        return roundHalfAway(unitFireEstimate(st, idx, f.unitTypes, f.weapons, 0) * 0.05);
+    };
+    SECTION("kShortNoReturn: the attacker cell holds the stat9 it had before the tail's CR 0x1c") {
+        RangedDuel f(4, 5, 101, 102, -1, 502);
+        f.st.scenarioLevel = 3;
+        passDifficultyGate(f.st.units[0]);
+        const BattleState before = f.st;
+        const AttackResult r = f.attack(102);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        REQUIRE(f.st.units[1].men > 0);
+        // No return fire and no attacker refresh before the tail: only the tail moved the attacker's stat9.
+        REQUIRE(f.st.units[0].men == before.units[0].men);
+        BattleState atSample = f.st;
+        atSample.units[0].stat9 = before.units[0].stat9;
+        REQUIRE(term(f, atSample, 0) != term(f, f.st, 0));
+        CHECK(r.attackerFirePowerDelta == term(f, atSample, 0) - term(f, before, 0));
+    }
+    SECTION("kRangedMutual (no tail refresh): a surviving defender's cell is its final term minus its first") {
+        RangedDuel f(4, 5, 101, 103);
+        f.st.scenarioLevel = 3;
+        passDifficultyGate(f.st.units[0]);
+        const BattleState before = f.st;
+        const AttackResult r = f.attack(103);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        REQUIRE(f.st.units[1].men > 0);
+        REQUIRE(f.st.units[1].men < before.units[1].men);
+        CHECK(r.defenderFirePowerDelta == term(f, f.st, 1) - term(f, before, 1));
+        CHECK(r.attackerFirePowerDelta == term(f, f.st, 0) - term(f, before, 0));
+        CHECK(r.defenderFirePowerDelta != 0);
     }
 }

@@ -15,8 +15,15 @@ namespace cwg2 {
 
 struct AttackTestSeam;
 
+// One sample of the report's Firepower row, per side (reportFirepowerSums below).
+struct FirepowerRowSums {
+    int attacker = 0;
+    int defenders = 0;
+};
+
 // The per-shot steps both exchange bodies share: resolveAttack's ranged / short body (combat.cpp) and
 // resolveMeleeAttack (melee_resolution.cpp). One attack's inputs, built once by resolveAttack.
+
 struct AttackStepInputs {
     BattleState& state;
     const LiveRuleTables& tables;  // the map writable for the tails' Abatis strip (#61, stripAbatisAt)
@@ -32,7 +39,22 @@ struct AttackStepInputs {
     // 00462190 copies the records (48b70e / 48c307 / 48d0a6 / 48dcba): trapped defenders and the
     // 48cd74-deleted attacker.
     std::vector<std::pair<int, int>> menBeforeRemoval;
+    // The Firepower row's "after" sums when a wrapper has to take them before returning: the melee tails
+    // sample ahead of their stat9 refresh (resolveMeleeAttack). Unset, resolveAttack samples on return.
+    std::optional<FirepowerRowSums> firepowerAfter;
 };
+
+// A unit's men as 00462190's record copies and 0048f7a0 hold them: `in.menBeforeRemoval`'s entry for a
+// unit the port zeroed early, its current men otherwise.
+int menHeldAtTail(const AttackStepInputs& in, int unitIdx);
+
+// One sample of the report's Firepower row (#97): per side, the sum over its combat slots of
+// round(00465a20(unit) x k), k = 0.01, or 0.05 when the scenario `level=` ([0x4ec18c]) is 3. CR 1 setup
+// 00495ea0 takes the "before" sums (4961ef defenders, 496274 attackers) and 0048f7a0 the "after" sums
+// (48f867, 48f914), over the same slot arrays with no per-slot gate; 0048fb20 prints after - before
+// (48fe0f, 48ff8c). A trapped slot (+0xac 5) still holds its men at 0048f7a0 (menHeldAtTail). The port
+// has one attacker slot (the second, 0x519e3c, is an existing bound).
+FirepowerRowSums reportFirepowerSums(const AttackStepInputs& in, const std::vector<int>& defenders);
 
 // One shot in the original's order: firepower (004654d0 / 00465830, one draw), severity (00462700, no
 // draw), casualties with the leader roll (00462a60 -> 00462b80). `leaderArg` is 00462a60's

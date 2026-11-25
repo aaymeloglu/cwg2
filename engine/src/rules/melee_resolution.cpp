@@ -416,6 +416,9 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     // before the tail refresh below reads the attacker's terrain. Its Fort half is not ported.
     if (result.captured) stripAbatisAt(state, in.tables.map, in.tables.tileInfo, ctx.targetHex);
 
+    // 0048f7a0 (48b716, 48c30f, 48d0ae, 48dcc2) samples the report's Firepower row before that refresh.
+    ctx.in.firepowerAfter = reportFirepowerSums(ctx.in, ctx.defenders);
+
     // Every tail's stat9 refresh (48b726/48b743, 48c31f/48c33c, 48d0be/48d0db, 48dcd1/48dcec; audit F1):
     // 00496e00 runs CR 0x1d on each defender whose out flag is clear (496e4b), then CR 0x1c on A0, at their
     // final hexes and stats. A 0-men unit is skipped (port bound 4).

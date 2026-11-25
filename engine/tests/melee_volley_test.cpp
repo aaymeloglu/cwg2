@@ -11,6 +11,8 @@
 
 #include "battle/battle_model.h"
 #include "combat_test_util.h"
+#include "rules/attack_steps.h"
+#include "rules/fire_estimate.h"
 #include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
@@ -1098,5 +1100,83 @@ TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's 
         REQUIRE_FALSE(r.defenderTrappedDestroyed);
         CHECK(r.defenderTrappedStrength == 0);
         CHECK(r.attackerTrappedStrength == 0);
+    }
+}
+
+TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x k), after minus before "
+          "(00495ea0 4961ef / 496274, 0048f7a0 48f867 / 48f914; #97)",
+          "[stage26][report]") {
+    const auto term = [](const BattleState& st, const CombatFixture& t, int idx, double k, int men) {
+        return roundHalfAway(unitFireEstimate(st, idx, t.unitTypes, t.weapons, 0, men) * k);
+    };
+    SECTION("a sample sums every defender slot; k is 0.05 at scenario level 3; a held-men entry replaces men") {
+        CombatFixture t;
+        BattleModel model = heldChargeTwoDefenders(t, /*rear=*/false, /*d1Breaks=*/false);
+        BattleState& st = model.state;
+        FixedRng rng(20);
+        const LiveRuleTables tables{t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx};
+        const StatRollInputs rolls{0, 0, nullptr};
+        AttackStepInputs in{st, tables, rng, rolls, 0, nullptr, {}, {}, {}};
+        const auto own = [&](int idx, double k) { return term(st, t, idx, k, st.units[size_t(idx)].men); };
+        REQUIRE(own(1, 0.01) > 0);
+        REQUIRE(own(2, 0.01) > 0);
+        FirepowerRowSums sums = reportFirepowerSums(in, {1, 2});
+        CHECK(sums.attacker == own(0, 0.01));
+        CHECK(sums.defenders == own(1, 0.01) + own(2, 0.01));
+
+        st.scenarioLevel = 3;
+        sums = reportFirepowerSums(in, {1, 2});
+        CHECK(sums.attacker == own(0, 0.05));
+        CHECK(sums.defenders == own(1, 0.05) + own(2, 0.05));
+        REQUIRE(own(1, 0.05) != own(1, 0.01));
+        st.scenarioLevel = 2;
+
+        // A slot the port zeroed early reads the men the original still holds at 0048f7a0.
+        const int held = st.units[2].men;
+        st.units[2].men = 0;
+        in.menBeforeRemoval.emplace_back(2, held);
+        CHECK(reportFirepowerSums(in, {1, 2}).defenders == own(1, 0.01) + term(st, t, 2, 0.01, held));
+    }
+    SECTION("a trapped defender's after term uses its held men, melee and ranged") for (const int weapon : {501, 505}) {
+        CAPTURE(weapon);
+        CombatFixture t;
+        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, weapon, 4000},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 3000}});
+        for (BattleUnit& u : model.state.units) standInLine(u);
+        BattleUnit& d = model.state.units[1];
+        d.stat9 = d.stat10 = d.stat11 = 10;  // breaks; stat7/stat8 stay healthy so its term is not 0
+        for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kAttackerHex), 1, t.tileInfo);
+        setHexTerrain(hexRef(t.map, kDefenderHex), 1, t.tileInfo);
+        const BattleState before = model.state;
+        const AttackResult r = attackOnce(model.state, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderTrappedDestroyed);
+        REQUIRE(model.state.units[1].men == 0);
+        const int heldMen = model.state.losses.eliminated[1] - before.losses.eliminated[1];
+        // The trapped unit is not refreshed after the sample, so its final record gives the sampled term.
+        const int after = term(model.state, t, 1, 0.01, heldMen);
+        const int beforeTerm = term(before, t, 1, 0.01, before.units[1].men);
+        REQUIRE(after > 0);
+        CHECK(r.defenderFirePowerDelta == after - beforeTerm);
+    }    SECTION("melee samples after ahead of the tail's stat9 refresh (48b716 before 48b726)") {
+        // A capture moves the attacker onto the target hex, and the tail refresh then reads that hex's
+        // terrain morale. The row holds the stat9 the attacker had on its own hex.
+        CombatFixture t;
+        BattleModel model = decisionPair(t, /*rear=*/false);
+        BattleState& st = model.state;
+        st.scenarioLevel = 3;
+        st.units[1].stat8 = 1;  // breaks before the volleys and leaves (the B10 capture case)
+        setHexTerrain(hexRef(t.map, kAttackerHex), -1, t.tileInfo);
+        const BattleState before = st;
+        const AttackResult r = attackOnce(st, t);
+        REQUIRE(r.ok);
+        REQUIRE(r.captured);
+        BattleState atSample = st;
+        atSample.moveUnit(0, kAttackerHex);
+        refreshUnitMorale(atSample, 0, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx});
+        const int sampled = term(atSample, t, 0, 0.05, atSample.units[0].men);
+        REQUIRE(sampled != term(st, t, 0, 0.05, st.units[0].men));
+        CHECK(r.attackerFirePowerDelta == sampled - term(before, t, 0, 0.05, before.units[0].men));
     }
 }

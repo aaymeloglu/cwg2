@@ -1047,9 +1047,8 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // captures (oracle 33: two columns, right-aligned values). This is the
     // SINGLE SOURCE of the modal's quantities; formatAttackResultModal renders
     // the same table to text. Rows and their per-side sources:
-    //  * Firepower  -- each side's OWN fire-estimate before/after delta
-    //    (AttackResult::attackerFirePowerDelta, the documented Task 3/10
-    //    HYPOTHESIS -- small signed values, not the old saturated raw total).
+    //  * Firepower  -- each side's slot sum of 00465a20 terms, after minus
+    //    before (AttackResult::attackerFirePowerDelta; #97).
     //  * Casualties -- men lost per side (attacker = return-fire casualties,
     //    defender = forward-round casualties). Unsigned counts.
     //  * Morale/VPs -- AttackResult::attackerMoraleChange/defenderMoraleChange
