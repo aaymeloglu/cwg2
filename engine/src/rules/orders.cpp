@@ -184,8 +184,8 @@ ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const W
 // N*d*m (466fa5..466fad), 00466ff0 (stat7) N*m*d (467155..46715d). A leader +0x70 at or below 30
 // gives N' <= 0: no recovery. At any difficulty != 0, m is 3.0 when `hqNearInLine`
 // (commandingHqNearInLine, 466f3c..466f96 / 4670ec..467146). PORT BOUND: d reads
-// leaderInfluenceValue, which omits 0044aed0's 0044b8b0 rescale and difficulty != 0 echelon blends of
-// the +0x70 slot (#54); near a rating of 30 that can turn the recovery on or off.
+// leaderInfluenceValue, which omits 0044aed0's difficulty != 0 echelon blends of the +0x70 slot (#54
+// part 3); near a rating of 30 that can turn the recovery on or off.
 enum class SettleProduct { kNone, kNdm, kNmd };
 int settleScaledN(const BattleState& state, const BattleUnit& unit, int n, int difficulty, bool hqNearInLine,
                   SettleProduct product) {

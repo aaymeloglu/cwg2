@@ -807,6 +807,12 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
     return out;
 }
 
+int leaderHealthRescale(int stat, int health) {
+    // 0044b8f0 (44b8f0..44b90d): (health - 99) / 2 by cdq; sub; sar, then * stat, idiv 100. Both
+    // divisions truncate toward zero, as C++ int division does.
+    return stat * (100 + (health - 99) / 2) / 100;
+}
+
 double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot) {
     // 0044aed0: u6 feeds +0x68, u7 +0x6c, u8 +0x70 (combat.h's citation has the slot
     // mapping). The record is the unit's own leader (44af08..44af17) unless the unit has
@@ -816,8 +822,11 @@ double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, Le
     // commander in the original; a commanderless attached org (-1 here) reads as no
     // leader rather than the own leader. A unit without a resolved leader reads 0 before
     // the clamp.
-    // Not ported (port bounds): the u6/u7/u8 health rescale of 0044b8b0 (44af63) and the
-    // difficulty != 0 neighbouring-echelon blends (44af7e..44b0a3, 44b0c7..44b191).
+    // Order (44aef7..44b209): copy, attached override, rescale of the copied record by its
+    // own health (44af63 -> 0044b8b0, unconditional, once), blends, clamp. The rescale acts
+    // on the copy: the stored record keeps its raw u6/u7/u8.
+    // Not ported (port bound): the difficulty != 0 neighbouring-echelon blends
+    // (44af7e..44b0a3, 44b0c7..44b191), which sit between the rescale and the clamp.
     const bool attached = unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size();
     const int leaderIdx = attached ? state.orgs[size_t(unit.attachedOrgIdx)].commanderIdx : unit.leaderIdx;
     int raw = 0;
@@ -826,6 +835,7 @@ double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, Le
         raw = slot == LeaderInfluenceSlot::kMoraleBlend    ? leader.u6
               : slot == LeaderInfluenceSlot::kSeverityBias ? leader.u7
                                                             : leader.u8;
+        raw = leaderHealthRescale(raw, leader.health);
     }
     // 44b197..44b209: every slot is clamped to [1, 99] before any reader sees it.
     return double(std::clamp(raw, 1, 99));
@@ -1124,9 +1134,9 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     // combat.md's "Leader-blend term" section, still unported) -- NEITHER
     // of which is the ROSTER's unrelated `leaderIdx` field (a different
     // structure entirely; a prior draft of this comment wrongly conflated
-    // the two). The attached-org commander override is ported (Stage 16
-    // T2d); the health rescale and the difficulty != 0 adjacency blends
-    // stay port bounds (combat.h's own citation has the full disclosure).
+    // the two). The attached-org commander override (Stage 16 T2d) and
+    // the health rescale (Stage 28) are ported; the difficulty != 0 adjacency
+    // blends stay a port bound (combat.h's own citation has the full disclosure).
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const double leaderRaw = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint);
     const int breakPoint = roundHalfAway((200.0 - leaderRaw) * 0.2 - 10.0);

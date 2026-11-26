@@ -9470,3 +9470,45 @@ DEVIATION, which would also cover the melee port's `kLiftedHexId` read.
   refuses at two occupants.
 - Melee (`48b4b2` → `48b6cb`, `48ce46` → `48d063`): same lift and relocation, already ported; step 1 can fail
   there on shipped data (Q14).
+
+## Stage 28 — #54 part 1: `0044b8b0`, the leader health rescale (2026-11-26)
+
+Pins: `re/export/stage28-evidence/pins-54.md` (bytes via `re/export/stage15-evidence/disasm.py`; one pass).
+
+- **Formula.** `0044b8f0(stat, health)` (`44b8f0..44b90d`): `stat * (100 + (health − 99) / 2) / 100`, both
+  divisions signed and truncating (`cdq; sub; sar` and `idiv`). Identity at health 98..100; factor 91 at 80,
+  80 at 59, 51 at 0. `0044b8b0(block)` applies it to block `+0x70`, `+0x6c` and `+0x68`, each from block
+  `+0x78` (health), and writes nothing else.
+- **Order in `0044aed0`** (`44aed0..44b218`): copy the unit's own leader record to the scratch `0x5028e0`
+  (`44aef7..44af17`) → attached-org commander override (`44af19..44af54`) → **rescale of that scratch by its
+  own health, `44af5e push; 44af63 call 0044b8b0`** (the join of both paths: unconditional, once per call, no
+  difficulty or side gate) → the two blends (part 3; each neighbour record is copied to a stack block and
+  rescaled by its own health first, `44afd9`, `44b147`) → clamp `[1, 99]` (`44b197..44b209`) → return. The
+  rescale acts on copies; `g_LeaderTable` keeps the raw ratings and the scratch is refilled on every call.
+- **Ported.** `leaderHealthRescale` (`rules/combat.cpp`), applied in `leaderInfluenceValue` to the selected
+  record (own leader, or the attached org's commander) before the clamp. `LeaderState::health` is block
+  `+0x78` (`.LDR` f10, the wound roll, 99 on a mint; Q10). No state or save change. Every port reader of the
+  block goes through that accessor (reader table in the pins, section 6).
+- **Still the port bound (part 3).** At difficulty ≠ 0: the first blend (`44af7e..44b0a3`) when roster `+0xdc`
+  > 0 and `0044acf0` finds a unit; the second (`44b0c7..44b191`) when roster `+0xe0` > 0, the unit is not
+  attached, and `0044ade0` finds a unit with an in-range `+0xc4`. At difficulty 0 the block is exactly
+  record, rescale, clamp.
+- **Display twin.** `0044b220` (`input_BuildSelectedUnitInfo`; callers `49bb12`, `49d837`, unit-panel draws)
+  builds the same block into `0x502840` with the same rescale placement (`44b366`, and `44b45c`/`44b68b` on
+  the neighbours); its override and blends carry extra conditions (decomp only). `0049ba10` prints its three
+  slots beside the difference from `0044b7a0`'s raw block (copy, override, clamp; no rescale, no blend). The
+  port's HUD has no rating readout.
+- **Readers of the block not ported:** the morale-bar colour (`00464e00`, `004650b0`), the march fatigue pair
+  (`0045df00`, `0045e100`; `+0x6c`), `00475450` "check leader levels" (`+0x78` < 61 → modal 0x67), the
+  expanded stat block `0049c5e0`.
+- **Evidence.** No dump holds `g_LeaderTable` or the scratch, and the HARDEE1 dumps only exercise the
+  identity (no unit reads the one wounded leader), so the 46-of-46 stat9 check is unchanged and does not
+  test this. The formula rests on the bytes. Corpus smoke case: STONES1 unit 2035 reads its attached
+  commander S.S. Fry (80/80/80, health 80) as 72 in every slot.
+- **Tests** (`attached_org_test.cpp`, `[stage28][leader-health]`): the helper's discriminating table (99@80
+  → 90, 99@98 → 99, 99@97 → 98, 99@0 → 50, 1@80 → 0); the accessor (own leader and attached commander with
+  different healths, 1@80 clamped back to 1, the stored rating unchanged, the top clamp); a wounded leader
+  lowering a refreshed stat9 by 2; the STONES1 case.
+- **Grinds** (21 runs, the Stage 16 set): one line changes. 2VICKS5 AI seat: Ransom's Bde's leader is
+  wounded to health 92 in Moore's Bde's melee (factor 97: u6 75 → 72), so its stat9 after that attack is 70,
+  not 71. No shipped scenario in the set starts with a wounded leader read by a unit.
