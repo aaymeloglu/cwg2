@@ -1,0 +1,10 @@
+WEAPON.TXT Range==1 rows by (state, UnitType): [(('disabled', ';'), 5), (('enabled', '1003'), 7)]
+UNITTYPE id -> (class, Stack): [(1001, (1, 1)), (1002, (2, 1)), (1003, (3, 1)), (1004, (5, 1)), (1005, (6, 1)), (1006, (7, 2)), (1007, (8, 2)), (1008, (9, 0)), (1009, (10, 2)), (1010, (11, 0)), (1011, (12, 0)), (1012, (12, 0)), (2001, (4, 1)), (2002, (4, 1)), (2003, (4, 1)), (2004, (4, 1))]
+own hex elevation != 0                   414
+reinforcement                            59
+specialists                              414
+stacked at start                         21
+stacked at start, mate Stack tier 2      21
+.TMD row 0 col 0 over the maps: [('0', 213)]
+stacked examples: [('2VICKS1', 1017, 4113, 'mate', 1006, 1006), ('2VICKS2', 1017, 4113, 'mate', 1006, 1006), ('2VICKS3', 1017, 4113, 'mate', 1006, 1006), ('2VICKS4H', 1017, 4113, 'mate', 1006, 1006), ('2VICKS5', 1017, 4113, 'mate', 1006, 1006)]
+Specialist .UDT col 18 (formation) by (value, state): [(('0', 'on map'), 355), (('0', 'reinforcement'), 59)]

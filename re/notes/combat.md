@@ -9414,3 +9414,59 @@ defender slots keep their pre-fire `00464330` values for the `48e5aa` gate. The 
 resolves (entry `+0xac` 0, one attacker slot). This extends the Q17 bound (whether a unit with a non-zero
 `+0xac` can attack is U); issue to be filed by the coordinator. Mutation checks: `re/export/stage21-evidence/mutate.py`
 (11 mutations of the gates, the hexes, the overlay clear, the cell rebuild and the restore; all killed).
+
+## Stage 27 — #51: `0048dee0`'s lift and unconditional `00498990(0)` (2026-11-26)
+
+Pins, labels and evidence: `re/export/stage27-evidence/pins-51.md`. This is the independent check of Stage 16 T1
+Q14's one-derivation items (`004974c0`, `00498990`, `004dca30` re-read in bytes; they stand) and the answer to
+#51's open question.
+
+**Conclusion.** The relocation is a no-op on shipped data (two conditions below: the #45 flee and a non-zero
+seed). The lift is not: it changes every `0048dee0` defender's retreat check, and it re-sorts a stacked
+attacker's hex. So #51 does not close on notes alone.
+
+**Open ruling (Andy).** The lifted read is a cell −1 read of zeroed memory, which makes the defender's
+elevation term −elev(own hex) (squared for Range ≤ 1). Either port it as the melee port does (Stage 16, before
+the 2026-11-23 rule on original defects, so a precedent and not a ruling), or rule it a defect and record a
+DEVIATION, which would also cover the melee port's `kLiftedHexId` read.
+
+- **`004974c0` only lifts** (bytes): `+0x8c/+0x90/+0x94` ← −1, then `00412950` on the old cell (occupant list
+  in roster order, count, owner from each remaining occupant, u2 and label index recomputed to the same
+  values). No facing, formation, MP, `+0xac`, fog or global write. `00497550` is the inverse on the new cell.
+- **Step 1 of `00498990(0)` does not fail for a `0048dee0` attacker on shipped data.** `004dca30(own hex,
+  attacker, 1)` refuses on: off-map; two occupants; an occupant of the other side; a stack-mate whose
+  UNITTYPE `+0x34` is 0 or equal to the attacker's; Flee outside 1..19; the coast ladder. Range 1 is carried
+  only by class 3 (WEAPON.TXT: all 7 Range-1 rows are UnitType 1003; model). For class 3: no shipped hex is
+  enterable yet Flee-refused, no at-start Specialist stands on a refused hex, and all 21 stacked Specialists
+  have a tier-2 mate (model). The defenders' `00498be0` search skips the attacker's hex at all five mode-0
+  probes (bytes). So the attacker is re-placed on its own hex and slot 0 takes neither tail.
+- **One refusal stays open, and it belongs to #45:** a routed defender's `00497760` flee (`48e531`, run while
+  the attacker is lifted) picks its stop hex through `00498000`, which does not test `g_ComboAttackerHex`
+  (decomp only). If it stops on the vacated hex, step 1 refuses and step 2 or 3 moves the attacker. The port
+  resolves a routed defender through the same `00498be0` search as a retreat (`retreatOrDestroy`, which
+  excludes the attacker's hex) and has no post-rout flee, so this cannot differ until #45 is ported; #45 must
+  then run inside the lifted window.
+- **The lift itself is visible in every `0048dee0` attack** (bytes for the reads; zero cell (prior) Q15): each
+  defender's `00463f20` at `48e47b` runs after the lift, so `00464f70` reads the attacker's hex as cell −1:
+  elevation 0 against a defender hex elevation of 3..15 (every shipped hex; squared with sign for a defender
+  with Range ≤ 1), and an opponent-hex terrain term of `.TMD` row 0 col 0 = 0 (all 213 maps). No recorded dump
+  covers it (`re/dumps/dyntrace-oracle-w3` holds five melee attacks; the `kLiftedHexId` tests are unit tests
+  of the zero cell); `00464f70`'s return at `464187` during a Specialist attack would. The `00463df0`
+  pass (`48e3bb`) runs before the lift. This is Q15's "Port needs" for `0048dee0`, still unported: the port's
+  `kShortNoReturn` retreat check reads the attacker's real hex. The melee port already has it
+  (`melee_resolution.cpp` `liftAttacker`, `kLiftedHexId`).
+- **Stack order:** the move executor appends an entering unit (`45d471`; a class-2 unit goes to the front,
+  `45d492..45d4b6`), and the re-place rebuilds in roster order, so a stacked Specialist's hex is re-sorted by
+  a short-range attack. The port keeps arrival order there. A non-roster order only lasts until the next
+  rebuild of that cell: `00412b90` redoes every cell on each unit deletion (`46c7d0`), Undo and load
+  (Stage 26 pins), which the port's `unitsAt` does not follow either (issue draft).
+- **Seed** (`496024`/`49602a`, bytes): unchanged from Q14/Q17. An attacker entering with `+0xac` 1 or 2 takes
+  the matching `00498990` tail even though step 1 admits; whether such a unit can attack is still U.
+- **Port change (not written):** in `resolveFireExchange` (`rules/combat.cpp`), `kShortNoReturn` only: rout
+  checks with the attacker on the board; `state.moveUnit(attacker, kLiftedHexId)`; retreat checks and
+  `resolveDefenderSlotOutcome` per defender; then `relocateBrokenAttacker(state, attacker, 0,
+  attackerHexAtStart, defenderHex, t)` (steps 1–4 on the lifted unit, roster-order re-place, no tail for
+  slot 0). `chooseAttackerRelocation` must not be called on an unlifted stacked attacker: `admitsUnit`
+  refuses at two occupants.
+- Melee (`48b4b2` → `48b6cb`, `48ce46` → `48d063`): same lift and relocation, already ported; step 1 can fail
+  there on shipped data (Q14).
