@@ -91,8 +91,7 @@ TEST_CASE("resolveAttack: the attacker's shot takes the scale-down flag in 0048c
         BattleModel model = setUp(reason);
         BattleState& st = model.state;
         FixedRng rng(20);
-        refreshUnitMorale(st, 1, tables);  // CR 1 setup (#99): the defender slot, then the attacker
-        refreshUnitMorale(st, 0, tables);
+        st = stateAtSetup(st, tables, {1, 0});  // CR 1 setup (#99): the defender slot, then the attacker
         refreshUnitMorale(st, 1, tables);  // CR 0x1d on the unbroken defender
         const bool rear = reason != MeleeDispatchReason::kOrdinary;
         if (!rear) {

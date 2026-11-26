@@ -1789,7 +1789,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // CR 1 setup's stat9 refresh (#99), once per attack in all four wrappers (48ad05, 48c64f, 48dffe,
     // 48e841): 00495ea0 stores 00467860 into +0x7c for every defender slot (49618a / 49619f), then every
     // attacker slot (49620f / 496224), each just ahead of its own "before" term. No per-slot gate. The
-    // second attacker slot (0x519e3c, the artillery-duel answer) is the existing one-slot bound.
+    // attacker loop's second iteration ([0x519e7c] == 2, slot A1 at 0x519e3c) stores one too and is not
+    // ported: the one-attacker-slot bound (#11, #86).
     for (int defenderIdx : defenders) refreshUnitMorale(state, defenderIdx, tables);
     refreshUnitMorale(state, attackerIdx, tables);
     // The Firepower row's "before" sums: CR 1 setup, every slot, before any exchange step (4961ef, 496274).
@@ -1886,6 +1887,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // live history input and the established exchange behavior. That timing
     // limitation is distinct from price sampling; reading strength here is
     // NOT equivalent once the pricing unit has suffered combat casualties.
+    // The original's credit precedes the wrapper, so CR 1 setup's stat9 refresh already reads it (#105).
     if (opts.charge && isMeleeDispatch(result.dispatch)) {
         result.charged = true;
         BattleUnit& pricingUnit = state.units[0];

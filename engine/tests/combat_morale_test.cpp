@@ -1293,8 +1293,8 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
             a.stat7 = a.stat8 = 25;
             a.stat10 = a.stat11 = 99;  // CR 1 setup refreshes stat9 from stat7/8/10/11 (#99): 50 here
             a.supply = supply;
-            BattleState atSetup = f.st;
-            REQUIRE(refreshUnitMorale(atSetup, 0, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx}) == 50);
+            REQUIRE(stateAtSetup(f.st, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx}, {0})
+                        .units[0].stat9 == 50);
             BattleUnit& d = f.st.units[1];
             d.stat7 = d.stat8 = 50;
             d.stat10 = d.stat11 = 40;
@@ -2898,9 +2898,7 @@ TEST_CASE("resolveAttack: the ranged and short wrappers sample the Firepower row
     };
     // CR 1 setup's stat9 refresh of both slots (#99), which the "before" terms read.
     const auto atSetup = [](const RangedDuel& f) {
-        BattleState st = f.st;
-        for (int idx : {1, 0}) refreshUnitMorale(st, idx, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx});
-        return st;
+        return stateAtSetup(f.st, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx}, {1, 0});
     };
     SECTION("kShortNoReturn: the attacker cell holds the stat9 it had before the tail's CR 0x1c") {
         RangedDuel f(4, 5, 101, 102, -1, 502);

@@ -259,8 +259,8 @@ TEST_CASE("0048c510 ratchets the attacker before any fire (48c78e), so its own o
         return model;
     };
     // CR 1 setup on both slots, then CR 0x1d on the defender, as before the ratchet.
-    const auto ratchetState = [&](BattleState st) {
-        for (int idx : {1, 0, 1}) refreshUnitMorale(st, idx, tables);
+    const auto ratchetState = [&](const BattleState& before) {
+        BattleState st = stateAtSetup(before, tables, {1, 0, 1});
         REQUIRE(st.units[0].stat9 == 33);
         return st;
     };
@@ -1114,9 +1114,8 @@ TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x 
         return roundHalfAway(unitFireEstimate(st, idx, t.unitTypes, t.weapons, 0, men) * k);
     };
     // The state the "before" terms read: CR 1 setup has refreshed the defender slot, then the attacker (#99).
-    const auto atSetup = [](BattleState st, const CombatFixture& t) {
-        for (int idx : {1, 0}) refreshUnitMorale(st, idx, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx});
-        return st;
+    const auto atSetup = [](const BattleState& st, const CombatFixture& t) {
+        return stateAtSetup(st, tablesOf(t), {1, 0});
     };
     SECTION("a sample sums every defender slot; k is 0.05 at scenario level 3; a held-men entry replaces men") {
         CombatFixture t;
@@ -1207,8 +1206,7 @@ TEST_CASE("CR 1 setup stores a refreshed stat9 for every defender slot, then the
                                                        {2001, 1, kDefenderHex, 9001, 501, 1000}});
             for (BattleUnit& u : model.state.units) standInLine(u);
             model.state.scenarioLevel = 3;  // k = 0.05: one slot's term shows a few points of stat9
-            BattleState fresh = model.state;
-            for (int idx : {0, 1, 2}) refreshUnitMorale(fresh, idx, tables);
+            BattleState fresh = stateAtSetup(model.state, tables, {1, 2, 0});
             BattleState stale = fresh;
             stale.units[size_t(staleSlot)].stat9 = model.state.units[size_t(staleSlot)].stat9;
             const auto term = [&](const BattleState& st) {

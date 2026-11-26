@@ -774,9 +774,10 @@ TEST_CASE("Stage 16 T2c: the morale checks' fire ratios read 00466190 at the cal
 
 TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to both shots and the defender's morale",
           "[stage16][fire-terms]") {
-    // Attacker: 600 healthy men, stat10/11 10; CR 1 setup refreshes its stat9 to 56 (#99), so term1 is 2.66
-    // at difficulty 0 and (1 + 10 + 10 + 56) * 0.01 = 0.77 otherwise. Defender: 10000 men at stat7/8 10 (strength 1056, refreshed stat9 ~40, attack
-    // number under .9) with stat10/11 99, so its term1 is ~2.5 at difficulty 0 and ~2.39 otherwise. At
+    // CR 1 setup refreshes both units' stat9 before any fire (#99). Attacker: 600 healthy men, stat10/11 10,
+    // refreshed to 56, so term1 is 2.66 at difficulty 0 and (1 + 10 + 10 + 56) * 0.01 = 0.77 otherwise.
+    // Defender: 10000 men at stat7/8 10 (strength 1056, attack number under .9) with stat10/11 99, refreshed
+    // to 43, so its term1 is 2.53 at difficulty 0 and (1 + 99 + 99 + 43) * 0.01 = 2.42 otherwise. At
     // difficulty 0 the attacker's shot over the defender's own is over .5 (unsupported: 00464330 and the
     // morale check rout it); at difficulty 1 it is under .5 (supported: it stands). Stage 16 T5: the
     // defenders fire first (0048aba0), a routing defender at x1/6, and the attacker answers from what is
@@ -791,9 +792,10 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
         def.men = def.origMen = 10000;
         def.stat7 = def.stat8 = 10;
         standInLine(def);  // an ordinary melee (not a 00463840 surprise target)
-        BattleState atSetup = f.st;
-        REQUIRE(refreshUnitMorale(atSetup, 0, {f.fx.unitTypes, f.fx.weapons, f.fx.map, f.fx.tileInfo, f.fx.terrFx,
-                                               f.fx.transFx}) == 56);
+        const BattleState atSetup = stateAtSetup(
+            f.st, {f.fx.unitTypes, f.fx.weapons, f.fx.map, f.fx.tileInfo, f.fx.terrFx, f.fx.transFx}, {1, 0});
+        REQUIRE(atSetup.units[0].stat9 == 56);
+        REQUIRE(atSetup.units[1].stat9 == 43);
         FixedRng rng(20);
         AttackOptions opts;
         opts.eligibility.difficulty = difficulty;
@@ -809,7 +811,11 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
 
     const AttackResult intermediate = run(1);
     REQUIRE(intermediate.ok);
-    CHECK(intermediate.defenderCasualties == 2);  // the attacker's shot at term1 0.77, after the volley
+    // The standing defender's volley (0048aba0 computes it after CR 1) at its setup stat9 43: term1 2.42. It
+    // was 22 at the hand-set stat9 99 (term1 2.98) before #99.
+    CHECK(intermediate.attackerCasualties == 18);
+    // The attacker routs in this run, so its answer is a routed attacker's shot at term1 0.77.
+    CHECK(intermediate.attackerOutcomeKind == CombatOutcomeKind::kRout);
+    CHECK(intermediate.defenderCasualties == 2);
     CHECK(intermediate.defenderOutcomeKind == CombatOutcomeKind::kNone);
-    CHECK(intermediate.attackerCasualties == 18);  // a standing defender's volley at its difficulty-1 term1
 }

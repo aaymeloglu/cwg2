@@ -33,6 +33,7 @@ using cwg2::rules_test::CombatFixture;
 using cwg2::rules_test::healthyCombatModel;
 using cwg2::rules_test::ScriptedRng;
 using cwg2::rules_test::standInLine;
+using cwg2::rules_test::stateAtSetup;
 using cwg2::test::CorpusRuleTables;
 using cwg2::test::loadCorpusRuleTables;
 
@@ -420,8 +421,7 @@ TEST_CASE("[corpus] #99: CR 1 setup's stat9 refresh gives the dumped Firepower b
     const StatRollInputs rolls{0, 0, nullptr};
     const AttackStepInputs in{st, live, rng, rolls, r.attackerIdx, nullptr, {}, {}, {}};
     const FirepowerRowSums carried = reportFirepowerSums(in, {r.defenderIdx});
-    refreshUnitMorale(st, r.defenderIdx, live);
-    refreshUnitMorale(st, r.attackerIdx, live);
+    st = stateAtSetup(st, live, {r.defenderIdx, r.attackerIdx});
     const FirepowerRowSums atSetup = reportFirepowerSums(in, {r.defenderIdx});
     CHECK(atSetup.attacker == row.beforeAttacker);
     CHECK(atSetup.defenders == row.beforeDefender);

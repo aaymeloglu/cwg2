@@ -3558,35 +3558,41 @@ Bytes via `re/export/stage15-evidence/disasm.py`; mutation script in `re/export/
   terrain Morale at the unit's hex, `0.2 x` history, weapon Morale effect, clamp 1..99).
 - **Ported.** `resolveAttack` refreshes every entry of `defenders`, then the attacker, just ahead of the
   "before" sample: after `00463840`, the dug-in clear and the slot fixups, before any exchange step. One
-  site covers the four wrappers. Port bounds: one attacker slot (`0x519e3c` is not modelled); the Charge
-  credit to `historyStat` still lands after the exchange (`0044d2b0` credits it before the wrapper, so the
-  original's setup refresh already reads it).
+  site covers the four wrappers. Port bounds: the attacker loop's second iteration (`[0x519e7c] == 2`,
+  slot A1 at `0x519e3c`) also stores a refreshed stat9 and is not ported (the one-attacker-slot bound,
+  #11 / #86); the Charge credit to `historyStat` still lands after the exchange (`0044d2b0` credits it
+  before the wrapper, so the original's setup refresh already reads it; #105).
 - **Dumps (`dyntrace-oracle-w3`).** `melee_oracle_test.cpp` now runs the port's refresh on each attack's
   start state: the "before" sums come out 10 of 10 (3/13, 26/11, 24/8, 22/5, 17/3), and the a2-a5 replay
-  gives the dumped rows −4/−4, −3/−3, −3/−2, 0/−2 (a2 read −6/−4 before the port). How the three Stage 26
-  misses read now:
+  gives the dumped rows −4/−4, −3/−3, −3/−2, 0/−2 (a2 read −6/−4 before the port). The "10 of 10" is 9
+  terms from dumped start rows plus 1 (defender 38 in attack 3) from the inferred `kA3InferredStart`.
+  The "#99 before sums" test case calls the refresh itself, so it checks the formula; the site in
+  `resolveAttack` is covered by the a2 replay row and by the `melee_volley_test.cpp` and
+  `indirect_fire_test.cpp` cases. The dumps are consistent with the setup store and do not single it
+  out. How the three Stage 26 misses read now:
   - Defender 38 in attack 3 was never a refresh miss: `fp_row_check.py` used the after-attack-2 record,
     and a turn boundary lies between (the fixture's `kA3InferredStart`, stat7/stat8 72/60). From that row
     the term is 8 with or without a refresh.
   - Attacker 10 (attack 2) moved before attacking, and `0045c1e0` (the move) stores `00467860` into
     `+0x7c` at two sites (`45c218`/`45c22d`, `45cbaf`/`45cbc7`; which branch each is was not read). The
     replay skips the move, so its row needs the setup refresh; the session did not. The port's move
-    does not refresh stat9 (`movement.cpp` has no call).
+    does not refresh stat9 (`movement.cpp` has no call; #104).
   - Attacker 42 (attack 1) is 76 at setup from its baseline stats. Its dumped 75 after the attack is the
     refresh at its post-attack stat7/stat8 (82/76). `0048e740` does not refresh the attacker again there:
     the attacker check needs a standing Range > 1 defender (`48f22c..48f253`; unit 38's weapon is Range
     0). So the 75 is a later store, and Stage 26's "CR 1 is the remaining writer" does not hold.
   - The unit panel is such a store: `0049d120` (`49d2ff call 00467860`, `49d31b mov [..+0x7c], eax`) and
     the expanded view `0049c5e0` (`49c6d5`, `49c6e3`) recompute and store stat9 whenever they draw a
-    unit. Not ported; which units they draw, and when, was not chased.
+    unit. Not ported (#103); which units they draw, and when, was not chased.
   So the dumps are consistent with the setup refresh and do not single it out. It rests on the bytes.
 - **#68.** The replay's stat9 for 2021 after a5 is unchanged (41 against the dumped 39). The port's refresh
   on the dumped final record (history 8) at its final hex 6958 gives 39, and 40 at 6959: the dump holds a
   refresh taken after the retreat and after the history writes, which the found branch (`498f90`, before
-  the move) does not give. Consistent with the panel store; not established.
+  the move) does not give. Consistent with the panel store (#103); not established.
 - **Fixtures that moved.** Ten tests carried a hand-set stat9 the setup refresh now replaces: the fixture
   was given refresh inputs that hold the intended value, or the pinned numbers were recomputed (each
-  site has a `#99` comment). The Stage 26 Firepower tests take their "before" from a refreshed copy.
+  site has a `#99` comment). The Stage 26 Firepower tests take their "before" from a refreshed copy
+  (`stateAtSetup`, `combat_test_util.h`).
 - **Grinds** (the Stage 16 seeded set, before and after): 8 of 10 runs change, each from its first attack,
   where a load-time stat9 of 90 becomes the refreshed value (BULL1: 104 defender casualties to 101;
   HARDEE1: 28 attacker casualties to 27); later lines carry that difference. 2FRED1, 2VICKS1 and the two

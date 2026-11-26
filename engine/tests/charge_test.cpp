@@ -976,9 +976,8 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
         leader.u6 = leader.u7 = leader.u8 = 99;
         st.leaders.push_back(leader);
         st.units[1].leaderIdx = int(st.leaders.size()) - 1;
-        BattleState atSetup = st;
-        REQUIRE(refreshUnitMorale(atSetup, 1, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}) ==
-                62);
+        REQUIRE(stateAtSetup(st, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}, {1})
+                    .units[1].stat9 == 62);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
                                              {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
                                              rng, nullptr, opts);

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
@@ -314,6 +315,14 @@ inline LeaderRecord makeCapNeverBindsLeader() {
     l.id = 9000;
     l.u7 = 99;
     return l;
+}
+
+// The state CR 1 setup leaves (#99: 00495ea0 49618a / 49620f): `st` with the stat9 of each of `slots`
+// refreshed and stored, in the order given (the original's is every defender slot, then the attacker).
+// For a test's "before" mirror of resolveAttack, or to read a fixture unit's setup stat9.
+inline BattleState stateAtSetup(BattleState st, const RuleTables& tables, std::initializer_list<int> slots) {
+    for (int idx : slots) refreshUnitMorale(st, idx, tables);
+    return st;
 }
 
 // Independently re-derives `refreshUnitMorale`'s own expected result
