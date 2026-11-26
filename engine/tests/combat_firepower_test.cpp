@@ -774,8 +774,8 @@ TEST_CASE("Stage 16 T2c: the morale checks' fire ratios read 00466190 at the cal
 
 TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to both shots and the defender's morale",
           "[stage16][fire-terms]") {
-    // Attacker: 600 healthy men, stat10/11 10; CR 1 setup refreshes its stat9 to 53 (#99), so term1 is 2.63
-    // at difficulty 0 and (1 + 10 + 10 + 53) * 0.01 = 0.74 otherwise. Defender: 10000 men at stat7/8 10 (strength 1056, refreshed stat9 ~40, attack
+    // Attacker: 600 healthy men, stat10/11 10; CR 1 setup refreshes its stat9 to 56 (#99), so term1 is 2.66
+    // at difficulty 0 and (1 + 10 + 10 + 56) * 0.01 = 0.77 otherwise. Defender: 10000 men at stat7/8 10 (strength 1056, refreshed stat9 ~40, attack
     // number under .9) with stat10/11 99, so its term1 is ~2.5 at difficulty 0 and ~2.39 otherwise. At
     // difficulty 0 the attacker's shot over the defender's own is over .5 (unsupported: 00464330 and the
     // morale check rout it); at difficulty 1 it is under .5 (supported: it stands). Stage 16 T5: the
@@ -791,6 +791,9 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
         def.men = def.origMen = 10000;
         def.stat7 = def.stat8 = 10;
         standInLine(def);  // an ordinary melee (not a 00463840 surprise target)
+        BattleState atSetup = f.st;
+        REQUIRE(refreshUnitMorale(atSetup, 0, {f.fx.unitTypes, f.fx.weapons, f.fx.map, f.fx.tileInfo, f.fx.terrFx,
+                                               f.fx.transFx}) == 56);
         FixedRng rng(20);
         AttackOptions opts;
         opts.eligibility.difficulty = difficulty;
@@ -806,7 +809,7 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
 
     const AttackResult intermediate = run(1);
     REQUIRE(intermediate.ok);
-    CHECK(intermediate.defenderCasualties == 2);  // the attacker's shot at term1 0.74, after the volley
+    CHECK(intermediate.defenderCasualties == 2);  // the attacker's shot at term1 0.77, after the volley
     CHECK(intermediate.defenderOutcomeKind == CombatOutcomeKind::kNone);
     CHECK(intermediate.attackerCasualties == 18);  // a standing defender's volley at its difficulty-1 term1
 }

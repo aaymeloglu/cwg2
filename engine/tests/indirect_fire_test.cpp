@@ -246,9 +246,12 @@ TEST_CASE("resolveAttack feeds the indirect multiplier into the forward shot", "
     // the tree is only an intervening hex, so nothing else in the exchange differs.
     const auto casualties = [](bool blocked) {
         auto f = blocked ? fx(202, {{205, 1}}, {203}) : fx(202, {{205, 1}});
-        // CR 1 setup refreshes the gun's stat9 from stat7/8/10/11 (#99): 80 with these, 45 without, where
-        // both shots round to the same loss.
+        // CR 1 setup refreshes the gun's stat9 from stat7/8/10/11 (#99): 80 with these. With the fixture's
+        // stat10/11 of 0 the refreshed gun is weak enough that both shots round to the same loss.
         f.state.units[0].stat10 = f.state.units[0].stat11 = 99;
+        BattleState atSetup = f.state;
+        REQUIRE(refreshUnitMorale(atSetup, 0, {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles,
+                                               makeUniformTerrFx(), f.trans}) == 80);
         StdRng rng(1);
         AttackOptions opts;
         opts.indirect = IndirectShot{205, true, 205, !blocked, 1};

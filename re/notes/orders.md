@@ -3568,8 +3568,10 @@ Bytes via `re/export/stage15-evidence/disasm.py`; mutation script in `re/export/
   - Defender 38 in attack 3 was never a refresh miss: `fp_row_check.py` used the after-attack-2 record,
     and a turn boundary lies between (the fixture's `kA3InferredStart`, stat7/stat8 72/60). From that row
     the term is 8 with or without a refresh.
-  - Attacker 10 (attack 2) moved before attacking, and the move refreshes stat9 (`0045c1e0`). The replay
-    skips the move, so its row needs the setup refresh; the session did not.
+  - Attacker 10 (attack 2) moved before attacking, and `0045c1e0` (the move) stores `00467860` into
+    `+0x7c` at two sites (`45c218`/`45c22d`, `45cbaf`/`45cbc7`; which branch each is was not read). The
+    replay skips the move, so its row needs the setup refresh; the session did not. The port's move
+    does not refresh stat9 (`movement.cpp` has no call).
   - Attacker 42 (attack 1) is 76 at setup from its baseline stats. Its dumped 75 after the attack is the
     refresh at its post-attack stat7/stat8 (82/76). `0048e740` does not refresh the attacker again there:
     the attacker check needs a standing Range > 1 defender (`48f22c..48f253`; unit 38's weapon is Range

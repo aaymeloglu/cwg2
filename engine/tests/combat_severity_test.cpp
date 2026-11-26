@@ -398,8 +398,8 @@ TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evi
 // alike (a range-BLIND result) -- this test's own core claim is that the two
 // distances now differ, AND both land inside the pinned magnitude.
 TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantry defender produces "
-          "range-SENSITIVE casualties landing in the investigator's own pinned 8-23 magnitude at "
-          "both distance 3 and distance 6 -- Wave 6 Task B") {
+          "range-SENSITIVE casualties about the investigator's own pinned 8-23 magnitude (20 and 7) at "
+          "distance 3 and distance 6 -- Wave 6 Task B") {
     SpreadTable unitTypes;
     unitTypes.header = {"ID", "MP", "class"};
     unitTypes.rows = {{"9007", "5", "7"},   // class 7 = Artillery

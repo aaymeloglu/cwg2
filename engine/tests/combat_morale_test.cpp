@@ -1291,8 +1291,10 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
             RangedDuel f(4, 5, 101, 104);
             BattleUnit& a = f.st.units[0];
             a.stat7 = a.stat8 = 25;
-            a.stat10 = a.stat11 = 99;  // CR 1 setup refreshes stat9 from stat7/8/10/11 (#99): 47 here
+            a.stat10 = a.stat11 = 99;  // CR 1 setup refreshes stat9 from stat7/8/10/11 (#99): 50 here
             a.supply = supply;
+            BattleState atSetup = f.st;
+            REQUIRE(refreshUnitMorale(atSetup, 0, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx}) == 50);
             BattleUnit& d = f.st.units[1];
             d.stat7 = d.stat8 = 50;
             d.stat10 = d.stat11 = 40;

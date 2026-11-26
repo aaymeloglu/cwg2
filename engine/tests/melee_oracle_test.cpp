@@ -396,8 +396,8 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
 
 // #99: 00495ea0 refreshes each slot's stat9 (00467860 at 49618a defenders, 49620f attackers) just ahead of
 // its "before" term. On each attack's start state the port's refresh gives the dumped sums, 10 of 10. The
-// dumps are consistent with the setup store, not proof of it: the two attackers it corrects were also
-// refreshed before their attacks by other stores (1010's move, 0045c1e0; a drawn unit panel, 49d31b).
+// dumps are consistent with the setup store, not proof of it: other stores can refresh an attacker before
+// its attack (the move, 0045c1e0 45c22d / 45cbc7, which 1010 made before a2; the unit panel, 49d31b).
 TEST_CASE("[corpus] #99: CR 1 setup's stat9 refresh gives the dumped Firepower before sums of a1-a5 "
           "(00495ea0 49618a / 49620f)",
           "[stage27][oracle-replay][corpus]") {
@@ -431,7 +431,8 @@ TEST_CASE("[corpus] #99: CR 1 setup's stat9 refresh gives the dumped Firepower b
     CHECK(carried.defenders == row.beforeDefender);
     // a1's attacker 1018 (baseline 90) is 76 at setup. The after-attack-1 dump holds 75: the refresh at its
     // post-attack stat7 / stat8 (82 / 76; no men lost). 0048e740 does not refresh the attacker again against
-    // a Range 0 defender (48f251), so that 75 is a later store (the unit panel's, 49d31b), not setup's.
+    // a Range 0 defender (48f251), so that 75 is a later store, not setup's (the unit panel's 49d31b would
+    // give it; not established).
     if (attack == 1) {
         BattleUnit& battery = st.units[size_t(r.attackerIdx)];
         CHECK(battery.stat9 == 76);
