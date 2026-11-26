@@ -81,7 +81,7 @@ void checkExecutableEndpoints(const ZocFixture& f) {
         CHECK(path.back() == hexId);
         BattleState executed = before;
         UndoStack undo;
-        REQUIRE(executeMove(executed, 0, hexId, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
+        REQUIRE(executeMove(executed, 0, hexId, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo).ok);
         CHECK(executed.units[0].hexId == hexId);
         REQUIRE(undo.undoLast(executed));
         CHECK(executed == before);
@@ -114,7 +114,7 @@ TEST_CASE("Range path and exact execution stop at collapsed one", "[stage13][zoc
             UndoStack undo;
             CHECK_FALSE(previewMovePath(f.state, 0, tooLong, f.types, f.map, f.tiles, f.terrain, f.trans).result.ok);
             auto rejected = f.state;
-            CHECK_FALSE(executeMovePath(rejected, 0, tooLong, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
+            CHECK_FALSE(executeMovePath(rejected, 0, tooLong, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo).ok);
             CHECK(rejected == before);
             CHECK(undo.empty());
             CHECK(rejected.vpAccrued[0] == 0);
@@ -142,8 +142,8 @@ TEST_CASE("Range path and exact execution stop at collapsed one", "[stage13][zoc
             for (bool exact : {false, true}) {
                 BattleState executed = before;
                 UndoStack undo;
-                const auto result = exact ? executeMovePath(executed, 0, path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo)
-                    : executeMove(executed, 0, hexId, f.types, f.map, f.tiles, f.terrain, f.trans, &undo);
+                const auto result = exact ? executeMovePath(executed, 0, path, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo)
+                    : executeMove(executed, 0, hexId, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo);
                 REQUIRE(result.ok);
                 CHECK(executed.units[0].hexId == hexId);
                 CHECK(executed.units[0].mp == remainder);
@@ -343,7 +343,7 @@ TEST_CASE("Exact movement rejects malformed commands without undo or VP writes",
     undo.push(prior);
     const BattleState before = f.state;
     for (const auto& path : badPaths) {
-        CHECK_FALSE(executeMovePath(f.state, 0, path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
+        CHECK_FALSE(executeMovePath(f.state, 0, path, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo).ok);
         CHECK(f.state == before);
         CHECK_FALSE(undo.empty());
     }
@@ -354,7 +354,7 @@ TEST_CASE("Exact movement rejects malformed commands without undo or VP writes",
     for (int idx : {-1, 99}) {
         CHECK(legalMoves(f.state, idx, f.types, f.map, f.tiles, f.terrain, f.trans).empty());
         CHECK(computeMovePath(f.state, idx, f.types, f.map, f.tiles, f.terrain, f.trans, 102).empty());
-        CHECK_FALSE(executeMovePath(f.state, idx, path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
+        CHECK_FALSE(executeMovePath(f.state, idx, path, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo).ok);
         CHECK(evaluateMoveStep(f.state, idx, f.types, f.map, f.tiles, f.terrain, f.trans, {101,102,101,4}).admission == MoveAdmission::blocked);
     }
     for (const MoveStepContext c : {MoveStepContext{-1,102,101,4}, {101,500,101,4}, {101,102,-1,4},
@@ -374,7 +374,7 @@ TEST_CASE("Exact movement rejects malformed commands without undo or VP writes",
         }
         const auto invalid = f.state;
         CHECK(legalMoves(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans).empty());
-        const auto result = executeMovePath(f.state, 0, path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo);
+        const auto result = executeMovePath(f.state, 0, path, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo);
         CHECK_FALSE(result.ok);
         if (defect == 5) CHECK(result.reason == kRoutedMoveRefusal);
         CHECK(f.state == invalid);
@@ -400,7 +400,7 @@ TEST_CASE("Exact path honors supplied route and transit admission", "[stage13][z
     CHECK(legalMoves(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans).count(102) == 0);
     CHECK(computeMovePath(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, 202) == std::vector<int>{102, 202});
     UndoStack undo;
-    REQUIRE(executeMovePath(f.state, 0, supplied, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
+    REQUIRE(executeMovePath(f.state, 0, supplied, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo).ok);
     CHECK(f.state.units[0].mp == 3); // exact supplied three steps, not cheaper two
     CHECK(f.state.vpOwner.at(103) == 0);
     CHECK(f.state.unitsAt(102) == std::vector<int>{occupant});
@@ -427,7 +427,7 @@ TEST_CASE("Movement preserves ordered origin stack on undo and validates terrain
     f.state = before;
     const std::vector<int> path{102};
     UndoStack undo;
-    REQUIRE(executeMovePath(f.state, 0, path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
+    REQUIRE(executeMovePath(f.state, 0, path, {f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans}, &undo).ok);
     CHECK(f.state.unitsAt(101) == std::vector<int>{1});
     REQUIRE(undo.undoLast(f.state));
     CHECK(f.state.unitsAt(101) == std::vector<int>{0,1});

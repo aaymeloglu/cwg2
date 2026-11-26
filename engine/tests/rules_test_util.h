@@ -233,6 +233,13 @@ inline BattleModel rangedGrindModel(const CombatFixture& fx) {
 // caller-supplied piece; pass the caller's own complete TERRFX.TXT text
 // (header + the id-1/id-6 rows, built however that caller's own tests need
 // them -- see either file's own `kTerrFxHeader` citation).
+// A weapon table with no rows, for RuleTables in tests that never read a weapon column: every
+// weaponIntCol read falls back to its default (refreshUnitMorale's "Morale effect" term to 0).
+inline const SpreadTable& emptyWeaponTable() {
+    static const SpreadTable table;
+    return table;
+}
+
 struct TwoRowTerrain {
     ScenarioMap map;
     TileInfoTable tileInfo;

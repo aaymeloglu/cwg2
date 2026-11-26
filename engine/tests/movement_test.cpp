@@ -26,6 +26,7 @@
 
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
+using cwg2::rules_test::emptyWeaponTable;
 using cwg2::rules_test::makeTwoRowTerrain;
 using cwg2::rules_test::makeUniformMap;
 using cwg2::rules_test::makeUnit;
@@ -636,7 +637,7 @@ TEST_CASE("legalMoves/computeMovePath/executeMove: a Stack-pair-incompatible fri
 
     {
         const BattleState before = st;
-        const OrderResult r = executeMove(st, 0, 204, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        const OrderResult r = executeMove(st, 0, 204, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo);
         REQUIRE(r.ok);
         CHECK(st.units[0].hexId == 204);                    // A ends at T
         CHECK(st.units[1].hexId == before.units[1].hexId);  // B untouched
@@ -651,7 +652,7 @@ TEST_CASE("legalMoves/computeMovePath/executeMove: a Stack-pair-incompatible fri
         // executeMove hits its existing "No path" rejection, no new
         // refusal shape needed.
         const BattleState before = st;
-        const OrderResult r = executeMove(st, 0, 203, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        const OrderResult r = executeMove(st, 0, 203, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo);
         CHECK_FALSE(r.ok);
         CHECK(r.reason == "No path");
         CHECK(st.units[0].hexId == before.units[0].hexId);  // refused -- state untouched
@@ -756,7 +757,7 @@ TEST_CASE("executeMove commits atomically: relocates the unit, spends MP, flips 
     UndoStack undo;
 
     const OrderResult r =
-        executeMove(st, 0, /*toHexId=*/3, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        executeMove(st, 0, /*toHexId=*/3, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo);
     REQUIRE(r.ok);
     CHECK(st.units[0].hexId == 3);
     // 3 - (cost1 + cost1) == 1, but Stage 10 Task 2's own MP==1->0 quirk
@@ -785,7 +786,7 @@ TEST_CASE("executeMove clears the moved unit's dug-in state (Stage 6 pass 5 item
     st.units[0].dugIn = true;  // entrenched before it moves
     UndoStack undo;
 
-    REQUIRE(executeMove(st, 0, /*toHexId=*/3, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+    REQUIRE(executeMove(st, 0, /*toHexId=*/3, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo).ok);
     CHECK_FALSE(st.units[0].dugIn);  // input_ApplyMoveCommand 0044d4e0:22 -- moving un-digs
 
     // And undo restores the dug-in state along with the position.
@@ -821,7 +822,7 @@ TEST_CASE("legalMoves/computeMovePath/executeMove all refuse a routed unit outri
     CHECK(computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/302).empty());
 
     const BattleState before = st;  // full snapshot -- BattleState has a defaulted operator==
-    const OrderResult r = executeMove(st, 0, /*toHexId=*/302, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+    const OrderResult r = executeMove(st, 0, /*toHexId=*/302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo);
     CHECK_FALSE(r.ok);
     CHECK(r.reason == kRoutedMoveRefusal);
     CHECK(st == before);         // byte-unchanged: no path computed, no MP spent, no undo pushed
@@ -846,7 +847,7 @@ TEST_CASE("legalMoves is unaffected by outcomeCode 0 (active) or 1 (retreated) -
         const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
         CHECK(reached.size() == 7);  // origin + 6 neighbors, same as the plain uniform-map flood test
 
-        REQUIRE(executeMove(st, 0, /*toHexId=*/302, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+        REQUIRE(executeMove(st, 0, /*toHexId=*/302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo).ok);
         // A completed move keeps outcomeCode exactly as it was -- Stage 10
         // Task 9 deletes the port's prior "a completed move clears
         // outcomeCode" deviation; a RETREATED (1) unit stays retreated.
@@ -866,7 +867,7 @@ TEST_CASE("executeMove rejects an unreachable destination without mutating state
     UndoStack undo;
 
     const OrderResult r =
-        executeMove(st, 0, /*toHexId=*/400, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        executeMove(st, 0, /*toHexId=*/400, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].hexId == 202);
     CHECK(st.units[0].mp == 1);
@@ -883,7 +884,7 @@ TEST_CASE("undoLast restores position, MP, and vpOwner exactly") {
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/3)}, unitTypes);
     BattleState st = buildBattleState(set);
     UndoStack undo;
-    REQUIRE(executeMove(st, 0, 3, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+    REQUIRE(executeMove(st, 0, 3, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo).ok);
 
     REQUIRE(undo.undoLast(st));
     CHECK(st.units[0].hexId == 202);
@@ -911,8 +912,8 @@ TEST_CASE("UndoStack is multi-level: undoing restores the most recent action fir
     BattleState st = buildBattleState(set);
     UndoStack undo;
 
-    REQUIRE(executeMove(st, 0, 301, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);  // unit A moves
-    REQUIRE(executeMove(st, 1, 1, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);    // unit B moves
+    REQUIRE(executeMove(st, 0, 301, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo).ok);  // unit A moves
+    REQUIRE(executeMove(st, 1, 1, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo).ok);    // unit B moves
 
     REQUIRE(undo.undoLast(st));  // reverts B only
     CHECK(st.units[1].hexId == 0);
@@ -933,7 +934,7 @@ TEST_CASE("UndoStack::clear discards pending entries (the attack/dig-in/rest bar
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/3)}, unitTypes);
     BattleState st = buildBattleState(set);
     UndoStack undo;
-    REQUIRE(executeMove(st, 0, 301, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+    REQUIRE(executeMove(st, 0, 301, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo).ok);
     REQUIRE_FALSE(undo.empty());
 
     undo.clear();
@@ -971,7 +972,7 @@ TEST_CASE("VP capture awards the .MHX field-8 per-side value to BOTH accumulator
     ScenarioSet set = makeSet({makeUnit(1000, /*side=*/0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)},
                               unitTypes);
     BattleState st = buildBattleState(set);
-    REQUIRE(executeMove(st, 0, /*toHexId=*/302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+    REQUIRE(executeMove(st, 0, /*toHexId=*/302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);
 
     // The Confederate award landed in BOTH accumulators (the two-line writer),
     // the Union award in neither (only the CAPTURING side is credited).
@@ -995,10 +996,10 @@ TEST_CASE("VP award is capture-driven: re-entering an already-owned VP hex earns
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/10)}, unitTypes);
     BattleState st = buildBattleState(set);
 
-    REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // capture
+    REQUIRE(executeMove(st, 0, 302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);  // capture
     CHECK(st.vpAccrued[0] == 50);
-    REQUIRE(executeMove(st, 0, 202, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // step off
-    REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // re-enter
+    REQUIRE(executeMove(st, 0, 202, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);  // step off
+    REQUIRE(executeMove(st, 0, 302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);  // re-enter
     // Still 50 -- no per-turn/re-occupation farming (state.md capture-driven).
     CHECK(st.vpAccrued[0] == 50);
     CHECK(st.vpHexValue[0] == 50);
@@ -1017,10 +1018,10 @@ TEST_CASE("recapturing a VP hex credits the new owner and re-flips ownership (ca
                                makeUnit(2000, /*side=*/1, /*hexId=*/303, 0, 9002, /*movePoints=*/5)},
                               unitTypes);
     BattleState st = buildBattleState(set);
-    REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // Confed capture
+    REQUIRE(executeMove(st, 0, 302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);  // Confed capture
     CHECK(st.vpOwner.at(302) == 0);
-    REQUIRE(executeMove(st, 0, 202, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // vacate
-    REQUIRE(executeMove(st, 1, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // Union recapture
+    REQUIRE(executeMove(st, 0, 202, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);  // vacate
+    REQUIRE(executeMove(st, 1, 302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);  // Union recapture
 
     CHECK(st.vpAccrued[0] == 50);   // Confederate keeps its earlier award (no decrement writer)
     CHECK(st.vpAccrued[1] == 25);   // Union credited on its own capture
@@ -1037,7 +1038,7 @@ TEST_CASE("undo rolls back a VP-capture award along with position and ownership"
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
     BattleState st = buildBattleState(set);
     UndoStack undo;
-    REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+    REQUIRE(executeMove(st, 0, 302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo).ok);
     REQUIRE(st.vpAccrued[0] == 50);
 
     REQUIRE(undo.undoLast(st));
@@ -1058,7 +1059,7 @@ TEST_CASE("a non-VP hex flips ownership but awards no points; a negative field-8
         const ScenarioMap map = makeUniformMap(6, 6);
         ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
         BattleState st = buildBattleState(set);
-        REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+        REQUIRE(executeMove(st, 0, 302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);
         CHECK(st.vpAccrued[0] == 0);
         CHECK(st.vpHexValue[0] == 0);
         CHECK(st.vpOwner.at(302) == 0);
@@ -1069,7 +1070,7 @@ TEST_CASE("a non-VP hex flips ownership but awards no points; a negative field-8
         const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/-30, /*union=*/0);
         ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
         BattleState st = buildBattleState(set);
-        REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+        REQUIRE(executeMove(st, 0, 302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, nullptr).ok);
         CHECK(st.vpAccrued[0] == -30);
         CHECK(st.vpHexValue[0] == -30);
     }
@@ -1476,7 +1477,7 @@ TEST_CASE("executeMove: the MP==1->0 quirk fires after every step, not a roundin
     // than leaving a "phantom" 1 MP the unit can never actually spend on
     // anything (every real per-hex cost in this table is >= 1).
     const OrderResult r =
-        executeMove(st, 0, /*toHexId=*/302, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        executeMove(st, 0, /*toHexId=*/302, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo);
     REQUIRE(r.ok);
     CHECK(st.units[0].mp == 0);  // NOT 1
 
@@ -1626,7 +1627,7 @@ TEST_CASE("legalMoves/executeMove refuse the hexes 00475620 puts off the map: th
     CHECK(reached.count(502) == 0);  // the last column
 
     UndoStack undo;
-    const OrderResult r = executeMove(st, 0, 300, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+    const OrderResult r = executeMove(st, 0, 300, {unitTypes, emptyWeaponTable(), map, tileInfo, terrFx, transFx}, &undo);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].hexId == 202);
 
@@ -1636,4 +1637,46 @@ TEST_CASE("legalMoves/executeMove refuse the hexes 00475620 puts off the map: th
     CHECK(fromOff.count(301) == 0);
     CHECK(fromOff.count(201) == 0);
     CHECK(fromOff.count(401) == 0);
+}
+
+TEST_CASE("a completed move stores a refreshed stat9 at the hex the unit ends on; an undo restores the pre-move "
+          "value and a refused order stores nothing [RE 0045c1e0 45cbaf / 45cbc7]",
+          "[stage28][move-stat9]") {
+    // Grass (Morale 0) everywhere; hex 1 also carries Road, Morale +9 here, so the terrain term
+    // tells the origin (0) from the destination (9).
+    const SpreadTable unitTypes = makeUnitTypes();
+    const std::string terrFxTsv =
+        kTerrFxHeader +
+        "1\tGrass\t1\t0\tGrass\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
+        "6\tRoad\t1\t0\tRoad\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t1\t0\t9\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRoad\tRoad\r\n";
+    const TwoRowTerrain fx = makeTwoRowTerrain(terrFxTsv);
+    const RuleTables tables{unitTypes, emptyWeaponTable(), fx.map, fx.tileInfo, fx.terrFx, fx.transFx};
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    BattleUnit& unit = st.units[0];
+    for (int BattleUnit::* stat : {&BattleUnit::stat7, &BattleUnit::stat8, &BattleUnit::stat10, &BattleUnit::stat11})
+        unit.*stat = 40;
+    constexpr int kStale = 5;
+    unit.stat9 = kStale;
+    UndoStack undo;
+
+    // Refused (no such hex): nothing is stored.
+    REQUIRE_FALSE(executeMove(st, 0, /*toHexId=*/909, tables, &undo).ok);
+    CHECK(unit.stat9 == kStale);
+
+    // weightedAvg = round(0.85 * 40 + 0.15 * 1 (no leader)) = 34; no attrition, history or weapon
+    // term. At the origin the refresh is 34; on the road hex 34 + 9.
+    {
+        BattleState atOrigin = st;
+        REQUIRE(refreshUnitMorale(atOrigin, 0, tables) == 34);
+    }
+    REQUIRE(executeMove(st, 0, /*toHexId=*/1, tables, &undo).ok);
+    CHECK(unit.hexId == 1);
+    CHECK(unit.stat9 == 43);
+
+    // The undo snapshot is the record as it stood before the executor ran.
+    REQUIRE(undo.undoLast(st));
+    CHECK(unit.hexId == 0);
+    CHECK(unit.stat9 == kStale);
 }

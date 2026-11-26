@@ -406,9 +406,16 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
         return rejectAttackPlan({false, kAttackChangedReason});
     if (!plan.movement.path.empty()) {
         const int outcomeBefore = model_.state.units[size_t(plan.attackerIdx)].outcomeCode;
-        const auto moved = executeMovePath(model_.state, plan.attackerIdx, plan.movement.path, unitTypes_,
-            model_.set.map, tileInfo_, terrFx_, transFx_, &undo_);
+        // 00416c10 runs the ladder once (416d75), then submits M (416de4), F (416e81) and A with
+        // no second ladder, so the ladder read the pre-move stat9. M's tail store (45cbc7, #104) is
+        // overwritten by A's CR 1 setup store (49619f / 496224) before any original reader sees it.
+        // resolveAttack re-runs the ladder (the port's own second check) and must read the value
+        // the first run read, so the approach keeps the pre-move stat9 until that setup store.
+        const int stat9AtLadder = model_.state.units[size_t(plan.attackerIdx)].stat9;
+        const auto moved = executeMovePath(model_.state, plan.attackerIdx, plan.movement.path,
+                                           {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}, &undo_);
         if (!moved.ok) return rejectAttackPlan(moved);
+        model_.state.units[size_t(plan.attackerIdx)].stat9 = stat9AtLadder;
         finishMove(plan.attackerIdx, plan.movement.path, plan.movement.originHexId, outcomeBefore);
     }
     AttackOptions opts;
