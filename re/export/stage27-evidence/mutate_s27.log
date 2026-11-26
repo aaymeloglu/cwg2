@@ -1,0 +1,9 @@
+baseline: 3 test cases pass
+99-no-defender-refresh: killed by melee_volley_test.cpp
+99-no-attacker-refresh: killed by indirect_fire_test.cpp, melee_volley_test.cpp
+99-primary-defender-only: killed by melee_volley_test.cpp
+99-attacker-needs-a-defender: killed by indirect_fire_test.cpp
+99-refresh-after-sample: killed by melee_volley_test.cpp
+99-melee-only: killed by indirect_fire_test.cpp, melee_volley_test.cpp
+99-ranged-only: killed by melee_volley_test.cpp
+99-attacker-row-only: killed by indirect_fire_test.cpp, melee_volley_test.cpp

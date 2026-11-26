@@ -3486,16 +3486,13 @@ Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/ex
   `fp_row_check.py` recomputes the terms from the rosters for the five attacks: after 10 of 10, before 7
   of 10. Rows (attacker/defender): 0/−2, −4/−4, −3/−3, −3/−2, 0/−2. All five are one slot a side; the
   slot sum, the trapped slot and `k` = 0.05 rest on bytes.
-- **Setup stat9 refresh, not ported (#99).** `00495ea0` stores `00467860` into `+0x7c` for each slot just
-  before its "before" sample (`49618a`/`49619f`, `49620f`/`496224`). The three "before" misses are units
-  whose stored stat9 is not the setup value: attackers 42 and 10 still at load-time 90 (computed 4 and 28
-  against 3 and 26), and defender 38 in attack 3 at its previous tail's 63 (7 against 8; 8 needs stat9 of
-  about 70 or more). Each fits a setup refresh; `refreshUnitMorale` was not run on the dump state. It is
-  not display-only, so it is filed rather than ported here.
+- **Setup stat9 refresh (#99).** `00495ea0` stores `00467860` into `+0x7c` for each slot just before its
+  "before" sample (`49618a`/`49619f`, `49620f`/`496224`). Ported in Stage 27 (section below, which also
+  corrects how the three "before" misses of `fp_row_check.py` are read).
 - **Ported.** `reportFirepowerSums` (`attack_steps.cpp`): per side, the slot sum of the term, men from
   `menHeldAtTail` (`menBeforeRemoval`). `resolveAttack` samples before at setup and after on return;
   `resolveMeleeAttack` samples after ahead of its tail refresh. One attacker slot (existing bound).
-- **Port bounds.** "Before" uses whatever stat9 the units carry (#99). For an empty-hex indirect shot the
+- **Port bounds.** For an empty-hex indirect shot the
   original shows no report (`48f557`); the shell also shows none (`battle_screen.cpp`, the
   `defenderIdx < 0` case), though the result's attacker cell can be non-zero.
 - Tests: `melee_volley_test.cpp`, "The report's Firepower row"; `combat_morale_test.cpp`, "the ranged and short wrappers sample the Firepower row's after sums". Mutation check:
@@ -3536,3 +3533,62 @@ Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/ex
   every hex: 0 differences over 213 scenario maps (615,462 hexes) and the 2 save maps. Dropping the
   overlay arm gives 206,977 mismatches, so the check is not vacuous. On 126,505 hexes the base TerrFx is
   0x8000 and the function keeps the loaded u2. Nothing to port.
+
+## Stage 27 — #99 CR 1 setup refreshes every slot's stat9 (2026-11-26)
+
+Bytes via `re/export/stage15-evidence/disasm.py`; mutation script in `re/export/stage27-evidence/`.
+
+- **Loops.** `00495ea0`, inside the setup-argument gate (`49612d cmp [esp+0x20], ebx; 496131 je 0x496288`),
+  after the bulk zero of `0x6026a0` (`496142..496174`). Defenders `496187..4961fb`: for each slot
+  `0..[0x519e78]-1` of `0x519e30`, `49618a call 00467860`, `49619f mov [roster+idx*0xf8+0x7c], eax`, then
+  that slot's `00465a20` term into `0x6026b0` (`4961ef`). Attackers `49620c..496280`: the same over
+  `0x519e38` and `[0x519e7c]` (`49620f`, `496224`, `496274`). No per-slot gate (no men, `+0xac` or range
+  test). The attacker loop does not read the defender count, so an empty-hex shot still refreshes the
+  attacker. Nothing else in the function reads `+0x7c`.
+- **`g_HthcfMode`.** `[0x4ee808]` is saved (`49613c`), zeroed (`496160`) and restored (`496282`) around
+  both loops. Its only reader in `0046xxxx` is `46451d` (`00464330`); `00467860`'s callees (`0044aed0`,
+  `00414c40`, `00475250`) and `00465a20`'s (`00466190`, `00466350`, `00475180`) hold none (checked one
+  level down), so the zeroing does not reach the refresh or the term.
+- **Once per attack, every wrapper.** `00495ea0` has one caller, `49217d` (CR 1: jump table `0x492b30[0]` =
+  `0x492169`), which passes CR's second argument through (`492175`). The four CR 1 sites all push
+  `1, 1`: `48ad05` (`0048aba0`), `48c64f` (`0048c510`), `48dffe` (`0048dee0`), `48e841` (`0048e740`). So
+  the setup argument is 1 by bytes (Stage 26 had it from the decompilation), and melee, rear, short and
+  ranged attacks all refresh.
+- **`00467860`** is `refreshUnitMorale` (leader `+0x68` blend, the weighted stat average, attrition,
+  terrain Morale at the unit's hex, `0.2 x` history, weapon Morale effect, clamp 1..99).
+- **Ported.** `resolveAttack` refreshes every entry of `defenders`, then the attacker, just ahead of the
+  "before" sample: after `00463840`, the dug-in clear and the slot fixups, before any exchange step. One
+  site covers the four wrappers. Port bounds: one attacker slot (`0x519e3c` is not modelled); the Charge
+  credit to `historyStat` still lands after the exchange (`0044d2b0` credits it before the wrapper, so the
+  original's setup refresh already reads it).
+- **Dumps (`dyntrace-oracle-w3`).** `melee_oracle_test.cpp` now runs the port's refresh on each attack's
+  start state: the "before" sums come out 10 of 10 (3/13, 26/11, 24/8, 22/5, 17/3), and the a2-a5 replay
+  gives the dumped rows −4/−4, −3/−3, −3/−2, 0/−2 (a2 read −6/−4 before the port). How the three Stage 26
+  misses read now:
+  - Defender 38 in attack 3 was never a refresh miss: `fp_row_check.py` used the after-attack-2 record,
+    and a turn boundary lies between (the fixture's `kA3InferredStart`, stat7/stat8 72/60). From that row
+    the term is 8 with or without a refresh.
+  - Attacker 10 (attack 2) moved before attacking, and the move refreshes stat9 (`0045c1e0`). The replay
+    skips the move, so its row needs the setup refresh; the session did not.
+  - Attacker 42 (attack 1) is 76 at setup from its baseline stats. Its dumped 75 after the attack is the
+    refresh at its post-attack stat7/stat8 (82/76). `0048e740` does not refresh the attacker again there:
+    the attacker check needs a standing Range > 1 defender (`48f22c..48f253`; unit 38's weapon is Range
+    0). So the 75 is a later store, and Stage 26's "CR 1 is the remaining writer" does not hold.
+  - The unit panel is such a store: `0049d120` (`49d2ff call 00467860`, `49d31b mov [..+0x7c], eax`) and
+    the expanded view `0049c5e0` (`49c6d5`, `49c6e3`) recompute and store stat9 whenever they draw a
+    unit. Not ported; which units they draw, and when, was not chased.
+  So the dumps are consistent with the setup refresh and do not single it out. It rests on the bytes.
+- **#68.** The replay's stat9 for 2021 after a5 is unchanged (41 against the dumped 39). The port's refresh
+  on the dumped final record (history 8) at its final hex 6958 gives 39, and 40 at 6959: the dump holds a
+  refresh taken after the retreat and after the history writes, which the found branch (`498f90`, before
+  the move) does not give. Consistent with the panel store; not established.
+- **Fixtures that moved.** Ten tests carried a hand-set stat9 the setup refresh now replaces: the fixture
+  was given refresh inputs that hold the intended value, or the pinned numbers were recomputed (each
+  site has a `#99` comment). The Stage 26 Firepower tests take their "before" from a refreshed copy.
+- **Grinds** (the Stage 16 seeded set, before and after): 8 of 10 runs change, each from its first attack,
+  where a load-time stat9 of 90 becomes the refreshed value (BULL1: 104 defender casualties to 101;
+  HARDEE1: 28 attacker casualties to 27); later lines carry that difference. 2FRED1, 2VICKS1 and the two
+  AI runs (no attack in 400 ticks) are unchanged.
+- Tests: `melee_volley_test.cpp` "CR 1 setup stores a refreshed stat9…" (each slot, melee and ranged),
+  `indirect_fire_test.cpp` (the attacker with no defender slot), `melee_oracle_test.cpp` (the dumped
+  sums and rows). Mutation check: `re/export/stage27-evidence/mutate_s27.py` (8 mutants, all killed).

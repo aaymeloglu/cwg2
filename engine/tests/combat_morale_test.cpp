@@ -1290,7 +1290,8 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
         const auto defenderOutcome = [](int supply) {
             RangedDuel f(4, 5, 101, 104);
             BattleUnit& a = f.st.units[0];
-            a.stat7 = a.stat8 = 20;
+            a.stat7 = a.stat8 = 25;
+            a.stat10 = a.stat11 = 99;  // CR 1 setup refreshes stat9 from stat7/8/10/11 (#99): 47 here
             a.supply = supply;
             BattleUnit& d = f.st.units[1];
             d.stat7 = d.stat8 = 50;
@@ -2893,16 +2894,24 @@ TEST_CASE("resolveAttack: the ranged and short wrappers sample the Firepower row
     const auto term = [](const RangedDuel& f, const BattleState& st, int idx) {
         return roundHalfAway(unitFireEstimate(st, idx, f.unitTypes, f.weapons, 0) * 0.05);
     };
+    // CR 1 setup's stat9 refresh of both slots (#99), which the "before" terms read.
+    const auto atSetup = [](const RangedDuel& f) {
+        BattleState st = f.st;
+        for (int idx : {1, 0}) refreshUnitMorale(st, idx, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx});
+        return st;
+    };
     SECTION("kShortNoReturn: the attacker cell holds the stat9 it had before the tail's CR 0x1c") {
         RangedDuel f(4, 5, 101, 102, -1, 502);
         f.st.scenarioLevel = 3;
         passDifficultyGate(f.st.units[0]);
-        const BattleState before = f.st;
+        f.st.units[0].men = f.st.units[0].origMen = 20000;  // a term large enough to show one point of stat9
+        const BattleState before = atSetup(f);
         const AttackResult r = f.attack(102);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
         REQUIRE(f.st.units[1].men > 0);
-        // No return fire and no attacker refresh before the tail: only the tail moved the attacker's stat9.
+        // No return fire and no attacker refresh between setup and the tail: only the tail moved the
+        // attacker's stat9 from its setup value.
         REQUIRE(f.st.units[0].men == before.units[0].men);
         BattleState atSample = f.st;
         atSample.units[0].stat9 = before.units[0].stat9;
@@ -2913,7 +2922,7 @@ TEST_CASE("resolveAttack: the ranged and short wrappers sample the Firepower row
         RangedDuel f(4, 5, 101, 103);
         f.st.scenarioLevel = 3;
         passDifficultyGate(f.st.units[0]);
-        const BattleState before = f.st;
+        const BattleState before = atSetup(f);
         const AttackResult r = f.attack(103);
         REQUIRE(r.ok);
         REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);

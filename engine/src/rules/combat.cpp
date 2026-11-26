@@ -1786,8 +1786,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // own this-attack casualties, not just `result.defenderCasualties`'s aggregate total.
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
     AttackStepInputs in{state, liveTables, rng, rolls, attackerIdx, opts.testSeam, {}, {}, {}};
+    // CR 1 setup's stat9 refresh (#99), once per attack in all four wrappers (48ad05, 48c64f, 48dffe,
+    // 48e841): 00495ea0 stores 00467860 into +0x7c for every defender slot (49618a / 49619f), then every
+    // attacker slot (49620f / 496224), each just ahead of its own "before" term. No per-slot gate. The
+    // second attacker slot (0x519e3c, the artillery-duel answer) is the existing one-slot bound.
+    for (int defenderIdx : defenders) refreshUnitMorale(state, defenderIdx, tables);
+    refreshUnitMorale(state, attackerIdx, tables);
     // The Firepower row's "before" sums: CR 1 setup, every slot, before any exchange step (4961ef, 496274).
-    // The setup's stat9 refresh just ahead of each sample (49618a, 49620f) is not ported (#99).
     const FirepowerRowSums firepowerBefore = reportFirepowerSums(in, defenders);
     std::vector<int> tailDefenders = defenders;  // the wrapper tail's defender loop (melee may narrow it)
     std::optional<BrokenSides> broken;           // set by the ranged and short exchange only
