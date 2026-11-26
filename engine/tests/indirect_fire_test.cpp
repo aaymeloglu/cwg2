@@ -198,7 +198,7 @@ TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][ind
 
 TEST_CASE("Empty final hex: 0048e740's all-broke test passes with no defender slots and strips the hex's Abatis "
           "(#61: 48f4d5 leaves the flag at 1, 48f505)",
-          "[stage21][abatis][indirect]") {
+          "[stage21][stage27][abatis][indirect]") {
     auto f = fx(202, {});
     f.tiles = abatisTileInfo();
     f.trans = abatisTransFx();
@@ -207,11 +207,18 @@ TEST_CASE("Empty final hex: 0048e740's all-broke test passes with no defender sl
     ScriptedRng rng({0});
     AttackOptions opts;
     opts.indirect = IndirectShot{/*aimed*/ 205, /*hit*/ true, /*final*/ 205, /*los*/ true, /*draws*/ 1};
+    const int setupStat9 =
+        stateAtSetup(f.state, {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans}, {0})
+            .units[0].stat9;
+    REQUIRE(setupStat9 != f.state.units[0].stat9);
     const AttackResult r = resolveAttack(f.state, 0, 205,
                                          {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
                                          rng, nullptr, opts);
     REQUIRE(r.ok);
     REQUIRE(r.defenderIdx == -1);
+    // CR 1 setup refreshes the attacker slot with no defender slot (#99: the loop at 4961ff does not read
+    // the defender count), and nothing later in 0048e740 refreshes it here.
+    CHECK(f.state.units[0].stat9 == setupStat9);
     CHECK(hexRef(f.map, 205).u2 == 1);
     CHECK(hexRef(f.map, 205).list3 == std::vector<int>{kGrassOverlayTileId, 99999, 99999, 99999});
     CHECK(hexRef(f.map, 202).u2 == kGrassAbatisU2);  // the attacker slot did not break
@@ -239,6 +246,11 @@ TEST_CASE("resolveAttack feeds the indirect multiplier into the forward shot", "
     // the tree is only an intervening hex, so nothing else in the exchange differs.
     const auto casualties = [](bool blocked) {
         auto f = blocked ? fx(202, {{205, 1}}, {203}) : fx(202, {{205, 1}});
+        // CR 1 setup refreshes the gun's stat9 from stat7/8/10/11 (#99): 80 with these. With the fixture's
+        // stat10/11 of 0 the refreshed gun is weak enough that both shots round to the same loss.
+        f.state.units[0].stat10 = f.state.units[0].stat11 = 99;
+        REQUIRE(stateAtSetup(f.state, {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                             {0}).units[0].stat9 == 80);
         StdRng rng(1);
         AttackOptions opts;
         opts.indirect = IndirectShot{205, true, 205, !blocked, 1};

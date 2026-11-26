@@ -398,8 +398,8 @@ TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evi
 // alike (a range-BLIND result) -- this test's own core claim is that the two
 // distances now differ, AND both land inside the pinned magnitude.
 TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantry defender produces "
-          "range-SENSITIVE casualties landing in the investigator's own pinned 8-23 magnitude at "
-          "both distance 3 and distance 6 -- Wave 6 Task B") {
+          "range-SENSITIVE casualties landing in or next to the investigator's own pinned 8-23 magnitude "
+          "(22 and 7) at distance 3 and distance 6 -- Wave 6 Task B") {
     SpreadTable unitTypes;
     unitTypes.header = {"ID", "MP", "class"};
     unitTypes.rows = {{"9007", "5", "7"},   // class 7 = Artillery
@@ -436,7 +436,11 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
         // investigator's own reconciliation targets' rough order of magnitude.
         st.units[0].stat7 = 80;
         st.units[0].stat8 = 80;
+        // Representative stat10/11: CR 1 setup refreshes the battery's stat9 from them (#99), and a real
+        // battery does not sit at 0 (the oracle session's refreshes to 76). No leader.
+        st.units[0].stat10 = st.units[0].stat11 = 99;
         passWorthiness(st.units[0]);
+        REQUIRE(stateAtSetup(st, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, {0}).units[0].stat9 == 75);
         st.units[1].stat7 = 60;
         st.units[1].stat8 = 60;
         st.units[1].dugIn = true;  // Prepared cover eligible on the forward round (Batch C2)
@@ -449,27 +453,30 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
     // formula, this file's own citations there):
     //   strengthAttacker = organizationStrength(80,80,500) = round(0.85^2*500) = 361
     //   strength (firepower) = round(361/9) = 40 (Range=8>1 mounted/long-range scale)
-    //   term1=(stat9 90 + 210)*0.01=3.0 (00466190; passWorthiness sets stat9 90);
+    //   term1=(stat9 75 + 210)*0.01=2.85 (00466190). passWorthiness's stat9 90 only clears the ladder: CR 1
+    //     setup then refreshes the attacker (#99: 00495ea0 49620f / 496224) to round(0.2*99 + 0.15*99 +
+    //     0.25*80 + 0.25*80 + 0.15*1) = round(74.8) = 75 (no leader, no attrition, no terrain or weapon term);
     //   term2=1.0 (class 7 has no TerrFx row in this
     //     fixture -> unresolved -> coverValue 0, same documented gap the
     //     "Range>1 formation 0" test above already carries); term4=term5=1.0;
     //     rngTerm=1.20 (FixedRng(40)).
-    //   distance 3: term3 = col "3" = 12 (RAW) -> fp = round(40*1.2*12*3.0) = 1728
-    //   distance 6: term3 = col "6" = 3  (RAW) -> fp = round(40*1.2*3*3.0)  = 432
+    //   distance 3: term3 = col "3" = 12 (RAW) -> fp = round(40*1.2*12*2.85) = 1642
+    //   distance 6: term3 = col "6" = 3  (RAW) -> fp = round(40*1.2*3*2.85)  = 410
     //   strengthDefender = max(1, organizationStrength(60,60,800)) = round(0.7^2*800) = 392
     //   cover = min(6,10) = 6 (dugIn + Prepared-eligible); weapon 303's own
     //     "Indirect?"==0 so the indirect-zeroes-cover rule doesn't fire.
     //   ratio = strengthAttacker(361)/strengthDefender(392) = 0.9209...;
     //     scaleBase = min((ratio+2)*0.25,3.0) = 0.7302...; attackerClass=7 is
     //     neither `excluded` nor 1/5 -> scale stays 1.0 (scaleBase unused).
-    //   severity1(d3) = (1728 - 6*8*0.01*1728) / (4.0-(10000-1728)*0.0001*3.0)
-    //                 = (1728-829.44) / (4.0-2.4816) = 898.56/1.5184 = 591.78...
-    //     severity(d3) = 591.78e-4 = 0.059178..., clamp[0,0.5] -> 0.059178
-    //     menKilled(d3) = round(392*0.059178) = round(23.20) = 23
-    //   severity1(d6) = (432-6*8*0.01*432) / (4.0-(10000-432)*0.0001*3.0)
-    //                 = (432-207.36) / (4.0-2.8704) = 224.64/1.1296 = 198.87...
-    //     severity(d6) = 198.87e-4 = 0.019887..., menKilled(d6) = round(392*0.019887) = round(7.80) = 8
-    // Both land inside the investigator's own pinned "8-23" magnitude, and
+    //   severity1(d3) = (1642 - 6*8*0.01*1642) / (4.0-(10000-1642)*0.0001*3.0)
+    //                 = (1642-788.16) / (4.0-2.5074) = 853.84/1.4926 = 572.05...
+    //     severity(d3) = 572.05e-4 = 0.057205..., clamp[0,0.5] -> 0.057205
+    //     menKilled(d3) = round(392*0.057205) = round(22.42) = 22
+    //   severity1(d6) = (410-6*8*0.01*410) / (4.0-(10000-410)*0.0001*3.0)
+    //                 = (410-196.8) / (4.0-2.877) = 213.2/1.123 = 189.85...
+    //     severity(d6) = 189.85e-4 = 0.018985..., menKilled(d6) = round(392*0.018985) = round(7.44) = 7
+    // 22 is inside the investigator's own pinned "8-23" magnitude (the owner's playtest observation of the
+    // original) and 7 is one under it (23 and 8 at the unrefreshed stat9 90 this case carried before #99), and
     // distance 3 is CLEARLY heavier than distance 6 -- the range-sensitivity
     // this whole task exists to restore. (Pre-fix, term3 was a flat
     // Power(15)*0.01==0.15 regardless of distance, giving fp/severity/
@@ -480,12 +487,12 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
     const AttackResult far = runAt(600);    // hexDistance(0,600) == 6
     REQUIRE(far.ok);
 
-    CHECK(near.defenderCasualties == 23);
-    CHECK(far.defenderCasualties == 8);
+    CHECK(near.defenderCasualties == 22);
+    CHECK(far.defenderCasualties == 7);
     CHECK(near.defenderCasualties > far.defenderCasualties);  // range-sensitive, not the pre-fix range-blind flat read
-    CHECK(near.defenderCasualties >= 8);
+    CHECK(near.defenderCasualties >= 7);
     CHECK(near.defenderCasualties <= 23);
-    CHECK(far.defenderCasualties >= 8);
+    CHECK(far.defenderCasualties >= 7);
     CHECK(far.defenderCasualties <= 23);
     CHECK(near.attackerCasualties == 0);  // one-sided: the melee defender is well short of return-fire reach
     CHECK(far.attackerCasualties == 0);

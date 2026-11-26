@@ -240,7 +240,8 @@ TEST_CASE("Supply in melee: the attacker and every defender pay 1 when they have
 TEST_CASE("0048c510 ratchets the attacker before any fire (48c78e), so its own outcome scales its shot "
           "(x0.25 / x1/6)",
           "[stage16][volley]") {
-    // A weak attacker (stat9 30) five times the defender's strength, against a defender in line whose
+    // A weak attacker (CR 1 setup refreshes its stat9 to 33, #99: stat10/11 0 and a fifth of its original
+    // men) five times the defender's strength, against a defender in line whose
     // stronger weapon (507) breaks the attacker's 00464760 fire ratio: the ratchet answers retreat or rout
     // before the attacker fires. The seam fixes the attacker's amount, so the defender's loss is the scaled
     // amount's fraction of its strength.
@@ -252,12 +253,15 @@ TEST_CASE("0048c510 ratchets the attacker before any fire (48c78e), so its own o
                                                    {2000, 1, kDefenderHex, 9001, 507, defenderMen}});
         standInLine(model.state.units[0]);
         standInLine(model.state.units[1]);
-        model.state.units[0].stat9 = 30;
+        model.state.units[0].stat10 = model.state.units[0].stat11 = 0;
+        model.state.units[0].origMen = 5 * model.state.units[0].men;
         model.state.units[1].attackedFromDir.fill(true);  // rear: 0048c510
         return model;
     };
-    const auto ratchetState = [&](BattleState st) {  // CR 0x1d on the defender, as before the ratchet
-        refreshUnitMorale(st, 1, tables);
+    // CR 1 setup on both slots, then CR 0x1d on the defender, as before the ratchet.
+    const auto ratchetState = [&](const BattleState& before) {
+        BattleState st = stateAtSetup(before, tables, {1, 0, 1});
+        REQUIRE(st.units[0].stat9 == 33);
         return st;
     };
     std::optional<BattleModel> found;
@@ -1109,6 +1113,10 @@ TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x 
     const auto term = [](const BattleState& st, const CombatFixture& t, int idx, double k, int men) {
         return roundHalfAway(unitFireEstimate(st, idx, t.unitTypes, t.weapons, 0, men) * k);
     };
+    // The state the "before" terms read: CR 1 setup has refreshed the defender slot, then the attacker (#99).
+    const auto atSetup = [](const BattleState& st, const CombatFixture& t) {
+        return stateAtSetup(st, tablesOf(t), {1, 0});
+    };
     SECTION("a sample sums every defender slot; k is 0.05 at scenario level 3; a held-men entry replaces men") {
         CombatFixture t;
         BattleModel model = heldChargeTwoDefenders(t, /*rear=*/false, /*d1Breaks=*/false);
@@ -1148,7 +1156,7 @@ TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x 
         for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
         setHexTerrain(hexRef(t.map, kAttackerHex), 1, t.tileInfo);
         setHexTerrain(hexRef(t.map, kDefenderHex), 1, t.tileInfo);
-        const BattleState before = model.state;
+        const BattleState before = atSetup(model.state, t);
         const AttackResult r = attackOnce(model.state, t);
         REQUIRE(r.ok);
         REQUIRE(r.defenderTrappedDestroyed);
@@ -1168,7 +1176,7 @@ TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x 
         st.scenarioLevel = 3;
         st.units[1].stat8 = 1;  // breaks before the volleys and leaves (the B10 capture case)
         setHexTerrain(hexRef(t.map, kAttackerHex), -1, t.tileInfo);
-        const BattleState before = st;
+        const BattleState before = atSetup(st, t);
         const AttackResult r = attackOnce(st, t);
         REQUIRE(r.ok);
         REQUIRE(r.captured);
@@ -1178,5 +1186,52 @@ TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x 
         const int sampled = term(atSample, t, 0, 0.05, atSample.units[0].men);
         REQUIRE(sampled != term(st, t, 0, 0.05, st.units[0].men));
         CHECK(r.attackerFirePowerDelta == sampled - term(before, t, 0, 0.05, before.units[0].men));
+    }
+}
+
+TEST_CASE("CR 1 setup stores a refreshed stat9 for every defender slot, then the attacker, before the Firepower "
+          "before sums and any fire, in every wrapper (00495ea0 49618a / 49619f, 49620f / 496224; #99)",
+          "[stage27][setup]") {
+    // Weapon 501 is a melee (0048aba0), 505 a ranged attack (0048e740). An attack opened by a unit whose
+    // stat9 is not its refresh (the healthy fixture's 99; a unit at its load-time value) must run exactly
+    // as the same attack with that stat9 already refreshed.
+    for (const int weapon : {501, 505}) {
+        for (const int staleSlot : {0, 1, 2}) {
+            CAPTURE(weapon, staleSlot);
+            CombatFixture t;
+            const RuleTables tables = tablesOf(t);
+            // 90 gunners: a Range > 1 term reads raw Power (200), and a larger battery sits on the 9999 cap.
+            BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, weapon, weapon == 501 ? 4000 : 90},
+                                                       {2000, 1, kDefenderHex, 9001, 501, 1000},
+                                                       {2001, 1, kDefenderHex, 9001, 501, 1000}});
+            for (BattleUnit& u : model.state.units) standInLine(u);
+            model.state.scenarioLevel = 3;  // k = 0.05: one slot's term shows a few points of stat9
+            BattleState fresh = stateAtSetup(model.state, tables, {1, 2, 0});
+            BattleState stale = fresh;
+            stale.units[size_t(staleSlot)].stat9 = model.state.units[size_t(staleSlot)].stat9;
+            const auto term = [&](const BattleState& st) {
+                return roundHalfAway(unitFireEstimate(st, staleSlot, t.unitTypes, t.weapons, 0) * 0.05);
+            };
+            REQUIRE(term(stale) != term(fresh));
+            if (staleSlot == 0)  // the attacker's shot reads its stat9 (00466190)
+                REQUIRE(firePowerDeterministic(stale, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
+                                               t.map, FirePowerContext{}, kBeginner) !=
+                        firePowerDeterministic(fresh, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
+                                               t.map, FirePowerContext{}, kBeginner));
+            const AttackResult fromStale = attackOnce(stale, t);
+            const AttackResult fromFresh = attackOnce(fresh, t);
+            REQUIRE(fromStale.ok);
+            REQUIRE(fromFresh.ok);
+            REQUIRE(isMeleeDispatch(fromStale.dispatch) == (weapon == 501));
+            REQUIRE(fromStale.defenderCount == 2);
+            REQUIRE(fromFresh.defenderCasualties > 0);
+            // The row's "before" terms read the refreshed stat9 ...
+            CHECK(fromStale.attackerFirePowerDelta == fromFresh.attackerFirePowerDelta);
+            CHECK(fromStale.defenderFirePowerDelta == fromFresh.defenderFirePowerDelta);
+            // ... and it is stored, not sampled on the side: the fire and the final records agree too.
+            CHECK(fromStale.defenderCasualties == fromFresh.defenderCasualties);
+            CHECK(fromStale.attackerCasualties == fromFresh.attackerCasualties);
+            CHECK(stale == fresh);
+        }
     }
 }

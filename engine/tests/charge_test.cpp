@@ -968,6 +968,16 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
         opts.charge = charge;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
+        // CR 1 setup refreshes the attacker's stat9 from its other stats (#99); left as it was, this
+        // fixture's attacker breaks before exchange 2. stat10/11 99 and a 99 leader hold it at 62 and the
+        // attack number up.
+        st.units[1].stat10 = st.units[1].stat11 = 99;
+        LeaderState leader;
+        leader.u6 = leader.u7 = leader.u8 = 99;
+        st.leaders.push_back(leader);
+        st.units[1].leaderIdx = int(st.leaders.size()) - 1;
+        REQUIRE(stateAtSetup(st, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}, {1})
+                    .units[1].stat9 == 62);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
                                              {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
                                              rng, nullptr, opts);

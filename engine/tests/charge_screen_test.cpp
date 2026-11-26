@@ -1610,6 +1610,9 @@ TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integ
             // Charge ladder needs three rolls, (4 * (72 + 3) + 1) * 0.004 = 1.204 > 1.2.
             auto m = makeChargeableAttackModel(10, 72, 8, pool);
             standFastChargeDefender(m);
+            // CR 1 setup refreshes the attacker's stat9 (#99). stat11 49 lowers the refreshed value from
+            // the helper's (stat11 99) so the attacker predictor still answers Retreat, as the hand-set 72 did.
+            m.state.units[0].stat11 = 49;
             m.state.units[1].unitTypeIdx = 4;
             m.set.roster.units[1].unitTypeId = 9005;
             // Resolve the appended authored type too, keeping the roster's

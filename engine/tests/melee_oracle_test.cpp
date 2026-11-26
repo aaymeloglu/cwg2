@@ -18,6 +18,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/scenario.h"
 #include "melee_oracle_fixture.h"
+#include "rules/attack_steps.h"
 #include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
@@ -32,6 +33,7 @@ using cwg2::rules_test::CombatFixture;
 using cwg2::rules_test::healthyCombatModel;
 using cwg2::rules_test::ScriptedRng;
 using cwg2::rules_test::standInLine;
+using cwg2::rules_test::stateAtSetup;
 using cwg2::test::CorpusRuleTables;
 using cwg2::test::loadCorpusRuleTables;
 
@@ -58,6 +60,22 @@ const OracleUnitRow& startRow(int attack, int rosterId) {
 }
 
 int statOf(const OracleUnitRow& row, int stat) { return stat == 7 ? row.stat7 : row.stat8; }
+
+// The report's Firepower sums of a1-a5 as dumped (0x6026ac / b0 before, 0x6026b4 / b8 after): the session's
+// scratch dumps 0x6026a0..dc (re/notes/orders.md "Stage 26"), which are not in re/dumps.
+struct OracleFirepowerRow {
+    int beforeAttacker, beforeDefender, afterAttacker, afterDefender;
+};
+constexpr OracleFirepowerRow kOracleFirepower[] = {
+    {3, 13, 3, 11}, {26, 11, 22, 7}, {24, 8, 21, 5}, {22, 5, 19, 3}, {17, 3, 17, 1}};
+// a1's participants as the session's baseline dump holds them (20260731T105448_baseline, roster records 42
+// and 38; same source as the scratch dumps): the attacker, then the defender.
+constexpr OracleUnitRow kA1Start[] = {
+    {"baseline", 1018, 116, 84, 79, 90, 70, 62, 12, 1, false, 6762, 0, 20183,
+     {false, false, false, false, false, false}, 0, 0},
+    {"baseline", 2021, 999, 83, 81, 90, 71, 63, 8, 1, false, 6959, 0, 60008,
+     {false, false, false, false, false, false}, 0, 0},
+};
 
 // The fixture's calls of `attack`, in call order; `exchangeOneOnly` drops a5's found branch.
 std::vector<OracleDecrementRow> callsOf(int attack, bool exchangeOneOnly) {
@@ -369,6 +387,59 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
     CHECK(r.result.attackerSlotOutcome == combo.slotOutcome[2]);
     CHECK(r.result.exchanges == 1);
     checkCalls(r, r.result.decrementLog, callsOf(attack, /*exchangeOneOnly=*/false));
+    // The report's Firepower row as dumped, after - before: -4/-4, -3/-3, -3/-2, 0/-2. The "before" sums
+    // need CR 1 setup's stat9 refresh (#99): without it a2 reads -6/-4 (its attacker 1010 starts from the
+    // unrefreshed 90; the replay skips the move that refreshed it in the session).
+    const OracleFirepowerRow& row = kOracleFirepower[attack - 1];
+    CHECK(r.result.attackerFirePowerDelta == row.afterAttacker - row.beforeAttacker);
+    CHECK(r.result.defenderFirePowerDelta == row.afterDefender - row.beforeDefender);
+}
+
+// #99: 00495ea0 refreshes each slot's stat9 (00467860 at 49618a defenders, 49620f attackers) just ahead of
+// its "before" term. On each attack's start state the port's refresh gives the dumped sums, 10 of 10. The
+// dumps are consistent with the setup store, not proof of it: other stores can refresh an attacker before
+// its attack (the move, 0045c1e0 45c22d / 45cbc7, which 1010 made before a2; the unit panel, 49d31b).
+TEST_CASE("[corpus] #99: CR 1 setup's stat9 refresh gives the dumped Firepower before sums of a1-a5 "
+          "(00495ea0 49618a / 49620f)",
+          "[stage27][oracle-replay][corpus]") {
+    const int attack = GENERATE(1, 2, 3, 4, 5);
+    INFO("a" << attack);
+    // a1 (0048e740: battery 1018 at 6762 on 2021 at 6959) is before the replay's a2-a5: a2's board, the two
+    // participants from the baseline dump. Its attacker is at 6762 in every dump.
+    OracleReplay r = boardAt(std::max(attack, 2));
+    BattleState& st = r.model.state;
+    if (attack == 1) {
+        r.attackerIdx = r.indexOf(kA1Start[0].rosterId);
+        REQUIRE(r.unit(r.attackerIdx).hexId == kA1Start[0].hexId);
+        applyRow(st.units[size_t(r.attackerIdx)], kA1Start[0]);
+        applyRow(st.units[size_t(r.defenderIdx)], kA1Start[1]);
+    }
+    const OracleFirepowerRow& row = kOracleFirepower[attack - 1];
+    const CorpusRuleTables& t = r.tables;
+    const LiveRuleTables live{t.unitTypes, t.weapons, r.model.set.map, t.tileInfo, t.terrFx, t.transFx};
+    StdRng rng(1);
+    const StatRollInputs rolls{0, 0, nullptr};
+    const AttackStepInputs in{st, live, rng, rolls, r.attackerIdx, nullptr, {}, {}, {}};
+    const FirepowerRowSums carried = reportFirepowerSums(in, {r.defenderIdx});
+    st = stateAtSetup(st, live, {r.defenderIdx, r.attackerIdx});
+    const FirepowerRowSums atSetup = reportFirepowerSums(in, {r.defenderIdx});
+    CHECK(atSetup.attacker == row.beforeAttacker);
+    CHECK(atSetup.defenders == row.beforeDefender);
+    // The start rows' carried stat9 misses where it is not the setup value: the two attackers still at the
+    // load-time 90 (1018 in a1, 1010 in a2).
+    CHECK(carried.attacker == row.beforeAttacker + (attack == 1 ? 1 : attack == 2 ? 2 : 0));
+    CHECK(carried.defenders == row.beforeDefender);
+    // a1's attacker 1018 (baseline 90) is 76 at setup. The after-attack-1 dump holds 75: the refresh at its
+    // post-attack stat7 / stat8 (82 / 76; no men lost). 0048e740 does not refresh the attacker again against
+    // a Range 0 defender (48f251), so that 75 is a later store, not setup's (the unit panel's 49d31b would
+    // give it; not established).
+    if (attack == 1) {
+        BattleUnit& battery = st.units[size_t(r.attackerIdx)];
+        CHECK(battery.stat9 == 76);
+        battery.stat7 = 82;
+        battery.stat8 = 76;
+        CHECK(refreshUnitMorale(st, r.attackerIdx, live) == 75);
+    }
 }
 
 
