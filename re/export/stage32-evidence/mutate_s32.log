@@ -1,0 +1,10 @@
+== 2026-11-27 13:36 at a37f857
+baseline [stage16]: 85 test cases pass
+original-read-always: killed by melee_oracle_test.cpp
+seam-ignored: killed by melee_oracle_test.cpp
+no-relift: killed by melee_volley_test.cpp
+== 2026-11-27 13:43 at 9100a98
+baseline [stage16]: 86 test cases pass
+original-read-always: killed by melee_oracle_test.cpp, melee_volley_test.cpp
+seam-ignored: killed by melee_oracle_test.cpp, melee_volley_test.cpp
+no-relift: killed by melee_volley_test.cpp

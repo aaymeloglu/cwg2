@@ -269,7 +269,8 @@ struct TerrainModContext {
 // terrain record is the original's cell -1 (and, for the cavalry block's (-1, -1) read, cell -101): zero on
 // shipped data, so terrainEffectSum resolves it as the all-zero template with .TMD row 0 overlaid (combat.md
 // Stage 16 T1 Q15). hexAt(kLiftedHexId) is null, so its elevation reads 0. A unit never leaves resolveAttack
-// lifted.
+// lifted. The melee retreat check no longer reads it (#125 DEVIATION) except under the oracle replay's
+// AttackTestSeam::originalLiftedRetreatCheck.
 inline constexpr int kLiftedHexId = -1;
 
 TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
