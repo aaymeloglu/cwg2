@@ -190,3 +190,11 @@ differs: WASH2-ai1-end1.log
 differs: WASH2-ai1-end1.ppm
 # probe (temporary, reverted): with only the 00437520 change reverted (owner entries only), ca48a9c's logs equal main's: every readers-commit diff is the weak-objective scan now seeing unowned VP hexes. With only 0043ba70 reverted they still differ.
 # probe (temporary, reverted): an env switch skipping the seed in buildBattleState reproduces ca48a9c's logs exactly; a globalStrategy print shows the same strategy in all 10 planner calls with and without the seed (0043b2f0's stand-in did not flip).
+=== seed -> 10ee4d4 (#77 R2, 0043b2f0)
+no differences in the 21 runs (attackThreshold is 0: no aiprefs.txt under CWG2DATA).
+# probe: same 21 runs with GRIND_DATA = a scratch dir of CWG2DATA symlinks plus gamefiles/WIN95/aiprefs.txt (threshold 1.0), seed vs 10ee4d4:
+differs: BULL1-ai0.log
+differs: BULL1-ai0.ppm
+differs: MCDL1-ai1-end1.log
+differs: MCDL1-ai1-end1.ppm
+# BULL1-ai0: side 0 men 0.898, vp_hex_ratio 1.723 (old count 1.0): Attack -> Defend, 9 MOV -> 0. MCDL1-ai1-end1: side 1 men 0.563, ratio 0.72 (old 1.048): Defend -> Attack, 0 -> 4 MOV, 0 -> 2 ATK.

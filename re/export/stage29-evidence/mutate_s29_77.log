@@ -26,3 +26,11 @@ restore-no-baseline: killed by save_file_test.cpp
 baseline *#77*,corpus: buildBattleState over every scenario*: 8 test cases pass
 restore-baseline-wins: killed by save_file_test.cpp
 restore-no-stamp: killed by save_file_test.cpp
+== 2026-11-26 22:16 at 10ee4d4
+baseline *#77 vp_hex_ratio*,Defend(1) forces*,hysteresis*,computeObjectiveHex*: 7 test cases pass
+R2-entry-count: killed by ai_planner_test.cpp
+R2-other-sides-value: killed by ai_planner_test.cpp
+R2-unowned-counts-for-b: killed by ai_planner_test.cpp
+R2-no-1000: killed by ai_planner_test.cpp
+R2-zero-sum-is-1: killed by ai_planner_test.cpp
+R2-args-swapped: killed by ai_planner_test.cpp

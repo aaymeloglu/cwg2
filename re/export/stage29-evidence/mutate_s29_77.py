@@ -22,9 +22,14 @@ CALLS = "    seedOwnersFromMap(st, set.map);\n    stampOccupantOwners(st, set.ma
 STAMP = "        if (BattleState::occupiesBoard(unit) && hexAt(map, unit.hexId)) state.vpOwner[unit.hexId] = unit.side;\n"
 REST_SEED = "        seedOwnersFromMap(state, scenario.map);\n"
 REST_OVERLAY = "        for (const auto& [hex, owner] : saved) state.vpOwner[hex] = owner;\n"
+R2_A = "                if (owner == a) sumA += vpValueOf(*hex, a);\n"
+R2_B = "                else if (owner == b) sumB += vpValueOf(*hex, b);\n"
+R2_RET = "    return sumB == 0 ? 1000.0 : double(sumA) / double(sumB);\n"
+R2_CALL = "    const double hexRatio = vpHexRatio(state, side, other, map);\n"
 REST_STAMP = "        stampOccupantOwners(state, scenario.map);\n"
 
 FR = "*#77*,scoreFriendlyHex*,hysteresis*,findWeakEnemyObjectiveHexes*,renderUnits: VP flag*,computeObjectiveHex*"
+F2 = "*#77 vp_hex_ratio*,Defend(1) forces*,hysteresis*,computeObjectiveHex*"
 FS = "*#77*,corpus: buildBattleState over every scenario*"
 # name -> (filter, [(file, old, new), ...]); every old must occur exactly once.
 MUTANTS = {
@@ -48,6 +53,14 @@ MUTANTS = {
     "restore-no-baseline": (FS, [(RESTORE, REST_SEED, "")]),
     "restore-baseline-wins": (FS, [(RESTORE, REST_SEED, ""), (RESTORE, REST_OVERLAY, REST_OVERLAY + REST_SEED)]),
     "restore-no-stamp": (FS, [(RESTORE, REST_STAMP, "")]),
+    "R2-entry-count": (F2, [(AI, R2_A, "                if (owner == a) sumA += 1;\n"),
+                            (AI, R2_B, "                else if (owner == b) sumB += 1;\n")]),
+    "R2-other-sides-value": (F2, [(AI, R2_A, "                if (owner == a) sumA += vpValueOf(*hex, b);\n"),
+                                  (AI, R2_B, "                else if (owner == b) sumB += vpValueOf(*hex, a);\n")]),
+    "R2-unowned-counts-for-b": (F2, [(AI, R2_B, "                else sumB += vpValueOf(*hex, b);\n")]),
+    "R2-no-1000": (F2, [(AI, R2_RET, "    return (double(sumA) + 1.0) / (double(sumB) + 1.0);\n")]),
+    "R2-zero-sum-is-1": (F2, [(AI, R2_RET, "    return sumB == 0 ? 1.0 : double(sumA) / double(sumB);\n")]),
+    "R2-args-swapped": (F2, [(AI, R2_CALL, "    const double hexRatio = vpHexRatio(state, other, side, map);\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

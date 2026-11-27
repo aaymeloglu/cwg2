@@ -429,12 +429,8 @@ TEST_CASE("Defend(1) forces every active group's units to Rest or Dig-In, "
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 4040, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
-    // computeStrategyCandidate's own fallback OR's in "vpHexRatio<=1.0 ->
-    // Attack" as a tie-break -- an empty vpOwner (both sides own 0 hexes,
-    // ratio exactly 1.0) would win that OR regardless of attackThreshold.
-    // Give side 0 an owned hex so vpHexRatio>1.0, isolating attackThreshold
-    // as the one thing this test drives.
-    f.state.vpOwner[9999] = 0;
+    // computeStrategyCandidate's fallback also forces Attack on vp_hex_ratio <= 1.0. Side 1 owns no VP
+    // hex here, so the ratio is 1000.0 (0043b2f0) and attackThreshold alone drives this test.
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = 1e9f;  // forces the baseline ratio test to Defend(1)
     StdRng rng(3);
@@ -564,10 +560,7 @@ TEST_CASE("a carried-forward group's order is STICKY when the "
     std::vector<UnitRecord> units = {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),
                                      makeAiUnit(2000, 1, 9999, 9001, 501, 2)};
     Fixture f = makeFixture(units, {makeOrg(1, 1), makeOrg(2, 2)});
-    // vpHexRatio<=1.0 is an independent Attack-forcing tie-break in
-    // computeStrategyCandidate's own fallback -- give side 0 an owned hex
-    // so the Defend baseline below (attackThreshold alone) isn't masked by it.
-    f.state.vpOwner[9998] = 0;
+    // vp_hex_ratio <= 1.0 would force Attack; side 1 owns no VP hex, so it is 1000.0 (0043b2f0).
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = -1e9f;  // Attack(0) baseline
     prefs.changeChance = 0;  // turn 1's fresh-path strategy roll never fires -- globalStrategy==candidate==0
@@ -601,10 +594,7 @@ TEST_CASE("a carried-forward group's order DOES revise when the "
     std::vector<UnitRecord> units = {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),
                                      makeAiUnit(2000, 1, 9999, 9001, 501, 2)};
     Fixture f = makeFixture(units, {makeOrg(1, 1), makeOrg(2, 2)});
-    // vpHexRatio<=1.0 is an independent Attack-forcing tie-break in
-    // computeStrategyCandidate's own fallback -- give side 0 an owned hex
-    // so the Defend baseline below (attackThreshold alone) isn't masked by it.
-    f.state.vpOwner[9998] = 0;
+    // vp_hex_ratio <= 1.0 would force Attack; side 1 owns no VP hex, so it is 1000.0 (0043b2f0).
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = -1e9f;  // Attack(0) baseline
     prefs.changeChance = 0;  // turn 1's fresh-path strategy roll never fires -- see the sticky test's own citation
@@ -643,7 +633,6 @@ TEST_CASE("closing clamp: a group averaging stat9==90 (BULL1 corpus anchor) "
         {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),
          makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
-    f.state.vpOwner[9998] = 0;  // isolates attackThreshold from the vpHexRatio<=1.0 tie-break
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = -1e9f;  // Attack(0) baseline candidate
     StdRng rng(21);
@@ -659,7 +648,6 @@ TEST_CASE("closing clamp: a group averaging stat9==10 (<50) IS forced to "
         {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 10),
          makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
-    f.state.vpOwner[9998] = 0;
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = -1e9f;  // Attack(0) baseline candidate -- the clamp must override this
     StdRng rng(22);
@@ -677,7 +665,6 @@ TEST_CASE("closing clamp: a group averaging EXACTLY stat9==50 is NOT forced "
         {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 50),
          makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
-    f.state.vpOwner[9998] = 0;
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = -1e9f;  // Attack(0) baseline candidate
     StdRng rng(23);
@@ -763,9 +750,7 @@ TEST_CASE("hysteresis: a Defend-ordered group's objectiveHex stays IDENTICAL "
         {makeOrg(1, 1), makeOrg(2, 2)});
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = 1e9f;  // Defend(1) baseline candidate
-    // vpHexRatio>1.0 so the fallback's OR doesn't force Attack regardless of
-    // attackThreshold (computeStrategyCandidate's own tie-break).
-    f.state.vpOwner[9998] = 0;
+    // Side 1 owns no VP hex: vp_hex_ratio is 1000.0, so the fallback's OR doesn't force Attack.
     // 0043ba70's candidates (#77): side 0's supply hexes with a positive side-0 VP value.
     ScenarioMap map = makeAiMap();
     for (int hex : {404, 808}) {
@@ -828,7 +813,6 @@ TEST_CASE("hysteresis: first assignment still resolves a real objective for a "
         {makeOrg(1, 1), makeOrg(2, 2)});
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = 1e9f;  // Defend(1) baseline
-    f.state.vpOwner[9998] = 0;
     ScenarioMap map = makeAiMap();
     findHex(map, 505)->list18 = {1, 0};
     findHex(map, 505)->list8 = {5, 0};
@@ -849,7 +833,6 @@ TEST_CASE("computeObjectiveHex (Defend): own supply hex with own VP value, owner
         {makeOrg(1, 1), makeOrg(2, 2)});
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = 1e9f;
-    f.state.vpOwner[9998] = 0;
     ScenarioMap map = makeAiMap();
     findHex(map, 102)->list8 = {5, 0};  // owned by side 0, not a supply hex
     f.state.vpOwner[102] = 0;
@@ -1809,3 +1792,44 @@ TEST_CASE("scoreFriendlyHex adds the candidate hex's map elevation: elev*3 melee
         CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), prefs, ctx) == 197);
     }
 }
+
+// #77: ai_CalcVpHexRatio (0043b2f0, pins-77.md R2) through planAiTurn's fresh strategy. With
+// attackThreshold out of reach the fallback picks Attack(0) exactly when vp_hex_ratio <= 1.0
+// (43b11b..43b126). Each side sums list8[its own side] over the hexes it owns; a hex with no value for
+// its owner adds nothing, whatever the other side's value; unowned hexes count for nobody.
+namespace {
+int strategyWithOwners(const std::vector<std::pair<int, std::vector<int>>>& hexValues,
+                       const std::vector<std::pair<int, int>>& owners) {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+                            {makeOrg(1, 1), makeOrg(2, 2)});
+    ScenarioMap map = makeAiMap();
+    for (const auto& [hex, list8] : hexValues) findHex(map, hex)->list8 = list8;
+    f.state.vpOwner.clear();
+    for (const auto& [hex, owner] : owners) f.state.vpOwner[hex] = owner;
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = 1e9f;
+    StdRng rng(35);
+    return planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, nullptr,
+                      AiMapContext{&map, nullptr, nullptr, nullptr})
+        .globalStrategy;
+}
+}  // namespace
+
+TEST_CASE("#77 vp_hex_ratio (0043b2f0): 1000.0 when the other side's sum is 0; equal sums give 1.0") {
+    // Side 1 owns only a hex worth 0 to it, and an unowned VP hex counts for nobody: sumB 0 -> 1000.0.
+    CHECK(strategyWithOwners({{202, {5, 0}}, {303, {7, 7}}}, {{202, 1}}) == 1);
+    CHECK(strategyWithOwners({}, {}) == 1);
+    // 5 / 5 = 1.0 -> Attack; 6 / 5 = 1.2 -> Defend.
+    CHECK(strategyWithOwners({{202, {5, 0}}, {203, {0, 5}}}, {{202, 0}, {203, 1}}) == 0);
+    CHECK(strategyWithOwners({{202, {6, 0}}, {203, {0, 5}}}, {{202, 0}, {203, 1}}) == 1);
+}
+
+TEST_CASE("#77 vp_hex_ratio (0043b2f0): an owned hex adds its owner's list8, so non-VP hexes weigh 0") {
+    // Side 0 owns four hexes against side 1's one, but only 4 points against 5: 0.8 -> Attack. An entry
+    // count (4 + 1) / (1 + 1) would pick Defend.
+    CHECK(strategyWithOwners({{202, {4, 0}}, {203, {0, 5}}}, {{202, 0}, {204, 0}, {205, 0}, {206, 0}, {203, 1}}) == 0);
+    // Side 0's hex 204 is worth 9 to side 1 and 0 to side 0: it adds 0, so 5 / 5 -> Attack. Summing
+    // list8[other] there would give 14 / 5 -> Defend.
+    CHECK(strategyWithOwners({{202, {5, 0}}, {204, {0, 9}}, {203, {0, 5}}}, {{202, 0}, {204, 0}, {203, 1}}) == 0);
+}
+

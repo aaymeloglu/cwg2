@@ -166,7 +166,7 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
 //     to once the DAT_007d24f0-fed `g_AiStrategyThisTurn` hint -- see below
 //     -- is absent) is: Attack(0) if `attackThreshold <= menRatio` OR
 //     `vpHexRatio <= 1.0`; else Defend(1). Two SEPARATE named ratios
-//     (`ai_CalcMenRatio`/`ai_CalcVpHexRatio`, still unopened interiors),
+//     (`ai_CalcMenRatio`, approximated; `ai_CalcVpHexRatio`, ported in #77),
 //     not one averaged blend.
 //  2. The FRESH (no persisted value, `g_AiGlobalStrategy[side]==99999`)
 //     path calls `rng_RandCrt`/rolls `changeChance` NOWHERE in its own
@@ -197,14 +197,34 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
 // fallback formula below -- not an arbitrary guess, the real function's own
 // designed no-hint path.
 //
-// ai_CalcMenRatio/ai_CalcVpHexRatio (FUN_0043b250/0043b2f0) themselves stay
-// unopened interiors -- APPROXIMATED as this port's own summed-`men` ratio
-// (menRatio, unchanged from before this fix round) and a `state.vpOwner`
-// HEX-COUNT ratio (vpHexRatio, NEW this fix round -- "vp_HEX_ratio" reads
-// naturally as a count of controlled victory hexes, matching the ownership
-// map this port already tracks, rather than vpAccrued's dollar-value total
-// the prior pass mistakenly substituted for it).
-int computeStrategyCandidate(const BattleState& state, int side, const AiPrefs& prefs) {
+// ai_CalcVpHexRatio (0043b2f0(a, b); the caller passes (side, other): 43b01f push ebx (other),
+// 43b020 push edi (side)). Over every cell, column-major: owner == a adds list8[a] (43b355..43b35a),
+// else owner == b adds list8[b] (43b35e..43b367); unowned hexes add nothing. sumA / sumB, or 1000.0
+// when sumB == 0 (43b394..43b3a0). Without a map both sums are 0.
+double vpHexRatio(const BattleState& state, int a, int b, const ScenarioMap* map) {
+    long sumA = 0, sumB = 0;
+    if (map)
+        for (int col = 0; col < map->info.xsize; ++col)
+            for (int row = 0; row < map->info.ysize; ++row) {
+                const int hexId = col * 100 + row;
+                const MapHex* hex = hexAt(*map, hexId);
+                if (!hex) continue;
+                const int owner = state.ownerAt(hexId);
+                if (owner == a) sumA += vpValueOf(*hex, a);
+                else if (owner == b) sumB += vpValueOf(*hex, b);
+            }
+    return sumB == 0 ? 1000.0 : double(sumA) / double(sumB);
+}
+
+// ai_CalcMenRatio (FUN_0043b250) stays APPROXIMATED as this port's own
+// summed-`men` ratio (menRatio). ai_CalcVpHexRatio (0043b2f0) is ported:
+// vpHexRatio below.
+//
+// The fallback's consumption (bytes, 43b10a..43b134): `[0x5de3c4]`
+// (attackThreshold, float) `<=` men ratio (`[esp+0x1c]`) -> 0, else
+// `1.0 >= vp_hex_ratio` (`[esp+0xc]`, the 43b021 result) -> 0, else 1.
+int computeStrategyCandidate(const BattleState& state, int side, const AiPrefs& prefs,
+                             const ScenarioMap* map) {
     const int other = 1 - side;
     auto totalMen = [&](int s) {
         long total = 0;
@@ -212,28 +232,20 @@ int computeStrategyCandidate(const BattleState& state, int side, const AiPrefs& 
             if (u.side == s) total += u.men;
         return total;
     };
-    auto ownedHexCount = [&](int s) {
-        long total = 0;
-        for (const auto& [hexId, owner] : state.vpOwner) {
-            (void)hexId;
-            if (owner == s) ++total;
-        }
-        return total;
-    };
     const double menRatio = (static_cast<double>(totalMen(side)) + 1.0) /
                             (static_cast<double>(totalMen(other)) + 1.0);
-    const double vpHexRatio = (static_cast<double>(ownedHexCount(side)) + 1.0) /
-                              (static_cast<double>(ownedHexCount(other)) + 1.0);
+    const double hexRatio = vpHexRatio(state, side, other, map);
     // [RE ai.md, CORRECTED polarity; RE-DERIVED this fix round]: strategy
     // 0=Attack, 1=Defend -- the function's own fallback branch, verbatim.
-    return (static_cast<double>(prefs.attackThreshold) <= menRatio || vpHexRatio <= 1.0) ? 0 : 1;
+    return (static_cast<double>(prefs.attackThreshold) <= menRatio || hexRatio <= 1.0) ? 0 : 1;
 }
 
 // Turn-1/no-persisted-plan path (`previous == nullptr`): fully
 // DETERMINISTIC -- [RE-DERIVED this fix round, primary source above] the
 // real function's own fresh/99999 branch never calls `rng_RandCrt` at all.
-int calculateGlobalStrategyFresh(const BattleState& state, int side, const AiPrefs& prefs) {
-    return computeStrategyCandidate(state, side, prefs);
+int calculateGlobalStrategyFresh(const BattleState& state, int side, const AiPrefs& prefs,
+                                 const ScenarioMap* map) {
+    return computeStrategyCandidate(state, side, prefs, map);
 }
 
 // Persisted path (`previous != nullptr`): `persisted` is the STANDING
@@ -244,8 +256,8 @@ int calculateGlobalStrategyFresh(const BattleState& state, int side, const AiPre
 // consumed), exactly the decompiled body's own `if ((iVar7 != iVar3) &&
 // (rand()%100 < changeChance))` gate.
 int calculateGlobalStrategyPersisted(const BattleState& state, int side, const AiPrefs& prefs,
-                                     int persisted, Rng& chanceRng) {
-    const int candidate = computeStrategyCandidate(state, side, prefs);
+                                     int persisted, Rng& chanceRng, const ScenarioMap* map) {
+    const int candidate = computeStrategyCandidate(state, side, prefs, map);
     if (candidate == persisted) return persisted;
     if (chanceRng.roll(0, 99) < prefs.changeChance) return candidate;
     return persisted;
@@ -1133,8 +1145,8 @@ AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTa
     for (auto& g : newGroups) plan.groups.push_back(std::move(g));
 
     plan.globalStrategy = previous ? calculateGlobalStrategyPersisted(state, side, prefs,
-                                                                      previous->globalStrategy, chanceRng)
-                                   : calculateGlobalStrategyFresh(state, side, prefs);
+                                                                      previous->globalStrategy, chanceRng, mapCtx.map)
+                                   : calculateGlobalStrategyFresh(state, side, prefs, mapCtx.map);
 
     assignGroupOrders(plan.groups, plan.globalStrategy, prefs, chanceRng);
     for (auto& g : plan.groups) assignDefensiveGroupOrder(g);
