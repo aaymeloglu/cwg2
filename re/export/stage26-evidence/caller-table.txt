@@ -1,0 +1,100 @@
+site      function  name                         class / direct callers
+0040cd35  0040ca10 FUN_0040ca10                 battle-time terrain edit, commit-gated (also an editor tool) [fort half; 0040c920 combat tail, 004bc390 engineer; called with commit=1 even from the probes 004bbbc0/004bbf30/00437750]
+                     <- 0040c920 004159f0 00437750 004bbbc0 004bbf30 004bc390
+0040d0f9  0040cd90 FUN_0040cd90                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040d6b4  0040d390 FUN_0040d390                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040da79  0040d710 FUN_0040d710                 battle-time terrain edit, commit-gated (also an editor tool) [fort half]
+                     <- 0040c920 004159f0 00437750 004bbbc0 004bbf30 004bc390
+0040e1b5  0040dd10 FUN_0040dd10                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040e57f  0040e230 FUN_0040e230                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040e80e  0040e5d0 FUN_0040e5d0                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040eb11  0040e860 FUN_0040e860                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040f3aa  0040efc0 FUN_0040efc0                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040f87a  0040f400 FUN_0040f400                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040fda4  0040fa80 FUN_0040fa80                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0040ffbc  0040fe20 FUN_0040fe20                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+0041028c  004100d0 FUN_004100d0                 battle-time terrain edit, commit-gated (also an editor tool) [sets u2 0x80000]
+                     <- 004159f0 00437750 004bbbc0 004bbf30 004bc390
+0041044c  004102b0 FUN_004102b0                 battle-time terrain edit, commit-gated (also an editor tool) [abatis strip; ported Stage 21]
+                     <- 0040c920 004159f0 00437750 004bbbc0 004bbf30 004bc390
+0041073d  00410550 FUN_00410550                 battle-time terrain edit, commit-gated (also an editor tool) [engineer action 0]
+                     <- 004159f0 00437750 004bbbc0 004bbf30 004bc390
+00410957  00410760 FUN_00410760                 battle-time terrain edit, commit-gated (also an editor tool) [engineer action 1]
+                     <- 004159f0 00437750 004bbbc0 004bbf30 004bc390
+00410dfe  00410ab0 FUN_00410ab0                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+00411112  00410e50 FUN_00410e50                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 00410e50 004159f0
+00411615  00411380 FUN_00411380                 shared pattern helper: editor tools, and battle-time under 00410550/00410760 via 004995a0; commit-gated
+                     <- 00410e50 00411140 00411300 00411fb0 004159f0 004995a0 004a25a0 004a3570 004a4250 004a4c10 004a5600 004a6010
+0041189c  00411660 FUN_00411660                 shared pattern helper: editor tools, and battle-time under 00410550/00410760 via 004995a0; commit-gated
+                     <- 00410ab0 00410e50 00411140 00411300 00411fb0 004159f0 004a25a0 004a3570 004a4250 004a4c10 004a5600 004a6010
+00411a21  004118b0 FUN_004118b0                 shared pattern helper: editor tools, and battle-time under 00410550/00410760 via 004995a0; commit-gated
+                     <- 00410ab0 00411380
+00411ba4  00411a40 FUN_00411a40                 shared pattern helper: editor tools, and battle-time under 00410550/00410760 via 004995a0; commit-gated
+                     <- 00411660
+00412533  004122a0 FUN_004122a0                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+00412baa  00412b90 FUN_00412b90                 ALL-CELLS WRAPPER (100x100); see its own 13 callers below
+                     <- 00405080 004057a0 00405c20 0040bfa0 004112a0 00412560 00412650 0045b8d0 0045bb20 0046c670 00470240 004d03b0 004db850
+0041664b  004161e0 input_HandleMapClick         editor-only: site 41664b, gates [0x4ffa08] != 0 (4163fb) and g_EditorMode != 0 (416408); clicked hex, after 00408b70
+                     <- 0045eae0
+0041775a  00417610 input_CycleUnitSelection     editor-only: tool 0x10 of 004159f0; moves selected unit (+0x8c at 417733), gate [0x7d0cdc] == 0 (417739); old cell then new cell
+                     <- 004159f0
+00417777  00417610 input_CycleUnitSelection     editor-only: tool 0x10 of 004159f0; moves selected unit (+0x8c at 417733), gate [0x7d0cdc] == 0 (417739); old cell then new cell
+                     <- 004159f0
+0049753e  004974c0 FUN_004974c0                 battle-time placement: old-cell rebuild after +0x8c <- -1 (ported: unit leaves hex)
+                     <- 0048aba0 0048c510 0048dee0 00497760 00498be0
+004975c5  00497550 FUN_00497550                 battle-time placement (ported: placeUnitInRosterOrder)
+                     <- 0048aba0 0048c510 00498990
+004a202c  004a1a80 FUN_004a1a80                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a2560  004a2070 FUN_004a2070                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a30ff  004a2d80 FUN_004a2d80                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a352e  004a3140 FUN_004a3140                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a3d4a  004a3a10 FUN_004a3a10                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a420a  004a3ed0 FUN_004a3ed0                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a484a  004a4510 FUN_004a4510                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a4bca  004a4890 FUN_004a4890                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a5240  004a4f00 FUN_004a4f00                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a55c0  004a5280 FUN_004a5280                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a5c50  004a5910 FUN_004a5910                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004a5fd0  004a5c90 FUN_004a5c90                 editor-only (sole route 004159f0, g_EditorMode != 0 at 4166a5 / 417100)
+                     <- 004159f0
+004c04bb  004c0320 state_ArriveReinforcements   battle-time placement: reinforcement arrival (ported: arriveReinforcements)
+                     <- 004c0070 004c02d0
+
+call sites of 00412b90 (all cells):
+0040556f  00405080 loader_ReadNscScenario       scenario load (loader_ReadNscScenario, after the file loop)
+00405a1d  004057a0 FUN_004057a0                 scenario load (004057a0, same shape; no .UDT read in it)
+00405df9  00405c20 FUN_00405c20                 load variant 00405c20 (no caller in callgraph; not chased)
+0040c492  0040bfa0 save_ReadGameIniSet          save load (save_ReadGameIniSet)
+004112e3  004112a0 FUN_004112a0                 editor (menu 0x9cba random terrain, 004112a0)
+00412595  00412560 FUN_00412560                 editor/new map init (00412560)
+004127f6  00412650 FUN_00412650                 00412650 (no caller in callgraph; reads an .MHX at 412731; not chased)
+0045b9cf  0045b8d0 FUN_0045b8d0                 editor (map label dialog)
+0045bb76  0045bb20 FUN_0045bb20                 editor (label delete, via 004159f0)
+0046c7d0  0046c670 FUN_0046c670                 BATTLE-TIME: unit deletion 0046c670
+0047028e  00470240 FUN_00470240                 editor (scenario edit dialog)
+004d1d84  004d03b0 state_ProcessMenuCommand     BATTLE-TIME: menu 0x9cc3 Undo (restores the unit record, then all cells)
+004dc118  004db850 FUN_004db850                 editor (edit-unit dialog 004db850)

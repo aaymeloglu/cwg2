@@ -1,0 +1,64 @@
+== calls of 00412b90
+call at 0040556f
+call at 00405a1d
+call at 00405df9
+call at 0040c492
+call at 004112e3
+call at 00412595
+call at 004127f6
+call at 0045b9cf
+call at 0045bb76
+call at 0046c7d0
+call at 0047028e
+call at 004d1d84
+call at 004dc118
+== calls of 00413d10
+call at 004051fa
+call at 00405909
+call at 0040c150
+call at 00412731
+== calls of 00405ff0
+call at 004054cd
+call at 0040c406
+call at 004aaa49
+== 00412b90 body
+00412b90  push ebx
+00412b91  push esi
+00412b92  push edi
+00412b93  xor ebx, ebx
+00412b95  mov esi, dword ptr [esp + 0x10]
+00412b99  push ebp
+00412b9a  mov edi, dword ptr [esp + 0x18]
+00412b9e  xor ebp, ebp
+00412ba0  mov eax, dword ptr [esp + 0x1c]
+00412ba4  push eax
+00412ba5  push edi
+00412ba6  push esi
+00412ba7  push ebp
+00412ba8  push ebx
+00412ba9  inc ebp
+00412baa  call 0x412950
+00412baf  add esp, 0x14
+00412bb2  cmp ebp, 0x64
+00412bb5  jl 0x412ba0
+00412bb7  inc ebx
+00412bb8  cmp ebx, 0x64
+00412bbb  jl 0x412b9e
+00412bbd  xor eax, eax
+00412bbf  pop ebp
+00412bc0  pop edi
+00412bc1  pop esi
+00412bc2  pop ebx
+00412bc3  ret
+00412bc4  int3
+00412bc5  int3
+00412bc6  int3
+00412bc7  int3
+00412bc8  int3
+00412bc9  int3
+00412bca  int3
+00412bcb  int3
+00412bcc  int3
+00412bcd  int3
+00412bce  int3
+00412bcf  int3

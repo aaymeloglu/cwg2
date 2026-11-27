@@ -1,0 +1,60 @@
+004740d0  mov ecx, dword ptr [esp + 8]
+004740d4  test ecx, ecx
+004740d6  jne 0x4740db
+004740d8  xor eax, eax
+004740da  ret
+004740db  mov eax, dword ptr [esp + 4]
+004740df  cdq
+004740e0  idiv ecx
+004740e2  cdq
+004740e3  xor eax, edx
+004740e5  sub eax, edx
+004740e7  and eax, 1
+004740ea  xor eax, edx
+004740ec  sub eax, edx
+004740ee  ret
+004740ef  int3
+004740f0  push esi
+004740f1  push edi
+004740f2  mov edi, dword ptr [esp + 0x10]
+004740f6  cmp edi, 0x80
+004740fc  jne 0x474116
+004740fe  mov esi, dword ptr [esp + 0xc]
+00474102  push 4
+00474104  push esi
+00474105  call 0x4740d0
+0047410a  add esp, 8
+0047410d  test eax, eax
+0047410f  je 0x47411a
+00474111  mov eax, esi
+00474113  pop edi
+00474114  pop esi
+00474115  ret
+00474116  mov esi, dword ptr [esp + 0xc]
+0047411a  push edi
+0047411b  push esi
+0047411c  call 0x4740d0
+00474121  add esp, 8
+00474124  test eax, eax
+00474126  jne 0x47412e
+00474128  lea eax, [esi + edi]
+0047412b  pop edi
+0047412c  pop esi
+0047412d  ret
+0047412e  mov eax, esi
+00474130  pop edi
+00474131  pop esi
+00474132  ret
+00474133  int3
+00474134  int3
+00474135  int3
+00474136  int3
+00474137  int3
+00474138  int3
+00474139  int3
+0047413a  int3
+0047413b  int3
+0047413c  int3
+0047413d  int3
+0047413e  int3
+0047413f  int3

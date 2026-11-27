@@ -1,0 +1,86 @@
+0045c700  push edx
+0045c701  mov dword ptr [esp + 0x2c], ecx
+0045c705  push eax
+0045c706  mov ecx, dword ptr [esp + 0x638]
+0045c70d  push ecx
+0045c70e  call 0x475530
+0045c713  mov eax, dword ptr [esp + 0x28]
+0045c717  add esp, 0xc
+0045c71a  shl eax, 2
+0045c71d  lea ecx, [eax + eax*4]
+0045c720  lea eax, [ecx + ecx*4]
+0045c723  add eax, dword ptr [esp + 0x20]
+0045c727  lea edx, [eax + eax*4]
+0045c72a  lea eax, [eax + edx*4]
+0045c72d  mov edx, dword ptr [0x7d0fc0]
+0045c733  shl eax, 3
+0045c736  mov ecx, dword ptr [eax + 0x63637c]
+0045c73c  cmp dword ptr [ebp + edx + 0xb4], ecx
+0045c743  je 0x45c78c
+0045c745  test dword ptr [eax + 0x636380], 0x7fffffff
+0045c74f  je 0x45c78c
+0045c751  lea eax, [esp + 0xb0]
+0045c758  push eax
+0045c759  call 0x44c790
+0045c75e  lea edi, [esp + 0x118]
+0045c765  add esp, 4
+0045c768  mov esi, eax
+0045c76a  mov ecx, 0x19
+0045c76f  rep movsd dword ptr es:[edi], dword ptr [esi]
+0045c771  lea esi, [esp + 0x114]
+0045c778  sub esp, 0x64
+0045c77b  mov edi, esp
+0045c77d  mov ecx, 0x19
+0045c782  rep movsd dword ptr es:[edi], dword ptr [esi]
+0045c784  call 0x44bbd0
+0045c789  add esp, 0x64
+0045c78c  mov eax, dword ptr [0x7d0fc0]
+0045c791  mov ecx, dword ptr [esp + 0x1c]
+0045c795  shl ecx, 2
+0045c798  push -1
+0045c79a  mov esi, dword ptr [ebp + eax + 0xb4]
+0045c7a1  lea eax, [ecx + ecx*4]
+0045c7a4  lea ecx, [eax + eax*4]
+0045c7a7  add ecx, dword ptr [esp + 0x24]
+0045c7ab  lea eax, [ecx + ecx*4]
+0045c7ae  lea ecx, [ecx + eax*4]
+0045c7b1  mov dword ptr [ecx*8 + 0x63637c], esi
+0045c7b8  call 0x47b610
+0045c7bd  add esp, 4
+0045c975  mov eax, dword ptr [esp + 0x630]
+0045c97c  cmp eax, dword ptr [esp + 0x3c]
+0045c980  jne 0x45ca62
+0045c986  mov edx, dword ptr [0x7d0fc0]
+0045c98c  mov eax, dword ptr [esp + 0x30]
+0045c990  shl eax, 2
+0045c993  add edx, ebp
+0045c995  lea ecx, [eax + eax*4]
+0045c998  lea eax, [ecx + ecx*4]
+0045c99b  add eax, dword ptr [esp + 0x34]
+0045c99f  lea esi, [eax + eax*4]
+0045c9a2  lea eax, [eax + esi*4]
+0045c9a5  add eax, eax
+0045c9a7  add eax, dword ptr [edx + 0xb4]
+0045c9ad  shl eax, 2
+0045c9b0  cmp dword ptr [eax + 0x636380], 0
+0045c9b7  je 0x45ca62
+0045c9bd  cmp dword ptr [eax + 0x6363d8], 0
+0045c9c4  je 0x45ca62
+0045c9ca  cmp dword ptr [edx + 0xac], 0
+0045c9d1  jne 0x45ca62
+0045c9d7  cmp dword ptr [esp + 0x638], 0
+0045c9df  mov esi, 7
+0045c9e4  je 0x45c9ea
+0045c9e6  push 2
+0045c9e8  jmp 0x45c9ec
+0045c9ea  push 0
+0045c9ec  push ebx
+0045c9ed  call 0x4af080
+0045c9f2  mov ecx, dword ptr [esp + 0x38]
+0045c9f6  add esp, 8
+0045c9f9  shl ecx, 2
+0045c9fc  lea eax, [ecx + ecx*4]
+0045c9ff  lea ecx, [eax + eax*4]
+0045ca02  mov eax, dword ptr [0x7d0fc0]
+0045ca07  add ecx, dword ptr [esp + 0x34]
+0045ca0b  lea edx, [ecx + ecx*4]

@@ -34,3 +34,35 @@ R2-unowned-counts-for-b: killed by ai_planner_test.cpp
 R2-no-1000: killed by ai_planner_test.cpp
 R2-zero-sum-is-1: killed by ai_planner_test.cpp
 R2-args-swapped: killed by ai_planner_test.cpp
+== 2026-11-26 22:37 at d320996
+baseline *#77*,scoreFriendlyHex*,hysteresis*,findWeakEnemyObjectiveHexes*,renderUnits: VP flag*,computeObjectiveHex*: 23 test cases pass
+baseline *#77 vp_hex_ratio*,Defend(1) forces*,hysteresis*,computeObjectiveHex*: 7 test cases pass
+R3-no-supply-gate: killed by ai_planner_test.cpp
+R3-no-vp-gate: killed by ai_planner_test.cpp
+R3-other-side-supply: killed by ai_planner_test.cpp
+R3-reads-owner: killed by ai_planner_test.cpp
+R4-no-gate: killed by ai_planner_test.cpp
+R4-owner-gate: killed by ai_planner_test.cpp
+R5-unowned-excluded: killed by ai_planner_test.cpp
+R5-no-board-test: killed by ai_planner_test.cpp
+R5-no-supply-gate: killed by ai_planner_test.cpp
+R1-no-supply-gate: killed by map_renderer_test.cpp
+R1-no-vp-gate: killed by map_renderer_test.cpp
+R2-entry-count: killed by ai_planner_test.cpp
+R2-other-sides-value: killed by ai_planner_test.cpp
+R2-unowned-counts-for-b: killed by ai_planner_test.cpp
+R2-no-1000: killed by ai_planner_test.cpp
+R2-zero-sum-is-1: killed by ai_planner_test.cpp
+R2-args-swapped: killed by ai_planner_test.cpp
+== 2026-11-26 22:38 at 4e5d6c0
+baseline *#77*,corpus: buildBattleState over every scenario*: 12 test cases pass
+seed-no-field7: killed by battle_state_test.cpp, corpus_battle_test.cpp, movement_test.cpp, save_file_test.cpp
+seed-field7-includes-2: killed by battle_state_test.cpp, corpus_battle_test.cpp, save_file_test.cpp
+seed-no-stamp: killed by battle_state_test.cpp, corpus_battle_test.cpp, movement_test.cpp, save_file_test.cpp
+seed-stamp-before-field7: killed by battle_state_test.cpp, corpus_battle_test.cpp
+seed-stamps-pending: killed by battle_state_test.cpp, corpus_battle_test.cpp
+== 2026-11-26 22:43 at 4e5d6c0
+baseline *#77*,corpus: buildBattleState over every scenario*: 12 test cases pass
+restore-no-baseline: killed by save_file_test.cpp
+restore-baseline-wins: killed by save_file_test.cpp
+restore-no-stamp: killed by save_file_test.cpp

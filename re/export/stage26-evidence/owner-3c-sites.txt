@@ -1,0 +1,44 @@
+== 00412b1f in 00412950 FUN_00412950
+>>00412b1d  mov dword ptr [esi + 0x63637c], eax
+== 00413fa4 in 00413d10 loader_ReadMhxHexGrid
+>>00413fa1  mov dword ptr [edx*8 + 0x63637c], eax
+== 004353ff in 00435300 FUN_00435300
+>>004353fc  mov eax, dword ptr [eax*8 + 0x63637c]
+== 004355f0 in 00435480 FUN_00435480
+>>004355ee  mov edx, dword ptr [eax + 0x63637c]
+== 0043753d in 00437520 ai_DrlFindWeakEnemyObjectiveHexes
+>>00437539  mov dword ptr [esp + 0x14], 0x63637c
+== 0043b313 in 0043b2f0 ai_CalcVpHexRatio
+>>0043b30f  mov dword ptr [esp + 0x18], 0x63637c
+== 0045a9b6 in 0045a960 FUN_0045a960
+>>0045a9b4  mov eax, dword ptr [ebx + 0x63637c]
+== 0045a9f6 in 0045a960 FUN_0045a960
+>>0045a9f4  cmp dword ptr [ebx + 0x63637c], esi
+== 0045aa42 in 0045a960 FUN_0045a960
+>>0045aa40  cmp dword ptr [ebx + 0x63637c], esi
+== 0045afd4 in 0045ae60 FUN_0045ae60
+>>0045afd2  mov eax, dword ptr [ebx + 0x63637c]
+== 0045b07d in 0045ae60 FUN_0045ae60
+>>0045b07b  mov eax, dword ptr [ebx + 0x63637c]
+== 0045b284 in 0045b110 FUN_0045b110
+>>0045b282  mov eax, dword ptr [ebx + 0x63637c]
+== 0045b32d in 0045b110 FUN_0045b110
+>>0045b32b  mov eax, dword ptr [ebx + 0x63637c]
+== 0045b5c7 in 0045b4f0 FUN_0045b4f0
+>>0045b5c5  mov dword ptr [eax + 0x63637c], edx
+== 0045b70f in 0045b600 FUN_0045b600
+>>0045b70c  mov eax, dword ptr [ecx*8 + 0x63637c]
+== 0045c738 in 0045c1e0 state_ExecuteMoveOrder
+>>0045c736  mov ecx, dword ptr [eax + 0x63637c]
+== 0045c7b4 in 0045c1e0 state_ExecuteMoveOrder
+>>0045c7b1  mov dword ptr [ecx*8 + 0x63637c], esi
+== 0045c8db in 0045c1e0 state_ExecuteMoveOrder
+>>0045c8d8  mov ecx, dword ptr [ecx*8 + 0x63637c]
+== 0045c954 in 0045c1e0 state_ExecuteMoveOrder
+>>0045c951  mov dword ptr [edx*8 + 0x63637c], ecx
+== 004907bc in 00490430 FUN_00490430
+>>004907b9  mov ebp, dword ptr [eax*8 + 0x63637c]
+== 00490bf1 in 00490430 FUN_00490430
+>>00490bee  mov ebx, dword ptr [ecx*8 + 0x63637c]
+== 004979e3 in 00497760 combat_DrlExecuteRetreatOrSurrender
+>>004979e0  cmp dword ptr [edx*8 + 0x63637c], ebx

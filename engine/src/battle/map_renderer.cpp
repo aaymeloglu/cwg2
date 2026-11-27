@@ -478,7 +478,9 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // (.MHX field 18 set for either side, 45ae8d / 45ae98) draws the
             // supply icon instead and never a flag; otherwise a hex with a VP
             // value for either side (field 8) draws the flag of its owner byte
-            // (45afd2: owner 0, 1, or 2 = unowned, each its own sprite). The
+            // (plain mode: owner read at 45b07b; owner 0, 1, 2 = unowned draw
+            // 005acee0 / 0058f190 / 005a8bb0 at 45b0a4 / 45b0c8 / 45b0ec;
+            // 45afd2 is the value mode's read). The
             // writer polarity (the owner is the side that last stepped in,
             // 0045c1e0) is Stage 6 Task 12's. vpFlag has no production sheet,
             // and neither the unowned sprite (005a8bb0) nor the supply icon has

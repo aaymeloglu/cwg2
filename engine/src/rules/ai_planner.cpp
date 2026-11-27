@@ -7,7 +7,8 @@
 #include "gamedata/roster.h"
 #include "rules/abatis_strip.h"  // kAbatisTerrFxBit
 #include "rules/combat.h"        // hexDistance, withinWeaponReach; unitClassOf, weaponIntCol via combat_basics.h
-#include "rules/fire_estimate.h"  // unitFireEstimate/hexFireEstimate -- aiShouldCharge's own two terms
+#include "rules/fire_estimate.h"
+#include "rules/indirect_fire.h"    // originalHexOnMap -- 00437520's 00475620 board test  // unitFireEstimate/hexFireEstimate -- aiShouldCharge's own two terms
 #include "rules/los.h"            // losHexToHex -- 00437f10's fire-richness LOS filter
 #include "rules/movement.h"      // hexNeighbors
 
@@ -217,8 +218,8 @@ double vpHexRatio(const BattleState& state, int a, int b, const ScenarioMap* map
 }
 
 // ai_CalcMenRatio (FUN_0043b250) stays APPROXIMATED as this port's own
-// summed-`men` ratio (menRatio). ai_CalcVpHexRatio (0043b2f0) is ported:
-// vpHexRatio below.
+// summed-`men` ratio (menRatio; #118). ai_CalcVpHexRatio (0043b2f0) is ported:
+// vpHexRatio above.
 //
 // The fallback's consumption (bytes, 43b10a..43b134): `[0x5de3c4]`
 // (attackThreshold, float) `<=` men ratio (`[esp+0x1c]`) -> 0, else
@@ -833,7 +834,8 @@ std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitI
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return out;
     const auto& u = state.units[size_t(unitIdx)];
     if (!mapCtx.map) return out;
-    // 00437520: every on-map hex, column-major (43755c), whose owner byte is not the unit's side
+    // 00437520: every hex 00475620 accepts (43755c: col <= W-2, row <= H-2, odd columns row >= 1),
+    // column-major, whose owner byte is not the unit's side
     // (437575..437582; unowned passes), with a positive VP sum (437584..43758c) and on no supply hex
     // (43758e..437596).
     const ScenarioMap& map = *mapCtx.map;
@@ -841,11 +843,13 @@ std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitI
         for (int row = 0; row < map.info.ysize; ++row) {
             const int hexId = col * 100 + row;
             const MapHex* hex = hexAt(map, hexId);
-            if (!hex || state.ownerAt(hexId) == u.side) continue;
+            if (!hex || !originalHexOnMap(map, col, row) || state.ownerAt(hexId) == u.side) continue;  // 43755c
             if (vpAt(mapCtx, hexId, 0) + vpAt(mapCtx, hexId, 1) <= 0 || supplyFlagSum(*hex) > 0) continue;
             // The port's own "weakly defended" filter; the original has no occupancy test here.
             if (!state.unitsAt(hexId).empty()) continue;
             out.push_back(hexId);
+            // Bound (inert): at the cap the original leaves only the row loop (4375a8 jge 4375b9) and goes on
+            // to the next column; the port returns.
             if (out.size() >= 2000) return out;  // 4375a2
         }
     return out;

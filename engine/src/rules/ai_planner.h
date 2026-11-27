@@ -378,7 +378,8 @@ int scoreAttackTargetHex(const BattleState& state, int unitIdx, int hexId, const
 // this port exercises).
 std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius);
 
-// ai_DrlFindWeakEnemyObjectiveHexes (00437520): every map hex, column-major,
+// ai_DrlFindWeakEnemyObjectiveHexes (00437520): every hex the original's board
+// test accepts (originalHexOnMap, 00475620), column-major,
 // whose owner (`state.ownerAt`; unowned included) isn't `unitIdx`'s own side,
 // with positive combined VP value (`MapHex::list8[0]+list8[1]`) and no supply
 // flag (.MHX field 18). The port also requires the hex to be unoccupied, its

@@ -1,0 +1,205 @@
+41 direct callers
+== 0040ca10:FUN_0040ca10
+   L1: 0040c920:FUN_0040c920 004159f0:FUN_004159f0 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L2: 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 0048e740:FUN_0048e740 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L3: 0044d2b0:input_ApplyAttackCommand 0045eae0:main_MainWindowProc 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 ...
+   L4: 004a7bb0:ai_DrlEmitGroupOrders 004a7660:ai_DrlPlanGroupOrders 00475740:ai_DrlProcessTurn 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004cfb20:main_FrameWndProc 004d2e70:main_IdleTick 
+   L5: 004a6e70:ai_DrlSetupTurnOrders 004c0a20:ai_ProcessTurn 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 
+   L6: 00486fb0:ai_SetupTurnOrders 004bf710:state_AdvanceTurnCampaign 00421200:combat_DoTheCombat 004e1270:crt_WinMainCRTStartup 0047bff0:FUN_0047bff0 00483e50:FUN_00483e50 0044c1a0:FUN_0044c1a0 0042b5f0:FUN_0042b5f0 004bf2a0:FUN_004bf2a0 004d4f90:FUN_004d4f90 
+== 0040cd90:FUN_0040cd90
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040d390:FUN_0040d390
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040d710:FUN_0040d710
+   L1: 0040c920:FUN_0040c920 004159f0:FUN_004159f0 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L2: 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 0048e740:FUN_0048e740 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L3: 0044d2b0:input_ApplyAttackCommand 0045eae0:main_MainWindowProc 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 ...
+   L4: 004a7bb0:ai_DrlEmitGroupOrders 004a7660:ai_DrlPlanGroupOrders 00475740:ai_DrlProcessTurn 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004cfb20:main_FrameWndProc 004d2e70:main_IdleTick 
+   L5: 004a6e70:ai_DrlSetupTurnOrders 004c0a20:ai_ProcessTurn 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 
+   L6: 00486fb0:ai_SetupTurnOrders 004bf710:state_AdvanceTurnCampaign 00421200:combat_DoTheCombat 004e1270:crt_WinMainCRTStartup 0047bff0:FUN_0047bff0 00483e50:FUN_00483e50 0044c1a0:FUN_0044c1a0 0042b5f0:FUN_0042b5f0 004bf2a0:FUN_004bf2a0 004d4f90:FUN_004d4f90 
+== 0040dd10:FUN_0040dd10
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040e230:FUN_0040e230
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040e5d0:FUN_0040e5d0
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040e860:FUN_0040e860
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040efc0:FUN_0040efc0
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040f400:FUN_0040f400
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040fa80:FUN_0040fa80
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 0040fe20:FUN_0040fe20
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004100d0:FUN_004100d0
+   L1: 004159f0:FUN_004159f0 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L3: 0045eae0:main_MainWindowProc 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 0043a510:ai_DrlRedirectScout ...
+   L4: 004a7bb0:ai_DrlEmitGroupOrders 004a7660:ai_DrlPlanGroupOrders 00475740:ai_DrlProcessTurn 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004cfb20:main_FrameWndProc 004d2e70:main_IdleTick 
+   L5: 004a6e70:ai_DrlSetupTurnOrders 004c0a20:ai_ProcessTurn 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 
+   L6: 00486fb0:ai_SetupTurnOrders 004bf710:state_AdvanceTurnCampaign 00421200:combat_DoTheCombat 004e1270:crt_WinMainCRTStartup 0047bff0:FUN_0047bff0 00483e50:FUN_00483e50 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 0048e740:FUN_0048e740 0044c1a0:FUN_0044c1a0 0042b5f0:FUN_0042b5f0 004bf2a0:FUN_004bf2a0 004d4f90:FUN_004d4f90 
+== 004102b0:FUN_004102b0
+   L1: 0040c920:FUN_0040c920 004159f0:FUN_004159f0 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L2: 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 0048e740:FUN_0048e740 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L3: 0044d2b0:input_ApplyAttackCommand 0045eae0:main_MainWindowProc 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 ...
+   L4: 004a7bb0:ai_DrlEmitGroupOrders 004a7660:ai_DrlPlanGroupOrders 00475740:ai_DrlProcessTurn 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004cfb20:main_FrameWndProc 004d2e70:main_IdleTick 
+   L5: 004a6e70:ai_DrlSetupTurnOrders 004c0a20:ai_ProcessTurn 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 
+   L6: 00486fb0:ai_SetupTurnOrders 004bf710:state_AdvanceTurnCampaign 00421200:combat_DoTheCombat 004e1270:crt_WinMainCRTStartup 0047bff0:FUN_0047bff0 00483e50:FUN_00483e50 0044c1a0:FUN_0044c1a0 0042b5f0:FUN_0042b5f0 004bf2a0:FUN_004bf2a0 004d4f90:FUN_004d4f90 
+== 00410550:FUN_00410550
+   L1: 004159f0:FUN_004159f0 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L3: 0045eae0:main_MainWindowProc 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 0043a510:ai_DrlRedirectScout ...
+   L4: 004a7bb0:ai_DrlEmitGroupOrders 004a7660:ai_DrlPlanGroupOrders 00475740:ai_DrlProcessTurn 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004cfb20:main_FrameWndProc 004d2e70:main_IdleTick 
+   L5: 004a6e70:ai_DrlSetupTurnOrders 004c0a20:ai_ProcessTurn 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 
+   L6: 00486fb0:ai_SetupTurnOrders 004bf710:state_AdvanceTurnCampaign 00421200:combat_DoTheCombat 004e1270:crt_WinMainCRTStartup 0047bff0:FUN_0047bff0 00483e50:FUN_00483e50 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 0048e740:FUN_0048e740 0044c1a0:FUN_0044c1a0 0042b5f0:FUN_0042b5f0 004bf2a0:FUN_004bf2a0 004d4f90:FUN_004d4f90 
+== 00410760:FUN_00410760
+   L1: 004159f0:FUN_004159f0 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L3: 0045eae0:main_MainWindowProc 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 0043a510:ai_DrlRedirectScout ...
+   L4: 004a7bb0:ai_DrlEmitGroupOrders 004a7660:ai_DrlPlanGroupOrders 00475740:ai_DrlProcessTurn 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004cfb20:main_FrameWndProc 004d2e70:main_IdleTick 
+   L5: 004a6e70:ai_DrlSetupTurnOrders 004c0a20:ai_ProcessTurn 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 
+   L6: 00486fb0:ai_SetupTurnOrders 004bf710:state_AdvanceTurnCampaign 00421200:combat_DoTheCombat 004e1270:crt_WinMainCRTStartup 0047bff0:FUN_0047bff0 00483e50:FUN_00483e50 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 0048e740:FUN_0048e740 0044c1a0:FUN_0044c1a0 0042b5f0:FUN_0042b5f0 004bf2a0:FUN_004bf2a0 004d4f90:FUN_004d4f90 
+== 00410ab0:FUN_00410ab0
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 00410e50:FUN_00410e50
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 00411380:FUN_00411380
+   L1: 00410e50:FUN_00410e50 00411140:FUN_00411140 00411300:FUN_00411300 00411fb0:FUN_00411fb0 004159f0:FUN_004159f0 004995a0:FUN_004995a0 004a25a0:FUN_004a25a0 004a3570:FUN_004a3570 004a4250:FUN_004a4250 004a4c10:FUN_004a4c10 004a5600:FUN_004a5600 004a6010:FUN_004a6010 
+   L2: 00410ab0:FUN_00410ab0 004112a0:FUN_004112a0 00411bd0:FUN_00411bd0 00411d60:FUN_00411d60 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 0040e860:FUN_0040e860 0040efc0:FUN_0040efc0 0040f400:FUN_0040f400 00410550:FUN_00410550 00410760:FUN_00410760 004a1a80:FUN_004a1a80 004a2070:FUN_004a2070 004a2d80:FUN_004a2d80 ...
+   L3: 004d03b0:state_ProcessMenuCommand 004122a0:FUN_004122a0 0045eae0:main_MainWindowProc 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L4: 004cfb20:main_FrameWndProc 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L5: 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 0043a510:ai_DrlRedirectScout 0043a580:ai_DrlRedirectHq ...
+   L6: 004a7bb0:ai_DrlEmitGroupOrders 004a7660:ai_DrlPlanGroupOrders 00475740:ai_DrlProcessTurn 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004d2e70:main_IdleTick 
+== 00411660:FUN_00411660
+   L1: 00410ab0:FUN_00410ab0 00410e50:FUN_00410e50 00411140:FUN_00411140 00411300:FUN_00411300 00411fb0:FUN_00411fb0 004159f0:FUN_004159f0 004a25a0:FUN_004a25a0 004a3570:FUN_004a3570 004a4250:FUN_004a4250 004a4c10:FUN_004a4c10 004a5600:FUN_004a5600 004a6010:FUN_004a6010 
+   L2: 004112a0:FUN_004112a0 00411bd0:FUN_00411bd0 00411d60:FUN_00411d60 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 0040f400:FUN_0040f400 004995a0:FUN_004995a0 004a1a80:FUN_004a1a80 004a2070:FUN_004a2070 004a2d80:FUN_004a2d80 004a3140:FUN_004a3140 004a38b0:FUN_004a38b0 004a3d90:FUN_004a3d90 004a3970:FUN_004a3970 ...
+   L3: 004d03b0:state_ProcessMenuCommand 004122a0:FUN_004122a0 0045eae0:main_MainWindowProc 0040e860:FUN_0040e860 0040efc0:FUN_0040efc0 00410550:FUN_00410550 00410760:FUN_00410760 004a3a10:FUN_004a3a10 004a3ed0:FUN_004a3ed0 004a4510:FUN_004a4510 004a4890:FUN_004a4890 004a4f00:FUN_004a4f00 004a5280:FUN_004a5280 004a5910:FUN_004a5910 ...
+   L4: 004cfb20:main_FrameWndProc 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L5: 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L6: 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 0043a510:ai_DrlRedirectScout 0043a580:ai_DrlRedirectHq ...
+== 004118b0:FUN_004118b0
+   L1: 00410ab0:FUN_00410ab0 00411380:FUN_00411380 
+   L2: 004159f0:FUN_004159f0 00410e50:FUN_00410e50 00411140:FUN_00411140 00411300:FUN_00411300 00411fb0:FUN_00411fb0 004995a0:FUN_004995a0 004a25a0:FUN_004a25a0 004a3570:FUN_004a3570 004a4250:FUN_004a4250 004a4c10:FUN_004a4c10 004a5600:FUN_004a5600 004a6010:FUN_004a6010 
+   L3: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 004112a0:FUN_004112a0 00411bd0:FUN_00411bd0 00411d60:FUN_00411d60 0040e860:FUN_0040e860 0040efc0:FUN_0040efc0 0040f400:FUN_0040f400 00410550:FUN_00410550 00410760:FUN_00410760 004a1a80:FUN_004a1a80 004a2070:FUN_004a2070 004a2d80:FUN_004a2d80 004a3140:FUN_004a3140 ...
+   L4: 0045eae0:main_MainWindowProc 004d03b0:state_ProcessMenuCommand 004122a0:FUN_004122a0 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L5: 004cfb20:main_FrameWndProc 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+   L6: 00436750:ai_DrlAssignBestScoredHex 0043bbb0:ai_AssignDefensiveGroupOrder 00436230:ai_DrlRedirectOrder 004bac90:ui_ButtonBar1ClassProc 00438640:ai_DrlRedirectNaval 00438780:ai_DrlRedirectArtillery67 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 0043a510:ai_DrlRedirectScout 0043a580:ai_DrlRedirectHq ...
+== 00411a40:FUN_00411a40
+   L1: 00411660:FUN_00411660 
+   L2: 00410ab0:FUN_00410ab0 00410e50:FUN_00410e50 00411140:FUN_00411140 00411300:FUN_00411300 00411fb0:FUN_00411fb0 004159f0:FUN_004159f0 004a25a0:FUN_004a25a0 004a3570:FUN_004a3570 004a4250:FUN_004a4250 004a4c10:FUN_004a4c10 004a5600:FUN_004a5600 004a6010:FUN_004a6010 
+   L3: 004112a0:FUN_004112a0 00411bd0:FUN_00411bd0 00411d60:FUN_00411d60 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 0040f400:FUN_0040f400 004995a0:FUN_004995a0 004a1a80:FUN_004a1a80 004a2070:FUN_004a2070 004a2d80:FUN_004a2d80 004a3140:FUN_004a3140 004a38b0:FUN_004a38b0 004a3d90:FUN_004a3d90 004a3970:FUN_004a3970 ...
+   L4: 004d03b0:state_ProcessMenuCommand 004122a0:FUN_004122a0 0045eae0:main_MainWindowProc 0040e860:FUN_0040e860 0040efc0:FUN_0040efc0 00410550:FUN_00410550 00410760:FUN_00410760 004a3a10:FUN_004a3a10 004a3ed0:FUN_004a3ed0 004a4510:FUN_004a4510 004a4890:FUN_004a4890 004a4f00:FUN_004a4f00 004a5280:FUN_004a5280 004a5910:FUN_004a5910 ...
+   L5: 004cfb20:main_FrameWndProc 00437750:FUN_00437750 004bbbc0:FUN_004bbbc0 004bbf30:FUN_004bbf30 004bc390:FUN_004bc390 
+   L6: 00436c90:FUN_00436c90 004375f0:FUN_004375f0 00439a90:ai_DrlRedirectEngineer 004bad20:ui_ButtonBar1WndProc 004bb8b0:FUN_004bb8b0 00476e60:ai_DrlProcessOrderMessage 004bb9d0:FUN_004bb9d0 0044cda0:input_ApplyDigInCommand 
+== 004122a0:FUN_004122a0
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 00412b90:FUN_00412b90
+   L1: 00405080:loader_ReadNscScenario 004057a0:FUN_004057a0 00405c20:FUN_00405c20 0040bfa0:save_ReadGameIniSet 004112a0:FUN_004112a0 00412560:FUN_00412560 00412650:FUN_00412650 0045b8d0:FUN_0045b8d0 0045bb20:FUN_0045bb20 0046c670:FUN_0046c670 00470240:FUN_00470240 004d03b0:state_ProcessMenuCommand 004db850:FUN_004db850 
+   L2: 00449ba0:FUN_00449ba0 0044d9b0:FUN_0044d9b0 004d6cb0:FUN_004d6cb0 004dcee0:FUN_004dcee0 004dd9f0:FUN_004dd9f0 00412610:FUN_00412610 0045b820:ui_MapLabelDlgProc 004159f0:FUN_004159f0 0044cfa0:input_ApplyOrgCaptureCommand 0046b2d0:ui_OrgDlgProc 0046c560:FUN_0046c560 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 ...
+   L3: 00449a10:FUN_00449a10 0044bd20:input_ProcessCommandQueue 0042c660:ui_GenericPanelWndProc 00470e70:ui_ScenEditInitNewScenario 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 0044d2b0:input_ApplyAttackCommand 00498990:combat_DrlRelocateComboUnit 004bf710:state_AdvanceTurnCampaign 0044cda0:input_ApplyDigInCommand 
+   L4: 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004d2e70:main_IdleTick 0045eae0:main_MainWindowProc 0044d0e0:input_ApplyEndTurnCommand 00476e60:ai_DrlProcessOrderMessage 004b6cd0:state_PlayModeSelectUnit 004b6f00:FUN_004b6f00 004c1ff0:ai_CommitOrder 004c4050:state_AdvanceTurnLocal 
+   L5: 00438780:ai_DrlRedirectArtillery67 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 00436230:ai_DrlRedirectOrder 00438640:ai_DrlRedirectNaval 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439a90:ai_DrlRedirectEngineer ...
+   L6: 004e1270:crt_WinMainCRTStartup 0047bff0:FUN_0047bff0 00483e50:FUN_00483e50 0044c1a0:FUN_0044c1a0 004bad20:ui_ButtonBar1WndProc 0042b5f0:FUN_0042b5f0 004d4f90:FUN_004d4f90 00475740:ai_DrlProcessTurn 00457da0:FUN_00457da0 004580d0:net_PumpModemPackets 00458530:FUN_00458530 004587d0:FUN_004587d0 00458a20:FUN_00458a20 0042bd10:FUN_0042bd10 ...
+== 004161e0:input_HandleMapClick
+   L1: 0045eae0:main_MainWindowProc 
+== 00417610:input_CycleUnitSelection
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004974c0:FUN_004974c0
+   L1: 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 00497760:combat_DrlExecuteRetreatOrSurrender 00498be0:combat_DrlResolveRetreatOrDestroy 
+   L2: 0044d2b0:input_ApplyAttackCommand 0048e740:FUN_0048e740 00497f60:FUN_00497f60 00498990:combat_DrlRelocateComboUnit 
+   L3: 0044bd20:input_ProcessCommandQueue 004bf710:state_AdvanceTurnCampaign 
+   L4: 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004cfb20:main_FrameWndProc 004d2e70:main_IdleTick 00405080:loader_ReadNscScenario 004057a0:FUN_004057a0 0040bfa0:save_ReadGameIniSet 0044d0e0:input_ApplyEndTurnCommand 0046c670:FUN_0046c670 00476e60:ai_DrlProcessOrderMessage 004b6cd0:state_PlayModeSelectUnit 004b6f00:FUN_004b6f00 004c1ff0:ai_CommitOrder 004c4050:state_AdvanceTurnLocal 
+   L5: 00438780:ai_DrlRedirectArtillery67 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 00449ba0:FUN_00449ba0 0044d9b0:FUN_0044d9b0 004d03b0:state_ProcessMenuCommand 004d6cb0:FUN_004d6cb0 004dcee0:FUN_004dcee0 ...
+   L6: 004e1270:crt_WinMainCRTStartup 0047bff0:FUN_0047bff0 00483e50:FUN_00483e50 0044c1a0:FUN_0044c1a0 004bad20:ui_ButtonBar1WndProc 0042b5f0:FUN_0042b5f0 004d4f90:FUN_004d4f90 00449a10:FUN_00449a10 0042c660:ui_GenericPanelWndProc 0044cda0:input_ApplyDigInCommand 004d9a40:ui_EditUnitDlgProc 00475740:ai_DrlProcessTurn 00457da0:FUN_00457da0 004580d0:net_PumpModemPackets ...
+== 00497550:FUN_00497550
+   L1: 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 00498990:combat_DrlRelocateComboUnit 
+   L2: 0044d2b0:input_ApplyAttackCommand 0048dee0:FUN_0048dee0 0048e740:FUN_0048e740 
+   L3: 0044bd20:input_ProcessCommandQueue 
+   L4: 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004cfb20:main_FrameWndProc 004d2e70:main_IdleTick 
+   L5: 00438780:ai_DrlRedirectArtillery67 00476e60:ai_DrlProcessOrderMessage 004c0070:FUN_004c0070 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 
+   L6: 00436230:ai_DrlRedirectOrder 00438640:ai_DrlRedirectNaval 00438aa0:ai_DrlRedirectArtillery910 00439780:ai_DrlRedirectInfantry910 00439a90:ai_DrlRedirectEngineer 00439cd0:ai_DrlRedirectInfantry67 0043a000:ai_DrlRedirectSpecialist 0043a0e0:ai_DrlRedirectCavalry67 0043a320:ai_DrlRedirectCavalry910 0043a510:ai_DrlRedirectScout 0043a580:ai_DrlRedirectHq 004758a0:ai_DrlSelectAndSyncUnit 00475b00:ai_DrlExecuteOrder 00476e50:FUN_00476e50 ...
+== 004a1a80:FUN_004a1a80
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a2070:FUN_004a2070
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a2d80:FUN_004a2d80
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a3140:FUN_004a3140
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a3a10:FUN_004a3a10
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a3ed0:FUN_004a3ed0
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a4510:FUN_004a4510
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a4890:FUN_004a4890
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a4f00:FUN_004a4f00
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a5280:FUN_004a5280
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a5910:FUN_004a5910
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004a5c90:FUN_004a5c90
+   L1: 004159f0:FUN_004159f0 
+   L2: 004161e0:input_HandleMapClick 00417010:input_ResolveClickTarget 
+   L3: 0045eae0:main_MainWindowProc 
+== 004c0320:state_ArriveReinforcements
+   L1: 004c0070:FUN_004c0070 004c02d0:FUN_004c02d0 
+   L2: 004bf710:state_AdvanceTurnCampaign 
+   L3: 00405080:loader_ReadNscScenario 004057a0:FUN_004057a0 0040bfa0:save_ReadGameIniSet 0044d0e0:input_ApplyEndTurnCommand 0046c670:FUN_0046c670 00476e60:ai_DrlProcessOrderMessage 004b6cd0:state_PlayModeSelectUnit 004b6f00:FUN_004b6f00 004c1ff0:ai_CommitOrder 004c4050:state_AdvanceTurnLocal 
+   L4: 00449ba0:FUN_00449ba0 0044d9b0:FUN_0044d9b0 004d03b0:state_ProcessMenuCommand 004d6cb0:FUN_004d6cb0 004dcee0:FUN_004dcee0 004dd9f0:FUN_004dd9f0 0044bd20:input_ProcessCommandQueue 0044cfa0:input_ApplyOrgCaptureCommand 0046b2d0:ui_OrgDlgProc 0046c560:FUN_0046c560 0048aba0:FUN_0048aba0 0048c510:FUN_0048c510 0048dee0:FUN_0048dee0 0048e740:FUN_0048e740 ...
+   L5: 00449a10:FUN_00449a10 004cfb20:main_FrameWndProc 0042c660:ui_GenericPanelWndProc 0044ba00:input_WaitCommandQueueDrain 004c0040:FUN_004c0040 004d2e70:main_IdleTick 0044d2b0:input_ApplyAttackCommand 00498990:combat_DrlRelocateComboUnit 0044cda0:input_ApplyDigInCommand 004d9a40:ui_EditUnitDlgProc 00475740:ai_DrlProcessTurn 00457da0:FUN_00457da0 004580d0:net_PumpModemPackets 00458530:FUN_00458530 ...
+   L6: 004297c0:FUN_004297c0 00434740:main_WinMain 0047c010:ui_MsgBoxCreate 0048f7a0:FUN_0048f7a0 004bc7c0:FUN_004bc7c0 004bdce0:FUN_004bdce0 004d51d0:ui_LoadSaveCreate 00456910:FUN_00456910 00457fa0:FUN_00457fa0 004581f0:net_IdleNetPump 00458400:FUN_00458400 00458630:net_ReceiveSavedGame 00483e50:FUN_00483e50 00425f80:combat_CheckMoraleForRetreatOrFlee ...

@@ -309,8 +309,10 @@ BattleState buildBattleState(const ScenarioSet& set);
 // The owner byte as the .MHX leaves it: field 7 where it is 0 or 1 (stored raw at 413fa1 over the
 // grid reset's 2, 49a19a). Adds entries; does not clear.
 void seedOwnersFromMap(BattleState& state, const ScenarioMap& map);
-// 00412950's occupant loop (00412b90 at 40556f after the .UDT): each unit on the board takes its hex
-// for its side (412b1d), in unit order. Pending reinforcements and off-map hexes are skipped.
+// 00412950's occupant loop (00412b90 at 40556f after the .UDT): each arrived unit takes its hex for
+// its side (stamp 412b1a / 412b1d), in unit order. Pending reinforcements are skipped (412abb). The port
+// adds a men > 0 gate (occupiesBoard) and stamps only hexes inside the map; the original has no men
+// test (412ab3, 412abb) and walks all 100x100 cells. Both are inert at load: no shipped unit is either.
 void stampOccupantOwners(BattleState& state, const ScenarioMap& map);
 
 // The `vpAccrued[side] += n; vpHexValue[side] += n;` pair-write every real

@@ -1493,6 +1493,16 @@ TEST_CASE("findWeakEnemyObjectiveHexes: unowned VP hexes pass, supply hexes do n
     CHECK(findWeakEnemyObjectiveHexes(f.state, 0, ctx) == std::vector<int>{302, 305});
 }
 
+// 00437520 tests each cell with 00475620 (43755c): col <= W-2, row <= H-2, and row >= 1 on odd columns.
+TEST_CASE("findWeakEnemyObjectiveHexes: cells 00475620 rejects are skipped (#77)") {
+    ScenarioMap map = makeAiMap();  // 9x9
+    for (int hex : {300, 302, 800, 208, 200}) findHex(map, hex)->list8 = {4, 4};
+    const AiMapContext ctx{&map, nullptr, nullptr, nullptr};
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+    // 300: odd column, row 0. 800: last column. 208: last row. 200 (even column, row 0) and 302 pass.
+    CHECK(findWeakEnemyObjectiveHexes(f.state, 0, ctx) == std::vector<int>{200, 302});
+}
+
 TEST_CASE("findNearbyEnemyUnits: within radius, enemy side, alive only "
           "[RE FUN_00437e60]") {
     Fixture f = makeFixture(

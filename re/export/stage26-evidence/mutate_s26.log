@@ -1,0 +1,11 @@
+baseline: 2 test cases pass
+97-zeroed-men: killed
+97-primary-only: killed
+97-level3-ignored: killed
+97-level-swapped: killed
+97-attacker-in-defenders: killed
+97-no-before: killed
+97-sides-swapped: killed
+97-melee-sample-after-refresh: killed
+97-short-sample-after-refresh: killed
+97-truncate-not-round: killed

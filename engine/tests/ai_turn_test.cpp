@@ -1240,7 +1240,7 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
     m.playerSide = 1;
     m.state.aiControlled[0] = true;
     seedSupply(m.state);
-    m.state.vpOwner[vpHex] = 1;  // enemy-owned -- the OTHER half of findWeakEnemyObjectiveHexes' own gate
+    // The VP hex is unowned: findWeakEnemyObjectiveHexes takes any hex not owned by the mover's side.
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);

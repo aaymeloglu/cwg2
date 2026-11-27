@@ -14,7 +14,7 @@ RESTORE = "engine/src/shell/battle_restore.cpp"
 
 R3 = "            if (!hex || !isSupplyHex(*hex, side) || vpAt(mapCtx, hexId, side) <= 0) continue;\n"
 R4 = "    if (!scored || supplyFlagSum(*scored) < 1) {\n"
-R5_OWNER = "            if (!hex || state.ownerAt(hexId) == u.side) continue;\n"
+R5_OWNER = "            if (!hex || !originalHexOnMap(map, col, row) || state.ownerAt(hexId) == u.side) continue;  // 43755c\n"
 R5_SUM = "            if (vpAt(mapCtx, hexId, 0) + vpAt(mapCtx, hexId, 1) <= 0 || supplyFlagSum(*hex) > 0) continue;\n"
 R1 = "                if (!supply && objective)\n"
 SEED7 = "        if (hex.u7 == 0 || hex.u7 == 1) state.vpOwner[hex.hexId] = hex.u7;\n"
@@ -39,7 +39,8 @@ MUTANTS = {
     "R3-reads-owner": (FR, [(AI, R3, "            if (!hex || state.ownerAt(hexId) != side) continue;\n")]),
     "R4-no-gate": (FR, [(AI, R4, "    if (true) {\n")]),
     "R4-owner-gate": (FR, [(AI, R4, "    if (state.vpOwner.find(hexId) == state.vpOwner.end()) {\n")]),
-    "R5-unowned-excluded": (FR, [(AI, R5_OWNER, "            if (!hex || state.vpOwner.count(hexId) == 0 || state.ownerAt(hexId) == u.side) continue;\n")]),
+    "R5-unowned-excluded": (FR, [(AI, R5_OWNER, "            if (!hex || !originalHexOnMap(map, col, row) || state.vpOwner.count(hexId) == 0 || state.ownerAt(hexId) == u.side) continue;  // 43755c\n")]),
+    "R5-no-board-test": (FR, [(AI, R5_OWNER, "            if (!hex || state.ownerAt(hexId) == u.side) continue;\n")]),
     "R5-no-supply-gate": (FR, [(AI, R5_SUM, "            if (vpAt(mapCtx, hexId, 0) + vpAt(mapCtx, hexId, 1) <= 0) continue;\n")]),
     "R1-no-supply-gate": (FR, [(REND, R1, "                if (objective)\n")]),
     "R1-no-vp-gate": (FR, [(REND, R1, "                if (!supply)\n")]),

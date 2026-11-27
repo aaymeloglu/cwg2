@@ -3746,7 +3746,7 @@ Pins: `re/export/stage29-evidence/pins-77.md` (not re-derived here). Scope: #77 
     approximation (the original has no occupancy test).
   - `0045ae60` (VP flag): drawn only on a hex with a VP value for either side and no supply flag, by owner.
     `vpFlag` has no production art; owner 2's sprite and the supply icon are #109.
-  - `0043b2f0` (`vpHexRatio`, `10ee4d4`; coordinator ruling, since the seed made the old entry count
+  - `0043b2f0` (`vpHexRatio`, `2acf6c9`; coordinator ruling, since the seed made the old entry count
     count about 13k field-7 hexes that weigh 0): `0043b2f0(side, other)` (`43b01f` push ebx = other,
     `43b020` push edi = side). Over every cell, column-major: owner `== a` adds `list8[a]`
     (`43b355..43b35a`), else owner `== b` adds `list8[b]` (`43b35e..43b367`), each side's own value;
@@ -3777,17 +3777,17 @@ Pins: `re/export/stage29-evidence/pins-77.md` (not re-derived here). Scope: #77 
     of-half VP (VICKS1 side 1 251 → 1, 2VICKS2 40 → 37, 2VICKS5 67 → 64, GETTY1 2 → 0), as the step award
     no longer pays for hexes the side owned at load. A probe skipping the seed reproduces the readers
     logs, and the strategy is the same in all 10 planner calls, so the moves are the `00437520` scan's.
-  - R2 (`10ee4d4`): no change in the 21 runs. The grinds read no `aiprefs.txt` (it lives in the install
+  - R2 (`2acf6c9`): no change in the 21 runs. The grinds read no `aiprefs.txt` (it lives in the install
     directory, not `CWG2DATA`), so attackThreshold is 0 and every plan is Attack before the ratio is read.
     A probe with the shipped `aiprefs.txt` (threshold 1.0) through a scratch data directory: two runs flip.
     BULL1-ai0 side 0 (men 0.90, ratio 1.72, the old count 1.0) goes Attack → Defend and its 9 moves
     become rests; MCDL1-ai1-end1 side 1 (men 0.56, ratio 0.72, old 1.05) goes Defend → Attack (4 moves,
     2 attacks). One of the 10 plans sees a negative ratio (−0.89): `list8` holds negative values.
-- **Mutation check.** `re/export/stage29-evidence/mutate_s29_77.py`, 24 mutants, all killed, each filter
+- **Mutation check.** `re/export/stage29-evidence/mutate_s29_77.py`, 25 mutants, all killed, each filter
   with a green non-empty baseline (`mutate_s29_77.log`; two first-run BUILD FAILs were the mutants'
-  unused variables, fixed and rerun). Readers (10): `0043ba70` without the supply or VP gate, with the
+  unused variables, fixed and rerun). Readers (11): `0043ba70` without the supply or VP gate, with the
   other side's flag, or reading the owner; `004369e0` without its gate or gated on the owner; `00437520`
-  excluding owner 2 or without the supply gate; the flag without the supply or VP gate. Seed (8): no field
+  excluding owner 2, without the `00475620` board test or without the supply gate; the flag without the supply or VP gate. Seed (8): no field
   7, field 7 storing 2, no stamp, stamp before field 7, pending units stamping; restore without the
   baseline, with the baseline over the save, or without the stamp. R2 (6): an entry count, the other
   side's value, unowned hexes counted for the other side, `(a + 1) / (b + 1)`, 1.0 for a zero sum, the

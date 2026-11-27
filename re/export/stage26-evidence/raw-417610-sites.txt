@@ -1,0 +1,34 @@
+== 0041775a in 00417610 input_CycleUnitSelection
+  00417727  mov dword ptr [esp + 0x18], eax
+  0041772b  call 0x475510
+  00417730  add esp, 8
+  00417733  mov dword ptr [ebx + 0x8c], eax
+  00417739  cmp dword ptr [0x7d0cdc], 0
+  00417740  jne 0x41777f
+  00417742  mov eax, dword ptr [0x7d05c4]
+  00417747  mov ecx, dword ptr [0x7d0fc0]
+  0041774d  mov edx, dword ptr [esp + 0x10]
+  00417751  push eax
+  00417752  push 0x604d30
+  00417757  push ecx
+  00417758  push edx
+  00417759  push ebp
+>>0041775a  call 0x412950
+  0041775f  add esp, 0x14
+== 00417777 in 00417610 input_CycleUnitSelection
+  00417751  push eax
+  00417752  push 0x604d30
+  00417757  push ecx
+  00417758  push edx
+  00417759  push ebp
+  0041775a  call 0x412950
+  0041775f  add esp, 0x14
+  00417762  mov ecx, dword ptr [0x7d05c4]
+  00417768  mov edx, dword ptr [0x7d0fc0]
+  0041776e  push ecx
+  0041776f  push 0x604d30
+  00417774  push edx
+  00417775  push edi
+  00417776  push esi
+>>00417777  call 0x412950
+  0041777c  add esp, 0x14
