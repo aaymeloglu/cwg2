@@ -372,8 +372,18 @@ void applyClosingClamp(const BattleState& state, AiGroup& g) {
     if (avg < 0x32) g.order = AiGroupOrder::kDefend;
 }
 
+// MapHex::list8[side] (mhx.md field 8, the per-side victory-hex VP value --
+// battle_state.h's own citation on the SAME field, there for the capture-
+// event award; here for the AI scorers' own VP terms). 0 when `mapCtx` has
+// no map, the hex doesn't resolve, or `side` is out of `list8`'s own range
+// -- never invents a value.
+int vpAt(const AiMapContext& mapCtx, int hexId, int side) {
+    const MapHex* hex = mapCtx.map ? hexAt(*mapCtx.map, hexId) : nullptr;
+    return hex ? vpValueOf(*hex, side) : 0;
+}
+
 // Objective hex (+0xc/+0x14, folded into AiGroup::objectiveHex).
-int computeObjectiveHex(const BattleState& state, const AiGroup& g) {
+int computeObjectiveHex(const BattleState& state, const AiGroup& g, const AiMapContext& mapCtx) {
     if (g.phase0.empty()) return -1;
     const int firstUnit = g.phase0.front();
     const int fromHex = state.units[size_t(firstUnit)].hexId;
@@ -402,22 +412,25 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g) {
         return best != -1 ? best : fromHex;
     }
 
-    // Defend/Retreat/idle: nearest own-owned hex. APPROXIMATION (owner-ruled,
-    // ai.md "Task 11's inherited ai_DrlSelfRepositionUnit helpers"):
-    // ai_DrlFindOwnedObjectiveHex (0043ba70) -- the real function scans a
-    // per-side ownership marker array this port doesn't parse
-    // (g_MapHexGrid[...]+0x98); state.vpOwner is this port's own available
-    // ownership data and matches the original function's documented ROLE
-    // ("find the nearest reachable friendly-owned objective hex") closely.
+    // Defend/Retreat/idle: ai_DrlFindOwnedObjectiveHex (0043ba70). It reads no owner byte: a hex
+    // qualifies when it is the side's supply hex (43babb) with a positive own VP value (43bad9).
+    // APPROXIMATION (#77 option 2 bound): the original also requires the 00415680 admission
+    // (43bacd) and returns the FIRST match in its column-major scan (99999 when none); this port
+    // takes the nearest match (column-major on ties) and falls back to fromHex.
+    if (!mapCtx.map) return fromHex;
+    const ScenarioMap& map = *mapCtx.map;
     int best = -1, bestDist = INT_MAX;
-    for (const auto& [hexId, owner] : state.vpOwner) {
-        if (owner != side) continue;
-        const int d = hexDistance(fromHex, hexId);
-        if (d < bestDist) {
-            bestDist = d;
-            best = hexId;
+    for (int col = 0; col < map.info.xsize; ++col)
+        for (int row = 0; row < map.info.ysize; ++row) {
+            const int hexId = col * 100 + row;
+            const MapHex* hex = hexAt(map, hexId);
+            if (!hex || !isSupplyHex(*hex, side) || vpAt(mapCtx, hexId, side) <= 0) continue;
+            const int d = hexDistance(fromHex, hexId);
+            if (d < bestDist) {
+                bestDist = d;
+                best = hexId;
+            }
         }
-    }
     return best != -1 ? best : fromHex;
 }
 
@@ -446,14 +459,14 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g) {
 // fresh group's +0xc to NAI_GLOBAL_NONE; the FIRST call that reaches this
 // gate for it is the one that actually resolves a real hex, exactly like
 // every other order's "first assignment" case below).
-void applyObjectiveHysteresis(const BattleState& state, AiGroup& g) {
+void applyObjectiveHysteresis(const BattleState& state, AiGroup& g, const AiMapContext& mapCtx) {
     if (g.order == AiGroupOrder::kAttack || g.order == AiGroupOrder::kAggressiveAttack) {
-        g.objectiveHex = computeObjectiveHex(state, g);
+        g.objectiveHex = computeObjectiveHex(state, g, mapCtx);
     } else if (g.objectiveHex < 0) {
         // Defend(8)'s own re-sync is a no-op here (nothing to sync FROM on
         // a fresh group either); every order takes this same first-
         // assignment fallback when there is no standing objective yet.
-        g.objectiveHex = computeObjectiveHex(state, g);
+        g.objectiveHex = computeObjectiveHex(state, g, mapCtx);
     }
     // else: standing objective carried forward unchanged -- Defend/Idle/
     // Retreat/DefendFallback/DefendRelocate never recompute once a group has
@@ -633,18 +646,6 @@ namespace {
 
 // ---- Wave 8 Task H: map-context accessors ---------------------------------
 
-// MapHex::list8[side] (mhx.md field 8, the per-side victory-hex VP value --
-// battle_state.h's own citation on the SAME field, there for the capture-
-// event award; here for the AI scorers' own VP terms). 0 when `mapCtx` has
-// no map, the hex doesn't resolve, or `side` is out of `list8`'s own range
-// -- never invents a value.
-int vpAt(const AiMapContext& mapCtx, int hexId, int side) {
-    if (!mapCtx.map || side < 0) return 0;
-    const MapHex* hex = hexAt(*mapCtx.map, hexId);
-    if (!hex || size_t(side) >= hex->list8.size()) return 0;
-    return hex->list8[size_t(side)];
-}
-
 // The candidate hex's map elevation, `g_MapHexGrid[hex].unk_0x30+8` (MHX field 6, MapHex::elevGrid;
 // written only by the loader, 00413d10 case 6), as both AI hex scorers read it (#40). 0 when `mapCtx` has
 // no map or the hex doesn't resolve.
@@ -735,10 +736,10 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
     if (!moveOpt || *moveOpt < 1) return 0;
 
     int score = (10 / (dist + 1)) + prefs.defensiveMoraleWeight * (*moraleOpt);
-    // "Both per-side ownership markers zero" [RE, PINNED] -- ported via
-    // state.vpOwner (hex absent == unclaimed), computeObjectiveHex's own
-    // already-established equivalence for this exact per-side marker array.
-    if (state.vpOwner.find(hexId) == state.vpOwner.end()) {
+    // The VP term is skipped on a supply hex of either side: [+0x9c] + [+0x98] > 0 (436b02..436b19,
+    // .MHX field 18, static). The owner byte is not read.
+    const MapHex* scored = mapCtx.map ? hexAt(*mapCtx.map, hexId) : nullptr;
+    if (!scored || supplyFlagSum(*scored) < 1) {
         const int other = 1 - u.side;
         score += vpAt(mapCtx, hexId, other) * (prefs.defensiveVpWeight / 2) +
                 vpAt(mapCtx, hexId, u.side) * prefs.defensiveVpWeight;
@@ -819,13 +820,22 @@ std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitI
     std::vector<int> out;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return out;
     const auto& u = state.units[size_t(unitIdx)];
-    for (const auto& [hexId, owner] : state.vpOwner) {
-        if (owner == u.side) continue;
-        if (vpAt(mapCtx, hexId, 0) + vpAt(mapCtx, hexId, 1) <= 0) continue;
-        if (!state.unitsAt(hexId).empty()) continue;  // "weakly defended" APPROXIMATION -- see header citation
-        out.push_back(hexId);
-        if (out.size() >= 2000) break;  // FUN_00437520's own cap [RE, PINNED]
-    }
+    if (!mapCtx.map) return out;
+    // 00437520: every on-map hex, column-major (43755c), whose owner byte is not the unit's side
+    // (437575..437582; unowned passes), with a positive VP sum (437584..43758c) and on no supply hex
+    // (43758e..437596).
+    const ScenarioMap& map = *mapCtx.map;
+    for (int col = 0; col < map.info.xsize; ++col)
+        for (int row = 0; row < map.info.ysize; ++row) {
+            const int hexId = col * 100 + row;
+            const MapHex* hex = hexAt(map, hexId);
+            if (!hex || state.ownerAt(hexId) == u.side) continue;
+            if (vpAt(mapCtx, hexId, 0) + vpAt(mapCtx, hexId, 1) <= 0 || supplyFlagSum(*hex) > 0) continue;
+            // The port's own "weakly defended" filter; the original has no occupancy test here.
+            if (!state.unitsAt(hexId).empty()) continue;
+            out.push_back(hexId);
+            if (out.size() >= 2000) return out;  // 4375a2
+        }
     return out;
 }
 
@@ -1133,7 +1143,7 @@ AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTa
     // recompute (applyObjectiveHysteresis's own citation): only Attack/
     // AggressiveAttack groups ever get a new objective; everyone else keeps
     // theirs.
-    for (auto& g : plan.groups) applyObjectiveHysteresis(state, g);
+    for (auto& g : plan.groups) applyObjectiveHysteresis(state, g, mapCtx);
 
     for (size_t i = 0; i < plan.groups.size(); ++i) {
         emitForGroup(state, plan.groups[i], static_cast<int>(i), unitTypes, weapons, prefs, mapCtx,

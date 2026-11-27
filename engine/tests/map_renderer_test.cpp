@@ -962,6 +962,9 @@ TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art
     // hexes shifted from (1,0)/(1,1) to (1,1)/(1,2) (Stage 7 Task 9
     // hex-parity fix: (1,0)'s own screen y is now negative).
     ScenarioSet set = makeRosterSet({});  // no units needed
+    set.map.hexes.resize(9);                // column-major, 3x3
+    set.map.hexes[1 * 3 + 1].list8 = {0, 5};  // hex(1,1): a VP hex (either side's value counts)
+    set.map.hexes[1 * 3 + 2].list8 = {5, 0};  // hex(1,2)
     BattleModel model{std::move(set)};
     model.state.vpOwner[1 * 100 + 1] = 0;  // hex(1,1) captured by side0
     model.state.vpOwner[1 * 100 + 2] = 1;  // hex(1,2) captured by side1
@@ -978,6 +981,43 @@ TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art
     const ScreenXY p11 = hexToScreen(cam, 1, 2);
     REQUIRE(fb.pixel(p10.x + 4, p10.y + 4) == 7);
     REQUIRE(fb.pixel(p11.x + 4, p11.y + 4) == 8);
+}
+
+// #77 (0045ae60, pins-77.md R1): the flag is gated on the map, not on an owner entry. An owned hex
+// without a VP value draws nothing, a supply hex (.MHX field 18) draws no flag whoever owns it, and an
+// unowned VP hex has no art (vpFlag(2) is empty).
+TEST_CASE("renderUnits: VP flag needs a VP value and no supply flag; owner 2 draws nothing (#77)") {
+    IndexedImage chromeSheet = blankSheet(640, 480);
+    chromeSheet.pixels[4 * 640 + 214] = 7;  // vpFlag(0)
+    chromeSheet.pixels[4 * 640 + 284] = 8;  // vpFlag(1)
+    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({});
+    set.map.hexes.resize(9);
+    set.map.hexes[1 * 3 + 1].list8 = {0, 0};                              // hex(1,1): owned, no VP value
+    set.map.hexes[1 * 3 + 2].list8 = {5, 5};                              // hex(1,2): VP and supply
+    set.map.hexes[1 * 3 + 2].list18 = {0, 1};
+    set.map.hexes[2 * 3 + 1].list8 = {5, 5};                              // hex(2,1): VP, unowned
+    BattleModel model{std::move(set)};
+    model.state.vpOwner[1 * 100 + 1] = 0;
+    model.state.vpOwner[1 * 100 + 2] = 1;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY a = hexToScreen(cam, 1, 1), b = hexToScreen(cam, 1, 2), c = hexToScreen(cam, 2, 1);
+    CHECK(fb.pixel(a.x + 4, a.y + 4) == 0);
+    CHECK(fb.pixel(b.x + 4, b.y + 4) == 0);
+    CHECK(fb.pixel(c.x + 4, c.y + 4) == 0);
 }
 
 TEST_CASE("renderUnits: movement-range shading draws over hexes absent from reachableHexes, "

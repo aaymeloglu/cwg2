@@ -16,6 +16,10 @@ inline constexpr int kOutcomeActive = 0;
 inline constexpr int kOutcomeRouted = 2;
 inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
 
+// The cell owner byte's "nobody" value: the grid reset 0049a090 stores it in every cell (49a19a) and
+// .MHX field 7 carries it; no battle-time writer stores it.
+inline constexpr int kUnownedHex = 2;
+
 // Mutable roster fields used by the live DRL combat engine. Offsets below
 // are in Cwg2UnitRosterRec (0xf8), verified by the BULL1 oracle capture:
 // re/notes/combat.md, "Dyntrace 2026-07-11". Authored names and IDs remain
@@ -205,7 +209,9 @@ struct BattleState {
     int scenarioLevel = 0;
     int turn = 1;
 
-    // Capture ownership and cumulative VP awards (0044cfa0, state.md).
+    // The cell owner byte +0x3c, sparse: an absent hex is kUnownedHex (exact, since nothing stores 2
+    // after load). Read it through ownerAt. The static supply flag +0x98[side] is the map's
+    // (isSupplyHex), not this. Cumulative VP awards: state.md.
     // Not seeded at load: the original starts each occupied hex owned by its occupant and each empty
     // hex at .MHX field 7 (00412b90 at 40556f; orders.md "Stage 26", #77). Decrement-on-loss is unresolved.
     std::unordered_map<int, int> vpOwner;
@@ -239,6 +245,11 @@ struct BattleState {
     }
 
     const std::vector<int>& unitsAt(int hexId) const;
+    // Owner byte +0x3c of `hexId`: 0, 1, or kUnownedHex.
+    int ownerAt(int hexId) const {
+        const auto it = vpOwner.find(hexId);
+        return it == vpOwner.end() ? kUnownedHex : it->second;
+    }
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
     // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper tests
     // +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching sites in each

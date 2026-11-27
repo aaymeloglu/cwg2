@@ -378,15 +378,13 @@ int scoreAttackTargetHex(const BattleState& state, int unitIdx, int hexId, const
 // this port exercises).
 std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius);
 
-// ai_DrlFindWeakEnemyObjectiveHexes: EVERY hex with a KNOWN owner
-// (`state.vpOwner`, this port's own available ownership data -- the
-// original scans the WHOLE board via a raw per-hex owner array this port
-// doesn't parse, so an uncaptured-but-VP-bearing hex is invisible here,
-// a divergence from the literal original) that isn't `unitIdx`'s own side,
-// carries positive combined VP value (`MapHex::list8[0]+list8[1]`, via
-// `mapCtx`), and is APPROXIMATED "weakly defended" as currently unoccupied
-// (ai.md: the real +0x5c/+0x60 fields "not independently pinned" -- no
-// substitute better than emptiness is available). Capped at 2000.
+// ai_DrlFindWeakEnemyObjectiveHexes (00437520): every map hex, column-major,
+// whose owner (`state.ownerAt`; unowned included) isn't `unitIdx`'s own side,
+// with positive combined VP value (`MapHex::list8[0]+list8[1]`) and no supply
+// flag (.MHX field 18). The port also requires the hex to be unoccupied, its
+// own "weakly defended" approximation (ai.md: the real +0x5c/+0x60 fields
+// "not independently pinned"); the original has no occupancy test.
+// Capped at 2000. Empty without a map.
 std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitIdx,
                                              const AiMapContext& mapCtx);
 
