@@ -9600,7 +9600,8 @@ Andy ruled the lifted read (Q15) an original defect for melee too, after the #51
   attacker back to the hex `liftAttacker` took it from, runs `retreatCheck`, and lifts it again. The retreat
   resolution (`00498be0`, which skips `g_ComboAttackerHex`) and the attacker's relocation still run with the
   attacker off the board, as in the original. Only the check's inputs change: the elevation delta and the
-  opponent-hex terrain term of `00464f70`.
+  opponent-hex terrain term of `00464f70`, and the attacker-as-shooter cell of the `4654d0` support-ratio shot
+  (`4641cc`; cell −1 / −101).
 - **Direction:** the zero cell is elevation 0, so the original gives every melee defender the term
   −elev(own hex) (squared with sign for Range ≤ 1). It held more often than intended.
 - **Oracle replay:** with `AttackTestSeam::originalLiftedRetreatCheck` (the original's read) a2–a5 still
@@ -9609,4 +9610,5 @@ Andy ruled the lifted read (Q15) an original defect for melee too, after the #51
 - **Grinds:** the 21-run set (`grinds_s30.sh`) is byte-identical before and after.
 - **Tests:** the two-defender exchange-2 fixtures (`melee_volley_test.cpp`) relied on a 1500-man primary
   defender holding against 4000. Against the real hex it breaks, so it now has 2500.
-- Mutation check: `re/export/stage32-evidence/mutate_s32.py` (3 of 3 killed).
+- Mutation check: `re/export/stage32-evidence/mutate_s32.py` (3 of 3 killed). A non-corpus case in
+  `melee_volley_test.cpp` pins the deviation without game data.

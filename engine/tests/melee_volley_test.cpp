@@ -619,9 +619,9 @@ TEST_CASE("Exchange 2's attacker shot: x1.25 for a class-5 attacker in formation
 namespace {
 // A held Charge against two defenders on a still-held hex: D0 (index 1, 2500 men) stands on 99s; D1 (index 2) stands
 // too unless `d1Breaks`, which leaves it few men and low stats so its 00464330 breaks it pre-fire (flagged).
-BattleModel heldChargeTwoDefenders(const CombatFixture& t, bool rear, bool d1Breaks) {
+BattleModel heldChargeTwoDefenders(const CombatFixture& t, bool rear, bool d1Breaks, int d0Men = 2500) {
     BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
-                                               {2000, 1, kDefenderHex, 9001, 501, 2500},
+                                               {2000, 1, kDefenderHex, 9001, 501, d0Men},
                                                {2001, 1, kDefenderHex, 9001, 501, d1Breaks ? 200 : 1500}});
     for (BattleUnit& u : model.state.units) standInLine(u);
     if (d1Breaks) {
@@ -640,6 +640,30 @@ std::vector<std::pair<int, int>> defenderHotLeadN(const AttackResult& r) {
     return shots;
 }
 }  // namespace
+
+TEST_CASE("#125 DEVIATION: a melee defender's retreat check reads the attacker's real hex, not the lifted "
+          "cell -1",
+          "[stage16][stage32]") {
+    // The two-defender fixture with its primary defender at 1500 men, in a plain melee: it holds against the
+    // lifted attacker's zero cell (the original's read, AttackTestSeam::originalLiftedRetreatCheck) and breaks
+    // against the attacker's real hex (the port's read). Pinned without game data; the oracle replay
+    // (melee_oracle_test.cpp) pins it on the dumped attacks.
+    const CombatFixture t;
+    const auto primarySlot = [&](bool originalRead) {
+        BattleModel model = heldChargeTwoDefenders(t, /*rear=*/false, /*d1Breaks=*/true, /*d0Men=*/1500);
+        AttackTestSeam seam;
+        seam.originalLiftedRetreatCheck = originalRead;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        const AttackResult r = attackOnce(model.state, t, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderPreFireOutcome[0] == 0);
+        for (const BattleUnit& u : model.state.units) CHECK(u.hexId != kLiftedHexId);
+        return r.defenderSlotOutcome[0];
+    };
+    CHECK(primarySlot(/*originalRead=*/true) == 0);
+    CHECK(primarySlot(/*originalRead=*/false) != 0);
+}
 
 TEST_CASE("Two-defender exchange 2: D1 gets its own fraction in both wrappers (48b188 is exchange 1 only)",
           "[stage16][exchange2]") {
