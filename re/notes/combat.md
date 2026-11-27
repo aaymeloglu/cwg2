@@ -9509,6 +9509,8 @@ Pins: `re/export/stage28-evidence/pins-54.md` (bytes via `re/export/stage15-evid
   → 90, 99@98 → 99, 99@97 → 98, 99@0 → 50, 1@80 → 0); the accessor (own leader and attached commander with
   different healths, 1@80 clamped back to 1, the stored rating unchanged, the top clamp); a wounded leader
   lowering a refreshed stat9 by 2; the STONES1 case.
-- **Grinds** (21 runs, the Stage 16 set): one line changes. 2VICKS5 AI seat: Ransom's Bde's leader is
-  wounded to health 92 in Moore's Bde's melee (factor 97: u6 75 → 72), so its stat9 after that attack is 70,
-  not 71. No shipped scenario in the set starts with a wounded leader read by a unit.
+- **Grinds** (the 21-run Stage 16 set, `re/export/stage28-evidence/grinds_s28.sh` / `grinds_s28.log`,
+  `origin/main` → `3973ae7`): one line changes. In 2VICKS5-ai0-end1, Moore's Bde's melee on Ransom's Bde
+  (unit 21) logs the defender's stat9 as 70, not 71. A temporary probe (reverted) found the only reads of
+  a leader below health 98 in the set: unit 21's leader 753 at health 92 (factor 97: u6 75 → 72, u7 73 → 70,
+  u8 70 → 67). When that leader was wounded was not traced. The other 20 runs are unchanged.

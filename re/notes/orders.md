@@ -3626,7 +3626,8 @@ fatigue readers and the three callers).
   restores the pre-move value and a refused order stores nothing. The one-click approach
   (`executeAttackPlan`) puts back the stat9 the ladder read: `00416c10` runs the ladder once (`416d75`),
   then submits M, F and A, and A's CR 1 setup store (#99) overwrites M's before any reader. The port's
-  `resolveAttack` re-runs the ladder, so it must see the same value.
+  `resolveAttack` re-runs the ladder, so it must see the same value. If that port-only second ladder then
+  refuses (the move has committed), the move's own store is put back: the original has no such refusal.
 - **Retreat follow-on.** `retreatOrDestroy` refreshes at the destination after `moveUnit`: `00498be0`'s own
   store at `498f90` (origin hex, rolled stats) is overwritten by the move's tail store with no reader in
   between. This settles #68's a5 defender 2021 in the oracle replay: the dumped 39 is the store at 6958,
@@ -3670,8 +3671,10 @@ Bytes via `re/export/stage15-evidence/disasm.py` (`0044d2b0..44d3ca`, and `--xre
   now set before the exchange.
 - Tests (`[charge-credit-order]`): `melee_volley_test.cpp` "The Charge credit reaches CR 1 setup…" (a
   5-roll Charge from history 0 fights exactly as a free Charge from history 5, melee and rear; this one
-  sees the setup store), and `charge_test.cpp` "the Charge credit lands before CR 1 setup…" (unit 0's
-  final stat9 is the refresh at history 5, 13; the old order left 12).
+  sees the setup store), `melee_volley_test.cpp` "The Charge credit lands before CR 0x18's clamp…" (unit 0
+  charges from history 15 with 5 rolls and routs in exchange 2: 15, where the old order gave 17), and
+  `charge_test.cpp` "the Charge credit lands before CR 1 setup…" (unit 0's final stat9 is the refresh at
+  history 5, 13; the old order left 12).
 
 ## Stage 28 — #55 the other `0046c670` callers (2026-11-26, notes only)
 
@@ -3694,28 +3697,27 @@ map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`
 
 ## Stage 28 — grinds and mutation check (2026-11-26)
 
-- **Grinds.** The Stage 16 set (`re/export/stage28-evidence/grinds_s28.sh`: the HARDEE1 and BULL1 T0 grinds,
-  the eight Stage 16 seeded grinds, and the AI runs 2VICKS2, HARDEE2, VICKS1), run at `origin/main`, after
-  #54 (`3973ae7`), after #104 (`a144cfb`) and after #105, each from its own worktree and build. All 13 exit
-  0 at every point. Diffs in `grinds_s28.log`. At `origin/main` the seeded runs match Stage 27's "after" on
-  attack 1 (BULL1 101 defender casualties, HARDEE1 27 attacker casualties). Stage 27's command list was
-  not recorded; its two AI runs made no attack, while these three do, so the AI part may differ.
-  - **#54: no change.** A temporary probe in `leaderInfluenceValue` (reverted) found no leader with health
-    below 98 read in any run, and the rescale is the identity at 98..100.
-  - **#104: two lines and one screenshot.** 2VICKS1 (defender 2012) and KENNES1 (defender 2013) end on a
+- **Grinds.** The 21-run Stage 16 set (`re/export/stage28-evidence/grinds_s28.sh`: the seven T0 commands and
+  the fourteen Stage 16 ones), run at `origin/main`, after #54 (`3973ae7`), after #104 (`a144cfb`) and after
+  #105 (`a94f520`), each from its own worktree and build. All 21 exit 0 at every point. Diffs in
+  `grinds_s28.log`. At `origin/main` the seeded runs match Stage 27's "after" on attack 1 (BULL1 101
+  defender casualties, HARDEE1 27 attacker casualties).
+  - **#54: one line.** 2VICKS5-ai0-end1, Moore's Bde's melee on Ransom's Bde: the defender's stat9 is 70,
+    not 71. Its leader is read at health 92 (u6 75 → 72); a probe found no other leader below 98 read in
+    the set (combat.md, Stage 28 #54).
+  - **#104: two lines and seven screenshots.** 2VICKS1 (defender 2012) and KENNES1 (defender 2013) end on a
     retreat at attack 4. The defender's stat9 is now the move's store at its new hex, one lower
     (47 → 46, 46 → 45), and the logged attack number drops with it (1.02 → 1.00, 0.98 → 0.96). Nothing
-    follows, since the grind stops on the retreat. The 2VICKS2 AI screenshot differs in a 10 x 3 pixel
-    strip of the HUD (x 144..153, y 372..374), with its combat log unchanged: a drawn stat9. Which of the
-    two #104 stores it shows was not split.
-  - **#105: no change.** Every Charge in the set has 0 rolls (`--grind-charge` passes `chargeRolls` 0;
-    2VICKS2's one AI Charge logs `rolls=0`), so the credit is 0.
-- **Mutation check.** `re/export/stage28-evidence/mutate_s28.py` has 16 mutants, all killed (log in
-  `mutate_s28.log`). Each filter had a green, non-empty baseline.
+    follows, since the grind stops on the retreat. Seven AI screenshots (2VICKS2, 2VICKS5, BULL1, GETTY1,
+    MALVER2, SHILOH1, WASH2) differ only in small strips of the HUD (y 372..397), with every combat log
+    unchanged: a drawn stat9 after AI moves. Which of the two #104 stores each shows was not split.
+  - **#105: no change.** Every Charge in the set has 0 rolls (`--grind-charge` passes `chargeRolls` 0; all
+    six AI `CHARGE` lines log `rolls=0`), so the credit is 0.
+- **Mutation check.** `re/export/stage28-evidence/mutate_s28.py` has 18 mutants, all killed (log in
+  `mutate_s28.log`; the last run is the record). Each filter had a green, non-empty baseline.
   - #54 (5): no rescale, no halving, pivot 100, floor halving, rescale after the clamp.
-  - #104 (6): the move without its store, the store at the origin (before or after the undo snapshot), the
-    retreat without its store, the store before the retreat move, and the approach that keeps the move's
-    stat9. The last one is killed by the shell tests (`charge_screen_test.cpp`, `battle_screen_test.cpp`,
-    `melee_ladder_screen_test.cpp`, `ai_battle_e2e_test.cpp`).
-  - #105 (5): the credit at the old site, after the setup refresh, or after the "before" sample; the credit
-    to the attacker; no credit.
+  - #104 (7): the move without its store, the store at the origin (before or after the undo snapshot), the
+    retreat without its store, the store before the retreat move, the approach that keeps the move's
+    stat9 (killed only by the shell tests), and the approach refused after its move without re-storing it.
+  - #105 (6): the credit at the old site, after the setup refresh, or after the "before" sample; the credit
+    to the attacker; no credit; the credit clamped to [-20, 15].

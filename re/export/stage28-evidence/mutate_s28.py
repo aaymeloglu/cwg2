@@ -61,6 +61,8 @@ MUTANTS = {
                                              (RETREAT, RETREAT_MOVE, "        refreshUnitMorale(state, unitIdx, t);\n" + RETREAT_MOVE)]),
     # Every test case ("*"), since the approach is exercised through the shell.
     "104-approach-keeps-move-stat9": ("*", [(ATTACK_UI, LADDER_RESTORE, "")]),
+    "104-approach-no-store-on-refusal": (F104, [(ATTACK_UI,
+        "    if (!result.ok && stat9AfterMove) model_.state.units[size_t(plan.attackerIdx)].stat9 = *stat9AfterMove;\n", "")]),
     "105-credit-at-old-site": (F105, [(COMBAT, CREDIT, ""), (COMBAT, OLD_SITE, CREDIT + OLD_SITE)]),
     "105-credit-after-setup-refresh": (F105, [(COMBAT, CREDIT, ""),
                                               (COMBAT, SETUP, "    refreshUnitMorale(state, attackerIdx, tables);\n" + CREDIT +
@@ -69,6 +71,9 @@ MUTANTS = {
     "105-credit-to-attacker": (F105, [(COMBAT, "        BattleUnit& pricingUnit = state.units[0];\n",
                                        "        BattleUnit& pricingUnit = state.units[size_t(attackerIdx)];\n")]),
     "105-no-credit": (F105, [(COMBAT, "        pricingUnit.historyStat += opts.chargeRolls;\n", "")]),
+    # The credit is unclamped (44d383 is a plain add); clamping it here shows only in exchange 2's CR 0x18.
+    "105-credit-clamped": (F105, [(COMBAT, "        pricingUnit.historyStat += opts.chargeRolls;\n",
+                                   "        pricingUnit.historyStat = std::clamp(pricingUnit.historyStat + opts.chargeRolls, -20, 15);\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

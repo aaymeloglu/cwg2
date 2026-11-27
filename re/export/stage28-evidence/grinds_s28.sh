@@ -1,5 +1,7 @@
 #!/bin/zsh
-# usage: run.sh <cwg2 binary> <out dir>
+# The Stage 16 set: 21 runs (the 7 T0 commands + the 14 Stage 16 ones,
+# docs/superpowers/plans/2026-11-20-stage16-part-a-common-log-extraction-dispatch.md).
+# usage: grinds_s28.sh <cwg2 binary> <out dir>
 B=$1; O=$2; D=/Users/aaymeloglu/git/cwg2/iso/CWG2DATA
 mkdir -p $O
 g(){ n=$1; shift; $B --data $D "$@" > $O/$n.stdout 2> $O/$n.stderr; echo "exit=$?" > $O/$n.exit; }
@@ -18,4 +20,13 @@ g ANTI5-unit2010-att1000-seed1-charge --scenario ANTI5 --grind-unit 2010 --grind
 a 2VICKS2-ai0-end1 --scenario 2VICKS2 --side 1 --ai-side 0 --end-turn 1 --ai-ticks 400 &
 a HARDEE2-ai0-end1 --scenario HARDEE2 --side 1 --ai-side 0 --end-turn 1 --ai-ticks 400 &
 a VICKS1-ai1-end1  --scenario VICKS1  --side 0 --ai-side 1 --end-turn 1 --ai-ticks 400 &
+wait
+a 3VICKS2-ai1 --scenario 3VICKS2 --side 0 --ai-side 1 --ai-ticks 400 &
+a BULL1-ai0 --scenario BULL1 --side 1 --ai-side 0 --ai-ticks 400 &
+a MALVER2-ai1-end1 --scenario MALVER2 --side 0 --ai-side 1 --end-turn 1 --ai-ticks 400 &
+a WASH2-ai1-end1 --scenario WASH2 --side 0 --ai-side 1 --end-turn 1 --ai-ticks 400 &
+a 2VICKS5-ai0-end1 --scenario 2VICKS5 --side 1 --ai-side 0 --end-turn 1 --ai-ticks 400 &
+a SHILOH1-ai0-end1 --scenario SHILOH1 --side 1 --ai-side 0 --end-turn 1 --ai-ticks 400 &
+a MCDL1-ai1-end1   --scenario MCDL1   --side 0 --ai-side 1 --end-turn 1 --ai-ticks 400 &
+a GETTY1-ai0-end1  --scenario GETTY1  --side 1 --ai-side 0 --end-turn 1 --ai-ticks 400 &
 wait

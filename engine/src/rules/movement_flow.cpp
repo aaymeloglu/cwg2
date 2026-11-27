@@ -342,16 +342,19 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     // automatic rally, and Task 11's still-unported manual Rally, ever
     // write 0).
 
-
     // 0045c1e0 stores 00467860 into the mover's +0x7c twice (#104). The tail store (45cbaf / 45cbc7)
     // is the join of every path through 45cb64, so it reads the unit's final hex and whatever the
     // move did to its stats; only the trivial-destination return (45cc0a) and the 'E' board exit
     // (45cb35, #76) skip it. Undo restores the whole record from a snapshot taken at submit, before
     // the executor runs, so `entry.before` keeps the pre-move stat9.
-    // Not ported: the entry store (45c218 / 45c22d, unconditional, at the origin hex). Its only
+    // 45cc0a, where the entry store would be the lasting value, is taken when the destination is the
+    // current hex, -1 or 99999 (45c250..45c267). No caller reaches it: 44d4e0 passes only validated
+    // destinations, 497d68 is guarded by != 99999 and != the current hex (497d45..497d59), and 44d78b
+    // moves to a found hex other than the unit's own (retreatOrDestroy's guard).
+    // Not ported (#112): the entry store (45c218 / 45c22d, unconditional, at the origin hex). Its only
     // reader before the tail store is the march-fatigue pair's difficulty-2 arm (0045e100 45e1ee,
     // 0045df00 45e004; called per step at 45c633 / 45c644), which is not ported either, so here the
-    // tail store would overwrite it unread. Port it with the fatigue pair, ahead of the step loop.
+    // tail store would overwrite it unread.
     refreshUnitMorale(state, unitIdx, tables);
 
     if (undo) undo->push(std::move(entry));

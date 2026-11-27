@@ -951,6 +951,38 @@ TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchan
     }
 }
 
+TEST_CASE("The Charge credit lands before CR 0x18's clamp: unit zero charging from history 15 with 5 rolls and "
+          "routed in exchange 2 ends at 15, not 17 (0044d2b0 44d383 before 44d3c2; 48c006; #105)",
+          "[stage28][charge-credit-order]") {
+    // The CR 0x18 fixture above, with the attacker (unit zero, so the credited unit) at history 15 and a
+    // 5-roll Charge. Credited first: clamp(15 + 5 - 3, -20, 15) = 15. Credited after the exchange:
+    // clamp(15 - 3) + 5 = 17.
+    CombatFixture t;
+    t.terrFx = grassWithDamage(/*hAttack=*/60, /*hDefend=*/0);
+    t.weapons.rows.push_back({"507", "0", "150", "150", "0", "8", "1", "", "", "", "", "", ""});
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 3000},
+                                               {2000, 1, kDefenderHex, 9001, 507, 1500}});
+    standInLine(model.state.units[0]);
+    standInLine(model.state.units[1]);
+    LeaderState leader;
+    leader.u6 = leader.u7 = leader.u8 = 99;
+    model.state.leaders.push_back(leader);
+    BattleUnit& a = model.state.units[0];
+    a.leaderIdx = 0;
+    a.stat8 = 25;
+    a.historyStat = 15;
+    model.state.moralePool[0] = 100000;
+    AttackOptions opts = chargeOptions();
+    opts.chargeRolls = 5;
+    const AttackResult r = attackOnce(model.state, t, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.charged);
+    REQUIRE(r.dispatch == CombatDispatch::kMelee);
+    REQUIRE(r.exchanges == 2);
+    REQUIRE(r.attackerSlotOutcome == 2);
+    CHECK(model.state.units[0].historyStat == 15);
+}
+
 TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits out -- it neither fires nor is shot "
           "nor pays supply, is not placed back, and the tail deletes it (DEVIATION: the original keeps its men, 498cc1..498e53)",
           "[stage24][exchange2]") {

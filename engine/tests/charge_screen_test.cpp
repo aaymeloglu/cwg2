@@ -1696,3 +1696,29 @@ TEST_CASE("Rejected Charge plans are pure before commit", "[stage13][charge-inte
         }
     }
 }
+
+TEST_CASE("An approach whose attack the port's second ladder refuses after the move keeps the move's stat9 store "
+          "(port-only path; 0045c1e0 45cbc7, #104)", "[stage28][move-stat9]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    auto m = makeChargeableAttackModel(10, 90, 8, 1000);
+    standFastChargeDefender(m, true);
+    forceChargeApproach(m);
+    BattleScreen s(std::move(m), 42, 43);
+    enterAndDismissTurnModal(s, h.ctx);
+    REQUIRE(chargeScreenPlan(h, s).result.ok);
+    // After the move commits, the attacker is marked fired, so resolveAttack's ladder refuses.
+    BattleScreenTestApi::setAfterApproachMoveForTest(s, [](BattleState& st) { st.units[0].fired = true; });
+    clickConfedPanel(s, h.ctx);
+    const int stat9Before = s.model().state.units[0].stat9;
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    const BattleState& after = s.model().state;
+    REQUIRE(after.units[0].hexId == 505);  // the approach move stands
+    REQUIRE(after.units[1].men == s.model().set.roster.units[1].men);  // no attack ran
+    BattleState refreshed = after;
+    const RuleTables tables{loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"), loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"),
+                            s.model().set.map, loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT"),
+                            loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT")};
+    const int moveStore = refreshUnitMorale(refreshed, 0, tables);
+    REQUIRE(moveStore != stat9Before);
+    CHECK(after.units[0].stat9 == moveStore);
+}

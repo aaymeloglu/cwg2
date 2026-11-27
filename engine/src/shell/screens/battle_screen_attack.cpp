@@ -404,25 +404,33 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
     if (!fresh.result.ok) return rejectAttackPlan(fresh.result);
     if (!equivalentAttackPlan(plan, *fresh.plan))
         return rejectAttackPlan({false, kAttackChangedReason});
+    std::optional<int> stat9AfterMove;
     if (!plan.movement.path.empty()) {
         const int outcomeBefore = model_.state.units[size_t(plan.attackerIdx)].outcomeCode;
-        // 00416c10 runs the ladder once (416d75), then submits M (416de4), F (416e81) and A with
-        // no second ladder, so the ladder read the pre-move stat9. M's tail store (45cbc7, #104) is
-        // overwritten by A's CR 1 setup store (49619f / 496224) before any original reader sees it.
-        // resolveAttack re-runs the ladder (the port's own second check) and must read the value
-        // the first run read, so the approach keeps the pre-move stat9 until that setup store.
+        // 00416c10 runs the ladder once (416d70 call 00491260), then submits M (416ddf call 0044c130)
+        // and F (416e7c call 0044c200) and A with no second ladder, so the ladder read the pre-move
+        // stat9. M's tail store (45cbc7, #104) is overwritten by A's CR 1 setup store (49619f /
+        // 496224) before any original reader sees it. resolveAttack re-runs the ladder (the port's
+        // own second check) and must read the value the first run read, so the approach keeps the
+        // pre-move stat9 until that setup store.
         const int stat9AtLadder = model_.state.units[size_t(plan.attackerIdx)].stat9;
         const auto moved = executeMovePath(model_.state, plan.attackerIdx, plan.movement.path,
                                            {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}, &undo_);
         if (!moved.ok) return rejectAttackPlan(moved);
+        stat9AfterMove = model_.state.units[size_t(plan.attackerIdx)].stat9;
         model_.state.units[size_t(plan.attackerIdx)].stat9 = stat9AtLadder;
         finishMove(plan.attackerIdx, plan.movement.path, plan.movement.originHexId, outcomeBefore);
+        if (afterApproachMoveForTest_) afterApproachMoveForTest_(model_.state);
     }
     AttackOptions opts;
     opts.choice = choice;
     opts.charge = charge;
     opts.chargeRolls = chargeRolls;
-    return finalizeAttack(plan.attackerIdx, plan.targetHexId, opts);
+    const AttackResult result = finalizeAttack(plan.attackerIdx, plan.targetHexId, opts);
+    // Port-only: the second ladder refused after the move committed. The original has no such
+    // refusal; the move stands, so the mover keeps the move's own stat9 store.
+    if (!result.ok && stat9AfterMove) model_.state.units[size_t(plan.attackerIdx)].stat9 = *stat9AfterMove;
+    return result;
 }
 
 }  // namespace cwg2

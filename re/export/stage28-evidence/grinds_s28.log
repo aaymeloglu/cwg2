@@ -1,6 +1,11 @@
-# Stage 28 grinds: grinds_s28.sh at origin/main (cf3e35a), 3973ae7 (#54), a144cfb (#104), a06e3de (#105). All 13 runs exit 0 at every point.
+# Stage 28 grinds: grinds_s28.sh (21 runs) at origin/main (cf3e35a), 3973ae7 (#54), a144cfb (#104), a94f520 (#105). All 21 exit 0 at every point.
 # stderr differs only in the 'wrote <ppm path>' line (the out dir).
 === main -> r54
+differs: 2VICKS5-ai0-end1.log
+76c76
+< ATK|t1h0|att=62(Moore's Bde) def=21(Ransom's Bde)|kind=melee|cas=att:109/def:188|fp=att:-5/def:-11|morale=att:+119/def:-40|supply=1|leaders=att:0/def:0|out=att:none/def:none|stat9=att:69/def:71
+---
+> ATK|t1h0|att=62(Moore's Bde) def=21(Ransom's Bde)|kind=melee|cas=att:109/def:188|fp=att:-5/def:-11|morale=att:+119/def:-40|supply=1|leaders=att:0/def:0|out=att:none/def:none|stat9=att:69/def:70
 === r54 -> r104
 differs: 2VICKS1-unit2012-att1016-seed1.stdout
 52c52
@@ -12,8 +17,20 @@ differs: KENNES1-unit2013-att1013-seed1.stdout
 < GRIND|i=4|def=2013(King's Bde) men=1473/1652 stat7=44 stat8=21 stat9=46 outcome=retreat|att=1013(Jackson's Bde) men=2622/2703 stat7=72 stat8=60 stat9=67 outcome=none|cas=att:1/def:21|attackNumber=0.98 vs retreat=1.15 rout=0.85|morale=att:+317/def:-163
 ---
 > GRIND|i=4|def=2013(King's Bde) men=1473/1652 stat7=44 stat8=21 stat9=45 outcome=retreat|att=1013(Jackson's Bde) men=2622/2703 stat7=72 stat8=60 stat9=67 outcome=none|cas=att:1/def:21|attackNumber=0.96 vs retreat=1.15 rout=0.85|morale=att:+317/def:-163
-differs: 2VICKS2-ai0-end1.ppm
-=== r104 -> head
-# 2VICKS2-ai0-end1.ppm r54 -> r104: 90 bytes differ, x 144..153, y 372..374; its combat log is identical.
-# #54 probe (temporary fprintf in leaderInfluenceValue at 3973ae7, reverted): no leader with health < 98 is read in any of the 13 runs.
-# #105: every Charge in these runs has 0 rolls (--grind-charge passes chargeRolls 0; 2VICKS2's one AI Charge logs rolls=0), so the credit is 0.
+differs: 2VICKS2-ai0-end1.ppm (90 bytes, x 144..153, y 372..374; its combat log is identical)
+differs: 2VICKS5-ai0-end1.ppm (90 bytes, x 144..153, y 372..374; its combat log is identical)
+differs: BULL1-ai0.ppm (231 bytes, x 84..153, y 372..397; its combat log is identical)
+differs: GETTY1-ai0-end1.ppm (60 bytes, x 144..153, y 372..373; its combat log is identical)
+differs: MALVER2-ai1-end1.ppm (90 bytes, x 477..486, y 372..374; its combat log is identical)
+differs: SHILOH1-ai0-end1.ppm (245 bytes, x 84..153, y 372..397; its combat log is identical)
+differs: WASH2-ai1-end1.ppm (207 bytes, x 418..486, y 372..397; its combat log is identical)
+=== r104 -> r105
+# #54 probe (temporary fprintf in leaderInfluenceValue at 3973ae7, reverted): the only reads of a leader below health 98 in the 21 runs are 2VICKS5-ai0-end1, unit 21 (Ransom's Bde), leader 753 at health 92: u6 75->72 (x2), u7 73->70, u8 70->67 (x2).
+# #105: every Charge in these runs has 0 rolls (--grind-charge passes chargeRolls 0; every AI CHARGE line logs rolls=0), so the credit is 0.
+#   CHARGE|t1h0|unit=19(Parker's CavBde)|rolls=0|cost=0|pool=13167
+#   CHARGE|t1h0|unit=59(Parker's CavBde)|rolls=0|cost=0|pool=13137
+#   CHARGE|t1h0|unit=67(Cleveland's TX CavBde)|rolls=0|cost=0|pool=13527
+#   CHARGE|t1h1|unit=28(1st CT Cav Bn)|rolls=0|cost=0|pool=4010
+#   CHARGE|t1h0|unit=35(F Lee's CavBde)|rolls=0|cost=0|pool=21219
+#   CHARGE|t1h0|unit=19(Avery's CavBde)|rolls=0|cost=0|pool=17031
+# Fix-round check: the 21 runs at the fix-round tree are identical to a94f520's.

@@ -222,6 +222,7 @@ void applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, cons
     BattleUnit& unit = state.units[size_t(unitIdx)];
     unit.supply = unit.supply > 2 ? unit.supply - 2 : 0;
     rollFoundBranchStats(state, unitIdx, t, rolls);
+    // 498f90. Always overwritten, unread, by the retreat move's tail store at the destination (#104).
     refreshUnitMorale(state, unitIdx, t);
     unit.dugIn = false;
     const int unitClass = unitClassOf(unit, t.unitTypes);
