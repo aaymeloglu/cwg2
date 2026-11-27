@@ -23,7 +23,7 @@ gitignored.
     cmake --build build
     ctest --test-dir build --output-on-failure
     ./run.sh                 # builds if needed, then runs ./build/cwg2 --data iso/CWG2DATA
-    ./oracle.sh              # the original under Wine: a local, gitignored script (docs/oracle/setup.md)
+    ./oracle.sh              # the original under Wine (paths for this machine; docs/oracle/setup.md)
 
 `--data` is the CWG2DATA directory (the executable's `CWG2_DATA` fallback is at that level too; the
 corpus tests read `CWG2_DATA` one level up, at `iso/`). `aiprefs.txt`, the computer opponent's
