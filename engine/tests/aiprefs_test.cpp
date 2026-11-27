@@ -62,7 +62,7 @@ TEST_CASE("the bundled engine/data/aiprefs.txt parses to the shipped file's docu
     CHECK(p.defensiveMoraleWeight == 15);
 }
 
-TEST_CASE("engine/data/aiprefs.txt is a byte copy of the shipped gamefiles/WIN95/aiprefs.txt", "[corpus]") {
+TEST_CASE("engine/data/aiprefs.txt is the shipped gamefiles/WIN95/aiprefs.txt with LF line endings", "[corpus]") {
     const std::filesystem::path repo = CWG2_REPO_ROOT;
     const std::filesystem::path shipped = repo / "gamefiles" / "WIN95" / "aiprefs.txt";
     if (!std::filesystem::exists(shipped)) SKIP("game data not present at " + shipped.string());
@@ -70,7 +70,9 @@ TEST_CASE("engine/data/aiprefs.txt is a byte copy of the shipped gamefiles/WIN95
         std::ifstream in(f, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(in), {});
     };
-    CHECK(bytes(repo / "engine" / "data" / "aiprefs.txt") == bytes(shipped));  // CRLF kept (.gitattributes)
+    std::string expected = bytes(shipped);
+    std::erase(expected, '\r');  // the shipped file is CRLF; ai_ReadPrefs's atof ignores the CR either way
+    CHECK(bytes(repo / "engine" / "data" / "aiprefs.txt") == expected);
 }
 
 TEST_CASE("malformed/unknown lines are silently skipped, matching "
