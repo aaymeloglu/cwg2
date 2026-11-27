@@ -185,12 +185,18 @@ std::string resolveDataArg(int argc, char** argv) {
     return {};
 }
 
-// --exec-dir <dir>, else CWG2_EXEC_DIR env, else the data root (#119): the directory standing in for
-// the one beside Cwg2.exe, where aiprefs.txt lives (gamefiles/WIN95 in this repo; CWG2DATA has none).
-// Without it the AI plays with the no-file AiPrefs: attack threshold 0 and every change chance 0.
-// Every GameDataPaths in main() comes from here (resolveExecDir, gamedata_paths.h).
+// --exec-dir <dir>, else CWG2_EXEC_DIR env, else this executable's directory (#119): the directory
+// standing in for the one beside Cwg2.exe, where aiprefs.txt lives. The build copies the shipped file
+// there (engine/data/aiprefs.txt). An exec dir without the file gives the no-file AiPrefs: attack
+// threshold 0 and every change chance 0. Every GameDataPaths in main() comes from here (resolveExecDir,
+// gamedata_paths.h).
 GameDataPaths resolveGamePaths(int argc, char** argv, const fs::path& root) {
-    return GameDataPaths{root, cwg2::resolveExecDir(argc, argv, std::getenv("CWG2_EXEC_DIR"), root)};
+    fs::path exeDir = root;  // SDL_GetBasePath can fail; the data root then stands in (no aiprefs.txt)
+    if (char* base = SDL_GetBasePath()) {
+        exeDir = base;
+        SDL_free(base);
+    }
+    return GameDataPaths{root, cwg2::resolveExecDir(argc, argv, std::getenv("CWG2_EXEC_DIR"), exeDir)};
 }
 
 // Validates the root and its required subdirs. Returns exit code 2 (and prints)

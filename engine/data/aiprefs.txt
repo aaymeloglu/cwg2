@@ -1,0 +1,6 @@
+global attack threshold=1.0
+global change chance=50
+group order from hq change chance=50
+hq order from global change chance=50
+defensive VP weight=10
+defensive morale weight=15
