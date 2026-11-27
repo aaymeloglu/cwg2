@@ -251,8 +251,8 @@ struct BattleState {
     //     play they are reachable only through the Alt+U accelerator (#106).
     //   - 004bc5f5: the engineer unit consumed by its case-0 work (#87).
     //   - 0044d075: the unit exits the board for VP (the 'E' command, #76).
-    //   - 00497832 / 00497fd5: the half-start sweep's deletions (00497760 / 00497f60). The sweep's slot
-    //     skip is ported (#84, orders.cpp); the flee-or-surrender body is #45.
+    //   - 00497832: 00497760's own delete (flee-or-surrender, run after a rout and from the half-start
+    //     sweep), #45. 00497fd5: the half-start sweep 00497f60; its slot skip is ported (#84, orders.cpp).
     // Caution for #87 and #76: an exited or consumed unit keeps its men and is not a casualty, so it
     // needs its own "left the roster" state that this predicate also honours. kOutcomeRemoved means
     // trapped elsewhere (men zeroed, counted in the report's Casualties, surrender/destroy in melee).

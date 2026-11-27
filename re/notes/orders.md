@@ -3684,8 +3684,9 @@ map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`
 - `4bc5f5` (`004bc390` case 0): the engineer unit is consumed by its work. Belongs to #87.
 - `44d075` (`0044cfa0`, the 'E' command): the unit exits the board for VP, and its supply goes back to the
   pool. Belongs to #76.
-- `497832` / `497fd5` (`00497760` / `00497f60`): the half-start sweep. The slot skip is ported (#84); the
-  flee-or-surrender body is #45.
+- `497832`: `00497760`'s own delete (flee or surrender, after a rout from `00498be0` / `00498990` and from
+  the half-start sweep). Belongs to #45. `497fd5`: the half-start sweep `00497f60`; its slot skip is
+  ported (#84).
 - **Caution.** An exited (`44d075`) or consumed (`4bc5f5`) unit keeps its men and is not a casualty. It
   needs its own "left the roster" state, honoured by `removedFromRoster`, distinct from
   `kOutcomeRemoved`. Elsewhere outcome 5 means trapped: `retreat.cpp` zeroes its men, the wrapper tail
@@ -3696,7 +3697,9 @@ map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`
 - **Grinds.** The Stage 16 set (`re/export/stage28-evidence/grinds_s28.sh`: the HARDEE1 and BULL1 T0 grinds,
   the eight Stage 16 seeded grinds, and the AI runs 2VICKS2, HARDEE2, VICKS1), run at `origin/main`, after
   #54 (`3973ae7`), after #104 (`a144cfb`) and after #105, each from its own worktree and build. All 13 exit
-  0 at every point. Diffs in `grinds_s28.log`.
+  0 at every point. Diffs in `grinds_s28.log`. At `origin/main` the seeded runs match Stage 27's "after" on
+  attack 1 (BULL1 101 defender casualties, HARDEE1 27 attacker casualties). Stage 27's command list was
+  not recorded; its two AI runs made no attack, while these three do, so the AI part may differ.
   - **#54: no change.** A temporary probe in `leaderInfluenceValue` (reverted) found no leader with health
     below 98 read in any run, and the rescale is the identity at 98..100.
   - **#104: two lines and one screenshot.** 2VICKS1 (defender 2012) and KENNES1 (defender 2013) end on a
