@@ -1,0 +1,27 @@
+== 2026-11-26 23:05 at fb320f1
+baseline [stage30]: 5 test cases pass
+env-before-flag: killed by aiprefs_test.cpp
+no-flag: killed by aiprefs_test.cpp
+no-env: killed by aiprefs_test.cpp
+default-empty: killed by aiprefs_test.cpp
+plus-one: killed by ai_planner_test.cpp
+no-1000-arm: killed by ai_planner_test.cpp
+1000-on-sumA: killed by ai_planner_test.cpp
+1000-constant: killed by ai_planner_test.cpp
+no-pending: killed by ai_planner_test.cpp
+pending-only: killed by ai_planner_test.cpp
+other-over-own: killed by ai_planner_test.cpp
+== 2026-11-26 23:23 at 1dbc94e
+baseline [stage30]: 5 test cases pass
+env-before-flag: killed by aiprefs_test.cpp
+no-flag: killed by aiprefs_test.cpp
+no-env: killed by aiprefs_test.cpp
+default-empty: killed by aiprefs_test.cpp
+plus-one: killed by ai_planner_test.cpp
+no-1000-arm: killed by ai_planner_test.cpp
+1000-on-sumA: killed by ai_planner_test.cpp
+1000-constant: killed by ai_planner_test.cpp
+no-pending: killed by ai_planner_test.cpp
+pending-only: killed by ai_planner_test.cpp
+outcome-gate: killed by ai_planner_test.cpp
+other-over-own: killed by ai_planner_test.cpp

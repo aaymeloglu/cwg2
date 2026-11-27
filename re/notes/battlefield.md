@@ -865,7 +865,8 @@ values were recovered by parsing `gamefiles/WIN95/Cwg2.exe`'s PE section
 table directly (RVA→file-offset, then reading the raw bytes), which is
 unambiguous and matches the FPU disassembly's arithmetic exactly.
 `rec[+0xbc]` is **`origMen`** (starting strength), not `men` (current
-strength) — this section's own OPEN QUESTION note below was open when this
+strength) [SUPERSEDED: `+0xbc` is current men, per the CORRECTION block
+below (2026-07-11 dyntrace) and `docs/formats/udt.md`] — this section's own OPEN QUESTION note below was open when this
 paragraph was first written; it's now ANSWERED by direct disassembly, see
 below. At turn 1/pre-combat `men == origMen` for every BULL1 pair this
 section verifies, so the corpus table further down reads the same either
@@ -913,7 +914,8 @@ Per `loader_ReadUdtUnits`'s code-confirmed mapping (`00405ff0.c`, cited in
 `types.h`'s current, corrected `Cwg2UnitRosterRec`: `.UDT` field 20 "men" →
 `+0xb8`, field 21 "origMen" → `+0xbc`), **`+0xbc` is `origMen` — the
 unit's starting/authorized strength, not its current casualty-adjusted
-strength.** The boxed panel number is a TOE-scaled organization-size badge
+strength.** [SUPERSEDED: `+0xbc` is current men, per the CORRECTION block
+below (2026-07-11 dyntrace) and `docs/formats/udt.md`] The boxed panel number is a TOE-scaled organization-size badge
 computed off `origMen`, and does not move as the unit takes losses in
 battle. This is a real behavioral divergence from the port's current
 `displayedStrength()` (`battle_hud.cpp`), which uses `unit.men` (current

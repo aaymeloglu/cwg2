@@ -185,6 +185,14 @@ std::string resolveDataArg(int argc, char** argv) {
     return {};
 }
 
+// --exec-dir <dir>, else CWG2_EXEC_DIR env, else the data root (#119): the directory standing in for
+// the one beside Cwg2.exe, where aiprefs.txt lives (gamefiles/WIN95 in this repo; CWG2DATA has none).
+// Without it the AI plays with the no-file AiPrefs: attack threshold 0 and every change chance 0.
+// Every GameDataPaths in main() comes from here (resolveExecDir, gamedata_paths.h).
+GameDataPaths resolveGamePaths(int argc, char** argv, const fs::path& root) {
+    return GameDataPaths{root, cwg2::resolveExecDir(argc, argv, std::getenv("CWG2_EXEC_DIR"), root)};
+}
+
 // Validates the root and its required subdirs. Returns exit code 2 (and prints)
 // on failure, 0 on success.
 int validateDataDir(const fs::path& root) {
@@ -424,7 +432,7 @@ void writePpm(const IndexedFramebuffer& fb, const std::string& path) {
 // the framebuffer. Exits 0 on success so it's script-friendly (a CI
 // self-check, or an agent's own fidelity-review loop) without ever opening a
 // window.
-int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath,
+int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::string& outPath,
                       std::optional<std::pair<int, int>> scroll = std::nullopt, int endTurns = 0,
                       std::optional<std::pair<int, int>> move = std::nullopt,
                       std::optional<std::pair<int, int>> select = std::nullopt, bool formation = false,
@@ -445,11 +453,7 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     // contract as ctx.sfx/ctx.music (main()'s own combatLogPtr citation on
     // why this may be nullptr).
     ctx.combatLog = combatLog;
-    // execDir defaults to `root`: this shell has one user-configured data
-    // directory, not the original's separate exe-adjacent/CD-root split
-    // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
-    // this if aiprefs.txt ever ships from a genuinely separate location.
-    ctx.paths = GameDataPaths{root, root};
+    ctx.paths = paths;  // execDir from resolveGamePaths (#119)
 
     auto fontSheet = cwg2::loadLbm(ctx.paths.picsDir() / "FONTS.LBM");
     ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kMenuFontSpec));
@@ -709,6 +713,7 @@ int main(int argc, char** argv) {
                             // stderr + cwg2-crash.log on a fatal signal
     const fs::path root = resolveDataArg(argc, argv);
     if (int code = validateDataDir(root); code != 0) return code;
+    const GameDataPaths gamePaths = resolveGamePaths(argc, argv, root);
 
     // --scenario <stem> [--side 0|1]: skip intro/credits/menu/briefing and
     // boot straight into the battlefield (Stage 5 Task 10 dev flag; Task
@@ -720,17 +725,16 @@ int main(int argc, char** argv) {
     const std::string scenarioArg = resolveScenarioArg(argc, argv);
     std::optional<BattleModel> pendingBattle;
     if (!scenarioArg.empty()) {
-        const GameDataPaths paths{root, root};  // execDir defaults to root -- see the other GameDataPaths{root, root} citation above
-        const fs::path manifest = cwg2::findScenarioManifestByStem(paths, scenarioArg);
+        const fs::path manifest = cwg2::findScenarioManifestByStem(gamePaths, scenarioArg);
         if (manifest.empty()) {
             std::fprintf(stderr, "cwg2: no scenario named '%s' in %s\n", scenarioArg.c_str(),
-                        paths.scenarioDir().string().c_str());
+                        gamePaths.scenarioDir().string().c_str());
             return 2;
         }
         try {
-            ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
+            ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
             const int side = resolveSideArg(argc, argv);
-            const bool night = cwg2::turnScheduleIsNight(paths, set.info.firstTurn.hour);
+            const bool night = cwg2::turnScheduleIsNight(gamePaths, set.info.firstTurn.hour);
             BattleModel model(std::move(set));
             model.playerSide = side;
             model.night = night;
@@ -762,17 +766,16 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "cwg2: --load-save: %s\n", err.c_str());
             return 2;
         }
-        const GameDataPaths paths{root, root};
-        const fs::path manifest = cwg2::findScenarioManifestByStem(paths, sg->scenarioStem);
+        const fs::path manifest = cwg2::findScenarioManifestByStem(gamePaths, sg->scenarioStem);
         if (manifest.empty()) {
             std::fprintf(stderr, "cwg2: --load-save: no scenario named '%s' in %s\n",
-                        sg->scenarioStem.c_str(), paths.scenarioDir().string().c_str());
+                        sg->scenarioStem.c_str(), gamePaths.scenarioDir().string().c_str());
             return 2;
         }
         try {
-            ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
+            ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
             auto restored = cwg2::restoreBattle(*sg, std::move(set),
-                                                cwg2::loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
+                                                cwg2::loadTileInfo(gamePaths.spreadDir() / "TILEINFO.TXT"));
             pendingBattle = std::move(restored.model);
             pendingRestore = std::move(restored.screen);
         } catch (const std::exception& e) {
@@ -826,12 +829,11 @@ int main(int argc, char** argv) {
             return 2;
         }
         try {
-            const GameDataPaths gdPaths{root, root};
-            const cwg2::SpreadTable unitTypes = cwg2::loadSpreadTable(gdPaths.spreadDir() / "UNITTYPE.TXT");
-            const cwg2::SpreadTable weapons = cwg2::loadSpreadTable(gdPaths.spreadDir() / "WEAPON.TXT");
-            const cwg2::TerrFxTable terrFx = cwg2::loadTerrFx(gdPaths.spreadDir() / "TERRFX.TXT");
-            const cwg2::TransFxTable transFx = cwg2::loadTransFx(gdPaths.spreadDir() / "TRANSFX.TXT");
-            const cwg2::TileInfoTable tileInfo = cwg2::loadTileInfo(gdPaths.spreadDir() / "TILEINFO.TXT");
+            const cwg2::SpreadTable unitTypes = cwg2::loadSpreadTable(gamePaths.spreadDir() / "UNITTYPE.TXT");
+            const cwg2::SpreadTable weapons = cwg2::loadSpreadTable(gamePaths.spreadDir() / "WEAPON.TXT");
+            const cwg2::TerrFxTable terrFx = cwg2::loadTerrFx(gamePaths.spreadDir() / "TERRFX.TXT");
+            const cwg2::TransFxTable transFx = cwg2::loadTransFx(gamePaths.spreadDir() / "TRANSFX.TXT");
+            const cwg2::TileInfoTable tileInfo = cwg2::loadTileInfo(gamePaths.spreadDir() / "TILEINFO.TXT");
             const GrindRequest request{.defenderRosterId = *grindUnitId,
                                        .attackerRosterId = resolveGrindAttackerArg(argc, argv),
                                        .attacks = resolveGrindAttacksArg(argc, argv),
@@ -857,7 +859,7 @@ int main(int argc, char** argv) {
             return 2;
         }
         try {
-            return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath,
+            return runScreenshotMode(gamePaths, std::move(*pendingBattle), screenshotPath,
                                      resolveColRowArg(argc, argv, "--scroll"), resolveEndTurnArg(argc, argv),
                                      resolveColRowArg(argc, argv, "--move"),
                                      resolveColRowArg(argc, argv, "--select"),
@@ -918,11 +920,7 @@ int main(int argc, char** argv) {
         SDL_ShowCursor(SDL_DISABLE);  // the game draws its own sprite cursor
 
         AppContext ctx;
-        // execDir defaults to `root`: this shell has one user-configured data
-        // directory, not the original's separate exe-adjacent/CD-root split
-        // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
-        // this if aiprefs.txt ever ships from a genuinely separate location.
-        ctx.paths = GameDataPaths{root, root};
+        ctx.paths = gamePaths;  // execDir from resolveGamePaths (#119)
         ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
         // Stage 8 W1-C: threaded onto ctx the same way as the --screenshot
         // path above -- this IS the "owner plays for real" path the flag

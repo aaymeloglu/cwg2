@@ -4,6 +4,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <fstream>
+#include <string>
+#include <vector>
 
 #include "gamedata/aiprefs.h"
 #include "shell_test_util.h"
@@ -118,4 +120,44 @@ TEST_CASE("every shipped key is independently wired, not just the first "
     CHECK(p.groupOrderFromHqChangeChance == 33);
     CHECK(p.defensiveVpWeight == 44);
     CHECK(p.defensiveMoraleWeight == 55);
+}
+
+TEST_CASE("resolveExecDir: --exec-dir, else CWG2_EXEC_DIR, else the data root [#119]", "[stage30]") {
+    const std::filesystem::path root = "/data/CWG2DATA";
+    char prog[] = "cwg2", flag[] = "--exec-dir", dir[] = "/flag/WIN95", other[] = "--side", one[] = "1";
+    char* withFlag[] = {prog, other, one, flag, dir};
+    char* noFlag[] = {prog, other, one};
+    char* dangling[] = {prog, flag};  // no value: ignored, like resolveDataArg's own `i + 1 < argc`
+    CHECK(resolveExecDir(5, withFlag, "/env/WIN95", root) == "/flag/WIN95");
+    CHECK(resolveExecDir(5, withFlag, nullptr, root) == "/flag/WIN95");
+    CHECK(resolveExecDir(3, noFlag, "/env/WIN95", root) == "/env/WIN95");
+    CHECK(resolveExecDir(3, noFlag, nullptr, root) == root);
+    CHECK(resolveExecDir(3, noFlag, "", root) == root);
+    CHECK(resolveExecDir(2, dangling, nullptr, root) == root);
+}
+
+TEST_CASE("an exec dir resolved to gamefiles/WIN95 loads the shipped aiprefs.txt; the data-root "
+          "default loads none [#119]",
+          "[corpus][stage30]") {
+    const std::filesystem::path win95 = std::filesystem::path(CWG2_REPO_ROOT) / "gamefiles" / "WIN95";
+    if (!std::filesystem::exists(win95 / "aiprefs.txt"))
+        SKIP("game data not present at " + (win95 / "aiprefs.txt").string());
+    const std::string win95Str = win95.string();
+    std::vector<char> arg(win95Str.begin(), win95Str.end());
+    arg.push_back('\0');
+    char prog[] = "cwg2", flag[] = "--exec-dir";
+    char* argv[] = {prog, flag, arg.data()};
+    TempDir dataRoot{"aiprefs_dataroot"};  // stands in for CWG2DATA, which ships no aiprefs.txt
+
+    const AiPrefs shipped =
+        loadAiPrefs(GameDataPaths{dataRoot.path(), resolveExecDir(3, argv, nullptr, dataRoot.path())});
+    CHECK(shipped.attackThreshold == 1.0f);
+    CHECK(shipped.changeChance == 50);
+    CHECK(shipped.hqOrderFromGlobalChangeChance == 50);
+    CHECK(shipped.groupOrderFromHqChangeChance == 50);
+
+    const AiPrefs none =
+        loadAiPrefs(GameDataPaths{dataRoot.path(), resolveExecDir(1, argv, nullptr, dataRoot.path())});
+    CHECK(none.attackThreshold == 0.0f);
+    CHECK(none.changeChance == 0);
 }

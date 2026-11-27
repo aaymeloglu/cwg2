@@ -449,6 +449,71 @@ TEST_CASE("Defend(1) forces every active group's units to Rest or Dig-In, "
     CHECK(sawRealOrder);
 }
 
+// ---------------------------------------------------------------------
+// ai_CalcMenRatio (0043b250, #118)
+// ---------------------------------------------------------------------
+
+namespace {
+BattleUnit menUnit(int side, int men) {
+    BattleUnit u;
+    u.side = side;
+    u.men = men;
+    return u;
+}
+}  // namespace
+
+TEST_CASE("menRatio is sumA / sumB with no +1, and 1000.0 only when sumB is 0 [0043b250, #118]",
+          "[stage30]") {
+    BattleState s;
+    s.units = {menUnit(0, 90), menUnit(1, 100)};
+    CHECK(menRatio(s, 0, 1) == 0.9);
+    CHECK(menRatio(s, 1, 0) == 100.0 / 90.0);
+    s.units = {menUnit(0, 10)};
+    CHECK(menRatio(s, 0, 1) == 1000.0);  // 43b298..43b2a4: sumB == 0
+    CHECK(menRatio(s, 1, 0) == 0.0);     // sumA == 0 with sumB > 0 divides normally
+    s.units.clear();
+    CHECK(menRatio(s, 0, 1) == 1000.0);  // both 0: still the sumB == 0 arm
+}
+
+TEST_CASE("menRatio counts pending reinforcements; removed and 0-men units add 0 [0043b250, #118]",
+          "[stage30]") {
+    BattleState s;
+    s.units = {menUnit(0, 40), menUnit(1, 50)};
+    s.pendingReinforcements = {menUnit(0, 60), menUnit(1, 50)};  // not yet arrived: the roster still holds them
+    CHECK(menRatio(s, 0, 1) == 1.0);
+    BattleUnit removed = menUnit(1, 0);  // retreat.cpp / melee_resolution.cpp zero a removed unit's men
+    removed.outcomeCode = kOutcomeRemoved;
+    s.units.push_back(removed);
+    s.units.push_back(menUnit(0, 0));
+    CHECK(menRatio(s, 0, 1) == 1.0);
+    BattleUnit routed = menUnit(0, 10);  // no outcome gate: a routed unit's men count
+    routed.outcomeCode = kOutcomeRouted;
+    s.units.push_back(routed);
+    CHECK(menRatio(s, 0, 1) == 1.1);  // (40 + 60 + 10) / (50 + 50)
+    s.pendingReinforcements.clear();
+    CHECK(menRatio(s, 0, 1) == 1.0);  // (40 + 10) / 50
+}
+
+TEST_CASE("the strategy test reads the exact men ratio, where the old +1 smoothing chose the other "
+          "strategy [0043b250, 43b10a, #118]",
+          "[stage30]") {
+    // No map: vpHexRatio is 1000.0 > 1.0, so the men test alone decides (Attack 0 / Defend 1).
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 4040, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    auto strategy = [&](int own, int other, float threshold) {
+        f.state.units[0].men = own;
+        f.state.units[1].men = other;
+        AiPrefs prefs = neutralPrefs();
+        prefs.attackThreshold = threshold;
+        FixedRng rng(50);
+        return planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng).globalStrategy;
+    };
+    CHECK(strategy(2, 1, 2.0f) == 0);     // 2/1 = 2.0 meets 2.0; (2+1)/(1+1) = 1.5 would Defend
+    CHECK(strategy(1, 2, 0.625f) == 1);   // 1/2 = 0.5 misses 0.625; (1+1)/(2+1) = 0.667 would Attack
+    CHECK(strategy(10, 0, 500.0f) == 0);  // 1000.0 arm; (10+1)/(0+1) = 11 would Defend
+}
+
 TEST_CASE("Attack(0), far from the scenario's last turn, is NOT forced to "
           "universal Rest [RE ai.md CORRECTED polarity, mutation tooth]") {
     Fixture f = makeFixture(

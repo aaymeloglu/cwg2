@@ -167,7 +167,7 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
 //     to once the DAT_007d24f0-fed `g_AiStrategyThisTurn` hint -- see below
 //     -- is absent) is: Attack(0) if `attackThreshold <= menRatio` OR
 //     `vpHexRatio <= 1.0`; else Defend(1). Two SEPARATE named ratios
-//     (`ai_CalcMenRatio`, approximated; `ai_CalcVpHexRatio`, ported in #77),
+//     (`ai_CalcMenRatio`, ported in #118; `ai_CalcVpHexRatio`, ported in #77),
 //     not one averaged blend.
 //  2. The FRESH (no persisted value, `g_AiGlobalStrategy[side]==99999`)
 //     path calls `rng_RandCrt`/rolls `changeChance` NOWHERE in its own
@@ -217,28 +217,38 @@ double vpHexRatio(const BattleState& state, int a, int b, const ScenarioMap* map
     return sumB == 0 ? 1000.0 : double(sumA) / double(sumB);
 }
 
-// ai_CalcMenRatio (FUN_0043b250) stays APPROXIMATED as this port's own
-// summed-`men` ratio (menRatio; #118). ai_CalcVpHexRatio (0043b2f0) is ported:
-// vpHexRatio above.
-//
+}  // namespace
+
+// ai_CalcMenRatio (0043b250(a, b); #118, bytes 43b250..43b2e1). Over every roster record, with no gate:
+// side == a adds +0xbc (current men) to sumA, else side == b adds it to sumB (43b27d..43b28c). sumA / sumB,
+// or 1000.0 when sumB == 0 (43b298..43b2a4). The roster holds pending reinforcements too, so both vectors
+// count. A trapped unit keeps its slot in `units` with men 0 and adds 0; the original deletes the record at
+// the wrapper tail, so it adds 0 there too. The one exception is the #64 DEVIATION: a defender trapped in
+// exchange 1 of a held Charge, which the 48dd0a tail never deletes, keeps +0xbc in the original's roster
+// and is counted there, where the port has zeroed its men.
+double menRatio(const BattleState& state, int a, int b) {
+    long sumA = 0, sumB = 0;
+    for (const auto* units : {&state.units, &state.pendingReinforcements})
+        for (const BattleUnit& u : *units) {
+            if (u.side == a) sumA += u.men;
+            else if (u.side == b) sumB += u.men;
+        }
+    return sumB == 0 ? 1000.0 : double(sumA) / double(sumB);
+}
+
+namespace {
+
 // The fallback's consumption (bytes, 43b10a..43b134): `[0x5de3c4]`
-// (attackThreshold, float) `<=` men ratio (`[esp+0x1c]`) -> 0, else
-// `1.0 >= vp_hex_ratio` (`[esp+0xc]`, the 43b021 result) -> 0, else 1.
+// (attackThreshold, float) `<=` men ratio (`[esp+0x1c]`, the 43b048 result of 0043b250(side, other))
+// -> 0, else `1.0 >= vp_hex_ratio` (`[esp+0xc]`, the 43b021 result) -> 0, else 1.
 int computeStrategyCandidate(const BattleState& state, int side, const AiPrefs& prefs,
                              const ScenarioMap* map) {
     const int other = 1 - side;
-    auto totalMen = [&](int s) {
-        long total = 0;
-        for (const auto& u : state.units)
-            if (u.side == s) total += u.men;
-        return total;
-    };
-    const double menRatio = (static_cast<double>(totalMen(side)) + 1.0) /
-                            (static_cast<double>(totalMen(other)) + 1.0);
+    const double men = menRatio(state, side, other);
     const double hexRatio = vpHexRatio(state, side, other, map);
     // [RE ai.md, CORRECTED polarity; RE-DERIVED this fix round]: strategy
     // 0=Attack, 1=Defend -- the function's own fallback branch, verbatim.
-    return (static_cast<double>(prefs.attackThreshold) <= menRatio || hexRatio <= 1.0) ? 0 : 1;
+    return (static_cast<double>(prefs.attackThreshold) <= men || hexRatio <= 1.0) ? 0 : 1;
 }
 
 // Turn-1/no-persisted-plan path (`previous == nullptr`): fully

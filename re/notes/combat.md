@@ -9572,3 +9572,18 @@ No existing test number moved. **Mutation check** `re/export/stage29-evidence/mu
 no `48f30e`, attacker block only after a check, aggregate ignores the seed), all killed. **Grinds** (21-run
 set, `grinds_s29_86.sh` / `.log`): no output changes; a probe found no attack in the set opening with a
 non-zero `+0xac`, so the set does not exercise it.
+
+## Stage 30 — #110: `00490430`'s target-owner read (`4907b9`, `490bee`) (2026-11-26)
+
+Closed with no behaviour change (pins: `re/export/stage30-evidence/pins-stage30.md` §#110, bytes).
+- Both sites read the owner `+0x3c` of the **final** hex (aimed on a hit, the `00461ed0` scatter hex on a miss).
+- Site 1 (`4907b9..4907d3`): own-owned → `je 490875`; otherwise `count > 0` runs the `00463840` notice loop,
+  and `count == 0` takes `jle 490875`, the same target.
+- Site 2 (`490bee..490c07`, code 0 only): own-owned → `je 490e57`; otherwise the 0x69 modal needs
+  2 occupants (`490c0d`) and `004911e0` returns 0 on `count <= 0` (`49120c`), → `je 490e57`, the same target.
+- So the owner byte has no effect on an empty final hex, and on an occupied one the owner equals the occupant's
+  side by the load and move stamps (Stage 29 seed; `placeUnitInRosterOrder`, `movement_flow`, `retreat`,
+  restore). The port's occupant test in `BattleScreenInput::finishIndirect` (`shell/screens/battle_screen_attack.cpp`)
+  is equivalent on every final hex; a comment there cites this. An `ownerAt` swap was not made: it is
+  behaviour-neutral. The one place in shipped code where owner and occupant could disagree, the grind's attacker move, is stamped
+  from Stage 30 on (D2).

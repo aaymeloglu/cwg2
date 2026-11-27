@@ -1,0 +1,45 @@
+# Stage 30 grinds (grinds_s30.sh; 21 runs). A = main b2ea36e (grinds_s29.sh, no aiprefs.txt).
+# Compared with cmp over every .stdout/.stderr/.exit/.log/.ppm; .stderr differs only in the
+# "wrote <out dir>/x.ppm" path and is not listed below.
+
+## Task 1 (#119): --exec-dir
+# B = this commit, `none` (no flag): identical to A in all 21 runs (default unchanged).
+# C = this commit, --exec-dir gamefiles/WIN95 (threshold 1.0, change chances 50/50/50):
+differs: BULL1-ai0.log, BULL1-ai0.ppm
+differs: MALVER2-ai1-end1.log, MALVER2-ai1-end1.ppm
+# T = scratch exec dir, threshold 1.0 with all three change chances 0: identical to C in all 21 runs,
+#     so the whole delta is the threshold; the 50% change rolls move nothing in these runs.
+# g runs (--grind-unit): identical in A, B, C, T (they never build AiPrefs).
+# BULL1-ai0: AI side 0 men 23868 / 26571 = 0.898 < 1.0, and the VP-hex ratio is 1.723 (Stage 29),
+#   so Attack -> Defend: 9 MOV -> 0.
+# MALVER2-ai1-end1: AI side 1 men 47544 / 58042 = 0.819 < 1.0, so the VP-hex ratio decides and is
+#   1.757 (Task 2 probe): Attack -> Defend: 12 ATK, 72 DEC, 16 MOV -> none.
+# MCDL1-ai1-end1 does not move. Stage 29's MCDL1 flip was seed-vs-pre-seed under threshold 1.0
+#   (VP-hex ratio 1.048 -> 0.72). With the seed in main, ratio 0.72 <= 1.0 gives Attack under
+#   either threshold.
+
+## Task 2 (#118): exact men ratio
+# D = this commit with --exec-dir; Dn = this commit, `none`.
+# Dn vs B: identical in all 21 runs (threshold 0: `0 <= menRatio` always holds).
+# D vs C:
+differs: GETTY1-ai0-end1.log, GETTY1-ai0-end1.ppm
+# g runs: identical.
+# Per-run strategy inputs, from a temporary stderr probe in computeStrategyCandidate (removed before
+# commit), first planner call, shipped aiprefs (threshold 1.0). units / pending = AI side / other side.
+#   GETTY1   side0 units 52289/42991 pending 19550/46075  old 1.216 new 0.807  hex 2.059  Attack -> Defend (30 MOV -> 0)
+#   BULL1    side0 units 23868/26571 pending 12769/12350  old 0.898 new 0.941  hex 1.723  Defend both
+#   SHILOH1  side0 units 41988/22912 pending     0/39867  old 1.833 new 0.669  hex -0.889 Attack both (hex <= 1.0)
+#   MALVER2  side1 0.819 both, hex 1.757 Defend; MCDL1 side1 0.563 both, hex 0.72 Attack;
+#   2VICKS5 0.517 / 2VICKS2 0.602 / WASH2 1.270 / VICKS1 1.642 / HARDEE2 1.056: no pending, the +1 moves the
+#   ratio in the fifth decimal, no flip. 3VICKS2-ai1 makes no planner call within its 400 ticks.
+# GETTY1's flip is the pending-reinforcement term (side 1 has 46075 men still to arrive).
+
+## Task 4 (D1 notes, D2 grind owner stamp)
+# E = this commit with --exec-dir. E vs D: identical in all 21 runs, so no owner read in the g set's
+# attacks saw the stale owner; the stamp removes a state the game cannot reach.
+
+## Final check at the closing commit
+# F = closing-commit binary with --exec-dir: identical to E in all 21 runs.
+# BULL1-ai0 with CWG2_EXEC_DIR=gamefiles/WIN95 and no flag: .log and .ppm identical to C (env path).
+# The change rolls: every --ai-side run in this set makes one planner call (the Task 2 probe printed one
+# line per run), so `previous` is null and no change chance is rolled.
