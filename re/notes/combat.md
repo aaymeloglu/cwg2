@@ -9585,5 +9585,5 @@ Closed with no behaviour change (pins: `re/export/stage30-evidence/pins-stage30.
   side by the load and move stamps (Stage 29 seed; `placeUnitInRosterOrder`, `movement_flow`, `retreat`,
   restore). The port's occupant test in `BattleScreenInput::finishIndirect` (`shell/screens/battle_screen_attack.cpp`)
   is equivalent on every final hex; a comment there cites this. An `ownerAt` swap was not made: it is
-  behaviour-neutral. The one place owner and occupant could disagree, the grind's attacker move, is stamped
+  behaviour-neutral. The one place in shipped code where owner and occupant could disagree, the grind's attacker move, is stamped
   from Stage 30 on (D2).

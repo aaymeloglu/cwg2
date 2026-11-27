@@ -24,7 +24,8 @@ gitignored.
     ctest --test-dir build --output-on-failure
     ./build/cwg2 --data iso/CWG2DATA --exec-dir gamefiles/WIN95
 
-`--data` (or `CWG2_DATA`) is the CWG2DATA directory. `--exec-dir` (or `CWG2_EXEC_DIR`) is the
+`--data` is the CWG2DATA directory (the executable's `CWG2_DATA` fallback is at that level too; the
+corpus tests read `CWG2_DATA` one level up, at `iso/`). `--exec-dir` (or `CWG2_EXEC_DIR`) is the
 directory that stands in for the one beside `Cwg2.exe`, where `aiprefs.txt` is read from. It defaults
 to the data root, which has no `aiprefs.txt`, so without it the computer opponent plays with the
 no-file defaults (attack threshold 0, change chances 0). The other dev flags are documented beside

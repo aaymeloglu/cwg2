@@ -13,7 +13,7 @@ differs: MALVER2-ai1-end1.log, MALVER2-ai1-end1.ppm
 # BULL1-ai0: AI side 0 men 23868 / 26571 = 0.898 < 1.0, and the VP-hex ratio is 1.723 (Stage 29),
 #   so Attack -> Defend: 9 MOV -> 0.
 # MALVER2-ai1-end1: AI side 1 men 47544 / 58042 = 0.819 < 1.0, so the VP-hex ratio decides and is
-#   > 1.0 (inferred from the result): Attack -> Defend: 12 ATK, 72 DEC, 16 MOV -> none.
+#   1.757 (Task 2 probe): Attack -> Defend: 12 ATK, 72 DEC, 16 MOV -> none.
 # MCDL1-ai1-end1 does not move. Stage 29's MCDL1 flip was seed-vs-pre-seed under threshold 1.0
 #   (VP-hex ratio 1.048 -> 0.72). With the seed in main, ratio 0.72 <= 1.0 gives Attack under
 #   either threshold.
@@ -37,3 +37,9 @@ differs: GETTY1-ai0-end1.log, GETTY1-ai0-end1.ppm
 ## Task 4 (D1 notes, D2 grind owner stamp)
 # E = this commit with --exec-dir. E vs D: identical in all 21 runs, so no owner read in the g set's
 # attacks saw the stale owner; the stamp removes a state the game cannot reach.
+
+## Final check at the closing commit
+# F = closing-commit binary with --exec-dir: identical to E in all 21 runs.
+# BULL1-ai0 with CWG2_EXEC_DIR=gamefiles/WIN95 and no flag: .log and .ppm identical to C (env path).
+# The change rolls: every --ai-side run in this set makes one planner call (the Task 2 probe printed one
+# line per run), so `previous` is null and no change chance is rolled.
