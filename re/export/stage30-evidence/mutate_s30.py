@@ -1,5 +1,5 @@
 """Mutation check for Stage 30: #119 (resolveExecDir's order) and #118 (ai_CalcMenRatio 0043b250's sums,
-the 1000.0 arm, pending reinforcements counted, own/other order). Each mutant must fail a [stage30] test.
+the 1000.0 arm, pending reinforcements counted, no outcome gate, own/other order). Each mutant must fail a [stage30] test.
 Usage: mutate_s30.py <worktree root> [mutant-name ...]   (no names: every mutant)
 CWG2_DATA must point at the game data, and gamefiles/WIN95 must exist, or a corpus case skips (the baseline
 refuses a skip). Results append to mutate_s30.log."""
@@ -32,6 +32,8 @@ MUTANTS = {
     "1000-constant": (F, [(PLANNER, RESULT, PRE + "    return sumB == 0 ? 999.0 : double(sumA) / double(sumB);\n")]),
     "no-pending": (F, [(PLANNER, PENDING, "    for (const auto* units : {&state.units})\n")]),
     "pending-only": (F, [(PLANNER, PENDING, "    for (const auto* units : {&state.pendingReinforcements})\n")]),
+    "outcome-gate": (F, [(PLANNER, "        for (const BattleUnit& u : *units) {\n            if (u.side == a)",
+                          "        for (const BattleUnit& u : *units) {\n            if (u.outcomeCode != kOutcomeActive) continue;\n            if (u.side == a)")]),
     "other-over-own": (F, [(PLANNER, CALL, "    const double men = menRatio(state, other, side);\n")]),
 }
 names = only or list(MUTANTS)

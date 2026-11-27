@@ -222,8 +222,10 @@ double vpHexRatio(const BattleState& state, int a, int b, const ScenarioMap* map
 // ai_CalcMenRatio (0043b250(a, b); #118, bytes 43b250..43b2e1). Over every roster record, with no gate:
 // side == a adds +0xbc (current men) to sumA, else side == b adds it to sumB (43b27d..43b28c). sumA / sumB,
 // or 1000.0 when sumB == 0 (43b298..43b2a4). The roster holds pending reinforcements too, so both vectors
-// count. Removed units keep men 0 in `units` and add 0, as the deleted record does in the original; the one
-// exception is the #64 DEVIATION, where the port zeroes a trapped unit's men that the original keeps.
+// count. A trapped unit keeps its slot in `units` with men 0 and adds 0; the original deletes the record at
+// the wrapper tail, so it adds 0 there too. The one exception is the #64 DEVIATION: a defender trapped in
+// exchange 1 of a held Charge, which the 48dd0a tail never deletes, keeps +0xbc in the original's roster
+// and is counted there, where the port has zeroed its men.
 double menRatio(const BattleState& state, int a, int b) {
     long sumA = 0, sumB = 0;
     for (const auto* units : {&state.units, &state.pendingReinforcements})

@@ -143,7 +143,9 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
             model.state.moveUnit(*attackerIdx, destHex);
             // The move executor stamps the stepped hex's owner (45c7b1 / 45c951; movement_flow.cpp's own
             // vpOwner write), so owner and occupant agree after the teleport as after a real move. No
-            // occupant reorder (placeUnitInRosterOrder would also sort the forced-shared hex).
+            // occupant reorder (placeUnitInRosterOrder would also sort the forced-shared hex). Two gaps,
+            // both acceptable for dev tooling: in the forced-shared fallback neighbors[0] can hold an enemy,
+            // whose hex then takes the attacker's owner; and no VP award is made, as a real capture would.
             model.state.vpOwner[destHex] = atkUnit.side;
         }
 

@@ -267,6 +267,9 @@ struct BattleState {
     // Caution for #87 and #76: an exited or consumed unit keeps its men and is not a casualty, so it
     // needs its own "left the roster" state that this predicate also honours. kOutcomeRemoved means
     // trapped elsewhere (men zeroed, counted in the report's Casualties, surrender/destroy in melee).
+    // menRatio (0043b250, ai_planner.cpp) sums men over every slot with no gate, so such a unit must also
+    // drop its men or leave the vectors. Do not give menRatio a removedFromRoster skip: the #64 trapped
+    // defender is kOutcomeRemoved yet stays in the original's roster.
     bool removedFromRoster(const BattleUnit& u) const;
     // A unit trapped by the attack still being resolved: 004974c0 (498e0b) has set its +0x8c to -1,
     // and the wrapper tail has not deleted it yet. The port keeps hexId for reports and the

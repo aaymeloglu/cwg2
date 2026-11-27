@@ -1706,9 +1706,11 @@ Pins: `re/export/stage30-evidence/pins-stage30.md`. Grinds: `grinds_s30.sh` / `.
   (`43b298`). The caller order is (side, other) (`43b046` / `43b047`). It replaces `(men+1)/(men+1)` over
   on-board units.
   - Bounds: load-dropped off-board units (hex 99999, arrivalTurn 0) are in neither vector, but the corpus has
-    none. A trapped unit's men are zeroed in the port (#64 DEVIATION) and kept by the original.
+    none. A trapped unit adds 0 in both: the port zeroes its men, and the original deletes the record at the
+    wrapper tail. The one exception is #64: a defender trapped in exchange 1 of a held Charge is never deleted
+    by the `48dd0a` tail, so the original keeps its `+0xbc` and counts it, while the port has zeroed it.
   - At threshold 1.0 the +1 cannot carry a ratio across 1.0, so only the pending term moves the grinds:
     GETTY1-ai0-end1 goes Attack → Defend (side 1 has 46,075 men pending; ratio 1.216 → 0.807, VP-hex 2.06).
     No existing test number moved.
   - Tests `[stage30]` in `ai_planner_test.cpp` and `aiprefs_test.cpp`. Mutation check
-    `re/export/stage30-evidence/mutate_s30.py`: 11 mutants (resolver order ×4, men ratio ×7), all killed.
+    `re/export/stage30-evidence/mutate_s30.py`: 12 mutants (resolver order ×4, men ratio ×8), all killed.

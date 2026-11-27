@@ -725,17 +725,16 @@ int main(int argc, char** argv) {
     const std::string scenarioArg = resolveScenarioArg(argc, argv);
     std::optional<BattleModel> pendingBattle;
     if (!scenarioArg.empty()) {
-        const GameDataPaths& paths = gamePaths;
-        const fs::path manifest = cwg2::findScenarioManifestByStem(paths, scenarioArg);
+        const fs::path manifest = cwg2::findScenarioManifestByStem(gamePaths, scenarioArg);
         if (manifest.empty()) {
             std::fprintf(stderr, "cwg2: no scenario named '%s' in %s\n", scenarioArg.c_str(),
-                        paths.scenarioDir().string().c_str());
+                        gamePaths.scenarioDir().string().c_str());
             return 2;
         }
         try {
-            ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
+            ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
             const int side = resolveSideArg(argc, argv);
-            const bool night = cwg2::turnScheduleIsNight(paths, set.info.firstTurn.hour);
+            const bool night = cwg2::turnScheduleIsNight(gamePaths, set.info.firstTurn.hour);
             BattleModel model(std::move(set));
             model.playerSide = side;
             model.night = night;
@@ -767,17 +766,16 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "cwg2: --load-save: %s\n", err.c_str());
             return 2;
         }
-        const GameDataPaths& paths = gamePaths;
-        const fs::path manifest = cwg2::findScenarioManifestByStem(paths, sg->scenarioStem);
+        const fs::path manifest = cwg2::findScenarioManifestByStem(gamePaths, sg->scenarioStem);
         if (manifest.empty()) {
             std::fprintf(stderr, "cwg2: --load-save: no scenario named '%s' in %s\n",
-                        sg->scenarioStem.c_str(), paths.scenarioDir().string().c_str());
+                        sg->scenarioStem.c_str(), gamePaths.scenarioDir().string().c_str());
             return 2;
         }
         try {
-            ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
+            ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
             auto restored = cwg2::restoreBattle(*sg, std::move(set),
-                                                cwg2::loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
+                                                cwg2::loadTileInfo(gamePaths.spreadDir() / "TILEINFO.TXT"));
             pendingBattle = std::move(restored.model);
             pendingRestore = std::move(restored.screen);
         } catch (const std::exception& e) {
@@ -831,12 +829,11 @@ int main(int argc, char** argv) {
             return 2;
         }
         try {
-            const GameDataPaths& gdPaths = gamePaths;
-            const cwg2::SpreadTable unitTypes = cwg2::loadSpreadTable(gdPaths.spreadDir() / "UNITTYPE.TXT");
-            const cwg2::SpreadTable weapons = cwg2::loadSpreadTable(gdPaths.spreadDir() / "WEAPON.TXT");
-            const cwg2::TerrFxTable terrFx = cwg2::loadTerrFx(gdPaths.spreadDir() / "TERRFX.TXT");
-            const cwg2::TransFxTable transFx = cwg2::loadTransFx(gdPaths.spreadDir() / "TRANSFX.TXT");
-            const cwg2::TileInfoTable tileInfo = cwg2::loadTileInfo(gdPaths.spreadDir() / "TILEINFO.TXT");
+            const cwg2::SpreadTable unitTypes = cwg2::loadSpreadTable(gamePaths.spreadDir() / "UNITTYPE.TXT");
+            const cwg2::SpreadTable weapons = cwg2::loadSpreadTable(gamePaths.spreadDir() / "WEAPON.TXT");
+            const cwg2::TerrFxTable terrFx = cwg2::loadTerrFx(gamePaths.spreadDir() / "TERRFX.TXT");
+            const cwg2::TransFxTable transFx = cwg2::loadTransFx(gamePaths.spreadDir() / "TRANSFX.TXT");
+            const cwg2::TileInfoTable tileInfo = cwg2::loadTileInfo(gamePaths.spreadDir() / "TILEINFO.TXT");
             const GrindRequest request{.defenderRosterId = *grindUnitId,
                                        .attackerRosterId = resolveGrindAttackerArg(argc, argv),
                                        .attacks = resolveGrindAttacksArg(argc, argv),

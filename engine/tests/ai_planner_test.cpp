@@ -486,8 +486,12 @@ TEST_CASE("menRatio counts pending reinforcements; removed and 0-men units add 0
     s.units.push_back(removed);
     s.units.push_back(menUnit(0, 0));
     CHECK(menRatio(s, 0, 1) == 1.0);
+    BattleUnit routed = menUnit(0, 10);  // no outcome gate: a routed unit's men count
+    routed.outcomeCode = kOutcomeRouted;
+    s.units.push_back(routed);
+    CHECK(menRatio(s, 0, 1) == 1.1);  // (40 + 60 + 10) / (50 + 50)
     s.pendingReinforcements.clear();
-    CHECK(menRatio(s, 0, 1) == 0.8);
+    CHECK(menRatio(s, 0, 1) == 1.0);  // (40 + 10) / 50
 }
 
 TEST_CASE("the strategy test reads the exact men ratio, where the old +1 smoothing chose the other "

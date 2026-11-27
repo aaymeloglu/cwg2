@@ -914,7 +914,8 @@ Per `loader_ReadUdtUnits`'s code-confirmed mapping (`00405ff0.c`, cited in
 `types.h`'s current, corrected `Cwg2UnitRosterRec`: `.UDT` field 20 "men" →
 `+0xb8`, field 21 "origMen" → `+0xbc`), **`+0xbc` is `origMen` — the
 unit's starting/authorized strength, not its current casualty-adjusted
-strength.** The boxed panel number is a TOE-scaled organization-size badge
+strength.** [SUPERSEDED: `+0xbc` is current men, per the CORRECTION block
+below (2026-07-11 dyntrace) and `docs/formats/udt.md`] The boxed panel number is a TOE-scaled organization-size badge
 computed off `origMen`, and does not move as the unit takes losses in
 battle. This is a real behavioral divergence from the port's current
 `displayedStrength()` (`battle_hud.cpp`), which uses `unit.men` (current
