@@ -1343,6 +1343,9 @@ TEST_CASE("compact strip: icon column, figurines and type card from each panel's
         CHECK(fb.pixel(sx + 0x3c, sy + 4) == figurineIndex(3 * side + 1, 3));  // health
         CHECK(fb.pixel(sx + 0x58 + 19, sy + 55) == figurineIndex(3 * side + 2, 1));  // morale
         CHECK(fb.pixel(sx + 0x73, sy + 4) == cardIndex(side, 9));
+        // Strength (20) paints after the card, so its digits sit on top.
+        CHECK(fb.pixel(sx + 0x73 + 18, sy + 0x30) == Harness::digitIndex(0));
+        CHECK(fb.pixel(sx + 0x73 + 12, sy + 0x30) == Harness::digitIndex(2));
     }
 }
 
