@@ -265,6 +265,8 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
     // 00490430:138-140). On the attacker's OWN side's hex the question is never
     // asked and DAT_004f9ee8 keeps the 0 that 00416c10:35 reset it to, i.e.
     // Just Artillery (0048e740:117-131), for human and AI alike.
+    // The occupant read stands in for the owner read at 4907b9 / 490bee (#110): an occupied hex's owner is
+    // its occupant's side, and for an empty hex both of the original's arms reach 490875 / 490e57 alike.
     const std::vector<int>& finalOccupants = model_.state.unitsAt(shot.finalHexId);
     const int attackerSide = model_.state.units[size_t(unitIdx)].side;
     if (!finalOccupants.empty() && model_.state.units[size_t(finalOccupants[0])].side == attackerSide)
