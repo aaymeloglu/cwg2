@@ -1,0 +1,25 @@
+== 2026-11-26 21:49 at 16fff31
+baseline [stage29]: 7 test cases pass
+seed-zero: killed by combat_morale_test.cpp
+no-short-scale: killed by combat_morale_test.cpp
+scale-ranged-too: killed by combat_morale_test.cpp
+swap-constants: killed by combat_morale_test.cpp
+scale-truncates: SURVIVED
+no-48e387-skip: killed by combat_morale_test.cpp
+skip-in-ranged-too: SURVIVED
+no-48f30e: killed by combat_morale_test.cpp
+block-only-after-check: killed by combat_morale_test.cpp
+aggregate-ignores-seed: killed by combat_morale_test.cpp
+== 2026-11-26 21:50 at 16fff31
+== 2026-11-26 21:50 at 16fff31
+baseline [stage29]: 7 test cases pass
+seed-zero: killed by combat_morale_test.cpp
+no-short-scale: killed by combat_morale_test.cpp
+scale-ranged-too: killed by combat_morale_test.cpp
+swap-constants: killed by combat_morale_test.cpp
+scale-truncates: killed by combat_morale_test.cpp
+no-48e387-skip: killed by combat_morale_test.cpp
+skip-in-ranged-too: killed by combat_morale_test.cpp
+no-48f30e: killed by combat_morale_test.cpp
+block-only-after-check: killed by combat_morale_test.cpp
+aggregate-ignores-seed: killed by combat_morale_test.cpp

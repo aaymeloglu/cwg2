@@ -1482,17 +1482,14 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
 
 // Which sides of a ranged or short exchange had every slot outcome non-zero: the tails' 0040c920 tests
 // (0048dee0 48e5aa..48e68c over the defenders; 0048e740 48f4d5..48f4fd over the defenders and
-// 48f50d..48f534 over the attacker slots; #61). An empty slot list passes.
-// PORT BOUND (Q17): the original's attacker slot [0x519e48] is seeded from the attacker's entry +0xac
-// (combat_DrlSetupCombatVariables 496024/49602a). 0048e740 overwrites it only in its attacker check
-// (48f2a7/48f323), which runs only when a Range > 1 defender stood (48f251), so a routed attacker (or a
-// two-unit attacker slot, [0x519e7c] == 2) could pass 48f51b and strip its hex at 48f53c where the port
-// strips nothing; and a non-zero seed makes 48e387 skip 0048dee0's 00463df0 loop, so its defender slots
-// keep their pre-fire 00464330 values for the 48e5aa gate. The port reads the slots it resolves (entry
-// +0xac 0, one attacker slot); whether a unit with a non-zero +0xac can attack is U.
+// 48f50d..48f534 over the attacker slots; #61). An empty slot list passes. The attacker slot [0x519e48]
+// starts as the attacker's entry +0xac (CR 1 setup 496024/49602a; #86), so a routed attacker passes 48f51b
+// even when 0048e740's attacker check (48f251) does not run. Port bound (#11): one attacker slot; the
+// second ([0x519e7c] == 2, A1 at 0x519e3c, seeded from the stack mate at 4960a2) is not modelled.
 struct BrokenSides {
     bool defenders = true;
     bool attacker = false;
+    int attackerSlot = 0;  // [0x519e48] at the tail: 00462190's attacker input (46231d..46237a)
 };
 
 // The ranged and short exchange of resolveAttack (kShortNoReturn = 0048dee0, kRangedMutual = 0048e740),
@@ -1509,6 +1506,10 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // own citation).
     const bool twoDefenderStack = result.dispatch == CombatDispatch::kRangedMutual && defenders.size() == 2;
     const bool shortRange = result.dispatch == CombatDispatch::kShortNoReturn;
+    // The attacker slot [0x519e48], seeded from the attacker's +0xac at CR 1 setup (496024/49602a), as melee
+    // seeds it (MeleeExchange). The order path has no +0xac gate, so a routed (2) unit can open a ranged or
+    // short attack (#86; combat.md Stage 29). 0048dee0 never writes the slot; 0048e740 only in its check.
+    int attackerSlot = state.units[size_t(attackerIdx)].outcomeCode;
     // 0048dee0 runs every defender's terrain pair 00466870/00466730(D, 3) before its forward fire
     // (48e0dc..48e112, no men test), so the shot reads the defenders after it (#70). 0048e740 runs its pair
     // after the fire, beside the hot-lead pair (below).
@@ -1529,9 +1530,12 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         // The leader roll's rear argument (00462a60 arg 5, +0.05 at 462bda) is fixed per wrapper, not the
         // attack's rear flag (#72): 0048dee0 pushes 1 (48e26a); 0048e740 pushes ebx, zeroed at 48ea4f and
         // not rewritten before 48ec5a.
+        // 0048dee0 scales its shot by the seeded slot, x0.25 for 1 and x1/6 for 2 (48e133..48e184, after
+        // 004654d0 at 48e129). 0048e740's forward fire has no such scale: its x0.25 / x1/6 at 48ee31..48ee66
+        // is the counter-battery shot of a defender, keyed on that defender's slot (#11).
         const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, SeverityInputs{.preparedCoverEligible = true},
                                          /*leaderArg=*/0, /*leaderRearBonus=*/shortRange,
-                                         &result.defenderCasualties);
+                                         &result.defenderCasualties, shortRange ? attackerSlot : 0);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/false);
         // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3), in the forward step:
@@ -1570,11 +1574,14 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // 48f22c..48f23d: the attacker's opponent is the last defender with weapon Range > 1 whose final slot
     // outcome is 0 (#53; combat.md Stage 16 T1 Q13). Port bound: a defender killed by fire counts as
     // broken (kSurrenderDestroy); the original's loop has no men test and checks it anyway (U).
+    // 48e387: 0048dee0 runs its 00463df0 pass only for a slot of 0. 0048e740 has no such test.
+    const bool routCheckRuns = !shortRange || attackerSlot == 0;
     int attackerOpponentIdx = -1;
     BrokenSides broken;
     for (int defenderIdx : defenders) {
         const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
-                                                             /*coverRearState=*/false, primaryDefenderIdx);
+                                                             /*coverRearState=*/false, primaryDefenderIdx,
+                                                             routCheckRuns);
         if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
         if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
             attackerOpponentIdx = defenderIdx;
@@ -1615,28 +1622,31 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
 
     // The attacker check (0048e740 48f251..48f330), kRangedMutual only: it runs iff some defender has Range > 1
     // and stood (48f251), against the last such defender, after CR 0x1c on the attacker (48f28c) -- 00463f20
-    // reads the checked unit's stat9 (463f66). One attacker slot in the port. Port bound: skipped for an
-    // attacker the port's return round destroyed (the original has no such round and no men test). The
-    // attacker never goes through 00498be0: the rout store and 00498990 follow below.
-    std::optional<MoraleOutcome> attackerMorale;
-    if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
-        attackerOpponentIdx >= 0) {
+    // reads the checked unit's stat9 (463f66). One attacker slot in the port. It starts from the seed: a
+    // routCheck rout sets 2 with its store (48f2a7, 48f2be); otherwise a seeded 2 stays 2 and skips 00463f20
+    // (48f30e), and any other slot takes 00463f20's result (48f323). Port bound: skipped for an attacker the
+    // port's return round destroyed (the original has no such round and no men test). The attacker never goes
+    // through 00498be0: the rout store and 00498990 follow below.
+    const bool attackerStands = result.attackerOutcomeKind == CombatOutcomeKind::kNone;
+    if (result.dispatch == CombatDispatch::kRangedMutual && attackerStands && attackerOpponentIdx >= 0) {
         refreshUnitMorale(state, attackerIdx, t);
-        attackerMorale = moraleCheckWithRoutStore(state, attackerIdx, attackerOpponentIdx, t, in.rolls, in.rng,
-                                                  /*coverRearState=*/false);
+        attackerSlot = static_cast<int>(moraleCheckWithRoutStore(state, attackerIdx, attackerOpponentIdx, t, in.rolls,
+                                                                 in.rng, /*coverRearState=*/false, attackerSlot));
     }
 
-    // The flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left).
-    if (attackerMorale && *attackerMorale != MoraleOutcome::kStandFast) {  // 48f434: slot outcome 0 skips
-        if (*attackerMorale == MoraleOutcome::kRout) collapseRoutedUnit(attacker);  // 48f450, 48f46c
+    // 48f42f..48f4cf: a non-zero attacker slot, from the check or the seed when the check did not run. The
+    // flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left). 0048dee0 has no
+    // attacker block; its unconditional 00498990(0) (48e54c) and that call's seeded tails are #51's.
+    if (result.dispatch == CombatDispatch::kRangedMutual && attackerStands && attackerSlot != 0) {
+        if (attackerSlot == 2) collapseRoutedUnit(attacker);  // 48f450, 48f46c
         // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
-        const MoraleOutcomeResult morale =
-            relocateBrokenAttacker(state, attackerIdx, static_cast<int>(*attackerMorale), attackerHexAtStart,
-                                   result.defenderHexIdAtStart, t);
+        const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
+                                                                  result.defenderHexIdAtStart, t);
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
-        broken.attacker = true;  // the one attacker slot's outcome is non-zero (seed bound above BrokenSides)
+        broken.attacker = true;  // the one attacker slot's outcome is non-zero (48f51b)
     }
+    broken.attackerSlot = attackerSlot;
     return broken;
 }
 }  // namespace
@@ -1844,7 +1854,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // 48e841): 00495ea0 stores 00467860 into +0x7c for every defender slot (49618a / 49619f), then every
     // attacker slot (49620f / 496224), each just ahead of its own "before" term. No per-slot gate. The
     // attacker loop's second iteration ([0x519e7c] == 2, slot A1 at 0x519e3c) stores one too and is not
-    // ported: the one-attacker-slot bound (#11, #86).
+    // ported: the one-attacker-slot bound (#11).
     for (int defenderIdx : defenders) refreshUnitMorale(state, defenderIdx, tables);
     refreshUnitMorale(state, attackerIdx, tables);
     // The Firepower row's "before" sums: CR 1 setup, every slot, before any exchange step (4961ef, 496274).
@@ -1929,10 +1939,12 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     if (primaryDefenderIdx >= 0) {
         // 00462190's attacker input: for melee the final attacker SLOT outcome (0x519e48), whose
         // weights apply only to 1, 2 and 5 (task-time pin: any other value, the 48cd74 quirk's men count
-        // included, weighs 0); the ranged and short wrappers keep the attacker's presentation kind.
+        // included, weighs 0); for 0048dee0 the slot it never writes, the +0xac seed (46231d..46237a, #86);
+        // 0048e740 keeps the attacker's presentation kind.
         const CombatOutcomeKind aggregateAttackerOutcome =
-            isMeleeDispatch(result.dispatch) ? meleeSlotOutcomeKind(result.attackerSlotOutcome)
-                                             : result.attackerOutcomeKind;
+            isMeleeDispatch(result.dispatch)                     ? meleeSlotOutcomeKind(result.attackerSlotOutcome)
+            : result.dispatch == CombatDispatch::kShortNoReturn ? meleeSlotOutcomeKind(broken->attackerSlot)
+                                                                 : result.attackerOutcomeKind;
         // Casualty-ratio half's own real inputs (W2-A, combat.h's own
         // citation): the attacker's post-attack (origMen, men,
         // thisAttackCas=result.attackerCasualties -- the SAME single

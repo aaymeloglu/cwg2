@@ -1,0 +1,101 @@
+== 00407be0 save_WriteUdtUnits
+   00407e6d  mov eax, dword ptr [ebx + 0xac]
+== 00417bc0 input_GetSelectedUnitMode
+   00417bf6  cmp dword ptr [ecx + 0xac], 2
+   00417ca5  cmp dword ptr [ecx + 0xac], 2
+== 00417d20 input_HandleUnitActionClick
+   00417d51  mov eax, dword ptr [edi + 0xac]
+== 00432570 FUN_00432570
+   0043264f  cmp dword ptr [eax + 0xac], 2
+== 00434300 FUN_00434300
+   0043441f  cmp dword ptr [ebx + 0xac], 2
+== 00434500 FUN_00434500
+   00434538  cmp dword ptr [edi + 0xac], 2
+== 00434610 FUN_00434610
+   004346ac  cmp dword ptr [ecx + 0xac], 2
+== 00436230 ai_DrlRedirectOrder
+   00436274  cmp dword ptr [edx + 0xac], 2
+== 0044c850 FUN_0044c850
+   0044c8eb  mov dword ptr [eax + ecx*8 + 0xac], edi
+== 0045bd70 state_ValidateMoveOrder
+   0045bda9  cmp dword ptr [ecx + 0xac], 2
+== 0045c1e0 state_ExecuteMoveOrder
+   0045c9ca  cmp dword ptr [edx + 0xac], 0
+== 0045d9c0 FUN_0045d9c0
+   0045d9fe  cmp dword ptr [edx + 0xac], 2
+== 0045db30 FUN_0045db30
+   0045db58  cmp dword ptr [edx + 0xac], 2
+== 0045e900 state_MoveStepLegalCost
+   0045eaa3  cmp dword ptr [edi + ecx + 0xac], 2
+== 00463840 combat_DrlCheckRearAttack
+   004639c1  cmp dword ptr [edx + 0xac], 0
+== 00463f20 combat_DrlRetreatCheck
+   00464107  cmp dword ptr [eax + 0xac], 2
+== 00464330 FUN_00464330
+   0046453f  cmp dword ptr [eax + 0xac], 2
+== 00475b00 ai_DrlExecuteOrder
+   00475c36  cmp dword ptr [eax + ecx*8 + 0xac], 2
+== 0048aba0 FUN_0048aba0
+   0048b403  mov dword ptr [eax + ecx*8 + 0xac], edx
+   0048b54b  mov dword ptr [edx + ecx*8 + 0xac], eax
+   0048b7da  cmp dword ptr [edx + ecx*8 + 0xac], ebp
+   0048b859  cmp dword ptr [eax + ecx*8 + 0xac], 5
+   0048bff6  mov dword ptr [eax + edx*8 + 0xac], ebx
+   0048c15c  mov dword ptr [edx + ecx*8 + 0xac], eax
+   0048c3d3  cmp dword ptr [edx + ecx*8 + 0xac], ebp
+   0048c452  cmp dword ptr [eax + ecx*8 + 0xac], 5
+== 0048c510 FUN_0048c510
+   0048cd95  mov dword ptr [eax + edx*8 + 0xac], ebx
+   0048cee0  mov dword ptr [edx + ecx*8 + 0xac], eax
+   0048d17b  cmp dword ptr [ecx + edx*8 + 0xac], ebx
+   0048d1fa  cmp dword ptr [eax + ecx*8 + 0xac], 5
+   0048d9ad  mov dword ptr [eax + edx*8 + 0xac], ebx
+   0048dafc  mov dword ptr [edx + ecx*8 + 0xac], eax
+   0048dd91  cmp dword ptr [edx + ecx*8 + 0xac], esi
+   0048de10  cmp dword ptr [eax + ecx*8 + 0xac], 5
+== 0048dee0 FUN_0048dee0
+   0048e4e6  mov dword ptr [eax + ecx*8 + 0xac], edx
+   0048e629  cmp dword ptr [edx + ecx*8 + 0xac], 5
+== 0048e740 FUN_0048e740
+   0048f381  mov dword ptr [eax + edx*8 + 0xac], ebp
+   0048f46c  mov dword ptr [eax + edx*8 + 0xac], ebp
+   0048f618  cmp dword ptr [ecx + edx*8 + 0xac], ebp
+   0048f6ad  cmp dword ptr [edx + ecx*8 + 0xac], edi
+== 0048f7a0 FUN_0048f7a0
+   0048f87f  cmp dword ptr [edx + ecx*8 + 0xac], ebp
+   0048f92c  cmp dword ptr [edx + ecx*8 + 0xac], ebp
+== 00494880 combat_DrlCheckMoraleForRetreat
+   00494f4f  mov dword ptr [ecx + ebx + 0xac], 2
+   004950cd  mov dword ptr [ecx + ebx + 0xac], 2
+== 00495ea0 combat_DrlSetupCombatVariables
+   00495fd8  mov eax, dword ptr [ecx + 0xac]
+   00496024  mov eax, dword ptr [ecx + 0xac]
+   0049609b  mov ebp, dword ptr [eax + ebx*8 + 0xac]
+== 00497040 FUN_00497040
+   0049710d  mov dword ptr [eax + ebx + 0xac], 3
+== 00497760 combat_DrlExecuteRetreatOrSurrender
+   0049781b  mov dword ptr [eax + esi + 0xac], 5
+   00497c7a  mov dword ptr [eax + esi + 0xac], 5
+== 00497f60 FUN_00497f60
+   00497f88  cmp dword ptr [eax + 0xac], ebp
+== 00498990 combat_DrlRelocateComboUnit
+   00498a70  mov dword ptr [eax + ecx*8 + 0xac], 2
+== 00498be0 combat_DrlResolveRetreatOrDestroy
+   00498e1f  mov dword ptr [eax + edi + 0xac], edx
+   00498ea7  mov dword ptr [ecx + edi + 0xac], eax
+== 004bb500 FUN_004bb500
+   004bb576  cmp dword ptr [eax + 0xac], 2
+== 004bb690 FUN_004bb690
+   004bb6d8  cmp dword ptr [eax + 0xac], 2
+== 004bb8b0 FUN_004bb8b0
+   004bb8f8  cmp dword ptr [edi + 0xac], 2
+== 004bb9d0 FUN_004bb9d0
+   004bba50  cmp dword ptr [edx + 0xac], 2
+== 004bd870 FUN_004bd870
+   004bd8c4  cmp dword ptr [ebx + 0xac], 0
+== 004bda70 FUN_004bda70
+   004bdad1  cmp dword ptr [ecx + 0xac], 0
+== 004c00b0 FUN_004c00b0
+   004c01e1  cmp dword ptr [esi + 0xac], 0
+== 004d9740 sprite_SelectUnitCell
+   004d9828  cmp dword ptr [edi + 0xac], 2
