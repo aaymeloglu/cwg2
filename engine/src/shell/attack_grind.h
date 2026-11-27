@@ -36,7 +36,8 @@ struct GrindRunResult {
 // Resolves `request.defenderRosterId` and either `request.attackerRosterId` or
 // the nearest LIVING enemy unit (opposite side, minimum rules::hexDistance),
 // then up to `request.attacks` times: teleports the attacker adjacent to the defender directly
-// via BattleState::moveUnit (a documented dev bypass of movement legality --
+// via BattleState::moveUnit, stamping the destination's owner as a real move does (a
+// documented dev bypass of movement legality --
 // this instrument measures combat RESOLUTION, not pathing), refreshes its
 // mp/supply/fired directly (a second documented bypass -- the dev-irrelevant
 // out-of-supply/already-fired/no-attack-mp-left gates must never be what

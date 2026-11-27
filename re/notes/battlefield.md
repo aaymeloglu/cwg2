@@ -865,7 +865,8 @@ values were recovered by parsing `gamefiles/WIN95/Cwg2.exe`'s PE section
 table directly (RVA→file-offset, then reading the raw bytes), which is
 unambiguous and matches the FPU disassembly's arithmetic exactly.
 `rec[+0xbc]` is **`origMen`** (starting strength), not `men` (current
-strength) — this section's own OPEN QUESTION note below was open when this
+strength) [SUPERSEDED: `+0xbc` is current men, per the CORRECTION block
+below (2026-07-11 dyntrace) and `docs/formats/udt.md`] — this section's own OPEN QUESTION note below was open when this
 paragraph was first written; it's now ANSWERED by direct disassembly, see
 below. At turn 1/pre-combat `men == origMen` for every BULL1 pair this
 section verifies, so the corpus table further down reads the same either

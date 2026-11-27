@@ -33,3 +33,7 @@ differs: GETTY1-ai0-end1.log, GETTY1-ai0-end1.ppm
 #   2VICKS5 0.517 / 2VICKS2 0.602 / WASH2 1.270 / VICKS1 1.642 / HARDEE2 1.056: no pending, the +1 moves the
 #   ratio in the fifth decimal, no flip. 3VICKS2-ai1 makes no planner call within its 400 ticks.
 # GETTY1's flip is the pending-reinforcement term (side 1 has 46075 men still to arrive).
+
+## Task 4 (D1 notes, D2 grind owner stamp)
+# E = this commit with --exec-dir. E vs D: identical in all 21 runs, so no owner read in the g set's
+# attacks saw the stale owner; the stamp removes a state the game cannot reach.

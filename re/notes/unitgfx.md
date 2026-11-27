@@ -377,7 +377,8 @@ All PBM 8-bit indexed, 256-color:
    commandStructure string `+0x34`, unitTypeId `+0x5c`, weaponId `+0x64`,
    leaderId `+0x6c`, hexCol/hexRow `+0x90`/`+0x94` (decoded from hexId
    `+0x8c`), **arrivalTurn `+0x98`**, movePoints `+0xa0`, the field-16
-   digit-split `+0xa4..+0xa9`, side `+0xb4`, men `+0xb8`, origMen `+0xbc`,
+   digit-split `+0xa4..+0xa9`, side `+0xb4`, origMen `+0xb8`, men `+0xbc` (corrected Stage 30: this line had the
+   two swapped; the 2026-07-11 dyntrace and `docs/formats/udt.md` give `+0xbc` = current men),
    attachedOrgId `+0xc0`. This resolves `state_CountPlacementGateMatches`
    (004dce10)'s third match field — **`unit.placementGate` (used by
    `sprite_DrawUnit`/004d9180 and `sprite_SelectUnitCell`/004d9740) is the

@@ -141,6 +141,10 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
             // either, since it isn't standing in for a real move order).
             if (destHex < 0) destHex = neighbors[0].first * 100 + neighbors[0].second;
             model.state.moveUnit(*attackerIdx, destHex);
+            // The move executor stamps the stepped hex's owner (45c7b1 / 45c951; movement_flow.cpp's own
+            // vpOwner write), so owner and occupant agree after the teleport as after a real move. No
+            // occupant reorder (placeUnitInRosterOrder would also sort the forced-shared hex).
+            model.state.vpOwner[destHex] = atkUnit.side;
         }
 
         // Bypass 2 (documented): mp/supply/fired refreshed directly so the
