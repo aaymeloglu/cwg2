@@ -3600,3 +3600,37 @@ Bytes via `re/export/stage15-evidence/disasm.py`; mutation script in `re/export/
 - Tests: `melee_volley_test.cpp` "CR 1 setup stores a refreshed stat9…" (each slot, melee and ranged),
   `indirect_fire_test.cpp` (the attacker with no defender slot), `melee_oracle_test.cpp` (the dumped
   sums and rows). Mutation check: `re/export/stage27-evidence/mutate_s27.py` (8 mutants, all killed).
+
+## Stage 28 — #104 the move stores a refreshed stat9 (2026-11-26)
+
+Bytes via `re/export/stage15-evidence/disasm.py` (re-read for this entry: the two store sites, the
+fatigue readers and the three callers).
+
+- **Entry store, `45c218` / `45c22d`.** `0045c1e0`'s prologue (`45c1e0..45c211`: frame, `ebx` = the unit
+  index, `ebp` = index x 0xf8) runs straight into `45c218 call 00467860; 45c22d mov [ebp+ecx+0x7c], eax`.
+  No branch precedes it, so every call stores a refresh at the hex the unit starts on.
+- **Tail store, `45cbaf` / `45cbc7`.** `45cbae push ebx; 45cbaf call 00467860; 45cbc7 mov
+  [ebp+ecx+0x7c], eax`, after the `004af080` call (`45cb75`) and the conditional `0045d5d0` call
+  (`45cb95..45cbab`, which joins at `45cbae`). So it reads the final hex and every stat change the move
+  made. Two exits skip it: the `ret` at `45cb35` (the board exit, #76) and `45cc0a xor eax, eax` (the
+  return that reports no move).
+- **Why `45c218` is not ported.** Between the two stores the only `+0x7c` readers are the march-fatigue
+  pair, called per step at `45c633` (`0045e100`, reads `+0x7c` at `45e1ee`) and `45c644` (`0045df00`,
+  `45e004`). Neither is ported, so in the port the entry value would be overwritten unread. Port it
+  together with the fatigue pair, ahead of the step loop. (That these reads sit in the difficulty-2 arm is
+  from the implementing commit and was not re-read here.)
+- **Callers.** `0045c1e0` has three: `44d55f` (`0044d4e0`, the M command), `44d78b` (`0044d710`, the
+  retreat move from `00498be0`'s found branch) and `497d68` (`00497760`'s flee). The tail store runs for
+  all three.
+- **Ported.** `executeMovePath` refreshes the mover's stat9 after the undo snapshot is taken, so an undo
+  restores the pre-move value and a refused order stores nothing. The one-click approach
+  (`executeAttackPlan`) puts back the stat9 the ladder read: `00416c10` runs the ladder once (`416d75`),
+  then submits M, F and A, and A's CR 1 setup store (#99) overwrites M's before any reader. The port's
+  `resolveAttack` re-runs the ladder, so it must see the same value.
+- **Retreat follow-on.** `retreatOrDestroy` refreshes at the destination after `moveUnit`: `00498be0`'s own
+  store at `498f90` (origin hex, rolled stats) is overwritten by the move's tail store with no reader in
+  between. This settles #68's a5 defender 2021 in the oracle replay: the dumped 39 is the store at 6958,
+  one below the found branch's 40 at 6959; the remaining point of the old 41 is the history term (#42).
+  The replay now checks every unit's stat9. The half-start stand-in (`00497760`, `497d68`) also refreshes.
+- Tests: `movement_test.cpp` "a completed move stores a refreshed stat9…", `retreat_search_test.cpp` (the
+  found branch and the stand-in), `melee_oracle_test.cpp` (2021 now checked).
