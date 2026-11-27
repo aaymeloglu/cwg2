@@ -395,7 +395,11 @@ private:
     // order from render(): bar background/button-strip/message text, then
     // both unit panels, then the floating minimap window.
     void drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const;
-    void drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model, int side) const;
+    void drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model, int side,
+                       bool night) const;
+    // Turn-schedule night flag for the current turn (TurnController::isNight),
+    // cached per turn because it re-reads TURNTIME.TXT.
+    bool nightNow(const AppContext& ctx, const BattleModel& model) const;
     void drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                      const Camera& cam) const;
 
@@ -411,7 +415,8 @@ private:
     IndexedImage sheet_;  // SCRNPART.LBM
     bool weapSheetLoaded_ = false;
     IndexedImage weapSheet_;  // WEAPPART.LBM (figurines, type cards)
-    bool night_ = false;      // load()'s night flag; picks the strip's night frames
+    mutable int nightTurn_ = -1;     // see nightNow()
+    mutable bool nightValue_ = false;
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
     const SpreadTable* unitTypes_ = nullptr;  // borrowed; see attachCombatTables()
     const SpreadTable* weapons_ = nullptr;    // borrowed; see attachCombatTables()

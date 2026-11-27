@@ -56,7 +56,8 @@ constexpr int kBackgroundFill = 50;
 // The unit strip's SCRNPART cells (re/notes/unit-panel-strip.md), each its
 // own index. Pip cells keep column 0 at index 0 to show the colour key.
 constexpr uint8_t kIconFill[2][3] = {{220, 221, 222}, {223, 224, 225}};  // boot, supply, rifleman
-constexpr uint8_t kPlateFill = 226;  // compact stat-block plate, SCRNPART (0x91,0x99) 145x60
+// Compact stat-block plates: left SCRNPART (0x91,0x99), right (0,0xd5), 145x60.
+constexpr uint8_t kPlateFill[2] = {226, 227};
 constexpr uint8_t kMeterFrameFill = 230;
 constexpr uint8_t kMeterFillByTier[3] = {231, 232, 233};  // low, mid, high
 constexpr uint8_t kStrengthEffFill = 234, kStrengthMenFill = 235;
@@ -105,7 +106,8 @@ void writeScrnpart(const fs::path& path) {
         fill(iconX[p], 0x71, 28, 17, kIconFill[p][1]);
         fill(iconX[p], 0x82, 28, 17, kIconFill[p][2]);
     }
-    fill(0x91, 0x99, 0x91, 0x3c, kPlateFill);
+    fill(0x91, 0x99, 0x91, 0x3c, kPlateFill[0]);
+    fill(0, 0xd5, 0x91, 0x3c, kPlateFill[1]);
     fill(0x260, 0x5f, 3, 52, kMeterFrameFill);
     for (int t = 0; t < 3; ++t) fill(0x266 + 3 * t, 0x5f, 3, 1, kMeterFillByTier[t]);
     fill(0x270, 0x5f, 4, 1, kStrengthEffFill);
@@ -1338,8 +1340,8 @@ TEST_CASE("compact strip: icon column, figurines and type card from each panel's
         const IndexedFramebuffer fb = renderPanel(h, hud, m, side);
         const int sx = kStatX[side], sy = kStatY;
         INFO("side " << side);
-        CHECK(fb.pixel(sx, sy) == kPlateFill);                              // plate, both panels
-        CHECK(fb.pixel(sx + 144, sy + 59) == kPlateFill);
+        CHECK(fb.pixel(sx, sy) == kPlateFill[side]);                        // each panel's own plate
+        CHECK(fb.pixel(sx + 144, sy + 59) == kPlateFill[side]);
         CHECK(fb.pixel(sx + 3 + 27, sy + 4) == kIconFill[side][0]);       // boot
         CHECK(fb.pixel(sx + 3 + 27, sy + 0x16) == kIconFill[side][1]);    // supply (no pips: supply 0)
         CHECK(fb.pixel(sx + 3 + 27, sy + 0x27 + 16) == kIconFill[side][2]);  // rifleman
@@ -1353,57 +1355,58 @@ TEST_CASE("compact strip: icon column, figurines and type card from each panel's
     }
 }
 
-TEST_CASE("an empty panel draws plate frame 0 at the stat sub-rect, whatever the toggle", "[battle_hud]") {
+TEST_CASE("an empty panel draws nothing over the stat sub-rect (FUN_0049afd0 returns early)",
+         "[battle_hud]") {
     Harness h;
-    // Frame 0 at SCRNPART (0,0x99): give it its own fill over the synthetic sheet.
-    {
-        IndexedImage img = loadLbm(h.dir / "PICS" / "SCRNPART.LBM");
-        for (int y = 0x99; y < 0x99 + 0x3c; ++y)
-            for (int x = 0; x < 0x91; ++x) img.pixels[size_t(y) * 640 + x] = 227;
-        writePbm(h.dir / "PICS" / "SCRNPART.LBM", img.pixels);
-    }
     BattleHud hud;
     hud.load(h.ctx.paths);
     UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
     BattleModel m = makeModel(0, {u});
     Camera cam(10, 10);
-
-    IndexedFramebuffer fb;
-    hud.render(h.ctx, fb, m, cam);
-    for (int side = 0; side < 2; ++side) {
-        INFO("side " << side);
-        CHECK(fb.pixel(kStatX[side], kStatY) == 227);
-        CHECK(fb.pixel(kStatX[side] + 144, kStatY + 59) == 227);
-        CHECK_FALSE(rectHasIndex(fb, kStatX[side], kStatY, 145, 60, kPlateFill));
+    for (const bool expand : {false, true}) {
+        if (expand) REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+        IndexedFramebuffer fb;
+        hud.render(h.ctx, fb, m, cam);
+        for (int side = 0; side < 2; ++side) {
+            INFO("side " << side << " expanded " << expand);
+            bool onlyBackground = true;
+            for (int y = kStatY; y < kStatY + 60; ++y)
+                for (int x = kStatX[side]; x < kStatX[side] + 145; ++x)
+                    if (fb.pixel(x, y) != kBackgroundFill) onlyBackground = false;
+            CHECK(onlyBackground);
+        }
     }
-
-    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));  // expand the left panel
-    IndexedFramebuffer expanded;
-    hud.render(h.ctx, expanded, m, cam);
-    CHECK(expanded.pixel(kStatX[0] + 70, kStatY + 30) == 227);
-
-    hud.noteSelection(0, 0);  // a selected unit swaps in its own plate (expanded: none drawn)
-    IndexedFramebuffer selected;
-    hud.render(h.ctx, selected, m, cam);
-    CHECK_FALSE(rectHasIndex(selected, kStatX[0], kStatY, 145, 60, 227));
-    CHECK(selected.pixel(kStatX[1], kStatY) == 227);
 }
 
-TEST_CASE("compact strip: night load picks the night figurine and card frames", "[battle_hud]") {
+TEST_CASE("compact strip: night is read per paint from the turn schedule, not fixed at load",
+         "[battle_hud]") {
     Harness h;
+    // TURNTIME.TXT rows 0-1 day, row 2 night (column 1 == 1); firstTurn.hour 0,
+    // so turn 1 is row 0 and turn 3 is row 2.
+    fs::create_directories(h.dir / "SPREAD");
+    cwg2::test::writeTextFile(h.dir / "SPREAD" / "TURNTIME.TXT", "6\t0\n7\t0\n8\t1\n");
     BattleHud hud;
-    hud.load(h.ctx.paths, /*night=*/true);
+    hud.load(h.ctx.paths, /*night=*/false);
     SpreadTable types;
     types.header = {"ID", "4th dude"};
     types.rows = {{"1001", "2"}};
     hud.attachCombatTables(&types, nullptr);
     UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
     BattleModel m = makeModel(0, {u});
+    m.set.info.firstTurn.hour = 0;
     m.state.units[0].unitTypeIdx = 0;
     m.state.units[0].stat7 = 100;
-    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
-    CHECK(fb.pixel(kStatX[0] + 0x20, kStatY + 4) == figurineIndex(0, 7));
-    CHECK(fb.pixel(kStatX[0] + 0x73, kStatY + 4) == cardIndex(0, 15));
+    const int sx = kStatX[0], sy = kStatY;
+
+    m.state.turn = 1;
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(sx + 0x20, sy + 4) == figurineIndex(0, 3));
+    CHECK(fb.pixel(sx + 0x73, sy + 4) == cardIndex(0, 2));
+
+    m.state.turn = 3;  // the schedule turns night mid-battle
+    fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(sx + 0x20, sy + 4) == figurineIndex(0, 7));
+    CHECK(fb.pixel(sx + 0x73, sy + 4) == cardIndex(0, 15));
 }
 
 TEST_CASE("compact strip: supply pips are supply/5 full groups then supply%5 singles", "[battle_hud]") {
@@ -1573,7 +1576,7 @@ TEST_CASE("expanded view swaps the strip art for Org/Hlt/Mor/Sup/Ql/Ex text, kee
     REQUIRE(hud.expandedView(0));
     IndexedFramebuffer expanded;
     hud.render(h.ctx, expanded, m, cam);
-    for (const uint8_t art : {kPlateFill, kIconFill[0][0], kMeterFrameFill, kMeterFillByTier[2], kPipFullFill[0]})
+    for (const uint8_t art : {kPlateFill[0], kIconFill[0][0], kMeterFrameFill, kMeterFillByTier[2], kPipFullFill[0]})
         CHECK_FALSE(rectHasIndex(expanded, sx, sy, 145, 60, art));
     CHECK_FALSE(rectHasIndex(expanded, sx, sy, 145, 60, kInkGold));
     // The text grid (col0 = x+32, col1 = x+74, rows from y+2) in the font's ink.

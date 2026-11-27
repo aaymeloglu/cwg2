@@ -15,6 +15,7 @@
 #include "rules/ai_planner.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/turn.h"
 #include "shell/prefs.h"  // rulesDifficulty
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
@@ -352,9 +353,10 @@ constexpr int kFigurineGroupX[2][3] = {{0, 80, 160}, {240, 320, 400}};
 constexpr int kCardBaseX[2] = {0, 0x104};  // DAT_004f2d20 / DAT_004f2d58
 
 // SCRNPART.LBM cells (FUN_004554b0), all opaque except the supply pips.
-// Stat-block plate DAT_004f2cb4[1] (state 1 = compact), opaque 145x60, both panels.
-// Frame 0 (state 0, no unit selected) is at (0, 0x99).
-constexpr int kPlateSrcX = 0x91, kEmptyPlateSrcX = 0, kPlateSrcY = 0x99, kPlateW = 0x91, kPlateH = 0x3c;
+// Compact stat-block plate (state 1): DAT_004f2cb4[1] left, [4] right; opaque.
+struct CellXY { int x, y; };
+constexpr CellXY kPlateSrc[2] = {{0x91, 0x99}, {0, 0xd5}};
+constexpr int kPlateW = 0x91, kPlateH = 0x3c;
 constexpr int kIconSrcX[2] = {0x228, 0x244};  // DAT_004f2ce4.. / DAT_004f2cf0..
 constexpr int kIconW = 28;
 struct IconCell { int srcY, h, dstY; };
@@ -597,14 +599,13 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
         sheetLoaded_ = false;
     }
     // FUN_004554b0 loads weappart.lbm beside scrnpart.lbm (unit-panel-strip.md).
-    // No night sibling ships; night picks the sheet's second row instead.
+    // No night sibling ships; the night frames sit on the sheet's lower rows.
     try {
         weapSheet_ = loadLbm(paths.picsDir() / "WEAPPART.LBM");
         weapSheetLoaded_ = true;
     } catch (const std::exception&) {
         weapSheetLoaded_ = false;
     }
-    night_ = night;
 
     // CLEADER.LBM/ULEADER.LBM: no N-prefixed night siblings ship in the
     // corpus (checked -- iso/CWG2DATA/PICS has NHALF*/NHEX*/NMAINSCR* etc.
@@ -788,7 +789,8 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
 void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                        const Camera& cam) const {
     drawBottomBar(ctx, fb);
-    for (int side = 0; side < 2; ++side) drawUnitPanel(ctx, fb, model, side);
+    const bool night = nightNow(ctx, model);
+    for (int side = 0; side < 2; ++side) drawUnitPanel(ctx, fb, model, side, night);
     drawMinimap(ctx, fb, model, cam);
 }
 
@@ -871,8 +873,23 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
     }
 }
 
+// The strip's selectors test the turn-schedule night flag on every paint
+// (unit-panel-strip.md "Selectors"). TurnController::isNight re-reads TURNTIME.TXT,
+// so the answer is kept per turn; a missing table reads as day.
+bool BattleHud::nightNow(const AppContext& ctx, const BattleModel& model) const {
+    if (model.state.turn != nightTurn_) {
+        nightTurn_ = model.state.turn;
+        try {
+            nightValue_ = TurnController::isNight(ctx.paths, model.set.info, model.state);
+        } catch (const std::exception&) {
+            nightValue_ = false;
+        }
+    }
+    return nightValue_;
+}
+
 void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
-                              int side) const {
+                              int side, bool night) const {
     // smallFont also serves the panel digits: drawPanelNumber reads the raw
     // strip at (0,0x19), so its sheet must be the whole FONTS.LBM.
     const FontAtlas* font = ctx.smallFont.get();       // black-ink digits (FONTS.LBM kSmallFontSpec)
@@ -881,15 +898,9 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const Rect panel = panelRect(side);
     // `idx` indexes model.state.units; `u` (its roster record) is only read
     // for the org name, everything else comes off `bu`.
+    // An empty panel draws nothing here: FUN_0049afd0 returns before any blit.
     const int idx = lastSelected_[size_t(side)].value_or(-1);
-    if (idx < 0 || size_t(idx) >= model.state.units.size()) {
-        // No unit: FUN_0047b590 resets the state to 0, and FUN_0049afd0 still
-        // draws base + 0 at the stat sub-rect, whatever the toggle.
-        if (sheetLoaded_)
-            blitImageRect(fb, sheet_, kEmptyPlateSrcX, kPlateSrcY, kPlateW, kPlateH, panel.x + layout.stat.x,
-                         panel.y + layout.stat.y);
-        return;
-    }
+    if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
     if (!font) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
     const Roster& roster = model.set.roster;
@@ -933,7 +944,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // 0. Plate: FUN_0049afd0 draws base + state at the sub-rect origin first.
     // 1. Icon column: boot, supply, rifleman.
     if (compact && sheetLoaded_) {
-        blitImageRect(fb, sheet_, kPlateSrcX, kPlateSrcY, kPlateW, kPlateH, sx, sy);
+        blitImageRect(fb, sheet_, kPlateSrc[side].x, kPlateSrc[side].y, kPlateW, kPlateH, sx, sy);
         for (const IconCell& c : kIconCells)
             blitImageRect(fb, sheet_, kIconSrcX[side], c.srcY, kIconW, c.h, sx + kIconDstX, sy + c.dstY);
     }
@@ -956,7 +967,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
 
     // 4. Unit-type card. Frame 26 (night, card 13) has no source cell: skipped.
     if (compact && weapSheetLoaded_ && unitTypes_) {
-        const int frame = unitTypeCardFrame(bu, *unitTypes_, night_);
+        const int frame = unitTypeCardFrame(bu, *unitTypes_, night);
         if (frame < 2 * kCardsPerRow) {
             const int srcX = kCardBaseX[side] + (frame % kCardsPerRow) * kWeapCellW;
             const int srcY = frame < kCardsPerRow ? kCardDayY : kCardNightY;
@@ -972,9 +983,9 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         // 6-8. Figurines, painted morale, org, health.
         if (weapSheetLoaded_) {
             const struct { Figurine kind; int frame; } figs[3] = {
-                {kMoraleFig, moraleFigurineFrame(bu.stat9, night_)},
-                {kOrgFig, orgFigurineFrame(bu.stat7, night_)},
-                {kHealthFig, healthFigurineFrame(bu.stat8, night_)}};
+                {kMoraleFig, moraleFigurineFrame(bu.stat9, night)},
+                {kOrgFig, orgFigurineFrame(bu.stat7, night)},
+                {kHealthFig, healthFigurineFrame(bu.stat8, night)}};
             for (const auto& f : figs) {
                 const int srcX = kFigurineGroupX[side][f.kind] + (f.frame % 4) * kWeapCellW;
                 const int srcY = f.frame < 4 ? kFigurineDayY : kFigurineNightY;

@@ -50,21 +50,30 @@ x = `0x104` (260) + 20k; k = 0..12. Day row y=`0x139` (313) -> frames
 | `DAT_004f2d9c` / `d98` | `0x266` / `0x26b`, `0x60` | 5x12 | yes | panel 0 supply pip: full group / single |
 | `DAT_004f2da0` / `da4` | `0x273` / `0x278`, `0x60` | 5x12 | yes | panel 1 supply pip: full group / single |
 
-## Stat-block plate (`FUN_0049afd0`, `FUN_00478560`)
+## Stat-block plate (`FUN_0049afd0`, `FUN_00478560`, `0044e0be`)
 
-`FUN_00478560` (`ui_Unit1WndProc`'s WM_CREATE) fills the 4-row table
-`DAT_005286c0` with {id, base frame, state}, stride 12. Row 1 (the stat
-block) has base = `DAT_004f2cb4[0]`. `FUN_004554b0` slices
+Each panel's WM_CREATE fills its own 4-row table {id, base frame, state},
+stride 12 (`DAT_005286c0` for Unit1). `FUN_004554b0` slices
 `DAT_004f2cb4[0..3]` as 145x60 (`0x91 x 0x3c`) opaque SCRNPART cells at
 x = 0, `0x91`, `0x122`, `0x1b3` on y = `0x99`, and `[4..5]` at x = 0, `0x91`
-on y = `0xd5`. `FUN_0049afd0` (`0049afd0.c:113-120`) draws
-`sprite_PutSprite(base + state)` at the sub-rect origin before the element's
-contents. State is `DAT_005286c8[row*3]`: `FUN_0047b590` resets it to 0 when
-no unit is selected; `ui_DrawUnitStatBlock` sets it to 1 (`0049d120`,
-`(&DAT_005286c8)[param_2 * 3] = 1`); 2 is the expanded view. So the compact
-plate is `DAT_004f2cb4[1]` = SCRNPART (`0x91`,`0x99`), for both panels. With
-no unit selected the panel still draws frame 0 = SCRNPART (0,`0x99`). The
-expanded plate (frame 2) belongs with the out-of-scope parchment layout.
+on y = `0xd5`. The stat-block row's base is `DAT_004f2cb4[0]` for the left
+panel (`FUN_00478560`, `ui_Unit1WndProc`) and `[3]` for the right
+(`0044e0be`, `movsx byte [0x4f2cb7]`), so by state:
+
+| state | left panel | right panel |
+|---|---|---|
+| 0 | (0,`0x99`) | (`0x1b3`,`0x99`) |
+| 1 compact | (`0x91`,`0x99`) | (0,`0xd5`) |
+| 2 expanded | (`0x122`,`0x99`) | (`0x91`,`0xd5`) |
+
+The two compact cells are pixel-identical; each panel uses its own.
+`FUN_0049afd0` (`0049afd0.c:113-120`) draws `sprite_PutSprite(base + state)`
+at the sub-rect origin before the element's contents, but returns before any
+blit when the panel has no unit (`0049aff5-0049b059`), so an empty panel
+draws no plate. State is `DAT_005286c8[row*3]`: `FUN_0047b590` resets it to
+0; `ui_DrawUnitStatBlock` sets it to 1 (`0049d120`,
+`(&DAT_005286c8)[param_2 * 3] = 1`); 2 is the expanded view, whose plate
+belongs with the out-of-scope parchment layout.
 
 ## Draw list of `ui_DrawUnitStatBlock` (`0049d120`), in paint order
 
