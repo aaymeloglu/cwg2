@@ -3686,7 +3686,9 @@ map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`
 
 - `46bca2` (`0046b2d0`, org editor id 0x45e), `46c5ba` (`0046c560` from `46c513`, delete-org dialog 0x8f)
   and `4dc089` (`004db850`, Add/Edit Brigade dialog 0x9e): editor dialogs, not ported. In play they are
-  reachable only through the Alt+U accelerator, which maps to 0x9cb6 with no editor gate (#106).
+  reachable only through the Alt+U accelerator, which maps to 0x9cb6 with no editor gate (#106). Andy confirmed
+  in the oracle (2026-11-27) that it opens the editor mid-battle, and ruled it an original defect: DEVIATION
+  row 8 in [deviations.md](deviations.md).
 - `4bc5f5` (`004bc390` case 0): the engineer unit is consumed by its work. Belongs to #87.
 - `44d075` (`0044cfa0`, the 'E' command): the unit exits the board for VP, and its supply goes back to the
   pool. Belongs to #76.
