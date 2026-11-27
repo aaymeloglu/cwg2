@@ -16,6 +16,7 @@
 
 #include "combat_test_util.h"
 #include "rules/abatis_strip.h"
+#include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
@@ -2932,4 +2933,201 @@ TEST_CASE("resolveAttack: the ranged and short wrappers sample the Firepower row
         CHECK(r.attackerFirePowerDelta == term(f, f.st, 0) - term(f, before, 0));
         CHECK(r.defenderFirePowerDelta != 0);
     }
+}
+
+// ---------------------------------------------------------------------------
+// #86 (combat.md Stage 29): the attacker slot [0x519e48] starts as the attacker's +0xac (CR 1 setup
+// 496024/49602a), and the order path has no +0xac gate, so a routed (2) unit can open a ranged or short
+// attack. The cases below set the attacker's outcomeCode directly; each pairs with the same attack at 0.
+// ---------------------------------------------------------------------------
+namespace {
+void giveWeapon(RangedDuel& f, int unitIdx, const char* weaponId) {
+    for (size_t i = 0; i < f.weapons.rows.size(); ++i)
+        if (f.weapons.rows[i][0] == weaponId) f.st.units[size_t(unitIdx)].weaponIdx = int(i);
+}
+// A kRangedMutual duel whose defender carries Range 1 (out of return reach, so no return round), so the
+// 0048e740 attacker check never runs (48f251): the seed alone decides the attacker slot.
+RangedDuel uncheckedRangedDuel(int partnerHex = -1) {
+    RangedDuel f(5, 7, 202, 204, partnerHex);
+    giveWeapon(f, 1, "502");
+    BattleUnit& a = f.st.units[0];
+    a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+    return f;
+}
+}  // namespace
+
+TEST_CASE("resolveAttack: a routed kRangedMutual attacker whose check does not run takes the attacker block from "
+          "its seed: collapsed, kept on its own hex, and its Abatis stripped (#86: 49602a, 48f42f..48f46c, 48f51b)",
+          "[stage29][seed]") {
+    const auto run = [](int seed) {
+        RangedDuel f = uncheckedRangedDuel();
+        withAbatis(f, {202, 204});
+        f.st.units[0].formation = 1;
+        f.st.units[0].outcomeCode = seed;
+        const AttackResult r = f.attack(204);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK_FALSE(hasRoutHealthRecord(r, 0));  // no check, so no 48f2be store
+        return std::make_tuple(r, f.st, hasAbatis(f.map, 202));
+    };
+    const auto [r0, st0, abatis0] = run(0);
+    CHECK(r0.attackerOutcomeKind == CombatOutcomeKind::kNone);
+    CHECK(st0.units[0].formation == 1);
+    CHECK(abatis0);
+    CHECK(st0.abatisStrippedHexes.empty());
+
+    const auto [r2, st2, abatis2] = run(2);
+    CHECK(r2.attackerOutcomeKind == CombatOutcomeKind::kRout);
+    CHECK(r2.attackerRetreatHexId == 202);  // a lone unlifted attacker is admitted on its own hex (4989d9)
+    CHECK(st2.units[0].hexId == 202);
+    CHECK(st2.units[0].formation == 0);  // 48f450
+    CHECK(st2.units[0].outcomeCode == 2);
+    CHECK_FALSE(abatis2);  // 48f53c
+    CHECK(st2.abatisStrippedHexes == std::vector<int>{202});
+    // 0048e740's forward fire has no attacker-slot scale (48ee31..48ee66 belongs to the counter-battery shot).
+    CHECK(r2.defenderCasualties == r0.defenderCasualties);
+    CHECK(r2.defenderCasualties > 0);
+}
+
+TEST_CASE("resolveAttack: a routed stacked kRangedMutual attacker is relocated by 00498990 from its seed "
+          "(#86: 48f4bd)",
+          "[stage29][seed]") {
+    for (const int seed : {0, 2}) {
+        INFO("seed=" << seed);
+        RangedDuel f = uncheckedRangedDuel(/*partnerHex=*/202);
+        f.st.units[0].outcomeCode = seed;
+        const AttackResult r = f.attack(204);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        // Step 1 refuses the shared hex, step 2 takes 204's other neighbour 203.
+        CHECK(f.st.units[0].hexId == (seed == 0 ? 202 : 203));
+        CHECK(r.attackerOutcomeKind == (seed == 0 ? CombatOutcomeKind::kNone : CombatOutcomeKind::kRout));
+    }
+}
+
+TEST_CASE("resolveAttack: a seed of 1 with no check takes 00498990's slot-1 tail (#86: 48f48d, 498b85)",
+          "[stage29][seed]") {
+    RangedDuel f = uncheckedRangedDuel();
+    f.st.units[0].outcomeCode = 1;
+    f.st.units[0].formation = 1;
+    f.st.units[0].supply = 5;
+    const AttackResult r = f.attack(204);
+    REQUIRE(r.ok);
+    CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
+    CHECK(f.st.units[0].supply == 2);  // the flat -1, then -2
+    CHECK(f.st.units[0].formation == 1);  // no collapse for a slot of 1
+}
+
+TEST_CASE("resolveAttack: the kRangedMutual attacker check starts from the seed: a routed attacker that routCheck "
+          "spares stays 2 without 00463f20 (48f30e); a seed of 1 is overwritten by it (48f323)",
+          "[stage29][seed]") {
+    // The default duel: a standing Range 5 defender, so the check runs. A strong attacker stands fast in both
+    // routCheck and retreatCheck.
+    const auto run = [](int seed) {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+        f.st.units[1].men = f.st.units[1].origMen = 300;  // too strong to break
+        a.outcomeCode = seed;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        REQUIRE(f.st.units[0].men > 0);
+        CHECK_FALSE(hasRoutHealthRecord(r, 0));
+        return r.attackerOutcomeKind;
+    };
+    CHECK(run(0) == CombatOutcomeKind::kNone);
+    CHECK(run(1) == CombatOutcomeKind::kNone);
+    CHECK(run(2) == CombatOutcomeKind::kRout);
+}
+
+TEST_CASE("resolveAttack: 0048dee0 scales its shot by the seeded slot, x0.25 for 1 and x1/6 for 2, rounded "
+          "(#86: 48e133..48e184)",
+          "[stage29][seed]") {
+    // The seam fixes the 004654d0 amount; the scaled amount is what reaches 00462700.
+    const auto casualties = [](int seed, int amount) {
+        RangedDuel f(4, 5, 101, 102, -1, /*Range 1=*/502);
+        passDifficultyGate(f.st.units[0]);
+        for (BattleUnit& u : f.st.units) u.men = u.origMen = 4000;
+        f.st.units[0].outcomeCode = seed;
+        AttackTestSeam seam;
+        seam.attackerFirePower = {amount};
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        FixedRng rng(40);
+        const AttackResult r =
+            resolveAttack(f.st, 0, 102, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx}, rng,
+                          nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        return r.defenderCasualties;
+    };
+    REQUIRE(casualties(0, 1000) != casualties(0, 250));
+    CHECK(casualties(1, 1000) == casualties(0, 250));
+    CHECK(casualties(2, 1000) == casualties(0, 167));  // 166.67 rounds up
+    CHECK(casualties(2, 1003) == casualties(0, 167));  // 167.17 rounds down
+    CHECK(casualties(0, 1000) != casualties(0, 167));
+}
+
+TEST_CASE("resolveAttack: a seeded 0048dee0 attacker skips the defenders' 00463df0 pass and its store; they go "
+          "to 00463f20 alone (#86: 48e387)",
+          "[stage29][seed]") {
+    // The [rout-store] pair: unseeded, routCheck routs the defender (stat7 <- 1, 004671a0(D, 0, 6)).
+    const auto run = [](int seed) {
+        RangedDuel f(4, 5, 101, 102, -1, 502);
+        breakingDefender(f);
+        f.st.units[1].stat7 = f.st.units[1].stat8 = 20;  // still under the breakpoint, above the decrements' reach
+        f.st.units[0].outcomeCode = seed;
+        const AttackResult r = f.attack(102);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        return std::make_pair(r, f.st);
+    };
+    const auto [r0, st0] = run(0);
+    REQUIRE(r0.defenderOutcomeKind == CombatOutcomeKind::kRout);
+    CHECK(hasRoutHealthRecord(r0, 1));
+    CHECK(st0.units[1].stat7 == 1);
+    const auto [r2, st2] = run(2);
+    CHECK_FALSE(hasRoutHealthRecord(r2, 1));
+    CHECK(st2.units[1].stat7 > 1);
+    // 0048dee0 has no attacker block: the seeded attacker is not relocated or collapsed here (#51's 00498990(0)).
+    CHECK(r2.attackerOutcomeKind == CombatOutcomeKind::kNone);
+    CHECK(st2.units[0].hexId == 101);
+}
+
+TEST_CASE("resolveAttack: 0048dee0's 00462190 reads the seeded attacker slot (#86: 46231d..46237a)",
+          "[stage29][seed]") {
+    // Seed 2 with an amount six times the unseeded one gives the same shot; the defender stands either way
+    // (stats 100), so only 00462190's attacker input differs.
+    const auto run = [](int seed, int amount) {
+        RangedDuel f(4, 5, 101, 102, -1, 502);
+        passDifficultyGate(f.st.units[0]);
+        f.st.units[0].outcomeCode = seed;
+        AttackTestSeam seam;
+        seam.attackerFirePower = {amount};
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        FixedRng rng(40);
+        const AttackResult r =
+            resolveAttack(f.st, 0, 102, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx}, rng,
+                          nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        return r;
+    };
+    const AttackResult r0 = run(0, 100);
+    const AttackResult r2 = run(2, 600);
+    REQUIRE(r2.defenderCasualties == r0.defenderCasualties);
+    REQUIRE(r2.attackerCasualties == r0.attackerCasualties);
+    const auto expected = [&](CombatOutcomeKind attackerOutcome) {
+        return comboMoraleAndVp(200, attackerOutcome, {{200 - r0.defenderCasualties, CombatOutcomeKind::kNone}},
+                                {200, 200, 0}, {{200, 200 - r0.defenderCasualties, r0.defenderCasualties}});
+    };
+    REQUIRE(r0.defenderMoraleChange == expected(CombatOutcomeKind::kNone).defenderDelta);
+    CHECK(r2.defenderMoraleChange == expected(CombatOutcomeKind::kRout).defenderDelta);
+    CHECK(r2.attackerMoraleChange == expected(CombatOutcomeKind::kRout).attackerPoolDelta);
+    CHECK(r2.defenderMoraleChange != r0.defenderMoraleChange);
 }

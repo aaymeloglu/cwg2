@@ -324,25 +324,27 @@ void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& t, c
 }
 
 MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
-                                       const StatRollInputs& rolls, Rng& rng, bool coverRearState) {
-    if (routCheck(state, unitIdx, opponentIdx, t.unitTypes) != MoraleOutcome::kStandFast) {
+                                       const StatRollInputs& rolls, Rng& rng, bool coverRearState, int slotBefore,
+                                       bool routCheckRuns) {
+    if (routCheckRuns && routCheck(state, unitIdx, opponentIdx, t.unitTypes) != MoraleOutcome::kStandFast) {
         applyRoutCheckStore(state, unitIdx, t, rolls, rng);
         return MoraleOutcome::kRout;
     }
+    if (slotBefore == 2) return MoraleOutcome::kRout;  // 48f30e: 00463f20 skipped
     return retreatCheck(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
                         rolls.difficulty, coverRearState);
 }
 
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const RuleTables& t, const StatRollInputs& rolls, Rng& rng,
-                                         bool coverRearState) {
-    // Port bound: 0048dee0 runs its 00463df0 loop (and so the 48e3db store) only when the attacker's entry
-    // +0xac is 0 (48e387), and scales its forward fire x0.25 / x1/6 for an entry +0xac of 1 / 2
-    // (48e133..48e184); whether a unit with a non-zero +0xac can attack is U (Q17). The same seed feeds the
-    // 0040c920 tests (#61, BrokenSides in combat.cpp): with 48e387 skipping that loop the defender slots keep
-    // their pre-fire 00464330 values at 48e5aa, and 0048e740's attacker slot keeps the seed unless its
-    // attacker check runs, so such an attacker could strip where the port does not.
-    const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState);
+                                         bool coverRearState, bool routCheckRuns) {
+    // 0048dee0 runs its 00463df0 loop (and so the 48e3db store) only when the attacker's entry +0xac is 0
+    // (48e387); a unit with a non-zero +0xac can open a ranged or short attack (#86, combat.md Stage 29), and
+    // resolveFireExchange passes routCheckRuns false for one. With the loop skipped the original's defender
+    // slots keep their pre-fire 00464330 values (48e0d1) for 48e470 and the 48e5aa strip gate; the port
+    // starts them at 0 (#67), so each goes to retreatCheck.
+    const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState,
+                                                           /*slotBefore=*/0, routCheckRuns);
     // The ranged and short wrappers resolve a defender still on the target hex.
     const int targetHex = state.units[size_t(unitIdx)].hexId;
     return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, targetHex, t, rolls)

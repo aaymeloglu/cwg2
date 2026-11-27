@@ -149,9 +149,7 @@ struct MeleeExchange {
         int leaderArg = 0;  // esi / ebx <- 0 before the loop
         for (size_t i = 0; i < n; ++i) {
             if (!active(i)) continue;
-            int amount = defenderFire[i];
-            if (defenderOutcome[i] == 1) amount = roundHalfAway(amount * 0.25);
-            if (defenderOutcome[i] == 2) amount = roundHalfAway(amount * (1.0 / 6.0));
+            const int amount = scaleBySlotOutcome(defenderFire[i], defenderOutcome[i]);
             const int victimOutcome = i == 0 ? attackerOutcome : 0;  // 0x519e4c: A1, not modelled (bound 2)
             const double severity =
                 attackSeverity(state, att, def(i), amount, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
@@ -182,8 +180,7 @@ struct MeleeExchange {
         bool allBroke = true;
         for (size_t i = 0; i < n; ++i) allBroke = allBroke && defenderOutcome[i] != 0;
         if (allBroke) af = roundHalfAway(af * 0.5);
-        if (attackerOutcome == 1) af = roundHalfAway(af * 0.25);
-        if (attackerOutcome == 2) af = roundHalfAway(af * (1.0 / 6.0));
+        af = scaleBySlotOutcome(af, attackerOutcome);
         for (size_t i = 0; i < n; ++i) {
             if (!active(i)) continue;
             const int amount = n == 1 ? af : roundHalfAway(af * (i == 0 ? 1.5 : 0.5));

@@ -64,10 +64,11 @@ CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double s
 }
 
 ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
-                    SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator) {
+                    SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator,
+                    int shooterSlotOutcome) {
     const RuleTables t = in.tables;
     ShotResult shot;
-    shot.firePower = shotFirePower(in, shooterIdx, victimIdx, fire);
+    shot.firePower = scaleBySlotOutcome(shotFirePower(in, shooterIdx, victimIdx, fire), shooterSlotOutcome);
     shot.severity = attackSeverity(in.state, victimIdx, shooterIdx, shot.firePower, t.unitTypes, t.weapons, t.terrFx,
                                    t.transFx, t.tileInfo, t.map, severity);
     shot.casualties = applyShotCasualties(in, victimIdx, shot.severity, leaderArg, leaderRearBonus,
@@ -108,7 +109,7 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
 
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
                                         int attackerIdx, int awayFromHex, bool coverRearState,
-                                        int primaryDefenderIdx) {
+                                        int primaryDefenderIdx, bool routCheckRuns) {
     BattleState& state = in.state;
     // Called once per defender from the ranged and short morale loop, after all forward fire and the flat
     // -1 (#50). Port bound (WATCH S15-B3, ranged half): the defender's 00498be0 resolution runs here beside
@@ -124,7 +125,7 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
     if (state.units[size_t(defenderIdx)].men > 0) {
         const MoraleOutcomeResult morale =
             resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
-                                 coverRearState);
+                                 coverRearState, routCheckRuns);
         result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
         result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
         thisOutcomeKind = morale.kind;
