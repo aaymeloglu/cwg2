@@ -85,6 +85,12 @@ public:
     void drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
                           std::string_view s) const;
 
+    // Copies a raw w x h rect of the source sheet, colour 0 transparent and
+    // out-of-sheet pixels skipped. For render_BuildFontFixed strips, whose
+    // cells are not laid out as the ASCII block carve() walks.
+    void drawSheetRect(IndexedFramebuffer& fb, int srcX, int srcY, int w, int h,
+                       int dstX, int dstY) const;
+
 private:
     struct Glyph {
         int srcX = 0;    // top-left column in the sheet copy
