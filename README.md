@@ -22,7 +22,8 @@ gitignored.
     cmake -S engine -B build -G Ninja
     cmake --build build
     ctest --test-dir build --output-on-failure
-    ./build/cwg2 --data iso/CWG2DATA
+    ./run.sh                 # builds if needed, then runs ./build/cwg2 --data iso/CWG2DATA
+    ./oracle.sh              # the original under Wine (paths for this machine; docs/oracle/setup.md)
 
 `--data` is the CWG2DATA directory (the executable's `CWG2_DATA` fallback is at that level too; the
 corpus tests read `CWG2_DATA` one level up, at `iso/`). `aiprefs.txt`, the computer opponent's
