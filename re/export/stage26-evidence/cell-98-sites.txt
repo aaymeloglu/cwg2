@@ -1,0 +1,48 @@
+== 004141b9 in 00413d10 loader_ReadMhxHexGrid
+>>004141b6  mov dword ptr [ecx*4 + 0x6363d8], eax
+== 00436b13 in 004369e0 FUN_004369e0
+>>00436b10  add eax, dword ptr [ebp*8 + 0x6363d8]
+== 00436c48 in 00436ba0 ai_ScoreHexDefensiveValue
+>>00436c46  add eax, dword ptr [ebp + 0x6363d8]
+== 0043baa3 in 0043ba70 ai_DrlFindOwnedObjectiveHex
+>>0043baa0  lea eax, [eax*4 + 0x6363d8]
+== 0045a7f1 in 0045a7b0 FUN_0045a7b0
+>>0045a7ef  add eax, dword ptr [ecx + 0x6363d8]
+== 0045a9aa in 0045a960 FUN_0045a960
+>>0045a9a8  add eax, dword ptr [ebx + 0x6363d8]
+== 0045ae90 in 0045ae60 FUN_0045ae60
+>>0045ae8d  mov eax, dword ptr [eax*8 + 0x6363d8]
+== 0045b140 in 0045b110 FUN_0045b110
+>>0045b13d  mov eax, dword ptr [eax*8 + 0x6363d8]
+== 0045b5cd in 0045b4f0 FUN_0045b4f0
+>>0045b5cb  mov dword ptr [eax + 0x6363d8], ecx
+== 0045b5e5 in 0045b4f0 FUN_0045b4f0
+>>0045b5e2  mov dword ptr [edx*4 + 0x6363d8], 1
+== 0045c9bf in 0045c1e0 state_ExecuteMoveOrder
+>>0045c9bd  cmp dword ptr [eax + 0x6363d8], 0
+== 004701d1 in 004701c0 FUN_004701c0
+>>004701d0  mov ecx, 0x6363d8
+== 00498849 in 00498810 FUN_00498810
+>>00498846  lea ecx, [eax*4 + 0x6363d8]
+== 00432816 in 00432570 FUN_00432570
+>>00432812  mov dword ptr [esp + 0x18], 0x6363dc
+== 00436b05 in 004369e0 FUN_004369e0
+>>00436b02  mov eax, dword ptr [ebp*8 + 0x6363dc]
+== 00436c42 in 00436ba0 ai_ScoreHexDefensiveValue
+>>00436c40  mov eax, dword ptr [ebp + 0x6363dc]
+== 0045a7eb in 0045a7b0 FUN_0045a7b0
+>>0045a7e8  mov eax, dword ptr [eax*8 + 0x6363dc]
+== 0045a8c4 in 0045a8a0 FUN_0045a8a0
+>>0045a8c0  mov dword ptr [esp + 0x14], 0x6363dc
+== 0045a9a4 in 0045a960 FUN_0045a960
+>>0045a9a1  mov eax, dword ptr [eax*8 + 0x6363dc]
+== 0045ae9a in 0045ae60 FUN_0045ae60
+>>0045ae98  cmp dword ptr [ebx + 0x6363dc], 0
+== 0045af08 in 0045ae60 FUN_0045ae60
+>>0045af06  cmp dword ptr [ebx + 0x6363dc], 0
+== 0045b14a in 0045b110 FUN_0045b110
+>>0045b148  cmp dword ptr [ebx + 0x6363dc], 0
+== 0045b1b8 in 0045b110 FUN_0045b110
+>>0045b1b6  cmp dword ptr [ebx + 0x6363dc], 0
+== 0045b5d3 in 0045b4f0 FUN_0045b4f0
+>>0045b5d1  mov dword ptr [eax + 0x6363dc], ecx

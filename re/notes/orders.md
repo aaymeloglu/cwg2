@@ -3503,7 +3503,9 @@ Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/ex
 - **Load pass.** `loader_ReadNscScenario` `00405080` reads the `.MHX` (`4051fa`) and `.UDT` (`4054cd`),
   then calls `00412b90` (`40556f`), which runs `00412950` over all 100×100 cells (`412b93..412bbb`). The
   occupant loop (gates `+0x8c == cell`, `+0x98 == 0`: `412ab1..412abb`) stores the unit's side at
-  `412b1d`. `.MHX` field 7 is stored raw at cell `+0x3c` (`413fa1`) earlier in the file loop. So at
+  `412b1d`. `.MHX` field 7 is stored raw at cell `+0x3c` (`413fa1`) earlier in the file loop. (Stage 29
+  correction: before that, `00412bd0` → `0049a090` resets every cell's owner to 2 at `49a19a`, so 2 is
+  the reset value, not only a field-7 value.) So at
   the start of a single battle or campaign battle 1 an occupied hex belongs to its occupant and an empty
   hex keeps field 7 (0, 1, or 2 =
   unowned). The save loader `0040bfa0` does the same (`40c492`). Campaign battles 2+ load through
@@ -3512,7 +3514,8 @@ Bytes via `re/export/stage15-evidence/disasm.py`; evidence and scripts in `re/ex
   12,869 occupied hexes already agree with their occupant; the pass rewrites 389 hexes in 21 maps, 2 of
   them VP hexes (CHANCE5 1409 and 1817).
 - **`+0x3c` is not `+0x98[side]`.** Cell `+0x98` is `.MHX` field 18, a static per-side flag; its only
-  writers are the loader (`4141b6`) and the editor (`45b5cb..45b5e2`). The port's `vpOwner` stands in
+  writers are the loader (`4141b6`), the editor (`45b5cb..45b5e2`) and the grid reset `0049a090` (Stage 29:
+  it is the side's supply hex; see "Stage 29 — #77"). The port's `vpOwner` stands in
   for both: `ai_planner.cpp`'s `0043ba70` and `004369e0` readers use it for `+0x98`, and the flag art and
   `0043b2f0` reader assume it holds VP hexes only (the originals gate on list8). Seeding `vpOwner` at
   load needs those readers split first (`MapHex::list18` is parsed and unread). Not ported; #77 holds
@@ -3721,3 +3724,72 @@ map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`
     stat9 (killed only by the shell tests), and the approach refused after its move without re-storing it.
   - #105 (6): the credit at the old site, after the setup refresh, or after the "before" sample; the credit
     to the attacker; no credit; the credit clamped to [-20, 15].
+
+## Stage 29 — #77 the owner byte split from the supply flag, and seeded at load (2026-11-26)
+
+Pins: `re/export/stage29-evidence/pins-77.md` (not re-derived here). Scope: #77 option 1, the pick-off.
+
+- **Split.** `BattleState::vpOwner` is now only the cell owner byte `+0x3c`, read through `ownerAt` (no
+  entry = 2, unowned; exact, since no battle-time writer stores 2). Cell `+0x98[side]` (`.MHX` field 18) is
+  the side's supply hex: static in battle, read from the map (`isSupplyHex`, `supplyFlagSum` in
+  `gamedata/map.h`). `004c0320` does not write it (`4c0488` is roster `+0x98`, arrivalTurn).
+- **Readers** (`ca48a9c`):
+  - `004369e0` (`scoreFriendlyHex`): the VP term is skipped when `[+0x98] + [+0x9c] > 0` (`436b02`); the
+    owner is not read.
+  - `0043ba70` (Defend objective in `computeObjectiveHex`): own supply hex (`43babb`) with a positive own
+    VP value (`43bad9`); no owner read. Bound: the port takes the nearest match (column-major on ties) and
+    falls back to the group's hex; the original takes the first match in its scan, also requires the
+    `00415680` admission (`43bacd`) and returns 99999 when none. Only 30 of 426 (map, side) pairs have a
+    candidate, so the Defend objective is mostly the group's own hex.
+  - `00437520` (`findWeakEnemyObjectiveHexes`): every map hex column-major; owner `!=` side (2 passes),
+    VP sum `> 0`, supply sum `<= 0`, cap 2000. The port's "unoccupied" filter is kept, explicitly its own
+    approximation (the original has no occupancy test).
+  - `0045ae60` (VP flag): drawn only on a hex with a VP value for either side and no supply flag, by owner.
+    `vpFlag` has no production art; owner 2's sprite and the supply icon are #109.
+  - `0043b2f0` (`vpHexRatio`, `2acf6c9`; coordinator ruling, since the seed made the old entry count
+    count about 13k field-7 hexes that weigh 0): `0043b2f0(side, other)` (`43b01f` push ebx = other,
+    `43b020` push edi = side). Over every cell, column-major: owner `== a` adds `list8[a]`
+    (`43b355..43b35a`), else owner `== b` adds `list8[b]` (`43b35e..43b367`), each side's own value;
+    unowned adds nothing. `sumA / sumB` by `fild`/`fidiv`, or 1000.0 when `sumB == 0` (`43b394..43b3a0`).
+    Consumption, unchanged in the port (`43b10a..43b134`): `[0x5de3c4]` (attackThreshold, float) `<=` the
+    men ratio gives Attack, else `1.0 >=` the ratio gives Attack, else Defend. The persisted path's third
+    arm (`43b1d1..43b1e8`) reads the same pair. Not ported here: `ai_CalcMenRatio` `0043b250` is also an
+    exact `sumA / sumB` (roster `+0xbc` over every roster record, 1000.0 when 0), where the port uses
+    `(men + 1) / (men + 1)` over living units (issue draft).
+  - `movement_flow.cpp`'s per-step award unchanged (#76): seeded, it fires on fewer steps, never more.
+- **Seed** (`a1e0c13`): `buildBattleState` stores field 7 where it is 0 or 1 (`413fa1`), then each at-start
+  on-map unit's side on its hex (`412b1d`, via `00412b90` at `40556f`). `MapHex::u7` defaults to 2.
+  Corpus test (`corpus_battle_test.cpp`): 213 maps, field 7 13,269 / 13,737 / 588,456; 389 hexes in 21
+  maps differ from field 7 after the seed; CHANCE5 1409 and 1817 go 0 → 1. Matches `owner_corpus.py`.
+- **Restore.** Field 7, then the saved `vpowner=` entries, then each on-board unit's hex. A save written
+  since the seed holds every owned hex, so this is the identity on it (every port mover writes the owner:
+  the move's steps, retreat, `placeUnitInRosterOrder`; the melee lift goes off the board; the grind
+  tool's `attack_grind.cpp:143` setup move is the exception). Bound for an older save: a start
+  hex whose occupant differed from field 7 and has since been vacated reads field 7. No format change.
+- **Not done** (bounds): the per-half accrual `0045a8a0` and value drift `0045a960` (#108, which needs the
+  seeded owner); the remaining `+0x3c` readers `00435300` / `00435480` (#111) and `00490430` (#110).
+- **Grinds** (`re/export/stage29-evidence/grinds_s29.sh`, log `grinds_s29.log`; all 21 exit 0):
+  - Readers: six AI logs and screenshots move (BULL1, GETTY1, MALVER2, MCDL1, SHILOH1, WASH2). A probe
+    reverting only the `00437520` scan reproduces main: the weak-objective scan now sees unowned VP hexes.
+    Units still move (same MOV count, MCDL1 one more); they head for those hexes instead of an attack,
+    so GETTY1, MCDL1, SHILOH1 and WASH2 each lose one attack and its DEC lines.
+  - Seed: four AI runs move one move each (BULL1, MALVER2, MCDL1, WASH2); four more change only the end-
+    of-half VP (VICKS1 side 1 251 → 1, 2VICKS2 40 → 37, 2VICKS5 67 → 64, GETTY1 2 → 0), as the step award
+    no longer pays for hexes the side owned at load. A probe skipping the seed reproduces the readers
+    logs, and the strategy is the same in all 10 planner calls, so the moves are the `00437520` scan's.
+  - R2 (`2acf6c9`): no change in the 21 runs. The grinds read no `aiprefs.txt` (it lives in the install
+    directory, not `CWG2DATA`), so attackThreshold is 0 and every plan is Attack before the ratio is read.
+    A probe with the shipped `aiprefs.txt` (threshold 1.0) through a scratch data directory: two runs flip.
+    BULL1-ai0 side 0 (men 0.90, ratio 1.72, the old count 1.0) goes Attack → Defend and its 9 moves
+    become rests; MCDL1-ai1-end1 side 1 (men 0.56, ratio 0.72, old 1.05) goes Defend → Attack (4 moves,
+    2 attacks). One of the 10 plans sees a negative ratio (−0.89): `list8` holds negative values.
+- **Mutation check.** `re/export/stage29-evidence/mutate_s29_77.py`, 25 mutants, all killed, each filter
+  with a green non-empty baseline (`mutate_s29_77.log`; two first-run BUILD FAILs were the mutants'
+  unused variables, fixed and rerun). Readers (11): `0043ba70` without the supply or VP gate, with the
+  other side's flag, or reading the owner; `004369e0` without its gate or gated on the owner; `00437520`
+  excluding owner 2, without the `00475620` board test or without the supply gate; the flag without the supply or VP gate. Seed (8): no field
+  7, field 7 storing 2, no stamp, stamp before field 7, pending units stamping; restore without the
+  baseline, with the baseline over the save, or without the stamp. R2 (6): an entry count, the other
+  side's value, unowned hexes counted for the other side, `(a + 1) / (b + 1)`, 1.0 for a zero sum, the
+  arguments swapped.
+

@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 
 #include "battle/battle_model.h"
 #include "corpus_util.h"
@@ -836,5 +837,42 @@ TEST_CASE("save parsing rejects a stripped-Abatis list that is unsorted, repeate
         std::string err;
         CHECK_FALSE(parseSaveText(writeSaveText(sg), &err));
         CHECK(err.find("invalid stripped abatis hexes") != std::string::npos);
+    }
+}
+
+// #77 (pins-77.md §5): restore builds the owner byte as .MHX field 7, then the saved entries, then each
+// on-board unit's hex. A save written since the load seed holds every owned hex, so restore is the
+// identity on it; an older save (stepped hexes only) gets field 7 back on the hexes it never touched.
+TEST_CASE("#77 restore: owner = field 7, overlaid by the saved entries, then each on-board unit's hex",
+          "[save]") {
+    ScenarioSet scenario = makeFixtureScenarioSet();
+    for (size_t i = 0; i < scenario.map.hexes.size(); ++i)
+        scenario.map.hexes[i].hexId = int(i / 12) * 100 + int(i % 12);
+    auto at = [&](int hexId) -> MapHex& { return scenario.map.hexes[size_t(hexId / 100 * 12 + hexId % 100)]; };
+    at(303).u7 = 1;  // only field 7 knows it
+    at(304).u7 = 1;  // the save says 0
+    at(505).u7 = 1;  // the confed unit's start hex, vacated in the save
+    at(606).u7 = 1;  // side 0 units stand here
+
+    SECTION("an old save: only the hexes it stepped on") {
+        SaveGame save = makeFixtureSave();
+        save.state.vpOwner = {{304, 0}};
+        const auto restored = restoreBattle(save, scenario, kFixtureTileInfo);
+        CHECK(restored.model.state.vpOwner ==
+              std::unordered_map<int, int>{{303, 1}, {304, 0}, {505, 1}, {606, 0}, {1010, 1}});
+    }
+    SECTION("a seeded save round-trips unchanged") {
+        SaveGame save = makeFixtureSave();
+        save.state.vpOwner.clear();
+        seedOwnersFromMap(save.state, scenario.map);
+        save.state.vpOwner[505] = 0;  // the confed unit's start hex stays its side's after it left
+        stampOccupantOwners(save.state, scenario.map);
+        REQUIRE(save.state.vpOwner ==
+                std::unordered_map<int, int>{{303, 1}, {304, 1}, {505, 0}, {606, 0}, {1010, 1}});
+        std::string err;
+        const auto parsed = parseSaveText(writeSaveText(save), &err);
+        INFO(err);
+        REQUIRE(parsed);
+        CHECK(restoreBattle(*parsed, scenario, kFixtureTileInfo).model.state == save.state);
     }
 }

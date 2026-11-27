@@ -66,8 +66,20 @@ struct ShotResult {
     double severity = 0.0;
     CasualtyResult casualties;
 };
+// `shooterSlotOutcome` scales the firepower (after the seam override) before the severity, as
+// scaleBySlotOutcome: 0048dee0's seeded attacker slot (48e133..48e184); 0 elsewhere.
 ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
-                    SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator);
+                    SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator,
+                    int shooterSlotOutcome = 0);
+
+// A firepower amount scaled by its shooter's slot outcome: x0.25 for 1 ([0x4ea478]), x1/6 for 2
+// ([0x4ea480]), each product rounded by 00475250 (half away from zero); any other value leaves it. The
+// melee volleys (0048aba0 48ae3e / 48ae5c, 48b098 / 48b0bf; 0048c510 likewise) and 0048dee0's forward shot.
+inline int scaleBySlotOutcome(int amount, int slotOutcome) {
+    if (slotOutcome == 1) return roundHalfAway(amount * 0.25);
+    if (slotOutcome == 2) return roundHalfAway(amount * (1.0 / 6.0));
+    return amount;
+}
 
 // fireShot's two halves, for the melee volleys, which compute every firepower first and scale it before
 // the severity: the firepower draw (with the seam's override) ...
@@ -99,9 +111,10 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
 // resolveAttack's per-defender morale step (moraleCheckWithRoutStore -> resolveDefenderSlotOutcome) folded
 // into the result: defenderRetreated / defenderDestroyed for every defender; the outcome kind, retreat hex
 // and trapped flag for the primary one. A defender at 0 men is a destroy with no morale check. Returns this
-// defender's outcome kind (kNone: it stood).
+// defender's outcome kind (kNone: it stood). `routCheckRuns` false: 0048dee0 skipped its 00463df0 pass for a
+// seeded attacker (48e387), so only retreatCheck runs (resolveMoraleOutcome).
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
                                         int attackerIdx, int awayFromHex, bool coverRearState,
-                                        int primaryDefenderIdx);
+                                        int primaryDefenderIdx, bool routCheckRuns);
 
 }  // namespace cwg2

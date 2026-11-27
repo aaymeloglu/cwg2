@@ -16,6 +16,10 @@ inline constexpr int kOutcomeActive = 0;
 inline constexpr int kOutcomeRouted = 2;
 inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
 
+// The cell owner byte's "nobody" value: the grid reset 0049a090 stores it in every cell (49a19a) and
+// .MHX field 7 carries it; no battle-time writer stores it.
+inline constexpr int kUnownedHex = 2;
+
 // Mutable roster fields used by the live DRL combat engine. Offsets below
 // are in Cwg2UnitRosterRec (0xf8), verified by the BULL1 oracle capture:
 // re/notes/combat.md, "Dyntrace 2026-07-11". Authored names and IDs remain
@@ -205,9 +209,11 @@ struct BattleState {
     int scenarioLevel = 0;
     int turn = 1;
 
-    // Capture ownership and cumulative VP awards (0044cfa0, state.md).
-    // Not seeded at load: the original starts each occupied hex owned by its occupant and each empty
-    // hex at .MHX field 7 (00412b90 at 40556f; orders.md "Stage 26", #77). Decrement-on-loss is unresolved.
+    // The cell owner byte +0x3c, sparse: an absent hex is kUnownedHex (exact, since nothing stores 2
+    // after load). Read it through ownerAt. The static supply flag +0x98[side] is the map's
+    // (isSupplyHex), not this. Cumulative VP awards: state.md.
+    // Seeded at load (buildBattleState): each empty hex at .MHX field 7, each occupied hex by its
+    // occupant (00412b90 at 40556f; orders.md "Stage 29 — #77").
     std::unordered_map<int, int> vpOwner;
     std::array<int, 2> vpAccrued{}, vpHexValue{};
     std::array<int, 2> supplyPool{}; // .SCF supply; oracle BULL1 10000/40000
@@ -239,6 +245,11 @@ struct BattleState {
     }
 
     const std::vector<int>& unitsAt(int hexId) const;
+    // Owner byte +0x3c of `hexId`: 0, 1, or kUnownedHex.
+    int ownerAt(int hexId) const {
+        const auto it = vpOwner.find(hexId);
+        return it == vpOwner.end() ? kUnownedHex : it->second;
+    }
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
     // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper tests
     // +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching sites in each
@@ -291,8 +302,18 @@ private:
 };
 
 // Splits authored units into placed/pending/off-board, resolves runtime
-// references, and enforces the original load-time two-unit cap (00405ff0).
+// references, enforces the original load-time two-unit cap (00405ff0), and
+// seeds the owner byte (seedOwnersFromMap, then stampOccupantOwners).
 BattleState buildBattleState(const ScenarioSet& set);
+
+// The owner byte as the .MHX leaves it: field 7 where it is 0 or 1 (stored raw at 413fa1 over the
+// grid reset's 2, 49a19a). Adds entries; does not clear.
+void seedOwnersFromMap(BattleState& state, const ScenarioMap& map);
+// 00412950's occupant loop (00412b90 at 40556f after the .UDT): each arrived unit takes its hex for
+// its side (stamp 412b1a / 412b1d), in unit order. Pending reinforcements are skipped (412abb). The port
+// adds a men > 0 gate (occupiesBoard) and stamps only hexes inside the map; the original has no men
+// test (412ab3, 412abb) and walks all 100x100 cells. Both are inert at load: no shipped unit is either.
+void stampOccupantOwners(BattleState& state, const ScenarioMap& map);
 
 // The `vpAccrued[side] += n; vpHexValue[side] += n;` pair-write every real
 // VP source in the original applies together (`g_BattleVpBySide`/

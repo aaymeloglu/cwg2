@@ -4,9 +4,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <filesystem>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "battle/tile_set.h"
@@ -182,6 +184,11 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
     // must land in that same domain.
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
     size_t formationOutOfRange = 0;
+    // #77 owner seed (pins-77.md §7; reference re/export/stage26-evidence/owner_corpus.py): .MHX field 7
+    // over every hex, and the hexes whose seeded owner differs from it (the 00412b90 occupant stamp).
+    std::array<size_t, 3> field7{};
+    size_t seededDiffers = 0, mapsWithDiffs = 0;
+    std::vector<std::string> chance5;
     for (const auto& e : list.entries) {
         INFO(e.manifestPath.string());
         try {
@@ -199,6 +206,18 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
             INFO(error);
             REQUIRE(parsed);
             CHECK(restoreBattle(*parsed, set, tileInfo).model.state == st);
+
+            size_t differsHere = 0;
+            for (const MapHex& hex : set.map.hexes) {
+                if (hex.u7 >= 0 && hex.u7 <= 2) ++field7[size_t(hex.u7)];
+                if (st.ownerAt(hex.hexId) == hex.u7) continue;
+                ++differsHere;
+                if (e.manifestPath.stem() == "CHANCE5")
+                    chance5.push_back(std::to_string(hex.hexId) + ":" + std::to_string(hex.u7) + "->" +
+                                      std::to_string(st.ownerAt(hex.hexId)));
+            }
+            seededDiffers += differsHere;
+            if (differsHere) ++mapsWithDiffs;
 
             size_t expectedPlaced = 0;
             for (const auto& u : set.roster.units)
@@ -243,6 +262,13 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
     CHECK(statOutOfRange == 0);
     CHECK(supplyPoolMismatches == 0);
     CHECK(formationOutOfRange == 0);
+    // 615,462 hexes: the same 213 maps owner_corpus.py counted.
+    CHECK(field7 == std::array<size_t, 3>{13269, 13737, 588456});
+    CHECK(seededDiffers == 389);
+    CHECK(mapsWithDiffs == 21);
+    // CHANCE5's two VP hexes held by side 1 against field 7 == 0 (pins-77.md §3).
+    CHECK(std::count(chance5.begin(), chance5.end(), "1409:0->1") == 1);
+    CHECK(std::count(chance5.begin(), chance5.end(), "1817:0->1") == 1);
 }
 
 TEST_CASE("corpus: BULL1's seeded formation vector matches the dyntrace-pinned facts "

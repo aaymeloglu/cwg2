@@ -101,8 +101,14 @@ void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& tabl
 // The slot outcome a wrapper's morale step computes: routCheck, and on a rout applyRoutCheckStore;
 // otherwise retreatCheck. The ranged and short wrappers' check of a defender (48f172/48f1fd; 48e3bb/48e47b) and of
 // the 0048e740 attacker (48f2a3/48f31b).
+// `slotBefore` is the slot outcome the check starts from: a slot already 2 that routCheck leaves alone
+// skips retreatCheck and stays 2 (0048e740 48f30e cmp [slot], 2; je; the attacker's +0xac seed, #86); any
+// other value is overwritten. `routCheckRuns` false skips routCheck and its store (0048dee0 48e387: no
+// 00463df0 pass for a seeded attacker). The defender slots start at 0: their pre-fire 00464330 values
+// (0048dee0 48e0d1, 0048e740 48e9dd) are unported (#67).
 MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& tables,
-                                       const StatRollInputs& rolls, Rng& rng, bool coverRearState);
+                                       const StatRollInputs& rolls, Rng& rng, bool coverRearState,
+                                       int slotBefore = 0, bool routCheckRuns = true);
 
 // Every wrapper's rout store before 00498be0 / 00498990 (Q6): formation (+0xb0) <- 0, then (the
 // two history calls, unported) the outcome code (+0xac) <- 2. Defender sites 48b50e, 48ce9d,
@@ -137,9 +143,10 @@ struct MoraleOutcomeResult {
 };
 // The found branch's stat rolls (004671a0/00467340 through 00466b80) take the
 // attack's difficulty, its 00466610 time-of-day boost and its decrement log (kind 5).
+// `routCheckRuns` as moraleCheckWithRoutStore's.
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const RuleTables& tables, const StatRollInputs& rolls, Rng& rng,
-                                         bool coverRearState = false);
+                                         bool coverRearState = false, bool routCheckRuns = true);
 
 // The resolver half of resolveMoraleOutcome, for a slot outcome the caller already has
 // (spec "New and changed types"): 0 is a no-op; any other value goes through 00498be0's

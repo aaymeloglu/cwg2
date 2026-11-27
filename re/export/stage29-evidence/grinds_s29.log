@@ -1,0 +1,200 @@
+# Stage 29 lane A grinds: grinds_s29.sh (21 runs) at origin/main (8dfcd0b), ca48a9c (#77 readers), a1e0c13 (#77 seed). All 21 exit 0 at every point.
+# stderr differs only in the 'wrote <ppm path>' line (the out dir).
+=== main -> readers
+differs: BULL1-ai0.log
+9c9
+< MOV|t1h0|unit=27(Terry's Scouts )|from=5931 to=5831|mp=18|outcomeCode=0->0
+---
+> MOV|t1h0|unit=27(Terry's Scouts )|from=5931 to=5132|mp=0|outcomeCode=0->0
+differs: BULL1-ai0.ppm
+differs: GETTY1-ai0-end1.log
+2,28c2,6
+< MOV|t1h0|unit=35(F Lee's CavBde)|from=211 to=412|mp=14|outcomeCode=0->0
+< CHARGE|t1h0|unit=35(F Lee's CavBde)|rolls=0|cost=0|pool=21219
+< ATK|t1h0|att=35(F Lee's CavBde) def=1(Devin's CavBde)|kind=melee|cas=att:160/def:130|fp=att:-15/def:-8|morale=att:+219/def:-38|supply=2|leaders=att:0/def:0|out=att:none/def:retreat|stat9=att:64/def:52
+< MELEE|t1h0|reason=0|reasonOriginal=0|preFire=d0:0,d1:-|ao=0|exch=2|captured=1|attHex=412->513|defSupply=2|n=1|charge=1
+< DEC|t1h0|unit=35|src=hotlead|kind=4|stat=8|n=21|p=65|87->74
+< DEC|t1h0|unit=35|src=hotlead|kind=4|stat=7|n=11|p=65|81->73
+< DEC|t1h0|unit=1|src=terrain|kind=3|stat=8|n=6|p=65|81->76
+< DEC|t1h0|unit=1|src=terrain|kind=3|stat=7|n=4|p=65|85->81
+< DEC|t1h0|unit=1|src=hotlead|kind=3|stat=8|n=21|p=65|76->63
+< DEC|t1h0|unit=1|src=hotlead|kind=3|stat=7|n=12|p=65|81->72
+< DEC|t1h0|unit=35|src=terrain|kind=4|stat=8|n=5|p=65|74->69
+< DEC|t1h0|unit=35|src=terrain|kind=4|stat=7|n=4|p=65|73->69
+< DEC|t1h0|unit=35|src=hotlead|kind=4|stat=8|n=6|p=65|69->64
+< DEC|t1h0|unit=35|src=hotlead|kind=4|stat=7|n=4|p=65|69->65
+< DEC|t1h0|unit=1|src=terrain|kind=3|stat=8|n=6|p=65|63->58
+< DEC|t1h0|unit=1|src=terrain|kind=3|stat=7|n=4|p=65|72->68
+< DEC|t1h0|unit=1|src=hotlead|kind=3|stat=8|n=18|p=65|58->45
+< DEC|t1h0|unit=1|src=hotlead|kind=3|stat=7|n=10|p=65|68->61
+< DEC|t1h0|unit=35|src=terrain|kind=4|stat=8|n=5|p=65|64->59
+< DEC|t1h0|unit=35|src=terrain|kind=4|stat=7|n=4|p=65|65->61
+< DEC|t1h0|unit=1|src=found|kind=5|stat=8|n=5|p=65|45->40
+< DEC|t1h0|unit=1|src=found|kind=5|stat=7|n=3|p=65|61->58
+< BRK|t1h0|side=def|unit=1(Devin's CavBde)|outcome=retreat|toHex=613
+< MOV|t1h0|unit=37(Beckham's HA Bn)|from=10 to=513|mp=2|outcomeCode=0->0
+< MOV|t1h0|unit=39(Jenkins' CavBde)|from=1001 to=902|mp=15|outcomeCode=0->0
+< MOV|t1h0|unit=41(Robertson's CavBde)|from=2802 to=2801|mp=15|outcomeCode=0->0
+< MOV|t1h0|unit=42(WHF Lee's CavBde)|from=2803 to=2903|mp=15|outcomeCode=0->0
+---
+> MOV|t1h0|unit=35(F Lee's CavBde)|from=211 to=712|mp=2|outcomeCode=0->0
+> MOV|t1h0|unit=37(Beckham's HA Bn)|from=10 to=9|mp=10|outcomeCode=0->0
+> MOV|t1h0|unit=39(Jenkins' CavBde)|from=1001 to=1208|mp=0|outcomeCode=0->0
+> MOV|t1h0|unit=41(Robertson's CavBde)|from=2802 to=2910|mp=0|outcomeCode=0->0
+> MOV|t1h0|unit=42(WHF Lee's CavBde)|from=2803 to=3010|mp=0|outcomeCode=0->0
+39c17
+< MOV|t1h0|unit=59(Scales' Bde)|from=343 to=237|mp=0|outcomeCode=0->0
+---
+> MOV|t1h0|unit=59(Scales' Bde)|from=343 to=442|mp=9|outcomeCode=0->0
+41c19
+< MOV|t1h0|unit=61(Poague's Bn)|from=342 to=237|mp=2|outcomeCode=0->0
+---
+> MOV|t1h0|unit=61(Poague's Bn)|from=342 to=242|mp=7|outcomeCode=0->0
+54c32
+< TURN|t1h0|turnAdvanced=0|side0=units:46,men:52129,supply:80000,vp:24|side1=units:35,men:42861,supply:120000,vp:-4
+---
+> TURN|t1h0|turnAdvanced=0|side0=units:46,men:52289,supply:80000,vp:2|side1=units:35,men:42991,supply:120000,vp:0
+differs: GETTY1-ai0-end1.ppm
+differs: MALVER2-ai1-end1.log
+102c102
+< MOV|t1h1|unit=48(Berdan's Bde)|from=211 to=112|mp=10|outcomeCode=0->0
+---
+> MOV|t1h1|unit=48(Berdan's Bde)|from=211 to=413|mp=0|outcomeCode=0->0
+differs: MALVER2-ai1-end1.ppm
+differs: MCDL1-ai1-end1.log
+20,39c20,21
+< CHARGE|t1h1|unit=28(1st CT Cav Bn)|rolls=0|cost=0|pool=4010
+< ATK|t1h1|att=28(1st CT Cav Bn) def=8(25th VA Reg)|kind=melee|cas=att:3/def:7|fp=att:-2/def:-4|morale=att:+5/def:-2|supply=2|leaders=att:0/def:0|out=att:none/def:none|stat9=att:67/def:70
+< MELEE|t1h1|reason=0|reasonOriginal=0|preFire=d0:0,d1:-|ao=0|exch=2|captured=0|attHex=1609->1609|defSupply=2|n=1|charge=1
+< DEC|t1h1|unit=28|src=hotlead|kind=4|stat=8|n=3|p=65|84->81
+< DEC|t1h1|unit=28|src=hotlead|kind=4|stat=7|n=1|p=65|83->82
+< DEC|t1h1|unit=8|src=terrain|kind=3|stat=8|n=4|p=65|90->86
+< DEC|t1h1|unit=8|src=terrain|kind=3|stat=7|n=2|p=65|84->82
+< DEC|t1h1|unit=8|src=hotlead|kind=3|stat=8|n=4|p=65|86->82
+< DEC|t1h1|unit=8|src=hotlead|kind=3|stat=7|n=2|p=65|82->80
+< DEC|t1h1|unit=28|src=terrain|kind=4|stat=8|n=3|p=65|81->78
+< DEC|t1h1|unit=28|src=terrain|kind=4|stat=7|n=2|p=65|82->80
+< DEC|t1h1|unit=28|src=hotlead|kind=4|stat=8|n=5|p=65|78->73
+< DEC|t1h1|unit=28|src=hotlead|kind=4|stat=7|n=3|p=65|80->77
+< DEC|t1h1|unit=8|src=terrain|kind=3|stat=8|n=4|p=65|82->78
+< DEC|t1h1|unit=8|src=terrain|kind=3|stat=7|n=2|p=65|80->78
+< DEC|t1h1|unit=8|src=hotlead|kind=3|stat=8|n=3|p=65|78->75
+< DEC|t1h1|unit=8|src=hotlead|kind=3|stat=7|n=2|p=65|78->76
+< DEC|t1h1|unit=28|src=terrain|kind=4|stat=8|n=3|p=65|73->70
+< DEC|t1h1|unit=28|src=terrain|kind=4|stat=7|n=2|p=65|77->75
+< TURN|t1h1|turnAdvanced=1|side0=units:17,men:6682,supply:5000,vp:0|side1=units:15,men:3768,supply:5000,vp:1
+---
+> MOV|t1h1|unit=28(1st CT Cav Bn)|from=1609 to=909|mp=0|outcomeCode=0->0
+> TURN|t1h1|turnAdvanced=1|side0=units:17,men:6689,supply:5000,vp:0|side1=units:15,men:3771,supply:5000,vp:2
+differs: MCDL1-ai1-end1.ppm
+differs: SHILOH1-ai0-end1.log
+8,30c8,11
+< MOV|t1h0|unit=19(Avery's CavBde)|from=1758 to=1855|mp=11|outcomeCode=0->0
+< CHARGE|t1h0|unit=19(Avery's CavBde)|rolls=0|cost=0|pool=17031
+< ATK|t1h0|att=19(Avery's CavBde) def=26(Buckland's Bde)|kind=rearAttack|cas=att:17/def:43|fp=att:-2/def:-4|morale=att:+31/def:-16|supply=2|leaders=att:0/def:0|out=att:none/def:none|stat9=att:63/def:59
+< MELEE|t1h0|reason=2|reasonOriginal=2|preFire=d0:0,d1:-|ao=0|exch=2|captured=0|attHex=1855->1855|defSupply=2|n=1|charge=1
+< DEC|t1h0|unit=26|src=hotlead|kind=3|stat=8|n=9|p=65|82->76
+< DEC|t1h0|unit=26|src=hotlead|kind=3|stat=7|n=6|p=65|81->76
+< DEC|t1h0|unit=19|src=terrain|kind=4|stat=8|n=5|p=65|83->78
+< DEC|t1h0|unit=19|src=terrain|kind=4|stat=7|n=4|p=65|82->78
+< DEC|t1h0|unit=19|src=hotlead|kind=4|stat=8|n=8|p=65|78->73
+< DEC|t1h0|unit=19|src=hotlead|kind=4|stat=7|n=5|p=65|78->73
+< DEC|t1h0|unit=26|src=terrain|kind=3|stat=8|n=9|p=65|76->70
+< DEC|t1h0|unit=26|src=terrain|kind=3|stat=7|n=6|p=65|76->71
+< DEC|t1h0|unit=26|src=hotlead|kind=3|stat=8|n=8|p=65|70->65
+< DEC|t1h0|unit=26|src=hotlead|kind=3|stat=7|n=5|p=65|71->66
+< DEC|t1h0|unit=19|src=terrain|kind=4|stat=8|n=5|p=65|73->68
+< DEC|t1h0|unit=19|src=terrain|kind=4|stat=7|n=4|p=65|73->69
+< DEC|t1h0|unit=19|src=hotlead|kind=4|stat=8|n=13|p=65|68->58
+< DEC|t1h0|unit=19|src=hotlead|kind=4|stat=7|n=8|p=65|69->64
+< DEC|t1h0|unit=26|src=terrain|kind=3|stat=8|n=9|p=65|65->59
+< DEC|t1h0|unit=26|src=terrain|kind=3|stat=7|n=6|p=65|66->61
+< MOV|t1h0|unit=20(Lindsay's CavBde)|from=2460 to=2561|mp=11|outcomeCode=0->0
+< MOV|t1h0|unit=21(Morgan's CavBde)|from=4660 to=4561|mp=12|outcomeCode=0->0
+< MOV|t1h0|unit=25(Smith's CavBde)|from=3062 to=2963|mp=12|outcomeCode=0->0
+---
+> MOV|t1h0|unit=19(Avery's CavBde)|from=1758 to=2053|mp=2|outcomeCode=0->0
+> MOV|t1h0|unit=20(Lindsay's CavBde)|from=2460 to=2756|mp=0|outcomeCode=0->0
+> MOV|t1h0|unit=21(Morgan's CavBde)|from=4660 to=4655|mp=4|outcomeCode=0->0
+> MOV|t1h0|unit=25(Smith's CavBde)|from=3062 to=3154|mp=0|outcomeCode=0->0
+42c23
+< TURN|t1h0|turnAdvanced=0|side0=units:34,men:41971,supply:57000,vp:3|side1=units:19,men:22869,supply:85000,vp:-2
+---
+> TURN|t1h0|turnAdvanced=0|side0=units:34,men:41988,supply:57000,vp:0|side1=units:19,men:22912,supply:85000,vp:0
+differs: SHILOH1-ai0-end1.ppm
+differs: WASH2-ai1-end1.log
+55,62c55
+< MOV|t1h1|unit=43(Plummer's Bde)|from=2410 to=2509|mp=9|outcomeCode=0->0
+< ATK|t1h1|att=43(Plummer's Bde) def=143(McIntosh's Bn)|kind=shortNoReturn|cas=att:0/def:2|fp=att:0/def:0|morale=att:+2/def:-2|supply=1|leaders=att:0/def:0|out=att:none/def:none|stat9=att:79/def:70
+< DEC|t1h1|unit=143|src=terrain|kind=3|stat=8|n=3|p=65|85->82
+< DEC|t1h1|unit=143|src=terrain|kind=3|stat=7|n=2|p=65|85->83
+< DEC|t1h1|unit=143|src=hotlead|kind=3|stat=8|n=5|p=65|82->77
+< DEC|t1h1|unit=143|src=hotlead|kind=3|stat=7|n=2|p=65|83->81
+< DEC|t1h1|unit=43|src=terrain|kind=4|stat=8|n=1|p=65|88->87
+< DEC|t1h1|unit=43|src=terrain|kind=4|stat=7|n=1|p=65|91->90
+---
+> MOV|t1h1|unit=43(Plummer's Bde)|from=2410 to=2215|mp=0|outcomeCode=0->0
+67c60
+< TURN|t1h1|turnAdvanced=1|side0=units:63,men:71771,supply:18000,vp:-3|side1=units:95,men:91205,supply:25748,vp:6
+---
+> TURN|t1h1|turnAdvanced=1|side0=units:63,men:71773,supply:18000,vp:-3|side1=units:95,men:91205,supply:25748,vp:6
+differs: WASH2-ai1-end1.ppm
+=== readers -> seed
+differs: 2VICKS2-ai0-end1.log
+111c111
+< TURN|t1h0|turnAdvanced=1|side0=units:35,men:22208,supply:18743,vp:40|side1=units:40,men:36667,supply:39815,vp:-22
+---
+> TURN|t1h0|turnAdvanced=1|side0=units:35,men:22208,supply:18743,vp:37|side1=units:40,men:36667,supply:39815,vp:-22
+differs: 2VICKS5-ai0-end1.log
+195c195
+< TURN|t1h0|turnAdvanced=1|side0=units:35,men:21961,supply:19176,vp:67|side1=units:46,men:42248,supply:40000,vp:-30
+---
+> TURN|t1h0|turnAdvanced=1|side0=units:35,men:21961,supply:19176,vp:64|side1=units:46,men:42248,supply:40000,vp:-30
+differs: BULL1-ai0.log
+9c9
+< MOV|t1h0|unit=27(Terry's Scouts )|from=5931 to=5132|mp=0|outcomeCode=0->0
+---
+> MOV|t1h0|unit=27(Terry's Scouts )|from=5931 to=6124|mp=0|outcomeCode=0->0
+differs: BULL1-ai0.ppm
+differs: GETTY1-ai0-end1.log
+32c32
+< TURN|t1h0|turnAdvanced=0|side0=units:46,men:52289,supply:80000,vp:2|side1=units:35,men:42991,supply:120000,vp:0
+---
+> TURN|t1h0|turnAdvanced=0|side0=units:46,men:52289,supply:80000,vp:0|side1=units:35,men:42991,supply:120000,vp:0
+differs: MALVER2-ai1-end1.log
+102,103c102,103
+< MOV|t1h1|unit=48(Berdan's Bde)|from=211 to=413|mp=0|outcomeCode=0->0
+< TURN|t1h1|turnAdvanced=1|side0=units:50,men:57844,supply:16000,vp:-15|side1=units:52,men:47538,supply:21000,vp:26
+---
+> MOV|t1h1|unit=48(Berdan's Bde)|from=211 to=314|mp=2|outcomeCode=0->0
+> TURN|t1h1|turnAdvanced=1|side0=units:50,men:57844,supply:16000,vp:-15|side1=units:52,men:47538,supply:21000,vp:21
+differs: MALVER2-ai1-end1.ppm
+differs: MCDL1-ai1-end1.log
+20,21c20,21
+< MOV|t1h1|unit=28(1st CT Cav Bn)|from=1609 to=909|mp=0|outcomeCode=0->0
+< TURN|t1h1|turnAdvanced=1|side0=units:17,men:6689,supply:5000,vp:0|side1=units:15,men:3771,supply:5000,vp:2
+---
+> MOV|t1h1|unit=28(1st CT Cav Bn)|from=1609 to=1406|mp=2|outcomeCode=0->0
+> TURN|t1h1|turnAdvanced=1|side0=units:17,men:6689,supply:5000,vp:0|side1=units:15,men:3771,supply:5000,vp:0
+differs: MCDL1-ai1-end1.ppm
+differs: VICKS1-ai1-end1.log
+46c46
+< TURN|t1h1|turnAdvanced=0|side0=units:22,men:9194,supply:9500,vp:0|side1=units:16,men:15121,supply:10000,vp:251
+---
+> TURN|t1h1|turnAdvanced=0|side0=units:22,men:9194,supply:9500,vp:0|side1=units:16,men:15121,supply:10000,vp:1
+differs: WASH2-ai1-end1.log
+55c55
+< MOV|t1h1|unit=43(Plummer's Bde)|from=2410 to=2215|mp=0|outcomeCode=0->0
+---
+> MOV|t1h1|unit=43(Plummer's Bde)|from=2410 to=2010|mp=2|outcomeCode=0->0
+differs: WASH2-ai1-end1.ppm
+# probe (temporary, reverted): with only the 00437520 change reverted (owner entries only), ca48a9c's logs equal main's: every readers-commit diff is the weak-objective scan now seeing unowned VP hexes. With only 0043ba70 reverted they still differ.
+# probe (temporary, reverted): an env switch skipping the seed in buildBattleState reproduces ca48a9c's logs exactly; a globalStrategy print shows the same strategy in all 10 planner calls with and without the seed (0043b2f0's stand-in did not flip).
+=== seed -> 2acf6c9 (#77 R2, 0043b2f0)
+no differences in the 21 runs (attackThreshold is 0: no aiprefs.txt under CWG2DATA).
+# probe: same 21 runs with GRIND_DATA = a scratch dir of CWG2DATA symlinks plus gamefiles/WIN95/aiprefs.txt (threshold 1.0), seed vs 2acf6c9:
+differs: BULL1-ai0.log
+differs: BULL1-ai0.ppm
+differs: MCDL1-ai1-end1.log
+differs: MCDL1-ai1-end1.ppm
+# BULL1-ai0: side 0 men 0.898, vp_hex_ratio 1.723 (old count 1.0): Attack -> Defend, 9 MOV -> 0. MCDL1-ai1-end1: side 1 men 0.563, ratio 0.72 (old 1.048): Defend -> Attack, 0 -> 4 MOV, 0 -> 2 ATK.

@@ -473,30 +473,25 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                 }
             }
 
-            // VP/objective flag (FUN_004b7a40's "pre-unit hex decoration",
-            // called before the unit loop in render_ComposeMapWindow's
-            // draw pass) — see rules/battle_state.h's vpOwner doc for the
-            // ownership source.
-            //
-            // POLARITY — RESOLVED (Stage 6 Task 12, at the WRITER not the
-            // drawer). Task 4 read the ownership WRITER, state_ExecuteMove
-            // Order (0045c1e0): it stores the occupying unit's `.side` (0/1)
-            // into the hex ownership slot on every hex a unit steps into
-            // (state.md "VP hex ownership writer"; the same slot .MHX field 7
-            // seeds at load, mhx.md). So the CONFIRMED reading is: once a hex
-            // is captured its flag is drawn in the OWNING side's colors --
-            // exactly what state.vpOwner names and what battlefield.md's
-            // oracle capture shows. The earlier round-1 caveat cited render_
-            // DrawHexGridOverlay's (00451ea0) `& 0x30 == 0` DRAWER condition
-            // as a conflicting "neutral/uncaptured" polarity; that condition
-            // gates a SEPARATE neutral-objective reticle overlay, a different
-            // per-hex decoration than this owned-side flag -- not a
-            // contradiction of the writer. This renderer draws the owned-side
-            // flag below; no unresolved polarity remains for it.
+            // VP/objective flag (0045ae60 / 0045b110, FUN_004b7a40's "pre-unit
+            // hex decoration", drawn before the unit loop). A supply hex
+            // (.MHX field 18 set for either side, 45ae8d / 45ae98) draws the
+            // supply icon instead and never a flag; otherwise a hex with a VP
+            // value for either side (field 8) draws the flag of its owner byte
+            // (plain mode: owner read at 45b07b; owner 0, 1, 2 = unowned draw
+            // 005acee0 / 0058f190 / 005a8bb0 at 45b0a4 / 45b0c8 / 45b0ec;
+            // 45afd2 is the value mode's read). The
+            // writer polarity (the owner is the side that last stepped in,
+            // 0045c1e0) is Stage 6 Task 12's. vpFlag has no production sheet,
+            // and neither the unowned sprite (005a8bb0) nor the supply icon has
+            // art here: those draw nothing. re/export/stage29-evidence/pins-77.md R1.
             if (showVpFlags) {
-                if (const auto it = model.state.vpOwner.find(hexId); it != model.state.vpOwner.end()) {
-                    if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
-                }
+                const size_t idx = size_t(col) * size_t(mapRows) + size_t(row);
+                const MapHex* hex = idx < map.hexes.size() ? &map.hexes[idx] : nullptr;
+                const bool supply = hex && (isSupplyHex(*hex, 0) || isSupplyHex(*hex, 1));
+                const bool objective = hex && (vpValueOf(*hex, 0) != 0 || vpValueOf(*hex, 1) != 0);
+                if (!supply && objective)
+                    if (const auto flag = chrome_->vpFlag(model.state.ownerAt(hexId))) blit(fb, *flag, pos.x, pos.y);
             }
 
             // Occupants: BattleState's own hex index (Task 6 -- previously

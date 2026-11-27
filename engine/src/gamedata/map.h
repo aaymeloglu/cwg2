@@ -30,7 +30,9 @@ struct MapHex {
     // (004664c0) as elevGrid[hex] AND by the STATIC PIN's own climb-penalty
     // step 7 (`D.elev > S.elev` adds the delta to Move).
     int elevGrid = 0;
-    int u7 = 0;             // field 7
+    // field 7: the cell owner byte +0x3c (loader 413fa1): 0, 1, or 2 = unowned. Defaults to 2, the
+    // grid reset's value (0049a090, 49a19a), so a hand-built map seeds no owner.
+    int u7 = 2;
     std::vector<int> list8;                 // field 8
     // field 9: this hex's own .MLB label id (99999 = none). Resolved Stage 5
     // Task 2: loader_ReadMhxHexGrid (00413d10) stores this raw value per hex;
@@ -66,6 +68,22 @@ struct MapHex {
     int u19 = 0, u20 = 0;                   // fields 19-20
     std::vector<std::string> raw;           // all 21 fields, verbatim
 };
+
+// .MHX field 8, the side's VP value (cell +0x40[side]); 0 past the parsed list.
+inline int vpValueOf(const MapHex& hex, int side) {
+    return side >= 0 && size_t(side) < hex.list8.size() ? hex.list8[size_t(side)] : 0;
+}
+
+// .MHX field 18 (cell +0x98[side], loader 4141b6): the side's supply hex. Static in battle (its other
+// writers are the editor and the grid reset 0049a090). The editor warning 004701c0 names it, 00498810
+// takes it as a routed unit's flee target, and 45c9bd lets a unit exit the board through it.
+// 0 past the parsed list. re/export/stage29-evidence/pins-77.md §2.
+inline int supplyFlagOf(const MapHex& hex, int side) {
+    return side >= 0 && size_t(side) < hex.list18.size() ? hex.list18[size_t(side)] : 0;
+}
+inline bool isSupplyHex(const MapHex& hex, int side) { return supplyFlagOf(hex, side) != 0; }
+// [+0x98] + [+0x9c], the sum the AI readers test (436b02, 43758e).
+inline int supplyFlagSum(const MapHex& hex) { return supplyFlagOf(hex, 0) + supplyFlagOf(hex, 1); }
 
 // One .TMD row (5 canonical fields; column semantics resolved Stage 10 Task
 // 4 -- see docs/formats/tmd.md and rules/movement.h's own TerrainModContext

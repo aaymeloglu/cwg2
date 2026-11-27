@@ -1,0 +1,25 @@
+TILEINFO rows 1311 distinct ids 1311
+rows where strtok parse != positional parse (id: strtok(fx,ov) vs positional): 27
+   [(214, ((2, 0), (0, 0))), (215, ((2, 0), (0, 0))), (216, ((2, 0), (0, 0))), (217, ((2, 0), (0, 0))), (218, ((2, 0), (0, 0))), (663, ((9, 0), (0, 0))), (804, ((11, 0), (0, 0))), (805, ((11, 0), (0, 0))), (806, ((11, 0), (0, 0))), (807, ((11, 0), (0, 0))), (824, ((11, 0), (0, 0))), (988, ((13, 0), (0, 0))), (1014, ((13, 0), (0, 0))), (1015, ((13, 0), (0, 0))), (1110, ((15, 0), (0, 0))), (1151, ((15, 0), (0, 0))), (1158, ((15, 0), (0, 0))), (1159, ((15, 0), (0, 0))), (1241, ((17, 0), (0, 0))), (1257, ((17, 0), (0, 0))), (1278, ((17, 0), (0, 0))), (1279, ((17, 0), (0, 0))), (1280, ((17, 0), (0, 0))), (1281, ((17, 0), (0, 0))), (1297, ((17, 0), (0, 0))), (1304, ((17, 0), (0, 0))), (1305, ((17, 0), (0, 0)))]
+==== bucket SCENARIO files 213
+  control: base TerrFx is 0x8000 (keeps loaded u2 | 0x8000) 126505
+  control: hexes with at least one overlay 207007
+  control: recompute != base TerrFx alone (overlay or 0x8000 arm decided) 333482
+  control: recompute WITHOUT overlays != loaded 206977
+  hexes 615462
+  hexes using a TILEINFO id whose strtok parse differs: {}
+  per-bit: []
+  per-map: []
+  (loaded,recomputed) pairs: []
+  differing hexes (map, hex, tileId, list3, loaded, recomputed, xor):
+==== bucket SAVEGAME files 2
+  control: base TerrFx is 0x8000 (keeps loaded u2 | 0x8000) 252
+  control: hexes with at least one overlay 454
+  control: recompute != base TerrFx alone (overlay or 0x8000 arm decided) 706
+  control: recompute WITHOUT overlays != loaded 454
+  hexes 1450
+  hexes using a TILEINFO id whose strtok parse differs: {}
+  per-bit: []
+  per-map: []
+  (loaded,recomputed) pairs: []
+  differing hexes (map, hex, tileId, list3, loaded, recomputed, xor):

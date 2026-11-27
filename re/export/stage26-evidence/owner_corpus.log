@@ -1,0 +1,126 @@
+SCENARIO: field 7 distribution over all hexes: [(0, 13269), (1, 13737), (2, 588456)]
+on-map units (arrivalTurn 0): 13332  occupied hexes off the MHX: 0  mixed-side stacks: 0
+crosstab (hex kind, file owner, load-time occupant):
+   ('VP', 'file owner 0', 'empty') 330
+   ('VP', 'file owner 0', 'occ side 0') 385
+   ('VP', 'file owner 0', 'occ side 1') 2
+   ('VP', 'file owner 1', 'empty') 296
+   ('VP', 'file owner 1', 'occ side 1') 380
+   ('VP', 'file owner 2', 'empty') 366
+   ('VP+supply', 'file owner 0', 'empty') 22
+   ('VP+supply', 'file owner 1', 'empty') 14
+   ('VP+supply', 'file owner 1', 'occ side 1') 6
+   ('noVP', 'file owner 0', 'empty') 6090
+   ('noVP', 'file owner 0', 'occ side 0') 5951
+   ('noVP', 'file owner 0', 'occ side 1') 10
+   ('noVP', 'file owner 1', 'empty') 6919
+   ('noVP', 'file owner 1', 'occ side 0') 26
+   ('noVP', 'file owner 1', 'occ side 1') 5680
+   ('noVP', 'file owner 2', 'empty') 587739
+   ('noVP', 'file owner 2', 'occ side 0') 170
+   ('noVP', 'file owner 2', 'occ side 1') 181
+   ('noVP+supply', 'file owner 0', 'empty') 450
+   ('noVP+supply', 'file owner 0', 'occ side 0') 29
+   ('noVP+supply', 'file owner 1', 'empty') 367
+   ('noVP+supply', 'file owner 1', 'occ side 1') 49
+occupied hexes whose file owner != occupant side (the load pass 412b90 rewrites these): 389 in 21 maps
+  by (kind, file owner, occupant side): [(('VP', 0, 1), 2), (('noVP', 0, 1), 10), (('noVP', 1, 0), 26), (('noVP', 2, 0), 170), (('noVP', 2, 1), 181)]
+  VP or supply hexes among them: 2
+     ('CHANCE5', 1409, 'file owner', 0, 'occupant side', 1, 'list8', (15, 5), 'list18', (0, 0))
+     ('CHANCE5', 1817, 'file owner', 0, 'occupant side', 1, 'list8', (5, 5), 'list18', (0, 0))
+==== SAVEGAME vs TUTORIAL
+TUTOR1 hexes 725 same hex set as TUTORIAL: True on-map units 8 mixed 0
+  saved field 7 distribution: [(0, 12), (1, 10), (2, 703)]  base: [(0, 12), (1, 10), (2, 703)]
+   ('occupied in save', 'owner == occupant side') 8
+   ('owner same', 'empty in save') 717
+   ('owner same', 'occupied in save') 8
+  units still on their scenario hex where scenario field 7 != unit side: (id, hex, side, base owner, saved owner) 0
+  changed/mismatching hexes: 0
+TUTOR2 hexes 725 same hex set as TUTORIAL: True on-map units 31 mixed 0
+  saved field 7 distribution: [(0, 65), (1, 53), (2, 607)]  base: [(0, 12), (1, 10), (2, 703)]
+   ('occupied in save', 'owner == occupant side') 29
+   ('owner changed vs scenario', 'empty in save') 87
+   ('owner changed vs scenario', 'occupied in save') 29
+   ('owner same', 'empty in save') 609
+  units still on their scenario hex where scenario field 7 != unit side: (id, hex, side, base owner, saved owner) 0
+  changed/mismatching hexes: 116
+      (912, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (1012, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1103, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1104, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1105, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (1112, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1203, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (1206, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (1211, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1223, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (-30, 0))
+      (1301, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1302, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1303, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1304, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1305, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1306, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1311, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1401, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1402, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (1404, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1410, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1501, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1502, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1503, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1504, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1510, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1600, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (1601, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (1602, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (1603, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1609, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1701, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1702, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1703, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1704, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (1705, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (1710, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1800, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1801, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1802, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (1803, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1804, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (1805, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (1806, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (1807, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1808, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1809, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1810, 'base owner', 1, 'saved owner', 0, 'save occ side', None, 'base occ side', 1, 'list8', (18, 7))
+      (1818, 'base owner', 0, 'saved owner', 2, 'save occ side', None, 'base occ side', 0, 'list8', (0, 0))
+      (1901, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1902, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1903, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1904, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (10, 10))
+      (1905, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (1906, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (1907, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1908, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1910, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1911, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1920, 'base owner', 0, 'saved owner', 2, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (1922, 'base owner', 0, 'saved owner', 2, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2000, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2001, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2002, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, 0))
+      (2003, 'base owner', 2, 'saved owner', 1, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2004, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (2005, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (2006, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (2007, 'base owner', 2, 'saved owner', 0, 'save occ side', 0, 'base occ side', None, 'list8', (0, 0))
+      (2008, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2009, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2010, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2011, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2012, 'base owner', 2, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2013, 'base owner', 1, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2014, 'base owner', 1, 'saved owner', 0, 'save occ side', None, 'base occ side', 1, 'list8', (19, 5))
+      (2015, 'base owner', 1, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2016, 'base owner', 1, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2017, 'base owner', 1, 'saved owner', 0, 'save occ side', None, 'base occ side', None, 'list8', (0, 0))
+      (2101, 'base owner', 2, 'saved owner', 1, 'save occ side', 1, 'base occ side', None, 'list8', (0, -75))

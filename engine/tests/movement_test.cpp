@@ -986,6 +986,45 @@ TEST_CASE("VP capture awards the .MHX field-8 per-side value to BOTH accumulator
     CHECK(st.vpOwner.at(302) == 0);
 }
 
+// #77 integration: the scenario's own map seeds the owner (buildBattleState), so a side earns nothing
+// for stepping onto a VP hex it held at load, whether by .MHX field 7 or by starting on it.
+TEST_CASE("#77 seeded owner: no step award on a VP hex the side owned at load (field 7 or start hex)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    SECTION("field 7 gives the VP hex to the mover's side") {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
+        set.map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/25);
+        set.map.hexes[3 * 6 + 2].u7 = 0;
+        BattleState st = buildBattleState(set);
+        REQUIRE(st.ownerAt(302) == 0);
+        REQUIRE(executeMove(st, 0, 302, {unitTypes, emptyWeaponTable(), set.map, tileInfo, terrFx, transFx}, nullptr).ok);
+        CHECK(st.vpAccrued[0] == 0);
+        CHECK(st.vpHexValue[0] == 0);
+    }
+    SECTION("the unit starts on the VP hex (field 7 says unowned), leaves and comes back") {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/302, 0, 9001, /*movePoints=*/10)}, unitTypes);
+        set.map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/25);
+        BattleState st = buildBattleState(set);
+        REQUIRE(st.ownerAt(302) == 0);
+        const SpreadTable weapons = emptyWeaponTable();
+        const RuleTables ctx{unitTypes, weapons, set.map, tileInfo, terrFx, transFx};
+        REQUIRE(executeMove(st, 0, 202, ctx, nullptr).ok);
+        REQUIRE(executeMove(st, 0, 302, ctx, nullptr).ok);
+        CHECK(st.vpAccrued[0] == 0);
+    }
+    SECTION("control: an unowned VP hex still pays") {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
+        set.map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/25);
+        BattleState st = buildBattleState(set);
+        REQUIRE(st.ownerAt(302) == kUnownedHex);
+        REQUIRE(executeMove(st, 0, 302, {unitTypes, emptyWeaponTable(), set.map, tileInfo, terrFx, transFx}, nullptr).ok);
+        CHECK(st.vpAccrued[0] == 50);
+    }
+}
+
 TEST_CASE("VP award is capture-driven: re-entering an already-owned VP hex earns nothing") {
     const SpreadTable unitTypes = makeUnitTypes();
     const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/0);
