@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstring>
 #include <filesystem>
 
 namespace cwg2 {
@@ -19,7 +20,8 @@ struct GameDataPaths {
     // own process CWD is -- this field is the port's explicit stand-in for
     // that implicit CWD. Defaults empty (yields a bare "aiprefs.txt" relative
     // path, matching the original's own CWD-relative behavior when a caller
-    // doesn't set this) -- never required by any pre-Task-13 loader.
+    // doesn't set this) -- never required by any pre-Task-13 loader. The
+    // executable fills it with resolveExecDir below (#119).
     std::filesystem::path execDir;
 
     std::filesystem::path scenarioDir() const { return root / "SCENARIO"; }
@@ -31,5 +33,16 @@ struct GameDataPaths {
     std::filesystem::path soundDir() const { return root / "SOUND"; }
     std::filesystem::path videoDir() const { return root / "VIDEO"; }
 };
+
+// The exec dir for GameDataPaths::execDir (#119): `--exec-dir <dir>`, else `envValue` (the caller passes
+// getenv("CWG2_EXEC_DIR"); null or empty means unset), else `root`. The data root has no aiprefs.txt, so
+// that default gives the no-file AiPrefs; the shipped file is in gamefiles/WIN95.
+inline std::filesystem::path resolveExecDir(int argc, char** argv, const char* envValue,
+                                            const std::filesystem::path& root) {
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::strcmp(argv[i], "--exec-dir") == 0) return argv[i + 1];
+    if (envValue && *envValue) return envValue;
+    return root;
+}
 
 }  // namespace cwg2

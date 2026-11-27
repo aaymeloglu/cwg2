@@ -1,0 +1,19 @@
+# Stage 30 grinds (grinds_s30.sh; 21 runs). A = main b2ea36e (grinds_s29.sh, no aiprefs.txt).
+# Compared with cmp over every .stdout/.stderr/.exit/.log/.ppm; .stderr differs only in the
+# "wrote <out dir>/x.ppm" path and is not listed below.
+
+## Task 1 (#119): --exec-dir
+# B = this commit, `none` (no flag): identical to A in all 21 runs (default unchanged).
+# C = this commit, --exec-dir gamefiles/WIN95 (threshold 1.0, change chances 50/50/50):
+differs: BULL1-ai0.log, BULL1-ai0.ppm
+differs: MALVER2-ai1-end1.log, MALVER2-ai1-end1.ppm
+# T = scratch exec dir, threshold 1.0 with all three change chances 0: identical to C in all 21 runs,
+#     so the whole delta is the threshold; the 50% change rolls move nothing in these runs.
+# g runs (--grind-unit): identical in A, B, C, T (they never build AiPrefs).
+# BULL1-ai0: AI side 0 men 23868 / 26571 = 0.898 < 1.0, and the VP-hex ratio is 1.723 (Stage 29),
+#   so Attack -> Defend: 9 MOV -> 0.
+# MALVER2-ai1-end1: AI side 1 men 47544 / 58042 = 0.819 < 1.0, so the VP-hex ratio decides and is
+#   > 1.0 (inferred from the result): Attack -> Defend: 12 ATK, 72 DEC, 16 MOV -> none.
+# MCDL1-ai1-end1 does not move. Stage 29's MCDL1 flip was seed-vs-pre-seed under threshold 1.0
+#   (VP-hex ratio 1.048 -> 0.72). With the seed in main, ratio 0.72 <= 1.0 gives Attack under
+#   either threshold.
