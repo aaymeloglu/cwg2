@@ -518,7 +518,8 @@ own body settles:
   to this identical shape): **Attack(0) if
   `g_AiGlobalAttackThreshold <= men_ratio` OR `vp_hex_ratio <= 1.0`; else
   Defend(1).** `men_ratio`/`vp_hex_ratio` are `ai_CalcMenRatio`/
-  `ai_CalcVpHexRatio` (0043b250/0043b2f0) — still unopened interiors, but
+  `ai_CalcVpHexRatio` (0043b250/0043b2f0) — still unopened interiors [both since ported: 0043b2f0 in
+  Stage 29 (#77), 0043b250 in Stage 30 (#118)], but
   now confirmed as the TWO inputs the actual comparison reads (not an
   averaged blend of all three ratios, an earlier imprecise paraphrase of
   this section).
@@ -1687,3 +1688,27 @@ Notes-only pins; raw windows and call-site census in
   models that gate with `vpOwner` (no entry = unclaimed). Whether `+0x98` is ownership is unpinned.
 - Tests: `ai_planner_test.cpp`, "scoreFriendlyHex adds the candidate hex's map elevation". Mutation check:
   `re/export/stage25-evidence/mutate_s25.py`.
+
+## Stage 30 — #119 the exec dir for `aiprefs.txt`, #118 `ai_CalcMenRatio` `0043b250` (2026-11-26)
+
+Pins: `re/export/stage30-evidence/pins-stage30.md`. Grinds: `grinds_s30.sh` / `.log` in the same directory.
+
+- **#119.** `loadAiPrefs` reads `GameDataPaths::execDir / "aiprefs.txt"` (`0043c430`'s CWD-relative `fopen`).
+  Every `GameDataPaths` in `main.cpp` (headless runner, `--scenario` and `--load-save` pre-loads, grind tables,
+  interactive shell) now comes from `resolveGamePaths`: `--exec-dir <dir>`, else `CWG2_EXEC_DIR`, else the data
+  root (`resolveExecDir`, `gamedata/gamedata_paths.h`). The data root ships no `aiprefs.txt`, so the default still
+  gives the no-file prefs (threshold 0, change chances 0); `gamefiles/WIN95` gives 1.0 / 50 / 50 / 50.
+  - Grinds with `--exec-dir gamefiles/WIN95`: BULL1-ai0 and MALVER2-ai1-end1 go Attack → Defend (men ratio
+    below 1.0, VP-hex ratio above it). A run with threshold 1.0 and every change chance 0 gives the same 21
+    outputs, so the change rolls moved nothing in this set.
+- **#118.** `menRatio(state, a, b)` (`rules/ai_planner.cpp`, declared in `ai_planner.h`) is `0043b250`: Σ men of
+  side a over Σ men of side b across `units` and `pendingReinforcements`, no gate, 1000.0 when b's sum is 0
+  (`43b298`). The caller order is (side, other) (`43b046` / `43b047`). It replaces `(men+1)/(men+1)` over
+  on-board units.
+  - Bounds: load-dropped off-board units (hex 99999, arrivalTurn 0) are in neither vector, but the corpus has
+    none. A trapped unit's men are zeroed in the port (#64 DEVIATION) and kept by the original.
+  - At threshold 1.0 the +1 cannot carry a ratio across 1.0, so only the pending term moves the grinds:
+    GETTY1-ai0-end1 goes Attack → Defend (side 1 has 46,075 men pending; ratio 1.216 → 0.807, VP-hex 2.06).
+    No existing test number moved.
+  - Tests `[stage30]` in `ai_planner_test.cpp` and `aiprefs_test.cpp`. Mutation check
+    `re/export/stage30-evidence/mutate_s30.py`: 11 mutants (resolver order ×4, men ratio ×7), all killed.

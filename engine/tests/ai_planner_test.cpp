@@ -462,7 +462,8 @@ BattleUnit menUnit(int side, int men) {
 }
 }  // namespace
 
-TEST_CASE("menRatio is sumA / sumB with no +1, and 1000.0 only when sumB is 0 [0043b250, #118]") {
+TEST_CASE("menRatio is sumA / sumB with no +1, and 1000.0 only when sumB is 0 [0043b250, #118]",
+          "[stage30]") {
     BattleState s;
     s.units = {menUnit(0, 90), menUnit(1, 100)};
     CHECK(menRatio(s, 0, 1) == 0.9);
@@ -474,7 +475,8 @@ TEST_CASE("menRatio is sumA / sumB with no +1, and 1000.0 only when sumB is 0 [0
     CHECK(menRatio(s, 0, 1) == 1000.0);  // both 0: still the sumB == 0 arm
 }
 
-TEST_CASE("menRatio counts pending reinforcements; removed and 0-men units add 0 [0043b250, #118]") {
+TEST_CASE("menRatio counts pending reinforcements; removed and 0-men units add 0 [0043b250, #118]",
+          "[stage30]") {
     BattleState s;
     s.units = {menUnit(0, 40), menUnit(1, 50)};
     s.pendingReinforcements = {menUnit(0, 60), menUnit(1, 50)};  // not yet arrived: the roster still holds them
@@ -489,7 +491,8 @@ TEST_CASE("menRatio counts pending reinforcements; removed and 0-men units add 0
 }
 
 TEST_CASE("the strategy test reads the exact men ratio, where the old +1 smoothing chose the other "
-          "strategy [0043b250, 43b10a, #118]") {
+          "strategy [0043b250, 43b10a, #118]",
+          "[stage30]") {
     // No map: vpHexRatio is 1000.0 > 1.0, so the men test alone decides (Attack 0 / Defend 1).
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 4040, 9001, 501, 2)},

@@ -122,7 +122,7 @@ TEST_CASE("every shipped key is independently wired, not just the first "
     CHECK(p.defensiveMoraleWeight == 55);
 }
 
-TEST_CASE("resolveExecDir: --exec-dir, else CWG2_EXEC_DIR, else the data root [#119]") {
+TEST_CASE("resolveExecDir: --exec-dir, else CWG2_EXEC_DIR, else the data root [#119]", "[stage30]") {
     const std::filesystem::path root = "/data/CWG2DATA";
     char prog[] = "cwg2", flag[] = "--exec-dir", dir[] = "/flag/WIN95", other[] = "--side", one[] = "1";
     char* withFlag[] = {prog, other, one, flag, dir};
@@ -138,7 +138,7 @@ TEST_CASE("resolveExecDir: --exec-dir, else CWG2_EXEC_DIR, else the data root [#
 
 TEST_CASE("an exec dir resolved to gamefiles/WIN95 loads the shipped aiprefs.txt; the data-root "
           "default loads none [#119]",
-          "[corpus]") {
+          "[corpus][stage30]") {
     const std::filesystem::path win95 = std::filesystem::path(CWG2_REPO_ROOT) / "gamefiles" / "WIN95";
     if (!std::filesystem::exists(win95 / "aiprefs.txt"))
         SKIP("game data not present at " + (win95 / "aiprefs.txt").string());
@@ -149,13 +149,15 @@ TEST_CASE("an exec dir resolved to gamefiles/WIN95 loads the shipped aiprefs.txt
     char* argv[] = {prog, flag, arg.data()};
     TempDir dataRoot{"aiprefs_dataroot"};  // stands in for CWG2DATA, which ships no aiprefs.txt
 
-    const AiPrefs shipped = loadAiPrefs(GameDataPaths{dataRoot.path(), resolveExecDir(3, argv, nullptr, dataRoot.path())});
+    const AiPrefs shipped =
+        loadAiPrefs(GameDataPaths{dataRoot.path(), resolveExecDir(3, argv, nullptr, dataRoot.path())});
     CHECK(shipped.attackThreshold == 1.0f);
     CHECK(shipped.changeChance == 50);
     CHECK(shipped.hqOrderFromGlobalChangeChance == 50);
     CHECK(shipped.groupOrderFromHqChangeChance == 50);
 
-    const AiPrefs none = loadAiPrefs(GameDataPaths{dataRoot.path(), resolveExecDir(1, argv, nullptr, dataRoot.path())});
+    const AiPrefs none =
+        loadAiPrefs(GameDataPaths{dataRoot.path(), resolveExecDir(1, argv, nullptr, dataRoot.path())});
     CHECK(none.attackThreshold == 0.0f);
     CHECK(none.changeChance == 0);
 }

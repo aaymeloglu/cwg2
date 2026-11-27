@@ -242,10 +242,11 @@ namespace {
 int computeStrategyCandidate(const BattleState& state, int side, const AiPrefs& prefs,
                              const ScenarioMap* map) {
     const int other = 1 - side;
+    const double men = menRatio(state, side, other);
     const double hexRatio = vpHexRatio(state, side, other, map);
     // [RE ai.md, CORRECTED polarity; RE-DERIVED this fix round]: strategy
     // 0=Attack, 1=Defend -- the function's own fallback branch, verbatim.
-    return (static_cast<double>(prefs.attackThreshold) <= menRatio(state, side, other) || hexRatio <= 1.0) ? 0 : 1;
+    return (static_cast<double>(prefs.attackThreshold) <= men || hexRatio <= 1.0) ? 0 : 1;
 }
 
 // Turn-1/no-persisted-plan path (`previous == nullptr`): fully
