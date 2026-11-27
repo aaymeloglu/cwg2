@@ -1769,11 +1769,55 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // Charge price is sampled before casualties: input_ApplyAttackCommand
     // reads unit-zero +0xbc at 0044d35e, debits at 0044d36c, then calls the
     // exchange wrapper at 0044d3c2. Movement/reform never change strength.
-    // Keep the existing successful bookkeeping/history timing below, but
-    // do not let return fire (or a defending payer's loss) reprice consent.
     const int chargeCost = opts.charge &&
         isMeleeDispatch(result.dispatch)
         ? state.units[0].men * opts.chargeRolls / 5 : 0;
+    // Charge pool debit + historyStat credit (Stage 11 Task 4, FIX ROUND --
+    // team-lead spec review) [RE 0044d2b0:24-32, input_ApplyAttackCommand's
+    // payload[2]==3 case]: applies when the charge reaches a melee OR
+    // rear-attack dispatch (a ranged/short attacker zeroes the option at
+    // wrapper entry in the original, `AttackOptions::charge`'s own citation
+    // -- `charged` stays false, no debit, no credit).
+    //
+    // CORRECTED (fix round): the prior version gated this on `dispatch ==
+    // kMelee` only, missing `kRearAttack` -- WRONG. `input_ApplyAttackCommand`
+    // debits/credits BEFORE any dispatch decision (`0044d2b0:22-30`, entirely
+    // ahead of its own `FUN_0048aba0(unit, currentHex, targetHex, 3)` tail
+    // call), and `0048aba0` itself forwards a rear attack to `0048c510` with
+    // `param_4==3` still intact (the SAME melee-family "HTHCF" parameter this
+    // port's own `result.rearAttack` bool distinguishes at the PRESENTATION
+    // layer only, via `CombatDispatch::kRearAttack` vs `kMelee` -- the
+    // original's own apply-command debit doesn't care which of the two real
+    // wrappers ends up running). So the debit is a melee-FAMILY effect, not
+    // a melee-dispatch-only one.
+    //
+    // Debits `moralePool[attacker.side]` by `units[0].men * opts.chargeRolls
+    // / -5` (integer division, truncating toward zero -- the SAME unit-zero
+    // pricing quirk `orders::planCharge`'s own citation documents: `units[0]`,
+    // NOT the attacker, per the original's own never-written `DAT_005f3168`
+    // BSS global always resolving to roster slot 0 in a real session) and
+    // credits `units[0].historyStat += opts.chargeRolls` (`payload[8]`, the
+    // SAME roll count, `0044d2b0:29-30` -- unclamped, unlike CR 0x18's own
+    // `[-20,15]` clamp in exchange 2). `attacker.side`, not a raw
+    // `g_CurrentPlayer` read: every reachable resolveAttack call is already
+    // gated to the CURRENT side's own units by the ladder's port-only gates
+    // (`attacker.side != state.currentSide` rejects first), so the two
+    // reads are the same value on every real path. The pre-exchange scalar
+    // above preserves original pricing.
+    //
+    // ORDER (Stage 28, #105): 0044d2b0 reads unit-zero +0xbc (44d35e), debits the pool (44d36c) and
+    // credits unit-zero +0xd8 (44d383) before it calls the wrapper (44d3c2 call 0048aba0), so CR 1
+    // setup's stat9 refresh (49618a / 49620f, #99) and every later history reader (CR 0x18's clamp in
+    // exchange 2, the tail refreshes) see the credited value. Unit zero is roster slot 0
+    // (DAT_005f3168 is never stored), not the charger: it reaches the refresh only when it is in the
+    // attack's slots.
+    if (opts.charge && isMeleeDispatch(result.dispatch)) {
+        result.charged = true;
+        BattleUnit& pricingUnit = state.units[0];
+        result.chargeCost = chargeCost;
+        state.moralePool[size_t(state.units[size_t(attackerIdx)].side)] -= chargeCost;
+        pricingUnit.historyStat += opts.chargeRolls;
+    }
 
     // Defender-set fixups (slot ordering + Specialist single-defender
     // collapse): extracted to fixupDefenderSet, above (ledger item 16) -- see
@@ -1861,50 +1905,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // sees the pre-attack MP, and consistent with item-2's move-and-attack budget
     // (the move spends its MP first, then the attack zeroes the remainder).
     attacker.mp = 0;
-    // Charge pool debit + historyStat credit (Stage 11 Task 4, FIX ROUND --
-    // team-lead spec review) [RE 0044d2b0:24-32, input_ApplyAttackCommand's
-    // payload[2]==3 case]: applies when the charge reaches a melee OR
-    // rear-attack dispatch (a ranged/short attacker zeroes the option at
-    // wrapper entry in the original, `AttackOptions::charge`'s own citation
-    // -- `charged` stays false, no debit, no credit).
-    //
-    // CORRECTED (fix round): the prior version gated this on `dispatch ==
-    // kMelee` only, missing `kRearAttack` -- WRONG. `input_ApplyAttackCommand`
-    // debits/credits BEFORE any dispatch decision (`0044d2b0:22-30`, entirely
-    // ahead of its own `FUN_0048aba0(unit, currentHex, targetHex, 3)` tail
-    // call), and `0048aba0` itself forwards a rear attack to `0048c510` with
-    // `param_4==3` still intact (the SAME melee-family "HTHCF" parameter this
-    // port's own `result.rearAttack` bool distinguishes at the PRESENTATION
-    // layer only, via `CombatDispatch::kRearAttack` vs `kMelee` -- the
-    // original's own apply-command debit doesn't care which of the two real
-    // wrappers ends up running). So the debit is a melee-FAMILY effect, not
-    // a melee-dispatch-only one.
-    //
-    // Debits `moralePool[attacker.side]` by `units[0].men * opts.chargeRolls
-    // / -5` (integer division, truncating toward zero -- the SAME unit-zero
-    // pricing quirk `orders::planCharge`'s own citation documents: `units[0]`,
-    // NOT the attacker, per the original's own never-written `DAT_005f3168`
-    // BSS global always resolving to roster slot 0 in a real session) and
-    // credits `units[0].historyStat += opts.chargeRolls` (`payload[8]`, the
-    // SAME roll count, `0044d2b0:29-30` -- unclamped, unlike CR 0x18's own
-    // `[-20,15]` clamp just below). `attacker.side`, not a raw
-    // `g_CurrentPlayer` read: every reachable resolveAttack call is already
-    // gated to the CURRENT side's own units by the ladder's port-only gates
-    // (`attacker.side != state.currentSide` rejects first), so the two
-    // reads are the same value on every real path. The pre-exchange scalar
-    // above preserves original pricing. Pool/history writes remain here with successful
-    // bookkeeping: moving history earlier would change refreshUnitMorale's
-    // live history input and the established exchange behavior. That timing
-    // limitation is distinct from price sampling; reading strength here is
-    // NOT equivalent once the pricing unit has suffered combat casualties.
-    // The original's credit precedes the wrapper, so CR 1 setup's stat9 refresh already reads it (#105).
-    if (opts.charge && isMeleeDispatch(result.dispatch)) {
-        result.charged = true;
-        BattleUnit& pricingUnit = state.units[0];
-        result.chargeCost = chargeCost;
-        state.moralePool[size_t(attacker.side)] -= chargeCost;
-        pricingUnit.historyStat += opts.chargeRolls;
-    }
     // CR 0x18 (the history-stat change, 004685c0(unit, 9) = -3, clamped to [-20, 15]) has one live site,
     // 48c006 in 0048aba0's exchange 2 (spec B12): resolveMeleeAttack's exchange 2 (T8). The other live
     // writers of roster unk_0xd4+4 (BattleUnit::historyStat) are the Charge credit above and the manual

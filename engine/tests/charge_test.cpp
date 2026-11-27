@@ -621,6 +621,45 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
     }
 }
 
+TEST_CASE("resolveAttack: the Charge credit lands before CR 1 setup, so every stat9 store of the attack reads "
+          "unit zero's credited history [RE 0044d2b0 44d383 before 44d3c2; #105]",
+          "[stage28][charge-credit-order]") {
+    // Unit zero is the charger here (makeChargeSet: index 0 attacks index 1), so the credit's reader is the
+    // attacker's own refresh. 0.2 x history is the only history term in 00467860: 0 at history 0, 1 at 5.
+    // Credited first, the tail's refresh (the attack's last stat9 store) reads history 5 and the record
+    // stays consistent with its own history. Credited after the exchange, it read 0 and stat9 is one low.
+    Fixture fx;
+    const RuleTables tables{fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx};
+    ScenarioSet set = makeChargeSet(fx, /*chargerMen=*/2000, /*defenderMen=*/2000);
+    BattleState st = buildBattleState(set);
+    standInLine(st.units[1]);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    st.moralePool[0] = 1000;
+    REQUIRE(st.units[0].historyStat == 0);
+    passMeleeLadder(st.units[0]);
+
+    FixedRng rng(0);
+    AttackOptions opts;
+    opts.charge = true;
+    opts.chargeRolls = 5;
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1,
+                                         {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
+                                         rng, nullptr, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.charged);
+    REQUIRE(r.exchanges == 1);  // no CR 0x18 (exchange 2 only), so the credit is the only history write
+    REQUIRE(st.units[0].men > 0);
+    CHECK(st.units[0].historyStat == 5);
+
+    BattleState refreshed = st;
+    const int consistent = refreshUnitMorale(refreshed, 0, tables);
+    BattleState uncredited = st;
+    uncredited.units[0].historyStat = 0;
+    REQUIRE(refreshUnitMorale(uncredited, 0, tables) == consistent - 1);  // the order is visible here
+    CHECK(st.units[0].stat9 == consistent);
+}
+
 TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker at supply==1 is "
           "rejected kChargeNotEnoughSupplyText, leaving state untouched [RE combat_DrlCanWeAttack "
           "00491260:78-84, input_HandleAttackClick 00416c10:29-40]") {

@@ -3634,3 +3634,37 @@ fatigue readers and the three callers).
   The replay now checks every unit's stat9. The half-start stand-in (`00497760`, `497d68`) also refreshes.
 - Tests: `movement_test.cpp` "a completed move stores a refreshed stat9…", `retreat_search_test.cpp` (the
   found branch and the stand-in), `melee_oracle_test.cpp` (2021 now checked).
+
+## Stage 28 — #105 the Charge credit lands before the wrapper (2026-11-26)
+
+Bytes via `re/export/stage15-evidence/disasm.py` (`0044d2b0..44d3ca`, and `--xref 5f3168`).
+
+- **Gate.** `44d32a cmp [esi+8], 3; jne 44d394` (payload[2] == 3, the Charge order) and `44d330 test edi,
+  edi; je` (`edi` = 1 unless `44d2fc..44d328` found payload[2] != 0 and `004748a0(payload[1], unit +0x8c)`
+  returned 0).
+- **Debit and credit.** The unit index is `[0x5f3168]` (`44d347`, re-read at `44d371`). The pool is
+  `0x4ec19c`, or `0x4ec1a0` when `[0x5f3164]` != 0 (`44d334..44d342`). `44d35e` reads that unit's `+0xbc`
+  (men), `44d365 imul [esi+0x20]` (payload[8], the rolls), `44d36a idiv -5`, `44d36c add [pool], eax`.
+  Then `44d383 add [roster + idx*0xf8 + 0xd8], ecx` with `ecx` = payload[8]: historyStat += rolls,
+  unclamped. `44d38a` arms `0x4f4924` (the Charge flag).
+- **Wrapper after.** `44d394..44d3c2`: for payload[2] in {2, 3} (and `edi`), `44d3c2 call 0048aba0`. So the
+  debit and the credit both precede the wrapper and its CR 1 setup refresh (`49618a` / `49620f`, #99),
+  the exchange, CR 0x18's clamp (`48c006`) and the tail refreshes.
+- **Which unit.** `0x5f3168` is never stored. Its six references are the two reads here, `464be1` (the
+  quote), `4759fa` (the AI's LOS) and the save pair `49e5a6` / `49ed1f`, which only round-trips it (the
+  table under "Stage 11", above, has the same six). So the credit goes to roster unit 0, not the
+  charger. This is a harmless quirk and stays faithful. The new order is only visible when unit 0 is in
+  the attack's slots (as the charger or as a defender). Otherwise the credit reaches unit 0's next refresh in either order.
+- **Ported.** `resolveAttack` applies the debit and the credit right after the price sample, before the
+  defender fixups and the #99 setup refresh. The gate is unchanged (melee or rear dispatch). The pool
+  debit moved with it. Nothing between the two sites reads `moralePool`, and the pool's other write is an
+  add, so the move only changes the credit's readers. This supersedes the Stage 13 T6 line "the history
+  credit remains at the port's existing late bookkeeping site" and the Stage 27 port bound (#105).
+- **Consequences in play.** When unit 0 charges, every stat9 store of the attack reads history + rolls:
+  the setup refresh (and so the exchange's stat9 reads and the "before" Firepower sum), and the tail
+  refresh, so the stored stat9 is no longer one refresh behind its history. In exchange 2 a routed unit 0
+  is clamped after the credit: history 15 with 5 rolls ends at 15, not 17.
+- **Moved numbers.** None. Every existing Charge test prices off an off-board unit 0, which is never in
+  the attack's slots.
+- Test: `charge_test.cpp` "the Charge credit lands before CR 1 setup…" (unit 0 charges with 5 rolls; its
+  final stat9 is the refresh at history 5, 13; the old order left 12).
