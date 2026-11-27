@@ -20,6 +20,13 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Launch script (no game data in CI, so the game must exit 2 with its no-data message)
+        run: |
+          set +e
+          CWG2_DATA= ./run.sh --data /nonexistent > run.out 2>&1
+          code=$?
+          cat run.out
+          test "$code" -eq 2 && grep -q "cwg2: no game data" run.out
 
   annotations:
     runs-on: ubuntu-latest

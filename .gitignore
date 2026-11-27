@@ -12,3 +12,4 @@ coverage.txt
 re/oracle/
 re/extracted/
 .cache/
+/oracle.sh
