@@ -35,14 +35,15 @@ struct GameDataPaths {
 };
 
 // The exec dir for GameDataPaths::execDir (#119): `--exec-dir <dir>`, else `envValue` (the caller passes
-// getenv("CWG2_EXEC_DIR"); null or empty means unset), else `root`. The data root has no aiprefs.txt, so
-// that default gives the no-file AiPrefs; the shipped file is in gamefiles/WIN95.
+// getenv("CWG2_EXEC_DIR"); null or empty means unset), else `fallback`. The executable passes its own
+// directory, where the build copies engine/data/aiprefs.txt (the shipped file), as the original reads it
+// beside Cwg2.exe.
 inline std::filesystem::path resolveExecDir(int argc, char** argv, const char* envValue,
-                                            const std::filesystem::path& root) {
+                                            const std::filesystem::path& fallback) {
     for (int i = 1; i + 1 < argc; ++i)
         if (std::strcmp(argv[i], "--exec-dir") == 0) return argv[i + 1];
     if (envValue && *envValue) return envValue;
-    return root;
+    return fallback;
 }
 
 }  // namespace cwg2

@@ -219,9 +219,11 @@ one-line fix — `GamePath=c:\cwg\` in BOTH
 each as `*.bak-stage5`). Verified live: battle wells populate (~47
 historical / ~166 alternate), campaigns show 17, and the Confederate-flag
 crash is gone (confirmed downstream of the empty list). Battle-screen ground
-truth from the same session: re/notes/battlefield.md. Current launch recipe:
+truth from the same session: re/notes/battlefield.md. Current launch recipe: `re/scripts/oracle.sh`, which does
 
 ```bash
 cd ~/.wine-cwg2-whq/drive_c/game && WINEPREFIX=~/.wine-cwg2-whq \
   "$HOME/oracle-wine/Wine Stable.app/Contents/Resources/wine/bin/wine" Cwg2.exe
 ```
+
+Run from any other folder, Wine fails with "ShellExecuteEx failed: File not found."

@@ -1576,6 +1576,10 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // broken (kSurrenderDestroy); the original's loop has no men test and checks it anyway (U).
     // 48e387: 0048dee0 runs its 00463df0 pass only for a slot of 0. 0048e740 has no such test.
     const bool routCheckRuns = !shortRange || attackerSlot == 0;
+    // DEVIATION (#51, original defect, not ported): 0048dee0 lifts the attacker (004974c0, 48e440..48e454)
+    // before the defender loop, so each defender's 00463f20 (48e47b) has 00464f70 read the attacker's hex as
+    // cell -1: elevation 0 and a zeroed terrain record. The port leaves the attacker on its hex, so each check
+    // reads the attacker's real hex. The melee port still reads the lifted cell (kLiftedHexId, #125).
     int attackerOpponentIdx = -1;
     BrokenSides broken;
     for (int defenderIdx : defenders) {

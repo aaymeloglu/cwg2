@@ -9428,10 +9428,11 @@ Q14's one-derivation items (`004974c0`, `00498990`, `004dca30` re-read in bytes;
 seed). The lift is not: it changes every `0048dee0` defender's retreat check, and it re-sorts a stacked
 attacker's hex. So #51 does not close on notes alone.
 
-**Open ruling (Andy).** The lifted read is a cell −1 read of zeroed memory, which makes the defender's
-elevation term −elev(own hex) (squared for Range ≤ 1). Either port it as the melee port does (Stage 16, before
-the 2026-11-23 rule on original defects, so a precedent and not a ruling), or rule it a defect and record a
-DEVIATION, which would also cover the melee port's `kLiftedHexId` read.
+**Ruling (Andy, 2026-11-27): original defect, not ported.** The lifted read is a cell −1 read of zeroed memory,
+which makes the defender's elevation term −elev(own hex) (squared for Range ≤ 1). The port keeps reading the
+attacker's real hex in `0048dee0`'s retreat checks: DEVIATION row 7 in [deviations.md](deviations.md). Whether
+the ruling also covers the melee port's `kLiftedHexId` read is #125. The seeded tail (`48e54c` → `00497760` for a
+seeded 2) moves to #45 with the flee.
 
 - **`004974c0` only lifts** (bytes): `+0x8c/+0x90/+0x94` ← −1, then `00412950` on the old cell (occupant list
   in roster order, count, owner from each remaining occupant, u2 and label index recomputed to the same

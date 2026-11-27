@@ -17,7 +17,7 @@ no `continue`, only bounded `memory read`). Never run it mid-animation.
 ## Step 0 — launch the game
 
 ```
-cd ~/.wine-cwg2-whq/drive_c/cwg
+cd ~/.wine-cwg2-whq/drive_c/game
 WINEPREFIX=~/.wine-cwg2-whq "$HOME/oracle-wine/Wine Stable.app/Contents/Resources/wine/bin/wine" Cwg2.exe
 ```
 

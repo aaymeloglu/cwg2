@@ -68,6 +68,10 @@ target_compile_options(cwg2_shell PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl cwg2_battle cwg2_rules)
 
 add_executable(cwg2 src/main.cpp)
+# aiprefs.txt beside the binary, as the original reads it beside Cwg2.exe (resolveExecDir's fallback;
+# engine/data/aiprefs.txt is the shipped gamefiles/WIN95/aiprefs.txt with LF line endings).
+# configure_file re-runs whenever the source changes; cwg2 is built in this binary dir.
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/aiprefs.txt ${CMAKE_CURRENT_BINARY_DIR}/aiprefs.txt COPYONLY)
 target_compile_options(cwg2 PRIVATE -Wall -Wextra)
 # Crash-handler backtraces (src/main.cpp crashHandler): keep debug symbols and,
 # on non-Apple, export the dynamic symbol table so backtrace_symbols_fd() can

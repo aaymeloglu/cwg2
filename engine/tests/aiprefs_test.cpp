@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -44,16 +45,13 @@ TEST_CASE("a default-constructed AiPrefs matches the missing-file baseline") {
     CHECK(defaults.defensiveMoraleWeight == 15);
 }
 
-TEST_CASE("the shipped gamefiles/WIN95/aiprefs.txt parses to its documented "
-          "values [RE ai.md aiprefs table]",
-          "[corpus]") {
+TEST_CASE("the bundled engine/data/aiprefs.txt parses to the shipped file's documented "
+          "values [RE ai.md aiprefs table]") {
     // [RE ai.md]: "global attack threshold=1.0 / global change chance=50 /
     // hq order from global change chance=50 / group order from hq change
     // chance=50 / defensive VP weight=10 / defensive morale weight=15" --
-    // the shipped file's own verbatim contents, gamefiles/WIN95/aiprefs.txt.
-    const std::filesystem::path dir = std::filesystem::path(CWG2_REPO_ROOT) / "gamefiles" / "WIN95";
-    if (!std::filesystem::exists(dir / "aiprefs.txt"))
-        SKIP("game data not present at " + (dir / "aiprefs.txt").string());
+    // the shipped file's own verbatim contents, bundled as engine/data/aiprefs.txt.
+    const std::filesystem::path dir = std::filesystem::path(CWG2_REPO_ROOT) / "engine" / "data";
     GameDataPaths paths{dir, dir};
     const AiPrefs p = loadAiPrefs(paths);
     CHECK(p.attackThreshold == 1.0f);
@@ -62,6 +60,19 @@ TEST_CASE("the shipped gamefiles/WIN95/aiprefs.txt parses to its documented "
     CHECK(p.groupOrderFromHqChangeChance == 50);
     CHECK(p.defensiveVpWeight == 10);
     CHECK(p.defensiveMoraleWeight == 15);
+}
+
+TEST_CASE("engine/data/aiprefs.txt is the shipped gamefiles/WIN95/aiprefs.txt with LF line endings", "[corpus]") {
+    const std::filesystem::path repo = CWG2_REPO_ROOT;
+    const std::filesystem::path shipped = repo / "gamefiles" / "WIN95" / "aiprefs.txt";
+    if (!std::filesystem::exists(shipped)) SKIP("game data not present at " + shipped.string());
+    auto bytes = [](const std::filesystem::path& f) {
+        std::ifstream in(f, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    std::string expected = bytes(shipped);
+    std::erase(expected, '\r');  // the shipped file is CRLF; ai_ReadPrefs's atof ignores the CR either way
+    CHECK(bytes(repo / "engine" / "data" / "aiprefs.txt") == expected);
 }
 
 TEST_CASE("malformed/unknown lines are silently skipped, matching "
@@ -122,8 +133,8 @@ TEST_CASE("every shipped key is independently wired, not just the first "
     CHECK(p.defensiveMoraleWeight == 55);
 }
 
-TEST_CASE("resolveExecDir: --exec-dir, else CWG2_EXEC_DIR, else the data root [#119]", "[stage30]") {
-    const std::filesystem::path root = "/data/CWG2DATA";
+TEST_CASE("resolveExecDir: --exec-dir, else CWG2_EXEC_DIR, else the fallback [#119]", "[stage30]") {
+    const std::filesystem::path root = "/build";  // the executable passes its own directory
     char prog[] = "cwg2", flag[] = "--exec-dir", dir[] = "/flag/WIN95", other[] = "--side", one[] = "1";
     char* withFlag[] = {prog, other, one, flag, dir};
     char* noFlag[] = {prog, other, one};
@@ -136,8 +147,8 @@ TEST_CASE("resolveExecDir: --exec-dir, else CWG2_EXEC_DIR, else the data root [#
     CHECK(resolveExecDir(2, dangling, nullptr, root) == root);
 }
 
-TEST_CASE("an exec dir resolved to gamefiles/WIN95 loads the shipped aiprefs.txt; the data-root "
-          "default loads none [#119]",
+TEST_CASE("an exec dir resolved to gamefiles/WIN95 loads the shipped aiprefs.txt; an exec dir "
+          "without the file loads none [#119]",
           "[corpus][stage30]") {
     const std::filesystem::path win95 = std::filesystem::path(CWG2_REPO_ROOT) / "gamefiles" / "WIN95";
     if (!std::filesystem::exists(win95 / "aiprefs.txt"))
