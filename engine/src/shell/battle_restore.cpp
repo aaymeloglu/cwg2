@@ -177,6 +177,16 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
         (void)owner;
         require(hexAt(scenario.map, hex) != nullptr, "saved victory hex is outside the scenario map");
     }
+    // Owner byte (#77): .MHX field 7, then the saved entries, then each on-board unit's hex. A save
+    // written since the load seed holds every owned hex, so this is the identity on it. An older save
+    // holds only stepped and placed hexes; its vacated start hexes read field 7 (pins-77.md §5).
+    {
+        std::unordered_map<int, int> saved = std::move(state.vpOwner);
+        state.vpOwner.clear();
+        seedOwnersFromMap(state, scenario.map);
+        for (const auto& [hex, owner] : saved) state.vpOwner[hex] = owner;
+        stampOccupantOwners(state, scenario.map);
+    }
     for (const auto& unit : state.units) {
         const auto& occupants = state.unitsAt(unit.hexId);
         require(occupants.size() <= 2, "saved hex exceeds the stacking limit");

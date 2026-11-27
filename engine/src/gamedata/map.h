@@ -30,7 +30,9 @@ struct MapHex {
     // (004664c0) as elevGrid[hex] AND by the STATIC PIN's own climb-penalty
     // step 7 (`D.elev > S.elev` adds the delta to Move).
     int elevGrid = 0;
-    int u7 = 0;             // field 7
+    // field 7: the cell owner byte +0x3c (loader 413fa1): 0, 1, or 2 = unowned. Defaults to 2, the
+    // grid reset's value (0049a090, 49a19a), so a hand-built map seeds no owner.
+    int u7 = 2;
     std::vector<int> list8;                 // field 8
     // field 9: this hex's own .MLB label id (99999 = none). Resolved Stage 5
     // Task 2: loader_ReadMhxHexGrid (00413d10) stores this raw value per hex;

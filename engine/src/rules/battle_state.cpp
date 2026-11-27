@@ -5,6 +5,7 @@
 
 #include "assets/parse_util.h"
 #include "gamedata/branch_rank.h"
+#include "rules/movement.h"
 
 namespace cwg2 {
 
@@ -286,7 +287,19 @@ BattleState buildBattleState(const ScenarioSet& set) {
                 "(orders.md; distinct from the runtime reachability gate)");
         st.addUnit(unit);
     }
+    seedOwnersFromMap(st, set.map);
+    stampOccupantOwners(st, set.map);
     return st;
+}
+
+void seedOwnersFromMap(BattleState& state, const ScenarioMap& map) {
+    for (const MapHex& hex : map.hexes)
+        if (hex.u7 == 0 || hex.u7 == 1) state.vpOwner[hex.hexId] = hex.u7;
+}
+
+void stampOccupantOwners(BattleState& state, const ScenarioMap& map) {
+    for (const BattleUnit& unit : state.units)
+        if (BattleState::occupiesBoard(unit) && hexAt(map, unit.hexId)) state.vpOwner[unit.hexId] = unit.side;
 }
 
 void awardVp(BattleState& state, int side, int n) {

@@ -559,3 +559,40 @@ TEST_CASE("corpus: CHAMP1 org 98's pool resolves the duplicated .LDR id 21012 to
     CHECK(st.orgs[98].id == 20110);
     CHECK(st.orgs[98].poolIdx == std::array<int, 4>{726, 1039, -1, -1});
 }
+
+// #77 (pins-77.md §7): the owner byte at load is .MHX field 7 where it is 0 or 1 (413fa1), then each
+// at-start unit's side on its hex (00412950's occupant loop, 412b1d). Field 7 == 2 is unowned (no
+// entry). A pending reinforcement, an off-board unit and a unit off the map stamp nothing.
+TEST_CASE("#77 buildBattleState seeds the owner byte from field 7, then each placed unit's hex") {
+    ScenarioSet set = makeSet({
+        makeUnitWithStats(/*id=*/1, /*side=*/1, /*hexId=*/0, /*arrivalTurn=*/0, 50, 50),     // over field 7 == 0
+        makeUnitWithStats(/*id=*/2, /*side=*/0, /*hexId=*/1, /*arrivalTurn=*/0, 50, 50),     // over field 7 == 2
+        makeUnitWithStats(/*id=*/3, /*side=*/1, /*hexId=*/102, /*arrivalTurn=*/3, 50, 50),   // pending
+        makeUnitWithStats(/*id=*/4, /*side=*/1, /*hexId=*/99999, /*arrivalTurn=*/0, 50, 50), // off-board
+        makeUnitWithStats(/*id=*/5, /*side=*/1, /*hexId=*/505, /*arrivalTurn=*/0, 50, 50),   // off the 2x3 map
+    });
+    set.map.info.xsize = 2;
+    set.map.info.ysize = 3;
+    const std::array<int, 6> field7 = {0, 2, 1, 0, 2, 0};  // hexes 0, 1, 2, 100, 101, 102
+    for (int col = 0; col < 2; ++col)
+        for (int row = 0; row < 3; ++row) {
+            MapHex hex;
+            hex.hexId = col * 100 + row;
+            hex.u7 = field7[size_t(col * 3 + row)];
+            set.map.hexes.push_back(hex);
+        }
+    const BattleState st = buildBattleState(set);
+    CHECK(st.ownerAt(0) == 1);    // the occupant over field 7
+    CHECK(st.ownerAt(1) == 0);    // the occupant over unowned
+    CHECK(st.ownerAt(2) == 1);    // empty: field 7
+    CHECK(st.ownerAt(100) == 0);  // empty: field 7
+    CHECK(st.ownerAt(101) == kUnownedHex);
+    CHECK(st.vpOwner.count(101) == 0);
+    CHECK(st.ownerAt(102) == 0);  // the pending reinforcement does not stamp
+    CHECK(st.vpOwner.count(505) == 0);
+    CHECK(st.vpOwner.size() == 5);
+}
+
+TEST_CASE("#77 MapHex::u7 defaults to 2 (0049a090's reset value), so a hand-built map seeds no owner") {
+    CHECK(MapHex{}.u7 == kUnownedHex);
+}

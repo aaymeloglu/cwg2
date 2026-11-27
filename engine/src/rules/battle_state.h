@@ -212,8 +212,8 @@ struct BattleState {
     // The cell owner byte +0x3c, sparse: an absent hex is kUnownedHex (exact, since nothing stores 2
     // after load). Read it through ownerAt. The static supply flag +0x98[side] is the map's
     // (isSupplyHex), not this. Cumulative VP awards: state.md.
-    // Not seeded at load: the original starts each occupied hex owned by its occupant and each empty
-    // hex at .MHX field 7 (00412b90 at 40556f; orders.md "Stage 26", #77). Decrement-on-loss is unresolved.
+    // Seeded at load (buildBattleState): each empty hex at .MHX field 7, each occupied hex by its
+    // occupant (00412b90 at 40556f; orders.md "Stage 29 — #77").
     std::unordered_map<int, int> vpOwner;
     std::array<int, 2> vpAccrued{}, vpHexValue{};
     std::array<int, 2> supplyPool{}; // .SCF supply; oracle BULL1 10000/40000
@@ -302,8 +302,16 @@ private:
 };
 
 // Splits authored units into placed/pending/off-board, resolves runtime
-// references, and enforces the original load-time two-unit cap (00405ff0).
+// references, enforces the original load-time two-unit cap (00405ff0), and
+// seeds the owner byte (seedOwnersFromMap, then stampOccupantOwners).
 BattleState buildBattleState(const ScenarioSet& set);
+
+// The owner byte as the .MHX leaves it: field 7 where it is 0 or 1 (stored raw at 413fa1 over the
+// grid reset's 2, 49a19a). Adds entries; does not clear.
+void seedOwnersFromMap(BattleState& state, const ScenarioMap& map);
+// 00412950's occupant loop (00412b90 at 40556f after the .UDT): each unit on the board takes its hex
+// for its side (412b1d), in unit order. Pending reinforcements and off-map hexes are skipped.
+void stampOccupantOwners(BattleState& state, const ScenarioMap& map);
 
 // The `vpAccrued[side] += n; vpHexValue[side] += n;` pair-write every real
 // VP source in the original applies together (`g_BattleVpBySide`/
