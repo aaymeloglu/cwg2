@@ -352,6 +352,8 @@ constexpr int kFigurineGroupX[2][3] = {{0, 80, 160}, {240, 320, 400}};
 constexpr int kCardBaseX[2] = {0, 0x104};  // DAT_004f2d20 / DAT_004f2d58
 
 // SCRNPART.LBM cells (FUN_004554b0), all opaque except the supply pips.
+// Stat-block plate DAT_004f2cb4[1] (state 1 = compact), opaque 145x60, both panels.
+constexpr int kPlateSrcX = 0x91, kPlateSrcY = 0x99, kPlateW = 0x91, kPlateH = 0x3c;
 constexpr int kIconSrcX[2] = {0x228, 0x244};  // DAT_004f2ce4.. / DAT_004f2cf0..
 constexpr int kIconW = 28;
 struct IconCell { int srcY, h, dstY; };
@@ -922,8 +924,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const int sx = statRect.x, sy = statRect.y;
     const bool compact = !expandedView_[size_t(side)];
 
+    // 0. Plate: FUN_0049afd0 draws base + state at the sub-rect origin first.
     // 1. Icon column: boot, supply, rifleman.
     if (compact && sheetLoaded_) {
+        blitImageRect(fb, sheet_, kPlateSrcX, kPlateSrcY, kPlateW, kPlateH, sx, sy);
         for (const IconCell& c : kIconCells)
             blitImageRect(fb, sheet_, kIconSrcX[side], c.srcY, kIconW, c.h, sx + kIconDstX, sy + c.dstY);
     }

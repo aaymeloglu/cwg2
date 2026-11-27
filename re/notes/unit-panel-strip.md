@@ -50,6 +50,21 @@ x = `0x104` (260) + 20k; k = 0..12. Day row y=`0x139` (313) -> frames
 | `DAT_004f2d9c` / `d98` | `0x266` / `0x26b`, `0x60` | 5x12 | yes | panel 0 supply pip: full group / single |
 | `DAT_004f2da0` / `da4` | `0x273` / `0x278`, `0x60` | 5x12 | yes | panel 1 supply pip: full group / single |
 
+## Stat-block plate (`FUN_0049afd0`, `FUN_00478560`)
+
+`FUN_00478560` (`ui_Unit1WndProc`'s WM_CREATE) fills the 4-row table
+`DAT_005286c0` with {id, base frame, state}, stride 12. Row 1 (the stat
+block) has base = `DAT_004f2cb4[0]`. `FUN_004554b0` slices
+`DAT_004f2cb4[0..3]` as 145x60 (`0x91 x 0x3c`) opaque SCRNPART cells at
+x = 0, `0x91`, `0x122`, `0x1b3` on y = `0x99`, and `[4..5]` at x = 0, `0x91`
+on y = `0xd5`. `FUN_0049afd0` (`0049afd0.c:113-120`) draws
+`sprite_PutSprite(base + state)` at the sub-rect origin before the element's
+contents. State is `DAT_005286c8[row*3]`: `FUN_0047b590` resets it to 0 when
+no unit is selected; `ui_DrawUnitStatBlock` sets it to 1 (`0049d120`,
+`(&DAT_005286c8)[param_2 * 3] = 1`); 2 is the expanded view. So the compact
+plate is `DAT_004f2cb4[1]` = SCRNPART (`0x91`,`0x99`), for both panels. The
+expanded plate (frame 2) belongs with the out-of-scope parchment layout.
+
 ## Draw list of `ui_DrawUnitStatBlock` (`0049d120`), in paint order
 
 1. Icon column (`0049d120:0x524-0x526`): boot at (+3,+4), blank at (+3,+0x16),

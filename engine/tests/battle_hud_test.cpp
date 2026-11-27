@@ -56,6 +56,7 @@ constexpr int kBackgroundFill = 50;
 // The unit strip's SCRNPART cells (re/notes/unit-panel-strip.md), each its
 // own index. Pip cells keep column 0 at index 0 to show the colour key.
 constexpr uint8_t kIconFill[2][3] = {{220, 221, 222}, {223, 224, 225}};  // boot, supply, rifleman
+constexpr uint8_t kPlateFill = 226;  // compact stat-block plate, SCRNPART (0x91,0x99) 145x60
 constexpr uint8_t kMeterFrameFill = 230;
 constexpr uint8_t kMeterFillByTier[3] = {231, 232, 233};  // low, mid, high
 constexpr uint8_t kStrengthEffFill = 234, kStrengthMenFill = 235;
@@ -104,6 +105,7 @@ void writeScrnpart(const fs::path& path) {
         fill(iconX[p], 0x71, 28, 17, kIconFill[p][1]);
         fill(iconX[p], 0x82, 28, 17, kIconFill[p][2]);
     }
+    fill(0x91, 0x99, 0x91, 0x3c, kPlateFill);
     fill(0x260, 0x5f, 3, 52, kMeterFrameFill);
     for (int t = 0; t < 3; ++t) fill(0x266 + 3 * t, 0x5f, 3, 1, kMeterFillByTier[t]);
     fill(0x270, 0x5f, 4, 1, kStrengthEffFill);
@@ -1336,6 +1338,8 @@ TEST_CASE("compact strip: icon column, figurines and type card from each panel's
         const IndexedFramebuffer fb = renderPanel(h, hud, m, side);
         const int sx = kStatX[side], sy = kStatY;
         INFO("side " << side);
+        CHECK(fb.pixel(sx, sy) == kPlateFill);                              // plate, both panels
+        CHECK(fb.pixel(sx + 144, sy + 59) == kPlateFill);
         CHECK(fb.pixel(sx + 3 + 27, sy + 4) == kIconFill[side][0]);       // boot
         CHECK(fb.pixel(sx + 3 + 27, sy + 0x16) == kIconFill[side][1]);    // supply (no pips: supply 0)
         CHECK(fb.pixel(sx + 3 + 27, sy + 0x27 + 16) == kIconFill[side][2]);  // rifleman
@@ -1533,7 +1537,7 @@ TEST_CASE("expanded view swaps the strip art for Org/Hlt/Mor/Sup/Ql/Ex text, kee
     REQUIRE(hud.expandedView(0));
     IndexedFramebuffer expanded;
     hud.render(h.ctx, expanded, m, cam);
-    for (const uint8_t art : {kIconFill[0][0], kMeterFrameFill, kMeterFillByTier[2], kPipFullFill[0]})
+    for (const uint8_t art : {kPlateFill, kIconFill[0][0], kMeterFrameFill, kMeterFillByTier[2], kPipFullFill[0]})
         CHECK_FALSE(rectHasIndex(expanded, sx, sy, 145, 60, art));
     CHECK_FALSE(rectHasIndex(expanded, sx, sy, 145, 60, kInkGold));
     // The text grid (col0 = x+32, col1 = x+74, rows from y+2) in the font's ink.
