@@ -3668,3 +3668,21 @@ Bytes via `re/export/stage15-evidence/disasm.py` (`0044d2b0..44d3ca`, and `--xre
   the attack's slots.
 - Test: `charge_test.cpp` "the Charge credit lands before CR 1 setup…" (unit 0 charges with 5 rolls; its
   final stat9 is the refresh at history 5, 13; the old order left 12).
+
+## Stage 28 — #55 the other `0046c670` callers (2026-11-26, notes only)
+
+Pins: `re/export/stage28-evidence/pins-55.md` (one pass, labelled B/D/I). No behaviour change; the caller
+map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`).
+
+- `46bca2` (`0046b2d0`, org editor id 0x45e), `46c5ba` (`0046c560` from `46c513`, delete-org dialog 0x8f)
+  and `4dc089` (`004db850`, Add/Edit Brigade dialog 0x9e): editor dialogs, not ported. In play they are
+  reachable only through the Alt+U accelerator, which maps to 0x9cb6 with no editor gate (#106).
+- `4bc5f5` (`004bc390` case 0): the engineer unit is consumed by its work. Belongs to #87.
+- `44d075` (`0044cfa0`, the 'E' command): the unit exits the board for VP, and its supply goes back to the
+  pool. Belongs to #76.
+- `497832` / `497fd5` (`00497760` / `00497f60`): the half-start sweep. The slot skip is ported (#84); the
+  flee-or-surrender body is #45.
+- **Caution.** An exited (`44d075`) or consumed (`4bc5f5`) unit keeps its men and is not a casualty. It
+  needs its own "left the roster" state, honoured by `removedFromRoster`, distinct from
+  `kOutcomeRemoved`. Elsewhere outcome 5 means trapped: `retreat.cpp` zeroes its men, the wrapper tail
+  adds it to the report's Casualties (Stage 25) and melee treats it as surrender or destroy.
