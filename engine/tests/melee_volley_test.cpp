@@ -1235,3 +1235,53 @@ TEST_CASE("CR 1 setup stores a refreshed stat9 for every defender slot, then the
         }
     }
 }
+
+TEST_CASE("The Charge credit reaches CR 1 setup: a Charge of 5 rolls from history 0 fights exactly as a free Charge "
+          "from history 5 (0044d2b0 44d383 before 44d3c2; #105)",
+          "[stage28][charge-credit-order]") {
+    // Unit zero (the pricing and credited unit, DAT_005f3168) is the charger here. Credited before the wrapper,
+    // both attacks' setup refreshes read history 5, so only the pool and the price differ. Credited after the
+    // setup refresh, the first reads history 0 and its stat9 is one lower for the whole attack.
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        const CombatFixture t;
+        const RuleTables tables = tablesOf(t);
+        const auto model = [&](int history) {
+            BattleModel m = heldChargePair(t, rear);
+            m.state.scenarioLevel = 3;  // k = 0.05: the Firepower row shows a point of stat9
+            m.state.units[0].historyStat = history;
+            m.state.moralePool[0] = 100000;
+            return m;
+        };
+        // One point of stat9 shows in the attacker's shot (00466190) and in its Firepower term.
+        BattleModel atFive = model(5);
+        BattleModel atZero = model(0);
+        const BattleState setupFive = stateAtSetup(atFive.state, tables, {1, 0});
+        const BattleState setupZero = stateAtSetup(atZero.state, tables, {1, 0});
+        REQUIRE(setupFive.units[0].stat9 == setupZero.units[0].stat9 + 1);
+        REQUIRE(firePowerDeterministic(setupFive, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
+                                       t.map, FirePowerContext{}, kBeginner) !=
+                firePowerDeterministic(setupZero, 0, 1, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
+                                       t.map, FirePowerContext{}, kBeginner));
+
+        AttackOptions rolled;
+        rolled.charge = true;
+        rolled.chargeRolls = 5;
+        AttackOptions free;
+        free.charge = true;
+        free.chargeRolls = 0;
+        const AttackResult r = attackOnce(atZero.state, t, rolled);
+        const AttackResult f = attackOnce(atFive.state, t, free);
+        REQUIRE(r.ok);
+        REQUIRE(f.ok);
+        REQUIRE(r.charged);
+        REQUIRE(r.chargeCost > 0);
+        REQUIRE(f.chargeCost == 0);
+        CHECK(r.exchanges == f.exchanges);
+        CHECK(r.attackerFirePowerDelta == f.attackerFirePowerDelta);
+        CHECK(r.defenderFirePowerDelta == f.defenderFirePowerDelta);
+        CHECK(r.defenderCasualties == f.defenderCasualties);
+        CHECK(r.attackerCasualties == f.attackerCasualties);
+        CHECK(atZero.state.units == atFive.state.units);  // history 5 in both; every stat9 store agrees
+    }
+}

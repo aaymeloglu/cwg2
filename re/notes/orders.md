@@ -3664,9 +3664,13 @@ Bytes via `re/export/stage15-evidence/disasm.py` (`0044d2b0..44d3ca`, and `--xre
   the setup refresh (and so the exchange's stat9 reads and the "before" Firepower sum), and the tail
   refresh, so the stored stat9 is no longer one refresh behind its history. In exchange 2 a routed unit 0
   is clamped after the credit: history 15 with 5 rolls ends at 15, not 17.
-- **Moved numbers.** None. Every existing Charge test prices off an off-board unit 0, which is never in
-  the attack's slots.
-- Test: `charge_test.cpp` "the Charge credit lands before CR 1 setup…" (unit 0 charges with 5 rolls; its
+- **Moved numbers.** None (suite green, nothing re-pinned). The `charge_test.cpp` cases price off an
+  off-board unit 0; `melee_volley_test.cpp`'s `heldChargePair` charges with unit 0 but with 0 rolls. Nothing
+  in `melee_resolution.cpp` or `attack_steps.cpp` reads `result.charged` or `result.chargeCost`, which are
+  now set before the exchange.
+- Tests (`[charge-credit-order]`): `melee_volley_test.cpp` "The Charge credit reaches CR 1 setup…" (a
+  5-roll Charge from history 0 fights exactly as a free Charge from history 5, melee and rear; this one
+  sees the setup store), and `charge_test.cpp` "the Charge credit lands before CR 1 setup…" (unit 0's
   final stat9 is the refresh at history 5, 13; the old order left 12).
 
 ## Stage 28 — #55 the other `0046c670` callers (2026-11-26, notes only)
