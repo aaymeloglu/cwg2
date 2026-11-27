@@ -395,7 +395,8 @@ with three corrections to the pin above:**
    accumulator's own writer stays NOT LOCATED, so this scales zeros for now).
 
 **VP accrual mechanism — CAPTURE-DRIVEN, re-confirmed against the shards
-(Task 12).** No per-turn passive tick exists; `input_ApplyOrgCaptureCommand`
+(Task 12).** No per-turn passive tick exists [WRONG (Stage 29): `0045a8a0` accrues each held non-supply hex's
+`list8[side]` on every `004bf710` call; unported, #108]; `input_ApplyOrgCaptureCommand`
 awards `.MHX` field 8 (`list8[side]`) to BOTH `g_VpHexValueBySide[side]` and
 `g_BattleVpBySide[side]` on the occupation/ownership flip. `rules/movement.cpp`'s
 `executeMove` fires the award on the flip TO the moving unit's side
