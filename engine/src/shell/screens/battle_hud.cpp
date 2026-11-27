@@ -353,12 +353,13 @@ constexpr int kCardBaseX[2] = {0, 0x104};  // DAT_004f2d20 / DAT_004f2d58
 
 // SCRNPART.LBM cells (FUN_004554b0), all opaque except the supply pips.
 // Stat-block plate DAT_004f2cb4[1] (state 1 = compact), opaque 145x60, both panels.
-constexpr int kPlateSrcX = 0x91, kPlateSrcY = 0x99, kPlateW = 0x91, kPlateH = 0x3c;
+// Frame 0 (state 0, no unit selected) is at (0, 0x99).
+constexpr int kPlateSrcX = 0x91, kEmptyPlateSrcX = 0, kPlateSrcY = 0x99, kPlateW = 0x91, kPlateH = 0x3c;
 constexpr int kIconSrcX[2] = {0x228, 0x244};  // DAT_004f2ce4.. / DAT_004f2cf0..
 constexpr int kIconW = 28;
 struct IconCell { int srcY, h, dstY; };
 constexpr IconCell kIconCells[3] = {{0x5f, 18, 4}, {0x71, 17, 0x16}, {0x82, 17, 0x27}};  // boot, supply, rifleman
-constexpr int kMeterSrcY = 0x5f;
+constexpr int kStripCellSrcY = 0x5f;
 constexpr int kMeterFrameSrcX = 0x260, kMeterFrameW = 3, kMeterFrameH = 52;  // DAT_004f2cfc/d00
 constexpr int kMeterFillSrcX = 0x266;  // + 3 * tier: DAT_004f2d74/d78/d7c, 3x1
 constexpr int kStrengthEffSrcX = 0x270, kStrengthMenSrcX = 0x274, kStrengthW = 4;  // DAT_004f2d80/d84
@@ -555,7 +556,7 @@ void stampVerticalBar(IndexedFramebuffer& fb, const IndexedImage& sheet, int src
                       int value, int x, int baseY) {
     if (value <= 0) return;
     const int rows = (value + 1) / 2;
-    for (int i = 0; i < rows; ++i) blitImageRect(fb, sheet, srcX, kMeterSrcY, w, 1, x, baseY - i);
+    for (int i = 0; i < rows; ++i) blitImageRect(fb, sheet, srcX, kStripCellSrcY, w, 1, x, baseY - i);
 }
 
 // FUN_0049c310's scale: value * 84 / origMen, 84 when origMen == 0.
@@ -872,25 +873,30 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
 
 void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                               int side) const {
+    // smallFont also serves the panel digits: drawPanelNumber reads the raw
+    // strip at (0,0x19), so its sheet must be the whole FONTS.LBM.
     const FontAtlas* font = ctx.smallFont.get();       // black-ink digits (FONTS.LBM kSmallFontSpec)
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
+    const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
+    const Rect panel = panelRect(side);
+    // `idx` indexes model.state.units; `u` (its roster record) is only read
+    // for the org name, everything else comes off `bu`.
+    const int idx = lastSelected_[size_t(side)].value_or(-1);
+    if (idx < 0 || size_t(idx) >= model.state.units.size()) {
+        // No unit: FUN_0047b590 resets the state to 0, and FUN_0049afd0 still
+        // draws base + 0 at the stat sub-rect, whatever the toggle.
+        if (sheetLoaded_)
+            blitImageRect(fb, sheet_, kEmptyPlateSrcX, kPlateSrcY, kPlateW, kPlateH, panel.x + layout.stat.x,
+                         panel.y + layout.stat.y);
+        return;
+    }
     if (!font) return;
-    if (!lastSelected_[size_t(side)]) return;
-    // `idx` indexes model.state.units (Task 6 -- previously roster.units
-    // directly). `u` (the roster record it was built from, via rosterIndex
-    // -- same variable name map_renderer.cpp's drawOccupant uses for the
-    // identical join) stays for display-only reads (org name); position/
-    // men/side/stat reads below come off `bu`.
-    const int idx = *lastSelected_[size_t(side)];
-    if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
     const Roster& roster = model.set.roster;
     // nullptr on a stale/out-of-range rosterIndex: only the org-name draw below
     // needs `u`; every other read in this method comes off `bu`.
     const UnitRecord* u = unitRecordOf(bu, roster);
 
-    const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
-    const Rect panel = panelRect(side);
 
     // Leader name and org name: two INDEPENDENT text draws at their own
     // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's citation
@@ -986,17 +992,17 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
                 blitImageRect(fb, sheet_, kPipSingleSrcX[side], kPipSrcY, kPipW, kPipH, pipX, sy + kPipY,
                              /*colorKey0=*/true);
 
-            // 10. Meters (FUN_0049c3f0): frames, then org/health/morale fills.
+            // 10. Meters (FUN_0049c3f0): frames, then morale, org, health fills.
             for (const int mx : kMeterX)
-                blitImageRect(fb, sheet_, kMeterFrameSrcX, kMeterSrcY, kMeterFrameW, kMeterFrameH, sx + mx,
+                blitImageRect(fb, sheet_, kMeterFrameSrcX, kStripCellSrcY, kMeterFrameW, kMeterFrameH, sx + mx,
                              sy + kMeterFrameY);
-            const struct { int value, tier; } meters[3] = {
-                {bu.stat7, meterFillTier(bu.stat7)},
-                {bu.stat8, meterFillTier(bu.stat8)},
-                {bu.stat9, kMoraleFillTier}};
-            for (int i = 0; i < 3; ++i)
-                stampVerticalBar(fb, sheet_, kMeterFillSrcX + 3 * meters[i].tier, kMeterFrameW, meters[i].value,
-                                 sx + kMeterX[i], sy + kMeterBaseY);
+            const struct { int x, value, tier; } meters[3] = {
+                {kMeterX[2], bu.stat9, kMoraleFillTier},
+                {kMeterX[0], bu.stat7, meterFillTier(bu.stat7)},
+                {kMeterX[1], bu.stat8, meterFillTier(bu.stat8)}};
+            for (const auto& mt : meters)
+                stampVerticalBar(fb, sheet_, kMeterFillSrcX + 3 * mt.tier, kMeterFrameW, mt.value, sx + mt.x,
+                                 sy + kMeterBaseY);
 
             // 11. Strength bar (FUN_0049c310): current men, then effective strength.
             stampVerticalBar(fb, sheet_, kStrengthMenSrcX, kStrengthW, strengthBarValue(bu.men, bu.origMen),

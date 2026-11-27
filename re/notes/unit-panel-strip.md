@@ -62,7 +62,8 @@ on y = `0xd5`. `FUN_0049afd0` (`0049afd0.c:113-120`) draws
 contents. State is `DAT_005286c8[row*3]`: `FUN_0047b590` resets it to 0 when
 no unit is selected; `ui_DrawUnitStatBlock` sets it to 1 (`0049d120`,
 `(&DAT_005286c8)[param_2 * 3] = 1`); 2 is the expanded view. So the compact
-plate is `DAT_004f2cb4[1]` = SCRNPART (`0x91`,`0x99`), for both panels. The
+plate is `DAT_004f2cb4[1]` = SCRNPART (`0x91`,`0x99`), for both panels. With
+no unit selected the panel still draws frame 0 = SCRNPART (0,`0x99`). The
 expanded plate (frame 2) belongs with the out-of-scope parchment layout.
 
 ## Draw list of `ui_DrawUnitStatBlock` (`0049d120`), in paint order

@@ -87,7 +87,8 @@ public:
 
     // Copies a raw w x h rect of the source sheet, colour 0 transparent and
     // out-of-sheet pixels skipped. For render_BuildFontFixed strips, whose
-    // cells are not laid out as the ASCII block carve() walks.
+    // cells are not laid out as the ASCII block carve() walks. drawTextPreserve
+    // blits each glyph cell through this too.
     void drawSheetRect(IndexedFramebuffer& fb, int srcX, int srcY, int w, int h,
                        int dstX, int dstY) const;
 

@@ -1353,6 +1353,42 @@ TEST_CASE("compact strip: icon column, figurines and type card from each panel's
     }
 }
 
+TEST_CASE("an empty panel draws plate frame 0 at the stat sub-rect, whatever the toggle", "[battle_hud]") {
+    Harness h;
+    // Frame 0 at SCRNPART (0,0x99): give it its own fill over the synthetic sheet.
+    {
+        IndexedImage img = loadLbm(h.dir / "PICS" / "SCRNPART.LBM");
+        for (int y = 0x99; y < 0x99 + 0x3c; ++y)
+            for (int x = 0; x < 0x91; ++x) img.pixels[size_t(y) * 640 + x] = 227;
+        writePbm(h.dir / "PICS" / "SCRNPART.LBM", img.pixels);
+    }
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    Camera cam(10, 10);
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+    for (int side = 0; side < 2; ++side) {
+        INFO("side " << side);
+        CHECK(fb.pixel(kStatX[side], kStatY) == 227);
+        CHECK(fb.pixel(kStatX[side] + 144, kStatY + 59) == 227);
+        CHECK_FALSE(rectHasIndex(fb, kStatX[side], kStatY, 145, 60, kPlateFill));
+    }
+
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));  // expand the left panel
+    IndexedFramebuffer expanded;
+    hud.render(h.ctx, expanded, m, cam);
+    CHECK(expanded.pixel(kStatX[0] + 70, kStatY + 30) == 227);
+
+    hud.noteSelection(0, 0);  // a selected unit swaps in its own plate (expanded: none drawn)
+    IndexedFramebuffer selected;
+    hud.render(h.ctx, selected, m, cam);
+    CHECK_FALSE(rectHasIndex(selected, kStatX[0], kStatY, 145, 60, 227));
+    CHECK(selected.pixel(kStatX[1], kStatY) == 227);
+}
+
 TEST_CASE("compact strip: night load picks the night figurine and card frames", "[battle_hud]") {
     Harness h;
     BattleHud hud;
