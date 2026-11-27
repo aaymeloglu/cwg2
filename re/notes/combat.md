@@ -8376,6 +8376,8 @@ it. **The resolution path does read it:** the setup seeds (`495fde`, `49602a`, `
 (`46453f`), and `0045c1e0` inside `00497760`'s tree (`45c9ca`, whose unit is not pinned). Whether
 a routed unit has the AP the ladders demand is U, so whether a seeded AO of 2 occurs in play is
 U.
+**Settled in Stage 29 (#86):** it can, on the human path; the ranged and short seeds are ported (see that
+section).
 
 **Port today:** `outcomeCode` (`rules/battle_state.h:80`, `isRouted` `:95`); automatic rally
 `rules/orders.cpp:660-692`, manual `:831`; the combat path writes it (`rules/retreat.cpp:150`, `:266`,
@@ -9414,6 +9416,7 @@ defender slots keep their pre-fire `00464330` values for the `48e5aa` gate. The 
 resolves (entry `+0xac` 0, one attacker slot). This extends the Q17 bound (whether a unit with a non-zero
 `+0xac` can attack is U); issue to be filed by the coordinator. Mutation checks: `re/export/stage21-evidence/mutate.py`
 (11 mutations of the gates, the hexes, the overlay clear, the cell rebuild and the restore; all killed).
+(Ported in Stage 29, #86, except the two-slot case.)
 
 ## Stage 27 — #51: `0048dee0`'s lift and unconditional `00498990(0)` (2026-11-26)
 
@@ -9514,3 +9517,58 @@ Pins: `re/export/stage28-evidence/pins-54.md` (bytes via `re/export/stage15-evid
   (unit 21) logs the defender's stat9 as 70, not 71. A temporary probe (reverted) found the only reads of
   a leader below health 98 in the set: unit 21's leader 753 at health 92 (factor 97: u6 75 → 72, u7 73 → 70,
   u8 70 → 67). When that leader was wounded was not traced. The other 20 runs are unchanged.
+
+## Stage 29 — #86: the attacker slot seeded from `+0xac` in the ranged and short exchanges (2026-11-26)
+
+Pins: `re/export/stage29-evidence/pins-86.md` (with its correction at the end). Labels as there.
+
+**Conclusion (b).** The human order path has no `+0xac` gate (`004161e0`, `00416c10`, both ladders, `0044d2b0`
+and their callees to depth 3: one hit, the defender read at `4639c1`). A routed (2) Heavy Artillery battery,
+Frigate, Gunboat or Mortar Gunboat (Form Change 0, so the ranged ladder's formation rung does not hold it) can
+fire, and a Specialist can open a short attack once its stat7 clears rung 4. This is the original's behaviour,
+not a defect, so it is ported faithfully. This settles Q17's open item ("whether a unit with a non-zero
+`+0xac` can attack"). The AI is diverted at `475c36` (`ai_DrlExecuteOrder`: order → 0x47 for `+0xac` 2); its
+other entry points into `00476e60` were not closed.
+
+**Seed** (bytes): `00495ea0` `49600a..49602a`: `[0x519e38]` ← `[0x6027a8]` (A0), `[0x519e48]` ← A0 `+0xac`.
+
+**`0048dee0`** (bytes):
+- `48e129` `004654d0` once; `48e133 cmp [0x519e48],1` → × `[0x4ea478]` = 0.25, `48e15f cmp [0x519e48],2` → ×
+  `[0x4ea480]` = 1/6, each through `00475250` (round half away). Constants read from the image this pass.
+- `48e387 cmp [0x519e48],0; jne 48e440`: a non-zero seed skips the whole `00463df0` pass (and its `48e3db`
+  stat7 ← 1, `004671a0(D, 0, 6)` store). The per-defender `48e46d` step then runs `00463f20` for a slot of 0;
+  the slots hold the pre-fire `00464330` values (`48e0d1`), unported (#67), so the port sends each defender to
+  `retreatCheck` alone.
+- `00462190(0)` at `48e55a` weighs the attacker slot (`46231d..46237a`: 1, 2, 5), which `0048dee0` never
+  writes, so it reads the seed.
+- `48e54c 00498990(0)` with a seeded slot takes the slot-1 or slot-2 tail. That call and the lift before it
+  are #51's (awaiting a ruling): not ported here.
+
+**`0048e740`** (bytes):
+- No attacker-seed fire scale (the pins' `48ee31..48ee66` is the counter-battery shot of a defender, keyed on
+  the defender's slot; #11).
+- Attacker check `48f27c..48f330` when `48f251` passes: `00463df0` non-zero → slot 2 and the store
+  (`48f2a7`, `48f2be`); `48f30e cmp [slot],2; je` skips `00463f20`, else `48f323` slot ← `00463f20`. A seed of
+  2 stays 2; a seed of 1 is overwritten.
+- Attacker resolution `48f42f..48f4cf` for a non-zero slot, from the check or the seed: 2 → formation 0
+  (`48f450`), `+0xac` ← slot (`48f46c`); `00498990(slot index)` (`48f4bd`).
+- `48f50d..48f53c`: every attacker slot non-zero → `0040c920([0x519e74])`.
+
+**Port** (`resolveFireExchange`, `rules/combat.cpp`): `attackerSlot` starts at the attacker's `outcomeCode`.
+Short: `fireShot(..., shooterSlotOutcome)` scales by `scaleBySlotOutcome` (`rules/attack_steps.h`, now shared
+with the melee volleys); `routCheckRuns` false skips routCheck and its store for the defenders; the aggregate's
+attacker input is `meleeSlotOutcomeKind(seed)`. Ranged: `moraleCheckWithRoutStore(..., slotBefore)` gives the
+`48f30e` rule; a non-zero slot takes the existing collapse and `relocateBrokenAttacker`; `BrokenSides::attacker`
+follows it. A lone unlifted battery is admitted on its own hex by `00498990` step 1, so it does not move: the
+withdrawal in play is `00497760(A, 1)` (#45, unported); a stacked one is moved by step 2 or 3.
+
+Bounds kept: one attacker slot (A1, `[0x519e7c]` == 2, seeded from the stack mate at `4960a2`, #11); an
+attacker destroyed by the port's return round takes no attacker block (no such round in the original); the
+`0048dee0` attacker tail (#51); pre-fire `00464330` slots (#67).
+
+**Tests** (`engine/tests/combat_morale_test.cpp`, `[stage29]`): each case against the same attack at seed 0.
+No existing test number moved. **Mutation check** `re/export/stage29-evidence/mutate_s29_86.py`: 10 mutants
+(seed 0, no short scale, scale on ranged, swapped constants, truncating scale, no `48e387` skip, skip on ranged,
+no `48f30e`, attacker block only after a check, aggregate ignores the seed), all killed. **Grinds** (21-run
+set, `grinds_s29_86.sh` / `.log`): no output changes; a probe found no attack in the set opening with a
+non-zero `+0xac`, so the set does not exercise it.

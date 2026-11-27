@@ -1,0 +1,8 @@
+# Stage 29 #86 grinds: grinds_s29_86.sh (the Stage 16 21-run set, copied from stage28) at main (8dfcd0b) and at
+# 16fff31 (#86), plus a probe binary (16fff31 + a temporary stderr print in resolveFireExchange whenever the
+# seeded attacker slot is non-zero; reverted). All 63 runs exit 0.
+=== main -> 16fff31
+no file differs (stdout, stderr less the 'wrote <ppm>' line, combat logs, screenshots)
+=== probe
+0 PROBE86 lines in 21 runs: no ranged or short attack in this set opens with a non-zero +0xac, so the
+change is not exercised here (unchanged by construction, not by evidence).
