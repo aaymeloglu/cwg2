@@ -88,7 +88,7 @@ TEST_CASE("Real UNITTYPE projector and Grass approach contract", "[corpus][stage
     CHECK(state == before);
     auto executed = state;
     UndoStack undo;
-    REQUIRE(executeMovePath(executed, 0, p.movement.path, types, map, tiles, terrain, trans, &undo).ok);
+    REQUIRE(executeMovePath(executed, 0, p.movement.path, {types, weapons, map, tiles, terrain, trans}, &undo).ok);
     CHECK(executed.units[0].hexId == 102); CHECK(executed.units[0].mp == 10);
     REQUIRE(prepareAttackFormation(executed, 0, {types, weapons, map, tiles, terrain, trans}, kBeginnerNoLog).ok);
     CHECK(executed.units[0].formation == 1); CHECK(executed.units[0].mp == 7);

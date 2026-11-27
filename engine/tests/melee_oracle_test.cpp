@@ -366,12 +366,11 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
         // 00467c80 history writer (#42) is unported (e.g. a5's attacker 0 vs 16). stat9 is compared without
         // its history term (round(0.2 x historyStat), 00467860) for the same reason. a5's attacker 1013 reads
         // the captured hex 6959 after the Abatis strip (#61: 0040c920 -> 004102b0 at 48b6f6, before the
-        // refresh at 48b743; TERRFX Morale Abatis 1 -> Grass 0). a5's defender 2021 is left out (41 vs 39):
-        // NOT ESTABLISHED. The order of the found branch matches (the refresh at 498f90 before the move, no
-        // later refresh); the working explanation is #42 history writes after 498f90.
+        // refresh at 48b743; TERRFX Morale Abatis 1 -> Grass 0). a5's defender 2021 retreats 6959 -> 6958: its
+        // dumped stat9 is the retreat move's tail store at 6958 (0045c1e0 45cbc7 from 44d78b, #104), one
+        // below the found branch's store at 6959 (498f90); the rest of the old 41 vs 39 is the history term.
         const auto withoutHistory = [](int stat9, int history) { return stat9 - roundHalfAway(history * 0.2); };
-        if (attack != 5 || rosterId == combo.attacker[0])
-            CHECK(withoutHistory(u.stat9, u.historyStat) == withoutHistory(after.stat9, after.historyStat));
+        CHECK(withoutHistory(u.stat9, u.historyStat) == withoutHistory(after.stat9, after.historyStat));
     }
     CHECK(r.result.attackerFinalHexId == dumpRow(combo.dump, combo.attacker[0]).hexId);
     CHECK(r.result.captured == (attack == 5));

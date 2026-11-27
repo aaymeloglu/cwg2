@@ -131,8 +131,8 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
     // move" write).
     const int outcomeCodeBefore = sel.outcomeCode;
 
-    const OrderResult result = executeMove(model_.state, unitIdx, toHexId, unitTypes_, model_.set.map,
-                                           tileInfo_, terrFx_, transFx_, &undo_);
+    const OrderResult result = executeMove(model_.state, unitIdx, toHexId,
+                                           {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}, &undo_);
     if (!result.ok) {
         // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
         // rejection voice on ANY failure -- now wired (Stage 7 Task 6:

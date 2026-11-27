@@ -3600,3 +3600,124 @@ Bytes via `re/export/stage15-evidence/disasm.py`; mutation script in `re/export/
 - Tests: `melee_volley_test.cpp` "CR 1 setup stores a refreshed stat9…" (each slot, melee and ranged),
   `indirect_fire_test.cpp` (the attacker with no defender slot), `melee_oracle_test.cpp` (the dumped
   sums and rows). Mutation check: `re/export/stage27-evidence/mutate_s27.py` (8 mutants, all killed).
+
+## Stage 28 — #104 the move stores a refreshed stat9 (2026-11-26)
+
+Bytes via `re/export/stage15-evidence/disasm.py` (re-read for this entry: the two store sites, the
+fatigue readers and the three callers).
+
+- **Entry store, `45c218` / `45c22d`.** `0045c1e0`'s prologue (`45c1e0..45c211`: frame, `ebx` = the unit
+  index, `ebp` = index x 0xf8) runs straight into `45c218 call 00467860; 45c22d mov [ebp+ecx+0x7c], eax`.
+  No branch precedes it, so every call stores a refresh at the hex the unit starts on.
+- **Tail store, `45cbaf` / `45cbc7`.** `45cbae push ebx; 45cbaf call 00467860; 45cbc7 mov
+  [ebp+ecx+0x7c], eax`, after the `004af080` call (`45cb75`) and the conditional `0045d5d0` call
+  (`45cb95..45cbab`, which joins at `45cbae`). So it reads the final hex and every stat change the move
+  made. Two exits skip it: the `ret` at `45cb35` (the board exit, #76) and `45cc0a xor eax, eax` (the
+  return that reports no move).
+- **Why `45c218` is not ported.** Between the two stores the only `+0x7c` readers are the march-fatigue
+  pair, called per step at `45c633` (`0045e100`, reads `+0x7c` at `45e1ee`) and `45c644` (`0045df00`,
+  `45e004`). Neither is ported, so in the port the entry value would be overwritten unread. Port it
+  together with the fatigue pair, ahead of the step loop. (That these reads sit in the difficulty-2 arm is
+  from the implementing commit and was not re-read here.)
+- **Callers.** `0045c1e0` has three: `44d55f` (`0044d4e0`, the M command), `44d78b` (`0044d710`, the
+  retreat move from `00498be0`'s found branch) and `497d68` (`00497760`'s flee). The tail store runs for
+  all three.
+- **Ported.** `executeMovePath` refreshes the mover's stat9 after the undo snapshot is taken, so an undo
+  restores the pre-move value and a refused order stores nothing. The one-click approach
+  (`executeAttackPlan`) puts back the stat9 the ladder read: `00416c10` runs the ladder once (`416d75`),
+  then submits M, F and A, and A's CR 1 setup store (#99) overwrites M's before any reader. The port's
+  `resolveAttack` re-runs the ladder, so it must see the same value. If that port-only second ladder then
+  refuses (the move has committed), the move's own store is put back: the original has no such refusal.
+- **Retreat follow-on.** `retreatOrDestroy` refreshes at the destination after `moveUnit`: `00498be0`'s own
+  store at `498f90` (origin hex, rolled stats) is overwritten by the move's tail store with no reader in
+  between. This settles #68's a5 defender 2021 in the oracle replay: the dumped 39 is the store at 6958,
+  one below the found branch's 40 at 6959; the remaining point of the old 41 is the history term (#42).
+  The replay now checks every unit's stat9. The half-start stand-in (`00497760`, `497d68`) also refreshes.
+- Tests: `movement_test.cpp` "a completed move stores a refreshed stat9…", `retreat_search_test.cpp` (the
+  found branch and the stand-in), `melee_oracle_test.cpp` (2021 now checked).
+
+## Stage 28 — #105 the Charge credit lands before the wrapper (2026-11-26)
+
+Bytes via `re/export/stage15-evidence/disasm.py` (`0044d2b0..44d3ca`, and `--xref 5f3168`).
+
+- **Gate.** `44d32a cmp [esi+8], 3; jne 44d394` (payload[2] == 3, the Charge order) and `44d330 test edi,
+  edi; je` (`edi` = 1 unless `44d2fc..44d328` found payload[2] != 0 and `004748a0(payload[1], unit +0x8c)`
+  returned 0).
+- **Debit and credit.** The unit index is `[0x5f3168]` (`44d347`, re-read at `44d371`). The pool is
+  `0x4ec19c`, or `0x4ec1a0` when `[0x5f3164]` != 0 (`44d334..44d342`). `44d35e` reads that unit's `+0xbc`
+  (men), `44d365 imul [esi+0x20]` (payload[8], the rolls), `44d36a idiv -5`, `44d36c add [pool], eax`.
+  Then `44d383 add [roster + idx*0xf8 + 0xd8], ecx` with `ecx` = payload[8]: historyStat += rolls,
+  unclamped. `44d38a` arms `0x4f4924` (the Charge flag).
+- **Wrapper after.** `44d394..44d3c2`: for payload[2] in {2, 3} (and `edi`), `44d3c2 call 0048aba0`. So the
+  debit and the credit both precede the wrapper and its CR 1 setup refresh (`49618a` / `49620f`, #99),
+  the exchange, CR 0x18's clamp (`48c006`) and the tail refreshes.
+- **Which unit.** `0x5f3168` is never stored. Its six references are the two reads here, `464be1` (the
+  quote), `4759fa` (the AI's LOS) and the save pair `49e5a6` / `49ed1f`, which only round-trips it (the
+  table under "Stage 11", above, has the same six). So the credit goes to roster unit 0, not the
+  charger. This is a harmless quirk and stays faithful. The new order is only visible when unit 0 is in
+  the attack's slots (as the charger or as a defender). Otherwise the credit reaches unit 0's next refresh in either order.
+- **Ported.** `resolveAttack` applies the debit and the credit right after the price sample, before the
+  defender fixups and the #99 setup refresh. The gate is unchanged (melee or rear dispatch). The pool
+  debit moved with it. Nothing between the two sites reads `moralePool`, and the pool's other write is an
+  add, so the move only changes the credit's readers. This supersedes the Stage 13 T6 line "the history
+  credit remains at the port's existing late bookkeeping site" and the Stage 27 port bound (#105).
+- **Consequences in play.** When unit 0 charges, every stat9 store of the attack reads history + rolls:
+  the setup refresh (and so the exchange's stat9 reads and the "before" Firepower sum), and the tail
+  refresh, so the stored stat9 is no longer one refresh behind its history. In exchange 2 a routed unit 0
+  is clamped after the credit: history 15 with 5 rolls ends at 15, not 17.
+- **Moved numbers.** None (suite green, nothing re-pinned). The `charge_test.cpp` cases price off an
+  off-board unit 0; `melee_volley_test.cpp`'s `heldChargePair` charges with unit 0 but with 0 rolls. Nothing
+  in `melee_resolution.cpp` or `attack_steps.cpp` reads `result.charged` or `result.chargeCost`, which are
+  now set before the exchange.
+- Tests (`[charge-credit-order]`): `melee_volley_test.cpp` "The Charge credit reaches CR 1 setup…" (a
+  5-roll Charge from history 0 fights exactly as a free Charge from history 5, melee and rear; this one
+  sees the setup store), `melee_volley_test.cpp` "The Charge credit lands before CR 0x18's clamp…" (unit 0
+  charges from history 15 with 5 rolls and routs in exchange 2: 15, where the old order gave 17), and
+  `charge_test.cpp` "the Charge credit lands before CR 1 setup…" (unit 0's final stat9 is the refresh at
+  history 5, 13; the old order left 12).
+
+## Stage 28 — #55 the other `0046c670` callers (2026-11-26, notes only)
+
+Pins: `re/export/stage28-evidence/pins-55.md` (one pass, labelled B/D/I). No behaviour change; the caller
+map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`).
+
+- `46bca2` (`0046b2d0`, org editor id 0x45e), `46c5ba` (`0046c560` from `46c513`, delete-org dialog 0x8f)
+  and `4dc089` (`004db850`, Add/Edit Brigade dialog 0x9e): editor dialogs, not ported. In play they are
+  reachable only through the Alt+U accelerator, which maps to 0x9cb6 with no editor gate (#106).
+- `4bc5f5` (`004bc390` case 0): the engineer unit is consumed by its work. Belongs to #87.
+- `44d075` (`0044cfa0`, the 'E' command): the unit exits the board for VP, and its supply goes back to the
+  pool. Belongs to #76.
+- `497832`: `00497760`'s own delete (flee or surrender, after a rout from `00498be0` / `00498990` and from
+  the half-start sweep). Belongs to #45. `497fd5`: the half-start sweep `00497f60`; its slot skip is
+  ported (#84).
+- **Caution.** An exited (`44d075`) or consumed (`4bc5f5`) unit keeps its men and is not a casualty. It
+  needs its own "left the roster" state, honoured by `removedFromRoster`, distinct from
+  `kOutcomeRemoved`. Elsewhere outcome 5 means trapped: `retreat.cpp` zeroes its men, the wrapper tail
+  adds it to the report's Casualties (Stage 25) and melee treats it as surrender or destroy.
+
+## Stage 28 — grinds and mutation check (2026-11-26)
+
+- **Grinds.** The 21-run Stage 16 set (`re/export/stage28-evidence/grinds_s28.sh`: the seven T0 commands and
+  the fourteen Stage 16 ones), run at `origin/main`, after #54 (`3973ae7`), after #104 (`a144cfb`) and after
+  #105 (`a94f520`), each from its own worktree and build. All 21 exit 0 at every point. Diffs in
+  `grinds_s28.log`. At `origin/main` the seeded runs match Stage 27's "after" on attack 1 (BULL1 101
+  defender casualties, HARDEE1 27 attacker casualties).
+  - **#54: one line.** 2VICKS5-ai0-end1, Moore's Bde's melee on Ransom's Bde: the defender's stat9 is 70,
+    not 71. Its leader is read at health 92 (u6 75 → 72); a probe found no other leader below 98 read in
+    the set (combat.md, Stage 28 #54).
+  - **#104: two lines and seven screenshots.** 2VICKS1 (defender 2012) and KENNES1 (defender 2013) end on a
+    retreat at attack 4. The defender's stat9 is now the move's store at its new hex, one lower
+    (47 → 46, 46 → 45), and the logged attack number drops with it (1.02 → 1.00, 0.98 → 0.96). Nothing
+    follows, since the grind stops on the retreat. Seven AI screenshots (2VICKS2, 2VICKS5, BULL1, GETTY1,
+    MALVER2, SHILOH1, WASH2) differ only in small strips of the HUD (y 372..397), with every combat log
+    unchanged: a drawn stat9 after AI moves. Which of the two #104 stores each shows was not split.
+  - **#105: no change.** Every Charge in the set has 0 rolls (`--grind-charge` passes `chargeRolls` 0; all
+    six AI `CHARGE` lines log `rolls=0`), so the credit is 0.
+- **Mutation check.** `re/export/stage28-evidence/mutate_s28.py` has 18 mutants, all killed (log in
+  `mutate_s28.log`; the last run is the record). Each filter had a green, non-empty baseline.
+  - #54 (5): no rescale, no halving, pivot 100, floor halving, rescale after the clamp.
+  - #104 (7): the move without its store, the store at the origin (before or after the undo snapshot), the
+    retreat without its store, the store before the retreat move, the approach that keeps the move's
+    stat9 (killed only by the shell tests), and the approach refused after its move without re-storing it.
+  - #105 (6): the credit at the old site, after the setup refresh, or after the "before" sample; the credit
+    to the attacker; no credit; the credit clamped to [-20, 15].

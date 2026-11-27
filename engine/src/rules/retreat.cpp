@@ -222,6 +222,7 @@ void applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, cons
     BattleUnit& unit = state.units[size_t(unitIdx)];
     unit.supply = unit.supply > 2 ? unit.supply - 2 : 0;
     rollFoundBranchStats(state, unitIdx, t, rolls);
+    // 498f90. Always overwritten, unread, by the retreat move's tail store at the destination (#104).
     refreshUnitMorale(state, unitIdx, t);
     unit.dugIn = false;
     const int unitClass = unitClassOf(unit, t.unitTypes);
@@ -246,6 +247,9 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
         unit.attackedFromDir = {};  // 4946c0 and 498f94..498fa9
         if (wrapperRolls) applyFoundBranch(state, unitIdx, t, *wrapperRolls);
         state.moveUnit(unitIdx, *hex);  // 0044d710 -> 0045c1e0
+        // 0045c1e0's tail stores a refreshed stat9 for the mover at the hex it ends on (45cbaf /
+        // 45cbc7, #104), whichever caller: 44d78b (this retreat) and 497d68 (00497760's flee) too.
+        refreshUnitMorale(state, unitIdx, t);
         // 0045c1e0 writes the owner byte on every stepped hex (45c7b1/45c951), flee or not (#63).
         // Its VP capture (44c260 at 45caf3) needs modal 0x76's answer, asked only when
         // fleeing_unit == 0; a retreat passes 1 (44d78b), so no VP. Port bound: the port moves

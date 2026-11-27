@@ -388,7 +388,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         int dest = INT_MAX;
         for (const auto& [hex, cost] : moves) dest = std::min(dest, hex);  // lowest-hexId legal dest: deterministic
         const BattleState before = st;
-        executeMove(st, unitIdx, dest, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        executeMove(st, unitIdx, dest, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo);
         assertStateInvariants(before, st);
     };
     auto tryFormation = [&](int unitIdx) {
@@ -457,7 +457,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     // needed anymore.
     {
         const BattleState beforeMove = st;
-        const OrderResult m = executeMove(st, radford, 6931, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        const OrderResult m = executeMove(st, radford, 6931, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo);
         REQUIRE(m.ok);                            // [INV] the known-legal marquee move resolves
         REQUIRE(st.units[size_t(radford)].hexId == 6931);  // [INV] a resolved move lands the unit
         REQUIRE(st.units[size_t(radford)].mp == 2);  // [RE orders.md: STATIC PIN corpus check] 18 - 16
@@ -636,7 +636,7 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // directly against the untouched BULL1 placement, matching
     // runBull1Script's own citation above.
     const OrderResult moveResult =
-        executeMove(st, radford, 6931, unitTypes, set.map, tileInfo, terrFx, transFx, &undo);
+        executeMove(st, radford, 6931, {unitTypes, weapons, set.map, tileInfo, terrFx, transFx}, &undo);
     REQUIRE(moveResult.ok);  // [INV] the known-legal marquee move (runBull1Script's own citation)
     st.units[size_t(radford)].formation = 1;  // isolates the attack math, matching runBull1Script's own rationale
 
@@ -822,7 +822,7 @@ BullGrindFixture buildBullGrindFixture(const fs::path& root) {
     // Stage 10 Task 2b closed GH #15 -- same real 16-MP road route as
     // runBull1Script's own marquee move, resolved directly against the
     // untouched placement.
-    executeMove(f.state, f.radford, 6931, f.unitTypes, f.set.map, f.tileInfo, f.terrFx, f.transFx, &f.undo);
+    executeMove(f.state, f.radford, 6931, {f.unitTypes, f.weapons, f.set.map, f.tileInfo, f.terrFx, f.transFx}, &f.undo);
     f.state.units[size_t(f.radford)].formation = 1;
 
     BattleUnit& defender = f.state.units[size_t(f.boone)];

@@ -142,7 +142,7 @@ TEST_CASE("Approach movement formation attack components", "[stage13][approach]"
         // Exercise the retained exact movement and formation owners too.
         auto executed = f.state;
         UndoStack undo;
-        REQUIRE(executeMovePath(executed, 0, p.movement.path, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
+        REQUIRE(executeMovePath(executed, 0, p.movement.path, {f.types, f.weapons, f.map, f.tiles, f.terrain, f.trans}, &undo).ok);
         CHECK(executed.units[0].hexId == 102); CHECK(executed.units[0].mp == 5);
         REQUIRE(prepareAttackFormation(executed, 0, f.tables(), kBeginnerNoLog).ok);
         CHECK(executed.units[0].mp == 3); CHECK(executed.units[0].formation == 1);

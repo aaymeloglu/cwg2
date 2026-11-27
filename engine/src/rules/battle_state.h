@@ -242,12 +242,20 @@ struct BattleState {
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
     // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper tests
     // +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching sites in each
-    // wrapper), and the rally sweep deletes through 497fd5 / 00497760's 497832. The port keeps the
-    // slot (kOutcomeRemoved). A unit destroyed by casualties alone (men 0, outcome unchanged) stays,
-    // as in the original: 00462a60 only decrements men and no 0046c670 call is gated on men. Port
-    // bound: the other 0046c670 callers (0044d075, 0046bca2, 0046c5ba, 004bc5f5, 004dc089) are not
-    // mapped. A unit trapped by the attack still being resolved (removalsPendingThisAttack) is not
-    // deleted yet: the wrapper tail runs after every leader roll of that attack.
+    // wrapper). The port keeps the slot (kOutcomeRemoved). A unit destroyed by casualties alone (men 0,
+    // outcome unchanged) stays, as in the original: 00462a60 only decrements men and no 0046c670 call
+    // is gated on men. A unit trapped by the attack still being resolved (removalsPendingThisAttack) is
+    // not deleted yet: the wrapper tail runs after every leader roll of that attack.
+    // The other 0046c670 callers (#55; re/export/stage28-evidence/pins-55.md):
+    //   - 0046bca2, 0046c5ba, 004dc089: the org editor's dialogs (0x8d, 0x8f, 0x9e). Not ported; in
+    //     play they are reachable only through the Alt+U accelerator (#106).
+    //   - 004bc5f5: the engineer unit consumed by its case-0 work (#87).
+    //   - 0044d075: the unit exits the board for VP (the 'E' command, #76).
+    //   - 00497832: 00497760's own delete (flee-or-surrender, run after a rout and from the half-start
+    //     sweep), #45. 00497fd5: the half-start sweep 00497f60; its slot skip is ported (#84, orders.cpp).
+    // Caution for #87 and #76: an exited or consumed unit keeps its men and is not a casualty, so it
+    // needs its own "left the roster" state that this predicate also honours. kOutcomeRemoved means
+    // trapped elsewhere (men zeroed, counted in the report's Casualties, surrender/destroy in melee).
     bool removedFromRoster(const BattleUnit& u) const;
     // A unit trapped by the attack still being resolved: 004974c0 (498e0b) has set its +0x8c to -1,
     // and the wrapper tail has not deleted it yet. The port keeps hexId for reports and the

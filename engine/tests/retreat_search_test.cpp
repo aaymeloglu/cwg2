@@ -1020,8 +1020,9 @@ struct FoundBranchBoard {
 };
 }  // namespace
 
-TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, morale recomputed at the hex the "
-          "unit leaves, dug-in cleared, formation 0 for classes 2/4/7/8, then the move", "[stage15][retreat-search]") {
+TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, morale recomputed, dug-in cleared, "
+          "formation 0 for classes 2/4/7/8, then the move, which stores stat9 at the destination",
+          "[stage15][retreat-search][stage28]") {
     SECTION("supply: > 2 loses 2, else 0 (498ee4 cmp ecx,2; jle)") {
         for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 3}, {3, 1}, {2, 0}, {1, 0}}) {
             INFO("supply before=" << before);
@@ -1052,16 +1053,19 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
         CHECK(f.u().dugIn);
         CHECK(f.u().stat9 == 54);
     }
-    SECTION("morale: 467860 at the origin, before the 44d710 move (Tree Morale 6 at 202 only)") {
+    SECTION("morale: the 44d710 move's tail store (0045c1e0 45cbc7, #104) at the destination, with the rolled "
+            "stats (Tree Morale 6 at 202 only)") {
+        // 498f90 stores 467860 at the origin first; the move's own store at the hex the unit ends on
+        // then replaces it with nothing reading stat9 in between, so only the second is visible here
+        // (before #104 this section pinned the first, 6 higher).
         FoundBranchBoard f(kInfantry);
-        BattleState atOrigin = f.b.state;
-        atOrigin.units[size_t(f.unit)].stat8 = 36;  // the found branch's rolls come first: f(4, 65), f(2, 65)
-        atOrigin.units[size_t(f.unit)].stat7 = 38;
-        const int expected =
-            refreshUnitMorale(atOrigin, f.unit, f.b.tables());
         BattleState atDestination = f.b.state;
+        atDestination.units[size_t(f.unit)].stat8 = 36;  // the found branch's rolls come first: f(4, 65), f(2, 65)
+        atDestination.units[size_t(f.unit)].stat7 = 38;
+        BattleState atOrigin = atDestination;
         atDestination.moveUnit(f.unit, 103);
-        REQUIRE(refreshUnitMorale(atDestination, f.unit, f.b.tables()) != expected);
+        const int expected = refreshUnitMorale(atDestination, f.unit, f.b.tables());
+        REQUIRE(refreshUnitMorale(atOrigin, f.unit, f.b.tables()) == expected + 6);
         REQUIRE(expected != 54);
         REQUIRE(f.resolve().kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat9 == expected);
@@ -1079,10 +1083,15 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
             CHECK(f.u().formation == formation);
         }
     }
-    SECTION("the half-start stand-in (resolveRetreatOrDestroy) moves the unit and runs none of it") {
+    SECTION("the half-start stand-in (resolveRetreatOrDestroy) moves the unit and runs none of it; the move "
+            "itself stores stat9 (0045c1e0 from 497d68, #104)") {
         FoundBranchBoard f(kArtillery);
         f.u().supply = 5;
         f.u().dugIn = true;
+        BattleState atDestination = f.b.state;
+        atDestination.moveUnit(f.unit, 103);
+        const int refreshed = refreshUnitMorale(atDestination, f.unit, f.b.tables());  // stats unrolled
+        REQUIRE(refreshed != 54);
         const RetreatResolution r = f.b.resolve(f.unit, 302, MoraleOutcome::kRout);
         REQUIRE(r.retreated);
         CHECK(f.u().hexId == 103);
@@ -1091,7 +1100,7 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
         CHECK(f.u().formation == 1);
         CHECK(f.u().stat7 == 40);
         CHECK(f.u().stat8 == 40);
-        CHECK(f.u().stat9 == 54);
+        CHECK(f.u().stat9 == refreshed);
     }
 }
 
@@ -1245,13 +1254,16 @@ TEST_CASE("00498be0 found-branch stat rolls: 004671a0 (stat8, H-Defend) then 004
         CHECK(f.u().stat7 == 1);
     }
     SECTION("the 00467860 refresh reads the rolled stats") {
+        // The visible store is the retreat move's (45cbc7, at the destination 103, #104); the found
+        // branch's own at 498f90 reads the same rolled stats at the origin and is replaced by it.
         FoundBranchBoard f(kInfantry);
         BattleState rolled = f.b.state;
+        rolled.moveUnit(f.unit, 103);
+        BattleState unrolled = rolled;
         rolled.units[size_t(f.unit)].stat8 = 36;
         rolled.units[size_t(f.unit)].stat7 = 38;
         const int expected =
             refreshUnitMorale(rolled, f.unit, f.b.tables());
-        BattleState unrolled = f.b.state;
         REQUIRE(refreshUnitMorale(unrolled, f.unit, f.b.tables()) != expected);
         REQUIRE(f.resolve(0, 0, nullptr).kind == CombatOutcomeKind::kRetreat);
         CHECK(f.u().stat9 == expected);

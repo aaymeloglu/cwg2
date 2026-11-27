@@ -12,6 +12,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
+#include "rules/rule_tables.h"
 
 namespace cwg2 {
 
@@ -594,12 +595,12 @@ private:
 // entry pushed) -- the port's prior "a completed move clears outcomeCode"
 // deviation (GH #20) is gone now that a routed unit can no longer reach the
 // end of this function at all.
-OrderResult executeMovePath(BattleState&, int unitIdx, std::span<const int> path,
-    const SpreadTable&, const ScenarioMap&, const TileInfoTable&,
-    const TerrFxTable&, const TransFxTable&, UndoStack*);
+//
+// STAT9 (Stage 28, #104): a completed move stores a refreshed stat9 for the mover at the hex
+// it ends on (0045c1e0's tail, 45cbaf / 45cbc7), after the undo snapshot, so an undo restores
+// the pre-move value with the rest of the record. A refused order stores nothing.
+OrderResult executeMovePath(BattleState&, int unitIdx, std::span<const int> path, const RuleTables&, UndoStack*);
 
-OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const SpreadTable& unitTypes,
-                        const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                        const TransFxTable& transFx, UndoStack* undo);
+OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const RuleTables& tables, UndoStack* undo);
 
 }  // namespace cwg2

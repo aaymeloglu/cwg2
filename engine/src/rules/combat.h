@@ -579,17 +579,27 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // `0044aed0` copies that org's commander's whole record over the own leader's
 // (`44af19..44af54`), so all three slots come from the commander, re-resolved on
 // every call. A commanderless attached org reads as no leader (1 in every slot).
-// PORT BOUNDS (not ported): `0044b8b0` rescales u6/u7/u8 by the copied record's
-// health, `stat * (100 + trunc((health - 99) / 2)) / 100` (identity at health
-// 98..100); at difficulty != 0 `0044aed0` blends one or two neighbouring-echelon
-// leaders (gated on roster `unk_0xd4+8`/`+0xc` neighbour counts). The writers of
-// `+0xc0`/`+0xc4` in play (`0044d610`, `0046bc16`, `004165ba`) are not ported.
+// HEALTH RESCALE (PORTED, Stage 28, #54 part 1): `0044b8b0` (called at `44af63`,
+// unconditional, after the copy and the attached override, before the blends and
+// the clamp) rescales the copied record's u6/u7/u8 by that record's own health
+// (`+0x78`, `LeaderState::health`): `leaderHealthRescale`. Identity at health
+// 98..100. The stored record is not changed.
+// PORT BOUNDS (not ported): at difficulty != 0 `0044aed0` blends one or two
+// neighbouring-echelon leaders, each rescaled by its own health first: the first
+// blend (`44af7e..44b0a3`) when roster `+0xdc` > 0 and `0044acf0` finds a unit; the
+// second (`44b0c7..44b191`) when roster `+0xe0` > 0, the unit is not attached, and
+// `0044ade0` finds a unit with an in-range `+0xc4`. At difficulty 0 the block is
+// exactly record, rescale, clamp. The writers of `+0xc0`/`+0xc4` in play
+// (`0044d610`, `0046bc16`, `004165ba`) are not ported.
 enum class LeaderInfluenceSlot {
     kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
     kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For); applyRestDigInCap
     kBreakpoint,    // +0x70 / u8 -- calcAttackNumber's leaderStat, routCheck's breakPoint input
 };
 double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);
+// 0044b8f0: `stat * (100 + (health - 99) / 2) / 100`, both divisions truncating toward zero. Not
+// clamped (0044aed0 clamps after its blends).
+int leaderHealthRescale(int stat, int health);
 
 // Small shared reader (Stage 8 W3; Stage 9 ledger 8+12 fold): `unit`'s own
 // commanding leader's `LeaderState::u7` (roster.h's own `LeaderRecord::u7`

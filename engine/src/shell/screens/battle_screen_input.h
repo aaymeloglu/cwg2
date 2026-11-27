@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -529,6 +530,9 @@ public:
     // BattleScreen::presentAttackResult, shows the text (attackRefusalModalText). A
     // complete no-op while the acting side is AI-controlled (Q12).
     void presentRefusalCue(AttackRefusal refusal);
+    // Test seam: runs between an approach move and its attack (executeAttackPlan), so a test can make
+    // that attack refuse after the move has committed. Unset in every shell, AI and grind run.
+    void setAfterApproachMoveForTest(std::function<void(BattleState&)> hook) { afterApproachMoveForTest_ = std::move(hook); }
 
 private:
     BattleModel& model_;
@@ -654,6 +658,7 @@ private:
     std::optional<std::unordered_set<int>> attackRange_;
     std::optional<std::unordered_set<int>> indirectBlind_;
     std::unordered_map<size_t, int> rowPlays_;  // rowPlayCountForTest
+    std::function<void(BattleState&)> afterApproachMoveForTest_;
 };
 
 }  // namespace cwg2

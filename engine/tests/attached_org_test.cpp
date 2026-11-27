@@ -1,4 +1,5 @@
 // Stage 16 T2d: 0044aed0's attached-org commander override (leaderInfluenceValue).
+// Stage 28 (#54 part 1): 0044b8b0's health rescale of the copied record.
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstring>
@@ -15,8 +16,11 @@
 #include "gamedata/scenario.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "combat_test_util.h"
+#include "rules_test_util.h"
 
 using namespace cwg2;
+using namespace cwg2::rules_test;
 
 namespace {
 
@@ -165,4 +169,109 @@ TEST_CASE("HARDEE1 oracle dumps a3/a4: refreshUnitMorale with the attached-org o
             CHECK(refreshUnitMorale(st, row.idx, tables.view(model.set.map)) == row.stat9);
         }
     }
+}
+
+TEST_CASE("leaderHealthRescale: stat * (100 + (health - 99) / 2) / 100, both divisions truncating "
+          "[RE 0044b8f0 44b8f0..44b90d]",
+          "[stage28][leader-health]") {
+    CHECK(leaderHealthRescale(99, 100) == 99);  // (100 - 99) / 2 truncates to 0
+    CHECK(leaderHealthRescale(99, 99) == 99);
+    CHECK(leaderHealthRescale(99, 98) == 99);  // -1 / 2 truncates to 0 (a floor gives 98; so does "- 100")
+    CHECK(leaderHealthRescale(99, 97) == 98);  // factor 99: 9801 / 100
+    CHECK(leaderHealthRescale(99, 80) == 90);  // -19 / 2 = -9, factor 91 (a floor gives 90 -> 89)
+    CHECK(leaderHealthRescale(99, 0) == 50);   // -99 / 2 = -49, factor 51 (a factor of 50 gives 49)
+    CHECK(leaderHealthRescale(1, 80) == 0);    // not clamped here
+}
+
+TEST_CASE("leaderInfluenceValue rescales the copied record by its own health, before the clamp "
+          "[RE 0044aed0 44af5e..44af63, 44b197..44b209]",
+          "[stage28][leader-health]") {
+    using S = LeaderInfluenceSlot;
+    BattleState st = attachedState();  // own leader 0 (10/20/30), commander 1 (70/80/90)
+    st.leaders[0] = leaderWith(99, 60, 1);
+    st.leaders[0].health = 80;
+    st.leaders[1].health = 59;  // (59 - 99) / 2 = -20: factor 80
+    BattleUnit unit;
+    unit.leaderIdx = 0;
+
+    // Own leader at health 80 (factor 91): every slot, u8 = 1 -> 0 -> clamped back to 1.
+    CHECK(leaderInfluenceValue(st, unit, S::kMoraleBlend) == 90.0);
+    CHECK(leaderInfluenceValue(st, unit, S::kSeverityBias) == 54.0);  // 60 * 91 / 100 = 54.6
+    CHECK(leaderU7For(st, unit) == 54);
+    CHECK(leaderInfluenceValue(st, unit, S::kBreakpoint) == 1.0);
+
+    // Attached: the commander's ratings by the commander's health, not the own leader's.
+    unit.attachedOrgIdx = 0;
+    CHECK(leaderInfluenceValue(st, unit, S::kMoraleBlend) == 56.0);
+    CHECK(leaderInfluenceValue(st, unit, S::kSeverityBias) == 64.0);
+    CHECK(leaderInfluenceValue(st, unit, S::kBreakpoint) == 72.0);
+
+    // The rescale acts on a copy (44aef7..44af17 refills the scratch on every call): the stored
+    // ratings are unchanged and a second read gives the same value.
+    CHECK(st.leaders[1].u6 == 70);
+    CHECK(leaderInfluenceValue(st, unit, S::kMoraleBlend) == 56.0);
+
+    // A healthy record at the top of the range is still clamped to 99 afterwards.
+    st.leaders[1] = leaderWith(120, 120, 120);
+    st.leaders[1].health = 80;  // 120 * 91 / 100 = 109
+    CHECK(leaderInfluenceValue(st, unit, S::kMoraleBlend) == 99.0);
+}
+
+TEST_CASE("a leader's wound lowers the unit's refreshed stat9 through the +0x68 slot "
+          "[RE 00467860, 0044aed0 44af63]",
+          "[stage28][leader-health]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(2, 2);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+    const RuleTables tables{unitTypes, weapons, map, tileInfo, terrFx, transFx};
+
+    LeaderRecord leader;
+    leader.id = 5000;
+    leader.u6 = 80;
+    UnitRecord rec = makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100);
+    rec.weaponId = 501;
+    rec.leaderId = 5000;
+    ScenarioSet set;
+    set.roster = resolveRoster({rec}, {leader}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units[0].leaderIdx == 0);
+    REQUIRE(st.leaders[0].health == 99);
+    for (int BattleUnit::* stat : {&BattleUnit::stat7, &BattleUnit::stat8, &BattleUnit::stat10, &BattleUnit::stat11})
+        st.units[0].*stat = 40;
+
+    // weightedAvg = round(0.85 * 40 + 0.15 * slot): slot 80 -> 46; at health 59 the slot is
+    // 80 * 80 / 100 = 64 -> round(43.6) = 44. The other terms do not read the leader.
+    const int healthy = refreshUnitMorale(st, 0, tables);
+    st.leaders[0].health = 59;
+    const int wounded = refreshUnitMorale(st, 0, tables);
+    CHECK(healthy - wounded == 2);
+    CHECK(wounded == expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, 64.0));
+}
+
+TEST_CASE("STONES1 unit 2035 reads its attached commander S.S. Fry (80/80/80 at health 80) as 72 "
+          "[RE 0044aed0 44af19..44af63]",
+          "[stage28][leader-health][corpus]") {
+    namespace fs = std::filesystem;
+    const fs::path root = cwg2::test::corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    BattleModel model(loadScenarioSet(paths, paths.scenarioDir() / "STONES1.NSC"));
+    const auto idx = unitIndexByRosterId(model.state, model.set.roster, 2035);
+    REQUIRE(idx);
+    const BattleUnit& unit = model.state.units[size_t(*idx)];
+    REQUIRE(unit.attachedOrgIdx >= 0);
+    const int commander = model.state.orgs[size_t(unit.attachedOrgIdx)].commanderIdx;
+    REQUIRE(commander >= 0);
+    const LeaderState& fry = model.state.leaders[size_t(commander)];
+    CHECK(fry.u6 == 80);
+    CHECK(fry.u7 == 80);
+    CHECK(fry.u8 == 80);
+    CHECK(fry.health == 80);
+    // 80 * (100 + (80 - 99) / 2) / 100 = 80 * 91 / 100 = 72 in every slot (80 without the rescale).
+    using S = LeaderInfluenceSlot;
+    for (const auto slot : {S::kMoraleBlend, S::kSeverityBias, S::kBreakpoint})
+        CHECK(leaderInfluenceValue(model.state, unit, slot) == 72.0);
 }

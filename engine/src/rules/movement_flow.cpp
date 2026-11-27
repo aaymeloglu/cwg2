@@ -5,6 +5,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "rules/combat.h"         // refreshUnitMorale (00467860)
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 
 namespace cwg2 {
@@ -247,9 +248,8 @@ bool UndoStack::undoLast(BattleState& state) {
     return true;
 }
 
-OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const SpreadTable& unitTypes,
-                        const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                        const TransFxTable& transFx, UndoStack* undo) {
+OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const RuleTables& tables, UndoStack* undo) {
+    const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size())
         return {false, ""};
 
@@ -264,12 +264,12 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
 
     const std::vector<int> path =
         computeMovePath(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
-    return executeMovePath(state, unitIdx, path, unitTypes, map, tileInfo, terrFx, transFx, undo);
+    return executeMovePath(state, unitIdx, path, tables, undo);
 }
 
-OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int> path,
-    const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
-    const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo) {
+OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int> path, const RuleTables& tables,
+                            UndoStack* undo) {
+    const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
     // Preview the entire supplied path before VP, unit, or undo writes. No
     // path search here: attack preflight can later commit the same route.
     const auto preview = previewMovePath(state, unitIdx, path, unitTypes, map, tileInfo, terrFx, transFx);
@@ -341,6 +341,21 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     // value (battle_state.h's own citation: only sweepRoutedUnitsForRally's
     // automatic rally, and Task 11's still-unported manual Rally, ever
     // write 0).
+
+    // 0045c1e0 stores 00467860 into the mover's +0x7c twice (#104). The tail store (45cbaf / 45cbc7)
+    // is the join of every path through 45cb64, so it reads the unit's final hex and whatever the
+    // move did to its stats; only the trivial-destination return (45cc0a) and the 'E' board exit
+    // (45cb35, #76) skip it. Undo restores the whole record from a snapshot taken at submit, before
+    // the executor runs, so `entry.before` keeps the pre-move stat9.
+    // 45cc0a, where the entry store would be the lasting value, is taken when the destination is the
+    // current hex, -1 or 99999 (45c250..45c267). No caller reaches it: 44d4e0 passes only validated
+    // destinations, 497d68 is guarded by != 99999 and != the current hex (497d45..497d59), and 44d78b
+    // moves to a found hex other than the unit's own (retreatOrDestroy's guard).
+    // Not ported (#112): the entry store (45c218 / 45c22d, unconditional, at the origin hex). Its only
+    // reader before the tail store is the march-fatigue pair's difficulty-2 arm (0045e100 45e1ee,
+    // 0045df00 45e004; called per step at 45c633 / 45c644), which is not ported either, so here the
+    // tail store would overwrite it unread.
+    refreshUnitMorale(state, unitIdx, tables);
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};
