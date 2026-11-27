@@ -153,7 +153,8 @@ class BattleHud {
 public:
     BattleHud() = default;
 
-    // Loads SCRNPART.LBM, plus the panel's deferred-art sheets promoted in
+    // Loads SCRNPART.LBM and WEAPPART.LBM (the unit strip's figurines and
+    // type cards), plus the panel's deferred-art sheets promoted in
     // Round-3: CLEADER.LBM/ULEADER.LBM (leader portraits, keyed per-unit off
     // .LDR field 11 -- see kLeaderPortraitCellW's citation in
     // ui/leader_portrait.h) and terrain.lbm/nterrain.lbm (the terrain
@@ -416,6 +417,9 @@ private:
 
     bool sheetLoaded_ = false;
     IndexedImage sheet_;  // SCRNPART.LBM
+    bool weapSheetLoaded_ = false;
+    IndexedImage weapSheet_;  // WEAPPART.LBM (figurines, type cards)
+    bool night_ = false;      // load()'s night flag; picks the strip's night frames
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
     const SpreadTable* unitTypes_ = nullptr;  // borrowed; see attachCombatTables()
     const SpreadTable* weapons_ = nullptr;    // borrowed; see attachCombatTables()

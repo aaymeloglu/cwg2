@@ -575,6 +575,15 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
     } catch (const std::exception&) {
         sheetLoaded_ = false;
     }
+    // FUN_004554b0 loads weappart.lbm beside scrnpart.lbm (unit-panel-strip.md).
+    // No night sibling ships; night picks the sheet's second row instead.
+    try {
+        weapSheet_ = loadLbm(paths.picsDir() / "WEAPPART.LBM");
+        weapSheetLoaded_ = true;
+    } catch (const std::exception&) {
+        weapSheetLoaded_ = false;
+    }
+    night_ = night;
 
     // CLEADER.LBM/ULEADER.LBM: no N-prefixed night siblings ship in the
     // corpus (checked -- iso/CWG2DATA/PICS has NHALF*/NHEX*/NMAINSCR* etc.
