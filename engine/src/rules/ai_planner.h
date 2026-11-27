@@ -474,6 +474,10 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
                                       const AiPrefs& prefs = AiPrefs{}, const AiMapContext& mapCtx = {},
                                       int globalStrategy = 0, AiTargetUsage* usage = nullptr);
 
+// ai_CalcMenRatio (0043b250, #118): side a's summed men over side b's, over units and pending
+// reinforcements alike, or 1000.0 when b's sum is 0. The strategy test reads menRatio(side, other).
+double menRatio(const BattleState& state, int a, int b);
+
 // ---- The planner itself -------------------------------------------------
 
 // ai_DrlSetupTurnOrders (004a6e70), ported: forms `state.currentSide`'s

@@ -17,3 +17,19 @@ differs: MALVER2-ai1-end1.log, MALVER2-ai1-end1.ppm
 # MCDL1-ai1-end1 does not move. Stage 29's MCDL1 flip was seed-vs-pre-seed under threshold 1.0
 #   (VP-hex ratio 1.048 -> 0.72). With the seed in main, ratio 0.72 <= 1.0 gives Attack under
 #   either threshold.
+
+## Task 2 (#118): exact men ratio
+# D = this commit with --exec-dir; Dn = this commit, `none`.
+# Dn vs B: identical in all 21 runs (threshold 0: `0 <= menRatio` always holds).
+# D vs C:
+differs: GETTY1-ai0-end1.log, GETTY1-ai0-end1.ppm
+# g runs: identical.
+# Per-run strategy inputs, from a temporary stderr probe in computeStrategyCandidate (removed before
+# commit), first planner call, shipped aiprefs (threshold 1.0). units / pending = AI side / other side.
+#   GETTY1   side0 units 52289/42991 pending 19550/46075  old 1.216 new 0.807  hex 2.059  Attack -> Defend (30 MOV -> 0)
+#   BULL1    side0 units 23868/26571 pending 12769/12350  old 0.898 new 0.941  hex 1.723  Defend both
+#   SHILOH1  side0 units 41988/22912 pending     0/39867  old 1.833 new 0.669  hex -0.889 Attack both (hex <= 1.0)
+#   MALVER2  side1 0.819 both, hex 1.757 Defend; MCDL1 side1 0.563 both, hex 0.72 Attack;
+#   2VICKS5 0.517 / 2VICKS2 0.602 / WASH2 1.270 / VICKS1 1.642 / HARDEE2 1.056: no pending, the +1 moves the
+#   ratio in the fifth decimal, no flip. 3VICKS2-ai1 makes no planner call within its 400 ticks.
+# GETTY1's flip is the pending-reinforcement term (side 1 has 46075 men still to arrive).
