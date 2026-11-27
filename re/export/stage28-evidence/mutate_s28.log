@@ -1,0 +1,23 @@
+== 2026-11-26 20:36 at a06e3de
+baseline [leader-health]: 4 test cases pass
+baseline [charge-credit-order],[exchange2],resolveAttack: *: 80 test cases pass
+54-no-rescale: killed by attached_org_test.cpp
+54-no-halving: killed by attached_org_test.cpp
+54-pivot-100: killed by attached_org_test.cpp
+54-floor-halving: killed by attached_org_test.cpp
+54-rescale-after-clamp: killed by attached_org_test.cpp
+105-credit-at-old-site: killed by charge_test.cpp, melee_volley_test.cpp
+105-credit-after-setup-refresh: killed by melee_volley_test.cpp
+105-credit-after-before-sample: killed by melee_volley_test.cpp
+105-credit-to-attacker: killed by charge_test.cpp
+105-no-credit: killed by charge_test.cpp, melee_volley_test.cpp
+== 2026-11-26 20:37 at a06e3de
+baseline [move-stat9],[retreat-search],[oracle-replay],[stage13]: 59 test cases pass
+104-move-no-store: killed by movement_test.cpp
+104-move-store-at-origin-before-snapshot: killed by movement_test.cpp, movement_zoc_test.cpp
+104-move-store-at-origin-after-snapshot: killed by movement_test.cpp
+104-retreat-no-store: killed by melee_oracle_test.cpp, retreat_search_test.cpp
+104-retreat-store-before-move: killed by melee_oracle_test.cpp, retreat_search_test.cpp
+== 2026-11-26 20:38 at a06e3de
+baseline *: 1637 test cases pass
+104-approach-keeps-move-stat9: killed by ai_battle_e2e_test.cpp, battle_screen_test.cpp, charge_screen_test.cpp, melee_ladder_screen_test.cpp

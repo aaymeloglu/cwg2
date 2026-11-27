@@ -3690,3 +3690,29 @@ map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`
   needs its own "left the roster" state, honoured by `removedFromRoster`, distinct from
   `kOutcomeRemoved`. Elsewhere outcome 5 means trapped: `retreat.cpp` zeroes its men, the wrapper tail
   adds it to the report's Casualties (Stage 25) and melee treats it as surrender or destroy.
+
+## Stage 28 — grinds and mutation check (2026-11-26)
+
+- **Grinds.** The Stage 16 set (`re/export/stage28-evidence/grinds_s28.sh`: the HARDEE1 and BULL1 T0 grinds,
+  the eight Stage 16 seeded grinds, and the AI runs 2VICKS2, HARDEE2, VICKS1), run at `origin/main`, after
+  #54 (`3973ae7`), after #104 (`a144cfb`) and after #105, each from its own worktree and build. All 13 exit
+  0 at every point. Diffs in `grinds_s28.log`.
+  - **#54: no change.** A temporary probe in `leaderInfluenceValue` (reverted) found no leader with health
+    below 98 read in any run, and the rescale is the identity at 98..100.
+  - **#104: two lines and one screenshot.** 2VICKS1 (defender 2012) and KENNES1 (defender 2013) end on a
+    retreat at attack 4. The defender's stat9 is now the move's store at its new hex, one lower
+    (47 → 46, 46 → 45), and the logged attack number drops with it (1.02 → 1.00, 0.98 → 0.96). Nothing
+    follows, since the grind stops on the retreat. The 2VICKS2 AI screenshot differs in a 10 x 3 pixel
+    strip of the HUD (x 144..153, y 372..374), with its combat log unchanged: a drawn stat9. Which of the
+    two #104 stores it shows was not split.
+  - **#105: no change.** Every Charge in the set has 0 rolls (`--grind-charge` passes `chargeRolls` 0;
+    2VICKS2's one AI Charge logs `rolls=0`), so the credit is 0.
+- **Mutation check.** `re/export/stage28-evidence/mutate_s28.py` has 16 mutants, all killed (log in
+  `mutate_s28.log`). Each filter had a green, non-empty baseline.
+  - #54 (5): no rescale, no halving, pivot 100, floor halving, rescale after the clamp.
+  - #104 (6): the move without its store, the store at the origin (before or after the undo snapshot), the
+    retreat without its store, the store before the retreat move, and the approach that keeps the move's
+    stat9. The last one is killed by the shell tests (`charge_screen_test.cpp`, `battle_screen_test.cpp`,
+    `melee_ladder_screen_test.cpp`, `ai_battle_e2e_test.cpp`).
+  - #105 (5): the credit at the old site, after the setup refresh, or after the "before" sample; the credit
+    to the attacker; no credit.
