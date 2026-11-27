@@ -184,7 +184,7 @@ struct OrgRecord {
 // FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER -- ANSWERED", Task 13
 // pin, instruction-level disassembly re-check, not a decompile read -- which
 // just reflects whatever type/label re/types.h currently has applied): the
-// battle HUD's boxed strength badge (shell/battle_hud.cpp's
+// battle HUD's strength number (shell/battle_hud.cpp's
 // displayedStrength()) and the resupply-ladder cost formula (rules/
 // orders.cpp's own citation, Stage 6 Task 8.5) both evaluate this SAME
 // computation -- round(f(stat7)*f(stat8)*men), f(x)=(x+(100-x)*0.25)*0.01

@@ -72,6 +72,17 @@ int displayedStrength(const BattleUnit& u);
 enum class UnitPanelMode { kNone, kRally, kCharge };
 UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const SpreadTable& unitTypes);
 
+// Unit panel strip selectors (re/notes/unit-panel-strip.md "Selectors"). Each
+// returns a WEAPPART.LBM frame index: tier 0..3, +4 at night.
+int orgFigurineFrame(int stat7, bool night);     // 0049dc70
+int healthFigurineFrame(int stat8, bool night);  // 0049dbb0
+int moraleFigurineFrame(int stat9, bool night);  // 0049daf0
+// 0049da50: UNITTYPE.TXT "4th dude" (+0x60) for the unit's type, clamped to
+// 0..13, +13 at night. 13 is the original's harmless next-row quirk.
+int unitTypeCardFrame(const BattleUnit& u, const SpreadTable& unitTypes, bool night);
+// FUN_0047a0c0: meter fill cell for a stat, 0 low (<40), 1 mid, 2 high (>=60).
+int meterFillTier(int value);
+
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and
 // "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
