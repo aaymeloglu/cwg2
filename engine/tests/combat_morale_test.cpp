@@ -16,6 +16,7 @@
 
 #include "combat_test_util.h"
 #include "rules/abatis_strip.h"
+#include "rules/attack_steps.h"
 #include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
@@ -3064,6 +3065,10 @@ TEST_CASE("resolveAttack: 0048dee0 scales its shot by the seeded slot, x0.25 for
         REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
         return r.defenderCasualties;
     };
+    CHECK(scaleBySlotOutcome(1000, 1) == 250);
+    CHECK(scaleBySlotOutcome(1000, 2) == 167);  // 00475250 rounds half away from zero, not _ftol alone
+    CHECK(scaleBySlotOutcome(1002, 1) == 251);  // 250.5
+    CHECK(scaleBySlotOutcome(1000, 3) == 1000);
     REQUIRE(casualties(0, 1000) != casualties(0, 250));
     CHECK(casualties(1, 1000) == casualties(0, 250));
     CHECK(casualties(2, 1000) == casualties(0, 167));  // 166.67 rounds up
@@ -3095,6 +3100,15 @@ TEST_CASE("resolveAttack: a seeded 0048dee0 attacker skips the defenders' 00463d
     // 0048dee0 has no attacker block: the seeded attacker is not relocated or collapsed here (#51's 00498990(0)).
     CHECK(r2.attackerOutcomeKind == CombatOutcomeKind::kNone);
     CHECK(st2.units[0].hexId == 101);
+    SECTION("0048e740 has no such test: a seeded ranged attacker's defender still takes 00463df0 and its store") {
+        RangedDuel f(4, 5, 101, 104);
+        breakingDefender(f);
+        f.st.units[0].outcomeCode = 2;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(hasRoutHealthRecord(r, 1));
+    }
 }
 
 TEST_CASE("resolveAttack: 0048dee0's 00462190 reads the seeded attacker slot (#86: 46231d..46237a)",
