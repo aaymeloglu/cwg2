@@ -1579,7 +1579,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // DEVIATION (#51, original defect, not ported): 0048dee0 lifts the attacker (004974c0, 48e440..48e454)
     // before the defender loop, so each defender's 00463f20 (48e47b) has 00464f70 read the attacker's hex as
     // cell -1: elevation 0 and a zeroed terrain record. The port leaves the attacker on its hex, so each check
-    // reads the attacker's real hex. The melee port still reads the lifted cell (kLiftedHexId, #125).
+    // reads the attacker's real hex. The melee wrappers' same read is the #125 DEVIATION (melee_resolution.cpp).
     int attackerOpponentIdx = -1;
     BrokenSides broken;
     for (int defenderIdx : defenders) {

@@ -617,11 +617,11 @@ TEST_CASE("Exchange 2's attacker shot: x1.25 for a class-5 attacker in formation
 }
 
 namespace {
-// A held Charge against two defenders on a still-held hex: D0 (index 1) stands on 99s; D1 (index 2) stands
+// A held Charge against two defenders on a still-held hex: D0 (index 1, 2500 men) stands on 99s; D1 (index 2) stands
 // too unless `d1Breaks`, which leaves it few men and low stats so its 00464330 breaks it pre-fire (flagged).
 BattleModel heldChargeTwoDefenders(const CombatFixture& t, bool rear, bool d1Breaks) {
     BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
-                                               {2000, 1, kDefenderHex, 9001, 501, 1500},
+                                               {2000, 1, kDefenderHex, 9001, 501, 2500},
                                                {2001, 1, kDefenderHex, 9001, 501, d1Breaks ? 200 : 1500}});
     for (BattleUnit& u : model.state.units) standInLine(u);
     if (d1Breaks) {
@@ -986,7 +986,8 @@ TEST_CASE("The Charge credit lands before CR 0x18's clamp: unit zero charging fr
 TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits out -- it neither fires nor is shot "
           "nor pays supply, is not placed back, and the tail deletes it (DEVIATION: the original keeps its men, 498cc1..498e53)",
           "[stage24][exchange2]") {
-    // D0 (index 1) and D1 (index 2: 400 men, stats 94 but morale 99) both hold before the fire; exchange 1's
+    // D0 (index 1, 2500 men: 1500 broke once its check read the attacker's real hex, #125) and D1 (index 2:
+    // 400 men, stats 94 but morale 99) both hold before the fire; exchange 1's
     // fire takes D1 under its threshold. Every hex but the attacker's and the target is unresolved, so D1's
     // exchange-1 resolution traps it while D0 holds the hex and the Charge goes on. In the original D1 is unflagged, so exchange 2 has it fire at full men (48b94a / 48d6a5), take fire
     // and be resolved again; a slot 2 there overwrites +0xac 5 (48c15c / 48dafc) and a found hex places it
@@ -999,7 +1000,7 @@ TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits ou
                 if (h != kAttackerHex && h != kDefenderHex) setHexTerrain(hexRef(t.map, h), -1, t.tileInfo);
             }
         BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
-                                                   {2000, 1, kDefenderHex, 9001, 501, 1500},
+                                                   {2000, 1, kDefenderHex, 9001, 501, 2500},
                                                    {2001, 1, kDefenderHex, 9001, 501, 400}});
         for (BattleUnit& u : model.state.units) standInLine(u);
         BattleUnit& d1 = model.state.units[2];

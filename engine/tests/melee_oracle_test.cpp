@@ -176,7 +176,9 @@ OracleReplay boardAt(int attack) {
     return r;
 }
 
-OracleReplay replayAttack(int attack) {
+// `originalRead`: the original's lifted-attacker retreat check (AttackTestSeam::originalLiftedRetreatCheck,
+// the read the #125 DEVIATION replaces).
+OracleReplay replayAttack(int attack, bool originalRead = false) {
     OracleReplay r = boardAt(attack);
     BattleState& st = r.model.state;
     const OracleComboRow& combo = comboOf(attack);
@@ -184,6 +186,7 @@ OracleReplay replayAttack(int attack) {
     seam.defenderFirePower = {combo.firePower[0]};
     seam.attackerFirePower = {combo.firePower[2]};
     seam.noLeaderHit = kOracleNoLeaderHit;
+    seam.originalLiftedRetreatCheck = originalRead;
     AttackOptions opts;
     opts.eligibility.difficulty = 0;  // Beginner: p = 65
     opts.timeOfDayBonus = 0;          // day phase
@@ -344,7 +347,8 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
           "[stage16][oracle-replay][corpus]") {
     const int attack = GENERATE(2, 3, 4, 5);
     INFO("a" << attack);
-    const OracleReplay r = replayAttack(attack);
+    // With the original's lifted-attacker read (#125): the port's own read differs in a4 (the next case).
+    const OracleReplay r = replayAttack(attack, /*originalRead=*/true);
     const OracleComboRow& combo = comboOf(attack);
     for (const int rosterId : {combo.attacker[0], combo.defender[0]}) {
         INFO("unit " << rosterId);
@@ -392,6 +396,37 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
     const OracleFirepowerRow& row = kOracleFirepower[attack - 1];
     CHECK(r.result.attackerFirePowerDelta == row.afterAttacker - row.beforeAttacker);
     CHECK(r.result.defenderFirePowerDelta == row.afterDefender - row.beforeDefender);
+}
+
+// #125 DEVIATION: the port's retreat check sees the attacker on its own hex. In a2, a3 and a5 that gives the
+// same attack as the original's lifted read (above). In a4 the original's defender 2021 holds 6959 (the
+// attacker read at elevation 0 on a zeroed cell); against the attacker's real hex it retreats to 6958 and the
+// attacker 1010 captures 6959.
+TEST_CASE("[corpus] Stage 16 replay: the attacker's real hex in the retreat check changes a4 only (#125)",
+          "[stage16][oracle-replay][corpus]") {
+    for (const int attack : {2, 3, 5}) {
+        INFO("a" << attack);
+        const OracleReplay port = replayAttack(attack);
+        const OracleReplay original = replayAttack(attack, /*originalRead=*/true);
+        for (const int idx : {port.attackerIdx, port.defenderIdx}) {
+            CHECK(port.unit(idx).men == original.unit(idx).men);
+            CHECK(port.unit(idx).hexId == original.unit(idx).hexId);
+            CHECK(port.unit(idx).stat7 == original.unit(idx).stat7);
+            CHECK(port.unit(idx).stat8 == original.unit(idx).stat8);
+            CHECK(port.unit(idx).outcomeCode == original.unit(idx).outcomeCode);
+        }
+        CHECK(port.result.captured == original.result.captured);
+    }
+    const OracleReplay original = replayAttack(4, /*originalRead=*/true);
+    const OracleReplay port = replayAttack(4);
+    CHECK(original.unit(original.defenderIdx).hexId == 6959);
+    CHECK_FALSE(original.result.captured);
+    CHECK(port.unit(port.defenderIdx).hexId == 6958);
+    CHECK(port.unit(port.attackerIdx).hexId == 6959);
+    CHECK(port.result.captured);
+    // The fire before the check is the same: both units lose the dumped men.
+    CHECK(port.unit(port.defenderIdx).men == original.unit(original.defenderIdx).men);
+    CHECK(port.unit(port.attackerIdx).men == original.unit(original.attackerIdx).men);
 }
 
 // #99: 00495ea0 refreshes each slot's stat9 (00467860 at 49618a defenders, 49620f attackers) just ahead of

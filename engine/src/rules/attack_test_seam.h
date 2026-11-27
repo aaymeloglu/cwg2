@@ -25,6 +25,10 @@ struct AttackTestSeam {
     std::vector<int> attackerFirePower;
     std::vector<int> defenderFirePower;
     bool noLeaderHit = false;
+    // `originalLiftedRetreatCheck` restores the original's read that the #125 DEVIATION replaces: each melee
+    // defender's 00463f20 sees the lifted attacker's cell -1 (melee_resolution.cpp), so the replay can still
+    // check all four dumped attacks against the original.
+    bool originalLiftedRetreatCheck = false;
 };
 
 }  // namespace cwg2

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "rules/abatis_strip.h"
+#include "rules/attack_test_seam.h"
 #include "rules/retreat.h"
 
 namespace cwg2 {
@@ -246,10 +247,29 @@ struct MeleeExchange {
 
     // 004974c0: the attacker leaves its cell (+0x8c/+0x90/+0x94 = -1); 0x519e74 keeps its setup hex
     // (ctx.attackerHex), which the defenders' retreat search flees.
-    void liftAttacker() { state.moveUnit(att, kLiftedHexId); }
+    int liftedFromHex = -1;
+    void liftAttacker() {
+        liftedFromHex = state.units[size_t(att)].hexId;
+        state.moveUnit(att, kLiftedHexId);
+    }
 
-    // Per defender in slot order (48b4c0.. / 48ce50..): a slot still 0 takes 00463f20 against the lifted
-    // attacker (whose cell -1 is the zero cell); a non-zero slot goes through 00498be0 (a 2 collapses first)
+    // DEVIATION (#125, original defect, not ported): the original runs each defender's 00463f20 against the
+    // lifted attacker, so 00464f70 reads its hex as cell -1 (elevation 0, a zeroed terrain record) and the
+    // attacker-as-shooter term reads cell -1 / -101 (combat.md Stage 16 T1 Q15). The port puts the attacker
+    // back on the hex it was lifted from for the check alone, then lifts it again, so the retreat
+    // resolution and the relocation still see it off the board.
+    MoraleOutcome retreatCheckWithAttackerOnBoard(int d) {
+        const bool lifted = state.units[size_t(att)].hexId == kLiftedHexId &&
+                            !(in.testSeam && in.testSeam->originalLiftedRetreatCheck);
+        if (lifted) state.moveUnit(att, liftedFromHex);
+        const MoraleOutcome outcome = retreatCheck(state, d, att, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                                   t.tileInfo, t.map, in.rolls.difficulty, spec.coverRearState);
+        if (lifted) state.moveUnit(att, kLiftedHexId);
+        return outcome;
+    }
+
+    // Per defender in slot order (48b4c0.. / 48ce50..): a slot still 0 takes 00463f20 (against the attacker
+    // on its hex, the #125 deviation above); a non-zero slot goes through 00498be0 (a 2 collapses first)
     // and may become 5. Each defender is resolved before the next is checked. A routed defender's
     // 00497760 is the Stage 15 stand-in (port bound 1). A defender at 0 men left the board when its men
     // reached 0 (port bound 4): a destroy with no check.
@@ -265,10 +285,7 @@ struct MeleeExchange {
                 result.defenderDestroyed = true;
                 kind = CombatOutcomeKind::kSurrenderDestroy;
             } else {
-                if (defenderOutcome[i] == 0)
-                    defenderOutcome[i] = static_cast<int>(retreatCheck(state, d, att, t.unitTypes, t.weapons, t.terrFx,
-                                                                       t.transFx, t.tileInfo, t.map,
-                                                                       in.rolls.difficulty, spec.coverRearState));
+                if (defenderOutcome[i] == 0) defenderOutcome[i] = static_cast<int>(retreatCheckWithAttackerOnBoard(d));
                 const DefenderSlotResolution r =
                     resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, ctx.targetHex, t,
                                                in.rolls);

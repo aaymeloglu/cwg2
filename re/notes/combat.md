@@ -8288,6 +8288,9 @@ retreat check runs after the lift, treat the opponent hex as an all-zero cell (e
 `.TMD` row 0 overlay), and the same for a dismounted cavalry attacker's shooter terrain; or record
 the bound (owner ruling).
 
+**Ruled (Andy, 2026-11-27): original defect for both readers.** `0048dee0` is DEVIATION row 7 (#51) and the
+melee wrappers row 9 (#125); see "Stage 32 — #125".
+
 ### Q16. `0048e740` has no ordinary return fire; the counter-battery block (2D; flags 1D V-ranged)
 
 Every instruction that applies casualties to an attacker-slot unit is `00462700` at `48effd` and
@@ -9588,3 +9591,22 @@ Closed with no behaviour change (pins: `re/export/stage30-evidence/pins-stage30.
   is equivalent on every final hex; a comment there cites this. An `ownerAt` swap was not made: it is
   behaviour-neutral. The one place in shipped code where owner and occupant could disagree, the grind's attacker move, is stamped
   from Stage 30 on (D2).
+
+## Stage 32 — #125: the melee retreat check reads the attacker's real hex (2026-11-27)
+
+Andy ruled the lifted read (Q15) an original defect for melee too, after the #51 ruling. DEVIATION row 9.
+
+- **Port:** `MeleeExchange::retreatCheckWithAttackerOnBoard` (`rules/melee_resolution.cpp`) moves the lifted
+  attacker back to the hex `liftAttacker` took it from, runs `retreatCheck`, and lifts it again. The retreat
+  resolution (`00498be0`, which skips `g_ComboAttackerHex`) and the attacker's relocation still run with the
+  attacker off the board, as in the original. Only the check's inputs change: the elevation delta and the
+  opponent-hex terrain term of `00464f70`.
+- **Direction:** the zero cell is elevation 0, so the original gives every melee defender the term
+  −elev(own hex) (squared with sign for Range ≤ 1). It held more often than intended.
+- **Oracle replay:** with `AttackTestSeam::originalLiftedRetreatCheck` (the original's read) a2–a5 still
+  reproduce the dumps exactly. With the port's read a2, a3 and a5 are unchanged; in a4 the defender 2021
+  retreats 6959 → 6958 and the attacker 1010 captures 6959, where the dumped original holds.
+- **Grinds:** the 21-run set (`grinds_s30.sh`) is byte-identical before and after.
+- **Tests:** the two-defender exchange-2 fixtures (`melee_volley_test.cpp`) relied on a 1500-man primary
+  defender holding against 4000. Against the real hex it breaks, so it now has 2500.
+- Mutation check: `re/export/stage32-evidence/mutate_s32.py` (3 of 3 killed).
