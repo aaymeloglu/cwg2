@@ -1241,7 +1241,9 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         // the fallback for a SCRNPART that failed to load. CLEADER.LBM for
         // Confederate leaders, ULEADER.LBM for Union, keyed off the UNIT's own side (bu.side, Task 6), same
         // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
-        // split uses.
+        // split uses. A minted replacement leader (00462f90) has no roster row, so it gets
+        // the bare plate but still its sabres (its I values are real) -- the same
+        // no-portrait gap as before; the original draws both from +0x7c.
         const int leaderIdx = box.leaderIdx;
         const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
         // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row, so

@@ -466,3 +466,7 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
   has already loaded the same sheet for `AppContext`'s fonts. Carve it once beside the others (a new
   `AppContext` font, set at both `main.cpp` carve sites and in the hand-built test contexts) and drop
   the HUD's own load. Next touch of `battle_hud.cpp` or `main.cpp`'s font setup.
+- S33-2: the row-0 plate lives in two tables and two draw sites (`kPortraitPlateSrc` in
+  `drawUnitPanel`, `kLeaderBoxPlateSrc` in `drawLeaderBox`, whose comment credits `FUN_0049ba10` though
+  `0049afd0` draws it). Fold both into one `[side][state-1]` table drawn once before the branch, like
+  `kTerrainPlateSrc`. Next touch of `battle_hud.cpp`.

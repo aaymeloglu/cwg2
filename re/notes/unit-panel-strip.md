@@ -634,7 +634,7 @@ checked against the decompilation.
   shows 3 and a half.
 - **Plate and portrait (ported, Stage 33):** `FUN_0049afd0` draws the row's
   base + state cell at the sub-rect origin after its no-unit early returns
-  (`0049afd0` head; both its fog branches blit), so the compact slot gets the
+  (`0049afd0` head; the first fog branch always blits, the second (`0049afd0.c:125-131`) only when `FUN_004b79b0(DAT_005e1730) != 0`, the current player's own selection, which the port's all-visible ruling makes always true), so the compact slot gets the
   state-1 plate (SCRNPART y 0x5f row, cell 1 (0x45) left / 4 (0x114) right,
   69x58 opaque) only when the panel has a unit. `FUN_0049c080` then blits the
   portrait at sub-rect +2,+2 (`render_DrawTileCell`), then the sabres. The

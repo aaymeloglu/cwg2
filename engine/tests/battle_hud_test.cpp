@@ -1408,13 +1408,16 @@ TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (In
     CHECK(unitTypeCardFrame(m.state.units[size_t(*stateIdx)], unitTypes, false) == 9);
 }
 
-// engine/tests/fixtures/oracle48-*.pgm (and oracle17-*.pgm, same format, origin port (4,5)): a rect of
+// engine/tests/fixtures/oracle48-*.pgm (and oracle17-*.pgm, same format; there native = port - (4,5)): a rect of
 // re/oracle/48-endturn-resupply-modal-and-full-panel.png (an exact 2x of a native
 // 630x450 crop whose origin is the port's (7, 1); unit-panel-strip.md), each of
 // its colours mapped one-to-one to a SCRNPART palette index. The mapping was
 // learned from this port's render (the capture's colours sit up to 45 per channel
 // off the palette), so the match is structural: every pixel lands in the colour
 // class the oracle's does, and no oracle colour splits across two indices.
+// The mapping is not circular: the capture is SCRNPART's palette after one colour-profile conversion,
+// and a single global affine fit (linear light) from the real palette alone recovers the fixture's
+// index for 91 of 95 colours (the misses are near-black). A wrong cell or count breaks the bijection.
 // Returns the w x h indices row-major, empty if the file is missing or short.
 std::vector<uint8_t> loadOracleFixture(const char* name, int w, int h) {
     std::ifstream f(fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / name, std::ios::binary);
