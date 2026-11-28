@@ -10,8 +10,11 @@
 #include "battle/tile_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "shell/screen.h"
+#include "ui/font_atlas.h"
 #include "ui/widget.h"
 
 namespace cwg2 {
@@ -118,6 +121,21 @@ LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit);
 // +0x31, or +0x2f for d <= -10 (its '-' takes a cell); nullopt at d == 0 (not drawn).
 std::optional<int> leaderBoxDeltaX(int delta);
 
+// Expanded terrain view (FUN_0049b420, row 2 on; unit-panel-strip.md "Row 2
+// expanded"): the three text lines over the compact thumbnail, for the unit at
+// its own hex. height reads MHX field 6 (hex +0x38, MapHex::elevGrid); cover is
+// "Cvr : natural/prepared" (TERRFX cols 13/12 plus the .TMD overlay, E+0x2c then
+// E+0x28) and morale "Morale : n" (col 16 plus .TMD col 0), both from
+// state_BuildTerrainEffects (00414c40) = terrainEffectSum. cover / morale are
+// empty when the lookup misses (the original asserts; the port never invents a
+// value). nullopt when the unit's hex is off the map.
+struct TerrainDataText {
+    std::string height, cover, morale;
+};
+std::optional<TerrainDataText> terrainDataText(const BattleUnit& unit, const SpreadTable& unitTypes,
+                                               const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                               const TerrFxTable& terrFx, const TransFxTable& transFx);
+
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and
 // "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
@@ -215,6 +233,17 @@ public:
     void attachCombatTables(const SpreadTable* unitTypes, const SpreadTable* weapons) {
         unitTypes_ = unitTypes;
         weapons_ = weapons;
+    }
+
+    // Borrowed, same lifetime contract as attachTileSet: the terrain tables
+    // BattleScreen loads at enter(), for the expanded terrain view's Cvr and
+    // Morale lines (terrainDataText). Optional: without them (or without the
+    // combat tables' UNITTYPE) those two lines are skipped; Height still draws.
+    void attachTerrainTables(const TileInfoTable* tileInfo, const TerrFxTable* terrFx,
+                             const TransFxTable* transFx) {
+        tileInfo_ = tileInfo;
+        terrFx_ = terrFx;
+        transFx_ = transFx;
     }
 
     // Which side is currently taking its turn. Stage 6 Task 7: BattleScreen
@@ -442,6 +471,9 @@ private:
     // `fp` is the fire estimate drawUnitPanel computes for both views.
     void drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
                                const BattleUnit& bu, int side, int sx, int sy, std::optional<int> fp) const;
+    // FUN_0049b420's text lines at terrain rect origin (tx, ty).
+    void drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model, const BattleUnit& bu, int tx,
+                         int ty) const;
     // FUN_0049ba10 at portrait rect origin (px, py).
     void drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side, int px,
                        int py) const;
@@ -473,6 +505,12 @@ private:
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
     const SpreadTable* unitTypes_ = nullptr;  // borrowed; see attachCombatTables()
     const SpreadTable* weapons_ = nullptr;    // borrowed; see attachCombatTables()
+    const TileInfoTable* tileInfo_ = nullptr;  // borrowed; see attachTerrainTables()
+    const TerrFxTable* terrFx_ = nullptr;
+    const TransFxTable* transFx_ = nullptr;
+    // The expanded terrain lines' font (kTerrainDataFontSpec), carved from
+    // FONTS.LBM in load(); unset when the sheet is missing (no lines drawn).
+    std::optional<FontAtlas> terrainFont_;
     int currentSide_ = 0;             // see setCurrentSide()
     bool undoEnabled_ = false;        // see setUndoEnabled()
 

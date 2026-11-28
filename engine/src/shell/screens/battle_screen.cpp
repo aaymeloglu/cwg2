@@ -1721,6 +1721,7 @@ void BattleScreen::enter(AppContext& ctx) {
         // above and, per attachTileSet's own established lifetime contract,
         // outlive this screen's hud_ member.
         hud_.attachCombatTables(&unitTypes_, &weapons_);
+        hud_.attachTerrainTables(&tileInfo_, &terrFx_, &transFx_);  // same lifetime contract
 
         // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
         // phaseMusic reads the same file the same way -- a compile-time-read,

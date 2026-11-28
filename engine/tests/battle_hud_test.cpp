@@ -68,6 +68,7 @@ constexpr uint8_t kMeterFrameFill = 230;
 constexpr uint8_t kMeterFillByTier[3] = {231, 232, 233};  // low, mid, high
 constexpr uint8_t kStrengthEffFill = 234, kStrengthMenFill = 235;
 constexpr uint8_t kPipFullFill[2] = {236, 238}, kPipSingleFill[2] = {237, 239};
+constexpr uint8_t kTerrainInk = 7;  // the synthetic FONTS.LBM, terrain-data font
 // Leader-box plates (portrait row state 2): left (0x8a,0x5f), right (0x159,0x5f), 69x58.
 constexpr uint8_t kLeaderPlateFill[2] = {216, 217};
 
@@ -193,6 +194,9 @@ struct Harness {
         writeScrnpart(dir / "PICS" / "SCRNPART.LBM");
         writeWeappart(dir / "PICS" / "WEAPPART.LBM");
         writeWeapSml(dir / "PICS" / "WEAP_SML.LBM");
+        // FONTS.LBM for the HUD's own terrain-data carve (kTerrainDataFontSpec):
+        // solid kTerrainInk, so every glyph cell inks.
+        writePbm(dir / "PICS" / "FONTS.LBM", std::vector<uint8_t>(size_t(640) * 480, kTerrainInk));
         ctx.paths = GameDataPaths{dir.path()};
         // briefing_screen_test.cpp's fontSheet(): a 640px-wide solid-ink
         // sheet (font_atlas.cpp's row-stride assumption), carved with the
@@ -1416,6 +1420,36 @@ TEST_CASE("corpus: BULL1 unit 1003's leader box and rank line match oracle 48 pi
     CHECK(differingFromFixture(fb, 7, 428, 106, 9, rankFixture) == 0);
 }
 
+TEST_CASE("corpus: BULL1 unit 1003's expanded terrain lines read its own hex and class (hand-derived)",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
+    REQUIRE(it != units.end());
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(int(it - units.begin()));
+    REQUIRE(stateIdx.has_value());
+    const BattleUnit& bu = m.state.units[size_t(*stateIdx)];
+    // By hand from the files: hex 6134 has MHX elevation 5, terrain word 33025 =
+    // Grass 1 | Road 256 | Tree 32768 (TRANSFX: the combo row's Index is 0, so it
+    // decomposes to TERRFX ids 1, 6, 4) and no .TMD row. Unit type 2001 Infantry HQ
+    // is class 4, formation 0. TERRFX (class 4, formation 0) Natural / Prepared /
+    // Morale: Grass -4/0/0, Trees 2/0/0, Road 1/0/0.
+    REQUIRE(bu.hexId == 6134);
+    const auto text = terrainDataText(bu, unitTypes, m.set.map, tileInfo, terrFx, transFx);
+    REQUIRE(text.has_value());
+    CHECK(text->height == "Height : 5");
+    CHECK(text->cover == "Cvr : -1/0");
+    CHECK(text->morale == "Morale : 0");
+}
+
 // --- Stage 31: the compact strip (re/notes/unit-panel-strip.md) -----------
 
 TEST_CASE("figurine selectors: each ladder's tier boundaries, clamped, +4 at night", "[battle_hud]") {
@@ -1920,6 +1954,70 @@ TEST_CASE("leader box: the right panel uses its own plate; an own-side unit's at
     fb = renderPanel(h, hud, m, 1);
     CHECK(fb.pixel(320 + 19, 369) == kLeaderPlateFill[1]);
     CHECK(fb.pixel(320 + 19 + 68, 369 + 57) == kLeaderPlateFill[1]);
+}
+
+// --- Stage 33: the expanded terrain view (FUN_0049b420) -------------------
+
+TEST_CASE("terrainDataText: Height from elevGrid; Cvr natural/prepared and Morale from the unit's own "
+          "terrain effects; Cvr/Morale skipped when the lookup misses",
+          "[battle_hud]") {
+    rules_test::CombatFixture fx;
+    BattleModel m(rules_test::buildCombatSet(fx, {{1000, 0, 101, 9001, 501, 100}}));
+    fx.map.hexes[size_t(1 * 6 + 1)].elevGrid = 7;  // hexId 101
+    const BattleUnit& bu = m.state.units[0];
+    REQUIRE(bu.hexId == 101);
+    // The uniform Grass row: Prepared (col 12) 6, Natural (col 13) 2, Morale (col 16) 3.
+    auto text = terrainDataText(bu, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx);
+    REQUIRE(text.has_value());
+    CHECK(text->height == "Height : 7");
+    CHECK(text->cover == "Cvr : 2/6");
+    CHECK(text->morale == "Morale : 3");
+
+    BattleUnit unresolved = bu;
+    unresolved.unitTypeIdx = -1;
+    text = terrainDataText(unresolved, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx);
+    REQUIRE(text.has_value());
+    CHECK(text->height == "Height : 7");
+    CHECK(text->cover.empty());
+    CHECK(text->morale.empty());
+
+    BattleUnit offMap = bu;
+    offMap.hexId = 9999;
+    CHECK_FALSE(terrainDataText(offMap, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx).has_value());
+}
+
+TEST_CASE("expanded terrain view: row 2 draws the three lines at +7 in the terrain-data font; without "
+          "the terrain tables only Height",
+          "[battle_hud]") {
+    Harness h;
+    rules_test::CombatFixture fx;
+    BattleModel m(rules_test::buildCombatSet(fx, {{1000, 0, 1, 9001, 501, 100}}));
+    m.set.map = fx.map;
+    Camera cam(10, 10);
+    const int tx = 226, ty = 369;
+    auto lineInked = [](const IndexedFramebuffer& fb, int x, int y) {
+        return rectHasIndex(fb, x, y, 10, 9, kTerrainInk);
+    };
+
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK_FALSE(rectHasIndex(fb, tx, ty, 75, 34, kTerrainInk));
+
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(263, 386), cam));
+    fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(tx + 7, ty + 4) == kTerrainInk);
+    CHECK(fb.pixel(tx + 6, ty + 4) != kTerrainInk);
+    CHECK_FALSE(rectHasIndex(fb, tx + 7, ty + 0xd, 10, 7, kTerrainInk));  // no Cvr line
+    CHECK_FALSE(lineInked(fb, tx + 7, ty + 0x15));                        // no Morale line
+    CHECK(fb.pixel(tx + 7, ty + 0xc - 1) == kTerrainInk);  // Height's last row (+4..+0xc)
+
+    hud.attachCombatTables(&fx.unitTypes, nullptr);
+    hud.attachTerrainTables(&fx.tileInfo, &fx.terrFx, &fx.transFx);
+    fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(tx + 7, ty + 0x10) == kTerrainInk);      // Cvr
+    CHECK(fb.pixel(tx + 7, ty + 0x14 + 8) == kTerrainInk);  // Morale's last row
+    CHECK(fb.pixel(tx + 7, ty + 0x14 + 9) != kTerrainInk);
 }
 
 TEST_CASE("expanded view helpers: weapon cell = Graphic ID - 1 within 63 cells; the Range branch "

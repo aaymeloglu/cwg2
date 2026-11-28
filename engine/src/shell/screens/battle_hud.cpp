@@ -15,6 +15,7 @@
 #include "rules/ai_planner.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/movement.h"  // terrainEffectSum
 #include "rules/orders.h"  // restDigInCap
 #include "rules/turn.h"
 #include "shell/prefs.h"  // rulesDifficulty
@@ -423,6 +424,11 @@ constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
 constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
 constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
 
+// Expanded terrain view (FUN_0049b420), relative to the terrain rect origin:
+// FUN_004d5760 (preserve ink, kerned) at x +7, lines at y +4 / +0xc / +0x14.
+constexpr int kTerrainTextX = 7;
+constexpr int kTerrainTextY[3] = {4, 0xc, 0x14};  // Height, Cvr, Morale
+
 // FUN_0047a030 picks the morale fill by unit class and formation through an
 // unported leader-influence formula (battlefield.md); the port uses the mid
 // cell (DAT_004f2d78) for every unit.
@@ -675,6 +681,39 @@ std::optional<int> leaderBoxDeltaX(int delta) {
     return delta < -9 ? 0x2f : 0x31;
 }
 
+namespace {
+// The map hex at `hexId` (col * 100 + row), nullptr off the map.
+const MapHex* hexAtId(const ScenarioMap& map, int hexId) {
+    const int col = HexGeometry::colOf(hexId), row = HexGeometry::rowOf(hexId);
+    const int cols = map.info.xsize, rows = map.info.ysize;
+    if (col < 0 || col >= cols || row < 0 || row >= rows) return nullptr;
+    const size_t i = size_t(col) * size_t(rows) + size_t(row);
+    return i < map.hexes.size() ? &map.hexes[i] : nullptr;
+}
+
+std::string terrainHeightLine(const MapHex& hex) { return "Height : " + std::to_string(hex.elevGrid); }  // 004f6d04
+}  // namespace
+
+std::optional<TerrainDataText> terrainDataText(const BattleUnit& unit, const SpreadTable& unitTypes,
+                                               const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                               const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    const MapHex* hex = hexAtId(map, unit.hexId);
+    if (!hex) return std::nullopt;
+    auto effect = [&](int TerrFxRow::*field) {
+        return terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, field);
+    };
+    TerrainDataText text;
+    text.height = terrainHeightLine(*hex);
+    // 004f6cf8 "Cvr : %d/%d": E+0x2c (Natural) is pushed last, so it prints first.
+    const TerrainEffectSum natural = effect(&TerrFxRow::coverNatural);
+    const TerrainEffectSum prepared = effect(&TerrFxRow::coverPrepared);
+    if (natural.resolved && prepared.resolved)
+        text.cover = "Cvr : " + std::to_string(natural.total) + "/" + std::to_string(prepared.total);
+    if (const TerrainEffectSum morale = effect(&TerrFxRow::morale); morale.resolved)
+        text.morale = "Morale : " + std::to_string(morale.total);  // 004f6cec
+    return text;
+}
+
 void BattleHud::load(const GameDataPaths& paths, bool night) {
     try {
         sheet_ = loadLbm(paths.picsDir() / "SCRNPART.LBM");
@@ -722,6 +761,13 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
         terrainSheetLoaded_ = true;
     } catch (const std::exception&) {
         terrainSheetLoaded_ = false;
+    }
+
+    // The expanded terrain lines' own font (kTerrainDataFontSpec), only used here.
+    try {
+        terrainFont_ = FontAtlas::carve(loadLbm(paths.picsDir() / "FONTS.LBM"), kTerrainDataFontSpec);
+    } catch (const std::exception&) {
+        terrainFont_.reset();
     }
 }
 
@@ -1179,13 +1225,8 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
     bool thumbDrawn = false;
     if (tiles_ && terrainSheetLoaded_) {
-        const int col = HexGeometry::colOf(bu.hexId);
-        const int row = HexGeometry::rowOf(bu.hexId);
-        const int mapCols = model.set.map.info.xsize;
-        const int mapRows = model.set.map.info.ysize;
-        if (col >= 0 && col < mapCols && row >= 0 && row < mapRows) {
-            const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
-            if (const auto terrFx = effectiveTerrFxMask(hex, tiles_->infoTable())) {
+        if (const MapHex* hex = hexAtId(model.set.map, bu.hexId)) {
+            if (const auto terrFx = effectiveTerrFxMask(*hex, tiles_->infoTable())) {
                 if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
                     const int cx = *cellIdx % kTerrainThumbCols;
                     const int cy = *cellIdx / kTerrainThumbCols;
@@ -1199,6 +1240,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         }
     }
     if (!thumbDrawn) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
+    // Row 2 on: FUN_0049b420 draws the same thumbnail (FUN_0049b890's call),
+    // then its three text lines over it. The state-2 terrain plate differs from
+    // state 1 only under the opaque thumbnail, so neither is drawn.
+    if (rowExpanded(side, PanelRow::kTerrain)) drawTerrainData(fb, model, bu, thumbRect.x, thumbRect.y);
 
     // Mode/orders icon plate (Stage 11 Task 5, orders.md "1b. Charge" §2's
     // own input_GetSelectedUnitMode pin): a 4-cell family blitted from
@@ -1215,6 +1260,19 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     } else {
         drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
     }
+}
+
+void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model, const BattleUnit& bu, int tx,
+                                int ty) const {
+    if (!terrainFont_) return;
+    const MapHex* hex = hexAtId(model.set.map, bu.hexId);
+    if (!hex) return;  // the original's no-unit path returns at hex == -1
+    const TerrainDataText text = unitTypes_ && tileInfo_ && terrFx_ && transFx_
+                                     ? *terrainDataText(bu, *unitTypes_, model.set.map, *tileInfo_, *terrFx_, *transFx_)
+                                     : TerrainDataText{terrainHeightLine(*hex), {}, {}};
+    const std::string* lines[3] = {&text.height, &text.cover, &text.morale};
+    for (size_t i = 0; i < 3; ++i)
+        if (!lines[i]->empty()) terrainFont_->drawTextPreserve(fb, tx + kTerrainTextX, ty + kTerrainTextY[i], *lines[i]);
 }
 
 // FUN_0049ba10, in its paint order: plate, then per row the label, the value and
