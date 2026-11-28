@@ -83,6 +83,23 @@ int unitTypeCardFrame(const BattleUnit& u, const SpreadTable& unitTypes, bool ni
 // FUN_0047a0c0: meter fill cell for a stat, 0 low (<40), 1 mid, 2 high (>=60).
 int meterFillTier(int value);
 
+// Expanded stat block (ui_DrawUnitStatBlockExpanded 0049c5e0; re/notes/
+// unit-panel-strip.md "Expanded view (Stage 32 pins)").
+// WEAP_SML.LBM cell for a WEAPON.TXT Graphic ID: id - 1 (loader_ReadWeaponTable
+// 00406960), nullopt outside the sheet's 63 cells (the original asserts).
+std::optional<int> weaponPictureCell(int graphicId);
+// The weapon text branch on Range (0049c770): Range <= 1 puts the name on the
+// lower line and shows Power / HandtoHand; Range > 1 puts it on the upper line
+// and shows "R <range>" / "AP <power>".
+struct WeaponTextLines {
+    bool nameOnTop = false;
+    std::string upper, lower;  // the right-aligned pair at (+0x8d, +5) / (+0x8d, +0xe)
+};
+WeaponTextLines weaponTextLines(int range, int power, int handToHand);
+// Org (stat7) / Hlth (stat8) underlines: each is drawn when the stat equals
+// the rest/dig-in leader cap (rules::restDigInCap). {org, health}.
+std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit& unit);
+
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and
 // "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
@@ -136,11 +153,10 @@ int meterFillTier(int value);
 // (sizing itself from the map's hex count, mapCols*3+2 x mapRows*3+12)
 // already pointed at.
 //
-// RESOLVED (Stage 8, issue #8): the stat identities stat7=Organization,
-// stat8=Health, stat9=Morale (battlefield.md Stage 8 section) and the
-// per-side "Toggle Unit Data" view (expandedView()), which this port draws as
-// a 3x2 text grid rather than the original's parchment layout. Still
-// deferred: the leader mini-panel (Infl/Org/Loyl/Hlth, untraced).
+// RESOLVED (Stage 8, issue #8; Stage 32): the stat identities stat7=
+// Organization, stat8=Health, stat9=Morale and the per-side "Toggle Unit
+// Data" view (expandedView()), drawn as the original's expanded stat block
+// (0049c5e0). Still deferred: the leader box (Infl/Org/Loyl/Hlth, #136).
 class BattleHud {
 public:
     BattleHud() = default;
@@ -361,8 +377,9 @@ public:
 
     // Stage 8 (issue #8): the original's stat sub-rect toggles between TWO
     // views on a click -- ui_DrawUnitStatBlock (compact strip, the default)
-    // and ui_DrawUnitStatBlockExpanded ("Toggle Unit Data", all nine stats as
-    // plain text) -- battlefield.md's Stage 8 unit-detail-panel section,
+    // and ui_DrawUnitStatBlockExpanded ("Toggle Unit Data": weapon picture and
+    // the nine labelled stats; the org-name slot shows commandStructure) --
+    // battlefield.md's Stage 8 unit-detail-panel section,
     // reached in the original via message-bar hint id 103 over the stat
     // sub-rect. handleEvent() flips this per side on a left MouseDown inside
     // that side's own stat rect (kLeftLayout.stat/kRightLayout.stat, offset
@@ -397,6 +414,10 @@ private:
     void drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const;
     void drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model, int side,
                        bool night) const;
+    // ui_DrawUnitStatBlockExpanded (0049c5e0) at stat sub-rect origin (sx, sy);
+    // `fp` is the fire estimate drawUnitPanel computes for both views.
+    void drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
+                               const BattleUnit& bu, int side, int sx, int sy, std::optional<int> fp) const;
     // Turn-schedule night flag for the current turn (TurnController::isNight),
     // cached per turn because it re-reads TURNTIME.TXT.
     bool nightNow(const AppContext& ctx, const BattleModel& model) const;
@@ -415,6 +436,8 @@ private:
     IndexedImage sheet_;  // SCRNPART.LBM
     bool weapSheetLoaded_ = false;
     IndexedImage weapSheet_;  // WEAPPART.LBM (figurines, type cards)
+    bool weapSmlLoaded_ = false;
+    IndexedImage weapSml_;  // WEAP_SML.LBM (expanded view's weapon pictures)
     mutable int nightTurn_ = -1;     // see nightNow()
     mutable bool nightValue_ = false;
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()

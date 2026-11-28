@@ -125,18 +125,18 @@ void FontAtlas::drawText(IndexedFramebuffer& fb, int x, int y,
 }
 
 void FontAtlas::drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
-                                 std::string_view s) const {
+                                 std::string_view s, bool kern) const {
     int penX = x;
     for (unsigned char c : s) {
         const Glyph& g = glyphs_[c];
         if (g.width == 0) continue;  // absent glyph: nothing drawn, no advance
         // Before-blit kerning (guarded on pen x > 2, as the original).
-        if (penX > 2) penX -= kernBefore(c);
+        if (kern && penX > 2) penX -= kernBefore(c);
         // Blit the full cell (cellWidth wide), keeping each ink pixel's index.
         drawSheetRect(fb, g.srcX, g.srcY, cellWidth_, cellHeight_, penX, y);
         penX += g.width;
         // After-blit kerning (guarded on pen x > 2, as the original).
-        if (penX > 2) penX -= kernAfter(c);
+        if (kern && penX > 2) penX -= kernAfter(c);
     }
 }
 

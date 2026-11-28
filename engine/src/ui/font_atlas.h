@@ -81,9 +81,11 @@ public:
     // ink pixels keep their baked sheet index (no recolor), copying the full
     // cell; f/j/y are kerned 1px left before drawing (and 'f' 1px after) when
     // the pen is past x=2. Background stays transparent; clipping and unknown-
-    // glyph handling as drawText.
+    // glyph handling as drawText. `kern = false` is the FUN_004d5cb0 path
+    // (FUN_004d5bc0's aligned text): the same preserve-ink glyph blit
+    // (FUN_004d5970) advancing by glyph width with no f/j/y kerning.
     void drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
-                          std::string_view s) const;
+                          std::string_view s, bool kern = true) const;
 
     // Copies a raw w x h rect of the source sheet, colour 0 transparent and
     // out-of-sheet pixels skipped. For render_BuildFontFixed strips, whose
