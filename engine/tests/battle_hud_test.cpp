@@ -1611,6 +1611,10 @@ TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's 
     BattleHud hud;
     hud.load(h.ctx.paths);
     Camera cam(10, 10);
+    // Both panels hold a unit: an empty panel's click only turns the view on
+    // (the empty-panel test below).
+    hud.noteSelection(0, 0);
+    hud.noteSelection(1, 0);
 
     CHECK_FALSE(hud.expandedView(0));
     CHECK_FALSE(hud.expandedView(1));
@@ -1816,6 +1820,52 @@ TEST_CASE("expanded view: weapon picture from WEAP_SML.LBM, name and number pair
     CHECK(ranged.pixel(sx + 4, sy + 4) == weapSmlIndex(1));
     CHECK(ranged.pixel(sx + 0x26, sy + 5 + 1) == kFontInk);
     CHECK(ranged.pixel(sx + 0x26, sy + 0xe + 7) == weapSmlIndex(1));
+}
+
+TEST_CASE("expanded view: the weapon name kerns like FUN_004d5760 (0049c7ab); the number pair does not",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    SpreadTable types;
+    types.header = {"ID"};
+    types.rows = {{"1001"}};
+    SpreadTable weapons;
+    weapons.header = {"ID", "Nickname", "Power", "HandtoHand", "Graphic ID", "Range"};
+    weapons.rows = {{"101", "Enfield", "12", "93", "1", "0"}};
+    hud.attachCombatTables(&types, &weapons);
+    Camera cam(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    m.state.units[0].unitTypeIdx = 0;
+    m.state.units[0].weaponIdx = 0;
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    const int sx = kStatX[0], sy = kStatY + 0xe + 3;
+    // Solid 10px glyphs from x+0x26: "En" to +0x3a, 'f' kerned 1px left before
+    // and the pen 1px left after, so "ield" ends at +0x69 (unkerned: +0x6b).
+    CHECK(fb.pixel(sx + 0x69, sy) == kFontInk);
+    CHECK(fb.pixel(sx + 0x6a, sy) == weapSmlIndex(0));
+}
+
+TEST_CASE("expanded view: a click on an empty panel's stat rect turns the view on, never off "
+          "(FUN_00478b00 from row state 0)",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    hud.noteSelection(0, 0);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    REQUIRE(hud.expandedView(0));
+    hud.noteSelection(0, -1);  // the panel empties
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    CHECK(hud.expandedView(0));
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);  // selects unit 0 again
+    CHECK(hud.expandedView(0));
+    CHECK(fb.pixel(kStatX[0], kStatY) == kPlate2Fill[0]);
 }
 
 TEST_CASE("expanded view: the org-name slot shows the unit's commandStructure (.UDT field 3)",

@@ -212,7 +212,10 @@ Called instead of `ui_DrawUnitStatBlock` when row 1 state == 2
 entirely: no MP/FP/strength numbers at the compact positions, no figurines.
 Unit pick and own/enemy flag as in the compact view (`0049c5e0` head; own =
 the current player's `DAT_005e1730`). Returns before drawing if
-`FUN_004b79b0(unit) == 0` (`0049c68e`; not pinned).
+`FUN_004b79b0(unit) == 0` (`0049c68e`): the fog-of-war visibility gate
+(true at once when the no-fog byte `DAT_005f3dfb` is 0, else it reads the
+visibility record at roster `+0xf4`). A no-op in the port, which is ruled
+all-visible (`orders.md`, the `4b79b0` row of the movement table).
 
 Plate: SCRNPART (`0x122`,`0x99`) left / (`0x91`,`0xd5`) right (table above). The
 "->" between the #Men values and the column rule are plate art.
@@ -231,7 +234,9 @@ Paint order, positions relative to the stat sub-rect origin:
    (128,133), exact match at (+3,+4).
 3. Weapon text, font `DAT_005e0660` (`render_BuildFont(FONTS.LBM, 0,0x23, 300,
    0x2c, 10,9,9)`; the port's `kSmallFontSpec`). Name = weapon `+0x34`
-   (col 4, Nickname). Branch on weapon `+0x8c` (col 17, Range), `0049c770`:
+   (col 4, Nickname), drawn with `FUN_004d5760` (`0049c7ab` / `0049c881`;
+   preserve ink, kerned), not `FUN_004d5bc0`; the number pair is
+   `FUN_004d5bc0` align 2. Branch on weapon `+0x8c` (col 17, Range), `0049c770`:
 
    | case | name at | (+0x8d, +5), align 2 | (+0x8d, +0xe), align 2 |
    |---|---|---|---|
@@ -261,7 +266,9 @@ Paint order, positions relative to the stat sub-rect origin:
 
    Value reads: `0049ca81`, `0049cb8b`, `0049cc95`, `0049cd2f`, `0049cdcc`,
    `0049ce69`, `0049cec7`, `0049cf64`, `0049d008`, `0049d0a7/0049d0ae`.
-   Cache slot = id - 1 (`(addr - 0x5e0ab0)/4`). Corpus: BULL1.UDT unit 1003 has
+   Cache slot = id - 9 for these labels (`(addr - 0x5e0ab0)/4`; `0041a570`
+   loads them with `FUN_0041cb10(0x1a9, 0x1a0)`, so the id - 1 rule does not
+   hold here). Corpus: BULL1.UDT unit 1003 has
    field 10 = 81 (Qual), 11 = 64 (Exp), 20/21 = 43/43, 15 = 18 (MP), matching
    oracle 48. Supersedes battlefield.md's Stage 8 table: the second #Men value
    is current men, not `combat_DrlEffectiveStrength`; Qual/Exp = stat10/stat11.
@@ -341,7 +348,7 @@ step 7. Roster `+0xd4` = .UDT field 26 at load (`00405ff0` case 0x1a ->
 
 ### Unresolved
 
-- `FUN_004b79b0` (early-out gate in both draws) and who sends `0x502` with
-  `wParam 0xffff` (toggles rows 0-2 together) are not pinned.
+- Who sends `0x502` with `wParam 0xffff` (toggles rows 0-2 together) is not
+  pinned.
 - Row 2 expanded terrain (`FUN_0049b420`) not read.
 - Whether the persisted toggle copies are saved with a game is not checked.

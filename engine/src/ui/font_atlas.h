@@ -27,7 +27,8 @@ namespace cwg2 {
 //        the measured glyphWidth; no kerning; advance = sum of glyph widths.
 //   drawTextPreserve /        → preserve-ink path FUN_004d5760 / FUN_004d5970:
 //     textWidthPreserve          ink pixels keep their baked sheet index; copies
-//        the full cell width; applies f/j/y italic kerning. This is the game's
+//        the full cell width; applies f/j/y italic kerning (kern = false
+//        drops it, for FUN_004d5cb0's aligned text). This is the game's
 //        DEFAULT in-frame text path (message bar, reports, weapons panel).
 // Both leave index-0 pixels transparent. Inter-glyph spacing is baked into each
 // glyph's advance by the scanner (a +1px trailing gap), so spacing() is 0.
@@ -82,8 +83,10 @@ public:
     // cell; f/j/y are kerned 1px left before drawing (and 'f' 1px after) when
     // the pen is past x=2. Background stays transparent; clipping and unknown-
     // glyph handling as drawText. `kern = false` is the FUN_004d5cb0 path
-    // (FUN_004d5bc0's aligned text): the same preserve-ink glyph blit
-    // (FUN_004d5970) advancing by glyph width with no f/j/y kerning.
+    // (FUN_004d5bc0's aligned text): preserve ink, advancing by glyph width,
+    // no f/j/y kerning. 5cb0 blits each glyph by its glyph width where 5760
+    // blits the full cell; since the width scanner puts the last ink column
+    // inside the glyph width, the result looks the same, so both use the cell.
     void drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
                           std::string_view s, bool kern = true) const;
 

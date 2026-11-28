@@ -826,7 +826,11 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
                 const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
                 const Rect panel = panelRect(side);
                 if (offsetBy(layout.stat, panel.x, panel.y).contains(e.x, e.y)) {
-                    expandedView_[size_t(side)] = !expandedView_[size_t(side)];
+                    // FUN_00478b00: new = 2 - (state == 2). An empty panel's row
+                    // state is 0 (FUN_0047b590 / FUN_0047b510), so a click there
+                    // always turns the view on.
+                    const bool empty = lastSelected_[size_t(side)].value_or(-1) < 0;
+                    expandedView_[size_t(side)] = empty || !expandedView_[size_t(side)];
                     return true;
                 }
             }
@@ -1180,8 +1184,8 @@ void BattleHud::drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& f
             weaponTextLines(weaponIntCol(bu, *weapons_, "Range", 0), weaponIntCol(bu, *weapons_, "Power", 0),
                             weaponIntCol(bu, *weapons_, "HandtoHand", 0));
         const std::string name = cellStringAt(*weapons_, bu.weaponIdx, findColumn(*weapons_, "Nickname"), "");
-        font.drawTextPreserve(fb, sx + kWeapNameX, sy + (lines.nameOnTop ? kWeapUpperY : kWeapLowerY), name,
-                              /*kern=*/false);
+        // The name goes through FUN_004d5760 (0049c7ab / 0049c881), which kerns.
+        font.drawTextPreserve(fb, sx + kWeapNameX, sy + (lines.nameOnTop ? kWeapUpperY : kWeapLowerY), name);
         drawTextRightAligned(fb, font, sx + kWeapNumX, sy + kWeapUpperY, lines.upper);
         drawTextRightAligned(fb, font, sx + kWeapNumX, sy + kWeapLowerY, lines.lower);
     }
