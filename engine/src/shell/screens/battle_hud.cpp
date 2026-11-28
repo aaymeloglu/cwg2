@@ -423,11 +423,17 @@ constexpr CellXY kLeaderBoxPlateSrc[2] = {{0x8a, 0x5f}, {0x159, 0x5f}};
 // drawn by FUN_0049afd0 at the sub-rect origin before FUN_0049c080 blits the
 // portrait at +2,+2.
 constexpr CellXY kPortraitPlateSrc[2] = {{0x45, 0x5f}, {0x114, 0x5f}};
-constexpr int kPortraitInset = 2;
+constexpr int kCellInset = 2;  // the portrait and the terrain thumbnail (FUN_0049b890) sit at +2,+2
 constexpr int kLeaderBoxPlateW = 0x45, kLeaderBoxPlateH = 0x3a;
 constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
 constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
 constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
+
+// Terrain row plate, [side][state - 1]: SCRNPART 75x34 opaque cells at x 0x4b*i,
+// y 0x111 (004554b0.c:60-66, DAT_004f2cbc), base 0 left / 3 right, drawn by
+// FUN_0049afd0 at the sub-rect origin. The thumbnail covers all but a 2px border.
+constexpr CellXY kTerrainPlateSrc[2][2] = {{{0x4b, 0x111}, {0x96, 0x111}}, {{0x12c, 0x111}, {0x177, 0x111}}};
+constexpr int kTerrainPlateW = 0x4b, kTerrainPlateH = 0x22;
 
 // Leader-rating sabres (FUN_0049d7e0), relative to the portrait rect origin:
 // 18x10 SCRNPART cells, colour 0 keyed (004554b0:91-94 flag 1), [side] = full /
@@ -1243,7 +1249,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
             const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
             blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
-                              portraitRect.x + kPortraitInset, portraitRect.y + kPortraitInset);
+                              portraitRect.x + kCellInset, portraitRect.y + kCellInset);
         } else if (!sheetLoaded_) {
             drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
         }
@@ -1264,12 +1270,15 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
     // attached AND the unit's own hex resolves a TerrFx (see this file's own
     // terrainThumbCellIndex citation, and gamedata::effectiveTerrFxMask's
-    // own citation, for the selection proxy); frame fallback otherwise.
-    // Centered in the pinned 75x34 rect
-    // (71x30 cell -> 2px inset each side; the rect's own slack isn't
-    // shard-derived, so centering is this port's own judgment call, like the
-    // Union TurnDisplay spacing above).
+    // own citation, for the selection proxy). The 71x30 cell goes at sub-rect
+    // +2,+2 (FUN_0049b890's render_DrawTileCell), inside the plate's 2px border.
     const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
+    // Plate: FUN_0049afd0 draws row 2's base + state cell at the sub-rect origin,
+    // after its no-unit early return.
+    if (sheetLoaded_) {
+        const CellXY plate = kTerrainPlateSrc[side][rowExpanded(side, PanelRow::kTerrain) ? 1 : 0];
+        blitImageRect(fb, sheet_, plate.x, plate.y, kTerrainPlateW, kTerrainPlateH, thumbRect.x, thumbRect.y);
+    }
     bool thumbDrawn = false;
     if (tiles_ && terrainSheetLoaded_) {
         if (const MapHex* hex = hexAtId(model.set.map, bu.hexId)) {
@@ -1277,8 +1286,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
                 if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
                     const int cx = *cellIdx % kTerrainThumbCols;
                     const int cy = *cellIdx / kTerrainThumbCols;
-                    const int dx = thumbRect.x + (thumbRect.w - kTerrainThumbCellW) / 2;
-                    const int dy = thumbRect.y + (thumbRect.h - kTerrainThumbCellH) / 2;
+                    const int dx = thumbRect.x + kCellInset, dy = thumbRect.y + kCellInset;
                     blitImageRect(fb, terrainSheet_, cx * kTerrainThumbCellW, cy * kTerrainThumbCellH,
                                  kTerrainThumbCellW, kTerrainThumbCellH, dx, dy);
                     thumbDrawn = true;
@@ -1286,10 +1294,11 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
             }
         }
     }
-    if (!thumbDrawn) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
+    // The gold frame is only the fallback for a SCRNPART that failed to load.
+    if (!thumbDrawn && !sheetLoaded_) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
     // Row 2 on: FUN_0049b420 draws the same thumbnail (FUN_0049b890's call),
-    // then its three text lines over it. The state-2 terrain plate differs from
-    // state 1 only under the opaque thumbnail, so neither is drawn.
+    // then its three text lines over it (the state-2 plate above differs from
+    // state 1 only under the thumbnail).
     if (rowExpanded(side, PanelRow::kTerrain)) drawTerrainData(fb, model, bu, thumbRect.x, thumbRect.y);
 
     // Mode/orders icon plate (Stage 11 Task 5, orders.md "1b. Charge" §2's

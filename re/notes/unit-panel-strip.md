@@ -409,7 +409,10 @@ cell 4 (`0x12c`,`0x111`) right; state 2 is cell 2 (`0x96`,`0x111`) left and
 cell 5 (`0x177`,`0x111`) right. Pixel check: cell 1 == cell 4 and cell 2 ==
 cell 5. Cells 1 and 2 differ only inside the 71x30 inner area at +2,+2, which
 the opaque thumbnail covers, so the state-2 plate shows no visible change.
-The port draws no terrain plate today, and row 2 needs none.
+Ported in Stage 33: the port draws the row's plate (state 1 or 2) at the
+sub-rect origin when the panel has a unit, then the thumbnail at +2,+2, so the
+plate's 2px border shows. That border matches oracle 48 and oracle 17
+(left panel) exactly (`oracle48-left-terrain-border.pgm`).
 
 Port mapping: the values are `terrainEffectSum(bu, unitTypes, map, tileInfo,
 terrFx, transFx, bu.hexId, &TerrFxRow::coverNatural / coverPrepared / morale)`

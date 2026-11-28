@@ -73,6 +73,9 @@ constexpr uint8_t kTerrainInk = 7;  // the synthetic FONTS.LBM, terrain-data fon
 constexpr uint8_t kLeaderPlateFill[2] = {216, 217};
 // Compact portrait plates (portrait row state 1): left (0x45,0x5f), right (0x114,0x5f), 69x58.
 constexpr uint8_t kPortraitPlateFill[2] = {218, 219};
+// Terrain row plates, 75x34 at y 0x111, [side][state - 1]: left (0x4b) / (0x96),
+// right (0x12c) / (0x177).
+constexpr uint8_t kTerrainPlateFill[2][2] = {{194, 195}, {196, 197}};
 // Leader-rating sabres, 18x10 at y 0x5f: full left (0x1f0) / right (0x216), half
 // left (0x1de) / right (0x204). Column 0 at index 0 to show the colour key.
 constexpr uint8_t kSabreFullFill[2] = {190, 191}, kSabreHalfFill[2] = {192, 193};
@@ -142,6 +145,10 @@ void writeScrnpart(const fs::path& path) {
         fill(sabreX[p][0], 0x5f, 1, 10, 0);
         fill(sabreX[p][1], 0x5f, 1, 10, 0);
     }
+    fill(0x4b, 0x111, 0x4b, 0x22, kTerrainPlateFill[0][0]);
+    fill(0x96, 0x111, 0x4b, 0x22, kTerrainPlateFill[0][1]);
+    fill(0x12c, 0x111, 0x4b, 0x22, kTerrainPlateFill[1][0]);
+    fill(0x177, 0x111, 0x4b, 0x22, kTerrainPlateFill[1][1]);
     fill(0x45, 0x5f, 0x45, 0x3a, kPortraitPlateFill[0]);
     fill(0x114, 0x5f, 0x45, 0x3a, kPortraitPlateFill[1]);
     fill(0x8a, 0x5f, 0x45, 0x3a, kLeaderPlateFill[0]);
@@ -1114,18 +1121,34 @@ TEST_CASE("terrain thumbnail: priority tie-break picks Road over Grass and Trees
     hud.render(h.ctx, fb, m, cam);
 
     // Left panel's terrain-thumb rect abs origin: panelRect(0) {0,365} +
-    // kLeftLayout.terrainThumb {226,4,75,34} -> (226,369); the 71x30 cell
-    // blits CENTERED in that rect (2px inset, battle_hud.cpp's own dx/dy).
+    // kLeftLayout.terrainThumb {226,4,75,34} -> (226,369). FUN_0049afd0's
+    // state-1 plate fills the rect; the 71x30 cell blits at +2,+2 (FUN_0049b890),
+    // leaving the plate's 2px border.
     // Cell 2 (Road, this file's own kTerrFxCellTable citation) fills as
     // 10+2=12 -- NOT cell 0 (Grass, would be 10) or cell 1 (Trees, 11),
     // which a lowest-bit or highest-bit-only reading would have picked.
     CHECK(fb.pixel(226 + 2 + 1, 369 + 2 + 1) == 12);
     CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 10));  // Grass cell, must NOT appear
     CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 11));  // Trees cell, must NOT appear
-    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));  // frame fully replaced
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));  // no fallback frame
+    CHECK(fb.pixel(226, 369) == kTerrainPlateFill[0][0]);
+    CHECK(fb.pixel(226 + 1, 369 + 1) == kTerrainPlateFill[0][0]);
+    CHECK(fb.pixel(226 + 74, 369 + 33) == kTerrainPlateFill[0][0]);
+    CHECK(fb.pixel(226 + 72, 369 + 31) == 12);
+    CHECK(fb.pixel(226 + 73, 369 + 2) == kTerrainPlateFill[0][0]);
+
+    // Row 2 on: the state-2 plate (its border shows the same art in the real sheet).
+    Camera c2(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(263, 386), c2));
+    IndexedFramebuffer ex;
+    hud.render(h.ctx, ex, m, cam);
+    CHECK(ex.pixel(226, 369) == kTerrainPlateFill[0][1]);
+    CHECK(ex.pixel(226 + 3, 369 + 3) == 12);
 }
 
-TEST_CASE("terrain thumbnail: no TileSet attached keeps the frame-only fallback", "[battle_hud]") {
+TEST_CASE("terrain thumbnail: with no TileSet the slot shows the plate alone; the gold frame only "
+          "without SCRNPART",
+          "[battle_hud]") {
     Harness h;
     writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
     BattleHud hud;
@@ -1139,8 +1162,24 @@ TEST_CASE("terrain thumbnail: no TileSet attached keeps the frame-only fallback"
     IndexedFramebuffer fb;
     Camera cam(10, 10);
     hud.render(h.ctx, fb, m, cam);
+    CHECK(fb.pixel(226, 369) == kTerrainPlateFill[0][0]);
+    CHECK(fb.pixel(226 + 37, 369 + 17) == kTerrainPlateFill[0][0]);
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));
 
-    CHECK(fb.pixel(226, 369) == kInkGold);
+    m.state.units[0].side = 1;  // the right panel's own cell
+    hud.noteSelection(1, 0);
+    IndexedFramebuffer right;
+    hud.render(h.ctx, right, m, cam);
+    CHECK(right.pixel(320 + 239, 369) == kTerrainPlateFill[1][0]);
+
+    fs::remove(h.dir / "PICS" / "SCRNPART.LBM");
+    BattleHud bare;
+    bare.load(h.ctx.paths);
+    bare.noteSelection(0, 0);
+    m.state.units[0].side = 0;
+    IndexedFramebuffer frameOnly;
+    bare.render(h.ctx, frameOnly, m, cam);
+    CHECK(frameOnly.pixel(226, 369) == kInkGold);
 }
 
 // --- Task 13: strength-display formula ------------------------------------
@@ -1448,7 +1487,8 @@ TEST_CASE("corpus: BULL1 unit 1003's expanded view matches oracle 48's stat rect
     CHECK(differingFromFixture(fb, kStatX[0], kStatY, 145, 60, oracle) == 0);
 }
 
-TEST_CASE("corpus: BULL1 unit 1003's leader box and rank line match oracle 48 pixel for pixel",
+TEST_CASE("corpus: BULL1 unit 1003's leader box, rank line and terrain plate border match oracle 48 "
+          "pixel for pixel",
           "[corpus]") {
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
@@ -1493,6 +1533,20 @@ TEST_CASE("corpus: BULL1 unit 1003's leader box and rank line match oracle 48 pi
     const std::vector<uint8_t> rankFixture = loadOracleFixture("oracle48-left-rank-line.pgm", 106, 9);
     REQUIRE(rankFixture.size() == 106u * 9u);
     CHECK(differingFromFixture(fb, 7, 428, 106, 9, rankFixture) == 0);
+    // The terrain row's state-1 plate: its 2px border around the thumbnail (here
+    // absent, no TileSet). The oracle's 6 border colours map one to one; the
+    // inside is 0, not compared (the port's thumbnail cell is a proxy).
+    const std::vector<uint8_t> border = loadOracleFixture("oracle48-left-terrain-border.pgm", 75, 34);
+    REQUIRE(border.size() == 75u * 34u);
+    int borderCompared = 0, borderDiffering = 0;
+    for (int y = 0; y < 34; ++y)
+        for (int x = 0; x < 75; ++x)
+            if (const uint8_t want = border[size_t(y) * 75 + size_t(x)]; want != 0) {
+                ++borderCompared;
+                borderDiffering += fb.pixel(226 + x, 369 + y) != want;
+            }
+    CHECK(borderCompared == 75 * 34 - 71 * 30);
+    CHECK(borderDiffering == 0);
 }
 
 TEST_CASE("corpus: BULL1 unit 1003's expanded terrain lines read its own hex and class (hand-derived)",
