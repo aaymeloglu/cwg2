@@ -121,6 +121,17 @@ LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit);
 // +0x31, or +0x2f for d <= -10 (its '-' takes a cell); nullopt at d == 0 (not drawn).
 std::optional<int> leaderBoxDeltaX(int delta);
 
+// Leader-rating sabres beside the compact portrait (FUN_0049d7e0, called by
+// 0049c080; unit-panel-strip.md "Leader-rating sabres"): v = trunc((4*Infl +
+// 3*(Org+Loyl)) * 0.1) * 10 clamped to 0..1000 over the leader box's I values;
+// full = v*10/2000 marks, plus a half mark when v - 200*full >= 100.
+struct LeaderRatingMarks {
+    int full = 0;
+    bool half = false;
+    bool operator==(const LeaderRatingMarks&) const = default;
+};
+LeaderRatingMarks leaderRatingMarks(const LeaderBoxStats& box);
+
 // Expanded terrain view (FUN_0049b420, row 2 on; unit-panel-strip.md "Row 2
 // expanded"): the three text lines over the compact thumbnail, for the unit at
 // its own hex. height reads MHX field 6 (hex +0x38, MapHex::elevGrid); cover is

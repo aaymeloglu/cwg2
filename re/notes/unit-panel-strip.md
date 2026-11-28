@@ -607,3 +607,30 @@ directly.
 reads this gated `0044b7a0` record. For an own-side unit with an attached
 org, the original shows the commander's name; the port draws `bu.leaderIdx`
 in all cases. This is an issue draft if any shipped .UDT sets field 22.
+
+### Leader-rating sabres (`FUN_0049d7e0`)
+
+Called only by `FUN_0049c080` (the compact portrait, row 0 state 1), right after
+the portrait blit (`render_DrawTileCell` at sub-rect +2,+2). Pinned from #143 and
+checked against the decompilation.
+
+- **Rating:** `input_BuildSelectedUnitInfo(unit)` (`0044b220`), then
+  `v = trunc((4*Infl + 3*(Org+Loyl)) * 0.1) * 10` (`fmul [0x4ea558]` = 0.1,
+  `__ftol`), clamped to 0..1000. Infl/Org/Loyl are `0044b220`'s I values, the
+  port's `leaderBoxStats().value`.
+- **Count:** `full = v*10/2000`; one half mark when `99 < v - 200*full`.
+- **Sprites:** `sprite_PutSprite` of 18x10 SCRNPART cells, transparent flag 1
+  (`004554b0:91-94`, colour 0 keyed): left (`param_1` 0) full `DAT_004f2d88`
+  (0x1f0,0x5f), half `DAT_004f2d8c` (0x1de,0x5f); right full `DAT_004f2d90`
+  (0x216,0x5f), half `DAT_004f2d94` (0x204,0x5f).
+- **Placement:** relative to the portrait element's sub-rect (`DAT_005f44ec
+  [idx*0x48] +8/+0xc` plus the panel offsets; the port's `layout.portrait` +
+  panel origin): x +0x30, y from +0x2e, 0xb up per mark (asserts y >= 0), the
+  full marks first, then the half.
+- **Oracle 17:** Evans (73/62/64, v 670) shows 3; Porter (81/79/78, v 790)
+  shows 3 and a half. The port's render matches the sabre ink pixels exactly
+  (`oracle17-sabres-*.pgm`).
+- **Seen, not ported:** the same oracle shows `FUN_0049c080`'s state-1 portrait
+  plate (SCRNPART cell 1 / 4 of the y 0x5f row, a framed box) under the
+  portrait, and the portrait at sub-rect +2,+2. The port draws no plate and
+  blits the portrait at the sub-rect origin.

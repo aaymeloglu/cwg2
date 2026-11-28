@@ -424,6 +424,15 @@ constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
 constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
 constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
 
+// Leader-rating sabres (FUN_0049d7e0), relative to the portrait rect origin:
+// 18x10 SCRNPART cells, colour 0 keyed (004554b0:91-94 flag 1), [side] = full /
+// half (DAT_004f2d88/8c left, DAT_004f2d90/94 right). Drawn at x +0x30 from
+// y +0x2e upward, 0xb apart: full marks first, then the half.
+constexpr CellXY kSabreFullSrc[2] = {{0x1f0, 0x5f}, {0x216, 0x5f}};
+constexpr CellXY kSabreHalfSrc[2] = {{0x1de, 0x5f}, {0x204, 0x5f}};
+constexpr int kSabreW = 0x12, kSabreH = 10;
+constexpr int kSabreX = 0x30, kSabreFirstY = 0x2e, kSabreStepY = 0xb;
+
 // Expanded terrain view (FUN_0049b420), relative to the terrain rect origin:
 // FUN_004d5760 (preserve ink, kerned) at x +7, lines at y +4 / +0xc / +0x14.
 constexpr int kTerrainTextX = 7;
@@ -674,6 +683,16 @@ LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit) 
     }
     box.health = leader.health;
     return box;
+}
+
+LeaderRatingMarks leaderRatingMarks(const LeaderBoxStats& box) {
+    // fmul [0x4ea558] (0.1), __ftol (truncates), * 10, clamp 0..1000.
+    const int sum = 4 * box.value[0] + 3 * (box.value[1] + box.value[2]);
+    const int v = std::clamp(int(double(sum) * 0.1) * 10, 0, 1000);
+    LeaderRatingMarks marks;
+    marks.full = v * 10 / 2000;
+    marks.half = v - 200 * marks.full > 99;
+    return marks;
 }
 
 std::optional<int> leaderBoxDeltaX(int delta) {
@@ -1214,6 +1233,18 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
                               portraitRect.x, portraitRect.y);
         } else {
             drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
+        }
+        // FUN_0049d7e0, after the portrait: the leader-rating sabres.
+        if (sheetLoaded_) {
+            const LeaderRatingMarks marks = leaderRatingMarks(box);
+            int y = portraitRect.y + kSabreFirstY;
+            auto sabre = [&](const CellXY& src) {
+                blitImageRect(fb, sheet_, src.x, src.y, kSabreW, kSabreH, portraitRect.x + kSabreX, y,
+                             /*colorKey0=*/true);
+                y -= kSabreStepY;
+            };
+            for (int i = 0; i < marks.full; ++i) sabre(kSabreFullSrc[side]);
+            if (marks.half) sabre(kSabreHalfSrc[side]);
         }
     }
 

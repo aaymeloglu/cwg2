@@ -71,6 +71,9 @@ constexpr uint8_t kPipFullFill[2] = {236, 238}, kPipSingleFill[2] = {237, 239};
 constexpr uint8_t kTerrainInk = 7;  // the synthetic FONTS.LBM, terrain-data font
 // Leader-box plates (portrait row state 2): left (0x8a,0x5f), right (0x159,0x5f), 69x58.
 constexpr uint8_t kLeaderPlateFill[2] = {216, 217};
+// Leader-rating sabres, 18x10 at y 0x5f: full left (0x1f0) / right (0x216), half
+// left (0x1de) / right (0x204). Column 0 at index 0 to show the colour key.
+constexpr uint8_t kSabreFullFill[2] = {190, 191}, kSabreHalfFill[2] = {192, 193};
 
 // Synthetic WEAPPART.LBM: every cell's pixels encode its frame. Figurine
 // group g (0..5: panel-0 org/health/morale, then panel 1) frame f (0..7) ->
@@ -130,6 +133,13 @@ void writeScrnpart(const fs::path& path) {
     fill(0, 0xd5, 0x91, 0x3c, kPlateFill[1]);
     fill(0x122, 0x99, 0x91, 0x3c, kPlate2Fill[0]);
     fill(0x91, 0xd5, 0x91, 0x3c, kPlate2Fill[1]);
+    const int sabreX[2][2] = {{0x1f0, 0x1de}, {0x216, 0x204}};  // [side] full, half
+    for (int p = 0; p < 2; ++p) {
+        fill(sabreX[p][0] + 1, 0x5f, 0x11, 10, kSabreFullFill[p]);
+        fill(sabreX[p][1] + 1, 0x5f, 0x11, 10, kSabreHalfFill[p]);
+        fill(sabreX[p][0], 0x5f, 1, 10, 0);
+        fill(sabreX[p][1], 0x5f, 1, 10, 0);
+    }
     fill(0x8a, 0x5f, 0x45, 0x3a, kLeaderPlateFill[0]);
     fill(0x159, 0x5f, 0x45, 0x3a, kLeaderPlateFill[1]);
     fill(0x260, 0x5f, 3, 52, kMeterFrameFill);
@@ -1341,7 +1351,7 @@ TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (In
     CHECK(unitTypeCardFrame(m.state.units[size_t(*stateIdx)], unitTypes, false) == 9);
 }
 
-// engine/tests/fixtures/oracle48-*.pgm: a rect of
+// engine/tests/fixtures/oracle48-*.pgm (and oracle17-*.pgm, same format): a rect of
 // re/oracle/48-endturn-resupply-modal-and-full-panel.png (an exact 2x of a native
 // 630x450 crop whose origin is the port's (7, 1); unit-panel-strip.md), each of
 // its colours mapped one-to-one to a SCRNPART palette index. The mapping was
@@ -1349,7 +1359,7 @@ TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (In
 // off the palette), so the match is structural: every pixel lands in the colour
 // class the oracle's does, and no oracle colour splits across two indices.
 // Returns the w x h indices row-major, empty if the file is missing or short.
-std::vector<uint8_t> loadOracle48Fixture(const char* name, int w, int h) {
+std::vector<uint8_t> loadOracleFixture(const char* name, int w, int h) {
     std::ifstream f(fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / name, std::ios::binary);
     std::string line;
     int fields = 0;  // "P5", "w h", "255", skipping '#' comments
@@ -1415,7 +1425,7 @@ TEST_CASE("corpus: BULL1 unit 1003's expanded view matches oracle 48's stat rect
     IndexedFramebuffer fb;
     hud.render(ctx, fb, m, cam);
 
-    const std::vector<uint8_t> oracle = loadOracle48Fixture("oracle48-left-stat-expanded.pgm", 145, 60);
+    const std::vector<uint8_t> oracle = loadOracleFixture("oracle48-left-stat-expanded.pgm", 145, 60);
     REQUIRE(oracle.size() == 145u * 60u);
     CHECK(differingFromFixture(fb, kStatX[0], kStatY, 145, 60, oracle) == 0);
 }
@@ -1458,11 +1468,11 @@ TEST_CASE("corpus: BULL1 unit 1003's leader box and rank line match oracle 48 pi
     hud.render(ctx, fb, m, cam);
 
     // The plate's column 0 (port x 6) is native x -1, off the capture: 68 columns.
-    const std::vector<uint8_t> boxFixture = loadOracle48Fixture("oracle48-left-leader-box.pgm", 68, 58);
+    const std::vector<uint8_t> boxFixture = loadOracleFixture("oracle48-left-leader-box.pgm", 68, 58);
     REQUIRE(boxFixture.size() == 68u * 58u);
     CHECK(differingFromFixture(fb, 7, 369, 68, 58, boxFixture) == 0);
     // The leader slot, from its origin (7, 428) to the org slot at x 113.
-    const std::vector<uint8_t> rankFixture = loadOracle48Fixture("oracle48-left-rank-line.pgm", 106, 9);
+    const std::vector<uint8_t> rankFixture = loadOracleFixture("oracle48-left-rank-line.pgm", 106, 9);
     REQUIRE(rankFixture.size() == 106u * 9u);
     CHECK(differingFromFixture(fb, 7, 428, 106, 9, rankFixture) == 0);
 }
@@ -1495,6 +1505,62 @@ TEST_CASE("corpus: BULL1 unit 1003's expanded terrain lines read its own hex and
     CHECK(text.height == "Height : 5");
     CHECK(text.cover == "Cvr : -1/0");
     CHECK(text.morale == "Morale : 0");
+}
+
+TEST_CASE("corpus: the leader-rating sabres match oracle 17: Evans 3, Porter 3 and a half",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    m.playerSide = 0;
+    auto stateIdxOf = [&](int id) {
+        const auto& units = m.set.roster.units;
+        const auto it = std::find_if(units.begin(), units.end(), [id](const UnitRecord& u) { return u.id == id; });
+        REQUIRE(it != units.end());
+        const std::optional<int> idx = m.state.stateIndexForRoster(int(it - units.begin()));
+        REQUIRE(idx.has_value());
+        return *idx;
+    };
+    const int evans = stateIdxOf(1006), porter = stateIdxOf(2009);  // Evans' Brigade, Porter's Brigade
+    const LeaderBoxStats evansBox = leaderBoxStats(m.state, m.state.units[size_t(evans)]);
+    const LeaderBoxStats porterBox = leaderBoxStats(m.state, m.state.units[size_t(porter)]);
+    CHECK(evansBox.value == std::array<int, 3>{73, 62, 64});   // v 670
+    CHECK(porterBox.value == std::array<int, 3>{81, 79, 78});  // v 790
+    CHECK(leaderRatingMarks(evansBox) == LeaderRatingMarks{3, false});
+    CHECK(leaderRatingMarks(porterBox) == LeaderRatingMarks{3, true});
+
+    BattleHud hud;
+    hud.load(paths);
+    hud.noteSelection(0, evans);
+    hud.noteSelection(1, porter);
+    AppContext ctx;
+    ctx.paths = paths;
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
+    IndexedFramebuffer fb;
+    hud.render(ctx, fb, m, cam);
+
+    // engine/tests/fixtures/oracle17-sabres-*.pgm: the 18x43 sabre column at
+    // portrait rect + (0x30, 0x2e - 3*0xb), from re/oracle/17-battle-two-panels-vpflag.png
+    // (2x, native = port - (4,5)). Only the sabres' ink pixels are mapped (their 17 and
+    // 12 colours one to one onto SCRNPART indices); 0 marks a pixel not compared, since
+    // the oracle's portrait slot shows the state-1 plate behind the keyed sabres.
+    for (const auto& [name, x0] : {std::pair{"oracle17-sabres-left.pgm", 6}, {"oracle17-sabres-right.pgm", 339}}) {
+        const std::vector<uint8_t> fixture = loadOracleFixture(name, 18, 43);
+        REQUIRE(fixture.size() == 18u * 43u);
+        int compared = 0, differing = 0;
+        for (int y = 0; y < 43; ++y)
+            for (int x = 0; x < 18; ++x)
+                if (const uint8_t want = fixture[size_t(y) * 18 + size_t(x)]; want != 0) {
+                    ++compared;
+                    differing += fb.pixel(x0 + 0x30 + x, 369 + 0x2e - 3 * 0xb + y) != want;
+                }
+        CHECK(compared > 200);
+        CHECK(differing == 0);
+    }
 }
 
 // --- Stage 31: the compact strip (re/notes/unit-panel-strip.md) -----------
@@ -2008,6 +2074,63 @@ TEST_CASE("leader box: the right panel uses its own plate; an own-side unit's at
     fb = renderPanel(h, hud, m, 1);
     CHECK(fb.pixel(320 + 19, 369) == kLeaderPlateFill[1]);
     CHECK(fb.pixel(320 + 19 + 68, 369 + 57) == kLeaderPlateFill[1]);
+}
+
+// --- Stage 33: the leader-rating sabres (FUN_0049d7e0) ---------------------
+
+TEST_CASE("leaderRatingMarks: v = trunc(sum * 0.1) * 10 clamped to 0..1000; v/200 full marks, a half "
+          "at a remainder of 100 or more",
+          "[battle_hud]") {
+    auto marks = [](int infl, int org, int loyl) {
+        LeaderBoxStats box;
+        box.value = {infl, org, loyl};
+        return leaderRatingMarks(box);
+    };
+    CHECK(marks(1, 1, 1) == LeaderRatingMarks{0, false});     // no leader: sum 10, v 10
+    CHECK(marks(9, 10, 11) == LeaderRatingMarks{0, false});   // sum 99, v 90
+    CHECK(marks(10, 10, 10) == LeaderRatingMarks{0, true});   // sum 100, v 100
+    CHECK(marks(20, 20, 20) == LeaderRatingMarks{1, false});  // v 200
+    CHECK(marks(29, 29, 30) == LeaderRatingMarks{1, false});  // sum 293, v 290: remainder 90
+    CHECK(marks(30, 30, 30) == LeaderRatingMarks{1, true});   // v 300
+    CHECK(marks(73, 62, 64) == LeaderRatingMarks{3, false});  // oracle 17 Evans, v 670
+    CHECK(marks(81, 79, 78) == LeaderRatingMarks{3, true});   // oracle 17 Porter, v 790
+    CHECK(marks(99, 99, 99) == LeaderRatingMarks{4, true});   // v 990, the most there can be
+}
+
+TEST_CASE("leader-rating sabres: drawn in the compact portrait slot at +0x30 from +0x2e up, 0xb apart, "
+          "full marks then the half, colour 0 keyed, per-side cells; not with row 0 on",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    BattleModel m = makeModel(0, {makeUnit(1, 0, /*leaderId=*/1, 99999, 0, 18, 31)}, {ldr});
+    LeaderState& L = m.state.leaders[0];
+    L.u6 = L.u7 = L.u8 = 35;  // sum 4*35 + 3*70 = 350, v 350: one full mark and a half
+    const int px = 6, py = 369, sx = px + 0x30;
+
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(sx + 1, py + 0x2e) == kSabreFullFill[0]);
+    CHECK(fb.pixel(sx + 17, py + 0x2e + 9) == kSabreFullFill[0]);
+    CHECK(fb.pixel(sx, py + 0x2e) != kSabreFullFill[0]);  // column 0 keyed
+    CHECK(fb.pixel(sx + 1, py + 0x2e - 0xb) == kSabreHalfFill[0]);
+    CHECK_FALSE(rectHasIndex(fb, sx, py + 0x2e - 0x16, 18, 10, kSabreFullFill[0]));
+    CHECK_FALSE(rectHasIndex(fb, sx, py + 0x2e - 0x16, 18, 10, kSabreHalfFill[0]));
+
+    // The right panel: its own cells; 99/99/99 -> four full marks and a half at +2.
+    m.state.units[0].side = 1;
+    L.u6 = L.u7 = L.u8 = 99;
+    const int rsx = 320 + 19 + 0x30;
+    fb = renderPanel(h, hud, m, 1);
+    for (int i = 0; i < 4; ++i) CHECK(fb.pixel(rsx + 1, py + 0x2e - 0xb * i) == kSabreFullFill[1]);
+    CHECK(fb.pixel(rsx + 1, py + 0x2e - 0xb * 4) == kSabreHalfFill[1]);
+
+    // Row 0 on: the leader box replaces the portrait and its sabres.
+    Camera cam(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(40 + 333, 398), cam));
+    fb = renderPanel(h, hud, m, 1);
+    CHECK_FALSE(rectHasIndex(fb, rsx, py, 18, 58, kSabreFullFill[1]));
 }
 
 // --- Stage 33: the expanded terrain view (FUN_0049b420) -------------------
