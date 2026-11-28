@@ -600,6 +600,15 @@ double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, Le
 // 0044b8f0: `stat * (100 + (health - 99) / 2) / 100`, both divisions truncating toward zero. Not
 // clamped (0044aed0 clamps after its blends).
 int leaderHealthRescale(int stat, int health);
+// leaderHealthRescale clamped to [1, 99]: one leader stat as 0044aed0 / 0044b220 hand it
+// out at difficulty 0 (the echelon blends between the two steps are unported, #54).
+int leaderStatInfluence(int stat, int health);
+// Which leader record a unit reads, as a BattleState::leaders index (-1 = none): its own
+// leader, or its attached org's commander. kAttachedAlways is 0044aed0 (combat); the
+// unit panel's 0044b220 / 0044b7a0 take the commander only for a current-side unit
+// (kAttachedOwnSide; unitLeaderRecordIdx's body has the gate).
+enum class LeaderPick { kAttachedAlways, kAttachedOwnSide };
+int unitLeaderRecordIdx(const BattleState& state, const BattleUnit& unit, LeaderPick pick);
 
 // Small shared reader (Stage 8 W3; Stage 9 ledger 8+12 fold): `unit`'s own
 // commanding leader's `LeaderState::u7` (roster.h's own `LeaderRecord::u7`

@@ -232,8 +232,7 @@ constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 7
 // 0x35c above is a red herring for this). Two FUN_004d5760 calls per side:
 // the first at (local_d4,0x3f)=(7,63)/(20,63), drawing `iVar3+4` where iVar3
 // is FUN_0044b7a0(unitIdx)'s own leader-lookup result (a rank-table row
-// instead, offset +4, if a display-mode toggle DAT_005286c8==2 -- that
-// toggle isn't modeled here, this port always takes the leader-name branch);
+// instead, offset +4, when row 0's state DAT_005286c8 == 2 -- Stage 33);
 // the second at (local_cc,0x3f)=(113,63)/(126,63), drawing
 // `g_UnitDataTable[unitIdx].unk_0x4 + 8` (or +0x30, .UDT field 3
 // commandStructure, when the unit-data toggle is on -- expandedView(), Stage
@@ -340,9 +339,12 @@ constexpr uint8_t kInkGold = 126;
 // Draw offsets are relative to the stat sub-rect origin (0049d120); index
 // [0]/[1] = left (Confederate) / right (Union) panel.
 
-// Panel digits: render_BuildFontFixed(FONTS.LBM, 0, 0x19, 6, 8), digits 0-9
-// then a blank cell.
+// Panel digits: render_BuildFontFixed(FONTS.LBM, x, 0x19, 6, 8), digits 0-9
+// then a blank cell. Three strips share the glyph shapes (0049fa20:24-25): black
+// at x 0 (DAT_005e0640), olive at 0x92 (DAT_005f44dc) and red at 0xdb
+// (DAT_005f4d64), the last two for the leader box's deltas.
 constexpr int kDigitSrcY = 0x19, kDigitW = 6, kDigitH = 8, kDigitBlankCell = 10;
+constexpr int kDigitStripX = 0, kOliveDigitStripX = 0x92, kRedDigitStripX = 0xdb;
 
 // WEAPPART.LBM (FUN_00455140): opaque 20x52 cells; night rows sit below day.
 constexpr int kWeapCellW = 20, kWeapCellH = 52;
@@ -410,6 +412,16 @@ constexpr ExpandedStat kSpStat{"SP", 0x51, 0x2f, 0x5f, 2};          // 433, supp
 constexpr ExpandedStat kFpStat{"FP", 0x71, 0x2f, 0x7f, 2};          // 434, fire estimate
 // Underlines: the value's digit count in '-' at (+0x1d, value y + 4).
 constexpr int kUnderlineX = 0x1d, kUnderlineDy = 4;
+
+// Leader box (FUN_0049ba10), relative to the portrait rect origin. Plate: the
+// SCRNPART portrait row's state-2 cell, left base 0 / right base 3 of 69x58 cells
+// at x = 0x45*i, y 0x5f (004554b0, DAT_004f2cac). Labels are strings 424-427,
+// align 2 at +0x20; values w2 at +0x22; Hlth has no delta.
+constexpr CellXY kLeaderBoxPlateSrc[2] = {{0x8a, 0x5f}, {0x159, 0x5f}};
+constexpr int kLeaderBoxPlateW = 0x45, kLeaderBoxPlateH = 0x3a;
+constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
+constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
+constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
 
 // FUN_0047a030 picks the morale fill by unit class and formation through an
 // unported leader-influence formula (battlefield.md); the port uses the mid
@@ -570,13 +582,14 @@ void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
 // FUN_004d6520: pads `width - len` blank cells on the left, then one cell per
 // character; non-digits take the blank cell. Colour 0 is transparent (the
 // oracle shows the icon art between the strokes).
+// `stripX` picks the digit strip (kDigitStripX and siblings).
 void drawPanelNumber(IndexedFramebuffer& fb, const FontAtlas& digits, int x, int y, int value,
-                     int width) {
+                     int width, int stripX = kDigitStripX) {
     const std::string text = std::to_string(value);
     int penX = x + std::max(0, width - int(text.size())) * kDigitW;
     for (const char c : text) {
         const int cell = std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : kDigitBlankCell;
-        digits.drawSheetRect(fb, cell * kDigitW, kDigitSrcY, kDigitW, kDigitH, penX, y);
+        digits.drawSheetRect(fb, stripX + cell * kDigitW, kDigitSrcY, kDigitW, kDigitH, penX, y);
         penX += kDigitW;
     }
 }
@@ -640,6 +653,26 @@ WeaponTextLines weaponTextLines(int range, int power, int handToHand) {
 std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit& unit) {
     const std::optional<int> cap = restDigInCap(state, unit);
     return {cap && unit.stat7 == *cap, cap && unit.stat8 == *cap};
+}
+
+LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit) {
+    LeaderBoxStats box;
+    const int idx = unitLeaderRecordIdx(state, unit, LeaderPick::kAttachedOwnSide);
+    if (idx < 0 || size_t(idx) >= state.leaders.size()) return box;
+    const LeaderState& leader = state.leaders[size_t(idx)];
+    box.leaderIdx = idx;
+    const int raw[3] = {leader.u6, leader.u7, leader.u8};
+    for (size_t i = 0; i < 3; ++i) {
+        box.value[i] = leaderStatInfluence(raw[i], leader.health);
+        box.delta[i] = box.value[i] - std::clamp(raw[i], 1, 99);
+    }
+    box.health = leader.health;
+    return box;
+}
+
+std::optional<int> leaderBoxDeltaX(int delta) {
+    if (delta == 0) return std::nullopt;
+    return delta < -9 ? 0x2f : 0x31;
 }
 
 void BattleHud::load(const GameDataPaths& paths, bool night) {
@@ -977,27 +1010,31 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // nullptr on a stale/out-of-range rosterIndex: only the org-name draw below
     // needs `u`; every other read in this method comes off `bu`.
     const UnitRecord* u = unitRecordOf(bu, roster);
-
+    const LeaderBoxStats box = leaderBoxStats(model.state, bu);
 
     // Leader name and org name: two INDEPENDENT text draws at their own
     // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's citation
     // above), not one concatenated field. Gold ink (nameFont -- see
     // drawBottomBar's own nameFont citation above), not black.
     if (nameFont) {
-        // bu.leaderIdx (Task 6): the same resolution roster.leaderIndex(u)
-        // would produce, cached once by buildBattleState instead of
-        // re-searching the roster's join table on every repaint. orgIndex
-        // has no BattleUnit mirror (org attachment is authored-static, not
-        // battle state -- map_renderer.cpp's drawOccupant makes the same
-        // call), so that lookup stays on the roster.
-        const int leaderIdx = bu.leaderIdx;
-        // A minted leader (00462f90, rules/leader_replacement.cpp) points leaderIdx past
-        // roster.leaders (state.leaders grew; the roster is immutable) -- such a
-        // minted leader has no roster row, so draw no name (its generated name is
-        // not built).
-        if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size())
+        // FUN_0049aa30's leader slot reads the leader box's own record (0044b7a0,
+        // leaderBoxStats): the attached org's commander for a current-side unit.
+        // With row 0 on it shows that leader's rank name (g_RankTable[+0x64] + 4,
+        // RANK.TXT col 1), else the name. A minted leader (00462f90,
+        // rules/leader_replacement.cpp) sits past roster.leaders (state.leaders
+        // grew; the roster is immutable) and has no generated name, so it draws
+        // no name; its rank resolves like any other.
+        const int leaderIdx = box.leaderIdx;
+        if (rowExpanded(side, PanelRow::kLeader)) {
+            const int rankIdx = leaderIdx >= 0 ? model.state.leaders[size_t(leaderIdx)].rankIdx : -1;
+            const auto& ranks = model.set.ranks.rows;
+            if (rankIdx >= 0 && size_t(rankIdx) < ranks.size() && ranks[size_t(rankIdx)].raw.size() > 1)
+                nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
+                                           ranks[size_t(rankIdx)].raw[1]);
+        } else if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size()) {
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                        roster.leaders[size_t(leaderIdx)].name);
+        }
         // FUN_0049aa30: with the unit-data toggle on, the org slot shows roster
         // +0x34, .UDT field 3 (commandStructure).
         if (expandedView(side)) {
@@ -1103,25 +1140,32 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         }
     }
 
-    // Leader portrait (Round-3 Item 1): real blit when the unit's leader
-    // resolves (bu.leaderIdx, Task 6 -- see the name-draw citation above)
-    // AND that side's sheet loaded; the pinned frame stays as the missing/
-    // unresolved-leader fallback (HQ-less units, a failed load) -- never a
-    // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM for
-    // Union, keyed off the UNIT's own side (bu.side, Task 6), same
-    // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
-    // split uses.
+    // Portrait slot: with row 0 on, FUN_004798a0 calls the leader box
+    // (FUN_0049ba10) instead of the portrait (FUN_0049c080).
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
-    const int leaderIdx = bu.leaderIdx;
-    const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
-    // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row -> fall
-    // to the pinned placeholder frame below, the same fallback HQ-less units use.
-    if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
-        const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
-        blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
-                          portraitRect.x, portraitRect.y);
+    if (rowExpanded(side, PanelRow::kLeader)) {
+        drawLeaderBox(fb, *font, box, side, portraitRect.x, portraitRect.y);
     } else {
-        drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
+        // Leader portrait (Round-3 Item 1; its record pick, 0049c080, is not
+        // pinned, so it stays on bu.leaderIdx): real blit when the unit's leader
+        // resolves (bu.leaderIdx, Task 6 -- see the name-draw citation above)
+        // AND that side's sheet loaded; the pinned frame stays as the missing/
+        // unresolved-leader fallback (HQ-less units, a failed load) -- never a
+        // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM for
+        // Union, keyed off the UNIT's own side (bu.side, Task 6), same
+        // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
+        // split uses.
+        const int leaderIdx = bu.leaderIdx;
+        const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
+        // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row -> fall
+        // to the pinned placeholder frame below, the same fallback HQ-less units use.
+        if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
+            const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
+            blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
+                              portraitRect.x, portraitRect.y);
+        } else {
+            drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
+        }
     }
 
     // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
@@ -1170,6 +1214,30 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         blitImageRect(fb, sheet_, src.x, src.y, src.w, src.h, modeIconRect.x, modeIconRect.y);
     } else {
         drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
+    }
+}
+
+// FUN_0049ba10, in its paint order: plate, then per row the label, the value and
+// the delta. Not ported: the pips (FUN_0049bf60, #140).
+void BattleHud::drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side,
+                              int px, int py) const {
+    if (sheetLoaded_) {
+        const CellXY plate = kLeaderBoxPlateSrc[side];
+        blitImageRect(fb, sheet_, plate.x, plate.y, kLeaderBoxPlateW, kLeaderBoxPlateH, px, py);
+    }
+    for (size_t row = 0; row < 4; ++row) {
+        const int y = py + kLeaderBoxRowY[row];
+        drawTextRightAligned(fb, font, px + kLeaderBoxLabelX, y, kLeaderBoxLabels[row]);
+        if (row == 3) {
+            if (box.health) drawPanelNumber(fb, font, px + kLeaderBoxValueX, y, *box.health, 2);
+            continue;
+        }
+        drawPanelNumber(fb, font, px + kLeaderBoxValueX, y, box.value[row], 2);
+        // The signed delta: '-' is a non-digit and takes the empty blank cell, so
+        // only the red strip marks the sign.
+        const int d = box.delta[row];
+        if (const auto dx = leaderBoxDeltaX(d))
+            drawPanelNumber(fb, font, px + *dx, y, d, 2, d > 0 ? kOliveDigitStripX : kRedDigitStripX);
     }
 }
 

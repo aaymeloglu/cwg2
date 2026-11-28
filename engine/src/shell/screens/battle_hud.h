@@ -100,6 +100,24 @@ WeaponTextLines weaponTextLines(int range, int power, int handToHand);
 // the rest/dig-in leader cap (rules::restDigInCap). {org, health}.
 std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit& unit);
 
+// Leader box (FUN_0049ba10, the portrait slot with row 0 on; unit-panel-strip.md
+// "Leader box" and "Leader box: delta digit strips and the helper"). The record
+// is unitLeaderRecordIdx's kAttachedOwnSide pick (0044b220 / 0044b7a0), which the
+// name strip's leader slot (0049aa30) also reads. value = I, 0044b220's rescaled
+// and clamped stat; delta = I - B, B being 0044b7a0's clamped raw stat. Order
+// Infl / Org / Loyl = u6 / u7 / u8. health is the record's raw +0x78, unset with
+// no leader (B and I then read 1, as leaderInfluenceValue's 0 -> clamp does).
+struct LeaderBoxStats {
+    int leaderIdx = -1;  // BattleState::leaders index, -1 = none
+    std::array<int, 3> value{1, 1, 1};
+    std::array<int, 3> delta{};
+    std::optional<int> health;
+};
+LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit);
+// x of a delta's first digit cell, relative to the portrait rect (0049ba10.c:63-69):
+// +0x31, or +0x2f for d <= -10 (its '-' takes a cell); nullopt at d == 0 (not drawn).
+std::optional<int> leaderBoxDeltaX(int delta);
+
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and
 // "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
@@ -156,7 +174,8 @@ std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit
 // RESOLVED (Stage 8, issue #8; Stage 32): the stat identities stat7=
 // Organization, stat8=Health, stat9=Morale and the per-side "Toggle Unit
 // Data" view (expandedView()), drawn as the original's expanded stat block
-// (0049c5e0). Still deferred: the leader box (Infl/Org/Loyl/Hlth, #136).
+// (0049c5e0). Stage 33: the leader box (row 0, #136) and the expanded terrain
+// view (row 2). Still deferred: the leader-box pips (#140).
 class BattleHud {
 public:
     BattleHud() = default;
@@ -423,6 +442,9 @@ private:
     // `fp` is the fire estimate drawUnitPanel computes for both views.
     void drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
                                const BattleUnit& bu, int side, int sx, int sy, std::optional<int> fp) const;
+    // FUN_0049ba10 at portrait rect origin (px, py).
+    void drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side, int px,
+                       int py) const;
     // Turn-schedule night flag for the current turn (TurnController::isNight),
     // cached per turn because it re-reads TURNTIME.TXT.
     bool nightNow(const AppContext& ctx, const BattleModel& model) const;
