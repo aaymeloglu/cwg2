@@ -53,7 +53,76 @@ constexpr int kBbSrcFill = 212;    // row 418, x>=440 -- BB1+BB2 group's own sou
 constexpr int kRow2Fill = 211;     // row 450, whole row -- unused-by-render marker
 constexpr int kBackgroundFill = 50;
 
+// The unit strip's SCRNPART cells (re/notes/unit-panel-strip.md), each its
+// own index. Pip cells keep column 0 at index 0 to show the colour key.
+constexpr uint8_t kIconFill[2][3] = {{220, 221, 222}, {223, 224, 225}};  // boot, supply, rifleman
+// Compact stat-block plates: left SCRNPART (0x91,0x99), right (0,0xd5), 145x60.
+constexpr uint8_t kPlateFill[2] = {226, 227};
+constexpr uint8_t kMeterFrameFill = 230;
+constexpr uint8_t kMeterFillByTier[3] = {231, 232, 233};  // low, mid, high
+constexpr uint8_t kStrengthEffFill = 234, kStrengthMenFill = 235;
+constexpr uint8_t kPipFullFill[2] = {236, 238}, kPipSingleFill[2] = {237, 239};
+
+// Synthetic WEAPPART.LBM: every cell's pixels encode its frame. Figurine
+// group g (0..5: panel-0 org/health/morale, then panel 1) frame f (0..7) ->
+// 100 + 8g + f; type cards panel 0 frame f (0..25) -> 150 + f, panel 1 -> 20 + f.
+constexpr uint8_t figurineIndex(int group, int frame) { return uint8_t(100 + 8 * group + frame); }
+constexpr uint8_t cardIndex(int panel, int frame) { return uint8_t((panel == 0 ? 150 : 20) + frame); }
+
+void writePbm(const fs::path& path, const std::vector<uint8_t>& body);
+
+void writeWeappart(const fs::path& path) {
+    constexpr int w = 640;
+    std::vector<uint8_t> body(size_t(w) * 480, 0);
+    auto fill = [&](int x0, int y0, uint8_t v) {
+        for (int y = y0; y < y0 + 52; ++y)
+            for (int x = x0; x < x0 + 20; ++x) body[size_t(y) * w + x] = v;
+    };
+    for (int g = 0; g < 6; ++g)
+        for (int f = 0; f < 8; ++f) fill(g * 80 + (f % 4) * 20, f < 4 ? 0xbb : 0xf0, figurineIndex(g, f));
+    for (int p = 0; p < 2; ++p)
+        for (int f = 0; f < 26; ++f)
+            fill((p == 0 ? 0 : 0x104) + (f % 13) * 20, f < 13 ? 0x139 : 0x16e, cardIndex(p, f));
+    writePbm(path, body);
+}
+
 void writeScrnpart(const fs::path& path) {
+    constexpr int w = 640, h = 480;
+    std::vector<uint8_t> body(size_t(w) * h, uint8_t(kBackgroundFill));
+    for (int y = 418; y < 440; ++y) {
+        for (int x = 0; x < 200; ++x) body[size_t(y) * w + x] = uint8_t(kTurnSrcFill);
+        for (int x = 440; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kBbSrcFill);
+    }
+    for (int y = 450; y < 472; ++y)
+        for (int x = 0; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kRow2Fill);
+
+    auto fill = [&](int x0, int y0, int cw, int ch, uint8_t v) {
+        for (int y = y0; y < y0 + ch; ++y)
+            for (int x = x0; x < x0 + cw; ++x) body[size_t(y) * w + x] = v;
+    };
+    const int iconX[2] = {0x228, 0x244};
+    for (int p = 0; p < 2; ++p) {
+        fill(iconX[p], 0x5f, 28, 18, kIconFill[p][0]);
+        fill(iconX[p], 0x71, 28, 17, kIconFill[p][1]);
+        fill(iconX[p], 0x82, 28, 17, kIconFill[p][2]);
+    }
+    fill(0x91, 0x99, 0x91, 0x3c, kPlateFill[0]);
+    fill(0, 0xd5, 0x91, 0x3c, kPlateFill[1]);
+    fill(0x260, 0x5f, 3, 52, kMeterFrameFill);
+    for (int t = 0; t < 3; ++t) fill(0x266 + 3 * t, 0x5f, 3, 1, kMeterFillByTier[t]);
+    fill(0x270, 0x5f, 4, 1, kStrengthEffFill);
+    fill(0x274, 0x5f, 4, 1, kStrengthMenFill);
+    const int pipFullX[2] = {0x266, 0x273}, pipSingleX[2] = {0x26b, 0x278};
+    for (int p = 0; p < 2; ++p) {
+        fill(pipFullX[p] + 1, 0x60, 4, 12, kPipFullFill[p]);
+        fill(pipSingleX[p] + 1, 0x60, 4, 12, kPipSingleFill[p]);
+        fill(pipFullX[p], 0x60, 1, 12, 0);
+        fill(pipSingleX[p], 0x60, 1, 12, 0);
+    }
+    writePbm(path, body);
+}
+
+void writePbm(const fs::path& path, const std::vector<uint8_t>& body) {
     namespace d = cwg2::test::detail;
     constexpr int w = 640, h = 480;
     std::vector<uint8_t> bmhd;
@@ -78,14 +147,6 @@ void writeScrnpart(const fs::path& path) {
         cmap[size_t(i) * 3 + 2] = uint8_t(i);
     }
 
-    std::vector<uint8_t> body(size_t(w) * h, uint8_t(kBackgroundFill));
-    for (int y = 418; y < 440; ++y) {
-        for (int x = 0; x < 200; ++x) body[size_t(y) * w + x] = uint8_t(kTurnSrcFill);
-        for (int x = 440; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kBbSrcFill);
-    }
-    for (int y = 450; y < 472; ++y)
-        for (int x = 0; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kRow2Fill);
-
     std::vector<uint8_t> inner;
     d::pushTag(inner, "PBM ");
     d::pushChunk(inner, "BMHD", bmhd);
@@ -107,6 +168,7 @@ struct Harness {
     Harness() {
         fs::create_directories(dir / "PICS");
         writeScrnpart(dir / "PICS" / "SCRNPART.LBM");
+        writeWeappart(dir / "PICS" / "WEAPPART.LBM");
         ctx.paths = GameDataPaths{dir.path()};
         // briefing_screen_test.cpp's fontSheet(): a 640px-wide solid-ink
         // sheet (font_atlas.cpp's row-stride assumption), carved with the
@@ -118,38 +180,54 @@ struct Harness {
         ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
     }
 
+    // Also holds the panel digit strip at (0,0x19): 6x8 cell d (0..9) solid
+    // index digitIndex(d), the blank cell 10 at index 0.
     static IndexedImage fontSheet() {
         IndexedImage img;
         img.width = 640;
-        img.height = 32;
+        img.height = 40;
         img.pixels.assign(size_t(img.width) * img.height, 1);  // solid ink, index 1
+        for (int y = 0x19; y < 0x19 + 8; ++y)
+            for (int x = 0; x < 66; ++x)
+                img.pixels[size_t(y) * 640 + x] = x < 60 ? digitIndex(x / 6) : 0;
         for (auto& c : img.palette) c = Color{200, 200, 200};
         return img;
     }
+    static constexpr uint8_t digitIndex(int d) { return uint8_t(240 + d); }
 };
 
 constexpr uint8_t kFontInk = 1;
 constexpr uint8_t kInkGold = 126;  // battle_hud.cpp's own literal (Task 13 re-pin)
 constexpr uint8_t kRedDot = 135;
 constexpr uint8_t kBlueDot = 149;
-// Stage 8 (issue #8): battle_hud.cpp's own kBarGoodIndex literal (the
-// Org/Health "high" tier, real cutoff >=60 -- FUN_0047a0c0, fix round) --
-// kInkGold/kRedDot above double as the "mid"/"low" tiers there (cutoffs
-// 40-59/<40), so no separate literal is needed for those two.
-constexpr uint8_t kBarGood = 80;
-// Stage 8 (issue #8 review, fix round): battle_hud.cpp's own
-// kMoraleBarFixedIndex literal -- the morale bar's color is a SINGLE fixed
-// value regardless of stat9 (FUN_0047a030 doesn't encode morale at all; see
-// that constant's own citation in battle_hud.cpp). Named separately from
-// kInkGold here so assertions below read as "the fixed morale color," not
-// coincidentally "the mid tier" (which morale does NOT have).
-constexpr uint8_t kMoraleBarFixed = kInkGold;
 
 bool rectHasIndex(const IndexedFramebuffer& fb, int x0, int y0, int w, int h, uint8_t index) {
     for (int y = y0; y < y0 + h; ++y)
         for (int x = x0; x < x0 + w; ++x)
             if (fb.pixel(x, y) == index) return true;
     return false;
+}
+
+// Unit strip geometry (re/notes/unit-panel-strip.md): offsets are relative to
+// the stat sub-rect, abs {77,368} (left) / {410,368} (right).
+constexpr int kStatX[2] = {77, 410};
+constexpr int kStatY = 368;
+
+// Renders unit 0 of `m` in panel `side` and returns the framebuffer.
+IndexedFramebuffer renderPanel(Harness& h, BattleHud& hud, const BattleModel& m, int side) {
+    hud.noteSelection(side, 0);
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+    return fb;
+}
+
+// Rows stamped by a vertical bar in column x, counted up from baseY while
+// the pixel matches one of `fills`.
+int barRows(const IndexedFramebuffer& fb, int x, int baseY, std::initializer_list<uint8_t> fills) {
+    int rows = 0;
+    while (std::find(fills.begin(), fills.end(), fb.pixel(x, baseY - rows)) != fills.end()) ++rows;
+    return rows;
 }
 
 SpreadTable idOnlyTable() {
@@ -465,35 +543,46 @@ TEST_CASE("left panel shows leader name and org name as two independent text dra
     CHECK_FALSE(rectHasIndex(fb, 446, 428, 20, 8, kFontInk));
 }
 
-// Ink-presence only (not exact digits) -- see the dedicated displayedStrength
-// tests below for the men-vs-origMen distinction and exact-value coverage.
-TEST_CASE("boot number is movePoints; strength number is boxed (displayedStrength)",
+TEST_CASE("panel numbers use the FONTS.LBM digit strip, right-aligned in 3/3/4-cell fields",
          "[battle_hud]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
-    hud.resetMinimap(10, 10);
-    Camera cam(10, 10);
-
-    UnitRecord u = makeUnit(1, 0, /*leaderId=*/99999, /*orgNodeId=*/99999, 0, /*movePoints=*/18,
-                            /*men=*/31);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, /*movePoints=*/18, /*men=*/31);
     BattleModel m = makeModel(0, {u});
-    hud.noteSelection(0, 0);
+    m.state.units[0].stat7 = m.state.units[0].stat8 = 100;  // strength == men == 31
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    const int sx = kStatX[0], sy = kStatY;
+    using D = Harness;
 
-    IndexedFramebuffer fb;
-    hud.render(h.ctx, fb, m, cam);
+    // MP "18" at (+0,+7), width 3: one blank cell, then '1', '8'.
+    CHECK(fb.pixel(sx + 3, sy + 7) == kIconFill[0][0]);  // blank cell is transparent
+    CHECK(fb.pixel(sx + 6, sy + 7) == D::digitIndex(1));
+    CHECK(fb.pixel(sx + 12, sy + 7) == D::digitIndex(8));
+    CHECK(fb.pixel(sx + 17, sy + 14) == D::digitIndex(8));
+    // Strength "31" at (+0x73,+0x30), width 4: two blank cells, then '3', '1'.
+    CHECK(fb.pixel(sx + 0x73 + 12, sy + 0x30) == D::digitIndex(3));
+    CHECK(fb.pixel(sx + 0x73 + 18, sy + 0x30) == D::digitIndex(1));
+    CHECK_FALSE(rectHasIndex(fb, sx + 0x73, sy + 0x30, 12, 8, D::digitIndex(3)));
+    // No gold strength frame.
+    CHECK_FALSE(rectHasIndex(fb, sx + 0x70, sy, 0x21, 60, kInkGold));
+}
 
-    // Boot number origin: panelRect(0) {0,365} + left stat rect {77,3,145,60}
-    // -> abs {77,368,145,60}; drawn at (statRect.x+2, statRect.y+2) = (79,370).
-    CHECK(rectHasIndex(fb, 79, 370, 20, 10, kFontInk));
-    // Strength box: {statAbs.x + 145 - 30, statAbs.y, 28, 60} = {192,368,28,60}.
-    // Task 13 re-pin (live-session finding #4): the oracle's boxed number is
-    // BLACK-on-tan (font/kSmallFontSpec's own baked preserve ink -- same
-    // mechanism and ink as the boot number above), not solid kInkGold -- only
-    // the surrounding frame (a deferred-art placeholder marker, not real box
-    // art) is still drawn in kInkGold.
-    CHECK(fb.pixel(192, 368) == kInkGold);            // frame's own top-left corner
-    CHECK(rectHasIndex(fb, 192, 368, 28, 60, kFontInk));  // the digits themselves
+TEST_CASE("MP is hidden at 20000 and up", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    auto mpInk = [&](int mp) {
+        m.state.units[0].mp = mp;
+        const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+        for (int d = 0; d < 10; ++d)
+            if (rectHasIndex(fb, kStatX[0], kStatY + 7, 30, 8, Harness::digitIndex(d))) return true;
+        return false;
+    };
+    CHECK(mpInk(19999));
+    CHECK_FALSE(mpInk(20000));
 }
 
 TEST_CASE("right panel fills independently when a Union unit is selected; left panel persists",
@@ -1155,121 +1244,271 @@ TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's rea
     CHECK(fb.pixel(6 + 5, 369 + 5) == expected);
 }
 
-// --- Stage 8 (issue #8): Morale/Organization/Health bars + "Toggle Unit
-// Data" expanded view -----------------------------------------------------
-//
-// Rect derivation, reused by every test below: left panel's statRect =
-// panelRect(0){0,365,320,74} + kLeftLayout.stat{77,3,145,60} -> abs
-// {77,368,145,60}. The three bars sit at statRect.x+34/+50/+66 (Org/Health/
-// Morale, drawUnitPanel's own kBars table), y=statRect.y+3, 12 wide, 44
-// tall (drawStatBar's own citation) -- so Org={111,371,12,44},
-// Health={127,371,12,44}, Morale={143,371,12,44}. Right panel's statRect is
-// {410,368,145,60} (kRightLayout.stat{90,3,145,60} + panelRect(1){320,365}),
-// giving Org/Health/Morale bars at {444,371,...}/{460,371,...}/{476,371,...}.
+TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (Infantry HQ) takes card 9",
+         "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    REQUIRE(findColumn(unitTypes, "4th dude") >= 0);  // last column: a trailing-CR miss reads 0 for all
 
-TEST_CASE("Stage 8: Organization/Health/Morale draw as three color-coded, proportionally-filled "
-         "bars in the compact (default) view -- high/mid/low stats land in different tiers",
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
+    REQUIRE(it != units.end());
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(int(it - units.begin()));
+    REQUIRE(stateIdx.has_value());
+    CHECK(unitTypeCardFrame(m.state.units[size_t(*stateIdx)], unitTypes, false) == 9);
+}
+
+// --- Stage 31: the compact strip (re/notes/unit-panel-strip.md) -----------
+
+TEST_CASE("figurine selectors: each ladder's tier boundaries, clamped, +4 at night", "[battle_hud]") {
+    // 0049dc70 org: <=55 / <=65 / <=86 / else.
+    CHECK(orgFigurineFrame(55, false) == 0);
+    CHECK(orgFigurineFrame(56, false) == 1);
+    CHECK(orgFigurineFrame(65, false) == 1);
+    CHECK(orgFigurineFrame(66, false) == 2);
+    CHECK(orgFigurineFrame(86, false) == 2);
+    CHECK(orgFigurineFrame(87, false) == 3);
+    // 0049dbb0 health: <=40 / <=60 / <=86 / else.
+    CHECK(healthFigurineFrame(40, false) == 0);
+    CHECK(healthFigurineFrame(41, false) == 1);
+    CHECK(healthFigurineFrame(60, false) == 1);
+    CHECK(healthFigurineFrame(61, false) == 2);
+    CHECK(healthFigurineFrame(86, false) == 2);
+    CHECK(healthFigurineFrame(87, false) == 3);
+    // 0049daf0 morale: <=45 / <=60 / <=71 / else.
+    CHECK(moraleFigurineFrame(45, false) == 0);
+    CHECK(moraleFigurineFrame(46, false) == 1);
+    CHECK(moraleFigurineFrame(60, false) == 1);
+    CHECK(moraleFigurineFrame(61, false) == 2);
+    CHECK(moraleFigurineFrame(71, false) == 2);
+    CHECK(moraleFigurineFrame(72, false) == 3);
+    // Out of range clamps instead of asserting.
+    CHECK(orgFigurineFrame(-5, false) == 0);
+    CHECK(moraleFigurineFrame(150, false) == 3);
+    // Night adds 4.
+    CHECK(orgFigurineFrame(0, true) == 4);
+    CHECK(healthFigurineFrame(61, true) == 6);
+    CHECK(moraleFigurineFrame(100, true) == 7);
+}
+
+TEST_CASE("type card: UNITTYPE \"4th dude\" clamped to 0..13, +13 at night", "[battle_hud]") {
+    SpreadTable t;
+    t.header = {"ID", "4th dude"};
+    t.rows = {{"1001", "5"}, {"1002", "-1"}, {"1003", "13"}, {"1004", "20"}};
+    auto frame = [&](int row, bool night) {
+        BattleUnit u;
+        u.unitTypeIdx = row;
+        return unitTypeCardFrame(u, t, night);
+    };
+    CHECK(frame(0, false) == 5);
+    CHECK(frame(1, false) == 0);
+    CHECK(frame(2, false) == 13);
+    CHECK(frame(3, false) == 13);
+    CHECK(frame(0, true) == 18);
+    CHECK(frame(3, true) == 26);
+}
+
+TEST_CASE("meter fill tier: FUN_0047a0c0's <40 / 40-59 / >=60", "[battle_hud]") {
+    CHECK(meterFillTier(0) == 0);
+    CHECK(meterFillTier(39) == 0);
+    CHECK(meterFillTier(40) == 1);
+    CHECK(meterFillTier(59) == 1);
+    CHECK(meterFillTier(60) == 2);
+}
+
+TEST_CASE("compact strip: icon column, figurines and type card from each panel's own cells",
          "[battle_hud]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
+    SpreadTable types;
+    types.header = {"ID", "4th dude"};
+    types.rows = {{"1001", "9"}};
+    hud.attachCombatTables(&types, nullptr);  // the card needs only UNITTYPE; no FP
 
+    for (int side = 0; side < 2; ++side) {
+        UnitRecord u = makeUnit(1, side, 99999, 99999, 0, 18, 31);
+        BattleModel m = makeModel(side, {u});
+        BattleUnit& bu = m.state.units[0];
+        bu.unitTypeIdx = 0;
+        bu.stat7 = 60;  // org tier 1
+        bu.stat8 = 90;  // health tier 3
+        bu.stat9 = 50;  // morale tier 1
+        const IndexedFramebuffer fb = renderPanel(h, hud, m, side);
+        const int sx = kStatX[side], sy = kStatY;
+        INFO("side " << side);
+        CHECK(fb.pixel(sx, sy) == kPlateFill[side]);                        // each panel's own plate
+        CHECK(fb.pixel(sx + 144, sy + 59) == kPlateFill[side]);
+        CHECK(fb.pixel(sx + 3 + 27, sy + 4) == kIconFill[side][0]);       // boot
+        CHECK(fb.pixel(sx + 3 + 27, sy + 0x16) == kIconFill[side][1]);    // supply (no pips: supply 0)
+        CHECK(fb.pixel(sx + 3 + 27, sy + 0x27 + 16) == kIconFill[side][2]);  // rifleman
+        CHECK(fb.pixel(sx + 0x20, sy + 4) == figurineIndex(3 * side + 0, 1));  // org
+        CHECK(fb.pixel(sx + 0x3c, sy + 4) == figurineIndex(3 * side + 1, 3));  // health
+        CHECK(fb.pixel(sx + 0x58 + 19, sy + 55) == figurineIndex(3 * side + 2, 1));  // morale
+        CHECK(fb.pixel(sx + 0x73, sy + 4) == cardIndex(side, 9));
+        // Strength (20) paints after the card, so its digits sit on top.
+        CHECK(fb.pixel(sx + 0x73 + 18, sy + 0x30) == Harness::digitIndex(0));
+        CHECK(fb.pixel(sx + 0x73 + 12, sy + 0x30) == Harness::digitIndex(2));
+    }
+}
+
+TEST_CASE("an empty panel draws nothing over the stat sub-rect (FUN_0049afd0 returns early)",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
     UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
     BattleModel m = makeModel(0, {u});
-    // stat7 (Org) = 90 -> "high" tier (>=60, the REAL FUN_0047a0c0 cutoff --
-    // fix round, issue #8 review), full-height fill (fillH capped at the
-    // 42px interior). stat8 (Health) = 50 -> "mid" tier (40-59), partial fill
-    // (~25/42). stat9 (Morale) = 10 -> the SINGLE fixed color regardless of
-    // value (FUN_0047a030 doesn't encode morale -- see battle_hud.cpp's
-    // kMoraleBarFixedIndex citation), a short fill (~5/42) -- battlefield.md's
-    // own "no band/word conversion -- always the raw stat9 value" finding
-    // means Org/Health's tiers are a presentation-only bucketing of that same
-    // raw number, not a new field; Morale's color is NOT such a bucketing.
-    m.state.units[0].stat7 = 90;
-    m.state.units[0].stat8 = 50;
-    m.state.units[0].stat9 = 10;
-    hud.noteSelection(0, 0);
-
-    CHECK_FALSE(hud.expandedView(0));  // compact is the default, matching the original
-
-    IndexedFramebuffer fb;
     Camera cam(10, 10);
-    hud.render(h.ctx, fb, m, cam);
-
-    // Bottom-interior row (y=413, one row above each bar's own bottom
-    // border) is filled for ANY value>=1 (drawStatBar's bottom-anchored
-    // fill) -- confirms each bar shows its OWN color there.
-    CHECK(fb.pixel(117, 413) == kBarGood);       // Org: high tier
-    CHECK(fb.pixel(133, 413) == kInkGold);       // Health: mid tier
-    CHECK(fb.pixel(149, 413) == kMoraleBarFixed);  // Morale: fixed color
-
-    // Top-interior row (y=372, one row below each bar's own top border):
-    // Org (fully filled) still shows its color there; Health and Morale
-    // (partial fills, anchored at the BOTTOM) do not -- proving the fill
-    // height is genuinely proportional, not "always full."
-    CHECK(fb.pixel(117, 372) == kBarGood);
-    CHECK(fb.pixel(133, 372) != kInkGold);
-    CHECK(fb.pixel(149, 372) != kMoraleBarFixed);
-
-    // Morale's own short bar never shows the Org "high" tier color (it isn't
-    // value-tiered at all).
-    CHECK_FALSE(rectHasIndex(fb, 143, 371, 12, 44, kBarGood));
+    for (const bool expand : {false, true}) {
+        if (expand) REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+        IndexedFramebuffer fb;
+        hud.render(h.ctx, fb, m, cam);
+        for (int side = 0; side < 2; ++side) {
+            INFO("side " << side << " expanded " << expand);
+            bool onlyBackground = true;
+            for (int y = kStatY; y < kStatY + 60; ++y)
+                for (int x = kStatX[side]; x < kStatX[side] + 145; ++x)
+                    if (fb.pixel(x, y) != kBackgroundFill) onlyBackground = false;
+            CHECK(onlyBackground);
+        }
+    }
 }
 
-TEST_CASE("Stage 8 fix round (issue #8 review): Org/Health bars use the REAL FUN_0047a0c0 cutoffs "
-         "(<40 low, 40-59 mid, >=60 high), not the old invented 66/33 split",
+TEST_CASE("compact strip: night is read per paint from the turn schedule, not fixed at load",
          "[battle_hud]") {
-    // 39 and 60 are the discriminating boundary values: the old invented
-    // split (>=66 good, >=33 fair) would have called 39 "fair" (kInkGold, it
-    // is >=33) and 60 "fair" too (60<66) -- both WRONG under the real
-    // cutoffs, which put 39 in "low" (kRedDot) and 60 in "high" (kBarGood).
-    // 40/59 additionally pin the mid band's own inclusive edges.
+    Harness h;
+    // TURNTIME.TXT rows 0-1 day, row 2 night (column 1 == 1); firstTurn.hour 0,
+    // so turn 1 is row 0 and turn 3 is row 2.
+    fs::create_directories(h.dir / "SPREAD");
+    cwg2::test::writeTextFile(h.dir / "SPREAD" / "TURNTIME.TXT", "6\t0\n7\t0\n8\t1\n");
+    BattleHud hud;
+    hud.load(h.ctx.paths, /*night=*/false);
+    SpreadTable types;
+    types.header = {"ID", "4th dude"};
+    types.rows = {{"1001", "2"}};
+    hud.attachCombatTables(&types, nullptr);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    m.set.info.firstTurn.hour = 0;
+    m.state.units[0].unitTypeIdx = 0;
+    m.state.units[0].stat7 = 100;
+    const int sx = kStatX[0], sy = kStatY;
+
+    m.state.turn = 1;
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(sx + 0x20, sy + 4) == figurineIndex(0, 3));
+    CHECK(fb.pixel(sx + 0x73, sy + 4) == cardIndex(0, 2));
+
+    m.state.turn = 3;  // the schedule turns night mid-battle
+    fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(sx + 0x20, sy + 4) == figurineIndex(0, 7));
+    CHECK(fb.pixel(sx + 0x73, sy + 4) == cardIndex(0, 15));
+}
+
+TEST_CASE("compact strip: supply pips are supply/5 full groups then supply%5 singles", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    for (int side = 0; side < 2; ++side) {
+        UnitRecord u = makeUnit(1, side, 99999, 99999, 0, 18, 31);
+        BattleModel m = makeModel(side, {u});
+        m.state.units[0].supply = 12;  // 2 full at x+7, x+12; 2 singles at x+17, x+20
+        const IndexedFramebuffer fb = renderPanel(h, hud, m, side);
+        const int sx = kStatX[side], y = kStatY + 0x1a;
+        INFO("side " << side);
+        // Each pip's column 0 is keyed out, so its ink starts one pixel in.
+        CHECK(fb.pixel(sx + 7, y) == kIconFill[side][1]);
+        CHECK(fb.pixel(sx + 8, y) == kPipFullFill[side]);
+        CHECK(fb.pixel(sx + 13, y + 11) == kPipFullFill[side]);
+        CHECK(fb.pixel(sx + 18, y) == kPipSingleFill[side]);
+        CHECK(fb.pixel(sx + 21, y) == kPipSingleFill[side]);
+        CHECK(fb.pixel(sx + 24, y) == kPipSingleFill[side]);  // second single's last column
+        CHECK(fb.pixel(sx + 25, y) == kIconFill[side][1]);
+        CHECK(fb.pixel(sx + 8, y + 12) != kPipFullFill[side]);
+    }
+}
+
+TEST_CASE("compact strip: meters stamp (value+1)/2 rows up from y+0x37 in the FUN_0047a0c0 colour",
+         "[battle_hud]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
     UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
-    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {u});
+    BattleUnit& bu = m.state.units[0];
+    bu.stat7 = 90;  // org: high, 45 rows
+    bu.stat8 = 39;  // health: low, 20 rows
+    bu.stat9 = 10;  // morale: always the mid cell, 5 rows
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    const int sx = kStatX[0], base = kStatY + 0x37;
 
-    auto orgBarColorFor = [&](int statValue) {
-        BattleModel m = makeModel(0, {u});
-        m.state.units[0].stat7 = statValue;
-        hud.noteSelection(0, 0);
-        IndexedFramebuffer fb;
-        hud.render(h.ctx, fb, m, cam);
-        return fb.pixel(117, 413);  // Org bar's bottom-interior row (this file's own rect derivation)
-    };
+    CHECK(barRows(fb, sx + 0x35, base, {kMeterFillByTier[2]}) == 45);
+    CHECK(barRows(fb, sx + 0x51, base, {kMeterFillByTier[0]}) == 20);
+    CHECK(barRows(fb, sx + 0x6d, base, {kMeterFillByTier[1]}) == 5);
+    // Frames above each fill, from y+4.
+    CHECK(fb.pixel(sx + 0x35, kStatY + 4) == kMeterFrameFill);
+    CHECK(fb.pixel(sx + 0x51 + 2, base - 20) == kMeterFrameFill);
+    CHECK(fb.pixel(sx + 0x6d, base - 5) == kMeterFrameFill);
 
-    CHECK(orgBarColorFor(39) == kRedDot);   // just below the real low/mid cutoff
-    CHECK(orgBarColorFor(40) == kInkGold);  // the real low/mid cutoff, inclusive
-    CHECK(orgBarColorFor(59) == kInkGold);  // just below the real mid/high cutoff
-    CHECK(orgBarColorFor(60) == kBarGood);  // the real mid/high cutoff, inclusive
+    // A zero stat stamps nothing.
+    bu.stat9 = 0;
+    CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base, {kMeterFillByTier[1]}) == 0);
 }
 
-TEST_CASE("Stage 8 fix round (issue #8 review): Morale's bar color stays fixed across the full "
-         "value range -- it is NOT a value-based traffic light",
+TEST_CASE("compact strip: strength bar layers men*84/origMen under effective*84/origMen",
          "[battle_hud]") {
-    // A pre-fix build (the invented value-based traffic light this review
-    // round removed) would have painted stat9=90 kBarGood and stat9=5
-    // kRedDot; the real FUN_0047a030 colors by unit/mount state, not value,
-    // so both must land on the SAME fixed color here.
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 100);
+    BattleModel m = makeModel(0, {u});
+    BattleUnit& bu = m.state.units[0];
+    const int x = kStatX[0] + 0x88, base = kStatY + 0x2e;
+
+    // men 100/100 -> 84 -> 42 rows; effective = round(0.25*0.25*100) = 6 -> 6*84/100 = 5 -> 3 rows.
+    bu.stat7 = bu.stat8 = 0;
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK(barRows(fb, x, base, {kStrengthEffFill}) == 3);
+    CHECK(barRows(fb, x, base, {kStrengthEffFill, kStrengthMenFill}) == 42);
+    CHECK(fb.pixel(x + 3, base - 41) == kStrengthMenFill);
+
+    // men 50 of 100 at full stats: both layers 42 -> 21 rows.
+    bu.stat7 = bu.stat8 = 100;
+    bu.men = 50;
+    fb = renderPanel(h, hud, m, 0);
+    CHECK(barRows(fb, x, base, {kStrengthEffFill}) == 21);
+    CHECK(barRows(fb, x, base, {kStrengthEffFill, kStrengthMenFill}) == 21);
+
+    // origMen 0 reads as full: 84 -> 42 rows of the effective layer.
+    bu.origMen = 0;
+    fb = renderPanel(h, hud, m, 0);
+    CHECK(barRows(fb, x, base, {kStrengthEffFill}) == 42);
+}
+
+TEST_CASE("compact strip: a missing WEAPPART or SCRNPART drops that art but keeps the numbers",
+         "[battle_hud]") {
+    Harness h;
+    fs::remove(h.dir / "PICS" / "WEAPPART.LBM");
+    BattleHud hud;
+    hud.load(h.ctx.paths);
     UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
-    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {u});
+    m.state.units[0].stat7 = 100;
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK_FALSE(rectHasIndex(fb, kStatX[0] + 0x20, kStatY + 4, 20, 52, figurineIndex(0, 3)));
+    CHECK(fb.pixel(kStatX[0] + 0x35, kStatY + 4) == kMeterFrameFill);  // SCRNPART art still draws
+    CHECK(rectHasIndex(fb, kStatX[0], kStatY + 7, 18, 8, Harness::digitIndex(8)));
 
-    auto moraleBarColorFor = [&](int statValue) {
-        BattleModel m = makeModel(0, {u});
-        m.state.units[0].stat9 = statValue;
-        hud.noteSelection(0, 0);
-        IndexedFramebuffer fb;
-        hud.render(h.ctx, fb, m, cam);
-        return fb.pixel(149, 413);  // Morale bar's bottom-interior row (this file's own rect derivation)
-    };
-
-    CHECK(moraleBarColorFor(90) == kMoraleBarFixed);
-    CHECK(moraleBarColorFor(50) == kMoraleBarFixed);
-    CHECK(moraleBarColorFor(5) == kMoraleBarFixed);
+    fs::remove(h.dir / "PICS" / "SCRNPART.LBM");
+    BattleHud bare;
+    bare.load(h.ctx.paths);
+    fb = renderPanel(h, bare, m, 0);
+    CHECK_FALSE(rectHasIndex(fb, kStatX[0], kStatY, 145, 60, kMeterFrameFill));
+    CHECK(rectHasIndex(fb, kStatX[0], kStatY + 7, 18, 8, Harness::digitIndex(8)));
 }
 
 TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's expanded view; "
@@ -1310,8 +1549,8 @@ TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's 
     CHECK_FALSE(hud.expandedView(0));
 }
 
-TEST_CASE("Stage 8: expanded view swaps the compact bars for Org/Hlt/Mor/Sup/Ql/Ex text; "
-         "toggling back restores the bars",
+TEST_CASE("expanded view swaps the strip art for Org/Hlt/Mor/Sup/Ql/Ex text, keeps the three "
+         "numbers, and draws no frame; toggling back restores the strip",
          "[battle_hud]") {
     Harness h;
     BattleHud hud;
@@ -1319,46 +1558,37 @@ TEST_CASE("Stage 8: expanded view swaps the compact bars for Org/Hlt/Mor/Sup/Ql/
 
     UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
     BattleModel m = makeModel(0, {u});
-    m.state.units[0].stat7 = 90;   // Org -- "good" tier, so its bar is unambiguous
+    m.state.units[0].stat7 = 90;
     m.state.units[0].stat8 = 50;
     m.state.units[0].stat9 = 10;
     m.state.units[0].stat10 = 44;
     m.state.units[0].stat11 = 33;
     m.state.units[0].supply = 8;
     hud.noteSelection(0, 0);
-
     Camera cam(10, 10);
+    const int sx = kStatX[0], sy = kStatY;
 
-    // Compact (default): Org's bar (kBarGood) fills the bar footprint.
     IndexedFramebuffer compact;
     hud.render(h.ctx, compact, m, cam);
-    CHECK(rectHasIndex(compact, 111, 371, 12, 44, kBarGood));
+    CHECK(compact.pixel(sx + 0x35, sy + 4) == kMeterFrameFill);
 
-    // Toggle on via the left panel's own stat rect.
     REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
     REQUIRE(hud.expandedView(0));
-
     IndexedFramebuffer expanded;
     hud.render(h.ctx, expanded, m, cam);
-    // The bars are GONE (this port's toggle is mutually exclusive, matching
-    // the original's own two-separate-functions dispatch) -- no tier color
-    // anywhere in their old footprint.
-    CHECK_FALSE(rectHasIndex(expanded, 109, 371, 90, 44, kBarGood));
-    CHECK_FALSE(rectHasIndex(expanded, 109, 371, 90, 44, kRedDot));
-    // The six new fields draw as plain text instead (col0=statRect.x+32=109,
-    // col1=statRect.x+74=151; 3 rows from statRect.y+2=370) -- this
-    // synthetic harness's font paints every glyph at ink index 1 (kFontInk),
-    // so "some ink landed in the text region" is the same probe this file's
-    // other font-drawing tests already use (no MP/FP digit draws land this
-    // far right -- those sit at statRect.x+2=79).
-    CHECK(rectHasIndex(expanded, 109, 370, 90, 40, kFontInk));
+    for (const uint8_t art : {kPlateFill[0], kIconFill[0][0], kMeterFrameFill, kMeterFillByTier[2], kPipFullFill[0]})
+        CHECK_FALSE(rectHasIndex(expanded, sx, sy, 145, 60, art));
+    CHECK_FALSE(rectHasIndex(expanded, sx, sy, 145, 60, kInkGold));
+    // The text grid (col0 = x+32, col1 = x+74, rows from y+2) in the font's ink.
+    CHECK(rectHasIndex(expanded, sx + 32, sy + 2, 82, 40, kFontInk));
+    // MP and strength still draw in the digit strip.
+    CHECK(expanded.pixel(sx + 12, sy + 7) == Harness::digitIndex(8));
+    CHECK(expanded.pixel(sx + 0x73 + 18, sy + 0x30) == Harness::digitIndex(8));  // strength 18
 
-    // Toggle back off: the bars reappear, unchanged.
     REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
-    CHECK_FALSE(hud.expandedView(0));
     IndexedFramebuffer backToCompact;
     hud.render(h.ctx, backToCompact, m, cam);
-    CHECK(rectHasIndex(backToCompact, 111, 371, 12, 44, kBarGood));
+    CHECK(backToCompact.pixel(sx + 0x35, sy + 4) == kMeterFrameFill);
 }
 
 TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-set stub) changes "
@@ -1418,13 +1648,12 @@ TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-
     IndexedFramebuffer after;
     hud.render(h.ctx, after, m, cam);
 
-    // Right panel's morale bar rect (this test file's own citation above):
-    // {476,371,12,44}. A changed stat9 must move the bottom-anchored fill's
-    // own top edge -- there's no cached copy anywhere in BattleHud, so a
-    // stale render would be pixel-IDENTICAL to `before` here.
+    // Right panel's morale meter column {x+0x6d, y+4, 3, 52}. A changed stat9
+    // must move the fill's top edge; BattleHud caches nothing, so a stale
+    // render would be pixel-identical to `before` here.
     bool differs = false;
-    for (int y = 371; y < 371 + 44 && !differs; ++y) {
-        for (int x = 476; x < 476 + 12; ++x) {
+    for (int y = kStatY + 4; y < kStatY + 56 && !differs; ++y) {
+        for (int x = kStatX[1] + 0x6d; x < kStatX[1] + 0x6d + 3; ++x) {
             if (before.pixel(x, y) != after.pixel(x, y)) {
                 differs = true;
                 break;

@@ -18,7 +18,7 @@ namespace cwg2 {
 
 // FUN_0049d120 -> FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER --
 // ANSWERED", Task 13 pin, instruction-level disassembly re-check;
-// REVERTED Stage 6 Task 11 Step 3b -- see below): the panel's boxed
+// REVERTED Stage 6 Task 11 Step 3b -- see below): the panel's
 // strength number is NOT raw `.UDT` men -- displayed =
 // round(f(stat7)*f(stat8)*X), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
 // NEAREST (x87 FISTP default, not truncate -- the naive truncate reading
@@ -39,8 +39,8 @@ namespace cwg2 {
 // destroyed unit's CURRENT men hits 0 (should show 0), its static origMen
 // never does. Verified against the port itself this task (a scripted-
 // casualty fixture in battle_hud_test.cpp): a unit that loses men shows a
-// dropping badge, matching the dyntrace's own "live casualty display"
-// reading. This badge DOES reflect Stage 6 battle losses.
+// dropping number, matching the dyntrace's own "live casualty display"
+// reading. This number DOES reflect Stage 6 battle losses.
 int displayedStrength(const BattleUnit& u);
 
 // Stage 11 Task 5 (orders.md "1b. Charge" §2, `input_GetSelectedUnitMode`
@@ -72,6 +72,17 @@ int displayedStrength(const BattleUnit& u);
 enum class UnitPanelMode { kNone, kRally, kCharge };
 UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const SpreadTable& unitTypes);
 
+// Unit panel strip selectors (re/notes/unit-panel-strip.md "Selectors"). Each
+// returns a WEAPPART.LBM frame index: tier 0..3, +4 at night.
+int orgFigurineFrame(int stat7, bool night);     // 0049dc70
+int healthFigurineFrame(int stat8, bool night);  // 0049dbb0
+int moraleFigurineFrame(int stat9, bool night);  // 0049daf0
+// 0049da50: UNITTYPE.TXT "4th dude" (+0x60) for the unit's type, clamped to
+// 0..13, +13 at night. 13 is the original's harmless next-row quirk.
+int unitTypeCardFrame(const BattleUnit& u, const SpreadTable& unitTypes, bool night);
+// FUN_0047a0c0: meter fill cell for a stat, 0 low (<40), 1 mid, 2 high (>=60).
+int meterFillTier(int value);
+
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and
 // "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
@@ -95,13 +106,9 @@ UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const Spre
 // an earlier reading of this task mistook it for the name/org rect; corrected
 // after spec review.
 //
-// Deferred to a Task 13 fidelity pass (documented, not silently dropped):
-// the mode/orders icon above, and the figurine-strip sprites (still blocked
-// -- battlefield.md Round-3: the sheet DAT_00582120 is proven runtime-
-// populated by code outside the decompiled corpus, needs a dynamic trace).
-// FUN_0049afd0's own sub-draws for these bottom out several more call
-// layers deep (FUN_0049ba10/0049c080/0049b890, each branching on unit type)
-// than this task's budget chased.
+// RESOLVED (Stage 31): the stat sub-rect's compact strip (icon column,
+// WEAPPART figurines and type card, pips, meters, strength bar, digit-strip
+// numbers) -- re/notes/unit-panel-strip.md, drawUnitPanel().
 //
 // RESOLVED (Stage 6 Task 11): the rifle/ammo number (battlefield.md "the
 // 'ammo' HUD number") IS the live fire-power estimate, `FUN_0049d120`'s own
@@ -129,31 +136,17 @@ UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const Spre
 // (sizing itself from the map's hex count, mapCols*3+2 x mapRows*3+12)
 // already pointed at.
 //
-// RESOLVED (Stage 8, issue #8): the panel's missing stats -- battlefield.md's
-// Stage 8 "unit detail panel field enumeration" section traces the original's
-// TWO stat-block views (ui_DrawUnitStatBlock, the compact default: MP/FP/
-// #Men as text + Morale/Org/Health as color-coded vertical bars + a supply
-// pip meter; ui_DrawUnitStatBlockExpanded, the "Toggle Unit Data" view: all
-// nine stats as plain decimal text) and confirms live field identity
-// stat7=Organization, stat8=Health, stat9=Morale (correcting docs/formats/
-// udt.md's older cols-7-11 hypothesis). drawUnitPanel() now draws Org/Health/
-// Morale as simple color-coded bars (this port's own fillRect/drawFrame-based
-// meter -- no dedicated bar widget existed, and the PORT-RULE's own "prefer a
-// cheap bar over a citation-only deviation" steer applies) in the panel's
-// previously-blank figurine-slot region, plus a per-side toggle (see
-// expandedView() above) that swaps those bars for a compact Org/Hlth/Mor/Sup/
-// Qual/Exp text block -- NOT a byte-exact reproduction of the original's own
-// 3-row/4-column expanded grid (this port's rects are already
-// port-specific, per every other citation in this file), but the same data,
-// toggle-gated the same way. Deferred, per battlefield.md's own "Honest
-// opens" list: the 4 figurine/tier icons, the strength fill bar (the boxed
-// #Men number substitutes), and the leader mini-panel (Infl/Org/Loyl/Hlth,
-// still completely untraced) -- art-only or untraced, not data gaps.
+// RESOLVED (Stage 8, issue #8): the stat identities stat7=Organization,
+// stat8=Health, stat9=Morale (battlefield.md Stage 8 section) and the
+// per-side "Toggle Unit Data" view (expandedView()), which this port draws as
+// a 3x2 text grid rather than the original's parchment layout. Still
+// deferred: the leader mini-panel (Infl/Org/Loyl/Hlth, untraced).
 class BattleHud {
 public:
     BattleHud() = default;
 
-    // Loads SCRNPART.LBM, plus the panel's deferred-art sheets promoted in
+    // Loads SCRNPART.LBM and WEAPPART.LBM (the unit strip's figurines and
+    // type cards), plus the panel's deferred-art sheets promoted in
     // Round-3: CLEADER.LBM/ULEADER.LBM (leader portraits, keyed per-unit off
     // .LDR field 11 -- see kLeaderPortraitCellW's citation in
     // ui/leader_portrait.h) and terrain.lbm/nterrain.lbm (the terrain
@@ -367,7 +360,7 @@ public:
     void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
 
     // Stage 8 (issue #8): the original's stat sub-rect toggles between TWO
-    // views on a click -- ui_DrawUnitStatBlock (compact bars, the default)
+    // views on a click -- ui_DrawUnitStatBlock (compact strip, the default)
     // and ui_DrawUnitStatBlockExpanded ("Toggle Unit Data", all nine stats as
     // plain text) -- battlefield.md's Stage 8 unit-detail-panel section,
     // reached in the original via message-bar hint id 103 over the stat
@@ -402,7 +395,11 @@ private:
     // order from render(): bar background/button-strip/message text, then
     // both unit panels, then the floating minimap window.
     void drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const;
-    void drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model, int side) const;
+    void drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model, int side,
+                       bool night) const;
+    // Turn-schedule night flag for the current turn (TurnController::isNight),
+    // cached per turn because it re-reads TURNTIME.TXT.
+    bool nightNow(const AppContext& ctx, const BattleModel& model) const;
     void drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                      const Camera& cam) const;
 
@@ -416,6 +413,10 @@ private:
 
     bool sheetLoaded_ = false;
     IndexedImage sheet_;  // SCRNPART.LBM
+    bool weapSheetLoaded_ = false;
+    IndexedImage weapSheet_;  // WEAPPART.LBM (figurines, type cards)
+    mutable int nightTurn_ = -1;     // see nightNow()
+    mutable bool nightValue_ = false;
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
     const SpreadTable* unitTypes_ = nullptr;  // borrowed; see attachCombatTables()
     const SpreadTable* weapons_ = nullptr;    // borrowed; see attachCombatTables()
@@ -433,7 +434,7 @@ private:
     std::array<std::optional<int>, 2> lastSelected_{};
     // See setChargeArmed()'s own citation -- pushed render-state, not truth.
     std::array<bool, 2> chargeArmed_{};
-    // See expandedView()'s own citation. Defaults to false (compact/bars) per
+    // See expandedView()'s own citation. Defaults to false (compact strip) per
     // side, matching the original's own default (DAT_005286c8/d4 != 2).
     std::array<bool, 2> expandedView_{};
     std::string mapHint_;

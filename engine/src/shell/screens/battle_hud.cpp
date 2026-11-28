@@ -15,6 +15,7 @@
 #include "rules/ai_planner.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/turn.h"
 #include "shell/prefs.h"  // rulesDifficulty
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
@@ -333,53 +334,58 @@ constexpr uint8_t kViewportInk = 255;      // white
 // a frame outline against) moves to the corrected value with it.
 constexpr uint8_t kInkGold = 126;
 
-// --- Stat-bar tiers (Stage 8, issue #8: Morale/Org/Health bars) ---------
-// Org/Health: `re/export/decomp/0047a0c0_FUN_0047a0c0.c` (ui_StatBarColorTier,
-// re/annotations/functions.d/ui.tsv:277, confidence=confirmed) is CODE-EXACT
-// -- a monotonic 3-band threshold on the raw stat value: <0x28 (40) low,
-// 0x28-0x3b (40-59) mid, >=0x3c (60) high. These are the REAL cutoffs, not a
-// guess (a prior pass's "cutoffs unchased" framing here was wrong -- the
-// function had already been opened and confirmed in the very same
-// annotations pass that wrote that wording; corrected this fix round, issue
-// #8 review). Every index below is a genuine SCRNPART.LBM palette entry (a
-// scratch palette dump, this task, same method every other literal in this
-// file cites), not an invented RGB: 80 (99,147,35, olive green) is the SAME
-// real pixel kTerrainFillIndex above already samples, just under its own
-// name for this unrelated use; the low/mid tiers reuse kRedDotIndex/kInkGold
-// outright (already-cited real indices) rather than mint redundant new names
-// for the same colors.
-constexpr uint8_t kBarGoodIndex = 80;   // (99,147,35) -- high tier (>=60)
-// kInkGold (126) doubles as the mid tier (40-59); kRedDotIndex (135) as the
-// low tier (<40) -- see their own citations above.
-//
-// Morale is DIFFERENT: `re/export/decomp/0047a030_FUN_0047a030.c`
-// (ui_MoraleBarColorSelect, ui.tsv:276) does not read stat9 (morale) at all
-// -- it branches on the unit's own UNITTYPE.TXT class + formation state via
-// FUN_00464d50/FUN_00464ca0, both of which call FUN_00464e00/FUN_004650b0:
-// float10 formulas built from combat_DrlBuildLeaderInfluenceBlock plus two
-// unported scale constants (_g_FormulaAttackNumberFriendlyScale/
-// FinalScale). **PARTIAL wall, precisely (battlefield.md's own "panel
-// review precision" correction -- an earlier draft of this comment said
-// "genuine wall", which overstated it the same way the tier-cutoff claim
-// above once did): FUN_00464d50 always runs first and only needs the
-// leader-influence block's own `+0x70` slot -- already ported
-// (leaderInfluenceValue, combat.h's own citation) -- so its `==0` branch
-// (UNITTYPE.TXT col12/`+0x58`) IS reproducible today; only the ELSE branch
-// (FUN_00464ca0 -> FUN_004650b0, the `+0x6c` slot) is genuinely unported.**
-// This port keeps ONE fixed color anyway -- a deliberate call, not a missed
-// shortcut: a branch-inconsistent partial reproduction (real colors for
-// some unit types, invented for others) is worse than one honest fixed
-// color, and doing it properly first needs two currently-unnamed
-// UNITTYPE.TXT columns characterized rather than blind index reads. Per
-// that fallback: the morale bar's fill uses a SINGLE fixed color (kInkGold,
-// reusing this file's own neutral/deferred-state tone -- the same role it
-// already plays for the portrait/terrain-thumb/mode-icon placeholder
-// frames above) rather than an invented value-based traffic light. Height
-// still tracks stat9 proportionally (ui_DrawVerticalBarMeter's own
-// stamp-count rule, untouched by this predicate) -- that part IS faithful;
-// only the original's colour-encodes-unit/mount-state behavior is left
-// unported.
-constexpr uint8_t kMoraleBarFixedIndex = kInkGold;
+// --- Unit panel strip (re/notes/unit-panel-strip.md) --------------------
+// Draw offsets are relative to the stat sub-rect origin (0049d120); index
+// [0]/[1] = left (Confederate) / right (Union) panel.
+
+// Panel digits: render_BuildFontFixed(FONTS.LBM, 0, 0x19, 6, 8), digits 0-9
+// then a blank cell.
+constexpr int kDigitSrcY = 0x19, kDigitW = 6, kDigitH = 8, kDigitBlankCell = 10;
+
+// WEAPPART.LBM (FUN_00455140): opaque 20x52 cells; night rows sit below day.
+constexpr int kWeapCellW = 20, kWeapCellH = 52;
+constexpr int kFigurineDayY = 0xbb, kFigurineNightY = 0xf0;
+constexpr int kCardDayY = 0x139, kCardNightY = 0x16e;
+constexpr int kCardsPerRow = 13;
+enum Figurine { kOrgFig, kHealthFig, kMoraleFig };
+// DAT_004f2d18/10/08 (panel 0), DAT_004f2d50/48/40 (panel 1).
+constexpr int kFigurineGroupX[2][3] = {{0, 80, 160}, {240, 320, 400}};
+constexpr int kCardBaseX[2] = {0, 0x104};  // DAT_004f2d20 / DAT_004f2d58
+
+// SCRNPART.LBM cells (FUN_004554b0), all opaque except the supply pips.
+// Compact stat-block plate (state 1): DAT_004f2cb4[1] left, [4] right; opaque.
+struct CellXY { int x, y; };
+constexpr CellXY kPlateSrc[2] = {{0x91, 0x99}, {0, 0xd5}};
+constexpr int kPlateW = 0x91, kPlateH = 0x3c;
+constexpr int kIconSrcX[2] = {0x228, 0x244};  // DAT_004f2ce4.. / DAT_004f2cf0..
+constexpr int kIconW = 28;
+struct IconCell { int srcY, h, dstY; };
+constexpr IconCell kIconCells[3] = {{0x5f, 18, 4}, {0x71, 17, 0x16}, {0x82, 17, 0x27}};  // boot, supply, rifleman
+constexpr int kStripCellSrcY = 0x5f;
+constexpr int kMeterFrameSrcX = 0x260, kMeterFrameW = 3, kMeterFrameH = 52;  // DAT_004f2cfc/d00
+constexpr int kMeterFillSrcX = 0x266;  // + 3 * tier: DAT_004f2d74/d78/d7c, 3x1
+constexpr int kStrengthEffSrcX = 0x270, kStrengthMenSrcX = 0x274, kStrengthW = 4;  // DAT_004f2d80/d84
+constexpr int kPipSrcY = 0x60, kPipW = 5, kPipH = 12;
+constexpr int kPipFullSrcX[2] = {0x266, 0x273};    // DAT_004f2d9c / DAT_004f2da0
+constexpr int kPipSingleSrcX[2] = {0x26b, 0x278};  // DAT_004f2d98 / DAT_004f2da4
+
+// ui_DrawUnitStatBlock draw list.
+constexpr int kIconDstX = 3;
+constexpr int kMpX = 0, kMpY = 7, kFpX = 10, kFpY = 0x2f;
+constexpr int kCardX = 0x73, kCardY = 4, kStrengthNumX = 0x73, kStrengthNumY = 0x30;
+constexpr int kFigurineX[3] = {0x20, 0x3c, 0x58};  // org, health, morale
+constexpr int kFigurineY = 4;
+constexpr int kPipX = 7, kPipY = 0x1a, kPipFullStep = 5, kPipSingleStep = 3;
+constexpr int kMeterX[3] = {0x35, 0x51, 0x6d};  // org, health, morale (FUN_0049c3f0)
+constexpr int kMeterFrameY = 4, kMeterBaseY = 0x37;
+constexpr int kStrengthBarX = 0x88, kStrengthBarBaseY = 0x2e;  // FUN_0049c310
+constexpr int kStrengthBarFull = 84;
+constexpr int kMovePointsHidden = 20000;  // MP draws only below this
+
+// FUN_0047a030 picks the morale fill by unit class and formation through an
+// unported leader-influence formula (battlefield.md); the port uses the mid
+// cell (DAT_004f2d78) for every unit.
+constexpr int kMoraleFillTier = 1;
 
 // --- Terrain thumbnail (Round-3 Item 2) ---------------------------------
 // terrain.lbm/nterrain.lbm's grid, CODE-EXACT (FUN_0049b760, unitbox.c
@@ -532,41 +538,58 @@ void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
     }
 }
 
-// kBarGoodIndex's own citation covers the tier-color sourcing (the REAL
-// FUN_0047a0c0 cutoffs: <40 low, 40-59 mid, >=60 high); this just picks
-// among the three by value. Org/Health only -- Morale does not use this
-// (see kMoraleBarFixedIndex's own citation).
-uint8_t statBarTierColor(int value) {
-    if (value >= 60) return kBarGoodIndex;
-    if (value >= 40) return kInkGold;
-    return kRedDotIndex;
+// FUN_004d6520: pads `width - len` blank cells on the left, then one cell per
+// character; non-digits take the blank cell. Colour 0 is transparent (the
+// oracle shows the icon art between the strokes).
+void drawPanelNumber(IndexedFramebuffer& fb, const FontAtlas& digits, int x, int y, int value,
+                     int width) {
+    const std::string text = std::to_string(value);
+    int penX = x + std::max(0, width - int(text.size())) * kDigitW;
+    for (const char c : text) {
+        const int cell = std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : kDigitBlankCell;
+        digits.drawSheetRect(fb, cell * kDigitW, kDigitSrcY, kDigitW, kDigitH, penX, y);
+        penX += kDigitW;
+    }
 }
 
-// Stage 8 (issue #8): a simple color-coded vertical bar meter, built from
-// this file's own fillRect/drawFrame primitives -- the PORT-RULE's "port a
-// simple bar using the port's existing rect/fill primitives (preferred if
-// cheap)" option, since no dedicated bar widget exists anywhere in this
-// codebase (a fresh grep at this task's start found none). `value` is a
-// clamped 1-99 roster stat (stat7/stat8/stat9); the fill height mirrors
-// ui_DrawVerticalBarMeter's own rule (battlefield.md: "stamps ceil(stat9/2)
-// 1px rows") -- ceil(value/2), bottom-anchored inside the track, capped to
-// the track's own interior height so an oversized rect never overflows its
-// frame. An empty (0-value) bar still draws its frame, matching the
-// strength-box/portrait/terrain-thumb "always show the frame" convention
-// this file already uses for deferred/absent content. `fillColor` is the
-// caller's choice, not computed in here -- Org/Health pass statBarTierColor
-// (value)'s per-value tier; Morale (fix round, issue #8 review) passes the
-// SINGLE fixed kMoraleBarFixedIndex instead, since its color isn't
-// value-derived in the original (see that constant's own citation).
-void drawStatBar(IndexedFramebuffer& fb, int x, int y, int w, int h, int value, uint8_t fillColor) {
-    drawFrame(fb, x, y, w, h, kInkGold);
-    const int clamped = std::clamp(value, 0, 99);
-    const int interior = h - 2;
-    const int fillH = std::min(interior, (clamped + 1) / 2);
-    if (fillH > 0) fillRect(fb, x + 1, y + h - 1 - fillH, w - 2, fillH, fillColor);
+// FUN_00479fd0 with step -1: (value+1)/2 one-row stamps of a fill cell,
+// bottom-up from baseY. Nothing for value <= 0.
+void stampVerticalBar(IndexedFramebuffer& fb, const IndexedImage& sheet, int srcX, int w,
+                      int value, int x, int baseY) {
+    if (value <= 0) return;
+    const int rows = (value + 1) / 2;
+    for (int i = 0; i < rows; ++i) blitImageRect(fb, sheet, srcX, kStripCellSrcY, w, 1, x, baseY - i);
+}
+
+// FUN_0049c310's scale: value * 84 / origMen, 84 when origMen == 0.
+int strengthBarValue(int value, int origMen) {
+    return origMen == 0 ? kStrengthBarFull : value * kStrengthBarFull / origMen;
+}
+
+// Shared shape of the three figurine ladders: tier by inclusive upper bound,
+// clamped to 0..3 (the original asserts on out-of-range values).
+int figurineFrame(int value, int tier0Max, int tier1Max, int tier2Max, bool night) {
+    const int tier = value <= tier0Max ? 0 : value <= tier1Max ? 1 : value <= tier2Max ? 2 : 3;
+    return tier + (night ? 4 : 0);
 }
 
 }  // namespace
+
+int orgFigurineFrame(int stat7, bool night) { return figurineFrame(stat7, 0x37, 0x41, 0x56, night); }
+int healthFigurineFrame(int stat8, bool night) { return figurineFrame(stat8, 0x28, 0x3c, 0x56, night); }
+int moraleFigurineFrame(int stat9, bool night) { return figurineFrame(stat9, 0x2d, 0x3c, 0x47, night); }
+
+int unitTypeCardFrame(const BattleUnit& u, const SpreadTable& unitTypes, bool night) {
+    const int col = findColumn(unitTypes, "4th dude");  // UNITTYPE +0x60 (spread.md col 14)
+    const int card = std::clamp(cellIntAt(unitTypes, u.unitTypeIdx, col, 0), 0, kCardsPerRow);
+    return card + (night ? kCardsPerRow : 0);
+}
+
+int meterFillTier(int value) {
+    if (value >= 0x3c) return 2;
+    if (value >= 0x28) return 1;
+    return 0;
+}
 
 void BattleHud::load(const GameDataPaths& paths, bool night) {
     try {
@@ -574,6 +597,14 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
         sheetLoaded_ = true;
     } catch (const std::exception&) {
         sheetLoaded_ = false;
+    }
+    // FUN_004554b0 loads weappart.lbm beside scrnpart.lbm (unit-panel-strip.md).
+    // No night sibling ships; the night frames sit on the sheet's lower rows.
+    try {
+        weapSheet_ = loadLbm(paths.picsDir() / "WEAPPART.LBM");
+        weapSheetLoaded_ = true;
+    } catch (const std::exception&) {
+        weapSheetLoaded_ = false;
     }
 
     // CLEADER.LBM/ULEADER.LBM: no N-prefixed night siblings ship in the
@@ -725,7 +756,7 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         if (!minimapRect_.contains(e.x, e.y)) minimapFocused_ = false;
 
         // Stage 8 (issue #8): a left click over either panel's own stat
-        // sub-rect toggles that side's compact-bars/expanded-text view --
+        // sub-rect toggles that side's compact-strip/expanded-text view --
         // battlefield.md's Stage 8 section: the original reaches
         // ui_DrawUnitStatBlockExpanded via "message-bar hint id 103, 'Toggle
         // Unit Data'... clicking the stat-block area." Right-click is
@@ -758,7 +789,8 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
 void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                        const Camera& cam) const {
     drawBottomBar(ctx, fb);
-    for (int side = 0; side < 2; ++side) drawUnitPanel(ctx, fb, model, side);
+    const bool night = nightNow(ctx, model);
+    for (int side = 0; side < 2; ++side) drawUnitPanel(ctx, fb, model, side, night);
     drawMinimap(ctx, fb, model, cam);
 }
 
@@ -841,27 +873,41 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
     }
 }
 
+// The strip's selectors test the turn-schedule night flag on every paint
+// (unit-panel-strip.md "Selectors"). TurnController::isNight re-reads TURNTIME.TXT,
+// so the answer is kept per turn; a missing table reads as day.
+bool BattleHud::nightNow(const AppContext& ctx, const BattleModel& model) const {
+    if (model.state.turn != nightTurn_) {
+        nightTurn_ = model.state.turn;
+        try {
+            nightValue_ = TurnController::isNight(ctx.paths, model.set.info, model.state);
+        } catch (const std::exception&) {
+            nightValue_ = false;
+        }
+    }
+    return nightValue_;
+}
+
 void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
-                              int side) const {
+                              int side, bool night) const {
+    // smallFont also serves the panel digits: drawPanelNumber reads the raw
+    // strip at (0,0x19), so its sheet must be the whole FONTS.LBM.
     const FontAtlas* font = ctx.smallFont.get();       // black-ink digits (FONTS.LBM kSmallFontSpec)
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
-    if (!font) return;
-    if (!lastSelected_[size_t(side)]) return;
-    // `idx` indexes model.state.units (Task 6 -- previously roster.units
-    // directly). `u` (the roster record it was built from, via rosterIndex
-    // -- same variable name map_renderer.cpp's drawOccupant uses for the
-    // identical join) stays for display-only reads (org name); position/
-    // men/side/stat reads below come off `bu`.
-    const int idx = *lastSelected_[size_t(side)];
+    const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
+    const Rect panel = panelRect(side);
+    // `idx` indexes model.state.units; `u` (its roster record) is only read
+    // for the org name, everything else comes off `bu`.
+    // An empty panel draws nothing here: FUN_0049afd0 returns before any blit.
+    const int idx = lastSelected_[size_t(side)].value_or(-1);
     if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
+    if (!font) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
     const Roster& roster = model.set.roster;
     // nullptr on a stale/out-of-range rosterIndex: only the org-name draw below
     // needs `u`; every other read in this method comes off `bu`.
     const UnitRecord* u = unitRecordOf(bu, roster);
 
-    const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
-    const Rect panel = panelRect(side);
 
     // Leader name and org name: two INDEPENDENT text draws at their own
     // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's citation
@@ -888,35 +934,27 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
                                        roster.orgs[size_t(orgIdx)].name);
     }
 
-    // Boot (movement) number -- rifle/ammo number deferred (no corpus-pinned
-    // UDT field; see class doc). Fidelity fix, live-session finding #4
-    // (black-ink half -- see drawBottomBar's own nameFont citation for the
-    // gold-ink/kMenuFontSpec half of the same finding): kSmallFontSpec's
-    // cells are baked black with a small gold highlight accent baked into
-    // every glyph -- matching the oracle's black "18"/"31"/"781" digits
-    // exactly, so drawTextPreserve (which keeps the sheet's own baked pixel
-    // colors) is already correct here and needed no change.
+    // The stat sub-rect: ui_DrawUnitStatBlock (0049d120), in its paint order
+    // (unit-panel-strip.md "Draw list"). The art is compact-view only; the
+    // three numbers draw in both views.
     const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
-    font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(bu.mp));
+    const int sx = statRect.x, sy = statRect.y;
+    const bool compact = !expandedView_[size_t(side)];
 
-    // FP (fire-estimate) number -- battlefield.md "the 'ammo' HUD number",
-    // REFRAMED (Stage 6 Task 11) as the live `combat_FireEstimateForOwnUnit`/
-    // `ForEnemyUnit` result (rules/fire_estimate.h), drawn at `FUN_0049d120`'s
-    // own second-number slot: after the boot number (record +0xa0, at y+7),
-    // a second number at y+0x2f/x+10 (battlefield.md's own citation) -- this
-    // port places it a proportional second row below the boot number within
-    // the SAME statRect (y+22), not a byte-exact pixel offset (this panel's
-    // rects are already a port-specific layout, not code-exact throughout).
-    // Own vs Enemy selection: `side` here is the PANEL side (whichever unit
-    // was last selected FROM that side -- noteSelection()'s own citation,
-    // NOT necessarily model.state.currentSide). When this panel shows the
-    // currently-acting side's own unit, call the Own variant; otherwise
-    // Enemy, with the OTHER panel's own last selection standing in for
-    // DAT_005e1730/g_DefendingUnitNum (fire_estimate.h's own citation: no
-    // BattleState concept of a persistent "designated target" exists yet,
-    // so each side's own HUD panel selection is the best-evidenced
-    // substitute -- a reasoned mapping, not a guess). Best-effort like every
-    // other HUD element here: unitTypes_/weapons_ unattached draws nothing.
+    // 0. Plate: FUN_0049afd0 draws base + state at the sub-rect origin first.
+    // 1. Icon column: boot, supply, rifleman.
+    if (compact && sheetLoaded_) {
+        blitImageRect(fb, sheet_, kPlateSrc[side].x, kPlateSrc[side].y, kPlateW, kPlateH, sx, sy);
+        for (const IconCell& c : kIconCells)
+            blitImageRect(fb, sheet_, kIconSrcX[side], c.srcY, kIconW, c.h, sx + kIconDstX, sy + c.dstY);
+    }
+
+    // 2. MP, hidden at 20000 and up.
+    if (bu.mp < kMovePointsHidden) drawPanelNumber(fb, *font, sx + kMpX, sy + kMpY, bu.mp, 3);
+
+    // 3. FP: the live fire estimate (rules/fire_estimate.h). This panel's side
+    // picks Own vs Enemy; the other panel's selection stands in for the
+    // original's designated target (fire_estimate.h). Needs the combat tables.
     if (unitTypes_ && weapons_) {
         const bool ownPanel = side == model.state.currentSide;
         const int referenceIdx = lastSelected_[size_t(model.state.currentSide)].value_or(-1);
@@ -924,83 +962,72 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         const int fp = ownPanel
                            ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_, difficulty)
                            : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_, difficulty);
-        font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 22, std::to_string(fp));
+        drawPanelNumber(fb, *font, sx + kFpX, sy + kFpY, fp, 3);
     }
 
-    // Boxed strength number -- displayedStrength(), NOT raw men (see its own
-    // citation) -- where the last figurine slot sits (figurine art itself
-    // deferred -- see class doc). Black digit ink (font/kSmallFontSpec,
-    // preserve -- see this method's own font citation above), matching the
-    // boot number's own ink exactly; only the surrounding frame (a
-    // deferred-art placeholder marker, not real box art) stays gold.
-    const Rect strengthBox{statRect.x + statRect.w - 30, statRect.y, 28, statRect.h};
-    drawFrame(fb, strengthBox.x, strengthBox.y, strengthBox.w, strengthBox.h, kInkGold);
-    const std::string strengthText = std::to_string(displayedStrength(bu));
-    const int strengthW = font->textWidthPreserve(strengthText);
-    font->drawTextPreserve(fb, strengthBox.x + strengthBox.w / 2 - strengthW / 2,
-                           strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
+    // 4. Unit-type card. Frame 26 (night, card 13) has no source cell: skipped.
+    if (compact && weapSheetLoaded_ && unitTypes_) {
+        const int frame = unitTypeCardFrame(bu, *unitTypes_, night);
+        if (frame < 2 * kCardsPerRow) {
+            const int srcX = kCardBaseX[side] + (frame % kCardsPerRow) * kWeapCellW;
+            const int srcY = frame < kCardsPerRow ? kCardDayY : kCardNightY;
+            blitImageRect(fb, weapSheet_, srcX, srcY, kWeapCellW, kWeapCellH, sx + kCardX, sy + kCardY);
+        }
+    }
 
-    // Stage 8 (issue #8): Morale/Organization/Health, in whichever of the two
-    // views this side is currently toggled to (expandedView() -- see its own
-    // citation). Placed in the middle of statRect, between the boot/FP column
-    // (x+2..~30) and the strengthBox above (x+w-30..w) -- this port's own
-    // figurine-slot region, currently blank (the 4 figurine icons and mode/
-    // tier art are a separate, still-deferred art gap, unrelated to these
-    // data-backed fields).
-    if (!expandedView_[size_t(side)]) {
-        // Compact/default view: three color-coded vertical bars (bar meter's
-        // own citation covers height/color) -- Org/Health/Morale, matching
-        // the original's own left-to-right bar order (battlefield.md's field
-        // table: Mor at x+0x73-ish, Org at x+0x35-ish, Health at x+0x51-ish,
-        // i.e. Org, Health, Morale left to right). Single-letter labels below
-        // each bar are this port's OWN addition (not in the original, which
-        // identifies these by fixed position/icon context alone) -- this
-        // port has no icon sheet here, so a letter substitutes for legibility.
-        static constexpr int kBarW = 12, kBarGap = 16, kBarH = 44;
-        const int barX0 = statRect.x + 34;
-        const int barY = statRect.y + 3;
-        // Org/Health use the real value-tiered color (statBarTierColor);
-        // Morale uses the single fixed color instead (kMoraleBarFixedIndex's
-        // own citation) -- see drawStatBar's own citation on why the color
-        // is now a caller-supplied argument rather than computed inside it.
-        const struct { int stat; const char* label; uint8_t color; } kBars[3] = {
-            {bu.stat7, "O", statBarTierColor(bu.stat7)},
-            {bu.stat8, "H", statBarTierColor(bu.stat8)},
-            {bu.stat9, "M", kMoraleBarFixedIndex}};
-        for (int i = 0; i < 3; ++i) {
-            const int x = barX0 + i * kBarGap;
-            drawStatBar(fb, x, barY, kBarW, kBarH, kBars[i].stat, kBars[i].color);
-            font->drawTextPreserve(fb, x + 2, barY + kBarH + 2, kBars[i].label);
+    // 5. Strength: combat_DrlEffectiveStrength (displayedStrength).
+    const int strength = displayedStrength(bu);
+    drawPanelNumber(fb, *font, sx + kStrengthNumX, sy + kStrengthNumY, strength, 4);
+
+    if (compact) {
+        // 6-8. Figurines, painted morale, org, health.
+        if (weapSheetLoaded_) {
+            const struct { Figurine kind; int frame; } figs[3] = {
+                {kMoraleFig, moraleFigurineFrame(bu.stat9, night)},
+                {kOrgFig, orgFigurineFrame(bu.stat7, night)},
+                {kHealthFig, healthFigurineFrame(bu.stat8, night)}};
+            for (const auto& f : figs) {
+                const int srcX = kFigurineGroupX[side][f.kind] + (f.frame % 4) * kWeapCellW;
+                const int srcY = f.frame < 4 ? kFigurineDayY : kFigurineNightY;
+                blitImageRect(fb, weapSheet_, srcX, srcY, kWeapCellW, kWeapCellH, sx + kFigurineX[f.kind],
+                             sy + kFigurineY);
+            }
+        }
+        if (sheetLoaded_) {
+            // 9. Supply pips (FUN_0049dd30): supply/5 full, then supply%5 single.
+            int pipX = sx + kPipX;
+            for (int i = 0; i < bu.supply / 5; ++i, pipX += kPipFullStep)
+                blitImageRect(fb, sheet_, kPipFullSrcX[side], kPipSrcY, kPipW, kPipH, pipX, sy + kPipY,
+                             /*colorKey0=*/true);
+            for (int i = 0; i < bu.supply % 5; ++i, pipX += kPipSingleStep)
+                blitImageRect(fb, sheet_, kPipSingleSrcX[side], kPipSrcY, kPipW, kPipH, pipX, sy + kPipY,
+                             /*colorKey0=*/true);
+
+            // 10. Meters (FUN_0049c3f0): frames, then morale, org, health fills.
+            for (const int mx : kMeterX)
+                blitImageRect(fb, sheet_, kMeterFrameSrcX, kStripCellSrcY, kMeterFrameW, kMeterFrameH, sx + mx,
+                             sy + kMeterFrameY);
+            const struct { int x, value, tier; } meters[3] = {
+                {kMeterX[2], bu.stat9, kMoraleFillTier},
+                {kMeterX[0], bu.stat7, meterFillTier(bu.stat7)},
+                {kMeterX[1], bu.stat8, meterFillTier(bu.stat8)}};
+            for (const auto& mt : meters)
+                stampVerticalBar(fb, sheet_, kMeterFillSrcX + 3 * mt.tier, kMeterFrameW, mt.value, sx + mt.x,
+                                 sy + kMeterBaseY);
+
+            // 11. Strength bar (FUN_0049c310): current men, then effective strength.
+            stampVerticalBar(fb, sheet_, kStrengthMenSrcX, kStrengthW, strengthBarValue(bu.men, bu.origMen),
+                             sx + kStrengthBarX, sy + kStrengthBarBaseY);
+            stampVerticalBar(fb, sheet_, kStrengthEffSrcX, kStrengthW, strengthBarValue(strength, bu.origMen),
+                             sx + kStrengthBarX, sy + kStrengthBarBaseY);
         }
     } else {
-        // "Toggle Unit Data" view: the same six NEW fields as plain decimal
-        // text -- Org/Hlth/Mor (stat7/stat8/stat9, code-confirmed identity,
-        // battlefield.md's Stage 8 section) and SP/Qual/Exp (bu.supply/
-        // stat10/stat11). NOT a byte-exact reproduction of the original's own
-        // 3-row/4-column expanded grid (which also re-draws MP/#Men/FP at yet
-        // other positions inside the same sub-rect) -- this port's MP/FP/
-        // #Men are already always visible at their own compact-view positions
-        // above, so this block only needs to add the fields THIS toggle
-        // exists to reveal, in a simple 3-row/2-column grid that fits the
-        // same freed-up space the bars use. stat10-vs-stat11 Qual/Exp
-        // identity is an OPEN, low-stakes either-way call (battlefield.md:
-        // "two candidates, two slots, not corpus-distinguishable... harmless
-        // either way") -- labeled stat10=Qual/stat11=Exp here, arbitrarily
-        // but consistently with their declared field order.
-        //
-        // Labels are 2-letter, no separator space (e.g. "Or99") -- the
-        // preserve-ink path draws every glyph at its own carved width up to a
-        // fixed cellWidth=10px ceiling (font_atlas.cpp's scanGlyphWidth), so
-        // a 4-char label+value pair never exceeds 40px even in the
-        // synthetic-test worst case (a solid-ink sheet, every glyph at the
-        // full 10px); col1 (below) still clears strengthBox's left edge
-        // (statRect.x+115) with room to spare. Supply values stay small in
-        // practice (u14/initial-supply's own corpus range is 0-14, docs/
-        // formats/udt.md) so this budget holds in the real game too.
-        // Supply's own label is "SP" (NOT "Su") -- battlefield.md's Stage 8
-        // field table (row `+0x2f`) pins the original's oracle-verified label
-        // verbatim as "SP" (2 chars either way, so there was no width reason
-        // to diverge); corrected this fix round, issue #8 review.
+        // "Toggle Unit Data" view: Org/Hlth/Mor (stat7/8/9), SP (supply) and
+        // Qual/Exp (stat10/11, an either-way call per battlefield.md) as text,
+        // in the space the strip art uses. A port layout, not the original's
+        // 3x4 grid; the MP/FP/strength numbers above stay where they are. A
+        // 4-char "Or99" pair is at most 40px, so col1 ends left of the
+        // strength number at x+0x73.
         const int col0 = statRect.x + 32;
         const int col1 = statRect.x + 74;
         const int rowY0 = statRect.y + 2;

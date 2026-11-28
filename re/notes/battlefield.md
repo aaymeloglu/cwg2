@@ -1323,6 +1323,8 @@ than faking a number from `.UDT` data that was never the source.
 
 ### Figurine strip — selection rule ANSWERED, sheet source still a dead end
 
+> **Superseded (Stage 31):** the tier table below is wrong (the three ladders differ) and the sheet is not a dead end: it is WEAPPART.LBM. See `re/notes/unit-panel-strip.md`.
+
 `FUN_0049d120` draws 4 figurine slots via `FUN_0049dc70` (leftmost,
 `x+0x20`), `FUN_0049dbb0` (`x+0x3c`), `FUN_0049daf0` (`x+0x58`), and
 `FUN_0049da50` (rightmost, `x+0x73` — the "mounted officer" card that also
@@ -1417,6 +1419,8 @@ decompiled-shard corpus, since both prior dead ends were flagged as possibly
 hitting the corpus's coverage gaps.
 
 ### Figurine sprite sheet (`DAT_00582120`) — DEAD END, but now proven structural, not a corpus-coverage gap
+
+> **Wrong (Stage 31):** `FUN_004554b0` loads `weappart.lbm` and `FUN_00455140` slices it into `DAT_00582120`; the xref scan listed that `PUSH 0x582120` caller as a consumer. See `re/notes/unit-panel-strip.md` "The sheet was never a dead end".
 
 **Verdict: cannot be found by static analysis at all; this isn't a "search
 harder" gap, it's provably outside what Ghidra's static analysis can
@@ -3202,7 +3206,7 @@ panel) — `battlefield.md`'s own Task 11 geometry pin, unchanged:
 | Organization bar | `stat7` (roster `+0x74`) | color-coded vertical bar (3-tier color, `ui_StatBarColorTier`, REAL cutoffs `<40`/`40-59`/`>=60`, confirmed) | `x+0x35,y+0x37`-ish |
 | Health bar | `stat8` (roster `+0x78`) | color-coded vertical bar (same 3-tier helper) | `x+0x51,y+0x37`-ish |
 | Supply pips | `unit.supply` (roster `+0x9c`) | pip-icon meter: `supply/5` full-group pips + `supply%5` remainder pips (`ui_DrawSupplyPips`, `0049dd30`) | `x+7..,y+0x1a` |
-| Strength fill bar | `strength/origMen` and `effectiveStrength/origMen`, both ×84 | 2-layer horizontal progress bar (`ui_DrawStrengthFillBar`, `0049c310`) | `x+0x88,y+0x2e` |
+| Strength fill bar | `strength/origMen` and `effectiveStrength/origMen`, both ×84 | 2-layer vertical bar (`ui_DrawStrengthFillBar`, `0049c310`; corrected Stage 31, `re/notes/unit-panel-strip.md`) | `x+0x88,y+0x2e` |
 | Leader name | `roster.leaders[leaderIdx].name` | gold text (`FUN_0049aa30`) | panel-relative, Task 11's own pin |
 | Org name | `roster.orgs[orgIndex].name` | gold text (`FUN_0049aa30`) | panel-relative, Task 11's own pin |
 | Portrait | leader portrait art | blit | Task 11's own pin |

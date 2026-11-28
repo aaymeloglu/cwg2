@@ -126,7 +126,6 @@ void FontAtlas::drawText(IndexedFramebuffer& fb, int x, int y,
 
 void FontAtlas::drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
                                  std::string_view s) const {
-    const int rows = static_cast<int>(sheet_.size() / (stride_ ? stride_ : 1));
     int penX = x;
     for (unsigned char c : s) {
         const Glyph& g = glyphs_[c];
@@ -134,20 +133,25 @@ void FontAtlas::drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
         // Before-blit kerning (guarded on pen x > 2, as the original).
         if (penX > 2) penX -= kernBefore(c);
         // Blit the full cell (cellWidth wide), keeping each ink pixel's index.
-        for (int row = 0; row < cellHeight_; ++row) {
-            const int dy = y + row;
-            if (dy < 0 || dy >= IndexedFramebuffer::kHeight) continue;
-            for (int col = 0; col < cellWidth_; ++col) {
-                const int dx = penX + col;
-                if (dx < 0 || dx >= IndexedFramebuffer::kWidth) continue;
-                const uint8_t src =
-                    sheetAt(sheet_, stride_, rows, g.srcX + col, g.srcY + row);
-                if (src != 0) fb.putPixel(dx, dy, src);
-            }
-        }
+        drawSheetRect(fb, g.srcX, g.srcY, cellWidth_, cellHeight_, penX, y);
         penX += g.width;
         // After-blit kerning (guarded on pen x > 2, as the original).
         if (penX > 2) penX -= kernAfter(c);
+    }
+}
+
+void FontAtlas::drawSheetRect(IndexedFramebuffer& fb, int srcX, int srcY, int w,
+                              int h, int dstX, int dstY) const {
+    const int rows = static_cast<int>(sheet_.size() / (stride_ ? stride_ : 1));
+    for (int row = 0; row < h; ++row) {
+        const int dy = dstY + row;
+        if (dy < 0 || dy >= IndexedFramebuffer::kHeight) continue;
+        for (int col = 0; col < w; ++col) {
+            const int dx = dstX + col;
+            if (dx < 0 || dx >= IndexedFramebuffer::kWidth) continue;
+            const uint8_t src = sheetAt(sheet_, stride_, rows, srcX + col, srcY + row);
+            if (src != 0) fb.putPixel(dx, dy, src);
+        }
     }
 }
 
