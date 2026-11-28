@@ -1284,7 +1284,10 @@ TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (In
 // engine/tests/fixtures/oracle48-left-stat-expanded.pgm: the left stat rect of
 // re/oracle/48-endturn-resupply-modal-and-full-panel.png (native crop origin
 // (70,367), unit-panel-strip.md), each of its 94 colours mapped one-to-one to a
-// SCRNPART palette index. Returns the 145x60 indices row-major.
+// SCRNPART palette index. The mapping was learned from this port's render (the
+// capture's colours sit up to 45 per channel off the palette), so the match is
+// structural: every pixel lands in the colour class the oracle's does, and no
+// oracle colour splits across two indices. Returns the 145x60 indices row-major.
 std::vector<uint8_t> loadOracle48StatRect() {
     std::ifstream f(fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "oracle48-left-stat-expanded.pgm",
                     std::ios::binary);
@@ -1313,10 +1316,12 @@ TEST_CASE("corpus: BULL1 unit 1003's expanded view matches oracle 48's stat rect
     REQUIRE(it != units.end());
     const std::optional<int> stateIdx = m.state.stateIndexForRoster(int(it - units.begin()));
     REQUIRE(stateIdx.has_value());
-    // Oracle 48 is an end-turn capture: Org/Hlth have risen to the leader cap
-    // (99) and supply to 8 since BULL1's opening 80/79/6; Mor reads 91 against
-    // the opening 90 (the per-paint recompute is #103). Everything else
-    // (Qual 81, Exp 64, #Men 43/43, MP 18, FP 0, the weapon) is the corpus's own.
+    // Oracle 48 is a later capture (an end-turn press, gameplay.md section 6)
+    // showing Org 99, Hlth 99, Mor 91, SP 8. BULL1's opening 80/79 match the
+    // original's own opening (the oracle-exact strength 31 above needs them),
+    // so the 99s are taken as later state, not a load difference. Mor 91 vs
+    // the opening 90 is not explained. Everything else (Qual 81, Exp 64,
+    // #Men 43/43, MP 18, FP 0, the weapon) is the corpus's own.
     BattleUnit& bu = m.state.units[size_t(*stateIdx)];
     CHECK(bu.stat7 == 80);
     CHECK(bu.stat8 == 79);
