@@ -1907,7 +1907,14 @@ TEST_CASE("leader box: row 0 draws the state-2 plate, right-aligned labels, valu
     // The leader slot shows the rank name.
     CHECK(fb.pixel(7 + 60, 428 + 3) == kFontInk);
 
-    // Red deltas: -5 (blank, 5 at +0x31) and -19 (blank, 1, 9 at +0x2f).
+    // A two-digit positive delta fills both cells from +0x31: u6 50 at health
+    // 139 (factor 120) -> I 60, +10.
+    L.health = 139;
+    const IndexedFramebuffer olive10 = renderPanel(h, hud, m, 0);
+    CHECK(cellIs(olive10, px + 0x31, py + 5, Harness::oliveIndex(1)));
+    CHECK(cellIs(olive10, px + 0x37, py + 5, Harness::oliveIndex(0)));
+
+    // Red deltas: -5 (blank, 5 at +0x31) and -10 (blank, 1, 0 at +0x2f).
     L.u6 = 50;
     L.u7 = 60;
     L.u8 = 99;

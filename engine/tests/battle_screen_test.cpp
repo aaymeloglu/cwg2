@@ -15,6 +15,7 @@
 #include <string>
 
 #include "assets/indexed_image.h"
+#include "assets/lbm.h"
 #include "battle/battle_model.h"
 #include "battle/hex_geometry.h"
 #include "corpus_util.h"
@@ -686,8 +687,8 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
     CHECK_FALSE(s.undoEmpty());                            // a move order WAS issued (undoable)
 }
 
-TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
-          "(does not move-onto-self, does not reject)", "[battle_screen]") {
+TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex issues no move "
+          "(does not move-onto-self, does not reject; Stage 33 toggles the panel instead)", "[battle_screen]") {
     Harness h;
     BattleScreen s(makeStackedTestModel());  // units 0 and 2 both at hex 505
     s.enter(h.ctx);
@@ -695,7 +696,7 @@ TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.hud().messageText() == "");
 
-    // Left-click the selected unit's own (stacked, friendly) hex: inert.
+    // Left-click the selected unit's own (stacked, friendly) hex: no order.
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 5);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
 
@@ -3277,6 +3278,38 @@ TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped pr
         INFO("clip " << name);
         CHECK_THROWS(resolveSiblingCaseInsensitive(paths.videoDir(), name));
     }
+}
+
+TEST_CASE("corpus: BattleScreen hands the HUD its terrain tables: BULL1 unit 1003's row 2 draws the Cvr "
+          "and Morale lines",
+          "[corpus]") {
+    const fs::path root = corpusRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    AppContext ctx;
+    const GameDataPaths paths{root};
+    ctx.paths = paths;
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.hud().lastSelected(0).has_value());
+
+    IndexedFramebuffer compact;
+    s.render(ctx, compact);
+    s.handleEvent(ctx, UiEvent::mouseDown(263, 386));  // the left terrain rect (226,369,75,34)
+    REQUIRE(s.hud().rowExpanded(0, BattleHud::PanelRow::kTerrain));
+    IndexedFramebuffer expanded;
+    s.render(ctx, expanded);
+    // Below the Height line (+4..+0xc) only the Cvr and Morale lines draw, and
+    // only with the terrain tables attached.
+    int changed = 0;
+    for (int y = 369 + 0xd; y < 369 + 0x1d; ++y)
+        for (int x = 226 + 7; x < 226 + 75; ++x) changed += compact.pixel(x, y) != expanded.pixel(x, y);
+    CHECK(changed > 0);
 }
 
 TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "

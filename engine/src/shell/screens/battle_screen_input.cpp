@@ -335,8 +335,10 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     // Left-click gesture grammar (owner's playtest rule, Stage 6 BUG 3b +
     // pass 4):
     //  - enemy-occupied hex   -> ATTACK (issueAttackOrder);
-    //  - FRIENDLY-occupied hex -> MOVE iff it's a legal move destination for
-    //    the selected unit (a legal 2-unit STACK), else INERT;
+    //  - FRIENDLY-occupied hex -> on the current side's panel unit's own hex,
+    //    toggle that panel's rows (Stage 33, below); else MOVE iff it's a
+    //    legal move destination for the selected unit (a legal 2-unit
+    //    STACK), else INERT;
     //  - empty hex -> MOVE (issueMoveOrder); for an indirect weapon, the
     //    attack path when no move was issued (Stage 14 #10, P-2).
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
