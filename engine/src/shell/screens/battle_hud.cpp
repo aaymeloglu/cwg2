@@ -15,6 +15,7 @@
 #include "rules/ai_planner.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/orders.h"  // restDigInCap
 #include "rules/turn.h"
 #include "shell/prefs.h"  // rulesDifficulty
 #include "shell/screens/select_common.h"
@@ -234,8 +235,9 @@ constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 7
 // instead, offset +4, if a display-mode toggle DAT_005286c8==2 -- that
 // toggle isn't modeled here, this port always takes the leader-name branch);
 // the second at (local_cc,0x3f)=(113,63)/(126,63), drawing
-// `g_UnitDataTable[unitIdx].unk_0x4 + 8` (or +0x30 if another toggle
-// DAT_005286d4==2, also not modeled) -- the unit's own org name. Two
+// `g_UnitDataTable[unitIdx].unk_0x4 + 8` (or +0x30, .UDT field 3
+// commandStructure, when the unit-data toggle is on -- expandedView_, Stage
+// 32) -- the unit's own org name. Two
 // INDEPENDENT strings at two INDEPENDENT origins, not one concatenated
 // field: the earlier "P.G.T. BeauregardPotomac Army" reading (zero
 // separator) was an artifact of that specific pair's leader name being long
@@ -353,9 +355,10 @@ constexpr int kFigurineGroupX[2][3] = {{0, 80, 160}, {240, 320, 400}};
 constexpr int kCardBaseX[2] = {0, 0x104};  // DAT_004f2d20 / DAT_004f2d58
 
 // SCRNPART.LBM cells (FUN_004554b0), all opaque except the supply pips.
-// Compact stat-block plate (state 1): DAT_004f2cb4[1] left, [4] right; opaque.
+// Stat-block plate, [side][state - 1]: DAT_004f2cb4[base + state], base 0 left,
+// 3 right; state 1 compact, 2 expanded. Opaque.
 struct CellXY { int x, y; };
-constexpr CellXY kPlateSrc[2] = {{0x91, 0x99}, {0, 0xd5}};
+constexpr CellXY kPlateSrc[2][2] = {{{0x91, 0x99}, {0x122, 0x99}}, {{0, 0xd5}, {0x91, 0xd5}}};
 constexpr int kPlateW = 0x91, kPlateH = 0x3c;
 constexpr int kIconSrcX[2] = {0x228, 0x244};  // DAT_004f2ce4.. / DAT_004f2cf0..
 constexpr int kIconW = 28;
@@ -381,6 +384,32 @@ constexpr int kMeterFrameY = 4, kMeterBaseY = 0x37;
 constexpr int kStrengthBarX = 0x88, kStrengthBarBaseY = 0x2e;  // FUN_0049c310
 constexpr int kStrengthBarFull = 84;
 constexpr int kMovePointsHidden = 20000;  // MP draws only below this
+
+// ui_DrawUnitStatBlockExpanded (0049c5e0) draw list, unit-panel-strip.md
+// "Expanded view (Stage 32 pins)". WEAP_SML.LBM (ui_LoadWeaponPortraits
+// 0049a820): 63 cells of 128x19, cell i at (128*(i/21), 19*(i%21)), colour 0 keyed.
+constexpr int kWeapSmlCellW = 128, kWeapSmlCellH = 19, kWeapSmlRows = 21, kWeapSmlCells = 63;
+constexpr int kWeapPicX = 3, kWeapPicY = 4;
+constexpr int kWeapNameX = 0x26, kWeapUpperY = 5, kWeapLowerY = 0xe;
+constexpr int kWeapNumX = 0x8d;  // align 2
+// Labels (STRINGTABLE ids 425, 427-434; small font, align 0) and values (panel
+// digits, right-aligned in `width` cells).
+struct ExpandedStat {
+    const char* label;  // string id in the comment
+    int labelX, labelY, valueX, width;
+};
+constexpr ExpandedStat kOrgStat{"Org", 6, 0x1b, 0x1e, 2};           // 425, stat7
+constexpr ExpandedStat kHlthStat{"Hlth", 6, 0x25, 0x1e, 2};         // 427, stat8
+constexpr ExpandedStat kMorStat{"Mor", 6, 0x2f, 0x1e, 2};           // 428, stat9
+constexpr ExpandedStat kQualStat{"Qual", 0x2e, 0x1b, 0x49, 2};      // 429, stat10
+constexpr ExpandedStat kExpStat{"Exp", 0x61, 0x1b, 0x77, 2};        // 430, stat11
+constexpr ExpandedStat kMenStat{"#Men", 0x2e, 0x25, 0x4f, 4};       // 431, origMen
+constexpr int kMenNowX = 0x73;                                      //      then men
+constexpr ExpandedStat kMpStat{"MP", 0x2e, 0x2f, 0x3f, 2};          // 432, movePoints < 20000
+constexpr ExpandedStat kSpStat{"SP", 0x51, 0x2f, 0x5f, 2};          // 433, supply
+constexpr ExpandedStat kFpStat{"FP", 0x71, 0x2f, 0x7f, 2};          // 434, fire estimate
+// Underlines: the value's digit count in '-' at (+0x1d, value y + 4).
+constexpr int kUnderlineX = 0x1d, kUnderlineDy = 4;
 
 // FUN_0047a030 picks the morale fill by unit class and formation through an
 // unported leader-influence formula (battlefield.md); the port uses the mid
@@ -552,6 +581,12 @@ void drawPanelNumber(IndexedFramebuffer& fb, const FontAtlas& digits, int x, int
     }
 }
 
+// FUN_004d5bc0 align 2 (FUN_004d5cb0): the right bound is x - 1 and the pen
+// starts at bound - the glyph-width sum; preserve ink, no kerning.
+void drawTextRightAligned(IndexedFramebuffer& fb, const FontAtlas& font, int x, int y, const std::string& s) {
+    font.drawTextPreserve(fb, x - 1 - font.textWidth(s), y, s, /*kern=*/false);
+}
+
 // FUN_00479fd0 with step -1: (value+1)/2 one-row stamps of a fill cell,
 // bottom-up from baseY. Nothing for value <= 0.
 void stampVerticalBar(IndexedFramebuffer& fb, const IndexedImage& sheet, int srcX, int w,
@@ -591,6 +626,22 @@ int meterFillTier(int value) {
     return 0;
 }
 
+std::optional<int> weaponPictureCell(int graphicId) {
+    const int cell = graphicId - 1;
+    if (cell < 0 || cell >= kWeapSmlCells) return std::nullopt;
+    return cell;
+}
+
+WeaponTextLines weaponTextLines(int range, int power, int handToHand) {
+    if (range <= 1) return {false, std::to_string(power), std::to_string(handToHand)};
+    return {true, "R " + std::to_string(range), "AP " + std::to_string(power)};
+}
+
+std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit& unit) {
+    const std::optional<int> cap = restDigInCap(state, unit);
+    return {cap && unit.stat7 == *cap, cap && unit.stat8 == *cap};
+}
+
 void BattleHud::load(const GameDataPaths& paths, bool night) {
     try {
         sheet_ = loadLbm(paths.picsDir() / "SCRNPART.LBM");
@@ -605,6 +656,12 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
         weapSheetLoaded_ = true;
     } catch (const std::exception&) {
         weapSheetLoaded_ = false;
+    }
+    try {
+        weapSml_ = loadLbm(paths.picsDir() / "WEAP_SML.LBM");
+        weapSmlLoaded_ = true;
+    } catch (const std::exception&) {
+        weapSmlLoaded_ = false;
     }
 
     // CLEADER.LBM/ULEADER.LBM: no N-prefixed night siblings ship in the
@@ -769,7 +826,11 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
                 const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
                 const Rect panel = panelRect(side);
                 if (offsetBy(layout.stat, panel.x, panel.y).contains(e.x, e.y)) {
-                    expandedView_[size_t(side)] = !expandedView_[size_t(side)];
+                    // FUN_00478b00: new = 2 - (state == 2). An empty panel's row
+                    // state is 0 (FUN_0047b590 / FUN_0047b510), so a click there
+                    // always turns the view on.
+                    const bool empty = lastSelected_[size_t(side)].value_or(-1) < 0;
+                    expandedView_[size_t(side)] = empty || !expandedView_[size_t(side)];
                     return true;
                 }
             }
@@ -928,58 +989,68 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size())
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                        roster.leaders[size_t(leaderIdx)].name);
-        const int orgIdx = u ? roster.orgIndex(*u) : -1;
-        if (orgIdx >= 0)
+        // FUN_0049aa30: with the unit-data toggle on, the org slot shows roster
+        // +0x34, .UDT field 3 (commandStructure).
+        if (expandedView_[size_t(side)]) {
+            if (u)
+                nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY, u->commandStructure);
+        } else if (const int orgIdx = u ? roster.orgIndex(*u) : -1; orgIdx >= 0) {
             nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
                                        roster.orgs[size_t(orgIdx)].name);
+        }
     }
 
     // The stat sub-rect: ui_DrawUnitStatBlock (0049d120), in its paint order
-    // (unit-panel-strip.md "Draw list"). The art is compact-view only; the
-    // three numbers draw in both views.
+    // (unit-panel-strip.md "Draw list"), or with the unit-data toggle on
+    // ui_DrawUnitStatBlockExpanded (0049c5e0), which replaces it entirely.
     const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
     const int sx = statRect.x, sy = statRect.y;
-    const bool compact = !expandedView_[size_t(side)];
 
-    // 0. Plate: FUN_0049afd0 draws base + state at the sub-rect origin first.
-    // 1. Icon column: boot, supply, rifleman.
-    if (compact && sheetLoaded_) {
-        blitImageRect(fb, sheet_, kPlateSrc[side].x, kPlateSrc[side].y, kPlateW, kPlateH, sx, sy);
-        for (const IconCell& c : kIconCells)
-            blitImageRect(fb, sheet_, kIconSrcX[side], c.srcY, kIconW, c.h, sx + kIconDstX, sy + c.dstY);
-    }
-
-    // 2. MP, hidden at 20000 and up.
-    if (bu.mp < kMovePointsHidden) drawPanelNumber(fb, *font, sx + kMpX, sy + kMpY, bu.mp, 3);
-
-    // 3. FP: the live fire estimate (rules/fire_estimate.h). This panel's side
-    // picks Own vs Enemy; the other panel's selection stands in for the
-    // original's designated target (fire_estimate.h). Needs the combat tables.
+    // FP: the live fire estimate (rules/fire_estimate.h), shown in both views.
+    // This panel's side picks Own vs Enemy; the other panel's selection stands
+    // in for the original's designated target (fire_estimate.h). Needs the
+    // combat tables.
+    std::optional<int> fp;
     if (unitTypes_ && weapons_) {
         const bool ownPanel = side == model.state.currentSide;
         const int referenceIdx = lastSelected_[size_t(model.state.currentSide)].value_or(-1);
         const int difficulty = rulesDifficulty(ctx.prefs);  // 00466190's arm
-        const int fp = ownPanel
-                           ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_, difficulty)
-                           : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_, difficulty);
-        drawPanelNumber(fb, *font, sx + kFpX, sy + kFpY, fp, 3);
+        fp = ownPanel ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_, difficulty)
+                      : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_, difficulty);
     }
 
-    // 4. Unit-type card. Frame 26 (night, card 13) has no source cell: skipped.
-    if (compact && weapSheetLoaded_ && unitTypes_) {
-        const int frame = unitTypeCardFrame(bu, *unitTypes_, night);
-        if (frame < 2 * kCardsPerRow) {
-            const int srcX = kCardBaseX[side] + (frame % kCardsPerRow) * kWeapCellW;
-            const int srcY = frame < kCardsPerRow ? kCardDayY : kCardNightY;
-            blitImageRect(fb, weapSheet_, srcX, srcY, kWeapCellW, kWeapCellH, sx + kCardX, sy + kCardY);
+    if (expandedView_[size_t(side)]) {
+        drawExpandedStatBlock(fb, *font, model, bu, side, sx, sy, fp);
+    } else {
+        // 0. Plate: FUN_0049afd0 draws base + state at the sub-rect origin first.
+        // 1. Icon column: boot, supply, rifleman.
+        if (sheetLoaded_) {
+            const CellXY plate = kPlateSrc[side][0];
+            blitImageRect(fb, sheet_, plate.x, plate.y, kPlateW, kPlateH, sx, sy);
+            for (const IconCell& c : kIconCells)
+                blitImageRect(fb, sheet_, kIconSrcX[side], c.srcY, kIconW, c.h, sx + kIconDstX, sy + c.dstY);
         }
-    }
 
-    // 5. Strength: combat_DrlEffectiveStrength (displayedStrength).
-    const int strength = displayedStrength(bu);
-    drawPanelNumber(fb, *font, sx + kStrengthNumX, sy + kStrengthNumY, strength, 4);
+        // 2. MP, hidden at 20000 and up.
+        if (bu.mp < kMovePointsHidden) drawPanelNumber(fb, *font, sx + kMpX, sy + kMpY, bu.mp, 3);
 
-    if (compact) {
+        // 3. FP.
+        if (fp) drawPanelNumber(fb, *font, sx + kFpX, sy + kFpY, *fp, 3);
+
+        // 4. Unit-type card. Frame 26 (night, card 13) has no source cell: skipped.
+        if (weapSheetLoaded_ && unitTypes_) {
+            const int frame = unitTypeCardFrame(bu, *unitTypes_, night);
+            if (frame < 2 * kCardsPerRow) {
+                const int srcX = kCardBaseX[side] + (frame % kCardsPerRow) * kWeapCellW;
+                const int srcY = frame < kCardsPerRow ? kCardDayY : kCardNightY;
+                blitImageRect(fb, weapSheet_, srcX, srcY, kWeapCellW, kWeapCellH, sx + kCardX, sy + kCardY);
+            }
+        }
+
+        // 5. Strength: combat_DrlEffectiveStrength (displayedStrength).
+        const int strength = displayedStrength(bu);
+        drawPanelNumber(fb, *font, sx + kStrengthNumX, sy + kStrengthNumY, strength, 4);
+
         // 6-8. Figurines, painted morale, org, health.
         if (weapSheetLoaded_) {
             const struct { Figurine kind; int frame; } figs[3] = {
@@ -1021,23 +1092,6 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
             stampVerticalBar(fb, sheet_, kStrengthEffSrcX, kStrengthW, strengthBarValue(strength, bu.origMen),
                              sx + kStrengthBarX, sy + kStrengthBarBaseY);
         }
-    } else {
-        // "Toggle Unit Data" view: Org/Hlth/Mor (stat7/8/9), SP (supply) and
-        // Qual/Exp (stat10/11, an either-way call per battlefield.md) as text,
-        // in the space the strip art uses. A port layout, not the original's
-        // 3x4 grid; the MP/FP/strength numbers above stay where they are. A
-        // 4-char "Or99" pair is at most 40px, so col1 ends left of the
-        // strength number at x+0x73.
-        const int col0 = statRect.x + 32;
-        const int col1 = statRect.x + 74;
-        const int rowY0 = statRect.y + 2;
-        constexpr int kRowH = 14;
-        font->drawTextPreserve(fb, col0, rowY0, "Or" + std::to_string(bu.stat7));
-        font->drawTextPreserve(fb, col1, rowY0, "Hl" + std::to_string(bu.stat8));
-        font->drawTextPreserve(fb, col0, rowY0 + kRowH, "Mo" + std::to_string(bu.stat9));
-        font->drawTextPreserve(fb, col1, rowY0 + kRowH, "SP" + std::to_string(bu.supply));
-        font->drawTextPreserve(fb, col0, rowY0 + 2 * kRowH, "Ql" + std::to_string(bu.stat10));
-        font->drawTextPreserve(fb, col1, rowY0 + 2 * kRowH, "Ex" + std::to_string(bu.stat11));
     }
 
     // Leader portrait (Round-3 Item 1): real blit when the unit's leader
@@ -1108,6 +1162,58 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     } else {
         drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
     }
+}
+
+// ui_DrawUnitStatBlockExpanded (0049c5e0), in its paint order. Not ported: the
+// per-paint morale recompute (#103) and the FUN_004b79b0 early-out (unpinned).
+void BattleHud::drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
+                                      const BattleUnit& bu, int side, int sx, int sy,
+                                      std::optional<int> fp) const {
+    // Plate, state 2.
+    if (sheetLoaded_) {
+        const CellXY plate = kPlateSrc[side][1];
+        blitImageRect(fb, sheet_, plate.x, plate.y, kPlateW, kPlateH, sx, sy);
+    }
+
+    // Weapon picture and text (the weapon row is roster +0x68's WEAPON.TXT row).
+    if (weapons_) {
+        if (const auto cell = weaponPictureCell(weaponIntCol(bu, *weapons_, "Graphic ID", 0)); cell && weapSmlLoaded_)
+            blitImageRect(fb, weapSml_, kWeapSmlCellW * (*cell / kWeapSmlRows), kWeapSmlCellH * (*cell % kWeapSmlRows),
+                          kWeapSmlCellW, kWeapSmlCellH, sx + kWeapPicX, sy + kWeapPicY, /*colorKey0=*/true);
+        const WeaponTextLines lines =
+            weaponTextLines(weaponIntCol(bu, *weapons_, "Range", 0), weaponIntCol(bu, *weapons_, "Power", 0),
+                            weaponIntCol(bu, *weapons_, "HandtoHand", 0));
+        const std::string name = cellStringAt(*weapons_, bu.weaponIdx, findColumn(*weapons_, "Nickname"), "");
+        // The name goes through FUN_004d5760 (0049c7ab / 0049c881), which kerns.
+        font.drawTextPreserve(fb, sx + kWeapNameX, sy + (lines.nameOnTop ? kWeapUpperY : kWeapLowerY), name);
+        drawTextRightAligned(fb, font, sx + kWeapNumX, sy + kWeapUpperY, lines.upper);
+        drawTextRightAligned(fb, font, sx + kWeapNumX, sy + kWeapLowerY, lines.lower);
+    }
+
+    // Labels and values.
+    auto stat = [&](const ExpandedStat& st, std::optional<int> value) {
+        font.drawTextPreserve(fb, sx + st.labelX, sy + st.labelY, st.label, /*kern=*/false);
+        if (value) drawPanelNumber(fb, font, sx + st.valueX, sy + st.labelY, *value, st.width);
+    };
+    stat(kOrgStat, bu.stat7);
+    stat(kHlthStat, bu.stat8);
+    stat(kMorStat, bu.stat9);
+    stat(kQualStat, bu.stat10);
+    stat(kExpStat, bu.stat11);
+    stat(kMenStat, bu.origMen);
+    drawPanelNumber(fb, font, sx + kMenNowX, sy + kMenStat.labelY, bu.men, kMenStat.width);
+    stat(kMpStat, bu.mp < kMovePointsHidden ? std::optional<int>(bu.mp) : std::nullopt);
+    stat(kSpStat, bu.supply);
+    stat(kFpStat, fp);
+
+    // Underlines: Org / Hlth sitting at the rest/dig-in leader cap.
+    const std::array<bool, 2> underline = statCapUnderlines(model.state, bu);
+    const struct { bool on; int value, y; } marks[2] = {{underline[0], bu.stat7, kOrgStat.labelY},
+                                                        {underline[1], bu.stat8, kHlthStat.labelY}};
+    for (const auto& m : marks)
+        if (m.on)
+            font.drawTextPreserve(fb, sx + kUnderlineX, sy + m.y + kUnderlineDy,
+                                  std::string(std::to_string(m.value).size(), '-'), /*kern=*/false);
 }
 
 void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,

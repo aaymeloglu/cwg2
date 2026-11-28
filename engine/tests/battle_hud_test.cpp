@@ -23,6 +23,7 @@
 #include "gamedata/tileinfo.h"
 #include "platform/framebuffer.h"
 #include "rules/combat.h"
+#include "rules/fire_estimate.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 #include "shell/screens/battle_hud.h"
@@ -58,6 +59,11 @@ constexpr int kBackgroundFill = 50;
 constexpr uint8_t kIconFill[2][3] = {{220, 221, 222}, {223, 224, 225}};  // boot, supply, rifleman
 // Compact stat-block plates: left SCRNPART (0x91,0x99), right (0,0xd5), 145x60.
 constexpr uint8_t kPlateFill[2] = {226, 227};
+// Expanded stat-block plates (state 2): left (0x122,0x99), right (0x91,0xd5).
+constexpr uint8_t kPlate2Fill[2] = {228, 229};
+// Synthetic WEAP_SML.LBM: cell i (128x19 at (128*(i/21), 19*(i%21))) is index
+// 60 + i, except column 0 at index 0 to show the colour key.
+constexpr uint8_t weapSmlIndex(int cell) { return uint8_t(60 + cell); }
 constexpr uint8_t kMeterFrameFill = 230;
 constexpr uint8_t kMeterFillByTier[3] = {231, 232, 233};  // low, mid, high
 constexpr uint8_t kStrengthEffFill = 234, kStrengthMenFill = 235;
@@ -86,6 +92,17 @@ void writeWeappart(const fs::path& path) {
     writePbm(path, body);
 }
 
+void writeWeapSml(const fs::path& path) {
+    constexpr int w = 640;
+    std::vector<uint8_t> body(size_t(w) * 480, 0);
+    for (int i = 0; i < 63; ++i) {
+        const int x0 = 128 * (i / 21), y0 = 19 * (i % 21);
+        for (int y = y0; y < y0 + 19; ++y)
+            for (int x = x0 + 1; x < x0 + 128; ++x) body[size_t(y) * w + x] = weapSmlIndex(i);
+    }
+    writePbm(path, body);
+}
+
 void writeScrnpart(const fs::path& path) {
     constexpr int w = 640, h = 480;
     std::vector<uint8_t> body(size_t(w) * h, uint8_t(kBackgroundFill));
@@ -108,6 +125,8 @@ void writeScrnpart(const fs::path& path) {
     }
     fill(0x91, 0x99, 0x91, 0x3c, kPlateFill[0]);
     fill(0, 0xd5, 0x91, 0x3c, kPlateFill[1]);
+    fill(0x122, 0x99, 0x91, 0x3c, kPlate2Fill[0]);
+    fill(0x91, 0xd5, 0x91, 0x3c, kPlate2Fill[1]);
     fill(0x260, 0x5f, 3, 52, kMeterFrameFill);
     for (int t = 0; t < 3; ++t) fill(0x266 + 3 * t, 0x5f, 3, 1, kMeterFillByTier[t]);
     fill(0x270, 0x5f, 4, 1, kStrengthEffFill);
@@ -169,6 +188,7 @@ struct Harness {
         fs::create_directories(dir / "PICS");
         writeScrnpart(dir / "PICS" / "SCRNPART.LBM");
         writeWeappart(dir / "PICS" / "WEAPPART.LBM");
+        writeWeapSml(dir / "PICS" / "WEAP_SML.LBM");
         ctx.paths = GameDataPaths{dir.path()};
         // briefing_screen_test.cpp's fontSheet(): a 640px-wide solid-ink
         // sheet (font_atlas.cpp's row-stride assumption), carved with the
@@ -1261,6 +1281,79 @@ TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (In
     CHECK(unitTypeCardFrame(m.state.units[size_t(*stateIdx)], unitTypes, false) == 9);
 }
 
+// engine/tests/fixtures/oracle48-left-stat-expanded.pgm: the left stat rect of
+// re/oracle/48-endturn-resupply-modal-and-full-panel.png (native crop origin
+// (70,367), unit-panel-strip.md), each of its 94 colours mapped one-to-one to a
+// SCRNPART palette index. The mapping was learned from this port's render (the
+// capture's colours sit up to 45 per channel off the palette), so the match is
+// structural: every pixel lands in the colour class the oracle's does, and no
+// oracle colour splits across two indices. Returns the 145x60 indices row-major.
+std::vector<uint8_t> loadOracle48StatRect() {
+    std::ifstream f(fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "oracle48-left-stat-expanded.pgm",
+                    std::ios::binary);
+    std::string line;
+    int fields = 0;  // "P5", "145 60", "255", skipping '#' comments
+    while (fields < 3 && std::getline(f, line))
+        if (!line.empty() && line[0] != '#') ++fields;
+    std::vector<uint8_t> px(145 * 60);
+    f.read(reinterpret_cast<char*>(px.data()), std::streamsize(px.size()));
+    return f ? px : std::vector<uint8_t>{};
+}
+
+TEST_CASE("corpus: BULL1 unit 1003's expanded view matches oracle 48's stat rect pixel for pixel "
+          "once the unit holds the oracle's state",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    m.playerSide = 0;
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
+    REQUIRE(it != units.end());
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(int(it - units.begin()));
+    REQUIRE(stateIdx.has_value());
+    // Oracle 48 is a later capture (an end-turn press, gameplay.md section 6)
+    // showing Org 99, Hlth 99, Mor 91, SP 8. BULL1's opening 80/79 match the
+    // original's own opening (the oracle-exact strength 31 above needs them),
+    // so the 99s are taken as later state, not a load difference. Mor 91 vs
+    // the opening 90 is not explained. Everything else (Qual 81, Exp 64,
+    // #Men 43/43, MP 18, FP 0, the weapon) is the corpus's own.
+    BattleUnit& bu = m.state.units[size_t(*stateIdx)];
+    CHECK(bu.stat7 == 80);
+    CHECK(bu.stat8 == 79);
+    CHECK(bu.supply == 6);
+    bu.stat7 = 99;
+    bu.stat8 = 99;
+    bu.stat9 = 91;
+    bu.supply = 8;
+
+    BattleHud hud;
+    hud.load(paths);
+    hud.attachCombatTables(&unitTypes, &weapons);
+    hud.noteSelection(0, *stateIdx);
+    Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    AppContext ctx;
+    ctx.paths = paths;
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    IndexedFramebuffer fb;
+    hud.render(ctx, fb, m, cam);
+
+    const std::vector<uint8_t> oracle = loadOracle48StatRect();
+    REQUIRE(oracle.size() == 145u * 60u);
+    int differing = 0;
+    for (int y = 0; y < 60; ++y)
+        for (int x = 0; x < 145; ++x)
+            if (fb.pixel(kStatX[0] + x, kStatY + y) != oracle[size_t(y) * 145 + size_t(x)]) ++differing;
+    CHECK(differing == 0);
+}
+
 // --- Stage 31: the compact strip (re/notes/unit-panel-strip.md) -----------
 
 TEST_CASE("figurine selectors: each ladder's tier boundaries, clamped, +4 at night", "[battle_hud]") {
@@ -1518,6 +1611,10 @@ TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's 
     BattleHud hud;
     hud.load(h.ctx.paths);
     Camera cam(10, 10);
+    // Both panels hold a unit: an empty panel's click only turns the view on
+    // (the empty-panel test below).
+    hud.noteSelection(0, 0);
+    hud.noteSelection(1, 0);
 
     CHECK_FALSE(hud.expandedView(0));
     CHECK_FALSE(hud.expandedView(1));
@@ -1549,24 +1646,73 @@ TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's 
     CHECK_FALSE(hud.expandedView(0));
 }
 
-TEST_CASE("expanded view swaps the strip art for Org/Hlt/Mor/Sup/Ql/Ex text, keeps the three "
-         "numbers, and draws no frame; toggling back restores the strip",
-         "[battle_hud]") {
+TEST_CASE("expanded view helpers: weapon cell = Graphic ID - 1 within 63 cells; the Range branch "
+          "picks the name line and the number pair",
+          "[battle_hud]") {
+    CHECK(weaponPictureCell(1) == 0);
+    CHECK(weaponPictureCell(29) == 28);  // oracle 48: Palmetto & Saber -> cell 28 at (128,133)
+    CHECK(weaponPictureCell(63) == 62);
+    CHECK(weaponPictureCell(0) == std::nullopt);
+    CHECK(weaponPictureCell(64) == std::nullopt);
+
+    for (const int range : {0, 1}) {
+        const WeaponTextLines melee = weaponTextLines(range, 12, 93);
+        CHECK_FALSE(melee.nameOnTop);
+        CHECK(melee.upper == "12");
+        CHECK(melee.lower == "93");
+    }
+    const WeaponTextLines ranged = weaponTextLines(2, 40, 7);
+    CHECK(ranged.nameOnTop);
+    CHECK(ranged.upper == "R 2");
+    CHECK(ranged.lower == "AP 40");
+}
+
+TEST_CASE("expanded view underlines Org/Hlth only when the stat equals the rest/dig-in cap",
+          "[battle_hud]") {
+    LeaderRecord ldr;
+    ldr.id = 1;
+    ldr.u7 = 50;  // full strength: cap = round(50 * 1.4) = 70
+    UnitRecord u = makeUnit(1, 0, /*leaderId=*/1, 99999, 0, 18, 100);
+    BattleModel m = makeModel(0, {u}, {ldr});
+    BattleUnit& bu = m.state.units[0];
+    bu.stat7 = 70;
+    bu.stat8 = 69;
+    CHECK(statCapUnderlines(m.state, bu) == std::array<bool, 2>{true, false});
+    bu.stat7 = 71;  // above the cap (not clamped here) is not "at" it
+    bu.stat8 = 70;
+    CHECK(statCapUnderlines(m.state, bu) == std::array<bool, 2>{false, true});
+    bu.men = 0;  // no cap
+    CHECK(statCapUnderlines(m.state, bu) == std::array<bool, 2>{false, false});
+}
+
+TEST_CASE("expanded view replaces the compact strip: state-2 plate, labelled values, no strip art "
+          "or compact numbers; toggling back restores the strip",
+          "[battle_hud]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
 
-    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
-    BattleModel m = makeModel(0, {u});
-    m.state.units[0].stat7 = 90;
-    m.state.units[0].stat8 = 50;
-    m.state.units[0].stat9 = 10;
-    m.state.units[0].stat10 = 44;
-    m.state.units[0].stat11 = 33;
-    m.state.units[0].supply = 8;
+    LeaderRecord ldr;
+    ldr.id = 1;
+    ldr.u7 = 50;  // men 25 of 31: cap = round(50 * ((31-25)*0.5+25)/25 * 1.4) = 78
+    UnitRecord u = makeUnit(1, 0, /*leaderId=*/1, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u}, {ldr});
+    BattleUnit& bu = m.state.units[0];
+    bu.stat7 = 78;  // at the cap: underlined
+    bu.stat8 = 50;
+    bu.stat9 = 10;
+    bu.stat10 = 44;
+    bu.stat11 = 33;
+    bu.supply = 8;
+    bu.men = 25;  // origMen 31
     hud.noteSelection(0, 0);
     Camera cam(10, 10);
     const int sx = kStatX[0], sy = kStatY;
+    // Row 2 of the cell: the solid-ink fixture's Org underline (y+0x1f..+0x26)
+    // covers the Org digits' lower rows and the Hlth digits' top row.
+    auto digitAt = [](const IndexedFramebuffer& fb, int x, int y, int d) {
+        return fb.pixel(x, y + 2) == Harness::digitIndex(d) && fb.pixel(x + 5, y + 2) == Harness::digitIndex(d);
+    };
 
     IndexedFramebuffer compact;
     hud.render(h.ctx, compact, m, cam);
@@ -1574,21 +1720,174 @@ TEST_CASE("expanded view swaps the strip art for Org/Hlt/Mor/Sup/Ql/Ex text, kee
 
     REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
     REQUIRE(hud.expandedView(0));
-    IndexedFramebuffer expanded;
-    hud.render(h.ctx, expanded, m, cam);
-    for (const uint8_t art : {kPlateFill[0], kIconFill[0][0], kMeterFrameFill, kMeterFillByTier[2], kPipFullFill[0]})
-        CHECK_FALSE(rectHasIndex(expanded, sx, sy, 145, 60, art));
-    CHECK_FALSE(rectHasIndex(expanded, sx, sy, 145, 60, kInkGold));
-    // The text grid (col0 = x+32, col1 = x+74, rows from y+2) in the font's ink.
-    CHECK(rectHasIndex(expanded, sx + 32, sy + 2, 82, 40, kFontInk));
-    // MP and strength still draw in the digit strip.
-    CHECK(expanded.pixel(sx + 12, sy + 7) == Harness::digitIndex(8));
-    CHECK(expanded.pixel(sx + 0x73 + 18, sy + 0x30) == Harness::digitIndex(8));  // strength 18
+    IndexedFramebuffer ex;
+    hud.render(h.ctx, ex, m, cam);
+    CHECK(ex.pixel(sx, sy) == kPlate2Fill[0]);
+    CHECK(ex.pixel(sx + 144, sy + 59) == kPlate2Fill[0]);
+    for (const uint8_t art : {kPlateFill[0], kIconFill[0][0], kMeterFrameFill, kMeterFillByTier[2], kPipFullFill[0],
+                              kStrengthMenFill})
+        CHECK_FALSE(rectHasIndex(ex, sx, sy, 145, 60, art));
+    // No compact MP (x+0,y+7) or strength (x+0x73,y+0x30) numbers.
+    CHECK(ex.pixel(sx + 12, sy + 7) == kPlate2Fill[0]);
+    CHECK_FALSE(rectHasIndex(ex, sx + 0x73, sy + 0x30 + 8, 24, 2, Harness::digitIndex(2)));
+
+    // Labels in the small font at their own origins (solid ink fixture).
+    for (const auto& [lx, ly] : {std::pair{6, 0x1b}, {6, 0x25}, {6, 0x2f}, {0x2e, 0x1b}, {0x61, 0x1b},
+                                 {0x2e, 0x25}, {0x2e, 0x2f}, {0x51, 0x2f}, {0x71, 0x2f}})
+        CHECK(ex.pixel(sx + lx, sy + ly) == kFontInk);
+    // Values, right-aligned in their cells (each paints over its label).
+    CHECK(digitAt(ex, sx + 0x1e, sy + 0x1b, 7));      // Org 78
+    CHECK(digitAt(ex, sx + 0x1e + 6, sy + 0x25, 0));  // Hlth 50
+    CHECK(digitAt(ex, sx + 0x1e, sy + 0x2f, 1));      // Mor 10
+    CHECK(digitAt(ex, sx + 0x49, sy + 0x1b, 4));      // Qual 44
+    CHECK(digitAt(ex, sx + 0x77, sy + 0x1b, 3));      // Exp 33
+    CHECK(digitAt(ex, sx + 0x4f + 12, sy + 0x25, 3)); // #Men origMen 31
+    CHECK(digitAt(ex, sx + 0x4f + 18, sy + 0x25, 1));
+    CHECK(digitAt(ex, sx + 0x73 + 12, sy + 0x25, 2)); // then men 25
+    CHECK(digitAt(ex, sx + 0x73 + 18, sy + 0x25, 5));
+    CHECK(digitAt(ex, sx + 0x3f, sy + 0x2f, 1));      // MP 18
+    CHECK(digitAt(ex, sx + 0x3f + 6, sy + 0x2f, 8));
+    CHECK(digitAt(ex, sx + 0x5f + 6, sy + 0x2f, 8));  // SP 8
+    // Org's underline (below its value, y+0x1f..), Hlth's absent.
+    CHECK(ex.pixel(sx + 0x20, sy + 0x24) == kFontInk);
+    CHECK(ex.pixel(sx + 0x20, sy + 0x2d) == kPlate2Fill[0]);
 
     REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
     IndexedFramebuffer backToCompact;
     hud.render(h.ctx, backToCompact, m, cam);
     CHECK(backToCompact.pixel(sx + 0x35, sy + 4) == kMeterFrameFill);
+}
+
+TEST_CASE("expanded view: MP hidden at 20000 and up; the right panel uses its own state-2 plate",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149 + 333, 398), cam));  // right stat rect
+    REQUIRE(hud.expandedView(1));
+    UnitRecord u = makeUnit(1, 1, 99999, 99999, 0, 20000, 31);
+    BattleModel m = makeModel(1, {u});
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 1);
+    const int sx = kStatX[1], sy = kStatY;
+    CHECK(fb.pixel(sx, sy) == kPlate2Fill[1]);
+    CHECK_FALSE(rectHasIndex(fb, sx + 0x3f, sy + 0x2f, 12, 8, Harness::digitIndex(0)));
+    CHECK_FALSE(rectHasIndex(fb, sx + 0x3f, sy + 0x2f, 12, 8, Harness::digitIndex(2)));
+}
+
+TEST_CASE("expanded view: weapon picture from WEAP_SML.LBM, name and number pair on the Range "
+          "branch, and the FP value",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    SpreadTable types;
+    types.header = {"ID"};
+    types.rows = {{"1001"}};
+    SpreadTable weapons;
+    weapons.header = {"ID", "Nickname", "Power", "HandtoHand", "Graphic ID", "Range"};
+    weapons.rows = {{"101", "Pal", "12", "93", "29", "0"}, {"102", "Gun", "40", "7", "2", "5"}};
+    hud.attachCombatTables(&types, &weapons);
+    Camera cam(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    m.state.units[0].unitTypeIdx = 0;
+    const int sx = kStatX[0], sy = kStatY;
+
+    m.state.units[0].weaponIdx = 0;  // Range 0
+    IndexedFramebuffer melee = renderPanel(h, hud, m, 0);
+    CHECK(melee.pixel(sx + 3, sy + 4) == kPlate2Fill[0]);  // column 0 keyed
+    CHECK(melee.pixel(sx + 4, sy + 4 + 18) == weapSmlIndex(28));
+    CHECK(melee.pixel(sx + 3 + 127, sy + 4) == weapSmlIndex(28));
+    // Name on the lower line at x+0x26 (drawn over the picture).
+    CHECK(melee.pixel(sx + 0x26, sy + 0xe + 7) == kFontInk);
+    CHECK(melee.pixel(sx + 0x26, sy + 5 + 1) == weapSmlIndex(28));
+    // "12" / "93": right bound x+0x8c (start = x+0x8c - glyph-width sum).
+    for (const int y : {5, 0xe}) {
+        CHECK(melee.pixel(sx + 0x8b, sy + y) == kFontInk);
+        CHECK(melee.pixel(sx + 0x8c, sy + y) == kPlate2Fill[0]);
+        CHECK(melee.pixel(sx + 0x8c - 20, sy + y) == kFontInk);
+        CHECK(melee.pixel(sx + 0x8c - 21, sy + y + 1) != kFontInk);
+    }
+    // FP at x+0x7f, two cells.
+    const int fp = fireEstimateForOwnUnit(m.state, 0, types, weapons, 0);
+    CHECK(rectHasIndex(melee, sx + 0x7f, sy + 0x2f, 12, 8, Harness::digitIndex(fp % 10)));
+
+    m.state.units[0].weaponIdx = 1;  // Range 5: name on the upper line
+    IndexedFramebuffer ranged = renderPanel(h, hud, m, 0);
+    CHECK(ranged.pixel(sx + 4, sy + 4) == weapSmlIndex(1));
+    CHECK(ranged.pixel(sx + 0x26, sy + 5 + 1) == kFontInk);
+    CHECK(ranged.pixel(sx + 0x26, sy + 0xe + 7) == weapSmlIndex(1));
+}
+
+TEST_CASE("expanded view: the weapon name kerns like FUN_004d5760 (0049c7ab); the number pair does not",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    SpreadTable types;
+    types.header = {"ID"};
+    types.rows = {{"1001"}};
+    SpreadTable weapons;
+    weapons.header = {"ID", "Nickname", "Power", "HandtoHand", "Graphic ID", "Range"};
+    weapons.rows = {{"101", "Enfield", "12", "93", "1", "0"}};
+    hud.attachCombatTables(&types, &weapons);
+    Camera cam(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    m.state.units[0].unitTypeIdx = 0;
+    m.state.units[0].weaponIdx = 0;
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    const int sx = kStatX[0], sy = kStatY + 0xe + 3;
+    // Solid 10px glyphs from x+0x26: "En" to +0x3a, 'f' kerned 1px left before
+    // and the pen 1px left after, so "ield" ends at +0x69 (unkerned: +0x6b).
+    CHECK(fb.pixel(sx + 0x69, sy) == kFontInk);
+    CHECK(fb.pixel(sx + 0x6a, sy) == weapSmlIndex(0));
+}
+
+TEST_CASE("expanded view: a click on an empty panel's stat rect turns the view on, never off "
+          "(FUN_00478b00 from row state 0)",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    hud.noteSelection(0, 0);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    REQUIRE(hud.expandedView(0));
+    hud.noteSelection(0, -1);  // the panel empties
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    CHECK(hud.expandedView(0));
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);  // selects unit 0 again
+    CHECK(hud.expandedView(0));
+    CHECK(fb.pixel(kStatX[0], kStatY) == kPlate2Fill[0]);
+}
+
+TEST_CASE("expanded view: the org-name slot shows the unit's commandStructure (.UDT field 3)",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    UnitRecord u = makeUnit(1, 0, 99999, /*orgNodeId=*/1, 0, 18, 31);
+    u.commandStructure = "ABCDEFGH";  // 8 solid glyphs, 80px
+    OrgRecord org;
+    org.id = 1;
+    org.name = "A";  // 10px
+    BattleModel m = makeModel(0, {u}, {}, {org});
+
+    const IndexedFramebuffer compact = renderPanel(h, hud, m, 0);
+    CHECK(compact.pixel(113 + 5, 428 + 3) == kFontInk);
+    CHECK(compact.pixel(113 + 60, 428 + 3) != kFontInk);
+
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    const IndexedFramebuffer ex = renderPanel(h, hud, m, 0);
+    CHECK(ex.pixel(113 + 60, 428 + 3) == kFontInk);
 }
 
 TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-set stub) changes "

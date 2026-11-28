@@ -1266,3 +1266,26 @@ TEST_CASE("applyRest: a damaged unit's strengthFactor > 1 raises the cap -- the 
     // to 99. 90+5=95 <= cap(99) -> NOT clamped, the SAME gain now stands.
     CHECK(runOnce(/*men=*/50, /*origMen=*/100) == 95);
 }
+
+TEST_CASE("restDigInCap: the shared FUN_00466640 cap value applyRestDigInCap clamps to "
+          "(full strength, damaged, the 1..99 clamp, and no cap at men 0)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    auto capFor = [&](int leaderU7, int men, int origMen) {
+        LeaderRecord commander;
+        commander.id = 9000;
+        commander.u7 = leaderU7;
+        UnitRecord unit = makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8, /*movePoints=*/18, men, origMen);
+        unit.leaderId = commander.id;
+        ScenarioSet set;
+        set.roster = resolveRoster({unit}, {commander}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        if (men == 0) st.units[0].men = 0;
+        return restDigInCap(st, st.units[0]);
+    };
+    CHECK(capFor(50, 100, 100) == 70);  // the applyRest cap tests' own value
+    CHECK(capFor(40, 50, 100) == 84);   // round(40 * 1.5 * 1.4) = 84
+    CHECK(capFor(50, 50, 100) == 99);   // 105, clamped
+    CHECK(capFor(81, 43, 43) == 99);    // Beauregard / BULL1 1003 (oracle 48): 113, clamped
+    CHECK(capFor(50, 0, 100) == std::nullopt);
+}

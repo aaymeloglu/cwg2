@@ -3214,14 +3214,20 @@ panel) — `battlefield.md`'s own Task 11 geometry pin, unchanged:
 | Leader mini-panel (Infl/Org/Loyl/Hlth) | leader stats | **NOT traced** (bounded, prior + this pass) | portrait sub-element, unconfirmed |
 
 **Expanded view (`ui_DrawUnitStatBlockExpanded`, `0049c5e0` — "Toggle Unit
-Data")**, same sub-rect, ALL plain decimal text (`FUN_004d6520`/`FUN_004d5bc0`,
+Data")**. **Superseded by `re/notes/unit-panel-strip.md` "Expanded view (Stage
+32 pins)"**, which has the full draw list (plate, weapon picture and text,
+underlines) and is what the port implements. Corrections to the table below:
+#Men's two values are `origMen` (`+0xb8`) then current `men` (`+0xbc`), not
+`combat_DrlEffectiveStrength`; Qual = `stat10` (`+0x84`), Exp = `stat11`
+(`+0x88`); the view is not all text (a weapon picture sits above the stats).
+Original text follows. Same sub-rect, ALL plain decimal text (`FUN_004d6520`/`FUN_004d5bc0`,
 the SAME text-sprite machinery MP/FP/#Men already use in the compact view —
 no bars, no pips, no pictograms in this view):
 
 | row (y) | field 1 | field 2 | field 3 | field 4 |
 |---|---|---|---|---|
-| `+0x1b` (27) | **Org** = `stat7` (roster `+0x74`), label+value at `x+6`/`x+0x1e` | **Qual** label `x+0x2e`/value `x+0x49` | **Exp** label `x+0x61`/value `x+0x77` | — |
-| `+0x25` (37) | **Hlth** = `stat8` (roster `+0x78`), label+value at `x+6`/`x+0x1e` | **#Men**: label `x+0x2e`, TWO values `x+0x4f` (current) and `x+0x73` (`combat_DrlEffectiveStrength`) | — | — |
+| `+0x1b` (27) | **Org** = `stat7` (roster `+0x74`), label+value at `x+6`/`x+0x1e` | **Qual** = `stat10`, label `x+0x2e`/value `x+0x49` | **Exp** = `stat11`, label `x+0x61`/value `x+0x77` | — |
+| `+0x25` (37) | **Hlth** = `stat8` (roster `+0x78`), label+value at `x+6`/`x+0x1e` | **#Men**: label `x+0x2e`, TWO values `x+0x4f` (origMen) and `x+0x73` (current men; corrected Stage 32) | — | — |
 | `+0x2f` (47) | **Mor** = `stat9` (roster `+0x7c`), label+value at `x+6`/`x+0x1e` | **MP** label `x+0x2e`/value `x+0x3f` | **SP** label `x+0x51`/value `x+0x5f` | **FP** (fire estimate) label `x+0x71`/value `x+0x7f` |
 
 This is exactly the layout `orders.md` §6/`gameplay.md` §6 already had pinned
