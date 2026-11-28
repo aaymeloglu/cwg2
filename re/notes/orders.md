@@ -956,6 +956,9 @@ paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
   message instead of building a command — this is a distinct special hex
   marker (looks like an org/HQ-panel trigger, not a class-pair gate) and
   fires on hex identity, not on what's occupying it.
+  (Stage 33: `DAT_005e0644` is the selected unit's own hex, so this is the
+  click on the selected unit's hex that toggles that player's panel views;
+  unit-panel-strip.md "Stage 33 pins".)
 - **`input_PickUnitAtPixel`** (the hint-string/cursor-text picker, not a
   gesture handler — confirmed again): DOES read the CURRENTLY-SELECTED
   unit's own class, but only to flag it naval/fixed (`class==0xb||0xc`,
