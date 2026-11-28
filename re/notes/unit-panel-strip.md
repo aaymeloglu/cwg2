@@ -628,9 +628,13 @@ checked against the decompilation.
   panel origin): x +0x30, y from +0x2e, 0xb up per mark (asserts y >= 0), the
   full marks first, then the half.
 - **Oracle 17:** Evans (73/62/64, v 670) shows 3; Porter (81/79/78, v 790)
-  shows 3 and a half. The port's render matches the sabre ink pixels exactly
-  (`oracle17-sabres-*.pgm`).
-- **Seen, not ported:** the same oracle shows `FUN_0049c080`'s state-1 portrait
-  plate (SCRNPART cell 1 / 4 of the y 0x5f row, a framed box) under the
-  portrait, and the portrait at sub-rect +2,+2. The port draws no plate and
-  blits the portrait at the sub-rect origin.
+  shows 3 and a half.
+- **Plate and portrait (ported, Stage 33):** `FUN_0049afd0` draws the row's
+  base + state cell at the sub-rect origin after its no-unit early returns
+  (`0049afd0` head; both its fog branches blit), so the compact slot gets the
+  state-1 plate (SCRNPART y 0x5f row, cell 1 (0x45) left / 4 (0x114) right,
+  69x58 opaque) only when the panel has a unit. `FUN_0049c080` then blits the
+  portrait at sub-rect +2,+2 (`render_DrawTileCell`), then the sabres. The
+  port's whole compact slot matches oracle 17 pixel for pixel
+  (`oracle17-{left,right}-portrait-slot.pgm`; the minimap window's border
+  covers 11x2 pixels of the right slot, left out).

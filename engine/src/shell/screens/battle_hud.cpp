@@ -419,6 +419,11 @@ constexpr int kUnderlineX = 0x1d, kUnderlineDy = 4;
 // at x = 0x45*i, y 0x5f (004554b0, DAT_004f2cac). Labels are strings 424-427,
 // align 2 at +0x20; values w2 at +0x22; Hlth has no delta.
 constexpr CellXY kLeaderBoxPlateSrc[2] = {{0x8a, 0x5f}, {0x159, 0x5f}};
+// The same row's state-1 cell (1 left, 4 right): the compact portrait's plate,
+// drawn by FUN_0049afd0 at the sub-rect origin before FUN_0049c080 blits the
+// portrait at +2,+2.
+constexpr CellXY kPortraitPlateSrc[2] = {{0x45, 0x5f}, {0x114, 0x5f}};
+constexpr int kPortraitInset = 2;
 constexpr int kLeaderBoxPlateW = 0x45, kLeaderBoxPlateH = 0x3a;
 constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
 constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
@@ -1214,24 +1219,32 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     if (rowExpanded(side, PanelRow::kLeader)) {
         drawLeaderBox(fb, *font, box, side, portraitRect.x, portraitRect.y);
     } else {
+        // Plate: FUN_0049afd0 draws the row's base + state cell (state 1) at the
+        // sub-rect origin, after its no-unit early return (as for the stat plate).
+        if (sheetLoaded_) {
+            const CellXY plate = kPortraitPlateSrc[side];
+            blitImageRect(fb, sheet_, plate.x, plate.y, kLeaderBoxPlateW, kLeaderBoxPlateH, portraitRect.x,
+                         portraitRect.y);
+        }
         // Leader portrait (Round-3 Item 1): 0049c080 reads the portrait id
         // through FUN_0049d720 = FUN_0044b7a0(unit) + 0x7c, the same gated
-        // record as the name strip and the leader box (box.leaderIdx). Real
-        // blit when that leader resolves AND that side's sheet loaded; the pinned frame stays as the missing/
-        // unresolved-leader fallback (HQ-less units, a failed load) -- never a
-        // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM for
-        // Union, keyed off the UNIT's own side (bu.side, Task 6), same
+        // record as the name strip and the leader box (box.leaderIdx), and blits
+        // it at sub-rect +2,+2 (render_DrawTileCell). Real blit when that leader
+        // resolves AND that side's sheet loaded. With no portrait the plate stays
+        // empty (the original asserts on a missing sprite); the gold frame is only
+        // the fallback for a SCRNPART that failed to load. CLEADER.LBM for
+        // Confederate leaders, ULEADER.LBM for Union, keyed off the UNIT's own side (bu.side, Task 6), same
         // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
         // split uses.
         const int leaderIdx = box.leaderIdx;
         const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
-        // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row -> fall
-        // to the pinned placeholder frame below, the same fallback HQ-less units use.
+        // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row, so
+        // no portrait, like an HQ-less unit.
         if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
             const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
             blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
-                              portraitRect.x, portraitRect.y);
-        } else {
+                              portraitRect.x + kPortraitInset, portraitRect.y + kPortraitInset);
+        } else if (!sheetLoaded_) {
             drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
         }
         // FUN_0049d7e0, after the portrait: the leader-rating sabres.

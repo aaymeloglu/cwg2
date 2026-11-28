@@ -71,6 +71,8 @@ constexpr uint8_t kPipFullFill[2] = {236, 238}, kPipSingleFill[2] = {237, 239};
 constexpr uint8_t kTerrainInk = 7;  // the synthetic FONTS.LBM, terrain-data font
 // Leader-box plates (portrait row state 2): left (0x8a,0x5f), right (0x159,0x5f), 69x58.
 constexpr uint8_t kLeaderPlateFill[2] = {216, 217};
+// Compact portrait plates (portrait row state 1): left (0x45,0x5f), right (0x114,0x5f), 69x58.
+constexpr uint8_t kPortraitPlateFill[2] = {218, 219};
 // Leader-rating sabres, 18x10 at y 0x5f: full left (0x1f0) / right (0x216), half
 // left (0x1de) / right (0x204). Column 0 at index 0 to show the colour key.
 constexpr uint8_t kSabreFullFill[2] = {190, 191}, kSabreHalfFill[2] = {192, 193};
@@ -140,6 +142,8 @@ void writeScrnpart(const fs::path& path) {
         fill(sabreX[p][0], 0x5f, 1, 10, 0);
         fill(sabreX[p][1], 0x5f, 1, 10, 0);
     }
+    fill(0x45, 0x5f, 0x45, 0x3a, kPortraitPlateFill[0]);
+    fill(0x114, 0x5f, 0x45, 0x3a, kPortraitPlateFill[1]);
     fill(0x8a, 0x5f, 0x45, 0x3a, kLeaderPlateFill[0]);
     fill(0x159, 0x5f, 0x45, 0x3a, kLeaderPlateFill[1]);
     fill(0x260, 0x5f, 3, 52, kMeterFrameFill);
@@ -1006,7 +1010,7 @@ TileInfoTable terrFxPriorityTable() {
                          "TILEINFO.TXT");
 }
 
-TEST_CASE("leader portrait: resolved leader + loaded sheet replaces the frame with a real blit",
+TEST_CASE("leader portrait: the state-1 plate at the rect origin, then the portrait at +2,+2",
          "[battle_hud]") {
     Harness h;
     cwg2::test::writeMinimalLbm(h.dir / "PICS" / "CLEADER.LBM", 640, 480, /*fillIndex=*/90);
@@ -1025,14 +1029,17 @@ TEST_CASE("leader portrait: resolved leader + loaded sheet replaces the frame wi
     hud.render(h.ctx, fb, m, cam);
 
     // Left panel's portrait rect abs origin: panelRect(0) {0,365} +
-    // kLeftLayout.portrait {6,4,69,58} -> (6,369). The real blit starts
-    // exactly there (blitLeaderPortrait's own dstX/dstY), so this corner
-    // pixel is real sheet content, not the kInkGold frame border.
-    CHECK(fb.pixel(6, 369) == 90);
-    CHECK(fb.pixel(6, 369) != kInkGold);
+    // kLeftLayout.portrait {6,4,69,58} -> (6,369). FUN_0049afd0's plate fills
+    // the rect; 0049c080 blits the 43x54 portrait at +2,+2.
+    CHECK(fb.pixel(6, 369) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(7, 370) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(8, 371) == 90);
+    CHECK(fb.pixel(8 + 42, 371 + 53) == 90);
+    CHECK(fb.pixel(8 + 43, 371) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(6 + 68, 369 + 57) == kPortraitPlateFill[0]);
 }
 
-TEST_CASE("leader portrait: unresolved leader (99999) keeps the frame-only fallback",
+TEST_CASE("leader portrait: an unresolved leader (99999) leaves the plate empty",
          "[battle_hud]") {
     Harness h;
     cwg2::test::writeMinimalLbm(h.dir / "PICS" / "CLEADER.LBM", 640, 480, /*fillIndex=*/90);
@@ -1047,11 +1054,14 @@ TEST_CASE("leader portrait: unresolved leader (99999) keeps the frame-only fallb
     Camera cam(10, 10);
     hud.render(h.ctx, fb, m, cam);
 
-    CHECK(fb.pixel(6, 369) == kInkGold);  // frame's own top-left corner
+    CHECK(fb.pixel(6, 369) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(8, 371) == kPortraitPlateFill[0]);
     CHECK_FALSE(rectHasIndex(fb, 6, 369, 69, 58, 90));  // no sheet content anywhere in the rect
+    CHECK_FALSE(rectHasIndex(fb, 6, 369, 69, 58, kInkGold));
 }
 
-TEST_CASE("leader portrait: a resolved leader but a sheet that failed to load also keeps the frame",
+TEST_CASE("leader portrait: a resolved leader but a portrait sheet that failed to load leaves the plate "
+          "empty; with no SCRNPART either, the gold frame",
          "[battle_hud]") {
     Harness h;  // no CLEADER.LBM written -- confedPortraitLoaded_ stays false
     BattleHud hud;
@@ -1067,8 +1077,16 @@ TEST_CASE("leader portrait: a resolved leader but a sheet that failed to load al
     IndexedFramebuffer fb;
     Camera cam(10, 10);
     hud.render(h.ctx, fb, m, cam);
+    CHECK(fb.pixel(6, 369) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(8, 371) == kPortraitPlateFill[0]);
 
-    CHECK(fb.pixel(6, 369) == kInkGold);
+    fs::remove(h.dir / "PICS" / "SCRNPART.LBM");
+    BattleHud bare;
+    bare.load(h.ctx.paths);
+    bare.noteSelection(0, 0);
+    IndexedFramebuffer frameOnly;
+    bare.render(h.ctx, frameOnly, m, cam);
+    CHECK(frameOnly.pixel(6, 369) == kInkGold);
 }
 
 TEST_CASE("terrain thumbnail: priority tie-break picks Road over Grass and Trees, "
@@ -1282,9 +1300,9 @@ TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's rea
     const int srcX = 7 * 43, srcY = 1 * 54;
     const uint8_t expected = sheet.pixels[size_t(srcY + 5) * size_t(sheet.width) + size_t(srcX + 5)];
 
-    // Left panel's portrait rect abs origin (6,369) -- see the synthetic
-    // "resolved leader + loaded sheet" test above for the same rect derivation.
-    CHECK(fb.pixel(6 + 5, 369 + 5) == expected);
+    // Left panel's portrait rect abs origin (6,369); 0049c080 blits at +2,+2 --
+    // see the synthetic "state-1 plate ... portrait at +2,+2" test above.
+    CHECK(fb.pixel(8 + 5, 371 + 5) == expected);
 }
 
 TEST_CASE("corpus: the compact portrait reads the gated record (FUN_0049d720 = 0044b7a0 + 0x7c): BULL1 "
@@ -1315,13 +1333,13 @@ TEST_CASE("corpus: the compact portrait reads the gated record (FUN_0049d720 = 0
     ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
     ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
     const IndexedImage sheet = loadLbm(paths.picsDir() / "ULEADER.LBM");
-    // Pixels of the right portrait rect (320+19, 369) that differ from ULEADER cell `gfx`.
+    // Pixels of the right portrait (rect (320+19, 369) + 2,2) that differ from ULEADER cell `gfx`.
     auto differsFromCell = [&](const IndexedFramebuffer& fb, int gfx) {
         const int sx = (gfx % 14) * 43, sy = (gfx / 14) * 54;
         int n = 0;
         for (int y = 0; y < 54; ++y)
             for (int x = 0; x < 43; ++x)
-                n += fb.pixel(339 + x, 369 + y) != sheet.pixels[size_t(sy + y) * size_t(sheet.width) + size_t(sx + x)];
+                n += fb.pixel(341 + x, 371 + y) != sheet.pixels[size_t(sy + y) * size_t(sheet.width) + size_t(sx + x)];
         return n;
     };
     Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
@@ -1351,7 +1369,7 @@ TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (In
     CHECK(unitTypeCardFrame(m.state.units[size_t(*stateIdx)], unitTypes, false) == 9);
 }
 
-// engine/tests/fixtures/oracle48-*.pgm (and oracle17-*.pgm, same format): a rect of
+// engine/tests/fixtures/oracle48-*.pgm (and oracle17-*.pgm, same format, origin port (4,5)): a rect of
 // re/oracle/48-endturn-resupply-modal-and-full-panel.png (an exact 2x of a native
 // 630x450 crop whose origin is the port's (7, 1); unit-panel-strip.md), each of
 // its colours mapped one-to-one to a SCRNPART palette index. The mapping was
@@ -1507,7 +1525,8 @@ TEST_CASE("corpus: BULL1 unit 1003's expanded terrain lines read its own hex and
     CHECK(text.morale == "Morale : 0");
 }
 
-TEST_CASE("corpus: the leader-rating sabres match oracle 17: Evans 3, Porter 3 and a half",
+TEST_CASE("corpus: the compact portrait slots match oracle 17 pixel for pixel: plate, portrait at +2,+2, "
+          "and the sabres (Evans 3, Porter 3 and a half)",
           "[corpus]") {
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
@@ -1543,22 +1562,23 @@ TEST_CASE("corpus: the leader-rating sabres match oracle 17: Evans 3, Porter 3 a
     IndexedFramebuffer fb;
     hud.render(ctx, fb, m, cam);
 
-    // engine/tests/fixtures/oracle17-sabres-*.pgm: the 18x43 sabre column at
-    // portrait rect + (0x30, 0x2e - 3*0xb), from re/oracle/17-battle-two-panels-vpflag.png
-    // (2x, native = port - (4,5)). Only the sabres' ink pixels are mapped (their 17 and
-    // 12 colours one to one onto SCRNPART indices); 0 marks a pixel not compared, since
-    // the oracle's portrait slot shows the state-1 plate behind the keyed sabres.
-    for (const auto& [name, x0] : {std::pair{"oracle17-sabres-left.pgm", 6}, {"oracle17-sabres-right.pgm", 339}}) {
-        const std::vector<uint8_t> fixture = loadOracleFixture(name, 18, 43);
-        REQUIRE(fixture.size() == 18u * 43u);
+    // engine/tests/fixtures/oracle17-*-portrait-slot.pgm: the whole 69x58 portrait slot
+    // (plate, portrait at +2,+2, sabres) from re/oracle/17-battle-two-panels-vpflag.png
+    // (2x, native = port - (4,5)); the oracle's 85 and 73 colours map one to one onto
+    // SCRNPART indices. 0 marks a pixel not compared: the minimap window's border
+    // covers the right slot's x 58..68, y 0..1.
+    for (const auto& [name, x0] :
+         {std::pair{"oracle17-left-portrait-slot.pgm", 6}, {"oracle17-right-portrait-slot.pgm", 339}}) {
+        const std::vector<uint8_t> fixture = loadOracleFixture(name, 69, 58);
+        REQUIRE(fixture.size() == 69u * 58u);
         int compared = 0, differing = 0;
-        for (int y = 0; y < 43; ++y)
-            for (int x = 0; x < 18; ++x)
-                if (const uint8_t want = fixture[size_t(y) * 18 + size_t(x)]; want != 0) {
+        for (int y = 0; y < 58; ++y)
+            for (int x = 0; x < 69; ++x)
+                if (const uint8_t want = fixture[size_t(y) * 69 + size_t(x)]; want != 0) {
                     ++compared;
-                    differing += fb.pixel(x0 + 0x30 + x, 369 + 0x2e - 3 * 0xb + y) != want;
+                    differing += fb.pixel(x0 + x, 369 + y) != want;
                 }
-        CHECK(compared > 200);
+        CHECK(compared >= 69 * 58 - 22);
         CHECK(differing == 0);
     }
 }
