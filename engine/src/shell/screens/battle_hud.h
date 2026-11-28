@@ -375,20 +375,25 @@ public:
     // once the pointer leaves the map.
     void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
 
-    // Stage 8 (issue #8): the original's stat sub-rect toggles between TWO
-    // views on a click -- ui_DrawUnitStatBlock (compact strip, the default)
-    // and ui_DrawUnitStatBlockExpanded ("Toggle Unit Data": weapon picture and
-    // the nine labelled stats; the org-name slot shows commandStructure) --
-    // battlefield.md's Stage 8 unit-detail-panel section,
-    // reached in the original via message-bar hint id 103 over the stat
-    // sub-rect. handleEvent() flips this per side on a left MouseDown inside
-    // that side's own stat rect (kLeftLayout.stat/kRightLayout.stat, offset
-    // by panelRect(side)); drawUnitPanel() reads it to pick which of the two
-    // renders. Test seam, same shape as lastSelected().
-    bool expandedView(int side) const {
+    // The panel's three click-toggled rows (unit-panel-strip.md "Three toggles
+    // per panel"): row 0 the portrait slot (leader box, "Toggle Leader Data"),
+    // row 1 the stat block ("Toggle Unit Data", the expanded block 0049c5e0),
+    // row 2 the terrain thumbnail ("Toggle Terrain Data", 0049b420). A left
+    // MouseDown on a row's own sub-rect flips that row only (handleEvent);
+    // toggleAllRows() is the 0x502/0xffff path. All start off (compact),
+    // matching the persisted copies' initial 1.
+    enum class PanelRow { kLeader = 0, kStat = 1, kTerrain = 2 };
+    static constexpr int kPanelRows = 3;
+    bool rowExpanded(int side, PanelRow row) const {
         if (side < 0 || side > 1) return false;
-        return expandedView_[size_t(side)];
+        return rowExpanded_[size_t(side)][size_t(row)];
     }
+    // Row 1, the Stage 32 "Toggle Unit Data" view.
+    bool expandedView(int side) const { return rowExpanded(side, PanelRow::kStat); }
+    // 0x502 with wParam 0xffff (00478560:50-64, 0044e000:49-63): each of rows
+    // 0-2 is flipped independently by FUN_00478b00, so the rows are not synced.
+    // The charge row is not touched.
+    void toggleAllRows(int side);
 
     // Stage 11 Task 5: the shared truth backing the mode/orders icon's ON/OFF
     // half (drawUnitPanel's own citation) -- BattleScreenInput::armCharge()/
@@ -424,6 +429,9 @@ private:
     void drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                      const Camera& cam) const;
 
+    // FUN_00478b00: new = 2 - (state == 2). An empty panel's row state is 0
+    // (FUN_0047b590 / FUN_0047b510), so a toggle there always turns the row on.
+    void toggleRow(int side, PanelRow row);
     int hoverButtonIndex() const;
     Rect clampedMinimapRect(int x, int y) const;
     // The "is this point HUD chrome" predicate handleEvent's return value is
@@ -457,9 +465,8 @@ private:
     std::array<std::optional<int>, 2> lastSelected_{};
     // See setChargeArmed()'s own citation -- pushed render-state, not truth.
     std::array<bool, 2> chargeArmed_{};
-    // See expandedView()'s own citation. Defaults to false (compact strip) per
-    // side, matching the original's own default (DAT_005286c8/d4 != 2).
-    std::array<bool, 2> expandedView_{};
+    // See rowExpanded()'s citation: [side][row], true = row state 2.
+    std::array<std::array<bool, kPanelRows>, 2> rowExpanded_{};
     std::string mapHint_;
 
     int mapCols_ = 0, mapRows_ = 0;

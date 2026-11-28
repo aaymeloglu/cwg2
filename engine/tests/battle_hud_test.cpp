@@ -1646,6 +1646,53 @@ TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's 
     CHECK_FALSE(hud.expandedView(0));
 }
 
+TEST_CASE("Stage 33: each panel row toggles on its own sub-rect; toggle-all flips the three rows "
+          "independently and leaves the other side alone",
+          "[battle_hud]") {
+    using Row = BattleHud::PanelRow;
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    hud.noteSelection(0, 0);
+    hud.noteSelection(1, 0);
+    auto rows = [&](int side) {
+        return std::array<bool, 3>{hud.rowExpanded(side, Row::kLeader), hud.rowExpanded(side, Row::kStat),
+                                   hud.rowExpanded(side, Row::kTerrain)};
+    };
+    CHECK(rows(0) == std::array<bool, 3>{false, false, false});
+
+    // Left portrait rect (6,369,69,58), terrain rect (226,369,75,34); right
+    // panel rects sit 333 px further right (320 + 13).
+    CHECK(hud.handleEvent(UiEvent::mouseDown(40, 398), cam));
+    CHECK(rows(0) == std::array<bool, 3>{true, false, false});
+    CHECK(hud.handleEvent(UiEvent::mouseDown(263, 386), cam));
+    CHECK(rows(0) == std::array<bool, 3>{true, false, true});
+    CHECK(hud.handleEvent(UiEvent::mouseDown(40, 398), cam));
+    CHECK(rows(0) == std::array<bool, 3>{false, false, true});
+    hud.handleEvent(UiEvent::mouseDown(40, 398, /*right=*/true), cam);
+    CHECK(rows(0) == std::array<bool, 3>{false, false, true});
+    CHECK(hud.handleEvent(UiEvent::mouseDown(263 + 333, 386), cam));
+    CHECK(rows(1) == std::array<bool, 3>{false, false, true});
+
+    // {1, 2, 1} -> {2, 1, 2}: no sync.
+    hud.handleEvent(UiEvent::mouseDown(263, 386), cam);
+    hud.handleEvent(UiEvent::mouseDown(149, 398), cam);
+    REQUIRE(rows(0) == std::array<bool, 3>{false, true, false});
+    hud.toggleAllRows(0);
+    CHECK(rows(0) == std::array<bool, 3>{true, false, true});
+    CHECK(rows(1) == std::array<bool, 3>{false, false, true});
+    hud.toggleAllRows(0);
+    CHECK(rows(0) == std::array<bool, 3>{false, true, false});
+
+    // An empty panel (row states 0) goes to all on, and stays on.
+    hud.noteSelection(1, -1);
+    hud.toggleAllRows(1);
+    CHECK(rows(1) == std::array<bool, 3>{true, true, true});
+    hud.toggleAllRows(1);
+    CHECK(rows(1) == std::array<bool, 3>{true, true, true});
+}
+
 TEST_CASE("expanded view helpers: weapon cell = Graphic ID - 1 within 63 cells; the Range branch "
           "picks the name line and the number pair",
           "[battle_hud]") {

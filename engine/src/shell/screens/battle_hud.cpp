@@ -236,7 +236,7 @@ constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 7
 // toggle isn't modeled here, this port always takes the leader-name branch);
 // the second at (local_cc,0x3f)=(113,63)/(126,63), drawing
 // `g_UnitDataTable[unitIdx].unk_0x4 + 8` (or +0x30, .UDT field 3
-// commandStructure, when the unit-data toggle is on -- expandedView_, Stage
+// commandStructure, when the unit-data toggle is on -- expandedView(), Stage
 // 32) -- the unit's own org name. Two
 // INDEPENDENT strings at two INDEPENDENT origins, not one concatenated
 // field: the earlier "P.G.T. BeauregardPotomac Army" reading (zero
@@ -812,26 +812,24 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         // outside the whole minimap window (title bar or content) drops focus.
         if (!minimapRect_.contains(e.x, e.y)) minimapFocused_ = false;
 
-        // Stage 8 (issue #8): a left click over either panel's own stat
-        // sub-rect toggles that side's compact-strip/expanded-text view --
-        // battlefield.md's Stage 8 section: the original reaches
-        // ui_DrawUnitStatBlockExpanded via "message-bar hint id 103, 'Toggle
-        // Unit Data'... clicking the stat-block area." Right-click is
-        // reserved for unit selection everywhere else in this HUD/map
-        // (battlefield.md's "Selection model"), so this gates on left only,
-        // matching every other button in this file (buttonClicked's own
-        // !e.rightButton gate).
+        // A left click on a panel row's own sub-rect toggles that row
+        // (state_BuildPhaseControls 0043d060: each zone is the whole element
+        // rect; WM_LBUTTONDOWN sends 0x502 with the zone id -> FUN_00478b00).
+        // Right-click is reserved for unit selection (battlefield.md's
+        // "Selection model"), matching buttonClicked's !e.rightButton gate.
         if (!e.rightButton) {
             for (int side = 0; side < 2; ++side) {
                 const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
                 const Rect panel = panelRect(side);
-                if (offsetBy(layout.stat, panel.x, panel.y).contains(e.x, e.y)) {
-                    // FUN_00478b00: new = 2 - (state == 2). An empty panel's row
-                    // state is 0 (FUN_0047b590 / FUN_0047b510), so a click there
-                    // always turns the view on.
-                    const bool empty = lastSelected_[size_t(side)].value_or(-1) < 0;
-                    expandedView_[size_t(side)] = empty || !expandedView_[size_t(side)];
-                    return true;
+                const struct { Rect rect; PanelRow row; } zones[kPanelRows] = {
+                    {layout.portrait, PanelRow::kLeader},
+                    {layout.stat, PanelRow::kStat},
+                    {layout.terrainThumb, PanelRow::kTerrain}};
+                for (const auto& z : zones) {
+                    if (offsetBy(z.rect, panel.x, panel.y).contains(e.x, e.y)) {
+                        toggleRow(side, z.row);
+                        return true;
+                    }
                 }
             }
         }
@@ -845,6 +843,17 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
     }
 
     return false;
+}
+
+void BattleHud::toggleRow(int side, PanelRow row) {
+    if (side < 0 || side > 1) return;
+    const bool empty = lastSelected_[size_t(side)].value_or(-1) < 0;
+    bool& on = rowExpanded_[size_t(side)][size_t(row)];
+    on = empty || !on;
+}
+
+void BattleHud::toggleAllRows(int side) {
+    for (const PanelRow row : {PanelRow::kLeader, PanelRow::kStat, PanelRow::kTerrain}) toggleRow(side, row);
 }
 
 void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
@@ -991,7 +1000,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
                                        roster.leaders[size_t(leaderIdx)].name);
         // FUN_0049aa30: with the unit-data toggle on, the org slot shows roster
         // +0x34, .UDT field 3 (commandStructure).
-        if (expandedView_[size_t(side)]) {
+        if (expandedView(side)) {
             if (u)
                 nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY, u->commandStructure);
         } else if (const int orgIdx = u ? roster.orgIndex(*u) : -1; orgIdx >= 0) {
@@ -1019,7 +1028,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
                       : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_, difficulty);
     }
 
-    if (expandedView_[size_t(side)]) {
+    if (expandedView(side)) {
         drawExpandedStatBlock(fb, *font, model, bu, side, sx, sy, fp);
     } else {
         // 0. Plate: FUN_0049afd0 draws base + state at the sub-rect origin first.
