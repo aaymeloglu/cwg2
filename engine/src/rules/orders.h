@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 
 #include "gamedata/game_set.h"
@@ -276,6 +277,13 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                       const SpreadTable& weapons, SupplyTier chosenTier, const StatRollInputs& rolls,
                       UndoStack* undo);
+
+// The rest/dig-in leader/strength cap (FUN_00466640; orders.cpp's
+// applyRestDigInCap carries the RE trail): clamp(round(leaderU7 *
+// ((origMen-men)*0.5+men)/men * 1.4), 1, 99). ui_DrawUnitStatBlockExpanded
+// (0049c5e0) recomputes the same value to underline a stat sitting at it
+// (re/notes/unit-panel-strip.md "Underlines"). nullopt when men <= 0 (no cap).
+std::optional<int> restDigInCap(const BattleState& state, const BattleUnit& unit);
 
 // One end-turn bulk-resupply pass's outcome, for the caller to report (the
 // bulk modal has no per-unit feedback to show, unlike the per-unit orders'

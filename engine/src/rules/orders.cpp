@@ -14,6 +14,16 @@
 
 namespace cwg2 {
 
+// See orders.h. The constants are applyRestDigInCap's own (below).
+std::optional<int> restDigInCap(const BattleState& state, const BattleUnit& unit) {
+    if (unit.men <= 0) return std::nullopt;
+    constexpr double kFormulaSeverityCap = 0.5;  // g_FormulaSeverityCap, 004ea268 (raw-PE, shared global)
+    constexpr double kCapScale = 1.4;            // _DAT_004ea300, raw-PE-verified (Stage 9 Task 10)
+    const double strengthFactor =
+        ((double(unit.origMen) - double(unit.men)) * kFormulaSeverityCap + double(unit.men)) / double(unit.men);
+    return std::clamp(roundHalfAway(double(leaderU7For(state, unit)) * strengthFactor * kCapScale), 1, 99);
+}
+
 namespace {
 
 // FUN_00415960 (drlform.c-adjacent, this task's own decompile read): walks
@@ -263,15 +273,10 @@ void statFieldRecovery(BattleState& state, int unitIdx, const SpreadTable& unitT
 // citation).
 void applyRestDigInCap(BattleState& state, int unitIdx) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    if (unit.men <= 0) return;
-    constexpr double kFormulaSeverityCap = 0.5;  // g_FormulaSeverityCap, 004ea268 (raw-PE, shared global)
-    constexpr double kCapScale = 1.4;            // _DAT_004ea300, raw-PE-verified this pass
-    const double strengthFactor =
-        ((double(unit.origMen) - double(unit.men)) * kFormulaSeverityCap + double(unit.men)) / double(unit.men);
-    const int cap =
-        std::clamp(roundHalfAway(double(leaderU7For(state, unit)) * strengthFactor * kCapScale), 1, 99);
-    if (unit.stat7 > cap) unit.stat7 = cap;
-    if (unit.stat8 > cap) unit.stat8 = cap;
+    const std::optional<int> cap = restDigInCap(state, unit);
+    if (!cap) return;
+    if (unit.stat7 > *cap) unit.stat7 = *cap;
+    if (unit.stat8 > *cap) unit.stat8 = *cap;
 }
 
 // The shared rest/dig-in stat buff (ui_ApplyRestEffects 004bb760 /
