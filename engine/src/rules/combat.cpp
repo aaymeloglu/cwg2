@@ -813,32 +813,39 @@ int leaderHealthRescale(int stat, int health) {
     return stat * (100 + (health - 99) / 2) / 100;
 }
 
+int leaderStatInfluence(int stat, int health) { return std::clamp(leaderHealthRescale(stat, health), 1, 99); }
+
+int unitLeaderRecordIdx(const BattleState& state, const BattleUnit& unit, LeaderPick pick) {
+    // 0044aed0: the unit's own leader (44af08..44af17) unless it has an attached org
+    // (roster +0xc0 != 99999, 44af19), whose commander's whole record replaces it
+    // (44af25..44af54: org[+0xc4].+0x68). Re-resolved on every call, as the original
+    // re-reads org +0x68: 00463600 changes commanders in play. No guard on the
+    // commander; a commanderless attached org (-1 here) reads as no leader rather than
+    // the own leader. 0044b220 / 0044b7a0 add the gate `side == g_CurrentPlayer || flag
+    // +0x8c` (0044b220.c:28-31, 0044b805-0044b810); the flag (.LDR f13) is 0 in all
+    // shipped data and written only by the unported 00427f50, so it reduces to the side.
+    const bool attached = unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size() &&
+                          (pick == LeaderPick::kAttachedAlways || unit.side == state.currentSide);
+    return attached ? state.orgs[size_t(unit.attachedOrgIdx)].commanderIdx : unit.leaderIdx;
+}
+
 double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot) {
     // 0044aed0: u6 feeds +0x68, u7 +0x6c, u8 +0x70 (combat.h's citation has the slot
-    // mapping). The record is the unit's own leader (44af08..44af17) unless the unit has
-    // an attached org (roster +0xc0 != 99999, 44af19), whose commander's whole record
-    // replaces it (44af25..44af54: org[+0xc4].+0x68). Re-resolved on every call, as the
-    // original re-reads org +0x68: 00463600 changes commanders in play. No guard on the
-    // commander in the original; a commanderless attached org (-1 here) reads as no
-    // leader rather than the own leader. A unit without a resolved leader reads 0 before
-    // the clamp.
+    // mapping). The record is unitLeaderRecordIdx's kAttachedAlways pick. A unit
+    // without a resolved leader reads 0 before the clamp.
     // Order (44aef7..44b209): copy, attached override, rescale of the copied record by its
     // own health (44af63 -> 0044b8b0, unconditional, once), blends, clamp. The rescale acts
     // on the copy: the stored record keeps its raw u6/u7/u8.
     // Not ported (port bound): the difficulty != 0 neighbouring-echelon blends
     // (44af7e..44b0a3, 44b0c7..44b191), which sit between the rescale and the clamp.
-    const bool attached = unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size();
-    const int leaderIdx = attached ? state.orgs[size_t(unit.attachedOrgIdx)].commanderIdx : unit.leaderIdx;
-    int raw = 0;
-    if (leaderIdx >= 0 && size_t(leaderIdx) < state.leaders.size()) {
-        const LeaderState& leader = state.leaders[size_t(leaderIdx)];
-        raw = slot == LeaderInfluenceSlot::kMoraleBlend    ? leader.u6
-              : slot == LeaderInfluenceSlot::kSeverityBias ? leader.u7
-                                                            : leader.u8;
-        raw = leaderHealthRescale(raw, leader.health);
-    }
+    const int leaderIdx = unitLeaderRecordIdx(state, unit, LeaderPick::kAttachedAlways);
+    if (leaderIdx < 0 || size_t(leaderIdx) >= state.leaders.size()) return 1.0;  // 0 -> clamp
+    const LeaderState& leader = state.leaders[size_t(leaderIdx)];
+    const int raw = slot == LeaderInfluenceSlot::kMoraleBlend    ? leader.u6
+                    : slot == LeaderInfluenceSlot::kSeverityBias ? leader.u7
+                                                                  : leader.u8;
     // 44b197..44b209: every slot is clamped to [1, 99] before any reader sees it.
-    return double(std::clamp(raw, 1, 99));
+    return double(leaderStatInfluence(raw, leader.health));
 }
 
 int refreshUnitMorale(BattleState& state, int unitIdx, const RuleTables& tables) {

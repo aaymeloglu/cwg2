@@ -15,6 +15,7 @@
 #include "rules/ai_planner.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/movement.h"  // terrainEffectSum
 #include "rules/orders.h"  // restDigInCap
 #include "rules/turn.h"
 #include "shell/prefs.h"  // rulesDifficulty
@@ -232,11 +233,10 @@ constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 7
 // 0x35c above is a red herring for this). Two FUN_004d5760 calls per side:
 // the first at (local_d4,0x3f)=(7,63)/(20,63), drawing `iVar3+4` where iVar3
 // is FUN_0044b7a0(unitIdx)'s own leader-lookup result (a rank-table row
-// instead, offset +4, if a display-mode toggle DAT_005286c8==2 -- that
-// toggle isn't modeled here, this port always takes the leader-name branch);
+// instead, offset +4, when row 0's state DAT_005286c8 == 2 -- Stage 33);
 // the second at (local_cc,0x3f)=(113,63)/(126,63), drawing
 // `g_UnitDataTable[unitIdx].unk_0x4 + 8` (or +0x30, .UDT field 3
-// commandStructure, when the unit-data toggle is on -- expandedView_, Stage
+// commandStructure, when the unit-data toggle is on -- expandedView(), Stage
 // 32) -- the unit's own org name. Two
 // INDEPENDENT strings at two INDEPENDENT origins, not one concatenated
 // field: the earlier "P.G.T. BeauregardPotomac Army" reading (zero
@@ -340,9 +340,12 @@ constexpr uint8_t kInkGold = 126;
 // Draw offsets are relative to the stat sub-rect origin (0049d120); index
 // [0]/[1] = left (Confederate) / right (Union) panel.
 
-// Panel digits: render_BuildFontFixed(FONTS.LBM, 0, 0x19, 6, 8), digits 0-9
-// then a blank cell.
+// Panel digits: render_BuildFontFixed(FONTS.LBM, x, 0x19, 6, 8), digits 0-9
+// then a blank cell. Three strips share the glyph shapes (0049fa20:24-25): black
+// at x 0 (DAT_005e0640), olive at 0x92 (DAT_005f44dc) and red at 0xdb
+// (DAT_005f4d64), the last two for the leader box's deltas.
 constexpr int kDigitSrcY = 0x19, kDigitW = 6, kDigitH = 8, kDigitBlankCell = 10;
+constexpr int kDigitStripX = 0, kOliveDigitStripX = 0x92, kRedDigitStripX = 0xdb;
 
 // WEAPPART.LBM (FUN_00455140): opaque 20x52 cells; night rows sit below day.
 constexpr int kWeapCellW = 20, kWeapCellH = 52;
@@ -410,6 +413,41 @@ constexpr ExpandedStat kSpStat{"SP", 0x51, 0x2f, 0x5f, 2};          // 433, supp
 constexpr ExpandedStat kFpStat{"FP", 0x71, 0x2f, 0x7f, 2};          // 434, fire estimate
 // Underlines: the value's digit count in '-' at (+0x1d, value y + 4).
 constexpr int kUnderlineX = 0x1d, kUnderlineDy = 4;
+
+// Leader box (FUN_0049ba10), relative to the portrait rect origin. Plate: the
+// SCRNPART portrait row's state-2 cell, left base 0 / right base 3 of 69x58 cells
+// at x = 0x45*i, y 0x5f (004554b0, DAT_004f2cac). Labels are strings 424-427,
+// align 2 at +0x20; values w2 at +0x22; Hlth has no delta.
+constexpr CellXY kLeaderBoxPlateSrc[2] = {{0x8a, 0x5f}, {0x159, 0x5f}};
+// The same row's state-1 cell (1 left, 4 right): the compact portrait's plate,
+// drawn by FUN_0049afd0 at the sub-rect origin before FUN_0049c080 blits the
+// portrait at +2,+2.
+constexpr CellXY kPortraitPlateSrc[2] = {{0x45, 0x5f}, {0x114, 0x5f}};
+constexpr int kCellInset = 2;  // the portrait and the terrain thumbnail (FUN_0049b890) sit at +2,+2
+constexpr int kLeaderBoxPlateW = 0x45, kLeaderBoxPlateH = 0x3a;
+constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
+constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
+constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
+
+// Terrain row plate, [side][state - 1]: SCRNPART 75x34 opaque cells at x 0x4b*i,
+// y 0x111 (004554b0.c:60-66, DAT_004f2cbc), base 0 left / 3 right, drawn by
+// FUN_0049afd0 at the sub-rect origin. The thumbnail covers all but a 2px border.
+constexpr CellXY kTerrainPlateSrc[2][2] = {{{0x4b, 0x111}, {0x96, 0x111}}, {{0x12c, 0x111}, {0x177, 0x111}}};
+constexpr int kTerrainPlateW = 0x4b, kTerrainPlateH = 0x22;
+
+// Leader-rating sabres (FUN_0049d7e0), relative to the portrait rect origin:
+// 18x10 SCRNPART cells, colour 0 keyed (004554b0:91-94 flag 1), [side] = full /
+// half (DAT_004f2d88/8c left, DAT_004f2d90/94 right). Drawn at x +0x30 from
+// y +0x2e upward, 0xb apart: full marks first, then the half.
+constexpr CellXY kSabreFullSrc[2] = {{0x1f0, 0x5f}, {0x216, 0x5f}};
+constexpr CellXY kSabreHalfSrc[2] = {{0x1de, 0x5f}, {0x204, 0x5f}};
+constexpr int kSabreW = 0x12, kSabreH = 10;
+constexpr int kSabreX = 0x30, kSabreFirstY = 0x2e, kSabreStepY = 0xb;
+
+// Expanded terrain view (FUN_0049b420), relative to the terrain rect origin:
+// FUN_004d5760 (preserve ink, kerned) at x +7, lines at y +4 / +0xc / +0x14.
+constexpr int kTerrainTextX = 7;
+constexpr int kTerrainTextY[3] = {4, 0xc, 0x14};  // Height, Cvr, Morale
 
 // FUN_0047a030 picks the morale fill by unit class and formation through an
 // unported leader-influence formula (battlefield.md); the port uses the mid
@@ -570,13 +608,14 @@ void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
 // FUN_004d6520: pads `width - len` blank cells on the left, then one cell per
 // character; non-digits take the blank cell. Colour 0 is transparent (the
 // oracle shows the icon art between the strokes).
+// `stripX` picks the digit strip (kDigitStripX and siblings).
 void drawPanelNumber(IndexedFramebuffer& fb, const FontAtlas& digits, int x, int y, int value,
-                     int width) {
+                     int width, int stripX = kDigitStripX) {
     const std::string text = std::to_string(value);
     int penX = x + std::max(0, width - int(text.size())) * kDigitW;
     for (const char c : text) {
         const int cell = std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : kDigitBlankCell;
-        digits.drawSheetRect(fb, cell * kDigitW, kDigitSrcY, kDigitW, kDigitH, penX, y);
+        digits.drawSheetRect(fb, stripX + cell * kDigitW, kDigitSrcY, kDigitW, kDigitH, penX, y);
         penX += kDigitW;
     }
 }
@@ -642,6 +681,67 @@ std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit
     return {cap && unit.stat7 == *cap, cap && unit.stat8 == *cap};
 }
 
+LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit) {
+    LeaderBoxStats box;
+    const int idx = unitLeaderRecordIdx(state, unit, LeaderPick::kAttachedOwnSide);
+    if (idx < 0 || size_t(idx) >= state.leaders.size()) return box;
+    const LeaderState& leader = state.leaders[size_t(idx)];
+    box.leaderIdx = idx;
+    const int raw[3] = {leader.u6, leader.u7, leader.u8};
+    for (size_t i = 0; i < 3; ++i) {
+        box.value[i] = leaderStatInfluence(raw[i], leader.health);
+        box.delta[i] = box.value[i] - std::clamp(raw[i], 1, 99);
+    }
+    box.health = leader.health;
+    return box;
+}
+
+LeaderRatingMarks leaderRatingMarks(const LeaderBoxStats& box) {
+    // fmul [0x4ea558] (0.1), __ftol (truncates), * 10, clamp 0..1000.
+    const int sum = 4 * box.value[0] + 3 * (box.value[1] + box.value[2]);
+    const int v = std::clamp(int(double(sum) * 0.1) * 10, 0, 1000);
+    LeaderRatingMarks marks;
+    marks.full = v * 10 / 2000;
+    marks.half = v - 200 * marks.full > 99;
+    return marks;
+}
+
+std::optional<int> leaderBoxDeltaX(int delta) {
+    if (delta == 0) return std::nullopt;
+    return delta < -9 ? 0x2f : 0x31;
+}
+
+namespace {
+// The map hex at `hexId` (col * 100 + row), nullptr off the map.
+const MapHex* hexAtId(const ScenarioMap& map, int hexId) {
+    const int col = HexGeometry::colOf(hexId), row = HexGeometry::rowOf(hexId);
+    const int cols = map.info.xsize, rows = map.info.ysize;
+    if (col < 0 || col >= cols || row < 0 || row >= rows) return nullptr;
+    const size_t i = size_t(col) * size_t(rows) + size_t(row);
+    return i < map.hexes.size() ? &map.hexes[i] : nullptr;
+}
+
+std::string terrainHeightLine(const MapHex& hex) { return "Height : " + std::to_string(hex.elevGrid); }  // 004f6d04
+}  // namespace
+
+TerrainDataText terrainDataText(const BattleUnit& unit, const MapHex& hex, const SpreadTable& unitTypes,
+                                const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                const TransFxTable& transFx) {
+    auto effect = [&](int TerrFxRow::*field) {
+        return terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, field);
+    };
+    TerrainDataText text;
+    text.height = terrainHeightLine(hex);
+    // 004f6cf8 "Cvr : %d/%d": E+0x2c (Natural) is pushed last, so it prints first.
+    const TerrainEffectSum natural = effect(&TerrFxRow::coverNatural);
+    const TerrainEffectSum prepared = effect(&TerrFxRow::coverPrepared);
+    if (natural.resolved && prepared.resolved)
+        text.cover = "Cvr : " + std::to_string(natural.total) + "/" + std::to_string(prepared.total);
+    if (const TerrainEffectSum morale = effect(&TerrFxRow::morale); morale.resolved)
+        text.morale = "Morale : " + std::to_string(morale.total);  // 004f6cec
+    return text;
+}
+
 void BattleHud::load(const GameDataPaths& paths, bool night) {
     try {
         sheet_ = loadLbm(paths.picsDir() / "SCRNPART.LBM");
@@ -690,6 +790,13 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
     } catch (const std::exception&) {
         terrainSheetLoaded_ = false;
     }
+
+    // The expanded terrain lines' own font (kTerrainDataFontSpec), only used here.
+    try {
+        terrainFont_ = FontAtlas::carve(loadLbm(paths.picsDir() / "FONTS.LBM"), kTerrainDataFontSpec);
+    } catch (const std::exception&) {
+        terrainFont_.reset();
+    }
 }
 
 void BattleHud::resetMinimap(int mapCols, int mapRows) {
@@ -724,6 +831,11 @@ void BattleHud::noteSelection(int side, int stateIdx) {
 Rect BattleHud::bottomBarRect() { return {0, kBarY, kPanelW * 2, kBarH}; }
 
 Rect BattleHud::panelRect(int side) { return {side == 0 ? 0 : kPanelW, kBarY, kPanelW, kPanelH}; }
+
+Rect BattleHud::modeIconRect(int side) {
+    const Rect panel = panelRect(side);
+    return offsetBy((side == 0 ? kLeftLayout : kRightLayout).modeIcon, panel.x, panel.y);
+}
 
 Rect BattleHud::messageRect() { return kMessage; }
 
@@ -812,26 +924,24 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         // outside the whole minimap window (title bar or content) drops focus.
         if (!minimapRect_.contains(e.x, e.y)) minimapFocused_ = false;
 
-        // Stage 8 (issue #8): a left click over either panel's own stat
-        // sub-rect toggles that side's compact-strip/expanded-text view --
-        // battlefield.md's Stage 8 section: the original reaches
-        // ui_DrawUnitStatBlockExpanded via "message-bar hint id 103, 'Toggle
-        // Unit Data'... clicking the stat-block area." Right-click is
-        // reserved for unit selection everywhere else in this HUD/map
-        // (battlefield.md's "Selection model"), so this gates on left only,
-        // matching every other button in this file (buttonClicked's own
-        // !e.rightButton gate).
+        // A left click on a panel row's own sub-rect toggles that row
+        // (state_BuildPhaseControls 0043d060: each zone is the whole element
+        // rect; WM_LBUTTONDOWN sends 0x502 with the zone id -> FUN_00478b00).
+        // Right-click is reserved for unit selection (battlefield.md's
+        // "Selection model"), matching buttonClicked's !e.rightButton gate.
         if (!e.rightButton) {
             for (int side = 0; side < 2; ++side) {
                 const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
                 const Rect panel = panelRect(side);
-                if (offsetBy(layout.stat, panel.x, panel.y).contains(e.x, e.y)) {
-                    // FUN_00478b00: new = 2 - (state == 2). An empty panel's row
-                    // state is 0 (FUN_0047b590 / FUN_0047b510), so a click there
-                    // always turns the view on.
-                    const bool empty = lastSelected_[size_t(side)].value_or(-1) < 0;
-                    expandedView_[size_t(side)] = empty || !expandedView_[size_t(side)];
-                    return true;
+                const struct { Rect rect; PanelRow row; } zones[kPanelRows] = {
+                    {layout.portrait, PanelRow::kLeader},
+                    {layout.stat, PanelRow::kStat},
+                    {layout.terrainThumb, PanelRow::kTerrain}};
+                for (const auto& z : zones) {
+                    if (offsetBy(z.rect, panel.x, panel.y).contains(e.x, e.y)) {
+                        toggleRow(side, z.row);
+                        return true;
+                    }
                 }
             }
         }
@@ -845,6 +955,17 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
     }
 
     return false;
+}
+
+void BattleHud::toggleRow(int side, PanelRow row) {
+    if (side < 0 || side > 1) return;
+    const bool empty = lastSelected_[size_t(side)].value_or(-1) < 0;
+    bool& on = rowExpanded_[size_t(side)][size_t(row)];
+    on = empty || !on;
+}
+
+void BattleHud::toggleAllRows(int side) {
+    for (const PanelRow row : {PanelRow::kLeader, PanelRow::kStat, PanelRow::kTerrain}) toggleRow(side, row);
 }
 
 void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
@@ -968,30 +1089,34 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // nullptr on a stale/out-of-range rosterIndex: only the org-name draw below
     // needs `u`; every other read in this method comes off `bu`.
     const UnitRecord* u = unitRecordOf(bu, roster);
-
+    const LeaderBoxStats box = leaderBoxStats(model.state, bu);
 
     // Leader name and org name: two INDEPENDENT text draws at their own
     // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's citation
     // above), not one concatenated field. Gold ink (nameFont -- see
     // drawBottomBar's own nameFont citation above), not black.
     if (nameFont) {
-        // bu.leaderIdx (Task 6): the same resolution roster.leaderIndex(u)
-        // would produce, cached once by buildBattleState instead of
-        // re-searching the roster's join table on every repaint. orgIndex
-        // has no BattleUnit mirror (org attachment is authored-static, not
-        // battle state -- map_renderer.cpp's drawOccupant makes the same
-        // call), so that lookup stays on the roster.
-        const int leaderIdx = bu.leaderIdx;
-        // A minted leader (00462f90, rules/leader_replacement.cpp) points leaderIdx past
-        // roster.leaders (state.leaders grew; the roster is immutable) -- such a
-        // minted leader has no roster row, so draw no name (its generated name is
-        // not built).
-        if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size())
+        // FUN_0049aa30's leader slot reads the leader box's own record (0044b7a0,
+        // leaderBoxStats): the attached org's commander for a current-side unit.
+        // With row 0 on it shows that leader's rank name (g_RankTable[+0x64] + 4,
+        // RANK.TXT col 1), else the name. A minted leader (00462f90,
+        // rules/leader_replacement.cpp) sits past roster.leaders (state.leaders
+        // grew; the roster is immutable) and has no generated name, so it draws
+        // no name; its rank resolves like any other.
+        const int leaderIdx = box.leaderIdx;
+        if (rowExpanded(side, PanelRow::kLeader)) {
+            const int rankIdx = leaderIdx >= 0 ? model.state.leaders[size_t(leaderIdx)].rankIdx : -1;
+            const auto& ranks = model.set.ranks.rows;
+            if (rankIdx >= 0 && size_t(rankIdx) < ranks.size() && ranks[size_t(rankIdx)].raw.size() > 1)
+                nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
+                                           ranks[size_t(rankIdx)].raw[1]);
+        } else if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size()) {
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                        roster.leaders[size_t(leaderIdx)].name);
+        }
         // FUN_0049aa30: with the unit-data toggle on, the org slot shows roster
         // +0x34, .UDT field 3 (commandStructure).
-        if (expandedView_[size_t(side)]) {
+        if (expandedView(side)) {
             if (u)
                 nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY, u->commandStructure);
         } else if (const int orgIdx = u ? roster.orgIndex(*u) : -1; orgIdx >= 0) {
@@ -1019,7 +1144,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
                       : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_, difficulty);
     }
 
-    if (expandedView_[size_t(side)]) {
+    if (expandedView(side)) {
         drawExpandedStatBlock(fb, *font, model, bu, side, sx, sy, fp);
     } else {
         // 0. Plate: FUN_0049afd0 draws base + state at the sub-rect origin first.
@@ -1094,50 +1219,76 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         }
     }
 
-    // Leader portrait (Round-3 Item 1): real blit when the unit's leader
-    // resolves (bu.leaderIdx, Task 6 -- see the name-draw citation above)
-    // AND that side's sheet loaded; the pinned frame stays as the missing/
-    // unresolved-leader fallback (HQ-less units, a failed load) -- never a
-    // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM for
-    // Union, keyed off the UNIT's own side (bu.side, Task 6), same
-    // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
-    // split uses.
+    // Portrait slot: with row 0 on, FUN_004798a0 calls the leader box
+    // (FUN_0049ba10) instead of the portrait (FUN_0049c080).
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
-    const int leaderIdx = bu.leaderIdx;
-    const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
-    // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row -> fall
-    // to the pinned placeholder frame below, the same fallback HQ-less units use.
-    if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
-        const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
-        blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
-                          portraitRect.x, portraitRect.y);
+    if (rowExpanded(side, PanelRow::kLeader)) {
+        drawLeaderBox(fb, *font, box, side, portraitRect.x, portraitRect.y);
     } else {
-        drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
+        // Plate: FUN_0049afd0 draws the row's base + state cell (state 1) at the
+        // sub-rect origin, after its no-unit early return (as for the stat plate).
+        if (sheetLoaded_) {
+            const CellXY plate = kPortraitPlateSrc[side];
+            blitImageRect(fb, sheet_, plate.x, plate.y, kLeaderBoxPlateW, kLeaderBoxPlateH, portraitRect.x,
+                         portraitRect.y);
+        }
+        // Leader portrait (Round-3 Item 1): 0049c080 reads the portrait id
+        // through FUN_0049d720 = FUN_0044b7a0(unit) + 0x7c, the same gated
+        // record as the name strip and the leader box (box.leaderIdx), and blits
+        // it at sub-rect +2,+2 (render_DrawTileCell). Real blit when that leader
+        // resolves AND that side's sheet loaded. With no portrait the plate stays
+        // empty (the original asserts on a missing sprite); the gold frame is only
+        // the fallback for a SCRNPART that failed to load. CLEADER.LBM for
+        // Confederate leaders, ULEADER.LBM for Union, keyed off the UNIT's own side (bu.side, Task 6), same
+        // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
+        // split uses. A minted replacement leader (00462f90) has no roster row, so it gets
+        // the bare plate but still its sabres (its I values are real) -- the same
+        // no-portrait gap as before; the original draws both from +0x7c.
+        const int leaderIdx = box.leaderIdx;
+        const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
+        // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row, so
+        // no portrait, like an HQ-less unit.
+        if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
+            const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
+            blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
+                              portraitRect.x + kCellInset, portraitRect.y + kCellInset);
+        } else if (!sheetLoaded_) {
+            drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
+        }
+        // FUN_0049d7e0, after the portrait: the leader-rating sabres.
+        if (sheetLoaded_) {
+            const LeaderRatingMarks marks = leaderRatingMarks(box);
+            int y = portraitRect.y + kSabreFirstY;
+            auto sabre = [&](const CellXY& src) {
+                blitImageRect(fb, sheet_, src.x, src.y, kSabreW, kSabreH, portraitRect.x + kSabreX, y,
+                             /*colorKey0=*/true);
+                y -= kSabreStepY;
+            };
+            for (int i = 0; i < marks.full; ++i) sabre(kSabreFullSrc[side]);
+            if (marks.half) sabre(kSabreHalfSrc[side]);
+        }
     }
 
     // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
     // attached AND the unit's own hex resolves a TerrFx (see this file's own
     // terrainThumbCellIndex citation, and gamedata::effectiveTerrFxMask's
-    // own citation, for the selection proxy); frame fallback otherwise.
-    // Centered in the pinned 75x34 rect
-    // (71x30 cell -> 2px inset each side; the rect's own slack isn't
-    // shard-derived, so centering is this port's own judgment call, like the
-    // Union TurnDisplay spacing above).
+    // own citation, for the selection proxy). The 71x30 cell goes at sub-rect
+    // +2,+2 (FUN_0049b890's render_DrawTileCell), inside the plate's 2px border.
     const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
+    // Plate: FUN_0049afd0 draws row 2's base + state cell at the sub-rect origin,
+    // after its no-unit early return.
+    if (sheetLoaded_) {
+        const CellXY plate = kTerrainPlateSrc[side][rowExpanded(side, PanelRow::kTerrain) ? 1 : 0];
+        blitImageRect(fb, sheet_, plate.x, plate.y, kTerrainPlateW, kTerrainPlateH, thumbRect.x, thumbRect.y);
+    }
     bool thumbDrawn = false;
     if (tiles_ && terrainSheetLoaded_) {
-        const int col = HexGeometry::colOf(bu.hexId);
-        const int row = HexGeometry::rowOf(bu.hexId);
-        const int mapCols = model.set.map.info.xsize;
-        const int mapRows = model.set.map.info.ysize;
-        if (col >= 0 && col < mapCols && row >= 0 && row < mapRows) {
-            const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
-            if (const auto terrFx = effectiveTerrFxMask(hex, tiles_->infoTable())) {
+        if (const MapHex* hex = hexAtId(model.set.map, bu.hexId)) {
+            if (const auto terrFx = effectiveTerrFxMask(*hex, tiles_->infoTable())) {
                 if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
                     const int cx = *cellIdx % kTerrainThumbCols;
                     const int cy = *cellIdx / kTerrainThumbCols;
-                    const int dx = thumbRect.x + (thumbRect.w - kTerrainThumbCellW) / 2;
-                    const int dy = thumbRect.y + (thumbRect.h - kTerrainThumbCellH) / 2;
+                    const int dx = thumbRect.x + kCellInset, dy = thumbRect.y + kCellInset;
                     blitImageRect(fb, terrainSheet_, cx * kTerrainThumbCellW, cy * kTerrainThumbCellH,
                                  kTerrainThumbCellW, kTerrainThumbCellH, dx, dy);
                     thumbDrawn = true;
@@ -1145,7 +1296,12 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
             }
         }
     }
-    if (!thumbDrawn) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
+    // The gold frame is only the fallback for a SCRNPART that failed to load.
+    if (!thumbDrawn && !sheetLoaded_) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
+    // Row 2 on: FUN_0049b420 draws the same thumbnail (FUN_0049b890's call),
+    // then its three text lines over it (the state-2 plate above differs from
+    // state 1 only under the thumbnail).
+    if (rowExpanded(side, PanelRow::kTerrain)) drawTerrainData(fb, model, bu, thumbRect.x, thumbRect.y);
 
     // Mode/orders icon plate (Stage 11 Task 5, orders.md "1b. Charge" §2's
     // own input_GetSelectedUnitMode pin): a 4-cell family blitted from
@@ -1161,6 +1317,44 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         blitImageRect(fb, sheet_, src.x, src.y, src.w, src.h, modeIconRect.x, modeIconRect.y);
     } else {
         drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
+    }
+}
+
+void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model, const BattleUnit& bu, int tx,
+                                int ty) const {
+    if (!terrainFont_) return;
+    const MapHex* hex = hexAtId(model.set.map, bu.hexId);
+    if (!hex) return;  // the original's no-unit path returns at hex == -1
+    const TerrainDataText text = unitTypes_ && tileInfo_ && terrFx_ && transFx_
+                                     ? terrainDataText(bu, *hex, *unitTypes_, model.set.map, *tileInfo_, *terrFx_,
+                                                       *transFx_)
+                                     : TerrainDataText{terrainHeightLine(*hex), {}, {}};
+    const std::string* lines[3] = {&text.height, &text.cover, &text.morale};
+    for (size_t i = 0; i < 3; ++i)
+        if (!lines[i]->empty()) terrainFont_->drawTextPreserve(fb, tx + kTerrainTextX, ty + kTerrainTextY[i], *lines[i]);
+}
+
+// FUN_0049ba10, in its paint order: plate, then per row the label, the value and
+// the delta. Not ported: the pips (FUN_0049bf60, #140).
+void BattleHud::drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side,
+                              int px, int py) const {
+    if (sheetLoaded_) {
+        const CellXY plate = kLeaderBoxPlateSrc[side];
+        blitImageRect(fb, sheet_, plate.x, plate.y, kLeaderBoxPlateW, kLeaderBoxPlateH, px, py);
+    }
+    for (size_t row = 0; row < 4; ++row) {
+        const int y = py + kLeaderBoxRowY[row];
+        drawTextRightAligned(fb, font, px + kLeaderBoxLabelX, y, kLeaderBoxLabels[row]);
+        if (row == 3) {
+            if (box.health) drawPanelNumber(fb, font, px + kLeaderBoxValueX, y, *box.health, 2);
+            continue;
+        }
+        drawPanelNumber(fb, font, px + kLeaderBoxValueX, y, box.value[row], 2);
+        // The signed delta: '-' is a non-digit and takes the empty blank cell, so
+        // only the red strip marks the sign.
+        const int d = box.delta[row];
+        if (const auto dx = leaderBoxDeltaX(d))
+            drawPanelNumber(fb, font, px + *dx, y, d, 2, d > 0 ? kOliveDigitStripX : kRedDigitStripX);
     }
 }
 

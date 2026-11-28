@@ -68,6 +68,17 @@ constexpr uint8_t kMeterFrameFill = 230;
 constexpr uint8_t kMeterFillByTier[3] = {231, 232, 233};  // low, mid, high
 constexpr uint8_t kStrengthEffFill = 234, kStrengthMenFill = 235;
 constexpr uint8_t kPipFullFill[2] = {236, 238}, kPipSingleFill[2] = {237, 239};
+constexpr uint8_t kTerrainInk = 7;  // the synthetic FONTS.LBM, terrain-data font
+// Leader-box plates (portrait row state 2): left (0x8a,0x5f), right (0x159,0x5f), 69x58.
+constexpr uint8_t kLeaderPlateFill[2] = {216, 217};
+// Compact portrait plates (portrait row state 1): left (0x45,0x5f), right (0x114,0x5f), 69x58.
+constexpr uint8_t kPortraitPlateFill[2] = {218, 219};
+// Terrain row plates, 75x34 at y 0x111, [side][state - 1]: left (0x4b) / (0x96),
+// right (0x12c) / (0x177).
+constexpr uint8_t kTerrainPlateFill[2][2] = {{194, 195}, {196, 197}};
+// Leader-rating sabres, 18x10 at y 0x5f: full left (0x1f0) / right (0x216), half
+// left (0x1de) / right (0x204). Column 0 at index 0 to show the colour key.
+constexpr uint8_t kSabreFullFill[2] = {190, 191}, kSabreHalfFill[2] = {192, 193};
 
 // Synthetic WEAPPART.LBM: every cell's pixels encode its frame. Figurine
 // group g (0..5: panel-0 org/health/morale, then panel 1) frame f (0..7) ->
@@ -127,6 +138,21 @@ void writeScrnpart(const fs::path& path) {
     fill(0, 0xd5, 0x91, 0x3c, kPlateFill[1]);
     fill(0x122, 0x99, 0x91, 0x3c, kPlate2Fill[0]);
     fill(0x91, 0xd5, 0x91, 0x3c, kPlate2Fill[1]);
+    const int sabreX[2][2] = {{0x1f0, 0x1de}, {0x216, 0x204}};  // [side] full, half
+    for (int p = 0; p < 2; ++p) {
+        fill(sabreX[p][0] + 1, 0x5f, 0x11, 10, kSabreFullFill[p]);
+        fill(sabreX[p][1] + 1, 0x5f, 0x11, 10, kSabreHalfFill[p]);
+        fill(sabreX[p][0], 0x5f, 1, 10, 0);
+        fill(sabreX[p][1], 0x5f, 1, 10, 0);
+    }
+    fill(0x4b, 0x111, 0x4b, 0x22, kTerrainPlateFill[0][0]);
+    fill(0x96, 0x111, 0x4b, 0x22, kTerrainPlateFill[0][1]);
+    fill(0x12c, 0x111, 0x4b, 0x22, kTerrainPlateFill[1][0]);
+    fill(0x177, 0x111, 0x4b, 0x22, kTerrainPlateFill[1][1]);
+    fill(0x45, 0x5f, 0x45, 0x3a, kPortraitPlateFill[0]);
+    fill(0x114, 0x5f, 0x45, 0x3a, kPortraitPlateFill[1]);
+    fill(0x8a, 0x5f, 0x45, 0x3a, kLeaderPlateFill[0]);
+    fill(0x159, 0x5f, 0x45, 0x3a, kLeaderPlateFill[1]);
     fill(0x260, 0x5f, 3, 52, kMeterFrameFill);
     for (int t = 0; t < 3; ++t) fill(0x266 + 3 * t, 0x5f, 3, 1, kMeterFillByTier[t]);
     fill(0x270, 0x5f, 4, 1, kStrengthEffFill);
@@ -189,6 +215,9 @@ struct Harness {
         writeScrnpart(dir / "PICS" / "SCRNPART.LBM");
         writeWeappart(dir / "PICS" / "WEAPPART.LBM");
         writeWeapSml(dir / "PICS" / "WEAP_SML.LBM");
+        // FONTS.LBM for the HUD's own terrain-data carve (kTerrainDataFontSpec):
+        // solid kTerrainInk, so every glyph cell inks.
+        writePbm(dir / "PICS" / "FONTS.LBM", std::vector<uint8_t>(size_t(640) * 480, kTerrainInk));
         ctx.paths = GameDataPaths{dir.path()};
         // briefing_screen_test.cpp's fontSheet(): a 640px-wide solid-ink
         // sheet (font_atlas.cpp's row-stride assumption), carved with the
@@ -200,20 +229,25 @@ struct Harness {
         ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
     }
 
-    // Also holds the panel digit strip at (0,0x19): 6x8 cell d (0..9) solid
-    // index digitIndex(d), the blank cell 10 at index 0.
+    // Also holds the panel digit strips at y 0x19: 6x8 cell d (0..9) solid,
+    // index digitIndex(d) for the black strip at x 0, oliveIndex(d) at 0x92 and
+    // redIndex(d) at 0xdb; each blank cell 10 at index 0.
     static IndexedImage fontSheet() {
         IndexedImage img;
         img.width = 640;
         img.height = 40;
         img.pixels.assign(size_t(img.width) * img.height, 1);  // solid ink, index 1
-        for (int y = 0x19; y < 0x19 + 8; ++y)
-            for (int x = 0; x < 66; ++x)
-                img.pixels[size_t(y) * 640 + x] = x < 60 ? digitIndex(x / 6) : 0;
+        const struct { int x; uint8_t (*index)(int); } strips[3] = {{0, digitIndex}, {0x92, oliveIndex}, {0xdb, redIndex}};
+        for (const auto& st : strips)
+            for (int y = 0x19; y < 0x19 + 8; ++y)
+                for (int x = 0; x < 66; ++x)
+                    img.pixels[size_t(y) * 640 + size_t(st.x + x)] = x < 60 ? st.index(x / 6) : 0;
         for (auto& c : img.palette) c = Color{200, 200, 200};
         return img;
     }
     static constexpr uint8_t digitIndex(int d) { return uint8_t(240 + d); }
+    static constexpr uint8_t oliveIndex(int d) { return uint8_t(10 + d); }
+    static constexpr uint8_t redIndex(int d) { return uint8_t(180 + d); }
 };
 
 constexpr uint8_t kFontInk = 1;
@@ -983,7 +1017,7 @@ TileInfoTable terrFxPriorityTable() {
                          "TILEINFO.TXT");
 }
 
-TEST_CASE("leader portrait: resolved leader + loaded sheet replaces the frame with a real blit",
+TEST_CASE("leader portrait: the state-1 plate at the rect origin, then the portrait at +2,+2",
          "[battle_hud]") {
     Harness h;
     cwg2::test::writeMinimalLbm(h.dir / "PICS" / "CLEADER.LBM", 640, 480, /*fillIndex=*/90);
@@ -1002,14 +1036,17 @@ TEST_CASE("leader portrait: resolved leader + loaded sheet replaces the frame wi
     hud.render(h.ctx, fb, m, cam);
 
     // Left panel's portrait rect abs origin: panelRect(0) {0,365} +
-    // kLeftLayout.portrait {6,4,69,58} -> (6,369). The real blit starts
-    // exactly there (blitLeaderPortrait's own dstX/dstY), so this corner
-    // pixel is real sheet content, not the kInkGold frame border.
-    CHECK(fb.pixel(6, 369) == 90);
-    CHECK(fb.pixel(6, 369) != kInkGold);
+    // kLeftLayout.portrait {6,4,69,58} -> (6,369). FUN_0049afd0's plate fills
+    // the rect; 0049c080 blits the 43x54 portrait at +2,+2.
+    CHECK(fb.pixel(6, 369) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(7, 370) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(8, 371) == 90);
+    CHECK(fb.pixel(8 + 42, 371 + 53) == 90);
+    CHECK(fb.pixel(8 + 43, 371) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(6 + 68, 369 + 57) == kPortraitPlateFill[0]);
 }
 
-TEST_CASE("leader portrait: unresolved leader (99999) keeps the frame-only fallback",
+TEST_CASE("leader portrait: an unresolved leader (99999) leaves the plate empty",
          "[battle_hud]") {
     Harness h;
     cwg2::test::writeMinimalLbm(h.dir / "PICS" / "CLEADER.LBM", 640, 480, /*fillIndex=*/90);
@@ -1024,11 +1061,14 @@ TEST_CASE("leader portrait: unresolved leader (99999) keeps the frame-only fallb
     Camera cam(10, 10);
     hud.render(h.ctx, fb, m, cam);
 
-    CHECK(fb.pixel(6, 369) == kInkGold);  // frame's own top-left corner
+    CHECK(fb.pixel(6, 369) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(8, 371) == kPortraitPlateFill[0]);
     CHECK_FALSE(rectHasIndex(fb, 6, 369, 69, 58, 90));  // no sheet content anywhere in the rect
+    CHECK_FALSE(rectHasIndex(fb, 6, 369, 69, 58, kInkGold));
 }
 
-TEST_CASE("leader portrait: a resolved leader but a sheet that failed to load also keeps the frame",
+TEST_CASE("leader portrait: a resolved leader but a portrait sheet that failed to load leaves the plate "
+          "empty; with no SCRNPART either, the gold frame",
          "[battle_hud]") {
     Harness h;  // no CLEADER.LBM written -- confedPortraitLoaded_ stays false
     BattleHud hud;
@@ -1044,8 +1084,16 @@ TEST_CASE("leader portrait: a resolved leader but a sheet that failed to load al
     IndexedFramebuffer fb;
     Camera cam(10, 10);
     hud.render(h.ctx, fb, m, cam);
+    CHECK(fb.pixel(6, 369) == kPortraitPlateFill[0]);
+    CHECK(fb.pixel(8, 371) == kPortraitPlateFill[0]);
 
-    CHECK(fb.pixel(6, 369) == kInkGold);
+    fs::remove(h.dir / "PICS" / "SCRNPART.LBM");
+    BattleHud bare;
+    bare.load(h.ctx.paths);
+    bare.noteSelection(0, 0);
+    IndexedFramebuffer frameOnly;
+    bare.render(h.ctx, frameOnly, m, cam);
+    CHECK(frameOnly.pixel(6, 369) == kInkGold);
 }
 
 TEST_CASE("terrain thumbnail: priority tie-break picks Road over Grass and Trees, "
@@ -1073,18 +1121,34 @@ TEST_CASE("terrain thumbnail: priority tie-break picks Road over Grass and Trees
     hud.render(h.ctx, fb, m, cam);
 
     // Left panel's terrain-thumb rect abs origin: panelRect(0) {0,365} +
-    // kLeftLayout.terrainThumb {226,4,75,34} -> (226,369); the 71x30 cell
-    // blits CENTERED in that rect (2px inset, battle_hud.cpp's own dx/dy).
+    // kLeftLayout.terrainThumb {226,4,75,34} -> (226,369). FUN_0049afd0's
+    // state-1 plate fills the rect; the 71x30 cell blits at +2,+2 (FUN_0049b890),
+    // leaving the plate's 2px border.
     // Cell 2 (Road, this file's own kTerrFxCellTable citation) fills as
     // 10+2=12 -- NOT cell 0 (Grass, would be 10) or cell 1 (Trees, 11),
     // which a lowest-bit or highest-bit-only reading would have picked.
     CHECK(fb.pixel(226 + 2 + 1, 369 + 2 + 1) == 12);
     CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 10));  // Grass cell, must NOT appear
     CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 11));  // Trees cell, must NOT appear
-    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));  // frame fully replaced
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));  // no fallback frame
+    CHECK(fb.pixel(226, 369) == kTerrainPlateFill[0][0]);
+    CHECK(fb.pixel(226 + 1, 369 + 1) == kTerrainPlateFill[0][0]);
+    CHECK(fb.pixel(226 + 74, 369 + 33) == kTerrainPlateFill[0][0]);
+    CHECK(fb.pixel(226 + 72, 369 + 31) == 12);
+    CHECK(fb.pixel(226 + 73, 369 + 2) == kTerrainPlateFill[0][0]);
+
+    // Row 2 on: the state-2 plate (its border shows the same art in the real sheet).
+    Camera c2(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(263, 386), c2));
+    IndexedFramebuffer ex;
+    hud.render(h.ctx, ex, m, cam);
+    CHECK(ex.pixel(226, 369) == kTerrainPlateFill[0][1]);
+    CHECK(ex.pixel(226 + 3, 369 + 3) == 12);
 }
 
-TEST_CASE("terrain thumbnail: no TileSet attached keeps the frame-only fallback", "[battle_hud]") {
+TEST_CASE("terrain thumbnail: with no TileSet the slot shows the plate alone; the gold frame only "
+          "without SCRNPART",
+          "[battle_hud]") {
     Harness h;
     writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
     BattleHud hud;
@@ -1098,8 +1162,24 @@ TEST_CASE("terrain thumbnail: no TileSet attached keeps the frame-only fallback"
     IndexedFramebuffer fb;
     Camera cam(10, 10);
     hud.render(h.ctx, fb, m, cam);
+    CHECK(fb.pixel(226, 369) == kTerrainPlateFill[0][0]);
+    CHECK(fb.pixel(226 + 37, 369 + 17) == kTerrainPlateFill[0][0]);
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));
 
-    CHECK(fb.pixel(226, 369) == kInkGold);
+    m.state.units[0].side = 1;  // the right panel's own cell
+    hud.noteSelection(1, 0);
+    IndexedFramebuffer right;
+    hud.render(h.ctx, right, m, cam);
+    CHECK(right.pixel(320 + 239, 369) == kTerrainPlateFill[1][0]);
+
+    fs::remove(h.dir / "PICS" / "SCRNPART.LBM");
+    BattleHud bare;
+    bare.load(h.ctx.paths);
+    bare.noteSelection(0, 0);
+    m.state.units[0].side = 0;
+    IndexedFramebuffer frameOnly;
+    bare.render(h.ctx, frameOnly, m, cam);
+    CHECK(frameOnly.pixel(226, 369) == kInkGold);
 }
 
 // --- Task 13: strength-display formula ------------------------------------
@@ -1259,9 +1339,56 @@ TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's rea
     const int srcX = 7 * 43, srcY = 1 * 54;
     const uint8_t expected = sheet.pixels[size_t(srcY + 5) * size_t(sheet.width) + size_t(srcX + 5)];
 
-    // Left panel's portrait rect abs origin (6,369) -- see the synthetic
-    // "resolved leader + loaded sheet" test above for the same rect derivation.
-    CHECK(fb.pixel(6 + 5, 369 + 5) == expected);
+    // Left panel's portrait rect abs origin (6,369); 0049c080 blits at +2,+2 --
+    // see the synthetic "state-1 plate ... portrait at +2,+2" test above.
+    CHECK(fb.pixel(8 + 5, 371 + 5) == expected);
+}
+
+TEST_CASE("corpus: the compact portrait reads the gated record (FUN_0049d720 = 0044b7a0 + 0x7c): BULL1 "
+          "unit 2002 shows its attached commander Daniel Tyler on the Union half, Sherman otherwise",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 2002; });
+    REQUIRE(it != units.end());  // "Iron Brigade": own leader W.T. Sherman (portrait 34)
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(int(it - units.begin()));
+    REQUIRE(stateIdx.has_value());
+    const BattleUnit& bu = m.state.units[size_t(*stateIdx)];
+    REQUIRE(bu.attachedOrgIdx >= 0);
+    const int tylerIdx = m.state.orgs[size_t(bu.attachedOrgIdx)].commanderIdx;
+    REQUIRE(tylerIdx >= 0);
+    REQUIRE(m.set.roster.leaders[size_t(tylerIdx)].portraitGfxId == 25);      // Daniel Tyler
+    REQUIRE(m.set.roster.leaders[size_t(bu.leaderIdx)].portraitGfxId == 34);  // W.T. Sherman
+
+    BattleHud hud;
+    hud.load(paths);
+    hud.noteSelection(1, *stateIdx);
+    AppContext ctx;
+    ctx.paths = paths;
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    const IndexedImage sheet = loadLbm(paths.picsDir() / "ULEADER.LBM");
+    // Pixels of the right portrait (rect (320+19, 369) + 2,2) that differ from ULEADER cell `gfx`.
+    auto differsFromCell = [&](const IndexedFramebuffer& fb, int gfx) {
+        const int sx = (gfx % 14) * 43, sy = (gfx / 14) * 54;
+        int n = 0;
+        for (int y = 0; y < 54; ++y)
+            for (int x = 0; x < 43; ++x)
+                n += fb.pixel(341 + x, 371 + y) != sheet.pixels[size_t(sy + y) * size_t(sheet.width) + size_t(sx + x)];
+        return n;
+    };
+    Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
+    for (const int side : {1, 0}) {
+        m.state.currentSide = side;
+        IndexedFramebuffer fb;
+        hud.render(ctx, fb, m, cam);
+        CHECK(differsFromCell(fb, side == 1 ? 25 : 34) == 0);
+        CHECK(differsFromCell(fb, side == 1 ? 34 : 25) > 0);
+    }
 }
 
 TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (Infantry HQ) takes card 9",
@@ -1281,23 +1408,36 @@ TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (In
     CHECK(unitTypeCardFrame(m.state.units[size_t(*stateIdx)], unitTypes, false) == 9);
 }
 
-// engine/tests/fixtures/oracle48-left-stat-expanded.pgm: the left stat rect of
-// re/oracle/48-endturn-resupply-modal-and-full-panel.png (native crop origin
-// (70,367), unit-panel-strip.md), each of its 94 colours mapped one-to-one to a
-// SCRNPART palette index. The mapping was learned from this port's render (the
-// capture's colours sit up to 45 per channel off the palette), so the match is
-// structural: every pixel lands in the colour class the oracle's does, and no
-// oracle colour splits across two indices. Returns the 145x60 indices row-major.
-std::vector<uint8_t> loadOracle48StatRect() {
-    std::ifstream f(fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "oracle48-left-stat-expanded.pgm",
-                    std::ios::binary);
+// engine/tests/fixtures/oracle48-*.pgm (and oracle17-*.pgm, same format; there native = port - (4,5)): a rect of
+// re/oracle/48-endturn-resupply-modal-and-full-panel.png (an exact 2x of a native
+// 630x450 crop whose origin is the port's (7, 1); unit-panel-strip.md), each of
+// its colours mapped one-to-one to a SCRNPART palette index. The mapping was
+// learned from this port's render (the capture's colours sit up to 45 per channel
+// off the palette), so the match is structural: every pixel lands in the colour
+// class the oracle's does, and no oracle colour splits across two indices.
+// The mapping is not circular: the capture is SCRNPART's palette after one colour-profile conversion,
+// and a single global affine fit (linear light) from the real palette alone recovers the fixture's
+// index for 91 of 95 colours (the misses are near-black). A wrong cell or count breaks the bijection.
+// Returns the w x h indices row-major, empty if the file is missing or short.
+std::vector<uint8_t> loadOracleFixture(const char* name, int w, int h) {
+    std::ifstream f(fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / name, std::ios::binary);
     std::string line;
-    int fields = 0;  // "P5", "145 60", "255", skipping '#' comments
+    int fields = 0;  // "P5", "w h", "255", skipping '#' comments
     while (fields < 3 && std::getline(f, line))
         if (!line.empty() && line[0] != '#') ++fields;
-    std::vector<uint8_t> px(145 * 60);
+    std::vector<uint8_t> px(size_t(w) * size_t(h));
     f.read(reinterpret_cast<char*>(px.data()), std::streamsize(px.size()));
     return f ? px : std::vector<uint8_t>{};
+}
+
+// Pixels of fb's rect at (x0, y0) that differ from the w x h fixture.
+int differingFromFixture(const IndexedFramebuffer& fb, int x0, int y0, int w, int h,
+                         const std::vector<uint8_t>& fixture) {
+    int differing = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (fb.pixel(x0 + x, y0 + y) != fixture[size_t(y) * size_t(w) + size_t(x)]) ++differing;
+    return differing;
 }
 
 TEST_CASE("corpus: BULL1 unit 1003's expanded view matches oracle 48's stat rect pixel for pixel "
@@ -1345,13 +1485,159 @@ TEST_CASE("corpus: BULL1 unit 1003's expanded view matches oracle 48's stat rect
     IndexedFramebuffer fb;
     hud.render(ctx, fb, m, cam);
 
-    const std::vector<uint8_t> oracle = loadOracle48StatRect();
+    const std::vector<uint8_t> oracle = loadOracleFixture("oracle48-left-stat-expanded.pgm", 145, 60);
     REQUIRE(oracle.size() == 145u * 60u);
-    int differing = 0;
-    for (int y = 0; y < 60; ++y)
-        for (int x = 0; x < 145; ++x)
-            if (fb.pixel(kStatX[0] + x, kStatY + y) != oracle[size_t(y) * 145 + size_t(x)]) ++differing;
-    CHECK(differing == 0);
+    CHECK(differingFromFixture(fb, kStatX[0], kStatY, 145, 60, oracle) == 0);
+}
+
+TEST_CASE("corpus: BULL1 unit 1003's leader box, rank line and terrain plate border match oracle 48 "
+          "pixel for pixel",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    m.playerSide = 0;
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
+    REQUIRE(it != units.end());
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(int(it - units.begin()));
+    REQUIRE(stateIdx.has_value());
+    // Beauregard (BULL1.LDR 1000): f6/f7/f8/f10 = 86/81/83/99, rank 1008. Health 99
+    // rescales to identity, so no deltas, as the oracle shows.
+    const LeaderBoxStats box = leaderBoxStats(m.state, m.state.units[size_t(*stateIdx)]);
+    CHECK(box.value == std::array<int, 3>{86, 81, 83});
+    CHECK(box.delta == std::array<int, 3>{0, 0, 0});
+    CHECK(box.health == 99);
+    REQUIRE(box.leaderIdx >= 0);
+    const int rankIdx = m.state.leaders[size_t(box.leaderIdx)].rankIdx;
+    REQUIRE(rankIdx >= 0);
+    CHECK(m.set.ranks.rows[size_t(rankIdx)].raw.at(1) == "Brigadier Gen");
+
+    BattleHud hud;
+    hud.load(paths);
+    hud.noteSelection(0, *stateIdx);
+    Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(40, 398), cam));  // row 0 only
+    AppContext ctx;
+    ctx.paths = paths;
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    IndexedFramebuffer fb;
+    hud.render(ctx, fb, m, cam);
+
+    // The plate's column 0 (port x 6) is native x -1, off the capture: 68 columns.
+    const std::vector<uint8_t> boxFixture = loadOracleFixture("oracle48-left-leader-box.pgm", 68, 58);
+    REQUIRE(boxFixture.size() == 68u * 58u);
+    CHECK(differingFromFixture(fb, 7, 369, 68, 58, boxFixture) == 0);
+    // The leader slot, from its origin (7, 428) to the org slot at x 113.
+    const std::vector<uint8_t> rankFixture = loadOracleFixture("oracle48-left-rank-line.pgm", 106, 9);
+    REQUIRE(rankFixture.size() == 106u * 9u);
+    CHECK(differingFromFixture(fb, 7, 428, 106, 9, rankFixture) == 0);
+    // The terrain row's state-1 plate: its 2px border around the thumbnail (here
+    // absent, no TileSet). The oracle's 6 border colours map one to one; the
+    // inside is 0, not compared (the port's thumbnail cell is a proxy).
+    const std::vector<uint8_t> border = loadOracleFixture("oracle48-left-terrain-border.pgm", 75, 34);
+    REQUIRE(border.size() == 75u * 34u);
+    int borderCompared = 0, borderDiffering = 0;
+    for (int y = 0; y < 34; ++y)
+        for (int x = 0; x < 75; ++x)
+            if (const uint8_t want = border[size_t(y) * 75 + size_t(x)]; want != 0) {
+                ++borderCompared;
+                borderDiffering += fb.pixel(226 + x, 369 + y) != want;
+            }
+    CHECK(borderCompared == 75 * 34 - 71 * 30);
+    CHECK(borderDiffering == 0);
+}
+
+TEST_CASE("corpus: BULL1 unit 1003's expanded terrain lines read its own hex and class (hand-derived)",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
+    REQUIRE(it != units.end());
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(int(it - units.begin()));
+    REQUIRE(stateIdx.has_value());
+    const BattleUnit& bu = m.state.units[size_t(*stateIdx)];
+    // By hand from the files: hex 6134 has MHX elevation 5, terrain word 33025 =
+    // Grass 1 | Road 256 | Tree 32768 (TRANSFX: the combo row's Index is 0, so it
+    // decomposes to TERRFX ids 1, 6, 4) and no .TMD row. Unit type 2001 Infantry HQ
+    // is class 4, formation 0. TERRFX (class 4, formation 0) Natural / Prepared /
+    // Morale: Grass -4/0/0, Trees 2/0/0, Road 1/0/0.
+    REQUIRE(bu.hexId == 6134);
+    const MapHex& hex = m.set.map.hexes[size_t(61) * size_t(m.set.map.info.ysize) + 34];
+    const TerrainDataText text = terrainDataText(bu, hex, unitTypes, m.set.map, tileInfo, terrFx, transFx);
+    CHECK(text.height == "Height : 5");
+    CHECK(text.cover == "Cvr : -1/0");
+    CHECK(text.morale == "Morale : 0");
+}
+
+TEST_CASE("corpus: the compact portrait slots match oracle 17 pixel for pixel: plate, portrait at +2,+2, "
+          "and the sabres (Evans 3, Porter 3 and a half)",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    m.playerSide = 0;
+    auto stateIdxOf = [&](int id) {
+        const auto& units = m.set.roster.units;
+        const auto it = std::find_if(units.begin(), units.end(), [id](const UnitRecord& u) { return u.id == id; });
+        REQUIRE(it != units.end());
+        const std::optional<int> idx = m.state.stateIndexForRoster(int(it - units.begin()));
+        REQUIRE(idx.has_value());
+        return *idx;
+    };
+    const int evans = stateIdxOf(1006), porter = stateIdxOf(2009);  // Evans' Brigade, Porter's Brigade
+    const LeaderBoxStats evansBox = leaderBoxStats(m.state, m.state.units[size_t(evans)]);
+    const LeaderBoxStats porterBox = leaderBoxStats(m.state, m.state.units[size_t(porter)]);
+    CHECK(evansBox.value == std::array<int, 3>{73, 62, 64});   // v 670
+    CHECK(porterBox.value == std::array<int, 3>{81, 79, 78});  // v 790
+    CHECK(leaderRatingMarks(evansBox) == LeaderRatingMarks{3, false});
+    CHECK(leaderRatingMarks(porterBox) == LeaderRatingMarks{3, true});
+
+    BattleHud hud;
+    hud.load(paths);
+    hud.noteSelection(0, evans);
+    hud.noteSelection(1, porter);
+    AppContext ctx;
+    ctx.paths = paths;
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
+    IndexedFramebuffer fb;
+    hud.render(ctx, fb, m, cam);
+
+    // engine/tests/fixtures/oracle17-*-portrait-slot.pgm: the whole 69x58 portrait slot
+    // (plate, portrait at +2,+2, sabres) from re/oracle/17-battle-two-panels-vpflag.png
+    // (2x, native = port - (4,5)); the oracle's 85 and 73 colours map one to one onto
+    // SCRNPART indices. 0 marks a pixel not compared: the minimap window's border
+    // covers the right slot's x 58..68, y 0..1.
+    for (const auto& [name, x0] :
+         {std::pair{"oracle17-left-portrait-slot.pgm", 6}, {"oracle17-right-portrait-slot.pgm", 339}}) {
+        const std::vector<uint8_t> fixture = loadOracleFixture(name, 69, 58);
+        REQUIRE(fixture.size() == 69u * 58u);
+        int compared = 0, differing = 0;
+        for (int y = 0; y < 58; ++y)
+            for (int x = 0; x < 69; ++x)
+                if (const uint8_t want = fixture[size_t(y) * 69 + size_t(x)]; want != 0) {
+                    ++compared;
+                    differing += fb.pixel(x0 + x, 369 + y) != want;
+                }
+        CHECK(compared >= 69 * 58 - 22);
+        CHECK(differing == 0);
+    }
 }
 
 // --- Stage 31: the compact strip (re/notes/unit-panel-strip.md) -----------
@@ -1644,6 +1930,343 @@ TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's 
     CHECK(hud.handleEvent(UiEvent::mouseDown(482, 398), cam));
     CHECK(hud.expandedView(1));
     CHECK_FALSE(hud.expandedView(0));
+}
+
+TEST_CASE("Stage 33: each panel row toggles on its own sub-rect; toggle-all flips the three rows "
+          "independently and leaves the other side alone",
+          "[battle_hud]") {
+    using Row = BattleHud::PanelRow;
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    hud.noteSelection(0, 0);
+    hud.noteSelection(1, 0);
+    auto rows = [&](int side) {
+        return std::array<bool, 3>{hud.rowExpanded(side, Row::kLeader), hud.rowExpanded(side, Row::kStat),
+                                   hud.rowExpanded(side, Row::kTerrain)};
+    };
+    CHECK(rows(0) == std::array<bool, 3>{false, false, false});
+
+    // Left portrait rect (6,369,69,58), terrain rect (226,369,75,34); right
+    // panel rects sit 333 px further right (320 + 13).
+    CHECK(hud.handleEvent(UiEvent::mouseDown(40, 398), cam));
+    CHECK(rows(0) == std::array<bool, 3>{true, false, false});
+    CHECK(hud.handleEvent(UiEvent::mouseDown(263, 386), cam));
+    CHECK(rows(0) == std::array<bool, 3>{true, false, true});
+    CHECK(hud.handleEvent(UiEvent::mouseDown(40, 398), cam));
+    CHECK(rows(0) == std::array<bool, 3>{false, false, true});
+    hud.handleEvent(UiEvent::mouseDown(40, 398, /*right=*/true), cam);
+    CHECK(rows(0) == std::array<bool, 3>{false, false, true});
+    CHECK(hud.handleEvent(UiEvent::mouseDown(263 + 333, 386), cam));
+    CHECK(rows(1) == std::array<bool, 3>{false, false, true});
+
+    // {1, 2, 1} -> {2, 1, 2}: no sync.
+    hud.handleEvent(UiEvent::mouseDown(263, 386), cam);
+    hud.handleEvent(UiEvent::mouseDown(149, 398), cam);
+    REQUIRE(rows(0) == std::array<bool, 3>{false, true, false});
+    hud.toggleAllRows(0);
+    CHECK(rows(0) == std::array<bool, 3>{true, false, true});
+    CHECK(rows(1) == std::array<bool, 3>{false, false, true});
+    hud.toggleAllRows(0);
+    CHECK(rows(0) == std::array<bool, 3>{false, true, false});
+
+    // An empty panel (row states 0) goes to all on, and stays on.
+    hud.noteSelection(1, -1);
+    hud.toggleAllRows(1);
+    CHECK(rows(1) == std::array<bool, 3>{true, true, true});
+    hud.toggleAllRows(1);
+    CHECK(rows(1) == std::array<bool, 3>{true, true, true});
+}
+
+// --- Stage 33: the leader box (FUN_0049ba10) ------------------------------
+
+TEST_CASE("leaderBoxStats: the attached commander only for a current-side unit; rescale, clamp and "
+          "delta per stat",
+          "[battle_hud]") {
+    BattleState s;
+    LeaderState own;
+    own.u6 = 86;
+    own.u7 = 81;
+    own.u8 = 83;
+    own.health = 99;
+    LeaderState commander;
+    commander.u6 = 50;
+    commander.u7 = 60;
+    commander.u8 = 99;
+    commander.health = 60;  // factor 100 + (60 - 99) / 2 = 81
+    s.leaders = {own, commander};
+    s.orgs.resize(1);
+    s.orgs[0].commanderIdx = 1;
+    BattleUnit bu;
+    bu.side = 0;
+    bu.leaderIdx = 0;
+    bu.attachedOrgIdx = 0;
+
+    s.currentSide = 0;  // own side: 0044b220 / 0044b7a0 take the commander
+    LeaderBoxStats box = leaderBoxStats(s, bu);
+    CHECK(box.leaderIdx == 1);
+    CHECK(box.value == std::array<int, 3>{40, 48, 80});  // 50*81/100, 60*81/100, 99*81/100
+    CHECK(box.delta == std::array<int, 3>{-10, -12, -19});
+    CHECK(box.health == 60);
+
+    s.currentSide = 1;  // enemy side: the unit's own leader, health 99 -> identity
+    box = leaderBoxStats(s, bu);
+    CHECK(box.leaderIdx == 0);
+    CHECK(box.value == std::array<int, 3>{86, 81, 83});
+    CHECK(box.delta == std::array<int, 3>{0, 0, 0});
+    CHECK(box.health == 99);
+    // 0044aed0 has no side gate: combat still reads the commander.
+    CHECK(leaderInfluenceValue(s, bu, LeaderInfluenceSlot::kMoraleBlend) == 40.0);
+
+    // Clamp both B and I to 1..99; health above 99 raises I (the olive case).
+    s.leaders[0].u6 = 0;
+    s.leaders[0].u7 = 120;
+    s.leaders[0].u8 = 50;
+    s.leaders[0].health = 119;  // factor 110
+    box = leaderBoxStats(s, bu);
+    CHECK(box.value == std::array<int, 3>{1, 99, 55});
+    CHECK(box.delta == std::array<int, 3>{0, 0, 5});
+
+    bu.attachedOrgIdx = -1;
+    bu.leaderIdx = -1;  // no leader: 1s and no Hlth
+    box = leaderBoxStats(s, bu);
+    CHECK(box.leaderIdx == -1);
+    CHECK(box.value == std::array<int, 3>{1, 1, 1});
+    CHECK(box.delta == std::array<int, 3>{0, 0, 0});
+    CHECK_FALSE(box.health.has_value());
+}
+
+TEST_CASE("leaderBoxDeltaX: +0x31 for 1..9, >= 10 and -9..-1; +0x2f for <= -10; nothing at 0",
+          "[battle_hud]") {
+    for (const int d : {1, 9, 10, 42, -1, -9}) CHECK(leaderBoxDeltaX(d) == 0x31);
+    for (const int d : {-10, -19, -98}) CHECK(leaderBoxDeltaX(d) == 0x2f);
+    CHECK(leaderBoxDeltaX(0) == std::nullopt);
+}
+
+TEST_CASE("leader box: row 0 draws the state-2 plate, right-aligned labels, values and the signed "
+          "deltas in the olive and red strips; the name slot shows the rank",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    ldr.name = "A";  // 10px
+    BattleModel m = makeModel(0, {makeUnit(1, 0, /*leaderId=*/1, 99999, 0, 18, 31)}, {ldr});
+    LeaderState& L = m.state.leaders[0];
+    L.u6 = 50;   // health 119 (factor 110): I 55, delta +5 (olive)
+    L.u7 = 99;   // I 99 (clamped), delta 0
+    L.u8 = 10;   // I 11, delta +1
+    L.health = 119;
+    m.set.ranks.rows = {RankRow{1008, {"1008", "ABCDEFGH"}}};  // 80px
+    L.rankIdx = 0;
+    Camera cam(10, 10);
+    const int px = 6, py = 369;
+    auto cellIs = [](const IndexedFramebuffer& fb, int x, int y, uint8_t index) {
+        return fb.pixel(x, y + 2) == index && fb.pixel(x + 5, y + 2) == index;
+    };
+
+    const IndexedFramebuffer portrait = renderPanel(h, hud, m, 0);
+    CHECK_FALSE(rectHasIndex(portrait, px, py, 69, 58, kLeaderPlateFill[0]));
+    CHECK(portrait.pixel(7 + 5, 428 + 3) == kFontInk);    // leader name "A"
+    CHECK(portrait.pixel(7 + 60, 428 + 3) != kFontInk);
+
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(40, 398), cam));
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(px, py) == kLeaderPlateFill[0]);
+    CHECK(fb.pixel(px + 68, py + 57) == kLeaderPlateFill[0]);
+    for (const int y : {5, 0x10, 0x1b, 0x26}) {
+        CHECK(fb.pixel(px + 0x1e, y + py) == kFontInk);  // label ends at +0x20 - 2
+        CHECK(fb.pixel(px + 0x1f, y + py) == kLeaderPlateFill[0]);
+    }
+    // Infl 55 +5 olive; Org 99, no delta; Loyl 11 +1 olive; Hlth 119 in a w2 field.
+    CHECK(cellIs(fb, px + 0x22, py + 5, Harness::digitIndex(5)));
+    CHECK(cellIs(fb, px + 0x28, py + 5, Harness::digitIndex(5)));
+    CHECK(fb.pixel(px + 0x31, py + 5 + 2) == kLeaderPlateFill[0]);  // the pad cell is empty
+    CHECK(cellIs(fb, px + 0x37, py + 5, Harness::oliveIndex(5)));
+    CHECK(cellIs(fb, px + 0x28, py + 0x10, Harness::digitIndex(9)));
+    CHECK_FALSE(rectHasIndex(fb, px + 0x2f, py + 0x10, 0x14, 8, Harness::redIndex(0)));
+    CHECK(fb.pixel(px + 0x37, py + 0x10 + 2) == kLeaderPlateFill[0]);
+    CHECK(cellIs(fb, px + 0x22, py + 0x1b, Harness::digitIndex(1)));
+    CHECK(cellIs(fb, px + 0x37, py + 0x1b, Harness::oliveIndex(1)));
+    CHECK(cellIs(fb, px + 0x22, py + 0x26, Harness::digitIndex(1)));
+    CHECK(cellIs(fb, px + 0x28, py + 0x26, Harness::digitIndex(1)));
+    CHECK(cellIs(fb, px + 0x2e, py + 0x26, Harness::digitIndex(9)));
+    CHECK(fb.pixel(px + 0x37, py + 0x26 + 2) == kLeaderPlateFill[0]);  // Hlth has no delta
+    // The leader slot shows the rank name.
+    CHECK(fb.pixel(7 + 60, 428 + 3) == kFontInk);
+
+    // A two-digit positive delta fills both cells from +0x31: u6 50 at health
+    // 139 (factor 120) -> I 60, +10.
+    L.health = 139;
+    const IndexedFramebuffer olive10 = renderPanel(h, hud, m, 0);
+    CHECK(cellIs(olive10, px + 0x31, py + 5, Harness::oliveIndex(1)));
+    CHECK(cellIs(olive10, px + 0x37, py + 5, Harness::oliveIndex(0)));
+
+    // Red deltas: -5 (blank, 5 at +0x31) and -10 (blank, 1, 0 at +0x2f).
+    L.u6 = 50;
+    L.u7 = 60;
+    L.u8 = 99;
+    L.health = 79;  // factor 90: 45 / 54 / 89 -> -5 / -6 / -10
+    const IndexedFramebuffer red = renderPanel(h, hud, m, 0);
+    CHECK(red.pixel(px + 0x31, py + 5 + 2) == kLeaderPlateFill[0]);
+    CHECK(cellIs(red, px + 0x37, py + 5, Harness::redIndex(5)));
+    CHECK(cellIs(red, px + 0x37, py + 0x10, Harness::redIndex(6)));
+    CHECK(red.pixel(px + 0x2f, py + 0x1b + 2) == kLeaderPlateFill[0]);
+    CHECK(cellIs(red, px + 0x35, py + 0x1b, Harness::redIndex(1)));
+    CHECK(cellIs(red, px + 0x3b, py + 0x1b, Harness::redIndex(0)));
+    CHECK(cellIs(red, px + 0x22, py + 0x26, Harness::digitIndex(7)));
+}
+
+TEST_CASE("leader box: the right panel uses its own plate; an own-side unit's attached commander "
+          "names the leader slot",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    LeaderRecord own;
+    own.id = 1;
+    own.name = "A";
+    LeaderRecord cmd;
+    cmd.id = 2;
+    cmd.name = "ABCDEFGH";
+    OrgRecord org;
+    org.id = 5;
+    BattleModel m = makeModel(1, {makeUnit(1, 1, /*leaderId=*/1, 99999, 0, 18, 31)}, {own, cmd}, {org});
+    REQUIRE(m.state.orgs.size() == 1);
+    m.state.orgs[0].commanderIdx = 1;
+    m.state.units[0].attachedOrgIdx = 0;
+    const int nameX = 320 + 20;
+
+    m.state.currentSide = 0;  // the unit is the enemy's: its own leader
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 1);
+    CHECK(fb.pixel(nameX + 60, 428 + 3) != kFontInk);
+    m.state.currentSide = 1;
+    fb = renderPanel(h, hud, m, 1);
+    CHECK(fb.pixel(nameX + 60, 428 + 3) == kFontInk);
+
+    Camera cam(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(40 + 333, 398), cam));
+    fb = renderPanel(h, hud, m, 1);
+    CHECK(fb.pixel(320 + 19, 369) == kLeaderPlateFill[1]);
+    CHECK(fb.pixel(320 + 19 + 68, 369 + 57) == kLeaderPlateFill[1]);
+}
+
+// --- Stage 33: the leader-rating sabres (FUN_0049d7e0) ---------------------
+
+TEST_CASE("leaderRatingMarks: v = trunc(sum * 0.1) * 10 clamped to 0..1000; v/200 full marks, a half "
+          "at a remainder of 100 or more",
+          "[battle_hud]") {
+    auto marks = [](int infl, int org, int loyl) {
+        LeaderBoxStats box;
+        box.value = {infl, org, loyl};
+        return leaderRatingMarks(box);
+    };
+    CHECK(marks(1, 1, 1) == LeaderRatingMarks{0, false});     // no leader: sum 10, v 10
+    CHECK(marks(9, 10, 11) == LeaderRatingMarks{0, false});   // sum 99, v 90
+    CHECK(marks(10, 10, 10) == LeaderRatingMarks{0, true});   // sum 100, v 100
+    CHECK(marks(20, 20, 20) == LeaderRatingMarks{1, false});  // v 200
+    CHECK(marks(29, 29, 30) == LeaderRatingMarks{1, false});  // sum 293, v 290: remainder 90
+    CHECK(marks(30, 30, 30) == LeaderRatingMarks{1, true});   // v 300
+    CHECK(marks(73, 62, 64) == LeaderRatingMarks{3, false});  // oracle 17 Evans, v 670
+    CHECK(marks(81, 79, 78) == LeaderRatingMarks{3, true});   // oracle 17 Porter, v 790
+    CHECK(marks(99, 99, 99) == LeaderRatingMarks{4, true});   // v 990, the most there can be
+}
+
+TEST_CASE("leader-rating sabres: drawn in the compact portrait slot at +0x30 from +0x2e up, 0xb apart, "
+          "full marks then the half, colour 0 keyed, per-side cells; not with row 0 on",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    BattleModel m = makeModel(0, {makeUnit(1, 0, /*leaderId=*/1, 99999, 0, 18, 31)}, {ldr});
+    LeaderState& L = m.state.leaders[0];
+    L.u6 = L.u7 = L.u8 = 35;  // sum 4*35 + 3*70 = 350, v 350: one full mark and a half
+    const int px = 6, py = 369, sx = px + 0x30;
+
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(sx + 1, py + 0x2e) == kSabreFullFill[0]);
+    CHECK(fb.pixel(sx + 17, py + 0x2e + 9) == kSabreFullFill[0]);
+    CHECK(fb.pixel(sx, py + 0x2e) != kSabreFullFill[0]);  // column 0 keyed
+    CHECK(fb.pixel(sx + 1, py + 0x2e - 0xb) == kSabreHalfFill[0]);
+    CHECK_FALSE(rectHasIndex(fb, sx, py + 0x2e - 0x16, 18, 10, kSabreFullFill[0]));
+    CHECK_FALSE(rectHasIndex(fb, sx, py + 0x2e - 0x16, 18, 10, kSabreHalfFill[0]));
+
+    // The right panel: its own cells; 99/99/99 -> four full marks and a half at +2.
+    m.state.units[0].side = 1;
+    L.u6 = L.u7 = L.u8 = 99;
+    const int rsx = 320 + 19 + 0x30;
+    fb = renderPanel(h, hud, m, 1);
+    for (int i = 0; i < 4; ++i) CHECK(fb.pixel(rsx + 1, py + 0x2e - 0xb * i) == kSabreFullFill[1]);
+    CHECK(fb.pixel(rsx + 1, py + 0x2e - 0xb * 4) == kSabreHalfFill[1]);
+
+    // Row 0 on: the leader box replaces the portrait and its sabres.
+    Camera cam(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(40 + 333, 398), cam));
+    fb = renderPanel(h, hud, m, 1);
+    CHECK_FALSE(rectHasIndex(fb, rsx, py, 18, 58, kSabreFullFill[1]));
+}
+
+// --- Stage 33: the expanded terrain view (FUN_0049b420) -------------------
+
+TEST_CASE("terrainDataText: Height from elevGrid; Cvr natural/prepared and Morale from the unit's own "
+          "terrain effects; Cvr/Morale skipped when the lookup misses",
+          "[battle_hud]") {
+    rules_test::CombatFixture fx;
+    BattleModel m(rules_test::buildCombatSet(fx, {{1000, 0, 101, 9001, 501, 100}}));
+    fx.map.hexes[size_t(1 * 6 + 1)].elevGrid = 7;  // hexId 101
+    const BattleUnit& bu = m.state.units[0];
+    REQUIRE(bu.hexId == 101);
+    // The uniform Grass row: Prepared (col 12) 6, Natural (col 13) 2, Morale (col 16) 3.
+    const MapHex& hex = fx.map.hexes[size_t(1 * 6 + 1)];
+    TerrainDataText text = terrainDataText(bu, hex, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx);
+    CHECK(text.height == "Height : 7");
+    CHECK(text.cover == "Cvr : 2/6");
+    CHECK(text.morale == "Morale : 3");
+
+    BattleUnit unresolved = bu;
+    unresolved.unitTypeIdx = -1;
+    text = terrainDataText(unresolved, hex, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx);
+    CHECK(text.height == "Height : 7");
+    CHECK(text.cover.empty());
+    CHECK(text.morale.empty());
+}
+
+TEST_CASE("expanded terrain view: row 2 draws the three lines at +7 in the terrain-data font; without "
+          "the terrain tables only Height",
+          "[battle_hud]") {
+    Harness h;
+    rules_test::CombatFixture fx;
+    BattleModel m(rules_test::buildCombatSet(fx, {{1000, 0, 1, 9001, 501, 100}}));
+    m.set.map = fx.map;
+    Camera cam(10, 10);
+    const int tx = 226, ty = 369;
+    auto lineInked = [](const IndexedFramebuffer& fb, int x, int y) {
+        return rectHasIndex(fb, x, y, 10, 9, kTerrainInk);
+    };
+
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK_FALSE(rectHasIndex(fb, tx, ty, 75, 34, kTerrainInk));
+
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(263, 386), cam));
+    fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(tx + 7, ty + 4) == kTerrainInk);
+    CHECK(fb.pixel(tx + 6, ty + 4) != kTerrainInk);
+    CHECK_FALSE(rectHasIndex(fb, tx + 7, ty + 0xd, 10, 7, kTerrainInk));  // no Cvr line
+    CHECK_FALSE(lineInked(fb, tx + 7, ty + 0x15));                        // no Morale line
+    CHECK(fb.pixel(tx + 7, ty + 0xc - 1) == kTerrainInk);  // Height's last row (+4..+0xc)
+
+    hud.attachCombatTables(&fx.unitTypes, nullptr);
+    hud.attachTerrainTables(&fx.tileInfo, &fx.terrFx, &fx.transFx);
+    fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(tx + 7, ty + 0x10) == kTerrainInk);      // Cvr
+    CHECK(fb.pixel(tx + 7, ty + 0x14 + 8) == kTerrainInk);  // Morale's last row
+    CHECK(fb.pixel(tx + 7, ty + 0x14 + 9) != kTerrainInk);
 }
 
 TEST_CASE("expanded view helpers: weapon cell = Graphic ID - 1 within 63 cells; the Range branch "

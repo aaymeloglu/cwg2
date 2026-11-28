@@ -264,4 +264,9 @@ const FontAtlas::CarveSpec kNameplateFontSpec{
     /*cellWidth=*/10,  /*cellHeight=*/9,    /*lineAdvance=*/9,
     /*name=*/"nameplate-title (DAT_005e0618)"};
 
+const FontAtlas::CarveSpec kTerrainDataFontSpec{
+    /*primaryCol=*/0,  /*primaryRow=*/0x7d, /*extCol=*/300, /*extRow=*/0x86,
+    /*cellWidth=*/10,  /*cellHeight=*/9,    /*lineAdvance=*/9,
+    /*name=*/"terrain-data (DAT_005e05c8)"};
+
 }  // namespace cwg2

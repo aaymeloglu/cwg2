@@ -311,15 +311,13 @@ bool BattleScreenInput::armCharge() {
     const int chargeCol = findColumn(unitTypes_, "Charge?");
     if (cellIntAt(unitTypes_, unit.unitTypeIdx, chargeCol, 0) == 0) return false;
 
-    // Idempotent by construction (set true, not toggled): a second click on
-    // an already-armed unit re-plays the Charge voice and leaves the flag
-    // exactly as armed as before. This port's own simplified reading of the
-    // pin's raw compact/expanded-view (`DAT_005286c8[panel*3]==1/==2`) split
-    // -- this port's panel click has no such split (the "Toggle Unit Data"
-    // expanded view here toggles on a SEPARATE stat-sub-rect click,
-    // battle_hud.h's own expandedView() citation, not the whole-panel click
-    // this gesture answers), so there is no second click-meaning to
-    // reproduce; every panel click on an eligible unit arms it.
+    // Arms every time (set true, not toggled): a second click on an
+    // already-armed unit re-plays the Charge voice and leaves it armed. The
+    // original toggles: input_HandleUnitActionClick is called with the charge
+    // row (param_2 3 / 7) and reads that row's own state, so state 1 arms
+    // (voice, DAT_004f4924 = 1) and state 2 disarms (DAT_004f4924 = 0); the
+    // 0x502 for zone 0x35d then flips the row via FUN_00478b00(3). Not ported:
+    // an existing deviation, #142.
     chargeArmed_[size_t(side)] = true;
     hud_.setChargeArmed(side, true);  // push the render-state mirror -- see its own citation
     playUnitVoice(unitIdx, SoundFxAction::kCharge);
@@ -335,14 +333,30 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     // Left-click gesture grammar (owner's playtest rule, Stage 6 BUG 3b +
     // pass 4):
     //  - enemy-occupied hex   -> ATTACK (issueAttackOrder);
-    //  - FRIENDLY-occupied hex -> MOVE iff it's a legal move destination for
-    //    the selected unit (a legal 2-unit STACK), else INERT;
+    //  - FRIENDLY-occupied hex -> on the current side's panel unit's own hex,
+    //    toggle that panel's rows (Stage 33, below); else MOVE iff it's a
+    //    legal move destination for the selected unit (a legal 2-unit
+    //    STACK), else INERT;
     //  - empty hex -> MOVE (issueMoveOrder); for an indirect weapon, the
     //    attack path when no move was issued (Stage 14 #10, P-2).
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
     if (!occupants.empty()) {
         if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
             return issueAttackOrder(hexId);
+        // input_HandleMapClick (004161e0:41695a-4169b9): a click on the hex of
+        // the current side's selected unit (DAT_005e0644) sends 0x502/0xffff to
+        // that side's panel -- toggle all three rows -- and returns without a
+        // move (416bac). It is a hex test, so the other unit of a 2-stack
+        // matches too. The current side's selection is its panel's unit
+        // (resolvePanelUnit), not model_.selectedUnit, which a right-click on
+        // an enemy moves. The pinned gates the port carries: battle phase (this
+        // screen), no attack in progress (the attack modals swallow input), and
+        // BattleScreen's own human-turn gate.
+        if (const std::optional<int> panelUnit = resolvePanelUnit(model_.state.currentSide);
+            panelUnit && model_.state.units[size_t(*panelUnit)].hexId == hexId) {
+            hud_.toggleAllRows(model_.state.currentSide);
+            return std::nullopt;
+        }
         // FRIENDLY-occupied hex. Pass 4 (owner's rule): route to a MOVE when
         // it's a legal move destination -- a legal 2-unit STACK. orders.md §3's
         // pinned stacking gate is an occupancy CAP OF 2, class-agnostic:

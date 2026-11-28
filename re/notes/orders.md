@@ -329,13 +329,15 @@ called out prominently below, not just in the Unpinned list.**
    NON-routed branch, entered only once the routed/Rally branch at the top
    of the function has already been ruled out): `movePoints(+0xa0) > 1` AND
    `UNITTYPE[type].col12 != 0` (`g_UnitTypeTable+0x58`, 0-indexed column 12,
-   header `Charge?`, `docs/formats/spread.md:46-55`) → panel display flag
-   `(&DAT_005286c8)[panel*3]` (armed by `0047ad20:53` to `1` — compact
-   default — on a fresh panel select; flipped to `2` by `FUN_00478b00`'s
-   toggle, the "Toggle Unit Data" expanded view this port does not have)
-   `==1` → `audio_PlayUnitSfx(unit,4,1)` (SOUNDFX action 4 = Charge) +
-   `DAT_004f4924=1`; `==2` → `DAT_004f4924=0`; either way
-   `SendMessageA(hwnd,0x502,...)` (panel repaint). Read whole and confirmed
+   header `Charge?`, `docs/formats/spread.md:46-55`) → the charge row's own
+   state `(&DAT_005286c8)[param_2]`, `param_2` = 3 (left panel) or 7
+   (right), the row this click is called with (Stage 33: rows 0-2 are the
+   portrait/stat/terrain toggles; set to `1` on a fresh panel select by
+   `0047ad20:53`) `==1` → `audio_PlayUnitSfx(unit,4,1)` (SOUNDFX action 4 =
+   Charge) + `DAT_004f4924=1`; `==2` → `DAT_004f4924=0`; either way
+   `SendMessageA(hwnd,0x502,...)`, whose zone-0x35d/0x35e handler flips the
+   row via `FUN_00478b00(3)`. So the click toggles: state 1 arms, state 2
+   disarms. The port arms on every click (#142). Read whole and confirmed
    verbatim against the brainstorm's citation — no correction.
 2. **Cursor/mode affordance** — `input_GetSelectedUnitMode` (`00417bc0`,
    read whole): routed (`outcomeCode==2`) → mode 1 iff `movePoints >=
@@ -956,6 +958,9 @@ paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
   message instead of building a command — this is a distinct special hex
   marker (looks like an org/HQ-panel trigger, not a class-pair gate) and
   fires on hex identity, not on what's occupying it.
+  (Stage 33: `DAT_005e0644` is the selected unit's own hex, so this is the
+  click on the selected unit's hex that toggles that player's panel views;
+  unit-panel-strip.md "Stage 33 pins".)
 - **`input_PickUnitAtPixel`** (the hint-string/cursor-text picker, not a
   gesture handler — confirmed again): DOES read the CURRENTLY-SELECTED
   unit's own class, but only to flag it naval/fixed (`class==0xb||0xc`,

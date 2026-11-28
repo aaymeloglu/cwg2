@@ -255,13 +255,9 @@ public:
     // own-side unit (same "the panel's OWN displayed unit, not model_.
     // selectedUnit" framing prepareManualRally's own fix-round citation
     // documents), `mp > 1`, and UNITTYPE.TXT's own "Charge?" column != 0 for
-    // that unit's type. Idempotent by construction (armed=true set every
-    // time the gate passes, not toggled) -- a second click on an
-    // already-armed unit re-plays the Charge voice and leaves the flag
-    // exactly as armed as before, matching this port's own simplified
-    // reading of the pin's raw `DAT_005286c8[panel*3]==1/==2` compact-vs-
-    // expanded-view split (this port's panel click has no such split -- see
-    // this method's own .cpp citation for the full reasoning). Returns
+    // that unit's type. Arms every time the gate passes, not toggled; the
+    // original's click toggles the charge row's own state (arm at 1, disarm
+    // at 2), a deviation tracked as #142 (this method's .cpp citation). Returns
     // whether the gesture actually armed anything (false = gate failed, no
     // state change, no voice) so BattleScreen's panel-click dispatch can
     // fall through cleanly. Plays SoundFxAction::kCharge (SOUNDFX action 4)
@@ -386,7 +382,7 @@ public:
     std::optional<RestModalRequest> prepareRestModal() const;
 
     // Stage 10 Task 12 (orders.md "1a. Manual Rally", battle_hud.h's own
-    // panelClicked citation): the preview half of the unit-panel Rally
+    // modeIconClicked citation): the preview half of the unit-panel Rally
     // click -- PC_UNIT1 -> input_HandleUnitActionClick's own outcomeCode==2
     // top-level branch. Targets whatever unit the CLICKED PANEL is showing
     // (hud_.lastSelected(currentSide) -- battle_hud.h's own noteSelection

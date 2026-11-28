@@ -1721,6 +1721,7 @@ void BattleScreen::enter(AppContext& ctx) {
         // above and, per attachTileSet's own established lifetime contract,
         // outlive this screen's hud_ member.
         hud_.attachCombatTables(&unitTypes_, &weapons_);
+        hud_.attachTerrainTables(&tileInfo_, &terrFx_, &transFx_);  // same lifetime contract
 
         // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
         // phaseMusic reads the same file the same way -- a compile-time-read,
@@ -2016,14 +2017,13 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             return;
         }
         // Stage 10 Task 12: PC_UNIT1 -> input_HandleUnitActionClick (00417d20)
-        // -- a click on the CURRENTLY ACTING side's own unit panel
-        // (battle_hud.h's own panelClicked/panelRect citations: panel 0 is
-        // the LEFT/Confederate panel, panel 1 the RIGHT/Union one, each
-        // independently tracking that SIDE's own last selection -- not
-        // mirrored by turn the way the button strip is). gating on
-        // panelClicked(currentSide) here is what "the unit's own portrait/
-        // status box" (orders.md's own framing) means in hotseat play --
-        // clicking the OTHER side's (read-only) panel is not this gesture.
+        // -- a click on the CURRENTLY ACTING side's own mode icon (battle_hud.h's
+        // modeIconClicked: 0043d060's zone 0x35d is the left panel's icon for
+        // player 0, 0x35e the right panel's for player 1; panel 0 is the
+        // LEFT/Confederate panel, panel 1 the RIGHT/Union one, each tracking
+        // that SIDE's own last selection, not mirrored by turn the way the
+        // button strip is). The OTHER side's icon is not this gesture, and the
+        // panel's row toggles (portrait / stat / terrain) never reach it.
         // prepareManualRally's own fix-round citation has WHICH unit this
         // resolves to (the panel's own displayed unit, hud_.lastSelected
         // (currentSide) -- NOT necessarily model_.selectedUnit, which a
@@ -2035,7 +2035,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // gesture -- not routed) means this click instead tries the Charge
         // arm gesture (armCharge's own 00417d20 gate; a no-op, silent
         // "nothing armed" if that gate fails too).
-        if (!aiTurn && !e.rightButton && hud_.panelClicked(e, model_.state.currentSide)) {
+        if (!aiTurn && !e.rightButton && hud_.modeIconClicked(e, model_.state.currentSide)) {
             if (!handleManualRallyClick(ctx)) input_.armCharge();
             return;
         }

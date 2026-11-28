@@ -348,7 +348,296 @@ step 7. Roster `+0xd4` = .UDT field 26 at load (`00405ff0` case 0x1a ->
 
 ### Unresolved
 
-- Who sends `0x502` with `wParam 0xffff` (toggles rows 0-2 together) is not
-  pinned.
-- Row 2 expanded terrain (`FUN_0049b420`) not read.
-- Whether the persisted toggle copies are saved with a game is not checked.
+- ~~Who sends `0x502` with `wParam 0xffff`~~: pinned, "Stage 33 pins" below.
+- ~~Row 2 expanded terrain (`FUN_0049b420`) not read~~: pinned below.
+- ~~Whether the persisted toggle copies are saved~~: they are not. Their only
+  readers and writers are `00478b00`, `0047b590` and `0047b510`, and no save
+  code touches them. They start at 1 with each run of the exe.
+
+## Stage 33 pins
+
+Same conventions as the Stage 32 section: positions are relative to the
+element's sub-rect origin (`DAT_005f44ec[idx*0x48] +8/+0xc` plus the panel
+offset args, i.e. the port's `layout.<rect>` + panel origin).
+
+### Row 2 expanded: `FUN_0049b420` (terrain slot, row 2 state 2)
+
+Dispatch: `ui_DrawUnitPanelElements` (`0049afd0`) calls `FUN_004793b0` for rows
+2/6; when `[0x4ec244]` (`g_ScenarioLoaded`) != 0 it calls `FUN_0049b420` if
+`DAT_005286c8[row*3] == 2`, else `FUN_0049b890` (the compact thumbnail), with
+the same five args (`004793c8-004793f8`; Ghidra drops them on the call).
+
+Unit pick: as every other element (`49b427-49b4fe`): left `0x34c` = the
+selected unit (`DAT_005e1730`) when `g_CurrentPlayer == 0`, else the defender
+(`g_DefendingUnitNum`); right `0x34f` mirrored. Hex = roster `+0x8c`
+(currentHex). With no unit it reads two uninitialised locals (`49b500/49b504`)
+and normally returns at the `hex == -1` test; the port draws nothing. Then
+`FUN_004b79b0(unit)` (fog gate; no-op in the port, all-visible).
+
+Draw, in order (`49b52e-49b70b`):
+
+1. **Thumbnail, unchanged.** `render_DrawTileCell(0, &DAT_00518690 + cell*0x28,
+   fb, x+2, y+2, 0x280, 0)` with `cell = FUN_0049b720(hex +0xc)`: the identical
+   call `FUN_0049b890` makes. The expanded view is the compact thumbnail with
+   three text lines over it, not a replacement.
+2. Text, all `FUN_004d5760(buf, DAT_005e05c8, fb, x, y, 0, 0)` (preserve ink,
+   kerned, as the weapon name in the expanded stat block), at x = +7:
+
+   | y | format (literal) | value |
+   |---|---|---|
+   | +4 | `"Height : %d"` (`004f6d04`) | hex record `+0x38` (`[8*i + 0x636378]`, stride 0xa8) = MHX field 6, the port's `MapHex::elevGrid` |
+   | +0xc | `"Cvr : %d/%d"` (`004f6cf8`) | first `E+0x2c` (Natural), then `E+0x28` (Prepared). Pushes at `49b66f-49b676`: `[ebx+0x28]` first, `[ebx+0x2c]` last, so the first `%d` is `+0x2c` |
+   | +0x14 | `"Morale : %d"` (`004f6cec`) | `E+0x38` (TERRFX col 16 Morale) |
+
+   `E = state_BuildTerrainEffects(roster + unit*0xf8, hex record)` (`00414c40`,
+   call `49b5a1`): the panel unit's own class and formation at its own hex.
+   The Cvr line is skipped when `unit < 0` (`49b66a`), which only the
+   uninitialised path can reach.
+3. Returns 0. No hover or extra assets.
+
+Font `DAT_005e05c8` = `render_BuildFont(FONTS.LBM, 0, 0x7d, 300, 0x86, 10, 9, 9)`
+(`0049fa20:29`). Ink: body 127 (255,231,103), shadow 112 (19,7,0). **No port
+carve exists.** `kNameplateFontSpec` is row 0xac: same glyphs (fonts.md), but
+recoloured (114 body, 126 shadow), so it can't be reused. This needs a new
+`CarveSpec {0, 0x7d, 300, 0x86, 10, 9, 9}`.
+
+Plate (`0049afd0` base+state): terrain row cells `DAT_004f2cbc[0..5]` =
+SCRNPART 75x34 (`0x4b x 0x22`) opaque, at x = `0x4b*i`, y = `0x111`
+(`004554b0.c:60-66`). The base is [0] left and [3] right (`00478560:34`,
+`0044e000:30` `DAT_004f2cbf`). State 1 is cell 1 (`0x4b`,`0x111`) left and
+cell 4 (`0x12c`,`0x111`) right; state 2 is cell 2 (`0x96`,`0x111`) left and
+cell 5 (`0x177`,`0x111`) right. Pixel check: cell 1 == cell 4 and cell 2 ==
+cell 5. Cells 1 and 2 differ only inside the 71x30 inner area at +2,+2, which
+the opaque thumbnail covers, so the state-2 plate shows no visible change.
+Ported in Stage 33: the port draws the row's plate (state 1 or 2) at the
+sub-rect origin when the panel has a unit, then the thumbnail at +2,+2, so the
+plate's 2px border shows. That border matches oracle 48 and oracle 17
+(left panel) exactly (`oracle48-left-terrain-border.pgm`).
+
+Port mapping: the values are `terrainEffectSum(bu, unitTypes, map, tileInfo,
+terrFx, transFx, bu.hexId, &TerrFxRow::coverNatural / coverPrepared / morale)`
+(`rules/movement.h`; it already folds in the `.TMD` overlay, cols 0/3/4)
+and `MapHex::elevGrid`. `BattleHud` holds only `unitTypes_`/`weapons_`
+(`attachCombatTables`) and the TileSet. The terrain tables `tileInfo_`,
+`terrFx_` and `transFx_` live on `BattleScreen` and need plumbing into the
+HUD. The original asserts when the effects record misses
+(combat_eligibility.h). On `resolved == false` the port should skip the
+Cvr/Morale lines, which is the never-invent contract. Whether any shipped
+unit misses on its own hex was not checked; the assert suggests none does.
+
+Oracle: no shot shows row 2 expanded. Checked the bottom panels of 12-19,
+21-28, 43-48 and 60, and the crops 24, 29 and 35. Every shot with a panel
+shows the compact thumbnail. Shots 20, 31, 39 and 40 have no panel in frame.
+
+### Toggle-all: `0x502` with `wParam 0xffff`
+
+Handler (`00478560:50-64` left, `0044e000:49-63` right): `0xffff` calls
+`FUN_00478b00` on rows 0, 1 and 2 (right: 4, 5 and 6), each **independently**:
+`new = 2 - (state == 2)`, written to the live row state and its persisted copy
+(`DAT_004f6be0/be4/be8`, `004f6bd4/bd8/bdc`, all 1 in the image). The charge
+row is not touched. It then calls `FUN_0047b610(0|1)`: that clears
+`g_DefendingUnitNum`/`DAT_005e0648` if the defender is on the current side,
+which doesn't happen in normal play, and invalidates that panel. The rows are
+not synced. Live states {row0 1, row1 2, row2 1} become {2, 1, 2}. An empty
+panel (all 0) goes to all 2. The port needs three flags per side; the
+existing row-1 rule `expanded = empty || !expanded` applies per row.
+
+Three senders exist. Two are live in battle, and one is dead.
+
+**1. Map click on the selected unit's hex (live)**, `input_HandleMapClick`
+(`004161e0`). The call chain is `main_MainWindowProc` WM_LBUTTONDOWN (0x201)
+-> `HandleMapClick(wParam & MK_SHIFT ? 1 : 0)`, and WM_LBUTTONDBLCLK (0x203)
+-> `HandleMapClick(1)` (`0045eae0:103-133`). Both messages first pass
+`FUN_004869b0(1)`, and the 0x203 path also needs `g_ScenarioLoaded`. The
+battle path never reads `param_1`: its only read is `4166ae`, in the editor
+branch. So single, shift and double clicks act the same. Gates, in order:
+
+- `DAT_004ffa08 == 0` (leader-assign mode off).
+- not editor mode.
+- `DAT_004f1264 == 0` and `DAT_004f1268 == 0`.
+- `FUN_00475620(col,row)`: the hex is valid.
+- `g_NumUnits >= 1`.
+- phase in `0x3a0..0x3a1`.
+- `g_AttackInProgress (0x4f2794) == 0`.
+- the `417a50` pixel hit-test returned non-zero (`41686b`).
+- `0 <= DAT_005e1730 < g_NumUnits`.
+
+Then `4752d0(g_CurrentPlayer, -1, col, row)` classifies the hex, and every
+branch reaches `41695a`: `if (hexRec+0x0 == DAT_005e0644)`. Hex record `+0x0`
+is the hex's own id. `DAT_005e0644` is the hex of `DAT_005e1730`, the current
+side's selected unit. Its writers all store
+`g_UnitDataTable[DAT_005e1730].currentHex` or the equivalent, and
+`input_ResolveClickTarget` (`00417010:115-140`) writes it only for a friendly
+right-click; an enemy right-click writes `DAT_005e0648`/`g_DefendingUnitNum`
+instead. When the hex matches, it sends `0x502/0xffff` to the panel of
+`g_CurrentPlayer`: Unit1 (`DAT_005e05f0`) for 0, Unit2 (`DAT_005e05f8`) for 1
+(`416962-4169b9`). It then calls `FUN_0047b610(0|1)` and jumps to `416b72`,
+which returns at `416bac` for a friendly hex, so no move is issued.
+
+This hex-identity test is what `orders.md`'s "same-hex-marker" guess was. It
+fires for any click on that hex, including the other unit of a 2-stack. The
+hint "LC for Data, RC Select stacked unit" (oracle 18) is its hover text.
+
+- **Double-click:** every class has style `0x1023` = CS_VREDRAW | CS_HREDRAW
+  | CS_OWNDC | CS_BYTEALIGNCLIENT (`00419de0:10`, one shared WNDCLASS). It
+  lacks CS_DBLCLKS (0x0008), so the mouse never delivers 0x203, and the 0x203
+  case in `main_MainWindowProc` is unreachable by mouse. #138's "double-click
+  (0x203)" doesn't happen. A physical double-click is two 0x201s everywhere,
+  so it toggles twice, on the map and on a panel zone alike: no net change.
+  That is a harmless quirk; the port matches it by treating each press as a
+  click, with no click-count special case.
+- **Port:** the selection to compare against is
+  `BattleScreenInput::resolvePanelUnit(currentSide)`'s hex
+  (`hud_.lastSelected`, always a unit of that side), not
+  `model_.selectedUnit`, which can be a right-clicked enemy. The friendly
+  branch of `handleMapLeftClick` already excludes `selHex` from moves; that
+  case becomes the toggle.
+
+**2. Menu commands 0x9c9a / 0x9c9b (dead in the shipped game).**
+`state_ProcessMenuCommand` (`004d1043-004d10da`): gate `FUN_004869b0(1)`,
+log "PM change conf window" / "PM change union window", send `0x502/0xffff`
+to Unit1 (`0x9c9a`) or Unit2 (`0x9c9b`), then `FUN_0047b610(0|1)`. The target
+panel is fixed. It is not chosen per player: Unit1 is the Confederate panel
+and Unit2 the Union panel, since each shows the selected unit or the
+defender of that side. The phase switch reaches these cases in battle
+(`g_CurrentPhase < 0x3b2`).
+
+**No input can send them.** The evidence:
+- `LoadMenuA` is called only with 0x66 (102, play) and 0x67 (103, editor)
+  (`main_CreateMainWindow` `00419810:49-51`, the editor swap
+  `004d03b0:666,694`). No call loads 106 or 107 (imports: `LoadMenuA` only in
+  `00419810`/`004d03b0`).
+- Oracle 56 shows the live top-level menus "File / Game Controls / Display /
+  Officer's Reports / Reports / Help". That is menu 102; 106/107 have an
+  "Options" popup.
+- The only accelerator table, 107 (0x6b, `00419810:78`), has no entry for
+  0x9c9a/0x9c9b. It binds Ctrl-C to 0x9c74 (Command Tent) and Ctrl-A to
+  0x9ccf (Save As).
+- A byte scan of the whole file for `9a 9c` / `9b 9c` finds:
+  - `0x418065`: inside an instruction (`mov ebx,[edx+0x9c]`).
+  - `0x7ee5f2`/`0x7ee636`: menu 106.
+  - `0x7ef2ae`/`0x7ef2f2`: menu 107.
+  - `0x802b46` (`9b 9c` only): bitmap 357's pixel data.
+
+  The resource directory walk confirms each. No code or other resource
+  carries the ids.
+- The resource instance can be a language DLL (`FUN_00484970`: `edll`/`fdll`/
+  `gdll`/`sdll.dll` on a command-line digit). None ships, so the instance is
+  the exe.
+
+Menus 106/107, which hold "Toggle &Confederate Data\tCtrl-C" / "Toggle
+&Union Data\tCtrl-U" and "Command &Tent\tCtrl-A", are an unreferenced layout
+(menu.md "Menus 106/107"). The port's `buildBattleMenu102` and its Ctrl-C =
+Command Tent binding match the live game.
+
+**3. `FUN_0045f350:64-72` (dead in battle).** It is reached only from
+WM_LBUTTONDOWN when `g_ScenarioLoaded == 0` (`0045eae0:111-114`) and from the
+legacy `ai_CommitOrder`; both are dead in battle (combat.md "Dyntrace
+2026-07-11"). It mirrors sender 1 for the non-DRL engine. Not ported.
+
+### Leader box: delta digit strips and the helper
+
+`render_BuildFontFixed(FONTS.LBM, x, 0x19, 6, 8, 8)` (`0049fa20:24-25`; six
+args pushed, `49fb2b-49fb39`; Ghidra's 5-param signature drops the last,
+equal to cellH, so its role is moot): 11 cells of 6x8, cell i at
+(x + 6i, 0x19), digits 0-9 then cell 10 blank. The cell table is filled
+left to right with no wrap (`004d6480`).
+
+| font | x | ink (body, shadow) | cell 10 |
+|---|---|---|---|
+| `DAT_005e0640` (values) | 0 | 34 black, 127 | empty |
+| `DAT_005f44dc` (d >= 0) | `0x92` | 212 olive (75,103,23), 126 | empty |
+| `DAT_005f4d64` (d < 0) | `0xdb` | 132 red (183,0,7), 126 | empty |
+
+All three strips use the same glyph shapes (checked against FONTS.LBM). Colour 0
+is transparent, as in `drawPanelNumber`.
+
+`FUN_004d6520` draws `sprintf("%d", d)` of the **signed** delta, so '-' is a
+non-digit and takes cell 10, which is empty. The red strip carries no minus
+glyph; red alone marks the sign. Width 2 left-pads `2 - len` blank cells. The
+digits land at (relative to the portrait rect, row y):
+
+| d | start x | cells drawn | digit ink x |
+|---|---|---|---|
+| 1..9 | +0x31 | blank, d | +0x37 |
+| >= 10 | +0x31 | d1, d2 | +0x31, +0x37 |
+| -9..-1 | +0x31 | '-' (blank), d | +0x37 |
+| <= -10 | +0x2f | '-' (blank), d1, d2 | +0x35, +0x3b |
+
+Nothing is drawn at d == 0 (`0 < |d|`, `0049ba10.c:63-69`). Port:
+`drawPanelNumber` hard-codes `kDigitSrcY` and a strip x of 0. Give it a strip-x
+parameter, or a strip descriptor, and pass the signed text.
+
+**Record picker (0044b220 / 0044b7a0 gate).** Both functions copy the unit's
+own leader, then replace it with the attached org's commander iff roster
+`+0xc0 != 99999` **and** (`unit.side == g_CurrentPlayer` **or** the
+`+0x8c` flag is set). The flag is .LDR field 13: 0 in all shipped data, and
+written only by the unported `00427f50`. `0044b220` tests the commander's
+flag; `0044b7a0` tests `g_LeaderTable[unitIdx]`'s, a harmless index slip. In
+the port both reduce to:
+
+```
+panelLeaderIdx(state, bu) =
+    (bu.attachedOrgIdx valid && bu.side == state.currentSide)
+        ? state.orgs[bu.attachedOrgIdx].commanderIdx   // -1 = no leader
+        : bu.leaderIdx
+L = state.leaders[panelLeaderIdx]          // includes minted leaders
+B(s) = clamp(L.s, 1, 99)                              // 0044b7a0, no rescale
+I(s) = clamp(leaderHealthRescale(L.s, L.health), 1, 99) // 0044b220 at difficulty 0
+Infl/Org/Loyl = I(u6/u7/u8), delta = I - B; Hlth = L.health (raw +0x78, no clamp)
+rank text (row 0 state 2) = rank name of L.rankIdx
+```
+
+This differs from `leaderInfluenceValue` (`0044aed0`) in one way: `0044aed0`
+takes the commander on attachment alone, with no side gate. Factor the
+record pick out of `leaderInfluenceValue` so both share `leaderHealthRescale`
+and the clamp. Don't call it with a slot and expect the gated record. With no
+leader (index -1), B and I read 1, as `leaderInfluenceValue`'s 0 -> clamp
+does; Hlth has no defined value, so draw the box without it or skip it
+(implementer's call; no shipped unit lacks a leader).
+
+**The olive strip is unreachable in the port.** The rescale factor is
+`100 + (health - 99)/2`, which is <= 100 for health <= 100. Health is 99 at
+most in data (ldr.md f10), never raised, and only lowered by wounds, so
+I <= B. Deltas are red, and only for a leader below health 98. Positive
+deltas come only from the difficulty != 0 echelon blends (`0044b220` lines
+46-111; the first also needs `OrgTable[unit org].level != 0`, the second
+`level` not 0/1 and no commander copy). Those are unported everywhere (#54).
+Port the olive branch for fidelity anyway; a unit test can drive it
+directly.
+
+**Out of scope, but seen:** the name strip's leader slot (`0049aa30`) also
+reads this gated `0044b7a0` record. For an own-side unit with an attached
+org, the original shows the commander's name; the port draws `bu.leaderIdx`
+in all cases. This is an issue draft if any shipped .UDT sets field 22.
+
+### Leader-rating sabres (`FUN_0049d7e0`)
+
+Called only by `FUN_0049c080` (the compact portrait, row 0 state 1), right after
+the portrait blit (`render_DrawTileCell` at sub-rect +2,+2). Pinned from #143 and
+checked against the decompilation.
+
+- **Rating:** `input_BuildSelectedUnitInfo(unit)` (`0044b220`), then
+  `v = trunc((4*Infl + 3*(Org+Loyl)) * 0.1) * 10` (`fmul [0x4ea558]` = 0.1,
+  `__ftol`), clamped to 0..1000. Infl/Org/Loyl are `0044b220`'s I values, the
+  port's `leaderBoxStats().value`.
+- **Count:** `full = v*10/2000`; one half mark when `99 < v - 200*full`.
+- **Sprites:** `sprite_PutSprite` of 18x10 SCRNPART cells, transparent flag 1
+  (`004554b0:91-94`, colour 0 keyed): left (`param_1` 0) full `DAT_004f2d88`
+  (0x1f0,0x5f), half `DAT_004f2d8c` (0x1de,0x5f); right full `DAT_004f2d90`
+  (0x216,0x5f), half `DAT_004f2d94` (0x204,0x5f).
+- **Placement:** relative to the portrait element's sub-rect (`DAT_005f44ec
+  [idx*0x48] +8/+0xc` plus the panel offsets; the port's `layout.portrait` +
+  panel origin): x +0x30, y from +0x2e, 0xb up per mark (asserts y >= 0), the
+  full marks first, then the half.
+- **Oracle 17:** Evans (73/62/64, v 670) shows 3; Porter (81/79/78, v 790)
+  shows 3 and a half.
+- **Plate and portrait (ported, Stage 33):** `FUN_0049afd0` draws the row's
+  base + state cell at the sub-rect origin after its no-unit early returns
+  (`0049afd0` head; the first fog branch always blits, the second (`0049afd0.c:125-131`) only when `FUN_004b79b0(DAT_005e1730) != 0`, the current player's own selection, which the port's all-visible ruling makes always true), so the compact slot gets the
+  state-1 plate (SCRNPART y 0x5f row, cell 1 (0x45) left / 4 (0x114) right,
+  69x58 opaque) only when the panel has a unit. `FUN_0049c080` then blits the
+  portrait at sub-rect +2,+2 (`render_DrawTileCell`), then the sabres. The
+  port's whole compact slot matches oracle 17 pixel for pixel
+  (`oracle17-{left,right}-portrait-slot.pgm`; the minimap window's border
+  covers 11x2 pixels of the right slot, left out).

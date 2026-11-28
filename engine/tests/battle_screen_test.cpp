@@ -15,6 +15,7 @@
 #include <string>
 
 #include "assets/indexed_image.h"
+#include "assets/lbm.h"
 #include "battle/battle_model.h"
 #include "battle/hex_geometry.h"
 #include "corpus_util.h"
@@ -63,8 +64,8 @@ using cwg2::test::makeBareMap;
 using cwg2::test::resolveTestRoster;
 using cwg2::test::makeSet;
 using cwg2::test::makeTestModel;
-using cwg2::test::confedPanel;
-using cwg2::test::clickConfedPanel;
+using cwg2::test::confedModeIcon;
+using cwg2::test::clickConfedModeIcon;
 using cwg2::test::installMenuFont;
 using cwg2::test::readLines;
 using cwg2::test::linesWithPrefix;
@@ -686,8 +687,8 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
     CHECK_FALSE(s.undoEmpty());                            // a move order WAS issued (undoable)
 }
 
-TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
-          "(does not move-onto-self, does not reject)", "[battle_screen]") {
+TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex issues no move "
+          "(does not move-onto-self, does not reject; Stage 33 toggles the panel instead)", "[battle_screen]") {
     Harness h;
     BattleScreen s(makeStackedTestModel());  // units 0 and 2 both at hex 505
     s.enter(h.ctx);
@@ -695,7 +696,7 @@ TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.hud().messageText() == "");
 
-    // Left-click the selected unit's own (stacked, friendly) hex: inert.
+    // Left-click the selected unit's own (stacked, friendly) hex: no order.
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 5);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
 
@@ -703,6 +704,49 @@ TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
     CHECK(s.model().state.units[0].hexId == 505);  // nothing moved
     CHECK(s.undoEmpty());
     CHECK(s.hud().messageText() == "");            // no rejection message
+}
+
+TEST_CASE("Stage 33: a left click on the current side's panel unit's hex toggles all three panel rows "
+          "and issues no move, also after a right-clicked enemy took model.selectedUnit",
+          "[battle_screen]") {
+    using Row = BattleHud::PanelRow;
+    Harness h;
+    BattleScreen s(makeStackedTestModel());  // units 0 and 2 at hex 505; the enemy at 1010
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.hud().lastSelected(0) == 0);
+    auto rows = [&] {
+        return std::array<bool, 3>{s.hud().rowExpanded(0, Row::kLeader), s.hud().rowExpanded(0, Row::kStat),
+                                   s.hud().rowExpanded(0, Row::kTerrain)};
+    };
+    auto leftClickOwnHex = [&] {
+        const ScreenXY sxy = hexToScreen(*s.camera(), 5, 5);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+    };
+    REQUIRE(rows() == std::array<bool, 3>{false, false, false});
+
+    leftClickOwnHex();
+    CHECK(rows() == std::array<bool, 3>{true, true, true});
+    CHECK_FALSE(s.hud().rowExpanded(1, Row::kStat));  // the other side's panel is untouched
+    CHECK(s.model().state.units[0].hexId == 505);
+    CHECK(s.model().state.units[0].mp == 5);
+    CHECK(s.undoEmpty());
+
+    // The stack-mate shown in the panel: the same hex, the same toggle.
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(s.hud().lastSelected(0) == 2);
+    leftClickOwnHex();
+    CHECK(rows() == std::array<bool, 3>{false, false, false});
+
+    // A right-clicked enemy moves model.selectedUnit but not the side-0 panel.
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));
+    REQUIRE(*s.model().selectedUnit == 1);
+    leftClickOwnHex();
+    CHECK(rows() == std::array<bool, 3>{true, true, true});
+    CHECK(s.model().state.units[0].hexId == 505);
+    CHECK(s.model().state.units[2].hexId == 505);
+    CHECK(s.undoEmpty());
 }
 
 TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachability, "
@@ -3236,6 +3280,38 @@ TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped pr
     }
 }
 
+TEST_CASE("corpus: BattleScreen hands the HUD its terrain tables: BULL1 unit 1003's row 2 draws the Cvr "
+          "and Morale lines",
+          "[corpus]") {
+    const fs::path root = corpusRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    AppContext ctx;
+    const GameDataPaths paths{root};
+    ctx.paths = paths;
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.hud().lastSelected(0).has_value());
+
+    IndexedFramebuffer compact;
+    s.render(ctx, compact);
+    s.handleEvent(ctx, UiEvent::mouseDown(263, 386));  // the left terrain rect (226,369,75,34)
+    REQUIRE(s.hud().rowExpanded(0, BattleHud::PanelRow::kTerrain));
+    IndexedFramebuffer expanded;
+    s.render(ctx, expanded);
+    // Below the Height line (+4..+0xc) only the Cvr and Morale lines draw, and
+    // only with the terrain tables attached.
+    int changed = 0;
+    for (int y = 369 + 0xd; y < 369 + 0x1d; ++y)
+        for (int x = 226 + 7; x < 226 + 75; ++x) changed += compact.pixel(x, y) != expanded.pixel(x, y);
+    CHECK(changed > 0);
+}
+
 TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "
          "FUN_004b7660 (battlefield.md SELECTION LOGIC / CAMERA CENTRING)",
          "[corpus]") {
@@ -4344,7 +4420,7 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
 
 // ---------------------------------------------------------------------------
 // Stage 10 Task 12: the unit-panel click -> manual Rally flow (orders.md "1a.
-// Manual Rally", battle_hud.h's own panelClicked citation, battle_screen_
+// Manual Rally", battle_hud.h's own modeIconClicked citation, battle_screen_
 // input.h's own prepareManualRally citation). Every fixture below reuses
 // makeTestModel()'s own unit 0 (Confederate, hex 505, unitTypeId 9001, men
 // 100, movePoints 5) via a Harness built with kUnitTypeTextWithMp (this
@@ -4361,7 +4437,7 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
 // class 4's own 0.95 threshold), 0.016 for stat9=1 (comfortably short even
 // with the full roll-5 bonus added to friendlyCount).
 
-// confedPanel()/clickConfedPanel() moved to battle_screen_test_util.h (Stage
+// confedModeIcon()/clickConfedModeIcon() moved to battle_screen_test_util.h (Stage
 // 11 T5a DRY fold) once charge_screen_test.cpp became a second consumer.
 
 // A fresh model for the fixtures below -- BattleScreen itself is neither
@@ -4409,12 +4485,24 @@ TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -> 00417d20]: a panel click on a routed
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
 
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));  // sanity: nothing open before the click
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     char expected[512];
     std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
     CHECK(BattleScreenTestApi::rallyModal(s)->message() == expected);
+}
+
+TEST_CASE("Stage 33 [RE 0043d060 zone 0x35d]: a portrait click on a routed unit toggles the leader "
+          "box and opens no Rally modal") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(40, 398));  // the left portrait rect (6,369,69,58)
+    CHECK(s.hud().rowExpanded(0, BattleHud::PanelRow::kLeader));
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
+    clickConfedModeIcon(s, h.ctx);
+    CHECK(BattleScreenTestApi::rallyModalOpen(s));
 }
 
 TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed, affordable "
@@ -4424,7 +4512,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed,
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     char expected[512];
@@ -4446,7 +4534,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a SUCCEEDING confirm commits 'Y' -- ou
 
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes (ConfirmModal's own Enter==choose(true))
@@ -4482,7 +4570,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a FAILING confirm commits 'B' -- outco
 
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
@@ -4511,7 +4599,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: No on the confirm modal leaves state byte-unc
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
     const BattleState before = s.model().state;
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
@@ -4533,7 +4621,7 @@ TEST_CASE("Stage 10 Task 12 [RE]: a panel click on a NON-routed selected unit is
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].outcomeCode == 0);  // active, not routed
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     CHECK_FALSE(rec.noticeShown);
 }
@@ -4546,7 +4634,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition A]: MP below the unit type
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/4, /*moralePool=*/1000);
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(rec.noticeShown);
     CHECK(rec.noticeText == kRallyNotEnoughMpText);
@@ -4560,7 +4648,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition B]: pool below rallyCost r
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/0);
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(rec.noticeShown);
     char expected[512];
@@ -4585,7 +4673,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: an AI-controlled current side's own routed-un
     // No opening-modal dismiss/auto-select needed -- aiControlsCurrentSide()
     // gates the click before prepareManualRally's own selection read matters.
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     CHECK_FALSE(rec.noticeShown);
 }
@@ -4601,7 +4689,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: a panel click while another modal is already 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // opens resupplyModal_
     REQUIRE(s.resupplyModalOpen());
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(s.resupplyModalOpen());  // the earlier modal is still the one owning input
 }
@@ -4621,7 +4709,7 @@ TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -- PC_UNIT1, the panel's own unit] (fix
     REQUIRE(*s.model().selectedUnit == 1);
     REQUIRE(s.hud().lastSelected(0) == 0);
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));  // still targets unit 0, NOT the now-selected unit 1
     char expected[512];
     std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
@@ -4647,7 +4735,7 @@ TEST_CASE("Stage 10 Task 12 [RE] (fix round, inverse guard): the panel's own dis
     REQUIRE(*s.model().selectedUnit == 1);
     REQUIRE(s.model().state.units[*s.model().selectedUnit].outcomeCode == 2);  // global cursor IS routed
 
-    clickConfedPanel(s, h.ctx);  // side 0's own panel still shows unit 0, active
+    clickConfedModeIcon(s, h.ctx);  // side 0's own panel still shows unit 0, active
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
 }
 
@@ -4682,7 +4770,7 @@ TEST_CASE("Stage 10 Task 12c [INV]: render() draws the open Rally confirm modal 
     s.render(h.ctx, fbBefore);
     REQUIRE(countIndex(fbBefore, 63) == 0);  // nothing open yet -- no wood frame anywhere
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     IndexedFramebuffer fbOpen;

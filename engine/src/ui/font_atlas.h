@@ -173,5 +173,10 @@ extern const FontAtlas::CarveSpec kSmallFontSpec;  // DAT_005e0660, list, h9
 // (DAT_005e05c8), distinct from the row-0x23/0xd4 family -- so this is its
 // own carve, not a reuse of kSmallFontSpec.
 extern const FontAtlas::CarveSpec kNameplateFontSpec;  // DAT_005e0618, nameplate title, h9
+// The unit panel's expanded terrain lines (FUN_0049b420): render_LoadFonts
+// (0049fa20:29) `DAT_005e05c8 = render_BuildFont(g_FontSheetMain,0,0x7d,300,0x86,
+// 10,9,9)`, row 0x7d's own gold ink (body 127, shadow 112). kNameplateFontSpec is
+// its recolour twin, so it is not a reuse.
+extern const FontAtlas::CarveSpec kTerrainDataFontSpec;  // DAT_005e05c8, h9
 
 }  // namespace cwg2

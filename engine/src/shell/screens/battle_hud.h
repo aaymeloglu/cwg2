@@ -10,8 +10,11 @@
 #include "battle/tile_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "shell/screen.h"
+#include "ui/font_atlas.h"
 #include "ui/widget.h"
 
 namespace cwg2 {
@@ -100,6 +103,50 @@ WeaponTextLines weaponTextLines(int range, int power, int handToHand);
 // the rest/dig-in leader cap (rules::restDigInCap). {org, health}.
 std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit& unit);
 
+// Leader box (FUN_0049ba10, the portrait slot with row 0 on; unit-panel-strip.md
+// "Leader box" and "Leader box: delta digit strips and the helper"). The record
+// is unitLeaderRecordIdx's kAttachedOwnSide pick (0044b220 / 0044b7a0), which the
+// name strip's leader slot (0049aa30) also reads. value = I, 0044b220's rescaled
+// and clamped stat; delta = I - B, B being 0044b7a0's clamped raw stat. Order
+// Infl / Org / Loyl = u6 / u7 / u8. health is the record's raw +0x78, unset with
+// no leader (B and I then read 1, as leaderInfluenceValue's 0 -> clamp does).
+struct LeaderBoxStats {
+    int leaderIdx = -1;  // BattleState::leaders index, -1 = none
+    std::array<int, 3> value{1, 1, 1};
+    std::array<int, 3> delta{};
+    std::optional<int> health;
+};
+LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit);
+// x of a delta's first digit cell, relative to the portrait rect (0049ba10.c:63-69):
+// +0x31, or +0x2f for d <= -10 (its '-' takes a cell); nullopt at d == 0 (not drawn).
+std::optional<int> leaderBoxDeltaX(int delta);
+
+// Leader-rating sabres beside the compact portrait (FUN_0049d7e0, called by
+// 0049c080; unit-panel-strip.md "Leader-rating sabres"): v = trunc((4*Infl +
+// 3*(Org+Loyl)) * 0.1) * 10 clamped to 0..1000 over the leader box's I values;
+// full = v*10/2000 marks, plus a half mark when v - 200*full >= 100.
+struct LeaderRatingMarks {
+    int full = 0;
+    bool half = false;
+    bool operator==(const LeaderRatingMarks&) const = default;
+};
+LeaderRatingMarks leaderRatingMarks(const LeaderBoxStats& box);
+
+// Expanded terrain view (FUN_0049b420, row 2 on; unit-panel-strip.md "Row 2
+// expanded"): the three text lines over the compact thumbnail, for the unit at
+// its own hex. height reads MHX field 6 (hex +0x38, MapHex::elevGrid); cover is
+// "Cvr : natural/prepared" (TERRFX cols 13/12 plus the .TMD overlay, E+0x2c then
+// E+0x28) and morale "Morale : n" (col 16 plus .TMD col 0), both from
+// state_BuildTerrainEffects (00414c40) = terrainEffectSum. cover / morale are
+// empty when the lookup misses (the original asserts; the port never invents a
+// value). `hex` is the map hex at unit.hexId.
+struct TerrainDataText {
+    std::string height, cover, morale;
+};
+TerrainDataText terrainDataText(const BattleUnit& unit, const MapHex& hex, const SpreadTable& unitTypes,
+                                const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                const TransFxTable& transFx);
+
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and
 // "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
@@ -156,7 +203,8 @@ std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit
 // RESOLVED (Stage 8, issue #8; Stage 32): the stat identities stat7=
 // Organization, stat8=Health, stat9=Morale and the per-side "Toggle Unit
 // Data" view (expandedView()), drawn as the original's expanded stat block
-// (0049c5e0). Still deferred: the leader box (Infl/Org/Loyl/Hlth, #136).
+// (0049c5e0). Stage 33: the leader box (row 0, #136) and the expanded terrain
+// view (row 2). Still deferred: the leader-box pips (#140).
 class BattleHud {
 public:
     BattleHud() = default;
@@ -196,6 +244,17 @@ public:
     void attachCombatTables(const SpreadTable* unitTypes, const SpreadTable* weapons) {
         unitTypes_ = unitTypes;
         weapons_ = weapons;
+    }
+
+    // Borrowed, same lifetime contract as attachTileSet: the terrain tables
+    // BattleScreen loads at enter(), for the expanded terrain view's Cvr and
+    // Morale lines (terrainDataText). Optional: without them (or without the
+    // combat tables' UNITTYPE) those two lines are skipped; Height still draws.
+    void attachTerrainTables(const TileInfoTable* tileInfo, const TerrFxTable* terrFx,
+                             const TransFxTable* transFx) {
+        tileInfo_ = tileInfo;
+        terrFx_ = terrFx;
+        transFx_ = transFx;
     }
 
     // Which side is currently taking its turn. Stage 6 Task 7: BattleScreen
@@ -260,7 +319,7 @@ public:
     // --- Bottom-bar geometry, CODE-EXACT (see battle_hud.cpp) ---
     static Rect bottomBarRect();
     // 0 = left/Confederate, 1 = right/Union. Stage 7 Task 6 left this UNWIRED
-    // (see panelClicked below for the click handler that now fills that gap):
+    // (see modeIconClicked below for the click handler that now fills that gap):
     // the original's SOUNDFX.TXT Action 4 (Charge) is played by
     // input_HandleUnitActionClick (00417d20), called from PC_UNIT1's own
     // unit-info-panel window (ui_Unit1WndProc 00478500, ui.md's window-class
@@ -275,16 +334,16 @@ public:
     // on the non-routed branch of this same panel click, so the deferral
     // this comment used to flag no longer applies to either branch.
     static Rect panelRect(int side);
-    // True iff this MouseDown lands inside panelRect(side) -- same
-    // buttonClicked()-shaped hit test (left button only), for BattleScreen's
-    // own Stage 10 Task 12 manual-Rally click dispatch (PC_UNIT1 ->
-    // input_HandleUnitActionClick, panelRect's own citation above). Pure
-    // geometry, like buttonClicked: it does not consume the event or read/
-    // write any BattleHud state (the stat-sub-rect toggle inside
-    // handleEvent() above is a SEPARATE, narrower hit test on the same
-    // panel and already handles its own click independently of this one).
-    bool panelClicked(const UiEvent& e, int side) const {
-        return e.type == UiEvent::MouseDown && !e.rightButton && panelRect(side).contains(e.x, e.y);
+    // The mode/orders icon's screen rect (element 0x35b / 0x35c) for `side`.
+    static Rect modeIconRect(int side);
+    // True iff this left MouseDown lands on modeIconRect(side): the Rally /
+    // Charge click (input_HandleUnitActionClick 00417d20). 0043d060 builds its
+    // only zones, 0x35d (left panel) and 0x35e (right), from the unmodified
+    // rect of element 0x35b, the mode icon -- not the whole panel, so the
+    // portrait / stat / terrain row toggles (handleEvent) never reach it. Pure
+    // geometry, like buttonClicked.
+    bool modeIconClicked(const UiEvent& e, int side) const {
+        return e.type == UiEvent::MouseDown && !e.rightButton && modeIconRect(side).contains(e.x, e.y);
     }
     static Rect messageRect();
     // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
@@ -375,20 +434,25 @@ public:
     // once the pointer leaves the map.
     void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
 
-    // Stage 8 (issue #8): the original's stat sub-rect toggles between TWO
-    // views on a click -- ui_DrawUnitStatBlock (compact strip, the default)
-    // and ui_DrawUnitStatBlockExpanded ("Toggle Unit Data": weapon picture and
-    // the nine labelled stats; the org-name slot shows commandStructure) --
-    // battlefield.md's Stage 8 unit-detail-panel section,
-    // reached in the original via message-bar hint id 103 over the stat
-    // sub-rect. handleEvent() flips this per side on a left MouseDown inside
-    // that side's own stat rect (kLeftLayout.stat/kRightLayout.stat, offset
-    // by panelRect(side)); drawUnitPanel() reads it to pick which of the two
-    // renders. Test seam, same shape as lastSelected().
-    bool expandedView(int side) const {
+    // The panel's three click-toggled rows (unit-panel-strip.md "Three toggles
+    // per panel"): row 0 the portrait slot (leader box, "Toggle Leader Data"),
+    // row 1 the stat block ("Toggle Unit Data", the expanded block 0049c5e0),
+    // row 2 the terrain thumbnail ("Toggle Terrain Data", 0049b420). A left
+    // MouseDown on a row's own sub-rect flips that row only (handleEvent);
+    // toggleAllRows() is the 0x502/0xffff path. All start off (compact),
+    // matching the persisted copies' initial 1.
+    enum class PanelRow { kLeader = 0, kStat = 1, kTerrain = 2 };
+    static constexpr int kPanelRows = 3;
+    bool rowExpanded(int side, PanelRow row) const {
         if (side < 0 || side > 1) return false;
-        return expandedView_[size_t(side)];
+        return rowExpanded_[size_t(side)][size_t(row)];
     }
+    // Row 1, the Stage 32 "Toggle Unit Data" view.
+    bool expandedView(int side) const { return rowExpanded(side, PanelRow::kStat); }
+    // 0x502 with wParam 0xffff (00478560:50-64, 0044e000:49-63): each of rows
+    // 0-2 is flipped independently by FUN_00478b00, so the rows are not synced.
+    // The charge row is not touched.
+    void toggleAllRows(int side);
 
     // Stage 11 Task 5: the shared truth backing the mode/orders icon's ON/OFF
     // half (drawUnitPanel's own citation) -- BattleScreenInput::armCharge()/
@@ -418,12 +482,21 @@ private:
     // `fp` is the fire estimate drawUnitPanel computes for both views.
     void drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
                                const BattleUnit& bu, int side, int sx, int sy, std::optional<int> fp) const;
+    // FUN_0049b420's text lines at terrain rect origin (tx, ty).
+    void drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model, const BattleUnit& bu, int tx,
+                         int ty) const;
+    // FUN_0049ba10 at portrait rect origin (px, py).
+    void drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side, int px,
+                       int py) const;
     // Turn-schedule night flag for the current turn (TurnController::isNight),
     // cached per turn because it re-reads TURNTIME.TXT.
     bool nightNow(const AppContext& ctx, const BattleModel& model) const;
     void drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                      const Camera& cam) const;
 
+    // FUN_00478b00: new = 2 - (state == 2). An empty panel's row state is 0
+    // (FUN_0047b590 / FUN_0047b510), so a toggle there always turns the row on.
+    void toggleRow(int side, PanelRow row);
     int hoverButtonIndex() const;
     Rect clampedMinimapRect(int x, int y) const;
     // The "is this point HUD chrome" predicate handleEvent's return value is
@@ -443,6 +516,12 @@ private:
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
     const SpreadTable* unitTypes_ = nullptr;  // borrowed; see attachCombatTables()
     const SpreadTable* weapons_ = nullptr;    // borrowed; see attachCombatTables()
+    const TileInfoTable* tileInfo_ = nullptr;  // borrowed; see attachTerrainTables()
+    const TerrFxTable* terrFx_ = nullptr;
+    const TransFxTable* transFx_ = nullptr;
+    // The expanded terrain lines' font (kTerrainDataFontSpec), carved from
+    // FONTS.LBM in load(); unset when the sheet is missing (no lines drawn).
+    std::optional<FontAtlas> terrainFont_;
     int currentSide_ = 0;             // see setCurrentSide()
     bool undoEnabled_ = false;        // see setUndoEnabled()
 
@@ -457,9 +536,8 @@ private:
     std::array<std::optional<int>, 2> lastSelected_{};
     // See setChargeArmed()'s own citation -- pushed render-state, not truth.
     std::array<bool, 2> chargeArmed_{};
-    // See expandedView()'s own citation. Defaults to false (compact strip) per
-    // side, matching the original's own default (DAT_005286c8/d4 != 2).
-    std::array<bool, 2> expandedView_{};
+    // See rowExpanded()'s citation: [side][row], true = row state 2.
+    std::array<std::array<bool, kPanelRows>, 2> rowExpanded_{};
     std::string mapHint_;
 
     int mapCols_ = 0, mapRows_ = 0;
