@@ -705,6 +705,49 @@ TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
     CHECK(s.hud().messageText() == "");            // no rejection message
 }
 
+TEST_CASE("Stage 33: a left click on the current side's panel unit's hex toggles all three panel rows "
+          "and issues no move, also after a right-clicked enemy took model.selectedUnit",
+          "[battle_screen]") {
+    using Row = BattleHud::PanelRow;
+    Harness h;
+    BattleScreen s(makeStackedTestModel());  // units 0 and 2 at hex 505; the enemy at 1010
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.hud().lastSelected(0) == 0);
+    auto rows = [&] {
+        return std::array<bool, 3>{s.hud().rowExpanded(0, Row::kLeader), s.hud().rowExpanded(0, Row::kStat),
+                                   s.hud().rowExpanded(0, Row::kTerrain)};
+    };
+    auto leftClickOwnHex = [&] {
+        const ScreenXY sxy = hexToScreen(*s.camera(), 5, 5);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+    };
+    REQUIRE(rows() == std::array<bool, 3>{false, false, false});
+
+    leftClickOwnHex();
+    CHECK(rows() == std::array<bool, 3>{true, true, true});
+    CHECK_FALSE(s.hud().rowExpanded(1, Row::kStat));  // the other side's panel is untouched
+    CHECK(s.model().state.units[0].hexId == 505);
+    CHECK(s.model().state.units[0].mp == 5);
+    CHECK(s.undoEmpty());
+
+    // The stack-mate shown in the panel: the same hex, the same toggle.
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(s.hud().lastSelected(0) == 2);
+    leftClickOwnHex();
+    CHECK(rows() == std::array<bool, 3>{false, false, false});
+
+    // A right-clicked enemy moves model.selectedUnit but not the side-0 panel.
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));
+    REQUIRE(*s.model().selectedUnit == 1);
+    leftClickOwnHex();
+    CHECK(rows() == std::array<bool, 3>{true, true, true});
+    CHECK(s.model().state.units[0].hexId == 505);
+    CHECK(s.model().state.units[2].hexId == 505);
+    CHECK(s.undoEmpty());
+}
+
 TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachability, "
           "not just current-position reach", "[battle_screen]") {
     // Owner's rule (item 5): an enemy is UNSHADED iff the selected unit can

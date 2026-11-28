@@ -343,6 +343,20 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     if (!occupants.empty()) {
         if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
             return issueAttackOrder(hexId);
+        // input_HandleMapClick (004161e0:41695a-4169b9): a click on the hex of
+        // the current side's selected unit (DAT_005e0644) sends 0x502/0xffff to
+        // that side's panel -- toggle all three rows -- and returns without a
+        // move (416bac). It is a hex test, so the other unit of a 2-stack
+        // matches too. The current side's selection is its panel's unit
+        // (resolvePanelUnit), not model_.selectedUnit, which a right-click on
+        // an enemy moves. The pinned gates the port carries: battle phase (this
+        // screen), no attack in progress (the attack modals swallow input), and
+        // BattleScreen's own human-turn gate.
+        if (const std::optional<int> panelUnit = resolvePanelUnit(model_.state.currentSide);
+            panelUnit && model_.state.units[size_t(*panelUnit)].hexId == hexId) {
+            hud_.toggleAllRows(model_.state.currentSide);
+            return std::nullopt;
+        }
         // FRIENDLY-occupied hex. Pass 4 (owner's rule): route to a MOVE when
         // it's a legal move destination -- a legal 2-unit STACK. orders.md §3's
         // pinned stacking gate is an occupancy CAP OF 2, class-agnostic:
