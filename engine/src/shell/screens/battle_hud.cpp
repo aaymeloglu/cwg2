@@ -694,16 +694,14 @@ const MapHex* hexAtId(const ScenarioMap& map, int hexId) {
 std::string terrainHeightLine(const MapHex& hex) { return "Height : " + std::to_string(hex.elevGrid); }  // 004f6d04
 }  // namespace
 
-std::optional<TerrainDataText> terrainDataText(const BattleUnit& unit, const SpreadTable& unitTypes,
-                                               const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                               const TerrFxTable& terrFx, const TransFxTable& transFx) {
-    const MapHex* hex = hexAtId(map, unit.hexId);
-    if (!hex) return std::nullopt;
+TerrainDataText terrainDataText(const BattleUnit& unit, const MapHex& hex, const SpreadTable& unitTypes,
+                                const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                const TransFxTable& transFx) {
     auto effect = [&](int TerrFxRow::*field) {
         return terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, field);
     };
     TerrainDataText text;
-    text.height = terrainHeightLine(*hex);
+    text.height = terrainHeightLine(hex);
     // 004f6cf8 "Cvr : %d/%d": E+0x2c (Natural) is pushed last, so it prints first.
     const TerrainEffectSum natural = effect(&TerrFxRow::coverNatural);
     const TerrainEffectSum prepared = effect(&TerrFxRow::coverPrepared);
@@ -803,6 +801,11 @@ void BattleHud::noteSelection(int side, int stateIdx) {
 Rect BattleHud::bottomBarRect() { return {0, kBarY, kPanelW * 2, kBarH}; }
 
 Rect BattleHud::panelRect(int side) { return {side == 0 ? 0 : kPanelW, kBarY, kPanelW, kPanelH}; }
+
+Rect BattleHud::modeIconRect(int side) {
+    const Rect panel = panelRect(side);
+    return offsetBy((side == 0 ? kLeftLayout : kRightLayout).modeIcon, panel.x, panel.y);
+}
 
 Rect BattleHud::messageRect() { return kMessage; }
 
@@ -1192,16 +1195,16 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     if (rowExpanded(side, PanelRow::kLeader)) {
         drawLeaderBox(fb, *font, box, side, portraitRect.x, portraitRect.y);
     } else {
-        // Leader portrait (Round-3 Item 1; its record pick, 0049c080, is not
-        // pinned, so it stays on bu.leaderIdx): real blit when the unit's leader
-        // resolves (bu.leaderIdx, Task 6 -- see the name-draw citation above)
-        // AND that side's sheet loaded; the pinned frame stays as the missing/
+        // Leader portrait (Round-3 Item 1): 0049c080 reads the portrait id
+        // through FUN_0049d720 = FUN_0044b7a0(unit) + 0x7c, the same gated
+        // record as the name strip and the leader box (box.leaderIdx). Real
+        // blit when that leader resolves AND that side's sheet loaded; the pinned frame stays as the missing/
         // unresolved-leader fallback (HQ-less units, a failed load) -- never a
         // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM for
         // Union, keyed off the UNIT's own side (bu.side, Task 6), same
         // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
         // split uses.
-        const int leaderIdx = bu.leaderIdx;
+        const int leaderIdx = box.leaderIdx;
         const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
         // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row -> fall
         // to the pinned placeholder frame below, the same fallback HQ-less units use.
@@ -1268,7 +1271,8 @@ void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model
     const MapHex* hex = hexAtId(model.set.map, bu.hexId);
     if (!hex) return;  // the original's no-unit path returns at hex == -1
     const TerrainDataText text = unitTypes_ && tileInfo_ && terrFx_ && transFx_
-                                     ? *terrainDataText(bu, *unitTypes_, model.set.map, *tileInfo_, *terrFx_, *transFx_)
+                                     ? terrainDataText(bu, *hex, *unitTypes_, model.set.map, *tileInfo_, *terrFx_,
+                                                       *transFx_)
                                      : TerrainDataText{terrainHeightLine(*hex), {}, {}};
     const std::string* lines[3] = {&text.height, &text.cover, &text.morale};
     for (size_t i = 0; i < 3; ++i)

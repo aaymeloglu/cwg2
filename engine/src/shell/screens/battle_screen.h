@@ -590,7 +590,7 @@ private:
     void openStackChoiceModal();
     // Stage 10 Task 12: the unit-panel click's own dispatch entry point
     // (PC_UNIT1 -> input_HandleUnitActionClick, battle_hud.h's own
-    // panelClicked citation). input_.prepareManualRally() (no-op nullopt --
+    // modeIconClicked citation). input_.prepareManualRally() (no-op nullopt --
     // not routed/not own-side) is this method's own gate; a resolved plan's
     // refusal (kNotEnoughMp/kInsufficientMorale) surfaces as a notice
     // (ctx.screens->showNotice, string 199/format 201) with NO modal opened;

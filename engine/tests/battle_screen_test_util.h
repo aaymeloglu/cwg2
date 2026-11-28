@@ -1,6 +1,6 @@
 // Shared BattleScreen test fixture harness -- Stage 11 Task 5a's own DRY
 // fold: charge_screen_test.cpp became the SECOND consumer of the base
-// PICS/SPREAD fixture text + Harness + makeTestModel/clickConfedPanel
+// PICS/SPREAD fixture text + Harness + makeTestModel/clickConfedModeIcon
 // battle_screen_test.cpp originated (Stage 5/6), so the 2nd-consumer rule
 // moves them here rather than letting a second copy grow in a second file
 // (battle_screen_test.cpp is already 4900+ lines -- see QUALITY-LEDGER.md
@@ -234,10 +234,12 @@ inline BattleModel makeTestModel(int side = 0, bool night = false) {
     return m;
 }
 
-inline Rect confedPanel() { return BattleHud::panelRect(0); }
-inline void clickConfedPanel(BattleScreen& s, AppContext& ctx) {
-    const Rect panel = confedPanel();
-    s.handleEvent(ctx, UiEvent::mouseDown(panel.x + 5, panel.y + 5));
+// The Rally / Charge click: the Confederate panel's mode icon (BattleHud::
+// modeIconClicked), its centre.
+inline Rect confedModeIcon() { return BattleHud::modeIconRect(0); }
+inline void clickConfedModeIcon(BattleScreen& s, AppContext& ctx) {
+    const Rect icon = confedModeIcon();
+    s.handleEvent(ctx, UiEvent::mouseDown(icon.x + icon.w / 2, icon.y + icon.h / 2));
 }
 
 // A solid-ink menu font so BattleScreen::enter() lays the bar out (its

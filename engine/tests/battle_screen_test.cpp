@@ -64,8 +64,8 @@ using cwg2::test::makeBareMap;
 using cwg2::test::resolveTestRoster;
 using cwg2::test::makeSet;
 using cwg2::test::makeTestModel;
-using cwg2::test::confedPanel;
-using cwg2::test::clickConfedPanel;
+using cwg2::test::confedModeIcon;
+using cwg2::test::clickConfedModeIcon;
 using cwg2::test::installMenuFont;
 using cwg2::test::readLines;
 using cwg2::test::linesWithPrefix;
@@ -4420,7 +4420,7 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
 
 // ---------------------------------------------------------------------------
 // Stage 10 Task 12: the unit-panel click -> manual Rally flow (orders.md "1a.
-// Manual Rally", battle_hud.h's own panelClicked citation, battle_screen_
+// Manual Rally", battle_hud.h's own modeIconClicked citation, battle_screen_
 // input.h's own prepareManualRally citation). Every fixture below reuses
 // makeTestModel()'s own unit 0 (Confederate, hex 505, unitTypeId 9001, men
 // 100, movePoints 5) via a Harness built with kUnitTypeTextWithMp (this
@@ -4437,7 +4437,7 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
 // class 4's own 0.95 threshold), 0.016 for stat9=1 (comfortably short even
 // with the full roll-5 bonus added to friendlyCount).
 
-// confedPanel()/clickConfedPanel() moved to battle_screen_test_util.h (Stage
+// confedModeIcon()/clickConfedModeIcon() moved to battle_screen_test_util.h (Stage
 // 11 T5a DRY fold) once charge_screen_test.cpp became a second consumer.
 
 // A fresh model for the fixtures below -- BattleScreen itself is neither
@@ -4485,12 +4485,24 @@ TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -> 00417d20]: a panel click on a routed
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
 
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));  // sanity: nothing open before the click
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     char expected[512];
     std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
     CHECK(BattleScreenTestApi::rallyModal(s)->message() == expected);
+}
+
+TEST_CASE("Stage 33 [RE 0043d060 zone 0x35d]: a portrait click on a routed unit toggles the leader "
+          "box and opens no Rally modal") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(40, 398));  // the left portrait rect (6,369,69,58)
+    CHECK(s.hud().rowExpanded(0, BattleHud::PanelRow::kLeader));
+    CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
+    clickConfedModeIcon(s, h.ctx);
+    CHECK(BattleScreenTestApi::rallyModalOpen(s));
 }
 
 TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed, affordable "
@@ -4500,7 +4512,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed,
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     char expected[512];
@@ -4522,7 +4534,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a SUCCEEDING confirm commits 'Y' -- ou
 
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes (ConfirmModal's own Enter==choose(true))
@@ -4558,7 +4570,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a FAILING confirm commits 'B' -- outco
 
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
@@ -4587,7 +4599,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: No on the confirm modal leaves state byte-unc
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
     const BattleState before = s.model().state;
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
@@ -4609,7 +4621,7 @@ TEST_CASE("Stage 10 Task 12 [RE]: a panel click on a NON-routed selected unit is
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].outcomeCode == 0);  // active, not routed
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     CHECK_FALSE(rec.noticeShown);
 }
@@ -4622,7 +4634,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition A]: MP below the unit type
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/4, /*moralePool=*/1000);
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(rec.noticeShown);
     CHECK(rec.noticeText == kRallyNotEnoughMpText);
@@ -4636,7 +4648,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition B]: pool below rallyCost r
     BattleScreen s(makeRoutedRallyModel());
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/0);
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(rec.noticeShown);
     char expected[512];
@@ -4661,7 +4673,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: an AI-controlled current side's own routed-un
     // No opening-modal dismiss/auto-select needed -- aiControlsCurrentSide()
     // gates the click before prepareManualRally's own selection read matters.
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     CHECK_FALSE(rec.noticeShown);
 }
@@ -4677,7 +4689,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: a panel click while another modal is already 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // opens resupplyModal_
     REQUIRE(s.resupplyModalOpen());
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
     REQUIRE(s.resupplyModalOpen());  // the earlier modal is still the one owning input
 }
@@ -4697,7 +4709,7 @@ TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -- PC_UNIT1, the panel's own unit] (fix
     REQUIRE(*s.model().selectedUnit == 1);
     REQUIRE(s.hud().lastSelected(0) == 0);
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));  // still targets unit 0, NOT the now-selected unit 1
     char expected[512];
     std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
@@ -4723,7 +4735,7 @@ TEST_CASE("Stage 10 Task 12 [RE] (fix round, inverse guard): the panel's own dis
     REQUIRE(*s.model().selectedUnit == 1);
     REQUIRE(s.model().state.units[*s.model().selectedUnit].outcomeCode == 2);  // global cursor IS routed
 
-    clickConfedPanel(s, h.ctx);  // side 0's own panel still shows unit 0, active
+    clickConfedModeIcon(s, h.ctx);  // side 0's own panel still shows unit 0, active
     CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
 }
 
@@ -4758,7 +4770,7 @@ TEST_CASE("Stage 10 Task 12c [INV]: render() draws the open Rally confirm modal 
     s.render(h.ctx, fbBefore);
     REQUIRE(countIndex(fbBefore, 63) == 0);  // nothing open yet -- no wood frame anywhere
 
-    clickConfedPanel(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
 
     IndexedFramebuffer fbOpen;

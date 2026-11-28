@@ -459,3 +459,10 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
   regiment's replacement is leader 8 either way (5600 is index 7), so the test passes. Rework the board
   so the chain reaches tier 5 only when the trapped unit is deleted early, and add a `resolveAttack` case
   where a later found-branch roll reads a trapped partner at −1 (#91). Next touch of that test.
+
+## Stage 33 deferred refactors (open; fold in at the next touch of the file)
+
+- S33-1: `BattleHud::load` reads FONTS.LBM a second time to carve `kTerrainDataFontSpec`; `main.cpp`
+  has already loaded the same sheet for `AppContext`'s fonts. Carve it once beside the others (a new
+  `AppContext` font, set at both `main.cpp` carve sites and in the hand-built test contexts) and drop
+  the HUD's own load. Next touch of `battle_hud.cpp` or `main.cpp`'s font setup.

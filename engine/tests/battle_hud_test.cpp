@@ -1277,6 +1277,53 @@ TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's rea
     CHECK(fb.pixel(6 + 5, 369 + 5) == expected);
 }
 
+TEST_CASE("corpus: the compact portrait reads the gated record (FUN_0049d720 = 0044b7a0 + 0x7c): BULL1 "
+          "unit 2002 shows its attached commander Daniel Tyler on the Union half, Sherman otherwise",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 2002; });
+    REQUIRE(it != units.end());  // "Iron Brigade": own leader W.T. Sherman (portrait 34)
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(int(it - units.begin()));
+    REQUIRE(stateIdx.has_value());
+    const BattleUnit& bu = m.state.units[size_t(*stateIdx)];
+    REQUIRE(bu.attachedOrgIdx >= 0);
+    const int tylerIdx = m.state.orgs[size_t(bu.attachedOrgIdx)].commanderIdx;
+    REQUIRE(tylerIdx >= 0);
+    REQUIRE(m.set.roster.leaders[size_t(tylerIdx)].portraitGfxId == 25);      // Daniel Tyler
+    REQUIRE(m.set.roster.leaders[size_t(bu.leaderIdx)].portraitGfxId == 34);  // W.T. Sherman
+
+    BattleHud hud;
+    hud.load(paths);
+    hud.noteSelection(1, *stateIdx);
+    AppContext ctx;
+    ctx.paths = paths;
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    const IndexedImage sheet = loadLbm(paths.picsDir() / "ULEADER.LBM");
+    // Pixels of the right portrait rect (320+19, 369) that differ from ULEADER cell `gfx`.
+    auto differsFromCell = [&](const IndexedFramebuffer& fb, int gfx) {
+        const int sx = (gfx % 14) * 43, sy = (gfx / 14) * 54;
+        int n = 0;
+        for (int y = 0; y < 54; ++y)
+            for (int x = 0; x < 43; ++x)
+                n += fb.pixel(339 + x, 369 + y) != sheet.pixels[size_t(sy + y) * size_t(sheet.width) + size_t(sx + x)];
+        return n;
+    };
+    Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
+    for (const int side : {1, 0}) {
+        m.state.currentSide = side;
+        IndexedFramebuffer fb;
+        hud.render(ctx, fb, m, cam);
+        CHECK(differsFromCell(fb, side == 1 ? 25 : 34) == 0);
+        CHECK(differsFromCell(fb, side == 1 ? 34 : 25) > 0);
+    }
+}
+
 TEST_CASE("corpus: UNITTYPE.TXT has the \"4th dude\" column; BULL1 unit 1003 (Infantry HQ) takes card 9",
          "[corpus]") {
     const fs::path root = corpusDataRoot() / "CWG2DATA";
@@ -1443,11 +1490,11 @@ TEST_CASE("corpus: BULL1 unit 1003's expanded terrain lines read its own hex and
     // is class 4, formation 0. TERRFX (class 4, formation 0) Natural / Prepared /
     // Morale: Grass -4/0/0, Trees 2/0/0, Road 1/0/0.
     REQUIRE(bu.hexId == 6134);
-    const auto text = terrainDataText(bu, unitTypes, m.set.map, tileInfo, terrFx, transFx);
-    REQUIRE(text.has_value());
-    CHECK(text->height == "Height : 5");
-    CHECK(text->cover == "Cvr : -1/0");
-    CHECK(text->morale == "Morale : 0");
+    const MapHex& hex = m.set.map.hexes[size_t(61) * size_t(m.set.map.info.ysize) + 34];
+    const TerrainDataText text = terrainDataText(bu, hex, unitTypes, m.set.map, tileInfo, terrFx, transFx);
+    CHECK(text.height == "Height : 5");
+    CHECK(text.cover == "Cvr : -1/0");
+    CHECK(text.morale == "Morale : 0");
 }
 
 // --- Stage 31: the compact strip (re/notes/unit-panel-strip.md) -----------
@@ -1974,23 +2021,18 @@ TEST_CASE("terrainDataText: Height from elevGrid; Cvr natural/prepared and Moral
     const BattleUnit& bu = m.state.units[0];
     REQUIRE(bu.hexId == 101);
     // The uniform Grass row: Prepared (col 12) 6, Natural (col 13) 2, Morale (col 16) 3.
-    auto text = terrainDataText(bu, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx);
-    REQUIRE(text.has_value());
-    CHECK(text->height == "Height : 7");
-    CHECK(text->cover == "Cvr : 2/6");
-    CHECK(text->morale == "Morale : 3");
+    const MapHex& hex = fx.map.hexes[size_t(1 * 6 + 1)];
+    TerrainDataText text = terrainDataText(bu, hex, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx);
+    CHECK(text.height == "Height : 7");
+    CHECK(text.cover == "Cvr : 2/6");
+    CHECK(text.morale == "Morale : 3");
 
     BattleUnit unresolved = bu;
     unresolved.unitTypeIdx = -1;
-    text = terrainDataText(unresolved, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx);
-    REQUIRE(text.has_value());
-    CHECK(text->height == "Height : 7");
-    CHECK(text->cover.empty());
-    CHECK(text->morale.empty());
-
-    BattleUnit offMap = bu;
-    offMap.hexId = 9999;
-    CHECK_FALSE(terrainDataText(offMap, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx).has_value());
+    text = terrainDataText(unresolved, hex, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx);
+    CHECK(text.height == "Height : 7");
+    CHECK(text.cover.empty());
+    CHECK(text.morale.empty());
 }
 
 TEST_CASE("expanded terrain view: row 2 draws the three lines at +7 in the terrain-data font; without "

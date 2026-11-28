@@ -128,13 +128,13 @@ std::optional<int> leaderBoxDeltaX(int delta);
 // E+0x28) and morale "Morale : n" (col 16 plus .TMD col 0), both from
 // state_BuildTerrainEffects (00414c40) = terrainEffectSum. cover / morale are
 // empty when the lookup misses (the original asserts; the port never invents a
-// value). nullopt when the unit's hex is off the map.
+// value). `hex` is the map hex at unit.hexId.
 struct TerrainDataText {
     std::string height, cover, morale;
 };
-std::optional<TerrainDataText> terrainDataText(const BattleUnit& unit, const SpreadTable& unitTypes,
-                                               const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                               const TerrFxTable& terrFx, const TransFxTable& transFx);
+TerrainDataText terrainDataText(const BattleUnit& unit, const MapHex& hex, const SpreadTable& unitTypes,
+                                const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                const TransFxTable& transFx);
 
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and
@@ -308,7 +308,7 @@ public:
     // --- Bottom-bar geometry, CODE-EXACT (see battle_hud.cpp) ---
     static Rect bottomBarRect();
     // 0 = left/Confederate, 1 = right/Union. Stage 7 Task 6 left this UNWIRED
-    // (see panelClicked below for the click handler that now fills that gap):
+    // (see modeIconClicked below for the click handler that now fills that gap):
     // the original's SOUNDFX.TXT Action 4 (Charge) is played by
     // input_HandleUnitActionClick (00417d20), called from PC_UNIT1's own
     // unit-info-panel window (ui_Unit1WndProc 00478500, ui.md's window-class
@@ -323,16 +323,16 @@ public:
     // on the non-routed branch of this same panel click, so the deferral
     // this comment used to flag no longer applies to either branch.
     static Rect panelRect(int side);
-    // True iff this MouseDown lands inside panelRect(side) -- same
-    // buttonClicked()-shaped hit test (left button only), for BattleScreen's
-    // own Stage 10 Task 12 manual-Rally click dispatch (PC_UNIT1 ->
-    // input_HandleUnitActionClick, panelRect's own citation above). Pure
-    // geometry, like buttonClicked: it does not consume the event or read/
-    // write any BattleHud state (the stat-sub-rect toggle inside
-    // handleEvent() above is a SEPARATE, narrower hit test on the same
-    // panel and already handles its own click independently of this one).
-    bool panelClicked(const UiEvent& e, int side) const {
-        return e.type == UiEvent::MouseDown && !e.rightButton && panelRect(side).contains(e.x, e.y);
+    // The mode/orders icon's screen rect (element 0x35b / 0x35c) for `side`.
+    static Rect modeIconRect(int side);
+    // True iff this left MouseDown lands on modeIconRect(side): the Rally /
+    // Charge click (input_HandleUnitActionClick 00417d20). 0043d060 builds its
+    // only zones, 0x35d (left panel) and 0x35e (right), from the unmodified
+    // rect of element 0x35b, the mode icon -- not the whole panel, so the
+    // portrait / stat / terrain row toggles (handleEvent) never reach it. Pure
+    // geometry, like buttonClicked.
+    bool modeIconClicked(const UiEvent& e, int side) const {
+        return e.type == UiEvent::MouseDown && !e.rightButton && modeIconRect(side).contains(e.x, e.y);
     }
     static Rect messageRect();
     // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),

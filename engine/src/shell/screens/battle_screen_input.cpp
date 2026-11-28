@@ -311,15 +311,13 @@ bool BattleScreenInput::armCharge() {
     const int chargeCol = findColumn(unitTypes_, "Charge?");
     if (cellIntAt(unitTypes_, unit.unitTypeIdx, chargeCol, 0) == 0) return false;
 
-    // Idempotent by construction (set true, not toggled): a second click on
-    // an already-armed unit re-plays the Charge voice and leaves the flag
-    // exactly as armed as before. This port's own simplified reading of the
-    // pin's raw compact/expanded-view (`DAT_005286c8[panel*3]==1/==2`) split
-    // -- this port's panel click has no such split (the "Toggle Unit Data"
-    // expanded view here toggles on a SEPARATE stat-sub-rect click,
-    // battle_hud.h's own expandedView() citation, not the whole-panel click
-    // this gesture answers), so there is no second click-meaning to
-    // reproduce; every panel click on an eligible unit arms it.
+    // Arms every time (set true, not toggled): a second click on an
+    // already-armed unit re-plays the Charge voice and leaves it armed. The
+    // original toggles: input_HandleUnitActionClick is called with the charge
+    // row (param_2 3 / 7) and reads that row's own state, so state 1 arms
+    // (voice, DAT_004f4924 = 1) and state 2 disarms (DAT_004f4924 = 0); the
+    // 0x502 for zone 0x35d then flips the row via FUN_00478b00(3). Not ported:
+    // an existing deviation, #142.
     chargeArmed_[size_t(side)] = true;
     hud_.setChargeArmed(side, true);  // push the render-state mirror -- see its own citation
     playUnitVoice(unitIdx, SoundFxAction::kCharge);
