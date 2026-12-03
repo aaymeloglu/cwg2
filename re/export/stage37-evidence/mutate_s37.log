@@ -1,6 +1,6 @@
-== 2026-12-03 13:35 at aaafc9e
-baseline [stage37]: 11 test cases pass
-baseline [stage37],[stage25]: 13 test cases pass
+== 2026-12-03 13:39 at 3478026
+baseline [stage37]: 12 test cases pass
+baseline [stage37],[stage25]: 14 test cases pass
 no-selection-store: killed by battle_screen_test.cpp
 no-tail-store: killed by combat_morale_test.cpp, melee_oracle_test.cpp
 no-tail-guard: killed by melee_volley_test.cpp
