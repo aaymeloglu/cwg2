@@ -231,6 +231,10 @@ inline constexpr const char* kFlankWarningText =
 
 // string_2.txt id 28: the NOTICE 00498be0 shows when a defender retreats.
 inline constexpr const char* kDefenderRetreatedText = "Sir, the defender's men have given up their ground.";
+// The NOTICE 00498be0 shows when a trapped defender is destroyed: string_2.txt id 31
+// after an adjacent attack, string_3.txt id 33 otherwise (battle_screen.cpp).
+inline constexpr const char* kTrappedSurrenderedText = "The brigade had no choice but to surrender.";
+inline constexpr const char* kTrappedDesertedText = "That unit's men could not take any more. They have all deserted.";
 // string_2.txt id 29 (cache slot 0x1c, 0x5e0b20): the NOTICE body (class 3) 00498990
 // shows at 498b40..498b53 when the 0048e740 attacker withdraws with slot outcome 1
 // (AttackResult::attackerOutcomeKind kRetreat).

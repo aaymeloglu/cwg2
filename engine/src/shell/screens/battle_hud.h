@@ -345,6 +345,13 @@ public:
     bool modeIconClicked(const UiEvent& e, int side) const {
         return e.type == UiEvent::MouseDown && !e.rightButton && modeIconRect(side).contains(e.x, e.y);
     }
+    // #137: true iff (x,y) is inside either unit-panel window. The floating
+    // minimap is a window above the panels, so a point under it is not a
+    // panel's. BattleScreen refuses a left click here during an AI half
+    // (unit-panel-strip.md "AI-half gate").
+    bool panelWindowAt(int x, int y) const {
+        return !minimapRect_.contains(x, y) && (panelRect(0).contains(x, y) || panelRect(1).contains(x, y));
+    }
     static Rect messageRect();
     // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
     // 3-4 = ButtonBar2 (command tent/menu), 5 = the flag plate (no hint,
