@@ -1,4 +1,5 @@
-"""Mutation check for Stage 37: #103 (the panel's stat9 store at the selection, the attack tail and the grind)
+"""Mutation check for Stage 37: #103 (the panel's stat9 store at the selection, the AI's per-order selection,
+a load's saved selection, the attack tail and the grind)
 and #130 (the morale fill colour 0047a030 and its chain 00464d50 / 00464ca0). Each mutant must fail a [stage37] test.
 Usage: mutate_s37.py <worktree root> [mutant-name ...]   (no names: every mutant)
 CWG2_DATA must point at the game data, or a corpus case skips (the baseline refuses a skip).
@@ -15,10 +16,15 @@ GRIND = "engine/src/shell/attack_grind.cpp"
 HUD = "engine/src/shell/screens/battle_hud.cpp"
 ELIG = "engine/src/rules/combat_eligibility.cpp"
 ORDERS = "engine/src/rules/orders.cpp"
+DRIVER = "engine/src/shell/screens/ai_turn_driver.cpp"
+SCREEN = "engine/src/shell/screens/battle_screen.cpp"
+PRESELECT = "selectsBeforeChecks(order.action) && screen_.aiSelectUnit(order.unitNum);"
+ADJ_SELECT = "            if (!screen_.aiSelectUnit(order.unitNum)) return;  // 4773b1, before the target check\n"
+RESELECT = "            if (pendingRestoredSelection_) selectUnit(*pendingRestoredSelection_);\n"
 
 SEL = "        refreshUnitMorale(model_.state, unitIdx, ruleTables());\n"
-TAIL = "    // does not model.\n    if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);\n"
-GRIND_STORE = "    refreshUnitMorale(model.state, *attackerIdx, {unitTypes, weapons, model.set.map, tileInfo, terrFx, transFx});\n"
+TAIL = "which the port does not model.\n    if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);\n"
+GRIND_STORE = "    refreshUnitMorale(model.state, *attackerIdx, tables);\n"
 CLEARS = "    return attackNumberInPlace(state, unitIdx) > margin + base;"
 READY = "    return threshold < attackNumberInPlace(state, unitIdx);"
 GATE = "    if (chargeReadinessShort(chargeReadinessInPlace(state, unitIdx), threshold)) return false;\n"
@@ -35,9 +41,14 @@ LOW = "    if (!attackNumberClears(state, unitIdx, 0.0, unitTypes, weapons)) ret
 F = "[stage37]"
 MUTANTS = {
     "no-selection-store": (F, [(INPUT, SEL, "")]),
-    "no-tail-store": (F, [(COMBAT, TAIL, "    // does not model.\n")]),
-    "no-tail-guard": ("[stage37],[stage25]", [(COMBAT, TAIL, "    // does not model.\n    refreshUnitMorale(state, attackerIdx, tables);\n")]),
+    "no-tail-store": (F, [(COMBAT, TAIL, "which the port does not model.\n")]),
+    "no-tail-guard": ("[stage37],[stage25]", [(COMBAT, TAIL, "which the port does not model.\n    refreshUnitMorale(state, attackerIdx, tables);\n")]),
     "no-grind-store": (F, [(GRIND, GRIND_STORE, "")]),
+    "ai-attack-selects-late": (F, [(DRIVER, PRESELECT, "false;")]),
+    "ai-moveadjacent-selects-late": (F, [(DRIVER, ADJ_SELECT, ""),
+                                         (DRIVER, "dispatchMoveOrAttack(ctx, order, target, /*selected=*/true);",
+                                          "dispatchMoveOrAttack(ctx, order, target);")]),
+    "restore-no-reselect": (F, [(SCREEN, RESELECT, "")]),
     "tiers-swapped": (F, [(HUD, TIERS, "    return strong ? 1 : 2;")]),
     "low-is-mid": (F, [(HUD, LOW, LOW.replace("return 0;", "return 1;"))]),
     "charge-inverted": (F, [(HUD, BRANCH, BRANCH_INV)]),

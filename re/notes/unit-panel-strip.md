@@ -1142,7 +1142,8 @@ paints only the selected unit. Other synchronous callers of `0049de60`: `004b766
 (same handlers). `0x503` is sent with `SendMessageA`, so it repaints synchronously. Its only sender to the
 panels is `004d2880` (all chrome windows, both panels included), called from `render_LoadMainScreen`
 `004a1320` (callers `004bf710` half start, `004d03b0` menu) and `004d2700` (callers `00440270`,
-`state_AdvanceTurnLocal` `004c4050`, `004d2d10`). No attack tail reaches it. The trigger is `InvalidateRect` from `FUN_0047b610`, which every
+`state_AdvanceTurnLocal` `004c4050`, `004d2d10`). No attack tail reaches it: the attack path's `0x503`
+sends go to `5f28f4`, `5f28fc` and `5f4d7c`, not to the panel handles `5e05f0` / `5e05f8` (Stage 37 audit). The trigger is `InvalidateRect` from `FUN_0047b610`, which every
 `input_SelectUnitAndSync` `004175e0` reaches through `input_ResetSelectionUiState` `0042af20`
 (`0047b610(0)`, `0047b610(1)`: both panels), plus the `0x502` toggles and OS exposure. `WM_PAINT` repaints `DAT_005e1730` and
 `g_DefendingUnitNum` at the next message pump. Its timing cannot be pinned from code. Port bound.
@@ -1346,16 +1347,33 @@ C(u) = 004650b0: n = 4*stat7(+0x74, 4650ce) + L[+0x6c](4650d5), int; C = n * 0.2
   reasoning for 1003 holds as arithmetic; the corpus test checks it directly.
 - **Ported stores.** `BattleScreenInput::noteSelection` (every selection, including the opening
   auto-select, so a restored battle re-stores through it and the save format is unchanged);
-  `rules::resolveAttack` after the tail bookkeeping, for the attacker unless removed or at 0 men;
-  `runAttackGrind` once before the first attack. a1 through `resolveAttack` gives 1018's dumped 75, and
+  a load's saved selection, re-selected after that auto-select as `0040bfa0` does at `40c5c6` (a second
+  store; `BattleScreen::pendingRestoredSelection_`); the AI's per-order selection, made before the order's
+  target returns for the cases that select at `4773b1` (3/4/5/6/7/9/0xa/0x46/0x47/0x48/0x4a/0x4c; not 8 or
+  0x49), so a no-op order still stores; `rules::resolveAttack` after the tail bookkeeping, for the
+  attacker when it has men; `runAttackGrind` once before the first attack.
+- **The tail guard is port bound 4, not a match.** Every port removal zeroes the men, so `men > 0` is the
+  removal guard. The original would still draw and store a 0-men attacker that was not removed; the port
+  evicts it (port bound 4) and skips it. a1 through `resolveAttack` gives 1018's dumped 75, and
   HARDEE1 1019's selection with no order gives the dumped 77 (at its session hex 7061). No
   `resolveAttack` expected value moved and the a2-a5 replay stayed green.
 - **Precision settled.** The CRT's FP init (`4dee20`, reached through the initializer pointer at file
   offset `0xfe230`) calls `4e2440` = `_controlfp(0x10000, 0x30000)`, i.e. `_PC_53` under `_MCW_PC`. The
   original therefore runs at 53-bit precision, so the products round as in double, and the tie sums (#130
-  Precision above) fall the way the port's tests pin them. The CRT helpers at `4de0d4`, `4de98e` and `4deadc` set 64-bit
-  precision only around their own `fprem`/`fptan` and restore it afterwards.
+  Precision above) fall the way the port's tests pin them. Five CRT math helper groups (`fnstcw` at
+  `4de0d4`, `4de98e`, `4deadc`, `4dec46`, `4ded97`) OR in `0x33f` (64-bit precision, all exceptions masked)
+  around their own x87 sequence and restore the saved word afterwards. `_ftol` (`4df1cf`..`4df1e4`) sets only
+  the rounding bits (`or ah, 0x0c`: truncate) around its `fistp` and restores them. None of them is on this
+  path. The port's build is an open question: #166 (arm64 floating-point contraction against x87 double
+  rounding).
 - **Port bound:** the defender's (D0) store comes only from the asynchronous `WM_PAINT` and is not ported.
+  The synchronous `0x503` does not reach it: its sends from an attack go to `5f28f4`, `5f28fc` and
+  `5f4d7c`, not to the panel handles `5e05f0` / `5e05f8`, so no attack tail repaints a panel synchronously
+  and the asynchronous bound in "Asynchronous (both panels)" above stands.
+- **Known missing store sites (not wired in the port).** The Select Next / Select Previous menu items
+  (#164) and the Auto-Select Next Unit option (#165; `DAT_005f3e05`, default 1 in the original, a `false`
+  pref in the port that nothing reads) each select a unit, so each would store. Neither exists in the port,
+  so neither stores.
 - **Move-order difficulty gate unported.** At `0045bd70` the port has only the routed check
   (`0045bd70:30`). The `param_5 == 0` call of `004651c0` (D `:123`; a fail asks the `0x74` modal) has no
   port: `meleeDifficultyGatePasses` is called only from the melee ladder. Outside this stage's scope.
