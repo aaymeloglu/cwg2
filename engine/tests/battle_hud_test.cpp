@@ -1979,6 +1979,102 @@ TEST_CASE("Stage 33: each panel row toggles on its own sub-rect; toggle-all flip
     CHECK(rows(1) == std::array<bool, 3>{true, true, true});
 }
 
+// --- Stage 34 #144: the toggle hover hints (unit-panel-strip.md "Toggle hints") ---
+
+namespace {
+// Stat element origins: left (77, 368), right (410, 368). Portrait / terrain
+// centres as in the Stage 33 test; the right panel sits 333 px further right.
+constexpr int kStatTopBandY = 368 + 1;  // above the inner areas' y 4..0x38
+std::string hoverAt(BattleHud& hud, Camera& cam, int x, int y) {
+    hud.handleEvent(UiEvent::mouseMove(x, y), cam);
+    return hud.messageText();
+}
+// Leaves every area first (the map), so the hint is recomputed on entry.
+std::string enterAt(BattleHud& hud, Camera& cam, int x, int y) {
+    hud.handleEvent(UiEvent::mouseMove(320, 100), cam);
+    return hoverAt(hud, cam, x, y);
+}
+}  // namespace
+
+TEST_CASE("#144 [RE 0043d060, 0042a150]: the portrait, stat and terrain areas show strings 104, 103 and "
+          "106 on both panels; the stat block's inner areas, registered first, win over 103",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    hud.noteSelection(0, 0);
+    hud.noteSelection(1, 0);
+    for (const int dx : {0, 333}) {
+        CAPTURE(dx);
+        CHECK(enterAt(hud, cam, 40 + dx, 398) == "Toggle Leader Data");
+        CHECK(enterAt(hud, cam, 263 + dx, 386) == "Toggle Terrain Data");
+        CHECK(enterAt(hud, cam, 149 + dx, kStatTopBandY) == "Toggle Unit Data");
+        CHECK(enterAt(hud, cam, 77 + 1 + dx, 398) == "Toggle Unit Data");     // the 3 px left column
+        CHECK(enterAt(hud, cam, 77 + 0x20 + dx, 398) == "Toggle Unit Data");  // the gap at +0x20
+        CHECK(enterAt(hud, cam, 149 + dx, 398).empty());                      // 0x400 / 0x404, not ported
+        CHECK(enterAt(hud, cam, 77 + 10 + dx, 398).empty());                  // 0x40a / 0x40d
+        CHECK(enterAt(hud, cam, 10 + dx, 436).empty());                       // the panel, no area
+    }
+
+    // The minimap window floats above the panels: over it, no panel hint.
+    hud.resetMinimap(30, 30);
+    const Rect mm = hud.minimapRect();
+    hud.handleEvent(UiEvent::mouseDown(mm.x + 5, mm.y + 2), cam);
+    hud.handleEvent(UiEvent::mouseMove(5, 370), cam);
+    hud.handleEvent(UiEvent::mouseUp(5, 370), cam);
+    REQUIRE(hud.minimapRect().contains(40, 398));
+    CHECK(enterAt(hud, cam, 40, 398).empty());
+}
+
+TEST_CASE("#144 [RE input_IsHoverCmdBlocked 0042ae30]: no hint while that panel's stat row is expanded, "
+          "nor over the other side's empty panel; the playing side's empty panel still shows them",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    hud.setCurrentSide(0);
+    // Both panels empty: the playing side's (left) still shows, the other's doesn't.
+    CHECK(enterAt(hud, cam, 40, 398) == "Toggle Leader Data");
+    CHECK(enterAt(hud, cam, 40 + 333, 398).empty());
+    hud.noteSelection(1, 0);
+    CHECK(enterAt(hud, cam, 40 + 333, 398) == "Toggle Leader Data");
+
+    hud.noteSelection(0, 0);
+    hud.toggleAllRows(0);  // rows 0-2 all on: the stat row is expanded
+    REQUIRE(hud.expandedView(0));
+    CHECK(enterAt(hud, cam, 40, 398).empty());
+    CHECK(enterAt(hud, cam, 263, 386).empty());
+    CHECK(enterAt(hud, cam, 149, kStatTopBandY).empty());
+    CHECK(enterAt(hud, cam, 263 + 333, 386) == "Toggle Terrain Data");  // the other panel is its own
+}
+
+TEST_CASE("#144 [RE 0044fa80, 00478560:74-75]: the hint is latched on entering an area; a stat click "
+          "resets it until the pointer enters another area, a portrait click doesn't",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    hud.noteSelection(0, 0);
+
+    CHECK(hoverAt(hud, cam, 149, kStatTopBandY) == "Toggle Unit Data");
+    hud.handleEvent(UiEvent::mouseDown(149, kStatTopBandY), cam);
+    REQUIRE(hud.expandedView(0));
+    CHECK(hud.messageText().empty());
+    hud.handleEvent(UiEvent::mouseDown(149, kStatTopBandY), cam);  // collapse: still reset
+    REQUIRE_FALSE(hud.expandedView(0));
+    CHECK(hoverAt(hud, cam, 150, kStatTopBandY).empty());  // same area: no redispatch
+    CHECK(hoverAt(hud, cam, 10, 436).empty());
+    CHECK(hoverAt(hud, cam, 149, kStatTopBandY) == "Toggle Unit Data");  // re-entered
+
+    CHECK(hoverAt(hud, cam, 40, 398) == "Toggle Leader Data");
+    hud.handleEvent(UiEvent::mouseDown(40, 398), cam);
+    REQUIRE(hud.rowExpanded(0, BattleHud::PanelRow::kLeader));
+    CHECK(hud.messageText() == "Toggle Leader Data");
+}
+
 // --- Stage 33: the leader box (FUN_0049ba10) ------------------------------
 
 TEST_CASE("leaderBoxStats: the attached commander only for a current-side unit; rescale, clamp and "

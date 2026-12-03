@@ -424,11 +424,10 @@ public:
     bool minimapFocused() const { return minimapFocused_; }
 
     // The hovered button's hint string (battlefield.md's verbatim table) if
-    // the mouse is over a button with one; otherwise the last map-hover hint
-    // BattleScreen supplied via setMapHint() (empty string if neither
-    // applies). HUD chrome wins where the two would overlap -- a hovered
-    // button's own hint always takes priority, matching Task 12's design
-    // brief ("HUD chrome wins").
+    // the mouse is over a button with one; else the latched panel hint
+    // (#144, panelHoverHint below) if it has text; otherwise the last
+    // map-hover hint BattleScreen supplied via setMapHint() (empty string if
+    // none applies). HUD chrome wins where it would overlap the map hint.
     std::string messageText() const;
 
     // Task 12: BattleScreen calls this once per MouseMove that lands on the
@@ -504,6 +503,13 @@ private:
     // FUN_00478b00: new = 2 - (state == 2). An empty panel's row state is 0
     // (FUN_0047b590 / FUN_0047b510), so a toggle there always turns the row on.
     void toggleRow(int side, PanelRow row);
+    // #144: the panel message-bar area under (x,y), as side * kPanelHoverAreas
+    // + index into kPanelHoverAreas (battle_hud.cpp), or -1. The minimap
+    // window above a panel is not the panel.
+    int panelHoverAreaAt(int x, int y) const;
+    // input_HandleMsgBarCommand's (0042a150) text for that area, behind
+    // input_IsHoverCmdBlocked (0042ae30); "" when blocked or not ported.
+    std::string panelHoverHint(int area) const;
     int hoverButtonIndex() const;
     Rect clampedMinimapRect(int x, int y) const;
     // The "is this point HUD chrome" predicate handleEvent's return value is
@@ -546,6 +552,11 @@ private:
     // See rowExpanded()'s citation: [side][row], true = row state 2.
     std::array<std::array<bool, kPanelRows>, 2> rowExpanded_{};
     std::string mapHint_;
+    // #144: input_RouteMsgBarHover (0044fa80) redispatches only when the area
+    // changes, so the panel hint is computed on entering an area and kept;
+    // a stat-row click clears it (0x350's input_ResetMsgBarText).
+    int panelHoverArea_ = -1;
+    std::string panelHint_;
 
     int mapCols_ = 0, mapRows_ = 0;
     Rect minimapRect_{300, 40, 0, 0};

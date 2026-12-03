@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 
 #include "assets/lbm.h"
@@ -25,25 +26,9 @@
 
 namespace cwg2 {
 
-// gamedata/roster.h's organizationStrength() carries the full derivation --
-// hoisted there (Stage 6 Task 8.5 quality-review fold-in) since rules/
-// orders.cpp's resupply-cost formula needs the identical computation and
-// `cwg2_rules` can't reach into shell/. Task 6: reads BattleUnit's own
-// stat7/stat8 (buildBattleState's byte-identical mirror of roster u7/u8,
-// combat.md's Dyntrace stat-cluster map) instead of the roster UnitRecord
-// directly -- same values, same formula, just sourced from the mutable
-// battle-state copy.
-//
-// REVERTED (Stage 6 Task 11 Step 3b, battle_hud.h's own citation): `u.men`
-// (current, casualty-adjusted strength), NOT `u.origMen` (starting/TOE
-// strength) -- combat.md's "Dyntrace 2026-07-11" section proved
-// `FUN_00475180`'s own `+0xbc` read is the CURRENT-men field, correcting
-// the earlier (commit 3046aaa) `+0xb8`/`+0xbc` field-identity swap. Verified
-// against the port itself this task, not just re-cited from the RE notes --
-// see battle_hud_test.cpp's own scripted-casualty test.
-int displayedStrength(const BattleUnit& u) {
-    return organizationStrength(u.stat7, u.stat8, u.men);
-}
+// combat_DrlEffectiveStrength (00475180) on the current, casualty-adjusted men
+// (battle_hud_test.cpp's scripted-casualty test).
+int displayedStrength(const BattleUnit& u) { return effectiveStrength(u); }
 
 // See battle_hud.h's own citation for the full 00417bc0 ladder this ports.
 UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const SpreadTable& unitTypes) {
@@ -225,6 +210,32 @@ struct PanelLayout {
 };
 constexpr PanelLayout kLeftLayout{{6, 4, 69, 58}, {77, 3, 145, 60}, {226, 4, 75, 34}, {228, 38, 74, 25}};
 constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 75, 34}, {241, 38, 74, 25}};
+
+// #144: one panel's message-bar areas in state_BuildPhaseControls' (0043d060)
+// registration order; input_HitTestMsgBarAreas returns the first that holds
+// the point (unit-panel-strip.md "Toggle hints"). The seven inner stat areas
+// (ids 0x400-0x40a left, 0x404-0x40d right) come first, with inclusive
+// bounds relative to the stat element; their strings 96-102 are not ported,
+// so they only shadow the stat block's own area. The element-wide areas
+// reuse the click-zone rects (half-open, as the clicks).
+enum class PanelHoverKind { kStatInner, kStat, kLeader, kTerrain };
+struct PanelHoverArea {
+    PanelHoverKind kind;
+    int x0, y0, x1, y1;  // kStatInner only: inclusive, stat-element relative
+};
+constexpr PanelHoverArea kPanelHoverAreas[] = {
+    {PanelHoverKind::kStatInner, 0x21, 4, 0x3c, 0x38},  // 0x402
+    {PanelHoverKind::kStatInner, 0x3d, 4, 0x59, 0x38},  // 0x401
+    {PanelHoverKind::kStatInner, 0x5a, 4, 0x72, 0x38},  // 0x400
+    {PanelHoverKind::kStatInner, 0x73, 4, 0x90, 0x38},  // 0x403
+    {PanelHoverKind::kStatInner, 3, 4, 0x1f, 0x15},     // 0x408
+    {PanelHoverKind::kStatInner, 3, 0x16, 0x1f, 0x25},  // 0x40a
+    {PanelHoverKind::kStatInner, 3, 0x26, 0x1f, 0x38},  // 0x409
+    {PanelHoverKind::kStat, 0, 0, 0, 0},                // 1000 / 0x3fa
+    {PanelHoverKind::kLeader, 0, 0, 0, 0},              // 0x3e9 / 0x3fb
+    {PanelHoverKind::kTerrain, 0, 0, 0, 0},             // 0x3eb / 0x3fd
+};
+constexpr int kPanelHoverAreaCount = int(std::size(kPanelHoverAreas));
 
 // Leader name / org name text ORIGINS (not rects -- FUN_004d5760, the
 // preserve-ink text draw, takes no width). CODE-EXACT, FUN_0049aa30 (called
@@ -892,13 +903,61 @@ std::string BattleHud::messageText() const {
         const char* hint = buttonHint(idx);
         if (hint) return hint;
     }
+    if (!panelHint_.empty()) return panelHint_;
     return mapHint_;
+}
+
+int BattleHud::panelHoverAreaAt(int x, int y) const {
+    if (minimapRect_.contains(x, y)) return -1;
+    for (int side = 0; side < 2; ++side) {
+        const Rect panel = panelRect(side);
+        if (!panel.contains(x, y)) continue;
+        const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
+        const int sx = x - panel.x - layout.stat.x, sy = y - panel.y - layout.stat.y;
+        for (int i = 0; i < kPanelHoverAreaCount; ++i) {
+            const PanelHoverArea& a = kPanelHoverAreas[i];
+            bool hit = false;
+            switch (a.kind) {
+                case PanelHoverKind::kStatInner: hit = sx >= a.x0 && sx <= a.x1 && sy >= a.y0 && sy <= a.y1; break;
+                case PanelHoverKind::kStat: hit = offsetBy(layout.stat, panel.x, panel.y).contains(x, y); break;
+                case PanelHoverKind::kLeader: hit = offsetBy(layout.portrait, panel.x, panel.y).contains(x, y); break;
+                case PanelHoverKind::kTerrain:
+                    hit = offsetBy(layout.terrainThumb, panel.x, panel.y).contains(x, y);
+                    break;
+            }
+            if (hit) return side * kPanelHoverAreaCount + i;
+        }
+        return -1;
+    }
+    return -1;
+}
+
+std::string BattleHud::panelHoverHint(int area) const {
+    if (area < 0) return "";
+    const int side = area / kPanelHoverAreaCount;
+    // 0042ae30: the panel showing the other side's unit has no hint when
+    // empty; neither panel has one while its own stat row is expanded
+    // (ui_IsUnitDataExpanded 0047bee0).
+    if (side != currentSide_ && lastSelected_[size_t(side)].value_or(-1) < 0) return "";
+    if (rowExpanded(side, PanelRow::kStat)) return "";
+    // string_7.txt 103 / 104 / 106, verbatim.
+    switch (kPanelHoverAreas[area % kPanelHoverAreaCount].kind) {
+        case PanelHoverKind::kStat: return "Toggle Unit Data";
+        case PanelHoverKind::kLeader: return "Toggle Leader Data";
+        case PanelHoverKind::kTerrain: return "Toggle Terrain Data";
+        case PanelHoverKind::kStatInner: return "";  // strings 96-102, not ported
+    }
+    return "";
 }
 
 bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
     if (e.type == UiEvent::MouseMove) {
         hoverX_ = e.x;
         hoverY_ = e.y;
+        if (const int area = panelHoverAreaAt(e.x, e.y); area != panelHoverArea_) {
+            panelHoverArea_ = area;
+            panelHint_ = panelHoverHint(area);
+        }
         if (minimapDragging_) minimapRect_ = clampedMinimapRect(e.x - dragOffsetX_, e.y - dragOffsetY_);
         return coversPoint(e.x, e.y);
     }
@@ -940,6 +999,9 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
                 for (const auto& z : zones) {
                     if (offsetBy(z.rect, panel.x, panel.y).contains(e.x, e.y)) {
                         toggleRow(side, z.row);
+                        // 00478560:74-75: the stat zone (0x350 / 0x351) also
+                        // resets the message bar.
+                        if (z.row == PanelRow::kStat) panelHint_.clear();
                         return true;
                     }
                 }
