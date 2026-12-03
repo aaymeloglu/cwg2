@@ -759,8 +759,9 @@ TEST_CASE("00464d50: attackNumberInPlace > margin + the worthiness base, strict,
     const SpreadTable types = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     // n = 4 stat9 + u8. In double, n * 0.2 * 0.02 is exactly the threshold's double at n = 275, 300 and
-    // 325 (strict: fails) but one ulp above 1.4 at n = 350 (passes). The original's x87 under 53-bit
-    // precision rounds each product the same way (planCharge's choice; unverified port bound).
+    // 325 (strict: fails) but one ulp above 1.4 at n = 350 (passes). The original's x87 rounds each product
+    // the same way: the CRT's FP init (4dee20, from the initializer pointer at file offset 0xfe230) calls
+    // 4e2440, _controlfp(0x10000 _PC_53, 0x30000 _MCW_PC), so it runs at 53-bit precision.
     const auto clears = [&](int unitTypeIdx, int weaponIdx, int formation, int n, double margin) {
         const BattleState st = inPlaceUnit(unitTypeIdx, weaponIdx, formation, 0, 0, n / 4, n % 4 + 4);
         REQUIRE(4 * st.units[0].stat9 + n % 4 + 4 == n + 4);

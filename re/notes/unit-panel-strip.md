@@ -1350,6 +1350,11 @@ C(u) = 004650b0: n = 4*stat7(+0x74, 4650ce) + L[+0x6c](4650d5), int; C = n * 0.2
   `runAttackGrind` once before the first attack. a1 through `resolveAttack` gives 1018's dumped 75, and
   HARDEE1 1019's selection with no order gives the dumped 77 (at its session hex 7061). No
   `resolveAttack` expected value moved and the a2-a5 replay stayed green.
+- **Precision settled.** The CRT's FP init (`4dee20`, reached through the initializer pointer at file
+  offset `0xfe230`) calls `4e2440` = `_controlfp(0x10000, 0x30000)`, i.e. `_PC_53` under `_MCW_PC`. The
+  original therefore runs at 53-bit precision, so the products round as in double, and the tie sums (#130
+  Precision above) fall the way the port's tests pin them. The CRT helpers at `4de0d4`, `4de98e` and `4deadc` set 64-bit
+  precision only around their own `fprem`/`fptan` and restore it afterwards.
 - **Port bound:** the defender's (D0) store comes only from the asynchronous `WM_PAINT` and is not ported.
 - **Move-order difficulty gate unported.** At `0045bd70` the port has only the routed check
   (`0045bd70:30`). The `param_5 == 0` call of `004651c0` (D `:123`; a fail asks the `0x74` modal) has no
