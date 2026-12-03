@@ -1337,3 +1337,21 @@ C(u) = 004650b0: n = 4*stat7(+0x74, 4650ce) + L[+0x6c](4650d5), int; C = n * 0.2
   - `melee_oracle_test`'s a1 "not established" note becomes a positive check of 75.
 - **Ask before growing:** porting `00449cb0` into rules for headless turn runs, and following D0 in the
   enemy panel after attacks.
+
+### Stage 37 outcome
+
+- **Shot 13 is BULL2H, not BULL1** (Stage 35, #147). Its 39-row meter is BULL2H 1015, the opening
+  auto-select's pick there, whose refresh is also 77. The BULL1 `roster.bin` gate above (1003 = 77) stands
+  on its own; both are corpus tests of the opening auto-select (`battle_screen_test.cpp`). The #130 colour
+  reasoning for 1003 holds as arithmetic; the corpus test checks it directly.
+- **Ported stores.** `BattleScreenInput::noteSelection` (every selection, including the opening
+  auto-select, so a restored battle re-stores through it and the save format is unchanged);
+  `rules::resolveAttack` after the tail bookkeeping, for the attacker unless removed or at 0 men;
+  `runAttackGrind` once before the first attack. a1 through `resolveAttack` gives 1018's dumped 75, and
+  HARDEE1 1019's selection with no order gives the dumped 77 (at its session hex 7061). No
+  `resolveAttack` expected value moved and the a2-a5 replay stayed green.
+- **Port bound:** the defender's (D0) store comes only from the asynchronous `WM_PAINT` and is not ported.
+- **Move-order difficulty gate unported.** At `0045bd70` the port has only the routed check
+  (`0045bd70:30`). The `param_5 == 0` call of `004651c0` (D `:123`; a fail asks the `0x74` modal) has no
+  port: `meleeDifficultyGatePasses` is called only from the melee ladder. Outside this stage's scope.
+

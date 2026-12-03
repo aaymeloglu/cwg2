@@ -17,7 +17,6 @@ namespace cwg2 {
 // See orders.h. The constants are applyRestDigInCap's own (below).
 std::optional<int> restDigInCap(const BattleState& state, const BattleUnit& unit) {
     if (unit.men <= 0) return std::nullopt;
-    constexpr double kFormulaSeverityCap = 0.5;  // g_FormulaSeverityCap, 004ea268 (raw-PE, shared global)
     constexpr double kCapScale = 1.4;            // _DAT_004ea300, raw-PE-verified (Stage 9 Task 10)
     const double strengthFactor =
         ((double(unit.origMen) - double(unit.men)) * kFormulaSeverityCap + double(unit.men)) / double(unit.men);

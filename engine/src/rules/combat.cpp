@@ -69,7 +69,6 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
     // g_FormulaSeverityCap (0.5) scales the Defend/Attack raw magnitude
     // (combat.md's own citation); the Form-fatigue class reads its column
     // UNSCALED -- neither is documented with the *0.5 term.
-    constexpr double kFormulaSeverityCap = 0.5;
     const bool scaled = cls != TerrainDamageClass::kFormFatigue;
 
     const DecrementSource source =
