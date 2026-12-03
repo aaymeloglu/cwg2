@@ -463,17 +463,43 @@ TEST_CASE("[corpus] #99: CR 1 setup's stat9 refresh gives the dumped Firepower b
     // load-time 90 (1018 in a1, 1010 in a2).
     CHECK(carried.attacker == row.beforeAttacker + (attack == 1 ? 1 : attack == 2 ? 2 : 0));
     CHECK(carried.defenders == row.beforeDefender);
-    // a1's attacker 1018 (baseline 90) is 76 at setup. The after-attack-1 dump holds 75: the refresh at its
-    // post-attack stat7 / stat8 (82 / 76; no men lost). 0048e740 does not refresh the attacker again against
-    // a Range 0 defender (48f251), so that 75 is a later store, not setup's (the unit panel's 49d31b would
-    // give it; not established).
-    if (attack == 1) {
-        BattleUnit& battery = st.units[size_t(r.attackerIdx)];
-        CHECK(battery.stat9 == 76);
-        battery.stat7 = 82;
-        battery.stat8 = 76;
-        CHECK(refreshUnitMorale(st, r.attackerIdx, live) == 75);
-    }
+    // a1's attacker 1018 (baseline 90) is 76 at setup; its dumped 75 is the tail's panel store (next case).
+    if (attack == 1) CHECK(st.units[size_t(r.attackerIdx)].stat9 == 76);
+}
+
+// #103: a1 (0048e740, battery 1018 at 6762 on 2021 at 6959) through resolveAttack. 0048e740 has no tail
+// CR 0x1c and, against a Range 0 defender, no attacker check (48f251), so the dumped 75 is the tail's
+// selection of A0 (48f738 -> 0044a790 -> 0049de60) and its panel store (0049d120 49d31b) at the post-attack
+// stat7 / stat8 82 / 76. Setup's store gave 76 (previous case). The baseline -> after-attack-1 dumps change
+// only 1018's stat7, stat8, stat9, supply, MP and +0xd4.
+TEST_CASE("[corpus] #103: a1's battery ends with the dumped stat9 75, the wrapper tail's panel store "
+          "(0048e740 48f738 -> 49d31b)",
+          "[stage37][oracle-replay][corpus]") {
+    OracleReplay r = boardAt(2);
+    BattleState& st = r.model.state;
+    r.attackerIdx = r.indexOf(kA1Start[0].rosterId);
+    REQUIRE(r.unit(r.attackerIdx).hexId == kA1Start[0].hexId);
+    applyRow(st.units[size_t(r.attackerIdx)], kA1Start[0]);
+    applyRow(st.units[size_t(r.defenderIdx)], kA1Start[1]);
+    st.units[size_t(r.attackerIdx)].fired = false;
+    st.currentSide = st.units[size_t(r.attackerIdx)].side;
+    AttackTestSeam seam;
+    seam.noLeaderHit = kOracleNoLeaderHit;
+    AttackOptions opts;
+    opts.testSeam = &seam;
+    StdRng rng(1);
+    const CorpusRuleTables& t = r.tables;
+    r.result = resolveAttack(st, r.attackerIdx, kA1Start[1].hexId,
+                             {t.unitTypes, t.weapons, r.model.set.map, t.tileInfo, t.terrFx, t.transFx}, rng,
+                             /*undo=*/nullptr, opts);
+    REQUIRE(r.result.ok);
+    REQUIRE(r.result.dispatch == CombatDispatch::kRangedMutual);
+    // after-attack-1.roster.bin record 42 (1018): men (+0xbc) 116, stat7 82, stat8 76, stat9 75.
+    const BattleUnit& battery = r.unit(r.attackerIdx);
+    CHECK(battery.men == 116);
+    CHECK(battery.stat7 == 82);
+    CHECK(battery.stat8 == 76);
+    CHECK(battery.stat9 == 75);
 }
 
 

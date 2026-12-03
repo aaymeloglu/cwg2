@@ -3389,6 +3389,36 @@ TEST_CASE("corpus: the opening auto-select stores the selected unit's refreshed 
     }
 }
 
+// #103: a selection with no order stores. Between the session's after-attack-1 and after-attack-2 dumps
+// (re/dumps/dyntrace-oracle-w3) HARDEE1 1019 changes only stat9, 90 -> 77, at 7061 with stat7 / stat8 /
+// stat10 / stat11 84 / 79 / 70 / 63 (the loaded values): the player selected it. The session's 1019 is at
+// 7061 in every dump (melee_oracle_fixture.h kOracleBoard); the shipped .UDT starts it at 7159.
+TEST_CASE("corpus: a selection with no order stores the unit's refreshed stat9 (HARDEE1 1019, #103)",
+          "[corpus]") {
+    const fs::path root = corpusRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    AppContext ctx;
+    const GameDataPaths paths{root};
+    ctx.paths = paths;
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "HARDEE1.NSC"));
+    m.playerSide = 0;
+    const std::optional<int> idx = unitIndexByRosterId(m.state, m.set.roster, 1019);
+    REQUIRE(idx.has_value());
+    const BattleUnit& atLoad = m.state.units[size_t(*idx)];
+    REQUIRE(atLoad.stat7 == 84);
+    REQUIRE(atLoad.stat8 == 79);
+    REQUIRE(atLoad.stat9 == 90);
+    REQUIRE(atLoad.stat10 == 70);
+    REQUIRE(atLoad.stat11 == 63);
+    REQUIRE(m.state.unitsAt(7061).empty());
+    m.state.moveUnit(*idx, 7061);
+    BattleScreen s(std::move(m));
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // the opening auto-select picks 1017
+    REQUIRE(s.devSelectHex(7061));
+    CHECK(s.model().state.units[size_t(*idx)].stat9 == 77);
+}
+
 TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
          "bar and the minimap", "[corpus]") {
     // The real cursor sheet (MOUSE02.LBM) only exists in the shipped corpus —

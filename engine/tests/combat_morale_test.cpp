@@ -2713,6 +2713,30 @@ TEST_CASE("resolveAttack: a kShortNoReturn attack ends with CR 0x1d on each defe
     CHECK(f.st.units[0].stat9 != attackerStat9Before);
 }
 
+TEST_CASE("resolveAttack: a kRangedMutual attacker ends with its refreshed stat9, the panel's store at the "
+          "wrapper tail (#103: 0048e740 48f738 -> 0044a790 -> 0049de60 -> 49d31b)", "[stage37][tail-store]") {
+    // 0048e740 has no tail CR 0x1c, and against a Range 0 defender no attacker check (48f251) nor, in the
+    // port, a return round: before #103 the attacker kept CR 1 setup's value though its terrain pair, after the
+    // fire, lowers stat7 / stat8 (as a1's 1018: 84 / 79 -> 82 / 76, stat9 76 at setup, 75 dumped).
+    RangedDuel f(4, 5, 101, 104);
+    f.st.units[1].weaponIdx = 0;  // 501, Range 0
+    BattleUnit& a = f.st.units[0];
+    a.stat7 = a.stat8 = a.stat10 = a.stat11 = 80;
+    f.terrFx = grassTerrFx(8, 14, 0, 0);  // O-/H-Attack: the attacker's own pair has something to take
+    BattleState atSetup = f.st;
+    const RuleTables tables{f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx};
+    refreshUnitMorale(atSetup, 0, tables);
+    const AttackResult r = f.attack(104);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+    REQUIRE(f.st.units[0].men > 0);
+    REQUIRE(f.st.units[0].stat8 < 80);  // the attacker's inputs moved after setup
+    BattleState fresh = f.st;
+    refreshUnitMorale(fresh, 0, tables);
+    CHECK(f.st.units[0].stat9 == fresh.units[0].stat9);
+    CHECK(f.st.units[0].stat9 != atSetup.units[0].stat9);
+}
+
 TEST_CASE("resolveAttack: the kShortNoReturn tail refresh reaches a retreated defender at its final hex "
           "(#71: 00496e00 at 48e571)", "[stage18][tail-refresh]") {
     // The [rout-store] defender routs and retreats. The found branch refreshes it at the hex it left
