@@ -84,6 +84,13 @@ const IndexedImage* mapBitsSheet(const BattleScreen& s) {
     return counter->sheet;
 }
 
+int differingPixels(const IndexedFramebuffer& a, const IndexedFramebuffer& b) {
+    int n = 0;
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x) n += a.pixel(x, y) != b.pixel(x, y);
+    return n;
+}
+
 void playToTurn(BattleScreen& s, AppContext& ctx, int turn) {
     for (int guard = 0; s.model().state.turn < turn && guard < 4 * turn; ++guard) humanNoopHalf(s, ctx);
     REQUIRE(s.model().state.turn == turn);
@@ -124,24 +131,44 @@ TEST_CASE("corpus: CHANCE2H's art reloads at dusk and at dawn, once per crossing
     checkPeriod(s, c.ctx, c.tileInfo, false);
     const IndexedImage* daySheet = mapBitsSheet(s);
 
-    playToTurn(s, c.ctx, 5);
-    CHECK(mapBitsSheet(s) == daySheet);  // no reload while the schedule stays day
+    // No reload on an advance that stays day. One advance at a time: a reload decodes the new sheet
+    // while the old one is alive, so a single reload always moves the address.
+    for (int turn = 2; turn <= 5; ++turn) {
+        playToTurn(s, c.ctx, turn);
+        CHECK(mapBitsSheet(s) == daySheet);
+    }
     playToTurn(s, c.ctx, 6);
     checkPeriod(s, c.ctx, c.tileInfo, true);
     const IndexedImage* nightSheet = mapBitsSheet(s);
     CHECK(nightSheet != daySheet);
 
-    // The renderer and the HUD keep drawing from the reloaded members.
-    IndexedFramebuffer fb;
-    s.render(c.ctx, fb);
+    // What is drawn after the reload (map, box counters, minimap, panel thumbnail) is what a battle
+    // loaded straight into turn 6 draws.
+    {
+        SaveGame save = s.buildSaveGame();
+        save.scenarioStem = "CHANCE2H";
+        save.displayName = "DUSK";
+        RestoredBattle restored = restoreBattle(save, c.scenario(), c.tileInfo);
+        BattleScreen loaded(std::move(restored.model), 11, 23, &restored.screen);
+        AppContext loadedCtx;
+        loadedCtx.paths = c.ctx.paths;
+        loaded.enter(loadedCtx);
+        while (loaded.turnModalOpen()) loaded.handleEvent(loadedCtx, UiEvent::key(UiKey::Enter));
+        REQUIRE_FALSE(s.turnModalOpen());
+        IndexedFramebuffer crossed, fresh;
+        s.render(c.ctx, crossed);
+        loaded.render(loadedCtx, fresh);
+        CHECK(differingPixels(crossed, fresh) == 0);
+    }
 
-    playToTurn(s, c.ctx, 8);
-    CHECK(mapBitsSheet(s) == nightSheet);  // 20:00 -> 24:00 -> 3:00: no reload
+    for (int turn = 7; turn <= 8; ++turn) {  // 20:00 -> 24:00 -> 3:00: no reload
+        playToTurn(s, c.ctx, turn);
+        CHECK(mapBitsSheet(s) == nightSheet);
+    }
     checkPeriod(s, c.ctx, c.tileInfo, true);
     playToTurn(s, c.ctx, 9);
     checkPeriod(s, c.ctx, c.tileInfo, false);
     CHECK(mapBitsSheet(s) != nightSheet);
-    s.render(c.ctx, fb);
 }
 
 TEST_CASE("corpus: after dusk, closing an overlay restores the night palette (#146)", "[corpus][stage36]") {
