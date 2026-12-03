@@ -133,6 +133,7 @@ TransFxTable parseTransFx(const uint8_t* data, size_t size, const std::string& n
     // space quirk (verified byte-for-byte) -- name-based lookup works.
     const int valueCol = findColumn(t, "TerrFX ID");
     const int indexCol = findColumn(t, "Index");
+    const int graphicCol = findColumn(t, "Graphic id");
     const int losCol = findColumn(t, "LOS Block?");
 
     TransFxTable out;
@@ -145,6 +146,7 @@ TransFxTable parseTransFx(const uint8_t* data, size_t size, const std::string& n
         TransFxRow row;
         row.rawValue = uint32_t(value);
         row.index = cellIntAt(t, int(r), indexCol, 0);
+        row.graphicId = cellIntAt(t, int(r), graphicCol, 0);
         row.losBlock = cellIntAt(t, int(r), losCol, 0) != 0;
 
         // First row wins on a duplicate raw value (tileinfo.cpp/terrfx.cpp's

@@ -246,6 +246,7 @@ std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTab
 struct TransFxRow {
     uint32_t rawValue = 0;  // col 0 "TerrFX ID" -- a bitmask/combo value, NOT a small id
     int index = 0;          // col 1 "Index" -- the real TERRFX.TXT id; 0 for most (but not all) combo rows
+    int graphicId = 0;      // col 2 "Graphic id" -- the unit panel's terrain thumbnail cell (0049b720 row +8)
     bool losBlock = false;  // col 3 "LOS Block?" -- 00414750 returns row+0xc != 0 (blank cell -> 0)
 };
 
