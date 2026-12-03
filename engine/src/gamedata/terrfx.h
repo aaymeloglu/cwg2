@@ -210,14 +210,13 @@ TerrFxTable loadTerrFx(const std::filesystem::path& path);
 // A TILEINFO-derived per-hex terrain-fx bitmask: an OR of the hex's BASE
 // tile row's TileInfoRow::terrFx bit plus every resolving overlay row's bit
 // (mhx.md field 3's list3, 99999-sentinel-skipped) -- the "per-hex effective
-// mask" formula tileinfo.md establishes. PRESENTATION PROXY ONLY, for the HUD
-// terrain thumbnail (battle_hud.cpp); rules read `MapHex::u2`. Stage 14 Lane D
-// (re/notes/orders.md pin): the original's state_BuildTerrainEffects
-// (00414c40), road-following (00415200), the AI structure tests and the LOS
-// lookup all read hex +0xc = MapHex::u2 (MHX field 2, verbatim), not this
-// mask -- which drops the Grass bit on every shipped tree hex (u2 32769
-// Grass|Tree vs this mask's 32768). Grass is the thumbnail's lowest-priority
-// bit, so the HUD shows no visible difference. nullopt
+// mask" formula tileinfo.md establishes. No game code reads it: the original's
+// state_BuildTerrainEffects (00414c40), road-following (00415200), the AI
+// structure tests, the LOS lookup (Stage 14 Lane D, re/notes/orders.md) and
+// the unit panel's terrain thumbnail (FUN_0049b720, Stage 35) all read hex
+// +0xc = MapHex::u2 (MHX field 2, verbatim), not this mask -- which drops the
+// Grass bit on every shipped tree hex (u2 32769 Grass|Tree vs this mask's
+// 32768). Tests use it to build u2 from tile fixtures. nullopt
 // if the hex's own base tile id doesn't resolve in `tileInfo` (never a
 // crash -- the same tolerance every other unresolved-id read in this
 // codebase gets).

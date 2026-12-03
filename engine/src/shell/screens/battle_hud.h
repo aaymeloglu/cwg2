@@ -86,6 +86,13 @@ int unitTypeCardFrame(const BattleUnit& u, const SpreadTable& unitTypes, bool ni
 // FUN_0047a0c0: meter fill cell for a stat, 0 low (<40), 1 mid, 2 high (>=60).
 int meterFillTier(int value);
 
+// The terrain thumbnail cell for a hex (FUN_0049b720; re/notes/unit-panel-strip.md
+// "Stage 35 pins"): the TRANSFX row whose TerrFX ID equals the hex's whole u2
+// word, first row wins, gives its Graphic id; no row gives cell 0. No bit
+// decomposition and no night or side input. A Graphic id outside the 22 cells
+// also gives 0 (none ships).
+int terrainThumbCell(const MapHex& hex, const TransFxTable& transFx);
+
 // Expanded stat block (ui_DrawUnitStatBlockExpanded 0049c5e0; re/notes/
 // unit-panel-strip.md "Expanded view (Stage 32 pins)").
 // WEAP_SML.LBM cell for a WEAPON.TXT Graphic ID: id - 1 (loader_ReadWeaponTable
@@ -182,9 +189,8 @@ TerrainDataText terrainDataText(const BattleUnit& unit, const MapHex& hex, const
 // RESOLVED (Round-3): per-unit leader portraits -- .LDR field 11 ->
 // LeaderRecord::portraitGfxId, indexing CLEADER.LBM/ULEADER.LBM the same way
 // the briefing screen does (ui/leader_portrait.h, shared). Terrain
-// thumbnail -- terrain.lbm/nterrain.lbm's 9-column grid, cell SELECTED by a
-// documented proxy (battle_hud.cpp's own citation: the real selector isn't
-// in the decompiled corpus, confirmed by a targeted xref chase).
+// thumbnail -- terrain.lbm/nterrain.lbm's 9-column grid, the cell picked by
+// terrainThumbCell (FUN_0049b720, Stage 35).
 //
 // RESOLVED (Task 13 live-session round 2): the g_CurrentPlayer==1 (Union
 // turn) button-strip REORDER ui_RegisterUiWindows' own record table
@@ -214,8 +220,7 @@ public:
     // Round-3: CLEADER.LBM/ULEADER.LBM (leader portraits, keyed per-unit off
     // .LDR field 11 -- see kLeaderPortraitCellW's citation in
     // ui/leader_portrait.h) and terrain.lbm/nterrain.lbm (the terrain
-    // thumbnail -- see battle_hud.cpp's own citation on the cell-selection
-    // proxy). `night` picks the N-prefixed sheet the same way TileSet::load
+    // thumbnail -- see terrainThumbCell). `night` picks the N-prefixed sheet the same way TileSet::load
     // does (g_TurnScheduleIndex); CLEADER/ULEADER have NO night siblings
     // (checked the corpus -- no NCLEADER.LBM/NULEADER.LBM ship), so those two
     // always load their one variant regardless of `night`. Every sheet here

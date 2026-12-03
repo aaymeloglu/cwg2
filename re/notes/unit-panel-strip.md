@@ -412,7 +412,8 @@ the opaque thumbnail covers, so the state-2 plate shows no visible change.
 Ported in Stage 33: the port draws the row's plate (state 1 or 2) at the
 sub-rect origin when the panel has a unit, then the thumbnail at +2,+2, so the
 plate's 2px border shows. That border matches oracle 48 and oracle 17
-(left panel) exactly (`oracle48-left-terrain-border.pgm`).
+(left panel) exactly. Since Stage 35 the whole slot, border and thumbnail,
+matches oracle 48 (`oracle48-left-terrain-slot.pgm`).
 
 Port mapping: the values are `terrainEffectSum(bu, unitTypes, map, tileInfo,
 terrFx, transFx, bu.hexId, &TerrFxRow::coverNatural / coverPrepared / morale)`
