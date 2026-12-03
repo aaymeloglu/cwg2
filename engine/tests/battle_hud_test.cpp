@@ -1202,7 +1202,7 @@ TEST_CASE("terrain thumbnail: the plate, then the u2 word's cell at +2,+2 (FUN_0
 // #134: FUN_0049b760 reloads the sheet whenever the turn schedule crosses day/night, so the
 // thumbnail follows the flag of the turn on screen. Which cell is picked does not matter here.
 TEST_CASE("terrain thumbnail: the sheet follows the turn schedule's night flag per paint (#134)",
-         "[battle_hud]") {
+         "[battle_hud][stage36]") {
     Harness h;
     constexpr int kDayBase = 10, kNightBase = 100, kCells = 22;
     writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM", kDayBase);
