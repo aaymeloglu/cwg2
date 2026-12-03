@@ -215,9 +215,11 @@ struct Harness {
         writeScrnpart(dir / "PICS" / "SCRNPART.LBM");
         writeWeappart(dir / "PICS" / "WEAPPART.LBM");
         writeWeapSml(dir / "PICS" / "WEAP_SML.LBM");
-        // FONTS.LBM for the HUD's own terrain-data carve (kTerrainDataFontSpec):
-        // solid kTerrainInk, so every glyph cell inks.
+        // The terrain-data font (kTerrainDataFontSpec) carved from a solid
+        // kTerrainInk sheet, so every glyph cell inks.
         writePbm(dir / "PICS" / "FONTS.LBM", std::vector<uint8_t>(size_t(640) * 480, kTerrainInk));
+        ctx.terrainDataFont =
+            std::make_unique<FontAtlas>(FontAtlas::carve(loadLbm(dir / "PICS" / "FONTS.LBM"), kTerrainDataFontSpec));
         ctx.paths = GameDataPaths{dir.path()};
         // briefing_screen_test.cpp's fontSheet(): a 640px-wide solid-ink
         // sheet (font_atlas.cpp's row-stride assumption), carved with the

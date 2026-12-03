@@ -3291,6 +3291,7 @@ TEST_CASE("corpus: BattleScreen hands the HUD its terrain tables: BULL1 unit 100
     const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
     ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
     ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    ctx.terrainDataFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kTerrainDataFontSpec));
     BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
     m.playerSide = 0;
     BattleScreen s(std::move(m));

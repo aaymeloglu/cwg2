@@ -503,10 +503,10 @@ private:
     void drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
                                const BattleUnit& bu, int side, int sx, int sy, std::optional<int> fp) const;
     // FUN_0049b420's text lines at terrain rect origin (tx, ty).
-    void drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model, const BattleUnit& bu, int tx,
-                         int ty) const;
+    void drawTerrainData(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
+                         const BattleUnit& bu, int tx, int ty) const;
     // FUN_0049ba10 at portrait rect origin (px, py).
-    void drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side, int px,
+    void drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int px,
                        int py) const;
     // Turn-schedule night flag for the current turn (TurnController::isNight),
     // cached per turn because it re-reads TURNTIME.TXT.
@@ -546,9 +546,6 @@ private:
     const TileInfoTable* tileInfo_ = nullptr;  // borrowed; see attachTerrainTables()
     const TerrFxTable* terrFx_ = nullptr;
     const TransFxTable* transFx_ = nullptr;
-    // The expanded terrain lines' font (kTerrainDataFontSpec), carved from
-    // FONTS.LBM in load(); unset when the sheet is missing (no lines drawn).
-    std::optional<FontAtlas> terrainFont_;
     int currentSide_ = 0;             // see setCurrentSide()
     bool undoEnabled_ = false;        // see setUndoEnabled()
 

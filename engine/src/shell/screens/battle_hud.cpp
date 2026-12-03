@@ -425,17 +425,15 @@ constexpr ExpandedStat kFpStat{"FP", 0x71, 0x2f, 0x7f, 2};          // 434, fire
 // Underlines: the value's digit count in '-' at (+0x1d, value y + 4).
 constexpr int kUnderlineX = 0x1d, kUnderlineDy = 4;
 
-// Leader box (FUN_0049ba10), relative to the portrait rect origin. Plate: the
-// SCRNPART portrait row's state-2 cell, left base 0 / right base 3 of 69x58 cells
-// at x = 0x45*i, y 0x5f (004554b0, DAT_004f2cac). Labels are strings 424-427,
-// align 2 at +0x20; values w2 at +0x22; Hlth has no delta.
-constexpr CellXY kLeaderBoxPlateSrc[2] = {{0x8a, 0x5f}, {0x159, 0x5f}};
-// The same row's state-1 cell (1 left, 4 right): the compact portrait's plate,
-// drawn by FUN_0049afd0 at the sub-rect origin before FUN_0049c080 blits the
-// portrait at +2,+2.
-constexpr CellXY kPortraitPlateSrc[2] = {{0x45, 0x5f}, {0x114, 0x5f}};
+// Portrait row plate, [side][state - 1]: SCRNPART 69x58 opaque cells at x 0x45*i,
+// y 0x5f (004554b0, DAT_004f2cac), base 0 left / 3 right, drawn by FUN_0049afd0
+// at the sub-rect origin. State 1 (cells 1/4) sits under the compact portrait,
+// which FUN_0049c080 blits at +2,+2; state 2 (cells 2/5) under the leader box.
+constexpr CellXY kPortraitPlateSrc[2][2] = {{{0x45, 0x5f}, {0x8a, 0x5f}}, {{0x114, 0x5f}, {0x159, 0x5f}}};
+constexpr int kPortraitPlateW = 0x45, kPortraitPlateH = 0x3a;
 constexpr int kCellInset = 2;  // the portrait and the terrain thumbnail (FUN_0049b890) sit at +2,+2
-constexpr int kLeaderBoxPlateW = 0x45, kLeaderBoxPlateH = 0x3a;
+// Leader box (FUN_0049ba10), relative to the portrait rect origin. Labels are
+// strings 424-427, align 2 at +0x20; values w2 at +0x22; Hlth has no delta.
 constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
 constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
 constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
@@ -692,13 +690,6 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
         terrainSheetLoaded_ = true;
     } catch (const std::exception&) {
         terrainSheetLoaded_ = false;
-    }
-
-    // The expanded terrain lines' own font (kTerrainDataFontSpec), only used here.
-    try {
-        terrainFont_ = FontAtlas::carve(loadLbm(paths.picsDir() / "FONTS.LBM"), kTerrainDataFontSpec);
-    } catch (const std::exception&) {
-        terrainFont_.reset();
     }
 }
 
@@ -1182,16 +1173,16 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // Portrait slot: with row 0 on, FUN_004798a0 calls the leader box
     // (FUN_0049ba10) instead of the portrait (FUN_0049c080).
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
+    // Plate: FUN_0049afd0 draws the row's base + state cell at the sub-rect
+    // origin, after its no-unit early return (as for the stat plate).
+    if (sheetLoaded_) {
+        const CellXY plate = kPortraitPlateSrc[side][rowExpanded(side, PanelRow::kLeader) ? 1 : 0];
+        blitImageRect(fb, sheet_, plate.x, plate.y, kPortraitPlateW, kPortraitPlateH, portraitRect.x,
+                     portraitRect.y);
+    }
     if (rowExpanded(side, PanelRow::kLeader)) {
-        drawLeaderBox(fb, *font, box, side, portraitRect.x, portraitRect.y);
+        drawLeaderBox(fb, *font, box, portraitRect.x, portraitRect.y);
     } else {
-        // Plate: FUN_0049afd0 draws the row's base + state cell (state 1) at the
-        // sub-rect origin, after its no-unit early return (as for the stat plate).
-        if (sheetLoaded_) {
-            const CellXY plate = kPortraitPlateSrc[side];
-            blitImageRect(fb, sheet_, plate.x, plate.y, kLeaderBoxPlateW, kLeaderBoxPlateH, portraitRect.x,
-                         portraitRect.y);
-        }
         // Leader portrait (Round-3 Item 1): 0049c080 reads the portrait id
         // through FUN_0049d720 = FUN_0044b7a0(unit) + 0x7c, the same gated
         // record as the name strip and the leader box (box.leaderIdx), and blits
@@ -1253,7 +1244,8 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // Row 2 on: FUN_0049b420 draws the same thumbnail (FUN_0049b890's call),
     // then its three text lines over it (the state-2 plate above differs from
     // state 1 only under the thumbnail).
-    if (rowExpanded(side, PanelRow::kTerrain)) drawTerrainData(fb, model, bu, thumbRect.x, thumbRect.y);
+    if (rowExpanded(side, PanelRow::kTerrain) && ctx.terrainDataFont)
+        drawTerrainData(fb, *ctx.terrainDataFont, model, bu, thumbRect.x, thumbRect.y);
 
     // Mode/orders icon plate (Stage 11 Task 5, orders.md "1b. Charge" §2's
     // own input_GetSelectedUnitMode pin): a 4-cell family blitted from
@@ -1272,9 +1264,8 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     }
 }
 
-void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model, const BattleUnit& bu, int tx,
-                                int ty) const {
-    if (!terrainFont_) return;
+void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
+                                const BattleUnit& bu, int tx, int ty) const {
     const MapHex* hex = hexAtId(model.set.map, bu.hexId);
     if (!hex) return;  // the original's no-unit path returns at hex == -1
     const TerrainDataText text = unitTypes_ && tileInfo_ && terrFx_ && transFx_
@@ -1283,17 +1274,13 @@ void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model
                                      : TerrainDataText{terrainHeightLine(*hex), {}, {}};
     const std::string* lines[3] = {&text.height, &text.cover, &text.morale};
     for (size_t i = 0; i < 3; ++i)
-        if (!lines[i]->empty()) terrainFont_->drawTextPreserve(fb, tx + kTerrainTextX, ty + kTerrainTextY[i], *lines[i]);
+        if (!lines[i]->empty()) font.drawTextPreserve(fb, tx + kTerrainTextX, ty + kTerrainTextY[i], *lines[i]);
 }
 
-// FUN_0049ba10, in its paint order: plate, then per row the label, the value and
-// the delta. Not ported: the pips (FUN_0049bf60, #140).
-void BattleHud::drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side,
-                              int px, int py) const {
-    if (sheetLoaded_) {
-        const CellXY plate = kLeaderBoxPlateSrc[side];
-        blitImageRect(fb, sheet_, plate.x, plate.y, kLeaderBoxPlateW, kLeaderBoxPlateH, px, py);
-    }
+// FUN_0049ba10 over the state-2 plate (drawUnitPanel): per row the label, the
+// value and the delta. Not ported: the pips (FUN_0049bf60, #140).
+void BattleHud::drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int px,
+                              int py) const {
     for (size_t row = 0; row < 4; ++row) {
         const int y = py + kLeaderBoxRowY[row];
         drawTextRightAligned(fb, font, px + kLeaderBoxLabelX, y, kLeaderBoxLabels[row]);
