@@ -913,6 +913,14 @@ namespace {
 // than re-literaled in each formula (Stage 11 Task 3's own brief).
 constexpr double kFormulaAttackNumberFriendlyScale = 0.2;  // g_FormulaAttackNumberFriendlyScale, 004ea1d8
 constexpr double kFormulaAttackNumberFinalScale = 0.02;    // g_FormulaAttackNumberFinalScale, 004ea308
+
+// The one expression of 00464f70, 00465100, 00464e00 and 004650b0:
+// ((4 stat + leader slot) * 0.2 - terrain - elevation) * 0.02. Subtracting a 0 term is exact, so the
+// hex-free forms round as the original's shorter sums do.
+double scaledAttackNumber(double stat, double leaderSlot, double terrain, double elevation) {
+    return ((stat * 4.0 + leaderSlot) * kFormulaAttackNumberFriendlyScale - terrain - elevation) *
+           kFormulaAttackNumberFinalScale;
+}
 }  // namespace
 
 double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
@@ -934,8 +942,19 @@ double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, i
     // own elevation term uses (branchless-abs bit trick in the raw disasm),
     // not a plain abs (which would erase the delta's sign).
     const double signedSquare = std::abs(elev) * double(elev);
-    return ((double(unit.stat7) * 4.0 + u7) * kFormulaAttackNumberFriendlyScale - signedSquare) *
-           kFormulaAttackNumberFinalScale;
+    return scaledAttackNumber(unit.stat7, u7, /*terrain=*/0.0, signedSquare);
+}
+
+double chargeReadinessInPlace(const BattleState& state, int unitIdx) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    return scaledAttackNumber(unit.stat7, leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kSeverityBias),
+                              0.0, 0.0);
+}
+
+double attackNumberInPlace(const BattleState& state, int unitIdx) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    return scaledAttackNumber(unit.stat9, leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint),
+                              0.0, 0.0);
 }
 
 namespace {
@@ -1040,10 +1059,7 @@ double attackNumberCore(const BattleState& state, int unitIdx, int targetHexId, 
     if (weaponIntCol(unit, weapons, "Range", 0) < 2) {
         elevationDelta = std::abs(elevationDelta) * elevationDelta;
     }
-    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * kFormulaAttackNumberFriendlyScale - terrainTerm -
-                           elevationDelta) *
-                          kFormulaAttackNumberFinalScale;
-    return attackNumber;
+    return scaledAttackNumber(friendlyCount, leaderStat, terrainTerm, elevationDelta);
 }
 }  // namespace
 

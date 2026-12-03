@@ -868,6 +868,19 @@ OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRally
 
 // ---- Charge ----
 
+double chargeThreshold(int unitClass, int formation) {
+    return (unitClass == 5 && formation == 0) ? 1.2 : 1.4;  // 0x3ff3333333333333 / 0x3ff6666666666666
+}
+
+bool chargeReadinessShort(double readiness, double threshold) { return readiness < threshold - 0.3; }
+
+bool chargeReadyInPlace(const BattleState& state, int unitIdx, const SpreadTable& unitTypes) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const double threshold = chargeThreshold(unitClassOf(unit, unitTypes), unit.formation);
+    if (chargeReadinessShort(chargeReadinessInPlace(state, unitIdx), threshold)) return false;
+    return threshold < attackNumberInPlace(state, unitIdx);
+}
+
 ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
                       const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                       const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map) {
@@ -875,14 +888,14 @@ ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, in
     const BattleUnit& unit = state.units[size_t(unitIdx)];
 
     // Step 1: threshold (00464a70's own class/formation-keyed raw doubles).
-    const double threshold = (unitClassOf(unit, unitTypes) == 5 && unit.formation == 0) ? 1.2 : 1.4;
+    const double threshold = chargeThreshold(unitClassOf(unit, unitTypes), unit.formation);
 
     // Step 3 (checked FIRST among the comparisons -- orders.h's own citation:
     // the raw disasm computes 'an' textually before 'ready', but branches on
     // 'ready' first). Pure hex-based -- no live opponent unit needed, so
     // this runs regardless of target-hex occupancy.
     const double readiness = chargeReadiness(state, unitIdx, targetHexId, fromHexId, unitTypes, map);
-    if (readiness < threshold - 0.3) {
+    if (chargeReadinessShort(readiness, threshold)) {
         plan.refusal = ChargeRefusal::kLosingHeart;
         return plan;
     }

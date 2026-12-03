@@ -36,6 +36,11 @@ inline int effectiveStrength(const BattleUnit& unit) {
     return organizationStrength(unit.stat7, unit.stat8, unit.men);
 }
 
+// UNITTYPE.TXT "Charge?" (+0x58, column 12) != 0; false on an unresolved row or column.
+inline bool unitTypeCanCharge(const BattleUnit& u, const SpreadTable& unitTypes) {
+    return cellIntAt(unitTypes, u.unitTypeIdx, findColumn(unitTypes, "Charge?"), 0) != 0;
+}
+
 // Round half away from zero: 00475250 combat_DrlRoundToInt (combat.md: "matches
 // std::lround", dyntrace cross-check).
 inline int roundHalfAway(double x) { return int(std::lround(x)); }

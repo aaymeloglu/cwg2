@@ -34,8 +34,7 @@ UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const Spre
         return unit.mp >= unitFullMp(unit, unitTypes) ? UnitPanelMode::kRally : UnitPanelMode::kNone;
 
     if (unit.mp < 2) return UnitPanelMode::kNone;
-    const int chargeCol = findColumn(unitTypes, "Charge?");
-    if (cellIntAt(unitTypes, unit.unitTypeIdx, chargeCol, 0) == 0) return UnitPanelMode::kNone;
+    if (!unitTypeCanCharge(unit, unitTypes)) return UnitPanelMode::kNone;
     const int cls = unitClassOf(unit, unitTypes);
     if (!(cls == 1 || cls == 5 || unit.formation == 1)) return UnitPanelMode::kNone;
 
@@ -454,11 +453,6 @@ constexpr int kSabreX = 0x30, kSabreFirstY = 0x2e, kSabreStepY = 0xb;
 constexpr int kTerrainTextX = 7;
 constexpr int kTerrainTextY[3] = {4, 0xc, 0x14};  // Height, Cvr, Morale
 
-// FUN_0047a030 picks the morale fill by unit class and formation through an
-// unported leader-influence formula (battlefield.md); the port uses the mid
-// cell (DAT_004f2d78) for every unit.
-constexpr int kMoraleFillTier = 1;
-
 // --- Terrain thumbnail ----------------------------------------------------
 // terrain.lbm / nterrain.lbm (FUN_0049b760): 22 cells of 71x30 (0x47x0x1e),
 // 9 to a row, registered at 0x518690 + i*0x28 with sheet rect
@@ -554,6 +548,14 @@ int meterFillTier(int value) {
     if (value >= 0x3c) return 2;
     if (value >= 0x28) return 1;
     return 0;
+}
+
+int moraleFillTier(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons) {
+    if (!attackNumberClears(state, unitIdx, 0.0, unitTypes, weapons)) return 0;  // 47a036..47a043 -> d74
+    const bool strong = unitTypeCanCharge(state.units[size_t(unitIdx)], unitTypes)
+                            ? chargeReadyInPlace(state, unitIdx, unitTypes)                // 47a06b
+                            : attackNumberClears(state, unitIdx, 0.2, unitTypes, weapons);  // 47a076..47a081
+    return strong ? 2 : 1;  // d7c (47a091) : d78 (47a09f)
 }
 
 int terrainThumbCell(const MapHex& hex, const TransFxTable& transFx) {
@@ -1142,8 +1144,11 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
             for (const int mx : kMeterX)
                 blitImageRect(fb, sheet_, kMeterFrameSrcX, kStripCellSrcY, kMeterFrameW, kMeterFrameH, sx + mx,
                              sy + kMeterFrameY);
+            static const SpreadTable kNoTable;  // a table not attached reads as unresolved columns
+            const int moraleTier = moraleFillTier(model.state, idx, unitTypes_ ? *unitTypes_ : kNoTable,
+                                                  weapons_ ? *weapons_ : kNoTable);
             const struct { int x, value, tier; } meters[3] = {
-                {kMeterX[2], bu.stat9, kMoraleFillTier},
+                {kMeterX[2], bu.stat9, moraleTier},
                 {kMeterX[0], bu.stat7, meterFillTier(bu.stat7)},
                 {kMeterX[1], bu.stat8, meterFillTier(bu.stat8)}};
             for (const auto& mt : meters)

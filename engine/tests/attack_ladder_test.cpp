@@ -724,3 +724,87 @@ TEST_CASE("Flank probe: a friend-free approach that cannot afford the entry into
         CHECK(planned.plan->flankWarning == (mp == 5));
     }
 }
+
+namespace {
+// One unit (index 0) led by leader 0, for the hex-free attack number and readiness (#130). makeUnitTypes()
+// rows: 0 = class 1, 3 = class 5. makeWeapons() rows: 0 = Range 0, 2 = Range 5. Health 99 leaves the
+// leader's u7 / u8 as given (0044b8f0), so n = 4 stat + slot exactly.
+BattleState inPlaceUnit(int unitTypeIdx, int weaponIdx, int formation, int stat7, int u7, int stat9, int u8) {
+    BattleState st;
+    LeaderState leader;
+    leader.u7 = u7;
+    leader.u8 = u8;
+    st.leaders = {leader};
+    BattleUnit u;
+    u.unitTypeIdx = unitTypeIdx;
+    u.weaponIdx = weaponIdx;
+    u.formation = formation;
+    u.stat7 = stat7;
+    u.stat9 = stat9;
+    u.leaderIdx = 0;
+    st.addUnit(u);
+    return st;
+}
+}  // namespace
+
+TEST_CASE("00464e00 / 004650b0: the hex-free attack number and readiness, (4 stat + slot) * 0.2 * 0.02 "
+          "(464e1e, 464e25; 4650ce, 4650d5)", "[stage37][charge-colour]") {
+    const BattleState st = inPlaceUnit(0, 0, 1, /*stat7=*/70, /*u7=*/10, /*stat9=*/80, /*u8=*/20);
+    CHECK(attackNumberInPlace(st, 0) == 340 * 0.2 * 0.02);
+    CHECK(chargeReadinessInPlace(st, 0) == 290 * 0.2 * 0.02);
+}
+
+TEST_CASE("00464d50: attackNumberInPlace > margin + the worthiness base, strict, with no strength escape "
+          "(464d8b, 464db5/464dbc, 464dd9)", "[stage37][charge-colour]") {
+    const SpreadTable types = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // n = 4 stat9 + u8. In double, n * 0.2 * 0.02 is exactly the threshold's double at n = 275, 300 and
+    // 325 (strict: fails) but one ulp above 1.4 at n = 350 (passes). The original's x87 under 53-bit
+    // precision rounds each product the same way (planCharge's choice; unverified port bound).
+    const auto clears = [&](int unitTypeIdx, int weaponIdx, int formation, int n, double margin) {
+        const BattleState st = inPlaceUnit(unitTypeIdx, weaponIdx, formation, 0, 0, n / 4, n % 4 + 4);
+        REQUIRE(4 * st.units[0].stat9 + n % 4 + 4 == n + 4);
+        return attackNumberClears(st, 0, margin, types, weapons);
+    };
+    // n here is the sum less 4 (u8 = n % 4 + 4 keeps the leader slot above the clamp's 1).
+    SECTION("base 1.2: class 1 with a Range 0 weapon, and class 5 in formation 1") {
+        CHECK_FALSE(clears(0, 0, 1, 296, 0.0));  // 300: 1.2, not above
+        CHECK(clears(0, 0, 1, 297, 0.0));
+        CHECK_FALSE(clears(3, 0, 1, 296, 0.0));
+        CHECK_FALSE(clears(0, 0, 1, 321, 0.2));  // 325: 1.3 against 1.4
+        CHECK_FALSE(clears(0, 0, 1, 345, 0.2));  // 349
+        CHECK(clears(0, 0, 1, 346, 0.2));        // 350: 1.4000000000000001 > 1.4
+    }
+    SECTION("base 1.1: weapon Range > 1, or class 5 in formation 0") {
+        CHECK_FALSE(clears(0, 2, 1, 271, 0.0));  // 275: 1.1, not above
+        CHECK(clears(0, 2, 1, 272, 0.0));
+        CHECK_FALSE(clears(3, 0, 0, 271, 0.0));
+        CHECK(clears(3, 0, 0, 272, 0.0));
+        CHECK_FALSE(clears(3, 0, 0, 321, 0.2));  // 325: 1.3, not above 0.2 + 1.1
+        CHECK(clears(3, 0, 0, 322, 0.2));
+    }
+}
+
+TEST_CASE("00464ca0: the hex-free head of 00464a70, readiness gate then threshold < attack number "
+          "(464ca3..464cf2, 464d0d..464d23, 464d2c..464d39)", "[stage37][charge-colour]") {
+    const SpreadTable types = makeUnitTypes();
+    CHECK(chargeThreshold(5, 0) == 1.2);
+    CHECK(chargeThreshold(5, 1) == 1.4);
+    CHECK(chargeThreshold(1, 0) == 1.4);
+    const auto ready = [&](int unitTypeIdx, int formation, int c, int n) {
+        const BattleState st = inPlaceUnit(unitTypeIdx, 0, formation, c / 4, c % 4 + 4, n / 4, n % 4 + 4);
+        return chargeReadyInPlace(st, 0, types);
+    };
+    // Each sum is 4 more than its first argument's (the slot is kept off the clamp), so c 271 is 275 and
+    // n 346 is 350.
+    SECTION("threshold 1.4 (class 1): readiness 1.1 at c = 275 meets 1.4 - 0.3 (1.0999999999999999)") {
+        CHECK(ready(0, 1, 271, 346));        // c 275, n 350
+        CHECK_FALSE(ready(0, 1, 270, 346));  // c 274: 1.096, losing heart
+        CHECK_FALSE(ready(0, 1, 271, 345));  // n 349: 1.396
+    }
+    SECTION("threshold 1.2 (class 5 in formation 0): readiness 0.9 at c = 225") {
+        CHECK(ready(3, 0, 221, 297));        // c 225, n 301
+        CHECK_FALSE(ready(3, 0, 220, 297));  // c 224
+        CHECK_FALSE(ready(3, 0, 221, 296));  // n 300: 1.2, not above
+    }
+}
