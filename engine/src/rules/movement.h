@@ -16,6 +16,11 @@
 
 namespace cwg2 {
 
+// (col, row) lies on `map`'s board (S15-D24: the one neighbour/hex bounds test).
+inline bool inMapBounds(const ScenarioMap& map, int col, int row) {
+    return col >= 0 && col < map.info.xsize && row >= 0 && row < map.info.ysize;
+}
+
 // The result of an issued order: `ok` false means the order was rejected
 // and did nothing; `reason` is a message-strip/rejection-modal string (may
 // be empty -- some rejections have no captured verbatim text yet, matching

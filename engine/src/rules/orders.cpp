@@ -36,7 +36,7 @@ int friendlyNeighborCount(const BattleState& state, const BattleUnit& unit, cons
     const auto [col, row] = hexColRow(unit.hexId);
     int count = 0;
     for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
-        if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
+        if (!inMapBounds(map, ncol, nrow)) continue;
         const std::vector<int>& occ = state.unitsAt(hexIdOf(ncol, nrow));
         if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side) ++count;
     }

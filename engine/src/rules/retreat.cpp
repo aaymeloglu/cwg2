@@ -79,7 +79,7 @@ std::optional<int> expandMode0(const BattleState& state, int unitIdx, int origin
     std::vector<int> fallbacks;
     for (const int k : kMode0ProbeOffsets) {
         const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
-        if (nc < 0 || nc >= t.map.info.xsize || nr < 0 || nr >= t.map.info.ysize) continue;
+        if (!inMapBounds(t.map, nc, nr)) continue;
         const int hex = hexIdOf(nc, nr);
         if (hex == excludedHex) continue;
         if (admits(state, unitIdx, nc, nr, t)) return hex;
