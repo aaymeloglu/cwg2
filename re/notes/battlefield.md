@@ -1375,6 +1375,8 @@ given hex's terrain maps to) wasn't traced this pass.
 
 ### Camera-after-OK mystery — SETTLED with `23-oracle-post-ok-confederate.png`
 
+> **Wrong (Stage 35, #147):** shots 13-23 are **BULL2H**, not BULL1 (`re/notes/unit-panel-strip.md` "Oracle shots with a thumbnail"). The selected Potomac Army is BULL2H unit 1015, whose `.UDT` start hex is 6946 = (69,46), one column from Lookout Hill's anchor 6846 (the anchor is the same in `BULL1.MHX` and `BULL2H.MHX`). The measured viewport stands. It is the pinned formula centred on the selected unit: `scrollTo(69-6, 46-3)` = (63,43), against the measured cols ~63-76 and rows ~44-51 (the row edge reads about one row low, as measured). There is no scenario-authored default viewpoint. The corpus test "the Confederate opening auto-selects Potomac Army" checks (63,43) for BULL2H and (55,31) for BULL1.
+
 Measured the true camera viewport directly from this capture's own minimap
 sub-image, self-calibrated against the minimap's own panel bounds (oracle
 px `(788,412)`-`(1267,737)` = the full 80×55 BULL1 map — this sidesteps
@@ -1505,6 +1507,8 @@ successful write happens before first draw; this pass simply couldn't locate
 it statically.
 
 ### Camera "Lookout Hill" mystery — REFRAMED: the centring formula is fully vindicated; the real question is narrower and different
+
+> **Wrong (Stage 35, #147):** the formula reading below is right; the "relocation" is not. Shots 13 and 23 are BULL2H, where Potomac Army is unit 1015, authored at 6946 = (69,46) next to Lookout Hill (6846). Nothing moved it. The BULL1 facts below (unit 1003 at 6134, hex 6846 empty) are true of BULL1 and irrelevant to these shots.
 
 **Re-verified the pinned disassembly from scratch** (fresh `DumpDisasm.py`
 run over `state_AdvanceTurnCampaign`, not trusting the earlier transcript) —
@@ -1758,6 +1762,8 @@ turn) — not a separate Union play session.
 
 ### 4. New finding: the oracle's dots don't match `.UDT`'s raw hexId data at all — a real, general "deployment" gap, not an HQ-only one
 
+> **Wrong (Stage 35, #147):** the shots are BULL2H, and the "not a scenario mixup" bullet is wrong. The five Bull Run `.UDT`s place their units differently. `BULL2H.UDT`'s start hexes span col 25-78 / row 1-53 (Confederate col 38-78 / row 24-53, Union col 25-77 / row 1-37), which fits the measured dot spread (col 25-79 / row 2-55); `BULL1.UDT`'s span col 59-79 / row 16-43. There is no deployment pass. Round-5 Target 1 below refutes it for BULL1 by dyntrace. §3's calibration (the same viewport measured on two shots) still holds.
+
 Converting the oracle's measured dot `(col,row)` values and comparing
 against `BULL1.UDT`'s own `hexId` field (col=hexId/100, row=hexId%100, all
 43 rows, both sides, regardless of `arrivalTurn`) turned up something the
@@ -1904,6 +1910,8 @@ navigation; all memory access read-only or watchpoint-based, no engine/build
 files touched.
 
 ### Target 1 — "deployment pass" hypothesis: REFUTED, with full-roster proof
+
+> **Wrong (Stage 35, #147), the explanation only:** the zero-mismatch BULL1 dump stands. The "measurement error / captures not pristine" explanation below is wrong. The measurements were right and the shots were turn-1 frames of **BULL2H**, where Potomac Army (unit 1015) starts at (69,46) by Lookout Hill. See the banner on "Camera-after-OK mystery".
 
 Round-3/4's "HQ auto-deploy"/"general scenario-start deployment pass"
 theory (this doc, above) is **wrong**. There is no relocation writer to find
@@ -2241,6 +2249,8 @@ test) after every commit.
 
 ## Round-2 live-session findings, HUD/minimap/labels (Stage 5 Task 13, 2026-07-10)
 
+> **Wrong (Stage 35, #147):** `23-oracle-post-ok-confederate.png` and `26-*.png`'s oracle half are BULL2H, not BULL1. The panel facts taken from shot 23 survive because Potomac Army has the same leader (Beauregard) and stats in BULL1 (1003) and BULL2H (1015). The minimap-dot comparison below compared BULL1 positions against a BULL2H shot.
+
 New oracle evidence this round: `23-oracle-post-ok-confederate.png` (BULL1
 Confederate, immediately post-OK), `24-oracle-union-bar-and-rail.png` (Union,
 bar mirrored), `26-minimap-comparison-oracle-vs-port.png` (oracle minimap vs.
@@ -2431,6 +2441,8 @@ tracks the real asset). Three synthetic tests cover the fallback paths
 case with a distinct fixture fill.
 
 ### Item 2 — Terrain thumbnail: LANDED, with a documented cell-selection proxy
+
+> **Wrong (Stage 35, #141):** superseded. The selector is `FUN_0049b720`, a linear search of TRANSFX.TXT for the hex's whole u2 word, returning column 2 "Graphic id" (cell 0 on a miss); the port is `terrainThumbCell` (`re/notes/unit-panel-strip.md` "Stage 35 pins"). The xref chase below missed it because the cell records start at `0x518690`; `0x5186b4` is only `FUN_0049b760`'s loop pointer (+0x24). `0x518690` is read at `0049b5ef` (`FUN_0049b420`) and `0049b9eb` (`FUN_0049b890`). The "oracle-verified BULL1 unit 1003" case was BULL2H unit 1015 at hex 6946 (u2 257, cell 2). Unit 1003's hex (u2 33025, mask 0x8101) is cell 3, the forest road, as oracle 48 shows. The bit table and priority below are deleted.
 
 `terrain.lbm`/`nterrain.lbm`'s grid is CODE-EXACT from `FUN_0049b760`
 (`unitbox.c` "Unable to allocate terrain portrait buffer"): 71×30 cells, 9

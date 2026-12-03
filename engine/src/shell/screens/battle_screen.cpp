@@ -224,12 +224,9 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     // 0049fde0 dynamic per-viewport-state formula, evaluated at the battle-
     // open window state's fixed inputs, disassembly-confirmed Round-3 Item 3)
     // -- shared with Camera's own max-scroll clamp, not a second, locally
-    // duplicated copy of the same two constants. NOTE (left intentionally,
-    // per the live-session flag): applying this exact formula to BULL1's
-    // unit 1003 (61,34) scrolls to (55,31), which does NOT reproduce
-    // 13-battle-hud-selected-unit.png's "Lookout Hill" (68,46) framing --
-    // that capture-vs-formula mismatch is UNRESOLVED and queued for the
-    // live session (battlefield.md), not something this fix guesses around.
+    // duplicated copy of the same two constants. Oracle shots 13 and 23 are
+    // BULL2H (#147): its unit 1015 (69,46) scrolls to (63,43), the measured
+    // "Lookout Hill" framing; BULL1's unit 1003 (61,34) scrolls to (55,31).
     camera_->scrollTo(HexGeometry::colOf(u.hexId) - (Camera::kHalfSpanX / 2),
                       HexGeometry::rowOf(u.hexId) - (Camera::kHalfSpanY / 2));
 }

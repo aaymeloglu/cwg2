@@ -1658,7 +1658,8 @@ TEST_CASE("corpus: the compact portrait slots match oracle 17 pixel for pixel: p
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
-    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    // Oracle 17 is BULL2H (#147; re/notes/unit-panel-strip.md "Oracle shots with a thumbnail").
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL2H.NSC"));
     m.playerSide = 0;
     auto stateIdxOf = [&](int id) {
         const auto& units = m.set.roster.units;
@@ -1668,7 +1669,7 @@ TEST_CASE("corpus: the compact portrait slots match oracle 17 pixel for pixel: p
         REQUIRE(idx.has_value());
         return *idx;
     };
-    const int evans = stateIdxOf(1006), porter = stateIdxOf(2009);  // Evans' Brigade, Porter's Brigade
+    const int evans = stateIdxOf(1006), porter = stateIdxOf(2006);  // Evans' Brigade, Porter's Brigade
     const LeaderBoxStats evansBox = leaderBoxStats(m.state, m.state.units[size_t(evans)]);
     const LeaderBoxStats porterBox = leaderBoxStats(m.state, m.state.units[size_t(porter)]);
     CHECK(evansBox.value == std::array<int, 3>{73, 62, 64});   // v 670
