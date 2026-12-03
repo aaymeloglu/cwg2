@@ -5052,6 +5052,10 @@ TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hove
     s.handleEvent(h.ctx, UiEvent::mouseMove(undo.x + 2, undo.y + 2));
     CHECK(s.hud().messageText() == "Undo");
 
+    // Panel hover is not gated either (#144): the portrait's hint shows.
+    s.handleEvent(h.ctx, UiEvent::mouseMove(40, 398));
+    CHECK(s.hud().messageText() == "Toggle Leader Data");
+
     // The minimap floats above the panels: dragged down over the left panel, a
     // click on its content there still reaches it.
     const Rect mm = s.hud().minimapRect();

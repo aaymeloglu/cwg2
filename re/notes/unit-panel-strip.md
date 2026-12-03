@@ -697,11 +697,24 @@ Its live entry points:
   `state_AdvanceTurnCampaign` (`004bf710:204`), both **after** the
   `g_CurrentPlayer` flip (`004c4050:49,55`), so the incoming side's row is 1.
 
+The other callers of `0042af20`:
+- `0044a540`, the previous-queued-unit pick, via `004b6f00` from menu command
+  `0x9c78` "Select Previous Unit" (`004d03b0:314` -> `004b70b0`): a selection,
+  live; `004b6f00` itself resets again in phases `0x3a0`/`0x3a1`.
+- `0045fdf0`, the legacy right-click select: from WM_RBUTTONDOWN only when
+  `g_ScenarioLoaded == 0` (`0045eae0:146`), else from modem message `0x17`
+  and AI order `0x4a`. A selection; dead in a single-machine battle.
+- `00460550`, the legacy move: both resets (`:181`, `:229`) sit behind
+  `DAT_005e069c != 0`, the modem flag. Its live caller, the morale retreat
+  (`0042bd10` from `00425f80`), passes `param_3 = 0, param_4 = 1`, which also
+  skips its `state_PlayModeSelectUnit` calls. A completed move does not reset.
+
 An enemy right-click (`00417010:122`) calls only `input_SelectUnit` (`0044a790`):
 no reset. Also resetting the rows without touching the flag:
 - `state_StartSideHalf` -> `0042b160` (both panels);
 - each DRL attack wrapper's `00490290(defender)` (`48ad13`, `48c667`, `48e00c`,
-  `48e900`), which resets the panel opposite the defender's side
+  `48e900`; the argument is `[0x519e30]`, `g_ComboDefenderUnits[0]`, pushed at
+  `48ad0d`), which resets the panel opposite the defender's side
   (`4902f6-490311`), the attacker's;
 - panel WM_CREATE.
 
@@ -738,8 +751,9 @@ refuses exactly the AI's half (ai.md "Seat encoding": `g_AiAutoPlay` is 1 only
 for an AI half, and the local side is the human's). In hotseat
 (`g_GameType` 3) `g_AiAutoPlay` is never 1, so nothing is refused. In
 computer-vs-computer games `g_AiAutoPlay` is always 1, and the local side keeps
-its default. So the half of the side that equals `g_LocalPlayerSide` is not
-refused. The port uses `aiControlsCurrentSide()`, as for every other ported
+its default (inferred, not read from bytes: no computer-vs-computer writer of
+`g_LocalPlayerSide` was traced). So the half of the side that equals
+`g_LocalPlayerSide` is not refused. The port uses `aiControlsCurrentSide()`, as for every other ported
 `004869b0(1)` site (the map click). That refuses both halves of a
 computer-vs-computer game. `0x41b` is outside the SOUNDFX table and plays
 nothing (av.md), so the refusal is silent.

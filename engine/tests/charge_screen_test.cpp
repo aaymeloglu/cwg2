@@ -400,6 +400,33 @@ TEST_CASE("#142 [RE 0045dc00:85 -> 0042af20]: a formation change resets the row 
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
+TEST_CASE("#142 [RE 0044cbf0:29 / 0044cda0:25 -> 0042af20]: the Rest and Dig In applies reset the row and "
+          "the flag") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    SECTION("Rest, through the modal") {
+        BattleScreen s(makeChargeableAttackModel());
+        enterAndDismissTurnModal(s, h.ctx);
+        BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+        clickConfedModeIcon(s, h.ctx);
+        REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        s.handleEvent(h.ctx, UiEvent::text('R'));
+        REQUIRE(s.resupplyModalOpen());
+        BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kFull);
+        REQUIRE(s.model().state.units[0].mp == 0);
+        CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    }
+    SECTION("Dig In") {
+        BattleScreen s(makeChargeableAttackModel());
+        enterAndDismissTurnModal(s, h.ctx);
+        clickConfedModeIcon(s, h.ctx);
+        REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        REQUIRE(s.devIssueDigIn().ok);
+        CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    }
+}
+
 TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the row; a refused one leaves "
           "it set, so the next click disarms") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
@@ -929,10 +956,12 @@ TEST_CASE("[INV] an AI-controlled current side's own panel click never arms Char
     BattleModel m = makeChargeableAttackModel();
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
-    s.enter(h.ctx);  // no dismiss needed -- aiControlsCurrentSide() gates the click before selection matters
+    enterAndDismissTurnModal(s, h.ctx);
+    REQUIRE(s.hud().lastSelected(0));  // the panel holds the chargeable unit: only the #137 gate refuses
 
     clickConfedModeIcon(s, h.ctx);
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
 }
 
 // Stage 11 Task 6 SUPERSEDES this test's own pre-Task-6 title/claim ("an AI
