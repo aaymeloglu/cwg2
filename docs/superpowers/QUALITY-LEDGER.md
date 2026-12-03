@@ -478,3 +478,7 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 - S35-1: `effectiveTerrFxMask` (`gamedata/terrfx.h/.cpp`) has no src caller since the thumbnail moved
   to u2; only tests use it, to build u2 from tile fixtures (`combat_test_util.h`, `terrain_u2_test.cpp`,
   `terrfx_test.cpp`). Move it into the test utilities. Next touch of `terrfx.h`.
+
+Stage 35 re-check: `battle_screen.cpp` (one comment), `battle_screen_test.cpp` (the camera corpus
+case), `main.cpp` and `screen.h` (the S33-1 font) were touched; S7-2, S7-9, S9-2, S9-5, S10-5, S11-4,
+S14-4, S15-B11, S15-D8, S15-D31 and S28-1 have narrower triggers that did not fire. Still WATCH.

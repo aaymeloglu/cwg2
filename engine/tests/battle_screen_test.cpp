@@ -3319,9 +3319,10 @@ TEST_CASE("corpus: the Confederate opening auto-selects Potomac Army and centres
     const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
-    // scrollTo(col - 6, row - 3). BULL2H is the scenario of oracle shots 13-23 (#147): unit 1015
-    // at (69,46) scrolls to (63,43), the viewport battlefield.md measured on shots 13 and 23
-    // (cols ~63-76, rows ~44-51; the row edge reads about one row low there).
+    // scrollTo(col - 6, row - 3): the port's formula, not the oracle. BULL2H is the scenario of
+    // oracle shots 13-23 (#147): unit 1015 at (69,46) scrolls to (63,43). battlefield.md measured
+    // those shots' minimap viewport at cols 63-76 (63.5-76.3) and a top row of ~44 (shot 23) or
+    // 44.7 (shot 13), so the rows differ by 1 to 1.7, unexplained.
     struct Case {
         const char* scenario;
         int unitId, scrollCol, scrollRow;

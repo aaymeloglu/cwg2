@@ -225,8 +225,9 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     // open window state's fixed inputs, disassembly-confirmed Round-3 Item 3)
     // -- shared with Camera's own max-scroll clamp, not a second, locally
     // duplicated copy of the same two constants. Oracle shots 13 and 23 are
-    // BULL2H (#147): its unit 1015 (69,46) scrolls to (63,43), the measured
-    // "Lookout Hill" framing; BULL1's unit 1003 (61,34) scrolls to (55,31).
+    // BULL2H (#147): its unit 1015 (69,46) scrolls to (63,43), the shots'
+    // "Lookout Hill" framing (columns as measured; the measured top row is
+    // 1-1.7 rows lower, battlefield.md). BULL1's 1003 (61,34) gives (55,31).
     camera_->scrollTo(HexGeometry::colOf(u.hexId) - (Camera::kHalfSpanX / 2),
                       HexGeometry::rowOf(u.hexId) - (Camera::kHalfSpanY / 2));
 }

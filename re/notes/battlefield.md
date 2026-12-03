@@ -575,6 +575,8 @@ river+bridge terrain art directly underneath the label text (screenshotted
 during this session, not committed). No stagger/parity/label-offset bug
 found. Verdict: **MATCH**, no code change.
 
+> **Wrong (Stage 35, #147):** there is no "Lookout Hill" puzzle. Shots 13 and 23 are BULL2H, where the selected Potomac Army is unit 1015 at (69,46), next to Lookout Hill (68,46). This formula, applied to that unit, gives the shots' camera. See the banner on "Camera-after-OK mystery" below.
+
 **CAMERA CENTRING — IMPLEMENTED (Task 13 Step 1.5 pin; ported commit 88347a1).**
 The centring formula and constants are code-exact and now landed in
 `BattleScreen::centerCameraOnFirstPlayerUnit()` (`battle_screen.cpp`):
@@ -645,6 +647,8 @@ highest-priority-class member (class 4 preferred, falling through
 side," which is what it did before this fix. **IMPLEMENTED, commit 88347a1**
 (the Task 13 PR itself) — see the IMPLEMENTED pin above.
 
+> **Wrong (Stage 35, #147):** the formula does explain the capture. Applied to BULL2H unit 1015 at (69,46), it gives scroll (63,43). Neither explanation (a) nor (b) below holds: the frame was the opening one, of a different scenario.
+
 *Centring formula — RESOLVED (code-exact), but insufficient to explain the
 Lookout Hill capture.* `FUN_004b7660(hexId, unitIdx)` (`004b7660.c`):
 resolves `unitIdx`'s `currentHex` (since `unitIdx != -1` here, `param_1` is
@@ -702,6 +706,8 @@ this static pass didn't catch. **Queued for Step 2**: with Andy driving,
 watch `g_CameraScrollCol`/`g_CameraScrollRow` and `DAT_005e1730` (debugger
 watch, or the game's own coordinate readout if any) in the single frame
 right after the OK click, before any key/mouse input.
+
+> **Wrong (Stage 35, #147):** the unit identification below is not unique across scenarios. BULL2H unit 1015 is also "Potomac Army" under Beauregard (LDR 1000), with the same stats and MP 18, and its start hex is 6946 = (69,46), beside the "Lookout Hill" label. The shot is BULL2H, so the two hexes the writeup cannot reconcile are one unit's hex and its neighbour.
 
 **CAMERA CENTRING (`kCenterX`/`kCenterY`) — BLOCKED, do not guess [Step 1
 original writeup below; superseded by the PARTIAL verdict above but kept
@@ -1375,7 +1381,7 @@ given hex's terrain maps to) wasn't traced this pass.
 
 ### Camera-after-OK mystery — SETTLED with `23-oracle-post-ok-confederate.png`
 
-> **Wrong (Stage 35, #147):** shots 13-23 are **BULL2H**, not BULL1 (`re/notes/unit-panel-strip.md` "Oracle shots with a thumbnail"). The selected Potomac Army is BULL2H unit 1015, whose `.UDT` start hex is 6946 = (69,46), one column from Lookout Hill's anchor 6846 (the anchor is the same in `BULL1.MHX` and `BULL2H.MHX`). The measured viewport stands. It is the pinned formula centred on the selected unit: `scrollTo(69-6, 46-3)` = (63,43), against the measured cols ~63-76 and rows ~44-51 (the row edge reads about one row low, as measured). There is no scenario-authored default viewpoint. The corpus test "the Confederate opening auto-selects Potomac Army" checks (63,43) for BULL2H and (55,31) for BULL1.
+> **Wrong (Stage 35, #147):** shots 13-23 are **BULL2H**, not BULL1 (`re/notes/unit-panel-strip.md` "Oracle shots with a thumbnail"). The selected Potomac Army is BULL2H unit 1015, whose `.UDT` start hex is 6946 = (69,46), one column from Lookout Hill's anchor 6846 (the anchor is the same in `BULL1.MHX` and `BULL2H.MHX`). The measured viewport stands. It fits the pinned formula centred on the selected unit: `scrollTo(69-6, 46-3)` = (63,43). The columns match the measurement (63-76; Round-4 measured 63.5-76.3 on shot 13). The rows do not match exactly: the measured top row is ~44 on shot 23 and 44.7 on shot 13, against scroll row 43, a gap of 1 to 1.7 rows that this pass did not explain (the port draws its minimap rect from `Camera::visibleHexRange`, not from a pinned original routine). The BULL1 reading's 12-row gap does not arise. There is no scenario-authored default viewpoint. The corpus test "the Confederate opening auto-selects Potomac Army" checks (63,43) for BULL2H and (55,31) for BULL1.
 
 Measured the true camera viewport directly from this capture's own minimap
 sub-image, self-calibrated against the minimap's own panel bounds (oracle
@@ -1911,7 +1917,7 @@ files touched.
 
 ### Target 1 — "deployment pass" hypothesis: REFUTED, with full-roster proof
 
-> **Wrong (Stage 35, #147), the explanation only:** the zero-mismatch BULL1 dump stands. The "measurement error / captures not pristine" explanation below is wrong. The measurements were right and the shots were turn-1 frames of **BULL2H**, where Potomac Army (unit 1015) starts at (69,46) by Lookout Hill. See the banner on "Camera-after-OK mystery".
+> **Wrong (Stage 35, #147), the explanation only:** the zero-mismatch BULL1 dump stands. The "measurement error / captures not pristine" explanation below is wrong. The measurements were right and the shots were of **BULL2H**, with the units still at their `.UDT` start hexes (every thumbnail matched a start hex), where Potomac Army (unit 1015) starts at (69,46) by Lookout Hill. See the banner on "Camera-after-OK mystery".
 
 Round-3/4's "HQ auto-deploy"/"general scenario-start deployment pass"
 theory (this doc, above) is **wrong**. There is no relocation writer to find
@@ -2113,6 +2119,8 @@ task's own scope).
   formula mismatch this section also documents is STILL UNRESOLVED — the
   live-session probe (Step 2) is still needed for THAT, independent of the
   formula fix landing.
+  **Closed (Stage 35, #147):** there was no mismatch. The shots are BULL2H,
+  where the selected unit (1015) starts at (69,46); the formula gives (63,43).
 - **`BattleScreen::findFirstPlayerUnit()`: IMPLEMENTED, commit 88347a1 —
   see "SELECTION LOGIC" finding above.** Org/class-priority scan per
   `FUN_00449cb0`, with the `DAT_004ec18c` echelon-filter deviation
@@ -2249,7 +2257,7 @@ test) after every commit.
 
 ## Round-2 live-session findings, HUD/minimap/labels (Stage 5 Task 13, 2026-07-10)
 
-> **Wrong (Stage 35, #147):** `23-oracle-post-ok-confederate.png` and `26-*.png`'s oracle half are BULL2H, not BULL1. The panel facts taken from shot 23 survive because Potomac Army has the same leader (Beauregard) and stats in BULL1 (1003) and BULL2H (1015). The minimap-dot comparison below compared BULL1 positions against a BULL2H shot.
+> **Wrong (Stage 35, #147):** `23-oracle-post-ok-confederate.png` is BULL2H, not BULL1, and `26-*.png`'s oracle half is inferred to be BULL2H too (Round-4 §3 found its dots match shot 13's; not checked unit by unit). The panel facts taken from shot 23 survive because Potomac Army has the same leader (Beauregard) and stats in BULL1 (1003) and BULL2H (1015). The minimap-dot comparison below compared BULL1 positions against a BULL2H shot.
 
 New oracle evidence this round: `23-oracle-post-ok-confederate.png` (BULL1
 Confederate, immediately post-OK), `24-oracle-union-bar-and-rail.png` (Union,
@@ -2321,6 +2329,8 @@ col==row hexes, where a transpose is UNDETECTABLE (swapping equal values is
 a no-op) — closed with a new off-diagonal test
 (`battle_hud_test.cpp`, col2/row8 and col8/row3) that DOES fail under a
 col/row-swap mutation.
+
+> **Wrong (Stage 35, #147):** the viewport cross-check in the first paragraph tested BULL1 positions against shots of BULL2H. The camera target in the shots is raw-hexId-centred after all, on BULL2H unit 1015 at (69,46). The claims about the dot spread and "Lookout Hill (68,46-ish)" in the paragraph below are wrong for the same reason. The off-diagonal regression test is unaffected.
 
 **REFINED, Round-4 (2026-07-10, "axis/orientation re-audit" section
 further down this doc) — same bottom-line verdict (no transpose), on much

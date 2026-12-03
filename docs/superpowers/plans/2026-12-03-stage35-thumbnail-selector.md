@@ -18,8 +18,8 @@ There is one lane, worktree `/Users/aaymeloglu/git/cwg2-stage35`. Tasks run in o
 - The draw gates on `transFx_` and the terrain sheet instead of `tiles_`. A table miss draws cell 0.
   No table, no sheet, or no hex draws nothing.
 - Delete the proxy: `kTerrFxCellTable`, `kTerrFxPriority`, `terrainThumbCellIndex` and their comments,
-  and `TileSet::infoTable()` (no other user). `effectiveTerrFxMask` stays for tests and the minimap's
-  callers, with its "presentation proxy" doc corrected.
+  and `TileSet::infoTable()` (no other user). `effectiveTerrFxMask` stays for the tests that build u2
+  from tiles, with its "presentation proxy" doc corrected.
 - Pins: "Cell selector", "Hex 6134 check", "Oracle shots with a thumbnail".
 - Tests:
   - rewrite the priority test: u2 0x8101 with a combo row gives that row's cell; a table of single-bit

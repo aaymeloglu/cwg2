@@ -1246,6 +1246,7 @@ TEST_CASE("corpus: the thumbnail cell for each oracle unit's start hex (re/notes
         {"BULL2H.NSC", 1006, 4126, 32769, 1},  // oracle 17, Evans' Brigade
         {"BULL2H.NSC", 1020, 3938, 33025, 3},  // oracle 22, Beckham's Bn
         {"BULL2H.NSC", 2002, 4526, 513, 13},   // oracle 22, Iron Brigade
+        {"GETTY2H.NSC", 1000, 312, 513, 13},   // oracles 27, 28, Archer's Bde
     };
     for (const Case& c : cases) {
         CAPTURE(c.scenario, c.unitId);
