@@ -71,7 +71,7 @@ int hexDistance(int fromHexId, int toHexId) {
 // Promoted to movement.h (Stage 7 Task 9) -- see that header's own citation.
 const MapHex* hexAt(const ScenarioMap& map, int hexId) {
     const auto [col, row] = hexColRow(hexId);
-    if (col < 0 || col >= map.info.xsize || row < 0 || row >= map.info.ysize) return nullptr;
+    if (!inMapBounds(map, col, row)) return nullptr;
     const size_t idx = size_t(col) * size_t(map.info.ysize) + size_t(row);
     if (idx >= map.hexes.size()) return nullptr;
     return &map.hexes[idx];
@@ -178,7 +178,7 @@ bool isZocHex(const BattleState& state, int side, int hexId,
     const auto [col, row] = hexColRow(hexId);
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
         // Check coordinates before encoding: negative rows must not wrap.
-        if (nc < 0 || nc >= map.info.xsize || nr < 0 || nr >= map.info.ysize) continue;
+        if (!inMapBounds(map, nc, nr)) continue;
         const int neighbor = hexIdOf(nc, nr);
         if (!hexAt(map, neighbor)) continue;
         const auto& occupants = state.unitsAt(neighbor);

@@ -69,7 +69,6 @@ void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass 
     // g_FormulaSeverityCap (0.5) scales the Defend/Attack raw magnitude
     // (combat.md's own citation); the Form-fatigue class reads its column
     // UNSCALED -- neither is documented with the *0.5 term.
-    constexpr double kFormulaSeverityCap = 0.5;
     const bool scaled = cls != TerrainDamageClass::kFormFatigue;
 
     const DecrementSource source =
@@ -913,6 +912,14 @@ namespace {
 // than re-literaled in each formula (Stage 11 Task 3's own brief).
 constexpr double kFormulaAttackNumberFriendlyScale = 0.2;  // g_FormulaAttackNumberFriendlyScale, 004ea1d8
 constexpr double kFormulaAttackNumberFinalScale = 0.02;    // g_FormulaAttackNumberFinalScale, 004ea308
+
+// The one expression of 00464f70, 00465100, 00464e00 and 004650b0:
+// ((4 stat + leader slot) * 0.2 - terrain - elevation) * 0.02. Subtracting a 0 term is exact, so the
+// hex-free forms round as the original's shorter sums do.
+double scaledAttackNumber(double stat, double leaderSlot, double terrain, double elevation) {
+    return ((stat * 4.0 + leaderSlot) * kFormulaAttackNumberFriendlyScale - terrain - elevation) *
+           kFormulaAttackNumberFinalScale;
+}
 }  // namespace
 
 double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
@@ -934,8 +941,19 @@ double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, i
     // own elevation term uses (branchless-abs bit trick in the raw disasm),
     // not a plain abs (which would erase the delta's sign).
     const double signedSquare = std::abs(elev) * double(elev);
-    return ((double(unit.stat7) * 4.0 + u7) * kFormulaAttackNumberFriendlyScale - signedSquare) *
-           kFormulaAttackNumberFinalScale;
+    return scaledAttackNumber(unit.stat7, u7, /*terrain=*/0.0, signedSquare);
+}
+
+double chargeReadinessInPlace(const BattleState& state, int unitIdx) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    return scaledAttackNumber(unit.stat7, leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kSeverityBias),
+                              0.0, 0.0);
+}
+
+double attackNumberInPlace(const BattleState& state, int unitIdx) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    return scaledAttackNumber(unit.stat9, leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint),
+                              0.0, 0.0);
 }
 
 namespace {
@@ -1040,10 +1058,7 @@ double attackNumberCore(const BattleState& state, int unitIdx, int targetHexId, 
     if (weaponIntCol(unit, weapons, "Range", 0) < 2) {
         elevationDelta = std::abs(elevationDelta) * elevationDelta;
     }
-    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * kFormulaAttackNumberFriendlyScale - terrainTerm -
-                           elevationDelta) *
-                          kFormulaAttackNumberFinalScale;
-    return attackNumber;
+    return scaledAttackNumber(friendlyCount, leaderStat, terrainTerm, elevationDelta);
 }
 }  // namespace
 
@@ -2042,6 +2057,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // (resolveMeleeAttack narrows tailDefenders); every other tail visits every slot.
     recordDefensesThisTurn(state, attackerIdx, tailDefenders, unitTypes, weapons);
     state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
+    // #103: every wrapper tail selects its attacker (DAT_005e1730 = A0, then 004175e0(-1, A0): 48b8f7, 48c4f0,
+    // 48d298, 48deae, 48e722, 48f738), and the selection's panel draw stores a refreshed stat9 (0044a790 ->
+    // 0049de60 -> 0049d120 49d31b), after the deletions. A removed attacker always has 0 men in the port
+    // (retreat.cpp, melee_resolution.cpp), so `men > 0` is the removal guard. A 0-men attacker that was not
+    // removed is port bound 4 (evicted): the original would still draw and store it. Port bound: the defender
+    // (D0) is drawn only at the next WM_PAINT, which the port does not model.
+    if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);
     if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;
     result.ok = true;
     return result;

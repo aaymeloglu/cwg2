@@ -79,7 +79,7 @@ std::optional<int> expandMode0(const BattleState& state, int unitIdx, int origin
     std::vector<int> fallbacks;
     for (const int k : kMode0ProbeOffsets) {
         const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
-        if (nc < 0 || nc >= t.map.info.xsize || nr < 0 || nr >= t.map.info.ysize) continue;
+        if (!inMapBounds(t.map, nc, nr)) continue;
         const int hex = hexIdOf(nc, nr);
         if (hex == excludedHex) continue;
         if (admits(state, unitIdx, nc, nr, t)) return hex;
@@ -205,7 +205,6 @@ void rollFoundBranchStats(BattleState& state, int unitIdx, const RuleTables& t, 
     const int p = statDamageSuccessProbability(rolls.difficulty, StatDamageMode::kAdd,
                                                commandingHqNearInLine(state, unit), unit.stat10, unit.stat11,
                                                leaderU7For(state, unit));
-    constexpr double kFormulaSeverityCap = 0.5;  // 004ea268
     for (const auto& [field, stat] : {std::pair{&TerrFxRow::defendDamage8, &BattleUnit::stat8},
                                       std::pair{&TerrFxRow::defendDamage7, &BattleUnit::stat7}}) {
         const TerrainEffectSum sum =

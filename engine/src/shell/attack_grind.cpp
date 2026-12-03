@@ -106,6 +106,12 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
                         " attacker=" + rosterIdLabel(model, *attackerIdx) +
                         " attacks=" + std::to_string(request.attacks) + (request.charge ? " charge=1" : ""));
 
+    // #103: a player selects the attacker before ordering it, and the selection's panel draw stores a
+    // refreshed stat9 (0044a790 -> 0049d120 49d31b). The grind has no selection, so it stores once here, at
+    // the attacker's own hex; resolveAttack's tail store covers every later attack.
+    const LiveRuleTables tables{unitTypes, weapons, model.set.map, tileInfo, terrFx, transFx};
+    refreshUnitMorale(model.state, *attackerIdx, tables);
+
     StdRng rng(request.seed);
     int ran = 0;
     std::string stopReason = "ran the full request";
@@ -190,10 +196,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         grindOpts.eligibility.charge = ChargeIntent::kNone;
         grindOpts.charge = request.charge;  // resolveAttack derives ChargeIntent::kAccepted from it
         grindOpts.chargeRolls = 0;
-        const AttackResult result = resolveAttack(model.state, *attackerIdx, defUnit.hexId,
-                                                  {unitTypes, weapons, model.set.map, tileInfo, terrFx, transFx},
-                                                  rng, /*undo=*/nullptr,
-                                                  grindOpts);
+        const AttackResult result =
+            resolveAttack(model.state, *attackerIdx, defUnit.hexId, tables, rng, /*undo=*/nullptr, grindOpts);
         ++ran;
         if (!result.ok) {
             // The numeric AttackRefusal code follows the text: codes 10, 0xb, 0xc and -1 carry none.

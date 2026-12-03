@@ -1,0 +1,18 @@
+== 2026-12-03 14:14 at bf2b7dc
+baseline [stage37]: 14 test cases pass
+baseline [stage37],[stage25]: 16 test cases pass
+no-selection-store: killed by ai_turn_test.cpp, battle_screen_test.cpp, melee_ladder_screen_test.cpp
+no-tail-store: killed by combat_morale_test.cpp, melee_oracle_test.cpp
+no-tail-guard: killed by melee_volley_test.cpp
+no-grind-store: killed by attack_grind_test.cpp
+ai-attack-selects-late: killed by ai_turn_test.cpp
+ai-moveadjacent-selects-late: killed by ai_turn_test.cpp
+restore-no-reselect: killed by battle_screen_test.cpp
+tiers-swapped: killed by battle_hud_test.cpp
+low-is-mid: killed by battle_hud_test.cpp
+charge-inverted: killed by battle_hud_test.cpp
+clears-ge: killed by attack_ladder_test.cpp
+clears-no-margin: killed by attack_ladder_test.cpp, battle_hud_test.cpp
+ready-le: killed by attack_ladder_test.cpp
+threshold-swapped: killed by attack_ladder_test.cpp, battle_hud_test.cpp
+no-readiness-gate: killed by attack_ladder_test.cpp, battle_hud_test.cpp

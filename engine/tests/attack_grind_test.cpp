@@ -133,6 +133,25 @@ TEST_CASE("[INV] --grind-unit stops at a ladder refusal and prints it with its n
     CHECK(result.lines.back().find("(code 2)") != std::string::npos);
 }
 
+TEST_CASE("[#103] --grind-unit refreshes its attacker's stat9 before the first attack, standing in for the selection "
+          "(#103: 0044a790 -> 0049d120 49d31b)", "[stage37]") {
+    CombatFixture fx;
+    // The attacker carries stat9 99 (attack number 1.6), but stat10 / stat11 1 refresh it to about 53
+    // (0.85 below 1.2): only a refresh before the ladder makes 00491260 rung 5 refuse attack 1 (code 2).
+    BattleModel model =
+        healthyCombatModel(fx, {{/*id=*/9, 0, /*hex=*/0, 9001, 501, /*men=*/2000},     // attacker
+                                {/*id=*/38, 1, /*hex=*/1, 9001, 501, /*men=*/50000}});  // defender
+    model.state.units[0].stat10 = model.state.units[0].stat11 = 1;
+    const GrindRunResult result =
+        runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
+                       GrindRequest{.defenderRosterId = 38, .attackerRosterId = 9, .attacks = 5, .seed = 1});
+    REQUIRE(result.ok);
+    const std::vector<std::string> grind = grindLinesOf(result);
+    REQUIRE(grind.size() == 1);
+    CHECK(grind[0].rfind("GRIND|i=1|REJECTED: ", 0) == 0);
+    CHECK(grind[0].find("(code 2)") != std::string::npos);
+}
+
 TEST_CASE("[INV] --grind-unit stops early and prints a summary the moment the defender breaks") {
     CombatFixture fx;
     // The attacker is healthy/strong (2000 men, full stats); the defender is

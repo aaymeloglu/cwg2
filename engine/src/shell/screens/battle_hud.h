@@ -58,6 +58,11 @@ int moraleFigurineFrame(int stat9, bool night);  // 0049daf0
 int unitTypeCardFrame(const BattleUnit& u, const SpreadTable& unitTypes, bool night);
 // FUN_0047a0c0: meter fill cell for a stat, 0 low (<40), 1 mid, 2 high (>=60).
 int meterFillTier(int value);
+// FUN_0047a030: the morale meter's fill cell, in meterFillTier's terms. 0 when the
+// unit fails 00464d50(u, 0.0) (rules::attackNumberClears); else 2 when it is strong
+// (UNITTYPE "Charge?" 0: 00464d50(u, 0.2); "Charge?" set: 00464ca0,
+// rules::chargeReadyInPlace), else 1. Reads stat9, so after #103's stores.
+int moraleFillTier(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons);
 
 // The terrain thumbnail cell for a hex (FUN_0049b720; re/notes/unit-panel-strip.md
 // "Stage 35 pins"): the TRANSFX row whose TerrFX ID equals the hex's whole u2

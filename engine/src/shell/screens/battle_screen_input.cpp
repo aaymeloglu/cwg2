@@ -305,8 +305,7 @@ bool BattleScreenInput::toggleCharge() {
     const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
     if (isRouted(unit)) return false;
     if (unit.mp <= 1) return false;
-    const int chargeCol = findColumn(unitTypes_, "Charge?");
-    if (cellIntAt(unitTypes_, unit.unitTypeIdx, chargeCol, 0) == 0) return false;
+    if (!unitTypeCanCharge(unit, unitTypes_)) return false;
 
     // State 1 arms with the Charge voice (action 4) and sets DAT_004f4924;
     // state 2 clears it. Then the zone's 0x502 flips the row (00478b00).

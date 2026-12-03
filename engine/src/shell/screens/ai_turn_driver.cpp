@@ -26,6 +26,19 @@ const BattleUnit* liveUnit(const BattleState& state, int idx) {
 // `mySide` -- the "is this order's targetHex actually an attack?" gate every
 // dispatch branch below needs before deciding whether to call devIssueAttack
 // or devIssueMove.
+// #103: the original's per-order switch selects the unit at 4773b1, and the selection's panel draw stores a
+// refreshed stat9, before the case's MP check and target-range returns, for cases 3/4/5/6/7/9/0xa/0x46/0x47/
+// 0x48/0x4a/0x4c; 8 and 0x49 do not select there. So a no-op order of those cases still stores.
+bool selectsBeforeChecks(int action) {
+    switch (action) {
+        case 3: case 4: case 5: case 6: case 7: case 9: case 0xa:
+        case 0x46: case 0x47: case 0x48: case 0x4a: case 0x4c:
+            return true;
+        default:
+            return false;
+    }
+}
+
 bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
     if (hexId < 0) return false;
     for (int idx : state.unitsAt(hexId)) {
@@ -206,13 +219,16 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
         // like kAttack/kAttackVariant/kAttackAtScoredHex: trust the order's
         // own target verbatim.
         case AiAction::kMoveToScoredHex:
-        case AiAction::kAttackNearbyTarget:
-            dispatchMoveOrAttack(ctx, order, order.targetHex);
+        case AiAction::kAttackNearbyTarget: {
+            const bool selected = selectsBeforeChecks(order.action) && screen_.aiSelectUnit(order.unitNum);
+            dispatchMoveOrAttack(ctx, order, order.targetHex, selected);
             return;
+        }
         case AiAction::kMoveAdjacent: {
+            if (!screen_.aiSelectUnit(order.unitNum)) return;  // 4773b1, before the target check
             const int target = resolveMoveAdjacentTarget(order.unitNum, order.targetHex);
             if (target < 0) return;  // already at the target -- no-op [RE ai.md 0x4c]
-            dispatchMoveOrAttack(ctx, order, target);
+            dispatchMoveOrAttack(ctx, order, target, /*selected=*/true);
             return;
         }
         default:
@@ -255,14 +271,14 @@ void AiTurnDriver::dispatchRest(AppContext& ctx, const AiOrder& order) {
     // dropped, matching "never invents behavior" for an unpinned path.
 }
 
-void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex) {
+void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex, bool selected) {
     const int unitIdx = order.unitNum;
     const BattleState& state = screen_.model().state;
     const BattleUnit* unit = liveUnit(state, unitIdx);
     if (!unit) return;
     if (targetHex < 0 || targetHex == unit->hexId) return;  // no real target, or already there
 
-    if (!screen_.aiSelectUnit(unitIdx)) return;
+    if (!selected && !screen_.aiSelectUnit(unitIdx)) return;
 
     if (hexHasLiveEnemy(state, targetHex, unit->side)) {
         // Wave 8 Task R pre-filter: skip a doomed attack instead of issuing

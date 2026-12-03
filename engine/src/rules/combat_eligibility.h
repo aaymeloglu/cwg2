@@ -76,6 +76,11 @@ bool worthinessPasses(double attackNumber, double threshold, int effectiveStreng
 bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, int fromHexId,
                   const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map,
                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
+// 00464d50(unit, margin): the hex-free test, attackNumberInPlace (00464e00) > margin + worthinessThreshold
+// (base 1.2, 1.1 on the same two arms: 464d8b, 464db5/464dbc; strict, 464dd9). No strength escape. The
+// morale meter colour (0047a030) passes 0.0 and 0.2; the AI's unported 00439740 passes 0.1.
+bool attackNumberClears(const BattleState& state, int unitIdx, double margin, const SpreadTable& unitTypes,
+                        const SpreadTable& weapons);
 
 // 004651c0 "too beat up" (raw 4651c0..465367, combat.md Q3, B): true = pass. `u7`/`u8`
 // are the leader block 0044aed0's +0x6c/+0x70, which 0044aed0 clamps to [1, 99] (port:

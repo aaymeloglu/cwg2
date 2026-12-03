@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -1928,8 +1929,9 @@ TEST_CASE("compact strip: supply pips are supply/5 full groups then supply%5 sin
     }
 }
 
-TEST_CASE("compact strip: meters stamp (value+1)/2 rows up from y+0x37 in the FUN_0047a0c0 colour",
-         "[battle_hud]") {
+TEST_CASE("compact strip: meters stamp (value+1)/2 rows up from y+0x37, org and health in the FUN_0047a0c0 "
+          "colour and morale in FUN_0047a030's",
+         "[battle_hud][stage37]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
@@ -1938,21 +1940,97 @@ TEST_CASE("compact strip: meters stamp (value+1)/2 rows up from y+0x37 in the FU
     BattleUnit& bu = m.state.units[0];
     bu.stat7 = 90;  // org: high, 45 rows
     bu.stat8 = 39;  // health: low, 20 rows
-    bu.stat9 = 10;  // morale: always the mid cell, 5 rows
-    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    bu.stat9 = 10;  // morale: (4 * 10 + 1) * 0.004 = 0.164, not above 1.2: low, 5 rows
     const int sx = kStatX[0], base = kStatY + 0x37;
+    // Without the combat tables the morale fill is skipped, like FP.
+    CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base,
+                  {kMeterFillByTier[0], kMeterFillByTier[1], kMeterFillByTier[2]}) == 0);
+    // Class 1, "Charge?" 0 (no column), weapon 501 (Range 0): base 1.2, strong test 0.2 + 1.2.
+    SpreadTable types;
+    types.header = {"ID", "class"};
+    types.rows = {{"1001", "1"}};
+    const SpreadTable weapons = cwg2::rules_test::makeWeapons();
+    hud.attachCombatTables(&types, &weapons);
+    bu.unitTypeIdx = 0;
+    bu.weaponIdx = 0;
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
 
     CHECK(barRows(fb, sx + 0x35, base, {kMeterFillByTier[2]}) == 45);
     CHECK(barRows(fb, sx + 0x51, base, {kMeterFillByTier[0]}) == 20);
-    CHECK(barRows(fb, sx + 0x6d, base, {kMeterFillByTier[1]}) == 5);
+    CHECK(barRows(fb, sx + 0x6d, base, {kMeterFillByTier[0]}) == 5);
     // Frames above each fill, from y+4.
     CHECK(fb.pixel(sx + 0x35, kStatY + 4) == kMeterFrameFill);
     CHECK(fb.pixel(sx + 0x51 + 2, base - 20) == kMeterFrameFill);
     CHECK(fb.pixel(sx + 0x6d, base - 5) == kMeterFrameFill);
 
+    // "Charge?" reads 0, so the strong test is 00464d50(u, 0.2) against 1.4. Leaderless,
+    // the u8 slot reads 1: stat9 76 gives 1.22 (mid), 87 gives 1.396 (mid), 88 gives 1.412 (high).
+    bu.stat9 = 76;
+    CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base, {kMeterFillByTier[1]}) == 38);
+    bu.stat9 = 87;
+    CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base, {kMeterFillByTier[1]}) == 44);
+    bu.stat9 = 88;
+    CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base, {kMeterFillByTier[2]}) == 44);
+
     // A zero stat stamps nothing.
     bu.stat9 = 0;
-    CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base, {kMeterFillByTier[1]}) == 0);
+    CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base, {kMeterFillByTier[0]}) == 0);
+}
+
+// FUN_0047a030's strong test by UNITTYPE "Charge?" (47a05e): 00464ca0 when set, 00464d50(u, 0.2) when 0. Each
+// unit fails exactly one of the two, so a swapped branch moves its tier. Leaderless: both slots read 1.
+TEST_CASE("morale fill tier: the strong test follows UNITTYPE \"Charge?\" (FUN_0047a030 47a05e)",
+          "[battle_hud][stage37]") {
+    SpreadTable types;
+    types.header = {"ID", "MP", "class", "Stack", "Charge?"};
+    types.rows = {{"9001", "5", "1", "1", "0"}, {"9005", "5", "5", "1", "1"}};
+    const SpreadTable weapons = cwg2::rules_test::makeWeapons();
+    const auto tier = [&](int typeIdx, int formation, int stat7, int stat9) {
+        BattleState st;
+        BattleUnit u;
+        u.unitTypeIdx = typeIdx;
+        u.formation = formation;
+        u.stat7 = stat7;
+        u.stat9 = stat9;
+        st.addUnit(u);
+        return moraleFillTier(st, 0, types, weapons);
+    };
+    // "Charge?" 0, class 1: attack number (4*99+1)*0.004 = 1.588 > 1.4 (high), though readiness (4*20+1)*0.004
+    // = 0.324 is short of 1.4 - 0.3.
+    CHECK(tier(0, 1, 20, 99) == 2);
+    // "Charge?" 1, class 5 in formation 0: 00464ca0's threshold 1.2 < (4*78+1)*0.004 = 1.252 with readiness
+    // 1.588 (high), though 1.252 is not above 0.2 + 1.1.
+    CHECK(tier(1, 0, 99, 78) == 2);
+    // Each low on the other test alone: mid.
+    CHECK(tier(0, 1, 99, 80) == 1);  // 1.284: above 1.2, not 1.4
+    CHECK(tier(1, 0, 20, 99) == 1);  // readiness 0.324 short of 0.9
+}
+
+// #130 with #103: re/notes/unit-panel-strip.md "#130. Evidence". Oracle 13's BULL1 1003 (class 4,
+// "Charge?" 0, u8 83) is green at its refreshed 77; 2012 (68) and 1006 (71), both "Charge?" 1, are green
+// at the carried 90 and mid once refreshed, so the colour needs the store.
+TEST_CASE("corpus: BULL1's morale fill, 1003 high at 77, 2012 and 1006 high at 90 and mid once refreshed "
+          "(FUN_0047a030)", "[battle_hud][corpus][stage37]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    const cwg2::test::CorpusRuleTables tables = cwg2::test::loadCorpusRuleTables(paths);
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    const auto tier = [&](int rosterId, std::optional<int> refreshed) {
+        const std::optional<int> idx = unitIndexByRosterId(m.state, m.set.roster, rosterId);
+        REQUIRE(idx.has_value());
+        REQUIRE(m.state.units[size_t(*idx)].stat9 == 90);
+        if (refreshed) {
+            refreshUnitMorale(m.state, *idx, tables.view(m.set.map));
+            CHECK(m.state.units[size_t(*idx)].stat9 == *refreshed);
+        }
+        return moraleFillTier(m.state, *idx, tables.unitTypes, tables.weapons);
+    };
+    CHECK(tier(2012, std::nullopt) == 2);
+    CHECK(tier(1006, std::nullopt) == 2);
+    CHECK(tier(1003, 77) == 2);
+    CHECK(tier(2012, 68) == 1);
+    CHECK(tier(1006, 71) == 1);
 }
 
 TEST_CASE("compact strip: strength bar layers men*84/origMen under effective*84/origMen",
@@ -2811,6 +2889,7 @@ TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-
     }
     m.state.units[1].stat9 = 60;  // defender's starting morale, mid-range (no clamp edge)
     hud.noteSelection(1, 1);      // right panel shows the defender (state index 1)
+    hud.attachCombatTables(&unitTypes, &weapons);  // the morale fill's colour (FUN_0047a030) reads them
 
     Camera cam(6, 6);
     IndexedFramebuffer before;

@@ -1152,6 +1152,11 @@ TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's 
         const int heldMen = before.units[0].men - (r.attackerCasualties - r.attackerTrappedStrength);
         CHECK(r.attackerTrappedStrength == organizationStrength(a.stat7, a.stat8, heldMen));
         CHECK(r.attackerTrappedStrength > 0);
+        // #103: the deleted attacker is not drawn at the tail, so no store; a refresh at 0 men would add the
+        // full attrition term (25).
+        BattleState drawn = model.state;
+        refreshUnitMorale(drawn, 0, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx});
+        CHECK(a.stat9 != drawn.units[0].stat9);
     }
     SECTION("no slot trapped: nothing is added") {
         const CombatFixture t;

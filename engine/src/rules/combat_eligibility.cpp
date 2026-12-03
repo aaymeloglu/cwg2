@@ -171,6 +171,14 @@ bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, in
     return worthinessPasses(attackNumber, threshold, effectiveStrength(attacker), sumTroopsInHex(state, targetHexId));
 }
 
+bool attackNumberClears(const BattleState& state, int unitIdx, double margin, const SpreadTable& unitTypes,
+                        const SpreadTable& weapons) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const double base =
+        worthinessThreshold(weaponIntCol(unit, weapons, "Range", 0), unitClassOf(unit, unitTypes), unit.formation);
+    return attackNumberInPlace(state, unitIdx) > margin + base;  // fld p; fadd base, as computed at run time
+}
+
 bool meleeDifficultyGatePasses(int difficulty, int stat7, int stat8, int stat9, int stat10, int stat11, double u7,
                                double u8) {
     switch (difficulty) {

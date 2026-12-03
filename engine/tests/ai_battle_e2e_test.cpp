@@ -31,6 +31,7 @@ using cwg2::test::corpusDataRoot;
 using cwg2::test::humanNoopHalf;
 using cwg2::test::linesWithPrefix;
 using cwg2::test::readLines;
+using cwg2::test::selectKeepingStat9;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
 using cwg2::test::writeTextFile;
@@ -378,6 +379,10 @@ TEST_CASE("Wave 7 Task K: an AI group several hexes from a stationary enemy, "
     m.playerSide = 1;  // human plays the stationary Union side
     m.state.aiControlled = {true, false};
     seedSupply(m.state);
+    // The driver's every selection stores the refreshed stat9 (#103): at its orders an attacker
+    // carries what its inputs give (84 here), not the fixture's 90.
+    for (BattleUnit& u : m.state.units)
+        if (u.side == 0) cwg2::rules_test::refreshesGateReady(u);
     // Fixed seeds (BattleScreen's own default is std::random_device{}() --
     // genuinely non-deterministic): this test's own assertions depend on
     // real combat/movement outcomes, unlike Test 1/2 above (which only
@@ -654,7 +659,7 @@ TEST_CASE("Stage 11 Task 6: an AI-controlled attacker adjacent to a supply-starv
 
     BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
     s.enter(h.ctx);
-    REQUIRE(s.aiSelectUnit(0));
+    selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });  // stat9 90 is the knob (#103)
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
     CHECK(r.charged);
@@ -685,7 +690,7 @@ TEST_CASE("Stage 11 Task 6: the SAME fixture with the attacker's supply at 3 mak
 
     BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
     s.enter(h.ctx);
-    REQUIRE(s.aiSelectUnit(0));
+    selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });  // stat9 90 is the knob (#103)
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
     CHECK_FALSE(r.charged);

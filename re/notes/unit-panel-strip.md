@@ -1092,3 +1092,289 @@ these hexes.
   cached by turn (`TurnController::isNight`) and passed to `drawUnitPanel`.
   The figurines and cards use it, but the thumbnail does not.
 
+## Stage 37 pins
+
+Scope: #103 (the unit panel stores a refreshed stat9 when it draws a unit) and #130 (the compact
+morale meter's fill colour, `FUN_0047a030`). Notes only. Bytes via `re/export/stage15-evidence/disasm.py`
+(capstone over `gamefiles/WIN95/Cwg2.exe`). Tags: **B** = the decision-relevant instructions were walked
+in the bytes cited; **D** = decompilation only; **E** = executable evidence (dumps, or a probe run of the
+port's `rules::refreshUnitMorale` linked against the root checkout's `build/libcwg2_*.a`, built 2026-11-27,
+before `071a0a5`, so after Stage 28's #54 rescale but before Stage 33; probe sources in the session
+scratchpad, not committed). Roster offsets are absolute (`[0x7d0fc0] + idx*0xf8 + off`; Ghidra's
+`unk_0x4 + N` is `+N+4`). `g_DefendingUnitNum` = `[0x5f4d60]`, the current player's selection
+`DAT_005e1730` = `[0x5e1730]`, `g_CurrentPlayer` = `[0x5f3164]`.
+
+### #103. The two draw-time stores (B)
+
+- **Compact**: `ui_DrawUnitStatBlock` `0049d120`: `49d2ff call 00467860`, `49d31b mov [edx+ecx+0x7c], eax`.
+  **Expanded**: `0049c5e0`: `49c6d5 call 00467860`, `49c6e3 mov [ecx+ebp+0x7c], eax`. No condition
+  between the gates below and the store, so every paint of a unit stores.
+- **Unit pick** (both functions, the same ladder: `49d14a..49d1cd`, `49c600..49c681`): left element
+  `0x34b` draws `DAT_005e1730` when `g_CurrentPlayer == 0`, else `g_DefendingUnitNum`; right element
+  `0x34e` the mirror. So a panel always shows its own side's unit: the current player's selection on one
+  side, `g_DefendingUnitNum` on the other. Exactly these two units are ever drawn.
+- **Gates before the store**: `004b79b0(unit)` (`49d1da`, `49c68e`; the fog check, a no-op in the port's
+  all-visible ruling), then index range and panel index (`49d1f0..49d240`; `49c6a4..49c6ba`). The panel
+  element pass `ui_DrawUnitPanelElements` `0049afd0` (D) also needs `DAT_005e1730 >= 0` and
+  `[0x5e0644] >= 0` (selected hex) for the current side's panel, and `g_DefendingUnitNum >= 0`,
+  `[0x5e0648] >= 0` and `004b79b0` for the other.
+- **Idempotent.** `00467860` does not read `+0x7c` (port body `rules::refreshUnitMorale`,
+  `combat.cpp`), so a repaint of an unchanged unit writes the same value. `0049de60` paints twice
+  (`49dfff`, `49e044`) to no effect.
+- **The store precedes the strip.** `49d31b` runs before the draw list (unit-panel-strip.md "Draw list",
+  step 10's meters and `0047a030`), and `49c6e3` before the expanded "Mor" value. The meter height,
+  the meter colour (#130) and the FP estimate (`00465b50`/`00465df0`) all read the fresh value.
+
+### #103. When each unit is drawn
+
+**Synchronous (one unit, the one just selected).** `input_SelectUnit` `0044a790` (B): for `unit >= 0`,
+`44a7e0` stores it in `DAT_005e1730` when its side (`+0xb4`, `44a7d7`) is the current player, else
+`44a7e8` in `g_DefendingUnitNum`. Then `44a87d call 004b79b0`, and `44a8a0 call 0049de60(unit)`.
+`0049de60` (D) sends `0x503` to three non-panel windows (ids `0x346` `DAT_005f28f4`, `0x347`
+`DAT_005f28fc`, `0x349` `DAT_005f4d7c`; `ui_CreateUiWindow` `0043c8d0`), then calls
+`ui_RepaintUnitPanel` on the unit's own side panel (element `0x74` side 0 / `0x75` side 1). So it
+paints only the selected unit. Other synchronous callers of `0049de60`: `004b7660` (camera centre,
+`4b77ba`, which first sets `[0x5e0644]`) and `00417610` (cycle, `41767a`, `4177a5`). `00460490`
+(`460537`, from `004601a0`) also calls `ui_RepaintUnitPanel` directly (its callers were not chased).
+
+**Asynchronous (both panels).** `WM_PAINT` (left `00478560` → `ui_RepaintUnitPanel(hwnd, -1, 0)`; right
+`0044e000` → `(-2, 1)`; both skipped while `DAT_005e05dc`, the offscreen-composite flag) and `0x503`
+(same handlers). `0x503` is sent with `SendMessageA`, so it repaints synchronously. Its only sender to the
+panels is `004d2880` (all chrome windows, both panels included), called from `render_LoadMainScreen`
+`004a1320` (callers `004bf710` half start, `004d03b0` menu) and `004d2700` (callers `00440270`,
+`state_AdvanceTurnLocal` `004c4050`, `004d2d10`). No attack tail reaches it: the attack path's `0x503`
+sends go to `5f28f4`, `5f28fc` and `5f4d7c`, not to the panel handles `5e05f0` / `5e05f8` (Stage 37 audit). The trigger is `InvalidateRect` from `FUN_0047b610`, which every
+`input_SelectUnitAndSync` `004175e0` reaches through `input_ResetSelectionUiState` `0042af20`
+(`0047b610(0)`, `0047b610(1)`: both panels), plus the `0x502` toggles and OS exposure. `WM_PAINT` repaints `DAT_005e1730` and
+`g_DefendingUnitNum` at the next message pump. Its timing cannot be pinned from code. Port bound.
+
+**Rules-inherent moments (no player click involved).**
+
+| Moment | Site | Unit drawn |
+|---|---|---|
+| Half start | `state_AdvanceTurnCampaign` `004bf710`: `4bff05 call 00449cb0(g_CurrentPlayer)`; `4bff12` `DAT_005e1730 = [0x5863e0]`; `4bff4f call 004b7660(hex, unit)` (→ `0049de60`); `4bff87 call 004175e0(-1, unit)` when unit > -1 and `[0x7d0bd8] > 0` (B) | the auto-selected unit (class-4 HQ first; the port's stand-in is `BattleScreen::findFirstPlayerUnit`, with a Corps-level org filter) |
+| Scenario load | `00405080`: `DAT_005e1730 = 0`, `40575f call 004175e0` (D) | roster index 0, drawn only if it is on the current side (BULL1 index 0 is Union 2000: it goes to `g_DefendingUnitNum` with `[0x5e0648] < 0`, so nothing is drawn) |
+| AI order | `ai_DrlProcessOrderMessage` `00476e60` calls `004175e0(prev, unit)` before it handles the order (`476f08`, `47716d`, `477277`, `4772c5`, `477398`, `4773b1`) (B xref, D order) | the AI unit being ordered |
+| Attack setup | `00490290(D0)` after CR 1 (`48ad13`, `48c667`, `48e00c`, `48e900`) → `0044a790` | D0, already stored by CR 1 setup (#99) with unchanged inputs: no effect |
+| Ranged order | `00490430` selects the target during its pre-attack animation (D `:217`, `:259`, `:297`, `:341`), after the worthiness rung (`:65`) | the target, before CR 1 re-stores it: no effect |
+| Attack tail | `DAT_005e1730 = A0`, `g_DefendingUnitNum = D0`, then `004175e0(-1, A0)`: `0048aba0` `48b8f7`, `48c4f0`; `0048c510` `48d298`, `48deae`; `0048dee0` `48e722`; `0048e740` `48f738` (pushes `[0x519e38]` unconditionally, `48f730..48f738`) (B) | A0 synchronously; D0 at the next `WM_PAINT` |
+| Command tails | `004175e0` after Rest `44ccaf`, Dig In `44ce48`, org capture `44d097`, Attack `44d4c3`, leader assign `44d6d8`, formation `45dee7`, deletion `46cdef`, dig-in effects `4bc660`/`4bc791`, Undo `4d1d95`, map click `4175c8` (xref) | the commanded unit, just after the command's own store |
+
+A command-tail store differs from the command's own store only when something changes the refresh
+inputs after that store. The candidate is the `00467c80` history credit (Rest kind `0xf`, Dig In
+`0xe`, Move `0x10`). It is #42, unported, so these stores have no effect in the port today.
+
+### #103. Executable evidence
+
+- **Oracle shot 13 (BULL1 1003, meter 39 rows): explained by the half-start store.**
+  `re/extracted/dyntrace-2026-07-11/roster.bin` (BULL1, turn 1, turn modal OK'd, no order issued) holds
+  43 records with exactly one stat9 that is not 90: index 22, id 1003 = 77. 1003 is the class-4 HQ that
+  `00449cb0` picks (battlefield.md Task 13). The port's `refreshUnitMorale` on 1003 at load (hex 6134)
+  gives 77 (E), and `(77+1)/2 = 39` rows.
+- **HARDEE1 has the same pattern.** `re/extracted/dyntrace-oracle-w3/20260731T105448_baseline.roster.bin`
+  (gitignored; the committed `re/dumps` copy starts at after-attack-1) has exactly one non-90 unit:
+  index 41, id 1017 = 76. 1017 is the only Confederate class-4 unit (MP 18), and the port's refresh at
+  its session hex 7362 gives 76 (E). That 1017 is `00449cb0`'s pick is inferred from the class priority. It
+  was not checked that `findFirstPlayerUnit` returns it, and #103 turns that pick into rules state.
+- **Attacker 42 (1018) dumped 75 after a1: explained by the attack-tail store.** Baseline to
+  after-attack-1, 1018 changes only stat7 84→82, stat8 79→76, stat9 90→75, supply 12→11, MP 12→0 and
+  `+0xd4` 0→1. `0048e740` has no CR 0x1c refresh against a Range 0 defender (`48f22c..48f253`), so the
+  only later store is `48f738` → `0044a790` → `0049de60` → `49d31b`. The port's refresh at 82/76 gives
+  75 (`melee_oracle_test.cpp`, "#99" case, E).
+- **1019 (index 43): a selection with no order stores.** Between after-attack-1 and after-attack-2 only
+  `+0x7c` changes (90→77). Hex, MP, supply, formation, dug-in and history are all unchanged, so no move,
+  formation, Rest, Dig In or attack store happened. The port's refresh at the session hex 7061 gives 77
+  (E). Only the panel store fits: the session player selected it.
+- **The a2→a3 turn boundary is not evidence either way for AI halves.** Every unit whose stat9 changed
+  also took an action that stores: the Confederate Rest (supply +2, history +8 → `4bb859`), or a Union
+  move, formation change (`45de1e`), Dig In (`4bc76b`) or ranged attack (supply −1, `+0xd4` +1 → CR 1).
+  No unit changed stat9 alone. The AI-order selection store is not shown and not excluded.
+- **#68 (2021 "41 vs 39" after a5): not #103.** Stage 28 settled it (orders.md "Stage 28 — #104"). The
+  bytes show why no later store is needed. Both credits to the retreating slot's side land before the
+  retreat: `48b560 call 00467c80(D, 99999, ebx, 6)` and `48b576 (A0, …, 7)`, then
+  `48b585 call 00498be0`, whose move (`0044d710` → `0045c1e0`) stores at `45cbc7` at 6958. The credits
+  after the retreat, `48b643` (kind `0xc`), `48b682` (`0x13`) and `48b6ba` (`0xa`), all take `A0` with
+  99999, so they reach only the attacker's org. The move's tail store therefore already sees 2021's final
+  history 8 and gives 39. The tail's `g_DefendingUnitNum = 2021` repaint would write the same 39. The
+  port's remaining point is the history term (#42).
+
+### #103. Readers between a draw and the next authoritative store
+
+The authoritative stores are the move (`45c218`, `45cbaf`), formation (`45de1e`), CR 1 setup (`49618a`,
+`49620f`), CR 0x1c/0x1d (`4929bb`, `492a30`), the found branch (`498f82`), Rest (`4bb859`) and Dig In
+(`4bc76b`). The decompilation grep of `unk_0x4 + 0x78)` finds 34 files.
+
+- Rest `004bb760`, Dig In `004bc690` and formation `0045dc00` only store; none reads first.
+- The in-attack readers (`00463f20`, `00463df0`, `00464330`, `00464760`, `00492130`, `00498be0`, the
+  `00468xxx`–`0046axxx` firepower variants, and `00466190` under setup) all run after CR 1 setup has
+  stored every slot, so the panel store cannot change them.
+- The readers below run before any store and can see a value that only a draw produced:
+
+| Reader | Where | stat9 use | Port |
+|---|---|---|---|
+| Melee ladder rung 4 | `00491260` → `004651c0` (`4651e8..465234`) | difficulty 0: stat9 > 24; 1 / 2: `(160|170 − s7 − s8 − s9) < L.u8` | `meleeDifficultyGatePasses` (`combat_eligibility.cpp`) |
+| Worthiness, both ladders | `00464e50` → `00464f70` (melee rung 5; ranged `00490430` `:65`) | attack number `((4·stat9 + L.u8)·0.2 − terrain − elev)·0.02` > 1.2 (1.1 for Range > 1, or class 5 with formation 0) | `attackWorthy` / `attackNumberCore` |
+| Move-order validation | `state_ValidateMoveOrder` `0045bd70` (from `input_HandleMapClick` `004161e0`), `param_5 == 0` → `004651c0` (D `:123`); a fail asks a modal (`00483e50(0x74, …)`) | the difficulty gate above | not checked whether the port has this site |
+| Charge affordability | `00464a70` (melee rung 6) | the same attack number against 1.2 / 1.4, then a roll ladder | `planCharge` (`orders.cpp`) |
+| Manual Rally | `00463aa0`, `00463b40` | attack number + roll | `planManualRally` |
+| AI Charge arm | `00476e60` case 3, after `4773b1`: `004373d0` → `00465a20` → `00466190` | difficulty 0: `(stat9 + 210)·0.01` | `fire_terms.cpp:12` (AI driver path) |
+| AI redirect | `ai_DrlShouldAttackNow` `00439660` (stat9 < 0x32), `ai_DrlShouldForceReposition` `00439740` (`00464d50(u, 0.1)`) | gates | not ported (redirect tree) |
+| AI group average | `0043bb30` | mean stat9 | `ai_planner.cpp:393` |
+| Half-start rally sweep | `00463b40` (auto) | attack number | `sweepRoutedUnitsForRally` |
+
+**Verdict: yes, the draw store changes rules outcomes.** It matters whenever a unit's inputs changed
+since its last authoritative store and one of these readers runs on it. The common case is a unit's
+first order of the battle, which carries the `.UDT` 90 where the refresh gives about 73–77. Each stat9
+point moves the attack number by 0.016, so 90 against 76 is 0.22 at thresholds of 1.1 to 1.4. The
+order-time ladder re-runs in `resolveAttack` (`attackEligibilityFrom`, before the #99 refresh at
+`combat.cpp:1869`) and in `planAttack`, and both read the carried value today.
+
+### #103. Where the port should store
+
+The original stores for two units only (the selection and `g_DefendingUnitNum`), at selection, at the
+attack tail and at each repaint. The port draws from `const BattleModel` (`BattleHud::drawUnitPanel`),
+and headless, grind and replay runs never draw, so the renderer is the wrong place. Reuse
+`rules::refreshUnitMorale`; it needs no new formula helper.
+
+1. **Selection.** Store in `BattleScreenInput::noteSelection` (`battle_screen_input.h:289`). It is already
+   the one funnel for the right-click (`handleMapRightClick`, = `0044a790`), `devSelectHex`,
+   `aiSelectUnit` (AiTurnDriver, = `00476e60`'s per-order selection) and `selectFirstPlayerUnit` (half
+   start and battle open, = `004bf710`). `BattleScreenInput` holds every table `RuleTables` needs
+   (`unitTypes_`, `weapons_`, `tileInfo_`, `terrFx_`, `transFx_`, `model_.set.map`). Also re-select
+   after a save is restored (original load paths `40575f`, `405be4`, `40c5c6`).
+2. **Attack tail.** In `rules::resolveAttack` (`combat.cpp`), after `recordDefensesThisTurn` and the
+   removal clear, store the attacker unless it left the roster (the six `004175e0(-1, A0)` sites above).
+   This is the one entry the shell, the AI driver, `attack_grind.cpp:193` and the oracle replay all
+   share. It gives 1018's 75 in a1.
+   - The `0048e740` tail has no CR 0x1c, so every ranged attacker's final stat9 changes.
+   - **Leave D0 out (port bound).** Its tail store is only the asynchronous `WM_PAINT`, and no dump
+     needs it:
+     - a1's 2021 = 72 is `0048e740`'s in-loop defender CR 0x1c (`48f15f push 0x1c`, `48f161 call
+       00492130`, before `00463df0`). The port's refresh at the post-a1 stats (77/72, 977 men, history 0,
+       6959) gives 72 (E).
+     - a2–a5 match the port's existing tail refresh.
+3. **Grind.** The port has no rules-side selection; `noteSelection` is shell code. `runAttackGrind`
+   (`attack_grind.cpp`) picks its attacker by id or `nearestLivingEnemy` and calls `resolveAttack`
+   directly, with no selection. It should call `refreshUnitMorale` on its attacker once before the first
+   attack, standing in for the player's selection. The tail store covers every later attack.
+4. **Not in the renderer, and not at the head of `resolveAttack`.** A head store would break Stage 28's
+   approach rule, under which `executeAttackPlan` puts back the stat9 the ladder read before the move.
+   A store at selection keeps that rule: the ladder reads the selection value, as `00416c10` does.
+
+**Port bounds and side findings (not in scope).**
+- Headless turn runs have no half-start auto-select, because `00449cb0` lives in the shell
+  (`findFirstPlayerUnit`). Moving it into rules would grow the scope; offer it as an option.
+- The original sets `g_DefendingUnitNum = D0` at every attack tail; the port's enemy panel
+  (`lastSelected_`) does not follow it. This is a UI divergence and an issue-draft candidate.
+- Once #42 lands, its `00467a60` org-wide credits change a shown unit's inputs without a store, and
+  only a repaint updates them. Port bound.
+
+### #130. `FUN_0047a030` and its chain (B)
+
+```
+M(u) = 00464e00: n = 4*stat9(+0x7c, 464e1e) + L[+0x70](464e25), int; M = n * 0.2[4ea1d8] * 0.02[4ea308]
+C(u) = 004650b0: n = 4*stat7(+0x74, 4650ce) + L[+0x6c](4650d5), int; C = n * 0.2 * 0.02
+       L = 0044aed0(u) (464e09, 4650b9); 004650b0 is 13 lines.
+00464d50(u, p): base = 1.2 [4ea2f8]; Range(weapon[roster+0x68]*0xdc+0x8c) > 1 (464d8b) -> 1.1 [4ea260];
+                class(+0x2c) == 5 and formation(+0xb0) == 0 (464db5, 464dbc) -> 1.1;
+                return M > p + base  (464dd9 fcom, test ah,0x41: strict)
+00464ca0(u):    t = 1.2 (464ca3/464cab) if class 5 and formation 0 (464cda, 464ce1), else 1.4 (464cea/464cf2);
+                if C < t - 0.3 [4ea1e0] -> 0 (464d0d..464d23; equality passes);
+                return t < M (464d2c..464d39: strict)
+0047a030(u):    a = 00464d50(u, 0.0)                      (47a036..47a043)
+                col12 = UNITTYPE[roster+0x60]+0x58        (47a052..47a064)
+                b = col12 == 0 ? 00464d50(u, 0.2)          (47a076..47a081: 0x3fc99999:9999999a)
+                               : 00464ca0(u)               (47a06b)
+                !a -> d74 low (47a0a9); a && !b -> d78 mid (47a09f); a && b -> d7c high (47a091)
+```
+
+- `+0x58` is UNITTYPE column 12, `Charge?`: the loader `00406df0` case `0xc` writes `param_1[0x16]` (D),
+  and `+0x48` holds the resolved BRANCH index (docs/formats/spread.md), which shifts the columns. So the
+  colour means: low, the unit fails the plain attack-number test; mid, it attacks but is not strong (no
+  Charge? column: M ≤ base + 0.2; Charge? column: not charge-ready); high, it is.
+- `00464ca0` is the hex-free form of the first steps of `00464a70` (`orders.h` `planCharge` doc: same
+  1.2 / 1.4 and −0.3, the same readiness-first order). `004650b0` is the port's `chargeReadiness`
+  (`00465100`) with `fromHexId == targetHexId` (signed square 0). `00464e00` is `attackNumberCore`'s
+  expression with no terrain and no elevation.
+- **The slots are both ported.** `+0x6c` = u7 (`LeaderInfluenceSlot::kSeverityBias`) and `+0x70` = u8
+  (`kBreakpoint`), `leaderInfluenceValue` (`combat.h`), at difficulty 0 exactly (record, `0044b8b0`
+  rescale, clamp 1..99). The difficulty ≠ 0 echelon blends are the existing bound. The issue's "the
+  `+0x6c` slot is unported" premise is stale: both branches can be ported today with existing helpers.
+- `00464d50` is also called by the AI's `ai_DrlShouldForceReposition` `00439740` with `p = 0.1`, so it
+  belongs in rules. The HUD hookup is `battle_hud.cpp`'s `kMoraleFillTier` (the `FUN_0047a030` comment
+  near line 452).
+- **Precision.** Ties fall at n = 275 / 300 / 325 / 350 for M (thresholds 1.1 / 1.2 / 1.3 / 1.4) and
+  n = 225 / 275 for C (t − 0.3). The original runs on x87, the port in double. Under MSVC's default
+  53-bit precision control the products round as in double. This was not checked here; `planCharge`
+  made the same choice.
+
+### #130. Evidence (E)
+
+- **Oracle 13**: 1003 is class 4, `Charge?` 0, Range 0, u8 83, and M = (4·77 + 83)·0.004 = 1.564 >
+  1.4, so a and b both hold and the fill is `d7c` (green), which shot 13 shows. The carried 90 is also
+  green, so shot 13 confirms the formula and branch but cannot tell the refresh apart.
+- **Corpus at load** (port refresh, probe): BULL1 27 high / 2 mid, HARDEE1 46 high. Units whose colour
+  depends on the #103 store, carried 90 against refreshed:
+  - BULL1 2012 (68) and 1006 (71): both `Charge?` 1, high → mid.
+  - GETTY1 1, SHILOH1 3, MALVER2 3, KENNES1 1; 2VICKS1 and WASH2 0.
+
+  So #130 without #103 draws the wrong colour for those units.
+
+### Sizes
+
+- **#130: small.** Two hex-free helpers (or one shared attack-number core), a tier function in rules and
+  the HUD hookup, about 40 lines. Tests: both branches, the 1.1 thresholds (Range > 1; class 5 with
+  formation 0), the 0.3 readiness gate, and corpus BULL1 1003 high plus 2012 and 1006 mid after the
+  store. No unported dependency. Land it after or with #103.
+- **#103: small code, medium churn.** The code is a few lines: the selection funnel, the store at the
+  `resolveAttack` tail, re-selection after a restore, and optionally the grind. The churn:
+  - Screen tests that hand-set stat9 and then select: `battle_screen_test`, `battle_hud_test`,
+    `charge_screen_test`, `indirect_fire_screen_test`, `melee_ladder_screen_test`,
+    `order_notice_screen_test`, `ai_battle_e2e_test`.
+  - `resolveAttack` tests that read a ranged (`0048e740`) attacker's final stat9: `combat_morale_test`,
+    `indirect_fire_test`, `melee_volley_test`, `charge_test`. Unconfirmed: the list comes from a grep, and
+    no test was run.
+  - AI and HUD screenshot churn: group averages and FP numbers.
+  - `melee_oracle_test`'s a1 "not established" note becomes a positive check of 75.
+- **Ask before growing:** porting `00449cb0` into rules for headless turn runs, and following D0 in the
+  enemy panel after attacks.
+
+### Stage 37 outcome
+
+- **Shot 13 is BULL2H, not BULL1** (Stage 35, #147). Its 39-row meter is BULL2H 1015, the opening
+  auto-select's pick there, whose refresh is also 77. The BULL1 `roster.bin` gate above (1003 = 77) stands
+  on its own; both are corpus tests of the opening auto-select (`battle_screen_test.cpp`). The #130 colour
+  reasoning for 1003 holds as arithmetic; the corpus test checks it directly.
+- **Ported stores.** `BattleScreenInput::noteSelection` (every selection, including the opening
+  auto-select, so a restored battle re-stores through it and the save format is unchanged);
+  a load's saved selection, re-selected after that auto-select as `0040bfa0` does at `40c5c6` (a second
+  store; `BattleScreen::pendingRestoredSelection_`); the AI's per-order selection, made before the order's
+  target returns for the cases that select at `4773b1` (3/4/5/6/7/9/0xa/0x46/0x47/0x48/0x4a/0x4c; not 8 or
+  0x49), so a no-op order still stores; `rules::resolveAttack` after the tail bookkeeping, for the
+  attacker when it has men; `runAttackGrind` once before the first attack.
+- **The tail guard is port bound 4, not a match.** Every port removal zeroes the men, so `men > 0` is the
+  removal guard. The original would still draw and store a 0-men attacker that was not removed; the port
+  evicts it (port bound 4) and skips it. a1 through `resolveAttack` gives 1018's dumped 75, and
+  HARDEE1 1019's selection with no order gives the dumped 77 (at its session hex 7061). No
+  `resolveAttack` expected value moved and the a2-a5 replay stayed green.
+- **Precision settled.** The CRT's FP init (`4dee20`, reached through the initializer pointer at file
+  offset `0xfe230`) calls `4e2440` = `_controlfp(0x10000, 0x30000)`, i.e. `_PC_53` under `_MCW_PC`. The
+  original therefore runs at 53-bit precision, so the products round as in double, and the tie sums (#130
+  Precision above) fall the way the port's tests pin them. Five CRT math helper groups (`fnstcw` at
+  `4de0d4`, `4de98e`, `4deadc`, `4dec46`, `4ded97`) OR in `0x33f` (64-bit precision, all exceptions masked)
+  around their own x87 sequence and restore the saved word afterwards. `_ftol` (`4df1cf`..`4df1e4`) sets only
+  the rounding bits (`or ah, 0x0c`: truncate) around its `fistp` and restores them. None of them is on this
+  path. The port's build is an open question: #166 (arm64 floating-point contraction against x87 double
+  rounding).
+- **Port bound:** the defender's (D0) store comes only from the asynchronous `WM_PAINT` and is not ported.
+  The synchronous `0x503` does not reach it: its sends from an attack go to `5f28f4`, `5f28fc` and
+  `5f4d7c`, not to the panel handles `5e05f0` / `5e05f8`, so no attack tail repaints a panel synchronously
+  and the asynchronous bound in "Asynchronous (both panels)" above stands.
+- **Known missing store sites (not wired in the port).** The Select Next / Select Previous menu items
+  (#164) and the Auto-Select Next Unit option (#165; `DAT_005f3e05`, default 1 in the original, a `false`
+  pref in the port that nothing reads) each select a unit, so each would store. Neither exists in the port,
+  so neither stores.
+- **Move-order difficulty gate unported.** At `0045bd70` the port has only the routed check
+  (`0045bd70:30`). The `param_5 == 0` call of `004651c0` (D `:123`; a fail asks the `0x74` modal) has no
+  port: `meleeDifficultyGatePasses` is called only from the melee ladder. Outside this stage's scope.
+

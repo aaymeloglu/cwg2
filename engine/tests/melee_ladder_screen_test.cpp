@@ -14,6 +14,7 @@
 using namespace cwg2;
 using cwg2::test::countIndex;
 using cwg2::test::Harness;
+using cwg2::test::selectKeepingStat9;
 using cwg2::test::makeBareMap;
 
 namespace {
@@ -43,8 +44,10 @@ BattleModel makeFlankModel(std::vector<int> flankHexes) {
 
 void enterSelectingA(BattleScreen& s, Harness& h) {
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
 }
 }  // namespace
 
@@ -108,7 +111,7 @@ TEST_CASE("The AI answers WARNING No: the attack is refused silently", "[stage15
     m.state.units[0].supply = 3;  // aiShouldCharge's supply < 4 gate: an ordinary attack, so rung 9 decides
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    REQUIRE(s.aiSelectUnit(0));
+    selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });
     const BattleState before = s.model().state;
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 7);
@@ -136,6 +139,25 @@ TEST_CASE("Prefs::difficulty reaches the melee ladder (Intermediate refuses 50/5
         CHECK(r.ok == !intermediate);
         if (intermediate) CHECK(r.refusal == AttackRefusal::kNotWorthy);
     }
+}
+
+TEST_CASE("The selection's stored stat9 is what the ladder reads: a hand-set 99 over inputs that refresh low "
+          "is not shaded and refuses with code 2 (#103)", "[stage37][melee-screen]") {
+    Harness h;
+    BattleModel m = makeFlankModel({606});  // 406 open: no WARNING
+    BattleUnit& a = m.state.units[0];
+    a.stat9 = 99;                // would clear 00464e50: (4 * 99 + 1) * 0.004 = 1.588 > 1.2
+    a.stat10 = a.stat11 = 1;     // but the selection's refresh (stat7 82, stat8 85) stores about 42
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    CHECK(s.model().state.units[0].stat9 < 50);
+    REQUIRE(s.devAttackRangePtr());
+    CHECK(s.devAttackRangePtr()->count(507) == 0);  // not shaded attackable
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 7);
+    CHECK_FALSE(r.ok);
+    CHECK(r.refusal == AttackRefusal::kNotWorthy);  // code 2, 00464e50 (melee rung 5)
 }
 
 TEST_CASE("Advanced reaches resolveAttack's preflight too (a stat-20 attacker under a strong leader)",

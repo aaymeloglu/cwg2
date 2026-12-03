@@ -300,9 +300,7 @@ public:
     bool aiSelectUnit(int stateUnitIdx) {
         if (stateUnitIdx < 0 || size_t(stateUnitIdx) >= model_.state.units.size()) return false;
         if (model_.state.units[size_t(stateUnitIdx)].men <= 0) return false;
-        model_.selectedUnit = stateUnitIdx;
-        input_.noteSelection(model_.state.units[size_t(stateUnitIdx)].side, stateUnitIdx);
-        input_.recomputeMoveRange();
+        selectUnit(stateUnitIdx);
         return true;
     }
     // The move-range cache (hexId -> MP cost) for whatever's currently
@@ -425,6 +423,8 @@ private:
     std::optional<int> findFirstPlayerUnit(int side) const;
     void centerCameraOnFirstPlayerUnit();
     void selectFirstPlayerUnit();
+    // Select `unitIdx` as the shell's funnel does: model selection, panel (noteSelection), move shading.
+    void selectUnit(int unitIdx);
 
     // Stage 7 Task 15 fix round (owner playtest bug: "I chose confederacy...
     // now it's the union's turn... and I'm still controlling the union"):
@@ -862,6 +862,10 @@ private:
     // both are the same "nothing to apply" shape a fresh vs-AI battle
     // already has.
     std::optional<std::array<std::optional<AiPlan>, 2>> pendingRestorePlans_;
+    // #103: a restored battle's saved selection (SaveGame::selectedUnit). The original's load (0040bfa0)
+    // re-selects it at 40c5c6 after the advance's auto-select, a second panel store; openNextModal applies
+    // it once, right after the first kHalfTransition auto-select, then clears it.
+    std::optional<int> pendingRestoredSelection_;
 
     // Stage 8 W1-C: late-bound in enter() from ctx.combatLog (screen.h), the
     // SAME "ctx isn't available at construction time" reason input_'s own

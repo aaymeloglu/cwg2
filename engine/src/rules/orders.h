@@ -642,4 +642,14 @@ ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, in
                       const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                       const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map);
 
+// The two steps 00464a70 and 00464ca0 share. Step 1's threshold: 1.2 for class 5 in formation 0, else 1.4.
+double chargeThreshold(int unitClass, int formation);
+// Step 3's gate: readiness below threshold - 0.3 (4ea1e0) loses heart; equality passes.
+bool chargeReadinessShort(double readiness, double threshold);
+// 00464ca0: the hex-free head of 00464a70 for the morale meter colour (0047a030). The threshold, then
+// chargeReadinessShort on chargeReadinessInPlace (004650b0) -> false (464d0d..464d23), then
+// threshold < attackNumberInPlace (00464e00; strict, 464d2c..464d39). No free-charge shortcuts, no roll
+// ladder and no pool.
+bool chargeReadyInPlace(const BattleState& state, int unitIdx, const SpreadTable& unitTypes);
+
 }  // namespace cwg2

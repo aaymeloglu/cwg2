@@ -706,6 +706,13 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
 double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
                        const SpreadTable& unitTypes, const ScenarioMap& map);
 
+// The hex-free pair the morale meter colour reads (0047a030; re/notes/unit-panel-strip.md "Stage 37
+// pins"), each the same scaled sum as its hex form with no terrain and no elevation:
+//   00464e00: ((4 stat9 + u8) * 0.2) * 0.02 (464e1e, 464e25) -- calcAttackNumberAtHex's expression;
+//   004650b0: ((4 stat7 + u7) * 0.2) * 0.02 (4650ce, 4650d5) -- chargeReadiness's.
+double attackNumberInPlace(const BattleState& state, int unitIdx);
+double chargeReadinessInPlace(const BattleState& state, int unitIdx);
+
 // combat_DrlCalcAttackNumber (`FUN_00464f70`): the "how hard is this unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
 // `indirectFire` zeroes the elevation-delta term (the weapon's own
