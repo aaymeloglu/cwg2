@@ -15,6 +15,7 @@
 using namespace cwg2;
 using cwg2::test::countIndex;
 using cwg2::test::Harness;
+using cwg2::test::selectKeepingStat9;
 using cwg2::test::makeBareMap;
 
 namespace {
@@ -42,8 +43,10 @@ BattleModel makeMeleeModel(bool targetInLine, bool aiAttacker = false) {
 
 void enterSelectingA(BattleScreen& s, Harness& h) {
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
 }
 
 void drainTurnModals(BattleScreen& s, Harness& h) {
@@ -88,7 +91,7 @@ TEST_CASE("No order notice on an ordinary target or for an AI attacker (00483e50
         BattleScreen s(makeMeleeModel(/*targetInLine=*/false, /*aiAttacker=*/true));
         s.enter(h.ctx);
         drainTurnModals(s, h);
-        REQUIRE(s.devSelectHex(505));
+        selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
         const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
         CHECK(r.ok);
         CHECK(r.meleeReason == MeleeDispatchReason::kSurprise);

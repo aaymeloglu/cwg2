@@ -98,6 +98,16 @@ inline void passMeleeLadder(BattleUnit& attacker) {
     passWorthiness(attacker);
     passDifficultyGate(attacker);
 }
+// #103: every selection, the AI driver's included, stores 00467860's refresh into stat9
+// (BattleScreenInput::noteSelection), so an attacker the driver selects keeps no hand-set stat9.
+// stat7, stat8, stat10 and stat11 at 99, with no leader, full men, no history and Morale-0
+// terrain and weapon, refresh to round(0.25*99 + 0.25*99 + 0.15*99 + 0.20*99 + 0.15*1) = 84,
+// which clears 004651c0 and, on a flat map, 00464e50 ((4*84 + 1) * 0.004 = 1.348 > 1.2).
+inline constexpr int kRefreshReadyInput = 99;
+inline constexpr int kRefreshReadyStat9 = 84;
+inline void refreshesGateReady(BattleUnit& attacker) {
+    attacker.stat7 = attacker.stat8 = attacker.stat10 = attacker.stat11 = kRefreshReadyInput;
+}
 
 // The scale-down flag the port derived inside firePowerCore before the Stage 16 FirePowerContext split (the
 // twelve-site census in combat.cpp): set iff the OVERALL attacker's weapon Range is 0 (for a HandtoHand shot

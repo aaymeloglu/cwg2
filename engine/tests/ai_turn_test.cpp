@@ -472,7 +472,7 @@ TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its resul
     // unprotected against a silent regression back to auto-drain.
     Harness h;
     BattleModel combat = makeCombatModel();
-    cwg2::rules_test::passWorthiness(combat.state.units[0]);
+    cwg2::rules_test::refreshesGateReady(combat.state.units[0]);  // the driver's selection refreshes stat9 (#103)
     BattleScreen s(std::move(combat));
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
@@ -596,7 +596,7 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     // unaffordable attack" citation), leaving a genuine, recoverable
     // rejection for the 0x72 fallback to act on.
     m.state.units[0].mp = 3;
-    cwg2::rules_test::passWorthiness(m.state.units[0]);
+    cwg2::rules_test::refreshesGateReady(m.state.units[0]);  // the driver's selection refreshes stat9 (#103)
     BattleScreen s(std::move(m), /*rngSeed=*/12345);  // fixed: determinism, not the casualty roll itself
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
@@ -792,13 +792,15 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
 }
 
 TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fires; the same unit at "
-          "kGateReadyStat does [RE ranged rung 6, 4905f0]", "[stage15][worthiness]") {
+          "gate-ready inputs does [RE ranged rung 6, 4905f0]", "[stage15][worthiness]") {
     // A deployed Range-5 artillery piece three hexes from an infantry target of
     // equal organization strength (u7 82 / u8 85 both sides: 77 vs 77, not > 4x),
-    // so rung 6 decides on the attack number alone: stat9 10 is far under the
-    // 1.1 floor, kGateReadyStat clears it. Everything else about the order is
-    // legal, so the control run proves the refused run is refused by rung 6.
-    const auto runHalf = [](int attackerStat9) {
+    // so rung 6 decides on the attack number alone. The driver's selection stores
+    // the refreshed stat9 (#103): the bare unit refreshes to 1, far under the 1.1
+    // floor; refreshesGateReady's inputs give 84, which clears it. Everything else
+    // about the order is legal, so the control run proves the refused run is
+    // refused by rung 6.
+    const auto runHalf = [](bool gateReady) {
         Harness h;
         ScenarioSet set = makeBareMap();
         const int confedHex = 10 * 100 + 10;
@@ -817,7 +819,7 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
         m.state.aiControlled[0] = true;
         seedSupply(m.state);
         m.state.units[0].formation = 1;  // deployed: clears the limber rung
-        m.state.units[0].stat9 = attackerStat9;
+        if (gateReady) cwg2::rules_test::refreshesGateReady(m.state.units[0]);
         BattleScreen s(std::move(m));
         s.enter(h.ctx);
         dismissEnterModal(s, h.ctx);
@@ -845,10 +847,10 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
         const bool attacked = s.model().state.units[0].supply < before.units[0].supply;
         return std::pair{attacked, s.model().state.units[1].men};
     };
-    const auto [refusedFired, refusedTargetMen] = runHalf(10);
+    const auto [refusedFired, refusedTargetMen] = runHalf(false);
     CHECK_FALSE(refusedFired);         // no attack issued against the target
     CHECK(refusedTargetMen == 100);
-    const auto [readyFired, readyTargetMen] = runHalf(cwg2::rules_test::kGateReadyStat);
+    const auto [readyFired, readyTargetMen] = runHalf(true);
     CHECK(readyFired);                 // control: the same order lands once rung 6 passes
     CHECK(readyTargetMen < 100);
 }

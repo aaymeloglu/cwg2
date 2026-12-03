@@ -14,6 +14,7 @@
 using namespace cwg2;
 using cwg2::test::countIndex;
 using cwg2::test::Harness;
+using cwg2::test::selectKeepingStat9;
 using cwg2::test::makeBareMap;
 
 namespace {
@@ -43,8 +44,10 @@ BattleModel makeFlankModel(std::vector<int> flankHexes) {
 
 void enterSelectingA(BattleScreen& s, Harness& h) {
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
 }
 }  // namespace
 
@@ -108,7 +111,7 @@ TEST_CASE("The AI answers WARNING No: the attack is refused silently", "[stage15
     m.state.units[0].supply = 3;  // aiShouldCharge's supply < 4 gate: an ordinary attack, so rung 9 decides
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    REQUIRE(s.aiSelectUnit(0));
+    selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });
     const BattleState before = s.model().state;
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 7);

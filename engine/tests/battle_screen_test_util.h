@@ -27,6 +27,7 @@
 #include "gamedata/game_set.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
 #include "spread_fixture_text.h"
 #include "ui/font_atlas.h"
@@ -249,6 +250,18 @@ inline void installMenuFont(AppContext& ctx) {
     sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
     for (auto& c : sheet.palette) c = Color{200, 200, 200};
     ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
+}
+
+// #103: every selection stores the unit's refreshed stat9 (0049d120 49d31b), and a bare fixture's
+// inputs (no leader, stat7/8/10/11 mostly 0) refresh far below a hand-set stat9. Runs `select` (the
+// opening auto-select, devSelectHex, a right-click) and keeps each unit's fixture stat9, for a test
+// whose stat9 is the value at the order.
+template <class Select>
+void selectKeepingStat9(BattleScreen& s, Select&& select) {
+    std::vector<int> stat9;
+    for (const BattleUnit& u : s.model().state.units) stat9.push_back(u.stat9);
+    select();
+    BattleScreenTestApi::restoreStat9ForTest(s, stat9);
 }
 
 // A left mouse-down inside hex (col,row)'s drawn cell at the current camera

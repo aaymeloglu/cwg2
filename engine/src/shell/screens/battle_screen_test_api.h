@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include "rules/stat_roller.h"
 #include "shell/screens/battle_screen.h"
@@ -37,6 +38,14 @@ struct BattleScreenTestApi {
     // author a field (e.g. supply/fired) the synthetic roster fixtures don't
     // set before re-running recomputeMoveRange via devSelectHex.
     static BattleModel& modelForTest(BattleScreen& s) { return s.model_; }
+    // #103: a selection stores the unit's refreshed stat9 (BattleScreenInput::noteSelection) and then
+    // shades from it. Puts back each unit's `stat9` and re-shades, for a fixture whose stat9 is the
+    // value at the order rather than what its refresh inputs give.
+    static void restoreStat9ForTest(BattleScreen& s, const std::vector<int>& stat9) {
+        for (size_t i = 0; i < stat9.size() && i < s.model_.state.units.size(); ++i)
+            s.model_.state.units[i].stat9 = stat9[i];
+        s.input_.recomputeMoveRange();
+    }
     // Which side(s) the computer plays -- a dev/test-only affordance; the REAL
     // vs-AI entry point is ScenarioSelectScreen's START handler (Task 15),
     // which sets model_.state.aiControlled BEFORE the screen is even constructed

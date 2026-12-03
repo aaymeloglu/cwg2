@@ -287,9 +287,14 @@ public:
     // in the original (00417010:122), but resetting that side here is
     // unobservable: its row can't be clicked until its own half, which resets
     // it again.
+    // #103: the selection draws the unit's panel (0044a790 -> 0049de60), and
+    // the draw stores a refreshed stat9 (0049d120 49d31b, 0049c5e0 49c6e3).
+    // The port stores here, not in the renderer; a later repaint of an
+    // unchanged unit writes the same value (00467860 does not read +0x7c).
     void noteSelection(int side, int unitIdx) {
         hud_.noteSelection(side, unitIdx);
         resetCharge(side);
+        refreshUnitMorale(model_.state, unitIdx, ruleTables());
     }
 
     // Paid human consent binds the complete route, Charge terms, and unit

@@ -13,6 +13,7 @@
 
 using namespace cwg2;
 using cwg2::test::Harness;
+using cwg2::test::selectKeepingStat9;
 using cwg2::test::makeBareMap;
 using cwg2::test::countIndex;
 using cwg2::test::leftClickHex;
@@ -79,8 +80,10 @@ BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHe
 // camera scrolled so rows 5..9 sit clear of the bottom HUD bar.
 void enterWithGunSelected(BattleScreen& s, Harness& h) {
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
     REQUIRE(s.devCamera());
     s.devCamera()->scrollTo(0, 4);
     for (int row : {5, 6, 8, 9}) {
@@ -103,8 +106,10 @@ TEST_CASE("Line of Fire preference gates direct-fire shading and clicks", "[stag
         h.ctx.prefs = &prefs;
         BattleScreen s(makeArtilleryModel(505, /*tree=*/true));
         s.enter(h.ctx);
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
+        selectKeepingStat9(s, [&] {
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
+        });
         REQUIRE(s.devAttackRangePtr());
         CHECK(s.devAttackRangePtr()->count(509) == (lineOfFire ? 0u : 1u));
         const BattleState before = s.model().state;
@@ -127,8 +132,10 @@ TEST_CASE("Line of Fire never blocks an indirect weapon's shading", "[stage14][l
     h.ctx.prefs = &prefs;
     BattleScreen s(makeArtilleryModel(506, /*tree=*/true));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
+    selectKeepingStat9(s, [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
+    });
     REQUIRE(s.devAttackRangePtr());
     CHECK(s.devAttackRangePtr()->count(509) == 1u);
     REQUIRE(BattleScreenTestApi::devIndirectBlindPtr(s));
@@ -197,7 +204,7 @@ TEST_CASE("An AI-controlled indirect battery auto-answers Yes without a modal", 
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    REQUIRE(s.aiSelectUnit(0));
+    selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });
     const auto saved = s.buildSaveGame();
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 8);
     CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
@@ -335,7 +342,7 @@ TEST_CASE("A selected ENEMY indirect battery's empty-hex click stays a silent no
     m.state.units[1].formation = 1;
     BattleScreen s(std::move(m));
     enterWithGunSelected(s, h);
-    REQUIRE(s.devSelectHex(509));  // right-click-style selection of the enemy battery
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(509)); });  // right-click-style selection of the enemy battery
     REQUIRE(s.model().state.units[1].side != s.model().state.currentSide);
     const BattleState before = s.model().state;
     const auto saved = s.buildSaveGame();
@@ -393,8 +400,10 @@ TEST_CASE("Code 0xb plays No_sir once with no text, direct and indirect occupied
         Harness h(kWeaponTextIndirect);
         BattleScreen s(makeArtilleryModel(weaponId, /*tree=*/false, /*unionHexes=*/{511}));  // distance 6 > Range 5
         s.enter(h.ctx);
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        REQUIRE(s.devSelectHex(505));
+        selectKeepingStat9(s, [&] {
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            REQUIRE(s.devSelectHex(505));
+        });
         const std::string hintBefore = s.hud().messageText();
         const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
         const BattleState before = s.model().state;
@@ -416,7 +425,7 @@ TEST_CASE("Code 0xb during an AI half plays nothing (Q12)", "[stage15][ladder-sc
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.aiControlled(0));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 11);
     CHECK(r.refusal == AttackRefusal::kOutOfReach);
@@ -429,8 +438,10 @@ TEST_CASE("Code 10 is silent: a limbered gun's attack shows and plays nothing", 
     m.state.units[0].formation = 0;  // limbered; kUnitTypeText 9003 has Form Change 1
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
     const std::string hintBefore = s.hud().messageText();
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
@@ -447,8 +458,10 @@ TEST_CASE("Code 0xd shows string 187 as the modal only, without No_sir", "[stage
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     BattleScreenTestApi::modelForTest(s).night = false;  // C7: the per-turn rule decides, not the art flag
-    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] {
+        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
     // The shading builder (eligibilityOptionsForRules) carries night too: the
     // in-range enemy at 509 is not shaded attackable at night.
     REQUIRE(s.devAttackRangePtr());
@@ -473,8 +486,10 @@ TEST_CASE("Night comes from TURNTIME, not BattleModel::night", "[stage15][ladder
     s.enter(h.ctx);
     // The art flag forced on, but turn 1 is TURNTIME row 0 (7:00, column 2 == 0).
     BattleScreenTestApi::modelForTest(s).night = true;
-    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] {
+        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
     REQUIRE(s.devAttackRangePtr());
     CHECK(s.devAttackRangePtr()->count(509) == 1u);  // shaded attackable: day by the schedule
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
@@ -488,8 +503,10 @@ TEST_CASE("Code 2 shows string 41 as the modal only, without No_sir", "[stage15]
     m.state.units[0].stat9 = 10;  // AN 0.16; strength 22 vs the 509 infantry's 77
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] {
+        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
     // The shading builder runs the same ladder: the in-range enemy is not attackable.
     REQUIRE(s.devAttackRangePtr());
     CHECK(s.devAttackRangePtr()->count(509) == 0u);

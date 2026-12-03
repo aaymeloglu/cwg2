@@ -45,6 +45,7 @@ using cwg2::test::buildFixtureModel;
 using cwg2::test::corpusDataRoot;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
+using cwg2::test::selectKeepingStat9;
 using cwg2::test::writeMinimalLbm;
 using cwg2::test::writeTextFile;
 // Stage 11 T5a DRY fold: the base PICS/SPREAD fixture text, Harness,
@@ -806,13 +807,13 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     Harness h;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });  // dismiss modal
 
     // The synthetic roster doesn't author a raw supply field (defaults 0);
     // the ladder's supply rung would empty the set. Author it, then re-select
     // A (which recomputes the shading with the new supply).
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
-    REQUIRE(s.devSelectHex(505));  // selects A (index 0) and recomputes shading
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });  // selects A (index 0) and recomputes shading
     REQUIRE(*s.model().selectedUnit == 0);
 
     const std::unordered_set<int>* atk = s.devAttackRangePtr();
@@ -823,7 +824,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
 
     // Once the unit has fired it can't attack from anywhere: the whole set empties.
     BattleScreenTestApi::modelForTest(s).state.units[0].fired = true;
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
     const std::unordered_set<int>* atk2 = s.devAttackRangePtr();
     REQUIRE(atk2 != nullptr);
     CHECK(atk2->empty());  // fired -> every enemy SHADED
@@ -896,11 +897,11 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     Harness h;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });  // dismiss modal
 
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     rules_test::passWorthiness(BattleScreenTestApi::modelForTest(s).state.units[0]);
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
     REQUIRE(*s.model().selectedUnit == 0);
 
     const std::unordered_set<int>* atk = s.devAttackRangePtr();
@@ -1125,9 +1126,9 @@ TEST_CASE("Wave 6 Task C [INV]: attackable shading and the click lane AGREE, ove
                 EligibilityHarness h;
                 BattleScreen s(makeEligibilityModel(axis.weaponId, formation, mp, axis.enemyHex));
                 s.enter(h.ctx);
-                s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+                selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
                 BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
-                REQUIRE(s.devSelectHex(505));
+                selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
                 REQUIRE(*s.model().selectedUnit == 0);
 
                 const std::unordered_set<int>* atk = s.devAttackRangePtr();
@@ -1215,9 +1216,9 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
     standFirm(m.state.units[1]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });  // dismiss the turn modal
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
-    REQUIRE(s.devSelectHex(505));                       // select A, recompute shading
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });                       // select A, recompute shading
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].hexId == 505);
     REQUIRE(s.model().state.units[1].men == 100);
@@ -1253,10 +1254,10 @@ TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE
     Harness h;
     BattleScreen s(BattleModel(makeMoveAndAttackSet(/*moveP=*/2)));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     BattleScreenTestApi::modelForTest(s).state.units[0].dugIn = true;  // entrenched, so the rollback must restore dug-in
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
     REQUIRE(*s.model().selectedUnit == 0);
 
     // Wave 6 Task C -- the owner's own screenshot case: move-required, the
@@ -1296,9 +1297,9 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     standFirm(m.state.units[1]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
-    REQUIRE(s.devSelectHex(505));
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);  // 506 = col 5, row 6
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
@@ -1415,7 +1416,7 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     rules_test::passWorthiness(m.state.units[0]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[1].men == s.model().state.units[1].origMen);
     REQUIRE(s.undoEmpty());
@@ -1457,7 +1458,7 @@ TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat c
 
     BattleScreen s(makeAdjacentAttackModel());
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
@@ -1484,7 +1485,7 @@ TEST_CASE("Stage 7 Task 9: Prefs::videoClips==false suppresses every clip -- sou
 
     BattleScreen s(makeAdjacentAttackModel());
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
@@ -1500,7 +1501,7 @@ TEST_CASE("Stage 7 Task 9: with ctx.playClip unset (headless, every OTHER test i
     Harness h;  // h.ctx.playClip left default-constructed (empty std::function)
     BattleScreen s(makeAdjacentAttackModel());
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
@@ -1529,7 +1530,7 @@ TEST_CASE("Stage 7 Task 9 FIX ROUND: the terrain bridge selects the WOODS clip, 
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
@@ -2769,7 +2770,7 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueAttack (via finalizeAttack/resolveAttac
     // fixture's single attack.
     BattleScreen sBeginner(makeAdjacentAttackModel(), /*rngSeed=*/1);
     sBeginner.enter(h.ctx);  // ctx.prefs unset -> Beginner
-    sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    selectKeepingStat9(sBeginner, [&] { sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*sBeginner.model().selectedUnit == 0);
     const int stat7Before = sBeginner.model().state.units[1].stat7;  // the DEFENDER (Union, unit 1)
     const int stat8Before = sBeginner.model().state.units[1].stat8;
@@ -2783,7 +2784,7 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueAttack (via finalizeAttack/resolveAttac
     h.ctx.prefs = &prefs;
     BattleScreen sAdvanced(makeAdjacentAttackModel(), /*rngSeed=*/1);
     sAdvanced.enter(h.ctx);
-    sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(sAdvanced, [&] { sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*sAdvanced.model().selectedUnit == 0);
     // The DEFENDER's own stat10/stat11 (not the attacker's) -- kDefend/hot-
     // lead both key off the unit ROLE they're decrementing, resolveAttack's
@@ -3350,6 +3351,41 @@ TEST_CASE("corpus: the Confederate opening auto-selects Potomac Army and centres
         REQUIRE(s.camera() != nullptr);
         CHECK(s.camera()->scrollCol() == c.scrollCol);
         CHECK(s.camera()->scrollRow() == c.scrollRow);
+    }
+}
+
+// #103: the half-start auto-select draws the picked unit (004bf710 4bff4f -> 004b7660 -> 0049de60), and the
+// panel draw stores a refreshed stat9 (0049d120 49d31b). The original's own dumps after the opening, before any
+// order (gitignored, under the root checkout's re/extracted/): BULL1 `dyntrace-2026-07-11/roster.bin` holds 43
+// records, every stat9 90 but 1003's 77; HARDEE1 `dyntrace-oracle-w3/..._baseline.roster.bin` every stat9 90
+// but 1017's 76. Shot 13 (BULL2H 1015, #147) shows a 39-row morale meter: (stat9 + 1) / 2 = 39.
+TEST_CASE("corpus: the opening auto-select stores the selected unit's refreshed stat9 and no other (#103)",
+          "[corpus]") {
+    const fs::path root = corpusRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    struct Case {
+        const char* scenario;
+        int unitId, stat9;
+    };
+    for (const Case& c : {Case{"BULL1.NSC", 1003, 77}, Case{"HARDEE1.NSC", 1017, 76}, Case{"BULL2H.NSC", 1015, 77}}) {
+        CAPTURE(c.scenario);
+        AppContext ctx;
+        const GameDataPaths paths{root};
+        ctx.paths = paths;
+        BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / c.scenario));
+        m.playerSide = 0;
+        const std::vector<BattleUnit> atLoad = m.state.units;
+        BattleScreen s(std::move(m));
+        s.enter(ctx);
+        s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+
+        REQUIRE(s.model().selectedUnit.has_value());
+        const int sel = *s.model().selectedUnit;
+        const auto& units = s.model().state.units;
+        CHECK(s.model().set.roster.units[size_t(units[size_t(sel)].rosterIndex)].id == c.unitId);
+        CHECK(units[size_t(sel)].stat9 == c.stat9);
+        for (size_t i = 0; i < units.size(); ++i)
+            if (int(i) != sel) CHECK(units[i].stat9 == atLoad[i].stat9);
     }
 }
 
@@ -3980,7 +4016,7 @@ TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled write
     m.set.roster.units[1].name = "Hall's Brigade";
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });  // auto-selects unit 0
     REQUIRE(*s.model().selectedUnit == 0);
 
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);  // hex 506 -- adjacent
@@ -4094,7 +4130,7 @@ TEST_CASE("Stage 8 W1-C [INV]: an unopenable --combat-log path (e.g. a directory
     BattleModel m = makeAdjacentAttackModel();
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
 
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);

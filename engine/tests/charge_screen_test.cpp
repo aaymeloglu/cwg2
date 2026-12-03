@@ -38,6 +38,7 @@ using namespace cwg2;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
 using cwg2::test::Harness;
+using cwg2::test::selectKeepingStat9;
 using cwg2::test::makeBareMap;
 using cwg2::test::clickConfedModeIcon;
 using cwg2::test::installMenuFont;
@@ -152,7 +153,7 @@ BattleModel makeChargeableAttackModel(int attackerMp = 10, int attackerStat9 = 9
 // panel click or a map click.
 void enterAndDismissTurnModal(BattleScreen& s, AppContext& ctx) {
     s.enter(ctx);
-    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    selectKeepingStat9(s, [&] { s.handleEvent(ctx, UiEvent::key(UiKey::Enter)); });  // attackerStat9 is the knob
     REQUIRE(*s.model().selectedUnit == 0);
 }
 
@@ -1064,7 +1065,7 @@ TEST_CASE("[RE 004373d0/00476e60] an AI-controlled attacker now makes its OWN ch
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.aiSelectUnit(0);
+    selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
@@ -1090,7 +1091,7 @@ TEST_CASE("[RE 004373d0] the SAME AI fixture with supply==3 makes an ORDINARY at
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.aiSelectUnit(0);
+    selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
@@ -1128,7 +1129,7 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer says YES when the charge i
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.aiSelectUnit(0);
+    selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
@@ -1211,7 +1212,7 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer reads moralePool[0] (the C
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    s.aiSelectUnit(0);
+    selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     // If the port wrongly read moralePool[side]==moralePool[1]==1000, this
@@ -1587,7 +1588,7 @@ TEST_CASE("Approach paid consent Yes and No", "[stage13][charge-integration]") {
                     h.ctx.combatLog = &log;
                     BattleScreen s(std::move(m), 42, 43);
                     enterAndDismissTurnModal(s, h.ctx);
-                    REQUIRE(s.devSelectHex(approach ? 504 : 505));
+                    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(approach ? 504 : 505)); });
                     const auto planned = chargeScreenPlan(h, s);
                     REQUIRE(planned.result.ok);
                     if (approach) checkForcedChargePlan(*planned.plan);
@@ -1732,7 +1733,7 @@ TEST_CASE("Nonzero attacker binds unit zero pricing and history", "[stage13][cha
             h.ctx.combatLog = &log;
             BattleScreen s(std::move(m), 42, 43);
             enterAndDismissTurnModal(s, h.ctx);
-            REQUIRE(s.devSelectHex(505));
+            selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
             const auto plan = chargeScreenPlan(h, s, 1);
             REQUIRE(plan.result.ok);
             clickConfedModeIcon(s, h.ctx);
@@ -1831,8 +1832,10 @@ TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integ
             h.ctx.combatLog = &log;
             BattleScreen s(std::move(m), 42, 43);
             s.enter(h.ctx);
-            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-            REQUIRE(s.devSelectHex(504));
+            selectKeepingStat9(s, [&] {
+                s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+                REQUIRE(s.devSelectHex(504));
+            });
             const auto planned = chargeScreenPlan(h, s);
             REQUIRE(planned.result.ok);
             CHECK(planned.plan->fromHexId == 505);
