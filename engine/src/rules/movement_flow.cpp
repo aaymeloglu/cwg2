@@ -294,12 +294,13 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
                                                       : std::optional<int>(it->second));
         state.vpOwner[stepHex] = unit.side;
 
-        // Stage 6 Task 12 -- the VP-POINT award on the CAPTURE EVENT
-        // (input_ApplyOrgCaptureCommand, 0044cfa0). Fires only when
-        // ownership actually FLIPS to this side (`!alreadyOurs`): re-entering
-        // a hex this side already holds is not a fresh capture, so it earns
-        // nothing (state.md's capture-driven, no-passive-tick model -- this
-        // is what stops a unit from farming a hex it sits on). The award is
+        // Stage 6 Task 12 -- a VP award on every ownership FLIP. PORT-ONLY:
+        // the original's move path has no capture award. 0044cfa0, once read
+        // as the capture, is the board exit 'E' behind modal 0x76 (Stage 28
+        // pins), and held-hex VP comes from the per-half accrual 0045a8a0
+        // (#108). This stays as a stand-in until #76 / #108 replace it.
+        // Fires only when ownership actually flips to this side
+        // (`!alreadyOurs`), so a unit cannot farm a hex it sits on. The award is
         // the hex's own .MHX field-8 per-side value (MapHex::list8[side]);
         // non-VP hexes carry list8 == {0,0} (99.6% of the corpus), so the
         // award self-gates to VP hexes without a separate "is this an org
