@@ -850,3 +850,242 @@ serialises no names, and `restoreBattle` rebuilds them from the scenario. So
 the rename needs mutable name storage, a save-format bump, and a battle
 modal hosting `ui/editbox.h` (the widget exists; only `load_save_screen`
 hosts it). Out of this stage.
+||||||| parent of 2ee8d3b (re(panel): Stage 35 pins: the terrain thumbnail selector (FUN_0049b720) and sheet (FUN_0049b760))
+
+## Stage 35 pins
+
+Scope: the unit panel's terrain thumbnail. #141 covers the cell selector and #134
+covers the day/night sheet. Bytes were read with capstone against
+`gamefiles/WIN95/Cwg2.exe` (image base 0x400000). Corpus data is `iso/CWG2DATA`.
+
+### Cell selector: `FUN_0049b720` (#141)
+
+It is **not a ladder**. It is a linear search of TRANSFX.TXT, and Ghidra's C
+agrees with the bytes here (`0049b720-0049b753`):
+
+```
+0049b720  xor edx,edx ; cmp [0x636334],edx ; jle miss      count = DAT_00636334
+0049b72a  mov ecx,[0x7d05c0] ; mov eax,[esp+4]              table = DAT_007d05c0, key = arg
+0049b734  cmp [ecx],eax ; je hit ; add ecx,0x10 ; inc edx ; cmp edx,[0x636334] ; jl
+0049b744  xor eax,eax ; ret                                 miss -> 0
+0049b747  shl edx,4 ; mov eax,[0x7d05c0] ; mov eax,[edx+eax+8] ; ret   hit -> row +8
+```
+
+- **Input.** There is one input: the hex's terrain word. `FUN_0049b890` pushes
+  `[rec*0xa8 + 0x63634c]` (`0049b9c6`), which is `g_MapHexGrid` (`0x636340`) at
+  offset +0xc. That is MHX field 2 stored verbatim (`00413d10` case 2;
+  `docs/formats/mhx.md` "u2"). `FUN_0049b420` makes the same call. The selector
+  has **no night, side or fog input.** Night acts only through which sheet was
+  cut (below).
+- **Match.** The **whole word** must equal row +0 exactly. There is no bit
+  decomposition, priority or masking. The first match in table order wins. If
+  nothing matches, the result is cell **0**.
+- **Table.** `loader_ReadSpreadTables` (`004a0de0`) allocates `count*0x10`
+  bytes into `DAT_007d05c0`, fills it with `loader_ReadTransFx(…, "transfx.txt")`
+  (`00413550`) and stores the row count in `DAT_00636334`.
+  - `00413550` keeps a line only when `0 < atoi(line) < 999999`. It splits on
+    `"\t"` (`strtok`, delimiter at `0x4eb8f8`). Tokens 0..3 go to +0, +4, +8 and
+    +0xc. Then it qsorts by +0 ascending (`FUN_004df390`, comparator `004136c0`).
+  - So **row +8 = column 2, "Graphic id"**. The same table backs
+    `FUN_00414700` (+4 Index, a bsearch) and `FUN_00414750` (+0xc LOS Block).
+- **Corpus checks** (309 rows):
+  - `strtok` shifts no column among the first four.
+  - Graphic id runs 0..21. That fits the 22 cells exactly.
+  - The duplicate keys 137 and 1027 have identical rows, so first-match order
+    is moot.
+  - 40 of 615,462 corpus hexes miss: u2 769 and 1793, 20 each, in CHEAT*/EZRA*
+    `.MHX`. They get cell 0.
+- **Draw** (`0049b9d6-0049b9f3`): `render_DrawTileCell(0, 0x518690 + cell*0x28,
+  g_FrameBuffer, rect.x+2+dx, rect.y+2+dy, 0x280, 0)`. The cell records start at
+  `0x518690` (`FUN_0049b760` registers `esi-0x24` with `esi = 0x5186b4`, stride
+  0x28). So cell `c` is sheet rect `x = (c%9)*71, y = (c/9)*30, 71x30`.
+- **Gates before the draw** (`0049b890-0049b975`). These are the ones the
+  Stage 33 pin already gives:
+  - `g_NumUnits >= 1`.
+  - The unit pick:
+    - Left panel `0x34c`: selected unit `[0x5e1730]` if player 0 and
+      `[0x5e0644] >= 0`, otherwise the defender `[0x5f4d60]` if player 1 and
+      `[0x5e0648] >= 0`.
+    - Right panel `0x34f`: the same, mirrored.
+  - The fog gate `FUN_004b79b0(selected)`, under `[0x5e069c] || FUN_00486e00()`.
+    It has no effect in the port.
+  - `hex != -1`.
+
+Thumbnail cells (TERRAIN.LBM; NTERRAIN.LBM has the same layout). "Rows" counts
+TRANSFX rows carrying that Graphic id. The names are TRANSFX col 4.
+
+| cell | sheet x,y | rows | TRANSFX names (single-bit row first) |
+|---|---|---|---|
+| 0 | 0,0 | 1 | Grass (farmland and barns) |
+| 1 | 71,0 | 2 | Tree, Grass/Tree |
+| 2 | 142,0 | 37 | Road, Grass/Road, … (dirt road and rail fence) |
+| 3 | 213,0 | 3 | Grass/Road/Tree, Grass/Road/Rail/Tree, Grass/Road/Unfinished/Tree (forest road) |
+| 4 | 284,0 | 19 | River, Grass/River, … |
+| 5 | 355,0 | 38 | bridge combos (Swamp/Stream/Major Road, Swamp/River/Road, …) |
+| 6 | 426,0 | 7 | City, City/Rail, … |
+| 7 | 497,0 | 5 | Wall, … |
+| 8 | 568,0 | 2 | Rocky knoll, … |
+| 9 | 0,30 | 40 | Rail, … |
+| 10 | 71,30 | 4 | Sunken Road, … |
+| 11 | 142,30 | 15 | Pontoon Bridge, … |
+| 12 | 213,30 | 16 | Swamp, tree for swamp, … |
+| 13 | 284,30 | 41 | Major road, Grass/Major Road, … |
+| 14 | 355,30 | 8 | Stream, Grass/Stream, … |
+| 15 | 426,30 | 2 | Water, Grass/Water |
+| 16 | 497,30 | 2 | Coast, Grass/Coast |
+| 17 | 568,30 | 4 | Fort, … |
+| 18 | 0,60 | 13 | Stream+Road combos (fords): Swamp/Stream/Road, … |
+| 19 | 71,60 | 35 | Unfinished Rail, … |
+| 20 | 142,60 | 4 | Ruined Fort, … |
+| 21 | 213,60 | 11 | Abatis, … |
+
+**The Round-3 proxy is superseded.** That is `battle_hud.cpp`
+`kTerrFxCellTable`/`kTerrFxPriority`, `battlefield.md` "Item 2" and the proxy note
+on `terrfx.h` `effectiveTerrFxMask`.
+- Its single-bit table disagrees with TRANSFX for Water (proxy 16, real 15),
+  Coast (15 vs 16), Stream (18 vs 14), Ruined Fort (21 vs 20) and Abatis (20 vs 21).
+- Applied to every corpus hex's u2, it picks a different cell than TRANSFX for
+  96,229 of 615,462 hexes (15.6%).
+- Its "oracle-verified BULL1 unit 1003" data point was really **BULL2H** unit
+  1015 at hex 6946. That is u2 257, Graphic 2, and the proxy's road cell agreed
+  only by coincidence. The next section has the evidence. The test
+  `battle_hud_test.cpp` "priority tie-break picks Road over Grass and Trees"
+  encodes the wrong mapping: 0x8101 = 33025 gives cell 3, not cell 2.
+
+### Hex 6134 check (#141)
+
+- `BULL1.MHX` row 6134 has u2 **33025**. TRANSFX row `33025 0 3 1
+  Grass/Road/Tree` gives Graphic id **3**, so cell 3, sheet (213,0): the forest
+  road.
+- Oracle 48: the left thumbnail at image (442,740), a 2x capture, matches day
+  cell 3 with mean squared RGB error 98. The next-best cell (day 12) scores
+  9,788. The margins are similar for shots 16, 22 and 23.
+- Shot 48 shows Potomac Army, whose stats are the same in BULL1 1003 and
+  BULL2H 1015. The scenario is BULL1, from the map layout around it: a cavalry
+  unit at the top (Terry's Scouts 5931), a cavalry stack (6032/6033) and
+  artillery and infantry stacks to the lower right (6236/6336). BULL2H's
+  neighbourhood of 6946 has none of these. **Match.**
+
+### Oracle shots with a thumbnail (fixture candidates)
+
+Method: every day and night cell was template-matched on both 2x parities of
+every `re/oracle/*.png`. Units were identified from the nameplates. Each unit's
+hex is its UDT field-12 start hex; the start hexes reproduce every match, so no
+unit had moved. **No shot shows an NTERRAIN cell.**
+
+| shot | panel | unit (scenario, hex) | u2 | cell | evidence |
+|---|---|---|---|---|---|
+| 13, 14, 15, 23 | L | Potomac Army (BULL2H 1015, 6946) | 257 | 2 | matched |
+| 16 | L | Pendleton's Bn (BULL2H 1021, 4129) | 1 | 0 | matched |
+| 16, 21 | R | Porter's Brigade (BULL2H 2006, 2713) | 289 | 18 | matched |
+| 17 | L | Evans' Brigade (BULL2H 1006, 4126) | 32769 | 1 | matched |
+| 17, 18, 19 | R | Porter's Brigade (as above) | 289 | 18 | visual only (clipped at image edge) |
+| 18, 19, 21 | L | Case's Engineers (BULL2H 1009, 4129) | 1 | 0 | matched |
+| 22 | L | Beckham's Bn (BULL2H 1020, 3938) | 33025 | 3 | matched (a second 33025 case) |
+| 22 | R | Iron Brigade (BULL2H 2002, 4526) | 513 | 13 | visual only (clipped) |
+| 24, 25 | R | Army of NE VA (BULL1 2005 at 7520 or BULL2H 2005 at 7720; ambiguous) | 513 | 13 | matched |
+| 27, 28 | L | Archer's Bde (GETTY2H 1000, 312) | 513 | 13 | matched |
+| 48 | L | Potomac Army (BULL1 1003, 6134) | 33025 | 3 | matched |
+
+Only two shots have hex evidence that doesn't come from the thumbnail:
+- Shot 23: `battlefield.md` measured its viewport at cols 63-76, rows 44-51.
+  That holds BULL2H 6946 but not BULL1 6134.
+- Shot 48: the neighbour layout, given above.
+
+Shots 13-22 are attributed to BULL2H because their thumbnails agree with the
+units' BULL2H start hexes. Shots 13-15 show the same Potomac Army as shot 23.
+Pendleton's Bn and Case's Engineers share hex 4129 only in BULL2H
+(BULL5 has Pendleton alone at 4129), which fits shot 18's "stacked hex".
+
+Excluded:
+- Shot 26 is an oracle/port composite.
+- Shot 35 is a crop that ends about 18px into the right panel's thumbnail
+  (Boone's Sharpshooters). Not usable.
+- I checked 12, 29, 43-47 and 60 by eye: no thumbnail is in frame (a modal,
+  map crops, full-screen reports).
+- For the other shots, the matcher found no full cell (best score above 1,000).
+
+Shots 22 and 48 (u2 33025, cell 3) and 16 and 21 (u2 289, cell 18) disagree
+with the Round-3 table. Computed on u2, the proxy gives cell 2 (Road) for both
+words. The real proxy reads the TILEINFO mask, which I did not recompute for
+these hexes.
+
+### Sheet: `FUN_0049b760` (#134)
+
+- **What it reads** (`0049b79d-0049b7bd`): `[0x7d0d20 + g_TurnScheduleIndex*0x14]
+  == 1`. That is the TURNTIME row's second column (table at `0x7d0d10`, stride
+  0x14, flag at +0x10; `docs/formats/scf.md`). If it is 1, the sheet is
+  `nterrain.lbm` (`0x4fab60`); otherwise `terrain.lbm` (`0x4fab54`). The test is
+  **`== 1` exactly**, so values 2 and 3 count as day. The port's
+  `turnScheduleIsNight` already uses this rule.
+- **What it stores** (`0049b7dc-0049b869`): it decodes the sheet into a fresh
+  0x4b000 buffer (`sprite_DecodeImage`).
+  - For each of the 22 cells it registers the rect `(i%9*0x47, i/9*0x1e,
+    0x47x0x1e)` at `0x518690+i*0x28`.
+  - It frees the cell's old pixel buffer (`FUN_00473cd0(esi)`), allocates 0x852
+    bytes (71x30), copies the cell in, and frees the sheet buffer.
+  - So each call **replaces** all 22 cells. It is safe to call again.
+- **Callers.** Every caller sets `g_TurnScheduleIndex` first, and
+  `FUN_00431570` (`overtil1.lbm`/`noverti2.lbm`, same flag) runs just before it:
+
+| caller | when | index at the call |
+|---|---|---|
+| `004a0c60` (via `main_WinMain` 00434740) | startup | 6 (placeholder) |
+| `loader_ReadNscScenario` 00405080 | scenario load, not editor | `ftime - 1`; then `state_AdvanceTurnCampaign(0)` |
+| `004057a0` (via 00449ba0) | second scenario-load path, same block | `ftime - 1`; then the advance |
+| `save_ReadGameIniSet` 0040bfa0 | save load | saved index, or saved index − 1 if saved in the first half; then the advance |
+| `state_AdvanceTurnCampaign` 004bf710 | turn advance | the new index |
+| `state_ProcessMenuCommand` 004d03b0 case 0x9cb9 | editor entry | 7 |
+
+- **The turn-advance gate** (`004bfbe6-004bfc3c`) needs all three of:
+  - `ebx == 0`, i.e. the battle did not end (`state_CheckBattleEnd`
+    `004c0750`, `4bf814`, or the no-living-units path, `4bf885`).
+  - `g_IsSecondHalfOfTurn [0x5f4958] == 0`.
+  - `FUN_004c0910() != 0`. That function returns 1 when the flag `== 1`
+    differs between schedule rows `idx-1` and `idx` (row `g_NumTurns-1` when
+    idx is 0).
+  
+  The index only moves on the second-to-first half rollover (`4bf82a-4bf850`:
+  `idx = (idx+1) % g_NumTurns`). So the sheet changes at the start of the first
+  half of a turn whose night flag differs from the previous turn's. The same
+  gate reloads `render_LoadHexTiles`, `FUN_004b5370` and `render_LoadMapBits`.
+- **Net rule.** Both load paths call the loader one row early: `ftime-1` for a
+  scenario, `saved-1` for a first-half save. The advance they then run
+  increments the index and corrects the sheet through `004c0910`. After any load
+  and any advance, therefore, **sheet = NTERRAIN iff flag(g_TurnScheduleIndex)
+  == 1.** That equals the port's `TurnController::isNight` for the current turn.
+  - One edge case: a save made in a first half with index 0 reads the slot at
+    index −1 (`0x7d0d0c`), but `004c0910` compares row 28 against row 0. No
+    shipped scenario starts at index 0 (`ftime` min is 1). This is not worth
+    porting.
+- **Oracle.** No shot shows a night thumbnail. This rests on code alone.
+- **Palette facts** (for #134). The sheet loader copies raw indices, so the
+  sheet must be drawn under the palette of the same period. The CMAPs differ:
+  TERRAIN vs NTERRAIN at 69 indices (10-13, 18, 160-245); MAINSCRN vs
+  NMAINSCR at 73; TERRAIN vs MAINSCRN at 5; NTERRAIN vs NMAINSCR at 6. The
+  original installs the period's palette through `render_LoadMainScreen`
+  (`004a1320`), which runs on every advance. The battle-wide night reload is
+  #146.
+
+### Port at the start of Stage 35
+
+- **Selector.** `battle_hud.cpp` `terrainThumbCellIndex(effectiveTerrFxMask(hex,
+  tiles_->infoTable()))` runs the bit-priority proxy over the TILEINFO
+  base+overlay mask and returns nothing on a miss. It is the only src consumer of
+  `TileSet::infoTable()`. `effectiveTerrFxMask` stays: tests use it to build
+  u2, for example `combat_test_util.h`.
+- **Data already present:**
+  - `MapHex::u2` (`gamedata/map.h`, field 2, parsed in `map.cpp`).
+  - `hexAtId(map, hexId)`.
+  - `TransFxTable` / `TransFxTable::find(uint32_t)`, first row wins
+    (`gamedata/terrfx.h/.cpp`).
+  - `BattleHud::transFx_`, already attached by
+    `BattleScreen` → `hud_.attachTerrainTables(&tileInfo_, &terrFx_, &transFx_)`.
+- **Missing:** `TransFxRow` has no Graphic id (col 2); `parseTransFx` reads
+  `index` and `losBlock` by name.
+- **Night.** `BattleHud::load(paths, night)` loads one sheet, picked from
+  `model_.night`, which is fixed at battle start (`battle_screen.cpp` ~1700).
+  `render()` already computes `night = nightNow(ctx, model)` per paint,
+  cached by turn (`TurnController::isNight`) and passed to `drawUnitPanel`.
+  The figurines and cards use it, but the thumbnail does not.
+
