@@ -3360,7 +3360,7 @@ TEST_CASE("corpus: the Confederate opening auto-selects Potomac Army and centres
 // records, every stat9 90 but 1003's 77; HARDEE1 `dyntrace-oracle-w3/..._baseline.roster.bin` every stat9 90
 // but 1017's 76. Shot 13 (BULL2H 1015, #147) shows a 39-row morale meter: (stat9 + 1) / 2 = 39.
 TEST_CASE("corpus: the opening auto-select stores the selected unit's refreshed stat9 and no other (#103)",
-          "[corpus]") {
+          "[corpus][stage37]") {
     const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     struct Case {
@@ -3394,7 +3394,7 @@ TEST_CASE("corpus: the opening auto-select stores the selected unit's refreshed 
 // stat10 / stat11 84 / 79 / 70 / 63 (the loaded values): the player selected it. The session's 1019 is at
 // 7061 in every dump (melee_oracle_fixture.h kOracleBoard); the shipped .UDT starts it at 7159.
 TEST_CASE("corpus: a selection with no order stores the unit's refreshed stat9 (HARDEE1 1019, #103)",
-          "[corpus]") {
+          "[corpus][stage37]") {
     const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     AppContext ctx;

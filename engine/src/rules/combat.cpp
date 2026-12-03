@@ -2059,10 +2059,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
     // #103: every wrapper tail selects its attacker (DAT_005e1730 = A0, then 004175e0(-1, A0): 48b8f7, 48c4f0,
     // 48d298, 48deae, 48e722, 48f738), and the selection's panel draw stores a refreshed stat9 (0044a790 ->
-    // 0049de60 -> 0049d120 49d31b). After the deletions, so a removed attacker is not drawn; a 0-men one is
-    // skipped as in the tail refreshes above (port bound 4: evicted). Port bound: the defender (D0) is drawn
-    // only at the next WM_PAINT, which the port does not model.
-    if (!state.removedFromRoster(attacker) && attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);
+    // 0049de60 -> 0049d120 49d31b). After the deletions, so a removed attacker is not drawn: every port
+    // removal zeroes the men (retreat.cpp, melee_resolution.cpp), so the tail refreshes' 0-men skip covers it
+    // (port bound 4: evicted). Port bound: the defender (D0) is drawn only at the next WM_PAINT, which the port
+    // does not model.
+    if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);
     if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;
     result.ok = true;
     return result;

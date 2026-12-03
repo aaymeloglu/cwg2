@@ -1931,7 +1931,7 @@ TEST_CASE("compact strip: supply pips are supply/5 full groups then supply%5 sin
 
 TEST_CASE("compact strip: meters stamp (value+1)/2 rows up from y+0x37, org and health in the FUN_0047a0c0 "
           "colour and morale in FUN_0047a030's",
-         "[battle_hud]") {
+         "[battle_hud][stage37]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
@@ -1966,11 +1966,40 @@ TEST_CASE("compact strip: meters stamp (value+1)/2 rows up from y+0x37, org and 
     CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base, {kMeterFillByTier[0]}) == 0);
 }
 
+// FUN_0047a030's strong test by UNITTYPE "Charge?" (47a05e): 00464ca0 when set, 00464d50(u, 0.2) when 0. Each
+// unit fails exactly one of the two, so a swapped branch moves its tier. Leaderless: both slots read 1.
+TEST_CASE("morale fill tier: the strong test follows UNITTYPE \"Charge?\" (FUN_0047a030 47a05e)",
+          "[battle_hud][stage37]") {
+    SpreadTable types;
+    types.header = {"ID", "MP", "class", "Stack", "Charge?"};
+    types.rows = {{"9001", "5", "1", "1", "0"}, {"9005", "5", "5", "1", "1"}};
+    const SpreadTable weapons = cwg2::rules_test::makeWeapons();
+    const auto tier = [&](int typeIdx, int formation, int stat7, int stat9) {
+        BattleState st;
+        BattleUnit u;
+        u.unitTypeIdx = typeIdx;
+        u.formation = formation;
+        u.stat7 = stat7;
+        u.stat9 = stat9;
+        st.addUnit(u);
+        return moraleFillTier(st, 0, types, weapons);
+    };
+    // "Charge?" 0, class 1: attack number (4*99+1)*0.004 = 1.588 > 1.4 (high), though readiness (4*20+1)*0.004
+    // = 0.324 is short of 1.4 - 0.3.
+    CHECK(tier(0, 1, 20, 99) == 2);
+    // "Charge?" 1, class 5 in formation 0: 00464ca0's threshold 1.2 < (4*78+1)*0.004 = 1.252 with readiness
+    // 1.588 (high), though 1.252 is not above 0.2 + 1.1.
+    CHECK(tier(1, 0, 99, 78) == 2);
+    // Each low on the other test alone: mid.
+    CHECK(tier(0, 1, 99, 80) == 1);  // 1.284: above 1.2, not 1.4
+    CHECK(tier(1, 0, 20, 99) == 1);  // readiness 0.324 short of 0.9
+}
+
 // #130 with #103: re/notes/unit-panel-strip.md "#130. Evidence". Oracle 13's BULL1 1003 (class 4,
 // "Charge?" 0, u8 83) is green at its refreshed 77; 2012 (68) and 1006 (71), both "Charge?" 1, are green
 // at the carried 90 and mid once refreshed, so the colour needs the store.
 TEST_CASE("corpus: BULL1's morale fill, 1003 high at 77, 2012 and 1006 high at 90 and mid once refreshed "
-          "(FUN_0047a030)", "[battle_hud][corpus]") {
+          "(FUN_0047a030)", "[battle_hud][corpus][stage37]") {
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
