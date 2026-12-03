@@ -24,6 +24,7 @@
 #include "platform/framebuffer.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/movement.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 #include "shell/screens/battle_hud.h"
@@ -215,9 +216,9 @@ struct Harness {
         writeScrnpart(dir / "PICS" / "SCRNPART.LBM");
         writeWeappart(dir / "PICS" / "WEAPPART.LBM");
         writeWeapSml(dir / "PICS" / "WEAP_SML.LBM");
-        // FONTS.LBM for the HUD's own terrain-data carve (kTerrainDataFontSpec):
-        // solid kTerrainInk, so every glyph cell inks.
-        writePbm(dir / "PICS" / "FONTS.LBM", std::vector<uint8_t>(size_t(640) * 480, kTerrainInk));
+        // The terrain-data font (kTerrainDataFontSpec) carved from a solid
+        // kTerrainInk sheet, so every glyph cell inks.
+        ctx.terrainDataFont = std::make_unique<FontAtlas>(FontAtlas::carve(terrainInkSheet(), kTerrainDataFontSpec));
         ctx.paths = GameDataPaths{dir.path()};
         // briefing_screen_test.cpp's fontSheet(): a 640px-wide solid-ink
         // sheet (font_atlas.cpp's row-stride assumption), carved with the
@@ -232,6 +233,13 @@ struct Harness {
     // Also holds the panel digit strips at y 0x19: 6x8 cell d (0..9) solid,
     // index digitIndex(d) for the black strip at x 0, oliveIndex(d) at 0x92 and
     // redIndex(d) at 0xdb; each blank cell 10 at index 0.
+    static IndexedImage terrainInkSheet() {
+        IndexedImage img;
+        img.width = 640;
+        img.height = 480;
+        img.pixels.assign(size_t(img.width) * img.height, kTerrainInk);
+        return img;
+    }
     static IndexedImage fontSheet() {
         IndexedImage img;
         img.width = 640;
@@ -316,13 +324,13 @@ BattleModel makeModel(int side, const std::vector<UnitRecord>& units,
 // state.units in the exact same order as roster.units for every fixture in
 // this file, so a literal like hud.noteSelection(0, 0) means the same unit
 // whether read as a roster index (pre-Task 6) or a state.units index (Task
-// 6). This helper builds a BattleUnit directly for the displayedStrength
+// 6). This helper builds a BattleUnit directly for the effectiveStrength
 // tests below, which exercise the formula in isolation (no ScenarioSet/
 // BattleModel needed).
 // `men` defaults to `origMen` (a fresh/full-strength synthetic unit, men ==
 // origMen -- the same shape every BULL1 corpus pair has at turn 1) unless a
 // test passes its own (a unit that has taken casualties). Stage 6 Task 11
-// Step 3b: displayedStrength() reads `men` (current strength), not
+// Step 3b: effectiveStrength() reads `men` (current strength), not
 // `origMen` -- see battle_hud.h's own citation -- so tests that want a
 // FRESH unit's badge to equal `origMen` (most of this file's fixtures) get
 // that for free from the default; tests that want to exercise the
@@ -338,7 +346,7 @@ BattleUnit makeBattleUnit(int stat7, int stat8, int origMen, int men = -1) {
 
 // Seeds both `men` and `origMen` from the same `men` argument -- this
 // file's other (non-strength) fixtures don't care which field
-// displayedStrength() reads, so keeping them equal sidesteps the question
+// effectiveStrength() reads, so keeping them equal sidesteps the question
 // for every consumer except the dedicated strength tests above/below.
 UnitRecord makeUnit(int id, int side, int leaderId, int orgNodeId, int hexId, int movePoints, int men) {
     UnitRecord u;
@@ -999,20 +1007,30 @@ void writeTerrainLbm(const fs::path& path) {
     f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
 }
 
-// TILEINFO.TXT fixture: 3 rows matching the ORACLE-VERIFIED BULL1 case this
-// file's own kTerrFxPriority citation documents -- base tile 100 (TerrFx=1,
-// Grass), overlay 101 (TerrFx=256, Road), overlay 102 (TerrFx=32768, Trees).
-// Page/X/Y are irrelevant here (these tests never call resetMinimap, so
-// BattleHud::render's minimap-terrain walk never runs and never touches
-// TileSet's page pixels) -- 0 for all three, like oneTileTable()'s own
-// don't-care columns.
-TileInfoTable terrFxPriorityTable() {
+// TRANSFX.TXT fixture: real corpus rows (TerrFX ID, Index, Graphic id, LOS Block?, Name). The
+// combo rows carry the thumbnail cells the oracle shots show (re/notes/unit-panel-strip.md
+// "Oracle shots with a thumbnail"). kTransFxSingleBits holds only the three single-bit rows.
+const std::string kTransFxHeaderRow = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
+const std::string kTransFxSingleBits = "1\t1\t0\t0\tGrass\t\t\r\n"
+                                       "256\t6\t2\t0\tRoad\t\t\r\n"
+                                       "32768\t4\t1\t1\tTree\t\t\r\n";
+const std::string kTransFxCombos = "257\t0\t2\t0\tGrass/Road\t\t\r\n"
+                                   "33025\t0\t3\t1\tGrass/Road/Tree\t\t\r\n"
+                                   "289\t0\t18\t0\tGrass/Stream/Road\t\t\r\n";
+
+TransFxTable transFxFrom(const std::string& rows) {
+    const std::string tsv = kTransFxHeaderRow + rows;
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+// TILEINFO.TXT rows whose base + overlay mask (Grass | Road = 257) is NOT the hex's u2 in the
+// tests below: the selector reads u2, so these must not change the cell.
+TileInfoTable grassRoadTileInfo() {
     static const std::string kTileInfo =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
         "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
         "100\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
-        "101\t256\tRoad\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
-        "102\t32768\tTree Overlay\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+        "101\t256\tRoad\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
     return parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfo.data()), kTileInfo.size(),
                          "TILEINFO.TXT");
 }
@@ -1096,24 +1114,48 @@ TEST_CASE("leader portrait: a resolved leader but a portrait sheet that failed t
     CHECK(frameOnly.pixel(6, 369) == kInkGold);
 }
 
-TEST_CASE("terrain thumbnail: priority tie-break picks Road over Grass and Trees, "
-         "matching the oracle-verified BULL1 case",
-         "[battle_hud]") {
+TEST_CASE("terrainThumbCell: the hex's whole u2 word looked up in TRANSFX, its Graphic id; cell 0 on "
+          "a miss (FUN_0049b720)",
+          "[battle_hud]") {
+    const TransFxTable table = transFxFrom(kTransFxSingleBits + kTransFxCombos);
+    MapHex hex;
+    hex.u2 = 33025;  // Grass | Road | Tree, BULL1 hex 6134
+    CHECK(terrainThumbCell(hex, table) == 3);
+    hex.u2 = 289;
+    CHECK(terrainThumbCell(hex, table) == 18);
+    hex.u2 = 256;
+    CHECK(terrainThumbCell(hex, table) == 2);
+    hex.u2 = 769;  // Grass | Road | Major Road: no row (CHEAT*/EZRA* maps carry it)
+    CHECK(terrainThumbCell(hex, table) == 0);
+
+    // No bit decomposition: with only the single-bit rows, 33025 misses outright.
+    hex.u2 = 33025;
+    CHECK(terrainThumbCell(hex, transFxFrom(kTransFxSingleBits)) == 0);
+
+    // A Graphic id outside the sheet's 22 cells (none ships) also gives cell 0.
+    CHECK(terrainThumbCell(hex, transFxFrom("33025\t0\t22\t1\tX\t\t\r\n")) == 0);
+    CHECK(terrainThumbCell(hex, transFxFrom("33025\t0\t-1\t1\tX\t\t\r\n")) == 0);
+    CHECK(terrainThumbCell(hex, transFxFrom("33025\t0\t21\t1\tX\t\t\r\n")) == 21);
+}
+
+TEST_CASE("terrain thumbnail: the plate, then the u2 word's cell at +2,+2 (FUN_0049b890); a miss "
+          "draws cell 0",
+          "[battle_hud]") {
     Harness h;
     writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
     BattleHud hud;
     hud.load(h.ctx.paths, /*night=*/false);
-
-    TileSet tiles = TileSet::forTest(terrFxPriorityTable(), {});
-    hud.attachTileSet(&tiles);
+    const TileInfoTable tileInfo = grassRoadTileInfo();
+    const TerrFxTable terrFx;
+    const TransFxTable transFx = transFxFrom(kTransFxSingleBits + kTransFxCombos);
+    hud.attachTerrainTables(&tileInfo, &terrFx, &transFx);
 
     UnitRecord u = makeUnit(1, 0, 99999, 99999, /*hexId=*/303, 18, 31);  // col3,row3
     BattleModel m = makeModel(0, {u}, {}, {}, /*mapCols=*/10, /*mapRows=*/10);
-    // Base tile 100 (Grass) + overlays 101 (Road) and 102 (Trees) -- the
-    // SAME three-bit combination (mask 0x8101) this file's own citation
-    // dumped off BULL1's real corpus data.
-    m.set.map.hexes[size_t(3) * 10 + 3].tileId = 100;
-    m.set.map.hexes[size_t(3) * 10 + 3].list3 = {101, 102};
+    MapHex& hex = m.set.map.hexes[size_t(3) * 10 + 3];
+    hex.tileId = 100;     // tiles say Grass | Road (257, cell 2) ...
+    hex.list3 = {101};
+    hex.u2 = 33025;       // ... the word says Grass | Road | Tree: cell 3
     hud.noteSelection(0, 0);
 
     IndexedFramebuffer fb;
@@ -1122,38 +1164,48 @@ TEST_CASE("terrain thumbnail: priority tie-break picks Road over Grass and Trees
 
     // Left panel's terrain-thumb rect abs origin: panelRect(0) {0,365} +
     // kLeftLayout.terrainThumb {226,4,75,34} -> (226,369). FUN_0049afd0's
-    // state-1 plate fills the rect; the 71x30 cell blits at +2,+2 (FUN_0049b890),
-    // leaving the plate's 2px border.
-    // Cell 2 (Road, this file's own kTerrFxCellTable citation) fills as
-    // 10+2=12 -- NOT cell 0 (Grass, would be 10) or cell 1 (Trees, 11),
-    // which a lowest-bit or highest-bit-only reading would have picked.
-    CHECK(fb.pixel(226 + 2 + 1, 369 + 2 + 1) == 12);
-    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 10));  // Grass cell, must NOT appear
-    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 11));  // Trees cell, must NOT appear
-    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));  // no fallback frame
+    // state-1 plate fills the rect; the 71x30 cell blits at +2,+2, leaving the
+    // plate's 2px border. writeTerrainLbm fills cell i with 10+i.
+    CHECK(fb.pixel(226 + 2, 369 + 2) == 13);
+    CHECK(fb.pixel(226 + 72, 369 + 31) == 13);
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 12));  // not the tile mask's cell 2
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));
     CHECK(fb.pixel(226, 369) == kTerrainPlateFill[0][0]);
     CHECK(fb.pixel(226 + 1, 369 + 1) == kTerrainPlateFill[0][0]);
     CHECK(fb.pixel(226 + 74, 369 + 33) == kTerrainPlateFill[0][0]);
-    CHECK(fb.pixel(226 + 72, 369 + 31) == 12);
     CHECK(fb.pixel(226 + 73, 369 + 2) == kTerrainPlateFill[0][0]);
 
+    // Cell 18 sits on the sheet's third row (x 0, y 60).
+    hex.u2 = 289;
+    IndexedFramebuffer ford;
+    hud.render(h.ctx, ford, m, cam);
+    CHECK(ford.pixel(226 + 2, 369 + 2) == 28);
+    CHECK(ford.pixel(226 + 72, 369 + 31) == 28);
+
+    // A word with no TRANSFX row draws cell 0, not nothing.
+    hex.u2 = 769;
+    IndexedFramebuffer miss;
+    hud.render(h.ctx, miss, m, cam);
+    CHECK(miss.pixel(226 + 2, 369 + 2) == 10);
+    CHECK(miss.pixel(226 + 72, 369 + 31) == 10);
+
     // Row 2 on: the state-2 plate (its border shows the same art in the real sheet).
-    Camera c2(10, 10);
-    REQUIRE(hud.handleEvent(UiEvent::mouseDown(263, 386), c2));
+    hex.u2 = 33025;
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(263, 386), cam));
     IndexedFramebuffer ex;
     hud.render(h.ctx, ex, m, cam);
     CHECK(ex.pixel(226, 369) == kTerrainPlateFill[0][1]);
-    CHECK(ex.pixel(226 + 3, 369 + 3) == 12);
+    CHECK(ex.pixel(226 + 3, 369 + 3) == 13);
 }
 
-TEST_CASE("terrain thumbnail: with no TileSet the slot shows the plate alone; the gold frame only "
-          "without SCRNPART",
+TEST_CASE("terrain thumbnail: with no TRANSFX table the slot shows the plate alone; the gold frame "
+          "only without SCRNPART",
           "[battle_hud]") {
     Harness h;
     writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
     BattleHud hud;
     hud.load(h.ctx.paths);
-    // attachTileSet() deliberately not called.
+    // attachTerrainTables() deliberately not called.
 
     UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
     BattleModel m = makeModel(0, {u});
@@ -1182,23 +1234,58 @@ TEST_CASE("terrain thumbnail: with no TileSet the slot shows the plate alone; th
     CHECK(frameOnly.pixel(226, 369) == kInkGold);
 }
 
+TEST_CASE("corpus: the thumbnail cell for each oracle unit's start hex (re/notes/unit-panel-strip.md "
+          "\"Oracle shots with a thumbnail\")",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    struct Case {
+        const char* scenario;
+        int unitId, hexId, u2, cell;
+    };
+    const Case cases[] = {
+        {"BULL1.NSC", 1003, 6134, 33025, 3},   // oracle 48, Potomac Army: the forest road
+        {"BULL2H.NSC", 1015, 6946, 257, 2},    // oracles 13-15, 23, Potomac Army
+        {"BULL2H.NSC", 1021, 4129, 1, 0},      // oracle 16, Pendleton's Bn
+        {"BULL2H.NSC", 2006, 2713, 289, 18},   // oracles 16, 21, Porter's Brigade
+        {"BULL2H.NSC", 1006, 4126, 32769, 1},  // oracle 17, Evans' Brigade
+        {"BULL2H.NSC", 1020, 3938, 33025, 3},  // oracle 22, Beckham's Bn
+        {"BULL2H.NSC", 2002, 4526, 513, 13},   // oracle 22, Iron Brigade
+        {"GETTY2H.NSC", 1000, 312, 513, 13},   // oracles 27, 28, Archer's Bde
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.scenario, c.unitId);
+        const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / c.scenario);
+        const auto& units = set.roster.units;
+        const auto it = std::find_if(units.begin(), units.end(), [&](const UnitRecord& u) { return u.id == c.unitId; });
+        REQUIRE(it != units.end());
+        CHECK(it->hexId == c.hexId);
+        const MapHex* hex = hexAt(set.map, it->hexId);
+        REQUIRE(hex != nullptr);
+        CHECK(hex->u2 == c.u2);
+        CHECK(terrainThumbCell(*hex, transFx) == c.cell);
+    }
+}
+
 // --- Task 13: strength-display formula ------------------------------------
 
-TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate distinction",
+TEST_CASE("panel strength (effectiveStrength): synthetic round-trip and the round-vs-truncate distinction",
          "[battle_hud]") {
     // stat7==stat8==100 is the "full quality" identity case every other test
     // in this file relies on via makeUnit()'s defaults: f(100)==1.0, so
     // displayed == men (== origMen, makeBattleUnit's own default) exactly.
-    CHECK(displayedStrength(makeBattleUnit(100, 100, 781)) == 781);
+    CHECK(effectiveStrength(makeBattleUnit(100, 100, 781)) == 781);
 
     // A case that only reconciles under ROUND-to-nearest, not truncation:
     // Potomac Army's own real numbers (stat7=80,stat8=79,men=43) give an
     // unrounded product of 30.7934 -- truncating would show 30, the real
     // oracle (and this formula, round-to-nearest) shows 31.
-    CHECK(displayedStrength(makeBattleUnit(80, 79, 43)) == 31);
+    CHECK(effectiveStrength(makeBattleUnit(80, 79, 43)) == 31);
 }
 
-TEST_CASE("displayedStrength: reads men (current strength), not origMen (starting strength) "
+TEST_CASE("panel strength (effectiveStrength): reads men (current strength), not origMen (starting strength) "
          "-- Stage 6 Task 11 Step 3b's revert",
          "[battle_hud]") {
     // battlefield.md "STRENGTH NUMBER" -- REVERTED. combat.md's "Dyntrace
@@ -1212,24 +1299,24 @@ TEST_CASE("displayedStrength: reads men (current strength), not origMen (startin
     // distinguish them.
     // stat7==stat8==100 -> f(100)==1.0, so displayed == men exactly;
     // origMen=1000 (this unit's authorized/TOE strength) must NOT move it.
-    CHECK(displayedStrength(makeBattleUnit(100, 100, /*origMen=*/1000, /*men=*/400)) == 400);  // NOT 1000
+    CHECK(effectiveStrength(makeBattleUnit(100, 100, /*origMen=*/1000, /*men=*/400)) == 400);  // NOT 1000
 }
 
-TEST_CASE("displayedStrength: a unit that has taken casualties shows a DROPPING badge "
+TEST_CASE("panel strength (effectiveStrength): a unit that has taken casualties shows a DROPPING badge "
          "(Stage 6 Task 11 Step 3b's own port-side verification, not just a re-cite of the "
          "RE notes)",
          "[battle_hud]") {
     // Drives the same scripted-casualty shape combat.md's Dyntrace section
     // observed live (men drops turn-to-turn, origMen stays fixed) through
-    // the port's own displayedStrength(), confirming the revert actually
+    // the port's own effectiveStrength(), confirming the revert actually
     // produces a live casualty display rather than just matching the RE
     // notes' own claim about the original engine.
     const BattleUnit fresh = makeBattleUnit(80, 79, /*origMen=*/676);
-    const int before = displayedStrength(fresh);
+    const int before = effectiveStrength(fresh);
 
     BattleUnit afterCasualties = fresh;
     afterCasualties.men = 646;  // Radford's CavBde's own dyntrace-observed drop, 676->646
-    const int after = displayedStrength(afterCasualties);
+    const int after = effectiveStrength(afterCasualties);
 
     // f(80)*f(79) = 0.85*0.8425 = 0.716125 (f(x) = (x+(100-x)*0.25)*0.01).
     // round(0.716125*676) = 484; round(0.716125*646) = 463.
@@ -1238,28 +1325,29 @@ TEST_CASE("displayedStrength: a unit that has taken casualties shows a DROPPING 
     CHECK(after < before);
 }
 
-TEST_CASE("displayedStrength: floors a unit with authorized strength at 1, but leaves an "
+TEST_CASE("panel strength (effectiveStrength): floors a unit with authorized strength at 1, but leaves an "
          "unauthorized (men==0) one at 0",
          "[battle_hud]") {
     // FUN_00475180:21-23: `if (0 < X && result < 1) result = 1`, X now `men`
     // (Step 3b's revert). f(0) = 0.25, its minimum -- f(0)*f(0)*men =
     // 0.0625*men, which rounds to 0 for any men < 8. men=1 with
     // stat7==stat8==0 is the smallest such unit.
-    CHECK(displayedStrength(makeBattleUnit(0, 0, 1)) == 1);  // NOT 0 -- the floor clamp fires
+    CHECK(effectiveStrength(makeBattleUnit(0, 0, 1)) == 1);  // NOT 0 -- the floor clamp fires
 
     // men == 0 (a destroyed/eliminated unit) is NOT covered by the
     // `0 < men` guard -- it stays 0 regardless of stat7/stat8/origMen.
     // origMen=50 even though that alone would suggest an authorized unit.
-    CHECK(displayedStrength(makeBattleUnit(100, 100, /*origMen=*/50, /*men=*/0)) == 0);
+    CHECK(effectiveStrength(makeBattleUnit(100, 100, /*origMen=*/50, /*men=*/0)) == 0);
 }
 
-TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
+TEST_CASE("corpus: strength-display formula matches all 5 oracle pairs (BULL2H) "
          "(battlefield.md STRENGTH NUMBER)",
          "[corpus]") {
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
-    const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL1.UDT");
+    // The oracle shots are BULL2H (#147); BULL1 carries the same five units with the same stats.
+    const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL2H.UDT");
     // find() returns a BattleUnit built straight from the roster's u7/u8/
     // men/origMen (the exact same values buildBattleState would mirror into
     // stat7/stat8/men/origMen -- combat.md's Dyntrace stat-cluster map),
@@ -1279,16 +1367,16 @@ TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
 
     // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED"/REVERTED: all 5
     // corpus pairs verified exact against the oracle screenshots.
-    // displayedStrength() reads men (current strength), Stage 6 Task 11
-    // Step 3b's revert -- BULL1 is turn 1/pre-combat, where every pair below
+    // effectiveStrength() reads men (current strength), Stage 6 Task 11
+    // Step 3b's revert -- the shots are turn 1/pre-combat, where every pair below
     // has men == origMen, so this test alone can't tell the two fields
     // apart (the synthetic "reads men, not origMen" test above covers that
     // distinction directly).
-    CHECK(displayedStrength(find(1003)) == 31);    // Potomac Army: 43 men
-    CHECK(displayedStrength(find(1001)) == 147);   // Case's Engineers: 200 men
-    CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 men
-    CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 men
-    CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 men
+    CHECK(effectiveStrength(find(1015)) == 31);    // Potomac Army: 43 men
+    CHECK(effectiveStrength(find(1009)) == 147);   // Case's Engineers: 200 men
+    CHECK(effectiveStrength(find(1006)) == 781);   // Evans' Brigade: 1100 men
+    CHECK(effectiveStrength(find(1021)) == 111);   // Pendleton's Bn: 152 men
+    CHECK(effectiveStrength(find(2006)) == 2625);  // Porter's Brigade: 3700 men
 }
 
 TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's real gfx-21 cell "
@@ -1490,8 +1578,8 @@ TEST_CASE("corpus: BULL1 unit 1003's expanded view matches oracle 48's stat rect
     CHECK(differingFromFixture(fb, kStatX[0], kStatY, 145, 60, oracle) == 0);
 }
 
-TEST_CASE("corpus: BULL1 unit 1003's leader box, rank line and terrain plate border match oracle 48 "
-          "pixel for pixel",
+TEST_CASE("corpus: BULL1 unit 1003's leader box, rank line and terrain slot (plate border and "
+          "thumbnail) match oracle 48 pixel for pixel",
           "[corpus]") {
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
@@ -1515,8 +1603,10 @@ TEST_CASE("corpus: BULL1 unit 1003's leader box, rank line and terrain plate bor
     REQUIRE(rankIdx >= 0);
     CHECK(m.set.ranks.rows[size_t(rankIdx)].raw.at(1) == "Brigadier Gen");
 
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
     BattleHud hud;
     hud.load(paths);
+    hud.attachTerrainTables(nullptr, nullptr, &transFx);
     hud.noteSelection(0, *stateIdx);
     Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
     REQUIRE(hud.handleEvent(UiEvent::mouseDown(40, 398), cam));  // row 0 only
@@ -1536,20 +1626,11 @@ TEST_CASE("corpus: BULL1 unit 1003's leader box, rank line and terrain plate bor
     const std::vector<uint8_t> rankFixture = loadOracleFixture("oracle48-left-rank-line.pgm", 106, 9);
     REQUIRE(rankFixture.size() == 106u * 9u);
     CHECK(differingFromFixture(fb, 7, 428, 106, 9, rankFixture) == 0);
-    // The terrain row's state-1 plate: its 2px border around the thumbnail (here
-    // absent, no TileSet). The oracle's 6 border colours map one to one; the
-    // inside is 0, not compared (the port's thumbnail cell is a proxy).
-    const std::vector<uint8_t> border = loadOracleFixture("oracle48-left-terrain-border.pgm", 75, 34);
-    REQUIRE(border.size() == 75u * 34u);
-    int borderCompared = 0, borderDiffering = 0;
-    for (int y = 0; y < 34; ++y)
-        for (int x = 0; x < 75; ++x)
-            if (const uint8_t want = border[size_t(y) * 75 + size_t(x)]; want != 0) {
-                ++borderCompared;
-                borderDiffering += fb.pixel(226 + x, 369 + y) != want;
-            }
-    CHECK(borderCompared == 75 * 34 - 71 * 30);
-    CHECK(borderDiffering == 0);
+    // The terrain slot: the state-1 plate's 2px border and, inside it, hex 6134's thumbnail (u2
+    // 33025, cell 3, the forest road). The fixture header gives the colour mapping.
+    const std::vector<uint8_t> slot = loadOracleFixture("oracle48-left-terrain-slot.pgm", 75, 34);
+    REQUIRE(slot.size() == 75u * 34u);
+    CHECK(differingFromFixture(fb, 226, 369, 75, 34, slot) == 0);
 }
 
 TEST_CASE("corpus: BULL1 unit 1003's expanded terrain lines read its own hex and class (hand-derived)",
@@ -1588,7 +1669,8 @@ TEST_CASE("corpus: the compact portrait slots match oracle 17 pixel for pixel: p
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
-    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    // Oracle 17 is BULL2H (#147; re/notes/unit-panel-strip.md "Oracle shots with a thumbnail").
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL2H.NSC"));
     m.playerSide = 0;
     auto stateIdxOf = [&](int id) {
         const auto& units = m.set.roster.units;
@@ -1598,7 +1680,7 @@ TEST_CASE("corpus: the compact portrait slots match oracle 17 pixel for pixel: p
         REQUIRE(idx.has_value());
         return *idx;
     };
-    const int evans = stateIdxOf(1006), porter = stateIdxOf(2009);  // Evans' Brigade, Porter's Brigade
+    const int evans = stateIdxOf(1006), porter = stateIdxOf(2006);  // Evans' Brigade, Porter's Brigade
     const LeaderBoxStats evansBox = leaderBoxStats(m.state, m.state.units[size_t(evans)]);
     const LeaderBoxStats porterBox = leaderBoxStats(m.state, m.state.units[size_t(porter)]);
     CHECK(evansBox.value == std::array<int, 3>{73, 62, 64});   // v 670

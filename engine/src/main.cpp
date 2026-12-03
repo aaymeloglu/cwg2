@@ -466,6 +466,8 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
     ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kSmallFontSpec));
     ctx.nameplateFont =
         std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kNameplateFontSpec));
+    ctx.terrainDataFont =
+        std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kTerrainDataFontSpec));
     // No cursor, no renderer, no music — none of BattleScreen's own
     // render/update path dereferences these unconditionally (they're all
     // guarded the same way the real main loop's absence-tolerant paths are).
@@ -956,6 +958,8 @@ int main(int argc, char** argv) {
             FontAtlas::carve(fontSheet, cwg2::kSmallFontSpec));
         ctx.nameplateFont = std::make_unique<FontAtlas>(
             FontAtlas::carve(fontSheet, cwg2::kNameplateFontSpec));
+        ctx.terrainDataFont = std::make_unique<FontAtlas>(
+            FontAtlas::carve(fontSheet, cwg2::kTerrainDataFontSpec));
         ctx.cursor = SpriteCursor::load(ctx.paths.picsDir());
 
         MusicPlayer music(ctx.paths.musicDir());

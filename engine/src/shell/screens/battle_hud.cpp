@@ -1,7 +1,6 @@
 #include "shell/screens/battle_hud.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cctype>
 #include <cmath>
 #include <iterator>
@@ -25,10 +24,6 @@
 #include "ui/leader_portrait.h"
 
 namespace cwg2 {
-
-// combat_DrlEffectiveStrength (00475180) on the current, casualty-adjusted men
-// (battle_hud_test.cpp's scripted-casualty test).
-int displayedStrength(const BattleUnit& u) { return effectiveStrength(u); }
 
 // See battle_hud.h's own citation for the full 00417bc0 ladder this ports.
 UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const SpreadTable& unitTypes) {
@@ -426,17 +421,15 @@ constexpr ExpandedStat kFpStat{"FP", 0x71, 0x2f, 0x7f, 2};          // 434, fire
 // Underlines: the value's digit count in '-' at (+0x1d, value y + 4).
 constexpr int kUnderlineX = 0x1d, kUnderlineDy = 4;
 
-// Leader box (FUN_0049ba10), relative to the portrait rect origin. Plate: the
-// SCRNPART portrait row's state-2 cell, left base 0 / right base 3 of 69x58 cells
-// at x = 0x45*i, y 0x5f (004554b0, DAT_004f2cac). Labels are strings 424-427,
-// align 2 at +0x20; values w2 at +0x22; Hlth has no delta.
-constexpr CellXY kLeaderBoxPlateSrc[2] = {{0x8a, 0x5f}, {0x159, 0x5f}};
-// The same row's state-1 cell (1 left, 4 right): the compact portrait's plate,
-// drawn by FUN_0049afd0 at the sub-rect origin before FUN_0049c080 blits the
-// portrait at +2,+2.
-constexpr CellXY kPortraitPlateSrc[2] = {{0x45, 0x5f}, {0x114, 0x5f}};
+// Portrait row plate, [side][state - 1]: SCRNPART 69x58 opaque cells at x 0x45*i,
+// y 0x5f (004554b0, DAT_004f2cac), base 0 left / 3 right, drawn by FUN_0049afd0
+// at the sub-rect origin. State 1 (cells 1/4) sits under the compact portrait,
+// which FUN_0049c080 blits at +2,+2; state 2 (cells 2/5) under the leader box.
+constexpr CellXY kPortraitPlateSrc[2][2] = {{{0x45, 0x5f}, {0x8a, 0x5f}}, {{0x114, 0x5f}, {0x159, 0x5f}}};
+constexpr int kPortraitPlateW = 0x45, kPortraitPlateH = 0x3a;
 constexpr int kCellInset = 2;  // the portrait and the terrain thumbnail (FUN_0049b890) sit at +2,+2
-constexpr int kLeaderBoxPlateW = 0x45, kLeaderBoxPlateH = 0x3a;
+// Leader box (FUN_0049ba10), relative to the portrait rect origin. Labels are
+// strings 424-427, align 2 at +0x20; values w2 at +0x22; Hlth has no delta.
 constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
 constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
 constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
@@ -466,128 +459,14 @@ constexpr int kTerrainTextY[3] = {4, 0xc, 0x14};  // Height, Cvr, Morale
 // cell (DAT_004f2d78) for every unit.
 constexpr int kMoraleFillTier = 1;
 
-// --- Terrain thumbnail (Round-3 Item 2) ---------------------------------
-// terrain.lbm/nterrain.lbm's grid, CODE-EXACT (FUN_0049b760, unitbox.c
-// "Unable to allocate terrain portrait buffer"): 71x30 cells (0x47x0x1e), 9
-// columns, 22 total (9+9+4 -- the last row partial). The 22 comes from the
-// loop's own bound (`puVar4 < &DAT_00518a24`, stride 0x28=40 bytes:
-// (0x00518a24-0x005186b4)/40 == 22 iterations exactly), not a guess -- and a
-// direct decode of terrain.lbm's grid (scratch decode_lbm.py + PPM crop,
-// this task) confirms 22 distinct terrain-family vignettes (farmland,
-// forest, road+fence, tree-lined road, river, stone bridge, town, stone
-// wall, rocks, railroad, plank bridge, swamp, dirt road, clearing, harbor,
-// marsh, fort/cannon, crossroads+stream, road+field, artillery scene,
-// palisade), matching battlefield.md's "pastoral road scene thumbnails" pin.
+// --- Terrain thumbnail ----------------------------------------------------
+// terrain.lbm / nterrain.lbm (FUN_0049b760): 22 cells of 71x30 (0x47x0x1e),
+// 9 to a row, registered at 0x518690 + i*0x28 with sheet rect
+// (i%9 * 0x47, i/9 * 0x1e). re/notes/unit-panel-strip.md "Stage 35 pins".
 constexpr int kTerrainThumbCellW = 71;
 constexpr int kTerrainThumbCellH = 30;
 constexpr int kTerrainThumbCols = 9;
-// [[maybe_unused]] (Stage 10 Task 12 fold, quality review): only reachable
-// inside the assert() below, which NDEBUG (Release) strips entirely --
-// leaving the name/derivation comment above intact rather than inlining the
-// literal 22 at the one call site.
-[[maybe_unused]] constexpr int kTerrainThumbCellCount = 22;
-
-// Round-3 Item 2: the terrain-thumbnail CELL SELECTOR (which of the 22
-// cells a given hex maps to) is NOT present anywhere in the decompiled
-// corpus. FUN_0049b760 only CUTS/allocates the grid into DAT_005186b4; a
-// targeted xref chase this task (getReferencesTo(0x5186b4), same technique
-// battlefield.md's Round-3 figurine-sheet chase used) found that address
-// written ONLY inside FUN_0049b760 itself and read NOWHERE else in the
-// covered binary -- the mirror image of the figurine-sheet dead end (there
-// the WRITER was missing; here the READER is).
-//
-// PROXY (documented judgment call, partially ORACLE-VERIFIED, not fully
-// code-derived -- flagged for a future dynamic-trace pass, same class of gap
-// as the figurine-sheet consumer): a hand-built TerrFx-bit -> grid-cell table,
-// resolved by VISUALLY matching each of TILEINFO.TXT's 20 pinned TerrFx
-// Descriptions against a direct decode of every one of terrain.lbm's 22 cells
-// (scratch decode_lbm.py + per-cell PPM crops, this task) -- NOT "grid index
-// == bit index", which a first attempt tried and disproved (cell 1 is dense
-// forest, not "City", TerrFx bit 1's own Description).
-//
-// TWO entries are ORACLE-VERIFIED against real corpus hexes (dumped directly
-// off .MHX/TILEINFO.TXT, not assumed):
-//  - bit 8 (Road, 256) -> cell 2 (dirt road + wooden fence): BULL1 unit
-//    1003's own hex (col 61/row 34, base tile 37=Grass + overlay 638=Road)
-//    matches 23/27-*.png's own thumbnail exactly.
-//  - bit 9 (Maj Rd/Bridg, 512) -> cell 13 (wide tree-lined road): GETTY2H
-//    unit 1000's own hex ("Archer's Bde", col 3/row 12, base tile 50=Grass +
-//    overlay 1146="Major Road") matches 27-oracle-gettysburg-1.png's own
-//    thumbnail exactly -- and rules out this port's FIRST guess for bit 9
-//    (cell 5, the stone-arch-bridge vignette), which looked like the
-//    obvious pick for a bit literally named "Maj Rd/Bridg" but is wrong.
-//
-// Known limitation, not silently papered over: TILEINFO.TXT's own
-// Descriptions show a single TerrFx bit can span visually DIFFERENT tile
-// families -- bit 8 alone covers "Road", "Road/Bridge", "Road/Ford", and
-// "Special Road" rows (checked corpus-wide, this task) -- so a coarse
-// bit-level proxy cannot always pick the exact right vignette (e.g. a
-// hex whose actual tile is the "Road/Bridge" sub-variant of bit 8 will
-// still show cell 2's plain road, not a bridge). Resolving that would need
-// either the Description text itself (tileinfo.md: "authoring label only,
-// never stored" -- a bigger, riskier change to the shared TileInfoRow this
-// task's scope doesn't cover) or the dynamic trace already flagged above.
-// Cell 5 (the stone-arch-bridge vignette) is therefore left UNASSIGNED
-// (no bit maps to it) rather than kept on an unverified guess now known
-// to be wrong for at least one confirmed case.
-constexpr int kTerrFxCellTable[20] = {
-    /* bit 0  Grass        (1)      */ 0,
-    /* bit 1  City          (2)      */ 6,
-    /* bit 2  Water         (4)      */ 16,
-    /* bit 3  Swamp         (8)      */ 12,  // shared with Tree/Swamp below
-    /* bit 4  Fort          (16)     */ 17,
-    /* bit 5  Stream        (32)     */ 18,
-    /* bit 6  River         (64)     */ 4,
-    /* bit 7  Coast         (128)    */ 15,
-    /* bit 8  Road          (256)    */ 2,   // ORACLE-VERIFIED, see above
-    /* bit 9  Maj Rd/Bridg  (512)    */ 13,  // ORACLE-VERIFIED, see above
-    /* bit 10 City/Rail     (1024)   */ 9,
-    /* bit 11 UN-rail Gap   (2048)   */ 19,
-    /* bit 12 Wall          (4096)   */ 7,
-    /* bit 13 Pontoon       (8192)   */ 11,
-    /* bit 14 Sunken Road   (16384)  */ 10,
-    /* bit 15 Trees         (32768)  */ 1,
-    /* bit 16 Rocky Knoll   (65536)  */ 8,
-    /* bit 17 Ruined Fort   (131072) */ 21,
-    /* bit 18 Tree/Swamp    (262144) */ 12,
-    /* bit 19 Abatis        (524288) */ 20,
-};
-
-// Tie-break: a hex's effective mask is an OR of base + overlay TILEINFO rows
-// (gamedata::effectiveTerrFxMask, called below), so a hex with a road cut
-// through grass under a tree-line decoration has THREE bits set at once.
-// Ground truth (dumped directly off BULL1.MHX/TILEINFO.TXT, not assumed):
-// unit 1003's own hex has base tile 37 (Grass, bit 0) with overlays 638
-// (Road, bit 8) and 432 ("Tree Overlay", TerrFx 32768, bit 15) -- mask
-// 0x8101 -- and the oracle's thumbnail shows the ROAD vignette. This RULES
-// OUT "numerically highest bit wins" (an earlier attempt: bit 15 > bit 8, so
-// it picked cell 1, forest -- wrong) -- TerrFx's bit assignment is
-// evidently registration order, not a priority order. The explicit list
-// below is this port's own judgment call
-// for resolving ties among the remaining categories (constructed/tactical
-// overlays outrank water features outrank vegetation outranks bare Grass),
-// chosen to be CONSISTENT with the one confirmed data point (Road beats both
-// Grass and Trees) rather than derived from it alone -- only the Road-beats-
-// Grass-and-Trees relationship is oracle-verified; the rest of the ordering
-// is unverified.
-constexpr int kTerrFxPriority[20] = {
-    8 /*Road*/,        9 /*MajRd/Bridg*/, 14 /*SunkenRoad*/, 11 /*UN-railGap*/,
-    10 /*City/Rail*/,  13 /*Pontoon*/,    1 /*City*/,        4 /*Fort*/,
-    17 /*RuinedFort*/, 12 /*Wall*/,       19 /*Abatis*/,     7 /*Coast*/,
-    6 /*River*/,       5 /*Stream*/,      2 /*Water*/,       18 /*Tree/Swamp*/,
-    3 /*Swamp*/,       16 /*RockyKnoll*/, 15 /*Trees*/,      0 /*Grass*/,
-};
-
-std::optional<int> terrainThumbCellIndex(uint32_t effectiveTerrFx) {
-    for (const int bit : kTerrFxPriority) {
-        if (effectiveTerrFx & (1u << bit)) {
-            const int cell = kTerrFxCellTable[bit];
-            assert(cell >= 0 && cell < kTerrainThumbCellCount);
-            return cell;
-        }
-    }
-    return std::nullopt;
-}
+constexpr int kTerrainThumbCellCount = 22;
 
 Rect clampInside(const Rect& outer, Rect r) {
     r.w = std::min(r.w, outer.w);
@@ -677,6 +556,12 @@ int meterFillTier(int value) {
     return 0;
 }
 
+int terrainThumbCell(const MapHex& hex, const TransFxTable& transFx) {
+    const TransFxRow* row = transFx.find(uint32_t(hex.u2));
+    if (!row || row->graphicId < 0 || row->graphicId >= kTerrainThumbCellCount) return 0;
+    return row->graphicId;
+}
+
 std::optional<int> weaponPictureCell(int graphicId) {
     const int cell = graphicId - 1;
     if (cell < 0 || cell >= kWeapSmlCells) return std::nullopt;
@@ -724,15 +609,6 @@ std::optional<int> leaderBoxDeltaX(int delta) {
 }
 
 namespace {
-// The map hex at `hexId` (col * 100 + row), nullptr off the map.
-const MapHex* hexAtId(const ScenarioMap& map, int hexId) {
-    const int col = HexGeometry::colOf(hexId), row = HexGeometry::rowOf(hexId);
-    const int cols = map.info.xsize, rows = map.info.ysize;
-    if (col < 0 || col >= cols || row < 0 || row >= rows) return nullptr;
-    const size_t i = size_t(col) * size_t(rows) + size_t(row);
-    return i < map.hexes.size() ? &map.hexes[i] : nullptr;
-}
-
 std::string terrainHeightLine(const MapHex& hex) { return "Height : " + std::to_string(hex.elevGrid); }  // 004f6d04
 }  // namespace
 
@@ -801,13 +677,6 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
         terrainSheetLoaded_ = true;
     } catch (const std::exception&) {
         terrainSheetLoaded_ = false;
-    }
-
-    // The expanded terrain lines' own font (kTerrainDataFontSpec), only used here.
-    try {
-        terrainFont_ = FontAtlas::carve(loadLbm(paths.picsDir() / "FONTS.LBM"), kTerrainDataFontSpec);
-    } catch (const std::exception&) {
-        terrainFont_.reset();
     }
 }
 
@@ -1241,8 +1110,8 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
             }
         }
 
-        // 5. Strength: combat_DrlEffectiveStrength (displayedStrength).
-        const int strength = displayedStrength(bu);
+        // 5. Strength: combat_DrlEffectiveStrength (FUN_00475180) on current men.
+        const int strength = effectiveStrength(bu);
         drawPanelNumber(fb, *font, sx + kStrengthNumX, sy + kStrengthNumY, strength, 4);
 
         // 6-8. Figurines, painted morale, org, health.
@@ -1291,16 +1160,16 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // Portrait slot: with row 0 on, FUN_004798a0 calls the leader box
     // (FUN_0049ba10) instead of the portrait (FUN_0049c080).
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
+    // Plate: FUN_0049afd0 draws the row's base + state cell at the sub-rect
+    // origin, after its no-unit early return (as for the stat plate).
+    if (sheetLoaded_) {
+        const CellXY plate = kPortraitPlateSrc[side][rowExpanded(side, PanelRow::kLeader) ? 1 : 0];
+        blitImageRect(fb, sheet_, plate.x, plate.y, kPortraitPlateW, kPortraitPlateH, portraitRect.x,
+                     portraitRect.y);
+    }
     if (rowExpanded(side, PanelRow::kLeader)) {
-        drawLeaderBox(fb, *font, box, side, portraitRect.x, portraitRect.y);
+        drawLeaderBox(fb, *font, box, portraitRect.x, portraitRect.y);
     } else {
-        // Plate: FUN_0049afd0 draws the row's base + state cell (state 1) at the
-        // sub-rect origin, after its no-unit early return (as for the stat plate).
-        if (sheetLoaded_) {
-            const CellXY plate = kPortraitPlateSrc[side];
-            blitImageRect(fb, sheet_, plate.x, plate.y, kLeaderBoxPlateW, kLeaderBoxPlateH, portraitRect.x,
-                         portraitRect.y);
-        }
         // Leader portrait (Round-3 Item 1): 0049c080 reads the portrait id
         // through FUN_0049d720 = FUN_0044b7a0(unit) + 0x7c, the same gated
         // record as the name strip and the leader box (box.leaderIdx), and blits
@@ -1338,11 +1207,8 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         }
     }
 
-    // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
-    // attached AND the unit's own hex resolves a TerrFx (see this file's own
-    // terrainThumbCellIndex citation, and gamedata::effectiveTerrFxMask's
-    // own citation, for the selection proxy). The 71x30 cell goes at sub-rect
-    // +2,+2 (FUN_0049b890's render_DrawTileCell), inside the plate's 2px border.
+    // Terrain thumbnail (FUN_0049b890): the row's plate, then the hex's cell
+    // (terrainThumbCell) at +2,+2 inside the plate's 2px border.
     const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
     // Plate: FUN_0049afd0 draws row 2's base + state cell at the sub-rect origin,
     // after its no-unit early return.
@@ -1351,18 +1217,13 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         blitImageRect(fb, sheet_, plate.x, plate.y, kTerrainPlateW, kTerrainPlateH, thumbRect.x, thumbRect.y);
     }
     bool thumbDrawn = false;
-    if (tiles_ && terrainSheetLoaded_) {
-        if (const MapHex* hex = hexAtId(model.set.map, bu.hexId)) {
-            if (const auto terrFx = effectiveTerrFxMask(*hex, tiles_->infoTable())) {
-                if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
-                    const int cx = *cellIdx % kTerrainThumbCols;
-                    const int cy = *cellIdx / kTerrainThumbCols;
-                    const int dx = thumbRect.x + kCellInset, dy = thumbRect.y + kCellInset;
-                    blitImageRect(fb, terrainSheet_, cx * kTerrainThumbCellW, cy * kTerrainThumbCellH,
-                                 kTerrainThumbCellW, kTerrainThumbCellH, dx, dy);
-                    thumbDrawn = true;
-                }
-            }
+    if (transFx_ && terrainSheetLoaded_) {
+        if (const MapHex* hex = hexAt(model.set.map, bu.hexId)) {
+            const int cell = terrainThumbCell(*hex, *transFx_);
+            blitImageRect(fb, terrainSheet_, (cell % kTerrainThumbCols) * kTerrainThumbCellW,
+                         (cell / kTerrainThumbCols) * kTerrainThumbCellH, kTerrainThumbCellW, kTerrainThumbCellH,
+                         thumbRect.x + kCellInset, thumbRect.y + kCellInset);
+            thumbDrawn = true;
         }
     }
     // The gold frame is only the fallback for a SCRNPART that failed to load.
@@ -1370,7 +1231,8 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // Row 2 on: FUN_0049b420 draws the same thumbnail (FUN_0049b890's call),
     // then its three text lines over it (the state-2 plate above differs from
     // state 1 only under the thumbnail).
-    if (rowExpanded(side, PanelRow::kTerrain)) drawTerrainData(fb, model, bu, thumbRect.x, thumbRect.y);
+    if (rowExpanded(side, PanelRow::kTerrain) && ctx.terrainDataFont)
+        drawTerrainData(fb, *ctx.terrainDataFont, model, bu, thumbRect.x, thumbRect.y);
 
     // Mode/orders icon plate (Stage 11 Task 5, orders.md "1b. Charge" §2's
     // own input_GetSelectedUnitMode pin): a 4-cell family blitted from
@@ -1389,10 +1251,9 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     }
 }
 
-void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model, const BattleUnit& bu, int tx,
-                                int ty) const {
-    if (!terrainFont_) return;
-    const MapHex* hex = hexAtId(model.set.map, bu.hexId);
+void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
+                                const BattleUnit& bu, int tx, int ty) const {
+    const MapHex* hex = hexAt(model.set.map, bu.hexId);
     if (!hex) return;  // the original's no-unit path returns at hex == -1
     const TerrainDataText text = unitTypes_ && tileInfo_ && terrFx_ && transFx_
                                      ? terrainDataText(bu, *hex, *unitTypes_, model.set.map, *tileInfo_, *terrFx_,
@@ -1400,17 +1261,13 @@ void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model
                                      : TerrainDataText{terrainHeightLine(*hex), {}, {}};
     const std::string* lines[3] = {&text.height, &text.cover, &text.morale};
     for (size_t i = 0; i < 3; ++i)
-        if (!lines[i]->empty()) terrainFont_->drawTextPreserve(fb, tx + kTerrainTextX, ty + kTerrainTextY[i], *lines[i]);
+        if (!lines[i]->empty()) font.drawTextPreserve(fb, tx + kTerrainTextX, ty + kTerrainTextY[i], *lines[i]);
 }
 
-// FUN_0049ba10, in its paint order: plate, then per row the label, the value and
-// the delta. Not ported: the pips (FUN_0049bf60, #140).
-void BattleHud::drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side,
-                              int px, int py) const {
-    if (sheetLoaded_) {
-        const CellXY plate = kLeaderBoxPlateSrc[side];
-        blitImageRect(fb, sheet_, plate.x, plate.y, kLeaderBoxPlateW, kLeaderBoxPlateH, px, py);
-    }
+// FUN_0049ba10 over the state-2 plate (drawUnitPanel): per row the label, the
+// value and the delta. Not ported: the pips (FUN_0049bf60, #140).
+void BattleHud::drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int px,
+                              int py) const {
     for (size_t row = 0; row < 4; ++row) {
         const int y = py + kLeaderBoxRowY[row];
         drawTextRightAligned(fb, font, px + kLeaderBoxLabelX, y, kLeaderBoxLabels[row]);

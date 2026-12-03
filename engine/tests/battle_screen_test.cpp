@@ -3291,6 +3291,7 @@ TEST_CASE("corpus: BattleScreen hands the HUD its terrain tables: BULL1 unit 100
     const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
     ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
     ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    ctx.terrainDataFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kTerrainDataFontSpec));
     BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
     m.playerSide = 0;
     BattleScreen s(std::move(m));
@@ -3312,41 +3313,44 @@ TEST_CASE("corpus: BattleScreen hands the HUD its terrain tables: BULL1 unit 100
     CHECK(changed > 0);
 }
 
-TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "
-         "FUN_004b7660 (battlefield.md SELECTION LOGIC / CAMERA CENTRING)",
+TEST_CASE("corpus: the Confederate opening auto-selects Potomac Army and centres per FUN_004b7660 "
+         "(battlefield.md SELECTION LOGIC / CAMERA CENTRING)",
          "[corpus]") {
     const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
-    AppContext ctx;
-    const GameDataPaths paths{root};
-    ctx.paths = paths;
-    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
-    m.playerSide = 0;  // Confederate (scf.md "first_player" convention)
+    // scrollTo(col - 6, row - 3): the port's formula, not the oracle. BULL2H is the scenario of
+    // oracle shots 13-23 (#147): unit 1015 at (69,46) scrolls to (63,43). battlefield.md measured
+    // those shots' minimap viewport at cols 63-76 (63.5-76.3) and a top row of ~44 (shot 23) or
+    // 44.7 (shot 13), so the rows differ by 1 to 1.7, unexplained.
+    struct Case {
+        const char* scenario;
+        int unitId, scrollCol, scrollRow;
+    };
+    for (const Case& c : {Case{"BULL1.NSC", 1003, 55, 31}, Case{"BULL2H.NSC", 1015, 63, 43}}) {
+        CAPTURE(c.scenario);
+        AppContext ctx;
+        const GameDataPaths paths{root};
+        ctx.paths = paths;
+        BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / c.scenario));
+        m.playerSide = 0;  // Confederate (scf.md "first_player" convention)
 
-    BattleScreen s(std::move(m));
-    s.enter(ctx);
-    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+        BattleScreen s(std::move(m));
+        s.enter(ctx);
+        s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
 
-    REQUIRE(s.model().selectedUnit.has_value());
-    // selectedUnit is a state.units index (Task 6); join back to the roster
-    // via BattleUnit::rosterIndex for the display fields this test checks.
-    const BattleUnit& selectedUnit = s.model().state.units[size_t(*s.model().selectedUnit)];
-    const UnitRecord& selected = s.model().set.roster.units[size_t(selectedUnit.rosterIndex)];
-    CHECK(selected.id == 1003);          // "Potomac Army", Beauregard
-    CHECK(selected.name == "Potomac Army");
+        REQUIRE(s.model().selectedUnit.has_value());
+        // selectedUnit is a state.units index (Task 6); join back to the roster
+        // via BattleUnit::rosterIndex for the display fields this test checks.
+        const BattleUnit& selectedUnit = s.model().state.units[size_t(*s.model().selectedUnit)];
+        const UnitRecord& selected = s.model().set.roster.units[size_t(selectedUnit.rosterIndex)];
+        CHECK(selected.id == c.unitId);  // Beauregard's HQ
+        CHECK(selected.name == "Potomac Army");
 
-    REQUIRE(s.camera() != nullptr);
-    // Unit 1003's hexId 6134 -> (col 61, row 34); scrollTo(61-6, 34-3) =
-    // (55, 31) -- re/notes/battlefield.md's own "Applying this exact formula
-    // to unit 1003 at (61,34) scrolls to (55,31)" arithmetic. NOTE: this is
-    // the disassembly-pinned formula's result, which battlefield.md records
-    // does NOT reproduce 13-battle-hud-selected-unit.png's "Lookout Hill"
-    // framing -- that mismatch is a separate, still-open live-session
-    // question (see centerCameraOnFirstPlayerUnit's own citation), not
-    // something this test papers over.
-    CHECK(s.camera()->scrollCol() == 55);
-    CHECK(s.camera()->scrollRow() == 31);
+        REQUIRE(s.camera() != nullptr);
+        CHECK(s.camera()->scrollCol() == c.scrollCol);
+        CHECK(s.camera()->scrollRow() == c.scrollRow);
+    }
 }
 
 TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "

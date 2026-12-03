@@ -1,4 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <utility>
+#include <filesystem>
+
+#include "corpus_util.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 using namespace cwg2;
@@ -257,7 +263,7 @@ static std::string kTransFxMini =
     "32768\t4\t1\t1\tTree\t\t\"If tree only, it is base terrain\"\r\n"
     "2048\t11\t19\t0\tUnfinished Rail\t\t\"(overlay: always placed on grass or beach)\"\r\n"
     "33\t0\t14\t0\tGrass/Stream\t\t\r\n"          // multi-bit combo, Index==0
-    "577\t22\t13\t0\tGrass/River/Major Road\t\t\"(bridge)\"\r\n";  // REAL nonzero-index combo
+    "577\t22\t5\t0\tGrass/River/Major Road\t\t\"(bridge)\"\r\n";  // REAL nonzero-index combo
 
 TEST_CASE("parseTransFx reads the raw bitmask key and its TERRFX.TXT Index") {
     const TransFxTable t =
@@ -272,6 +278,47 @@ TEST_CASE("parseTransFx reads the raw bitmask key and its TERRFX.TXT Index") {
     CHECK(t.rows[4].index == 0);    // most combo rows: not a valid direct id
     CHECK(t.rows[5].rawValue == 577);
     CHECK(t.rows[5].index == 22);   // a REAL multi-bit combo WITH a valid direct id (a bridge)
+}
+
+TEST_CASE("parseTransFx reads column 2 \"Graphic id\", the terrain thumbnail cell (00413550 row +8)") {
+    const TransFxTable t =
+        parseTransFx(reinterpret_cast<const uint8_t*>(kTransFxMini.data()), kTransFxMini.size(),
+                     "TRANSFX.TXT");
+    REQUIRE(t.rows.size() == 6);
+    CHECK(t.rows[0].graphicId == 0);   // Grass
+    CHECK(t.rows[1].graphicId == 2);   // Road
+    CHECK(t.rows[2].graphicId == 1);   // Tree
+    CHECK(t.rows[3].graphicId == 19);  // Unfinished Rail
+    CHECK(t.rows[4].graphicId == 14);  // Grass/Stream
+    CHECK(t.rows[5].graphicId == 5);   // Grass/River/Major Road (a bridge)
+}
+
+TEST_CASE("corpus: TRANSFX.TXT's Graphic ids span the thumbnail sheet's 22 cells", "[corpus]") {
+    const std::filesystem::path spread = cwg2::test::corpusDataRoot() / "CWG2DATA" / "SPREAD";
+    if (!std::filesystem::exists(spread)) SKIP("game data not present at " + spread.string());
+    const TransFxTable t = loadTransFx(spread / "TRANSFX.TXT");
+    REQUIRE(t.rows.size() == 309u);
+    int lo = 99, hi = -1;
+    for (const TransFxRow& r : t.rows) {
+        lo = std::min(lo, r.graphicId);
+        hi = std::max(hi, r.graphicId);
+    }
+    CHECK(lo == 0);
+    CHECK(hi == 21);
+    // re/notes/unit-panel-strip.md "Oracle shots with a thumbnail": the words the oracle shots carry.
+    const std::pair<uint32_t, int> words[] = {
+        {33025, 3},  // Grass/Road/Tree, the forest road
+        {257, 2},    // Grass/Road
+        {289, 18},   // Grass/Stream/Road, a ford
+        {32769, 1},  // Grass/Tree
+        {513, 13},   // Grass/Major Road
+    };
+    for (const auto& [word, cell] : words) {
+        CAPTURE(word);
+        const TransFxRow* row = t.find(word);
+        REQUIRE(row != nullptr);
+        CHECK(row->graphicId == cell);
+    }
 }
 
 TEST_CASE("TransFxTable::find resolves a raw value, misses cleanly") {

@@ -144,9 +144,9 @@ std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     // FUN_00449cb0's outer org-table walk also filters on echelon level, chosen by
     // DAT_004ec18c, the scenario's `level=` key (00471f80 stores atoi at struct
     // +0x834, 0x4eb958 + 0x834 = 0x4ec18c; BULL1 is 2). The port fixes the search to
-    // Corps level (orgLevel == 0): BULL1's pinned selection (unit 1003 "Potomac Army",
-    // attached to Corps-level org 1000, BULL1.ORG row 168, whose divisionOrgId is
-    // 99999) matches only there. Port deviation pending #42: how 00449cb0 maps the
+    // Corps level (orgLevel == 0): the pinned selection, "Potomac Army" (the oracle
+    // shots' BULL2H unit 1015; BULL1's 1003, attached to Corps-level org 1000, BULL1.ORG
+    // row 168, whose divisionOrgId is 99999), matches only there. Port deviation pending #42: how 00449cb0 maps the
     // key's value to a level is not re-derived. A side with no Corps-level org falls
     // through to std::nullopt, as "no at-start units for this side" does.
     for (const OrgRecord& org : roster.orgs) {
@@ -224,12 +224,10 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     // 0049fde0 dynamic per-viewport-state formula, evaluated at the battle-
     // open window state's fixed inputs, disassembly-confirmed Round-3 Item 3)
     // -- shared with Camera's own max-scroll clamp, not a second, locally
-    // duplicated copy of the same two constants. NOTE (left intentionally,
-    // per the live-session flag): applying this exact formula to BULL1's
-    // unit 1003 (61,34) scrolls to (55,31), which does NOT reproduce
-    // 13-battle-hud-selected-unit.png's "Lookout Hill" (68,46) framing --
-    // that capture-vs-formula mismatch is UNRESOLVED and queued for the
-    // live session (battlefield.md), not something this fix guesses around.
+    // duplicated copy of the same two constants. Oracle shots 13 and 23 are
+    // BULL2H (#147): its unit 1015 (69,46) scrolls to (63,43), the shots'
+    // "Lookout Hill" framing (columns as measured; the measured top row is
+    // 1-1.7 rows lower, battlefield.md). BULL1's 1003 (61,34) gives (55,31).
     camera_->scrollTo(HexGeometry::colOf(u.hexId) - (Camera::kHalfSpanX / 2),
                       HexGeometry::rowOf(u.hexId) - (Camera::kHalfSpanY / 2));
 }

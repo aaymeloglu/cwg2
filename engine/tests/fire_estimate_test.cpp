@@ -316,7 +316,7 @@ TEST_CASE("corpus: BULL1 turn-1 fire estimates against the live-oracle 'ammo' ta
     // Beauregard/Potomac Army (1003, HQ): oracle FP 0. Probed this task
     // (a scratch print, not committed): supply=6 (NONZERO -- the +0x9c
     // gate does NOT fire here), weapon Power=12, Range=0. strength=31
-    // (matches displayedStrength(1003)==31, battle_hud_test.cpp's own
+    // (matches effectiveStrength(1003)==31, battle_hud_test.cpp's own
     // corpus pin). product = 31*1.0*1.0*0.12*3.00 = ~11.16 (stat9 90) ->
     // round(0.1116) = 0 -- the zero is the LOW WEAPON POWER (a leader's
     // sidearm, not a real musket) driving the product under the *0.01

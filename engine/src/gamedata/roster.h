@@ -41,7 +41,7 @@ struct UnitRecord {
     // neither is individually pinned, but BOTH are corpus-verified inputs to
     // the panel strength-display formula (FUN_00475180/00475250,
     // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED", Task 13 pin):
-    // battle_hud.cpp's displayedStrength() multiplies f(u7)*f(u8)*men.
+    // rules/combat.h's effectiveStrength() multiplies f(u7)*f(u8)*men.
     int u7 = 0;                    // field 7
     int u8 = 0;                    // field 8
     // field 18: initial formation, 0 = march/dismounted, 1 = line/mounted
@@ -184,8 +184,8 @@ struct OrgRecord {
 // FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER -- ANSWERED", Task 13
 // pin, instruction-level disassembly re-check, not a decompile read -- which
 // just reflects whatever type/label re/types.h currently has applied): the
-// battle HUD's strength number (shell/battle_hud.cpp's
-// displayedStrength()) and the resupply-ladder cost formula (rules/
+// battle HUD's strength number (rules/combat.h's
+// effectiveStrength()) and the resupply-ladder cost formula (rules/
 // orders.cpp's own citation, Stage 6 Task 8.5) both evaluate this SAME
 // computation -- round(f(stat7)*f(stat8)*men), f(x)=(x+(100-x)*0.25)*0.01
 // (f(100)==1.0, so a "full quality" unit reduces the whole expression to
@@ -207,13 +207,13 @@ struct OrgRecord {
 // 004751fe `MOV ECX,[ECX+0xbc]`, and the min-1 floor guard 00475232) --
 // only which roster field NAME that offset resolves to did. Every live
 // caller passes current men accordingly: combat.cpp's severity/firepower
-// math, battle_hud.cpp's displayedStrength(), and map_renderer.cpp's
+// math, the HUD's strength number (effectiveStrength), and map_renderer.cpp's
 // strength-tier numerator (issue #14, Stage 8 Task 5). The parameter is
 // named `men` accordingly (renamed from the stale `origMen` at the T4+T5
 // quality review; no call site used a named-argument comment, zero fallout).
 //
 // Hoisted here (Stage 6 Task 8.5 quality-review fold-in) from
-// shell/battle_hud.cpp's own displayedStrength(): both `cwg2_rules` and
+// shell/battle_hud.cpp's former displayedStrength(): both `cwg2_rules` and
 // `cwg2_shell` already link `cwg2_gamedata` PUBLIC, and the formula touches
 // only three primitives (no BattleUnit/UnitRecord needed) -- a single
 // canonical home replaces two duplicated ~40-line citation blocks.

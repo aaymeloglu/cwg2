@@ -56,6 +56,9 @@ struct AppContext {
     // rather than falling back to menuFont, so a missing carve fails loud in
     // the oracle instead of silently drawing the wrong glyphs.
     std::unique_ptr<FontAtlas> nameplateFont;
+    // The unit panel's expanded terrain lines (kTerrainDataFontSpec,
+    // FUN_0049b420). Optional: BattleHud skips those lines if unset.
+    std::unique_ptr<FontAtlas> terrainDataFont;
     ScreenManager* screens = nullptr;
     MusicPlayer* music = nullptr;
     SfxPlayer* sfx = nullptr;  // Stage 7 Task 4; no callers until Task 6 wires them

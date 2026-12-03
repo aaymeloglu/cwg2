@@ -19,33 +19,6 @@
 
 namespace cwg2 {
 
-// FUN_0049d120 -> FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER --
-// ANSWERED", Task 13 pin, instruction-level disassembly re-check;
-// REVERTED Stage 6 Task 11 Step 3b -- see below): the panel's
-// strength number is NOT raw `.UDT` men -- displayed =
-// round(f(stat7)*f(stat8)*X), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
-// NEAREST (x87 FISTP default, not truncate -- the naive truncate reading
-// matches only 2 of the 5 corpus pairs), floored to 1 when X > 0 but the
-// rounded product lands at/below 0 (FUN_00475180:21-23).
-//
-// The multiplicand `X` is `men` (current, casualty-adjusted strength), NOT
-// `origMen` (starting/TOE strength) -- Task 13's own instruction-level
-// re-check confirmed the literal displacement `FUN_00475180` reads is
-// `+0xbc`, but WHICH `.UDT` field that displacement holds flipped under it:
-// combat.md's "Dyntrace 2026-07-11" section (a live memory dump across a
-// real turn-2 attack, Radford's CavBde 676->646 men, Boone's Sharpshooters
-// 117->112) proved `+0xbc` is the roster's CURRENT-men field, not origMen
-// (`+0xb8` is origMen, static across the same attack on both units) --
-// `re/types.h`'s `Cwg2UnitRosterRec` and `battle_state.h`'s own
-// `BattleUnit::men`/`origMen` citations carry the same corrected mapping.
-// The floor guard only makes semantic sense reading a mutable field too: a
-// destroyed unit's CURRENT men hits 0 (should show 0), its static origMen
-// never does. Verified against the port itself this task (a scripted-
-// casualty fixture in battle_hud_test.cpp): a unit that loses men shows a
-// dropping number, matching the dyntrace's own "live casualty display"
-// reading. This number DOES reflect Stage 6 battle losses.
-int displayedStrength(const BattleUnit& u);
-
 // Stage 11 Task 5 (orders.md "1b. Charge" §2, `input_GetSelectedUnitMode`
 // 00417bc0): the unit-panel mode/orders icon's own affordance, independent
 // of whether Charge is actually ARMED (BattleScreenInput::chargeArmed() is
@@ -85,6 +58,13 @@ int moraleFigurineFrame(int stat9, bool night);  // 0049daf0
 int unitTypeCardFrame(const BattleUnit& u, const SpreadTable& unitTypes, bool night);
 // FUN_0047a0c0: meter fill cell for a stat, 0 low (<40), 1 mid, 2 high (>=60).
 int meterFillTier(int value);
+
+// The terrain thumbnail cell for a hex (FUN_0049b720; re/notes/unit-panel-strip.md
+// "Stage 35 pins"): the TRANSFX row whose TerrFX ID equals the hex's whole u2
+// word, first row wins, gives its Graphic id; no row gives cell 0. No bit
+// decomposition and no night or side input. A Graphic id outside the 22 cells
+// also gives 0 (none ships).
+int terrainThumbCell(const MapHex& hex, const TransFxTable& transFx);
 
 // Expanded stat block (ui_DrawUnitStatBlockExpanded 0049c5e0; re/notes/
 // unit-panel-strip.md "Expanded view (Stage 32 pins)").
@@ -182,9 +162,8 @@ TerrainDataText terrainDataText(const BattleUnit& unit, const MapHex& hex, const
 // RESOLVED (Round-3): per-unit leader portraits -- .LDR field 11 ->
 // LeaderRecord::portraitGfxId, indexing CLEADER.LBM/ULEADER.LBM the same way
 // the briefing screen does (ui/leader_portrait.h, shared). Terrain
-// thumbnail -- terrain.lbm/nterrain.lbm's 9-column grid, cell SELECTED by a
-// documented proxy (battle_hud.cpp's own citation: the real selector isn't
-// in the decompiled corpus, confirmed by a targeted xref chase).
+// thumbnail -- terrain.lbm/nterrain.lbm's 9-column grid, the cell picked by
+// terrainThumbCell (FUN_0049b720, Stage 35).
 //
 // RESOLVED (Task 13 live-session round 2): the g_CurrentPlayer==1 (Union
 // turn) button-strip REORDER ui_RegisterUiWindows' own record table
@@ -214,8 +193,7 @@ public:
     // Round-3: CLEADER.LBM/ULEADER.LBM (leader portraits, keyed per-unit off
     // .LDR field 11 -- see kLeaderPortraitCellW's citation in
     // ui/leader_portrait.h) and terrain.lbm/nterrain.lbm (the terrain
-    // thumbnail -- see battle_hud.cpp's own citation on the cell-selection
-    // proxy). `night` picks the N-prefixed sheet the same way TileSet::load
+    // thumbnail -- see terrainThumbCell). `night` picks the N-prefixed sheet the same way TileSet::load
     // does (g_TurnScheduleIndex); CLEADER/ULEADER have NO night siblings
     // (checked the corpus -- no NCLEADER.LBM/NULEADER.LBM ship), so those two
     // always load their one variant regardless of `night`. Every sheet here
@@ -498,10 +476,10 @@ private:
     void drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
                                const BattleUnit& bu, int side, int sx, int sy, std::optional<int> fp) const;
     // FUN_0049b420's text lines at terrain rect origin (tx, ty).
-    void drawTerrainData(IndexedFramebuffer& fb, const BattleModel& model, const BattleUnit& bu, int tx,
-                         int ty) const;
+    void drawTerrainData(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
+                         const BattleUnit& bu, int tx, int ty) const;
     // FUN_0049ba10 at portrait rect origin (px, py).
-    void drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int side, int px,
+    void drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int px,
                        int py) const;
     // Turn-schedule night flag for the current turn (TurnController::isNight),
     // cached per turn because it re-reads TURNTIME.TXT.
@@ -541,9 +519,6 @@ private:
     const TileInfoTable* tileInfo_ = nullptr;  // borrowed; see attachTerrainTables()
     const TerrFxTable* terrFx_ = nullptr;
     const TransFxTable* transFx_ = nullptr;
-    // The expanded terrain lines' font (kTerrainDataFontSpec), carved from
-    // FONTS.LBM in load(); unset when the sheet is missing (no lines drawn).
-    std::optional<FontAtlas> terrainFont_;
     int currentSide_ = 0;             // see setCurrentSide()
     bool undoEnabled_ = false;        // see setUndoEnabled()
 
