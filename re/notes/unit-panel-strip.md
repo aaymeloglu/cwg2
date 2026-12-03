@@ -641,3 +641,192 @@ checked against the decompilation.
   port's whole compact slot matches oracle 17 pixel for pixel
   (`oracle17-{left,right}-portrait-slot.pgm`; the minimap window's border
   covers 11x2 pixels of the right slot, left out).
+
+## Stage 34 pins
+
+Panel input: the charge toggle (#142), the AI-half gate (#137), the toggle
+hints and the leader-name click (#144). Row-table layout, from WM_CREATE
+(`00478560:26-36`, `0044e000` at `44e08f-44e0e9`): `DAT_005286c0[row*3]` =
+`{id, plate base, state}`, rows 0-3 left (Unit1, side 0), 4-7 right (Unit2,
+side 1). Row 3 / 7 is the charge row: its state is `0x5286ec` / `0x52871c`.
+
+### Charge row (#142): every writer
+
+A raw scan of the exe for immediates in `0x528680..0x528728` (every function
+that touches the table, direct or indexed) finds these writers of a row state;
+the rest are reads.
+
+| writer | rows | what |
+|---|---|---|
+| `ui_FlipPanelRowState` `00478b00` (`478b08` lea + store) | any | `new = 2 - (state == 2)`; rows 0-2 / 4-6 also store the persisted copy |
+| `ui_ResetUnit1PanelRows` `0047b590` (`47b5ef`, `47b5fc`) | 3 | `= 0` if `g_CurrentPlayer == 1`, else `1`; rows 0-2 = persisted copies, or 0 with no unit |
+| `ui_ResetUnit2PanelRows` `0047b510` (`47b56e`, `47b57b`) | 7 | `= 0` if `g_CurrentPlayer == 0`, else `1`; rows 4-6 likewise |
+| `0047ad20:53`, `0049c080:48`, `0049d120:58` | the drawn row | `= 1` unless 2; `00479780:37` `= 0` with no hex |
+
+The four draw-time writers only ever get rows 0-2 / 4-6: `ui_DrawUnitPanelElements`
+(`0049afd0`, case 3 / 7) and its legacy twin `00478f70` send rows 3 and 7 to
+`ui_DrawUnitModeIcon` (`0049af00`), which writes nothing. orders.md §1b's "set
+to 1 on a fresh panel select by `0047ad20:53`" is wrong for the charge row; the
+writers are the two resets above. A scan widened 0x40 below the table finds
+only `0x5286b0`, an unrelated global.
+
+**The flip.** `0x502` with zone `0x35d` flips row 3 only while `g_CurrentPlayer
+== 0` (`00478560:60-62`); `0x35e` flips row 7 while it is 1 (`0044e000`).
+`input_HandleUnitActionClick` (`00417d20`, reached from WM_LBUTTONDOWN via
+`input_HandleUnitBoxClick` `0047b6f0` with row 3 / 7 when `g_ScenarioLoaded`):
+- routed (`+0xa4+8 == 2`): the Rally branch sends `0x502` twice or not at
+  all (`417d8f`), so the row is unchanged;
+- else, only when `movePoints > 1` and `Charge? != 0`: state 1 plays action 4
+  and sets the charge flag `DAT_004f4924 = 1`; state 2 sets it to 0; then
+  one `0x502`, which flips the row (state 0 would flip to 2 with no arm).
+- gate fails: no `0x502`, no change.
+
+The mode icon is drawn from `DAT_004f4924`, never from the row (`0049af00`).
+
+**The resets.** Both reset functions run together in
+`input_ResetSelectionUiState` (`0042af20`), which also sets `DAT_004f4924 = 0`.
+Its live entry points:
+- `input_SelectUnitAndSync` (`004175e0`): a friendly right-click
+  (`00417010:141`, any friendly hex, the same unit included); the order applies
+  for Rest (`0044cbf0:29`, human side only), Dig In (`0044cda0:25`), formation
+  change (`0045dc00:85`), attack (`0044d2b0:60`) and leader assign
+  (`0044d610`); the DRL attack wrappers after resolution (`0048aba0:407,760`,
+  and `0048c510`, `0048dee0`, `0048e740`); load (`0040bfa0`).
+- `state_PlayModeSelectUnit` (`004b6cd0`), `state_NextQueuedUnit` (`0044a3e0`).
+- the half change: `state_AdvanceTurnLocal` (`004c4050:276`) and
+  `state_AdvanceTurnCampaign` (`004bf710:204`), both **after** the
+  `g_CurrentPlayer` flip (`004c4050:49,55`), so the incoming side's row is 1.
+
+An enemy right-click (`00417010:122`) calls only `input_SelectUnit` (`0044a790`):
+no reset. Also resetting the rows without touching the flag:
+- `state_StartSideHalf` -> `0042b160` (both panels);
+- each DRL attack wrapper's `00490290(defender)` (`48ad13`, `48c667`, `48e00c`,
+  `48e900`), which resets the panel opposite the defender's side
+  (`4902f6-490311`), the attacker's;
+- panel WM_CREATE.
+
+`0047b6a0` flips row 3 / 7 back from 2. Its callers `004601a0` (reached from
+`004b6cd0` only when `g_ScenarioLoaded == 0`) and `004bf2a0` (reached only on
+`004bad20`'s `g_ScenarioLoaded == 0` paths) are legacy, dead in battle.
+
+A refused attack (`combat_DrlCanWeAttack` `00491260` from
+`input_HandleAttackClick`) never reaches a wrapper, so the row stays at 2.
+Some refusal rungs clear `DAT_004f4924` (`00491260:24,52,58,74`) and others
+keep it.
+
+**Port.** One bool per side for "the charge row is at state 2". At click time
+the current side's row is always 1 or 2: every reset runs after the player
+flip and sets it to 1. State 0 belongs only to the side that is not playing,
+whose icon can't be clicked. The click: row clear arms (voice) and sets it; row
+set disarms (no voice) and clears it. The Rally branch leaves it. The resets
+land where `0042af20` / `00490290` run. The port's selection funnel
+`noteSelection`, an executed attack, the formation, Rest and Dig In applies,
+and the half change each reset the row and the flag together. The port's
+existing clear of the flag on every attack attempt stays as it is (Stage 11),
+and the row is not reset there.
+
+### AI-half gate (#137): `input_CanHumanAct` `004869b0`
+
+```
+if (g_AiAutoPlay == 1 && DAT_005e069c != 0) refuse   // 0x5e069c: set only by net code (00456930, 00457200, ...)
+if (param && g_AiAutoPlay == 1 && g_LocalPlayerSide != g_CurrentPlayer) refuse
+refuse = audio_PlaySfx(0x41b, 1); return 0
+```
+
+The first case is a modem game. In a single-machine game the second case
+refuses exactly the AI's half (ai.md "Seat encoding": `g_AiAutoPlay` is 1 only
+for an AI half, and the local side is the human's). In hotseat
+(`g_GameType` 3) `g_AiAutoPlay` is never 1, so nothing is refused. In
+computer-vs-computer games `g_AiAutoPlay` is always 1, and the local side keeps
+its default. So the half of the side that equals `g_LocalPlayerSide` is not
+refused. The port uses `aiControlsCurrentSide()`, as for every other ported
+`004869b0(1)` site (the map click). That refuses both halves of a
+computer-vs-computer game. `0x41b` is outside the SOUNDFX table and plays
+nothing (av.md), so the refusal is silent.
+
+Both panel procs call `004869b0(1)` at the top of WM_LBUTTONDOWN (`00478560:68`,
+`0044e000`), before the zone hit test. So every left click inside either panel
+window is refused during an AI half, wherever it lands. WM_MOUSEMOVE / 0x84
+(`input_HandleMouseMessage`) is not gated, and neither are the minimap or the
+button bars, which are separate windows. The minimap floats above the panels, so a
+click on the minimap where it overlaps a panel reaches the minimap.
+
+### Toggle hints (#144)
+
+Areas: `state_BuildPhaseControls` (`0043d060`) calls `input_AddMsgBarArea`. The
+hit test `input_HitTestMsgBarAreas` returns the **first** registered area
+containing the point. Bounds are inclusive: an element area spans
+x..x+w, y..y+h (`0043cae0`). Per panel, in registration order, relative to the
+stat element origin and inclusive:
+- `0x402` (0x21..0x3c, 4..0x38);
+- `0x401` (0x3d..0x59);
+- `0x400` (0x5a..0x72);
+- `0x403` (0x73..0x90), same y;
+- `0x408` (3..0x1f, 4..0x15), `0x40a` (3..0x1f, 0x16..0x25) and `0x409` (3..0x1f,
+  0x26..0x38).
+
+Right panel: `0x404..0x407` and `0x40b..0x40d`, same offsets. Next come the
+element-wide areas: stat (`1000` / `0x3fa`), portrait (`0x3e9` / `0x3fb`), the
+leader-name `0x3f3` / `0x3fe` and unit-name `0x3f4` / `0x3ff` strips, terrain
+(`0x3eb` / `0x3fd`), and the mode icon (`0x3ea` / `0x3fc`). So the stat
+block's own hint shows only where the seven inner areas don't reach: a 3 px
+left column, the column at +0x20, the 4 px top band (y 0..3), and the bottom
+band below y 0x38.
+
+`input_RouteMsgBarHover` (`0044fa80`) calls `input_HandleMsgBarCommand`
+(`0042a150`) only when the area id changes from the last one (`DAT_004f2930`).
+The ids `1000, 0x3e9, 0x3eb, 0x3fa, 0x3fb, 0x3fd, 0x400..0x40d` (jump table
+`42a9d0`/`42a9e8`, decoded) first pass `input_IsHoverCmdBlocked` (`0042ae30`,
+disassembly-read; a 0 return means no hint, `42a295`):
+- left panel while `g_CurrentPlayer == 1`, or right panel while it is 0
+  (the panel shows the defender): 0 when `g_DefendingUnitNum == -1`;
+- otherwise `ui_IsUnitDataExpanded(panel) == 0` (`0047bee0`: row 1 / 5
+  state == 2; `cmp eax,1; sbb; neg`), so no hint while that panel's stat
+  row is expanded.
+
+A blocked id resets the bar to its default. The strings are cached in
+`DAT_005e0c2c..0c5c` = ids 96..108 in order (string_7):
+- `1000` / `0x3fa` -> `DAT_005e0c48` = 103 "Toggle Unit Data";
+- `0x3e9` / `0x3fb` -> `0c4c` = 104 "Toggle Leader Data";
+- `0x3eb` / `0x3fd` -> `0c54` = 106 "Toggle Terrain Data".
+
+The inner areas carry 96-102 (`0x408`=96 "Movement Points Remaining" ...
+`0x403`=102 "Unit Type"), the mode icon 105 (via `input_GetChargeRallyCursorCmd`),
+and the name strips 107 / 108. Those are out of #144's scope.
+
+**Latch.** The stat click (`0x350`) calls `input_ResetMsgBarText` after the
+flip (`00478560:74-75`). The repaint's `input_RefreshCursorHover` re-routes the
+hover with an unchanged area id, so nothing is redispatched. The bar stays at
+its default until the pointer enters another area. The portrait and terrain
+clicks don't reset the bar.
+
+**Port.** The panel's hover hint is latched when the pointer enters an area,
+computed from the first-match table. The inner areas yield no text until their
+hints are ported. A stat-row click clears the hint. The port's half-open rects
+drop the inclusive right and bottom edge pixel, as the click zones already do.
+
+### Leader-name click (#144, not ported)
+
+Zone `0x288`, relative to the portrait element: (0xe,0x3b)..(0x68,0x45)
+(`0043d060`). The click (`00478560:91-98`) needs:
+- `g_EditorMode == 0`;
+- `FUN_004d6ba0() == 0`;
+- row 0 state == 1 (`DAT_005286c8 != 1` returns).
+
+It opens dialog 124 "Name Change" (an Edit control `0x417`, limit 0x14, plus
+Confirm and Cancel) with mode 0. `ui_NameChangeDlgProc` (`0047bbe0`) maps mode
+0 to leader = 1 and panel 0 (4/5 for the right panel). On Confirm,
+`ui_ApplyNameChange` (`0047bd90`) with leader = 1 writes
+`GetDlgItemTextA(0x417)` (at most 0x13 chars) to the **leader table**
+`g_LeaderTable + idx*0xa0 + 4`. idx is roster `+0x70` when the attached-org
+slot `+0xc0` is 99999, else the org table's `+0x68`.
+
+The roster `+0xc` / org-name write (0x1e chars, then copied to org `+4`) is
+the **unit**-name path: zone `0x364` (0x72,0x3b)..(0xcc,0x45), gate row 1
+state == 1, mode 1. #144's text conflates the two.
+
+The port's names come from the immutable scenario roster. `save_file.cpp`
+serialises no names, and `restoreBattle` rebuilds them from the scenario. So
+the rename needs mutable name storage, a save-format bump, and a battle
+modal hosting `ui/editbox.h` (the widget exists; only `load_save_screen`
+hosts it). Out of this stage.
