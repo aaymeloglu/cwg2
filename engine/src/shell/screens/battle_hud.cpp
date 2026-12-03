@@ -630,7 +630,7 @@ TerrainDataText terrainDataText(const BattleUnit& unit, const MapHex& hex, const
     return text;
 }
 
-void BattleHud::load(const GameDataPaths& paths, bool night) {
+void BattleHud::load(const GameDataPaths& paths) {
     try {
         sheet_ = loadLbm(paths.picsDir() / "SCRNPART.LBM");
         sheetLoaded_ = true;
@@ -655,7 +655,7 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
     // CLEADER.LBM/ULEADER.LBM: no N-prefixed night siblings ship in the
     // corpus (checked -- iso/CWG2DATA/PICS has NHALF*/NHEX*/NMAINSCR* etc.
     // but no NCLEADER.LBM/NULEADER.LBM), so these load their one variant
-    // regardless of `night`, unlike terrainSheet_ below.
+    // in both periods, unlike terrainSheets_ below.
     try {
         confedPortraits_ = loadLbm(paths.picsDir() / "CLEADER.LBM");
         confedPortraitLoaded_ = true;
@@ -669,14 +669,15 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
         unionPortraitLoaded_ = false;
     }
 
-    // terrain.lbm/nterrain.lbm: same g_TurnScheduleIndex day/night sheet
-    // selection FUN_0049b760 itself uses (see this file's own terrain-
-    // thumbnail citation) -- mirrors TileSet::load's own night parameter.
-    try {
-        terrainSheet_ = loadLbm(paths.picsDir() / (night ? "NTERRAIN.LBM" : "TERRAIN.LBM"));
-        terrainSheetLoaded_ = true;
-    } catch (const std::exception&) {
-        terrainSheetLoaded_ = false;
+    // terrain.lbm / nterrain.lbm: FUN_0049b760 reloads the sheet at every day/night crossing
+    // (night-reload.md), so both are kept and drawUnitPanel picks by the paint's night flag.
+    for (const bool night : {false, true}) {
+        try {
+            terrainSheets_[night] = loadLbm(paths.picsDir() / (night ? "NTERRAIN.LBM" : "TERRAIN.LBM"));
+            terrainSheetLoaded_[night] = true;
+        } catch (const std::exception&) {
+            terrainSheetLoaded_[night] = false;
+        }
     }
 }
 
@@ -1217,10 +1218,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         blitImageRect(fb, sheet_, plate.x, plate.y, kTerrainPlateW, kTerrainPlateH, thumbRect.x, thumbRect.y);
     }
     bool thumbDrawn = false;
-    if (transFx_ && terrainSheetLoaded_) {
+    if (transFx_ && terrainSheetLoaded_[night]) {
         if (const MapHex* hex = hexAt(model.set.map, bu.hexId)) {
             const int cell = terrainThumbCell(*hex, *transFx_);
-            blitImageRect(fb, terrainSheet_, (cell % kTerrainThumbCols) * kTerrainThumbCellW,
+            blitImageRect(fb, terrainSheets_[night], (cell % kTerrainThumbCols) * kTerrainThumbCellW,
                          (cell / kTerrainThumbCols) * kTerrainThumbCellH, kTerrainThumbCellW, kTerrainThumbCellH,
                          thumbRect.x + kCellInset, thumbRect.y + kCellInset);
             thumbDrawn = true;

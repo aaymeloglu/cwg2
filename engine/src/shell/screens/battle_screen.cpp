@@ -1649,9 +1649,8 @@ void BattleScreen::enter(AppContext& ctx) {
         // Task 11: BattleHud's own SCRNPART.LBM load is best-effort (a flat-
         // fill fallback, never a blocked screen -- see battle_hud.h).
         // Round-3: also loads the leader-portrait and terrain-thumbnail
-        // sheets, the latter day/night-selected off model_.night the same
-        // way tiles_ (TileSet::load) already is.
-        hud_.load(ctx.paths, model_.night);
+        // sheets (both day and night; the paint picks, #134).
+        hud_.load(ctx.paths);
         hud_.resetMinimap(model_.set.map.info.xsize, model_.set.map.info.ysize);
         // Task 13 live-session round 2: side-mirrored button strip
         // (battle_hud.h's setCurrentSide citation) and the minimap's real
