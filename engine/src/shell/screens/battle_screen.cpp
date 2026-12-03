@@ -1639,9 +1639,11 @@ void BattleScreen::enter(AppContext& ctx) {
         terrFx_ = loadTerrFx(ctx.paths.spreadDir() / "TERRFX.TXT");
         transFx_ = loadTransFx(ctx.paths.spreadDir() / "TRANSFX.TXT");
         // Every load path (new battle, restore) picks the art from the live turn's
-        // TURNTIME flag; a save's own `night=` key is not read back. The original
-        // differs in two load-time cases (stale map bits after a load, the 3:00
-        // first-half save), neither reproduced here: #151, open for a ruling.
+        // TURNTIME flag; a save's own `night=` key is not read back.
+        // DEVIATION (#151): the original shows mismatched day/night art after a
+        // load in two cases (map bits never reloaded; a 3:00 first-half save
+        // reads the schedule row before index 0). The port loads every sheet for
+        // the current turn. re/notes/deviations.md rows 10 and 11.
         loadPeriodArt(ctx, TurnController::isNight(ctx.paths, model_.set.info, model_.state));
         sprites_ = UnitSpriteSet::load(ctx.paths);
         unitTypes_ = loadSpreadTable(ctx.paths.spreadDir() / "UNITTYPE.TXT");

@@ -4,7 +4,7 @@ Scope: #146 (the day/night art reload at a turn advance and at load) and #134
 (the panel terrain thumbnail sheet). `FUN_0049b760` (the thumbnail sheet) and the
 `004c0910` gate are pinned in `unit-panel-strip.md` ("Sheet: FUN_0049b760", Stage 35);
 this note does not repeat them. It corrects two points there and in #146 (see
-"Corrections" at the end). The two load-time quirks are #151 (open ruling).
+"Corrections" at the end). The two load-time quirks are deviations 10 and 11 (#151).
 
 Method: bytes were read with capstone against `gamefiles/WIN95/Cwg2.exe`
 (image base 0x400000). Call sites come from a raw `E8` scan of `.text`
@@ -397,7 +397,7 @@ All callers below are from the callgraph and the `E8` scan.
 - The music is re-picked on every non-ending advance, after the art reload, from
   the live flag; `MusicPlayer::playList`'s same-list no-op is the port's
   `004aff71`.
-- **Not reproduced (#151, open ruling):** the stale map bits after a load and the
+- **Not reproduced (deviations 10 and 11, #151, ruled 2026-12-03):** the stale map bits after a load and the
   day sheets on a reloaded 3:00 first-half save ("Load paths" above). The port
   loads every sheet from `isNight` at load.
 
