@@ -1144,16 +1144,16 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
             for (const int mx : kMeterX)
                 blitImageRect(fb, sheet_, kMeterFrameSrcX, kStripCellSrcY, kMeterFrameW, kMeterFrameH, sx + mx,
                              sy + kMeterFrameY);
-            static const SpreadTable kNoTable;  // a table not attached reads as unresolved columns
-            const int moraleTier = moraleFillTier(model.state, idx, unitTypes_ ? *unitTypes_ : kNoTable,
-                                                  weapons_ ? *weapons_ : kNoTable);
-            const struct { int x, value, tier; } meters[3] = {
-                {kMeterX[2], bu.stat9, moraleTier},
-                {kMeterX[0], bu.stat7, meterFillTier(bu.stat7)},
-                {kMeterX[1], bu.stat8, meterFillTier(bu.stat8)}};
-            for (const auto& mt : meters)
-                stampVerticalBar(fb, sheet_, kMeterFillSrcX + 3 * mt.tier, kMeterFrameW, mt.value, sx + mt.x,
+            // The morale colour (FUN_0047a030) needs the combat tables; like FP, it is skipped without them.
+            if (unitTypes_ && weapons_) {
+                const int moraleTier = moraleFillTier(model.state, idx, *unitTypes_, *weapons_);
+                stampVerticalBar(fb, sheet_, kMeterFillSrcX + 3 * moraleTier, kMeterFrameW, bu.stat9, sx + kMeterX[2],
                                  sy + kMeterBaseY);
+            }
+            stampVerticalBar(fb, sheet_, kMeterFillSrcX + 3 * meterFillTier(bu.stat7), kMeterFrameW, bu.stat7,
+                             sx + kMeterX[0], sy + kMeterBaseY);
+            stampVerticalBar(fb, sheet_, kMeterFillSrcX + 3 * meterFillTier(bu.stat8), kMeterFrameW, bu.stat8,
+                             sx + kMeterX[1], sy + kMeterBaseY);
 
             // 11. Strength bar (FUN_0049c310): current men, then effective strength.
             stampVerticalBar(fb, sheet_, kStrengthMenSrcX, kStrengthW, strengthBarValue(bu.men, bu.origMen),

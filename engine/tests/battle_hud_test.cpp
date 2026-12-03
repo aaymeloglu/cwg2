@@ -1941,8 +1941,19 @@ TEST_CASE("compact strip: meters stamp (value+1)/2 rows up from y+0x37, org and 
     bu.stat7 = 90;  // org: high, 45 rows
     bu.stat8 = 39;  // health: low, 20 rows
     bu.stat9 = 10;  // morale: (4 * 10 + 1) * 0.004 = 0.164, not above 1.2: low, 5 rows
-    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
     const int sx = kStatX[0], base = kStatY + 0x37;
+    // Without the combat tables the morale fill is skipped, like FP.
+    CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base,
+                  {kMeterFillByTier[0], kMeterFillByTier[1], kMeterFillByTier[2]}) == 0);
+    // Class 1, "Charge?" 0 (no column), weapon 501 (Range 0): base 1.2, strong test 0.2 + 1.2.
+    SpreadTable types;
+    types.header = {"ID", "class"};
+    types.rows = {{"1001", "1"}};
+    const SpreadTable weapons = cwg2::rules_test::makeWeapons();
+    hud.attachCombatTables(&types, &weapons);
+    bu.unitTypeIdx = 0;
+    bu.weaponIdx = 0;
+    const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
 
     CHECK(barRows(fb, sx + 0x35, base, {kMeterFillByTier[2]}) == 45);
     CHECK(barRows(fb, sx + 0x51, base, {kMeterFillByTier[0]}) == 20);
@@ -1952,7 +1963,7 @@ TEST_CASE("compact strip: meters stamp (value+1)/2 rows up from y+0x37, org and 
     CHECK(fb.pixel(sx + 0x51 + 2, base - 20) == kMeterFrameFill);
     CHECK(fb.pixel(sx + 0x6d, base - 5) == kMeterFrameFill);
 
-    // No tables attached: "Charge?" reads 0, so the strong test is 00464d50(u, 0.2) against 1.4. Leaderless,
+    // "Charge?" reads 0, so the strong test is 00464d50(u, 0.2) against 1.4. Leaderless,
     // the u8 slot reads 1: stat9 76 gives 1.22 (mid), 87 gives 1.396 (mid), 88 gives 1.412 (high).
     bu.stat9 = 76;
     CHECK(barRows(renderPanel(h, hud, m, 0), sx + 0x6d, base, {kMeterFillByTier[1]}) == 38);
@@ -2878,6 +2889,7 @@ TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-
     }
     m.state.units[1].stat9 = 60;  // defender's starting morale, mid-range (no clamp edge)
     hud.noteSelection(1, 1);      // right panel shows the defender (state index 1)
+    hud.attachCombatTables(&unitTypes, &weapons);  // the morale fill's colour (FUN_0047a030) reads them
 
     Camera cam(6, 6);
     IndexedFramebuffer before;

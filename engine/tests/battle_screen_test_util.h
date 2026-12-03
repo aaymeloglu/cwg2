@@ -261,6 +261,13 @@ void selectKeepingStat9(BattleScreen& s, Select&& select) {
     std::vector<int> stat9;
     for (const BattleUnit& u : s.model().state.units) stat9.push_back(u.stat9);
     select();
+    // Only a selected unit may have moved, and to its refresh (#103's store).
+    for (size_t i = 0; i < stat9.size(); ++i) {
+        if (s.model().state.units[i].stat9 == stat9[i]) continue;
+        INFO("unit " << i << " stat9 " << stat9[i] << " -> " << s.model().state.units[i].stat9);
+        CHECK((s.hud().lastSelected(0) == int(i) || s.hud().lastSelected(1) == int(i)));
+        CHECK(s.model().state.units[i].stat9 == BattleScreenTestApi::refreshedStat9ForTest(s, int(i)));
+    }
     BattleScreenTestApi::restoreStat9ForTest(s, stat9);
 }
 

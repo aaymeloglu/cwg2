@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "rules/combat.h"  // refreshUnitMorale
 #include "rules/stat_roller.h"
 #include "shell/screens/battle_screen.h"
 
@@ -45,6 +46,12 @@ struct BattleScreenTestApi {
         for (size_t i = 0; i < stat9.size() && i < s.model_.state.units.size(); ++i)
             s.model_.state.units[i].stat9 = stat9[i];
         s.input_.recomputeMoveRange();
+    }
+    // What the selection store would write for unit `idx` now: rules::refreshUnitMorale on a copy, with the
+    // screen's own tables.
+    static int refreshedStat9ForTest(const BattleScreen& s, int idx) {
+        BattleState copy = s.model_.state;
+        return refreshUnitMorale(copy, idx, s.input_.ruleTables());
     }
     // Which side(s) the computer plays -- a dev/test-only affordance; the REAL
     // vs-AI entry point is ScenarioSelectScreen's START handler (Task 15),
