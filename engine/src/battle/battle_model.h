@@ -25,6 +25,8 @@ struct BattleModel {
     ScenarioSet set;
     BattleState state;
     int playerSide = 0;                 // 0 Confederate, 1 Union
+    // The live art flag: TurnController::isNight for the current turn, kept by
+    // BattleScreen::loadPeriodArt (at enter() and at every day/night crossing, #146).
     bool night = false;
     std::optional<int> selectedUnit;
 };

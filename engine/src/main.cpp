@@ -25,7 +25,6 @@
 #include "gamedata/resolve_sibling.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
-#include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
 #include "shell/attack_grind.h"
@@ -742,10 +741,8 @@ int main(int argc, char** argv) {
         try {
             ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
             const int side = resolveSideArg(argc, argv);
-            const bool night = cwg2::turnScheduleIsNight(gamePaths, set.info.firstTurn.hour);
             BattleModel model(std::move(set));
             model.playerSide = side;
-            model.night = night;
             // --ai-side (Stage 7 Task 15): headlessly composes with the
             // --scenario dev path -- see resolveAiSideArg's own citation.
             if (const std::optional<int> aiSide = resolveAiSideArg(argc, argv);

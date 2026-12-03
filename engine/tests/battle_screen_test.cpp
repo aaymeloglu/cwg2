@@ -2051,7 +2051,7 @@ TEST_CASE("Stage 8 W1-D: enter() actually calls ctx.music->playList(), not just 
     MusicPlayer music(h.dir.path() / "no-such-music-subdir");
     h.ctx.music = &music;
 
-    BattleScreen s(makeTestModel(/*side=*/1, /*night=*/false));
+    BattleScreen s(makeTestModel(/*side=*/1));
     REQUIRE(music.enabled());
     s.enter(h.ctx);
     CHECK_FALSE(music.enabled());
@@ -2074,7 +2074,7 @@ TEST_CASE("Stage 8 W1-D fix round: enter() calls stop(), not playList(), for Mus
     MusicPlayer music(h.dir.path() / "no-such-music-subdir");
     h.ctx.music = &music;
 
-    BattleScreen s(makeTestModel(/*side=*/1, /*night=*/false));
+    BattleScreen s(makeTestModel(/*side=*/1));
     REQUIRE(music.enabled());
     s.enter(h.ctx);
     CHECK(music.enabled());  // stop(), not a failed playList() -- nothing to disable it

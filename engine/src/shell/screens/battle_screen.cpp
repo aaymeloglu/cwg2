@@ -318,6 +318,28 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // AI's (dispatchMenuCommand's kEndTurn case citation), visually honest
     // rather than merely inert.
     menuBar_.setEnabled(menu_cmd::kEndTurn, !aiControlsCurrentSide());
+    // state_AdvanceTurnCampaign 004bfc26-004bfc50 (night-reload.md): at a first-half start whose
+    // night flag differs from the previous row's (004c0910), the day/night sheets reload. The
+    // previous row's flag is the one last loaded, model_.night. Only the advancing half moves the
+    // schedule index, so only it reads TURNTIME.
+    if (result.turnAdvanced) {
+        const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
+        if (night != model_.night) {
+            // A missing night file keeps the current art (nothing is installed until every sheet
+            // has loaded), so the half sequence goes on; the next advance tries again.
+            try {
+                loadPeriodArt(ctx, night);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "cwg2: day/night art not reloaded: %s\n", e.what());
+            }
+        }
+    }
+    // 004bfc55 render_LoadMainScreen(0) runs on every advance, crossing or not: it re-installs
+    // entries 10..245 (004a13ec) from the period's CMAP, which resets the 0x48-0x4b colour cycle.
+    ctx.palette.setRange(battlePalette_, 10, 0xec);
+    // 004bfc96 -> state_ChangePhase 0043cce0: the music is re-picked on every advance, after the
+    // reload above, so a crossing's half already plays the new period's music.
+    playBattleMusic(ctx, model_.night);
     playTurnScheduleCue(ctx, result);
     beginHalfModalSequence(ctx, result);
 }
@@ -342,6 +364,60 @@ void BattleScreen::playTurnScheduleCue(AppContext& ctx, const EndHalfResult& res
     const std::optional<size_t> cueRow = turnScheduleCueRow(ctx.paths, scheduleIndex);
     if (!cueRow) return;
     if (const std::string* wav = soundFx_.rowFilename(*cueRow)) ctx.sfx->play(*wav);
+}
+
+void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
+    // The master palette is MAINSCRN.LBM / NMAINSCR.LBM's CMAP (render_LoadMainScreen 004a1320,
+    // night-reload.md). The original sets entries 10..245 only; this pair differs only inside that
+    // range, so the whole-palette install matches. MAINSCR2/NMAINSC2 (the menu-bar layout twins)
+    // are not used: MAINSCRN = MAINSCR2, and NMAINSCR differs from NMAINSC2 in entry 18 only.
+    const IndexedImage bg = loadLbm(ctx.paths.picsDir() / (night ? "NMAINSCR.LBM" : "MAINSCRN.LBM"));
+    TileSet tiles = TileSet::load(ctx.paths, tileInfo_, night);
+    // render_LoadHexTiles(1) decodes the pages here; decoding the ones this map draws (base tiles
+    // and overlays) makes a missing HEX/NHEX page fail now, before anything is installed, rather
+    // than at the next paint. Pages the map never draws stay lazy.
+    for (const MapHex& hex : model_.set.map.hexes) {
+        (void)tiles.cellForTileId(hex.tileId);
+        for (const int overlay : hex.list3) (void)tiles.cellForTileId(overlay);
+    }
+    ModifierCells mods = ModifierCells::load(ctx.paths, night);
+    MapBitsSet mapBits = MapBitsSet::load(ctx.paths, night);
+
+    ctx.palette.setMaster(bg.palette);
+    ctx.style.resolve(ctx.palette.master());
+    // Closing a full-screen overlay (each installs its backdrop's palette) restores this.
+    battlePalette_ = ctx.palette.master();
+    // The wood modals (gameplay.md `36-resupply-modal.png`) and the menu bar's flat-white chrome
+    // (menu_bar.h) resolve against the same live palette.
+    turnModalStyle_.resolve(ctx.palette.master());
+    resupplyModalStyle_.resolve(ctx.palette.master());
+    menuBar_.resolve(ctx.palette.master());
+    // Item 2 (hex-outline chrome) is generated, not loaded: nearestIndex against the
+    // oracle-sampled ring colours (map_renderer.h), so it follows the palette.
+    chrome_ = UnitChromeSet::generate(ctx.palette.master());
+    tiles_ = std::move(tiles);
+    mods_ = std::move(mods);
+    mapBits_ = std::move(mapBits);
+    model_.night = night;
+}
+
+void BattleScreen::playBattleMusic(AppContext& ctx, bool night) {
+    if (!ctx.music) return;
+    // SPREAD/MUSIC.TXT's per-side/per-night SCROLL TUNE rows (14 = night, overriding both sides;
+    // 15 = Union; 16 = Rebel; 17/18 = Alternate/Random per the Options "Music" pref), the FULL list
+    // via playList() (battleMusicList's own citation). GamePhase::Battle has no phaseMusic row
+    // (screen_manager.cpp) because the choice needs side, night and pref. Keyed on playerSide, the
+    // HUMAN's army, not currentSide (the opening side, which may be either army).
+    const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
+    const std::vector<std::string> list = battleMusicList(night, model_.playerSide, music);
+    // An empty list (MusicMode::None) is TOTAL SILENCE (audio_PlayMusicFile 004b0060's gate): an
+    // explicit stop(), since playList({}) is a no-op that would leave the briefing's music running.
+    // A list already playing is left alone, as 004aff71 returns on an unchanged music id.
+    if (list.empty()) {
+        ctx.music->stop();
+    } else if (ctx.music->playlist() != list) {
+        ctx.music->playList(list);
+    }
 }
 
 ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) const {
@@ -957,7 +1033,7 @@ std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSid
     // None(0) and Random(3) both to id 18 internally -- `0x12 -
     // (DAT_005f3e02==2)`, 004aff50:34 -- but that's moot once the file-level
     // gate is closed; nothing downstream of it ever streams.) An empty list
-    // here is the port's own stand-in for that gate: enter()'s call site
+    // here is the port's own stand-in for that gate: playBattleMusic
     // turns it into an explicit stop(), not a playList({}) no-op (which
     // would leave whatever WAS already playing running).
     if (music == MusicMode::None) return {};
@@ -1543,33 +1619,6 @@ void BattleScreen::enter(AppContext& ctx) {
     ctx.style.resolve(ctx.palette.master());
 
     try {
-        // Master palette source: MAINSCRN.LBM / NMAINSCR.LBM
-        // (render_LoadMainScreen 004a1320, re/notes/render.md). battlefield.md
-        // never resolved MAINSCRN vs. MAINSCR2 (the capture checklist asked
-        // for the comparison but the write-up records no answer) -- this is a
-        // judgment call, not a pinned fact; MAINSCRN is the file render.md's
-        // own loader actually names, so it is the default here. Task 13
-        // fidelity pass should re-confirm against the oracle screenshots.
-        const char* bgName = model_.night ? "NMAINSCR.LBM" : "MAINSCRN.LBM";
-        const IndexedImage bg = loadLbm(ctx.paths.picsDir() / bgName);
-        ctx.palette.setMaster(bg.palette);
-        ctx.style.resolve(ctx.palette.master());
-        // Stage 6 Task 13: remember the battle's own master palette so
-        // closing a full-screen overlay (Command Tent / report -- each installs
-        // its backdrop's palette) can restore the battle colors without
-        // reloading assets.
-        battlePalette_ = ctx.palette.master();
-        // Task 13 fidelity fix: resolved alongside ctx.style, against the
-        // same live palette -- see turnModalStyle_'s own citation.
-        turnModalStyle_.resolve(ctx.palette.master());
-        // Stage 6 Task 8.5: the resupply modal is wood-styled too, matching
-        // gameplay.md's own captures (`36-resupply-modal.png`) -- same
-        // wood-dialog look the turn-open modal already resolves.
-        resupplyModalStyle_.resolve(ctx.palette.master());
-        // Stage 6 Task 14: the menu bar's flat-white chrome, resolved against
-        // the same live battle palette (menu_bar.h's resolve() citation).
-        menuBar_.resolve(ctx.palette.master());
-
         // tileInfo_ is now a member too (Stage 6 Task 8: rules::moveCost/
         // legalMoves need their own resolvable copy independent of
         // TileSet's private internal one, which still just copies this same
@@ -1577,16 +1626,12 @@ void BattleScreen::enter(AppContext& ctx) {
         tileInfo_ = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
         terrFx_ = loadTerrFx(ctx.paths.spreadDir() / "TERRFX.TXT");
         transFx_ = loadTransFx(ctx.paths.spreadDir() / "TRANSFX.TXT");
-        tiles_ = TileSet::load(ctx.paths, tileInfo_, model_.night);
-        mods_ = ModifierCells::load(ctx.paths, model_.night);
+        // Every load path (new battle, restore) picks the art from the live turn's
+        // TURNTIME flag; a save's own `night=` key is not read back. The original
+        // differs in two load-time cases (stale map bits after a load, the 3:00
+        // first-half save), neither reproduced here: #151, open for a ruling.
+        loadPeriodArt(ctx, TurnController::isNight(ctx.paths, model_.set.info, model_.state));
         sprites_ = UnitSpriteSet::load(ctx.paths);
-        mapBits_ = MapBitsSet::load(ctx.paths, model_.night);
-        // Item 2 (hex-outline chrome): procedurally generated, not loaded --
-        // see map_renderer.h's UnitChromeSet citation. Palette-dependent
-        // (nearestIndex against the oracle-sampled ring colors), so this must
-        // come after ctx.palette.setMaster() above, same ordering constraint
-        // every nearestIndex-based style resolve() in this codebase follows.
-        chrome_ = UnitChromeSet::generate(ctx.palette.master());
         unitTypes_ = loadSpreadTable(ctx.paths.spreadDir() / "UNITTYPE.TXT");
         // Stage 6 Task 8.5: the supply-pool ladder's own cost source
         // (rules::weaponSupplyInfo's own citation).
@@ -1649,9 +1694,8 @@ void BattleScreen::enter(AppContext& ctx) {
         // Task 11: BattleHud's own SCRNPART.LBM load is best-effort (a flat-
         // fill fallback, never a blocked screen -- see battle_hud.h).
         // Round-3: also loads the leader-portrait and terrain-thumbnail
-        // sheets, the latter day/night-selected off model_.night the same
-        // way tiles_ (TileSet::load) already is.
-        hud_.load(ctx.paths, model_.night);
+        // sheets (both day and night; the paint picks, #134).
+        hud_.load(ctx.paths);
         hud_.resetMinimap(model_.set.map.info.xsize, model_.set.map.info.ysize);
         // Task 13 live-session round 2: side-mirrored button strip
         // (battle_hud.h's setCurrentSide citation) and the minimap's real
@@ -1677,48 +1721,9 @@ void BattleScreen::enter(AppContext& ctx) {
         hud_.attachCombatTables(&unitTypes_, &weapons_);
         hud_.attachTerrainTables(&tileInfo_, &terrFx_, &transFx_);  // same lifetime contract
 
-        // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
-        // phaseMusic reads the same file the same way -- a compile-time-read,
-        // hardcoded table with a citation, not a runtime parse). The battle
-        // screen has no single "screen" row of its own; it has per-side/
-        // per-night SCROLL TUNE rows the original ROUND-ROBINS through (14 =
-        // night, overrides both sides; 15 = Union; 16 = Rebel; 17/18 =
-        // Alternate/Random per the Options "Music" pref -- battleMusicList's
-        // own citation). Stage 8 W1-D: plays the FULL list via playList(),
-        // superseding the previous first-tune-only simplification
-        // ("pick one, ear-check later") this file used to share with
-        // screen_manager.cpp's menu/select tracks -- those single-tune ids
-        // are unaffected and still use play(). GamePhase::Battle has no case
-        // in phaseMusic (screen_manager.cpp) precisely because this choice
-        // needs side/night/music-pref, not just the phase. Placed here (only
-        // reached once every risky load above has succeeded) rather than at
-        // the top of enter(): starting the track before the try block would
-        // leave battle music playing over a screen that failed to load and
-        // shows only a notice -- "never half-enters" applies to audio too.
-        // Deliberately playerSide, NOT currentSide (the proxy-sweep judgment
-        // call this file's other currentSide fixes all flag -- see
-        // centerCameraOnFirstPlayerUnit's own citation): this runs ONCE, in
-        // enter(), where currentSide equals the scenario's firstPlayer (the
-        // OPENING side, which may be either army) -- switching this to
-        // currentSide would tie the cue to whoever opens rather than to the
-        // human's own army, silently playing the wrong side's music. The tune
-        // keys on the HUMAN's chosen army, an enter()-time-only concept
-        // playerSide still owns. Unrevisited by this task.
-        if (ctx.music) {
-            const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
-            const std::vector<std::string> list = battleMusicList(model_.night, model_.playerSide, music);
-            // battleMusicList's own empty-list case (MusicMode::None) means
-            // TOTAL SILENCE, per audio_PlayMusicFile's (004b0060) own gate --
-            // an explicit stop(), not a playList({}) call: playList() treats
-            // an empty list as a defensive no-op (nothing to queue), which
-            // would leave whatever music was ALREADY playing (e.g. carried
-            // over from the briefing screen) running right into the battle.
-            if (list.empty()) {
-                ctx.music->stop();
-            } else if (ctx.music->playlist() != list) {
-                ctx.music->playList(list);
-            }
-        }
+        // Last, once every risky load above has succeeded: a screen that failed
+        // to load shows only a notice, with no battle music over it.
+        playBattleMusic(ctx, model_.night);
 
         assetsLoaded_ = true;
     } catch (const std::exception& e) {

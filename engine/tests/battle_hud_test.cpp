@@ -956,12 +956,13 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
 // --- Round-3: leader portrait + terrain thumbnail --------------------------
 
 // terrain.lbm/nterrain.lbm fixture: the real 9-col/71x30 grid, each of the
-// 22 cells filled with a DISTINCT index (`10 + cellIndex`, all non-zero,
+// 22 cells filled with a DISTINCT index (`fillBase + cellIndex`, all non-zero,
 // none colliding with any literal battle_hud.cpp itself uses) so a test can
 // tell WHICH cell a given hex's TerrFx mask selected -- writeMinimalLbm's
 // generic top/bottom-half split (shell_test_util.h) can't discriminate
-// between cells that all live in the sheet's top half.
-void writeTerrainLbm(const fs::path& path) {
+// between cells that all live in the sheet's top half. A different fillBase
+// tells the night sheet from the day one.
+void writeTerrainLbm(const fs::path& path, int fillBase = 10) {
     namespace d = cwg2::test::detail;
     constexpr int w = 640, h = 480, cw = 71, ch = 30, cols = 9, cellCount = 22;
     std::vector<uint8_t> bmhd;
@@ -990,7 +991,7 @@ void writeTerrainLbm(const fs::path& path) {
     for (int idx = 0; idx < cellCount; ++idx) {
         const int cx = (idx % cols) * cw, cy = (idx / cols) * ch;
         for (int y = cy; y < cy + ch; ++y)
-            for (int x = cx; x < cx + cw; ++x) body[size_t(y) * w + x] = uint8_t(10 + idx);
+            for (int x = cx; x < cx + cw; ++x) body[size_t(y) * w + x] = uint8_t(fillBase + idx);
     }
 
     std::vector<uint8_t> inner;
@@ -1144,7 +1145,7 @@ TEST_CASE("terrain thumbnail: the plate, then the u2 word's cell at +2,+2 (FUN_0
     Harness h;
     writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
     BattleHud hud;
-    hud.load(h.ctx.paths, /*night=*/false);
+    hud.load(h.ctx.paths);
     const TileInfoTable tileInfo = grassRoadTileInfo();
     const TerrFxTable terrFx;
     const TransFxTable transFx = transFxFrom(kTransFxSingleBits + kTransFxCombos);
@@ -1196,6 +1197,40 @@ TEST_CASE("terrain thumbnail: the plate, then the u2 word's cell at +2,+2 (FUN_0
     hud.render(h.ctx, ex, m, cam);
     CHECK(ex.pixel(226, 369) == kTerrainPlateFill[0][1]);
     CHECK(ex.pixel(226 + 3, 369 + 3) == 13);
+}
+
+// #134: FUN_0049b760 reloads the sheet whenever the turn schedule crosses day/night, so the
+// thumbnail follows the flag of the turn on screen. Which cell is picked does not matter here.
+TEST_CASE("terrain thumbnail: the sheet follows the turn schedule's night flag per paint (#134)",
+         "[battle_hud][stage36]") {
+    Harness h;
+    constexpr int kDayBase = 10, kNightBase = 100, kCells = 22;
+    writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM", kDayBase);
+    writeTerrainLbm(h.dir / "PICS" / "NTERRAIN.LBM", kNightBase);
+    // Rows 0-1 day, row 2 night; firstTurn.hour 0, so turn 3 is night and turn 4 (row 0) day again.
+    fs::create_directories(h.dir / "SPREAD");
+    cwg2::test::writeTextFile(h.dir / "SPREAD" / "TURNTIME.TXT", "6\t0\n7\t0\n8\t1\n");
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    const TileInfoTable tileInfo = grassRoadTileInfo();
+    const TerrFxTable terrFx;
+    const TransFxTable transFx = transFxFrom(kTransFxSingleBits + kTransFxCombos);
+    hud.attachTerrainTables(&tileInfo, &terrFx, &transFx);
+
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, /*hexId=*/303, 18, 31);
+    BattleModel m = makeModel(0, {u}, {}, {}, /*mapCols=*/10, /*mapRows=*/10);
+    m.set.info.firstTurn.hour = 0;
+    m.set.map.hexes[size_t(3) * 10 + 3].u2 = 33025;
+
+    const auto thumbFill = [&](int turn) {
+        m.state.turn = turn;
+        const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+        return int(fb.pixel(226 + 2 + 1, 369 + 2 + 1));  // inside the 71x30 cell (FUN_0049b890's +2,+2)
+    };
+    const auto inSheet = [&](int fill, int base) { return fill >= base && fill < base + kCells; };
+    CHECK(inSheet(thumbFill(1), kDayBase));
+    CHECK(inSheet(thumbFill(3), kNightBase));
+    CHECK(inSheet(thumbFill(4), kDayBase));
 }
 
 TEST_CASE("terrain thumbnail: with no TRANSFX table the slot shows the plate alone; the gold frame "
@@ -1847,7 +1882,7 @@ TEST_CASE("compact strip: night is read per paint from the turn schedule, not fi
     fs::create_directories(h.dir / "SPREAD");
     cwg2::test::writeTextFile(h.dir / "SPREAD" / "TURNTIME.TXT", "6\t0\n7\t0\n8\t1\n");
     BattleHud hud;
-    hud.load(h.ctx.paths, /*night=*/false);
+    hud.load(h.ctx.paths);
     SpreadTable types;
     types.header = {"ID", "4th dude"};
     types.rows = {{"1001", "2"}};

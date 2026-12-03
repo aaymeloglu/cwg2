@@ -518,6 +518,19 @@ private:
     // see the .cpp definition for the full citation.
     void playTurnScheduleCue(AppContext& ctx, const EndHalfResult& result);
 
+    // Stage 36 (#146, re/notes/night-reload.md): the day or night art set -- the
+    // MAINSCRN/NMAINSCR palette and everything resolved against it (battlePalette_,
+    // the styles, menuBar_, chrome_), tiles_, mods_, mapBits_ -- and model_.night.
+    // Loads into locals first -- the palette, modifier and mapbits sheets, and every
+    // HEX page the map draws -- so a missing file throws before anything changes; then
+    // assigns the members in place, so renderer_'s and hud_'s references stay valid.
+    // Needs tileInfo_. Called by enter() and at a day/night crossing (finishEndTurn).
+    void loadPeriodArt(AppContext& ctx, bool night);
+    // The battle music for `night`, the side and the Options pref (battleMusicList).
+    // An unchanged list keeps playing (004aff71). Called by enter() and on every
+    // advance that does not end the battle (004bfc96), after any art reload.
+    void playBattleMusic(AppContext& ctx, bool night);
+
     // Stage 6 Task 13: the mid-battle / endgame overlay screens (Command Tent,
     // casualty report, endgame report, objectives briefing). Owned here rather
     // than swapped in as a ScreenManager phase precisely so the live

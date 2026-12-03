@@ -193,15 +193,13 @@ public:
     // Round-3: CLEADER.LBM/ULEADER.LBM (leader portraits, keyed per-unit off
     // .LDR field 11 -- see kLeaderPortraitCellW's citation in
     // ui/leader_portrait.h) and terrain.lbm/nterrain.lbm (the terrain
-    // thumbnail -- see terrainThumbCell). `night` picks the N-prefixed sheet the same way TileSet::load
-    // does (g_TurnScheduleIndex); CLEADER/ULEADER have NO night siblings
-    // (checked the corpus -- no NCLEADER.LBM/NULEADER.LBM ship), so those two
-    // always load their one variant regardless of `night`. Every sheet here
+    // thumbnail -- see terrainThumbCell). Both terrain sheets load; the paint picks
+    // one by the turn schedule's night flag (nightNow). CLEADER/ULEADER have NO night
+    // siblings (checked the corpus -- no NCLEADER.LBM/NULEADER.LBM ship). Every sheet here
     // is best-effort like every other optional HUD asset (BattleScreen::
     // hudBackground_ precedent) -- a missing one means a flat-fill/frame-only
-    // fallback, never a blocked screen. Defaults to night=false so every
-    // pre-existing call site (all of battle_hud_test.cpp) keeps compiling.
-    void load(const GameDataPaths& paths, bool night = false);
+    // fallback, never a blocked screen.
+    void load(const GameDataPaths& paths);
 
     // Borrowed, not owned -- same lifetime contract as MapRenderer's own
     // tile-set reference (map_renderer.h): the caller (BattleScreen) must
@@ -527,8 +525,8 @@ private:
     IndexedImage confedPortraits_;  // CLEADER.LBM
     bool unionPortraitLoaded_ = false;
     IndexedImage unionPortraits_;   // ULEADER.LBM
-    bool terrainSheetLoaded_ = false;
-    IndexedImage terrainSheet_;     // terrain.lbm / nterrain.lbm
+    std::array<bool, 2> terrainSheetLoaded_{};
+    std::array<IndexedImage, 2> terrainSheets_;  // [night]: terrain.lbm, nterrain.lbm
 
     std::array<std::optional<int>, 2> lastSelected_{};
     // See setChargeArmed()'s own citation -- pushed render-state, not truth.

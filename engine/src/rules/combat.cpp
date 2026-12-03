@@ -1193,8 +1193,6 @@ int sumTroopsInHex(const BattleState& state, int hexId) {
     return total;
 }
 
-int effectiveStrength(const BattleUnit& unit) { return organizationStrength(unit.stat7, unit.stat8, unit.men); }
-
 namespace {
 // The class modifier table 00463f20 and 00464330 share (4643d8..4644c6 / the 00463f20
 // equivalent), later assignments winning; each caller adds its own base constants.

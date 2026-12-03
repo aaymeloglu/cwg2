@@ -1059,7 +1059,8 @@ these hexes.
   - One edge case: a save made in a first half with index 0 reads the slot at
     index −1 (`0x7d0d0c`), but `004c0910` compares row 28 against row 0. No
     shipped scenario starts at index 0 (`ftime` min is 1). This is not worth
-    porting.
+    porting. (Stage 36 correction: it is reachable mid-battle, on the 3:00 turn
+    before every dawn; see `night-reload.md` "Load paths" and #151.)
 - **Oracle.** No shot shows a night thumbnail. This rests on code alone.
 - **Palette facts** (for #134). The sheet loader copies raw indices, so the
   sheet must be drawn under the palette of the same period. The CMAPs differ:

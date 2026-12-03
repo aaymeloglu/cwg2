@@ -11,7 +11,6 @@
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
 #include "gamedata/resolve_sibling.h"
-#include "gamedata/turn_schedule.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/select_common.h"
@@ -257,10 +256,8 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 // 1 = Union — the same mapping ArmySide's two non-None values
                 // follow (select_common.h).
                 const int playerSide = side_ == ArmySide::Confederate ? 0 : 1;
-                const bool night = turnScheduleIsNight(ctx.paths, set.info.firstTurn.hour);
                 auto model = std::make_unique<BattleModel>(std::move(set));
                 model->playerSide = playerSide;
-                model->night = night;
                 // Stage 7 Task 15: the vs-AI lane seats the computer on the
                 // UNCHOSEN side -- the flag pick already doubles as the human's
                 // side choice in BOTH lanes (below); vsAi_ is the only extra

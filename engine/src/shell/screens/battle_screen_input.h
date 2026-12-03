@@ -572,8 +572,8 @@ private:
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
     // TurnController::isNight for the live turn (TURNTIME column 2 == 1) -- the
-    // per-turn rule, NOT BattleModel::night (the start-of-battle art flag). false when
-    // paths_ is unset.
+    // per-turn rule, read from TURNTIME rather than BattleModel::night (the art flag
+    // BattleScreen keeps, unset in rules-only fixtures). false when paths_ is unset.
     bool nightForRules() const {
         return paths_ ? TurnController::isNight(*paths_, model_.set.info, model_.state) : false;
     }
