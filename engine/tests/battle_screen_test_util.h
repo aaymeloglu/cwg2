@@ -228,11 +228,7 @@ inline ScenarioSet makeSet() {
     return set;
 }
 
-inline BattleModel makeTestModel(int side = 0, bool night = false) {
-    BattleModel m = buildFixtureModel(makeSet(), side);
-    m.night = night;
-    return m;
-}
+inline BattleModel makeTestModel(int side = 0) { return buildFixtureModel(makeSet(), side); }
 
 // The Rally / Charge click: the Confederate panel's mode icon (BattleHud::
 // modeIconClicked), its centre.

@@ -444,9 +444,9 @@ TEST_CASE("Code 0xd shows string 187 as the modal only, without No_sir", "[stage
     Harness h(kWeaponTextIndirect);
     BattleModel m = makeArtilleryModel(505, /*tree=*/false);
     m.state.turn = 3;  // Harness TURNTIME row 2 (20:00, column 2 == 1); makeBareMap's ftime is row 0
-    m.night = false;   // C7: the per-turn rule decides, not the start-of-battle art flag
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
+    BattleScreenTestApi::modelForTest(s).night = false;  // C7: the per-turn rule decides, not the art flag
     while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.devSelectHex(505));
     // The shading builder (eligibilityOptionsForRules) carries night too: the
@@ -468,10 +468,11 @@ TEST_CASE("Code 0xd shows string 187 as the modal only, without No_sir", "[stage
 TEST_CASE("Night comes from TURNTIME, not BattleModel::night", "[stage15][ladder-screen]") {
     Harness h(kWeaponTextIndirect);
     BattleModel m = makeArtilleryModel(505, /*tree=*/false);
-    m.night = true;  // start-of-battle art flag set, but turn 1 is TURNTIME row 0 (7:00, column 2 == 0)
     REQUIRE(m.state.turn == 1);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
+    // The art flag forced on, but turn 1 is TURNTIME row 0 (7:00, column 2 == 0).
+    BattleScreenTestApi::modelForTest(s).night = true;
     while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.devSelectHex(505));
     REQUIRE(s.devAttackRangePtr());

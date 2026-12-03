@@ -13,14 +13,14 @@ Rulings (coordinator):
   and the save's `night=` key. No save-format change: restore ignores the key and `enter()`
   recomputes it.
 - Not ported: the per-half palette re-install (only a cycle-phase reset).
-- Stage 35 (unmerged) already folds S33-1 and S33-2 in `battle_hud.cpp`; this stage leaves them.
+- Stage 35 (merged during this stage, #157) paid S33-1 and S33-2; this stage is rebased on it.
 
 There is one lane, worktree `/Users/aaymeloglu/git/cwg2-stage36`. Tasks run in order.
 
 ## Task 1: the thumbnail follows the turn schedule (#134)
 - `BattleHud::load` decodes TERRAIN.LBM and NTERRAIN.LBM; it loses its `night` parameter.
 - `drawUnitPanel` blits from the sheet its `night` argument (`nightNow`) picks. Touch only the
-  load block and the one blit, since Stage 35 rewrites the cell selector beside it.
+  load block and the one blit; the cell selector is Stage 35's.
 - Pins: "Sheet: FUN_0049b760"; `night-reload.md` "Port decisions".
 - Test: modelled on "compact strip: night is read per paint". Day and night sheets with different
   fills; the thumbnail comes from the night sheet on a night turn and the day sheet after, whatever
@@ -30,7 +30,8 @@ There is one lane, worktree `/Users/aaymeloglu/git/cwg2-stage36`. Tasks run in o
 - Factor the day/night block of `BattleScreen::enter` into `loadPeriodArt(ctx, night)`: palette
   (MAINSCRN / NMAINSCR), `battlePalette_`, the four style resolves, `chrome_`, `tiles_`, `mods_`,
   `mapBits_`, `model_.night`. Load into locals, then assign the members in place, so
-  `MapRenderer`'s and the HUD's references stay valid and a failed load changes nothing.
+  `MapRenderer`'s and the HUD's references stay valid and a missing sheet throws before anything
+  changes (HEX pages stay lazy).
 - `enter()` calls it with `isNight` for the current turn (the #151 comment goes here). The scenario
   select, `main.cpp --scenario` and restore stop setting `model.night`.
 - `finishEndTurn`, after both battle-end returns: when `result.turnAdvanced` and `isNight` differs
@@ -45,8 +46,9 @@ There is one lane, worktree `/Users/aaymeloglu/git/cwg2-stage36`. Tasks run in o
     crossing (a reload counter in the test API); the map still renders.
   - Save at turn 7 (night) with `night=` forged false, restore, enter: night art. Continue to
     turn 9: day art. And a day save forged night.
-  - Synthetic: an overlay closed after dusk restores the night palette; the music is re-picked at
-    the crossing (the no-files `MusicPlayer` self-disables).
+  - An overlay closed after dusk restores the night palette (corpus); the frame drawn after dusk
+    equals a battle loaded at that turn. Synthetic: a non-ending advance re-picks the music (the
+    no-files `MusicPlayer` self-disables).
 - Mutation script (killable mutants on the new gate): invert the `!=`, pass `!night`, skip the
   `model_.night` update, skip the `battlePalette_` update, remove the call, and `enter()` reading
   the stored flag. Dropping `turnAdvanced` is equivalent (`isNight` depends only on the turn) and

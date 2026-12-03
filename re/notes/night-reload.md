@@ -369,8 +369,9 @@ All callers below are from the callgraph and the `E8` scan.
 
 - `BattleScreen::loadPeriodArt(ctx, night)` loads the whole day/night set
   (palette, palette-resolved styles, `chrome_`, `tiles_`, `mods_`, `mapBits_`)
-  into locals and then installs it, so a failed load cannot leave the palette and
-  the sheets disagreeing. `enter()` calls it with `TurnController::isNight` for the
+  into locals and then installs it, so a missing palette, modifier or mapbits file
+  throws before anything changes (the HEX pages decode lazily at paint, as they
+  always have). `enter()` calls it with `TurnController::isNight` for the
   current turn; `finishEndTurn` calls it after both battle-end returns, when the
   turn advanced and `isNight` differs from the live `BattleModel::night`. That is
   the `004c0910` condition: the port compares against the flag it last loaded,

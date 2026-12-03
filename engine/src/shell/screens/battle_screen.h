@@ -521,7 +521,8 @@ private:
     // Stage 36 (#146, re/notes/night-reload.md): the day or night art set -- the
     // MAINSCRN/NMAINSCR palette and everything resolved against it (battlePalette_,
     // the styles, menuBar_, chrome_), tiles_, mods_, mapBits_ -- and model_.night.
-    // Loads into locals first, so a throw leaves the current set whole; then
+    // Loads into locals first, so a missing palette, modifier or mapbits sheet throws
+    // before anything changes (HEX pages decode lazily at paint, as at enter()); then
     // assigns the members in place, so renderer_'s and hud_'s references stay valid.
     // Needs tileInfo_. Called by enter() and at a day/night crossing (finishEndTurn).
     void loadPeriodArt(AppContext& ctx, bool night);

@@ -1,0 +1,24 @@
+== 2026-12-03 13:00 at 1d0bd7f
+baseline [stage36]: 5 test cases pass
+gate-inverted: killed by night_reload_test.cpp
+gate-not-night: killed by night_reload_test.cpp
+gate-always: killed by night_reload_test.cpp
+no-crossing-call: killed by night_reload_test.cpp
+no-model-night: killed by night_reload_test.cpp
+no-battle-palette: killed by night_reload_test.cpp
+enter-stored-flag: killed by night_reload_test.cpp
+no-advance-music: killed by night_reload_test.cpp
+hud-day-sheet: killed by battle_hud_test.cpp
+EQUIVALENT-no-turnAdvanced: SURVIVED
+== 2026-12-03 13:09 at e2d523c
+baseline [stage36]: 5 test cases pass
+gate-inverted: killed by night_reload_test.cpp
+gate-not-night: killed by night_reload_test.cpp
+gate-always: killed by night_reload_test.cpp
+no-crossing-call: killed by night_reload_test.cpp
+no-model-night: killed by night_reload_test.cpp
+no-battle-palette: killed by night_reload_test.cpp
+enter-stored-flag: killed by night_reload_test.cpp
+no-advance-music: killed by night_reload_test.cpp
+hud-day-sheet: killed by battle_hud_test.cpp
+EQUIVALENT-no-turnAdvanced: SURVIVED

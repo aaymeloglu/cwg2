@@ -494,5 +494,5 @@ Touched: `battle_screen.{h,cpp}`, `battle_screen_test_api.h`, `battle_screen_inp
 `battle_hud.{h,cpp}`, `map_renderer.cpp`, `battle_restore.cpp`, `save_file.h` (comment), `main.cpp`,
 `scenario_select_screen.cpp`, `combat.{h,cpp}`, `combat_basics.h`. S15-Q5 gained the map renderer's
 fold (above). No save field was added (S9-2, S15-D7 did not fire); no modal owner was added (S10-5).
-S7-2, S9-5, S11-4 (`battle_screen.cpp` LINES_SCREEN lines, `battle_hud.cpp` LINES_HUD), S15-D3, S15-D8, S15-D31,
+S7-2, S9-5, S11-4 (`battle_screen.cpp` 2273 lines, `battle_hud.cpp` 1423), S15-D3, S15-D8, S15-D31,
 S15-Q4, S15-Q6, S15-Q7, S8-5 and S9-4 have narrower triggers that did not fire. Still WATCH.
