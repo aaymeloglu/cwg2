@@ -330,7 +330,7 @@ public:
     // click gesture its Rally destination (input_HandleUnitActionClick's
     // own outcomeCode==2 top-level branch); Stage 11 Task 5 (orders.md
     // "1b. Charge") then landed the Charge half of the SAME gesture --
-    // BattleScreenInput::armCharge() plays SoundFxAction::kCharge (Action 4)
+    // BattleScreenInput::toggleCharge() plays SoundFxAction::kCharge (Action 4)
     // on the non-routed branch of this same panel click, so the deferral
     // this comment used to flag no longer applies to either branch.
     static Rect panelRect(int side);
@@ -342,8 +342,17 @@ public:
     // rect of element 0x35b, the mode icon -- not the whole panel, so the
     // portrait / stat / terrain row toggles (handleEvent) never reach it. Pure
     // geometry, like buttonClicked.
+    // The minimap window above the icon takes the click (panelWindowAt).
     bool modeIconClicked(const UiEvent& e, int side) const {
-        return e.type == UiEvent::MouseDown && !e.rightButton && modeIconRect(side).contains(e.x, e.y);
+        return e.type == UiEvent::MouseDown && !e.rightButton && panelWindowAt(e.x, e.y) &&
+               modeIconRect(side).contains(e.x, e.y);
+    }
+    // #137: true iff (x,y) is inside either unit-panel window. The floating
+    // minimap is a window above the panels, so a point under it is not a
+    // panel's. BattleScreen refuses a left click here during an AI half
+    // (unit-panel-strip.md "AI-half gate").
+    bool panelWindowAt(int x, int y) const {
+        return !minimapRect_.contains(x, y) && (panelRect(0).contains(x, y) || panelRect(1).contains(x, y));
     }
     static Rect messageRect();
     // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
@@ -417,11 +426,10 @@ public:
     bool minimapFocused() const { return minimapFocused_; }
 
     // The hovered button's hint string (battlefield.md's verbatim table) if
-    // the mouse is over a button with one; otherwise the last map-hover hint
-    // BattleScreen supplied via setMapHint() (empty string if neither
-    // applies). HUD chrome wins where the two would overlap -- a hovered
-    // button's own hint always takes priority, matching Task 12's design
-    // brief ("HUD chrome wins").
+    // the mouse is over a button with one; else the latched panel hint
+    // (#144, panelHoverHint below) if it has text; otherwise the last
+    // map-hover hint BattleScreen supplied via setMapHint() (empty string if
+    // none applies). HUD chrome wins where it would overlap the map hint.
     std::string messageText() const;
 
     // Task 12: BattleScreen calls this once per MouseMove that lands on the
@@ -433,6 +441,13 @@ public:
     // whenever the move lands on HUD chrome, so a stale map hint never lingers
     // once the pointer leaves the map.
     void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
+    // A direct message-bar write (the AI status, 00434b70's strings
+    // 662/663/664): the last write wins, so a latched panel hint gives way
+    // and stays away until the pointer enters another area.
+    void setStatusText(std::string text) {
+        panelHint_.clear();
+        mapHint_ = std::move(text);
+    }
 
     // The panel's three click-toggled rows (unit-panel-strip.md "Three toggles
     // per panel"): row 0 the portrait slot (leader box, "Toggle Leader Data"),
@@ -455,7 +470,7 @@ public:
     void toggleAllRows(int side);
 
     // Stage 11 Task 5: the shared truth backing the mode/orders icon's ON/OFF
-    // half (drawUnitPanel's own citation) -- BattleScreenInput::armCharge()/
+    // half (drawUnitPanel's own citation) -- BattleScreenInput::toggleCharge()/
     // chargeArmed()/clearChargeArmed() are the LOGIC-layer owner; these are
     // the pushed RENDER-state mirror this HUD reads at paint time, same
     // "push, don't pull" convention setUndoEnabled() already establishes for
@@ -497,6 +512,13 @@ private:
     // FUN_00478b00: new = 2 - (state == 2). An empty panel's row state is 0
     // (FUN_0047b590 / FUN_0047b510), so a toggle there always turns the row on.
     void toggleRow(int side, PanelRow row);
+    // #144: the panel message-bar area under (x,y), as side * kPanelHoverAreaCount
+    // + index into kPanelHoverAreas (battle_hud.cpp), or -1. The minimap
+    // window above a panel is not the panel.
+    int panelHoverAreaAt(int x, int y) const;
+    // input_HandleMsgBarCommand's (0042a150) text for that area, behind
+    // input_IsHoverCmdBlocked (0042ae30); "" when blocked or not ported.
+    std::string panelHoverHint(int area) const;
     int hoverButtonIndex() const;
     Rect clampedMinimapRect(int x, int y) const;
     // The "is this point HUD chrome" predicate handleEvent's return value is
@@ -539,6 +561,11 @@ private:
     // See rowExpanded()'s citation: [side][row], true = row state 2.
     std::array<std::array<bool, kPanelRows>, 2> rowExpanded_{};
     std::string mapHint_;
+    // #144: input_RouteMsgBarHover (0044fa80) redispatches only when the area
+    // changes, so the panel hint is computed on entering an area and kept;
+    // a stat-row click clears it (0x350's input_ResetMsgBarText).
+    int panelHoverArea_ = -1;
+    std::string panelHint_;
 
     int mapCols_ = 0, mapRows_ = 0;
     Rect minimapRect_{300, 40, 0, 0};

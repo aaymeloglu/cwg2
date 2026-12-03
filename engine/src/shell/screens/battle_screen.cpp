@@ -287,20 +287,17 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // on why checkBattleEnd already reads state at this same point).
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
-    // Stage 11 Task 5: a Charge armed during the ending half must not survive
-    // into the next one -- clears BOTH sides (belt-and-suspenders, matching
-    // enter()'s own "clean slate at a turn boundary" posture) rather than
-    // just `endingHalf`, since chargeArmed_ is genuinely per-side state with
-    // no other boundary that resets it.
-    input_.clearChargeArmed(0);
-    input_.clearChargeArmed(1);
+    // The half change resets the charge (state_AdvanceTurnLocal 004c4050:276 ->
+    // input_ResetSelectionUiState, after the player flip), both panels.
+    input_.resetCharge(0);
+    input_.resetCharge(1);
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
     // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. endHalf runs it
     // after the flip and before 004c02d0's arrivals and resets, the original's order (#80).
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
     const EndHalfResult result = TurnController::endHalf(
-        model_.state, RuleTables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_},
+        model_.state, input_.ruleTables(),
         [this](BattleState& state) {
             return sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map,
                                             tileInfo_, terrFx_, transFx_, input_.statRollInputsForRules())
@@ -900,58 +897,16 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     if (result.defenderRetreated) modalQueue_.push_back(kDefenderRetreatedText);
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);
 
-    // Trapped-destroy notice (owner report: a surrounded unit forced to
-    // retreat/rout just vanished off the board with no message at all).
-    // RE pin: `combat_DrlResolveRetreatOrDestroy` (`00498be0`) is the SAME
-    // function/step that produces the retreat notice just above -- on the
-    // MUTUALLY EXCLUSIVE "no legal retreat hex" branch (`combat.cpp`'s
-    // `resolveRetreatOrDestroy`'s own `trapped` outcome) it ALWAYS shows a
-    // modal too (`FUN_00483e50(0x66, class, 0, "NOTICE"/DAT_005e10ac,
-    // <one of two strings>)`), never a silent removal. There is no separate
-    // live "surrender mechanic" here (the CR-family surrender rules,
-    // 0x1e-0x23, are confirmed dead, dispatched only from the dead
-    // `combat_DoTheCombat` family) -- this IS the trapped-destroy case,
-    // just narrated with one of two flavor strings picked by an adjacency
-    // check on the attacker/defender hex pair (`FUN_004748a0`, confirmed by
-    // direct decompile to be a plain 6-neighbor membership test) -- this
-    // RESOLVES combat.md's own previously-open "destroyed-vs-surrendered
-    // branch selector" item: an ADJACENT (melee) attack takes the
-    // `g_BattleSurrenderedBySide` branch, `string_2.txt` id 31 ("The
-    // brigade had no choice but to surrender."); a NON-adjacent (ranged)
-    // attack takes the `g_BattleDestroyedBySide` branch, `string_3.txt` id
-    // 33 ("That unit's men could not take any more. They have all
-    // deserted."). Both branches show the modal unconditionally in the
-    // original; this port fires it unconditionally too, matching the
-    // retreat-notice/leader-modal treatment above -- NOT gated on
-    // `aiControlsCurrentSide()` (genuine attack-RESULT modals stay visible
-    // even during the AI's own half, per this file's own "MODALS (FIX
-    // ROUND)" citation; only outright rejections are silenced for the AI).
-    //
-    // Gated on `defenderTrappedDestroyed` (00498990 never traps the attacker), NOT
-    // on the coarser `kSurrenderDestroy` outcome kind. That kind ALSO covers the
-    // port's OTHER destroy site -- casualties alone zeroing a unit's men,
-    // `applyCasualtySeverity`'s own `evictUnit` call, which goes through
-    // `combat_DrlApplyCasualtySeverity` (`00462a60`, read in full) --
-    // decrements strength and tallies casualties, no modal, no board
-    // removal of its own. `combat_DrlResolveRetreatOrDestroy` is reached
-    // ONLY when a real rout/retreat morale check trips (the wrappers' own
-    // `piVar10[4]!=0` gate); nothing in the RE trail shows the original
-    // announcing a unit that simply ran out of men mid-attack. Announce-
-    // where-proven: this notice fires only for the morale-driven trapped
-    // path; the casualties-alone case stays silent (matching the original,
-    // as far as this pass traced it) -- revisit if evidence of an
-    // announcement there ever turns up. `AttackResult::defenderOutcomeKind`'s
-    // own citation still holds for the VIDEO-CLIP queue (both destroy
-    // origins ARE presentation-equivalent there, per av.md) -- only this
-    // notice needed the finer split.
-    {
-        const bool adjacentAttack =
-            hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1;
-        const std::string kSurrenderText = "The brigade had no choice but to surrender.";
-        const std::string kDesertedText =
-            "That unit's men could not take any more. They have all deserted.";
-        const std::string& destroyText = adjacentAttack ? kSurrenderText : kDesertedText;
-        if (result.defenderTrappedDestroyed) modalQueue_.push_back(destroyText);
+    // The trapped-destroy NOTICE: `combat_DrlResolveRetreatOrDestroy` (`00498be0`)
+    // on its "no legal retreat hex" branch always shows a modal, picking the
+    // text by an adjacency test on the attacker/defender hexes (`FUN_004748a0`):
+    // adjacent -> string 31, otherwise string 33. Not gated on an AI half
+    // (attack-result modals stay visible). Gated on `defenderTrappedDestroyed`,
+    // not on `kSurrenderDestroy`: that kind also covers a unit zeroed by
+    // casualties alone (`00462a60`, no modal).
+    if (result.defenderTrappedDestroyed) {
+        const bool adjacentAttack = hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1;
+        modalQueue_.push_back(adjacentAttack ? kTrappedSurrenderedText : kTrappedDesertedText);
     }
 
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
@@ -1351,6 +1306,7 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
             input_.rejectHint(r.reason, "");
         } else {
             hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
+            input_.resetCharge(model_.state.currentSide);  // 0044cbf0:29 -> 004175e0 -> 0042af20
             input_.recomputeMoveRange();           // MP just zeroed
             // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
             input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
@@ -1404,7 +1360,7 @@ bool BattleScreen::handleManualRallyClick(AppContext& ctx) {
     const std::optional<BattleScreenInput::ManualRallyRequest> req = input_.prepareManualRally();
     // No gesture at all (not routed / not this side's own selection) --
     // Stage 11 Task 5: `false` here is what lets the panel-click dispatch
-    // (battle_screen.cpp's own handleEvent) fall through to input_.armCharge()
+    // (battle_screen.cpp's own handleEvent) fall through to input_.toggleCharge()
     // instead -- a routed unit's own panel click is ALWAYS this gesture
     // (never the charge arm gesture), matching orders.md's own Flow step 1
     // citation ("the NON-routed branch, entered only once the routed/Rally
@@ -1915,6 +1871,15 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
+    // #137 [RE input_CanHumanAct 004869b0(1), the head of WM_LBUTTONDOWN in both
+    // panel procs, 00478560:68 / 0044e000:67]: during an AI half every left
+    // click inside a panel window is refused before its zone is hit-tested --
+    // row toggles, the mode icon, anywhere (panelClicksRefused). Silent: the
+    // refusal's sfx 0x41b is outside the SOUNDFX table (av.md). Hover, right
+    // clicks, the minimap and the button bars are other messages or other
+    // windows and pass.
+    if (e.type == UiEvent::MouseDown && !e.rightButton && panelClicksRefused() && hud_.panelWindowAt(e.x, e.y))
+        return;
     // Task 11: minimap drag/click-recenter and button hover all need a live
     // camera (viewport-rect math, click-to-recenter) -- forwarded before the
     // MouseMove early-return below so hud_ sees every mouse event this
@@ -1991,6 +1956,8 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             input_.playRow(kSoundFxButpressRow);
             if (undo_.undoLast(model_.state)) {
                 moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
+                // Undo 0x9cc3 (004d03b0:801-812) -> input_SelectUnitAndSync -> 0042af20.
+                input_.resetCharge(model_.state.currentSide);
                 hud_.setUndoEnabled(!undo_.empty());
                 input_.recomputeMoveRange();
             }
@@ -2028,15 +1995,15 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // resolves to (the panel's own displayed unit, hud_.lastSelected
         // (currentSide) -- NOT necessarily model_.selectedUnit, which a
         // right-click on any hex can move independently of either panel).
-        // Order-issuing (mutates moralePool/mp/outcomeCode on Yes), so
-        // gated on !aiTurn like every mutating button above. Stage 11 Task 5:
+        // During an AI half the click never gets here: the panel gate at the
+        // HUD forwarding site above refuses it (#137). Stage 11 Task 5:
         // a routed unit's own panel click is ALWAYS the Rally gesture, so
         // that's tried FIRST; handleManualRallyClick returning false (no
         // gesture -- not routed) means this click instead tries the Charge
-        // arm gesture (armCharge's own 00417d20 gate; a no-op, silent
-        // "nothing armed" if that gate fails too).
-        if (!aiTurn && !e.rightButton && hud_.modeIconClicked(e, model_.state.currentSide)) {
-            if (!handleManualRallyClick(ctx)) input_.armCharge();
+        // toggle (toggleCharge's own 00417d20 gate; a silent no-op if that
+        // gate fails too).
+        if (hud_.modeIconClicked(e, model_.state.currentSide)) {
+            if (!handleManualRallyClick(ctx)) input_.toggleCharge();
             return;
         }
         // Stage 6 Task 13: the Command Tent button opens the tent overlay.

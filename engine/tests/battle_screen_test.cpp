@@ -1863,8 +1863,8 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
 
-    const std::string kSurrenderText = "The brigade had no choice but to surrender.";
-    const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
+    const std::string kSurrenderText = kTrappedSurrenderedText;
+    const std::string kDesertedText = kTrappedDesertedText;
 
     // Non-adjacent (ranged/artillery) trapped destroy -> the "deserted"
     // flavor (string_3.txt id 33), the g_BattleDestroyedBySide branch.
@@ -1905,8 +1905,8 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
 
-    const std::string kSurrenderText = "The brigade had no choice but to surrender.";
-    const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
+    const std::string kSurrenderText = kTrappedSurrenderedText;
+    const std::string kDesertedText = kTrappedDesertedText;
     const std::string kRetreatNotice = kDefenderRetreatedText;
 
     // Ordinary retreat (a legal hex existed) -- the pre-existing retreat
@@ -4964,4 +4964,130 @@ TEST_CASE("Infeasible Specialist approach suppresses choice", "[stage13][charge-
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Stage 34 #137 [RE 004869b0(1) at the head of WM_LBUTTONDOWN, 00478560:68 /
+// 0044e000:67]: every left click inside a panel window is refused during an AI
+// half (unit-panel-strip.md "AI-half gate").
+// ---------------------------------------------------------------------------
+
+namespace {
+// The left stat rect (77,368,145,60) and the right one (320+90,368,145,60).
+constexpr int kLeftStatX = 149, kRightStatX = 320 + 160, kStatY = 398;
+// A panel spot no zone covers: below the left stat rect, above the name strip.
+constexpr int kLeftBlankX = 150, kLeftBlankY = 365 + 70;
+}  // namespace
+
+TEST_CASE("Stage 34 #137: during an AI half a left click on either panel is refused -- no row toggle "
+          "anywhere in either panel (the charge icon: charge_screen_test.cpp)", "[battle_screen]") {
+    using Row = BattleHud::PanelRow;
+    Harness h;
+    BattleModel m = makeTestModel(/*side=*/1);
+    m.state.aiControlled[0] = true;  // AI plays side 0, which opens
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(s.aiControlled(0));
+    REQUIRE(s.model().state.currentSide == 0);
+
+    for (const auto& [x, y] : {std::pair{kLeftStatX, kStatY}, std::pair{kRightStatX, kStatY},
+                               std::pair{40, kStatY}, std::pair{kLeftBlankX, kLeftBlankY}}) {
+        s.handleEvent(h.ctx, UiEvent::mouseDown(x, y));
+    }
+    for (int side = 0; side < 2; ++side) {
+        CHECK_FALSE(s.hud().rowExpanded(side, Row::kStat));
+        CHECK_FALSE(s.hud().rowExpanded(side, Row::kLeader));
+    }
+}
+
+TEST_CASE("Stage 34 #137: hotseat and the human's own half of a vs-AI battle are not refused",
+          "[battle_screen]") {
+    using Row = BattleHud::PanelRow;
+    SECTION("hotseat: no AI seat at all") {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        s.handleEvent(h.ctx, UiEvent::mouseDown(kLeftStatX, kStatY));
+        s.handleEvent(h.ctx, UiEvent::mouseDown(kRightStatX, kStatY));
+        CHECK(s.hud().rowExpanded(0, Row::kStat));
+        CHECK(s.hud().rowExpanded(1, Row::kStat));
+    }
+    SECTION("vs AI, the human's own half: both panels still toggle") {
+        Harness h;
+        BattleModel m = makeTestModel();
+        m.state.aiControlled[1] = true;  // AI plays side 1; side 0 (the human) opens
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE_FALSE(s.aiControlled(0));
+        s.handleEvent(h.ctx, UiEvent::mouseDown(kLeftStatX, kStatY));
+        s.handleEvent(h.ctx, UiEvent::mouseDown(kRightStatX, kStatY));
+        CHECK(s.hud().rowExpanded(0, Row::kStat));
+        CHECK(s.hud().rowExpanded(1, Row::kStat));
+    }
+}
+
+TEST_CASE("Stage 34 #137 [RE 004869b0: g_LocalPlayerSide, never written in computer-vs-computer]: with "
+          "both sides AI, side 0's half passes and side 1's is refused",
+          "[battle_screen]") {
+    using Row = BattleHud::PanelRow;
+    for (const int side : {0, 1}) {
+        CAPTURE(side);
+        Harness h;
+        BattleModel m = makeTestModel();
+        m.state.aiControlled = {true, true};
+        m.state.currentSide = side;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE_FALSE(s.turnModalOpen());
+        REQUIRE(s.model().state.currentSide == side);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(kLeftStatX, kStatY));
+        CHECK(s.hud().rowExpanded(0, Row::kStat) == (side == 0));
+    }
+}
+
+TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hover still reaches the HUD",
+          "[battle_screen]") {
+    Harness h;
+    BattleModel m = makeTestModel(/*side=*/1);
+    m.state.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(s.aiControlled(0));
+
+    const Rect content = s.hud().minimapContentRect();
+    const int col0 = s.camera()->scrollCol();
+    const int row0 = s.camera()->scrollRow();
+    s.handleEvent(h.ctx, UiEvent::mouseDown(content.x + content.w - 2, content.y + content.h - 2));
+    CHECK((s.camera()->scrollCol() != col0 || s.camera()->scrollRow() != row0));
+
+    // Button hover is a MouseMove through the same forwarding site.
+    const Rect undo = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 0);
+    s.handleEvent(h.ctx, UiEvent::mouseMove(undo.x + 2, undo.y + 2));
+    CHECK(s.hud().messageText() == "Undo");
+
+    // Panel hover is not gated either (#144): the portrait's hint shows.
+    s.handleEvent(h.ctx, UiEvent::mouseMove(40, 398));
+    CHECK(s.hud().messageText() == "Toggle Leader Data");
+
+    // The minimap floats above the panels: dragged down over the left panel, a
+    // click on its content there still reaches it.
+    const Rect mm = s.hud().minimapRect();
+    s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));
+    s.handleEvent(h.ctx, UiEvent::mouseMove(5, BattleHud::panelRect(0).y + 2));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(5, BattleHud::panelRect(0).y + 2));
+    const Rect moved = s.hud().minimapContentRect();
+    const int px = moved.x + 1, py = moved.y + 5;
+    REQUIRE(moved.contains(px, py));
+    REQUIRE(BattleHud::panelRect(0).contains(px, py));
+    const int col1 = s.camera()->scrollCol();
+    const int row1 = s.camera()->scrollRow();
+    s.handleEvent(h.ctx, UiEvent::mouseDown(px, py));
+    CHECK((s.camera()->scrollCol() != col1 || s.camera()->scrollRow() != row1));
 }

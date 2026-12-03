@@ -383,8 +383,9 @@ public:
     void devFinishEndTurn(AppContext& ctx) { finishEndTurn(ctx); }
     // AI-half message-bar status text (Wave 8 Task S: strings 662/663/664 --
     // NOT str-656, which the port never shows at all, see
-    // ai_turn_driver.h's own "str-656" citation). Reuses the SAME
-    // hud_.setMapHint()/messageText() lane the human's own mouse-hover map
+    // ai_turn_driver.h's own "str-656" citation). hud_.setStatusText: a
+    // direct bar write that also drops a latched panel hint (#144), into the
+    // SAME messageText() lane the human's own mouse-hover map
     // hint and rejectHint()'s own rejection hint already share
     // (BattleScreenInput's own citations) -- non-blocking, pure text, no
     // modal. AiTurnDriver is the only caller. handleEvent's own MouseMove
@@ -392,7 +393,7 @@ public:
     // aiControlsCurrentSide() is true (this method's own sibling gate,
     // right there), so nothing here gets stomped mid-half by the human's
     // own idle mouse movement while just watching the AI's half play out.
-    void devSetAiStatusHint(const std::string& text) { hud_.setMapHint(text); }
+    void devSetAiStatusHint(const std::string& text) { hud_.setStatusText(text); }
 
     // Captures state (including stack order), both RNG streams, AI history
     // and seat/selection settings. The save UI supplies scenarioStem and
@@ -438,6 +439,15 @@ private:
     // cited here rather than silently narrowed.
     bool aiControlsCurrentSide() const {
         return model_.state.aiControlled[size_t(model_.state.currentSide)];
+    }
+    // #137, input_CanHumanAct (004869b0(1)): refuses an AI half unless it is
+    // the half of g_LocalPlayerSide. That is the human's side in a vs-AI game;
+    // in computer-vs-computer nothing writes it (.bss zero), so side 0's half
+    // passes there.
+    bool panelClicksRefused() const {
+        const auto& ai = model_.state.aiControlled;
+        if (!aiControlsCurrentSide()) return false;
+        return !(ai[0] && ai[1] && model_.state.currentSide == 0);
     }
 
     // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
@@ -600,7 +610,7 @@ private:
     // handleEvent's own Yes/No branch to commit.
     // Returns false iff `prepareManualRally()` found no gesture at all (not
     // routed / not this side's own selection) -- Stage 11 Task 5: the panel-
-    // click dispatch (handleEvent) falls through to input_.armCharge() on
+    // click dispatch (handleEvent) falls through to input_.toggleCharge() on
     // false, since a routed unit's own panel click is ALWAYS the Rally
     // gesture, never the Charge arm gesture (orders.md's own Flow step 1
     // "the NON-routed branch, entered only once the routed/Rally branch has

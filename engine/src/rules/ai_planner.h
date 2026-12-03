@@ -249,7 +249,7 @@ int countEnemiesWithinRange(const BattleState& state, int unitIdx, int hexId, in
 
 // ai_DrlShouldCharge (`FUN_004373d0`, Stage 11 Task 6, orders.md "AI
 // verdict"): the AI seat's OWN charge decision, the executor-side analog of
-// the human's `armCharge()` panel gesture -- `ai_DrlProcessOrderMessage`
+// the human's `toggleCharge()` panel gesture -- `ai_DrlProcessOrderMessage`
 // (`00476e60:266-277`) calls this (as `unit`/`targetHexId`) right before an
 // AI melee attack, and sets the charge flag when it returns true. Ported
 // off `re/export/decomp/004373d0_FUN_004373d0.c`, verbatim order:

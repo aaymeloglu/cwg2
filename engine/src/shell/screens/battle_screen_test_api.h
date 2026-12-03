@@ -79,6 +79,10 @@ struct BattleScreenTestApi {
     // (BattleScreenInput::chargeArmed(), battle_screen_input.h's own citation)
     // -- charge_screen_test.cpp's own primary state-assertion hook.
     static bool devChargeArmedForTest(const BattleScreen& s, int side) { return s.input_.chargeArmed(side); }
+    static bool devChargeRowSetForTest(const BattleScreen& s, int side) { return s.input_.chargeRowSet(side); }
+    static int devUnitVoiceCount(const BattleScreen& s, SoundFxAction action) {
+        return s.input_.unitVoiceCountForTest(action);
+    }
     // BattleScreenInput::setAfterApproachMoveForTest: runs between an approach move and its attack.
     static void setAfterApproachMoveForTest(BattleScreen& s, std::function<void(BattleState&)> hook) {
         s.input_.setAfterApproachMoveForTest(std::move(hook));
