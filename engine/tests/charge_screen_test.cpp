@@ -2,7 +2,7 @@
 // "1b. Charge"): the unit-panel arm gesture + voice, the mode/orders icon,
 // refusals, the confirm modal, and the committed replay. Term-level planCharge/
 // resolveAttack coverage already lives in charge_test.cpp (Task 3/4); this file
-// is the INTEGRATION layer -- BattleScreenInput's armCharge()/chargeArmed()/
+// is the INTEGRATION layer -- BattleScreenInput's toggleCharge()/chargeArmed()/
 // issueAttackOrderWithChoice, BattleHud's selectedUnitMode()/mode-icon blit, and
 // BattleScreen's charge confirm modal (the S10-5 fold's own ModalKind::kCharge).
 //
@@ -51,7 +51,7 @@ namespace {
 
 // kUnitTypeTextWithMp (battle_screen_test_util.h's own Harness default is
 // kUnitTypeText, no MP/Charge columns) plus a "Charge?" column
-// (armCharge()'s own 00417d20 gate + selectedUnitMode's 00417bc0 ladder, both
+// (toggleCharge()'s own 00417d20 gate + selectedUnitMode's 00417bc0 ladder, both
 // reading UNITTYPE.TXT's own "Charge?" header) -- an ADDITIVE variant, same
 // "not a shared-fixture edit" precedent kUnitTypeTextWithMp's own citation in
 // battle_screen_test.cpp established. 9001 (Infantry, class 4 -- the HQ type
@@ -344,17 +344,100 @@ TEST_CASE("selectedUnitMode [RE 00417bc0]: class 1 formation 1 needs mp>6 (mp==6
 // Arm gesture [RE 00417d20:29-41]
 // ---------------------------------------------------------------------------
 
-TEST_CASE("[RE 00417d20:29-41] panel click on an own-side non-routed unit with mp>1 and Charge?=1 arms "
-          "the charge; a second click stays armed (idempotent)") {
+TEST_CASE("#142 [RE 00417d20:29-41, ui_FlipPanelRowState 00478b00]: the mode-icon click toggles -- arm "
+          "with the Charge voice, disarm silently, arm again") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     BattleScreen s(makeChargeableAttackModel());
     enterAndDismissTurnModal(s, h.ctx);
+    auto voices = [&] { return BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kCharge); };
 
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
-    clickConfedModeIcon(s, h.ctx);
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    clickConfedModeIcon(s, h.ctx);  // row 1: arm
     CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK(s.hud().chargeArmed(0));
+    CHECK(voices() == 1);
+    clickConfedModeIcon(s, h.ctx);  // row 2: disarm, no voice
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK_FALSE(s.hud().chargeArmed(0));
+    CHECK(voices() == 1);
+    clickConfedModeIcon(s, h.ctx);  // row 1 again: arm
+    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK(voices() == 2);
+}
+
+TEST_CASE("#142 [RE input_ResetSelectionUiState 0042af20 via input_SelectUnitAndSync 00417010:141]: a "
+          "friendly right-click, the same unit included, resets the row, so the next click arms") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
     clickConfedModeIcon(s, h.ctx);
-    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // idempotent -- still armed, no crash/toggle-off
+    REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+
+    const ScreenXY own = hexToScreen(*s.camera(), 5, 5);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(own.x + 35, own.y + 30, /*right=*/true));
+    REQUIRE(*s.model().selectedUnit == 0);
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    clickConfedModeIcon(s, h.ctx);
+    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // armed, not a stale disarm
+}
+
+TEST_CASE("#142 [RE 0045dc00:85 -> 0042af20]: a formation change resets the row and the flag") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kFormationButtonIndex, /*side=*/0);
+    const int formationBefore = s.model().state.units[0].formation;
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + 2, btn.y + 2));
+    REQUIRE(s.model().state.units[0].formation != formationBefore);
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+}
+
+TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the row; a refused one leaves "
+          "it set, so the next click disarms") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    SECTION("executed (a free Charge)") {
+        BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90), /*rngSeed=*/42);
+        enterAndDismissTurnModal(s, h.ctx);
+        clickConfedModeIcon(s, h.ctx);
+        s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+        REQUIRE(s.model().state.units[0].fired);
+        CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    }
+    SECTION("refused (code 7, kLosingHeart)") {
+        BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/99, /*attackerSupply=*/8,
+                                                 /*moralePool=*/1000, /*attackerStat7=*/60));
+        enterAndDismissTurnModal(s, h.ctx);
+        clickConfedModeIcon(s, h.ctx);
+        s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+        REQUIRE_FALSE(s.model().state.units[0].fired);
+        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // the Stage 11 clear (S15-D27)
+        CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        clickConfedModeIcon(s, h.ctx);  // row 2: the disarm branch, nothing armed
+        CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+        clickConfedModeIcon(s, h.ctx);
+        CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    }
+}
+
+TEST_CASE("#142 [RE 004c4050:276 -> 0042af20, after the player flip]: the half change resets both rows") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    if (s.resupplyModalOpen()) BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 1));
 }
 
 TEST_CASE("Stage 33 [RE 0043d060 zones 0x35d/0x35e]: a click on the portrait, stat or terrain rect "
@@ -407,6 +490,7 @@ TEST_CASE("[RE 00417d20] a routed unit's own panel click is ALWAYS the Rally ges
     clickConfedModeIcon(s, h.ctx);
     CHECK(BattleScreenTestApi::rallyModalOpen(s));   // the Rally gesture applied instead
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));  // 417d8f: 0x502 twice or not at all
 }
 
 // ---------------------------------------------------------------------------
@@ -1147,7 +1231,7 @@ TEST_CASE("[INV] drawUnitPanel blits the Union row's own charge-on cell for the 
     // TurnController::endHalf() resets the INCOMING side's own mp to
     // unitFullMp() -- UNITTYPE.TXT's own "MP" column, 5 for row 9002
     // (kUnitTypeTextWithCharge) -- overwriting the roster's movePoints=10
-    // stamped above regardless. armCharge()'s own gate only needs mp>1 (so
+    // stamped above regardless. toggleCharge()'s own gate only needs mp>1 (so
     // arming below still succeeds at mp=5, which is why this test's OWN
     // first two failing runs got past the REQUIRE just above and only
     // tripped on the render sample) but selectedUnitMode's class-1-

@@ -5051,4 +5051,19 @@ TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hove
     const Rect undo = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 0);
     s.handleEvent(h.ctx, UiEvent::mouseMove(undo.x + 2, undo.y + 2));
     CHECK(s.hud().messageText() == "Undo");
+
+    // The minimap floats above the panels: dragged down over the left panel, a
+    // click on its content there still reaches it.
+    const Rect mm = s.hud().minimapRect();
+    s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));
+    s.handleEvent(h.ctx, UiEvent::mouseMove(5, BattleHud::panelRect(0).y + 2));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(5, BattleHud::panelRect(0).y + 2));
+    const Rect moved = s.hud().minimapContentRect();
+    const int px = moved.x + 1, py = moved.y + 5;
+    REQUIRE(moved.contains(px, py));
+    REQUIRE(BattleHud::panelRect(0).contains(px, py));
+    const int col1 = s.camera()->scrollCol();
+    const int row1 = s.camera()->scrollRow();
+    s.handleEvent(h.ctx, UiEvent::mouseDown(px, py));
+    CHECK((s.camera()->scrollCol() != col1 || s.camera()->scrollRow() != row1));
 }

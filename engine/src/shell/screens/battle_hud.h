@@ -330,7 +330,7 @@ public:
     // click gesture its Rally destination (input_HandleUnitActionClick's
     // own outcomeCode==2 top-level branch); Stage 11 Task 5 (orders.md
     // "1b. Charge") then landed the Charge half of the SAME gesture --
-    // BattleScreenInput::armCharge() plays SoundFxAction::kCharge (Action 4)
+    // BattleScreenInput::toggleCharge() plays SoundFxAction::kCharge (Action 4)
     // on the non-routed branch of this same panel click, so the deferral
     // this comment used to flag no longer applies to either branch.
     static Rect panelRect(int side);
@@ -462,7 +462,7 @@ public:
     void toggleAllRows(int side);
 
     // Stage 11 Task 5: the shared truth backing the mode/orders icon's ON/OFF
-    // half (drawUnitPanel's own citation) -- BattleScreenInput::armCharge()/
+    // half (drawUnitPanel's own citation) -- BattleScreenInput::toggleCharge()/
     // chargeArmed()/clearChargeArmed() are the LOGIC-layer owner; these are
     // the pushed RENDER-state mirror this HUD reads at paint time, same
     // "push, don't pull" convention setUndoEnabled() already establishes for

@@ -16,6 +16,7 @@ std::optional<std::string> BattleScreenInput::voiceForUnit(int unitIdx, SoundFxA
 }
 
 void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
+    ++unitVoicePlays_[int(action)];
     if (!sfx_) return;
     if (const auto wav = voiceForUnit(unitIdx, action)) sfx_->play(*wav);
 }
@@ -196,12 +197,13 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
 
     // 0045dc00's kind-2 fatigue at the player's difficulty and the turn's day-phase boost (orders.h).
-    const RuleTables tables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_};
-    const OrderResult result = applyFormationToggle(model_.state, unitIdx, tables, &undo_, statRollInputsForRules());
+    const OrderResult result =
+        applyFormationToggle(model_.state, unitIdx, ruleTables(), &undo_, statRollInputsForRules());
     if (!result.ok) {
         rejectHint(result.reason, "");
         return result;
     }
+    resetCharge(model_.state.currentSide);  // 0045dc00:85 -> input_SelectUnitAndSync -> 0042af20
 
     hud_.setUndoEnabled(!undo_.empty());
     // orders.md §3b: formation shifts the terrain-cost table's own lookup
@@ -229,6 +231,7 @@ OrderResult BattleScreenInput::issueDigIn() {
     }
 
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
+    resetCharge(model_.state.currentSide);  // 0044cda0:25 -> input_SelectUnitAndSync -> 0042af20
     recomputeMoveRange();  // MP just zeroed -> everything shades
     // input_ApplyDigInCommand (0044cda0, av.md): Action 5=Digin.
     playUnitVoice(unitIdx, SoundFxAction::kDigin);
@@ -248,7 +251,7 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
 
 std::optional<int> BattleScreenInput::resolvePanelUnit(int side) const {
     // Stage 10 Task 12 fix round (spec review MAJOR), shared by
-    // prepareManualRally() and armCharge() (Stage 11 Task 5 fold -- both
+    // prepareManualRally() and toggleCharge() (Stage 11 Task 5 fold -- both
     // used to carry this identical 4-line block): the panel click targets
     // the unit the CLICKED PANEL is showing (battle_hud.h's own
     // noteSelection/lastSelected citation -- "each [panel] persists
@@ -279,7 +282,7 @@ std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::prepareM
     const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
     // input_HandleUnitActionClick's own outcomeCode==2 top-level branch: a
     // routed panel unit is this gesture (Rally); a NON-routed one is the
-    // sibling branch armCharge() answers instead (Stage 11 Task 5) -- this
+    // sibling branch toggleCharge() answers instead (Stage 11 Task 5) -- this
     // method only ever resolves the Rally question, so a non-routed unit is
     // simply "no gesture" here, not a refusal.
     if (!isRouted(unit)) return std::nullopt;
@@ -292,15 +295,9 @@ std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::prepareM
     return req;
 }
 
-bool BattleScreenInput::armCharge() {
-    // Stage 11 Task 5 [RE 00417d20:29-41]: the NON-routed branch, entered
-    // only once the routed/Rally branch has already been ruled out --
-    // BattleScreen's own panel-click dispatch tries handleManualRallyClick
-    // FIRST (its own prepareManualRally() already returns nullopt for a
-    // non-routed unit, matching the pin's own top-level branch order), so by
-    // the time this runs the panel's own displayed unit is known not to be
-    // routed; the isRouted() check below is defense-in-depth for a direct
-    // caller (e.g. a test), not load-bearing dispatch order.
+bool BattleScreenInput::toggleCharge() {
+    // [RE 00417d20:29-41] The non-routed branch; BattleScreen tries the Rally
+    // branch first, so isRouted() below only guards a direct caller.
     const int side = model_.state.currentSide;
     const std::optional<int> shown = resolvePanelUnit(side);
     if (!shown) return false;
@@ -311,16 +308,17 @@ bool BattleScreenInput::armCharge() {
     const int chargeCol = findColumn(unitTypes_, "Charge?");
     if (cellIntAt(unitTypes_, unit.unitTypeIdx, chargeCol, 0) == 0) return false;
 
-    // Arms every time (set true, not toggled): a second click on an
-    // already-armed unit re-plays the Charge voice and leaves it armed. The
-    // original toggles: input_HandleUnitActionClick is called with the charge
-    // row (param_2 3 / 7) and reads that row's own state, so state 1 arms
-    // (voice, DAT_004f4924 = 1) and state 2 disarms (DAT_004f4924 = 0); the
-    // 0x502 for zone 0x35d then flips the row via FUN_00478b00(3). Not ported:
-    // an existing deviation, #142.
-    chargeArmed_[size_t(side)] = true;
-    hud_.setChargeArmed(side, true);  // push the render-state mirror -- see its own citation
-    playUnitVoice(unitIdx, SoundFxAction::kCharge);
+    // State 1 arms with the Charge voice (action 4) and sets DAT_004f4924;
+    // state 2 clears it. Then the zone's 0x502 flips the row (00478b00).
+    bool& rowSet = chargeRowSet_[size_t(side)];
+    if (!rowSet) {
+        chargeArmed_[size_t(side)] = true;
+        hud_.setChargeArmed(side, true);  // the icon's render mirror
+        playUnitVoice(unitIdx, SoundFxAction::kCharge);
+    } else {
+        clearChargeArmed(side);
+    }
+    rowSet = !rowSet;
     return true;
 }
 

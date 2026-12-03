@@ -245,50 +245,51 @@ public:
     // shot-injection point (BattleScreenTestApi::devFinishIndirectShot).
     AttackResult finishIndirect(int unitIdx, const IndirectShot& shot);
 
-    // ---- Stage 11 Task 5: Charge (orders.md "1b. Charge") -----------------
-    // The arm gesture -- `input_HandleUnitActionClick`'s (`00417d20:29-41`)
-    // NON-routed branch, entered only once handleManualRallyClick's own
-    // routed/Rally branch has already been ruled out (BattleScreen's panel-
-    // click dispatch tries that FIRST, same "arm gesture is the routed
-    // branch's sibling, not its replacement" reading the pin's own Flow
-    // step 1 establishes). Gate: `hud_.lastSelected(currentSide)` names an
-    // own-side unit (same "the panel's OWN displayed unit, not model_.
-    // selectedUnit" framing prepareManualRally's own fix-round citation
-    // documents), `mp > 1`, and UNITTYPE.TXT's own "Charge?" column != 0 for
-    // that unit's type. Arms every time the gate passes, not toggled; the
-    // original's click toggles the charge row's own state (arm at 1, disarm
-    // at 2), a deviation tracked as #142 (this method's .cpp citation). Returns
-    // whether the gesture actually armed anything (false = gate failed, no
-    // state change, no voice) so BattleScreen's panel-click dispatch can
-    // fall through cleanly. Plays SoundFxAction::kCharge (SOUNDFX action 4)
-    // on success via the SAME playUnitVoice lane every other order-issuing
-    // gesture uses.
-    bool armCharge();
+    // ---- Charge (orders.md "1b. Charge"; unit-panel-strip.md "Charge row") ----
+    // The mode-icon click, `input_HandleUnitActionClick`'s (`00417d20:29-41`)
+    // non-routed branch: BattleScreen tries handleManualRallyClick first, the
+    // routed branch, which leaves the charge row alone (`417d8f` sends 0x502
+    // twice or not at all). Gate: the side's own panel unit
+    // (resolvePanelUnit), not routed, `mp > 1`, and UNITTYPE "Charge?" != 0.
+    // A failed gate changes nothing and returns false. Otherwise the click
+    // toggles on the charge row's state (row 3 / 7): row clear (state 1) arms
+    // and plays SoundFxAction::kCharge, row set (state 2) disarms silently,
+    // then the row flips (`ui_FlipPanelRowState` 00478b00). Returns true.
+    bool toggleCharge();
     bool chargeArmed(int side) const {
         return (side == 0 || side == 1) && chargeArmed_[size_t(side)];
     }
-    // Drops the armed flag for `side` with NO side effect beyond that (no
-    // voice, no notice) -- used by noteSelection() (a fresh selection
-    // invalidates any earlier arm) and by the attack path (armCharge's own
-    // "any attack by the unit clears" contract, issueAttackOrderWithChoice's
-    // own .cpp citation). Also pushes the cleared state into hud_ (the mode-
-    // icon's own render-state mirror, battle_hud.h's own setChargeArmed
-    // citation) so the icon and the logic-layer truth can never drift.
+    // The charge row at state 2, i.e. the last toggle armed.
+    bool chargeRowSet(int side) const {
+        return (side == 0 || side == 1) && chargeRowSet_[size_t(side)];
+    }
+    // Drops the armed flag for `side` and nothing else, the row included: the
+    // attack paths' "any attack by the unit clears" (issueAttackOrderWithChoice;
+    // ledger S15-D27). Also pushes the cleared state into hud_ (the mode
+    // icon's render mirror, battle_hud.h's setChargeArmed).
     void clearChargeArmed(int side) {
         if (side == 0 || side == 1) chargeArmed_[size_t(side)] = false;
         hud_.setChargeArmed(side, false);
     }
-    // Stage 11 Task 5 fold: the ONE funnel every hud_.noteSelection() call in
-    // this codebase now goes through (this file's own right-click cycle,
-    // and BattleScreen's devSelectHex/aiSelectUnit/selectFirstPlayerUnit) --
-    // clears `side`'s charge-armed flag alongside the note, so a fresh
-    // selection can never leave a stale arm pointed at whatever unit used to
-    // be shown. Public (not the private helper the brief's own first-pass
-    // framing suggested) precisely because 3 of its 4 call sites are on
-    // BattleScreen, not this class.
+    // `input_ResetSelectionUiState` (0042af20): the flag goes to 0 and the
+    // playing side's charge row back to 1. The original also runs the row half
+    // alone after every executed attack (`00490290`). Called wherever the
+    // original runs it: noteSelection, an executed attack (finalizeAttack),
+    // the formation, Dig In and Rest applies, and the half change.
+    void resetCharge(int side) {
+        if (side == 0 || side == 1) chargeRowSet_[size_t(side)] = false;
+        clearChargeArmed(side);
+    }
+    // The ONE funnel every hud_.noteSelection() call goes through (this file's
+    // right-click cycle, and BattleScreen's devSelectHex/aiSelectUnit/
+    // selectFirstPlayerUnit). A friendly selection is `input_SelectUnitAndSync`
+    // (00417010:141), which resets the charge. An enemy selection doesn't reset
+    // in the original (00417010:122), but resetting that side here is
+    // unobservable: its row can't be clicked until its own half, which resets
+    // it again.
     void noteSelection(int side, int unitIdx) {
         hud_.noteSelection(side, unitIdx);
-        clearChargeArmed(side);
+        resetCharge(side);
     }
 
     // Paid human consent binds the complete route, Charge terms, and unit
@@ -395,7 +396,7 @@ public:
     // construction, always a currentSide unit when set, so there is no
     // separate same-side check to make. Validates ROUTED before calling
     // into rules at all: a non-routed panel unit is Stage 11 Task 5's own
-    // Charge arm gesture instead (armCharge() answers that branch; this
+    // Charge arm gesture instead (toggleCharge() answers that branch; this
     // method only ever resolves the Rally question) -- nullopt here means
     // "no gesture", matching prepareRestModal's own nullopt shape for
     // "nothing to open". Once routed, delegates the
@@ -491,6 +492,8 @@ public:
     // The ONE builder of the 00466b80 inputs every shell roll passes (the human formation
     // toggle, dig-in, and BattleScreen's rest and half-boundary sweeps): Prefs difficulty, the
     // turn's day-phase boost, no decrement log (only resolveAttack records DEC|).
+    // The rule tables every rules-layer call here takes (ledger S28-1).
+    RuleTables ruleTables() const { return {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}; }
     StatRollInputs statRollInputsForRules() const {
         return StatRollInputs{difficultyForRules(), dayPhaseBonusForRules(), /*log=*/nullptr};
     }
@@ -506,6 +509,11 @@ public:
     int rowPlayCountForTest(size_t rowIndex) const {
         const auto it = rowPlays_.find(rowIndex);
         return it == rowPlays_.end() ? 0 : it->second;
+    }
+    // Same class: how many times playUnitVoice(_, action) has been requested.
+    int unitVoiceCountForTest(SoundFxAction action) const {
+        const auto it = unitVoicePlays_.find(int(action));
+        return it == unitVoicePlays_.end() ? 0 : it->second;
     }
     // The centralized rejection path the move, formation and dig-in orders here
     // (and battle_screen.cpp's own Rest confirm-handler) funnel through (attack
@@ -597,7 +605,7 @@ private:
     AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
 
     // Stage 11 Task 5 fold: the shared "which unit is THIS panel showing"
-    // resolution prepareManualRally() and armCharge() both need (own
+    // resolution prepareManualRally() and toggleCharge() both need (own
     // citation, at the definition) -- nullopt for an unset or stale/
     // out-of-range lastSelected() index, never a crash.
     std::optional<int> resolvePanelUnit(int side) const;
@@ -639,13 +647,12 @@ private:
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
     std::optional<PendingIndirectFire> pendingIndirectFire_;
-    // Stage 11 Task 5: armCharge's own truth (chargeArmed()/clearChargeArmed()
-    // above are thin accessors over this) -- per-side since the arm gesture
-    // is scoped to whichever unit hud_.lastSelected(side) currently names for
-    // that side's own panel, mirroring pendingManualRally_'s "per-purpose
-    // payload, not modal-owner state" framing (battle_screen.h's own S10-5
-    // fold citation).
+    // The charge flag (`DAT_004f4924`), per side since each side's own panel
+    // arms it; and the charge row's state 2 (`DAT_005286c8[3|7] == 2`). At
+    // click time the playing side's row is 1 or 2, never 0 (every reset runs
+    // after the player flip), so a bool holds it.
     std::array<bool, 2> chargeArmed_{};
+    std::array<bool, 2> chargeRowSet_{};
     std::optional<PendingChargeAttack> pendingChargeAttack_;
     std::optional<PendingFlankConfirm> pendingFlankConfirm_;
     std::optional<PendingOrderNotice> pendingOrderNotice_;
@@ -654,6 +661,7 @@ private:
     std::optional<std::unordered_set<int>> attackRange_;
     std::optional<std::unordered_set<int>> indirectBlind_;
     std::unordered_map<size_t, int> rowPlays_;  // rowPlayCountForTest
+    std::unordered_map<int, int> unitVoicePlays_;  // unitVoiceCountForTest, keyed by SoundFxAction
     std::function<void(BattleState&)> afterApproachMoveForTest_;
 };
 

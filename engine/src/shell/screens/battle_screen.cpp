@@ -287,20 +287,17 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // on why checkBattleEnd already reads state at this same point).
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
-    // Stage 11 Task 5: a Charge armed during the ending half must not survive
-    // into the next one -- clears BOTH sides (belt-and-suspenders, matching
-    // enter()'s own "clean slate at a turn boundary" posture) rather than
-    // just `endingHalf`, since chargeArmed_ is genuinely per-side state with
-    // no other boundary that resets it.
-    input_.clearChargeArmed(0);
-    input_.clearChargeArmed(1);
+    // The half change resets the charge (state_AdvanceTurnLocal 004c4050:276 ->
+    // input_ResetSelectionUiState, after the player flip), both panels.
+    input_.resetCharge(0);
+    input_.resetCharge(1);
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
     // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. endHalf runs it
     // after the flip and before 004c02d0's arrivals and resets, the original's order (#80).
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
     const EndHalfResult result = TurnController::endHalf(
-        model_.state, RuleTables{unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_},
+        model_.state, input_.ruleTables(),
         [this](BattleState& state) {
             return sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map,
                                             tileInfo_, terrFx_, transFx_, input_.statRollInputsForRules())
@@ -1309,6 +1306,7 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
             input_.rejectHint(r.reason, "");
         } else {
             hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
+            input_.resetCharge(model_.state.currentSide);  // 0044cbf0:29 -> 004175e0 -> 0042af20
             input_.recomputeMoveRange();           // MP just zeroed
             // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
             input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
@@ -1362,7 +1360,7 @@ bool BattleScreen::handleManualRallyClick(AppContext& ctx) {
     const std::optional<BattleScreenInput::ManualRallyRequest> req = input_.prepareManualRally();
     // No gesture at all (not routed / not this side's own selection) --
     // Stage 11 Task 5: `false` here is what lets the panel-click dispatch
-    // (battle_screen.cpp's own handleEvent) fall through to input_.armCharge()
+    // (battle_screen.cpp's own handleEvent) fall through to input_.toggleCharge()
     // instead -- a routed unit's own panel click is ALWAYS this gesture
     // (never the charge arm gesture), matching orders.md's own Flow step 1
     // citation ("the NON-routed branch, entered only once the routed/Rally
@@ -2000,10 +1998,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // a routed unit's own panel click is ALWAYS the Rally gesture, so
         // that's tried FIRST; handleManualRallyClick returning false (no
         // gesture -- not routed) means this click instead tries the Charge
-        // arm gesture (armCharge's own 00417d20 gate; a no-op, silent
-        // "nothing armed" if that gate fails too).
+        // toggle (toggleCharge's own 00417d20 gate; a silent no-op if that
+        // gate fails too).
         if (hud_.modeIconClicked(e, model_.state.currentSide)) {
-            if (!handleManualRallyClick(ctx)) input_.armCharge();
+            if (!handleManualRallyClick(ctx)) input_.toggleCharge();
             return;
         }
         // Stage 6 Task 13: the Command Tent button opens the tent overlay.

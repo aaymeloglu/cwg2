@@ -600,7 +600,7 @@ private:
     // handleEvent's own Yes/No branch to commit.
     // Returns false iff `prepareManualRally()` found no gesture at all (not
     // routed / not this side's own selection) -- Stage 11 Task 5: the panel-
-    // click dispatch (handleEvent) falls through to input_.armCharge() on
+    // click dispatch (handleEvent) falls through to input_.toggleCharge() on
     // false, since a routed unit's own panel click is ALWAYS the Rally
     // gesture, never the Charge arm gesture (orders.md's own Flow step 1
     // "the NON-routed branch, entered only once the routed/Rally branch has

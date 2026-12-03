@@ -100,6 +100,9 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
                                               {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_},
                                               rng_, &undo_, opts);
     if (result.ok) {
+        // The wrappers' 00490290 and input_SelectUnitAndSync (0048aba0:407,760)
+        // reset the attacker's panel after every executed attack.
+        resetCharge(model_.state.units[size_t(unitIdx)].side);
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
         // av.md's combat-sound-timing citation: sound plays BEFORE the result
