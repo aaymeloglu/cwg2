@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <utility>
 #include <filesystem>
 
 #include "corpus_util.h"
@@ -305,11 +306,19 @@ TEST_CASE("corpus: TRANSFX.TXT's Graphic ids span the thumbnail sheet's 22 cells
     CHECK(lo == 0);
     CHECK(hi == 21);
     // re/notes/unit-panel-strip.md "Oracle shots with a thumbnail": the words the oracle shots carry.
-    CHECK(t.find(33025)->graphicId == 3);  // Grass/Road/Tree, the forest road
-    CHECK(t.find(257)->graphicId == 2);    // Grass/Road
-    CHECK(t.find(289)->graphicId == 18);   // Grass/Stream/Road, a ford
-    CHECK(t.find(32769)->graphicId == 1);  // Grass/Tree
-    CHECK(t.find(513)->graphicId == 13);   // Grass/Major Road
+    const std::pair<uint32_t, int> words[] = {
+        {33025, 3},  // Grass/Road/Tree, the forest road
+        {257, 2},    // Grass/Road
+        {289, 18},   // Grass/Stream/Road, a ford
+        {32769, 1},  // Grass/Tree
+        {513, 13},   // Grass/Major Road
+    };
+    for (const auto& [word, cell] : words) {
+        CAPTURE(word);
+        const TransFxRow* row = t.find(word);
+        REQUIRE(row != nullptr);
+        CHECK(row->graphicId == cell);
+    }
 }
 
 TEST_CASE("TransFxTable::find resolves a raw value, misses cleanly") {

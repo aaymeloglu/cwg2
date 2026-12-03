@@ -19,33 +19,6 @@
 
 namespace cwg2 {
 
-// FUN_0049d120 -> FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER --
-// ANSWERED", Task 13 pin, instruction-level disassembly re-check;
-// REVERTED Stage 6 Task 11 Step 3b -- see below): the panel's
-// strength number is NOT raw `.UDT` men -- displayed =
-// round(f(stat7)*f(stat8)*X), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
-// NEAREST (x87 FISTP default, not truncate -- the naive truncate reading
-// matches only 2 of the 5 corpus pairs), floored to 1 when X > 0 but the
-// rounded product lands at/below 0 (FUN_00475180:21-23).
-//
-// The multiplicand `X` is `men` (current, casualty-adjusted strength), NOT
-// `origMen` (starting/TOE strength) -- Task 13's own instruction-level
-// re-check confirmed the literal displacement `FUN_00475180` reads is
-// `+0xbc`, but WHICH `.UDT` field that displacement holds flipped under it:
-// combat.md's "Dyntrace 2026-07-11" section (a live memory dump across a
-// real turn-2 attack, Radford's CavBde 676->646 men, Boone's Sharpshooters
-// 117->112) proved `+0xbc` is the roster's CURRENT-men field, not origMen
-// (`+0xb8` is origMen, static across the same attack on both units) --
-// `re/types.h`'s `Cwg2UnitRosterRec` and `battle_state.h`'s own
-// `BattleUnit::men`/`origMen` citations carry the same corrected mapping.
-// The floor guard only makes semantic sense reading a mutable field too: a
-// destroyed unit's CURRENT men hits 0 (should show 0), its static origMen
-// never does. Verified against the port itself this task (a scripted-
-// casualty fixture in battle_hud_test.cpp): a unit that loses men shows a
-// dropping number, matching the dyntrace's own "live casualty display"
-// reading. This number DOES reflect Stage 6 battle losses.
-int displayedStrength(const BattleUnit& u);
-
 // Stage 11 Task 5 (orders.md "1b. Charge" §2, `input_GetSelectedUnitMode`
 // 00417bc0): the unit-panel mode/orders icon's own affordance, independent
 // of whether Charge is actually ARMED (BattleScreenInput::chargeArmed() is

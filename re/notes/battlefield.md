@@ -758,6 +758,10 @@ Evidence chain:
     modal (before ANY other input), note (a) the exact hex the game
     scrolled to/centred on and (b) whether it matches the selected unit's
     own hex at all.
+  > **Wrong (Stage 35, #147):** shot 12 belongs to the BULL2H session (shots 13-23). BULL2H places
+    Evans' Brigade (1006) at 4126 = (41,26), beside Stone Bridge (42,26), with Bartow's Brigade (1017)
+    at (41,27) and Case's Engineers and Pendleton's Bn (both 4129) close by. The pair is most likely
+    Evans and Bartow at their start hexes; not checked pixel by pixel.
   - Secondary, WEAKER anecdotal data point (not relied upon): the two
     blue-outlined (i.e. merely at-rest, NOT selected — confirmed by
     sampling `(0,0,245)`, not white) Confederate units next to "Stone
@@ -771,6 +775,10 @@ Evidence chain:
     easily be some other, unnamed Confederate unit legitimately stationed
     there. Recorded for completeness only; do not treat as a second
     confirmed instance of the camera-centring mystery.
+
+> **Stage 35 (#147):** the oracle's selection is BULL2H unit 1015 ("Potomac Army", the same HQ as
+> BULL1's 1003). The ported rule picks 1015 in BULL2H and 1003 in BULL1 (`battle_screen_test.cpp`
+> "the Confederate opening auto-selects Potomac Army").
 
 **SELECTION LOGIC — IMPLEMENTED (Task 13 Step 1.5 pin; ported commit
 88347a1).** Full rule, disassembly evidence, and the exact port fix are
@@ -1768,7 +1776,7 @@ turn) — not a separate Union play session.
 
 ### 4. New finding: the oracle's dots don't match `.UDT`'s raw hexId data at all — a real, general "deployment" gap, not an HQ-only one
 
-> **Wrong (Stage 35, #147):** the shots are BULL2H, and the "not a scenario mixup" bullet is wrong. The five Bull Run `.UDT`s place their units differently. `BULL2H.UDT`'s start hexes span col 25-78 / row 1-53 (Confederate col 38-78 / row 24-53, Union col 25-77 / row 1-37), which fits the measured dot spread (col 25-79 / row 2-55); `BULL1.UDT`'s span col 59-79 / row 16-43. There is no deployment pass. Round-5 Target 1 below refutes it for BULL1 by dyntrace. §3's calibration (the same viewport measured on two shots) still holds.
+> **Wrong (Stage 35, #147):** the shots are BULL2H, and the "not a scenario mixup" bullet is wrong. The five Bull Run `.UDT`s place their units differently. `BULL2H.UDT`'s start hexes span col 25-78 / row 1-53 (Confederate col 38-78 / row 24-53, Union col 25-77 / row 1-37), which fits the measured dot spread (col 25-79 / row 2-55); `BULL1.UDT`'s span col 59-78 / row 16-43. There is no deployment pass. Round-5 Target 1 below refutes it for BULL1 by dyntrace. §3's calibration (the same viewport measured on two shots) still holds.
 
 Converting the oracle's measured dot `(col,row)` values and comparing
 against `BULL1.UDT`'s own `hexId` field (col=hexId/100, row=hexId%100, all
@@ -2452,7 +2460,7 @@ case with a distinct fixture fill.
 
 ### Item 2 — Terrain thumbnail: LANDED, with a documented cell-selection proxy
 
-> **Wrong (Stage 35, #141):** superseded. The selector is `FUN_0049b720`, a linear search of TRANSFX.TXT for the hex's whole u2 word, returning column 2 "Graphic id" (cell 0 on a miss); the port is `terrainThumbCell` (`re/notes/unit-panel-strip.md` "Stage 35 pins"). The xref chase below missed it because the cell records start at `0x518690`; `0x5186b4` is only `FUN_0049b760`'s loop pointer (+0x24). `0x518690` is read at `0049b5ef` (`FUN_0049b420`) and `0049b9eb` (`FUN_0049b890`). The "oracle-verified BULL1 unit 1003" case was BULL2H unit 1015 at hex 6946 (u2 257, cell 2). Unit 1003's hex (u2 33025, mask 0x8101) is cell 3, the forest road, as oracle 48 shows. The bit table and priority below are deleted.
+> **Wrong (Stage 35, #141):** superseded. The selector is `FUN_0049b720`, a linear search of TRANSFX.TXT for the hex's whole u2 word, returning column 2 "Graphic id" (cell 0 on a miss); the port is `terrainThumbCell` (`re/notes/unit-panel-strip.md` "Stage 35 pins"). The xref chase below missed it because the cell records start at `0x518690`; `0x5186b4` is only `FUN_0049b760`'s loop pointer (+0x24). `0x518690` is the displacement of the `lea` at `0049b5ec` (`FUN_0049b420`) and `0049b9e8` (`FUN_0049b890`). The "oracle-verified BULL1 unit 1003" case was BULL2H unit 1015 at hex 6946 (u2 257, cell 2). Unit 1003's hex (u2 33025, mask 0x8101) is cell 3, the forest road, as oracle 48 shows. The bit table and priority below are deleted.
 
 `terrain.lbm`/`nterrain.lbm`'s grid is CODE-EXACT from `FUN_0049b760`
 (`unitbox.c` "Unable to allocate terrain portrait buffer"): 71×30 cells, 9

@@ -25,10 +25,6 @@
 
 namespace cwg2 {
 
-// combat_DrlEffectiveStrength (00475180) on the current, casualty-adjusted men
-// (battle_hud_test.cpp's scripted-casualty test).
-int displayedStrength(const BattleUnit& u) { return effectiveStrength(u); }
-
 // See battle_hud.h's own citation for the full 00417bc0 ladder this ports.
 UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const SpreadTable& unitTypes) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return UnitPanelMode::kNone;
@@ -613,15 +609,6 @@ std::optional<int> leaderBoxDeltaX(int delta) {
 }
 
 namespace {
-// The map hex at `hexId` (col * 100 + row), nullptr off the map.
-const MapHex* hexAtId(const ScenarioMap& map, int hexId) {
-    const int col = HexGeometry::colOf(hexId), row = HexGeometry::rowOf(hexId);
-    const int cols = map.info.xsize, rows = map.info.ysize;
-    if (col < 0 || col >= cols || row < 0 || row >= rows) return nullptr;
-    const size_t i = size_t(col) * size_t(rows) + size_t(row);
-    return i < map.hexes.size() ? &map.hexes[i] : nullptr;
-}
-
 std::string terrainHeightLine(const MapHex& hex) { return "Height : " + std::to_string(hex.elevGrid); }  // 004f6d04
 }  // namespace
 
@@ -1123,8 +1110,8 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
             }
         }
 
-        // 5. Strength: combat_DrlEffectiveStrength (displayedStrength).
-        const int strength = displayedStrength(bu);
+        // 5. Strength: combat_DrlEffectiveStrength (FUN_00475180) on current men.
+        const int strength = effectiveStrength(bu);
         drawPanelNumber(fb, *font, sx + kStrengthNumX, sy + kStrengthNumY, strength, 4);
 
         // 6-8. Figurines, painted morale, org, health.
@@ -1231,7 +1218,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     }
     bool thumbDrawn = false;
     if (transFx_ && terrainSheetLoaded_) {
-        if (const MapHex* hex = hexAtId(model.set.map, bu.hexId)) {
+        if (const MapHex* hex = hexAt(model.set.map, bu.hexId)) {
             const int cell = terrainThumbCell(*hex, *transFx_);
             blitImageRect(fb, terrainSheet_, (cell % kTerrainThumbCols) * kTerrainThumbCellW,
                          (cell / kTerrainThumbCols) * kTerrainThumbCellH, kTerrainThumbCellW, kTerrainThumbCellH,
@@ -1266,7 +1253,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
 
 void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const FontAtlas& font, const BattleModel& model,
                                 const BattleUnit& bu, int tx, int ty) const {
-    const MapHex* hex = hexAtId(model.set.map, bu.hexId);
+    const MapHex* hex = hexAt(model.set.map, bu.hexId);
     if (!hex) return;  // the original's no-unit path returns at hex == -1
     const TerrainDataText text = unitTypes_ && tileInfo_ && terrFx_ && transFx_
                                      ? terrainDataText(bu, *hex, *unitTypes_, model.set.map, *tileInfo_, *terrFx_,

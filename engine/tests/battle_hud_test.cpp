@@ -24,6 +24,7 @@
 #include "platform/framebuffer.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/movement.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 #include "shell/screens/battle_hud.h"
@@ -217,9 +218,7 @@ struct Harness {
         writeWeapSml(dir / "PICS" / "WEAP_SML.LBM");
         // The terrain-data font (kTerrainDataFontSpec) carved from a solid
         // kTerrainInk sheet, so every glyph cell inks.
-        writePbm(dir / "PICS" / "FONTS.LBM", std::vector<uint8_t>(size_t(640) * 480, kTerrainInk));
-        ctx.terrainDataFont =
-            std::make_unique<FontAtlas>(FontAtlas::carve(loadLbm(dir / "PICS" / "FONTS.LBM"), kTerrainDataFontSpec));
+        ctx.terrainDataFont = std::make_unique<FontAtlas>(FontAtlas::carve(terrainInkSheet(), kTerrainDataFontSpec));
         ctx.paths = GameDataPaths{dir.path()};
         // briefing_screen_test.cpp's fontSheet(): a 640px-wide solid-ink
         // sheet (font_atlas.cpp's row-stride assumption), carved with the
@@ -234,6 +233,13 @@ struct Harness {
     // Also holds the panel digit strips at y 0x19: 6x8 cell d (0..9) solid,
     // index digitIndex(d) for the black strip at x 0, oliveIndex(d) at 0x92 and
     // redIndex(d) at 0xdb; each blank cell 10 at index 0.
+    static IndexedImage terrainInkSheet() {
+        IndexedImage img;
+        img.width = 640;
+        img.height = 480;
+        img.pixels.assign(size_t(img.width) * img.height, kTerrainInk);
+        return img;
+    }
     static IndexedImage fontSheet() {
         IndexedImage img;
         img.width = 640;
@@ -318,13 +324,13 @@ BattleModel makeModel(int side, const std::vector<UnitRecord>& units,
 // state.units in the exact same order as roster.units for every fixture in
 // this file, so a literal like hud.noteSelection(0, 0) means the same unit
 // whether read as a roster index (pre-Task 6) or a state.units index (Task
-// 6). This helper builds a BattleUnit directly for the displayedStrength
+// 6). This helper builds a BattleUnit directly for the effectiveStrength
 // tests below, which exercise the formula in isolation (no ScenarioSet/
 // BattleModel needed).
 // `men` defaults to `origMen` (a fresh/full-strength synthetic unit, men ==
 // origMen -- the same shape every BULL1 corpus pair has at turn 1) unless a
 // test passes its own (a unit that has taken casualties). Stage 6 Task 11
-// Step 3b: displayedStrength() reads `men` (current strength), not
+// Step 3b: effectiveStrength() reads `men` (current strength), not
 // `origMen` -- see battle_hud.h's own citation -- so tests that want a
 // FRESH unit's badge to equal `origMen` (most of this file's fixtures) get
 // that for free from the default; tests that want to exercise the
@@ -340,7 +346,7 @@ BattleUnit makeBattleUnit(int stat7, int stat8, int origMen, int men = -1) {
 
 // Seeds both `men` and `origMen` from the same `men` argument -- this
 // file's other (non-strength) fixtures don't care which field
-// displayedStrength() reads, so keeping them equal sidesteps the question
+// effectiveStrength() reads, so keeping them equal sidesteps the question
 // for every consumer except the dedicated strength tests above/below.
 UnitRecord makeUnit(int id, int side, int leaderId, int orgNodeId, int hexId, int movePoints, int men) {
     UnitRecord u;
@@ -1008,7 +1014,8 @@ const std::string kTransFxHeaderRow = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\
 const std::string kTransFxSingleBits = "1\t1\t0\t0\tGrass\t\t\r\n"
                                        "256\t6\t2\t0\tRoad\t\t\r\n"
                                        "32768\t4\t1\t1\tTree\t\t\r\n";
-const std::string kTransFxCombos = "33025\t0\t3\t1\tGrass/Road/Tree\t\t\r\n"
+const std::string kTransFxCombos = "257\t0\t2\t0\tGrass/Road\t\t\r\n"
+                                   "33025\t0\t3\t1\tGrass/Road/Tree\t\t\r\n"
                                    "289\t0\t18\t0\tGrass/Stream/Road\t\t\r\n";
 
 TransFxTable transFxFrom(const std::string& rows) {
@@ -1255,30 +1262,30 @@ TEST_CASE("corpus: the thumbnail cell for each oracle unit's start hex (re/notes
         const auto it = std::find_if(units.begin(), units.end(), [&](const UnitRecord& u) { return u.id == c.unitId; });
         REQUIRE(it != units.end());
         CHECK(it->hexId == c.hexId);
-        const MapHex& hex = set.map.hexes[size_t(it->hexId / 100) * size_t(set.map.info.ysize) + size_t(it->hexId % 100)];
-        REQUIRE(hex.hexId == it->hexId);
-        CHECK(hex.u2 == c.u2);
-        CHECK(terrainThumbCell(hex, transFx) == c.cell);
+        const MapHex* hex = hexAt(set.map, it->hexId);
+        REQUIRE(hex != nullptr);
+        CHECK(hex->u2 == c.u2);
+        CHECK(terrainThumbCell(*hex, transFx) == c.cell);
     }
 }
 
 // --- Task 13: strength-display formula ------------------------------------
 
-TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate distinction",
+TEST_CASE("panel strength (effectiveStrength): synthetic round-trip and the round-vs-truncate distinction",
          "[battle_hud]") {
     // stat7==stat8==100 is the "full quality" identity case every other test
     // in this file relies on via makeUnit()'s defaults: f(100)==1.0, so
     // displayed == men (== origMen, makeBattleUnit's own default) exactly.
-    CHECK(displayedStrength(makeBattleUnit(100, 100, 781)) == 781);
+    CHECK(effectiveStrength(makeBattleUnit(100, 100, 781)) == 781);
 
     // A case that only reconciles under ROUND-to-nearest, not truncation:
     // Potomac Army's own real numbers (stat7=80,stat8=79,men=43) give an
     // unrounded product of 30.7934 -- truncating would show 30, the real
     // oracle (and this formula, round-to-nearest) shows 31.
-    CHECK(displayedStrength(makeBattleUnit(80, 79, 43)) == 31);
+    CHECK(effectiveStrength(makeBattleUnit(80, 79, 43)) == 31);
 }
 
-TEST_CASE("displayedStrength: reads men (current strength), not origMen (starting strength) "
+TEST_CASE("panel strength (effectiveStrength): reads men (current strength), not origMen (starting strength) "
          "-- Stage 6 Task 11 Step 3b's revert",
          "[battle_hud]") {
     // battlefield.md "STRENGTH NUMBER" -- REVERTED. combat.md's "Dyntrace
@@ -1292,24 +1299,24 @@ TEST_CASE("displayedStrength: reads men (current strength), not origMen (startin
     // distinguish them.
     // stat7==stat8==100 -> f(100)==1.0, so displayed == men exactly;
     // origMen=1000 (this unit's authorized/TOE strength) must NOT move it.
-    CHECK(displayedStrength(makeBattleUnit(100, 100, /*origMen=*/1000, /*men=*/400)) == 400);  // NOT 1000
+    CHECK(effectiveStrength(makeBattleUnit(100, 100, /*origMen=*/1000, /*men=*/400)) == 400);  // NOT 1000
 }
 
-TEST_CASE("displayedStrength: a unit that has taken casualties shows a DROPPING badge "
+TEST_CASE("panel strength (effectiveStrength): a unit that has taken casualties shows a DROPPING badge "
          "(Stage 6 Task 11 Step 3b's own port-side verification, not just a re-cite of the "
          "RE notes)",
          "[battle_hud]") {
     // Drives the same scripted-casualty shape combat.md's Dyntrace section
     // observed live (men drops turn-to-turn, origMen stays fixed) through
-    // the port's own displayedStrength(), confirming the revert actually
+    // the port's own effectiveStrength(), confirming the revert actually
     // produces a live casualty display rather than just matching the RE
     // notes' own claim about the original engine.
     const BattleUnit fresh = makeBattleUnit(80, 79, /*origMen=*/676);
-    const int before = displayedStrength(fresh);
+    const int before = effectiveStrength(fresh);
 
     BattleUnit afterCasualties = fresh;
     afterCasualties.men = 646;  // Radford's CavBde's own dyntrace-observed drop, 676->646
-    const int after = displayedStrength(afterCasualties);
+    const int after = effectiveStrength(afterCasualties);
 
     // f(80)*f(79) = 0.85*0.8425 = 0.716125 (f(x) = (x+(100-x)*0.25)*0.01).
     // round(0.716125*676) = 484; round(0.716125*646) = 463.
@@ -1318,28 +1325,29 @@ TEST_CASE("displayedStrength: a unit that has taken casualties shows a DROPPING 
     CHECK(after < before);
 }
 
-TEST_CASE("displayedStrength: floors a unit with authorized strength at 1, but leaves an "
+TEST_CASE("panel strength (effectiveStrength): floors a unit with authorized strength at 1, but leaves an "
          "unauthorized (men==0) one at 0",
          "[battle_hud]") {
     // FUN_00475180:21-23: `if (0 < X && result < 1) result = 1`, X now `men`
     // (Step 3b's revert). f(0) = 0.25, its minimum -- f(0)*f(0)*men =
     // 0.0625*men, which rounds to 0 for any men < 8. men=1 with
     // stat7==stat8==0 is the smallest such unit.
-    CHECK(displayedStrength(makeBattleUnit(0, 0, 1)) == 1);  // NOT 0 -- the floor clamp fires
+    CHECK(effectiveStrength(makeBattleUnit(0, 0, 1)) == 1);  // NOT 0 -- the floor clamp fires
 
     // men == 0 (a destroyed/eliminated unit) is NOT covered by the
     // `0 < men` guard -- it stays 0 regardless of stat7/stat8/origMen.
     // origMen=50 even though that alone would suggest an authorized unit.
-    CHECK(displayedStrength(makeBattleUnit(100, 100, /*origMen=*/50, /*men=*/0)) == 0);
+    CHECK(effectiveStrength(makeBattleUnit(100, 100, /*origMen=*/50, /*men=*/0)) == 0);
 }
 
-TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
+TEST_CASE("corpus: strength-display formula matches all 5 oracle pairs (BULL2H) "
          "(battlefield.md STRENGTH NUMBER)",
          "[corpus]") {
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
-    const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL1.UDT");
+    // The oracle shots are BULL2H (#147); BULL1 carries the same five units with the same stats.
+    const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL2H.UDT");
     // find() returns a BattleUnit built straight from the roster's u7/u8/
     // men/origMen (the exact same values buildBattleState would mirror into
     // stat7/stat8/men/origMen -- combat.md's Dyntrace stat-cluster map),
@@ -1359,16 +1367,16 @@ TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
 
     // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED"/REVERTED: all 5
     // corpus pairs verified exact against the oracle screenshots.
-    // displayedStrength() reads men (current strength), Stage 6 Task 11
-    // Step 3b's revert -- BULL1 is turn 1/pre-combat, where every pair below
+    // effectiveStrength() reads men (current strength), Stage 6 Task 11
+    // Step 3b's revert -- the shots are turn 1/pre-combat, where every pair below
     // has men == origMen, so this test alone can't tell the two fields
     // apart (the synthetic "reads men, not origMen" test above covers that
     // distinction directly).
-    CHECK(displayedStrength(find(1003)) == 31);    // Potomac Army: 43 men
-    CHECK(displayedStrength(find(1001)) == 147);   // Case's Engineers: 200 men
-    CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 men
-    CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 men
-    CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 men
+    CHECK(effectiveStrength(find(1015)) == 31);    // Potomac Army: 43 men
+    CHECK(effectiveStrength(find(1009)) == 147);   // Case's Engineers: 200 men
+    CHECK(effectiveStrength(find(1006)) == 781);   // Evans' Brigade: 1100 men
+    CHECK(effectiveStrength(find(1021)) == 111);   // Pendleton's Bn: 152 men
+    CHECK(effectiveStrength(find(2006)) == 2625);  // Porter's Brigade: 3700 men
 }
 
 TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's real gfx-21 cell "

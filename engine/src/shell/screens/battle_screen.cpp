@@ -144,9 +144,9 @@ std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     // FUN_00449cb0's outer org-table walk also filters on echelon level, chosen by
     // DAT_004ec18c, the scenario's `level=` key (00471f80 stores atoi at struct
     // +0x834, 0x4eb958 + 0x834 = 0x4ec18c; BULL1 is 2). The port fixes the search to
-    // Corps level (orgLevel == 0): BULL1's pinned selection (unit 1003 "Potomac Army",
-    // attached to Corps-level org 1000, BULL1.ORG row 168, whose divisionOrgId is
-    // 99999) matches only there. Port deviation pending #42: how 00449cb0 maps the
+    // Corps level (orgLevel == 0): the pinned selection, "Potomac Army" (the oracle
+    // shots' BULL2H unit 1015; BULL1's 1003, attached to Corps-level org 1000, BULL1.ORG
+    // row 168, whose divisionOrgId is 99999), matches only there. Port deviation pending #42: how 00449cb0 maps the
     // key's value to a level is not re-derived. A side with no Corps-level org falls
     // through to std::nullopt, as "no at-start units for this side" does.
     for (const OrgRecord& org : roster.orgs) {

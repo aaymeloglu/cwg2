@@ -851,7 +851,6 @@ serialises no names, and `restoreBattle` rebuilds them from the scenario. So
 the rename needs mutable name storage, a save-format bump, and a battle
 modal hosting `ui/editbox.h` (the widget exists; only `load_save_screen`
 hosts it). Out of this stage.
-||||||| parent of 2ee8d3b (re(panel): Stage 35 pins: the terrain thumbnail selector (FUN_0049b720) and sheet (FUN_0049b760))
 
 ## Stage 35 pins
 
@@ -900,6 +899,8 @@ agrees with the bytes here (`0049b720-0049b753`):
   g_FrameBuffer, rect.x+2+dx, rect.y+2+dy, 0x280, 0)`. The cell records start at
   `0x518690` (`FUN_0049b760` registers `esi-0x24` with `esi = 0x5186b4`, stride
   0x28). So cell `c` is sheet rect `x = (c%9)*71, y = (c/9)*30, 71x30`.
+  The cell address is the `lea` at `0049b9e8` (`8d 04 d5 90 86 51 00`); the
+  expanded view `FUN_0049b420` has the same `lea` at `0049b5ec`.
 - **Gates before the draw** (`0049b890-0049b975`). These are the ones the
   Stage 33 pin already gives:
   - `g_NumUnits >= 1`.
