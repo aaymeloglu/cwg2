@@ -8,9 +8,8 @@ Rulings made from the pins:
   name is saved. The rename needs mutable name storage, a save-format bump and a new battle modal hosting
   `ui/editbox.h`. It becomes its own issue (scope note in the report). Only the three hover hints are
   ported.
-- **#137, computer-vs-computer:** the port gates on `aiControlsCurrentSide()`, as every other ported
-  `004869b0(1)` site does. The original lets the local side's half through in a computer-vs-computer
-  game (pin "AI-half gate").
+- **#137, computer-vs-computer:** the original lets side 0's half through (fix round, pin "AI-half
+  gate"); the panel gate does the same.
 - **#142:** the existing clear of the armed flag on every attack attempt stays as it is (ledger
   S15-D27). The row is reset only where the original resets it.
 
@@ -58,8 +57,8 @@ There is one lane, worktree `/Users/aaymeloglu/git/cwg2-stage34`. The tasks shar
   - a panel that is not the playing side's shows no hint when it is empty;
   - no hint while that panel's stat row is expanded.
 - A stat-row click clears the latched hint, the `0x350` `input_ResetMsgBarText`.
-- `messageText()` gives the button hint first, then the panel hint, then the map hint. The strings join
-  `kHints` as verbatim literals.
+- `messageText()` gives the button hint first, then the panel hint, then the map hint. The strings are
+  verbatim literals in `panelHoverHint`, not in `kHints` (the button table).
 - Pins: "Toggle hints (#144)".
 - Tests:
   - each hint over its area on both panels;

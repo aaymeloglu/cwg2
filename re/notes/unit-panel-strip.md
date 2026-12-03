@@ -690,7 +690,7 @@ Its live entry points:
   (`00417010:141`, any friendly hex, the same unit included); the order applies
   for Rest (`0044cbf0:29`, human side only), Dig In (`0044cda0:25`), formation
   change (`0045dc00:85`), attack (`0044d2b0:60`) and leader assign
-  (`0044d610`); the DRL attack wrappers after resolution (`0048aba0:407,760`,
+  (`0044d610`); Undo, menu `0x9cc3` (`004d03b0:801-812`, audit); the DRL attack wrappers after resolution (`0048aba0:407,760`,
   and `0048c510`, `0048dee0`, `0048e740`); load (`0040bfa0`).
 - `state_PlayModeSelectUnit` (`004b6cd0`), `state_NextQueuedUnit` (`0044a3e0`).
 - the half change: `state_AdvanceTurnLocal` (`004c4050:276`) and
@@ -734,7 +734,7 @@ whose icon can't be clicked. The click: row clear arms (voice) and sets it; row
 set disarms (no voice) and clears it. The Rally branch leaves it. The resets
 land where `0042af20` / `00490290` run. The port's selection funnel
 `noteSelection`, an executed attack, the formation, Rest and Dig In applies,
-and the half change each reset the row and the flag together. The port's
+Undo, and the half change each reset the row and the flag together. The port's
 existing clear of the flag on every attack attempt stays as it is (Stage 11),
 and the row is not reset there.
 
@@ -751,11 +751,11 @@ refuses exactly the AI's half (ai.md "Seat encoding": `g_AiAutoPlay` is 1 only
 for an AI half, and the local side is the human's). In hotseat
 (`g_GameType` 3) `g_AiAutoPlay` is never 1, so nothing is refused. In
 computer-vs-computer games `g_AiAutoPlay` is always 1, and the local side keeps
-its default (inferred, not read from bytes: no computer-vs-computer writer of
-`g_LocalPlayerSide` was traced). So the half of the side that equals
-`g_LocalPlayerSide` is not refused. The port uses `aiControlsCurrentSide()`, as for every other ported
-`004869b0(1)` site (the map click). That refuses both halves of a
-computer-vs-computer game. `0x41b` is outside the SOUNDFX table and plays
+its .bss value 0 (confirmed by the audit's byte scan for `e4 3d 5f 00`: no
+computer-vs-computer writer). So side 0's half is not refused. The port's
+panel gate (`BattleScreen::panelClicksRefused`) follows that: an AI half is
+refused unless both sides are AI and side 0 is playing. The other ported
+`004869b0(1)` sites (the map click) still use `aiControlsCurrentSide()`. `0x41b` is outside the SOUNDFX table and plays
 nothing (av.md), so the refusal is silent.
 
 Both panel procs call `004869b0(1)` at the top of WM_LBUTTONDOWN (`00478560:68`,
@@ -808,16 +808,22 @@ The inner areas carry 96-102 (`0x408`=96 "Movement Points Remaining" ...
 `0x403`=102 "Unit Type"), the mode icon 105 (via `input_GetChargeRallyCursorCmd`),
 and the name strips 107 / 108. Those are out of #144's scope.
 
-**Latch.** The stat click (`0x350`) calls `input_ResetMsgBarText` after the
-flip (`00478560:74-75`). The repaint's `input_RefreshCursorHover` re-routes the
-hover with an unchanged area id, so nothing is redispatched. The bar stays at
-its default until the pointer enters another area. The portrait and terrain
-clicks don't reset the bar.
+**Latch.** The left stat click (`0x350`) calls `input_ResetMsgBarText` after
+the flip (`00478560:74-75`, `478721-478727`); the right one (`0x351`,
+`44e19c-44e1be`) does not (audit). The repaint's `input_RefreshCursorHover`
+re-routes the hover with an unchanged area id, so nothing is redispatched. The
+bar stays at its default until the pointer enters another area. The portrait
+and terrain clicks don't reset the bar. Moving into no area (id -1) resets the
+bar to blank (`0044fa80`). The AI status (`00434b70`, strings 662/663/664)
+writes the bar directly, so the last write wins over a latched hint (audit).
 
 **Port.** The panel's hover hint is latched when the pointer enters an area,
 computed from the first-match table. The inner areas yield no text until their
-hints are ported. A stat-row click clears the hint. The port's half-open rects
-drop the inclusive right and bottom edge pixel, as the click zones already do.
+hints are ported. A left stat-row click clears the hint; a right one doesn't.
+Entering no area blanks the bar, the map hint included (BattleScreen then
+recomputes its own map hint on the same move). The AI status write
+(`setStatusText`) drops the latched hint. The port's half-open rects drop the
+inclusive right and bottom edge pixel, as the click zones already do.
 
 ### Leader-name click (#144, not ported)
 

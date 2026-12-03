@@ -2012,9 +2012,14 @@ TEST_CASE("#144 [RE 0043d060, 0042a150]: the portrait, stat and terrain areas sh
         CHECK(enterAt(hud, cam, 149 + dx, kStatTopBandY) == "Toggle Unit Data");
         CHECK(enterAt(hud, cam, 77 + 1 + dx, 398) == "Toggle Unit Data");     // the 3 px left column
         CHECK(enterAt(hud, cam, 77 + 0x20 + dx, 398) == "Toggle Unit Data");  // the gap at +0x20
-        CHECK(enterAt(hud, cam, 149 + dx, 398).empty());                      // 0x400 / 0x404, not ported
+        CHECK(enterAt(hud, cam, 149 + dx, 398).empty());                      // 0x401 / 0x405, not ported
         CHECK(enterAt(hud, cam, 77 + 10 + dx, 398).empty());                  // 0x40a / 0x40d
         CHECK(enterAt(hud, cam, 10 + dx, 436).empty());                       // the panel, no area
+        // Inclusive inner bounds: 0x408's right edge x 0x1f, 0x402's bottom edge y 0x38; the band
+        // below y 0x38 is the stat block's own.
+        CHECK(enterAt(hud, cam, 77 + 0x1f + dx, 368 + 10).empty());
+        CHECK(enterAt(hud, cam, 77 + 0x30 + dx, 368 + 0x38).empty());
+        CHECK(enterAt(hud, cam, 77 + 0x30 + dx, 368 + 0x39) == "Toggle Unit Data");
     }
 
     // The minimap window floats above the panels: over it, no panel hint.
@@ -2025,6 +2030,22 @@ TEST_CASE("#144 [RE 0043d060, 0042a150]: the portrait, stat and terrain areas sh
     hud.handleEvent(UiEvent::mouseUp(5, 370), cam);
     REQUIRE(hud.minimapRect().contains(40, 398));
     CHECK(enterAt(hud, cam, 40, 398).empty());
+
+    // The whole minimap window takes a click, its frame included: the portrait
+    // zone under the frame's left column does not toggle.
+    hud.handleEvent(UiEvent::mouseDown(hud.minimapRect().x + 5, hud.minimapRect().y + 2), cam);
+    hud.handleEvent(UiEvent::mouseMove(25, 370), cam);
+    hud.handleEvent(UiEvent::mouseUp(25, 370), cam);
+    const Rect frame = hud.minimapRect();
+    const int fx = frame.x, fy = 400;
+    REQUIRE(frame.contains(fx, fy));
+    REQUIRE_FALSE(hud.minimapContentRect().contains(fx, fy));
+    REQUIRE(fx >= 6);
+    REQUIRE(fx < 6 + 69);  // inside the left portrait zone
+    REQUIRE(fy >= 369);
+    REQUIRE(fy < 369 + 58);
+    CHECK(hud.handleEvent(UiEvent::mouseDown(fx, fy), cam));
+    CHECK_FALSE(hud.rowExpanded(0, BattleHud::PanelRow::kLeader));
 }
 
 TEST_CASE("#144 [RE input_IsHoverCmdBlocked 0042ae30]: no hint while that panel's stat row is expanded, "
@@ -2073,6 +2094,33 @@ TEST_CASE("#144 [RE 0044fa80, 00478560:74-75]: the hint is latched on entering a
     hud.handleEvent(UiEvent::mouseDown(40, 398), cam);
     REQUIRE(hud.rowExpanded(0, BattleHud::PanelRow::kLeader));
     CHECK(hud.messageText() == "Toggle Leader Data");
+
+    // The right stat zone (0x351, 44e19c-44e1be) does not reset the bar.
+    hud.noteSelection(1, 0);
+    CHECK(hoverAt(hud, cam, 149 + 333, kStatTopBandY) == "Toggle Unit Data");
+    hud.handleEvent(UiEvent::mouseDown(149 + 333, kStatTopBandY), cam);
+    REQUIRE(hud.expandedView(1));
+    CHECK(hud.messageText() == "Toggle Unit Data");
+}
+
+TEST_CASE("#144 [RE 00434b70, 0044fa80]: an AI status write replaces a latched hint, which stays away while "
+          "the pointer stays in its area; leaving every area blanks the bar",
+          "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    hud.noteSelection(0, 0);
+
+    CHECK(hoverAt(hud, cam, 40, 398) == "Toggle Leader Data");
+    hud.setStatusText("Computer status");
+    CHECK(hud.messageText() == "Computer status");
+    CHECK(hoverAt(hud, cam, 41, 399) == "Computer status");  // same area: no redispatch
+    CHECK(hoverAt(hud, cam, 10, 436).empty());               // no area: blank, the status too
+
+    hud.setMapHint("a map hint");
+    CHECK(hoverAt(hud, cam, 40, 398) == "Toggle Leader Data");
+    CHECK(hoverAt(hud, cam, 10, 436).empty());
 }
 
 // --- Stage 33: the leader box (FUN_0049ba10) ------------------------------

@@ -342,8 +342,10 @@ public:
     // rect of element 0x35b, the mode icon -- not the whole panel, so the
     // portrait / stat / terrain row toggles (handleEvent) never reach it. Pure
     // geometry, like buttonClicked.
+    // The minimap window above the icon takes the click (panelWindowAt).
     bool modeIconClicked(const UiEvent& e, int side) const {
-        return e.type == UiEvent::MouseDown && !e.rightButton && modeIconRect(side).contains(e.x, e.y);
+        return e.type == UiEvent::MouseDown && !e.rightButton && panelWindowAt(e.x, e.y) &&
+               modeIconRect(side).contains(e.x, e.y);
     }
     // #137: true iff (x,y) is inside either unit-panel window. The floating
     // minimap is a window above the panels, so a point under it is not a
@@ -439,6 +441,13 @@ public:
     // whenever the move lands on HUD chrome, so a stale map hint never lingers
     // once the pointer leaves the map.
     void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
+    // A direct message-bar write (the AI status, 00434b70's strings
+    // 662/663/664): the last write wins, so a latched panel hint gives way
+    // and stays away until the pointer enters another area.
+    void setStatusText(std::string text) {
+        panelHint_.clear();
+        mapHint_ = std::move(text);
+    }
 
     // The panel's three click-toggled rows (unit-panel-strip.md "Three toggles
     // per panel"): row 0 the portrait slot (leader box, "Toggle Leader Data"),
@@ -503,7 +512,7 @@ private:
     // FUN_00478b00: new = 2 - (state == 2). An empty panel's row state is 0
     // (FUN_0047b590 / FUN_0047b510), so a toggle there always turns the row on.
     void toggleRow(int side, PanelRow row);
-    // #144: the panel message-bar area under (x,y), as side * kPanelHoverAreas
+    // #144: the panel message-bar area under (x,y), as side * kPanelHoverAreaCount
     // + index into kPanelHoverAreas (battle_hud.cpp), or -1. The minimap
     // window above a panel is not the panel.
     int panelHoverAreaAt(int x, int y) const;

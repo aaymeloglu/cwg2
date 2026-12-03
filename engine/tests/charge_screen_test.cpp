@@ -400,6 +400,65 @@ TEST_CASE("#142 [RE 0045dc00:85 -> 0042af20]: a formation change resets the row 
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
+TEST_CASE("#142 [RE Undo 0x9cc3, 004d03b0:801-812 -> 004175e0 -> 0042af20]: a move keeps the row; Undo "
+          "resets the row and the flag") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(s.devIssueMove(5, 4).ok);
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+
+    const Rect undo = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(undo.x + 2, undo.y + 2));
+    REQUIRE(s.model().state.units[0].hexId == 505);
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+}
+
+TEST_CASE("#142 [RE 00417010:122, 00417d20]: an enemy right-click and a failed toggle gate leave the row and "
+          "the flag") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+
+    const ScreenXY enemy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(enemy.x + 35, enemy.y + 30, /*right=*/true));
+    REQUIRE(s.hud().lastSelected(1) == std::optional<int>{1});
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp = 1;  // the gate now fails
+    clickConfedModeIcon(s, h.ctx);
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+}
+
+TEST_CASE("#137: the minimap dragged over the mode icon takes the click -- no Charge, no Rally") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    for (const bool aiHalf : {true, false}) {
+        CAPTURE(aiHalf);
+        BattleModel m = makeChargeableAttackModel();
+        m.state.aiControlled[0] = aiHalf;
+        BattleScreen s(std::move(m));
+        enterAndDismissTurnModal(s, h.ctx);
+        const Rect mm = s.hud().minimapRect();
+        s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));
+        s.handleEvent(h.ctx, UiEvent::mouseMove(225, 382));
+        s.handleEvent(h.ctx, UiEvent::mouseUp(225, 382));
+        const Rect icon = BattleHud::modeIconRect(0);
+        const int x = icon.x + icon.w / 2, y = icon.y + icon.h / 2;
+        REQUIRE(s.hud().minimapRect().contains(x, y));
+        s.handleEvent(h.ctx, UiEvent::mouseDown(x, y));
+        CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+        CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        CHECK_FALSE(BattleScreenTestApi::rallyModalOpen(s));
+    }
+}
+
 TEST_CASE("#142 [RE 0044cbf0:29 / 0044cda0:25 -> 0042af20]: the Rest and Dig In applies reset the row and "
           "the flag") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
@@ -464,7 +523,6 @@ TEST_CASE("#142 [RE 004c4050:276 -> 0042af20, after the player flip]: the half c
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
     if (s.resupplyModalOpen()) BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
     CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
-    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 1));
 }
 
 TEST_CASE("Stage 33 [RE 0043d060 zones 0x35d/0x35e]: a click on the portrait, stat or terrain rect "
@@ -518,6 +576,21 @@ TEST_CASE("[RE 00417d20] a routed unit's own panel click is ALWAYS the Rally ges
     CHECK(BattleScreenTestApi::rallyModalOpen(s));   // the Rally gesture applied instead
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));  // 417d8f: 0x502 twice or not at all
+}
+
+TEST_CASE("#142 [RE 417d8f]: armed, then routed, the click is Rally and leaves the row set") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    BattleModel& m = BattleScreenTestApi::modelForTest(s);
+    m.state.units[0].outcomeCode = 2;  // routed
+    m.state.units[0].stat9 = 99;
+    m.state.moralePool[0] = 1000;
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
 }
 
 // ---------------------------------------------------------------------------

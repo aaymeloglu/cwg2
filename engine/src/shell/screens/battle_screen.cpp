@@ -1871,21 +1871,21 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
+    // #137 [RE input_CanHumanAct 004869b0(1), the head of WM_LBUTTONDOWN in both
+    // panel procs, 00478560:68 / 0044e000:67]: during an AI half every left
+    // click inside a panel window is refused before its zone is hit-tested --
+    // row toggles, the mode icon, anywhere (panelClicksRefused). Silent: the
+    // refusal's sfx 0x41b is outside the SOUNDFX table (av.md). Hover, right
+    // clicks, the minimap and the button bars are other messages or other
+    // windows and pass.
+    if (e.type == UiEvent::MouseDown && !e.rightButton && panelClicksRefused() && hud_.panelWindowAt(e.x, e.y))
+        return;
     // Task 11: minimap drag/click-recenter and button hover all need a live
     // camera (viewport-rect math, click-to-recenter) -- forwarded before the
     // MouseMove early-return below so hud_ sees every mouse event this
     // screen does. Its bool return says whether (x,y) fell on HUD chrome
     // (bottom bar or the live minimap rect) -- Task 12's own map right-click/
     // hover-hint logic below must not fire there (see battle_hud.h).
-    // #137 [RE input_CanHumanAct 004869b0(1), the head of WM_LBUTTONDOWN in both
-    // panel procs, 00478560:68 / 0044e000:67]: during an AI half every left
-    // click inside a panel window is refused before its zone is hit-tested --
-    // row toggles, the mode icon, anywhere. Silent: the refusal's sfx 0x41b is
-    // outside the SOUNDFX table (av.md). Hover, right clicks, the minimap and the
-    // button bars are other messages or other windows and pass.
-    if (e.type == UiEvent::MouseDown && !e.rightButton && aiControlsCurrentSide() &&
-        hud_.panelWindowAt(e.x, e.y))
-        return;
     bool hudConsumed = false;
     if (camera_ && (e.type == UiEvent::MouseMove || e.type == UiEvent::MouseDown ||
                     e.type == UiEvent::MouseUp)) {
@@ -1956,6 +1956,8 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             input_.playRow(kSoundFxButpressRow);
             if (undo_.undoLast(model_.state)) {
                 moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
+                // Undo 0x9cc3 (004d03b0:801-812) -> input_SelectUnitAndSync -> 0042af20.
+                input_.resetCharge(model_.state.currentSide);
                 hud_.setUndoEnabled(!undo_.empty());
                 input_.recomputeMoveRange();
             }

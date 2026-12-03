@@ -5030,6 +5030,26 @@ TEST_CASE("Stage 34 #137: hotseat and the human's own half of a vs-AI battle are
     }
 }
 
+TEST_CASE("Stage 34 #137 [RE 004869b0: g_LocalPlayerSide, never written in computer-vs-computer]: with "
+          "both sides AI, side 0's half passes and side 1's is refused",
+          "[battle_screen]") {
+    using Row = BattleHud::PanelRow;
+    for (const int side : {0, 1}) {
+        CAPTURE(side);
+        Harness h;
+        BattleModel m = makeTestModel();
+        m.state.aiControlled = {true, true};
+        m.state.currentSide = side;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE_FALSE(s.turnModalOpen());
+        REQUIRE(s.model().state.currentSide == side);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(kLeftStatX, kStatY));
+        CHECK(s.hud().rowExpanded(0, Row::kStat) == (side == 0));
+    }
+}
+
 TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hover still reaches the HUD",
           "[battle_screen]") {
     Harness h;

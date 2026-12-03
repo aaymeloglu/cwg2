@@ -96,9 +96,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     // Cannot differ from the ladder's: every entry re-runs the ladder with the builder in the
     // same call, and the resumed modals block end-turn and update() while they are open.
     opts.eligibility = eligibilityOptionsForRules();
-    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId,
-                                              {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_},
-                                              rng_, &undo_, opts);
+    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, liveRuleTables(), rng_, &undo_, opts);
     if (result.ok) {
         // The wrappers' 00490290 and input_SelectUnitAndSync (0048aba0:407,760)
         // reset the attacker's panel after every executed attack.
@@ -420,7 +418,7 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
         // pre-move stat9 until that setup store.
         const int stat9AtLadder = model_.state.units[size_t(plan.attackerIdx)].stat9;
         const auto moved = executeMovePath(model_.state, plan.attackerIdx, plan.movement.path,
-                                           {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}, &undo_);
+                                           ruleTables(), &undo_);
         if (!moved.ok) return rejectAttackPlan(moved);
         stat9AfterMove = model_.state.units[size_t(plan.attackerIdx)].stat9;
         model_.state.units[size_t(plan.attackerIdx)].stat9 = stat9AtLadder;

@@ -214,7 +214,8 @@ constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 7
 // #144: one panel's message-bar areas in state_BuildPhaseControls' (0043d060)
 // registration order; input_HitTestMsgBarAreas returns the first that holds
 // the point (unit-panel-strip.md "Toggle hints"). The seven inner stat areas
-// (ids 0x400-0x40a left, 0x404-0x40d right) come first, with inclusive
+// (ids 0x400-0x403 and 0x408-0x40a left, 0x404-0x407 and 0x40b-0x40d right)
+// come first, with inclusive
 // bounds relative to the stat element; their strings 96-102 are not ported,
 // so they only shadow the stat block's own area. The element-wide areas
 // reuse the click-zone rects (half-open, as the clicks).
@@ -908,7 +909,7 @@ std::string BattleHud::messageText() const {
 }
 
 int BattleHud::panelHoverAreaAt(int x, int y) const {
-    if (minimapRect_.contains(x, y)) return -1;
+    if (!panelWindowAt(x, y)) return -1;
     for (int side = 0; side < 2; ++side) {
         const Rect panel = panelRect(side);
         if (!panel.contains(x, y)) continue;
@@ -954,9 +955,12 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
     if (e.type == UiEvent::MouseMove) {
         hoverX_ = e.x;
         hoverY_ = e.y;
+        // 0044fa80 redispatches only on an area change; leaving every area
+        // (-1) resets the bar to blank, whatever it held.
         if (const int area = panelHoverAreaAt(e.x, e.y); area != panelHoverArea_) {
             panelHoverArea_ = area;
             panelHint_ = panelHoverHint(area);
+            if (area < 0) mapHint_.clear();
         }
         if (minimapDragging_) minimapRect_ = clampedMinimapRect(e.x - dragOffsetX_, e.y - dragOffsetY_);
         return coversPoint(e.x, e.y);
@@ -979,9 +983,11 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
             cam.scrollTo(col, row);
             return true;
         }
+        // The rest of the minimap window (its frame) still takes the click.
+        if (minimapRect_.contains(e.x, e.y)) return true;
         // battlefield.md: "reverts on clicking the main map" -- any click
         // outside the whole minimap window (title bar or content) drops focus.
-        if (!minimapRect_.contains(e.x, e.y)) minimapFocused_ = false;
+        minimapFocused_ = false;
 
         // A left click on a panel row's own sub-rect toggles that row
         // (state_BuildPhaseControls 0043d060: each zone is the whole element
@@ -999,9 +1005,10 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
                 for (const auto& z : zones) {
                     if (offsetBy(z.rect, panel.x, panel.y).contains(e.x, e.y)) {
                         toggleRow(side, z.row);
-                        // 00478560:74-75: the stat zone (0x350 / 0x351) also
-                        // resets the message bar.
-                        if (z.row == PanelRow::kStat) panelHint_.clear();
+                        // Only the left stat zone (0x350, 478721-478727)
+                        // also resets the message bar; the right one (0x351,
+                        // 44e19c-44e1be) does not.
+                        if (side == 0 && z.row == PanelRow::kStat) panelHint_.clear();
                         return true;
                     }
                 }

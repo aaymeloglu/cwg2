@@ -489,11 +489,13 @@ public:
     int difficultyForRulesForTest() const { return difficultyForRules(); }
     int dayPhaseBonusForRulesForTest() const { return dayPhaseBonusForRules(); }
 
+    // The rule tables every rules-layer call here takes (ledger S28-1).
+    RuleTables ruleTables() const { return {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}; }
+    // The same over the live map, for resolveAttack's Abatis strip (#61).
+    LiveRuleTables liveRuleTables() { return {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}; }
     // The ONE builder of the 00466b80 inputs every shell roll passes (the human formation
     // toggle, dig-in, and BattleScreen's rest and half-boundary sweeps): Prefs difficulty, the
     // turn's day-phase boost, no decrement log (only resolveAttack records DEC|).
-    // The rule tables every rules-layer call here takes (ledger S28-1).
-    RuleTables ruleTables() const { return {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}; }
     StatRollInputs statRollInputsForRules() const {
         return StatRollInputs{difficultyForRules(), dayPhaseBonusForRules(), /*log=*/nullptr};
     }
