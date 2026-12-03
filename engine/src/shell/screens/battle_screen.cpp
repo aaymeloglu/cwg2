@@ -113,6 +113,7 @@ BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSe
             throw std::runtime_error("save has missing or invalid random-generator state");
         pendingRestorePlans_ = restore->aiPlans;
         currentSaveName_ = restore->displayName;
+        pendingRestoredSelection_ = model_.selectedUnit;  // restoreBattle copied SaveGame::selectedUnit
     }
 }
 
@@ -239,12 +240,20 @@ void BattleScreen::selectFirstPlayerUnit() {
     // centerCameraOnFirstPlayerUnit's identical guard). currentSide, not
     // playerSide -- see centerCameraOnFirstPlayerUnit's own citation.
     const std::optional<int> rosterIdx = findFirstPlayerUnit(model_.state.currentSide);
-    model_.selectedUnit = rosterIdx ? model_.state.stateIndexForRoster(*rosterIdx) : std::nullopt;
+    const std::optional<int> unitIdx = rosterIdx ? model_.state.stateIndexForRoster(*rosterIdx) : std::nullopt;
+    if (unitIdx) {
+        selectUnit(*unitIdx);
+    } else {
+        model_.selectedUnit.reset();
+        input_.recomputeMoveRange();
+    }
+}
+
+void BattleScreen::selectUnit(int unitIdx) {
+    model_.selectedUnit = unitIdx;
     // battlefield.md "Bottom bar": each side panel persists independently of
-    // the CURRENT selection -- Task 12's right-click select is the other
-    // future caller of noteSelection.
-    if (model_.selectedUnit)
-        input_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    // the CURRENT selection.
+    input_.noteSelection(model_.state.units[size_t(unitIdx)].side, unitIdx);
     input_.recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
 }
 
@@ -783,6 +792,9 @@ void BattleScreen::openNextModal() {
         if (modalQueuePurpose_ == ModalQueuePurpose::kHalfTransition) {
             selectFirstPlayerUnit();
             centerCameraOnFirstPlayerUnit();
+            // 0040bfa0 40c5c6: a load re-selects the saved selection after the auto-select (#103).
+            if (pendingRestoredSelection_) selectUnit(*pendingRestoredSelection_);
+            pendingRestoredSelection_.reset();
         }
         return;
     }

@@ -3393,9 +3393,11 @@ TEST_CASE("corpus: the opening auto-select stores the selected unit's refreshed 
 }
 
 // #103 on restore: the save carries the stored stat9 values, and a restored battle reaches noteSelection
-// through the same opening auto-select, so no save field is needed. The fixture (bull1-v1-main-51635ef.sav,
-// corpus_battle_test.cpp) is a fresh BULL1 state: 1003 is saved at 90.
-TEST_CASE("corpus: a restored battle's opening auto-select stores the selected unit's refreshed stat9 (#103)",
+// through the same opening auto-select, so no save field is needed. The original's load (0040bfa0) then
+// re-selects the saved selection at 40c5c6, a second store. The fixture (bull1-v1-main-51635ef.sav,
+// corpus_battle_test.cpp) is a fresh BULL1 state saved with no selection; the second case sets one as a
+// save holding 1006 would (restoreBattle copies SaveGame::selectedUnit into the model).
+TEST_CASE("corpus: a restored battle stores at the opening auto-select and at the saved selection (#103)",
           "[corpus][stage37][save]") {
     const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
@@ -3405,20 +3407,33 @@ TEST_CASE("corpus: a restored battle's opening auto-select stores the selected u
         fs::path(CWG2_REPO_ROOT) / "engine" / "tests" / "fixtures" / "bull1-v1-main-51635ef.sav", &err);
     INFO(err);
     REQUIRE(save);
-    RestoredBattle restored = restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"),
-                                            loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
-    restored.model.playerSide = 0;
-    const std::optional<int> idx =
-        unitIndexByRosterId(restored.model.state, restored.model.set.roster, 1003);
-    REQUIRE(idx.has_value());
-    REQUIRE(restored.model.state.units[size_t(*idx)].stat9 == 90);
-    AppContext ctx;
-    ctx.paths = paths;
-    BattleScreen s(std::move(restored.model), 1, 2, &restored.screen);
-    s.enter(ctx);
-    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
-    REQUIRE(s.model().selectedUnit == idx);
-    CHECK(s.model().state.units[size_t(*idx)].stat9 == 77);
+    REQUIRE_FALSE(save->selectedUnit.has_value());
+    for (const bool savedSelection : {false, true}) {
+        CAPTURE(savedSelection);
+        RestoredBattle restored = restoreBattle(*save, loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"),
+                                                loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
+        restored.model.playerSide = 0;
+        const BattleModel& rm = restored.model;
+        const std::optional<int> autoIdx = unitIndexByRosterId(rm.state, rm.set.roster, 1003);
+        const std::optional<int> savedIdx = unitIndexByRosterId(rm.state, rm.set.roster, 1006);
+        REQUIRE(autoIdx.has_value());
+        REQUIRE(savedIdx.has_value());
+        if (savedSelection) restored.model.selectedUnit = savedIdx;
+        const std::vector<BattleUnit> atLoad = rm.state.units;
+        REQUIRE(atLoad[size_t(*autoIdx)].stat9 == 90);
+        REQUIRE(atLoad[size_t(*savedIdx)].stat9 == 90);
+        AppContext ctx;
+        ctx.paths = paths;
+        BattleScreen s(std::move(restored.model), 1, 2, &restored.screen);
+        s.enter(ctx);
+        s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+        const auto& units = s.model().state.units;
+        CHECK(s.model().selectedUnit == (savedSelection ? savedIdx : autoIdx));
+        CHECK(units[size_t(*autoIdx)].stat9 == 77);
+        CHECK(units[size_t(*savedIdx)].stat9 == (savedSelection ? 71 : 90));
+        for (size_t i = 0; i < units.size(); ++i)
+            if (int(i) != *autoIdx && int(i) != *savedIdx) CHECK(units[i].stat9 == atLoad[i].stat9);
+    }
 }
 
 // #103: a selection with no order stores. Between the session's after-attack-1 and after-attack-2 dumps

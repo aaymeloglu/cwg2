@@ -794,13 +794,14 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
 TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fires; the same unit at "
           "gate-ready inputs does [RE ranged rung 6, 4905f0]", "[stage15][worthiness]") {
     // A deployed Range-5 artillery piece three hexes from an infantry target of
-    // equal organization strength (u7 82 / u8 85 both sides: 77 vs 77, not > 4x),
-    // so rung 6 decides on the attack number alone. The driver's selection stores
-    // the refreshed stat9 (#103): the bare unit refreshes to 1, far under the 1.1
-    // floor; refreshesGateReady's inputs give 84, which clears it. Everything else
-    // about the order is legal, so the control run proves the refused run is
-    // refused by rung 6.
-    const auto runHalf = [](bool gateReady) {
+    // equal organization strength (stat7 82 / stat8 85 both sides, the records'
+    // u7 / u8: 77 vs 77, not > 4x), so rung 6 decides on the attack number alone.
+    // The driver's selection stores the refreshed stat9 (#103), and only the
+    // attacker's stat10 / stat11 differ between the runs: at 0 the refresh is 42
+    // (attack number 0.676, under the 1.1 floor), at 99 it is 77 (1.236, over it).
+    // Everything else about the order is legal, so the control run proves the
+    // refused run is refused by rung 6.
+    const auto runHalf = [](int stat10And11) {
         Harness h;
         ScenarioSet set = makeBareMap();
         const int confedHex = 10 * 100 + 10;
@@ -819,7 +820,7 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
         m.state.aiControlled[0] = true;
         seedSupply(m.state);
         m.state.units[0].formation = 1;  // deployed: clears the limber rung
-        if (gateReady) cwg2::rules_test::refreshesGateReady(m.state.units[0]);
+        m.state.units[0].stat10 = m.state.units[0].stat11 = stat10And11;
         BattleScreen s(std::move(m));
         s.enter(h.ctx);
         dismissEnterModal(s, h.ctx);
@@ -847,12 +848,55 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
         const bool attacked = s.model().state.units[0].supply < before.units[0].supply;
         return std::pair{attacked, s.model().state.units[1].men};
     };
-    const auto [refusedFired, refusedTargetMen] = runHalf(false);
+    const auto [refusedFired, refusedTargetMen] = runHalf(0);
     CHECK_FALSE(refusedFired);         // no attack issued against the target
     CHECK(refusedTargetMen == 100);
-    const auto [readyFired, readyTargetMen] = runHalf(true);
+    const auto [readyFired, readyTargetMen] = runHalf(99);
     CHECK(readyFired);                 // control: the same order lands once rung 6 passes
     CHECK(readyTargetMen < 100);
+}
+
+TEST_CASE("an AI no-op order still selects its unit and stores its refreshed stat9 (#103: 4773b1)",
+          "[stage37]") {
+    // The original's per-order switch selects at 4773b1, before the case's target returns, for cases
+    // 3 / 0x4c among others (ai_turn_driver.cpp selectsBeforeChecks). Each order here targets the unit's own
+    // hex, so the driver dispatches nothing; the store must still happen.
+    for (const int action : {AiAction::kAttack, AiAction::kMoveAdjacent}) {
+        CAPTURE(action);
+        Harness h;
+        ScenarioSet set = makeBareMap();
+        const int ownHex = 10 * 100 + 10;
+        set.roster = resolveTestRoster({makeAiUnit(1001, 0, ownHex, 100), makeAiUnit(1002, 0, ownHex + 2, 100),
+                                        makeAiUnit(2001, 1, 13 * 100 + 10, 200)},
+                                       {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+        set.placement = buildPlacement(set.roster.units);
+        BattleModel m(set);
+        m.playerSide = 1;
+        m.state.aiControlled[0] = true;
+        seedSupply(m.state);
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        dismissEnterModal(s, h.ctx);
+        // After the half start's own selection: unit 1 holds a stale stat9 its inputs refresh away from.
+        BattleUnit& u = BattleScreenTestApi::modelForTest(s).state.units[1];
+        cwg2::rules_test::refreshesGateReady(u);
+        u.stat9 = 50;
+        Deps deps(h.ctx.paths);
+        AiTurnDriver driver = makeDriver(s, deps);
+        AiPlan plan;
+        AiOrder order;
+        order.unitNum = 1;
+        order.action = action;
+        order.targetHex = ownHex + 2;
+        order.groupIndex = 0;
+        AiOrder term;
+        term.action = AiAction::kTerminator;
+        plan.orders = {order, term};
+        driver.setPlanForTest(plan);
+        REQUIRE(driver.tick(h.ctx));  // the order, not yet the terminator (whose half end rolls the stats)
+        CHECK(s.model().state.units[1].hexId == ownHex + 2);  // no order ran
+        CHECK(s.model().state.units[1].stat9 == cwg2::rules_test::kRefreshReadyStat9);
+    }
 }
 
 TEST_CASE("rejection follow-up: an attack refused by the Attack MP cost rung "

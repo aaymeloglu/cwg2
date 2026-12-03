@@ -409,7 +409,9 @@ private:
     void dispatchDigIn(AppContext& ctx, const AiOrder& order);
     void dispatchRest(AppContext& ctx, const AiOrder& order);
     // The shared move/attack tail (see this header's own "DISPATCH MAP").
-    void dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex);
+    // `selected`: the caller already selected the unit (the original's cases that select before their
+    // checks, ai_turn_driver.cpp selectsBeforeChecks).
+    void dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex, bool selected = false);
     // 0x72 analog: try attacking one of targetHex's own 6 neighbors.
     bool tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex);
     // 0x75 analog: ring outward from the unit's own hex for a reachable move.
