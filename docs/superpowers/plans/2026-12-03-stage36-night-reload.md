@@ -12,7 +12,7 @@ Rulings (coordinator):
 - `BattleModel::night` becomes the live art flag. That fixes the map renderer's box-counter choice
   and the save's `night=` key. No save-format change: restore ignores the key and `enter()`
   recomputes it.
-- Not ported: the per-half palette re-install (only a cycle-phase reset).
+- Ported in the fix round (audit): the per-advance re-install of palette entries 10..245 (004bfc55), a harmless quirk whose only effect is a colour-cycle reset. A failed reload at a crossing keeps the old art.
 - Stage 35 (merged during this stage, #157) paid S33-1 and S33-2; this stage is rebased on it.
 
 There is one lane, worktree `/Users/aaymeloglu/git/cwg2-stage36`. Tasks run in order.
@@ -43,7 +43,8 @@ There is one lane, worktree `/Users/aaymeloglu/git/cwg2-stage36`. Tasks run in o
   - CHANCE2H corpus (hotseat, pinned seeds): ten halves to turn 6, then turn 9. At each crossing,
     the master palette and `battlePalette_` equal the period's MAINSCRN/NMAINSCR CMAP; the tile,
     modifier and mapbits sheets are the period's files; `model().night` flips; one reload per
-    crossing (a reload counter in the test API); the map still renders.
+    crossing (the map-bits sheet address changes only on a reload, checked one advance at a time);
+    the frame drawn after dusk equals a battle loaded at that turn.
   - Save at turn 7 (night) with `night=` forged false, restore, enter: night art. Continue to
     turn 9: day art. And a day save forged night.
   - An overlay closed after dusk restores the night palette (corpus); the frame drawn after dusk

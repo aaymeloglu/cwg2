@@ -324,10 +324,22 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // schedule index, so only it reads TURNTIME.
     if (result.turnAdvanced) {
         const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
-        if (night != model_.night) loadPeriodArt(ctx, night);
+        if (night != model_.night) {
+            // A missing night file keeps the current art (nothing is installed until every sheet
+            // has loaded), so the half sequence goes on; the next advance tries again.
+            try {
+                loadPeriodArt(ctx, night);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "cwg2: day/night art not reloaded: %s\n", e.what());
+            }
+        }
     }
-    // 004bfc96 -> state_ChangePhase 0043cce0: the music is re-picked on every advance.
-    playBattleMusic(ctx);
+    // 004bfc55 render_LoadMainScreen(0) runs on every advance, crossing or not: it re-installs
+    // entries 10..245 (004a13ec) from the period's CMAP, which resets the 0x48-0x4b colour cycle.
+    ctx.palette.setRange(battlePalette_, 10, 0xec);
+    // 004bfc96 -> state_ChangePhase 0043cce0: the music is re-picked on every advance, after the
+    // reload above, so a crossing's half already plays the new period's music.
+    playBattleMusic(ctx, model_.night);
     playTurnScheduleCue(ctx, result);
     beginHalfModalSequence(ctx, result);
 }
@@ -361,6 +373,13 @@ void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
     // are not used: MAINSCRN = MAINSCR2, and NMAINSCR differs from NMAINSC2 in entry 18 only.
     const IndexedImage bg = loadLbm(ctx.paths.picsDir() / (night ? "NMAINSCR.LBM" : "MAINSCRN.LBM"));
     TileSet tiles = TileSet::load(ctx.paths, tileInfo_, night);
+    // render_LoadHexTiles(1) decodes the pages here; decoding the ones this map draws (base tiles
+    // and overlays) makes a missing HEX/NHEX page fail now, before anything is installed, rather
+    // than at the next paint. Pages the map never draws stay lazy.
+    for (const MapHex& hex : model_.set.map.hexes) {
+        (void)tiles.cellForTileId(hex.tileId);
+        for (const int overlay : hex.list3) (void)tiles.cellForTileId(overlay);
+    }
     ModifierCells mods = ModifierCells::load(ctx.paths, night);
     MapBitsSet mapBits = MapBitsSet::load(ctx.paths, night);
 
@@ -382,7 +401,7 @@ void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
     model_.night = night;
 }
 
-void BattleScreen::playBattleMusic(AppContext& ctx) {
+void BattleScreen::playBattleMusic(AppContext& ctx, bool night) {
     if (!ctx.music) return;
     // SPREAD/MUSIC.TXT's per-side/per-night SCROLL TUNE rows (14 = night, overriding both sides;
     // 15 = Union; 16 = Rebel; 17/18 = Alternate/Random per the Options "Music" pref), the FULL list
@@ -390,7 +409,7 @@ void BattleScreen::playBattleMusic(AppContext& ctx) {
     // (screen_manager.cpp) because the choice needs side, night and pref. Keyed on playerSide, the
     // HUMAN's army, not currentSide (the opening side, which may be either army).
     const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
-    const std::vector<std::string> list = battleMusicList(model_.night, model_.playerSide, music);
+    const std::vector<std::string> list = battleMusicList(night, model_.playerSide, music);
     // An empty list (MusicMode::None) is TOTAL SILENCE (audio_PlayMusicFile 004b0060's gate): an
     // explicit stop(), since playList({}) is a no-op that would leave the briefing's music running.
     // A list already playing is left alone, as 004aff71 returns on an unchanged music id.
@@ -1014,7 +1033,7 @@ std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSid
     // None(0) and Random(3) both to id 18 internally -- `0x12 -
     // (DAT_005f3e02==2)`, 004aff50:34 -- but that's moot once the file-level
     // gate is closed; nothing downstream of it ever streams.) An empty list
-    // here is the port's own stand-in for that gate: enter()'s call site
+    // here is the port's own stand-in for that gate: playBattleMusic
     // turns it into an explicit stop(), not a playList({}) no-op (which
     // would leave whatever WAS already playing running).
     if (music == MusicMode::None) return {};
@@ -1704,7 +1723,7 @@ void BattleScreen::enter(AppContext& ctx) {
 
         // Last, once every risky load above has succeeded: a screen that failed
         // to load shows only a notice, with no battle music over it.
-        playBattleMusic(ctx);
+        playBattleMusic(ctx, model_.night);
 
         assetsLoaded_ = true;
     } catch (const std::exception& e) {

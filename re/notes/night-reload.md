@@ -87,6 +87,8 @@ Method: bytes were read with capstone against `gamefiles/WIN95/Cwg2.exe`
 - **`param_1`.** When it is nonzero (`004a1400`), the function also calls
   `ui_RepositionChromeForMenuToggle` and
   `state_SetMapScroll(g_CameraScrollCol, g_CameraScrollRow)`. The advance passes 0.
+- **Editor camera clamp** (`004a1421-004a143c`): a call to `004baac0`, an
+  editor-only camera clamp. Nothing to port.
 - **Tail** (`004a1441-004a1452`):
   - `FUN_004d2880(1)` sends message 0x503 (a repaint) to:
     - the button strip `0x5f28f4`;
@@ -105,10 +107,11 @@ Method: bytes were read with capstone against `gamefiles/WIN95/Cwg2.exe`
   - MAINSCRN = SCRNPART = WEAPPART = HEX1, and = MAPBITS except entry 1.
   - The palette is only part of the night look. Across all 18 pages, HEX vs NHEX
     differ in 674,840 of 5,529,600 pixels (12.2%). Page 1 alone differs in 3,180.
-- **The other loader, `FUN_004d2700`** (also reached from
-  `state_AdvanceTurnLocal` `004c4050`), runs only when `g_ScenarioLoaded == 0`.
-  Its night test is a different table, `[0x5e01b0]+idx*0x10+0xc == 3`. It is not
-  on the battle path.
+- **The other loader, `FUN_004d2700`**, runs on every `state_AdvanceTurnLocal`
+  (`004c4050`) advance. When `g_ScenarioLoaded == 0` it takes the overview
+  branch, whose night test is a different table, `[0x5e01b0]+idx*0x10+0xc == 3`;
+  otherwise it calls `render_LoadMainScreen`. The battle advance is
+  `state_AdvanceTurnCampaign` (`004bf710`), so it is not on the battle path.
 
 ### The gated loaders: files and flag
 
@@ -369,13 +372,16 @@ All callers below are from the callgraph and the `E8` scan.
 
 - `BattleScreen::loadPeriodArt(ctx, night)` loads the whole day/night set
   (palette, palette-resolved styles, `chrome_`, `tiles_`, `mods_`, `mapBits_`)
-  into locals and then installs it, so a missing palette, modifier or mapbits file
-  throws before anything changes (the HEX pages decode lazily at paint, as they
-  always have). `enter()` calls it with `TurnController::isNight` for the
-  current turn; `finishEndTurn` calls it after both battle-end returns, when the
-  turn advanced and `isNight` differs from the live `BattleModel::night`. That is
-  the `004c0910` condition: the port compares against the flag it last loaded,
-  which equals row `idx-1` at a first-half start.
+  into locals and then installs it. It also decodes every HEX/NHEX page the map
+  draws, as `render_LoadHexTiles(1)` does at the crossing, so a missing palette,
+  modifier, mapbits or page file throws before anything changes. `enter()` calls
+  it with `TurnController::isNight` for the current turn; `finishEndTurn` calls
+  it after both battle-end returns, when the turn advanced and `isNight` differs
+  from the live `BattleModel::night`. That is the `004c0910` condition: the port
+  compares against the flag it last loaded, which equals row `idx-1` at a
+  first-half start. At the crossing a load failure is logged to stderr and the
+  current art stays (the original would have no such file missing); the half
+  sequence goes on and the next advance tries again.
 - `BattleModel::night` is the live art flag. The map renderer's box-counter
   choice and the save's `night=` key follow it. Restore ignores the saved key:
   `enter()` recomputes it from `state.turn`, so no save-format change is needed.
@@ -383,10 +389,14 @@ All callers below are from the callgraph and the `E8` scan.
   are not ported), so the `00431570` reload needs no separate port.
 - `BattleHud` decodes TERRAIN and NTERRAIN once and picks per paint by the
   turn-schedule flag (`nightNow`), the Stage 31 figurine pattern.
-- The music is re-picked on every non-ending advance; `MusicPlayer::playList`'s
-  same-list no-op is the port's `004aff71`.
-- **Not ported:** the per-half palette re-install (`004bfc55` runs in both
-  halves). Its only observable effect is resetting the 0x48-0x4b cycle phase.
+- Every non-ending advance, crossing or not, re-installs palette entries 10..245
+  from the period's CMAP (`004bfc55` → `004a13ec`, `PaletteManager::setRange`
+  over `battlePalette_`). Its only visible effect is resetting the 0x48-0x4b
+  colour cycle (`render_SetPaletteRange` `004838f0` writes `0x4f8db4`, which
+  `render_CyclePalette` `004837b0` rotates).
+- The music is re-picked on every non-ending advance, after the art reload, from
+  the live flag; `MusicPlayer::playList`'s same-list no-op is the port's
+  `004aff71`.
 - **Not reproduced (#151, open ruling):** the stale map bits after a load and the
   day sheets on a reloaded 3:00 first-half save ("Load paths" above). The port
   loads every sheet from `isNight` at load.

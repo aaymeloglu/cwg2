@@ -240,3 +240,40 @@ TEST_CASE("an advance that does not end the battle re-picks the battle music (00
     REQUIRE(s.model().state.turn == 1);  // the first half's end: no battle end, no turn advance
     CHECK_FALSE(music.enabled());
 }
+
+TEST_CASE("a crossing with a missing night file keeps the day art and the half sequence goes on (#146)",
+          "[stage36]") {
+    for (const char* missing : {"", "NMAPBITS.LBM", "NHEX1.LBM", "NMAINSCR.LBM"}) {
+        DYNAMIC_SECTION("missing: " << (*missing ? missing : "nothing")) {
+            Harness h;
+            if (*missing) fs::remove(h.dir / "PICS" / missing);
+            BattleModel m = makeTestModel();
+            m.set.info.lastTurn.hour = 2;  // three turns; Harness TURNTIME row 2 (turn 3) is night
+            BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
+            s.enter(h.ctx);
+            const IndexedImage* daySheet = mapBitsSheet(s);
+            for (int half = 0; half < 3; ++half) s.devFinishEndTurn(h.ctx);
+            REQUIRE(s.model().state.turn == 2);
+            while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            REQUIRE_NOTHROW(s.devFinishEndTurn(h.ctx));  // the crossing into turn 3
+            REQUIRE(s.model().state.turn == 3);
+            CHECK(s.turnModalOpen());  // beginHalfModalSequence still ran
+            CHECK(s.model().night == !*missing);
+            CHECK((mapBitsSheet(s) == daySheet) == bool(*missing));
+        }
+    }
+}
+
+TEST_CASE("corpus: every advance re-installs palette entries 10..245, resetting the colour cycle (004bfc55)",
+          "[corpus][stage36]") {
+    if (!corpusPresent()) SKIP("game data not present at " + (corpusDataRoot() / "CWG2DATA").string());
+    Chance2h c;
+    BattleScreen s(BattleModel(c.scenario()), /*rngSeed=*/11, /*aiRngSeed=*/23);
+    s.enter(c.ctx);
+    const auto day = installedPalette(c.ctx.paths, false);
+    c.ctx.palette.cycleStep();  // render_CyclePalette 004837b0 rotates 0x48..0x4b
+    REQUIRE_FALSE(samePalette(c.ctx.palette.master(), day));
+    humanNoopHalf(s, c.ctx);  // turn 1's first half ends: no crossing
+    REQUIRE(s.model().state.turn == 1);
+    CHECK(samePalette(c.ctx.palette.master(), day));
+}

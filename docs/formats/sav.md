@@ -61,8 +61,9 @@ overlay slots, by TILEINFO) and rejects a hex that has no Abatis in the scenario
 version-1 to -3 file has no strips.
 
 `[session] night=` records the day/night art flag at save time. Since Stage 36 (#146)
-the loader does not read it back: the battle takes its art from the saved turn's
-TURNTIME row, so an older save whose key went stale after a crossing loads correctly.
+the file parser still reads it into `SaveGame::night`, but the restore does not use it:
+the battle takes its art from the saved turn's TURNTIME row, so an older save whose key
+went stale after a crossing loads correctly.
 
 Stack membership excludes destroyed and off-board units. The ordered lists in
 `[stacks]` preserve which living unit arrived first; deriving them from unit

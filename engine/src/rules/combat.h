@@ -841,10 +841,6 @@ enum class MoraleOutcome { kStandFast = 0, kRetreat = 1, kRout = 2 };
 // both `retreatCheck`'s own org/strength ratio gate and `routCheck`'s own
 // overwhelming-force ratio gate divide by (Stage 8 W1-A gaps 2/3).
 int sumTroopsInHex(const BattleState& state, int hexId);
-// combat_DrlEffectiveStrength (`00475180`) for one unit: organizationStrength(stat7,
-// stat8, men) on CURRENT men (the original reads +0xbc .strength). The per-unit term
-// sumTroopsInHex sums; 00464e50 and 00464a70 compare it against that sum.
-// effectiveStrength itself lives in combat_basics.h (the map renderer's strength tier reads it too).
 
 // combat_DrlRoutCheck (`00463df0`): the simpler pre-check, a pure integer/
 // threshold gate (no float formula of its own beyond one ratio compare).

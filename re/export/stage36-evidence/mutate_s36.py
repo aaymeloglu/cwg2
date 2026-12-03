@@ -11,25 +11,37 @@ only = sys.argv[2:]
 SCREEN = "engine/src/shell/screens/battle_screen.cpp"
 HUD = "engine/src/shell/screens/battle_hud.cpp"
 
-GATE = "        if (night != model_.night) loadPeriodArt(ctx, night);\n"
+GATE = "                loadPeriodArt(ctx, night);\n            } catch"
+TRY = ("            try {\n                loadPeriodArt(ctx, night);\n            } catch (const std::exception& e) {\n"
+       "                std::fprintf(stderr, \"cwg2: day/night art not reloaded: %s\\n\", e.what());\n            }\n")
+PAGES = "        (void)tiles.cellForTileId(hex.tileId);\n        for (const int overlay : hex.list3) (void)tiles.cellForTileId(overlay);\n"
+RANGE = "    ctx.palette.setRange(battlePalette_, 10, 0xec);\n"
+MUSIC_CALL = "    playBattleMusic(ctx, model_.night);\n    playTurnScheduleCue"
 ADV = "    if (result.turnAdvanced) {\n"
 ENTER = "        loadPeriodArt(ctx, TurnController::isNight(ctx.paths, model_.set.info, model_.state));\n"
-MUSIC = "    // 004bfc96 -> state_ChangePhase 0043cce0: the music is re-picked on every advance.\n    playBattleMusic(ctx);\n"
 
 F = "[stage36]"
 MUTANTS = {
-    "gate-inverted": (F, [(SCREEN, GATE, "        if (night == model_.night) loadPeriodArt(ctx, night);\n")]),
-    "gate-not-night": (F, [(SCREEN, GATE, "        if (night != model_.night) loadPeriodArt(ctx, !night);\n")]),
-    "gate-always": (F, [(SCREEN, GATE, "        loadPeriodArt(ctx, night);\n")]),
-    "no-crossing-call": (F, [(SCREEN, GATE, "")]),
+    "gate-inverted": (F, [(SCREEN, "        if (night != model_.night) {\n", "        if (night == model_.night) {\n")]),
+    "gate-not-night": (F, [(SCREEN, GATE, "                loadPeriodArt(ctx, !night);\n            } catch")]),
+    "gate-always": (F, [(SCREEN, "        if (night != model_.night) {\n", "        {\n")]),
+    "no-crossing-call": (F, [(SCREEN, GATE, "            } catch")]),
+    "no-catch": (F, [(SCREEN, TRY, "            loadPeriodArt(ctx, night);\n")]),
+    "no-page-decode": (F, [(SCREEN, PAGES, "")]),
     "no-model-night": (F, [(SCREEN, "    model_.night = night;\n}\n", "}\n")]),
     "no-battle-palette": (F, [(SCREEN, "    battlePalette_ = ctx.palette.master();\n", "")]),
+    "no-palette-reinstall": (F, [(SCREEN, RANGE, "")]),
     "enter-stored-flag": (F, [(SCREEN, ENTER, "        loadPeriodArt(ctx, model_.night);\n")]),
-    "no-advance-music": (F, [(SCREEN, MUSIC, "")]),
+    "no-advance-music": (F, [(SCREEN, MUSIC_CALL, "    playTurnScheduleCue")]),
     "hud-day-sheet": (F, [(HUD, "blitImageRect(fb, terrainSheets_[night],", "blitImageRect(fb, terrainSheets_[false],")]),
     # EQUIVALENT: isNight depends only on state.turn, so a half that does not advance never differs
     # from the loaded flag. The conjunct only spares a TURNTIME read on the other half.
     "EQUIVALENT-no-turnAdvanced": (F, [(SCREEN, ADV, "    {\n")]),
+    # KNOWN GAP: the music re-pick moved above the crossing block plays the old period's list for the
+    # crossing half. A MusicPlayer with no device cannot tell which list it was asked for, so no test
+    # sees it; the ordering is stated at the call site.
+    "GAP-music-before-reload": (F, [(SCREEN, MUSIC_CALL, "    playTurnScheduleCue"),
+                                    (SCREEN, ADV, "    playBattleMusic(ctx, model_.night);\n" + ADV)]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
@@ -76,5 +88,5 @@ try:
 finally:
     for f, text in originals.items(): (root / f).write_text(text)
     subprocess.run(build, capture_output=True)
-sys.exit(0 if all(v.startswith("killed") or (n.startswith("EQUIVALENT") and v == "SURVIVED")
+sys.exit(0 if all(v.startswith("killed") or (n.startswith(("EQUIVALENT", "GAP")) and v == "SURVIVED")
                    for n, v in results.items()) else 1)
