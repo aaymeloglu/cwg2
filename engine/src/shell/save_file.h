@@ -28,7 +28,7 @@ struct SaveGame {
     std::string displayName;
     BattleState state; // includes ordered occupancy and the AI seats; no duplicate stack snapshot
     int playerSide = 0;
-    bool night = false;
+    bool night = false;  // the live art flag when saved; restore recomputes it from state.turn (#146)
     std::optional<int> selectedUnit;
     std::string rngState, aiRngState;
     std::array<std::optional<AiPlan>, 2> aiPlans;

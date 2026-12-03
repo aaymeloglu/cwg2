@@ -30,6 +30,12 @@ inline int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes) {
     return cellIntAt(unitTypes, u.unitTypeIdx, classCol, -1);
 }
 
+// combat_DrlEffectiveStrength (`00475180`) for one unit: organizationStrength(stat7,
+// stat8, men) on CURRENT men (the original reads +0xbc .strength).
+inline int effectiveStrength(const BattleUnit& unit) {
+    return organizationStrength(unit.stat7, unit.stat8, unit.men);
+}
+
 // Round half away from zero: 00475250 combat_DrlRoundToInt (combat.md: "matches
 // std::lround", dyntrace cross-check).
 inline int roundHalfAway(double x) { return int(std::lround(x)); }

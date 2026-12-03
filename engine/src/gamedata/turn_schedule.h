@@ -9,9 +9,9 @@
 namespace cwg2 {
 
 // TURNTIME.TXT-derived facts (docs/formats/scf.md "ftime/ltime — resolved"),
-// shared by every call site that needs them: ScenarioSelectScreen's START and
-// main's --scenario flag both need the night flag to build BattleModel;
-// BattleScreen::enter() needs the turn count for its opening modal. Both are
+// shared by every call site that needs them: TurnController::isNight (the
+// battle's art and rules) needs the night flag; BattleScreen::enter() needs the
+// turn count for its opening modal. Both are
 // 0-based row indices into the 29-row SPREAD/TURNTIME.TXT daily schedule; the
 // night flag is the indexed row's second column == 1 (docs/formats/
 // tileinfo.md "Sheet variant selection... current turn-schedule entry...

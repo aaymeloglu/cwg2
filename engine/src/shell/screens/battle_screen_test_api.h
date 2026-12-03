@@ -177,6 +177,16 @@ struct BattleScreenTestApi {
     // routes to Save As instead (spec M1's own "quick-save to current name or
     // falls into Save As when unnamed").
     static const std::string& currentSaveNameForTest(const BattleScreen& s) { return s.currentSaveName_; }
+    // Stage 36 (#146): the day/night art loadPeriodArt installs.
+    struct PeriodArt {
+        const std::array<Color, 256>& battlePalette;
+        const TileSet& tiles;
+        const ModifierCells& mods;
+        const MapBitsSet& mapBits;
+    };
+    static PeriodArt periodArtForTest(const BattleScreen& s) {
+        return {s.battlePalette_, s.tiles_, s.mods_, s.mapBits_};
+    }
 
 private:
     static bool isOpen(const BattleScreen& s, BattleScreen::ModalKind kind) { return s.openModal_ == kind; }

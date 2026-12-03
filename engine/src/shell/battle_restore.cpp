@@ -217,7 +217,7 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
 
     BattleModel model(std::move(scenario), std::move(state));
     model.playerSide = save.playerSide;
-    model.night = save.night;
+    // save.night is not read back: BattleScreen::enter() takes the art from the turn (#146).
     model.selectedUnit = save.selectedUnit;
     return {std::move(model), {save.rngState, save.aiRngState, save.aiPlans, save.displayName}};
 }

@@ -9,6 +9,7 @@
 #include "render/blit.h"
 #include "render/palette.h"
 #include "rules/battle_state.h"
+#include "rules/combat_basics.h"  // effectiveStrength
 
 namespace cwg2 {
 
@@ -88,9 +89,8 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
 // organizationStrength — exact match confirmed"). The original genuinely
 // pairs that quality-adjusted numerator against THIS raw-men-scaled class
 // threshold — an intentional asymmetric design, not a scale mismatch — so
-// the caller now passes organizationStrength(bu.stat7, bu.stat8, bu.men) as
-// `strength` below, reusing the same helper combat.cpp's severity/firepower
-// math already calls (DRY — no reimplementation). Parameter renamed from
+// the caller now passes effectiveStrength(bu) (rules/combat_basics.h) as
+// `strength` below, the same helper the combat math calls. Parameter renamed from
 // `men` to `strength` since it's no longer literally the men count.
 int strengthTier(int sizesGate, int strength, int classThreshold) {
     if (sizesGate == 0) return 0;
@@ -560,7 +560,8 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     const bool selected = model.selectedUnit && *model.selectedUnit == unitIdx;
 
     // sprite_DrawUnit (004d9180) lines 47-50: figure branch when selected,
-    // OR daytime (turn-schedule slot isn't night), OR the hex is stacked,
+    // OR daytime (turn-schedule slot isn't night: model.night, the live art
+    // flag BattleScreen keeps per turn, #146), OR the hex is stacked,
     // OR class is 0xb/0xc — the naval ships (Frigate=0xb, Gunboat/Mortar
     // Gunboat=0xc per the "class" column; their Gfx id#s are 0xa/8/9
     // respectively, a different column entirely). unitgfx.md's original
@@ -612,14 +613,12 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
             // crash if unitClass itself is the -1 "unresolved" sentinel.
             const auto thresholdIt = classThresholds.find(unitClass);
             const int classThreshold = thresholdIt != classThresholds.end() ? thresholdIt->second : 0;
-            // organizationStrength (gamedata/roster.h:172) is the SAME
-            // quality-adjusted composite combat.cpp's severity/firepower math
-            // already calls on {stat7, stat8, men} (its own "CURRENT men, not
-            // origMen" citation) -- reused verbatim here (issue #14). BattleUnit
+            // effectiveStrength (00475180) is the SAME quality-adjusted
+            // composite the combat math uses on CURRENT men (issue #14). BattleUnit
             // carries stat7/stat8 live (combat.cpp mutates them as morale
             // refreshes per-attack), so a unit's tier now moves with attrition,
             // not just casualties to `men` alone.
-            const int strength = organizationStrength(bu.stat7, bu.stat8, bu.men);
+            const int strength = effectiveStrength(bu);
             tier = strengthTier(sizesGate, strength, classThreshold);
         }
         mainCell = sprites_->cell(gfxId, bu.side, state, facing, tier);
