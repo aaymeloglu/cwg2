@@ -79,8 +79,8 @@ campaign's tables as of this battle's load (after the reload's regeneration and 
 pins-reload §13), including those absent from the battle. Each holds the record's typed fields; the
 file row (`raw`) is not saved. A battle-2+ save (`battlenum` >= 1) restores its battle over the saved
 army and its `.UDT` with the org->unit copy, not over the scenario's files. `[leader <i>]` gains
-`minted=` (`+0x98`), `woundedthisbattle=` (`+0x94`), `homeorgid=` (`+0x84`) and `name=` (a mint's built
-name), and `[org <i>]` gains `name=`; names are written in double quotes, since `.ORG` names can end in a
+`minted=` (`+0x98`), `woundedthisbattle=` (`+0x94`), `homeorgid=` (`+0x84`), `name=` (a mint's built
+name) and `portrait=` (`+0x7c`, a mint's `rand()%20` portrait cell; 0 when absent), and `[org <i>]` gains `name=`; names are written in double quotes, since `.ORG` names can end in a
 space. A version-6 campaign save holds no army and is refused. The port wrote these leader and org
 keys from the Stage 40 seam on, so a version-6 file may carry them, and then keeps them. A standalone
 file without them takes pins-writeback §9 (a)'s defaults: the scenario's org names, a leader row past the scenario's rows is a
