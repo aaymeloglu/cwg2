@@ -299,6 +299,8 @@ int nextMintedLeaderId(std::span<const LeaderState> leaders, int side) {
     return counter + 1;                                         // 0041de3e / 0041de54
 }
 
+bool fillOrgCommand(BattleState&, int, Rng&) { return false; }  // Stage 40 seam body (lane B)
+
 bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng) {
     if (!validUnit(state, unitIdx)) return false;
     const int orgIdx = state.units[size_t(unitIdx)].orgIdx;  // roster +0x08 (462e80)

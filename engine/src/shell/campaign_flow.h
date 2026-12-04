@@ -35,4 +35,10 @@ void continueCampaign(AppContext& ctx, int column);
 // next battle that fails to load, show a notice, clear the campaign and return to the main menu.
 void routeCampaignAdvance(AppContext& ctx, const CampaignAdvance& advance);
 
+// Stage 40: the hospital report's done click (0x3d8 cmd 3, pins-interlude §1): the Armory
+// pass-through runs the reload (004aa7d0) over the carried army, loads the next battle's map
+// (loadCampaignBattleSet) and opens its briefing. Seam body: stages ctx.campaign->currentStem
+// from files, as PR 1 does; lane C implements the reload.
+void continueAfterHospitalReport(AppContext& ctx);
+
 }  // namespace cwg2

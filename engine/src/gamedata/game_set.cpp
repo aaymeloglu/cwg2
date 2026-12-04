@@ -4,6 +4,7 @@
 #include <charconv>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "assets/parse_util.h"
@@ -213,6 +214,35 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
                                weapons);
     set.placement = buildPlacement(set.roster.units);
     set.labels = buildMapLabels(loadMapLabels(resolveSiblingCaseInsensitive(dir, set.manifest.maplabel)));
+    return set;
+}
+
+RosterRecords loadRosterRecords(const std::filesystem::path& manifestPath) {
+    const std::filesystem::path dir = manifestPath.parent_path();
+    const ScenarioManifest manifest = loadScenarioManifest(manifestPath);
+    RosterRecords out;
+    out.units = loadUnits(resolveSiblingCaseInsensitive(dir, manifest.unitdata));
+    out.leaders = loadLeaders(resolveSiblingCaseInsensitive(dir, manifest.leader));
+    out.orgs = loadOrgs(resolveSiblingCaseInsensitive(dir, manifest.org));
+    return out;
+}
+
+ScenarioSet loadScenarioMap(const GameDataPaths& paths, const std::filesystem::path& manifestPath) {
+    // Seam body: lane A splits loadScenarioSet so the map part reads no roster file.
+    ScenarioSet set = loadScenarioSet(paths, manifestPath);
+    set.roster = Roster{};
+    set.placement = Placement{};
+    return set;
+}
+
+ScenarioSet loadCampaignBattleSet(const GameDataPaths& paths, const std::filesystem::path& manifestPath,
+                                  RosterRecords records) {
+    ScenarioSet set = loadScenarioMap(paths, manifestPath);
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    set.roster = resolveRoster(std::move(records.units), std::move(records.leaders), std::move(records.orgs),
+                               unitTypes, weapons);
+    set.placement = buildPlacement(set.roster.units);
     return set;
 }
 

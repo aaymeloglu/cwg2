@@ -1,10 +1,15 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "gamedata/campaign.h"
+#include "rules/battle_state.h"
+#include "rules/campaign_army.h"
+#include "rules/campaign_interlude.h"
+#include "rules/rng.h"
 
 namespace cwg2 {
 
@@ -18,6 +23,21 @@ struct CampaignBattleRecord {
     std::string fullName;
     int column = 3;  // side-absolute .BTL column 1..5 (1 = Confederate Major)
     bool operator==(const CampaignBattleRecord&) const = default;
+};
+
+// Stage 40: the ended battle, parked on the run at the result screen's second click
+// (re/export/stage40-evidence/pins-interlude.md §1). The battle-end vacate, the hospital pass and
+// the fold run on it; the interlude and the reload then draw from its Rng.
+struct EndedBattle {
+    // The working form at battle end: orgs, leaders and units. Its units are still present, so the
+    // hospital pass's has-unit tests (orgHasUnit) read them, as g_NumUnits is not yet zeroed.
+    BattleState state;
+    // A copy of the battle's Rng (BattleScreen::rng_, a StdRng). The 651 save already carries its
+    // state, so a resume replays the same interlude and reload draws.
+    StdRng rng{0};
+    // The hospital pass's other inputs, scenario level included, captured from the fought
+    // scenario before advanceCampaign moves the stem.
+    InterludeInputs inputs;
 };
 
 struct CampaignRun {
@@ -37,6 +57,14 @@ struct CampaignRun {
     // has already ended (a 651 save), so the shell opens the result screen instead of resuming play:
     // another End Turn would run closeHalf twice and accrue the last half's VP again.
     bool resumeAtResult = false;
+    // Stage 40: the carried army (pins-reload §8). Battle 1 seeds it from its files (seedArmy);
+    // a battle-2+ save holds it as of that battle's load. Saved (v7).
+    CampaignArmy army;
+    // Transient (not saved): the ended battle, from the result screen's second click until the
+    // hospital pass and the fold have run. Nothing saves between the 651 prompt and the next battle.
+    std::optional<EndedBattle> endedBattle;
+    // Transient (not saved): the hospital pass's report, shown by the 0x3d8 screen.
+    InterludeReport report;
 };
 
 // What the advance resolves to (004aa150 + 0042d020's sentinel and token tests).

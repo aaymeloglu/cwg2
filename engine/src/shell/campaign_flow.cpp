@@ -115,6 +115,12 @@ void commitCampaignChoice(AppContext& ctx, const std::string& stem) {
     if (!stageCampaignBattle(ctx, stem, &error)) abandonCampaign(ctx, error);
 }
 
+void continueAfterHospitalReport(AppContext& ctx) {
+    if (!ctx.campaign) return;
+    std::string error;
+    if (!stageCampaignBattle(ctx, ctx.campaign->currentStem, &error)) abandonCampaign(ctx, error);
+}
+
 void continueCampaign(AppContext& ctx, int column) {
     if (!ctx.campaign) return;
     routeCampaignAdvance(ctx, advanceCampaign(*ctx.campaign, column));

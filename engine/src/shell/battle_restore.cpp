@@ -167,6 +167,19 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
         }
     }
     require(state.orgs.size() == authored.orgs.size(), "save org table does not match the scenario");
+    // Stage 40 seam: the org name and the leader fields minted, woundedThisBattle, homeOrgId and
+    // name. Files before the seam lack them, and nothing in battle writes them yet, so a restored
+    // battle takes the scenario's for every authored row, as for the load-time facts above. Save
+    // v7 (lane C) replaces this with the version rules.
+    for (size_t i = 0; i < state.orgs.size(); ++i) state.orgs[i].name = authored.orgs[i].name;
+    for (size_t i = 0; i < authored.leaders.size(); ++i) {
+        LeaderState& l = state.leaders[i];
+        const LeaderState& a = authored.leaders[i];
+        l.minted = a.minted;
+        l.woundedThisBattle = a.woundedThisBattle;
+        l.homeOrgId = a.homeOrgId;
+        l.name = a.name;
+    }
     for (size_t i = 0; i < state.orgs.size(); ++i)
         require(state.orgs[i] == withSavedMutables(authored.orgs[i], state.orgs[i]),
                 "save org does not match the scenario");

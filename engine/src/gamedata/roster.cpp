@@ -128,7 +128,10 @@ std::vector<OrgRecord> parseOrgs(const uint8_t* data, size_t size, const std::st
         o.brigadeOrgId = fieldInt(t, r, 17);
         o.u18 = fieldInt(t, r, 18);
         o.orgLevel = fieldInt(t, r, 20);
-        o.leaderPool = parseLeaderPool(t, r, 19);
+        // The four fixed slots take the list's first four entries (every shipped row has exactly
+        // four). Seam placeholder: lane A pins the loader's rule for a shorter or longer list.
+        const std::vector<int> pool = parseLeaderPool(t, r, 19);
+        for (size_t k = 0; k < o.leaderPool.size() && k < pool.size(); ++k) o.leaderPool[k] = pool[k];
         o.raw = t.rows[r];
         out.push_back(std::move(o));
     }

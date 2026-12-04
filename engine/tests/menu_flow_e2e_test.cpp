@@ -58,6 +58,7 @@
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/report_screen.h"
 #include "shell/screens/campaign_end_screen.h"
+#include "shell/screens/hospital_report_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/list_skins.h"
 #include "shell/screens/load_save_screen.h"
@@ -99,6 +100,8 @@ std::unique_ptr<Screen> makeScreen(AppContext& ctx, GamePhase p) {
             return std::make_unique<CampaignSelectScreen>();
         case GamePhase::CampaignEnd:
             return makeCampaignEndScreen(ctx);
+        case GamePhase::HospitalReport:
+            return makeHospitalReportScreen(ctx);
         case GamePhase::LoadSaveShell:
             return std::make_unique<LoadSaveShellScreen>();
         case GamePhase::Briefing:

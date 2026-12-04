@@ -24,6 +24,14 @@ LeaderHealthBand leaderHealthBand(int health);
 // is always installed. Throws std::logic_error on a tier-2 refill cycle (a port guard).
 bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 
+// Stage 40: 004ad5b0, the org-index entry to the same tier chain, with 004ad510 as its apply
+// (pins-interlude §2.2, §8; pins-reload §4): org `orgIdx`'s commander becomes the chosen leader,
+// its f18 slot takes him only if empty, and no unit is written; a tier-2 refill recurses through
+// this entry. Callers: the hospital pass (on the parked BattleState, units present) and the
+// reload's fillVacancies (a transient BattleState with no units). Returns false only for an
+// invalid org. Seam body: a no-op returning false; lane B implements it.
+bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng);
+
 // 0041de30: the id the next leader minted for `side` gets. Its per-side counter starts
 // at 40000 (side 0, 004ed154) or 80000 (side 1, 004ed158), the loader raises it to the
 // side's largest leader id (4d99e7..4d9a2f) and every mint takes counter + 1, so it is

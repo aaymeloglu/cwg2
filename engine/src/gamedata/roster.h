@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -61,6 +63,14 @@ struct UnitRecord {
     // org's +0xd0 "has a unit" index from it as well as from field 1 (408c1b), which
     // the leader chain's tiers 3/4 test.
     int attachedOrgId = kNoneId;
+    // Stage 40 (re/export/stage40-evidence/pins-reload.md §11, §6): cols 10, 11 and 14, which
+    // the reload's org->unit copy 004ad3b0 writes (+0x84 from org f9, +0x88 from org f10, +0x9c
+    // the weapon's Full Supply). nullopt = not set: makeBattleUnit then reads the column from
+    // `raw`, as hand-built fixtures that set only `raw` expect. The loader fills them (lane A).
+    // optional rather than a sentinel, since the copy can write any int, 0 included.
+    std::optional<int> stat10;     // col 10 -> +0x84
+    std::optional<int> stat11;     // col 11 -> +0x88
+    std::optional<int> supply;     // col 14 -> +0x9c
     std::vector<std::string> raw;  // all 35 fields, verbatim
 };
 
@@ -121,7 +131,15 @@ struct LeaderRecord {
     // 0 and 1 and stores 0 for any other value (407284..40728f). 00462cf0 sets it
     // when a leader is replaced; the leader chain's tier 5 skips a set flag (Q9).
     bool outOfAction = false;
+    // Stage 40 typed fields (pins-reload §11; pins-writeback §6). A carried leader keeps its whole
+    // record (pins-reload §3), so the army's record holds every field buildBattleState reads.
+    // The loader fills them (lane A).
+    int f9 = 99;                     // field 9 -> +0x74 ("body", 99 in 99.97% of rows); the mint writes 99
+    int f13 = 0;                     // field 13 -> +0x8c (0 in every shipped row); the mint writes 0
+    bool woundedThisBattle = false;  // field 15 -> +0x94 (pins-writeback §6); 00462cf0 sets it
+    bool minted = false;             // field 16 -> +0x98 (pins-writeback §6); 00462f90 sets it
     std::vector<std::string> raw;  // all 19 fields
+    bool operator==(const LeaderRecord&) const = default;
 };
 
 // One .ORG row = one command-structure node. 25 canonical fields; field 19 is
@@ -177,8 +195,27 @@ struct OrgRecord {
     // field 19 (comma sub-list): leader pool. Every non-99999 entry resolves
     // to a sibling .LDR id (67,338 of 67,338 non-sentinel entries; 872,354
     // sentinel entries of 939,692 total) — docs/formats/org.md.
-    std::vector<int> leaderPool;
+    // Four fixed slots +0xb0..+0xbc (pins-reload §11): the loader always stores 4, and the
+    // reload's pool relink (004adca0, 004add40) indexes slots. An empty slot is 99999.
+    std::array<int, 4> leaderPool{kNoneId, kNoneId, kNoneId, kNoneId};
+    // Stage 40 typed fields for the reload's merge and regeneration (pins-reload §11, §2.1, §5).
+    // Offsets are in g_OrgTable records (stride 0xe8). The loader fills them (lane A).
+    int f6 = 0;    // field 6  -> +0x6c
+    int f7 = 0;    // field 7  -> +0x70
+    int f8 = 0;    // field 8  -> +0x74 (regeneration's n == 1 copy writes 99)
+    int f9 = 0;    // field 9  -> +0x78
+    int f10 = 0;   // field 10 -> +0x7c
+    int f11 = 0;   // field 11 -> +0x80 (regeneration caps it at the weapon's Full Supply)
+    int men = 0;   // field 13 -> +0x88
+    int f14 = 0;   // field 14 -> +0x8c
+    int f21 = 0;   // field 21 -> +0xd8
+    int f22 = 0;   // field 22 -> +0xdc
+    int f23 = 0;   // field 23 -> +0xe0, loader clamp 0..40 (pins-reload §1)
+    int f24 = 0;   // field 24 -> +0xe4, 0/1 (pins-reload §1, §7)
+    // `name` above is mutable in a campaign: the interlude's 640 rename writes it (pins-interlude
+    // §2.7), and the army's record carries it to the next battle.
     std::vector<std::string> raw;  // all 25 fields
+    bool operator==(const OrgRecord&) const = default;
 };
 
 // FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER -- ANSWERED", Task 13

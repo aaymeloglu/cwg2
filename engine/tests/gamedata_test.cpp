@@ -195,7 +195,7 @@ TEST_CASE("parses ORG rows: 25 canonical fields with one sub-list") {
     CHECK(orgs[0].side == 0);
     CHECK(orgs[0].corpsOrgId == 1000);
     CHECK(orgs[0].orgLevel == 0);
-    CHECK(orgs[0].leaderPool == std::vector<int>{99999, 99999, 99999, 99999});
+    CHECK(orgs[0].leaderPool == std::array<int, 4>{99999, 99999, 99999, 99999});
     CHECK(orgs[0].raw.size() == 25);
 }
 
@@ -211,7 +211,7 @@ TEST_CASE("ORG leader-pool sub-list may be wrapped in a literal quote pair") {
     std::vector<uint8_t> b(row.begin(), row.end());
     std::vector<OrgRecord> orgs = parseOrgs(b.data(), b.size(), "t.org");
     REQUIRE(orgs.size() == 1);
-    CHECK(orgs[0].leaderPool == std::vector<int>{20008, 99999, 99999, 99999});
+    CHECK(orgs[0].leaderPool == std::array<int, 4>{20008, 99999, 99999, 99999});
 }
 
 TEST_CASE("parses CMP campaign metadata") {

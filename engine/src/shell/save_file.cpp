@@ -25,6 +25,14 @@ std::string trim(const std::string& s) {
 
 std::string boolStr(bool b) { return b ? "1" : "0"; }
 
+// A name in double quotes: the INI reader trims values, and .ORG names can end in a space (60,213
+// corpus rows, e.g. VICKS3 "11th LA Reg "). Stage 40 seam; save v7 (lane C) owns the format.
+std::string quotedStr(const std::string& s) { return "\"" + s + "\""; }
+std::string readQuotedStr(const IniDoc& sec, const std::string& key) {
+    const std::string v = sec.optValue(key, "");
+    return v.size() >= 2 && v.front() == '"' && v.back() == '"' ? v.substr(1, v.size() - 2) : v;
+}
+
 // Versions 1 and 2 load too: version 1's removed keys are ignored as unknown keys, and
 // restoreBattle completes what either lacks.
 bool supportedSaveVersion(int version) {
@@ -235,7 +243,13 @@ void writeLeader(std::ostringstream& out, const std::string& header, const Leade
         << "branchid=" << l.branchId << "\n"
         << "rankid=" << l.rankId << "\n"
         << "rankidx=" << l.rankIdx << "\n"
-        << "outofaction=" << boolStr(l.outOfAction) << "\n";
+        << "outofaction=" << boolStr(l.outOfAction) << "\n"
+        // Stage 40 seam (pins-writeback §6): absent in older files, which take the defaults;
+        // restoreBattle takes the scenario's for an authored leader.
+        << "minted=" << boolStr(l.minted) << "\n"
+        << "woundedthisbattle=" << boolStr(l.woundedThisBattle) << "\n"
+        << "homeorgid=" << l.homeOrgId << "\n"
+        << "name=" << quotedStr(l.name) << "\n";
 }
 
 LeaderState parseLeader(const IniDoc& sec) {
@@ -250,6 +264,10 @@ LeaderState parseLeader(const IniDoc& sec) {
     l.rankId = readInt(sec, "rankid", l.rankId);
     l.rankIdx = readInt(sec, "rankidx", l.rankIdx);
     l.outOfAction = readBool(sec, "outofaction", l.outOfAction);
+    l.minted = readBool(sec, "minted", l.minted);
+    l.woundedThisBattle = readBool(sec, "woundedthisbattle", l.woundedThisBattle);
+    l.homeOrgId = readInt(sec, "homeorgid", l.homeOrgId);
+    l.name = readQuotedStr(sec, "name");
     return l;
 }
 
@@ -266,7 +284,8 @@ void writeOrg(std::ostringstream& out, const std::string& header, const OrgState
         << "bandminrankidx=" << csvJoinInts(o.bandMinRankIdx) << "\n"
         << "mintrankid=" << o.mintRankId << "\n"
         << "commanderidx=" << o.commanderIdx << "\n"
-        << "poolidx=" << csvJoinInts(o.poolIdx) << "\n";
+        << "poolidx=" << csvJoinInts(o.poolIdx) << "\n"
+        << "name=" << quotedStr(o.name) << "\n";  // Stage 40 seam: see writeLeader
 }
 
 OrgState parseOrg(const IniDoc& sec) {
@@ -283,6 +302,7 @@ OrgState parseOrg(const IniDoc& sec) {
     o.mintRankId = readInt(sec, "mintrankid", o.mintRankId);
     o.commanderIdx = readInt(sec, "commanderidx", o.commanderIdx);
     o.poolIdx = readIntArray(sec, "poolidx", o.poolIdx);
+    o.name = readQuotedStr(sec, "name");
     return o;
 }
 

@@ -21,6 +21,19 @@ using namespace cwg2;
 using cwg2::rules_test::makeSet;
 using cwg2::rules_test::makeUnitWithStats;
 
+TEST_CASE("Stage 40: makeBattleUnit prefers the typed cols 10, 11 and 14 when set, else raw") {
+    UnitRecord typed = makeUnitWithStats(1000, 1, 512, 0, 100, 100, 11, 22, 33, /*stat10=*/77,
+                                         /*stat11=*/88, /*supply=*/9);
+    typed.stat10 = 0;    // the reload's 004ad3b0 copy can write 0; set beats raw
+    typed.stat11 = 41;
+    // supply left unset: raw col 14
+    const BattleState st = buildBattleState(makeSet({typed}));
+    REQUIRE(st.units.size() == 1);
+    CHECK(st.units[0].stat10 == 0);
+    CHECK(st.units[0].stat11 == 41);
+    CHECK(st.units[0].supply == 9);
+}
+
 TEST_CASE("buildBattleState copies placed units only, raw .UDT order") {
     ScenarioSet set = makeSet({
         makeUnitWithStats(/*id=*/1000, /*side=*/0, /*hexId=*/101, /*arrivalTurn=*/0, /*men=*/50, /*origMen=*/50),
@@ -416,6 +429,52 @@ TEST_CASE("buildBattleState snapshots the org table the leader chain reads [RE 0
     CHECK(st.leaders[0].rankIdx == 7);
     CHECK(st.leaders[0].outOfAction);
     CHECK(st.leaders[1].rankIdx == 8);
+}
+
+TEST_CASE("Stage 40: buildBattleState seeds names, the minted and wounded flags, and home org ids "
+          "[RE 00408b70 org pass]", "[stage40]") {
+    LeaderRecord commander;  // named only by org 120's commander slot
+    commander.id = 5000;
+    commander.commandId = 777;  // .LDR f12; the org pass overwrites it
+    commander.woundedThisBattle = true;
+    LeaderRecord reserve;  // org 120's f18 and pool, then org 130's commander: the last naming org is 130
+    reserve.id = 5001;
+    reserve.commandId = 120;
+    reserve.minted = true;
+    LeaderRecord unnamed;  // no org names him: keeps .LDR f12
+    unnamed.id = 5002;
+    unnamed.commandId = 4242;
+
+    OrgRecord brigade;
+    brigade.id = 120;
+    brigade.name = "Gordon's Bde";
+    brigade.leaderId = 5000;
+    brigade.u18 = 5001;
+    brigade.leaderPool = {99999, 5001, 99999, 99999};
+    OrgRecord other = brigade;
+    other.id = 130;
+    other.name = "Early's Bde";
+    other.leaderId = 5001;
+    other.u18 = 99999;
+    other.leaderPool = {99999, 99999, 99999, 99999};
+
+    ScenarioSet set;
+    set.roster = resolveRoster({}, {commander, reserve, unnamed}, {brigade, other}, unitTypesWithBranch(),
+                               cwg2::rules_test::idOnlyTable());
+    const BattleState st = buildBattleState(set);
+
+    REQUIRE(st.orgs.size() == 2);
+    CHECK(st.orgs[0].name == "Gordon's Bde");
+    CHECK(st.orgs[1].name == "Early's Bde");
+    REQUIRE(st.leaders.size() == 3);
+    CHECK(st.leaders[0].homeOrgId == 120);
+    CHECK(st.leaders[1].homeOrgId == 130);
+    CHECK(st.leaders[2].homeOrgId == 4242);
+    CHECK(st.leaders[0].woundedThisBattle);
+    CHECK_FALSE(st.leaders[0].minted);
+    CHECK(st.leaders[1].minted);
+    CHECK_FALSE(st.leaders[1].woundedThisBattle);
+    for (const LeaderState& l : st.leaders) CHECK(l.name.empty());  // a file leader's name is its record's
 }
 
 TEST_CASE("an org named only by a unit's attached-org field still has a unit [RE 408c1b]", "[stage15][leader-data]") {

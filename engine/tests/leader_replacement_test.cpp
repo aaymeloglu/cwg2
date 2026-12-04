@@ -74,7 +74,7 @@ OrgRecord orgRec(int id, int level, std::array<int, 3> ancestors, int commanderI
     o.u18 = commanderId;
     o.side = side;
     o.unitTypeId = unitTypeId;  // .ORG f3 read as a unit-type id -> the org's branch
-    o.leaderPool.assign(pool.begin(), pool.end());
+    o.leaderPool = pool;
     return o;
 }
 
@@ -104,7 +104,7 @@ struct Command {
                                 orgRec(122, 3, {100, 110, 120}, 5122),
                                 orgRec(120, 2, {100, 110, 120}, 5120),
                                 orgRec(130, 2, {100, 110, 130}, 5130)};
-    void setPool(int orgId, Pool pool) { org(orgId).leaderPool.assign(pool.begin(), pool.end()); }
+    void setPool(int orgId, Pool pool) { org(orgId).leaderPool = pool; }
     OrgRecord& org(int id) {
         for (OrgRecord& o : orgs)
             if (o.id == id) return o;
