@@ -171,7 +171,10 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     // name. Files before the seam lack them, and nothing in battle writes them yet, so a restored
     // battle takes the scenario's for every authored row, as for the load-time facts above. Save
     // v7 (lane C) replaces this with the version rules.
-    for (size_t i = 0; i < state.orgs.size(); ++i) state.orgs[i].name = authored.orgs[i].name;
+    for (size_t i = 0; i < state.orgs.size(); ++i) {
+        state.orgs[i].name = authored.orgs[i].name;
+        state.orgs[i].mintNameSuffix = authored.orgs[i].mintNameSuffix;  // a load-time fact, not saved
+    }
     for (size_t i = 0; i < authored.leaders.size(); ++i) {
         LeaderState& l = state.leaders[i];
         const LeaderState& a = authored.leaders[i];

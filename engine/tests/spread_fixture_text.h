@@ -37,6 +37,7 @@ inline BranchTable infantryBranchTable() {
     BranchRow b;
     b.id = 1001;
     b.maxRankId = {1005, 1006, 1007, 1008, 1005, 1007, 1008, 1009};
+    b.targetRankId = {1006, 1007, 1008, 1009, 1007, 1008, 1009, 1010};
     b.minRankId = {1007, 1008, 1009, 1013, 1008, 1009, 1010, 1013};
     return BranchTable{{b}};
 }

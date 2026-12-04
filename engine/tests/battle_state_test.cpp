@@ -437,10 +437,12 @@ TEST_CASE("Stage 40: buildBattleState seeds names, the minted and wounded flags,
     commander.id = 5000;
     commander.commandId = 777;  // .LDR f12; the org pass overwrites it
     commander.woundedThisBattle = true;
+    commander.name = "John Gordon";
     LeaderRecord reserve;  // org 120's f18 and pool, then org 130's commander: the last naming org is 130
     reserve.id = 5001;
     reserve.commandId = 120;
     reserve.minted = true;
+    reserve.name = "Bde Leader #0";  // a carried mint: 00462f90 built this name
     LeaderRecord unnamed;  // no org names him: keeps .LDR f12
     unnamed.id = 5002;
     unnamed.commandId = 4242;
@@ -474,7 +476,8 @@ TEST_CASE("Stage 40: buildBattleState seeds names, the minted and wounded flags,
     CHECK_FALSE(st.leaders[0].minted);
     CHECK(st.leaders[1].minted);
     CHECK_FALSE(st.leaders[1].woundedThisBattle);
-    for (const LeaderState& l : st.leaders) CHECK(l.name.empty());  // a file leader's name is its record's
+    CHECK(st.leaders[0].name.empty());  // a file leader's name is its record's
+    CHECK(st.leaders[1].name == "Bde Leader #0");  // a carried mint's is seeded (0041d5a0 reads it)
 }
 
 TEST_CASE("an org named only by a unit's attached-org field still has a unit [RE 408c1b]", "[stage15][leader-data]") {

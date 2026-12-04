@@ -195,6 +195,10 @@ struct OrgState {
     std::array<int, 2> bandMaxRankIdx{-1, -1};
     std::array<int, 2> bandMinRankIdx{-1, -1};
     int mintRankId = kNoneId;                             // BRANCH +0x14c[side*4 + level] (00462ff3)
+    // BRANCH suffix for this org's level (+0x2c + level*0x28, raw[2 + level]): the mint 00462f90
+    // names its leader "<suffix> Leader #k" (format 004f495c). A load-time fact like mintRankId:
+    // not saved, rebuilt from the scenario on restore. Empty when the branch row does not resolve.
+    std::string mintNameSuffix;
     int commanderIdx = -1;                                // +0x64/+0x68, mutable
     std::array<int, 4> poolIdx{-1, -1, -1, -1};           // +0xb0/+0xc0, mutable
     // +0x04, .ORG f1. Mutable in a campaign: the interlude's 640 rename writes it
