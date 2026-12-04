@@ -197,14 +197,17 @@ TEST_CASE("growth (#194 ii): a division commander at regiment scale takes the av
     World w(3);
     const int div = w.org(110, 1, {100, 110, kNone});
     const int r1 = w.org(121, 3, {100, 110, 120}, 7, false);
-    w.org(122, 3, {100, 110, 120}, 9, false);  // no unit
+    const int r2 = w.org(122, 3, {100, 110, 120}, 9, false);
+    w.org(123, 3, {100, 110, 120}, 6, false);  // no unit
     w.unit(r1);
+    w.unit(r2);
     const int c = w.commander(div);
     w.L(c).u7 = w.L(c).u8 = w.L(c).u6 = 10;
     ScriptedRng rng({99});
     w.grow(rng);
-    CHECK(w.o(div).f23 == 16);  // round(16 / 1) = 16 -> n 8 -> +8 -> step 4
-    CHECK(w.L(c).u7 == 14);
+    // round(22 / 2) = 11 -> n 5 -> +5 -> round(2.5) = 3. The raw 22 would give n 11 -> 6 -> clamped 5.
+    CHECK(w.o(div).f23 == 22);
+    CHECK(w.L(c).u7 == 13);
 }
 
 TEST_CASE("growth: a division commander at brigade scale averages only when attached (+0x9c); a count of 0 "
