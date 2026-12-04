@@ -317,6 +317,31 @@ TEST_CASE("promotions (004ac990): one rank toward the BRANCH target, nine rand()
     CHECK(contains(rep.text[0], kPromotionsHeader + "Evander Law\tLaw's Bde\tBrigadier Gen\n"));
 }
 
+// --- the delta tables (#202; pins-interlude §2.1, pins-gaps §1.3) --------------------------------
+
+TEST_CASE("the delta tables (#202): the heal delta, newly out and the promotion's +1s, by army index, mints "
+          "included",
+          "[stage41][interlude]") {
+    Army a;
+    a.leader(5121).health = 80;        // -25 -> 55: newly out; regiment 121 refilled by a mint
+    a.leader(5122).health = 80;        // +25 -> clamped to 99: the delta is the applied +19
+    a.leader(5120).rankId = kColonel;  // promoted (Confederate brigade target 1008)
+    a.leader(5120).u8 = 99;            // capped: its two draws add nothing
+    Pass p = build(a);
+    ScriptedRng rng({0, 7, 50, 0, 1, 2, 0, 0, 0, 1, 1, 2});  // 5121, the mint, 5122; then 5120's nine
+    const InterludeReport rep = p.run(rng);
+    REQUIRE(p.st.leaders.size() == 6);
+    REQUIRE(rep.leaderDeltas.size() == 6);  // the mint's row too
+    CHECK(rep.leaderDeltas[size_t(p.leader(5121))] == LeaderDelta{-25, 0, 0, 0, true});
+    CHECK(rep.leaderDeltas[size_t(p.leader(5122))] == LeaderDelta{19, 0, 0, 0, false});
+    CHECK(rep.leaderDeltas[size_t(p.leader(5120))] == LeaderDelta{0, 4, 3, 0, false});  // u6 +4, u7 +3
+    CHECK(p.L(5120).u6 == 64);
+    CHECK(rep.leaderDeltas[size_t(p.leader(5100))] == LeaderDelta{});
+    CHECK(rep.leaderDeltas[5] == LeaderDelta{});
+    // The pass writes no org row (004aae70 is growth's), but the table spans the army.
+    CHECK(rep.orgDeltas == std::vector<OrgDelta>(p.st.orgs.size()));
+}
+
 TEST_CASE("promotions: a regiment at scale 2 is promoted, with its draws, but its line is suppressed (4ab7b8)",
           "[stage40][interlude]") {
     Army a;

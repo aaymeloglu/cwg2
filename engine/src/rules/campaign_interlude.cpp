@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "rules/leader_replacement.h"  // fillOrgCommand, leaderOrgIdx, orgHasUnit, lastLeaderRowWithId
@@ -118,7 +119,10 @@ public:
         deathsAndRetirements();
         newHospitalisations();
         for (LeaderState& l : s_.leaders) l.woundedThisBattle = false;  // 4ac72c..4ac747
-        return InterludeReport{text_, {}, {}};
+        // The delta tables by army index, mints included (#202; pins-gaps §1.3). No org row is written
+        // here: 004aae70 is growth's.
+        leaderDeltas_.resize(s_.leaders.size());
+        return InterludeReport{text_, std::move(leaderDeltas_), std::vector<OrgDelta>(s_.orgs.size())};
     }
 
 private:
@@ -128,19 +132,21 @@ private:
     Rng& rng_;
     std::array<std::string, 2> text_;
     std::array<bool, 2> headerPending_{true, true};
-    // The leader delta table [0x516da0] (2.1), as far as 004ab480 reads it: +0 the heal delta and
-    // +0x10 "newly hospitalised". It grows with the mints the fills append.
-    std::vector<int> healDelta_;
-    std::vector<bool> newlyOut_;
+    // The leader delta table [0x516da0] (2.1), zeroed at the pass's start (4ab4ba..4ab4e7). The pass
+    // writes +0 the heal delta and +0x10 "newly hospitalised" (004acc40) and +4/+8/+0xc the
+    // promotion's stat gains (004ac990); growth adds to it afterwards. It grows with the mints the
+    // fills append.
+    std::vector<LeaderDelta> leaderDeltas_;
 
     // --- reading the tables ------------------------------------------------------------------
 
     LeaderState& leader(int i) { return s_.leaders[size_t(i)]; }
     OrgState& org(int o) { return s_.orgs[size_t(o)]; }
-    int healDelta(int i) const { return size_t(i) < healDelta_.size() ? healDelta_[size_t(i)] : 0; }
-    bool newlyOut(int i) const { return size_t(i) < newlyOut_.size() && newlyOut_[size_t(i)]; }
-    void grow(int i) {
-        if (size_t(i) >= healDelta_.size()) healDelta_.resize(size_t(i) + 1), newlyOut_.resize(size_t(i) + 1);
+    int healDelta(int i) const { return size_t(i) < leaderDeltas_.size() ? leaderDeltas_[size_t(i)].heal : 0; }
+    bool newlyOut(int i) const { return size_t(i) < leaderDeltas_.size() && leaderDeltas_[size_t(i)].newlyOut; }
+    LeaderDelta& delta(int i) {
+        if (size_t(i) >= leaderDeltas_.size()) leaderDeltas_.resize(size_t(i) + 1);
+        return leaderDeltas_[size_t(i)];
     }
 
     // Leader +0x04: a mint's built name, else its army record's.
@@ -189,13 +195,12 @@ private:
                 d = 99 - h;
             else if (h + d < 0)
                 d = -h;
-            grow(i);
-            healDelta_[size_t(i)] = d;
+            delta(i).heal = d;
             leader(i).health = h + d;
             if (leader(i).health < kHospitalThreshold) leader(i).woundedThisBattle = true;
             if (!leader(i).outOfAction && leader(i).health < kHospitalThreshold) {
                 leader(i).outOfAction = true;
-                newlyOut_[size_t(i)] = true;
+                delta(i).newlyOut = true;
                 // 004ad5b0(+0x88) with no check (pins-interlude §11 draft 4: a wounded pool leader
                 // refills the pool's org). Port bound: an unresolved +0x88 fills nothing.
                 fillOrgCommand(s_, leaderOrgIdx(s_, i), rng_);
@@ -249,10 +254,15 @@ private:
         LeaderState& l = leader(L);
         l.rankIdx -= 1;
         l.rankId = in_.ranks.rows[size_t(l.rankIdx)].id;
+        LeaderDelta& d = delta(L);
         for (int k = 0; k < 9; ++k) {  // rand()%3: 0 u6 +0x68, 1 u7 +0x6c, 2 u8 +0x70, each capped at 99
             const int r = rng_.roll(0, 2);
             int* const stat = r == 0 ? &l.u6 : r == 1 ? &l.u7 : r == 2 ? &l.u8 : nullptr;
-            if (stat && *stat < 99) ++*stat;
+            int* const gain = r == 0 ? &d.u6 : r == 1 ? &d.u7 : r == 2 ? &d.u8 : nullptr;  // delta +4/+8/+0xc
+            if (stat && *stat < 99) {
+                ++*stat;
+                ++*gain;
+            }
         }
         return true;
     }
