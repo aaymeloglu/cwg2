@@ -80,10 +80,48 @@ TEST_CASE("BattleUnit fields map the pinned roster columns") {
     CHECK(u.stat11 == 88);
     CHECK(u.supply == 9);       // .UDT col 14 -> roster +0x9c
     CHECK(u.mp == 14);          // .UDT col 15 -> roster +0xa0
-    CHECK(u.dugIn == true);     // raw field 26 -> roster +0xd0 (TENTATIVE, map_renderer.cpp precedent)
+    CHECK(u.dugIn == true);     // raw field 25 -> roster +0xd0 (00405ff0 case 0x19; #205)
     CHECK(u.formation == 0);
     CHECK(u.fleeing == false);  // BOUNDED DEAD END, always false at build
     CHECK(u.fired == false);    // always false at build (pre half-start-reset postcondition)
+}
+
+TEST_CASE("buildBattleState seeds dug-in from .UDT field 25, not field 26 [RE 00405ff0 case 0x19; #205]",
+          "[stage41]") {
+    // Field 25 -> +0xd0 (40633c); field 26 is the combat counter +0xd4 (40634a), not dug-in.
+    UnitRecord only25 = makeUnitWithStats(1000, 0, 512, 0, 100, 100);
+    only25.raw[25] = "1";
+    UnitRecord only26 = makeUnitWithStats(1001, 0, 513, 0, 100, 100);
+    only26.raw[26] = "7";
+    const BattleState st = buildBattleState(makeSet({only25, only26}));
+    REQUIRE(st.units.size() == 2);
+    CHECK(st.units[0].dugIn == true);
+    CHECK(st.units[1].dugIn == false);
+}
+
+TEST_CASE("corpus: BULL1's Boone's Sharpshooters start dug in, as the oracle shows [RE 00405ff0; #205]",
+          "[stage41][corpus]") {
+    const std::filesystem::path root = cwg2::test::corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present");
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const BattleState st = buildBattleState(set);
+    // The 2026-07-11 dyntrace reads +0xd0 = 1 for id 2006 before its first attack
+    // (re/notes/combat.md, "+0xd0 dugInFlags"); its .UDT row has f25 = 1, f26 = 0.
+    int boone = 0, dug = 0, f25 = 0;
+    for (const auto* list : {&st.units, &st.pendingReinforcements})
+        for (const BattleUnit& u : *list) {
+            const UnitRecord& r = set.roster.units[size_t(u.rosterIndex)];
+            if (r.id == 2006) {
+                ++boone;
+                CHECK(u.dugIn);
+            }
+            dug += u.dugIn ? 1 : 0;
+            f25 += (r.raw.size() > 25 && r.raw[25] == "1") ? 1 : 0;
+        }
+    CHECK(boone == 1);
+    CHECK(dug == f25);
+    CHECK(dug > 0);
 }
 
 TEST_CASE("buildBattleState seeds formation from the pinned .UDT column (field 18, roster +0xb0)") {

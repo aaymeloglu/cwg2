@@ -123,13 +123,13 @@ SpreadTable miniUnitTypes() {
 
 // UnitRecord::raw sized to cover the two fields renderUnits reads directly off
 // the raw row (roster.h: attachedOrgId, field 22, not yet promoted to a typed
-// column; and a tentative dugInFlags candidate at field 26 — see
+// column; and the dugInFlags column, field 25 (#205) — see
 // map_renderer.cpp's citation of combat.md's roster-record +0xd0 offset).
 // Every other slot is an unused "0".
 std::vector<std::string> makeRaw(int attachedOrgId = 99999, int dugIn = 0) {
     std::vector<std::string> raw(35, "0");
     raw[22] = std::to_string(attachedOrgId);
-    raw[26] = std::to_string(dugIn);
+    raw[25] = std::to_string(dugIn);  // .UDT f25 -> +0xd0 (#205)
     return raw;
 }
 

@@ -15,12 +15,14 @@ constexpr int kOffBoard = 99999;  // .UDT field 12 sentinel (udt.md), same as Pl
 
 // Untyped .UDT columns: stats map to roster +0x7c/+0x84/+0x88;
 // supply maps to +0x9c (oracle 43/43 matches, combat.md "Dyntrace
-// 2026-07-11"). Column 26 remains a tentative initial dug-in source.
+// 2026-07-11"). Column 25 seeds dug-in +0xd0 (00405ff0 case 0x19, 40633c; #205): BULL1's
+// Boone's Sharpshooters has f25 = 1 and the oracle's +0xd0 = 1 at turn 1. Column 26 is the
+// combat counter +0xd4 (case 0x1a, 40634a).
 constexpr size_t kStat9Field = 9;
 constexpr size_t kStat10Field = 10;
 constexpr size_t kStat11Field = 11;
 constexpr size_t kSupplyField = 14;
-constexpr size_t kDugInFlagsField = 26;
+constexpr size_t kDugInFlagsField = 25;
 
 BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterIndex) {
     BattleUnit bu;
