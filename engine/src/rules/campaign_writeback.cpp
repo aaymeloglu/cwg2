@@ -1,6 +1,8 @@
 #include "rules/campaign_writeback.h"
 
 #include <stdexcept>
+#include <unordered_map>
+#include <vector>
 
 namespace cwg2 {
 
@@ -14,6 +16,28 @@ bool isMinted(const BattleState& s, int leaderIdx) {
 // unresolved commander, f18 or pool id (pins-writeback §1, corpus), so an index of -1 is a vacancy.
 int leaderIdAt(const BattleState& s, int leaderIdx) {
     return leaderIdx >= 0 && size_t(leaderIdx) < s.leaders.size() ? s.leaders[size_t(leaderIdx)].id : kNoneId;
+}
+
+// Each post's leader index as buildBattleState derived it from the army's ids: ids join by last
+// match, and 99999 or an id naming no leader row (a missing pool part reads 0) gives -1. The fold
+// writes a post back only where the state's index differs, so an unchanged state folds back to the
+// same ids: an id that never resolved survives (lane A's vacancy fill folds back through here).
+std::vector<OrgState> postsAsBuilt(const CampaignArmy& army) {
+    std::unordered_map<int, int> row;
+    for (size_t i = 0; i < army.leaders.size(); ++i) row[army.leaders[i].id] = int(i);
+    const auto index = [&row](int id) {
+        const auto it = row.find(id);
+        return it == row.end() ? -1 : it->second;
+    };
+    std::vector<OrgState> built(army.orgs.size());
+    for (size_t i = 0; i < army.orgs.size(); ++i) {
+        const OrgRecord& r = army.orgs[i];
+        OrgState& o = built[i];
+        o.commanderIdx = index(r.leaderId);
+        o.u18LeaderIdx = index(r.u18);
+        for (size_t k = 0; k < o.poolIdx.size() && k < r.leaderPool.size(); ++k) o.poolIdx[k] = index(r.leaderPool[k]);
+    }
+    return built;
 }
 
 // Every LeaderState field with a record column. `homeOrgId` is +0x84, which the .LDR loads from f12.
@@ -56,24 +80,36 @@ void vacateStandIns(BattleState& state) {
 void foldBattleIntoArmy(CampaignArmy& army, const BattleState& state) {
     // The battle was built over the whole army in table order (pins-reload §8), so army index ==
     // state index. The original has one table, so nothing is copied there; the port copies every
-    // field the battle and the hospital pass may have written (pins-interlude §9).
+    // field the battle and the hospital pass may have written (pins-interlude §9). A post is written
+    // only where the state's index differs from the build's (postsAsBuilt).
     if (state.orgs.size() != army.orgs.size() || state.leaders.size() < army.leaders.size())
         throw std::logic_error("the ended battle's org and leader tables do not match the campaign army");
+    const std::vector<OrgState> built = postsAsBuilt(army);
+    const auto post = [&state](int& id, int builtIdx, int idx) {
+        if (idx != builtIdx) id = leaderIdAt(state, idx);
+    };
     for (size_t i = 0; i < army.orgs.size(); ++i) {
         OrgRecord& r = army.orgs[i];
         const OrgState& o = state.orgs[i];
-        r.leaderId = leaderIdAt(state, o.commanderIdx);
-        r.u18 = leaderIdAt(state, o.u18LeaderIdx);
-        for (size_t k = 0; k < r.leaderPool.size(); ++k) r.leaderPool[k] = leaderIdAt(state, o.poolIdx[k]);
+        const OrgState& b = built[i];
+        post(r.leaderId, b.commanderIdx, o.commanderIdx);
+        post(r.u18, b.u18LeaderIdx, o.u18LeaderIdx);
+        for (size_t k = 0; k < r.leaderPool.size() && k < o.poolIdx.size(); ++k)
+            post(r.leaderPool[k], b.poolIdx[k], o.poolIdx[k]);
         r.name = o.name;  // the 640 rename
     }
     for (size_t i = 0; i < army.leaders.size(); ++i) writeLeader(army.leaders[i], state.leaders[i]);
-    // The battle's and the pass's mints (00462f90 appends to g_LeaderTable). LeaderRecord's defaults
-    // are the mint's own stores +0x74 = 99 (f9) and +0x8c = 0 (f13) (pins-writeback §6). Its +0x7c
-    // portrait (rand()%20) is drawn and discarded by tier6Mint, so the record keeps the default.
+    // The battle's, the pass's and the fill's mints (00462f90 appends to g_LeaderTable): the mint's
+    // own stores +0x74 = 99 (f9) and +0x8c = 0 (f13) (pins-writeback §6), the minted flag, and its
+    // built name. Its +0x7c portrait (rand()%20) is drawn and discarded by tier6Mint, so the
+    // record keeps the default.
     for (size_t i = army.leaders.size(); i < state.leaders.size(); ++i) {
+        const LeaderState& l = state.leaders[i];
         LeaderRecord r;
-        writeLeader(r, state.leaders[i]);
+        writeLeader(r, l);
+        r.minted = true;
+        r.f9 = 99;
+        r.f13 = 0;
         army.leaders.push_back(std::move(r));
     }
 }

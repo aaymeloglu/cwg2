@@ -4,6 +4,8 @@
 
 #include <stdexcept>
 
+#include "gamedata/game_set.h"
+#include "gamedata/spread.h"
 #include "rules/campaign_writeback.h"
 
 using namespace cwg2;
@@ -28,14 +30,14 @@ OrgState org(int id, int commander, int u18, std::array<int, 4> pool) {
 
 }  // namespace
 
-TEST_CASE("folding an empty battle into an empty army leaves it empty", "[stage40][writeback]") {
+TEST_CASE("folding an empty battle into an empty army leaves it empty", "[stage40-c][writeback]") {
     CampaignArmy army;
     foldBattleIntoArmy(army, BattleState{});
     CHECK(army.orgs.empty());
     CHECK(army.leaders.empty());
 }
 
-TEST_CASE("the vacate empties every post a minted leader holds, and only those", "[stage40][writeback]") {
+TEST_CASE("the vacate empties every post a minted leader holds, and only those", "[stage40-c][writeback]") {
     BattleState s;
     s.leaders = {leader(1000), leader(1001), leader(40001, true), leader(40002, true)};
     s.leaders[2].homeOrgId = 7;
@@ -57,7 +59,7 @@ TEST_CASE("the vacate empties every post a minted leader holds, and only those",
     CHECK(s.leaders == leadersBefore);
 }
 
-TEST_CASE("the vacate ignores out-of-range indices", "[stage40][writeback]") {
+TEST_CASE("the vacate ignores out-of-range indices", "[stage40-c][writeback]") {
     BattleState s;
     s.leaders = {leader(40001, true)};
     s.orgs = {org(7, 5, -1, {9, -1, -1, -1})};
@@ -66,7 +68,7 @@ TEST_CASE("the vacate ignores out-of-range indices", "[stage40][writeback]") {
     CHECK(s.orgs[0].poolIdx[0] == 9);
 }
 
-TEST_CASE("the fold copies the battle's leader and org fields index for index", "[stage40][writeback]") {
+TEST_CASE("the fold copies the battle's leader and org fields index for index", "[stage40-c][writeback]") {
     CampaignArmy army;
     army.leaders.resize(2);
     army.leaders[0].id = 1000;
@@ -132,7 +134,7 @@ TEST_CASE("the fold copies the battle's leader and org fields index for index", 
     CHECK(army.orgs[1].u18 == kNoneId);
 }
 
-TEST_CASE("the fold appends the battle's mints with their built names", "[stage40][writeback]") {
+TEST_CASE("the fold appends the battle's mints with their built names", "[stage40-c][writeback]") {
     CampaignArmy army;
     army.leaders.resize(1);
     army.leaders[0].id = 1000;
@@ -167,7 +169,7 @@ TEST_CASE("the fold appends the battle's mints with their built names", "[stage4
     CHECK(army.leaders.size() == 2);
 }
 
-TEST_CASE("the fold refuses a battle that was not built over the army", "[stage40][writeback]") {
+TEST_CASE("the fold refuses a battle that was not built over the army", "[stage40-c][writeback]") {
     CampaignArmy army;
     army.orgs.resize(2);
     BattleState s;
@@ -176,4 +178,68 @@ TEST_CASE("the fold refuses a battle that was not built over the army", "[stage4
     army.orgs.resize(1);
     army.leaders.resize(1);
     CHECK_THROWS_AS(foldBattleIntoArmy(army, s), std::logic_error);
+}
+
+namespace {
+
+// A battle built over the army the way the campaign builds one (resolveRoster, buildBattleState).
+BattleState builtOver(const CampaignArmy& army) {
+    ScenarioSet set;
+    const std::string unitTypeText = "ID\tGfx id#\r\n9001\t1\r\n";
+    const std::string weaponText = "ID\tFull Supply\r\n501\t8\r\n";
+    const auto table = [](const std::string& text, const char* name) {
+        return parseSpreadTable(reinterpret_cast<const uint8_t*>(text.data()), text.size(), name);
+    };
+    set.roster = resolveRoster({}, army.leaders, army.orgs, table(unitTypeText, "UNITTYPE.TXT"),
+                               table(weaponText, "WEAPON.TXT"));
+    return buildBattleState(set);
+}
+
+}  // namespace
+
+TEST_CASE("build then fold with no change in between leaves the army as it was", "[stage40-c][writeback]") {
+    // Lane A's vacancy fill folds back through the fold: an id that never resolved survives. Each
+    // named leader's f12 is already the resolve's (the last org naming him, 408d58/408d80/408dac).
+    CampaignArmy army;
+    army.leaders.resize(4);
+    army.leaders[0].id = 1000;
+    army.leaders[0].commandId = 7;
+    army.leaders[1].id = 1001;
+    army.leaders[1].commandId = 8;
+    army.leaders[2].id = 1002;
+    army.leaders[2].commandId = 9;     // org 8's pool and org 9's f18: the last, 9
+    army.leaders[3].id = 1003;
+    army.leaders[3].commandId = 5555;  // named by no org: f12 as read
+    army.orgs.resize(3);
+    army.orgs[0].id = 7;
+    army.orgs[0].leaderId = 1000;
+    army.orgs[0].u18 = 31337;                         // names no leader row
+    army.orgs[0].leaderPool = {1000, 0, kNoneId, 0};  // a missing pool part reads 0
+    army.orgs[1].id = 8;
+    army.orgs[1].leaderId = 1001;
+    army.orgs[1].leaderPool = {1001, 1002, 1001, kNoneId};
+    army.orgs[2].id = 9;
+    army.orgs[2].leaderId = 77777;                    // a commander id with no leader row
+    army.orgs[2].u18 = 1002;
+
+    const BattleState state = builtOver(army);
+    REQUIRE(state.orgs[2].commanderIdx == -1);
+    REQUIRE(state.orgs[0].u18LeaderIdx == -1);
+    REQUIRE(state.orgs[0].poolIdx[1] == -1);
+
+    CampaignArmy folded = army;
+    foldBattleIntoArmy(folded, state);
+    CHECK(folded == army);
+
+    // A changed post is written: the unresolved commander replaced, and a resolved slot vacated.
+    // The unchanged unresolved ids stay.
+    BattleState changed = state;
+    changed.orgs[2].commanderIdx = 3;
+    changed.orgs[1].poolIdx[1] = -1;
+    foldBattleIntoArmy(folded, changed);
+    CHECK(folded.orgs[2].leaderId == 1003);
+    CHECK(folded.orgs[1].leaderPool == std::array<int, 4>{1001, kNoneId, 1001, kNoneId});
+    CHECK(folded.orgs[0].u18 == 31337);
+    CHECK(folded.orgs[0].leaderPool == std::array<int, 4>{1000, 0, kNoneId, 0});
+    CHECK(folded.orgs[2].u18 == 1002);
 }
