@@ -1,9 +1,35 @@
 #include "shell/screen_manager.h"
 
+#include <iterator>
+
 #include "shell/music_player.h"
 #include "shell/notice.h"
 
 namespace cwg2 {
+
+const char* musicFileForId(int musicId) {
+    // MUSIC.TXT's one-tune rows, verbatim names uppercased to match iso/CWG2DATA/MUSIC/ (the
+    // corpus-data-is-hardcodable precedent battleMusicList follows). Ids 13 and 15-18 are lists.
+    static constexpr const char* kOneTune[] = {
+        "BATLCRY.WAV",   // 0  Credits/Main Menu
+        "JOHNY.WAV",     // 1  Battle/Campaign Selection
+        "BATCRY_F.WAV",  // 2  Full Description
+        "BATCRY_C.WAV",  // 3  Union Command Tent
+        "DIXIE_C.WAV",   // 4  Rebel Command Tent
+        "BATCRY_R.WAV",  // 5  Reinforcement Report
+        "TAPS.WAV",      // 6  Casualty Report
+        "BATLHYMN.WAV",  // 7  Union Victory Screen
+        "DIXIE.WAV",     // 8  Rebel Victory Screen
+        "JOHNYSAD.WAV",  // 9  Union Defeat Screen
+        "JOHNYSAD.WAV",  // 10 Rebel Defeat Screen
+        "JOHNYSAD.WAV",  // 11 Draw Screen
+        "GRACE.WAV",     // 12 Hospital
+        nullptr,         // 13 Weapon Purchase: Intmusic/Batlcry/Johny/Intmusic
+        "NIGHT.WAV",     // 14 Night turn scroll tune
+    };
+    if (musicId < 0 || musicId >= int(std::size(kOneTune))) return nullptr;
+    return kOneTune[musicId];
+}
 
 // Music track (WAV filename in musicDir) for a phase, or nullptr to keep
 // whatever is already playing. The original runs continuous menu music unless a
@@ -28,14 +54,14 @@ const char* phaseMusic(GamePhase p) {
         case GamePhase::Credits:
         case GamePhase::MainMenu:
         case GamePhase::LoadSaveShell:
-            return "BATLCRY.WAV";
+            return musicFileForId(0);
         case GamePhase::ScenarioSelect:
         case GamePhase::CampaignSelect:
-            return "JOHNY.WAV";
+            return musicFileForId(1);
         case GamePhase::Briefing:
             // 0x3e0/0x3e2 (00449030): 0043cce0 plays music id 2 on entry, MUSIC.TXT "Full Description" =
             // Batcry_F.wav, for standalone and campaign briefings alike (pins-screens.md §3, D5).
-            return "BATCRY_F.WAV";
+            return musicFileForId(2);
         case GamePhase::Intro:    // intro movies carry their own soundtrack
         case GamePhase::Options:  // modal over a select screen — keep playing
         case GamePhase::CampaignEnd:  // Stage 39 lane C sets its track (pins-screens §3)

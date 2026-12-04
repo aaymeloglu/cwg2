@@ -10,6 +10,12 @@ namespace cwg2 {
 
 class NoticeBox;
 
+// The WAV of a one-tune MUSIC.TXT id (SPREAD/MUSIC.TXT, g_MusicDescTable): 0 menu, 1 select, 2 briefing,
+// 3-6 tents/reports, 7 Union Victory, 8 Rebel Victory, 9 Union Defeat, 10 Rebel Defeat, 11 Draw,
+// 12 Hospital, 14 Night. nullptr for the multi-tune ids (13 Weapon Purchase, 15-18 scroll tunes; see
+// BattleScreen::battleMusicList) and anything out of range.
+const char* musicFileForId(int musicId);
+
 // The WAV ScreenManager starts on entering `p` (MUSIC.TXT screen rows), or nullptr to keep the current
 // track. Phases whose music depends on more than the phase (Battle, the result screen) pick their own.
 const char* phaseMusic(GamePhase p);

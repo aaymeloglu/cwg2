@@ -211,3 +211,15 @@ TEST_CASE("Stage 39 B4: the briefing plays MUSIC.TXT id 2 (Batcry_F.wav) on entr
     CHECK(std::string(phaseMusic(GamePhase::CampaignSelect)) == "JOHNY.WAV");
     CHECK(phaseMusic(GamePhase::Battle) == nullptr);  // BattleScreen::enter picks its own
 }
+
+TEST_CASE("Stage 39: musicFileForId reads MUSIC.TXT's one-tune rows; list ids and out-of-range give nullptr") {
+    CHECK(std::string(musicFileForId(0)) == "BATLCRY.WAV");
+    CHECK(std::string(musicFileForId(2)) == "BATCRY_F.WAV");
+    CHECK(std::string(musicFileForId(6)) == "TAPS.WAV");
+    CHECK(std::string(musicFileForId(7)) == "BATLHYMN.WAV");
+    CHECK(std::string(musicFileForId(8)) == "DIXIE.WAV");
+    for (int id : {9, 10, 11}) CHECK(std::string(musicFileForId(id)) == "JOHNYSAD.WAV");
+    CHECK(std::string(musicFileForId(12)) == "GRACE.WAV");
+    CHECK(std::string(musicFileForId(14)) == "NIGHT.WAV");
+    for (int id : {-1, 13, 15, 18, 19}) CHECK(musicFileForId(id) == nullptr);
+}

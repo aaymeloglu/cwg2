@@ -103,8 +103,10 @@ const char* ReportScreen::musicTrack(ReportMode mode, const std::optional<Battle
     // 0042d020 WM_CREATE: a draw plays 11; otherwise by side and outcome, 8 Dixie (Rebel Victory) / 10
     // (Rebel Defeat) for a Confederate player, 7 Batlhymn (Union Victory) / 9 (Union Defeat) for a Union
     // one. MUSIC.TXT maps 9, 10 and 11 all to Johnysad.wav.
-    if (grade && grade->category == OutcomeCategory::kVictory) return side == 0 ? "DIXIE.WAV" : "BATLHYMN.WAV";
-    return "JOHNYSAD.WAV";
+    const bool draw = !grade || grade->category == OutcomeCategory::kDraw;
+    const bool win = grade && grade->category == OutcomeCategory::kVictory;
+    const int id = draw ? 11 : side == 0 ? (win ? 8 : 10) : (win ? 7 : 9);
+    return musicFileForId(id);
 }
 
 ReportScreen::ReportScreen(ReportInputs inputs) : inputs_(std::move(inputs)) { buildRows(); }
