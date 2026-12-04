@@ -43,10 +43,11 @@ std::vector<OrgState> postsAsBuilt(const CampaignArmy& army) {
 // Every LeaderState field with a record column. A file leader's name is its record's; a mint's is
 // LeaderState::name. `homeOrgId` is +0x84, which the .LDR loads from f12 and 00408b70 then sets to
 // the last naming org's id (408d58, 408d80, 408dac); nothing resets it once no org names him
-// (pins-writeback finding 9). f12 carries the table's +0x84, written whether or not it changed: a
-// named leader's f12 often differs from the resolve's (59,471 of 300,165 campaign rows, mostly f12 =
-// 99999 in a pool, homeorg_corpus.py), and once he is replaced his next build must still give the
-// org 004ac790's return to duty looks up.
+// (pins-writeback finding 9). The reload's first resolve (4aa937) runs before its fill (4aa93f), so
+// the original's table holds the derived id. f12 carries the table's +0x84, written whether or not
+// it changed: a named leader's f12 often differs from the resolve's (59,471 of 300,165 campaign
+// rows, mostly f12 = 99999 in a pool, homeorg_corpus.py), and once he is replaced his next build
+// must still give the org 004ac790's return to duty looks up.
 void writeLeader(LeaderRecord& r, const LeaderState& l) {
     r.id = l.id;
     r.health = l.health;
