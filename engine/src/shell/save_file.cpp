@@ -364,7 +364,8 @@ void writeCampaign(std::ostringstream& out, const CampaignSave& c) {
         << "battles=" << c.history.size() << "\n"
         << "killed=" << c.killed[0] << "," << c.killed[1] << "\n"
         << "wounded=" << c.wounded[0] << "," << c.wounded[1] << "\n"
-        << "vp=" << c.vp[0] << "," << c.vp[1] << "\n";
+        << "vp=" << c.vp[0] << "," << c.vp[1] << "\n"
+        << "atbattleend=" << boolStr(c.atBattleEnd) << "\n";
     writeNumberedSections(out, "campaignbattle", c.history, writeCampaignBattle);
 }
 
@@ -380,6 +381,7 @@ CampaignSave parseCampaign(const IniDoc& root) {
     readPairInto(sec, "killed", c.killed);
     readPairInto(sec, "wounded", c.wounded);
     readPairInto(sec, "vp", c.vp);
+    c.atBattleEnd = readBool(sec, "atbattleend", false);
     return c;
 }
 

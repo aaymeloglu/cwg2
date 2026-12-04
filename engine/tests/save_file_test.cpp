@@ -984,6 +984,28 @@ TEST_CASE("version 6: the campaign block round-trips; no block, no campaign", "[
     CHECK_FALSE(standalone->campaign.has_value());
 }
 
+TEST_CASE("the campaign block's atbattleend= round-trips and defaults to false when absent", "[stage39][save]") {
+    SaveGame sg = makeCampaignSave();
+    sg.campaign->atBattleEnd = true;
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("\natbattleend=1\n") != std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->campaign->atBattleEnd);
+    CHECK(*parsed == sg);
+
+    std::string absent = text;
+    absent.erase(absent.find("atbattleend=1\n"), 14);
+    const auto old = parseSaveText(absent, &err);
+    REQUIRE(old);
+    CHECK_FALSE(old->campaign->atBattleEnd);
+    std::string bad = text;
+    bad.replace(bad.find("atbattleend=1"), 13, "atbattleend=2");
+    CHECK_FALSE(parseSaveText(bad, &err));
+}
+
 TEST_CASE("a save older than version 6 loads as standalone even with a [campaign] section", "[stage39][save]") {
     std::string text = writeSaveText(makeCampaignSave());
     text.replace(text.find("version=6\n"), 10, "version=5\n");
@@ -1026,6 +1048,12 @@ TEST_CASE("corpus: resumeCampaign re-reads the .CMP and .BTL and keeps the saved
     CHECK(run.info.database == "AllWest.btl");
     CHECK(firstBattleStem(run.table) == "ShiloD1");
     CHECK(run.pendingChoices.empty());
+    CHECK_FALSE(run.resumeAtResult);
+    CampaignSave atEnd = saved;
+    atEnd.atBattleEnd = true;
+    const CampaignRun ended = resumeCampaign(paths, atEnd);
+    CHECK(ended.resumeAtResult);
+    CHECK_FALSE(campaignSaveOf(ended).atBattleEnd);  // the 651 path sets it, not campaignSaveOf
     CampaignSave missing = saved;
     missing.cmpFile = "NoSuch.cmp";
     CHECK_THROWS_AS(resumeCampaign(paths, missing), std::runtime_error);

@@ -174,6 +174,7 @@ CampaignRun resumeCampaign(const GameDataPaths& paths, const CampaignSave& saved
     run.killed = saved.killed;
     run.wounded = saved.wounded;
     run.vp = saved.vp;
+    run.resumeAtResult = saved.atBattleEnd;
     return run;
 }
 

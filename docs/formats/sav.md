@@ -68,7 +68,7 @@ Its `victory_pts=`/`vphexvalue=` were never seeded from the scenario's `VP=` pai
 that pair. Version 6 (Stage 39) adds `[campaign]` to a battle fought in a campaign: `cmp=` (the `.CMP`'s
 own `campaign=` name), `side=`, `battlenum=`, `current=` (the battle's `.BTL` stem), `battles=` and one
 `[campaignbattle <i>]` per history row (`name=` the scenario's full name, `column=` the side-absolute
-`.BTL` column 1..5), and the campaign totals `killed=`/`wounded=`/`vp=` by side. Loading it re-reads
+`.BTL` column 1..5), and the campaign totals `killed=`/`wounded=`/`vp=` by side. `atbattleend=1` (absent = 0) marks a save taken at the battle-end prompt (string 651): the battle is over, so the load opens the result screen rather than the battle, since another End Turn would close the last half twice. Loading it re-reads
 the `.CMP` and its `.BTL` and resumes the campaign; the battle's end then runs the campaign flow. This
 is port-designed: the original's campaign checkpoint is its INI save-set plus the `.CPS` history file,
 and its resume was not traced. A file older than 6, or a 6 without `[campaign]`, is a standalone battle.

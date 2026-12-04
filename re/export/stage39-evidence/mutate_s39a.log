@@ -40,3 +40,7 @@ no-179-cell: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
 save-version-ungated: killed by save_file_test.cpp
 save-column-unchecked: killed by save_file_test.cpp
 load-keeps-stale-campaign: killed by load_save_screen_test.cpp
+== 2026-12-04 08:49 at 34d6418
+baseline [stage39]: 21 test cases pass
+no-resume-at-result: killed by save_file_test.cpp
+atbattleend-not-read: killed by save_file_test.cpp

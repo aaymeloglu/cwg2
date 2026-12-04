@@ -40,6 +40,8 @@ MUTANTS = {
     "no-179-cell": (F, [(CMP, "    applyBtlCorrections(name, out);\n", "")]),
     "save-version-ungated": (F, [(SAVE, 'if (save.version >= 6 && hasSection(root, "campaign"))', 'if (hasSection(root, "campaign"))')]),
     "save-column-unchecked": (F, [(SAVE, "r.column >= 1 && r.column <= 5", "r.column >= 0")]),
+    "no-resume-at-result": (F, [(RUN, "    run.resumeAtResult = saved.atBattleEnd;\n", "")]),
+    "atbattleend-not-read": (F, [(SAVE, '    c.atBattleEnd = readBool(sec, "atbattleend", false);\n', "")]),
     "load-keeps-stale-campaign": (F, [(LOAD, "        ctx.campaign = std::move(campaign);\n",
                                        "        if (campaign) ctx.campaign = std::move(campaign);\n")]),
 }

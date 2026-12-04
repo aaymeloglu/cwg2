@@ -34,6 +34,10 @@ struct CampaignRun {
     std::array<int, 2> killed{}, wounded{}, vp{};  // 4ed170 / 4ed178 / 4ed180, by side
     // Shell handoff only (not saved): the battle-choice tokens while the 0x3e3 choice screen is up.
     std::vector<std::string> pendingChoices;
+    // Transient (not saved): set by resumeCampaign from CampaignSave::atBattleEnd. The loaded battle
+    // has already ended (a 651 save), so the shell opens the result screen instead of resuming play:
+    // another End Turn would run closeHalf twice and accrue the last half's VP again.
+    bool resumeAtResult = false;
 };
 
 // What the advance resolves to (004aa150 + 0042d020's sentinel and token tests).
@@ -82,13 +86,16 @@ struct CampaignSave {
     std::string currentStem;
     std::vector<CampaignBattleRecord> history;
     std::array<int, 2> killed{}, wounded{}, vp{};
+    // The save was taken at the battle-end prompt (string 651): the battle is over. campaignSaveOf
+    // leaves it false; the 651 save path sets it.
+    bool atBattleEnd = false;
     bool operator==(const CampaignSave&) const = default;
 };
 
 CampaignSave campaignSaveOf(const CampaignRun& run);
 
 // Re-read the .CMP (cmpFile, case-insensitive in paths.campaignDir()) and its .BTL, and apply the
-// saved state. Throws std::runtime_error if the files are missing or unreadable.
+// saved state; resumeAtResult = atBattleEnd. Throws std::runtime_error if the files are missing or unreadable.
 CampaignRun resumeCampaign(const GameDataPaths& paths, const CampaignSave& saved);
 
 }  // namespace cwg2
