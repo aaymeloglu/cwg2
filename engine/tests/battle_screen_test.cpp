@@ -3686,31 +3686,51 @@ TEST_CASE("#108: the last half's accrual lands before the battle-end check, on t
     }
 }
 
-TEST_CASE("#108: an elimination end skips the accrual; a turn-limit end keeps it") {
-    for (bool eliminated : {true, false}) {
+TEST_CASE("#108: an elimination end skips the accrual (either side emptied); a turn-limit end keeps it") {
+    enum class End { kOwnEliminated, kEnemyEliminated, kTurnLimit };
+    for (End end : {End::kOwnEliminated, End::kEnemyEliminated, End::kTurnLimit}) {
         Harness h;
         RecordingScreenManager mgr;
         h.ctx.screens = &mgr;
         BattleScreen s(vpAccrualModel());
         enterPastOpeningModal(s, h);
         BattleModel& m = BattleScreenTestApi::modelForTest(s);
-        if (eliminated) {
+        REQUIRE(m.state.currentSide == 0);
+        if (end == End::kOwnEliminated) {
             m.state.units[*m.state.stateIndexForRoster(0)].men = 0;  // the Confederacy's only unit
+        } else if (end == End::kEnemyEliminated) {
+            m.state.units[*m.state.stateIndexForRoster(1)].men = 0;  // the Union's only unit
         } else {
             m.state.turn = battleTurnCount(h.ctx.paths, m.set.info);
             m.state.currentSide = 1;
         }
         s.devFinishEndTurn(h.ctx);
         REQUIRE(s.overlayOpen());
-        if (eliminated) {
+        if (end == End::kTurnLimit) {
+            CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 19});
+            CHECK(m.state.vpAccrued == std::array<int, 2>{200, 119});
+        } else {
             // 46c810's nested 004bf710 runs with [0x4ed160] = 1: no 0045a8a0 for the ending half (505's 12).
             CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 0});
             CHECK(m.state.vpAccrued == std::array<int, 2>{200, 100});
-        } else {
-            CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 19});
-            CHECK(m.state.vpAccrued == std::array<int, 2>{200, 119});
         }
     }
+}
+
+TEST_CASE("End Turn clears undo: the 'T' command's input_SubmitCommand flushes the pending snapshot") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    enterPastOpeningModal(s, h);
+    REQUIRE(*s.model().selectedUnit == 0);
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // move the Confederate unit
+    REQUIRE(s.model().state.units[0].hexId == 506);
+    REQUIRE_FALSE(s.undoEmpty());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
+    REQUIRE(s.model().state.currentSide == 1);
+    CHECK(s.undoEmpty());  // 44bbd5..44bc04: [0x4f2788] = 0 before the half advances
 }
 
 TEST_CASE("#108 report rows: mid-battle = the live 00430c70 scan, endgame = pts_from_VPs") {

@@ -1331,7 +1331,7 @@ TEST_CASE("[INV] drawUnitPanel blits the Union row's own charge-on cell for the 
     REQUIRE(s.model().state.currentSide == 1);
     REQUIRE(*s.model().selectedUnit == 1);  // auto-selected the Union charger
 
-    // TurnController::endHalf(, /*dayHalf=*/false) resets the INCOMING side's own mp to
+    // TurnController::endHalf() resets the INCOMING side's own mp to
     // unitFullMp() -- UNITTYPE.TXT's own "MP" column, 5 for row 9002
     // (kUnitTypeTextWithCharge) -- overwriting the roster's movePoints=10
     // stamped above regardless. toggleCharge()'s own gate only needs mp>1 (so

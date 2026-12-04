@@ -283,16 +283,19 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // drift (0045a8a0 at 4bf7bf, #108), both ahead of the flip and the battle-end check, so the last
     // half's accrual counts in the grade. The day test reads the ending half's schedule row.
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
-    // An elimination end does not accrue: in the original the delete that empties a side (0046c670 ->
-    // 46c810) sets [0x4ed160] = 1 and re-enters 004bf710, whose 4bf7b0 test then skips 0045a8a0 (pins-vp.md
-    // §2). Port bound: the port sees the elimination here at End Turn rather than mid-half, so it tests
-    // checkBattleEnd's own elimination predicate (sideHasLivingUnits) before the accrual. The ending side's
-    // arrivals run as before.
-    const bool eliminationEnd =
-        !sideHasLivingUnits(model_.state, 0) || !sideHasLivingUnits(model_.state, 1);
-    std::vector<ArrivalInfo> endingSideArrivals = TurnController::closeHalf(
-        model_.state, input_.ruleTables(), TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state),
-        /*accrue=*/!eliminationEnd);
+    // The 'T' command goes through input_SubmitCommand (004c3e6c, 004d00e9 after 0044c1a0 builds tag 0x54),
+    // whose entry (44bbd5..44bc04) flushes a pending undo snapshot and clears [0x4f2788]: no undo crosses
+    // the half boundary, for the human as for the AI (AiTurnDriver::endHalf).
+    undo_.clear();
+    hud_.setUndoEnabled(false);
+    // An elimination end closes no half: the delete that empties a side (0046c670 -> 46c810) sets
+    // [0x4ed160] = 1 and re-enters 004bf710, and that one flag skips both the ending side's 004c0070
+    // arrivals and per-unit loop (4bf72d) and the accrual 0045a8a0 (4bf7b0) (pins-vp.md §2). Port bound:
+    // the port sees the elimination here at End Turn rather than mid-half.
+    std::vector<ArrivalInfo> endingSideArrivals;
+    if (!eitherSideEliminated(model_.state))
+        endingSideArrivals = TurnController::closeHalf(model_.state, input_.ruleTables(),
+                                                       TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state));
     // Stage 6 Task 13: the battle-end check runs with currentSide == the side that just acted, BEFORE
     // the flip -- the point turn.h's checkBattleEnd documents (the original evaluates
     // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A decisive result routes

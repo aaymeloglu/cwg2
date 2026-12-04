@@ -103,7 +103,7 @@ struct EndHalfResult {
 //   scenario and save load re-runs of the turn advance (00405080, 0040bfa0, 004057a0) and by unit
 //   delete 0046c670 at 46c810, which re-enters 004bf710 when the deleted unit's side has no units
 //   left and never clears the flag (so a sweep surrender that empties the new side skips 004c02d0).
-//   The hook returns true for that case (#83): endHalf skips step 4 and reports the end in
+//   The hook returns true for that case (#83): startNextHalf skips step 4 and reports the end in
 //   EndHalfResult::battleEnd. Nothing between the flip and 00497f60 changes the board (UI, phase and date only).
 // `tables` are the rule tables BattleState was built against (BattleUnit::unitTypeIdx indexes
 // tables.unitTypes); arrival admission reads the map and terrain tables.
@@ -118,10 +118,9 @@ public:
     static EndHalfResult endHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
                                  const std::function<bool(BattleState&)>& beforeNewSideStart = {});
 
-    // Step 1 for the ending side (state.currentSide): its arrivals, then 0045a8a0 when `accrue`. Returns
-    // the arrivals for startNextHalf to report in EndHalfResult::endingSideArrivals.
-    static std::vector<ArrivalInfo> closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
-                                              bool accrue);
+    // Step 1 for the ending side (state.currentSide): its arrivals, then 0045a8a0. Returns the arrivals
+    // for startNextHalf to report in EndHalfResult::endingSideArrivals.
+    static std::vector<ArrivalInfo> closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf);
     // Steps 2..4: the flip, turn++, the sweep hook, and the new side's start.
     static EndHalfResult startNextHalf(BattleState& state, const RuleTables& tables,
                                        std::vector<ArrivalInfo> endingSideArrivals,
@@ -198,6 +197,10 @@ public:
 // "is any record of this side left in the roster"; a men-0 casualties-only unit
 // stays in the original's roster and counts as living there.
 bool sideHasLivingUnits(const BattleState& state, int side);
+
+// checkBattleEnd's arms 1-2: some side has no living unit (sideHasLivingUnits), so the battle ends by
+// elimination whichever side is current.
+bool eitherSideEliminated(const BattleState& state);
 
 // campaign_ComputeBattleOutcome's (00430da0) five outcome tiers, from the
 // graded side's own perspective: tier 1 = that side's biggest win, tier 5 =

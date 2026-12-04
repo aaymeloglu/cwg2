@@ -121,10 +121,15 @@ Out-of-scope findings are issue drafts at the end (the AI's `orig_VP` strategy h
   executor), `4b6e89` in `004b6cd0`, `4b702d` in `004b6f00`, `4c214b` in `004c1ff0`, `4c47e3` in `004c4050`
   (state_AdvanceTurnLocal), and `4c0006` in `004bf710` itself (bytes for the sites; roles decomp). With
   `[0x4ed160] == 0` each accrues once.
-- **A skipped half accrues too.** At the end of `004bf710`, when the new side's move queue is empty
-  (`4bffe0 cmp [0x5e1730], -1; jne`), it shows notice `0x66` and calls `004bf710(-1)` again (`4bffe9..4c0006`)
-  (bytes; "queue empty" from decomp `00449cb0`). With `[0x4ed160] == 0` that nested call accrues and drifts for the
-  side whose half was skipped. Whether the port models this skip was not checked.
+- **A skipped half accrues too.** At the end of `004bf710`, when the new side has no opening unit
+  (`4bffe0 cmp [0x5e1730], -1; jne`), it shows notice `0x66` and calls `004bf710(-1)` again (`4bffe9..4c0006`).
+  `[0x5e1730]` is the selected unit, set from `00449cb0`'s opening-unit pick (`4bff05 call 00449cb0`,
+  `4bff0d..4bff12` copies `[0x5863e0]` into it), not a move queue (bytes). With `[0x4ed160] == 0` that nested call
+  accrues and drifts for the side whose half was skipped.
+  **Port (Stage 38 lane B):** no auto-skip. When nothing is selectable at a half start,
+  `BattleScreen::selectFirstPlayerUnit` only clears the selection; there is no notice and no nested advance. The VP
+  effect is nil: the empty half still ends once, through `finishEndTurn` → `closeHalf`, at the same schedule row the
+  nested call would read, so it accrues and drifts exactly once either way.
 - **Loop** (bytes `45a8a3..45a948`): col `0..[0x518630)-1` outer, row `0..[0x518634)-1` inner (`jl`, exclusive).
   Per cell: `[+0x98] + [+0x9c] != 0` → skip (`45a8e5..45a8ea`). Else `call 0045a960(col, row, side)` (`45a8f3`), then
   owner `[+0x3c] == side` (`45a8fb cmp [ebx-0x60], edi`) → `eax = list8[side]` read **after** the call (`45a900`) and

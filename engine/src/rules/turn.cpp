@@ -97,12 +97,11 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
 
 EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
                                      const std::function<bool(BattleState&)>& beforeNewSideStart) {
-    std::vector<ArrivalInfo> endingSideArrivals = closeHalf(state, tables, dayHalf, /*accrue=*/true);
+    std::vector<ArrivalInfo> endingSideArrivals = closeHalf(state, tables, dayHalf);
     return startNextHalf(state, tables, std::move(endingSideArrivals), beforeNewSideStart);
 }
 
-std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
-                                                  bool accrue) {
+std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf) {
     // 1. end-half work for the ENDING side. state_EndSideHalf itself (TOP of
     //    the original function, BEFORE the flip, orders.md §5a) was never
     //    chased past its on-board (vestigial) reinforcement pass by RE-prep
@@ -120,7 +119,7 @@ std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const Rul
     std::vector<ArrivalInfo> arrivals = arriveReinforcements(state, endingSide, state.turn, tables);
     // 1b. 0045a8a0 for the ending side (4bf7b9 pushes [0x5f3164]), after its arrivals: an arrival that
     //     takes a VP hex accrues it this half (#108, pins-vp.md §2).
-    if (accrue) accrueHeldHexVp(state, tables.map, endingSide, dayHalf);
+    accrueHeldHexVp(state, tables.map, endingSide, dayHalf);
     return arrivals;
 }
 
@@ -211,15 +210,20 @@ bool sideHasLivingUnits(const BattleState& state, int side) {
     return false;
 }
 
+bool eitherSideEliminated(const BattleState& state) {
+    return !sideHasLivingUnits(state, 0) || !sideHasLivingUnits(state, 1);
+}
+
 BattleEndResult TurnController::checkBattleEnd(const BattleState& state, int totalTurns) {
     const int own = state.currentSide;
     const int enemy = 1 - own;
 
     // 1. own side eliminated -> the enemy wins (state_CheckSideHasLivingUnits
     //    (g_CurrentPlayer, 1) first, per 004c0750's own ordering).
-    if (!sideHasLivingUnits(state, own)) return {true, BattleEndReason::kOwnEliminated, enemy};
     // 2. opposing side eliminated -> the current side wins.
-    if (!sideHasLivingUnits(state, enemy)) return {true, BattleEndReason::kEnemyEliminated, own};
+    if (eitherSideEliminated(state))
+        return sideHasLivingUnits(state, own) ? BattleEndResult{true, BattleEndReason::kEnemyEliminated, own}
+                                              : BattleEndResult{true, BattleEndReason::kOwnEliminated, enemy};
     // 3. turn limit -- SECOND HALF only AND turn == total exactly (the
     //    original's `!=` early-out). The second half is the !firstPlayer
     //    side's, NOT a hardcoded side 1: when Union opens (firstPlayer==1,

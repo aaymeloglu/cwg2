@@ -14,9 +14,10 @@ TURN = "engine/src/rules/turn.cpp"
 SCREEN = "engine/src/shell/screens/battle_screen.cpp"
 REPORT = "engine/src/shell/screens/report_screen.cpp"
 
-CLOSE = """    std::vector<ArrivalInfo> endingSideArrivals = TurnController::closeHalf(
-        model_.state, input_.ruleTables(), TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state),
-        /*accrue=*/!eliminationEnd);
+CLOSE = """    std::vector<ArrivalInfo> endingSideArrivals;
+    if (!eitherSideEliminated(model_.state))
+        endingSideArrivals = TurnController::closeHalf(model_.state, input_.ruleTables(),
+                                                       TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state));
 """
 CHECK = """    const BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
     if (end.over) {
@@ -25,14 +26,17 @@ CHECK = """    const BattleEndResult end = TurnController::checkBattleEnd(model_
     }
 """
 ARRIVE = "    std::vector<ArrivalInfo> arrivals = arriveReinforcements(state, endingSide, state.turn, tables);\n"
-ACCRUE = "    if (accrue) accrueHeldHexVp(state, tables.map, endingSide, dayHalf);\n"
+ACCRUE = "    accrueHeldHexVp(state, tables.map, endingSide, dayHalf);\n"
 INC = "        v += std::min(ceilAwaySlack(double(v) * double(state.vpRules.hold)), kDriftIncrementCap);\n"
 DEC = "        for (int& v : pair) v = std::max(v - 1, 0);  // 45aa4d..45aa54\n"
 DAY = "    return turnSchedulePeriod(paths, turnScheduleIndex(paths, info, state.turn)) == 0;"
 
 F = "*0045a*,*closeHalf*,*00430c70*,*isDayHalf*,#108*,*VP row*"
 MUTANTS = {
-    "elimination-accrues": (F, [(SCREEN, "        /*accrue=*/!eliminationEnd);", "        /*accrue=*/true);")]),
+    "elimination-accrues": (F, [(SCREEN, "    if (!eitherSideEliminated(model_.state))\n", "")]),
+    "elimination-own-side-only": (F, [(TURN, "    return !sideHasLivingUnits(state, 0) || !sideHasLivingUnits(state, 1);",
+                                       "    return !sideHasLivingUnits(state, state.currentSide);")]),
+    "end-turn-keeps-undo": (F + ",End Turn clears undo*", [(SCREEN, "    undo_.clear();\n    hud_.setUndoEnabled(false);\n    // An elimination end", "    // An elimination end")]),
     "check-before-accrual": (F, [(SCREEN, CLOSE, ""), (SCREEN, CHECK, CHECK + CLOSE)]),
     "accrual-before-arrivals": (F, [(TURN, ACCRUE, ""), (TURN, ARRIVE, ACCRUE + ARRIVE)]),
     "drift-any-period": (F, [(VP, "    if (!dayHalf) return;  // 45a963..45a977: TURNTIME column 2 != 0\n", "")]),

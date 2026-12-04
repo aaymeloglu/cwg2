@@ -155,11 +155,11 @@ TEST_CASE("0045a960 skips supply hexes, unowned hexes, zero-sum pairs and the ot
             driftHexVp(st, b.map, kVpHex, 0, true);
             CHECK(st.vpPairAt(b.map, kVpHex) == std::array<int, 2>{40, 5});
         }
-        {
-            const VpBoard b({5, -5}, 0);
+        for (const std::array<int, 2> pair : {std::array<int, 2>{5, -5}, std::array<int, 2>{3, -5}}) {
+            const VpBoard b(pair, 0);  // sum 0, then sum < 0
             BattleState st = b.build({{1, enemyHex}});
             driftHexVp(st, b.map, kVpHex, 0, true);
-            CHECK(st.vpPairAt(b.map, kVpHex) == std::array<int, 2>{5, -5});
+            CHECK(st.vpPairAt(b.map, kVpHex) == pair);
         }
         {
             // Owned by side 1 while side 0's half ends: neither branch touches it.
@@ -220,6 +220,9 @@ TEST_CASE("00430c70: own non-supply hexes with a positive pair sum, list8[side] 
     MapHex& zeroSum = hexRef(b.map, 202);
     zeroSum.list8 = {5, -5};
     zeroSum.u7 = 0;
+    MapHex& negativeSum = hexRef(b.map, 203);
+    negativeSum.list8 = {3, -5};
+    negativeSum.u7 = 0;
     MapHex& supply = hexRef(b.map, 303);
     supply.list8 = {100, 0};
     supply.u7 = 0;
@@ -253,7 +256,7 @@ TEST_CASE("closeHalf: the ending side's arrival takes a VP hex and accrues it th
     const TransFxTable transFx = cwg2::rules_test::makeUniformTransFx();
     const SpreadTable weapons = cwg2::rules_test::idOnlyTable();
     const std::vector<ArrivalInfo> arrived =
-        TurnController::closeHalf(st, {unitTypes, weapons, b.map, tileInfo, terrFx, transFx}, false, true);
+        TurnController::closeHalf(st, {unitTypes, weapons, b.map, tileInfo, terrFx, transFx}, false);
     REQUIRE(arrived.size() == 1);
     CHECK(st.ownerAt(kVpHex) == 0);
     CHECK(st.vpFromHexes == std::array<int, 2>{30, 0});
@@ -270,7 +273,7 @@ TEST_CASE("closeHalf then checkBattleEnd: the last half's accrual is in the tota
     const TileInfoTable tileInfo = cwg2::rules_test::makeUniformTileInfo();
     const TerrFxTable terrFx = cwg2::rules_test::makeUniformTerrFx();
     const TransFxTable transFx = cwg2::rules_test::makeUniformTransFx();
-    TurnController::closeHalf(st, {ids, ids, b.map, tileInfo, terrFx, transFx}, false, true);
+    TurnController::closeHalf(st, {ids, ids, b.map, tileInfo, terrFx, transFx}, false);
     const BattleEndResult end = TurnController::checkBattleEnd(st, /*totalTurns=*/3);
     REQUIRE(end.over);
     CHECK(end.reason == BattleEndReason::kTurnLimit);
