@@ -394,17 +394,14 @@ with three corrections to the pin above:**
    leftover pool ±25%" connection for Task 13's report row (the base
    accumulator's own writer stays NOT LOCATED, so this scales zeros for now).
 
-**VP accrual mechanism — CAPTURE-DRIVEN, re-confirmed against the shards
-(Task 12).** No per-turn passive tick exists [WRONG (Stage 29): `0045a8a0` accrues each held non-supply hex's
-`list8[side]` on every `004bf710` call; unported, #108]; `input_ApplyOrgCaptureCommand`
-awards `.MHX` field 8 (`list8[side]`) to BOTH `g_VpHexValueBySide[side]` and
-`g_BattleVpBySide[side]` on the occupation/ownership flip. `rules/movement.cpp`'s
-`executeMove` fires the award on the flip TO the moving unit's side
-(`!alreadyOurs`), self-gated by `list8 == {0,0}` on the 99.6% non-VP hexes;
-negative field-8 entries subtract faithfully (unconditional `+=`). No
-decrement-on-loss writer was found, so `g_VpHexValueBySide` ("Value of
-Controlled Victory Hexes") never drops when a hex is recaptured — a known
-divergence from the row's plain-English meaning, flagged for Task 13/15.
+**VP accrual mechanism — CORRECTED (Stage 38, #108; `re/export/stage38-evidence/pins-vp.md` §2-§4).** The
+Task 12 reading ("capture-driven, no per-turn passive tick") was wrong. `0045a8a0(side)` runs once per half for the
+ending side, inside `004bf710` after its `004c0070` arrivals and before the flip and `state_CheckBattleEnd` (call
+`4bf7bf`, behind `[0x4ed160] == 0`, so never at load). It walks every non-supply cell column-major, runs the drift
+`0045a960` (day halves only: grow the owner's slot by `min(5, ceil(v × VP_hold))` with an enemy within 5, else both
+slots −1), then adds the owner's post-drift `list8[side]` to `[0x7d0fb0]` (grade), `[0x4ec1a4]` (`.SCF` `VP=`) and
+`[0x7d0fb8]` (pts_from_VPs). Both totals start at the `.SCF` `VP=` seed. The move path awards nothing (pins-vp.md
+§6.1, #76). Port: `rules/vp_accrual.h`, `TurnController::closeHalf`.
 
 **VP-flag polarity — RESOLVED at the WRITER (Task 12).** The Stage 5 dual
 reading (map_renderer.cpp's round-1 caveat) is settled: the ownership WRITER

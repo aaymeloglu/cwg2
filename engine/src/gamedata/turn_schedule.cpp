@@ -18,10 +18,14 @@ Table loadTurnTimeTable(const GameDataPaths& paths) {
 
 }  // namespace
 
-bool turnScheduleIsNight(const GameDataPaths& paths, int scheduleIndex) {
+std::optional<int> turnSchedulePeriod(const GameDataPaths& paths, int scheduleIndex) {
     const Table t = loadTurnTimeTable(paths);
-    if (scheduleIndex < 0 || static_cast<size_t>(scheduleIndex) >= t.rows.size()) return false;
-    return fieldInt(t, static_cast<size_t>(scheduleIndex), 1) == 1;
+    if (scheduleIndex < 0 || static_cast<size_t>(scheduleIndex) >= t.rows.size()) return std::nullopt;
+    return fieldInt(t, static_cast<size_t>(scheduleIndex), 1);
+}
+
+bool turnScheduleIsNight(const GameDataPaths& paths, int scheduleIndex) {
+    return turnSchedulePeriod(paths, scheduleIndex) == 1;
 }
 
 int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info) {
@@ -52,9 +56,7 @@ int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int 
 }
 
 std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int scheduleIndex) {
-    const Table t = loadTurnTimeTable(paths);
-    if (scheduleIndex < 0 || static_cast<size_t>(scheduleIndex) >= t.rows.size()) return std::nullopt;
-    switch (fieldInt(t, static_cast<size_t>(scheduleIndex), 1)) {
+    switch (turnSchedulePeriod(paths, scheduleIndex).value_or(0)) {
         case 1: return kSoundFxNightRow;
         case 2: return kSoundFxDawnRow;
         case 3: return kSoundFxDuskRow;
@@ -63,9 +65,7 @@ std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int sc
 }
 
 int turnScheduleDamageBoost(const GameDataPaths& paths, int scheduleIndex) {
-    const Table t = loadTurnTimeTable(paths);
-    if (scheduleIndex < 0 || static_cast<size_t>(scheduleIndex) >= t.rows.size()) return 0;
-    switch (fieldInt(t, static_cast<size_t>(scheduleIndex), 1)) {
+    switch (turnSchedulePeriod(paths, scheduleIndex).value_or(0)) {
         case 1: return 4;   // night
         case 2:
         case 3: return 2;   // dawn / dusk

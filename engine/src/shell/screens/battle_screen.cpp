@@ -278,19 +278,23 @@ void BattleScreen::endTurn(AppContext& ctx) {
 }
 
 void BattleScreen::finishEndTurn(AppContext& ctx) {
-    // Stage 6 Task 13: the battle-end check runs on `state` as it stands NOW --
-    // currentSide == the side that just acted, BEFORE endHalf's flip -- exactly
-    // the point turn.h's checkBattleEnd documents (the original evaluates
-    // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A
-    // decisive result routes to the endgame report instead of advancing.
+    // 004bf710 closes the ending side's half first: its arrivals, then the held-hex VP accrual and
+    // drift (0045a8a0 at 4bf7bf, #108), both ahead of the flip and the battle-end check, so the last
+    // half's accrual counts in the grade. The day test reads the ending half's schedule row.
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
+    std::vector<ArrivalInfo> endingSideArrivals = TurnController::closeHalf(
+        model_.state, input_.ruleTables(), TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state));
+    // Stage 6 Task 13: the battle-end check runs with currentSide == the side that just acted, BEFORE
+    // the flip -- the point turn.h's checkBattleEnd documents (the original evaluates
+    // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A decisive result routes
+    // to the endgame report instead of advancing.
     const BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
     if (end.over) {
         openEndgameReport(ctx, end, totalTurns);
         return;
     }
     // Stage 8 W1-C: turn/half stamp for the half that just ENDED -- captured
-    // BEFORE endHalf's own flip (this function's own citation, just above,
+    // BEFORE startNextHalf's own flip (this function's own citation, just above,
     // on why checkBattleEnd already reads state at this same point).
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
@@ -299,12 +303,12 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     input_.resetCharge(0);
     input_.resetCharge(1);
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
-    // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. endHalf runs it
+    // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. startNextHalf runs it
     // after the flip and before 004c02d0's arrivals and resets, the original's order (#80).
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
-    const EndHalfResult result = TurnController::endHalf(
-        model_.state, input_.ruleTables(),
+    const EndHalfResult result = TurnController::startNextHalf(
+        model_.state, input_.ruleTables(), std::move(endingSideArrivals),
         [this](BattleState& state) {
             return sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map,
                                             tileInfo_, terrFx_, transFx_, input_.statRollInputsForRules())

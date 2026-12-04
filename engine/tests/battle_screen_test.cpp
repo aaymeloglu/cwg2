@@ -3624,6 +3624,68 @@ TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndT
     CHECK(mgr.lastRequested == GamePhase::MainMenu);
 }
 
+// --- #108: the held-hex accrual at the half end ------------------------------
+
+namespace {
+
+// makeTestModel with the Union unit moved to (25,25), far from everything, and a VP pair on each
+// side's own hex (owners stamped by the occupants). The fixture's TURNTIME rows 0 and 1 are day.
+BattleModel vpAccrualModel() {
+    BattleModel m = makeTestModel();
+    m.state.moveUnit(*m.state.stateIndexForRoster(1), 2525);  // roster index 1: the Union unit
+    m.state.vpOwner[2525] = 1;
+    rules_test::hexRef(m.set.map, 505).list8 = {12, 0};
+    rules_test::hexRef(m.set.map, 2525).list8 = {0, 20};
+    m.state.vpAccrued = m.state.vpHexValue = {200, 100};  // a .SCF seed
+    return m;
+}
+void enterPastOpeningModal(BattleScreen& s, Harness& h) {
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening modal (turn 1, side 0)
+}
+
+}  // namespace
+
+TEST_CASE("#108: ending a half accrues the ending side's held VP hexes once, after the day drift") {
+    Harness h;
+    BattleScreen s(vpAccrualModel());
+    enterPastOpeningModal(s, h);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
+    const BattleState& st = s.model().state;
+    REQUIRE(st.currentSide == 1);
+    // No enemy within 5 of 505 on a day half: 12 drifts to 11 before it is added. Side 1 is untouched.
+    CHECK(st.vpPairAt(s.model().set.map, 505) == std::array<int, 2>{11, 0});
+    CHECK(st.vpFromHexes == std::array<int, 2>{11, 0});
+    CHECK(st.vpAccrued == std::array<int, 2>{211, 100});
+    CHECK(st.vpHexValue == std::array<int, 2>{211, 100});
+}
+
+TEST_CASE("#108: the last half's accrual lands before the battle-end check, on the human and AI paths") {
+    for (bool aiPath : {false, true}) {
+        Harness h;
+        RecordingScreenManager mgr;
+        h.ctx.screens = &mgr;
+        BattleScreen s(vpAccrualModel());
+        enterPastOpeningModal(s, h);
+        BattleModel& m = BattleScreenTestApi::modelForTest(s);
+        m.state.turn = battleTurnCount(h.ctx.paths, m.set.info);  // 2: the final turn
+        m.state.currentSide = 1;                                   // its second half
+        if (aiPath) {
+            s.devFinishEndTurn(h.ctx);  // AiTurnDriver::endHalf's path
+        } else {
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+            REQUIRE(s.resupplyModalOpen());
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        }
+        REQUIRE(s.overlayOpen());  // the endgame report: the turn limit ended it
+        CHECK(m.state.currentSide == 1);  // no flip
+        CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 19});
+        CHECK(m.state.vpAccrued == std::array<int, 2>{200, 119});
+    }
+}
+
 // --- Stage 6 Task 14: the battle menu bar ------------------------------------
 
 namespace {

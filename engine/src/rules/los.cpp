@@ -18,12 +18,6 @@ int axialDistance(int dc, int da) {  // 00434150
     if ((dc >= 0 || da >= 0) && (dc < 1 || da < 1)) return std::max(std::abs(dc), std::abs(da));
     return std::abs(dc + da);
 }
-// 00434100 on raw (col, row) pairs. hexDistance takes col*100+row ids, which cannot
-// carry the line builder's off-map row -1 entries (such an id decodes to (col-1, 99)),
-// so the walk measures line entries with the original's own col/row form.
-int colRowDistance(int c0, int r0, int c1, int r1, int mapCols) {
-    return axialDistance(c1 - c0, axialOf(c1, r1, mapCols) - axialOf(c0, r0, mapCols));
-}
 // 00433eb0/00433ef0: 00475250 over the x87 quotient (i*delta)/N (P-6). roundHalfAway
 // (combat.h) is that same 00475250 port; the double quotient is exact enough here
 // because a map-sized N keeps it at least 1/(2N) away from any half-integer it is not
@@ -81,6 +75,10 @@ int entryHeight(const LosLineEntry& e, const ScenarioMap& map, const TransFxTabl
     return h->elevGrid + (losHexBlocks(*h, transFx) ? 1 : 0);
 }
 }  // namespace
+
+int colRowDistance(int c0, int r0, int c1, int r1, int mapCols) {
+    return axialDistance(c1 - c0, axialOf(c1, r1, mapCols) - axialOf(c0, r0, mapCols));
+}
 
 std::vector<LosLineEntry> buildLosLine(int fromHexId, int toHexId, int mapCols) {
     std::vector<LosLineEntry> line;

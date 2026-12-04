@@ -7,6 +7,7 @@
 #include "gamedata/turn_schedule.h"
 #include "rules/movement.h"  // hexColRow/hexIdOf/hexNeighbors
 #include "rules/retreat.h"   // admitsUnit (004dca30)
+#include "rules/vp_accrual.h"  // accrueHeldHexVp (0045a8a0)
 
 namespace cwg2 {
 
@@ -94,11 +95,13 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
 
 }  // namespace
 
-EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables,
+EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
                                      const std::function<bool(BattleState&)>& beforeNewSideStart) {
-    const SpreadTable& unitTypes = tables.unitTypes;
-    EndHalfResult result;
+    std::vector<ArrivalInfo> endingSideArrivals = closeHalf(state, tables, dayHalf);
+    return startNextHalf(state, tables, std::move(endingSideArrivals), beforeNewSideStart);
+}
 
+std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf) {
     // 1. end-half work for the ENDING side. state_EndSideHalf itself (TOP of
     //    the original function, BEFORE the flip, orders.md §5a) was never
     //    chased past its on-board (vestigial) reinforcement pass by RE-prep
@@ -113,7 +116,20 @@ EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tabl
     //    modal while showing the other's; see orders.md §5c's own REFUTED
     //    note).
     const int endingSide = state.currentSide;
-    result.endingSideArrivals = arriveReinforcements(state, endingSide, state.turn, tables);
+    std::vector<ArrivalInfo> arrivals = arriveReinforcements(state, endingSide, state.turn, tables);
+    // 1b. 0045a8a0 for the ending side (4bf7b9 pushes [0x5f3164]), after its arrivals: an arrival that
+    //     takes a VP hex accrues it this half (#108, pins-vp.md §2).
+    accrueHeldHexVp(state, tables.map, endingSide, dayHalf);
+    return arrivals;
+}
+
+EndHalfResult TurnController::startNextHalf(BattleState& state, const RuleTables& tables,
+                                           std::vector<ArrivalInfo> endingSideArrivals,
+                                           const std::function<bool(BattleState&)>& beforeNewSideStart) {
+    const SpreadTable& unitTypes = tables.unitTypes;
+    EndHalfResult result;
+    result.endingSideArrivals = std::move(endingSideArrivals);
+    const int endingSide = state.currentSide;
 
     // 2. flip.
     state.currentSide = 1 - state.currentSide;
@@ -157,6 +173,10 @@ EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tabl
     resetUnitsForNewTurn(state, unitTypes);
 
     return result;
+}
+
+bool TurnController::isDayHalf(const GameDataPaths& paths, const ScenarioInfo& info, const BattleState& state) {
+    return turnSchedulePeriod(paths, turnScheduleIndex(paths, info, state.turn)) == 0;
 }
 
 bool TurnController::isNight(const GameDataPaths& paths, const ScenarioInfo& info,
