@@ -230,9 +230,8 @@ struct RosterRecords {
 RosterRecords loadRosterRecords(const std::filesystem::path& manifestPath);
 
 // loadScenarioSet's map part: manifest, .SCF, .MPF/.MHX (cross-checked), .TMD, .MLB, BRANCH/RANK,
-// vpRules and manifestPath. The roster and placement are left empty. Battle 1 and standalone
-// battles load the map part and the roster part (loadScenarioSet).
-// Seam body (Stage 40): loads the whole set and drops the roster; lane A splits it.
+// vpRules and manifestPath. It reads no .UDT, .LDR or .ORG; the roster and placement are left
+// empty. Battle 1 and standalone battles load the map part and the roster part (loadScenarioSet).
 ScenarioSet loadScenarioMap(const GameDataPaths& paths, const std::filesystem::path& manifestPath);
 
 // A campaign battle 2+: the map part, then the roster resolved over `records` (every carried org
