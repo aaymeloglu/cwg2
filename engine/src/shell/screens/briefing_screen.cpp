@@ -222,7 +222,8 @@ std::vector<std::string> wrapFtd(const FontAtlas& font, const std::string& raw, 
 // (4495a4..4495b4) reads the .CMP's text= (CInfo+0xb0) through 00471a30, which opens it in the
 // campaign directory (dir id 3), and 00449750 (449759..449797) draws the title from the campaign
 // fullname (CInfo+0xc4) instead of full_filename (info+0x14). The description is drawn only when
-// the .FTD fails to load (004496e0), a fallback the port has for no briefing, so it is not carried.
+// no .FTD text loaded (004496e0: the file is missing, or on the scenario path an empty text=), a
+// fallback the port has for no briefing (#187), so it is not carried.
 // Display only: the model's ScenarioInfo is untouched.
 BriefingScreen::Shown briefingShown(const AppContext& ctx, const ScenarioInfo& info,
                                     bool objectivesReuse) {
