@@ -111,6 +111,18 @@ TEST_CASE("growth (PI §3.1): f23 propagates into the ancestors, by scale", "[st
     }
 }
 
+TEST_CASE("growth: an ancestor id two orgs share resolves to the last of them (00408b70, no break)",
+          "[stage41][growth]") {
+    World w(2);
+    const int first = w.org(110, 1, {kNone, 110, kNone}, 0, false);
+    const int last = w.org(110, 1, {kNone, 110, kNone}, 0, false);
+    w.org(120, 2, {kNone, 110, 120}, 6, false);
+    ScriptedRng rng({});
+    w.grow(rng);
+    CHECK(w.o(first).f23 == 0);
+    CHECK(w.o(last).f23 == 6);
+}
+
 TEST_CASE("growth (004ab0f0): a commander rolls n each for u7, u8, u6 in that order; leaders draw before orgs",
           "[stage41][growth]") {
     World w(2);
@@ -166,6 +178,36 @@ TEST_CASE("growth: n is f23 / 2 capped at 20; the step clamps to [-3, 5], or [-2
         CHECK(w.L(c).u6 == r.u6);
         CHECK(w.report.leaderDeltas[size_t(c)].u6 == r.u6 - 2);  // the applied step, not the rolled one
         CHECK(w.o(b).f10 == r.f10);
+    }
+}
+
+TEST_CASE("growth: only an org's commander (+0x64) rolls; a leader whose +0x88 names it without commanding it "
+          "does not",
+          "[stage41][growth]") {
+    World w(2);
+    const int b = w.org(120, 2, {kNone, kNone, 120}, 6);  // the commander: n 3
+    const int pool = w.leader(120);                         // a pool leader: +0x88 is the brigade too
+    w.unit(b);
+    ScriptedRng rng({99});
+    w.grow(rng);
+    CHECK(rng.calls.size() == 3 * 3 + 3);  // the commander's nine, then the org's three
+    CHECK(w.L(w.commander(b)).u7 == 52);
+    CHECK(w.L(pool).u7 == 50);
+    CHECK(w.L(pool).u6 == 50);
+    CHECK(w.report.leaderDeltas[size_t(pool)] == LeaderDelta{});
+}
+
+TEST_CASE("growth (004aae70): the loss penalties are strict, > 20 and > 40", "[stage41][growth]") {
+    const std::vector<std::array<int, 2>> rows = {{800, 50}, {790, 49}, {600, 49}, {590, 48}};  // f14, f10
+    for (const auto& [f14, f10] : rows) {
+        CAPTURE(f14);
+        World w(2);
+        const int b = w.org(120, 2, {kNone, kNone, 120}, 0, false);  // n 0
+        w.o(b).f14 = f14;                                              // loss 20, 21, 40, 41
+        w.unit(b);
+        ScriptedRng rng({});
+        w.grow(rng);
+        CHECK(w.o(b).f10 == f10);
     }
 }
 

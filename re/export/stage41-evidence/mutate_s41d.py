@@ -29,6 +29,13 @@ MUTANTS = {
     "194-corps-raw": (F, [(G, "        if (in_.scenarioLevel == kBrigadeScale && level == kCorps) return averaged(o, kBrigade, 0);  // 004ab390\n", "")]),
     "194-division-raw": (F, [(G, "        if (in_.scenarioLevel == kRegimentScale && level == kDivision) return averaged(o, kRegiment, 1);  // 004ab430\n", "")]),
     "attached-test-dropped": (F, [(G, "level == kDivision && attached[size_t(i)])", "level == kDivision)")]),
+    # ancestors resolve by the last org holding the id
+    "ancestor-first-match": (F, [(G, "last[army_.orgs[size_t(j)].id] = j;", "last.emplace(army_.orgs[size_t(j)].id, j);")]),
+    # only the org's commander rolls (o +0x64 == the leader)
+    "commander-gate-off": (F, [(G, "        if (s_.orgs[size_t(o)].commanderIdx != i) return;\n", "")]),
+    # the strict loss thresholds
+    "loss-20-inclusive": (F, [(G, "        if (loss > 20) step -= 1;", "        if (loss >= 20) step -= 1;")]),
+    "loss-40-inclusive": (F, [(G, "        if (loss > 40) step -= 1;", "        if (loss >= 40) step -= 1;")]),
     # #190's gate
     "190-gate-off": (F, [(G, "            if (!fought[size_t(j)]) continue;\n", "")]),
     "190-no-ancestors": (F, [(G, "                    fought[size_t(a)] = true;\n", "                    (void)a;\n")]),

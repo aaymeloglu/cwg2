@@ -77,7 +77,7 @@ public:
         const std::vector<bool> fought = foughtOrgs();
         for (int j = 0; size_t(j) < army_.orgs.size(); ++j) {
             // DEVIATION (#190, deviations.md row 19): only an org that fought regrows. The original
-            // runs 004aae70 for every org (4aae3a..4aae5e), so a formation that sat out takes its
+            // runs 004aae70 for every org (4aae1d..4aae5c, bytes), so a formation that sat out takes its
             // stale loss penalty and f9 pull at every interlude.
             if (!fought[size_t(j)]) continue;
             growOrg(j, std::min(army_.orgs[size_t(j)].f23 / 2, kMaxRolls));
@@ -116,7 +116,7 @@ private:
             ancestors_.push_back({find(o.corpsOrgId), find(o.divisionOrgId), find(o.brigadeOrgId)});
     }
 
-    // --- 3.1: propagation (4aab80..4aac4e), one pass in table order -----------------------------
+    // --- 3.1: propagation (4aab80..4aac4d, bytes), one pass in table order -----------------------------
 
     void propagate() {
         for (int j = 0; size_t(j) < army_.orgs.size(); ++j) {
@@ -132,7 +132,7 @@ private:
         }
     }
 
-    // --- 3.2: the commanders (4aac53..4aae17) ----------------------------------------------------
+    // --- 3.2: the commanders (4aac53..4aae17, bytes) ----------------------------------------------------
 
     // 004ab3e0 / 004ab390 / 004ab430: the orgs of `level` whose ancestor (`which`: 0 corps +0x94,
     // 1 division +0x9c) is o, with a unit.
