@@ -286,7 +286,10 @@ private:
 
     // 004add00 / 004adca0: the first empty pool slot (id 99999; the port's -1) takes `id`, and
     // nothing happens when the pool is full. The id resolves to its last row, as the next
-    // resolve does.
+    // resolve does. Port bound: the original tests the slot's id, the port its index, so a slot
+    // whose id names no leader row would count as free here and as taken there. Unreachable: every
+    // shipped .ORG pool has four parts, and the reload's merged pool ids resolve once mergeLeaders
+    // has run (pins-reload §2.3, §11).
     bool hasFreePoolSlot(int o) const {
         for (int slot : s_.orgs[size_t(o)].poolIdx)
             if (slot == -1) return true;
