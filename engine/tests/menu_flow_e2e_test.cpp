@@ -580,6 +580,7 @@ void clickResultTwice(ScreenManager& s, AppContext& ctx) {
 
 // The hospital report (Stage 40) is up after a next-battle advance; its done loads the next battle.
 void finishHospitalReport(ScreenManager& s, AppContext& ctx) {
+    INFO("phase " << (s.current() ? int(s.current()->phase()) : -1) << ", campaign " << ctx.campaign.has_value() << " " << (ctx.campaign ? ctx.campaign->currentStem : "") << " " << (ctx.campaign ? ctx.campaign->battleNum : -1));
     REQUIRE(dynamic_cast<HospitalReportScreen*>(s.current()) != nullptr);
     continueAfterHospitalReport(ctx);
     REQUIRE_FALSE(s.noticeOpen());
@@ -698,4 +699,173 @@ TEST_CASE("Stage 39: a 651 save loads into the result screen and resumes the cam
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     SECTION("a dev-forced end") { saveLoadResume(ForcedEnd::kDevReport); }
     SECTION("an elimination end") { saveLoadResume(ForcedEnd::kElimination); }
+}
+
+// --- Section E: Stage 40, the army across a save in battle 2 -------------------------------------
+// LEES2ND: Chancellorsville (Chance2h) -> Fredericksburg (2fred1..5) -> Gettysburg (Getty1..5); no
+// battle-2 row ends the campaign. Each battle is forced to its end with the dev report; the hospital report's done calls
+// continueAfterHospitalReport (the screen's own tests cover its button).
+namespace {
+
+// The army without the file rows: a save does not hold them (save v7), and nothing reads them.
+CampaignArmy withoutRaw(CampaignArmy army) {
+    for (OrgRecord& o : army.orgs) o.raw.clear();
+    for (LeaderRecord& l : army.leaders) l.raw.clear();
+    return army;
+}
+
+BattleScreen* startBattle(ScreenManager& screens, AppContext& ctx) {
+    REQUIRE(dynamic_cast<BriefingScreen*>(screens.current()) != nullptr);
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // briefing START
+    screens.applyPending(ctx);
+    auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+    REQUIRE(battle != nullptr);
+    int guard = 0;
+    while (battle->turnModalOpen() && guard++ < 8) screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    return battle;
+}
+
+// The 651 prompt answered Yes and the save written as `name`, back on the result screen.
+void saveAtPrompt(ScreenManager& screens, AppContext& ctx, BattleScreen& battle, const std::string& name) {
+    REQUIRE(BattleScreenTestApi::campaignSaveModal(battle) != nullptr);
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // Yes -> Save As
+    REQUIRE(dynamic_cast<LoadSaveShellScreen*>(BattleScreenTestApi::overlayForTest(battle)) != nullptr);
+    for (char c : name) screens.handleEvent(ctx, UiEvent::text(c));
+    clickRect(screens, ctx, LoadSaveShellScreen::buttonRect(kLoadButton));  // Save, in save mode
+    REQUIRE_FALSE(screens.noticeOpen());
+    REQUIRE(dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(battle)) != nullptr);
+}
+
+// A forced end of the current battle, the 651 prompt (saved as `saveName`, or answered No), the result
+// screen's two clicks, the hospital report and its done: the next battle's briefing.
+void endBattleToNextBriefing(ScreenManager& screens, AppContext& ctx, BattleScreen& battle,
+                             const std::string& saveName = "") {
+    battle.devOpenEndgameReport(ctx);
+    if (saveName.empty()) {
+        REQUIRE(BattleScreenTestApi::campaignSaveModal(battle) != nullptr);
+        screens.handleEvent(ctx, UiEvent::key(UiKey::Escape));  // No
+    } else {
+        saveAtPrompt(screens, ctx, battle, saveName);
+    }
+    clickResultTwice(screens, ctx);
+    finishHospitalReport(screens, ctx);
+    REQUIRE(dynamic_cast<BriefingScreen*>(screens.current()) != nullptr);
+}
+
+// The main menu's LOAD of the only save in the directory.
+void loadOnlySave(ScreenManager& screens, AppContext& ctx, const std::string& name) {
+    screens.requestPhase(GamePhase::MainMenu);
+    screens.applyPending(ctx);
+    REQUIRE_FALSE(ctx.campaign.has_value());
+    ctx.pendingLoadSaveMode = LoadSaveShellMode::kLoad;
+    screens.requestPhase(GamePhase::LoadSaveShell);
+    screens.applyPending(ctx);
+    auto* load = dynamic_cast<LoadSaveShellScreen*>(screens.current());
+    REQUIRE(load != nullptr);
+    const Rect well = LoadSaveShellScreen::wellRect();
+    screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WellListSkin::kFrameInset + 4,
+                                                well.y + WellListSkin::kFrameInset + 4));
+    REQUIRE(load->nameText() == name);
+    clickRect(screens, ctx, LoadSaveShellScreen::buttonRect(kLoadButton));
+    REQUIRE_FALSE(screens.noticeOpen());
+    REQUIRE(ctx.campaign.has_value());
+    screens.applyPending(ctx);
+}
+
+struct LeesHarness {
+    cwg2::test::TempDir saves{"stage40_lees"};
+    AppContext ctx{};
+    std::unique_ptr<ScreenManager> screens;
+    LeesHarness() {
+        ctx.paths = GameDataPaths{corpusRoot()};
+        ctx.userSaveDir = saves.path();
+        screens = std::make_unique<ScreenManager>([this](GamePhase p) { return makeScreen(ctx, p); });
+        ctx.screens = screens.get();
+    }
+    // Battle 1 fought to its end, answered No; battle 2 started.
+    BattleScreen* toBattle2() {
+        std::string err;
+        REQUIRE(beginCampaign(ctx, ctx.paths.campaignDir() / "LEES2ND.CMP", /*side=*/0, &err));
+        screens->applyPending(ctx);
+        endBattleToNextBriefing(*screens, ctx, *startBattle(*screens, ctx));
+        REQUIRE(ctx.campaign->battleNum == 1);
+        return startBattle(*screens, ctx);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("Stage 40: a save in battle 2 loads the same army and the same battle over it",
+          "[corpus][stage40-c][campaign-merge]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    LeesHarness h;
+    BattleScreen* battle = h.toBattle2();
+    const std::optional<SaveGame> sg = BattleScreenTestApi::snapshotForSaveForTest(*battle, h.ctx);
+    REQUIRE(sg.has_value());
+    REQUIRE(sg->campaign.has_value());
+    CHECK(sg->campaign->battleNum == 1);
+    SaveGame named = *sg;
+    named.displayName = "MID2";
+    REQUIRE(writeSaveFile(h.saves / "MID2.sav", named));
+    const CampaignArmy army = h.ctx.campaign->army;
+    const BattleState state = battle->model().state;
+    const std::string stem = battle->model().set.manifestPath.stem().string();
+    std::vector<int> unitIds;
+    for (const UnitRecord& u : battle->model().set.roster.units) unitIds.push_back(u.id);
+
+    loadOnlySave(*h.screens, h.ctx, "MID2");
+    auto* loaded = dynamic_cast<BattleScreen*>(h.screens->current());
+    REQUIRE(loaded != nullptr);
+    CHECK(h.ctx.campaign->army == withoutRaw(army));
+    CHECK(h.ctx.campaign->battleNum == 1);
+    CHECK(loaded->model().set.manifestPath.stem().string() == stem);
+    // The roster is rebuilt from the saved army (the carried set), not the files.
+    const Roster& roster = loaded->model().set.roster;
+    CHECK(CampaignArmy{roster.orgs, roster.leaders} == withoutRaw(army));
+    std::vector<int> loadedIds;
+    for (const UnitRecord& u : roster.units) loadedIds.push_back(u.id);
+    CHECK(loadedIds == unitIds);
+    CHECK(loaded->model().state.leaders == state.leaders);
+    CHECK(loaded->model().state.orgs == state.orgs);
+    CHECK(loaded->model().state.units == state.units);
+}
+
+TEST_CASE("Stage 40: a 651 save in battle 2, resumed, ends with the army of the straight-through run",
+          "[corpus][stage40-c][campaign-merge]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    LeesHarness h;
+    BattleScreen* battle = h.toBattle2();
+    endBattleToNextBriefing(*h.screens, h.ctx, *battle, "END2");  // saved at 651, then straight on
+    REQUIRE(h.ctx.campaign->battleNum == 2);
+    const CampaignArmy straight = h.ctx.campaign->army;
+    const std::string stem3 = h.ctx.campaign->currentStem;
+    const auto* briefing = dynamic_cast<BriefingScreen*>(h.screens->current());
+    const BattleState battle3 = briefing->model().state;
+
+    // The 651 save holds the army as of battle 2's load: before the battle end.
+    std::string err;
+    const std::optional<SaveGame> saved = parseSaveText(slurp(h.saves / "END2.sav"), &err);
+    INFO(err);
+    REQUIRE(saved.has_value());
+    REQUIRE(saved->campaign.has_value());
+    CHECK(saved->campaign->atBattleEnd);
+    CHECK(saved->campaign->battleNum == 1);
+
+    loadOnlySave(*h.screens, h.ctx, "END2");
+    auto* resumed = dynamic_cast<BattleScreen*>(h.screens->current());
+    REQUIRE(resumed != nullptr);
+    REQUIRE(dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(*resumed)) != nullptr);
+    CHECK(h.ctx.campaign->army == saved->campaign->army);
+    clickResultTwice(*h.screens, h.ctx);
+    finishHospitalReport(*h.screens, h.ctx);
+    // The battle end ran once, on the same battle with the same Rng: the same army, the same battle 3.
+    REQUIRE(h.ctx.campaign.has_value());
+    CHECK(h.ctx.campaign->battleNum == 2);
+    CHECK(h.ctx.campaign->currentStem == stem3);
+    CHECK(h.ctx.campaign->army == withoutRaw(straight));
+    const auto* again = dynamic_cast<BriefingScreen*>(h.screens->current());
+    REQUIRE(again != nullptr);
+    CHECK(again->model().state.leaders == battle3.leaders);
+    CHECK(again->model().state.orgs == battle3.orgs);
+    CHECK(again->model().state.units == battle3.units);
 }

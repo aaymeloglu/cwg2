@@ -165,6 +165,10 @@ struct BattleScreenTestApi {
     }
     // Opens the result screen again, as a re-entry to 0x3d7 would.
     static void reopenResultScreenForTest(BattleScreen& s, AppContext& ctx) { s.openResultScreen(ctx); }
+    // The battle menu's Save bundle (campaign block included), without the Save As screen.
+    static std::optional<SaveGame> snapshotForSaveForTest(const BattleScreen& s, AppContext& ctx) {
+        return s.snapshotForSave(ctx);
+    }
     static const ConfirmModal* flankWarningModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kFlankWarning);
     }
