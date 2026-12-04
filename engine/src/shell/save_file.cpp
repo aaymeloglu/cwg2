@@ -724,6 +724,9 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
         save.state.pendingReinforcements =
             parseNumberedSections<BattleUnit>(root, "reinforcement", reinforcementCount, parseUnit);
         save.state.leaders = parseNumberedSections<LeaderState>(root, "leader", leaderCount, parseLeader);
+        // The seam wrote the Stage 40 keys on every leader at version 6; a file older still has none.
+        save.leaderFieldsSaved = save.version >= kFirstArmySaveVersion ||
+                                 (leaderCount > 0 && !root.section("leader 0").optValue("homeorgid", "").empty());
         save.state.orgs = parseNumberedSections<OrgState>(root, "org", orgCount, parseOrg);
 
         save.state.rebuildUnitIndex();

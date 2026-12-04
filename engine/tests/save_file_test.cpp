@@ -18,6 +18,8 @@
 #include "shell/save_file.h"
 #include "shell/battle_restore.h"
 #include "rules/combat.h"
+#include "rules/leader_replacement.h"
+#include "rules/rng.h"
 
 using namespace cwg2;
 using cwg2::rules_test::idOnlyTable;
@@ -1169,22 +1171,78 @@ TEST_CASE("version 7 keeps the saved leader fields and checks the load-time ones
     CHECK_THROWS_AS(restoreBattle(flagged, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
 }
 
+namespace {
+
+// A version-6 file as written before the Stage 40 seam: no minted=, woundedthisbattle=, homeorgid= or
+// name= in a [leader <i>] or [org <i>] section.
+std::string withoutStage40Keys(const std::string& text) {
+    std::istringstream in(text);
+    std::string out, line;
+    bool inRow = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line[0] == '[') inRow = line.rfind("[leader ", 0) == 0 || line.rfind("[org ", 0) == 0;
+        const bool stage40Key = line.rfind("minted=", 0) == 0 || line.rfind("woundedthisbattle=", 0) == 0 ||
+                                line.rfind("homeorgid=", 0) == 0 || line.rfind("name=", 0) == 0;
+        if (!(inRow && stage40Key)) out += line + "\n";
+    }
+    return out;
+}
+
+std::string asVersion6(std::string text) {
+    text.replace(text.find("version=7\n"), 10, "version=6\n");
+    return text;
+}
+
+}  // namespace
+
+TEST_CASE("a version-6 save that carries the Stage 40 keys keeps them", "[stage40-c][save]") {
+    // The seam wrote them at version 6. A homeOrgId written in battle is not the scenario's.
+    SaveGame sg = makeFixtureSave();
+    sg.state.leaders[0].woundedThisBattle = true;
+    sg.state.leaders[1].homeOrgId = 4242;
+    std::string err;
+    const auto parsed = parseSaveText(asVersion6(writeSaveText(sg)), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->leaderFieldsSaved);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    CHECK(restored.model.state.leaders == sg.state.leaders);
+}
+
+TEST_CASE("a leader replaced in battle keeps the homeOrgId the battle wrote across save and load",
+          "[stage40-c][save]") {
+    SaveGame sg = makeFixtureSave();
+    sg.state.leaders[0].health = 0;  // the Confederate unit's leader is killed
+    StdRng rng(1);
+    REQUIRE(selectAndReplaceLeader(sg.state, 0, rng));
+    REQUIRE(sg.state.orgs[0].commanderIdx != 0);  // someone else commands org 100
+    // Whatever +0x84 the replacement left (lane B maintains it at 00463600's 463643) is restored.
+    std::string err;
+    const auto parsed = parseSaveText(writeSaveText(sg), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    CHECK(restored.model.state.leaders == sg.state.leaders);
+    CHECK(restored.model.state.orgs == sg.state.orgs);
+}
+
 TEST_CASE("a standalone save older than version 7 takes pins-writeback §9 (a)'s defaults", "[stage40-c][save]") {
     SaveGame sg = makeFixtureSave();
     LeaderState minted;
     minted.id = 40001;
     sg.state.leaders.push_back(minted);
     sg.state.orgs[1].commanderIdx = 2;  // the mint commands the Union org
-    // What a pre-Stage-40 file cannot mean: these keys did not exist, whatever the file holds.
+    // A file written before the seam: none of the Stage 40 keys.
     sg.state.leaders[0].woundedThisBattle = true;
     sg.state.leaders[0].homeOrgId = 12345;
     sg.state.orgs[0].name = "Renamed";
-    std::string text = writeSaveText(sg);
-    text.replace(text.find("version=7\n"), 10, "version=6\n");
+    const std::string text = withoutStage40Keys(asVersion6(writeSaveText(sg)));
+    REQUIRE(text.find("homeorgid=") == std::string::npos);
     std::string err;
     const auto parsed = parseSaveText(text, &err);
     INFO(err);
     REQUIRE(parsed);
+    CHECK_FALSE(parsed->leaderFieldsSaved);
     const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
     const BattleState& st = restored.model.state;
     REQUIRE(st.leaders.size() == 3);
