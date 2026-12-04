@@ -69,6 +69,9 @@ MUTANTS = [
     # DEVIATION (#197): the pool takes L's id, not his +0x84; and #189's header omission.
     ("004ac790 pushes L's +0x84 (the faithful org-id write)", CI,
      "return addToPool(*o2, leader(L).id);", "return addToPool(*o2, homeId);", SPEC),
+    ("004ac790 pushes a leader already in the pool again", CI,
+     "            if (std::find(org(*o2).poolIdx.begin(), org(*o2).poolIdx.end(), L) != org(*o2).poolIdx.end()) return;\n",
+     "", SPEC),
     ("633 writes the 700 header at a vacated post", CI,
      "            if (!validLeader(s_, C)) continue;\n            header(l.side, kStrReplacementsHeader);",
      "            header(l.side, kStrReplacementsHeader);\n            if (!validLeader(s_, C)) continue;", SPEC),

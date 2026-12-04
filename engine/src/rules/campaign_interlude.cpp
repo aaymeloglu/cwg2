@@ -312,9 +312,11 @@ private:
         if (!o2) return clearHome(L);  // 4ac7d8..4ac7f9
         if (!slotHoldsId(s_, org(*o2).u18LeaderIdx, leader(L).id)) {  // 4ac827: f18 is not L
             if (!hasFreePoolSlot(*o2)) return clearHome(L);            // 4ac84e..4ac872
-            // DEVIATION (#197): the pool takes L. The original pushes L's +0x84, an org id
+            // DEVIATION (#197): the pool takes L, once. The original pushes L's +0x84, an org id
             // (4ac7b1, 4ac83c..4ac83e), which names no leader; the not-found branch below pushes
-            // T's id, as intended.
+            // T's id, as intended. 004adca0 does not test for duplicates, so a leader already
+            // in the pool is not pushed again.
+            if (std::find(org(*o2).poolIdx.begin(), org(*o2).poolIdx.end(), L) != org(*o2).poolIdx.end()) return;
             return addToPool(*o2, leader(L).id);
         }
         const int T = org(*o2).commanderIdx;  // 4ac883: +0x68, the temporary commander

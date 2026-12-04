@@ -470,12 +470,13 @@ TEST_CASE("004ac790: a returning leader who is not his org's f18 goes into its p
         p.run(rng);
         CHECK(p.st.orgs[kRegiment2].poolIdx == Pool{p.leader(5201), -1, -1, -1});
     }
-    SECTION("already in the pool: 004add00/004adca0 do not test for him, so he takes a second slot") {
+    SECTION("already in the pool: he keeps his one slot (DEVIATION #197)") {
         Pass p = build(a);
         p.L(5201).outOfAction = true;
         ScriptedRng rng({});
         p.run(rng);
-        CHECK(p.st.orgs[kRegiment2].poolIdx == Pool{p.leader(5201), p.leader(5201), -1, -1});
+        CHECK(!p.L(5201).outOfAction);
+        CHECK(p.st.orgs[kRegiment2].poolIdx == Pool{p.leader(5201), -1, -1, -1});
     }
     SECTION("no room") {
         a.leaders.push_back(leaderRec(5202, "A", kCaptain));
