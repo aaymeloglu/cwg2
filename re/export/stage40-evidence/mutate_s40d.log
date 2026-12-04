@@ -1,0 +1,19 @@
+== 2026-12-04 12:28 at 5ccdfac
+baseline [hospital]: 8 test cases pass
+tab-from-pen: killed by hospital_report_screen_test.cpp
+tab-step-181: killed by hospital_report_screen_test.cpp
+page-draws-28th: killed by hospital_report_screen_test.cpp
+page-rect-taller: killed by hospital_report_screen_test.cpp
+wrap-narrower: killed by hospital_report_screen_test.cpp
+down-gate-le: killed by hospital_report_screen_test.cpp
+up-gate-always: killed by hospital_report_screen_test.cpp
+down-click-ungated: killed by hospital_report_screen_test.cpp
+arrow-dim-swapped: killed by hospital_report_screen_test.cpp
+right-click-acts: killed by hospital_report_screen_test.cpp
+done-anywhere: killed by hospital_report_screen_test.cpp
+done-rect-reportscreen: killed by hospital_report_screen_test.cpp
+done-no-continue: killed by hospital_report_screen_test.cpp
+done-twice: killed by hospital_report_screen_test.cpp
+key-repeat-done: killed by hospital_report_screen_test.cpp
+key-band-green: killed by hospital_report_screen_test.cpp
+carve-row-0x23: killed by hospital_report_screen_test.cpp
