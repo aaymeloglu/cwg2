@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <unordered_set>
 #include <vector>
 
@@ -218,9 +219,22 @@ int tier6Mint(BattleState& s, int orgIdx, Rng& rng) {
     minted.outOfAction = false;              // 46306b
     minted.minted = true;                    // 463072 (+0x98); +0x94 stays 0 (46307d)
     // 463084..463098: the portrait id rand()%20, one draw at this point in the stream.
-    // The HUD draws portraits and names only for .LDR leaders, so the value is
-    // discarded and the generated name (463094..46314d) is not built.
+    // The HUD draws portraits only for .LDR leaders, so the value is discarded.
     (void)rng.roll(0, 19);
+    // 4630a2..46314d: "<suffix> Leader #k" (BRANCH +0x2c + level*0x28, format 004f495c), k from 0
+    // until 0041d5a0 finds no leader of the side with that exact name (41d60b..41d653; its
+    // space-stripped empty-name test cannot fire on this format). Port bound: a file leader's name
+    // lives in its army record, not LeaderState::name, so only mints' names are checked.
+    for (int k = 0;; ++k) {
+        std::string name = org.mintNameSuffix + " Leader #" + std::to_string(k);
+        const bool inUse = std::any_of(s.leaders.begin(), s.leaders.end(), [&](const LeaderState& l) {
+            return l.side == org.side && l.name == name;
+        });
+        if (!inUse) {
+            minted.name = std::move(name);
+            break;
+        }
+    }
     minted.id = nextMintedLeaderId(s.leaders, org.side);  // 463154 -> 0041de30
     s.leaders.push_back(minted);
     // The mint's closing resolve (4631ad). No org names the new row yet, so its +0x84 is the stack

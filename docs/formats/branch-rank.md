@@ -71,7 +71,8 @@ the most junior, and "target" the rank the interlude's promotions (`004ac990`) r
 toward, one step per interlude (Stage 40, `re/export/stage40-evidence/pins-interlude.md` §2.4).
 The name and the suffixes stay in `raw`. The suffix for level L (`+0x2c + L*0x28`) is
 `raw[2+L]`; the interlude's generic org name `00474170` ("Surname's Bde", the 640 rename)
-reads it. The mint (`00462f90`) builds a generated name from the same suffix + `" Leader #%d"`.
+reads it. The mint (`00462f90`) builds a generated name from the same suffix + `" Leader #%d"`
+(`OrgState::mintNameSuffix`, seeded at load).
 
 ## Resolution
 

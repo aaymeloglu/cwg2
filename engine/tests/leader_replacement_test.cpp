@@ -42,8 +42,11 @@ SpreadTable chainUnitTypes() {
 
 // The shipped Infantry rank slots, and Cavalry with the same slots (branch-rank.md). As
 // RANK indices: Confederate brigade band 6..8, regiment 7..12; Union regiment 8..12.
+// The suffixes (raw[2..5]) name the mints (00462f90). They stay out of infantryBranchTable: the
+// save fixtures build from it, and OrgState::mintNameSuffix is not saved.
 BranchTable chainBranches() {
     BranchTable t = test::infantryBranchTable();
+    t.rows[0].raw = {"1001", "Infantry", "Corps", "Div", "Bde", "Reg"};
     BranchRow cav = t.rows[0];
     cav.id = 1002;
     t.rows.push_back(cav);
@@ -517,9 +520,30 @@ TEST_CASE("tier 6 (00462f90): mints 50/50/50 at health 99 and the branch minimum
     CHECK_FALSE(minted.woundedThisBattle);  // 46307d
     CHECK(minted.homeOrgId == 121);   // the apply's re-resolve: 121 names him
     CHECK(minted.id == 40001);        // 0041de30: the Confederate counter starts at 40000
+    CHECK(minted.name == "Reg Leader #0");  // 4630a2..46314d: BRANCH suffix 4 + 004f495c
     CHECK(ch.org(121).commanderIdx == 7);
     CHECK(ch.st.units[kRegimentUnit].leaderIdx == 7);
     CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 99}, {0, 129}, {0, 19}});  // 462c29, 462c49, 463084
+}
+
+TEST_CASE("00462f90's name: k counts up from 0 past every same-side leader with that exact name (0041d5a0)",
+          "[stage40][leaders]") {
+    Command c;
+    c.leader(5121).health = 30;
+    Chain ch = build(c);
+    LeaderState taken, otherSide, near;
+    taken.side = 0;
+    taken.name = "Reg Leader #0";
+    otherSide.side = 1;
+    otherSide.name = "Reg Leader #1";
+    near.side = 0;
+    near.name = "Reg Leader #1 ";  // the compare is exact (41d61d..41d637)
+    ch.st.leaders.push_back(taken);
+    ch.st.leaders.push_back(otherSide);
+    ch.st.leaders.push_back(near);
+    ScriptedRng rng({0, 0, 7});
+    REQUIRE(rollLeaderCasualty(ch.st, kRegimentUnit, 0.5, false, chainUnitTypes(), rng).replaced);
+    CHECK(ch.st.leaders.back().name == "Reg Leader #1");
 }
 
 TEST_CASE("0041de30: a minted id is one above the larger of the side's counter base and its largest id",
