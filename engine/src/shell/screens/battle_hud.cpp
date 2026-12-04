@@ -1413,6 +1413,9 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
     // build already applied the identical gate (rules/battle_state.h's
     // three-way split).
     for (const BattleUnit& bu : model.state.units) {
+        // A trapped (kOutcomeRemoved) or exited (#76) unit keeps its last hex in the port's stable
+        // slot; the original has deleted its record (0046c670), so it draws no dot.
+        if (model.state.removedFromRoster(bu)) continue;
         const int col = HexGeometry::colOf(bu.hexId);
         const int row = HexGeometry::rowOf(bu.hexId);
         if (col < 0 || col >= mapCols_ || row < 0 || row >= mapRows_) continue;

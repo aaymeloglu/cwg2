@@ -1,0 +1,190 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+
+#include "battle_screen_test_util.h"
+#include "rules/battle_state.h"
+#include "rules/board_exit.h"
+#include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
+#include "shell_test_util.h"
+
+// #76: modal 0x76 on the move path (BattleScreen::openBoardExitModal) and its answers.
+// re/export/stage38-evidence/pins-vp.md §6.1-§6.3.
+
+using namespace cwg2;
+using cwg2::test::countIndex;
+using cwg2::test::Harness;
+using cwg2::test::installMenuFont;
+using cwg2::test::leftClickHex;
+using cwg2::test::makeSet;
+
+namespace {
+
+// makeSet()'s two corps (Confederate unit at 505, Union at 1010), with hex 506 the Confederate exit
+// (field 18 {1, 0}, list8 {40, 0}) and 1011 the Union's ({0, 1}, {0, 30}). `secondConfed` adds a
+// Confederate unit at 808, so an exit does not empty the side.
+BattleModel makeExitModel(bool secondConfed, int firstPlayer = 0) {
+    ScenarioSet set = makeSet();
+    if (secondConfed) {
+        std::vector<UnitRecord> units = set.roster.units;
+        UnitRecord other = units[0];
+        other.id = 3;
+        other.hexId = 808;
+        units.push_back(other);
+        set.roster = cwg2::test::resolveTestRoster(units, set.roster.orgs);
+    }
+    set.info.firstPlayer = firstPlayer;
+    MapHex& confedExit = set.map.hexes[size_t(5 * 30 + 6)];
+    confedExit.list8 = {40, 0};
+    confedExit.list18 = {1, 0};
+    MapHex& unionExit = set.map.hexes[size_t(10 * 30 + 11)];
+    unionExit.list8 = {0, 30};
+    unionExit.list18 = {0, 1};
+    return cwg2::test::buildFixtureModel(std::move(set));
+}
+
+// Entered, the opening modal dismissed, the unit on `hex` selected.
+void enterAndSelect(BattleScreen& s, Harness& h, int hex) {
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(hex));
+}
+
+int movementVoices(const BattleScreen& s) {
+    return BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kMovement);
+}
+
+}  // namespace
+
+TEST_CASE("#76 a human move onto the side's VP supply hex asks modal 0x76 with the live value", "[stage38-c]") {
+    Harness h;
+    BattleScreen s(makeExitModel(/*secondConfed=*/true));
+    enterAndSelect(s, h, 505);
+    BattleScreenTestApi::modelForTest(s).state.setVpPair(506, {45, 0});  // the live value, not .MHX field 8
+    const int voices = movementVoices(s);
+    REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
+    const ConfirmModal* modal = BattleScreenTestApi::boardExitModal(s);
+    CHECK(modal->message() == "Do you wish to exit the board for 45 victory points?");
+    CHECK(modal->leftLabel() == "No");
+    CHECK(modal->rightLabel() == "Yes");
+    CHECK(movementVoices(s) == voices);  // 45cb26 skips the tail's voice on Yes, so it waits for the answer
+    CHECK(s.model().state.units[0].hexId == 506);
+}
+
+TEST_CASE("#76 No keeps the unit and its undoable move, then plays the move voice", "[stage38-c]") {
+    Harness h;
+    BattleScreen s(makeExitModel(true));
+    enterAndSelect(s, h, 505);
+    const int voices = movementVoices(s);
+    REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
+    const BattleState moved = s.model().state;
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No (7)
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    CHECK(s.model().state == moved);
+    CHECK_FALSE(s.undoEmpty());
+    CHECK(movementVoices(s) == voices + 1);
+}
+
+TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, selection cleared", "[stage38-c]") {
+    Harness h;
+    BattleScreen s(makeExitModel(true));
+    enterAndSelect(s, h, 505);
+    const int voices = movementVoices(s);
+    const std::array<int, 2> vp = s.model().state.vpAccrued;
+    REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
+    REQUIRE_FALSE(s.undoEmpty());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes (6)
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    const BattleState& st = s.model().state;
+    CHECK(st.units[0].outcomeCode == kOutcomeExited);
+    CHECK(st.units[0].men == 0);
+    CHECK(st.unitsAt(506).empty());
+    CHECK(st.vpAccrued[0] == vp[0] + 40);
+    CHECK(st.vpHexValue[0] == st.vpAccrued[0]);
+    CHECK(s.undoEmpty());
+    CHECK_FALSE(s.model().selectedUnit);
+    CHECK(s.hud().lastSelected(0).value_or(-1) < 0);
+    CHECK_FALSE(s.moveAnimating());
+    CHECK(movementVoices(s) == voices);  // 45cb26: no tail voice
+    CHECK_FALSE(s.overlayOpen());        // the side still has a unit
+
+    // The next half-start auto-select (00449cb0's walk) skips it, though the reset refills its MP.
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;
+    CHECK(BattleScreenTestApi::findFirstPlayerUnit(s, 0) == 2);  // roster index 2, the unit at 808
+
+    // The minimap draws no dot where it left (BattleHud: removedFromRoster units are skipped).
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    const Rect content = s.hud().minimapContentRect();
+    constexpr int kMinimapHexPx = 3;
+    constexpr uint8_t kRedDot = 135;
+    CHECK(fb.pixel(content.x + 8 * kMinimapHexPx, content.y + 8 * kMinimapHexPx) == kRedDot);  // the other unit
+    CHECK(fb.pixel(content.x + 5 * kMinimapHexPx, content.y + 6 * kMinimapHexPx) != kRedDot);
+}
+
+TEST_CASE("#76 Yes on the side's last unit ends the battle at once (0046c670's tail)", "[stage38-c]") {
+    Harness h;
+    BattleScreen s(makeExitModel(/*secondConfed=*/false));
+    enterAndSelect(s, h, 505);
+    REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.model().state.units[0].outcomeCode == kOutcomeExited);
+    CHECK(s.overlayOpen());  // the endgame report
+    CHECK_FALSE(s.turnModalOpen());
+}
+
+TEST_CASE("#76 an AI seat never asks: 00477660 answers 0x76 with 7", "[stage38-c]") {
+    Harness h;
+    BattleModel m = makeExitModel(true);
+    m.state.aiControlled = {true, false};
+    BattleScreen s(std::move(m));
+    enterAndSelect(s, h, 505);
+    REQUIRE(s.devIssueMove(5, 6).ok);
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    CHECK(s.model().state.units[0].hexId == 506);
+    CHECK(s.model().state.units[0].outcomeCode == kOutcomeActive);
+    CHECK(s.model().state.vpAccrued[0] == 0);
+}
+
+TEST_CASE("#76 with no AI seat both sides are asked (hotseat)", "[stage38-c]") {
+    Harness h;
+    BattleScreen s(makeExitModel(true, /*firstPlayer=*/1));
+    REQUIRE(s.model().state.currentSide == 1);
+    enterAndSelect(s, h, 1010);
+    REQUIRE(s.devIssueMove(10, 11).ok);
+    REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
+    CHECK(BattleScreenTestApi::boardExitModal(s)->message() == "Do you wish to exit the board for 30 victory points?");
+}
+
+TEST_CASE("#76 the modal paints, opens from a map click, and the move keeps walking under it", "[stage38-c]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeExitModel(true));
+    enterAndSelect(s, h, 505);
+    REQUIRE(s.devCamera());
+    s.devCamera()->scrollTo(0, 2);
+    IndexedFramebuffer before;
+    s.render(h.ctx, before);
+    REQUIRE(countIndex(before, 63) == 0);
+
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
+    IndexedFramebuffer open;
+    s.render(h.ctx, open);
+    CHECK(countIndex(open, 63) > 100);  // the wood-framed panel
+
+    REQUIRE(s.moveAnimating());
+    for (int i = 0; i < 20 && s.moveAnimating(); ++i) s.update(h.ctx, 0.25);
+    CHECK_FALSE(s.moveAnimating());
+    CHECK(BattleScreenTestApi::boardExitModalOpen(s));
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    IndexedFramebuffer closed;
+    s.render(h.ctx, closed);
+    CHECK(countIndex(closed, 63) == 0);
+}

@@ -234,11 +234,6 @@ bool UndoStack::undoLast(BattleState& state) {
     if (!entry.originOrderBefore.empty())
         state.applyHexOrder(entry.before.hexId, entry.originOrderBefore);
 
-    // Roll back the VP-point award(s) this action made (Task 12) before the
-    // vpOwner flips, so a captured-VP-hex move undoes cleanly.
-    state.vpAccrued = entry.vpAccruedBefore;
-    state.vpHexValue = entry.vpHexValueBefore;
-
     for (const auto& [hexId, prevOwner] : entry.vpOwnerBefore) {
         if (prevOwner)
             state.vpOwner[hexId] = *prevOwner;
@@ -270,7 +265,7 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Rule
 OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int> path, const RuleTables& tables,
                             UndoStack* undo) {
     const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
-    // Preview the entire supplied path before VP, unit, or undo writes. No
+    // Preview the entire supplied path before owner, unit, or undo writes. No
     // path search here: attack preflight can later commit the same route.
     const auto preview = previewMovePath(state, unitIdx, path, unitTypes, map, tileInfo, terrFx, transFx);
     if (!preview.result.ok) return preview.result;
@@ -279,8 +274,6 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     entry.unitIdx = unitIdx;
     entry.before = state.units[size_t(unitIdx)];
     entry.originOrderBefore = state.unitsAt(entry.before.hexId);
-    entry.vpAccruedBefore = state.vpAccrued;
-    entry.vpHexValueBefore = state.vpHexValue;
 
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     for (const int stepHex : preview.path) {
@@ -288,36 +281,14 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
         // immediate, every stepped-into hex, no message (orders.md "MOVE
         // EXECUTOR").
         const auto it = state.vpOwner.find(stepHex);
-        const bool alreadyOurs = it != state.vpOwner.end() && it->second == unit.side;
         entry.vpOwnerBefore.emplace_back(stepHex, it == state.vpOwner.end()
                                                       ? std::optional<int>()
                                                       : std::optional<int>(it->second));
         state.vpOwner[stepHex] = unit.side;
 
-        // Stage 6 Task 12 -- a VP award on every ownership FLIP. PORT-ONLY:
-        // the original's move path has no capture award. 0044cfa0, once read
-        // as the capture, is the board exit 'E' behind modal 0x76 (Stage 28
-        // pins), and held-hex VP comes from the per-half accrual 0045a8a0
-        // (#108). This stays as a stand-in until #76 / #108 replace it.
-        // Fires only when ownership actually flips to this side
-        // (`!alreadyOurs`), so a unit cannot farm a hex it sits on. The award is
-        // the hex's own .MHX field-8 per-side value (MapHex::list8[side]);
-        // non-VP hexes carry list8 == {0,0} (99.6% of the corpus), so the
-        // award self-gates to VP hexes without a separate "is this an org
-        // marker" test. Added to BOTH accumulators in the same step, exactly
-        // as the writer does (state.vpAccrued == g_BattleVpBySide,
-        // state.vpHexValue == g_VpHexValueBySide; battle_state.h's own
-        // citations). Sign is NOT clamped: mhx.md documents genuine negative
-        // field-8 entries and the original writer's `+=` is unconditional --
-        // a penalty hex subtracts, faithfully.
-        if (!alreadyOurs) {
-            if (const MapHex* h = hexAt(map, stepHex)) {
-                if (unit.side >= 0 && size_t(unit.side) < h->list8.size()) {
-                    const size_t s = size_t(unit.side);
-                    awardVp(state, int(s), h->list8[s]);
-                }
-            }
-        }
+        // No VP award here (#76): the original's move path writes the owner only. Held-hex VP
+        // comes from the per-half accrual 0045a8a0 (#108) and the board exit 'E' 0044cfa0
+        // (rules/board_exit.h); pins-vp.md §6.1.
     }
 
     state.units[size_t(unitIdx)].mp = preview.resultMp;
@@ -345,9 +316,11 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
 
     // 0045c1e0 stores 00467860 into the mover's +0x7c twice (#104). The tail store (45cbaf / 45cbc7)
     // is the join of every path through 45cb64, so it reads the unit's final hex and whatever the
-    // move did to its stats; only the trivial-destination return (45cc0a) and the 'E' board exit
-    // (45cb35, #76) skip it. Undo restores the whole record from a snapshot taken at submit, before
-    // the executor runs, so `entry.before` keeps the pre-move stat9.
+    // move did to its stats; only the trivial-destination return (45cc0a) and a Yes to the board-exit
+    // modal (45cb26, #76) skip it. The port asks after this store (rules/board_exit.h); on Yes the
+    // unit leaves the roster, so the store it should have skipped is never read. Undo restores the
+    // whole record from a snapshot taken at submit, before the executor runs, so `entry.before` keeps
+    // the pre-move stat9.
     // 45cc0a, where the entry store would be the lasting value, is taken when the destination is the
     // current hex, -1 or 99999 (45c250..45c267). No caller reaches it: 44d4e0 passes only validated
     // destinations, 497d68 is guarded by != 99999 and != the current hex (497d45..497d59), and 44d78b
