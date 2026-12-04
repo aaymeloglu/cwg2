@@ -250,15 +250,12 @@ void LoadSaveShellScreen::doLoad(AppContext& ctx, const std::string& name) {
         return;
     }
     try {
-        auto restored = restoreBattle(*sg, loadScenarioSet(ctx.paths, manifest),
-                                      loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT"));
-        auto model = std::make_unique<BattleModel>(std::move(restored.model));
+        RestoredSave restored = restoreSave(ctx.paths, manifest, *sg);
+        auto model = std::make_unique<BattleModel>(std::move(restored.battle.model));
         // Stage 39: a campaign battle's save resumes the campaign; any other save clears it.
-        std::optional<CampaignRun> campaign;
-        if (sg->campaign) campaign = restoreCampaign(ctx.paths, *sg->campaign);
-        ctx.pendingRestore = std::move(restored.screen);
+        ctx.pendingRestore = std::move(restored.battle.screen);
         ctx.pendingBattle = std::move(model);
-        ctx.campaign = std::move(campaign);
+        ctx.campaign = std::move(restored.campaign);
     } catch (const std::exception& e) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
         return;

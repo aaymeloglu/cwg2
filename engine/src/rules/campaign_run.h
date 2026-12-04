@@ -110,9 +110,10 @@ void closeEndedBattle(CampaignRun& run);
 // (1 = Confederate Major); the side flag only picks the screen's music and art from it.
 int campaignGrade(const CampaignRun& run);
 
-// The native save's campaign block (shell/save_file.h, version 6): what a resume needs besides the
-// .CMP/.BTL, which are re-read. cmpFile is the .CMP's own campaign= name (CampaignInfo::fileName).
-// Port-designed: the original's resume (the .SAF/.CPS pair) was not traced (pins-army §5).
+// The native save's campaign block (shell/save_file.h, version 6; the army since version 7): what a
+// resume needs besides the .CMP/.BTL, which are re-read. cmpFile is the .CMP's own campaign= name
+// (CampaignInfo::fileName). Port-designed: the original's resume (the .SAF/.CPS pair) was not traced
+// (pins-army §5).
 struct CampaignSave {
     std::string cmpFile;
     int side = 0;
@@ -123,6 +124,9 @@ struct CampaignSave {
     // The save was taken at the battle-end prompt (string 651): the battle is over. campaignSaveOf
     // leaves it false; the 651 save path sets it.
     bool atBattleEnd = false;
+    // Stage 40: the army as of this battle's load (pins-reload §13). A battle-2+ save restores its
+    // battle from it; the fold at the battle end reads it.
+    CampaignArmy army;
     bool operator==(const CampaignSave&) const = default;
 };
 

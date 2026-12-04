@@ -28,7 +28,13 @@ namespace cwg2 {
 // Version 6 adds [campaign] (the CampaignSave of a campaign battle) and its [campaignbattle <i>] history
 // rows. An older build would load the battle as standalone and lose the campaign. A file older than 6,
 // or a 6 without [campaign], is a standalone battle.
-inline constexpr int kSaveFormatVersion = 6;
+// Version 7 (Stage 40) adds the campaign army, [armyorg <i>] and [armyleader <i>] (CampaignSave::army),
+// and the leader keys minted=, woundedthisbattle=, homeorgid= and name= and the org key name=. An older
+// build would restore a battle-2+ campaign battle from the files and lose the army. A version-6 campaign
+// save is refused (it holds no army); a standalone save older than 7 takes the defaults of
+// pins-writeback §9 (a) in restoreBattle.
+inline constexpr int kSaveFormatVersion = 7;
+inline constexpr int kFirstArmySaveVersion = 7;
 inline constexpr int kFirstSaveFormatVersion = 1;
 
 struct SaveGame {
