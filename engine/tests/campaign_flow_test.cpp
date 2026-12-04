@@ -117,6 +117,30 @@ TEST_CASE("campaign flow: a next battle that cannot be loaded ends the campaign 
     CHECK(screens.lastRequested == GamePhase::MainMenu);
 }
 
+TEST_CASE("campaign flow: the hospital report's done on a run with nothing to continue abandons to the main menu",
+          "[stage40-c]") {
+    // Lane D's screen tests press done on an empty run. With and without the corpus: a stem that
+    // resolves must not reach the reload either.
+    for (const bool corpus : {false, true}) {
+        CAPTURE(corpus);
+        if (corpus && !haveCorpus()) continue;
+        for (const std::string stem : {"", "Bull2H"}) {
+            CAPTURE(stem);
+            AppContext ctx{};
+            if (corpus) ctx.paths = GameDataPaths{corpusRoot()};
+            RecordingScreenManager screens;
+            ctx.screens = &screens;
+            ctx.campaign = handRun(0, stem);  // no army, no ended battle
+            continueAfterHospitalReport(ctx);
+            CHECK_FALSE(ctx.campaign.has_value());
+            CHECK(ctx.pendingBattle == nullptr);
+            CHECK(screens.noticeShown);
+            CHECK(screens.noticeText.find("no ended battle") != std::string::npos);
+            CHECK(screens.lastRequested == GamePhase::MainMenu);
+        }
+    }
+}
+
 TEST_CASE("campaign flow: the next battle runs the battle end on the parked battle, then the hospital report",
           "[stage40]") {
     AppContext ctx{};

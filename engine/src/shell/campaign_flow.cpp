@@ -168,6 +168,12 @@ void commitCampaignChoice(AppContext& ctx, const std::string& stem) {
 
 void continueAfterHospitalReport(AppContext& ctx) {
     if (!ctx.campaign) return;
+    // The reload needs the parked battle and its Rng. A run without one (an empty run, as the
+    // screen's own tests hold) has nothing to continue, as a next battle that cannot be found.
+    if (!ctx.campaign->endedBattle) {
+        abandonCampaign(ctx, "The campaign cannot continue: there is no ended battle to carry the army from.");
+        return;
+    }
     // 0x3d8 done -> the Armory's pass-through (pins-reload §9) -> 004aa7d0 -> 0x3e2.
     std::string error;
     const bool staged = stageBattle(
