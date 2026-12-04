@@ -1,0 +1,15 @@
+# Run 2026-12-04 on lane B @ 9f482e9 (stage39-b). The seam leaves recordBattle,
+# outcomeColumn and continueCampaign undefined, so this run linked against uncommitted local bodies
+# (no-op record/continue; outcomeColumn = side == 0 ? tier : 6 - tier). The B1 tests observe both calls
+# through BattleScreenTestApi::setCampaignCallsForTest, so the verdicts do not depend on those bodies.
+baseline (no mutation), 'Stage 39*': PASS
+KILLED    651 gate off: a campaign end skips the prompt  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+KILLED    651 gate on for every battle  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+KILLED    record-once guard removed  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+KILLED    Yes does not wait for the save panel (records before the save)  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+KILLED    second click goes to the main menu in a campaign  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+KILLED    stage 2 keeps the stage-1 art  [engine/src/shell/screens/report_screen.cpp; tests '*Stage 39 B3:*']
+KILLED    stage 1 draws the report text  [engine/src/shell/screens/report_screen.cpp; tests '*Stage 39 B3:*']
+KILLED    result music sides swapped  [engine/src/shell/screens/report_screen.cpp; tests '*Stage 39 B3:*']
+KILLED    briefing keeps the select-screen music  [engine/src/shell/screen_manager.cpp; tests 'Stage 39 B4:*']
+9/9 killed
