@@ -108,24 +108,35 @@ inline constexpr OracleUnitRow kA3InferredStart =
     {"inferred-a3-start", 2021, 896, 72, 60, 63, 71, 63, 7, 1, false, 6959, 0, 60008,
         {false, false, false, false, false, false}, 0, 10};
 
-// Roster +0xd4, the combat counter (#140), of a1-a5's participants in every dump, as
-// re/export/stage40-evidence/dump_d4.py prints it. HARDEE1.UDT's f26 seeds are all 0, and nothing resets the
-// counter, so a3's inferred start for 2021 keeps its after-attack-2 value. a1 (0048e740): 1018 +1, 2021 0.
+// Roster +0xd4, the combat counter (#140), of a1-a5's participants in every dump (Stage 41). HARDEE1.UDT's
+// f26 seeds are all 0, and nothing resets the counter, so a3's inferred start for 2021 keeps its
+// after-attack-2 value. a1 (0048e740): the battery 1018 +1, 2021 0.
 struct OracleCounterRow {
     const char* dump;
     int rosterId;
     int combatCounter;
 };
 inline constexpr OracleCounterRow kOracleCombatCounter[] = {
-    {"after-attack-1", 2021, 0}, {"after-attack-1", 1010, 0}, {"after-attack-1", 1009, 0},
-    {"after-attack-1", 1013, 0}, {"after-attack-1", 1018, 1},
-    {"after-attack-2", 2021, 2}, {"after-attack-2", 1010, 2}, {"after-attack-2", 1009, 0},
+    {"after-attack-1", 2021, 0},
+    {"after-attack-1", 1010, 0},
+    {"after-attack-1", 1009, 0},
+    {"after-attack-1", 1013, 0},
+    {"after-attack-1", 1018, 1},
+    {"after-attack-2", 2021, 2},
+    {"after-attack-2", 1010, 2},
+    {"after-attack-2", 1009, 0},
     {"after-attack-2", 1013, 0},
-    {"after-attack-3", 2021, 4}, {"after-attack-3", 1010, 2}, {"after-attack-3", 1009, 2},
+    {"after-attack-3", 2021, 4},
+    {"after-attack-3", 1010, 2},
+    {"after-attack-3", 1009, 2},
     {"after-attack-3", 1013, 0},
-    {"after-attack-4", 2021, 6}, {"after-attack-4", 1010, 4}, {"after-attack-4", 1009, 2},
+    {"after-attack-4", 2021, 6},
+    {"after-attack-4", 1010, 4},
+    {"after-attack-4", 1009, 2},
     {"after-attack-4", 1013, 0},
-    {"after-attack-5", 2021, 8}, {"after-attack-5", 1010, 4}, {"after-attack-5", 1009, 2},
+    {"after-attack-5", 2021, 8},
+    {"after-attack-5", 1010, 4},
+    {"after-attack-5", 1009, 2},
     {"after-attack-5", 1013, 2},
 };
 
