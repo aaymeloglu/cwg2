@@ -7,6 +7,8 @@
 #include "platform/framebuffer.h"
 #include "render/blit.h"
 #include "render/palette.h"
+#include "shell/music_player.h"
+#include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
@@ -74,32 +76,35 @@ void drawRightAligned(IndexedFramebuffer& fb, const FontAtlas& font, int right, 
 
 Rect ReportScreen::doneButtonRect() { return kDoneRect; }
 
-const char* ReportScreen::backdropArtName(ReportMode mode, const std::optional<BattleGrade>& grade,
-                                          int side) {
-    // Mid-battle casualty report: hospital.lbm -- state.md:485, "the literal
-    // art behind gameplay.md's sepia photo-montage backdrop", sole real caller
-    // state_LoadHospitalScreen (00401300).
+std::string ReportScreen::backdropArtName(ReportMode mode, const std::optional<BattleGrade>& grade, int side,
+                                          bool secondStage) {
+    // Mid-battle casualty report: hospital.lbm (state.md:485). The original's 0x3dc loads gameover.lbm
+    // instead (pins-screens.md D4, filed, not ported here).
     if (mode == ReportMode::kMidBattle) return "HOSPITAL.LBM";
 
-    // Endgame: the win/defeat/draw scene state_ShowBattleResultScreen
-    // (004019b0) decodes per the grading tier (state.md:338, "selects the
-    // win/defeat backdrop"). The corpus ships a 4-variant family per outcome
-    // (REBDEF/REBDEF1/REBDEF2/REBDEF3, etc.). VERIFIED by decoding them: the
-    // "3" suffix is the CAMPAIGN-summary art -- it BAKES its own headline
-    // ("THE CAMPAIGN HAS ENDED IN A DRAW") into the pixels, so state.md's
-    // unonwin3/unondef3 pin belongs to the campaign screen (state.md:498-502).
-    // The NO-SUFFIX variant is the clean per-battle painted scene (no baked
-    // text), matching capture 60 (a painted defeat scene with the grading
-    // sentence "The Confederacy has suffered a Major Defeat" drawn as SEPARATE
-    // dark-brown text over the art -- NOT capture 59, which is the wood
-    // desertion-notice modal). Which suffix the original's per-battle report
-    // actually loads is a state.md BOUNDED DEAD END; the no-suffix clean scene
-    // is this port's evidence-based choice (decoded-vs-capture-60), flagged for
-    // a Task 15 live-oracle reconcile.
-    if (!grade || grade->category == OutcomeCategory::kDraw) return "DRAW.LBM";
-    const bool win = grade->category == OutcomeCategory::kVictory;
-    if (side == 0) return win ? "REBWIN.LBM" : "REBDEF.LBM";
-    return win ? "UNONWIN.LBM" : "UNONDEF.LBM";
+    // 0042d020 WM_CREATE (pins-screens.md §2.2): outcome 3 -> draw.lbm; a Confederate win -> rebwin.lbm
+    // for a Confederate player, unondef.lbm for a Union one; a Union win -> rebdef.lbm / unonwin.lbm.
+    // The grade is the human's own, so its category with the side selects the same file. The first
+    // click re-decodes the name with "2" before the extension (REBDEF2.LBM, the faded copy capture 60
+    // shows); the "3" family is the campaign end's (pins-screens.md §2.8).
+    std::string base;
+    if (!grade || grade->category == OutcomeCategory::kDraw) {
+        base = "DRAW";
+    } else {
+        const bool win = grade->category == OutcomeCategory::kVictory;
+        base = side == 0 ? (win ? "REBWIN" : "REBDEF") : (win ? "UNONWIN" : "UNONDEF");
+    }
+    return base + (secondStage ? "2.LBM" : ".LBM");
+}
+
+const char* ReportScreen::musicTrack(ReportMode mode, const std::optional<BattleGrade>& grade, int side) {
+    // The casualty report's id 6 (Taps.wav) is not wired (pins-screens.md D3; issue draft).
+    if (mode == ReportMode::kMidBattle) return nullptr;
+    // 0042d020 WM_CREATE: a draw plays 11; otherwise by side and outcome, 8 Dixie (Rebel Victory) / 10
+    // (Rebel Defeat) for a Confederate player, 7 Batlhymn (Union Victory) / 9 (Union Defeat) for a Union
+    // one. MUSIC.TXT maps 9, 10 and 11 all to Johnysad.wav.
+    if (grade && grade->category == OutcomeCategory::kVictory) return side == 0 ? "DIXIE.WAV" : "BATLHYMN.WAV";
+    return "JOHNYSAD.WAV";
 }
 
 ReportScreen::ReportScreen(ReportInputs inputs) : inputs_(std::move(inputs)) { buildRows(); }
@@ -163,15 +168,10 @@ void ReportScreen::buildRows() {
     // -- the line is omitted until a future RE pass pins the source.
 }
 
-void ReportScreen::enter(AppContext& ctx) {
-    dismissClicks_ = 0;
-    dismissed_ = false;
+void ReportScreen::loadBackdrop(AppContext& ctx, const std::string& name) {
     artLoaded_ = false;
-
-    ctx.style.resolve(ctx.palette.master());
     try {
-        backdrop_ = loadLbm(ctx.paths.picsDir() /
-                            backdropArtName(inputs_.mode, inputs_.grade, inputs_.side));
+        backdrop_ = loadLbm(ctx.paths.picsDir() / name);
         artLoaded_ = true;
         ctx.palette.setMaster(backdrop_.palette);
         ctx.style.resolve(ctx.palette.master());
@@ -179,15 +179,25 @@ void ReportScreen::enter(AppContext& ctx) {
     } catch (const std::exception& e) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }
+}
 
-    // STOP-FLAG (music cue, honest deferral): gameplay.md observes funeral
-    // music on the casualty report and sad music on the endgame report. The
-    // looping-music seam EXISTS (ctx.music->play), but the specific track is
-    // UNPINNED: state.md pins only numeric music ids 8/9/10/0xb (tier-keyed,
-    // via g_MusicDescTable which audio_LoadMusicTable fills at runtime -- no
-    // id->filename map in the notes), and the port has no one-shot event-WAV
-    // player for av.md's pinned casrpt/eog event WAVs. Rather than invent a
-    // filename, the cue is deliberately NOT wired here (T15 backlog).
+void ReportScreen::enter(AppContext& ctx) {
+    dismissClicks_ = 0;
+    dismissed_ = false;
+
+    ctx.style.resolve(ctx.palette.master());
+    loadBackdrop(ctx, backdropArtName(inputs_.mode, inputs_.grade, inputs_.side));
+
+    // The result screen starts its own music (0042d020 WM_CREATE; 0043cce0 skips 0x3d7). "No Music" is
+    // silence, the audio_PlayMusicFile (004b0060) gate BattleScreen::playBattleMusic also follows.
+    if (ctx.music) {
+        if (const char* track = musicTrack(inputs_.mode, inputs_.grade, inputs_.side)) {
+            if (ctx.prefs && ctx.prefs->music == MusicMode::None)
+                ctx.music->stop();
+            else
+                ctx.music->play(track);
+        }
+    }
 
     if (ctx.cursor) ctx.cursor->setShape(0);  // hand cursor, select-screen convention
 }
@@ -195,7 +205,11 @@ void ReportScreen::enter(AppContext& ctx) {
 void ReportScreen::advanceDismiss(AppContext& ctx) {
     if (dismissed_) return;
     ++dismissClicks_;
-    if (dismissClicks_ < dismissClicksRequired()) return;
+    if (dismissClicks_ < dismissClicksRequired()) {
+        // 0042d020's first click: the faded "2" art, then WM_PAINT draws the report (004306e0).
+        loadBackdrop(ctx, backdropArtName(inputs_.mode, inputs_.grade, inputs_.side, /*secondStage=*/true));
+        return;
+    }
     dismissed_ = true;
     if (onDismiss_) onDismiss_(ctx);
 }
@@ -228,15 +242,22 @@ void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (!ctx.menuFont) return;
     const FontAtlas& f = *ctx.menuFont;
 
-    // Body/header/footer ink: the wood widgets' dark-brown label ink, legible on
-    // the light backdrops where the old cream/gold washed out (see kHeadlineInk's
-    // citation). Only resolved when the backdrop+palette loaded; falls back to
-    // the headline cream if not (nothing else draws in that error path anyway).
+    // Ink for the body, headers, footer and `done`: the wood widgets' dark-brown label ink, legible on
+    // the light backdrops where the old cream/gold washed out (see kHeadlineInk's citation).
+    // The `done` button: a raised gold wood button (capture 45's bottom-right
+    // chrome) with the dark-brown label, seated in the wood band above. Only
+    // the code-exact kDoneRect drives hit-testing; the face is cosmetic.
     const uint8_t ink = artLoaded_ ? wood_.textColor(true) : kHeadlineInk;
+    if (artLoaded_) wood_.drawButtonFace(fb, kDoneRect, /*pressed=*/false, /*focused=*/false,
+                                         /*enabled=*/true);
+    parchment::drawCentered(fb, f, kDoneRect.x + kDoneRect.w / 2, kDoneRect.y + 2, "done", ink);
+
+    // The endgame's stage 1 paints only the art (0042d020, pins-screens.md §2.2).
+    if (!showsReport()) return;
 
     // Endgame headline, centered near the top (gameplay.md §11) with a 1px
     // drop shadow so the pinned grading sentence stays legible over the painted
-    // backdrop (the no-suffix scene carries no baked headline of its own).
+    // backdrop (the "2" art carries no baked headline of its own).
     if (!headline_.empty()) {
         const uint8_t shadow = nearestIndex(ctx.palette.master(), Color{0, 0, 0});
         parchment::drawCentered(fb, f, 321, 41, headline_, shadow);
@@ -258,13 +279,6 @@ void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     // Turn X of Y footer.
     f.drawText(fb, kLabelX, y + kRowPitch / 2, turnLine_, ink);
-
-    // The `done` button: a raised gold wood button (capture 45's bottom-right
-    // chrome) with the dark-brown label, seated in the wood band above. Only
-    // the code-exact kDoneRect drives hit-testing; the face is cosmetic.
-    if (artLoaded_) wood_.drawButtonFace(fb, kDoneRect, /*pressed=*/false, /*focused=*/false,
-                                         /*enabled=*/true);
-    parchment::drawCentered(fb, f, kDoneRect.x + kDoneRect.w / 2, kDoneRect.y + 2, "done", ink);
 }
 
 }  // namespace cwg2

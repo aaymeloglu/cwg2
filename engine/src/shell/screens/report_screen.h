@@ -35,11 +35,8 @@ struct ReportRow {
 // Everything the report renders from, assembled by the caller (BattleScreen)
 // out of the live BattleState so this screen never reaches into rules/
 // internals itself (the display-vs-state layering every other screen follows).
-// The per-battle report-content WRITER was a BOUNDED DEAD END in state.md's RE
-// pass (the ten row strings are Win32 STRINGTABLE resources loaded by id, no
-// per-row layout table exists) -- so this port SYNTHESIZES the rows from the
-// accumulators state.md's data-source table maps each row to, rather than
-// porting a function that was never located.
+// The original paints the rows in 004306e0 (pins-vp.md §4.3) from the same
+// accumulators; the ten labels are STRINGTABLE resources loaded by id.
 struct ReportInputs {
     ReportMode mode = ReportMode::kMidBattle;
 
@@ -105,18 +102,24 @@ public:
     // "Turn X of Y" footer line (string id 231).
     const std::string& turnLine() const { return turnLine_; }
     ReportMode mode() const { return inputs_.mode; }
-    // §11's two-stage dismissal ("dismissed by two clicks") for the endgame
-    // report; the mid-battle casualty report has a single `done` button
-    // (gameplay.md §4's capture). Two vs one, keyed off mode.
+    // The endgame report is the per-battle result screen 0x3d7 (0042d020, pins-screens.md §2.2): stage 1
+    // paints only the outcome art; the first click swaps to the faded `<art>2.LBM` and draws the report;
+    // the second click dismisses. The mid-battle casualty report has a single `done` click.
     int dismissClicksRequired() const { return inputs_.mode == ReportMode::kEndgame ? 2 : 1; }
     int dismissClicks() const { return dismissClicks_; }
     bool dismissed() const { return dismissed_; }
+    // True while the report text is drawn: always for the mid-battle report, stage 2 for the endgame.
+    bool showsReport() const { return inputs_.mode == ReportMode::kMidBattle || dismissClicks_ >= 1; }
 
-    // The backdrop LBM: HOSPITAL.LBM (mid-battle casualty, state.md:485) or the
-    // win/defeat/draw scene keyed by side+category (state.md:211/338). Static
-    // so a test can assert the selection without loading the art.
-    static const char* backdropArtName(ReportMode mode, const std::optional<BattleGrade>& grade,
-                                       int side);
+    // The backdrop LBM. Mid-battle: HOSPITAL.LBM (D4: the original's 0x3dc uses gameover.lbm). Endgame:
+    // the outcome art 0042d020 picks by the human's side and the outcome (pins-screens.md §2.2), with
+    // the "2" suffix (00474f20 + "2.lbm", 0x4f0ee0) for stage 2. Static so a test can assert the
+    // selection without loading the art.
+    static std::string backdropArtName(ReportMode mode, const std::optional<BattleGrade>& grade, int side,
+                                       bool secondStage = false);
+    // The result screen's music, MUSIC.TXT ids 7-11 (0042d020 WM_CREATE, pins-screens.md §2.2/§3);
+    // nullptr for the mid-battle report, which this port leaves silent.
+    static const char* musicTrack(ReportMode mode, const std::optional<BattleGrade>& grade, int side);
     // The bottom-right `done` button (gameplay.md §4/§11). Reuses the shared
     // 0x3d* "next/done" rect id 0x367 (0x24e,0x1b7)-(0x271,0x1c9) that
     // battlefield.md's Task 10.5 already flagged (menu.md's Command Tent
@@ -126,6 +129,8 @@ public:
 private:
     void buildRows();
     void advanceDismiss(AppContext&);
+    // Loads `name` as the backdrop and installs its palette (the 2 art fades through its own palette).
+    void loadBackdrop(AppContext&, const std::string& name);
 
     ReportInputs inputs_;
     std::vector<ReportRow> rows_;
