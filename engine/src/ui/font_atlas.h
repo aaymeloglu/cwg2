@@ -182,5 +182,9 @@ extern const FontAtlas::CarveSpec kTerrainDataFontSpec;  // DAT_005e05c8, h9
 // render_LoadFonts (0049fa20:41) `DAT_005f2904 = render_BuildFont(g_FontSheetAlt,0,0x18e,0xe0,0x1aa,
 // 0x10,0xe,0xe)`. Carved from FONT5.LBM (g_FontSheetAlt), not FONTS.LBM.
 extern const FontAtlas::CarveSpec kCampaignSummaryFontSpec;  // DAT_005f2904, h14
+// The hospital report's text (004d5ee0 from 00401560; pins-interlude §4): render_LoadFonts (bytes
+// 49fba6..49fbc5) `DAT_005f4128 = render_BuildFont(g_FontSheetMain,0,0x41,0xe0,0x5d,0x10,0xe,0xe)`, row
+// 0x41 of FONTS.LBM.
+extern const FontAtlas::CarveSpec kHospitalReportFontSpec;  // DAT_005f4128, h14
 
 }  // namespace cwg2

@@ -274,4 +274,9 @@ const FontAtlas::CarveSpec kCampaignSummaryFontSpec{
     /*cellWidth=*/16,  /*cellHeight=*/14,    /*lineAdvance=*/14,
     /*name=*/"campaign-summary (DAT_005f2904, FONT5.LBM)"};
 
+const FontAtlas::CarveSpec kHospitalReportFontSpec{
+    /*primaryCol=*/0,  /*primaryRow=*/0x41, /*extCol=*/0xe0, /*extRow=*/0x5d,
+    /*cellWidth=*/16,  /*cellHeight=*/14,   /*lineAdvance=*/14,
+    /*name=*/"hospital-report (DAT_005f4128)"};
+
 }  // namespace cwg2
