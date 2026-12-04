@@ -144,7 +144,7 @@ std::string describeCampaignBattle(const HeadlessCampaignBattle& b) {
     const std::string army =
         "; army " + std::to_string(b.armyOrgs) + " orgs, " + std::to_string(b.armyLeaders) + " leaders";
     const HeadlessCampaignBattle::Growth& g = b.growth;
-    const std::string growth = "; growth: max counter " + std::to_string(g.maxCounter) + ", " +
+    const std::string growth = "; interlude: max counter " + std::to_string(g.maxCounter) + ", " +
                                std::to_string(g.leaders) + " leaders (" + std::to_string(g.leaderSum) + "), " +
                                std::to_string(g.orgs) + " orgs (f10 " + std::to_string(g.f10Sum) + ", f9 " +
                                std::to_string(g.f9Sum) + ")";
