@@ -13,6 +13,12 @@ Emulated from bytes:
   end           0042d020: exact "WC" / "LC" / "EC" -> campaign end (0x3db); >1 space token -> choice (0x3e3),
                 walked here as every listed token; else the next battle.
 usage: btl_walk.py [--verbose]
+       btl_walk.py --counts [--fix179]
+  --counts   per campaign and side: states (stem, battlenum) reached from the first battle, choice
+             reaches (one per state and outcome column whose pick has >1 token), campaign ends, failed
+             lookups. engine/tests/campaign_corpus_test.cpp pins these numbers.
+  --fix179   apply the #179 ruling first: AllWest.btl #Battle9 row 2Vicks5, Union Major "EC Stones4"
+             reads "EC 3Vicks5".
 """
 import os, re, sys, collections
 ROOT = "/Users/aaymeloglu/git/cwg2/iso/CWG2DATA"
@@ -64,6 +70,41 @@ def pick(field, outcome, side):
     if toks[0][:2] == "EC": return toks[1]
     if toks[1][:2] == "EC": return toks[1]
     return field
+
+def counts(fix179):
+    print("campaign | side | states | choices | ends | lookups failed")
+    for cmpf in sorted(f for f in camp_files if f.endswith(".cmp")):
+        c = ini(os.path.join(CAMP, camp_files[cmpf]))
+        btl = c["database"][0]
+        L = lines(os.path.join(CAMP, camp_files[btl.lower()]))
+        if fix179 and btl.lower() == "allwest.btl":
+            sec = None
+            for k, l in enumerate(L):
+                if l.startswith("#Battle"): sec = l.split("\t")[0]
+                f = l.split("\t")
+                if sec == "#Battle9" and f[0] == "2Vicks5" and f[9] == "EC Stones4":
+                    f[9] = "EC 3Vicks5"; L[k] = "\t".join(f)
+        fb = first_battle(L)
+        for side in (0, 1):
+            seen, stack = set(), [(fb, 0)]
+            n_choice = n_end = n_fail = 0
+            while stack:
+                stem, bn = stack.pop()
+                if (stem.lower(), bn) in seen: continue
+                seen.add((stem.lower(), bn))
+                got, err = next_row(L, bn + 1, stem)
+                if err: n_fail += 1; continue
+                toks = got[1]
+                for outcome in range(1, 6):
+                    name = pick(toks[(outcome - 1) * 2 + 1].rstrip("\n"), outcome, side)
+                    if name in ("EC", "LC", "WC"): n_end += 1; continue
+                    nxt = strtok(name, " ")
+                    if len(nxt) > 1: n_choice += 1
+                    for t in nxt: stack.append((t, bn + 1))
+            print("%s | %d | %d | %d | %d | %d" % (btl, side, len(seen), n_choice, n_end, n_fail))
+
+if "--counts" in sys.argv:
+    counts("--fix179" in sys.argv); sys.exit(0)
 
 issues = collections.Counter(); notes = []
 need = [".nsc", ".scf", ".org", ".ldr", ".udt"]
