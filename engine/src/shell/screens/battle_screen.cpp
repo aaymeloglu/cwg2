@@ -1889,20 +1889,22 @@ void BattleScreen::enter(AppContext& ctx) {
     // at-start unit on the board, so turn 1's opening half can't have any
     // reinforcement arrivals to announce -- only endTurn()'s own
     // TurnController::endHalf() calls ever produce a nonempty one.
-    if (assetsLoaded_) beginHalfModalSequence(ctx, EndHalfResult{});
-
     // Stage 39: a campaign save made at the 651 prompt resumes into the result screen, without the prompt
-    // again (port-designed resume, pins-army.md §5). The saved state is the ended battle's, so
-    // checkBattleEnd reproduces its end; the record is made once, by openResultScreen.
-    if (assetsLoaded_ && ctx.campaign && campaignCalls_.takeResumeAtResult(*ctx.campaign)) {
-        closeModal();
-        modalQueue_.clear();
+    // again (port-designed resume, pins-army.md §5). The flag is taken whether or not the assets loaded,
+    // so a failed load cannot leave it armed for a later enter(). The saved state is the ended battle's,
+    // so checkBattleEnd reproduces its end; the record is made once, by openResultScreen.
+    const bool resumeAtResult = ctx.campaign && campaignCalls_.takeResumeAtResult(*ctx.campaign);
+    if (assetsLoaded_ && resumeAtResult) {
         const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
         BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
         if (!end.over) end = BattleEndResult{true, BattleEndReason::kTurnLimit, -1};  // defensive: VP-graded
         gradeBattle(end, totalTurns);
-        openResultScreen(ctx);
+        openResultScreen(ctx);  // sets the result screen's own cursor
+        return;
     }
+
+    if (assetsLoaded_) beginHalfModalSequence(ctx, EndHalfResult{});
+
 
     // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
     // hand over the bottom bar. BattleHud::bottomBarRect() now has the real

@@ -559,7 +559,6 @@ private:
     // `pendingOverlay_` (applied AFTER the active overlay's handleEvent
     // returns) so a callback never reassigns `overlay_` out from under its own
     // running method.
-    // (OverlayTransition is declared above, before openSaveAs.)
     void openCommandTent(AppContext& ctx);
     // `returnTo` is the transition the report's dismiss requests. Defaults to
     // kOpenTent (the Command-Tent entry route -- gameplay.md §4's casualty/

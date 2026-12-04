@@ -5317,8 +5317,9 @@ struct CampaignCallLog {
 
 // A battle screen on the saveable fixture with its campaign calls observed, entered and past the opening
 // modal. Confederate 5/1 VP -> tier 1 (Major Victory) for side 0.
-void enterObservedBattle(Harness& h, BattleScreen& s, CampaignCallLog& log, bool dismissOpening = true) {
-    BattleScreenTestApi::modelForTest(s).state.vpAccrued = {5, 1};
+void enterObservedBattle(Harness& h, BattleScreen& s, CampaignCallLog& log, bool dismissOpening = true,
+                         std::array<int, 2> vp = {5, 1}) {
+    BattleScreenTestApi::modelForTest(s).state.vpAccrued = vp;
     BattleScreenTestApi::modelForTest(s).state.losses.killed = {11, 22};
     BattleScreenTestApi::modelForTest(s).state.losses.wounded = {33, 44};
     BattleScreenTestApi::modelForTest(s).set.info.fullName = "Test Battle";
@@ -5485,8 +5486,11 @@ TEST_CASE("Stage 39: a campaign battle restored from a 651 save resumes into the
     CampaignCallLog log;
     log.resumeAtResult = true;
     // The saved state is the ended battle's: an empty Union side ends it (checkBattleEnd reproduces it).
+    // VP 3/1 is tier 2; the early elimination nudges it to 1 toward the survivor, so the grade shows the
+    // end reason was kept.
     BattleScreenTestApi::modelForTest(s).state.units[1].men = 0;
-    enterObservedBattle(h, s, log, /*dismissOpening=*/false);
+    BattleScreenTestApi::modelForTest(s).set.info.lastTurn.hour += 8;  // 10 turns: turn 1 finishes early
+    enterObservedBattle(h, s, log, /*dismissOpening=*/false, /*vp=*/{3, 1});
 
     CHECK_FALSE(log.resumeAtResult);  // the flag is taken
     CHECK(BattleScreenTestApi::campaignSaveModal(s) == nullptr);
@@ -5494,7 +5498,7 @@ TEST_CASE("Stage 39: a campaign battle restored from a 651 save resumes into the
     REQUIRE(resultScreenOpen(s));
     CHECK_FALSE(dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(s))->showsReport());  // stage 1
     REQUIRE(s.endGrade().has_value());
-    CHECK(s.endGrade()->tier == 1);  // the Union side is gone: a Confederate win for the Confederate player
+    CHECK(s.endGrade()->tier == 1);  // tier 2 nudged by the Union's elimination
     CHECK(log.records.size() == 1);
     BattleScreenTestApi::reopenResultScreenForTest(s, h.ctx);
     CHECK(log.records.size() == 1);
@@ -5515,4 +5519,56 @@ TEST_CASE("Stage 39: without the resume flag a restored campaign battle plays on
     CHECK_FALSE(s.overlayOpen());
     CHECK_FALSE(s.endGrade().has_value());
     CHECK(log.records.empty());
+}
+
+TEST_CASE("Stage 39: a resume whose saved state checkBattleEnd does not call over grades as a turn-limit end "
+          "(no nudge)") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    log.resumeAtResult = true;
+    BattleScreenTestApi::modelForTest(s).set.info.lastTurn.hour += 8;  // 10 turns: a nudge could apply
+    enterObservedBattle(h, s, log, /*dismissOpening=*/false, /*vp=*/{3, 1});  // turn 1, both sides alive
+    REQUIRE(resultScreenOpen(s));
+    REQUIRE(s.endGrade().has_value());
+    CHECK(s.endGrade()->tier == 2);  // VP-graded, no early-finish nudge
+    CHECK(log.records.size() == 1);
+}
+
+TEST_CASE("Stage 39: a campaign battle ending at the turn limit through finishEndTurn asks 651, then records "
+          "and continues") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());  // Harness TURNTIME.TXT => 2 total turns
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+
+    auto endHalf = [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+        REQUIRE(s.resupplyModalOpen());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
+    };
+    for (int i = 0; i < 3; ++i) {
+        endHalf();
+        REQUIRE(BattleScreenTestApi::campaignSaveModal(s) == nullptr);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the handover modal
+    }
+    endHalf();  // the Union ends turn 2 of 2
+    REQUIRE(BattleScreenTestApi::campaignSaveModal(s) != nullptr);
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(log.records.empty());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    REQUIRE(resultScreenOpen(s));
+    REQUIRE(log.records.size() == 1);
+    CHECK(log.records[0].column == outcomeColumn(s.endGrade()->tier, 0));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    REQUIRE(log.advances.size() == 1);
+    CHECK(log.advances[0] == log.records[0].column);
+    CHECK_FALSE(rec.lastRequested.has_value());
 }
