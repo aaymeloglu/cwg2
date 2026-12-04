@@ -71,6 +71,14 @@ struct MeleeContext {
     std::vector<int>& tailDefenders;  // out: the defenders the wrapper tail visits (+0xcc, 00461fd0)
 };
 
+// 0045a7b0 (#60; re/export/stage38-evidence/pins-vp.md §5), once per melee or Charge on the attack's target
+// hex. A supply hex of either side (field-18 sum != 0) is skipped. A VP hex (live list8 sum > 0) gains
+// VpRules::attackRegiment on a level-3 scenario, else attackBrigade, in both slots, each capped at 100 (the
+// slot-1 cap as meleeVpSlot1Cap). Any other hex counts the attack in +0xa4; the count that equals
+// VpRules::attacksToCreate makes it a VP hex worth creationRegiment / creationBrigade to both sides.
+// Writes no VP total.
+void addMeleeAttackVp(BattleState& state, const ScenarioMap& map, int hexId);
+
 // The melee exchanges of resolveAttack, between its shared prologue and epilogue: exchange 1 in each
 // wrapper's order (spec B3), the post-volley rout pass, the attacker outcome block, the lift and the
 // defenders (B6-B8), the post-exchange gate (B10: relocation, capture or exchange 2), exchange 2 for a
