@@ -443,9 +443,10 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
 //
 // MERGE NOTE: this walk needs lane A's advance (rules/campaign_run.cpp) and lane B's battle end
 // (the 651 ConfirmModal and the result screen's continueCampaign). It skips itself until lane A's
-// bodies are in; delete the guard at merge. It assumes devOpenEndgameReport goes through
-// openEndgameReport (the 651 prompt first, in a campaign), that Escape answers the prompt No, and
-// that the result screen's second click calls continueCampaign.
+// bodies are in; delete the guard at merge. It relies on devOpenEndgameReport going through
+// openEndgameReport (the 651 prompt first, in a campaign), on Escape answering the prompt No, and on
+// the result screen's second click calling continueCampaign; all three read true on stage39-b
+// @ 7a17731 (BattleScreenTestApi::campaignSaveModal is the prompt's seam there).
 TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to the next briefing",
           "[corpus][campaign-merge]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());

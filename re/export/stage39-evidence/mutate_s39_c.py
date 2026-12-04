@@ -1,11 +1,21 @@
 """Mutation check for Stage 39 lane C: campaign routing, the select and choice screens, the campaign end.
 Each mutant must fail a [stage39-c] test.
-Usage: mutate_s39_c.py <worktree root> [mutant-name ...]   (no names: every mutant)
-Results append to mutate_s39_c.log. Run with CWG2_DATA set: the corpus cases must not skip."""
+Usage: mutate_s39_c.py <worktree root> [--lane-a REF] [mutant-name ...]   (no names: every mutant)
+Results append to mutate_s39_c.log. Run with CWG2_DATA set: the corpus cases must not skip.
+--lane-a REF overlays lane A's campaign_run.cpp and campaign.cpp from REF for the run (restored after),
+so the [campaign-merge] cases in [stage39-c] run instead of skipping. Without it those cases skip and
+the baseline refuses to run."""
 import datetime, pathlib, re, subprocess, sys
 
 root = pathlib.Path(sys.argv[1]).resolve()
-only = sys.argv[2:]
+args = sys.argv[2:]
+laneA = None
+if "--lane-a" in args:
+    i = args.index("--lane-a")
+    laneA = args[i + 1]
+    del args[i:i + 2]
+only = args
+OVERLAY = ["engine/src/rules/campaign_run.cpp", "engine/src/gamedata/campaign.cpp"]
 FLOW = "engine/src/shell/campaign_flow.cpp"
 SELECT = "engine/src/shell/screens/campaign_select_screen.cpp"
 COMMON = "engine/src/shell/screens/select_common.h"
@@ -14,10 +24,12 @@ MENU = "engine/src/shell/screens/main_menu_screen.cpp"
 
 SEAT = "        model->state.aiControlled[static_cast<size_t>(1 - side)] = true;\n"
 PLAYER = "        model->playerSide = side;\n"
+BEGIN = "        ctx.campaign = startCampaign(std::move(files.info), std::move(files.table), side);\n"
+STAGE_NOTE = "    // currentStem is the run's (startCampaign, advanceCampaign, commitBattleChoice), not set here.\n"
+COMMIT = "    commitBattleChoice(*ctx.campaign, stem);\n"
 ABANDON = "    ctx.campaign.reset();\n    if (!ctx.screens) return;\n"
 SORT = "    std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {"
-PICK = "        pick.nextStem = choiceStems_[static_cast<size_t>(sel)];\n"
-CLEAR_CHOICE = "        if (ctx.campaign) ctx.campaign->pendingChoices.clear();\n"
+PICK = "        commitCampaignChoice(ctx, choiceStems_[static_cast<size_t>(sel)]);\n"
 REFUSE_683 = "        ctx.screens->showNotice(ctx, kStartRefusal);\n"
 REFUSE_669 = "            ctx.screens->showNotice(ctx, kChoiceRefusal);\n"
 ESCAPE = "            if (!choice_) ctx.screens->requestPhase(GamePhase::MainMenu);\n"
@@ -40,8 +52,13 @@ MUTANTS = {
     "abandon-keeps-campaign": (F, [(FLOW, ABANDON, "    if (!ctx.screens) return;\n")]),
     # the choice commit stages the picked stem
     "choice-unsorted": (F, [(SELECT, SORT, "    if (false) std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {")]),
-    "choice-picks-token-order": (F, [(SELECT, PICK, "        pick.nextStem = ctx.campaign->pendingChoices[static_cast<size_t>(sel)];\n")]),
-    "choice-keeps-tokens": (F, [(SELECT, CLEAR_CHOICE, "")]),
+    "choice-picks-token-order": (F, [(SELECT, PICK, "        commitCampaignChoice(ctx, ctx.campaign->pendingChoices[static_cast<size_t>(sel)]);\n")]),
+    "choice-no-commit": (F, [(FLOW, COMMIT, "")]),
+    # #180: a new campaign replaces the old run; staging leaves currentStem to the run
+    "begin-keeps-stale-run": (F, [(FLOW, BEGIN, "        { CampaignRun fresh = startCampaign(std::move(files.info), std::move(files.table), side);\n"
+                                                "          if (ctx.campaign) { fresh.history = ctx.campaign->history; fresh.killed = ctx.campaign->killed; }\n"
+                                                "          ctx.campaign = std::move(fresh); }\n")]),
+    "stage-writes-current-stem": (F, [(FLOW, STAGE_NOTE, "    ctx.campaign->currentStem = stem;\n")]),
     "choice-no-669": (F, [(SELECT, REFUSE_669, "")]),
     "choice-escape-backs-out": (F, [(SELECT, ESCAPE, "            ctx.screens->requestPhase(GamePhase::MainMenu);\n")]),
     "choice-has-back-plate": (F, [(SELECT, CHOICE_ONLY_START, "")]),
@@ -64,6 +81,15 @@ assert not unknown, unknown
 build = ["cmake", "--build", str(root / "build"), "--target", "cwg2_tests"]
 files = {f for n in names for f, _, _ in MUTANTS[n][1]}
 originals = {f: (root / f).read_text() for f in files}
+def git(*a):
+    return subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, errors="replace")
+overlaid = {}
+if laneA:
+    for f in OVERLAY:
+        shown = git("show", f"{laneA}:{f}")
+        assert shown.returncode == 0, shown.stderr
+        overlaid[f] = (root / f).read_text()
+        (root / f).write_text(shown.stdout)
 log = open(pathlib.Path(__file__).with_name("mutate_s39_c.log"), "a")
 def say(line):
     print(line); log.write(line + "\n"); log.flush()
@@ -78,11 +104,13 @@ def baseline(filt):
     assert run.returncode == 0, f"clean tree fails {filt!r}"
     assert "skipped" not in run.stdout, f"a case skipped under {filt!r}"
     say(f"baseline {filt}: {n} test cases pass")
-say(f"== {datetime.datetime.now():%Y-%m-%d %H:%M} at {subprocess.run(['git', '-C', str(root), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True, errors='replace').stdout.strip()}")
-subprocess.run(build, check=True, capture_output=True)
-for filt in dict.fromkeys(MUTANTS[n][0] for n in names): baseline(filt)
 results = {}
 try:
+    head = git("rev-parse", "--short", "HEAD").stdout.strip()
+    over = f" with lane A overlay {laneA} @ {git('rev-parse', '--short', laneA).stdout.strip()}" if laneA else ""
+    say(f"== {datetime.datetime.now():%Y-%m-%d %H:%M} at {head}{over}")
+    subprocess.run(build, check=True, capture_output=True)
+    for filt in dict.fromkeys(MUTANTS[n][0] for n in names): baseline(filt)
     for name in names:
         filt, edits = MUTANTS[name]
         texts = dict(originals)
@@ -101,5 +129,6 @@ try:
         say(f"{name}: {results[name]}")
 finally:
     for f, text in originals.items(): (root / f).write_text(text)
+    for f, text in overlaid.items(): (root / f).write_text(text)
     subprocess.run(build, capture_output=True)
 sys.exit(0 if all(v.startswith("killed") for v in results.values()) else 1)

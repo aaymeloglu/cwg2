@@ -37,3 +37,25 @@ menu-keeps-campaign: killed by campaign_flow_test.cpp
 end-quirk-fixed: killed by campaign_end_screen_test.cpp
 end-scroll-unbounded: killed by campaign_end_screen_test.cpp
 end-disabled-arrow-swallows: killed by campaign_end_screen_test.cpp
+== 2026-12-04 08:56 at 38dc47d with lane A overlay stage39-a @ 975488d
+baseline [stage39-c]: 25 test cases pass
+seat-ai-on-player: killed by campaign_flow_test.cpp, campaign_select_test.cpp
+seat-player-always-0: killed by campaign_flow_test.cpp, campaign_select_test.cpp
+abandon-keeps-campaign: killed by campaign_flow_test.cpp
+choice-unsorted: killed by campaign_select_test.cpp
+choice-picks-token-order: killed by campaign_select_test.cpp
+choice-no-commit: killed by campaign_select_test.cpp
+begin-keeps-stale-run: killed by campaign_flow_test.cpp
+stage-writes-current-stem: killed by campaign_flow_test.cpp
+choice-no-669: killed by campaign_select_test.cpp
+choice-escape-backs-out: killed by campaign_select_test.cpp
+choice-has-back-plate: killed by campaign_select_test.cpp
+choice-side-not-fixed: killed by campaign_select_test.cpp
+start-no-683: killed by campaign_select_test.cpp
+flag-at-atlas-home: killed by campaign_select_test.cpp
+painting-old-origin: killed by campaign_select_test.cpp
+end-keeps-campaign: killed by campaign_end_screen_test.cpp
+menu-keeps-campaign: killed by campaign_flow_test.cpp
+end-quirk-fixed: killed by campaign_end_screen_test.cpp
+end-scroll-unbounded: killed by campaign_end_screen_test.cpp
+end-disabled-arrow-swallows: killed by campaign_end_screen_test.cpp
