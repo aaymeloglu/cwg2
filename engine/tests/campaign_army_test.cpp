@@ -16,6 +16,7 @@
 #include "gamedata/game_set.h"
 #include "rules/campaign_army.h"
 #include "rules/combat_basics.h"
+#include "rules/leader_replacement.h"
 
 using namespace cwg2;
 
@@ -572,6 +573,14 @@ SpreadTable weaponTable() {
     return t;
 }
 
+// The SPREAD tables a hand-built reload needs: WEAPON's rows above and an empty UNITTYPE.
+ArmyTables armyTables() {
+    ArmyTables t;
+    t.unitTypes.header = {"ID", "Branch"};
+    t.weapons = weaponTable();
+    return t;
+}
+
 }  // namespace
 
 TEST_CASE("reloadRoster runs 004aa7d0's steps in order (pins-reload §1)", "[stage40][army]") {
@@ -587,10 +596,8 @@ TEST_CASE("reloadRoster runs 004aa7d0's steps in order (pins-reload §1)", "[sta
     u.id = 1;
     u.orgNodeId = 101;
     next.units = {u};
-    ArmyTables tables;
-    tables.weapons = weaponTable();
     CrtRng rng(1);
-    const std::vector<UnitRecord> units = reloadRoster(a, next, 0, tables, rng);
+    const std::vector<UnitRecord> units = reloadRoster(a, next, 0, armyTables(), rng);
     CHECK(a.orgs[1].leaderId == 6000);
     REQUIRE(a.leaders.size() == 4);
     CHECK(a.leaders[3].id == 6000);
@@ -763,4 +770,78 @@ TEST_CASE("KernH -> McDl1 matches reload_corpus.py's counts and --vector digests
     CHECK(unitDigest(reloadRoster(driven, next, 0, tables, driverRng)) == "a821eb64bcde5830ec22e8fd26c4d4c7fb42a48f");
     CHECK(driverRng.draws() == 1010);
     CHECK(driven == army);
+}
+
+namespace {
+
+// [stage40-merge]: fillOrgCommand is lane B's; until the lanes merge its seam body is a no-op that
+// returns false. A test that needs a real fill SKIPs on that body.
+bool tierEntryPresent() {
+    BattleState s;
+    s.orgs.resize(1);
+    s.orgs[0].side = 0;
+    FixedRng rng(0);
+    return fillOrgCommand(s, 0, rng);
+}
+
+}  // namespace
+
+TEST_CASE("fillVacancies leaves an army with no vacant post alone, drawing nothing (pins-reload §4)",
+          "[stage40][army][fill]") {
+    CampaignArmy a = brigadeOf(2);
+    a.leaders = {leader(5000), leader(5001), leader(5002)};
+    a.orgs[1].leaderPool = {5002, kNoneId, kNoneId, 0};  // a slot naming no leader row stays as it is
+    a.orgs[2].leaderId = 4242;  // an id naming no leader row is not vacant (004ad4d0 tests the id)
+    const CampaignArmy before = a;
+    CrtRng rng(1);
+    fillVacancies(a, armyTables(), rng);
+    CHECK(a == before);
+    CHECK(rng.draws() == 0);
+}
+
+TEST_CASE("mintedLeaderRecord carries the mint's state, f9 99 and +0x84", "[stage40][army][fill]") {
+    LeaderState m;
+    m.id = 40001;
+    m.side = 1;
+    m.branchId = 1002;
+    m.rankId = 1010;
+    m.u6 = m.u7 = m.u8 = 50;
+    m.minted = true;
+    m.homeOrgId = 300;
+    m.name = "Brigade Leader #1";
+    const LeaderRecord r = mintedLeaderRecord(m);
+    CHECK(r.id == 40001);
+    CHECK(r.side == 1);
+    CHECK(r.branchId == 1002);
+    CHECK(r.rankId == 1010);
+    CHECK(r.u7 == 50);
+    CHECK(r.health == 99);
+    CHECK(r.f9 == 99);
+    CHECK(r.f13 == 0);
+    CHECK(r.minted);
+    CHECK(r.commandId == 300);
+    CHECK(r.name == "Brigade Leader #1");
+}
+
+TEST_CASE("[stage40-merge] fillVacancies mints for vacant posts in table order, one draw each",
+          "[stage40][army][fill][stage40-merge]") {
+    if (!tierEntryPresent()) SKIP("[stage40-merge] fillOrgCommand is lane B's seam no-op until the lanes merge");
+    CampaignArmy a = brigadeOf(2);
+    a.leaders = {leader(5000)};
+    for (const int i : {1, 2}) {
+        a.orgs[size_t(i)].leaderId = kNoneId;
+        a.orgs[size_t(i)].u18 = kNoneId;
+    }
+    CrtRng rng(1);
+    fillVacancies(a, armyTables(), rng);
+    CHECK(rng.draws() == 2);  // rand() % 20 per mint (463084)
+    REQUIRE(a.leaders.size() == 3);
+    CHECK(a.orgs[1].leaderId == 40001);  // 0041de30: above max(40000, the side's largest id)
+    CHECK(a.orgs[2].leaderId == 40002);
+    CHECK(a.orgs[1].u18 == 40001);  // 004ad510: f18 takes him only if it was empty
+    CHECK(a.leaders[1].id == 40001);
+    CHECK(a.leaders[1].minted);
+    CHECK(a.leaders[1].f9 == 99);
+    CHECK(a.leaders[1].commandId == 101);
+    CHECK(a.orgs[0].leaderId == 5000);
 }

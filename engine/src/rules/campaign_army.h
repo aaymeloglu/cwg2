@@ -7,6 +7,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
+#include "rules/battle_state.h"
 #include "rules/rng.h"
 
 namespace cwg2 {
@@ -84,10 +85,15 @@ void mergeOrgs(CampaignArmy& army, const std::vector<OrgRecord>& next, int playe
 // kept leader keeps his whole record; a minted one is replaced whole; a new id is appended.
 void mergeLeaders(CampaignArmy& army, const std::vector<LeaderRecord>& next, ReloadCounts* counts = nullptr);
 
-// 004ad4d0 (pins-reload §4): every vacant org in table order (g_NumOrgs read live) refilled
-// through the org-index tier entry (fillOrgCommand, rules/leader_replacement.h) on a transient
-// BattleState built over the army with no units; then folded back.
+// 004ad4d0 (pins-reload §4): every vacant org (commander id 99999) in table order refilled through
+// the org-index tier entry (fillOrgCommand, rules/leader_replacement.h) on a transient BattleState
+// built over the army with no units, so no org has a unit. What the fill changed is folded back:
+// commander, f18 and pool ids, leader +0x84, and each mint appended.
 void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng);
+
+// The army record of a leader the mint 00462f90 appended to a BattleState: its state's fields, f9 99
+// and f13 0 (the mint's +0x74/+0x8c), its built name, and +0x84 as the record's f12.
+LeaderRecord mintedLeaderRecord(const LeaderState& minted);
 
 // Org +0x60, each org's index into compactWeapons: 00408b70's weapon join by f4, first match (it
 // breaks); -1 when f4 names no row. The original re-derives it at every resolve. Regeneration

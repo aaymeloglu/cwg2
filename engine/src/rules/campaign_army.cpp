@@ -6,7 +6,9 @@
 #include <unordered_map>
 
 #include "assets/parse_util.h"
+#include "rules/battle_state.h"
 #include "rules/combat_basics.h"  // roundHalfAway
+#include "rules/leader_replacement.h"
 
 // The next battle's reload 004aa7d0 (re/export/stage40-evidence/pins-reload.md). Section numbers
 // below are that file's.
@@ -250,7 +252,58 @@ void mergeLeaders(CampaignArmy& army, const std::vector<LeaderRecord>& next, Rel
     }
 }
 
-void fillVacancies(CampaignArmy&, const ArmyTables&, Rng&) {}
+LeaderRecord mintedLeaderRecord(const LeaderState& minted) {
+    LeaderRecord l;
+    l.id = minted.id;
+    l.name = minted.name;
+    l.side = minted.side;
+    l.branchId = minted.branchId;
+    l.rankId = minted.rankId;
+    l.u6 = minted.u6;
+    l.u7 = minted.u7;
+    l.u8 = minted.u8;
+    l.f9 = 99;
+    l.f13 = 0;
+    l.health = minted.health;
+    l.outOfAction = minted.outOfAction;
+    l.woundedThisBattle = minted.woundedThisBattle;
+    l.minted = minted.minted;
+    l.commandId = minted.homeOrgId;
+    return l;
+}
+
+void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng) {
+    // The fill runs after `g_NumUnits = 0` (4aa904), so the transient state has no units.
+    ScenarioSet set;
+    set.roster = resolveRoster({}, army.leaders, army.orgs, tables.unitTypes, tables.weapons);
+    set.branches = tables.branches;
+    set.ranks = tables.ranks;
+    const BattleState before = buildBattleState(set);
+    BattleState state = before;
+    // 004ad4d0 tests the id (+0x64 == 99999). A commander id that names no leader row also resolves
+    // to -1 here but is not vacant; a fill never clears a post it does not refill.
+    for (size_t i = 0; i < state.orgs.size(); ++i) {
+        const bool vacantId = army.orgs[i].leaderId == kNoneId;
+        if (state.orgs[i].commanderIdx < 0 && (vacantId || before.orgs[i].commanderIdx >= 0))
+            fillOrgCommand(state, int(i), rng);  // a tier-2 refill fills a later org inside it
+    }
+
+    // Fold back what the fill wrote: an index that changed becomes its leader's id (99999 for -1).
+    const auto idOf = [&state](int idx) { return idx < 0 ? kNoneId : state.leaders[size_t(idx)].id; };
+    for (size_t i = 0; i < army.orgs.size(); ++i) {
+        const OrgState& was = before.orgs[i];
+        const OrgState& now = state.orgs[i];
+        OrgRecord& o = army.orgs[i];
+        if (now.commanderIdx != was.commanderIdx) o.leaderId = idOf(now.commanderIdx);
+        if (now.u18LeaderIdx != was.u18LeaderIdx) o.u18 = idOf(now.u18LeaderIdx);
+        for (size_t k = 0; k < o.leaderPool.size(); ++k)
+            if (now.poolIdx[k] != was.poolIdx[k]) o.leaderPool[k] = idOf(now.poolIdx[k]);
+    }
+    for (size_t k = 0; k < army.leaders.size(); ++k)
+        if (state.leaders[k].homeOrgId != before.leaders[k].homeOrgId) army.leaders[k].commandId = state.leaders[k].homeOrgId;
+    for (size_t k = army.leaders.size(); k < state.leaders.size(); ++k)
+        army.leaders.push_back(mintedLeaderRecord(state.leaders[k]));
+}
 
 std::vector<int> resolveOrgWeapons(const CampaignArmy& army, const std::vector<CompactWeapon>& weapons) {
     std::unordered_map<int, int> firstRow;
