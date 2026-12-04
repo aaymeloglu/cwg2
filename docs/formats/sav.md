@@ -34,14 +34,14 @@ Both shipped `.CPS` files (`TUTOR1.CPS`, `TUTOR2.CPS`) are 0 bytes — an empty 
 
 ## Native port saves
 
-The engine currently writes a separate version-4 INI format. This is not an
+The engine currently writes a separate version-5 INI format. This is not an
 importer for original saves. `[save]` names the version, scenario stem and
 display name; `[session]`, numbered unit/reinforcement/leader/`[org N]` sections,
 `[vp]`, `[rng]`, `[stacks]`, `[map]` and optional AI sections hold the resumed state.
 The native format reuses session key names where useful without claiming binary
 or semantic equivalence for every original field.
 
-Versions 1 to 4 are supported; any other version is an error. Unknown keys are
+Versions 1 to 5 are supported; any other version is an error. Unknown keys are
 ignored and absent optional fields retain defaults; malformed known numbers, invalid
 sides/indices and inconsistent stack membership are errors. A future incompatible
 format needs an explicit migration. Version 2 removes the per-unit `leaderpoolidx=`
@@ -58,7 +58,14 @@ ids whose Abatis a capture or a broken side stripped (`0040c920` -> `004102b0`);
 section is written only when the list is non-empty. Saves hold no hexes, so the restore
 boundary re-applies the list to the scenario map (u2 bit `0x80000` and the Abatis
 overlay slots, by TILEINFO) and rejects a hex that has no Abatis in the scenario. A
-version-1 to -3 file has no strips.
+version-1 to -3 file has no strips. Version 5 (Stage 38) adds the live victory-hex state to `[vp]`:
+`hexvp=hex:a:b,...`, the cell VP pairs (list8, `.MHX` field 8) the battle has written, and
+`meleevpcount=hex:n,...`, the melee-attack counters (`+0xa4`, `.MHX` field 20), both ascending by hex;
+a hex absent from them holds the scenario map's value. `pts_from_VPs=` is the accrual-only total
+(`[0x7d0fb8]`). The original's save writes the hex grid back with fields 8 and 20 for the same state.
+A version-1 to -4 file has none of the three: its hexes read the map and `pts_from_VPs` starts at 0.
+Its `victory_pts=`/`vphexvalue=` were never seeded from the scenario's `VP=` pair, so they stay off by
+that pair.
 
 `[session] night=` records the day/night art flag at save time. Since Stage 36 (#146)
 the file parser still reads it into `SaveGame::night`, but the restore does not use it:

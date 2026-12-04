@@ -937,6 +937,7 @@ TEST_CASE("save/load: continuation equality -- restoring rng+state via the REAL 
     BullGrindFixture restored = f;      // reuse the same gamedata tables/indices
     restored.state = parsed->state;
     restored.state.scenarioLevel = f.state.scenarioLevel;  // a load-time fact restoreBattle copies
+    restored.state.vpRules = f.state.vpRules;              // likewise
     StdRng freshRng(24601);
     REQUIRE(freshRng.deserializeState(parsed->rngState));
     std::vector<GrindSample> continuedRestored;

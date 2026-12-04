@@ -272,7 +272,7 @@ TEST_CASE("combat destruction stays off-board through save, restore and subseque
 TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
     const auto source = writeSaveText(makeFixtureSave());
     const std::vector<std::pair<std::string, std::string>> corruptions = {
-        {"version=4", "version=999"},
+        {"version=5", "version=999"},
         {"currentplayer=1", "currentplayer=7"},
         {"first_player=1", "first_player=-4"},
         {"humanside=1", "humanside=8"},
@@ -609,7 +609,7 @@ TEST_CASE("a version-2 save that keeps its leader ids but has no org table is re
         if (inOrg || line.rfind("orgs=", 0) == 0 || line.rfind("orgidx=", 0) == 0 || isVersion3Key(line)) continue;
         noOrgs += line + "\n";
     }
-    noOrgs.replace(noOrgs.find("version=4\n"), 10, "version=2\n");
+    noOrgs.replace(noOrgs.find("version=5\n"), 10, "version=2\n");
     std::string err;
     const auto parsed = parseSaveText(noOrgs, &err);
     INFO(err);
@@ -641,14 +641,14 @@ TEST_CASE("the transient removalsPendingThisAttack is never saved, and a state h
     CHECK_THROWS_AS(restoreBattle(mid, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
 }
 
-TEST_CASE("save versions 0 and 5 are rejected at parse", "[stage15][save]") {
+TEST_CASE("save versions 0 and 6 are rejected at parse", "[stage15][save]") {
     const std::string text = writeSaveText(makeFixtureSave());
-    REQUIRE(text.find("version=4\n") != std::string::npos);
+    REQUIRE(text.find("version=5\n") != std::string::npos);
     std::string err;
-    for (const char* version : {"version=0\n", "version=5\n"}) {
+    for (const char* version : {"version=0\n", "version=6\n"}) {
         INFO(version);
         std::string bad = text;
-        bad.replace(bad.find("version=4\n"), 10, version);
+        bad.replace(bad.find("version=5\n"), 10, version);
         CHECK_FALSE(parseSaveText(bad, &err));
         CHECK(err.find("unsupported save version") != std::string::npos);
     }
@@ -729,7 +729,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
           "[stage16][save]") {
     const SaveGame sg = makeFixtureSave();
     const std::string text = writeSaveText(sg);
-    CHECK(text.find("version=4\n") != std::string::npos);  // version 4 keeps the version-3 keys
+    CHECK(text.find("version=5\n") != std::string::npos);  // later versions keep the version-3 keys
     CHECK(text.find("attachedorgidx=1\n") != std::string::npos);
     CHECK(text.find("defensesthisturn=2\n") != std::string::npos);
     std::string err;
@@ -744,7 +744,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
     std::istringstream in(text);
     std::string line, v2;
     while (std::getline(in, line)) {
-        if (line == "version=4") line = "version=2";
+        if (line == "version=5") line = "version=2";
         if (isVersion3Key(line)) continue;
         v2 += line + "\n";
     }
@@ -815,7 +815,7 @@ TEST_CASE("version 4: the stripped Abatis hexes round-trip and restoreBattle str
     std::istringstream in(text);
     std::string line, v3;
     while (std::getline(in, line)) {
-        if (line == "version=4") line = "version=3";
+        if (line == "version=5") line = "version=3";
         if (line == "[map]" || line.rfind("abatisstripped=", 0) == 0) continue;
         v3 += line + "\n";
     }
@@ -874,5 +874,68 @@ TEST_CASE("#77 restore: owner = field 7, overlaid by the saved entries, then eac
         INFO(err);
         REQUIRE(parsed);
         CHECK(restoreBattle(*parsed, scenario, kFixtureTileInfo).model.state == save.state);
+    }
+}
+
+// Version 5 (Stage 38): the live per-hex VP state (list8 pairs, the +0xa4 counters) and pts_from_VPs.
+TEST_CASE("version 5: hex VP pairs, melee VP counters and pts_from_VPs round-trip; a version-4 file has none",
+          "[stage38][vp][save]") {
+    SaveGame sg = makeFixtureSave();
+    sg.state.vpPairs = {{505, {0, 0}}, {303, {18, 8}}};  // an entry equal to the map is kept too
+    sg.state.meleeVpCounts = {{404, 2}};
+    sg.state.vpFromHexes = {7, 9};
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("\npts_from_VPs=7,9\n") != std::string::npos);
+    CHECK(text.find("\nhexvp=303:18:8,505:0:0\n") != std::string::npos);
+    CHECK(text.find("\nmeleevpcount=404:2\n") != std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(*parsed == sg);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    CHECK(restored.model.state == sg.state);
+    CHECK(restored.model.state.vpPairAt(restored.model.set.map, 303) == std::array<int, 2>{18, 8});
+    CHECK(restored.model.state.meleeVpCountAt(restored.model.set.map, 404) == 2);
+
+    // The same file as a version-4 writer emitted it.
+    std::istringstream in(text);
+    std::string line, v4;
+    while (std::getline(in, line)) {
+        if (line == "version=5") line = "version=4";
+        if (line.rfind("hexvp=", 0) == 0 || line.rfind("meleevpcount=", 0) == 0 || line.rfind("pts_from_VPs=", 0) == 0)
+            continue;
+        v4 += line + "\n";
+    }
+    const auto old = parseSaveText(v4, &err);
+    INFO(err);
+    REQUIRE(old);
+    CHECK(old->version == 4);
+    CHECK(old->state.vpPairs.empty());
+    CHECK(old->state.meleeVpCounts.empty());
+    CHECK(old->state.vpFromHexes == std::array<int, 2>{0, 0});
+    CHECK_NOTHROW(restoreBattle(*old, makeFixtureScenarioSet(), kFixtureTileInfo));
+}
+
+TEST_CASE("save parsing and restore reject malformed, repeated or off-map hex VP entries", "[stage38][vp][save]") {
+    const std::string source = writeSaveText(makeFixtureSave());
+    std::string err;
+    for (const char* bad : {"hexvp=303:1", "hexvp=303:1:2:3", "hexvp=303:x:2", "hexvp=303:1:2,303:3:4",
+                            "meleevpcount=404", "meleevpcount=404:1,404:2"}) {
+        INFO(bad);
+        std::string text = source;
+        const std::string key = std::string(bad).substr(0, std::string(bad).find('=') + 1);
+        const size_t at = text.find("\n" + key);
+        REQUIRE(at != std::string::npos);
+        text.replace(at + 1, key.size(), std::string(bad));
+        CHECK_FALSE(parseSaveText(text, &err));
+    }
+    for (const bool counter : {false, true}) {
+        SaveGame sg = makeFixtureSave();
+        if (counter) sg.state.meleeVpCounts = {{1300, 1}};  // column 13 of a 12-column map
+        else sg.state.vpPairs = {{1300, {1, 1}}};
+        const auto parsed = parseSaveText(writeSaveText(sg), &err);
+        REQUIRE(parsed);
+        CHECK_THROWS_AS(restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
     }
 }

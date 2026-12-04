@@ -142,6 +142,7 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     }
     const BattleState authored = buildBattleState(scenario);
     state.scenarioLevel = authored.scenarioLevel;  // not saved
+    state.vpRules = authored.vpRules;              // not saved: the current Civilwar.ini's
     const std::vector<int> orgOf = authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::orgIdx);
     // Version 3 added attachedorgidx= and defensesthisturn=. An older file takes the
     // scenario's attached org (.UDT f22; no writer of +0xc0/+0xc4 is ported, so play never
@@ -176,6 +177,15 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     for (const auto& [hex, owner] : state.vpOwner) {
         (void)owner;
         require(hexAt(scenario.map, hex) != nullptr, "saved victory hex is outside the scenario map");
+    }
+    // The live list8 pairs and +0xa4 counters (version 5). An older save has none: its hexes read the map.
+    for (const auto& [hex, pair] : state.vpPairs) {
+        (void)pair;
+        require(hexAt(scenario.map, hex) != nullptr, "saved hex VP is outside the scenario map");
+    }
+    for (const auto& [hex, count] : state.meleeVpCounts) {
+        (void)count;
+        require(hexAt(scenario.map, hex) != nullptr, "saved melee VP count is outside the scenario map");
     }
     // Owner byte (#77): .MHX field 7, then the saved entries, then each on-board unit's hex. A save
     // written since the load seed holds every owned hex, so this is the identity on it. An older save

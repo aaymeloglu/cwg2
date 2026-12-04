@@ -33,7 +33,9 @@ struct MapHex {
     // field 7: the cell owner byte +0x3c (loader 413fa1): 0, 1, or 2 = unowned. Defaults to 2, the
     // grid reset's value (0049a090, 49a19a), so a hand-built map seeds no owner.
     int u7 = 2;
-    std::vector<int> list8;                 // field 8
+    // field 8: the cell's per-side VP value list8 (+0x40/+0x44). Mutable in battle (melee 0045a7b0, drift
+    // 0045a960); the live value is BattleState::vpPairAt, which reads this when the battle has not changed it.
+    std::vector<int> list8;
     // field 9: this hex's own .MLB label id (99999 = none). Resolved Stage 5
     // Task 2: loader_ReadMhxHexGrid (00413d10) stores this raw value per hex;
     // FUN_00412950 resolves it against g_MapLabels at load, and
@@ -65,11 +67,16 @@ struct MapHex {
     int terrModIdx = 0;
     int u17 = 0;  // field 17
     std::vector<int> list18;                // field 18
-    int u19 = 0, u20 = 0;                   // fields 19-20
+    int u19 = 0;                            // field 19
+    // field 20: the cell's melee-attack counter +0xa4 (loader 41420a), which 0045a7b0 counts up on a
+    // non-VP hex until it creates one. 0 in every scenario file; a save carries it. The live value is
+    // BattleState::meleeVpCountAt.
+    int meleeVpCount = 0;
     std::vector<std::string> raw;           // all 21 fields, verbatim
 };
 
-// .MHX field 8, the side's VP value (cell +0x40[side]); 0 past the parsed list.
+// .MHX field 8 as loaded, the side's VP value (cell +0x40[side]); 0 past the parsed list. Battle-time
+// readers take the live value, BattleState::vpValueAt.
 inline int vpValueOf(const MapHex& hex, int side) {
     return side >= 0 && size_t(side) < hex.list8.size() ? hex.list8[size_t(side)] : 0;
 }

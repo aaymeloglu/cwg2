@@ -128,6 +128,22 @@ const std::vector<int>& BattleState::unitsAt(int hexId) const {
     return it == unitsByHex_.end() ? kEmpty : it->second;
 }
 
+std::array<int, 2> BattleState::vpPairAt(const ScenarioMap& map, int hexId) const {
+    if (const auto it = vpPairs.find(hexId); it != vpPairs.end()) return it->second;
+    const MapHex* hex = hexAt(map, hexId);
+    return hex ? std::array<int, 2>{vpValueOf(*hex, 0), vpValueOf(*hex, 1)} : std::array<int, 2>{};
+}
+
+int BattleState::vpValueAt(const ScenarioMap& map, int hexId, int side) const {
+    return side == 0 || side == 1 ? vpPairAt(map, hexId)[size_t(side)] : 0;
+}
+
+int BattleState::meleeVpCountAt(const ScenarioMap& map, int hexId) const {
+    if (const auto it = meleeVpCounts.find(hexId); it != meleeVpCounts.end()) return it->second;
+    const MapHex* hex = hexAt(map, hexId);
+    return hex ? hex->meleeVpCount : 0;
+}
+
 std::optional<int> BattleState::stateIndexForRoster(int rosterIndex) const {
     for (size_t i = 0; i < units.size(); ++i)
         if (units[i].rosterIndex == rosterIndex) return int(i);
@@ -232,6 +248,11 @@ BattleState buildBattleState(const ScenarioSet& set) {
     st.firstPlayer = set.info.firstPlayer;
     st.currentSide = set.info.firstPlayer;
     st.scenarioLevel = set.info.level;
+    st.vpRules = set.vpRules;
+    // .SCF VP=a,b (00471f80 472241 -> [0x4ec1a4]) is copied into [0x7d0fb0] at load (405512..405522); the
+    // two stay equal all battle. A missing field leaves 0.
+    for (size_t side = 0; side < 2 && side < set.info.vp.size(); ++side)
+        st.vpAccrued[side] = st.vpHexValue[side] = set.info.vp[side];
     // Initial pools match .SCF supply in [Confederate, Union] order:
     // oracle BULL1 10000/40000 (orders.md §9). Missing values leave 0/0.
     if (set.info.supply.size() >= 2) {

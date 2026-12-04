@@ -73,6 +73,18 @@ std::vector<std::string> csvSplitStrings(const std::string& s) {
     return out;
 }
 
+// Every field between `sep`s, empty ones included (a malformed entry then fails parseInt).
+std::vector<std::string> splitOn(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    size_t start = 0;
+    for (size_t at = s.find(sep); at != std::string::npos; at = s.find(sep, start)) {
+        out.push_back(s.substr(start, at - start));
+        start = at + 1;
+    }
+    out.push_back(s.substr(start));
+    return out;
+}
+
 std::vector<int> csvSplitInts(const std::string& s) {
     std::vector<int> out;
     for (const std::string& tok : csvSplitStrings(s)) out.push_back(parseInt(tok, "integer list"));
@@ -433,10 +445,31 @@ std::string writeSaveText(const SaveGame& save) {
             if (i) vpOwnerCsv += ',';
             vpOwnerCsv += std::to_string(vpOwnerSorted[i].first) + ":" + std::to_string(vpOwnerSorted[i].second);
         }
+        // Every entry, sorted, including those equal to the map: the round trip is exact.
+        std::vector<std::pair<int, std::array<int, 2>>> pairsSorted(save.state.vpPairs.begin(),
+                                                                    save.state.vpPairs.end());
+        std::sort(pairsSorted.begin(), pairsSorted.end());
+        std::string hexVpCsv;
+        for (size_t i = 0; i < pairsSorted.size(); ++i) {
+            if (i) hexVpCsv += ',';
+            hexVpCsv += std::to_string(pairsSorted[i].first) + ":" + std::to_string(pairsSorted[i].second[0]) +
+                        ":" + std::to_string(pairsSorted[i].second[1]);
+        }
+        std::vector<std::pair<int, int>> countsSorted(save.state.meleeVpCounts.begin(),
+                                                      save.state.meleeVpCounts.end());
+        std::sort(countsSorted.begin(), countsSorted.end());
+        std::string countsCsv;
+        for (size_t i = 0; i < countsSorted.size(); ++i) {
+            if (i) countsCsv += ',';
+            countsCsv += std::to_string(countsSorted[i].first) + ":" + std::to_string(countsSorted[i].second);
+        }
         out << "\n[vp]\n"
             << "vpowner=" << vpOwnerCsv << "\n"
             << "victory_pts=" << save.state.vpAccrued[0] << "," << save.state.vpAccrued[1] << "\n"  // [format doc sav.md:23]
             << "vphexvalue=" << save.state.vpHexValue[0] << "," << save.state.vpHexValue[1] << "\n"
+            << "pts_from_VPs=" << save.state.vpFromHexes[0] << "," << save.state.vpFromHexes[1] << "\n"  // [format doc sav.md:23]
+            << "hexvp=" << hexVpCsv << "\n"
+            << "meleevpcount=" << countsCsv << "\n"
             << "supplypool=" << save.state.supplyPool[0] << "," << save.state.supplyPool[1] << "\n"
             // Per-side morale pool (battle_state.h's own moralePool citation,
             // Stage 10 Task 7/8): the SAME `.SAF` `morale=` key the original
@@ -554,6 +587,25 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
             }
             readPairInto(vpSec, "victory_pts", save.state.vpAccrued);
             readPairInto(vpSec, "vphexvalue", save.state.vpHexValue);
+            readPairInto(vpSec, "pts_from_VPs", save.state.vpFromHexes);
+            // hexvp= hex:a:b and meleevpcount= hex:n (version 5); absent in older files.
+            for (const std::string& tok : csvSplitStrings(vpSec.optValue("hexvp", ""))) {
+                const std::vector<std::string> parts = splitOn(tok, ':');
+                if (parts.size() != 3) return fail("invalid hex VP entry");
+                const int hex = parseInt(parts[0], "hex VP hex");
+                if (!save.state.vpPairs.emplace(hex, std::array<int, 2>{parseInt(parts[1], "hex VP value"),
+                                                                       parseInt(parts[2], "hex VP value")})
+                         .second)
+                    return fail("duplicate hex VP entry");
+            }
+            for (const std::string& tok : csvSplitStrings(vpSec.optValue("meleevpcount", ""))) {
+                const std::vector<std::string> parts = splitOn(tok, ':');
+                if (parts.size() != 2) return fail("invalid melee VP count entry");
+                if (!save.state.meleeVpCounts
+                         .emplace(parseInt(parts[0], "melee VP hex"), parseInt(parts[1], "melee VP count"))
+                         .second)
+                    return fail("duplicate melee VP count entry");
+            }
             readPairInto(vpSec, "supplypool", save.state.supplyPool);
             readPairInto(vpSec, "moralepool", save.state.moralePool);
         }

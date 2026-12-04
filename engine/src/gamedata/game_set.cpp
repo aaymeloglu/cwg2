@@ -208,6 +208,7 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
     const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
     set.branches = loadBranchTable(paths.spreadDir() / "BRANCH.TXT");
     set.ranks = loadRankTable(paths.spreadDir() / "RANK.TXT");
+    set.vpRules = loadVpRules(paths.execDir);
     set.roster = resolveRoster(std::move(units), std::move(leaders), std::move(orgs), unitTypes,
                                weapons);
     set.placement = buildPlacement(set.roster.units);

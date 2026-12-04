@@ -49,4 +49,11 @@ inline bool unitTypeCanCharge(const BattleUnit& u, const SpreadTable& unitTypes)
 // std::lround", dyntrace cross-check).
 inline int roundHalfAway(double x) { return int(std::lround(x)); }
 
+// 00475280: a ceiling away from zero with a 1e-9 slack, x >= 0 -> (int)(x + 0.999999999), else
+// (int)(x - 0.999999999), truncating (__ftol, RC = chop). Not roundHalfAway. pins-vp.md §3.
+inline int ceilAwaySlack(double x) {
+    constexpr double kSlack = 0.999999999;  // [0x4ea3f8]
+    return int(x >= 0 ? x + kSlack : x - kSlack);
+}
+
 }  // namespace cwg2

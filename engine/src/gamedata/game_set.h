@@ -12,6 +12,7 @@
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
 #include "gamedata/spread.h"
+#include "gamedata/vp_rules.h"
 
 namespace cwg2 {
 
@@ -157,6 +158,10 @@ struct ScenarioSet {
     // buildBattleState copies the rank bands the leader chain needs into each org.
     BranchTable branches;
     RankTable ranks;
+    // Civilwar.ini's [main] VP constants (loadVpRules(paths.execDir)), a process-wide fact carried here so
+    // every battle built or restored from this set takes them; buildBattleState copies them into the state.
+    // A set built by hand holds VpRules{} (all 0), as a missing INI does.
+    VpRules vpRules;
     // Stage 9 T4: the .NSC path this set was loaded from (loadScenarioSet's
     // own `manifestPath` argument, stashed here) -- ScenarioManifest itself
     // only names its SIBLING files (scenario=.scf, maphex=.mhx, ...), never

@@ -208,6 +208,9 @@ struct BattleState {
     // The .SCF `level=` key ([0x4ec18c]); 0044acf0 reads it (commandingHqUnit). A load-time fact:
     // not saved, restoreBattle takes the scenario's.
     int scenarioLevel = 0;
+    // Civilwar.ini's [main] VP constants (ScenarioSet::vpRules, 0045ab90). A load-time fact: not saved,
+    // restoreBattle takes the current one.
+    VpRules vpRules;
     int turn = 1;
 
     // The cell owner byte +0x3c, sparse: an absent hex is kUnownedHex (exact, since nothing stores 2
@@ -216,7 +219,18 @@ struct BattleState {
     // Seeded at load (buildBattleState): each empty hex at .MHX field 7, each occupied hex by its
     // occupant (00412b90 at 40556f; orders.md "Stage 29 — #77").
     std::unordered_map<int, int> vpOwner;
+    // vpAccrued = [0x7d0fb0] g_BattleVpBySide (victory_pts=, the grade); vpHexValue = [0x4ec1a4], the .SCF
+    // VP= field, equal to vpAccrued all battle (same writers; pins-vp.md §4.1). Both start at the .SCF
+    // VP= pair (00405080 405512..405522, §4.2).
     std::array<int, 2> vpAccrued{}, vpHexValue{};
+    // [0x7d0fb8] pts_from_VPs: the per-half held-hex accrual alone (45a911), zeroed at load (4054fc..405510).
+    std::array<int, 2> vpFromHexes{};
+    // The live per-hex VP state, sparse over the map: the cell's list8 pair (+0x40/+0x44, .MHX field 8)
+    // and its melee-attack counter (+0xa4, .MHX field 20). Battle-time writers: 0045a7b0 (melee) and
+    // 0045a960 (drift) only (pins-vp.md §7). An absent hex holds the map's value; read through the
+    // accessors below. Saved; the original's save writes the grid back with fields 8 and 20.
+    std::unordered_map<int, std::array<int, 2>> vpPairs;
+    std::unordered_map<int, int> meleeVpCounts;
     std::array<int, 2> supplyPool{}; // .SCF supply; oracle BULL1 10000/40000
     // Per-side morale pool (g_SideMoralePool, `004ec19c`/`004ec1a0` -- Stage 10
     // Task 7 pin, re/notes/combat.md): seeded from the .SCF/.SAF `morale=`
@@ -251,6 +265,14 @@ struct BattleState {
         const auto it = vpOwner.find(hexId);
         return it == vpOwner.end() ? kUnownedHex : it->second;
     }
+    // The live list8 pair of `hexId`: the battle's entry, else the map's field 8 ({0,0} off the map).
+    std::array<int, 2> vpPairAt(const ScenarioMap& map, int hexId) const;
+    // vpPairAt(map, hexId)[side]; 0 for a side outside 0..1.
+    int vpValueAt(const ScenarioMap& map, int hexId, int side) const;
+    void setVpPair(int hexId, std::array<int, 2> pair) { vpPairs[hexId] = pair; }
+    // The live +0xa4 counter of `hexId`: the battle's entry, else the map's field 20 (0 off the map).
+    int meleeVpCountAt(const ScenarioMap& map, int hexId) const;
+    void setMeleeVpCount(int hexId, int n) { meleeVpCounts[hexId] = n; }
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
     // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper tests
     // +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching sites in each
