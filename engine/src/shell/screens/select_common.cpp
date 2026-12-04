@@ -4,6 +4,7 @@
 #include <sstream>
 #include <vector>
 
+#include "render/blit.h"
 #include "render/palette.h"   // nearestIndex
 #include "ui/font_atlas.h"
 
@@ -81,6 +82,20 @@ void drawParagraph(IndexedFramebuffer& fb, const FontAtlas& font,
         font.drawText(fb, panel.x + hInset, y, line, ink);
         y += lay.pitch;
     }
+}
+
+void drawFlags(IndexedFramebuffer& fb, const IndexedImage& startj, ArmySide chosen) {
+    // STARTJ cuts (0x4f3b98): Confederate faded (28,23), full (201,23); Union faded (291,20),
+    // full (473,20). The middle cuts (114,23) and (381,19) are not drawn by the port.
+    constexpr Rect kConfFaded{28, 23, 82, 64};
+    constexpr Rect kConfFull{201, 23, 82, 64};
+    constexpr Rect kUnionFaded{291, 20, 84, 72};
+    constexpr Rect kUnionFull{473, 20, 84, 72};
+    const Rect conf = chosen == ArmySide::Confederate ? kConfFull : kConfFaded;
+    const Rect us = chosen == ArmySide::Union ? kUnionFull : kUnionFaded;
+    blitImageRect(fb, startj, conf.x, conf.y, conf.w, conf.h, kFlagSlotConfederate.x,
+                  kFlagSlotConfederate.y, true);
+    blitImageRect(fb, startj, us.x, us.y, us.w, us.h, kFlagSlotUnion.x, kFlagSlotUnion.y, true);
 }
 
 ThumbColors resolveThumbColors(const std::array<Color, 256>& pal) {

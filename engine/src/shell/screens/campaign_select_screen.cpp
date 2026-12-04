@@ -2,13 +2,17 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <exception>
 #include <iterator>
 #include <string>
 
 #include "assets/lbm.h"
 #include "gamedata/game_set.h"
+#include "gamedata/resolve_sibling.h"
+#include "gamedata/scenario.h"
 #include "render/blit.h"
+#include "shell/campaign_flow.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
@@ -29,24 +33,20 @@ constexpr int kScreenW = 640;
 constexpr Rect kWell{10, 101, 229, 152};
 
 // The campaign-overview painting. The .MRT is a 640x480 image whose framed art
-// occupies its top-left corner (index-0 elsewhere); blitting it colour-keyed at
-// this origin lands the baked gold frame in the painting area, top-aligned with
-// the well. Derived by matching DEFAULT.MRT to re/oracle/05-campaign-select.png
-// (the .MRT's own gold-frame corner sits at ~(320,103) on screen; its frame is
-// at (66,3) inside the .MRT, giving this 1:1 blit origin). Pixel-exact placement
-// is a Task 22 fidelity check; the engine blits 1:1 (no scaling).
-constexpr int kPaintingOriginX = 254;
-constexpr int kPaintingOriginY = 100;
-// The on-screen gold-frame rect (outer), for tests/reference only — the painting
-// is drawn from the .MRT, which carries this frame; nothing is drawn from here.
-constexpr Rect kPaintingFrame{320, 103, 261, 151};
+// occupies its top-left corner (index-0 elsewhere). 004d7ba0 blits its
+// (0,0,388,155) cut colour-keyed at (0xf1,0x62) (bytes, table 0x4ff470;
+// pins-screens §2.9 / D2); capture 05's frame gives about (243,101).
+constexpr int kPaintingOriginX = 241;
+constexpr int kPaintingOriginY = 98;
+constexpr int kPaintingCutW = 388;
+constexpr int kPaintingCutH = 155;
+// The on-screen gold-frame rect (outer), for tests/reference only: the .MRT's own
+// frame sits at about (66,3) inside it. Nothing is drawn from this rect.
+constexpr Rect kPaintingFrame{kPaintingOriginX + 66, kPaintingOriginY + 3, 261, 151};
 
-// Flag pickers: fixed on-screen slot per side; the ATLAS SOURCE selects the
-// variant (faded when the side isn't chosen, full-colour when it is).
-constexpr Rect kFlagConf{28, 23, 82, 64};
-constexpr Rect kFlagConfFull{201, 23, 82, 64};
-constexpr Rect kFlagUnion{473, 20, 84, 72};
-constexpr Rect kFlagUnionFaded{291, 20, 84, 72};
+// Flag pickers: the shared slots (select_common.h, pins-screens §2.1 / D1).
+constexpr Rect kFlagConf = parchment::kFlagSlotConfederate;
+constexpr Rect kFlagUnion = parchment::kFlagSlotUnion;
 
 // Gold instruction panel (static welcome text).
 constexpr Rect kInstrPanel{104, 267, 432, 79};
@@ -68,6 +68,29 @@ constexpr uint8_t kStatusFill = 128;  // dark red status strip
 // The scrollbar thumb is a raised gold bevel resolved from the live palette
 // (parchment::resolveThumbColors), not a fixed index.
 
+// 004d72d0's START refusal (pins-screens §2.1 / D6): modal 0x66, untitled, with
+// id 683 on campaign select whichever of the flag or the campaign is missing (the
+// phase picks the string, 4d7308..4d7341). Verbatim RT_STRING 683.
+constexpr const char* kStartRefusal =
+    "General, you must select a Flag and a Campaign before Starting.\n"
+    "Make sure the Options are to your liking.\n"
+    "Some choices can only be made prior to play.";
+
+// The battle-choice screen's strings (pins-screens §2.4), verbatim RT_STRING ids.
+constexpr const char* kChoiceHeading = "PLEASE CHOOSE YOUR NEXT BATTLE";  // 702, uppercase as drawn
+constexpr Rect kChoiceHeadingRect{239, 30, 162, 68};                       // (239,30)-(401,98)
+constexpr const char* kChoiceListHeader = "BATTLES";                       // 703
+// 704: the description panel with nothing highlighted.
+const char* kChoiceInstructions[] = {
+    "You must choose which battle to fight next.",
+    "Select your choice from the list.",
+};
+// 0045a550 with nothing highlighted: modal 0x66 with id 669 (the 0x5e127c slot).
+constexpr const char* kChoiceRefusal =
+    "Sir, you must choose a Flag and a Scenario before starting.\n"
+    "Make sure the Options are to your liking,\n"
+    "as some can only be set before the battle.";
+
 // The static instruction paragraph (shellflow.md row 6 / capture 05 wording).
 // UI chrome text, not game data — safe to author here (English/ASCII shell).
 const char* kInstructions[] = {
@@ -79,6 +102,18 @@ const char* kInstructions[] = {
     "Press the Options button to set game options prior to play.",
     "When your selections are complete, press Start to begin.",
 };
+
+// The static paragraph in the gold panel, vertically centred.
+template <size_t N>
+void drawInstructions(IndexedFramebuffer& fb, const FontAtlas& f, const char* (&lines)[N]) {
+    const parchment::InstructionLayout lay =
+        parchment::instructionLayout(kInstrPanel.h, f.height(), static_cast<int>(N));
+    int iy = kInstrPanel.y + lay.topInset;
+    for (const char* line : lines) {
+        f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
+        iy += lay.pitch;
+    }
+}
 
 }  // namespace
 
@@ -98,9 +133,12 @@ Rect CampaignSelectScreen::buttonRect(int id) {
 
 void CampaignSelectScreen::enter(AppContext& ctx) {
     artLoaded_ = false;
-    campaigns_.clear();
+    choice_ = ctx.campaign && !ctx.campaign->pendingChoices.empty();
+    rowNames_.clear();
     descriptions_.clear();
     mrtPaths_.clear();
+    cmpPaths_.clear();
+    choiceStems_.clear();
     defaultMrt_.clear();
     painting_ = IndexedImage{};
     list_ = ListBox(kWell);
@@ -128,16 +166,58 @@ void CampaignSelectScreen::enter(AppContext& ctx) {
         ctx.screens->showNotice(ctx, e.what());
     }
 
+    if (choice_) {
+        // The choice screen shows the running campaign's side, fixed (00459dc0 copies
+        // g_CampaignSideFlag), and cannot change it.
+        side_ = ctx.campaign->side == 0 ? ArmySide::Confederate : ArmySide::Union;
+        buildChoiceList(ctx);
+    } else {
+        buildCampaignList(ctx);
+    }
+
+    // Build the skinned list well. The gold frame + gutter are baked into STARTJ,
+    // so the ListBox draws no chrome of its own; rows use the readable menu font
+    // (FIX: list-font), the dark selection bar with cream ink, and a raised gold
+    // thumb (FIX: scrollbar). kSelFill is the protected dark bar index — using a
+    // raw-resolved black instead would let showPainting's .MRT overlay recolour
+    // it (it is not in chromeIndex_); the oracle shows no selected row to match,
+    // so the existing protected dark fill stands. Thumb golds resolve here.
+    const parchment::ThumbColors tc =
+        parchment::resolveThumbColors(ctx.palette.master());
+    listSkin_.emplace(ctx.menuFont.get(), kInkDark, kInkLight, kSelFill,
+                      tc.face, tc.lite, tc.dark);
+    list_.setSkin(&*listSkin_);
+    list_.setItems(rowNames_);
+
+    // At rest (no selection) the screen shows DEFAULT.MRT, the no-selection
+    // overview art (capture 05). Its absence is non-fatal — the frame just stays
+    // empty until a campaign is picked — so this is guarded separately from the
+    // hard BACKDRP5/STARTJ load above. The choice screen shows the running
+    // campaign's own .MRT throughout (0045a3d0).
+    if (artLoaded_) {
+        defaultMrt_ = choice_ ? resolveSiblingCaseInsensitive(ctx.paths.campaignDir(),
+                                                              ctx.campaign->info.portrait)
+                              : ctx.paths.campaignDir() / "DEFAULT.MRT";
+        showPainting(ctx, defaultMrt_);
+    }
+
+    updateStatus();
+    // Hand cursor everywhere on the select screens, buttons included (row 9).
+    if (ctx.cursor) ctx.cursor->setShape(0);
+}
+
+void CampaignSelectScreen::buildCampaignList(AppContext& ctx) {
     // Populate the single list from the campaign corpus. listCampaigns() sorts
     // by fullName (the UI order); a corrupt campaign becomes a `problems` entry
     // rather than aborting the listing.
     try {
         Listing<CampaignListEntry> listing = listCampaigns(ctx.paths);
         for (const CampaignListEntry& e : listing.entries) {
-            campaigns_.push_back(e.info.fullName);
+            rowNames_.push_back(e.info.fullName);
             descriptions_.push_back(e.info.description);  // shown on selection
             // The overview .MRT is the campaign's "portrait" sibling (same dir).
             mrtPaths_.push_back(e.cmpPath.parent_path() / e.info.portrait);
+            cmpPaths_.push_back(e.cmpPath);
         }
         if (!listing.problems.empty()) {
             std::string msg = "Some campaigns could not be read:\n";
@@ -160,33 +240,38 @@ void CampaignSelectScreen::enter(AppContext& ctx) {
         // Only raise if the art path didn't already put up a notice.
         if (!ctx.screens->noticeOpen()) ctx.screens->showNotice(ctx, e.what());
     }
+}
 
-    // Build the skinned list well. The gold frame + gutter are baked into STARTJ,
-    // so the ListBox draws no chrome of its own; rows use the readable menu font
-    // (FIX: list-font), the dark selection bar with cream ink, and a raised gold
-    // thumb (FIX: scrollbar). kSelFill is the protected dark bar index — using a
-    // raw-resolved black instead would let showPainting's .MRT overlay recolour
-    // it (it is not in chromeIndex_); the oracle shows no selected row to match,
-    // so the existing protected dark fill stands. Thumb golds resolve here.
-    const parchment::ThumbColors tc =
-        parchment::resolveThumbColors(ctx.palette.master());
-    listSkin_.emplace(ctx.menuFont.get(), kInkDark, kInkLight, kSelFill,
-                      tc.face, tc.lite, tc.dark);
-    list_.setSkin(&*listSkin_);
-    list_.setItems(campaigns_);
-
-    // At rest (no selection) the screen shows DEFAULT.MRT, the no-selection
-    // overview art (capture 05). Its absence is non-fatal — the frame just stays
-    // empty until a campaign is picked — so this is guarded separately from the
-    // hard BACKDRP5/STARTJ load above.
-    if (artLoaded_) {
-        defaultMrt_ = ctx.paths.campaignDir() / "DEFAULT.MRT";
-        showPainting(ctx, defaultMrt_);
+void CampaignSelectScreen::buildChoiceList(AppContext& ctx) {
+    struct Row {
+        std::string name, description, stem;
+    };
+    std::vector<Row> rows;
+    std::string problems;
+    for (const std::string& token : ctx.campaign->pendingChoices) {
+        try {
+            const ScenarioInfo info = loadScenarioInfo(
+                resolveSiblingCaseInsensitive(ctx.paths.scenarioDir(), token + ".SCF"));
+            rows.push_back({info.fullName, info.shortDescription, token});
+        } catch (const std::exception& e) {
+            problems += token + ": " + e.what() + "\n";
+        }
     }
-
-    updateStatus();
-    // Hand cursor everywhere on the select screens, buttons included (row 9).
-    if (ctx.cursor) ctx.cursor->setShape(0);
+    // 00459f20 sorts the rows with 0045a210: _strcmpi over the .SCF full_filename.
+    std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        return std::lexicographical_compare(
+            a.name.begin(), a.name.end(), b.name.begin(), b.name.end(), [](char x, char y) {
+                return std::tolower(static_cast<unsigned char>(x)) <
+                       std::tolower(static_cast<unsigned char>(y));
+            });
+    });
+    for (Row& r : rows) {
+        rowNames_.push_back(std::move(r.name));
+        descriptions_.push_back(std::move(r.description));
+        choiceStems_.push_back(std::move(r.stem));
+    }
+    if (!problems.empty())
+        ctx.screens->showNotice(ctx, "Some battles could not be read:\n" + problems);
 }
 
 void CampaignSelectScreen::showPainting(AppContext& ctx,
@@ -216,7 +301,7 @@ void CampaignSelectScreen::showPainting(AppContext& ctx,
 
 void CampaignSelectScreen::updateStatus() {
     if (list_.selected() < 0) {
-        status_ = "Select A Campaign";
+        status_ = choice_ ? "Select a Battle" : "Select A Campaign";  // 705 / the port's own
     } else if (side_ == ArmySide::None) {
         status_ = "Choose Which Army You Will Command";
     } else {
@@ -226,17 +311,58 @@ void CampaignSelectScreen::updateStatus() {
 
 void CampaignSelectScreen::syncSelection(AppContext& ctx) {
     const int sel = list_.selected();
-    if (sel != lastSel_) {
-        lastSel_ = sel;
+    // The choice screen keeps the run's own .MRT up whatever is highlighted.
+    if (sel != lastSel_ && !choice_) {
         if (sel >= 0)
             showPainting(ctx, mrtPaths_[sel]);      // the selection's overview art
         else if (!defaultMrt_.empty())
             showPainting(ctx, defaultMrt_);         // back to the no-selection default
     }
+    lastSel_ = sel;
     updateStatus();
 }
 
+void CampaignSelectScreen::start(AppContext& ctx) {
+    const int sel = list_.selected();
+    if (choice_) {
+        // 0045a550: nothing highlighted raises 669; otherwise the pick's stem becomes
+        // g_NextBattleName and the campaign goes on (PR 1: straight to its briefing).
+        if (sel < 0) {
+            ctx.screens->showNotice(ctx, kChoiceRefusal);
+            return;
+        }
+        CampaignAdvance pick;
+        pick.step = CampaignStep::kNextBattle;
+        pick.nextStem = choiceStems_[static_cast<size_t>(sel)];
+        routeCampaignAdvance(ctx, pick);
+        // [0x4ed188] is cleared by the commit (45a6ad); a failed load has already
+        // ended the campaign.
+        if (ctx.campaign) ctx.campaign->pendingChoices.clear();
+        return;
+    }
+    if (sel < 0 || side_ == ArmySide::None) {
+        ctx.screens->showNotice(ctx, kStartRefusal);
+        return;
+    }
+    // scf.md "first_player side assignment": 0 = Confederate, 1 = Union.
+    const int side = side_ == ArmySide::Confederate ? 0 : 1;
+    std::string error;
+    if (!beginCampaign(ctx, cmpPaths_[static_cast<size_t>(sel)], side, &error))
+        ctx.screens->showNotice(ctx, error);
+}
+
 void CampaignSelectScreen::onClick(AppContext& ctx, int x, int y) {
+    if (kBtnStartRect.contains(x, y)) {
+        start(ctx);
+        return;
+    }
+    // The choice screen has START only: no OPTIONS or BACK plate, and no command
+    // behind the flags (pins-screens §2.4).
+    if (choice_) {
+        if (kWell.contains(x, y)) list_.handleEvent(UiEvent::mouseDown(x, y));
+        return;
+    }
+
     // Buttons first (they sit over the parchment, no overlap with the well).
     if (kBtnOptionsRect.contains(x, y)) {
         ctx.screens->requestPhase(GamePhase::Options);
@@ -246,19 +372,6 @@ void CampaignSelectScreen::onClick(AppContext& ctx, int x, int y) {
         ctx.screens->requestPhase(GamePhase::MainMenu);
         return;
     }
-    if (kBtnStartRect.contains(x, y)) {
-        if (list_.selected() >= 0 && side_ != ArmySide::None) {
-            ctx.screens->showNotice(
-                ctx, "This is the Stage 4 shell — campaign play arrives in "
-                     "Stage 8.");
-        } else {
-            // Not ready: no phase change. The status line already names the
-            // missing step (pick a campaign, or choose an army), so refresh it.
-            updateStatus();
-        }
-        return;
-    }
-
     // Army pickers.
     if (kFlagConf.contains(x, y)) {
         side_ = ArmySide::Confederate;
@@ -280,7 +393,8 @@ void CampaignSelectScreen::onClick(AppContext& ctx, int x, int y) {
 void CampaignSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::KeyDown) {
         if (e.keycode == UiKey::Escape) {
-            ctx.screens->requestPhase(GamePhase::MainMenu);  // = BACK
+            // = BACK; the choice screen has none, so a battle must be chosen.
+            if (!choice_) ctx.screens->requestPhase(GamePhase::MainMenu);
             return;
         }
         // The vertical/Home/End keys drive the list; the ListBox owns the
@@ -314,26 +428,20 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                       kWell.y, true);
         blitImageRect(fb, atlas_, kInstrPanel.x, kInstrPanel.y, kInstrPanel.w,
                       kInstrPanel.h, kInstrPanel.x, kInstrPanel.y, true);
-        // Flags: faded until that side is chosen, full-colour once it is.
-        // TODO(fidelity, Task 22): the polarity is unverified (same as battle
-        // select — the at-rest oracle shows both flags saturated and the
-        // selected state was never captured); flip the faded/full mapping if the
-        // fixed oracle shows the original fades the unchosen side after a pick.
-        const Rect conf =
-            side_ == ArmySide::Confederate ? kFlagConfFull : kFlagConf;
-        blitImageRect(fb, atlas_, conf.x, conf.y, conf.w, conf.h, kFlagConf.x,
-                      kFlagConf.y, true);
-        const Rect us = side_ == ArmySide::Union ? kFlagUnion : kFlagUnionFaded;
-        blitImageRect(fb, atlas_, us.x, us.y, us.w, us.h, kFlagUnion.x,
-                      kFlagUnion.y, true);
-        for (const Rect& b : {kBtnOptionsRect, kBtnBackRect, kBtnStartRect})
-            blitImageRect(fb, atlas_, b.x, b.y, b.w, b.h, b.x, b.y, true);
-        // The campaign-overview painting. The .MRT supplies its own gold frame +
-        // parchment margin; index 0 is the colour key so only the framed art
-        // draws. A 1:1 blit at the fixed origin (no scaling) — the .MRT is
-        // authored at screen scale.
+        // Flags: the chosen side full, the other faded; nothing chosen shows both
+        // faded (capture 05; the 0x4f3b98 sprite table, pins-screens §2.1). The
+        // choice screen shows the running campaign's side.
+        parchment::drawFlags(fb, atlas_, side_);
+        blitImageRect(fb, atlas_, kBtnStartRect.x, kBtnStartRect.y, kBtnStartRect.w,
+                      kBtnStartRect.h, kBtnStartRect.x, kBtnStartRect.y, true);
+        if (!choice_)
+            for (const Rect& b : {kBtnOptionsRect, kBtnBackRect})
+                blitImageRect(fb, atlas_, b.x, b.y, b.w, b.h, b.x, b.y, true);
+        // The campaign-overview painting: 004d7ba0's (0,0,388,155) cut of the .MRT,
+        // index 0 the colour key, 1:1 at the fixed origin.
         if (painting_.width > 0)
-            blitImage(fb, painting_, kPaintingOriginX, kPaintingOriginY, true);
+            blitImageRect(fb, painting_, 0, 0, kPaintingCutW, kPaintingCutH,
+                          kPaintingOriginX, kPaintingOriginY, true);
     } else {
         fb.clear(0);
     }
@@ -349,15 +457,28 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // font.
     if (ctx.menuFont) {
         const FontAtlas& f = *ctx.menuFont;
-        parchment::drawCentered(fb, f, kScreenW / 2, 24, "WHICH ARMY", kInkDark);
-        parchment::drawCentered(fb, f, kScreenW / 2, 40, "WILL YOU", kInkDark);
-        parchment::drawCentered(fb, f, kScreenW / 2, 56, "COMMAND?", kInkDark);
+        if (choice_) {
+            // 702 in its (239,30)-(401,98) rect, wrapped and centred, the same
+            // 16px pitch as the select heading's three lines.
+            const std::vector<std::string> lines =
+                wrapText(f, kChoiceHeading, kChoiceHeadingRect.w);
+            int hy = kChoiceHeadingRect.y +
+                     (kChoiceHeadingRect.h - static_cast<int>(lines.size()) * 16) / 2;
+            for (const std::string& line : lines) {
+                parchment::drawCentered(fb, f, kScreenW / 2, hy, line, kInkDark);
+                hy += 16;
+            }
+        } else {
+            parchment::drawCentered(fb, f, kScreenW / 2, 24, "WHICH ARMY", kInkDark);
+            parchment::drawCentered(fb, f, kScreenW / 2, 40, "WILL YOU", kInkDark);
+            parchment::drawCentered(fb, f, kScreenW / 2, 56, "COMMAND?", kInkDark);
+            parchment::drawCentered(fb, f, kBtnOptionsRect.x + kBtnOptionsRect.w / 2,
+                                    kBtnOptionsRect.y + 10, "OPTIONS", kInkDark);
+            parchment::drawCentered(fb, f, kBtnBackRect.x + kBtnBackRect.w / 2,
+                                    kBtnBackRect.y + 10, "BACK", kInkDark);
+        }
         parchment::drawCentered(fb, f, kWell.x + kWell.w / 2, kWell.y - 14,
-                                "CAMPAIGNS", kInkDark);
-        parchment::drawCentered(fb, f, kBtnOptionsRect.x + kBtnOptionsRect.w / 2,
-                                kBtnOptionsRect.y + 10, "OPTIONS", kInkDark);
-        parchment::drawCentered(fb, f, kBtnBackRect.x + kBtnBackRect.w / 2,
-                                kBtnBackRect.y + 10, "BACK", kInkDark);
+                                choice_ ? kChoiceListHeader : "CAMPAIGNS", kInkDark);
         parchment::drawCentered(fb, f, kBtnStartRect.x + kBtnStartRect.w / 2,
                                 kBtnStartRect.y + 10, "START", kInkDark);
         parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
@@ -369,15 +490,10 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         if (sel >= 0 && sel < static_cast<int>(descriptions_.size()) &&
             !descriptions_[sel].empty()) {
             parchment::drawParagraph(fb, f, kInstrPanel, descriptions_[sel], kInkDark);
+        } else if (choice_) {
+            drawInstructions(fb, f, kChoiceInstructions);
         } else {
-            const int lines = static_cast<int>(std::size(kInstructions));
-            const parchment::InstructionLayout lay =
-                parchment::instructionLayout(kInstrPanel.h, f.height(), lines);
-            int iy = kInstrPanel.y + lay.topInset;
-            for (const char* line : kInstructions) {
-                f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
-                iy += lay.pitch;
-            }
+            drawInstructions(fb, f, kInstructions);
         }
     }
 

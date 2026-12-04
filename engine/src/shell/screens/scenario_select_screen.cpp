@@ -33,13 +33,9 @@ constexpr int kScreenW = 640;
 constexpr Rect kWellLeft{10, 101, 229, 152};    // HISTORICAL
 constexpr Rect kWellRight{401, 101, 229, 152};  // ALTERNATE
 
-// Flag pickers: a fixed on-screen slot per side; the ATLAS SOURCE selects the
-// variant (faded when the side isn't chosen, full-colour when it is). The three
-// packed atlas cells per side are faded / mid / full; the port uses faded+full.
-constexpr Rect kFlagConf{28, 23, 82, 64};    // screen slot (Confederate)
-constexpr Rect kFlagConfFull{201, 23, 82, 64};  // atlas source when selected
-constexpr Rect kFlagUnion{473, 20, 84, 72};  // screen slot (US) == its atlas home
-constexpr Rect kFlagUnionFaded{291, 20, 84, 72};  // atlas source when NOT selected
+// Flag pickers: the shared slots (select_common.h, pins-screens §2.1 / D1).
+constexpr Rect kFlagConf = parchment::kFlagSlotConfederate;
+constexpr Rect kFlagUnion = parchment::kFlagSlotUnion;
 
 // Gold instruction panel (static welcome text).
 constexpr Rect kInstrPanel{104, 267, 432, 79};
@@ -348,17 +344,8 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         blitImageRect(fb, atlas_, kInstrPanel.x, kInstrPanel.y, kInstrPanel.w,
                       kInstrPanel.h, kInstrPanel.x, kInstrPanel.y, true);
         // Flags: faded until that side is chosen, full-colour once it is.
-        // Polarity confirmed (battlefield.md S1, Task 10.5): clicking a flag
-        // fills it with full colour; the unselected side stays faded. No
-        // name-fill or other side effect exists ("name-fill-on-select" was a
-        // Stage 4 guess, dropped).
-        const Rect conf =
-            side_ == ArmySide::Confederate ? kFlagConfFull : kFlagConf;
-        blitImageRect(fb, atlas_, conf.x, conf.y, conf.w, conf.h, kFlagConf.x,
-                      kFlagConf.y, true);
-        const Rect us = side_ == ArmySide::Union ? kFlagUnion : kFlagUnionFaded;
-        blitImageRect(fb, atlas_, us.x, us.y, us.w, us.h, kFlagUnion.x,
-                      kFlagUnion.y, true);
+        // Polarity confirmed (battlefield.md S1, Task 10.5; pins-screens §2.1).
+        parchment::drawFlags(fb, atlas_, side_);
         // Bottom plates.
         for (const Rect& b : {kBtnOptionsRect, kBtnBackRect, kBtnStartRect})
             blitImageRect(fb, atlas_, b.x, b.y, b.w, b.h, b.x, b.y, true);
