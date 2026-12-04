@@ -55,17 +55,23 @@ KILLED    004ad510 overwrites a held f18  [engine/src/rules/leader_replacement.c
 KILLED    004ad510 never fills f18  [engine/src/rules/leader_replacement.cpp; tests '[stage40]']
             failed: fillOrgCommand (004ad5b0): the commander only, f18 only when empty, no unit (004ad510)
             failed: fillOrgCommand: the tier-2 refill recurses through 004ad5b0, so it fills an empty f18 too, and can mint (4ad5fe..4ad606)
+            failed: [stage40-merge] fillVacancies mints for vacant posts in table order, one draw each
 KILLED    004ac790 pushes L's +0x84 (the faithful org-id write)  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: 004ac790: a returning leader who is not his org's f18 goes into its pool; with no room his +0x84 is cleared
 KILLED    004ac790 pushes a leader already in the pool again  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: 004ac790: a returning leader who is not his org's f18 goes into its pool; with no room his +0x84 is cleared
 KILLED    633 writes the 700 header at a vacated post  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: temporary commands: 633 for a leader out, wounded this battle, health 20..98; no state change
+KILLED    004ac790's not-found branch leaves T in command (the faithful #201)  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
+            failed: returns to duty: 632, and 004ac790 sends the temporary commander back to his f18 org and reinstates the returning leader
+            failed: returns to duty when the temporary commander is no org's f18: he goes to the pool (or loses his +0x84), and the returning leader takes his post back (DEVIATION #201)
+KILLED    004ac790 leaves a vacated post vacant (the faithful #201)  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
+            failed: returns to duty at a vacated post: no 632, no temporary commander to send back, L takes the post back (DEVIATION #189, #201)
 KILLED    the mint's uniqueness check ignores the side  [engine/src/rules/leader_replacement.cpp; tests '[stage40]']
             failed: 00462f90's name: k counts up from 0 past every same-side leader with that exact name (0041d5a0)
 KILLED    637 keeps the leader's health  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: 637: health 1..19 retires the leader (health := 0); his org is refilled only if he commands it
 KILLED    the rename copies 0x28 characters  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: the 640 copy keeps 0x27 characters of the new name
-23/23 killed
+25/25 killed
 after restore, '[stage40]': PASS
