@@ -518,7 +518,7 @@ is the leader's rank index (`[0x7d0d04]` base), and the only org `+0x64`/`+0xa8`
 - `004ac790` reached from `4ab996` reads the same index as T (`004ac790`'s "o2 `+0x68`"). For a mint T there is
   normally no org whose f18 is T, so it takes the not-found branch: `004adca0(mint id, o2)` when the pool has
   room. L is not reinstated, and `+0x64` stays 99999 through the reload's relink, whose self hit on L's f18
-  skips the install (`4ad91a`, #201); the reload's vacancy fill `004ad4d0` then fills it (§2.5, pins-reload §4).
+  skips the install (`4ad91a`, #201); the reload's vacancy fill `004ad4d0` then fills it (§2.5, pins-reload §4). The port reinstates L here (deviations row 18).
 - The promotions loop has the same pattern on f18: `4ab6c1`/`4ab6fa` read org `+0xac` with no `+0xa8` test. A mint
   that became f18 through a §2.7 block in an earlier interlude, and was then vacated, is still tested and
   can be promoted (bytes for the read; the frequency is inferred).
