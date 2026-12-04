@@ -117,6 +117,10 @@ void clickCenter(ScreenManager& s, AppContext& ctx, const Rect& r) {
     s.handleEvent(ctx, UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
 }
 
+// The hospital report's done (0x4eb1f8's cmd 3 widget). A whole click: lane D's screen acts on the
+// left MouseDown in it, the seam's placeholder on the MouseUp.
+const Rect kHospitalDone{590, 439, 42, 19};
+
 // scenario_select_test.cpp's own clickAt: ScenarioSelectScreen fires its
 // buttons/flags/rows on MouseDown, not MouseUp (its own documented
 // deviation) -- a MouseUp here would be a second, harmless no-op click.
@@ -450,9 +454,8 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
 
 // main menu → CAMPAIGNS → Bull Run, Union flag, START → Blackburn's Ford briefing → battle → a
 // forced end → the 651 save prompt answered No → the result screen's two clicks → the hospital
-// report (Stage 40) → its done → the next briefing, over the carried army. Every hop but the done
-// goes through ScreenManager::handleEvent/applyPending; the done calls continueAfterHospitalReport,
-// which the screen's own tests cover.
+// report (Stage 40) → its done → the next briefing, over the carried army. Every hop goes through
+// ScreenManager::handleEvent/applyPending.
 // It relies on devOpenEndgameReport going through openEndgameReport (the 651 prompt first, in a
 // campaign), on Escape answering the prompt No, and on the result screen's second click calling
 // continueCampaign.
@@ -526,7 +529,7 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
     REQUIRE(ctx.campaign.has_value());
     CHECK(hospital->text() == ctx.campaign->report.text[1]);
     REQUIRE(ctx.campaign->endedBattle.has_value());
-    continueAfterHospitalReport(ctx);  // done
+    clickCenter(screens, ctx, kHospitalDone);
     REQUIRE_FALSE(screens.noticeOpen());
     screens.applyPending(ctx);
 
@@ -583,7 +586,7 @@ void finishHospitalReport(ScreenManager& s, AppContext& ctx) {
     INFO("phase " << (s.current() ? int(s.current()->phase()) : -1) << ", stem "
                   << (ctx.campaign ? ctx.campaign->currentStem : "(no campaign)"));
     REQUIRE(dynamic_cast<HospitalReportScreen*>(s.current()) != nullptr);
-    continueAfterHospitalReport(ctx);
+    clickCenter(s, ctx, kHospitalDone);
     REQUIRE_FALSE(s.noticeOpen());
     s.applyPending(ctx);
 }
@@ -704,8 +707,8 @@ TEST_CASE("Stage 39: a 651 save loads into the result screen and resumes the cam
 
 // --- Section E: Stage 40, the army across a save in battle 2 -------------------------------------
 // LEES2ND: Chancellorsville (Chance2h) -> Fredericksburg (2fred1..5) -> Gettysburg (Getty1..5); no
-// battle-2 row ends the campaign. Each battle is forced to its end with the dev report; the hospital report's done calls
-// continueAfterHospitalReport (the screen's own tests cover its button).
+// battle-2 row ends the campaign. Each battle is forced to its end with the dev report, and the hospital
+// report's done is clicked.
 namespace {
 
 // The army without the file rows: a save does not hold them (save v7), and nothing reads them.
