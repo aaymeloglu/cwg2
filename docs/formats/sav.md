@@ -93,8 +93,8 @@ box's pips draw; the original's `.SAF` writes it as `.udt` f26, `407eb8`), `mena
 men a unit had when the original deleted it from the roster while the port keeps the slot at 0 men, -1 for
 none) and `menatstart=` (port-only: the unit's men when the battle was built). A file without them reads
 counter 0, `menatremoval` -1 and `menatstart` equal to the saved `men=`. The restore keeps the saved values
-over the scenario's seed. An older version-7 build ignores the keys and loses the counts; the coordinator
-ruled that this does not need a bump.
+over the scenario's seed. An older version-7 build ignores the keys and loses the counts; there is no
+version bump.
 
 `[session] night=` records the day/night art flag at save time. Since Stage 36 (#146)
 the file parser still reads it into `SaveGame::night`, but the restore does not use it:

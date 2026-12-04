@@ -193,9 +193,7 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
         }
     }
     require(state.orgs.size() == authored.orgs.size(), "save org table does not match the scenario");
-    // Load-time facts the save does not hold are the scenario's. Unit fields the save holds stand as
-    // saved, among them the Stage 41 combat counter and the men at removal and at start: the
-    // scenario's seed (.UDT f26, the built men) is not read back over them.
+    // Load-time facts the save does not hold are the scenario's.
     for (size_t i = 0; i < state.orgs.size(); ++i) state.orgs[i].mintNameSuffix = authored.orgs[i].mintNameSuffix;
     // The saved values stand wherever the file holds them: a homeOrgId a replacement wrote in battle
     // is not the scenario's.

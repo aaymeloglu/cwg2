@@ -35,7 +35,7 @@ namespace cwg2 {
 // a version-6 file may carry them; one without them takes the defaults of pins-writeback §9 (a) in
 // restoreBattle.
 // Stage 41 adds the unit keys combatcounter= (+0xd4), menatremoval= and menatstart= under version 7,
-// without a bump (coordinator's call, plan choice 6): an older version-7 build ignores them and loses
+// without a bump: an older version-7 build ignores them and loses
 // the counts, but misreads nothing else. A file without them reads counter 0, no removal (-1) and the
 // saved men as the start.
 inline constexpr int kSaveFormatVersion = 7;

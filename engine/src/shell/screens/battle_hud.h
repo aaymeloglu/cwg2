@@ -102,7 +102,7 @@ struct LeaderBoxStats {
     std::optional<int> health;
     // The panel unit's own +0xd4 (BattleUnit::combatCounter), set with or without a leader: 0049ba10
     // passes the unit to the pips (49bf4b), and no leader test precedes the call (bytes: its only early
-    // returns, 49bac5..49bb03, test the unit).
+    // returns, 49bac5..49bb03, test the unit or the panel selection).
     int combatCounter = 0;
 };
 LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit);
