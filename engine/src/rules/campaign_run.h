@@ -17,6 +17,7 @@ namespace cwg2 {
 struct CampaignBattleRecord {
     std::string fullName;
     int column = 3;  // side-absolute .BTL column 1..5 (1 = Confederate Major)
+    bool operator==(const CampaignBattleRecord&) const = default;
 };
 
 struct CampaignRun {
@@ -24,11 +25,18 @@ struct CampaignRun {
     BattleTable table;           // its .BTL
     int side = 0;                // the human side (g_CampaignSideFlag), 0 = Confederate
     int battleNum = 0;           // [0x5811b4]: 0 for the first battle, +1 at each advance
-    std::string currentStem;     // the battle being (or just) fought
+    // The battle being (or just) fought; the original reads it from the loaded SCF's filename=
+    // (0x4eb958), which equals the .BTL stem on every corpus path. Written by startCampaign, by
+    // advanceCampaign on kNextBattle, and by commitBattleChoice; the shell's staging does not.
+    std::string currentStem;
     std::vector<CampaignBattleRecord> history;
     std::array<int, 2> killed{}, wounded{}, vp{};  // 4ed170 / 4ed178 / 4ed180, by side
     // Shell handoff only (not saved): the battle-choice tokens while the 0x3e3 choice screen is up.
     std::vector<std::string> pendingChoices;
+    // Transient (not saved): set by resumeCampaign from CampaignSave::atBattleEnd. The loaded battle
+    // has already ended (a 651 save), so the shell opens the result screen instead of resuming play:
+    // another End Turn would run closeHalf twice and accrue the last half's VP again.
+    bool resumeAtResult = false;
 };
 
 // What the advance resolves to (004aa150 + 0042d020's sentinel and token tests).
@@ -40,10 +48,11 @@ struct CampaignAdvance {
     std::vector<std::string> choices;  // kChoice: the space tokens, in field order
 };
 
-// The first battle's stem: the first data row under #Battle1 (004a6810, pins-flow §1).
+// The first battle's stem: the data row after the first "#Battle" marker (004a6810, pins-flow §1).
 std::string firstBattleStem(const BattleTable& table);
 
-// Start state for a campaign; resets totals and history (DEVIATION #180).
+// Start state for a campaign: battleNum 0, currentStem = firstBattleStem; totals and history
+// empty (DEVIATION #180).
 CampaignRun startCampaign(CampaignInfo info, BattleTable table, int side);
 
 // The side-absolute .BTL column for a grade tier from the player's side (pins-flow G2).
@@ -55,9 +64,37 @@ void recordBattle(CampaignRun& run, const std::string& fullName, int column,
                   const std::array<int, 2>& vp);
 
 // Advance past the result screen: battleNum + 1, row lookup (004a6590), name pick (004aa150).
+// kNextBattle sets run.currentStem = nextStem; kChoice sets run.pendingChoices = choices.
 CampaignAdvance advanceCampaign(CampaignRun& run, int column);
 
-// The campaign-end grade: the mean of the history columns against 1.5/2.5/3.5/4.5 (004019b0).
+// The battle-choice screen's commit (0045a550): the picked stem becomes current, the choices clear.
+void commitBattleChoice(CampaignRun& run, const std::string& stem);
+
+// The campaign-end grade (004019b0, bytes 4019b0..401af2): the mean of the history columns as a
+// real (4019d4 fild of the sum, 4019e1 fidiv by the count; never rounded), <= 1.5 -> 1, <= 2.5 -> 2, < 3.5 -> 3, < 4.5 -> 4, else 5. Side-absolute like the columns
+// (1 = Confederate Major); the side flag only picks the screen's music and art from it.
 int campaignGrade(const CampaignRun& run);
+
+// The native save's campaign block (shell/save_file.h, version 6): what a resume needs besides the
+// .CMP/.BTL, which are re-read. cmpFile is the .CMP's own campaign= name (CampaignInfo::fileName).
+// Port-designed: the original's resume (the .SAF/.CPS pair) was not traced (pins-army §5).
+struct CampaignSave {
+    std::string cmpFile;
+    int side = 0;
+    int battleNum = 0;
+    std::string currentStem;
+    std::vector<CampaignBattleRecord> history;
+    std::array<int, 2> killed{}, wounded{}, vp{};
+    // The save was taken at the battle-end prompt (string 651): the battle is over. campaignSaveOf
+    // leaves it false; the 651 save path sets it.
+    bool atBattleEnd = false;
+    bool operator==(const CampaignSave&) const = default;
+};
+
+CampaignSave campaignSaveOf(const CampaignRun& run);
+
+// The run a save resumes: the re-read .CMP/.BTL (the shell's restoreCampaign loads them) with the
+// saved state applied; resumeAtResult = atBattleEnd.
+CampaignRun resumeCampaign(CampaignFiles files, const CampaignSave& saved);
 
 }  // namespace cwg2

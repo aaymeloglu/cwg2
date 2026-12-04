@@ -7,6 +7,7 @@
 
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
+#include "rules/campaign_run.h"
 
 namespace cwg2 {
 
@@ -24,7 +25,10 @@ namespace cwg2 {
 // VP hex. An older file has none: its hexes read the map and pts_from_VPs starts 0. Bound: a pre-version-5
 // file's victory_pts=/vphexvalue= were never seeded from the .SCF VP= pair and carry the removed per-step
 // award, so its totals do not match the original's.
-inline constexpr int kSaveFormatVersion = 5;
+// Version 6 adds [campaign] (the CampaignSave of a campaign battle) and its [campaignbattle <i>] history
+// rows. An older build would load the battle as standalone and lose the campaign. A file older than 6,
+// or a 6 without [campaign], is a standalone battle.
+inline constexpr int kSaveFormatVersion = 6;
 inline constexpr int kFirstSaveFormatVersion = 1;
 
 struct SaveGame {
@@ -37,6 +41,7 @@ struct SaveGame {
     std::optional<int> selectedUnit;
     std::string rngState, aiRngState;
     std::array<std::optional<AiPlan>, 2> aiPlans;
+    std::optional<CampaignSave> campaign;  // set for a battle fought in a campaign (Stage 39)
     bool operator==(const SaveGame&) const = default;
 };
 

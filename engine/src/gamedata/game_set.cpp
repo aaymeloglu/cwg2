@@ -221,9 +221,8 @@ Listing<CampaignListEntry> listCampaigns(const GameDataPaths& paths) {
     for (const auto& cmp :
          filesWithExtension(paths.campaignDir(), ".cmp", "CAMPAIGN", out.problems)) {
         try {
-            CampaignInfo info = loadCampaignInfo(cmp);
-            BattleTable battles = loadBattleTable(cmp.parent_path() / info.database);
-            out.entries.push_back({cmp, std::move(info), std::move(battles)});
+            CampaignFiles files = loadCampaignFiles(cmp);
+            out.entries.push_back({cmp, std::move(files.info), std::move(files.table)});
         } catch (const std::exception& ex) {
             out.problems.push_back(cmp.filename().string() + ": " + ex.what());
         }

@@ -345,6 +345,52 @@ AiPlan parseAiPlan(const IniDoc& root, const IniDoc& sec, const std::string& pre
     return plan;
 }
 
+void writeCampaignBattle(std::ostringstream& out, const std::string& name, const CampaignBattleRecord& r) {
+    out << "\n[" << name << "]\n"
+        << "name=" << r.fullName << "\n"
+        << "column=" << r.column << "\n";
+}
+
+CampaignBattleRecord parseCampaignBattle(const IniDoc& sec) {
+    return CampaignBattleRecord{sec.value("name"), readInt(sec, "column", 0)};
+}
+
+void writeCampaign(std::ostringstream& out, const CampaignSave& c) {
+    out << "\n[campaign]\n"
+        << "cmp=" << c.cmpFile << "\n"
+        << "side=" << c.side << "\n"
+        << "battlenum=" << c.battleNum << "\n"
+        << "current=" << c.currentStem << "\n"
+        << "battles=" << c.history.size() << "\n"
+        << "killed=" << c.killed[0] << "," << c.killed[1] << "\n"
+        << "wounded=" << c.wounded[0] << "," << c.wounded[1] << "\n"
+        << "vp=" << c.vp[0] << "," << c.vp[1] << "\n"
+        << "atbattleend=" << boolStr(c.atBattleEnd) << "\n";
+    writeNumberedSections(out, "campaignbattle", c.history, writeCampaignBattle);
+}
+
+CampaignSave parseCampaign(const IniDoc& root) {
+    const IniDoc& sec = root.section("campaign");
+    CampaignSave c;
+    c.cmpFile = sec.value("cmp");
+    c.side = readInt(sec, "side", -1);
+    c.battleNum = readInt(sec, "battlenum", -1);
+    c.currentStem = sec.value("current");
+    c.history = parseNumberedSections<CampaignBattleRecord>(root, "campaignbattle", readCount(root, sec, "battles"),
+                                                            parseCampaignBattle);
+    readPairInto(sec, "killed", c.killed);
+    readPairInto(sec, "wounded", c.wounded);
+    readPairInto(sec, "vp", c.vp);
+    c.atBattleEnd = readBool(sec, "atbattleend", false);
+    return c;
+}
+
+// A name the save puts into a path or an INI line: non-empty, no separator, drive colon or line break,
+// and not "." or "..".
+bool isPlainName(const std::string& s) {
+    return !s.empty() && s.find_first_of("/\\:\r\n") == std::string::npos && s != "." && s != "..";
+}
+
 }  // namespace
 
 void validateSaveState(const SaveGame& save) {
@@ -356,12 +402,8 @@ void validateSaveState(const SaveGame& save) {
     require(supportedSaveVersion(save.version), "unsupported save version");
     // Transient (resolveAttack clears it before returning); never written or parsed.
     require(state.removalsPendingThisAttack.empty(), "save holds an attack in progress");
-    require(!save.scenarioStem.empty() &&
-            save.scenarioStem.find_first_of("/\\\\:") == std::string::npos &&
-            save.scenarioStem != "." && save.scenarioStem != "..", "invalid scenario name");
-    require(!save.displayName.empty() &&
-            save.displayName.find_first_of("/\\\\:\r\n") == std::string::npos &&
-            save.displayName != "." && save.displayName != "..", "invalid save name");
+    require(isPlainName(save.scenarioStem), "invalid scenario name");
+    require(isPlainName(save.displayName), "invalid save name");
     require(side(state.currentSide) && side(state.firstPlayer) && side(save.playerSide),
             "invalid battle side");
     require(state.turn >= 1, "invalid turn");
@@ -398,6 +440,15 @@ void validateSaveState(const SaveGame& save) {
                 std::adjacent_find(stripped.begin(), stripped.end(), std::greater_equal<>()) == stripped.end(),
             "invalid stripped abatis hexes");
     require(state.hasValidUnitIndex(), "invalid occupancy index");
+    if (const auto& c = save.campaign) {
+        require(isPlainName(c->cmpFile) && isPlainName(c->currentStem), "invalid campaign file or battle name");
+        require(side(c->side) && c->battleNum >= 0, "invalid campaign side or battle number");
+        require(std::all_of(c->history.begin(), c->history.end(),
+                            [](const CampaignBattleRecord& r) {
+                                return !r.fullName.empty() && r.column >= 1 && r.column <= 5;
+                            }),
+                "invalid campaign battle record");
+    }
 }
 
 std::string writeSaveText(const SaveGame& save) {
@@ -482,6 +533,7 @@ std::string writeSaveText(const SaveGame& save) {
 
     if (save.aiPlans[0]) writeAiPlan(out, "ai0", *save.aiPlans[0]);
     if (save.aiPlans[1]) writeAiPlan(out, "ai1", *save.aiPlans[1]);
+    if (save.campaign) writeCampaign(out, *save.campaign);
 
     return out.str();
 }
@@ -617,6 +669,9 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
             if (hasSection(root, prefix))
                 save.aiPlans[side] = parseAiPlan(root, root.section(prefix), prefix);
         }
+
+        // Version 6. An older file is standalone even if it carries the section.
+        if (save.version >= 6 && hasSection(root, "campaign")) save.campaign = parseCampaign(root);
 
         validateSaveState(save);
         return save;

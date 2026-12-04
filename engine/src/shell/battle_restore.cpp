@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "assets/parse_util.h"
+#include "gamedata/campaign.h"
+#include "gamedata/resolve_sibling.h"
 #include "rules/abatis_strip.h"
 #include "rules/leader_replacement.h"
 #include "rules/movement.h"
@@ -230,6 +232,11 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     // save.night is not read back: BattleScreen::enter() takes the art from the turn (#146).
     model.selectedUnit = save.selectedUnit;
     return {std::move(model), {save.rngState, save.aiRngState, save.aiPlans, save.displayName}};
+}
+
+CampaignRun restoreCampaign(const GameDataPaths& paths, const CampaignSave& saved) {
+    return resumeCampaign(loadCampaignFiles(resolveSiblingCaseInsensitive(paths.campaignDir(), saved.cmpFile)),
+                          saved);
 }
 
 }  // namespace cwg2
