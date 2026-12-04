@@ -23,6 +23,7 @@ constexpr size_t kStat10Field = 10;
 constexpr size_t kStat11Field = 11;
 constexpr size_t kSupplyField = 14;
 constexpr size_t kDugInFlagsField = 25;
+constexpr size_t kCombatCounterField = 26;
 
 BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterIndex) {
     BattleUnit bu;
@@ -40,6 +41,11 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.origMen = u.origMen;
     bu.men = u.men;
     bu.dugIn = rawIntAt(u.raw, kDugInFlagsField, 0) != 0;
+    // 40634a stores the atoi as is (bytes): it is the field's only write in 00405ff0, and no later check
+    // reads it there (decomp piVar6[0x11]). The 0..40 clamp is the .ORG f23 loader's (00406580). Every
+    // shipped row is 0 (pin PG §1.5).
+    bu.combatCounter = rawIntAt(u.raw, kCombatCounterField, 0);
+    bu.menAtStart = bu.men;  // port-only: the start of growth's loss ratio (DEVIATION #206)
     // .UDT column 18 -> roster +0xb0; loader and oracle agree (43/43).
     bu.formation = u.formation;
     // fleeing/fired: no build-time source (see battle_state.h's per-field

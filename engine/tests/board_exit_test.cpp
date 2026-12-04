@@ -176,6 +176,17 @@ TEST_CASE("#76 'E' adds the live value to both accumulators, not pts_from_VPs, a
     }
 }
 
+TEST_CASE("#172 the exit keeps the men that left for the battle-end write-back; men still read 0",
+          "[stage41]") {
+    ExitFixture f(303, {40, 0}, {303, 304});
+    f.state.units[0].men = 87;
+    REQUIRE(f.state.units[0].menAtRemoval == -1);
+    applyBoardExit(f.state, 0, f.set.map, nullptr);
+    CHECK(f.state.units[0].menAtRemoval == 87);
+    CHECK(f.state.units[0].men == 0);
+    CHECK(f.state.units[1].menAtRemoval == -1);  // only the exiting unit
+}
+
 TEST_CASE("#76 an exit that empties the side reports it; a reinforcement still due keeps the side", "[stage38-c]") {
     ExitFixture f(303, {40, 0}, {303}, {707});
     CHECK(applyBoardExit(f.state, 0, f.set.map, nullptr).sideEliminated);
