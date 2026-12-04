@@ -810,6 +810,10 @@ TEST_CASE("KernH -> McDl1 matches reload_corpus.py's counts and --vector digests
     CrtRng driverRng(1);
     CHECK(unitDigest(reloadRoster(driven, next, 0, tables, driverRng)) == "a821eb64bcde5830ec22e8fd26c4d4c7fb42a48f");
     CHECK(driverRng.draws() == 1010);
+    // The driver's fill folds +0x84 back as the resolve (4aa937) leaves it; the manual path above skips
+    // the fill, so the leaders differ there only.
+    CHECK(driven.orgs == army.orgs);
+    for (size_t k = 0; k < army.leaders.size(); ++k) army.leaders[k].commandId = driven.leaders[k].commandId;
     CHECK(driven == army);
 }
 

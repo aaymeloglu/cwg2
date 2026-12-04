@@ -5,13 +5,20 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
+#include "battle/battle_model.h"
 #include "corpus_util.h"
 #include "gamedata/campaign.h"
+#include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "rules/battle_state.h"
+#include "rules/campaign_army.h"
+#include "rules/campaign_interlude.h"
 #include "rules/campaign_run.h"
+#include "rules/rng.h"
 #include "shell/campaign_flow.h"
 #include "shell/screens/main_menu_screen.h"
 #include "shell_test_util.h"
@@ -30,6 +37,13 @@ CampaignRun handRun(int side, const std::string& stem) {
     CampaignRun run;
     run.side = side;
     run.currentStem = stem;
+    return run;
+}
+
+// A run whose result screen has parked an (empty) ended battle.
+CampaignRun parkedRun(int side, const std::string& stem) {
+    CampaignRun run = handRun(side, stem);
+    run.endedBattle = EndedBattle{};
     return run;
 }
 
@@ -80,21 +94,132 @@ TEST_CASE("campaign flow: not found shows a notice, clears the campaign and retu
     CHECK(screens.lastRequested == GamePhase::MainMenu);
 }
 
-TEST_CASE("campaign flow: a next battle that cannot be loaded is treated as not found", "[stage39-c]") {
+TEST_CASE("campaign flow: a next battle that cannot be loaded ends the campaign at the hospital report's done",
+          "[stage39-c][stage40]") {
     AppContext ctx{};  // no corpus: every stem lookup misses
+    RecordingScreenManager screens;
+    ctx.screens = &screens;
+    ctx.campaign = parkedRun(0, "NoSuchBattle");
+
+    CampaignAdvance adv;
+    adv.step = CampaignStep::kNextBattle;
+    adv.nextStem = "NoSuchBattle";
+    routeCampaignAdvance(ctx, adv);
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(screens.lastRequested == GamePhase::HospitalReport);
+    CHECK_FALSE(screens.noticeShown);
+
+    continueAfterHospitalReport(ctx);  // the reload's file read finds no such battle
+    CHECK_FALSE(ctx.campaign.has_value());
+    CHECK(ctx.pendingBattle == nullptr);
+    CHECK(screens.noticeShown);
+    CHECK(screens.noticeText.find("NoSuchBattle") != std::string::npos);
+    CHECK(screens.lastRequested == GamePhase::MainMenu);
+}
+
+TEST_CASE("campaign flow: the hospital report's done on a run with nothing to continue abandons to the main menu",
+          "[stage40-c]") {
+    // Lane D's screen tests press done on an empty run. With and without the corpus: a stem that
+    // resolves must not reach the reload either.
+    for (const bool corpus : {false, true}) {
+        CAPTURE(corpus);
+        if (corpus && !haveCorpus()) continue;
+        for (const std::string stem : {"", "Bull2H"}) {
+            CAPTURE(stem);
+            AppContext ctx{};
+            if (corpus) ctx.paths = GameDataPaths{corpusRoot()};
+            RecordingScreenManager screens;
+            ctx.screens = &screens;
+            ctx.campaign = handRun(0, stem);  // no army, no ended battle
+            continueAfterHospitalReport(ctx);
+            CHECK_FALSE(ctx.campaign.has_value());
+            CHECK(ctx.pendingBattle == nullptr);
+            CHECK(screens.noticeShown);
+            CHECK(screens.noticeText.find("no ended battle") != std::string::npos);
+            CHECK(screens.lastRequested == GamePhase::MainMenu);
+        }
+    }
+}
+
+TEST_CASE("campaign flow: the next battle runs the battle end on the parked battle, then the hospital report",
+          "[stage40]") {
+    AppContext ctx{};
+    RecordingScreenManager screens;
+    ctx.screens = &screens;
+    CampaignRun run = parkedRun(0, "Bull2H");
+    // One org commanded by a stand-in the battle minted (leader 1, past the army's one leader).
+    run.army.orgs.resize(1);
+    run.army.orgs[0].id = 7;
+    run.army.orgs[0].leaderId = 1000;
+    run.army.leaders.resize(1);
+    run.army.leaders[0].id = 1000;
+    BattleState& st = run.endedBattle->state;
+    st.leaders.resize(2);
+    st.leaders[0].id = 1000;
+    st.leaders[0].u7 = 77;  // a field the hospital pass leaves alone here (no org to promote in)
+    st.leaders[1].id = 40001;
+    st.leaders[1].minted = true;
+    st.orgs.resize(1);
+    st.orgs[0].id = 7;
+    st.orgs[0].commanderIdx = 1;
+    ctx.campaign = std::move(run);
+
+    CampaignAdvance adv;
+    adv.step = CampaignStep::kNextBattle;
+    adv.nextStem = "Bull2H";
+    routeCampaignAdvance(ctx, adv);
+
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(screens.lastRequested == GamePhase::HospitalReport);
+    CHECK_FALSE(screens.noticeShown);
+    const CampaignArmy& army = ctx.campaign->army;
+    REQUIRE(army.leaders.size() == 2);  // the mint is folded in
+    CHECK(army.leaders[0].u7 == 77);
+    CHECK(army.leaders[1].minted);
+    CHECK(army.orgs[0].leaderId == kNoneId);  // vacated (004adf70) before the fold
+    REQUIRE(ctx.campaign->endedBattle.has_value());  // the reload draws from its Rng
+    CHECK(ctx.campaign->endedBattle->state.orgs[0].commanderIdx == -1);
+}
+
+TEST_CASE("campaign flow: an advance with no parked battle ends the campaign with a notice", "[stage40]") {
+    AppContext ctx{};
     RecordingScreenManager screens;
     ctx.screens = &screens;
     ctx.campaign = handRun(0, "Bull1");
 
     CampaignAdvance adv;
     adv.step = CampaignStep::kNextBattle;
-    adv.nextStem = "NoSuchBattle";
+    adv.nextStem = "Bull2H";
     routeCampaignAdvance(ctx, adv);
-
     CHECK_FALSE(ctx.campaign.has_value());
-    CHECK(ctx.pendingBattle == nullptr);
     CHECK(screens.noticeShown);
     CHECK(screens.lastRequested == GamePhase::MainMenu);
+
+    // The hospital report's done with nothing parked: the same.
+    RecordingScreenManager screens2;
+    ctx.screens = &screens2;
+    ctx.campaign = handRun(0, "Bull2H");
+    continueAfterHospitalReport(ctx);
+    CHECK_FALSE(ctx.campaign.has_value());
+    CHECK(screens2.noticeShown);
+}
+
+TEST_CASE("campaign flow: the campaign end runs no battle end and drops the parked battle", "[stage40]") {
+    AppContext ctx{};
+    RecordingScreenManager screens;
+    ctx.screens = &screens;
+    ctx.campaign = parkedRun(1, "Bull3");
+    ctx.campaign->army.leaders.resize(1);
+    ctx.campaign->endedBattle->state.leaders.resize(1);
+    ctx.campaign->endedBattle->state.leaders[0].u7 = 77;
+
+    CampaignAdvance adv;
+    adv.step = CampaignStep::kCampaignEnd;
+    routeCampaignAdvance(ctx, adv);
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(screens.lastRequested == GamePhase::CampaignEnd);
+    CHECK_FALSE(ctx.campaign->endedBattle.has_value());
+    CHECK(ctx.campaign->army.leaders[0].u7 == 0);  // not folded
 }
 
 TEST_CASE("campaign flow: staging needs a campaign, and a bad .CMP leaves none", "[stage39-c]") {
@@ -112,13 +237,24 @@ TEST_CASE("campaign flow: staging needs a campaign, and a bad .CMP leaves none",
     CHECK_FALSE(screens.lastRequested.has_value());
 }
 
-TEST_CASE("campaign flow: a choice commit with an unloadable stem ends the campaign", "[stage39-c]") {
+TEST_CASE("campaign flow: a choice commit runs the battle end; an unloadable stem ends the campaign at the done",
+          "[stage39-c][stage40]") {
     AppContext ctx{};  // no corpus: every stem lookup misses
     RecordingScreenManager screens;
     ctx.screens = &screens;
-    ctx.campaign = handRun(0, "Cross2H");
+    ctx.campaign = parkedRun(0, "Cross2H");
     ctx.campaign->pendingChoices = {"NoSuchBattle"};
+    ctx.campaign->army.leaders.resize(1);
+    ctx.campaign->endedBattle->state.leaders.resize(1);
+    ctx.campaign->endedBattle->state.leaders[0].u7 = 77;
     commitCampaignChoice(ctx, "NoSuchBattle");
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(ctx.campaign->currentStem == "NoSuchBattle");
+    CHECK(ctx.campaign->army.leaders[0].u7 == 77);  // folded at the pick (0045a550 45a6f3)
+    CHECK(screens.lastRequested == GamePhase::HospitalReport);
+    CHECK_FALSE(screens.noticeShown);
+
+    continueAfterHospitalReport(ctx);
     CHECK_FALSE(ctx.campaign.has_value());
     CHECK(screens.noticeShown);
     CHECK(screens.lastRequested == GamePhase::MainMenu);
@@ -134,8 +270,8 @@ TEST_CASE("campaign flow: entering the main menu ends the campaign", "[stage39-c
     CHECK_FALSE(ctx.campaign.has_value());
 }
 
-TEST_CASE("campaign flow: a staged battle seats the human on the run's side and the AI on the other",
-          "[corpus][stage39-c]") {
+TEST_CASE("campaign flow: battle 1 seats the human on the run's side and seeds the army from its files",
+          "[corpus][stage39-c][stage40]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     for (int side : {0, 1}) {
@@ -145,10 +281,8 @@ TEST_CASE("campaign flow: a staged battle seats the human on the run's side and 
         ctx.screens = &screens;
         ctx.campaign = handRun(side, "BlackH");
 
-        CampaignAdvance adv;
-        adv.step = CampaignStep::kNextBattle;
-        adv.nextStem = "bull1";  // .BTL tokens are mixed case; the lookup is not
-        routeCampaignAdvance(ctx, adv);
+        std::string error;
+        REQUIRE(stageCampaignBattle(ctx, "bull1", &error));  // .BTL tokens are mixed case; the lookup is not
 
         REQUIRE(ctx.pendingBattle != nullptr);
         CHECK(ctx.pendingBattle->set.manifestPath.stem().string() == "BULL1");
@@ -159,7 +293,42 @@ TEST_CASE("campaign flow: a staged battle seats the human on the run's side and 
         CHECK(ctx.campaign->currentStem == "BlackH");  // the run's to set, not staging's
         CHECK(screens.lastRequested == GamePhase::Briefing);
         CHECK_FALSE(screens.noticeShown);
+        // The battle is built over the army, index for index (pins-reload §8).
+        REQUIRE_FALSE(ctx.campaign->army.leaders.empty());
+        CHECK(ctx.campaign->army == seedArmy(ctx.pendingBattle->set.roster));
     }
+}
+
+TEST_CASE("campaign flow: the hospital report's done stages the next battle over the carried army",
+          "[corpus][stage40]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager screens;
+    ctx.screens = &screens;
+    ctx.campaign = parkedRun(1, "Bull1");
+    (void)loadFirstCampaignBattle(ctx.paths, findScenarioManifestByStem(ctx.paths, "BlackH"), *ctx.campaign);
+    // A carried change: the merge keeps a real leader whole (pins-reload §3).
+    ctx.campaign->army.leaders[0].health = 37;
+    const int carriedId = ctx.campaign->army.leaders[0].id;
+
+    continueAfterHospitalReport(ctx);
+    INFO(screens.noticeText);
+    CHECK_FALSE(screens.noticeShown);
+    CHECK(screens.lastRequested == GamePhase::Briefing);
+    REQUIRE(ctx.pendingBattle != nullptr);
+    REQUIRE(ctx.campaign.has_value());
+    CHECK_FALSE(ctx.campaign->endedBattle.has_value());
+    const BattleModel& next = *ctx.pendingBattle;
+    CHECK(next.set.manifestPath.stem().string() == "BULL1");
+    CHECK(next.playerSide == 1);
+    CHECK(next.state.aiControlled[0]);
+    // The roster is the whole army in table order, and the battle's leaders are its records.
+    CHECK(next.set.roster.orgs == ctx.campaign->army.orgs);
+    CHECK(next.set.roster.leaders == ctx.campaign->army.leaders);
+    REQUIRE_FALSE(next.state.leaders.empty());
+    CHECK(next.state.leaders[0].id == carriedId);
+    CHECK(next.state.leaders[0].health == 37);
 }
 
 TEST_CASE("campaign flow: campaign START begins Bull Run at Blackburn's Ford, over a stale run",
@@ -194,4 +363,63 @@ TEST_CASE("campaign flow: campaign START begins Bull Run at Blackburn's Ford, ov
     CHECK(ctx.pendingBattle->playerSide == 1);
     CHECK(ctx.pendingBattle->state.aiControlled[0]);
     CHECK(screens.lastRequested == GamePhase::Briefing);
+}
+
+// --- Stage 40: the interlude and the reload draw from the parked battle's Rng (plan "RNG") --------
+// Meaningful only with lanes A's and B's bodies: each SKIPs while its seam stub is in place.
+namespace {
+
+bool hospitalPassStubbed() {
+    BattleState st;
+    st.leaders.resize(1);
+    st.leaders[0].health = 50;  // a heal roll (pins-interlude §2.2), and a Name/Health/Condition row
+    CampaignArmy army;
+    army.leaders.resize(1);
+    StdRng rng(1);
+    const InterludeReport r = runHospitalPass(st, army, InterludeInputs{}, rng);
+    return r.text[0].empty() && r.text[1].empty();
+}
+
+bool reloadStubbed(const GameDataPaths& paths) { return compactWeapons(loadArmyTables(paths).weapons).empty(); }
+
+// Battle 1 of LEES2ND, seeded, with its leaders wounded and the battle parked with `seed`.
+CampaignRun endedLees(const GameDataPaths& paths, uint32_t seed) {
+    CampaignRun run = handRun(0, "2fred3h");
+    const ScenarioSet set = loadFirstCampaignBattle(paths, findScenarioManifestByStem(paths, "Chance2h"), run);
+    EndedBattle ended{buildBattleState(set), StdRng(seed), InterludeInputs{set.info.level, set.branches, set.ranks}};
+    for (size_t i = 0; i < ended.state.leaders.size(); i += 7) ended.state.leaders[i].health = 45;
+    run.endedBattle = std::move(ended);
+    return run;
+}
+
+}  // namespace
+
+TEST_CASE("campaign flow: the hospital pass draws from the parked battle's Rng", "[corpus][stage40-merge]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    if (hospitalPassStubbed()) SKIP("lane B's hospital pass is the seam stub");
+    const GameDataPaths paths{corpusRoot()};
+    CampaignRun a = endedLees(paths, 1), b = endedLees(paths, 1), c = endedLees(paths, 2);
+    closeEndedBattle(a);
+    closeEndedBattle(b);
+    closeEndedBattle(c);
+    CHECK(a.army == b.army);
+    CHECK(a.report.text == b.report.text);
+    CHECK_FALSE(a.army == c.army);  // the heal rolls differ with the parked stream
+    // The stream moved on: the reload draws after the pass, not from its start.
+    CHECK_FALSE(a.endedBattle->rng.serializeState() == StdRng(1).serializeState());
+}
+
+TEST_CASE("campaign flow: the reload draws from the parked battle's Rng", "[corpus][stage40-merge]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    const GameDataPaths paths{corpusRoot()};
+    if (reloadStubbed(paths)) SKIP("lane A's reload is the seam stub");
+    const std::filesystem::path next = findScenarioManifestByStem(paths, "2fred3h");
+    CampaignRun a = endedLees(paths, 1), b = endedLees(paths, 1), c = endedLees(paths, 2);
+    for (CampaignRun* r : {&a, &b, &c}) {
+        r->endedBattle->state = BattleState{};  // the reload reads only the Rng
+        (void)loadNextCampaignBattle(paths, next, *r);
+        CHECK_FALSE(r->endedBattle.has_value());
+    }
+    CHECK(a.army == b.army);
+    CHECK_FALSE(a.army == c.army);  // regeneration's draws differ with the parked stream
 }

@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "gamedata/game_set.h"
+#include "shell/campaign_flow.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_screen.h"
 
@@ -49,6 +50,7 @@ HeadlessBattleResult playBattleToEnd(AppContext& ctx, BattleModel model, uint32_
         return out;
     }
     out.ended = true;
+    out.endedBattle = s.endedBattle();
     out.grade = *s.endGrade();
     out.column = outcomeColumn(out.grade.tier, s.model().playerSide);
     return out;
@@ -73,7 +75,8 @@ HeadlessCampaignResult playCampaign(AppContext& ctx, const std::filesystem::path
         try {
             const std::filesystem::path manifest = findScenarioManifestByStem(ctx.paths, b.stem);
             if (manifest.empty()) throw std::runtime_error("no scenario named '" + b.stem + "'");
-            BattleModel model(loadScenarioSet(ctx.paths, manifest));
+            BattleModel model(run.battleNum == 0 ? loadFirstCampaignBattle(ctx.paths, manifest, run)
+                                                 : loadNextCampaignBattle(ctx.paths, manifest, run));
             model.playerSide = side;
             fullName = model.set.info.fullName;
             b.result = playBattleToEnd(ctx, std::move(model), seed + uint32_t(2 * n), seed + uint32_t(2 * n + 1));
@@ -93,6 +96,21 @@ HeadlessCampaignResult playCampaign(AppContext& ctx, const std::filesystem::path
             commitBattleChoice(run, b.picked);
         }
         const CampaignStep step = b.advance.step;
+        if (step == CampaignStep::kNextBattle || step == CampaignStep::kChoice) {
+            // The result screen's park and the battle end (pins-interlude §1); the reload at the next
+            // load draws from the parked Rng.
+            run.endedBattle = std::move(b.result.endedBattle);
+            b.result.endedBattle.reset();
+            try {
+                closeEndedBattle(run);
+            } catch (const std::exception& e) {
+                out.error = b.stem + ": the battle end failed: " + e.what();
+                out.battles.push_back(std::move(b));
+                return out;
+            }
+        }
+        b.armyOrgs = run.army.orgs.size();
+        b.armyLeaders = run.army.leaders.size();
         out.battles.push_back(std::move(b));
         if (step == CampaignStep::kCampaignEnd) break;
         if (step == CampaignStep::kNotFound) {
@@ -106,16 +124,18 @@ HeadlessCampaignResult playCampaign(AppContext& ctx, const std::filesystem::path
 std::string describeCampaignBattle(const HeadlessCampaignBattle& b) {
     std::string s = "battle " + std::to_string(b.battleNum + 1) + " " + b.stem + ": ";
     if (!b.result.ended) return s + b.result.error;
+    const std::string army =
+        "; army " + std::to_string(b.armyOrgs) + " orgs, " + std::to_string(b.armyLeaders) + " leaders";
     s += "turn " + std::to_string(b.result.turn) + ", column " + std::to_string(b.result.column) + " (" +
          b.result.grade.label + "), vp " + std::to_string(b.result.vp[0]) + "/" + std::to_string(b.result.vp[1]) +
          " -> ";
     switch (b.advance.step) {
         case CampaignStep::kNextBattle:
-            return s + "next " + b.advance.nextStem;
+            return s + "next " + b.advance.nextStem + army;
         case CampaignStep::kChoice: {
             s += "choice";
             for (const std::string& c : b.advance.choices) s += " " + c;
-            return s + ", took " + b.picked;
+            return s + ", took " + b.picked + army;
         }
         case CampaignStep::kCampaignEnd:
             return s + "campaign end";

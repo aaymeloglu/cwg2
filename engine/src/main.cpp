@@ -804,12 +804,10 @@ int main(int argc, char** argv) {
             return 2;
         }
         try {
-            ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
-            auto restored = cwg2::restoreBattle(*sg, std::move(set),
-                                                cwg2::loadTileInfo(gamePaths.spreadDir() / "TILEINFO.TXT"));
-            if (sg->campaign) pendingCampaign = cwg2::restoreCampaign(gamePaths, *sg->campaign);
-            pendingBattle = std::move(restored.model);
-            pendingRestore = std::move(restored.screen);
+            cwg2::RestoredSave restored = cwg2::restoreSave(gamePaths, manifest, *sg);
+            pendingCampaign = std::move(restored.campaign);
+            pendingBattle = std::move(restored.battle.model);
+            pendingRestore = std::move(restored.battle.screen);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cwg2: %s\n", e.what());
             return 2;
