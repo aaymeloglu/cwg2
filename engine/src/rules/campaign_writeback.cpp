@@ -136,8 +136,9 @@ void recordUnitInOrg(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen, s
     const size_t o = size_t(u.orgIdx);
     // The men a deleted slot had at 0046c670, where the port keeps the slot but zeroes men (the
     // board exit, the 48cd74 attacker-5 delete; #172). DEVIATION (#191): a trapped slot (and a
-    // surrendered one, once #45 lands) stores no menAtRemoval and its men are already 0 (DEVIATION #64, retreat.cpp), so it
-    // reports 0; the original's trap path stores no +0xbc and records its full men.
+    // surrendered one, once #45 lands) stores no menAtRemoval and its men are already 0
+    // (DEVIATION #64, retreat.cpp), so it reports 0; the original's trap path stores no +0xbc and
+    // records its full men.
     const int men = u.menAtRemoval >= 0 ? u.menAtRemoval : u.men;
     OrgRecord& r = army.orgs[o];
     r.f14 = men;
@@ -188,7 +189,7 @@ void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen) 
     // A brigade's own unit is overwritten: McDl1's Campbell's Brigade (unit 1008 on 1095, 1400 men)
     // never reaches its org's f13/f14/f23, which take its four regiments' units (1123 men; corpus,
     // MCDL1.UDT). A harmless quirk, ported (§3).
-    growthMen.resize(army.orgs.size());
+    if (growthMen.size() != army.orgs.size()) throw std::logic_error("aggregateBrigade: growthMen is not sized to the orgs");
     for (size_t b = 0; b < army.orgs.size(); ++b) {
         OrgRecord& brigade = army.orgs[b];
         if (brigade.orgLevel != 2) continue;

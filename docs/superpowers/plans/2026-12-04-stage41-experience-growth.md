@@ -50,8 +50,9 @@ Out:
    - The write-back zeroes the pair for every org. Each unit adds its starting men to its org's `growthStart`, and
      its men at the end (`menAtRemoval` when set) to `growthEnd`. Both sides are summed over the same units, so an
      org named by two units is consistent.
-   - At scale 3, `aggregateBrigade` adds each brigade's regiments' pairs into the brigade's pair, over the same
-     match as f13/f14. A unit-less or absent regiment adds 0 to both sides, so it creates no phantom gain.
+   - At scale 3, `aggregateBrigade` replaces a brigade's pair with the sum of its regiments' pairs, over the same
+     match as f13/f14 (coordinator ruling during lane C: the same rows as f13/f14). A unit-less or absent regiment
+     adds 0 to both sides, so it creates no phantom gain.
    - An org with no unit, and no unit below it at scale 3, keeps the pair at 0 and takes the faithful f13/f14. This
      covers a brigade-scale division or corps. Its file values give f14 == f13, and G already gates out absent
      orgs.

@@ -461,8 +461,8 @@ TEST_CASE("corpus: an unplayed McDl battle's write-back matches writeback_corpus
     // writeback_corpus.py --model (2026-12-04): against the file, MCDL1 changes f24 on 42 orgs and
     // MCDL4H (5 reinforcements) on 34; no f13, f14 or f23 changes. Brigade 1095 (Campbell's, unit 1008,
     // 1400 men) takes its four regiments' sums and OR: their units 1006, 1007, 1009 and 1014 hold
-    // 296 + 337 + 323 + 167 = 1123 men, as their f13 (MCDL1.UDT; pins-writeback §3 says the regiments
-    // have no unit, which the file contradicts). Unit 1008's men are lost to f13/f14 (§3, §9), and
+    // 296 + 337 + 323 + 167 = 1123 men, as their f13 (MCDL1.UDT; pins-writeback §3, corrected).
+    // Unit 1008's men are lost to f13/f14 (§3, §9), and
     // to the pair, which covers the same rows (DEVIATION #206).
     const std::filesystem::path root = test::corpusDataRoot() / "CWG2DATA";
     if (!std::filesystem::exists(root)) SKIP("game data not present at " + root.string());
