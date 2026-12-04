@@ -148,6 +148,7 @@ void commitBattleChoice(CampaignRun& run, const std::string& stem) {
 void closeEndedBattle(CampaignRun& run) {
     if (!run.endedBattle) throw std::logic_error("no ended battle is parked on the campaign");
     EndedBattle& ended = *run.endedBattle;
+    ended.growthMen = writeBackUnits(run.army, ended.state, ended.inputs.scenarioLevel);  // 004adf70 units
     vacateStandIns(ended.state);                                                   // 004adf70
     run.report = runHospitalPass(ended.state, run.army, ended.inputs, ended.rng);  // 004ab480
     foldBattleIntoArmy(run.army, ended.state);

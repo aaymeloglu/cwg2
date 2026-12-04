@@ -191,6 +191,8 @@ TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][ind
     CHECK(r.defenderMoraleChange == 0);
     CHECK(f.state.moralePool == before.moralePool);
     CHECK(f.state.vpAccrued == before.vpAccrued);
+    // 48f56f skips the defender loop; the A0 loop still runs with [0x4f9ef8] = 0, so the gun gets +1.
+    CHECK(f.state.units[0].combatCounter == before.units[0].combatCounter + 1);
     // No defender, so no exchange draws; the attacker's terrain stat-damage term is
     // unresolved for class 7 on makeUniformTerrFx() (class-1 rows only), so no draw at all.
     CHECK(rng.calls.empty());
@@ -277,8 +279,8 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
     CHECK(r.friendlyFire);
     CHECK(f.state.units[2].men < friendBefore);
     CHECK(f.state.units[1].men == 100);  // the aimed enemy is untouched
-    // P-12: every DAT_004f9ef8-suppressed site (00467c80 credit, roster +0xd4 counter,
-    // g_DefendingUnitNum) has no port counterpart; the one ported consumer is
+    // P-12: the DAT_004f9ef8-suppressed sites 00467c80 credit and g_DefendingUnitNum have no
+    // port counterpart; the roster +0xd4 step is the next case. The other ported consumer is
     // 00462190's param_1 = comboMoraleAndVp's attackerDefenderSameSide, now TRUE:
     // the attacker pool/VP write survives only when the attacker delta is negative.
     // Both units are side 0, so side 0's pool receives both writes.
@@ -287,6 +289,28 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
     CHECK(r.attackerMoraleChange == 0);
     CHECK(r.defenderMoraleChange == -16);
     CHECK(f.state.moralePool[0] - poolBefore == -16);
+}
+
+TEST_CASE("Friendly fire skips 0048e740's attacker +0xd4 step but not its cap [RE 48f663..48f698]",
+          "[stage41][counter][indirect]") {
+    const auto gunCounter = [](const IndirectShot& shot, int seed) {
+        auto f = fx(202, {{205, 1}, {106, 0}});
+        f.state.units[0].combatCounter = seed;
+        StdRng rng(1);
+        AttackOptions opts;
+        opts.indirect = shot;
+        const AttackResult r = resolveAttack(f.state, 0, 205,
+                                             {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                             rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.friendlyFire == (shot.finalHexId == 106));
+        return f.state.units[0].combatCounter;
+    };
+    const IndirectShot onEnemy{205, true, 205, true, 1};
+    const IndirectShot onFriend{205, false, 106, true, 2};
+    CHECK(gunCounter(onEnemy, 5) == 6);
+    CHECK(gunCounter(onFriend, 5) == 5);
+    CHECK(gunCounter(onFriend, 45) == 40);  // a .UDT f26 past 40 (40634a, unclamped)
 }
 
 TEST_CASE("Shipped indirect weapons: Indirect?/CanSee/Can't See columns", "[corpus][stage14][indirect]") {

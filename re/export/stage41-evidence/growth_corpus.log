@@ -1,0 +1,98 @@
+== first battles (12 distinct stems over the 17 .BTL)
+  scale 2: 166 qualifying; 62 with count > 0; 1 past row 3000 (undetermined); 70 in zeroed rows
+    differ: faithful avg, intent raw     7
+    differ: faithful raw, intent avg     23
+    faithful avg                         29
+    faithful raw                         33
+    intent avg                           45
+    intent raw                           17
+    c=2: differing n, faithful minus intent: -19:1 -16:1 -11:1 -7:1 -6:1 -3:1 +0:1 +5:1 +6:2 +7:4 +8:1 +9:1 +10:1 +12:2 +13:1 +14:2 +15:1 +17:1 +19:6; mean faithful 10.4, intent 3.1
+    c=4: differing n, faithful minus intent: -18:3 -14:1 -12:1 -6:1 +0:1 +10:1 +12:2 +14:4 +16:1 +18:15; mean faithful 14.5, intent 4.9
+    c=8: differing n, faithful minus intent: -16:5 -12:1 +0:1 +15:1 +16:22; mean faithful 16.3, intent 7.1
+  scale 3: 16 qualifying; 4 with count > 0; 0 past row 3000 (undetermined); 0 in zeroed rows
+    differ: faithful avg, intent raw     2
+    faithful avg                         2
+    faithful raw                         2
+    intent raw                           4
+    c=2: differing n, faithful minus intent: -17:1 -14:1; mean faithful 1.0, intent 16.5
+    c=4: differing n, faithful minus intent: -18:2; mean faithful 2.0, intent 20.0
+    c=8: differing n, faithful minus intent: -16:2; mean faithful 4.0, intent 20.0
+    Stones3h scale 2: W.J. Hardee (row 178) commands Hardee's Corps; count 23 of 23; org[row 178] = 14th LA Reg  -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Stones3h scale 2: L.K. Polk (row 349) commands Polk's Corps; count 12 of 12; org[row 349] = Bowman's Bde -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Stones3h scale 2: T.L. Crittenden (row 685) commands Left Wing; count 13 of 13; org[row 685] = Prattville AL Dragoons  -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Stones3h scale 2: A.McD. McCook (row 1005) commands McCook's Corps; count 15 of 15; org[row 1005] = D 1st OH HA -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    BlackH scale 3: T.E. Farnholme (row 1) commands 1st Division; count 18 of 44; org[row 1] = 11th NC Reg -> faithful avg, intent raw; n(c=4) raw/avg (20, 2)
+    BlackH scale 3: Daniel Tyler (row 100) commands 1st Division; count 15 of 19; org[row 100] = E 2nd US Arty -> faithful avg, intent raw; n(c=4) raw/avg (20, 2)
+    ShiloD1 scale 2: W.J. Hardee (row 109) commands Hardee's Corps; count 6 of 6; org[row 109] = Avery's GA Dragoons -> faithful raw, intent avg; n(c=4) raw/avg (14, 2)
+    ShiloD1 scale 2: J.C. Breckinridge (row 145) commands Breckinridge Corps; count 7 of 7; org[row 145] = Watson LA Arty -> faithful raw, intent avg; n(c=4) raw/avg (16, 2)
+    ShiloD1 scale 2: U.S. Grant (row 420) commands Army of TN; count 27 of 34; org[row 420] = zeroed row -> faithful avg, intent raw; n(c=4) raw/avg (20, 2)
+    Dalton4h scale 2: W.J. Hardee (row 107) commands Hardee's Corps; count 21 of 21; org[row 107] = Warren's MS Arty -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Dalton4h scale 2: J.B. Hood (row 619) commands Hood's Corps; count 14 of 14; org[row 619] = Myrick's Bn -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Dalton4h scale 2: J. Hooker (row 2697) commands Hooker's Corps; count 12 of 12; org[row 2697] = zeroed row -> faithful avg, intent raw; n(c=4) raw/avg (20, 2)
+    Dalton4h scale 2: W.L. Elliot (row 2794) commands Elliot's CavCorps; count 4 of 4; org[row 2794] = zeroed row -> faithful avg, intent raw; n(c=4) raw/avg (8, 2)
+    Bull2H scale 2: J.E. Johnston (row 51) commands Shenandoah Army; count 7 of 7; org[row 51] = Brown's Btry -> faithful raw, intent avg; n(c=4) raw/avg (16, 2)
+    Shiloh4h scale 2: B. Bragg (row 45) commands Bragg's Corps; count 10 of 10; org[row 45] = 1st FL Reg.  -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Shiloh4h scale 2: W.J. Hardee (row 109) commands Hardee's Corps; count 6 of 6; org[row 109] = Avery's GA Dragoons -> faithful raw, intent avg; n(c=4) raw/avg (14, 2)
+    Shiloh4h scale 2: J.C. Breckinridge (row 145) commands Breckinridge Corps; count 7 of 7; org[row 145] = Watson LA Arty -> faithful raw, intent avg; n(c=4) raw/avg (16, 2)
+    2man5h scale 2: T.J. Jackson (row 310) commands 2nd Corps; count 24 of 30; org[row 310] = 5th SC Reg -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    2man5h scale 2: J. Longstreet (row 382) commands 1st Corps; count 21 of 31; org[row 382] = Price's GA Arty -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    2man5h scale 2: S.P. Heintzelman (row 1014) commands 3rd Corps; count 7 of 7; org[row 1014] = G 2nd US Arty -> faithful raw, intent avg; n(c=4) raw/avg (16, 2)
+    2man5h scale 2: I. McDowell (row 1154) commands 4th Corps; count 17 of 18; org[row 1154] = zeroed row -> faithful avg, intent raw; n(c=4) raw/avg (20, 2)
+    2man5h scale 2: F.J. Porter (row 1251) commands 5th Corps; count 8 of 8; org[row 1251] = zeroed row -> faithful avg, intent raw; n(c=4) raw/avg (16, 2)
+    2man5h scale 2: F. Sigel (row 1342) commands 1st Corps; count 7 of 9; org[row 1342] = zeroed row -> faithful avg, intent raw; n(c=4) raw/avg (14, 2)
+    Chance2h scale 2: T.J. Jackson (row 430) commands 2nd Corps; count 25 of 25; org[row 430] = 44th GA Reg -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Chance2h scale 2: D.N. Couch (row 1257) commands 2nd Corps; count 8 of 8; org[row 1257] = 157th NY Reg -> faithful raw, intent avg; n(c=4) raw/avg (18, 2)
+    7Pines scale 2: J. Longstreet (row 166) commands 1st Corps; count 17 of 17; org[row 166] = 27th NY Reg -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    7Pines scale 2: G.W. Smith (row 236) commands 2nd Corps; count 5 of 5; org[row 236] = 14th IN Reg -> faithful raw, intent avg; n(c=4) raw/avg (12, 2)
+    7Pines scale 2: E.D. Keyes (row 473) commands 4th Corps; count 9 of 9; org[row 473] = 6th NY Arty -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Wilder2H scale 2: A.P. Hill (row 476) commands 3rd Corps; count 20 of 20; org[row 476] = Washington LA Arty -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Wilder2H scale 2: J. Longstreet (row 633) commands 1st Corps; count 14 of 22; org[row 633] = 3rd SC Bn -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Wilder2H scale 2: A.E. Burnside (row 1380) commands 9th Corps; count 12 of 14; org[row 1380] = 27th US Reg -> faithful raw, intent avg; n(c=4) raw/avg (20, 2)
+    Wilder2H scale 2: P.H. Sheridan (row 2647) commands Cavalry Corps; count 1 of 9; org[row 2647] = zeroed row -> faithful avg, intent raw; n(c=4) raw/avg (2, 2)
+== every campaign stem as a first appearance (214 stems)
+  scale 2: 3347 qualifying; 863 with count > 0; 796 past row 3000 (undetermined); 1114 in zeroed rows
+    differ: faithful avg, intent raw     133
+    differ: faithful raw, intent avg     284
+    faithful avg                         474
+    faithful raw                         389
+    intent avg                           625
+    intent raw                           238
+    c=2: differing n, faithful minus intent: -19:1 -16:3 -14:1 -12:6 -11:8 -10:6 -9:6 -8:8 -7:13 -6:8 -5:17 -4:5 -3:19 -2:5 -1:17 +0:10 +5:1 +6:14 +7:27 +8:13 +9:6 +10:16 +11:13 +12:23 +13:13 +14:17 +15:10 +16:26 +17:4 +18:8 +19:93; mean faithful 10.5, intent 2.8
+    c=4: differing n, faithful minus intent: -18:31 -16:8 -14:13 -12:8 -10:17 -8:5 -6:19 -4:5 -2:17 +0:10 +10:1 +12:14 +14:27 +16:13 +18:229; mean faithful 13.7, intent 5.2
+    c=8: differing n, faithful minus intent: -16:82 -12:19 -8:5 -4:17 +0:10 +15:1 +16:283; mean faithful 14.9, intent 8.0
+  scale 3: 2665 qualifying; 324 with count > 0; 90 past row 3000 (undetermined); 918 in zeroed rows
+    differ: faithful avg, intent raw     52
+    differ: faithful raw, intent avg     92
+    faithful avg                         105
+    faithful raw                         219
+    intent avg                           145
+    intent raw                           179
+    c=2: differing n, faithful minus intent: -17:4 -15:6 -14:1 -12:5 -11:4 -7:3 -6:3 -5:2 -4:1 -3:8 -2:5 -1:5 +0:5 +5:8 +6:4 +7:1 +8:3 +9:10 +15:5 +17:6 +18:6 +19:49; mean faithful 10.7, intent 3.6
+    c=4: differing n, faithful minus intent: -18:20 -14:3 -12:3 -10:2 -8:1 -6:8 -4:5 -2:5 +0:5 +10:8 +12:4 +14:1 +16:3 +18:76; mean faithful 12.8, intent 5.8
+    c=8: differing n, faithful minus intent: -16:29 -12:8 -8:5 -4:5 +0:5 +15:8 +16:84; mean faithful 14.2, intent 8.4
+== canonical-path battles 2+ (merged tables)
+  scale 2: 5246 qualifying; 1191 with count > 0; 259 past row 3000 (undetermined); 1606 in zeroed rows
+    differ: faithful avg, intent raw     189
+    differ: faithful raw, intent avg     505
+    faithful avg                         533
+    faithful raw                         658
+    intent avg                           849
+    intent raw                           342
+    c=2: differing n, faithful minus intent: -16:2 -15:3 -12:4 -11:6 -9:18 -8:13 -7:14 -6:12 -5:17 -4:16 -3:26 -2:14 -1:28 +0:16 +3:3 +4:10 +5:4 +6:14 +7:55 +8:27 +9:35 +10:13 +11:41 +12:36 +13:24 +14:33 +15:32 +16:29 +17:15 +18:23 +19:111; mean faithful 10.5, intent 2.3
+    c=4: differing n, faithful minus intent: -18:33 -16:13 -14:14 -12:12 -10:17 -8:16 -6:26 -4:14 -2:28 +0:16 +6:3 +8:10 +10:4 +12:14 +14:55 +16:27 +18:392; mean faithful 14.3, intent 4.5
+    c=8: differing n, faithful minus intent: -16:105 -12:26 -8:14 -4:28 +0:16 +11:3 +15:14 +16:488; mean faithful 15.6, intent 7.2
+  scale 3: 3340 qualifying; 394 with count > 0; 106 past row 3000 (undetermined); 720 in zeroed rows
+    differ: faithful avg, intent raw     49
+    differ: faithful raw, intent avg     127
+    faithful avg                         87
+    faithful raw                         307
+    intent avg                           165
+    intent raw                           229
+    c=2: differing n, faithful minus intent: -17:5 -15:3 -12:2 -7:6 -6:6 -5:2 -4:4 -3:13 -2:2 -1:1 +0:5 +5:12 +6:1 +7:1 +8:3 +9:12 +10:1 +11:2 +12:4 +14:6 +15:9 +16:7 +17:8 +18:14 +19:47; mean faithful 11.8, intent 2.7
+    c=4: differing n, faithful minus intent: -18:10 -14:6 -12:6 -10:2 -8:4 -6:13 -4:2 -2:1 +0:5 +10:12 +12:1 +14:1 +16:3 +18:110; mean faithful 14.4, intent 4.7
+    c=8: differing n, faithful minus intent: -16:28 -12:13 -8:2 -4:1 +0:5 +15:12 +16:115; mean faithful 15.5, intent 7.6
+== E[step] per stat for 004ab0f0 (rand()%100 taken uniform), wide clamp [-3,5] / tight [-2,3]
+  s=50 n=0  +0.00/+0.00 n=1  +0.47/+0.47 n=2  +0.69/+0.69 n=4  +1.15/+1.15 n=10 +2.55/+2.40 n=20 +4.43/+2.95
+  s=70 n=0  +0.00/+0.00 n=1  +0.27/+0.27 n=2  +0.45/+0.45 n=4  +0.73/+0.73 n=10 +1.53/+1.52 n=20 +2.83/+2.47
+  s=85 n=0  +0.00/+0.00 n=1  +0.12/+0.12 n=2  +0.22/+0.22 n=4  +0.37/+0.37 n=10 +0.73/+0.73 n=20 +1.30/+1.29
+  s=95 n=0  +0.00/+0.00 n=1  +0.02/+0.02 n=2  +0.04/+0.04 n=4  +0.07/+0.07 n=10 +0.13/+0.13 n=20 +0.18/+0.18

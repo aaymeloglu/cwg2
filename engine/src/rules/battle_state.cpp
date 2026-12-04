@@ -15,12 +15,15 @@ constexpr int kOffBoard = 99999;  // .UDT field 12 sentinel (udt.md), same as Pl
 
 // Untyped .UDT columns: stats map to roster +0x7c/+0x84/+0x88;
 // supply maps to +0x9c (oracle 43/43 matches, combat.md "Dyntrace
-// 2026-07-11"). Column 26 remains a tentative initial dug-in source.
+// 2026-07-11"). Column 25 seeds dug-in +0xd0 (00405ff0 case 0x19, 40633c; #205): BULL1's
+// Boone's Sharpshooters has f25 = 1 and the oracle's +0xd0 = 1 at turn 1. Column 26 is the
+// combat counter +0xd4 (case 0x1a, 40634a).
 constexpr size_t kStat9Field = 9;
 constexpr size_t kStat10Field = 10;
 constexpr size_t kStat11Field = 11;
 constexpr size_t kSupplyField = 14;
-constexpr size_t kDugInFlagsField = 26;
+constexpr size_t kDugInFlagsField = 25;
+constexpr size_t kCombatCounterField = 26;
 
 BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterIndex) {
     BattleUnit bu;
@@ -38,6 +41,11 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.origMen = u.origMen;
     bu.men = u.men;
     bu.dugIn = rawIntAt(u.raw, kDugInFlagsField, 0) != 0;
+    // 40634a stores the atoi as is (bytes): it is the field's only write in 00405ff0, and no later check
+    // reads it there (decomp piVar6[0x11]). The 0..40 clamp is the .ORG f23 loader's (00406580). Every
+    // shipped row is 0 (pin PG §1.5).
+    bu.combatCounter = rawIntAt(u.raw, kCombatCounterField, 0);
+    bu.menAtStart = bu.men;  // port-only: the start of growth's loss ratio (DEVIATION #206)
     // .UDT column 18 -> roster +0xb0; loader and oracle agree (43/43).
     bu.formation = u.formation;
     // fleeing/fired: no build-time source (see battle_state.h's per-field

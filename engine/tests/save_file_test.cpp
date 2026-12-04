@@ -1297,3 +1297,96 @@ TEST_CASE("corpus: a campaign's real army round-trips through the save", "[stage
     REQUIRE(parsed);
     CHECK(parsed->campaign->army == army);
 }
+
+// --- Stage 41: the combat counter and the recorded men (plan choice 6) ------
+
+namespace {
+bool isStage41UnitKey(const std::string& line) {
+    for (const char* key : {"combatcounter=", "menatremoval=", "menatstart="})
+        if (line.rfind(key, 0) == 0) return true;
+    return false;
+}
+
+// The fixture save with every Stage 41 unit field off its default and, for menAtStart, off men.
+SaveGame stage41Save() {
+    SaveGame sg = makeFixtureSave();
+    BattleUnit& u = sg.state.units[0];
+    u.combatCounter = 7;  // +0xd4
+    u.menAtRemoval = 55;
+    u.menAtStart = 140;
+    REQUIRE(u.men != u.menAtStart);
+    BattleUnit& r = sg.state.pendingReinforcements[0];
+    r.combatCounter = 3;
+    r.menAtStart = 50;  // saved men 37
+    return sg;
+}
+}  // namespace
+
+TEST_CASE("version 7: combatcounter=, menatremoval= and menatstart= round-trip, reinforcements too, and "
+          "restoreBattle keeps them over the scenario's",
+          "[stage41][save]") {
+    const SaveGame sg = stage41Save();
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("version=7\n") != std::string::npos);  // no bump (save_file.h)
+    for (const char* line : {"combatcounter=7\n", "menatremoval=55\n", "menatstart=140\n", "combatcounter=3\n",
+                             "menatstart=50\n"})
+        CHECK(text.find(line) != std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(*parsed == sg);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    CHECK(restored.model.state.units == sg.state.units);
+    CHECK(restored.model.state.pendingReinforcements == sg.state.pendingReinforcements);
+}
+
+TEST_CASE("a version-7 file without the Stage 41 keys reads counter 0, no removal (-1) and the saved men as "
+          "the start",
+          "[stage41][save]") {
+    std::istringstream in(writeSaveText(stage41Save()));
+    std::string line, old;
+    while (std::getline(in, line))
+        if (!isStage41UnitKey(line)) old += line + "\n";
+    std::string err;
+    const auto parsed = parseSaveText(old, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    REQUIRE(parsed->version == 7);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    const BattleState& st = restored.model.state;
+    REQUIRE_FALSE(st.pendingReinforcements.empty());
+    for (const auto* units : {&st.units, &st.pendingReinforcements})
+        for (const BattleUnit& u : *units) {
+            CAPTURE(u.rosterIndex);
+            CHECK(u.combatCounter == 0);
+            CHECK(u.menAtRemoval == -1);
+            CHECK(u.menAtStart == u.men);
+        }
+    CHECK(st.pendingReinforcements[0].menAtStart == 37);  // the saved men, not the scenario's 50
+}
+
+TEST_CASE("save parsing rejects a negative combat counter or recorded men; menatremoval=-1 is none",
+          "[stage41][save]") {
+    const std::string source = writeSaveText(stage41Save());
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"combatcounter=7\n", "combatcounter=-1\n"},
+             {"menatremoval=55\n", "menatremoval=-2\n"},
+             {"menatstart=140\n", "menatstart=-1\n"}}) {
+        INFO(to);
+        std::string text = source;
+        const auto pos = text.find(from);
+        REQUIRE(pos != std::string::npos);
+        text.replace(pos, from.size(), to);
+        std::string err;
+        CHECK_FALSE(parseSaveText(text, &err));
+        CHECK_FALSE(err.empty());
+    }
+    std::string text = source;
+    text.replace(text.find("menatremoval=55\n"), 16, "menatremoval=-1\n");
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->state.units[0].menAtRemoval == -1);
+}

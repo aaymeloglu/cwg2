@@ -428,9 +428,9 @@ struct CasualtyRatioInput {
 // attacker's): TRUE on friendly fire, where the attacker pool/VP write then
 // survives only when the attacker delta is negative, and false for every
 // ordinary attack, which only ever targets an enemy-occupied hex. Every other
-// DAT_004f9ef8-gated site in 0048e740 (00467c80 credit, roster +0xd4
-// counter, rout/retreat attribution, g_DefendingUnitNum) has no port
-// counterpart.
+// DAT_004f9ef8-gated site in 0048e740 (00467c80 credit, rout/retreat
+// attribution, g_DefendingUnitNum) has no port counterpart, except the
+// roster +0xd4 A0 step, ported in stepCombatCounters (defenses_this_turn.h).
 //
 // `attackerDelta`/`defenderDelta` themselves stay UNGATED: they are the raw
 // per-side terms. `g_AttackerGlobalMoraleChange += iVar4` sits inside the

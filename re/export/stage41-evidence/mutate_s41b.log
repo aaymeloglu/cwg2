@@ -1,0 +1,12 @@
+== 2026-12-04 17:02 at 672f537 (lane B)
+baseline [stage41],[save],[battle_hud]: 108 test cases pass
+drop-combatcounter-key: killed by save_file_test.cpp
+drop-menatremoval-key: killed by save_file_test.cpp
+drop-menatstart-key: killed by board_exit_test.cpp, save_file_test.cpp
+menatstart-default-not-men: killed by save_file_test.cpp
+pip-jump-at-20: killed by battle_hud_test.cpp
+pip-jump-gone: killed by battle_hud_test.cpp
+pip-split-swapped: killed by battle_hud_test.cpp
+pip-small-step-8: killed by battle_hud_test.cpp
+pip-no-back-up: killed by battle_hud_test.cpp
+pip-counter-only-with-leader: killed by battle_hud_test.cpp

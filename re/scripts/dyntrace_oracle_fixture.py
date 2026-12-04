@@ -84,6 +84,7 @@ def terr_N(col, boost):  # 00466870 / 00466730
     return n + boost if n > 0 else 0
 
 STRIDE, UNITS = 0xF8, 49
+COUNTER_IDS = [2021, 1010, 1009, 1013]  # a2-a5's participants (the combo blocks); a1's battery is 1018
 LABELS = ["after-attack-1", "after-attack-2", "after-attack-3", "after-attack-4", "after-attack-5"]
 P = 65          # Beginner: 00466b80 466bc9..466bd5 ([0x5f3df8] = 0 -> ebx = 0x41)
 BOOST = 0       # day phase on both turns (00466610 -> 0), oracle-fit F1
@@ -116,7 +117,7 @@ def units_of(roster):
                  stat9=dw(r, 0x7C), stat10=dw(r, 0x84), stat11=dw(r, 0x88), hex=dw(r, 0x8C), supply=dw(r, 0x9C),
                  attackedFrom=[r[0xA4 + k] != 0 for k in range(6)], outcome=dw(r, 0xAC), formation=dw(r, 0xB0),
                  side=dw(r, 0xB4), men=dw(r, 0xBC), defenses=dw(r, 0xCC), dugIn=dw(r, 0xD0),
-                 history=dw(r, 0xD8))
+                 combatCounter=dw(r, 0xD4), history=dw(r, 0xD8))
         out[u["id"]] = u
     return out
 
@@ -292,6 +293,20 @@ inline constexpr OracleUnitRow kOracleUnits[] = {""")
 // value at a3's start is unknown. attackedFrom and defensesThisTurn are the turn reset's (004c0970) zeros,
 // read off the after-attack-3 dump (byte 3 cleared, +0xcc 1 -> 0 -> 1).""")
     A("inline constexpr OracleUnitRow kA3InferredStart =\n    " + unit_row("inferred-a3-start", a2).strip()[:-1].replace("\n     ", "\n        ") + ";")
+    A("""
+// Roster +0xd4, the combat counter (#140), of a1-a5's participants in every dump (Stage 41). HARDEE1.UDT's
+// f26 seeds are all 0, and nothing resets the counter, so a3's inferred start for 2021 keeps its
+// after-attack-2 value. a1 (0048e740): the battery 1018 +1, 2021 0.
+struct OracleCounterRow {
+    const char* dump;
+    int rosterId;
+    int combatCounter;
+};
+inline constexpr OracleCounterRow kOracleCombatCounter[] = {""")
+    for lab in LABELS:
+        for uid in COUNTER_IDS + ([1018] if lab == "after-attack-1" else []):
+            A('    {"%s", %d, %d},' % (lab, uid, UNITS_BY[lab][uid]["combatCounter"]))
+    A("};")
     A("""
 // The combo block per dump (0x519e30..0x519e7c, oracle-fit F1). defender/attacker: roster ids of the
 // D0, D1, A0, A1 slots (the dump stores roster-table indices; -1 = beyond the slot count, where the dump

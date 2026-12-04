@@ -50,7 +50,18 @@ struct BattleUnit {
     int formation = 0;
     int origMen = 0;           // +0xb8: starting strength
     int men = 0;               // +0xbc: current strength; 0 means destroyed
-    bool dugIn = false;        // +0xd0; initial .UDT column 26 is tentative
+    bool dugIn = false;        // +0xd0; seeded from .UDT column 25 (00405ff0 case 0x19; #205)
+    // +0xd4, the combat counter (#140): .UDT column 26 at load, raised in the wrapper tails, cap
+    // 40 (pins-writeback §2). The battle end writes it to the org's f23; the leader box's pips
+    // draw it (0049bf60).
+    int combatCounter = 0;
+    // Port-only. The men a unit had when 0046c670 deleted it, where the port keeps the slot but
+    // zeroes `men` (the board exit, the 48cd74 attacker-5 delete): 004ae1d0 records them in the
+    // org's f14 (#172). -1 = none, read `men`.
+    int menAtRemoval = -1;
+    // Port-only. The unit's men when the battle was built: the start of growth's loss ratio
+    // (DEVIATION #206).
+    int menAtStart = 0;
 
     // Persistent flee driver remains unresolved (combat.md, "FLEE mode").
     bool fleeing = false;

@@ -4,6 +4,7 @@
 // walk over the real advance is the menu-flow e2e.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_army.h"
+#include "rules/campaign_growth.h"
 #include "rules/campaign_interlude.h"
 #include "rules/campaign_run.h"
 #include "rules/rng.h"
@@ -386,7 +388,7 @@ bool reloadStubbed(const GameDataPaths& paths) { return compactWeapons(loadArmyT
 CampaignRun endedLees(const GameDataPaths& paths, uint32_t seed) {
     CampaignRun run = handRun(0, "2fred3h");
     const ScenarioSet set = loadFirstCampaignBattle(paths, findScenarioManifestByStem(paths, "Chance2h"), run);
-    EndedBattle ended{buildBattleState(set), StdRng(seed), InterludeInputs{set.info.level, set.branches, set.ranks}};
+    EndedBattle ended{buildBattleState(set), StdRng(seed), InterludeInputs{set.info.level, set.branches, set.ranks, 0, 0}, {}};
     for (size_t i = 0; i < ended.state.leaders.size(); i += 7) ended.state.leaders[i].health = 45;
     run.endedBattle = std::move(ended);
     return run;
@@ -422,4 +424,74 @@ TEST_CASE("campaign flow: the reload draws from the parked battle's Rng", "[corp
     }
     CHECK(a.army == b.army);
     CHECK_FALSE(a.army == c.army);  // regeneration's draws differ with the parked stream
+}
+
+// --- Stage 41: growth at the hospital report's done (pins-gaps §1.1) ------------------------------
+namespace {
+
+// endedLees with every unit's combat counter, and its org's f23, at `count`: growth then rolls,
+// whether the write-back copies the counters into f23 (lane C) or leaves f23 as set.
+CampaignRun foughtLees(const GameDataPaths& paths, uint32_t seed, int count) {
+    CampaignRun run = endedLees(paths, seed);
+    BattleState& st = run.endedBattle->state;
+    for (auto* units : {&st.units, &st.pendingReinforcements})
+        for (BattleUnit& u : *units) {
+            u.combatCounter = count;
+            if (u.orgIdx >= 0 && size_t(u.orgIdx) < run.army.orgs.size()) run.army.orgs[size_t(u.orgIdx)].f23 = count;
+        }
+    return run;
+}
+
+bool anyStatDelta(const InterludeReport& r) {
+    return std::any_of(r.leaderDeltas.begin(), r.leaderDeltas.end(),
+                       [](const LeaderDelta& d) { return d.u6 != 0 || d.u7 != 0 || d.u8 != 0; });
+}
+
+}  // namespace
+
+TEST_CASE("campaign flow: the battle end, then growth at the done, then the reload, once each, on the parked Rng",
+          "[corpus][stage41]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    const GameDataPaths paths{corpusRoot()};
+    const std::filesystem::path next = findScenarioManifestByStem(paths, "2fred3h");
+
+    // The shell: the advance (the battle end, then the hospital report), then the report's done.
+    AppContext ctx{};
+    ctx.paths = paths;
+    RecordingScreenManager screens;
+    ctx.screens = &screens;
+    ctx.campaign = foughtLees(paths, 1, 10);
+    CampaignAdvance adv;
+    adv.step = CampaignStep::kNextBattle;
+    adv.nextStem = "2fred3h";
+    routeCampaignAdvance(ctx, adv);
+    REQUIRE(screens.lastRequested == GamePhase::HospitalReport);
+    continueAfterHospitalReport(ctx);
+    INFO(screens.noticeText);
+    REQUIRE_FALSE(screens.noticeShown);
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(screens.lastRequested == GamePhase::Briefing);
+
+    // By hand, in the original's order on one parked Rng: 004ab480, 004aab80, 004aa7d0.
+    CampaignRun grown = foughtLees(paths, 1, 10);
+    closeEndedBattle(grown);
+    growEndedBattle(grown);
+    REQUIRE(grown.endedBattle.has_value());  // growth leaves the battle parked for the reload
+    (void)loadNextCampaignBattle(paths, next, grown);
+    REQUIRE(anyStatDelta(grown.report));  // growth rolled: the comparisons below can tell
+    CHECK(ctx.campaign->army == grown.army);
+    CHECK(ctx.campaign->report.leaderDeltas == grown.report.leaderDeltas);
+    CHECK(ctx.campaign->report.orgDeltas == grown.report.orgDeltas);
+
+    // Without growth, or with it twice, the carried army differs.
+    CampaignRun none = foughtLees(paths, 1, 10);
+    closeEndedBattle(none);
+    (void)loadNextCampaignBattle(paths, next, none);
+    CHECK_FALSE(none.army == grown.army);
+    CampaignRun twice = foughtLees(paths, 1, 10);
+    closeEndedBattle(twice);
+    growEndedBattle(twice);
+    growEndedBattle(twice);
+    (void)loadNextCampaignBattle(paths, next, twice);
+    CHECK_FALSE(twice.army == grown.army);
 }

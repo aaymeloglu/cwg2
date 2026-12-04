@@ -432,6 +432,14 @@ constexpr int kCellInset = 2;  // the portrait and the terrain thumbnail (FUN_00
 constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
 constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
 constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
+// Its pips (FUN_0049bf60, pins-gaps §2.2; unit-panel-strip.md "Leader box"): 8x8 SCRNPART cells,
+// colour 0 keyed, the same for both panels. Big (0x19f, 0x60), id DAT_004f2db8, from +10 stepping 8
+// (49bfbd, 49bffb); then the cursor backs up 2 (49c017) and small (0x1a7, 0x60), id DAT_004f2dbc,
+// step 7 (49c053). All at y +0x2e (49bff3, 49c04b).
+constexpr CellXY kLeaderPipBigSrc{0x19f, 0x60}, kLeaderPipSmallSrc{0x1a7, 0x60};
+constexpr int kLeaderPipW = 8, kLeaderPipH = 8;
+constexpr int kLeaderPipX = 10, kLeaderPipY = 0x2e;
+constexpr int kLeaderPipBigStep = 8, kLeaderPipBackUp = 2, kLeaderPipSmallStep = 7;
 
 // Terrain row plate, [side][state - 1]: SCRNPART 75x34 opaque cells at x 0x4b*i,
 // y 0x111 (004554b0.c:60-66, DAT_004f2cbc), base 0 left / 3 right, drawn by
@@ -582,6 +590,7 @@ std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit
 
 LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit) {
     LeaderBoxStats box;
+    box.combatCounter = unit.combatCounter;
     const int idx = unitLeaderRecordIdx(state, unit, LeaderPick::kAttachedOwnSide);
     if (idx < 0 || size_t(idx) >= state.leaders.size()) return box;
     const LeaderState& leader = state.leaders[size_t(idx)];
@@ -603,6 +612,12 @@ LeaderRatingMarks leaderRatingMarks(const LeaderBoxStats& box) {
     marks.full = v * 10 / 2000;
     marks.half = v - 200 * marks.full > 99;
     return marks;
+}
+
+LeaderBoxPips leaderBoxPips(int combatCounter) {
+    const int n = combatCounter / 2;  // cdq; sub; sar 1: truncates toward 0, as C++ does
+    if (combatCounter > 20) return {4, 0};
+    return {n / 5, n % 5};
 }
 
 std::optional<int> leaderBoxDeltaX(int delta) {
@@ -1271,7 +1286,7 @@ void BattleHud::drawTerrainData(IndexedFramebuffer& fb, const FontAtlas& font, c
 }
 
 // FUN_0049ba10 over the state-2 plate (drawUnitPanel): per row the label, the
-// value and the delta. Not ported: the pips (FUN_0049bf60, #140).
+// value and the delta, then the pips (FUN_0049bf60, after the text).
 void BattleHud::drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int px,
                               int py) const {
     for (size_t row = 0; row < 4; ++row) {
@@ -1288,6 +1303,16 @@ void BattleHud::drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, con
         if (const auto dx = leaderBoxDeltaX(d))
             drawPanelNumber(fb, font, px + *dx, y, d, 2, d > 0 ? kOliveDigitStripX : kRedDigitStripX);
     }
+    if (!sheetLoaded_) return;
+    const LeaderBoxPips pips = leaderBoxPips(box.combatCounter);
+    int x = px + kLeaderPipX;
+    for (int i = 0; i < pips.big; ++i, x += kLeaderPipBigStep)
+        blitImageRect(fb, sheet_, kLeaderPipBigSrc.x, kLeaderPipBigSrc.y, kLeaderPipW, kLeaderPipH, x,
+                      py + kLeaderPipY, /*colorKey0=*/true);
+    x -= kLeaderPipBackUp;
+    for (int i = 0; i < pips.small; ++i, x += kLeaderPipSmallStep)
+        blitImageRect(fb, sheet_, kLeaderPipSmallSrc.x, kLeaderPipSmallSrc.y, kLeaderPipW, kLeaderPipH, x,
+                      py + kLeaderPipY, /*colorKey0=*/true);
 }
 
 // ui_DrawUnitStatBlockExpanded (0049c5e0), in its paint order. Not ported: the

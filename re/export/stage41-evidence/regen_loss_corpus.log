@@ -1,0 +1,18 @@
+== seed 1: canonical-path battles 2+, an unhurt unit's loss against its org's f13
+  scale 2, unit on level 0        892 units: loss 0 892
+  scale 2, unit on level 2      14150 units: loss 0 14150
+  scale 3, unit on level 1        183 units: loss 0 183
+  scale 3, unit on level 2          3 units: loss<0 (gain) 3
+  scale 3, unit on level 3       4564 units: loss 0 215, loss 1..20 1219, loss 21..40 (f10 -1) 676, loss >40 (f10 -2) 269, loss<0 (gain) 2185
+== seed 2: canonical-path battles 2+, an unhurt unit's loss against its org's f13
+  scale 2, unit on level 0        892 units: loss 0 892
+  scale 2, unit on level 2      14150 units: loss 0 14150
+  scale 3, unit on level 1        183 units: loss 0 183
+  scale 3, unit on level 2          3 units: loss<0 (gain) 3
+  scale 3, unit on level 3       4564 units: loss 0 222, loss 1..20 1174, loss 21..40 (f10 -1) 693, loss >40 (f10 -2) 277, loss<0 (gain) 2198
+== seed 3: canonical-path battles 2+, an unhurt unit's loss against its org's f13
+  scale 2, unit on level 0        892 units: loss 0 892
+  scale 2, unit on level 2      14150 units: loss 0 14150
+  scale 3, unit on level 1        183 units: loss 0 183
+  scale 3, unit on level 2          3 units: loss<0 (gain) 3
+  scale 3, unit on level 3       4564 units: loss 0 186, loss 1..20 1279, loss 21..40 (f10 -1) 713, loss >40 (f10 -2) 267, loss<0 (gain) 2119

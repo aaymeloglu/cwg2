@@ -1,0 +1,14 @@
+== 2026-12-04 17:11 at ebed748 (lane A)
+baseline [stage41],[exchange2],[decision],[oracle-replay]: 33 test cases pass
+seed-dropped: killed by battle_state_test.cpp
+men-at-start-dropped: killed by battle_state_test.cpp
+no-cap: killed by defenses_this_turn_test.cpp, indirect_fire_test.cpp
+cap-only-when-raised: killed by defenses_this_turn_test.cpp, indirect_fire_test.cpp
+l18-gate-off: killed by defenses_this_turn_test.cpp, melee_oracle_test.cpp
+l18-not-surfaced: killed by defenses_this_turn_test.cpp
+friendly-fire-ignored: killed by defenses_this_turn_test.cpp, indirect_fire_test.cpp
+friendly-fire-not-passed: killed by indirect_fire_test.cpp
+exchange-2-skip-off: killed by melee_volley_test.cpp
+short-defender-plus-2: killed by defenses_this_turn_test.cpp
+exit-store-dropped: killed by board_exit_test.cpp
+attacker-5-store-dropped: killed by melee_volley_test.cpp

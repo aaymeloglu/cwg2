@@ -342,3 +342,114 @@ TEST_CASE("every half start clears every unit's attacked-from bytes [RE 004c0970
     CHECK(st.units[0].attackedFromDir == std::array<bool, 6>{});
     CHECK(st.units[1].attackedFromDir == std::array<bool, 6>{});
 }
+
+// Stage 41 (#140): the wrapper tails' +0xd4 step (pins-writeback §2's twelve sites).
+namespace {
+
+BattleState counterBoard(int defenders) {
+    BattleState st;
+    st.units.assign(size_t(defenders) + 1, BattleUnit{});  // unit 0 attacks
+    return st;
+}
+std::vector<int> counters(const BattleState& st) {
+    std::vector<int> out;
+    for (const BattleUnit& u : st.units) out.push_back(u.combatCounter);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("stepCombatCounters: melee +2 each, 0048dee0 +1 each and A0 +2, 0048e740 L18 +1 and A0 +1 "
+          "[RE 48b7a4 48b81b 48d143 48dd58 48e5f3 48e65e 48f5c7 48f677]",
+          "[stage41][counter]") {
+    for (const CombatDispatch melee : {CombatDispatch::kMelee, CombatDispatch::kRearAttack}) {
+        BattleState st = counterBoard(2);
+        stepCombatCounters(st, 0, {1, 2}, melee, /*rangedOpponentIdx=*/-1, /*friendlyFire=*/false);
+        CHECK(counters(st) == std::vector<int>{2, 2, 2});
+    }
+    BattleState shortRange = counterBoard(2);
+    // 0048dee0's A0 step is ungated (48e64c): friendly fire does not reach it.
+    stepCombatCounters(shortRange, 0, {1, 2}, CombatDispatch::kShortNoReturn, 2, /*friendlyFire=*/true);
+    CHECK(counters(shortRange) == std::vector<int>{2, 1, 1});
+    BattleState ranged = counterBoard(2);
+    stepCombatCounters(ranged, 0, {1, 2}, CombatDispatch::kRangedMutual, /*rangedOpponentIdx=*/2, false);
+    CHECK(counters(ranged) == std::vector<int>{1, 0, 1});
+    BattleState noOpponent = counterBoard(2);  // L18 99999: no defender gains
+    stepCombatCounters(noOpponent, 0, {1, 2}, CombatDispatch::kRangedMutual, -1, false);
+    CHECK(counters(noOpponent) == std::vector<int>{1, 0, 0});
+}
+
+TEST_CASE("stepCombatCounters: friendly fire skips 0048e740's A0 +1 but not its cap; every visited slot is "
+          "capped at 40, raised or not [RE 48f5ce..48f5e8, 48f663..48f698]",
+          "[stage41][counter]") {
+    BattleState st = counterBoard(2);
+    st.units[0].combatCounter = 45;  // a .UDT f26 past 40 loads unclamped (40634a)
+    st.units[1].combatCounter = 50;
+    st.units[2].combatCounter = 39;
+    stepCombatCounters(st, 0, {1, 2}, CombatDispatch::kRangedMutual, /*rangedOpponentIdx=*/2, /*friendlyFire=*/true);
+    CHECK(counters(st) == std::vector<int>{40, 40, 40});
+    BattleState plain = counterBoard(1);
+    plain.units[0].combatCounter = 5;
+    stepCombatCounters(plain, 0, {1}, CombatDispatch::kRangedMutual, -1, /*friendlyFire=*/true);
+    CHECK(plain.units[0].combatCounter == 5);
+    stepCombatCounters(plain, 0, {1}, CombatDispatch::kRangedMutual, -1, /*friendlyFire=*/false);
+    CHECK(plain.units[0].combatCounter == 6);
+    // Melee at the cap: 39 + 2 stops at 40.
+    BattleState melee = counterBoard(1);
+    melee.units[0].combatCounter = melee.units[1].combatCounter = 39;
+    stepCombatCounters(melee, 0, {1}, CombatDispatch::kMelee, -1, false);
+    CHECK(counters(melee) == std::vector<int>{40, 40});
+}
+
+TEST_CASE("stepCombatCounters steps a removed, pending-delete or 0-men slot: the tails have no such test",
+          "[stage41][counter]") {
+    BattleState st = counterBoard(2);
+    st.units[1].men = 0;
+    st.units[1].outcomeCode = kOutcomeRemoved;
+    st.units[0].men = 0;
+    stepCombatCounters(st, 0, {1, 2}, CombatDispatch::kRearAttack, -1, false);
+    CHECK(counters(st) == std::vector<int>{2, 2, 2});
+}
+
+TEST_CASE("resolveAttack steps the counter in every wrapper's tail: melee, 0048dee0 and 0048e740's L18",
+          "[stage41][counter]") {
+    CombatFixture fx;
+    FixedRng rng(40);
+    const auto attack = [&](BattleState& st, int target) {
+        const AttackResult r =
+            resolveAttack(st, 0, target, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}, rng,
+                          nullptr);
+        REQUIRE(r.ok);
+        return r.dispatch;
+    };
+    SECTION("melee (0048aba0): defender +2, attacker +2, capped") {
+        BattleModel model = healthyCombatModel(fx, {{1000, 0, 202, 9001, 501, 2000}, {2000, 1, 203, 9001, 501, 2000}});
+        standInLine(model.state.units[1]);
+        model.state.units[1].combatCounter = 39;
+        REQUIRE(attack(model.state, 203) == CombatDispatch::kMelee);
+        CHECK(model.state.units[0].combatCounter == 2);
+        CHECK(model.state.units[1].combatCounter == 40);
+    }
+    SECTION("0048dee0 (Range 1): defender +1, attacker +2") {
+        BattleModel model = healthyCombatModel(fx, {{1000, 0, 202, 9001, 502, 2000}, {2000, 1, 203, 9001, 501, 2000}});
+        standInLine(model.state.units[1]);
+        REQUIRE(attack(model.state, 203) == CombatDispatch::kShortNoReturn);
+        CHECK(model.state.units[0].combatCounter == 2);
+        CHECK(model.state.units[1].combatCounter == 1);
+    }
+    SECTION("0048e740: a Range 0 defender is no L18 and gains nothing; the gun +1") {
+        BattleModel model = rangedGrindModel(fx);
+        model.state.units[1].combatCounter = 45;  // not raised, but capped
+        REQUIRE(attack(model.state, 3) == CombatDispatch::kRangedMutual);
+        CHECK(model.state.units[0].combatCounter == 1);
+        CHECK(model.state.units[1].combatCounter == 40);
+    }
+    SECTION("0048e740: a defender with Range > 1 that stood is L18 and gains +1") {
+        BattleModel model = rangedGrindModel(fx);
+        model.state.units[1].weaponIdx = model.state.units[0].weaponIdx;  // 505, Range 5
+        REQUIRE(attack(model.state, 3) == CombatDispatch::kRangedMutual);
+        REQUIRE(model.state.units[1].outcomeCode == 0);
+        CHECK(model.state.units[0].combatCounter == 1);
+        CHECK(model.state.units[1].combatCounter == 1);
+    }
+}

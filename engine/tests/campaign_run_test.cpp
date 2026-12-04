@@ -6,7 +6,9 @@
 #include <vector>
 
 #include "gamedata/campaign.h"
+#include "rules/battle_state.h"
 #include "rules/campaign_run.h"
+#include "rules/campaign_writeback.h"
 
 using namespace cwg2;
 
@@ -211,4 +213,48 @@ TEST_CASE("campaignGrade: the history mean against 1.5/2.5/3.5/4.5 (004019b0)", 
     CHECK(grade({4, 5}) == 5);     // 4.5: not <
     CHECK(grade({5}) == 5);
     CHECK(grade({}) == 1);  // 0/0 compares unordered: the first arm
+}
+
+TEST_CASE("closeEndedBattle writes the parked battle's units into the army first, and the fold keeps them",
+          "[stage41][writeback]") {
+    // 004adf70's unit pass runs before its vacate, the hospital pass and the fold (pins-gaps §1.1,
+    // §1.4); the fold copies no f14, f23 or f24 (pins-gaps §1.1), so the write-back's values survive.
+    CampaignRun run;
+    run.army.orgs.resize(3);
+    for (size_t i = 0; i < 3; ++i) {
+        run.army.orgs[i].id = 50 + int(i);
+        run.army.orgs[i].leaderId = kNoneId;
+        run.army.orgs[i].brigadeOrgId = 50;
+        run.army.orgs[i].orgLevel = i == 0 ? 2 : 3;
+        run.army.orgs[i].men = 400;
+        run.army.orgs[i].f14 = 400;
+        run.army.orgs[i].f23 = 12;  // stale
+    }
+    EndedBattle ended;
+    ended.inputs.scenarioLevel = 3;
+    ended.state.orgs.resize(3);
+    for (size_t i = 0; i < 3; ++i) ended.state.orgs[i].id = 50 + int(i);
+    BattleUnit u;
+    u.orgIdx = 1;
+    u.men = 300;
+    u.menAtStart = 400;
+    u.combatCounter = 5;
+    ended.state.units.push_back(u);
+    run.endedBattle = std::move(ended);
+
+    closeEndedBattle(run);
+    const std::vector<OrgRecord>& o = run.army.orgs;
+    CHECK(o[1].f14 == 300);
+    CHECK(o[1].f23 == 5);
+    CHECK(o[1].f24 == 1);
+    CHECK(o[2].f23 == 0);  // DEVIATION (#190)
+    CHECK(o[2].f24 == 0);
+    // The brigade: sums 800/700, mean round(5/2) = 3, OR 1.
+    CHECK(o[0].men == 800);
+    CHECK(o[0].f14 == 700);
+    CHECK(o[0].f23 == 3);
+    CHECK(o[0].f24 == 1);
+    REQUIRE(run.endedBattle.has_value());
+    CHECK(run.endedBattle->growthMen ==
+          std::vector<OrgGrowthMen>{OrgGrowthMen{400, 300}, OrgGrowthMen{400, 300}, OrgGrowthMen{}});
 }

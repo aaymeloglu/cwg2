@@ -1,5 +1,7 @@
 #include "rules/defenses_this_turn.h"
 
+#include <algorithm>
+
 #include "rules/combat.h"  // effectiveStrength (00475180)
 #include "rules/combat_basics.h"
 
@@ -16,6 +18,8 @@ RatioTest strengthRatioTest(int defenderStrength, int attackerStrength) {
 }
 
 bool lineClass(int cls) { return cls == 1 || cls == 5; }  // Infantry, Cavalry
+
+constexpr int kCombatCounterCap = 40;  // `cmp [eax], 0x28; jle; mov [eax], 0x28` after every live site
 
 }  // namespace
 
@@ -46,6 +50,25 @@ void recordDefensesThisTurn(BattleState& state, int attackerIdx, const std::vect
     for (const int defenderIdx : defenders)
         if (defenseCountsThisTurn(state, defenderIdx, attackerIdx, unitTypes, weapons))
             ++state.units[size_t(defenderIdx)].defensesThisTurn;
+}
+
+void stepCombatCounters(BattleState& state, int attackerIdx, const std::vector<int>& defenders,
+                        CombatDispatch dispatch, int rangedOpponentIdx, bool friendlyFire) {
+    const auto step = [&](int idx, int add) {
+        int& counter = state.units[size_t(idx)].combatCounter;
+        counter = std::min(counter + add, kCombatCounterCap);
+    };
+    const auto defenderStep = [&](int defenderIdx) {
+        if (isMeleeDispatch(dispatch)) return 2;
+        if (dispatch == CombatDispatch::kShortNoReturn) return 1;
+        return defenderIdx == rangedOpponentIdx ? 1 : 0;  // 0048e740: L18 only
+    };
+    // DEVIATION (#64) reaches here: a defender trapped in exchange 1 of a held Charge is flagged in the port,
+    // so 0048c510's exchange-2 tail list (resolveMeleeAttack) leaves it out and it gains no +2; the original
+    // leaves it unflagged and 48dd58 steps it. The port deletes the unit, which records men 0 (#191).
+    for (const int defenderIdx : defenders) step(defenderIdx, defenderStep(defenderIdx));
+    // A0: +1 in 0048e740 unless friendly fire (the cap still runs), +2 in the other three.
+    step(attackerIdx, dispatch != CombatDispatch::kRangedMutual ? 2 : friendlyFire ? 0 : 1);
 }
 
 }  // namespace cwg2

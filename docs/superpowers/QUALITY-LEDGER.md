@@ -547,3 +547,9 @@ reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include gra
   drift from `buildBattleState`.
 - S40-C2: the carried-battle restore (`shell/campaign_flow.cpp`, `loadCarriedCampaignBattle`) calls
   `loadArmyTables`, which loads UNITTYPE, WEAPON, BRANCH and RANK; it needs only WEAPON.
+- S41-A1: `rules/defenses_this_turn.{h,cpp}` now holds both wrapper-tail counters (+0xcc and the +0xd4
+  combat counter, `stepCombatCounters`). Rename the file to say so (e.g. `tail_counters`) at its next touch.
+- S41-D1: `shell/screens/battle_screen.cpp` `kScfYearBase` (1861) duplicates the base in
+  `gamedata/scenario.cpp`'s `toYear`. Hoist one constant into `scenario.h`.
+- S41-D2: `rules/campaign_interlude.cpp`, the promotion's delta: the `gain` ternary repeats the `stat`
+  ternary. Index both by the stat (`{&l.u6, &l.u7, &l.u8}`, `{&d.u6, &d.u7, &d.u8}`).

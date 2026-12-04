@@ -103,7 +103,7 @@ inline std::vector<std::string> makeRawStats(int stat9, int stat10, int stat11, 
     raw[10] = std::to_string(stat10);
     raw[11] = std::to_string(stat11);
     raw[14] = std::to_string(supply);
-    raw[26] = dugIn ? "1" : "0";
+    raw[25] = dugIn ? "1" : "0";  // .UDT f25 -> +0xd0 (#205)
     return raw;
 }
 

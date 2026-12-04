@@ -1510,6 +1510,9 @@ struct BrokenSides {
     bool defenders = true;
     bool attacker = false;
     int attackerSlot = 0;  // [0x519e48] at the tail: 00462190's attacker input (46231d..46237a)
+    // L18 for 0048e740's tail +0xd4 gate (48f5b3); -1 = 99999. The morale loop's port bound (a defender
+    // killed by the fire counts as broken) also decides who gains that +1.
+    int attackerOpponentIdx = -1;
 };
 
 // The ranged and short exchange of resolveAttack (kShortNoReturn = 0048dee0, kRangedMutual = 0048e740),
@@ -1600,8 +1603,8 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // before the defender loop, so each defender's 00463f20 (48e47b) has 00464f70 read the attacker's hex as
     // cell -1: elevation 0 and a zeroed terrain record. The port leaves the attacker on its hex, so each check
     // reads the attacker's real hex. The melee wrappers' same read is the #125 DEVIATION (melee_resolution.cpp).
-    int attackerOpponentIdx = -1;
     BrokenSides broken;
+    int& attackerOpponentIdx = broken.attackerOpponentIdx;  // L18
     for (int defenderIdx : defenders) {
         const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
                                                              /*coverRearState=*/false, primaryDefenderIdx,
@@ -2056,6 +2059,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // tail's defenders: 0048c510's exchange-2 tail (48dd0a) skips a defender whose out flag is set
     // (resolveMeleeAttack narrows tailDefenders); every other tail visits every slot.
     recordDefensesThisTurn(state, attackerIdx, tailDefenders, unitTypes, weapons);
+    // The same tails' +0xd4 step (#140), over the same slots: L18 is 0048e740's, friendly fire [0x4f9ef8].
+    stepCombatCounters(state, attackerIdx, tailDefenders, result.dispatch, broken ? broken->attackerOpponentIdx : -1,
+                       result.friendlyFire);
     state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
     // #103: every wrapper tail selects its attacker (DAT_005e1730 = A0, then 004175e0(-1, A0): 48b8f7, 48c4f0,
     // 48d298, 48deae, 48e722, 48f738), and the selection's panel draw stores a refreshed stat9 (0044a790 ->

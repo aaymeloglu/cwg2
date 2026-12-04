@@ -55,6 +55,15 @@ struct HeadlessCampaignBattle {
     // Stage 40: the army's org and leader counts after this battle's end (vacate, hospital pass, fold);
     // unchanged at the campaign end, which runs none.
     size_t armyOrgs = 0, armyLeaders = 0;
+    // Stage 41: growth at this battle's interlude, from run.report's deltas after growEndedBattle
+    // (zero at the campaign end, which runs none), and the highest unit combat counter at battle end.
+    struct Growth {
+        int leaders = 0;      // leaders with a u6/u7/u8 delta
+        int leaderSum = 0;    // the sum of those deltas, the hospital pass's promotions included (nine +1s each, 004ac990)
+        int orgs = 0;         // orgs with an f10/f9 delta (growth only)
+        int f10Sum = 0, f9Sum = 0;
+        int maxCounter = 0;
+    } growth;
 };
 
 struct HeadlessCampaignResult {
