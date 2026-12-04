@@ -5342,7 +5342,10 @@ TEST_CASE("Stage 39 B1: a standalone battle end opens the result screen at once 
     CampaignCallLog log;
     enterObservedBattle(h, s, log);
 
+    CHECK_FALSE(s.endGrade().has_value());
     s.devOpenEndgameReport(h.ctx);
+    REQUIRE(s.endGrade().has_value());
+    CHECK(s.endGrade()->tier == 1);  // Confederate 5/1 for the Confederate player
     CHECK(BattleScreenTestApi::campaignSaveModal(s) == nullptr);  // 004c0800 gates 651 on g_IsCampaignGame
     REQUIRE(resultScreenOpen(s));
     s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));

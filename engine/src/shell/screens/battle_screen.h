@@ -244,6 +244,9 @@ public:
     // Stage 6 Task 13: a mid-battle/endgame overlay (Command Tent, casualty or
     // endgame report, objectives briefing) is open over the battle.
     bool overlayOpen() const { return overlay_ != nullptr; }
+    // Stage 39: the battle's grade from openEndgameReport (the human's perspective); nullopt until the
+    // battle ends. Lane A's headless driver (#176) reads it.
+    const std::optional<BattleGrade>& endGrade() const { return endGrade_; }
     // Stage 6 Task 14 test/dev seams: the menu bar (assert the pinned tree,
     // visibility, dispatch) and the Exit/New confirm modal.
     const MenuBar& menuBar() const { return menuBar_; }
