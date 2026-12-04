@@ -5,7 +5,6 @@
 #include <string_view>
 
 #include "assets/parse_util.h"
-#include "gamedata/resolve_sibling.h"
 
 namespace cwg2 {
 namespace {
@@ -46,6 +45,8 @@ std::string pickNextName(const std::string& field, int column, int side) {
     const std::vector<std::string> toks = spaceTokens(field);
     if (toks.empty()) return {};
     const bool won = side == 0 ? column <= 3 : column >= 3;
+    // A single-token field: the original copies the whole field, trailing spaces included; the token is
+    // the same on the corpus, where all 38 fields with stray whitespace hold several tokens.
     if (!won || toks.size() == 1) return toks[0];
     if (toks[0].compare(0, 2, "EC") == 0) return toks[1];
     if (toks[1].compare(0, 2, "EC") == 0) return toks[1];
@@ -114,7 +115,9 @@ CampaignAdvance advanceCampaign(CampaignRun& run, int column) {
         if (startsWithNoCase(run.table.rows[r].current, run.currentStem)) row = &run.table.rows[r];
     if (!row) return out;
 
-    // The corpus has no empty field, so the parser's field index is strtok's token (i-1)*2+1.
+    // The corpus has no empty field, so the parser's field index is strtok's token (i-1)*2+1. The value
+    // token after it, and 004aa330's end-battle text it selects, are not modelled: every shipped value
+    // is 99999 (no text) (#186).
     const std::string name = pickNextName(row->outcome[size_t(column - 1)].next, column, run.side);
     if (name.empty()) return out;
     // 0042d020: an exact "WC"/"LC"/"EC" ends the campaign (0x3db, 42d62e); more than one token is the
@@ -162,8 +165,7 @@ CampaignSave campaignSaveOf(const CampaignRun& run) {
                         run.history,       run.killed, run.wounded,  run.vp};
 }
 
-CampaignRun resumeCampaign(const GameDataPaths& paths, const CampaignSave& saved) {
-    CampaignFiles files = loadCampaignFiles(resolveSiblingCaseInsensitive(paths.campaignDir(), saved.cmpFile));
+CampaignRun resumeCampaign(CampaignFiles files, const CampaignSave& saved) {
     CampaignRun run;
     run.info = std::move(files.info);
     run.table = std::move(files.table);

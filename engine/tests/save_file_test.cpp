@@ -1038,12 +1038,12 @@ TEST_CASE("the campaign block's domains are validated", "[stage39][save]") {
     }
 }
 
-TEST_CASE("corpus: resumeCampaign re-reads the .CMP and .BTL and keeps the saved state", "[stage39][corpus]") {
+TEST_CASE("corpus: restoreCampaign re-reads the .CMP and .BTL and keeps the saved state", "[stage39][corpus]") {
     const std::filesystem::path root = corpusDataRoot();
     if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const CampaignSave saved = *makeCampaignSave().campaign;
-    const CampaignRun run = resumeCampaign(paths, saved);
+    const CampaignRun run = restoreCampaign(paths, saved);
     CHECK(campaignSaveOf(run) == saved);
     CHECK(run.info.database == "AllWest.btl");
     CHECK(firstBattleStem(run.table) == "ShiloD1");
@@ -1051,10 +1051,10 @@ TEST_CASE("corpus: resumeCampaign re-reads the .CMP and .BTL and keeps the saved
     CHECK_FALSE(run.resumeAtResult);
     CampaignSave atEnd = saved;
     atEnd.atBattleEnd = true;
-    const CampaignRun ended = resumeCampaign(paths, atEnd);
+    const CampaignRun ended = restoreCampaign(paths, atEnd);
     CHECK(ended.resumeAtResult);
     CHECK_FALSE(campaignSaveOf(ended).atBattleEnd);  // the 651 path sets it, not campaignSaveOf
     CampaignSave missing = saved;
     missing.cmpFile = "NoSuch.cmp";
-    CHECK_THROWS_AS(resumeCampaign(paths, missing), std::runtime_error);
+    CHECK_THROWS_AS(restoreCampaign(paths, missing), std::runtime_error);
 }

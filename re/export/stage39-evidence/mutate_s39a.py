@@ -14,6 +14,7 @@ RUN = "engine/src/rules/campaign_run.cpp"
 CMP = "engine/src/gamedata/campaign.cpp"
 SAVE = "engine/src/shell/save_file.cpp"
 LOAD = "engine/src/shell/screens/load_save_screen.cpp"
+DRIVER = "engine/src/shell/headless_battle.cpp"
 
 SCAN = "    for (size_t r = marker->firstRow; r < run.table.rows.size() && !row; ++r)\n"
 F = "[stage39]"
@@ -38,6 +39,10 @@ MUTANTS = {
     "grade-3.5-le": (F, [(RUN, "if (2 * sum < 7 * n) return 3;", "if (2 * sum <= 7 * n) return 3;")]),
     "grade-1.5-lt": (F, [(RUN, "if (2 * sum <= 3 * n) return 1;", "if (2 * sum < 3 * n) return 1;")]),
     "no-179-cell": (F, [(CMP, "    applyBtlCorrections(name, out);\n", "")]),
+    "179-any-section": (F, [(CMP, "row.section == 9 && ", "")]),
+    "179-any-row": (F, [(CMP, 'row.current == "2Vicks5" && ', "")]),
+    "driver-advances-on-tier": (F, [(DRIVER, "advanceCampaign(run, b.result.column)", "advanceCampaign(run, b.result.grade.tier)")]),
+    "driver-accepts-campaign": (F, [(DRIVER, "    if (ctx.campaign) {", "    if (false) {")]),
     "save-version-ungated": (F, [(SAVE, 'if (save.version >= 6 && hasSection(root, "campaign"))', 'if (hasSection(root, "campaign"))')]),
     "save-column-unchecked": (F, [(SAVE, "r.column >= 1 && r.column <= 5", "r.column >= 0")]),
     "no-resume-at-result": (F, [(RUN, "    run.resumeAtResult = saved.atBattleEnd;\n", "")]),

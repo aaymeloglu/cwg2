@@ -15,12 +15,14 @@ namespace fs = std::filesystem;
 using namespace cwg2;
 
 TEST_CASE("corpus: the headless driver chains Bull Run's two battles from the Union side", "[corpus][stage39]") {
+    // Seed 3 makes battle 1 a Confederate Major (column 1, the Union's tier 5), so the column and the
+    // player's tier pick different rows: a driver that advanced on the tier would go to Bull5.
     const fs::path root = cwg2::test::corpusDataRoot();
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     AppContext ctx;
     ctx.paths = GameDataPaths{root / "CWG2DATA"};
 
-    const HeadlessCampaignResult r = playCampaign(ctx, ctx.paths.campaignDir() / "BULLRUN.CMP", 1, 2, 1);
+    const HeadlessCampaignResult r = playCampaign(ctx, ctx.paths.campaignDir() / "BULLRUN.CMP", 1, 2, 3);
     INFO(r.error);
     CHECK(r.error.empty());
     REQUIRE(r.battles.size() == 2);
@@ -28,6 +30,9 @@ TEST_CASE("corpus: the headless driver chains Bull Run's two battles from the Un
     CHECK(r.battles[0].battleNum == 0);
     REQUIRE(r.battles[0].advance.step == CampaignStep::kNextBattle);
     CHECK(r.battles[1].stem == r.battles[0].advance.nextStem);
+    const int column = r.battles[0].result.column;
+    REQUIRE(column != 3);  // a draw is column 3 from either side; pick another seed if the AI changes
+    CHECK(r.battles[1].stem == r.run.table.rows[0].outcome[size_t(column - 1)].next);  // BlackH's row
     CHECK(r.battles[1].battleNum == 1);
     CHECK(r.run.side == 1);
 

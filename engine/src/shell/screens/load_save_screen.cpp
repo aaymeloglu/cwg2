@@ -255,7 +255,7 @@ void LoadSaveShellScreen::doLoad(AppContext& ctx, const std::string& name) {
         auto model = std::make_unique<BattleModel>(std::move(restored.model));
         // Stage 39: a campaign battle's save resumes the campaign; any other save clears it.
         std::optional<CampaignRun> campaign;
-        if (sg->campaign) campaign = resumeCampaign(ctx.paths, *sg->campaign);
+        if (sg->campaign) campaign = restoreCampaign(ctx.paths, *sg->campaign);
         ctx.pendingRestore = std::move(restored.screen);
         ctx.pendingBattle = std::move(model);
         ctx.campaign = std::move(campaign);

@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "gamedata/campaign.h"
-#include "gamedata/gamedata_paths.h"
 
 namespace cwg2 {
 
@@ -71,8 +70,8 @@ CampaignAdvance advanceCampaign(CampaignRun& run, int column);
 // The battle-choice screen's commit (0045a550): the picked stem becomes current, the choices clear.
 void commitBattleChoice(CampaignRun& run, const std::string& stem);
 
-// The campaign-end grade (004019b0, bytes 4019b0..401af2): the integer mean of the history
-// columns, <= 1.5 -> 1, <= 2.5 -> 2, < 3.5 -> 3, < 4.5 -> 4, else 5. Side-absolute like the columns
+// The campaign-end grade (004019b0, bytes 4019b0..401af2): the mean of the history columns as a
+// real (4019d4 fild of the sum, 4019e1 fidiv by the count; never rounded), <= 1.5 -> 1, <= 2.5 -> 2, < 3.5 -> 3, < 4.5 -> 4, else 5. Side-absolute like the columns
 // (1 = Confederate Major); the side flag only picks the screen's music and art from it.
 int campaignGrade(const CampaignRun& run);
 
@@ -94,8 +93,8 @@ struct CampaignSave {
 
 CampaignSave campaignSaveOf(const CampaignRun& run);
 
-// Re-read the .CMP (cmpFile, case-insensitive in paths.campaignDir()) and its .BTL, and apply the
-// saved state; resumeAtResult = atBattleEnd. Throws std::runtime_error if the files are missing or unreadable.
-CampaignRun resumeCampaign(const GameDataPaths& paths, const CampaignSave& saved);
+// The run a save resumes: the re-read .CMP/.BTL (the shell's restoreCampaign loads them) with the
+// saved state applied; resumeAtResult = atBattleEnd.
+CampaignRun resumeCampaign(CampaignFiles files, const CampaignSave& saved);
 
 }  // namespace cwg2

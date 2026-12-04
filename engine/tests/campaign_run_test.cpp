@@ -64,6 +64,13 @@ TEST_CASE("#179: only ALLWEST.BTL's #Battle9 2Vicks5 Union Major cell is correct
     CHECK(fixed.rows[0].outcome[4].next == "EC 3Vicks5");
     const BattleTable other = parse(body, "/x/CAMPAIGN/BIGWEST.BTL");
     CHECK(other.rows[1].outcome[4].next == "EC Stones4");
+    // The same text in another section, and in another row of section 9, stays.
+    const BattleTable near =
+        parse(kHeader + marker(8) + row("2Vicks5", {"A", "A", "A", "A", "EC Stones4"}) + marker(9) +
+                  row("3Vicks5", {"A", "A", "A", "A", "EC Stones4"}),
+              "ALLWEST.BTL");
+    CHECK(near.rows[0].outcome[4].next == "EC Stones4");
+    CHECK(near.rows[1].outcome[4].next == "EC Stones4");
 }
 
 TEST_CASE("outcomeColumn: side 0 keeps the tier, side 1 mirrors it (pins-flow G2)", "[stage39]") {

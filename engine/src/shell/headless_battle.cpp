@@ -24,6 +24,11 @@ bool pumpAiHalf(BattleScreen& s, AppContext& ctx, int guardTicks) {
 HeadlessBattleResult playBattleToEnd(AppContext& ctx, BattleModel model, uint32_t rngSeed, uint32_t aiRngSeed,
                                      int maxHalves) {
     HeadlessBattleResult out;
+    if (ctx.campaign) {
+        // A campaign battle's end raises the 651 save prompt, which no pump answers.
+        out.error = "the context holds a campaign; the driver keeps its own run";
+        return out;
+    }
     model.state.aiControlled = {true, true};
     BattleScreen s(std::move(model), rngSeed, aiRngSeed);
     s.enter(ctx);

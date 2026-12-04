@@ -36,8 +36,8 @@ struct HeadlessBattleResult {
 };
 
 // Plays `model` with both seats AI from its loaded state to its end. ctx must hold the data paths;
-// it must not hold a campaign (a campaign battle's end raises the save prompt, which this does not
-// answer). Fixed seeds make a run reproducible.
+// a context holding a campaign is refused with an error (a campaign battle's end raises the save
+// prompt, which this does not answer; playCampaign keeps its run local). Fixed seeds make a run reproducible.
 HeadlessBattleResult playBattleToEnd(AppContext& ctx, BattleModel model, uint32_t rngSeed = 1,
                                      uint32_t aiRngSeed = 2, int maxHalves = 1000);
 

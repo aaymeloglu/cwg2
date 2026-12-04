@@ -711,3 +711,14 @@ TEST_CASE("playBattleToEnd reports a battle that has not ended by the half limit
     CHECK(r.halves == 1);
     CHECK(r.error.find("no end after 1 halves") != std::string::npos);
 }
+
+TEST_CASE("playBattleToEnd refuses a context that holds a campaign", "[stage39]") {
+    Harness h;
+    h.ctx.campaign = CampaignRun{};
+    BattleModel m(makeShortSchedule());
+    seedSupply(m.state);
+    const HeadlessBattleResult r = playBattleToEnd(h.ctx, std::move(m), 201, 202);
+    CHECK_FALSE(r.ended);
+    CHECK(r.halves == 0);
+    CHECK(r.error.find("campaign") != std::string::npos);
+}

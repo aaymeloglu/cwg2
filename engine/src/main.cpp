@@ -244,9 +244,17 @@ std::string resolveCampaignArg(int argc, char** argv) {
     return {};
 }
 
-int resolveMaxBattlesArg(int argc, char** argv) {
-    for (int i = 1; i < argc; ++i)
-        if (std::strcmp(argv[i], "--max-battles") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+// nullopt for a value that is not an integer >= 1.
+std::optional<int> resolveMaxBattlesArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--max-battles") != 0 || i + 1 >= argc) continue;
+        try {
+            const int k = cwg2::parseInt(argv[i + 1], "--max-battles");
+            return k >= 1 ? std::optional<int>(k) : std::nullopt;
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
     return 64;
 }
 
@@ -797,7 +805,7 @@ int main(int argc, char** argv) {
             ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
             auto restored = cwg2::restoreBattle(*sg, std::move(set),
                                                 cwg2::loadTileInfo(gamePaths.spreadDir() / "TILEINFO.TXT"));
-            if (sg->campaign) pendingCampaign = cwg2::resumeCampaign(gamePaths, *sg->campaign);
+            if (sg->campaign) pendingCampaign = cwg2::restoreCampaign(gamePaths, *sg->campaign);
             pendingBattle = std::move(restored.model);
             pendingRestore = std::move(restored.screen);
         } catch (const std::exception& e) {
@@ -887,9 +895,14 @@ int main(int argc, char** argv) {
         const uint32_t seed = resolveGrindSeedArg(argc, argv);
         try {
             if (!campaignArg.empty()) {
+                const std::optional<int> maxBattles = resolveMaxBattlesArg(argc, argv);
+                if (!maxBattles) {
+                    std::fprintf(stderr, "cwg2: --max-battles takes an integer of at least 1\n");
+                    return 2;
+                }
                 const fs::path cmp = cwg2::resolveSiblingCaseInsensitive(gamePaths.campaignDir(), campaignArg + ".CMP");
                 const cwg2::HeadlessCampaignResult r = cwg2::playCampaign(
-                    ctx, cmp, resolveSideArg(argc, argv), resolveMaxBattlesArg(argc, argv), seed);
+                    ctx, cmp, resolveSideArg(argc, argv), *maxBattles, seed);
                 for (const auto& b : r.battles) std::fprintf(stdout, "%s\n", cwg2::describeCampaignBattle(b).c_str());
                 if (!r.error.empty()) {
                     std::fprintf(stderr, "cwg2: --campaign: %s\n", r.error.c_str());

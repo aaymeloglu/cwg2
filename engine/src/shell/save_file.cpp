@@ -385,6 +385,12 @@ CampaignSave parseCampaign(const IniDoc& root) {
     return c;
 }
 
+// A name the save puts into a path or an INI line: non-empty, no separator, drive colon or line break,
+// and not "." or "..".
+bool isPlainName(const std::string& s) {
+    return !s.empty() && s.find_first_of("/\\:\r\n") == std::string::npos && s != "." && s != "..";
+}
+
 }  // namespace
 
 void validateSaveState(const SaveGame& save) {
@@ -396,12 +402,8 @@ void validateSaveState(const SaveGame& save) {
     require(supportedSaveVersion(save.version), "unsupported save version");
     // Transient (resolveAttack clears it before returning); never written or parsed.
     require(state.removalsPendingThisAttack.empty(), "save holds an attack in progress");
-    require(!save.scenarioStem.empty() &&
-            save.scenarioStem.find_first_of("/\\\\:") == std::string::npos &&
-            save.scenarioStem != "." && save.scenarioStem != "..", "invalid scenario name");
-    require(!save.displayName.empty() &&
-            save.displayName.find_first_of("/\\\\:\r\n") == std::string::npos &&
-            save.displayName != "." && save.displayName != "..", "invalid save name");
+    require(isPlainName(save.scenarioStem), "invalid scenario name");
+    require(isPlainName(save.displayName), "invalid save name");
     require(side(state.currentSide) && side(state.firstPlayer) && side(save.playerSide),
             "invalid battle side");
     require(state.turn >= 1, "invalid turn");
@@ -439,10 +441,7 @@ void validateSaveState(const SaveGame& save) {
             "invalid stripped abatis hexes");
     require(state.hasValidUnitIndex(), "invalid occupancy index");
     if (const auto& c = save.campaign) {
-        const auto fileName = [](const std::string& s) {
-            return !s.empty() && s.find_first_of("/\\\\:\r\n") == std::string::npos && s != "." && s != "..";
-        };
-        require(fileName(c->cmpFile) && fileName(c->currentStem), "invalid campaign file or battle name");
+        require(isPlainName(c->cmpFile) && isPlainName(c->currentStem), "invalid campaign file or battle name");
         require(side(c->side) && c->battleNum >= 0, "invalid campaign side or battle number");
         require(std::all_of(c->history.begin(), c->history.end(),
                             [](const CampaignBattleRecord& r) {
