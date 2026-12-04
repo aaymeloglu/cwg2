@@ -344,10 +344,9 @@ void stampOccupantOwners(BattleState& state, const ScenarioMap& map);
 // The `vpAccrued[side] += n; vpHexValue[side] += n;` pair-write every real
 // VP source in the original applies together (`g_BattleVpBySide`/
 // `g_VpHexValueBySide`, always written in the same step -- state.h's own
-// vpAccrued/vpHexValue citation). Three call sites share this shape:
-// movement.cpp's hex-capture award, combat.cpp's comboMoraleAndVp
-// attacker/defender pool/VP writes (Stage 10 Task 8) -- extracted here so
-// none of them can drift out of sync with the other.
+// vpAccrued/vpHexValue citation). Callers: combat.cpp's comboMoraleAndVp
+// attacker/defender writes (Stage 10 Task 8) and the board exit (board_exit.cpp,
+// 0044cfa0 44d024..44d045).
 void awardVp(BattleState& state, int side, int n);
 
 }  // namespace cwg2
