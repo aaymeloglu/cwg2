@@ -228,12 +228,12 @@ BriefingScreen::Shown briefingShown(const AppContext& ctx, const ScenarioInfo& i
                                     bool objectivesReuse) {
     if (ctx.campaign && ctx.campaign->battleNum == 0 && !objectivesReuse) {
         const CampaignInfo& c = ctx.campaign->info;
-        return {c.fullName,        c.rebLeaderName,         c.rebLeaderGfxId,
-                c.unionLeaderName, c.unionLeaderGfxId,      ctx.paths.campaignDir(),
+        return {c.fullName,        c.rebLeaderName,    c.rebLeaderGfxId,
+                c.unionLeaderName, c.unionLeaderGfxId, ctx.paths.campaignDir(),
                 c.text};
     }
-    return {info.fullName,        info.rebLeaderName,     info.rebLeaderGfxId,
-            info.unionLeaderName, info.unionLeaderGfxId,  ctx.paths.scenarioDir(),
+    return {info.fullName,        info.rebLeaderName,    info.rebLeaderGfxId,
+            info.unionLeaderName, info.unionLeaderGfxId, ctx.paths.scenarioDir(),
             info.fullDescription};
 }
 
