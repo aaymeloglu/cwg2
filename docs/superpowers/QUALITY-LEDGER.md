@@ -521,3 +521,20 @@ which this stage does not otherwise touch), S15-D25 (moving the `kCharge*Text` s
 reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include graph, unrelated to #103 and
 #130). Both stay WATCH.
 
+## Stage 40 deferred refactors (open; fold in at the next touch of the file)
+
+- S40-B1: `removeFromOrgPool` and `tier6Mint` (`rules/leader_replacement.cpp`) call `deriveHomeOrgIds`
+  where it is a no-op (the pool clear is always followed by install → apply → derive; no org names a new
+  mint). Drop them or keep them as a stated invariant; the lane B mutation log records the equivalence.
+- S40-B2: `validLeader`/`validSide` live inline in `leader_replacement.h`. `validLeader` belongs beside
+  `validOrg` in `rules/org_chart.h`; `validSide` duplicates `side == 0 || side == 1` at about ten shell sites.
+- S40-B3: `InterludeInputs` holds `BranchTable` and `RankTable` by value (copied per pass); const
+  references would do.
+- S40-B4: `HospitalPass::grow` uses a comma-operator `if`. Size `healDelta_`/`newlyOut_` at construction
+  and grow them in one place.
+- S40-B5: WATCH. Lane A's `campaign_army.cpp addToPool` (OrgRecord ids) and lane B's
+  `addToPool`/`hasFreePoolSlot` (OrgState indices) both port 004adca0/004add00 on different forms.
+  Fold if a third form appears.
+- S40-B6: `campaign_interlude_test.cpp`'s corpus case re-implements the promotion predicate in the
+  test body; it checks the column map and the rename predicate, not `HospitalPass::promote`. Drive
+  the real pass if the corpus case is touched again.
