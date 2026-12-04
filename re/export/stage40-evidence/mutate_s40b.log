@@ -57,6 +57,8 @@ KILLED    004ad510 never fills f18  [engine/src/rules/leader_replacement.cpp; te
             failed: fillOrgCommand: the tier-2 refill recurses through 004ad5b0, so it fills an empty f18 too, and can mint (4ad5fe..4ad606)
 KILLED    004ac790 pushes L's +0x84 (the faithful org-id write)  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: 004ac790: a returning leader who is not his org's f18 goes into its pool; with no room his +0x84 is cleared
+KILLED    004ac790 pushes a leader already in the pool again  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
+            failed: 004ac790: a returning leader who is not his org's f18 goes into its pool; with no room his +0x84 is cleared
 KILLED    633 writes the 700 header at a vacated post  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: temporary commands: 633 for a leader out, wounded this battle, health 20..98; no state change
 KILLED    the mint's uniqueness check ignores the side  [engine/src/rules/leader_replacement.cpp; tests '[stage40]']
@@ -65,5 +67,5 @@ KILLED    637 keeps the leader's health  [engine/src/rules/campaign_interlude.cp
             failed: 637: health 1..19 retires the leader (health := 0); his org is refilled only if he commands it
 KILLED    the rename copies 0x28 characters  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: the 640 copy keeps 0x27 characters of the new name
-22/22 killed
+23/23 killed
 after restore, '[stage40]': PASS
