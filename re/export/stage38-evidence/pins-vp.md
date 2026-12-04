@@ -53,7 +53,7 @@ Out-of-scope findings are issue drafts at the end (the AI's `orig_VP` strategy h
    (victory_pts, grade), `[0x4ec1a4]` (the `.SCF` `VP=` field) and `[0x7d0fb8]` (pts_from_VPs).
 4. Drift, day only (TURNTIME column 2 == 0; dawn/dusk 2/3 and night 1 skip), owned (owner != 2), `list8`
    sum > 0: with an enemy first-occupant within hex distance 5, the owner's own slot gains
-   `min(5, ceilAway(v × 0.025f))` and becomes 50 if the result passes 100; with no enemy near, both slots
+   `min(5, ceilAway(v × 0.025f))` and becomes 50 if that slot's new value passes 100 (the slot, not the pair's sum: `45aa1c..45aa25`); with no enemy near, both slots
    lose 1, floored at 0. Only hexes the ending side owns change. Exact rounding matters: v = 40 gives +2, not 1.
 5. `.SCF` `VP=a,b` is parsed into `[0x4ec1a4]` (struct `+0x84c`, `472241`), and the loader copies it into
    `[0x7d0fb0]` (`405512..405522`) after zeroing `0x7d0f70..0x7d0fbf` (so `[0x7d0fb8]` starts 0). The port
@@ -143,7 +143,7 @@ Out-of-scope findings are issue drafts at the end (the AI's `orig_VP` strategy h
 3. `0045aa70(owner, col, row, 5)` (`45a9d9..45a9de`; `eax` = owner from `45a9b4`).
 4. Non-zero (enemy near): for slot `i` in 0,1: only when `i == side` **and** owner `== side` (`45a9f0`, `45a9f4`):
    `inc = 00475280((double)(list8[i] × [0x5811a8]))` (`fild; fmul dword; fstp qword`, `45a9fc..45aa0a`),
-   `inc = min(inc, 5)` (`45aa12 cmp eax,5; jle`), `list8[i] += inc`; if the sum `> 100` → `list8[i] = 50`
+   `inc = min(inc, 5)` (`45aa12 cmp eax,5; jle`), `list8[i] += inc`; if the new `list8[i]` `> 100` (`45aa1c add eax,[edi]; mov [edi],eax; cmp eax,0x64`, the slot, not the sum) → `list8[i] = 50`
    (`45aa20..45aa25`). Return.
 5. Zero (no enemy near): owner `== side` (`45aa40`) → both slots: `v -= 1`, negative → 0 (`45aa4d..45aa54`, `jns`).
    Owner `!= side` → nothing.

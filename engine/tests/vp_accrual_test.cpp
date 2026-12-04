@@ -253,7 +253,7 @@ TEST_CASE("closeHalf: the ending side's arrival takes a VP hex and accrues it th
     const TransFxTable transFx = cwg2::rules_test::makeUniformTransFx();
     const SpreadTable weapons = cwg2::rules_test::idOnlyTable();
     const std::vector<ArrivalInfo> arrived =
-        TurnController::closeHalf(st, {unitTypes, weapons, b.map, tileInfo, terrFx, transFx}, false);
+        TurnController::closeHalf(st, {unitTypes, weapons, b.map, tileInfo, terrFx, transFx}, false, true);
     REQUIRE(arrived.size() == 1);
     CHECK(st.ownerAt(kVpHex) == 0);
     CHECK(st.vpFromHexes == std::array<int, 2>{30, 0});
@@ -270,7 +270,7 @@ TEST_CASE("closeHalf then checkBattleEnd: the last half's accrual is in the tota
     const TileInfoTable tileInfo = cwg2::rules_test::makeUniformTileInfo();
     const TerrFxTable terrFx = cwg2::rules_test::makeUniformTerrFx();
     const TransFxTable transFx = cwg2::rules_test::makeUniformTransFx();
-    TurnController::closeHalf(st, {ids, ids, b.map, tileInfo, terrFx, transFx}, false);
+    TurnController::closeHalf(st, {ids, ids, b.map, tileInfo, terrFx, transFx}, false, true);
     const BattleEndResult end = TurnController::checkBattleEnd(st, /*totalTurns=*/3);
     REQUIRE(end.over);
     CHECK(end.reason == BattleEndReason::kTurnLimit);

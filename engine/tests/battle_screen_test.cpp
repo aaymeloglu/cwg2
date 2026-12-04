@@ -3686,6 +3686,33 @@ TEST_CASE("#108: the last half's accrual lands before the battle-end check, on t
     }
 }
 
+TEST_CASE("#108: an elimination end skips the accrual; a turn-limit end keeps it") {
+    for (bool eliminated : {true, false}) {
+        Harness h;
+        RecordingScreenManager mgr;
+        h.ctx.screens = &mgr;
+        BattleScreen s(vpAccrualModel());
+        enterPastOpeningModal(s, h);
+        BattleModel& m = BattleScreenTestApi::modelForTest(s);
+        if (eliminated) {
+            m.state.units[*m.state.stateIndexForRoster(0)].men = 0;  // the Confederacy's only unit
+        } else {
+            m.state.turn = battleTurnCount(h.ctx.paths, m.set.info);
+            m.state.currentSide = 1;
+        }
+        s.devFinishEndTurn(h.ctx);
+        REQUIRE(s.overlayOpen());
+        if (eliminated) {
+            // 46c810's nested 004bf710 runs with [0x4ed160] = 1: no 0045a8a0 for the ending half (505's 12).
+            CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 0});
+            CHECK(m.state.vpAccrued == std::array<int, 2>{200, 100});
+        } else {
+            CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 19});
+            CHECK(m.state.vpAccrued == std::array<int, 2>{200, 119});
+        }
+    }
+}
+
 TEST_CASE("#108 report rows: mid-battle = the live 00430c70 scan, endgame = pts_from_VPs") {
     Harness h;
     BattleScreen s(vpAccrualModel());

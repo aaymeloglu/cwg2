@@ -283,8 +283,16 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // drift (0045a8a0 at 4bf7bf, #108), both ahead of the flip and the battle-end check, so the last
     // half's accrual counts in the grade. The day test reads the ending half's schedule row.
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
+    // An elimination end does not accrue: in the original the delete that empties a side (0046c670 ->
+    // 46c810) sets [0x4ed160] = 1 and re-enters 004bf710, whose 4bf7b0 test then skips 0045a8a0 (pins-vp.md
+    // §2). Port bound: the port sees the elimination here at End Turn rather than mid-half, so it tests
+    // checkBattleEnd's own elimination predicate (sideHasLivingUnits) before the accrual. The ending side's
+    // arrivals run as before.
+    const bool eliminationEnd =
+        !sideHasLivingUnits(model_.state, 0) || !sideHasLivingUnits(model_.state, 1);
     std::vector<ArrivalInfo> endingSideArrivals = TurnController::closeHalf(
-        model_.state, input_.ruleTables(), TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state));
+        model_.state, input_.ruleTables(), TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state),
+        /*accrue=*/!eliminationEnd);
     // Stage 6 Task 13: the battle-end check runs with currentSide == the side that just acted, BEFORE
     // the flip -- the point turn.h's checkBattleEnd documents (the original evaluates
     // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A decisive result routes

@@ -118,9 +118,10 @@ public:
     static EndHalfResult endHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
                                  const std::function<bool(BattleState&)>& beforeNewSideStart = {});
 
-    // Step 1 for the ending side (state.currentSide): its arrivals, then 0045a8a0. Returns the arrivals
-    // for startNextHalf to report in EndHalfResult::endingSideArrivals.
-    static std::vector<ArrivalInfo> closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf);
+    // Step 1 for the ending side (state.currentSide): its arrivals, then 0045a8a0 when `accrue`. Returns
+    // the arrivals for startNextHalf to report in EndHalfResult::endingSideArrivals.
+    static std::vector<ArrivalInfo> closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
+                                              bool accrue);
     // Steps 2..4: the flip, turn++, the sweep hook, and the new side's start.
     static EndHalfResult startNextHalf(BattleState& state, const RuleTables& tables,
                                        std::vector<ArrivalInfo> endingSideArrivals,

@@ -1,5 +1,6 @@
 """Mutation check for Stage 38 lane B: #108's held-hex accrual 0045a8a0, the drift 0045a960, the enemy scan
-0045aa70, their place in the half end (closeHalf before checkBattleEnd), the day test, and the report's VP rows.
+0045aa70, their place in the half end (closeHalf before checkBattleEnd; none on an elimination end), the day test,
+and the report's VP rows.
 Each mutant must fail one of the filtered tests.
 Usage: mutate_s38_b.py <worktree root> [mutant-name ...]   (no names: every mutant)
 CWG2_DATA must point at the game data, or a corpus case skips (the baseline refuses a skip).
@@ -14,7 +15,8 @@ SCREEN = "engine/src/shell/screens/battle_screen.cpp"
 REPORT = "engine/src/shell/screens/report_screen.cpp"
 
 CLOSE = """    std::vector<ArrivalInfo> endingSideArrivals = TurnController::closeHalf(
-        model_.state, input_.ruleTables(), TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state));
+        model_.state, input_.ruleTables(), TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state),
+        /*accrue=*/!eliminationEnd);
 """
 CHECK = """    const BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
     if (end.over) {
@@ -23,13 +25,14 @@ CHECK = """    const BattleEndResult end = TurnController::checkBattleEnd(model_
     }
 """
 ARRIVE = "    std::vector<ArrivalInfo> arrivals = arriveReinforcements(state, endingSide, state.turn, tables);\n"
-ACCRUE = "    accrueHeldHexVp(state, tables.map, endingSide, dayHalf);\n"
+ACCRUE = "    if (accrue) accrueHeldHexVp(state, tables.map, endingSide, dayHalf);\n"
 INC = "        v += std::min(ceilAwaySlack(double(v) * double(state.vpRules.hold)), kDriftIncrementCap);\n"
 DEC = "        for (int& v : pair) v = std::max(v - 1, 0);  // 45aa4d..45aa54\n"
 DAY = "    return turnSchedulePeriod(paths, turnScheduleIndex(paths, info, state.turn)) == 0;"
 
 F = "*0045a*,*closeHalf*,*00430c70*,*isDayHalf*,#108*,*VP row*"
 MUTANTS = {
+    "elimination-accrues": (F, [(SCREEN, "        /*accrue=*/!eliminationEnd);", "        /*accrue=*/true);")]),
     "check-before-accrual": (F, [(SCREEN, CLOSE, ""), (SCREEN, CHECK, CHECK + CLOSE)]),
     "accrual-before-arrivals": (F, [(TURN, ACCRUE, ""), (TURN, ARRIVE, ACCRUE + ARRIVE)]),
     "drift-any-period": (F, [(VP, "    if (!dayHalf) return;  // 45a963..45a977: TURNTIME column 2 != 0\n", "")]),

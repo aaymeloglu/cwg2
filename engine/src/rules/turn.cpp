@@ -97,11 +97,12 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
 
 EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
                                      const std::function<bool(BattleState&)>& beforeNewSideStart) {
-    std::vector<ArrivalInfo> endingSideArrivals = closeHalf(state, tables, dayHalf);
+    std::vector<ArrivalInfo> endingSideArrivals = closeHalf(state, tables, dayHalf, /*accrue=*/true);
     return startNextHalf(state, tables, std::move(endingSideArrivals), beforeNewSideStart);
 }
 
-std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf) {
+std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
+                                                  bool accrue) {
     // 1. end-half work for the ENDING side. state_EndSideHalf itself (TOP of
     //    the original function, BEFORE the flip, orders.md §5a) was never
     //    chased past its on-board (vestigial) reinforcement pass by RE-prep
@@ -119,7 +120,7 @@ std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const Rul
     std::vector<ArrivalInfo> arrivals = arriveReinforcements(state, endingSide, state.turn, tables);
     // 1b. 0045a8a0 for the ending side (4bf7b9 pushes [0x5f3164]), after its arrivals: an arrival that
     //     takes a VP hex accrues it this half (#108, pins-vp.md §2).
-    accrueHeldHexVp(state, tables.map, endingSide, dayHalf);
+    if (accrue) accrueHeldHexVp(state, tables.map, endingSide, dayHalf);
     return arrivals;
 }
 
