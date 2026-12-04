@@ -66,8 +66,9 @@ TEST_CASE("0045a7b0 on a VP hex: level 3 adds VP_attack_regiment, otherwise VP_a
     }
 }
 
-TEST_CASE("0045a7b0's caps: slot 0 caps itself at 100; a slot-1 overflow writes 100 into slot 0 and leaves slot 1 "
-          "above 100 (45a84e)",
+// DEVIATION (#170): the original's slot-1 overflow writes 100 into slot 0 and leaves slot 1 above 100
+// (45a84e); the port caps each slot at 100.
+TEST_CASE("0045a7b0's caps: each slot caps at 100 (DEVIATION #170: the original's slot-1 cap writes slot 0)",
           "[stage38][vp][melee-vp]") {
     SECTION("slot 0 over 100") {
         MeleeVpFixture f(2);
@@ -75,11 +76,11 @@ TEST_CASE("0045a7b0's caps: slot 0 caps itself at 100; a slot-1 overflow writes 
         f.attack(102);
         CHECK(f.pair(102) == std::array<int, 2>{100, 11});
     }
-    SECTION("slot 1 over 100: slot 0 takes the cap, slot 1 keeps its sum") {
+    SECTION("slot 1 over 100 caps slot 1 and leaves slot 0 (the original: 100, 101)") {
         MeleeVpFixture f(3);
         f.setMapVp(102, {5, 98});
         f.attack(102);
-        CHECK(f.pair(102) == std::array<int, 2>{100, 101});
+        CHECK(f.pair(102) == std::array<int, 2>{8, 100});
     }
     SECTION("slot 1 at exactly 100 is not over") {
         MeleeVpFixture f(3);
@@ -91,7 +92,7 @@ TEST_CASE("0045a7b0's caps: slot 0 caps itself at 100; a slot-1 overflow writes 
         MeleeVpFixture f(2);
         f.setMapVp(102, {99, 99});
         f.attack(102);
-        CHECK(f.pair(102) == std::array<int, 2>{100, 105});
+        CHECK(f.pair(102) == std::array<int, 2>{100, 100});
     }
 }
 
@@ -158,7 +159,7 @@ TEST_CASE("with no Civilwar.ini (VpRules 0) 0045a7b0 adds 0 and never creates, b
     f.setMapVp(103, {15, 5});
     f.attack(103);
     CHECK(f.pair(103) == std::array<int, 2>{15, 5});
-    f.setMapVp(201, {40, 200});  // a corpus slot above 100: the slot-1 cap runs with an add of 0
+    f.setMapVp(201, {40, 200});  // a corpus slot above 100: the caps run with an add of 0
     f.attack(201);
-    CHECK(f.pair(201) == std::array<int, 2>{100, 200});
+    CHECK(f.pair(201) == std::array<int, 2>{40, 100});
 }

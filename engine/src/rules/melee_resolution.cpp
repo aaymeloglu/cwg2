@@ -16,13 +16,6 @@ namespace {
 
 constexpr int kMeleeVpCap = 100;  // 45a82c, 45a849
 
-// 0045a7b0's slot-1 cap (45a849..45a84e): an overflowing slot 1 stores 100 into slot 0 and stays above 100.
-// Ported as the original does it; ruling R1 (pins-vp.md §10) is pending, and a per-slot cap is the one-line
-// flip here.
-void meleeVpSlot1Cap(std::array<int, 2>& pair) {
-    if (pair[1] > kMeleeVpCap) pair[0] = kMeleeVpCap;
-}
-
 }  // namespace
 
 void addMeleeAttackVp(BattleState& state, const ScenarioMap& map, int hexId) {
@@ -33,10 +26,10 @@ void addMeleeAttackVp(BattleState& state, const ScenarioMap& map, int hexId) {
     std::array<int, 2> pair = state.vpPairAt(map, hexId);
     if (pair[0] + pair[1] > 0) {  // 45a7fb..45a80b
         const int add = regiment ? rules.attackRegiment : rules.attackBrigade;
-        pair[0] += add;
-        if (pair[0] > kMeleeVpCap) pair[0] = kMeleeVpCap;  // 45a824..45a831
-        pair[1] += add;                                       // 45a83b..45a843
-        meleeVpSlot1Cap(pair);
+        // Slot 0: add, cap at 100 (45a824..45a831). Slot 1: add (45a83b..45a843), then the same cap.
+        // DEVIATION (#170): the original's slot-1 cap stores 100 into slot 0 and leaves slot 1 above 100
+        // (45a84e); the port caps each slot at 100. re/notes/deviations.md row 12.
+        for (int& v : pair) v = std::min(v + add, kMeleeVpCap);
         state.setVpPair(hexId, pair);
         return;
     }

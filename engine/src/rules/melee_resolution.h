@@ -73,8 +73,9 @@ struct MeleeContext {
 
 // 0045a7b0 (#60; re/export/stage38-evidence/pins-vp.md §5), once per melee or Charge on the attack's target
 // hex. A supply hex of either side (field-18 sum != 0) is skipped. A VP hex (live list8 sum > 0) gains
-// VpRules::attackRegiment on a level-3 scenario, else attackBrigade, in both slots, each capped at 100 (the
-// slot-1 cap as meleeVpSlot1Cap). Any other hex counts the attack in +0xa4; the count that equals
+// VpRules::attackRegiment on a level-3 scenario, else attackBrigade, in both slots, each capped at 100
+// (DEVIATION #170: the original's slot-1 cap writes slot 0). Any other hex counts the attack in +0xa4; the
+// count that equals
 // VpRules::attacksToCreate makes it a VP hex worth creationRegiment / creationBrigade to both sides.
 // Writes no VP total.
 void addMeleeAttackVp(BattleState& state, const ScenarioMap& map, int hexId);
