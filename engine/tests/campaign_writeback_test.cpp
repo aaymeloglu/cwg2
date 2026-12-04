@@ -426,8 +426,9 @@ TEST_CASE("at scale 3 a brigade takes its regiments' sums, rounded mean and OR (
     CHECK(army.orgs[0].f14 == 1400);
     CHECK(army.orgs[0].f23 == 2);
     CHECK(army.orgs[0].f24 == 1);
-    // DEVIATION (#206): its own unit's pair plus its regiments' (the unit-less one adds 0).
-    CHECK(pair[0] == OrgGrowthMen{1400 + 600 + 700, 1000 + 500 + 650});
+    // DEVIATION (#206): the pair covers the same rows as f13/f14: the regiments' sum replaces its
+    // own unit's (the unit-less regiment adds 0).
+    CHECK(pair[0] == OrgGrowthMen{600 + 700, 500 + 650});
     CHECK(pair[1] == OrgGrowthMen{600, 500});
     CHECK(pair[3] == OrgGrowthMen{});
     // Brigade 60: its one unit-less regiment.
@@ -461,8 +462,8 @@ TEST_CASE("corpus: an unplayed McDl battle's write-back matches writeback_corpus
     // MCDL4H (5 reinforcements) on 34; no f13, f14 or f23 changes. Brigade 1095 (Campbell's, unit 1008,
     // 1400 men) takes its four regiments' sums and OR: their units 1006, 1007, 1009 and 1014 hold
     // 296 + 337 + 323 + 167 = 1123 men, as their f13 (MCDL1.UDT; pins-writeback §3 says the regiments
-    // have no unit, which the file contradicts). Unit 1008's men are lost to f13/f14 (§3, §9); the
-    // pair keeps them beside the regiments' (DEVIATION #206).
+    // have no unit, which the file contradicts). Unit 1008's men are lost to f13/f14 (§3, §9), and
+    // to the pair, which covers the same rows (DEVIATION #206).
     const std::filesystem::path root = test::corpusDataRoot() / "CWG2DATA";
     if (!std::filesystem::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
@@ -493,6 +494,6 @@ TEST_CASE("corpus: an unplayed McDl battle's write-back matches writeback_corpus
         CHECK(army.orgs[b].f23 == 0);
         CHECK(army.orgs[b].f24 == 1);  // the file's is 0
         CHECK(file.orgs[b].f24 == 0);
-        CHECK(pair[b] == OrgGrowthMen{1400 + 1123, 1400 + 1123});
+        CHECK(pair[b] == OrgGrowthMen{1123, 1123});
     }
 }

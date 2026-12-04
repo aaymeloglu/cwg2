@@ -210,10 +210,11 @@ void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen) 
         brigade.f14 = f14;
         brigade.f23 = roundHalfAway(double(f23) / n);
         brigade.f24 = f24;
-        // DEVIATION (#206): the regiments' pairs add to the brigade's own, over the same match, so
-        // a brigade's unit and its regiments' units all count; a unit-less regiment adds 0 to both.
-        growthMen[b].start += pair.start;
-        growthMen[b].end += pair.end;
+        // DEVIATION (#206): the pair covers the same rows as f13/f14, so it replaces the brigade's
+        // own (its unit's men are lost, as from f13/f14) with its regiments' sum. Growth's loss for
+        // the brigade then measures the same men the original's does, with only regeneration's
+        // phantom removed. A unit-less regiment adds 0 to both sides.
+        growthMen[b] = pair;
     }
 }
 

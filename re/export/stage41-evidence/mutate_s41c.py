@@ -18,7 +18,7 @@ ORDER = ("    for (const BattleUnit& u : state.units)\n"
          "        if (state.removedFromRoster(u)) recordUnitInOrg(army, growthMen, named, u);\n"
          "    for (const BattleUnit& u : state.units)\n"
          "        if (!state.removedFromRoster(u)) recordUnitInOrg(army, growthMen, named, u);\n")
-BRIGADE_PAIR = "        growthMen[b].start += pair.start;\n        growthMen[b].end += pair.end;\n"
+BRIGADE_PAIR = "        growthMen[b] = pair;\n"
 MUTANTS = {
     # 004ae1d0's f14: the men a deleted slot had (#172)
     "f14-ignores-men-at-removal": (F, [(WB, "    const int men = u.menAtRemoval >= 0 ? u.menAtRemoval : u.men;\n",
@@ -27,10 +27,11 @@ MUTANTS = {
     "f24-not-set": (F, [(WB, "    r.f24 = 1;\n", "")]),
     # DEVIATION (#190): the zeroing of an org no unit names
     "190-no-zeroing": (F, [(WB, "        if (!named[o]) army.orgs[o].f23 = 0;\n", "        (void)named[o];\n")]),
-    # DEVIATION (#206): the pair sums every unit of an org, and a brigade adds its regiments'
+    # DEVIATION (#206): the pair sums every unit of an org, and a brigade's is its regiments' sum
     "pair-last-unit-only": (F, [(WB, "    growthMen[o].start += u.menAtStart;\n    growthMen[o].end += men;\n",
                                  "    growthMen[o].start = u.menAtStart;\n    growthMen[o].end = men;\n")]),
-    "pair-brigade-not-summed": (F, [(WB, BRIGADE_PAIR, "")]),
+    "pair-brigade-kept": (F, [(WB, BRIGADE_PAIR, "")]),
+    "pair-brigade-adds-own": (F, [(WB, BRIGADE_PAIR, "        growthMen[b].start += pair.start;\n        growthMen[b].end += pair.end;\n")]),
     # 004ae0a0's mean: 00475250 rounds half away from zero
     "mean-truncates": (F, [(WB, "roundHalfAway(double(f23) / n)", "f23 / n")]),
     # removed slots write before the end pass (0046c670's 004ae1d0, 46c6f3)

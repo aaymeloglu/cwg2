@@ -184,6 +184,10 @@ Consequences (corpus, inferred):
 - The brigade's own unit is overwritten by the aggregate. The only shipped case is McDl1/2/4H unit 1008
   "Campbell's Brigade" on org 1095, which has 4 regiments and none with a unit. Its 1400 men and its counter never
   reach the org. This is a harmless quirk: port it faithfully.
+  - **Correction (Stage 41 lane C, corpus):** 1095's regiments (1096, 1097, 1098, 1114) **do** have units in
+    MCDL1, MCDL2 and MCDL4H: 1007, 1014, 1006 and 1009, with 337 + 167 + 296 + 323 = 1123 men, equal to their f13.
+    So 1095's f24 ends at 1 (the file has 0), and its f13/f14 become 1123. The quirk on unit 1008 still holds:
+    its 1400 men and its counter never reach the org.
 - At level 2 (145 of 212 stems), units sit on brigade (11,251) or corps (691) orgs and nothing is aggregated.
 
 ## 4. #172: the delete (`0046c670`)
