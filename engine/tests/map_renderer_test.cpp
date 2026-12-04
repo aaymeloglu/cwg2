@@ -1020,6 +1020,40 @@ TEST_CASE("renderUnits: VP flag needs a VP value and no supply flag; owner 2 dra
     CHECK(fb.pixel(c.x + 4, c.y + 4) == 0);
 }
 
+// Stage 38 A3: the flag gate reads the cell's live list8, so a melee-created VP hex gains its flag and a
+// hex the battle zeroed loses it.
+TEST_CASE("renderUnits: the VP flag gate reads the live list8, not the loaded field 8", "[stage38][vp]") {
+    IndexedImage chromeSheet = blankSheet(640, 480);
+    chromeSheet.pixels[4 * 640 + 214] = 7;  // vpFlag(0)
+    chromeSheet.pixels[4 * 640 + 284] = 8;  // vpFlag(1)
+    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({});
+    set.map.hexes.resize(9);
+    set.map.hexes[1 * 3 + 2].list8 = {5, 0};  // hex(1,2): a VP hex on the map
+    BattleModel model{std::move(set)};
+    model.state.vpOwner[1 * 100 + 1] = 0;
+    model.state.vpOwner[1 * 100 + 2] = 1;
+    model.state.setVpPair(1 * 100 + 1, {5, 5});  // created by melee
+    model.state.setVpPair(1 * 100 + 2, {0, 0});  // zeroed in battle
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY a = hexToScreen(cam, 1, 1), b = hexToScreen(cam, 1, 2);
+    CHECK(fb.pixel(a.x + 4, a.y + 4) == 7);
+    CHECK(fb.pixel(b.x + 4, b.y + 4) == 0);
+}
+
 TEST_CASE("renderUnits: movement-range shading draws over hexes absent from reachableHexes, "
          "and is skipped entirely when reachableHexes is nullptr") {
     IndexedImage mapBitsSheet = blankSheet(640, 480);

@@ -1,6 +1,7 @@
 #include "battle/map_renderer.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "assets/parse_util.h"
@@ -489,7 +490,9 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                 const size_t idx = size_t(col) * size_t(mapRows) + size_t(row);
                 const MapHex* hex = idx < map.hexes.size() ? &map.hexes[idx] : nullptr;
                 const bool supply = hex && (isSupplyHex(*hex, 0) || isSupplyHex(*hex, 1));
-                const bool objective = hex && (vpValueOf(*hex, 0) != 0 || vpValueOf(*hex, 1) != 0);
+                // The cell's live list8 (melee and drift change it; a melee-created hex gains its flag).
+                const std::array<int, 2> vp = model.state.vpPairAt(map, hexId);
+                const bool objective = hex && (vp[0] != 0 || vp[1] != 0);
                 if (!supply && objective)
                     if (const auto flag = chrome_->vpFlag(model.state.ownerAt(hexId))) blit(fb, *flag, pos.x, pos.y);
             }

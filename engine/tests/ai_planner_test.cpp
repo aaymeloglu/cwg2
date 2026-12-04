@@ -1908,3 +1908,47 @@ TEST_CASE("#77 vp_hex_ratio (0043b2f0): an owned hex adds its owner's list8, so 
     CHECK(strategyWithOwners({{202, {5, 0}}, {204, {0, 9}}, {203, {0, 5}}}, {{202, 0}, {204, 0}, {203, 1}}) == 0);
 }
 
+
+// Stage 38 A3: the AI reads the cell's live list8 (+0x40/+0x44), which melee (0045a7b0) and drift (0045a960)
+// change in battle, not the loaded .MHX field 8 (pins-vp.md §7: 0043b2f0 reads the cell).
+TEST_CASE("the AI's VP readers take the live list8: ratio, attack scorer and objective scan (Stage 38 A3)",
+          "[stage38][vp]") {
+    SECTION("ai_CalcVpHexRatio (0043b2f0) through the strategy fallback") {
+        Fixture f = makeFixture(
+            {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 4040, 9001, 501, 2)},
+            {makeOrg(1, 1), makeOrg(2, 2)});
+        ScenarioMap map = makeAiMap();
+        findHex(map, 102)->list8 = {0, 10};
+        f.state.vpOwner[102] = 1;  // side 1 holds 10
+        f.state.vpOwner[303] = 0;  // side 0 holds a hex the map gives 0
+        const AiMapContext ctx{&map, nullptr, nullptr, nullptr};
+        AiPrefs prefs = neutralPrefs();
+        prefs.attackThreshold = 1e9f;  // the men test never passes: the VP ratio decides
+        auto strategy = [&] {
+            FixedRng rng(50);
+            return planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, nullptr, ctx)
+                .globalStrategy;
+        };
+        CHECK(strategy() == 0);           // 0 / 10 <= 1.0: Attack
+        f.state.setVpPair(303, {20, 0});  // created or raised in battle
+        CHECK(strategy() == 1);           // 20 / 10 > 1.0: Defend
+    }
+    SECTION("scoreAttackTargetHex (00436910)") {
+        Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+        ScenarioMap map = makeAiMap();
+        findHex(map, 101)->list8 = {4, 6};
+        const TileInfoTable tileInfo = makeAiTileInfo();
+        const AiMapContext ctx{&map, &tileInfo, nullptr, nullptr};
+        f.state.setVpPair(101, {7, 9});
+        CHECK(scoreAttackTargetHex(f.state, 0, 101, ctx) == 9 * 3 + 7 * 5 + 100);
+    }
+    SECTION("findWeakEnemyObjectiveHexes (00437520)") {
+        ScenarioMap map = makeAiMap();
+        findHex(map, 302)->list8 = {4, 4};  // the battle zeroes it: no longer a candidate
+        const AiMapContext ctx{&map, nullptr, nullptr, nullptr};
+        Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+        f.state.setVpPair(302, {0, 0});
+        f.state.setVpPair(305, {5, 5});  // a melee-created VP hex
+        CHECK(findWeakEnemyObjectiveHexes(f.state, 0, ctx) == std::vector<int>{305});
+    }
+}

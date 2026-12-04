@@ -170,7 +170,7 @@ inline constexpr int kAttackNearbyTarget = 6;
 }  // namespace AiAction
 
 // Wave 8 Task H: the map-derived inputs the real per-arm scorers need (a
-// per-hex, per-side VP value -- MapHex::list8[side] -- and terrain effects
+// per-hex, per-side VP value -- the live list8[side], BattleState::vpValueAt -- and terrain effects
 // via the SAME state_BuildTerrainEffects-family machinery movement.h/
 // combat.h already use) that this file is otherwise deliberately
 // ScenarioMap-free about (see planAiTurn's own citation below). Bundled
@@ -381,7 +381,7 @@ std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, 
 // ai_DrlFindWeakEnemyObjectiveHexes (00437520): every hex the original's board
 // test accepts (originalHexOnMap, 00475620), column-major,
 // whose owner (`state.ownerAt`; unowned included) isn't `unitIdx`'s own side,
-// with positive combined VP value (`MapHex::list8[0]+list8[1]`) and no supply
+// with positive combined live VP value (`vpValueAt` side 0 + side 1) and no supply
 // flag (.MHX field 18). The port also requires the hex to be unoccupied, its
 // own "weakly defended" approximation (ai.md: the real +0x5c/+0x60 fields
 // "not independently pinned"); the original has no occupancy test.
