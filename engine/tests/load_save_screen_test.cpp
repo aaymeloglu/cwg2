@@ -743,3 +743,47 @@ TEST_CASE("corpus: enter renders without throwing", "[corpus]") {
     IndexedFramebuffer fb;
     REQUIRE_NOTHROW(s.render(h.ctx, fb));  // no font in ctx: chrome only, no crash
 }
+
+TEST_CASE("corpus: Load resumes a campaign save's campaign and clears it for a standalone save [Stage 39]",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    const GameDataPaths corpusPaths{corpusRoot()};
+    const ScenarioSet set = loadScenarioSet(corpusPaths, corpusPaths.scenarioDir() / "BULL1.NSC");
+    SaveGame sg;
+    sg.scenarioStem = "BULL1";
+    sg.state = buildBattleState(set);
+    sg.rngState = StdRng(42).serializeState();
+    sg.aiRngState = StdRng(43).serializeState();
+    const CampaignSave saved{"BullRun.cmp", 1, 1, "Bull1", {{"First Bull Run", 4}}, {10, 20}, {3, 4}, {50, 60}};
+
+    TempDir dir("loadsave_campaign");
+    fs::create_directories(dir.path() / "SAVEGAME");
+    sg.displayName = "CAMP";
+    sg.campaign = saved;
+    REQUIRE(writeSaveFile(dir.path() / "SAVEGAME" / "CAMP.sav", sg));
+    sg.displayName = "SOLO";
+    sg.campaign.reset();
+    REQUIRE(writeSaveFile(dir.path() / "SAVEGAME" / "SOLO.sav", sg));
+
+    Harness h;
+    h.ctx.paths = corpusPaths;
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    auto load = [&](const char* name) {
+        LoadSaveShellScreen s;
+        s.enter(h.ctx);
+        for (int row = 0; row < 2 && s.nameText() != name; ++row) s.handleEvent(h.ctx, rowClick(row));
+        REQUIRE(s.nameText() == name);
+        h.rec.noticeShown = false;
+        s.handleEvent(h.ctx, btnClick(kLoadButton));
+        CHECK_FALSE(h.rec.noticeShown);
+    };
+
+    load("CAMP");
+    REQUIRE(h.ctx.campaign.has_value());
+    CHECK(campaignSaveOf(*h.ctx.campaign) == saved);
+    CHECK(h.ctx.campaign->info.fullName.size() > 0);
+    CHECK(firstBattleStem(h.ctx.campaign->table) == "BlackH");
+
+    load("SOLO");
+    CHECK_FALSE(h.ctx.campaign.has_value());
+}

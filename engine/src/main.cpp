@@ -760,6 +760,7 @@ int main(int argc, char** argv) {
     // and grind diagnostics still use their explicit seeds, not continuation.
     const std::string loadSaveArg = resolveLoadSaveArg(argc, argv);
     std::optional<BattleScreenRestore> pendingRestore;
+    std::optional<cwg2::CampaignRun> pendingCampaign;  // Stage 39: a campaign battle's save resumes it
     if (!loadSaveArg.empty()) {
         if (!scenarioArg.empty()) {
             std::fprintf(stderr, "cwg2: --load-save and --scenario are mutually exclusive\n");
@@ -781,6 +782,7 @@ int main(int argc, char** argv) {
             ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
             auto restored = cwg2::restoreBattle(*sg, std::move(set),
                                                 cwg2::loadTileInfo(gamePaths.spreadDir() / "TILEINFO.TXT"));
+            if (sg->campaign) pendingCampaign = cwg2::resumeCampaign(gamePaths, *sg->campaign);
             pendingBattle = std::move(restored.model);
             pendingRestore = std::move(restored.screen);
         } catch (const std::exception& e) {
@@ -937,6 +939,7 @@ int main(int argc, char** argv) {
         // launches, ctx.pendingRestore's own "nullopt = ordinary fresh-
         // battle path" default -- screen.h's citation).
         if (pendingRestore) ctx.pendingRestore = std::move(pendingRestore);
+        ctx.campaign = std::move(pendingCampaign);
 
         // A neutral grayscale ramp so the shell has a visible palette before any
         // screen installs its own (BlankScreen has no real art). Real screens

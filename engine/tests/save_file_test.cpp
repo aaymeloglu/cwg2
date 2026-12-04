@@ -272,7 +272,7 @@ TEST_CASE("combat destruction stays off-board through save, restore and subseque
 TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
     const auto source = writeSaveText(makeFixtureSave());
     const std::vector<std::pair<std::string, std::string>> corruptions = {
-        {"version=5", "version=999"},
+        {"version=6", "version=999"},
         {"currentplayer=1", "currentplayer=7"},
         {"first_player=1", "first_player=-4"},
         {"humanside=1", "humanside=8"},
@@ -609,7 +609,7 @@ TEST_CASE("a version-2 save that keeps its leader ids but has no org table is re
         if (inOrg || line.rfind("orgs=", 0) == 0 || line.rfind("orgidx=", 0) == 0 || isVersion3Key(line)) continue;
         noOrgs += line + "\n";
     }
-    noOrgs.replace(noOrgs.find("version=5\n"), 10, "version=2\n");
+    noOrgs.replace(noOrgs.find("version=6\n"), 10, "version=2\n");
     std::string err;
     const auto parsed = parseSaveText(noOrgs, &err);
     INFO(err);
@@ -641,14 +641,14 @@ TEST_CASE("the transient removalsPendingThisAttack is never saved, and a state h
     CHECK_THROWS_AS(restoreBattle(mid, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
 }
 
-TEST_CASE("save versions 0 and 6 are rejected at parse", "[stage15][save]") {
+TEST_CASE("save versions 0 and 7 are rejected at parse", "[stage15][save]") {
     const std::string text = writeSaveText(makeFixtureSave());
-    REQUIRE(text.find("version=5\n") != std::string::npos);
+    REQUIRE(text.find("version=6\n") != std::string::npos);
     std::string err;
-    for (const char* version : {"version=0\n", "version=6\n"}) {
+    for (const char* version : {"version=0\n", "version=7\n"}) {
         INFO(version);
         std::string bad = text;
-        bad.replace(bad.find("version=5\n"), 10, version);
+        bad.replace(bad.find("version=6\n"), 10, version);
         CHECK_FALSE(parseSaveText(bad, &err));
         CHECK(err.find("unsupported save version") != std::string::npos);
     }
@@ -729,7 +729,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
           "[stage16][save]") {
     const SaveGame sg = makeFixtureSave();
     const std::string text = writeSaveText(sg);
-    CHECK(text.find("version=5\n") != std::string::npos);  // later versions keep the version-3 keys
+    CHECK(text.find("version=6\n") != std::string::npos);  // later versions keep the version-3 keys
     CHECK(text.find("attachedorgidx=1\n") != std::string::npos);
     CHECK(text.find("defensesthisturn=2\n") != std::string::npos);
     std::string err;
@@ -744,7 +744,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
     std::istringstream in(text);
     std::string line, v2;
     while (std::getline(in, line)) {
-        if (line == "version=5") line = "version=2";
+        if (line == "version=6") line = "version=2";
         if (isVersion3Key(line)) continue;
         v2 += line + "\n";
     }
@@ -815,7 +815,7 @@ TEST_CASE("version 4: the stripped Abatis hexes round-trip and restoreBattle str
     std::istringstream in(text);
     std::string line, v3;
     while (std::getline(in, line)) {
-        if (line == "version=5") line = "version=3";
+        if (line == "version=6") line = "version=3";
         if (line == "[map]" || line.rfind("abatisstripped=", 0) == 0) continue;
         v3 += line + "\n";
     }
@@ -902,7 +902,7 @@ TEST_CASE("version 5: hex VP pairs, melee VP counters and pts_from_VPs round-tri
     std::istringstream in(text);
     std::string line, v4;
     while (std::getline(in, line)) {
-        if (line == "version=5") line = "version=4";
+        if (line == "version=6") line = "version=4";
         if (line.rfind("hexvp=", 0) == 0 || line.rfind("meleevpcount=", 0) == 0 || line.rfind("pts_from_VPs=", 0) == 0)
             continue;
         v4 += line + "\n";
@@ -956,4 +956,77 @@ TEST_CASE("restoreBattle takes the scenario's VpRules, not the saved state's (a 
                         .creationBrigade = 10, .hold = 0.025f};
     const VpRules expected = scenario.vpRules;
     CHECK(restoreBattle(*parsed, std::move(scenario), kFixtureTileInfo).model.state.vpRules == expected);
+}
+
+namespace {
+SaveGame makeCampaignSave() {
+    SaveGame sg = makeFixtureSave();
+    sg.campaign = CampaignSave{"AllWest.cmp", 1, 9, "2Vicks5",
+                               {{"Shiloh, Day 1", 5}, {"Vicksburg: the Siege", 3}}, {100, 200}, {30, 40}, {7, -2}};
+    return sg;
+}
+}  // namespace
+
+TEST_CASE("version 6: the campaign block round-trips; no block, no campaign", "[stage39][save]") {
+    const SaveGame sg = makeCampaignSave();
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("\n[campaign]\n") != std::string::npos);
+    CHECK(text.find("\n[campaignbattle 1]\nname=Vicksburg: the Siege\ncolumn=3\n") != std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(*parsed == sg);
+    CHECK(writeSaveText(*parsed) == text);
+
+    const auto standalone = parseSaveText(writeSaveText(makeFixtureSave()), &err);
+    REQUIRE(standalone);
+    CHECK_FALSE(standalone->campaign.has_value());
+}
+
+TEST_CASE("a save older than version 6 loads as standalone even with a [campaign] section", "[stage39][save]") {
+    std::string text = writeSaveText(makeCampaignSave());
+    text.replace(text.find("version=6\n"), 10, "version=5\n");
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->version == 5);
+    CHECK_FALSE(parsed->campaign.has_value());
+}
+
+TEST_CASE("the campaign block's domains are validated", "[stage39][save]") {
+    const std::string source = writeSaveText(makeCampaignSave());
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"\nside=1\n", "\nside=2\n"},
+             {"battlenum=9", "battlenum=-1"},
+             {"column=5", "column=0"},
+             {"column=3", "column=6"},
+             {"cmp=AllWest.cmp", "cmp=../AllWest.cmp"},
+             {"current=2Vicks5", "current="},
+             {"battles=2", "battles=9"},
+         }) {
+        INFO(to);
+        std::string text = source;
+        const size_t at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        std::string err;
+        CHECK_FALSE(parseSaveText(text, &err));
+    }
+}
+
+TEST_CASE("corpus: resumeCampaign re-reads the .CMP and .BTL and keeps the saved state", "[stage39][corpus]") {
+    const std::filesystem::path root = corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const CampaignSave saved = *makeCampaignSave().campaign;
+    const CampaignRun run = resumeCampaign(paths, saved);
+    CHECK(campaignSaveOf(run) == saved);
+    CHECK(run.info.database == "AllWest.btl");
+    CHECK(firstBattleStem(run.table) == "ShiloD1");
+    CHECK(run.pendingChoices.empty());
+    CampaignSave missing = saved;
+    missing.cmpFile = "NoSuch.cmp";
+    CHECK_THROWS_AS(resumeCampaign(paths, missing), std::runtime_error);
 }
