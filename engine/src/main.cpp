@@ -39,6 +39,7 @@
 #include "shell/smk_player.h"
 #include "shell/screens/battle_handoff.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/campaign_end_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
@@ -1071,6 +1072,8 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::ScenarioSelectScreen>();
                 case GamePhase::CampaignSelect:
                     return std::make_unique<cwg2::CampaignSelectScreen>();
+                case GamePhase::CampaignEnd:
+                    return cwg2::makeCampaignEndScreen(ctx);
                 case GamePhase::Briefing:
                 case GamePhase::Battle:
                     // The ctx.pendingBattle/pendingRestore handoff, shared

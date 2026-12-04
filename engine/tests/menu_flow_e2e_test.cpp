@@ -33,21 +33,27 @@
 //      Section C proves the guard.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "battle/hex_geometry.h"
 #include "corpus_util.h"
+#include "gamedata/campaign.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
+#include "rules/campaign_run.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/battle_handoff.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/briefing_screen.h"
+#include "shell/screens/campaign_end_screen.h"
+#include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/list_skins.h"
 #include "shell/screens/main_menu_screen.h"
 #include "shell/screens/scenario_select_screen.h"
@@ -83,6 +89,10 @@ std::unique_ptr<Screen> makeScreen(AppContext& ctx, GamePhase p) {
             return std::make_unique<MainMenuScreen>();
         case GamePhase::ScenarioSelect:
             return std::make_unique<ScenarioSelectScreen>();
+        case GamePhase::CampaignSelect:
+            return std::make_unique<CampaignSelectScreen>();
+        case GamePhase::CampaignEnd:
+            return makeCampaignEndScreen(ctx);
         case GamePhase::Briefing:
         case GamePhase::Battle:
             return makePendingBattleScreen(ctx, p);
@@ -423,4 +433,80 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
     const ScreenXY emptyScreen = hexToScreen(*s.camera(), 5, 6);
     s.handleEvent(h.ctx, UiEvent::mouseDown(emptyScreen.x + 35, emptyScreen.y + 30));
     CHECK(s.model().state.units[size_t(confedStateIdx)].hexId == 5 * 100 + 6);  // the move DID happen
+}
+
+// --- Section D: Stage 39, a campaign from the main menu to its second briefing -----------------
+
+// main menu → CAMPAIGNS → Bull Run, Union flag, START → Blackburn's Ford briefing → battle → a
+// forced end → the 651 save prompt answered No → the result screen's two clicks → the next
+// briefing. Every hop goes through ScreenManager::handleEvent/applyPending.
+//
+// MERGE NOTE: this walk needs lane A's advance (rules/campaign_run.cpp) and lane B's battle end
+// (the 651 ConfirmModal and the result screen's continueCampaign). It skips itself until lane A's
+// bodies are in; delete the guard at merge. It relies on devOpenEndgameReport going through
+// openEndgameReport (the 651 prompt first, in a campaign), on Escape answering the prompt No, and on
+// the result screen's second click calling continueCampaign; all three read true on stage39-b
+// @ 7a17731 (BattleScreenTestApi::campaignSaveModal is the prompt's seam there).
+TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to the next briefing",
+          "[corpus][campaign-merge]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    if (firstBattleStem(loadBattleTable(corpusRoot() / "CAMPAIGN" / "BULLRUN.BTL")).empty())
+        SKIP("lane A's campaign_run bodies are not merged yet");  // MERGE: delete this guard
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    ScreenManager screens([&ctx](GamePhase p) { return makeScreen(ctx, p); });
+    ctx.screens = &screens;
+
+    screens.requestPhase(GamePhase::MainMenu);
+    screens.applyPending(ctx);
+    clickCenter(screens, ctx, MainMenuScreen::buttonRect(kBtnCampaigns));
+    screens.applyPending(ctx);
+    auto* select = dynamic_cast<CampaignSelectScreen*>(screens.current());
+    REQUIRE(select != nullptr);
+    REQUIRE_FALSE(select->choiceMode());
+
+    // Highlight Bull Run with the keyboard (the first Down lands on row 0).
+    const std::vector<std::string>& names = select->rowNames();
+    const auto it = std::find(names.begin(), names.end(), "Bull Run Campaign");
+    REQUIRE(it != names.end());
+    for (long i = 0; i <= it - names.begin(); ++i) screens.handleEvent(ctx, UiEvent::key(UiKey::Down));
+    pressAt(screens, ctx, CampaignSelectScreen::flagRectUnion());
+    pressAt(screens, ctx, CampaignSelectScreen::buttonRect(kBtnStart));
+    REQUIRE_FALSE(screens.noticeOpen());
+    screens.applyPending(ctx);
+    auto* briefing = dynamic_cast<BriefingScreen*>(screens.current());
+    REQUIRE(briefing != nullptr);
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(ctx.campaign->side == 1);
+    CHECK(ctx.campaign->currentStem == "BlackH");
+    CHECK(briefing->model().playerSide == 1);
+
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // briefing START
+    screens.applyPending(ctx);
+    auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+    REQUIRE(battle != nullptr);
+    CHECK(battle->aiControlled(0));
+    CHECK_FALSE(battle->aiControlled(1));
+    int guard = 0;
+    while (battle->turnModalOpen() && guard++ < 8) screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+
+    // The forced end: the 651 prompt, answered No, then the result screen.
+    battle->devOpenEndgameReport(ctx);
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Escape));
+    REQUIRE(battle->overlayOpen());
+    screens.handleEvent(ctx, UiEvent::mouseDown(320, 240));  // stage 1 → stage 2
+    screens.handleEvent(ctx, UiEvent::mouseDown(320, 240));  // stage 2 → the advance
+    REQUIRE_FALSE(screens.noticeOpen());
+    screens.applyPending(ctx);
+
+    auto* next = dynamic_cast<BriefingScreen*>(screens.current());
+    REQUIRE(next != nullptr);
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(ctx.campaign->battleNum == 1);
+    CHECK(ctx.campaign->history.size() == 1);
+    const std::vector<std::string> bullStems = {"Bull1", "Bull2H", "Bull3", "Bull4", "Bull5"};
+    CHECK(std::find(bullStems.begin(), bullStems.end(), ctx.campaign->currentStem) != bullStems.end());
+    CHECK(next->model().playerSide == 1);
+    CHECK(next->model().state.aiControlled[0]);
 }

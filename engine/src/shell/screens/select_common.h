@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 
+#include "assets/indexed_image.h"
 #include "platform/framebuffer.h"
 #include "render/palette.h"  // Color
 #include "ui/widget.h"  // Rect
@@ -64,6 +65,18 @@ InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount);
 void drawParagraph(IndexedFramebuffer& fb, const FontAtlas& font,
                    const Rect& panel, const std::string& text, uint8_t ink,
                    int hInset = 12);
+
+// The two flag pickers, shared by battle select (0x3e1), campaign select (0x3e3) and the
+// battle-choice screen (bytes; pins-screens §2.1). The screen slots are 0043d060's hover rects,
+// Confederate (0x46,0x16) and Union (0x1d9,0x14), which the Pc_choice paint uses too. Captures 04,
+// 05 and 10 put the Confederate flag's left edge at x=70, scaled on the well frames at x=10 and 401.
+// STARTJ holds three cuts per flag (faded, half, full, table 0x4f3b98); a chosen side is drawn
+// full and an unchosen one faded, so nothing chosen shows both faded (capture 05).
+inline constexpr Rect kFlagSlotConfederate{70, 22, 82, 64};
+inline constexpr Rect kFlagSlotUnion{473, 20, 84, 72};
+
+// Blit both flags from the STARTJ atlas into their slots, `chosen` full and the other faded.
+void drawFlags(IndexedFramebuffer& fb, const IndexedImage& startj, ArmySide chosen);
 
 // The three gold tones for a raised scrollbar thumb, resolved against the live
 // palette (same targets as load_save's gold chrome). The parchment ListBox skin
