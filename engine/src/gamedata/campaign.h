@@ -54,15 +54,33 @@ struct BattleOutcome {
 struct BattleRow {
     std::string current;
     std::array<BattleOutcome, 5> outcome;  // ConfMajor, ConfMinor, Draw, UnionMinor, UnionMajor
+    int section = 0;  // N of the nearest "#BattleN" marker above the row (0 = none)
 };
 
+// A "#Battle<n>" seek marker (field 0 of a '#' row), in file order. `firstRow` is the index into
+// BattleTable::rows of the first data row below it (rows.size() if none follows).
+struct BattleMarker {
+    std::string label;
+    size_t firstRow = 0;
+};
+
+// Data rows and markers both in file order: campaign_ReadBtlNextBattle (004a6590) seeks a marker and
+// then scans every row below it to EOF (rules/campaign_run.cpp).
 struct BattleTable {
     std::vector<BattleRow> rows;
+    std::vector<BattleMarker> markers;
+};
+
+// A .CMP and the .BTL its database= key names (resolved case-insensitively beside it).
+struct CampaignFiles {
+    CampaignInfo info;
+    BattleTable table;
 };
 
 CampaignInfo parseCampaignInfo(const uint8_t* data, size_t size, const std::string& name);
 CampaignInfo loadCampaignInfo(const std::filesystem::path& path);
 BattleTable parseBattleTable(const uint8_t* data, size_t size, const std::string& name);
 BattleTable loadBattleTable(const std::filesystem::path& path);
+CampaignFiles loadCampaignFiles(const std::filesystem::path& cmpPath);
 
 }  // namespace cwg2
