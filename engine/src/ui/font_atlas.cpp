@@ -269,4 +269,9 @@ const FontAtlas::CarveSpec kTerrainDataFontSpec{
     /*cellWidth=*/10,  /*cellHeight=*/9,    /*lineAdvance=*/9,
     /*name=*/"terrain-data (DAT_005e05c8)"};
 
+const FontAtlas::CarveSpec kCampaignSummaryFontSpec{
+    /*primaryCol=*/0,  /*primaryRow=*/0x18e, /*extCol=*/0xe0, /*extRow=*/0x1aa,
+    /*cellWidth=*/16,  /*cellHeight=*/14,    /*lineAdvance=*/14,
+    /*name=*/"campaign-summary (DAT_005f2904, FONT5.LBM)"};
+
 }  // namespace cwg2

@@ -1,1 +1,237 @@
 #include "shell/screens/campaign_end_screen.h"
+
+#include <cctype>
+#include <cstdio>
+#include <exception>
+#include <string_view>
+
+#include "assets/lbm.h"
+#include "render/blit.h"
+#include "shell/music_player.h"
+#include "shell/screen_manager.h"
+
+namespace cwg2 {
+
+namespace {
+
+// 0x4eb3e0: the two scroll arrows (id, x, y, w, h, -, first sprite, command), bytes.
+constexpr Rect kUpArrow{22, 78, 27, 35};
+constexpr Rect kDownArrow{22, 386, 27, 35};
+// 0x4eb278: the arrow sprites cut from the 0x5f3dc4 sheet (MOUSE01.LBM, re/notes/av.md), 25x33 each:
+// up, up dimmed, down, down dimmed. Each widget names its first sprite (0 and 2); drawing the next
+// one while the widget is disabled is inferred from the sheet, whose second cut is the dimmed art.
+constexpr Rect kArrowSprites[4] = {{17, 314, 25, 33}, {17, 351, 25, 33}, {46, 314, 25, 33}, {46, 351, 25, 33}};
+
+// 0x4eb430: the summary's paint rect (83,100)-(527,454).
+constexpr Rect kTextRect{83, 100, 527 - 83, 454 - 100};
+// 004d6130's tab stops, cumulative from the line start: +0x81, +0x7d, +0x39 (a fourth tab and
+// beyond repeat the last step).
+constexpr int kTabSteps[3] = {0x81, 0x7d, 0x39};
+// 00401910 pages with [0x5f4128]'s line height (14), the painter with [0x5f2904]'s (also 14).
+constexpr int kLineAdvance = 14;
+
+// The headline: "%s %s" (0x4eb440) at x 0xc6 (side 0) or 0xdf (side 1), y 0x5b.
+constexpr int kHeadlineX[2] = {0xc6, 0xdf};
+constexpr int kHeadlineY = 0x5b;
+
+std::string upper(std::string s) {  // 00474fe0
+    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+}  // namespace
+
+CampaignEndInputs campaignEndInputs(const CampaignRun& run) {
+    CampaignEndInputs in;
+    in.side = run.side;
+    in.grade = campaignGrade(run);
+    in.history = run.history;
+    in.killed = run.killed;
+    in.wounded = run.wounded;
+    in.vp = run.vp;
+    return in;
+}
+
+std::unique_ptr<Screen> makeCampaignEndScreen(const AppContext& ctx) {
+    return std::make_unique<CampaignEndScreen>(ctx.campaign ? campaignEndInputs(*ctx.campaign)
+                                                            : CampaignEndInputs{});
+}
+
+Rect CampaignEndScreen::upArrowRect() { return kUpArrow; }
+Rect CampaignEndScreen::downArrowRect() { return kDownArrow; }
+Rect CampaignEndScreen::textRect() { return kTextRect; }
+int CampaignEndScreen::visibleLines() { return kTextRect.h / kLineAdvance; }
+
+const char* CampaignEndScreen::artName(int grade, int side) {
+    // 004019b0 (strings 0x4eb448..80, bytes): the per-battle art pick (pins-screens §2.2) with the
+    // "3" suffix, whose art bakes "THE CAMPAIGN HAS ENDED IN A".
+    if (grade == 3) return "DRAW3.LBM";
+    if (grade < 3) return side == 0 ? "REBWIN3.LBM" : "UNONDEF3.LBM";
+    return side == 1 ? "UNONWIN3.LBM" : "REBDEF3.LBM";
+}
+
+const char* CampaignEndScreen::musicTrack(int grade, int side) {
+    // 004019b0: id 11 for a draw; side 0 → 8 below 3, else 10; side 1 → 9 below 4, else 7.
+    // MUSIC.TXT: 7 Batlhymn, 8 Dixie, 9/10/11 Johnysad.
+    if (grade == 3) return "JOHNYSAD.WAV";
+    if (side == 0) return grade < 3 ? "DIXIE.WAV" : "JOHNYSAD.WAV";
+    return grade < 4 ? "JOHNYSAD.WAV" : "BATLHYMN.WAV";
+}
+
+std::string CampaignEndScreen::outcomeLabel(int grade, int side) {
+    // 00430fc0 (string slots 0x5e0e60/68/70, 0x5e129c/a0 → ids 236, 238, 240, 677, 678).
+    switch (grade) {
+        case 1: return side != 0 ? "Major Defeat" : "Major Victory";
+        case 2: return side != 0 ? "Minor Defeat" : "Minor Victory";
+        case 3: return "Draw";
+        case 4: return side != 1 ? "Minor Defeat" : "Minor Victory";
+        case 5: return side == 1 ? "Major Victory" : "Major Defeat";
+        default: return "";
+    }
+}
+
+std::string CampaignEndScreen::headline(int grade, int side) {
+    if (grade == 3) return "";
+    // Side names: 720 "Confederate", 719 "Union" (slots 0x5e1348 / 0x5e1344).
+    return upper(std::string(side == 0 ? "Confederate" : "Union") + " " + outcomeLabel(grade, side));
+}
+
+std::string CampaignEndScreen::summaryText(const CampaignEndInputs& in) {
+    // 00401c40 (format strings 0x4eb48c..550, bytes). The battle lines are uppercased; the
+    // losses and VP blocks are not.
+    std::string t = "\n\n";
+    t += upper("Battles Fought\t\tVictory Level\n\n");
+    for (const CampaignBattleRecord& b : in.history)
+        t += upper(b.fullName + "\t\t" + outcomeLabel(b.column, in.side) + "\n");
+    t += "\n\n";
+    t += "CONFEDERATE LOSSES\t\tUNION LOSSES\n\n";
+    t += "Killed\tWounded\tKilled\tWounded\n\n";
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "%d\t%d\t%d\t%d\n\n\n", in.killed[0], in.wounded[0], in.killed[1],
+                  in.wounded[1]);
+    t += buf;
+    t += "Confederate Victory Points\t\tUnion Victory Points\n\n";
+    std::snprintf(buf, sizeof buf, "%d\t\t%d\n", in.vp[0], in.vp[1]);
+    t += buf;
+    return t;
+}
+
+CampaignEndScreen::CampaignEndScreen(CampaignEndInputs inputs)
+    : inputs_(std::move(inputs)), text_(summaryText(inputs_)) {}
+
+void CampaignEndScreen::enter(AppContext& ctx) {
+    artLoaded_ = false;
+    left_ = false;
+    scroll_ = 0;
+    lines_.clear();
+    ctx.style.resolve(ctx.palette.master());
+    try {
+        art_ = loadLbm(ctx.paths.picsDir() / artName(inputs_.grade, inputs_.side));
+        artLoaded_ = true;
+        // render_SetPaletteRange(art, 10, 0xec): the art's own index 0 (its bottom band) stays the
+        // system black.
+        std::array<Color, 256> pal = art_.palette;
+        pal[0] = Color{0, 0, 0};
+        ctx.palette.setMaster(pal);
+        ctx.style.resolve(ctx.palette.master());
+    } catch (const std::exception& e) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
+    }
+    // The summary font and the arrows are not load-bearing: without them the screen still leaves
+    // on a click.
+    try {
+        font_ = FontAtlas::carve(loadLbm(ctx.paths.picsDir() / "FONT5.LBM"), kCampaignSummaryFontSpec);
+        // 004d63b0 counts the lines 004d6130 will paint: the same break rules as 004d5cb0's scan,
+        // which wrapCentered ports (the width snapshot is unused here: the summary is left-aligned).
+        for (const CenteredLine& l : wrapCentered(*font_, text_, kTextRect.w)) lines_.push_back(l.text);
+    } catch (const std::exception&) {
+        font_.reset();
+    }
+    try {
+        arrows_ = loadLbm(ctx.paths.picsDir() / "MOUSE01.LBM");
+    } catch (const std::exception&) {
+        arrows_.reset();
+    }
+    if (ctx.music) ctx.music->play(musicTrack(inputs_.grade, inputs_.side));
+    if (ctx.cursor) ctx.cursor->setShape(0);
+}
+
+void CampaignEndScreen::exit(AppContext& ctx) {
+    // The campaign is over whichever way the screen is left.
+    ctx.campaign.reset();
+}
+
+void CampaignEndScreen::leave(AppContext& ctx) {
+    if (left_) return;
+    left_ = true;
+    // 004015f0: g_GameType = -1 and the 0x3d6 main menu (exit() ends the campaign).
+    if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
+}
+
+void CampaignEndScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    if (e.type == UiEvent::KeyDown) {
+        // Command 3 (done) leaves as a click does.
+        if (e.keycode == UiKey::Enter || e.keycode == UiKey::Escape || e.keycode == UiKey::Space)
+            leave(ctx);
+        return;
+    }
+    if (e.type != UiEvent::MouseDown) return;
+    // The arrow widgets fire commands 1/2 when enabled (00401910 enables them).
+    if (kUpArrow.contains(e.x, e.y)) {
+        if (canScrollUp()) --scroll_;
+        return;
+    }
+    if (kDownArrow.contains(e.x, e.y)) {
+        if (canScrollDown()) ++scroll_;
+        return;
+    }
+    // 004015a0 keeps a click off the exit when it lands "on" an arrow, but its bottom bound compares
+    // y+h with the mouse x, and its other bounds are strict. So any click with 22 < x < 49 below
+    // y = 78 stays (pins-screens §2.8 quirk, ported as is).
+    for (const Rect& r : {kUpArrow, kDownArrow})
+        if (e.x > r.x && e.y > r.y && e.x < r.x + r.w && e.x < r.y + r.h) return;
+    leave(ctx);
+}
+
+void CampaignEndScreen::render(AppContext&, IndexedFramebuffer& fb) {
+    if (artLoaded_)
+        blitImage(fb, art_, 0, 0);
+    else
+        fb.clear(0);
+
+    // 004480f0: the two arrows, each dimmed while it cannot scroll.
+    if (arrows_) {
+        const Rect up = kArrowSprites[canScrollUp() ? 0 : 1];
+        const Rect down = kArrowSprites[canScrollDown() ? 2 : 3];
+        blitImageRect(fb, *arrows_, up.x, up.y, up.w, up.h, kUpArrow.x, kUpArrow.y, true);
+        blitImageRect(fb, *arrows_, down.x, down.y, down.w, down.h, kDownArrow.x, kDownArrow.y, true);
+    }
+    if (!font_) return;
+
+    // The headline (004d5760, preserve ink).
+    const std::string head = headline(inputs_.grade, inputs_.side);
+    if (!head.empty()) font_->drawTextPreserve(fb, kHeadlineX[inputs_.side == 0 ? 0 : 1], kHeadlineY, head);
+
+    // 004d6130 with ink -1: preserve ink, glyph-width advance, no kerning; lines from the scroll
+    // position down while the line's bottom fits the rect.
+    int y = kTextRect.y;
+    for (int i = scroll_; i < lineCount() && y + font_->height() <= kTextRect.y + kTextRect.h; ++i) {
+        const std::string_view line = lines_[static_cast<size_t>(i)];
+        int lineStart = kTextRect.x;
+        int pen = lineStart;
+        int tabs = 0;
+        size_t from = 0;
+        for (size_t k = 0; k <= line.size(); ++k) {
+            if (k < line.size() && line[k] != '\t') continue;
+            font_->drawTextPreserve(fb, pen, y, line.substr(from, k - from), /*kern=*/false);
+            if (k == line.size()) break;
+            lineStart += kTabSteps[tabs < 3 ? tabs : 2];
+            ++tabs;
+            pen = lineStart;
+            from = k + 1;
+        }
+        y += kLineAdvance;
+    }
+}
+
+}  // namespace cwg2
