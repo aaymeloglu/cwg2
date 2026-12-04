@@ -3,7 +3,8 @@
 [stage38-c] test.
 Usage: mutate_s38_c.py <worktree root> [mutant-name ...]   (no names: every mutant)
 Results append to mutate_s38_c.log.
-The first run's move-awards-vp gated the award on ownerAt(stepHex) != side after the owner write, so it
+The lane review removed the ZOC refusal (pins-vp §6.1 corrected): zoc-refuses replaces no-zoc-stop and
+zoc-last-step-only, which tested it. The first run's move-awards-vp gated the award on ownerAt(stepHex) != side after the owner write, so it
 never fired (an equivalent mutant); it now awards on every step."""
 import datetime, os, pathlib, re, subprocess, sys
 
@@ -16,8 +17,7 @@ INPUT = "engine/src/shell/screens/battle_screen_input.cpp"
 SCREEN = "engine/src/shell/screens/battle_screen.cpp"
 HUD = "engine/src/shell/screens/battle_hud.cpp"
 
-ZOC_DEST = "    if (isZocHex(state, unit.side, dest, tables.unitTypes, tables.map)) {"
-ZOC_STEP = "            if (isZocHex(state, unit.side, from, tables.unitTypes, tables.map)) return std::nullopt;"
+DEST_TEST = "    if (unit.hexId != dest) return std::nullopt;\n"
 GATES = "    if (value == 0 || !hex || !isSupplyHex(*hex, unit.side) || unit.outcomeCode != kOutcomeActive)"
 LIVE = "    const int value = state.vpValueAt(tables.map, dest, unit.side);"
 AWARD = "    awardVp(state, side, result.vp);\n"
@@ -33,8 +33,8 @@ AUTOSELECT = "                if (model_.state.removedFromRoster(bu)) continue; 
 
 F = "[stage38-c]"
 MUTANTS = {
-    "no-zoc-stop": (F, [(EXIT, ZOC_DEST, "    if (false) {")]),
-    "zoc-last-step-only": (F, [(EXIT, ZOC_STEP, ZOC_STEP.replace("if (isZocHex", "if (step == dest && isZocHex"))]),
+    "zoc-refuses": (F, [(EXIT, DEST_TEST, DEST_TEST + "    if (isZocHex(state, unit.side, dest, tables.unitTypes, tables.map)) return std::nullopt;\n")]),
+    "no-destination-test": (F, [(EXIT, DEST_TEST, "")]),
     "value-positive-only": (F, [(EXIT, GATES, GATES.replace("value == 0", "value <= 0"))]),
     "no-supply-gate": (F, [(EXIT, GATES, GATES.replace(" || !isSupplyHex(*hex, unit.side)", ""))]),
     "supply-other-side": (F, [(EXIT, GATES, GATES.replace("isSupplyHex(*hex, unit.side)", "isSupplyHex(*hex, 1 - unit.side)"))]),

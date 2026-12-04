@@ -1560,20 +1560,22 @@ void BattleScreen::openBoardExitModal() {
 void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
     const bool yes = confirmModal_->confirmed();
     closeModal();
-    const int unitIdx = input_.pendingBoardExit() ? input_.pendingBoardExit()->unitIdx : -1;
     const std::optional<BoardExitResult> exited = input_.resolvePendingBoardExit(yes);
     if (!exited) return;
     moveAnim_.reset();  // its unit has left the board
     // 0044cfa0 then selects the next unit of 0044a3e0's queue (004175e0), or none (00455050). The port
     // has no next-unit queue: a selection or a side panel naming the exited unit is cleared.
-    const int side = model_.state.units[size_t(unitIdx)].side;
-    if (model_.selectedUnit == unitIdx) model_.selectedUnit.reset();
-    if (hud_.lastSelected(side) == unitIdx) hud_.noteSelection(side, -1);
+    const int side = exited->side;
+    if (model_.selectedUnit == exited->unitIdx) model_.selectedUnit.reset();
+    if (hud_.lastSelected(side) == exited->unitIdx) hud_.noteSelection(side, -1);
     input_.resetCharge(side);
     input_.recomputeMoveRange();
-    // 0046c670's tail (46c810): the exit emptied the side, which loses. DEVIATION (#83): as for the
-    // rally sweep's delete (deviations 2 and 3), the battle ends at once in either phase. The nested
-    // advance runs with [0x4ed160] = 1, which skips the accrual, so the report opens straight from here.
+    // 0046c670's tail (46c810): the exit emptied the side, which loses. DEVIATION (#83, deviations.md
+    // row 3): the original tests the side of the roster record after the deleted one (46c7e4..46c7fb), so
+    // it sees this only when the exiting unit was the last record; otherwise the half goes on and the
+    // next End Turn runs that half's arrivals and accrual before 004c08b0 ends it. The port ends it here
+    // and skips both. When the original does see it, the report also opens at once: 004bf710 runs with
+    // [0x4ed160] = 1, and 4bf72d / 4bf7b0 skip the arrivals and the accrual.
     if (exited->sideEliminated)
         openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kOwnEliminated, 1 - side},
                           battleTurnCount(ctx.paths, model_.set.info));
@@ -2194,7 +2196,9 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (openModal_ == ModalKind::kTurn) {
         if (!aiControlsCurrentSide()) return;
     } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
-        return;  // the board-exit modal lets the move it follows finish walking (openBoardExitModal)
+        // The board-exit modal opens with the move (the original asks after the last step's relocation)
+        // and lets the walk finish under it; opening it at the walk's end instead is QUALITY-LEDGER S38-6.
+        return;
     }
 
     // Stage 6 Task 8: the move-order camera animation, while one is in

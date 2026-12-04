@@ -707,8 +707,9 @@ private:
     void openFlankWarningModal();
     // #76: the board-exit offer, modal 0x76 -- 00483e50(0x76, 3, 4, "", string 406 with the hex's
     // live list8[side]), opened when input_.pendingBoardExit() is set after a move (a map left-click
-    // or devIssueMove). Yes applies 'E' (rules/board_exit.h); the move animation keeps walking under
-    // the modal, as the original asks only once the unit stands on the hex.
+    // or devIssueMove). Yes applies 'E' (rules/board_exit.h). The original asks after the last step's
+    // relocation; the port opens it at once, over the move animation, which keeps walking under it
+    // (QUALITY-LEDGER S38-6: open it when the walk ends).
     void openBoardExitModal();
     void onBoardExitModalDismissed(AppContext& ctx);
     // 00491260 4915be / 00490430 490817: the pending order notice (title 382/385, body

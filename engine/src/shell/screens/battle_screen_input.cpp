@@ -162,7 +162,7 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
 
     // 0045c1e0's board-exit offer (45c960..45cb26), human seats only (rules/board_exit.h).
     if (!model_.state.aiControlled[size_t(model_.state.currentSide)]) {
-        if (const std::optional<int> value = boardExitOffer(model_.state, unitIdx, originHex, path, ruleTables()))
+        if (const std::optional<int> value = boardExitOffer(model_.state, unitIdx, path, ruleTables()))
             pendingBoardExit_ = PendingBoardExit{unitIdx, *value};
     }
     finishMove(unitIdx, path, originHex, outcomeCodeBefore, /*voice=*/!pendingBoardExit_);
@@ -183,8 +183,7 @@ std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool y
     // already run here.
     const BoardExitResult result = applyBoardExit(model_.state, pending.unitIdx, model_.set.map, &undo_);
     hud_.setUndoEnabled(!undo_.empty());
-    recomputeMoveRange();
-    return result;
+    return result;  // the caller clears the selection, then recomputes the move range
 }
 
 void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, int originHex,

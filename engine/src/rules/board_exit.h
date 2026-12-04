@@ -17,25 +17,27 @@ namespace cwg2 {
 // title, Yes/No (00483e50(0x76, 3, 4, "", buf), 45ca3f..45ca4f).
 inline constexpr const char* kBoardExitPromptFormat = "Do you wish to exit the board for %d victory points?";
 
-// The offer test of 0045c1e0 (45c960..45c9d1), for a move that has just completed along `path` from
-// `originHexId` (the hexes stepped into, path.back() the destination). Returns the live
-// list8[side] of the destination when every gate holds, else nullopt:
+// The offer test of 0045c1e0 (45c960..45c9d1), for a move that has just completed along `path` (the
+// hexes stepped into, path.back() the destination). Returns the live list8[side] of the destination
+// when every gate holds, else nullopt:
 //   - the step that lands on the destination is the last one (45c975); the port's executor never
 //     stops early, so this is `unit.hexId == path.back()`;
-//   - no step raised the ZOC stop: 45c52f..45c575 sets the flag for a step whose from-hex and the
-//     move's destination are both ZOC hexes for the mover (0045d7c0 at 45c547 / 45c569), and the
-//     flag ends the move at that step without the test (45c7c0..45c7cf, 45c960..45c96f). The port
-//     has no such stop and walks on to the destination, so any such step refuses the offer here;
+//   - there is no ZOC stop before the test: the flag 45c7c0 / 45c960 read is always 0 (45c6ef / 45c88d
+//     store 0045cdd0's return, 0, into it; 45d0ee), so 45cad1 / 45cade never run. Its one live effect,
+//     refusing a ZOC-to-ZOC step with less than full MP (45c584..45c5a9), is the move preview's
+//     (pins-vp.md §6.1, corrected);
 //   - list8[side] != 0 at the destination (45c9b0), read live (melee and drift change it);
 //   - the destination is the mover's own supply hex, field 18 [side] != 0 (45c9bd);
 //   - the mover is active, +0xac == 0 (45c9ca).
 // A negative value passes (`!= 0`) and is offered. Who is asked is the caller's: the human answers;
 // the AI's audience-3 answer for 0x76 is 7, No (00477660, 477816), so it never exits (§6.2).
 // Retreat and flee pass useFlee = 1 and never reach the modal; neither runs through this test.
-std::optional<int> boardExitOffer(const BattleState& state, int unitIdx, int originHexId,
-                                  std::span<const int> path, const RuleTables& tables);
+std::optional<int> boardExitOffer(const BattleState& state, int unitIdx, std::span<const int> path,
+                                  const RuleTables& tables);
 
 struct BoardExitResult {
+    int unitIdx = -1;             // the unit that left
+    int side = 0;                 // its side
     int vp = 0;                   // the value added to both accumulators (may be negative)
     bool sideEliminated = false;  // the exit left the unit's side with no living unit
 };
@@ -49,10 +51,10 @@ struct BoardExitResult {
 //     written, so it is not a casualty (§6.6). The org carry-over of its men is not ported;
 //   - 'E' is built non-undoable (44c260, byte 3 = 2) and input_SubmitCommand commits the pending
 //     undo snapshot first (0044bbd0), so nothing before the exit can be undone: `undo` is cleared;
-//   - 0046c670's tail ends the battle when the side has no unit left (46c810). DEVIATION (#83): as for
-//     the rally sweep's delete, the port tests the deleted unit's own side (the original reads the next
-//     record's, 46c7e4..46c7fb, deviation 3) and the caller ends the battle in either phase
-//     (deviation 2).
+//   - 0046c670's tail ends the battle when the side has no unit left (46c810). DEVIATION (#83,
+//     deviations.md row 3): the port tests the deleted unit's own side; the original reads the side of
+//     the record after it (46c7e4..46c7fb), so it notices only when the exiting unit is the last
+//     roster record. The caller then ends the battle at once.
 BoardExitResult applyBoardExit(BattleState& state, int unitIdx, const ScenarioMap& map, UndoStack* undo);
 
 }  // namespace cwg2

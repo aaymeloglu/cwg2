@@ -54,12 +54,11 @@ struct ExitFixture {
     RuleTables tables() const { return {types, weapons, set.map, tiles, terrain, trans}; }
     // An executed move of unit `idx` to `dest`, then the offer for it.
     std::optional<int> moveAndOffer(int idx, int dest) {
-        const int origin = state.units[size_t(idx)].hexId;
         const std::vector<int> path =
             computeMovePath(state, idx, types, set.map, tiles, terrain, trans, dest);
         REQUIRE_FALSE(path.empty());
         REQUIRE(executeMovePath(state, idx, path, tables(), nullptr).ok);
-        return boardExitOffer(state, idx, origin, path, tables());
+        return boardExitOffer(state, idx, path, tables());
     }
 };
 
@@ -90,6 +89,10 @@ TEST_CASE("#76 exit gates: list8[side], the side's supply flag, an active mover"
         hexRef(f.set.map, 303).list18 = {0, 1};
         CHECK_FALSE(f.moveAndOffer(0, 303));
     }
+    SECTION("the mover does not stand on the destination (45c975)") {
+        ExitFixture f(303, {40, 25}, {301});
+        CHECK_FALSE(boardExitOffer(f.state, 0, std::vector<int>{302, 303}, f.tables()));
+    }
     SECTION("the mover's +0xac is not 0 (retreated, 1)") {
         ExitFixture f(303, {40, 25}, {301});
         f.state.units[0].outcomeCode = 1;
@@ -103,30 +106,36 @@ TEST_CASE("#76 only the destination step asks: a VP supply hex passed through gi
     const std::vector<int> path = computeMovePath(f.state, 0, f.types, f.set.map, f.tiles, f.terrain, f.trans, 303);
     REQUIRE(path == std::vector<int>{302, 303});
     REQUIRE(executeMovePath(f.state, 0, path, f.tables(), nullptr).ok);
-    CHECK_FALSE(boardExitOffer(f.state, 0, 301, path, f.tables()));
+    CHECK_FALSE(boardExitOffer(f.state, 0, path, f.tables()));
     CHECK(f.state.vpAccrued == std::array<int, 2>{0, 0});
     CHECK(f.moveAndOffer(0, 302) == 40);  // stopping on it asks
 }
 
-TEST_CASE("#76 the ZOC stop skips the offer: any step leaving a ZOC hex toward a ZOC destination", "[stage38-c]") {
-    // Union 9001 at 505 projects ZOC onto its neighbours 504, 506, 404, 405, 604, 605 (odd column).
-    // The offer does not check that the path is legal, so the paths below need not be.
-    const auto zocCase = [](int dest, int origin, std::vector<int> path) {
-        ExitFixture f(dest, {40, 0}, {origin}, {505});
-        f.state.moveUnit(0, dest);  // the move has landed; the offer reads the hexes it passed
-        return boardExitOffer(f.state, 0, origin, path, f.tables());
-    };
+TEST_CASE("#76 no ZOC stop: every move that lands on the exit hex is offered", "[stage38-c]") {
+    // Union 9001 at 505 projects ZOC onto its neighbours 504, 506, 404, 405, 604, 605 (odd column). The
+    // flag 45c7c0 / 45c960 read is always 0 (45c6ef / 45c88d, 45d0ee; pins-vp.md §6.1, corrected).
     {
         ExitFixture f(605, {40, 0}, {705}, {505});
-        for (int hex : {605, 604, 504})
+        for (int hex : {605, 604})
             REQUIRE(isZocHex(f.state, 0, hex, f.types, f.set.map));
         for (int hex : {705, 704, 703})
             REQUIRE_FALSE(isZocHex(f.state, 0, hex, f.types, f.set.map));
     }
-    CHECK_FALSE(zocCase(605, 604, {605}));       // the last step: ZOC 604 into ZOC 605 (45c547, 45c569)
-    CHECK_FALSE(zocCase(605, 504, {704, 605}));  // the first step leaves ZOC 504; the stop ends the move there
-    CHECK(zocCase(605, 705, {605}) == 40);        // no step leaves a ZOC hex
-    CHECK(zocCase(705, 605, {705}) == 40);        // the destination is not a ZOC hex
+    const auto offerAfterMove = [](int origin, int dest) {
+        ExitFixture f(dest, {40, 0}, {origin}, {505});
+        return f.moveAndOffer(0, dest);
+    };
+    CHECK(offerAfterMove(604, 605) == 40);  // ZOC into a ZOC exit hex, at full MP
+    CHECK(offerAfterMove(705, 605) == 40);  // into a ZOC exit hex
+    CHECK(offerAfterMove(703, 605) == 40);  // two steps, the last into ZOC
+    CHECK(offerAfterMove(605, 705) == 40);  // out of ZOC onto the exit hex
+
+    // The flag's one live effect, a ZOC-to-ZOC step refused below full MP (45c584..45c5a9), is the move
+    // preview's: the direct step is not executed, so nothing is offered for it.
+    ExitFixture f(605, {40, 0}, {604}, {505});
+    f.state.units[0].mp = 4;  // below UNITTYPE MP 5 (evaluateMoveStep's both-ZOC gate)
+    CHECK_FALSE(executeMovePath(f.state, 0, std::vector<int>{605}, f.tables(), nullptr).ok);
+    CHECK(f.state.units[0].hexId == 604);
 }
 
 TEST_CASE("#76 'E' adds the live value to both accumulators, not pts_from_VPs, and deletes the unit", "[stage38-c]") {
@@ -140,7 +149,7 @@ TEST_CASE("#76 'E' adds the live value to both accumulators, not pts_from_VPs, a
         UndoStack undo;
         REQUIRE(executeMove(f.state, 0, 303, f.tables(), &undo).ok);
         REQUIRE_FALSE(undo.empty());
-        REQUIRE(boardExitOffer(f.state, 0, 301, std::vector<int>{302, 303}, f.tables()) == value);
+        REQUIRE(boardExitOffer(f.state, 0, std::vector<int>{302, 303}, f.tables()) == value);
 
         const BoardExitResult r = applyBoardExit(f.state, 0, f.set.map, &undo);
         CHECK(r.vp == value);

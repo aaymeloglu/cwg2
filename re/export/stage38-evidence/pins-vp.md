@@ -248,11 +248,21 @@ Bytes `45a7b0..45a895`:
 
 - The test at `45c975` (step hex `[esp+0x3c]` `==` destination `param_2`, `jne 45ca62`): the final hex. Both
   owner-write paths reach it (`45c7b1` → `45c817`/`45c824`; `45c951` falls through) (bytes).
-- **ZOC stop skips it.** `[esp+0x18]` is set to 1 (`45c575`) when `param_5 == 0` (`45c52f`) and both the step's
-  from-hex and the destination are ZOC hexes for the mover's side (`0045d7c0` at `45c547`, `45c569`;
-  state_IsZocHex, decomp). After the owner write, flag `!= 0` and `param_4 == 0` jump to `45cad1` / `45cade` (`45c7c0..45c7cf`,
-  `45c960..45c96f`), which end the move without the `45c975` test (bytes). So a normal move whose last step goes
-  from an enemy-ZOC hex into an enemy-ZOC exit hex gets no prompt.
+- ~~**ZOC stop skips it.**~~ **CORRECTED (Stage 38 lane C review, bytes): there is no ZOC stop before the
+  offer.** The original reading: `[esp+0x18]` is set to 1 (`45c575`) when `param_5 == 0` (`45c52f`) and both the
+  step's from-hex and the destination are ZOC hexes (`0045d7c0` at `45c547`, `45c569`), and flag `!= 0` jumps to
+  `45cad1` / `45cade` past the `45c975` test (`45c7c0..45c7cf`, `45c960..45c96f`). Two misreads:
+  (a) `45c455 mov [esp+0x634], ecx`, with one push outstanding, overwrites the `param_2` slot with the step's
+  to-hex, so the second `0045d7c0` (`45c553` / `45c569`) tests the step's to-hex, not the destination;
+  (b) `45c6ef` / `45c88d mov [esp+0x2c], eax` run right after `call 0045cdd0` with five pushes outstanding, so
+  they store into the flag slot `[esp+0x18]`. `0045cdd0` returns `FUN_0045d0c0()` on a straight line, and
+  `0045d0c0` ends `45d0ee xor eax, eax`: the flag is always 0 at `45c7c0` / `45c960`, and `45cad1` / `45cade`
+  never run. The flag's only live effect is `45c584..45c5a9`: a ZOC-to-ZOC step with less than full MP is
+  refused, which the port's move preview already refuses. So every move that lands on the hex reaches `45c975`.
+- Edge (reviewer, not ported): `45c5af..45c5d2` sends a refused step straight to `45c975` without moving the
+  unit, so the original could ask for a unit that is not on the destination, and on Yes award the `list8` of
+  the hex it is actually on (`44cfe2`, `+0x8c`). Unreachable in the port: the preview refuses that path, so
+  no move is executed.
 - `list8[side] != 0` at that cell (`45c9b0`), field-18 `[side] != 0` (`45c9bd`), unit `+0xac == 0` (`45c9ca`).
   `side` = the mover's `+0xb4` (`45c9a7`).
 - Then `004af080(unit, param_4 ? 2 : 0)` (audio_StopUnitSfx, presentation) (`45c9d7..45c9ed`).
