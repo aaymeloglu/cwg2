@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "rules/leader_replacement.h"  // fillOrgCommand, leaderOrgIdx, orgHasUnit
+#include "rules/leader_replacement.h"  // fillOrgCommand, leaderOrgIdx, orgHasUnit, lastLeaderRowWithId
 #include "rules/org_chart.h"           // firstOrgWithId, validOrg
 
 // 004ab480, the between-battles leader pass (re/export/stage40-evidence/pins-interlude.md §2).
@@ -74,16 +74,6 @@ std::string fill(const char* fmt, std::initializer_list<std::string> args) {
         out += *p;
     }
     return out;
-}
-
-bool validLeader(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.leaders.size(); }
-bool validSide(int side) { return side == 0 || side == 1; }
-
-// The row 00408b70 resolves a leader id to: the last row holding it; -1 if none.
-int lastLeaderRowWithId(const BattleState& s, int id) {
-    for (size_t i = s.leaders.size(); i-- > 0;)
-        if (s.leaders[i].id == id) return int(i);
-    return -1;
 }
 
 // A leader slot "names" a leader id when it resolves to a row holding that id: the original
@@ -255,10 +245,10 @@ private:
         LeaderState& l = leader(L);
         l.rankIdx -= 1;
         l.rankId = in_.ranks.rows[size_t(l.rankIdx)].id;
-        int* const stats[3] = {&l.u6, &l.u7, &l.u8};  // rand()%3: 0 u6 +0x68, 1 u7 +0x6c, 2 u8 +0x70
-        for (int k = 0; k < 9; ++k) {
-            int& stat = *stats[rng_.roll(0, 2)];
-            if (stat < 99) ++stat;
+        for (int k = 0; k < 9; ++k) {  // rand()%3: 0 u6 +0x68, 1 u7 +0x6c, 2 u8 +0x70, each capped at 99
+            const int r = rng_.roll(0, 2);
+            int* const stat = r == 0 ? &l.u6 : r == 1 ? &l.u7 : r == 2 ? &l.u8 : nullptr;
+            if (stat && *stat < 99) ++*stat;
         }
         return true;
     }

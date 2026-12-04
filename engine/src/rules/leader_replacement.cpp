@@ -25,9 +25,7 @@ namespace {
 // (0x1869f) is also every tier's initial best rank id, so it never wins a compare.
 constexpr int kNoIndex = -1;
 
-bool validLeader(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.leaders.size(); }
 bool validUnit(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.units.size(); }
-bool validSide(int side) { return side == 0 || side == 1; }
 
 }  // namespace
 
@@ -38,6 +36,12 @@ bool validSide(int side) { return side == 0 || side == 1; }
 int leaderOrgIdx(const BattleState& s, int leaderIdx) {
     if (!validLeader(s, leaderIdx)) return kNoIndex;
     return firstOrgWithId(s, s.leaders[size_t(leaderIdx)].homeOrgId).value_or(kNoIndex);
+}
+
+int lastLeaderRowWithId(const BattleState& s, int id) {
+    for (size_t i = s.leaders.size(); i-- > 0;)
+        if (s.leaders[i].id == id) return int(i);
+    return kNoIndex;
 }
 
 // Org +0xd0 as 00408b70 re-derives it (408c05/408c1b): a unit names the org in .UDT f1
@@ -80,13 +84,6 @@ std::vector<bool> referencedLeaders(const BattleState& s) {
     std::vector<bool> referenced(s.leaders.size());
     for (size_t i = 0; i < s.leaders.size(); ++i) referenced[i] = ids.count(s.leaders[i].id) != 0;
     return referenced;
-}
-
-// The row 00408b70 resolves a leader id to: the last row holding it (no break).
-int lastLeaderRowWithId(const BattleState& s, int id) {
-    for (size_t i = s.leaders.size(); i-- > 0;)
-        if (s.leaders[i].id == id) return int(i);
-    return kNoIndex;
 }
 
 // The casualty org's BRANCH band at its own level, read for `side`; both bounds

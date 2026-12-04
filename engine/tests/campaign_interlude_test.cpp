@@ -277,6 +277,25 @@ TEST_CASE("heal: the threshold is health < 61 (4acc9a, 4accba), and +0x94 is set
                                 "hospitalization of Brigadier Gen Evander Law.\n\n"));
 }
 
+TEST_CASE("heal: a pool leader newly out refills the pool's org (+0x88), displacing its commander; tier 1 "
+          "can pick him (pins-interlude §11 draft 4, ported as a quirk)",
+          "[stage40][interlude]") {
+    Army a;
+    a.leaders.push_back(leaderRec(5201, "John Cussons", kCaptain, 80));
+    a.org(122).leaderPool = Pool{5201, kNoneId, kNoneId, kNoneId};
+    Pass p = build(a);
+    const int cussons = p.leader(5201);
+    REQUIRE(p.L(5201).homeOrgId == 122);
+    ScriptedRng rng({0});  // 80 - 25 = 55
+    p.run(rng);
+    CHECK(p.L(5201).outOfAction);
+    // 004ad5b0 on 122: tier 1 (004636b0) has no health or flag test, so the wounded pool leader
+    // himself takes the command; Sheffield is displaced (f18 held: kept).
+    CHECK(p.st.orgs[kRegiment2].commanderIdx == cussons);
+    CHECK(p.st.orgs[kRegiment2].u18LeaderIdx == p.leader(5122));
+    CHECK(p.st.orgs[kRegiment2].poolIdx[0] == -1);
+}
+
 // --- §2.4 promotions ---------------------------------------------------------------------------
 
 TEST_CASE("promotions (004ac990): one rank toward the BRANCH target, nine rand()%3 gains, the line under the "
@@ -468,6 +487,8 @@ TEST_CASE("returns to duty at a vacated post: no 632, no temporary commander to 
     p.st.orgs[kBrigade].commanderIdx = -1;  // the vacate dropped a mint
     ScriptedRng rng({});
     const InterludeReport rep = p.run(rng);
+    // Defaults pending team-lead's ruling: the line is omitted, but the 700 header is still written
+    // (the original writes it before testing the post); the post stays vacant until the reload.
     CHECK(!contains(rep.text[0], "has fully recovered"));
     CHECK(contains(rep.text[0], kReplacements));
     CHECK(p.st.orgs[kBrigade].commanderIdx == -1);
