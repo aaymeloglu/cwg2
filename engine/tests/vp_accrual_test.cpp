@@ -110,6 +110,13 @@ TEST_CASE("0045a960 with an enemy near grows only the owner's slot") {
     CHECK(st.vpPairAt(b.map, kVpHex) == std::array<int, 2>{42, 30});
 }
 
+TEST_CASE("0045a960's 100 test reads the grown slot, not the pair's sum") {
+    const VpBoard b({60, 50}, 0);
+    BattleState st = b.build({{1, kNear}});
+    driftHexVp(st, b.map, kVpHex, 0, true);
+    CHECK(st.vpPairAt(b.map, kVpHex) == std::array<int, 2>{62, 50});  // 45aa20 cmp eax (the slot), 0x64
+}
+
 TEST_CASE("0045a960 with no enemy near decrements both slots, floored at 0") {
     const VpBoard b({3, 0}, 0);
     BattleState st = b.build({{1, kFar}});
