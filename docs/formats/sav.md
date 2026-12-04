@@ -73,6 +73,20 @@ the `.CMP` and its `.BTL` and resumes the campaign; the battle's end then runs t
 is port-designed: the original's campaign checkpoint is its INI save-set plus the `.CPS` history file,
 and its resume was not traced. A file older than 6, or a 6 without `[campaign]`, is a standalone battle.
 
+Version 7 (Stage 40) carries the campaign army. `[campaign]` gains `armyorgs=`/`armyleaders=` and one
+`[armyorg <i>]`/`[armyleader <i>]` per record, in table order: every org and leader record of the
+campaign's tables as of this battle's load (after the reload's regeneration and org->unit copy,
+pins-reload §13), including those absent from the battle. Each holds the record's typed fields; the
+file row (`raw`) is not saved. A battle-2+ save (`battlenum` >= 1) restores its battle over the saved
+army and its `.UDT` with the org->unit copy, not over the scenario's files. `[leader <i>]` gains
+`minted=` (`+0x98`), `woundedthisbattle=` (`+0x94`), `homeorgid=` (`+0x84`), `name=` (a mint's built
+name) and `portrait=` (`+0x7c`, a mint's `rand()%20` portrait cell; 0 when absent), and `[org <i>]` gains `name=`; names are written in double quotes, since `.ORG` names can end in a
+space. A version-6 campaign save holds no army and is refused. The port wrote these leader and org
+keys from the Stage 40 seam on, so a version-6 file may carry them, and then keeps them. A standalone
+file without them takes pins-writeback §9 (a)'s defaults: the scenario's org names, a leader row past the scenario's rows is a
+mint, no leader is wounded this battle, and `+0x84` is the scenario's, then the last org naming the
+leader in the saved table.
+
 `[session] night=` records the day/night art flag at save time. Since Stage 36 (#146)
 the file parser still reads it into `SaveGame::night`, but the restore does not use it:
 the battle takes its art from the saved turn's TURNTIME row, so an older save whose key

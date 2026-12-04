@@ -1,10 +1,15 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "gamedata/campaign.h"
+#include "rules/battle_state.h"
+#include "rules/campaign_army.h"
+#include "rules/campaign_interlude.h"
+#include "rules/rng.h"
 
 namespace cwg2 {
 
@@ -18,6 +23,21 @@ struct CampaignBattleRecord {
     std::string fullName;
     int column = 3;  // side-absolute .BTL column 1..5 (1 = Confederate Major)
     bool operator==(const CampaignBattleRecord&) const = default;
+};
+
+// Stage 40: the ended battle, parked on the run at the result screen's second click
+// (re/export/stage40-evidence/pins-interlude.md §1). The battle-end vacate, the hospital pass and
+// the fold run on it; the interlude and the reload then draw from its Rng.
+struct EndedBattle {
+    // The working form at battle end: orgs, leaders and units. Its units are still present, so the
+    // hospital pass's has-unit tests (orgHasUnit) read them, as g_NumUnits is not yet zeroed.
+    BattleState state;
+    // A copy of the battle's Rng (BattleScreen::rng_, a StdRng). The 651 save already carries its
+    // state, so a resume replays the same interlude and reload draws.
+    StdRng rng{0};
+    // The hospital pass's other inputs, scenario level included, captured from the fought
+    // scenario before advanceCampaign moves the stem.
+    InterludeInputs inputs;
 };
 
 struct CampaignRun {
@@ -37,6 +57,14 @@ struct CampaignRun {
     // has already ended (a 651 save), so the shell opens the result screen instead of resuming play:
     // another End Turn would run closeHalf twice and accrue the last half's VP again.
     bool resumeAtResult = false;
+    // Stage 40: the carried army (pins-reload §8). Battle 1 seeds it from its files (seedArmy);
+    // a battle-2+ save holds it as of that battle's load. Saved (v7).
+    CampaignArmy army;
+    // Transient (not saved): the ended battle, from the result screen's second click until the next
+    // battle's reload has drawn from its Rng. Nothing saves between the 651 prompt and the next battle.
+    std::optional<EndedBattle> endedBattle;
+    // Transient (not saved): the hospital pass's report, shown by the 0x3d8 screen.
+    InterludeReport report;
 };
 
 // What the advance resolves to (004aa150 + 0042d020's sentinel and token tests).
@@ -70,14 +98,22 @@ CampaignAdvance advanceCampaign(CampaignRun& run, int column);
 // The battle-choice screen's commit (0045a550): the picked stem becomes current, the choices clear.
 void commitBattleChoice(CampaignRun& run, const std::string& stem);
 
+// Stage 40: the battle end on the parked battle, once per battle, after the advance
+// (pins-interlude §1: 0042d020 42d607/42d60c, 0045a550 45a6f3/45a6f8): the vacate and the hospital
+// pass on run.endedBattle's state, drawing from its Rng, then the fold into run.army. The report
+// goes to run.report. The battle stays parked: the next battle's reload draws from its Rng.
+// Throws std::logic_error when no battle is parked.
+void closeEndedBattle(CampaignRun& run);
+
 // The campaign-end grade (004019b0, bytes 4019b0..401af2): the mean of the history columns as a
 // real (4019d4 fild of the sum, 4019e1 fidiv by the count; never rounded), <= 1.5 -> 1, <= 2.5 -> 2, < 3.5 -> 3, < 4.5 -> 4, else 5. Side-absolute like the columns
 // (1 = Confederate Major); the side flag only picks the screen's music and art from it.
 int campaignGrade(const CampaignRun& run);
 
-// The native save's campaign block (shell/save_file.h, version 6): what a resume needs besides the
-// .CMP/.BTL, which are re-read. cmpFile is the .CMP's own campaign= name (CampaignInfo::fileName).
-// Port-designed: the original's resume (the .SAF/.CPS pair) was not traced (pins-army §5).
+// The native save's campaign block (shell/save_file.h, version 6; the army since version 7): what a
+// resume needs besides the .CMP/.BTL, which are re-read. cmpFile is the .CMP's own campaign= name
+// (CampaignInfo::fileName). Port-designed: the original's resume (the .SAF/.CPS pair) was not traced
+// (pins-army §5).
 struct CampaignSave {
     std::string cmpFile;
     int side = 0;
@@ -88,6 +124,9 @@ struct CampaignSave {
     // The save was taken at the battle-end prompt (string 651): the battle is over. campaignSaveOf
     // leaves it false; the 651 save path sets it.
     bool atBattleEnd = false;
+    // Stage 40: the army as of this battle's load (pins-reload §13). A battle-2+ save restores its
+    // battle from it; the fold at the battle end reads it.
+    CampaignArmy army;
     bool operator==(const CampaignSave&) const = default;
 };
 

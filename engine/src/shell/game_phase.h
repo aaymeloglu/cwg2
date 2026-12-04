@@ -40,6 +40,9 @@ enum class GamePhase {
                       // routes it here with ctx.campaign set and a pending choice.
     CampaignEnd,      // g_CurrentPhase 0x3db (004015f0): campaign end + "Battles Fought" summary
                       // (pins-screens §2.8). Stage 39.
+    HospitalReport,   // g_CurrentPhase 0x3d8 (00401000 / 004013b0): the between-battles hospital
+                      // report (re/export/stage40-evidence/pins-interlude.md §4, pins-screens §2.5).
+                      // Its done click leads on to the next battle (the Armory pass-through). Stage 40.
     // Stage 5 Task 10.5: the pre-battle briefing (battlefield.md "Flow").
     // NOT a distinct g_CurrentPhase in the original: two DIFFERENT click
     // sites, not one function gated twice. The scenario list's own START

@@ -62,6 +62,9 @@ const char* phaseMusic(GamePhase p) {
             // 0x3e0/0x3e2 (00449030): 0043cce0 plays music id 2 on entry, MUSIC.TXT "Full Description" =
             // Batcry_F.wav, for standalone and campaign briefings alike (pins-screens.md §3, D5).
             return musicFileForId(2);
+        case GamePhase::HospitalReport:
+            // 0x3d8: MUSIC.TXT id 12, "Hospital" = Grace.wav (pins-screens §2.5, pins-interlude §4).
+            return musicFileForId(12);
         case GamePhase::Intro:    // intro movies carry their own soundtrack
         case GamePhase::Options:  // modal over a select screen — keep playing
         case GamePhase::CampaignEnd:  // Stage 39 lane C sets its track (pins-screens §3)

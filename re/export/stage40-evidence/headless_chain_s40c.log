@@ -1,0 +1,20 @@
+== 63_TENN_0
+battle 1 Stones3h: turn 81, column 3 (Draw), vp 27125/13780 -> next Chick3h; army 1076 orgs, 1410 leaders
+battle 2 Chick3h: turn 52, column 3 (Draw), vp 4454/6111 -> next Chat3; army 1309 orgs, 1927 leaders
+battle 3 Chat3: turn 52, column 3 (Draw), vp 21889/18080 -> campaign end
+rc=0
+== 63_TENN_1
+battle 1 Stones3h: turn 81, column 3 (Draw), vp 27125/13780 -> next Chick3h; army 1076 orgs, 1410 leaders
+battle 2 Chick3h: turn 52, column 3 (Draw), vp 5632/5129 -> next Chat3; army 1309 orgs, 1927 leaders
+battle 3 Chat3: turn 52, column 3 (Draw), vp 29057/25080 -> campaign end
+rc=0
+== LEES2ND_0
+battle 1 Chance2h: turn 34, column 5 (Major Defeat), vp 35/3854 -> next 2Fred5; army 1275 orgs, 2430 leaders
+battle 2 2Fred5: turn 17, column 3 (Draw), vp 2353/3020 -> next Getty4; army 1275 orgs, 2430 leaders
+battle 3 Getty4: turn 80, column 4 (Minor Defeat), vp 1222/4571 -> campaign end
+rc=0
+== LEES2ND_1
+battle 1 Chance2h: turn 34, column 5 (Major Victory), vp 35/3854 -> next 2Fred5; army 1275 orgs, 2430 leaders
+battle 2 2Fred5: turn 17, column 3 (Draw), vp 3953/2339 -> next Getty4; army 1275 orgs, 2430 leaders
+battle 3 Getty4: turn 80, column 4 (Minor Victory), vp 1315/4790 -> campaign end
+rc=0

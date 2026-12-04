@@ -148,6 +148,10 @@ TEST_CASE("parses UDT unit rows: 35 canonical fields") {
     CHECK(u.side == 0);
     CHECK(u.men == 623);
     CHECK(u.origMen == 623);
+    // Stage 40 typed columns (pins-reload §11): 10, 11 and 14.
+    CHECK(u.stat10 == 63);
+    CHECK(u.stat11 == 65);
+    CHECK(u.supply == 8);
     CHECK(u.raw.size() == 35);
 }
 
@@ -173,7 +177,27 @@ TEST_CASE("parses LDR leader rows: 19 canonical fields") {
     CHECK(l.branchId == 1001);
     CHECK(l.rankId == 1013);
     CHECK(l.commandId == 10006);
+    CHECK(l.f9 == 99);
+    CHECK(l.f13 == 0);
+    CHECK_FALSE(l.woundedThisBattle);
+    CHECK_FALSE(l.minted);
     CHECK(l.raw.size() == 19);
+}
+
+TEST_CASE("LDR f15 and f16 keep 0/1 and read any other value as 0 (00407040)", "[stage40]") {
+    // f9 = 80, f13 = 7, f15 = 1, f16 = 1; then f15 = 2, f16 = -1.
+    std::string rows =
+        "1121\tA\tB\t0\t1001\t1013\t75\t75\t75\t80\t99\t0\t10006\t7\t0\t1\t1\t0\t2\t\r\n"
+        "1122\tA\tB\t0\t1001\t1013\t75\t75\t75\t99\t99\t0\t10006\t0\t0\t2\t-1\t0\t2\t\r\n";
+    std::vector<uint8_t> b(rows.begin(), rows.end());
+    std::vector<LeaderRecord> leaders = parseLeaders(b.data(), b.size(), "t.ldr");
+    REQUIRE(leaders.size() == 2);
+    CHECK(leaders[0].f9 == 80);
+    CHECK(leaders[0].f13 == 7);
+    CHECK(leaders[0].woundedThisBattle);
+    CHECK(leaders[0].minted);
+    CHECK_FALSE(leaders[1].woundedThisBattle);
+    CHECK_FALSE(leaders[1].minted);
 }
 
 TEST_CASE("parses ORG rows: 25 canonical fields with one sub-list") {
@@ -195,8 +219,54 @@ TEST_CASE("parses ORG rows: 25 canonical fields with one sub-list") {
     CHECK(orgs[0].side == 0);
     CHECK(orgs[0].corpsOrgId == 1000);
     CHECK(orgs[0].orgLevel == 0);
-    CHECK(orgs[0].leaderPool == std::vector<int>{99999, 99999, 99999, 99999});
+    CHECK(orgs[0].leaderPool == std::array<int, 4>{99999, 99999, 99999, 99999});
+    // Stage 40 typed fields (pins-reload §11).
+    CHECK(orgs[0].f6 == 80);
+    CHECK(orgs[0].f7 == 79);
+    CHECK(orgs[0].f8 == 90);
+    CHECK(orgs[0].f9 == 81);
+    CHECK(orgs[0].f10 == 64);
+    CHECK(orgs[0].f11 == 6);
+    CHECK(orgs[0].men == 43);
+    CHECK(orgs[0].f14 == 43);
+    CHECK(orgs[0].f21 == 0);
+    CHECK(orgs[0].f22 == 0);
+    CHECK(orgs[0].f23 == 0);
+    CHECK(orgs[0].f24 == 0);
     CHECK(orgs[0].raw.size() == 25);
+}
+
+TEST_CASE("ORG f23 and f24 store 0 outside their ranges (00406580 cases 0x17, 0x18)", "[stage40]") {
+    const auto org = [](const std::string& f21to24) {
+        const std::string row = "1000\tA\tB\t2001\t151\t1000\t80\t79\t90\t81\t64\t6\t0\t43\t43\t1000"
+                                "\t99999\t99999\t1000\t99999,99999,99999,99999\t0\t" + f21to24 + "\t\r\n";
+        std::vector<uint8_t> b(row.begin(), row.end());
+        return parseOrgs(b.data(), b.size(), "t.org").at(0);
+    };
+    const OrgRecord kept = org("55\t1866668334\t40\t1");
+    CHECK(kept.f21 == 55);
+    CHECK(kept.f22 == 1866668334);
+    CHECK(kept.f23 == 40);
+    CHECK(kept.f24 == 1);
+    const OrgRecord cleared = org("0\t0\t41\t2");
+    CHECK(cleared.f23 == 0);
+    CHECK(cleared.f24 == 0);
+    CHECK(org("0\t0\t-1\t-1").f23 == 0);
+}
+
+TEST_CASE("ORG pool slots read loader_GetSubField's rule (00475560)", "[stage40]") {
+    const auto pool = [](const std::string& f19) {
+        const std::string row = "1000\tA\tB\t2001\t151\t1000\t80\t79\t90\t81\t64\t6\t0\t43\t43\t1000"
+                                "\t99999\t99999\t1000\t" + f19 + "\t0\t0\t0\t0\t0\t\r\n";
+        std::vector<uint8_t> b(row.begin(), row.end());
+        return parseOrgs(b.data(), b.size(), "t.org").at(0).leaderPool;
+    };
+    // A short list: the missing parts read 0, not 99999.
+    CHECK(pool("20008,99999") == std::array<int, 4>{20008, 99999, 0, 0});
+    // A long list keeps its first four.
+    CHECK(pool("1,2,3,4,5") == std::array<int, 4>{1, 2, 3, 4});
+    // Only digits and '-' survive in a part, then atoi.
+    CHECK(pool("x12y,-7z,,9 9") == std::array<int, 4>{12, -7, 0, 99});
 }
 
 TEST_CASE("ORG leader-pool sub-list may be wrapped in a literal quote pair") {
@@ -211,7 +281,7 @@ TEST_CASE("ORG leader-pool sub-list may be wrapped in a literal quote pair") {
     std::vector<uint8_t> b(row.begin(), row.end());
     std::vector<OrgRecord> orgs = parseOrgs(b.data(), b.size(), "t.org");
     REQUIRE(orgs.size() == 1);
-    CHECK(orgs[0].leaderPool == std::vector<int>{20008, 99999, 99999, 99999});
+    CHECK(orgs[0].leaderPool == std::array<int, 4>{20008, 99999, 99999, 99999});
 }
 
 TEST_CASE("parses CMP campaign metadata") {

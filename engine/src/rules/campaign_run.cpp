@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "assets/parse_util.h"
+#include "rules/campaign_writeback.h"
 
 namespace cwg2 {
 namespace {
@@ -144,6 +145,14 @@ void commitBattleChoice(CampaignRun& run, const std::string& stem) {
     run.pendingChoices.clear();
 }
 
+void closeEndedBattle(CampaignRun& run) {
+    if (!run.endedBattle) throw std::logic_error("no ended battle is parked on the campaign");
+    EndedBattle& ended = *run.endedBattle;
+    vacateStandIns(ended.state);                                                   // 004adf70
+    run.report = runHospitalPass(ended.state, run.army, ended.inputs, ended.rng);  // 004ab480
+    foldBattleIntoArmy(run.army, ended.state);
+}
+
 int campaignGrade(const CampaignRun& run) {
     // 004019b0: fild sum, fidiv count, then fcom against the doubles at 4ea000..4ea018 (1.5, 2.5,
     // 3.5, 4.5) with masks 0x41, 0x41, 0x01, 0x01. The quotient is never rounded; integer cross-
@@ -161,8 +170,8 @@ int campaignGrade(const CampaignRun& run) {
 }
 
 CampaignSave campaignSaveOf(const CampaignRun& run) {
-    return CampaignSave{run.info.fileName, run.side,  run.battleNum, run.currentStem,
-                        run.history,       run.killed, run.wounded,  run.vp};
+    return CampaignSave{run.info.fileName, run.side, run.battleNum, run.currentStem, run.history, run.killed,
+                        run.wounded,       run.vp,   false,         run.army};
 }
 
 CampaignRun resumeCampaign(CampaignFiles files, const CampaignSave& saved) {
@@ -177,6 +186,7 @@ CampaignRun resumeCampaign(CampaignFiles files, const CampaignSave& saved) {
     run.wounded = saved.wounded;
     run.vp = saved.vp;
     run.resumeAtResult = saved.atBattleEnd;
+    run.army = saved.army;
     return run;
 }
 

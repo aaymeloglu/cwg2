@@ -5,7 +5,7 @@ CivilWarGeneral2.ISO
 build/
 re/CWG2/
 re/.venv/
-re/scripts/__pycache__/
+__pycache__/
 re/export/
 re/export-resources/
 coverage.txt

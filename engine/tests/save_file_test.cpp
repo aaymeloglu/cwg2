@@ -18,6 +18,8 @@
 #include "shell/save_file.h"
 #include "shell/battle_restore.h"
 #include "rules/combat.h"
+#include "rules/leader_replacement.h"
+#include "rules/rng.h"
 
 using namespace cwg2;
 using cwg2::rules_test::idOnlyTable;
@@ -26,7 +28,9 @@ using cwg2::test::corpusDataRoot;
 
 namespace {
 
-ScenarioSet makeFixtureScenarioSet() {
+// `sharedPoolLeader`: a third leader (7000) in both orgs' pools, with the lowest rank id. Org 200 is
+// the last org naming him, so the scenario's +0x84 for him is 200.
+ScenarioSet makeFixtureScenarioSet(bool sharedPoolLeader = false) {
     LeaderRecord commander;
     commander.id = 5000;
     commander.u6 = 11;
@@ -54,6 +58,15 @@ ScenarioSet makeFixtureScenarioSet() {
     unionOrg.side = 1;
     unionOrg.orgLevel = 0;
     unionOrg.corpsOrgId = 200;
+    std::vector<LeaderRecord> leaders{commander, reserve};
+    if (sharedPoolLeader) {
+        LeaderRecord shared;
+        shared.id = 7000;
+        shared.rankId = 1007;
+        leaders.push_back(shared);
+        confedOrg.leaderPool[0] = shared.id;
+        unionOrg.leaderPool[0] = shared.id;
+    }
 
     UnitRecord confed = makeUnit(/*id=*/1, /*side=*/0, /*hexId=*/505, /*arrivalTurn=*/0,
                                   /*unitTypeId=*/9001, /*movePoints=*/6, /*men=*/100, /*origMen=*/100);
@@ -81,8 +94,8 @@ ScenarioSet makeFixtureScenarioSet() {
     SpreadTable unitTypes;
     unitTypes.header = {"ID", "Branch"};
     unitTypes.rows = {{"9100", "1001"}};
-    set.roster = resolveRoster({confed, unionUnit, reinforcement, confed2}, {commander, reserve},
-                                {confedOrg, unionOrg}, unitTypes, idOnlyTable());
+    set.roster = resolveRoster({confed, unionUnit, reinforcement, confed2}, leaders, {confedOrg, unionOrg},
+                                unitTypes, idOnlyTable());
     set.branches = cwg2::test::infantryBranchTable();
     set.ranks = cwg2::test::shippedRankTable();
     return set;
@@ -145,6 +158,7 @@ SaveGame makeFixtureSave() {
     sg.state.leaders[1].outOfAction = false;      // mutable +0x90, flipped from its .LDR value
     sg.state.leaders[0].outOfAction = true;       // 00462cf0 set it when he was replaced
     sg.state.orgs[1].poolIdx = {0, -1, -1, -1};   // a saved pool that is not the scenario's
+    deriveHomeOrgIds(sg.state);                   // +0x84, as the port's writers keep it (pins-writeback §6)
 
     sg.playerSide = 1;
     sg.night = true;
@@ -272,7 +286,7 @@ TEST_CASE("combat destruction stays off-board through save, restore and subseque
 TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
     const auto source = writeSaveText(makeFixtureSave());
     const std::vector<std::pair<std::string, std::string>> corruptions = {
-        {"version=6", "version=999"},
+        {"version=7", "version=999"},
         {"currentplayer=1", "currentplayer=7"},
         {"first_player=1", "first_player=-4"},
         {"humanside=1", "humanside=8"},
@@ -609,7 +623,7 @@ TEST_CASE("a version-2 save that keeps its leader ids but has no org table is re
         if (inOrg || line.rfind("orgs=", 0) == 0 || line.rfind("orgidx=", 0) == 0 || isVersion3Key(line)) continue;
         noOrgs += line + "\n";
     }
-    noOrgs.replace(noOrgs.find("version=6\n"), 10, "version=2\n");
+    noOrgs.replace(noOrgs.find("version=7\n"), 10, "version=2\n");
     std::string err;
     const auto parsed = parseSaveText(noOrgs, &err);
     INFO(err);
@@ -641,14 +655,14 @@ TEST_CASE("the transient removalsPendingThisAttack is never saved, and a state h
     CHECK_THROWS_AS(restoreBattle(mid, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
 }
 
-TEST_CASE("save versions 0 and 7 are rejected at parse", "[stage15][save]") {
+TEST_CASE("save versions 0 and 8 are rejected at parse", "[stage15][save]") {
     const std::string text = writeSaveText(makeFixtureSave());
-    REQUIRE(text.find("version=6\n") != std::string::npos);
+    REQUIRE(text.find("version=7\n") != std::string::npos);
     std::string err;
-    for (const char* version : {"version=0\n", "version=7\n"}) {
+    for (const char* version : {"version=0\n", "version=8\n"}) {
         INFO(version);
         std::string bad = text;
-        bad.replace(bad.find("version=6\n"), 10, version);
+        bad.replace(bad.find("version=7\n"), 10, version);
         CHECK_FALSE(parseSaveText(bad, &err));
         CHECK(err.find("unsupported save version") != std::string::npos);
     }
@@ -729,7 +743,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
           "[stage16][save]") {
     const SaveGame sg = makeFixtureSave();
     const std::string text = writeSaveText(sg);
-    CHECK(text.find("version=6\n") != std::string::npos);  // later versions keep the version-3 keys
+    CHECK(text.find("version=7\n") != std::string::npos);  // later versions keep the version-3 keys
     CHECK(text.find("attachedorgidx=1\n") != std::string::npos);
     CHECK(text.find("defensesthisturn=2\n") != std::string::npos);
     std::string err;
@@ -744,7 +758,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
     std::istringstream in(text);
     std::string line, v2;
     while (std::getline(in, line)) {
-        if (line == "version=6") line = "version=2";
+        if (line == "version=7") line = "version=2";
         if (isVersion3Key(line)) continue;
         v2 += line + "\n";
     }
@@ -815,7 +829,7 @@ TEST_CASE("version 4: the stripped Abatis hexes round-trip and restoreBattle str
     std::istringstream in(text);
     std::string line, v3;
     while (std::getline(in, line)) {
-        if (line == "version=6") line = "version=3";
+        if (line == "version=7") line = "version=3";
         if (line == "[map]" || line.rfind("abatisstripped=", 0) == 0) continue;
         v3 += line + "\n";
     }
@@ -902,7 +916,7 @@ TEST_CASE("version 5: hex VP pairs, melee VP counters and pts_from_VPs round-tri
     std::istringstream in(text);
     std::string line, v4;
     while (std::getline(in, line)) {
-        if (line == "version=6") line = "version=4";
+        if (line == "version=7") line = "version=4";
         if (line.rfind("hexvp=", 0) == 0 || line.rfind("meleevpcount=", 0) == 0 || line.rfind("pts_from_VPs=", 0) == 0)
             continue;
         v4 += line + "\n";
@@ -959,18 +973,80 @@ TEST_CASE("restoreBattle takes the scenario's VpRules, not the saved state's (a 
 }
 
 namespace {
+// Every typed field of an army record at a value of its own (the defaults are kept by none).
+CampaignArmy makeArmy() {
+    CampaignArmy army;
+    OrgRecord o;
+    o.id = 1095;
+    o.name = "11th LA Reg ";  // a trailing space (VICKS3), kept by the quotes
+    o.unitTypeId = 9100;
+    o.weaponId = 152;
+    o.leaderId = 40001;
+    o.side = 1;
+    o.corpsOrgId = 1000;
+    o.divisionOrgId = 1050;
+    o.brigadeOrgId = 1090;
+    o.u18 = 5000;
+    o.orgLevel = 3;
+    o.leaderPool = {6000, kNoneId, 7000, 8000};
+    o.f6 = 6;
+    o.f7 = 7;
+    o.f8 = 8;
+    o.f9 = 9;
+    o.f10 = 10;
+    o.f11 = 11;
+    o.men = 413;
+    o.f14 = 14;
+    o.f21 = 21;
+    o.f22 = 22;
+    o.f23 = 23;
+    o.f24 = 1;
+    OrgRecord vacant;
+    vacant.id = 1096;
+    vacant.name = "Gordon's Bde";
+    vacant.leaderId = kNoneId;
+    army.orgs = {o, vacant};
+    LeaderRecord l;
+    l.id = 40001;
+    l.name = "Bde Leader #3";
+    l.unitName = " 1st Bde";
+    l.branchId = 1001;
+    l.rankId = 1008;
+    l.side = 1;
+    l.commandId = 1095;
+    l.portraitGfxId = 17;
+    l.u6 = 51;
+    l.u7 = 52;
+    l.u8 = 53;
+    l.f9 = 98;
+    l.health = 41;
+    l.f13 = 13;
+    l.outOfAction = true;
+    l.woundedThisBattle = true;
+    l.minted = true;
+    LeaderRecord file;
+    file.id = 5000;
+    file.name = "T. J. \"Stonewall\" Jackson";
+    army.leaders = {l, file};
+    return army;
+}
+
 SaveGame makeCampaignSave() {
     SaveGame sg = makeFixtureSave();
     sg.campaign = CampaignSave{"AllWest.cmp", 1, 9, "2Vicks5",
                                {{"Shiloh, Day 1", 5}, {"Vicksburg: the Siege", 3}}, {100, 200}, {30, 40}, {7, -2}};
+    sg.campaign->army = makeArmy();
     return sg;
 }
 }  // namespace
 
-TEST_CASE("version 6: the campaign block round-trips; no block, no campaign", "[stage39][save]") {
+TEST_CASE("version 7: the campaign block and its army round-trip; no block, no campaign",
+          "[stage39][save][stage40-c]") {
     const SaveGame sg = makeCampaignSave();
     const std::string text = writeSaveText(sg);
     CHECK(text.find("\n[campaign]\n") != std::string::npos);
+    CHECK(text.find("\n[armyorg 0]\nid=1095\nname=\"11th LA Reg \"\n") != std::string::npos);
+    CHECK(text.find("\n[armyleader 1]\nid=5000\n") != std::string::npos);
     CHECK(text.find("\n[campaignbattle 1]\nname=Vicksburg: the Siege\ncolumn=3\n") != std::string::npos);
     std::string err;
     const auto parsed = parseSaveText(text, &err);
@@ -1008,7 +1084,7 @@ TEST_CASE("the campaign block's atbattleend= round-trips and defaults to false w
 
 TEST_CASE("a save older than version 6 loads as standalone even with a [campaign] section", "[stage39][save]") {
     std::string text = writeSaveText(makeCampaignSave());
-    text.replace(text.find("version=6\n"), 10, "version=5\n");
+    text.replace(text.find("version=7\n"), 10, "version=5\n");
     std::string err;
     const auto parsed = parseSaveText(text, &err);
     INFO(err);
@@ -1020,6 +1096,9 @@ TEST_CASE("a save older than version 6 loads as standalone even with a [campaign
 TEST_CASE("the campaign block's domains are validated", "[stage39][save]") {
     const std::string source = writeSaveText(makeCampaignSave());
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"armyorgs=2", "armyorgs=999"},
+             {"armyleaders=2", "armyleaders=-1"},
+             {"pool=6000,99999,7000,8000", "pool=6000,7000"},
              {"\nside=1\n", "\nside=2\n"},
              {"battlenum=9", "battlenum=-1"},
              {"column=5", "column=0"},
@@ -1057,4 +1136,164 @@ TEST_CASE("corpus: restoreCampaign re-reads the .CMP and .BTL and keeps the save
     CampaignSave missing = saved;
     missing.cmpFile = "NoSuch.cmp";
     CHECK_THROWS_AS(restoreCampaign(paths, missing), std::runtime_error);
+}
+
+// --- Stage 40: save version 7 (the army, the new leader fields) --------------------------------
+
+TEST_CASE("a version-6 campaign save is refused: it holds no army", "[stage40-c][save]") {
+    std::string text = writeSaveText(makeCampaignSave());
+    text.replace(text.find("version=7\n"), 10, "version=6\n");
+    std::string err;
+    CHECK_FALSE(parseSaveText(text, &err));
+    CHECK(err.find("predates the army") != std::string::npos);
+    // A version-6 standalone save still loads.
+    std::string standalone = writeSaveText(makeFixtureSave());
+    standalone.replace(standalone.find("version=7\n"), 10, "version=6\n");
+    const auto parsed = parseSaveText(standalone, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK_FALSE(parsed->campaign.has_value());
+}
+
+TEST_CASE("version 7 keeps the saved leader fields and checks the load-time ones", "[stage40-c][save]") {
+    SaveGame sg = makeFixtureSave();
+    sg.state.leaders[0].woundedThisBattle = true;  // 00462cf0
+    sg.state.leaders[1].homeOrgId = 200;           // a writer moved him
+    LeaderState minted;
+    minted.id = 40001;
+    minted.minted = true;
+    minted.name = "Bde Leader #0";
+    minted.homeOrgId = 100;
+    minted.portraitGfxId = 13;
+    sg.state.leaders.push_back(minted);
+    std::string err;
+    const auto parsed = parseSaveText(writeSaveText(sg), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->state.leaders == sg.state.leaders);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    CHECK(restored.model.state.leaders == sg.state.leaders);
+
+    // The org name and an authored leader's minted flag and name are the scenario's at load.
+    SaveGame renamed = sg;
+    renamed.state.orgs[0].name = "Jackson's Bde";
+    CHECK_THROWS_AS(restoreBattle(renamed, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
+    SaveGame flagged = sg;
+    flagged.state.leaders[0].minted = true;
+    CHECK_THROWS_AS(restoreBattle(flagged, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
+}
+
+namespace {
+
+// A version-6 file as written before the Stage 40 seam: no minted=, woundedthisbattle=, homeorgid=,
+// name= or portrait= in a [leader <i>] or [org <i>] section.
+std::string withoutStage40Keys(const std::string& text) {
+    std::istringstream in(text);
+    std::string out, line;
+    bool inRow = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line[0] == '[') inRow = line.rfind("[leader ", 0) == 0 || line.rfind("[org ", 0) == 0;
+        const bool stage40Key = line.rfind("minted=", 0) == 0 || line.rfind("woundedthisbattle=", 0) == 0 ||
+                                line.rfind("homeorgid=", 0) == 0 || line.rfind("name=", 0) == 0 ||
+                                line.rfind("portrait=", 0) == 0;
+        if (!(inRow && stage40Key)) out += line + "\n";
+    }
+    return out;
+}
+
+std::string asVersion6(std::string text) {
+    text.replace(text.find("version=7\n"), 10, "version=6\n");
+    return text;
+}
+
+}  // namespace
+
+TEST_CASE("a version-6 save that carries the Stage 40 keys keeps them", "[stage40-c][save]") {
+    // The seam wrote them at version 6. A homeOrgId written in battle is not the scenario's.
+    SaveGame sg = makeFixtureSave();
+    sg.state.leaders[0].woundedThisBattle = true;
+    sg.state.leaders[1].homeOrgId = 4242;
+    std::string err;
+    const auto parsed = parseSaveText(asVersion6(writeSaveText(sg)), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->leaderFieldsSaved);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    CHECK(restored.model.state.leaders == sg.state.leaders);
+}
+
+TEST_CASE("a leader replaced in battle keeps the homeOrgId the battle wrote across save and load",
+          "[stage40-c][save]") {
+    // Leader 7000 is in both orgs' pools; org 200 names him last, so his scenario +0x84 is 200.
+    const ScenarioSet set = makeFixtureScenarioSet(/*sharedPoolLeader=*/true);
+    SaveGame sg = makeFixtureSave();
+    sg.state = buildBattleState(set);
+    REQUIRE(sg.state.leaders.size() == 3);
+    REQUIRE(sg.state.leaders[2].id == 7000);
+    REQUIRE(sg.state.leaders[2].homeOrgId == 200);
+    // The Confederate commander is killed; tier 1 takes 7000 from org 100's pool (the lowest rank).
+    // 004637e0 empties the pool slot of the org at his +0x88 (org 200's), and the apply's re-resolve
+    // moves his +0x84 to org 100, which now names him as commander and in its pool.
+    sg.state.leaders[0].health = 0;
+    StdRng rng(1);
+    REQUIRE(selectAndReplaceLeader(sg.state, 0, rng));
+    REQUIRE(sg.state.orgs[0].commanderIdx == 2);
+    REQUIRE(sg.state.leaders[2].homeOrgId == 100);
+    std::string err;
+    const auto parsed = parseSaveText(writeSaveText(sg), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    const RestoredBattle restored = restoreBattle(*parsed, set, kFixtureTileInfo);
+    CHECK(restored.model.state.leaders[2].homeOrgId == 100);  // the battle's, not the scenario's 200
+    CHECK(restored.model.state.leaders == sg.state.leaders);
+    CHECK(restored.model.state.orgs == sg.state.orgs);
+}
+
+TEST_CASE("a standalone save older than version 7 takes pins-writeback §9 (a)'s defaults", "[stage40-c][save]") {
+    SaveGame sg = makeFixtureSave();
+    LeaderState minted;
+    minted.id = 40001;
+    sg.state.leaders.push_back(minted);
+    sg.state.orgs[1].commanderIdx = 2;  // the mint commands the Union org
+    // A file written before the seam: none of the Stage 40 keys.
+    sg.state.leaders[0].woundedThisBattle = true;
+    sg.state.leaders[0].homeOrgId = 12345;
+    sg.state.orgs[0].name = "Renamed";
+    const std::string text = withoutStage40Keys(asVersion6(writeSaveText(sg)));
+    REQUIRE(text.find("homeorgid=") == std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK_FALSE(parsed->leaderFieldsSaved);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    const BattleState& st = restored.model.state;
+    REQUIRE(st.leaders.size() == 3);
+    CHECK_FALSE(st.leaders[0].minted);
+    CHECK_FALSE(st.leaders[0].woundedThisBattle);
+    CHECK(st.leaders[2].minted);  // past the scenario's rows
+    CHECK(st.orgs[0].name == makeFixtureState().orgs[0].name);
+    // +0x84: the last org naming the leader in the saved table, else the scenario's.
+    CHECK(st.leaders[0].homeOrgId == 200);  // the Union org's pool holds him (makeFixtureSave)
+    CHECK(st.leaders[1].homeOrgId == 100);  // he commands the Confederate org
+    CHECK(st.leaders[2].homeOrgId == 200);
+}
+
+TEST_CASE("corpus: a campaign's real army round-trips through the save", "[stage40-c][save][corpus]") {
+    const std::filesystem::path root = corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    // The org->unit copy's and the leaders' every column, as the loaders fill them (lane A): a field
+    // the save does not write comes back at its default and fails the comparison.
+    CampaignArmy army = seedArmy(loadScenarioSet(paths, findScenarioManifestByStem(paths, "Vicks3")).roster);
+    REQUIRE(army.orgs.size() > 10);
+    for (OrgRecord& o : army.orgs) o.raw.clear();  // the file row is not saved
+    for (LeaderRecord& l : army.leaders) l.raw.clear();
+    SaveGame sg = makeCampaignSave();
+    sg.campaign->army = army;
+    std::string err;
+    const auto parsed = parseSaveText(writeSaveText(sg), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->campaign->army == army);
 }

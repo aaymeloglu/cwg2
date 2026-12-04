@@ -28,7 +28,14 @@ namespace cwg2 {
 // Version 6 adds [campaign] (the CampaignSave of a campaign battle) and its [campaignbattle <i>] history
 // rows. An older build would load the battle as standalone and lose the campaign. A file older than 6,
 // or a 6 without [campaign], is a standalone battle.
-inline constexpr int kSaveFormatVersion = 6;
+// Version 7 (Stage 40) adds the campaign army, [armyorg <i>] and [armyleader <i>] (CampaignSave::army),
+// and the leader keys minted=, woundedthisbattle=, homeorgid= and name= and the org key name=. An older
+// build would restore a battle-2+ campaign battle from the files and lose the army. A version-6 campaign
+// save is refused (it holds no army). The leader and org keys were written from the Stage 40 seam on, so
+// a version-6 file may carry them; one without them takes the defaults of pins-writeback §9 (a) in
+// restoreBattle.
+inline constexpr int kSaveFormatVersion = 7;
+inline constexpr int kFirstArmySaveVersion = 7;
 inline constexpr int kFirstSaveFormatVersion = 1;
 
 struct SaveGame {
@@ -42,6 +49,10 @@ struct SaveGame {
     std::string rngState, aiRngState;
     std::array<std::optional<AiPlan>, 2> aiPlans;
     std::optional<CampaignSave> campaign;  // set for a battle fought in a campaign (Stage 39)
+    // The file holds the Stage 40 leader and org keys (minted=, woundedthisbattle=, homeorgid=,
+    // name=): every version-7 file, and a version-6 file written since the seam. restoreBattle keeps
+    // them; without them it defaults them (pins-writeback §9 (a)).
+    bool leaderFieldsSaved = true;
     bool operator==(const SaveGame&) const = default;
 };
 

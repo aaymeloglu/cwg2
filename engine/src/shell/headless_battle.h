@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -33,6 +34,9 @@ struct HeadlessBattleResult {
     int halves = 0;      // halves played
     std::array<int, 2> vp{};  // BattleState::vpAccrued at the end
     LossTotals losses;
+    // The ended battle as the result screen parks it in a campaign (BattleScreen::endedBattle); set
+    // when `ended`. playCampaign moves it onto its run.
+    std::optional<EndedBattle> endedBattle;
 };
 
 // Plays `model` with both seats AI from its loaded state to its end. ctx must hold the data paths;
@@ -48,6 +52,9 @@ struct HeadlessCampaignBattle {
     HeadlessBattleResult result;
     CampaignAdvance advance;
     std::string picked;  // kChoice: the first choice, which the driver takes
+    // Stage 40: the army's org and leader counts after this battle's end (vacate, hospital pass, fold);
+    // unchanged at the campaign end, which runs none.
+    size_t armyOrgs = 0, armyLeaders = 0;
 };
 
 struct HeadlessCampaignResult {
@@ -56,9 +63,11 @@ struct HeadlessCampaignResult {
     std::string error;    // non-empty: a load failed, a battle did not end, or the advance failed
 };
 
-// Starts `cmpPath`'s campaign for `side` and plays up to `maxBattles` battles, each loaded fresh
-// (PR 1: no roster carry), recording each and advancing through campaign_run. A choice takes its
-// first stem. Stops at the campaign end, kNotFound, an error, or the battle limit.
+// Starts `cmpPath`'s campaign for `side` and plays up to `maxBattles` battles, recording each and
+// advancing through campaign_run. A choice takes its first stem. The army carries as in the shell
+// (Stage 40): battle 1 seeds it from its files; each battle end runs closeEndedBattle (vacate,
+// hospital pass, fold) on the parked battle; each later battle loads through the reload
+// (loadNextCampaignBattle). Stops at the campaign end, kNotFound, an error, or the battle limit.
 HeadlessCampaignResult playCampaign(AppContext& ctx, const std::filesystem::path& cmpPath, int side,
                                     int maxBattles, uint32_t seed = 1);
 

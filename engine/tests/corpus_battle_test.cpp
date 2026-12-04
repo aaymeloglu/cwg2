@@ -938,6 +938,8 @@ TEST_CASE("save/load: continuation equality -- restoring rng+state via the REAL 
     restored.state = parsed->state;
     restored.state.scenarioLevel = f.state.scenarioLevel;  // a load-time fact restoreBattle copies
     restored.state.vpRules = f.state.vpRules;              // likewise
+    for (size_t i = 0; i < restored.state.orgs.size(); ++i)  // likewise (Stage 40)
+        restored.state.orgs[i].mintNameSuffix = f.state.orgs[i].mintNameSuffix;
     StdRng freshRng(24601);
     REQUIRE(freshRng.deserializeState(parsed->rngState));
     std::vector<GrindSample> continuedRestored;

@@ -215,6 +215,30 @@ std::filesystem::path findScenarioManifestByStem(const GameDataPaths& paths, con
 ScenarioSet loadScenarioSet(const GameDataPaths& paths,
                             const std::filesystem::path& manifestPath);
 
+// Stage 40 (re/export/stage40-evidence/pins-reload.md §8): battle 2+ of a campaign (004057a0) reads
+// only the map parts from files; its roster is the carried army.
+
+// A roster's three record tables before resolution: a manifest's .UDT, .LDR and .ORG, or a
+// campaign's carried orgs and leaders with the next battle's units.
+struct RosterRecords {
+    std::vector<UnitRecord> units;
+    std::vector<LeaderRecord> leaders;
+    std::vector<OrgRecord> orgs;
+};
+
+// The manifest's .UDT, .LDR and .ORG, parsed (loadScenarioSet's roster files).
+RosterRecords loadRosterRecords(const std::filesystem::path& manifestPath);
+
+// loadScenarioSet's map part: manifest, .SCF, .MPF/.MHX (cross-checked), .TMD, .MLB, BRANCH/RANK,
+// vpRules and manifestPath. It reads no .UDT, .LDR or .ORG; the roster and placement are left
+// empty. Battle 1 and standalone battles load the map part and the roster part (loadScenarioSet).
+ScenarioSet loadScenarioMap(const GameDataPaths& paths, const std::filesystem::path& manifestPath);
+
+// A campaign battle 2+: the map part, then the roster resolved over `records` (every carried org
+// and leader, in table order, and the units after the reload's 004ad3b0 copy), then the placement.
+ScenarioSet loadCampaignBattleSet(const GameDataPaths& paths, const std::filesystem::path& manifestPath,
+                                  RosterRecords records);
+
 // Enumerate campaignDir() for .CMP files, loading each one's .BTL branch table
 // (named by info.database). Same per-entry resilience; sorted by fullName.
 Listing<CampaignListEntry> listCampaigns(const GameDataPaths& paths);

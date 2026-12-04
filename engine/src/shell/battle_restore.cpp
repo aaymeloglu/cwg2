@@ -1,7 +1,9 @@
 #include "shell/battle_restore.h"
 
 #include <algorithm>
+#include <optional>
 #include <span>
+#include <string>
 #include <stdexcept>
 #include <vector>
 
@@ -12,6 +14,7 @@
 #include "rules/leader_replacement.h"
 #include "rules/movement.h"
 #include "rules/rng.h"
+#include "shell/campaign_flow.h"
 
 namespace cwg2 {
 namespace {
@@ -24,11 +27,34 @@ OrgState withSavedMutables(OrgState authored, const OrgState& saved) {
     authored.poolIdx = saved.poolIdx;
     return authored;
 }
-// Leader: health (00462b80) and +0x90 (00462cf0).
+// Leader: health (00462b80), +0x90 and +0x94 (00462cf0), and +0x84, which the port maintains wherever
+// it changes which org names a leader (pins-writeback §6).
 LeaderState withSavedMutables(LeaderState authored, const LeaderState& saved) {
     authored.health = saved.health;
     authored.outOfAction = saved.outOfAction;
+    authored.woundedThisBattle = saved.woundedThisBattle;
+    authored.homeOrgId = saved.homeOrgId;
     return authored;
+}
+
+// A file without the Stage 40 keys (written before the seam) takes pins-writeback §9 (a)'s defaults:
+// the org names and every authored leader's minted flag, name and portrait are the scenario's; a row
+// past the scenario's leaders is a mint; no leader is wounded this battle; and +0x84 is the
+// scenario's, then the last org naming the leader in the saved table (00408b70's org pass,
+// deriveHomeOrgIds). Only a standalone battle reaches this: the parser refuses a campaign save older
+// than version 7.
+void defaultStage40Fields(BattleState& state, const BattleState& authored) {
+    for (size_t i = 0; i < state.orgs.size(); ++i) state.orgs[i].name = authored.orgs[i].name;
+    for (size_t i = 0; i < state.leaders.size(); ++i) {
+        LeaderState& l = state.leaders[i];
+        const bool fromFile = i < authored.leaders.size();
+        l.minted = fromFile ? authored.leaders[i].minted : true;
+        l.woundedThisBattle = false;
+        l.homeOrgId = fromFile ? authored.leaders[i].homeOrgId : kNoneId;
+        l.name = fromFile ? authored.leaders[i].name : std::string();
+        l.portraitGfxId = fromFile ? authored.leaders[i].portraitGfxId : 0;
+    }
+    deriveHomeOrgIds(state);
 }
 
 // Leader ids. A version-1 file may lack them (the parser leaves kNoneId): an authored row
@@ -167,6 +193,11 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
         }
     }
     require(state.orgs.size() == authored.orgs.size(), "save org table does not match the scenario");
+    // Load-time facts the save does not hold are the scenario's.
+    for (size_t i = 0; i < state.orgs.size(); ++i) state.orgs[i].mintNameSuffix = authored.orgs[i].mintNameSuffix;
+    // The saved values stand wherever the file holds them: a homeOrgId a replacement wrote in battle
+    // is not the scenario's.
+    if (!save.leaderFieldsSaved) defaultStage40Fields(state, authored);
     for (size_t i = 0; i < state.orgs.size(); ++i)
         require(state.orgs[i] == withSavedMutables(authored.orgs[i], state.orgs[i]),
                 "save org does not match the scenario");
@@ -237,6 +268,17 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
 CampaignRun restoreCampaign(const GameDataPaths& paths, const CampaignSave& saved) {
     return resumeCampaign(loadCampaignFiles(resolveSiblingCaseInsensitive(paths.campaignDir(), saved.cmpFile)),
                           saved);
+}
+
+RestoredSave restoreSave(const GameDataPaths& paths, const std::filesystem::path& manifest, const SaveGame& save) {
+    std::optional<CampaignRun> campaign;
+    if (save.campaign) campaign = restoreCampaign(paths, *save.campaign);
+    // Battle 2+ of a campaign (pins-reload §8, §13): the roster is the saved army, not the files.
+    ScenarioSet scenario = campaign && campaign->battleNum > 0
+                               ? loadCarriedCampaignBattle(paths, manifest, campaign->army)
+                               : loadScenarioSet(paths, manifest);
+    RestoredBattle battle = restoreBattle(save, std::move(scenario), loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
+    return {std::move(battle), std::move(campaign)};
 }
 
 }  // namespace cwg2

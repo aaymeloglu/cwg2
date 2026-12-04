@@ -7587,10 +7587,10 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
 - Range 0 and 1 melee keep the Stage 13 complete move + Form + Attack budget (Q2; orders.md
   "Stage 13 T4").
 - The `0x67` question (health 41..60) is not asked; both seats take the AI's Yes (S15-C2).
-  `+0x94` (`.LDR` f15) is not modelled (S15-C3).
+  `+0x94` (`.LDR` f15) is modelled since Stage 40 (`LeaderState::woundedThisBattle`; S15-C3 paid).
 - Units dropped at load (off-board) do not count as referencing a leader (S15-C1).
-- Minted leaders: the portrait draw is consumed and discarded; no name; the HUD draws neither
-  (S15-C5).
+- Minted leaders: the portrait draw is consumed and discarded; the HUD draws neither portrait nor
+  name (S15-C5). The name itself is built since Stage 40 ("<suffix> Leader #k").
 - BRANCH row and band rank indices resolve first-match where `004a11e0` takes the last match
   with no default (S15-C6; ids are unique as shipped).
 - The flank rung's approach and bounds (S15-A1), `canAttackHex` as a terrain-free subset

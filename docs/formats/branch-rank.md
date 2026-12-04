@@ -63,13 +63,16 @@ compares against the BRANCH bands. `RankTable::indexOfId` returns the first matc
 | 1 | `Name` | `raw[1]` |
 | 2–5 | `suffix 1` … `suffix 4` (per-echelon org suffix) | `raw[2..5]` |
 | 6+6L, 7+6L | Union / Conf max rank | `BranchRow::maxRankId[branchEchelonSlot(1, L)]` / `[branchEchelonSlot(0, L)]` |
-| 8+6L, 9+6L | Union / Conf target rank | `raw` only (no reader in the leader chain) |
+| 8+6L, 9+6L | Union / Conf target rank | `BranchRow::targetRankId[branchEchelonSlot(1, L)]` / `[branchEchelonSlot(0, L)]` |
 | 10+6L, 11+6L | Union / Conf min rank | `BranchRow::minRankId[branchEchelonSlot(1, L)]` / `[branchEchelonSlot(0, L)]` |
 
 "Max" is the most senior rank (lowest RANK index) allowed for that side and echelon, "min"
-the most junior. The name, the suffixes and the "target" array stay in `raw`. The mint
-(`00462f90`) builds a generated name from `suffix(level+1) + " Leader #%d"`; the port does not
-display minted leader names, so nothing reads the suffixes.
+the most junior, and "target" the rank the interlude's promotions (`004ac990`) raise a leader
+toward, one step per interlude (Stage 40, `re/export/stage40-evidence/pins-interlude.md` §2.4).
+The name and the suffixes stay in `raw`. The suffix for level L (`+0x2c + L*0x28`) is
+`raw[2+L]`; the interlude's generic org name `00474170` ("Surname's Bde", the 640 rename)
+reads it. The mint (`00462f90`) builds a generated name from the same suffix + `" Leader #%d"`
+(`OrgState::mintNameSuffix`, seeded at load).
 
 ## Resolution
 

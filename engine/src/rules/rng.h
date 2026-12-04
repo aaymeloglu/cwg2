@@ -64,6 +64,31 @@ private:
     std::mt19937 eng_;
 };
 
+// 004df000 (rng_RandCrt): the MSVC CRT LCG step and its 15-bit result (4df005..4df026). `seed` is
+// the CRT state srand sets.
+inline int crtRand(uint32_t& seed) {
+    seed = seed * 0x343fdu + 0x269ec3u;
+    return int((seed >> 16) & 0x7fffu);
+}
+
+// The original's CRT stream: roll(lo, hi) is lo + rand() % (hi - lo + 1), so `rand() % k` is
+// roll(0, k - 1) and the symmetric `base + rand() % (2s + 1) - s` is roll(base - s, base + s).
+// Stage 40: only tests seed it, to compare the reload's draws with reload_corpus.py --vector
+// (re/export/stage40-evidence/pins-reload.md §10, §12). hi < lo is the original's rand() % 0.
+class CrtRng final : public Rng {
+public:
+    explicit CrtRng(uint32_t seed) : seed_(seed) {}  // srand(seed)
+    int roll(int lo, int hi) override {
+        ++draws_;
+        return lo + crtRand(seed_) % (hi - lo + 1);
+    }
+    int draws() const { return draws_; }
+
+private:
+    uint32_t seed_;
+    int draws_ = 0;
+};
+
 class FixedRng final : public Rng {
 public:
     explicit FixedRng(int v) : v_(v) {}

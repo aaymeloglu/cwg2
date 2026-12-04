@@ -29,10 +29,11 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.stat7 = u.u7;
     bu.stat8 = u.u8;
     bu.stat9 = rawIntAt(u.raw, kStat9Field, 0);
-    bu.stat10 = rawIntAt(u.raw, kStat10Field, 0);
-    bu.stat11 = rawIntAt(u.raw, kStat11Field, 0);
+    // The typed columns when set (the loader and the reload's 004ad3b0 copy), else `raw`.
+    bu.stat10 = u.stat10.value_or(rawIntAt(u.raw, kStat10Field, 0));
+    bu.stat11 = u.stat11.value_or(rawIntAt(u.raw, kStat11Field, 0));
     bu.hexId = u.hexId;
-    bu.supply = rawIntAt(u.raw, kSupplyField, 0);
+    bu.supply = u.supply.value_or(rawIntAt(u.raw, kSupplyField, 0));
     bu.mp = u.movePoints;
     bu.origMen = u.origMen;
     bu.men = u.men;
@@ -72,6 +73,7 @@ std::vector<OrgState> makeOrgStates(const ScenarioSet& set) {
         const OrgRecord& o = roster.orgs[i];
         OrgState s;
         s.id = o.id;
+        s.name = o.name;
         s.side = o.side;
         s.level = o.orgLevel;
         s.ancestorIds = {o.corpsOrgId, o.divisionOrgId, o.brigadeOrgId};
@@ -92,6 +94,7 @@ std::vector<OrgState> makeOrgStates(const ScenarioSet& set) {
                 s.bandMinRankIdx[size_t(side)] = set.ranks.indexOfId(b.minRankId[slot]);
             }
             s.mintRankId = b.minRankId[branchEchelonSlot(s.side, s.level)];
+            if (size_t(2 + s.level) < b.raw.size()) s.mintNameSuffix = b.raw[size_t(2 + s.level)];
         }
         out.push_back(s);
     }
@@ -285,8 +288,19 @@ BattleState buildBattleState(const ScenarioSet& set) {
         s.rankId = l.rankId;
         s.rankIdx = set.ranks.indexOfId(l.rankId);
         s.outOfAction = l.outOfAction;
+        s.minted = l.minted;
+        s.woundedThisBattle = l.woundedThisBattle;
+        s.homeOrgId = l.commandId;  // .LDR f12 -> +0x84; deriveHomeOrgIds below overwrites named leaders
+        // A carried mint's name is the one 00462f90 built, kept in its army record; a file
+        // leader's name stays its record's (LeaderRecord::name), so s.name stays empty for it.
+        // Port bound: the mint's uniqueness check (0041d5a0) therefore sees only mints' names.
+        if (l.minted) {
+            s.name = l.name;
+            s.portraitGfxId = l.portraitGfxId;
+        }
     }
     st.orgs = makeOrgStates(set);
+    deriveHomeOrgIds(st);  // the load-time resolve 00408b70
     const std::vector<UnitRecord>& units = set.roster.units;
     for (size_t i = 0; i < units.size(); ++i) {
         const UnitRecord& u = units[i];
@@ -311,6 +325,23 @@ BattleState buildBattleState(const ScenarioSet& set) {
     seedOwnersFromMap(st, set.map);
     stampOccupantOwners(st, set.map);
     return st;
+}
+
+void deriveHomeOrgIds(BattleState& state) {
+    // Leader id -> the id of the last org naming it. The org pass joins by id, so every row with
+    // a named id takes the org's id (pins-writeback §6).
+    std::unordered_map<int, int> lastNamingOrgId;
+    const auto name = [&](int leaderIdx, int orgId) {
+        if (leaderIdx >= 0 && size_t(leaderIdx) < state.leaders.size())
+            lastNamingOrgId[state.leaders[size_t(leaderIdx)].id] = orgId;
+    };
+    for (const OrgState& org : state.orgs) {
+        name(org.commanderIdx, org.id);  // 408d3e
+        name(org.u18LeaderIdx, org.id);  // 408d60
+        for (const int idx : org.poolIdx) name(idx, org.id);  // 408d93
+    }
+    for (LeaderState& l : state.leaders)
+        if (const auto it = lastNamingOrgId.find(l.id); it != lastNamingOrgId.end()) l.homeOrgId = it->second;
 }
 
 void seedOwnersFromMap(BattleState& state, const ScenarioMap& map) {

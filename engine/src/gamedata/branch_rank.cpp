@@ -57,6 +57,8 @@ BranchTable parseBranchTable(const uint8_t* data, size_t size, const std::string
             const size_t base = 6 + 6 * size_t(level);
             row.maxRankId[branchEchelonSlot(1, level)] = parseIntLenient(cells[base]);
             row.maxRankId[branchEchelonSlot(0, level)] = parseIntLenient(cells[base + 1]);
+            row.targetRankId[branchEchelonSlot(1, level)] = parseIntLenient(cells[base + 2]);
+            row.targetRankId[branchEchelonSlot(0, level)] = parseIntLenient(cells[base + 3]);
             row.minRankId[branchEchelonSlot(1, level)] = parseIntLenient(cells[base + 4]);
             row.minRankId[branchEchelonSlot(0, level)] = parseIntLenient(cells[base + 5]);
         }

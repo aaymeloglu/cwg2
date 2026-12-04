@@ -84,9 +84,9 @@ paid and the evidence.
 | S15-B17 | Stage 15 audit fix S6 | `engine/src/rules/retreat.cpp` (`expandMode0`, fallback roots) | The `originalHexOnMap` test on a fallback root is a port addition (`48a7a6..48a7f4` tests occupancy and side only; `00474650` bounds the probe to the full grid): the port's movement can leave a unit where `0045e900` would refuse. Drop it when the port's movement applies `00475620` (new-issue candidate at the close-out). | WATCH |
 | S15-C1 | part C decision 5 | `engine/src/rules/leader_replacement.cpp` (`referencedLeaders`) | Units dropped at load (off-board) do not count as referencing a leader; `00408b70` counts every `.UDT` row. Bound: such a unit's leader is also its org's commander (15,982/15,982), so a difference needs that leader promoted by tier 2 and then replaced again. Units removed in play (outcome 5) are dropped faithfully (`45be2e7`). Revisit if an oracle shows a tier-5 pick of such a leader. | WATCH |
 | S15-C2 | part C decision 6 | `engine/src/rules/leader_replacement.cpp` (`rollLeaderCasualty`) | The 41..60 Yes/No (`0x67`) is not asked; both seats take the AI's Yes (`+0x90` set). Revisit with a mid-attack modal owner (new issue drafted). | WATCH |
-| S15-C3 | part C decision 6 | `engine/src/rules/leader_replacement.cpp`, `engine/src/rules/battle_state.h` | `.LDR` f15 / `+0x94` (written by `00462cf0`) is not modelled: no reader in the chain. | WATCH |
+| S15-C3 | part C decision 6 | `engine/src/rules/leader_replacement.cpp`, `engine/src/rules/battle_state.h` | `.LDR` f15 / `+0x94` (written by `00462cf0`) is not modelled: no reader in the chain. | PAID (Stage 40 B1: `LeaderState::woundedThisBattle`, set in all three `00462cf0` bands; the interlude reads it) |
 | S15-C4 | part C decision 13 (amended by the T9 fix round) | `engine/src/rules/leader_replacement.cpp` (`replaceOrgLeader`) | The original's tier-2 refill recursion (`462ec8..462edd`) has no bound. The port counts refills and throws `std::logic_error` past `orgs.size()` (a port guard; only a corrupt or hand-edited save can cycle; shipped data cannot, F4). See S15-D18 for the restore side. | WATCH |
-| S15-C5 | part C decision 7 | `engine/src/rules/leader_replacement.cpp` (mint), `engine/src/shell/screens/battle_hud.cpp` (`:885-889`, `:1032-1034`) | Minted leaders: the portrait draw (`463084..463098`) is consumed and discarded and no name is generated; the HUD draws no name or portrait for a leader past the `.LDR` rows. | WATCH |
+| S15-C5 | part C decision 7 | `engine/src/rules/leader_replacement.cpp` (mint), `engine/src/shell/screens/battle_hud.cpp` (`:885-889`, `:1032-1034`) | Minted leaders: the portrait draw (`463084..463098`) is consumed and discarded and no name is generated; the HUD draws no name or portrait for a leader past the `.LDR` rows. | WATCH **Stage 40 B1:** the name is built (`OrgState::mintNameSuffix`, `LeaderState::name`; the interlude report prints it). **Stage 40 fix round:** the portrait draw is kept (`LeaderState::portraitGfxId`) and the fold carries it, so a carried mint's portrait draws in his next battle. The fresh mint's in-battle HUD remains (#203). |
 | S15-C6 | part C decision 8 | `engine/src/gamedata/branch_rank.cpp` (`indexOfId`), `engine/src/rules/battle_state.cpp` | BRANCH row and band rank-index resolution is first-match; `004a11e0` takes the last match with no default (an unresolved id reads row 0 / index 0 there, empty bands and rank 99999 here). The leader `+0x64` rank index is first-match in the original too (`408eb2..408ec7`). Ids are unique as shipped. | WATCH (note-only) |
 | S15-D2 | T8 quality review | `engine/src/assets/ini.cpp` (`:50-54`), `engine/src/shell/save_file.cpp` | `IniDoc::section` is a linear scan, so save parsing is O(sections²). Index once in `parseNumberedSections` at the next save-format touch. | WATCH |
 | S15-D3 | T8 quality review | `engine/src/battle/map_renderer.cpp` (`:26`, `:645`) | Reads `.UDT` f22 from `raw` beside the typed `UnitRecord::attachedOrgId`; fold with S7-6 (`drawOccupant`). | WATCH **Stage 15 audit round:** the S7-6 fold (`e3e6ef4`) landed without this: the typed `attachedOrgId` and the `raw` read can differ for hand-built fixtures that set one and not the other, which was not checked. Still WATCH. |
@@ -521,3 +521,29 @@ which this stage does not otherwise touch), S15-D25 (moving the `kCharge*Text` s
 reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include graph, unrelated to #103 and
 #130). Both stay WATCH.
 
+## Stage 40 deferred refactors (open; fold in at the next touch of the file)
+
+- S40-B1: `removeFromOrgPool` and `tier6Mint` (`rules/leader_replacement.cpp`) call `deriveHomeOrgIds`
+  where it is a no-op (the pool clear is always followed by install → apply → derive; no org names a new
+  mint). Drop them or keep them as a stated invariant; the lane B mutation log records the equivalence.
+- S40-B2: `validLeader`/`validSide` live inline in `leader_replacement.h`. `validLeader` belongs beside
+  `validOrg` in `rules/org_chart.h`; `validSide` duplicates `side == 0 || side == 1` at about ten shell sites.
+- S40-B3: `InterludeInputs` holds `BranchTable` and `RankTable` by value (copied per pass); const
+  references would do.
+- S40-B4: `HospitalPass::grow` uses a comma-operator `if`. Size `healDelta_`/`newlyOut_` at construction
+  and grow them in one place.
+- S40-B5: WATCH. Lane A's `campaign_army.cpp addToPool` (OrgRecord ids) and lane B's
+  `addToPool`/`hasFreePoolSlot` (OrgState indices) both port 004adca0/004add00 on different forms.
+  Fold if a third form appears.
+- S40-B6: `campaign_interlude_test.cpp`'s corpus case re-implements the promotion predicate in the
+  test body; it checks the column map and the rename predicate, not `HospitalPass::promote`. Drive
+  the real pass if the corpus case is touched again.
+- S40-A1: `copyOrgToUnits` and `regenerateRegiments` (`rules/campaign_army.cpp`) each build the same
+  last-match org id → index map. One `lastOrgIndexById(army)` helper would serve both.
+- S40-A2: the battle-N path loads UNITTYPE and WEAPON twice (`loadArmyTables` for `reloadRoster`, then
+  `attachRoster` in `loadCampaignBattleSet`). `loadCampaignBattleSet` could take the `ArmyTables`.
+- S40-C1: `postsAsBuilt` (`rules/campaign_writeback.cpp`) re-implements `makeOrgStates`' id → index join
+  (last match). Share one helper (e.g. through `resolveRoster`/`Roster`) so the fold's "as built" cannot
+  drift from `buildBattleState`.
+- S40-C2: the carried-battle restore (`shell/campaign_flow.cpp`, `loadCarriedCampaignBattle`) calls
+  `loadArmyTables`, which loads UNITTYPE, WEAPON, BRANCH and RANK; it needs only WEAPON.

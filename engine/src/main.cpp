@@ -41,6 +41,7 @@
 #include "shell/screens/battle_handoff.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/campaign_end_screen.h"
+#include "shell/screens/hospital_report_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
@@ -803,12 +804,10 @@ int main(int argc, char** argv) {
             return 2;
         }
         try {
-            ScenarioSet set = cwg2::loadScenarioSet(gamePaths, manifest);
-            auto restored = cwg2::restoreBattle(*sg, std::move(set),
-                                                cwg2::loadTileInfo(gamePaths.spreadDir() / "TILEINFO.TXT"));
-            if (sg->campaign) pendingCampaign = cwg2::restoreCampaign(gamePaths, *sg->campaign);
-            pendingBattle = std::move(restored.model);
-            pendingRestore = std::move(restored.screen);
+            cwg2::RestoredSave restored = cwg2::restoreSave(gamePaths, manifest, *sg);
+            pendingCampaign = std::move(restored.campaign);
+            pendingBattle = std::move(restored.battle.model);
+            pendingRestore = std::move(restored.battle.screen);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cwg2: %s\n", e.what());
             return 2;
@@ -1147,6 +1146,8 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::CampaignSelectScreen>();
                 case GamePhase::CampaignEnd:
                     return cwg2::makeCampaignEndScreen(ctx);
+                case GamePhase::HospitalReport:
+                    return cwg2::makeHospitalReportScreen(ctx);
                 case GamePhase::Briefing:
                 case GamePhase::Battle:
                     // The ctx.pendingBattle/pendingRestore handoff, shared

@@ -396,7 +396,7 @@ TEST_CASE("harness T7: leader health bands and integrated forced replacement (in
         org.id = 7000;
         org.leaderId = 5000;
         org.u18 = 5000;
-        org.leaderPool = {5001};  // the corpus never lists a commander in his own pool
+        org.leaderPool = {5001, kNoneId, kNoneId, kNoneId};  // the corpus never lists a commander in his own pool
 
         UnitRecord atk = makeUnit(1000, 0, /*hex*/0, 0, 9001, 5, /*men*/100000, /*origMen*/100000);
         atk.weaponId = 501;

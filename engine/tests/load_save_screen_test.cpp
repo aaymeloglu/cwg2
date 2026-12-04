@@ -23,7 +23,9 @@
 #include "platform/framebuffer.h"
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
+#include "rules/campaign_army.h"
 #include "rules/rng.h"
+#include "shell/campaign_flow.h"
 #include "shell/screens/list_skins.h"  // WellListSkin geometry for row clicks
 #include "shell/screens/load_save_screen.h"
 #include "shell_test_util.h"
@@ -748,13 +750,18 @@ TEST_CASE("corpus: Load resumes a campaign save's campaign and clears it for a s
           "[corpus][stage39]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     const GameDataPaths corpusPaths{corpusRoot()};
-    const ScenarioSet set = loadScenarioSet(corpusPaths, corpusPaths.scenarioDir() / "BULL1.NSC");
+    const fs::path manifest = corpusPaths.scenarioDir() / "BULL1.NSC";
+    // Battle 2 restores over the saved army (Stage 40): here BULL1's own records, without the file
+    // rows, which the save does not hold.
+    CampaignSave saved{"BullRun.cmp", 1, 1, "Bull1", {{"First Bull Run", 4}}, {10, 20}, {3, 4}, {50, 60}};
+    saved.army = seedArmy(loadScenarioSet(corpusPaths, manifest).roster);
+    for (OrgRecord& o : saved.army.orgs) o.raw.clear();
+    for (LeaderRecord& l : saved.army.leaders) l.raw.clear();
     SaveGame sg;
     sg.scenarioStem = "BULL1";
-    sg.state = buildBattleState(set);
+    sg.state = buildBattleState(loadCarriedCampaignBattle(corpusPaths, manifest, saved.army));
     sg.rngState = StdRng(42).serializeState();
     sg.aiRngState = StdRng(43).serializeState();
-    const CampaignSave saved{"BullRun.cmp", 1, 1, "Bull1", {{"First Bull Run", 4}}, {10, 20}, {3, 4}, {50, 60}};
 
     TempDir dir("loadsave_campaign");
     fs::create_directories(dir.path() / "SAVEGAME");

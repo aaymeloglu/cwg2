@@ -25,6 +25,14 @@ std::string trim(const std::string& s) {
 
 std::string boolStr(bool b) { return b ? "1" : "0"; }
 
+// A name in double quotes: the INI reader trims values, and .ORG names can end in a space (60,213
+// corpus rows, e.g. VICKS3 "11th LA Reg ").
+std::string quotedStr(const std::string& s) { return "\"" + s + "\""; }
+std::string readQuotedStr(const IniDoc& sec, const std::string& key) {
+    const std::string v = sec.optValue(key, "");
+    return v.size() >= 2 && v.front() == '"' && v.back() == '"' ? v.substr(1, v.size() - 2) : v;
+}
+
 // Versions 1 and 2 load too: version 1's removed keys are ignored as unknown keys, and
 // restoreBattle completes what either lacks.
 bool supportedSaveVersion(int version) {
@@ -235,7 +243,13 @@ void writeLeader(std::ostringstream& out, const std::string& header, const Leade
         << "branchid=" << l.branchId << "\n"
         << "rankid=" << l.rankId << "\n"
         << "rankidx=" << l.rankIdx << "\n"
-        << "outofaction=" << boolStr(l.outOfAction) << "\n";
+        << "outofaction=" << boolStr(l.outOfAction) << "\n"
+        // Version 7 (pins-writeback §6); restoreBattle defaults them for an older file.
+        << "minted=" << boolStr(l.minted) << "\n"
+        << "woundedthisbattle=" << boolStr(l.woundedThisBattle) << "\n"
+        << "homeorgid=" << l.homeOrgId << "\n"
+        << "name=" << quotedStr(l.name) << "\n"
+        << "portrait=" << l.portraitGfxId << "\n";
 }
 
 LeaderState parseLeader(const IniDoc& sec) {
@@ -250,6 +264,11 @@ LeaderState parseLeader(const IniDoc& sec) {
     l.rankId = readInt(sec, "rankid", l.rankId);
     l.rankIdx = readInt(sec, "rankidx", l.rankIdx);
     l.outOfAction = readBool(sec, "outofaction", l.outOfAction);
+    l.minted = readBool(sec, "minted", l.minted);
+    l.woundedThisBattle = readBool(sec, "woundedthisbattle", l.woundedThisBattle);
+    l.homeOrgId = readInt(sec, "homeorgid", l.homeOrgId);
+    l.name = readQuotedStr(sec, "name");
+    l.portraitGfxId = readInt(sec, "portrait", l.portraitGfxId);
     return l;
 }
 
@@ -266,7 +285,8 @@ void writeOrg(std::ostringstream& out, const std::string& header, const OrgState
         << "bandminrankidx=" << csvJoinInts(o.bandMinRankIdx) << "\n"
         << "mintrankid=" << o.mintRankId << "\n"
         << "commanderidx=" << o.commanderIdx << "\n"
-        << "poolidx=" << csvJoinInts(o.poolIdx) << "\n";
+        << "poolidx=" << csvJoinInts(o.poolIdx) << "\n"
+        << "name=" << quotedStr(o.name) << "\n";  // version 7: see writeLeader
 }
 
 OrgState parseOrg(const IniDoc& sec) {
@@ -283,6 +303,7 @@ OrgState parseOrg(const IniDoc& sec) {
     o.mintRankId = readInt(sec, "mintrankid", o.mintRankId);
     o.commanderIdx = readInt(sec, "commanderidx", o.commanderIdx);
     o.poolIdx = readIntArray(sec, "poolidx", o.poolIdx);
+    o.name = readQuotedStr(sec, "name");
     return o;
 }
 
@@ -355,6 +376,102 @@ CampaignBattleRecord parseCampaignBattle(const IniDoc& sec) {
     return CampaignBattleRecord{sec.value("name"), readInt(sec, "column", 0)};
 }
 
+// The army's records (version 7): every typed field. `raw`, the file row, is not saved: nothing reads
+// an org's or a leader's (the typed fields replaced it, Stage 40 lane A), so a restored record has none.
+void writeArmyOrg(std::ostringstream& out, const std::string& header, const OrgRecord& o) {
+    out << "\n[" << header << "]\n"
+        << "id=" << o.id << "\n"
+        << "name=" << quotedStr(o.name) << "\n"
+        << "unittypeid=" << o.unitTypeId << "\n"
+        << "weaponid=" << o.weaponId << "\n"
+        << "leaderid=" << o.leaderId << "\n"
+        << "side=" << o.side << "\n"
+        << "ancestorids=" << o.corpsOrgId << "," << o.divisionOrgId << "," << o.brigadeOrgId << "\n"
+        << "u18=" << o.u18 << "\n"
+        << "level=" << o.orgLevel << "\n"
+        << "pool=" << csvJoinInts(o.leaderPool) << "\n"
+        << "f6_11=" << o.f6 << "," << o.f7 << "," << o.f8 << "," << o.f9 << "," << o.f10 << "," << o.f11 << "\n"
+        << "men=" << o.men << "\n"
+        << "f14=" << o.f14 << "\n"
+        << "f21_24=" << o.f21 << "," << o.f22 << "," << o.f23 << "," << o.f24 << "\n";
+}
+
+OrgRecord parseArmyOrg(const IniDoc& sec) {
+    OrgRecord o;
+    o.id = readInt(sec, "id", o.id);
+    o.name = readQuotedStr(sec, "name");
+    o.unitTypeId = readInt(sec, "unittypeid", o.unitTypeId);
+    o.weaponId = readInt(sec, "weaponid", o.weaponId);
+    o.leaderId = readInt(sec, "leaderid", o.leaderId);
+    o.side = readInt(sec, "side", o.side);
+    const auto ancestors = readIntArray(sec, "ancestorids", std::array<int, 3>{o.corpsOrgId, o.divisionOrgId,
+                                                                               o.brigadeOrgId});
+    o.corpsOrgId = ancestors[0];
+    o.divisionOrgId = ancestors[1];
+    o.brigadeOrgId = ancestors[2];
+    o.u18 = readInt(sec, "u18", o.u18);
+    o.orgLevel = readInt(sec, "level", o.orgLevel);
+    o.leaderPool = readIntArray(sec, "pool", o.leaderPool);
+    const auto f6to11 = readIntArray(sec, "f6_11", std::array<int, 6>{o.f6, o.f7, o.f8, o.f9, o.f10, o.f11});
+    o.f6 = f6to11[0];
+    o.f7 = f6to11[1];
+    o.f8 = f6to11[2];
+    o.f9 = f6to11[3];
+    o.f10 = f6to11[4];
+    o.f11 = f6to11[5];
+    o.men = readInt(sec, "men", o.men);
+    o.f14 = readInt(sec, "f14", o.f14);
+    const auto f21to24 = readIntArray(sec, "f21_24", std::array<int, 4>{o.f21, o.f22, o.f23, o.f24});
+    o.f21 = f21to24[0];
+    o.f22 = f21to24[1];
+    o.f23 = f21to24[2];
+    o.f24 = f21to24[3];
+    return o;
+}
+
+void writeArmyLeader(std::ostringstream& out, const std::string& header, const LeaderRecord& l) {
+    out << "\n[" << header << "]\n"
+        << "id=" << l.id << "\n"
+        << "name=" << quotedStr(l.name) << "\n"
+        << "unitname=" << quotedStr(l.unitName) << "\n"
+        << "branchid=" << l.branchId << "\n"
+        << "rankid=" << l.rankId << "\n"
+        << "side=" << l.side << "\n"
+        << "commandid=" << l.commandId << "\n"
+        << "portrait=" << l.portraitGfxId << "\n"
+        << "u6=" << l.u6 << "\n"
+        << "u7=" << l.u7 << "\n"
+        << "u8=" << l.u8 << "\n"
+        << "f9=" << l.f9 << "\n"
+        << "health=" << l.health << "\n"
+        << "f13=" << l.f13 << "\n"
+        << "outofaction=" << boolStr(l.outOfAction) << "\n"
+        << "woundedthisbattle=" << boolStr(l.woundedThisBattle) << "\n"
+        << "minted=" << boolStr(l.minted) << "\n";
+}
+
+LeaderRecord parseArmyLeader(const IniDoc& sec) {
+    LeaderRecord l;
+    l.id = readInt(sec, "id", l.id);
+    l.name = readQuotedStr(sec, "name");
+    l.unitName = readQuotedStr(sec, "unitname");
+    l.branchId = readInt(sec, "branchid", l.branchId);
+    l.rankId = readInt(sec, "rankid", l.rankId);
+    l.side = readInt(sec, "side", l.side);
+    l.commandId = readInt(sec, "commandid", l.commandId);
+    l.portraitGfxId = readInt(sec, "portrait", l.portraitGfxId);
+    l.u6 = readInt(sec, "u6", l.u6);
+    l.u7 = readInt(sec, "u7", l.u7);
+    l.u8 = readInt(sec, "u8", l.u8);
+    l.f9 = readInt(sec, "f9", l.f9);
+    l.health = readInt(sec, "health", l.health);
+    l.f13 = readInt(sec, "f13", l.f13);
+    l.outOfAction = readBool(sec, "outofaction", l.outOfAction);
+    l.woundedThisBattle = readBool(sec, "woundedthisbattle", l.woundedThisBattle);
+    l.minted = readBool(sec, "minted", l.minted);
+    return l;
+}
+
 void writeCampaign(std::ostringstream& out, const CampaignSave& c) {
     out << "\n[campaign]\n"
         << "cmp=" << c.cmpFile << "\n"
@@ -365,8 +482,12 @@ void writeCampaign(std::ostringstream& out, const CampaignSave& c) {
         << "killed=" << c.killed[0] << "," << c.killed[1] << "\n"
         << "wounded=" << c.wounded[0] << "," << c.wounded[1] << "\n"
         << "vp=" << c.vp[0] << "," << c.vp[1] << "\n"
-        << "atbattleend=" << boolStr(c.atBattleEnd) << "\n";
+        << "atbattleend=" << boolStr(c.atBattleEnd) << "\n"
+        << "armyorgs=" << c.army.orgs.size() << "\n"
+        << "armyleaders=" << c.army.leaders.size() << "\n";
     writeNumberedSections(out, "campaignbattle", c.history, writeCampaignBattle);
+    writeNumberedSections(out, "armyorg", c.army.orgs, writeArmyOrg);
+    writeNumberedSections(out, "armyleader", c.army.leaders, writeArmyLeader);
 }
 
 CampaignSave parseCampaign(const IniDoc& root) {
@@ -382,6 +503,9 @@ CampaignSave parseCampaign(const IniDoc& root) {
     readPairInto(sec, "wounded", c.wounded);
     readPairInto(sec, "vp", c.vp);
     c.atBattleEnd = readBool(sec, "atbattleend", false);
+    c.army.orgs = parseNumberedSections<OrgRecord>(root, "armyorg", readCount(root, sec, "armyorgs"), parseArmyOrg);
+    c.army.leaders =
+        parseNumberedSections<LeaderRecord>(root, "armyleader", readCount(root, sec, "armyleaders"), parseArmyLeader);
     return c;
 }
 
@@ -602,6 +726,9 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
         save.state.pendingReinforcements =
             parseNumberedSections<BattleUnit>(root, "reinforcement", reinforcementCount, parseUnit);
         save.state.leaders = parseNumberedSections<LeaderState>(root, "leader", leaderCount, parseLeader);
+        // The seam wrote the Stage 40 keys on every leader at version 6; a file older still has none.
+        save.leaderFieldsSaved = save.version >= kFirstArmySaveVersion ||
+                                 (leaderCount > 0 && !root.section("leader 0").optValue("homeorgid", "").empty());
         save.state.orgs = parseNumberedSections<OrgState>(root, "org", orgCount, parseOrg);
 
         save.state.rebuildUnitIndex();
@@ -670,8 +797,14 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
                 save.aiPlans[side] = parseAiPlan(root, root.section(prefix), prefix);
         }
 
-        // Version 6. An older file is standalone even if it carries the section.
-        if (save.version >= 6 && hasSection(root, "campaign")) save.campaign = parseCampaign(root);
+        // Version 6. An older file is standalone even if it carries the section. A version-6 campaign
+        // save holds no army (Stage 40), and a battle 2+ cannot be rebuilt without it: refused.
+        if (save.version >= 6 && hasSection(root, "campaign")) {
+            if (save.version < kFirstArmySaveVersion)
+                return fail("this campaign save predates the army carried between battles (version " +
+                            std::to_string(save.version) + ") and cannot be continued");
+            save.campaign = parseCampaign(root);
+        }
 
         validateSaveState(save);
         return save;

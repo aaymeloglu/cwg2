@@ -15,6 +15,7 @@
 #include "catch2/matchers/catch_matchers_string.hpp"
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
+#include "gamedata/resolve_sibling.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -255,4 +256,51 @@ TEST_CASE("listCampaigns reports unparseable entries without aborting the listin
     REQUIRE(list.entries.size() == 1);
     REQUIRE(list.problems.size() == 1);
     REQUIRE_THAT(list.problems.front(), ContainsSubstring("BAD.CMP"));
+}
+
+TEST_CASE("loadScenarioMap reads no roster file (pins-reload §8)", "[stage40]") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths paths{root};
+    const fs::path realNsc = findScenarioManifestByStem(paths, "BULL1");
+    REQUIRE(!realNsc.empty());
+    const ScenarioManifest m = loadScenarioManifest(realNsc);
+    const fs::path srcDir = realNsc.parent_path();
+    const TempDir tmp{"mapOnly"};
+    for (const std::string& f : {m.scenario, m.mapdesc, m.maphex, m.terrmod, m.maplabel})
+        fs::copy_file(resolveSiblingCaseInsensitive(srcDir, f), tmp / f);
+    const fs::path nsc = tmp / "MAPONLY.NSC";
+    writeManifest(nsc, m);  // names the .UDT, .LDR and .ORG, which are absent here
+
+    const ScenarioSet map = loadScenarioMap(paths, nsc);
+    CHECK(map.roster.units.empty());
+    CHECK(map.roster.orgs.empty());
+    CHECK(map.manifestPath == nsc);
+    CHECK_THROWS(loadScenarioSet(paths, nsc));
+    const ScenarioSet full = loadScenarioSet(paths, realNsc);
+    CHECK(map.map.hexes.size() == full.map.hexes.size());
+    CHECK(map.info.fullName == full.info.fullName);
+    CHECK(map.labels.entries.size() == full.labels.entries.size());
+    CHECK(map.ranks.rows.size() == full.ranks.rows.size());
+}
+
+TEST_CASE("loadCampaignBattleSet resolves the given records over the map part", "[stage40]") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths paths{root};
+    const fs::path nsc = findScenarioManifestByStem(paths, "BULL1");
+    REQUIRE(!nsc.empty());
+    const ScenarioSet full = loadScenarioSet(paths, nsc);
+    RosterRecords records = loadRosterRecords(nsc);
+    // A carried org absent from this battle's files still joins the roster, in table order.
+    OrgRecord carried = records.orgs.front();
+    carried.id = 99000;
+    records.orgs.push_back(carried);
+    const ScenarioSet set = loadCampaignBattleSet(paths, nsc, records);
+    REQUIRE(set.roster.orgs.size() == full.roster.orgs.size() + 1);
+    CHECK(set.roster.orgs.back().id == 99000);
+    CHECK(set.roster.orgIndexById(99000) == int(full.roster.orgs.size()));
+    REQUIRE(set.roster.units.size() == full.roster.units.size());
+    CHECK(set.roster.leaders == full.roster.leaders);
+    CHECK(set.map.hexes.size() == full.map.hexes.size());
+    for (size_t i = 0; i < set.roster.units.size(); ++i)
+        CHECK(set.roster.weaponIndex(set.roster.units[i]) == full.roster.weaponIndex(full.roster.units[i]));
 }

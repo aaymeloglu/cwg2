@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -159,6 +160,23 @@ struct LeaderState {
     int rankId = kNoneId;      // +0x60, .LDR f5; 99999 never wins a rank compare
     int rankIdx = -1;          // +0x64, RANK.TXT row (00408b70 408eb2..408ec7); -1 unresolved
     bool outOfAction = false;  // +0x90, .LDR f14; set by 00462cf0
+    // Stage 40 (re/export/stage40-evidence/pins-writeback.md §6, pins-interlude.md §2.7).
+    // +0x98, .LDR f16: set only by the mint 00462f90; the battle-end vacate reads it.
+    bool minted = false;
+    // +0x94, .LDR f15: set at 00462cf0's three bands and by the interlude heal; read and then
+    // cleared by the interlude 004ab480 (4ac747).
+    bool woundedThisBattle = false;
+    // +0x84: the id of the org this leader belongs to (.LDR f12 at load). 00408b70's org pass
+    // overwrites it, for every leader an org names, with the id of the last org naming it
+    // (deriveHomeOrgIds). +0x88 is derived from it by first match (firstOrgWithId).
+    int homeOrgId = kNoneId;
+    // A mint's built name, "<suffix> Leader #k" (00462f90 463094..46314d, pins-interlude §2.7).
+    // Empty for a file leader, whose name is its record's (LeaderRecord::name).
+    std::string name;
+    // +0x7c, a mint's portrait: 00462f90's rand()%20 (463084..463098), kept for the fold to carry
+    // (pins-writeback §6). 0 for a file leader, whose portrait is its record's
+    // (LeaderRecord::portraitGfxId), as with `name`.
+    int portraitGfxId = 0;
     bool operator==(const LeaderState&) const = default;
 };
 
@@ -181,8 +199,15 @@ struct OrgState {
     std::array<int, 2> bandMaxRankIdx{-1, -1};
     std::array<int, 2> bandMinRankIdx{-1, -1};
     int mintRankId = kNoneId;                             // BRANCH +0x14c[side*4 + level] (00462ff3)
+    // BRANCH suffix for this org's level (+0x2c + level*0x28, raw[2 + level]): the mint 00462f90
+    // names its leader "<suffix> Leader #k" (format 004f495c). A load-time fact like mintRankId:
+    // not saved, rebuilt from the scenario on restore. Empty when the branch row does not resolve.
+    std::string mintNameSuffix;
     int commanderIdx = -1;                                // +0x64/+0x68, mutable
     std::array<int, 4> poolIdx{-1, -1, -1, -1};           // +0xb0/+0xc0, mutable
+    // +0x04, .ORG f1. Mutable in a campaign: the interlude's 640 rename writes it
+    // (pins-interlude §2.7, §9), and the battle-end fold carries it to the army.
+    std::string name;
     bool operator==(const OrgState&) const = default;
 };
 
@@ -331,6 +356,12 @@ struct BattleState {
 private:
     std::unordered_map<int, std::vector<int>> unitsByHex_;
 };
+
+// 00408b70's org pass for leader +0x84 (pins-writeback §6): every leader row whose id an org's
+// commander, f18 slot or a pool slot carries takes the id of the LAST such org in index order;
+// a leader no org names keeps its value. buildBattleState runs it once after seeding .LDR f12;
+// the port's writers that change which org names a leader re-run it (Stage 40 lane B).
+void deriveHomeOrgIds(BattleState& state);
 
 // Splits authored units into placed/pending/off-board, resolves runtime
 // references, enforces the original load-time two-unit cap (00405ff0), and

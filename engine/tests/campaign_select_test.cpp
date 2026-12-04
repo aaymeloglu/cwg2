@@ -11,6 +11,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "rules/campaign_run.h"
+#include "shell/campaign_flow.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/list_skins.h"
 #include "shell/screens/select_common.h"
@@ -457,6 +458,7 @@ void parkChoice(AppContext& ctx, int side) {
     run.info.portrait = "62_East.mrt";
     run.currentStem = "Cross2H";
     run.pendingChoices = {"HarpFic1", "Cross1"};
+    run.endedBattle = EndedBattle{};  // the result screen parked the battle before the advance
     ctx.campaign = std::move(run);
 }
 
@@ -535,7 +537,8 @@ TEST_CASE("campaign choice: START with nothing highlighted raises 669 and keeps 
     CHECK(ctx.pendingBattle == nullptr);
 }
 
-TEST_CASE("campaign choice: START stages the highlighted row's stem", "[corpus][stage39-c]") {
+TEST_CASE("campaign choice: START runs the battle end, and the hospital report's done stages the picked stem",
+          "[corpus][stage39-c][stage40]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     for (int side : {0, 1}) {
@@ -552,13 +555,22 @@ TEST_CASE("campaign choice: START stages the highlighted row's stem", "[corpus][
         REQUIRE(s.selectedRow() == 0);
         clickAt(s, ctx, CampaignSelectScreen::buttonRect(kBtnStart));
 
+        // 0045a550: the pick, then the write-back and 004ab480, then 0x3d8 (pins-interlude §1).
+        CHECK_FALSE(rec.noticeShown);
+        CHECK(rec.lastRequested == GamePhase::HospitalReport);
+        CHECK(ctx.pendingBattle == nullptr);
+        REQUIRE(ctx.campaign.has_value());
+        CHECK(ctx.campaign->endedBattle.has_value());  // the reload draws from its Rng
+
+        continueAfterHospitalReport(ctx);
         CHECK_FALSE(rec.noticeShown);
         CHECK(rec.lastRequested == GamePhase::Briefing);
         REQUIRE(ctx.pendingBattle != nullptr);
         CHECK(ctx.pendingBattle->set.manifestPath.stem().string() == "CROSS1");
         CHECK(ctx.pendingBattle->playerSide == side);
         CHECK(ctx.pendingBattle->state.aiControlled[size_t(1 - side)]);
-        CHECK(ctx.campaign.has_value());
+        REQUIRE(ctx.campaign.has_value());
+        CHECK_FALSE(ctx.campaign->endedBattle.has_value());
     }
 }
 
@@ -582,7 +594,7 @@ TEST_CASE("campaign choice: START commits the picked stem on the run, battleNum 
     CHECK(ctx.campaign->currentStem == "Cross1");
     CHECK(ctx.campaign->pendingChoices.empty());
     CHECK(ctx.campaign->battleNum == 1);
-    CHECK(rec.lastRequested == GamePhase::Briefing);
+    CHECK(rec.lastRequested == GamePhase::HospitalReport);
 }
 
 TEST_CASE("campaign choice: renders START only, the run's side full and the other faded", "[corpus][stage39-c]") {
