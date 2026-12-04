@@ -150,8 +150,13 @@ std::optional<SaveGame> BattleScreen::snapshotForSave(AppContext& ctx) const {
     if (!stem) return std::nullopt;
     SaveGame sg = buildSaveGame();
     sg.scenarioStem = *stem;
-    // TODO(Stage 39 lane A, A3; wired at merge): lane A's SaveGame::campaign (std::optional<CampaignSave>),
-    //   if (ctx.campaign) sg.campaign = campaignSaveOf(*ctx.campaign);
+    // TODO(Stage 39 lane A, A3; wired at merge): lane A's SaveGame::campaign (std::optional<CampaignSave>).
+    // A save after the battle ended is the 651 prompt's (the result screen allows no save), and resumes
+    // into the result screen:
+    //   if (ctx.campaign) {
+    //       sg.campaign = campaignSaveOf(*ctx.campaign);
+    //       sg.campaign->atBattleEnd = endGrade_.has_value();
+    //   }
     return sg;
 }
 
@@ -159,7 +164,11 @@ BattleScreen::CampaignCalls BattleScreen::defaultCampaignCalls() {
     return {[](CampaignRun& run, const CampaignBattleResult& r) {
                 recordBattle(run, r.fullName, r.column, r.killed, r.wounded, r.vp);
             },
-            [](AppContext& ctx, int column) { continueCampaign(ctx, column); }};
+            [](AppContext& ctx, int column) { continueCampaign(ctx, column); },
+            // TODO(Stage 39 lane A; wired at merge): CampaignRun::resumeAtResult, set by the restore of a
+            // save with CampaignSave::atBattleEnd. Read and clear it:
+            //   const bool r = run.resumeAtResult; run.resumeAtResult = false; return r;
+            [](CampaignRun&) { return false; }};
 }
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
@@ -487,15 +496,7 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
 }
 
 void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end, int totalTurns) {
-    // The turn-efficiency ±1 nudge direction (turn.h's EarlyFinish): an
-    // elimination end favours the survivor; a turn-limit end is not "early".
-    // Keyed off the player's own perspective (winningSide == playerSide).
-    EarlyFinish ef = EarlyFinish::kNotEarly;
-    if (end.reason != BattleEndReason::kTurnLimit)
-        ef = (end.winningSide == model_.playerSide) ? EarlyFinish::kFavorsSide
-                                                    : EarlyFinish::kFavorsEnemy;
-    endGrade_ = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide, model_.state.turn, totalTurns, ef);
-    endTotalTurns_ = totalTurns;
+    gradeBattle(end, totalTurns);
 
     // No endgame movie: video_PlayEndgameSmk (00458ec0) is called only from campaign_FinishBattle
     // (00458d30), which no battle reaches -- its callers run 004c4050 with no battle loaded; live
@@ -508,6 +509,18 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
         return;
     }
     openResultScreen(ctx);
+}
+
+void BattleScreen::gradeBattle(const BattleEndResult& end, int totalTurns) {
+    // The turn-efficiency ±1 nudge direction (turn.h's EarlyFinish): an
+    // elimination end favours the survivor; a turn-limit end is not "early".
+    // Keyed off the player's own perspective (winningSide == playerSide).
+    EarlyFinish ef = EarlyFinish::kNotEarly;
+    if (end.reason != BattleEndReason::kTurnLimit)
+        ef = (end.winningSide == model_.playerSide) ? EarlyFinish::kFavorsSide
+                                                    : EarlyFinish::kFavorsEnemy;
+    endGrade_ = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide, model_.state.turn, totalTurns, ef);
+    endTotalTurns_ = totalTurns;
 }
 
 BattleScreen::CampaignBattleResult BattleScreen::campaignBattleResult() const {
@@ -1877,6 +1890,19 @@ void BattleScreen::enter(AppContext& ctx) {
     // reinforcement arrivals to announce -- only endTurn()'s own
     // TurnController::endHalf() calls ever produce a nonempty one.
     if (assetsLoaded_) beginHalfModalSequence(ctx, EndHalfResult{});
+
+    // Stage 39: a campaign save made at the 651 prompt resumes into the result screen, without the prompt
+    // again (port-designed resume, pins-army.md §5). The saved state is the ended battle's, so
+    // checkBattleEnd reproduces its end; the record is made once, by openResultScreen.
+    if (assetsLoaded_ && ctx.campaign && campaignCalls_.takeResumeAtResult(*ctx.campaign)) {
+        closeModal();
+        modalQueue_.clear();
+        const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
+        BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
+        if (!end.over) end = BattleEndResult{true, BattleEndReason::kTurnLimit, -1};  // defensive: VP-graded
+        gradeBattle(end, totalTurns);
+        openResultScreen(ctx);
+    }
 
     // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
     // hand over the bottom bar. BattleHud::bottomBarRect() now has the real

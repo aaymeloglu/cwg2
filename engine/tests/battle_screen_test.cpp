@@ -5312,20 +5312,22 @@ namespace {
 struct CampaignCallLog {
     std::vector<BattleScreen::CampaignBattleResult> records;
     std::vector<int> advances;
+    bool resumeAtResult = false;  // what the restored run's flag reads; taking it clears it
 };
 
 // A battle screen on the saveable fixture with its campaign calls observed, entered and past the opening
 // modal. Confederate 5/1 VP -> tier 1 (Major Victory) for side 0.
-void enterObservedBattle(Harness& h, BattleScreen& s, CampaignCallLog& log) {
+void enterObservedBattle(Harness& h, BattleScreen& s, CampaignCallLog& log, bool dismissOpening = true) {
     BattleScreenTestApi::modelForTest(s).state.vpAccrued = {5, 1};
     BattleScreenTestApi::modelForTest(s).state.losses.killed = {11, 22};
     BattleScreenTestApi::modelForTest(s).state.losses.wounded = {33, 44};
     BattleScreenTestApi::modelForTest(s).set.info.fullName = "Test Battle";
     BattleScreenTestApi::setCampaignCallsForTest(
         s, {[&log](CampaignRun&, const BattleScreen::CampaignBattleResult& r) { log.records.push_back(r); },
-            [&log](AppContext&, int column) { log.advances.push_back(column); }});
+            [&log](AppContext&, int column) { log.advances.push_back(column); },
+            [&log](CampaignRun&) { return std::exchange(log.resumeAtResult, false); }});
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the opening modal
+    if (dismissOpening) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the opening modal
 }
 
 bool resultScreenOpen(const BattleScreen& s) {
@@ -5471,4 +5473,46 @@ TEST_CASE("Stage 39 B1: the AI does not play on under the 651 prompt") {
     CHECK(s.model().state.currentSide == before.currentSide);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
     CHECK(resultScreenOpen(s));
+}
+
+TEST_CASE("Stage 39: a campaign battle restored from a 651 save resumes into the result screen, without the "
+          "prompt, and records once") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    log.resumeAtResult = true;
+    // The saved state is the ended battle's: an empty Union side ends it (checkBattleEnd reproduces it).
+    BattleScreenTestApi::modelForTest(s).state.units[1].men = 0;
+    enterObservedBattle(h, s, log, /*dismissOpening=*/false);
+
+    CHECK_FALSE(log.resumeAtResult);  // the flag is taken
+    CHECK(BattleScreenTestApi::campaignSaveModal(s) == nullptr);
+    CHECK_FALSE(s.turnModalOpen());
+    REQUIRE(resultScreenOpen(s));
+    CHECK_FALSE(dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(s))->showsReport());  // stage 1
+    REQUIRE(s.endGrade().has_value());
+    CHECK(s.endGrade()->tier == 1);  // the Union side is gone: a Confederate win for the Confederate player
+    CHECK(log.records.size() == 1);
+    BattleScreenTestApi::reopenResultScreenForTest(s, h.ctx);
+    CHECK(log.records.size() == 1);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    CHECK(log.advances.empty());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    CHECK(log.advances.size() == 1);
+}
+
+TEST_CASE("Stage 39: without the resume flag a restored campaign battle plays on") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+    CHECK_FALSE(s.overlayOpen());
+    CHECK_FALSE(s.endGrade().has_value());
+    CHECK(log.records.empty());
 }

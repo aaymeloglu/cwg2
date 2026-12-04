@@ -403,6 +403,9 @@ public:
     struct CampaignCalls {
         std::function<void(CampaignRun&, const CampaignBattleResult&)> record;
         std::function<void(AppContext&, int column)> advance;
+        // Reads and clears the restored run's "resume at the result screen" flag (lane A's
+        // CampaignRun::resumeAtResult, set from a 651 save's CampaignSave::atBattleEnd).
+        std::function<bool(CampaignRun&)> takeResumeAtResult;
     };
 
 private:
@@ -576,6 +579,8 @@ private:
     // WM_CREATE runs 00430da0, after the 651 save) and its second click continues the campaign;
     // standalone, the second click returns to the main menu.
     void openResultScreen(AppContext& ctx);
+    // Sets endGrade_/endTotalTurns_ for `end` (00430da0's grade, the human's perspective).
+    void gradeBattle(const BattleEndResult& end, int totalTurns);
     // The campaign record of the graded battle (endGrade_ must be set).
     CampaignBattleResult campaignBattleResult() const;
     // Assembles the 10-row report's inputs from the live BattleState (the
