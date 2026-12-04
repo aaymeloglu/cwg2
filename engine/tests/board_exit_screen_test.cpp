@@ -77,6 +77,7 @@ TEST_CASE("#76 No keeps the unit and its undoable move, then plays the move voic
     Harness h;
     BattleScreen s(makeExitModel(true));
     enterAndSelect(s, h, 505);
+    BattleScreenTestApi::modelForTest(s).state.vpOwner[506] = 0;  // already held: no 'N' sync
     const int voices = movementVoices(s);
     REQUIRE(s.devIssueMove(5, 6).ok);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
@@ -92,6 +93,7 @@ TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, selection c
     Harness h;
     BattleScreen s(makeExitModel(true));
     enterAndSelect(s, h, 505);
+    BattleScreenTestApi::modelForTest(s).state.vpOwner[506] = 0;  // already held: no 'N' sync
     const int voices = movementVoices(s);
     const std::array<int, 2> vp = s.model().state.vpAccrued;
     REQUIRE(s.devIssueMove(5, 6).ok);

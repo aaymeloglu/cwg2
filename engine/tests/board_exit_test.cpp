@@ -142,6 +142,7 @@ TEST_CASE("#76 'E' adds the live value to both accumulators, not pts_from_VPs, a
     for (const int value : {40, -30}) {
         INFO("list8 = " << value);
         ExitFixture f(303, {value, 25}, {301, 707});
+        f.state.vpOwner[303] = 0;  // already held: no 'N' sync commits the move (movement_flow.cpp)
         f.state.vpAccrued = f.state.vpHexValue = {200, 100};  // the .SCF VP= seed
         f.state.vpFromHexes = {7, 3};
         const LossTotals losses = f.state.losses;

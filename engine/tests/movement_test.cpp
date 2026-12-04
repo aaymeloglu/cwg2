@@ -988,7 +988,8 @@ TEST_CASE("#76 a move onto a VP hex flips the owner and awards no VP, positive o
 
 TEST_CASE("undo restores the owner bytes a move wrote") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/25);
+    // list8[0] == 0: no 'N' sync, so the move stays undoable (the #76 case below).
+    const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/0, /*union=*/25);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
     const TransFxTable transFx = makeUniformTransFx();
@@ -1609,4 +1610,35 @@ TEST_CASE("a completed move stores a refreshed stat9 at the hex the unit ends on
     REQUIRE(undo.undoLast(st));
     CHECK(unit.hexId == 0);
     CHECK(unit.stat9 == kStale);
+}
+
+TEST_CASE("#76 a step into a hex the mover does not own with list8[0] != 0 submits 'N': no undo",
+          "[stage38-c]") {
+    // 0045c1e0 45c736..45c745 / 45c8d8..45c8e8: owner != side and list8 slot 0 (whatever the side)
+    // & 0x7fffffff; 'N' (0044c790) through 0044bbd0 flushes the pending 'M' snapshot.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+    const SpreadTable weapons = emptyWeaponTable();
+    // Unit `side` walks 202 -> 302 -> 402, through the VP hex 302 holding list8 {conf, uni}.
+    const auto undoableAfter = [&](int side, int conf, int uni, std::optional<int> owner302) {
+        const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, conf, uni);
+        ScenarioSet set = makeSet({makeUnit(1000, side, /*hexId=*/202, 0, 9001, /*movePoints=*/10)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        if (owner302) st.vpOwner[302] = *owner302;
+        UndoStack undo;
+        const std::vector<int> path{302, 402};
+        REQUIRE(executeMovePath(st, 0, path, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, &undo).ok);
+        REQUIRE(st.units[0].hexId == 402);
+        CHECK(st.ownerAt(302) == side);
+        return !undo.empty();
+    };
+    CHECK_FALSE(undoableAfter(0, 50, 0, std::nullopt));  // unowned
+    CHECK_FALSE(undoableAfter(0, 50, 0, 1));             // the enemy's
+    CHECK_FALSE(undoableAfter(1, 50, 0, std::nullopt));  // slot 0 for a Union mover too
+    CHECK_FALSE(undoableAfter(0, -30, 0, std::nullopt)); // negative: the mask keeps it non-zero
+    CHECK(undoableAfter(0, 0, 25, std::nullopt));        // only list8[1] set
+    CHECK(undoableAfter(1, 0, 25, 0));                   // only list8[1], even for the Union
+    CHECK(undoableAfter(0, 50, 0, 0));                   // already the mover's own
 }

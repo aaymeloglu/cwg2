@@ -28,6 +28,11 @@ NO_AWARD = "        // No VP award here (#76): the original's move path writes t
 AI_GATE = "    if (!model_.state.aiControlled[size_t(model_.state.currentSide)]) {\n        if (const std::optional<int> value = boardExitOffer("
 VOICE = "/*voice=*/!pendingBoardExit_"
 SIDE_END = "    if (exited->sideEliminated)\n"
+N_SYNC = "        if (state.ownerAt(stepHex) != unit.side && (state.vpValueAt(map, stepHex, 0) & 0x7fffffff) != 0)\n"
+N_CLEAR = "        if (submitsN) undo->clear();  // the 'N' sync committed the move (above)\n"
+RESUPPLY_SKIP = "        if (state.removedFromRoster(unit)) continue;  // the original's roster no longer holds the record\n"
+LADDER_SKIP = " || state.removedFromRoster(unit)) continue;  // as endTurnBulkResupply"
+ORDERS = "engine/src/rules/orders.cpp"
 HUD_SKIP = "        if (model.state.removedFromRoster(bu)) continue;\n"
 AUTOSELECT = "                if (model_.state.removedFromRoster(bu)) continue;  // deleted from the original's roster\n"
 
@@ -50,6 +55,11 @@ MUTANTS = {
     "voice-not-held": (F, [(INPUT, VOICE, "/*voice=*/true")]),
     "no-side-empty-end": (F, [(SCREEN, SIDE_END, "    if (false)\n")]),
     "minimap-draws-exited": (F, [(HUD, HUD_SKIP, "")]),
+    "n-sync-never": (F, [(FLOW, N_CLEAR, "")]),
+    "n-sync-mover-slot": (F, [(FLOW, N_SYNC, N_SYNC.replace("vpValueAt(map, stepHex, 0)", "vpValueAt(map, stepHex, unit.side)"))]),
+    "n-sync-ignores-owner": (F, [(FLOW, N_SYNC, N_SYNC.replace("state.ownerAt(stepHex) != unit.side && ", ""))]),
+    "resupply-exited": (F, [(ORDERS, RESUPPLY_SKIP, "")]),
+    "ladder-counts-exited": (F, [(ORDERS, LADDER_SKIP, ") continue;  // as endTurnBulkResupply")]),
     "autoselect-picks-exited": (F, [(SCREEN, AUTOSELECT, "")]),
 }
 names = only or list(MUTANTS)

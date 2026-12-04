@@ -582,6 +582,7 @@ BulkResupplyResult endTurnBulkResupply(BattleState& state, int side, const Scena
     for (size_t i = 0; i < state.units.size(); ++i) {
         BattleUnit& unit = state.units[i];
         if (unit.side != side || unit.movedThisHalf) continue;  // combat.md Dyntrace's own eligibility gate
+        if (state.removedFromRoster(unit)) continue;  // the original's roster no longer holds the record
 
         const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
         const ApplyResupplyResult resupply = applyResupplyToUnit(state, int(i), weapon, map, chosenTier);
@@ -607,7 +608,7 @@ std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state
     };
     bool anyAtCapacity = false;  // Over previews available iff AT LEAST ONE eligible unit is at capacity
     for (const BattleUnit& unit : state.units) {
-        if (unit.side != side || unit.movedThisHalf) continue;
+        if (unit.side != side || unit.movedThisHalf || state.removedFromRoster(unit)) continue;  // as endTurnBulkResupply
         const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
         if (unit.supply >= weapon.fullSupply) anyAtCapacity = true;
         const auto ladder = resupplyLadder(state, unit, map, weapon);

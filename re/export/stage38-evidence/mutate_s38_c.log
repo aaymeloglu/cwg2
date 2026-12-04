@@ -43,3 +43,14 @@ voice-not-held: killed by board_exit_screen_test.cpp
 no-side-empty-end: killed by board_exit_screen_test.cpp
 minimap-draws-exited: killed by board_exit_screen_test.cpp
 autoselect-picks-exited: killed by board_exit_screen_test.cpp
+== 2026-12-03 19:25 at ce2b68c
+baseline [stage38-c]: 17 test cases pass
+n-sync-never: killed by movement_test.cpp
+n-sync-mover-slot: killed by movement_test.cpp
+n-sync-ignores-owner: killed by board_exit_screen_test.cpp, board_exit_test.cpp, movement_test.cpp
+resupply-exited: killed by orders_test.cpp
+ladder-counts-exited: killed by orders_test.cpp
+== 2026-12-03 19:25 at ce2b68c
+baseline [stage38-c]: 17 test cases pass
+exit-keeps-undo: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+voice-not-held: killed by board_exit_screen_test.cpp

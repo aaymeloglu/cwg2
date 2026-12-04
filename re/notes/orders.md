@@ -1421,6 +1421,10 @@ on the same barriers" port directive needs this list):
   read of their bodies didn't surface as a `g_UndoSnapshotPending` write —
   re-check when implementing Task 8 if the single-clear-site model above
   doesn't reproduce gameplay.md §5 exactly.**
+  **Answered (Stage 38 audit, bytes):** `input_SubmitCommand`'s entry (`0044bbd0`, `44bbd5..44bc04`) flushes
+  the pending snapshot for *any* submitted command, so 'D' and 'R' commit the move before them and the button
+  greys; no separate clear is needed. The move path's 'N' sync (`45c784` / `45c924`, #76) commits a move the
+  same way.
 - Explicit clear sites (confirmed, `DAT_004f2788` write instructions): (a)
   `input_SubmitCommand`'s own flush-then-refresh sequence; (b) the undo
   restore handler itself, after restoring.

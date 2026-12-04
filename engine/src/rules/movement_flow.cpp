@@ -276,7 +276,15 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     entry.originOrderBefore = state.unitsAt(entry.before.hexId);
 
     const BattleUnit& unit = state.units[size_t(unitIdx)];
+    bool submitsN = false;
     for (const int stepHex : preview.path) {
+        // Before each owner write (45c7b1 / 45c951) the original tests the cell's owner +0x3c against
+        // the mover's side and list8 slot 0, whatever the side (45c736..45c745 / 45c8d8..45c8e8,
+        // `test [cell+0x40], 0x7fffffff`). When both hold it builds the 'N' sync (0044c790, byte 3 =
+        // 2) and submits it (45c784 / 45c924), and 0044bbd0's entry (44bbd5..44bc04) flushes the
+        // pending snapshot, the current 'M': the move cannot be undone (4d1d21).
+        if (state.ownerAt(stepHex) != unit.side && (state.vpValueAt(map, stepHex, 0) & 0x7fffffff) != 0)
+            submitsN = true;
         // state_ExecuteMoveOrder's VP-hex-ownership writer: unconditional,
         // immediate, every stepped-into hex, no message (orders.md "MOVE
         // EXECUTOR").
@@ -286,9 +294,9 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
                                                       : std::optional<int>(it->second));
         state.vpOwner[stepHex] = unit.side;
 
-        // No VP award here (#76): the original's move path writes the owner only. Held-hex VP
-        // comes from the per-half accrual 0045a8a0 (#108) and the board exit 'E' 0044cfa0
-        // (rules/board_exit.h); pins-vp.md §6.1.
+        // No VP award here (#76): the original's move path writes the owner (and may submit 'N',
+        // above), never VP. Held-hex VP comes from the per-half accrual 0045a8a0 (#108) and the board
+        // exit 'E' 0044cfa0 (rules/board_exit.h); pins-vp.md §6.1.
     }
 
     state.units[size_t(unitIdx)].mp = preview.resultMp;
@@ -331,7 +339,10 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     // tail store would overwrite it unread.
     refreshUnitMorale(state, unitIdx, tables);
 
-    if (undo) undo->push(std::move(entry));
+    if (undo) {
+        undo->push(std::move(entry));
+        if (submitsN) undo->clear();  // the 'N' sync committed the move (above)
+    }
     return {true, ""};
 }
 
