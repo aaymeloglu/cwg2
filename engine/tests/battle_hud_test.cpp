@@ -81,6 +81,9 @@ constexpr uint8_t kTerrainPlateFill[2][2] = {{194, 195}, {196, 197}};
 // Leader-rating sabres, 18x10 at y 0x5f: full left (0x1f0) / right (0x216), half
 // left (0x1de) / right (0x204). Column 0 at index 0 to show the colour key.
 constexpr uint8_t kSabreFullFill[2] = {190, 191}, kSabreHalfFill[2] = {192, 193};
+// Leader-box pips (FUN_0049bf60), 8x8 at y 0x60, one pair for both panels: big (0x19f), small
+// (0x1a7). Column 0 at index 0 to show the colour key.
+constexpr uint8_t kLeaderPipBigFill = 198, kLeaderPipSmallFill = 199;
 
 // Synthetic WEAPPART.LBM: every cell's pixels encode its frame. Figurine
 // group g (0..5: panel-0 org/health/morale, then panel 1) frame f (0..7) ->
@@ -155,6 +158,10 @@ void writeScrnpart(const fs::path& path) {
     fill(0x114, 0x5f, 0x45, 0x3a, kPortraitPlateFill[1]);
     fill(0x8a, 0x5f, 0x45, 0x3a, kLeaderPlateFill[0]);
     fill(0x159, 0x5f, 0x45, 0x3a, kLeaderPlateFill[1]);
+    fill(0x19f + 1, 0x60, 7, 8, kLeaderPipBigFill);
+    fill(0x1a7 + 1, 0x60, 7, 8, kLeaderPipSmallFill);
+    fill(0x19f, 0x60, 1, 8, 0);
+    fill(0x1a7, 0x60, 1, 8, 0);
     fill(0x260, 0x5f, 3, 52, kMeterFrameFill);
     for (int t = 0; t < 3; ++t) fill(0x266 + 3 * t, 0x5f, 3, 1, kMeterFillByTier[t]);
     fill(0x270, 0x5f, 4, 1, kStrengthEffFill);
@@ -2490,6 +2497,78 @@ TEST_CASE("leader box: the right panel uses its own plate; an own-side unit's at
     fb = renderPanel(h, hud, m, 1);
     CHECK(fb.pixel(320 + 19, 369) == kLeaderPlateFill[1]);
     CHECK(fb.pixel(320 + 19 + 68, 369 + 57) == kLeaderPlateFill[1]);
+}
+
+// --- Stage 41: the leader box's pips (FUN_0049bf60, #140) ------------------
+
+TEST_CASE("leaderBoxPips: n = v/2, n/5 big and n%5 small; above 20, 4 big and no small",
+          "[battle_hud][stage41]") {
+    CHECK(leaderBoxPips(0) == LeaderBoxPips{0, 0});
+    CHECK(leaderBoxPips(1) == LeaderBoxPips{0, 0});
+    CHECK(leaderBoxPips(9) == LeaderBoxPips{0, 4});
+    CHECK(leaderBoxPips(10) == LeaderBoxPips{1, 0});
+    CHECK(leaderBoxPips(19) == LeaderBoxPips{1, 4});
+    CHECK(leaderBoxPips(20) == LeaderBoxPips{2, 0});  // 49bfb1 cmp edi, 0x14; jle: 20 is not over
+    CHECK(leaderBoxPips(21) == LeaderBoxPips{4, 0});
+    CHECK(leaderBoxPips(40) == LeaderBoxPips{4, 0});
+}
+
+TEST_CASE("leader box pips: big 8 apart from +10, then back 2 and small 7 apart, at +0x2e, colour 0 keyed, "
+          "from the panel unit's counter with or without a leader",
+          "[battle_hud][stage41]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    BattleModel m = makeModel(0, {makeUnit(1, 0, /*leaderId=*/1, 99999, 0, 18, 31)}, {ldr});
+    Camera cam(10, 10);
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(40, 398), cam));  // row 0 on: the leader box
+    const int px = 6, py = 369, y = py + 0x2e;
+
+    // {v, big, small}: the five the plan names, and 19, the one that draws both kinds.
+    struct Case { int v, big, small; };
+    for (const Case c : {Case{0, 0, 0}, Case{9, 0, 4}, Case{19, 1, 4}, Case{20, 2, 0}, Case{21, 4, 0},
+                         Case{40, 4, 0}}) {
+        CAPTURE(c.v);
+        m.state.units[0].combatCounter = c.v;
+        const IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+        int x = px + 10;
+        for (int k = 0; k < c.big; ++k, x += 8) {
+            CHECK(fb.pixel(x, y) != kLeaderPipBigFill);  // column 0 keyed
+            CHECK(fb.pixel(x + 1, y) == kLeaderPipBigFill);
+            // The first small pip's column 1 covers the last big pip's column 7.
+            if (k < c.big - 1 || c.small == 0) CHECK(fb.pixel(x + 7, y + 7) == kLeaderPipBigFill);
+        }
+        CHECK(fb.pixel(x + 1, y) != kLeaderPipBigFill);  // no big pip past the last
+        x -= 2;
+        for (int k = 0; k < c.small; ++k, x += 7) {
+            CHECK(fb.pixel(x + 1, y) == kLeaderPipSmallFill);
+            CHECK(fb.pixel(x + 7, y + 7) == kLeaderPipSmallFill);
+        }
+        CHECK_FALSE(rectHasIndex(fb, x + 1, y, px + 69 - (x + 1), 8, kLeaderPipSmallFill));
+        if (c.big == 0) CHECK_FALSE(rectHasIndex(fb, px, py, 69, 58, kLeaderPipBigFill));
+        if (c.small == 0) CHECK_FALSE(rectHasIndex(fb, px, py, 69, 58, kLeaderPipSmallFill));
+        CHECK_FALSE(rectHasIndex(fb, px, py, 69, y - py, kLeaderPipBigFill));  // nothing above +0x2e
+    }
+
+    // No leader: 0049ba10 has no leader test before the call, so the unit's pips still draw.
+    m.state.units[0].leaderIdx = -1;
+    m.state.units[0].combatCounter = 10;
+    IndexedFramebuffer fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(px + 11, y) == kLeaderPipBigFill);
+    CHECK(fb.pixel(px + 19, y) != kLeaderPipBigFill);
+
+    // The right panel uses the same cells at its own origin.
+    m.state.units[0].side = 1;
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(40 + 333, 398), cam));
+    fb = renderPanel(h, hud, m, 1);
+    CHECK(fb.pixel(320 + 19 + 11, y) == kLeaderPipBigFill);
+
+    // Row 0 off: the compact portrait, no pips.
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(40 + 333, 398), cam));
+    fb = renderPanel(h, hud, m, 1);
+    CHECK_FALSE(rectHasIndex(fb, 320 + 19, py, 69, 58, kLeaderPipBigFill));
 }
 
 // --- Stage 33: the leader-rating sabres (FUN_0049d7e0) ---------------------

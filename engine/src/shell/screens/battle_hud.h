@@ -100,8 +100,20 @@ struct LeaderBoxStats {
     std::array<int, 3> value{1, 1, 1};
     std::array<int, 3> delta{};
     std::optional<int> health;
+    // The panel unit's own +0xd4 (BattleUnit::combatCounter), set with or without a leader: 0049ba10
+    // passes the unit to the pips (49bf4b), and no leader test precedes the call.
+    int combatCounter = 0;
 };
 LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit);
+// The leader box's pips (FUN_0049bf60, bytes 49bf60..49c078; pins-gaps §2.2): v = the counter,
+// n = v/2, big = n/5, small = n%5; but v > 20 (49bfb1 cmp edi, 0x14; jle) gives 4 big and no small,
+// so 20 draws 2 big pips and 21..40 draw 4.
+struct LeaderBoxPips {
+    int big = 0;
+    int small = 0;
+    bool operator==(const LeaderBoxPips&) const = default;
+};
+LeaderBoxPips leaderBoxPips(int combatCounter);
 // x of a delta's first digit cell, relative to the portrait rect (0049ba10.c:63-69):
 // +0x31, or +0x2f for d <= -10 (its '-' takes a cell); nullopt at d == 0 (not drawn).
 std::optional<int> leaderBoxDeltaX(int delta);
