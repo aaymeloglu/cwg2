@@ -198,8 +198,11 @@ For each leader L with health ≥ 99, `+0x90 != 0`, `0 ≤ +0x88 < g_NumOrgs`, a
 - Else (L is o2's permanent commander), with T = o2 `+0x68`, find the first org o3 whose f18 == T id.
   - If found: T `+0x84/+0x88` := o3; and if T ≠ L, call `004ac790(T)`, then o2 `+0x64/+0x68` := L.
   - If not found (a minted T has no f18 org, inferred): `004adca0(T id, o2)` if o2 has a free pool slot, else clear T's
-    `+0x84/+0x88/+0x80`. **L is not reinstated as commander** here, although 632 says he returns (quirk; the
-    next reload's relink re-applies the `.ORG` commander, pins-reload).
+    `+0x84/+0x88/+0x80`. **L is not reinstated as commander** here, although 632 says he returns. The next
+    reload does not reinstate him either (corrected by the whole-stage audit, #201): its relink `004addd0(L)`
+    finds o2 first through o2's f18 (flag 1), and `cmp eax,ebp; je 4ad99b` (`4ad91a`) skips the install, so
+    o2 keeps T. L stays o2's f18 with no command and no pool slot, and tier 5 never frees a referenced
+    leader: he is benched for good.
 
 ### 2.6 Replacements: temporary commands (bytes `4abb57..4abd61`)
 
@@ -476,7 +479,8 @@ state (inferred). The report text is empty in either case.
    commanders take the averaged or the raw f23 depending on an unrelated org. It is probably meant to be
    `org[+0x88]`. Andy to rule on faithful or intended. It changes the number of draws.
 2. **`004ac790` does not reinstate a returning leader whose temporary commander has no f18 org** (§2.5), while 632
-   says he returns. The relink at the next reload likely masks it. Port faithfully unless ruled.
+   says he returns. The next reload's relink does not mask it (`4ad91a`'s self hit skips the install; the
+   earlier "likely masks it" was wrong). Filed as #201; ported faithfully pending Andy's ruling.
 3. **In-battle "Hospital Report" (`0x9cd9`, Ctrl-H)** is in the port's menu but not wired. It needs the saved
    report text (§9). Possibly PR 2, otherwise a follow-up.
 4. **Wounded pool leaders refill the pool's org** (`004acc40` → `004ad5b0(+0x88)`), displacing its commander.
@@ -511,7 +515,8 @@ is the leader's rank index (`[0x7d0d04]` base), and the only org `+0x64`/`+0xa8`
   vacated, unless that org itself is refilled.
 - `004ac790` reached from `4ab996` reads the same index as T (`004ac790`'s "o2 `+0x68`"). For a mint T there is
   normally no org whose f18 is T, so it takes the not-found branch: `004adca0(mint id, o2)` when the pool has
-  room. L is not reinstated, and `+0x64` stays 99999 until the reload's relink (§2.5, pins-reload).
+  room. L is not reinstated, and `+0x64` stays 99999 through the reload's relink, whose self hit on L's f18
+  skips the install (`4ad91a`, #201); the reload's vacancy fill `004ad4d0` then fills it (§2.5, pins-reload §4).
 - The promotions loop has the same pattern on f18: `4ab6c1`/`4ab6fa` read org `+0xac` with no `+0xa8` test. A mint
   that became f18 through a §2.7 block in an earlier interlude, and was then vacated, is still tested and
   can be promoted (bytes for the read; the frequency is inferred).
