@@ -129,7 +129,8 @@ resources parsed from `gamefiles/WIN95/Cwg2.exe`), **D** = decompiler-only, **I*
   returns 6; the modal is asked only when the executor's `param_4` (fleeing) is 0.
 - So the Ghidra name `input_ApplyOrgCaptureCommand` is wrong in an important way. 'E' is not a
   capture that leaves the unit standing on the hex: the unit **leaves the map** (deleted from the
-  roster, its supply returned to the side pool) in exchange for the hex's VP value. Cell `+0x98`
+  roster) in exchange for the hex's VP value. CORRECTION (Stage 38): no supply moves; see the
+  `00494750` bullet below. Cell `+0x98`
   (MHX field 18, unpinned in #76) is then very likely the per-side "exit hex" flag (**I**).
 - Reachable in battle: yes, on any human move that ends on such a hex and is answered Yes. Whether
   the AI mover can trigger it depends on what it passes as `param_4` (open in #76).
@@ -142,6 +143,11 @@ resources parsed from `gamefiles/WIN95/Cwg2.exe`), **D** = decompiler-only, **I*
   per-side exit flag (**I**).
 - **I** "supply returned to the pool" is the reading of the `00494750` call's arguments in the
   decompile; the callee was not read.
+  **CORRECTION (Stage 38, bytes):** wrong. With `(unit, supply, 0, 1, 0)` `00494750` changes nothing:
+  its only pool write is gated on the third argument (0 here), and `a4 = 1` lands on
+  `add [0x7d0fa8 + ecx*4], 0`. The decompile misreads the function as `__fastcall`, shifting the
+  parameters. `re/export/stage38-evidence/pins-vp.md` §6.4 (`494750..49486e`). The exit returns no
+  supply.
 - **Port:** no such feature. `executeMove` (`engine/src/rules/movement_flow.cpp`) awards `list8` VP
   on every ownership flip along the path and the unit stays. #76 tracks the award half; it does
   not say that the unit is removed. For the leader chain the corresponding port state is
@@ -153,7 +159,8 @@ resources parsed from `gamefiles/WIN95/Cwg2.exe`), **D** = decompiler-only, **I*
   the original (the record is simply deleted). Those two readers only see attack slots, which an
   evicted unit never is again, but any roster-wide tally (losses, end report, side-has-units) must
   be checked before reusing outcome 5; a separate "left the roster" flag that `removedFromRoster`
-  also honours is the safer mapping. Plus the supply return and the #83 side-empty test. This belongs in #76,
+  also honours is the safer mapping. Plus the #83 side-empty test (no supply return: see the
+  correction above). This belongs in #76,
   not in a leader-chain pick-off: porting the removal without the modal and the final-hex gate
   would delete units the original keeps.
 
@@ -169,8 +176,9 @@ resources parsed from `gamefiles/WIN95/Cwg2.exe`), **D** = decompiler-only, **I*
 
 ## Issue drafts / amendments
 
-- **Amend #76:** 'E' removes the unit from the board (`44d075`), returns its supply to the pool
-  (`44d054`), and the prompt is string 406 "Do you wish to exit the board for %d victory points?".
+- **Amend #76:** 'E' removes the unit from the board (`44d075`), and the prompt is string 406 "Do you
+  wish to exit the board for %d victory points?". (Corrected, Stage 38: the `44d054` call returns no
+  supply; pins-vp.md §6.4.)
   The port's "capture" model (unit stays, VP on every flip) differs in kind, not only in when the
   award lands. Pin cell `+0x98` with that reading in mind.
 - **Amend #87:** case 0 (u2 0x40 without 0x2000 -> `00410550`) deletes the engineer unit through

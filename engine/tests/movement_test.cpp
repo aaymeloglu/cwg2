@@ -960,7 +960,7 @@ ScenarioMap makeVpMap(int cols, int rows, int vpHexId, int conf, int unionValue)
 // The Stage 6 per-step capture award was port-only: 0045c1e0 writes the cell owner (45c7b1, 45c951)
 // and nothing else; held-hex VP is the per-half accrual (#108), and the only move-time VP is the
 // board exit behind modal 0x76 (pins-vp.md §6.1).
-TEST_CASE("#76 a move onto a VP hex flips the owner and awards no VP, positive or negative") {
+TEST_CASE("#76 a move onto a VP hex flips the owner and awards no VP, positive or negative", "[stage38-c]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);

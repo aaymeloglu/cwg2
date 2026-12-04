@@ -15,6 +15,10 @@ namespace cwg2 {
 inline constexpr int kOutcomeActive = 0;
 inline constexpr int kOutcomeRouted = 2;
 inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
+// Port-only: the unit left the board through its supply hex ('E', 0044cfa0; rules/board_exit.h). The
+// original deletes the record (0046c670 at 44d075); the port keeps the slot with this outcome and
+// men 0. Not a casualty. No original writer of +0xac stores 6.
+inline constexpr int kOutcomeExited = 6;
 
 // The cell owner byte's "nobody" value: the grid reset 0049a090 stores it in every cell (49a19a) and
 // .MHX field 7 carries it; no battle-time writer stores it.
@@ -78,7 +82,7 @@ struct BattleUnit {
     // defenses_this_turn.h); 004c0970 zeroes it for every unit at each half start.
     int defensesThisTurn = 0;
 
-    // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved (above).
+    // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved, and the port's kOutcomeExited (above).
     // Writers: a rout -> 2 (the do_the_combat wrappers' `==2` stores, Q6,
     // retreat.cpp's collapse before the search); 00498990 step 3 -> 2 (498a70,
     // retreat.cpp relocateBrokenAttacker); a trapped retreat -> 5 (00498be0
@@ -284,14 +288,14 @@ struct BattleState {
     //   - 0046bca2, 0046c5ba, 004dc089: the org editor's dialogs (0x8d, 0x8f, 0x9e). Not ported; in
     //     play they are reachable only through the Alt+U accelerator (#106).
     //   - 004bc5f5: the engineer unit consumed by its case-0 work (#87).
-    //   - 0044d075: the unit exits the board for VP (the 'E' command, #76).
+    //   - 0044d075: the unit exits the board for VP (the 'E' command, #76): kOutcomeExited, below.
     //   - 00497832: 00497760's own delete (flee-or-surrender, run after a rout and from the half-start
     //     sweep), #45. 00497fd5: the half-start sweep 00497f60; its slot skip is ported (#84, orders.cpp).
-    // Caution for #87 and #76: an exited or consumed unit keeps its men and is not a casualty, so it
-    // needs its own "left the roster" state that this predicate also honours. kOutcomeRemoved means
-    // trapped elsewhere (men zeroed, counted in the report's Casualties, surrender/destroy in melee).
-    // menRatio (0043b250, ai_planner.cpp) sums men over every slot with no gate, so such a unit must also
-    // drop its men or leave the vectors. Do not give menRatio a removedFromRoster skip: the #64 trapped
+    // An exited unit (#76, kOutcomeExited) is gone too; it is not a casualty, and its men are set to 0 so
+    // that menRatio (0043b250, ai_planner.cpp), which sums men over every slot with no gate, drops it as
+    // the original's delete does. Caution for #87 (the consumed engineer): the same shape applies.
+    // kOutcomeRemoved means trapped elsewhere (men zeroed, counted in the report's Casualties,
+    // surrender/destroy in melee). Do not give menRatio a removedFromRoster skip: the #64 trapped
     // defender is kOutcomeRemoved yet stays in the original's roster.
     bool removedFromRoster(const BattleUnit& u) const;
     // A unit trapped by the attack still being resolved: 004974c0 (498e0b) has set its +0x8c to -1,

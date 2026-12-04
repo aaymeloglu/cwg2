@@ -316,9 +316,11 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
 
     // 0045c1e0 stores 00467860 into the mover's +0x7c twice (#104). The tail store (45cbaf / 45cbc7)
     // is the join of every path through 45cb64, so it reads the unit's final hex and whatever the
-    // move did to its stats; only the trivial-destination return (45cc0a) and the 'E' board exit
-    // (45cb35, #76) skip it. Undo restores the whole record from a snapshot taken at submit, before
-    // the executor runs, so `entry.before` keeps the pre-move stat9.
+    // move did to its stats; only the trivial-destination return (45cc0a) and a Yes to the board-exit
+    // modal (45cb26, #76) skip it. The port asks after this store (rules/board_exit.h); on Yes the
+    // unit leaves the roster, so the store it should have skipped is never read. Undo restores the
+    // whole record from a snapshot taken at submit, before the executor runs, so `entry.before` keeps
+    // the pre-move stat9.
     // 45cc0a, where the entry store would be the lasting value, is taken when the destination is the
     // current hex, -1 or 99999 (45c250..45c267). No caller reaches it: 44d4e0 passes only validated
     // destinations, 497d68 is guarded by != 99999 and != the current hex (497d45..497d59), and 44d78b

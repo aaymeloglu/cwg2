@@ -17,6 +17,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/attack_plan.h"
+#include "rules/board_exit.h"
 #include "rules/movement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
@@ -159,7 +160,19 @@ public:
     // the research). `silentRejection` (P-2, 004161e0:416903-416958): a
     // deployed indirect battery's empty-hex click validates the move with the
     // feedback flag cleared -- a failed move shows no hint and plays no No_sir.
+    // #76: a completed move that passes boardExitOffer (rules/board_exit.h) on a human seat stashes
+    // pendingBoardExit() for BattleScreen's modal 0x76 and holds the move voice (45cb26 skips the
+    // tail's 4b0850 on Yes; the No path plays it). An AI seat never asks: 00477660 answers 7.
+    // A hotseat game (no AI) asks on both sides' moves (§6.2).
     OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
+    struct PendingBoardExit {
+        int unitIdx;
+        int value;  // the live list8[side] the prompt shows
+    };
+    const std::optional<PendingBoardExit>& pendingBoardExit() const { return pendingBoardExit_; }
+    // The answer to modal 0x76. Yes applies 'E' (applyBoardExit, which clears the undo stack) and
+    // returns its result; No plays the held move voice and returns nullopt. Clears the pending exit.
+    std::optional<BoardExitResult> resolvePendingBoardExit(bool yes);
 
     // Stage 6 Task 10 Commit D: the attack order, hex-id addressed
     // (handleMapLeftClick's own attack-gesture detection, and a future dev
@@ -650,9 +663,12 @@ private:
     // (selected, in range, the acting side's).
     AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
     // Shared successful-move presentation, in ordinary move ordering.
-    void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
+    // `voice` false holds the move voice for a pending board exit (issueMoveOrder).
+    void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore,
+                    bool voice = true);
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
+    std::optional<PendingBoardExit> pendingBoardExit_;
     std::optional<PendingIndirectFire> pendingIndirectFire_;
     // The charge flag (`DAT_004f4924`), per side since each side's own panel
     // arms it; and the charge row's state 2 (`DAT_005286c8[3|7] == 2`). At

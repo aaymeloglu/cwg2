@@ -160,12 +160,35 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
         return result;
     }
 
-    finishMove(unitIdx, path, originHex, outcomeCodeBefore);
+    // 0045c1e0's board-exit offer (45c960..45cb26), human seats only (rules/board_exit.h).
+    if (!model_.state.aiControlled[size_t(model_.state.currentSide)]) {
+        if (const std::optional<int> value = boardExitOffer(model_.state, unitIdx, originHex, path, ruleTables()))
+            pendingBoardExit_ = PendingBoardExit{unitIdx, *value};
+    }
+    finishMove(unitIdx, path, originHex, outcomeCodeBefore, /*voice=*/!pendingBoardExit_);
+    return result;
+}
+
+std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool yes) {
+    if (!pendingBoardExit_) return std::nullopt;
+    const PendingBoardExit pending = *pendingBoardExit_;
+    pendingBoardExit_.reset();
+    if (!yes) {
+        // Answer 7: the move tail runs, 4b0850 the movement voice included (45ca62 onward).
+        const bool fleeing = model_.state.units[size_t(pending.unitIdx)].fleeing;
+        playUnitVoice(pending.unitIdx, fleeing ? SoundFxAction::kRout : SoundFxAction::kMovement);
+        return std::nullopt;
+    }
+    // Answer 6: 'E' is submitted (45caf3, 45cb1e) and applied after the 'M' (§6.7), which has
+    // already run here.
+    const BoardExitResult result = applyBoardExit(model_.state, pending.unitIdx, model_.set.map, &undo_);
+    hud_.setUndoEnabled(!undo_.empty());
+    recomputeMoveRange();
     return result;
 }
 
 void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, int originHex,
-                                   int outcomeCodeBefore) {
+                                   int outcomeCodeBefore, bool voice) {
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     hud_.setUndoEnabled(!undo_.empty());
     recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
@@ -179,7 +202,7 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     // Movement keeps the seam open for that future driver (and Task 14's AI
     // executor) without this port inventing a trigger that doesn't exist
     // yet; today it always resolves to Movement in practice.
-    playUnitVoice(unitIdx, sel.fleeing ? SoundFxAction::kRout : SoundFxAction::kMovement);
+    if (voice) playUnitVoice(unitIdx, sel.fleeing ? SoundFxAction::kRout : SoundFxAction::kMovement);
     // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
     // outcomeCode above already read the post-move values, sel being a live
     // reference into model_.state.units) -- only executed orders reach here,

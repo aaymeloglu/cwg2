@@ -176,6 +176,7 @@ std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
                 // arriveReinforcements does the same zeroing this port's own
                 // BattleUnit::arrivalTurn mirror).
                 if (bu.arrivalTurn >= 1) continue;
+                if (model_.state.removedFromRoster(bu)) continue;  // deleted from the original's roster
                 if (bu.mp <= 0) continue;
                 if (bu.side != side) continue;
 
@@ -1242,7 +1243,8 @@ void BattleScreen::closeModal() {
         case ModalKind::kRally:
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
-        case ModalKind::kFlankWarning: confirmModal_.reset(); break;
+        case ModalKind::kFlankWarning:
+        case ModalKind::kBoardExit: confirmModal_.reset(); break;
         case ModalKind::kNone: break;
     }
     openModal_ = ModalKind::kNone;
@@ -1262,6 +1264,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
         case ModalKind::kFlankWarning:
+        case ModalKind::kBoardExit:
             if (confirmModal_) confirmModal_->render(ctx, fb);
             break;
         case ModalKind::kNone:
@@ -1538,6 +1541,42 @@ void BattleScreen::openOrderNotice() {
 void BattleScreen::openFlankWarningModal() {
     if (!input_.pendingFlankConfirm()) return;
     openConfirmModal(ModalKind::kFlankWarning, std::make_unique<ConfirmModal>(kFlankWarningText));
+}
+
+OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
+    const OrderResult result = input_.issueMoveOrder(toCol * 100 + toRow);
+    if (input_.pendingBoardExit()) openBoardExitModal();
+    return result;
+}
+
+void BattleScreen::openBoardExitModal() {
+    const auto& pending = input_.pendingBoardExit();
+    if (!pending) return;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), kBoardExitPromptFormat, pending->value);
+    openConfirmModal(ModalKind::kBoardExit, std::make_unique<ConfirmModal>(buf));
+}
+
+void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
+    const bool yes = confirmModal_->confirmed();
+    closeModal();
+    const int unitIdx = input_.pendingBoardExit() ? input_.pendingBoardExit()->unitIdx : -1;
+    const std::optional<BoardExitResult> exited = input_.resolvePendingBoardExit(yes);
+    if (!exited) return;
+    moveAnim_.reset();  // its unit has left the board
+    // 0044cfa0 then selects the next unit of 0044a3e0's queue (004175e0), or none (00455050). The port
+    // has no next-unit queue: a selection or a side panel naming the exited unit is cleared.
+    const int side = model_.state.units[size_t(unitIdx)].side;
+    if (model_.selectedUnit == unitIdx) model_.selectedUnit.reset();
+    if (hud_.lastSelected(side) == unitIdx) hud_.noteSelection(side, -1);
+    input_.resetCharge(side);
+    input_.recomputeMoveRange();
+    // 0046c670's tail (46c810): the exit emptied the side, which loses. As the rally sweep's delete
+    // (#83, deviations 2 and 3), the battle ends at once; the nested advance's accrual is skipped
+    // ([0x4ed160] = 1), so the report opens straight from here.
+    if (exited->sideEliminated)
+        openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kOwnEliminated, 1 - side},
+                          battleTurnCount(ctx.paths, model_.set.info));
 }
 
 void BattleScreen::onFlankWarningModalDismissed(AppContext& ctx) {
@@ -1825,6 +1864,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onFlankWarningModalDismissed(ctx);
             return;
+        case ModalKind::kBoardExit:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onBoardExitModalDismissed(ctx);
+            return;
         case ModalKind::kResupply:
         case ModalKind::kNone:
             break;  // kResupply: handled below, after the menu bar; kNone: nothing open
@@ -2045,6 +2088,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         }
         if (!aiTurn && camera_ && !e.rightButton && !hudConsumed) {
             const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
+            if (input_.pendingBoardExit()) {  // a move, never an attack, stashed it (#76)
+                openBoardExitModal();
+                return;
+            }
             // Wave 5 Task M: a triggering click against a HUMAN attacker
             // stashes a pending combat-choice attack instead of resolving --
             // openStackChoiceModal() (below) owns opening the right modal;
@@ -2146,8 +2193,8 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (overlay_ || !camera_) return;
     if (openModal_ == ModalKind::kTurn) {
         if (!aiControlsCurrentSide()) return;
-    } else if (openModal_ != ModalKind::kNone) {
-        return;
+    } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
+        return;  // the board-exit modal lets the move it follows finish walking (openBoardExitModal)
     }
 
     // Stage 6 Task 8: the move-order camera animation, while one is in

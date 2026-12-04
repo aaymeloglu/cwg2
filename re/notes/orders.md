@@ -3696,8 +3696,9 @@ map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`
   in the oracle (2026-11-27) that it opens the editor mid-battle, and ruled it an original defect: DEVIATION
   row 8 in [deviations.md](deviations.md).
 - `4bc5f5` (`004bc390` case 0): the engineer unit is consumed by its work. Belongs to #87.
-- `44d075` (`0044cfa0`, the 'E' command): the unit exits the board for VP, and its supply goes back to the
-  pool. Belongs to #76.
+- `44d075` (`0044cfa0`, the 'E' command): the unit exits the board for VP. Belongs to #76. (Corrected,
+  Stage 38: no supply goes back to the pool; `00494750(unit, supply, 0, 1, 0)` is a no-op,
+  `re/export/stage38-evidence/pins-vp.md` §6.4. Ported as `kOutcomeExited`, `rules/board_exit.h`.)
 - `497832`: `00497760`'s own delete (flee or surrender, after a rout from `00498be0` / `00498990` and from
   the half-start sweep). Belongs to #45. `497fd5`: the half-start sweep `00497f60`; its slot skip is
   ported (#84).

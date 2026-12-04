@@ -157,7 +157,7 @@ bool BattleState::pendingRemovalThisAttack(const BattleUnit& u) const {
 }
 
 bool BattleState::removedFromRoster(const BattleUnit& u) const {
-    return u.outcomeCode == kOutcomeRemoved && !pendingRemovalThisAttack(u);
+    return (u.outcomeCode == kOutcomeRemoved && !pendingRemovalThisAttack(u)) || u.outcomeCode == kOutcomeExited;
 }
 
 int BattleState::addUnit(BattleUnit unit) {
