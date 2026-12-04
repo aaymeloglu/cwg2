@@ -13,6 +13,7 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
+#include "rules/vp_accrual.h"
 #include "shell/combat_log.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -437,7 +438,9 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
     ReportInputs in;
     in.mode = mode;
     in.losses = model_.state.losses;
-    in.vpHexValue = model_.state.vpHexValue;
+    for (int side = 0; side < 2; ++side)
+        in.controlledVpHexValue[size_t(side)] = controlledVpHexValue(model_.state, model_.set.map, side);
+    in.vpFromHexes = model_.state.vpFromHexes;
     in.vpAccrued = model_.state.vpAccrued;
     in.turn = model_.state.turn;
     in.totalTurns = totalTurns;

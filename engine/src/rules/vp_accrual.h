@@ -26,4 +26,8 @@ void driftHexVp(BattleState& state, const ScenarioMap& map, int hexId, int side,
 // cell, adds the post-drift list8[side] to vpAccrued, vpHexValue and vpFromHexes.
 void accrueHeldHexVp(BattleState& state, const ScenarioMap& map, int side, bool dayHalf);
 
+// 00430c70(side): the mid-battle report's "Value of Controlled Victory Hexes", the sum of list8[side]
+// over the cells `side` owns whose pair sums to > 0 and whose field-18 pair sums to <= 0.
+int controlledVpHexValue(const BattleState& state, const ScenarioMap& map, int side);
+
 }  // namespace cwg2

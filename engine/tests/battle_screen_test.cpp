@@ -3686,6 +3686,22 @@ TEST_CASE("#108: the last half's accrual lands before the battle-end check, on t
     }
 }
 
+TEST_CASE("#108 report rows: mid-battle = the live 00430c70 scan, endgame = pts_from_VPs") {
+    Harness h;
+    BattleScreen s(vpAccrualModel());
+    enterPastOpeningModal(s, h);
+    BattleModel& m = BattleScreenTestApi::modelForTest(s);
+    m.state.vpFromHexes = {7, 3};
+    const ReportInputs mid = BattleScreenTestApi::reportInputsForTest(s, ReportMode::kMidBattle);
+    CHECK(mid.controlledVpHexValue == std::array<int, 2>{12, 20});
+    CHECK(mid.vpAccrued == std::array<int, 2>{200, 100});
+    m.state.setVpPair(505, {30, 0});
+    CHECK(BattleScreenTestApi::reportInputsForTest(s, ReportMode::kMidBattle).controlledVpHexValue ==
+          std::array<int, 2>{30, 20});
+    const ReportInputs end = BattleScreenTestApi::reportInputsForTest(s, ReportMode::kEndgame);
+    CHECK(end.vpFromHexes == std::array<int, 2>{7, 3});
+}
+
 // --- Stage 6 Task 14: the battle menu bar ------------------------------------
 
 namespace {

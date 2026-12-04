@@ -136,23 +136,18 @@ void ReportScreen::buildRows() {
     rows_.push_back({"Supply Captured", l.supplyCaptured[0], l.supplyCaptured[1]});         // id 228
     rows_.push_back({"Weapon Cost Captured", l.weaponCostCaptured[0], l.weaponCostCaptured[1]});  // id 229
 
-    // The VP row -- the ONE structural difference between the two modes:
-    //   mid-battle: "Value of Controlled Victory Hexes" (id 650) <- vpHexValue
-    //   endgame:    "Victory Points from Victory Hexes"  (id 666) <- vpAccrued
-    // Two DISTINCT BattleState members, two DISTINCT labels (state.md:
-    // "two distinct quantities in the same row slot").
+    // The VP row -- the ONE structural difference between the two modes (004306e0 43086c..430875,
+    // pins-vp.md §4.3):
+    //   mid-battle (phase 0x3dc): "Value of Controlled Victory Hexes" (id 650) <- 00430c70, the live scan
+    //   endgame:                  "Victory Points from Victory Hexes"  (id 666) <- [0x7d0fb8] pts_from_VPs
     if (inputs_.mode == ReportMode::kMidBattle)
-        rows_.push_back({"Value of Controlled Victory Hexes", inputs_.vpHexValue[0], inputs_.vpHexValue[1]});
+        rows_.push_back({"Value of Controlled Victory Hexes", inputs_.controlledVpHexValue[0],
+                         inputs_.controlledVpHexValue[1]});
     else
-        rows_.push_back({"Victory Points from Victory Hexes", inputs_.vpAccrued[0], inputs_.vpAccrued[1]});
+        rows_.push_back({"Victory Points from Victory Hexes", inputs_.vpFromHexes[0], inputs_.vpFromHexes[1]});
 
-    // "Victory Points" (id 230): the grand total. KNOWN DIVERGENCE / T15
-    // backlog -- gameplay.md's captures show this strictly larger than the
-    // hex-only VP (endgame 106 vs 42, mid 129 vs 25), i.e. it also folds in
-    // casualty-derived VP whose accumulator this port never located. With only
-    // the hex-capture writer pinned (vpAccrued), the port renders this from
-    // vpAccrued, so it currently equals the endgame hex row -- flagged, not
-    // invented.
+    // "Victory Points" (id 230): [0x7d0fb0] in both modes (430a42..430a6a), the .SCF seed plus every
+    // battle-time writer (held-hex accrual, board exit, combat VP), so it exceeds the hex rows.
     rows_.push_back({"Victory Points", inputs_.vpAccrued[0], inputs_.vpAccrued[1]});
 
     turnLine_ = "Turn " + std::to_string(inputs_.turn) + " of " + std::to_string(inputs_.totalTurns);

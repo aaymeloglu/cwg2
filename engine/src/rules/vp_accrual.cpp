@@ -75,4 +75,20 @@ void accrueHeldHexVp(BattleState& state, const ScenarioMap& map, int side, bool 
     }
 }
 
+int controlledVpHexValue(const BattleState& state, const ScenarioMap& map, int side) {
+    if (side != 0 && side != 1) return 0;
+    int sum = 0;
+    // 430c70..430cf7: every cell.
+    for (int col = 0; col < map.info.xsize; ++col) {
+        for (int row = 0; row < map.info.ysize; ++row) {
+            const int hexId = hexIdOf(col, row);
+            const MapHex* hex = hexAt(map, hexId);
+            if (!hex || supplyFlagSum(*hex) > 0 || state.ownerAt(hexId) != side) continue;
+            const std::array<int, 2> pair = state.vpPairAt(map, hexId);
+            if (pair[0] + pair[1] > 0) sum += pair[size_t(side)];
+        }
+    }
+    return sum;
+}
+
 }  // namespace cwg2

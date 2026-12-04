@@ -39,6 +39,10 @@ struct BattleScreenTestApi {
     // author a field (e.g. supply/fired) the synthetic roster fixtures don't
     // set before re-running recomputeMoveRange via devSelectHex.
     static BattleModel& modelForTest(BattleScreen& s) { return s.model_; }
+    // The report's inputs as the casualty/endgame overlays receive them (#108's VP rows).
+    static ReportInputs reportInputsForTest(const BattleScreen& s, ReportMode mode) {
+        return s.buildReportInputs(mode, /*totalTurns=*/1);
+    }
     // #103: a selection stores the unit's refreshed stat9 (BattleScreenInput::noteSelection) and then
     // shades from it. Puts back each unit's `stat9` and re-shades, for a fixture whose stat9 is the
     // value at the order rather than what its refresh inputs give.

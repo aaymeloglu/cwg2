@@ -1,5 +1,5 @@
 // Tests for rules/vp_accrual.h (#108): the per-half held-hex accrual 0045a8a0, the drift 0045a960, the
-// enemy scan 0045aa70 (re/export/stage38-evidence/pins-vp.md §2, §3);
+// enemy scan 0045aa70, and the report's live scan 00430c70 (re/export/stage38-evidence/pins-vp.md §2-§4);
 // their place in TurnController's half end (closeHalf, before the flip and the end check).
 #include <catch2/catch_test_macros.hpp>
 
@@ -206,6 +206,25 @@ TEST_CASE("buildBattleState accrues nothing: the seed stands and pts_from_VPs st
     CHECK(st.vpAccrued == std::array<int, 2>{200, 0});
     CHECK(st.vpFromHexes == std::array<int, 2>{0, 0});
     CHECK(st.vpPairs.empty());
+}
+
+TEST_CASE("00430c70: own non-supply hexes with a positive pair sum, list8[side] summed") {
+    VpBoard b({40, 10}, 0);
+    MapHex& zeroSum = hexRef(b.map, 202);
+    zeroSum.list8 = {5, -5};
+    zeroSum.u7 = 0;
+    MapHex& supply = hexRef(b.map, 303);
+    supply.list8 = {100, 0};
+    supply.u7 = 0;
+    supply.list18 = {0, 1};
+    MapHex& unionHex = hexRef(b.map, 404);
+    unionHex.list8 = {3, 9};
+    unionHex.u7 = 1;
+    BattleState st = b.build({});
+    CHECK(controlledVpHexValue(st, b.map, 0) == 40);
+    CHECK(controlledVpHexValue(st, b.map, 1) == 9);
+    st.setVpPair(kVpHex, {44, 10});  // reads the live pair
+    CHECK(controlledVpHexValue(st, b.map, 0) == 44);
 }
 
 // --- the half end ---------------------------------------------------------
