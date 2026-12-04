@@ -15,6 +15,8 @@ Emulated from bytes (pins-reload.md §1-§4):
 usage:
   reload_corpus.py --counts            per campaign and side: pairwise (unique edges, pristine tables) and
                                        cumulative (one canonical path) counts; engine tests can pin these.
+  reload_corpus.py --counts --fix192   the same with #192's deviation (Andy, 2026-12-04): a pool hit clears the
+                                       leader from the holder's pool, not org 1's. engine/tests pin this mode.
   reload_corpus.py --vector PREV NEXT SEED [SIDE]
                                        pairwise merge PREV -> NEXT, then the regeneration with srand(SEED):
                                        draw count, digests and the first regenerated regiments. SIDE = the
@@ -31,6 +33,7 @@ _argv, sys.argv = sys.argv, [sys.argv[0]]
 exec(open(BTL_WALK).read().split("def counts(")[0])  # ROOT CAMP SCEN lines ini strtok scf first_battle next_row pick
 sys.argv = _argv
 NONE = 99999
+FIX192 = "--fix192" in sys.argv
 WEAPON_TXT = os.path.join(ROOT, "SPREAD", "WEAPON.TXT")
 
 # ---------------------------------------------------------------- readers (loader row rules)
@@ -140,8 +143,10 @@ class DB:
             if limit is not None and i >= limit: break
             o = self.orgs[i]
             if o["cmdr"] == L or o["f18"] == L: return i, 1
-            if L in o["pool"]: return 1, 0
+            if L in o["pool"]: self.holder = i; return 1, 0
         return NONE, 0
+    # the org 004adc20 clears after a 004addd0 result: with --fix192 a pool hit clears the actual holder
+    def clear_target(self, r, flag): return self.holder if FIX192 and flag == 0 and r != NONE else r
     # 004adc20
     def adc20(self, L, r, st=None, cause=None):
         if r == NONE: return
@@ -188,7 +193,7 @@ def merge(db, nxt_orgs, nxt_ldrs, player_side, st):
                 if r == i: st["cmdr_self"] += 1
                 elif r == NONE or flag == 0:
                     st["cmdr_free" if r == NONE else "cmdr_poolquirk"] += 1
-                    db.adc20(L, r, st, "poolquirk_org1"); db.set(i, "cmdr", L); db.set(i, "f18", L)
+                    db.adc20(L, db.clear_target(r, flag), st, "poolquirk_org1"); db.set(i, "cmdr", L); db.set(i, "f18", L)
                 else: st["cmdr_other_kept"] += 1
             pool_relink(db, i, n, None, st)
         else:
@@ -204,7 +209,7 @@ def merge(db, nxt_orgs, nxt_ldrs, player_side, st):
             else:
                 r, flag = db.addd0(L, limit=i)
                 st["append_install_" + ("free" if r == NONE else "poolquirk" if flag == 0 else "steal")] += 1
-                db.adc20(L, r, st, "append_take" if flag else "poolquirk_org1"); rec["cmdr"] = L; rec["f18"] = L
+                db.adc20(L, db.clear_target(r, flag), st, "append_take" if flag else "poolquirk_org1"); rec["cmdr"] = L; rec["f18"] = L
             db._ref(i)
             pool_relink(db, i, n, i, st)
 
@@ -280,6 +285,9 @@ def regenerate(db, st, crt=None):
         if b["widx"] is None: st["brig_weapon_unresolved"] += 1
         spread_men = rnd(b["f13"] / n * D_MEN[s])
         if spread_men == 0 and n >= 3: st["hazard_men_spread0_n3"] += 1
+        # the type write (step 1) draws nothing, so it applies unseeded too: a later merge's update/replace
+        # test reads +0x54 (without it the cum lines counted 8 updates that are replaces)
+        for j in col[:n]: db.orgs[j]["type"] = b["type"]
         if crt is None: continue
         S6 = S7 = S9 = S10 = SM = 0
         for i, j in enumerate(col[:n]):

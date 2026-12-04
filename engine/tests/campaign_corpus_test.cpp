@@ -17,6 +17,8 @@
 #include "assets/parse_util.h"
 #include "corpus_util.h"
 #include "gamedata/campaign.h"
+#include "gamedata/game_set.h"
+#include "rules/campaign_army.h"
 #include "rules/campaign_run.h"
 
 namespace fs = std::filesystem;
@@ -34,10 +36,17 @@ struct WalkCounts {
     bool operator==(const WalkCounts&) const = default;
 };
 
+using Edge = std::pair<std::string, std::string>;
+
 // States are (stem, battleNum) per side; a choice counts once per state and column, and each of its
-// tokens is walked (btl_walk.py's counts()).
+// tokens is walked (btl_walk.py's counts()). `edges` collects each (stem, next stem) once, compared
+// case-insensitively (reload_corpus.py's campaign_graph).
 WalkCounts walk(const BattleTable& table, int side, const std::set<std::string>& scenarioFiles,
-                std::vector<std::string>& missing) {
+                std::vector<std::string>& missing, std::vector<Edge>* edges = nullptr) {
+    std::set<Edge> edgeSeen;
+    const auto edge = [&](const std::string& from, const std::string& to) {
+        if (edges && edgeSeen.insert({lower(from), lower(to)}).second) edges->push_back({from, to});
+    };
     WalkCounts out;
     std::set<std::pair<std::string, int>> seen;
     std::vector<std::pair<std::string, int>> stack{{firstBattleStem(table), 0}};
@@ -62,6 +71,7 @@ WalkCounts walk(const BattleTable& table, int side, const std::set<std::string>&
                     ++out.ends;
                     break;
                 case CampaignStep::kNextBattle:
+                    edge(stem, a.nextStem);
                     stack.push_back({a.nextStem, run.battleNum});
                     break;
                 case CampaignStep::kChoice:
@@ -69,6 +79,7 @@ WalkCounts walk(const BattleTable& table, int side, const std::set<std::string>&
                     for (const std::string& stem2 : a.choices) {
                         CampaignRun picked = run;
                         commitBattleChoice(picked, stem2);
+                        edge(stem, picked.currentStem);
                         stack.push_back({picked.currentStem, picked.battleNum});
                     }
                     break;
@@ -132,4 +143,185 @@ TEST_CASE("corpus: every campaign path, both sides, every column, matches btl_wa
         }
     }
     CHECK(campaigns == 17);
+}
+
+namespace {
+
+// reload_corpus.py's canonical path: the player's major victory each time (side 0 column 1, side 1
+// column 5), a choice's first token, from the first battle.
+std::vector<std::string> canonicalPath(const BattleTable& table, int side) {
+    CampaignRun run = startCampaign(CampaignInfo{}, table, side);
+    std::vector<std::string> path{run.currentStem};
+    while (run.battleNum <= 40) {
+        const CampaignAdvance a = advanceCampaign(run, side == 0 ? 1 : 5);
+        if (a.step == CampaignStep::kChoice)
+            commitBattleChoice(run, a.choices.front());
+        else if (a.step != CampaignStep::kNextBattle)
+            break;
+        path.push_back(run.currentStem);
+    }
+    return path;
+}
+
+// The stems' roster files, parsed once. `raw` is dropped: the reload reads only typed fields.
+class RosterCache {
+public:
+    explicit RosterCache(const GameDataPaths& paths) : paths_(paths) {}
+    const RosterRecords& get(const std::string& stem) {
+        auto [it, added] = cache_.try_emplace(lower(stem));
+        if (added) {
+            it->second = loadRosterRecords(findScenarioManifestByStem(paths_, stem));
+            for (auto& u : it->second.units) u.raw.clear();
+            for (auto& l : it->second.leaders) l.raw.clear();
+            for (auto& o : it->second.orgs) o.raw.clear();
+        }
+        return it->second;
+    }
+
+private:
+    const GameDataPaths& paths_;
+    std::map<std::string, RosterRecords> cache_;
+};
+
+int vacantOrgs(const CampaignArmy& army) {
+    return int(std::count_if(army.orgs.begin(), army.orgs.end(), [](const OrgRecord& o) { return o.leaderId == kNoneId; }));
+}
+
+// reload_corpus.py's step(): the merges, then regeneration and the org->unit copy. The model runs no
+// vacancy fill, so neither does this.
+void reloadStep(CampaignArmy& army, const RosterRecords& next, int side, const std::vector<CompactWeapon>& weapons,
+                ReloadCounts& c, int& vacanciesNew) {
+    const int before = vacantOrgs(army);
+    mergeOrgs(army, next.orgs, side, &c);
+    mergeLeaders(army, next.leaders, &c);
+    vacanciesNew += vacantOrgs(army) - before;
+    std::vector<int> orgWeapons = resolveOrgWeapons(army, weapons);
+    CrtRng rng(1);
+    regenerateRegiments(army, weapons, orgWeapons, rng, &c);
+    std::vector<UnitRecord> units = next.units;
+    copyOrgToUnits(army, orgWeapons, units, weapons, &c);
+}
+
+}  // namespace
+
+TEST_CASE("corpus: the reload's counts over every campaign edge match reload_corpus.py --counts --fix192",
+          "[corpus][stage40]") {
+    const fs::path root = cwg2::test::corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    std::set<std::string> scenarioFiles;
+    for (const auto& e : fs::directory_iterator(paths.scenarioDir()))
+        scenarioFiles.insert(lower(e.path().filename().string()));
+    const std::vector<CompactWeapon> weapons = compactWeapons(loadSpreadTable(paths.spreadDir() / "WEAPON.TXT"));
+    RosterCache rosters(paths);
+
+    ReloadCounts pair, cum;
+    int pairVacancies = 0, cumVacancies = 0;
+    size_t maxOrgIds = 0, maxLeaderIds = 0, maxCumOrgs = 0, maxCumLeaders = 0;
+    for (const auto& e : fs::directory_iterator(paths.campaignDir())) {
+        if (lower(e.path().extension().string()) != ".cmp") continue;
+        const CampaignFiles files = loadCampaignFiles(e.path());
+        for (const int side : {0, 1}) {
+            std::vector<std::string> missing;
+            std::vector<Edge> edges;
+            walk(files.table, side, scenarioFiles, missing, &edges);
+            REQUIRE(missing.empty());
+            // pair: each edge from the previous stem's pristine files.
+            for (const auto& [prev, next] : edges) {
+                CampaignArmy army{rosters.get(prev).orgs, rosters.get(prev).leaders};
+                reloadStep(army, rosters.get(next), side, weapons, pair, pairVacancies);
+            }
+            // cum: battle 1's files, then each canonical-path battle merged in order.
+            const std::vector<std::string> path = canonicalPath(files.table, side);
+            CampaignArmy army{rosters.get(path.front()).orgs, rosters.get(path.front()).leaders};
+            for (size_t k = 1; k < path.size(); ++k) reloadStep(army, rosters.get(path[k]), side, weapons, cum, cumVacancies);
+            maxCumOrgs = std::max(maxCumOrgs, army.orgs.size());
+            maxCumLeaders = std::max(maxCumLeaders, army.leaders.size());
+            // CAPACITY: the ids over every stem the side can reach.
+            std::set<int> orgIds, leaderIds;
+            std::set<std::string> stems{lower(firstBattleStem(files.table))};
+            for (const auto& [prev, next] : edges) stems.insert(lower(next));
+            for (const std::string& stem : stems) {
+                for (const OrgRecord& o : rosters.get(stem).orgs) orgIds.insert(o.id);
+                for (const LeaderRecord& l : rosters.get(stem).leaders) leaderIds.insert(l.id);
+            }
+            if (orgIds.size() > maxOrgIds) {
+                maxOrgIds = orgIds.size();
+                maxLeaderIds = leaderIds.size();
+            }
+        }
+    }
+
+    // reload_corpus.py --counts --fix192's TOTAL lines (pins-reload §10). The port implements #192, so the
+    // model runs with it; its regeneration writes the regiments' type unseeded, as the original's
+    // regeneration always runs (without that, the cum line counts 8 of the replaces as updates).
+    // TOTAL pair.
+    CHECK(pair.orgUpdate + pair.orgReplace + pair.orgAppend == 6794569);
+    CHECK(pair.orgUpdate == 5869536);
+    CHECK(pair.orgReplace == 16503);
+    CHECK(pair.orgAppend == 908530);
+    CHECK(pair.cmdrNewLeader == 1271137);
+    CHECK(pair.cmdrUnavailable == 0);
+    CHECK(pair.cmdrSelf == 5002104);
+    CHECK(pair.cmdrFree == 292611);
+    CHECK(pair.cmdrPoolHit == 80736);
+    CHECK(pair.cmdrOtherKept == 113340);
+    CHECK(pair.appendFree == 26292);
+    CHECK(pair.appendPoolHit == 1206);
+    CHECK(pair.appendTake == 7143);
+    CHECK(pair.poolAdd == 395987);
+    CHECK(pair.poolDup == 162478);
+    CHECK(pair.poolFull == 13404);
+    CHECK(pair.ldrKept + pair.ldrReplaceMinted + pair.ldrAppend == 11864922);
+    CHECK(pair.ldrKept == 9877192);
+    CHECK(pair.ldrReplaceMinted == 0);
+    CHECK(pair.ldrAppend == 1987730);
+    CHECK(pairVacancies == 4586);
+    CHECK(pair.brigades == 1477432);
+    CHECK(pair.brigN0 == 134262);
+    CHECK(pair.brigN1 == 172180);
+    CHECK(pair.brigN2plus == 1170990);
+    CHECK(pair.draws == 30216072);
+    CHECK(pair.assert44a == 0);
+    CHECK(pair.units == 474295);
+    CHECK(pair.unitsOnLevel3 == 84959);
+    CHECK(pair.assert4b5 == 0);
+
+    // TOTAL cum.
+    CHECK(cum.orgUpdate + cum.orgReplace + cum.orgAppend == 304077);
+    CHECK(cum.orgUpdate == 278995);
+    CHECK(cum.orgReplace == 1143);
+    CHECK(cum.orgAppend == 23939);
+    CHECK(cum.cmdrNewLeader == 33051);
+    CHECK(cum.cmdrUnavailable == 0);
+    CHECK(cum.cmdrSelf == 239249);
+    CHECK(cum.cmdrFree == 19958);
+    CHECK(cum.cmdrPoolHit == 3871);
+    CHECK(cum.cmdrOtherKept == 6576);
+    CHECK(cum.appendFree == 939);
+    CHECK(cum.appendPoolHit == 74);
+    CHECK(cum.appendTake == 359);
+    CHECK(cum.poolAdd == 12574);
+    CHECK(cum.poolDup == 5632);
+    CHECK(cum.poolFull == 1219);
+    CHECK(cum.ldrKept + cum.ldrReplaceMinted + cum.ldrAppend == 537751);
+    CHECK(cum.ldrKept == 484332);
+    CHECK(cum.ldrReplaceMinted == 0);
+    CHECK(cum.ldrAppend == 53419);
+    CHECK(cumVacancies == 72);
+    CHECK(cum.brigades == 73353);
+    CHECK(cum.brigN0 == 10666);
+    CHECK(cum.brigN1 == 8739);
+    CHECK(cum.brigN2plus == 53948);
+    CHECK(cum.draws == 1387336);
+    CHECK(cum.assert44a == 0);
+    CHECK(cum.units == 19792);
+    CHECK(cum.unitsOnLevel3 == 4564);
+    CHECK(cum.assert4b5 == 0);
+    CHECK(maxCumOrgs == 1886);
+    CHECK(maxCumLeaders == 3488);
+
+    // CAPACITY: All_War.btl's reachable ids, over the original's 3,000-org table (#195).
+    CHECK(maxOrgIds == 3147);
+    CHECK(maxLeaderIds == 6397);
 }

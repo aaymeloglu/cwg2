@@ -3,8 +3,15 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
+
+#include "corpus_util.h"
 
 #include "gamedata/game_set.h"
 #include "rules/campaign_army.h"
@@ -592,4 +599,168 @@ TEST_CASE("reloadRoster runs 004aa7d0's steps in order (pins-reload §1)", "[sta
     CHECK(units[0].leaderId == 6000);
     CHECK(units[0].u7 == a.orgs[1].f6);
     CHECK(units[0].stat10 == a.orgs[1].f9);
+}
+
+namespace {
+
+// SHA-1 (FIPS 180-1), for reload_corpus.py --vector's digests.
+class Sha1 {
+public:
+    void update(const std::string& s) {
+        for (const char ch : s) {
+            block_[blockLen_++] = uint8_t(ch);
+            bits_ += 8;
+            if (blockLen_ == 64) compress();
+        }
+    }
+    std::string hex() {
+        const uint64_t bits = bits_;
+        update(std::string(1, char(0x80)));
+        while (blockLen_ != 56) update(std::string(1, char(0)));
+        for (int k = 7; k >= 0; --k) {
+            block_[blockLen_++] = uint8_t(bits >> (8 * k));
+        }
+        compress();
+        std::string out;
+        char buf[9];
+        for (const uint32_t v : h_) {
+            std::snprintf(buf, sizeof buf, "%08x", v);
+            out += buf;
+        }
+        return out;
+    }
+
+private:
+    static uint32_t rol(uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }
+    void compress() {
+        uint32_t w[80];
+        for (int t = 0; t < 16; ++t)
+            w[t] = uint32_t(block_[4 * t]) << 24 | uint32_t(block_[4 * t + 1]) << 16 |
+                   uint32_t(block_[4 * t + 2]) << 8 | uint32_t(block_[4 * t + 3]);
+        for (int t = 16; t < 80; ++t) w[t] = rol(w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16], 1);
+        uint32_t a = h_[0], b = h_[1], c = h_[2], d = h_[3], e = h_[4];
+        for (int t = 0; t < 80; ++t) {
+            const uint32_t f = t < 20 ? (b & c) | (~b & d) : t < 40 ? b ^ c ^ d : t < 60 ? (b & c) | (b & d) | (c & d) : b ^ c ^ d;
+            const uint32_t k = t < 20 ? 0x5a827999u : t < 40 ? 0x6ed9eba1u : t < 60 ? 0x8f1bbcdcu : 0xca62c1d6u;
+            const uint32_t tmp = rol(a, 5) + f + e + k + w[t];
+            e = d;
+            d = c;
+            c = rol(b, 30);
+            b = a;
+            a = tmp;
+        }
+        h_[0] += a;
+        h_[1] += b;
+        h_[2] += c;
+        h_[3] += d;
+        h_[4] += e;
+        blockLen_ = 0;
+    }
+    uint32_t h_[5] = {0x67452301u, 0xefcdab89u, 0x98badcfeu, 0x10325476u, 0xc3d2e1f0u};
+    uint8_t block_[64] = {};
+    size_t blockLen_ = 0;
+    uint64_t bits_ = 0;
+};
+
+// Python's repr of a tuple of ints, None for nullopt.
+std::string pyTuple(std::initializer_list<std::optional<int>> values) {
+    std::string out = "(";
+    bool first = true;
+    for (const std::optional<int>& v : values) {
+        if (!first) out += ", ";
+        first = false;
+        out += v ? std::to_string(*v) : "None";
+    }
+    return out + ")";
+}
+
+std::optional<int> rowOrNone(int w) { return w >= 0 ? std::optional<int>(w) : std::nullopt; }
+
+}  // namespace
+
+TEST_CASE("the SHA-1 helper matches FIPS 180-1's vectors", "[stage40][army]") {
+    Sha1 empty;
+    CHECK(empty.hex() == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    Sha1 abc;
+    abc.update("abc");
+    CHECK(abc.hex() == "a9993e364706816aba3e25717850c26c9cd0d89d");
+    Sha1 two;
+    two.update("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq");
+    CHECK(two.hex() == "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+}
+
+TEST_CASE("KernH -> McDl1 matches reload_corpus.py's counts and --vector digests (pins-reload §10)",
+          "[stage40][army][corpus]") {
+    namespace fs = std::filesystem;
+    const fs::path root = test::corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    const RosterRecords prev = loadRosterRecords(findScenarioManifestByStem(paths, "KernH"));
+    const RosterRecords next = loadRosterRecords(findScenarioManifestByStem(paths, "McDl1"));
+
+    // The pair model: KernH's files stand in for the campaign table; side 0.
+    CampaignArmy army{prev.orgs, prev.leaders};
+    ReloadCounts c;
+    mergeOrgs(army, next.orgs, 0, &c);
+    mergeLeaders(army, next.leaders, &c);
+    CHECK(c.orgUpdate == 231);
+    CHECK(c.orgReplace == 0);
+    CHECK(c.orgAppend == 35);
+    CHECK(c.cmdrSelf == 226);
+    CHECK(c.cmdrNewLeader == 4 + 34);
+    CHECK(c.cmdrFree == 1);
+    CHECK(c.appendFree == 1);
+    CHECK(c.cmdrPoolHit + c.appendPoolHit + c.appendTake + c.cmdrOtherKept + c.cmdrUnavailable == 0);
+    CHECK(c.poolAdd == 6);
+    CHECK(c.poolDup == 1);
+    CHECK(c.ldrKept == 249);
+    CHECK(c.ldrAppend == 44);
+    // No vacancy, so the fill mints nothing and draws nothing: the digests need no tier chain.
+    int vacant = 0;
+    for (const OrgRecord& o : army.orgs) vacant += o.leaderId == kNoneId;
+    CHECK(vacant == 0);
+
+    const ArmyTables tables = loadArmyTables(paths);
+    const std::vector<CompactWeapon> weapons = compactWeapons(tables.weapons);
+    CHECK(weapons.size() == 182);
+    std::vector<int> orgWeapons = resolveOrgWeapons(army, weapons);
+    CrtRng rng(1);
+    const std::vector<int> regs = regenerateRegiments(army, weapons, orgWeapons, rng, &c);
+    CHECK(c.brigades == 57);
+    CHECK(c.brigN1 == 11);
+    CHECK(c.brigN2plus == 46);
+    CHECK(rng.draws() == 1010);
+    CHECK(c.draws == 1010);
+    REQUIRE(regs.size() == 187);
+    Sha1 regDigest;
+    for (const int j : regs) {
+        const OrgRecord& r = army.orgs[size_t(j)];
+        regDigest.update(pyTuple({r.id, r.unitTypeId, r.weaponId, rowOrNone(orgWeapons[size_t(j)]), r.f6, r.f7, r.f8,
+                                  r.f9, r.f10, r.f11, r.men, r.f14}));
+    }
+    CHECK(regDigest.hex() == "ecd16e5fabe19f20837b52f2a678f29f584f470c");
+
+    std::vector<UnitRecord> units = next.units;
+    copyOrgToUnits(army, orgWeapons, units, weapons, &c);
+    CHECK(c.units == 32);
+    CHECK(c.unitsOnLevel3 == 29);
+    const auto unitDigest = [](const std::vector<UnitRecord>& us) {
+        std::string list = "[";
+        for (size_t k = 0; k < us.size(); ++k) {
+            const UnitRecord& u = us[k];
+            if (k) list += ", ";
+            list += pyTuple({u.id, u.weaponId, u.leaderId, u.u7, u.u8, u.stat10, u.stat11, u.supply});
+        }
+        Sha1 h;
+        h.update(list + "]");
+        return h.hex();
+    };
+    CHECK(unitDigest(units) == "a821eb64bcde5830ec22e8fd26c4d4c7fb42a48f");
+
+    // The driver gives the same units from the same seed.
+    CampaignArmy driven{prev.orgs, prev.leaders};
+    CrtRng driverRng(1);
+    CHECK(unitDigest(reloadRoster(driven, next, 0, tables, driverRng)) == "a821eb64bcde5830ec22e8fd26c4d4c7fb42a48f");
+    CHECK(driverRng.draws() == 1010);
+    CHECK(driven == army);
 }
