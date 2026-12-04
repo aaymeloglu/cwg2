@@ -66,6 +66,15 @@ MUTANTS = [
     ("004ad510 never fills f18", LR,
      "if (apply == Apply::kCommanderAndEmptyF18 && org.u18LeaderIdx == kNoIndex)",
      "if (false)", SPEC),
+    # DEVIATION (#197): the pool takes L's id, not his +0x84; and #189's header omission.
+    ("004ac790 pushes L's +0x84 (the faithful org-id write)", CI,
+     "return addToPool(*o2, leader(L).id);", "return addToPool(*o2, homeId);", SPEC),
+    ("633 writes the 700 header at a vacated post", CI,
+     "            if (!validLeader(s_, C)) continue;\n            header(l.side, kStrReplacementsHeader);",
+     "            header(l.side, kStrReplacementsHeader);\n            if (!validLeader(s_, C)) continue;", SPEC),
+    # The mint's name (00462f90 4630a2..46314d, 0041d5a0).
+    ("the mint's uniqueness check ignores the side", LR,
+     "return l.side == org.side && l.name == name;", "return l.name == name;", SPEC),
     # 637 retires at health 0; 640 copies 0x27 characters.
     ("637 keeps the leader's health", CI,
      "if (kind == Departure::kRetired) leader(i).health = 0;", "", SPEC),

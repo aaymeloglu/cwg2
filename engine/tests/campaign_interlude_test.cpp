@@ -240,7 +240,8 @@ TEST_CASE("heal: below 61 a leader not yet out is newly out, and his org is refi
     CHECK(p.st.orgs[kRegiment].u18LeaderIdx == p.leader(5121));  // f18 held: kept (004ad510)
     // §2.6's 633 (he is out, wounded this battle, 20..98), then §2.8's 638 and 639, each naming the
     // new commander.
-    const std::string mint = p.st.leaders[5].name;
+    const std::string mint = "Reg Leader #0";
+    CHECK(p.st.leaders[5].name == mint);
     CHECK(contains(rep.text[0], kReplacements + "Lieutenant " + mint +
                                     " has temporarily assumed command of the 15th AL Reg due to the hospitalization "
                                     "of Colonel William Oates.\n\n"
@@ -449,21 +450,32 @@ TEST_CASE("004ac790: a returning leader who is not his org's f18 goes into its p
     Army a;
     a.leaders.push_back(leaderRec(5201, "John Cussons", kCaptain));
     a.org(122).leaderPool = Pool{5201, kNoneId, kNoneId, kNoneId};
-    SECTION("room: the slot takes L's +0x84, an org id (4ac83c..4ac83e); no leader holds it here") {
+    SECTION("room: the pool takes L (DEVIATION #197; the original pushes his +0x84, an org id)") {
+        a.org(122).leaderPool = kEmptyPool;  // no org names him; his sticky +0x84 is 122
         Pass p = build(a);
+        p.L(5201).homeOrgId = 122;
         p.L(5201).outOfAction = true;
         ScriptedRng rng({});
         p.run(rng);
         CHECK(!p.L(5201).outOfAction);
         CHECK(p.st.orgs[kRegiment2].poolIdx == Pool{p.leader(5201), -1, -1, -1});
     }
-    SECTION("room, and a leader whose id equals the org id 122 takes the slot") {
+    SECTION("a leader whose id equals the org id is not pushed (the faithful write would push him)") {
+        a.org(122).leaderPool = kEmptyPool;
         a.leaders.push_back(leaderRec(122, "Odd Id", kCaptain));
+        Pass p = build(a);
+        p.L(5201).homeOrgId = 122;
+        p.L(5201).outOfAction = true;
+        ScriptedRng rng({});
+        p.run(rng);
+        CHECK(p.st.orgs[kRegiment2].poolIdx == Pool{p.leader(5201), -1, -1, -1});
+    }
+    SECTION("already in the pool: 004add00/004adca0 do not test for him, so he takes a second slot") {
         Pass p = build(a);
         p.L(5201).outOfAction = true;
         ScriptedRng rng({});
         p.run(rng);
-        CHECK(p.st.orgs[kRegiment2].poolIdx[1] == p.leader(122));
+        CHECK(p.st.orgs[kRegiment2].poolIdx == Pool{p.leader(5201), p.leader(5201), -1, -1});
     }
     SECTION("no room") {
         a.leaders.push_back(leaderRec(5202, "A", kCaptain));
@@ -487,10 +499,9 @@ TEST_CASE("returns to duty at a vacated post: no 632, no temporary commander to 
     p.st.orgs[kBrigade].commanderIdx = -1;  // the vacate dropped a mint
     ScriptedRng rng({});
     const InterludeReport rep = p.run(rng);
-    // Defaults pending team-lead's ruling: the line is omitted, but the 700 header is still written
-    // (the original writes it before testing the post); the post stays vacant until the reload.
+    // No line, and no 700 header with nothing under it; the post stays vacant until the reload.
     CHECK(!contains(rep.text[0], "has fully recovered"));
-    CHECK(contains(rep.text[0], kReplacements));
+    CHECK(!contains(rep.text[0], "Replacements"));
     CHECK(p.st.orgs[kBrigade].commanderIdx == -1);
     CHECK(!p.L(5120).outOfAction);
 }
@@ -510,12 +521,14 @@ TEST_CASE("temporary commands: 633 for a leader out, wounded this battle, health
                                     "Colonel William Oates has temporarily assumed command of Law's Bde due to the "
                                     "hospitalization of Brigadier Gen Evander Law.\n\n"));
     CHECK(p.st.orgs[kBrigade].commanderIdx == p.leader(5121));
-    SECTION("a vacated post: no line (DEVIATION #189)") {
+    SECTION("a vacated post: no line, and no header with nothing under it (DEVIATION #189)") {
         Pass q = build(a);
         q.L(5120).outOfAction = q.L(5120).woundedThisBattle = true;
         q.st.orgs[kBrigade].commanderIdx = -1;
         ScriptedRng rng2({25});
-        CHECK(!contains(q.run(rng2).text[0], "temporarily assumed"));
+        const std::string text = q.run(rng2).text[0];
+        CHECK(!contains(text, "temporarily assumed"));
+        CHECK(!contains(text, "Replacements"));
     }
 }
 

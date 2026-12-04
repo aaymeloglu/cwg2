@@ -286,7 +286,7 @@ private:
 
     // 004add00 / 004adca0: the first empty pool slot (id 99999; the port's -1) takes `id`, and
     // nothing happens when the pool is full. The id resolves to its last row, as the next
-    // resolve does; an id that names no leader leaves the slot empty here (see returnToPost).
+    // resolve does.
     bool hasFreePoolSlot(int o) const {
         for (int slot : s_.orgs[size_t(o)].poolIdx)
             if (slot == -1) return true;
@@ -312,11 +312,10 @@ private:
         if (!o2) return clearHome(L);  // 4ac7d8..4ac7f9
         if (!slotHoldsId(s_, org(*o2).u18LeaderIdx, leader(L).id)) {  // 4ac827: f18 is not L
             if (!hasFreePoolSlot(*o2)) return clearHome(L);            // 4ac84e..4ac872
-            // 4ac83c..4ac83e push L's +0x84, an ORG id, not L's id (the not-found branch below
-            // pushes T's id). Ported as written: the slot takes whatever leader holds that id,
-            // normally none. Port bound: the original's slot then holds an id no leader has and
-            // counts as occupied; the port's pool holds indices, so the slot stays empty.
-            return addToPool(*o2, homeId);
+            // DEVIATION (#197): the pool takes L. The original pushes L's +0x84, an org id
+            // (4ac7b1, 4ac83c..4ac83e), which names no leader; the not-found branch below pushes
+            // T's id, as intended.
+            return addToPool(*o2, leader(L).id);
         }
         const int T = org(*o2).commanderIdx;  // 4ac883: +0x68, the temporary commander
         // DEVIATION (#189): a vacated post has no temporary commander to send back. The original
@@ -349,11 +348,12 @@ private:
             const int C = org(o).commanderIdx;
             if (C == i) continue;  // 4ab996
             const int side = leader(i).side;
-            header(side, kStrReplacementsHeader);
-            // DEVIATION (#189): no line when the post is vacant; the original names the dropped
-            // stand-in as the temporary commander.
-            if (validLeader(s_, C))
+            // DEVIATION (#189): no line, and so no 700 header for it, when the post is vacant; the
+            // original names the dropped stand-in as the temporary commander.
+            if (validLeader(s_, C)) {
+                header(side, kStrReplacementsHeader);
                 write(side, fill(kStrReturns, {rankName(i), name(i), orgPhrase(o), rankName(C), name(C)}));
+            }
             returnToPost(i, 0);
             leader(i).outOfAction = false;
         }
@@ -367,11 +367,12 @@ private:
             if (!l.outOfAction || !l.woundedThisBattle || l.health < 20 || l.health >= 99) continue;
             const int o = leaderOrgIdx(s_, i);
             if (!validOrg(s_, o)) continue;  // port bound: the original reads +0x88 unchecked
-            header(l.side, kStrReplacementsHeader);
             const int C = org(o).commanderIdx;
-            // DEVIATION (#189): no line when the post is vacant (the original names the stand-in).
-            if (validLeader(s_, C))
-                write(l.side, fill(kStrTemporaryCommand, {rankName(C), name(C), orgPhrase(o), rankName(i), name(i)}));
+            // DEVIATION (#189): no line, and so no 700 header for it, when the post is vacant (the
+            // original names the stand-in).
+            if (!validLeader(s_, C)) continue;
+            header(l.side, kStrReplacementsHeader);
+            write(l.side, fill(kStrTemporaryCommand, {rankName(C), name(C), orgPhrase(o), rankName(i), name(i)}));
         }
     }
 
