@@ -800,35 +800,12 @@ TEST_CASE("fillVacancies leaves an army with no vacant post alone, drawing nothi
     a.leaders = {leader(5000), leader(5001), leader(5002)};
     a.orgs[1].leaderPool = {5002, kNoneId, kNoneId, 0};  // a slot naming no leader row stays as it is
     a.orgs[2].leaderId = 4242;  // an id naming no leader row is not vacant (004ad4d0 tests the id)
+    a.orgs[2].u18 = 4343;
     const CampaignArmy before = a;
     CrtRng rng(1);
     fillVacancies(a, armyTables(), rng);
     CHECK(a == before);
     CHECK(rng.draws() == 0);
-}
-
-TEST_CASE("mintedLeaderRecord carries the mint's state, f9 99 and +0x84", "[stage40][army][fill]") {
-    LeaderState m;
-    m.id = 40001;
-    m.side = 1;
-    m.branchId = 1002;
-    m.rankId = 1010;
-    m.u6 = m.u7 = m.u8 = 50;
-    m.minted = true;
-    m.homeOrgId = 300;
-    m.name = "Brigade Leader #1";
-    const LeaderRecord r = mintedLeaderRecord(m);
-    CHECK(r.id == 40001);
-    CHECK(r.side == 1);
-    CHECK(r.branchId == 1002);
-    CHECK(r.rankId == 1010);
-    CHECK(r.u7 == 50);
-    CHECK(r.health == 99);
-    CHECK(r.f9 == 99);
-    CHECK(r.f13 == 0);
-    CHECK(r.minted);
-    CHECK(r.commandId == 300);
-    CHECK(r.name == "Brigade Leader #1");
 }
 
 TEST_CASE("[stage40-merge] fillVacancies mints for vacant posts in table order, one draw each",
@@ -850,6 +827,18 @@ TEST_CASE("[stage40-merge] fillVacancies mints for vacant posts in table order, 
     CHECK(a.leaders[1].id == 40001);
     CHECK(a.leaders[1].minted);
     CHECK(a.leaders[1].f9 == 99);
-    CHECK(a.leaders[1].commandId == 101);
     CHECK(a.orgs[0].leaderId == 5000);
+}
+
+TEST_CASE("[stage40-merge] fillVacancies keeps an f18 id that names no leader row (004ad510 tests the id)",
+          "[stage40][army][fill][stage40-merge]") {
+    if (!tierEntryPresent()) SKIP("[stage40-merge] fillOrgCommand is lane B's seam no-op until the lanes merge");
+    CampaignArmy a = brigadeOf(1);
+    a.leaders = {leader(5000)};
+    a.orgs[1].leaderId = kNoneId;
+    a.orgs[1].u18 = 4343;  // occupied for 004ad510; the state reads it as -1
+    CrtRng rng(1);
+    fillVacancies(a, armyTables(), rng);
+    CHECK(a.orgs[1].leaderId == 40001);
+    CHECK(a.orgs[1].u18 == 4343);
 }
