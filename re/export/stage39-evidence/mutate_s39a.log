@@ -71,3 +71,57 @@ save-column-unchecked: killed by save_file_test.cpp
 no-resume-at-result: killed by save_file_test.cpp
 atbattleend-not-read: killed by save_file_test.cpp
 load-keeps-stale-campaign: killed by load_save_screen_test.cpp
+== 2026-12-04 09:08 at 0568a36
+baseline [stage39]: 22 test cases pass
+column-not-mirrored: killed by campaign_run_test.cpp
+draw-lost: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+won-side-swapped: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+no-ec-first-token: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+no-ec-second-token: killed by campaign_run_test.cpp
+sentinel-prefix: killed by campaign_run_test.cpp
+scan-bounded-by-marker: killed by campaign_run_test.cpp
+scan-from-file-start: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+row-match-exact: killed by campaign_run_test.cpp
+row-match-case-sensitive: killed by campaign_run_test.cpp
+marker-no-max: killed by campaign_run_test.cpp
+no-battlenum-increment: killed by campaign_corpus_test.cpp, campaign_run_test.cpp, headless_battle_test.cpp
+history-always-appends: killed by campaign_run_test.cpp
+grade-3.5-le: killed by campaign_run_test.cpp
+grade-1.5-lt: killed by campaign_run_test.cpp
+no-179-cell: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+179-any-section: killed by campaign_run_test.cpp
+179-any-row: killed by campaign_run_test.cpp
+driver-advances-on-tier: killed by headless_battle_test.cpp
+driver-accepts-campaign: killed by ai_battle_e2e_test.cpp
+save-version-ungated: killed by save_file_test.cpp
+save-column-unchecked: killed by save_file_test.cpp
+no-resume-at-result: killed by save_file_test.cpp
+atbattleend-not-read: killed by save_file_test.cpp
+load-keeps-stale-campaign: killed by load_save_screen_test.cpp
+== 2026-12-04 09:11 at 0568a36
+baseline [stage39]: 22 test cases pass
+column-not-mirrored: killed by campaign_run_test.cpp
+draw-lost: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+won-side-swapped: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+no-ec-first-token: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+no-ec-second-token: killed by campaign_run_test.cpp
+sentinel-prefix: killed by campaign_run_test.cpp
+scan-bounded-by-marker: killed by campaign_run_test.cpp
+scan-from-file-start: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+row-match-exact: killed by campaign_run_test.cpp
+row-match-case-sensitive: killed by campaign_run_test.cpp
+marker-no-max: killed by campaign_run_test.cpp
+no-battlenum-increment: killed by campaign_corpus_test.cpp, campaign_run_test.cpp, headless_battle_test.cpp
+history-always-appends: killed by campaign_run_test.cpp
+grade-3.5-le: killed by campaign_run_test.cpp
+grade-1.5-lt: killed by campaign_run_test.cpp
+no-179-cell: killed by campaign_corpus_test.cpp, campaign_run_test.cpp
+179-any-section: killed by campaign_run_test.cpp
+179-any-row: killed by campaign_run_test.cpp
+driver-advances-on-tier: killed by headless_battle_test.cpp
+driver-accepts-campaign: killed by ai_battle_e2e_test.cpp
+save-version-ungated: killed by save_file_test.cpp
+save-column-unchecked: killed by save_file_test.cpp
+no-resume-at-result: killed by save_file_test.cpp
+atbattleend-not-read: killed by save_file_test.cpp
+load-keeps-stale-campaign: killed by load_save_screen_test.cpp
