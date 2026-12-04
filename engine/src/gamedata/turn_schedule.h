@@ -21,6 +21,10 @@ namespace cwg2 {
 // in the whole battle-rendering stack (TileSet/MapRenderer/UnitSpriteSet/...)
 // the way including battle_screen.h for them would.
 bool turnScheduleIsNight(const GameDataPaths& paths, int scheduleIndex);
+// TURNTIME.TXT column 2 (the dword at [idx*0x14 + 0x7d0d20]) at `scheduleIndex`: 0 day (7:00..18:30),
+// 1 night, 2 dawn (6:00), 3 dusk (19:00). nullopt for an index off the table. The readers below and
+// TurnController::isDayHalf all read this one field.
+std::optional<int> turnSchedulePeriod(const GameDataPaths& paths, int scheduleIndex);
 
 // Total turns in the battle: (ltime - ftime) + daySpan * g_NumTurns + 1
 // (docs/formats/scf.md, loader constant 00470410), where g_NumTurns is

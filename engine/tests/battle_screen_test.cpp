@@ -3624,6 +3624,131 @@ TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndT
     CHECK(mgr.lastRequested == GamePhase::MainMenu);
 }
 
+// --- #108: the held-hex accrual at the half end ------------------------------
+
+namespace {
+
+// makeTestModel with the Union unit moved to (25,25), far from everything, and a VP pair on each
+// side's own hex (owners stamped by the occupants). The fixture's TURNTIME rows 0 and 1 are day.
+BattleModel vpAccrualModel() {
+    BattleModel m = makeTestModel();
+    m.state.moveUnit(*m.state.stateIndexForRoster(1), 2525);  // roster index 1: the Union unit
+    m.state.vpOwner[2525] = 1;
+    rules_test::hexRef(m.set.map, 505).list8 = {12, 0};
+    rules_test::hexRef(m.set.map, 2525).list8 = {0, 20};
+    m.state.vpAccrued = m.state.vpHexValue = {200, 100};  // a .SCF seed
+    return m;
+}
+void enterPastOpeningModal(BattleScreen& s, Harness& h) {
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening modal (turn 1, side 0)
+}
+
+}  // namespace
+
+TEST_CASE("#108: ending a half accrues the ending side's held VP hexes once, after the day drift") {
+    Harness h;
+    BattleScreen s(vpAccrualModel());
+    enterPastOpeningModal(s, h);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
+    const BattleState& st = s.model().state;
+    REQUIRE(st.currentSide == 1);
+    // No enemy within 5 of 505 on a day half: 12 drifts to 11 before it is added. Side 1 is untouched.
+    CHECK(st.vpPairAt(s.model().set.map, 505) == std::array<int, 2>{11, 0});
+    CHECK(st.vpFromHexes == std::array<int, 2>{11, 0});
+    CHECK(st.vpAccrued == std::array<int, 2>{211, 100});
+    CHECK(st.vpHexValue == std::array<int, 2>{211, 100});
+}
+
+TEST_CASE("#108: the last half's accrual lands before the battle-end check, on the human and AI paths") {
+    for (bool aiPath : {false, true}) {
+        Harness h;
+        RecordingScreenManager mgr;
+        h.ctx.screens = &mgr;
+        BattleScreen s(vpAccrualModel());
+        enterPastOpeningModal(s, h);
+        BattleModel& m = BattleScreenTestApi::modelForTest(s);
+        m.state.turn = battleTurnCount(h.ctx.paths, m.set.info);  // 2: the final turn
+        m.state.currentSide = 1;                                   // its second half
+        if (aiPath) {
+            s.devFinishEndTurn(h.ctx);  // AiTurnDriver::endHalf's path
+        } else {
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+            REQUIRE(s.resupplyModalOpen());
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        }
+        REQUIRE(s.overlayOpen());  // the endgame report: the turn limit ended it
+        CHECK(m.state.currentSide == 1);  // no flip
+        CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 19});
+        CHECK(m.state.vpAccrued == std::array<int, 2>{200, 119});
+    }
+}
+
+TEST_CASE("#108: an elimination end skips the accrual (either side emptied); a turn-limit end keeps it") {
+    enum class End { kOwnEliminated, kEnemyEliminated, kTurnLimit };
+    for (End end : {End::kOwnEliminated, End::kEnemyEliminated, End::kTurnLimit}) {
+        Harness h;
+        RecordingScreenManager mgr;
+        h.ctx.screens = &mgr;
+        BattleScreen s(vpAccrualModel());
+        enterPastOpeningModal(s, h);
+        BattleModel& m = BattleScreenTestApi::modelForTest(s);
+        REQUIRE(m.state.currentSide == 0);
+        if (end == End::kOwnEliminated) {
+            m.state.units[*m.state.stateIndexForRoster(0)].men = 0;  // the Confederacy's only unit
+        } else if (end == End::kEnemyEliminated) {
+            m.state.units[*m.state.stateIndexForRoster(1)].men = 0;  // the Union's only unit
+        } else {
+            m.state.turn = battleTurnCount(h.ctx.paths, m.set.info);
+            m.state.currentSide = 1;
+        }
+        s.devFinishEndTurn(h.ctx);
+        REQUIRE(s.overlayOpen());
+        if (end == End::kTurnLimit) {
+            CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 19});
+            CHECK(m.state.vpAccrued == std::array<int, 2>{200, 119});
+        } else {
+            // 46c810's nested 004bf710 runs with [0x4ed160] = 1: no 0045a8a0 for the ending half (505's 12).
+            CHECK(m.state.vpFromHexes == std::array<int, 2>{0, 0});
+            CHECK(m.state.vpAccrued == std::array<int, 2>{200, 100});
+        }
+    }
+}
+
+TEST_CASE("End Turn clears undo: the 'T' command's input_SubmitCommand flushes the pending snapshot") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    enterPastOpeningModal(s, h);
+    REQUIRE(*s.model().selectedUnit == 0);
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // move the Confederate unit
+    REQUIRE(s.model().state.units[0].hexId == 506);
+    REQUIRE_FALSE(s.undoEmpty());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
+    REQUIRE(s.model().state.currentSide == 1);
+    CHECK(s.undoEmpty());  // 44bbd5..44bc04: [0x4f2788] = 0 before the half advances
+}
+
+TEST_CASE("#108 report rows: mid-battle = the live 00430c70 scan, endgame = pts_from_VPs") {
+    Harness h;
+    BattleScreen s(vpAccrualModel());
+    enterPastOpeningModal(s, h);
+    BattleModel& m = BattleScreenTestApi::modelForTest(s);
+    m.state.vpFromHexes = {7, 3};
+    const ReportInputs mid = BattleScreenTestApi::reportInputsForTest(s, ReportMode::kMidBattle);
+    CHECK(mid.controlledVpHexValue == std::array<int, 2>{12, 20});
+    CHECK(mid.vpAccrued == std::array<int, 2>{200, 100});
+    m.state.setVpPair(505, {30, 0});
+    CHECK(BattleScreenTestApi::reportInputsForTest(s, ReportMode::kMidBattle).controlledVpHexValue ==
+          std::array<int, 2>{30, 20});
+    const ReportInputs end = BattleScreenTestApi::reportInputsForTest(s, ReportMode::kEndgame);
+    CHECK(end.vpFromHexes == std::array<int, 2>{7, 3});
+}
+
 // --- Stage 6 Task 14: the battle menu bar ------------------------------------
 
 namespace {

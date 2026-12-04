@@ -13,6 +13,7 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
+#include "rules/vp_accrual.h"
 #include "shell/combat_log.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -278,19 +279,34 @@ void BattleScreen::endTurn(AppContext& ctx) {
 }
 
 void BattleScreen::finishEndTurn(AppContext& ctx) {
-    // Stage 6 Task 13: the battle-end check runs on `state` as it stands NOW --
-    // currentSide == the side that just acted, BEFORE endHalf's flip -- exactly
-    // the point turn.h's checkBattleEnd documents (the original evaluates
-    // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A
-    // decisive result routes to the endgame report instead of advancing.
+    // 004bf710 closes the ending side's half first: its arrivals, then the held-hex VP accrual and
+    // drift (0045a8a0 at 4bf7bf, #108), both ahead of the flip and the battle-end check, so the last
+    // half's accrual counts in the grade. The day test reads the ending half's schedule row.
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
+    // The 'T' command goes through input_SubmitCommand (004c3e6c, 004d00e9 after 0044c1a0 builds tag 0x54),
+    // whose entry (44bbd5..44bc04) flushes a pending undo snapshot and clears [0x4f2788]: no undo crosses
+    // the half boundary, for the human as for the AI (AiTurnDriver::endHalf).
+    undo_.clear();
+    hud_.setUndoEnabled(false);
+    // An elimination end closes no half: the delete that empties a side (0046c670 -> 46c810) sets
+    // [0x4ed160] = 1 and re-enters 004bf710, and that one flag skips both the ending side's 004c0070
+    // arrivals and per-unit loop (4bf72d) and the accrual 0045a8a0 (4bf7b0) (pins-vp.md §2). Port bound:
+    // the port sees the elimination here at End Turn rather than mid-half.
+    std::vector<ArrivalInfo> endingSideArrivals;
+    if (!eitherSideEliminated(model_.state))
+        endingSideArrivals = TurnController::closeHalf(model_.state, input_.ruleTables(),
+                                                       TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state));
+    // Stage 6 Task 13: the battle-end check runs with currentSide == the side that just acted, BEFORE
+    // the flip -- the point turn.h's checkBattleEnd documents (the original evaluates
+    // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A decisive result routes
+    // to the endgame report instead of advancing.
     const BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
     if (end.over) {
         openEndgameReport(ctx, end, totalTurns);
         return;
     }
     // Stage 8 W1-C: turn/half stamp for the half that just ENDED -- captured
-    // BEFORE endHalf's own flip (this function's own citation, just above,
+    // BEFORE startNextHalf's own flip (this function's own citation, just above,
     // on why checkBattleEnd already reads state at this same point).
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
@@ -299,12 +315,12 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     input_.resetCharge(0);
     input_.resetCharge(1);
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
-    // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. endHalf runs it
+    // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. startNextHalf runs it
     // after the flip and before 004c02d0's arrivals and resets, the original's order (#80).
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
-    const EndHalfResult result = TurnController::endHalf(
-        model_.state, input_.ruleTables(),
+    const EndHalfResult result = TurnController::startNextHalf(
+        model_.state, input_.ruleTables(), std::move(endingSideArrivals),
         [this](BattleState& state) {
             return sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map,
                                             tileInfo_, terrFx_, transFx_, input_.statRollInputsForRules())
@@ -433,7 +449,9 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
     ReportInputs in;
     in.mode = mode;
     in.losses = model_.state.losses;
-    in.vpHexValue = model_.state.vpHexValue;
+    for (int side = 0; side < 2; ++side)
+        in.controlledVpHexValue[size_t(side)] = controlledVpHexValue(model_.state, model_.set.map, side);
+    in.vpFromHexes = model_.state.vpFromHexes;
     in.vpAccrued = model_.state.vpAccrued;
     in.turn = model_.state.turn;
     in.totalTurns = totalTurns;

@@ -53,7 +53,7 @@ Out-of-scope findings are issue drafts at the end (the AI's `orig_VP` strategy h
    (victory_pts, grade), `[0x4ec1a4]` (the `.SCF` `VP=` field) and `[0x7d0fb8]` (pts_from_VPs).
 4. Drift, day only (TURNTIME column 2 == 0; dawn/dusk 2/3 and night 1 skip), owned (owner != 2), `list8`
    sum > 0: with an enemy first-occupant within hex distance 5, the owner's own slot gains
-   `min(5, ceilAway(v × 0.025f))` and becomes 50 if the result passes 100; with no enemy near, both slots
+   `min(5, ceilAway(v × 0.025f))` and becomes 50 if that slot's new value passes 100 (the slot, not the pair's sum: `45aa1c..45aa25`); with no enemy near, both slots
    lose 1, floored at 0. Only hexes the ending side owns change. Exact rounding matters: v = 40 gives +2, not 1.
 5. `.SCF` `VP=a,b` is parsed into `[0x4ec1a4]` (struct `+0x84c`, `472241`), and the loader copies it into
    `[0x7d0fb0]` (`405512..405522`) after zeroing `0x7d0f70..0x7d0fbf` (so `[0x7d0fb8]` starts 0). The port
@@ -121,10 +121,15 @@ Out-of-scope findings are issue drafts at the end (the AI's `orig_VP` strategy h
   executor), `4b6e89` in `004b6cd0`, `4b702d` in `004b6f00`, `4c214b` in `004c1ff0`, `4c47e3` in `004c4050`
   (state_AdvanceTurnLocal), and `4c0006` in `004bf710` itself (bytes for the sites; roles decomp). With
   `[0x4ed160] == 0` each accrues once.
-- **A skipped half accrues too.** At the end of `004bf710`, when the new side's move queue is empty
-  (`4bffe0 cmp [0x5e1730], -1; jne`), it shows notice `0x66` and calls `004bf710(-1)` again (`4bffe9..4c0006`)
-  (bytes; "queue empty" from decomp `00449cb0`). With `[0x4ed160] == 0` that nested call accrues and drifts for the
-  side whose half was skipped. Whether the port models this skip was not checked.
+- **A skipped half accrues too.** At the end of `004bf710`, when the new side has no opening unit
+  (`4bffe0 cmp [0x5e1730], -1; jne`), it shows notice `0x66` and calls `004bf710(-1)` again (`4bffe9..4c0006`).
+  `[0x5e1730]` is the selected unit, set from `00449cb0`'s opening-unit pick (`4bff05 call 00449cb0`,
+  `4bff0d..4bff12` copies `[0x5863e0]` into it), not a move queue (bytes). With `[0x4ed160] == 0` that nested call
+  accrues and drifts for the side whose half was skipped.
+  **Port (Stage 38 lane B):** no auto-skip. When nothing is selectable at a half start,
+  `BattleScreen::selectFirstPlayerUnit` only clears the selection; there is no notice and no nested advance. The VP
+  effect is nil: the empty half still ends once, through `finishEndTurn` → `closeHalf`, at the same schedule row the
+  nested call would read, so it accrues and drifts exactly once either way.
 - **Loop** (bytes `45a8a3..45a948`): col `0..[0x518630)-1` outer, row `0..[0x518634)-1` inner (`jl`, exclusive).
   Per cell: `[+0x98] + [+0x9c] != 0` → skip (`45a8e5..45a8ea`). Else `call 0045a960(col, row, side)` (`45a8f3`), then
   owner `[+0x3c] == side` (`45a8fb cmp [ebx-0x60], edi`) → `eax = list8[side]` read **after** the call (`45a900`) and
@@ -143,7 +148,7 @@ Out-of-scope findings are issue drafts at the end (the AI's `orig_VP` strategy h
 3. `0045aa70(owner, col, row, 5)` (`45a9d9..45a9de`; `eax` = owner from `45a9b4`).
 4. Non-zero (enemy near): for slot `i` in 0,1: only when `i == side` **and** owner `== side` (`45a9f0`, `45a9f4`):
    `inc = 00475280((double)(list8[i] × [0x5811a8]))` (`fild; fmul dword; fstp qword`, `45a9fc..45aa0a`),
-   `inc = min(inc, 5)` (`45aa12 cmp eax,5; jle`), `list8[i] += inc`; if the sum `> 100` → `list8[i] = 50`
+   `inc = min(inc, 5)` (`45aa12 cmp eax,5; jle`), `list8[i] += inc`; if the new `list8[i]` `> 100` (`45aa1c add eax,[edi]; mov [edi],eax; cmp eax,0x64`, the slot, not the sum) → `list8[i] = 50`
    (`45aa20..45aa25`). Return.
 5. Zero (no enemy near): owner `== side` (`45aa40`) → both slots: `v -= 1`, negative → 0 (`45aa4d..45aa54`, `jns`).
    Owner `!= side` → nothing.
