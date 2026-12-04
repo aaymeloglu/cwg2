@@ -325,6 +325,11 @@ void BriefingScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
                 objectivesOnClose_(ctx);
                 return;
             }
+            // In a campaign Escape does nothing. Port-designed: the original's Escape/BACK on a campaign
+            // 0x3e2 is not pinned (pins-screens.md §2.7 covers START only), and from battle 2 on the
+            // briefing is reached from the Battle phase (result screen -> continueCampaign), so going
+            // back would rebuild a Battle with no pendingBattle and soft-lock the player.
+            if (ctx.campaign) return;
             if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());  // = BACK
             return;
         }

@@ -475,3 +475,22 @@ TEST_CASE("BriefingScreen Escape returns to the caller (previousPhase)", "[brief
     CHECK(*rec.lastRequested == GamePhase::ScenarioSelect);
     CHECK_FALSE(s.started());
 }
+
+TEST_CASE("Stage 39: in a campaign, Escape on the briefing does nothing (port-designed: BACK would rebuild "
+          "the Battle phase it came from, with no pendingBattle)",
+          "[briefing]") {
+    Harness h;
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::Battle;  // battle 2 on: result screen -> continueCampaign -> briefing
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BriefingScreen s(makeTestModel());
+    s.enter(h.ctx);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK_FALSE(rec.lastRequested.has_value());
+    CHECK_FALSE(s.started());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // START still works
+    CHECK(rec.lastRequested == GamePhase::Battle);
+    CHECK(s.started());
+}
