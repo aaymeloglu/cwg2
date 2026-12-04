@@ -1,0 +1,11 @@
+== 2026-12-04 16:59 at 6f3bc33 (lane C)
+baseline [stage41]: 11 test cases pass
+f14-ignores-men-at-removal: killed by campaign_writeback_test.cpp
+f24-not-set: killed by campaign_run_test.cpp, campaign_writeback_test.cpp
+190-no-zeroing: killed by campaign_run_test.cpp, campaign_writeback_test.cpp
+pair-last-unit-only: killed by campaign_writeback_test.cpp
+pair-brigade-not-summed: killed by campaign_run_test.cpp, campaign_writeback_test.cpp
+mean-truncates: killed by campaign_run_test.cpp, campaign_writeback_test.cpp
+removed-not-first: killed by campaign_writeback_test.cpp
+aggregate-at-scale-2: killed by campaign_writeback_test.cpp
+battle-end-skips-unit-pass: killed by campaign_run_test.cpp
