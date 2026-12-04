@@ -99,6 +99,26 @@ TEST_CASE("buildBattleState seeds dug-in from .UDT field 25, not field 26 [RE 00
     CHECK(st.units[1].dugIn == false);
 }
 
+TEST_CASE("buildBattleState seeds the combat counter from .UDT field 26, unclamped, and menAtStart from men, "
+          "reinforcements included [RE 00405ff0 case 0x1a, 40634a]",
+          "[stage41]") {
+    UnitRecord onBoard = makeUnitWithStats(1000, 0, 512, 0, /*men=*/321, /*origMen=*/400);
+    onBoard.raw[26] = "7";
+    onBoard.raw[25] = "0";
+    // 40634a is a plain atoi store: a value past the tails' cap of 40 loads as is.
+    UnitRecord pending = makeUnitWithStats(1001, 1, 99999, /*arrivalTurn=*/3, /*men=*/650, /*origMen=*/700);
+    pending.raw[26] = "55";
+    const BattleState st = buildBattleState(makeSet({onBoard, pending}));
+    REQUIRE(st.units.size() == 1);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+    CHECK(st.units[0].combatCounter == 7);
+    CHECK_FALSE(st.units[0].dugIn);
+    CHECK(st.units[0].menAtStart == 321);
+    CHECK(st.units[0].menAtRemoval == -1);
+    CHECK(st.pendingReinforcements[0].combatCounter == 55);
+    CHECK(st.pendingReinforcements[0].menAtStart == 650);
+}
+
 TEST_CASE("corpus: BULL1's Boone's Sharpshooters start dug in, as the oracle shows [RE 00405ff0; #205]",
           "[stage41][corpus]") {
     const std::filesystem::path root = cwg2::test::corpusDataRoot();
