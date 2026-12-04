@@ -47,7 +47,7 @@ MUTANTS = [
      "kind == Departure::kRetired || vacant;", SPEC),
     # The minted flag (00462f90 463072).
     ("the mint sets no +0x98", LR,
-     "    minted.minted = true;                    // 463072", "", SPEC),
+     "minted.minted = true;", "minted.minted = false;", SPEC),
     # woundedThisBattle (00462cf0 bands; the 004ab480 cleanup).
     ("00462cf0 sets no +0x94", LR, "        leader.woundedThisBattle = true;\n", "", SPEC),
     ("the interlude leaves +0x94 set", CI,
