@@ -253,6 +253,30 @@ TEST_CASE("heal: below 61 a leader not yet out is newly out, and his org is refi
     CHECK(p.L(5122).health == 99);
 }
 
+TEST_CASE("heal: the threshold is health < 61 (4acc9a, 4accba), and +0x94 is set below it even for a leader "
+          "already out",
+          "[stage40][interlude]") {
+    Army a;
+    a.leaders.push_back(leaderRec(5201, "John Cussons", kCaptain));
+    a.org(121).leaderPool = Pool{5201, kNoneId, kNoneId, kNoneId};  // 121's fill ends in tier 1
+    a.leader(5121).health = 85;  // -25 -> 60: out
+    a.leader(5122).health = 86;  // -25 -> 61: not out
+    a.leader(5120).health = 70;  // already out: -25 -> 45, wounded this battle, no fill
+    Pass p = build(a);
+    p.L(5120).outOfAction = true;
+    const int sheffield = p.leader(5122);
+    p.st.orgs[kBrigade].commanderIdx = sheffield;  // Law was replaced in an earlier battle
+    ScriptedRng rng({0});
+    const InterludeReport rep = p.run(rng);
+    CHECK(p.L(5121).outOfAction);
+    CHECK(p.st.orgs[kRegiment].commanderIdx == p.leader(5201));
+    CHECK(!p.L(5122).outOfAction);
+    CHECK(p.st.orgs[kBrigade].commanderIdx == sheffield);  // no refill for one already out
+    // +0x94 is read by §2.6 before the cleanup: 633 for Law (out, wounded, 45).
+    CHECK(contains(rep.text[0], "Colonel James Sheffield has temporarily assumed command of Law's Bde due to the "
+                                "hospitalization of Brigadier Gen Evander Law.\n\n"));
+}
+
 // --- §2.4 promotions ---------------------------------------------------------------------------
 
 TEST_CASE("promotions (004ac990): one rank toward the BRANCH target, nine rand()%3 gains, the line under the "
