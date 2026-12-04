@@ -79,7 +79,7 @@ WalkCounts walk(const BattleTable& table, int side, const std::set<std::string>&
 
 }  // namespace
 
-TEST_CASE("corpus: every campaign path, both sides, every column, matches btl_walk.py", "[corpus]") {
+TEST_CASE("corpus: every campaign path, both sides, every column, matches btl_walk.py", "[corpus][stage39]") {
     const fs::path root = cwg2::test::corpusDataRoot();
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};

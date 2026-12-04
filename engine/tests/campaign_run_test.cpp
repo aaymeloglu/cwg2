@@ -38,7 +38,7 @@ CampaignRun runAt(const BattleTable& t, int side, const std::string& stem, int b
 
 }  // namespace
 
-TEST_CASE("BTL keeps its markers and each row's section, in file order") {
+TEST_CASE("BTL keeps its markers and each row's section, in file order", "[stage39]") {
     const BattleTable t = parse(kHeader + marker(1) + row("A1", {"B", "B", "B", "B", "B"}) + marker(2) +
                                 row("B", {"EC", "EC", "EC", "EC", "EC"}) + row("C", {"EC", "EC", "EC", "EC", "EC"}) +
                                 marker(3) + row("", {"1", "2", "3", "4", "5"}));
@@ -54,7 +54,7 @@ TEST_CASE("BTL keeps its markers and each row's section, in file order") {
     CHECK(firstBattleStem(t) == "A1");
 }
 
-TEST_CASE("#179: only ALLWEST.BTL's #Battle9 2Vicks5 Union Major cell is corrected") {
+TEST_CASE("#179: only ALLWEST.BTL's #Battle9 2Vicks5 Union Major cell is corrected", "[stage39]") {
     const std::string body = kHeader + marker(8) +
                              row("2Vicks5", {"3Vicks3h", "3Vicks3h", "3Vicks4", "3Vicks4", "EC 3Vicks5"}) +
                              marker(9) +
@@ -66,14 +66,14 @@ TEST_CASE("#179: only ALLWEST.BTL's #Battle9 2Vicks5 Union Major cell is correct
     CHECK(other.rows[1].outcome[4].next == "EC Stones4");
 }
 
-TEST_CASE("outcomeColumn: side 0 keeps the tier, side 1 mirrors it (pins-flow G2)") {
+TEST_CASE("outcomeColumn: side 0 keeps the tier, side 1 mirrors it (pins-flow G2)", "[stage39]") {
     for (int tier = 1; tier <= 5; ++tier) {
         CHECK(outcomeColumn(tier, 0) == tier);
         CHECK(outcomeColumn(tier, 1) == 6 - tier);
     }
 }
 
-TEST_CASE("advance: won/lost by side, a draw is won for both (004aa150)") {
+TEST_CASE("advance: won/lost by side, a draw is won for both (004aa150)", "[stage39]") {
     // Every column "L W": the lost pick is L, the won pick is the choice of both.
     const BattleTable t = parse(kHeader + marker(1) + row("S", {"L W", "L W", "L W", "L W", "L W"}));
     const struct { int side, column; bool won; } cases[] = {
@@ -98,7 +98,7 @@ TEST_CASE("advance: won/lost by side, a draw is won for both (004aa150)") {
     }
 }
 
-TEST_CASE("advance: EC token rules and exact sentinels (004aa150, 0042d020)") {
+TEST_CASE("advance: EC token rules and exact sentinels (004aa150, 0042d020)", "[stage39]") {
     // Columns from side 0: 1..3 won, 4..5 lost.
     const BattleTable t =
         parse(kHeader + marker(1) + row("S", {"EC X", "X EC", "ECX Y", "EC X", "X  Y "}));
@@ -130,7 +130,7 @@ TEST_CASE("advance: EC token rules and exact sentinels (004aa150, 0042d020)") {
     CHECK(advanceCampaign(r4, 4).nextStem == "ECa");
 }
 
-TEST_CASE("advance: the row is a case-insensitive prefix match from the marker to EOF (004a6590)") {
+TEST_CASE("advance: the row is a case-insensitive prefix match from the marker to EOF (004a6590)", "[stage39]") {
     const BattleTable t = parse(kHeader + marker(1) + row("Cross1", {"Early", "E", "E", "E", "E"}) +
                                 marker(2) + row("CROSS1b", {"Wrong", "E", "E", "E", "E"}) +
                                 row("Cross1", {"Right", "E", "E", "E", "E"}) + marker(3) +
@@ -147,7 +147,7 @@ TEST_CASE("advance: the row is a case-insensitive prefix match from the marker t
     CHECK(early.battleNum == 3);
 }
 
-TEST_CASE("advance: the marker seek uses max(1, n) and fails when absent") {
+TEST_CASE("advance: the marker seek uses max(1, n) and fails when absent", "[stage39]") {
     const BattleTable t = parse(kHeader + marker(1) + row("S", {"N", "N", "N", "N", "N"}));
     CampaignRun neg = runAt(t, 0, "S", -1);  // -1 + 1 = 0 -> #Battle1
     CHECK(advanceCampaign(neg, 3).nextStem == "N");
@@ -157,7 +157,7 @@ TEST_CASE("advance: the marker seek uses max(1, n) and fails when absent") {
     CHECK_THROWS(advanceCampaign(past, 6));
 }
 
-TEST_CASE("commitBattleChoice makes the pick current and clears the choices") {
+TEST_CASE("commitBattleChoice makes the pick current and clears the choices", "[stage39]") {
     CampaignRun run;
     run.pendingChoices = {"A", "B"};
     commitBattleChoice(run, "B");
@@ -165,7 +165,7 @@ TEST_CASE("commitBattleChoice makes the pick current and clears the choices") {
     CHECK(run.pendingChoices.empty());
 }
 
-TEST_CASE("recordBattle accumulates totals and keys history by full name (00430da0, 004aa710)") {
+TEST_CASE("recordBattle accumulates totals and keys history by full name (00430da0, 004aa710)", "[stage39]") {
     CampaignRun run;
     recordBattle(run, "First", 2, {10, 20}, {1, 2}, {5, 6});
     recordBattle(run, "Second", 4, {1, 1}, {1, 1}, {1, 1});
@@ -178,7 +178,7 @@ TEST_CASE("recordBattle accumulates totals and keys history by full name (00430d
     CHECK(run.history[1] == CampaignBattleRecord{"Second", 4});
 }
 
-TEST_CASE("startCampaign starts empty, at battle 0, on the first stem (DEVIATION #180)") {
+TEST_CASE("startCampaign starts empty, at battle 0, on the first stem (DEVIATION #180)", "[stage39]") {
     const BattleTable t = parse(kHeader + marker(1) + row("Opening", {"N", "N", "N", "N", "N"}));
     const CampaignRun run = startCampaign(CampaignInfo{}, t, 1);
     CHECK(run.side == 1);
@@ -190,7 +190,7 @@ TEST_CASE("startCampaign starts empty, at battle 0, on the first stem (DEVIATION
     CHECK(run.vp == std::array<int, 2>{});
 }
 
-TEST_CASE("campaignGrade: the history mean against 1.5/2.5/3.5/4.5 (004019b0)") {
+TEST_CASE("campaignGrade: the history mean against 1.5/2.5/3.5/4.5 (004019b0)", "[stage39]") {
     auto grade = [](std::vector<int> columns) {
         CampaignRun run;
         for (size_t i = 0; i < columns.size(); ++i) run.history.push_back({std::to_string(i), columns[i]});

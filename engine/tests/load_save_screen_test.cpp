@@ -745,7 +745,7 @@ TEST_CASE("corpus: enter renders without throwing", "[corpus]") {
 }
 
 TEST_CASE("corpus: Load resumes a campaign save's campaign and clears it for a standalone save [Stage 39]",
-          "[corpus]") {
+          "[corpus][stage39]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     const GameDataPaths corpusPaths{corpusRoot()};
     const ScenarioSet set = loadScenarioSet(corpusPaths, corpusPaths.scenarioDir() / "BULL1.NSC");
