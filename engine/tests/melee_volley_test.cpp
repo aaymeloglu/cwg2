@@ -489,9 +489,13 @@ TEST_CASE("Odd +0xac values (the 48cd74 quirk): 5 deletes the attacker at the wr
         BattleState& st = model.state;
         st.units[0].outcomeCode = kOutcomeRemoved;
         const LossTotals before = st.losses;
+        const int startMen = st.units[0].men;
         const AttackResult r = attackOnce(st, t);
         REQUIRE(r.ok);
         CHECK(st.units[0].men == 0);
+        // #172 (plan choice 5, faithful): 004ae1d0 records the men it held at the delete, after the fire.
+        CHECK(st.units[0].menAtRemoval == startMen - (r.attackerCasualties - r.attackerTrappedStrength));
+        CHECK(st.units[0].menAtRemoval > 0);
         CHECK(st.unitsAt(kAttackerHex).empty());
         CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
         CHECK(st.losses.eliminated == before.eliminated);
@@ -728,6 +732,9 @@ TEST_CASE("Two-defender exchange 2: a defender flagged in exchange 1 neither fir
         CHECK(attackerHotLead == 6);   // D0's and D1's shots in exchange 1, D0's alone in exchange 2
         CHECK(d1Plain.defensesThisTurn == 1);  // the one-exchange tail visits every slot
         CHECK(d1Charged.defensesThisTurn == (rear ? 0 : 1));
+        // The +0xd4 step walks the same list (#140): 48c39d steps D1, 48dd58 skips it.
+        CHECK(d1Plain.combatCounter == 2);
+        CHECK(d1Charged.combatCounter == (rear ? 0 : 2));
     }
 }
 
@@ -1007,6 +1014,26 @@ TEST_CASE("The Charge credit lands before CR 0x18's clamp: unit zero charging fr
     CHECK(model.state.units[0].historyStat == 15);
 }
 
+namespace {
+// #64's board: D0 (index 1, 2500 men) and D1 (index 2: 400 men, stats 94) both hold before the fire, and
+// exchange 1's fire takes D1 under its threshold. Every hex but the attacker's and the target is unresolved,
+// so D1's exchange-1 resolution traps it while D0 holds the hex and a Charge goes on.
+BattleModel trappedInExchangeOneBoard(CombatFixture& t) {
+    for (int col = 0; col < 6; ++col)
+        for (int row = 0; row < 6; ++row) {
+            const int h = hexIdOf(col, row);
+            if (h != kAttackerHex && h != kDefenderHex) setHexTerrain(hexRef(t.map, h), -1, t.tileInfo);
+        }
+    BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
+                                               {2000, 1, kDefenderHex, 9001, 501, 2500},
+                                               {2001, 1, kDefenderHex, 9001, 501, 400}});
+    for (BattleUnit& u : model.state.units) standInLine(u);
+    BattleUnit& d1 = model.state.units[2];
+    d1.stat7 = d1.stat8 = d1.stat10 = d1.stat11 = 94;
+    return model;
+}
+}  // namespace
+
 TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits out -- it neither fires nor is shot "
           "nor pays supply, is not placed back, and the tail deletes it (DEVIATION: the original keeps its men, 498cc1..498e53)",
           "[stage24][exchange2]") {
@@ -1018,17 +1045,7 @@ TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits ou
     // back undeleted (re/notes/combat.md "Stage 16 T4 port bounds"). Ported as intended: a trapped unit is gone.
     const auto run = [](bool charge) {
         CombatFixture t;
-        for (int col = 0; col < 6; ++col)
-            for (int row = 0; row < 6; ++row) {
-                const int h = hexIdOf(col, row);
-                if (h != kAttackerHex && h != kDefenderHex) setHexTerrain(hexRef(t.map, h), -1, t.tileInfo);
-            }
-        BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
-                                                   {2000, 1, kDefenderHex, 9001, 501, 2500},
-                                                   {2001, 1, kDefenderHex, 9001, 501, 400}});
-        for (BattleUnit& u : model.state.units) standInLine(u);
-        BattleUnit& d1 = model.state.units[2];
-        d1.stat7 = d1.stat8 = d1.stat10 = d1.stat11 = 94;
+        BattleModel model = trappedInExchangeOneBoard(t);
         const AttackResult r = attackOnce(model.state, t, charge ? chargeOptions() : AttackOptions{});
         REQUIRE(r.ok);
         REQUIRE(r.defenderPreFireOutcome[0] == 0);
@@ -1063,6 +1080,28 @@ TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits ou
     CHECK(charged.units[2].supply == plain.units[2].supply);
 }
 
+TEST_CASE("#64 and the +0xd4 step: a defender trapped (unflagged) in exchange 1 of a held Charge gains +2 in "
+          "0048aba0's exchange-2 tail, and none in 0048c510's (DEVIATION: the original's 48dd58 steps it)",
+          "[stage41][counter][exchange2]") {
+    for (const bool rear : {false, true}) {
+        CAPTURE(rear);
+        CombatFixture t;
+        BattleModel model = trappedInExchangeOneBoard(t);
+        if (rear) model.state.units[1].attackedFromDir.fill(true);
+        const AttackResult r = attackOnce(model.state, t, chargeOptions());
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
+        REQUIRE(r.exchanges == 2);
+        REQUIRE(r.defenderPreFireOutcome[1] == 0);  // unflagged: the original's 48dd0a would visit it
+        const BattleUnit& d1 = model.state.units[2];
+        REQUIRE(d1.outcomeCode == kOutcomeRemoved);
+        // 0048aba0's exchange-2 tail (48c39d) steps every slot, a removed one included. In 0048c510 the port's
+        // flag (DEVIATION #64) drops it from the tail list.
+        CHECK(d1.combatCounter == (rear ? 0 : 2));
+        CHECK(model.state.units[0].combatCounter == 2);
+    }
+}
+
 TEST_CASE("#64 0048c510 exchange 2: a defender flagged and trapped in exchange 1 is still deleted (DEVIATION: "
           "the original's exchange-2 tail 48dd0a skips flagged slots, so it never deletes it)",
           "[stage24][exchange2]") {
@@ -1083,6 +1122,10 @@ TEST_CASE("#64 0048c510 exchange 2: a defender flagged and trapped in exchange 1
     // whenever the trap does; they pin that no 48dd0a-style skip is ever added.
     CHECK(model.state.removalsPendingThisAttack.empty());
     CHECK(model.state.removedFromRoster(d1));
+    // Flagged in exchange 1, it gains no +0xd4 in the exchange-2 tail, as in the original (48dd0a skips 48dd58);
+    // the attacker gains its +2 (48ddd2).
+    CHECK(d1.combatCounter == 0);
+    CHECK(model.state.units[0].combatCounter == 2);
 }
 
 TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's Casualties counters "

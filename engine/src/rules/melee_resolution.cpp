@@ -326,7 +326,9 @@ struct MeleeExchange {
                 if (trapped) in.menBeforeRemoval.emplace_back(d, r.morale.retreat.menBeforeRemoval);
                 // DEVIATION (#64): a slot trapped in exchange 1 sits out exchange 2 as a flagged slot does
                 // (no shot, no prediction, no fire taken, no supply; the split and "every defender broke"
-                // read its non-zero slot). The original leaves it unflagged and fights it at full men.
+                // read its non-zero slot). The original leaves it unflagged and fights it at full men. In
+                // 0048c510 the exchange-2 tail list then drops it, so it gains no +0xd4 +2 (48dd58;
+                // stepCombatCounters).
                 if (trapped && exchange == 1) broke[i] = true;
             }
             if (d == primary) {
@@ -484,6 +486,8 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     BattleUnit& attacker = state.units[size_t(att)];
     if (attacker.outcomeCode == kOutcomeRemoved && attacker.men > 0) {
         ctx.in.menBeforeRemoval.emplace_back(att, attacker.men);  // 00462190 (48d0a6) reads them first
+        // 0046c670's 004ae1d0 records its full men in its org (#172; pins-gaps §2.6, plan choice 5: faithful).
+        attacker.menAtRemoval = attacker.men;
         state.evictUnit(att);
         attacker.men = 0;
         result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;

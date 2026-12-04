@@ -53,6 +53,13 @@ std::string_view beforeDump(int attack) {
 
 const OracleComboRow& comboOf(int attack) { return kOracleCombos[attack - 2]; }
 
+int dumpedCounter(std::string_view dump, int rosterId) {
+    for (const OracleCounterRow& row : kOracleCombatCounter)
+        if (row.dump == dump && row.rosterId == rosterId) return row.combatCounter;
+    FAIL("no counter row for " << rosterId << " in " << dump);
+    return -1;
+}
+
 // The unit's state at the start of `attack`: the before dump, except a3's defender (kA3InferredStart).
 const OracleUnitRow& startRow(int attack, int rosterId) {
     if (attack == 3 && rosterId == kA3InferredStart.rosterId) return kA3InferredStart;
@@ -169,6 +176,8 @@ OracleReplay boardAt(int attack) {
     r.defenderIdx = r.indexOf(combo.defender[0]);
     applyRow(st.units[size_t(r.attackerIdx)], startRow(attack, combo.attacker[0]));
     applyRow(st.units[size_t(r.defenderIdx)], startRow(attack, combo.defender[0]));
+    st.units[size_t(r.attackerIdx)].combatCounter = dumpedCounter(beforeDump(attack), combo.attacker[0]);
+    st.units[size_t(r.defenderIdx)].combatCounter = dumpedCounter(beforeDump(attack), combo.defender[0]);
     st.units[size_t(r.attackerIdx)].fired = false;
     st.currentSide = st.units[size_t(r.attackerIdx)].side;
     r.attackerBefore = r.unit(r.attackerIdx);
@@ -361,6 +370,7 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
         CHECK(u.hexId == after.hexId);  // a5: the attacker 6859 -> 6959 (capture), the defender -> 6958
         CHECK(u.outcomeCode == after.outcomeCode);
         CHECK(u.defensesThisTurn == after.defensesThisTurn);  // the tail's 00461fd0 increment (T2d)
+        CHECK(u.combatCounter == dumpedCounter(combo.dump, rosterId));  // the tail's +0xd4 +2 each (#140)
         CHECK(u.formation == after.formation);
         CHECK(u.dugIn == after.dugIn);
         CHECK(u.attackedFromDir == after.attackedFrom);
@@ -500,6 +510,10 @@ TEST_CASE("[corpus] #103: a1's battery ends with the dumped stat9 75, the wrappe
     CHECK(battery.stat7 == 82);
     CHECK(battery.stat8 == 76);
     CHECK(battery.stat9 == 75);
+    // +0xd4 (#140): 0048e740's A0 +1 (48f677); 2021 (Range 0) is no L18 and stays 0 (dump_d4.py). Both start at
+    // the f26 seed 0 (the counter only rises, and after-attack-1 still holds 2021 at 0).
+    CHECK(battery.combatCounter == dumpedCounter("after-attack-1", 1018));
+    CHECK(r.unit(r.defenderIdx).combatCounter == dumpedCounter("after-attack-1", 2021));
 }
 
 

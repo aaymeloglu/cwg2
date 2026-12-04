@@ -1,12 +1,14 @@
 #pragma once
 
 // Roster +0xcc, "defenses this turn" (BattleUnit::defensesThisTurn): its predicate and its
-// writer (Stage 16 T2d; re/notes/combat.md "Stage 16 T2d").
+// writer (Stage 16 T2d; re/notes/combat.md "Stage 16 T2d"). Beside it, the same tails' +0xd4
+// combat-counter step (Stage 41, #140).
 
 #include <vector>
 
 #include "gamedata/spread.h"
 #include "rules/battle_state.h"
+#include "rules/presentation.h"  // CombatDispatch
 
 namespace cwg2 {
 
@@ -27,10 +29,24 @@ bool defenseCountsThisTurn(const BattleState& state, int defenderIdx, int attack
 // resolution, for each defender slot != -1, `if (00461fd0(def, attacker)) roster[def]+0xcc++`.
 // Every wrapper, ranged included. The 48dd0a loop (0048c510's exchange-2 tail) skips defenders
 // whose out flag ([0x519e80 + 4i], set when exchange 1's 00464330 != 0) is set; the other five
-// visit every slot. The function counts every defender it is given; resolveAttack passes them all
-// (PORT BOUND at its call: no out flags yet). CR 0xe (00492130 case 0xe, 492445, the binary's other +0xcc increment) has no
-// live dispatch.
+// visit every slot. The function counts every defender it is given; resolveAttack passes the tail's
+// list, which resolveMeleeAttack narrows for 48dd0a. CR 0xe (00492130 case 0xe, 492445, the binary's
+// other +0xcc increment) has no live dispatch.
 void recordDefensesThisTurn(BattleState& state, int attackerIdx, const std::vector<int>& defenders,
                             const SpreadTable& unitTypes, const SpreadTable& weapons);
+
+// The wrapper tails' +0xd4 step (BattleUnit::combatCounter, #140): the twelve live writers, bytes in
+// pins-writeback §2. Each tail visits the same defender slots as its +0xcc loop, then A0:
+//   0048aba0 / 0048c510 (melee, both tails): each defender +2, A0 +2 (48b7a4/48b81b, 48c39d/48c414,
+//     48d143/48d1bc, 48dd58/48ddd2);
+//   0048dee0: each defender +1, A0 +2, ungated (48e5f3, 48e65e);
+//   0048e740: only the defender at L18 (`rangedOpponentIdx`, the last that stood with weapon Range > 1;
+//     -1 = 99999) +1 (48f5b3, 48f5c7); A0 +1 unless friendly fire ([0x4f9ef8], 48f663..48f677).
+// Every visited slot is then capped at 40, whether or not it was raised (48f5ce..48f5e8 for a defender
+// other than L18, 48f67e..48f698 for A0 under friendly fire). Order per unit: increment, cap, then the
+// tail's delete (0046c670), so a removed slot keeps its post-increment count. There is no men or removal
+// test: every slot in `defenders` is stepped, removed, pending or at 0 men.
+void stepCombatCounters(BattleState& state, int attackerIdx, const std::vector<int>& defenders,
+                        CombatDispatch dispatch, int rangedOpponentIdx, bool friendlyFire);
 
 }  // namespace cwg2
