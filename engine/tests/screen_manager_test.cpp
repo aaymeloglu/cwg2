@@ -203,3 +203,11 @@ TEST_CASE("notice dismisses on Enter as well as Escape") {
     sm.handleEvent(ctx, UiEvent::key(UiKey::Escape));
     REQUIRE(!sm.noticeOpen());
 }
+
+TEST_CASE("Stage 39 B4: the briefing plays MUSIC.TXT id 2 (Batcry_F.wav) on entry; the select screens keep "
+          "id 1 (pins-screens.md §3, D5)") {
+    CHECK(std::string(phaseMusic(GamePhase::Briefing)) == "BATCRY_F.WAV");
+    CHECK(std::string(phaseMusic(GamePhase::ScenarioSelect)) == "JOHNY.WAV");
+    CHECK(std::string(phaseMusic(GamePhase::CampaignSelect)) == "JOHNY.WAV");
+    CHECK(phaseMusic(GamePhase::Battle) == nullptr);  // BattleScreen::enter picks its own
+}

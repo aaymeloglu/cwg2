@@ -5,8 +5,6 @@
 
 namespace cwg2 {
 
-namespace {
-
 // Music track (WAV filename in musicDir) for a phase, or nullptr to keep
 // whatever is already playing. The original runs continuous menu music unless a
 // phase overrides it; state_ChangePhase (0043cce0) fires the track switch after
@@ -34,12 +32,12 @@ const char* phaseMusic(GamePhase p) {
         case GamePhase::ScenarioSelect:
         case GamePhase::CampaignSelect:
             return "JOHNY.WAV";
+        case GamePhase::Briefing:
+            // 0x3e0/0x3e2 (00449030): 0043cce0 plays music id 2 on entry, MUSIC.TXT "Full Description" =
+            // Batcry_F.wav, for standalone and campaign briefings alike (pins-screens.md §3, D5).
+            return "BATCRY_F.WAV";
         case GamePhase::Intro:    // intro movies carry their own soundtrack
         case GamePhase::Options:  // modal over a select screen — keep playing
-        case GamePhase::Briefing:  // game_phase.h: the original never calls
-                                  // state_ChangePhase for this transition —
-                                  // it's ScenarioSelect's own overlay window,
-                                  // so JOHNY.WAV just keeps playing through it
         case GamePhase::CampaignEnd:  // Stage 39 lane C sets its track (pins-screens §3)
         case GamePhase::Battle:   // BattleScreen::enter() picks its own track
                                   // directly — the choice depends on side/
@@ -51,8 +49,6 @@ const char* phaseMusic(GamePhase p) {
     }
     return nullptr;
 }
-
-}  // namespace
 
 ScreenManager::ScreenManager(Factory f) : factory_(std::move(f)) {}
 

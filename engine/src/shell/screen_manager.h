@@ -10,6 +10,10 @@ namespace cwg2 {
 
 class NoticeBox;
 
+// The WAV ScreenManager starts on entering `p` (MUSIC.TXT screen rows), or nullptr to keep the current
+// track. Phases whose music depends on more than the phase (Battle, the result screen) pick their own.
+const char* phaseMusic(GamePhase p);
+
 // Owns the single active screen plus an optional modal notice box. Phase
 // transitions are deferred to applyPending() (called once per frame) so a
 // button callback can requestPhase() without destroying the widgets running
