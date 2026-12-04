@@ -343,8 +343,10 @@ then x -= 2 and small pips (`0x1a7`,`0x60`) 8x8 transparent (`DAT_004f2dbc`),
 step 7. Roster `+0xd4` = .UDT field 26 at load (`00405ff0` case 0x1a ->
 `piVar6[0x11]`, range 0-10), then incremented by 1 or 2 per combat and capped at
 40 (`0048e740:456,483`, `0048aba0`, `0048c510`, `0048dee0`,
-`combat_DrlDoCombatRule:127`); no decrement found. The port has no counterpart
-(combat.h "roster +0xd4 counter"). Oracle 48: field 26 = 0, no pips.
+`combat_DrlDoCombatRule:127`); no decrement found. Ported in Stage 41 (#140):
+`BattleUnit::combatCounter`, stepped by `stepCombatCounters` (`rules/defenses_this_turn.h`) and drawn by
+`BattleHud::drawLeaderBox`. The f26 load is a plain atoi with no range check (`40634a`). Oracle 48:
+field 26 = 0, no pips.
 
 ### Unresolved
 

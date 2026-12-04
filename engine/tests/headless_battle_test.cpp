@@ -92,4 +92,11 @@ TEST_CASE("corpus: the headless driver chains Bull Run's two battles from the Un
     CHECK(in.totalTurns == battleTurnCount(ctx.paths, set2.info));
     CHECK(in.totalTurns > 1);  // not endTotalTurns_'s default
     CHECK(in.scenarioLevel == set2.info.level);
+
+    // Stage 41: the driver runs growth at battle 1's interlude (004aab80 after 004ab480). Only growth
+    // writes the org deltas' f10/f9 (004aae70), so a non-zero one shows it ran on the parked battle.
+    // Battle 2 ends the campaign with no interlude, so the report is still battle 1's.
+    bool orgGrew = false;
+    for (const OrgDelta& d : r.run.report.orgDeltas) orgGrew = orgGrew || d.f10 != 0 || d.f9 != 0;
+    CHECK(orgGrew);
 }

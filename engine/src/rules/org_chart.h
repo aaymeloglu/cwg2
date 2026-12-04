@@ -8,8 +8,10 @@ namespace cwg2 {
 
 // Org-chart lookups over BattleState::orgs (re/notes/orders.md "Stage 23", "Stage 24").
 
-// The first org index with this id (00408b70's id joins: 408e61..408e78 for leader +0x88, and the
-// +0x94/+0x9c ancestor stores), or none.
+// The first org index with this id (00408b70's join for leader +0x88, 408e61..408e78), or none.
+// 00408b70's +0x94/+0x9c/+0xa4 ancestor stores resolve by the LAST match instead (decomp lines
+// 174-181, no break); campaign growth resolves them so (campaign_growth.cpp). The two differ only for
+// duplicate org ids.
 std::optional<int> firstOrgWithId(const BattleState& state, int id);
 inline bool validOrg(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.orgs.size(); }
 

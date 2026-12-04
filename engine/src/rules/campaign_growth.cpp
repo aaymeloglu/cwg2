@@ -170,6 +170,8 @@ private:
         if (!validLeader(s_, i)) return;  // port bound: a leader the parked state lacks
         const int o = leaderOrgIdx(s_, i);
         if (!validOrg(s_, o) || size_t(o) >= army_.orgs.size()) return;
+        // Port bound: the original compares ids (org +0x64 == leader +0, 4aac97..4aaca9); the index
+        // test agrees unless two leaders share an id.
         if (s_.orgs[size_t(o)].commanderIdx != i) return;
         growLeader(i, std::min(rawCount(i, o, attached) / 2, kMaxRolls));
     }
