@@ -444,7 +444,7 @@ Captures, in order:
 - A5: the battle-menu "Hospital Report" (Ctrl-H) mid Bull battle.
 - A6: `0x3d7` after the Bull battle.
 - A7: the `0x3db` campaign end, plus one scroll.
-- Save the `camp*.sav` autosaves and the two `BULLRUN0.TXT`/`BULLRUN1.TXT` files the original writes into
+- (Unscheduled: Andy declined the oracle session. Note `camp*.sav` is never written on the `.CMP` path — pins-flow §4.) Save the two `BULLRUN0.TXT`/`BULLRUN1.TXT` files the original writes into
   the campaign directory. The `.TXT` pair is executable evidence for the `004ab480` writer.
 
 **Session B: the choice screen.**

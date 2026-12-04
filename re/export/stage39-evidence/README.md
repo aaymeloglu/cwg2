@@ -31,3 +31,10 @@ Function ownership (one owner pins it; others cite the owner's file):
 Do not commit; the coordinator commits the files together. Port code is in `engine/src/` (shell screens in
 `shell/screens/`, gamedata loaders in `gamedata/`, battle state `rules/battle_state.h`, native save
 `shell/save_file.*`, grade `computeBattleOutcome`).
+
+## Status after round 1 (coordinator, 2026-12-04)
+
+The leads above describe the dead `Data.dat`/`.scn` system for the most part; the live `.CMP` route is in
+`pins-flow.md` §1 and §3. Andy declined an oracle session: every oracle ask in these files is unscheduled, and the
+plan rests on bytes and corpus. Rulings: #179 (All West typo → `EC 3Vicks5`), #180 (reset totals at campaign
+start), port's endgame movie removed (never played by the original).

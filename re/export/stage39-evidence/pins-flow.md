@@ -47,7 +47,7 @@ campaigns), `grade_mirror.py` (the side-absolute vs player-relative grade identi
    there is no autosave.
 4. **The next battle's army is built inside `004aa7d0`**. It reads the next battle's own `.org/.ldr/.udt` and runs the
    database.c merge helpers. Before that, the advance itself runs `004adf70` (dead leaders' org slots → 99999) and
-   `004ab480` (reads `"%s%d.txt"` off the `.BTL` stem: "Org delta" / "Leader delta" tables). These belong to the
+   `004ab480` (writes the `"%s%d.txt"` hospital report per side; zeroes the org/leader delta tables — see pins-army.md §2.2, which supersedes the earlier "reads"). These belong to the
    army owner and are listed in §6 with their call order only.
 5. **The grade is side-absolute** (§2): ratio `[0x7d0fb0]/[0x7d0fb4]`. The early-finish nudge is `push 0` /
    `push 1` into `00475680` (any roster record of that side). It moves the tier toward the Confederates when any
@@ -75,7 +75,7 @@ campaigns), `grade_mirror.py` (the side-absolute vs player-relative grade identi
     field, no `LC`/`WC`, every value is 99999 (end-battle text never shown), and every stem has
     NSC/SCF/ORG/LDR/UDT. **One dead end:** All West, a Union player who takes a Union Major at battle 9
     (`2Vicks5` → `EC Stones4`), reaches `Stones4` at battle 10. Its row exists only under `#Battle3`, so the original
-    raises "Next Battle not found" and continues with uninitialised buffers (issue draft A, which gives a route).
+    raises "Next Battle not found" and continues with uninitialised buffers (issue draft A; filed as #179, ruled a typo: the port reads `EC 3Vicks5`, matching the `#Battle8` copy of the row).
 11. **The end-battle text file is `<.BTL stem>.txt`** (`004aa330`). The `.CMP` key `End_battle_text` is not read
     there. `'|'` becomes a newline. Unused in the corpus.
 12. **#173 is settled**: `VictoryWeightP1/P2` (`00486b50` → `[0x4ee83c]/[0x4ee840]`, `atol`) scale combat-rule
