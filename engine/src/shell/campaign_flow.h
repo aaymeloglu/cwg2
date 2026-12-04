@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <string>
 
+#include "rules/campaign_run.h"
+
 namespace cwg2 {
 
 struct AppContext;
@@ -22,5 +24,11 @@ bool stageCampaignBattle(AppContext& ctx, const std::string& stem, std::string* 
 // The result screen's second click in a campaign: advance and route to the next briefing, the
 // battle-choice screen, the campaign end, or (not found) a notice and the main menu.
 void continueCampaign(AppContext& ctx, int column);
+
+// continueCampaign's routing half (0042d020's second click after the advance, pins-flow §3.1):
+// kNextBattle stages the stem; kChoice parks the tokens on ctx.campaign and enters the battle-choice
+// screen (0x3e3 with [0x4ed188] set); kCampaignEnd enters the campaign end (0x3db). kNotFound, and a
+// next battle that fails to load, show a notice, clear the campaign and return to the main menu.
+void routeCampaignAdvance(AppContext& ctx, const CampaignAdvance& advance);
 
 }  // namespace cwg2

@@ -50,6 +50,11 @@ Rect MainMenuScreen::buttonRect(int id) {
 void MainMenuScreen::enter(AppContext& ctx) {
     ctx_ = &ctx;
     artLoaded_ = false;
+    // Stage 39: every route back to the main menu ends the campaign in progress (the campaign end's
+    // click, a "Next Battle not found", BACK, File > New). The original sets g_GameType = -1 on
+    // the same transitions (004015f0, 0042d020's standalone arm); the port keys every
+    // campaign-only branch on ctx.campaign, so it is cleared here.
+    ctx.campaign.reset();
     // Resolve the style against the live master BEFORE the art try (screens
     // invariant, mirrored from credits_screen): an unresolved Win95Style draws
     // all-index-0, so the failure path's showNotice() needs a drawable style.
