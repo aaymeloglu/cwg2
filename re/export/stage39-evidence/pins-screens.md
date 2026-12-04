@@ -37,7 +37,9 @@ its `0x3e1` branches are dead. The select screens' START check is `004d72d0` (§
 Every arrow below is a `push imm32; call state_ChangePhase` site (bytes, `phase_sites.py`) unless marked.
 
 ```
-battle ends ─ 00458d30 campaign_FinishBattle (flow) ─ video_PlayEndgameSmk 00458ec0 (av.md) ─ push 0x3d7 @458ea6
+battle ends (END TURN path) ─ 004c0750 ─ 004c0800 (flow) ─ campaign: modal 0x66 id 651 (§2.11)
+          ─ push 0x3d7 @4c0895, or after the Save-As save, push 0x3d7 @4d20c7
+   [00458d30 → video_PlayEndgameSmk → push 0x3d7 @458ea6 is the 004c4050 path, off the .CMP flow per pins-flow]
 0x3d7 result 0042d020
   WM_CREATE: <outcome>.lbm, music, cursor          click 1: <outcome>2.lbm + 004306e0 report text
   click 2: standalone → g_GameType=-1, 0x3d6 main menu (decomp)
@@ -236,8 +238,22 @@ Pins-armory-size owns it. Its exit in the interlude is in §1.
   portraits `0xc1e`/`0xc1f` (643/644), map `0xc20` (645), and START `0xc21` "Start the Battle" (647). `0xc22`
   "Continue the Battle" (646) is registered first at the same rect (`0043d060`).
 - **Music**: id 2, `Batcry_F.wav` (MUSIC.TXT "Full Description").
+- **What differs from `0x3e0`** (decomp `004493b0`; bytes for the tables): both phases use the same backdrop
+  `full_a.lbm` and the same painters. These show the `.SCF` record `[0x4f6178 + 0x8ec·[0x5811b8]]`:
+  - description `+0x46`, font `[0x5f4e64]`
+  - title `+0x14`, nameplate font
+  - commander portraits `+0x8e4`/`+0x8e8`
+  - leader names `+0x894`/`+0x8bc`
+  Only the button sprite table differs, six cuts from surface `[0x5f3dc4]`:
+  - `0x3e2` (`0x4f2500`): the arrows plus a 42×19 start cut at (76,240)/(76,260)
+  - `0x3e0` (`0x4f2578`): the arrows plus a 35×17 cut at (222,352)/(257,352)
+  In a campaign the player sees the next battle's standalone briefing with the pre-battle START plate.
+  Nothing on it is campaign-specific.
+- **START**: on `0x3e2`, cmd 3 submits command 7 → `00449a10` → `00449ba0` (§1). `0x3e0`'s START is the
+  in-battle return or the net/`004ddca0` path.
 - **Port reuse**: `BriefingScreen` as is, fed the next battle's `ScenarioInfo`. Its START must load through
-  the campaign path (flow) instead of a fresh standalone load.
+  the campaign path (`00449ba0` → `004057a0`, pins-sweep §2.3) instead of a fresh standalone load. Check that
+  the port draws the 42×19 `0x3e2` start cut (capture 11 is the standalone briefing, also `0x3e2`).
 
 ### 2.8 Campaign end = campaign summary (`0x3db`, `004015f0` → `004019b0` → `00401c40`)
 
@@ -283,8 +299,10 @@ Pins-armory-size owns it. Its exit in the interlude is in §1.
   - Quirk: `004015a0`'s bottom bound compares `y+h` with the mouse **x**. Clicks in the column under the up
     arrow do not exit. Harmless; port faithfully or ignore.
 - **Cursor**: `0043d060` registers only cursor 7, full screen. No click or hover areas.
-- **Video**: none here. The endgame SMK plays at each battle end, before `0x3d7` (av.md; `winc`/`losec`/
-  `winu`/`loseu.smk` are absent from the corpus).
+- **Video**: none here. `video_PlayEndgameSmk` is called only from `00458d30` (callgraph), which pins-flow
+  places off the normal END TURN path (`004c0800` pushes `0x3d7` itself). The clips may therefore never play
+  in normal play. That contradicts av.md's "unconditionally at every battle end" and is pins-flow's to
+  settle. The clips are absent from the corpus anyway.
 - **Port reuse**: `ReportScreen`'s backdrop and art loading plus the shared scroll panel (§2.5). The headline
   and summary builder are new. Small.
 
@@ -312,6 +330,27 @@ Pins-armory-size owns it. Its exit in the interlude is in §1.
   pins-armory-size reached the same verdict independently.
 - So the `00459790` → `0x3e0` → `0042c4a0` (`.scn`) next-battle path in `campaign.md` is dead. The live path is
   §1, and pins-sweep §2.3 agrees on `00449ba0`/`004057a0`. Pins-flow and team-lead have been told.
+
+### 2.11 Battle-end save prompt (modal `0x66`, string 651), the first thing a campaign battle shows
+
+- **The call** (bytes `4c0849..4c086e`): `004c0800` sets `[0x4ed168]=1`, clears AI autoplay, and calls
+  `00483e50(0x66, 3, 4, "", id 651)`. Only `g_IsCampaignGame` games get it.
+  - Id 651 reads "The smoke has cleared, General.\nDo you wish to save the game\nbefore proceeding to the
+    campaign screens\nand re-equipping your army?"
+  - Mode 4 is the Yes/No pair; 6 = Yes. The caption is empty.
+- **Yes** (decomp, bytes for the push): `SendMessage(WM_COMMAND 0x9ccf)`, File → Save As.
+  - It checks `004869b0` and `save_CanSaveNow`, then opens the save-name panel `004d4f90` (→
+    `ui_LoadSaveCreate` `004d51d0`, the LoadSaveClass wood panel) and writes the INI save-set
+    (`save_WriteGameIniSet`).
+  - Then, with `[0x4ed168]` set, it pushes `0x3d7` (`4d20c7`). The push sits outside both the
+    `save_CanSaveNow` and the name-panel branches. A refused save or a cancel in the panel still advances
+    (decomp brace nesting).
+  - Only `004869b0` returning 0 skips the push. It returns 0 only when `g_AiAutoPlay == 1`, and `004c0800`
+    has just cleared that, so the push is always reached. No soft-lock.
+- **No**: `push 0x3d7 @4c0895`.
+- **Port reuse**: `ConfirmModal`, the yes/no `00483e50` modal the port already models for File → New. Its
+  Yes opens the existing `LoadSaveScreen` in save mode (the Save As route `kSaveAs = 0x9ccf` already exists
+  in `menu_bar.h`), then continues to `0x3d7`.
 
 ## 3. Music per screen (`0043cce0` cases, bytes; MUSIC.TXT, corpus)
 
@@ -343,6 +382,7 @@ copy them. Only §2.5 and §2.8 need new carves to be right.
 | screen | verdict |
 |---|---|
 | campaign select `0x3e3` | **reuse** `CampaignSelectScreen`. Fix the flag slot (D1) and the painting origin (D2); correct the phase comments. |
+| battle-end save prompt (651) | **reuse** `ConfirmModal`, then `LoadSaveScreen` in save mode |
 | per-battle result `0x3d7` | **reuse** `ReportScreen` (`kEndgame`). Add the campaign advance as its dismiss callback. Two-stage art and music are D3. |
 | dialog `0x66` | **reuse** `NoticeBox`, untitled. The START refusal reaches it; the end-text use cannot with shipped data. |
 | battle choice `0x3e3`+flag | **reuse** `CampaignSelectScreen` in a choice mode (§2.4). Small new code. |
@@ -388,7 +428,8 @@ The oracle has never finished a campaign battle, so these are not seen:
 
 ## 7. Oracle capture asks (one batch)
 
-**Session A: the Bull Run campaign (2 battles).** It reaches every screen except the choice screen.
+**Session A: the Bull Run campaign (2 battles).** Add A0: the 651 save prompt at the end of each battle.
+Answer Yes once (capture the save panel) and No once. It reaches every screen except the choice screen.
 
 - `BULLRUN.BTL` (corpus): BlackH → Bull1..5 → EC.
 - BlackH runs ftime 6 to ltime 26, about 21 turns. Bull1 runs 8 to 26. Ending each by END TURN to the turn
