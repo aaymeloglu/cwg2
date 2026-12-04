@@ -1972,24 +1972,6 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
     CHECK(std::find(silentModals.begin(), silentModals.end(), kDesertedText) == silentModals.end());
 }
 
-TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_PlayEndgameSmk's "
-         "(00458ec0) pinned SIDE half; win/lose sourced from the port's own BattleGrade") {
-    BattleGrade win;
-    win.category = OutcomeCategory::kVictory;
-    BattleGrade draw;
-    draw.category = OutcomeCategory::kDraw;
-    BattleGrade lose;
-    lose.category = OutcomeCategory::kDefeat;
-
-    CHECK(BattleScreen::endgameSmkName(0, win) == "winc.smk");
-    CHECK(BattleScreen::endgameSmkName(0, draw) == "losec.smk");  // no draw asset -- original's own
-                                                                   // selector is a bare boolean
-    CHECK(BattleScreen::endgameSmkName(0, lose) == "losec.smk");
-    CHECK(BattleScreen::endgameSmkName(1, win) == "winu.smk");
-    CHECK(BattleScreen::endgameSmkName(1, draw) == "loseu.smk");
-    CHECK(BattleScreen::endgameSmkName(1, lose) == "loseu.smk");
-}
-
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
          "each arm audio_PlayMusicId's (004aff50) sentinel-0x13 remap would choose") {
     // Night overrides both sides for every OTHER music-mode pref
@@ -2086,28 +2068,20 @@ TEST_CASE("Stage 8 W1-D fix round: enter() calls stop(), not playList(), for Mus
     CHECK(music.playlist().empty());
 }
 
-TEST_CASE("Stage 7 Task 10 [RE]: the endgame result movie plays via ctx.playClip BEFORE the report "
-         "overlay is installed [RE state.md 'Battle end, victory grading...' flow]") {
+TEST_CASE("Stage 39 B2: a battle end plays no movie before the result screen (pins-flow headline 2: "
+         "00458ec0 is reached only from the dead 00458d30)") {
     Harness h;
     BattleModel m = makeTestModel();
     m.state.vpAccrued = {5, 1};  // Confederate 5/1 = 5.0 > the tier-1 threshold (4.0) -> kVictory
     BattleScreen s(std::move(m));
 
     std::vector<std::string> played;
-    bool overlayOpenDuringPlay = false;
-    h.ctx.playClip = [&](const std::string& name) {
-        played.push_back(name);
-        overlayOpenDuringPlay = s.overlayOpen();  // proves the movie step precedes the report
-    };
+    h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
     s.enter(h.ctx);
-    REQUIRE_FALSE(s.overlayOpen());
-
     s.devOpenEndgameReport(h.ctx);
 
-    REQUIRE(played.size() == 1);
-    CHECK(played[0] == "winc.smk");     // side 0 (Confederate), kVictory
-    CHECK_FALSE(overlayOpenDuringPlay);  // the report wasn't installed yet when the clip callback ran
-    CHECK(s.overlayOpen());              // ...but it is now, right after
+    CHECK(played.empty());
+    CHECK(s.overlayOpen());  // the result screen opens directly
 }
 
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
@@ -3268,12 +3242,9 @@ TEST_CASE("corpus: the real TURNTIME.TXT/SOUNDFX.TXT rows produce the pinned Daw
     CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Night.wav"));
 }
 
-TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped product -- the "
-         "PINNED FACT (av.md's Task 10 corpus note, checked against both this extraction and a "
-         "fresh mount of the actual retail ISO), not a bug. If a future asset drop ever adds "
-         "them, THIS test tells us so -- flip it to CHECK_NOTHROW at that point, which is also "
-         "the signal that BattleScreen::openEndgameReport's ctx.playClip call starts actually "
-         "playing something instead of silently skipping", "[corpus]") {
+TEST_CASE("corpus: the four endgame movies video_PlayEndgameSmk (00458ec0) names are absent from the "
+         "shipped product (av.md's Task 10 corpus note). The port no longer plays them: the original's only "
+         "caller is the dead 00458d30 (pins-flow.md headline 2)", "[corpus]") {
     const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};

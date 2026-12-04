@@ -124,20 +124,6 @@ public:
     // battle_screen_test; derived from buildAttackResultModal so the two never
     // drift. Exposed static so a test can assert quantities without a full attack.
     static std::string formatAttackResultModal(const AttackResult& result);
-    // Stage 7 Task 10 [RE]: the endgame result movie's bare filename, side x
-    // outcome. av.md's Task 10 micro-pin: `video_PlayEndgameSmk` (00458ec0)
-    // cleanly pins the SIDE half in code (g_LocalPlayerSide==0 selects the
-    // confederate pair winc.smk/losec.smk, else the union pair winu.smk/
-    // loseu.smk); the WIN-vs-LOSE half reads a stack local the function's
-    // own prologue never initializes (raw-disasm-confirmed UB in the
-    // shipped binary) -- NOT replicated. This ports the SIDE half verbatim
-    // and sources win/lose from the port's own perspective-correct
-    // `BattleGrade` instead (turn.h), per Task 7's own recommendation. The
-    // original's own win/lose selector is a bare boolean (no third state);
-    // a Draw grade maps to the LOSE filename, preserving that binary shape
-    // rather than inventing a draw-specific asset family the corpus doesn't
-    // have.
-    static std::string endgameSmkName(int side, const BattleGrade& grade);
     // Stage 8 W1-D [RE MUSIC.TXT + av.md]: the FULL tune list `enter()`
     // queues for the battle-turn scroll-tune slot. `audio_PlayMusicId`
     // (004aff50)'s own sentinel-0x13 remap picks among MUSIC.TXT's four

@@ -473,24 +473,9 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
     const BattleGrade grade = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide,
                                                    model_.state.turn, totalTurns, ef);
 
-    // Stage 7 Task 10 [RE]: the endgame result movie plays BEFORE the report
-    // (state.md's "Battle end..." flow: campaign_FinishBattle's own
-    // video_PlayEndgameSmk call precedes state_ChangePhase to the report
-    // phase). Reuses ctx.playClip AS-IS -- av.md's Task 10 micro-pin
-    // confirms video_PlaySmkByName routes through the IDENTICAL
-    // video_EnterVideoMode/PlaySmkFile/ExitVideoMode contract (same
-    // grayscale param) combat clips already use, so no seam change is
-    // needed. NOT gated on ctx.prefs->videoClips: video_PlaySmkByName's own
-    // only gate is g_VideoForceDisabled (the `-v` DEV flag, never the
-    // player-facing "&Video Clips" toggle that gates combat clips) -- this
-    // port has no dev-flag equivalent, so the endgame movie always attempts
-    // to play, same as the original always would in a normal (non `-v`)
-    // launch. Missing-asset skip-continue is ctx.playClip's own existing
-    // contract (the four winc/losec/winu/loseu.smk files are absent from
-    // this project's corpus entirely -- av.md's Task 10 corpus note -- so
-    // this call is a silent no-op today, exercising the same defensive path
-    // as any other unresolvable clip name).
-    if (ctx.playClip) ctx.playClip(endgameSmkName(model_.playerSide, grade));
+    // No endgame movie: video_PlayEndgameSmk (00458ec0) is called only from campaign_FinishBattle
+    // (00458d30), which no battle reaches -- its callers run 004c4050 with no battle loaded; live
+    // battles end through 004bf710 -> 004c0750 -> 004c0800 (pins-flow.md headline 2, §4).
 
     ReportInputs in = buildReportInputs(ReportMode::kEndgame, totalTurns);
     in.grade = grade;
@@ -1039,12 +1024,6 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     pendingAttackTable_ = buildAttackResultModal(result);
     modalQueue_.push_back(formatAttackResultModal(result));
     openNextModal();
-}
-
-std::string BattleScreen::endgameSmkName(int side, const BattleGrade& grade) {
-    const bool win = grade.category == OutcomeCategory::kVictory;
-    if (side == 0) return win ? "winc.smk" : "losec.smk";
-    return win ? "winu.smk" : "loseu.smk";
 }
 
 std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSide, MusicMode music) {
