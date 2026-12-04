@@ -21,6 +21,7 @@
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
 #include "shell/combat_log.h"
+#include "shell/headless_battle.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
@@ -38,29 +39,9 @@ using cwg2::test::writeTextFile;
 
 namespace {
 
-// --- Pump helpers: drive the REAL production wiring, not a hand-built driver ---
-
-// Drives BattleScreen::update() until the CURRENT side's half ends
-// (currentSide flips) or the battle itself ends (overlayOpen(), the endgame
-// report) -- draining any modal that opens along the way (attack-result,
-// handover) with Enter, exactly as a human watching a vs-AI battle would.
-// A large dt on each update() call collapses the WHOLE of any
-// in-flight move-camera animation in a single step (update()'s own
-// moveAnim_ while-loop consumes dt eagerly until the path is exhausted), so
-// this pumps an entire AI half in a handful of real calls rather than
-// needing to simulate wall-clock frame pacing one hex-slide at a time.
-void pumpAiHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 20000) {
-    const int side = s.model().state.currentSide;
-    int i = 0;
-    while (s.model().state.currentSide == side && !s.overlayOpen() && i++ < guardTicks) {
-        if (s.turnModalOpen() || s.resupplyModalOpen()) {
-            s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-        } else {
-            s.update(ctx, 1000.0);
-        }
-    }
-    REQUIRE(i < guardTicks);  // a hung half is a real bug, not something to shrug off as flaky
-}
+// pumpAiHalf (shell/headless_battle.h): drives the REAL production wiring, not a hand-built driver.
+// Moved there for the #176 headless driver; it returns false on a hung half, which every caller here
+// REQUIREs against (a hung half is a real bug, not something to shrug off as flaky).
 
 // humanNoopHalf: shell_test_util.h's own shared helper now (Wave 8 Task S
 // quality fold -- ai_turn_test.cpp's own str-656 tests need the SAME
@@ -336,9 +317,9 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
     REQUIRE(BattleScreenTestApi::hasAiDriverForTest(s));
 
     const BattleState beforeAll = s.model().state;
-    pumpAiHalf(s, h.ctx);  // turn 1's first half (side 0, firstPlayer default)
+    REQUIRE(pumpAiHalf(s, h.ctx));  // turn 1's first half (side 0, firstPlayer default)
     REQUIRE_FALSE(s.overlayOpen());  // one half in: the SECOND half hasn't run the turn-limit check yet
-    pumpAiHalf(s, h.ctx);  // turn 1's second half -- checkBattleEnd's turn-limit path fires here
+    REQUIRE(pumpAiHalf(s, h.ctx));  // turn 1's second half -- checkBattleEnd's turn-limit path fires here
     CHECK(s.overlayOpen());  // the endgame report opened -- a graded outcome was reached
 
     // Confirms it was genuinely the TURN-LIMIT path, not "no living units":
@@ -414,7 +395,7 @@ TEST_CASE("Wave 7 Task K: an AI group several hexes from a stationary enemy, "
     for (int half = 0; half < 20 && !s.overlayOpen() && !(closed && attacked); ++half) {
         const int side = s.model().state.currentSide;
         if (s.aiControlled(side)) {
-            pumpAiHalf(s, h.ctx);
+            REQUIRE(pumpAiHalf(s, h.ctx));
         } else {
             humanNoopHalf(s, h.ctx);
         }
@@ -455,7 +436,7 @@ TEST_CASE("Stage 7 Task 15: a short vs-AI battle (human plays one side, "
         while (!s.overlayOpen() && halves++ < 4) {
             const int side = s.model().state.currentSide;
             if (s.aiControlled(side)) {
-                pumpAiHalf(s, h.ctx);
+                REQUIRE(pumpAiHalf(s, h.ctx));
             } else {
                 humanNoopHalf(s, h.ctx);
             }
@@ -513,7 +494,7 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
             const BattleState before = s.model().state;
 
             if (s.aiControlled(side)) {
-                pumpAiHalf(s, ctx);
+                REQUIRE(pumpAiHalf(s, ctx));
                 // [INV] undo isolation (ai_turn_driver.h's own "UNDO"
                 // citation: cleared a SECOND time at half-end so none of
                 // the AI's own move/attack entries survive into the
@@ -568,7 +549,7 @@ TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN
     CHECK_FALSE(beforeSave.aiPlans[0].has_value());
     CHECK_FALSE(beforeSave.aiPlans[1].has_value());
 
-    pumpAiHalf(s, h.ctx);  // side 0's first half -- plans and ends via the terminator
+    REQUIRE(pumpAiHalf(s, h.ctx));  // side 0's first half -- plans and ends via the terminator
 
     const SaveGame save = s.buildSaveGame();
     REQUIRE(save.aiPlans[0].has_value());   // side 0 planned this half
@@ -697,4 +678,36 @@ TEST_CASE("Stage 11 Task 6: the SAME fixture with the attacker's supply at 3 mak
 
     const std::vector<std::string> lines = readLines(logPath);
     CHECK(linesWithPrefix(lines, "CHARGE|").empty());
+}
+
+// --- Stage 39 (#176): the headless driver on the one-turn fixture ---
+
+TEST_CASE("playBattleToEnd plays both seats to the graded end and reports the screen's own grade",
+          "[stage39]") {
+    for (const int playerSide : {0, 1}) {
+        INFO("playerSide " << playerSide);
+        Harness h;
+        BattleModel m(makeShortSchedule());
+        m.playerSide = playerSide;
+        seedSupply(m.state);
+        const HeadlessBattleResult r = playBattleToEnd(h.ctx, std::move(m), 201, 202);
+        REQUIRE(r.ended);
+        CHECK(r.error.empty());
+        CHECK(r.halves == 2);  // the one-turn schedule ends at the close of turn 1's second half
+        CHECK(r.turn == 1);
+        // The turn-limit end is not early: the grade is the VP ratio's alone.
+        const BattleGrade expected = computeBattleOutcome(r.vp, playerSide, r.turn, 1, EarlyFinish::kNotEarly);
+        CHECK(r.grade.tier == expected.tier);
+        CHECK(r.column == outcomeColumn(r.grade.tier, playerSide));
+    }
+}
+
+TEST_CASE("playBattleToEnd reports a battle that has not ended by the half limit", "[stage39]") {
+    Harness h;
+    BattleModel m(makeShortSchedule());
+    seedSupply(m.state);
+    const HeadlessBattleResult r = playBattleToEnd(h.ctx, std::move(m), 201, 202, /*maxHalves=*/1);
+    CHECK_FALSE(r.ended);
+    CHECK(r.halves == 1);
+    CHECK(r.error.find("no end after 1 halves") != std::string::npos);
 }

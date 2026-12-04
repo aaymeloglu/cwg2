@@ -30,6 +30,7 @@
 #include "shell/attack_grind.h"
 #include "shell/battle_restore.h"
 #include "shell/combat_log.h"
+#include "shell/headless_battle.h"
 #include "shell/input_util.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -233,6 +234,20 @@ std::string resolveLoadSaveArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--load-save") == 0 && i + 1 < argc) return argv[i + 1];
     return {};
+}
+
+// --campaign <stem> (#176): the .CMP stem in CAMPAIGN/ to play headlessly, both seats AI. Empty if
+// not given. --max-battles k bounds it (default 64, past the longest corpus path).
+std::string resolveCampaignArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--campaign") == 0 && i + 1 < argc) return argv[i + 1];
+    return {};
+}
+
+int resolveMaxBattlesArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--max-battles") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 64;
 }
 
 // --side 0|1, default 0 (Confederate — scf.md "first_player side assignment").
@@ -854,6 +869,48 @@ int main(int argc, char** argv) {
                 return 2;
             }
             for (const std::string& line : gr.lines) std::fprintf(stdout, "%s\n", line.c_str());
+            return 0;
+        } catch (const std::exception& e) {
+            logFatalException(e.what());
+            return 1;
+        }
+    }
+
+    // --play-to-end / --campaign (#176, shell/headless_battle.h): headless AI-vs-AI dev runs, no SDL.
+    // --play-to-end plays the --scenario (or --load-save) battle to its end; --campaign chains a
+    // campaign's battles through campaign_run, one line per battle. Fixed seeds (--grind-seed, default 1).
+    const std::string campaignArg = resolveCampaignArg(argc, argv);
+    if (hasFlag(argc, argv, "--play-to-end") || !campaignArg.empty()) {
+        AppContext ctx;
+        ctx.paths = gamePaths;
+        ctx.combatLog = combatLogPtr;
+        const uint32_t seed = resolveGrindSeedArg(argc, argv);
+        try {
+            if (!campaignArg.empty()) {
+                const fs::path cmp = cwg2::resolveSiblingCaseInsensitive(gamePaths.campaignDir(), campaignArg + ".CMP");
+                const cwg2::HeadlessCampaignResult r = cwg2::playCampaign(
+                    ctx, cmp, resolveSideArg(argc, argv), resolveMaxBattlesArg(argc, argv), seed);
+                for (const auto& b : r.battles) std::fprintf(stdout, "%s\n", cwg2::describeCampaignBattle(b).c_str());
+                if (!r.error.empty()) {
+                    std::fprintf(stderr, "cwg2: --campaign: %s\n", r.error.c_str());
+                    return 1;
+                }
+                return 0;
+            }
+            if (!pendingBattle) {
+                std::fprintf(stderr, "cwg2: --play-to-end requires --scenario <stem> or --load-save <path>\n");
+                return 2;
+            }
+            const int side = pendingBattle->playerSide;
+            const cwg2::HeadlessBattleResult r =
+                cwg2::playBattleToEnd(ctx, std::move(*pendingBattle), seed, seed + 1);
+            if (!r.ended) {
+                std::fprintf(stderr, "cwg2: --play-to-end: %s\n", r.error.c_str());
+                return 1;
+            }
+            std::fprintf(stdout, "side %d: turn %d, %d halves, %s (tier %d, column %d), vp %d/%d, killed %d/%d\n",
+                         side, r.turn, r.halves, r.grade.label.c_str(), r.grade.tier, r.column, r.vp[0], r.vp[1],
+                         r.losses.killed[0], r.losses.killed[1]);
             return 0;
         } catch (const std::exception& e) {
             logFatalException(e.what());

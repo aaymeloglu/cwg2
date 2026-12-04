@@ -257,6 +257,8 @@ public:
     // Stage 6 Task 13: a mid-battle/endgame overlay (Command Tent, casualty or
     // endgame report, objectives briefing) is open over the battle.
     bool overlayOpen() const { return overlay_ != nullptr; }
+    // Stage 39 (#176): the player-relative grade the endgame report opened with; nullopt before.
+    const std::optional<BattleGrade>& endGrade() const { return endGrade_; }
     // Stage 6 Task 14 test/dev seams: the menu bar (assert the pinned tree,
     // visibility, dispatch) and the Exit/New confirm modal.
     const MenuBar& menuBar() const { return menuBar_; }
@@ -963,6 +965,8 @@ private:
     // driven delay this port doesn't wire up yet).
     int mouseX_ = -1, mouseY_ = -1;
     double edgeScrollAccum_ = 0.0;
+
+    std::optional<BattleGrade> endGrade_;  // endGrade()
 
     // Stage 6 Task 13: the active mid-battle/endgame overlay (nullptr = normal
     // battle). `pendingOverlay_` is the deferred transition a route callback

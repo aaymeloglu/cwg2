@@ -472,6 +472,7 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
                                                     : EarlyFinish::kFavorsEnemy;
     const BattleGrade grade = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide,
                                                    model_.state.turn, totalTurns, ef);
+    endGrade_ = grade;
 
     // Stage 7 Task 10 [RE]: the endgame result movie plays BEFORE the report
     // (state.md's "Battle end..." flow: campaign_FinishBattle's own
