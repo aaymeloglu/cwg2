@@ -542,3 +542,11 @@ reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include gra
   last-match org id → index map. One `lastOrgIndexById(army)` helper would serve both.
 - S40-A2: the battle-N path loads UNITTYPE and WEAPON twice (`loadArmyTables` for `reloadRoster`, then
   `attachRoster` in `loadCampaignBattleSet`). `loadCampaignBattleSet` could take the `ArmyTables`.
+- S40-C1: `postsAsBuilt` (`rules/campaign_writeback.cpp`) re-implements `makeOrgStates`' id → index join
+  (last match). Share one helper (e.g. through `resolveRoster`/`Roster`) so the fold's "as built" cannot
+  drift from `buildBattleState`.
+- S40-C2: the carried-battle restore (`shell/campaign_flow.cpp`, `loadCarriedCampaignBattle`) calls
+  `loadArmyTables`, which loads UNITTYPE, WEAPON, BRANCH and RANK; it needs only WEAPON.
+- S40-C3: WATCH. A mint's +0x7c portrait (rand()%20) is drawn and discarded in `tier6Mint`, so a carried
+  mint's `portraitGfxId` is 0. Cosmetic: the HUD draws no portrait for mints (S15-C5). Carry the draw if
+  the HUD ever shows them.
