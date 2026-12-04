@@ -11,6 +11,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "render/palette.h"
+#include "rules/campaign_run.h"
 #include "shell/game_phase.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore -- pendingRestore below (Stage 9 T5)
 #include "ui/cursor.h"
@@ -117,6 +118,11 @@ struct AppContext {
     // means exactly that, so a factory that forgets to read this field
     // degrades to a perfectly normal fresh-seeded battle, never a crash.
     std::optional<BattleScreenRestore> pendingRestore;
+
+    // Stage 39: the campaign in progress (rules/campaign_run.h). Set by campaign select's START,
+    // restored by a campaign save's load, cleared on the campaign end or a return to the main
+    // menu. nullopt = a standalone battle; every campaign-only branch keys on this.
+    std::optional<CampaignRun> campaign;
 
     // Stage 7 Task 15: which lane the upcoming GamePhase::ScenarioSelect
     // entry is (MainMenuScreen's own BATTLES vs MULTI PLAYER routing

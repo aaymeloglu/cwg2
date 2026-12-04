@@ -40,6 +40,7 @@ const char* phaseMusic(GamePhase p) {
                                   // state_ChangePhase for this transition —
                                   // it's ScenarioSelect's own overlay window,
                                   // so JOHNY.WAV just keeps playing through it
+        case GamePhase::CampaignEnd:  // Stage 39 lane C sets its track (pins-screens §3)
         case GamePhase::Battle:   // BattleScreen::enter() picks its own track
                                   // directly — the choice depends on side/
                                   // night (MUSIC.TXT's scroll-tune rows),
