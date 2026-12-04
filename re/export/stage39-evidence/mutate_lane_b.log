@@ -1,7 +1,3 @@
-# Run 2026-12-04 on lane B (stage39-b @ 722e5c5, after the review fix round). The B1 and resume tests observe
-# recordBattle/continueCampaign/the resume flag through BattleScreenTestApi::setCampaignCallsForTest, so the
-# verdicts do not depend on those bodies. Each mutated file is touched after its write and its restore;
-# failing cases come from Catch2's XML, and a pattern that matches no test reports NO-TESTS, not a kill.
 baseline (no mutation), '*Stage 39*': PASS
 KILLED    651 gate off: a campaign end skips the prompt  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
             failed: Stage 39 B1: a campaign battle end asks 651; No records the battle once and the second result click continues the campaign with its column
@@ -37,5 +33,26 @@ KILLED    a right click advances the result screen  [engine/src/shell/screens/re
             failed: Stage 39: the result screen advances on a left click only (0042d020, WM_LBUTTONDOWN)
 KILLED    Escape on a campaign briefing goes back  [engine/src/shell/screens/briefing_screen.cpp; tests 'Stage 39: in a campaign*']
             failed: Stage 39: in a campaign, Escape on the briefing does nothing (port-designed: BACK would rebuild the Battle phase it came from, with no pendingBattle)
-16/16 killed
+KILLED    every campaign briefing shows the .CMP's (battleNum gate off)  [engine/src/shell/screens/briefing_screen.cpp; tests 'Stage 39 F1*']
+            failed: Stage 39 F1: only a campaign's first briefing, outside the Objectives reuse, shows the .CMP's title, leaders and .FTD
+            failed: Stage 39 F1 [corpus]: Bull Run battle 1 (Blackburn's Ford) renders the campaign's nameplate, leaders and BULLRUN.FTD; battle 2 renders its scenario's
+KILLED    the Objectives reuse shows the .CMP's  [engine/src/shell/screens/briefing_screen.cpp; tests 'Stage 39 F1*']
+            failed: Stage 39 F1: only a campaign's first briefing, outside the Objectives reuse, shows the .CMP's title, leaders and .FTD
+KILLED    the campaign .FTD is looked up in SCENARIO/  [engine/src/shell/screens/briefing_screen.cpp; tests 'Stage 39 F1*']
+            failed: Stage 39 F1: only a campaign's first briefing, outside the Objectives reuse, shows the .CMP's title, leaders and .FTD
+            failed: Stage 39 F1 [corpus]: Bull Run battle 1 (Blackburn's Ford) renders the campaign's nameplate, leaders and BULLRUN.FTD; battle 2 renders its scenario's
+KILLED    battle 1's nameplate keeps the scenario title  [engine/src/shell/screens/briefing_screen.cpp; tests 'Stage 39 F1*']
+            failed: Stage 39 F1: only a campaign's first briefing, outside the Objectives reuse, shows the .CMP's title, leaders and .FTD
+            failed: Stage 39 F1 [corpus]: Bull Run battle 1 (Blackburn's Ford) renders the campaign's nameplate, leaders and BULLRUN.FTD; battle 2 renders its scenario's
+KILLED    the render draws the scenario's portrait, not the shown one  [engine/src/shell/screens/briefing_screen.cpp; tests 'Stage 39 F1*']
+            failed: Stage 39 F1 [corpus]: Bull Run battle 1 (Blackburn's Ford) renders the campaign's nameplate, leaders and BULLRUN.FTD; battle 2 renders its scenario's
+KILLED    a 651 save is not flagged as taken at the battle end  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39: a 651 save loads*']
+            failed: Stage 39: a 651 save loads into the result screen and resumes the campaign once (audit F2)
+KILLED    the load does not arm the resume  [engine/src/rules/campaign_run.cpp; tests 'Stage 39: a 651 save loads*']
+            failed: Stage 39: a 651 save loads into the result screen and resumes the campaign once (audit F2)
+KILLED    taking the resume flag leaves it armed  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39: a 651 save loads*']
+            failed: Stage 39: a 651 save loads into the result screen and resumes the campaign once (audit F2)
+KILLED    the resume regrades every end as a turn-limit end  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39: a 651 save loads*']
+            failed: Stage 39: a 651 save loads into the result screen and resumes the campaign once (audit F2)
+25/25 killed
 after restore, '*Stage 39*': PASS

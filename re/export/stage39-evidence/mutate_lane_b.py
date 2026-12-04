@@ -15,6 +15,8 @@ ROOT = pathlib.Path.cwd()
 BS = "engine/src/shell/screens/battle_screen.cpp"
 RS = "engine/src/shell/screens/report_screen.cpp"
 SM = "engine/src/shell/screen_manager.cpp"
+BR = "engine/src/shell/screens/briefing_screen.cpp"
+CR = "engine/src/rules/campaign_run.cpp"
 
 MUTANTS = [
     ("651 gate off: a campaign end skips the prompt", BS,
@@ -81,6 +83,44 @@ MUTANTS = [
      "            if (ctx.campaign) return;\n",
      "",
      "Stage 39: in a campaign*"),
+    # Audit F1: the first campaign briefing (004493b0 / 00449550 / 00449750).
+    ("every campaign briefing shows the .CMP's (battleNum gate off)", BR,
+     "ctx.campaign->battleNum == 0 &&",
+     "ctx.campaign->battleNum >= 0 &&",
+     "Stage 39 F1*"),
+    ("the Objectives reuse shows the .CMP's", BR,
+     "battleNum == 0 && !objectivesReuse",
+     "battleNum == 0",
+     "Stage 39 F1*"),
+    ("the campaign .FTD is looked up in SCENARIO/", BR,
+     "c.unionLeaderGfxId, ctx.paths.campaignDir(),",
+     "c.unionLeaderGfxId, ctx.paths.scenarioDir(),",
+     "Stage 39 F1*"),
+    ("battle 1's nameplate keeps the scenario title", BR,
+     "return {c.fullName,",
+     "return {info.fullName,",
+     "Stage 39 F1*"),
+    ("the render draws the scenario's portrait, not the shown one", BR,
+     "blitLeaderPortrait(fb, confedPortraits_, shown_.rebLeaderGfxId,",
+     "blitLeaderPortrait(fb, confedPortraits_, model_.set.info.rebLeaderGfxId,",
+     "Stage 39 F1*"),
+    # Audit F2: the real save -> load -> resume path.
+    ("a 651 save is not flagged as taken at the battle end", BS,
+     "sg.campaign->atBattleEnd = endGrade_.has_value();",
+     "sg.campaign->atBattleEnd = false;",
+     "Stage 39: a 651 save loads*"),
+    ("the load does not arm the resume", CR,
+     "run.resumeAtResult = saved.atBattleEnd;",
+     "run.resumeAtResult = false;",
+     "Stage 39: a 651 save loads*"),
+    ("taking the resume flag leaves it armed", BS,
+     "                run.resumeAtResult = false;\n",
+     "",
+     "Stage 39: a 651 save loads*"),
+    ("the resume regrades every end as a turn-limit end", BS,
+     "BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);\n        if (!end.over)",
+     "BattleEndResult end{};\n        if (!end.over)",
+     "Stage 39: a 651 save loads*"),
 ]
 
 
