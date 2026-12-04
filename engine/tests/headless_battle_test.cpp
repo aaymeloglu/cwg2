@@ -50,6 +50,14 @@ TEST_CASE("corpus: the headless driver chains Bull Run's two battles from the Un
         }
     }
     CHECK(r.run.history[0].fullName != r.run.history[1].fullName);
+
+    // Stage 40: battle 1's end folded into the army it seeded, and battle 2 was loaded over it; the
+    // campaign end runs no battle end, and the reload consumed the parked battle.
+    CHECK(r.battles[0].armyOrgs > 0);
+    CHECK(r.battles[0].armyLeaders > 0);
+    CHECK(r.battles[1].armyOrgs == r.run.army.orgs.size());
+    CHECK(r.battles[1].armyLeaders == r.run.army.leaders.size());
+    CHECK_FALSE(r.run.endedBattle.has_value());
     CHECK(r.run.killed == killed);
     CHECK(r.run.vp == vp);
     CHECK(describeCampaignBattle(r.battles[0]).rfind("battle 1 BlackH: turn ", 0) == 0);
