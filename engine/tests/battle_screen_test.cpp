@@ -1972,24 +1972,6 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
     CHECK(std::find(silentModals.begin(), silentModals.end(), kDesertedText) == silentModals.end());
 }
 
-TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_PlayEndgameSmk's "
-         "(00458ec0) pinned SIDE half; win/lose sourced from the port's own BattleGrade") {
-    BattleGrade win;
-    win.category = OutcomeCategory::kVictory;
-    BattleGrade draw;
-    draw.category = OutcomeCategory::kDraw;
-    BattleGrade lose;
-    lose.category = OutcomeCategory::kDefeat;
-
-    CHECK(BattleScreen::endgameSmkName(0, win) == "winc.smk");
-    CHECK(BattleScreen::endgameSmkName(0, draw) == "losec.smk");  // no draw asset -- original's own
-                                                                   // selector is a bare boolean
-    CHECK(BattleScreen::endgameSmkName(0, lose) == "losec.smk");
-    CHECK(BattleScreen::endgameSmkName(1, win) == "winu.smk");
-    CHECK(BattleScreen::endgameSmkName(1, draw) == "loseu.smk");
-    CHECK(BattleScreen::endgameSmkName(1, lose) == "loseu.smk");
-}
-
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
          "each arm audio_PlayMusicId's (004aff50) sentinel-0x13 remap would choose") {
     // Night overrides both sides for every OTHER music-mode pref
@@ -2086,28 +2068,20 @@ TEST_CASE("Stage 8 W1-D fix round: enter() calls stop(), not playList(), for Mus
     CHECK(music.playlist().empty());
 }
 
-TEST_CASE("Stage 7 Task 10 [RE]: the endgame result movie plays via ctx.playClip BEFORE the report "
-         "overlay is installed [RE state.md 'Battle end, victory grading...' flow]") {
+TEST_CASE("Stage 39 B2: a battle end plays no movie before the result screen (pins-flow headline 2: "
+         "00458ec0 is reached only from the dead 00458d30)") {
     Harness h;
     BattleModel m = makeTestModel();
     m.state.vpAccrued = {5, 1};  // Confederate 5/1 = 5.0 > the tier-1 threshold (4.0) -> kVictory
     BattleScreen s(std::move(m));
 
     std::vector<std::string> played;
-    bool overlayOpenDuringPlay = false;
-    h.ctx.playClip = [&](const std::string& name) {
-        played.push_back(name);
-        overlayOpenDuringPlay = s.overlayOpen();  // proves the movie step precedes the report
-    };
+    h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
     s.enter(h.ctx);
-    REQUIRE_FALSE(s.overlayOpen());
-
     s.devOpenEndgameReport(h.ctx);
 
-    REQUIRE(played.size() == 1);
-    CHECK(played[0] == "winc.smk");     // side 0 (Confederate), kVictory
-    CHECK_FALSE(overlayOpenDuringPlay);  // the report wasn't installed yet when the clip callback ran
-    CHECK(s.overlayOpen());              // ...but it is now, right after
+    CHECK(played.empty());
+    CHECK(s.overlayOpen());  // the result screen opens directly
 }
 
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
@@ -3268,12 +3242,9 @@ TEST_CASE("corpus: the real TURNTIME.TXT/SOUNDFX.TXT rows produce the pinned Daw
     CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Night.wav"));
 }
 
-TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped product -- the "
-         "PINNED FACT (av.md's Task 10 corpus note, checked against both this extraction and a "
-         "fresh mount of the actual retail ISO), not a bug. If a future asset drop ever adds "
-         "them, THIS test tells us so -- flip it to CHECK_NOTHROW at that point, which is also "
-         "the signal that BattleScreen::openEndgameReport's ctx.playClip call starts actually "
-         "playing something instead of silently skipping", "[corpus]") {
+TEST_CASE("corpus: the four endgame movies video_PlayEndgameSmk (00458ec0) names are absent from the "
+         "shipped product (av.md's Task 10 corpus note). The port no longer plays them: the original's only "
+         "caller is the dead 00458d30 (pins-flow.md headline 2)", "[corpus]") {
     const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
@@ -5332,4 +5303,272 @@ TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hove
     const int row1 = s.camera()->scrollRow();
     s.handleEvent(h.ctx, UiEvent::mouseDown(px, py));
     CHECK((s.camera()->scrollCol() != col1 || s.camera()->scrollRow() != row1));
+}
+
+// ---- Stage 39 B1: the battle end in a campaign (pins-screens.md §2.11, pins-flow.md §3.1) ----------
+
+namespace {
+
+struct CampaignCallLog {
+    std::vector<BattleScreen::CampaignBattleResult> records;
+    std::vector<int> advances;
+    bool resumeAtResult = false;  // what the restored run's flag reads; taking it clears it
+};
+
+// A battle screen on the saveable fixture with its campaign calls observed, entered and past the opening
+// modal. Confederate 5/1 VP -> tier 1 (Major Victory) for side 0.
+void enterObservedBattle(Harness& h, BattleScreen& s, CampaignCallLog& log, bool dismissOpening = true,
+                         std::array<int, 2> vp = {5, 1}) {
+    BattleScreenTestApi::modelForTest(s).state.vpAccrued = vp;
+    BattleScreenTestApi::modelForTest(s).state.losses.killed = {11, 22};
+    BattleScreenTestApi::modelForTest(s).state.losses.wounded = {33, 44};
+    BattleScreenTestApi::modelForTest(s).set.info.fullName = "Test Battle";
+    BattleScreenTestApi::setCampaignCallsForTest(
+        s, {[&log](CampaignRun&, const BattleScreen::CampaignBattleResult& r) { log.records.push_back(r); },
+            [&log](AppContext&, int column) { log.advances.push_back(column); },
+            [&log](CampaignRun&) { return std::exchange(log.resumeAtResult, false); }});
+    s.enter(h.ctx);
+    if (dismissOpening) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the opening modal
+}
+
+bool resultScreenOpen(const BattleScreen& s) {
+    return dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(s)) != nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("Stage 39 B1: a standalone battle end opens the result screen at once and records nothing") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+
+    CHECK_FALSE(s.endGrade().has_value());
+    s.devOpenEndgameReport(h.ctx);
+    REQUIRE(s.endGrade().has_value());
+    CHECK(s.endGrade()->tier == 1);  // Confederate 5/1 for the Confederate player
+    CHECK(BattleScreenTestApi::campaignSaveModal(s) == nullptr);  // 004c0800 gates 651 on g_IsCampaignGame
+    REQUIRE(resultScreenOpen(s));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    CHECK(rec.lastRequested == GamePhase::MainMenu);
+    CHECK(log.records.empty());
+    CHECK(log.advances.empty());
+}
+
+TEST_CASE("Stage 39 B1: a campaign battle end asks 651; No records the battle once and the second result "
+          "click continues the campaign with its column") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel(/*side=*/1));
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+
+    s.devOpenEndgameReport(h.ctx);
+    const ConfirmModal* prompt = BattleScreenTestApi::campaignSaveModal(s);
+    REQUIRE(prompt != nullptr);
+    CHECK(prompt->message() ==
+          "The smoke has cleared, General.\nDo you wish to save the game\nbefore proceeding to the campaign "
+          "screens\nand re-equipping your army?");
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(log.records.empty());  // nothing is recorded before the prompt is answered
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    REQUIRE(resultScreenOpen(s));
+    REQUIRE(log.records.size() == 1);
+    const BattleScreen::CampaignBattleResult& r = log.records[0];
+    CHECK(r.fullName == "Test Battle");
+    // The Union player's grade of a 5/1 Confederate lead is its tier 5; the column is side-absolute.
+    CHECK(r.column == outcomeColumn(5, 1));
+    CHECK(r.killed == std::array<int, 2>{11, 22});
+    CHECK(r.wounded == std::array<int, 2>{33, 44});
+    CHECK(r.vp == std::array<int, 2>{5, 1});
+
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));  // stage 2
+    CHECK(log.advances.empty());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));  // the advance
+    REQUIRE(log.advances.size() == 1);
+    CHECK(log.advances[0] == r.column);
+    CHECK_FALSE(rec.lastRequested.has_value());  // the campaign routes, not the main menu
+}
+
+TEST_CASE("Stage 39 B1: 651 Yes opens Save As; the panel's close opens the result screen and only then "
+          "records (00430da0 runs at 0x3d7's WM_CREATE, after the save)") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+
+    SECTION("a cancelled save still advances") {
+        s.devOpenEndgameReport(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+        REQUIRE(dynamic_cast<LoadSaveShellScreen*>(BattleScreenTestApi::overlayForTest(s)) != nullptr);
+        CHECK(h.ctx.pendingLoadSaveMode == LoadSaveShellMode::kSave);
+        CHECK(log.records.empty());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // cancel the panel
+        CHECK(resultScreenOpen(s));
+        CHECK(log.records.size() == 1);
+    }
+    SECTION("a written save advances, and the file holds the battle") {
+        s.devOpenEndgameReport(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+        for (char c : std::string("CAMP")) s.handleEvent(h.ctx, UiEvent::text(c));
+        const Rect btn = LoadSaveShellScreen::buttonRect(kLoadButton);  // Save in this mode
+        s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+        CHECK(fs::exists(h.ctx.userSaveDir / "CAMP.sav"));
+        CHECK(resultScreenOpen(s));
+        CHECK(log.records.size() == 1);
+    }
+    SECTION("a battle with no scenario identity advances at once") {
+        BattleScreenTestApi::modelForTest(s).set.manifestPath.clear();
+        s.devOpenEndgameReport(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+        CHECK(resultScreenOpen(s));
+        CHECK(log.records.size() == 1);
+    }
+}
+
+TEST_CASE("Stage 39 B1: the campaign record is made once per battle; a re-entry to the result screen does "
+          "not record again (pins-flow.md §2's re-accumulation risk, not ported)") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+
+    s.devOpenEndgameReport(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    REQUIRE(log.records.size() == 1);
+    BattleScreenTestApi::reopenResultScreenForTest(s, h.ctx);
+    CHECK(log.records.size() == 1);
+}
+
+TEST_CASE("Stage 39 B1: the AI does not play on under the 651 prompt") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleModel m = makeSaveableTestModel();
+    m.state.aiControlled[0] = true;  // the side to move is the computer's
+    BattleScreen s(std::move(m));
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+
+    s.devOpenEndgameReport(h.ctx);
+    REQUIRE(BattleScreenTestApi::campaignSaveModal(s) != nullptr);
+    const BattleState before = s.model().state;
+    for (int i = 0; i < 50; ++i) s.update(h.ctx, 1.0);
+    CHECK(BattleScreenTestApi::campaignSaveModal(s) != nullptr);  // still asking; the human answers
+    CHECK(s.model().state.units == before.units);
+    CHECK(s.model().state.currentSide == before.currentSide);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK(resultScreenOpen(s));
+}
+
+TEST_CASE("Stage 39: a campaign battle restored from a 651 save resumes into the result screen, without the "
+          "prompt, and records once") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    log.resumeAtResult = true;
+    // The saved state is the ended battle's: an empty Union side ends it (checkBattleEnd reproduces it).
+    // VP 3/1 is tier 2; the early elimination nudges it to 1 toward the survivor, so the grade shows the
+    // end reason was kept.
+    BattleScreenTestApi::modelForTest(s).state.units[1].men = 0;
+    BattleScreenTestApi::modelForTest(s).set.info.lastTurn.hour += 8;  // 10 turns: turn 1 finishes early
+    enterObservedBattle(h, s, log, /*dismissOpening=*/false, /*vp=*/{3, 1});
+
+    CHECK_FALSE(log.resumeAtResult);  // the flag is taken
+    CHECK(BattleScreenTestApi::campaignSaveModal(s) == nullptr);
+    CHECK_FALSE(s.turnModalOpen());
+    REQUIRE(resultScreenOpen(s));
+    CHECK_FALSE(dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(s))->showsReport());  // stage 1
+    REQUIRE(s.endGrade().has_value());
+    CHECK(s.endGrade()->tier == 1);  // tier 2 nudged by the Union's elimination
+    CHECK(log.records.size() == 1);
+    BattleScreenTestApi::reopenResultScreenForTest(s, h.ctx);
+    CHECK(log.records.size() == 1);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    CHECK(log.advances.empty());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    CHECK(log.advances.size() == 1);
+}
+
+TEST_CASE("Stage 39: without the resume flag a restored campaign battle plays on") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+    CHECK_FALSE(s.overlayOpen());
+    CHECK_FALSE(s.endGrade().has_value());
+    CHECK(log.records.empty());
+}
+
+TEST_CASE("Stage 39: a resume whose saved state checkBattleEnd does not call over grades as a turn-limit end "
+          "(no nudge)") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    log.resumeAtResult = true;
+    BattleScreenTestApi::modelForTest(s).set.info.lastTurn.hour += 8;  // 10 turns: a nudge could apply
+    enterObservedBattle(h, s, log, /*dismissOpening=*/false, /*vp=*/{3, 1});  // turn 1, both sides alive
+    REQUIRE(resultScreenOpen(s));
+    REQUIRE(s.endGrade().has_value());
+    CHECK(s.endGrade()->tier == 2);  // VP-graded, no early-finish nudge
+    CHECK(log.records.size() == 1);
+}
+
+TEST_CASE("Stage 39: a campaign battle ending at the turn limit through finishEndTurn asks 651, then records "
+          "and continues") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());  // Harness TURNTIME.TXT => 2 total turns
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+
+    auto endHalf = [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+        REQUIRE(s.resupplyModalOpen());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
+    };
+    for (int i = 0; i < 3; ++i) {
+        endHalf();
+        REQUIRE(BattleScreenTestApi::campaignSaveModal(s) == nullptr);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the handover modal
+    }
+    endHalf();  // the Union ends turn 2 of 2
+    REQUIRE(BattleScreenTestApi::campaignSaveModal(s) != nullptr);
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(log.records.empty());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    REQUIRE(resultScreenOpen(s));
+    REQUIRE(log.records.size() == 1);
+    CHECK(log.records[0].column == outcomeColumn(s.endGrade()->tier, 0));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
+    REQUIRE(log.advances.size() == 1);
+    CHECK(log.advances[0] == log.records[0].column);
+    CHECK_FALSE(rec.lastRequested.has_value());
 }

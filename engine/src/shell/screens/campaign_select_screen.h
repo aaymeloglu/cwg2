@@ -35,9 +35,12 @@ namespace cwg2 {
 // showPainting), so the painting shows true colour while the parchment, gold,
 // text, and the port's own fills keep theirs.
 //
-// Phase pin: g_CurrentPhase 0x3e1 (state_BuildPhaseControls arm). 0x3e3 is a
-// DISTINCT arm — the NETWORK/multiplayer variant (it branches on the net player
-// count / transport mode) — and is out of scope for this single-player screen.
+// Phase pin: g_CurrentPhase 0x3e3 (campaign select; battle select is 0x3e1, main-menu jump table
+// 004dd8f0, pins-screens §0). The same phase is also the BATTLE-CHOICE screen (ui_ChoiceWndProc
+// 00459b30, picked by [0x4ed188], pins-screens §2.4): entered with ctx.campaign set and its
+// pendingChoices non-empty, this screen opens in choice mode. That mode lists the tokens' .SCF full
+// names sorted (0045a210, _strcmpi), shows the run's own .MRT and its side's flag, has START only
+// (no OPTIONS, BACK or flag clicks), and START stages the picked stem (0045a550).
 class CampaignSelectScreen : public Screen {
 public:
     GamePhase phase() const override { return GamePhase::CampaignSelect; }
@@ -56,7 +59,11 @@ public:
     static Rect paintingFrame();
 
     // --- Test seams ---
-    int campaignCount() const { return static_cast<int>(campaigns_.size()); }
+    int campaignCount() const { return static_cast<int>(rowNames_.size()); }
+    bool choiceMode() const { return choice_; }
+    // The rows as listed (campaign or battle full names), and in choice mode the stem each row stages.
+    const std::vector<std::string>& rowNames() const { return rowNames_; }
+    const std::vector<std::string>& choiceStems() const { return choiceStems_; }
     int selectedRow() const { return list_.selected(); }  // -1 = nothing selected
     ArmySide side() const { return side_; }
     const std::string& statusText() const { return status_; }
@@ -84,6 +91,10 @@ private:
     // failure keeps the previous painting and raises a notice.
     void showPainting(AppContext&, const std::filesystem::path& mrtPath);
     void onClick(AppContext&, int x, int y);
+    void start(AppContext&);
+    void buildCampaignList(AppContext&);
+    // Choice mode: one row per parked token, from its .SCF (00459f20), sorted by full name.
+    void buildChoiceList(AppContext&);
 
     IndexedImage backdrop_;  // BACKDRP5.LBM (parchment master palette)
     IndexedImage atlas_;     // STARTJ.LBM (gold chrome, index-0 colour key)
@@ -94,9 +105,12 @@ private:
     // rest from the current .MRT. Built once in enter() from the loaded art.
     bool chromeIndex_[256] = {};
 
-    std::vector<std::string> campaigns_;               // fullName, sorted
-    std::vector<std::string> descriptions_;            // per-campaign blurb (parallel)
-    std::vector<std::filesystem::path> mrtPaths_;      // sibling .MRT per campaign
+    bool choice_ = false;                              // battle-choice mode (see the class comment)
+    std::vector<std::string> rowNames_;                // fullName, sorted
+    std::vector<std::string> descriptions_;            // per-row blurb (parallel)
+    std::vector<std::filesystem::path> mrtPaths_;      // sibling .MRT per campaign (select mode)
+    std::vector<std::filesystem::path> cmpPaths_;      // the .CMP per campaign (select mode)
+    std::vector<std::string> choiceStems_;             // the stem per row (choice mode)
     std::filesystem::path defaultMrt_;                 // DEFAULT.MRT (no selection)
     ListBox list_{Rect{}};                             // the CAMPAIGNS well (skinned)
     std::optional<ParchmentListSkin> listSkin_;        // built in enter() (needs palette)

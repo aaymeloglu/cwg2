@@ -153,6 +153,18 @@ struct BattleScreenTestApi {
     static bool flankWarningModalOpen(const BattleScreen& s) {
         return isOpen(s, BattleScreen::ModalKind::kFlankWarning);
     }
+    // Stage 39 B1: the campaign battle-end save prompt (string 651).
+    static const ConfirmModal* campaignSaveModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kCampaignSave);
+    }
+    // The open overlay (the save panel or the result screen), for a dynamic_cast.
+    static Screen* overlayForTest(const BattleScreen& s) { return s.overlay_.get(); }
+    // Replaces recordBattle / continueCampaign with observers.
+    static void setCampaignCallsForTest(BattleScreen& s, BattleScreen::CampaignCalls calls) {
+        s.campaignCalls_ = std::move(calls);
+    }
+    // Opens the result screen again, as a re-entry to 0x3d7 would.
+    static void reopenResultScreenForTest(BattleScreen& s, AppContext& ctx) { s.openResultScreen(ctx); }
     static const ConfirmModal* flankWarningModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kFlankWarning);
     }

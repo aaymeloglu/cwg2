@@ -1,12 +1,23 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+#include <memory>
 #include <optional>
+#include <set>
 
+#include "assets/lbm.h"
+#include "corpus_util.h"
+#include "platform/framebuffer.h"
+#include "shell/music_player.h"
+#include "shell/prefs.h"
 #include "shell/screens/report_screen.h"
 #include "shell/screen.h"
 #include "shell_test_util.h"
+#include "ui/font_atlas.h"
 
 using namespace cwg2;
+using cwg2::test::RecordingScreenManager;
+using cwg2::test::TempDir;
 
 namespace {
 
@@ -139,6 +150,138 @@ TEST_CASE("backdrop art selection by mode/side/outcome") {
     CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kEndgame, draw, 0)) == "DRAW.LBM");
 }
 
+TEST_CASE("Stage 39 B3: the result screen's stage-2 art is the outcome art with a 2 suffix (0042d020 click 1, "
+          "00474f20 + \"2.lbm\"; pins-screens.md §2.2)") {
+    BattleGrade win, def, draw;
+    win.category = OutcomeCategory::kVictory;
+    def.category = OutcomeCategory::kDefeat;
+    draw.category = OutcomeCategory::kDraw;
+    // Stage 1: the bare outcome art, by the human's side.
+    CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, win, 0) == "REBWIN.LBM");
+    CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, def, 1) == "UNONDEF.LBM");
+    // Stage 2.
+    CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, win, 0, true) == "REBWIN2.LBM");
+    CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, def, 0, true) == "REBDEF2.LBM");
+    CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, win, 1, true) == "UNONWIN2.LBM");
+    CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, def, 1, true) == "UNONDEF2.LBM");
+    CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, draw, 1, true) == "DRAW2.LBM");
+    // The casualty report has one stage.
+    CHECK(ReportScreen::backdropArtName(ReportMode::kMidBattle, std::nullopt, 0, true) == "HOSPITAL.LBM");
+}
+
+TEST_CASE("Stage 39 B3: the result screen's music is MUSIC.TXT ids 7-11 by side and outcome (0042d020 "
+          "WM_CREATE; pins-screens.md §2.2, §3)") {
+    BattleGrade win, def, draw;
+    win.category = OutcomeCategory::kVictory;
+    def.category = OutcomeCategory::kDefeat;
+    draw.category = OutcomeCategory::kDraw;
+    const auto track = [](const BattleGrade& g, int side) {
+        return std::string(ReportScreen::musicTrack(ReportMode::kEndgame, g, side));
+    };
+    CHECK(track(win, 0) == "DIXIE.WAV");      // id 8, Rebel Victory
+    CHECK(track(def, 0) == "JOHNYSAD.WAV");   // id 10, Rebel Defeat
+    CHECK(track(win, 1) == "BATLHYMN.WAV");   // id 7, Union Victory
+    CHECK(track(def, 1) == "JOHNYSAD.WAV");   // id 9, Union Defeat
+    CHECK(track(draw, 0) == "JOHNYSAD.WAV");  // id 11, Draw
+    CHECK(track(draw, 1) == "JOHNYSAD.WAV");
+    CHECK(ReportScreen::musicTrack(ReportMode::kMidBattle, std::nullopt, 0) == nullptr);
+}
+
+TEST_CASE("Stage 39 B3: the result screen starts its music on enter; No Music stops instead") {
+    // A MusicPlayer over a directory with no WAVs self-disables when play() is called (the file load
+    // fails before any audio device), so enabled() tells whether enter() asked for a track.
+    const TempDir dir("report_music");
+    {
+        MusicPlayer music(dir.path() / "no-music");
+        AppContext ctx{};
+        ctx.music = &music;
+        ReportScreen s(endgameInputs());
+        s.enter(ctx);
+        CHECK_FALSE(music.enabled());
+    }
+    {
+        MusicPlayer music(dir.path() / "no-music");
+        Prefs prefs;
+        prefs.music = MusicMode::None;
+        AppContext ctx{};
+        ctx.music = &music;
+        ctx.prefs = &prefs;
+        ReportScreen s(endgameInputs());
+        s.enter(ctx);
+        CHECK(music.enabled());  // stop(), not play()
+    }
+    {
+        MusicPlayer music(dir.path() / "no-music");
+        AppContext ctx{};
+        ctx.music = &music;
+        ReportScreen s(midInputs());
+        s.enter(ctx);
+        CHECK(music.enabled());  // the casualty report leaves the music alone
+    }
+}
+
+TEST_CASE("corpus: Stage 39 B3: result stage 1 paints only the outcome art, no band or done; stage 2 the faded 2 art under "
+          "the report (0042d020, pins-screens.md §2.2)",
+          "[corpus]") {
+    const auto pics = cwg2::test::corpusDataRoot() / "CWG2DATA" / "PICS";
+    for (const char* file : {"FONTS.LBM", "REBDEF.LBM", "REBDEF2.LBM"})
+        if (!std::filesystem::exists(pics / file)) SKIP("game data not present at " + (pics / file).string());
+    const IndexedImage art1 = loadLbm(pics / "REBDEF.LBM");
+    const IndexedImage art2 = loadLbm(pics / "REBDEF2.LBM");
+    // Index 0 is excluded: PaletteManager::setMaster forces the colour key to black.
+    const auto samePalette = [](const std::array<Color, 256>& a, const std::array<Color, 256>& b) {
+        for (size_t i = 1; i < a.size(); ++i)
+            if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b) return false;
+        return true;
+    };
+    REQUIRE_FALSE(samePalette(art1.palette, art2.palette));  // the fade is in the palette
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{pics.parent_path()};
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(loadLbm(pics / "FONTS.LBM"), kMenuFontSpec));
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ReportScreen s(endgameInputs());  // side 0, Major Defeat -> REBDEF
+    s.enter(ctx);
+    REQUIRE_FALSE(rec.noticeShown);
+
+    // Stage 1 is the art alone, the whole screen pixel for pixel: no text, wood band or `done` button.
+    IndexedFramebuffer fb;
+    s.render(ctx, fb);
+    CHECK_FALSE(s.showsReport());
+    CHECK(samePalette(ctx.palette.master(), art1.palette));
+    int stage1Diffs = 0;
+    for (int y = 0; y < 480; ++y)
+        for (int x = 0; x < 640; ++x)
+            if (fb.pixel(x, y) != art1.pixels[size_t(y * 640 + x)]) ++stage1Diffs;
+    CHECK(stage1Diffs == 0);
+
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+    REQUIRE_FALSE(s.dismissed());
+    REQUIRE(s.showsReport());
+    CHECK(samePalette(ctx.palette.master(), art2.palette));
+    s.render(ctx, fb);
+    // Stage 2: the 2 art above the wood band (kChromeBandTop, y 433), with the report's text inks drawn
+    // over it and nothing else.
+    constexpr int kArtRows = 433;
+    std::set<int> inks;
+    int stage2Diffs = 0;
+    for (int y = 0; y < kArtRows; ++y)
+        for (int x = 0; x < 640; ++x)
+            if (fb.pixel(x, y) != art2.pixels[size_t(y * 640 + x)]) {
+                ++stage2Diffs;
+                inks.insert(fb.pixel(x, y));
+            }
+    CHECK(stage2Diffs > 1000);  // the headline and ten rows
+    CHECK(inks.size() <= 3);    // body ink, headline ink, headline shadow
+
+    // The second click dismisses.
+    bool fired = false;
+    s.setOnDismiss([&](AppContext&) { fired = true; });
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+    CHECK(fired);
+}
+
 TEST_CASE("mid-battle report dismisses on a single click and fires the callback") {
     ReportScreen s(midInputs());
     CHECK(s.dismissClicksRequired() == 1);
@@ -166,6 +309,32 @@ TEST_CASE("endgame report needs two clicks (two-stage) before dismissing") {
     CHECK(fired == 1);
 
     // A stray third click does not re-fire the callback.
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+    CHECK(fired == 1);
+}
+
+TEST_CASE("Stage 39: a held key's auto-repeat does not advance the result screen") {
+    ReportScreen s(endgameInputs());
+    int fired = 0;
+    s.setOnDismiss([&](AppContext&) { ++fired; });
+    AppContext ctx{};
+    for (UiKey k : {UiKey::Enter, UiKey::Escape, UiKey::Space})
+        for (int i = 0; i < 5; ++i) s.handleEvent(ctx, UiEvent::key(k, false, /*isRepeat=*/true));
+    CHECK(s.dismissClicks() == 0);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    CHECK(fired == 1);  // fresh presses still advance
+}
+
+TEST_CASE("Stage 39: the result screen advances on a left click only (0042d020, WM_LBUTTONDOWN)") {
+    ReportScreen s(endgameInputs());
+    int fired = 0;
+    s.setOnDismiss([&](AppContext&) { ++fired; });
+    AppContext ctx{};
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240, /*right=*/true));
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240, /*right=*/true));
+    CHECK(s.dismissClicks() == 0);
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
     s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
     CHECK(fired == 1);
 }

@@ -178,5 +178,9 @@ extern const FontAtlas::CarveSpec kNameplateFontSpec;  // DAT_005e0618, nameplat
 // 10,9,9)`, row 0x7d's own gold ink (body 127, shadow 112). kNameplateFontSpec is
 // its recolour twin, so it is not a reuse.
 extern const FontAtlas::CarveSpec kTerrainDataFontSpec;  // DAT_005e05c8, h9
+// The campaign end's headline and Battles Fought summary (004015f0, 00402010; pins-screens §2.8, §4):
+// render_LoadFonts (0049fa20:41) `DAT_005f2904 = render_BuildFont(g_FontSheetAlt,0,0x18e,0xe0,0x1aa,
+// 0x10,0xe,0xe)`. Carved from FONT5.LBM (g_FontSheetAlt), not FONTS.LBM.
+extern const FontAtlas::CarveSpec kCampaignSummaryFontSpec;  // DAT_005f2904, h14
 
 }  // namespace cwg2

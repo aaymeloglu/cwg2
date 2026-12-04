@@ -1,6 +1,8 @@
 #pragma once
 
 #include "battle/battle_model.h"
+#include "gamedata/gamedata_paths.h"
+#include "rules/campaign_run.h"
 #include "shell/save_file.h"
 #include "shell/screens/battle_screen_restore.h"
 
@@ -16,5 +18,10 @@ struct RestoredBattle {
 // to the scenario map (TILEINFO.TXT names the Abatis overlays). Throws with a
 // user-readable reason.
 RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const TileInfoTable& tileInfo);
+
+// Stage 39: the campaign a version-6 save resumes. Re-reads the .CMP (saved.cmpFile, case-insensitive in
+// paths.campaignDir()) and its .BTL, then rules' resumeCampaign applies the saved state. Throws
+// std::runtime_error if the files are missing or unreadable.
+CampaignRun restoreCampaign(const GameDataPaths& paths, const CampaignSave& saved);
 
 }  // namespace cwg2

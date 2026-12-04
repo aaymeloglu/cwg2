@@ -33,8 +33,13 @@ enum class GamePhase {
                       // separate Win32 list+description dialog — an editor/older
                       // picker, NOT this in-engine parchment screen; shellflow.md
                       // row 5 is ground truth. Task 18.)
-    CampaignSelect,   // sibling parchment screen, g_CurrentPhase 0x3e1/0x3e3
-                      // (same window/atlas; single list + campaign painting)
+    CampaignSelect,   // sibling parchment screen, g_CurrentPhase 0x3e3 (campaign select; battle
+                      // select is 0x3e1 -- main-menu jump table 004dd8f0, pins-screens §0).
+                      // Same window/atlas; single list + campaign painting. The battle-choice
+                      // screen shares 0x3e3, told apart by [0x4ed188] (pins-screens §2.4): the port
+                      // routes it here with ctx.campaign set and a pending choice.
+    CampaignEnd,      // g_CurrentPhase 0x3db (004015f0): campaign end + "Battles Fought" summary
+                      // (pins-screens §2.8). Stage 39.
     // Stage 5 Task 10.5: the pre-battle briefing (battlefield.md "Flow").
     // NOT a distinct g_CurrentPhase in the original: two DIFFERENT click
     // sites, not one function gated twice. The scenario list's own START
@@ -54,9 +59,8 @@ enum class GamePhase {
     // panel with side-by-side portraits at (0x1e6,0x96)/(0x21a,0x96) and its
     // own REINFRPT.LBM backdrop, unrelated to the briefing.) The port models
     // this overlay as its own GamePhase/Screen anyway, matching every other
-    // screen's one-phase-per-Screen shape; ScreenManager's phaseMusic keeps
-    // whatever ScenarioSelect started (JOHNY.WAV) playing, since the
-    // original never calls state_ChangePhase for this transition.
+    // screen's one-phase-per-Screen shape. Its music is MUSIC.TXT id 2,
+    // Batcry_F (pins-screens §3, 0043cce0's 0x3e2 case; Stage 39).
     Briefing,
     Options,
     LoadSaveShell,    // LoadSaveClass window (ui_LoadSaveCreate 004d51d0)
