@@ -39,11 +39,12 @@ constexpr size_t branchEchelonSlot(int side, int level) { return size_t(side * k
 // BRANCH.TXT, loader_ReadBranchTable (004074d0): same atoi gate (0040755b/00407563);
 // col 0 -> +0x00 (0040758b), stride 0x18c (00407863). The jump table at 004078a4
 // (index = col - 1) stores the 24 rank cells as three 8-dword arrays: max at +0xcc,
-// a third array at +0x10c (header "target"; no reader in the leader chain, so it
-// stays in `raw`) and min at +0x14c.
+// target at +0x10c (header "target"; the interlude's promotions 004ac990 read it) and
+// min at +0x14c.
 struct BranchRow {
     int id = 0;                                        // col 0 "Branch ID"
     std::array<int, kBranchEchelonSlots> maxRankId{};  // +0xcc[slot]: cols 7/13/19/25 Conf, 6/12/18/24 Union
+    std::array<int, kBranchEchelonSlots> targetRankId{};  // +0x10c[slot]: cols 9/15/21/27 Conf, 8/14/20/26 Union
     std::array<int, kBranchEchelonSlots> minRankId{};  // +0x14c[slot]: cols 11/17/23/29 Conf, 10/16/22/28 Union
     std::vector<std::string> raw;                      // all 30 cells, verbatim
 };

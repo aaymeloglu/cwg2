@@ -67,6 +67,8 @@ TEST_CASE("parseBranchTable maps Union/Confederate columns to side*4+level slots
     // Union slots 4..7 read cols 6/12/18/24 (max) and 10/16/22/28 (min).
     CHECK(b.maxRankId == std::array<int, 8>{2007, 2013, 2019, 2025, 2006, 2012, 2018, 2024});
     CHECK(b.minRankId == std::array<int, 8>{2011, 2017, 2023, 2029, 2010, 2016, 2022, 2028});
+    // Target (Stage 40): Confederate cols 9/15/21/27, Union cols 8/14/20/26.
+    CHECK(b.targetRankId == std::array<int, 8>{2009, 2015, 2021, 2027, 2008, 2014, 2020, 2026});
     CHECK(b.raw.size() == 30);
     CHECK(branchEchelonSlot(1, 2) == 6u);
     CHECK(t.indexOfId(1001) == 0);
@@ -117,6 +119,7 @@ TEST_CASE("corpus: BRANCH.TXT rank slots match the shipped file", "[stage15][bra
     CHECK(t.rows[0].id == 1001);
     CHECK(t.rows[0].maxRankId == infMax);
     CHECK(t.rows[0].minRankId == infMin);
+    CHECK(t.rows[0].targetRankId == A{1006, 1007, 1008, 1009, 1007, 1008, 1009, 1010});
     CHECK(t.rows[1].id == 1002);
     CHECK(t.rows[1].maxRankId == infMax);
     CHECK(t.rows[1].minRankId == infMin);
