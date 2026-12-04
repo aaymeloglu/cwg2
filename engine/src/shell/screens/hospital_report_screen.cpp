@@ -54,15 +54,16 @@ void HospitalReportScreen::enter(AppContext& ctx) {
     artLoaded_ = false;
     scroll_ = 0;
     doneCount_ = 0;
-    donePlays_ = 0;
+    samples_.clear();
     lines_.clear();
     ctx.style.resolve(ctx.palette.master());
     try {
         art_ = loadLbm(ctx.paths.picsDir() / "HOSPITAL.LBM");
         artLoaded_ = true;
-        // render_SetPaletteRange(art, 10, 0xec): indices 10..245 come from the art. The art's keyed
-        // bottom rows (below the baked wood band) are index 1, outside that range; they show black,
-        // as CampaignEndScreen's index-0 band does.
+        // render_SetPaletteRange(art, 10, 0xec): indices 10..245 come from the art. The art, the font
+        // ink (115) and the MOUSE01 cuts (55..159) use nothing outside that range but index 1, the
+        // art's keyed rows below the baked wood band, which show black as CampaignEndScreen's index-0
+        // band does. So installing the whole art palette with 0 and 1 black is the same picture.
         std::array<Color, 256> pal = art_.palette;
         pal[0] = Color{0, 0, 0};
         pal[1] = Color{0, 0, 0};
@@ -100,9 +101,10 @@ void HospitalReportScreen::done(AppContext& ctx) {
     ++doneCount_;
     // cmd 3: audio_StartSample(3,1) (row 3, Butpress.wav; re/notes/av.md), then the interlude's
     // continue (004aab80, 0x3da), which lane C's continueAfterHospitalReport carries.
-    ++donePlays_;
-    if (ctx.sfx)
-        if (const std::string* wav = soundFx_.rowFilename(kSoundFxButpressRow)) ctx.sfx->play(*wav);
+    if (const std::string* wav = soundFx_.rowFilename(kSoundFxButpressRow)) {
+        samples_.push_back(*wav);
+        if (ctx.sfx) ctx.sfx->play(*wav);
+    }
     continueAfterHospitalReport(ctx);
 }
 

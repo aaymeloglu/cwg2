@@ -50,7 +50,8 @@ public:
     bool canScrollUp() const { return scroll_ != 0; }                              // 004012d0
     bool canScrollDown() const { return scroll_ + visibleLines() < lineCount(); }  // 004012e0
     int doneCount() const { return doneCount_; }
-    int donePlays() const { return donePlays_; }  // sample 3 requests, made before the continue
+    // The wavs done resolved for sample 3, in order (resolved whether or not ctx.sfx is attached).
+    const std::vector<std::string>& samples() const { return samples_; }
 
 private:
     void done(AppContext&);
@@ -59,7 +60,7 @@ private:
     std::vector<std::string> lines_;  // text_ wrapped to the paint rect (004d63b0's count)
     int scroll_ = 0;                  // [0x5014f0], lines skipped from the top
     int doneCount_ = 0;
-    int donePlays_ = 0;
+    std::vector<std::string> samples_;
 
     bool artLoaded_ = false;
     IndexedImage art_;

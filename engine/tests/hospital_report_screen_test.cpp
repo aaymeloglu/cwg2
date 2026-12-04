@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <tuple>
 
@@ -137,7 +138,6 @@ TEST_CASE("hospital report: done is a left click on its rect, or a key, and fire
         s.enter(f.ctx);
         click(s, f.ctx, done);
         CHECK(s.doneCount() == 1);
-        CHECK(s.donePlays() == 1);  // sample 3 is requested with the done
         click(s, f.ctx, done);
         s.handleEvent(f.ctx, UiEvent::key(UiKey::Enter));
         CHECK(s.doneCount() == 1);  // the phase is already leaving
@@ -342,6 +342,37 @@ TEST_CASE("hospital report: 27 lines fit one page; 28 scroll one line, bounded a
         click(s, f.ctx, up);
         CHECK(s.scrollLine() == 0);
     }
+}
+
+namespace {
+
+// Notes how many samples the screen had resolved when the continue routed.
+struct OrderRecorder : RecordingScreenManager {
+    const HospitalReportScreen* screen = nullptr;
+    std::optional<size_t> samplesAtRoute;
+    void requestPhase(GamePhase p) override {
+        RecordingScreenManager::requestPhase(p);
+        if (screen && !samplesAtRoute) samplesAtRoute = screen->samples().size();
+    }
+};
+
+}  // namespace
+
+TEST_CASE("hospital report: done plays sample 3 (Butpress) before the continue", "[corpus][stage40][hospital]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    OrderRecorder rec;
+    ctx.screens = &rec;
+    ctx.campaign = CampaignRun{};  // no stem: the seam's continue abandons to the main menu
+    HospitalReportScreen s("text");
+    rec.screen = &s;
+    s.enter(ctx);
+    click(s, ctx, HospitalReportScreen::doneButtonRect());
+    REQUIRE(s.samples().size() == 1);
+    CHECK(s.samples()[0] == "Butpress.wav");
+    REQUIRE(rec.samplesAtRoute.has_value());
+    CHECK(*rec.samplesAtRoute == 1);
 }
 
 TEST_CASE("hospital report: an empty report paints the bare art and widgets", "[corpus][stage40][hospital]") {

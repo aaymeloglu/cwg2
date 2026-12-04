@@ -1,6 +1,7 @@
 """Mutation check for Stage 40 lane D: the hospital report screen 0x3d8 (pins-interlude §4).
 Each mutant must fail a [hospital] test. Gates: the tab anchor, the 27-line page, the scroll gates,
-done on a left click on its rect only, and the carve.
+done on a left click on its rect only,
+sample 3 before the continue, and the carve.
 Usage: mutate_s40d.py <worktree root> [mutant-name ...]   (no names: every mutant)
 Results append to mutate_s40d.log. Run with CWG2_DATA set: the corpus cases must not skip."""
 import datetime, pathlib, re, subprocess, sys
@@ -24,6 +25,7 @@ CONTINUE = "    continueAfterHospitalReport(ctx);\n"
 ONCE = "    if (doneCount_ > 0) return;  // the phase is already leaving\n"
 REPEAT = "        if (!e.isRepeat && (e.keycode"
 DIM = "        put(kUpSprite + (canScrollUp() ? 0 : 1), kUpArrow);\n"
+SAMPLE = "    if (const std::string* wav = soundFx_.rowFilename(kSoundFxButpressRow)) {\n"
 KEY1 = "        pal[1] = Color{0, 0, 0};\n"
 WRAP = "wrapCentered(*font_, text_, kTextRect.w)"
 CARVE = "    /*primaryCol=*/0,  /*primaryRow=*/0x41, /*extCol=*/0xe0, /*extRow=*/0x5d,"
@@ -48,6 +50,9 @@ MUTANTS = {
     "done-rect-reportscreen": (F, [(CPP, DONE_RECT, "constexpr Rect kDone{590, 439, 35, 18};")]),
     "done-no-continue": (F, [(CPP, CONTINUE, "")]),
     "done-twice": (F, [(CPP, ONCE, "")]),
+    "sample-row-4": (F, [(CPP, SAMPLE, SAMPLE.replace("kSoundFxButpressRow", "kSoundFxNoSirRow"))]),
+    "sample-dropped": (F, [(CPP, SAMPLE, "    if (const std::string* wav = nullptr) {\n")]),
+    "sample-after-continue": (F, [(CPP, CONTINUE, ""), (CPP, ONCE, ONCE + CONTINUE)]),
     "key-repeat-done": (F, [(CPP, REPEAT, "        if ((e.keycode")]),
     # palette and carve
     "key-band-green": (F, [(CPP, KEY1, "")]),
