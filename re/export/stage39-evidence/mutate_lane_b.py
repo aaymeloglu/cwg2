@@ -46,13 +46,17 @@ MUTANTS = [
      "    if (false) return;",
      "*Stage 39 B3:*"),
     ("result music sides swapped", RS,
-     'return side == 0 ? "DIXIE.WAV" : "BATLHYMN.WAV";',
-     'return side == 0 ? "BATLHYMN.WAV" : "DIXIE.WAV";',
+     "side == 0 ? (win ? 8 : 10) : (win ? 7 : 9);",
+     "side == 0 ? (win ? 7 : 10) : (win ? 8 : 9);",
      "*Stage 39 B3:*"),
     ("briefing keeps the select-screen music", SM,
-     '            return "BATCRY_F.WAV";',
-     '            return nullptr;',
+     "            return musicFileForId(2);",
+     "            return nullptr;",
      "Stage 39 B4:*"),
+    ("Escape on a campaign briefing goes back", "engine/src/shell/screens/briefing_screen.cpp",
+     "            if (ctx.campaign) return;\n",
+     "",
+     "Stage 39: in a campaign*"),
 ]
 
 
@@ -68,8 +72,10 @@ def build_and_test(pattern, path=None):
     if b.returncode != 0:
         return "BUILD-FAIL", []
     t = run(["./build/cwg2_tests", pattern, "-r", "xml"])
-    failed = [tc.get("name") for tc in ET.fromstring(t.stdout).iter("TestCase")
-              if tc.find("OverallResult").get("success") != "true"]
+    cases = list(ET.fromstring(t.stdout).iter("TestCase"))
+    if not cases:
+        return "NO-TESTS", []  # a pattern that matches nothing proves nothing (commas split Catch2 specs)
+    failed = [tc.get("name") for tc in cases if tc.find("OverallResult").get("success") != "true"]
     return ("PASS" if t.returncode == 0 else "FAIL"), failed
 
 
@@ -92,7 +98,7 @@ def main():
         finally:
             run(["git", "checkout", "--", path])
             (ROOT / path).touch()
-        verdict = "KILLED" if result == "FAIL" else ("BUILD-FAIL" if result == "BUILD-FAIL" else "SURVIVED")
+        verdict = {"FAIL": "KILLED", "PASS": "SURVIVED"}.get(result, result)
         killed += verdict == "KILLED"
         print(f"{verdict:9} {name}  [{path}; tests '{pattern}']")
         for c in cases:

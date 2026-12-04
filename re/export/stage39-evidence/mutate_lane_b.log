@@ -1,8 +1,7 @@
-# Run 2026-12-04 on lane B (stage39-b, B1-B5 at 9f482e9). The seam leaves recordBattle, outcomeColumn
-# and continueCampaign undefined, so this run linked against uncommitted local bodies (no-op
-# record/continue; outcomeColumn = side == 0 ? tier : 6 - tier). The B1 tests observe both calls through
-# BattleScreenTestApi::setCampaignCallsForTest, so the verdicts do not depend on those bodies.
-# Each mutated file is touched after its write and its restore; failing cases are read from Catch2's XML.
+# Run 2026-12-04 on lane B (stage39-b @ 9c359fb, with the seam bodies f6b6ebe/dc88594 cherry-picked). The B1
+# tests observe recordBattle/continueCampaign through BattleScreenTestApi::setCampaignCallsForTest, so the
+# verdicts do not depend on those bodies. Each mutated file is touched after its write and its restore;
+# failing cases come from Catch2's XML, and a pattern that matches no test reports NO-TESTS, not a kill.
 baseline (no mutation), '*Stage 39*': PASS
 KILLED    651 gate off: a campaign end skips the prompt  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
             failed: Stage 39 B1: a campaign battle end asks 651; No records the battle once and the second result click continues the campaign with its column
@@ -24,5 +23,7 @@ KILLED    result music sides swapped  [engine/src/shell/screens/report_screen.cp
             failed: Stage 39 B3: the result screen's music is MUSIC.TXT ids 7-11 by side and outcome (0042d020 WM_CREATE; pins-screens.md §2.2, §3)
 KILLED    briefing keeps the select-screen music  [engine/src/shell/screen_manager.cpp; tests 'Stage 39 B4:*']
             failed: Stage 39 B4: the briefing plays MUSIC.TXT id 2 (Batcry_F.wav) on entry; the select screens keep id 1 (pins-screens.md §3, D5)
-9/9 killed
+KILLED    Escape on a campaign briefing goes back  [engine/src/shell/screens/briefing_screen.cpp; tests 'Stage 39: in a campaign*']
+            failed: Stage 39: in a campaign, Escape on the briefing does nothing (port-designed: BACK would rebuild the Battle phase it came from, with no pendingBattle)
+10/10 killed
 after restore, '*Stage 39*': PASS
