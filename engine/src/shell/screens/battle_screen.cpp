@@ -534,6 +534,13 @@ BattleScreen::CampaignBattleResult BattleScreen::campaignBattleResult() const {
     return r;
 }
 
+EndedBattle BattleScreen::endedBattle() const {
+    // The scenario level, branches and ranks come from this battle's set: advanceCampaign has moved
+    // the run's stem by the time the pass runs.
+    return EndedBattle{model_.state, rng_,
+                       InterludeInputs{model_.set.info.level, model_.set.branches, model_.set.ranks}};
+}
+
 void BattleScreen::openResultScreen(AppContext& ctx) {
     // 0042d020 WM_CREATE runs 00430da0, whose campaign branch accumulates the totals and writes the
     // history row (004aa710) -- after the 651 save, so the save holds the run before this battle.
@@ -551,9 +558,11 @@ void BattleScreen::openResultScreen(AppContext& ctx) {
     ReportInputs in = buildReportInputs(ReportMode::kEndgame, endTotalTurns_);
     in.grade = endGrade_;
     auto rep = std::make_unique<ReportScreen>(std::move(in));
-    // The second click: standalone -> main menu; campaign -> the .BTL advance (0042d020, pins-flow.md §3.1).
+    // The second click: standalone -> main menu; campaign -> park the ended battle, then the .BTL advance
+    // (0042d020, pins-flow.md §3.1; pins-interlude §1).
     rep->setOnDismiss([this, column](AppContext& c) {
         if (c.campaign) {
+            c.campaign->endedBattle = endedBattle();
             campaignCalls_.advance(c, column);
         } else if (c.screens) {
             c.screens->requestPhase(GamePhase::MainMenu);

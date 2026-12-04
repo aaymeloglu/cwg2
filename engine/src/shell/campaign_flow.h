@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <string>
 
+#include "gamedata/game_set.h"
+#include "gamedata/gamedata_paths.h"
 #include "rules/campaign_run.h"
 
 namespace cwg2 {
@@ -16,29 +18,47 @@ struct AppContext;
 // False (with `error`) leaves ctx.campaign unset.
 bool beginCampaign(AppContext& ctx, const std::filesystem::path& cmpPath, int side, std::string* error);
 
-// Load `stem` as the next campaign battle into ctx.pendingBattle (human = run side, AI = the other)
-// and request the briefing. The run's currentStem is not written here. PR 1 loads the scenario fresh; PR 2 replaces the roster with the
-// carried one (004aa7d0 merge) and loads only the map parts (004057a0).
+// Battle 1 of a campaign: load `stem` from its files into ctx.pendingBattle (human = run side, AI =
+// the other), seed ctx.campaign->army from them, and request the briefing. The run's currentStem is
+// not written here.
 bool stageCampaignBattle(AppContext& ctx, const std::string& stem, std::string* error);
 
-// The battle-choice screen's START (0045a550): commit the picked stem on the run, then stage it as
-// routeCampaignAdvance stages a next battle (a failed load ends the campaign the same way).
+// The three ways a campaign battle's ScenarioSet is built (pins-reload §8), shared by the shell, the
+// headless driver and the save restore. Each throws on a load failure.
+// - Battle 1: the scenario's files (loadScenarioSet); run.army is seeded from them (seedArmy).
+ScenarioSet loadFirstCampaignBattle(const GameDataPaths& paths, const std::filesystem::path& manifest,
+                                    CampaignRun& run);
+// - Battle 2+, at the hospital report's done: the reload 004aa7d0 (reloadRoster) over run.army with
+//   the stem's files and the parked battle's Rng, then the map part and the carried roster
+//   (loadCampaignBattleSet). Clears run.endedBattle; throws std::logic_error if none is parked.
+ScenarioSet loadNextCampaignBattle(const GameDataPaths& paths, const std::filesystem::path& manifest,
+                                   CampaignRun& run);
+// - Battle 2+, from a save: `army` is as of that battle's load, after regeneration, so the roster is
+//   the stem's .UDT with the org->unit copy 004ad3b0 over it (pins-reload §13).
+ScenarioSet loadCarriedCampaignBattle(const GameDataPaths& paths, const std::filesystem::path& manifest,
+                                      const CampaignArmy& army);
+
+// The battle-choice screen's START (0045a550): commit the picked stem on the run, then the battle end
+// as routeCampaignAdvance's kNextBattle runs it.
 void commitCampaignChoice(AppContext& ctx, const std::string& stem);
 
-// The result screen's second click in a campaign: advance and route to the next briefing, the
+// The result screen's second click in a campaign: advance and route to the hospital report, the
 // battle-choice screen, the campaign end, or (not found) a notice and the main menu.
 void continueCampaign(AppContext& ctx, int column);
 
-// continueCampaign's routing half (0042d020's second click after the advance, pins-flow §3.1):
-// kNextBattle stages the stem; kChoice parks the tokens on ctx.campaign and enters the battle-choice
-// screen (0x3e3 with [0x4ed188] set); kCampaignEnd enters the campaign end (0x3db). kNotFound, and a
-// next battle that fails to load, show a notice, clear the campaign and return to the main menu.
+// continueCampaign's routing half (0042d020's second click after the advance, pins-flow §3.1).
+// The result screen has parked the ended battle on ctx.campaign->endedBattle.
+// - kNextBattle: the battle end (closeEndedBattle: vacate, hospital pass, fold), then the hospital
+//   report (pins-interlude §1).
+// - kChoice: parks the tokens on ctx.campaign and enters the battle-choice screen (0x3e3 with
+//   [0x4ed188] set); the battle end runs at the pick.
+// - kCampaignEnd: the campaign end (0x3db), with no battle end.
+// - kNotFound, and a battle end that fails: a notice, the campaign cleared, the main menu.
 void routeCampaignAdvance(AppContext& ctx, const CampaignAdvance& advance);
 
 // Stage 40: the hospital report's done click (0x3d8 cmd 3, pins-interlude §1): the Armory
-// pass-through runs the reload (004aa7d0) over the carried army, loads the next battle's map
-// (loadCampaignBattleSet) and opens its briefing. Seam body: stages ctx.campaign->currentStem
-// from files, as PR 1 does; lane C implements the reload.
+// pass-through (pins-reload §9) runs the reload over the carried army (loadNextCampaignBattle) and
+// opens the next battle's briefing. A battle that fails to load ends the campaign with a notice.
 void continueAfterHospitalReport(AppContext& ctx);
 
 }  // namespace cwg2

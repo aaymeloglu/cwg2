@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "assets/parse_util.h"
+#include "rules/campaign_writeback.h"
 
 namespace cwg2 {
 namespace {
@@ -142,6 +143,14 @@ CampaignAdvance advanceCampaign(CampaignRun& run, int column) {
 void commitBattleChoice(CampaignRun& run, const std::string& stem) {
     run.currentStem = stem;  // 45a6e5: the pick -> g_NextBattleName
     run.pendingChoices.clear();
+}
+
+void closeEndedBattle(CampaignRun& run) {
+    if (!run.endedBattle) throw std::logic_error("no ended battle is parked on the campaign");
+    EndedBattle& ended = *run.endedBattle;
+    vacateStandIns(ended.state);                                                   // 004adf70
+    run.report = runHospitalPass(ended.state, run.army, ended.inputs, ended.rng);  // 004ab480
+    foldBattleIntoArmy(run.army, ended.state);
 }
 
 int campaignGrade(const CampaignRun& run) {

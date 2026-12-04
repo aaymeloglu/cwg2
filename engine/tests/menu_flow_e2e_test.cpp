@@ -449,13 +449,15 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
 // --- Section D: Stage 39, a campaign from the main menu to its second briefing -----------------
 
 // main menu → CAMPAIGNS → Bull Run, Union flag, START → Blackburn's Ford briefing → battle → a
-// forced end → the 651 save prompt answered No → the result screen's two clicks → the next
-// briefing. Every hop goes through ScreenManager::handleEvent/applyPending.
+// forced end → the 651 save prompt answered No → the result screen's two clicks → the hospital
+// report (Stage 40) → its done → the next briefing, over the carried army. Every hop but the done
+// goes through ScreenManager::handleEvent/applyPending; the done calls continueAfterHospitalReport,
+// which the screen's own tests cover.
 // It relies on devOpenEndgameReport going through openEndgameReport (the 651 prompt first, in a
 // campaign), on Escape answering the prompt No, and on the result screen's second click calling
 // continueCampaign.
 TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to the next briefing",
-          "[corpus][campaign-merge]") {
+          "[corpus][campaign-merge][stage40-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     AppContext ctx{};
@@ -497,6 +499,14 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
     int guard = 0;
     while (battle->turnModalOpen() && guard++ < 8) screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
 
+    // A carried change (Stage 40): a leader killed in battle 1 is dead in battle 2. Health 0 is
+    // untouched by the heal (pins-interlude §2.2), the deaths (§2.7) and the merge (pins-reload §3).
+    BattleState& fought = BattleScreenTestApi::modelForTest(*battle).state;
+    REQUIRE_FALSE(fought.leaders.empty());
+    fought.leaders[0].health = 0;
+    const int deadId = fought.leaders[0].id;
+    const std::vector<LeaderRecord> battle1Leaders = battle->model().set.roster.leaders;
+
     // The forced end: the 651 prompt, answered No, then the result screen.
     battle->devOpenEndgameReport(ctx);
     REQUIRE(BattleScreenTestApi::campaignSaveModal(*battle) != nullptr);  // the 651 prompt first
@@ -510,9 +520,20 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
     REQUIRE_FALSE(screens.noticeOpen());
     screens.applyPending(ctx);
 
+    // The battle end (vacate, hospital pass, fold) has run; the report shows the human side's text.
+    auto* hospital = dynamic_cast<HospitalReportScreen*>(screens.current());
+    REQUIRE(hospital != nullptr);
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(hospital->text() == ctx.campaign->report.text[1]);
+    REQUIRE(ctx.campaign->endedBattle.has_value());
+    continueAfterHospitalReport(ctx);  // done
+    REQUIRE_FALSE(screens.noticeOpen());
+    screens.applyPending(ctx);
+
     auto* next = dynamic_cast<BriefingScreen*>(screens.current());
     REQUIRE(next != nullptr);
     REQUIRE(ctx.campaign.has_value());
+    CHECK_FALSE(ctx.campaign->endedBattle.has_value());
     CHECK(ctx.campaign->battleNum == 1);
     CHECK(ctx.campaign->history.size() == 1);
     const std::vector<std::string> bullStems = {"Bull1", "Bull2H", "Bull3", "Bull4", "Bull5"};
@@ -520,6 +541,17 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
     CHECK(next->model().playerSide == 1);
     CHECK(next->shown().title == next->model().set.info.fullName);  // battle 2 names its scenario
     CHECK(next->model().state.aiControlled[0]);
+
+    // The carried leaders: battle 2's roster is the army, battle 1's leaders first and in order, and
+    // the dead leader is still dead.
+    const Roster& roster = next->model().set.roster;
+    CHECK(roster.leaders == ctx.campaign->army.leaders);
+    REQUIRE(roster.leaders.size() >= battle1Leaders.size());
+    for (size_t i = 0; i < battle1Leaders.size(); ++i) CHECK(roster.leaders[i].id == battle1Leaders[i].id);
+    const auto dead = std::find_if(next->model().state.leaders.begin(), next->model().state.leaders.end(),
+                                   [&](const LeaderState& l) { return l.id == deadId; });
+    REQUIRE(dead != next->model().state.leaders.end());
+    CHECK(dead->health == 0);
 }
 
 // Stage 39 audit F2: a campaign save made at the 651 prompt, loaded through the shell's load screen,
@@ -543,6 +575,14 @@ void clickRect(ScreenManager& s, AppContext& ctx, const Rect& r) {
 void clickResultTwice(ScreenManager& s, AppContext& ctx) {
     s.handleEvent(ctx, UiEvent::mouseDown(320, 240));  // stage 1 -> stage 2
     s.handleEvent(ctx, UiEvent::mouseDown(320, 240));  // stage 2 -> the advance
+    s.applyPending(ctx);
+}
+
+// The hospital report (Stage 40) is up after a next-battle advance; its done loads the next battle.
+void finishHospitalReport(ScreenManager& s, AppContext& ctx) {
+    REQUIRE(dynamic_cast<HospitalReportScreen*>(s.current()) != nullptr);
+    continueAfterHospitalReport(ctx);
+    REQUIRE_FALSE(s.noticeOpen());
     s.applyPending(ctx);
 }
 
@@ -604,6 +644,7 @@ void saveLoadResume(ForcedEnd end) {
     CHECK(sg->campaign->killed == std::array<int, 2>{0, 0});
 
     clickResultTwice(screens, ctx);
+    finishHospitalReport(screens, ctx);
     REQUIRE(ctx.campaign.has_value());
     REQUIRE(ctx.campaign->battleNum == 1);
     const std::string nextStem = ctx.campaign->currentStem;
@@ -641,6 +682,7 @@ void saveLoadResume(ForcedEnd end) {
         CHECK(ctx.campaign->battleNum == 0);
 
         clickResultTwice(screens, ctx);
+        finishHospitalReport(screens, ctx);
         REQUIRE(ctx.campaign.has_value());
         CHECK(ctx.campaign->battleNum == 1);
         CHECK(ctx.campaign->history.size() == 1);

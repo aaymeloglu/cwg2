@@ -60,8 +60,8 @@ struct CampaignRun {
     // Stage 40: the carried army (pins-reload §8). Battle 1 seeds it from its files (seedArmy);
     // a battle-2+ save holds it as of that battle's load. Saved (v7).
     CampaignArmy army;
-    // Transient (not saved): the ended battle, from the result screen's second click until the
-    // hospital pass and the fold have run. Nothing saves between the 651 prompt and the next battle.
+    // Transient (not saved): the ended battle, from the result screen's second click until the next
+    // battle's reload has drawn from its Rng. Nothing saves between the 651 prompt and the next battle.
     std::optional<EndedBattle> endedBattle;
     // Transient (not saved): the hospital pass's report, shown by the 0x3d8 screen.
     InterludeReport report;
@@ -97,6 +97,13 @@ CampaignAdvance advanceCampaign(CampaignRun& run, int column);
 
 // The battle-choice screen's commit (0045a550): the picked stem becomes current, the choices clear.
 void commitBattleChoice(CampaignRun& run, const std::string& stem);
+
+// Stage 40: the battle end on the parked battle, once per battle, after the advance
+// (pins-interlude §1: 0042d020 42d607/42d60c, 0045a550 45a6f3/45a6f8): the vacate and the hospital
+// pass on run.endedBattle's state, drawing from its Rng, then the fold into run.army. The report
+// goes to run.report. The battle stays parked: the next battle's reload draws from its Rng.
+// Throws std::logic_error when no battle is parked.
+void closeEndedBattle(CampaignRun& run);
 
 // The campaign-end grade (004019b0, bytes 4019b0..401af2): the mean of the history columns as a
 // real (4019d4 fild of the sum, 4019e1 fidiv by the count; never rounded), <= 1.5 -> 1, <= 2.5 -> 2, < 3.5 -> 3, < 4.5 -> 4, else 5. Side-absolute like the columns

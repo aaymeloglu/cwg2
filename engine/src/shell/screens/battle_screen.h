@@ -247,6 +247,10 @@ public:
     // Stage 39: the battle's grade from openEndgameReport (the human's perspective); nullopt until the
     // battle ends. Lane A's headless driver (#176) reads it.
     const std::optional<BattleGrade>& endGrade() const { return endGrade_; }
+    // Stage 40: the ended battle as the campaign parks it at the result screen's second click
+    // (pins-interlude §1): the state, a copy of the gameplay Rng, and the hospital pass's inputs from
+    // this battle's scenario. The headless driver (#176) parks the same.
+    EndedBattle endedBattle() const;
     // Stage 6 Task 14 test/dev seams: the menu bar (assert the pinned tree,
     // visibility, dispatch) and the Exit/New confirm modal.
     const MenuBar& menuBar() const { return menuBar_; }
