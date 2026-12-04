@@ -7,6 +7,7 @@
 
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
+#include "gamedata/turn_schedule.h"
 #include "rules/campaign_run.h"
 #include "shell/headless_battle.h"
 #include "shell/screen.h"
@@ -79,4 +80,16 @@ TEST_CASE("corpus: the headless driver chains Bull Run's two battles from the Un
     CHECK(r.run.killed == killed);
     CHECK(r.run.vp == vp);
     CHECK(describeCampaignBattle(r.battles[0]).rfind("battle 1 BlackH: turn ", 0) == 0);
+
+    // Stage 41: growth's inputs are the fought battle's (pins-gaps §1.2): [0x4ec1d4] lyear, 0-based from
+    // 1861, and 00470410's turn count, the one the endgame graded with. Battle 2 ends the campaign, so
+    // its result keeps the battle it would have parked.
+    REQUIRE(r.battles[1].result.endedBattle.has_value());
+    const InterludeInputs& in = r.battles[1].result.endedBattle->inputs;
+    const ScenarioSet set2 = loadScenarioSet(ctx.paths, findScenarioManifestByStem(ctx.paths, r.battles[1].stem));
+    CHECK(in.lyear == 0);  // July 1861
+    CHECK(in.lyear == set2.info.lastTurn.year - 1861);
+    CHECK(in.totalTurns == battleTurnCount(ctx.paths, set2.info));
+    CHECK(in.totalTurns > 1);  // not endTotalTurns_'s default
+    CHECK(in.scenarioLevel == set2.info.level);
 }

@@ -536,9 +536,15 @@ BattleScreen::CampaignBattleResult BattleScreen::campaignBattleResult() const {
 
 EndedBattle BattleScreen::endedBattle() const {
     // The scenario level, branches and ranks come from this battle's set: advanceCampaign has moved
-    // the run's stem by the time the pass runs.
+    // the run's stem by the time the pass runs. Growth's lyear is [0x4ec1d4], the .SCF lyear= (0-based
+    // from 1861; ScenarioInfo holds the real year), and its turn count 00470410 over the battle's
+    // first and last dates: endTotalTurns_, which gradeBattle set from battleTurnCount on every path
+    // here (pins-gaps §1.2; the bound in pins-interlude §7).
+    constexpr int kScfYearBase = 1861;  // gamedata/scenario.cpp toYear
     return EndedBattle{model_.state, rng_,
-                       InterludeInputs{model_.set.info.level, model_.set.branches, model_.set.ranks, 0, 0}, {}};
+                       InterludeInputs{model_.set.info.level, model_.set.branches, model_.set.ranks,
+                                       model_.set.info.lastTurn.year - kScfYearBase, endTotalTurns_},
+                       {}};
 }
 
 void BattleScreen::openResultScreen(AppContext& ctx) {
