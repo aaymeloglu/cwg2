@@ -44,3 +44,14 @@ draw-weapon-signed: killed by campaign_army_test.cpp
 draw-sign-strict: killed by campaign_army_test.cpp
 draw-signed-modulus: killed by campaign_army_test.cpp
 draw-sums-post-clamp: killed by campaign_army_test.cpp
+== 2026-12-04 14:05 at d9371f2
+baseline [stage40][army]~[stage40-merge]: 20 test cases pass
+baseline [stage40][army]: 22 test cases pass
+192-self-by-holder: killed by campaign_army_test.cpp
+append-self-installs: killed by campaign_army_test.cpp
+unit-org-unresolved-skipped: killed by campaign_army_test.cpp
+fill-no-u18-restore: BUILD FAIL
+fill-unresolved-commander-vacant: killed by campaign_army_test.cpp
+== 2026-12-04 14:05 at d9371f2
+baseline [stage40][army]: 22 test cases pass
+fill-no-u18-restore: killed by campaign_army_test.cpp

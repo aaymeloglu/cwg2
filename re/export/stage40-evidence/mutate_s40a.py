@@ -10,6 +10,7 @@ root = pathlib.Path(sys.argv[1]).resolve()
 only = sys.argv[2:]
 ARMY = "engine/src/rules/campaign_army.cpp"
 F = "[stage40][army]~[stage40-merge]"
+FM = "[stage40][army]"  # the merged branch: the fill tests run
 CLEAR = "clearLeader(L, poolHit ? hit.holder : hit.r);"
 F6F7 = ("            r.f6 = draw(b.f6, i, kStatSpread[s], s6);\n            s6 += r.f6;\n"
         "            r.f7 = draw(b.f7, i, kStatSpread[s], s7);\n            s7 += r.f7;\n")
@@ -28,7 +29,13 @@ MUTANTS = {
     # DEVIATION (#192).
     "192-clears-org-1": (F, [(ARMY, CLEAR, "clearLeader(L, hit.r);")]),
     "192-no-clear": (F, [(ARMY, CLEAR, "clearLeader(L, poolHit ? kNoneId : hit.r);")]),
-    "192-self-by-holder": (F, [(ARMY, "if (!appending && hit.r == i)", "if (!appending && (hit.flag ? hit.r : hit.holder) == i)")]),
+    "192-self-by-holder": (F, [(ARMY, "        if (hit.r == i) {", "        if ((hit.flag ? hit.r : hit.holder) == i) {")]),
+    # The append arm's 4ada8c self case (a one-org army), and the copy's unresolved unit (org 0).
+    "append-self-installs": (F, [(ARMY, "        if (hit.r == i) {", "        if (!appending && hit.r == i) {")]),
+    "unit-org-unresolved-skipped": (F, [(ARMY, "            if (army.orgs.empty()) continue;\n", "            continue;\n")]),
+    # The fill (004ad4d0 / 004ad510), live once lanes B and C merged.
+    "fill-no-u18-restore": (FM, [(ARMY, "if (unresolvedU18[i] != kNoneId) army.orgs[i].u18", "if (false) army.orgs[i].u18")]),
+    "fill-unresolved-commander-vacant": (FM, [(ARMY, " && !unresolvedCommander[i]) fillOrgCommand", ") fillOrgCommand")]),
     # Regeneration's n == 1 copy (§5 item 4).
     "n1-no-f8": (F, [(ARMY, "            r.f8 = 99;\n", "")]),
     "n1-draws": (F, [(ARMY, "        if (n == 1) {", "        if (n == -1) {")]),
