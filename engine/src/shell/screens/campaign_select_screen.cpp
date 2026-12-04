@@ -42,7 +42,7 @@ constexpr int kPaintingCutW = 388;
 constexpr int kPaintingCutH = 155;
 // The on-screen gold-frame rect (outer), for tests/reference only: the .MRT's own
 // frame sits at about (66,3) inside it. Nothing is drawn from this rect.
-constexpr Rect kPaintingFrame{kPaintingOriginX + 66, kPaintingOriginY + 3, 261, 151};
+constexpr Rect kPaintingFrame{kPaintingOriginX + 71, kPaintingOriginY + 3, 261, 151};
 
 // Flag pickers: the shared slots (select_common.h, pins-screens §2.1 / D1).
 constexpr Rect kFlagConf = parchment::kFlagSlotConfederate;

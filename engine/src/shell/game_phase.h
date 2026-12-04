@@ -59,9 +59,8 @@ enum class GamePhase {
     // panel with side-by-side portraits at (0x1e6,0x96)/(0x21a,0x96) and its
     // own REINFRPT.LBM backdrop, unrelated to the briefing.) The port models
     // this overlay as its own GamePhase/Screen anyway, matching every other
-    // screen's one-phase-per-Screen shape; ScreenManager's phaseMusic keeps
-    // whatever ScenarioSelect started (JOHNY.WAV) playing, since the
-    // original never calls state_ChangePhase for this transition.
+    // screen's one-phase-per-Screen shape. Its music is MUSIC.TXT id 2,
+    // Batcry_F (pins-screens §3, 0043cce0's 0x3e2 case; Stage 39).
     Briefing,
     Options,
     LoadSaveShell,    // LoadSaveClass window (ui_LoadSaveCreate 004d51d0)

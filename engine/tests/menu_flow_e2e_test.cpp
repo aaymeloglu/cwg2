@@ -52,6 +52,7 @@
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/briefing_screen.h"
+#include "shell/screens/report_screen.h"
 #include "shell/screens/campaign_end_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/list_skins.h"
@@ -450,8 +451,6 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
 TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to the next briefing",
           "[corpus][campaign-merge]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
-    if (firstBattleStem(loadBattleTable(corpusRoot() / "CAMPAIGN" / "BULLRUN.BTL")).empty())
-        SKIP("lane A's campaign_run bodies are not merged yet");  // MERGE: delete this guard
 
     AppContext ctx{};
     ctx.paths = GameDataPaths{corpusRoot()};
@@ -493,8 +492,12 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
 
     // The forced end: the 651 prompt, answered No, then the result screen.
     battle->devOpenEndgameReport(ctx);
-    screens.handleEvent(ctx, UiEvent::key(UiKey::Escape));
+    REQUIRE(BattleScreenTestApi::campaignSaveModal(*battle) != nullptr);  // the 651 prompt first
+    REQUIRE_FALSE(battle->overlayOpen());
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Escape));  // No
+    REQUIRE(BattleScreenTestApi::campaignSaveModal(*battle) == nullptr);
     REQUIRE(battle->overlayOpen());
+    REQUIRE(dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(*battle)) != nullptr);
     screens.handleEvent(ctx, UiEvent::mouseDown(320, 240));  // stage 1 → stage 2
     screens.handleEvent(ctx, UiEvent::mouseDown(320, 240));  // stage 2 → the advance
     REQUIRE_FALSE(screens.noticeOpen());

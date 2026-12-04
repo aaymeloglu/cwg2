@@ -39,7 +39,7 @@ bool beginCampaign(AppContext& ctx, const std::filesystem::path& cmpPath, int si
         if (error) *error = e.what();
         return false;
     }
-    const std::string first = firstBattleStem(ctx.campaign->table);
+    const std::string first = ctx.campaign->currentStem;  // startCampaign set it to firstBattleStem
     if (first.empty()) {
         if (error) *error = "Next Battle not found: " + cmpPath.filename().string() + " has no #Battle1 row";
         ctx.campaign.reset();

@@ -8,6 +8,7 @@
 #include "assets/lbm.h"
 #include "render/blit.h"
 #include "shell/music_player.h"
+#include "shell/prefs.h"
 #include "shell/screen_manager.h"
 
 namespace cwg2 {
@@ -25,7 +26,7 @@ constexpr Rect kArrowSprites[4] = {{17, 314, 25, 33}, {17, 351, 25, 33}, {46, 31
 // 0x4eb430: the summary's paint rect (83,100)-(527,454).
 constexpr Rect kTextRect{83, 100, 527 - 83, 454 - 100};
 // 004d6130's tab stops, cumulative from the line start: +0x81, +0x7d, +0x39. The summary never
-// has more than three tabs on a line; the port repeats the last step for a fourth (not pinned).
+// has more than three tabs on a line; a fourth repeats the last step (004d6130 keeps local_4 = 0x39 once iVar5 >= 4).
 constexpr int kTabSteps[3] = {0x81, 0x7d, 0x39};
 // 00401910 pages with [0x5f4128]'s line height (14), the painter with [0x5f2904]'s (also 14).
 constexpr int kLineAdvance = 14;
@@ -74,12 +75,7 @@ const char* CampaignEndScreen::musicTrack(int grade, int side) {
     // 004019b0: music id 11 for a draw; side 0 → 8 below 3, else 10; side 1 → 9 below 4, else 7.
     int id = 11;
     if (grade != 3) id = side == 0 ? (grade < 3 ? 8 : 10) : (grade < 4 ? 9 : 7);
-    // MUSIC.TXT rows 7..11: Batlhymn, Dixie, then Johnysad three times.
-    // TODO(laneB-2, merge): call musicFileForId(id) (shell/screen_manager.h, stage39-b 9c359fb)
-    // and drop this table.
-    static constexpr const char* kMusicTxt7to11[5] = {"BATLHYMN.WAV", "DIXIE.WAV", "JOHNYSAD.WAV",
-                                                      "JOHNYSAD.WAV", "JOHNYSAD.WAV"};
-    return kMusicTxt7to11[id - 7];
+    return musicFileForId(id);
 }
 
 std::string CampaignEndScreen::outcomeLabel(int grade, int side) {
@@ -157,7 +153,14 @@ void CampaignEndScreen::enter(AppContext& ctx) {
     } catch (const std::exception&) {
         arrows_.reset();
     }
-    if (ctx.music) ctx.music->play(musicTrack(inputs_.grade, inputs_.side));
+    // audio_PlayMusicFile 004b0060 plays nothing under No Music (DAT_005f3e02 == 0), as on the result
+    // screen just before this one.
+    if (ctx.music) {
+        if (const char* track = musicTrack(inputs_.grade, inputs_.side)) {
+            if (ctx.prefs && ctx.prefs->music == MusicMode::None) ctx.music->stop();
+            else ctx.music->play(track);
+        }
+    }
     if (ctx.cursor) ctx.cursor->setShape(0);
 }
 

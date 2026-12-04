@@ -150,13 +150,12 @@ std::optional<SaveGame> BattleScreen::snapshotForSave(AppContext& ctx) const {
     if (!stem) return std::nullopt;
     SaveGame sg = buildSaveGame();
     sg.scenarioStem = *stem;
-    // TODO(Stage 39 lane A, A3; wired at merge): lane A's SaveGame::campaign (std::optional<CampaignSave>).
     // A save after the battle ended is the 651 prompt's (the result screen allows no save), and resumes
-    // into the result screen:
-    //   if (ctx.campaign) {
-    //       sg.campaign = campaignSaveOf(*ctx.campaign);
-    //       sg.campaign->atBattleEnd = endGrade_.has_value();
-    //   }
+    // into the result screen (CampaignRun::resumeAtResult on restore).
+    if (ctx.campaign) {
+        sg.campaign = campaignSaveOf(*ctx.campaign);
+        sg.campaign->atBattleEnd = endGrade_.has_value();
+    }
     return sg;
 }
 
@@ -165,10 +164,12 @@ BattleScreen::CampaignCalls BattleScreen::defaultCampaignCalls() {
                 recordBattle(run, r.fullName, r.column, r.killed, r.wounded, r.vp);
             },
             [](AppContext& ctx, int column) { continueCampaign(ctx, column); },
-            // TODO(Stage 39 lane A; wired at merge): CampaignRun::resumeAtResult, set by the restore of a
-            // save with CampaignSave::atBattleEnd. Read and clear it:
-            //   const bool r = run.resumeAtResult; run.resumeAtResult = false; return r;
-            [](CampaignRun&) { return false; }};
+            // Reads and clears the restored run's flag (a 651 save's CampaignSave::atBattleEnd).
+            [](CampaignRun& run) {
+                const bool r = run.resumeAtResult;
+                run.resumeAtResult = false;
+                return r;
+            }};
 }
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {

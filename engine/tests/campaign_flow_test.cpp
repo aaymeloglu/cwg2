@@ -166,10 +166,6 @@ TEST_CASE("campaign flow: campaign START begins Bull Run at Blackburn's Ford, ov
           "[corpus][stage39-c][campaign-merge]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     const fs::path cmp = corpusRoot() / "CAMPAIGN" / "BULLRUN.CMP";
-    // MERGE: delete this guard once lane A's campaign_run.cpp replaces the lane C link stub.
-    if (firstBattleStem(loadBattleTable(corpusRoot() / "CAMPAIGN" / "BULLRUN.BTL")).empty())
-        SKIP("lane A's campaign_run bodies are not merged yet");
-
     AppContext ctx{};
     ctx.paths = GameDataPaths{corpusRoot()};
     RecordingScreenManager screens;

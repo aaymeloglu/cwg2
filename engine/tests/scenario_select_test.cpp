@@ -102,6 +102,8 @@ TEST_CASE("button and flag geometry is stable and bounded") {
           ScenarioSelectScreen::wellRect(false).x);
     CHECK(ScenarioSelectScreen::flagRectConfederate().x <
           ScenarioSelectScreen::flagRectUnion().x);
+    // Stage 39 D1: the Confederate flag's left edge sits at x=70 (oracle captures 04/10, pins-screens).
+    CHECK(ScenarioSelectScreen::flagRectConfederate().x == 70);
 }
 
 // --- No corpus: never crashes, raises a notice, lists stay empty ------------

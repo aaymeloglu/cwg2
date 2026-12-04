@@ -286,10 +286,6 @@ TEST_CASE("campaign: flags pick a side; START begins the campaign on that side",
     clickAt(s, ctx, CampaignSelectScreen::flagRectUnion());
     CHECK(s.side() == ArmySide::Union);
 
-    // MERGE: delete this guard once lane A's campaign_run.cpp replaces the lane C link stub.
-    if (firstBattleStem(loadBattleTable(corpusRoot() / "CAMPAIGN" / "BULLRUN.BTL")).empty())
-        SKIP("lane A's campaign_run bodies are not merged yet");
-
     // Campaign + side chosen → START begins the run on the Union side and stages battle 1's
     // briefing (004d72d0 → 0x3e2).
     clickFirstRow(s, ctx);
@@ -549,10 +545,6 @@ TEST_CASE("campaign choice: START stages the highlighted row's stem", "[corpus][
 TEST_CASE("campaign choice: START commits the picked stem on the run, battleNum untouched",
           "[corpus][stage39-c][campaign-merge]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
-    // MERGE: delete this guard once lane A's campaign_run.cpp replaces the lane C link stub.
-    if (firstBattleStem(loadBattleTable(corpusRoot() / "CAMPAIGN" / "BULLRUN.BTL")).empty())
-        SKIP("lane A's campaign_run bodies are not merged yet");
-
     AppContext ctx{};
     ctx.paths = GameDataPaths{corpusRoot()};
     RecordingScreenManager rec;
