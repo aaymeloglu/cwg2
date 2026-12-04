@@ -1,6 +1,6 @@
-# Run 2026-12-04 on lane B (stage39-b @ 342d2c5, seam bodies f6b6ebe/dc88594 cherry-picked). The B1 and resume
-# tests observe recordBattle/continueCampaign/the resume flag through BattleScreenTestApi::setCampaignCallsForTest,
-# so the verdicts do not depend on those bodies. Each mutated file is touched after its write and its restore;
+# Run 2026-12-04 on lane B (stage39-b @ 722e5c5, after the review fix round). The B1 and resume tests observe
+# recordBattle/continueCampaign/the resume flag through BattleScreenTestApi::setCampaignCallsForTest, so the
+# verdicts do not depend on those bodies. Each mutated file is touched after its write and its restore;
 # failing cases come from Catch2's XML, and a pattern that matches no test reports NO-TESTS, not a kill.
 baseline (no mutation), '*Stage 39*': PASS
 KILLED    651 gate off: a campaign end skips the prompt  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
@@ -25,7 +25,17 @@ KILLED    briefing keeps the select-screen music  [engine/src/shell/screen_manag
             failed: Stage 39 B4: the briefing plays MUSIC.TXT id 2 (Batcry_F.wav) on entry; the select screens keep id 1 (pins-screens.md §3, D5)
 KILLED    a 651 save's restore does not resume at the result screen  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39: a campaign battle restored*']
             failed: Stage 39: a campaign battle restored from a 651 save resumes into the result screen, without the prompt, and records once
+KILLED    resume ignores the saved end's reason (always a turn-limit grade)  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39: a campaign battle restored*']
+            failed: Stage 39: a campaign battle restored from a 651 save resumes into the result screen, without the prompt, and records once
+KILLED    resume fallback drops the turn-limit reason  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39: a resume whose saved state*']
+            failed: Stage 39: a resume whose saved state checkBattleEnd does not call over grades as a turn-limit end (no nudge)
+KILLED    a turn-limit end through finishEndTurn skips 651  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39: a campaign battle ending at the turn limit*']
+            failed: Stage 39: a campaign battle ending at the turn limit through finishEndTurn asks 651, then records and continues
+KILLED    a held key's repeat advances the result screen  [engine/src/shell/screens/report_screen.cpp; tests 'Stage 39: a held key*']
+            failed: Stage 39: a held key's auto-repeat does not advance the result screen
+KILLED    a right click advances the result screen  [engine/src/shell/screens/report_screen.cpp; tests 'Stage 39: the result screen advances on a left click*']
+            failed: Stage 39: the result screen advances on a left click only (0042d020, WM_LBUTTONDOWN)
 KILLED    Escape on a campaign briefing goes back  [engine/src/shell/screens/briefing_screen.cpp; tests 'Stage 39: in a campaign*']
             failed: Stage 39: in a campaign, Escape on the briefing does nothing (port-designed: BACK would rebuild the Battle phase it came from, with no pendingBattle)
-11/11 killed
+16/16 killed
 after restore, '*Stage 39*': PASS
