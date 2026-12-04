@@ -24,8 +24,8 @@ constexpr Rect kArrowSprites[4] = {{17, 314, 25, 33}, {17, 351, 25, 33}, {46, 31
 
 // 0x4eb430: the summary's paint rect (83,100)-(527,454).
 constexpr Rect kTextRect{83, 100, 527 - 83, 454 - 100};
-// 004d6130's tab stops, cumulative from the line start: +0x81, +0x7d, +0x39 (a fourth tab and
-// beyond repeat the last step).
+// 004d6130's tab stops, cumulative from the line start: +0x81, +0x7d, +0x39. The summary never
+// has more than three tabs on a line; the port repeats the last step for a fourth (not pinned).
 constexpr int kTabSteps[3] = {0x81, 0x7d, 0x39};
 // 00401910 pages with [0x5f4128]'s line height (14), the painter with [0x5f2904]'s (also 14).
 constexpr int kLineAdvance = 14;
@@ -128,8 +128,9 @@ void CampaignEndScreen::enter(AppContext& ctx) {
     try {
         art_ = loadLbm(ctx.paths.picsDir() / artName(inputs_.grade, inputs_.side));
         artLoaded_ = true;
-        // render_SetPaletteRange(art, 10, 0xec): the art's own index 0 (its bottom band) stays the
-        // system black.
+        // render_SetPaletteRange(art, 10, 0xec): indices 10..245 come from the art. The art, the
+        // FONT5 ink (244/245) and the arrow ink (192..196) use nothing outside that range but index
+        // 0, the art's bottom band, which stays the system black.
         std::array<Color, 256> pal = art_.palette;
         pal[0] = Color{0, 0, 0};
         ctx.palette.setMaster(pal);
@@ -176,13 +177,14 @@ void CampaignEndScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
     if (e.type != UiEvent::MouseDown) return;
-    // The arrow widgets fire commands 1/2 when enabled (00401910 enables them).
-    if (kUpArrow.contains(e.x, e.y)) {
-        if (canScrollUp()) --scroll_;
+    // The arrow widgets fire commands 1/2 when enabled (00401910 enables them). A disabled arrow
+    // takes no click, which then meets 004015a0's test below like any other.
+    if (kUpArrow.contains(e.x, e.y) && canScrollUp()) {
+        --scroll_;
         return;
     }
-    if (kDownArrow.contains(e.x, e.y)) {
-        if (canScrollDown()) ++scroll_;
+    if (kDownArrow.contains(e.x, e.y) && canScrollDown()) {
+        ++scroll_;
         return;
     }
     // 004015a0 keeps a click off the exit when it lands "on" an arrow, but its bottom bound compares

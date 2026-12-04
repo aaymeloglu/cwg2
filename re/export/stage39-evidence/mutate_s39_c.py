@@ -28,7 +28,8 @@ FLAG = "inline constexpr Rect kFlagSlotConfederate{70, 22, 82, 64};"
 END_EXIT = "    // The campaign is over whichever way the screen is left.\n    ctx.campaign.reset();\n"
 QUIRK = "e.x < r.y + r.h) return;"
 MENU_CLEAR = "    ctx.campaign.reset();\n    // Resolve the style"
-SCROLL_DOWN = "        if (canScrollDown()) ++scroll_;\n"
+UP_ARROW = "    if (kUpArrow.contains(e.x, e.y) && canScrollUp()) {"
+SCROLL_DOWN = "    if (kDownArrow.contains(e.x, e.y) && canScrollDown()) {"
 
 F = "[stage39-c]"
 MUTANTS = {
@@ -54,7 +55,8 @@ MUTANTS = {
     "menu-keeps-campaign": (F, [(MENU, MENU_CLEAR, "    // Resolve the style")]),
     # the end screen's exit quirk and scroll bound
     "end-quirk-fixed": (F, [(END, QUIRK, "e.y < r.y + r.h) return;")]),
-    "end-scroll-unbounded": (F, [(END, SCROLL_DOWN, "        ++scroll_;\n")]),
+    "end-scroll-unbounded": (F, [(END, SCROLL_DOWN, "    if (kDownArrow.contains(e.x, e.y)) {")]),
+    "end-disabled-arrow-swallows": (F, [(END, UP_ARROW, UP_ARROW.replace(" && canScrollUp()) {", ") {\n        if (canScrollUp())"))]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

@@ -104,7 +104,8 @@ TEST_CASE("campaign end: any click off the arrows ends the campaign at the main 
     // 004015a0: x and y strictly inside, but the bottom bound compares y+h with the mouse x, so the
     // whole column 22 < x < 49 below y = 78 keeps the screen.
     const Click clicks[] = {{300, 300, true}, {30, 300, false}, {30, 470, false}, {30, 60, true},
-                            {22, 300, true},  {49, 300, true},  {48, 79, false}, {23, 77, true}};
+                            {22, 300, true},  {49, 300, true},  {48, 79, false}, {23, 77, true},
+                            {22, 80, true}};  // on the disabled up arrow's edge: no widget, so 004015a0 exits
     for (const Click& c : clicks) {
         CAPTURE(c.x, c.y);
         AppContext ctx{};
