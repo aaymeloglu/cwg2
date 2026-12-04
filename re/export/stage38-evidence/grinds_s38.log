@@ -1,6 +1,7 @@
 # Stage 38 grinds: grinds_s38.sh (60 runs) at main a1e22e0 and stage38-vp 39d898d, plus bisect builds at
 # 18802a8 (lane A tip), e3b1509 (lane B tip) and 1c5b5db (A+B merge, before lane C).
-# All 60 runs exit 0 on every build. vp-rules header on stage38-vp and every bisect build:
+# All 60 runs exit 0 on main and stage38-vp; all 49 bisect runs (the set before *-cas) exit 0 on each
+# bisect build. vp-rules header on stage38-vp and every bisect build:
 #   vp-rules attacks_to_create=3 attack_regiment=3 attack_brigade=6 creation_regiment=5 creation_brigade=10 hold=0.0250000004
 # (main prints no vp-rules; the header line is excluded from every diff below.)
 #
@@ -12,19 +13,23 @@
 
 === main -> stage38-vp: what differs
 grind stdout (10 runs): identical apart from the header's vp-rules suffix.
-combat logs (50 runs): every MOV, ATK, MELEE, CHARGE, DEC, BRK and RALLY line is identical. Only TURN vp fields differ.
-  No MOV line ends off the board (to=-1); no board-exit prompt appears on an AI seat. No human order is
+combat logs (50 runs): every MOV, ATK, MELEE, CHARGE, DEC, BRK and RALLY line is identical, and every TURN
+  line is identical once its vp fields are removed (units, men and supply per side). Only TURN vp fields differ.
+  No MOV line ends off the board (to=-1), and no TURN unit count drops, so nothing exits the board on an AI seat. No human order is
   issued, so the End Turn undo clear has nothing to act on.
+stderr (60 runs): identical apart from the out-dir path in "wrote <ppm>".
 ppm: the 400-tick template runs are pixel-identical. Every *-load, *-cas and *-long ppm differs: the report
   now shows the seed and the held-hex rows (lane B 0786831 changed the report rows; main shows 0 in
   "Value of Controlled Victory Hexes" everywhere).
 
 === bisect (TURN lines, the 49 runs before the *-cas group)
 18802a8 (lane A: seed, melee add, live list8 reads)    = main + the .SCF seed on every TURN line, nothing else.
+(On all three bisect builds the grind stdout and every non-TURN log line equal main's.)
 e3b1509 (lane B: seed + held-hex accrual and drift)     = stage38-vp exactly.
 1c5b5db (A+B, before lane C)                            = stage38-vp exactly.
 So the only causes of a VP delta in these runs are the seed and the per-half accrual (with drift). The melee
-add, the live list8 reads and the removal of the per-step move award change nothing. The removal shows no
+add, the live list8 reads and the removal of the per-step move award produce no delta here. That is not
+evidence they are inert: see "not covered". The removal shows no
 effect because main's per-step award never fired in any of these runs. The non-hex VP in main (e.g.
 2VICKS2 37/-22, WASH2 -3/6) is the existing combat VP, and stage38-vp carries the same amount.
 
@@ -76,7 +81,11 @@ VICKS1-ai1-end1/long    10   2   2    t1h1  0/1      1000/1      +0/+0     seed 
 WASH2-ai1-end1/long     22   5   0    t1h0  0/0      18/250      +18/+0    seed + accrual (side0, day: 20 -> 18)
                                       t1h1  -3/6     15/358      +18/+102  seed + accrual (side1, day: 120 -> 102, 22 hexes)
 "a -> b": the controlled hex value at load -> the accrual for that half, i.e. the post-drift sum.
-Day halves differ by the drift and stay within its bounds: each held hex moves -1, or +1 when v*0.025 <= 1.
+Held VP hexes per MHX recount (side0/side1): 2VICKS2 8/0, 2VICKS5 8/0, 3VICKS2 7/1, BULL1 5/6, GETTY1 1/7,
+HARDEE2 0/3, MALVER2 4/5, MCDL1 0/8, SHILOH1 0/4, VICKS1 7/0, WASH2 4/22.
+Every day-half delta is reachable by drift on a held hex, at -1 or +1 each (+1 because every v*0.025 <= 1
+here), and has the same parity as the hex count: 2VICKS2 +2/8, 2VICKS5 +6/8, 3VICKS2 +3/7 and +1/1,
+BULL1 -5/5 and -6/6, HARDEE2 -1/3, MALVER2 +4/4 and +3/5, MCDL1 -4/8, WASH2 -2/4 and -18/22.
 Dawn halves (GETTY1, SHILOH1: ftime=1, TURNTIME row 6:00, period 2) equal the load value exactly, so drift
 is skipped there as pinned.
 
@@ -100,10 +109,21 @@ SHILOH1-flip-long    A Draw                                 The Confederacy has 
 VICKS1-ai1-long      A Draw                                 A Major Victory for the Confederate player
 WASH2-ai1-long       The Confederacy has suffered a Major Defeat  The Confederacy has suffered a Major Defeat
 Every grade change follows the seed. At turn 1 the seed dwarfs the accrual and combat VP, so the grade
-tracks whoever the .SCF seeds. The single sign flip, HARDEE2-ai0 (Union defeat -> Union victory), is
-the 200-VP Union seed outweighing 8/-4.
+tracks whoever the .SCF seeds. Two runs flip from defeat to victory for the player: HARDEE2-ai0, where the
+200-VP Union seed outweighs 8/-4, and 2VICKS5-flip-long, where the 200-VP Confederate seed outweighs -16/27.
 
 === not covered by this window
-night or dusk halves (no scenario here opens at night; turn 2 is never reached), so no VP-at-night check;
-the melee VP add's effect on accrual (no melee hex was held by the side whose half ended next: lane B tip = HEAD);
-the board-exit prompt (human moves only; no human orders issued); the End Turn undo clear; a real battle end.
+- night or dusk halves: no scenario here opens at night and turn 2 is never reached, so there is no VP-at-night
+  check. Dawn is covered: GETTY1 and SHILOH1 show no drift.
+- the melee VP add's effect on accrual. No melee hex was held by the side whose half ended next (lane B tip =
+  HEAD). The created-VP-hex path (3 attacks on one hex) was not seen either.
+- the live list8 reads (AI scorers, map flag). When the AI moves first the live values equal the map's, so a
+  change cannot show. They are exercised only where a human day half with non-zero drift ended before the
+  AI moved: 3VICKS2-long, WASH2, MALVER2 and BULL1-flip. The drift there is +-1 per hex and changed no AI
+  order.
+- the board-exit prompt (human moves only, and no human orders are issued); the End Turn undo clear; a real
+  battle end.
+- AI seats that make no orders: BULL1-ai0, MALVER2-ai1-end1 and GETTY1-ai0-end1 have MOV=0 ATK=0 on main and
+  stage38-vp alike, so this is not a Stage 38 delta. For BULL1 and MALVER2 it is the Stage 30 posture change
+  (aiprefs threshold 1.0 -> Defend; re/export/stage30-evidence/grinds_s30.log). GETTY1-ai0 is the same on
+  main; its cause was not checked here.
