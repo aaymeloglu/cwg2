@@ -172,8 +172,38 @@ std::filesystem::path findScenarioManifestByStem(const GameDataPaths& paths, con
     return {};
 }
 
+namespace {
+
+// loadScenarioSet's roster part: the three record tables resolved against SPREAD's UNITTYPE and
+// WEAPON tables, then the placement.
+void attachRoster(ScenarioSet& set, const GameDataPaths& paths, RosterRecords records) {
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    set.roster = resolveRoster(std::move(records.units), std::move(records.leaders), std::move(records.orgs),
+                               unitTypes, weapons);
+    set.placement = buildPlacement(set.roster.units);
+}
+
+}  // namespace
+
 ScenarioSet loadScenarioSet(const GameDataPaths& paths,
                             const std::filesystem::path& manifestPath) {
+    ScenarioSet set = loadScenarioMap(paths, manifestPath);
+    attachRoster(set, paths, loadRosterRecords(manifestPath));
+    return set;
+}
+
+RosterRecords loadRosterRecords(const std::filesystem::path& manifestPath) {
+    const std::filesystem::path dir = manifestPath.parent_path();
+    const ScenarioManifest manifest = loadScenarioManifest(manifestPath);
+    RosterRecords out;
+    out.units = loadUnits(resolveSiblingCaseInsensitive(dir, manifest.unitdata));
+    out.leaders = loadLeaders(resolveSiblingCaseInsensitive(dir, manifest.leader));
+    out.orgs = loadOrgs(resolveSiblingCaseInsensitive(dir, manifest.org));
+    return out;
+}
+
+ScenarioSet loadScenarioMap(const GameDataPaths& paths, const std::filesystem::path& manifestPath) {
     const std::filesystem::path dir = manifestPath.parent_path();
     ScenarioSet set;
     set.manifestPath = manifestPath;  // Stage 9 T4: game_set.h's own citation
@@ -201,48 +231,17 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
     // ad-hoc corpus round-trip tests before this task, never actually
     // plumbed into ScenarioSet.
     set.map.terrainMods = loadTerrainMods(resolveSiblingCaseInsensitive(dir, set.manifest.terrmod));
-
-    std::vector<UnitRecord> units = loadUnits(resolveSiblingCaseInsensitive(dir, set.manifest.unitdata));
-    std::vector<LeaderRecord> leaders = loadLeaders(resolveSiblingCaseInsensitive(dir, set.manifest.leader));
-    std::vector<OrgRecord> orgs = loadOrgs(resolveSiblingCaseInsensitive(dir, set.manifest.org));
-    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
-    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
     set.branches = loadBranchTable(paths.spreadDir() / "BRANCH.TXT");
     set.ranks = loadRankTable(paths.spreadDir() / "RANK.TXT");
     set.vpRules = loadVpRules(paths.execDir);
-    set.roster = resolveRoster(std::move(units), std::move(leaders), std::move(orgs), unitTypes,
-                               weapons);
-    set.placement = buildPlacement(set.roster.units);
     set.labels = buildMapLabels(loadMapLabels(resolveSiblingCaseInsensitive(dir, set.manifest.maplabel)));
-    return set;
-}
-
-RosterRecords loadRosterRecords(const std::filesystem::path& manifestPath) {
-    const std::filesystem::path dir = manifestPath.parent_path();
-    const ScenarioManifest manifest = loadScenarioManifest(manifestPath);
-    RosterRecords out;
-    out.units = loadUnits(resolveSiblingCaseInsensitive(dir, manifest.unitdata));
-    out.leaders = loadLeaders(resolveSiblingCaseInsensitive(dir, manifest.leader));
-    out.orgs = loadOrgs(resolveSiblingCaseInsensitive(dir, manifest.org));
-    return out;
-}
-
-ScenarioSet loadScenarioMap(const GameDataPaths& paths, const std::filesystem::path& manifestPath) {
-    // Seam body: lane A splits loadScenarioSet so the map part reads no roster file.
-    ScenarioSet set = loadScenarioSet(paths, manifestPath);
-    set.roster = Roster{};
-    set.placement = Placement{};
     return set;
 }
 
 ScenarioSet loadCampaignBattleSet(const GameDataPaths& paths, const std::filesystem::path& manifestPath,
                                   RosterRecords records) {
     ScenarioSet set = loadScenarioMap(paths, manifestPath);
-    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
-    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
-    set.roster = resolveRoster(std::move(records.units), std::move(records.leaders), std::move(records.orgs),
-                               unitTypes, weapons);
-    set.placement = buildPlacement(set.roster.units);
+    attachRoster(set, paths, std::move(records));
     return set;
 }
 

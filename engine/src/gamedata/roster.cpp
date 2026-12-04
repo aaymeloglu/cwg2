@@ -1,10 +1,10 @@
 #include "gamedata/roster.h"
 
-#include <charconv>
 #include <cmath>
-#include <stdexcept>
+#include <string>
 
 #include "assets/file_bytes.h"
+#include "assets/parse_util.h"
 #include "assets/table.h"
 
 namespace cwg2 {
@@ -18,28 +18,31 @@ int organizationStrength(int stat7, int stat8, int men) {
 
 namespace {
 
-// .ORG field 19 (the leader-pool comma sub-list) is wrapped in a literal
-// leading/trailing '"' in 149,921 of 234,923 corpus rows (117 of 215 files,
-// e.g. 2VICKS1.ORG) and bare in the rest — always both-or-neither, never a
-// partial quote. Read_Arm.wri doesn't explain it; likely a re-export quirk
-// from a tool that quotes comma-containing fields. Stripped here rather than
-// in the generic Table/splitList reader, since no other tabular format in the
-// corpus shows this pattern (docs/formats/org.md).
-std::vector<int> parseLeaderPool(const Table& t, size_t row, size_t col) {
-    std::string field = fieldStr(t, row, col);
-    if (field.size() >= 2 && field.front() == '"' && field.back() == '"')
-        field = field.substr(1, field.size() - 2);
-    std::vector<int> out;
-    for (const std::string& part : splitList(field)) {
-        int value = 0;
-        const auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), value);
-        if (ec != std::errc() || ptr != part.data() + part.size())
-            throw std::runtime_error(t.name + " row " + std::to_string(row) + " col " +
-                                     std::to_string(col) + ": bad list entry '" + part + "'");
-        out.push_back(value);
+// atoi on a typed column the Stage 40 reload reads (the loaders' `_atoi`; parseIntLenient is the
+// port's atoi). The older typed columns keep the strict fieldInt.
+int atoiField(const Table& t, size_t row, size_t col) { return parseIntLenient(fieldStr(t, row, col)); }
+
+// 00406580 case 0x13 reads the four pool slots +0xb0..+0xbc with loader_GetSubField 00475560
+// (field, ',', k) for k = 0..3 (decomp): the k-th ','-separated part keeps only its digits and '-',
+// then atoi. So a missing part reads 0 (not 99999), parts past the fourth are ignored, and the
+// literal '"' pair 117 of 215 files wrap the list in (docs/formats/org.md) drops out. Every shipped
+// row has at least four parts (pins-reload §11).
+std::array<int, 4> parseLeaderPool(const std::string& field) {
+    std::array<int, 4> out{};
+    size_t pos = 0;
+    for (int& slot : out) {
+        std::string kept;
+        for (; pos < field.size() && field[pos] != ','; ++pos)
+            if ((field[pos] >= '0' && field[pos] <= '9') || field[pos] == '-') kept += field[pos];
+        if (pos < field.size()) ++pos;  // past the ','
+        slot = parseIntLenient(kept);
     }
     return out;
 }
+
+// The loaders' 0/1 flag columns store 0 for any other value: .LDR f14..f17 (00407040,
+// 407284..40728f) and .ORG f24 (00406580 case 0x18).
+bool flag01(int v) { return v == 1; }
 
 }  // namespace
 
@@ -67,6 +70,10 @@ std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::
         u.men = fieldInt(t, r, 20);
         u.origMen = fieldInt(t, r, 21);
         u.attachedOrgId = fieldInt(t, r, 22);
+        // 00405ff0's cols 10, 11 and 14 (+0x84, +0x88, +0x9c), which the reload's 004ad3b0 rewrites.
+        u.stat10 = atoiField(t, r, 10);
+        u.stat11 = atoiField(t, r, 11);
+        u.supply = atoiField(t, r, 14);
         u.raw = t.rows[r];
         out.push_back(std::move(u));
     }
@@ -99,6 +106,11 @@ std::vector<LeaderRecord> parseLeaders(const uint8_t* data, size_t size,
         l.outOfAction = fieldInt(t, r, 14) == 1;
         l.portraitGfxId = fieldInt(t, r, 11);
         l.commandId = fieldInt(t, r, 12);
+        // 00407040: f9 -> +0x74, f13 -> +0x8c, f15 -> +0x94 and f16 -> +0x98 (0/1 flags).
+        l.f9 = atoiField(t, r, 9);
+        l.f13 = atoiField(t, r, 13);
+        l.woundedThisBattle = flag01(atoiField(t, r, 15));
+        l.minted = flag01(atoiField(t, r, 16));
         l.raw = t.rows[r];
         out.push_back(std::move(l));
     }
@@ -128,10 +140,21 @@ std::vector<OrgRecord> parseOrgs(const uint8_t* data, size_t size, const std::st
         o.brigadeOrgId = fieldInt(t, r, 17);
         o.u18 = fieldInt(t, r, 18);
         o.orgLevel = fieldInt(t, r, 20);
-        // The four fixed slots take the list's first four entries (every shipped row has exactly
-        // four). Seam placeholder: lane A pins the loader's rule for a shorter or longer list.
-        const std::vector<int> pool = parseLeaderPool(t, r, 19);
-        for (size_t k = 0; k < o.leaderPool.size() && k < pool.size(); ++k) o.leaderPool[k] = pool[k];
+        o.leaderPool = parseLeaderPool(fieldStr(t, r, 19));
+        // 00406580 cases 6..11, 13, 14 and 21..24 (pins-reload §11).
+        o.f6 = atoiField(t, r, 6);
+        o.f7 = atoiField(t, r, 7);
+        o.f8 = atoiField(t, r, 8);
+        o.f9 = atoiField(t, r, 9);
+        o.f10 = atoiField(t, r, 10);
+        o.f11 = atoiField(t, r, 11);
+        o.men = atoiField(t, r, 13);
+        o.f14 = atoiField(t, r, 14);
+        o.f21 = atoiField(t, r, 21);
+        o.f22 = atoiField(t, r, 22);
+        const int f23 = atoiField(t, r, 23);
+        o.f23 = (f23 < 0 || f23 > 40) ? 0 : f23;  // case 0x17: outside 0..40 stores 0
+        o.f24 = flag01(atoiField(t, r, 24)) ? 1 : 0;  // case 0x18
         o.raw = t.rows[r];
         out.push_back(std::move(o));
     }

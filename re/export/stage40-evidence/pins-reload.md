@@ -74,10 +74,10 @@ battle-2 load is recorded, so nothing here could be settled from a dump.
    - This corrects pins-army §5: neither needs a campaign-save slot past the interlude.
 10. **The Armory's create path sets up nothing the reload reads** (§9). A PR 2 pass-through only has to call
     `004aa7d0(g_NextBattleName)`.
-11. **Corpus** (§10): no shipped transition reaches the `0x44a` regiment-count assert, the `0x4b5` unit-org assert,
+11. **Corpus** (§10): no shipped transition reaches the `0x44a` regiment-count assert, an unresolved unit org (which copies org 0, §6),
     a zero men spread or an unavailable file leader. The replaced-minted leader arm is not reached either, but that
     is a limit of the model, which mints nothing. The update arm takes 86% of next-file org rows pairwise (99.7% of the re-listed ones);
-    the type-changed whole-copy arm takes 16,503 pairwise and 1,135 on the canonical paths.
+    the type-changed whole-copy arm takes 16,503 pairwise and 1,143 on the canonical paths.
 12. **Capacity (corpus):** the union of org ids reachable in `All_War.btl` is 3,147, over the fixed 3,000-record
     org table (`405ce1`) and the 3,000-record org-delta table. The canonical paths peak at 1,886 orgs and 3,488
     leaders (leader capacity 7,000). Issue draft 1.
@@ -148,8 +148,10 @@ Update/replace arm (`4ad8d5..4ad99b`; `ebp` = the found index):
 Append arm (`4ada43..4adb33`; `ebp` = `g_NumOrgs`, the not-found search's exit index):
 - Not found → install L.
 - Unavailable → 99999 / 99999.
-- Otherwise `cmp eax, ebp` (`4ada8c`) can never hold: `004addd0` scans only `0..g_NumOrgs−1`, and the new record
-  is not counted yet. So the arm **always** runs `004adc20(L, r)` and installs L.
+- Otherwise `cmp eax, ebp` (`4ada8c`): `004addd0` scans only `0..g_NumOrgs−1`, and the new record is not counted
+  yet, so a flag-1 hit never equals it. A pool hit's literal 1 does when `g_NumOrgs == 1` (a one-org army): the
+  arm jumps to `4adb3a`, takes and installs nothing, and the record keeps the file's `+0x64` and `+0xa8` (never
+  shipped; corrected in the Stage 40 lane A review). Otherwise the arm runs `004adc20(L, r)` and installs L.
   - With flag 1 that takes L from org r, which is left with `+0x64 = 99999`.
   - With a pool hit (r = 1) the clear lands on org 1.
 
@@ -262,7 +264,9 @@ No other field of a kept leader changes. Health, out-of-action, `+0x94`, the gro
 
 ## 6. Org→unit copy `004ad3b0` (bytes `4ad3b0..4ad4cd`)
 
-For each unit, org = `org[unit.+0x08]` (assert `0x4b5` if out of range):
+For each unit, org = `org[unit.+0x08]`. The `0x4b5` range assert cannot fire: `00408b70` writes `+0x08` only on a match
+(the join is the LAST org with the id; no `break`), the `.UDT` loader never writes it, and the unit table is calloc'd
+(`4aaa1b`), so an unresolved unit reads org 0 and copies its fields (Stage 40 lane A review):
 
 | Unit field | Source |
 |---|---|
@@ -409,7 +413,7 @@ Totals over all pairwise edges:
 
 | Count | Pair | Canonical paths |
 |---|---|---|
-| org update / replace / append | 5,869,536 / 16,503 / 908,530 | 279,003 / 1,135 / 23,939 |
+| org update / replace / append | 5,869,536 / 16,503 / 908,530 | 278,995 / 1,143 / 23,939 |
 | commander: this org | 5,002,104 | 238,663 |
 | commander: free install | 292,611 | 19,912 |
 | commander: pool-quirk install | 80,736 | 4,625 |
@@ -417,7 +421,12 @@ Totals over all pairwise edges:
 | append arm takes | 7,143 | 359 |
 | new vacancies | 4,586 | 72 |
 | pool appends / duplicates / dropped (full) | 395,627 / 162,478 / 13,764 | 11,593 / 5,632 / 1,869 |
-| unavailable / assert 0x44a / assert 0x4b5 / zero spread / unresolved f17 on a regiment | 0 | 0 |
+| unavailable / assert 0x44a / unit org unresolved / zero spread / unresolved f17 on a regiment | 0 | 0 |
+
+The table is the faithful mode (`--counts`). The port implements #192 and pins `--counts --fix192`
+(`campaign_corpus_test.cpp`), which differs only in the commander and pool rows: canonical this org / free /
+pool hit / kept 239,249 / 19,958 / 3,871 / 6,576 and pool 12,574 / 5,632 / 1,219; pairwise pool
+395,987 / 162,478 / 13,404. The other rows are equal in both modes.
 
 `reload_corpus.py --vector PREV NEXT SEED [SIDE]` runs the pair merge and then the regeneration with
 `srand(SEED)`. It prints the draw count, a SHA-1 of every regenerated regiment and every unit after

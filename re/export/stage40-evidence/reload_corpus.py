@@ -15,6 +15,8 @@ Emulated from bytes (pins-reload.md §1-§4):
 usage:
   reload_corpus.py --counts            per campaign and side: pairwise (unique edges, pristine tables) and
                                        cumulative (one canonical path) counts; engine tests can pin these.
+  reload_corpus.py --counts --fix192   the same with #192's deviation (Andy, 2026-12-04): a pool hit clears the
+                                       leader from the holder's pool, not org 1's. engine/tests pin this mode.
   reload_corpus.py --vector PREV NEXT SEED [SIDE]
                                        pairwise merge PREV -> NEXT, then the regeneration with srand(SEED):
                                        draw count, digests and the first regenerated regiments. SIDE = the
@@ -31,6 +33,7 @@ _argv, sys.argv = sys.argv, [sys.argv[0]]
 exec(open(BTL_WALK).read().split("def counts(")[0])  # ROOT CAMP SCEN lines ini strtok scf first_battle next_row pick
 sys.argv = _argv
 NONE = 99999
+FIX192 = "--fix192" in sys.argv
 WEAPON_TXT = os.path.join(ROOT, "SPREAD", "WEAPON.TXT")
 
 # ---------------------------------------------------------------- readers (loader row rules)
@@ -140,8 +143,10 @@ class DB:
             if limit is not None and i >= limit: break
             o = self.orgs[i]
             if o["cmdr"] == L or o["f18"] == L: return i, 1
-            if L in o["pool"]: return 1, 0
+            if L in o["pool"]: self.holder = i; return 1, 0
         return NONE, 0
+    # the org 004adc20 clears after a 004addd0 result: with --fix192 a pool hit clears the actual holder
+    def clear_target(self, r, flag): return self.holder if FIX192 and flag == 0 and r != NONE else r
     # 004adc20
     def adc20(self, L, r, st=None, cause=None):
         if r == NONE: return
@@ -188,7 +193,7 @@ def merge(db, nxt_orgs, nxt_ldrs, player_side, st):
                 if r == i: st["cmdr_self"] += 1
                 elif r == NONE or flag == 0:
                     st["cmdr_free" if r == NONE else "cmdr_poolquirk"] += 1
-                    db.adc20(L, r, st, "poolquirk_org1"); db.set(i, "cmdr", L); db.set(i, "f18", L)
+                    db.adc20(L, db.clear_target(r, flag), st, "poolquirk_org1"); db.set(i, "cmdr", L); db.set(i, "f18", L)
                 else: st["cmdr_other_kept"] += 1
             pool_relink(db, i, n, None, st)
         else:
@@ -203,8 +208,10 @@ def merge(db, nxt_orgs, nxt_ldrs, player_side, st):
                 st["cmdr_unavailable"] += 1; st["vacated_unavailable"] += 1; rec["cmdr"] = NONE; rec["f18"] = NONE
             else:
                 r, flag = db.addd0(L, limit=i)
+                if r == i:  # 4ada8c holds only for a pool hit's literal 1 at i == 1 (a one-org army): no take, no install
+                    st["cmdr_self"] += 1; db._ref(i); pool_relink(db, i, n, i, st); continue
                 st["append_install_" + ("free" if r == NONE else "poolquirk" if flag == 0 else "steal")] += 1
-                db.adc20(L, r, st, "append_take" if flag else "poolquirk_org1"); rec["cmdr"] = L; rec["f18"] = L
+                db.adc20(L, db.clear_target(r, flag), st, "append_take" if flag else "poolquirk_org1"); rec["cmdr"] = L; rec["f18"] = L
             db._ref(i)
             pool_relink(db, i, n, i, st)
 
@@ -248,7 +255,7 @@ def resolve(db):
         if o["level"] == 3 and o["f17"] not in last: STATS["f17_unresolved_level3"] += 1
         # no match leaves +0xa4 as it was: 0 in a record fresh from a file (calloc'd tables), stale if carried
         o["f17idx"] = last.get(o["f17"], o.get("f17idx", 0))
-        if o.get("widx") is None or WEAPONS[o["widx"]][0] != o["weap"]: o["widx"] = WIDX.get(o["weap"])
+        o["widx"] = WIDX.get(o["weap"])  # 00408b70 re-derives the first row with the id (it breaks)
 
 STATS = collections.Counter()
 def regenerate(db, st, crt=None):
@@ -280,6 +287,9 @@ def regenerate(db, st, crt=None):
         if b["widx"] is None: st["brig_weapon_unresolved"] += 1
         spread_men = rnd(b["f13"] / n * D_MEN[s])
         if spread_men == 0 and n >= 3: st["hazard_men_spread0_n3"] += 1
+        # the type write (step 1) draws nothing, so it applies unseeded too: a later merge's update/replace
+        # test reads +0x54 (without it the cum lines counted 8 updates that are replaces)
+        for j in col[:n]: db.orgs[j]["type"] = b["type"]
         if crt is None: continue
         S6 = S7 = S9 = S10 = SM = 0
         for i, j in enumerate(col[:n]):
@@ -309,12 +319,17 @@ def regenerate(db, st, crt=None):
             out.append(j)
     return out
 
-def org_to_units(db, units, st):  # 004ad3b0 (after a resolve; the unit's org by id, first match)
+def org_to_units(db, units, st):  # 004ad3b0 (after a resolve; the unit's org by id, LAST match: 00408b70 has no break)
     res = []
+    last = {}
+    for k, o in enumerate(db.orgs): last[o["id"]] = k
     for u in units:
         st["units"] += 1
-        k = db.org_by_id.get(u["org"])
-        if k is None: st["assert_4b5_unit_org_unresolved"] += 1; continue
+        k = last.get(u["org"])
+        if k is None:  # unit +0x08 stays 0 (calloc'd, written only on a match): the unit copies org 0
+            st["unit_org_unresolved_copies_org0"] += 1
+            if not db.orgs: continue
+            k = 0
         o = db.orgs[k]
         if o["level"] == 3: st["units_on_level3"] += 1
         sup = WEAPONS[o["widx"]][3] if o.get("widx") is not None else None
@@ -400,7 +415,7 @@ KEYS = ["org_rows", "org_update", "org_replace", "org_append",
         "vacated_append_take", "vacated_poolquirk_org1",
         "brigades", "brig_n0", "brig_n1", "brig_n2plus", "draws", "assert_44a_count_ne_collected",
         "collected_not_level3", "collected_short", "brig_side_not_01", "brig_weapon_unresolved",
-        "hazard_men_spread0_n3", "f17_unresolved_level3", "units", "units_on_level3", "assert_4b5_unit_org_unresolved",
+        "hazard_men_spread0_n3", "f17_unresolved_level3", "units", "units_on_level3", "unit_org_unresolved_copies_org0",
         "dup_org_ids", "dup_ldr_ids", "missing_files"]
 
 def dup_ids(rows): c = collections.Counter(r["id"] for r in rows); return sum(v - 1 for v in c.values() if v > 1)

@@ -538,3 +538,7 @@ reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include gra
 - S40-B6: `campaign_interlude_test.cpp`'s corpus case re-implements the promotion predicate in the
   test body; it checks the column map and the rename predicate, not `HospitalPass::promote`. Drive
   the real pass if the corpus case is touched again.
+- S40-A1: `copyOrgToUnits` and `regenerateRegiments` (`rules/campaign_army.cpp`) each build the same
+  last-match org id → index map. One `lastOrgIndexById(army)` helper would serve both.
+- S40-A2: the battle-N path loads UNITTYPE and WEAPON twice (`loadArmyTables` for `reloadRoster`, then
+  `attachRoster` in `loadCampaignBattleSet`). `loadCampaignBattleSet` could take the `ArmyTables`.
