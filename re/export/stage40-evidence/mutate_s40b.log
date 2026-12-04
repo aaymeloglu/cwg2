@@ -13,7 +13,18 @@ KILLED    heal roll offset 24, not 25  [engine/src/rules/campaign_interlude.cpp;
             failed: heal: below 61 a leader not yet out is newly out, and his org is refilled at once; the mint's draw follows his roll (pins-interlude §5 item 1)
             failed: heal: the threshold is health < 61 (4acc9a, 4accba), and +0x94 is set below it even for a leader already out
 KILLED    promotion at the target rank too  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
-            failed: the health table (004acac0): every condition string, by health, +0x90 and the heal delta
+            failed: the health table skips a dead leader not wounded this battle, and lists no row for a healthy one
+            failed: heal: below 61 a leader not yet out is newly out, and his org is refilled at once; the mint's draw follows his roll (pins-interlude §5 item 1)
+            failed: heal: the threshold is health < 61 (4acc9a, 4accba), and +0x94 is set below it even for a leader already out
+            failed: promotions (004ac990): one rank toward the BRANCH target, nine rand()%3 gains, the line under the section header
+            failed: promotions: a regiment at scale 2 is promoted, with its draws, but its line is suppressed (4ab7b8)
+            failed: promotions: the org gates (4ab67b..4ab755)
+            failed: promotions: the f18 leader must be alive and not out; the target is read at the level of his own org (+0x88), not the promoting org's
+            failed: promotions: a vacated f18 is skipped (DEVIATION #189)
+            failed: returns to duty: 632, and 004ac790 sends the temporary commander back to his f18 org and reinstates the returning leader
+            failed: temporary commands: 633 for a leader out, wounded this battle, health 20..98; no state change
+            failed: 634: a leader killed this battle; his replacement becomes the permanent commander, and the org named for him is renamed for the new one (640)
+            failed: 634 at a vacated post fills it through 004ad5b0 (DEVIATION #189)
 KILLED    promotion ignores +0x9c  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
             failed: promotions: the org gates (4ab67b..4ab755)
 KILLED    a scale-2 regiment reads its own unit, not its brigade's  [engine/src/rules/campaign_interlude.cpp; tests '[stage40]']
@@ -40,6 +51,7 @@ KILLED    004ad510 overwrites a held f18  [engine/src/rules/leader_replacement.c
             failed: fillOrgCommand (004ad5b0): the commander only, f18 only when empty, no unit (004ad510)
             failed: fillOrgCommand: the tier-2 refill recurses through 004ad5b0, so it fills an empty f18 too, and can mint (4ad5fe..4ad606)
             failed: heal: below 61 a leader not yet out is newly out, and his org is refilled at once; the mint's draw follows his roll (pins-interlude §5 item 1)
+            failed: heal: a pool leader newly out refills the pool's org (+0x88), displacing its commander; tier 1 can pick him (pins-interlude §11 draft 4, ported as a quirk)
 KILLED    004ad510 never fills f18  [engine/src/rules/leader_replacement.cpp; tests '[stage40]']
             failed: fillOrgCommand (004ad5b0): the commander only, f18 only when empty, no unit (004ad510)
             failed: fillOrgCommand: the tier-2 refill recurses through 004ad5b0, so it fills an empty f18 too, and can mint (4ad5fe..4ad606)
