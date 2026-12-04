@@ -94,6 +94,7 @@ std::vector<OrgState> makeOrgStates(const ScenarioSet& set) {
                 s.bandMinRankIdx[size_t(side)] = set.ranks.indexOfId(b.minRankId[slot]);
             }
             s.mintRankId = b.minRankId[branchEchelonSlot(s.side, s.level)];
+            if (size_t(2 + s.level) < b.raw.size()) s.mintNameSuffix = b.raw[size_t(2 + s.level)];
         }
         out.push_back(s);
     }
@@ -290,7 +291,10 @@ BattleState buildBattleState(const ScenarioSet& set) {
         s.minted = l.minted;
         s.woundedThisBattle = l.woundedThisBattle;
         s.homeOrgId = l.commandId;  // .LDR f12 -> +0x84; deriveHomeOrgIds below overwrites named leaders
-        // s.name stays empty: a file leader's name is its record's.
+        // A carried mint's name is the one 00462f90 built, kept in its army record; a file
+        // leader's name stays its record's (LeaderRecord::name), so s.name stays empty for it.
+        // Port bound: the mint's uniqueness check (0041d5a0) therefore sees only mints' names.
+        if (l.minted) s.name = l.name;
     }
     st.orgs = makeOrgStates(set);
     deriveHomeOrgIds(st);  // the load-time resolve 00408b70
@@ -322,7 +326,7 @@ BattleState buildBattleState(const ScenarioSet& set) {
 
 void deriveHomeOrgIds(BattleState& state) {
     // Leader id -> the id of the last org naming it. The org pass joins by id, so every row with
-    // a named id takes the org's id (see leader_replacement.cpp's slotNamesId).
+    // a named id takes the org's id (pins-writeback §6).
     std::unordered_map<int, int> lastNamingOrgId;
     const auto name = [&](int leaderIdx, int orgId) {
         if (leaderIdx >= 0 && size_t(leaderIdx) < state.leaders.size())
