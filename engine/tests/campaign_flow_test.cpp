@@ -12,6 +12,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "rules/campaign_run.h"
 #include "shell/campaign_flow.h"
+#include "shell/screens/main_menu_screen.h"
 #include "shell_test_util.h"
 
 namespace fs = std::filesystem;
@@ -33,7 +34,7 @@ CampaignRun handRun(int side, const std::string& stem) {
 
 }  // namespace
 
-TEST_CASE("campaign flow: a choice parks the tokens and enters the battle-choice screen") {
+TEST_CASE("campaign flow: a choice parks the tokens and enters the battle-choice screen", "[stage39-c]") {
     AppContext ctx{};
     RecordingScreenManager screens;
     ctx.screens = &screens;
@@ -50,7 +51,7 @@ TEST_CASE("campaign flow: a choice parks the tokens and enters the battle-choice
     CHECK_FALSE(screens.noticeShown);
 }
 
-TEST_CASE("campaign flow: the end sentinel enters the campaign end and keeps the run for it") {
+TEST_CASE("campaign flow: the end sentinel enters the campaign end and keeps the run for it", "[stage39-c]") {
     AppContext ctx{};
     RecordingScreenManager screens;
     ctx.screens = &screens;
@@ -64,7 +65,7 @@ TEST_CASE("campaign flow: the end sentinel enters the campaign end and keeps the
     CHECK(screens.lastRequested == GamePhase::CampaignEnd);
 }
 
-TEST_CASE("campaign flow: not found shows a notice, clears the campaign and returns to the main menu") {
+TEST_CASE("campaign flow: not found shows a notice, clears the campaign and returns to the main menu", "[stage39-c]") {
     AppContext ctx{};
     RecordingScreenManager screens;
     ctx.screens = &screens;
@@ -78,7 +79,7 @@ TEST_CASE("campaign flow: not found shows a notice, clears the campaign and retu
     CHECK(screens.lastRequested == GamePhase::MainMenu);
 }
 
-TEST_CASE("campaign flow: a next battle that cannot be loaded is treated as not found") {
+TEST_CASE("campaign flow: a next battle that cannot be loaded is treated as not found", "[stage39-c]") {
     AppContext ctx{};  // no corpus: every stem lookup misses
     RecordingScreenManager screens;
     ctx.screens = &screens;
@@ -95,7 +96,7 @@ TEST_CASE("campaign flow: a next battle that cannot be loaded is treated as not 
     CHECK(screens.lastRequested == GamePhase::MainMenu);
 }
 
-TEST_CASE("campaign flow: staging needs a campaign, and a bad .CMP leaves none") {
+TEST_CASE("campaign flow: staging needs a campaign, and a bad .CMP leaves none", "[stage39-c]") {
     AppContext ctx{};
     RecordingScreenManager screens;
     ctx.screens = &screens;
@@ -110,8 +111,18 @@ TEST_CASE("campaign flow: staging needs a campaign, and a bad .CMP leaves none")
     CHECK_FALSE(screens.lastRequested.has_value());
 }
 
+TEST_CASE("campaign flow: entering the main menu ends the campaign", "[stage39-c]") {
+    AppContext ctx{};
+    RecordingScreenManager screens;
+    ctx.screens = &screens;
+    ctx.campaign = handRun(0, "Bull1");
+    MainMenuScreen menu;
+    menu.enter(ctx);
+    CHECK_FALSE(ctx.campaign.has_value());
+}
+
 TEST_CASE("campaign flow: a staged battle seats the human on the run's side and the AI on the other",
-          "[corpus]") {
+          "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     for (int side : {0, 1}) {

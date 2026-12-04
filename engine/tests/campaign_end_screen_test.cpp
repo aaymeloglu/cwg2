@@ -40,7 +40,7 @@ CampaignEndInputs bullRun(int side, int grade) {
 
 }  // namespace
 
-TEST_CASE("campaign end: art, music and labels by grade and side (004019b0, 00430fc0)") {
+TEST_CASE("campaign end: art, music and labels by grade and side (004019b0, 00430fc0)", "[stage39-c]") {
     struct Row {
         int grade, side;
         const char *art, *music, *label;
@@ -63,7 +63,7 @@ TEST_CASE("campaign end: art, music and labels by grade and side (004019b0, 0043
     CHECK(CampaignEndScreen::headline(3, 0).empty());  // a draw paints no headline
 }
 
-TEST_CASE("campaign end: the Battles Fought summary follows 00401c40's format strings") {
+TEST_CASE("campaign end: the Battles Fought summary follows 00401c40's format strings", "[stage39-c]") {
     const std::string expected =
         "\n\n"
         "BATTLES FOUGHT\t\tVICTORY LEVEL\n\n"
@@ -78,7 +78,7 @@ TEST_CASE("campaign end: the Battles Fought summary follows 00401c40's format st
     CHECK(CampaignEndScreen::summaryText(bullRun(1, 2)) == expected);
 }
 
-TEST_CASE("campaign end: the inputs come from the run, and the factory needs no campaign") {
+TEST_CASE("campaign end: the inputs come from the run, and the factory needs no campaign", "[stage39-c]") {
     CampaignRun run;
     run.side = 1;
     run.history = {{"Shiloh", 2}};
@@ -96,7 +96,7 @@ TEST_CASE("campaign end: the inputs come from the run, and the factory needs no 
     CHECK(makeCampaignEndScreen(ctx) != nullptr);
 }
 
-TEST_CASE("campaign end: any click off the arrows ends the campaign at the main menu, with 004015a0's quirk") {
+TEST_CASE("campaign end: any click off the arrows ends the campaign at the main menu, with 004015a0's quirk", "[stage39-c]") {
     struct Click {
         int x, y;
         bool leaves;
@@ -121,7 +121,7 @@ TEST_CASE("campaign end: any click off the arrows ends the campaign at the main 
     }
 }
 
-TEST_CASE("campaign end: Enter leaves like done") {
+TEST_CASE("campaign end: Enter leaves like done", "[stage39-c]") {
     AppContext ctx{};
     RecordingScreenManager rec;
     ctx.screens = &rec;
@@ -153,7 +153,7 @@ bool cutDrawnAt(const IndexedFramebuffer& fb, const IndexedImage& img, const Rec
 
 }  // namespace
 
-TEST_CASE("campaign end: renders the *3 art, the headline, the summary and dimmed arrows", "[corpus]") {
+TEST_CASE("campaign end: renders the *3 art, the headline, the summary and dimmed arrows", "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     const IndexedImage mouse = loadLbm(corpusRoot() / "PICS" / "MOUSE01.LBM");
@@ -183,7 +183,7 @@ TEST_CASE("campaign end: renders the *3 art, the headline, the summary and dimme
     }
 }
 
-TEST_CASE("campaign end: a long campaign scrolls a line per arrow click, bounded at both ends", "[corpus]") {
+TEST_CASE("campaign end: a long campaign scrolls a line per arrow click, bounded at both ends", "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     CampaignEndInputs in = bullRun(1, 4);

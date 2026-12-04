@@ -133,7 +133,7 @@ constexpr const char* kRefusal683 =
     "Make sure the Options are to your liking.\n"
     "Some choices can only be made prior to play.";
 
-TEST_CASE("campaign: START with nothing selected raises the 683 refusal and does not route") {
+TEST_CASE("campaign: START with nothing selected raises the 683 refusal and does not route", "[stage39-c]") {
     AppContext ctx{};
     RecordingScreenManager rec;
     ctx.screens = &rec;
@@ -249,7 +249,7 @@ TEST_CASE("campaign: keyboard navigation clamps at both ends", "[corpus]") {
 }
 
 TEST_CASE("campaign: START with a campaign but no side raises the 683 refusal",
-          "[corpus]") {
+          "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     AppContext ctx{};
@@ -419,7 +419,7 @@ bool showsBackdrop(const IndexedFramebuffer& fb, const IndexedImage& backdrop, c
 }  // namespace
 
 TEST_CASE("campaign: the flags sit in the 0043d060 slots and the .MRT cut at (241,98) (D1, D2)",
-          "[corpus]") {
+          "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     AppContext ctx{};
@@ -472,7 +472,7 @@ constexpr const char* kRefusal669 =
 }  // namespace
 
 TEST_CASE("campaign choice: lists the tokens' .SCF full names sorted, on the run's fixed side",
-          "[corpus]") {
+          "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     AppContext ctx{};
@@ -500,7 +500,7 @@ TEST_CASE("campaign choice: lists the tokens' .SCF full names sorted, on the run
     CHECK(s.side() == ArmySide::Union);
 }
 
-TEST_CASE("campaign choice: START with nothing highlighted raises 669 and keeps the choice", "[corpus]") {
+TEST_CASE("campaign choice: START with nothing highlighted raises 669 and keeps the choice", "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     AppContext ctx{};
@@ -519,7 +519,7 @@ TEST_CASE("campaign choice: START with nothing highlighted raises 669 and keeps 
     CHECK(ctx.pendingBattle == nullptr);
 }
 
-TEST_CASE("campaign choice: START stages the highlighted row's stem and clears the choice", "[corpus]") {
+TEST_CASE("campaign choice: START stages the highlighted row's stem and clears the choice", "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     for (int side : {0, 1}) {
@@ -548,7 +548,7 @@ TEST_CASE("campaign choice: START stages the highlighted row's stem and clears t
     }
 }
 
-TEST_CASE("campaign choice: renders START only, the run's side full and the other faded", "[corpus]") {
+TEST_CASE("campaign choice: renders START only, the run's side full and the other faded", "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     AppContext ctx{};
