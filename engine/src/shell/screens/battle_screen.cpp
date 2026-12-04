@@ -150,8 +150,8 @@ std::optional<SaveGame> BattleScreen::snapshotForSave(AppContext& ctx) const {
     if (!stem) return std::nullopt;
     SaveGame sg = buildSaveGame();
     sg.scenarioStem = *stem;
-    // TODO(Stage 39 lane A, A3): copy ctx.campaign into the save's [campaign] block once SaveGame
-    // carries it (the coordinator wires this line at merge).
+    // TODO(Stage 39 lane A, A3; wired at merge): lane A's SaveGame::campaign (std::optional<CampaignSave>),
+    //   if (ctx.campaign) sg.campaign = campaignSaveOf(*ctx.campaign);
     return sg;
 }
 
