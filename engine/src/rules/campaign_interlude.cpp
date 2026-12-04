@@ -323,10 +323,13 @@ private:
             return addToPool(*o2, leader(L).id);
         }
         const int T = org(*o2).commanderIdx;  // 4ac883: +0x68, the temporary commander
-        // DEVIATION (#189): a vacated post has no temporary commander to send back. The original
-        // reads the dropped stand-in here and takes the not-found branch below for him. L is not
-        // reinstated either way, nor at the next reload (the not-found branch's note below; #201).
-        if (!validLeader(s_, T)) return;
+        // DEVIATION (#189, #201): a vacated post has no temporary commander to send back, and L, its
+        // f18, takes it back. The original reads the dropped stand-in here and takes the not-found
+        // branch below for him, so L is not reinstated, nor at the next reload (below).
+        if (!validLeader(s_, T)) {
+            org(*o2).commanderIdx = L;
+            return;
+        }
         const int tId = leader(T).id;
         for (int o3 = 0; size_t(o3) < s_.orgs.size(); ++o3) {
             if (!slotHoldsId(s_, org(o3).u18LeaderIdx, tId)) continue;  // the first org whose f18 is T
@@ -337,16 +340,17 @@ private:
             }
             return;
         }
-        // Not found (a mint has no f18 org): T into o2's pool if it has room, else T's +0x84/+0x88
-        // cleared. L is not reinstated although 632 says he returns (pins-interlude §11 draft 2), and
-        // the next reload does not reinstate him either: its relink 004addd0 finds L first through
-        // o2's f18 (flag 1), and 4ad91a's `cmp eax,ebp; je` skips the install. L stays o2's f18 with
-        // no command and no pool slot, benched for good. #201 awaits Andy's ruling; ported as the
-        // bytes have it until then.
+        // Not found (T is no org's f18: a pool leader or a mint): T into o2's pool if it has room,
+        // else T's +0x84/+0x88 cleared (4ac933..4ac985).
         if (hasFreePoolSlot(*o2))
             addToPool(*o2, tId);
         else
             clearHome(T);
+        // DEVIATION (#201): L takes o2 back, as 632 says and as the found branch does (o2 +0x64/+0x68
+        // := L). The original leaves T in command, and the next reload does not reinstate L either:
+        // its relink 004addd0 finds L first through o2's f18 (flag 1), and 4ad91a's `cmp eax,ebp; je`
+        // skips the install, so L would stay o2's f18 with no command and no pool slot for good.
+        org(*o2).commanderIdx = L;
     }
 
     void returnsToDuty() {

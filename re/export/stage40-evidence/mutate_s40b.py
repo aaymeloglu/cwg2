@@ -75,6 +75,12 @@ MUTANTS = [
     ("633 writes the 700 header at a vacated post", CI,
      "            if (!validLeader(s_, C)) continue;\n            header(l.side, kStrReplacementsHeader);",
      "            header(l.side, kStrReplacementsHeader);\n            if (!validLeader(s_, C)) continue;", SPEC),
+    # DEVIATION (#201): the returning f18 takes his post back when T is no org's f18, or the post is vacant.
+    ("004ac790's not-found branch leaves T in command (the faithful #201)", CI,
+     "            clearHome(T);\n        // DEVIATION (#201)", "            clearHome(T);\n        return;\n        // DEVIATION (#201)", SPEC),
+    ("004ac790 leaves a vacated post vacant (the faithful #201)", CI,
+     "        if (!validLeader(s_, T)) {\n            org(*o2).commanderIdx = L;\n            return;\n        }",
+     "        if (!validLeader(s_, T)) return;", SPEC),
     # The mint's name (00462f90 4630a2..46314d, 0041d5a0).
     ("the mint's uniqueness check ignores the side", LR,
      "return l.side == org.side && l.name == name;", "return l.name == name;", SPEC),

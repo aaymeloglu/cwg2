@@ -438,8 +438,9 @@ TEST_CASE("returns to duty: 632, and 004ac790 sends the temporary commander back
     CHECK(p.st.orgs[kBrigade].commanderIdx == law);
     CHECK(!p.L(5120).outOfAction);
     // Oates's own return (the recursion): 121's f18 is he, its commander Cussons has no f18 org,
-    // so Cussons goes into 121's pool and Oates is not reinstated there (§11 draft 2).
-    CHECK(p.st.orgs[kRegiment].commanderIdx == cussons);
+    // so Cussons goes into 121's pool and Oates takes 121 back (DEVIATION #201; the original leaves
+    // Cussons in command).
+    CHECK(p.st.orgs[kRegiment].commanderIdx == oates);
     CHECK(p.st.orgs[kRegiment].poolIdx[0] == cussons);
     CHECK(p.L(5121).homeOrgId == 121);
 }
@@ -491,8 +492,8 @@ TEST_CASE("004ac790: a returning leader who is not his org's f18 goes into its p
     }
 }
 
-TEST_CASE("returns to duty at a vacated post: no 632, no temporary commander to send back, L not reinstated "
-          "(DEVIATION #189)",
+TEST_CASE("returns to duty at a vacated post: no 632, no temporary commander to send back, L takes the post "
+          "back (DEVIATION #189, #201)",
           "[stage40][interlude]") {
     Army a;
     Pass p = build(a);
@@ -500,11 +501,49 @@ TEST_CASE("returns to duty at a vacated post: no 632, no temporary commander to 
     p.st.orgs[kBrigade].commanderIdx = -1;  // the vacate dropped a mint
     ScriptedRng rng({});
     const InterludeReport rep = p.run(rng);
-    // No line, and no 700 header with nothing under it; the post stays vacant until the reload.
+    // No line, and no 700 header with nothing under it; Law, the f18, takes the vacant post back.
     CHECK(!contains(rep.text[0], "has fully recovered"));
     CHECK(!contains(rep.text[0], "Replacements"));
-    CHECK(p.st.orgs[kBrigade].commanderIdx == -1);
+    CHECK(p.st.orgs[kBrigade].commanderIdx == p.leader(5120));
     CHECK(!p.L(5120).outOfAction);
+}
+
+TEST_CASE("returns to duty when the temporary commander is no org's f18: he goes to the pool (or loses his "
+          "+0x84), and the returning leader takes his post back (DEVIATION #201)",
+          "[stage40][interlude]") {
+    // Law (f18 of 120) was hospitalised; Cussons, a pool leader with no f18 org, took the brigade.
+    Army a;
+    a.leaders.push_back(leaderRec(5201, "John Cussons", kCaptain));
+    SECTION("room in the pool: Cussons goes there") {
+        Pass p = build(a);
+        const int law = p.leader(5120), cussons = p.leader(5201);
+        p.L(5120).outOfAction = true;
+        p.st.orgs[kBrigade].commanderIdx = cussons;
+        deriveHomeOrgIds(p.st);
+        ScriptedRng rng({});
+        const InterludeReport rep = p.run(rng);
+        CHECK(contains(rep.text[0], "Brigadier Gen Evander Law has fully recovered and will return to active duty."));
+        CHECK(p.st.orgs[kBrigade].commanderIdx == law);
+        CHECK(p.st.orgs[kBrigade].u18LeaderIdx == law);
+        CHECK(p.st.orgs[kBrigade].poolIdx[0] == cussons);
+        CHECK(!p.L(5120).outOfAction);
+    }
+    SECTION("a full pool: Cussons's +0x84 is cleared, and Law still takes the brigade back") {
+        a.leaders.push_back(leaderRec(5202, "A", kCaptain));
+        a.leaders.push_back(leaderRec(5203, "B", kCaptain));
+        a.leaders.push_back(leaderRec(5204, "C", kCaptain));
+        a.leaders.push_back(leaderRec(5205, "D", kCaptain));
+        a.org(120).leaderPool = Pool{5202, 5203, 5204, 5205};
+        Pass p = build(a);
+        const int law = p.leader(5120), cussons = p.leader(5201);
+        p.L(5120).outOfAction = true;
+        p.st.orgs[kBrigade].commanderIdx = cussons;
+        deriveHomeOrgIds(p.st);
+        ScriptedRng rng({});
+        p.run(rng);
+        CHECK(p.st.orgs[kBrigade].commanderIdx == law);
+        CHECK(p.L(5201).homeOrgId == kNoneId);
+    }
 }
 
 // --- §2.6 temporary commands -------------------------------------------------------------------

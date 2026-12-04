@@ -202,7 +202,8 @@ For each leader L with health ≥ 99, `+0x90 != 0`, `0 ≤ +0x88 < g_NumOrgs`, a
     reload does not reinstate him either (corrected by the whole-stage audit, #201): its relink `004addd0(L)`
     finds o2 first through o2's f18 (flag 1), and `cmp eax,ebp; je 4ad99b` (`4ad91a`) skips the install, so
     o2 keeps T. L stays o2's f18 with no command and no pool slot, and tier 5 never frees a referenced
-    leader: he is benched for good.
+    leader: he is benched for good. **Ported as DEVIATION (#201), Andy 2026-12-04:** the port reinstates L
+    here (o2 `+0x64/+0x68` := L) and at a post the #189 vacate emptied (deviations row 18).
 
 ### 2.6 Replacements: temporary commands (bytes `4abb57..4abd61`)
 
@@ -480,7 +481,8 @@ state (inferred). The report text is empty in either case.
    `org[+0x88]`. Andy to rule on faithful or intended. It changes the number of draws.
 2. **`004ac790` does not reinstate a returning leader whose temporary commander has no f18 org** (§2.5), while 632
    says he returns. The next reload's relink does not mask it (`4ad91a`'s self hit skips the install; the
-   earlier "likely masks it" was wrong). Filed as #201; ported faithfully pending Andy's ruling.
+   earlier "likely masks it" was wrong). Filed as #201; Andy ruled it a defect (2026-12-04): the port reinstates L
+   (deviations row 18). Draft 4 and the stale-f18 path stay faithful, open on #201.
 3. **In-battle "Hospital Report" (`0x9cd9`, Ctrl-H)** is in the port's menu but not wired. It needs the saved
    report text (§9). Possibly PR 2, otherwise a follow-up.
 4. **Wounded pool leaders refill the pool's org** (`004acc40` → `004ad5b0(+0x88)`), displacing its commander.
