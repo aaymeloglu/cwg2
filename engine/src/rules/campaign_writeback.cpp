@@ -1,11 +1,81 @@
 #include "rules/campaign_writeback.h"
 
-// Stage 40 seam bodies: lane C implements them (pins-writeback.md §1, §6).
+#include <stdexcept>
 
 namespace cwg2 {
 
-void vacateStandIns(BattleState&) {}
+namespace {
 
-void foldBattleIntoArmy(CampaignArmy&, const BattleState&) {}
+bool isMinted(const BattleState& s, int leaderIdx) {
+    return leaderIdx >= 0 && size_t(leaderIdx) < s.leaders.size() && s.leaders[size_t(leaderIdx)].minted;
+}
+
+// The record id of a post: the leader's id, or 99999 for a vacant post. No campaign .ORG holds an
+// unresolved commander, f18 or pool id (pins-writeback §1, corpus), so an index of -1 is a vacancy.
+int leaderIdAt(const BattleState& s, int leaderIdx) {
+    return leaderIdx >= 0 && size_t(leaderIdx) < s.leaders.size() ? s.leaders[size_t(leaderIdx)].id : kNoneId;
+}
+
+// Every LeaderState field with a record column. `homeOrgId` is +0x84, which the .LDR loads from f12.
+// A file leader's name is its record's; a mint's is LeaderState::name.
+void writeLeader(LeaderRecord& r, const LeaderState& l) {
+    r.id = l.id;
+    r.health = l.health;
+    r.side = l.side;
+    r.u6 = l.u6;
+    r.u7 = l.u7;
+    r.u8 = l.u8;
+    r.branchId = l.branchId;
+    r.rankId = l.rankId;
+    r.outOfAction = l.outOfAction;
+    r.minted = l.minted;
+    r.woundedThisBattle = l.woundedThisBattle;
+    r.commandId = l.homeOrgId;
+    if (!l.name.empty()) r.name = l.name;
+}
+
+}  // namespace
+
+void vacateStandIns(BattleState& state) {
+    // 004adf70's org pass (4adfb4..4ae049): the commander, the f18 slot and each pool slot held by a
+    // minted leader is vacated. The pool test also requires an in-range index (4ae000..4ae049); the
+    // commander and f18 reads are unchecked in the original, and isMinted bounds them here.
+    // DEVIATION (#189): the original clears only the ids (+0x64, +0xa8, +0xb0..), so 004ab480's
+    // readers of the stale indices still see the dropped stand-in (pins-interlude §12.1). The port
+    // clears the indices, which are its posts: a vacated post is vacant at every reader.
+    for (OrgState& org : state.orgs) {
+        if (isMinted(state, org.commanderIdx)) org.commanderIdx = -1;
+        if (isMinted(state, org.u18LeaderIdx)) org.u18LeaderIdx = -1;
+        for (int& slot : org.poolIdx)
+            if (isMinted(state, slot)) slot = -1;
+    }
+    // The leaders are untouched: a mint keeps its +0x84, and its record stays in the table until the
+    // next battle's merge (pins-writeback §1).
+}
+
+void foldBattleIntoArmy(CampaignArmy& army, const BattleState& state) {
+    // The battle was built over the whole army in table order (pins-reload §8), so army index ==
+    // state index. The original has one table, so nothing is copied there; the port copies every
+    // field the battle and the hospital pass may have written (pins-interlude §9).
+    if (state.orgs.size() != army.orgs.size() || state.leaders.size() < army.leaders.size())
+        throw std::logic_error("the ended battle's org and leader tables do not match the campaign army");
+    for (size_t i = 0; i < army.orgs.size(); ++i) {
+        OrgRecord& r = army.orgs[i];
+        const OrgState& o = state.orgs[i];
+        r.leaderId = leaderIdAt(state, o.commanderIdx);
+        r.u18 = leaderIdAt(state, o.u18LeaderIdx);
+        for (size_t k = 0; k < r.leaderPool.size(); ++k) r.leaderPool[k] = leaderIdAt(state, o.poolIdx[k]);
+        r.name = o.name;  // the 640 rename
+    }
+    for (size_t i = 0; i < army.leaders.size(); ++i) writeLeader(army.leaders[i], state.leaders[i]);
+    // The battle's and the pass's mints (00462f90 appends to g_LeaderTable). LeaderRecord's defaults
+    // are the mint's own stores +0x74 = 99 (f9) and +0x8c = 0 (f13) (pins-writeback §6). Its +0x7c
+    // portrait (rand()%20) is drawn and discarded by tier6Mint, so the record keeps the default.
+    for (size_t i = army.leaders.size(); i < state.leaders.size(); ++i) {
+        LeaderRecord r;
+        writeLeader(r, state.leaders[i]);
+        army.leaders.push_back(std::move(r));
+    }
+}
 
 }  // namespace cwg2
