@@ -12,9 +12,13 @@
 #include <string>
 #include <vector>
 
+#include "assets/lbm.h"
 #include "battle/battle_model.h"
+#include "corpus_util.h"
+#include "gamedata/campaign.h"
 #include "gamedata/game_set.h"
 #include "platform/framebuffer.h"
+#include "rules/campaign_run.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell_test_util.h"
 
@@ -493,4 +497,158 @@ TEST_CASE("Stage 39: in a campaign, Escape on the briefing does nothing (port-de
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // START still works
     CHECK(rec.lastRequested == GamePhase::Battle);
     CHECK(s.started());
+}
+
+// ---- Stage 39 audit F1: a campaign's first battle shows the .CMP's names and text --------------
+// (004493b0 / 00449550 / 00449750; briefing_screen.cpp's briefingShown has the addresses.)
+
+namespace {
+
+CampaignRun syntheticCampaign(int battleNum) {
+    CampaignInfo c;
+    c.fullName = "Test Campaign";
+    c.rebLeaderName = "Camp Reb";
+    c.rebLeaderGfxId = 1;
+    c.unionLeaderName = "Camp Union";
+    c.unionLeaderGfxId = 2;
+    c.text = "camp.ftd";  // mixed case: resolved case-insensitively in CAMPAIGN/
+    CampaignRun run;
+    run.info = c;
+    run.battleNum = battleNum;
+    return run;
+}
+
+void checkScenarioShown(const BriefingScreen& s) {
+    CHECK(s.shown().title == "Test Battle");
+    CHECK(s.shown().rebLeaderName == "Beau Reb");
+    CHECK(s.shown().unionLeaderName == "Uni On");
+    CHECK(s.shown().rebLeaderGfxId == 0);
+    CHECK(s.shown().unionLeaderGfxId == 0);
+    REQUIRE(s.ftdLoaded());
+    CHECK(s.textLines()[0] == "Test Title");
+}
+
+}  // namespace
+
+TEST_CASE("Stage 39 F1: only a campaign's first briefing, outside the Objectives reuse, shows the .CMP's "
+          "title, leaders and .FTD",
+          "[briefing]") {
+    Harness h;
+    fs::create_directories(h.dir / "CAMPAIGN");
+    writeTextFile(h.dir / "CAMPAIGN" / "CAMP.FTD", "Campaign Title\r\r\r\nCampaign text.");
+
+    SECTION("battle 1 of a campaign") {
+        h.ctx.campaign = syntheticCampaign(0);
+        BriefingScreen s(makeTestModel());
+        s.enter(h.ctx);
+        CHECK(s.shown().title == "Test Campaign");
+        CHECK(s.shown().rebLeaderName == "Camp Reb");
+        CHECK(s.shown().rebLeaderGfxId == 1);
+        CHECK(s.shown().unionLeaderName == "Camp Union");
+        CHECK(s.shown().unionLeaderGfxId == 2);
+        REQUIRE(s.ftdLoaded());
+        CHECK(s.textLines()[0] == "Campaign Title");
+        CHECK(s.model().set.info.fullName == "Test Battle");  // display only
+    }
+    SECTION("battle 2 of a campaign (g_CampaignBattleNum 1)") {
+        h.ctx.campaign = syntheticCampaign(1);
+        BriefingScreen s(makeTestModel());
+        s.enter(h.ctx);
+        checkScenarioShown(s);
+    }
+    SECTION("the battle-menu Objectives reuse during battle 1 ([0x4fec98])") {
+        h.ctx.campaign = syntheticCampaign(0);
+        BriefingScreen s(makeTestModel());
+        s.setObjectivesReportMode([](AppContext&) {});
+        s.enter(h.ctx);
+        checkScenarioShown(s);
+    }
+    SECTION("a standalone battle") {
+        BriefingScreen s(makeTestModel());
+        s.enter(h.ctx);
+        checkScenarioShown(s);
+    }
+}
+
+TEST_CASE("Stage 39 F1 [corpus]: Bull Run battle 1 (Blackburn's Ford) renders the campaign's nameplate, "
+          "leaders and BULLRUN.FTD; battle 2 renders its scenario's",
+          "[briefing][corpus]") {
+    const fs::path root = cwg2::test::corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root / "CAMPAIGN" / "BULLRUN.CMP") || !fs::exists(root / "PICS" / "FONTS.LBM"))
+        SKIP("game data not present at " + root.string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{root};
+    const IndexedImage fontSheet = loadLbm(ctx.paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.nameplateFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kNameplateFontSpec));
+
+    CampaignFiles files = loadCampaignFiles(ctx.paths.campaignDir() / "BULLRUN.CMP");
+    const CampaignRun run = startCampaign(files.info, files.table, /*side=*/1);
+    REQUIRE(run.currentStem == "BlackH");
+    const BattleModel blackH(loadScenarioSet(ctx.paths, ctx.paths.scenarioDir() / "BLACKH.NSC"));
+    REQUIRE(blackH.set.info.rebLeaderName == "James Longstreet");  // the scenario's own differ
+
+    auto renderBriefing = [&ctx](const BattleModel& m, IndexedFramebuffer& fb) {
+        BriefingScreen s(m);
+        s.enter(ctx);
+        s.render(ctx, fb);
+        return s.shown();
+    };
+
+    ctx.campaign = run;
+    IndexedFramebuffer campaignFb;
+    BriefingScreen first(blackH);
+    first.enter(ctx);
+    first.render(ctx, campaignFb);
+    CHECK(first.shown().title == "Bull Run Campaign");
+    CHECK(first.shown().rebLeaderName == "PGT Beauregard");
+    CHECK(first.shown().rebLeaderGfxId == 21);
+    CHECK(first.shown().unionLeaderName == "Irvin McDowell");
+    CHECK(first.shown().unionLeaderGfxId == 39);
+    REQUIRE(first.ftdLoaded());
+    CHECK(first.textLines()[0] == "The Bull Run Campaign");  // CAMPAIGN/BULLRUN.FTD's first line
+
+    // The render: outside the text panel, exactly a standalone briefing whose .SCF carried the .CMP's
+    // fields; and not the plain Blackburn's Ford briefing.
+    ctx.campaign.reset();
+    BattleModel patched = blackH;
+    patched.set.info.fullName = files.info.fullName;
+    patched.set.info.rebLeaderName = files.info.rebLeaderName;
+    patched.set.info.rebLeaderGfxId = files.info.rebLeaderGfxId;
+    patched.set.info.unionLeaderName = files.info.unionLeaderName;
+    patched.set.info.unionLeaderGfxId = files.info.unionLeaderGfxId;
+    IndexedFramebuffer refFb, plainFb;
+    renderBriefing(patched, refFb);
+    renderBriefing(blackH, plainFb);
+    const Rect text = BriefingScreen::textRect();
+    auto inText = [&text](int x, int y) {
+        return x >= text.x && x < text.x + text.w && y >= text.y && y < text.y + text.h;
+    };
+    int mismatches = 0, differsFromPlain = 0;
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x) {
+            if (inText(x, y)) continue;
+            if (campaignFb.pixel(x, y) != refFb.pixel(x, y)) ++mismatches;
+            if (campaignFb.pixel(x, y) != plainFb.pixel(x, y)) ++differsFromPlain;
+        }
+    CHECK(mismatches == 0);
+    CHECK(differsFromPlain > 0);
+
+    // Battle 2 (g_CampaignBattleNum 1): the scenario's own fields.
+    CampaignRun second = run;
+    second.battleNum = 1;
+    ctx.campaign = second;
+    IndexedFramebuffer secondFb;
+    const BriefingScreen::Shown shown = renderBriefing(blackH, secondFb);
+    CHECK(shown.title == "Blackburn's Ford");
+    CHECK(shown.rebLeaderName == "James Longstreet");
+    CHECK(shown.rebLeaderGfxId == 2);
+    CHECK(shown.unionLeaderGfxId == 20);
+    CHECK(shown.ftdName == blackH.set.info.fullDescription);
+    int differsFromStandalone = 0;
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+            if (secondFb.pixel(x, y) != plainFb.pixel(x, y)) ++differsFromStandalone;
+    CHECK(differsFromStandalone == 0);
 }

@@ -212,17 +212,44 @@ std::vector<std::string> wrapFtd(const FontAtlas& font, const std::string& raw, 
     return out;
 }
 
+// The briefing's names and text. A campaign's first battle shows the .CMP's, not the scenario's:
+// 004493b0 (4493cc..4493f3) re-reads the campaign's .CMP (campaign=, CInfo+0x9c) over the
+// scenario info through the .SCF reader 00471c30 when the campaign flag [0x5811ac] is set,
+// g_CampaignBattleNum [0x5811b4] is 0, and neither the tent replay [0x4fe46c] nor the battle-menu
+// Objectives reuse [0x4fec98] is up. 00471c30 clears (471c7e..471cb0) and rewrites description=
+// +0x46, text= +0x816, r_/u_leader_name +0x894/+0x8bc and r_/u_leader_gfx_id +0x8e4/+0x8e8; the
+// .CMP has no filename=/full_filename=, so those keep the scenario's. Under the same gate 00449550
+// (4495a4..4495b4) reads the .CMP's text= (CInfo+0xb0) through 00471a30, which opens it in the
+// campaign directory (dir id 3), and 00449750 (449759..449797) draws the title from the campaign
+// fullname (CInfo+0xc4) instead of full_filename (info+0x14). The description is drawn only when
+// the .FTD fails to load (004496e0), a fallback the port has for no briefing, so it is not carried.
+// Display only: the model's ScenarioInfo is untouched.
+BriefingScreen::Shown briefingShown(const AppContext& ctx, const ScenarioInfo& info,
+                                    bool objectivesReuse) {
+    if (ctx.campaign && ctx.campaign->battleNum == 0 && !objectivesReuse) {
+        const CampaignInfo& c = ctx.campaign->info;
+        return {c.fullName,        c.rebLeaderName,         c.rebLeaderGfxId,
+                c.unionLeaderName, c.unionLeaderGfxId,      ctx.paths.campaignDir(),
+                c.text};
+    }
+    return {info.fullName,        info.rebLeaderName,     info.rebLeaderGfxId,
+            info.unionLeaderName, info.unionLeaderGfxId,  ctx.paths.scenarioDir(),
+            info.fullDescription};
+}
+
 }  // namespace
 
 Rect BriefingScreen::scrollButtonRect() { return kScrollRect; }
 Rect BriefingScreen::startButtonRect() { return kStartRect; }
 Rect BriefingScreen::ovwRect() { return kOvwRect; }
 Rect BriefingScreen::nameplateTextRect() { return kNameplateTextRect; }
+Rect BriefingScreen::textRect() { return kTextRect; }
 
 BriefingScreen::BriefingScreen(BattleModel model) : model_(std::move(model)) {}
 
 void BriefingScreen::enter(AppContext& ctx) {
     started_ = false;
+    shown_ = briefingShown(ctx, model_.set.info, static_cast<bool>(objectivesOnClose_));
     artLoaded_ = false;
     confedPortraitLoaded_ = false;
     unionPortraitLoaded_ = false;
@@ -279,7 +306,7 @@ void BriefingScreen::enter(AppContext& ctx) {
     }
 
     try {
-        const std::string raw = loadFtd(ctx.paths.scenarioDir(), model_.set.info.fullDescription);
+        const std::string raw = loadFtd(shown_.ftdDir, shown_.ftdName);
         ftdLoaded_ = true;
         if (ctx.menuFont) lines_ = wrapFtd(*ctx.menuFont, raw, kTextRect.w);
     } catch (const std::exception&) {
@@ -382,10 +409,10 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     }
 
     if (confedPortraitLoaded_)
-        blitLeaderPortrait(fb, confedPortraits_, model_.set.info.rebLeaderGfxId, kPortraitX,
+        blitLeaderPortrait(fb, confedPortraits_, shown_.rebLeaderGfxId, kPortraitX,
                           kConfedPortraitY);
     if (unionPortraitLoaded_)
-        blitLeaderPortrait(fb, unionPortraits_, model_.set.info.unionLeaderGfxId, kPortraitX,
+        blitLeaderPortrait(fb, unionPortraits_, shown_.unionLeaderGfxId, kPortraitX,
                           kUnionPortraitY);
 
     if (ovwLoaded_) {
@@ -459,7 +486,7 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (ctx.nameplateFont) {
         const FontAtlas& nf = *ctx.nameplateFont;
         const std::vector<CenteredLine> npLines =
-            wrapCentered(nf, model_.set.info.fullName, kNameplateTextRect.w);
+            wrapCentered(nf, shown_.title, kNameplateTextRect.w);
         constexpr int kMaxNameplateLines = 2;  // owner deviation, see above
         const int shown = std::min<int>(kMaxNameplateLines, static_cast<int>(npLines.size()));
         int ny = kNameplateTextRect.y;
@@ -473,9 +500,9 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     // Leader names, below their portrait slots.
     parchment::drawCentered(fb, f, kNameTopRect.x + kNameTopRect.w / 2, kNameTopRect.y,
-                            model_.set.info.rebLeaderName, kInkGold);
+                            shown_.rebLeaderName, kInkGold);
     parchment::drawCentered(fb, f, kNameBottomRect.x + kNameBottomRect.w / 2, kNameBottomRect.y,
-                            model_.set.info.unionLeaderName, kInkGold);
+                            shown_.unionLeaderName, kInkGold);
 
     // Start button: a gold-embossed plate (FULL_A.LBM bakes none -- Task 13
     // flag; the original's is an unpinned UI sprite). The oracle

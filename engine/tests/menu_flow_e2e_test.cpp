@@ -441,13 +441,9 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
 // main menu → CAMPAIGNS → Bull Run, Union flag, START → Blackburn's Ford briefing → battle → a
 // forced end → the 651 save prompt answered No → the result screen's two clicks → the next
 // briefing. Every hop goes through ScreenManager::handleEvent/applyPending.
-//
-// MERGE NOTE: this walk needs lane A's advance (rules/campaign_run.cpp) and lane B's battle end
-// (the 651 ConfirmModal and the result screen's continueCampaign). It skips itself until lane A's
-// bodies are in; delete the guard at merge. It relies on devOpenEndgameReport going through
-// openEndgameReport (the 651 prompt first, in a campaign), on Escape answering the prompt No, and on
-// the result screen's second click calling continueCampaign; all three read true on stage39-b
-// @ 7a17731 (BattleScreenTestApi::campaignSaveModal is the prompt's seam there).
+// It relies on devOpenEndgameReport going through openEndgameReport (the 651 prompt first, in a
+// campaign), on Escape answering the prompt No, and on the result screen's second click calling
+// continueCampaign.
 TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to the next briefing",
           "[corpus][campaign-merge]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
@@ -480,6 +476,7 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
     CHECK(ctx.campaign->side == 1);
     CHECK(ctx.campaign->currentStem == "BlackH");
     CHECK(briefing->model().playerSide == 1);
+    CHECK(briefing->shown().title == "Bull Run Campaign");  // battle 1 names the .CMP (F1)
 
     screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // briefing START
     screens.applyPending(ctx);
@@ -511,5 +508,6 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
     const std::vector<std::string> bullStems = {"Bull1", "Bull2H", "Bull3", "Bull4", "Bull5"};
     CHECK(std::find(bullStems.begin(), bullStems.end(), ctx.campaign->currentStem) != bullStems.end());
     CHECK(next->model().playerSide == 1);
+    CHECK(next->shown().title == next->model().set.info.fullName);  // battle 2 names its scenario
     CHECK(next->model().state.aiControlled[0]);
 }

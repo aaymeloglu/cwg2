@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -46,8 +47,22 @@ public:
         objectivesOnClose_ = std::move(onClose);
     }
 
+    // What the briefing names: the title, both leaders and the .FTD. The scenario's .SCF fields,
+    // except on a campaign's first battle, where the original shows the .CMP's (briefingShown in
+    // briefing_screen.cpp has the addresses).
+    struct Shown {
+        std::string title;
+        std::string rebLeaderName;
+        int rebLeaderGfxId = 0;
+        std::string unionLeaderName;
+        int unionLeaderGfxId = 0;
+        std::filesystem::path ftdDir;
+        std::string ftdName;
+    };
+
     // --- Test seams ---
     const BattleModel& model() const { return model_; }
+    const Shown& shown() const { return shown_; }
     // The word-wrapped .FTD text (ftd.md's raw blob, paragraph-split on '\n'
     // after stripping '\r' -- see briefing_screen.cpp's wrapFtd for the
     // corpus evidence). Empty if the .FTD failed to load.
@@ -71,6 +86,8 @@ public:
     // briefing_screen.cpp's kNameplateTextRect citation) -- exposed so a
     // test can assert the RE-pinned literal without duplicating it.
     static Rect nameplateTextRect();
+    // The scrolled .FTD text panel (kTextRect).
+    static Rect textRect();
 
 private:
     void start(AppContext&);
@@ -79,6 +96,7 @@ private:
     void clampScroll(const AppContext&);
 
     BattleModel model_;
+    Shown shown_;  // chosen in enter()
     bool started_ = false;
     // Non-null iff this is the mid-battle Command Tent objectives-report reuse
     // (setObjectivesReportMode) -- redirects start/Escape back to the tent
