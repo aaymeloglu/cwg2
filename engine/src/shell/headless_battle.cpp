@@ -1,5 +1,6 @@
 #include "shell/headless_battle.h"
 
+#include <algorithm>
 #include <exception>
 #include <utility>
 
@@ -106,6 +107,19 @@ HeadlessCampaignResult playCampaign(AppContext& ctx, const std::filesystem::path
                 closeEndedBattle(run);
                 // The hospital report's done (no screen here): growth, then the reload (pins-gaps §1.1).
                 growEndedBattle(run);
+                for (const LeaderDelta& d : run.report.leaderDeltas)
+                    if (d.u6 || d.u7 || d.u8) {
+                        ++b.growth.leaders;
+                        b.growth.leaderSum += d.u6 + d.u7 + d.u8;
+                    }
+                for (const OrgDelta& d : run.report.orgDeltas)
+                    if (d.f10 || d.f9) {
+                        ++b.growth.orgs;
+                        b.growth.f10Sum += d.f10;
+                        b.growth.f9Sum += d.f9;
+                    }
+                for (const auto* list : {&run.endedBattle->state.units, &run.endedBattle->state.pendingReinforcements})
+                    for (const BattleUnit& u : *list) b.growth.maxCounter = std::max(b.growth.maxCounter, u.combatCounter);
             } catch (const std::exception& e) {
                 out.error = b.stem + ": the battle end failed: " + e.what();
                 out.battles.push_back(std::move(b));
@@ -129,16 +143,21 @@ std::string describeCampaignBattle(const HeadlessCampaignBattle& b) {
     if (!b.result.ended) return s + b.result.error;
     const std::string army =
         "; army " + std::to_string(b.armyOrgs) + " orgs, " + std::to_string(b.armyLeaders) + " leaders";
+    const HeadlessCampaignBattle::Growth& g = b.growth;
+    const std::string growth = "; growth: max counter " + std::to_string(g.maxCounter) + ", " +
+                               std::to_string(g.leaders) + " leaders (" + std::to_string(g.leaderSum) + "), " +
+                               std::to_string(g.orgs) + " orgs (f10 " + std::to_string(g.f10Sum) + ", f9 " +
+                               std::to_string(g.f9Sum) + ")";
     s += "turn " + std::to_string(b.result.turn) + ", column " + std::to_string(b.result.column) + " (" +
          b.result.grade.label + "), vp " + std::to_string(b.result.vp[0]) + "/" + std::to_string(b.result.vp[1]) +
          " -> ";
     switch (b.advance.step) {
         case CampaignStep::kNextBattle:
-            return s + "next " + b.advance.nextStem + army;
+            return s + "next " + b.advance.nextStem + army + growth;
         case CampaignStep::kChoice: {
             s += "choice";
             for (const std::string& c : b.advance.choices) s += " " + c;
-            return s + ", took " + b.picked + army;
+            return s + ", took " + b.picked + army + growth;
         }
         case CampaignStep::kCampaignEnd:
             return s + "campaign end";
