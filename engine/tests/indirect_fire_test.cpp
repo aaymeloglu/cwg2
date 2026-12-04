@@ -191,6 +191,8 @@ TEST_CASE("Empty final hex: attack resolves with zero defenders", "[stage14][ind
     CHECK(r.defenderMoraleChange == 0);
     CHECK(f.state.moralePool == before.moralePool);
     CHECK(f.state.vpAccrued == before.vpAccrued);
+    // 48f56f skips the defender loop; the A0 loop still runs with [0x4f9ef8] = 0, so the gun gets +1.
+    CHECK(f.state.units[0].combatCounter == before.units[0].combatCounter + 1);
     // No defender, so no exchange draws; the attacker's terrain stat-damage term is
     // unresolved for class 7 on makeUniformTerrFx() (class-1 rows only), so no draw at all.
     CHECK(rng.calls.empty());

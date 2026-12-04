@@ -547,3 +547,5 @@ reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include gra
   drift from `buildBattleState`.
 - S40-C2: the carried-battle restore (`shell/campaign_flow.cpp`, `loadCarriedCampaignBattle`) calls
   `loadArmyTables`, which loads UNITTYPE, WEAPON, BRANCH and RANK; it needs only WEAPON.
+- S41-A1: `rules/defenses_this_turn.{h,cpp}` now holds both wrapper-tail counters (+0xcc and the +0xd4
+  combat counter, `stepCombatCounters`). Rename the file to say so (e.g. `tail_counters`) at its next touch.

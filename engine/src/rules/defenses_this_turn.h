@@ -46,6 +46,10 @@ void recordDefensesThisTurn(BattleState& state, int attackerIdx, const std::vect
 // other than L18, 48f67e..48f698 for A0 under friendly fire). Order per unit: increment, cap, then the
 // tail's delete (0046c670), so a removed slot keeps its post-increment count. There is no men or removal
 // test: every slot in `defenders` is stepped, removed, pending or at 0 men.
+// Port bound: L18 inherits the ranged morale loop's bound (re/notes/combat.md, "48f14a..48f24b"): a
+// Range > 1 defender killed by the fire counts as broken in the port, so it is never L18 here, while the
+// original may roll it unbroken (00463f20 has no +0xbc read; 4641b4 returns 0 before any strength
+// term) and give it the +1, which the battle end writes to its org's f23.
 void stepCombatCounters(BattleState& state, int attackerIdx, const std::vector<int>& defenders,
                         CombatDispatch dispatch, int rangedOpponentIdx, bool friendlyFire);
 

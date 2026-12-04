@@ -9263,7 +9263,9 @@ no backward jump across it): all hold, so those three are now 2D.
 
 Facts derived at task time (1D, `t1/V-ranged/raw-48e740.txt`):
 - The morale loop `48f14a..48f24b` has no men (`+0xbc`) test: a defender killed by fire is still checked
-  (what `00463df0`/`00463f20` return at 0 men is U). Port bound: such a defender counts as broken.
+  (what `00463df0`/`00463f20` return at 0 men is U). Port bound: such a defender counts as broken. Since
+  Stage 41 this also decides the `+0xd4` L18 step (`stepCombatCounters`): the original can give a killed
+  Range > 1 defender the +1 (`00463f20` has no `+0xbc` read; `4641b4` returns 0 before any strength term).
 - `48f0fa` is CR 0x1c on the attacker slot inside the counter-battery block (the port's return round,
   its stand-in, refreshes the attacker likewise); `0048e740` has no tail refresh of the attacker.
 - Constants (raw PE): `[0x4ea478]` = 0.25, `[0x4ea480]` = 1/6 (the `0048dee0` entry-`+0xac` fire scale,
