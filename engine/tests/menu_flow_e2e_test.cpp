@@ -580,7 +580,8 @@ void clickResultTwice(ScreenManager& s, AppContext& ctx) {
 
 // The hospital report (Stage 40) is up after a next-battle advance; its done loads the next battle.
 void finishHospitalReport(ScreenManager& s, AppContext& ctx) {
-    INFO("phase " << (s.current() ? int(s.current()->phase()) : -1) << ", campaign " << ctx.campaign.has_value() << " " << (ctx.campaign ? ctx.campaign->currentStem : "") << " " << (ctx.campaign ? ctx.campaign->battleNum : -1));
+    INFO("phase " << (s.current() ? int(s.current()->phase()) : -1) << ", stem "
+                  << (ctx.campaign ? ctx.campaign->currentStem : "(no campaign)"));
     REQUIRE(dynamic_cast<HospitalReportScreen*>(s.current()) != nullptr);
     continueAfterHospitalReport(ctx);
     REQUIRE_FALSE(s.noticeOpen());
@@ -862,7 +863,7 @@ TEST_CASE("Stage 40: a 651 save in battle 2, resumed, ends with the army of the 
     REQUIRE(h.ctx.campaign.has_value());
     CHECK(h.ctx.campaign->battleNum == 2);
     CHECK(h.ctx.campaign->currentStem == stem3);
-    CHECK(h.ctx.campaign->army == withoutRaw(straight));
+    CHECK(withoutRaw(h.ctx.campaign->army) == withoutRaw(straight));  // the merge's appends carry rows
     const auto* again = dynamic_cast<BriefingScreen*>(h.screens->current());
     REQUIRE(again != nullptr);
     CHECK(again->model().state.leaders == battle3.leaders);

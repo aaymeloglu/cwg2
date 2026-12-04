@@ -132,7 +132,7 @@ TEST_CASE("campaign flow: the next battle runs the battle end on the parked batt
     BattleState& st = run.endedBattle->state;
     st.leaders.resize(2);
     st.leaders[0].id = 1000;
-    st.leaders[0].health = 12;
+    st.leaders[0].u7 = 77;  // a field the hospital pass leaves alone here (no org to promote in)
     st.leaders[1].id = 40001;
     st.leaders[1].minted = true;
     st.orgs.resize(1);
@@ -150,7 +150,7 @@ TEST_CASE("campaign flow: the next battle runs the battle end on the parked batt
     CHECK_FALSE(screens.noticeShown);
     const CampaignArmy& army = ctx.campaign->army;
     REQUIRE(army.leaders.size() == 2);  // the mint is folded in
-    CHECK(army.leaders[0].health == 12);
+    CHECK(army.leaders[0].u7 == 77);
     CHECK(army.leaders[1].minted);
     CHECK(army.orgs[0].leaderId == kNoneId);  // vacated (004adf70) before the fold
     REQUIRE(ctx.campaign->endedBattle.has_value());  // the reload draws from its Rng
@@ -187,7 +187,7 @@ TEST_CASE("campaign flow: the campaign end runs no battle end and drops the park
     ctx.campaign = parkedRun(1, "Bull3");
     ctx.campaign->army.leaders.resize(1);
     ctx.campaign->endedBattle->state.leaders.resize(1);
-    ctx.campaign->endedBattle->state.leaders[0].health = 5;
+    ctx.campaign->endedBattle->state.leaders[0].u7 = 77;
 
     CampaignAdvance adv;
     adv.step = CampaignStep::kCampaignEnd;
@@ -195,7 +195,7 @@ TEST_CASE("campaign flow: the campaign end runs no battle end and drops the park
     REQUIRE(ctx.campaign.has_value());
     CHECK(screens.lastRequested == GamePhase::CampaignEnd);
     CHECK_FALSE(ctx.campaign->endedBattle.has_value());
-    CHECK(ctx.campaign->army.leaders[0].health == 99);  // not folded
+    CHECK(ctx.campaign->army.leaders[0].u7 == 0);  // not folded
 }
 
 TEST_CASE("campaign flow: staging needs a campaign, and a bad .CMP leaves none", "[stage39-c]") {
@@ -222,11 +222,11 @@ TEST_CASE("campaign flow: a choice commit runs the battle end; an unloadable ste
     ctx.campaign->pendingChoices = {"NoSuchBattle"};
     ctx.campaign->army.leaders.resize(1);
     ctx.campaign->endedBattle->state.leaders.resize(1);
-    ctx.campaign->endedBattle->state.leaders[0].health = 5;
+    ctx.campaign->endedBattle->state.leaders[0].u7 = 77;
     commitCampaignChoice(ctx, "NoSuchBattle");
     REQUIRE(ctx.campaign.has_value());
     CHECK(ctx.campaign->currentStem == "NoSuchBattle");
-    CHECK(ctx.campaign->army.leaders[0].health == 5);  // folded at the pick (0045a550 45a6f3)
+    CHECK(ctx.campaign->army.leaders[0].u7 == 77);  // folded at the pick (0045a550 45a6f3)
     CHECK(screens.lastRequested == GamePhase::HospitalReport);
     CHECK_FALSE(screens.noticeShown);
 

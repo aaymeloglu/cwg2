@@ -34,7 +34,9 @@ ScenarioSet loadFirstCampaignBattle(const GameDataPaths& paths, const std::files
 ScenarioSet loadNextCampaignBattle(const GameDataPaths& paths, const std::filesystem::path& manifest,
                                    CampaignRun& run);
 // - Battle 2+, from a save: `army` is as of that battle's load, after regeneration, so the roster is
-//   the stem's .UDT with the org->unit copy 004ad3b0 over it (pins-reload §13).
+//   the stem's .UDT with the org->unit copy 004ad3b0 over it (pins-reload §13). The copy reads each
+//   org's weapon row by its id, first match; regeneration may have drawn a later row with the same
+//   id, but WEAPON.TXT's repeated ids (150, 151, 550, 551) repeat the Full Supply the copy reads.
 ScenarioSet loadCarriedCampaignBattle(const GameDataPaths& paths, const std::filesystem::path& manifest,
                                       const CampaignArmy& army);
 
