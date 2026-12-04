@@ -28,7 +28,9 @@ using cwg2::test::corpusDataRoot;
 
 namespace {
 
-ScenarioSet makeFixtureScenarioSet() {
+// `sharedPoolLeader`: a third leader (7000) in both orgs' pools, with the lowest rank id. Org 200 is
+// the last org naming him, so the scenario's +0x84 for him is 200.
+ScenarioSet makeFixtureScenarioSet(bool sharedPoolLeader = false) {
     LeaderRecord commander;
     commander.id = 5000;
     commander.u6 = 11;
@@ -56,6 +58,15 @@ ScenarioSet makeFixtureScenarioSet() {
     unionOrg.side = 1;
     unionOrg.orgLevel = 0;
     unionOrg.corpsOrgId = 200;
+    std::vector<LeaderRecord> leaders{commander, reserve};
+    if (sharedPoolLeader) {
+        LeaderRecord shared;
+        shared.id = 7000;
+        shared.rankId = 1007;
+        leaders.push_back(shared);
+        confedOrg.leaderPool[0] = shared.id;
+        unionOrg.leaderPool[0] = shared.id;
+    }
 
     UnitRecord confed = makeUnit(/*id=*/1, /*side=*/0, /*hexId=*/505, /*arrivalTurn=*/0,
                                   /*unitTypeId=*/9001, /*movePoints=*/6, /*men=*/100, /*origMen=*/100);
@@ -83,8 +94,8 @@ ScenarioSet makeFixtureScenarioSet() {
     SpreadTable unitTypes;
     unitTypes.header = {"ID", "Branch"};
     unitTypes.rows = {{"9100", "1001"}};
-    set.roster = resolveRoster({confed, unionUnit, reinforcement, confed2}, {commander, reserve},
-                                {confedOrg, unionOrg}, unitTypes, idOnlyTable());
+    set.roster = resolveRoster({confed, unionUnit, reinforcement, confed2}, leaders, {confedOrg, unionOrg},
+                                unitTypes, idOnlyTable());
     set.branches = cwg2::test::infantryBranchTable();
     set.ranks = cwg2::test::shippedRankTable();
     return set;
@@ -1211,17 +1222,27 @@ TEST_CASE("a version-6 save that carries the Stage 40 keys keeps them", "[stage4
 
 TEST_CASE("a leader replaced in battle keeps the homeOrgId the battle wrote across save and load",
           "[stage40-c][save]") {
+    // Leader 7000 is in both orgs' pools; org 200 names him last, so his scenario +0x84 is 200.
+    const ScenarioSet set = makeFixtureScenarioSet(/*sharedPoolLeader=*/true);
     SaveGame sg = makeFixtureSave();
-    sg.state.leaders[0].health = 0;  // the Confederate unit's leader is killed
+    sg.state = buildBattleState(set);
+    REQUIRE(sg.state.leaders.size() == 3);
+    REQUIRE(sg.state.leaders[2].id == 7000);
+    REQUIRE(sg.state.leaders[2].homeOrgId == 200);
+    // The Confederate commander is killed; tier 1 takes 7000 from org 100's pool (the lowest rank).
+    // 004637e0 empties the pool slot of the org at his +0x88 (org 200's), and the apply's re-resolve
+    // moves his +0x84 to org 100, which now names him as commander and in its pool.
+    sg.state.leaders[0].health = 0;
     StdRng rng(1);
     REQUIRE(selectAndReplaceLeader(sg.state, 0, rng));
-    REQUIRE(sg.state.orgs[0].commanderIdx != 0);  // someone else commands org 100
-    // Whatever +0x84 the replacement left (lane B maintains it at 00463600's 463643) is restored.
+    REQUIRE(sg.state.orgs[0].commanderIdx == 2);
+    REQUIRE(sg.state.leaders[2].homeOrgId == 100);
     std::string err;
     const auto parsed = parseSaveText(writeSaveText(sg), &err);
     INFO(err);
     REQUIRE(parsed);
-    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    const RestoredBattle restored = restoreBattle(*parsed, set, kFixtureTileInfo);
+    CHECK(restored.model.state.leaders[2].homeOrgId == 100);  // the battle's, not the scenario's 200
     CHECK(restored.model.state.leaders == sg.state.leaders);
     CHECK(restored.model.state.orgs == sg.state.orgs);
 }
