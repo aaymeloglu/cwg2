@@ -26,7 +26,7 @@ F = "[stage40],[stage40-c],[stage39-c],[campaign-merge],[save]"
 FM = "[stage40],[stage40-c],[stage40-merge],[campaign-merge]"
 VAC_CMD = "        if (isMinted(state, org.commanderIdx)) org.commanderIdx = -1;\n"
 VAC_POOL = "            if (isMinted(state, slot)) slot = -1;\n"
-GATE = "    if (save.version < kFirstArmySaveVersion) defaultStage40Fields(state, authored);\n"
+GATE = "    if (!save.leaderFieldsSaved) defaultStage40Fields(state, authored);\n"
 RESUME = "        openResultScreen(ctx);  // sets the result screen's own cursor\n"
 STUB = {
     # the vacate (004adf70's org pass; #189)
@@ -38,7 +38,16 @@ STUB = {
     "fold-no-rank": (F, [(WB, "    r.rankId = l.rankId;\n", "")]),
     "fold-no-home-org": (F, [(WB, "    r.commandId = l.homeOrgId;\n", "")]),
     "fold-no-org-name": (F, [(WB, "        r.name = o.name;  // the 640 rename\n", "")]),
-    "fold-no-pool": (F, [(WB, "        for (size_t k = 0; k < r.leaderPool.size(); ++k) r.leaderPool[k] = leaderIdAt(state, o.poolIdx[k]);\n", "")]),
+    "fold-no-pool": (F, [(WB, "        for (size_t k = 0; k < r.leaderPool.size() && k < o.poolIdx.size(); ++k)\n"
+                              "            post(r.leaderPool[k], b.poolIdx[k], o.poolIdx[k]);\n", "")]),
+    # the idempotent fold: a post is written only where its index changed (lane A's fill folds back)
+    "fold-writes-every-post": (F, [(WB, "        if (idx != builtIdx) id = leaderIdAt(state, idx);\n",
+                                    "        (void)builtIdx;\n        id = leaderIdAt(state, idx);\n")]),
+    # the mint append's own fields
+    "mint-not-flagged": (F, [(WB, "        r.minted = true;\n", "        r.minted = false;\n")]),
+    "mint-f9": (F, [(WB, "        r.f9 = 99;\n", "        r.f9 = 98;\n")]),
+    "mint-f13": (F, [(WB, "        r.f13 = 0;\n", "        r.f13 = 1;\n")]),
+    "mint-no-name": (F, [(WB, "    if (!l.name.empty()) r.name = l.name;\n", "")]),
     "fold-vacant-keeps-index": (F, [(WB, ".id : kNoneId;", ".id : leaderIdx;")]),
     "fold-no-mint-append": (F, [(WB, "        army.leaders.push_back(std::move(r));\n", "")]),
     # the flow
@@ -49,7 +58,14 @@ STUB = {
     "battle-end-skips-vacate": (F, [(RUN, "    vacateStandIns(ended.state);", "    // vacateStandIns(ended.state);")]),
     # save version 7
     "v7-gate-off": (F, [(RESTORE, GATE, "")]),
-    "v7-gate-always": (F, [(RESTORE, GATE, GATE.replace("save.version < kFirstArmySaveVersion", "true"))]),
+    "v7-gate-always": (F, [(RESTORE, GATE, GATE.replace("!save.leaderFieldsSaved", "true"))]),
+    # a file that holds the Stage 40 keys keeps them; one without them is defaulted, +0x84 derived
+    "v6-keys-ignored": (F, [(SAVE, "        save.leaderFieldsSaved = save.version >= kFirstArmySaveVersion ||\n",
+                             "        save.leaderFieldsSaved = save.version >= kFirstArmySaveVersion; (void)\n")]),
+    "v6-no-derive": (F, [(RESTORE, "    deriveHomeOrgIds(state);\n", "")]),
+    "v7-home-org-not-mutable": (F, [(RESTORE, "    authored.homeOrgId = saved.homeOrgId;\n", "")]),
+    # the hospital report's done on a run with nothing to continue
+    "empty-run-reaches-reload": (F, [(FLOW, "    if (!ctx.campaign->endedBattle) {\n", "    if (false) {\n")]),
     "v7-wounded-not-mutable": (F, [(RESTORE, "    authored.woundedThisBattle = saved.woundedThisBattle;\n", "")]),
     "army-not-written": (F, [(SAVE, '    writeNumberedSections(out, "armyorg", c.army.orgs, writeArmyOrg);\n', "")]),
     "battle-2-restores-from-files": (F, [(RESTORE, "campaign && campaign->battleNum > 0", "false")]),

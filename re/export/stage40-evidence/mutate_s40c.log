@@ -34,3 +34,38 @@ battle-end-also-on-resume: killed by menu_flow_e2e_test.cpp
 pass-draws-fresh-rng: killed by campaign_flow_test.cpp
 reload-draws-fresh-rng: killed by campaign_flow_test.cpp
 fold-before-pass: killed by campaign_flow_test.cpp
+== 2026-12-04 13:43 at ecac1d2 (lane C, seam stubs)
+baseline [stage40],[stage40-c],[stage39-c],[campaign-merge],[save]: 80 test cases pass
+vacate-keeps-commander: killed by campaign_flow_test.cpp, campaign_writeback_test.cpp
+vacate-keeps-pool: killed by campaign_writeback_test.cpp
+vacate-any-leader: killed by campaign_writeback_test.cpp
+fold-no-health: killed by campaign_writeback_test.cpp, menu_flow_e2e_test.cpp
+fold-no-rank: killed by campaign_writeback_test.cpp
+fold-no-home-org: killed by campaign_writeback_test.cpp
+fold-no-org-name: killed by campaign_writeback_test.cpp
+fold-no-pool: killed by campaign_writeback_test.cpp
+fold-writes-every-post: killed by campaign_writeback_test.cpp
+mint-not-flagged: killed by campaign_flow_test.cpp, campaign_writeback_test.cpp
+mint-f9: killed by campaign_writeback_test.cpp
+mint-f13: killed by campaign_writeback_test.cpp
+mint-no-name: killed by campaign_writeback_test.cpp
+fold-vacant-keeps-index: killed by campaign_flow_test.cpp, campaign_writeback_test.cpp
+fold-no-mint-append: killed by campaign_flow_test.cpp, campaign_writeback_test.cpp
+no-park-at-click-2: killed by menu_flow_e2e_test.cpp
+battle-1-not-seeded: killed by campaign_flow_test.cpp, menu_flow_e2e_test.cpp
+choice-skips-battle-end: killed by campaign_flow_test.cpp
+battle-end-skips-vacate: killed by campaign_flow_test.cpp
+v7-gate-off: killed by save_file_test.cpp
+v7-gate-always: killed by save_file_test.cpp
+v6-keys-ignored: BUILD FAIL
+v6-no-derive: killed by save_file_test.cpp
+v7-home-org-not-mutable: killed by save_file_test.cpp
+empty-run-reaches-reload: killed by campaign_flow_test.cpp
+v7-wounded-not-mutable: killed by save_file_test.cpp
+army-not-written: killed by menu_flow_e2e_test.cpp, save_file_test.cpp
+battle-2-restores-from-files: killed by menu_flow_e2e_test.cpp
+v6-campaign-accepted: killed by save_file_test.cpp
+v6-is-the-army-version: killed by save_file_test.cpp
+== 2026-12-04 13:50 at ecac1d2 (lane C, seam stubs)
+baseline [stage40],[stage40-c],[stage39-c],[campaign-merge],[save]: 80 test cases pass
+v6-keys-ignored: killed by save_file_test.cpp
