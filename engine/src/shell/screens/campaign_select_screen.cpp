@@ -270,6 +270,14 @@ void CampaignSelectScreen::buildChoiceList(AppContext& ctx) {
         descriptions_.push_back(std::move(r.description));
         choiceStems_.push_back(std::move(r.stem));
     }
+    if (rows.empty()) {
+        // No readable battle to pick: START would refuse forever and the choice screen has no BACK.
+        // The port ends the campaign instead (the shipped data never reaches this).
+        ctx.campaign.reset();
+        ctx.screens->showNotice(ctx, "No campaign battle could be read:\n" + problems);
+        ctx.screens->requestPhase(GamePhase::MainMenu);
+        return;
+    }
     if (!problems.empty())
         ctx.screens->showNotice(ctx, "Some battles could not be read:\n" + problems);
 }

@@ -496,6 +496,26 @@ TEST_CASE("campaign choice: lists the tokens' .SCF full names sorted, on the run
     CHECK(s.side() == ArmySide::Union);
 }
 
+TEST_CASE("campaign choice: no readable token ends the campaign instead of stranding the screen",
+          "[corpus][stage39-c]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    parkChoice(ctx, 0);
+    ctx.campaign->pendingChoices = {"NoSuchA", "NoSuchB"};
+    CampaignSelectScreen s;
+    s.enter(ctx);
+
+    CHECK(s.rowNames().empty());
+    CHECK(rec.noticeShown);
+    CHECK_FALSE(ctx.campaign.has_value());
+    REQUIRE(rec.lastRequested.has_value());
+    CHECK(*rec.lastRequested == GamePhase::MainMenu);
+}
+
 TEST_CASE("campaign choice: START with nothing highlighted raises 669 and keeps the choice", "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
