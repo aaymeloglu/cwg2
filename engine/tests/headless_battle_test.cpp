@@ -57,6 +57,24 @@ TEST_CASE("corpus: the headless driver chains Bull Run's two battles from the Un
     CHECK(r.battles[0].armyLeaders > 0);
     CHECK(r.battles[1].armyOrgs == r.run.army.orgs.size());
     CHECK(r.battles[1].armyLeaders == r.run.army.leaders.size());
+    // Battle 2's reload merged its .ORG into the carried army. Bull1 names the same orgs and leaders
+    // as BlackH, so the counts hold; the merge shows in f21 (field 21, +0xd8) instead. Each arm of
+    // the merge takes it from the next file and nothing else writes it, and BlackH's and Bull1's
+    // differ on 34 orgs: every org carries Bull1's f21.
+    const RosterRecords first = loadRosterRecords(findScenarioManifestByStem(ctx.paths, r.battles[0].stem));
+    const RosterRecords second = loadRosterRecords(findScenarioManifestByStem(ctx.paths, r.battles[1].stem));
+    REQUIRE(first.orgs.size() == second.orgs.size());
+    REQUIRE(r.run.army.orgs.size() == second.orgs.size());
+    int changed = 0;
+    for (size_t i = 0; i < second.orgs.size(); ++i) {
+        const OrgRecord& next = second.orgs[i];
+        REQUIRE(first.orgs[i].id == next.id);
+        REQUIRE(r.run.army.orgs[i].id == next.id);
+        INFO("org " << next.id);
+        CHECK(r.run.army.orgs[i].f21 == next.f21);
+        if (first.orgs[i].f21 != next.f21) ++changed;
+    }
+    CHECK(changed > 0);  // else the f21 check cannot tell a merged army from battle 1's
     CHECK_FALSE(r.run.endedBattle.has_value());
     CHECK(r.run.killed == killed);
     CHECK(r.run.vp == vp);
