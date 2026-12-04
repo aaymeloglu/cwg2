@@ -31,3 +31,23 @@ overflow-on-sum: killed by vp_accrual_test.cpp
 decrement-no-floor: killed by battle_screen_test.cpp, vp_accrual_test.cpp
 scan-counts-supply: killed by vp_accrual_test.cpp
 endgame-row-vpAccrued: killed by report_screen_test.cpp
+== 2026-12-03 18:53 at ec097c6
+baseline *0045a*,*closeHalf*,*00430c70*,*isDayHalf*,#108*,*VP row*: 22 test cases pass
+baseline *0045a*,*closeHalf*,*00430c70*,*isDayHalf*,#108*,*VP row*,End Turn clears undo*: 23 test cases pass
+elimination-accrues: killed by battle_screen_test.cpp
+elimination-own-side-only: killed by battle_screen_test.cpp
+end-turn-keeps-undo: killed by battle_screen_test.cpp
+check-before-accrual: killed by battle_screen_test.cpp
+accrual-before-arrivals: killed by vp_accrual_test.cpp
+drift-any-period: killed by vp_accrual_test.cpp
+day-is-not-night: killed by vp_accrual_test.cpp
+accrual-without-drift: killed by battle_screen_test.cpp, vp_accrual_test.cpp
+radius-exclusive: killed by vp_accrual_test.cpp
+any-occupant: killed by vp_accrual_test.cpp
+increment-rounds-half: killed by vp_accrual_test.cpp
+increment-exact-0.025: killed by vp_accrual_test.cpp
+increment-cap-6: killed by vp_accrual_test.cpp
+overflow-on-sum: killed by vp_accrual_test.cpp
+decrement-no-floor: killed by battle_screen_test.cpp, vp_accrual_test.cpp
+scan-counts-supply: killed by vp_accrual_test.cpp
+endgame-row-vpAccrued: killed by report_screen_test.cpp
