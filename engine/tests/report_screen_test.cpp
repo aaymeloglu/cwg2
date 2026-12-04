@@ -220,7 +220,7 @@ TEST_CASE("Stage 39 B3: the result screen starts its music on enter; No Music st
     }
 }
 
-TEST_CASE("corpus: Stage 39 B3: result stage 1 paints only the outcome art; stage 2 the faded 2 art under "
+TEST_CASE("corpus: Stage 39 B3: result stage 1 paints only the outcome art, no band or done; stage 2 the faded 2 art under "
           "the report (0042d020, pins-screens.md §2.2)",
           "[corpus]") {
     const auto pics = cwg2::test::corpusDataRoot() / "CWG2DATA" / "PICS";
@@ -245,14 +245,13 @@ TEST_CASE("corpus: Stage 39 B3: result stage 1 paints only the outcome art; stag
     s.enter(ctx);
     REQUIRE_FALSE(rec.noticeShown);
 
-    // Everything above the wood band (kChromeBandTop, y 433) is the art, pixel for pixel.
-    constexpr int kArtRows = 433;
+    // Stage 1 is the art alone, the whole screen pixel for pixel: no text, wood band or `done` button.
     IndexedFramebuffer fb;
     s.render(ctx, fb);
     CHECK_FALSE(s.showsReport());
     CHECK(samePalette(ctx.palette.master(), art1.palette));
     int stage1Diffs = 0;
-    for (int y = 0; y < kArtRows; ++y)
+    for (int y = 0; y < 480; ++y)
         for (int x = 0; x < 640; ++x)
             if (fb.pixel(x, y) != art1.pixels[size_t(y * 640 + x)]) ++stage1Diffs;
     CHECK(stage1Diffs == 0);
@@ -262,7 +261,9 @@ TEST_CASE("corpus: Stage 39 B3: result stage 1 paints only the outcome art; stag
     REQUIRE(s.showsReport());
     CHECK(samePalette(ctx.palette.master(), art2.palette));
     s.render(ctx, fb);
-    // Stage 2: the 2 art, with the report's text inks drawn over it and nothing else.
+    // Stage 2: the 2 art above the wood band (kChromeBandTop, y 433), with the report's text inks drawn
+    // over it and nothing else.
+    constexpr int kArtRows = 433;
     std::set<int> inks;
     int stage2Diffs = 0;
     for (int y = 0; y < kArtRows; ++y)

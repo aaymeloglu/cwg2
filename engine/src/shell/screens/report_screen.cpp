@@ -230,15 +230,18 @@ void ReportScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
+    if (artLoaded_) blitImage(fb, backdrop_, 0, 0);
+    else fb.clear(0);
+    // The endgame's stage 1 paints only the art, with no wood band or `done` button, and any click
+    // advances (0042d020, pins-screens.md §2.2; coordinator ruling).
+    if (!showsReport()) return;
+
     if (artLoaded_) {
-        blitImage(fb, backdrop_, 0, 0);
         // Real bottom-band chrome (see kChromeBandTop's citation): a wood panel
         // across the width, hiding the backdrop's raw index-0 colorkey band and
         // seating the `done` button, matching capture 45's wood window frame.
         wood_.drawPanel(fb, Rect{0, kChromeBandTop, IndexedFramebuffer::kWidth,
                                  IndexedFramebuffer::kHeight - kChromeBandTop});
-    } else {
-        fb.clear(0);
     }
 
     if (!ctx.menuFont) return;
@@ -253,9 +256,6 @@ void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (artLoaded_) wood_.drawButtonFace(fb, kDoneRect, /*pressed=*/false, /*focused=*/false,
                                          /*enabled=*/true);
     parchment::drawCentered(fb, f, kDoneRect.x + kDoneRect.w / 2, kDoneRect.y + 2, "done", ink);
-
-    // The endgame's stage 1 paints only the art (0042d020, pins-screens.md §2.2).
-    if (!showsReport()) return;
 
     // Endgame headline, centered near the top (gameplay.md §11) with a 1px
     // drop shadow so the pinned grading sentence stays legible over the painted
