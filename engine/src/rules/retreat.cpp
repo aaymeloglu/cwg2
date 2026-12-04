@@ -272,6 +272,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // trapped slot and never deletes it. The port zeroes the men here, the slot sits out
     // exchange 2 (melee_resolution.cpp resolveDefenders) and the tail always deletes it. 00462190 still reads the men (menBeforeRemoval). Until the tail, its
     // +0x8c reads -1 (BattleState::recordHexId, #91).
+    // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
     unit.men = 0;

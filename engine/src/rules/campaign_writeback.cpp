@@ -4,6 +4,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "rules/combat_basics.h"
+
 namespace cwg2 {
 
 namespace {
@@ -120,11 +122,99 @@ void foldBattleIntoArmy(CampaignArmy& army, const BattleState& state) {
     }
 }
 
-// Stage 41 seam: lane C implements these (plan, lane C).
-std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState&, int) {
-    return std::vector<OrgGrowthMen>(army.orgs.size());
+namespace {
+
+// 004ae1d0 (bytes 4ae1d0..4ae23f; pins-writeback §3): org[unit +0x08] f14 <- +0xbc, f23 <- +0xd4,
+// f24 <- 1, ungated. +0x08 is the .UDT f1 org (BattleUnit::orgIdx), not the f22 attachment. The
+// original has no bounds check; the port skips an index that names no org (none in the corpus,
+// pins-writeback finding 7).
+// DEVIATION (#206): the port-only pair gains the same unit's starting men and the men written to
+// f14, so growth's loss for the org is measured over the units that fought it.
+void recordUnitInOrg(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen, std::vector<bool>& named,
+                     const BattleUnit& u) {
+    if (u.orgIdx < 0 || size_t(u.orgIdx) >= army.orgs.size()) return;
+    const size_t o = size_t(u.orgIdx);
+    // The men a deleted slot had at 0046c670, where the port keeps the slot but zeroes men (the
+    // board exit, the 48cd74 attacker-5 delete; #172). DEVIATION (#191): a trapped slot (and a
+    // surrendered one, once #45 lands) stores no menAtRemoval and its men are already 0 (DEVIATION #64, retreat.cpp), so it
+    // reports 0; the original's trap path stores no +0xbc and records its full men.
+    const int men = u.menAtRemoval >= 0 ? u.menAtRemoval : u.men;
+    OrgRecord& r = army.orgs[o];
+    r.f14 = men;
+    r.f23 = u.combatCounter;
+    r.f24 = 1;
+    growthMen[o].start += u.menAtStart;
+    growthMen[o].end += men;
+    named[o] = true;
 }
 
-void aggregateBrigade(CampaignArmy&, std::vector<OrgGrowthMen>&) {}
+}  // namespace
+
+std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState& state, int scenarioLevel) {
+    std::vector<OrgGrowthMen> growthMen(army.orgs.size());  // zeroed for every org (DEVIATION #206)
+    std::vector<bool> named(army.orgs.size(), false);
+    // The original writes a unit's org twice over a battle: at its delete (0046c670 calls 004ae1d0
+    // before the roster shift, 46c6f3; pins-writeback §4), and for every record still in the roster
+    // at the end pass (4adf81..4adf91, bound g_NumUnits, unarrived reinforcements included; §1).
+    // "Removed first" is that: the slots the original deleted in play (removedFromRoster: trapped,
+    // the attacker-5 delete, the board exit) write before every slot still in its roster. The port
+    // keeps no removal sequence, so removed slots go in slot order, and the rest go units first,
+    // then pendingReinforcements, where the original walks its table order (pins-gaps §1.6). Order
+    // shows only in an org named by two units, the last write winning f14/f23; no campaign stem
+    // has one (pins-writeback finding 7).
+    for (const BattleUnit& u : state.units)
+        if (state.removedFromRoster(u)) recordUnitInOrg(army, growthMen, named, u);
+    for (const BattleUnit& u : state.units)
+        if (!state.removedFromRoster(u)) recordUnitInOrg(army, growthMen, named, u);
+    for (const BattleUnit& u : state.pendingReinforcements) recordUnitInOrg(army, growthMen, named, u);
+    // DEVIATION (#190): f23 is never cleared in the original (pins-writeback finding 10), so an org
+    // that sat out keeps its last fight's count into growth. The port zeroes it for every org no
+    // unit slot names, before the brigade mean reads it.
+    for (size_t o = 0; o < army.orgs.size(); ++o)
+        if (!named[o]) army.orgs[o].f23 = 0;
+    // 004adf70's org pass calls 004ae0a0 for each level-2 org when [0x4ec18c] (the .SCF level=)
+    // is 3 (4ae04b..4ae068; pins-writeback §1). That pass's vacate touches no field the aggregate
+    // reads or writes, so running every aggregate before vacateStandIns is the same.
+    if (scenarioLevel == 3) aggregateBrigade(army, growthMen);
+    return growthMen;
+}
+
+void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen) {
+    // 004ae0a0 (bytes 4ae0a0..4ae1cc; pins-writeback §3), for every level-2 org in table order (the
+    // caller's +0xd4 == 2 test, 4ae04b): over the whole table, the orgs with f17 == the brigade's id
+    // and level 3 sum f13, f14 and f23, and any f24 sets it. With n > 0 the brigade takes the sums,
+    // the OR and f23 = 00475250(sum / n) (round half away); with n == 0 it is untouched. Writes go
+    // only to level 2 and reads only to level 3, so the order of brigades does not matter.
+    // A brigade's own unit is overwritten: McDl1's Campbell's Brigade (unit 1008 on 1095, 1400 men)
+    // never reaches its org's f13/f14/f23, which take its four regiments' units (1123 men; corpus,
+    // MCDL1.UDT). A harmless quirk, ported (§3).
+    growthMen.resize(army.orgs.size());
+    for (size_t b = 0; b < army.orgs.size(); ++b) {
+        OrgRecord& brigade = army.orgs[b];
+        if (brigade.orgLevel != 2) continue;
+        int n = 0, f13 = 0, f14 = 0, f23 = 0, f24 = 0;
+        OrgGrowthMen pair;
+        for (size_t r = 0; r < army.orgs.size(); ++r) {
+            const OrgRecord& reg = army.orgs[r];
+            if (reg.brigadeOrgId != brigade.id || reg.orgLevel != 3) continue;
+            ++n;
+            f13 += reg.men;
+            f14 += reg.f14;
+            f23 += reg.f23;
+            if (reg.f24 != 0) f24 = 1;
+            pair.start += growthMen[r].start;
+            pair.end += growthMen[r].end;
+        }
+        if (n == 0) continue;
+        brigade.men = f13;
+        brigade.f14 = f14;
+        brigade.f23 = roundHalfAway(double(f23) / n);
+        brigade.f24 = f24;
+        // DEVIATION (#206): the regiments' pairs add to the brigade's own, over the same match, so
+        // a brigade's unit and its regiments' units all count; a unit-less regiment adds 0 to both.
+        growthMen[b].start += pair.start;
+        growthMen[b].end += pair.end;
+    }
+}
 
 }  // namespace cwg2
