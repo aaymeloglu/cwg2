@@ -104,7 +104,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
     out.lines.push_back("# grind-unit seed=" + std::to_string(request.seed) +
                         " defender=" + rosterIdLabel(model, *defenderIdx) +
                         " attacker=" + rosterIdLabel(model, *attackerIdx) +
-                        " attacks=" + std::to_string(request.attacks) + (request.charge ? " charge=1" : ""));
+                        " attacks=" + std::to_string(request.attacks) + " " + describeVpRules(model.state.vpRules) +
+                        (request.charge ? " charge=1" : ""));
 
     // #103: a player selects the attacker before ordering it, and the selection's panel draw stores a
     // refreshed stat9 (0044a790 -> 0049d120 49d31b). The grind has no selection, so it stores once here, at

@@ -15,6 +15,11 @@ namespace cwg2 {
 inline constexpr int kOutcomeActive = 0;
 inline constexpr int kOutcomeRouted = 2;
 inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
+// Port-only: the unit left the board through its supply hex ('E', 0044cfa0; rules/board_exit.h). The
+// original deletes the record (0046c670 at 44d075); the port keeps the slot with this outcome and
+// men 0. Not a casualty. Negative because +0xac can hold any count >= 0: besides 0..5, 0048c510's
+// 48cd74 quirk stores a defender's men lost there (melee_resolution.cpp applyAttackerOutcome).
+inline constexpr int kOutcomeExited = -1;
 
 // The cell owner byte's "nobody" value: the grid reset 0049a090 stores it in every cell (49a19a) and
 // .MHX field 7 carries it; no battle-time writer stores it.
@@ -78,7 +83,7 @@ struct BattleUnit {
     // defenses_this_turn.h); 004c0970 zeroes it for every unit at each half start.
     int defensesThisTurn = 0;
 
-    // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved (above).
+    // +0xac, values kOutcomeActive / kOutcomeRouted / kOutcomeRemoved, and the port's kOutcomeExited (above).
     // Writers: a rout -> 2 (the do_the_combat wrappers' `==2` stores, Q6,
     // retreat.cpp's collapse before the search); 00498990 step 3 -> 2 (498a70,
     // retreat.cpp relocateBrokenAttacker); a trapped retreat -> 5 (00498be0
@@ -208,6 +213,9 @@ struct BattleState {
     // The .SCF `level=` key ([0x4ec18c]); 0044acf0 reads it (commandingHqUnit). A load-time fact:
     // not saved, restoreBattle takes the scenario's.
     int scenarioLevel = 0;
+    // Civilwar.ini's [main] VP constants (ScenarioSet::vpRules, 0045ab90). A load-time fact: not saved,
+    // restoreBattle takes the current one.
+    VpRules vpRules;
     int turn = 1;
 
     // The cell owner byte +0x3c, sparse: an absent hex is kUnownedHex (exact, since nothing stores 2
@@ -216,7 +224,18 @@ struct BattleState {
     // Seeded at load (buildBattleState): each empty hex at .MHX field 7, each occupied hex by its
     // occupant (00412b90 at 40556f; orders.md "Stage 29 — #77").
     std::unordered_map<int, int> vpOwner;
+    // vpAccrued = [0x7d0fb0] g_BattleVpBySide (victory_pts=, the grade); vpHexValue = [0x4ec1a4], the .SCF
+    // VP= field, equal to vpAccrued all battle (same writers; pins-vp.md §4.1). Both start at the .SCF
+    // VP= pair (00405080 405512..405522, §4.2).
     std::array<int, 2> vpAccrued{}, vpHexValue{};
+    // [0x7d0fb8] pts_from_VPs: the per-half held-hex accrual alone (45a911), zeroed at load (4054fc..405510).
+    std::array<int, 2> vpFromHexes{};
+    // The live per-hex VP state, sparse over the map: the cell's list8 pair (+0x40/+0x44, .MHX field 8)
+    // and its melee-attack counter (+0xa4, .MHX field 20). Battle-time writers: 0045a7b0 (melee) and
+    // 0045a960 (drift) only (pins-vp.md §7). An absent hex holds the map's value; read through the
+    // accessors below. Saved; the original's save writes the grid back with fields 8 and 20.
+    std::unordered_map<int, std::array<int, 2>> vpPairs;
+    std::unordered_map<int, int> meleeVpCounts;
     std::array<int, 2> supplyPool{}; // .SCF supply; oracle BULL1 10000/40000
     // Per-side morale pool (g_SideMoralePool, `004ec19c`/`004ec1a0` -- Stage 10
     // Task 7 pin, re/notes/combat.md): seeded from the .SCF/.SAF `morale=`
@@ -251,6 +270,14 @@ struct BattleState {
         const auto it = vpOwner.find(hexId);
         return it == vpOwner.end() ? kUnownedHex : it->second;
     }
+    // The live list8 pair of `hexId`: the battle's entry, else the map's field 8 ({0,0} off the map).
+    std::array<int, 2> vpPairAt(const ScenarioMap& map, int hexId) const;
+    // vpPairAt(map, hexId)[side]; 0 for a side outside 0..1.
+    int vpValueAt(const ScenarioMap& map, int hexId, int side) const;
+    void setVpPair(int hexId, std::array<int, 2> pair) { vpPairs[hexId] = pair; }
+    // The live +0xa4 counter of `hexId`: the battle's entry, else the map's field 20 (0 off the map).
+    int meleeVpCountAt(const ScenarioMap& map, int hexId) const;
+    void setMeleeVpCount(int hexId, int n) { meleeVpCounts[hexId] = n; }
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
     // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper tests
     // +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching sites in each
@@ -262,14 +289,14 @@ struct BattleState {
     //   - 0046bca2, 0046c5ba, 004dc089: the org editor's dialogs (0x8d, 0x8f, 0x9e). Not ported; in
     //     play they are reachable only through the Alt+U accelerator (#106).
     //   - 004bc5f5: the engineer unit consumed by its case-0 work (#87).
-    //   - 0044d075: the unit exits the board for VP (the 'E' command, #76).
+    //   - 0044d075: the unit exits the board for VP (the 'E' command, #76): kOutcomeExited, below.
     //   - 00497832: 00497760's own delete (flee-or-surrender, run after a rout and from the half-start
     //     sweep), #45. 00497fd5: the half-start sweep 00497f60; its slot skip is ported (#84, orders.cpp).
-    // Caution for #87 and #76: an exited or consumed unit keeps its men and is not a casualty, so it
-    // needs its own "left the roster" state that this predicate also honours. kOutcomeRemoved means
-    // trapped elsewhere (men zeroed, counted in the report's Casualties, surrender/destroy in melee).
-    // menRatio (0043b250, ai_planner.cpp) sums men over every slot with no gate, so such a unit must also
-    // drop its men or leave the vectors. Do not give menRatio a removedFromRoster skip: the #64 trapped
+    // An exited unit (#76, kOutcomeExited) is gone too; it is not a casualty, and its men are set to 0 so
+    // that menRatio (0043b250, ai_planner.cpp), which sums men over every slot with no gate, drops it as
+    // the original's delete does. Caution for #87 (the consumed engineer): the same shape applies.
+    // kOutcomeRemoved means trapped elsewhere (men zeroed, counted in the report's Casualties,
+    // surrender/destroy in melee). Do not give menRatio a removedFromRoster skip: the #64 trapped
     // defender is kOutcomeRemoved yet stays in the original's roster.
     bool removedFromRoster(const BattleUnit& u) const;
     // A unit trapped by the attack still being resolved: 004974c0 (498e0b) has set its +0x8c to -1,
@@ -322,10 +349,9 @@ void stampOccupantOwners(BattleState& state, const ScenarioMap& map);
 // The `vpAccrued[side] += n; vpHexValue[side] += n;` pair-write every real
 // VP source in the original applies together (`g_BattleVpBySide`/
 // `g_VpHexValueBySide`, always written in the same step -- state.h's own
-// vpAccrued/vpHexValue citation). Three call sites share this shape:
-// movement.cpp's hex-capture award, combat.cpp's comboMoraleAndVp
-// attacker/defender pool/VP writes (Stage 10 Task 8) -- extracted here so
-// none of them can drift out of sync with the other.
+// vpAccrued/vpHexValue citation). Callers: combat.cpp's comboMoraleAndVp
+// attacker/defender writes (Stage 10 Task 8) and the board exit (board_exit.cpp,
+// 0044cfa0 44d024..44d045).
 void awardVp(BattleState& state, int side, int n);
 
 }  // namespace cwg2

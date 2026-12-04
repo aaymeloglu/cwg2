@@ -2847,6 +2847,54 @@ TEST_CASE("resolveAttack: a melee attack that does not capture strips nothing (#
     CHECK(f.st.abatisStrippedHexes.empty());
 }
 
+// #60 (pins-vp.md §5): 0045a7b0 runs once in every melee tail, after 0040c920, captured or not; no ranged
+// wrapper calls it.
+TEST_CASE("resolveAttack: a melee adds the VP once on its target hex, captured or held; a ranged attack adds none "
+          "(#60: 0045a7b0 at 48b704, 48c2fd, 48d09c, 48dcb1)",
+          "[stage38][vp][melee-vp]") {
+    const VpRules shipped{.attacksToCreate = 3, .attackRegiment = 3, .attackBrigade = 6, .creationRegiment = 5,
+                          .creationBrigade = 10, .hold = 0.025f};
+    SECTION("a capture") {
+        RangedDuel f(4, 5, 101, 102, -1, /*melee=*/501);
+        f.st.vpRules = shipped;
+        f.st.scenarioLevel = 2;
+        hexRef(f.map, 102).list8 = {15, 5};
+        breakingDefender(f);
+        passMeleeLadder(f.st.units[0]);
+        const AttackResult r = f.attack(102);
+        REQUIRE(r.ok);
+        REQUIRE(isMeleeDispatch(r.dispatch));
+        REQUIRE(r.captured);
+        CHECK(f.st.vpPairAt(f.map, 102) == std::array<int, 2>{21, 11});
+        CHECK(f.st.vpPairs.size() == 1);
+        CHECK(f.st.meleeVpCounts.empty());
+    }
+    SECTION("a held hex, level 3, a non-VP target: the counter") {
+        RangedDuel f(4, 5, 101, 102, -1, /*melee=*/501);
+        f.st.vpRules = shipped;
+        f.st.scenarioLevel = 3;
+        passMeleeLadder(f.st.units[0]);
+        const AttackResult r = f.attack(102);
+        REQUIRE(r.ok);
+        REQUIRE(isMeleeDispatch(r.dispatch));
+        REQUIRE_FALSE(r.captured);
+        CHECK(f.st.meleeVpCountAt(f.map, 102) == 1);
+        CHECK(f.st.meleeVpCountAt(f.map, 101) == 0);
+        CHECK(f.st.vpPairs.empty());
+    }
+    SECTION("a ranged attack") {
+        RangedDuel f(4, 5, 101, 104);
+        f.st.vpRules = shipped;
+        hexRef(f.map, 104).list8 = {15, 5};
+        breakingDefender(f);
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(f.st.vpPairs.empty());
+        CHECK(f.st.meleeVpCounts.empty());
+    }
+}
+
 TEST_CASE("resolveAttack: 0048dee0 strips the defender hex when every defender broke, never the attacker's "
           "(#61: 48e5aa..48e699)",
           "[stage21][abatis]") {

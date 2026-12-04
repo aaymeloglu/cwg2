@@ -1,0 +1,56 @@
+== 2026-12-03 18:36 at e215a85
+baseline [stage38-c]: 15 test cases pass
+no-zoc-stop: killed by board_exit_test.cpp
+zoc-last-step-only: killed by board_exit_test.cpp
+value-positive-only: killed by board_exit_test.cpp
+no-supply-gate: killed by board_exit_test.cpp
+supply-other-side: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+no-outcome-gate: killed by board_exit_test.cpp
+map-value-not-live: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+exit-adds-pts-from-vps: killed by board_exit_test.cpp
+exit-no-award: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+exit-keeps-undo: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+exit-keeps-men: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+== 2026-12-03 18:36 at e215a85
+baseline [stage38-c]: 15 test cases pass
+removed-ignores-exited: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+move-awards-vp: SURVIVED
+ai-asks: killed by board_exit_screen_test.cpp
+voice-not-held: killed by board_exit_screen_test.cpp
+no-side-empty-end: killed by board_exit_screen_test.cpp
+minimap-draws-exited: killed by board_exit_screen_test.cpp
+autoselect-picks-exited: killed by board_exit_screen_test.cpp
+== 2026-12-03 18:37 at e215a85
+baseline [stage38-c]: 15 test cases pass
+move-awards-vp: killed by board_exit_screen_test.cpp, board_exit_test.cpp, movement_test.cpp
+== 2026-12-03 19:02 at 8065006
+baseline [stage38-c]: 15 test cases pass
+zoc-refuses: killed by board_exit_test.cpp
+no-destination-test: killed by board_exit_test.cpp
+value-positive-only: killed by board_exit_test.cpp
+no-supply-gate: killed by board_exit_test.cpp
+supply-other-side: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+no-outcome-gate: killed by board_exit_test.cpp
+map-value-not-live: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+exit-adds-pts-from-vps: killed by board_exit_test.cpp
+exit-no-award: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+exit-keeps-undo: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+exit-keeps-men: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+removed-ignores-exited: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+move-awards-vp: killed by board_exit_screen_test.cpp, board_exit_test.cpp, movement_test.cpp
+ai-asks: killed by board_exit_screen_test.cpp
+voice-not-held: killed by board_exit_screen_test.cpp
+no-side-empty-end: killed by board_exit_screen_test.cpp
+minimap-draws-exited: killed by board_exit_screen_test.cpp
+autoselect-picks-exited: killed by board_exit_screen_test.cpp
+== 2026-12-03 19:25 at ce2b68c
+baseline [stage38-c]: 17 test cases pass
+n-sync-never: killed by movement_test.cpp
+n-sync-mover-slot: killed by movement_test.cpp
+n-sync-ignores-owner: killed by board_exit_screen_test.cpp, board_exit_test.cpp, movement_test.cpp
+resupply-exited: killed by orders_test.cpp
+ladder-counts-exited: killed by orders_test.cpp
+== 2026-12-03 19:25 at ce2b68c
+baseline [stage38-c]: 17 test cases pass
+exit-keeps-undo: killed by board_exit_screen_test.cpp, board_exit_test.cpp
+voice-not-held: killed by board_exit_screen_test.cpp

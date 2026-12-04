@@ -89,7 +89,7 @@ TEST_CASE("endHalf flips currentSide without advancing the turn on the first hal
     REQUIRE(st.currentSide == 0);
     REQUIRE(st.turn == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);
     CHECK(st.currentSide == 1);
     CHECK(st.turn == 1);  // unchanged -- the 0x3a0->0x3a1 branch doesn't bump it
     CHECK_FALSE(r.turnAdvanced);
@@ -100,11 +100,11 @@ TEST_CASE("endHalf increments the turn counter and flags turnAdvanced only on th
     ScenarioSet set = makeSet({}, unitTypes);
     BattleState st = buildBattleState(set);
 
-    TurnController::endHalf(st, turnTables(unitTypes));  // Confederate ends -> Union begins
+    TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Confederate ends -> Union begins
     REQUIRE(st.currentSide == 1);
     REQUIRE(st.turn == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union ends -> Confederate begins
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Union ends -> Confederate begins
     CHECK(st.currentSide == 0);
     CHECK(st.turn == 2);
     CHECK(r.turnAdvanced);
@@ -134,13 +134,13 @@ TEST_CASE("endHalf: when Union opens (firstPlayer=1) the turn rolls over on side
     REQUIRE(st.turn == 1);
 
     // First half (Union) ends -> Confederate's second half begins, turn stays 1.
-    const EndHalfResult r1 = TurnController::endHalf(st, turnTables(unitTypes));
+    const EndHalfResult r1 = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);
     CHECK(st.currentSide == 0);
     CHECK(st.turn == 1);
     CHECK_FALSE(r1.turnAdvanced);
 
     // Second half (Confederate) ends -> Union's first half of turn 2 begins.
-    const EndHalfResult r2 = TurnController::endHalf(st, turnTables(unitTypes));
+    const EndHalfResult r2 = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);
     CHECK(st.currentSide == 1);
     CHECK(st.turn == 2);
     CHECK(r2.turnAdvanced);
@@ -167,7 +167,7 @@ TEST_CASE("endHalf resets fired + refreshes MP from UNITTYPE.TXT's MP column for
     st.units[1].mp = 0;
     st.units[1].movedThisHalf = true;
 
-    TurnController::endHalf(st, turnTables(unitTypes));  // Confederate ends -> Union's half starts
+    TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Confederate ends -> Union's half starts
     CHECK(st.units[1].fired == false);  // Union: reset
     CHECK(st.units[1].mp == 7);         // Union: refreshed from unit type 9002's MP col
     CHECK(st.units[1].movedThisHalf == false);
@@ -184,7 +184,7 @@ TEST_CASE("endHalf places a due reinforcement for the starting side at its own s
     REQUIRE(st.units.empty());
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union's half starts, turn stays 1
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Union's half starts, turn stays 1
     REQUIRE(st.pendingReinforcements.empty());
     REQUIRE(st.units.size() == 1);
     CHECK(st.units[0].hexId == 404);
@@ -203,7 +203,7 @@ TEST_CASE("an arriving reinforcement takes its hex's ownership, with no VP (004c
         {makeUnit(/*id=*/2001, /*side=*/1, /*hexId=*/404, /*arrivalTurn=*/1, /*unitTypeId=*/9002)}, unitTypes);
     BattleState st = buildBattleState(set);
     st.vpOwner[404] = 0;  // a Confederate unit passed through the entry hex
-    TurnController::endHalf(st, turnTables(unitTypes));
+    TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);
     REQUIRE(st.units.size() == 1);
     CHECK(st.vpOwner.at(404) == 1);
     CHECK(st.vpAccrued == std::array<int, 2>{0, 0});
@@ -227,7 +227,7 @@ TEST_CASE("endHalf leaves a not-yet-due reinforcement pending, for either side")
     // Confederate's half ends (ending-side pass, side 0 @ turn 1 -- neither
     // due) -> Union's half starts (new-side pass, side 1 @ turn 1 --
     // neither due).
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);
     CHECK(st.pendingReinforcements.size() == 2);  // neither is due yet
     CHECK(r.endingSideArrivals.empty());
     CHECK(r.arrivals.empty());
@@ -255,7 +255,7 @@ TEST_CASE("endHalf's ending-side pass places a due reinforcement for the ENDING 
     REQUIRE(st.currentSide == 0);
     REQUIRE(st.turn == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Confederate's half ends
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Confederate's half ends
     // Placed by the ENDING-side pass (Confederate) -- turn was still 1
     // (pre-flip, pre-increment) when it ran, matching the unit's own
     // arrivalTurn.
@@ -303,7 +303,7 @@ TEST_CASE("endHalf's ending-side pass retries a reinforcement blocked at this si
 
     // Half 1: Confederate (turn 1) ends -> Union begins, turn stays 1.
     // Neither pass touches this side-0/turn-2 unit (wrong side, wrong turn).
-    TurnController::endHalf(st, tables);
+    TurnController::endHalf(st, tables, /*dayHalf=*/false);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
     // Half 2: Union ends -> Confederate begins, turn advances to 2. The
@@ -311,7 +311,7 @@ TEST_CASE("endHalf's ending-side pass retries a reinforcement blocked at this si
     // (side=0, arrivalTurn=2) -- but hex 707 is STILL full (both at-start
     // occupants haven't moved yet), so it's deferred again, matching
     // gameplay.md's "try again later" framing.
-    const EndHalfResult r2 = TurnController::endHalf(st, tables);
+    const EndHalfResult r2 = TurnController::endHalf(st, tables, /*dayHalf=*/false);
     REQUIRE(st.turn == 2);
     CHECK(r2.arrivals.empty());
     REQUIRE(st.pendingReinforcements.size() == 1);
@@ -330,7 +330,7 @@ TEST_CASE("endHalf's ending-side pass retries a reinforcement blocked at this si
     // is the exact "blocked at half-start, frees mid-half, placed by the
     // ending-side retry pass" scenario Task 7's turn.h citation and Task 8's
     // own brief both point at.
-    const EndHalfResult r3 = TurnController::endHalf(st, tables);
+    const EndHalfResult r3 = TurnController::endHalf(st, tables, /*dayHalf=*/false);
     CHECK(st.pendingReinforcements.empty());
     REQUIRE(r3.endingSideArrivals.size() == 1);
     CHECK(st.units[size_t(r3.endingSideArrivals[0].stateIndex)].hexId == 707);
@@ -352,7 +352,7 @@ TEST_CASE("a due reinforcement whose stored hex is full arrives on the first adm
     REQUIRE(st.units.size() == 2);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union's half starts
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Union's half starts
     CHECK(st.pendingReinforcements.empty());
     REQUIRE(r.arrivals.size() == 1);
     // Odd column 7: 00474650 k = 0 is (7, 6).
@@ -369,7 +369,7 @@ TEST_CASE("two reinforcements due on one hex in the same pass: the first is plac
         {makeUnit(2001, /*side=*/1, 707, /*arrivalTurn=*/1, 9002), makeUnit(2002, /*side=*/1, 707, 1, 9002)},
         unitTypes);
     BattleState st = buildBattleState(set);
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);
     REQUIRE(r.arrivals.size() == 2);
     CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 707);
     CHECK(st.units[size_t(r.arrivals[1].stateIndex)].hexId == 706);
@@ -381,7 +381,7 @@ TEST_CASE("the fallback walks 00474650's k order and skips hexes off the origina
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioSet set = makeSet({makeUnit(2001, /*side=*/1, 1105, /*arrivalTurn=*/1, 9002)}, unitTypes);
     BattleState st = buildBattleState(set);
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);
     REQUIRE(r.arrivals.size() == 1);
     CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 1005);
 }
@@ -401,16 +401,16 @@ TEST_CASE("a reinforcement no hex admits stays pending and arrives at a later tu
     blockNeighbours(terrain.map, 707);
     const RuleTables tables = terrain.view(unitTypes);
 
-    TurnController::endHalf(st, tables);  // Union's half starts, turn 1: blocked
+    TurnController::endHalf(st, tables, /*dayHalf=*/false);  // Union's half starts, turn 1: blocked
     CHECK(st.units.size() == 2);
     REQUIRE(st.pendingReinforcements.size() == 1);
     CHECK(st.pendingReinforcements[0].arrivalTurn == 1);  // kept, not zeroed
-    TurnController::endHalf(st, tables);  // Union ends (turn 1), Confederate's turn 2 begins
+    TurnController::endHalf(st, tables, /*dayHalf=*/false);  // Union ends (turn 1), Confederate's turn 2 begins
     REQUIRE(st.turn == 2);
     CHECK(st.pendingReinforcements.size() == 1);
 
     st.moveUnit(0, /*toHexId=*/303);
-    TurnController::endHalf(st, tables);  // Union's half of turn 2: 1 <= 2, and 707 has room
+    TurnController::endHalf(st, tables, /*dayHalf=*/false);  // Union's half of turn 2: 1 <= 2, and 707 has room
     CHECK(st.pendingReinforcements.empty());
     CHECK(st.unitsAt(707).size() == 2);
 }
@@ -426,7 +426,7 @@ TEST_CASE("arrival admission reads the Move column at formation 0, and the unit 
         BattleState st = buildBattleState(set);
         REQUIRE(st.pendingReinforcements.size() == 1);
         st.pendingReinforcements[0].formation = 1;
-        const EndHalfResult r = TurnController::endHalf(st, terrain.view(unitTypes));
+        const EndHalfResult r = TurnController::endHalf(st, terrain.view(unitTypes), /*dayHalf=*/false);
         REQUIRE(r.arrivals.size() == 1);
         CHECK(st.units[0].hexId == 404);
         CHECK(st.units[0].formation == 1);  // restored after the tests
@@ -436,7 +436,7 @@ TEST_CASE("arrival admission reads the Move column at formation 0, and the unit 
         terrain.terrFx = fleeTerrain({{1, 1, 0, /*Move=*/0, /*Flee=*/3}, {1, 1, 1, /*Move=*/0, /*Flee=*/3}});
         ScenarioSet set = makeSet({makeUnit(2001, /*side=*/1, 404, /*arrivalTurn=*/1, 9002)}, unitTypes);
         BattleState st = buildBattleState(set);
-        const EndHalfResult r = TurnController::endHalf(st, terrain.view(unitTypes));
+        const EndHalfResult r = TurnController::endHalf(st, terrain.view(unitTypes), /*dayHalf=*/false);
         CHECK(r.arrivals.empty());
         CHECK(st.pendingReinforcements.size() == 1);
     }
@@ -457,7 +457,7 @@ TEST_CASE("endHalf moves a due reinforcement off a stored hex holding a Stack-in
     REQUIRE(st.units.size() == 1);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union's half starts, turn 1
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Union's half starts, turn 1
     // Stack 1 == 1 refuses the stored hex; the 00474650 fallback (#78) takes k = 0, (7, 6).
     REQUIRE(r.arrivals.size() == 1);
     CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 706);
@@ -477,7 +477,7 @@ TEST_CASE("endHalf places a due reinforcement onto a hex holding a Stack-COMPATI
     REQUIRE(st.units.size() == 1);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes));  // Union's half starts, turn 1
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Union's half starts, turn 1
     CHECK(st.pendingReinforcements.empty());
     REQUIRE(st.units.size() == 2);
     REQUIRE(r.arrivals.size() == 1);
@@ -800,12 +800,12 @@ TEST_CASE("endHalf runs beforeNewSideStart on the flipped state, before arrivals
         },
         unitTypes);
     BattleState st = buildBattleState(set);
-    TurnController::endHalf(st, turnTables(unitTypes));  // Confederate ends -> Union's half, turn 1
+    TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Confederate ends -> Union's half, turn 1
     REQUIRE(st.currentSide == 1);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
     bool ran = false;
-    TurnController::endHalf(st, turnTables(unitTypes), [&](BattleState& s) {
+    TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false, [&](BattleState& s) {
         ran = true;
         CHECK(s.currentSide == 0);                     // after the flip
         CHECK(s.turn == 2);                            // after turn++
@@ -830,7 +830,7 @@ TEST_CASE("a routed unit retreating into a due reinforcement's stored hex takes 
     BattleState st = buildBattleState(set);
     REQUIRE(st.pendingReinforcements.size() == 1);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), [](BattleState& s) {
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false, [](BattleState& s) {
         s.moveUnit(0, /*toHexId=*/707);  // the sweep's forced retreat
         return false;
     });
@@ -851,7 +851,7 @@ TEST_CASE("a routed unit leaving a due reinforcement's stored hex frees it befor
         unitTypes);
     BattleState st = buildBattleState(set);
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), [](BattleState& s) {
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false, [](BattleState& s) {
         s.moveUnit(0, /*toHexId=*/303);  // the sweep's forced retreat
         return false;
     });
@@ -869,12 +869,12 @@ TEST_CASE("endHalf: a hook reporting the new side eliminated skips 004c02d0's ar
         },
         unitTypes);
     BattleState st = buildBattleState(set);
-    TurnController::endHalf(st, turnTables(unitTypes));  // Confederate ends -> Union's half, turn 1
+    TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false);  // Confederate ends -> Union's half, turn 1
     REQUIRE(st.pendingReinforcements.size() == 1);
     st.units[0].mp = 0;
     st.units[1].fired = true;
 
-    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), [](BattleState&) { return true; });
+    const EndHalfResult r = TurnController::endHalf(st, turnTables(unitTypes), /*dayHalf=*/false, [](BattleState&) { return true; });
     CHECK(r.battleEnd.over);
     CHECK(r.battleEnd.reason == BattleEndReason::kOwnEliminated);
     CHECK(r.battleEnd.winningSide == 1);

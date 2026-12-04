@@ -13,6 +13,7 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
+#include "rules/vp_accrual.h"
 #include "shell/combat_log.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -176,6 +177,7 @@ std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
                 // arriveReinforcements does the same zeroing this port's own
                 // BattleUnit::arrivalTurn mirror).
                 if (bu.arrivalTurn >= 1) continue;
+                if (model_.state.removedFromRoster(bu)) continue;  // deleted from the original's roster
                 if (bu.mp <= 0) continue;
                 if (bu.side != side) continue;
 
@@ -278,19 +280,36 @@ void BattleScreen::endTurn(AppContext& ctx) {
 }
 
 void BattleScreen::finishEndTurn(AppContext& ctx) {
-    // Stage 6 Task 13: the battle-end check runs on `state` as it stands NOW --
-    // currentSide == the side that just acted, BEFORE endHalf's flip -- exactly
-    // the point turn.h's checkBattleEnd documents (the original evaluates
-    // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A
-    // decisive result routes to the endgame report instead of advancing.
+    // 004bf710 closes the ending side's half first: its arrivals, then the held-hex VP accrual and
+    // drift (0045a8a0 at 4bf7bf, #108), both ahead of the flip and the battle-end check, so the last
+    // half's accrual counts in the grade. The day test reads the ending half's schedule row.
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
+    // The 'T' command goes through input_SubmitCommand (004c3e6c, 004d00e9 after 0044c1a0 builds tag 0x54),
+    // whose entry (44bbd5..44bc04) flushes a pending undo snapshot and clears [0x4f2788]: no undo crosses
+    // the half boundary, for the human as for the AI (AiTurnDriver::endHalf).
+    undo_.clear();
+    hud_.setUndoEnabled(false);
+    // An elimination end closes no half: the delete that empties a side (0046c670 -> 46c810) sets
+    // [0x4ed160] = 1 and re-enters 004bf710, and that one flag skips both the ending side's 004c0070
+    // arrivals and per-unit loop (4bf72d) and the accrual 0045a8a0 (4bf7b0) (pins-vp.md §2). Port bound:
+    // the port sees a combat or rally-sweep elimination here at End Turn rather than mid-half. A board
+    // exit that empties its side ends the battle at the exit instead (onBoardExitModalDismissed,
+    // deviations.md row 3).
+    std::vector<ArrivalInfo> endingSideArrivals;
+    if (!eitherSideEliminated(model_.state))
+        endingSideArrivals = TurnController::closeHalf(model_.state, input_.ruleTables(),
+                                                       TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state));
+    // Stage 6 Task 13: the battle-end check runs with currentSide == the side that just acted, BEFORE
+    // the flip -- the point turn.h's checkBattleEnd documents (the original evaluates
+    // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A decisive result routes
+    // to the endgame report instead of advancing.
     const BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
     if (end.over) {
         openEndgameReport(ctx, end, totalTurns);
         return;
     }
     // Stage 8 W1-C: turn/half stamp for the half that just ENDED -- captured
-    // BEFORE endHalf's own flip (this function's own citation, just above,
+    // BEFORE startNextHalf's own flip (this function's own citation, just above,
     // on why checkBattleEnd already reads state at this same point).
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
@@ -299,12 +318,12 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     input_.resetCharge(0);
     input_.resetCharge(1);
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
-    // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. endHalf runs it
+    // combat_DrlSweepRoutedUnitsForRally 00497f60) for the NEW (incoming) side. startNextHalf runs it
     // after the flip and before 004c02d0's arrivals and resets, the original's order (#80).
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
-    const EndHalfResult result = TurnController::endHalf(
-        model_.state, input_.ruleTables(),
+    const EndHalfResult result = TurnController::startNextHalf(
+        model_.state, input_.ruleTables(), std::move(endingSideArrivals),
         [this](BattleState& state) {
             return sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map,
                                             tileInfo_, terrFx_, transFx_, input_.statRollInputsForRules())
@@ -433,7 +452,9 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
     ReportInputs in;
     in.mode = mode;
     in.losses = model_.state.losses;
-    in.vpHexValue = model_.state.vpHexValue;
+    for (int side = 0; side < 2; ++side)
+        in.controlledVpHexValue[size_t(side)] = controlledVpHexValue(model_.state, model_.set.map, side);
+    in.vpFromHexes = model_.state.vpFromHexes;
     in.vpAccrued = model_.state.vpAccrued;
     in.turn = model_.state.turn;
     in.totalTurns = totalTurns;
@@ -1242,7 +1263,8 @@ void BattleScreen::closeModal() {
         case ModalKind::kRally:
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
-        case ModalKind::kFlankWarning: confirmModal_.reset(); break;
+        case ModalKind::kFlankWarning:
+        case ModalKind::kBoardExit: confirmModal_.reset(); break;
         case ModalKind::kNone: break;
     }
     openModal_ = ModalKind::kNone;
@@ -1262,6 +1284,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
         case ModalKind::kFlankWarning:
+        case ModalKind::kBoardExit:
             if (confirmModal_) confirmModal_->render(ctx, fb);
             break;
         case ModalKind::kNone:
@@ -1538,6 +1561,44 @@ void BattleScreen::openOrderNotice() {
 void BattleScreen::openFlankWarningModal() {
     if (!input_.pendingFlankConfirm()) return;
     openConfirmModal(ModalKind::kFlankWarning, std::make_unique<ConfirmModal>(kFlankWarningText));
+}
+
+OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
+    const OrderResult result = input_.issueMoveOrder(toCol * 100 + toRow);
+    if (input_.pendingBoardExit()) openBoardExitModal();
+    return result;
+}
+
+void BattleScreen::openBoardExitModal() {
+    const auto& pending = input_.pendingBoardExit();
+    if (!pending) return;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), kBoardExitPromptFormat, pending->value);
+    openConfirmModal(ModalKind::kBoardExit, std::make_unique<ConfirmModal>(buf));
+}
+
+void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
+    const bool yes = confirmModal_->confirmed();
+    closeModal();
+    const std::optional<BoardExitResult> exited = input_.resolvePendingBoardExit(yes);
+    if (!exited) return;
+    moveAnim_.reset();  // its unit has left the board
+    // 0044cfa0 then selects the next unit of 0044a3e0's queue (004175e0), or none (00455050). The port
+    // has no next-unit queue: a selection or a side panel naming the exited unit is cleared.
+    const int side = exited->side;
+    if (model_.selectedUnit == exited->unitIdx) model_.selectedUnit.reset();
+    if (hud_.lastSelected(side) == exited->unitIdx) hud_.noteSelection(side, -1);
+    input_.resetCharge(side);
+    input_.recomputeMoveRange();
+    // 0046c670's tail (46c810): the exit emptied the side, which loses. DEVIATION (#83, deviations.md
+    // row 3): the original tests the side of the roster record after the deleted one (46c7e4..46c7fb), so
+    // it sees this only when the exiting unit was the last record; otherwise the half goes on and the
+    // next End Turn runs that half's arrivals and accrual before 004c08b0 ends it. The port ends it here
+    // and skips both. When the original does see it, the report also opens at once: 004bf710 runs with
+    // [0x4ed160] = 1, and 4bf72d / 4bf7b0 skip the arrivals and the accrual.
+    if (exited->sideEliminated)
+        openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kOwnEliminated, 1 - side},
+                          battleTurnCount(ctx.paths, model_.set.info));
 }
 
 void BattleScreen::onFlankWarningModalDismissed(AppContext& ctx) {
@@ -1825,6 +1886,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onFlankWarningModalDismissed(ctx);
             return;
+        case ModalKind::kBoardExit:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onBoardExitModalDismissed(ctx);
+            return;
         case ModalKind::kResupply:
         case ModalKind::kNone:
             break;  // kResupply: handled below, after the menu bar; kNone: nothing open
@@ -2045,6 +2110,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         }
         if (!aiTurn && camera_ && !e.rightButton && !hudConsumed) {
             const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
+            if (input_.pendingBoardExit()) {  // a move, never an attack, stashed it (#76)
+                openBoardExitModal();
+                return;
+            }
             // Wave 5 Task M: a triggering click against a HUMAN attacker
             // stashes a pending combat-choice attack instead of resolving --
             // openStackChoiceModal() (below) owns opening the right modal;
@@ -2146,7 +2215,9 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (overlay_ || !camera_) return;
     if (openModal_ == ModalKind::kTurn) {
         if (!aiControlsCurrentSide()) return;
-    } else if (openModal_ != ModalKind::kNone) {
+    } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
+        // The board-exit modal opens with the move (the original asks after the last step's relocation)
+        // and lets the walk finish under it; opening it at the walk's end instead is QUALITY-LEDGER S38-6.
         return;
     }
 

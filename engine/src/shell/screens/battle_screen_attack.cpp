@@ -417,6 +417,8 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
         // own second check) and must read the value the first run read, so the approach keeps the
         // pre-move stat9 until that setup store.
         const int stat9AtLadder = model_.state.units[size_t(plan.attackerIdx)].stat9;
+        // PORT BOUND (#76): the approach M runs 0045c1e0, whose board-exit offer (45c960..45cb26) could
+        // ask here, with 'E' queued after the A. The port never offers the exit on an approach move.
         const auto moved = executeMovePath(model_.state, plan.attackerIdx, plan.movement.path,
                                            ruleTables(), &undo_);
         if (!moved.ok) return rejectAttackPlan(moved);

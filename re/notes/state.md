@@ -394,17 +394,14 @@ with three corrections to the pin above:**
    leftover pool ±25%" connection for Task 13's report row (the base
    accumulator's own writer stays NOT LOCATED, so this scales zeros for now).
 
-**VP accrual mechanism — CAPTURE-DRIVEN, re-confirmed against the shards
-(Task 12).** No per-turn passive tick exists [WRONG (Stage 29): `0045a8a0` accrues each held non-supply hex's
-`list8[side]` on every `004bf710` call; unported, #108]; `input_ApplyOrgCaptureCommand`
-awards `.MHX` field 8 (`list8[side]`) to BOTH `g_VpHexValueBySide[side]` and
-`g_BattleVpBySide[side]` on the occupation/ownership flip. `rules/movement.cpp`'s
-`executeMove` fires the award on the flip TO the moving unit's side
-(`!alreadyOurs`), self-gated by `list8 == {0,0}` on the 99.6% non-VP hexes;
-negative field-8 entries subtract faithfully (unconditional `+=`). No
-decrement-on-loss writer was found, so `g_VpHexValueBySide` ("Value of
-Controlled Victory Hexes") never drops when a hex is recaptured — a known
-divergence from the row's plain-English meaning, flagged for Task 13/15.
+**VP accrual mechanism — CORRECTED (Stage 38, #108; `re/export/stage38-evidence/pins-vp.md` §2-§4).** The
+Task 12 reading ("capture-driven, no per-turn passive tick") was wrong. `0045a8a0(side)` runs once per half for the
+ending side, inside `004bf710` after its `004c0070` arrivals and before the flip and `state_CheckBattleEnd` (call
+`4bf7bf`, behind `[0x4ed160] == 0`, so never at load). It walks every non-supply cell column-major, runs the drift
+`0045a960` (day halves only: grow the owner's slot by `min(5, ceil(v × VP_hold))` with an enemy within 5, else both
+slots −1), then adds the owner's post-drift `list8[side]` to `[0x7d0fb0]` (grade), `[0x4ec1a4]` (`.SCF` `VP=`) and
+`[0x7d0fb8]` (pts_from_VPs). Both totals start at the `.SCF` `VP=` seed. The move path awards nothing (pins-vp.md
+§6.1, #76). Port: `rules/vp_accrual.h`, `TurnController::closeHalf`.
 
 **VP-flag polarity — RESOLVED at the WRITER (Task 12).** The Stage 5 dual
 reading (map_renderer.cpp's round-1 caveat) is settled: the ownership WRITER
@@ -444,7 +441,7 @@ WRONG** — the values are per-side VP POINT AWARDS for capturing that specific
 hex (99.6% zero; a corpus cross-check against field 10's org-id occupancy
 list found ~50% direct overlap on the nonzero rows — real enrichment over
 field 10's own ~1.8% baseline, but not a clean one-to-one identity with
-"org-marker hex"), not a terrain percentage. Working hypothesis for the
+"org-marker hex"), not a terrain percentage. [SUPERSEDED (Stage 38): see the corrected VP accrual paragraph and the report table below.] Working hypothesis for the
 plan's "two distinct
 quantities" ask (not consumer-confirmed against the report-row PAINTER this
 pass, since that painter wasn't located — see "Report writer" below):
@@ -524,8 +521,9 @@ missing writer:**
 | Men Deserted | CONFIRMED | combat.md set 4, `_DAT_005e066c`/`0670` (`combat_DefenderDesertionCheck`) |
 | Men Surrendered | CONFIRMED | combat.md set 3, `_DAT_005f4184`/`4188` (also catches eliminated-attacker strength) |
 | Supply Captured / Weapon Cost Captured | NOT LOCATED | no writer found for either accumulator name this pass; bounded, flagged for whoever implements Task 13 |
-| Value of Controlled Victory Hexes (mid-battle) | HYPOTHESIS | `g_VpHexValueBySide` — not consumer-confirmed against the report-row painter (missing writer), see the VP-accrual section above |
-| Victory Points / Victory Points from Victory Hexes (endgame) | HYPOTHESIS | `g_BattleVpBySide` — same caveat as above; also `campaign_ComputeBattleOutcome`'s own grading input |
+| Value of Controlled Victory Hexes (mid-battle) | CONFIRMED (Stage 38) | `00430c70(side)`, a live scan of own non-supply VP hexes, not an accumulator (`004306e0` `4306ec..4306fd`; pins-vp.md §4.3) |
+| Victory Points from Victory Hexes (endgame) | CONFIRMED (Stage 38) | `[0x7d0fb8]` pts_from_VPs, the held-hex accrual alone (`430a00..430a31`) |
+| Victory Points (both reports) | CONFIRMED (Stage 38) | `g_BattleVpBySide` `[0x7d0fb0]` (`430a42..430a6a`), `campaign_ComputeBattleOutcome`'s grading input |
 | Turn X of Y | CONFIRMED | `g_CurrentTurn` / `ui_ComputeTotalTurns()` — the same pair `state_CheckBattleEnd` grades on |
 | Ending Time | NOT TRACED | presumably the `g_TurnScheduleIndex`-indexed `TURNTIME.TXT` row string (scf.md), not independently confirmed this pass |
 
@@ -663,11 +661,8 @@ faithfully rather than invented, for a future RE/fidelity pass to close:
 - **Supply Captured / Weapon Cost Captured rows** render 0 — `LossTotals`'
   `supplyCaptured`/`weaponCostCaptured` accumulators have NO located writer
   (this file's own "Report writer + screens" data-source table, "NOT LOCATED").
-- **"Victory Points" grand-total row** falls back to `vpAccrued` (hex-capture
-  VP). gameplay.md's captures show it strictly larger than the hex-only VP
-  (endgame 106 vs 42), i.e. it folds in casualty-derived VP whose accumulator
-  is unpinned — so in the port this row currently equals the endgame
-  "Victory Points from Victory Hexes" row. Known divergence.
+- **"Victory Points" grand-total row** [RESOLVED (Stage 38): it is `[0x7d0fb0]` (seed, accrual, exit, combat VP);
+  the endgame hex row is `[0x7d0fb8]`, the accrual alone, so the two differ as in the captures.]
 - **"Ending Time : %s on %s" (string id 232)** is OMITTED — its source is NOT
   TRACED (a `g_TurnScheduleIndex`-indexed TURNTIME.TXT row, unconfirmed). The
   port does not fabricate a timestamp.

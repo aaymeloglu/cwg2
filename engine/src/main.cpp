@@ -811,6 +811,7 @@ int main(int argc, char** argv) {
                       " side0=" + (pendingBattle->state.aiControlled[0] ? "ai" : "human") +
                       " side1=" + (pendingBattle->state.aiControlled[1] ? "ai" : "human");
             if (!screenshotPath.empty()) header += " seed=1";
+            header += " " + cwg2::describeVpRules(pendingBattle->state.vpRules);
         } else {
             header += " (no scenario preloaded yet -- interactive main-menu flow)";
         }

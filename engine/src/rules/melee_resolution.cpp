@@ -12,6 +12,34 @@
 
 namespace cwg2 {
 
+namespace {
+
+constexpr int kMeleeVpCap = 100;  // 45a82c, 45a849
+
+}  // namespace
+
+void addMeleeAttackVp(BattleState& state, const ScenarioMap& map, int hexId) {
+    const MapHex* hex = hexAt(map, hexId);
+    if (!hex || supplyFlagSum(*hex) != 0) return;  // 45a7e8..45a7f5
+    const VpRules& rules = state.vpRules;
+    const bool regiment = state.scenarioLevel == 3;  // [0x4ec18c] == 3 (45a80d, 45a871)
+    std::array<int, 2> pair = state.vpPairAt(map, hexId);
+    if (pair[0] + pair[1] > 0) {  // 45a7fb..45a80b
+        const int add = regiment ? rules.attackRegiment : rules.attackBrigade;
+        // Slot 0: add, cap at 100 (45a824..45a831). Slot 1: add (45a83b..45a843), then the same cap.
+        // DEVIATION (#170): the original's slot-1 cap stores 100 into slot 0 and leaves slot 1 above 100
+        // (45a84e); the port caps each slot at 100. re/notes/deviations.md row 12.
+        for (int& v : pair) v = std::min(v + add, kMeleeVpCap);
+        state.setVpPair(hexId, pair);
+        return;
+    }
+    const int count = state.meleeVpCountAt(map, hexId) + 1;  // 45a85c..45a863
+    state.setMeleeVpCount(hexId, count);
+    if (count != rules.attacksToCreate) return;  // 45a869: exact match only
+    const int created = regiment ? rules.creationRegiment : rules.creationBrigade;
+    state.setVpPair(hexId, {created, created});  // 45a886, 45a88c
+}
+
 MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes) {
     if (dir >= 0 && occupant.attackedFromDir[size_t(oppositeHexDirection(dir))]) return MeleeDispatchReason::kRear;
     if (occupant.formation != 0 || occupant.outcomeCode != 0) return MeleeDispatchReason::kOrdinary;
@@ -429,6 +457,9 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     // L == 1 -> 0040c920(target hex) (48b6f6, 48c2ef, 48d08e, 48dca1; #61): a capture strips the hex's Abatis
     // before the tail refresh below reads the attacker's terrain. Its Fort half is not ported.
     if (result.captured) stripAbatisAt(state, in.tables.map, in.tables.tileInfo, ctx.targetHex);
+
+    // 0045a7b0(target hex) (48b704, 48c2fd, 48d09c, 48dcb1; #60): every melee and Charge, after 0040c920.
+    addMeleeAttackVp(state, in.tables.map, ctx.targetHex);
 
     // 0048f7a0 (48b716, 48c30f, 48d0ae, 48dcc2) samples the report's Firepower row before that refresh.
     ctx.in.firepowerAfter = reportFirepowerSums(ctx.in, ctx.defenders);

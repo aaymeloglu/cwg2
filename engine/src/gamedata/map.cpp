@@ -34,7 +34,7 @@ std::vector<MapHex> parseMapHexes(const uint8_t* data, size_t size, const std::s
         h.u17 = fieldInt(t, r, 17);
         h.list18 = fieldIntList(t, r, 18);
         h.u19 = fieldInt(t, r, 19);
-        h.u20 = fieldInt(t, r, 20);
+        h.meleeVpCount = fieldInt(t, r, 20);
         h.raw = t.rows[r];
         out.push_back(std::move(h));
     }

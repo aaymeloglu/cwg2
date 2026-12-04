@@ -1421,6 +1421,10 @@ on the same barriers" port directive needs this list):
   read of their bodies didn't surface as a `g_UndoSnapshotPending` write —
   re-check when implementing Task 8 if the single-clear-site model above
   doesn't reproduce gameplay.md §5 exactly.**
+  **Answered (Stage 38 audit, bytes):** `input_SubmitCommand`'s entry (`0044bbd0`, `44bbd5..44bc04`) flushes
+  the pending snapshot for *any* submitted command, so 'D' and 'R' commit the move before them and the button
+  greys; no separate clear is needed. The move path's 'N' sync (`45c784` / `45c924`, #76) commits a move the
+  same way.
 - Explicit clear sites (confirmed, `DAT_004f2788` write instructions): (a)
   `input_SubmitCommand`'s own flush-then-refresh sequence; (b) the undo
   restore handler itself, after restoring.
@@ -3621,7 +3625,7 @@ fatigue readers and the three callers).
 - **Tail store, `45cbaf` / `45cbc7`.** `45cbae push ebx; 45cbaf call 00467860; 45cbc7 mov
   [ebp+ecx+0x7c], eax`, after the `004af080` call (`45cb75`) and the conditional `0045d5d0` call
   (`45cb95..45cbab`, which joins at `45cbae`). So it reads the final hex and every stat change the move
-  made. Two exits skip it: the `ret` at `45cb35` (the board exit, #76) and `45cc0a xor eax, eax` (the
+  made. Two exits skip it: the Yes branch of the board exit (#76; it returns at `45cb26`/`45cb35`, pins-vp §6) and `45cc0a xor eax, eax` (the
   return that reports no move).
 - **Why `45c218` is not ported.** Between the two stores the only `+0x7c` readers are the march-fatigue
   pair, called per step at `45c633` (`0045e100`, reads `+0x7c` at `45e1ee`) and `45c644` (`0045df00`,
@@ -3696,8 +3700,9 @@ map is also in the comment on `BattleState::removedFromRoster` (`battle_state.h`
   in the oracle (2026-11-27) that it opens the editor mid-battle, and ruled it an original defect: DEVIATION
   row 8 in [deviations.md](deviations.md).
 - `4bc5f5` (`004bc390` case 0): the engineer unit is consumed by its work. Belongs to #87.
-- `44d075` (`0044cfa0`, the 'E' command): the unit exits the board for VP, and its supply goes back to the
-  pool. Belongs to #76.
+- `44d075` (`0044cfa0`, the 'E' command): the unit exits the board for VP. Belongs to #76. (Corrected,
+  Stage 38: no supply goes back to the pool; `00494750(unit, supply, 0, 1, 0)` is a no-op,
+  `re/export/stage38-evidence/pins-vp.md` §6.4. Ported as `kOutcomeExited`, `rules/board_exit.h`.)
 - `497832`: `00497760`'s own delete (flee or surrender, after a rout from `00498be0` / `00498990` and from
   the half-start sweep). Belongs to #45. `497fd5`: the half-start sweep `00497f60`; its slot skip is
   ported (#84).

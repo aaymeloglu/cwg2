@@ -199,7 +199,7 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
 // designed no-hint path.
 //
 // ai_CalcVpHexRatio (0043b2f0(a, b); the caller passes (side, other): 43b01f push ebx (other),
-// 43b020 push edi (side)). Over every cell, column-major: owner == a adds list8[a] (43b355..43b35a),
+// 43b020 push edi (side)). Over every cell, column-major: owner == a adds the live list8[a] (43b355..43b35a),
 // else owner == b adds list8[b] (43b35e..43b367); unowned hexes add nothing. sumA / sumB, or 1000.0
 // when sumB == 0 (43b394..43b3a0). Without a map both sums are 0.
 double vpHexRatio(const BattleState& state, int a, int b, const ScenarioMap* map) {
@@ -211,8 +211,8 @@ double vpHexRatio(const BattleState& state, int a, int b, const ScenarioMap* map
                 const MapHex* hex = hexAt(*map, hexId);
                 if (!hex) continue;
                 const int owner = state.ownerAt(hexId);
-                if (owner == a) sumA += vpValueOf(*hex, a);
-                else if (owner == b) sumB += vpValueOf(*hex, b);
+                if (owner == a) sumA += state.vpValueAt(*map, hexId, a);
+                else if (owner == b) sumB += state.vpValueAt(*map, hexId, b);
             }
     return sumB == 0 ? 1000.0 : double(sumA) / double(sumB);
 }
@@ -395,14 +395,10 @@ void applyClosingClamp(const BattleState& state, AiGroup& g) {
     if (avg < 0x32) g.order = AiGroupOrder::kDefend;
 }
 
-// MapHex::list8[side] (mhx.md field 8, the per-side victory-hex VP value --
-// battle_state.h's own citation on the SAME field, there for the capture-
-// event award; here for the AI scorers' own VP terms). 0 when `mapCtx` has
-// no map, the hex doesn't resolve, or `side` is out of `list8`'s own range
-// -- never invents a value.
-int vpAt(const AiMapContext& mapCtx, int hexId, int side) {
-    const MapHex* hex = mapCtx.map ? hexAt(*mapCtx.map, hexId) : nullptr;
-    return hex ? vpValueOf(*hex, side) : 0;
+// The cell's live list8[side] (+0x40[side], .MHX field 8 as melee and drift leave it: BattleState::vpValueAt),
+// the value the AI scorers and scans read. 0 without a map, off the map, or for a side outside 0..1.
+int vpAt(const BattleState& state, const AiMapContext& mapCtx, int hexId, int side) {
+    return mapCtx.map ? state.vpValueAt(*mapCtx.map, hexId, side) : 0;
 }
 
 // Objective hex (+0xc/+0x14, folded into AiGroup::objectiveHex).
@@ -447,7 +443,7 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g, const AiMapC
         for (int row = 0; row < map.info.ysize; ++row) {
             const int hexId = col * 100 + row;
             const MapHex* hex = hexAt(map, hexId);
-            if (!hex || !isSupplyHex(*hex, side) || vpAt(mapCtx, hexId, side) <= 0) continue;
+            if (!hex || !isSupplyHex(*hex, side) || vpAt(state, mapCtx, hexId, side) <= 0) continue;
             const int d = hexDistance(fromHex, hexId);
             if (d < bestDist) {
                 bestDist = d;
@@ -764,8 +760,8 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
     const MapHex* scored = mapCtx.map ? hexAt(*mapCtx.map, hexId) : nullptr;
     if (!scored || supplyFlagSum(*scored) < 1) {
         const int other = 1 - u.side;
-        score += vpAt(mapCtx, hexId, other) * (prefs.defensiveVpWeight / 2) +
-                vpAt(mapCtx, hexId, u.side) * prefs.defensiveVpWeight;
+        score += vpAt(state, mapCtx, hexId, other) * (prefs.defensiveVpWeight / 2) +
+                vpAt(state, mapCtx, hexId, u.side) * prefs.defensiveVpWeight;
     }
     const int coverNatural = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverNatural).value_or(0);
     // 004369e0:38-43: the guard above already proves weapon Range<=1 on this path, so the
@@ -810,7 +806,7 @@ int scoreAttackTargetHex(const BattleState& state, int unitIdx, int hexId, const
     const auto& u = state.units[size_t(unitIdx)];
     const int dist = hexDistance(u.hexId, hexId);
     const int other = 1 - u.side;
-    int score = vpAt(mapCtx, hexId, other) * 3 + vpAt(mapCtx, hexId, u.side) * 5 + (100 / (dist + 1));
+    int score = vpAt(state, mapCtx, hexId, other) * 3 + vpAt(state, mapCtx, hexId, u.side) * 5 + (100 / (dist + 1));
     const int nearbyEnemies = countEnemiesWithinRange(state, unitIdx, hexId, 3);
     if (nearbyEnemies > 0) score /= nearbyEnemies;
     return score;
@@ -854,7 +850,7 @@ std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitI
             const int hexId = col * 100 + row;
             const MapHex* hex = hexAt(map, hexId);
             if (!hex || !originalHexOnMap(map, col, row) || state.ownerAt(hexId) == u.side) continue;  // 43755c
-            if (vpAt(mapCtx, hexId, 0) + vpAt(mapCtx, hexId, 1) <= 0 || supplyFlagSum(*hex) > 0) continue;
+            if (vpAt(state, mapCtx, hexId, 0) + vpAt(state, mapCtx, hexId, 1) <= 0 || supplyFlagSum(*hex) > 0) continue;
             // The port's own "weakly defended" filter; the original has no occupancy test here.
             if (!state.unitsAt(hexId).empty()) continue;
             out.push_back(hexId);

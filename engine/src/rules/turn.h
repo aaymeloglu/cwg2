@@ -103,14 +103,33 @@ struct EndHalfResult {
 //   scenario and save load re-runs of the turn advance (00405080, 0040bfa0, 004057a0) and by unit
 //   delete 0046c670 at 46c810, which re-enters 004bf710 when the deleted unit's side has no units
 //   left and never clears the flag (so a sweep surrender that empties the new side skips 004c02d0).
-//   The hook returns true for that case (#83): endHalf skips step 4 and reports the end in
+//   The hook returns true for that case (#83): startNextHalf skips step 4 and reports the end in
 //   EndHalfResult::battleEnd. Nothing between the flip and 00497f60 changes the board (UI, phase and date only).
 // `tables` are the rule tables BattleState was built against (BattleUnit::unitTypeIdx indexes
 // tables.unitTypes); arrival admission reads the map and terrain tables.
+//
+// The ending side's work runs before the flip in 004bf710: its 004c0070 arrivals, then the held-hex
+// accrual 0045a8a0 (4bf7bf, rules/vp_accrual.h), both ahead of 4bf7c7's phase test. The port's battle
+// end check (checkBattleEnd) sits between that work and the flip, so a caller that checks the end
+// calls closeHalf, then checkBattleEnd, then startNextHalf; endHalf is the two halves composed.
+// `dayHalf` is TURNTIME column 2 == 0 at the ending half's schedule row (isDayHalf), the drift's day test.
 class TurnController {
 public:
-    static EndHalfResult endHalf(BattleState& state, const RuleTables& tables,
+    static EndHalfResult endHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
                                  const std::function<bool(BattleState&)>& beforeNewSideStart = {});
+
+    // Step 1 for the ending side (state.currentSide): its arrivals, then 0045a8a0. Returns the arrivals
+    // for startNextHalf to report in EndHalfResult::endingSideArrivals.
+    static std::vector<ArrivalInfo> closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf);
+    // Steps 2..4: the flip, turn++, the sweep hook, and the new side's start.
+    static EndHalfResult startNextHalf(BattleState& state, const RuleTables& tables,
+                                       std::vector<ArrivalInfo> endingSideArrivals,
+                                       const std::function<bool(BattleState&)>& beforeNewSideStart = {});
+
+    // 0045a960's day test for the half now ending: TURNTIME column 2 (turnSchedulePeriod) == 0 at
+    // `state.turn`'s schedule row ([0x5e0624], still the ending half's: the increment follows the
+    // accrual). Dawn (2), dusk (3), night (1) and a row off the table are not day.
+    static bool isDayHalf(const GameDataPaths& paths, const ScenarioInfo& info, const BattleState& state);
 
     // The TURNTIME.TXT day/night flag for `state`'s CURRENT turn. Reuses
     // gamedata/turn_schedule.h's turnScheduleIsNight/turnScheduleIndex
@@ -178,6 +197,10 @@ public:
 // "is any record of this side left in the roster"; a men-0 casualties-only unit
 // stays in the original's roster and counts as living there.
 bool sideHasLivingUnits(const BattleState& state, int side);
+
+// checkBattleEnd's arms 1-2: some side has no living unit (sideHasLivingUnits), so the battle ends by
+// elimination whichever side is current.
+bool eitherSideEliminated(const BattleState& state);
 
 // campaign_ComputeBattleOutcome's (00430da0) five outcome tiers, from the
 // graded side's own perspective: tier 1 = that side's biggest win, tier 5 =

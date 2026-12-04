@@ -906,6 +906,32 @@ TEST_CASE("aggregateResupplyLadder sums each eligible unit's own per-tier cost, 
     CHECK(agg[2].cost == single[2].cost);
 }
 
+TEST_CASE("#76 bulk resupply skips an exited unit: no Over from it, no resupply", "[stage38-c]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0),  // live, below capacity
+            makeUnit(1001, 0, 1, 9001, 501, /*supply=*/8),  // exits at capacity
+            makeUnit(1002, 0, 2, 9001, 501, /*supply=*/0),  // exits below capacity
+        },
+        unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+    for (const int idx : {1, 2}) {  // as applyBoardExit leaves it: 0046c670 deleted the record
+        st.evictUnit(idx);
+        st.units[size_t(idx)].outcomeCode = kOutcomeExited;
+        st.units[size_t(idx)].men = 0;
+    }
+    CHECK_FALSE(aggregateResupplyLadder(st, 0, map, weapons)[0].available);  // Over needs a unit at capacity
+
+    const BulkResupplyResult r = endTurnBulkResupply(st, 0, map, weapons, SupplyTier::kFull);
+    CHECK(r.unitsResupplied == 1);
+    CHECK(st.units[0].supply == 8);
+    CHECK(st.units[2].supply == 0);
+}
+
 // ---- The congestion-gate asymmetry (spec-review fix round) ----
 //
 // FUN_004bd870 (cost) and FUN_004bda70 (write) apply the Over-downgrade and

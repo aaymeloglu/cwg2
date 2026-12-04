@@ -17,6 +17,12 @@ struct LosLineEntry {
     bool operator==(const LosLineEntry&) const = default;
 };
 
+// 00434100 on raw (col, row) pairs; mapCols = g_MapInfo columns. hexDistance takes col*100+row ids,
+// which cannot carry the line builder's off-map row -1 entries (such an id decodes to (col-1, 99)),
+// so the walk measures line entries with the original's own col/row form. The VP drift's enemy scan
+// (0045aa70) calls it too.
+int colRowDistance(int c0, int r0, int c1, int r1, int mapCols);
+
 // 004337d0 (debug visualizer, DAT_004f1264 path dropped). mapCols = g_MapInfo.
 std::vector<LosLineEntry> buildLosLine(int fromHexId, int toHexId, int mapCols);
 // 00414750(hex+0xc): exact TRANSFX match of MapHex::u2 (MHX field 2, verbatim) -- NOT

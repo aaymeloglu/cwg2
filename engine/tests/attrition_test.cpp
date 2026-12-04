@@ -1337,7 +1337,7 @@ EndHalfResult endHalfWithSweep(SweepBoard& b, int firstPlayer) {
     for (BattleUnit& u : b.st.units)
         if (u.side == 1) u.fired = true;  // cleared by 004c02d0's resets when they run
     return TurnController::endHalf(b.st, {b.fx.unitTypes, b.fx.weapons, b.fx.map, b.fx.tileInfo, b.fx.terrFx,
-                                          b.fx.transFx},
+                                          b.fx.transFx}, /*dayHalf=*/false,
                                    [&](BattleState& s) { return b.sweep(s.currentSide).sideEliminated; });
 }
 

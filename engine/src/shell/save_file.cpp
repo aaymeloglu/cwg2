@@ -7,6 +7,7 @@
 #include <functional>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "assets/ini.h"
@@ -70,6 +71,31 @@ std::vector<std::string> csvSplitStrings(const std::string& s) {
         if (comma == std::string::npos) break;
         start = comma + 1;
     }
+    return out;
+}
+
+// A hex-keyed map as `hex:value,...`, ascending by hex.
+template <class V, class F>
+std::string joinSortedByHex(const std::unordered_map<int, V>& byHex, F formatValue) {
+    std::vector<std::pair<int, V>> sorted(byHex.begin(), byHex.end());
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::string out;
+    for (size_t i = 0; i < sorted.size(); ++i) {
+        if (i) out += ',';
+        out += std::to_string(sorted[i].first) + ":" + formatValue(sorted[i].second);
+    }
+    return out;
+}
+
+// Every field between `sep`s, empty ones included (a malformed entry then fails parseInt).
+std::vector<std::string> splitOn(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    size_t start = 0;
+    for (size_t at = s.find(sep); at != std::string::npos; at = s.find(sep, start)) {
+        out.push_back(s.substr(start, at - start));
+        start = at + 1;
+    }
+    out.push_back(s.substr(start));
     return out;
 }
 
@@ -426,17 +452,20 @@ std::string writeSaveText(const SaveGame& save) {
             << "abatisstripped=" << csvJoinInts(save.state.abatisStrippedHexes) << "\n";
 
     {
-        std::vector<std::pair<int, int>> vpOwnerSorted(save.state.vpOwner.begin(), save.state.vpOwner.end());
-        std::sort(vpOwnerSorted.begin(), vpOwnerSorted.end());
-        std::string vpOwnerCsv;
-        for (size_t i = 0; i < vpOwnerSorted.size(); ++i) {
-            if (i) vpOwnerCsv += ',';
-            vpOwnerCsv += std::to_string(vpOwnerSorted[i].first) + ":" + std::to_string(vpOwnerSorted[i].second);
-        }
+        // Every entry, sorted, including those equal to the map: the round trip is exact.
+        const auto intText = [](int v) { return std::to_string(v); };
+        const std::string vpOwnerCsv = joinSortedByHex(save.state.vpOwner, intText);
+        const std::string hexVpCsv = joinSortedByHex(save.state.vpPairs, [](const std::array<int, 2>& p) {
+            return std::to_string(p[0]) + ":" + std::to_string(p[1]);
+        });
+        const std::string countsCsv = joinSortedByHex(save.state.meleeVpCounts, intText);
         out << "\n[vp]\n"
             << "vpowner=" << vpOwnerCsv << "\n"
             << "victory_pts=" << save.state.vpAccrued[0] << "," << save.state.vpAccrued[1] << "\n"  // [format doc sav.md:23]
             << "vphexvalue=" << save.state.vpHexValue[0] << "," << save.state.vpHexValue[1] << "\n"
+            << "pts_from_VPs=" << save.state.vpFromHexes[0] << "," << save.state.vpFromHexes[1] << "\n"  // [format doc sav.md:23]
+            << "hexvp=" << hexVpCsv << "\n"
+            << "meleevpcount=" << countsCsv << "\n"
             << "supplypool=" << save.state.supplyPool[0] << "," << save.state.supplyPool[1] << "\n"
             // Per-side morale pool (battle_state.h's own moralePool citation,
             // Stage 10 Task 7/8): the SAME `.SAF` `morale=` key the original
@@ -554,6 +583,25 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
             }
             readPairInto(vpSec, "victory_pts", save.state.vpAccrued);
             readPairInto(vpSec, "vphexvalue", save.state.vpHexValue);
+            readPairInto(vpSec, "pts_from_VPs", save.state.vpFromHexes);
+            // hexvp= hex:a:b and meleevpcount= hex:n (version 5); absent in older files.
+            for (const std::string& tok : csvSplitStrings(vpSec.optValue("hexvp", ""))) {
+                const std::vector<std::string> parts = splitOn(tok, ':');
+                if (parts.size() != 3) return fail("invalid hex VP entry");
+                const int hex = parseInt(parts[0], "hex VP hex");
+                if (!save.state.vpPairs.emplace(hex, std::array<int, 2>{parseInt(parts[1], "hex VP value"),
+                                                                       parseInt(parts[2], "hex VP value")})
+                         .second)
+                    return fail("duplicate hex VP entry");
+            }
+            for (const std::string& tok : csvSplitStrings(vpSec.optValue("meleevpcount", ""))) {
+                const std::vector<std::string> parts = splitOn(tok, ':');
+                if (parts.size() != 2) return fail("invalid melee VP count entry");
+                if (!save.state.meleeVpCounts
+                         .emplace(parseInt(parts[0], "melee VP hex"), parseInt(parts[1], "melee VP count"))
+                         .second)
+                    return fail("duplicate melee VP count entry");
+            }
             readPairInto(vpSec, "supplypool", save.state.supplyPool);
             readPairInto(vpSec, "moralepool", save.state.moralePool);
         }

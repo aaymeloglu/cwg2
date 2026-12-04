@@ -151,8 +151,13 @@ TEST_CASE("Range path and exact execution stop at collapsed one", "[stage13][zoc
                 CHECK_FALSE(executed.units[0].dugIn);
                 CHECK(executed.vpOwner.at(102) == 0);
                 CHECK(executed.vpOwner.at(103) == (hexId == 103 ? 0 : 1));
-                CHECK(executed.vpAccrued[0] == (hexId == 103 ? 7 : 0));
-                CHECK(executed.vpHexValue[0] == (hexId == 103 ? 7 : 0));
+                CHECK(executed.vpAccrued[0] == 0);  // no move-path award (#76)
+                CHECK(executed.vpHexValue[0] == 0);
+                if (hexId == 103) {
+                    // Union-owned with list8[0] = 7: the 'N' sync committed the move (#76, 45c736..45c784).
+                    CHECK(undo.empty());
+                    continue;
+                }
                 REQUIRE(undo.undoLast(executed));
                 CHECK(undo.empty()); // exactly one entry for the whole command
                 CHECK(executed == before);

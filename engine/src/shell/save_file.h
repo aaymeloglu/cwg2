@@ -19,7 +19,12 @@ namespace cwg2 {
 // defensesthisturn= (roster +0xcc); restoreBattle gives a version-1 or -2 unit
 // the scenario's attached org and 0 defenses (docs/formats/sav.md). Version 4 adds
 // [map] abatisstripped= (BattleState::abatisStrippedHexes, #61); an older file has none.
-inline constexpr int kSaveFormatVersion = 4;
+// Version 5 adds the live per-hex VP state to [vp]: hexvp= (BattleState::vpPairs), meleevpcount=
+// (meleeVpCounts) and pts_from_VPs= (vpFromHexes); an older build would drop them and revert every changed
+// VP hex. An older file has none: its hexes read the map and pts_from_VPs starts 0. Bound: a pre-version-5
+// file's victory_pts=/vphexvalue= were never seeded from the .SCF VP= pair and carry the removed per-step
+// award, so its totals do not match the original's.
+inline constexpr int kSaveFormatVersion = 5;
 inline constexpr int kFirstSaveFormatVersion = 1;
 
 struct SaveGame {

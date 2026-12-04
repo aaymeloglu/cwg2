@@ -29,8 +29,9 @@ ReportInputs midInputs() {
     ReportInputs in;
     in.mode = ReportMode::kMidBattle;
     in.losses = makeLosses();
-    in.vpHexValue = {25, 10};   // "Value of Controlled Victory Hexes"
-    in.vpAccrued = {129, 275};  // "Victory Points"
+    in.controlledVpHexValue = {25, 10};  // "Value of Controlled Victory Hexes" (00430c70)
+    in.vpFromHexes = {17, 3};            // endgame row only
+    in.vpAccrued = {129, 275};           // "Victory Points"
     in.turn = 5;
     in.totalTurns = 48;
     in.side = 0;
@@ -40,8 +41,8 @@ ReportInputs midInputs() {
 ReportInputs endgameInputs() {
     ReportInputs in = midInputs();
     in.mode = ReportMode::kEndgame;
-    in.vpHexValue = {25, 10};
-    in.vpAccrued = {42, 729};  // "Victory Points from Victory Hexes" endgame source
+    in.vpFromHexes = {42, 729};  // "Victory Points from Victory Hexes" ([0x7d0fb8])
+    in.vpAccrued = {106, 800};   // "Victory Points" ([0x7d0fb0])
     BattleGrade g;
     g.tier = 5;
     g.category = OutcomeCategory::kDefeat;
@@ -88,16 +89,22 @@ TEST_CASE("the VP row is two distinct sources across mid-battle vs endgame") {
     ReportScreen mid(midInputs());
     ReportScreen end(endgameInputs());
 
-    // Mid-battle row 8: "Value of Controlled Victory Hexes" <- vpHexValue.
+    // Mid-battle row 8: "Value of Controlled Victory Hexes" <- the 00430c70 live scan.
     CHECK(mid.rows()[8].label == "Value of Controlled Victory Hexes");
     CHECK(mid.rows()[8].conf == 25);
     CHECK(mid.rows()[8].uni == 10);
 
-    // Endgame row 8: "Victory Points from Victory Hexes" <- vpAccrued -- a
-    // DIFFERENT label AND a different BattleState member.
+    // Endgame row 8: "Victory Points from Victory Hexes" <- [0x7d0fb8] pts_from_VPs (004306e0
+    // 430a00..430a31) -- a DIFFERENT label AND a different source.
     CHECK(end.rows()[8].label == "Victory Points from Victory Hexes");
     CHECK(end.rows()[8].conf == 42);
     CHECK(end.rows()[8].uni == 729);
+
+    // "Victory Points" <- [0x7d0fb0] in both modes (430a42..430a6a).
+    CHECK(mid.rows()[9].conf == 129);
+    CHECK(mid.rows()[9].uni == 275);
+    CHECK(end.rows()[9].conf == 106);
+    CHECK(end.rows()[9].uni == 800);
 }
 
 TEST_CASE("endgame report shows the grading headline; mid-battle has none") {

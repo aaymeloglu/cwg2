@@ -50,13 +50,13 @@ struct ReportInputs {
     // fabricated.
     LossTotals losses;
 
-    // vpHexValue == g_VpHexValueBySide: the mid-battle "Value of Controlled
-    // Victory Hexes" row. vpAccrued == g_BattleVpBySide: the endgame "Victory
-    // Points from Victory Hexes" row. These are SEPARATE BattleState members
-    // and SEPARATE row labels (state.md: "two distinct quantities in the same
-    // row slot") -- the VP row's source differs BY MODE, the one structural
-    // difference between the two reports besides the backdrop/headline.
-    std::array<int, 2> vpHexValue{};
+    // The VP-hex row's two sources (004306e0, pins-vp.md §4.3), chosen BY MODE -- the one structural
+    // difference between the two reports besides the backdrop/headline:
+    //   controlledVpHexValue: 00430c70's live scan, the mid-battle "Value of Controlled Victory Hexes";
+    //   vpFromHexes: [0x7d0fb8] pts_from_VPs, the endgame "Victory Points from Victory Hexes".
+    // vpAccrued == [0x7d0fb0] g_BattleVpBySide: the "Victory Points" row in both modes.
+    std::array<int, 2> controlledVpHexValue{};
+    std::array<int, 2> vpFromHexes{};
     std::array<int, 2> vpAccrued{};
 
     // "Turn %d of %d" (string id 231) -- CONFIRMED source: g_CurrentTurn /
