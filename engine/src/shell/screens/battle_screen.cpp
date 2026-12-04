@@ -13,7 +13,9 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
+#include "rules/campaign_run.h"
 #include "rules/vp_accrual.h"
+#include "shell/campaign_flow.h"
 #include "shell/combat_log.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -27,6 +29,11 @@
 namespace cwg2 {
 
 namespace {
+
+// String 651 (00483e50(0x66, 3, 4, "", id 651) at 004c0849..4c086e, pins-screens.md §2.11).
+constexpr const char* kCampaignSavePromptText =
+    "The smoke has cleared, General.\nDo you wish to save the game\nbefore proceeding to the campaign "
+    "screens\nand re-equipping your army?";
 
 // state_AdvanceTurnCampaign (004bf710) -> FUN_00449cb0(g_CurrentPlayer):
 // walks g_OrgTable outer-to-inner; for the first org matching the acting
@@ -136,6 +143,23 @@ SaveGame BattleScreen::buildSaveGame() const {
     save.aiRngState = aiChanceRng_.serializeState();
     if (aiDriver_) save.aiPlans = aiDriver_->previousPlans();
     return save;
+}
+
+std::optional<SaveGame> BattleScreen::snapshotForSave(AppContext& ctx) const {
+    const std::optional<std::string> stem = requireScenarioStem(ctx);
+    if (!stem) return std::nullopt;
+    SaveGame sg = buildSaveGame();
+    sg.scenarioStem = *stem;
+    // TODO(Stage 39 lane A, A3): copy ctx.campaign into the save's [campaign] block once SaveGame
+    // carries it (the coordinator wires this line at merge).
+    return sg;
+}
+
+BattleScreen::CampaignCalls BattleScreen::defaultCampaignCalls() {
+    return {[](CampaignRun& run, const CampaignBattleResult& r) {
+                recordBattle(run, r.fullName, r.column, r.killed, r.wounded, r.vp);
+            },
+            [](AppContext& ctx, int column) { continueCampaign(ctx, column); }};
 }
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
@@ -470,18 +494,56 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
     if (end.reason != BattleEndReason::kTurnLimit)
         ef = (end.winningSide == model_.playerSide) ? EarlyFinish::kFavorsSide
                                                     : EarlyFinish::kFavorsEnemy;
-    const BattleGrade grade = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide,
-                                                   model_.state.turn, totalTurns, ef);
+    endGrade_ = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide, model_.state.turn, totalTurns, ef);
+    endTotalTurns_ = totalTurns;
 
     // No endgame movie: video_PlayEndgameSmk (00458ec0) is called only from campaign_FinishBattle
     // (00458d30), which no battle reaches -- its callers run 004c4050 with no battle loaded; live
     // battles end through 004bf710 -> 004c0750 -> 004c0800 (pins-flow.md headline 2, §4).
 
-    ReportInputs in = buildReportInputs(ReportMode::kEndgame, totalTurns);
-    in.grade = grade;
+    // 004c0800: a campaign battle first asks whether to save (string 651); g_IsCampaignGame alone
+    // gates it. A standalone battle goes straight to 0x3d7 (pins-screens.md §2.11).
+    if (ctx.campaign) {
+        openConfirmModal(ModalKind::kCampaignSave, std::make_unique<ConfirmModal>(kCampaignSavePromptText));
+        return;
+    }
+    openResultScreen(ctx);
+}
+
+BattleScreen::CampaignBattleResult BattleScreen::campaignBattleResult() const {
+    CampaignBattleResult r;
+    r.fullName = model_.set.info.fullName;
+    r.column = outcomeColumn(endGrade_ ? endGrade_->tier : 3, model_.playerSide);
+    r.killed = model_.state.losses.killed;
+    r.wounded = model_.state.losses.wounded;
+    r.vp = model_.state.vpAccrued;
+    return r;
+}
+
+void BattleScreen::openResultScreen(AppContext& ctx) {
+    // 0042d020 WM_CREATE runs 00430da0, whose campaign branch accumulates the totals and writes the
+    // history row (004aa710) -- after the 651 save, so the save holds the run before this battle.
+    // Once per battle (endGrade_'s battle): a second open does not record again.
+    int column = 3;
+    if (ctx.campaign) {
+        const CampaignBattleResult r = campaignBattleResult();
+        column = r.column;
+        if (!campaignRecorded_) {
+            campaignRecorded_ = true;
+            campaignCalls_.record(*ctx.campaign, r);
+        }
+    }
+
+    ReportInputs in = buildReportInputs(ReportMode::kEndgame, endTotalTurns_);
+    in.grade = endGrade_;
     auto rep = std::make_unique<ReportScreen>(std::move(in));
-    rep->setOnDismiss([](AppContext& c) {
-        if (c.screens) c.screens->requestPhase(GamePhase::MainMenu);
+    // The second click: standalone -> main menu; campaign -> the .BTL advance (0042d020, pins-flow.md §3.1).
+    rep->setOnDismiss([this, column](AppContext& c) {
+        if (c.campaign) {
+            campaignCalls_.advance(c, column);
+        } else if (c.screens) {
+            c.screens->requestPhase(GamePhase::MainMenu);
+        }
     });
     rep->enter(ctx);
     overlay_ = std::move(rep);
@@ -534,12 +596,9 @@ std::optional<std::string> BattleScreen::requireScenarioStem(AppContext& ctx) co
     return stem;
 }
 
-void BattleScreen::openSaveAs(AppContext& ctx) {
-    const std::optional<std::string> stem = requireScenarioStem(ctx);
-    if (!stem) return;
-
-    SaveGame sg = buildSaveGame();
-    sg.scenarioStem = *stem;
+bool BattleScreen::openSaveAs(AppContext& ctx, OverlayTransition onClose) {
+    std::optional<SaveGame> sg = snapshotForSave(ctx);
+    if (!sg) return false;
     // displayName is left at buildSaveGame()'s own default -- the shell
     // screen fills it from whatever the player types/picks (doSave()'s own
     // citation).
@@ -548,17 +607,18 @@ void BattleScreen::openSaveAs(AppContext& ctx) {
     ctx.pendingSaveName = currentSaveName_;  // "" pre-fills nothing (a new save)
 
     auto shell = std::make_unique<LoadSaveShellScreen>();
-    shell->setPendingSaveGame(std::move(sg));
+    shell->setPendingSaveGame(std::move(*sg));
     LoadSaveShellScreen* raw = shell.get();
-    shell->setOnDismiss([this, raw](AppContext&) {
+    shell->setOnDismiss([this, raw, onClose](AppContext&) {
         // raw stays valid until pendingOverlay_ actually applies (handleEvent's
         // own "overlay is never freed mid-method" ordering, above) -- read its
         // result BEFORE requesting the close.
         if (!raw->lastSavedName().empty()) currentSaveName_ = raw->lastSavedName();
-        pendingOverlay_ = OverlayTransition::kClose;
+        pendingOverlay_ = onClose;
     });
     shell->enter(ctx);
     overlay_ = std::move(shell);
+    return true;
 }
 
 void BattleScreen::openLoadShell(AppContext& ctx) {
@@ -650,11 +710,9 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
                 openSaveAs(ctx);
                 break;
             }
-            if (const std::optional<std::string> stem = requireScenarioStem(ctx)) {
-                SaveGame sg = buildSaveGame();
-                sg.scenarioStem = *stem;
-                sg.displayName = currentSaveName_;
-                if (!writeSaveFile(ctx.userSaveDir / (currentSaveName_ + ".sav"), sg))
+            if (std::optional<SaveGame> sg = snapshotForSave(ctx)) {
+                sg->displayName = currentSaveName_;
+                if (!writeSaveFile(ctx.userSaveDir / (currentSaveName_ + ".sav"), *sg))
                     if (ctx.screens) ctx.screens->showNotice(ctx, "Could not save the game.");
             }
             break;
@@ -730,6 +788,9 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
             return;
         case OverlayTransition::kOpenObjectives:
             openObjectivesReport(ctx);
+            return;
+        case OverlayTransition::kOpenResult:
+            openResultScreen(ctx);
             return;
     }
 }
@@ -1243,7 +1304,8 @@ void BattleScreen::closeModal() {
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
         case ModalKind::kFlankWarning:
-        case ModalKind::kBoardExit: confirmModal_.reset(); break;
+        case ModalKind::kBoardExit:
+        case ModalKind::kCampaignSave: confirmModal_.reset(); break;
         case ModalKind::kNone: break;
     }
     openModal_ = ModalKind::kNone;
@@ -1264,6 +1326,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kIndirectFire:
         case ModalKind::kFlankWarning:
         case ModalKind::kBoardExit:
+        case ModalKind::kCampaignSave:
             if (confirmModal_) confirmModal_->render(ctx, fb);
             break;
         case ModalKind::kNone:
@@ -1580,6 +1643,16 @@ void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
                           battleTurnCount(ctx.paths, model_.set.info));
 }
 
+void BattleScreen::onCampaignSaveModalDismissed(AppContext& ctx) {
+    const bool yes = confirmModal_->confirmed();
+    closeModal();
+    // Yes (6) -> WM_COMMAND 0x9ccf, File -> Save As; its tail pushes 0x3d7 outside both the
+    // save_CanSaveNow and the name-panel branches, so a cancel or a refused save still advances
+    // (pins-screens.md §2.11). A battle the panel cannot save (no scenario identity) advances at once.
+    if (yes && openSaveAs(ctx, OverlayTransition::kOpenResult)) return;
+    openResultScreen(ctx);  // No: push 0x3d7 @4c0895
+}
+
 void BattleScreen::onFlankWarningModalDismissed(AppContext& ctx) {
     const bool yes = confirmModal_->confirmed();
     closeModal();
@@ -1868,6 +1941,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         case ModalKind::kBoardExit:
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onBoardExitModalDismissed(ctx);
+            return;
+        case ModalKind::kCampaignSave:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onCampaignSaveModalDismissed(ctx);
             return;
         case ModalKind::kResupply:
         case ModalKind::kNone:

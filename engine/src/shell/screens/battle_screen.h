@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -385,6 +386,22 @@ public:
     // displayName before writing; this snapshot alone is not a loadable file.
     SaveGame buildSaveGame() const;
 
+    // Stage 39 B1: what a finished campaign battle records, 00430da0's accumulation (killed
+    // [7d0f70], wounded [7d0f78], VP [7d0fb0]) and 004aa710's history row (the scenario's
+    // full_filename and the side-absolute .BTL column, pins-flow.md §2, §3.6).
+    struct CampaignBattleResult {
+        std::string fullName;
+        int column = 3;
+        std::array<int, 2> killed{}, wounded{}, vp{};
+    };
+    // The two campaign calls a battle end makes: recordBattle (rules/campaign_run.h) when the result
+    // screen opens, continueCampaign (shell/campaign_flow.h) on its second click. Production uses the
+    // real functions; BattleScreenTestApi swaps them to observe the calls.
+    struct CampaignCalls {
+        std::function<void(CampaignRun&, const CampaignBattleResult&)> record;
+        std::function<void(AppContext&, int column)> advance;
+    };
+
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
     // model_.state.units index -- this scan needs org-table membership,
@@ -471,6 +488,8 @@ private:
     // scenario identity to save against; refusing here (coordinator ruling)
     // keeps an unloadable, unidentified save from ever reaching disk.
     std::optional<std::string> requireScenarioStem(AppContext& ctx) const;
+    // The overlay route a callback requests (pendingOverlay_; see the overlay section below).
+    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives, kOpenResult };
     // Stage 9 Task 4: Save As AND the unnamed-quick-save fallback both land
     // here -- builds the live SaveGame snapshot (buildSaveGame() +
     // scenarioStem), then opens LoadSaveShellScreen in Save mode as this
@@ -480,7 +499,13 @@ private:
     // established "keep the battle alive underneath" seam, battle_screen.h's
     // own Task 13 citation on Command Tent/Report). No-op (refuses via
     // requireScenarioStem's own notice) if the scenario has no identity.
-    void openSaveAs(AppContext& ctx);
+    // `onClose` is the overlay transition the panel's dismiss requests (a save or a cancel alike): kClose
+    // back to the battle, or kOpenResult after the campaign battle-end prompt. Returns false when the
+    // panel did not open.
+    bool openSaveAs(AppContext& ctx, OverlayTransition onClose = OverlayTransition::kClose);
+    // The live save snapshot both Save and Save As write: buildSaveGame() + the scenario stem + the
+    // campaign in progress. nullopt (after requireScenarioStem's notice) when the battle has no identity.
+    std::optional<SaveGame> snapshotForSave(AppContext& ctx) const;
     // Stage 9 Task 4: opens LoadSaveShellScreen in Load mode as this
     // screen's own overlay_ -- same "can't be a phase transition" reasoning
     // as openSaveAs, EXCEPT here backing out is always safe (Load mode's
@@ -523,12 +548,12 @@ private:
     // than swapped in as a ScreenManager phase precisely so the live
     // BattleState survives underneath -- every mid-battle route returns to the
     // tent or the battle; only the endgame report routes onward (to the main
-    // menu). While `overlay_` is set it swallows every event and paints over
+    // menu, or on through the campaign). While `overlay_` is set it swallows every event and paints over
     // the battle. Route callbacks defer their transition through
     // `pendingOverlay_` (applied AFTER the active overlay's handleEvent
     // returns) so a callback never reassigns `overlay_` out from under its own
     // running method.
-    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives };
+    // (OverlayTransition is declared above, before openSaveAs.)
     void openCommandTent(AppContext& ctx);
     // `returnTo` is the transition the report's dismiss requests. Defaults to
     // kOpenTent (the Command-Tent entry route -- gameplay.md §4's casualty/
@@ -539,10 +564,17 @@ private:
     void openCasualtyReport(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
     void openObjectivesReport(AppContext& ctx,
                               OverlayTransition returnTo = OverlayTransition::kOpenTent);
-    // Battle end (finishEndTurn's checkBattleEnd) -> the endgame report ->
-    // main menu. `end` supplies the win/lose reason for the turn-efficiency
-    // nudge; `totalTurns` is ui_ComputeTotalTurns()'s port.
+    // Battle end (finishEndTurn's checkBattleEnd, a board exit that empties a side): grades the
+    // battle, then, in a campaign, the string-651 save prompt (004c0800, pins-screens.md §2.11), else
+    // the result screen directly. `end` supplies the win/lose reason for the turn-efficiency nudge;
+    // `totalTurns` is ui_ComputeTotalTurns()'s port.
     void openEndgameReport(AppContext& ctx, const BattleEndResult& end, int totalTurns);
+    // The per-battle result screen (0x3d7, 0042d020). In a campaign it records the battle once (its
+    // WM_CREATE runs 00430da0, after the 651 save) and its second click continues the campaign;
+    // standalone, the second click returns to the main menu.
+    void openResultScreen(AppContext& ctx);
+    // The campaign record of the graded battle (endGrade_ must be set).
+    CampaignBattleResult campaignBattleResult() const;
     // Assembles the 10-row report's inputs from the live BattleState (the
     // display-vs-state layering: the screen never reaches into rules/).
     ReportInputs buildReportInputs(ReportMode mode, int totalTurns) const;
@@ -641,7 +673,7 @@ private:
     // 14 #10) is the second.
     enum class ModalKind {
         kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kFlankWarning,
-        kBoardExit
+        kBoardExit, kCampaignSave
     };
     // Sets the slot AND openModal_ together (and applies the shared
     // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
@@ -698,6 +730,11 @@ private:
     // (QUALITY-LEDGER S38-6: open it when the walk ends).
     void openBoardExitModal();
     void onBoardExitModalDismissed(AppContext& ctx);
+    // Stage 39 B1: the campaign battle-end save prompt, modal 0x66 -- 00483e50(0x66, 3, 4, "", string
+    // 651), empty title, Yes/No. Yes opens Save As, and the panel's close (a save, a cancel, a failed
+    // write) opens the result screen, as 0x9ccf's push of 0x3d7 sits outside both save branches; No
+    // opens the result screen.
+    void onCampaignSaveModalDismissed(AppContext& ctx);
     // 00491260 4915be / 00490430 490817: the pending order notice (title 382/385, body
     // 20/21/48) in the wood-styled turn modal; OK resolves the attack.
     void openOrderNotice();
@@ -959,6 +996,14 @@ private:
     // colors without reloading its assets.
     std::unique_ptr<Screen> overlay_;
     OverlayTransition pendingOverlay_ = OverlayTransition::kNone;
+    // Stage 39: the battle's grade once it has ended (openEndgameReport), read by the result screen
+    // after the campaign save prompt; and whether the campaign record has been made (once per battle:
+    // the original's possible re-accumulation on a re-entry to 0x3d7 is not ported, pins-flow.md §2).
+    std::optional<BattleGrade> endGrade_;
+    int endTotalTurns_ = 1;
+    bool campaignRecorded_ = false;
+    CampaignCalls campaignCalls_ = defaultCampaignCalls();
+    static CampaignCalls defaultCampaignCalls();
     std::array<Color, 256> battlePalette_{};
 
     // Stage 6 Task 14: the top drop-down menu bar (menu.md menu 102). Hidden by
