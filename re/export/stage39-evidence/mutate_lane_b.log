@@ -1,15 +1,28 @@
-# Run 2026-12-04 on lane B @ 9f482e9 (stage39-b). The seam leaves recordBattle,
-# outcomeColumn and continueCampaign undefined, so this run linked against uncommitted local bodies
-# (no-op record/continue; outcomeColumn = side == 0 ? tier : 6 - tier). The B1 tests observe both calls
-# through BattleScreenTestApi::setCampaignCallsForTest, so the verdicts do not depend on those bodies.
-baseline (no mutation), 'Stage 39*': PASS
+# Run 2026-12-04 on lane B (stage39-b, B1-B5 at 9f482e9). The seam leaves recordBattle, outcomeColumn
+# and continueCampaign undefined, so this run linked against uncommitted local bodies (no-op
+# record/continue; outcomeColumn = side == 0 ? tier : 6 - tier). The B1 tests observe both calls through
+# BattleScreenTestApi::setCampaignCallsForTest, so the verdicts do not depend on those bodies.
+# Each mutated file is touched after its write and its restore; failing cases are read from Catch2's XML.
+baseline (no mutation), '*Stage 39*': PASS
 KILLED    651 gate off: a campaign end skips the prompt  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+            failed: Stage 39 B1: a campaign battle end asks 651; No records the battle once and the second result click continues the campaign with its column
+            failed: Stage 39 B1: 651 Yes opens Save As; the panel's close opens the result screen and only then records (00430da0 runs at 0x3d7's WM_CREATE, after the save)
+            failed: Stage 39 B1: the AI does not play on under the 651 prompt
 KILLED    651 gate on for every battle  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+            failed: Stage 39 B1: a standalone battle end opens the result screen at once and records nothing
 KILLED    record-once guard removed  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+            failed: Stage 39 B1: the campaign record is made once per battle; a re-entry to the result screen does not record again (pins-flow.md §2's re-accumulation risk, not ported)
 KILLED    Yes does not wait for the save panel (records before the save)  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+            failed: Stage 39 B1: 651 Yes opens Save As; the panel's close opens the result screen and only then records (00430da0 runs at 0x3d7's WM_CREATE, after the save)
 KILLED    second click goes to the main menu in a campaign  [engine/src/shell/screens/battle_screen.cpp; tests 'Stage 39 B1:*']
+            failed: Stage 39 B1: a campaign battle end asks 651; No records the battle once and the second result click continues the campaign with its column
 KILLED    stage 2 keeps the stage-1 art  [engine/src/shell/screens/report_screen.cpp; tests '*Stage 39 B3:*']
+            failed: corpus: Stage 39 B3: result stage 1 paints only the outcome art; stage 2 the faded 2 art under the report (0042d020, pins-screens.md §2.2)
 KILLED    stage 1 draws the report text  [engine/src/shell/screens/report_screen.cpp; tests '*Stage 39 B3:*']
+            failed: corpus: Stage 39 B3: result stage 1 paints only the outcome art; stage 2 the faded 2 art under the report (0042d020, pins-screens.md §2.2)
 KILLED    result music sides swapped  [engine/src/shell/screens/report_screen.cpp; tests '*Stage 39 B3:*']
+            failed: Stage 39 B3: the result screen's music is MUSIC.TXT ids 7-11 by side and outcome (0042d020 WM_CREATE; pins-screens.md §2.2, §3)
 KILLED    briefing keeps the select-screen music  [engine/src/shell/screen_manager.cpp; tests 'Stage 39 B4:*']
+            failed: Stage 39 B4: the briefing plays MUSIC.TXT id 2 (Batcry_F.wav) on entry; the select screens keep id 1 (pins-screens.md §3, D5)
 9/9 killed
+after restore, '*Stage 39*': PASS

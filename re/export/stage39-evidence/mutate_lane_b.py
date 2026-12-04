@@ -8,6 +8,7 @@ A baseline run (no mutation) must pass first.
 """
 import pathlib
 import subprocess
+import xml.etree.ElementTree as ET
 import sys
 
 ROOT = pathlib.Path.cwd()
@@ -59,17 +60,22 @@ def run(cmd):
     return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
 
 
-def build_and_test(pattern):
+def build_and_test(pattern, path=None):
+    """Returns (verdict, failing test case names). Touches `path` first so a restore never skips a rebuild."""
+    if path:
+        (ROOT / path).touch()
     b = run(["cmake", "--build", "build", "-j10", "--target", "cwg2_tests"])
     if b.returncode != 0:
-        return "BUILD-FAIL"
-    t = run(["./build/cwg2_tests", pattern])
-    return "PASS" if t.returncode == 0 else "FAIL"
+        return "BUILD-FAIL", []
+    t = run(["./build/cwg2_tests", pattern, "-r", "xml"])
+    failed = [tc.get("name") for tc in ET.fromstring(t.stdout).iter("TestCase")
+              if tc.find("OverallResult").get("success") != "true"]
+    return ("PASS" if t.returncode == 0 else "FAIL"), failed
 
 
 def main():
-    base = build_and_test("Stage 39*")
-    print(f"baseline (no mutation), 'Stage 39*': {base}")
+    base, _ = build_and_test("*Stage 39*")
+    print(f"baseline (no mutation), '*Stage 39*': {base}")
     if base != "PASS":
         print("baseline is not green; stopping")
         return 1
@@ -82,14 +88,18 @@ def main():
             continue
         p.write_text(text.replace(old, new))
         try:
-            result = build_and_test(pattern)
+            result, cases = build_and_test(pattern, path)
         finally:
             run(["git", "checkout", "--", path])
+            (ROOT / path).touch()
         verdict = "KILLED" if result == "FAIL" else ("BUILD-FAIL" if result == "BUILD-FAIL" else "SURVIVED")
         killed += verdict == "KILLED"
         print(f"{verdict:9} {name}  [{path}; tests '{pattern}']")
+        for c in cases:
+            print(f"            failed: {c}")
     print(f"{killed}/{len(MUTANTS)} killed")
-    run(["cmake", "--build", "build", "-j10", "--target", "cwg2_tests"])  # leave the tree built clean
+    final, _ = build_and_test("*Stage 39*")  # leave the tree built clean, and green
+    print(f"after restore, '*Stage 39*': {final}")
     return 0 if killed == len(MUTANTS) else 1
 
 
