@@ -17,8 +17,9 @@ inline constexpr int kOutcomeRouted = 2;
 inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
 // Port-only: the unit left the board through its supply hex ('E', 0044cfa0; rules/board_exit.h). The
 // original deletes the record (0046c670 at 44d075); the port keeps the slot with this outcome and
-// men 0. Not a casualty. No original writer of +0xac stores 6.
-inline constexpr int kOutcomeExited = 6;
+// men 0. Not a casualty. Negative because +0xac can hold any count >= 0: besides 0..5, 0048c510's
+// 48cd74 quirk stores a defender's men lost there (melee_resolution.cpp applyAttackerOutcome).
+inline constexpr int kOutcomeExited = -1;
 
 // The cell owner byte's "nobody" value: the grid reset 0049a090 stores it in every cell (49a19a) and
 // .MHX field 7 carries it; no battle-time writer stores it.

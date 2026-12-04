@@ -3621,7 +3621,7 @@ fatigue readers and the three callers).
 - **Tail store, `45cbaf` / `45cbc7`.** `45cbae push ebx; 45cbaf call 00467860; 45cbc7 mov
   [ebp+ecx+0x7c], eax`, after the `004af080` call (`45cb75`) and the conditional `0045d5d0` call
   (`45cb95..45cbab`, which joins at `45cbae`). So it reads the final hex and every stat change the move
-  made. Two exits skip it: the `ret` at `45cb35` (the board exit, #76) and `45cc0a xor eax, eax` (the
+  made. Two exits skip it: the Yes branch of the board exit (#76; it returns at `45cb26`/`45cb35`, pins-vp §6) and `45cc0a xor eax, eax` (the
   return that reports no move).
 - **Why `45c218` is not ported.** Between the two stores the only `+0x7c` readers are the march-fatigue
   pair, called per step at `45c633` (`0045e100`, reads `+0x7c` at `45e1ee`) and `45c644` (`0045df00`,

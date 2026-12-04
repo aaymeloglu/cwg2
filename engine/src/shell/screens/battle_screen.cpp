@@ -1571,9 +1571,9 @@ void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
     if (hud_.lastSelected(side) == unitIdx) hud_.noteSelection(side, -1);
     input_.resetCharge(side);
     input_.recomputeMoveRange();
-    // 0046c670's tail (46c810): the exit emptied the side, which loses. As the rally sweep's delete
-    // (#83, deviations 2 and 3), the battle ends at once; the nested advance's accrual is skipped
-    // ([0x4ed160] = 1), so the report opens straight from here.
+    // 0046c670's tail (46c810): the exit emptied the side, which loses. DEVIATION (#83): as for the
+    // rally sweep's delete (deviations 2 and 3), the battle ends at once in either phase. The nested
+    // advance runs with [0x4ed160] = 1, which skips the accrual, so the report opens straight from here.
     if (exited->sideEliminated)
         openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kOwnEliminated, 1 - side},
                           battleTurnCount(ctx.paths, model_.set.info));

@@ -149,7 +149,8 @@ TEST_CASE("#76 'E' adds the live value to both accumulators, not pts_from_VPs, a
         CHECK(f.state.vpFromHexes == std::array<int, 2>{7, 3});
         // 0046c670: gone from the roster and the board; 0044cfa0 writes no loss tally and 00494750 no pool.
         const BattleUnit& u = f.state.units[0];
-        CHECK(u.outcomeCode == 6);
+        CHECK(u.outcomeCode == kOutcomeExited);
+        CHECK(kOutcomeExited < 0);  // +0xac holds any count >= 0 (the 48cd74 quirk); no collision
         CHECK(u.men == 0);
         CHECK(f.state.removedFromRoster(u));
         CHECK_FALSE(BattleState::occupiesBoard(u));

@@ -49,8 +49,10 @@ struct BoardExitResult {
 //     written, so it is not a casualty (§6.6). The org carry-over of its men is not ported;
 //   - 'E' is built non-undoable (44c260, byte 3 = 2) and input_SubmitCommand commits the pending
 //     undo snapshot first (0044bbd0), so nothing before the exit can be undone: `undo` is cleared;
-//   - 0046c670's tail ends the battle when the side has no unit left (46c810). As the rally sweep's
-//     delete (#83), the port tests the deleted unit's own side (deviation 3) and reports the end.
+//   - 0046c670's tail ends the battle when the side has no unit left (46c810). DEVIATION (#83): as for
+//     the rally sweep's delete, the port tests the deleted unit's own side (the original reads the next
+//     record's, 46c7e4..46c7fb, deviation 3) and the caller ends the battle in either phase
+//     (deviation 2).
 BoardExitResult applyBoardExit(BattleState& state, int unitIdx, const ScenarioMap& map, UndoStack* undo);
 
 }  // namespace cwg2

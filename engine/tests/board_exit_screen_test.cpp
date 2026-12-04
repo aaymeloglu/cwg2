@@ -100,7 +100,7 @@ TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, selection c
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes (6)
     CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
     const BattleState& st = s.model().state;
-    CHECK(st.units[0].outcomeCode == 6);
+    CHECK(st.units[0].outcomeCode == kOutcomeExited);
     CHECK(st.units[0].men == 0);
     CHECK(st.unitsAt(506).empty());
     CHECK(st.vpAccrued[0] == vp[0] + 40);
