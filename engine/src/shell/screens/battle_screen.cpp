@@ -538,7 +538,7 @@ EndedBattle BattleScreen::endedBattle() const {
     // The scenario level, branches and ranks come from this battle's set: advanceCampaign has moved
     // the run's stem by the time the pass runs.
     return EndedBattle{model_.state, rng_,
-                       InterludeInputs{model_.set.info.level, model_.set.branches, model_.set.ranks}};
+                       InterludeInputs{model_.set.info.level, model_.set.branches, model_.set.ranks, 0, 0}, {}};
 }
 
 void BattleScreen::openResultScreen(AppContext& ctx) {

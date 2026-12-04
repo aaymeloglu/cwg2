@@ -18,4 +18,25 @@ void vacateStandIns(BattleState& state);
 // the battle's mints. Runs after the hospital pass.
 void foldBattleIntoArmy(CampaignArmy& army, const BattleState& state);
 
+// Stage 41 (campaign PR 2b). Port-only, by org index: the men this battle's units started with
+// and ended with, summed over the same units. Growth measures an org's loss with them in place of
+// f13/f14 when `start` > 0 (DEVIATION #206); it lives on the parked battle from the write-back to
+// growth, and is not saved.
+struct OrgGrowthMen {
+    int start = 0;
+    int end = 0;
+    bool operator==(const OrgGrowthMen&) const = default;
+};
+
+// 004adf70's unit pass, 004ae1d0 for every unit slot (removed ones first, then units, then the
+// pending reinforcements; pins-gaps §1.6): org f14 := the unit's men (menAtRemoval when set), f23
+// := its combat counter, f24 := 1, on army.orgs[unit.orgIdx]. Then f23 := 0 for every org no unit
+// names (DEVIATION #190), then aggregateBrigade at scale 3. Returns the per-org men pair, sized to
+// army.orgs. Runs first in closeEndedBattle.
+std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState& state, int scenarioLevel);
+
+// 004ae0a0 at scale 3 (pins-writeback §3): every level-2 org's f13/f14 become the sums over its
+// level-3 orgs, f23 their rounded mean, f24 their OR; the men pair sums the same rows.
+void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen);
+
 }  // namespace cwg2

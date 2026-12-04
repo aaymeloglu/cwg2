@@ -130,7 +130,7 @@ Pass build(const Army& a, int scenarioLevel = 2) {
     p.set.ranks = shippedRanks();
     p.st = buildBattleState(p.set);
     p.army = CampaignArmy{p.set.roster.orgs, p.set.roster.leaders};
-    p.in = InterludeInputs{scenarioLevel, p.set.branches, p.set.ranks};
+    p.in = InterludeInputs{scenarioLevel, p.set.branches, p.set.ranks, 0, 0};
     return p;
 }
 

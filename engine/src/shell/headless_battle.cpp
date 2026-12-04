@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "gamedata/game_set.h"
+#include "rules/campaign_growth.h"
 #include "shell/campaign_flow.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_screen.h"
@@ -103,6 +104,8 @@ HeadlessCampaignResult playCampaign(AppContext& ctx, const std::filesystem::path
             b.result.endedBattle.reset();
             try {
                 closeEndedBattle(run);
+                // The hospital report's done (no screen here): growth, then the reload (pins-gaps §1.1).
+                growEndedBattle(run);
             } catch (const std::exception& e) {
                 out.error = b.stem + ": the battle end failed: " + e.what();
                 out.battles.push_back(std::move(b));

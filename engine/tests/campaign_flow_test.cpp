@@ -386,7 +386,7 @@ bool reloadStubbed(const GameDataPaths& paths) { return compactWeapons(loadArmyT
 CampaignRun endedLees(const GameDataPaths& paths, uint32_t seed) {
     CampaignRun run = handRun(0, "2fred3h");
     const ScenarioSet set = loadFirstCampaignBattle(paths, findScenarioManifestByStem(paths, "Chance2h"), run);
-    EndedBattle ended{buildBattleState(set), StdRng(seed), InterludeInputs{set.info.level, set.branches, set.ranks}};
+    EndedBattle ended{buildBattleState(set), StdRng(seed), InterludeInputs{set.info.level, set.branches, set.ranks, 0, 0}, {}};
     for (size_t i = 0; i < ended.state.leaders.size(); i += 7) ended.state.leaders[i].health = 45;
     run.endedBattle = std::move(ended);
     return run;

@@ -120,4 +120,11 @@ void foldBattleIntoArmy(CampaignArmy& army, const BattleState& state) {
     }
 }
 
+// Stage 41 seam: lane C implements these (plan, lane C).
+std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState&, int) {
+    return std::vector<OrgGrowthMen>(army.orgs.size());
+}
+
+void aggregateBrigade(CampaignArmy&, std::vector<OrgGrowthMen>&) {}
+
 }  // namespace cwg2

@@ -82,6 +82,8 @@ bool slotHoldsId(const BattleState& s, int slotIdx, int id) {
     return validLeader(s, slotIdx) && s.leaders[size_t(slotIdx)].id == id;
 }
 
+}  // namespace
+
 // Leader +0x9c at the interlude: the resolver's final pass (00408b70, decomp) flags the commander
 // (+0x68) of every org a unit's f22 (+0xc4) names. The port has no in-play detach (0046bc16,
 // 0044d610 and 004165ba are not ported), so the units' attachedOrgIdx is the resolver's input.
@@ -99,6 +101,8 @@ std::vector<bool> attachedCommanders(const BattleState& s) {
     return flag;
 }
 
+namespace {
+
 class HospitalPass {
 public:
     HospitalPass(BattleState& s, const CampaignArmy& army, const InterludeInputs& in, Rng& rng)
@@ -114,7 +118,7 @@ public:
         deathsAndRetirements();
         newHospitalisations();
         for (LeaderState& l : s_.leaders) l.woundedThisBattle = false;  // 4ac72c..4ac747
-        return InterludeReport{text_};
+        return InterludeReport{text_, {}, {}};
     }
 
 private:

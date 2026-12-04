@@ -45,8 +45,8 @@ Out:
      (arrived or not, removed or not) names the org by f1, or the org is an ancestor (`+0x94`, `+0x9c`, or at scale
      3 the brigade `+0xa4`) of one that does.
    - The leader loop needs no extra gate: an idle commander's org has f23 0, so n is 0.
-3. **#206 (b), Andy.** `004aae70` reads a port-only pair, `OrgRecord::growthStart` and `growthEnd`, in place
-   of f13 and f14, whenever `growthStart > 0`. Otherwise it falls back to f13/f14, faithfully.
+3. **#206 (b), Andy.** `004aae70` reads a port-only pair, `OrgGrowthMen{start, end}` by org index (the write-back
+   returns it, and it lives on the parked `EndedBattle::growthMen`), in place of f13 and f14, whenever `start > 0`. Otherwise it falls back to f13/f14, faithfully.
    - The write-back zeroes the pair for every org. Each unit adds its starting men to its org's `growthStart`, and
      its men at the end (`menAtRemoval` when set) to `growthEnd`. Both sides are summed over the same units, so an
      org named by two units is consistent.
@@ -92,7 +92,7 @@ baselines it moves, with each classed.
 
 Commit 2, one that compiles and links with default bodies:
 - `BattleUnit::combatCounter` (0), `menAtRemoval` (−1) and `menAtStart` (0) (`rules/battle_state.h`).
-- `OrgRecord::growthStart` and `growthEnd` (port-only, 0).
+- `OrgGrowthMen` and `EndedBattle::growthMen` (port-only; not on `OrgRecord`, so army equality and the save are untouched).
 - `InterludeInputs` gains `lyear` and `totalTurns`; `InterludeReport` gains `leaderDeltas` and `orgDeltas` (PI §8
   layout) (`rules/campaign_interlude.h`).
 - `attachedCommanders` exported (`campaign_interlude.h`).

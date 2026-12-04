@@ -10,6 +10,7 @@
 #include "gamedata/campaign.h"
 #include "gamedata/game_set.h"
 #include "rules/campaign_army.h"
+#include "rules/campaign_growth.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
 
@@ -175,7 +176,9 @@ void continueAfterHospitalReport(AppContext& ctx) {
         abandonCampaign(ctx, "The campaign cannot continue: there is no ended battle to carry the army from.");
         return;
     }
-    // 0x3d8 done -> the Armory's pass-through (pins-reload §9) -> 004aa7d0 -> 0x3e2.
+    // 0x3d8 done: growth 004aab80 on the parked battle (pins-gaps §1.1), then the Armory's
+    // pass-through (pins-reload §9) -> 004aa7d0 -> 0x3e2.
+    growEndedBattle(*ctx.campaign);
     std::string error;
     const bool staged = stageBattle(
         ctx, ctx.campaign->currentStem,

@@ -9,6 +9,7 @@
 #include "rules/battle_state.h"
 #include "rules/campaign_army.h"
 #include "rules/campaign_interlude.h"
+#include "rules/campaign_writeback.h"
 #include "rules/rng.h"
 
 namespace cwg2 {
@@ -38,6 +39,8 @@ struct EndedBattle {
     // The hospital pass's other inputs, scenario level included, captured from the fought
     // scenario before advanceCampaign moves the stem.
     InterludeInputs inputs;
+    // Stage 41: the write-back's per-org men pair (writeBackUnits), read by growth.
+    std::vector<OrgGrowthMen> growthMen;
 };
 
 struct CampaignRun {
