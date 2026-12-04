@@ -8,6 +8,7 @@
 
 #include "gamedata/game_set.h"
 #include "rules/campaign_army.h"
+#include "rules/combat_basics.h"
 
 using namespace cwg2;
 
@@ -315,4 +316,239 @@ TEST_CASE("mergeLeaders: first match; kept whole, minted replaced, new appended 
     CHECK(a.leaders[0].health == 40);
     CHECK(a.leaders[1] == file1);
     CHECK(a.leaders[2].name == "First");
+}
+
+namespace {
+
+// Records each roll's bounds and answers from a script (lo when the script runs out).
+class ScriptRng final : public Rng {
+public:
+    explicit ScriptRng(std::vector<int> answers = {}) : answers_(std::move(answers)) {}
+    int roll(int lo, int hi) override {
+        calls.push_back({lo, hi});
+        return next_ < answers_.size() ? answers_[next_++] : lo;
+    }
+    std::vector<std::pair<int, int>> calls;
+
+private:
+    std::vector<int> answers_;
+    size_t next_ = 0;
+};
+
+// Weapon rows 0..3: row 0 and 1 of type 1001, row 2 of 1002, row 3 of 1001 (supply 6).
+std::vector<CompactWeapon> weaponRows() {
+    return {{101, 0, 1001, 8}, {102, 0, 1001, 8}, {201, 0, 1002, 8}, {103, 0, 1001, 6}};
+}
+
+// Brigade 100 (level 2, side `side`) with `n` regiments 101.. (level 3, f17 = 100).
+CampaignArmy brigadeOf(int n, int side = 0) {
+    CampaignArmy a;
+    OrgRecord b = org(100, 5000, kEmptyPool, 1001, side);
+    b.orgLevel = 2;
+    b.brigadeOrgId = 100;
+    b.weaponId = 102;  // row 1
+    b.f6 = 70;
+    b.f7 = 60;
+    b.f8 = 90;
+    b.f9 = 50;
+    b.f10 = 40;
+    b.f11 = 8;
+    b.men = 1000;
+    b.f14 = 900;
+    a.orgs.push_back(b);
+    for (int k = 0; k < n; ++k) {
+        OrgRecord r = org(101 + k, 5001 + k, kEmptyPool, 1001, side);
+        r.orgLevel = 3;
+        r.brigadeOrgId = 100;
+        r.f8 = 33;
+        a.orgs.push_back(r);
+    }
+    return a;
+}
+
+}  // namespace
+
+TEST_CASE("compactWeapons keeps WEAPON.TXT's rows with atoi 1..9999, in file order (00406960)",
+          "[stage40][army][regen]") {
+    SpreadTable t;
+    t.header = {"ID", "Side", "UnitType", "Weapon Name", "Nickname", "Power", "HandtoHand", "Morale effect",
+                "Full Supply"};
+    t.rows = {{"Confederate Infantry", "", "", "", "", "", "", "", ""},
+              {"101", "0", "1001", "a", "a", "1", "1", "1", "8"},
+              {";", ";", ";", "b", "b", "1", "1", "1", "8"},
+              {"550", "1", "2002", "c", "c", "1", "1", "1", "6"},
+              {"10000", "1", "2002", "d", "d", "1", "1", "1", "6"}};
+    const std::vector<CompactWeapon> w = compactWeapons(t);
+    REQUIRE(w.size() == 2);
+    CHECK(w[0].id == 101);
+    CHECK(w[0].unitTypeId == 1001);
+    CHECK(w[0].fullSupply == 8);
+    CHECK(w[1].id == 550);
+    CHECK(w[1].side == 1);
+    CHECK(w[1].unitTypeId == 2002);
+    CHECK(w[1].fullSupply == 6);
+}
+
+TEST_CASE("resolveOrgWeapons joins f4 by first match", "[stage40][army][regen]") {
+    CampaignArmy a = brigadeOf(0);
+    a.orgs.push_back(org(300, 5000));
+    a.orgs.back().weaponId = 999;
+    const std::vector<CompactWeapon> w = {{101, 0, 1001, 8}, {102, 0, 1001, 8}, {102, 0, 1002, 8}};
+    CHECK(resolveOrgWeapons(a, w) == std::vector<int>{1, -1});
+}
+
+TEST_CASE("regeneration's one-regiment brigade is a straight copy with f8 := 99 and no draws (4ace6e)",
+          "[stage40][army][regen]") {
+    CampaignArmy a = brigadeOf(1);
+    a.orgs[1].unitTypeId = 1002;
+    const auto weapons = weaponRows();
+    std::vector<int> orgWeapons = resolveOrgWeapons(a, weapons);
+    CrtRng rng(1);
+    const std::vector<int> regs = regenerateRegiments(a, weapons, orgWeapons, rng);
+    CHECK(regs == std::vector<int>{1});
+    CHECK(rng.draws() == 0);
+    const OrgRecord& b = a.orgs[0];
+    const OrgRecord& r = a.orgs[1];
+    CHECK(r.f8 == 99);
+    CHECK(r.f6 == b.f6);
+    CHECK(r.f7 == b.f7);
+    CHECK(r.f9 == b.f9);
+    CHECK(r.f10 == b.f10);
+    CHECK(r.f11 == b.f11);
+    CHECK(r.men == b.men);
+    CHECK(r.f14 == b.f14);
+    CHECK(r.unitTypeId == b.unitTypeId);
+    CHECK(r.weaponId == b.weaponId);
+    CHECK(orgWeapons[1] == orgWeapons[0]);
+    CHECK(r.leaderId == 5001);  // not copied
+}
+
+TEST_CASE("regeneration draws f6, f7, f9, f10, weapon, men per regiment; the last draws no men (004acd40)",
+          "[stage40][army][regen]") {
+    for (const int side : {0, 1}) {
+        CampaignArmy a = brigadeOf(3, side);
+        const auto weapons = weaponRows();
+        std::vector<int> orgWeapons = resolveOrgWeapons(a, weapons);
+        ScriptRng rng;  // answers lo: every symmetric draw lands at base - spread, every signed one at +0
+        ReloadCounts c;
+        const std::vector<int> regs = regenerateRegiments(a, weapons, orgWeapons, rng, &c);
+        CHECK(regs == std::vector<int>{1, 2, 3});
+        CHECK(c.draws == 17);
+        REQUIRE(rng.calls.size() == 17);  // 6n - 1
+        const int s6 = side == 0 ? 10 : 5, s9 = side == 0 ? 4 : 2, sw = side == 0 ? 2 : 1;
+        const int share = 333, m = side == 0 ? 167 : 83;  // round(1000 / 3), round(1000 / 3 * 0.5|0.25)
+        using P = std::pair<int, int>;
+        // Regiment 0: every draw symmetric.
+        CHECK(rng.calls[0] == P{70 - s6, 70 + s6});
+        CHECK(rng.calls[1] == P{60 - s6, 60 + s6});
+        CHECK(rng.calls[2] == P{50 - s9, 50 + s9});
+        CHECK(rng.calls[3] == P{40 - s9, 40 + s9});
+        CHECK(rng.calls[4] == P{1 - sw, 1 + sw});
+        CHECK(rng.calls[5] == P{share - m, share + m});
+        // Regiment 1: running sums exist, so the stat and men draws are rand() % spread; the weapon
+        // draw stays symmetric.
+        CHECK(rng.calls[6] == P{0, s6 - 1});
+        CHECK(rng.calls[7] == P{0, s6 - 1});
+        CHECK(rng.calls[8] == P{0, s9 - 1});
+        CHECK(rng.calls[9] == P{0, s9 - 1});
+        CHECK(rng.calls[10] == P{1 - sw, 1 + sw});
+        CHECK(rng.calls[11] == P{0, m - 1});
+        // Regiment 2 (last): no men draw.
+        CHECK(rng.calls[16] == P{1 - sw, 1 + sw});
+        // Regiment 0 sits at base - spread; the running mean is then below the base, so regiment 1
+        // goes up (+0 here) to the base.
+        CHECK(a.orgs[1].f6 == 70 - s6);
+        CHECK(a.orgs[2].f6 == 70);
+        CHECK(a.orgs[1].men == share - m);
+        CHECK(a.orgs[2].men == share);
+        CHECK(a.orgs[3].men == 1000 - (share - m) - share);  // the remainder
+        CHECK(a.orgs[1].f14 == roundHalfAway(900.0 / 1000 * (share - m)));
+        // f8 is not written for n >= 2; the type is the brigade's.
+        CHECK(a.orgs[1].f8 == 33);
+        CHECK(a.orgs[1].unitTypeId == 1001);
+    }
+}
+
+TEST_CASE("regeneration's sums take values before the clamp, and the sign follows the running mean",
+          "[stage40][army][regen]") {
+    CampaignArmy a = brigadeOf(2);
+    a.orgs[0].f6 = 95;
+    const auto weapons = weaponRows();
+    std::vector<int> orgWeapons = resolveOrgWeapons(a, weapons);
+    // Regiment 0's f6 draws 105 (clamped to 99, summed as 105): the mean is above 95, so regiment 1
+    // goes down by its draw (3).
+    ScriptRng rng({105, 60, 50, 40, 1, 500, 3});
+    regenerateRegiments(a, weapons, orgWeapons, rng);
+    CHECK(a.orgs[1].f6 == 99);
+    CHECK(a.orgs[2].f6 == 92);
+}
+
+TEST_CASE("regeneration keeps a drawn weapon row only inside the table and of the brigade's type",
+          "[stage40][army][regen]") {
+    const auto weapons = weaponRows();
+    const auto weaponAfter = [&](int drawn) {
+        CampaignArmy a = brigadeOf(2);
+        std::vector<int> orgWeapons = resolveOrgWeapons(a, weapons);
+        ScriptRng rng({70, 60, 50, 40, drawn});
+        regenerateRegiments(a, weapons, orgWeapons, rng);
+        return std::pair{orgWeapons[1], a.orgs[1].weaponId};
+    };
+    CHECK(weaponAfter(3) == std::pair{3, 103});  // type 1001: taken
+    CHECK(weaponAfter(2) == std::pair{1, 102});  // type 1002: the brigade's
+    CHECK(weaponAfter(0) == std::pair{1, 102});  // row 0 is never taken
+    CHECK(weaponAfter(4) == std::pair{1, 102});  // past the table
+    // f11 is capped at the regiment's own row's Full Supply.
+    CampaignArmy a = brigadeOf(2);
+    std::vector<int> orgWeapons = resolveOrgWeapons(a, weapons);
+    ScriptRng rng({70, 60, 50, 40, 3});
+    regenerateRegiments(a, weapons, orgWeapons, rng);
+    CHECK(a.orgs[1].f11 == 6);
+    CHECK(a.orgs[2].f11 == 8);
+}
+
+TEST_CASE("regeneration walks brigades in table order and leaves childless ones alone", "[stage40][army][regen]") {
+    CampaignArmy a = brigadeOf(2);
+    OrgRecord lone = org(400, 5009);
+    lone.orgLevel = 2;
+    a.orgs.push_back(lone);
+    const auto weapons = weaponRows();
+    std::vector<int> orgWeapons = resolveOrgWeapons(a, weapons);
+    CrtRng rng(7);
+    ReloadCounts c;
+    CHECK(regenerateRegiments(a, weapons, orgWeapons, rng, &c) == std::vector<int>{1, 2});
+    CHECK(c.brigades == 2);
+    CHECK(c.brigN0 == 1);
+    CHECK(c.brigN2plus == 1);
+    CHECK(rng.draws() == 11);
+}
+
+TEST_CASE("copyOrgToUnits gives each unit its org's weapon, leader, f6/f7, f9/f10 and Full Supply (004ad3b0)",
+          "[stage40][army][regen]") {
+    CampaignArmy a = brigadeOf(1);
+    a.orgs[1].weaponId = 103;
+    a.orgs[1].leaderId = 5555;
+    a.orgs[1].f6 = 11;
+    a.orgs[1].f7 = 12;
+    a.orgs[1].f9 = 13;
+    a.orgs[1].f10 = 14;
+    const auto weapons = weaponRows();
+    std::vector<int> orgWeapons = resolveOrgWeapons(a, weapons);
+    UnitRecord u;
+    u.orgNodeId = 101;
+    u.men = 321;
+    u.formation = 1;
+    u.supply = 2;
+    std::vector<UnitRecord> units{u};
+    ReloadCounts c;
+    copyOrgToUnits(a, orgWeapons, units, weapons, &c);
+    CHECK(units[0].weaponId == 103);
+    CHECK(units[0].leaderId == 5555);
+    CHECK(units[0].u7 == 11);
+    CHECK(units[0].u8 == 12);
+    CHECK(units[0].stat10 == 13);
+    CHECK(units[0].stat11 == 14);
+    CHECK(units[0].supply == 6);
+    CHECK(units[0].men == 321);  // men, formation and position stay .UDT's
+    CHECK(units[0].formation == 1);
+    CHECK(c.unitsOnLevel3 == 1);
 }

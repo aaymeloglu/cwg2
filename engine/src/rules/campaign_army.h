@@ -66,6 +66,11 @@ struct ReloadCounts {
     int poolAdd = 0, poolDup = 0, poolFull = 0;
     // mergeLeaders.
     int ldrKept = 0, ldrReplaceMinted = 0, ldrAppend = 0;
+    // regenerateRegiments: level-2 orgs by regiment count n, the 6n - 1 draws of each n >= 2, and
+    // brigades whose collected list disagrees with n (assert 0x44a).
+    int brigades = 0, brigN0 = 0, brigN1 = 0, brigN2plus = 0, draws = 0, assert44a = 0;
+    // copyOrgToUnits: units, those on a level-3 org, those whose org id resolves nowhere (assert 0x4b5).
+    int units = 0, unitsOnLevel3 = 0, assert4b5 = 0;
     bool operator==(const ReloadCounts&) const = default;
 };
 
@@ -84,14 +89,21 @@ void mergeLeaders(CampaignArmy& army, const std::vector<LeaderRecord>& next, Rel
 // BattleState built over the army with no units; then folded back.
 void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng);
 
+// Org +0x60, each org's index into compactWeapons: 00408b70's weapon join by f4, first match (it
+// breaks); -1 when f4 names no row. The original re-derives it at every resolve. Regeneration
+// writes a regiment's drawn row, which the org->unit copy then reads before the next resolve.
+std::vector<int> resolveOrgWeapons(const CampaignArmy& army, const std::vector<CompactWeapon>& weapons);
+
 // 004acd00 -> 004acd40 -> 004ad320 (pins-reload §5, §12 item 3): brigades in table order regenerate
-// their regiments.
-void regenerateRegiments(CampaignArmy& army, const std::vector<CompactWeapon>& weapons, Rng& rng);
+// their regiments. `orgWeapons` is resolveOrgWeapons' column, updated for each regenerated
+// regiment. Returns the regenerated regiments' org indices, in regeneration order.
+std::vector<int> regenerateRegiments(CampaignArmy& army, const std::vector<CompactWeapon>& weapons,
+                                     std::vector<int>& orgWeapons, Rng& rng, ReloadCounts* counts = nullptr);
 
 // 004ad3b0 (pins-reload §6): each unit takes its org's weapon, leader, f6/f7 (cols 7/8), f9/f10
-// (cols 10/11) and the weapon's Full Supply.
-void copyOrgToUnits(const CampaignArmy& army, std::vector<UnitRecord>& units,
-                    const std::vector<CompactWeapon>& weapons);
+// (cols 10/11) and the Full Supply of the org's weapon row (`orgWeapons`, as regeneration left it).
+void copyOrgToUnits(const CampaignArmy& army, const std::vector<int>& orgWeapons, std::vector<UnitRecord>& units,
+                    const std::vector<CompactWeapon>& weapons, ReloadCounts* counts = nullptr);
 
 // 004aa7d0 (pins-reload §1): the merges, the fill, the next .UDT, regeneration and the copy, in the
 // original's order. `next` is the next stem's files (loadRosterRecords). Returns the next battle's

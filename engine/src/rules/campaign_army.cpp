@@ -5,6 +5,9 @@
 #include <set>
 #include <unordered_map>
 
+#include "assets/parse_util.h"
+#include "rules/combat_basics.h"  // roundHalfAway
+
 // The next battle's reload 004aa7d0 (re/export/stage40-evidence/pins-reload.md). Section numbers
 // below are that file's.
 
@@ -208,7 +211,18 @@ ArmyTables loadArmyTables(const GameDataPaths& paths) {
     return t;
 }
 
-std::vector<CompactWeapon> compactWeapons(const SpreadTable&) { return {}; }
+std::vector<CompactWeapon> compactWeapons(const SpreadTable& weapons) {
+    const int id = findColumn(weapons, "ID"), side = findColumn(weapons, "Side");
+    const int type = findColumn(weapons, "UnitType"), supply = findColumn(weapons, "Full Supply");
+    std::vector<CompactWeapon> out;
+    for (size_t r = 0; r < weapons.rows.size(); ++r) {
+        if (!legendGatedRowKey(weapons.rows[r], 10000)) continue;  // 00406960: atoi 1..9999
+        const int row = int(r);
+        out.push_back({cellIntAt(weapons, row, id, 0), cellIntAt(weapons, row, side, 0),
+                       cellIntAt(weapons, row, type, 0), cellIntAt(weapons, row, supply, 0)});
+    }
+    return out;
+}
 
 void mergeOrgs(CampaignArmy& army, const std::vector<OrgRecord>& next, int playerSide, ReloadCounts* counts) {
     ReloadCounts scratch;
@@ -238,9 +252,170 @@ void mergeLeaders(CampaignArmy& army, const std::vector<LeaderRecord>& next, Rel
 
 void fillVacancies(CampaignArmy&, const ArmyTables&, Rng&) {}
 
-void regenerateRegiments(CampaignArmy&, const std::vector<CompactWeapon>&, Rng&) {}
+std::vector<int> resolveOrgWeapons(const CampaignArmy& army, const std::vector<CompactWeapon>& weapons) {
+    std::unordered_map<int, int> firstRow;
+    for (size_t w = 0; w < weapons.size(); ++w) firstRow.emplace(weapons[w].id, int(w));
+    std::vector<int> out;
+    out.reserve(army.orgs.size());
+    for (const OrgRecord& o : army.orgs) {
+        const auto it = firstRow.find(o.weaponId);
+        out.push_back(it == firstRow.end() ? -1 : it->second);
+    }
+    return out;
+}
 
-void copyOrgToUnits(const CampaignArmy&, std::vector<UnitRecord>&, const std::vector<CompactWeapon>&) {}
+std::vector<int> regenerateRegiments(CampaignArmy& army, const std::vector<CompactWeapon>& weapons,
+                                     std::vector<int>& orgWeapons, Rng& rng, ReloadCounts* counts) {
+    ReloadCounts scratch;
+    ReloadCounts& c = counts ? *counts : scratch;
+    std::vector<OrgRecord>& orgs = army.orgs;
+    // 00408b70's +0xa4: the LAST org whose id is f17 (no break). An unresolved f17 keeps the
+    // original's previous index; the port counts it under no brigade (corpus: never on a regiment,
+    // pins-reload §10).
+    std::unordered_map<int, int> lastById;
+    for (size_t j = 0; j < orgs.size(); ++j) lastById[orgs[j].id] = int(j);
+    // 0046c0f0's n per brigade index, and 4ace28's collected list per brigade id (+0xa0 == id, no
+    // level test), both in table order. Regeneration writes no id, level or f17, so both hold for
+    // the whole pass.
+    std::unordered_map<int, int> regimentCount;
+    std::unordered_map<int, std::vector<int>> collected;
+    for (size_t j = 0; j < orgs.size(); ++j) {
+        if (const auto it = lastById.find(orgs[j].brigadeOrgId); it != lastById.end() && orgs[j].orgLevel == 3)
+            ++regimentCount[it->second];
+        collected[orgs[j].brigadeOrgId].push_back(int(j));
+    }
+
+    std::vector<int> regenerated;
+    for (size_t p = 0; p < orgs.size(); ++p) {
+        if (orgs[p].orgLevel != 2) continue;  // 004acd00
+        ++c.brigades;
+        const OrgRecord b = orgs[p];
+        const int bWeapon = orgWeapons[p];
+        const int n = regimentCount[int(p)];
+        if (n == 0) {
+            ++c.brigN0;
+            continue;
+        }
+        std::vector<int> regiments;
+        for (const int j : collected[b.id])
+            if (j != int(p)) regiments.push_back(j);
+        // The original asserts 0x44a here; the port walks the first n when there are that many and
+        // skips the brigade otherwise. No shipped transition reaches it (pins-reload §10).
+        if (int(regiments.size()) != n) ++c.assert44a;
+        if (int(regiments.size()) < n) continue;
+        regiments.resize(size_t(n));
+
+        if (n == 1) {
+            // 4ace6e..4acf29: a straight copy, f8 := 99, no draws.
+            ++c.brigN1;
+            OrgRecord& r = orgs[size_t(regiments[0])];
+            r.f6 = b.f6;
+            r.f7 = b.f7;
+            r.f9 = b.f9;
+            r.f10 = b.f10;
+            r.f11 = b.f11;
+            r.men = b.men;
+            r.f14 = b.f14;
+            r.unitTypeId = b.unitTypeId;
+            r.weaponId = b.weaponId;
+            orgWeapons[size_t(regiments[0])] = bWeapon;
+            r.f8 = 99;
+            regenerated.push_back(regiments[0]);
+            continue;
+        }
+
+        ++c.brigN2plus;
+        // The four spreads are indexed by the brigade's side (4acd46..4acda1, 4acde7). A side other
+        // than 0/1 would read past them; never shipped (pins-reload §5 item 9), so the port skips it.
+        const int s = b.side;
+        if (s != 0 && s != 1) continue;
+        c.draws += 6 * n - 1;
+        constexpr int kWeaponSpread[2] = {2, 1};
+        constexpr int kStatSpread[2] = {10, 5};  // f6, f7
+        constexpr int kRatingSpread[2] = {4, 2};  // f9, f10
+        constexpr double kMenFraction[2] = {0.5, 0.25};
+        // 004ad320: once a running sum exists, the next value moves toward the base: up when the
+        // running mean is at or below it, else down. Otherwise symmetric about the base.
+        const auto draw = [&rng](int base, int i, int spread, int sum) {
+            if (sum != 0 && i != 0) {
+                const int sign = roundHalfAway(double(sum) / i) <= base ? 1 : -1;
+                // rand() % 0 is the original's integer divide by zero (a zero men spread with n >= 3,
+                // pins-reload §5 item 9); never shipped. The port keeps the base and draws nothing.
+                if (spread == 0) return base;
+                return base + sign * rng.roll(0, spread - 1);
+            }
+            return rng.roll(base - spread, base + spread);
+        };
+        const int menShare = roundHalfAway(double(b.men) / n);
+        const int menSpread = roundHalfAway(double(b.men) / n * kMenFraction[s]);  // 4ad1d7..4ad207
+        int s6 = 0, s7 = 0, s9 = 0, s10 = 0, sMen = 0;
+        for (int i = 0; i < n; ++i) {
+            const int j = regiments[size_t(i)];
+            OrgRecord& r = orgs[size_t(j)];
+            r.unitTypeId = b.unitTypeId;
+            // The sums take each value before its clamp (4acfea..4ad06b).
+            r.f6 = draw(b.f6, i, kStatSpread[s], s6);
+            s6 += r.f6;
+            r.f7 = draw(b.f7, i, kStatSpread[s], s7);
+            s7 += r.f7;
+            r.f9 = draw(b.f9, i, kRatingSpread[s], s9);
+            s9 += r.f9;
+            r.f10 = draw(b.f10, i, kRatingSpread[s], s10);
+            s10 += r.f10;
+            for (int* v : {&r.f6, &r.f7, &r.f9, &r.f10}) *v = std::clamp(*v, 1, 99);
+            // The weapon row: always the symmetric draw (sum 0). It is kept only inside the table, not
+            // row 0, and of the brigade's unit type (4ad123..4ad168); index 0 can never be drawn.
+            const int w = draw(std::max(bWeapon, 0), i, kWeaponSpread[s], 0);
+            if (w > 0 && w < int(weapons.size()) && weapons[size_t(w)].unitTypeId == b.unitTypeId) {
+                orgWeapons[size_t(j)] = w;
+                r.weaponId = weapons[size_t(w)].id;
+            } else {
+                orgWeapons[size_t(j)] = bWeapon;
+                r.weaponId = b.weaponId;
+            }
+            r.f11 = b.f11;  // capped at the regiment's weapon's Full Supply (4ad188..4ad1c5)
+            if (const int wr = orgWeapons[size_t(j)]; wr >= 0) r.f11 = std::min(r.f11, weapons[size_t(wr)].fullSupply);
+            // Men: the last regiment takes the remainder and draws nothing.
+            r.men = (n - i == 1) ? b.men - sMen : draw(menShare, i, menSpread, sMen);
+            sMen += r.men;
+            // fild/fidiv/fimul (4ad286..4ad2c9) on f13 before its clamp. b.f13 == 0 divides by zero in
+            // the original (never shipped); the port's f14 then takes the clamp below.
+            r.f14 = b.men != 0 ? roundHalfAway(double(b.f14) / b.men * r.men) : 0;
+            r.men = std::max(r.men, 1);
+            r.f14 = std::max(r.f14, 1);
+            regenerated.push_back(j);  // f8 is not written for n >= 2
+        }
+    }
+    return regenerated;
+}
+
+void copyOrgToUnits(const CampaignArmy& army, const std::vector<int>& orgWeapons, std::vector<UnitRecord>& units,
+                    const std::vector<CompactWeapon>& weapons, ReloadCounts* counts) {
+    ReloadCounts scratch;
+    ReloadCounts& c = counts ? *counts : scratch;
+    // The unit's org +0x08: 00408b70's unit join, the LAST org with the id (no break).
+    std::unordered_map<int, int> lastById;
+    for (size_t j = 0; j < army.orgs.size(); ++j) lastById[army.orgs[j].id] = int(j);
+    for (UnitRecord& u : units) {
+        ++c.units;
+        const auto it = lastById.find(u.orgNodeId);
+        if (it == lastById.end()) {
+            ++c.assert4b5;  // the original asserts 0x4b5; never shipped (pins-reload §10). Left as loaded.
+            continue;
+        }
+        const OrgRecord& o = army.orgs[size_t(it->second)];
+        if (o.orgLevel == 3) ++c.unitsOnLevel3;
+        u.weaponId = o.weaponId;
+        u.leaderId = o.leaderId;
+        u.u7 = o.f6;
+        u.u8 = o.f7;
+        u.stat10 = o.f9;
+        u.stat11 = o.f10;
+        // +0x9c = W[unit +0x68].+0x68 with unit +0x68 = org +0x60. An org whose weapon resolves nowhere
+        // has no row to read; the unit keeps its .UDT supply.
+        if (const int w = orgWeapons[size_t(it->second)]; w >= 0) u.supply = weapons[size_t(w)].fullSupply;
+    }
+}
 
 std::vector<UnitRecord> reloadRoster(CampaignArmy&, const RosterRecords& next, int, const ArmyTables&, Rng&) {
     return next.units;

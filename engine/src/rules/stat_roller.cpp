@@ -22,26 +22,18 @@ int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool hqNea
     }
 }
 
-namespace {
-// 004df000 (rand): the MSVC LCG step and its 15-bit result (4df005..4df026).
-int nextRand(unsigned& seed) {
-    seed = seed * 0x343fdu + 0x269ec3u;
-    return int((seed >> 16) & 0x7fffu);
-}
-}  // namespace
-
 int statRollValue(int i) {
-    unsigned seed = 0;  // srand(0), 466cb3
+    uint32_t seed = 0;  // srand(0), 466cb3
     int value = 0;
-    for (int k = 0; k <= i; ++k) value = nextRand(seed);
+    for (int k = 0; k <= i; ++k) value = crtRand(seed);
     return value;
 }
 
 int statRollSuccesses(int n, int p) {
-    unsigned seed = 0;  // srand(0), 466cb3: every call starts the same sequence
+    uint32_t seed = 0;  // srand(0), 466cb3: every call starts the same sequence
     int successes = 0;
     for (int i = 0; i < n; ++i)
-        if (nextRand(seed) % 100 < p) ++successes;  // 466cd4: strict
+        if (crtRand(seed) % 100 < p) ++successes;  // 466cd4: strict
     return successes;
 }
 
