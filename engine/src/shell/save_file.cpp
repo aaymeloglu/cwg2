@@ -197,7 +197,12 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         << "attackedfromdir=" << maskToStr(u.attackedFromDir) << "\n"
         << "defensesthisturn=" << u.defensesThisTurn << "\n"
         << "outcomecode=" << u.outcomeCode << "\n"
-        << "historystat=" << u.historyStat << "\n";
+        << "historystat=" << u.historyStat << "\n"
+        // Stage 41, under version 7 (save_file.h): +0xd4, which the original's .SAF writes as .udt f26
+        // (407eb8), and the port-only men at removal and at the battle's start.
+        << "combatcounter=" << u.combatCounter << "\n"
+        << "menatremoval=" << u.menAtRemoval << "\n"
+        << "menatstart=" << u.menAtStart << "\n";
 }
 
 BattleUnit parseUnit(const IniDoc& sec) {
@@ -229,6 +234,11 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.defensesThisTurn = readInt(sec, "defensesthisturn", u.defensesThisTurn);
     u.outcomeCode = readInt(sec, "outcomecode", u.outcomeCode);
     u.historyStat = readInt(sec, "historystat", u.historyStat);
+    // A file written before Stage 41 has none of the three: no combat yet counted, no removal
+    // recorded, and the saved men as the start.
+    u.combatCounter = readInt(sec, "combatcounter", u.combatCounter);
+    u.menAtRemoval = readInt(sec, "menatremoval", u.menAtRemoval);
+    u.menAtStart = readInt(sec, "menatstart", u.men);
     return u;
 }
 
@@ -547,6 +557,8 @@ void validateSaveState(const SaveGame& save) {
                         (unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size()),
                     "unit is attached to an absent org");
             require(unit.defensesThisTurn >= 0, "negative defenses this turn");
+            require(unit.combatCounter >= 0 && unit.menAtRemoval >= -1 && unit.menAtStart >= 0,
+                    "negative combat counter or recorded men");
         }
     }
     for (const auto& leader : state.leaders) require(side(leader.side), "invalid leader side");

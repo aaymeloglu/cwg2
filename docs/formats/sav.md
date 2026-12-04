@@ -34,14 +34,14 @@ Both shipped `.CPS` files (`TUTOR1.CPS`, `TUTOR2.CPS`) are 0 bytes — an empty 
 
 ## Native port saves
 
-The engine currently writes a separate version-5 INI format. This is not an
+The engine currently writes a separate version-7 INI format. This is not an
 importer for original saves. `[save]` names the version, scenario stem and
 display name; `[session]`, numbered unit/reinforcement/leader/`[org N]` sections,
 `[vp]`, `[rng]`, `[stacks]`, `[map]` and optional AI sections hold the resumed state.
 The native format reuses session key names where useful without claiming binary
 or semantic equivalence for every original field.
 
-Versions 1 to 5 are supported; any other version is an error. Unknown keys are
+Versions 1 to 7 are supported; any other version is an error. Unknown keys are
 ignored and absent optional fields retain defaults; malformed known numbers, invalid
 sides/indices and inconsistent stack membership are errors. A future incompatible
 format needs an explicit migration. Version 2 removes the per-unit `leaderpoolidx=`
@@ -86,6 +86,15 @@ keys from the Stage 40 seam on, so a version-6 file may carry them, and then kee
 file without them takes pins-writeback §9 (a)'s defaults: the scenario's org names, a leader row past the scenario's rows is a
 mint, no leader is wounded this battle, and `+0x84` is the scenario's, then the last org naming the
 leader in the saved table.
+
+Stage 41 adds three unit keys under version 7, on `[unit <i>]` and `[reinforcement <i>]` alike, with no
+version bump: `combatcounter=` (roster `+0xd4`, the combat counter the wrapper tails raise and the leader
+box's pips draw; the original's `.SAF` writes it as `.udt` f26, `407eb8`), `menatremoval=` (port-only: the
+men a unit had when the original deleted it from the roster while the port keeps the slot at 0 men, -1 for
+none) and `menatstart=` (port-only: the unit's men when the battle was built). A file without them reads
+counter 0, `menatremoval` -1 and `menatstart` equal to the saved `men=`. The restore keeps the saved values
+over the scenario's seed. An older version-7 build ignores the keys and loses the counts; there is no
+version bump.
 
 `[session] night=` records the day/night art flag at save time. Since Stage 36 (#146)
 the file parser still reads it into `SaveGame::night`, but the restore does not use it:
