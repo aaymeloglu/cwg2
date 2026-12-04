@@ -1,0 +1,24 @@
+== 2026-12-04 12:49 at 4bad6a2
+baseline [stage40][army]~[stage40-merge]: 20 test cases pass
+update-keeps-f21: killed by campaign_army_test.cpp
+update-keeps-f17: killed by campaign_army_test.cpp
+update-refreshes-f9: killed by campaign_army_test.cpp
+update-weapon-player-side: killed by campaign_army_test.cpp
+append-no-take: killed by campaign_army_test.cpp
+append-keeps-like-update: killed by campaign_army_test.cpp
+append-scans-itself: killed by campaign_army_test.cpp
+192-clears-org-1: killed by campaign_army_test.cpp
+192-no-clear: killed by campaign_army_test.cpp
+192-self-by-holder: killed by campaign_army_test.cpp
+== 2026-12-04 12:50 at 4bad6a2
+baseline [stage40][army]~[stage40-merge]: 20 test cases pass
+n1-no-f8: killed by campaign_army_test.cpp
+n1-draws: killed by campaign_army_test.cpp
+n1-no-type-weapon: killed by campaign_army_test.cpp
+n1-no-weapon-row: killed by campaign_army_test.cpp
+draw-f7-before-f6: killed by campaign_army_test.cpp
+draw-last-men: killed by campaign_army_test.cpp
+draw-weapon-signed: killed by campaign_army_test.cpp
+draw-sign-strict: killed by campaign_army_test.cpp
+draw-signed-modulus: killed by campaign_army_test.cpp
+draw-sums-post-clamp: killed by campaign_army_test.cpp

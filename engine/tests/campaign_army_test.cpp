@@ -489,6 +489,14 @@ TEST_CASE("regeneration's sums take values before the clamp, and the sign follow
     regenerateRegiments(a, weapons, orgWeapons, rng);
     CHECK(a.orgs[1].f6 == 99);
     CHECK(a.orgs[2].f6 == 92);
+    // At base 100 only the pre-clamp sum (105, not 99) is above the base: regiment 1 goes down.
+    CampaignArmy high = brigadeOf(2);
+    high.orgs[0].f6 = 100;
+    std::vector<int> highWeapons = resolveOrgWeapons(high, weapons);
+    ScriptRng highRng({105, 60, 50, 40, 1, 500, 3});
+    regenerateRegiments(high, weapons, highWeapons, highRng);
+    CHECK(high.orgs[1].f6 == 99);
+    CHECK(high.orgs[2].f6 == 97);
 }
 
 TEST_CASE("regeneration keeps a drawn weapon row only inside the table and of the brigade's type",
