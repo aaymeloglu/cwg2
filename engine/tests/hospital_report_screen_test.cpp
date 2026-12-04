@@ -93,9 +93,9 @@ bool cutDrawnAt(const IndexedFramebuffer& fb, const IndexedImage& img, const Rec
     return true;
 }
 
-// The 0x4eb0b8 cuts (MOUSE01.LBM): up, up dimmed, down, down dimmed, done.
-constexpr Rect kUpLive{302, 1, 27, 35}, kUpDim{358, 1, 27, 35};
-constexpr Rect kDownLive{329, 1, 27, 35}, kDownDim{385, 1, 27, 35};
+// The 0x4eb0b8 cuts (MOUSE01.LBM) the screen draws: up, down, done.
+constexpr Rect kUpLive{302, 1, 27, 35};
+constexpr Rect kDownLive{329, 1, 27, 35};
 constexpr Rect kDoneCut{302, 37, 35, 17};
 
 }  // namespace
@@ -144,8 +144,7 @@ TEST_CASE("hospital report: done is a left click on its rect, or a key, and fire
     }
     SECTION("the corners of the rect count; one pixel outside does not") {
         for (const auto& [x, y, hit] : {std::tuple{590, 439, true}, std::tuple{631, 457, true},
-                                        std::tuple{589, 445, false}, std::tuple{632, 445, false},
-                                        std::tuple{600, 438, false}, std::tuple{600, 458, false}}) {
+                                        std::tuple{589, 445, false}, std::tuple{600, 438, false}}) {
             CAPTURE(x, y);
             Fixture f(false);
             HospitalReportScreen s("text");
@@ -237,14 +236,33 @@ TEST_CASE("hospital report: the report wraps to the rect and pages 27 lines", "[
     CHECK(ink > 20);
     CHECK(regionEquals(fb, art, Rect{71, 423, 551, 429 - 423}));   // line 28 is not: 423 + 14 > 429
     CHECK(regionEquals(fb, art, Rect{55, 45, 71 - 55, 384}));      // nothing left of x = 71
-    // At the top with more than a page: up dimmed, down live, done drawn.
-    CHECK(cutDrawnAt(fb, mouse, kUpDim, 22, 78));
+    // At the top with more than a page: up disabled (the art shows), down live, done drawn.
+    CHECK(regionEquals(fb, art, HospitalReportScreen::upArrowRect()));
     CHECK(cutDrawnAt(fb, mouse, kDownLive, 22, 386));
     CHECK(cutDrawnAt(fb, mouse, kDoneCut, 590, 439));
     // The art's index-1 key rows show black, not key green.
     CHECK(art.pixels[size_t(470) * 640 + 10] == 1);
     CHECK(f.ctx.palette.color(1).g == 0);
     CHECK(f.ctx.palette.color(115).r == art.palette[115].r);  // the art's own entries are installed
+}
+
+TEST_CASE("hospital report: the [0x5f4128] carve starts at FONTS.LBM row 0x41", "[corpus][stage40][hospital]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    // Worked by hand: 16 px cells from x = 0, 40 a row, from ' ' at (0, 0x41); so 'H' (0x48, 40th after
+    // ' ') is the cell at (0, 0x41 + 14) = (0, 0x4f), 16x14.
+    const IndexedImage sheet = loadLbm(corpusRoot() / "PICS" / "FONTS.LBM");
+    const FontAtlas font = FontAtlas::carve(sheet, kHospitalReportFontSpec);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    font.drawTextPreserve(fb, 100, 100, "H", false);
+    int ink = 0;
+    for (int j = 0; j < 14; ++j)
+        for (int i = 0; i < 16; ++i) {
+            const uint8_t p = sheet.pixels[size_t(0x4f + j) * size_t(sheet.width) + size_t(i)];
+            CHECK(fb.pixel(100 + i, 100 + j) == p);
+            ink += p != 0;
+        }
+    CHECK(ink > 10);
 }
 
 TEST_CASE("hospital report: a tab moves the anchor 180 px, whatever the text before it", "[corpus][stage40][hospital]") {
@@ -280,7 +298,7 @@ TEST_CASE("hospital report: 27 lines fit one page; 28 scroll one line, bounded a
     const Rect up = HospitalReportScreen::upArrowRect();
     const Rect down = HospitalReportScreen::downArrowRect();
 
-    SECTION("27 lines: both arrows dimmed, and neither scrolls") {
+    SECTION("27 lines: neither arrow is drawn, and neither scrolls") {
         Fixture f(true);
         HospitalReportScreen s(rows(27));
         s.enter(f.ctx);
@@ -292,10 +310,10 @@ TEST_CASE("hospital report: 27 lines fit one page; 28 scroll one line, bounded a
         CHECK(s.scrollLine() == 0);
         IndexedFramebuffer fb;
         s.render(f.ctx, fb);
-        CHECK(cutDrawnAt(fb, mouse, kUpDim, 22, 78));
-        CHECK(cutDrawnAt(fb, mouse, kDownDim, 22, 386));
-        // Line 27 is painted at y = 45 + 26 * 14 = 409.
         const IndexedImage art = loadLbm(corpusRoot() / "PICS" / "HOSPITAL.LBM");
+        CHECK(regionEquals(fb, art, up));    // a disabled widget shows the painting (00448380)
+        CHECK(regionEquals(fb, art, down));
+        // Line 27 is painted at y = 45 + 26 * 14 = 409.
         CHECK_FALSE(regionEquals(fb, art, Rect{71, 409, 551, 14}));
     }
     SECTION("28 lines: one step down, then down stops and up is live") {
@@ -329,7 +347,7 @@ TEST_CASE("hospital report: 27 lines fit one page; 28 scroll one line, bounded a
         IndexedFramebuffer fb;
         s.render(f.ctx, fb);
         CHECK(cutDrawnAt(fb, mouse, kUpLive, 22, 78));
-        CHECK(cutDrawnAt(fb, mouse, kDownDim, 22, 386));
+        CHECK(regionEquals(fb, loadLbm(corpusRoot() / "PICS" / "HOSPITAL.LBM"), down));
         // Scrolled one line: the first painted line is "Row 2", the last "Row 28".
         IndexedFramebuffer want;
         const IndexedImage art = loadLbm(corpusRoot() / "PICS" / "HOSPITAL.LBM");

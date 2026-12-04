@@ -18,7 +18,7 @@ namespace cwg2 {
 
 // GamePhase::HospitalReport (g_CurrentPhase 0x3d8, WndProc 00401000). WM_CREATE (00401300) loads
 // hospital.lbm, cuts the six MOUSE01 widget sprites (0x4eb0b8) and builds the two arrows and done.
-// WM_PAINT draws the art, the widgets (004480f0) and the human side's report text (00401560 →
+// WM_PAINT draws the art, the enabled widgets (004480f0) and the human side's report text (00401560 →
 // 004d5ee0) from the scroll line down. The arrows step the text one line (cmds 1/2); done (cmd 3)
 // plays sample 3 and calls continueAfterHospitalReport. The window has no click handler of its own:
 // a click off the enabled widgets does nothing.

@@ -22,9 +22,11 @@ constexpr Rect kDownArrow{22, 386, 27, 35};
 constexpr Rect kDone{590, 439, 42, 19};
 
 // 0x4eb0b8: the six cuts 00401300 makes from the 0x5f3dc4 sheet (MOUSE01.LBM), x, y, w, h (bytes, stride
-// 5 dwords): up, up dimmed, down, down dimmed, done, done lit. The arrows name sprites 0 and 2 and done
-// names 4. Drawing first + 1 while an arrow is disabled follows CampaignEndScreen's reading of the
-// same widget kind: the sheet's second cut is the washed-out art.
+// 5 dwords): up, up pressed, down, down pressed, done, done pressed. The arrows name sprites 0 and 2 and
+// done names 4; +0x24 selects the pressed cut between WM_LBUTTONDOWN and the button-up or leave
+// (004484d0, 00448400). The port draws no pressed state. A disabled widget is not drawn from the sheet:
+// 00448210 → 00448380 copies its rect back from the hospital.lbm backbuffer [0x5f4164], so it shows
+// the painting.
 constexpr Rect kSprites[6] = {{302, 1, 27, 35},  {358, 1, 27, 35},  {329, 1, 27, 35},
                               {385, 1, 27, 35},  {302, 37, 35, 17}, {338, 37, 35, 17}};
 constexpr int kUpSprite = 0, kDownSprite = 2, kDoneSprite = 4;
@@ -133,15 +135,15 @@ void HospitalReportScreen::render(AppContext&, IndexedFramebuffer& fb) {
     else
         fb.clear(0);
 
-    // 004480f0: the arrows (dimmed while they cannot scroll; with 27 lines or fewer both are, 00401260)
-    // and done.
+    // 004480f0: the arrows while they can scroll (a disabled one shows the art beneath it, 00448380; with
+    // 27 lines or fewer both are disabled, 00401260), and done.
     if (sprites_) {
         const auto put = [&](int sprite, const Rect& at) {
             const Rect& c = kSprites[sprite];
             blitImageRect(fb, *sprites_, c.x, c.y, c.w, c.h, at.x, at.y, true);
         };
-        put(kUpSprite + (canScrollUp() ? 0 : 1), kUpArrow);
-        put(kDownSprite + (canScrollDown() ? 0 : 1), kDownArrow);
+        if (canScrollUp()) put(kUpSprite, kUpArrow);
+        if (canScrollDown()) put(kDownSprite, kDownArrow);
         put(kDoneSprite, kDone);
     }
     if (!font_) return;

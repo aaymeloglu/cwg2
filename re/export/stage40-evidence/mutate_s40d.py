@@ -24,7 +24,7 @@ DONE_RECT = "constexpr Rect kDone{590, 439, 42, 19};"
 CONTINUE = "    continueAfterHospitalReport(ctx);\n"
 ONCE = "    if (doneCount_ > 0) return;  // the phase is already leaving\n"
 REPEAT = "        if (!e.isRepeat && (e.keycode"
-DIM = "        put(kUpSprite + (canScrollUp() ? 0 : 1), kUpArrow);\n"
+DIM = "        if (canScrollDown()) put(kDownSprite, kDownArrow);\n"
 SAMPLE = "    if (const std::string* wav = soundFx_.rowFilename(kSoundFxButpressRow)) {\n"
 KEY1 = "        pal[1] = Color{0, 0, 0};\n"
 WRAP = "wrapCentered(*font_, text_, kTextRect.w)"
@@ -43,7 +43,9 @@ MUTANTS = {
     "down-gate-le": (F, [(HDR, DOWN_GATE, DOWN_GATE.replace(" < lineCount()", " <= lineCount()"))]),
     "up-gate-always": (F, [(HDR, UP_GATE, "bool canScrollUp() const { return true; }")]),
     "down-click-ungated": (F, [(CPP, DOWN_CLICK, "        ++scroll_;  // cmd 2\n")]),
-    "arrow-dim-swapped": (F, [(CPP, DIM, DIM.replace("? 0 : 1", "? 1 : 0"))]),
+    "disabled-arrow-drawn": (F, [(CPP, DIM, "        put(kDownSprite + (canScrollDown() ? 0 : 1), kDownArrow);\n")]),
+    "arrow-drawn-unconditionally": (F, [(CPP, DIM, "        put(kDownSprite, kDownArrow);\n")]),
+    "carve-row-0x42": (F, [(FONT, CARVE, CARVE.replace("0x41", "0x42"))]),
     # done: a left click on its rect, once
     "right-click-acts": (F, [(CPP, LEFT_ONLY, "    if (e.type != UiEvent::MouseDown) return;\n")]),
     "done-anywhere": (F, [(CPP, DONE_HIT, "    } else {\n")]),
