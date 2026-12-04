@@ -69,3 +69,9 @@ v6-is-the-army-version: killed by save_file_test.cpp
 == 2026-12-04 13:50 at ecac1d2 (lane C, seam stubs)
 baseline [stage40],[stage40-c],[stage39-c],[campaign-merge],[save]: 80 test cases pass
 v6-keys-ignored: killed by save_file_test.cpp
+== 2026-12-04 13:57 at 45e9614 (merged A+B+C)
+baseline [stage40],[stage40-c],[stage40-merge],[campaign-merge]: 102 test cases pass
+battle-end-also-on-resume: killed by menu_flow_e2e_test.cpp
+pass-draws-fresh-rng: killed by campaign_flow_test.cpp
+reload-draws-fresh-rng: killed by campaign_flow_test.cpp
+fold-before-pass: killed by campaign_flow_test.cpp
