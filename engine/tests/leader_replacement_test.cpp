@@ -521,6 +521,7 @@ TEST_CASE("tier 6 (00462f90): mints 50/50/50 at health 99 and the branch minimum
     CHECK(minted.homeOrgId == 121);   // the apply's re-resolve: 121 names him
     CHECK(minted.id == 40001);        // 0041de30: the Confederate counter starts at 40000
     CHECK(minted.name == "Reg Leader #0");  // 4630a2..46314d: BRANCH suffix 4 + 004f495c
+    CHECK(minted.portraitGfxId == 7);        // 463084..463098: the portrait roll, kept (+0x7c)
     CHECK(ch.org(121).commanderIdx == 7);
     CHECK(ch.st.units[kRegimentUnit].leaderIdx == 7);
     CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 99}, {0, 129}, {0, 19}});  // 462c29, 462c49, 463084

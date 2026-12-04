@@ -248,7 +248,8 @@ void writeLeader(std::ostringstream& out, const std::string& header, const Leade
         << "minted=" << boolStr(l.minted) << "\n"
         << "woundedthisbattle=" << boolStr(l.woundedThisBattle) << "\n"
         << "homeorgid=" << l.homeOrgId << "\n"
-        << "name=" << quotedStr(l.name) << "\n";
+        << "name=" << quotedStr(l.name) << "\n"
+        << "portrait=" << l.portraitGfxId << "\n";
 }
 
 LeaderState parseLeader(const IniDoc& sec) {
@@ -267,6 +268,7 @@ LeaderState parseLeader(const IniDoc& sec) {
     l.woundedThisBattle = readBool(sec, "woundedthisbattle", l.woundedThisBattle);
     l.homeOrgId = readInt(sec, "homeorgid", l.homeOrgId);
     l.name = readQuotedStr(sec, "name");
+    l.portraitGfxId = readInt(sec, "portrait", l.portraitGfxId);
     return l;
 }
 

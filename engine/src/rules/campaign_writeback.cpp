@@ -62,6 +62,7 @@ void writeLeader(LeaderRecord& r, const LeaderState& l) {
     r.woundedThisBattle = l.woundedThisBattle;
     r.commandId = l.homeOrgId;
     if (!l.name.empty()) r.name = l.name;
+    if (l.minted) r.portraitGfxId = l.portraitGfxId;  // +0x7c, 00462f90's draw
 }
 
 }  // namespace
@@ -106,9 +107,8 @@ void foldBattleIntoArmy(CampaignArmy& army, const BattleState& state) {
     }
     for (size_t i = 0; i < army.leaders.size(); ++i) writeLeader(army.leaders[i], state.leaders[i]);
     // The battle's, the pass's and the fill's mints (00462f90 appends to g_LeaderTable): the mint's
-    // own stores +0x74 = 99 (f9) and +0x8c = 0 (f13) (pins-writeback §6), the minted flag, and its
-    // built name. Its +0x7c portrait (rand()%20) is drawn and discarded by tier6Mint, so the
-    // record keeps the default.
+    // own stores +0x74 = 99 (f9) and +0x8c = 0 (f13) (pins-writeback §6), the minted flag, its
+    // built name and its +0x7c portrait (rand()%20, through writeLeader).
     for (size_t i = army.leaders.size(); i < state.leaders.size(); ++i) {
         const LeaderState& l = state.leaders[i];
         LeaderRecord r;

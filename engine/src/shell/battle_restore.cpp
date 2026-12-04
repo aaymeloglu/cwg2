@@ -38,10 +38,11 @@ LeaderState withSavedMutables(LeaderState authored, const LeaderState& saved) {
 }
 
 // A file without the Stage 40 keys (written before the seam) takes pins-writeback §9 (a)'s defaults:
-// the org names and every authored leader's minted flag and name are the scenario's; a row past the
-// scenario's leaders is a mint; no leader is wounded this battle; and +0x84 is the scenario's, then
-// the last org naming the leader in the saved table (00408b70's org pass, deriveHomeOrgIds). Only a
-// standalone battle reaches this: the parser refuses a campaign save older than version 7.
+// the org names and every authored leader's minted flag, name and portrait are the scenario's; a row
+// past the scenario's leaders is a mint; no leader is wounded this battle; and +0x84 is the
+// scenario's, then the last org naming the leader in the saved table (00408b70's org pass,
+// deriveHomeOrgIds). Only a standalone battle reaches this: the parser refuses a campaign save older
+// than version 7.
 void defaultStage40Fields(BattleState& state, const BattleState& authored) {
     for (size_t i = 0; i < state.orgs.size(); ++i) state.orgs[i].name = authored.orgs[i].name;
     for (size_t i = 0; i < state.leaders.size(); ++i) {
@@ -51,6 +52,7 @@ void defaultStage40Fields(BattleState& state, const BattleState& authored) {
         l.woundedThisBattle = false;
         l.homeOrgId = fromFile ? authored.leaders[i].homeOrgId : kNoneId;
         l.name = fromFile ? authored.leaders[i].name : std::string();
+        l.portraitGfxId = fromFile ? authored.leaders[i].portraitGfxId : 0;
     }
     deriveHomeOrgIds(state);
 }

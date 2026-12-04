@@ -1164,6 +1164,7 @@ TEST_CASE("version 7 keeps the saved leader fields and checks the load-time ones
     minted.minted = true;
     minted.name = "Bde Leader #0";
     minted.homeOrgId = 100;
+    minted.portraitGfxId = 13;
     sg.state.leaders.push_back(minted);
     std::string err;
     const auto parsed = parseSaveText(writeSaveText(sg), &err);
@@ -1184,8 +1185,8 @@ TEST_CASE("version 7 keeps the saved leader fields and checks the load-time ones
 
 namespace {
 
-// A version-6 file as written before the Stage 40 seam: no minted=, woundedthisbattle=, homeorgid= or
-// name= in a [leader <i>] or [org <i>] section.
+// A version-6 file as written before the Stage 40 seam: no minted=, woundedthisbattle=, homeorgid=,
+// name= or portrait= in a [leader <i>] or [org <i>] section.
 std::string withoutStage40Keys(const std::string& text) {
     std::istringstream in(text);
     std::string out, line;
@@ -1193,7 +1194,8 @@ std::string withoutStage40Keys(const std::string& text) {
     while (std::getline(in, line)) {
         if (!line.empty() && line[0] == '[') inRow = line.rfind("[leader ", 0) == 0 || line.rfind("[org ", 0) == 0;
         const bool stage40Key = line.rfind("minted=", 0) == 0 || line.rfind("woundedthisbattle=", 0) == 0 ||
-                                line.rfind("homeorgid=", 0) == 0 || line.rfind("name=", 0) == 0;
+                                line.rfind("homeorgid=", 0) == 0 || line.rfind("name=", 0) == 0 ||
+                                line.rfind("portrait=", 0) == 0;
         if (!(inRow && stage40Key)) out += line + "\n";
     }
     return out;

@@ -173,6 +173,10 @@ struct LeaderState {
     // A mint's built name, "<suffix> Leader #k" (00462f90 463094..46314d, pins-interlude §2.7).
     // Empty for a file leader, whose name is its record's (LeaderRecord::name).
     std::string name;
+    // +0x7c, a mint's portrait: 00462f90's rand()%20 (463084..463098), kept for the fold to carry
+    // (pins-writeback §6). 0 for a file leader, whose portrait is its record's
+    // (LeaderRecord::portraitGfxId), as with `name`.
+    int portraitGfxId = 0;
     bool operator==(const LeaderState&) const = default;
 };
 

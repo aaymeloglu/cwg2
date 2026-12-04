@@ -148,6 +148,7 @@ TEST_CASE("the fold appends the battle's mints with their built names", "[stage4
     mint.rankId = 4001;
     mint.u6 = mint.u7 = mint.u8 = 50;
     mint.homeOrgId = 7;
+    mint.portraitGfxId = 13;  // 00462f90's rand()%20
     s.leaders = {leader(1000), mint};
     s.orgs = {org(7, 1, -1, {-1, -1, -1, -1})};
 
@@ -162,6 +163,7 @@ TEST_CASE("the fold appends the battle's mints with their built names", "[stage4
     CHECK(r.commandId == 7);
     CHECK(r.f9 == 99);  // the mint's +0x74
     CHECK(r.f13 == 0);
+    CHECK(r.portraitGfxId == 13);  // the HUD draws it in his next battle
     CHECK(army.orgs[0].leaderId == 40001);
 
     // A second fold of the same battle appends nothing more.

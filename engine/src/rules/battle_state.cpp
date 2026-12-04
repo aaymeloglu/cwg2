@@ -294,7 +294,10 @@ BattleState buildBattleState(const ScenarioSet& set) {
         // A carried mint's name is the one 00462f90 built, kept in its army record; a file
         // leader's name stays its record's (LeaderRecord::name), so s.name stays empty for it.
         // Port bound: the mint's uniqueness check (0041d5a0) therefore sees only mints' names.
-        if (l.minted) s.name = l.name;
+        if (l.minted) {
+            s.name = l.name;
+            s.portraitGfxId = l.portraitGfxId;
+        }
     }
     st.orgs = makeOrgStates(set);
     deriveHomeOrgIds(st);  // the load-time resolve 00408b70
