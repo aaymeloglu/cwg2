@@ -271,7 +271,7 @@ TEST_CASE("campaign: START with a campaign but no side raises the 683 refusal",
 }
 
 TEST_CASE("campaign: flags pick a side; START begins the campaign on that side",
-          "[corpus][campaign-merge]") {
+          "[corpus][stage39-c][campaign-merge]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     AppContext ctx{};
@@ -519,7 +519,7 @@ TEST_CASE("campaign choice: START with nothing highlighted raises 669 and keeps 
     CHECK(ctx.pendingBattle == nullptr);
 }
 
-TEST_CASE("campaign choice: START stages the highlighted row's stem and clears the choice", "[corpus][stage39-c]") {
+TEST_CASE("campaign choice: START stages the highlighted row's stem", "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
     for (int side : {0, 1}) {
@@ -542,10 +542,35 @@ TEST_CASE("campaign choice: START stages the highlighted row's stem and clears t
         CHECK(ctx.pendingBattle->set.manifestPath.stem().string() == "CROSS1");
         CHECK(ctx.pendingBattle->playerSide == side);
         CHECK(ctx.pendingBattle->state.aiControlled[size_t(1 - side)]);
-        REQUIRE(ctx.campaign.has_value());
-        CHECK(ctx.campaign->pendingChoices.empty());
-        CHECK(ctx.campaign->currentStem == "Cross1");
+        CHECK(ctx.campaign.has_value());
     }
+}
+
+TEST_CASE("campaign choice: START commits the picked stem on the run, battleNum untouched",
+          "[corpus][stage39-c][campaign-merge]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    // MERGE: delete this guard once lane A's campaign_run.cpp replaces the lane C link stub.
+    if (firstBattleStem(loadBattleTable(corpusRoot() / "CAMPAIGN" / "BULLRUN.BTL")).empty())
+        SKIP("lane A's campaign_run bodies are not merged yet");
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    parkChoice(ctx, 0);
+    ctx.campaign->battleNum = 1;
+    CampaignSelectScreen s;
+    s.enter(ctx);
+    clickFirstRow(s, ctx);  // "Cross Keys, Alt 1"
+    clickAt(s, ctx, CampaignSelectScreen::buttonRect(kBtnStart));
+
+    // 0045a550 through commitBattleChoice: the pick is the current battle, the tokens clear, and
+    // battleNum stays (its -1 write is on the dead 0x3e1 branch).
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(ctx.campaign->currentStem == "Cross1");
+    CHECK(ctx.campaign->pendingChoices.empty());
+    CHECK(ctx.campaign->battleNum == 1);
+    CHECK(rec.lastRequested == GamePhase::Briefing);
 }
 
 TEST_CASE("campaign choice: renders START only, the run's side full and the other faded", "[corpus][stage39-c]") {

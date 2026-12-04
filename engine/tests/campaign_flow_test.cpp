@@ -4,6 +4,7 @@
 // walk over the real advance is the menu-flow e2e.
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <filesystem>
 #include <string>
 
@@ -111,6 +112,18 @@ TEST_CASE("campaign flow: staging needs a campaign, and a bad .CMP leaves none",
     CHECK_FALSE(screens.lastRequested.has_value());
 }
 
+TEST_CASE("campaign flow: a choice commit with an unloadable stem ends the campaign", "[stage39-c]") {
+    AppContext ctx{};  // no corpus: every stem lookup misses
+    RecordingScreenManager screens;
+    ctx.screens = &screens;
+    ctx.campaign = handRun(0, "Cross2H");
+    ctx.campaign->pendingChoices = {"NoSuchBattle"};
+    commitCampaignChoice(ctx, "NoSuchBattle");
+    CHECK_FALSE(ctx.campaign.has_value());
+    CHECK(screens.noticeShown);
+    CHECK(screens.lastRequested == GamePhase::MainMenu);
+}
+
 TEST_CASE("campaign flow: entering the main menu ends the campaign", "[stage39-c]") {
     AppContext ctx{};
     RecordingScreenManager screens;
@@ -143,13 +156,14 @@ TEST_CASE("campaign flow: a staged battle seats the human on the run's side and 
         CHECK(ctx.pendingBattle->state.aiControlled[static_cast<size_t>(1 - side)]);
         CHECK_FALSE(ctx.pendingBattle->state.aiControlled[static_cast<size_t>(side)]);
         REQUIRE(ctx.campaign.has_value());
-        CHECK(ctx.campaign->currentStem == "bull1");
+        CHECK(ctx.campaign->currentStem == "BlackH");  // the run's to set, not staging's
         CHECK(screens.lastRequested == GamePhase::Briefing);
         CHECK_FALSE(screens.noticeShown);
     }
 }
 
-TEST_CASE("campaign flow: campaign START begins Bull Run at Blackburn's Ford", "[corpus][campaign-merge]") {
+TEST_CASE("campaign flow: campaign START begins Bull Run at Blackburn's Ford, over a stale run",
+          "[corpus][stage39-c][campaign-merge]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     const fs::path cmp = corpusRoot() / "CAMPAIGN" / "BULLRUN.CMP";
     // MERGE: delete this guard once lane A's campaign_run.cpp replaces the lane C link stub.
@@ -160,12 +174,26 @@ TEST_CASE("campaign flow: campaign START begins Bull Run at Blackburn's Ford", "
     ctx.paths = GameDataPaths{corpusRoot()};
     RecordingScreenManager screens;
     ctx.screens = &screens;
+    // A run left over from an earlier campaign (#180): the new one must not inherit any of it.
+    CampaignRun stale = handRun(0, "Stones4");
+    stale.battleNum = 4;
+    stale.history = {{"Stones River", 1}};
+    stale.killed = {10, 20};
+    stale.wounded = {30, 40};
+    stale.vp = {50, 60};
+    stale.pendingChoices = {"Cross1"};
+    ctx.campaign = stale;
     std::string error;
     REQUIRE(beginCampaign(ctx, cmp, 1, &error));
     REQUIRE(ctx.campaign.has_value());
     CHECK(ctx.campaign->side == 1);
     CHECK(ctx.campaign->battleNum == 0);
     CHECK(ctx.campaign->currentStem == "BlackH");
+    CHECK(ctx.campaign->history.empty());
+    CHECK(ctx.campaign->killed == std::array<int, 2>{});
+    CHECK(ctx.campaign->wounded == std::array<int, 2>{});
+    CHECK(ctx.campaign->vp == std::array<int, 2>{});
+    CHECK(ctx.campaign->pendingChoices.empty());
     REQUIRE(ctx.pendingBattle != nullptr);
     CHECK(ctx.pendingBattle->playerSide == 1);
     CHECK(ctx.pendingBattle->state.aiControlled[0]);

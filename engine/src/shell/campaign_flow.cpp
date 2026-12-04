@@ -7,7 +7,6 @@
 #include "battle/battle_model.h"
 #include "gamedata/campaign.h"
 #include "gamedata/game_set.h"
-#include "gamedata/resolve_sibling.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
 
@@ -30,11 +29,11 @@ void abandonCampaign(AppContext& ctx, const std::string& message) {
 bool beginCampaign(AppContext& ctx, const std::filesystem::path& cmpPath, int side, std::string* error) {
     // 004d72d0 (pins-flow §1.1): the .CMP (004a6980), its .BTL (`database=`), battle number 0, the
     // first stem under #Battle1 (004a6810), then the 0x3e2 briefing.
+    // A fresh run replaces whatever ctx.campaign held: a new campaign starts with empty totals
+    // and history (DEVIATION #180, re/notes/deviations.md).
     try {
-        CampaignInfo info = loadCampaignInfo(cmpPath);
-        BattleTable table =
-            loadBattleTable(resolveSiblingCaseInsensitive(cmpPath.parent_path(), info.database));
-        ctx.campaign = startCampaign(std::move(info), std::move(table), side);
+        CampaignFiles files = loadCampaignFiles(cmpPath);
+        ctx.campaign = startCampaign(std::move(files.info), std::move(files.table), side);
     } catch (const std::exception& e) {
         ctx.campaign.reset();
         if (error) *error = e.what();
@@ -77,7 +76,7 @@ bool stageCampaignBattle(AppContext& ctx, const std::string& stem, std::string* 
         if (error) *error = e.what();
         return false;
     }
-    ctx.campaign->currentStem = stem;
+    // currentStem is the run's (startCampaign, advanceCampaign, commitBattleChoice), not set here.
     if (ctx.screens) ctx.screens->requestPhase(GamePhase::Briefing);
     return true;
 }
@@ -105,6 +104,15 @@ void routeCampaignAdvance(AppContext& ctx, const CampaignAdvance& advance) {
             abandonCampaign(ctx, "Next Battle not found: " + ctx.campaign->currentStem);
             return;
     }
+}
+
+void commitCampaignChoice(AppContext& ctx, const std::string& stem) {
+    if (!ctx.campaign) return;
+    // 0045a550: the pick becomes the current battle and [0x4ed188] clears (45a6ad); battleNum is
+    // untouched on this path (its only -1 write, 45a684, is on the dead 0x3e1 branch).
+    commitBattleChoice(*ctx.campaign, stem);
+    std::string error;
+    if (!stageCampaignBattle(ctx, stem, &error)) abandonCampaign(ctx, error);
 }
 
 void continueCampaign(AppContext& ctx, int column) {

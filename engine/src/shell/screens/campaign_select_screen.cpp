@@ -331,13 +331,7 @@ void CampaignSelectScreen::start(AppContext& ctx) {
             ctx.screens->showNotice(ctx, kChoiceRefusal);
             return;
         }
-        CampaignAdvance pick;
-        pick.step = CampaignStep::kNextBattle;
-        pick.nextStem = choiceStems_[static_cast<size_t>(sel)];
-        routeCampaignAdvance(ctx, pick);
-        // [0x4ed188] is cleared by the commit (45a6ad); a failed load has already
-        // ended the campaign.
-        if (ctx.campaign) ctx.campaign->pendingChoices.clear();
+        commitCampaignChoice(ctx, choiceStems_[static_cast<size_t>(sel)]);
         return;
     }
     if (sel < 0 || side_ == ArmySide::None) {

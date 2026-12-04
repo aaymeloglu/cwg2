@@ -71,11 +71,15 @@ const char* CampaignEndScreen::artName(int grade, int side) {
 }
 
 const char* CampaignEndScreen::musicTrack(int grade, int side) {
-    // 004019b0: id 11 for a draw; side 0 → 8 below 3, else 10; side 1 → 9 below 4, else 7.
-    // MUSIC.TXT: 7 Batlhymn, 8 Dixie, 9/10/11 Johnysad.
-    if (grade == 3) return "JOHNYSAD.WAV";
-    if (side == 0) return grade < 3 ? "DIXIE.WAV" : "JOHNYSAD.WAV";
-    return grade < 4 ? "JOHNYSAD.WAV" : "BATLHYMN.WAV";
+    // 004019b0: music id 11 for a draw; side 0 → 8 below 3, else 10; side 1 → 9 below 4, else 7.
+    int id = 11;
+    if (grade != 3) id = side == 0 ? (grade < 3 ? 8 : 10) : (grade < 4 ? 9 : 7);
+    // MUSIC.TXT rows 7..11: Batlhymn, Dixie, then Johnysad three times.
+    // TODO(laneB-2, merge): call musicFileForId(id) (shell/screen_manager.h, stage39-b 9c359fb)
+    // and drop this table.
+    static constexpr const char* kMusicTxt7to11[5] = {"BATLHYMN.WAV", "DIXIE.WAV", "JOHNYSAD.WAV",
+                                                      "JOHNYSAD.WAV", "JOHNYSAD.WAV"};
+    return kMusicTxt7to11[id - 7];
 }
 
 std::string CampaignEndScreen::outcomeLabel(int grade, int side) {
