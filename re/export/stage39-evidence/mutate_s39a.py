@@ -28,9 +28,9 @@ MUTANTS = {
     "scan-bounded-by-marker": (F, [(RUN, SCAN, SCAN.replace(
         "&& !row;", "&& !row && run.table.rows[r].section == run.table.rows[marker->firstRow].section;"))]),
     "scan-from-file-start": (F, [(RUN, SCAN, SCAN.replace("marker->firstRow", "0"))]),
-    "row-match-exact": (F, [(RUN, "    if (s.size() < prefix.size()) return false;", "    if (s.size() != prefix.size()) return false;")]),
-    "row-match-case-sensitive": (F, [(RUN, "if (std::tolower(static_cast<unsigned char>(s[i])) != std::tolower(static_cast<unsigned char>(prefix[i])))",
-                                      "if (s[i] != prefix[i])")]),
+    "row-match-exact": (F, [(RUN, "return s.size() >= prefix.size() &&", "return s.size() == prefix.size() &&")]),
+    "row-match-case-sensitive": (F, [(RUN, "equalsIgnoreCase(std::string_view(s).substr(0, prefix.size()), prefix)",
+                                      "std::string_view(s).substr(0, prefix.size()) == prefix")]),
     "marker-no-max": (F, [(RUN, '"#Battle" + std::to_string(std::max(1, run.battleNum))', '"#Battle" + std::to_string(run.battleNum)')]),
     "no-battlenum-increment": (F, [(RUN, "    ++run.battleNum;\n", "")]),
     "history-always-appends": (F, [(RUN, "    if (it != run.history.end())\n        it->column = column;\n    else\n        run.history.push_back({fullName, column});",

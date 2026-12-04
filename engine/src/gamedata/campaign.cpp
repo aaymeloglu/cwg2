@@ -1,7 +1,5 @@
 #include "gamedata/campaign.h"
 
-#include <algorithm>
-#include <cctype>
 #include <cstdlib>
 #include <stdexcept>
 #include <string_view>
@@ -19,18 +17,13 @@ const std::vector<std::string> kBtlHeader = {
     "Current Battle", "Confed Major", "CM text", "Confed Minor", "Cm text", "Draw",
     "Draw text",      "Union Minor",  "Um text", "Union Major",  "UM text"};
 
-std::string upper(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::toupper(c)); });
-    return s;
-}
-
 // DEVIATION (#179): ALLWEST.BTL's #Battle9 row 2Vicks5 sends a Union Major to "EC Stones4", but
 // Stones4's only row is under #Battle3, so battle 10's lookup fails and the original goes on with
 // uninitialised buffers (004a6590 "Next Battle not found"; pins-flow headline 10). Ruled a typo: the
 // cell reads "EC 3Vicks5", as the #Battle8 copy of the row does. Keyed on the file, section, row,
 // column and the shipped text, so nothing else (and no edited copy) is touched.
 void applyBtlCorrections(const std::string& name, BattleTable& t) {
-    if (upper(std::filesystem::path(name).filename().string()) != "ALLWEST.BTL") return;
+    if (!equalsIgnoreCase(std::filesystem::path(name).filename().string(), "ALLWEST.BTL")) return;
     for (BattleRow& row : t.rows) {
         BattleOutcome& unionMajor = row.outcome[4];
         if (row.section == 9 && row.current == "2Vicks5" && unionMajor.next == "EC Stones4")

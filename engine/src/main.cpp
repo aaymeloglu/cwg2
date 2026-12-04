@@ -877,7 +877,7 @@ int main(int argc, char** argv) {
     }
 
     // --play-to-end / --campaign (#176, shell/headless_battle.h): headless AI-vs-AI dev runs, no SDL.
-    // --play-to-end plays the --scenario (or --load-save) battle to its end; --campaign chains a
+    // --play-to-end plays the --scenario battle to its end; --campaign chains a
     // campaign's battles through campaign_run, one line per battle. Fixed seeds (--grind-seed, default 1).
     const std::string campaignArg = resolveCampaignArg(argc, argv);
     if (hasFlag(argc, argv, "--play-to-end") || !campaignArg.empty()) {
@@ -897,8 +897,8 @@ int main(int argc, char** argv) {
                 }
                 return 0;
             }
-            if (!pendingBattle) {
-                std::fprintf(stderr, "cwg2: --play-to-end requires --scenario <stem> or --load-save <path>\n");
+            if (scenarioArg.empty()) {  // a --load-save battle would need its restore bundle (RNG, AI plans)
+                std::fprintf(stderr, "cwg2: --play-to-end requires --scenario <stem>\n");
                 return 2;
             }
             const int side = pendingBattle->playerSide;

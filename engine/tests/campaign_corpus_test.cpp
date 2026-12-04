@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "assets/parse_util.h"
 #include "corpus_util.h"
 #include "gamedata/campaign.h"
 #include "rules/campaign_run.h"
@@ -115,6 +116,8 @@ TEST_CASE("corpus: every campaign path, both sides, every column, matches btl_wa
         ++campaigns;
         const CampaignFiles files = loadCampaignFiles(e.path());
         const std::string btl = lower(files.info.database);
+        // The save's cmp= is the .CMP's own campaign= name (CampaignSave), so it must name this file.
+        CHECK(equalsIgnoreCase(files.info.fileName, e.path().filename().string()));
         for (int side : {0, 1}) {
             INFO(btl << " side " << side);
             std::vector<std::string> missing;

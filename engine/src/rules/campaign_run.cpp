@@ -1,9 +1,10 @@
 #include "rules/campaign_run.h"
 
 #include <algorithm>
-#include <cctype>
 #include <stdexcept>
+#include <string_view>
 
+#include "assets/parse_util.h"
 #include "gamedata/resolve_sibling.h"
 
 namespace cwg2 {
@@ -29,11 +30,7 @@ std::vector<std::string> spaceTokens(const std::string& field) {
 // _strnicmp(line, stem, strlen(stem)) == 0: the row's line starts with the stem, any case. A row's
 // field 0 is followed by a tab in the line, so comparing against `current` alone is the same test.
 bool startsWithNoCase(const std::string& s, const std::string& prefix) {
-    if (s.size() < prefix.size()) return false;
-    for (size_t i = 0; i < prefix.size(); ++i)
-        if (std::tolower(static_cast<unsigned char>(s[i])) != std::tolower(static_cast<unsigned char>(prefix[i])))
-            return false;
-    return true;
+    return s.size() >= prefix.size() && equalsIgnoreCase(std::string_view(s).substr(0, prefix.size()), prefix);
 }
 
 // strncmp(line, marker, strlen(marker)) == 0 over the marker row's field 0 (004a6590's seek).
