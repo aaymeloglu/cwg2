@@ -1,0 +1,22 @@
+== 2026-12-03 18:17 at 0cd3dbd
+baseline [stage38]: 19 test cases pass
+no-seed: killed by vp_rules_test.cpp
+creation-not-halved: killed by vp_rules_test.cpp
+hold-not-halved: killed by vp_rules_test.cpp
+pair-ignores-override: killed by ai_planner_test.cpp, combat_morale_test.cpp, map_renderer_test.cpp, melee_vp_test.cpp, save_file_test.cpp, vp_rules_test.cpp
+count-ignores-override: killed by combat_morale_test.cpp, melee_vp_test.cpp, save_file_test.cpp, vp_rules_test.cpp
+ceil-no-slack: killed by vp_rules_test.cpp
+save-drops-hexvp: killed by save_file_test.cpp
+save-drops-pts-from-vps: killed by save_file_test.cpp
+restore-keeps-saved-rules: killed by save_file_test.cpp
+melee-no-call: killed by combat_morale_test.cpp
+melee-only-on-capture: killed by combat_morale_test.cpp
+melee-level-inverted: killed by combat_morale_test.cpp, melee_vp_test.cpp
+melee-no-supply-skip: killed by melee_vp_test.cpp
+melee-sum-ge: killed by combat_morale_test.cpp, melee_vp_test.cpp
+melee-no-cap: killed by melee_vp_test.cpp
+melee-original-slot1-cap: killed by melee_vp_test.cpp
+creation-at-or-after: killed by melee_vp_test.cpp
+ratio-reads-map: killed by ai_planner_test.cpp
+vpat-reads-map: killed by ai_planner_test.cpp
+flag-reads-map: killed by map_renderer_test.cpp

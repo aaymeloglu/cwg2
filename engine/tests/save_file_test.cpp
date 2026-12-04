@@ -939,3 +939,21 @@ TEST_CASE("save parsing and restore reject malformed, repeated or off-map hex VP
         CHECK_THROWS_AS(restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
     }
 }
+
+TEST_CASE("restoreBattle takes the scenario's VpRules, not the saved state's (a load-time fact, not saved)",
+          "[stage38][vp][save]") {
+    SaveGame sg = makeFixtureSave();
+    sg.state.vpRules.attackBrigade = 7331;  // never written
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("7331") == std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->state.vpRules == VpRules{});
+    ScenarioSet scenario = makeFixtureScenarioSet();
+    scenario.vpRules = {.attacksToCreate = 3, .attackRegiment = 3, .attackBrigade = 6, .creationRegiment = 5,
+                        .creationBrigade = 10, .hold = 0.025f};
+    const VpRules expected = scenario.vpRules;
+    CHECK(restoreBattle(*parsed, std::move(scenario), kFixtureTileInfo).model.state.vpRules == expected);
+}
