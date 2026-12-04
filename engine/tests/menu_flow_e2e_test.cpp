@@ -49,6 +49,7 @@
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
 #include "rules/campaign_run.h"
+#include "rules/campaign_writeback.h"
 #include "shell/campaign_flow.h"
 #include "shell/save_file.h"
 #include "shell/screen_manager.h"
@@ -872,4 +873,57 @@ TEST_CASE("Stage 40: a 651 save in battle 2, resumed, ends with the army of the 
     CHECK(again->model().state.leaders == battle3.leaders);
     CHECK(again->model().state.orgs == battle3.orgs);
     CHECK(again->model().state.units == battle3.units);
+}
+
+// --- Stage 41: growth replays once from a 651 save (lane D; [stage41-merge]) -----------------------
+namespace {
+
+// The resume carries growth only when the save holds the units' combat counters (lane B's
+// combatcounter=) and the write-back copies them into org f23 (lane C's writeBackUnits).
+bool growthResumeMerged() {
+    SaveGame g;
+    g.state.units.resize(1);
+    g.state.units[0].combatCounter = 7;
+    if (writeSaveText(g).find("combatcounter=") == std::string::npos) return false;
+    CampaignArmy army;
+    army.orgs.resize(1);
+    BattleState st;
+    st.orgs.resize(1);
+    st.units.resize(1);
+    st.units[0].orgIdx = 0;
+    st.units[0].combatCounter = 7;
+    (void)writeBackUnits(army, st, 2);
+    return army.orgs[0].f23 == 7;
+}
+
+bool anyStatDelta(const InterludeReport& r) {
+    return std::any_of(r.leaderDeltas.begin(), r.leaderDeltas.end(),
+                       [](const LeaderDelta& d) { return d.u6 != 0 || d.u7 != 0 || d.u8 != 0; });
+}
+
+}  // namespace
+
+TEST_CASE("Stage 41: a 651 save in battle 2, resumed, replays growth once", "[corpus][stage41-merge]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    if (!growthResumeMerged()) SKIP("[stage41-merge] needs lane B's save keys and lane C's write-back");
+    LeesHarness h;
+    BattleScreen* battle = h.toBattle2();
+    BattleState& st = BattleScreenTestApi::modelForTest(*battle).state;
+    for (auto* units : {&st.units, &st.pendingReinforcements})  // every unit fought: growth rolls
+        for (BattleUnit& u : *units) u.combatCounter = 12;
+    endBattleToNextBriefing(*h.screens, h.ctx, *battle, "GROW2");  // saved at 651, then straight on
+    const CampaignArmy straight = h.ctx.campaign->army;
+    const InterludeReport report = h.ctx.campaign->report;
+    REQUIRE(anyStatDelta(report));
+
+    loadOnlySave(*h.screens, h.ctx, "GROW2");
+    REQUIRE(dynamic_cast<BattleScreen*>(h.screens->current()) != nullptr);
+    clickResultTwice(*h.screens, h.ctx);
+    finishHospitalReport(*h.screens, h.ctx);
+    // The battle end and growth ran once, on the restored battle with the saved Rng.
+    REQUIRE(h.ctx.campaign.has_value());
+    CHECK(h.ctx.campaign->battleNum == 2);
+    CHECK(h.ctx.campaign->report.leaderDeltas == report.leaderDeltas);
+    CHECK(h.ctx.campaign->report.orgDeltas == report.orgDeltas);
+    CHECK(withoutRaw(h.ctx.campaign->army) == withoutRaw(straight));
 }
