@@ -313,6 +313,32 @@ TEST_CASE("endgame report needs two clicks (two-stage) before dismissing") {
     CHECK(fired == 1);
 }
 
+TEST_CASE("Stage 39: a held key's auto-repeat does not advance the result screen") {
+    ReportScreen s(endgameInputs());
+    int fired = 0;
+    s.setOnDismiss([&](AppContext&) { ++fired; });
+    AppContext ctx{};
+    for (UiKey k : {UiKey::Enter, UiKey::Escape, UiKey::Space})
+        for (int i = 0; i < 5; ++i) s.handleEvent(ctx, UiEvent::key(k, false, /*isRepeat=*/true));
+    CHECK(s.dismissClicks() == 0);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    CHECK(fired == 1);  // fresh presses still advance
+}
+
+TEST_CASE("Stage 39: the result screen advances on a left click only (0042d020, WM_LBUTTONDOWN)") {
+    ReportScreen s(endgameInputs());
+    int fired = 0;
+    s.setOnDismiss([&](AppContext&) { ++fired; });
+    AppContext ctx{};
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240, /*right=*/true));
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240, /*right=*/true));
+    CHECK(s.dismissClicks() == 0);
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+    CHECK(fired == 1);
+}
+
 TEST_CASE("Enter dismisses like a click (ENTER = OK everywhere)") {
     ReportScreen s(midInputs());
     bool fired = false;

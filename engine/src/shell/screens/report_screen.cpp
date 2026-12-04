@@ -221,12 +221,17 @@ void ReportScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // full-screen painted scene: a click anywhere counts toward the two-stage
     // (endgame) / single (mid-battle) dismissal, matching §11's "dismissed by
     // two clicks" (not a click strictly inside the `done` button rect).
-    if (e.type == UiEvent::KeyDown &&
+    // A held key's auto-repeat does not count: one carried over from the 651 prompt or a modal would
+    // otherwise run through both stages and on into the campaign before the grade is seen.
+    if (e.type == UiEvent::KeyDown && !e.isRepeat &&
         (e.keycode == UiKey::Enter || e.keycode == UiKey::Escape || e.keycode == UiKey::Space)) {
         advanceDismiss(ctx);
         return;
     }
-    if (e.type == UiEvent::MouseDown) advanceDismiss(ctx);
+    if (e.type != UiEvent::MouseDown) return;
+    // 0042d020 advances on WM_LBUTTONDOWN (0x201) only; a right click does nothing on the result screen.
+    if (e.rightButton && inputs_.mode == ReportMode::kEndgame) return;
+    advanceDismiss(ctx);
 }
 
 void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
