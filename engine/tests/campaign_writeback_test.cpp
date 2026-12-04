@@ -243,3 +243,30 @@ TEST_CASE("build then fold with no change in between leaves the army as it was",
     CHECK(folded.orgs[0].leaderPool == std::array<int, 4>{1000, 0, kNoneId, 0});
     CHECK(folded.orgs[2].u18 == 1002);
 }
+
+TEST_CASE("the fold carries +0x84 as the resolve left it, so an unnamed leader keeps his home org",
+          "[stage40-c][writeback]") {
+    // 00408b70 stores the last naming org's id into +0x84 (408d58, 408d80, 408dac) and nothing resets
+    // it once no org names him (pins-writeback finding 9). 57,080 named campaign leader rows have
+    // f12 = 99999 (homeorg_corpus.py), e.g. BlackH's 1038 in org 1023's pool. Once replaced, such a
+    // leader's next build must still give 1023, which 004ac790's return to duty looks up.
+    CampaignArmy army;
+    army.leaders.resize(2);
+    army.leaders[0].id = 1000;
+    army.leaders[0].commandId = 1023;
+    army.leaders[1].id = 1038;
+    army.leaders[1].commandId = kNoneId;
+    army.orgs.resize(1);
+    army.orgs[0].id = 1023;
+    army.orgs[0].leaderId = 1000;
+    army.orgs[0].leaderPool = {1038, kNoneId, kNoneId, kNoneId};
+
+    BattleState state = builtOver(army);
+    REQUIRE(state.leaders[1].homeOrgId == 1023);
+    state.orgs[0].poolIdx[0] = -1;  // hospitalised and replaced; his +0x84 stays
+
+    foldBattleIntoArmy(army, state);
+    CHECK(army.leaders[1].commandId == 1023);
+    CHECK(army.orgs[0].leaderPool[0] == kNoneId);
+    CHECK(builtOver(army).leaders[1].homeOrgId == 1023);
+}
