@@ -190,7 +190,7 @@ int vacantOrgs(const CampaignArmy& army) {
 // reload_corpus.py's step(): the merges, then regeneration and the org->unit copy. The model runs no
 // vacancy fill, so neither does this.
 void reloadStep(CampaignArmy& army, const RosterRecords& next, int side, const std::vector<CompactWeapon>& weapons,
-                ReloadCounts& c, int& vacanciesNew) {
+                ReloadCounts& c, int& vacanciesNew, int& drawn) {
     const int before = vacantOrgs(army);
     mergeOrgs(army, next.orgs, side, &c);
     mergeLeaders(army, next.leaders, &c);
@@ -198,6 +198,7 @@ void reloadStep(CampaignArmy& army, const RosterRecords& next, int side, const s
     std::vector<int> orgWeapons = resolveOrgWeapons(army, weapons);
     CrtRng rng(1);
     regenerateRegiments(army, weapons, orgWeapons, rng, &c);
+    drawn += rng.draws();
     std::vector<UnitRecord> units = next.units;
     copyOrgToUnits(army, orgWeapons, units, weapons, &c);
 }
@@ -216,7 +217,7 @@ TEST_CASE("corpus: the reload's counts over every campaign edge match reload_cor
     RosterCache rosters(paths);
 
     ReloadCounts pair, cum;
-    int pairVacancies = 0, cumVacancies = 0;
+    int pairVacancies = 0, cumVacancies = 0, pairDrawn = 0, cumDrawn = 0;
     size_t maxOrgIds = 0, maxLeaderIds = 0, maxCumOrgs = 0, maxCumLeaders = 0;
     for (const auto& e : fs::directory_iterator(paths.campaignDir())) {
         if (lower(e.path().extension().string()) != ".cmp") continue;
@@ -229,12 +230,12 @@ TEST_CASE("corpus: the reload's counts over every campaign edge match reload_cor
             // pair: each edge from the previous stem's pristine files.
             for (const auto& [prev, next] : edges) {
                 CampaignArmy army{rosters.get(prev).orgs, rosters.get(prev).leaders};
-                reloadStep(army, rosters.get(next), side, weapons, pair, pairVacancies);
+                reloadStep(army, rosters.get(next), side, weapons, pair, pairVacancies, pairDrawn);
             }
             // cum: battle 1's files, then each canonical-path battle merged in order.
             const std::vector<std::string> path = canonicalPath(files.table, side);
             CampaignArmy army{rosters.get(path.front()).orgs, rosters.get(path.front()).leaders};
-            for (size_t k = 1; k < path.size(); ++k) reloadStep(army, rosters.get(path[k]), side, weapons, cum, cumVacancies);
+            for (size_t k = 1; k < path.size(); ++k) reloadStep(army, rosters.get(path[k]), side, weapons, cum, cumVacancies, cumDrawn);
             maxCumOrgs = std::max(maxCumOrgs, army.orgs.size());
             maxCumLeaders = std::max(maxCumLeaders, army.leaders.size());
             // CAPACITY: the ids over every stem the side can reach.
@@ -282,6 +283,7 @@ TEST_CASE("corpus: the reload's counts over every campaign edge match reload_cor
     CHECK(pair.brigN1 == 172180);
     CHECK(pair.brigN2plus == 1170990);
     CHECK(pair.draws == 30216072);
+    CHECK(pairDrawn == pair.draws);  // the draws made, not only the 6n - 1 count
     CHECK(pair.assert44a == 0);
     CHECK(pair.units == 474295);
     CHECK(pair.unitsOnLevel3 == 84959);
@@ -314,6 +316,7 @@ TEST_CASE("corpus: the reload's counts over every campaign edge match reload_cor
     CHECK(cum.brigN1 == 8739);
     CHECK(cum.brigN2plus == 53948);
     CHECK(cum.draws == 1387336);
+    CHECK(cumDrawn == cum.draws);
     CHECK(cum.assert44a == 0);
     CHECK(cum.units == 19792);
     CHECK(cum.unitsOnLevel3 == 4564);
