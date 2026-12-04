@@ -45,3 +45,30 @@ org-f10-delta-assigned: killed by campaign_growth_test.cpp
 org-f9-delta-assigned: killed by campaign_growth_test.cpp
 done-skips-growth: killed by campaign_flow_test.cpp
 done-grows-twice: killed by campaign_flow_test.cpp
+== 2026-12-04 17:15 at 1394c7e (lane D)
+baseline [stage41]: 20 test cases pass
+baseline [stage41],[stage39]: 42 test cases pass
+heal-delta-dropped: killed by campaign_interlude_test.cpp
+promotion-delta-dropped: killed by campaign_interlude_test.cpp
+lyear-not-zero-based: killed by headless_battle_test.cpp
+turns-not-carried: killed by headless_battle_test.cpp
+194-corps-raw: killed by campaign_growth_test.cpp
+194-division-raw: killed by campaign_growth_test.cpp
+attached-test-dropped: killed by campaign_growth_test.cpp
+ancestor-first-match: killed by campaign_growth_test.cpp
+commander-gate-off: killed by campaign_growth_test.cpp
+loss-20-inclusive: killed by campaign_growth_test.cpp
+loss-40-inclusive: killed by campaign_growth_test.cpp
+190-gate-off: killed by campaign_growth_test.cpp
+190-no-ancestors: killed by campaign_growth_test.cpp
+190-brigade-any-scale: killed by campaign_growth_test.cpp
+206-pair-ignored: killed by campaign_growth_test.cpp
+206-zero-start-read: killed by campaign_growth_test.cpp
+t-index: killed by campaign_growth_test.cpp
+short-clamp-at-30: killed by campaign_growth_test.cpp
+draw-order-u6-first: killed by campaign_growth_test.cpp
+leader-delta-assigned: killed by campaign_growth_test.cpp
+org-f10-delta-assigned: killed by campaign_growth_test.cpp
+org-f9-delta-assigned: killed by campaign_growth_test.cpp
+done-skips-growth: killed by campaign_flow_test.cpp
+done-grows-twice: killed by campaign_flow_test.cpp
