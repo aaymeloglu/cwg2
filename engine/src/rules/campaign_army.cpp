@@ -417,8 +417,20 @@ void copyOrgToUnits(const CampaignArmy& army, const std::vector<int>& orgWeapons
     }
 }
 
-std::vector<UnitRecord> reloadRoster(CampaignArmy&, const RosterRecords& next, int, const ArmyTables&, Rng&) {
-    return next.units;
+std::vector<UnitRecord> reloadRoster(CampaignArmy& army, const RosterRecords& next, int playerSide,
+                                     const ArmyTables& tables, Rng& rng) {
+    // 004aa7d0's call list (§1): the org merge, then the leader merge (so the org relinks read the
+    // leader table before it), the vacancy fill with no units, the next .UDT, regeneration and the
+    // org->unit copy. The resolves and file reads between them draw nothing (§12 item 1).
+    mergeOrgs(army, next.orgs, playerSide);
+    mergeLeaders(army, next.leaders);
+    fillVacancies(army, tables, rng);
+    std::vector<UnitRecord> units = next.units;
+    const std::vector<CompactWeapon> weapons = compactWeapons(tables.weapons);
+    std::vector<int> orgWeapons = resolveOrgWeapons(army, weapons);
+    regenerateRegiments(army, weapons, orgWeapons, rng);
+    copyOrgToUnits(army, orgWeapons, units, weapons);
+    return units;
 }
 
 }  // namespace cwg2

@@ -552,3 +552,44 @@ TEST_CASE("copyOrgToUnits gives each unit its org's weapon, leader, f6/f7, f9/f1
     CHECK(units[0].formation == 1);
     CHECK(c.unitsOnLevel3 == 1);
 }
+
+namespace {
+
+// WEAPON.TXT's four columns the reload reads, over weaponRows().
+SpreadTable weaponTable() {
+    SpreadTable t;
+    t.header = {"ID", "Side", "UnitType", "Full Supply"};
+    for (const CompactWeapon& w : weaponRows())
+        t.rows.push_back({std::to_string(w.id), std::to_string(w.side), std::to_string(w.unitTypeId),
+                          std::to_string(w.fullSupply)});
+    return t;
+}
+
+}  // namespace
+
+TEST_CASE("reloadRoster runs 004aa7d0's steps in order (pins-reload §1)", "[stage40][army]") {
+    CampaignArmy a = brigadeOf(2);
+    a.leaders = {leader(5000), leader(5001), leader(5002)};
+    RosterRecords next;
+    next.orgs = a.orgs;
+    // A commander new to the campaign: the org relink reads the leader table before the leader
+    // merge, so he is installed although his .LDR row (merged after) is unavailable.
+    next.orgs[1].leaderId = 6000;
+    next.leaders = {leader(5000), leader(6000, /*available=*/false)};
+    UnitRecord u;
+    u.id = 1;
+    u.orgNodeId = 101;
+    next.units = {u};
+    ArmyTables tables;
+    tables.weapons = weaponTable();
+    CrtRng rng(1);
+    const std::vector<UnitRecord> units = reloadRoster(a, next, 0, tables, rng);
+    CHECK(a.orgs[1].leaderId == 6000);
+    REQUIRE(a.leaders.size() == 4);
+    CHECK(a.leaders[3].id == 6000);
+    CHECK(rng.draws() == 11);  // one two-regiment brigade, no vacancy
+    REQUIRE(units.size() == 1);
+    CHECK(units[0].leaderId == 6000);
+    CHECK(units[0].u7 == a.orgs[1].f6);
+    CHECK(units[0].stat10 == a.orgs[1].f9);
+}
