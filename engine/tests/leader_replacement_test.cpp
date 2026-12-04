@@ -513,6 +513,9 @@ TEST_CASE("tier 6 (00462f90): mints 50/50/50 at health 99 and the branch minimum
     CHECK(minted.rankId == 1013);    // Confederate regiment min rank, 462ff3/462ffd
     CHECK(minted.rankIdx == 12);
     CHECK_FALSE(minted.outOfAction);  // 46306b
+    CHECK(minted.minted);             // 463072, +0x98 (Stage 40)
+    CHECK_FALSE(minted.woundedThisBattle);  // 46307d
+    CHECK(minted.homeOrgId == 121);   // the apply's re-resolve: 121 names him
     CHECK(minted.id == 40001);        // 0041de30: the Confederate counter starts at 40000
     CHECK(ch.org(121).commanderIdx == 7);
     CHECK(ch.st.units[kRegimentUnit].leaderIdx == 7);
@@ -873,4 +876,124 @@ TEST_CASE("a minted leader's u7 = 50 caps rest/dig-in at 70 [INV] [RE 00462f90 4
     REQUIRE(r.ok);
     CHECK(ch.st.units[kRegimentUnit].stat7 == kExpectedCap);
     CHECK(ch.st.units[kRegimentUnit].stat8 == kExpectedCap);
+}
+
+// Stage 40 lane B, B1 (re/export/stage40-evidence/pins-writeback.md §6).
+
+TEST_CASE("00462cf0 sets +0x94 in all three replacing bands, and not above 60 (462d65, 462dce, 462e3f)",
+          "[stage40][leaders]") {
+    Command c;
+    c.leaders.push_back(leaderRec(5201, 1012));
+    c.setPool(121, poolOf(5201));
+    const auto wounded = [&](int startHealth, int damage) {
+        c.leader(5121).health = startHealth;
+        Chain ch = build(c);
+        ScriptedRng rng({0, damage});
+        rollLeaderCasualty(ch.st, kRegimentUnit, 0.5, false, chainUnitTypes(), rng);
+        return ch.st.leaders[size_t(ch.leader(5121))].woundedThisBattle;
+    };
+    CHECK(wounded(30, 0));        // 1..40
+    CHECK(wounded(50, 0));        // 41..60
+    CHECK(wounded(30, 129));      // 0
+    CHECK_FALSE(wounded(99, 0));  // > 60
+}
+
+TEST_CASE("+0x84 follows the last org naming a leader after each apply; a leader no org names keeps it",
+          "[stage40][leaders]") {
+    Command c;
+    c.leaders.push_back(leaderRec(5303, 1008));
+    c.setPool(122, poolOf(5303));  // tier 3 for regiment 121
+    c.org(121).u18 = kNoneId;      // so the outgoing 5121 is named by no org afterwards
+    Chain ch = build(c);
+    const int L = ch.leader(5303);
+    REQUIRE(ch.st.leaders[size_t(L)].homeOrgId == 122);
+    REQUIRE(replace(ch, kRegimentUnit) == L);
+    CHECK(ch.st.leaders[size_t(L)].homeOrgId == 121);
+    CHECK(leaderOrgIdx(ch.st, L) == 2);  // 121's index
+    CHECK(ch.st.leaders[size_t(ch.leader(5121))].homeOrgId == 121);  // kept, not cleared
+}
+
+TEST_CASE("the tier-2 refill reads +0x88 as re-derived by an earlier replacement", "[stage40][leaders]") {
+    // 5303 moves from 122's pool to command 121 (tier 3). Brigade 120's casualty then promotes
+    // him (tier 2, the senior subordinate) and refills 121, his org now, not 122.
+    Command c;
+    c.leaders.push_back(leaderRec(5303, 1008));
+    c.setPool(122, poolOf(5303));
+    c.leaders.push_back(leaderRec(5401, 1012));
+    c.setPool(121, poolOf(kNoneId, 5401));  // 121's refill ends in tier 1
+    Chain ch = build(c);
+    // Empty 121's pool slot 1 out of the way of the first replacement: tier 1 would take 5401.
+    ch.st.orgs[2].poolIdx[1] = -1;
+    REQUIRE(replace(ch, kRegimentUnit) == ch.leader(5303));
+    ch.st.orgs[2].poolIdx[1] = ch.leader(5401);
+    REQUIRE(replace(ch, kBrigadeUnit) == ch.leader(5303));
+    CHECK(ch.org(121).commanderIdx == ch.leader(5401));
+    CHECK(ch.org(122).commanderIdx == ch.leader(5122));  // untouched
+}
+
+// B2: 004ad5b0 with 004ad510 (pins-interlude §2.2, §8).
+
+TEST_CASE("fillOrgCommand (004ad5b0): the commander only, f18 only when empty, no unit (004ad510)",
+          "[stage40][leaders]") {
+    Command c;
+    c.leaders.push_back(leaderRec(5201, 1012));
+    c.setPool(121, poolOf(5201));
+    SECTION("f18 holds a leader: it stays") {
+        Chain ch = build(c);
+        ScriptedRng rng({});
+        REQUIRE(fillOrgCommand(ch.st, 2, rng));
+        CHECK(ch.org(121).commanderIdx == ch.leader(5201));
+        CHECK(ch.org(121).u18LeaderIdx == ch.leader(5121));
+        CHECK(ch.org(121).poolIdx[0] == -1);  // 004637e0, as in tier 1
+        CHECK(ch.st.units[kRegimentUnit].leaderIdx == ch.leader(5121));  // no unit write
+        CHECK(ch.st.leaders[size_t(ch.leader(5201))].homeOrgId == 121);
+        CHECK(rng.calls.empty());
+    }
+    SECTION("f18 empty (99999): it takes the new commander (4ad566..4ad576)") {
+        c.org(121).u18 = kNoneId;
+        Chain ch = build(c);
+        ScriptedRng rng({});
+        REQUIRE(fillOrgCommand(ch.st, 2, rng));
+        CHECK(ch.org(121).u18LeaderIdx == ch.leader(5201));
+    }
+    SECTION("an invalid org fills nothing") {
+        Chain ch = build(c);
+        ScriptedRng rng({});
+        CHECK_FALSE(fillOrgCommand(ch.st, -1, rng));
+        CHECK_FALSE(fillOrgCommand(ch.st, int(ch.st.orgs.size()), rng));
+        CHECK(ch.org(121).commanderIdx == ch.leader(5121));
+    }
+}
+
+TEST_CASE("fillOrgCommand: the tier-2 refill recurses through 004ad5b0, so it fills an empty f18 too, "
+          "and can mint (4ad5fe..4ad606)",
+          "[stage40][leaders]") {
+    Command c;
+    c.org(121).u18 = kNoneId;
+    Chain ch = build(c);
+    ScriptedRng rng({4});
+    REQUIRE(fillOrgCommand(ch.st, 5, rng));  // brigade 120
+    CHECK(ch.org(120).commanderIdx == ch.leader(5121));
+    CHECK(ch.org(120).u18LeaderIdx == ch.leader(5120));  // not empty: kept
+    REQUIRE(ch.st.leaders.size() == 8);
+    CHECK(ch.org(121).commanderIdx == 7);  // the mint
+    CHECK(ch.org(121).u18LeaderIdx == 7);
+    CHECK(ch.st.leaders[7].minted);
+    CHECK(ch.st.units[kRegimentUnit].leaderIdx == ch.leader(5121));
+    CHECK(ch.st.units[kBrigadeUnit].leaderIdx == ch.leader(5120));
+    CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 19}});  // the mint's one draw
+}
+
+TEST_CASE("fillOrgCommand on a state without units: tiers 3 and 4 find no org with a unit", "[stage40][leaders]") {
+    Command c;
+    c.leaders.push_back(leaderRec(5303, 1008));
+    c.setPool(122, poolOf(5303));  // a tier-3 candidate while 122 has a unit
+    Chain ch = build(c);
+    ch.st.units.clear();
+    ch.st.pendingReinforcements.clear();
+    for (OrgState& o : ch.st.orgs) o.hasUnit = false;  // the reload's transient state
+    ScriptedRng rng({});
+    REQUIRE(fillOrgCommand(ch.st, 2, rng));
+    CHECK(ch.st.leaders.size() == 9);  // minted: 5303 is still pooled, so tier 5 skips him too
+    CHECK(ch.org(121).commanderIdx == 8);
 }

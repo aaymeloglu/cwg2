@@ -29,8 +29,16 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 // its f18 slot takes him only if empty, and no unit is written; a tier-2 refill recurses through
 // this entry. Callers: the hospital pass (on the parked BattleState, units present) and the
 // reload's fillVacancies (a transient BattleState with no units). Returns false only for an
-// invalid org. Seam body: a no-op returning false; lane B implements it.
+// invalid org. Throws std::logic_error on a tier-2 refill cycle, as selectAndReplaceLeader.
 bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng);
+
+// Leader +0x88: the first org whose id is the leader's +0x84 (LeaderState::homeOrgId), or -1.
+// The chain and the interlude read it only for leaders some org names.
+int leaderOrgIdx(const BattleState& state, int leaderIdx);
+
+// Org +0xd0 != 99999, "the org has a unit", as 00408b70 re-derives it from the units still in
+// the battle (bounds at the definition). The tiers 3/4 and the interlude's promotions read it.
+bool orgHasUnit(const BattleState& state, int orgIdx);
 
 // 0041de30: the id the next leader minted for `side` gets. Its per-side counter starts
 // at 40000 (side 0, 004ed154) or 80000 (side 1, 004ed158), the loader raises it to the

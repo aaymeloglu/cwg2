@@ -29,28 +29,15 @@ bool validLeader(const BattleState& s, int idx) { return idx >= 0 && size_t(idx)
 bool validUnit(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.units.size(); }
 bool validSide(int side) { return side == 0 || side == 1; }
 
-// 00408b70 joins leaders by id, not by row: a slot "names" every row with its id.
-bool slotNamesId(const BattleState& s, int slotIdx, int id) {
-    return validLeader(s, slotIdx) && s.leaders[size_t(slotIdx)].id == id;
-}
+}  // namespace
 
-bool orgNamesId(const BattleState& s, const OrgState& org, int id) {
-    return slotNamesId(s, org.commanderIdx, id) || slotNamesId(s, org.u18LeaderIdx, id) ||
-           std::any_of(org.poolIdx.begin(), org.poolIdx.end(), [&](int idx) { return slotNamesId(s, idx, id); });
-}
-
-// Leader +0x88 as 00408b70 leaves it for a leader some org names: the org pass gives
-// +0x84 the id of the LAST org in index order whose commander (408d3e), f18 slot
-// (408d60) or a pool slot (408d93) carries the leader's id, and the leader pass sets
-// +0x88 to the first org with that id (408e61..408e78). The chain reads +0x88 only
-// for leaders an org names; kNoIndex otherwise.
+// Leader +0x88: the leader pass of 00408b70 sets it to the first org whose id is +0x84
+// (408e61..408e78). +0x84 is LeaderState::homeOrgId, which the org pass gives, for a
+// leader some org names, the id of the LAST org naming it (deriveHomeOrgIds); every
+// writer below that changes which org names a leader re-runs that pass.
 int leaderOrgIdx(const BattleState& s, int leaderIdx) {
-    const int id = s.leaders[size_t(leaderIdx)].id;
-    int lastNaming = kNoIndex;
-    for (size_t o = 0; o < s.orgs.size(); ++o)
-        if (orgNamesId(s, s.orgs[o], id)) lastNaming = int(o);
-    if (lastNaming == kNoIndex) return kNoIndex;
-    return firstOrgWithId(s, s.orgs[size_t(lastNaming)].id).value_or(kNoIndex);
+    if (!validLeader(s, leaderIdx)) return kNoIndex;
+    return firstOrgWithId(s, s.leaders[size_t(leaderIdx)].homeOrgId).value_or(kNoIndex);
 }
 
 // Org +0xd0 as 00408b70 re-derives it (408c05/408c1b): a unit names the org in .UDT f1
@@ -70,8 +57,6 @@ bool orgHasUnit(const BattleState& s, int orgIdx) {
         }
     return !named;
 }
-
-}  // namespace
 
 namespace {
 
@@ -234,59 +219,82 @@ int tier6Mint(BattleState& s, int orgIdx, Rng& rng) {
     minted.u6 = minted.u7 = minted.u8 = 50;  // 463038..463048
     minted.health = 99;                      // 46304f..46305b (+0x78; +0x74 is not modelled)
     minted.outOfAction = false;              // 46306b
+    minted.minted = true;                    // 463072 (+0x98); +0x94 stays 0 (46307d)
     // 463084..463098: the portrait id rand()%20, one draw at this point in the stream.
     // The HUD draws portraits and names only for .LDR leaders, so the value is
     // discarded and the generated name (463094..46314d) is not built.
     (void)rng.roll(0, 19);
     minted.id = nextMintedLeaderId(s.leaders, org.side);  // 463154 -> 0041de30
     s.leaders.push_back(minted);
+    // The mint's closing resolve (4631ad). No org names the new row yet, so its +0x84 is the stack
+    // record's unset value (pins-writeback §6; port: kNoneId) and no other row changes.
+    deriveHomeOrgIds(s);
     return int(s.leaders.size()) - 1;
 }
 
 // 004637e0 (4637e0..46383c): in the org at leader L's +0x88, every pool slot whose
 // resolved index is L is emptied (46382b sets the id to 99999; the stale index is
-// harmless because every reader tests the id first).
+// harmless because every reader tests the id first). The original re-resolves only at
+// the apply that follows; re-deriving +0x84 here as well gives the same values, since
+// nothing reads them in between.
 void removeFromOrgPool(BattleState& s, int L) {
     const int orgIdx = leaderOrgIdx(s, L);
     if (orgIdx == kNoIndex) return;
     for (int& slot : s.orgs[size_t(orgIdx)].poolIdx)
         if (slot == L) slot = kNoIndex;
+    deriveHomeOrgIds(s);
 }
 
-// 00463600 (463600..4636aa): writes L's id into the org's commander (463630) and,
-// when a unit is given, into that unit's leader (46366f); the re-resolve (4636a1)
-// turns each id into the last row holding it. Nothing is written to the outgoing
-// leader. L's +0x84 (463643) is not modelled: the re-resolve overwrites it for every
-// leader an org names, and L is now the org's commander.
-void applyReplacement(BattleState& s, int orgIdx, int unitIdx, int L) {
+// The two apply steps the tier chain runs with.
+enum class Apply {
+    // 00463600 (463600..4636aa), from 00462e60: L's id into the org's commander (463630)
+    // and, when a unit is given, into that unit's leader (46366f).
+    kCommanderAndUnit,
+    // 004ad510 (4ad510..4ad5af), from 004ad5b0: L's id into the org's commander
+    // (4ad540), and into its f18 slot only when that holds 99999 (4ad566..4ad576); no unit.
+    kCommanderAndEmptyF18,
+};
+
+// Either apply step, then its re-resolve (4636a1; 4ad5a6), which turns
+// each id into the last row holding it and re-derives every named leader's +0x84.
+// Nothing is written to the outgoing leader. L's +0x84 store (463643; 4ad553) is not
+// modelled: the re-resolve overwrites it, as L is now the org's commander.
+void applyReplacement(BattleState& s, int orgIdx, int unitIdx, int L, Apply apply) {
     const int row = lastLeaderRowWithId(s, s.leaders[size_t(L)].id);
-    s.orgs[size_t(orgIdx)].commanderIdx = row;
-    if (validUnit(s, unitIdx)) s.units[size_t(unitIdx)].leaderIdx = row;
+    OrgState& org = s.orgs[size_t(orgIdx)];
+    org.commanderIdx = row;
+    // f18 is "empty" when it does not resolve: every shipped f18 id resolves (pins-interlude
+    // §2.4), and the battle-end vacate clears the index with the id (DEVIATION #189).
+    if (apply == Apply::kCommanderAndEmptyF18 && org.u18LeaderIdx == kNoIndex) org.u18LeaderIdx = row;
+    if (apply == Apply::kCommanderAndUnit && validUnit(s, unitIdx)) s.units[size_t(unitIdx)].leaderIdx = row;
+    deriveHomeOrgIds(s);
 }
 
-// 00462e60 (462e60..462f87): tiers in order, first hit wins. unitIdx -1 is the
-// tier-2 refill, which replaces only the org's commander. `depth` counts refills: the
-// original recurses without a bound (462ec8..462edd push -1 and L's +0x88), nothing is
-// written before the recursive call and tier 2's only exclusion is 4635ba, so more
-// refills than orgs is a cycle the original never leaves (only a corrupt or hand-edited
-// save can hold one). Port guard: it throws instead.
-void replaceOrgLeader(BattleState& s, int orgIdx, int unitIdx, Rng& rng, size_t depth) {
+// 00462e60 (462e60..462f87) with Apply::kCommanderAndUnit, or 004ad5b0 (4ad5b0..4ad6a6)
+// with Apply::kCommanderAndEmptyF18: the same tiers in the same order, first hit wins.
+// unitIdx -1 is the tier-2 refill, which replaces only the org's commander; it recurses
+// through the same entry, so with the same apply. `depth` counts refills: the original
+// recurses without a bound (462ec8..462edd push -1 and L's +0x88; 4ad5fe..4ad606 push
+// L's +0x88), nothing is written before the recursive call and tier 2's only exclusion is
+// 4635ba, so more refills than orgs is a cycle the original never leaves (only a corrupt
+// or hand-edited save can hold one). Port guard: it throws instead.
+void replaceOrgLeader(BattleState& s, int orgIdx, int unitIdx, Rng& rng, size_t depth, Apply apply) {
     if (!validOrg(s, orgIdx)) return;
     if (depth > s.orgs.size()) throw std::logic_error("leader replacement: tier-2 refill cycle");
+    const auto install = [&](int L) { applyReplacement(s, orgIdx, unitIdx, L, apply); };
     const auto takeFromPool = [&](int L) {
         removeFromOrgPool(s, L);
-        applyReplacement(s, orgIdx, unitIdx, L);
+        install(L);
     };
     if (const int L = tier1OwnPool(s, orgIdx); L != kNoIndex) return takeFromPool(L);  // 462e8b
     if (const int L = tier2Subordinate(s, orgIdx); L != kNoIndex) {  // 462eb6
-        replaceOrgLeader(s, leaderOrgIdx(s, L), -1, rng, depth + 1);  // 462edd: refill first, no pool removal
-        return applyReplacement(s, orgIdx, unitIdx, L);
+        replaceOrgLeader(s, leaderOrgIdx(s, L), -1, rng, depth + 1, apply);  // 462edd: refill first, no pool removal
+        return install(L);
     }
     if (const int L = tier3SiblingPool(s, orgIdx); L != kNoIndex) return takeFromPool(L);  // 462ef5
     if (const int L = tier4EchelonPool(s, orgIdx); L != kNoIndex) return takeFromPool(L);  // 462f20
-    if (const int L = tier5FreeLeader(s, orgIdx); L != kNoIndex)  // 462f4b
-        return applyReplacement(s, orgIdx, unitIdx, L);  // no pool removal
-    applyReplacement(s, orgIdx, unitIdx, tier6Mint(s, orgIdx, rng));  // 462f6a
+    if (const int L = tier5FreeLeader(s, orgIdx); L != kNoIndex) return install(L);  // 462f4b, no pool removal
+    install(tier6Mint(s, orgIdx, rng));  // 462f6a
 }
 
 }  // namespace
@@ -299,13 +307,17 @@ int nextMintedLeaderId(std::span<const LeaderState> leaders, int side) {
     return counter + 1;                                         // 0041de3e / 0041de54
 }
 
-bool fillOrgCommand(BattleState&, int, Rng&) { return false; }  // Stage 40 seam body (lane B)
+bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng) {
+    if (!validOrg(state, orgIdx)) return false;
+    replaceOrgLeader(state, orgIdx, -1, rng, 0, Apply::kCommanderAndEmptyF18);
+    return true;
+}
 
 bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng) {
     if (!validUnit(state, unitIdx)) return false;
     const int orgIdx = state.units[size_t(unitIdx)].orgIdx;  // roster +0x08 (462e80)
     if (!validOrg(state, orgIdx)) return false;              // a hand-built unit with no org
-    replaceOrgLeader(state, orgIdx, unitIdx, rng, 0);
+    replaceOrgLeader(state, orgIdx, unitIdx, rng, 0, Apply::kCommanderAndUnit);
     return true;
 }
 
@@ -339,10 +351,11 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     // 00462cf0: 1..40 sets +0x90 and replaces; 0 replaces without +0x90 (462d07..462dd9);
     // 41..60 asks Yes/No (modal 0x67, 462dda..462e56) and sets +0x90 on Yes. The port
     // shows leader casualties after the attack (presentAttackResult), not here, so it
-    // keeps the AI's answer, Yes (00477660), for both seats. Port bound: the +0x94 flag
-    // 00462cf0 also sets (462d65, 462dce, 462e3f) has no reader in the chain and is not
-    // modelled.
+    // keeps the AI's answer, Yes (00477660), for both seats. Each band also sets +0x94
+    // (462d65 for 1..40, 462dce for 0, 462e3f for 41..60), which the interlude reads
+    // (pins-writeback §6).
     if (leaderHealthBand(leader.health) != LeaderHealthBand::kNoEffect) {
+        leader.woundedThisBattle = true;
         if (leader.health > 0) leader.outOfAction = true;
         // `leader` may dangle after this call: a mint appends to state.leaders.
         outcome.replaced = selectAndReplaceLeader(state, unitIdx, rng);
