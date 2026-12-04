@@ -7,6 +7,7 @@
 #include <functional>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "assets/ini.h"
@@ -69,6 +70,19 @@ std::vector<std::string> csvSplitStrings(const std::string& s) {
         if (!tok.empty()) out.push_back(tok);
         if (comma == std::string::npos) break;
         start = comma + 1;
+    }
+    return out;
+}
+
+// A hex-keyed map as `hex:value,...`, ascending by hex.
+template <class V, class F>
+std::string joinSortedByHex(const std::unordered_map<int, V>& byHex, F formatValue) {
+    std::vector<std::pair<int, V>> sorted(byHex.begin(), byHex.end());
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::string out;
+    for (size_t i = 0; i < sorted.size(); ++i) {
+        if (i) out += ',';
+        out += std::to_string(sorted[i].first) + ":" + formatValue(sorted[i].second);
     }
     return out;
 }
@@ -438,31 +452,13 @@ std::string writeSaveText(const SaveGame& save) {
             << "abatisstripped=" << csvJoinInts(save.state.abatisStrippedHexes) << "\n";
 
     {
-        std::vector<std::pair<int, int>> vpOwnerSorted(save.state.vpOwner.begin(), save.state.vpOwner.end());
-        std::sort(vpOwnerSorted.begin(), vpOwnerSorted.end());
-        std::string vpOwnerCsv;
-        for (size_t i = 0; i < vpOwnerSorted.size(); ++i) {
-            if (i) vpOwnerCsv += ',';
-            vpOwnerCsv += std::to_string(vpOwnerSorted[i].first) + ":" + std::to_string(vpOwnerSorted[i].second);
-        }
         // Every entry, sorted, including those equal to the map: the round trip is exact.
-        std::vector<std::pair<int, std::array<int, 2>>> pairsSorted(save.state.vpPairs.begin(),
-                                                                    save.state.vpPairs.end());
-        std::sort(pairsSorted.begin(), pairsSorted.end());
-        std::string hexVpCsv;
-        for (size_t i = 0; i < pairsSorted.size(); ++i) {
-            if (i) hexVpCsv += ',';
-            hexVpCsv += std::to_string(pairsSorted[i].first) + ":" + std::to_string(pairsSorted[i].second[0]) +
-                        ":" + std::to_string(pairsSorted[i].second[1]);
-        }
-        std::vector<std::pair<int, int>> countsSorted(save.state.meleeVpCounts.begin(),
-                                                      save.state.meleeVpCounts.end());
-        std::sort(countsSorted.begin(), countsSorted.end());
-        std::string countsCsv;
-        for (size_t i = 0; i < countsSorted.size(); ++i) {
-            if (i) countsCsv += ',';
-            countsCsv += std::to_string(countsSorted[i].first) + ":" + std::to_string(countsSorted[i].second);
-        }
+        const auto intText = [](int v) { return std::to_string(v); };
+        const std::string vpOwnerCsv = joinSortedByHex(save.state.vpOwner, intText);
+        const std::string hexVpCsv = joinSortedByHex(save.state.vpPairs, [](const std::array<int, 2>& p) {
+            return std::to_string(p[0]) + ":" + std::to_string(p[1]);
+        });
+        const std::string countsCsv = joinSortedByHex(save.state.meleeVpCounts, intText);
         out << "\n[vp]\n"
             << "vpowner=" << vpOwnerCsv << "\n"
             << "victory_pts=" << save.state.vpAccrued[0] << "," << save.state.vpAccrued[1] << "\n"  // [format doc sav.md:23]
