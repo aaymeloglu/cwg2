@@ -23,3 +23,51 @@ hexside-dropped: killed by flee_movement_test.cpp
 abatis-fold-dropped: killed by flee_movement_test.cpp
 road-restore-dropped: killed by flee_movement_test.cpp
 zoc-operand-live-mp: killed by flee_movement_test.cpp
+== 2026-12-05 15:09 at 18d322e (lane A)
+baseline [stage44]: 19 test cases pass
+move-for-flee: killed by flee_movement_test.cpp
+combat-hex-exclusion-dropped: killed by flee_movement_test.cpp
+tie-by-hex-id: killed by flee_movement_test.cpp
+no-collapse: killed by flee_movement_test.cpp
+zoc-zero-dropped: killed by flee_movement_test.cpp
+zoc-distance-arm-dropped: killed by flee_movement_test.cpp
+enemy-arm-dropped: killed by flee_movement_test.cpp
+hexside-dropped: killed by flee_movement_test.cpp
+hexside-naval-flag-zero: killed by flee_movement_test.cpp
+attack-range-ctx-dropped: killed by flee_movement_test.cpp
+abatis-fold-dropped: killed by flee_movement_test.cpp
+road-restore-dropped: killed by flee_movement_test.cpp
+zoc-operand-live-mp: killed by flee_movement_test.cpp
+budget-boundary: killed by flee_movement_test.cpp
+relax-nonstrict: killed by flee_movement_test.cpp
+original-map-dropped: SURVIVED
+naval-exclusivity-dropped: killed by flee_movement_test.cpp
+walk-stop-boundary: killed by flee_movement_test.cpp
+stat9-dropped: killed by flee_movement_test.cpp
+walk-flood-unbounded: killed by flee_movement_test.cpp
+walk-flood-full-mp: killed by flee_movement_test.cpp
+walk-flood-no-attack: killed by flee_movement_test.cpp
+== 2026-12-05 15:10 at ffd3c29 (lane A)
+baseline [stage44]: 19 test cases pass
+move-for-flee: killed by flee_movement_test.cpp
+combat-hex-exclusion-dropped: killed by flee_movement_test.cpp
+tie-by-hex-id: killed by flee_movement_test.cpp
+no-collapse: killed by flee_movement_test.cpp
+zoc-zero-dropped: killed by flee_movement_test.cpp
+zoc-distance-arm-dropped: killed by flee_movement_test.cpp
+enemy-arm-dropped: killed by flee_movement_test.cpp
+hexside-dropped: killed by flee_movement_test.cpp
+hexside-naval-flag-zero: killed by flee_movement_test.cpp
+attack-range-ctx-dropped: killed by flee_movement_test.cpp
+abatis-fold-dropped: killed by flee_movement_test.cpp
+road-restore-dropped: killed by flee_movement_test.cpp
+zoc-operand-live-mp: killed by flee_movement_test.cpp
+budget-boundary: killed by flee_movement_test.cpp
+relax-nonstrict: killed by flee_movement_test.cpp
+original-map-dropped: killed by flee_movement_test.cpp
+naval-exclusivity-dropped: killed by flee_movement_test.cpp
+walk-stop-boundary: killed by flee_movement_test.cpp
+stat9-dropped: killed by flee_movement_test.cpp
+walk-flood-unbounded: killed by flee_movement_test.cpp
+walk-flood-full-mp: killed by flee_movement_test.cpp
+walk-flood-no-attack: killed by flee_movement_test.cpp
