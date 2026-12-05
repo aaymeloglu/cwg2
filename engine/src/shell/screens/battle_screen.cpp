@@ -627,11 +627,13 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
 }
 
 void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
-    // AL §11: the lists come from 004ae240's marks over every unit slot (rebuildFightFlags), the money is
+    // AL §11: the lists come from 004ae240's marks over every unit slot (rebuildFightFlags) and the
+    // delete-time stores since (recordMidBattleDeletes), the money is
     // this battle's 7d0fa8 for the human side, and the stock's year is the current turn's.
     ArmoryMidBattle in;
     in.orgs = model_.set.roster.orgs;
     rebuildFightFlags(in.orgs, model_.state, model_.state.scenarioLevel);
+    recordMidBattleDeletes(in.orgs, model_.state);  // 0046c670's 004ae1d0 since the load
     in.state = &model_.state;
     in.leaderRecords = &model_.set.roster.leaders;
     in.ranks = &model_.set.ranks;

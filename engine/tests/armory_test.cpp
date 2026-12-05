@@ -534,3 +534,31 @@ TEST_CASE("the battle end at regiment scale: zero, marks, 004ae1d0, then the bri
     CHECK(f24 == std::vector<int>{0, 1, 1, 0, 0, 0});
     CHECK(armoryBrigades(run.army.orgs, dismissUnitTypes(), 0, -1, ArmoryFilter::kInfantry) == std::vector<int>{1});
 }
+
+TEST_CASE("the mid-battle Armory's copy holds 0046c670's 004ae1d0 stores for a unit deleted in play (audit S1)",
+          "[stage42]") {
+    // Brigades 120 and 130 each have a unit. 120's leaves the board with 37 men (the port zeroes men and
+    // keeps menAtRemoval, #172); 130's stays. The original's delete wrote 120's f14 = 37, f23 and f24
+    // at the delete, which the Armory's strip and expanded block read.
+    CampaignRun run = parkedRun({dismissOrg(100, 0, {100, kNoneId, kNoneId}, 5100),
+                                 dismissOrg(120, 2, {100, kNoneId, 120}, 5120),
+                                 dismissOrg(130, 2, {100, kNoneId, 130}, 5130)},
+                                {dismissLeader(5100, 1006), dismissLeader(5120, 1008), dismissLeader(5130, 1008)});
+    BattleState& state = run.endedBattle->state;
+    REQUIRE(state.units.size() == 2);
+    BattleUnit& gone = state.units[0];
+    REQUIRE(gone.orgIdx == 1);
+    gone.menAtRemoval = 37;
+    gone.men = 0;
+    gone.combatCounter = 6;
+    gone.outcomeCode = kOutcomeExited;
+    std::vector<OrgRecord> orgs = run.army.orgs;
+    for (OrgRecord& o : orgs) o.f14 = 999;  // build-time values the stores must replace
+    rebuildFightFlags(orgs, state, 2);
+    recordMidBattleDeletes(orgs, state);
+    CHECK(orgs[1].f14 == 37);
+    CHECK(orgs[1].f23 == 6);
+    CHECK(orgs[1].f24 == 1);
+    CHECK(orgs[2].f14 == 999);  // still in play: no delete-time store
+    CHECK(orgs[2].f24 == 1);    // 004ae240's mark
+}

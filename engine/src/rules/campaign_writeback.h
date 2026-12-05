@@ -42,6 +42,12 @@ std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState& 
 // on its copy of the battle's roster orgs.
 void rebuildFightFlags(std::vector<OrgRecord>& orgs, const BattleState& state, int scenarioLevel);
 
+// Stage 42 (audit S1): 0046c670's 004ae1d0 for every unit `state` deleted in play (removedFromRoster),
+// in slot order: f14 := the men at the delete, f23 := the combat counter, f24 := 1. The mid-battle
+// Armory runs it on its copy of the roster orgs after rebuildFightFlags; the battle-end write-back
+// makes the same stores itself.
+void recordMidBattleDeletes(std::vector<OrgRecord>& orgs, const BattleState& state);
+
 // 004ae0a0 at scale 3 (pins-writeback §3): every level-2 org's f13/f14 become the sums over its
 // level-3 orgs, f23 their rounded mean, f24 their OR; the men pair sums the same rows.
 void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen);
