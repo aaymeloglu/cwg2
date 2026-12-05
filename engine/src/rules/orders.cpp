@@ -14,13 +14,17 @@
 
 namespace cwg2 {
 
-// See orders.h. The constants are applyRestDigInCap's own (below).
+// See orders.h. The constants are applyRestDigInCap's own (below). The battle's 0.5 is the shared
+// g_FormulaSeverityCap global (004ea268), so the two must stay equal.
+static_assert(kRestCapLossWeight == kFormulaSeverityCap);
+std::optional<int> restCap(int leaderU7, int origMen, int men) {
+    if (men <= 0) return std::nullopt;
+    const double strengthFactor = ((double(origMen) - double(men)) * kRestCapLossWeight + double(men)) / double(men);
+    return std::clamp(roundHalfAway(double(leaderU7) * strengthFactor * kRestCapScale), 1, 99);
+}
+
 std::optional<int> restDigInCap(const BattleState& state, const BattleUnit& unit) {
-    if (unit.men <= 0) return std::nullopt;
-    constexpr double kCapScale = 1.4;            // _DAT_004ea300, raw-PE-verified (Stage 9 Task 10)
-    const double strengthFactor =
-        ((double(unit.origMen) - double(unit.men)) * kFormulaSeverityCap + double(unit.men)) / double(unit.men);
-    return std::clamp(roundHalfAway(double(leaderU7For(state, unit)) * strengthFactor * kCapScale), 1, 99);
+    return restCap(leaderU7For(state, unit), unit.origMen, unit.men);
 }
 
 namespace {
