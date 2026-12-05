@@ -697,7 +697,7 @@ TEST_CASE("a refused Charge plan clears the armed flag") {
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     CHECK_FALSE(rec.noticeShown);
     CHECK(s.turnModalOpen());                                // code 7: the 00490330 message arm (string 39)
-    CHECK(s.arrivalModalMessage() == kChargeLosingHeartText);
+    CHECK(s.lastQueuedModalMessage() == kChargeLosingHeartText);
     CHECK(s.hud().messageText() == hintBefore);              // modal only, strip untouched
 }
 
@@ -742,7 +742,7 @@ TEST_CASE("[RE 00464a70] refusal kInsufficientMorale: modal text is string 36 ve
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     CHECK_FALSE(rec.noticeShown);
     CHECK(s.turnModalOpen());  // code 5: 00464a70's own modal (string 36), then No_sir
-    CHECK(s.arrivalModalMessage() == kChargeInsufficientMoraleText);
+    CHECK(s.lastQueuedModalMessage() == kChargeInsufficientMoraleText);
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);
     CHECK(s.model().state == before);
 }
@@ -762,7 +762,7 @@ TEST_CASE("a free Charge at supply 1 is refused by ladder rung 8 (code 6)") {
     CHECK_FALSE(s.model().state.units[0].fired);  // no attack applied
     CHECK_FALSE(rec.noticeShown);
     CHECK(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kChargeNotEnoughSupplyText);
+    CHECK(s.lastQueuedModalMessage() == kChargeNotEnoughSupplyText);
     CHECK(s.hud().messageText() == hintBefore);   // modal only: string 44 is 610 px, wider than the strip
 }
 
@@ -1790,7 +1790,7 @@ TEST_CASE("Ordinary shading is not Charge consent", "[stage13][charge-integratio
             // The 00490330 table: code 6 (string 44) or code 5 (00464a70's string 36), modal only.
             CHECK_FALSE(manager.noticeShown);
             CHECK(s.turnModalOpen());
-            CHECK(s.arrivalModalMessage() ==
+            CHECK(s.lastQueuedModalMessage() ==
                   (supplyRefusal ? kChargeNotEnoughSupplyText : kChargeInsufficientMoraleText));
             CHECK(s.hud().messageText() == hintBefore);
             checkChargePurity(s, before, saved, logPath, undo);

@@ -107,10 +107,10 @@ public:
     // Thin wrapper over the S10-5 fold's single owner (openModal_) -- kept so
     // no existing test call site needs to change.
     bool turnModalOpen() const { return openModal_ == ModalKind::kTurn; }
-    // The most recently shown reinforcement-arrival modal's text (gameplay.md
-    // §6b), cached the same way turnModalMessage_ is -- readable before AND
+    // The most recently shown queued modal's text other than the handover (an arrival, a retreat or
+    // rout notice, the result modal), cached the same way turnModalMessage_ is -- readable before AND
     // after that modal dismisses. Empty until the first one ever shows.
-    const std::string& arrivalModalMessage() const { return arrivalModalMessage_; }
+    const std::string& lastQueuedModalMessage() const { return lastQueuedModalMessage_; }
     // The combat-result modal BODY, as an aligned ModalTable (Pass-4 item 3 /
     // oracle 33): headers Attacker|Defender, rows Firepower / Casualties /
     // Morale-VPs / Supply, + a per-side "Leaders Killed A/D" footnote when a
@@ -612,8 +612,8 @@ private:
     // (every subsequent half). The half-start rally sweep's 00497760 notices (sweepRoutNotices_) go
     // between (2) and (3): the sweep runs after the flip and before the new side's arrivals (#80).
     void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
-    // Queues the 00497760 notices of `notices` (all of them, or only `side`'s) with their titles.
-    void queueRoutNotices(const std::vector<RoutNotice>& notices, std::optional<int> side = std::nullopt);
+    // Queues 00497760's notices, in order, with their titles (rules/presentation.h routNoticeTitle/Body).
+    void queueRoutNotices(const std::vector<RoutNotice>& notices);
     // The sweep emptied the new side (#83): opens sweepRoutNotices_ ahead of the endgame report, which
     // their dismissal opens. False, opening nothing, when the sweep raised none.
     bool openSweepNoticesBeforeEnd(const BattleEndResult& end);
@@ -632,8 +632,8 @@ private:
     // attack-result sequence does nothing further (presentAttackResult's own
     // citation covers why re-selecting/re-centering after every single
     // attack would be a UX regression nobody asked for). Tracks
-    // arrivalModalMessage_ (the test seam) whenever the popped message is an
-    // arrival one rather than the cached handover text.
+    // lastQueuedModalMessage_ (the test seam) whenever the popped message is
+    // not the cached handover text.
     void openNextModal();
 
     // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
@@ -1001,14 +1001,12 @@ private:
     std::optional<ModalTable> pendingAttackTable_;
     // Set by openNextModal() whenever the message it just opened ISN'T the
     // cached handover text (turnModalMessage_ already tracks that one) --
-    // i.e. this is "the last ARRIVAL modal shown" (arrivalModalMessage()
+    // i.e. the last other queued modal shown (lastQueuedModalMessage()
     // test seam, above), readable before AND after that modal dismisses.
-    // Empty until the first one ever shows; overwritten by a second arrival
-    // modal in the same half-transition (the ending-side and new-side
-    // arrival texts are never both needed simultaneously by a test -- each
-    // is checked right when it becomes current, matching the existing
+    // Empty until the first one ever shows; overwritten by the next queued
+    // modal (each is checked right when it becomes current, matching the
     // per-modal-step assertion pattern this file's tests already use).
-    std::string arrivalModalMessage_;
+    std::string lastQueuedModalMessage_;
 
     // Stage 6 Task 8.5: the shared supply-ladder modal (rest order + end-
     // turn bulk pass, orders.h's own "same ladder widget, build it once"

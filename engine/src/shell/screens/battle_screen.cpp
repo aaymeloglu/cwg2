@@ -966,8 +966,8 @@ void BattleScreen::openNextModal() {
     // turnModalMessage_ already tracks the handover text on its own (set at
     // beginHalfModalSequence's build time, independent of queue position,
     // per its own documented "before AND after dismiss" contract) -- this
-    // only needs to catch the arrival-modal case.
-    if (next.text != turnModalMessage_) arrivalModalMessage_ = next.text;
+    // only needs to catch the others.
+    if (next.text != turnModalMessage_) lastQueuedModalMessage_ = next.text;
     auto box = std::make_unique<NoticeBox>(next.text);
     if (!next.title.empty()) box->setTitle(next.title);
     openTurnModal(std::move(box));
@@ -1006,31 +1006,6 @@ VideoTerrain terrainAt(const ScenarioMap& map, int hexId) {
 // final hex is empty resolves with no defender (AttackResult::defenderIdx).
 bool zeroDefenderShot(const AttackResult& r) { return r.ok && r.indirect && r.defenderIdx < 0; }
 
-// 00497760's notices (pins-rout-body.md §5): the title (string_24.txt 382 "NOTICE", 383 "WARNING") and
-// the body (string_16.txt 255, string_11.txt 167, string_17.txt 257), with the tables' line breaks.
-// Shown whatever RoutNotice::audience says: the port shows every notice, and 00483e50's audience routing
-// is #228.
-struct RoutNoticeText {
-    const char* title;
-    const char* body;
-};
-std::optional<RoutNoticeText> routNoticeText(const RoutNotice& n) {
-    const char* title = n.titleStringId == kNoticeTitleId ? kNoticeTitleText
-                        : n.titleStringId == 383          ? "WARNING"
-                                                          : nullptr;
-    const char* body = nullptr;
-    switch (n.bodyStringId) {
-        case 255: body = "A brigade done run back to their farms, General.\nWe'll not see them again for this battle."; break;
-        case 167: body = kRoutedMoveRefusal; break;  // the same string the routed move refusal shows
-        case 257:
-            body = "General, the brigade has fled to the supply train.\nIf we do not get control of them quick, "
-                   "they'll\nrun all the way back to their farms.";
-            break;
-        default: break;
-    }
-    if (!title || !body) return std::nullopt;
-    return RoutNoticeText{title, body};
-}
 }  // namespace
 
 bool BattleScreen::openSweepNoticesBeforeEnd(const BattleEndResult& end) {
@@ -1046,10 +1021,13 @@ bool BattleScreen::openSweepNoticesBeforeEnd(const BattleEndResult& end) {
     return true;
 }
 
-void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices, std::optional<int> side) {
+void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices) {
+    // Shown whatever RoutNotice::audience says: the port shows every notice, and 00483e50's audience
+    // routing is #228.
     for (const RoutNotice& n : notices) {
-        if (side && n.side != *side) continue;
-        if (const auto text = routNoticeText(n)) modalQueue_.push_back({text->body, text->title});
+        const char* title = routNoticeTitle(n.titleStringId);
+        const char* body = routNoticeBody(n.bodyStringId);
+        if (title && body) modalQueue_.push_back({body, title});
     }
 }
 
@@ -1203,11 +1181,10 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     if (zeroDefenderShot(result)) return;
 
     // Retreat notices BEFORE the result modal (gameplay.md §2), in the original's
-    // order: a defender's retreat (00498be0, string 28), then the 0048e740
-    // attacker's withdrawal (00498990 498b21..498b53, string 29, only when its
-    // slot outcome is still 1 = kind kRetreat). An attacker rout shows neither:
-    // 00498990 skips the notice for outcome 2, and the 00497760 it then calls
-    // raises its own (AttackResult::routNotices, below).
+    // order: the defenders' (00498be0: string 28, or the trapped 31/33) and their
+    // 00497760 notices, then 00498990's for the attacker: the withdrawal (498b21..
+    // 498b53, string 29, only when its slot outcome is still 1 = kind kRetreat),
+    // or for outcome 2 its 00497760 notice instead (AttackResult::routNotices).
     if (result.defenderRetreated) modalQueue_.push_back(kDefenderRetreatedText);
 
     // The trapped-destroy NOTICE: `combat_DrlResolveRetreatOrDestroy` (`00498be0`)
@@ -1222,17 +1199,14 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         modalQueue_.push_back(adjacentAttack ? kTrappedSurrenderedText : kTrappedDesertedText);
     }
 
-    // 00497760's notices (Stage 44): the wrappers run it per routed defender slot, after that slot's
-    // 00498be0 (BODY §7), and 00498990 runs it for a routed attacker after the defenders (498bc6), where
-    // the withdrawal notice would be. So the defenders' come after the 00498be0 notices above, then the
-    // attacker's in the withdrawal's place. Port bound: AttackResult keeps 00498be0's notices as flags, so
-    // across several defender slots the 00498be0 notices all come first rather than interleaved per slot.
-    const int attackerSide = result.attackerIdx >= 0 && size_t(result.attackerIdx) < model_.state.units.size()
-                                 ? model_.state.units[size_t(result.attackerIdx)].side
-                                 : model_.state.currentSide;
-    queueRoutNotices(result.routNotices, 1 - attackerSide);
+    // 00497760's notices (Stage 44), in call order: the wrappers run it per routed defender slot, after that
+    // slot's 00498be0 (BODY §7), and every wrapper runs 00498990 after its whole defender loop (48b6cb,
+    // 48c2cf, 48d063, 48dc76, 48e54c, 48f4bd), where a routed attacker's (498bc6) comes last. The
+    // withdrawal (29, attacker outcome 1) never shares an attack with the attacker's 00497760 (outcome 2),
+    // so it follows them all. Port bound: AttackResult keeps 00498be0's notices as flags, so across several
+    // defender slots they all come first rather than interleaved per slot.
+    queueRoutNotices(result.routNotices);
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);
-    queueRoutNotices(result.routNotices, attackerSide);
 
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
     // pins it appearing DURING the battle-animation phase -- i.e. AFTER the
@@ -1253,7 +1227,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
 
     // The terminal result modal. Its aligned ModalTable (item 3) is stashed for
     // openNextModal to attach; the string here is the queue fallback + the
-    // arrivalModalMessage_ seam's tracked text (unchanged behavior).
+    // lastQueuedModalMessage_ seam's tracked text (unchanged behavior).
     pendingAttackTable_ = buildAttackResultModal(result);
     modalQueue_.push_back(formatAttackResultModal(result));
     openNextModal();
