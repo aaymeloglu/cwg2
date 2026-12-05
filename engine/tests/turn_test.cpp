@@ -786,6 +786,92 @@ TEST_CASE("computeBattleOutcome: the early-finish +/-1 nudge, gated and clamped"
     CHECK(computeBattleOutcome({10, 100}, 0, 5, 48, EarlyFinish::kFavorsEnemy).tier == 5);
 }
 
+// #211: 00430da0 takes the early-finish direction from 00475680(0), then 00475680(1) (430e94, 430ea1):
+// side 0 if it has a roster record, else side 1, else neither. earlyFinishDirection asks it of
+// sideHasLivingUnits. pins-early-finish.md §1, §3, §8.
+TEST_CASE("earlyFinishDirection: both rosters empty gives no nudge and no scaling, whichever side is current "
+          "[RE 00430da0 430e94..430ec8, #211]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    for (int current = 0; current < 2; ++current) {
+        INFO("current side " << current);
+        BattleState st = twoSideState(unitTypes);
+        st.currentSide = current;
+        st.units[0].men = 0;
+        st.units[1].men = 0;
+        st.turn = 6;  // of 15: early
+        // checkBattleEnd still names the non-acting side; the direction does not follow it.
+        const BattleEndResult end = TurnController::checkBattleEnd(st, 15);
+        REQUIRE(end.reason == BattleEndReason::kOwnEliminated);
+        REQUIRE(end.winningSide == 1 - current);
+        for (int side = 0; side < 2; ++side) {
+            INFO("graded side " << side);
+            const EarlyFinish ef = earlyFinishDirection(st, side);
+            CHECK(ef == EarlyFinish::kNotEarly);
+            // pins-early-finish.md §3's worked example: VP 300 to 200 is a Draw, and stays one.
+            const std::array<int, 2> vp = side == 0 ? std::array<int, 2>{300, 200} : std::array<int, 2>{200, 300};
+            CHECK(computeBattleOutcome(vp, side, st.turn, 15, ef).tier == 3);
+            BattleState settled = st;
+            settled.losses.weaponCostCaptured = {1000, 1000};
+            settled.supplyPool = {7, 9};
+            settleCapturedWeapons(settled, side, 15, ef);
+            CHECK(settled.losses.weaponCostCaptured == std::array<int, 2>{1007, 1009});  // unscaled, pool added
+        }
+    }
+}
+
+TEST_CASE("earlyFinishDirection: one side wiped favours the survivor, whichever side is current "
+          "[RE 00430da0 430e94..430ec8, #211]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    for (int wiped = 0; wiped < 2; ++wiped) {
+        for (int current = 0; current < 2; ++current) {
+            INFO("wiped " << wiped << ", current " << current);
+            BattleState st = twoSideState(unitTypes);
+            st.currentSide = current;
+            st.units[size_t(wiped)].men = 0;
+            st.turn = 6;
+            const int survivor = 1 - wiped;
+            const BattleEndResult end = TurnController::checkBattleEnd(st, 15);
+            REQUIRE(end.over);
+            CHECK(end.reason == (wiped == current ? BattleEndReason::kOwnEliminated
+                                                  : BattleEndReason::kEnemyEliminated));
+            CHECK(end.winningSide == survivor);  // the same side the port favoured before #211
+            CHECK(earlyFinishDirection(st, survivor) == EarlyFinish::kFavorsSide);
+            CHECK(earlyFinishDirection(st, wiped) == EarlyFinish::kFavorsEnemy);
+            BattleState settled = st;
+            settled.losses.weaponCostCaptured = {1000, 1000};
+            settled.supplyPool = {0, 0};
+            settleCapturedWeapons(settled, wiped, 15, earlyFinishDirection(st, wiped));
+            std::array<int, 2> expected{};
+            expected[size_t(survivor)] = 1250;  // x1.25 [0x4ea100]
+            expected[size_t(wiped)] = 750;      // x0.75 [0x4ea108]
+            CHECK(settled.losses.weaponCostCaptured == expected);
+        }
+    }
+}
+
+TEST_CASE("earlyFinishDirection: a pending reinforcement is a roster record; with both sides present side 0 "
+          "is asked first [RE 00475680, #211]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    // Both sides present: 00475680(0) answers first, so side 0 is favoured. Only an elimination end asks.
+    const BattleState both = twoSideState(unitTypes);
+    CHECK(earlyFinishDirection(both, 0) == EarlyFinish::kFavorsSide);
+    CHECK(earlyFinishDirection(both, 1) == EarlyFinish::kFavorsEnemy);
+
+    // Side 1's only on-board unit is gone but a reinforcement is due; side 0 is gone. The reinforcement
+    // is a record (orders.md:3277), so side 1 is favoured rather than nobody.
+    ScenarioSet set = makeSet(
+        {makeUnit(/*id=*/1000, /*side=*/0, /*hexId=*/100, /*arrivalTurn=*/0, /*unitTypeId=*/9001),
+         makeUnit(/*id=*/2000, /*side=*/1, /*hexId=*/200, /*arrivalTurn=*/0, /*unitTypeId=*/9002),
+         makeUnit(/*id=*/2001, /*side=*/1, /*hexId=*/300, /*arrivalTurn=*/2, /*unitTypeId=*/9002)},
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+    st.units[0].men = 0;
+    st.units[1].men = 0;
+    CHECK(earlyFinishDirection(st, 1) == EarlyFinish::kFavorsSide);
+    CHECK(earlyFinishDirection(st, 0) == EarlyFinish::kFavorsEnemy);
+}
+
 // #80: 004bf710 runs 00497f60 (the routed rally sweep) after the flip and turn++ and before
 // 004c02d0's arrivals and resets (gate 4bfecf, call 4bfede, 004c02d0 at 4bfeee). endHalf's
 // beforeNewSideStart hook is that slot; BattleScreen::finishEndTurn passes the sweep. These stand

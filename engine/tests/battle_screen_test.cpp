@@ -1558,8 +1558,8 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     // per-side casualty counts present, and the Firepower row a small signed
     // delta (never the 9900 saturation).
     // Distinct values per cell (no two share a token) so each assertion below
-    // isolates ONE cell -- in particular supplyCost=2 keeps the Supply row's
-    // "-2" from colliding with the Firepower deltas or anything else.
+    // isolates ONE cell. supplyCost=2 is set so the Supply row can be shown
+    // NOT to print it (Stage 43, #210): the row is the captured pair.
     AttackResult result;
     result.ok = true;
     result.attackerFirePowerDelta = -1;  // small own-fire-estimate deltas (oracle-shaped)
@@ -1567,6 +1567,7 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     result.attackerCasualties = 37;
     result.defenderCasualties = 26;
     result.supplyCost = 2;
+    result.supplyCaptured = {552, 41};  // a5's 552 (pins-supply.md §4); 41 only to fill the Defender column
     // Stage 8 W1-B: the owner's oracle screenshot values (Attacker 22 /
     // Defender 24) -- distinct from every other cell above, isolating this
     // row's own assertions below.
@@ -1625,10 +1626,14 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     REQUIRE(moraleRow.find("24") != std::string::npos);
     CHECK(moraleRow.find("22") < moraleRow.find("24"));
 
-    // Supply: attacker's per-attack ammo cost as a negative delta, isolated to
-    // its own row (supplyCost=2 -> "-2", distinct from every other cell).
+    // Supply: the supply each side captured this attack (0048fb20: [0x6026cc]
+    // Attacker, [0x6026d0] Defender; pins-supply.md §3.2), positional like every
+    // other row, and never the attacker's ammo cost (the old "-2").
     const std::string supplyRow = lineWith("Supply");
-    CHECK(supplyRow.find("-2") != std::string::npos);
+    REQUIRE(supplyRow.find("552") != std::string::npos);
+    REQUIRE(supplyRow.find("41") != std::string::npos);
+    CHECK(supplyRow.find("552") < supplyRow.find("41"));
+    CHECK(supplyRow.find("-2") == std::string::npos);
 }
 
 TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an aligned ModalTable "
@@ -1645,6 +1650,7 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     result.attackerCasualties = 37;
     result.defenderCasualties = 26;
     result.supplyCost = 2;
+    result.supplyCaptured = {552, 41};
     result.leadersCasualty = 1;
     result.leadersReplaced = 1;
     result.defenderLeaderReplaced = true;
@@ -1674,8 +1680,8 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     CHECK(cas.cells[0] == "37");
     CHECK(cas.cells[1] == "26");
     const ModalTable::Row& supply = rowByLabel("Supply");
-    CHECK(supply.cells[0] == "-2");  // attacker ammo cost, negated
-    CHECK(supply.cells[1] == "0");   // defender supply delta is a documented port gap (unsigned 0)
+    CHECK(supply.cells[0] == "552");  // [0x6026cc], captured by the attacker (not -supplyCost)
+    CHECK(supply.cells[1] == "41");   // [0x6026d0], captured by the defender
     const ModalTable::Row& morale = rowByLabel("Morale/VPs");
     REQUIRE(morale.cells.size() == 2);
     // Wave 3 fix: bare positives, matching the owner's oracle screenshot of
@@ -5506,6 +5512,31 @@ TEST_CASE("Stage 39: a campaign battle restored from a 651 save resumes into the
     CHECK(log.advances.empty());
     s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
     CHECK(log.advances.size() == 1);
+}
+
+TEST_CASE("Stage 43 (#211): an early end with both rosters empty gives no nudge and no scaling") {
+    // 00430da0's direction is 00475680(0), then 00475680(1): with neither side holding a record, neither is
+    // favoured (pins-early-finish.md §3). checkBattleEnd names the non-acting side as the winner; the grade
+    // and the money do not follow it.
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleScreen s(makeSaveableTestModel());
+    CampaignCallLog log;
+    log.resumeAtResult = true;
+    BattleState& state = BattleScreenTestApi::modelForTest(s).state;
+    state.units[0].men = 0;
+    state.units[1].men = 0;
+    state.losses.weaponCostCaptured = {100, 100};
+    state.supplyPool = {0, 0};
+    BattleScreenTestApi::modelForTest(s).set.info.lastTurn.hour += 8;  // 10 turns: turn 1 finishes early
+    enterObservedBattle(h, s, log, /*dismissOpening=*/false, /*vp=*/{3, 1});
+
+    REQUIRE(resultScreenOpen(s));
+    REQUIRE(s.endGrade().has_value());
+    CHECK(s.endGrade()->tier == 2);  // VP 3/1, nudged toward neither side
+    CHECK(s.model().state.losses.weaponCostCaptured == std::array<int, 2>{100, 100});  // not x1.25/x0.75
 }
 
 TEST_CASE("Stage 39: without the resume flag a restored campaign battle plays on") {

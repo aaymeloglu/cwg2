@@ -135,10 +135,10 @@ void ReportScreen::buildRows() {
     // fourth counter"), so the member is named for the mechanism (`eliminated`)
     // while THIS report row is its pinned "Men Surrendered" consumer.
     rows_.push_back({"Men Surrendered", l.eliminated[0], l.eliminated[1]});
-    // Supply Captured (0x7d0fa0) and Weapon Cost Captured (0x7d0fa8; pins-armory-logic §1.1). The weapon
-    // row is live: captureWeaponCost in battle (00494750's weapon arm), and in the endgame report the
-    // settled pair (settleCapturedWeapons, 00430da0's tail). Supply Captured has no port writer: 00494750's
-    // supply arm is not ported (#210), so it reads 0.
+    // Supply Captured (0x7d0fa0) and Weapon Cost Captured (0x7d0fa8; pins-armory-logic §1.1). Both are
+    // written in battle by 00494750: the supply arm (4947a8, Stage 43 #210; pins-supply.md §3.1) and the
+    // weapon arm (captureWeaponCost). In the endgame report the weapon row is the settled pair
+    // (settleCapturedWeapons, 00430da0's tail); Supply Captured is never settled.
     rows_.push_back({"Supply Captured", l.supplyCaptured[0], l.supplyCaptured[1]});         // id 228
     rows_.push_back({"Weapon Cost Captured", l.weaponCostCaptured[0], l.weaponCostCaptured[1]});  // id 229
 

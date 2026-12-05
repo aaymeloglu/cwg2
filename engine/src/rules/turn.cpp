@@ -215,6 +215,14 @@ bool eitherSideEliminated(const BattleState& state) {
     return !sideHasLivingUnits(state, 0) || !sideHasLivingUnits(state, 1);
 }
 
+EarlyFinish earlyFinishDirection(const BattleState& state, int side) {
+    int favoured = -1;
+    if (sideHasLivingUnits(state, 0)) favoured = 0;       // 430e94: 00475680(0)
+    else if (sideHasLivingUnits(state, 1)) favoured = 1;  // 430ea1: 00475680(1)
+    if (favoured < 0) return EarlyFinish::kNotEarly;      // both rosters empty: a0 = a1 = 0 (430e94..430ec8)
+    return favoured == side ? EarlyFinish::kFavorsSide : EarlyFinish::kFavorsEnemy;
+}
+
 BattleEndResult TurnController::checkBattleEnd(const BattleState& state, int totalTurns) {
     const int own = state.currentSide;
     const int enemy = 1 - own;
@@ -283,8 +291,8 @@ BattleGrade computeBattleOutcome(const std::array<int, 2>& vpBySide, int side, i
     else tier = 5;
 
     // Early-finish ±1 nudge, gated on the original's `g_CurrentTurn <
-    // totalTurns - 1` (see EarlyFinish's citation for why the DIRECTION is a
-    // caller input, not FUN_00475680 re-derived here).
+    // totalTurns - 1`. The direction is the caller's, from
+    // earlyFinishDirection (00475680) or kNotEarly at the turn limit.
     if (currentTurn < totalTurns - 1) {
         if (earlyFinish == EarlyFinish::kFavorsSide) tier = std::max(1, tier - 1);
         else if (earlyFinish == EarlyFinish::kFavorsEnemy) tier = std::min(5, tier + 1);

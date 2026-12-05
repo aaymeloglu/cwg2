@@ -122,10 +122,10 @@ inline void assertModalWellFormed(const AttackResult& result) {
 
     const std::vector<int> supply = rowInts("Supply");
     REQUIRE(supply.size() == 2);            // [RE gameplay.md:79-85]
-    CHECK(supply[0] == -result.supplyCost);  // [INV] structural mirror: the attacker cell is its AttackResult supplyCost, negated
-    CHECK(supply[1] == 0);                   // [INV] the port always emits 0 here -- defender supply delta is a documented PORT
-                                             // GAP (UpdateSupplyPools param_6 internals unopened, combat.md "Open/bounded items"
-                                             // #4), not a modeled quantity; asserted as "the current port produces 0", not an RE fact
+    CHECK(supply[0] == result.supplyCaptured[0]);  // [RE 0048fb20 48fec5] the Attacker cell is [0x6026cc], the supply
+    CHECK(supply[1] == result.supplyCaptured[1]);  // [RE 0048fb20 49004b] captured this attack; Defender is [0x6026d0]
+    CHECK(supply[0] >= 0);                          // [INV] 00494750 only adds a non-negative capture to a CR 1 zero
+    CHECK(supply[1] >= 0);                          // [INV] (pins-supply.md §3.2)
 }
 
 // ---------------------------------------------------------------------------
