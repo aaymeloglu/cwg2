@@ -1109,6 +1109,12 @@ struct AttackResult {
     // (`ok==true`), 0 otherwise -- except a melee exchange 2, which charges the attacker a second point
     // (48bed2 / 48d673, Stage 16 T8): 2.
     int supplyCost = 0;
+    // Stage 43 (#210): the after-combat report's "Supply" row, 0048fb20's [0x6026cc] (index 0, the Attacker
+    // column) and [0x6026d0] (index 1, the Defender column). CR 1 zeroes both every attack (496142..496166);
+    // 00494750's supply arm adds the supply it captures to the cell its `counter` argument picks: 0 where the
+    // victim is a defender (the attacker captured it), 1 where the victim is the attacker. Pins:
+    // re/export/stage43-evidence/pins-supply.md §3.2.
+    std::array<int, 2> supplyCaptured{};
     // "Morale/VPs" row -- SUPERSEDED (Stage 8 W1-B, 2026-07-26): the prior
     // note here ("no live VP-accumulator write path has actually been found
     // reachable from a real attack") was correct about the function it was
