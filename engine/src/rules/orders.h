@@ -282,7 +282,14 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
 // applyRestDigInCap carries the RE trail): clamp(round(leaderU7 *
 // ((origMen-men)*0.5+men)/men * 1.4), 1, 99). ui_DrawUnitStatBlockExpanded
 // (0049c5e0) recomputes the same value to underline a stat sitting at it
-// (re/notes/unit-panel-strip.md "Underlines"). nullopt when men <= 0 (no cap).
+// (re/notes/unit-panel-strip.md "Underlines"), and so does the Armory's expanded
+// block (004ceb10) over the org record. nullopt when men <= 0 (no cap).
+// The weights: 0.5 is g_FormulaSeverityCap (004ea268) in the battle and its own copy
+// 004ea7d8 in the Armory; 1.4 is 004ea300 / 004ea7e0 (raw-PE-verified, Stage 9 Task 10;
+// pins-armory-paint.md §7.2).
+inline constexpr double kRestCapLossWeight = 0.5;
+inline constexpr double kRestCapScale = 1.4;
+std::optional<int> restCap(int leaderU7, int origMen, int men);
 std::optional<int> restDigInCap(const BattleState& state, const BattleUnit& unit);
 
 // One end-turn bulk-resupply pass's outcome, for the caller to report (the

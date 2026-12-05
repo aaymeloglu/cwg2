@@ -90,6 +90,15 @@ public:
     void drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
                           std::string_view s, bool kern = true) const;
 
+    // FUN_004d5760 with a clip rect whose right edge is `clipRight` (inclusive; the
+    // Armory's card and leader names, pins-armory-paint.md §3.1): nothing when
+    // clipRight < cellWidth + x - 1; otherwise the first glyph draws, and each next
+    // one only while its glyph width + pen - 1 <= clipRight (tested after the
+    // previous glyph's advance and 'f' after-kern, before its own before-kern).
+    // Kerned, as drawTextPreserve.
+    void drawTextPreserveClipped(IndexedFramebuffer& fb, int x, int y,
+                                 std::string_view s, int clipRight) const;
+
     // Copies a raw w x h rect of the source sheet, colour 0 transparent and
     // out-of-sheet pixels skipped. For render_BuildFontFixed strips, whose
     // cells are not laid out as the ASCII block carve() walks. drawTextPreserve
@@ -98,6 +107,10 @@ public:
                        int dstX, int dstY) const;
 
 private:
+    // drawTextPreserve's loop; with a clipRight, drawTextPreserveClipped's stop test.
+    void drawPreserve(IndexedFramebuffer& fb, int x, int y, std::string_view s,
+                      bool kern, const int* clipRight) const;
+
     struct Glyph {
         int srcX = 0;    // top-left column in the sheet copy
         int srcY = 0;    // top-left row in the sheet copy

@@ -129,6 +129,9 @@ struct LeaderRatingMarks {
     bool operator==(const LeaderRatingMarks&) const = default;
 };
 LeaderRatingMarks leaderRatingMarks(const LeaderBoxStats& box);
+// The marks for a rating v, shared with the Armory's sabres (004cd2b0, whose v carries a health factor;
+// pins-armory-paint.md §6.3): full = v*10/2000, half when v - 200*full > 99.
+LeaderRatingMarks ratingMarksOf(int v);
 
 // Expanded terrain view (FUN_0049b420, row 2 on; unit-panel-strip.md "Row 2
 // expanded"): the three text lines over the compact thumbnail, for the unit at
