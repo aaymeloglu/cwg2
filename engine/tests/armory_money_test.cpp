@@ -2,6 +2,7 @@
 // 00494750's weapon arm at its carried sites (pins-armory-logic §1.2) and 00430da0's tail (§1.3).
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -43,6 +44,9 @@ struct MoneyFixture : rt::CombatFixture {
 // 13 men: trunc(13 / 2) = 6 and trunc(13 / 8) = 1, so the three modes and "after the zero" all differ.
 constexpr int kMen = 13;
 
+// 00494750's supply arm on makeWeapons' 502 (Supply Cost 1, Full Supply 8): kMen x `count` / 8, truncated.
+constexpr int supplyCredit(int count) { return kMen * count / 8; }
+
 }  // namespace
 
 TEST_CASE("captureWeaponCost: the victim's enemy gains Weapon Cost x men/2, men/8 or men lost", "[stage42]") {
@@ -55,6 +59,29 @@ TEST_CASE("captureWeaponCost: the victim's enemy gains Weapon Cost x men/2, men/
     CHECK(st.losses.weaponCostCaptured == std::array<int, 2>{0, 11 * 6 + 11 * 1});
     captureWeaponCost(st, 1, kMen, WeaponCapture::kMenLost, fx.weapons);  // a Union victim credits side 0
     CHECK(st.losses.weaponCostCaptured == std::array<int, 2>{13 * kMen, 11 * 7});
+}
+
+TEST_CASE("captureSupply (00494750's supply arm): the victim's enemy gains Supply Cost x men x count / Full "
+          "Supply, multiplied first and truncated, in Supply Captured and its pool",
+          "[stage43]") {
+    MoneyFixture fx;
+    fx.weapons.rows[1][size_t(findColumn(fx.weapons, "Supply Cost"))] = "3";  // 502
+    BattleState st = buildBattleState(rt::buildCombatSet(fx, {{1000, 0, 202, 9001, 502, kMen},
+                                                              {2000, 1, 404, 9001, 505, kMen}}));
+    st.supplyPool = {100, 200};
+    st.units[0].supply = st.units[1].supply = 4;
+    CHECK(captureSupply(st, 0, 2, fx.weapons) == 9);  // 3 x 13 x 2 / 8 = 9.75: truncated, not 10
+    CHECK(st.losses.supplyCaptured == std::array<int, 2>{0, 9});
+    CHECK(st.supplyPool == std::array<int, 2>{100, 209});
+    CHECK(captureSupply(st, 1, 5, fx.weapons) == 8);  // a Union victim credits side 0: 1 x 13 x 5 / 8
+    CHECK(st.losses.supplyCaptured == std::array<int, 2>{8, 9});
+    CHECK(st.supplyPool == std::array<int, 2>{108, 209});
+    CHECK(captureSupply(st, 1, 0, fx.weapons) == 0);  // nothing taken
+    st.units[1].weaponIdx = -1;                       // no weapon row: Full Supply 0 (port bound)
+    CHECK(captureSupply(st, 1, 5, fx.weapons) == 0);
+    CHECK(st.supplyPool == std::array<int, 2>{108, 209});
+    CHECK(st.units[0].supply == 4);  // the arm never writes the victim's own supply
+    CHECK(st.units[1].supply == 4);
 }
 
 TEST_CASE("00462a60 (462b3a): every casualty credits the enemy cost x the men lost", "[stage42]") {
@@ -78,11 +105,17 @@ TEST_CASE("00498be0 (498dc8): a trapped defender credits cost x men/2 when the a
         fx.surround({202, attackerHex});
         BattleState st = buildBattleState(rt::buildCombatSet(fx, {{1000, 0, attackerHex, 9001, 501, 100},
                                                                   {2000, 1, 202, 9001, 502, kMen}}));
+        st.units[1].supply = 5;
         const DefenderSlotResolution r =
             resolveDefenderSlotOutcome(st, 1, /*slotOutcome=*/1, attackerHex, /*targetHex=*/202, fx.tables(),
                                        rt::kBeginnerNoLog);
         REQUIRE(r.morale.retreat.destroyed);
         CHECK(st.units[1].men == 0);
+        // #210: the supply arm of the same call credits the whole supply on the same men; 498dc8 leaves it.
+        CHECK(r.morale.supplyCaptured == supplyCredit(5));
+        CHECK(st.losses.supplyCaptured == std::array<int, 2>{supplyCredit(5), 0});
+        CHECK(st.supplyPool == std::array<int, 2>{supplyCredit(5), 0});
+        CHECK(st.units[1].supply == 5);
         return st.losses.weaponCostCaptured;
     };
     SECTION("adjacent (004748a0 holds): surrendered, mode 2") { CHECK(trap(302) == std::array<int, 2>{11 * 6, 0}); }
@@ -101,10 +134,14 @@ TEST_CASE("00497760 (497c21) through the half-start stand-in: a routed unit with
     BattleState st = buildBattleState(set);
     st.units[0].outcomeCode = 2;
     st.units[0].stat9 = 1;  // the rally fails
+    st.units[0].supply = 5;
     const RoutedRallyResult r = sweepRoutedUnitsForRally(st, 0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo,
                                                          fx.terrFx, fx.transFx, rt::kBeginnerNoLog);
     REQUIRE(r.destroyed == 1);
     CHECK(st.losses.weaponCostCaptured == std::array<int, 2>{0, 11 * 6});
+    // #210: and its supply arm, the whole supply on the men before the removal (pool and Supply Captured).
+    CHECK(st.losses.supplyCaptured == std::array<int, 2>{0, supplyCredit(5)});
+    CHECK(st.supplyPool == std::array<int, 2>{0, supplyCredit(5)});
 }
 
 TEST_CASE("settleCapturedWeapons: an early finish scales the favoured side x1.25 and the other x0.75, rounded "

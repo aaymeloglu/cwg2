@@ -124,9 +124,11 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
     // branch specifically (AttackResult::defenderTrappedDestroyed); the men<=0 short-circuit never sets it.
     bool thisTrappedDestroyed = false;
     if (state.units[size_t(defenderIdx)].men > 0) {
+        // 0048e740's [0x4f9ef8]; 0048dee0 (kShortNoReturn) reads the last 0048e740's flag, taken as 0 there.
         const MoraleOutcomeResult morale =
             resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
-                                 coverRearState, routCheckRuns);
+                                 coverRearState, routCheckRuns, /*sameSide=*/result.friendlyFire);
+        result.supplyCaptured[0] += morale.supplyCaptured;  // counter 0: 6026cc
         result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
         result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
         thisOutcomeKind = morale.kind;

@@ -212,7 +212,9 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker pays the
     // flat cost, then a withdrawal takes min(2, what is left); in melee every defender slot
     // pays 1 when it has any (48afd9 / 48cc57, Stage 16 T5); a unit that retreated then
-    // loses 00498be0's found-branch 2 (> 2 loses 2, else 0).
+    // loses 00498be0's found-branch 2 (> 2 loses 2, else 0). A routed unit's 00497760 stand-in
+    // (Stage 43 ruling 1, 497dad) then takes the rest: a routed attacker, and a moved defender now
+    // routed (a defender already routed before the attack may have withdrawn on a slot 1 instead).
     const bool melee = isMeleeDispatch(result.dispatch);
     const std::vector<int>& targetOccupants =
         result.defenderHexIdAtStart >= 0 ? before.unitsAt(result.defenderHexIdAtStart) : std::vector<int>{};
@@ -229,6 +231,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         if (int(i) == attackerIdx) {
             expected = b - result.supplyCost;
             if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
+            if (result.attackerOutcomeKind == CombatOutcomeKind::kRout) expected = 0;
         } else {
             // Exchange 2 charges each unflagged defender again (48bb7e / 48d881); which were flagged is
             // not in the result, so a two-exchange melee's defenders only keep the >= 0 check above.
@@ -237,11 +240,31 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
                 expected -= 1;
                 ++defenderSupplyPaid;
             }
-            if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId)
+            if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId) {
                 expected = expected > 2 ? expected - 2 : 0;
+                // For a defender routed before the attack, either value passes (the slot is not in the result).
+                if (after.units[i].outcomeCode == kOutcomeRouted &&
+                    (before.units[i].outcomeCode != kOutcomeRouted || after.units[i].supply == 0))
+                    expected = 0;
+            }
         }
         CHECK(after.units[i].supply == expected);
     }
+    // [RE 00494750 4947a8 / 4947af / 4947c5..4947cd] every supply captured in an attack lands in Supply
+    // Captured and the capturer's pool, and in one of the attack's two report cells.
+    const auto sum2 = [](const std::array<int, 2>& a) { return long(a[0]) + a[1]; };
+    const long capturedDelta = sum2(after.losses.supplyCaptured) - sum2(before.losses.supplyCaptured);
+    CHECK(capturedDelta == sum2(result.supplyCaptured));
+    for (size_t side = 0; side < 2; ++side)
+        CHECK(after.supplyPool[side] - before.supplyPool[side] ==
+              after.losses.supplyCaptured[side] - before.losses.supplyCaptured[side]);
+    CHECK(result.supplyCaptured[0] >= 0);
+    CHECK(result.supplyCaptured[1] >= 0);
+    // The column is the victim's role: counter 0 at the defender sites, 1 at the attacker's (pins-supply §3.2).
+    if (result.supplyCaptured[0] > 0) CHECK((result.defenderRetreated || result.defenderDestroyed));
+    if (result.supplyCaptured[1] > 0)
+        CHECK((result.attackerOutcomeKind == CombatOutcomeKind::kRetreat ||
+               result.attackerOutcomeKind == CombatOutcomeKind::kRout));
     if (result.exchanges != 2) CHECK(result.defenderSupplyCost == defenderSupplyPaid);
 
     // ---- A2c' stat7 / stat8 writers ----
