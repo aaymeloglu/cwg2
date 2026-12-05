@@ -472,7 +472,7 @@ TEST_CASE("Code 0xd shows string 187 as the modal only, without No_sir", "[stage
     CHECK(r.refusal == AttackRefusal::kNight);
     CHECK(r.reason == kNightText);
     CHECK(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kNightText);  // the last non-handover modal shown
+    CHECK(s.lastQueuedModalMessage() == kNightText);  // the last non-handover modal shown
     // 00490330's message arms open a dialog only (004b55a0); the strip is untouched.
     CHECK(s.hud().messageText() == hintBefore);
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
@@ -516,7 +516,7 @@ TEST_CASE("Code 2 shows string 41 as the modal only, without No_sir", "[stage15]
     CHECK(r.refusal == AttackRefusal::kNotWorthy);
     CHECK(r.reason == kNotWorthyText);
     CHECK(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == kNotWorthyText);
+    CHECK(s.lastQueuedModalMessage() == kNotWorthyText);
     // 00490330's message arms open a dialog only (004b55a0); the strip is untouched.
     CHECK(s.hud().messageText() == hintBefore);
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);

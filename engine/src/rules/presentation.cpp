@@ -221,4 +221,21 @@ const char* ladderNoticeBody(int stringId) {
     }
 }
 
+const char* routNoticeTitle(int stringId) {
+    switch (stringId) {
+        case kNoticeTitleId: return kNoticeTitleText;
+        case kWarningTitleId: return kWarningTitleText;
+        default: return nullptr;
+    }
+}
+
+const char* routNoticeBody(int stringId) {
+    switch (stringId) {
+        case kRoutEarlyDeleteId: return kRoutEarlyDeleteText;
+        case kRoutNoPathId: return kRoutedMoveRefusal;
+        case kRoutFledId: return kRoutFledText;
+        default: return nullptr;
+    }
+}
+
 }  // namespace cwg2

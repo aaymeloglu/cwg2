@@ -63,8 +63,6 @@ struct BattleUnit {
     // (DEVIATION #206).
     int menAtStart = 0;
 
-    // Persistent flee driver remains unresolved (combat.md, "FLEE mode").
-    bool fleeing = false;
     // The rout flight's persistent flee state (Stage 44, #45; pins-rout-target.md headline 1):
     // roster +0xe4 mode (0 none yet, 1 toward the HQ partner, 2 toward a supply hex) and +0xe8 the
     // mode-2 target hex (kNoFleeTarget none). .UDT f30 / f34 (loader 00405ff0, writer 00407be0).

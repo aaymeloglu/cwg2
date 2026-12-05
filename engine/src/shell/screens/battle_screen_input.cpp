@@ -175,8 +175,7 @@ std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool y
     pendingBoardExit_.reset();
     if (!yes) {
         // Answer 7: the move tail runs, 4b0850 the movement voice included (45ca62 onward).
-        const bool fleeing = model_.state.units[size_t(pending.unitIdx)].fleeing;
-        playUnitVoice(pending.unitIdx, fleeing ? SoundFxAction::kRout : SoundFxAction::kMovement);
+        playUnitVoice(pending.unitIdx, SoundFxAction::kMovement);
         return std::nullopt;
     }
     // Answer 6: 'E' is submitted (45caf3, 45cb1e) and applied after the 'M' (§6.7), which has
@@ -192,16 +191,12 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     hud_.setUndoEnabled(!undo_.empty());
     recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
     if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex};
-    // state_ExecuteMoveOrder (0045c1e0, av.md's own caller-census entry):
-    // Action 0=Movement, or 2=Rout when the moving unit's own `fleeing_unit`
-    // param is set. This port's own persistent multi-turn flee driver was
-    // never located (battle_state.h's own BattleUnit::fleeing citation:
-    // "written by nothing... this field stays permanently false" until a
-    // future RE pass finds it) -- reading it here rather than hardcoding
-    // Movement keeps the seam open for that future driver (and Task 14's AI
-    // executor) without this port inventing a trigger that doesn't exist
-    // yet; today it always resolves to Movement in practice.
-    if (voice) playUnitVoice(unitIdx, sel.fleeing ? SoundFxAction::kRout : SoundFxAction::kMovement);
+    // state_ExecuteMoveOrder (0045c1e0, av.md's caller census): action 0 Movement, or 2 Rout when the
+    // call's `fleeing_unit` argument is set (45c3e0..45c3f3). Three callers reach it (orders.md): the M
+    // order (44d55f) passes 0; 00498be0's retreat move (0044d710, 44d78b) and 00497760's flight (497d68)
+    // pass 1, and their voices belong to their own presentation (BattleScreen::presentRoutFlights for the
+    // flight). This is an order, so always Movement.
+    if (voice) playUnitVoice(unitIdx, SoundFxAction::kMovement);
     // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
     // outcomeCode above already read the post-move values, sel being a live
     // reference into model_.state.units) -- only executed orders reach here,

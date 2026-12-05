@@ -231,7 +231,7 @@ TEST_CASE("No attack refusal writes the 257 px message strip (port-gate texts ar
         CHECK_FALSE(r.ok);
         CHECK(r.refusal == AttackRefusal::kNone);
         CHECK(s.turnModalOpen());
-        CHECK(s.arrivalModalMessage() == kPortGateFallbackText);
+        CHECK(s.lastQueuedModalMessage() == kPortGateFallbackText);
         CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);
         CHECK(s.hud().messageText() == hintBefore);
         CHECK(stripFits(s));
@@ -246,7 +246,7 @@ TEST_CASE("No attack refusal writes the 257 px message strip (port-gate texts ar
         ++BattleScreenTestApi::modelForTest(s).state.units[0].historyStat;
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
         CHECK(s.turnModalOpen());
-        CHECK(s.arrivalModalMessage() == changed);
+        CHECK(s.lastQueuedModalMessage() == changed);
         CHECK_FALSE(s.model().state.units[0].fired);
         CHECK(s.hud().messageText() == hintBefore);
         CHECK(stripFits(s));
