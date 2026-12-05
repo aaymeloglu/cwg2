@@ -58,9 +58,15 @@ void continueCampaign(AppContext& ctx, int column);
 // - kNotFound, and a battle end that fails: a notice, the campaign cleared, the main menu.
 void routeCampaignAdvance(AppContext& ctx, const CampaignAdvance& advance);
 
-// Stage 40: the hospital report's done click (0x3d8 cmd 3, pins-interlude §1): the Armory
-// pass-through (pins-reload §9) runs the reload over the carried army (loadNextCampaignBattle) and
-// opens the next battle's briefing. A battle that fails to load ends the campaign with a notice.
+// The hospital report's done click (0x3d8 cmd 3, 00401000; pins-armory-screen.md §6.2): growth
+// (004aab80, growEndedBattle) on the parked battle, then the Armory (0x3da). A run with no parked
+// battle ends the campaign with a notice.
 void continueAfterHospitalReport(AppContext& ctx);
+
+// Stage 42: the Armory's done after prompt 399's Yes (004cb650 case 0, bytes 4cb9f9..4cba39): the
+// reload 004aa7d0 over the carried army (loadNextCampaignBattle), which ends in the next battle's
+// briefing. A battle that fails to load, or a run with no parked battle, ends the campaign with a
+// notice.
+void leaveArmory(AppContext& ctx);
 
 }  // namespace cwg2

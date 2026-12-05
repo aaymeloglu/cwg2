@@ -42,7 +42,11 @@ enum class GamePhase {
                       // (pins-screens §2.8). Stage 39.
     HospitalReport,   // g_CurrentPhase 0x3d8 (00401000 / 004013b0): the between-battles hospital
                       // report (re/export/stage40-evidence/pins-interlude.md §4, pins-screens §2.5).
-                      // Its done click leads on to the next battle (the Armory pass-through). Stage 40.
+                      // Its done click runs growth and opens the Armory. Stage 40.
+    Armory,           // g_CurrentPhase 0x3da (ui_WeaponsWndProc 004cb650): the between-battles Armory
+                      // (re/export/stage42-evidence/pins-armory-screen.md). Its done, after prompt 399,
+                      // runs the reload into the next battle's briefing. The mid-battle Armory is a
+                      // BattleScreen overlay, not this phase. Stage 42.
     // Stage 5 Task 10.5: the pre-battle briefing (battlefield.md "Flow").
     // NOT a distinct g_CurrentPhase in the original: two DIFFERENT click
     // sites, not one function gated twice. The scenario list's own START

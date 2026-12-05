@@ -22,6 +22,7 @@
 #include "shell/screen_manager.h"
 #include "shell/sfx_player.h"
 #include "shell/screens/ai_turn_driver.h"
+#include "shell/screens/armory_screen.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/command_tent_screen.h"
 #include "shell/screens/load_save_screen.h"
@@ -588,6 +589,7 @@ void BattleScreen::openCommandTent(AppContext& ctx) {
     tent->setOnReturn([this](AppContext&) { pendingOverlay_ = OverlayTransition::kClose; });
     tent->setOnCasualty([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenCasualty; });
     tent->setOnObjectives([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenObjectives; });
+    tent->setOnArmory([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenArmory; });
     tent->enter(ctx);
     overlay_ = std::move(tent);
 }
@@ -613,6 +615,26 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
         [this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
     brief->enter(ctx);
     overlay_ = std::move(brief);
+}
+
+void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
+    // AL §11: the lists come from 004ae240's marks over every unit in the table, pending reinforcements
+    // included (the port keeps a removed unit's slot, so 0046c670's marks are among them), the money is
+    // this battle's 7d0fa8 for the human side, and the stock's year is the current turn's.
+    ArmoryMidBattle in;
+    in.orgs = model_.set.roster.orgs;
+    std::vector<int> unitOrgIdx;
+    for (const auto* units : {&model_.state.units, &model_.state.pendingReinforcements})
+        for (const BattleUnit& u : *units) unitOrgIdx.push_back(u.orgIdx);
+    armoryFightMarks(in.orgs, unitOrgIdx, model_.state.scenarioLevel);
+    in.state = &model_.state;
+    in.side = model_.playerSide;
+    in.money = model_.state.losses.weaponCostCaptured[size_t(model_.playerSide)];
+    in.yearIndex = yearIndexAtTurn(ctx.paths, model_.set.info, model_.state.turn);
+    auto armory = std::make_unique<ArmoryScreen>(std::move(in));
+    armory->setOnDone([this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
+    armory->enter(ctx);
+    overlay_ = std::move(armory);
 }
 
 std::optional<std::string> BattleScreen::requireScenarioStem(AppContext& ctx) const {
@@ -727,6 +749,11 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
         case menu_cmd::kObjectivesReport:
             openObjectivesReport(ctx, OverlayTransition::kClose);
             break;
+        case menu_cmd::kWeaponPurchase:
+            // 0x9cd8 (004d03b0, bytes 4d22e4..4d233c): refused on the AI's half (00486980(1)), silently
+            // (004869b0's SFX 0x41b is a dead row). Done returns to the battle (AS §6.2).
+            if (!aiControlsCurrentSide()) openArmory(ctx, OverlayTransition::kClose);
+            break;
         case menu_cmd::kSaveGame:
             // spec M1: quick-save to the battle's current name; falls into
             // Save As (openSaveAs) when the battle has never been named yet.
@@ -822,6 +849,9 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
             return;
         case OverlayTransition::kOpenResult:
             openResultScreen(ctx);
+            return;
+        case OverlayTransition::kOpenArmory:
+            openArmory(ctx);  // from the tent, back to the tent
             return;
     }
 }
@@ -1763,7 +1793,7 @@ void BattleScreen::enter(AppContext& ctx) {
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
     for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
                     menu_cmd::kShowVpLocations, menu_cmd::kCommandTent,
-                    menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport,
+                    menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport, menu_cmd::kWeaponPurchase,
                     // Stage 9 Task 4: Save Game / Save As / Load Saved Game.
                     menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame})
         menuBar_.setEnabled(cmd, true);
@@ -2314,7 +2344,14 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     // "swallows every event" contract every other modal in this list gets.
     // S10-5 fold: this used to be a 5-member OR-chain plus a special case
     // for turnModal_; now it's one openModal_ read.
-    if (overlay_ || !camera_) return;
+    // Stage 42: an open overlay gets the tick (the Armory's stepper repeat and press flash, AS §6.4; the
+    // other overlays' update is a no-op), and a transition its update requested applies here.
+    if (overlay_) {
+        overlay_->update(ctx, dtSeconds);
+        applyOverlayTransition(ctx);
+        return;
+    }
+    if (!camera_) return;
     if (openModal_ == ModalKind::kTurn) {
         if (!aiControlsCurrentSide()) return;
     } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {

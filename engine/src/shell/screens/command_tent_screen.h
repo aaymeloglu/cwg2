@@ -17,9 +17,9 @@ enum class TentHotspot { kNone, kReturn, kObjectives, kCasualty, kArmory };
 // the mid-battle Command Tent (gameplay.md §4, phase 0x3d2, ui_CommandTentWndProc).
 // A full-screen painted backdrop with four hover-captioned hotspots that route
 // to the objectives report (the reused pre-battle BriefingScreen), the
-// mid-battle casualty report, the Armory (DEFERRED -> a not-implemented notice,
-// Andy's scope ruling), and back to the battle. Leaves the live BattleState
-// intact underneath -- every route returns to the tent or the battle.
+// mid-battle casualty report, the view-only Armory (Stage 42), and back to the
+// battle. Leaves the live BattleState intact underneath -- every route returns
+// to the tent or the battle.
 //
 // Hotspot rects are measured from capture 43; the original painted tent
 // uses a color-map hit test (00448e40). The port retains its measured rects
@@ -30,11 +30,13 @@ public:
     // `playerSide` (0=Confederate, 1=Union) selects the side-keyed backdrop art.
     explicit CommandTentScreen(int playerSide);
 
-    // Route callbacks, wired by BattleScreen. Armory needs no callback -- it
-    // shows a not-implemented notice via ctx.screens directly (Andy's ruling).
+    // Route callbacks, wired by BattleScreen.
     void setOnReturn(std::function<void(AppContext&)> cb) { onReturn_ = std::move(cb); }
     void setOnObjectives(std::function<void(AppContext&)> cb) { onObjectives_ = std::move(cb); }
     void setOnCasualty(std::function<void(AppContext&)> cb) { onCasualty_ = std::move(cb); }
+    // Stage 42: ui_CommandTentIdleHandler 004caeb0 case 0x69 sets [0x4fe46c] = [0x4fe538] = 1 and enters
+    // 0x3da with no gate (pins-armory-screen.md §6.2).
+    void setOnArmory(std::function<void(AppContext&)> cb) { onArmory_ = std::move(cb); }
 
     GamePhase phase() const override { return GamePhase::Battle; }
     void enter(AppContext&) override;
@@ -58,8 +60,6 @@ public:
 
     // The hotspot the pointer is currently over (drives the hover caption).
     TentHotspot hovered() const { return hovered_; }
-    // The port-status notice the Armory hotspot shows (Andy's deferral ruling).
-    static const char* armoryNotice();
 
 private:
     void route(AppContext& ctx, TentHotspot h);
@@ -69,6 +69,7 @@ private:
     std::function<void(AppContext&)> onReturn_;
     std::function<void(AppContext&)> onObjectives_;
     std::function<void(AppContext&)> onCasualty_;
+    std::function<void(AppContext&)> onArmory_;
 
     bool artLoaded_ = false;
     IndexedImage backdrop_;
