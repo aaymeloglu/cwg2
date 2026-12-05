@@ -7,6 +7,7 @@
 #include <array>
 #include <vector>
 
+#include "gamedata/branch_rank.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
 #include "rules/armory.h"
@@ -31,6 +32,10 @@ struct ArmoryView {
     const SpreadTable* weaponTable = nullptr;             // SPREAD/WEAPON.TXT
     const SpreadTable* unitTypes = nullptr;               // SPREAD/UNITTYPE.TXT
     const InterludeReport* deltas = nullptr;
+    // Leader +4 / +0x7c (the slots' names and portraits): run.army.leaders between battles, roster.leaders
+    // mid-battle; a leader past its end is a mint, read from BattleState::leaders.
+    const std::vector<LeaderRecord>* leaderRecords = nullptr;
+    const RankTable* ranks = nullptr;  // SPREAD/RANK.TXT: the ratings box's rank line (AP §6.2)
 
     // rules/armory.h's lists (org indices), the stock and the cards (weapon indices).
     std::vector<int> corps, divisions, brigades, stock, cards;
