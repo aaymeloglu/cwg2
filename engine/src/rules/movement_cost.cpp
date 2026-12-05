@@ -160,7 +160,7 @@ int roadFollowId(const ScenarioMap& map, const TransFxTable& transFx, int fromHe
 // with d the direction from D toward S (00474650 order), D's +0x78 code (MapHex::u12) is split into
 // its seven digits and the two at the table 0x4edc48[d] = {(6,1), (1,2), (2,3), (3,4), (4,5), (5,6)}
 // are read: the step is refused when neither equals the mover's naval flag (1 naval, 0 land; 415636..
-// 415672). Not adjacent: the original asserts (0x5f0); here it refuses.
+// 415672). Not adjacent: the original asserts (0x5f0); here it refuses. Flee only for now; moveCost lacks it (#232).
 bool hexsideAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map, int fromHexId,
                    int toHexId) {
     const MapHex* toHex = hexAt(map, toHexId);
@@ -250,6 +250,8 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     // shipped data too and is blocked exactly like a non-positive one.
     const int seed = std::max(s.total, 0);
     if (seed < 1 || seed > 19) return kBlockedMoveCost;
+    // Not ported here (#232): 00414e30 runs the hexside test 00415520 before this range check
+    // (hexsideAdmits; fleeStepCost applies it).
 
     int cost = seed;
     const MapHex* toHex = hexAt(map, toHexId);
@@ -273,6 +275,9 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
                 // Pin step 4: Contig REPLACES the seed (0 = "no
                 // override", seed stands; 888/Abatis = flat seed+2
                 // either way, TerrFxRow::contig's own citation).
+                // #233: the original's loop (00414b30) also adds 2 for ANY Abatis (888) row of D, so an
+                // abatis on a road costs Contig + 2, and an 888 road row gives 2, not seed + 2. fleeStepCost
+                // folds as the original; this function does not yet.
                 if (row->contig == 888)
                     cost = seed + 2;
                 else if (row->contig != 0)
