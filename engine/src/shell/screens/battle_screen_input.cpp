@@ -193,7 +193,7 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex};
     // state_ExecuteMoveOrder (0045c1e0, av.md's caller census): action 0 Movement, or 2 Rout when the
     // call's `fleeing_unit` argument is set (45c3e0..45c3f3). Only the rout flight passes 1 (00497760
-    // 497d68, Stage 44), and it plays its own voice (BattleScreen::presentRoutFlights); an order is
+    // 497d68, Stage 44), whose voice belongs to the flight's presentation, not to an order; an order is
     // always 0.
     if (voice) playUnitVoice(unitIdx, SoundFxAction::kMovement);
     // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
