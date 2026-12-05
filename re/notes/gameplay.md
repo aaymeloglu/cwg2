@@ -80,7 +80,9 @@ skippable), endgame report + grading labels.
   dialog, two columns "Attacker" / "Defender", four rows:
   "Firepower" (−1 / 0), "Casualties" (0 / 1), "Morale/VPs" (1 / −1),
   "Supply" (0 / 0), gold OK button bottom-right. Values read as DELTAS
-  from this attack, not absolutes (signed values both directions).
+  from this attack, not absolutes (signed values both directions), except "Supply",
+  which is the supply each role captured this attack and never negative (Stage 43,
+  `0048fb20`'s `[0x6026cc]`/`[0x6026d0]`).
   NOTE the row label "Morale/VPs" — morale change and VP score are one
   coupled quantity in the report (victory-grading lead for RE-prep C).
 - **Retreat notice** (`34-retreat-given-ground-modal.png`): when the

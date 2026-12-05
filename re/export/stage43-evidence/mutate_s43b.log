@@ -1,0 +1,11 @@
+== 2026-12-05 09:49 at 2739415 (lane B)
+baseline *combat-result modal*,*buildAttackResultModal*: 2 test cases pass
+baseline *earlyFinishDirection*,*#211*,*resume*: 18 test cases pass
+row-columns-swapped: killed by battle_screen_test.cpp
+row-supply-cost-restored: killed by battle_screen_test.cpp
+gradeBattle-winningSide-restored: killed by battle_screen_test.cpp
+both-empty-nudge-restored: killed by battle_screen_test.cpp, turn_test.cpp
+side-order-swapped: killed by turn_test.cpp
+perspective-flipped: killed by armory_money_test.cpp, battle_screen_test.cpp, turn_test.cpp
+raw-units-scan: killed by armory_money_test.cpp, battle_screen_test.cpp, turn_test.cpp
+turn-limit-asks-direction: killed by battle_screen_test.cpp

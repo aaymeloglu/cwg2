@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "rules/attack_plan.h"
 
+#include <array>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -1549,7 +1550,10 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
     auto expectedOwners = before.vpOwner;
     expectedOwners[505] = 0;
     CHECK(state.vpOwner == expectedOwners);
-    CHECK(state.supplyPool == before.supplyPool);
+    // #210: a withdrawal's 2 (498bac) goes to the defender's side, on the attacker's men after the fire:
+    // kWeaponText's 501, Supply Cost 5 x men x 2 / Full Supply 8, truncated.
+    const int captured = attackerAggregate == CombatOutcomeKind::kRetreat ? 5 * a.men * 2 / 8 : 0;
+    CHECK(state.supplyPool == std::array<int, 2>{before.supplyPool[0], before.supplyPool[1] + captured});
     CHECK(s.undoEmpty());
     CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
 }

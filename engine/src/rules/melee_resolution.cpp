@@ -300,7 +300,9 @@ struct MeleeExchange {
     // on its hex, the #125 deviation above); a non-zero slot goes through 00498be0 (a 2 collapses first)
     // and may become 5. Each defender is resolved before the next is checked. A routed defender's
     // 00497760 is the Stage 15 stand-in (port bound 1). A defender at 0 men left the board when its men
-    // reached 0 (port bound 4): a destroy with no check.
+    // reached 0 (port bound 4): a destroy with no check. The found branch's supply credit is gated on
+    // [0x4f9ef8] (498efd), which only 0048e740 writes; a melee reads the last ranged attack's flag. Port bound:
+    // taken as 0, as for 497c21 (retreat.cpp trappedCaptureMode).
     void resolveDefenders() {
         const int primary = def(0);
         for (size_t i = 0; i < n; ++i) {
@@ -316,8 +318,9 @@ struct MeleeExchange {
                 if (defenderOutcome[i] == 0) defenderOutcome[i] = static_cast<int>(retreatCheckWithAttackerOnBoard(d));
                 const DefenderSlotResolution r =
                     resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, ctx.targetHex, t,
-                                               in.rolls);
+                                               in.rolls, /*sameSide=*/false);
                 defenderOutcome[i] = r.slotOutcome;
+                result.supplyCaptured[0] += r.morale.supplyCaptured;  // counter 0: 6026cc
                 result.defenderRetreated = result.defenderRetreated || r.morale.retreat.retreated;
                 result.defenderDestroyed = result.defenderDestroyed || r.morale.retreat.destroyed;
                 kind = r.morale.kind;
@@ -408,6 +411,7 @@ struct MeleeExchange {
         }
         const MoraleOutcomeResult moved =
             relocateBrokenAttacker(state, att, attackerOutcome, ctx.attackerHex, ctx.targetHex, t);
+        result.supplyCaptured[1] += moved.supplyCaptured;  // counter 1: 6026d0
         if (moved.kind != CombatOutcomeKind::kNone) {
             result.attackerOutcomeKind = moved.kind;
             result.attackerRetreatHexId = moved.retreatHexId;

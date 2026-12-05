@@ -335,9 +335,18 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
 // trunc(men / 2) (mode 2), x trunc(men / 8) (mode 3) or x men lost (mode 4), into
 // `state.losses.weaponCostCaptured` (0x7d0fa8, 494865). Modes 0 and 1 add nothing, so their callers have no
 // counterpart. `men` is the victim's men at the call (+0xbc), before any removal, or the men lost for mode
-// 4. The supply arm (supply flag != 0) is not ported (#210).
+// 4. The supply arm (supply flag != 0) is captureSupply.
 enum class WeaponCapture { kHalfMen = 2, kEighthMen = 3, kMenLost = 4 };
 void captureWeaponCost(BattleState& state, int unitIdx, int men, WeaponCapture mode, const SpreadTable& weapons);
+
+// 00494750's supply arm (supply flag != 0; pins-supply §1, bytes 494775..4947cd): the same capturer as
+// captureWeaponCost gains trunc(W "Supply Cost" (+0x6c) x the victim's men (+0xbc) x `count` / W "Full Supply"
+// (+0x68)), signed, multiplied first (494797..4947a2), into `state.losses.supplyCaptured` (0x7d0fa0, 4947a8)
+// and its supply pool (0x4ec194, 4947af). `count` is the supply the caller takes from the victim; the men are
+// the victim's at the call, after the attack's casualties. Returns the amount: the caller adds it to the
+// attack's report cell its `counter` argument picks (AttackResult::supplyCaptured; 4947c5 / 4947cd). Port
+// bound: a Full Supply <= 0 credits 0 (the original divides unguarded; every shipped row is 6..14).
+int captureSupply(BattleState& state, int victimIdx, int count, const SpreadTable& weapons);
 
 // combat_DrlAccumulateComboMoraleAndVp (`00462190`, combat.md's own full
 // unpack section, Stage 8 W1-B/W2-A): the aggregate feeding the attack-result
@@ -1099,16 +1108,17 @@ struct AttackResult {
     // attacker on -- usually its own hex (a lone attacker on the original map
     // always stays). -1 otherwise.
     int attackerRetreatHexId = -1;
-    // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
-    // ported literally onto the attacker (Task 9b's own live-family note:
-    // `combat_DrlUpdateSupplyPools` is called from `combat_DrlApplyCasualty
-    // Severity` but its own `param_6`-keyed internals were never opened,
-    // combat.md's "Open/bounded items" #4) -- this port applies the ONE
-    // piece that IS pinned (a flat per-attack ammo consumption) rather than
-    // guess the unopened cases 1/2/3. Always 1 when the attack resolves
-    // (`ok==true`), 0 otherwise -- except a melee exchange 2, which charges the attacker a second point
-    // (48bed2 / 48d673, Stage 16 T8): 2.
+    // The attacker's own supply paid this attack: every wrapper's flat -1 (CR 0xd; payOneSupply), so 1
+    // when the attack resolves (`ok==true`) and the attacker had any, 0 otherwise -- a melee exchange 2
+    // charges a second point (48bed2 / 48d673, Stage 16 T8): 2. The combat log's; the report's "Supply"
+    // row is supplyCaptured below (pins-supply §0.2).
     int supplyCost = 0;
+    // Stage 43 (#210): the after-combat report's "Supply" row, 0048fb20's [0x6026cc] (index 0, the Attacker
+    // column) and [0x6026d0] (index 1, the Defender column). CR 1 zeroes both every attack (496142..496166);
+    // 00494750's supply arm adds the supply it captures to the cell its `counter` argument picks: 0 where the
+    // victim is a defender (the attacker captured it), 1 where the victim is the attacker. Pins:
+    // re/export/stage43-evidence/pins-supply.md §3.2.
+    std::array<int, 2> supplyCaptured{};
     // "Morale/VPs" row -- SUPERSEDED (Stage 8 W1-B, 2026-07-26): the prior
     // note here ("no live VP-accumulator write path has actually been found
     // reachable from a real attack") was correct about the function it was

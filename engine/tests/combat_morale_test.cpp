@@ -21,6 +21,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/orders.h"
 #include "rules/retreat.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
@@ -1251,6 +1252,45 @@ TEST_CASE("resolveAttack: a stacked routed kRangedMutual attacker reaches 004989
         CHECK(r.attackerRetreatHexId == 102);
         CHECK(f.st.units[0].hexId == 102);
         CHECK(f.st.units[0].outcomeCode == 2);
+    }
+}
+
+// #210: the per-attack Supply cells through 0048e740 (the ranged loop and its attacker block). RangedDuel's
+// 506 has Supply Cost 1 and Full Supply 8; the credit is on each victim's men after the attack's fire.
+TEST_CASE("resolveAttack: kRangedMutual credits a routed defender's supply to the Attacker cell (498f0d, then the "
+          "00497760 stand-in) and a withdrawing attacker's 2 to the Defender cell (498bac)",
+          "[stage43][relocation]") {
+    SECTION("defender rout: the found branch's 2, then the rest (counter 0)") {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+        BattleUnit& d = f.st.units[1];
+        d.stat7 = d.stat8 = 5;
+        d.stat10 = d.stat11 = 0;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        const int men = f.st.units[1].men;
+        const int credit = men * 2 / 8 + men * 6 / 8;  // supply 8: 2 taken, then 6
+        CHECK(f.st.units[1].supply == 0);
+        CHECK(r.supplyCaptured == std::array<int, 2>{credit, 0});
+        CHECK(f.st.supplyPool == std::array<int, 2>{credit, 0});
+        CHECK(f.st.losses.supplyCaptured == std::array<int, 2>{credit, 0});
+    }
+    SECTION("attacker withdrawal: 2 of the 7 left after the flat -1 (counter 1)") {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = 10;
+        a.stat8 = 80;
+        a.stat10 = a.stat11 = 100;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        const int credit = f.st.units[0].men * 2 / 8;
+        CHECK(f.st.units[0].supply == 5);
+        CHECK(r.supplyCaptured == std::array<int, 2>{0, credit});
+        CHECK(f.st.supplyPool == std::array<int, 2>{0, credit});
     }
 }
 
@@ -3169,7 +3209,8 @@ TEST_CASE("resolveAttack: a seeded 0048dee0 attacker skips the defenders' 00463d
     const auto [r2, st2] = run(2);
     CHECK_FALSE(hasRoutHealthRecord(r2, 1));
     CHECK(st2.units[1].stat7 > 1);
-    // 0048dee0 has no attacker block: the seeded attacker is not relocated or collapsed here (#51's 00498990(0)).
+    // 0048dee0 has no attacker block: the seeded attacker is not collapsed and keeps its presentation kind; its
+    // 00498990(0) re-places it on its own hex (48e54c).
     CHECK(r2.attackerOutcomeKind == CombatOutcomeKind::kNone);
     CHECK(st2.units[0].hexId == 101);
     SECTION("0048e740 has no such test: a seeded ranged attacker's defender still takes 00463df0 and its store") {
@@ -3217,3 +3258,41 @@ TEST_CASE("resolveAttack: 0048dee0's 00462190 reads the seeded attacker slot (#8
     CHECK(r2.attackerMoraleChange == expected(CombatOutcomeKind::kRout).attackerPoolDelta);
     CHECK(r2.defenderMoraleChange != r0.defenderMoraleChange);
 }
+
+TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker hands the defender's side its supply through 00498990(0)'s "
+          "00497760 (48e54c, 498bc6, 497dad; Stage 43 audit S1)",
+          "[stage43][seed]") {
+    const auto run = [](int seed) {
+        RangedDuel f(4, 5, 101, 102, -1, /*Range 1=*/502);
+        passDifficultyGate(f.st.units[0]);
+        f.st.units[0].outcomeCode = seed;
+        f.st.units[0].supply = 5;
+        const BattleState before = f.st;
+        const AttackResult r = f.attack(102);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        return std::make_tuple(r, before, f.st);
+    };
+    SECTION("seed 2: the whole supply after the flat cost goes to side 1, in the Defender cell") {
+        const auto [r, before, after] = run(2);
+        const BattleUnit& a = before.units[0];
+        const int left = a.supply - r.supplyCost;
+        REQUIRE(left > 0);
+        const WeaponSupplyInfo w = weaponSupplyInfo(a, RangedDuel(4, 5, 101, 102, -1, 502).weapons);
+        REQUIRE(w.fullSupply > 0);
+        const int expected = w.supplyCost * after.units[0].men * left / w.fullSupply;
+        REQUIRE(expected > 0);
+        CHECK(after.units[0].supply == 0);
+        CHECK(after.units[0].hexId == 101);
+        CHECK(r.supplyCaptured[1] == expected);
+        CHECK(after.supplyPool[1] - before.supplyPool[1] == expected);
+        CHECK(after.losses.supplyCaptured[1] - before.losses.supplyCaptured[1] == expected);
+        CHECK(after.supplyPool[0] == before.supplyPool[0]);
+    }
+    SECTION("seed 0: nothing is captured from the attacker") {
+        const auto [r, before, after] = run(0);
+        CHECK(after.units[0].supply == before.units[0].supply - r.supplyCost);
+        CHECK(r.supplyCaptured[1] == 0);
+    }
+}
+

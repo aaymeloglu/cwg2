@@ -3,6 +3,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <iterator>
@@ -22,6 +23,7 @@
 #include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/orders.h"  // weaponSupplyInfo
 #include "rules/presentation.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
@@ -75,6 +77,10 @@ struct OracleFirepowerRow {
 };
 constexpr OracleFirepowerRow kOracleFirepower[] = {
     {3, 13, 3, 11}, {26, 11, 22, 7}, {24, 8, 21, 5}, {22, 5, 19, 3}, {17, 3, 17, 1}};
+// The report's Supply row of a1-a5 as dumped from the same scratch: [0x6026cc] / [0x6026d0] after each attack
+// (re/export/stage43-evidence/scratch_supply.py). a5's 552 is 00494750's supply arm at 498f0d: Supply Cost 3
+// (".58 US 1855") x the defender's 737 men after casualties x the 2 taken / Full Supply 8 = 552.75, truncated.
+constexpr std::array<int, 2> kOracleSupplyCells[] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {552, 0}};
 // a1's participants as the session's baseline dump holds them (20260731T105448_baseline, roster records 42
 // and 38; same source as the scratch dumps): the attacker, then the defender.
 constexpr OracleUnitRow kA1Start[] = {
@@ -105,6 +111,7 @@ struct OracleReplay {
     CorpusRuleTables tables;
     int attackerIdx = -1, defenderIdx = -1;
     BattleUnit attackerBefore, defenderBefore;
+    std::array<int, 2> poolBefore{}, supplyCapturedBefore{};
     AttackResult result;
 
     explicit OracleReplay(const std::filesystem::path& root)
@@ -202,6 +209,8 @@ OracleReplay replayAttack(int attack, bool originalRead = false) {
     opts.testSeam = &seam;
     StdRng rng(1);
     const CorpusRuleTables& t = r.tables;
+    r.poolBefore = st.supplyPool;
+    r.supplyCapturedBefore = st.losses.supplyCaptured;
     r.result = resolveAttack(st, r.attackerIdx, combo.defenderHex,
                              {t.unitTypes, t.weapons, r.model.set.map, t.tileInfo, t.terrFx, t.transFx},
                              rng, /*undo=*/nullptr, opts);
@@ -406,6 +415,27 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
     const OracleFirepowerRow& row = kOracleFirepower[attack - 1];
     CHECK(r.result.attackerFirePowerDelta == row.afterAttacker - row.beforeAttacker);
     CHECK(r.result.defenderFirePowerDelta == row.afterDefender - row.beforeDefender);
+    // The Supply row as dumped (#210): a2-a4 capture nothing (their defenders hold), a5's defender retreats.
+    CHECK(r.result.supplyCaptured == kOracleSupplyCells[attack - 1]);
+}
+
+// #210: a5's 552 lands in the attacker's side's pool and Supply Captured as well as the report cell
+// (00494750 4947a8 / 4947af / 4947cd). The dumps hold neither total, so this is the arm's other two stores on
+// the dumped value. Side 0 is the attacker's (1013); the replay's port read gives the same a5 (#125 case).
+TEST_CASE("[corpus] Stage 43 replay: a5's found branch credits 552 captured supply to the attacker's side "
+          "(498f0d)",
+          "[stage43][oracle-replay][corpus]") {
+    for (const bool originalRead : {true, false}) {
+        INFO("originalRead " << originalRead);
+        const OracleReplay r = replayAttack(5, originalRead);
+        const int side = r.unit(r.attackerIdx).side;
+        REQUIRE(side == 0);
+        CHECK(r.result.supplyCaptured == std::array<int, 2>{552, 0});
+        CHECK(r.model.state.supplyPool[0] - r.poolBefore[0] == 552);
+        CHECK(r.model.state.supplyPool[1] == r.poolBefore[1]);
+        CHECK(r.model.state.losses.supplyCaptured[0] - r.supplyCapturedBefore[0] == 552);
+        CHECK(r.model.state.losses.supplyCaptured[1] == r.supplyCapturedBefore[1]);
+    }
 }
 
 // #125 DEVIATION: the port's retreat check sees the attacker on its own hex. In a2, a3 and a5 that gives the
@@ -437,6 +467,19 @@ TEST_CASE("[corpus] Stage 16 replay: the attacker's real hex in the retreat chec
     // The fire before the check is the same: both units lose the dumped men.
     CHECK(port.unit(port.defenderIdx).men == original.unit(original.defenderIdx).men);
     CHECK(port.unit(port.attackerIdx).men == original.unit(original.attackerIdx).men);
+    // #210: the port's retreat credits the found branch's take (498f0d), and the rest too if it routed
+    // (the 00497760 stand-in), on the men after casualties. The original's a4 captures nothing (the dump).
+    CHECK(original.result.supplyCaptured == kOracleSupplyCells[3]);
+    const BattleUnit& d = port.unit(port.defenderIdx);
+    const WeaponSupplyInfo w = weaponSupplyInfo(d, port.tables.weapons);
+    const int atBranch = port.defenderBefore.supply - port.result.defenderSupplyCost;
+    const int taken = std::min(atBranch, 2);
+    const int rest = port.result.defenderOutcomeKind == CombatOutcomeKind::kRout ? atBranch - taken : 0;
+    REQUIRE(w.fullSupply > 0);
+    CHECK(port.result.supplyCaptured ==
+          std::array<int, 2>{w.supplyCost * d.men * taken / w.fullSupply + w.supplyCost * d.men * rest / w.fullSupply,
+                             0});
+    CHECK(port.result.supplyCaptured[0] > 0);
 }
 
 // #99: 00495ea0 refreshes each slot's stat9 (00467860 at 49618a defenders, 49620f attackers) just ahead of
@@ -514,6 +557,7 @@ TEST_CASE("[corpus] #103: a1's battery ends with the dumped stat9 75, the wrappe
     // the f26 seed 0 (the counter only rises, and after-attack-1 still holds 2021 at 0).
     CHECK(battery.combatCounter == dumpedCounter("after-attack-1", 1018));
     CHECK(r.unit(r.defenderIdx).combatCounter == dumpedCounter("after-attack-1", 2021));
+    CHECK(r.result.supplyCaptured == kOracleSupplyCells[0]);  // #210: the dumped 0 / 0
 }
 
 

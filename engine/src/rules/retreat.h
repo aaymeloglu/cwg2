@@ -76,6 +76,9 @@ struct RetreatResolution {
     // Trapped: the men the port zeroes at once; the original keeps them until the wrapper tail's 0046c670
     // (498cc1..498e53 has no +0xbc store), so 00462190 reads them.
     int menBeforeRemoval = 0;
+    // What 00494750's supply arm credited the unit's enemy (captureSupply): the found branch's take (498f0d)
+    // or, trapped, the unit's whole supply (498dc8; 497c21 for the half-start stand-in).
+    int supplyCaptured = 0;
 };
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
                                           MoraleOutcome outcome, const RuleTables& tables);
@@ -128,10 +131,10 @@ void collapseRoutedUnit(BattleUnit& unit);
 // kRout then moves like kRetreat but is a different VIDEO.TXT action (av.md
 // action 3 vs 2). A found hex runs 00498be0's found branch before the move
 // (498ec4..498fc0, every wrapper passes mode 0, flag 1): supply -2 (0 when 2 or
-// less), stat8 then stat7 rolled down on the hex's H-/O-Defend (004671a0,
-// 00467340, `rolls`), stat9 recomputed at the hex being left (00467860), dug-in
-// cleared and formation 0 for UNITTYPE class 2/4/7/8 (0044d710); retreat.cpp lists
-// the callees left unported.
+// less; the amount taken credited to the enemy, 498f0d), stat8 then stat7 rolled
+// down on the hex's H-/O-Defend (004671a0, 00467340, `rolls`), stat9 recomputed at
+// the hex being left (00467860), dug-in cleared and formation 0 for UNITTYPE class
+// 2/4/7/8 (0044d710); retreat.cpp lists the callees left unported.
 // Safe to call unconditionally (never needs an `outcome != kStandFast`
 // guard at the call site): kStandFast leaves kind kNone and retreatHexId -1.
 struct MoraleOutcomeResult {
@@ -141,26 +144,34 @@ struct MoraleOutcomeResult {
     // coarser retreated/destroyed booleans (AttackResult::defenderRetreated/
     // defenderDestroyed) don't need a second resolveRetreatOrDestroy call.
     RetreatResolution retreat;
+    // Every supply 00494750 credited the unit's enemy in this resolution (retreat.supplyCaptured, plus the
+    // 00497760 stand-in's, or the attacker's withdrawal). The caller adds it to AttackResult::supplyCaptured:
+    // index 0 for a defender (counter 0), 1 for the attacker (counter 1).
+    int supplyCaptured = 0;
 };
 // The found branch's stat rolls (004671a0/00467340 through 00466b80) take the
 // attack's difficulty, its 00466610 time-of-day boost and its decrement log (kind 5).
-// `routCheckRuns` as moraleCheckWithRoutStore's.
+// `routCheckRuns` as moraleCheckWithRoutStore's; `sameSide` as resolveDefenderSlotOutcome's.
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const RuleTables& tables, const StatRollInputs& rolls, Rng& rng,
-                                         bool coverRearState = false, bool routCheckRuns = true);
+                                         bool coverRearState = false, bool routCheckRuns = true,
+                                         bool sameSide = false);
 
 // The resolver half of resolveMoraleOutcome, for a slot outcome the caller already has
 // (spec "New and changed types"): 0 is a no-op; any other value goes through 00498be0's
 // wrapper path (mode 0, flag 1) -- a 2 collapses first (collapseRoutedUnit), then the
-// found branch or the trapped removal. Returns the slot outcome after it (5 when trapped,
+// found branch or the trapped removal. A 2 that found a hex then hands the enemy the rest of its
+// supply: the 00497760 stand-in (497dad, #45). Returns the slot outcome after it (5 when trapped,
 // 498e3b; otherwise unchanged) and the presentation result. `targetHex` (g_ComboDefenderHex) is the
-// search origin, and a result equal to it is trapped (498c6b..498cab).
+// search origin, and a result equal to it is trapped (498c6b..498cab). `sameSide` is [0x4f9ef8]
+// (AttackResult::friendlyFire): when set, the found branch credits no supply (498efd).
 struct DefenderSlotResolution {
     int slotOutcome = 0;
     MoraleOutcomeResult morale;
 };
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
-                                                  int targetHex, const RuleTables& tables, const StatRollInputs& rolls);
+                                                  int targetHex, const RuleTables& tables, const StatRollInputs& rolls,
+                                                  bool sameSide = false);
 
 // 00498990's destination for a broken attacker (Q6, Q8; the attacker never goes
 // through 00498be0, and 00498990 never removes it -- an outcome-2 attacker then
@@ -182,8 +193,9 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
 // 00498990 for an attacker slot outcome: steps 1-3 (chooseAttackerRelocation), the
 // re-place (00497550; a no-op on its own hex), then the tail by the slot outcome after
 // step 3 (498a70 writes +0xac 2 and 498a7b the slot 2 when the search ran; no formation
-// write): 1 -> kind kRetreat, supply -2 or to 0 (498b6a..498b9e) and string 29 (the
-// shell's, kAttackersWithdrewText); 2 -> kind kRout and the 00497760 stand-in; any other
+// write): 1 -> kind kRetreat, supply -2 or to 0 (498b6a..498b9e), the amount taken credited to
+// the defender's side (498bac), and string 29 (the shell's, kAttackersWithdrewText); 2 -> kind kRout
+// and the 00497760 stand-in, which hands the defender's side all the attacker's supply (497dad); any other
 // value -> no tail, kind kNone. The caller writes its own rout store first
 // (collapseRoutedUnit; 0048e740 48f450 / 48f46c) when its outcome is 2.
 MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, int slotOutcome, int attackerHex,

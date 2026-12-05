@@ -378,21 +378,18 @@ with three corrections to the pin above:**
    branch also loads: `_DAT_004ea100` = **1.25** (`…f4 3f`), `_DAT_004ea108` =
    **0.75** (`…e8 3f`).
 
-3. **The ±1 early-finish DIRECTION is bounded.** The nudge fires only when
-   `g_CurrentTurn < ui_ComputeTotalTurns() - 1` (an early finish) and moves the
-   tier one step, clamped [1,5]. Its direction comes from two `FUN_00475680`
-   calls whose integer side arguments Ghidra could not recover (rendered as
-   denormal-double stack writes). `FUN_00475680(side)` itself is trivial —
-   returns 1 iff any roster unit has `side == param_1` (a bare presence scan,
-   `00475680`). Pinning the two args to the instruction level is a **bounded
-   T15 item**; the port models the direction as an explicit `EarlyFinish`
-   caller input (an early enemy-elimination favours the survivor), not by
-   re-deriving `FUN_00475680`. The same branch ALSO scales the per-side
-   "Supply Captured" totals `DAT_007d0fa8`/`fac` by 1.25/0.75, and the tail
-   (`00430da0`:107-108) ADDS the leftover supply pool (`g_SupplyPoolConfederate`/
-   `Union`) into them — a genuine "Supply Captured = base accumulator +
-   leftover pool ±25%" connection for Task 13's report row (the base
-   accumulator's own writer stays NOT LOCATED, so this scales zeros for now).
+3. **The ±1 early-finish DIRECTION — PINNED (Stage 43, #211/#212; `re/export/stage43-evidence/pins-early-finish.md`).**
+   The nudge fires only when `g_CurrentTurn < ui_ComputeTotalTurns() - 1` (an early finish) and moves the tier one
+   step, clamped [1,5]. Its direction is `00475680(0)` (`430e94 push 0`) first, then `00475680(1)` (`430ea1 push 1`):
+   side 0 is favoured if it has any record, else side 1, else neither. `00475680(s)` (bytes `475680..4756b5`) scans
+   `g_UnitDataTable` `7d0fc0` up to `g_NumUnits` `7d0bd8`, stride 0xf8, for `+0xb4 == s`, with no status filter. It
+   equals `!004c08b0(s, 1)`, because `+0xac == 3` is never stored. The only live entry to 0x3d7 is an elimination or
+   the turn limit, so on an early end the favoured side is the survivor; when both rosters are empty there is no nudge.
+   The same branch scales the per-side **Weapon Cost Captured** pair `7d0fa8`/`7d0fac` (the Armory's money, not
+   Supply Captured, which is `7d0fa0`/`7d0fa4`) by `roundHalfAway` (`00475250`) of ×1.25 for the favoured side and
+   ×0.75 for the other. This is not campaign-gated. The tail then adds the leftover supply pool
+   `[0x4ec194]`/`[0x4ec198]`, unscaled. The in-battle writer is `00494750`'s weapon arm
+   (`re/export/stage42-evidence/pins-armory-logic.md` §1.1–§1.3; ported in Stage 42, `settleCapturedWeapons`).
 
 **VP accrual mechanism — CORRECTED (Stage 38, #108; `re/export/stage38-evidence/pins-vp.md` §2-§4).** The
 Task 12 reading ("capture-driven, no per-turn passive tick") was wrong. `0045a8a0(side)` runs once per half for the
@@ -520,7 +517,7 @@ missing writer:**
 | Leaders Killed / Leaders Wounded | CORRECTED, Stage 6 Task 5 spec review — see note below | one combined tally CONFIRMED (`_DAT_005f416c`/`4174`); which report row (if either) it feeds is OPEN |
 | Men Deserted | CONFIRMED | combat.md set 4, `_DAT_005e066c`/`0670` (`combat_DefenderDesertionCheck`) |
 | Men Surrendered | CONFIRMED | combat.md set 3, `_DAT_005f4184`/`4188` (also catches eliminated-attacker strength) |
-| Supply Captured / Weapon Cost Captured | NOT LOCATED | no writer found for either accumulator name this pass; bounded, flagged for whoever implements Task 13 |
+| Supply Captured / Weapon Cost Captured | CONFIRMED (Stages 42, 43) | `[0x7d0fa0]`/`[0x7d0fa8]` pairs. The in-battle writer of both is `00494750` (supply arm `4947a8`, weapon arm `494865`); `00430da0`'s tail scales the weapon pair on an early finish and adds the leftover pool (`re/export/stage42-evidence/pins-armory-logic.md` §1, `re/export/stage43-evidence/pins-supply.md`) |
 | Value of Controlled Victory Hexes (mid-battle) | CONFIRMED (Stage 38) | `00430c70(side)`, a live scan of own non-supply VP hexes, not an accumulator (`004306e0` `4306ec..4306fd`; pins-vp.md §4.3) |
 | Victory Points from Victory Hexes (endgame) | CONFIRMED (Stage 38) | `[0x7d0fb8]` pts_from_VPs, the held-hex accrual alone (`430a00..430a31`) |
 | Victory Points (both reports) | CONFIRMED (Stage 38) | `g_BattleVpBySide` `[0x7d0fb0]` (`430a42..430a6a`), `campaign_ComputeBattleOutcome`'s grading input |
@@ -658,9 +655,8 @@ Grep marker `T15-BACKLOG`. Honest deferrals from Task 13 (report_screen.cpp /
 command_tent_screen.cpp) — data sources that could NOT be pinned, rendered
 faithfully rather than invented, for a future RE/fidelity pass to close:
 
-- **Supply Captured / Weapon Cost Captured rows** render 0 — `LossTotals`'
-  `supplyCaptured`/`weaponCostCaptured` accumulators have NO located writer
-  (this file's own "Report writer + screens" data-source table, "NOT LOCATED").
+- **Supply Captured / Weapon Cost Captured rows** [RESOLVED (Stages 42, 43): both are written by
+  `00494750` in battle and settled by `00430da0`'s tail; see the data-source table.]
 - **"Victory Points" grand-total row** [RESOLVED (Stage 38): it is `[0x7d0fb0]` (seed, accrual, exit, combat VP);
   the endgame hex row is `[0x7d0fb8]`, the accrual alone, so the two differ as in the captures.]
 - **"Ending Time : %s on %s" (string id 232)** is OMITTED — its source is NOT
