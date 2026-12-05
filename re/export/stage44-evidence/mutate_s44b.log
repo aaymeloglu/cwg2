@@ -36,3 +36,30 @@ voice-own-hex-stop: killed by battle_screen_test.cpp
 voice-dropped: killed by battle_screen_test.cpp
 camera-not-following: killed by battle_screen_test.cpp
 attack-flights-unpresented: killed by battle_screen_test.cpp
+== 2026-12-05 14:55 at bde6241 (lane B)
+baseline [stage44]: 12 test cases pass
+f30-clamp-dropped: killed by battle_state_test.cpp
+f34-range-unbounded: killed by battle_state_test.cpp
+save-target-default-0: killed by save_file_test.cpp
+save-mode-not-read: killed by save_file_test.cpp
+save-domain-unchecked: killed by save_file_test.cpp
+dropped-attack-notices: killed by battle_screen_test.cpp
+dropped-sweep-notice: killed by battle_screen_test.cpp
+withdrawal-before-rout-notices: killed by battle_screen_test.cpp
+withdrawal-before-trapped: killed by battle_screen_test.cpp
+side-split-restored: killed by battle_screen_test.cpp
+sweep-notices-after-arrivals: killed by battle_screen_test.cpp
+wrong-title-383: killed by battle_screen_test.cpp
+wrong-body-167: killed by battle_screen_test.cpp
+title-not-set: killed by battle_screen_test.cpp
+sweep-end-ai-answers: killed by battle_screen_test.cpp
+sweep-end-notice-skipped: killed by battle_screen_test.cpp
+attacker-rout-clip-own-hex: killed by battle_screen_test.cpp
+rout-clip-every-kRout: killed by battle_screen_test.cpp
+rout-clip-any-exit: killed by battle_screen_test.cpp
+removal-presented: killed by battle_screen_test.cpp
+camera-not-centred: killed by battle_screen_test.cpp
+voice-own-hex-stop: killed by battle_screen_test.cpp
+voice-dropped: killed by battle_screen_test.cpp
+camera-not-following: killed by battle_screen_test.cpp
+attack-flights-unpresented: killed by battle_screen_test.cpp

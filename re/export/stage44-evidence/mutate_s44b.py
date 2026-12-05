@@ -19,14 +19,23 @@ TARGET = "int loadedFleeTarget(int raw) { return raw >= 0 && raw <= 9999 ? raw :
 READ_TARGET = '    u.fleeTargetHexId = readInt(sec, "fleetarget", u.fleeTargetHexId);\n'
 READ_MODE = '    u.fleeMode = readInt(sec, "fleemode", u.fleeMode);\n'
 VALIDATE = "            require(unit.fleeMode >= 0 && unit.fleeMode <= 2 &&\n"
-DEFENDERS = "    queueRoutNotices(result.routNotices, 1 - attackerSide);\n"
+PRES = "engine/src/rules/presentation.cpp"
+ROUT_Q = "    queueRoutNotices(result.routNotices);\n"
 WITHDREW = "    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);\n"
-ATTACKER = "    queueRoutNotices(result.routNotices, attackerSide);\n"
+RETREAT28 = "    if (result.defenderRetreated) modalQueue_.push_back(kDefenderRetreatedText);\n"
+SPLIT = ("    {\n"
+         "        std::vector<RoutNotice> d, a;\n"
+         "        for (const RoutNotice& n : result.routNotices) (n.side == model_.state.currentSide ? a : d).push_back(n);\n"
+         "        queueRoutNotices(d);\n" + WITHDREW + "        queueRoutNotices(a);\n"
+         "    }\n")
+ARRIVALS = ("    if (const std::string msg = buildArrivalMessage(result.arrivals); !msg.empty())\n"
+            "        modalQueue_.push_back(msg);\n")
 SWEEP = ("    queueRoutNotices(sweepRoutNotices_);\n"
          "    sweepRoutNotices_.clear();\n"
          "\n"
          "    // (3) the NEW side's own start-half arrivals.\n")
-WARNING = '                        : n.titleStringId == 383          ? "WARNING"\n'
+WARNING = "        case kWarningTitleId: return kWarningTitleText;\n"
+BODY167 = "        case kRoutNoPathId: return kRoutedMoveRefusal;\n"
 GATE = "        if (!aiControlsCurrentSide() || modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd) return;\n"
 END_EMPTY = "    if (modalQueue_.empty()) return false;\n"
 E70 = "        model_.set.map, result.attackerOutcomeKind == CombatOutcomeKind::kRout ? result.defenderHexIdAtStart\n"
@@ -48,10 +57,15 @@ MUTANTS = {
     "save-mode-not-read": (F, [(SAVE, READ_MODE, "")]),
     "save-domain-unchecked": (F, [(SAVE, VALIDATE, "            require(true ||\n")]),
     # B4: the notices, their titles and their place in the queue
-    "dropped-defender-notice": (F, [(BATTLE, DEFENDERS, "")]),
+    "dropped-attack-notices": (F, [(BATTLE, ROUT_Q, "")]),
     "dropped-sweep-notice": (F, [(BATTLE, SWEEP, "\n    // (3) the NEW side's own start-half arrivals.\n")]),
-    "attacker-notice-before-defenders": (F, [(BATTLE, DEFENDERS + WITHDREW + ATTACKER, ATTACKER + WITHDREW + DEFENDERS)]),
-    "wrong-title-383": (F, [(BATTLE, WARNING, WARNING.replace('"WARNING"', '"NOTICE"'))]),
+    "withdrawal-before-rout-notices": (F, [(BATTLE, ROUT_Q + WITHDREW, WITHDREW + ROUT_Q)]),
+    "withdrawal-before-trapped": (F, [(BATTLE, ROUT_Q + WITHDREW, ROUT_Q), (BATTLE, RETREAT28, RETREAT28 + WITHDREW)]),
+    "side-split-restored": (F, [(BATTLE, ROUT_Q + WITHDREW, SPLIT)]),
+    "sweep-notices-after-arrivals": (F, [(BATTLE, SWEEP, "\n    // (3) the NEW side's own start-half arrivals.\n"),
+                                         (BATTLE, ARRIVALS, ARRIVALS + "    queueRoutNotices(sweepRoutNotices_);\n")]),
+    "wrong-title-383": (F, [(PRES, WARNING, "        case kWarningTitleId: return kNoticeTitleText;\n")]),
+    "wrong-body-167": (F, [(PRES, BODY167, "        case kRoutNoPathId: return kRoutFledText;\n")]),
     "title-not-set": (F, [(BATTLE, TITLE_SET, "")]),
     "sweep-end-ai-answers": (F, [(BATTLE, GATE, "        if (!aiControlsCurrentSide()) return;\n")]),
     "sweep-end-notice-skipped": (F, [(BATTLE, END_EMPTY, "    if (true) { modalQueue_.clear(); return false; }\n")]),
