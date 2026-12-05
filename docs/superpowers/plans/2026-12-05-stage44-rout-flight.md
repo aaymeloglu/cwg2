@@ -35,6 +35,17 @@ Pins:
    human's side, or the current side in hotseat.
 7. **RNG.** The body has no rules draws. The march-fatigue pair inside an attack's flight stays #112: mark the
    bound at the walk. Clip and voice picks use the port's existing presentation RNG.
+8. **The `0048dee0` lift (coordinator, during lane C).** Deviation 7 (#51) covers only the defender retreat
+   check's read of the attacker's hex. After each check, the attacker is lifted for that defender's `00498be0`
+   and `00497760`, as the original's whole defender loop runs lifted, so it casts no ZOC on the flight. It is put
+   back in roster order before the next check and the relocation. Row 7 says so.
+9. **The flight's stat9 refresh (coordinator, from lane B's review).** BODY §4 step 4's selection writes and
+   `004b7660` reach the #103 draw-time stat9 store (the chain was walked in bytes by lane C and the audit). The
+   flight refreshes stat9 before the walk. Port bound: the Auto-Select option at its default and the fog test
+   passing.
+10. **Deviation 20 (#191) covers `00497760`'s removals (coordinator).** The early delete and the no-path removal
+    delete without a `+0xbc` store, as the trap path does, so they report 0 men to the org like a trapped unit.
+    This affects only the between-battle growth ratings; head counts come from each battle's `.UDT`.
 
 ## Seam (committed on `stage44-rout` before the lanes branch)
 
