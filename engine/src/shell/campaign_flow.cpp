@@ -145,8 +145,9 @@ void routeCampaignAdvance(AppContext& ctx, const CampaignAdvance& advance) {
     if (!ctx.campaign) return;
     switch (advance.step) {
         case CampaignStep::kNextBattle:
-            // 0042d020: the write-back and 004ab480 (42d607/42d60c), then 0x3d8 (42d613). The next
-            // battle loads at the hospital report's done (continueAfterHospitalReport).
+            // 0042d020: the write-back and 004ab480 (42d607/42d60c), then 0x3d8 (42d613). The hospital
+            // report's done grows the army and opens the Armory (continueAfterHospitalReport); the next
+            // battle loads at the Armory's done (leaveArmory).
             enterHospitalReport(ctx);
             return;
         case CampaignStep::kChoice:

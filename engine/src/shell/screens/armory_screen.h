@@ -50,7 +50,11 @@ public:
 
     void press(int px, int py);              // 0x201 (448c19): no value change
     void step(int px, int py, double nowMs);  // 0x200 / 0x505 to the captured widget (448b4b)
-    void release();                          // 0x202 (448c46)
+    // 0x202 (448c46). A release before any step since the press takes that first step here, at the
+    // release point: the original's message pump ran its idle tick (0x505) between a real button-down
+    // and button-up, so a tap always stepped once. A press and release batched into one port frame (a
+    // trackpad tap) would otherwise step nothing; that is a port artifact, not a quirk.
+    void release(int px, int py, double nowMs);
     bool captured() const { return captured_; }
 
     int pos() const { return pos_; }
@@ -68,6 +72,7 @@ private:
     // passes the gate at once.
     double lastStepMs_ = -1e9;
     bool captured_ = false;  // SetCapture (00447d60 on 0x201, released on 0x202)
+    bool steppedSincePress_ = false;
 };
 
 // The calls the screen makes into rules/armory.h. Production binds the real functions; tests swap

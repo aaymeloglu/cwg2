@@ -155,12 +155,14 @@ void ArmoryStepper::press(int px, int py) {
     part_ = partAt(px, py);
     pressedPart_ = part_;
     captured_ = true;
+    steppedSincePress_ = false;
 }
 
 void ArmoryStepper::step(int px, int py, double nowMs) {
     if (!captured_) return;
     if (!(nowMs - lastStepMs_ > kRepeatMs)) return;  // 004485b0
     lastStepMs_ = nowMs;
+    steppedSincePress_ = true;
     if (part_ != kThumb) part_ = partAt(px, py);
     if (part_ != kNone && part_ != pressedPart_) part_ = kNone;
     int delta = 0;
@@ -177,7 +179,8 @@ void ArmoryStepper::step(int px, int py, double nowMs) {
     pos_ = v < 0 ? 0 : (v >= max_ ? max_ : v);
 }
 
-void ArmoryStepper::release() {
+void ArmoryStepper::release(int px, int py, double nowMs) {
+    if (captured_ && !steppedSincePress_) step(px, py, nowMs);
     part_ = kNone;
     pressedPart_ = kNone;
     captured_ = false;
@@ -442,6 +445,16 @@ bool ArmoryScreen::canDismissSlot(int slot) const {
 
 void ArmoryScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (done_) return;  // [0x5054f0]
+    // A left button-up ends every hold before anything else sees it, so a modal or a flash that opened
+    // mid-hold (the keyboard's done) cannot leave a stepper captured and stepping behind it. The cascade
+    // does not run on this event: it arrives while the stepper is still held (AS §1).
+    bool endedHold = false;
+    if (e.type == UiEvent::MouseUp && !e.rightButton)
+        for (ArmoryStepper& st : steppers_)
+            if (st.captured()) {
+                st.release(e.x, e.y, clockMs_);
+                endedHold = true;
+            }
     if (tips_) {
         tips_->handleEvent(ctx, e);
         if (tips_->dismissed()) {
@@ -486,7 +499,7 @@ void ArmoryScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // the event acts. A held stepper moves its thumb, and the selection catches up after the release.
     const auto held = std::find_if(steppers_.begin(), steppers_.end(),
                                    [](const ArmoryStepper& st) { return st.captured(); });
-    if (held == steppers_.end()) cascadeCheck(s);
+    if (held == steppers_.end() && !endedHold) cascadeCheck(s);
 
     mouseX_ = e.x;
     mouseY_ = e.y;
@@ -512,8 +525,7 @@ void ArmoryScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             }
             return;
         }
-        case UiEvent::MouseUp:
-            if (held != steppers_.end()) held->release();
+        case UiEvent::MouseUp:  // the release is above
             return;
         default:
             return;
@@ -531,8 +543,9 @@ void ArmoryScreen::update(AppContext& ctx, double dtSeconds) {
         // What arrived during the flash, now (the original's queued messages).
         std::vector<UiEvent> queued = std::move(deferred_);
         deferred_.clear();
+        // A replayed click that starts another flash queues the rest behind it again.
         for (const UiEvent& q : queued) {
-            if (done_ || flash_) break;
+            if (done_) break;
             handleEvent(ctx, q);
         }
         return;

@@ -62,7 +62,7 @@ OrgRecord org(int id, int level, int side, int corps, int division, int unitType
 
 constexpr int kInf = 1, kCav = 5, kArt = 7;  // the fakes' unit types stand for UNITTYPE classes
 
-// Two corps for side 0: A (divisions A1 with three brigades, A2 with one), B (division B1 with two).
+// Two corps for side 0: A (divisions A1 with three brigades, A2 with one), B (B1 with two, B2 with none).
 std::vector<OrgRecord> army() {
     return {
         org(100, 0, 0, 100, kNoneId),            // 0 corps A
@@ -77,6 +77,7 @@ std::vector<OrgRecord> army() {
         org(211, 2, 0, 200, 210, kInf, 3),       // 9 B1 brigade x
         org(212, 2, 0, 200, 210, kCav, 4),       // 10 B1 brigade y: cavalry
         org(900, 0, 1, 900, kNoneId),            // 11 the other side's corps
+        org(220, 1, 0, 200, 220),                // 12 division B2, no brigades
     };
 }
 
@@ -177,7 +178,7 @@ UiEvent stepperUp(int w, bool down) { return UiEvent::mouseUp(kStepperX[w] + 4, 
 // catches up.
 void stepOnce(ArmoryScreen& s, AppContext& ctx, int w, bool down) {
     s.handleEvent(ctx, stepperDown(w, down));
-    s.update(ctx, 0.01);  // the first tick after the press steps at once
+    s.update(ctx, 0.25);  // the first tick after the press steps, 200 ms after any earlier step
     s.handleEvent(ctx, stepperUp(w, down));
     s.handleEvent(ctx, UiEvent::mouseMove(320, 200));
 }
@@ -273,8 +274,9 @@ TEST_CASE("armory stepper: the compact part geometry, the 200 ms repeat, the dea
     st.step(209, 371 + 48, 2100);
     st.step(209, 371 + 48, 2400);
     CHECK(st.pos() == 4);  // at max, stays at max
-    st.release();
+    st.release(209, 371 + 48, 2500);
     CHECK_FALSE(st.captured());
+    CHECK(st.pos() == 4);
 
     // The trough does nothing: the page is 0.
     st.setPos(0);
@@ -282,7 +284,7 @@ TEST_CASE("armory stepper: the compact part geometry, the 200 ms repeat, the dea
     REQUIRE(st.part() == ArmoryStepper::kPageDown);
     st.step(209, 371 + 30, 5000);
     CHECK(st.pos() == 0);
-    st.release();
+    st.release(209, 371 + 30, 5100);
 
     // The drag: (9 + (rel - 16) * range) / 19, truncated toward zero (00448dc0).
     st.setPos(0);
@@ -292,7 +294,20 @@ TEST_CASE("armory stepper: the compact part geometry, the 200 ms repeat, the dea
     CHECK(st.pos() == (9 + 14 * 4) / 19);  // 3
     st.step(209, 371 + 12, 6300);
     CHECK(st.pos() == (9 - 4 * 4) / 19);  // -7/19 = 0
-    st.release();
+    st.release(209, 371 + 12, 6400);
+    CHECK(st.pos() == 0);  // stepped since the press: the release does not step
+
+    // A press and release in one frame (a trackpad tap): the release takes the step the original's idle
+    // tick took between the two messages.
+    st.setPos(1);
+    st.press(209, 371 + 48);
+    st.release(209, 371 + 48, 7000);
+    CHECK(st.pos() == 2);
+    CHECK_FALSE(st.captured());
+    // Released off the pressed part: no step.
+    st.press(209, 371 + 48);
+    st.release(300, 300, 7500);
+    CHECK(st.pos() == 2);
 }
 
 // --- Open, the cascade, and the open-selection reading ---------------------------------------------
@@ -359,7 +374,7 @@ TEST_CASE("armory: a corps change selects the first division but leaves the divi
     CHECK(v.divisionOrg == 4);
     CHECK(v.divisionPos == 0);
     CHECK(s->stepper(1).pos() == 1);  // 004ce590 does not touch the division widget
-    CHECK(s->stepper(1).max() == 0);
+    CHECK(s->stepper(1).max() == 1);  // B1, B2
     CHECK(v.brigades == std::vector<int>{9, 10});
     CHECK(s->stepper(2).pos() == 0);  // 004ce610 resets the brigade widget
 }
@@ -550,6 +565,147 @@ TEST_CASE("armory: mid-battle every Dismiss plays No_sir, with no gate call", "[
     CHECK(f.fake.dismissals.empty());
     CHECK(s->helpIdAt(30, 445) == -1);  // help blank
     CHECK_FALSE(s->sabreAt(30, 445));   // the hand
+    CHECK(f.fake.canDismissCalls == 0);
+}
+
+TEST_CASE("armory: a filter with no brigades leaves no brigade, and every brigade control goes dead",
+          "[stage42]") {
+    Fixture f;
+    auto s = f.between();
+    s->handleEvent(f.ctx, UiEvent::mouseMove(320, 200));  // card 13, page 12
+    const ArmoryView& v = s->view();
+    click(*s, f.ctx, 6);  // specialists: the fixture has none
+    // 004ce6a0 over an empty list: -1, and the corps and division of the chain stay (the ancestor lookup
+    // needs a brigade); the stale selection is left as it was.
+    CHECK(v.filter == ArmoryFilter::kSpecialist);
+    CHECK(v.brigades.empty());
+    CHECK(v.brigadeOrg == -1);
+    CHECK(v.corpsOrg == 0);
+    CHECK(v.divisionOrg == 2);
+    CHECK(v.cards.empty());
+    CHECK(v.selectedCard == 13);
+    CHECK(s->stepper(2).max() == 0);
+
+    click(*s, f.ctx, 10);  // purchase: no card, nothing at all
+    CHECK_FALSE(s->flashing());
+    CHECK_FALSE(f.rec.noticeShown);
+    CHECK(f.fake.purchases.empty());
+    click(*s, f.ctx, 9);  // the brigade's Dismiss: no brigade, No_sir
+    CHECK_FALSE(s->flashing());
+    CHECK(s->sfxRows().back() == kSoundFxNoSirRow);
+    click(*s, f.ctx, 7);  // the corps leader still goes
+    REQUIRE(s->flashing());
+    s->update(f.ctx, 0.13);
+    CHECK(f.fake.dismissals == std::vector<int>{0});
+
+    CHECK(s->helpIdAt(250, 400) == -1);  // 0xcbe, the brigade commander
+    CHECK(s->helpIdAt(250, 350) == -1);  // 0xcbf, the current weapon
+    CHECK_FALSE(s->sabreAt(250, 400));   // toggle 0x20 needs a brigade
+}
+
+TEST_CASE("armory: a press on the hidden corps arrow under a filter zeroes the chain and reselects the first "
+          "filtered brigade",
+          "[stage42]") {
+    Fixture f;
+    auto s = f.between();
+    const ArmoryView& v = s->view();
+    stepOnce(*s, f.ctx, 0, true);  // corps B
+    stepOnce(*s, f.ctx, 1, true);  // division B2
+    REQUIRE(v.corpsPos == 1);
+    REQUIRE(v.divisionPos == 1);
+    click(*s, f.ctx, 3);  // infantry: 5, 7, 8, 9
+    REQUIRE(v.brigades == std::vector<int>{5, 7, 8, 9});
+    stepOnce(*s, f.ctx, 2, true);
+    stepOnce(*s, f.ctx, 2, true);
+    REQUIRE(v.brigadeOrg == 8);
+    REQUIRE(s->stepper(0).max() == 0);
+
+    const size_t sounds = s->sfxRows().size();
+    stepOnce(*s, f.ctx, 0, false);  // the hidden corps up arrow: pos 1 clamps to 0
+    CHECK(s->stepper(0).pos() == 0);
+    // 004ce590(0): both remembered chain indices zeroed, and the filtered build ignores the division.
+    CHECK(v.corpsPos == 0);
+    CHECK(v.divisionPos == 0);
+    CHECK(v.filter == ArmoryFilter::kInfantry);
+    CHECK(v.brigadeOrg == 5);
+    CHECK(s->stepper(2).pos() == 0);
+    CHECK(s->stepper(0).max() == 0);
+    CHECK(s->sfxRows().size() == sounds);  // a press there plays nothing
+
+    click(*s, f.ctx, 3);  // leaving lands on the zeroed indices: corps A, division A1
+    CHECK(v.filter == ArmoryFilter::kChain);
+    CHECK(s->stepper(0).pos() == 0);
+    CHECK(s->stepper(1).pos() == 0);
+    CHECK(v.divisionOrg == 2);
+    CHECK(v.brigades == std::vector<int>{5, 6, 7});
+}
+
+TEST_CASE("armory: the previous-page arrow at page 0 does nothing", "[stage42]") {
+    Fixture f;
+    auto s = f.between();
+    s->handleEvent(f.ctx, UiEvent::mouseMove(320, 200));  // page 12
+    click(*s, f.ctx, 1);
+    s->update(f.ctx, 0.13);
+    REQUIRE(s->view().page == 0);
+    const size_t sounds = s->sfxRows().size();
+    click(*s, f.ctx, 1);
+    CHECK_FALSE(s->flashing());
+    CHECK(s->sfxRows().size() == sounds);
+    CHECK(s->view().page == 0);
+}
+
+TEST_CASE("armory: a replayed click that starts a flash keeps the rest of the queue", "[stage42]") {
+    Fixture f;
+    auto s = f.between();
+    const ArmoryView& v = s->view();
+    s->handleEvent(f.ctx, UiEvent::mouseMove(320, 200));  // page 12, card 13
+    click(*s, f.ctx, 1);                                  // previous page: flashing
+    REQUIRE(s->flashing());
+    click(*s, f.ctx, 2);     // queued: next page, which flashes once page 0 is shown
+    click(*s, f.ctx, 0x12);  // queued behind it: card 0 of whichever page is up
+    s->update(f.ctx, 0.13);  // page 0; the replayed next page starts its own flash
+    CHECK(v.page == 0);
+    REQUIRE(s->flashing());
+    CHECK(v.selectedCard == 13);
+    s->update(f.ctx, 0.13);  // page 12, then the card click lands on it
+    CHECK(v.page == 12);
+    CHECK(v.selectedCard == 12);
+}
+
+TEST_CASE("armory: a stepper held when done's 399 opens is released by the button-up on the prompt",
+          "[stage42]") {
+    Fixture f;
+    auto s = f.between();
+    s->handleEvent(f.ctx, stepperDown(2, true));
+    s->update(f.ctx, 0.01);
+    REQUIRE(s->stepper(2).pos() == 1);
+    s->handleEvent(f.ctx, UiEvent::key(UiKey::Enter));  // done -> 399, the arrow still held
+    REQUIRE(s->confirmOpen());
+    s->handleEvent(f.ctx, UiEvent::mouseUp(320, 240));  // released over the prompt
+    CHECK_FALSE(s->stepper(2).captured());
+    s->handleEvent(f.ctx, UiEvent::key(UiKey::Escape));  // No
+    REQUIRE_FALSE(s->confirmOpen());
+    for (int i = 0; i < 5; ++i) s->update(f.ctx, 0.25);
+    CHECK(s->stepper(2).pos() == 1);
+
+    // A right button-up does not release a hold.
+    s->handleEvent(f.ctx, stepperDown(2, true));
+    s->update(f.ctx, 0.01);
+    UiEvent right = stepperUp(2, true);
+    right.rightButton = true;
+    s->handleEvent(f.ctx, right);
+    CHECK(s->stepper(2).captured());
+}
+
+TEST_CASE("armory: a press and release in one frame steps the stepper once", "[stage42]") {
+    Fixture f;
+    auto s = f.between();
+    s->handleEvent(f.ctx, stepperDown(2, true));
+    s->handleEvent(f.ctx, stepperUp(2, true));  // no update between: a trackpad tap
+    CHECK(s->stepper(2).pos() == 1);
+    CHECK_FALSE(s->stepper(2).captured());
+    s->handleEvent(f.ctx, UiEvent::mouseMove(320, 200));
+    CHECK(s->view().brigadeOrg == 6);
 }
 
 // --- Done (AS §5.2, §6.1) ---------------------------------------------------------------------------
