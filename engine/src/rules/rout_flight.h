@@ -1,8 +1,11 @@
 #pragma once
 
+#include <functional>
+#include <span>
 #include <vector>
 
 #include "rules/battle_state.h"
+#include "rules/movement.h"
 #include "rules/rule_tables.h"
 
 namespace cwg2 {
@@ -22,5 +25,50 @@ struct RoutNotice {
     int audience = 0;
     int side = 0;
 };
+
+// ---- The flee target (pins-rout-target.md §1-§2) ----
+
+// 00497eb0(col, row, unit): the unit has reached its flee target. Mode 0 or 1 never has; otherwise
+// the target (+0xe8) is `hexId` or one of its six neighbours (00474650: -1 off the grid, so
+// kNoFleeTarget never matches).
+bool fleeTargetReached(const BattleUnit& unit, int hexId, const ScenarioMap& map);
+
+// 004748a0(a, b): b is one of a's neighbours through 004747e0, which gives -1 for a neighbour off
+// the original map (00475620). So b = -1 (a partner lifted earlier in the attack, ruling 5) is
+// "adjacent" to any hex on the original map's edge.
+bool adjacentOnOriginalMap(int aHexId, int bHexId, const ScenarioMap& map);
+
+// 00498650(hq): a hex next to the HQ partner is on the original map and reachable in `reach`. No
+// admission test. A null partner (0044acf0's 99999) is false. The partner's hex is its record's
+// (BattleState::recordHexId: -1 when trapped earlier in this attack, ruling 5).
+bool hqNeighbourReachable(const BattleState& state, const BattleUnit* hq, const FleeReach& reach,
+                          const ScenarioMap& map);
+
+// 00498710(hq, unit): the HQ leg's end. Over the partner's six neighbours in direction order, the
+// first on the original map that 004dca30(c, r, unit, 0) admits with the strictly lowest reach;
+// kNoFleeTarget when none is reachable.
+int hqLegEnd(const BattleState& state, const BattleUnit& hq, int unitIdx, const FleeReach& reach,
+             const RuleTables& tables);
+
+// 00498810(side, unit) under DEVIATION #225: the unit's side's cheapest supply hex. See the
+// definition for the original's latch.
+int supplyFleeTarget(const BattleState& state, int unitIdx, const FleeReach& reach, const RuleTables& tables);
+
+// ---- The stop hex (pins-rout-target.md §3) ----
+
+// 00498000(unit, path, n, flee). `path` is 0045d650's buffer: the unit's hex first, then each hex
+// stepped into. `mp` is the unit's MP at the call (00497760 has just stored the flight MP). Walks
+// the path spending the MP (no 1 -> 0 collapse) and keeps the last hex reached with MP >= 0 and a
+// step cost >= 1; then steps back along the path until 004dca30(..., flee) admits. Returns the
+// unit's own hex when no step is affordable or the walk-back reaches the start, and kNoFleeTarget
+// when a walk-back hex is not on the path (unreachable from the loop above).
+// `stepCost(from, to, mp)` is 00414e30(U, D=to, S=from, 0)'s Move (flee 0) or Flee (flee 1)
+// entry, with its Attack entry when that is 0 (4980fa..49810d). The original's other callers
+// (00435700, 00438640, 0043a810, 00476e60, 004975e0) pass flee 0 (#230).
+using PathStepCost = std::function<int(int fromHexId, int toHexId, int mp)>;
+int stopHexAlongPath(const BattleState& state, int unitIdx, std::span<const int> path, int mp,
+                     const PathStepCost& stepCost, bool fleeFlag, const RuleTables& tables);
+// 00498000(unit, path, n, 1): stopHexAlongPath on fleeStepCost.
+int fleeStopHex(const BattleState& state, int unitIdx, std::span<const int> path, int mp, const RuleTables& tables);
 
 }  // namespace cwg2
