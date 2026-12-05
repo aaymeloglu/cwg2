@@ -7,7 +7,6 @@
 #include <array>
 #include <vector>
 
-#include "gamedata/branch_rank.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
 #include "rules/armory.h"
@@ -32,17 +31,10 @@ struct ArmoryView {
     const SpreadTable* weaponTable = nullptr;             // SPREAD/WEAPON.TXT
     const SpreadTable* unitTypes = nullptr;               // SPREAD/UNITTYPE.TXT
     const InterludeReport* deltas = nullptr;
-    // Leader +4 / +0x7c (the slots' names and portraits): run.army.leaders between battles, roster.leaders
-    // mid-battle; a leader past its end is a mint, read from BattleState::leaders (lane D).
-    const std::vector<LeaderRecord>* leaderRecords = nullptr;
-    const RankTable* ranks = nullptr;  // the ratings box's rank line (AP §6.2)
 
     // rules/armory.h's lists (org indices), the stock and the cards (weapon indices).
     std::vector<int> corps, divisions, brigades, stock, cards;
-    int corpsPos = -1, divisionPos = -1, brigadePos = -1;  // [0x51547c/80/84]: list positions; -1 empty
-    // [0x515470/74/78]: the corps, division and brigade org indices, -1 none. In a filter mode the corps and
-    // division are the brigade's +0x94/+0x9c, not list entries (AS §2.3), so they are not the positions'.
-    std::array<int, 3> slotOrg{-1, -1, -1};
+    int corpsPos = -1, divisionPos = -1, brigadePos = -1;  // [0x515470/74/78] as list positions; -1 empty
     std::array<int, 3> thumbPos{};                         // each stepper's drawn thumb position (AS §2)
 
     ArmoryFilter filter = ArmoryFilter::kChain;
