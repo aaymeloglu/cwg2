@@ -232,12 +232,13 @@ void applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, cons
 // - 00498be0 (a wrapper): 498dc8 passes 2, surrendered, when 004748a0(g_ComboDefenderHex,
 //   g_ComboAttackerHex) holds (498d0a; the string-31 branch), else 3, destroyed (498daf).
 // - The half-start stand-in for 00497760: 00497760 removes a unit at two sites (bytes, decomp).
-//   - 497c21 (mode 2) is the surrender when the flee finds no path. It is entered only with
-//     g_AttackInProgress [0x4f2794] 0 (497b38), so only from the half-start sweep: the stand-in's
-//     empty search. Its [0x4f9ef8] == 0 gate reads the last attack's friendly-fire flag, which the
-//     port does not keep (port bound: taken as 0).
-//   - 497829 (mode 3) is the deletion of a unit that has reached its flee target (00497eb0, org
-//     +0x10/+0x14). The port has no flee target, so it is not carried.
+//   - 497c21 (mode 2) is the surrender when the flee finds no path. Its block needs g_AttackInProgress
+//     [0x4f2794] == 0 (bytes, 497b38), so it is the half-start sweep's (inferred): the stand-in's empty
+//     search. Its [0x4f9ef8] == 0 gate reads the last attack's friendly-fire flag, which the port does
+//     not keep (port bound: taken as 0).
+//   - 497829 (mode 3) is the deletion of a unit that has reached its flee target (00497eb0: the unit
+//     record's +0xd4 sub-record, +0x10 flee state and +0x14 target hex; decomp). The port has no flee
+//     target, so it is not carried (#45, the 00497760 port).
 WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex, bool wrapper) {
     if (!wrapper) return WeaponCapture::kHalfMen;
     return directionToward(targetHex, attackFromHex) ? WeaponCapture::kHalfMen : WeaponCapture::kEighthMen;
