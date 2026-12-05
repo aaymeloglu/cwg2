@@ -39,7 +39,8 @@ struct BattleEndResult {
     BattleEndReason reason = BattleEndReason::kNotOver;
     // The side that WON by elimination (0/1), or -1 for a turn-limit end (no
     // decisive winner -- the outcome is VP-graded by computeBattleOutcome).
-    // Undefined when `over` is false.
+    // Undefined when `over` is false. Grading does not read it: the early-finish direction is
+    // earlyFinishDirection's (00475680; Stage 43, #211).
     int winningSide = -1;
 };
 

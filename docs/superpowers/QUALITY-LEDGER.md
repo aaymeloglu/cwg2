@@ -553,3 +553,9 @@ reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include gra
   `gamedata/scenario.cpp`'s `toYear`. Hoist one constant into `scenario.h`.
 - S41-D2: `rules/campaign_interlude.cpp`, the promotion's delta: the `gain` ternary repeats the `stat`
   ternary. Index both by the stat (`{&l.u6, &l.u7, &l.u8}`, `{&d.u6, &d.u7, &d.u8}`).
+
+## Stage 43 deferred refactors (open; fold in at the next touch of the file)
+
+- S43-B1: `BattleEndResult::winningSide` (`rules/turn.h`) is written by `checkBattleEnd`/`startNextHalf`
+  but read only by tests (`turn_test`, `attrition_test`). Grading takes its direction from
+  `earlyFinishDirection` (00475680). Drop the field, or keep it as the tests' survivor statement.

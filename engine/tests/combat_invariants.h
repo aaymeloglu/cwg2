@@ -122,10 +122,10 @@ inline void assertModalWellFormed(const AttackResult& result) {
 
     const std::vector<int> supply = rowInts("Supply");
     REQUIRE(supply.size() == 2);            // [RE gameplay.md:79-85]
-    CHECK(supply[0] == result.supplyCaptured[0]);  // [RE 0048fb20 48fec5] the Attacker cell is [0x6026cc], the supply
-    CHECK(supply[1] == result.supplyCaptured[1]);  // [RE 0048fb20 49004b] captured this attack; Defender is [0x6026d0]
-    CHECK(supply[0] >= 0);                          // [INV] 00494750 only adds a non-negative capture to a CR 1 zero
-    CHECK(supply[1] >= 0);                          // [INV] (pins-supply.md §3.2)
+    // The Attacker cell is 0048fb20's [0x6026cc] (48fec5), the Defender cell [0x6026d0] (49004b): the supply
+    // captured this attack. Their sign and roles are checked on the producer, in assertAttackInvariants' A2c.
+    CHECK(supply[0] == result.supplyCaptured[0]);  // [INV] cell mirrors its own per-side AttackResult source
+    CHECK(supply[1] == result.supplyCaptured[1]);  // [INV]
 }
 
 // ---------------------------------------------------------------------------
