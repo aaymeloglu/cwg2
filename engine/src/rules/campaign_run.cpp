@@ -148,11 +148,14 @@ void commitBattleChoice(CampaignRun& run, const std::string& stem) {
 void closeEndedBattle(CampaignRun& run) {
     if (!run.endedBattle) throw std::logic_error("no ended battle is parked on the campaign");
     EndedBattle& ended = *run.endedBattle;
-    // 004ae240 at this battle's load (pins-armory-logic.md §7): the army's f24 zeroed, then marked from
-    // the battle's units, before the write-back marks them again. Nothing reads the army's f24 between
-    // the build and here (mid-battle the Armory marks the battle's own orgs), and the unit slots and
-    // their orgs are the build's, so running it at the battle end gives the Armory the original's
-    // flags, for a restored battle too.
+    // 004ae240 at this battle's load (pins-armory-logic.md §7; plan ruling, Stage 42 A2): the army's f24
+    // zeroed, then marked from every unit slot of the battle, then the write-back's 004ae1d0 marks and,
+    // at scale 3, aggregateBrigade's OR, in the original's order. Run here rather than at the build:
+    // nothing reads OrgRecord::f24 between a battle's build and its close (grep, 2026-12-04: the only
+    // other touches are the .ORG loader and the save's write/read round-trip of the army, which carry
+    // it unchanged; BattleState has no f24, so the battle, the AI and the mid-battle Armory, which
+    // marks the battle's own orgs, never see the army's), and the unit slots and their orgs are the
+    // build's. A restored battle closes here too.
     rebuildFightFlags(run.army.orgs, ended.state, ended.inputs.scenarioLevel);
     ended.growthMen = writeBackUnits(run.army, ended.state, ended.inputs.scenarioLevel);  // 004adf70 units
     vacateStandIns(ended.state);                                                   // 004adf70

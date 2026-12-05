@@ -20,7 +20,8 @@ struct CampaignRun;
 // 004ae240's marks (AL §7) written into `orgs[*].f24`: every f24 zeroed, then at brigade scale
 // (`scenarioLevel` 2) org[unit org] := 1 for every unit, otherwise the brigade (f17's org) of each
 // unit whose org is a regiment. `unitOrgIdx` is each unit's .UDT f1 org index (-1 skipped), every unit
-// in the table, pending reinforcements included. Lane A: also rebuildFightFlags at every battle build.
+// in the table, pending reinforcements included. rebuildFightFlags (campaign_writeback.h) runs it over a
+// BattleState; closeEndedBattle runs that on the army before the write-back.
 void armoryFightMarks(std::vector<OrgRecord>& orgs, const std::vector<int>& unitOrgIdx, int scenarioLevel);
 
 // 004ae460 (AL §3): stock by weapon index, ceilAwaySlack(count[type] x avail[year] x 0.01) for the
@@ -28,8 +29,9 @@ void armoryFightMarks(std::vector<OrgRecord>& orgs, const std::vector<int>& unit
 std::vector<int> armoryStock(const std::vector<OrgRecord>& orgs, const std::vector<CompactWeapon>& weapons,
                              const SpreadTable& unitTypes, int side, int yearIndex);
 
-// The brigade filter modes (AL §4): 0 the division's brigades, 1..4 a UNITTYPE class (1, 5, 3, 7).
-enum class ArmoryFilter { kChain = 0, kInfantry = 1, kCavalry = 2, kArtillery = 3, kSpecialist = 4 };
+// The brigade filter modes (AL §4): 0 the division's brigades, 1..4 a UNITTYPE class (1, 5, 3, 7), the
+// values being 004ae830's modes (jump table 0x4ae928: 1 class 1, 2 class 5, 3 class 3, 4 class 7).
+enum class ArmoryFilter { kChain = 0, kInfantry = 1, kCavalry = 2, kSpecialist = 3, kArtillery = 4 };
 
 // 004ae6f0 / 004ae790 / 004ae830 (AL §4): org indices in table order.
 std::vector<int> armoryCorps(const std::vector<OrgRecord>& orgs, int side);

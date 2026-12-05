@@ -119,7 +119,7 @@ std::vector<int> armoryBrigades(const std::vector<OrgRecord>& orgs, const Spread
     // 004ae830 (bytes 4ae830..4ae925): the side's fought brigades, then by mode (jump table 0x4ae928):
     // 0 the division's (+0x9c); 1 infantry, class 1; 2 cavalry, class 5; 3 specialist, class 3;
     // 4 artillery, class 7 (the type row's +0x2c). A mode above 4 takes every brigade (4ae88a ja);
-    // the screen never passes one. Keyed by the enumerator's name, not its value.
+    // the screen never passes one.
     const std::vector<std::array<int, 3>> ancestors =
         filter == ArmoryFilter::kChain ? orgAncestorIndices(orgs) : std::vector<std::array<int, 3>>{};
     const auto keeps = [&](size_t i) {

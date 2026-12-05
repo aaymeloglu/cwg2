@@ -326,29 +326,39 @@ OrgRecord dismissOrg(int id, int level, std::array<int, 3> ancestors, int comman
 
 // A parked battle over hand-built orgs and leaders, the army seeded from the same records (army index
 // == state index), one unit in each brigade.
-CampaignRun parkedRun(std::vector<OrgRecord> orgs, std::vector<LeaderRecord> leaders, uint32_t seed = 7,
-                      int unitlessOrgId = kNoneId) {
+// One unit in each org of `unitOrgIds`, at scenario level `level`.
+CampaignRun parkedRunWithUnits(std::vector<OrgRecord> orgs, std::vector<LeaderRecord> leaders,
+                               const std::vector<int>& unitOrgIds, int level, uint32_t seed = 7) {
     std::vector<UnitRecord> units;
     int id = 1;
-    for (const OrgRecord& o : orgs)
-        if (o.orgLevel == 2 && o.id != unitlessOrgId) {
-            UnitRecord u = makeUnit(id, 0, 100 + id, 0, 1001);
-            u.orgNodeId = o.id;
-            u.leaderId = o.leaderId;
-            u.weaponId = 501;
-            units.push_back(u);
-            ++id;
-        }
+    for (const int orgId : unitOrgIds) {
+        const auto o = std::find_if(orgs.begin(), orgs.end(), [&](const OrgRecord& r) { return r.id == orgId; });
+        REQUIRE(o != orgs.end());
+        UnitRecord u = makeUnit(id, 0, 100 + id, 0, 1001);
+        u.orgNodeId = orgId;
+        u.leaderId = o->leaderId;
+        u.weaponId = 501;
+        units.push_back(u);
+        ++id;
+    }
     ScenarioSet set;
     set.roster = resolveRoster(units, leaders, orgs, dismissUnitTypes(), makeWeapons());
     set.branches = test::infantryBranchTable();
     set.ranks = test::shippedRankTable();
-    set.info.level = 2;
+    set.info.level = level;
     CampaignRun run;
     run.army = seedArmy(set.roster);
     run.endedBattle = EndedBattle{buildBattleState(set), StdRng(seed),
-                                  InterludeInputs{2, set.branches, set.ranks, 0, 0}, {}, 0};
+                                  InterludeInputs{level, set.branches, set.ranks, 0, 0}, {}, 0};
     return run;
+}
+
+CampaignRun parkedRun(std::vector<OrgRecord> orgs, std::vector<LeaderRecord> leaders, uint32_t seed = 7,
+                      int unitlessOrgId = kNoneId) {
+    std::vector<int> unitOrgIds;
+    for (const OrgRecord& o : orgs)
+        if (o.orgLevel == 2 && o.id != unitlessOrgId) unitOrgIds.push_back(o.id);
+    return parkedRunWithUnits(std::move(orgs), std::move(leaders), unitOrgIds, 2, seed);
 }
 
 // Corps 100 (5100, a General: inside the Confederate corps band 1005..1007, so tier 5 would take
@@ -483,7 +493,8 @@ TEST_CASE("a dismissal after growth keeps growth's u6..u8", "[stage42][corpus]")
 
 // --- A2: the fight flags are rebuilt for the Armory between battles (AL §7) ------------------------
 
-TEST_CASE("the battle end rebuilds the army's fight flags: a brigade that sat this battle out is unlisted",
+TEST_CASE("the battle end rebuilds the army's fight flags at brigade scale: a brigade that sat this battle "
+          "out is unlisted",
           "[stage42]") {
     // Brigade 130 fought an earlier battle (its carried f24 is 1) but has no unit in this one.
     CampaignRun run = parkedRun({dismissOrg(100, 0, {100, kNoneId, kNoneId}, 5100),
@@ -496,5 +507,29 @@ TEST_CASE("the battle end rebuilds the army's fight flags: a brigade that sat th
     CHECK(run.army.orgs[0].f24 == 0);
     CHECK(run.army.orgs[1].f24 == 1);
     CHECK(run.army.orgs[2].f24 == 0);
+    CHECK(armoryBrigades(run.army.orgs, dismissUnitTypes(), 0, -1, ArmoryFilter::kInfantry) == std::vector<int>{1});
+}
+
+TEST_CASE("the battle end at regiment scale: zero, marks, 004ae1d0, then the brigade OR, in that order",
+          "[stage42]") {
+    // Brigade 120's unit is in regiment 121. Brigade 130 has a unit of its own and a regiment 131 with
+    // none, which carries a stale f24 = 1. Brigade 140 fought an earlier battle and has no unit now.
+    // - 120: the mark (its regiment's brigade) and the OR of 121 (004ae1d0 set it) give 1.
+    // - 130: 004ae1d0 sets it for its own unit, then the OR of 131 (zeroed, unmarked) overwrites it with
+    //   0, as 004ae0a0 does; with the OR first, or without the zeroing, it would read 1.
+    // - 140: zeroed, nothing marks it.
+    CampaignRun run = parkedRunWithUnits(
+        {dismissOrg(100, 0, {100, kNoneId, kNoneId}, 5100), dismissOrg(120, 2, {100, kNoneId, 120}, 5120),
+         dismissOrg(121, 3, {100, kNoneId, 120}, 5121), dismissOrg(130, 2, {100, kNoneId, 130}, 5130),
+         dismissOrg(131, 3, {100, kNoneId, 130}, 5131), dismissOrg(140, 2, {100, kNoneId, 140}, 5140)},
+        {dismissLeader(5100, 1006), dismissLeader(5120, 1008), dismissLeader(5121, 1009), dismissLeader(5130, 1008),
+         dismissLeader(5131, 1009), dismissLeader(5140, 1008)},
+        /*unitOrgIds=*/{121, 130}, /*level=*/3);
+    REQUIRE(run.army.orgs[4].f24 == 1);
+    REQUIRE(run.army.orgs[5].f24 == 1);
+    closeEndedBattle(run);
+    std::vector<int> f24;
+    for (const OrgRecord& o : run.army.orgs) f24.push_back(o.f24);
+    CHECK(f24 == std::vector<int>{0, 1, 1, 0, 0, 0});
     CHECK(armoryBrigades(run.army.orgs, dismissUnitTypes(), 0, -1, ArmoryFilter::kInfantry) == std::vector<int>{1});
 }
