@@ -22,9 +22,7 @@ constexpr std::array<int, 10> kQualityTarget{60, 53, 46, 39, 32, 55, 53, 51, 49,
 constexpr int kMaxRolls = 20;
 // Fewer total turns than this select the tight step clamp (PI §3.3, §3.4).
 constexpr int kShortBattleTurns = 30;
-// The scales (.SCF level=, [0x4ec18c]) and the org levels (+0xd4) growth tests.
-constexpr int kBrigadeScale = 2, kRegimentScale = 3;
-constexpr int kCorps = 0, kDivision = 1, kBrigade = 2, kRegiment = 3;
+using namespace org_level;  // kCorps..kRegiment (campaign_army.h)
 
 // 00475250 on an x87 quotient: a non-finite value rounds to 0 (PI §0.9: fistp of inf/NaN under the
 // masked invalid exception, low dword 0).

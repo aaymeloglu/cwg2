@@ -42,6 +42,13 @@ struct ArmyTables {
 };
 ArmyTables loadArmyTables(const GameDataPaths& paths);
 
+// The .ORG f20 echelon levels (org +0xd4). In their own namespace: tests use these names for org indices.
+namespace org_level {
+inline constexpr int kCorps = 0, kDivision = 1, kBrigade = 2, kRegiment = 3;
+}  // namespace org_level
+// The .SCF level= scales ([0x4ec18c]): brigade-scale and regiment-scale battles.
+inline constexpr int kBrigadeScale = 2, kRegimentScale = 3;
+
 // 00408b70's org joins by id (unit +0x08; org +0x94/+0x9c/+0xa4): the LAST org with the id, as its
 // loops have no break. Shared by the reload, growth and the Armory.
 std::unordered_map<int, int> lastOrgIndexById(const std::vector<OrgRecord>& orgs);
@@ -104,6 +111,9 @@ void mergeLeaders(CampaignArmy& army, const std::vector<LeaderRecord>& next, Rel
 // built over the army with no units, so no org has a unit; then folded back through
 // foldBattleIntoArmy (rules/campaign_writeback.h). An f18 id naming no leader row stays occupied.
 void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng);
+
+// 00408b70's weapon join by id: the first compactWeapons row with the id (it breaks), or -1.
+int firstWeaponRowById(const std::vector<CompactWeapon>& weapons, int id);
 
 // Org +0x60, each org's index into compactWeapons: 00408b70's weapon join by f4, first match (it
 // breaks); -1 when f4 names no row. The original re-derives it at every resolve. Regeneration

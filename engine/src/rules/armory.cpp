@@ -16,8 +16,7 @@ namespace cwg2 {
 
 namespace {
 
-constexpr int kCorps = 0, kDivision = 1, kBrigade = 2, kRegiment = 3;  // org +0xd4
-constexpr int kBrigadeScale = 2;                                       // .SCF level= ([0x4ec18c])
+using namespace org_level;  // kCorps..kRegiment (campaign_army.h)
 
 // [0x4ea5a0], the availability percent's scale (AL §3, bytes).
 constexpr double kAvailScale = 0.01;
@@ -39,6 +38,16 @@ int orgClass(const OrgRecord& o, const SpreadTable& unitTypes) {
 bool foughtBrigade(const OrgRecord& o) { return o.orgLevel == kBrigade && o.f24 != 0; }
 
 bool validWeapon(const std::vector<CompactWeapon>& weapons, int w) { return w >= 0 && size_t(w) < weapons.size(); }
+
+// 004ae6f0 / 004ae790's inner test: per org, whether a fought brigade's ancestor `slot` (0 corps
+// +0x94, 1 division +0x9c) is that org.
+std::vector<bool> holdsFoughtBrigade(const std::vector<OrgRecord>& orgs,
+                                     const std::vector<std::array<int, 3>>& ancestors, int slot) {
+    std::vector<bool> holds(orgs.size());
+    for (size_t j = 0; j < orgs.size(); ++j)
+        if (const int a = ancestors[j][size_t(slot)]; foughtBrigade(orgs[j]) && a >= 0) holds[size_t(a)] = true;
+    return holds;
+}
 
 // W[org.+0x60].+0x70. Port bound: an org whose f4 names no weapon row (TUTOR1.ORG's nine id-152
 // rows) has no +0x60 to read; its current weapon costs 0 here.
@@ -91,10 +100,7 @@ std::vector<int> armoryStock(const std::vector<OrgRecord>& orgs, const std::vect
 
 std::vector<int> armoryCorps(const std::vector<OrgRecord>& orgs, int side) {
     // 004ae6f0 (decomp): the side's corps with a fought brigade whose +0x94 is the corps.
-    const std::vector<std::array<int, 3>> ancestors = orgAncestorIndices(orgs);
-    std::vector<bool> hasBrigade(orgs.size());
-    for (size_t j = 0; j < orgs.size(); ++j)
-        if (foughtBrigade(orgs[j]) && ancestors[j][0] >= 0) hasBrigade[size_t(ancestors[j][0])] = true;
+    const std::vector<bool> hasBrigade = holdsFoughtBrigade(orgs, orgAncestorIndices(orgs), 0);
     std::vector<int> out;
     for (size_t i = 0; i < orgs.size(); ++i)
         if (orgs[i].side == side && orgs[i].orgLevel == kCorps && hasBrigade[i]) out.push_back(int(i));
@@ -105,9 +111,7 @@ std::vector<int> armoryDivisions(const std::vector<OrgRecord>& orgs, int corpsId
     // 004ae790 (decomp): the corps' divisions (+0x94) with a fought brigade whose +0x9c is the
     // division. No side test: the corps already has one.
     const std::vector<std::array<int, 3>> ancestors = orgAncestorIndices(orgs);
-    std::vector<bool> hasBrigade(orgs.size());
-    for (size_t j = 0; j < orgs.size(); ++j)
-        if (foughtBrigade(orgs[j]) && ancestors[j][1] >= 0) hasBrigade[size_t(ancestors[j][1])] = true;
+    const std::vector<bool> hasBrigade = holdsFoughtBrigade(orgs, ancestors, 1);
     std::vector<int> out;
     for (size_t i = 0; i < orgs.size(); ++i)
         if (orgs[i].orgLevel == kDivision && ancestors[i][0] == corpsIdx && hasBrigade[i]) out.push_back(int(i));
@@ -142,9 +146,7 @@ int armoryCurrentWeapon(const OrgRecord& brigade, const std::vector<CompactWeapo
     // +0x60: 00408b70's weapon join by f4, first match. Every duplicated weapon id is an HQ weapon
     // with no availability, and no level-2 org has an HQ type, so the original's stored row equals
     // this at every Armory read (AL §5.2, corpus).
-    for (size_t w = 0; w < weapons.size(); ++w)
-        if (weapons[w].id == brigade.weaponId) return int(w);
-    return -1;
+    return firstWeaponRowById(weapons, brigade.weaponId);
 }
 
 std::vector<int> armoryCards(const OrgRecord& brigade, const std::vector<int>& stock,
@@ -177,7 +179,9 @@ int armoryFullSupplyCost(const OrgRecord& brigade, int weapon, const std::vector
 ArmoryPurchase armoryPurchase(OrgRecord& brigade, int newWeapon, std::vector<int>& stock, int& money,
                               const std::vector<CompactWeapon>& weapons, bool midBattle) {
     // 004cf560 (bytes 4cf560..4cf6c2). Step 1, 0 <= sel < cardCount, is the screen's: it passes a
-    // card's weapon. Port bound: any other index is refused as unaffordable, writing nothing.
+    // card's weapon and the stock armoryStock built. An invalid card or a stock of another size is
+    // unreachable from the screen; the original's step 1 returns silently there, and the port bound
+    // refuses it as unaffordable, writing nothing.
     if (midBattle) return ArmoryPurchase::kRefusedMidBattle;  // [0x4fe538]: message 681
     if (!validWeapon(weapons, newWeapon) || stock.size() != weapons.size()) return ArmoryPurchase::kRefusedFunds;
     const int t = armoryTradeIn(brigade, newWeapon, weapons);

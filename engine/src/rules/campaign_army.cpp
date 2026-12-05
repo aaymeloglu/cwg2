@@ -308,15 +308,16 @@ void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng) {
         if (unresolvedU18[i] != kNoneId) army.orgs[i].u18 = unresolvedU18[i];
 }
 
+int firstWeaponRowById(const std::vector<CompactWeapon>& weapons, int id) {
+    for (size_t w = 0; w < weapons.size(); ++w)
+        if (weapons[w].id == id) return int(w);
+    return -1;
+}
+
 std::vector<int> resolveOrgWeapons(const CampaignArmy& army, const std::vector<CompactWeapon>& weapons) {
-    std::unordered_map<int, int> firstRow;
-    for (size_t w = 0; w < weapons.size(); ++w) firstRow.emplace(weapons[w].id, int(w));
     std::vector<int> out;
     out.reserve(army.orgs.size());
-    for (const OrgRecord& o : army.orgs) {
-        const auto it = firstRow.find(o.weaponId);
-        out.push_back(it == firstRow.end() ? -1 : it->second);
-    }
+    for (const OrgRecord& o : army.orgs) out.push_back(firstWeaponRowById(weapons, o.weaponId));
     return out;
 }
 
