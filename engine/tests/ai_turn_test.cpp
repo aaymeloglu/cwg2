@@ -625,9 +625,10 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     // A resolved melee charges every defender slot 1 supply when it has any (48afd9 / 48cc57), whatever the
     // casualty roll -- a DETERMINISTIC proof the 0x72 fallback's attack on the
     // near enemy was ACCEPTED (not merely a 0-casualty miss on the far one,
-    // which men-deltas alone can't tell apart). Side 1 has no pool to resupply from. `fired` is no proof
-    // here: the full half ends and the next half start clears it for both sides (#62); nor is the
-    // attacker's own -1, which the AI's end-of-half resupply can refill from supply it captured (#210).
+    // which men-deltas alone can't tell apart). Side 1 is the human side; nothing resupplies it during this
+    // half. `fired` is no proof here: the full half ends and the next half start clears it for both sides
+    // (#62); nor is the attacker's own -1, which the AI's end-of-half resupply can refill from supply it
+    // captured (#210).
     CHECK(s.model().state.units[1].supply < 8);
 }
 

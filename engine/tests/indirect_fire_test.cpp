@@ -292,29 +292,48 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
 }
 
 // #210 (Stage 43 ruling 5): 00498be0's found-branch supply credit (498f0d) is skipped when [0x4f9ef8] is set
-// (498efd), so a friendly unit that retreats from a scatter onto its hex loses the 2 but nobody gains them.
-TEST_CASE("Friendly fire: a retreating friend's found branch credits no supply (498efd gates 498f0d)",
+// (498efd), so a friendly unit that retreats from a scatter onto its hex loses the 2 but nobody gains them. The
+// 00497760 stand-in's credit (497dad) is not gated: a friend that routs still hands side 1 the rest.
+TEST_CASE("Friendly fire: a friend's found branch credits no supply (498efd gates 498f0d); a routed friend's "
+          "00497760 stand-in still credits the rest (497dad)",
           "[stage43][indirect]") {
     auto f = fx(202, {{205, 1}, {106, 0}});
     BattleUnit& friendUnit = f.state.units[2];
-    friendUnit.stat7 = 10;  // retreatCheck gives way; routCheck stands
-    friendUnit.stat8 = 80;
-    friendUnit.stat10 = friendUnit.stat11 = 100;
     f.state.supplyPool = {1000, 2000};
-    StdRng rng(1);
-    AttackOptions opts;
-    opts.indirect = IndirectShot{205, false, 106, true, 2};
-    const AttackResult r = resolveAttack(f.state, 0, 205,
-                                         {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
-                                         rng, nullptr, opts);
-    REQUIRE(r.ok);
-    REQUIRE(r.friendlyFire);
-    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRetreat);
-    REQUIRE(f.state.units[2].men * 2 / 8 > 0);  // what 498f0d would credit side 1 (501: Supply Cost 1, Full 8)
-    CHECK(f.state.units[2].supply == 6);        // the found branch's -2 still applies (498ee2..498ef7)
-    CHECK(r.supplyCaptured == std::array<int, 2>{0, 0});
-    CHECK(f.state.supplyPool == std::array<int, 2>{1000, 2000});
-    CHECK(f.state.losses.supplyCaptured == std::array<int, 2>{0, 0});
+    const auto attack = [&] {
+        StdRng rng(1);
+        AttackOptions opts;
+        opts.indirect = IndirectShot{205, false, 106, true, 2};
+        const AttackResult r = resolveAttack(f.state, 0, 205,
+                                             {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                             rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.friendlyFire);
+        REQUIRE(f.state.units[2].men * 2 / 8 > 0);  // what 498f0d would credit side 1 (501: Supply Cost 1, Full 8)
+        return r;
+    };
+    SECTION("a retreat: the found branch's 2 go to nobody") {
+        friendUnit.stat7 = 10;  // retreatCheck gives way; routCheck stands
+        friendUnit.stat8 = 80;
+        friendUnit.stat10 = friendUnit.stat11 = 100;
+        const AttackResult r = attack();
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRetreat);
+        CHECK(f.state.units[2].supply == 6);  // the found branch's -2 still applies (498ee2..498ef7)
+        CHECK(r.supplyCaptured == std::array<int, 2>{0, 0});
+        CHECK(f.state.supplyPool == std::array<int, 2>{1000, 2000});
+        CHECK(f.state.losses.supplyCaptured == std::array<int, 2>{0, 0});
+    }
+    SECTION("a rout: the found branch's 2 go to nobody, the other 6 to side 1") {
+        friendUnit.stat7 = friendUnit.stat8 = 5;
+        friendUnit.stat10 = friendUnit.stat11 = 0;
+        const AttackResult r = attack();
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        const int rest = f.state.units[2].men * 6 / 8;  // 00494750 on the supply after the -2: 8 - 2
+        CHECK(f.state.units[2].supply == 0);
+        CHECK(r.supplyCaptured == std::array<int, 2>{rest, 0});
+        CHECK(f.state.supplyPool == std::array<int, 2>{1000, 2000 + rest});
+        CHECK(f.state.losses.supplyCaptured == std::array<int, 2>{0, rest});
+    }
 }
 
 TEST_CASE("Friendly fire skips 0048e740's attacker +0xd4 step but not its cap [RE 48f663..48f698]",

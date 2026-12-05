@@ -520,7 +520,7 @@ TEST_CASE("Odd +0xac values (the 48cd74 quirk): 5 deletes the attacker at the wr
 
 TEST_CASE("Spec B10 rows 1 and 3: a broken attacker never captures an emptied hex; on a held hex an ordinary melee "
           "relocates through 00498990, which moves an attacker whose own (lifted) hex refuses it",
-          "[stage16][decision]") {
+          "[stage16][decision][stage43]") {
     const CombatFixture t;
     SECTION("slot 1 (seeded): the defender leaves, yet no capture -- 00498990 withdraws the attacker") {
         BattleModel model = decisionPair(t, false);

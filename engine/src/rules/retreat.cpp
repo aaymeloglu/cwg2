@@ -189,9 +189,10 @@ namespace {
 // unused; supply -2, or 0 when 2 or less (498edb..498ef7); 00494750(unit, taken, 1, 0, 0)
 // (498f0d) credits the amount taken to the enemy (captureSupply); 004c4860, the string-28
 // NOTICE (the shell's) and the 00403650 clip are not state; 004671a0(unit, 0, 5) then
-// 00467340(unit, 0, 5) roll stat8 then stat7 down (rollFoundBranchStats); 00467860 recomputes stat9 (+0x7c, 498f90) at the hex the
-// unit is leaving, from the rolled stats; then 0044d710: dug-in (+0xd0) <- 0 and
-// formation (+0xb0) <- 0 for UNITTYPE class 2, 4, 7 or 8 (44d75b..44d76f), before
+// 00467340(unit, 0, 5) roll stat8 then stat7 down (rollFoundBranchStats); 00467860
+// recomputes stat9 (+0x7c, 498f90) at the hex the unit is leaving, from the rolled
+// stats; then 0044d710: dug-in (+0xd0) <- 0 and formation (+0xb0) <- 0 for UNITTYPE
+// class 2, 4, 7 or 8 (44d75b..44d76f), before
 // 0045c1e0 moves it.
 //
 // 004671a0 / 00467340 with sel 0, kind 5: the TERRFX field of the unit's current hex
@@ -308,7 +309,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // trapped slot and never deletes it. The port zeroes the men here, the slot sits out
     // exchange 2 (melee_resolution.cpp resolveDefenders) and the tail always deletes it. 00462190 still reads the men (menBeforeRemoval). Until the tail, its
     // +0x8c reads -1 (BattleState::recordHexId, #91). The original's re-resolved slot can be trapped
-    // again and credit its weapon cost a second time at 498dc8; the port credits it once (below).
+    // again and credit its weapon cost and its supply a second time at 498dc8; the port credits both once (below).
     // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
