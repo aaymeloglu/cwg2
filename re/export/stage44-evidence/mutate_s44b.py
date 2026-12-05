@@ -31,6 +31,14 @@ GATE = "        if (!aiControlsCurrentSide() || modalQueuePurpose_ == ModalQueue
 END_EMPTY = "    if (modalQueue_.empty()) return false;\n"
 E70 = "        model_.set.map, result.attackerOutcomeKind == CombatOutcomeKind::kRout ? result.defenderHexIdAtStart\n"
 TITLE_SET = "    if (!next.title.empty()) box->setTitle(next.title);\n"
+CLIP_KIND = "        return kind == CombatOutcomeKind::kRout && !fled(unitIdx) ? CombatOutcomeKind::kNone : kind;\n"
+FLED_EXIT = "            return f.exit == RoutExit::kFled && f.unitIdx == unitIdx;\n"
+PRESENT_EXIT = "        if (f.exit != RoutExit::kFled || f.unitIdx < 0 || size_t(f.unitIdx) >= model_.state.units.size()) continue;\n"
+CENTRE = "        centerCameraOnHex(f.fromHexId);\n"
+RAN = "        if (f.stopHexId == kNoFleeTarget || f.stopHexId == f.fromHexId) continue;\n"
+VOICE = "        input_.playUnitVoice(f.unitIdx, SoundFxAction::kRout);\n"
+FOLLOW = "        recenterCameraIfHexOutsideViewport(f.toHexId);\n"
+ATTACK_PRESENT = "    presentRoutFlights(result.routFlights);\n"
 MUTANTS = {
     # B1: 00405ff0 clamps f30 to 0..2 (else 0) and f34 to 0..9999 (else 99999)
     "f30-clamp-dropped": (F, [(STATE, MODE, "int loadedFleeMode(int raw) { return raw; }\n")]),
@@ -49,6 +57,15 @@ MUTANTS = {
     "sweep-end-notice-skipped": (F, [(BATTLE, END_EMPTY, "    if (true) { modalQueue_.clear(); return false; }\n")]),
     # the Rout clip's e70 terrain (497cdc)
     "attacker-rout-clip-own-hex": (F, [(BATTLE, E70, E70.replace("result.defenderHexIdAtStart\n", "result.attackerHexIdAtStart\n"))]),
+    # B5: the flight's presentation over RoutFlight
+    "rout-clip-every-kRout": (F, [(BATTLE, CLIP_KIND, "        return kind;\n")]),
+    "rout-clip-any-exit": (F, [(BATTLE, FLED_EXIT, "            return f.unitIdx == unitIdx;\n")]),
+    "removal-presented": (F, [(BATTLE, PRESENT_EXIT, PRESENT_EXIT.replace("f.exit != RoutExit::kFled || ", ""))]),
+    "camera-not-centred": (F, [(BATTLE, CENTRE, "")]),
+    "voice-own-hex-stop": (F, [(BATTLE, RAN, "        if (f.stopHexId == kNoFleeTarget) continue;\n")]),
+    "voice-dropped": (F, [(BATTLE, VOICE, "")]),
+    "camera-not-following": (F, [(BATTLE, FOLLOW, "")]),
+    "attack-flights-unpresented": (F, [(BATTLE, ATTACK_PRESENT, "")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
