@@ -21,6 +21,8 @@
 #include "platform/framebuffer.h"
 #include "rules/campaign_army.h"
 #include "rules/campaign_interlude.h"
+#include "rules/orders.h"
+#include "rules/org_chart.h"
 #include "shell/screen.h"
 #include "shell/screens/armory_paint.h"
 #include "shell/screens/battle_hud.h"
@@ -192,6 +194,32 @@ bool showsCut(const IndexedFramebuffer& fb, const IndexedImage& sheet, int id, i
     return true;
 }
 
+// Every ink pixel `draw` leaves on a blank buffer appears in fb; false when it inks nothing.
+template <class Draw>
+bool inkShown(const IndexedFramebuffer& fb, Draw draw) {
+    IndexedFramebuffer alone;
+    alone.clear(0);
+    draw(alone);
+    int ink = 0, missing = 0;
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+            if (const uint8_t p = alone.pixel(x, y); p != 0) {
+                ++ink;
+                missing += fb.pixel(x, y) != p;
+            }
+    return ink > 0 && missing == 0;
+}
+
+struct Fonts {
+    FontAtlas small, menu;
+};
+Fonts loadFonts(const GameDataPaths& paths) {
+    const IndexedImage sheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    return {FontAtlas::carve(sheet, kSmallFontSpec), FontAtlas::carve(sheet, kMenuFontSpec)};
+}
+
+constexpr int kStripX = 0x124, kStripY = 0x16f;  // the brigade's stat block (AP §7)
+
 }  // namespace
 
 // --- Values (pins and corpus) ---------------------------------------------------------------------
@@ -204,11 +232,11 @@ TEST_CASE("armoryStatBoxLines: WP / HH at Range <= 1; R / AP with AP = Power at 
     CHECK(musket[0].value == 26);
     CHECK(std::string(musket[1].label) == "HH");
     CHECK(musket[1].value == 85);
-    // The 12# Napoleon SB (AP §3.2, corpus: Power 15, HandtoHand 30): the original's card read AP 30
+    // The 12# Napoleon SB (AP §3.2, corpus: Range 8, Power 15, HandtoHand 30): the original's card read AP 30
     // (+0x60); deviation 23 (#216) shows Power, the panel's AP 15.
-    const auto napoleon = armoryStatBoxLines(12, 15, 30);
+    const auto napoleon = armoryStatBoxLines(8, 15, 30);
     CHECK(std::string(napoleon[0].label) == "R");
-    CHECK(napoleon[0].value == 12);
+    CHECK(napoleon[0].value == 8);
     CHECK(std::string(napoleon[1].label) == "AP");
     CHECK(napoleon[1].value == 15);
 }
@@ -288,11 +316,13 @@ TEST_CASE("corpus: the selected filter shows its inset frame, in AP §5's mode o
     AppContext ctx;
     const ArmoryPainter painter = loadPainter(ctx, a->paths);
     const IndexedImage sheet = loadLbm(a->paths.picsDir() / "WEAPPART.LBM");
-    // Button k (x 0x52 + 27k) is selected in mode {1, 2, 4, 3}[k] (004cd1b0).
-    const int modeOf[4] = {1, 2, 4, 3};
+    // Button k (x 0x52 + 27k) is selected in mode {1, 2, 4, 3}[k] (004cd1b0): infantry, cavalry, artillery,
+    // specialist (the enum carries the original's mode numbers).
+    const ArmoryFilter modeOf[4] = {ArmoryFilter::kInfantry, ArmoryFilter::kCavalry, ArmoryFilter::kArtillery,
+                                    ArmoryFilter::kSpecialist};
     for (int k = 0; k < 4; ++k) {
         INFO("button " << k);
-        a->view.filter = ArmoryFilter(modeOf[k]);
+        a->view.filter = modeOf[k];
         IndexedFramebuffer fb;
         painter.paint(a->view, a->derived, fb);
         for (int j = 0; j < 4; ++j) CHECK(showsCut(fb, sheet, j == k ? 1 + j : 5 + j, 0x52 + 27 * j, 0x159));
@@ -358,43 +388,37 @@ TEST_CASE("corpus: the ratings box shows raw values, olive and red deltas at +0x
     const auto a = loadBull1OrSkip();
     AppContext ctx;
     const ArmoryPainter painter = loadPainter(ctx, a->paths);
-    const IndexedImage fonts = loadLbm(a->paths.picsDir() / "FONTS.LBM");
-    const FontAtlas small = FontAtlas::carve(fonts, kSmallFontSpec);
+    const Fonts fonts = loadFonts(a->paths);
+    const FontAtlas& small = fonts.small;
     InterludeReport report;
     report.orgDeltas.resize(a->model->set.roster.orgs.size());
     report.leaderDeltas.resize(a->model->state.leaders.size());
     const int corpsCmdr = a->model->state.orgs[size_t(a->view.corpsOrg)].commanderIdx;
     REQUIRE(corpsCmdr >= 0);
     report.leaderDeltas[size_t(corpsCmdr)].u6 = 3;     // olive
-    report.leaderDeltas[size_t(corpsCmdr)].heal = -4;  // red, Hlth has one too
+    report.leaderDeltas[size_t(corpsCmdr)].heal = -12;  // red, Hlth has one too; <= -10 stays at +0x31
     report.orgDeltas[size_t(a->view.divisionOrg)].dismissed = true;
     a->view.deltas = &report;
     a->view.slotPortrait = {false, false, true};
     IndexedFramebuffer fb;
     painter.paint(a->view, a->derived, fb);
 
-    // Expected cells drawn alone with the hoisted helpers at AP §6.2's offsets, over a blank buffer:
-    // every ink pixel of each must appear in the render.
-    const auto inkShown = [&](auto draw) {
-        IndexedFramebuffer alone;
-        alone.clear(0);
-        draw(alone);
-        int ink = 0, missing = 0;
-        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
-            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
-                if (const uint8_t p = alone.pixel(x, y); p != 0) {
-                    ++ink;
-                    missing += fb.pixel(x, y) != p;
-                }
-        return ink > 0 && missing == 0;
-    };
+    // Expected cells drawn alone with the hoisted helpers at AP §6.2's offsets.
     using namespace unit_panel_art;
     const int x0 = 0x15, x1 = 0x79, y = 0x171;
     const LeaderState& L = a->model->state.leaders[size_t(corpsCmdr)];
-    CHECK(inkShown([&](IndexedFramebuffer& f) { drawPanelNumber(f, small, x0 + 0x22, y + 5, L.u6, 2); }));
-    CHECK(inkShown([&](IndexedFramebuffer& f) { drawPanelNumber(f, small, x0 + 0x31, y + 5, 3, 2, kOliveDigitStripX); }));
-    CHECK(inkShown([&](IndexedFramebuffer& f) { drawPanelNumber(f, small, x0 + 0x31, y + 0x26, -4, 2, kRedDigitStripX); }));
-    CHECK(inkShown([&](IndexedFramebuffer& f) { drawTextRightAligned(f, small, x1 + 0x32, y + 0x10, "??"); }));
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { drawPanelNumber(f, small, x0 + 0x22, y + 5, L.u6, 2); }));
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { drawPanelNumber(f, small, x0 + 0x31, y + 5, 3, 2, kOliveDigitStripX); }));
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { drawPanelNumber(f, small, x0 + 0x31, y + 0x26, -12, 2, kRedDigitStripX); }));
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { drawTextRightAligned(f, small, x1 + 0x32, y + 0x10, "??"); }));
+    // The corps commander's org is not a brigade, so the last line is that org's name (clipped at x + 100).
+    const std::optional<int> home = firstOrgWithId(a->model->state, L.homeOrgId);
+    REQUIRE(home.has_value());
+    const OrgRecord& homeOrg = a->model->set.roster.orgs[size_t(*home)];
+    REQUIRE(homeOrg.orgLevel != 2);
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) {
+        fonts.menu.drawTextPreserveClipped(f, x0, y + 0x3b, homeOrg.name, x0 + 100);
+    }));
     // The plate is the left state-2 portrait plate for both sides.
     const IndexedImage scrn = loadLbm(a->paths.picsDir() / "SCRNPART.LBM");
     CHECK(scrn.pixels[size_t(0x5f) * size_t(scrn.width) + 0x8a] == fb.pixel(x0, y));
@@ -404,28 +428,18 @@ TEST_CASE("corpus: the expanded block draws the org's stats at 004ceb10's offset
     const auto a = loadBull1OrSkip();
     AppContext ctx;
     const ArmoryPainter painter = loadPainter(ctx, a->paths);
-    const IndexedImage fonts = loadLbm(a->paths.picsDir() / "FONTS.LBM");
-    const FontAtlas small = FontAtlas::carve(fonts, kSmallFontSpec);
+    const FontAtlas small = loadFonts(a->paths).small;
     a->view.brigadeExpanded = true;
     IndexedFramebuffer fb;
     painter.paint(a->view, a->derived, fb);
     const OrgRecord& o = a->model->set.roster.orgs[size_t(a->bonham)];
     using namespace unit_panel_art;
-    const int sx = 0x124, sy = 0x16f;
-    IndexedFramebuffer alone;
-    alone.clear(0);
-    drawPanelNumber(alone, small, sx + kOrgStat.valueX, sy + kOrgStat.labelY, o.f6, 2);
-    drawPanelNumber(alone, small, sx + 0x7f, sy + 0x2e, 28, 2);  // FP at +0x2e, not the battle's +0x2f
-    drawPanelNumber(alone, small, sx + kMenStat.valueX, sy + kMenStat.labelY, o.men, 4);
-    int ink = 0, missing = 0;
-    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
-        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
-            if (const uint8_t p = alone.pixel(x, y); p != 0) {
-                ++ink;
-                missing += fb.pixel(x, y) != p;
-            }
-    CHECK(ink > 0);
-    CHECK(missing == 0);
+    const int sx = kStripX, sy = kStripY;
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) {
+        drawPanelNumber(f, small, sx + kOrgStat.valueX, sy + kOrgStat.labelY, o.f6, 2);
+        drawPanelNumber(f, small, sx + 0x7f, sy + 0x2e, 28, 2);  // FP at +0x2e, not the battle's +0x2f
+        drawPanelNumber(f, small, sx + kMenStat.valueX, sy + kMenStat.labelY, o.men, 4);
+    }));
     // The plate is the left expanded one.
     const IndexedImage scrn = loadLbm(a->paths.picsDir() / "SCRNPART.LBM");
     CHECK(fb.pixel(sx + 1, sy + 1) == scrn.pixels[size_t(0x99 + 1) * size_t(scrn.width) + 0x122 + 1]);
@@ -433,7 +447,7 @@ TEST_CASE("corpus: the expanded block draws the org's stats at 004ceb10's offset
 
 TEST_CASE("corpus: an R / AP card shows Power on its AP line (deviation 23, #216)", "[stage42][corpus]") {
     const auto a = loadBull1OrSkip();
-    // The 12# Napoleon SB (Range 12, Power 15, HandtoHand 30) as the only card.
+    // The 12# Napoleon SB (Range 8, Power 15, HandtoHand 30) as the only card.
     const int nap = findColumn(a->weaponTable, "Weapon Name");
     int w = -1;
     for (size_t i = 0; i < a->weapons.size(); ++i)
@@ -452,18 +466,13 @@ TEST_CASE("corpus: an R / AP card shows Power on its AP line (deviation 23, #216
     painter.paint(a->view, a->derived, fb);
     // Line 2 of the card's stat box (cx + 0x8e, cy + 0x1c): rect (x+2 .. x+0x23, y+0xe), "AP" at align 0 and
     // the value at align 2, so the value ends at x + 0x23.
-    const IndexedImage fonts = loadLbm(a->paths.picsDir() / "FONTS.LBM");
-    const FontAtlas small = FontAtlas::carve(fonts, kSmallFontSpec);
+    const FontAtlas small = loadFonts(a->paths).small;
     const int x = 0x18 + 0x8e, y = 0x12 + 0x1c;
     const auto lineMatches = [&](const std::string& value) {
-        IndexedFramebuffer alone;
-        alone.clear(0);
-        small.drawTextPreserve(alone, x + 2, y + 0xe, "AP", false);
-        small.drawTextPreserve(alone, x + 0x23 - small.textWidth(value), y + 0xe, value, false);
-        for (int yy = y + 0xe; yy < y + 0xe + 9; ++yy)
-            for (int xx = x + 2; xx <= x + 0x23; ++xx)
-                if (alone.pixel(xx, yy) != 0 && fb.pixel(xx, yy) != alone.pixel(xx, yy)) return false;
-        return true;
+        return inkShown(fb, [&](IndexedFramebuffer& f) {
+            small.drawTextPreserve(f, x + 2, y + 0xe, "AP", false);
+            small.drawTextPreserve(f, x + 0x23 - small.textWidth(value), y + 0xe, value, false);
+        });
     };
     CHECK(lineMatches("15"));
     CHECK_FALSE(lineMatches("30"));
@@ -543,20 +552,135 @@ TEST_CASE("corpus: the brigade commander's ratings box ends with his rank name",
     REQUIRE(L.rankIdx >= 0);
     const std::string rank = a->model->set.ranks.rows[size_t(L.rankIdx)].raw.at(1);
     REQUIRE_FALSE(rank.empty());
-    const IndexedImage fonts = loadLbm(a->paths.picsDir() / "FONTS.LBM");
-    const FontAtlas menu = FontAtlas::carve(fonts, kMenuFontSpec);
-    IndexedFramebuffer alone;
-    alone.clear(0);
-    menu.drawTextPreserveClipped(alone, 0xdd, 0x171 + 0x3b, rank, 0xdd + 100);
-    int ink = 0, missing = 0;
-    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
-        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
-            if (const uint8_t p = alone.pixel(x, y); p != 0) {
-                ++ink;
-                missing += fb.pixel(x, y) != p;
-            }
-    CHECK(ink > 0);
-    CHECK(missing == 0);
+    const FontAtlas menu = loadFonts(a->paths).menu;
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { menu.drawTextPreserveClipped(f, 0xdd, 0x171 + 0x3b, rank, 0xdd + 100); }));
+}
+
+TEST_CASE("corpus: in a filter mode only the brigade's strip and stepper draw (AP §6.1, §6.4)",
+          "[stage42][corpus]") {
+    const auto a = loadBull1OrSkip();
+    AppContext ctx;
+    const ArmoryPainter painter = loadPainter(ctx, a->paths);
+    const IndexedImage sheet = loadLbm(a->paths.picsDir() / "WEAPPART.LBM");
+    const int stripX[3] = {5, 0x68, 0xcb}, listX[3] = {7, 106, 205};
+    const auto paintIn = [&](ArmoryFilter f) {
+        a->view.filter = f;
+        IndexedFramebuffer fb;
+        painter.paint(a->view, a->derived, fb);
+        return fb;
+    };
+    // The strips alone first: no thumb over them.
+    a->view.thumbMax = {0, 0, 0};
+    const IndexedFramebuffer chainStrips = paintIn(ArmoryFilter::kChain);
+    const IndexedFramebuffer filterStrips = paintIn(ArmoryFilter::kInfantry);
+    for (int k = 0; k < 3; ++k) {
+        INFO("slot " << k);
+        CHECK(showsCut(chainStrips, sheet, 0x13, stripX[k], 0x171));
+        CHECK(showsCut(filterStrips, sheet, 0x13, stripX[k], 0x171) == (k == 2));
+    }
+    // The thumbs, every stepper at pos 0 with a nonzero max.
+    a->view.thumbMax = {1, 1, 14};
+    const IndexedFramebuffer chain = paintIn(ArmoryFilter::kChain);
+    const IndexedFramebuffer filter = paintIn(ArmoryFilter::kCavalry);
+    for (int k = 0; k < 3; ++k) {
+        INFO("stepper " << k);
+        CHECK(showsCut(chain, sheet, 0x12, listX[k], 371 + 9));
+        CHECK(showsCut(filter, sheet, 0x12, listX[k], 371 + 9) == (k == 2));
+    }
+}
+
+TEST_CASE("corpus: a stepper's thumb sits at 371 + 9 + 30*pos/max", "[stage42][corpus]") {
+    const auto a = loadBull1OrSkip();
+    AppContext ctx;
+    const ArmoryPainter painter = loadPainter(ctx, a->paths);
+    const IndexedImage sheet = loadLbm(a->paths.picsDir() / "WEAPPART.LBM");
+    a->view.thumbPos[2] = 5;  // of max 14: 30*5/14 = 10
+    IndexedFramebuffer fb;
+    painter.paint(a->view, a->derived, fb);
+    CHECK(showsCut(fb, sheet, 0x12, 205, 371 + 9 + 10));
+    CHECK_FALSE(showsCut(fb, sheet, 0x12, 205, 371 + 9));
+}
+
+TEST_CASE("corpus: the expanded block underlines Org when it sits at the rest cap", "[stage42][corpus]") {
+    const auto a = loadBull1OrSkip();
+    AppContext ctx;
+    const ArmoryPainter painter = loadPainter(ctx, a->paths);
+    const FontAtlas small = loadFonts(a->paths).small;
+    a->view.brigadeExpanded = true;
+    // M.L. Bonham's u7 72 at full strength: restCap = clamp(round(72 * 1.4), 1, 99) = 99.
+    const int cmdr = a->model->state.orgs[size_t(a->bonham)].commanderIdx;
+    REQUIRE(cmdr >= 0);
+    OrgRecord& o = a->model->set.roster.orgs[size_t(a->bonham)];
+    REQUIRE(restCap(a->model->state.leaders[size_t(cmdr)].u7, o.men, o.f14) == 99);
+    // The dashes: the value's digit count in '-' at (+0x1d, Org's y + 4).
+    const auto dashes = [&](IndexedFramebuffer& f) {
+        small.drawTextPreserve(f, kStripX + 0x1d, kStripY + 0x1b + 4, "--", false);
+    };
+    IndexedFramebuffer below, at;
+    painter.paint(a->view, a->derived, below);  // Org 80
+    CHECK_FALSE(inkShown(below, dashes));
+    o.f6 = 99;
+    painter.paint(a->view, a->derived, at);
+    CHECK(inkShown(at, dashes));
+}
+
+TEST_CASE("corpus: the expanded block with an artillery gun and Qual / Exp deltas", "[stage42][corpus]") {
+    const auto a = loadBull1OrSkip();
+    AppContext ctx;
+    const ArmoryPainter painter = loadPainter(ctx, a->paths);
+    const FontAtlas small = loadFonts(a->paths).small;
+    // The 12# Napoleon SB (UnitType 1006, Range 8, Power 15) as the brigade's current gun.
+    const int nameCol = findColumn(a->weaponTable, "Weapon Name");
+    int w = -1;
+    for (size_t i = 0; i < a->weapons.size() && w < 0; ++i)
+        if (cellStringAt(a->weaponTable, a->weapons[i].tableRow, nameCol, "").rfind("12# Napoleon", 0) == 0) w = int(i);
+    REQUIRE(w >= 0);
+    REQUIRE(a->weapons[size_t(w)].unitTypeId == 1006);
+    a->derived.currentWeapon = w;
+    InterludeReport report;
+    report.orgDeltas.resize(a->model->set.roster.orgs.size());
+    report.leaderDeltas.resize(a->model->state.leaders.size());
+    report.orgDeltas[size_t(a->bonham)].f9 = 2;    // Qual, olive
+    report.orgDeltas[size_t(a->bonham)].f10 = -3;  // Exp, red
+    a->view.deltas = &report;
+    a->view.brigadeExpanded = true;
+    IndexedFramebuffer fb;
+    painter.paint(a->view, a->derived, fb);
+    using namespace unit_panel_art;
+    const int sx = kStripX, sy = kStripY;
+    const std::string nick =
+        cellStringAt(a->weaponTable, a->weapons[size_t(w)].tableRow, findColumn(a->weaponTable, "Nickname"), "");
+    REQUIRE_FALSE(nick.empty());
+    // UnitType 1006..1012: the name on the upper line, "R <range>" above "AP <power>".
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { small.drawTextPreserve(f, sx + 0x26, sy + 5, nick); }));
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { drawTextRightAligned(f, small, sx + 0x8d, sy + 5, "R 8"); }));
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { drawTextRightAligned(f, small, sx + 0x8d, sy + 0xe, "AP 15"); }));
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { drawPanelNumber(f, small, sx + 0x51, sy + 0x1b, 2, 2, kOliveDigitStripX); }));
+    CHECK(inkShown(fb, [&](IndexedFramebuffer& f) { drawPanelNumber(f, small, sx + 0x7f, sy + 0x1b, -3, 2, kRedDigitStripX); }));
+}
+
+TEST_CASE("corpus: the compact strip's type card is UNITTYPE Gfx id clamped to 0..3, not the battle's column",
+          "[stage42][corpus]") {
+    const auto a = loadBull1OrSkip();
+    AppContext ctx;
+    const ArmoryPainter painter = loadPainter(ctx, a->paths);
+    const IndexedImage sheet = loadLbm(a->paths.picsDir() / "WEAPPART.LBM");
+    // Horse Artillery (1007): Gfx id# 3, "4th dude" 6 (corpus UNITTYPE.TXT). The Armory shows card 3; the
+    // battle HUD would show card 6.
+    a->model->set.roster.orgs[size_t(a->bonham)].unitTypeId = 1007;
+    IndexedFramebuffer fb;
+    painter.paint(a->view, a->derived, fb);
+    using namespace unit_panel_art;
+    const auto showsCard = [&](int card) {
+        for (int y = 0; y < 40; ++y)  // above the men count drawn over the card at +0x30
+            for (int x = 0; x < kWeapCellW; ++x)
+                if (fb.pixel(kStripX + kCardX + x, kStripY + kCardY + y) !=
+                    sheet.pixels[size_t(kCardDayY + y) * size_t(sheet.width) + size_t(kCardBaseX[0] + card * kWeapCellW + x)])
+                    return false;
+        return true;
+    };
+    CHECK(showsCard(3));
+    CHECK_FALSE(showsCard(6));
 }
 
 // --- Merge ---------------------------------------------------------------------------------------

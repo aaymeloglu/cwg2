@@ -11,6 +11,7 @@
 #include "rules/battle_state.h"
 #include "rules/campaign_interlude.h"
 #include "rules/combat_basics.h"
+#include "rules/orders.h"  // restCap
 #include "rules/org_chart.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
@@ -83,7 +84,8 @@ constexpr int kCardX0 = 0x18, kCardY0 = 0x12, kCardDx = 0xcc, kCardDy = 0x55;
 // 004cd1b0 (AP §5): the filters at x 0x52 + 27k, y 0x159. Button k shows its inset frame when the mode is
 // kFilterMode[k]: infantry 1, cavalry 2, artillery 4, specialist 3.
 constexpr int kFilterX0 = 0x52, kFilterDx = 27, kFilterY = 0x159;
-constexpr int kFilterMode[4] = {1, 2, 4, 3};
+constexpr ArmoryFilter kFilterMode[4] = {ArmoryFilter::kInfantry, ArmoryFilter::kCavalry, ArmoryFilter::kArtillery,
+                                         ArmoryFilter::kSpecialist};
 
 // 004cd3c0 (AP §6.1), per slot: the strip, the origin, the name clip and the sabre call.
 constexpr int kSlotY = 0x171, kSlotNameY = 0x1ac, kSabreCallY = 0x192;
@@ -213,9 +215,10 @@ ArmoryDerived armoryDerive(const ArmoryView& v) {
 
 std::array<ArmoryStatLine, 2> armoryStatBoxLines(int range, int power, int handToHand) {
     // 4ccf7f: Range > 1 takes the "R" / "AP" branch.
-    // DEVIATION (#216): the original's card "AP" reads +0x60 HandtoHand (4cd05e) where every other screen's
-    // "AP" reads +0x5c Power (004ceb10 4cec54, the battle view); Andy ruled to show Power, so a player
-    // comparing guns sees one AP value (re/notes/deviations.md row 23).
+    // DEVIATION (#216): 004ccf30's "AP" reads +0x60 HandtoHand (4cd05e) where every other screen's "AP" reads
+    // +0x5c Power (004ceb10 4cec54, the battle view); Andy ruled to show Power, so a player comparing guns
+    // sees one AP value (re/notes/deviations.md row 23). Both of 004ccf30's callers take it: the cards and
+    // the current gun's box (004ccf30(-1, ...)).
     if (range > 1) return {{{"R", range}, {"AP", power}}};
     return {{{"WP", power}, {"HH", handToHand}}};
 }
@@ -296,23 +299,22 @@ void ArmoryPainter::paint(const ArmoryView& v, const ArmoryDerived& d, IndexedFr
         if (v.page > 0) sprite(fb, v.pressedControl == kCtlPrev ? kInsetRightArrow : kPrevArrow, kPrevArrowX, kArrowY);
         if (v.page + kCardsPerPage < count)
             sprite(fb, v.pressedControl == kCtlNext ? kInsetLeftArrow : kNextArrow, kNextArrowX, kArrowY);
-        if (const auto cell = weaponPictureCell(weaponInt(v, d.currentWeapon, "Graphic ID")); cell && *cell < kBigCells) {
+        if (const auto cell = weaponPictureCell(weaponInt(v, d.currentWeapon, "Graphic ID")); cell && *cell < kBigCells)
             blitImageRect(fb, weapBig_, kBigCellW * (*cell / kBigRows), kBigCellH * (*cell % kBigRows), kBigCellW,
                           kBigCellH, kCurrentGunX, kCurrentGunY);
-            drawStatBox(fb, v, d.currentWeapon, kCurrentBoxX, kCurrentGunY, /*raise=*/true);
-        }
+        drawStatBox(fb, v, d.currentWeapon, kCurrentBoxX, kCurrentGunY, /*raise=*/true);
     }
 
     // 3. The filter buttons (004cd1b0).
     for (int k = 0; k < 4; ++k) {
-        const bool on = int(v.filter) == kFilterMode[k];
+        const bool on = v.filter == kFilterMode[k];
         sprite(fb, (on ? kFilterSelected : kFilterNormal) + k, kFilterX0 + kFilterDx * k, kFilterY);
     }
 
     // 4. The price panels (004cc300).
     drawPrices(fb, v, d);
     // 5. The leader slots and the dismiss buttons (004cd3c0).
-    drawLeaderSlots(fb, v, d);
+    drawLeaderSlots(fb, v);
     // 6. The brigade's stat block: the compact plate and 004cc540, or 004ceb10.
     if (orgAt(v, v.brigadeOrg)) {
         if (v.brigadeExpanded) drawExpandedBlock(fb, v, d);
@@ -405,7 +407,7 @@ void ArmoryPainter::drawPrices(IndexedFramebuffer& fb, const ArmoryView& v, cons
 }
 
 // 004cd3c0, AP §6.1.
-void ArmoryPainter::drawLeaderSlots(IndexedFramebuffer& fb, const ArmoryView& v, const ArmoryDerived&) const {
+void ArmoryPainter::drawLeaderSlots(IndexedFramebuffer& fb, const ArmoryView& v) const {
     for (int k = 0; k < 3; ++k) {
         const int org = slotOrg(v, k);
         if (!orgAt(v, org)) continue;
@@ -590,16 +592,15 @@ void ArmoryPainter::drawExpandedBlock(IndexedFramebuffer& fb, const ArmoryView& 
     stat(kSpStat, o.f11);
     stat(kArmoryFpStat, armoryOrgFirePower(o, u6, power, weaponInt(v, w, "Range")));
 
-    // The underlines: Org / Hlth equal to the rest cap over the org's raw commander (u7, +0x6c):
-    // clamp(round(u7 * ((orig - men) * 0.5 + men) / men * 1.4), 1, 99), 0.5 / 1.4 at 4ea7d8 / 4ea7e0.
-    if (const int idx = commanderOf(v, org); idx >= 0 && o.f14 > 0) {
-        const double strength = ((double(o.men) - double(o.f14)) * kFormulaSeverityCap + double(o.f14)) / double(o.f14);
-        const int cap = std::clamp(roundHalfAway(double(v.leaders->leaders[size_t(idx)].u7) * strength * 1.4), 1, 99);
+    // The underlines: Org / Hlth equal to the rest cap (restCap; 0.5 / 1.4 at 4ea7d8 / 4ea7e0) over the
+    // org's raw commander u7 (+0x6c), the original men (+0x88) and the men (+0x8c).
+    const int idx = commanderOf(v, org);
+    if (const std::optional<int> cap = idx < 0 ? std::nullopt : restCap(v.leaders->leaders[size_t(idx)].u7, o.men, o.f14)) {
         const struct {
             int value, y;
         } marks[2] = {{o.f6, kOrgStat.labelY}, {o.f7, kHlthStat.labelY}};
         for (const auto& m : marks)
-            if (m.value == cap)
+            if (m.value == *cap)
                 font.drawTextPreserve(fb, sx + kUnderlineX, sy + m.y + kUnderlineDy,
                                       std::string(std::to_string(m.value).size(), '-'), /*kern=*/false);
     }

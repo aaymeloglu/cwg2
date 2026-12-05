@@ -26,8 +26,8 @@ struct ArmoryDerived {
 };
 ArmoryDerived armoryDerive(const ArmoryView& view);
 
-// 004ccf30's two lines (AP §3.2): Range <= 1 "WP" Power / "HH" HandtoHand; Range > 1 "R" Range / "AP"
-// Power, deviation 23 (#216; the original reads HandtoHand there).
+// 004ccf30's two lines (AP §3.2), for the cards and the current gun's box: Range <= 1 "WP" Power / "HH"
+// HandtoHand; Range > 1 "R" Range / "AP" Power, deviation 23 (#216; the original reads HandtoHand there).
 struct ArmoryStatLine {
     const char* label;
     int value;
@@ -61,7 +61,7 @@ private:
     void drawStatBox(IndexedFramebuffer& fb, const ArmoryView& v, int weapon, int x, int y, bool raise) const;
     void drawPips(IndexedFramebuffer& fb, int side, int x, int y, int n) const;
     void drawPrices(IndexedFramebuffer& fb, const ArmoryView& v, const ArmoryDerived& d) const;
-    void drawLeaderSlots(IndexedFramebuffer& fb, const ArmoryView& v, const ArmoryDerived& d) const;
+    void drawLeaderSlots(IndexedFramebuffer& fb, const ArmoryView& v) const;
     void drawRatingsBox(IndexedFramebuffer& fb, const ArmoryView& v, int org, int x, int y) const;
     void drawCompactStrip(IndexedFramebuffer& fb, const ArmoryView& v, const ArmoryDerived& d) const;
     void drawExpandedBlock(IndexedFramebuffer& fb, const ArmoryView& v, const ArmoryDerived& d) const;
