@@ -16,8 +16,8 @@ oracle capture 47** (§12).
    in three functions, are dead (`004937e0`, `00493a80`, the six in `00494880`: all reached only through `00492130`'s
    dead CR cases), and all eight pass mode 0 or 1 anyway (decomp: literals, or a `bool`), so the weapon arm adds 0
    there whatever their liveness. One is a no-op (`0044cfa0`: supply flag 0, mode 1). The **weapon-cost** arm is live at exactly four
-   sites: every casualty (`00462a60`, cost × men lost), the half-start surround delete (`00497760` 497829, cost ×
-   men/8), the flee-trap surrender (`00497760` 497c21, cost × men/2) and the wrappers' trapped unit (`00498be0`
+   sites: every casualty (`00462a60`, cost × men lost), the flee-state delete (`00497760` 497829, cost ×
+   men/8), the no-path surrender (`00497760` 497c21, reached only by the half-start sweep, cost × men/2) and the wrappers' trapped unit (`00498be0`
    498dc8, destroyed cost × men/8 or surrendered cost × men/2) (§1.2).
 2. **Between battles the money is not just weapons.** `00430da0` (the 0x3d7 WM_CREATE, every battle, campaign or
    not) scales the pair ×1.25/×0.75 on an early finish and then **adds each side's leftover supply pool**
@@ -88,8 +88,8 @@ just six CR cases" and the callgraph):
 | `00493877` | `004937e0` | (u, u.supply, 1, 1, 0) | dead (CR-only) | — |
 | `00494142` | `00493a80` | (u, supply, 0, 0, 0) | dead | — |
 | `00494a10 … 00495234` (6) | `00494880` | various | dead (CR 8/9 only) | — |
-| `00497829` | **`00497760`** surrounded at half start (`00497eb0` true → delete) | (u, 0, 0, **3**, p2) | **live** | **cost × men/8** |
-| `00497c21` | **`00497760`** no-retreat surrender/destroy, gated `[0x4f9ef8] == 0` (the same-side combo flag, combat.md) | (u, u.supply before zeroing, 1, **2**, p2) | **live** | **cost × men/2**, plus supply |
+| `00497829` | **`00497760`** flee-state delete (`00497eb0` true: unit +0xe4 ∉ {0,1} and +0xe8 equal to or next to the unit's hex, bytes 497ece/497ef6; corrected by the Stage 42 lane B review) | (u, 0, 0, **3**, p2) | **live** | **cost × men/8** |
+| `00497c21` | **`00497760`** no-path surrender/destroy, reached only outside an attack (`[0x4f2794] == 0`, 497b38), gated `[0x4f9ef8] == 0` (the same-side combo flag, combat.md) | (u, u.supply before zeroing, 1, **2**, p2) | **live** | **cost × men/2**, plus supply |
 | `00497dad` | `00497760` flee arrival in an attack | (u, u.supply, 1, 0, p2) | live | supply only |
 | `00498bac` | `00498990` relocate | (attacker, removed supply, 1, 0, 1) | live | supply only (WATCH S15-B4, `retreat.cpp:406`) |
 | `00498dc8` | **`00498be0`** trapped unit | (u, u.supply, 1, **2** surrendered `498d3d` / **3** destroyed `498daf`, p2) | **live** | **cost × men/2 or men/8**, plus supply |
@@ -127,7 +127,7 @@ elimination end where the eliminated side has no unit left in the table (issue d
 |---|---|
 | `7d0fa8[s]` in battle | `BattleState::losses.weaponCostCaptured[s]` (exists, `battle_state.h:231`) |
 | between battles (0x3d7 → 0x3d8 → 0x3da) | the parked `EndedBattle::state.losses.weaponCostCaptured[run.side]` (`campaign_run.h`). Not saved: the original cannot save in 0x3d2..0x3e4 (§0.8) and zeroes it at the next load |
-| weapon arm writes | `rules/combat.cpp` `applyCasualtySeverity` (mode 4; it has no weapons table today, so a parameter or a caller-side add); `rules/retreat.cpp` `resolveMoraleOutcome` (`00498be0` trapped branch) and the `00497760` stand-in (melee_resolution.cpp:302, port bound 1) for modes 2/3 |
+| weapon arm writes | `rules/combat.cpp` `applyCasualtySeverity` (mode 4; it has no weapons table today, so a parameter or a caller-side add); `rules/retreat.cpp` `resolveMoraleOutcome` (`00498be0` trapped branch) and the `00497760` stand-in (`orders.cpp` `sweepRoutedUnitsForRally` → `resolveRetreatOrDestroy`; corrected by the lane B review) for modes 2/3 |
 | `00430da0` tail | `rules/turn.*`, called from `battle_screen.cpp` `openResultScreen` |
 | purchase | new `rules/armory.*` (§5) |
 | report | `report_screen.cpp:138-144`: no change to the row code; its "honest zero" comment goes |
@@ -204,7 +204,7 @@ Capture 47 (Confederate, 1861, 13 infantry brigades with f24): all twelve cards 
 |---|---|---|
 | `004ae6f0()` corps | `[0x516db0]`, `[0x5178c0]` | `+0x84 == side`, `+0xd4 == 0`, and some org with `+0xd4 == 2`, `+0x94 == this index`, `+0xe4 != 0` |
 | `004ae790(corps)` divisions | `[0x516f50]`, `[0x516f44]` | `+0xd4 == 1`, `+0x94 == corps`, and some org with `+0xd4 == 2`, `+0x9c == this index`, `+0xe4 != 0`. **No side test** (the corps already has one) |
-| `004ae830(div, mode)` brigades | `[0x5170f0]`, `[0x5170e0]` | `+0x84 == side`, `+0xd4 == 2`, `+0xe4 != 0`, and by mode: 0 `+0x9c == div`; 1 UNITTYPE class (`+0x2c`) 1; 2 class 5; 3 class 3; 4 class 7; >4 none |
+| `004ae830(div, mode)` brigades | `[0x5170f0]`, `[0x5170e0]` | `+0x84 == side`, `+0xd4 == 2`, `+0xe4 != 0`, and by mode: 0 `+0x9c == div`; 1 UNITTYPE class (`+0x2c`) 1; 2 class 5; 3 class 3; 4 class 7; >4 every brigade (`ja` at 4ae88a goes to the include; unreachable; corrected by lane A) |
 
 All in table order. Controls 3/4/5/6 select modes 1/2/4/3: infantry (1001), cavalry (1004), artillery (1006),
 specialist (1003). **Engineer 1002, Scout 1005, Horse Artillery 1007 (class 8), Heavy Artillery 1008, Heavy Mortar
