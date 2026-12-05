@@ -41,8 +41,8 @@ struct ReportInputs {
     ReportMode mode = ReportMode::kMidBattle;
 
     // The per-side battle-cumulative loss accumulators (rules/battle_state.h's
-    // LossTotals -- state.md's report data-source table). supplyCaptured has
-    // no port writer yet (00494750's supply arm, #210) and reads 0.
+    // LossTotals -- state.md's report data-source table). supplyCaptured is
+    // 00494750's supply arm's running total (4947a8, #210).
     LossTotals losses;
 
     // The VP-hex row's two sources (004306e0, pins-vp.md §4.3), chosen BY MODE -- the one structural

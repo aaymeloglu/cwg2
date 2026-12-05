@@ -516,13 +516,14 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
 
 void BattleScreen::gradeBattle(const GameDataPaths& paths, const BattleEndResult& end, int totalTurns) {
     endYearIndex_ = yearIndexAtTurn(paths, model_.set.info, model_.state.turn);
-    // The turn-efficiency ±1 nudge direction (turn.h's EarlyFinish): an
-    // elimination end favours the survivor; a turn-limit end is not "early".
-    // Keyed off the player's own perspective (winningSide == playerSide).
-    EarlyFinish ef = EarlyFinish::kNotEarly;
-    if (end.reason != BattleEndReason::kTurnLimit)
-        ef = (end.winningSide == model_.playerSide) ? EarlyFinish::kFavorsSide
-                                                    : EarlyFinish::kFavorsEnemy;
+    // The turn-efficiency ±1 nudge direction, from the player's perspective: 00430da0's 00475680 test
+    // (earlyFinishDirection, #211), which favours the survivor of an elimination end and nobody when both
+    // rosters are empty. A turn-limit end is never early. Both sides are present there, which
+    // earlyFinishDirection would read as side 0, and devOpenEndgameReport and enter()'s resume
+    // fallback pass kTurnLimit on any turn (pins-early-finish.md §8).
+    const EarlyFinish ef = end.reason == BattleEndReason::kTurnLimit
+                               ? EarlyFinish::kNotEarly
+                               : earlyFinishDirection(model_.state, model_.playerSide);
     endGrade_ = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide, model_.state.turn, totalTurns, ef);
     endTotalTurns_ = totalTurns;
     endEarlyFinish_ = ef;
@@ -1238,9 +1239,13 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     //    The modal reads these raw, matching the original's own
     //    no-arithmetic direct read of g_AttackerGlobalMoraleChange/
     //    g_DefenderGlobalMoraleChange.
-    //  * Supply     -- attacker's flat per-attack ammo cost; the defender's own
-    //    supply delta is not modeled (combat.md backlog: UpdateSupplyPools'
-    //    param_6 internals unopened), shown 0.
+    //  * Supply     -- the supply each side captured in this attack, not ammo
+    //    spent: 0048fb20 prints [0x6026cc] in the Attacker column and
+    //    [0x6026d0] in the Defender column (48fec5, 49004b), the per-attack
+    //    pair 00494750's supply arm adds to (AttackResult::supplyCaptured;
+    //    pins-supply.md §0.2, §3.2). The HARDEE1 dumps show 0/0 for a1..a4,
+    //    whose attackers each paid 1 supply, and 552/0 for a5. supplyCost
+    //    stays the combat log's and the attacker's own ammo.
     // Alignment is now REAL: NoticeBox::setTable right-aligns each numeric cell
     // at a computed x (the report_screen drawRightAligned idiom), so the pixel
     // columns line up under the proportional shell font -- superseding the old
@@ -1289,7 +1294,7 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     t.rows.push_back({"Casualties",
                       {std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)}});
     t.rows.push_back({"Morale/VPs", {signedField(result.attackerMoraleChange), signedField(result.defenderMoraleChange)}});
-    t.rows.push_back({"Supply", {signedField(-result.supplyCost), signedField(0)}});
+    t.rows.push_back({"Supply", {signedField(result.supplyCaptured[0]), signedField(result.supplyCaptured[1])}});
     if (result.leadersReplaced > 0)
         t.footnotes.push_back({"Leaders Killed",
                                {std::to_string(result.attackerLeaderReplaced ? 1 : 0),

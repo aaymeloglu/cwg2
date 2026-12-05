@@ -233,15 +233,23 @@ struct BattleGrade {
 };
 
 // The early-finish (turn-efficiency) ±1 tier nudge campaign_ComputeBattleOutcome
-// applies. The ORIGINAL derives the DIRECTION from FUN_00475680 ("does side X
-// have any unit in the table") called with 0 and then 1 (bytes 430e94 push 0,
-// 430ea1 push 1; pins-armory-logic §1.3): any side-0 unit favours side 0, else
-// any side-1 unit favours side 1. The nudge fires only when the battle finished
-// early (g_CurrentTurn < totalTurns - 1) and shifts the graded side's tier by
-// exactly one step, clamped [1,5]. This enum lets the CALLER -- which knows WHY
-// the battle ended (an early enemy elimination favours the survivor) -- supply
-// the direction; where the two readings differ is #211.
+// applies, from the graded side's perspective. The nudge fires only when the
+// battle finished early (g_CurrentTurn < totalTurns - 1) and shifts the graded
+// side's tier by exactly one step, clamped [1,5]. Its direction is
+// earlyFinishDirection's; kNotEarly is a turn-limit end, or an early end with
+// both rosters empty.
 enum class EarlyFinish { kNotEarly, kFavorsSide, kFavorsEnemy };
+
+// 00430da0's early-finish direction (#211; pins-early-finish.md §1, §3, §8), from `side`'s perspective.
+// The original calls 00475680 ("does the roster hold any record of side s", bytes 475680..4756b5) with 0
+// and then 1 (430e94 push 0, 430ea1 push 1): side 0 is favoured if it has a record, else side 1 if it
+// has one, else neither (no nudge, no x1.25/x0.75). The port asks the same of its roster analogue,
+// sideHasLivingUnits (living units plus pending reinforcements); raw state.units would count a removed
+// or exited unit, which stays there at 0 men. On every one-sided end this is the survivor, as
+// checkBattleEnd's winningSide is; they differ only when both rosters are empty, which in the port comes
+// mostly from deviation 6 (#91). The result reads only the roster, so with both sides present it favours
+// side 0: a turn-limit end must not ask (gradeBattle keeps kNotEarly for it).
+EarlyFinish earlyFinishDirection(const BattleState& state, int side);
 
 // Ports campaign_ComputeBattleOutcome's (00430da0) grading arithmetic for
 // `side` (0=Confederate, 1=Union). Raw-PE-verified thresholds (turn.cpp):
@@ -270,8 +278,8 @@ BattleGrade computeBattleOutcome(const std::array<int, 2>& vpBySide, int side, i
 // campaign or not. On the same early finish computeBattleOutcome nudges (state.turn < totalTurns - 1),
 // the favoured side's weaponCostCaptured becomes roundHalfAway(x 1.25) and the other's roundHalfAway(x
 // 0.75). Then each side's leftover supplyPool is added (430f59..430f6a). `side` and `earlyFinish` are
-// computeBattleOutcome's: kFavorsSide favours `side`. The original takes the direction from 00475680
-// (any unit of side 0, else of side 1); the port uses gradeBattle's EarlyFinish (#211).
+// computeBattleOutcome's: kFavorsSide favours `side`, kNotEarly scales nothing. gradeBattle derives it
+// with earlyFinishDirection, the original's 00475680 test (#211).
 void settleCapturedWeapons(BattleState& state, int side, int totalTurns, EarlyFinish earlyFinish);
 
 }  // namespace cwg2
