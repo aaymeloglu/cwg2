@@ -145,10 +145,12 @@ struct MoraleOutcomeResult {
 // The found branch's stat rolls (004671a0/00467340 through 00466b80) take the
 // attack's difficulty, its 00466610 time-of-day boost and its decrement log (kind 5).
 // `routCheckRuns` as moraleCheckWithRoutStore's; `sameSide` as resolveDefenderSlotOutcome's.
+// `liftedIdx` >= 0: that unit (0048dee0's attacker) is off the board (kLiftedHexId) for the resolution
+// after the check, and is put back on its hex in roster order after it.
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const RuleTables& tables, const StatRollInputs& rolls, Rng& rng,
                                          bool coverRearState = false, bool routCheckRuns = true,
-                                         bool sameSide = false);
+                                         bool sameSide = false, int liftedIdx = -1);
 
 // The resolver half of resolveMoraleOutcome, for a slot outcome the caller already has
 // (spec "New and changed types"): 0 is a no-op; any other value goes through 00498be0's

@@ -1633,6 +1633,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // before the defender loop, so each defender's 00463f20 (48e47b) has 00464f70 read the attacker's hex as
     // cell -1: elevation 0 and a zeroed terrain record. The port leaves the attacker on its hex, so each check
     // reads the attacker's real hex. The melee wrappers' same read is the #125 DEVIATION (melee_resolution.cpp).
+    // Each defender's 00498be0 and 00497760 still run with the attacker lifted (resolveDefenderMorale).
     BrokenSides broken;
     int& attackerOpponentIdx = broken.attackerOpponentIdx;  // L18
     for (int defenderIdx : defenders) {

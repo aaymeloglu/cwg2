@@ -3298,6 +3298,38 @@ TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker hands the defender's side
     }
 }
 
+TEST_CASE("resolveAttack: 0048dee0's defender flees with the attacker lifted, so its ZOC does not stop the flight "
+          "(004974c0 48e440; DEVIATION #51 covers only the check)",
+          "[stage44]") {
+    RangedDuel f(20, 20, 1010, 1011, -1, /*Range 1=*/502);
+    f.unitTypes.header.push_back("ZOC");
+    for (auto& row : f.unitTypes.rows) row.push_back("1");
+    for (auto& row : f.unitTypes.rows)
+        if (row[0] == "9002") row[1] = "15";  // the defender's full MP: a flight of round(15 x 0.6667) = 10
+    BattleUnit& a = f.st.units[0];
+    a.formation = 1;  // projects its ZOC (movement.cpp isZocHex)
+    a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+    BattleUnit& d = f.st.units[1];
+    d.stat7 = d.stat8 = 5;
+    d.stat10 = d.stat11 = 0;
+    MapHex& supply = hexRef(f.map, 1005);  // behind the attacker: the flight passes it
+    supply.list18 = {0, 1};
+    const AttackResult r = f.attack(1011);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+    REQUIRE(r.routFlights.size() == 1);
+    CHECK(r.defenderRetreatHexId == 1012);  // 00498be0: straight back from 1010
+    // From 1012 toward 1005 round the two combat hexes (99999 in the flood), the flight ends on 1110, next to
+    // the attacker: with it on the board, its ZOC would have sent the path wide (1210).
+    CHECK(r.routFlights[0].fromHexId == 1012);
+    CHECK(r.routFlights[0].toHexId == 1110);
+    CHECK(hexDistance(1110, 1010) == 1);
+    CHECK(f.st.units[1].hexId == 1110);
+    CHECK(f.st.units[0].hexId == 1010);  // re-placed on its hex
+    CHECK(f.st.unitsAt(1010) == std::vector<int>{0});
+}
+
 TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker at its flee target is early-deleted at the attack's tail; "
           "the roster keeps its indices (DEVIATION #224)",
           "[stage44][seed]") {

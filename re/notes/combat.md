@@ -3609,17 +3609,10 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    forced Natural on BOTH rounds, under-protecting (over-killing) dug-in
    defenders. This closes the "un-widened thread" for the SEVERITY cover gate
    specifically (the firepower-side gates in item 1 remain open).
-4. **FLEE mode's persistent multi-turn driver was NOT found** -- no
-   trigger, no autonomous per-turn boundary-walk, no exit condition are
-   implemented (`BattleUnit::fleeing` stays permanently false, written by
-   nothing). This is a real, live gameplay mechanic gameplay.md §13
-   captured (units break, run for the map edge over multiple turns, exit
-   with "A brigade done run back to their farms, General...") that ships
-   ABSENT from "complete playable battle" until a future RE pass finds the
-   driver -- combat.md's own "FLEE mode" section and Task 9b's follow-up
-   both point at `state.md`/PLAY06.C's `state_StartSideHalf`/
-   `state_EndSideHalf` lane as the likely home, not this file's own combat
-   path. Goes on the PR's own deferred-items backlog, not just this list.
+4. **RESOLVED (Stage 44, #45) -- FLEE mode's driver.** It is roster `+0xe4`/`+0xe8` and the
+   half-start sweep `00497f60`, which runs `00497760`; see the "Stage 44 resolution" paragraph above
+   "FLEE mode — BOUNDED DEAD END". `BattleUnit::fleeing` is retired (lane B); the port's state is
+   `fleeMode` / `fleeTargetHexId` and the flight is `rules/rout_flight.cpp`.
 5. **"Morale/VPs" row -- CORRECTED (Task 10 polish round): the previous
    note in this slot had the CR number AND the address backwards.** Read
    directly off `re/export/decomp/00492130_combat_DrlDoCombatRule.c`'s own

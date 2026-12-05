@@ -366,7 +366,7 @@ MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int oppo
 
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const RuleTables& t, const StatRollInputs& rolls, Rng& rng,
-                                         bool coverRearState, bool routCheckRuns, bool sameSide) {
+                                         bool coverRearState, bool routCheckRuns, bool sameSide, int liftedIdx) {
     // 0048dee0 runs its 00463df0 loop (and so the 48e3db store) only when the attacker's entry +0xac is 0
     // (48e387); a unit with a non-zero +0xac can open a ranged or short attack (#86, combat.md Stage 29), and
     // resolveFireExchange passes routCheckRuns false for one. With the loop skipped the original's defender
@@ -376,9 +376,15 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                                            /*slotBefore=*/0, routCheckRuns);
     // The ranged and short wrappers resolve a defender still on the target hex.
     const int targetHex = state.units[size_t(unitIdx)].hexId;
-    return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, targetHex, t, rolls,
-                                      sameSide)
-        .morale;
+    const int liftedFromHex = liftedIdx >= 0 ? state.units[size_t(liftedIdx)].hexId : kLiftedHexId;
+    if (liftedFromHex != kLiftedHexId) state.moveUnit(liftedIdx, kLiftedHexId);
+    MoraleOutcomeResult out = resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex,
+                                                         targetHex, t, rolls, sameSide)
+                                  .morale;
+    // 00498990's 00497550 (498b19) re-places it in roster order; the port does so after each defender, since the
+    // next defender's check needs it on its hex (DEVIATION #51).
+    if (liftedFromHex != kLiftedHexId) state.placeUnitInRosterOrder(liftedIdx, liftedFromHex);
+    return out;
 }
 
 AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attackerIdx, int attackerHex,
