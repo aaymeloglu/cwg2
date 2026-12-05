@@ -55,7 +55,30 @@ int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int 
     return ((info.firstTurn.hour + steps) % numTurns + numTurns) % numTurns;
 }
 
-int yearIndexAtTurn(const GameDataPaths&, const ScenarioInfo& info, int) { return info.firstTurn.year - 1861; }
+int yearIndexAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, int turn) {
+    // 004704a0 (bytes 4704a0..470507): the battle's first date [0x4ec1ac] stepped turn - 1 times by
+    // 00470510 (bytes 470510..470570). The raw date is the .SCF's: month and day 0-based, year an
+    // offset from 1861 (docs/formats/scf.md), so the year dword is the index itself. One step: slot
+    // + 1; at g_NumTurns ([0x7d0cec], TURNTIME's rows) slot 0 and day + 1; when day reaches
+    // monthDays[month] ([0x4ed108]) day := 1, not 0 (a harmless quirk: only a battle crossing two
+    // month ends would see it, and none does) and month + 1; past 11 month 0 and year + 1.
+    static constexpr int kMonthDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    const int numTurns = static_cast<int>(loadTurnTimeTable(paths).rows.size());
+    int month = info.firstTurn.month - 1, day = info.firstTurn.day - 1, slot = info.firstTurn.hour;
+    int year = info.firstTurn.year - 1861;  // gamedata/scenario.cpp toYear's base
+    for (int n = turn - 1; n > 0; --n) {
+        if (++slot < numTurns) continue;
+        slot = 0;
+        // A month off the table reads past monthDays in the original; no .SCF holds one (port bound).
+        if (++day < (month >= 0 && month < 12 ? kMonthDays[month] : 31)) continue;
+        day = 1;
+        if (++month > 11) {
+            month = 0;
+            ++year;
+        }
+    }
+    return year;
+}
 
 std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int scheduleIndex) {
     switch (turnSchedulePeriod(paths, scheduleIndex).value_or(0)) {
