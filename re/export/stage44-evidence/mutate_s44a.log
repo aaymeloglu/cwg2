@@ -1,0 +1,12 @@
+== 2026-12-05 14:36 at 64748c2 (lane A)
+baseline [stage44]: 10 test cases pass
+move-for-flee: killed by flee_movement_test.cpp
+combat-hex-exclusion-dropped: killed by flee_movement_test.cpp
+tie-by-hex-id: killed by flee_movement_test.cpp
+no-collapse: killed by flee_movement_test.cpp
+zoc-zero-dropped: killed by flee_movement_test.cpp
+zero-cost-stops: killed by flee_movement_test.cpp
+skip-source-is-live-hex: killed by flee_movement_test.cpp
+hexside-dropped: killed by flee_movement_test.cpp
+abatis-fold-dropped: killed by flee_movement_test.cpp
+road-restore-dropped: killed by flee_movement_test.cpp
