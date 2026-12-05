@@ -26,6 +26,8 @@ Pins:
    - `498f0d` is gated on it (`498efd`), so the found branch credits nothing under friendly fire.
    - `498dc8` and the rout stand-ins are ungated.
    - `497c21` reads the previous attack's flag, which the port does not keep. It stays the constant-0 bound (`retreat.cpp:236-238`).
+   - The melee and `0048dee0` wrappers' `498f0d` read the last `0048e740`'s flag too: the same constant-0 bound (audit N2).
+6. **`0048dee0`'s seeded-2 attacker (audit S1).** Its unconditional `00498990(0)` runs `00497760(A, 1)` for a seeded 2, so ruling 1's stand-in (`relocateBrokenAttacker`) runs there too, with no change to the attack's presentation.
 
 ## Seam (on `stage43-supply` before the lanes branch)
 

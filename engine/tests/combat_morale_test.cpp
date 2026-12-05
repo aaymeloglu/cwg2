@@ -21,6 +21,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
+#include "rules/orders.h"
 #include "rules/retreat.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
@@ -3208,7 +3209,8 @@ TEST_CASE("resolveAttack: a seeded 0048dee0 attacker skips the defenders' 00463d
     const auto [r2, st2] = run(2);
     CHECK_FALSE(hasRoutHealthRecord(r2, 1));
     CHECK(st2.units[1].stat7 > 1);
-    // 0048dee0 has no attacker block: the seeded attacker is not relocated or collapsed here (#51's 00498990(0)).
+    // 0048dee0 has no attacker block: the seeded attacker is not collapsed and keeps its presentation kind; its
+    // 00498990(0) re-places it on its own hex (48e54c).
     CHECK(r2.attackerOutcomeKind == CombatOutcomeKind::kNone);
     CHECK(st2.units[0].hexId == 101);
     SECTION("0048e740 has no such test: a seeded ranged attacker's defender still takes 00463df0 and its store") {
@@ -3256,3 +3258,41 @@ TEST_CASE("resolveAttack: 0048dee0's 00462190 reads the seeded attacker slot (#8
     CHECK(r2.attackerMoraleChange == expected(CombatOutcomeKind::kRout).attackerPoolDelta);
     CHECK(r2.defenderMoraleChange != r0.defenderMoraleChange);
 }
+
+TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker hands the defender's side its supply through 00498990(0)'s "
+          "00497760 (48e54c, 498bc6, 497dad; Stage 43 audit S1)",
+          "[stage43][seed]") {
+    const auto run = [](int seed) {
+        RangedDuel f(4, 5, 101, 102, -1, /*Range 1=*/502);
+        passDifficultyGate(f.st.units[0]);
+        f.st.units[0].outcomeCode = seed;
+        f.st.units[0].supply = 5;
+        const BattleState before = f.st;
+        const AttackResult r = f.attack(102);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        return std::make_tuple(r, before, f.st);
+    };
+    SECTION("seed 2: the whole supply after the flat cost goes to side 1, in the Defender cell") {
+        const auto [r, before, after] = run(2);
+        const BattleUnit& a = before.units[0];
+        const int left = a.supply - r.supplyCost;
+        REQUIRE(left > 0);
+        const WeaponSupplyInfo w = weaponSupplyInfo(a, RangedDuel(4, 5, 101, 102, -1, 502).weapons);
+        REQUIRE(w.fullSupply > 0);
+        const int expected = w.supplyCost * after.units[0].men * left / w.fullSupply;
+        REQUIRE(expected > 0);
+        CHECK(after.units[0].supply == 0);
+        CHECK(after.units[0].hexId == 101);
+        CHECK(r.supplyCaptured[1] == expected);
+        CHECK(after.supplyPool[1] - before.supplyPool[1] == expected);
+        CHECK(after.losses.supplyCaptured[1] - before.losses.supplyCaptured[1] == expected);
+        CHECK(after.supplyPool[0] == before.supplyPool[0]);
+    }
+    SECTION("seed 0: nothing is captured from the attacker") {
+        const auto [r, before, after] = run(0);
+        CHECK(after.units[0].supply == before.units[0].supply - r.supplyCost);
+        CHECK(r.supplyCaptured[1] == 0);
+    }
+}
+

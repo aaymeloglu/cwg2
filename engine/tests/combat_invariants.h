@@ -232,6 +232,9 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
             expected = b - result.supplyCost;
             if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
             if (result.attackerOutcomeKind == CombatOutcomeKind::kRout) expected = 0;
+            // A seeded-2 0048dee0 attacker keeps its presentation kind but takes the 00497760 stand-in too.
+            if (result.dispatch == CombatDispatch::kShortNoReturn && before.units[i].outcomeCode == kOutcomeRouted)
+                expected = 0;
         } else {
             // Exchange 2 charges each unflagged defender again (48bb7e / 48d881); which were flagged is
             // not in the result, so a two-exchange melee's defenders only keep the >= 0 check above.

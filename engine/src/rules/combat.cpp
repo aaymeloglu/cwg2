@@ -1692,8 +1692,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     }
 
     // 48f42f..48f4cf: a non-zero attacker slot, from the check or the seed when the check did not run. The
-    // flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left). 0048dee0 has no
-    // attacker block; its unconditional 00498990(0) (48e54c) and that call's seeded tails are #51's.
+    // flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left).
     if (result.dispatch == CombatDispatch::kRangedMutual && attackerStands && attackerSlot != 0) {
         if (attackerSlot == 2) collapseRoutedUnit(attacker);  // 48f450, 48f46c
         // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
@@ -1703,6 +1702,17 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         result.attackerRetreatHexId = morale.retreatHexId;
         result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
         broken.attacker = true;  // the one attacker slot's outcome is non-zero (48f51b)
+    }
+    // 0048dee0 has no attacker block, but runs 00498990(0) unconditionally (48e549..48e54c). A seed of 0 re-admits
+    // the attacker on its own hex, which never fails on shipped data (#51); a seed of 1 cannot reach 0048dee0
+    // (#51, Stage 29). A seeded 2 (#86) re-places it (498b19) and then runs 00497760(A, 1) (498bb4, 498bc6),
+    // whose in-attack arm hands the defender's side all its supply (497d98..497dad, counter 1). Stage 43 ruling 1:
+    // relocateBrokenAttacker is that stand-in, with no rout store (the unit is already routed) and no change to
+    // the attack's presentation; the flee move is #45 (Stage 43 audit S1).
+    if (result.dispatch == CombatDispatch::kShortNoReturn && attackerSlot == 2) {
+        const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
+                                                                  result.defenderHexIdAtStart, t);
+        result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
     }
     broken.attackerSlot = attackerSlot;
     return broken;

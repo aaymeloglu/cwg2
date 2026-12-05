@@ -517,7 +517,7 @@ missing writer:**
 | Leaders Killed / Leaders Wounded | CORRECTED, Stage 6 Task 5 spec review — see note below | one combined tally CONFIRMED (`_DAT_005f416c`/`4174`); which report row (if either) it feeds is OPEN |
 | Men Deserted | CONFIRMED | combat.md set 4, `_DAT_005e066c`/`0670` (`combat_DefenderDesertionCheck`) |
 | Men Surrendered | CONFIRMED | combat.md set 3, `_DAT_005f4184`/`4188` (also catches eliminated-attacker strength) |
-| Supply Captured / Weapon Cost Captured | NOT LOCATED | no writer found for either accumulator name this pass; bounded, flagged for whoever implements Task 13 |
+| Supply Captured / Weapon Cost Captured | CONFIRMED (Stages 42, 43) | `[0x7d0fa0]`/`[0x7d0fa8]` pairs. The in-battle writer of both is `00494750` (supply arm `4947a8`, weapon arm `494865`); `00430da0`'s tail scales the weapon pair on an early finish and adds the leftover pool (`re/export/stage42-evidence/pins-armory-logic.md` §1, `re/export/stage43-evidence/pins-supply.md`) |
 | Value of Controlled Victory Hexes (mid-battle) | CONFIRMED (Stage 38) | `00430c70(side)`, a live scan of own non-supply VP hexes, not an accumulator (`004306e0` `4306ec..4306fd`; pins-vp.md §4.3) |
 | Victory Points from Victory Hexes (endgame) | CONFIRMED (Stage 38) | `[0x7d0fb8]` pts_from_VPs, the held-hex accrual alone (`430a00..430a31`) |
 | Victory Points (both reports) | CONFIRMED (Stage 38) | `g_BattleVpBySide` `[0x7d0fb0]` (`430a42..430a6a`), `campaign_ComputeBattleOutcome`'s grading input |
@@ -655,9 +655,8 @@ Grep marker `T15-BACKLOG`. Honest deferrals from Task 13 (report_screen.cpp /
 command_tent_screen.cpp) — data sources that could NOT be pinned, rendered
 faithfully rather than invented, for a future RE/fidelity pass to close:
 
-- **Supply Captured / Weapon Cost Captured rows** render 0 — `LossTotals`'
-  `supplyCaptured`/`weaponCostCaptured` accumulators have NO located writer
-  (this file's own "Report writer + screens" data-source table, "NOT LOCATED").
+- **Supply Captured / Weapon Cost Captured rows** [RESOLVED (Stages 42, 43): both are written by
+  `00494750` in battle and settled by `00430da0`'s tail; see the data-source table.]
 - **"Victory Points" grand-total row** [RESOLVED (Stage 38): it is `[0x7d0fb0]` (seed, accrual, exit, combat VP);
   the endgame hex row is `[0x7d0fb8]`, the accrual alone, so the two differ as in the captures.]
 - **"Ending Time : %s on %s" (string id 232)** is OMITTED — its source is NOT
