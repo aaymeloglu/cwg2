@@ -16,12 +16,15 @@ EXCL = "            if (attack && (next == attack->attackerHex || next == attack
 KEY = "const std::pair<int, int> key{cost, sequence++};"
 DEBIT = "unit.mp = mpAfterDebit(unit.mp, cost);"
 ZOC = "if (!fullMp || mp < *fullMp || hexDistance(toHexId, unit.hexId) > 1) flee = 0;"
-SKIP = "        if (cost != 0) {\n"
-SOURCE = "            takeStepHex(state, tables.map, to, unit.side, nullptr);\n        }\n        from = to;\n"
 HEXSIDE = "!seed.resolved || !hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) ||"
 ABATIS = "            else if (row->contig == 888)\n                folded += 2;\n"
 RESTORE = "flee = folded < 1 ? seed.total : folded;"
 OPERAND = "int step = fleeEdgeCost(state, unitIdx, hexId, next, unit.mp - cost, tables);"
+NAVAL = "    if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty()) return kBlockedMoveCost;\n"
+REFLOOD = "path = fleePath(floodFleeRange(state, unitIdx, -1, tables, attack), origin, stopHexId);"
+# Not mutated: the walk's zero-cost skip (45c5ab -> 45c975). The executor's own flood has already refused every
+# step the loop would zero (same 00414e30 for the same S and D, an operand no larger than the walk's MP, distance
+# from the origin no smaller), so through walkFleePath a stop or a live-hex source is an equivalent mutant.
 MUTANTS = {
     # 00414e30's +0x1c, not Move's +0x10 (45c51b, 0045e900's flee arm)
     "move-for-flee": (F, [(COST, SEED, SEED.replace("::flee", "::move"))]),
@@ -33,18 +36,43 @@ MUTANTS = {
     "no-collapse": (F, [(FLOW, DEBIT, "unit.mp -= cost;")]),
     # 41515d: both hexes ZOC with MP < UNITTYPE MP (or two hexes from +0x8c) zero Flee
     "zoc-zero-dropped": (F, [(COST, ZOC, "(void)fullMp;")]),
-    # 45c5ab..45c5d2: a zero-cost step is skipped, not a stop
-    "zero-cost-stops": (F, [(FLOW, SKIP, "        if (cost == 0) break;\n        {\n")]),
-    # the next pair's S is path[i+1] even when the unit was left behind (45c443..45c455)
-    "skip-source-is-live-hex": (F, [(FLOW, SOURCE, SOURCE.replace("from = to;", "from = unit.hexId;"))]),
+    # the same, its distance arm
+    "zoc-distance-arm-dropped": (F, [(COST, ZOC, "if (!fullMp || mp < *fullMp) flee = 0;")]),
+    # 41518d: an enemy on D zeroes Flee
+    "enemy-arm-dropped": (F, [(COST, "    if (enemyOccupied(state, unit.side, toHexId)) flee = 0;  // 41518d\n", "")]),
     # 414e9e: 00415520 before 00415680
     "hexside-dropped": (F, [(COST, HEXSIDE, "!seed.resolved ||")]),
+    # 00415520's naval flag (class 11/12)
+    "hexside-naval-flag-zero": (F, [(COST, "const int naval = isNavalClass(unitClassOf(unit, unitTypes)) ? 1 : 0;",
+                                     "const int naval = 0;")]),
+    # 00414e30's Attack seed carries the weapon Range into 00414bc0 (.TMD col 2 at Range 0)
+    "attack-range-ctx-dropped": (F, [(COST, '&TerrFxRow::attack, {weaponIntCol(unit, weapons, "Range", 0)});',
+                                      "&TerrFxRow::attack, {1});")]),
     # 00414b30: an 888 row adds 2 whether or not it is the road's
     "abatis-fold-dropped": (F, [(COST, ABATIS, "")]),
     # 41508c..415099: a fold below 1 restores the seed
     "road-restore-dropped": (F, [(COST, RESTORE, "flee = folded;")]),
     # 45e785..45e794: +0xa0 holds MP - cost so far for the edge, not the live MP
     "zoc-operand-live-mp": (F, [(FLOW, OPERAND, OPERAND.replace("unit.mp - cost", "unit.mp"))]),
+    # 45e7ec: a step is kept when the total is <= the budget
+    "budget-boundary": (F, [(FLOW, "if (total > budget) continue;", "if (total >= budget) continue;")]),
+    # 45e81e: a queued hex is replaced only on a strictly lower cost
+    "relax-nonstrict": (F, [(FLOW, "if (total < queued->second.first) {", "if (total <= queued->second.first) {")]),
+    # 45e90e, 45e928: both hexes on the original map
+    "original-map-dropped": (F, [(FLOW, "        if (!originalHexOnMap(tables.map, col, row)) return kBlockedMoveCost;\n", "")]),
+    # 0045e900: a naval mover refused by a friendly occupant
+    "naval-exclusivity-dropped": (F, [(FLOW, NAVAL, "")]),
+    # 45c5d7..45c5ef: the walk stops only when MP - cost < 0
+    "walk-stop-boundary": (F, [(FLOW, "if (unit.mp - cost < 0) break;", "if (unit.mp - cost <= 0) break;")]),
+    # 45c218 / 45cbaf: stat9 refreshed on every exit
+    "stat9-dropped": (F, [(FLOW, "    refreshUnitMorale(state, unitIdx, tables);\n    return unit.hexId;", "    return unit.hexId;")]),
+    # 0045d5d0(unit, 0, -1, 0, 1): the executor's own flood, budget UNITTYPE MP
+    "walk-flood-unbounded": (F, [(FLOW, REFLOOD, REFLOOD.replace("-1, tables", "1000, tables"))]),
+    # the executor walks its own flood's path, whose ZOC operand is the flight MP
+    "walk-flood-full-mp": (F, [(FLOW, REFLOOD, "{ BattleState full = state; full.units[size_t(unitIdx)].mp = 1000; "
+                                               "path = fleePath(floodFleeRange(full, unitIdx, -1, tables, attack), origin, stopHexId); }")]),
+    # the executor's own flood excludes the attack's combat hexes too
+    "walk-flood-no-attack": (F, [(FLOW, REFLOOD, REFLOOD.replace("tables, attack)", "tables, std::nullopt)"))]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

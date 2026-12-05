@@ -11,9 +11,9 @@ Pins:
 ## Rulings (Andy, 2026-12-05)
 
 1. **Scope: the full port.** It includes the seven in-attack sites, and the flee movement as TARGET's
-   option (b): the Flee step cost and the flee flood, then a walk with the executor's step rules. The executor's
-   own budget-F re-search (TARGET option (c)) is left out; mark the port bound where the walk takes the
-   decision path.
+   option (b): the Flee step cost and the flee flood, then a walk with the executor's step rules. Amended in lane
+   A's review (coordinator, 2026-12-05): the walk does the executor's own budget-F re-search (TARGET option (c)),
+   so there is no port bound on the path.
 2. **DEVIATION #224: the in-attack early delete is deferred to the attack's tail** (BODY Q1).
    - The notice, the lift, outcome 5 and the weapon-cost capture (`497829`) happen in place.
    - The roster removal joins the attack's other tail removals (`removalsPendingThisAttack`), so no other unit's
@@ -72,12 +72,15 @@ seam's bodies and any internal helpers), and a new `tests/flee_movement_test.cpp
     passed in, extend the seam signature and tell the coordinator.
 - **A3. `fleePath`:** the predecessor walk of `0045d650`, sharing `computeMovePath`'s walk where it can.
 - **A4. `walkFleePath`:** `0045c1e0(unit, stop, 0, useFlee=1, 0)` (TARGET §4, "The move" and "Step loop").
-  - It re-uses the decision path (ruling 1). Mark this as a port bound.
+  - Its own flood, `0045d600` → `0045d5d0(unit, 0, −1, 0, 1)`: budget UNITTYPE MP, the stored (flight) MP as the ZOC
+    operand, the attack's combat hexes excluded; the path to the stop from it (ruling 1 as amended). No path
+    (n ≤ 1, `45c37f` → `45cb36`) means no step, then the stat9 tail.
   - Per step:
     - the cost is the Flee entry;
     - when both hexes are ZOC and MP < full, the cost is 0;
     - a cost of 0 is skipped, not a stop: the loop goes on to the next pair with the unit left behind
-      (45c5ab → 45c975 → 45ca62 → 45ca8a; corrected by lane A, ruled faithful); MP − cost < 0 stops;
+      (45c5ab → 45c975 → 45ca62 → 45ca8a; corrected by lane A, ruled faithful). On the executor's own path it
+      cannot occur, but it stays the loop's rule; MP − cost < 0 stops;
     - otherwise debit the MP, collapsing 1 → 0.
   - Per step, as `executeMovePath` does: the owner write, the 'N' sync and the org capture. Pin from
     `raw-45c1e0.txt` whether a flee step captures VP (the modal 0x76 path), and the stat9 tail store.

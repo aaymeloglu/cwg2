@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -25,11 +26,12 @@ struct FleeFixture {
     TileInfoTable tiles;
     TransFxTable trans;
     TerrFxTable terrain;
+    SpreadTable weapons;  // empty: every weapon column reads its fallback (Range 0)
     BattleState state;
 
     FleeFixture() {
         types.header = {"ID", "Class", "MP", "Stack", "Form Change", "ZOC", "Charge?"};
-        types.rows = {{"9001", "1", "9", "1", "1", "1", "1"}};
+        types.rows = {{"9001", "1", "9", "1", "1", "1", "1"}, {"9002", "11", "9", "1", "1", "0", "0"}};  // 1: a frigate
         const std::string transTsv = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\n"
                                      "1\t1\t0\t0\tGrass\n4\t3\t0\t0\tRough\n8\t4\t0\t0\tLight\n"
                                      "256\t6\t0\t0\tRoad\n524288\t15\t0\t0\tAbatis\n";
@@ -41,12 +43,12 @@ struct FleeFixture {
         const std::array<std::array<int, 5>, 5> rows{{
             {1, 0, 3, 4, 2}, {3, 0, 2, 0, 5}, {4, 0, 3, 0, 1}, {6, 1, 0, 0, 0}, {15, 888, 0, 0, 0}}};
         for (const auto& [id, contig, move, attack, flee] : rows) {
-            for (int formation : {0, 1}) {
+            for (const auto& [unitClass, formation] : {std::pair{1, 0}, {1, 1}, {11, 0}, {11, 1}}) {
                 std::array<std::string, 29> row;
                 row.fill("0");
                 row[0] = std::to_string(id);
                 row[1] = row[4] = row[27] = row[28] = "Terrain";
-                row[2] = "1";
+                row[2] = std::to_string(unitClass);
                 row[3] = std::to_string(formation);
                 row[5] = std::to_string(contig);
                 row[6] = std::to_string(move);
@@ -59,7 +61,7 @@ struct FleeFixture {
         add(202, 0, 0);
         state.units[0].mp = 9;
     }
-    RuleTables tables() const { return {types, rules_test::emptyWeaponTable(), map, tiles, terrain, trans}; }
+    RuleTables tables() const { return {types, weapons, map, tiles, terrain, trans}; }
     MapHex& hex(int id) { return rules_test::hexRef(map, id); }
     int add(int hexId, int side, int formation) {
         BattleUnit unit;
@@ -129,7 +131,7 @@ TEST_CASE("fleeStepCost refuses a land unit across a hexside 00415520 marks", "[
 TEST_CASE("The flee flood refuses enemy hexes and runs for a routed unit", "[stage44][flee]") {
     FleeFixture f;
     f.state.units[0].outcomeCode = kOutcomeRouted;
-    f.add(204, 1, 0);  // formation 0, ZOC column 1 but Form Change 1: no ZOC
+    f.add(204, 1, 0);  // formation 0 with Form Change 1: projects no ZOC, so 203 is not ZOC and only the enemy arm refuses
     CHECK(fleeStepCost(f.state, 0, 203, 204, 9, f.tables()).flee == 0);
     CHECK(fleeStepCost(f.state, 0, 203, 204, 9, f.tables()).attack == 4);
     const FleeReach reach = f.flood();
@@ -247,4 +249,85 @@ TEST_CASE("The flee flood's ZOC operand is the MP less the cost so far", "[stage
     CHECK(reach.costAt(203) == 2);
     CHECK(reach.costAt(303) == 5);
     CHECK(reach.predAt(303) == 202);
+}
+
+TEST_CASE("walkFleePath spends the MP to exactly 0", "[stage44][flee]") {
+    // MP 4 over Flee 2, 2: 4 - 2 - 2 == 0 is affordable (45c5ef stops only below 0).
+    FleeFixture f;
+    f.state.units[0].mp = 4;
+    CHECK(walkFleePath(f.state, 0, 204, f.tables(), std::nullopt) == 204);
+    CHECK(f.state.units[0].mp == 0);
+}
+
+TEST_CASE("The flee flood keeps a hex costing exactly its budget", "[stage44][flee]") {
+    // 205 Light: 203 2, 204 4, 205 5, 206 7, 207 9 == UNITTYPE MP (45e7ec keeps total <= budget).
+    FleeFixture f;
+    f.hex(205).u2 = kLight;
+    const FleeReach full = f.flood(-1);
+    CHECK(full.costAt(207) == 9);
+    CHECK(fleePath(full, 202, 207) == std::vector<int>{203, 204, 205, 206, 207});
+}
+
+TEST_CASE("fleeStepCost zeroes a ZOC-to-ZOC step more than one hex from the unit, even at full MP", "[stage44][flee]") {
+    // 00414e30's ZOC arm: both hexes ZOC and (MP < UNITTYPE MP or distance(D, the unit's hex) > 1).
+    FleeFixture f;
+    f.add(303, 1, 1);  // projects ZOC
+    const RuleTables t = f.tables();
+    for (int hex : {202, 203, 304}) REQUIRE(isZocHex(f.state, 0, hex, f.types, f.map));
+    REQUIRE(hexDistance(203, 202) == 1);
+    REQUIRE(hexDistance(304, 202) == 2);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, t).flee == 2);  // adjacent, full MP: allowed
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 8, t).flee == 0);  // below full MP
+    CHECK(fleeStepCost(f.state, 0, 203, 304, 9, t).flee == 0);  // full MP, but two hexes from the unit
+}
+
+TEST_CASE("walkFleePath refreshes stat9 after a walk and on a trivial stop", "[stage44][flee]") {
+    // 00467860 stored at entry (45c218) and at the tail (45cbaf); one refresh at the end gives that value.
+    for (int stop : {204, 202}) {
+        FleeFixture f;
+        f.state.units[0].stat9 = -7;
+        walkFleePath(f.state, 0, stop, f.tables(), std::nullopt);
+        BattleState expected = f.state;
+        expected.units[0].stat9 = -7;
+        refreshUnitMorale(expected, 0, f.tables());
+        CHECK(f.state.units[0].hexId == stop);
+        CHECK(f.state.units[0].stat9 != -7);
+        CHECK(f.state.units[0].stat9 == expected.units[0].stat9);
+    }
+}
+
+TEST_CASE("The flee flood refuses a naval mover a friendly-occupied hex", "[stage44][flee]") {
+    // 0045e900: class 11/12 against any friendly occupant; a land mover may join one (occupancy 2 refused).
+    FleeFixture f;
+    f.state.units[0].unitTypeIdx = 1;  // a frigate
+    f.hex(203).u12 = 1111111;          // all water
+    CHECK(f.flood().costAt(203) == 2);
+    f.add(203, 0, 0);
+    CHECK(f.flood().costAt(203) == 99999);
+    f.state.units[0].unitTypeIdx = 0;  // a land mover joins the friend
+    f.hex(203).u12 = 0;
+    CHECK(f.flood().costAt(203) == 2);
+}
+
+TEST_CASE("00415520 reads the naval flag: a frigate crosses water hexsides and not onto a .TMD land hex", "[stage44][flee]") {
+    FleeFixture f;
+    f.state.units[0].unitTypeIdx = 1;
+    f.hex(203).u12 = 1111111;  // every digit 1, the naval flag; 00415680 admits class 11 here outright (415730)
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 2);
+    f.map.terrainMods.resize(1);
+    f.map.terrainMods[0].raw = {0, 1, 0, 0, 0};
+    f.hex(203).terrModIdx = 0;
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 0);
+}
+
+TEST_CASE("fleeStepCost's Attack entry adds .TMD col 2 for a Range 0 weapon only", "[stage44][flee]") {
+    // 00414e30's Attack seed reads 00414bc0 with the unit's weapon Range: col 2 applies at Range 0.
+    FleeFixture f;
+    f.map.terrainMods.resize(1);
+    f.map.terrainMods[0].raw = {0, 0, 7, 0, 0};
+    f.hex(203).terrModIdx = 0;
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).attack == 11);  // empty table: Range 0
+    f.weapons.header = {"ID", "Range"};
+    f.weapons.rows = {{"1", "2"}};
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).attack == 4);
 }

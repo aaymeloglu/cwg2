@@ -362,11 +362,6 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
 
 namespace {
 
-bool enemyOccupied(const BattleState& state, int side, int hexId) {  // 0045d950: the cell's first occupant
-    const std::vector<int>& occupants = state.unitsAt(hexId);
-    return !occupants.empty() && state.units[size_t(occupants.front())].side != side;
-}
-
 // 0045e900(S, D, unit, mode 0, flee 1) (decomp; orders.md Stage 7 re-read): both hexes on the original map
 // (45e90e, 45e928); a naval mover refused by a friendly occupant (the strict-stacking flag [0x4f40f8] is
 // 0 outside 00491260's probe); occupancy 2 refused; with flee set an enemy hex refused; then 00414e30's
@@ -379,10 +374,11 @@ int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHex
     }
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const std::vector<int>& occupants = state.unitsAt(toHexId);
-    const bool enemy = enemyOccupied(state, unit.side, toHexId);
-    if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty() && !enemy) return kBlockedMoveCost;
-    if (occupants.size() > 1 && !enemy) return kBlockedMoveCost;
-    if (enemy) return kBlockedMoveCost;
+    // The original tests naval, then occupancy, then enemy, each of the first two only for a non-enemy
+    // occupant; every arm refuses, so testing enemy first is the same.
+    if (enemyOccupied(state, unit.side, toHexId)) return kBlockedMoveCost;
+    if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty()) return kBlockedMoveCost;
+    if (occupants.size() > 1) return kBlockedMoveCost;
     const int cost = fleeStepCost(state, unitIdx, fromHexId, toHexId, zocMp, tables).flee;
     return cost > 0 ? cost : kBlockedMoveCost;
 }

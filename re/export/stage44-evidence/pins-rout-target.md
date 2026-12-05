@@ -336,11 +336,17 @@ again. Equivalent: a min-queue on (cost, insertion sequence), a relaxation takin
   → cost 0. `0045cdd0` moves the unit's `+0x8c` onto each stepped hex, so the 00414e30 call of a step measures its ZOC
   distance from the unit's live hex: 1 after a taken step, 2 after a skipped one (which zeroes a ZOC-to-ZOC Flee
   whatever the MP).
-- **When a zero can occur on the decision path.** The flood refuses every ZOC-to-ZOC step except a first one taken with
-  MP ≥ UNITTYPE MP (its operand is MP − cost so far, and its distance test is from the origin). The flight MP is below
-  UNITTYPE MP for any MP ≥ 2, so only such a first step can be zeroed in the walk, and `00498000` then charges its
-  Attack entry (0 on most formation-0 rows → stop 99999 → no move). With a non-zero Attack entry the walk skips the
-  first step and, if the second costs > 0, the unit lands on `path[2]`, two hexes from its origin.
+- **A zero cannot occur on the executor's own path** (corrected in lane A's review; this replaced "When a zero can
+  occur on the decision path", which assumed the walk followed the decision flood's path). The executor walks the path
+  from its own flood (`45c296..45c2b9`: `0045d600` → `0045d5d0(unit, 0, −1, 0, 1)`), whose edges are priced by the
+  same `00414e30` for the same S and D. That flood's ZOC operand is the stored MP less the cost so far, never above
+  the walk's MP at that step (equal unless a 1 → 0 collapse, and a collapse leaves no budget for a further step). Its
+  distance test is from the origin, never nearer than the walk's live hex (one hex behind D after a taken step). So
+  every step the loop would zero, the flood has already refused; the skip is the loop's rule but unreachable here.
+  No path to the stop (`0045d650` gives n ≤ 1, a stop above the budget among them): `45c37f jle 45cb36`, which zeroes
+  a local, skips two network-only stores (`[0x5e069c]`) and joins `45cb64`, the tail (stat9 store), with no step.
+  `0045cc20` between (`45c2e6`) returns its n argument either way; `45c2f2..45c37c` runs only in a networked game
+  (`[0x5f4e58]`) or when attacking.
 - **The stat9 tail store** (`45cbaf` / `45cbc7`) is the join of every return through `45cb64` (the loop's exits at
   `45ca90`, `45cac7`, `45cad1`, `45cade`), so a flee move stores `00467860` at the hex it ends on, as any move does. The
   entry store (`45c218` / `45c22d`) is #112's, as for an ordinary move (movement_flow.cpp).
