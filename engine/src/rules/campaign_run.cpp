@@ -148,6 +148,12 @@ void commitBattleChoice(CampaignRun& run, const std::string& stem) {
 void closeEndedBattle(CampaignRun& run) {
     if (!run.endedBattle) throw std::logic_error("no ended battle is parked on the campaign");
     EndedBattle& ended = *run.endedBattle;
+    // 004ae240 at this battle's load (pins-armory-logic.md §7): the army's f24 zeroed, then marked from
+    // the battle's units, before the write-back marks them again. Nothing reads the army's f24 between
+    // the build and here (mid-battle the Armory marks the battle's own orgs), and the unit slots and
+    // their orgs are the build's, so running it at the battle end gives the Armory the original's
+    // flags, for a restored battle too.
+    rebuildFightFlags(run.army.orgs, ended.state, ended.inputs.scenarioLevel);
     ended.growthMen = writeBackUnits(run.army, ended.state, ended.inputs.scenarioLevel);  // 004adf70 units
     vacateStandIns(ended.state);                                                   // 004adf70
     run.report = runHospitalPass(ended.state, run.army, ended.inputs, ended.rng);  // 004ab480

@@ -473,3 +473,21 @@ TEST_CASE("a dismissal after growth keeps growth's u6..u8", "[stage42][corpus]")
     }
 }
 
+// --- A2: the fight flags are rebuilt for the Armory between battles (AL §7) ------------------------
+
+TEST_CASE("the battle end rebuilds the army's fight flags: a brigade that sat this battle out is unlisted",
+          "[stage42]") {
+    // Brigade 130 fought an earlier battle (its carried f24 is 1) but has no unit in this one.
+    CampaignRun run = parkedRun({dismissOrg(100, 0, {100, kNoneId, kNoneId}, 5100),
+                                 dismissOrg(120, 2, {100, kNoneId, 120}, 5120),
+                                 dismissOrg(130, 2, {100, kNoneId, 130}, 5130)},
+                                {dismissLeader(5100, 1006), dismissLeader(5120, 1008), dismissLeader(5130, 1008)}, 7,
+                                /*unitlessOrgId=*/130);
+    REQUIRE(run.army.orgs[2].f24 == 1);
+    closeEndedBattle(run);
+    CHECK(run.army.orgs[0].f24 == 0);
+    CHECK(run.army.orgs[1].f24 == 1);
+    CHECK(run.army.orgs[2].f24 == 0);
+    CHECK(armoryBrigades(run.army.orgs, dismissUnitTypes(), 0, -1, static_cast<ArmoryFilter>(1)) ==
+          std::vector<int>{1});
+}
