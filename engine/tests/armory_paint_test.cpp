@@ -95,15 +95,18 @@ std::unique_ptr<Bull1Armory> loadBull1OrSkip() {
     v.leaderRecords = &a->model->set.roster.leaders;
     v.ranks = &a->model->set.ranks;
     a->bonham = a->orgIndex(1002);
-    v.slotOrg = {a->orgIndex(1000), a->orgIndex(1001), a->bonham};
+    v.corpsOrg = a->orgIndex(1000);
+    v.divisionOrg = a->orgIndex(1001);
+    v.brigadeOrg = a->bonham;
 
     // The lists (AL §4, mode 0, side 0, the f24 brigades): corps Potomac and Shenandoah, one division
-    // under Potomac, 15 brigades under 1st Division, Bonham's first. Only the counts reach the paint
-    // (the thumbs at position 0, none for a one-entry list), so the other entries are placeholders.
-    v.corps = {v.slotOrg[0], v.slotOrg[0]};
-    v.divisions = {v.slotOrg[1]};
+    // under Potomac, 15 brigades under 1st Division, Bonham's first. Only the steppers reach the paint:
+    // pos 0 and max = count - 1, so no thumb for the one-entry division list. The entries are placeholders.
+    v.corps = {v.corpsOrg, v.corpsOrg};
+    v.divisions = {v.divisionOrg};
     v.brigades.assign(15, a->bonham);
     v.corpsPos = v.divisionPos = v.brigadePos = 0;
+    v.thumbMax = {1, 0, 14};
 
     // The cards and stock for Bonham's type and side in 1861, from 004ae460 / 004cde90 on BULL1's files
     // (re/export/stage42-evidence/armory_stock_check.py, whose Avail column matches capture 47's twelve):
@@ -339,7 +342,7 @@ TEST_CASE("corpus: the dismiss row draws between battles only, disabled for a di
     InterludeReport report;
     report.orgDeltas.resize(a->model->set.roster.orgs.size());
     report.leaderDeltas.resize(a->model->state.leaders.size());
-    report.orgDeltas[size_t(a->view.slotOrg[1])].dismissed = true;
+    report.orgDeltas[size_t(a->view.divisionOrg)].dismissed = true;
     a->view.midBattle = false;
     a->view.deltas = &report;
     a->view.pressedControl = 7 + 2;
@@ -360,11 +363,11 @@ TEST_CASE("corpus: the ratings box shows raw values, olive and red deltas at +0x
     InterludeReport report;
     report.orgDeltas.resize(a->model->set.roster.orgs.size());
     report.leaderDeltas.resize(a->model->state.leaders.size());
-    const int corpsCmdr = a->model->state.orgs[size_t(a->view.slotOrg[0])].commanderIdx;
+    const int corpsCmdr = a->model->state.orgs[size_t(a->view.corpsOrg)].commanderIdx;
     REQUIRE(corpsCmdr >= 0);
     report.leaderDeltas[size_t(corpsCmdr)].u6 = 3;     // olive
     report.leaderDeltas[size_t(corpsCmdr)].heal = -4;  // red, Hlth has one too
-    report.orgDeltas[size_t(a->view.slotOrg[1])].dismissed = true;
+    report.orgDeltas[size_t(a->view.divisionOrg)].dismissed = true;
     a->view.deltas = &report;
     a->view.slotPortrait = {false, false, true};
     IndexedFramebuffer fb;

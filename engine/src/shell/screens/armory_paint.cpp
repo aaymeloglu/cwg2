@@ -162,6 +162,12 @@ int unitTypeInt(const ArmoryView& v, const OrgRecord& org, const char* header, i
     return row < 0 ? fallback : cellIntAt(*v.unitTypes, row, findColumn(*v.unitTypes, header), fallback);
 }
 
+// [0x515470/74/78]: slot k's org index, -1 for none.
+int slotOrg(const ArmoryView& v, int k) {
+    const int orgs[3] = {v.corpsOrg, v.divisionOrg, v.brigadeOrg};
+    return orgs[k];
+}
+
 const OrgRecord* orgAt(const ArmoryView& v, int org) {
     if (!v.orgs || org < 0 || size_t(org) >= v.orgs->size()) return nullptr;
     return &(*v.orgs)[size_t(org)];
@@ -194,7 +200,7 @@ int leaderPortrait(const ArmoryView& v, int idx) {
 
 ArmoryDerived armoryDerive(const ArmoryView& v) {
     ArmoryDerived d;
-    const OrgRecord* brigade = orgAt(v, v.slotOrg[2]);
+    const OrgRecord* brigade = orgAt(v, v.brigadeOrg);
     if (!brigade || !v.weapons) return d;
     d.currentWeapon = armoryCurrentWeapon(*brigade, *v.weapons);
     if (v.selectedCard >= 0 && size_t(v.selectedCard) < v.cards.size()) {
@@ -285,7 +291,7 @@ void ArmoryPainter::paint(const ArmoryView& v, const ArmoryDerived& d, IndexedFr
 
     // 2. With a brigade: the page's cards, the arrows that can page, the current gun and its stat box.
     const int count = int(v.cards.size());
-    if (orgAt(v, v.slotOrg[2])) {
+    if (orgAt(v, v.brigadeOrg)) {
         for (int pos = v.page; pos < std::min(v.page + kCardsPerPage, count); ++pos) drawCard(fb, v, d, pos);
         if (v.page > 0) sprite(fb, v.pressedControl == kCtlPrev ? kInsetRightArrow : kPrevArrow, kPrevArrowX, kArrowY);
         if (v.page + kCardsPerPage < count)
@@ -308,7 +314,7 @@ void ArmoryPainter::paint(const ArmoryView& v, const ArmoryDerived& d, IndexedFr
     // 5. The leader slots and the dismiss buttons (004cd3c0).
     drawLeaderSlots(fb, v, d);
     // 6. The brigade's stat block: the compact plate and 004cc540, or 004ceb10.
-    if (orgAt(v, v.slotOrg[2])) {
+    if (orgAt(v, v.brigadeOrg)) {
         if (v.brigadeExpanded) drawExpandedBlock(fb, v, d);
         else drawCompactStrip(fb, v, d);
     }
@@ -338,7 +344,7 @@ void ArmoryPainter::drawCard(IndexedFramebuffer& fb, const ArmoryView& v, const 
     font.drawTextPreserveClipped(fb, cx + 5, cy + 0x1e, weaponString(v, w, "Weapon Name"), cx + 0x71);
     // 4. 004ccc50: "%s %d" of string 718 and 004ce1f0(w), the stock when the weapon's type and side are the
     // brigade's, else 0.
-    const OrgRecord* brigade = orgAt(v, v.slotOrg[2]);
+    const OrgRecord* brigade = orgAt(v, v.brigadeOrg);
     const CompactWeapon* cw = weaponAt(v, w);
     const bool ours = brigade && cw && cw->unitTypeId == brigade->unitTypeId && cw->side == brigade->side;
     const int avail = ours && size_t(w) < v.stock.size() ? v.stock[size_t(w)] : 0;
@@ -401,7 +407,7 @@ void ArmoryPainter::drawPrices(IndexedFramebuffer& fb, const ArmoryView& v, cons
 // 004cd3c0, AP §6.1.
 void ArmoryPainter::drawLeaderSlots(IndexedFramebuffer& fb, const ArmoryView& v, const ArmoryDerived&) const {
     for (int k = 0; k < 3; ++k) {
-        const int org = v.slotOrg[size_t(k)];
+        const int org = slotOrg(v, k);
         if (!orgAt(v, org)) continue;
         // The corps and division strips draw in mode 0 only (4cd3d0, 4cd543); the brigade's always (4cd6e4).
         if (k == 2 || v.filter == ArmoryFilter::kChain) sprite(fb, kSlotStrip, kSlotStripX[k], kSlotY);
@@ -430,7 +436,7 @@ void ArmoryPainter::drawLeaderSlots(IndexedFramebuffer& fb, const ArmoryView& v,
     // table's dismissed flag; an org of -1 fails it (AS §3.2, "Dismiss with nothing selected").
     if (v.midBattle) return;
     for (int k = 0; k < 3; ++k) {
-        const int org = v.slotOrg[size_t(k)];
+        const int org = slotOrg(v, k);
         const bool gate = v.deltas && org >= 0 && size_t(org) < v.deltas->orgDeltas.size() &&
                           !v.deltas->orgDeltas[size_t(org)].dismissed;
         const int id = !gate ? kDismissDisabled : v.pressedControl == kCtlDismissFirst + k ? kDismissPressed : kDismiss;
@@ -483,7 +489,7 @@ void ArmoryPainter::drawRatingsBox(IndexedFramebuffer& fb, const ArmoryView& v, 
 // The compact plate and 004cc540 (+004cca60, 004ccb70), AP §7.1: the battle strip from the org record,
 // with the campaign side's cells, the battle tiers by day, and the four differences marked.
 void ArmoryPainter::drawCompactStrip(IndexedFramebuffer& fb, const ArmoryView& v, const ArmoryDerived& d) const {
-    const int org = v.slotOrg[2];
+    const int org = v.brigadeOrg;
     const OrgRecord& o = *orgAt(v, org);
     const int side = v.side;
     const int sx = kStripX, sy = kStripY;
@@ -537,7 +543,7 @@ void ArmoryPainter::drawCompactStrip(IndexedFramebuffer& fb, const ArmoryView& v
 
 // 004ceb10, AP §7.2 (bytes, raw-4ceb10.txt): the battle expanded block from the org record.
 void ArmoryPainter::drawExpandedBlock(IndexedFramebuffer& fb, const ArmoryView& v, const ArmoryDerived& d) const {
-    const int org = v.slotOrg[2];
+    const int org = v.brigadeOrg;
     const OrgRecord& o = *orgAt(v, org);
     const int sx = kStripX, sy = kStripY;
     const FontAtlas& font = *smallFont_;
@@ -601,15 +607,14 @@ void ArmoryPainter::drawExpandedBlock(IndexedFramebuffer& fb, const ArmoryView& 
     if (o.raw.size() > 2) menuFont_->drawTextPreserve(fb, sx + kStripNameX, sy + kStripNameY, o.raw[2]);
 }
 
-// FUN_00448120 over the three widgets (AS §2.2): the thumb only, at y + 9 + 30*pos/range, none when the range
-// is 0. Lists 0 and 1 only in mode 0. The range is max - min = the list's count - 1 (0 when empty).
+// FUN_00448120 over the three widgets (AS §2.2, AP §6.4): the thumb only, at y + 9 + 30*pos/max (min is 0),
+// none when max is 0. Lists 0 and 1 only in mode 0.
 void ArmoryPainter::drawListThumbs(IndexedFramebuffer& fb, const ArmoryView& v) const {
-    const std::vector<int>* lists[3] = {&v.corps, &v.divisions, &v.brigades};
     for (int k = 0; k < 3; ++k) {
         if (k < 2 && v.filter != ArmoryFilter::kChain) continue;
-        const int range = std::max(int(lists[k]->size()) - 1, 0);
-        if (range == 0) continue;
-        sprite(fb, kThumb, kListX[k], kListY + kThumbTop + kThumbTravel * v.thumbPos[size_t(k)] / range);
+        const int max = v.thumbMax[size_t(k)];
+        if (max == 0) continue;
+        sprite(fb, kThumb, kListX[k], kListY + kThumbTop + kThumbTravel * v.thumbPos[size_t(k)] / max);
     }
 }
 
