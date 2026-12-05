@@ -236,9 +236,9 @@ void applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, cons
 //     [0x4f2794] == 0 (bytes, 497b38), so it is the half-start sweep's (inferred): the stand-in's empty
 //     search. Its [0x4f9ef8] == 0 gate reads the last attack's friendly-fire flag, which the port does
 //     not keep (port bound: taken as 0).
-//   - 497829 (mode 3) is the deletion of a unit that has reached its flee target (00497eb0: the unit
-//     record's +0xd4 sub-record, +0x10 flee state and +0x14 target hex; decomp). The port has no flee
-//     target, so it is not carried (#45, the 00497760 port).
+//   - 497829 (mode 3) is the deletion of a unit that has reached its flee target (00497eb0: +0xe4 flee
+//     state, +0xe8 target hex; bytes 497ece/497ef6). The port has no flee target, so it is not carried
+//     (#45, the 00497760 port).
 WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex, bool wrapper) {
     if (!wrapper) return WeaponCapture::kHalfMen;
     return directionToward(targetHex, attackFromHex) ? WeaponCapture::kHalfMen : WeaponCapture::kEighthMen;
@@ -287,7 +287,8 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // back on the map undeleted; 0048c510's exchange-2 tail (48dd0a) also skips a flagged
     // trapped slot and never deletes it. The port zeroes the men here, the slot sits out
     // exchange 2 (melee_resolution.cpp resolveDefenders) and the tail always deletes it. 00462190 still reads the men (menBeforeRemoval). Until the tail, its
-    // +0x8c reads -1 (BattleState::recordHexId, #91).
+    // +0x8c reads -1 (BattleState::recordHexId, #91). The original's re-resolved slot can be trapped
+    // again and credit its weapon cost a second time at 498dc8; the port credits it once (below).
     // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;

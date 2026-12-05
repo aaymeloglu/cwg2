@@ -15,6 +15,7 @@
 #include "rules/turn.h"
 #include "rules_test_util.h"
 #include "shell/headless_battle.h"
+#include "shell/screens/report_screen.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -139,6 +140,12 @@ TEST_CASE("the battle end settles once, at the result screen, on a standalone ba
 
     s.devOpenEndgameReport(h.ctx);  // a turn-limit end: no scaling
     CHECK(s.model().state.losses.weaponCostCaptured == std::array<int, 2>{1850, 4026});
+    // The endgame report paints the settled pair (004306e0 in WM_PAINT, after 00430da0 in WM_CREATE).
+    const auto* report = dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(s));
+    REQUIRE(report != nullptr);
+    REQUIRE(report->rows()[7].label == "Weapon Cost Captured");
+    CHECK(report->rows()[7].conf == 1850);
+    CHECK(report->rows()[7].uni == 4026);
     BattleScreenTestApi::reopenResultScreenForTest(s, h.ctx);
     CHECK(s.model().state.losses.weaponCostCaptured == std::array<int, 2>{1850, 4026});
     CHECK(s.endedBattle().state.losses.weaponCostCaptured == std::array<int, 2>{1850, 4026});
