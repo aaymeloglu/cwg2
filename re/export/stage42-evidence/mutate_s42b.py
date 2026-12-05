@@ -23,6 +23,9 @@ ADJ = "    return directionToward(targetHex, attackFromHex) ? WeaponCapture::kHa
 FAV = "    constexpr double kEarlyFinishFavouredScale = 1.25;  // [0x4ea100]\n"
 OTH = "    constexpr double kEarlyFinishOtherScale = 0.75;     // [0x4ea108]\n"
 POOL = "    money[0] += state.supplyPool[0];  // [0x4ec194]\n    money[1] += state.supplyPool[1];  // [0x4ec198]\n"
+SETTLE = ("    if (!capturedWeaponsSettled_) {\n        capturedWeaponsSettled_ = true;\n"
+          "        settleCapturedWeapons(model_.state, model_.playerSide, endTotalTurns_, endEarlyFinish_);\n    }\n")
+REPORT_IN = "    ReportInputs in = buildReportInputs(ReportMode::kEndgame, endTotalTurns_);\n"
 MUTANTS = {
     # the four sites (497829 is not carried: no port counterpart)
     "casualty-site-dropped": (F, [(COMBAT, CASUALTY, "")]),                                        # 462b3a
@@ -39,6 +42,9 @@ MUTANTS = {
     "pool-add-dropped": (F, [(TURN, POOL, "")]),
     "settle-once-guard-removed": (F, [(BATTLE, "    if (!capturedWeaponsSettled_) {\n", "    if (true) {\n")]),
     "settle-loses-early-finish": (F, [(BATTLE, "    endEarlyFinish_ = ef;\n", "")]),
+    # the settle precedes the report's inputs (004306e0 paints the settled pair)
+    "settle-after-report-inputs": (F, [(BATTLE, SETTLE, ""),
+                                       (BATTLE, REPORT_IN, REPORT_IN + SETTLE)]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
