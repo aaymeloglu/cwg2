@@ -117,8 +117,11 @@ Every `rebuildFightFlags` call site stays inside `rules/`: the seed, the reload 
 `shell/campaign_flow.cpp` belongs to lane C.
 
 - **A1. `yearIndexAtTurn`** in `gamedata/turn_schedule.*` (AL §3, §13). The test: STONES1..5 across Dec 31 1862.
-- **A2. `rebuildFightFlags`** (`004ae240`, AL §7). It is called at every campaign battle build: after `seedArmy`,
-  after `reloadRoster`, and on restore (idempotent). The standalone variant computes from orgs and units (ruling 7).
+- **A2. `rebuildFightFlags`** (`004ae240`, AL §7). Amended during lane A: it runs at the start of
+  `closeEndedBattle`, before `writeBackUnits`, over every unit slot of the ended battle at its scenario level. No
+  build entry into `rules/` has the scenario level. Army f24 has no reader between a battle's build and its close,
+  and a restored battle also closes there, so the Armory sees the original's zero → marks → write-back → OR. The
+  mid-battle screen computes the marks from the battle's own units (ruling 7).
 - **A3. The rules,** filling the seam's stubs:
   - stock (`004ae460`, `ceilAwaySlack`, K = 0.01);
   - the corps, division and brigade lists (`004ae6f0/790/830`) and the cascade's selection rules (AS §2.3);
