@@ -1,0 +1,14 @@
+== 2026-12-04 20:05 at 1460d0c (lane A)
+baseline [stage42]: 17 test cases pass
+stock-truncates: killed by armory_test.cpp
+lists-ignore-f24: killed by armory_test.cpp
+purchase-refuses-zero: killed by armory_test.cpp
+cards-no-current: killed by armory_test.cpp
+f18-switch-ignored: killed by armory_test.cpp, leader_replacement_test.cpp
+dismiss-writes-f18: killed by armory_test.cpp
+gate-ignores-dismissed: killed by armory_test.cpp
+dismissed-not-set: killed by armory_test.cpp
+mirror-misses-u7: killed by armory_test.cpp
+marks-not-zeroed: killed by armory_test.cpp
+year-walk-day-late: killed by armory_test.cpp
+close-skips-fight-flags: killed by armory_test.cpp
