@@ -153,13 +153,17 @@ TEST_CASE("The flee flood prices a step into either combat hex at 99999 during a
     CHECK(inAttack.costAt(204) == 6);  // via 303, 304 or 103, 104
 }
 
-TEST_CASE("The flee flood's budget: 1000 or UNITTYPE MP, and occupancy 2 refused", "[stage44][flee]") {
+TEST_CASE("The flee flood's budget: 1000 or UNITTYPE MP; the original map; occupancy 2 refused", "[stage44][flee]") {
     FleeFixture f;
     f.state.units[0].mp = 2;  // the budget -1 reads UNITTYPE MP (9), not the live MP
     const FleeReach full = f.flood(-1);
     CHECK(full.costAt(206) == 8);
     CHECK(full.costAt(207) == 99999);  // 10 > 9
     CHECK(f.flood().costAt(207) == 10);
+    // Column 7 and row 8 lie inside the map's bounds but off the original map (00475620 on both hexes).
+    CHECK(f.flood().costAt(602) == 8);
+    CHECK(f.flood().costAt(702) == 99999);
+    CHECK(f.flood().costAt(208) == 99999);
     f.add(203, 0, 0);
     f.add(203, 0, 0);
     CHECK(f.flood().costAt(203) == 99999);
