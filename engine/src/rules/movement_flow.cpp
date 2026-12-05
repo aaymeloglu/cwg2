@@ -472,8 +472,9 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 //   - PORT BOUND (Stage 44 ruling 1): the executor floods again (0045d600 -> 0045d5d0(unit, 0, -1, 0, 1):
 //     budget UNITTYPE MP, the flight MP as ZOC operand) and walks that path. The port walks the decision
 //     flood's path, which can differ only by the budget and on a first ZOC-to-ZOC step.
-//   - Per step i, S = path[i] and D = path[i+1]: cost = 00414e30's Flee entry (45c505, 45c51b); both S and
-//     D ZOC and MP < UNITTYPE MP -> 0 (45c52f..45c5a9). A zero-cost step is skipped, not a stop: the
+//   - Per step i, S = path[i] and D = path[i+1]: cost = 00414e30's Flee entry (45c505, 45c51b). The loop's
+//     own zero, both S and D ZOC and MP < UNITTYPE MP (45c52f..45c5a9), is not repeated here: 00414e30 has
+//     already zeroed Flee for the same S, D and MP. A zero-cost step is skipped, not a stop: the
 //     refusal sound, then the loop goes on to the next pair (45c5ab..45c5d2 -> 45c975 -> 45ca62), with
 //     the unit left behind on its hex. MP - cost < 0 stops (45c5d7..45c5ef). Otherwise the MP is debited
 //     and 1 collapses to 0 (45c617, 45c665), 0045cdd0 moves the unit onto D (its +0x8c, which the next
@@ -491,13 +492,9 @@ int walkFleePath(BattleState& state, int unitIdx, const FleeReach& decisionReach
     const int origin = unit.hexId;
     if (stopHexId == origin || stopHexId == -1 || stopHexId == kBlockedMoveCost) return origin;
 
-    const std::optional<int> fullMp = configuredUnitFullMp(unit, tables.unitTypes);
     int from = origin;
     for (const int to : fleePath(decisionReach, origin, stopHexId)) {
-        int cost = fleeStepCost(state, unitIdx, from, to, unit.mp, tables).flee;
-        if (isZocHex(state, unit.side, from, tables.unitTypes, tables.map) &&
-            isZocHex(state, unit.side, to, tables.unitTypes, tables.map) && (!fullMp || unit.mp < *fullMp))
-            cost = 0;
+        const int cost = fleeStepCost(state, unitIdx, from, to, unit.mp, tables).flee;
         if (cost != 0) {
             if (unit.mp - cost < 0) break;
             unit.mp = mpAfterDebit(unit.mp, cost);
