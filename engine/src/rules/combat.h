@@ -998,6 +998,8 @@ struct AttackResult {
     int attackerTrappedStrength = 0;
     // 00497760's notices raised during this attack, in order (Stage 44, #45).
     std::vector<RoutNotice> routNotices;
+    // One entry per 00497760 call, in call order (presentation).
+    std::vector<RoutFlight> routFlights;
     // count of leader-casualty rolls that landed at all, INCLUDING the 61-99
     // "no effect, no notice" band (combat.md's leader-replacement section) --
     // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS

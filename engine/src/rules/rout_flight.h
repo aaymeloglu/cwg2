@@ -88,4 +88,18 @@ int stopHexAlongPath(const BattleState& state, int unitIdx, std::span<const int>
 // 00498000(unit, path, n, 1): stopHexAlongPath on fleeStepCost.
 int fleeStopHex(const BattleState& state, int unitIdx, std::span<const int> path, int mp, const RuleTables& tables);
 
+// One 00497760 call, for presentation (Stage 44 lane B): which exit it took, and the hexes. The
+// clip action 3 (00403650, 497cdc) plays only for kFled inside an attack; the rout voice (45c3f3)
+// only when the executor ran (stopHexId != kNoFleeTarget && stopHexId != fromHexId, 497d45..497d68);
+// the camera (004b7660) centres on the unit before the walk. stopHexId is 00498000's result, toHexId
+// the hex after walkFleePath. Appended once per call, in call order.
+enum class RoutExit { kFled, kEarlyDelete, kNoPathRemoval };
+struct RoutFlight {
+    int unitIdx = -1;
+    RoutExit exit = RoutExit::kFled;
+    int fromHexId = -1;
+    int stopHexId = kNoFleeTarget;
+    int toHexId = -1;
+};
+
 }  // namespace cwg2
