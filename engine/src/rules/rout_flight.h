@@ -71,6 +71,41 @@ struct FleeDecision {
 };
 FleeDecision decideFleeTarget(BattleState& state, int unitIdx, const FleeReach& reach, const RuleTables& tables);
 
+// ---- The body (pins-rout-body.md §1-§4) ----
+
+// One 00497760 call, for presentation (Stage 44 lane B): which exit it took, and the hexes. The
+// clip action 3 (00403650, 497cdc) plays only for kFled inside an attack; the rout voice (45c3f3)
+// only when the executor ran (stopHexId != kNoFleeTarget && stopHexId != fromHexId, 497d45..497d68);
+// the camera (004b7660) centres on the unit before the walk. stopHexId is 00498000's result, toHexId
+// the hex after walkFleePath. Appended once per call, in call order.
+enum class RoutExit { kFled, kEarlyDelete, kNoPathRemoval };
+struct RoutFlight {
+    int unitIdx = -1;
+    RoutExit exit = RoutExit::kFled;
+    int fromHexId = -1;
+    int stopHexId = kNoFleeTarget;
+    int toHexId = -1;
+};
+
+// 00497760's three exits: kEarlyDelete returns -1 (at its flee target on entry: off the field,
+// 497855), kNoPathRemoval 0 (half start only, no path: surrendered, 497c85), kFled 1 (the flight,
+// which may not move, 497e97). A removal's toHexId is the unit's last hex.
+struct RoutFlightResult {
+    RoutFlight record;
+    // 00494750's supply arm: the flight's 497dad in an attack (counter `mode`), or the no-path
+    // removal's 497c21. The caller adds an attack's credit to AttackResult::supplyCaptured[mode].
+    int supplyCaptured = 0;
+    // An early delete inside an attack: the men 00462190 still reads at the wrapper tail (#224).
+    int menBeforeRemoval = 0;
+    std::vector<RoutNotice> notices;
+};
+// 00497760(unit, mode). `attack` is the attack it runs inside (g_AttackInProgress [0x4f2794] set, and
+// the flood's two combat hexes); nullptr at half start (00497f60). `mode` (p2) has one live effect,
+// the Supply cell 497dad credits (body headline 6), so it is the caller's: it adds supplyCaptured to
+// that cell.
+RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, const FleeAttackHexes* attack,
+                                   const RuleTables& tables);
+
 // ---- The stop hex (pins-rout-target.md §3) ----
 
 // 00498000(unit, path, n, flee). `path` is 0045d650's buffer: the unit's hex first, then each hex
@@ -87,19 +122,5 @@ int stopHexAlongPath(const BattleState& state, int unitIdx, std::span<const int>
                      const PathStepCost& stepCost, bool fleeFlag, const RuleTables& tables);
 // 00498000(unit, path, n, 1): stopHexAlongPath on fleeStepCost.
 int fleeStopHex(const BattleState& state, int unitIdx, std::span<const int> path, int mp, const RuleTables& tables);
-
-// One 00497760 call, for presentation (Stage 44 lane B): which exit it took, and the hexes. The
-// clip action 3 (00403650, 497cdc) plays only for kFled inside an attack; the rout voice (45c3f3)
-// only when the executor ran (stopHexId != kNoFleeTarget && stopHexId != fromHexId, 497d45..497d68);
-// the camera (004b7660) centres on the unit before the walk. stopHexId is 00498000's result, toHexId
-// the hex after walkFleePath. Appended once per call, in call order.
-enum class RoutExit { kFled, kEarlyDelete, kNoPathRemoval };
-struct RoutFlight {
-    int unitIdx = -1;
-    RoutExit exit = RoutExit::kFled;
-    int fromHexId = -1;
-    int stopHexId = kNoFleeTarget;
-    int toHexId = -1;
-};
 
 }  // namespace cwg2

@@ -13,6 +13,7 @@
 #include "rules/org_chart.h"           // commandingHqNearInLine
 #include "rules/los.h"            // buildLosLine (004337d0)
 #include "rules/movement.h"
+#include "rules/rout_flight.h"
 #include "rules/rule_tables.h"
 #include "rules/stat_roller.h"
 
@@ -236,43 +237,27 @@ int applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, const
     return captured;
 }
 
-// The 00497760 stand-in's supply (Andy's ruling 1, Stage 43): 00497760's flee arrival inside an attack
-// ([0x4f2794] != 0, 497d79) reads and zeroes the routed unit's whole supply (497d98..497da6), then
-// 00494750(unit, supply, 1, 0, p2) (497dad) credits it to the enemy. The port has no 00497760 (#45) and no
-// flee move: the unit stays where 00498be0 / 00498990 left it. Port bound: 00497760's early delete of a unit
-// already at its flee target (00497eb0), which credits nothing, cannot arise without a flee target.
-int surrenderRoutedSupply(BattleState& state, int unitIdx, const RuleTables& t) {
-    BattleUnit& unit = state.units[size_t(unitIdx)];
-    const int count = unit.supply;
-    unit.supply = 0;
-    return captureSupply(state, unitIdx, count, t.weapons);
+// 00497760 at an in-attack site: the flight's supply credit joins the resolution's.
+void runRoutFlight(BattleState& state, int unitIdx, FleeAttackHexes attack, const RuleTables& t,
+                   MoraleOutcomeResult& out) {
+    out.flight = executeRoutFlight(state, unitIdx, &attack, t);
+    out.supplyCaptured += out.flight->supplyCaptured;
 }
 
-// The weapon-cost mode 00494750 is called with when a unit is removed with no retreat (captureWeaponCost):
-// - 00498be0 (a wrapper): 498dc8 passes 2, surrendered, when 004748a0(g_ComboDefenderHex,
-//   g_ComboAttackerHex) holds (498d0a; the string-31 branch), else 3, destroyed (498daf).
-// - The half-start stand-in for 00497760: 00497760 removes a unit at two sites (bytes, decomp).
-//   - 497c21 (mode 2) is the surrender when the flee finds no path. Its block needs g_AttackInProgress
-//     [0x4f2794] == 0 (bytes, 497b38), so it is the half-start sweep's (inferred): the stand-in's empty
-//     search. Its [0x4f9ef8] == 0 gate reads the last attack's friendly-fire flag, which the port does
-//     not keep (port bound: taken as 0).
-//   - 497829 (mode 3) is the deletion of a unit that has reached its flee target (00497eb0: +0xe4 flee
-//     state, +0xe8 target hex; bytes 497ece/497ef6). The port has no flee target, so it is not carried
-//     (#45, the 00497760 port).
-WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex, bool wrapper) {
-    if (!wrapper) return WeaponCapture::kHalfMen;
+// The weapon-cost mode 00494750 is called with when 00498be0 removes a unit with no retreat
+// (captureWeaponCost): 498dc8 passes 2, surrendered, when 004748a0(g_ComboDefenderHex,
+// g_ComboAttackerHex) holds (498d0a; the string-31 branch), else 3, destroyed (498daf).
+WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex) {
     return directionToward(targetHex, attackFromHex) ? WeaponCapture::kHalfMen : WeaponCapture::kEighthMen;
 }
 
-// The search and its two outcomes. `wrapperRolls` (the found branch's roll inputs) is
-// non-null on the wrappers' 00498be0 path (resolveMoraleOutcome) and null for the
-// half-start stand-in, whose original counterpart is 00497760, not 00498be0 (WATCH S15-B5).
-// `targetHex` is g_ComboDefenderHex (0x519e70): 00498be0 searches from it, not from the unit's
+// 00498be0's search and its two outcomes, for its wrapper callers (the found branch's roll inputs
+// `rolls`). `targetHex` is g_ComboDefenderHex (0x519e70): 00498be0 searches from it, not from the unit's
 // hex (498c6b..498c87: 0048ab80(unit, [0x519e70], [0x519e74], mode)). The two differ only for a
 // defender resolved again in exchange 2 after it moved in exchange 1 (audit F5). `sameSide` gates
 // the found branch's supply credit (applyFoundBranch).
 RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex, int targetHex,
-                                   const RuleTables& t, const StatRollInputs* wrapperRolls, bool sameSide) {
+                                   const RuleTables& t, const StatRollInputs& rolls, bool sameSide) {
     RetreatResolution result;
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const std::optional<int> hex = topLevelSearch(state, unitIdx, targetHex, attackFromHex, attackFromHex, t);
@@ -281,7 +266,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // by the caller.
     if (hex && *hex != unit.hexId && *hex != targetHex) {
         unit.attackedFromDir = {};  // 4946c0 and 498f94..498fa9
-        if (wrapperRolls) result.supplyCaptured = applyFoundBranch(state, unitIdx, t, *wrapperRolls, sameSide);
+        result.supplyCaptured = applyFoundBranch(state, unitIdx, t, rolls, sameSide);
         state.moveUnit(unitIdx, *hex);  // 0044d710 -> 0045c1e0
         // 0045c1e0's tail stores a refreshed stat9 for the mover at the hex it ends on (45cbaf /
         // 45cbc7, #104), whichever caller: 44d78b (this retreat) and 497d68 (00497760's flee) too.
@@ -313,32 +298,22 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
-    captureWeaponCost(state, unitIdx, unit.men, trappedCaptureMode(targetHex, attackFromHex, wrapperRolls != nullptr),
+    captureWeaponCost(state, unitIdx, unit.men, trappedCaptureMode(targetHex, attackFromHex),
                       t.weapons);  // on the men before the zero below
-    // 00494750(unit, supply, 1, mode, 0): the whole supply, on the men before the zero. 498dc8 (ungated) leaves
-    // the supply as it is; 497c21 (gated on [0x4f9ef8], the last 0048e740's flag, taken as 0: see
-    // trappedCaptureMode) zeroes it first (497bc3/497bc5), which an
-    // evicted unit cannot show. The half-start's credit reaches no report cell: the next attack's CR 1 zeroes
-    // [0x6026cc] before anything reads it.
+    // 00494750(unit, supply, 1, mode, 0) (498dc8, ungated): the whole supply, on the men before the zero; the
+    // supply itself is left as it is.
     result.supplyCaptured = captureSupply(state, unitIdx, unit.supply, t.weapons);
     unit.men = 0;
     unit.outcomeCode = kOutcomeRemoved;
     state.evictUnit(unitIdx);
     // A wrapper deletes the unit only at its tail (0046c670, 48b7da/48b7e4 and the
     // matching sites), after every leader roll; resolveAttack clears this at its end.
-    if (wrapperRolls) state.removalsPendingThisAttack.push_back(unitIdx);
+    state.removalsPendingThisAttack.push_back(unitIdx);
     result.destroyed = true;
     return result;
 }
 
 }  // namespace
-
-RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
-                                          MoraleOutcome outcome, const RuleTables& t) {
-    if (outcome == MoraleOutcome::kStandFast) return {};
-    return retreatOrDestroy(state, unitIdx, attackFromHex, state.units[size_t(unitIdx)].hexId, t, nullptr,
-                            /*sameSide=*/false);
-}
 
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
                                                   int targetHex, const RuleTables& t, const StatRollInputs& rolls,
@@ -351,7 +326,7 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
     // the trapped branch alike (Q6). In the ranged port this still precedes the port's
     // return round, which the original does not have: accepted, WATCH S15-B3.
     if (slotOutcome == 2) collapseRoutedUnit(state.units[size_t(unitIdx)]);
-    const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, &rolls, sameSide);
+    const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, rolls, sameSide);
     out.morale.retreat = retreat;
     out.morale.supplyCaptured = retreat.supplyCaptured;
     if (retreat.destroyed) {
@@ -363,8 +338,10 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
         out.morale.kind = slotOutcome == 2 ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
         out.morale.retreatHexId = retreat.destinationHexId;
         // A routed defender's 00497760(D, 0) follows its 00498be0 at every wrapper site (48b598, 48c1a6,
-        // 48cf2f, 48db47, 48e531, 48f402); its supply goes to counter 0.
-        if (slotOutcome == 2) out.morale.supplyCaptured += surrenderRoutedSupply(state, unitIdx, t);
+        // 48cf2f, 48db47, 48e531, 48f402), guarded by the slot still being 2 (a trapped slot is 5), inside
+        // the wrapper's lifted window, before the next slot's 00498be0 (pins-rout-body.md §7). Its supply
+        // credit goes to counter 0 (mode 0).
+        if (slotOutcome == 2) runRoutFlight(state, unitIdx, {awayFromHex, targetHex}, t, out.morale);
     }
     return out;
 }
@@ -448,10 +425,8 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
     out.retreatHexId = where.hexId;
     if (slot == 2) {
         out.kind = CombatOutcomeKind::kRout;
-        // 00498990 and 00497550 never write +0xa4..+0xa9; an outcome-2 attacker goes on to the
-        // unported 00497760, which clears them (497d71). Port bound: cleared here.
-        attacker.attackedFromDir = {};
-        out.supplyCaptured = surrenderRoutedSupply(state, attackerIdx, t);  // 00497760(A, 1) at 498bbd
+        // 498bb4..498bc6: 00497760(A, 1) after the re-place. Its supply credit goes to counter 1 (mode 1).
+        runRoutFlight(state, attackerIdx, {attackerHex, defenderHex}, t, out);
     } else if (slot == 1) {
         out.kind = CombatOutcomeKind::kRetreat;
         // 498b21: slot outcome still 1. The string-29 NOTICE (498b40..498b53) is the

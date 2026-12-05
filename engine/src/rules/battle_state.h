@@ -104,7 +104,7 @@ struct BattleUnit {
     // Writers: a rout -> 2 (the do_the_combat wrappers' `==2` stores, Q6,
     // retreat.cpp's collapse before the search); 00498990 step 3 -> 2 (498a70,
     // retreat.cpp relocateBrokenAttacker); a trapped retreat -> 5 (00498be0
-    // 498e1f, retreat.cpp resolveRetreatOrDestroy); a rally -> 0, automatic
+    // 498e1f, retreat.cpp retreatOrDestroy), 00497760's removals -> 5 (rout_flight.cpp); a rally -> 0, automatic
     // (orders.cpp sweepRoutedUnitsForRally) or manual 'Y'
     // (orders::commitManualRally), both ports of input_ApplyRallyCommand
     // 0044c850. state_ResetUnitsForNewTurn never clears this field (#20): a

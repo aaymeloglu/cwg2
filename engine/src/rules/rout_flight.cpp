@@ -3,6 +3,8 @@
 #include <cstddef>
 
 #include "gamedata/map.h"
+#include "rules/combat.h"         // captureSupply, captureWeaponCost (00494750)
+#include "rules/combat_basics.h"  // roundHalfAway (00475250)
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 #include "rules/org_chart.h"      // commandingHqUnit (0044acf0)
 #include "rules/retreat.h"        // admitsUnit (004dca30)
@@ -188,6 +190,137 @@ int stopHexAlongPath(const BattleState& state, int unitIdx, std::span<const int>
         if (j == n) return kNoFleeTarget;
         stop = j > 0 ? path[size_t(j) - 1] : path[0];
     }
+}
+
+// 00498000(unit, path, n, 1): c = Flee, else Attack when Flee is 0 (4980fa..49810d).
+int fleeStopHex(const BattleState& state, int unitIdx, std::span<const int> path, int mp, const RuleTables& t) {
+    const PathStepCost cost = [&](int from, int to, int live) {
+        const FleeStepCost e = fleeStepCost(state, unitIdx, from, to, live, t);
+        return e.flee != 0 ? e.flee : e.attack;
+    };
+    return stopHexAlongPath(state, unitIdx, path, mp, cost, /*fleeFlag=*/true, t);
+}
+
+namespace {
+
+constexpr int kDecisionFloodBudget = 1000;  // 0045d5d0(unit, 0, 1000, 0, 1) at 497865
+// [0x4ea540], the double 0x3fe5559b3d07c84b (497cb5): 0.6667, not 2/3.
+constexpr double kFlightMpFraction = 0.6667;
+
+// The notices' strings (pins-rout-body.md §5) and 00483e50's audiences.
+constexpr int kNoticeTitle = 382;   // "NOTICE"
+constexpr int kWarningTitle = 383;  // "WARNING"
+constexpr int kRanHomeText = 255;   // "A brigade done run back to their farms, General. ..."
+constexpr int kSurrenderedText = 167;  // "Sorry, General. We love our country so much, ..."
+constexpr int kFledToSupplyText = 257;  // "General, the brigade has fled to the supply train. ..."
+
+// [0x4ed15c]: the human's side, or in hotseat the side whose half it is (pins-rout-body.md §5,
+// `4bf856..4bf864`). Port bound: with both seats the computer's (no human side), the current side.
+int noticeSide(const BattleState& state) {
+    if (state.aiControlled[0] != state.aiControlled[1]) return state.aiControlled[0] ? 1 : 0;
+    return state.currentSide;
+}
+
+// 0045d650's buffer for a path that exists: the unit's hex, then each hex stepped into.
+std::vector<int> fleeBuffer(const FleeReach& reach, int fromHexId, int toHexId) {
+    std::vector<int> buffer{fromHexId};
+    const std::vector<int> steps = fleePath(reach, fromHexId, toHexId);
+    buffer.insert(buffer.end(), steps.begin(), steps.end());
+    return buffer;
+}
+
+// 004974c0 (the lift) and +0xac = 5, the shared tail of both removals. The men go to 0 at once:
+// DEVIATION (#191) row 20, as for a trapped unit (the original keeps +0xbc until 0046c670 and its
+// 004ae1d0 records them).
+void removeFromField(BattleState& state, int unitIdx) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    state.evictUnit(unitIdx);
+    unit.outcomeCode = kOutcomeRemoved;
+    unit.men = 0;
+}
+
+}  // namespace
+
+RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, const FleeAttackHexes* attack,
+                                   const RuleTables& t) {
+    RoutFlightResult out;
+    BattleUnit& unit = state.units[size_t(unitIdx)];  // nothing below adds a unit
+    const int side = unit.side;
+    out.record = {unitIdx, RoutExit::kFled, unit.hexId, kNoFleeTarget, unit.hexId};
+
+    // A -> B, the early delete (4977c9..497855): notice 255 (gated 4977c9..4977e4), the lift (497802),
+    // +0xac 5 (49781b), 00494750(unit, 0, 0, 3, mode) (497829: Weapon Cost x trunc(men/8) on the men
+    // intact, no supply), then 0046c670 (497832). No tally. 00449cb0 (UI selection) is the shell's.
+    if (fleeTargetReached(unit, unit.hexId, t.map)) {
+        if (!attack || side == noticeSide(state)) out.notices.push_back({kRanHomeText, kNoticeTitle, 3, side});
+        out.record.exit = RoutExit::kEarlyDelete;
+        out.menBeforeRemoval = unit.men;
+        captureWeaponCost(state, unitIdx, unit.men, WeaponCapture::kEighthMen, t.weapons);
+        removeFromField(state, unitIdx);
+        // DEVIATION (#224, original defect, not ported): inside an attack 0046c670 deletes the record at
+        // once and shifts the roster under the wrappers' slot arrays and 0044d2b0's attacker index. The
+        // port leaves the removal for the attack's tail with its other removals; at half start it is
+        // immediate, as in the original.
+        if (attack) state.removalsPendingThisAttack.push_back(unitIdx);
+        return out;
+    }
+
+    const FleeReach reach = floodFleeRange(state, unitIdx, kDecisionFloodBudget, t, attack);  // 497865
+    const FleeDecision decision = decideFleeTarget(state, unitIdx, reach, t);       // C..F
+
+    // The no-path removal (497b45..497c91), half start only (497b38): inside an attack a unit with no
+    // path takes the flight. 004b7ec0 and the dead clip block are presentation.
+    if (decision.pathTarget == kNoFleeTarget && !attack) {
+        if (side == noticeSide(state)) out.notices.push_back({kSurrenderedText, kNoticeTitle, 2, side});
+        const int supply = unit.supply;  // 497bc3 / 497bc5
+        unit.supply = 0;
+        // DEVIATION (#226, original defect, not ported): 497c03 adds roster record `side`'s men
+        // (unit[side].+0xbc); the port adds this unit's, to 00498be0's tally.
+        state.losses.eliminated[size_t(side)] += unit.men;
+        // 497c21, behind [0x4f9ef8] == 0: friendlyFire is 0 at half start. 00494750(unit, supply, 1, 2,
+        // mode): the supply, and Weapon Cost x trunc(men/2), on the men before the zero.
+        out.supplyCaptured = captureSupply(state, unitIdx, supply, t.weapons);
+        captureWeaponCost(state, unitIdx, unit.men, WeaponCapture::kHalfMen, t.weapons);
+        removeFromField(state, unitIdx);  // 497c6d, 497c7a; 00497f60 deletes it (497fd5)
+        out.record.exit = RoutExit::kNoPathRemoval;
+        return out;
+    }
+
+    // The flight (497c92..497ea6). The MP store follows the decision flood, whose ZOC operand read the
+    // earlier MP (497caf..497cc4; 00475250 rounds half away). The clip (00403650, action 3) and the
+    // camera (004b7660) are presentation.
+    unit.mp = roundHalfAway(double(unitFullMp(unit, t.unitTypes)) * kFlightMpFraction);
+    // With no path the buffer is empty: n stays 0 (zeroed at 497766; a failed 0045d650 writes 0 or
+    // nothing), so 00498000 returns the unit's own hex and the unit does not move.
+    const std::vector<int> path = decision.pathTarget == kNoFleeTarget
+                                      ? std::vector<int>{}
+                                      : fleeBuffer(reach, unit.hexId, decision.pathTarget);
+    const int stop = fleeStopHex(state, unitIdx, path, unit.mp, t);  // 497cf6
+    out.record.stopHexId = stop;
+    // 497d68: the executor's own budget-F re-search is not ported; the walk takes the decision path
+    // (ruling 1, port bound: the two floods' ZOC operands can differ on a first step).
+    if (stop != kNoFleeTarget && stop != unit.hexId) walkFleePath(state, unitIdx, reach, stop, t);
+    unit.attackedFromDir = {};  // 004946c0 (497d71)
+    if (attack) {
+        // 497d98..497dad: the whole supply to the enemy, not gated on [0x4f9ef8].
+        const int supply = unit.supply;
+        unit.supply = 0;
+        out.supplyCaptured = captureSupply(state, unitIdx, supply, t.weapons);
+    }
+    // 497dc6..497e1d: a mode-1 unit drops to mode 2 with no target unless its partner still exists, is
+    // not next to it (004748a0 on the partner's record hex) and a hex next to it was reachable.
+    if (unit.fleeMode == 1) {
+        unit.fleeMode = 2;
+        unit.fleeTargetHexId = kNoFleeTarget;
+        if (decision.hq && !adjacentOnOriginalMap(unit.hexId, state.recordHexId(*decision.hq), t.map) &&
+            decision.hqReachable)
+            unit.fleeMode = 1;
+    }
+    // 497e58..497e8f: notice 257, ungated; audience 3 for the current player's unit, else 2.
+    if (fleeTargetReached(unit, unit.hexId, t.map))
+        out.notices.push_back({kFledToSupplyText, kWarningTitle, side == state.currentSide ? 3 : 2, side});
+    out.record.toHexId = unit.hexId;
+    return out;
 }
 
 }  // namespace cwg2

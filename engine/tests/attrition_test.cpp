@@ -474,6 +474,8 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that clears the rally thresho
     st.units[0].stat9 = 99;       // healthy stat9 -> attemptRally clears its threshold
     st.units[0].stat7 = 50;
     st.units[0].stat8 = 50;
+    st.units[0].fleeMode = 2;
+    st.units[0].fleeTargetHexId = 1015;
 
     const RoutedRallyResult result =
         sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
@@ -481,14 +483,16 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that clears the rally thresho
     CHECK(result.rallied == 1);
     CHECK(result.forcedRetreat == 0);
     CHECK(st.units[0].outcomeCode == 0);  // GH #20's own reset semantics
+    CHECK(st.units[0].fleeMode == 0);     // 'Y' 44c904
+    CHECK(st.units[0].fleeTargetHexId == 1015);  // +0xe8 is left
     // The settle runs, but this leader's u8 (+0x70) is 0, read as 1: N' = round(8 * (1 - 30) * 0.025 * 2.5)
     // < 0, so 00466b80 draws nothing (#65). The scaling has its own tests below.
     CHECK(st.units[0].stat7 == 50);
     CHECK(st.units[0].stat8 == 50);
 }
 
-TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshold is forced "
-          "into resolveRetreatOrDestroy instead, outcomeCode NOT reset") {
+TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshold runs 00497760 instead, "
+          "outcomeCode NOT reset") {
     Fixture fx;
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
     set.roster.units[0].weaponId = 501;
@@ -537,7 +541,9 @@ TEST_CASE("sweepRoutedUnitsForRally: the automatic attempt passes roll=0 to atte
                                  kBeginnerNoLog);
     CHECK(result.rallied == 0);
     CHECK(result.forcedRetreat == 1);
-    CHECK(st.units[0].outcomeCode == 2);  // still routed -- roll=0 correctly failed
+    // roll=0 correctly failed: 00497760 ran, and with no supply hex and no partner it had no path, so the
+    // unit surrendered (a rally would have left 0).
+    CHECK(st.units[0].outcomeCode == kOutcomeRemoved);
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_00466640 -- "
@@ -1074,6 +1080,8 @@ TEST_CASE("commitManualRally: 'Y' success -- pool debit truncates toward zero on
     st.units[0].stat9 = 99;
     st.units[0].historyStat = 0;
     st.moralePool[0] = 1000;
+    st.units[0].fleeMode = 1;
+    st.units[0].fleeTargetHexId = 1015;
 
     const ManualRallyPlan plan =
         planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
@@ -1093,6 +1101,8 @@ TEST_CASE("commitManualRally: 'Y' success -- pool debit truncates toward zero on
     CHECK(st.units[0].historyStat == 4);  // rollsUsed*4
     CHECK(st.units[0].mp == 0);
     CHECK(st.units[0].outcomeCode == 0);  // 'Y' -- the second writer of outcomeCode==0
+    CHECK(st.units[0].fleeMode == 0);     // 44c904
+    CHECK(st.units[0].fleeTargetHexId == 1015);
     CHECK(undo.empty());
 }
 
@@ -1107,6 +1117,7 @@ TEST_CASE("commitManualRally: 'B' failure -- same pool/historyStat/mp mechanics 
     st.units[0].stat9 = 1;
     st.units[0].historyStat = 0;
     st.moralePool[0] = 1000;
+    st.units[0].fleeMode = 2;
 
     const ManualRallyPlan plan =
         planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
@@ -1125,6 +1136,7 @@ TEST_CASE("commitManualRally: 'B' failure -- same pool/historyStat/mp mechanics 
     CHECK(st.units[0].historyStat == 20);  // 5*4
     CHECK(st.units[0].mp == 0);
     CHECK(st.units[0].outcomeCode == 2);  // 'B' never clears it -- stays routed
+    CHECK(st.units[0].fleeMode == 2);     // nor the flee mode
     CHECK(undo.empty());
 }
 

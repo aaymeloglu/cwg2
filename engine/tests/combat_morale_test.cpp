@@ -1257,8 +1257,8 @@ TEST_CASE("resolveAttack: a stacked routed kRangedMutual attacker reaches 004989
 
 // #210: the per-attack Supply cells through 0048e740 (the ranged loop and its attacker block). RangedDuel's
 // 506 has Supply Cost 1 and Full Supply 8; the credit is on each victim's men after the attack's fire.
-TEST_CASE("resolveAttack: kRangedMutual credits a routed defender's supply to the Attacker cell (498f0d, then the "
-          "00497760 stand-in) and a withdrawing attacker's 2 to the Defender cell (498bac)",
+TEST_CASE("resolveAttack: kRangedMutual credits a routed defender's supply to the Attacker cell (498f0d, then "
+          "00497760's 497dad) and a withdrawing attacker's 2 to the Defender cell (498bac)",
           "[stage43][relocation]") {
     SECTION("defender rout: the found branch's 2, then the rest (counter 0)") {
         RangedDuel f(4, 5, 101, 104);
@@ -3284,6 +3284,8 @@ TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker hands the defender's side
         REQUIRE(expected > 0);
         CHECK(after.units[0].supply == 0);
         CHECK(after.units[0].hexId == 101);
+        REQUIRE(r.routFlights.size() == 1);
+        CHECK(r.routFlights[0].exit == RoutExit::kFled);
         CHECK(r.supplyCaptured[1] == expected);
         CHECK(after.supplyPool[1] - before.supplyPool[1] == expected);
         CHECK(after.losses.supplyCaptured[1] - before.losses.supplyCaptured[1] == expected);
@@ -3294,5 +3296,45 @@ TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker hands the defender's side
         CHECK(after.units[0].supply == before.units[0].supply - r.supplyCost);
         CHECK(r.supplyCaptured[1] == 0);
     }
+}
+
+TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker at its flee target is early-deleted at the attack's tail; "
+          "the roster keeps its indices (DEVIATION #224)",
+          "[stage44][seed]") {
+    const auto duel = [](int fleeMode) {
+        RangedDuel f(4, 5, 101, 102, /*partnerHex=*/301, /*Range 1=*/502);
+        passDifficultyGate(f.st.units[0]);
+        f.st.units[0].outcomeCode = kOutcomeRouted;
+        f.st.units[0].supply = 5;
+        f.st.units[0].fleeMode = fleeMode;
+        f.st.units[0].fleeTargetHexId = 101;  // 00497eb0: with mode 2, the target is its own hex
+        return f;
+    };
+    RangedDuel f = duel(2);
+    const BattleState before = f.st;
+    const AttackResult r = f.attack(102);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+    REQUIRE(r.routFlights.size() == 1);
+    CHECK(r.routFlights[0].unitIdx == 0);
+    CHECK(r.routFlights[0].exit == RoutExit::kEarlyDelete);
+    REQUIRE(f.st.units.size() == before.units.size());  // no slot shifted under the attack
+    CHECK(f.st.units[0].outcomeCode == kOutcomeRemoved);
+    CHECK(f.st.units[0].men == 0);
+    CHECK(f.st.units[1].side == 1);
+    CHECK(f.st.units[1].hexId == 102);
+    CHECK(f.st.units[2].hexId == 301);
+    CHECK(f.st.removalsPendingThisAttack.empty());  // resolveAttack's tail cleared it
+    // 497829 takes no supply: the unit leaves with what the flat cost left it.
+    CHECK(r.supplyCaptured[1] == 0);
+    CHECK(f.st.units[0].supply == 5 - r.supplyCost);
+    // 00462190 still reads the attacker's men (the record is deleted only at the tail), so the Morale/VPs row
+    // matches an attacker that fled and stayed (mode 0: no early delete).
+    RangedDuel stayed = duel(0);
+    const AttackResult rs = stayed.attack(102);
+    REQUIRE(rs.routFlights.size() == 1);
+    REQUIRE(rs.routFlights[0].exit == RoutExit::kFled);
+    CHECK(r.attackerMoraleChange == rs.attackerMoraleChange);
+    CHECK(r.defenderMoraleChange == rs.defenderMoraleChange);
 }
 

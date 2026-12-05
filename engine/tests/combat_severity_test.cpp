@@ -340,7 +340,7 @@ TEST_CASE("applyCasualtySeverity: zeroing a unit's men evicts it from its hex --
     CHECK(st.unitsAt(1).empty());
 }
 
-TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evicts the unit from its "
+TEST_CASE("00498be0: a trapped (no-legal-retreat-hex) destroy evicts the unit from its "
           "hex too -- the SAME treatment as a real retreat's own state.moveUnit eviction, not just a "
           "`men=0` write [INV BattleState::evictUnit; RE combat.md combat_DrlResolveRetreatOrDestroy's "
           "own \"remove the unit from the board\" pin -- Wave 5 Task C corpse-eviction fix]") {
@@ -370,9 +370,8 @@ TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evi
     BattleState st = buildBattleState(set);
     REQUIRE(st.unitsAt(102).size() == 1);
 
-    const RetreatResolution result = resolveRetreatOrDestroy(st, /*unitIdx=*/0, /*attackFromHex=*/101,
-                                                              MoraleOutcome::kRout,
-                                                              {unitTypes, weapons, map, tileInfo, terrFx, transFx});
+    const RetreatResolution result =
+        resolveRetreat(st, /*unitIdx=*/0, /*awayHex=*/101, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
 
     REQUIRE(result.destroyed);
     CHECK(st.units[0].men == 0);

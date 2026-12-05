@@ -230,6 +230,13 @@ Neither handler is Combat.c/DRL-side — both are plain `input_Apply*`
 handlers off `input_ProcessCommandQueue`'s switch, confirming Rally is a
 pure input/order-layer mechanic, not a combat-resolution one.
 
+**Stage 44 correction (#45; `re/export/stage44-evidence/pins-rout-target.md` headline 1).** The
+reading below is wrong. `+0xe4` is the rout flight's persistent flee mode: 0 none yet, 1 heading for
+the HQ partner, 2 heading for a supply hex. `+0xe8` is the mode-2 target hex (99999 none). Both are
+`.UDT` fields 30 and 34 (loader `00405ff0`, writer `00407be0`) and persist across halves and saves.
+Within a battle only `00497760`, `004975e0` and `'Y'` (`44c904`, mode only) write them. Ported as
+`BattleUnit::fleeMode` / `fleeTargetHexId` (`rules/rout_flight.cpp`).
+
 **Roster `+0xe4` (`unk_0xd4+0x10`), identified, with a persistence caveat.**
 Grepping every `unk_0xd4+0x10`/`unk_0xd4[0x10]` site in the corpus
 (`004975e0`, `00497eb0`, `00497760_combat_DrlExecuteRetreatOrSurrender`)

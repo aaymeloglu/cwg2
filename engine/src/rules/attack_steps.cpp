@@ -108,6 +108,16 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
     return hexDistance(shooter.hexId, state.units[size_t(targetIdx)].hexId) <= defenderReach;
 }
 
+bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
+                      const std::optional<RoutFlightResult>& flight) {
+    if (!flight) return false;
+    result.routFlights.push_back(flight->record);
+    result.routNotices.insert(result.routNotices.end(), flight->notices.begin(), flight->notices.end());
+    if (flight->record.exit != RoutExit::kEarlyDelete) return false;
+    in.menBeforeRemoval.emplace_back(unitIdx, flight->menBeforeRemoval);
+    return true;
+}
+
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
                                         int attackerIdx, int awayFromHex, bool coverRearState,
                                         int primaryDefenderIdx, bool routCheckRuns) {
@@ -135,6 +145,7 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
         thisRetreatHex = morale.retreatHexId;
         thisTrappedDestroyed = morale.retreat.destroyed;
         if (morale.retreat.destroyed) in.menBeforeRemoval.emplace_back(defenderIdx, morale.retreat.menBeforeRemoval);
+        recordRoutFlight(in, result, defenderIdx, morale.flight);
     } else {
         result.defenderDestroyed = true;
         thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;

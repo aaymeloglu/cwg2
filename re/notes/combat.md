@@ -1326,6 +1326,14 @@ caller-supplied.
   reinforcement-area fallback slot, and removes the unit from the board via
   the same retreat-resolution helper as a normal destroy.
 
+**Stage 44 resolution (#45; `re/export/stage44-evidence/pins-rout-target.md` headline 1,
+`pins-rout-body.md`).** The persistent driver is roster `+0xe4` (flee mode: 0 none, 1 toward the HQ
+partner, 2 toward a supply hex) and `+0xe8` (the mode-2 target), `.UDT` f30/f34, plus the half-start
+sweep `00497f60`, which runs `00497760` for every routed unit that fails its rally. Each run flees
+2/3 of full MP (0.6667) toward the target; a unit already at its target is removed with "A brigade
+done run back to their farms" (string 255). Ported in `rules/rout_flight.cpp`. The dead end below
+is history.
+
 **FLEE mode — BOUNDED DEAD END this pass (persistent multi-turn state not
 located).** gameplay.md §13 describes a unit that, once triggered,
 autonomously walks toward the map boundary over MULTIPLE turns and then

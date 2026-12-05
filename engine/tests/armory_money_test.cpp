@@ -122,8 +122,7 @@ TEST_CASE("00498be0 (498dc8): a trapped defender credits cost x men/2 when the a
     SECTION("not adjacent: destroyed, mode 3") { CHECK(trap(404) == std::array<int, 2>{11 * 1, 0}); }
 }
 
-TEST_CASE("00497760 (497c21) through the half-start stand-in: a routed unit with no way out surrenders, cost x "
-          "men/2 to the enemy",
+TEST_CASE("00497760 (497c21) at half start: a routed unit with no path surrenders, cost x men/2 to the enemy",
           "[stage42]") {
     MoneyFixture fx;
     fx.surround({202});

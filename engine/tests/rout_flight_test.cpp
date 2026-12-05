@@ -62,7 +62,7 @@ FleeReach reachOf(std::initializer_list<std::pair<int, int>> costs) {
 
 }  // namespace
 
-TEST_CASE("00497eb0: only a mode-2 unit at or next to its target has reached it") {
+TEST_CASE("00497eb0: only a mode-2 unit at or next to its target has reached it", "[stage44]") {
     const ScenarioMap map = makeUniformMap(20, 20);
     BattleUnit u;
     u.fleeTargetHexId = 1010;
@@ -79,7 +79,7 @@ TEST_CASE("00497eb0: only a mode-2 unit at or next to its target has reached it"
     CHECK_FALSE(fleeTargetReached(u, 1010, map));
 }
 
-TEST_CASE("004748a0: a -1 partner is adjacent to any hex on the original map's edge") {
+TEST_CASE("004748a0: a -1 partner is adjacent to any hex on the original map's edge", "[stage44]") {
     const ScenarioMap map = makeUniformMap(20, 20);
     CHECK(adjacentOnOriginalMap(1010, 1011, map));
     CHECK_FALSE(adjacentOnOriginalMap(1010, 1012, map));
@@ -90,7 +90,7 @@ TEST_CASE("004748a0: a -1 partner is adjacent to any hex on the original map's e
     CHECK_FALSE(adjacentOnOriginalMap(0, 100, map));
 }
 
-TEST_CASE("00498650: a reachable hex on the original map next to the partner") {
+TEST_CASE("00498650: a reachable hex on the original map next to the partner", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     addCommandingHq(b.state, u, 1505, /*formation=*/1);
@@ -103,7 +103,7 @@ TEST_CASE("00498650: a reachable hex on the original map next to the partner") {
     CHECK_FALSE(hqNeighbourReachable(b.state, hq, reachOf({{1503, 3}}), map));  // two away
 }
 
-TEST_CASE("00498710: the cheapest admitting hex next to the partner, ties in direction order") {
+TEST_CASE("00498710: the cheapest admitting hex next to the partner, ties in direction order", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     addCommandingHq(b.state, u, 1505, 1);
@@ -117,7 +117,7 @@ TEST_CASE("00498710: the cheapest admitting hex next to the partner, ties in dir
     CHECK(hqLegEnd(b.state, hqOf(), u, reachOf({}), b.tables()) == kNoFleeTarget);  // none reachable
 }
 
-TEST_CASE("Ruling 5: a partner trapped earlier in the attack sends the HQ leg to hex 0000") {
+TEST_CASE("Ruling 5: a partner trapped earlier in the attack sends the HQ leg to hex 0000", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     addCommandingHq(b.state, u, 1505, 1);
@@ -131,7 +131,7 @@ TEST_CASE("Ruling 5: a partner trapped earlier in the attack sends the HQ leg to
     CHECK(hqLegEnd(b.state, hq, u, reachOf({{0, 30}, {1504, 3}}), b.tables()) == 0);
 }
 
-TEST_CASE("DEVIATION #225: 00498810 takes the cheapest reachable supply hex of the unit's side") {
+TEST_CASE("DEVIATION #225: 00498810 takes the cheapest reachable supply hex of the unit's side", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     // Scan order: column 3 first, then 6, then 8 (col outer, row inner).
@@ -148,7 +148,7 @@ TEST_CASE("DEVIATION #225: 00498810 takes the cheapest reachable supply hex of t
     CHECK(supplyFleeTarget(b.state, u, reachOf({{1205, 1}}), b.tables()) == kNoFleeTarget);
 }
 
-TEST_CASE("00498810: a refused supply hex is scored at its first admitting neighbour") {
+TEST_CASE("00498810: a refused supply hex is scored at its first admitting neighbour", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     b.supplyHex(605, 0);
@@ -160,7 +160,7 @@ TEST_CASE("00498810: a refused supply hex is scored at its first admitting neigh
     CHECK(supplyFleeTarget(b.state, u, reachOf({{604, 9}, {705, 2}, {605, 1}}), b.tables()) == 705);
 }
 
-TEST_CASE("00498000: the walk spends the MP with no 1 -> 0 collapse, then steps back to an admitting hex") {
+TEST_CASE("00498000: the walk spends the MP with no 1 -> 0 collapse, then steps back to an admitting hex", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     const std::vector<int> path{1010, 1011, 1012, 1013, 1014, 1015, 1016};
@@ -185,7 +185,7 @@ TEST_CASE("00498000: the walk spends the MP with no 1 -> 0 collapse, then steps 
     CHECK(stopHexAlongPath(b.state, u, std::vector<int>{}, 9, dear, true, b.tables()) == 1010);
 }
 
-TEST_CASE("00498000: the walk-back skips refused hexes and ends on the unit's own hex") {
+TEST_CASE("00498000: the walk-back skips refused hexes and ends on the unit's own hex", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     const std::vector<int> path{1010, 1011, 1012, 1013};
@@ -199,7 +199,7 @@ TEST_CASE("00498000: the walk-back skips refused hexes and ends on the unit's ow
     CHECK(stopHexAlongPath(b.state, u, path, 9, one, true, b.tables()) == 1010);
 }
 
-TEST_CASE("00497760 C-F: entry mode 0 heads for the HQ partner when a hex next to it is reachable") {
+TEST_CASE("00497760 C-F: entry mode 0 heads for the HQ partner when a hex next to it is reachable", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     addCommandingHq(b.state, u, 1505, 1);
@@ -213,7 +213,7 @@ TEST_CASE("00497760 C-F: entry mode 0 heads for the HQ partner when a hex next t
     CHECK(d.pathTarget == 1605);
 }
 
-TEST_CASE("00497760 C-F: no partner, or none reachable, gives mode 2 and the cheapest supply hex") {
+TEST_CASE("00497760 C-F: no partner, or none reachable, gives mode 2 and the cheapest supply hex", "[stage44]") {
     for (const bool withHq : {false, true}) {
         INFO("partner " << withHq);
         FleeBoard b;
@@ -229,7 +229,7 @@ TEST_CASE("00497760 C-F: no partner, or none reachable, gives mode 2 and the che
     }
 }
 
-TEST_CASE("00497760 E: a mode-1 unit with no path to the HQ leg drops to mode 2 with a fresh target") {
+TEST_CASE("00497760 E: a mode-1 unit with no path to the HQ leg drops to mode 2 with a fresh target", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     b.supplyHex(305, 0);
@@ -250,7 +250,7 @@ TEST_CASE("00497760 E: a mode-1 unit with no path to the HQ leg drops to mode 2 
     CHECK(e.pathTarget == 305);
 }
 
-TEST_CASE("00497760 C: a mode-2 target sticks until it is unreachable, the unit's hex is not its side's, or none") {
+TEST_CASE("00497760 C: a mode-2 target sticks until it is unreachable, the unit's hex is not its side's, or none", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     b.supplyHex(305, 0);
@@ -274,7 +274,7 @@ TEST_CASE("00497760 C: a mode-2 target sticks until it is unreachable, the unit'
     CHECK(decideFleeTarget(b.state, u, reach, b.tables()).pathTarget == 1705);
 }
 
-TEST_CASE("00497760 F: a target on the unit's own hex is a path; no reachable supply hex is none") {
+TEST_CASE("00497760 F: a target on the unit's own hex is a path; no reachable supply hex is none", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);
     b.supplyHex(1010, 0);
@@ -287,4 +287,274 @@ TEST_CASE("00497760 F: a target on the unit's own hex is a path; no reachable su
     CHECK(d.pathTarget == kNoFleeTarget);
     CHECK(c.state.units[size_t(v)].fleeMode == 2);
     CHECK(c.state.units[size_t(v)].fleeTargetHexId == kNoFleeTarget);
+}
+
+// ---- The body, 00497760 (pins-rout-body.md §1-§4) ----
+
+namespace {
+
+// makeWeapons() plus "Weapon Cost" 7 on 501: a removal's capture is then visible.
+SpreadTable weaponsWithCost() {
+    SpreadTable w = makeWeapons();
+    w.header.push_back("Weapon Cost");
+    for (auto& row : w.rows) row.push_back("7");
+    return w;
+}
+
+// A FleeBoard whose units carry weapon 501 (Full Supply 8, Supply Cost 1, Weapon Cost 7) and are routed.
+struct BodyBoard : FleeBoard {
+    BodyBoard() { weapons = weaponsWithCost(); }
+    int routed(int hexId, int side, int men = 400) {
+        const int u = add(hexId, side, men);
+        BattleUnit& unit = state.units[size_t(u)];
+        unit.weaponIdx = 0;
+        unit.outcomeCode = kOutcomeRouted;
+        unit.formation = 0;
+        unit.attackedFromDir.fill(true);
+        return u;
+    }
+    BattleUnit& at(int u) { return state.units[size_t(u)]; }
+    RoutFlightResult run(int u, const FleeAttackHexes* attack = nullptr) {
+        return executeRoutFlight(state, u, attack, tables());
+    }
+};
+
+// 00494750's supply arm on weapon 501: trunc(1 x men x count / 8).
+int supplyCredit(int men, int count) { return men * count / 8; }
+
+}  // namespace
+
+TEST_CASE("00497760 flight at half start: 2/3 of full MP toward the cheapest supply hex, supply kept", "[stage44]") {
+    BodyBoard b;
+    const int u = b.routed(1010, 0);
+    b.supplyHex(1015, 0);
+    // Uniform Grass: Flee 3. Flight MP round(5 x 0.6667) = 3: one step per flight.
+    const RoutFlightResult r = b.run(u);
+    CHECK(r.record.exit == RoutExit::kFled);
+    CHECK(b.at(u).fleeMode == 2);
+    CHECK(b.at(u).fleeTargetHexId == 1015);
+    CHECK(b.at(u).hexId == 1011);
+    CHECK(r.record.toHexId == 1011);
+    CHECK(b.at(u).mp == 0);
+    CHECK(b.at(u).supply == 6);                                 // 497d79: only inside an attack
+    CHECK(b.at(u).attackedFromDir == std::array<bool, 6>{});   // 004946c0 (497d71)
+    CHECK(b.at(u).outcomeCode == kOutcomeRouted);
+    CHECK(r.notices.empty());
+    CHECK(b.state.losses.supplyCaptured == std::array<int, 2>{});
+}
+
+TEST_CASE("00497760 flight: ending at or next to the target raises notice 257, the current player's at audience 3", "[stage44]") {
+    for (const int current : {0, 1}) {
+        INFO("current side " << current);
+        BodyBoard b;
+        b.state.currentSide = current;
+        const int u = b.routed(1012, 0);
+        b.supplyHex(1015, 0);
+        const RoutFlightResult r = b.run(u);
+        REQUIRE(b.at(u).hexId == 1013);
+        CHECK(r.notices.empty());  // 1013 is two from 1015
+        const RoutFlightResult s = b.run(u);
+        REQUIRE(b.at(u).hexId == 1014);
+        REQUIRE(s.notices.size() == 1);
+        CHECK(s.notices[0].bodyStringId == 257);
+        CHECK(s.notices[0].titleStringId == 383);
+        CHECK(s.notices[0].audience == (current == 0 ? 3 : 2));
+        CHECK(s.notices[0].side == 0);
+    }
+}
+
+TEST_CASE("00497760 early delete at half start: notice 255, off the field, Weapon Cost x men/8, no supply, no tally", "[stage44]") {
+    BodyBoard b;
+    const int u = b.routed(1014, 0, 400);
+    b.supplyHex(1015, 0);
+    b.at(u).fleeMode = 2;
+    b.at(u).fleeTargetHexId = 1015;
+    b.at(u).mp = 4;
+    const RoutFlightResult r = b.run(u);
+    CHECK(r.record.exit == RoutExit::kEarlyDelete);
+    REQUIRE(r.notices.size() == 1);
+    CHECK(r.notices[0].bodyStringId == 255);
+    CHECK(r.notices[0].titleStringId == 382);
+    CHECK(r.notices[0].audience == 3);
+    CHECK(b.at(u).outcomeCode == kOutcomeRemoved);
+    CHECK(b.at(u).men == 0);  // DEVIATION #191
+    CHECK(b.state.unitsAt(1014).empty());
+    CHECK(b.state.removalsPendingThisAttack.empty());  // immediate at half start
+    CHECK(b.state.removedFromRoster(b.at(u)));
+    CHECK(b.state.losses.weaponCostCaptured == std::array<int, 2>{0, 7 * (400 / 8)});
+    CHECK(b.state.losses.supplyCaptured == std::array<int, 2>{});
+    CHECK(b.state.losses.eliminated == std::array<int, 2>{});
+    CHECK(b.at(u).supply == 6);
+    CHECK(b.at(u).mp == 4);  // the early delete stores no MP
+}
+
+TEST_CASE("00497760 early delete inside an attack: deferred to the attack's tail (DEVIATION #224), notice gated", "[stage44]") {
+    BodyBoard b;
+    const int other = b.routed(505, 0);
+    const int u = b.routed(1014, 0, 400);
+    const int after = b.routed(808, 0);
+    b.supplyHex(1015, 0);
+    b.at(u).fleeMode = 2;
+    b.at(u).fleeTargetHexId = 1015;
+    b.state.aiControlled = {true, false};  // [0x4ed15c] is the human's side, 1
+    const FleeAttackHexes attack{1213, 1113};
+    const RoutFlightResult r = b.run(u, &attack);
+    CHECK(r.record.exit == RoutExit::kEarlyDelete);
+    CHECK(r.notices.empty());  // 4977c9..4977e4: in an attack, only for [0x4ed15c]'s side
+    CHECK(r.menBeforeRemoval == 400);
+    CHECK(b.state.removalsPendingThisAttack == std::vector<int>{u});
+    CHECK(b.state.recordHexId(b.at(u)) == -1);
+    CHECK_FALSE(b.state.removedFromRoster(b.at(u)));  // still a record until the tail
+    // Every other unit keeps its identity and state.
+    CHECK(b.at(other).hexId == 505);
+    CHECK(b.at(after).hexId == 808);
+    CHECK(b.at(after).outcomeCode == kOutcomeRouted);
+    b.state.aiControlled = {false, true};
+    b.at(after).fleeMode = 2;
+    b.at(after).fleeTargetHexId = 808;
+    CHECK(b.run(after, &attack).notices.size() == 1);
+}
+
+TEST_CASE("00497760 no-path removal at half start: notice 167 for [0x4ed15c]'s side, supply and men/2 captured, "
+          "its own men tallied (DEVIATION #226)", "[stage44]") {
+    for (const int side : {0, 1}) {
+        INFO("side " << side);
+        BodyBoard b;
+        b.routed(1505, 0, 100);  // roster records 0 and 1: the original's 497c03 would add one of these
+        b.routed(1705, 1, 200);
+        const int u = b.routed(1010, side, 400);  // no supply hex, no partner: no target
+        b.at(u).supply = 5;
+        const RoutFlightResult r = b.run(u);
+        CHECK(r.record.exit == RoutExit::kNoPathRemoval);
+        CHECK(b.at(u).fleeMode == 2);
+        CHECK(b.at(u).fleeTargetHexId == kNoFleeTarget);
+        // Hotseat: [0x4ed15c] is the current side, 0.
+        CHECK(r.notices.size() == (side == 0 ? 1u : 0u));
+        if (!r.notices.empty()) {
+            CHECK(r.notices[0].bodyStringId == 167);
+            CHECK(r.notices[0].titleStringId == 382);
+            CHECK(r.notices[0].audience == 2);
+        }
+        std::array<int, 2> eliminated{}, supply{}, cost{};
+        eliminated[size_t(side)] = 400;
+        supply[size_t(1 - side)] = supplyCredit(400, 5);
+        cost[size_t(1 - side)] = 7 * (400 / 2);
+        CHECK(b.state.losses.eliminated == eliminated);
+        CHECK(b.state.losses.supplyCaptured == supply);
+        CHECK(r.supplyCaptured == supplyCredit(400, 5));
+        CHECK(b.state.losses.weaponCostCaptured == cost);
+        CHECK(b.at(u).supply == 0);
+        CHECK(b.at(u).men == 0);
+        CHECK(b.at(u).outcomeCode == kOutcomeRemoved);
+        CHECK(b.state.unitsAt(1010).empty());
+        CHECK(b.state.removalsPendingThisAttack.empty());
+    }
+}
+
+TEST_CASE("00497760 with no path inside an attack takes the flight: no move, history cleared, all supply to the "
+          "enemy, flight MP stored", "[stage44]") {
+    BodyBoard b;
+    const int u = b.routed(1010, 0, 400);
+    b.at(u).supply = 5;
+    b.at(u).mp = 0;
+    const FleeAttackHexes attack{1213, 1113};
+    const RoutFlightResult r = b.run(u, &attack);
+    CHECK(r.record.exit == RoutExit::kFled);
+    CHECK(b.at(u).hexId == 1010);
+    CHECK(b.at(u).mp == 3);  // round(5 x 0.6667), and no move spent it
+    CHECK(b.at(u).attackedFromDir == std::array<bool, 6>{});
+    CHECK(b.at(u).supply == 0);
+    CHECK(r.supplyCaptured == supplyCredit(400, 5));
+    CHECK(b.state.losses.supplyCaptured == std::array<int, 2>{0, supplyCredit(400, 5)});
+    CHECK(b.at(u).outcomeCode == kOutcomeRouted);
+    CHECK(b.state.losses.eliminated == std::array<int, 2>{});
+}
+
+TEST_CASE("00497760 tail: a mode-1 unit next to its partner after the flight drops to mode 2 with no target", "[stage44]") {
+    BodyBoard b;
+    const int u = b.routed(1010, 0);
+    addCommandingHq(b.state, u, 1013, 1);
+    b.supplyHex(305, 0);
+    b.run(u);
+    CHECK(b.at(u).hexId == 1011);
+    CHECK(b.at(u).fleeMode == 1);  // not yet next to 1013
+    b.run(u);
+    CHECK(b.at(u).hexId == 1012);
+    CHECK(b.at(u).fleeMode == 2);
+    CHECK(b.at(u).fleeTargetHexId == kNoFleeTarget);
+    // The next flight picks the supply hex (C: no target).
+    b.run(u);
+    CHECK(b.at(u).fleeTargetHexId == 305);
+}
+
+TEST_CASE("Ruling 5 through the body: a partner trapped earlier in the attack sends the flight toward hex 0000", "[stage44]") {
+    // The partner's live (last) hex is `hqHex`; 004974c0 has made its record's -1.
+    const auto flee = [](int hqHex) {
+        BodyBoard b;
+        const int u = b.routed(505, 0);
+        addCommandingHq(b.state, u, hqHex, 1);
+        const int hqIdx = int(b.state.units.size()) - 1;
+        b.supplyHex(1515, 0);
+        b.state.removalsPendingThisAttack.push_back(hqIdx);
+        b.state.evictUnit(hqIdx);
+        const FleeAttackHexes attack{1213, 1113};
+        b.run(u, &attack);
+        return std::pair{b.at(u).hexId, b.at(u).fleeMode};
+    };
+    const auto [end, mode] = flee(1013);
+    CHECK(mode == 1);  // interior: not "next to" hex -1
+    CHECK(hexDistance(end, 0) == hexDistance(505, 0) - 1);
+    // 497dd6 reads the record's -1, not the last hex: a partner last seen next to the end changes nothing.
+    const auto [ec, er] = hexColRow(end);
+    const auto [nc, nr] = hexNeighbors(ec, er)[0];
+    REQUIRE(hexDistance(hexIdOf(nc, nr), end) == 1);
+    CHECK(flee(hexIdOf(nc, nr)) == std::pair{end, 1});
+}
+
+TEST_CASE("00497760 per slot: a fled D0 leaves its retreat hex free for D1's 00498be0 (pins-rout-body.md §7)", "[stage44]") {
+    BodyBoard b;
+    for (auto& h : b.map.hexes) setHexTerrain(h, -1, b.tiles);  // unresolved terrain refuses everything
+    for (int hex = 1009; hex <= 1016; ++hex) setHexTerrain(hexRef(b.map, hex), 1, b.tiles);
+    b.supplyHex(1015, 0);
+    b.add(1009, 1);  // the attacker
+    const int d0 = b.routed(1010, 0);
+    const int d1 = b.routed(1010, 0);
+    const RuleTables t = b.tables();
+    // 00498be0 searches from 1010 away from 1009: only 1011 is open. Two infantry (Stack 1) never pair.
+    const DefenderSlotResolution r0 = resolveDefenderSlotOutcome(b.state, d0, 2, 1009, 1010, t, kBeginnerNoLog);
+    REQUIRE(r0.morale.retreatHexId == 1011);
+    REQUIRE(r0.morale.flight);
+    CHECK(b.at(d0).hexId == 1012);  // fled one step on from its retreat hex
+    const DefenderSlotResolution r1 = resolveDefenderSlotOutcome(b.state, d1, 2, 1009, 1010, t, kBeginnerNoLog);
+    CHECK(r1.morale.retreatHexId == 1011);
+    CHECK(b.at(d1).hexId == 1011);  // 00498000 steps back from D0's 1012 (no pair) to its own hex
+    // Each flight's supply joins the slot's credit (counter 0): the found branch's 2, then the rest.
+    CHECK(r0.morale.supplyCaptured == supplyCredit(400, 2) + supplyCredit(400, 4));
+    CHECK(b.at(d0).supply == 0);
+}
+
+TEST_CASE("00498000(flee 1): a step whose Flee entry is 0 pays its Attack entry (4980fa..49810d)", "[stage44]") {
+    FleeBoard b;
+    b.types.header.push_back("ZOC");  // every type projects a ZOC (in formation 1)
+    for (auto& row : b.types.rows) row.push_back("1");
+    for (TerrFxRow& row : b.terrain.rows) row.attack = 1;  // TERRFX col 8
+    const int u = b.add(1010, 0);
+    // An enemy next to 1010 and 1011 but not 1012: the step 1010 -> 1011 is ZOC to ZOC below full MP,
+    // so 00414e30 zeroes its Flee (41509e..41515d).
+    int enemyHex = -1;
+    for (const auto& [c, r] : hexNeighbors(10, 10)) {
+        const int h = c * 100 + r;
+        if (h != 1011 && hexDistance(h, 1011) == 1 && hexDistance(h, 1012) > 1) enemyHex = h;
+    }
+    REQUIRE(enemyHex >= 0);
+    b.add(enemyHex, 1);
+    const RuleTables t = b.tables();
+    const int mp = unitFullMp(b.state.units[size_t(u)], t.unitTypes) - 1;
+    const FleeStepCost first = fleeStepCost(b.state, u, 1010, 1011, mp, t);
+    REQUIRE(first.flee == 0);
+    REQUIRE(first.attack >= 1);
+    const FleeStepCost second = fleeStepCost(b.state, u, 1011, 1012, mp - first.attack, t);
+    REQUIRE(second.flee >= 1);
+    REQUIRE(first.attack + second.flee <= mp);
+    CHECK(fleeStopHex(b.state, u, std::vector<int>{1010, 1011, 1012}, mp, t) == 1012);
 }
