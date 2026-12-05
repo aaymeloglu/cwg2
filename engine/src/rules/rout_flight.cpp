@@ -7,6 +7,7 @@
 #include "rules/combat_basics.h"  // roundHalfAway (00475250)
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 #include "rules/org_chart.h"      // commandingHqUnit (0044acf0)
+#include "rules/presentation.h"   // the notices' string ids (pins-rout-body.md §5)
 #include "rules/retreat.h"        // admitsUnit (004dca30)
 
 // The rout flight, 00497760, and its helpers. Declarations and the pins are in rout_flight.h.
@@ -207,12 +208,6 @@ constexpr int kDecisionFloodBudget = 1000;  // 0045d5d0(unit, 0, 1000, 0, 1) at 
 // [0x4ea540], the double 0x3fe5559b3d07c84b (497cb5): 0.6667, not 2/3.
 constexpr double kFlightMpFraction = 0.6667;
 
-// The notices' strings (pins-rout-body.md §5) and 00483e50's audiences.
-constexpr int kNoticeTitle = 382;   // "NOTICE"
-constexpr int kWarningTitle = 383;  // "WARNING"
-constexpr int kRanHomeText = 255;   // "A brigade done run back to their farms, General. ..."
-constexpr int kSurrenderedText = 167;  // "Sorry, General. We love our country so much, ..."
-constexpr int kFledToSupplyText = 257;  // "General, the brigade has fled to the supply train. ..."
 
 // [0x4ed15c]: the human's side, or in hotseat the side whose half it is (pins-rout-body.md §5,
 // `4bf856..4bf864`). Port bound: with both seats the computer's (no human side), the current side.
@@ -252,7 +247,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     // +0xac 5 (49781b), 00494750(unit, 0, 0, 3, mode) (497829: Weapon Cost x trunc(men/8) on the men
     // intact, no supply), then 0046c670 (497832). No tally. 00449cb0 (UI selection) is the shell's.
     if (fleeTargetReached(unit, unit.hexId, t.map)) {
-        if (!attack || side == noticeSide(state)) out.notices.push_back({kRanHomeText, kNoticeTitle, 3, side});
+        if (!attack || side == noticeSide(state)) out.notices.push_back({kRoutEarlyDeleteId, kNoticeTitleId, 3, side});
         out.record.exit = RoutExit::kEarlyDelete;
         out.menBeforeRemoval = unit.men;
         captureWeaponCost(state, unitIdx, unit.men, WeaponCapture::kEighthMen, t.weapons);
@@ -271,7 +266,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     // The no-path removal (497b45..497c91), half start only (497b38): inside an attack a unit with no
     // path takes the flight. 004b7ec0 and the dead clip block are presentation.
     if (decision.pathTarget == kNoFleeTarget && !attack) {
-        if (side == noticeSide(state)) out.notices.push_back({kSurrenderedText, kNoticeTitle, 2, side});
+        if (side == noticeSide(state)) out.notices.push_back({kRoutNoPathId, kNoticeTitleId, 2, side});
         const int supply = unit.supply;  // 497bc3 / 497bc5
         unit.supply = 0;
         // DEVIATION (#226, original defect, not ported): 497c03 adds roster record `side`'s men
@@ -323,7 +318,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     }
     // 497e58..497e8f: notice 257, ungated; audience 3 for the current player's unit, else 2.
     if (fleeTargetReached(unit, unit.hexId, t.map))
-        out.notices.push_back({kFledToSupplyText, kWarningTitle, side == state.currentSide ? 3 : 2, side});
+        out.notices.push_back({kRoutFledId, kWarningTitleId, side == state.currentSide ? 3 : 2, side});
     out.record.toHexId = unit.hexId;
     return out;
 }

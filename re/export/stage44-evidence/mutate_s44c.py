@@ -68,8 +68,8 @@ MUTANTS = {
     "flight-keeps-history": (F, [(ROUT, "    unit.attackedFromDir = {};  // 004946c0 (497d71)\n", "")]),
     # the notices' gates and audience
     "notice-255-ungated": (F, [(ROUT, "if (!attack || side == noticeSide(state)) out.notices", "out.notices")]),
-    "notice-167-ungated": (F, [(ROUT, "        if (side == noticeSide(state)) out.notices.push_back({kSurrenderedText",
-                                "        out.notices.push_back({kSurrenderedText")]),
+    "notice-167-ungated": (F, [(ROUT, "        if (side == noticeSide(state)) out.notices.push_back({kRoutNoPathId",
+                                "        out.notices.push_back({kRoutNoPathId")]),
     "notice-257-audience": (F, [(ROUT, "side == state.currentSide ? 3 : 2", "3")]),
     # the in-attack sites: the record, and the men 00462190 reads at the tail
     "site-record-dropped": (F, [(STEPS, "    result.routFlights.push_back(flight->record);\n", "")]),
