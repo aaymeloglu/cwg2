@@ -38,6 +38,8 @@ namespace cwg2 {
 // without a bump: an older version-7 build ignores them and loses
 // the counts, but misreads nothing else. A file without them reads counter 0, no removal (-1) and the
 // saved men as the start.
+// Stage 44 adds fleemode= (+0xe4) and fleetarget= (+0xe8) the same way and drops the never-set fleeing=;
+// a file without them reads (0, 99999), and an older build ignores them.
 inline constexpr int kSaveFormatVersion = 7;
 inline constexpr int kFirstArmySaveVersion = 7;
 inline constexpr int kFirstSaveFormatVersion = 1;

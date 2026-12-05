@@ -12,6 +12,7 @@
 
 #include "assets/ini.h"
 #include "assets/parse_util.h"
+#include "rules/rout_flight.h"
 
 namespace cwg2 {
 namespace {
@@ -185,7 +186,6 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         << "origmen=" << u.origMen << "\n"
         << "men=" << u.men << "\n"
         << "dugin=" << boolStr(u.dugIn) << "\n"
-        << "fleeing=" << boolStr(u.fleeing) << "\n"
         << "fired=" << boolStr(u.fired) << "\n"
         << "movedthishalf=" << boolStr(u.movedThisHalf) << "\n"
         << "weaponidx=" << u.weaponIdx << "\n"
@@ -202,7 +202,11 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         // (407eb8), and the port-only men at removal and at the battle's start.
         << "combatcounter=" << u.combatCounter << "\n"
         << "menatremoval=" << u.menAtRemoval << "\n"
-        << "menatstart=" << u.menAtStart << "\n";
+        << "menatstart=" << u.menAtStart << "\n"
+        // Stage 44, under version 7: the rout flight's +0xe4 and +0xe8, which the original's .SAF writes
+        // as .udt f30 and f34 (00407be0 407ed8, 407ef8).
+        << "fleemode=" << u.fleeMode << "\n"
+        << "fleetarget=" << u.fleeTargetHexId << "\n";
 }
 
 BattleUnit parseUnit(const IniDoc& sec) {
@@ -221,7 +225,6 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.origMen = readInt(sec, "origmen", u.origMen);
     u.men = readInt(sec, "men", u.men);
     u.dugIn = readBool(sec, "dugin", u.dugIn);
-    u.fleeing = readBool(sec, "fleeing", u.fleeing);
     u.fired = readBool(sec, "fired", u.fired);
     u.movedThisHalf = readBool(sec, "movedthishalf", u.movedThisHalf);
     u.weaponIdx = readInt(sec, "weaponidx", u.weaponIdx);
@@ -239,6 +242,10 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.combatCounter = readInt(sec, "combatcounter", u.combatCounter);
     u.menAtRemoval = readInt(sec, "menatremoval", u.menAtRemoval);
     u.menAtStart = readInt(sec, "menatstart", u.men);
+    // A file written before Stage 44 has neither: no flight begun (0) and no target (99999). A pre-Stage-44
+    // file's fleeing= key is ignored as unknown.
+    u.fleeMode = readInt(sec, "fleemode", u.fleeMode);
+    u.fleeTargetHexId = readInt(sec, "fleetarget", u.fleeTargetHexId);
     return u;
 }
 
@@ -559,6 +566,11 @@ void validateSaveState(const SaveGame& save) {
             require(unit.defensesThisTurn >= 0, "negative defenses this turn");
             require(unit.combatCounter >= 0 && unit.menAtRemoval >= -1 && unit.menAtStart >= 0,
                     "negative combat counter or recorded men");
+            // The domains 00405ff0 clamps .udt f30 and f34 to.
+            require(unit.fleeMode >= 0 && unit.fleeMode <= 2 &&
+                        ((unit.fleeTargetHexId >= 0 && unit.fleeTargetHexId < 10000) ||
+                         unit.fleeTargetHexId == kNoFleeTarget),
+                    "invalid unit flee state");
         }
     }
     for (const auto& leader : state.leaders) require(side(leader.side), "invalid leader side");

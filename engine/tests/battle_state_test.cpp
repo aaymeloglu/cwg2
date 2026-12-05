@@ -1,9 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <stdexcept>
 #include <functional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -14,6 +16,7 @@
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
 #include "rules/rng.h"
+#include "rules/rout_flight.h"
 #include "rules_test_util.h"
 #include "spread_fixture_text.h"
 
@@ -82,8 +85,67 @@ TEST_CASE("BattleUnit fields map the pinned roster columns") {
     CHECK(u.mp == 14);          // .UDT col 15 -> roster +0xa0
     CHECK(u.dugIn == true);     // raw field 25 -> roster +0xd0 (00405ff0 case 0x19; #205)
     CHECK(u.formation == 0);
-    CHECK(u.fleeing == false);  // BOUNDED DEAD END, always false at build
+    CHECK(u.fleeMode == 0);                   // .UDT f30 -> +0xe4
+    CHECK(u.fleeTargetHexId == kNoFleeTarget);  // .UDT f34 -> +0xe8
     CHECK(u.fired == false);    // always false at build (pre half-start-reset postcondition)
+}
+
+TEST_CASE("buildBattleState reads the flee state from .UDT f30 and f34 with 00405ff0's clamps "
+          "[RE pins-rout-target.md headline 1]",
+          "[stage44]") {
+    // f30 -> +0xe4 kept in 0..2, else 0; f34 -> +0xe8 kept in 0..9999, else 99999.
+    const std::vector<std::pair<std::string, std::string>> rows = {
+        {"2", "1923"}, {"1", "0"}, {"3", "9999"}, {"-1", "10000"}, {"0", "10025464"}, {"0", "-5"}};
+    std::vector<UnitRecord> units;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        UnitRecord u = makeUnitWithStats(1000 + int(i), 0, 101 + int(i), 0, 100, 100);
+        u.raw[30] = rows[i].first;
+        u.raw[34] = rows[i].second;
+        units.push_back(u);
+    }
+    // A reinforcement takes the same build.
+    UnitRecord pending = makeUnitWithStats(1100, 1, 99999, /*arrivalTurn=*/3, 100, 100);
+    pending.raw[30] = "2";
+    pending.raw[34] = "707";
+    units.push_back(pending);
+    const BattleState st = buildBattleState(makeSet(units));
+    REQUIRE(st.units.size() == rows.size());
+    const std::vector<std::pair<int, int>> want = {{2, 1923}, {1, 0},        {0, 9999},
+                                                   {0, 99999}, {0, 99999}, {0, 99999}};
+    for (size_t i = 0; i < want.size(); ++i) {
+        CAPTURE(i);
+        CHECK(st.units[i].fleeMode == want[i].first);
+        CHECK(st.units[i].fleeTargetHexId == want[i].second);
+    }
+    REQUIRE(st.pendingReinforcements.size() == 1);
+    CHECK(st.pendingReinforcements[0].fleeMode == 2);
+    CHECK(st.pendingReinforcements[0].fleeTargetHexId == 707);
+}
+
+TEST_CASE("[corpus] TUTOR2.UDT row 23 (unit 1002, routed) loads flee mode 2 toward supply hex 1923 "
+          "[RE pins-rout-target.md headline 10]",
+          "[stage44][corpus]") {
+    const std::filesystem::path udt = cwg2::test::corpusDataRoot() / "CWG2DATA" / "SAVEGAME" / "TUTOR2.UDT";
+    if (!std::filesystem::exists(udt)) SKIP("corpus not present");
+    const std::vector<UnitRecord> units = loadUnits(udt);
+    // File line 23 (the file opens with a blank line).
+    const auto rec = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1002; });
+    REQUIRE(rec != units.end());
+    const int rosterIdx = int(rec - units.begin());
+    const BattleState st = buildBattleState(makeSet(units));
+    const auto it = std::find_if(st.units.begin(), st.units.end(),
+                                 [&](const BattleUnit& u) { return u.rosterIndex == rosterIdx; });
+    REQUIRE(it != st.units.end());
+    CHECK(it->hexId == 1105);
+    CHECK(it->fleeMode == 2);
+    CHECK(it->fleeTargetHexId == 1923);
+    // Every other unit holds mode 0; f34's shipped 0 survives the clamp as 0, 99999 as none.
+    for (const BattleUnit& u : st.units) {
+        if (u.rosterIndex == rosterIdx) continue;
+        CAPTURE(u.rosterIndex);
+        CHECK(u.fleeMode == 0);
+        CHECK((u.fleeTargetHexId == 0 || u.fleeTargetHexId == kNoFleeTarget));
+    }
 }
 
 TEST_CASE("buildBattleState seeds dug-in from .UDT field 25, not field 26 [RE 00405ff0 case 0x19; #205]",
