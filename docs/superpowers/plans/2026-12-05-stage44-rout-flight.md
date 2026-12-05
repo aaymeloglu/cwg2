@@ -76,7 +76,8 @@ seam's bodies and any internal helpers), and a new `tests/flee_movement_test.cpp
   - Per step:
     - the cost is the Flee entry;
     - when both hexes are ZOC and MP < full, the cost is 0;
-    - a cost of 0 stops the walk, as does MP − cost < 0;
+    - a cost of 0 is skipped, not a stop: the loop goes on to the next pair with the unit left behind
+      (45c5ab → 45c975 → 45ca62 → 45ca8a; corrected by lane A, ruled faithful); MP − cost < 0 stops;
     - otherwise debit the MP, collapsing 1 → 0.
   - Per step, as `executeMovePath` does: the owner write, the 'N' sync and the org capture. Pin from
     `raw-45c1e0.txt` whether a flee step captures VP (the modal 0x76 path), and the stat9 tail store.

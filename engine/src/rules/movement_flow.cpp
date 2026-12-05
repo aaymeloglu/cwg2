@@ -1,11 +1,13 @@
 #include "rules/movement.h"
 
 #include <algorithm>
+#include <map>
 #include <queue>
 #include <unordered_set>
 #include <utility>
 
 #include "rules/combat.h"         // refreshUnitMorale (00467860)
+#include "rules/combat_basics.h"  // unitClassOf
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 
 namespace cwg2 {
@@ -219,6 +221,35 @@ MovePathPreview previewMovePath(const BattleState& state, int unitIdx,
     return preview;
 }
 
+namespace {
+
+// 0045c1e0's per-step hex write, for every step of any move (flee or not). Returns whether the step
+// submits the 'N' sync. `vpOwnerBefore`, when given, records the hex's previous owner for undo.
+bool takeStepHex(BattleState& state, const ScenarioMap& map, int stepHex, int side,
+                 std::vector<std::pair<int, std::optional<int>>>* vpOwnerBefore) {
+    // Before each owner write (45c7b1 / 45c951) the original tests the cell's owner +0x3c against
+    // the mover's side and list8 slot 0, whatever the side (45c736..45c745 / 45c8d8..45c8e8,
+    // `test [cell+0x40], 0x7fffffff`). When both hold it builds the 'N' sync (0044c790, byte 3 =
+    // 2) and submits it (45c784 / 45c924), and 0044bbd0's entry (44bbd5..44bc04) flushes the
+    // pending snapshot, the current 'M': the move cannot be undone (4d1d21).
+    const bool submitsN = state.ownerAt(stepHex) != side && (state.vpValueAt(map, stepHex, 0) & 0x7fffffff) != 0;
+    // state_ExecuteMoveOrder's VP-hex-ownership writer: unconditional,
+    // immediate, every stepped-into hex, no message (orders.md "MOVE
+    // EXECUTOR").
+    if (vpOwnerBefore) {
+        const auto it = state.vpOwner.find(stepHex);
+        vpOwnerBefore->emplace_back(stepHex, it == state.vpOwner.end() ? std::optional<int>()
+                                                                       : std::optional<int>(it->second));
+    }
+    state.vpOwner[stepHex] = side;
+    // No VP award here (#76): the original's move path writes the owner (and may submit 'N',
+    // above), never VP. Held-hex VP comes from the per-half accrual 0045a8a0 (#108) and the board
+    // exit 'E' 0044cfa0 (rules/board_exit.h); pins-vp.md §6.1.
+    return submitsN;
+}
+
+}  // namespace
+
 bool UndoStack::undoLast(BattleState& state) {
     if (entries_.empty()) return false;
     UndoEntry entry = std::move(entries_.back());
@@ -277,27 +308,8 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
 
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     bool submitsN = false;
-    for (const int stepHex : preview.path) {
-        // Before each owner write (45c7b1 / 45c951) the original tests the cell's owner +0x3c against
-        // the mover's side and list8 slot 0, whatever the side (45c736..45c745 / 45c8d8..45c8e8,
-        // `test [cell+0x40], 0x7fffffff`). When both hold it builds the 'N' sync (0044c790, byte 3 =
-        // 2) and submits it (45c784 / 45c924), and 0044bbd0's entry (44bbd5..44bc04) flushes the
-        // pending snapshot, the current 'M': the move cannot be undone (4d1d21).
-        if (state.ownerAt(stepHex) != unit.side && (state.vpValueAt(map, stepHex, 0) & 0x7fffffff) != 0)
-            submitsN = true;
-        // state_ExecuteMoveOrder's VP-hex-ownership writer: unconditional,
-        // immediate, every stepped-into hex, no message (orders.md "MOVE
-        // EXECUTOR").
-        const auto it = state.vpOwner.find(stepHex);
-        entry.vpOwnerBefore.emplace_back(stepHex, it == state.vpOwner.end()
-                                                      ? std::optional<int>()
-                                                      : std::optional<int>(it->second));
-        state.vpOwner[stepHex] = unit.side;
-
-        // No VP award here (#76): the original's move path writes the owner (and may submit 'N',
-        // above), never VP. Held-hex VP comes from the per-half accrual 0045a8a0 (#108) and the board
-        // exit 'E' 0044cfa0 (rules/board_exit.h); pins-vp.md §6.1.
-    }
+    for (const int stepHex : preview.path)
+        submitsN |= takeStepHex(state, map, stepHex, unit.side, &entry.vpOwnerBefore);
 
     state.units[size_t(unitIdx)].mp = preview.resultMp;
     state.moveUnit(unitIdx, preview.destinationHexId);
@@ -344,6 +356,156 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
         if (submitsN) undo->clear();  // the 'N' sync committed the move (above)
     }
     return {true, ""};
+}
+
+// ---- The rout flight's movement (Stage 44, #45; pins-rout-target.md §4 and its addendum) ----
+
+namespace {
+
+bool enemyOccupied(const BattleState& state, int side, int hexId) {  // 0045d950: the cell's first occupant
+    const std::vector<int>& occupants = state.unitsAt(hexId);
+    return !occupants.empty() && state.units[size_t(occupants.front())].side != side;
+}
+
+// 0045e900(S, D, unit, mode 0, flee 1) (decomp; orders.md Stage 7 re-read): both hexes on the original map
+// (45e90e, 45e928); a naval mover refused by a friendly occupant (the strict-stacking flag [0x4f40f8] is
+// 0 outside 00491260's probe); occupancy 2 refused; with flee set an enemy hex refused; then 00414e30's
+// Flee entry, 99999 unless > 0. `zocMp` is the MP 0045e520 puts in +0xa0 for the call.
+int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int zocMp,
+                 const RuleTables& tables) {
+    for (const int hex : {toHexId, fromHexId}) {
+        const auto [col, row] = hexColRow(hex);
+        if (!originalHexOnMap(tables.map, col, row)) return kBlockedMoveCost;
+    }
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const std::vector<int>& occupants = state.unitsAt(toHexId);
+    const bool enemy = enemyOccupied(state, unit.side, toHexId);
+    if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty() && !enemy) return kBlockedMoveCost;
+    if (occupants.size() > 1 && !enemy) return kBlockedMoveCost;
+    if (enemy) return kBlockedMoveCost;
+    const int cost = fleeStepCost(state, unitIdx, fromHexId, toHexId, zocMp, tables).flee;
+    return cost > 0 ? cost : kBlockedMoveCost;
+}
+
+}  // namespace
+
+// 0045e520(unit, 0, budget, mode 0, flee 1) (decomp; bytes 45e612..45e8ce). Not floodFillMoveRange's core:
+// that one refuses a routed unit, costs Move, labels each hex with its post-debit MP (stopping at a
+// collapsed 1), ranks ties by hex id and applies the port's stack-pair transit rule, none of which the
+// flee flood has. Sharing it would change ordinary moves; their tie order is #231.
+//   - Budget -1 is UNITTYPE MP when flee is set (45e612..45e659).
+//   - The open list is 0045e340's: sorted by cost, a new entry after all its equals, the head popped
+//     first (addendum A0), so equal costs leave in insertion order. Here: (cost, insertion sequence).
+//   - A popped hex takes its cost and predecessor (45e70d, 45e713). An enemy-occupied one is not
+//     expanded (45e742).
+//   - Each direction 0..5 (00474650): +0xa0 holds MP - cost so far for the 0045e900 call (45e785..45e794,
+//     restored 45e7f3); during an attack a step into either combat hex costs 99999 (45e7c0..45e7d9).
+//   - A step is kept when cost so far + step <= budget (45e7ec). A queued hex is replaced (removed and
+//     queued again) only by a strictly lower cost (45e81e); an unqueued one is queued only if never
+//     popped (45e883).
+FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
+                         std::optional<FleeAttackHexes> attack) {
+    constexpr size_t kHexIds = 100 * 100;
+    FleeReach reach;
+    reach.cost.assign(kHexIds, kBlockedMoveCost);
+    reach.pred.assign(kHexIds, -1);
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return reach;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    if (!hexAt(tables.map, unit.hexId)) return reach;
+    if (budget == -1) budget = configuredUnitFullMp(unit, tables.unitTypes).value_or(0);
+
+    std::map<std::pair<int, int>, std::pair<int, int>> open;  // (cost, sequence) -> (hex, predecessor)
+    std::unordered_map<int, std::pair<int, int>> queuedKey;   // hex -> its open-list key (0045e490)
+    int sequence = 0;
+    const auto enqueue = [&](int hexId, int cost, int pred) {
+        const std::pair<int, int> key{cost, sequence++};
+        open.emplace(key, std::pair{hexId, pred});
+        queuedKey[hexId] = key;
+    };
+    enqueue(unit.hexId, 0, unit.hexId);  // 45e68a
+    while (!open.empty()) {
+        const auto head = open.begin();
+        const int cost = head->first.first;
+        const auto [hexId, pred] = head->second;
+        open.erase(head);
+        queuedKey.erase(hexId);
+        reach.cost[size_t(hexId)] = cost;
+        reach.pred[size_t(hexId)] = pred;
+        if (enemyOccupied(state, unit.side, hexId)) continue;
+
+        const auto [col, row] = hexColRow(hexId);
+        for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
+            if (!inMapBounds(tables.map, ncol, nrow)) continue;  // 00474650 -1; 0045e900 refuses it
+            const int next = hexIdOf(ncol, nrow);
+            int step = fleeEdgeCost(state, unitIdx, hexId, next, unit.mp - cost, tables);
+            if (attack && (next == attack->attackerHex || next == attack->defenderHex)) step = kBlockedMoveCost;
+            const int total = cost + step;
+            if (total > budget) continue;
+            if (const auto queued = queuedKey.find(next); queued != queuedKey.end()) {
+                if (total < queued->second.first) {
+                    open.erase(queued->second);
+                    enqueue(next, total, hexId);
+                }
+                continue;
+            }
+            if (reach.cost[size_t(next)] == kBlockedMoveCost) enqueue(next, total, hexId);
+        }
+    }
+    return reach;
+}
+
+// 0045d650: from `toHexId` back along the predecessors to `fromHexId`. A target of 99999 or one the
+// flood did not reach (cost > 99998) gives no path; a broken chain asserts in the original (0x528).
+std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
+    if (toHexId == kBlockedMoveCost || reach.costAt(toHexId) >= kBlockedMoveCost) return {};
+    std::vector<int> path;
+    for (int cur = toHexId; cur != fromHexId; cur = reach.predAt(cur)) {
+        if (cur < 0 || path.size() >= reach.pred.size()) return {};
+        path.push_back(cur);
+    }
+    std::reverse(path.begin(), path.end());
+    return path;
+}
+
+// 0045c1e0(unit, stop, attacking 0, useFlee 1, suppress 0) (raw-45c1e0.txt; addendum).
+//   - A stop equal to the unit's hex, -1 or 99999 returns at once (45c250..45c267 -> 45cc0a); here the
+//     path is empty and nothing moves.
+//   - PORT BOUND (Stage 44 ruling 1): the executor floods again (0045d600 -> 0045d5d0(unit, 0, -1, 0, 1):
+//     budget UNITTYPE MP, the flight MP as ZOC operand) and walks that path. The port walks the decision
+//     flood's path, which can differ only by the budget and on a first ZOC-to-ZOC step.
+//   - Per step i, S = path[i] and D = path[i+1]: cost = 00414e30's Flee entry (45c505, 45c51b). The loop's
+//     own zero, both S and D ZOC and MP < UNITTYPE MP (45c52f..45c5a9), is not repeated here: 00414e30 has
+//     already zeroed Flee for the same S, D and MP. A zero-cost step is skipped, not a stop: the
+//     refusal sound, then the loop goes on to the next pair (45c5ab..45c5d2 -> 45c975 -> 45ca62), with
+//     the unit left behind on its hex. MP - cost < 0 stops (45c5d7..45c5ef). Otherwise the MP is debited
+//     and 1 collapses to 0 (45c617, 45c665), 0045cdd0 moves the unit onto D (its +0x8c, which the next
+//     00414e30 measures ZOC distance from), and D takes the owner write (takeStepHex).
+//   - Not ported: march fatigue inside an attack (0045e100 / 0045df00 at 45c633 / 45c644, #112); the
+//     AI's MP stash restore 0045d060 (45c2c2), which the port's AI does not keep.
+//   - The 'N' sync's one port effect is to flush the undo stack (executeMovePath); a flight pushes no
+//     undo entry, so the result is not used.
+//   - stat9: 00467860 is stored at entry (45c218 / 45c22d) and at the tail (45cbaf / 45cbc7), the join of
+//     every exit through 45cb64; a trivial stop returns at 45cc0a with the entry store as the lasting value.
+//     Either way one refresh at the end gives that value: the entry store's only reader before the tail is
+//     march fatigue's difficulty-2 arm (#112).
+//   - No board exit: it needs +0xac == 0 (45c9ca), and useFlee skips the modal.
+int walkFleePath(BattleState& state, int unitIdx, const FleeReach& decisionReach, int stopHexId,
+                 const RuleTables& tables) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return -1;
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    int from = unit.hexId;
+    for (const int to : fleePath(decisionReach, unit.hexId, stopHexId)) {
+        const int cost = fleeStepCost(state, unitIdx, from, to, unit.mp, tables).flee;
+        if (cost != 0) {
+            if (unit.mp - cost < 0) break;
+            unit.mp = mpAfterDebit(unit.mp, cost);
+            state.moveUnit(unitIdx, to);
+            takeStepHex(state, tables.map, to, unit.side, nullptr);
+        }
+        from = to;
+    }
+    refreshUnitMorale(state, unitIdx, tables);
+    return unit.hexId;
 }
 
 }  // namespace cwg2

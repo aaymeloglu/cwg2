@@ -114,6 +114,8 @@ add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests
 # plus cwg2_sdl. Naming it alone (with Catch2) keeps ld from warning about
 # duplicate archives. music_player.h forward-declares AudioOutput so no test TU
 # pulls <SDL.h> — SDL2 is linked but its main() shim is never triggered.
+# Stage 44 lane A's flee movement tests, on their own line beside the shared list.
+target_sources(cwg2_tests PRIVATE tests/flee_movement_test.cpp)
 target_link_libraries(cwg2_tests PRIVATE cwg2_shell cwg2_battle Catch2::Catch2WithMain)
 target_compile_definitions(cwg2_tests PRIVATE CWG2_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
