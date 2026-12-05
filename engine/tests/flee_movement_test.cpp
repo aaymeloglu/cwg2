@@ -211,15 +211,28 @@ TEST_CASE("walkFleePath skips a ZOC-to-ZOC step below full MP instead of stoppin
     CHECK(f.state.ownerAt(205) == 0);
 }
 
-TEST_CASE("walkFleePath's trivial destinations and an unreached stop", "[stage44][flee]") {
+TEST_CASE("walkFleePath's trivial destinations and an unreached stop leave the unit in place", "[stage44][flee]") {
     FleeFixture f;
     const FleeReach reach = f.flood();
-    const BattleState before = f.state;
-    for (int stop : {202, -1, 99999}) {
+    for (int stop : {202, -1, 99999, 707}) {  // 707 is off the original map: the flood never reaches it
         CHECK(walkFleePath(f.state, 0, reach, stop, f.tables()) == 202);
-        CHECK(f.state == before);  // 45cc0a: no stat9 store either
+        CHECK(f.state.units[0].hexId == 202);
+        CHECK(f.state.units[0].mp == 9);
+        CHECK(f.state.vpOwner.empty());
     }
-    CHECK(walkFleePath(f.state, 0, reach, 707, f.tables()) == 202);  // off the original map: no path
-    CHECK(f.state.units[0].hexId == 202);
-    CHECK(f.state.units[0].mp == 9);
+}
+
+TEST_CASE("The flee flood's ZOC operand is the MP less the cost so far", "[stage44][flee]") {
+    // An enemy line unit at 304 puts 203 and 303 in ZOC, not 202. 203 -> 303 follows a road (Contig 1) into
+    // Rough: 2 + 1 = 3, but that ZOC-to-ZOC step is read with MP 9 - 2 = 7 < 9 (45e785..45e794) and refused,
+    // so 303 costs Rough's Flee 5 straight from 202 (no road on that side).
+    FleeFixture f;
+    f.add(304, 1, 1);
+    f.hex(303).u2 = kRough | kRoad;
+    f.hex(303).roadCode = 1000010;  // side 4 faces 203
+    CHECK(fleeStepCost(f.state, 0, 203, 303, 9, f.tables()).flee == 1);
+    const FleeReach reach = f.flood();
+    CHECK(reach.costAt(203) == 2);
+    CHECK(reach.costAt(303) == 5);
+    CHECK(reach.predAt(303) == 202);
 }

@@ -468,7 +468,8 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 }
 
 // 0045c1e0(unit, stop, attacking 0, useFlee 1, suppress 0) (raw-45c1e0.txt; addendum).
-//   - A stop equal to the unit's hex, -1 or 99999 returns at once, with no stat9 store (45c250..45c267).
+//   - A stop equal to the unit's hex, -1 or 99999 returns at once (45c250..45c267 -> 45cc0a); here the
+//     path is empty and nothing moves.
 //   - PORT BOUND (Stage 44 ruling 1): the executor floods again (0045d600 -> 0045d5d0(unit, 0, -1, 0, 1):
 //     budget UNITTYPE MP, the flight MP as ZOC operand) and walks that path. The port walks the decision
 //     flood's path, which can differ only by the budget and on a first ZOC-to-ZOC step.
@@ -483,17 +484,17 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 //     AI's MP stash restore 0045d060 (45c2c2), which the port's AI does not keep.
 //   - The 'N' sync's one port effect is to flush the undo stack (executeMovePath); a flight pushes no
 //     undo entry, so the result is not used.
-//   - The stat9 tail store (45cbaf / 45cbc7) joins every exit through 45cb64, so it runs at the hex the
-//     unit ends on, moved or not. No board exit: it needs +0xac == 0 (45c9ca), and useFlee skips the modal.
+//   - stat9: 00467860 is stored at entry (45c218 / 45c22d) and at the tail (45cbaf / 45cbc7), the join of
+//     every exit through 45cb64; a trivial stop returns at 45cc0a with the entry store as the lasting value.
+//     Either way one refresh at the end gives that value: the entry store's only reader before the tail is
+//     march fatigue's difficulty-2 arm (#112).
+//   - No board exit: it needs +0xac == 0 (45c9ca), and useFlee skips the modal.
 int walkFleePath(BattleState& state, int unitIdx, const FleeReach& decisionReach, int stopHexId,
                  const RuleTables& tables) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return -1;
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    const int origin = unit.hexId;
-    if (stopHexId == origin || stopHexId == -1 || stopHexId == kBlockedMoveCost) return origin;
-
-    int from = origin;
-    for (const int to : fleePath(decisionReach, origin, stopHexId)) {
+    int from = unit.hexId;
+    for (const int to : fleePath(decisionReach, unit.hexId, stopHexId)) {
         const int cost = fleeStepCost(state, unitIdx, from, to, unit.mp, tables).flee;
         if (cost != 0) {
             if (unit.mp - cost < 0) break;

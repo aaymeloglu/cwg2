@@ -21,6 +21,7 @@ SOURCE = "            takeStepHex(state, tables.map, to, unit.side, nullptr);\n 
 HEXSIDE = "!seed.resolved || !hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) ||"
 ABATIS = "            else if (row->contig == 888)\n                folded += 2;\n"
 RESTORE = "flee = folded < 1 ? seed.total : folded;"
+OPERAND = "int step = fleeEdgeCost(state, unitIdx, hexId, next, unit.mp - cost, tables);"
 MUTANTS = {
     # 00414e30's +0x1c, not Move's +0x10 (45c51b, 0045e900's flee arm)
     "move-for-flee": (F, [(COST, SEED, SEED.replace("::flee", "::move"))]),
@@ -42,6 +43,8 @@ MUTANTS = {
     "abatis-fold-dropped": (F, [(COST, ABATIS, "")]),
     # 41508c..415099: a fold below 1 restores the seed
     "road-restore-dropped": (F, [(COST, RESTORE, "flee = folded;")]),
+    # 45e785..45e794: +0xa0 holds MP - cost so far for the edge, not the live MP
+    "zoc-operand-live-mp": (F, [(FLOW, OPERAND, OPERAND.replace("unit.mp - cost", "unit.mp"))]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

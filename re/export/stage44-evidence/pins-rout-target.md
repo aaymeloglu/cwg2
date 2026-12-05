@@ -344,5 +344,33 @@ again. Equivalent: a min-queue on (cost, insertion sequence), a relaxation takin
 - **The stat9 tail store** (`45cbaf` / `45cbc7`) is the join of every return through `45cb64` (the loop's exits at
   `45ca90`, `45cac7`, `45cad1`, `45cade`), so a flee move stores `00467860` at the hex it ends on, as any move does. The
   entry store (`45c218` / `45c22d`) is #112's, as for an ordinary move (movement_flow.cpp).
-- `0045cdd0` returns 0 and zeroes `[0x4f40ec]` (decomp; `board_exit.h`), so the loop's other exits (`45c438`, `45c7c0`,
-  `45c960`) never fire.
+- **`0045cdd0`, the per-step move** (decomp, read in full with its callees `00434500`, `00434610`, `0045d0c0`,
+  `0045d430`, `0045d4f0`, `0045d540`): it sets the unit's `+0x8c` and placement to D, takes it out of S's occupant list
+  and into D's, refreshes visibility, zeroes `[0x4f40ec]` and returns 0 (so `45c7c0` / `45c960` never fire). Under fog
+  (no-fog byte `[0x5f3dfb]` != 0) a step that spots a new enemy (`00434500`) onto a hex `004dca30(…, 0)` admits submits an
+  'N' sync and sets `[0x4f40ec]` = 1, and the loop leaves at the next pair (`45c438`). The port's all-visible model
+  (orders.md, `4b79b0` row) has the byte at 0, so that exit never fires. Nothing else is written: there is no
+  "org capture" in the step, and none in `executeMovePath`.
+- **Not ported, ordinary moves too (issue draft):** `0045d430` puts a mover whose UNITTYPE class is 2 (Engineer) at
+  the front of D's occupant list (swapping the old front to the back); `moveUnit` appends. This changes a stack's
+  order (return fire, the slot setup) after an engineer moves or flees onto an occupied hex.
+
+**`00415520(U, D, S)`, the hexside test** (bytes `415520..41567f`; for A1). 00414e30 calls it at `414e9e`, before
+`00415680`; a refusal zeroes Move and Flee (`414ea3 → 4151dc`).
+- Naval flag = UNITTYPE class 11 or 12 (`415544..415552`).
+- D's `+0x94` (.TMD index) != 99999 with .TMD col 1 (`[0x7d05d4 + idx*0x14]`) > 0: a land unit passes, a naval one is
+  refused (`41555b..4155ab`).
+- Otherwise d = the direction from D toward S (`00474650` loop, `4155dc..415613`; none asserts `0x5f0`). D's `+0x78`
+  (MapHex::u12) split into seven digits (`00499de0`), and the pair at `0x4edc48 + d*8` = (6,1), (1,2), (2,3), (3,4),
+  (4,5), (5,6), i.e. sides d−1 and d: refused when neither digit equals the naval flag (`415636..415672`).
+- **Corpus census** (scratch, class-1 formation-0 unit, every hexside of every hex on the original map that
+  `00415680(…, 0)` admits): 213 scenarios, 3,302,817 hexsides, **6,242 refused, on 106 scenarios** (the river maps:
+  227 on each CHAT, 153 on each VICKS). `moveCost` does not apply it: flee and ordinary moves disagree there (issue
+  draft).
+
+**The road loop's Abatis fold** (decomp `00414b30`, bytes `414f09..415099`; for A1). With a road from `00415200`, Move
+and Flee are zeroed, then over the ids of D's word without Stream (0x20) and River (0x40): a row that is the road's
+with Contig ∉ {0, 888} adds Contig; **any** row with Contig 888 (Abatis) adds 2; a total below 1 restores the seed.
+An abatis on a road costs Contig + 2. `moveCost` reads only the road row and gives seed + 2 for an 888 road row (issue
+draft). `fleeStepCost` folds as the original. Scratch census over 213 scenarios, classes 1/3/5/7 in both formations:
+1,122,696 admitted road steps with Contig ∉ {0, 888}, and the fold gives Contig (+2 with the Abatis bit) on every one.
