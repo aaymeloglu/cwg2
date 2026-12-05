@@ -1,7 +1,7 @@
 """Mutation check for Stage 44 lane C: 00497760's body, its flee target and stop hex, and its call sites (#45).
 Each mutant must fail a test under its filter.
 Usage: mutate_s44c.py <tree> [mutant-name ...]   (no names: every mutant)
-<tree> is a scratch worktree with its own build/ that holds lane C merged with lane A. Results append to
+<tree> is a scratch worktree with its own build/ at lane C's tip (lane A is merged into it). Results append to
 mutate_s44c.log. Run with CWG2_DATA set: the a2-a5 replay is a corpus case and must not skip."""
 import datetime, pathlib, re, subprocess, sys
 
@@ -74,6 +74,11 @@ MUTANTS = {
     # the in-attack sites: the record, and the men 00462190 reads at the tail
     "site-record-dropped": (F, [(STEPS, "    result.routFlights.push_back(flight->record);\n", "")]),
     "site-men-before-removal-dropped": (F, [(STEPS, "    in.menBeforeRemoval.emplace_back(unitIdx, flight->menBeforeRemoval);\n", "")]),
+    # 0048dee0's defenders retreat and flee with the attacker lifted (48e440..48e54c)
+    "dee0-attacker-not-lifted": (F, [(STEPS, "const int lifted = result.dispatch == CombatDispatch::kShortNoReturn ? attackerIdx : -1;",
+                                      "const int lifted = -1;")]),
+    # 497d3d: 004b7660 -> the #103 draw-time store, before the walk
+    "flight-stat9-refresh-dropped": (F, [(ROUT, "    refreshUnitMorale(state, unitIdx, t);\n", "")]),
     # 497fb9..497fd5: the sweep counts both removals
     "sweep-no-path-not-destroyed": (F, [(ORDERS, "if (flight.record.exit != RoutExit::kFled) {",
                                          "if (flight.record.exit == RoutExit::kEarlyDelete) {")]),
