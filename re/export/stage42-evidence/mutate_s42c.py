@@ -11,6 +11,7 @@ root = pathlib.Path(args.pop(0)).resolve()
 only = args
 
 SCREEN = "engine/src/shell/screens/armory_screen.cpp"
+BATTLE = "engine/src/shell/screens/battle_screen.cpp"
 F = "[stage42]~[stage42-merge]"
 MUTANTS = {
     # AS §1's port rule: no cascade while a stepper is held
@@ -26,6 +27,8 @@ MUTANTS = {
     # [0x4fe53c]: the tips once per run; 00486b50: No writes hideWPInstructions
     "tips-every-open": (F, [(SCREEN, "    g_tipsShown = true;\n", "")]),
     "tips-no-pref-write": (F, [(SCREEN, "                ctx.prefs->hideWPInstructions = true;\n", "")]),
+    # the mid-battle close restores the battle palette WEAP_BIG overwrote (lane D's load)
+    "armory-close-keeps-palette": (F, [(BATTLE, "        c.palette.setMaster(battlePalette_);\n", "")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
