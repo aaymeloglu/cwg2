@@ -1089,16 +1089,16 @@ TEST_CASE("#64 Two-defender exchange 2: a defender trapped in exchange 1 sits ou
 
 namespace {
 // Stage 44: the #64 board with 204 open, D0 (index 1) led by a 99 leader so it holds, and D1 (index 2, 400 men,
-// stats 93: pre-fire 0) in march formation, whose TERRFX row alone carries O-/H-Defend 150. Exchange 1's
-// terrain pair takes D1's stat7 and stat8 under 2, so its check routs it (slot 2) after the broke flags are
-// written; 00498be0 moves it to 204, its flee target, and 00497760 early-deletes it (497855).
-BattleModel earlyDeleteInExchangeOneBoard(CombatFixture& t) {
+// stats 93: pre-fire 0) in march formation, whose TERRFX row alone carries O-/H-Defend `defendDamage`. At 150
+// exchange 1's terrain pair takes D1's stat7 and stat8 under 2, so its check routs it (slot 2) after the broke
+// flags are written; 00498be0 moves it to 204, its flee target, and 00497760 early-deletes it (497855).
+BattleModel earlyDeleteBoard(CombatFixture& t, int defendDamage = 150) {
     std::string tsv = kTerrFxHeader;
     for (const char* formation : {"0", "1"}) {
         std::vector<std::string> cells(29, "0");
         cells[0] = "1"; cells[1] = "Grass"; cells[2] = "1"; cells[3] = formation; cells[4] = "Grass";
         cells[6] = "1"; cells[9] = "3"; cells[11] = "1"; cells[12] = "6"; cells[13] = "2"; cells[16] = "3";
-        if (std::string(formation) == "0") cells[25] = cells[26] = "150";  // O-Defend, H-Defend
+        if (std::string(formation) == "0") cells[25] = cells[26] = std::to_string(defendDamage);  // O-/H-Defend
         cells[27] = "Grass"; cells[28] = "Grass";
         for (size_t i = 0; i < cells.size(); ++i) tsv += (i ? "\t" : "") + cells[i];
         tsv += "\r\n";
@@ -1138,7 +1138,7 @@ TEST_CASE("00497760's early delete of a melee defender in exchange 1: the slot s
           "[stage44][exchange2]") {
     const auto run = [](bool charge, int fleeMode = 2) {
         CombatFixture t;
-        BattleModel model = earlyDeleteInExchangeOneBoard(t);
+        BattleModel model = earlyDeleteBoard(t);
         model.state.units[2].fleeMode = fleeMode;
         AttackTestSeam seam;
         seam.attackerFirePower = {2000};
@@ -1190,6 +1190,55 @@ TEST_CASE("00497760's early delete of a melee defender in exchange 1: the slot s
     // It sat out exchange 2: no supply, so exchange 2's only defender supply is D0's.
     CHECK(chargeResult.defenderSupplyCost == plainResult.defenderSupplyCost + 1);
     CHECK(charged.units[2].supply == plain.units[2].supply);
+}
+
+TEST_CASE("00497760's early delete of a melee defender in exchange 2 writes no broke flag: 0048c510's exchange-2 "
+          "tail still steps the removed slot (48dd0a), and it leaves the roster at the tail (DEVIATION #224)",
+          "[stage44][exchange2]") {
+    // The board at O-/H-Defend 100 with D1 under D0's 99 leader: it holds exchange 1 (stat7/8 53/46) and only
+    // the Charge's exchange 2 takes them under 2, routing it from 203 to 204 and the early delete.
+    for (const bool charge : {false, true}) {
+        CAPTURE(charge);
+        CombatFixture t;
+        BattleModel model = earlyDeleteBoard(t, /*defendDamage=*/100);
+        model.state.units[2].leaderIdx = model.state.units[1].leaderIdx;
+        model.state.units[1].attackedFromDir.fill(true);  // 0048c510
+        AttackTestSeam seam;
+        seam.attackerFirePower = {2000};
+        seam.defenderFirePower = {0, 0, 0, 0};
+        seam.noLeaderHit = true;
+        AttackOptions opts = charge ? chargeOptions() : AttackOptions{};
+        opts.testSeam = &seam;
+        const AttackResult r = attackOnce(model.state, t, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
+        REQUIRE(r.defenderPreFireOutcome[1] == 0);
+        const BattleState& st = model.state;
+        const BattleUnit& d1 = st.units[2];
+        CHECK(d1.combatCounter == 2);  // exchange 1's tail, or 48dd0a's list with D1 unflagged
+        if (!charge) {
+            REQUIRE(r.exchanges == 1);
+            CHECK(r.routFlights.empty());  // exchange 1 alone: D1 holds at 203
+            CHECK(d1.hexId == kDefenderHex);
+            CHECK(r.defenderSlotOutcome[1] == 0);
+            continue;
+        }
+        REQUIRE(r.exchanges == 2);
+        REQUIRE(r.routFlights.size() == 1);
+        CHECK(r.routFlights[0].unitIdx == 2);
+        CHECK(r.routFlights[0].exit == RoutExit::kEarlyDelete);
+        CHECK(r.routFlights[0].fromHexId == 204);
+        REQUIRE(r.routNotices.size() == 1);
+        CHECK(r.routNotices[0].bodyStringId == kRoutEarlyDeleteId);
+        CHECK(r.defenderSlotOutcome[1] == 2);
+        REQUIRE(st.units.size() == 3);
+        CHECK(d1.outcomeCode == kOutcomeRemoved);
+        CHECK(d1.men == 0);
+        CHECK(st.removalsPendingThisAttack.empty());
+        CHECK(st.removedFromRoster(d1));
+        CHECK(st.units[1].hexId == kDefenderHex);
+        CHECK(st.units[0].combatCounter == 2);
+    }
 }
 
 TEST_CASE("decideAfterExchange records a melee attacker's 00497760 run: the attacker seeded at slot 2 flees "

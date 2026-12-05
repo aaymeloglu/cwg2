@@ -76,6 +76,9 @@ MUTANTS = {
     # DEVIATION #224: a melee defender early-deleted in exchange 1 sits out exchange 2 (its broke flag)
     "melee-early-delete-not-flagged": (F, [(MELEE, "if (recordRoutFlight(in, result, d, r.morale.flight) && exchange == 1) broke[i] = true;",
                                             "recordRoutFlight(in, result, d, r.morale.flight);")]),
+    # ... and an exchange-2 early delete writes no flag (0048c510's 48dd0a tail list keeps the slot)
+    "melee-early-delete-flagged-in-exchange-2": (F, [(MELEE, "if (recordRoutFlight(in, result, d, r.morale.flight) && exchange == 1) broke[i] = true;",
+                                                      "if (recordRoutFlight(in, result, d, r.morale.flight)) broke[i] = true;")]),
     # decideAfterExchange: the melee attacker's own 00497760 run is recorded
     "melee-attacker-flight-unrecorded": (F, [(MELEE, "        recordRoutFlight(in, result, att, moved.flight);\n", "")]),
     "site-record-dropped": (F, [(STEPS, "    result.routFlights.push_back(flight->record);\n", "")]),
