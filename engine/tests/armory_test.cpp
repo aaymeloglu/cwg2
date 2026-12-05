@@ -518,6 +518,7 @@ TEST_CASE("the battle end at regiment scale: zero, marks, 004ae1d0, then the bri
     // - 130: 004ae1d0 sets it for its own unit, then the OR of 131 (zeroed, unmarked) overwrites it with
     //   0, as 004ae0a0 does; with the OR first, or without the zeroing, it would read 1.
     // - 140: zeroed, nothing marks it.
+    // A rebuild run after the write-back is caught on 121: the late zeroing wipes 004ae1d0's mark on it.
     CampaignRun run = parkedRunWithUnits(
         {dismissOrg(100, 0, {100, kNoneId, kNoneId}, 5100), dismissOrg(120, 2, {100, kNoneId, 120}, 5120),
          dismissOrg(121, 3, {100, kNoneId, 120}, 5121), dismissOrg(130, 2, {100, kNoneId, 130}, 5130),
