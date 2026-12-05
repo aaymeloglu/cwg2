@@ -77,6 +77,7 @@ Prefs Prefs::load(const fs::path& path) {
         std::clamp(parseInt(doc.optValue("scrollSpeed", ""), 0), 0, kMaxSpeed);
     p.moveSpeed =
         std::clamp(parseInt(doc.optValue("moveSpeed", ""), 0), 0, kMaxSpeed);
+    p.hideWPInstructions = readBool(doc, "hideWPInstructions", false);
     return p;
 }
 
@@ -105,7 +106,8 @@ bool Prefs::save(const fs::path& path) const {
         << "autoSelectNextUnit=" << (autoSelectNextUnit ? 1 : 0) << "\n"
         << "autoResolutionSwitching=" << (autoResolutionSwitching ? 1 : 0) << "\n"
         << "scrollSpeed=" << scrollSpeed << "\n"
-        << "moveSpeed=" << moveSpeed << "\n";
+        << "moveSpeed=" << moveSpeed << "\n"
+        << "hideWPInstructions=" << (hideWPInstructions ? 1 : 0) << "\n";
     return out.good();
 }
 
