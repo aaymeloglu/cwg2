@@ -400,7 +400,7 @@ int captureSupply(BattleState& state, int victimIdx, int count, const SpreadTabl
 // passes in; `resolveAttack` reads them at the SAME "after everything this
 // attack does" moment `attackerFirePowerDelta`/`defenderFirePowerDelta`
 // already use -- for a side whose outcome is kSurrenderDestroy, `men` is
-// already 0 by then (`resolveRetreatOrDestroy`'s own zero-out), so a
+// already 0 by then (00498be0's trapped zero-out, retreat.cpp), so a
 // destroyed unit contributes 0 to the OPPOSITE side's outcome-class term
 // (unchanged from W1-B) but its own real `thisAttackCas` still feeds the
 // ratio half. The original's own `g_ComboDefenderUnits`/`g_ComboAttackerUnit`
@@ -1066,13 +1066,13 @@ struct AttackResult {
     // kSurrenderDestroy) -- a finer-grained sibling of defenderRetreated/
     // defenderDestroyed above (which those two booleans intentionally don't
     // distinguish: "retreated" covers BOTH a kRetreat outcome and a
-    // kRout-with-a-legal-hex outcome, matching resolveRetreatOrDestroy's own
+    // kRout-with-a-legal-hex outcome, matching 00498be0's own
     // reading that a legal-hex rout still moves the unit). The video clip
     // table needs the finer distinction (Rout and Retreat are DIFFERENT
     // VIDEO.TXT actions, 3 vs 2) -- this field carries it without changing
     // defenderRetreated/defenderDestroyed's existing (modal-text-facing)
     // semantics. kSurrenderDestroy covers BOTH destroy paths this port has
-    // (casualties alone zeroing the defender's men, and resolveRetreatOrDestroy's
+    // (casualties alone zeroing the defender's men, and 00498be0's
     // own trapped/no-legal-hex branch) -- av.md's clip table queues the same
     // Surrender+DestroyEnemyUnit pair either way, so the two paths are
     // presentation-equivalent even though this port reaches them differently.
@@ -1083,7 +1083,7 @@ struct AttackResult {
     int defenderRetreatHexId = -1;
     // Stage 8 (owner report fix round, review narrowing): distinguishes
     // defenderOutcomeKind==kSurrenderDestroy's TWO origins -- true only when
-    // it came from resolveMoraleOutcome's own resolveRetreatOrDestroy call
+    // it came from resolveMoraleOutcome's 00498be0 resolution
     // (RetreatResolution::destroyed, the morale-broke-then-trapped branch,
     // combat_DrlResolveRetreatOrDestroy/00498be0), false when it came from
     // the men<=0 short-circuit just above (casualties alone zeroing the
@@ -1105,13 +1105,13 @@ struct AttackResult {
     // Range > 1 and that defender still standing) or a melee wrapper's
     // (48b3c4 / 48cd46, Stage 16 T7; also a held melee attacker relocated on a
     // still-held hex when step 3 forces outcome 2). kRout when the slot is 2 or
-    // step 3 ran, kRetreat when it stayed 1 (string 29). The port never removes
-    // a broken attacker (port bound: the original's 00497760, unported, runs
-    // after an outcome-2 attacker and has removal branches). Q6, Q8.
+    // step 3 ran, kRetreat when it stayed 1 (string 29). A kRout attacker then
+    // runs 00497760 (498bc6), which can move it on or, at its flee target, remove
+    // it at the attack's tail (#224); the kind stays kRout. Q6, Q8.
     CombatOutcomeKind attackerOutcomeKind = CombatOutcomeKind::kNone;
     // When attackerOutcomeKind is kRout or kRetreat: the hex 00498990 left the
     // attacker on -- usually its own hex (a lone attacker on the original map
-    // always stays). -1 otherwise.
+    // always stays), before any flight. -1 otherwise.
     int attackerRetreatHexId = -1;
     // The attacker's own supply paid this attack: every wrapper's flat -1 (CR 0xd; payOneSupply), so 1
     // when the attack resolves (`ok==true`) and the attacker had any, 0 otherwise -- a melee exchange 2

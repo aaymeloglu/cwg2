@@ -84,9 +84,7 @@ struct SearchBoard {
     bool admits(int unitIdx, int hexId) const {
         return admitsOnOriginalMap(state, unitIdx, hexId, tables());
     }
-    RetreatResolution resolve(int unitIdx, int awayHex, MoraleOutcome outcome) {
-        return resolveRetreatOrDestroy(state, unitIdx, awayHex, outcome, tables());
-    }
+    RetreatResolution resolve(int unitIdx, int awayHex) { return resolveRetreat(state, unitIdx, awayHex, tables()); }
     // Difficulty 0, day phase, no decrement record, unless a test passes its own rolls.
     MoraleOutcomeResult resolveMorale(int unitIdx, int opponentIdx, int awayHex) {
         return resolveMorale(unitIdx, opponentIdx, awayHex, kBeginnerNoLog);
@@ -204,7 +202,7 @@ TEST_CASE("0048a490 fallback: a two-unit friendly stack is never a root", "[stag
     b.add(kInfantry, 2021, 1);
     b.add(kArtillery, 2021, 1);
     CHECK(b.search(u, 2019) == std::nullopt);
-    const RetreatResolution r = b.resolve(u, 2019, MoraleOutcome::kRetreat);
+    const RetreatResolution r = b.resolve(u, 2019);
     CHECK(r.destroyed);
 }
 
@@ -224,7 +222,7 @@ TEST_CASE("0048a490 own-hex loop: the search returns the unit's own hex and 0049
         b.add(kInfantry, 2121, 1);
         b.add(kInfantry, 2221, 1);
         CHECK(b.search(u, 2019) == std::optional<int>{2020});
-        const RetreatResolution r = b.resolve(u, 2019, MoraleOutcome::kRetreat);
+        const RetreatResolution r = b.resolve(u, 2019);
         CHECK(r.destroyed);
         CHECK_FALSE(r.retreated);
         CHECK(b.state.units[size_t(u)].men == 0);
@@ -386,7 +384,7 @@ TEST_CASE("0048a490 memo: an exit-less blob of lone friends around a two-unit or
     SearchBoard b = enclosedStack(4);
     CHECK(b.state.units.size() == 62);
     CHECK(b.search(0, 2019) == std::nullopt);
-    CHECK(b.resolve(0, 2019, MoraleOutcome::kRetreat).destroyed);
+    CHECK(b.resolve(0, 2019).destroyed);
 }
 
 TEST_CASE("0048a490 memo: findRetreatHex equals a memo-free reference on 300 pseudo-random boards",
@@ -521,11 +519,11 @@ TEST_CASE("Trapped defender: removed with outcome code 5; a rout still collapses
         b.terrain = fleeTerrain({{1, 1, 1, 3, 0}});
         const int u = b.add(kInfantry, 202, 0, /*formation=*/1);
         b.add(kInfantry, 302, 1);
-        const RetreatResolution r = b.resolve(u, 302, MoraleOutcome::kRetreat);
+        const RetreatResolution r = b.resolve(u, 302);
         CHECK(r.destroyed);
         CHECK(b.state.units[size_t(u)].formation == 1);
         CHECK(b.state.units[size_t(u)].outcomeCode == 5);
-        CHECK(b.state.removalsPendingThisAttack.empty());  // the half-start stand-in has no wrapper tail
+        CHECK(b.state.removalsPendingThisAttack == std::vector<int>{u});  // deleted at the wrapper tail
     }
 }
 
@@ -571,25 +569,6 @@ TEST_CASE("00475620 before 004dca30: a hex in the port's map but outside the ori
         b.block({1900, 1901, 2101});
         b.add(kInfantry, 2100, 1);
         CHECK(b.search(u, 2001) == std::nullopt);
-    }
-}
-
-TEST_CASE("Away hex == origin (the half-start forced retreat): d = 0, so N is never probed",
-          "[stage15][retreat-search]") {
-    // PORT BOUND (WATCH S15-B5): sweepRoutedUnitsForRally
-    // (orders.cpp) stands in for the unported 00497760 and passes the unit's own
-    // hex; the port then uses Q5's count == 0 value d = 0. Not an original behaviour.
-    // Probes: 2021, 2121, 1921, 2120, 1920.
-    SECTION("open field: S") {
-        SearchBoard b;
-        const int u = b.add(kInfantry, 2020, 1);
-        CHECK(b.search(u, 2020) == std::optional<int>{2021});
-    }
-    SECTION("only N open: trapped") {
-        SearchBoard b;
-        const int u = b.add(kInfantry, 2020, 1);
-        b.block({2021, 2121, 1921, 2120, 1920});
-        CHECK(b.search(u, 2020) == std::nullopt);
     }
 }
 
@@ -741,7 +720,7 @@ TEST_CASE("0048e740 attacker slot: a rout collapses before 00498990 (48f450, 48f
         CHECK(b.state.units[size_t(a)].formation == 0);
     }
     SECTION("facing history: a withdrawal keeps it (00498990/00497550 never write +0xa4..+0xa9), a rout "
-            "loses it (stand-in for 00497760 497d71)") {
+            "loses it (00497760's 004946c0, 497d71)") {
         SearchBoard b;
         const int a = b.add(kInfantry, 2020, 0);
         const int c = b.add(kInfantry, 1820, 0);
@@ -777,7 +756,7 @@ void checkAttackerSupplyCredited(const SearchBoard& b, const MoraleOutcomeResult
 }  // namespace
 
 TEST_CASE("00498990 outcome 1 (498b21..498bac): a withdrawing attacker loses 2 supply, floored at 0, to the "
-          "defender's side; a rout or a forced step-3 rout loses all of it (the 00497760 stand-in, 497dad)",
+          "defender's side; a rout or a forced step-3 rout loses all of it (00497760's 497dad)",
           "[stage15][relocation][stage43]") {
     SECTION("lone attacker keeps its hex: cmp eax,2; jl -- supply >= 2 loses 2, else 0; the amount taken is "
             "credited (498bac)") {
@@ -1063,8 +1042,8 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
             CHECK(f.b.state.losses.supplyCaptured == std::array<int, 2>{0, credit});
         }
     }
-    SECTION("a rout takes the same branch (every wrapper passes mode 0, flag 1); the 00497760 stand-in (497dad) "
-            "then hands the enemy the rest") {
+    SECTION("a rout takes the same branch (every wrapper passes mode 0, flag 1); 00497760 (497dad) then hands "
+            "the enemy the rest") {
         FoundBranchBoard f(kInfantry);
         makeRouter(f.b, f.unit, f.opp);
         f.u().supply = 5;
@@ -1120,25 +1099,6 @@ TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, moral
             CHECK_FALSE(f.u().dugIn);
             CHECK(f.u().formation == formation);
         }
-    }
-    SECTION("the half-start stand-in (resolveRetreatOrDestroy) moves the unit and runs none of it; the move "
-            "itself stores stat9 (0045c1e0 from 497d68, #104)") {
-        FoundBranchBoard f(kArtillery);
-        f.u().supply = 5;
-        f.u().dugIn = true;
-        BattleState atDestination = f.b.state;
-        atDestination.moveUnit(f.unit, 103);
-        const int refreshed = refreshUnitMorale(atDestination, f.unit, f.b.tables());  // stats unrolled
-        REQUIRE(refreshed != 54);
-        const RetreatResolution r = f.b.resolve(f.unit, 302, MoraleOutcome::kRout);
-        REQUIRE(r.retreated);
-        CHECK(f.u().hexId == 103);
-        CHECK(f.u().supply == 5);
-        CHECK(f.u().dugIn);
-        CHECK(f.u().formation == 1);
-        CHECK(f.u().stat7 == 40);
-        CHECK(f.u().stat8 == 40);
-        CHECK(f.u().stat9 == refreshed);
     }
 }
 
@@ -1336,7 +1296,7 @@ TEST_CASE("A retreat onto an enemy-owned empty hex takes its ownership and award
     b.add(kInfantry, 2019, 0);
     hexRef(b.map, 2021).list8 = {5, 7};
     b.state.vpOwner[2021] = 0;
-    const RetreatResolution r = b.resolve(u, 2019, MoraleOutcome::kRetreat);
+    const RetreatResolution r = b.resolve(u, 2019);
     REQUIRE(r.retreated);
     REQUIRE(r.destinationHexId == 2021);
     CHECK(b.state.vpOwner.at(2021) == 1);

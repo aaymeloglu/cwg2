@@ -382,24 +382,16 @@ IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const
 // uses, mode kAdd, but a DIFFERENT, smaller mechanism scoped to routed units
 // only, no supply-pool/legality-gate/mp-zero side effects), THEN attempts
 // ONE rally roll via `rules::attemptRally` (combat.h) -- success clears
-// `outcomeCode` to 0 (GH issue #20's own manual-Rally-mechanism reset,
-// auto-fired here instead of player-clicked); failure forces
-// `resolveRetreatOrDestroy(..., MoraleOutcome::kRout, ...)` (this sweep's
-// own real target, `combat_DrlExecuteRetreatOrSurrender`, is a still-
-// unported sibling of the already-ported `combat_DrlResolveRetreatOrDestroy`
-// -- reusing the existing port function is the disclosed, bounded
-// approximation the team's own steer called for, not a fabrication).
-// `awayFromHex` for that retreat-hex search is the unit's OWN current hex
-// (no live attacker/opponent exists at half-start to derive a real "away
-// from" direction from -- an honest no-directional-bias reading, not an
-// invented one, since `hexDirection(hex, hex)` never excludes any of the 6
-// neighbors).
-// The walk is in roster order (rosterIndex), and a unit the forced retreat destroys makes the walk
+// `outcomeCode` to 0 and the flee mode (GH issue #20's own manual-Rally-mechanism
+// reset, auto-fired here instead of player-clicked); failure runs
+// `combat_DrlExecuteRetreatOrSurrender` (00497760, executeRoutFlight) with mode 0
+// outside any attack: the flight, or one of its two removals.
+// The walk is in roster order (rosterIndex), and a unit either removal deletes makes the walk
 // skip the next roster record, as 00497f60's loop does after 0046c670 shifts the roster down (#84).
 struct RoutedRallyResult {
     int rallied = 0;
-    int forcedRetreat = 0;
-    int destroyed = 0;
+    int forcedRetreat = 0;  // failed rallies: each ran 00497760
+    int destroyed = 0;      // of those, the early deletes and no-path removals
     // A destroy left the swept side with no living unit (#83): the battle ends.
     bool sideEliminated = false;
     // 00497760's notices raised by the sweep, in roster order (Stage 44, #45).

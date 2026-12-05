@@ -1880,7 +1880,7 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     // Non-adjacent (ranged/artillery) trapped destroy -> the "deserted"
     // flavor (string_3.txt id 33), the g_BattleDestroyedBySide branch.
     // defenderTrappedDestroyed=true is the review-round narrowing signal --
-    // resolveMoraleOutcome's own resolveRetreatOrDestroy call actually fired
+    // resolveMoraleOutcome's own 00498be0 trapped arm actually fired
     // (not just the coarser kSurrenderDestroy outcome kind, which the
     // casualties-alone site below ALSO sets).
     AttackResult ranged;
@@ -1958,7 +1958,7 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
 
     // Narrowing tooth (review round): a defender wiped to 0 men by
     // casualties ALONE (kSurrenderDestroy set, but defenderTrappedDestroyed
-    // left at its default false -- resolveRetreatOrDestroy never ran, per
+    // left at its default false -- 00498be0 never ran, per
     // combat.cpp's own men<=0 short-circuit) stays SILENT -- no RE evidence
     // the original announces that case (combat_DrlApplyCasualtySeverity has
     // no modal/removal of its own). Only the morale-driven trapped path
@@ -3860,6 +3860,11 @@ TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndT
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> endHalf -> sweep
     CHECK(m.state.units[u].outcomeCode == kOutcomeRemoved);
+    // 00497760's no-path removal raised notice 167 (the swept side is [0x4ed15c]'s): it shows first.
+    REQUIRE(s.turnModalOpen());
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(BattleScreenTestApi::turnModalTitle(s) == "NOTICE");
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.overlayOpen());  // the endgame report, not the handover modal
     CHECK_FALSE(s.turnModalOpen());
 

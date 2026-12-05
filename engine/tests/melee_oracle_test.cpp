@@ -468,7 +468,7 @@ TEST_CASE("[corpus] Stage 16 replay: the attacker's real hex in the retreat chec
     CHECK(port.unit(port.defenderIdx).men == original.unit(original.defenderIdx).men);
     CHECK(port.unit(port.attackerIdx).men == original.unit(original.attackerIdx).men);
     // #210: the port's retreat credits the found branch's take (498f0d), and the rest too if it routed
-    // (the 00497760 stand-in), on the men after casualties. The original's a4 captures nothing (the dump).
+    // (00497760's 497dad), on the men after casualties. The original's a4 captures nothing (the dump).
     CHECK(original.result.supplyCaptured == kOracleSupplyCells[3]);
     const BattleUnit& d = port.unit(port.defenderIdx);
     const WeaponSupplyInfo w = weaponSupplyInfo(d, port.tables.weapons);

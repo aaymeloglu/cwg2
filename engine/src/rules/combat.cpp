@@ -682,7 +682,7 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
     unit.men = std::max(0, unit.men - menKilled);
     // Corpse-eviction fix (Wave 5 Task C, BattleState::evictUnit's own
     // citation): casualties alone reaching 0 men is a kill exactly like
-    // resolveRetreatOrDestroy's trapped branch -- the caller's own
+    // 00498be0's trapped branch (retreat.cpp) -- the caller's own
     // `men>0 ? resolveMoraleOutcome : defenderDestroyed=true` branch already
     // treats it as one (kSurrenderDestroy), so it gets the SAME "remove from
     // the board" treatment here, at the write site, rather than depending on
@@ -1633,6 +1633,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // before the defender loop, so each defender's 00463f20 (48e47b) has 00464f70 read the attacker's hex as
     // cell -1: elevation 0 and a zeroed terrain record. The port leaves the attacker on its hex, so each check
     // reads the attacker's real hex. The melee wrappers' same read is the #125 DEVIATION (melee_resolution.cpp).
+    // Each defender's 00498be0 and 00497760 still run with the attacker lifted (resolveDefenderMorale).
     BrokenSides broken;
     int& attackerOpponentIdx = broken.attackerOpponentIdx;  // L18
     for (int defenderIdx : defenders) {
@@ -1701,18 +1702,19 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
         result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
+        recordRoutFlight(in, result, attackerIdx, morale.flight);
         broken.attacker = true;  // the one attacker slot's outcome is non-zero (48f51b)
     }
     // 0048dee0 has no attacker block, but runs 00498990(0) unconditionally (48e549..48e54c). A seed of 0 re-admits
     // the attacker on its own hex, which never fails on shipped data (#51); a seed of 1 cannot reach 0048dee0
     // (#51, Stage 29). A seeded 2 (#86) re-places it (498b19) and then runs 00497760(A, 1) (498bb4, 498bc6),
-    // whose in-attack arm hands the defender's side all its supply (497d98..497dad, counter 1). Stage 43 ruling 1:
-    // relocateBrokenAttacker is that stand-in, with no rout store (the unit is already routed) and no change to
-    // the attack's presentation; the flee move is #45 (Stage 43 audit S1).
+    // whose in-attack arm hands the defender's side all its supply (497d98..497dad, counter 1) after the flight.
+    // No rout store (the unit is already routed) and no change to the attack's outcome kind.
     if (result.dispatch == CombatDispatch::kShortNoReturn && attackerSlot == 2) {
         const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
                                                                   result.defenderHexIdAtStart, t);
         result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
+        recordRoutFlight(in, result, attackerIdx, morale.flight);
     }
     broken.attackerSlot = attackerSlot;
     return broken;
@@ -1997,7 +1999,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // after everything, before returning (for the ranged and short wrappers
     // the Firepower sample's moment too; melee took that one before its tail
     // refresh) -- a primary defender destroyed this attack already
-    // has `men==0` here (resolveRetreatOrDestroy's own zero-out), so it
+    // has `men==0` here (00498be0's trapped zero-out), so it
     // contributes 0 to the attacker's term (a disclosed approximation, see
     // comboMoraleAndVp's own citation). No primary defender (empty target
     // hex) -> both deltas stay 0 (comboMoraleAndVp(0, kNone, 0, kNone)).

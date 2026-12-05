@@ -293,9 +293,9 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
 
 // #210 (Stage 43 ruling 5): 00498be0's found-branch supply credit (498f0d) is skipped when [0x4f9ef8] is set
 // (498efd), so a friendly unit that retreats from a scatter onto its hex loses the 2 but nobody gains them. The
-// 00497760 stand-in's credit (497dad) is not gated: a friend that routs still hands side 1 the rest.
+// 00497760's credit (497dad) is not gated: a friend that routs still hands side 1 the rest.
 TEST_CASE("Friendly fire: a friend's found branch credits no supply (498efd gates 498f0d); a routed friend's "
-          "00497760 stand-in still credits the rest (497dad)",
+          "00497760 still credits the rest (497dad)",
           "[stage43][indirect]") {
     auto f = fx(202, {{205, 1}, {106, 0}});
     BattleUnit& friendUnit = f.state.units[2];

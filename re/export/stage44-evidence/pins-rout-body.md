@@ -212,7 +212,11 @@ faithfully unless Andy says otherwise. The port's `00498be0` trapped notice igno
   `pins-rout-target.md` headline 5 refutes the Stage 27 lead: while `g_AttackInProgress` is set, the flood
   prices a step into either combat hex at 99999 (`45e7c0..45e7d9`), so the flight never enters or stops on
   the vacated hex. The flight must still run inside the window, in slot order, before the relocation.
-  DEVIATION 7 (the port keeps the `0048dee0` attacker on the board) therefore changes nothing for the flight.
+  Correction (Stage 44 lane C): the hex is never used, but a lifted attacker also projects no ZOC, and the
+  flood (`0045e900`) and `00414e30`'s Flee entry both read ZOC. Keeping the `0048dee0` attacker on the board
+  would change a defender's flight next to it. DEVIATION 7 covers only the defender's retreat check, so the
+  port lifts that attacker around each defender's `00498be0` and `00497760` (`resolveMoraleOutcome`'s
+  `liftedIdx`) and re-places it in roster order after.
 
 ## 8. `00497f60(side)` (bytes, `497f60..497ff0`)
 

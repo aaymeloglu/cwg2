@@ -1,0 +1,34 @@
+== 2026-12-05 16:26 at 6040177 (lane C)
+baseline [stage44],[stage43],[stage15],[oracle-replay],sweepRoutedUnitsForRally*,commitManualRally*,harness*: 233 test cases pass
+sweep-rally-keeps-mode: killed by attrition_test.cpp
+manual-rally-keeps-mode: killed by attrition_test.cpp
+in-attack-delete-not-deferred: killed by rout_flight_test.cpp
+early-delete-test-skipped: killed by attrition_test.cpp, combat_morale_test.cpp, melee_volley_test.cpp, rout_flight_test.cpp
+early-delete-capture-half: killed by melee_volley_test.cpp, rout_flight_test.cpp
+latch-restored: killed by rout_flight_test.cpp
+supply-ties-take-last: killed by rout_flight_test.cpp
+tally-on-roster-side: killed by rout_flight_test.cpp
+flight-mp-full: killed by combat_morale_test.cpp, rout_flight_test.cpp
+supply-credited-outside-attack: killed by rout_flight_test.cpp
+no-path-removal-in-attack: killed by combat_invariants.h, combat_morale_test.cpp, indirect_fire_test.cpp, melee_volley_test.cpp, retreat_search_test.cpp, rout_flight_test.cpp
+block-d-any-mode: killed by rout_flight_test.cpp
+block-c-owner-dropped: killed by rout_flight_test.cpp
+tail-mode1-not-restored: killed by rout_flight_test.cpp
+tail-partner-live-hex: killed by rout_flight_test.cpp
+attack-fallback-dropped: killed by rout_flight_test.cpp
+flight-keeps-history: killed by retreat_search_test.cpp, rout_flight_test.cpp
+notice-255-ungated: killed by rout_flight_test.cpp
+notice-167-ungated: killed by rout_flight_test.cpp
+notice-257-audience: killed by rout_flight_test.cpp
+melee-early-delete-not-flagged: killed by melee_volley_test.cpp
+melee-early-delete-flagged-in-exchange-2: killed by melee_volley_test.cpp
+melee-attacker-flight-unrecorded: killed by combat_invariants.h, melee_volley_test.cpp
+decision-flood-no-attack-hexes: killed by combat_morale_test.cpp
+supply-scan-off-map: killed by rout_flight_test.cpp
+sweep-early-delete-not-counted: killed by attrition_test.cpp
+lift-every-dispatch: killed by combat_morale_test.cpp
+site-record-dropped: killed by combat_invariants.h, combat_morale_test.cpp, melee_volley_test.cpp
+site-men-before-removal-dropped: killed by combat_morale_test.cpp
+dee0-attacker-not-lifted: killed by combat_morale_test.cpp
+flight-stat9-refresh-dropped: killed by rout_flight_test.cpp
+sweep-no-path-not-destroyed: killed by attrition_test.cpp

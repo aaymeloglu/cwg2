@@ -127,9 +127,9 @@ namespace {
 
 // The men 004ae1d0 stores for a slot. A deleted slot's are its men at 0046c670, where the port keeps
 // the slot but zeroes men (the board exit, the 48cd74 attacker-5 delete; #172). DEVIATION (#191): a
-// trapped slot (and a surrendered one, once #45 lands) stores no menAtRemoval and its men are already
-// 0 (DEVIATION #64, retreat.cpp), so it reports 0; the original's trap path stores no +0xbc and
-// records its full men.
+// trapped slot and a unit 00497760 deletes (its early delete and no-path removal) store no menAtRemoval
+// and their men are already 0 (removeFromField, retreat.cpp), so they report 0; the original's paths
+// store no +0xbc and record the full men.
 int menRecorded(const BattleUnit& u) { return u.menAtRemoval >= 0 ? u.menAtRemoval : u.men; }
 
 // 004ae1d0 (bytes 4ae1d0..4ae23f; pins-writeback §3): org[unit +0x08] f14 <- +0xbc, f23 <- +0xd4,
