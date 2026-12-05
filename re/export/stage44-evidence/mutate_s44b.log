@@ -1,0 +1,15 @@
+== 2026-12-05 14:25 at 44209e1 (lane B)
+baseline [stage44]: 9 test cases pass
+f30-clamp-dropped: killed by battle_state_test.cpp
+f34-range-unbounded: killed by battle_state_test.cpp
+save-target-default-0: killed by save_file_test.cpp
+save-mode-not-read: killed by save_file_test.cpp
+save-domain-unchecked: killed by save_file_test.cpp
+dropped-defender-notice: killed by battle_screen_test.cpp
+dropped-sweep-notice: killed by battle_screen_test.cpp
+attacker-notice-before-defenders: killed by battle_screen_test.cpp
+wrong-title-383: killed by battle_screen_test.cpp
+title-not-set: killed by battle_screen_test.cpp
+sweep-end-ai-answers: killed by battle_screen_test.cpp
+sweep-end-notice-skipped: killed by battle_screen_test.cpp
+attacker-rout-clip-own-hex: killed by battle_screen_test.cpp
