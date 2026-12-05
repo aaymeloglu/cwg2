@@ -1,7 +1,7 @@
 """Mutation check for Stage 42 lane D: the Armory's painter.
 Each mutant must fail a test under its filter.
 Usage: mutate_s42d.py <tree> [mutant-name ...]   (no names: every mutant)
-<tree> is a worktree with its own build/ on lane D's branch (lane A's rules are seam stubs; the painter's
+<tree> is a scratch worktree (never the lane's own) with its own build/, at lane D's branch (lane A's rules are seam stubs; the painter's
 tests supply the derived values by hand). Results append to mutate_s42d.log. Run with CWG2_DATA set: the
 corpus cases must not skip."""
 import datetime, pathlib, re, subprocess, sys
@@ -28,6 +28,9 @@ MUTANTS = {
     # 004cc300: the trade-in is yellow-green for zero or a refund, orange for a cost
     "trade-in-zero-orange": (F, [(PAINT, "t < 0 ? kOrangeDigitStripX : kGreenDigitStripX",
                                   "t <= 0 ? kOrangeDigitStripX : kGreenDigitStripX")]),
+    # 004cd3c0: the corps and division strips draw in mode 0 only (4cd3d0, 4cd543)
+    "strips-in-every-mode": (F, [(PAINT, "if (k == 2 || v.filter == ArmoryFilter::kChain) sprite(fb, kSlotStrip",
+                                  "if (true) sprite(fb, kSlotStrip")]),
     # 004cd2b0's rating (bytes 4ce370): the health factor
     "sabre-no-health": (F, [(PAINT, "(double(sum) * 0.1) * (double(leader.health) * 0.010101010101010102)",
                              "(double(sum) * 0.1)")]),
