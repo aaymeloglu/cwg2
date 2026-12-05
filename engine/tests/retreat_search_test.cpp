@@ -4,6 +4,7 @@
 // search and of the 00434230 line rule on the same 40x40 geometry.
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <filesystem>
 #include <initializer_list>
 #include <optional>
@@ -764,45 +765,66 @@ TEST_CASE("0048e740 attacker slot: a rout collapses before 00498990 (48f450, 48f
     }
 }
 
-TEST_CASE("00498990 outcome 1 (498b21..498b9e): a withdrawing attacker loses 2 supply, floored at 0; a rout "
-          "or a forced step-3 rout does not", "[stage15][relocation]") {
-    SECTION("lone attacker keeps its hex: cmp eax,2; jl -- supply >= 2 loses 2, else 0") {
+namespace {
+// The attacker's captured supply (00494750's supply arm, captureSupply) goes to the defender's side 1: WEAPON
+// 501 (Supply Cost 1, Full Supply 8) x 100 men x the count / 8, truncated.
+void checkAttackerSupplyCredited(const SearchBoard& b, const MoraleOutcomeResult& out, int count) {
+    const int credit = 100 * count / 8;
+    CHECK(out.supplyCaptured == credit);
+    CHECK(b.state.supplyPool == std::array<int, 2>{0, credit});
+    CHECK(b.state.losses.supplyCaptured == std::array<int, 2>{0, credit});
+}
+}  // namespace
+
+TEST_CASE("00498990 outcome 1 (498b21..498bac): a withdrawing attacker loses 2 supply, floored at 0, to the "
+          "defender's side; a rout or a forced step-3 rout loses all of it (the 00497760 stand-in, 497dad)",
+          "[stage15][relocation][stage43]") {
+    SECTION("lone attacker keeps its hex: cmp eax,2; jl -- supply >= 2 loses 2, else 0; the amount taken is "
+            "credited (498bac)") {
         for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 3}, {2, 0}, {1, 0}, {0, 0}}) {
             INFO("supply before=" << before);
             SearchBoard b;
             const int a = b.add(kInfantry, 2020, 0);
             b.add(kInfantry, 2220, 1);
             b.state.units[size_t(a)].supply = before;
+            b.state.units[size_t(a)].weaponIdx = 0;
             const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
             CHECK(out.kind == CombatOutcomeKind::kRetreat);  // the shell's string-29 condition
             CHECK(b.state.units[size_t(a)].supply == after);
+            checkAttackerSupplyCredited(b, out, before - after);
         }
     }
-    SECTION("rout (slot outcome 2): no supply change") {
+    SECTION("rout (slot outcome 2): all of it") {
         SearchBoard b;
         const int a = b.add(kInfantry, 2020, 0);
         b.add(kInfantry, 2220, 1);
         b.state.units[size_t(a)].supply = 5;
-        b.relocate(a, MoraleOutcome::kRout, 2220);
-        CHECK(b.state.units[size_t(a)].supply == 5);
+        b.state.units[size_t(a)].weaponIdx = 0;
+        const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRout, 2220);
+        CHECK(b.state.units[size_t(a)].supply == 0);
+        checkAttackerSupplyCredited(b, out, 5);  // 62, not 62.5
     }
-    SECTION("retreat forced to rout by step 3 (498a7b): no supply change") {
+    SECTION("retreat forced to rout by step 3 (498a7b): all of it, not the withdrawal's 2") {
         SearchBoard b;
         const int a = b.stackedAttackerAt2020();
         b.block({2120, 2121});
         b.state.units[size_t(a)].supply = 5;
+        b.state.units[size_t(a)].weaponIdx = 0;
         const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
         CHECK(out.kind == CombatOutcomeKind::kRout);
-        CHECK(b.state.units[size_t(a)].supply == 5);
+        CHECK(b.state.units[size_t(a)].supply == 0);
+        checkAttackerSupplyCredited(b, out, 5);
     }
     SECTION("step-2 neighbour: still outcome 1, supply - 2") {
         SearchBoard b;
         const int a = b.stackedAttackerAt2020();
         b.state.units[size_t(a)].supply = 5;
+        b.state.units[size_t(a)].weaponIdx = 0;
         const MoraleOutcomeResult out = b.relocate(a, MoraleOutcome::kRetreat, 2220);
         CHECK(out.kind == CombatOutcomeKind::kRetreat);
         CHECK(out.retreatHexId == 2120);
         CHECK(b.state.units[size_t(a)].supply == 3);
+        checkAttackerSupplyCredited(b, out, 2);
     }
 }
 
@@ -1023,33 +1045,49 @@ struct FoundBranchBoard {
 TEST_CASE("00498be0 found branch (498ec4..498fc0): supply -2 floored at 0, morale recomputed, dug-in cleared, "
           "formation 0 for classes 2/4/7/8, then the move, which stores stat9 at the destination",
           "[stage15][retreat-search][stage28]") {
-    SECTION("supply: > 2 loses 2, else 0 (498ee4 cmp ecx,2; jle)") {
+    SECTION("supply: > 2 loses 2, else 0 (498ee4 cmp ecx,2; jle); 498f0d credits the amount taken to the "
+            "enemy: WEAPON 501, Supply Cost 1 x 100 men x the count / Full Supply 8, truncated") {
         for (const auto& [before, after] : std::vector<std::pair<int, int>>{{5, 3}, {3, 1}, {2, 0}, {1, 0}}) {
             INFO("supply before=" << before);
             FoundBranchBoard f(kInfantry);
             f.u().supply = before;
+            f.u().weaponIdx = 0;
             const MoraleOutcomeResult out = f.resolve();
             REQUIRE(out.kind == CombatOutcomeKind::kRetreat);
             CHECK(out.retreatHexId == 103);
             CHECK(f.u().supply == after);
+            const int credit = 100 * (before - after) / 8;  // 25, or 12 for the 1 taken
+            CHECK(out.supplyCaptured == credit);
+            CHECK(out.retreat.supplyCaptured == credit);
+            CHECK(f.b.state.supplyPool == std::array<int, 2>{0, credit});
+            CHECK(f.b.state.losses.supplyCaptured == std::array<int, 2>{0, credit});
         }
     }
-    SECTION("a rout takes the same branch (every wrapper passes mode 0, flag 1)") {
+    SECTION("a rout takes the same branch (every wrapper passes mode 0, flag 1); the 00497760 stand-in (497dad) "
+            "then hands the enemy the rest") {
         FoundBranchBoard f(kInfantry);
         makeRouter(f.b, f.unit, f.opp);
         f.u().supply = 5;
+        f.u().weaponIdx = 0;
         const MoraleOutcomeResult out = f.resolve();
         REQUIRE(out.kind == CombatOutcomeKind::kRout);
-        CHECK(f.u().supply == 3);
+        CHECK(f.u().supply == 0);
+        CHECK(out.retreat.supplyCaptured == 100 * 2 / 8);
+        CHECK(out.supplyCaptured == 100 * 2 / 8 + 100 * 3 / 8);  // 25 + 37, each truncated
+        CHECK(f.b.state.supplyPool == std::array<int, 2>{0, 62});
+        CHECK(f.b.state.losses.supplyCaptured == std::array<int, 2>{0, 62});
     }
-    SECTION("trapped: none of it (498cb8 takes the other branch)") {
+    SECTION("trapped: none of it (498cb8 takes the other branch); 498dc8 credits the whole supply and leaves it") {
         FoundBranchBoard f(kInfantry);
         f.b.blockNeighbours(202);
         f.u().supply = 5;
+        f.u().weaponIdx = 0;
         f.u().dugIn = true;
         const MoraleOutcomeResult out = f.resolve();
         REQUIRE(out.kind == CombatOutcomeKind::kSurrenderDestroy);
         CHECK(f.u().supply == 5);
+        CHECK(out.supplyCaptured == 100 * 5 / 8);  // on the men before the removal's zero
+        CHECK(f.b.state.supplyPool == std::array<int, 2>{0, 62});
         CHECK(f.u().dugIn);
         CHECK(f.u().stat9 == 54);
     }

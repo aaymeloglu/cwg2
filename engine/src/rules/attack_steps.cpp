@@ -127,6 +127,7 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
         const MoraleOutcomeResult morale =
             resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
                                  coverRearState, routCheckRuns);
+        result.supplyCaptured[0] += morale.supplyCaptured;  // counter 0: 6026cc
         result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
         result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
         thisOutcomeKind = morale.kind;

@@ -1254,6 +1254,45 @@ TEST_CASE("resolveAttack: a stacked routed kRangedMutual attacker reaches 004989
     }
 }
 
+// #210: the per-attack Supply cells through 0048e740 (the ranged loop and its attacker block). RangedDuel's
+// 506 has Supply Cost 1 and Full Supply 8; the credit is on each victim's men after the attack's fire.
+TEST_CASE("resolveAttack: kRangedMutual credits a routed defender's supply to the Attacker cell (498f0d, then the "
+          "00497760 stand-in) and a withdrawing attacker's 2 to the Defender cell (498bac)",
+          "[stage43][relocation]") {
+    SECTION("defender rout: the found branch's 2, then the rest (counter 0)") {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+        BattleUnit& d = f.st.units[1];
+        d.stat7 = d.stat8 = 5;
+        d.stat10 = d.stat11 = 0;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        const int men = f.st.units[1].men;
+        const int credit = men * 2 / 8 + men * 6 / 8;  // supply 8: 2 taken, then 6
+        CHECK(f.st.units[1].supply == 0);
+        CHECK(r.supplyCaptured == std::array<int, 2>{credit, 0});
+        CHECK(f.st.supplyPool == std::array<int, 2>{credit, 0});
+        CHECK(f.st.losses.supplyCaptured == std::array<int, 2>{credit, 0});
+    }
+    SECTION("attacker withdrawal: 2 of the 7 left after the flat -1 (counter 1)") {
+        RangedDuel f(4, 5, 101, 104);
+        BattleUnit& a = f.st.units[0];
+        a.stat7 = 10;
+        a.stat8 = 80;
+        a.stat10 = a.stat11 = 100;
+        const AttackResult r = f.attack(104);
+        REQUIRE(r.ok);
+        REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        const int credit = f.st.units[0].men * 2 / 8;
+        CHECK(f.st.units[0].supply == 5);
+        CHECK(r.supplyCaptured == std::array<int, 2>{0, credit});
+        CHECK(f.st.supplyPool == std::array<int, 2>{0, credit});
+    }
+}
+
 TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat attack cost before 00498990's "
           "withdrawal (48ed75..48ed95 precede 48f4bd)", "[stage15][relocation]") {
     // stat7 10, stat8 80, stat10/11 100 with roll 40: routCheck stands fast and

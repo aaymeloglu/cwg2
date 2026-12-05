@@ -631,6 +631,11 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     return std::max(severity, 0.0);
 }
 
+namespace {
+// 00494750's capturer: the victim's enemy (49476a cmp [esi+0xb4],1; sbb; neg).
+size_t capturerOf(const BattleUnit& victim) { return victim.side == 0 ? 1 : 0; }
+}  // namespace
+
 void captureWeaponCost(BattleState& state, int unitIdx, int men, WeaponCapture mode, const SpreadTable& weapons) {
     const BattleUnit& victim = state.units[size_t(unitIdx)];
     const int cost = weaponIntCol(victim, weapons, "Weapon Cost", 0);  // W.+0x70, W = g_WeaponTable[+0x68]
@@ -640,7 +645,17 @@ void captureWeaponCost(BattleState& state, int unitIdx, int men, WeaponCapture m
         case WeaponCapture::kEighthMen: captured = cost * (men / 8); break;  // trunc (cdq; and edx,7; add; sar 3)
         case WeaponCapture::kMenLost: captured = cost * men; break;
     }
-    state.losses.weaponCostCaptured[victim.side == 0 ? 1 : 0] += captured;  // 49476a cmp,1; sbb; neg
+    state.losses.weaponCostCaptured[capturerOf(victim)] += captured;
+}
+
+int captureSupply(BattleState& state, int victimIdx, int count, const SpreadTable& weapons) {
+    const BattleUnit& victim = state.units[size_t(victimIdx)];
+    const WeaponSupplyInfo w = weaponSupplyInfo(victim, weapons);  // W = g_WeaponTable[+0x68]
+    if (w.fullSupply <= 0) return 0;
+    const int captured = w.supplyCost * victim.men * count / w.fullSupply;  // imul, imul, cdq, idiv
+    state.losses.supplyCaptured[capturerOf(victim)] += captured;  // 4947a8
+    state.supplyPool[capturerOf(victim)] += captured;             // 4947af
+    return captured;
 }
 
 CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, int* roleCasualties,
@@ -1686,6 +1701,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
                                                                   result.defenderHexIdAtStart, t);
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
+        result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
         broken.attacker = true;  // the one attacker slot's outcome is non-zero (48f51b)
     }
     broken.attackerSlot = attackerSlot;

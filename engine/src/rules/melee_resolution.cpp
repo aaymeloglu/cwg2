@@ -318,6 +318,7 @@ struct MeleeExchange {
                     resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, ctx.targetHex, t,
                                                in.rolls);
                 defenderOutcome[i] = r.slotOutcome;
+                result.supplyCaptured[0] += r.morale.supplyCaptured;  // counter 0: 6026cc
                 result.defenderRetreated = result.defenderRetreated || r.morale.retreat.retreated;
                 result.defenderDestroyed = result.defenderDestroyed || r.morale.retreat.destroyed;
                 kind = r.morale.kind;
@@ -408,6 +409,7 @@ struct MeleeExchange {
         }
         const MoraleOutcomeResult moved =
             relocateBrokenAttacker(state, att, attackerOutcome, ctx.attackerHex, ctx.targetHex, t);
+        result.supplyCaptured[1] += moved.supplyCaptured;  // counter 1: 6026d0
         if (moved.kind != CombatOutcomeKind::kNone) {
             result.attackerOutcomeKind = moved.kind;
             result.attackerRetreatHexId = moved.retreatHexId;
