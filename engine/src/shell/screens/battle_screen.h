@@ -499,7 +499,7 @@ private:
     // keeps an unloadable, unidentified save from ever reaching disk.
     std::optional<std::string> requireScenarioStem(AppContext& ctx) const;
     // The overlay route a callback requests (pendingOverlay_; see the overlay section below).
-    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives, kOpenResult };
+    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives, kOpenResult, kOpenArmory };
     // Stage 9 Task 4: Save As AND the unnamed-quick-save fallback both land
     // here -- builds the live SaveGame snapshot (buildSaveGame() +
     // scenarioStem), then opens LoadSaveShellScreen in Save mode as this
@@ -573,6 +573,10 @@ private:
     void openCasualtyReport(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
     void openObjectivesReport(AppContext& ctx,
                               OverlayTransition returnTo = OverlayTransition::kOpenTent);
+    // Stage 42: the mid-battle, view-only Armory (pins-armory-screen.md §6.2-6.3), over a copy of the
+    // battle's org table with its fight marks rebuilt (rebuildFightFlags, plan ruling 7). From the tent
+    // its done returns to the tent; from Ctrl-W (kWeaponPurchase) to the battle.
+    void openArmory(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
     // Battle end (finishEndTurn's checkBattleEnd, a board exit that empties a side): grades the
     // battle, then, in a campaign, the string-651 save prompt (004c0800, pins-screens.md §2.11), else
     // the result screen directly. `end` supplies the win/lose reason for the turn-efficiency nudge;

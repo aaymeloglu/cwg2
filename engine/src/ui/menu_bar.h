@@ -47,6 +47,7 @@ constexpr int kCommandTent = 0x9c74;          // Officer's Reports > Command Ten
 constexpr int kCasualtyReport = 0x9c95;       // Officer's Reports > Casualty Report (40085)
 constexpr int kReinforcementsReport = 0x9ca0; // Officer's Reports > Reinforcements Report (40096)
 constexpr int kObjectivesReport = 0x9ca1;     // Officer's Reports > Objectives Report (40097)
+constexpr int kWeaponPurchase = 0x9cd8;       // Officer's Reports > Weapon Purchase Screen (40152) -- Stage 42
 }  // namespace menu_cmd
 
 // One dropdown row. kSeparator rows carry no label/command (menu.md's `---`).

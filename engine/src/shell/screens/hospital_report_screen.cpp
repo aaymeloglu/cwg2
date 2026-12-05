@@ -102,7 +102,7 @@ void HospitalReportScreen::done(AppContext& ctx) {
     if (doneCount_ > 0) return;  // the phase is already leaving
     ++doneCount_;
     // cmd 3: audio_StartSample(3,1) (row 3, Butpress.wav; re/notes/av.md), then the interlude's
-    // continue (004aab80, 0x3da), which lane C's continueAfterHospitalReport carries.
+    // continue: growth (004aab80), then the Armory (0x3da), through continueAfterHospitalReport.
     if (const std::string* wav = soundFx_.rowFilename(kSoundFxButpressRow)) {
         samples_.push_back(*wav);
         if (ctx.sfx) ctx.sfx->play(*wav);

@@ -53,6 +53,7 @@
 #include "shell/campaign_flow.h"
 #include "shell/save_file.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/armory_screen.h"
 #include "shell/screens/battle_handoff.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
@@ -103,6 +104,8 @@ std::unique_ptr<Screen> makeScreen(AppContext& ctx, GamePhase p) {
             return makeCampaignEndScreen(ctx);
         case GamePhase::HospitalReport:
             return makeHospitalReportScreen(ctx);
+        case GamePhase::Armory:
+            return makeArmoryScreen(ctx);
         case GamePhase::LoadSaveShell:
             return std::make_unique<LoadSaveShellScreen>();
         case GamePhase::Briefing:
@@ -121,6 +124,20 @@ void clickCenter(ScreenManager& s, AppContext& ctx, const Rect& r) {
 // The hospital report's done (0x4eb1f8's cmd 3 widget). A whole click: lane D's screen acts on the
 // left MouseDown in it, the seam's placeholder on the MouseUp.
 const Rect kHospitalDone{590, 439, 42, 19};
+
+// Stage 42: the Armory follows the hospital report. Its done, through prompt 399's Yes and the 120 ms
+// press flash, runs the reload into the next battle's briefing.
+void finishArmory(ScreenManager& s, AppContext& ctx) {
+    auto* armory = dynamic_cast<ArmoryScreen*>(s.current());
+    REQUIRE(armory != nullptr);
+    if (armory->tipsOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // the tips, once per run
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));                          // done -> 399
+    REQUIRE(armory->confirmOpen());
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // Yes -> the flash
+    s.update(ctx, 0.2);                              // the flash ends: the reload
+    REQUIRE_FALSE(s.noticeOpen());
+    s.applyPending(ctx);
+}
 
 // scenario_select_test.cpp's own clickAt: ScenarioSelectScreen fires its
 // buttons/flags/rows on MouseDown, not MouseUp (its own documented
@@ -533,6 +550,8 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
     clickCenter(screens, ctx, kHospitalDone);
     REQUIRE_FALSE(screens.noticeOpen());
     screens.applyPending(ctx);
+    REQUIRE(ctx.campaign->endedBattle.has_value());  // the Armory runs on the parked battle
+    finishArmory(screens, ctx);
 
     auto* next = dynamic_cast<BriefingScreen*>(screens.current());
     REQUIRE(next != nullptr);
@@ -582,7 +601,8 @@ void clickResultTwice(ScreenManager& s, AppContext& ctx) {
     s.applyPending(ctx);
 }
 
-// The hospital report (Stage 40) is up after a next-battle advance; its done loads the next battle.
+// The hospital report (Stage 40) is up after a next-battle advance; its done opens the Armory, whose
+// done loads the next battle.
 void finishHospitalReport(ScreenManager& s, AppContext& ctx) {
     INFO("phase " << (s.current() ? int(s.current()->phase()) : -1) << ", stem "
                   << (ctx.campaign ? ctx.campaign->currentStem : "(no campaign)"));
@@ -590,6 +610,7 @@ void finishHospitalReport(ScreenManager& s, AppContext& ctx) {
     clickCenter(s, ctx, kHospitalDone);
     REQUIRE_FALSE(s.noticeOpen());
     s.applyPending(ctx);
+    finishArmory(s, ctx);
 }
 
 enum class ForcedEnd { kDevReport, kElimination };

@@ -537,7 +537,7 @@ TEST_CASE("campaign choice: START with nothing highlighted raises 669 and keeps 
     CHECK(ctx.pendingBattle == nullptr);
 }
 
-TEST_CASE("campaign choice: START runs the battle end, and the hospital report's done stages the picked stem",
+TEST_CASE("campaign choice: START runs the battle end, and the Armory's done stages the picked stem",
           "[corpus][stage39-c][stage40]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
@@ -563,6 +563,8 @@ TEST_CASE("campaign choice: START runs the battle end, and the hospital report's
         CHECK(ctx.campaign->endedBattle.has_value());  // the reload draws from its Rng
 
         continueAfterHospitalReport(ctx);
+        CHECK(rec.lastRequested == GamePhase::Armory);
+        leaveArmory(ctx);
         CHECK_FALSE(rec.noticeShown);
         CHECK(rec.lastRequested == GamePhase::Briefing);
         REQUIRE(ctx.pendingBattle != nullptr);

@@ -41,6 +41,7 @@
 #include "shell/screens/battle_handoff.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/campaign_end_screen.h"
+#include "shell/screens/armory_screen.h"
 #include "shell/screens/hospital_report_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
@@ -1148,6 +1149,8 @@ int main(int argc, char** argv) {
                     return cwg2::makeCampaignEndScreen(ctx);
                 case GamePhase::HospitalReport:
                     return cwg2::makeHospitalReportScreen(ctx);
+                case GamePhase::Armory:
+                    return cwg2::makeArmoryScreen(ctx);
                 case GamePhase::Briefing:
                 case GamePhase::Battle:
                     // The ctx.pendingBattle/pendingRestore handoff, shared

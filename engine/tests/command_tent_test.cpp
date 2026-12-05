@@ -77,17 +77,20 @@ TEST_CASE("return / objectives / casualty hotspots fire their route callbacks") 
     CHECK(cas == 1);
 }
 
-TEST_CASE("armory hotspot shows a not-implemented notice, not a route") {
+TEST_CASE("armory hotspot routes to the Armory, with no notice", "[stage42]") {
+    // 004caeb0 case 0x69: [0x4fe46c] = [0x4fe538] = 1, then 0x3da, with no gate (pins-armory-screen.md §6.2).
     CommandTentScreen s(0);
+    int armory = 0;
     bool objFired = false;
+    s.setOnArmory([&](AppContext&) { ++armory; });
     s.setOnObjectives([&](AppContext&) { objFired = true; });
 
     RecordingScreenManager mgr;
     AppContext ctx{};
     ctx.screens = &mgr;
     s.handleEvent(ctx, clickCenter(TentHotspot::kArmory));
-    CHECK(mgr.noticeShown);
-    CHECK(mgr.noticeText == std::string(CommandTentScreen::armoryNotice()));
+    CHECK(armory == 1);
+    CHECK_FALSE(mgr.noticeShown);
     CHECK_FALSE(objFired);
 }
 

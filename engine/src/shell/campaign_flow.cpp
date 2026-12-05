@@ -60,6 +60,14 @@ bool stageBattle(AppContext& ctx, const std::string& stem, Load load, std::strin
     return true;
 }
 
+// Growth, the Armory and the reload all run on the parked battle. False (after ending the campaign
+// with a notice) when none is parked.
+bool requireEndedBattle(AppContext& ctx) {
+    if (ctx.campaign->endedBattle) return true;
+    abandonCampaign(ctx, "The campaign cannot continue: there is no ended battle to carry the army from.");
+    return false;
+}
+
 // The battle end after the advance (0042d020 42d607, 0045a550 45a6f3): the vacate, the hospital pass
 // and the fold on the parked battle, then the hospital report (0x3d8).
 void enterHospitalReport(AppContext& ctx) {
@@ -137,8 +145,9 @@ void routeCampaignAdvance(AppContext& ctx, const CampaignAdvance& advance) {
     if (!ctx.campaign) return;
     switch (advance.step) {
         case CampaignStep::kNextBattle:
-            // 0042d020: the write-back and 004ab480 (42d607/42d60c), then 0x3d8 (42d613). The next
-            // battle loads at the hospital report's done (continueAfterHospitalReport).
+            // 0042d020: the write-back and 004ab480 (42d607/42d60c), then 0x3d8 (42d613). The hospital
+            // report's done grows the army and opens the Armory (continueAfterHospitalReport); the next
+            // battle loads at the Armory's done (leaveArmory).
             enterHospitalReport(ctx);
             return;
         case CampaignStep::kChoice:
@@ -170,15 +179,22 @@ void commitCampaignChoice(AppContext& ctx, const std::string& stem) {
 
 void continueAfterHospitalReport(AppContext& ctx) {
     if (!ctx.campaign) return;
-    // The reload needs the parked battle and its Rng. A run without one (an empty run, as the
-    // screen's own tests hold) has nothing to continue, as a next battle that cannot be found.
-    if (!ctx.campaign->endedBattle) {
-        abandonCampaign(ctx, "The campaign cannot continue: there is no ended battle to carry the army from.");
-        return;
-    }
-    // 0x3d8 done: growth 004aab80 on the parked battle (pins-gaps §1.1), then the Armory's
-    // pass-through (pins-reload §9) -> 004aa7d0 -> 0x3e2.
+    // Growth and the reload need the parked battle (its state and its Rng). A run without one (an
+    // empty run, as the screen's own tests hold) has nothing to continue, as a next battle that
+    // cannot be found.
+    if (!requireEndedBattle(ctx)) return;
+    // 0x3d8 cmd 3 (00401000, decomp): SFX 3 (the screen's), growth 004aab80 on the parked battle
+    // (pins-gaps §1.1), [0x4fe538] = 0, then 0x3da, the Armory (pins-armory-screen.md §6.2).
     growEndedBattle(*ctx.campaign);
+    if (ctx.screens) ctx.screens->requestPhase(GamePhase::Armory);
+}
+
+void leaveArmory(AppContext& ctx) {
+    if (!ctx.campaign) return;
+    if (!requireEndedBattle(ctx)) return;
+    // 004cb650 case 0 between battles: loader_ReloadRosterDatabase(&g_NextBattleName) 004aa7d0, which
+    // ends in 0x3e2. The Armory's purchases and dismissals are already in run.army, and its money
+    // on the parked battle, which the reload drops (pins-armory-logic.md §1.4).
     std::string error;
     const bool staged = stageBattle(
         ctx, ctx.campaign->currentStem,
