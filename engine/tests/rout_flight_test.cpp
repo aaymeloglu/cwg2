@@ -198,3 +198,93 @@ TEST_CASE("00498000: the walk-back skips refused hexes and ends on the unit's ow
     b.add(1011, 1);
     CHECK(stopHexAlongPath(b.state, u, path, 9, one, true, b.tables()) == 1010);
 }
+
+TEST_CASE("00497760 C-F: entry mode 0 heads for the HQ partner when a hex next to it is reachable") {
+    FleeBoard b;
+    const int u = b.add(1010, 0);
+    addCommandingHq(b.state, u, 1505, 1);
+    b.supplyHex(305, 0);
+    const FleeReach reach = reachOf({{1010, 0}, {1504, 6}, {1605, 5}, {305, 3}});
+    const FleeDecision d = decideFleeTarget(b.state, u, reach, b.tables());
+    const BattleUnit& unit = b.state.units[size_t(u)];
+    CHECK(unit.fleeMode == 1);
+    CHECK(unit.fleeTargetHexId == kNoFleeTarget);  // mode 1 never stores its target (497aa4)
+    CHECK(d.hqReachable);
+    CHECK(d.pathTarget == 1605);
+}
+
+TEST_CASE("00497760 C-F: no partner, or none reachable, gives mode 2 and the cheapest supply hex") {
+    for (const bool withHq : {false, true}) {
+        INFO("partner " << withHq);
+        FleeBoard b;
+        const int u = b.add(1010, 0);
+        if (withHq) addCommandingHq(b.state, u, 1505, 1);
+        b.supplyHex(305, 0);
+        b.supplyHex(1705, 0);
+        const FleeDecision d = decideFleeTarget(b.state, u, reachOf({{305, 8}, {1705, 4}}), b.tables());
+        CHECK(b.state.units[size_t(u)].fleeMode == 2);
+        CHECK(b.state.units[size_t(u)].fleeTargetHexId == 1705);
+        CHECK(d.pathTarget == 1705);
+        CHECK_FALSE(d.hqReachable);
+    }
+}
+
+TEST_CASE("00497760 E: a mode-1 unit with no path to the HQ leg drops to mode 2 with a fresh target") {
+    FleeBoard b;
+    const int u = b.add(1010, 0);
+    b.supplyHex(305, 0);
+    b.state.units[size_t(u)].fleeMode = 1;  // persisted, and its partner has gone
+    const FleeDecision d = decideFleeTarget(b.state, u, reachOf({{305, 8}}), b.tables());
+    CHECK(b.state.units[size_t(u)].fleeMode == 2);
+    CHECK(d.pathTarget == 305);
+    // A reachable partner whose neighbours all refuse the unit (00498710 -> 99999): mode 2 too.
+    FleeBoard c;
+    const int v = c.add(1010, 0);
+    addCommandingHq(c.state, v, 1505, 1);
+    c.supplyHex(305, 0);
+    for (const int n : {1504, 1604, 1605, 1506, 1405, 1404}) c.add(n, 1);
+    c.state.units[size_t(v)].fleeMode = 1;
+    const FleeDecision e = decideFleeTarget(c.state, v, reachOf({{1504, 6}, {305, 8}}), c.tables());
+    CHECK(e.hqReachable);
+    CHECK(c.state.units[size_t(v)].fleeMode == 2);
+    CHECK(e.pathTarget == 305);
+}
+
+TEST_CASE("00497760 C: a mode-2 target sticks until it is unreachable, the unit's hex is not its side's, or none") {
+    FleeBoard b;
+    const int u = b.add(1010, 0);
+    b.supplyHex(305, 0);
+    b.supplyHex(1705, 0);
+    BattleUnit& unit = b.state.units[size_t(u)];
+    unit.fleeMode = 2;
+    unit.fleeTargetHexId = 305;
+    b.state.vpOwner[1010] = 0;
+    const FleeReach reach = reachOf({{305, 8}, {1705, 4}});
+    CHECK(decideFleeTarget(b.state, u, reach, b.tables()).pathTarget == 305);  // the cheaper 1705 is ignored
+    CHECK(unit.fleeTargetHexId == 305);
+    b.state.vpOwner[1010] = 1;  // the enemy owns the unit's hex
+    CHECK(decideFleeTarget(b.state, u, reach, b.tables()).pathTarget == 1705);
+    unit.fleeTargetHexId = 305;
+    b.state.vpOwner.erase(1010);  // unowned (2) is not the unit's side either
+    CHECK(decideFleeTarget(b.state, u, reach, b.tables()).pathTarget == 1705);
+    unit.fleeTargetHexId = 305;
+    b.state.vpOwner[1010] = 0;
+    CHECK(decideFleeTarget(b.state, u, reachOf({{1705, 4}}), b.tables()).pathTarget == 1705);  // unreachable
+    unit.fleeTargetHexId = kNoFleeTarget;
+    CHECK(decideFleeTarget(b.state, u, reach, b.tables()).pathTarget == 1705);
+}
+
+TEST_CASE("00497760 F: a target on the unit's own hex is a path; no reachable supply hex is none") {
+    FleeBoard b;
+    const int u = b.add(1010, 0);
+    b.supplyHex(1010, 0);
+    b.state.vpOwner[1010] = 0;
+    CHECK(decideFleeTarget(b.state, u, reachOf({{1010, 0}}), b.tables()).pathTarget == 1010);
+    FleeBoard c;
+    const int v = c.add(1010, 0);
+    c.supplyHex(305, 0);
+    const FleeDecision d = decideFleeTarget(c.state, v, reachOf({{1010, 0}}), c.tables());
+    CHECK(d.pathTarget == kNoFleeTarget);
+    CHECK(c.state.units[size_t(v)].fleeMode == 2);
+    CHECK(c.state.units[size_t(v)].fleeTargetHexId == kNoFleeTarget);
+}

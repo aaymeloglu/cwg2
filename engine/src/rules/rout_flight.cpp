@@ -4,6 +4,7 @@
 
 #include "gamedata/map.h"
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
+#include "rules/org_chart.h"      // commandingHqUnit (0044acf0)
 #include "rules/retreat.h"        // admitsUnit (004dca30)
 
 // The rout flight, 00497760, and its helpers. Declarations and the pins are in rout_flight.h.
@@ -112,6 +113,49 @@ int supplyFleeTarget(const BattleState& state, int unitIdx, const FleeReach& rea
         }
     }
     return result;
+}
+
+namespace {
+
+// 0045d650's test (45d650..): no path to 99999 or to a hex whose reach is 99999 or more.
+bool pathExists(const FleeReach& reach, int target) {
+    return target != kNoFleeTarget && reach.costAt(target) < kBlockedMoveCost;
+}
+
+}  // namespace
+
+FleeDecision decideFleeTarget(BattleState& state, int unitIdx, const FleeReach& reach, const RuleTables& t) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    FleeDecision out;
+    out.hq = commandingHqUnit(state, unit);                            // 49787a
+    out.hqReachable = hqNeighbourReachable(state, out.hq, reach, t.map);  // 497887
+    const auto repick = [&] { unit.fleeTargetHexId = supplyFleeTarget(state, unitIdx, reach, t); };
+    // C: the reach read is [0x529350] at the target, (0, 0) for 99999 (4978a3..4978e2); the owner test
+    // reads the unit's own hex, not the target's (bytes; whether that is intended is not settled).
+    if (unit.fleeMode == 2 &&
+        (reach.costAt(unit.fleeTargetHexId == kNoFleeTarget ? 0 : unit.fleeTargetHexId) == kBlockedMoveCost ||
+         state.ownerAt(unit.hexId) != unit.side || unit.fleeTargetHexId == kNoFleeTarget))
+        repick();
+    if (unit.fleeMode == 0) {  // D: 497a1b jne skips the whole block
+        if (out.hq && out.hqReachable) unit.fleeMode = 1;
+        if (unit.fleeMode != 1) {
+            unit.fleeMode = 2;
+            repick();
+        }
+    }
+    if (unit.fleeMode == 1) {  // E
+        if (out.hqReachable) {
+            const int legEnd = hqLegEnd(state, *out.hq, unitIdx, reach, t);
+            if (pathExists(reach, legEnd)) out.pathTarget = legEnd;
+        }
+        if (out.pathTarget == kNoFleeTarget) {
+            unit.fleeMode = 2;
+            repick();
+        }
+    }
+    if (out.pathTarget == kNoFleeTarget && pathExists(reach, unit.fleeTargetHexId))  // F
+        out.pathTarget = unit.fleeTargetHexId;
+    return out;
 }
 
 // 00498000 (bytes 498000..49821e; decomp).

@@ -718,6 +718,7 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             // GH #20's reset (battle_state.h outcomeCode writers; the manual
             // 'Y' path below is the other rally writer).
             state.units[i].outcomeCode = kOutcomeActive;
+            state.units[i].fleeMode = 0;  // 44c904; the target +0xe8 stays (pins-rout-body.md headline 8)
             // The 'Y' handler (input_ApplyRallyCommand) this success also routes through zeroes
             // movePoints. Not ported: 004c02d0's state_ResetUnitsForNewTurn runs right after
             // this sweep (endHalf's hook, #80) and refills mp for every unit, so the zero
@@ -858,10 +859,10 @@ OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRally
     unit.mp = 0;  // unconditional on either outcome
     if (plan.succeeded) {
         // 'Y' -- the manual rally writer of outcomeCode 0 (battle_state.h
-        // outcomeCode writers). The roster +0xe4 retreat-scratch flag 'Y' also zeroes is
-        // NOT modeled here (orders.md's own "not a state the port needs to
-        // model" verdict).
+        // outcomeCode writers). It also zeroes the flee mode +0xe4 (44c904) and leaves the
+        // target +0xe8 (pins-rout-body.md headline 8).
         unit.outcomeCode = kOutcomeActive;
+        unit.fleeMode = 0;
     }
     // Rally never takes the undo-snapshot path (param_4 constant 1 at all 3
     // builder call sites) -- grouped with Attack/Dig-in/Rest as an undo

@@ -54,6 +54,23 @@ int hqLegEnd(const BattleState& state, const BattleUnit& hq, int unitIdx, const 
 // definition for the original's latch.
 int supplyFleeTarget(const BattleState& state, int unitIdx, const FleeReach& reach, const RuleTables& tables);
 
+// 00497760's blocks C-F (pins-rout-body.md §1): the mode and target re-picks over the decision flood
+// `reach`, writing fleeMode / fleeTargetHexId, and the hex the flight's path runs to.
+//   C (49799d..497a01): mode 2 re-picks its target (supplyFleeTarget) when the target is unreachable,
+//     the unit stands on a hex its side does not own (cell +0x3c of its own hex), or it has none.
+//   D (497a18..497a63, entry mode 0 only): mode 1 when the HQ partner exists and a hex next to it is
+//     reachable; otherwise mode 2 with a fresh target.
+//   E (497a76..497aee): mode 1 aims at hqLegEnd (never stored); no path there -> mode 2, fresh target.
+//   F (497af9..497b2e): otherwise the path to the mode-2 target.
+// A path exists when 0045d650 finds one: the target is not kNoFleeTarget and its reach is below 99999
+// (45d650: 0x1869e < reach fails). A target equal to the unit's own hex is a one-hex path.
+struct FleeDecision {
+    const BattleUnit* hq = nullptr;  // 0044acf0 (commandingHqUnit), kept for the flight's tail
+    bool hqReachable = false;        // 00498650 over the decision flood
+    int pathTarget = kNoFleeTarget;  // kNoFleeTarget: no path (block F's two 0045d650 calls failed)
+};
+FleeDecision decideFleeTarget(BattleState& state, int unitIdx, const FleeReach& reach, const RuleTables& tables);
+
 // ---- The stop hex (pins-rout-target.md §3) ----
 
 // 00498000(unit, path, n, flee). `path` is 0045d650's buffer: the unit's hex first, then each hex
