@@ -242,6 +242,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
             }
             if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId) {
                 expected = expected > 2 ? expected - 2 : 0;
+                // For a defender routed before the attack, either value passes (the slot is not in the result).
                 if (after.units[i].outcomeCode == kOutcomeRouted &&
                     (before.units[i].outcomeCode != kOutcomeRouted || after.units[i].supply == 0))
                     expected = 0;

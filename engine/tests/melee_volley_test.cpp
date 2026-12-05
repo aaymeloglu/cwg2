@@ -17,6 +17,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/movement.h"
+#include "rules/orders.h"  // weaponSupplyInfo
 #include "rules/retreat.h"
 #include "rules/stat_roller.h"
 #include "rules/rng.h"
@@ -534,6 +535,12 @@ TEST_CASE("Spec B10 rows 1 and 3: a broken attacker never captures an emptied he
         CHECK(st.units[0].hexId == kAttackerHex);
         CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kRetreat);
         CHECK(st.units[0].supply == std::max(0, supply - 1 - 2));  // the exchange's -1, then 498b6a's -2
+        // #210: the 2 taken go to the Defender cell (498bac, counter 1), on the attacker's men after the fire.
+        const WeaponSupplyInfo w = weaponSupplyInfo(st.units[0], t.weapons);
+        REQUIRE(w.fullSupply > 0);
+        const int taken = std::min(2, std::max(0, supply - 1));
+        REQUIRE(taken > 0);
+        CHECK(r.supplyCaptured[1] == w.supplyCost * st.units[0].men * taken / w.fullSupply);
     }
     SECTION("slot 0, held hex, own hex refusing the lifted attacker: step 2 moves it beside the defender") {
         CombatFixture blocked;
