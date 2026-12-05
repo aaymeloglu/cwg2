@@ -42,3 +42,7 @@ column-melee-defender: killed by combat_invariants.h, melee_oracle_test.cpp
 column-melee-attacker: killed by combat_invariants.h
 column-ranged-defender: killed by combat_morale_test.cpp
 column-ranged-attacker: killed by combat_morale_test.cpp
+== 2026-12-05 10:15 at c7d2f33 (lane A)
+baseline [stage43],[stage42],[oracle-replay],[stage15],harness*: 230 test cases pass
+column-melee-attacker: killed by combat_invariants.h, melee_volley_test.cpp
+friendly-fire-gates-standin: killed by indirect_fire_test.cpp

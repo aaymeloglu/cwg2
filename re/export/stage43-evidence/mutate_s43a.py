@@ -45,6 +45,7 @@ MUTANTS = {
     "found-site-dropped": (F, [(RETREAT, FOUND, "    const int captured = 0;\n")]),                      # 498f0d
     # 498efd: [0x4f9ef8] (AttackResult::friendlyFire) gates 498f0d
     "friendly-fire-gate-dropped": (F, [(RETREAT, FOUND, FOUND.replace("sameSide ? 0 : ", ""))]),
+    "friendly-fire-gates-standin": (F, [(RETREAT, DEF_ROUT, DEF_ROUT.replace("slotOutcome == 2)", "slotOutcome == 2 && !sameSide)"))]),
     "friendly-fire-not-threaded": (F, [(STEPS, "/*sameSide=*/result.friendlyFire", "/*sameSide=*/false")]),
     "wrapper-trapped-site-dropped": (F, [(RETREAT, TRAPPED, "    if (!wrapperRolls)\n" + TRAPPED)]),       # 498dc8
     "halfstart-trapped-site-dropped": (F, [(RETREAT, TRAPPED, "    if (wrapperRolls)\n" + TRAPPED)]),      # 497c21
