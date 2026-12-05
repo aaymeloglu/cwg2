@@ -362,11 +362,6 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
 
 namespace {
 
-bool enemyOccupied(const BattleState& state, int side, int hexId) {  // 0045d950: the cell's first occupant
-    const std::vector<int>& occupants = state.unitsAt(hexId);
-    return !occupants.empty() && state.units[size_t(occupants.front())].side != side;
-}
-
 // 0045e900(S, D, unit, mode 0, flee 1) (decomp; orders.md Stage 7 re-read): both hexes on the original map
 // (45e90e, 45e928); a naval mover refused by a friendly occupant (the strict-stacking flag [0x4f40f8] is
 // 0 outside 00491260's probe); occupancy 2 refused; with flee set an enemy hex refused; then 00414e30's
@@ -379,10 +374,11 @@ int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHex
     }
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const std::vector<int>& occupants = state.unitsAt(toHexId);
-    const bool enemy = enemyOccupied(state, unit.side, toHexId);
-    if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty() && !enemy) return kBlockedMoveCost;
-    if (occupants.size() > 1 && !enemy) return kBlockedMoveCost;
-    if (enemy) return kBlockedMoveCost;
+    // The original tests naval, then occupancy, then enemy, each of the first two only for a non-enemy
+    // occupant; every arm refuses, so testing enemy first is the same.
+    if (enemyOccupied(state, unit.side, toHexId)) return kBlockedMoveCost;
+    if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty()) return kBlockedMoveCost;
+    if (occupants.size() > 1) return kBlockedMoveCost;
     const int cost = fleeStepCost(state, unitIdx, fromHexId, toHexId, zocMp, tables).flee;
     return cost > 0 ? cost : kBlockedMoveCost;
 }
@@ -468,18 +464,20 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 }
 
 // 0045c1e0(unit, stop, attacking 0, useFlee 1, suppress 0) (raw-45c1e0.txt; addendum).
-//   - A stop equal to the unit's hex, -1 or 99999 returns at once (45c250..45c267 -> 45cc0a); here the
-//     path is empty and nothing moves.
-//   - PORT BOUND (Stage 44 ruling 1): the executor floods again (0045d600 -> 0045d5d0(unit, 0, -1, 0, 1):
-//     budget UNITTYPE MP, the flight MP as ZOC operand) and walks that path. The port walks the decision
-//     flood's path, which can differ only by the budget and on a first ZOC-to-ZOC step.
+//   - A stop equal to the unit's hex, -1 or 99999 returns at once (45c250..45c267 -> 45cc0a).
+//   - Its own path (45c296..45c2b9): 0045d600(unit, from, stop, &n, buf, 0, 1), which floods
+//     0045d5d0(unit, 0, -1, 0, 1) (budget UNITTYPE MP, the stored MP as ZOC operand, the attack's combat
+//     hexes excluded) and extracts the path (0045d650). No path to the stop (n <= 1, 45c37f) goes to
+//     45cb36 and the tail: no step, the stat9 store.
 //   - Per step i, S = path[i] and D = path[i+1]: cost = 00414e30's Flee entry (45c505, 45c51b). The loop's
 //     own zero, both S and D ZOC and MP < UNITTYPE MP (45c52f..45c5a9), is not repeated here: 00414e30 has
 //     already zeroed Flee for the same S, D and MP. A zero-cost step is skipped, not a stop: the
-//     refusal sound, then the loop goes on to the next pair (45c5ab..45c5d2 -> 45c975 -> 45ca62), with
-//     the unit left behind on its hex. MP - cost < 0 stops (45c5d7..45c5ef). Otherwise the MP is debited
-//     and 1 collapses to 0 (45c617, 45c665), 0045cdd0 moves the unit onto D (its +0x8c, which the next
-//     00414e30 measures ZOC distance from), and D takes the owner write (takeStepHex).
+//     refusal sound, then the loop goes on to the next pair (45c5ab..45c5d2 -> 45c975 -> 45ca62 ->
+//     45ca8a), with the unit left behind on its hex. On the executor's own path it cannot happen (the
+//     flood has refused every step the walk would zero; addendum), but it is the loop's rule.
+//     MP - cost < 0 stops (45c5d7..45c5ef). Otherwise the MP is debited and 1 collapses to 0 (45c617,
+//     45c665), 0045cdd0 moves the unit onto D (its +0x8c, which the next 00414e30 measures ZOC distance
+//     from), and D takes the owner write (takeStepHex).
 //   - Not ported: march fatigue inside an attack (0045e100 / 0045df00 at 45c633 / 45c644, #112); the
 //     AI's MP stash restore 0045d060 (45c2c2), which the port's AI does not keep.
 //   - The 'N' sync's one port effect is to flush the undo stack (executeMovePath); a flight pushes no
@@ -489,12 +487,16 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 //     Either way one refresh at the end gives that value: the entry store's only reader before the tail is
 //     march fatigue's difficulty-2 arm (#112).
 //   - No board exit: it needs +0xac == 0 (45c9ca), and useFlee skips the modal.
-int walkFleePath(BattleState& state, int unitIdx, const FleeReach& decisionReach, int stopHexId,
-                 const RuleTables& tables) {
+int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables,
+                 std::optional<FleeAttackHexes> attack) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return -1;
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    int from = unit.hexId;
-    for (const int to : fleePath(decisionReach, unit.hexId, stopHexId)) {
+    const int origin = unit.hexId;
+    std::vector<int> path;
+    if (stopHexId != origin && stopHexId != -1 && stopHexId != kBlockedMoveCost)
+        path = fleePath(floodFleeRange(state, unitIdx, -1, tables, attack), origin, stopHexId);
+    int from = origin;
+    for (const int to : path) {
         const int cost = fleeStepCost(state, unitIdx, from, to, unit.mp, tables).flee;
         if (cost != 0) {
             if (unit.mp - cost < 0) break;

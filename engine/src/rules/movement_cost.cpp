@@ -161,15 +161,21 @@ int roadFollowId(const ScenarioMap& map, const TransFxTable& transFx, int fromHe
 // its seven digits and the two at the table 0x4edc48[d] = {(6,1), (1,2), (2,3), (3,4), (4,5), (5,6)}
 // are read: the step is refused when neither equals the mover's naval flag (1 naval, 0 land; 415636..
 // 415672). Not adjacent: the original asserts (0x5f0); here it refuses. Flee only for now; moveCost lacks it (#232).
+// The hex's .TMD row has column 1 > 0: 00415520 admits only a land unit (41555b..4155ab), 00415680
+// refuses a naval one and admits a land one.
+bool terrainModBarsNaval(const ScenarioMap& map, const MapHex& hex) {
+    if (hex.terrModIdx == 99999 || hex.terrModIdx < 0 || size_t(hex.terrModIdx) >= map.terrainMods.size())
+        return false;
+    const std::vector<int>& mod = map.terrainMods[size_t(hex.terrModIdx)].raw;
+    return mod.size() > 1 && mod[1] > 0;
+}
+
 bool hexsideAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map, int fromHexId,
                    int toHexId) {
     const MapHex* toHex = hexAt(map, toHexId);
     if (!toHex) return false;
     const int naval = isNavalClass(unitClassOf(unit, unitTypes)) ? 1 : 0;
-    if (toHex->terrModIdx != 99999 && toHex->terrModIdx >= 0 && size_t(toHex->terrModIdx) < map.terrainMods.size()) {
-        const std::vector<int>& mod = map.terrainMods[size_t(toHex->terrModIdx)].raw;
-        if (mod.size() > 1 && mod[1] > 0) return naval == 0;
-    }
+    if (terrainModBarsNaval(map, *toHex)) return naval == 0;
     const std::optional<int> dir = directionToward(toHexId, fromHexId);
     if (!dir) return false;
     static constexpr std::array<std::pair<size_t, size_t>, 6> kDigitPair{{{6, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}}};
@@ -203,10 +209,7 @@ bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const S
     }
     if (!pair && binaryCentre && d[6] == centre && d[1] == centre) pair = true;  // 4157d0..41580c wrap
 
-    const bool mod = hex->terrModIdx != 99999 && hex->terrModIdx >= 0 &&
-                     size_t(hex->terrModIdx) < map.terrainMods.size() &&
-                     map.terrainMods[size_t(hex->terrModIdx)].raw.size() > 1 &&
-                     map.terrainMods[size_t(hex->terrModIdx)].raw[1] > 0;
+    const bool mod = terrainModBarsNaval(map, *hex);
     if (isNavalClass(unitClass)) {
         if (mod) return false;
         if (centre == 0 && water < 5 && !pair) return false;
@@ -353,8 +356,7 @@ FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, 
         const std::optional<int> fullMp = configuredUnitFullMp(unit, unitTypes);
         if (!fullMp || mp < *fullMp || hexDistance(toHexId, unit.hexId) > 1) flee = 0;
     }
-    const std::vector<int>& occupants = state.unitsAt(toHexId);
-    if (!occupants.empty() && state.units[size_t(occupants.front())].side != unit.side) flee = 0;
+    if (enemyOccupied(state, unit.side, toHexId)) flee = 0;  // 41518d
     out.flee = flee;
     return out;
 }

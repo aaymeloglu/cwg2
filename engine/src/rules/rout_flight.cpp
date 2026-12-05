@@ -303,9 +303,8 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     // the walk does not run. Port bound: 004b7660's gate (4b7672) takes Auto-Select Next Unit ([0x5f3e05],
     // #165) at its default 1, and the fog test (4b76f6..4b772c) as passing.
     refreshUnitMorale(state, unitIdx, t);
-    // 497d68: the executor's own budget-F re-search is not ported; the walk takes the decision path
-    // (ruling 1, port bound: the two floods' ZOC operands can differ on a first step).
-    if (stop != kNoFleeTarget && stop != unit.hexId) walkFleePath(state, unitIdx, reach, stop, t);
+    // 497d68: 0045c1e0(unit, stop, 0, 1, 0) re-floods from the flight MP and walks its own path to the stop.
+    if (stop != kNoFleeTarget && stop != unit.hexId) walkFleePath(state, unitIdx, stop, t, attack);
     unit.attackedFromDir = {};  // 004946c0 (497d71)
     if (attack) {
         // 497d98..497dad: the whole supply to the enemy, not gated on [0x4f9ef8].
