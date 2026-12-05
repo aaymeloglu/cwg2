@@ -1,6 +1,5 @@
 #include "rules/armory.h"
 
-#include <algorithm>
 #include <array>
 #include <unordered_map>
 
@@ -71,15 +70,17 @@ std::vector<int> armoryStock(const std::vector<OrgRecord>& orgs, const std::vect
     // The original asserts 0 <= y < 5 (4ae487); the port lists nothing outside it.
     if (yearIndex < 0 || yearIndex >= 5) return stock;
     // count[t] by unit-type row, over the side's fought brigades in table order (4ae500..4ae53d).
+    // Port bound: an org type that resolves nowhere has no +0x58 row to count under; none is shipped.
     std::unordered_map<int, int> count;
     for (const OrgRecord& o : orgs)
-        if (foughtBrigade(o) && o.side == side) ++count[unitTypeRow(unitTypes, o.unitTypeId)];
+        if (foughtBrigade(o) && o.side == side)
+            if (const int t = unitTypeRow(unitTypes, o.unitTypeId); t >= 0) ++count[t];
     for (size_t i = 0; i < weapons.size(); ++i) {
         const CompactWeapon& w = weapons[i];
         if (w.side != side) continue;
         // When no row has the weapon's UnitType, the original indexes count[] by the id itself
         // (4ae5ab..4ae5d1); every shipped weapon's type resolves, so that read never happens. The
-        // port's -1 key counts only unresolved org types (none shipped either).
+        // port finds no row and stocks 0.
         const auto it = count.find(unitTypeRow(unitTypes, w.unitTypeId));
         const int n = it == count.end() ? 0 : it->second;
         // 00475280, a ceiling: capture 47's 13 brigades x 70% = 9.1 shows "Avail: 10" (AL §3, §12).
