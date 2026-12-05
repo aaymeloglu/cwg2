@@ -1,8 +1,8 @@
 P5
 # oracle 47 (re/oracle/47-armory-weapons-report.png), port rect (442,357) 192x82 = native (439,355).
-# Each capture colour as a WEAP_BIG palette index: 136 of the capture's 184 colours in these rects are
-# anchored on WEAPPURC pixels the Armory never draws over, the rest learned from the port's render
-# one to one. re/scripts/oracle47_armory_fixtures.py.
+# Each capture colour as a WEAP_BIG palette index, one pairing over captures 46 and 47: 136 of their
+# 184 colours are anchored on WEAPPURC pixels the Armory never draws over, the rest learned from the
+# port's render one to one. re/scripts/oracle47_armory_fixtures.py.
 192 82
 255
 »»»»»»»»»∆∆∆∆∆«»»»»»»»»»∆∆∆∆∆«∆∆∆∆∆∆∆∆«∆∆∆«««∆«∆∆««∆∆∆∆∆««««∆«∆∆∆~~~~|∆«»»»»«∆∆∆∆«««∆∆∆∆«∆»»»~~|««««««»»»»»»»…»»»»«»»««««»«∆∆∆∆∆««∆ƒ∆∆∆∆≈≈≈≈∆««∆∆∆∆««»«∆∆∆∆∆««é@VV|}~~~}~@V@UU«∆∆∆«∆∆«∆∆∆∆∆»∆«∆»∆»»»∆»««»»»»»»»»»»»»»»»»»»»»»…»»»»»»»∆»∆«∆∆∆∆ƒ∆∆~|∆~|∆««∆∆∆∆∆∆∆∆∆∆∆∆««»»»»»»~|…»»»»»………… ÀÀÀ…À…ÀÀ………»»~|»««∆∆∆««««∆«∆««∆«««»»«««»∆»»»»»∆∆∆∆∆é®UUVµµµµµµµµVVµVVVUU@@®Us∆∆∆∆∆«∆∆∆∆∆«»∆«∆«««««»«»»»»»»»»…»»»»»»»»»»»«»»»»»»»»∆«∆»∆»∆«»««««∆~|∆~|∆~~|«~~∆«~~|∆~|∆∆~~|∆∆«~~~|«««»~~~|»»…~~~|»…~~|»«~|«»∆»»»»»»…»»»»»»»»»»»»»»»»»»»»»»»∆««é@UVVµµµµµµµµ≤≤µVµµ

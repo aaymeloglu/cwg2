@@ -344,7 +344,8 @@ void ArmoryPainter::drawCard(IndexedFramebuffer& fb, const ArmoryView& v, const 
     const int avail = ours && size_t(w) < v.stock.size() ? v.stock[size_t(w)] : 0;
     font.drawTextPreserve(fb, cx + 8, cy + 0x2a, "Avail: " + std::to_string(avail));
     // 5-6. 004cccc0 / 004ccd70: "$" at +0x6f, then the bullet cost (+0x6c) and the price (+0x70)
-    // right-aligned by 004d5bc0 at +0x89 (right bound +0x88).
+    // right-aligned by 004d5bc0 at +0x89 (right bound +0x88). One line always fits the rect from +0x72: the
+    // widest shipped price, 3 digits, is 18 px in 5e0660 (corpus WEAPON.TXT, max cost 564, bullet 37).
     font.drawTextPreserve(fb, cx + 0x6f, cy + 0x2a, "$");
     drawTextRightAligned(fb, font, cx + 0x89, cy + 0x2a, std::to_string(cw ? cw->bulletCost : 0));
     font.drawTextPreserve(fb, cx + 0x6f, cy + 0x1e, "$");

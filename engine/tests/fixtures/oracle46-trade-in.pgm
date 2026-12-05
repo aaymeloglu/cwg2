@@ -1,8 +1,8 @@
 P5
 # oracle 46 (re/oracle/46-armory-tips-modal.png), port rect (508,428) 60x9 = native (505,427).
-# Each capture colour as a WEAP_BIG palette index: 17 of the capture's 40 colours in these rects are
-# anchored on WEAPPURC pixels the Armory never draws over, the rest learned from the port's render
-# one to one. re/scripts/oracle47_armory_fixtures.py.
+# Each capture colour as a WEAP_BIG palette index, one pairing over captures 46 and 47: 136 of their
+# 184 colours are anchored on WEAPPURC pixels the Armory never draws over, the rest learned from the
+# port's render one to one. re/scripts/oracle47_armory_fixtures.py.
 60 9
 255
 хиййййиихииииииийййкккикйихххххиххххихиххххххххх~ийййииTTTйиийккллллллккййййкккккйййийииииииихиййихххииххх~~~~~|ихTTPTTхккккллллллллллклкллллллллллккккккккклккккккйй~|к~кййихTTхTTхййййиийиклккийккклллллллкккййккккккклклккккккк~~~~~кйхTTиTTйййиихххиииккйийклклккккккллллккккллллллккккккикк~к|~ккTTкTTкииийиййикккккккккккккккккккккккккккллллллллллмлл~л|~лкTTлTTлииииииикйкклклклккклклклллллкккккккйииййккккк|~~~~~йихPTTTPхххххххххихххххххххххгггггххххгггггхффгхфхххиииии~йиииххPPPиигффффффффффффффффгггггггхххххгггггггхгггхххххфффффффефдедффф

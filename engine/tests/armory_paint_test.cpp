@@ -177,9 +177,10 @@ constexpr Cut kCut[26] = {
     {0, 117, 183, 57, true},   {183, 117, 183, 57, true}, {366, 118, 9, 4, false},   {0, 420, 13, 58, false},
     {13, 420, 71, 58, false},  {557, 189, 63, 71, false}, {557, 117, 63, 71, false}, {0, 0, 182, 56, false},
     {0, 56, 65, 60, false},    {66, 56, 65, 60, false}};
-bool showsCut(const IndexedFramebuffer& fb, const IndexedImage& sheet, int id, int x, int y) {
+// `rows` limits the check to the cut's top rows, for a picture the price text overlaps.
+bool showsCut(const IndexedFramebuffer& fb, const IndexedImage& sheet, int id, int x, int y, int rows = 1000) {
     const Cut& c = kCut[id];
-    for (int yy = 0; yy < c.h; ++yy)
+    for (int yy = 0; yy < std::min(c.h, rows); ++yy)
         for (int xx = 0; xx < c.w; ++xx) {
             const uint8_t s = sheet.pixels[size_t(c.y + yy) * size_t(sheet.width) + size_t(c.x + xx)];
             if (c.keyed && s == 0) continue;
@@ -463,6 +464,96 @@ TEST_CASE("corpus: an R / AP card shows Power on its AP line (deviation 23, #216
     };
     CHECK(lineMatches("15"));
     CHECK_FALSE(lineMatches("30"));
+}
+
+TEST_CASE("corpus: the purchase and done buttons show their pressed frames", "[stage42][corpus]") {
+    const auto a = loadBull1OrSkip();
+    AppContext ctx;
+    const ArmoryPainter painter = loadPainter(ctx, a->paths);
+    const IndexedImage sheet = loadLbm(a->paths.picsDir() / "WEAPPART.LBM");
+    const IndexedImage mouse = loadLbm(a->paths.picsDir() / "MOUSE01.LBM");
+    // MOUSE01's done cuts (AP §1.4): normal (0x1eb, 8), pressed (0x1eb, 0x1e), 35x18 keyed, at (600, 0x1b9).
+    const auto showsDone = [&](const IndexedFramebuffer& fb, int srcY) {
+        for (int y = 0; y < 18; ++y)
+            for (int x = 0; x < 35; ++x)
+                if (const uint8_t s = mouse.pixels[size_t(srcY + y) * size_t(mouse.width) + size_t(0x1eb + x)];
+                    s != 0 && fb.pixel(600 + x, 0x1b9 + y) != s)
+                    return false;
+        return true;
+    };
+    IndexedFramebuffer normal, purchase, done;
+    painter.paint(a->view, a->derived, normal);
+    CHECK(showsCut(normal, sheet, 0x18, 0x1fc, 0x170, 40));
+    CHECK(showsDone(normal, 8));
+    a->view.pressedControl = 10;
+    painter.paint(a->view, a->derived, purchase);
+    CHECK(showsCut(purchase, sheet, 0x19, 0x1fc, 0x170, 40));
+    a->view.pressedControl = 0;
+    painter.paint(a->view, a->derived, done);
+    CHECK(showsDone(done, 0x1e));
+    CHECK_FALSE(showsDone(done, 8));
+}
+
+TEST_CASE("corpus: a card's WEAP_BIG cell past the first column comes from the 174-px column pitch",
+          "[stage42][corpus]") {
+    const auto a = loadBull1OrSkip();
+    // AP §1.3: cell i at (174 * (i / 21), 22 * (i % 21)); the art's own pitch is 175, so column 1 is cut a
+    // pixel left of its drawing (ported).
+    const int gfx = findColumn(a->weaponTable, "Graphic ID");
+    int w = -1, cell = -1;
+    for (size_t i = 0; i < a->weapons.size() && w < 0; ++i)
+        if (const auto c = weaponPictureCell(cellIntAt(a->weaponTable, a->weapons[i].tableRow, gfx, 0));
+            c && *c >= 21 && *c < 42) {
+            w = int(i);
+            cell = *c;
+        }
+    REQUIRE(w >= 0);
+    a->view.cards = {w};
+    a->view.selectedCard = -1;
+    a->derived.tradeIn.reset();
+    a->derived.fullSupply.reset();
+    AppContext ctx;
+    const ArmoryPainter painter = loadPainter(ctx, a->paths);
+    IndexedFramebuffer fb;
+    painter.paint(a->view, a->derived, fb);
+    const IndexedImage big = loadLbm(a->paths.picsDir() / "WEAP_BIG.LBM");
+    int differing = 0;
+    for (int y = 0; y < 22; ++y)
+        for (int x = 0; x < 174; ++x)
+            differing += fb.pixel(0x18 + 4 + x, 0x12 + 4 + y) !=
+                         big.pixels[size_t(22 * (cell % 21) + y) * size_t(big.width) + size_t(174 * (cell / 21) + x)];
+    CHECK(differing == 0);
+}
+
+TEST_CASE("corpus: the brigade commander's ratings box ends with his rank name", "[stage42][corpus]") {
+    const auto a = loadBull1OrSkip();
+    AppContext ctx;
+    const ArmoryPainter painter = loadPainter(ctx, a->paths);
+    a->view.slotPortrait = {true, true, false};
+    IndexedFramebuffer fb;
+    painter.paint(a->view, a->derived, fb);
+    // AP §6.2: the leader commands a brigade (+0xd4 == 2), so the last line is RANK.TXT's name for his
+    // rank, menu font, at (x, y + 0x3b) clipped to x + 100.
+    const int cmdr = a->model->state.orgs[size_t(a->bonham)].commanderIdx;
+    REQUIRE(cmdr >= 0);
+    const LeaderState& L = a->model->state.leaders[size_t(cmdr)];
+    REQUIRE(L.rankIdx >= 0);
+    const std::string rank = a->model->set.ranks.rows[size_t(L.rankIdx)].raw.at(1);
+    REQUIRE_FALSE(rank.empty());
+    const IndexedImage fonts = loadLbm(a->paths.picsDir() / "FONTS.LBM");
+    const FontAtlas menu = FontAtlas::carve(fonts, kMenuFontSpec);
+    IndexedFramebuffer alone;
+    alone.clear(0);
+    menu.drawTextPreserveClipped(alone, 0xdd, 0x171 + 0x3b, rank, 0xdd + 100);
+    int ink = 0, missing = 0;
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+            if (const uint8_t p = alone.pixel(x, y); p != 0) {
+                ++ink;
+                missing += fb.pixel(x, y) != p;
+            }
+    CHECK(ink > 0);
+    CHECK(missing == 0);
 }
 
 // --- Merge ---------------------------------------------------------------------------------------

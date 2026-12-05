@@ -1,8 +1,8 @@
 P5
 # oracle 47 (re/oracle/47-armory-weapons-report.png), port rect (5,369) 287x69 = native (2,367).
-# Each capture colour as a WEAP_BIG palette index: 136 of the capture's 184 colours in these rects are
-# anchored on WEAPPURC pixels the Armory never draws over, the rest learned from the port's render
-# one to one. re/scripts/oracle47_armory_fixtures.py.
+# Each capture colour as a WEAP_BIG palette index, one pairing over captures 46 and 47: 136 of their
+# 184 colours are anchored on WEAPPURC pixels the Armory never draws over, the rest learned from the
+# port's render one to one. re/scripts/oracle47_armory_fixtures.py.
 287 69
 255
 юююююююююююююкки""""""""""""""""""""""""crsrr""""""""""""""ююююююююююююююююююююююююююююххххиииикиииюююююююююююююхххф"""""""""""""wyyyyyxxxwwwvvvvt"""""""""""""ююююююююююююююююююююююююююююххххггфггфхюююююююююююююфгфхф""""""""""",;==;=71-)""""""""""""""""""""""юююююююююююююююююююююююююююююхххххххххххлийи""""""""""""""""stvxyyyxwussssscv""""""""""хххххххххххххххххххххххххххлклккиххфффффюхххххххххххлкики"""""""""wz{||{yxwwwwwutttttuv"""""""""""""хххххххххххххххххххххххххххлйккклллккклюхххххххххххлккиии"""""""""")-146356688852-)"""""""""""""""""хххххххххххххххххххххххххххлюхBBAAAAAAолхгг"""""""""""""""vxyxzzxwzxwucssrssd"""""""""""""ююююююююююююююююююююююолихххииихххххюхBBAAAAAAолиххи"""""""w{||||{zzyyxwwwvutasstvt""""""""""""""""ююююююююююююююююююююююолкллкикиккллюхBBAAAAAAолкййик""""""""""',,-,,,*+)++/223-)""""""""""""""""""ююююююююююююююююююююююолюхB╗Agлййи""""""""""""""wyzxzyxwxywxxuuurrsru""""""""""""ефефеффффгфгффффееееееgлихииииииииккюхB╗Agлхихи"""""""{|||{{zzyyyxwwwwwuasssuw""""""""""""""""ефефеффффгфгффффееееееgлххххххихийкюхB╗Agлллллл""""""""""*-,,*)(('''&&&'+/253-)"""""""""""""""ефефеффффгфгффффееееееgлюхUBA$gлклк"""""""""""""wyyzzxvwuuctyyyxwxwdsrv"""""""""""хххххххххфххххффххффффgлххгфгфффгффхюхUBA$gликки""""""y|}|{{zzyyyxwwwwvurstvt"""""""""""""""хххххххххфххххффххффффgлххихххфхфффюхUBA$gлиииии""""""""'-++)&##'+++**+)&#$'-443-"""""""""""""хххххххххфххххффххффффgлюф╗ABBA$gлллл""""""""""""ctuxyyxwxdddwxyyyxxxwtsu"""""""""""ииииииихиихиххххииииикgлихиххххххфффюф╗ABBA$gлхххх""""""{}}|{{{zyyyxwxwvutassttw"""""""""""""""ииииииихиихиххххииииикgллллллккикккюф╗ABBA$gлииххх""""""",,)'%$`#'*-+*()((**+)(&(++"""""""""""""ииииииихиихиххххииииикgлюф

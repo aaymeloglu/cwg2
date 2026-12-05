@@ -15,7 +15,9 @@ Inputs:
   - The port's renders of the two states (armory47.pgm, armory46.pgm), dumped by armory_paint_test.cpp.
 
 The captures are colour-shifted, so a capture colour is paired with a palette index, not compared by value.
-The pairing comes from two sources:
+One pairing serves both captures (their shared anchors show the same colours), so capture 46's outline and
+trade-in colours must pair as capture 47's red outline, white outline and orange digits do. It comes from
+two sources:
   1. Anchors, independent of the port: backdrop pixels the Armory never draws over (the band above the
      cards and the gaps between card rows). There, each capture colour pairs with exactly one WEAPPURC
      index and each index with one colour.
@@ -95,36 +97,40 @@ def load_pgm(path):
     return w, h, d[-w * h:]
 
 
-def fixtures_for(cap, oracle_dir, render_dir, backdrop, palette):
+def fixtures(oracle_dir, render_dir, backdrop, palette):
+    """All the fixtures, from one pairing over both captures (their shared anchors show the same colours,
+    so a colour means one index in either: capture 46's outline and trade-in colours must pair as 47's do)."""
     from PIL import Image  # only needed here
 
-    img = Image.open(os.path.join(oracle_dir, cap["shot"])).convert("RGB")
-    ox, oy = cap["offset"]
-    rw, rh, render = load_pgm(os.path.join(render_dir, cap["render"]))
-    assert (rw, rh) == (640, 480)
-
-    def colour(x, y):  # port pixel -> capture colour
-        return img.getpixel((2 * (x - ox), 2 * (y - oy)))
+    caps = []
+    for cap in CAPTURES.values():
+        img = Image.open(os.path.join(oracle_dir, cap["shot"])).convert("RGB")
+        rw, rh, render = load_pgm(os.path.join(render_dir, cap["render"]))
+        assert (rw, rh) == (640, 480)
+        ox, oy = cap["offset"]
+        caps.append((cap, render, lambda x, y, img=img, ox=ox, oy=oy: img.getpixel((2 * (x - ox), 2 * (y - oy)))))
 
     # 1. Anchors.
     anchor_c2i, anchor_i2c = defaultdict(set), defaultdict(set)
-    spans = cap["anchors"]
-    for y0, y1 in ANCHOR_ROWS:
-        for y in range(max(y0, oy), y1 + 1):
-            for x in (x for k in range(0, len(spans), 2) for x in range(spans[k], spans[k + 1] + 1)):
-                c, i = colour(x, y), backdrop[y * 640 + x]
-                anchor_c2i[c].add(palette[i])
-                anchor_i2c[palette[i]].add(c)
+    for cap, _, colour in caps:
+        spans = cap["anchors"]
+        for y0, y1 in ANCHOR_ROWS:
+            for y in range(max(y0, cap["offset"][1]), y1 + 1):
+                for x in (x for k in range(0, len(spans), 2) for x in range(spans[k], spans[k + 1] + 1)):
+                    c, i = colour(x, y), backdrop[y * 640 + x]
+                    anchor_c2i[c].add(palette[i])
+                    anchor_i2c[palette[i]].add(c)
     assert all(len(s) == 1 for s in anchor_c2i.values()), "an anchor colour shows two palette colours"
     assert all(len(s) == 1 for s in anchor_i2c.values()), "an anchor palette colour shows two colours"
     anchor = {c: next(iter(s)) for c, s in anchor_c2i.items()}
 
-    # 2. The render's majority index per colour over every rect of this capture.
+    # 2. The render's majority index per colour over every rect of both captures.
     votes = defaultdict(Counter)
-    for x0, y0, w, h in cap["rects"].values():
-        for y in range(y0, y0 + h):
-            for x in range(x0, x0 + w):
-                votes[colour(x, y)][render[y * 640 + x]] += 1
+    for cap, render, colour in caps:
+        for x0, y0, w, h in cap["rects"].values():
+            for y in range(y0, y0 + h):
+                for x in range(x0, x0 + w):
+                    votes[colour(x, y)][render[y * 640 + x]] += 1
     index_of_rgb = {}
     for i, rgb in enumerate(palette):
         index_of_rgb.setdefault(rgb, i)
@@ -144,26 +150,28 @@ def fixtures_for(cap, oracle_dir, render_dir, backdrop, palette):
         by_rgb[palette[i]].add(c)
     split = {rgb: cs for rgb, cs in by_rgb.items() if len(cs) > 1}
     assert not split, f"two capture colours take one palette colour: {list(split.items())[:5]}"
+    print(f"{len(mapping)} colours over both captures, {anchored} anchored, none disagree", file=sys.stderr)
 
     out = {}
-    for name, (x0, y0, w, h) in cap["rects"].items():
-        body, differing = bytearray(), 0
-        for y in range(y0, y0 + h):
-            for x in range(x0, x0 + w):
-                i, r = mapping[colour(x, y)], render[y * 640 + x]
-                if palette[i] == palette[r]:
-                    i = r
-                differing += i != r
-                body.append(i)
-        header = (f"P5\n# oracle {name[6:8]} (re/oracle/{cap['shot']}), port rect ({x0},{y0}) {w}x{h}"
-                  f" = native ({x0 - ox},{y0 - oy}).\n"
-                  f"# Each capture colour as a WEAP_BIG palette index: {anchored} of the capture's {len(mapping)}"
-                  f" colours in these rects are\n# anchored on WEAPPURC pixels the Armory never draws over,"
-                  f" the rest learned from the port's render\n# one to one. re/scripts/oracle47_armory_fixtures.py.\n"
-                  f"{w} {h}\n255\n").encode()
-        out[name] = header + bytes(body)
-        print(f"{name}: {differing} pixels differ from the render", file=sys.stderr)
-    print(f"capture {cap['shot']}: {len(mapping)} colours, {anchored} anchored, none disagree", file=sys.stderr)
+    for cap, render, colour in caps:
+        ox, oy = cap["offset"]
+        for name, (x0, y0, w, h) in cap["rects"].items():
+            body, differing = bytearray(), 0
+            for y in range(y0, y0 + h):
+                for x in range(x0, x0 + w):
+                    i, r = mapping[colour(x, y)], render[y * 640 + x]
+                    if palette[i] == palette[r]:
+                        i = r
+                    differing += i != r
+                    body.append(i)
+            header = (f"P5\n# oracle {name[6:8]} (re/oracle/{cap['shot']}), port rect ({x0},{y0}) {w}x{h}"
+                      f" = native ({x0 - ox},{y0 - oy}).\n"
+                      f"# Each capture colour as a WEAP_BIG palette index, one pairing over captures 46 and 47:"
+                      f" {anchored} of their\n# {len(mapping)} colours are anchored on WEAPPURC pixels the Armory"
+                      f" never draws over, the rest learned from the\n# port's render one to one."
+                      f" re/scripts/oracle47_armory_fixtures.py.\n{w} {h}\n255\n").encode()
+            out[name] = header + bytes(body)
+            print(f"{name}: {differing} pixels differ from the render", file=sys.stderr)
     return out
 
 
@@ -181,13 +189,12 @@ def main():
     palette[0] = (0, 0, 0)  # the Armory's index 0 (pins-armory-paint.md section 1.1)
 
     ok = True
-    for cap in CAPTURES.values():
-        for name, data in fixtures_for(cap, args.oracle_dir, args.render_dir, backdrop, palette).items():
-            path = os.path.join(FIXTURES, name)
-            if args.check:
-                ok &= os.path.exists(path) and open(path, "rb").read() == data
-            else:
-                open(path, "wb").write(data)
+    for name, data in fixtures(args.oracle_dir, args.render_dir, backdrop, palette).items():
+        path = os.path.join(FIXTURES, name)
+        if args.check:
+            ok &= os.path.exists(path) and open(path, "rb").read() == data
+        else:
+            open(path, "wb").write(data)
     sys.exit(0 if ok else 1)
 
 
