@@ -359,7 +359,6 @@ void ArmoryScreen::enter(AppContext& ctx) {
     view_ = ArmoryView{};
     view_.midBattle = midBattle_;
 
-    ctx.style.resolve(ctx.palette.master());
     try {
         ArmyTables t = loadArmyTables(ctx.paths);
         unitTypes_ = std::move(t.unitTypes);
@@ -376,6 +375,7 @@ void ArmoryScreen::enter(AppContext& ctx) {
     }
     // The art and its palette (render_SetPaletteRange(0x5f41a0, 10, 0xec)) are the painter's.
     painterLoaded_ = painter_.load(ctx);
+    ctx.style.resolve(ctx.palette.master());
     modalStyle_.resolve(ctx.palette.master());
 
     // 004cdf50 (AS §2.3). Its zeroing of rows 0..99 of the dismissed flags is not ported: every flag is
@@ -644,6 +644,7 @@ void ArmoryScreen::dismiss(AppContext& ctx, int slot) {
 void ArmoryScreen::finishDone(AppContext& ctx) {
     // [0x4f2908] = 0 and [0x5054f0] = 1: the cursor filter and the paint stop (AS §6.1).
     done_ = true;
+    viewRun_ = nullptr;  // leaveArmory may end the run
     if (ctx.cursor) ctx.cursor->setShape(kCursorHand);
     if (midBattle_) {
         // From the tent: back to the tent; from Ctrl-W: back to the battle. The port has no speech channel

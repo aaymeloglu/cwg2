@@ -18,9 +18,11 @@
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/soundfx.h"
+#include "gamedata/turn_schedule.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_run.h"
 #include "shell/confirm_modal.h"
+#include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/armory_screen.h"
@@ -713,6 +715,29 @@ TEST_CASE("armory: between battles the screen is GamePhase::Armory and plays the
     auto screen = makeArmoryScreen(f.ctx);
     CHECK(screen->phase() == GamePhase::Armory);
     CHECK(phaseMusic(GamePhase::Armory) == nullptr);  // a four-tune row: the screen plays it
+
+    // As battle_screen_test's music cases: a player over an empty directory self-disables on a
+    // playList() and stays enabled on a stop().
+    TempDir dir("armory_music");
+    MusicPlayer music(dir / "no-such-music-subdir");
+    f.ctx.music = &music;
+    f.between();
+    CHECK_FALSE(music.enabled());
+
+    MusicPlayer silent(dir / "no-such-music-subdir");
+    f.ctx.music = &silent;
+    f.prefs.music = MusicMode::None;
+    f.between();
+    CHECK(silent.enabled());
+    CHECK(silent.playlist().empty());
+
+    // Mid-battle the battle's music carries on: neither call.
+    MusicPlayer battle(dir / "no-such-music-subdir");
+    f.ctx.music = &battle;
+    f.prefs.music = MusicMode::Historical;
+    int done = 0;
+    f.midBattle(&done);
+    CHECK(battle.enabled());
 }
 
 namespace {
@@ -816,6 +841,7 @@ TEST_CASE("corpus: over BULL1's own army the open selects a brigade and the firs
     armoryFightMarks(in.orgs, unitOrg, model.state.scenarioLevel);
     if (armoryCorps(in.orgs, 0).empty()) SKIP("[stage42-merge] lane A's rules/armory.cpp is still the seam's stub");
     in.state = &model.state;
+    in.yearIndex = yearIndexAtTurn(ctx.paths, set.info, model.state.turn);
     ArmoryScreen s(std::move(in));
     s.enter(ctx);
     const ArmoryView& v = s.view();
@@ -823,10 +849,11 @@ TEST_CASE("corpus: over BULL1's own army the open selects a brigade and the firs
     REQUIRE_FALSE(v.cards.empty());
     CHECK(v.selectedCard == 0);
     s.handleEvent(ctx, UiEvent::mouseMove(320, 200));
-    const int current = armoryCurrentWeapon(set.roster.orgs[size_t(v.brigadeOrg)], compactWeapons(
-                                                loadArmyTables(ctx.paths).weapons));
+    const int current = armoryCurrentWeapon(set.roster.orgs[size_t(v.brigadeOrg)],
+                                            compactWeapons(loadArmyTables(ctx.paths).weapons));
     const auto it = std::find(v.cards.begin(), v.cards.end(), current);
-    REQUIRE(it != v.cards.end());
-    CHECK(v.selectedCard == int(it - v.cards.begin()));
-    CHECK(v.page == v.selectedCard - v.selectedCard % 12);
+    // 004ce6a0: the current weapon's card, or -1 (and page 0) when it is not offered.
+    const int expected = it == v.cards.end() ? -1 : int(it - v.cards.begin());
+    CHECK(v.selectedCard == expected);
+    CHECK(v.page == expected - expected % 12);
 }
