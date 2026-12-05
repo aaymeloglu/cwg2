@@ -59,7 +59,7 @@ HandShot forwardShotByHand(BattleState& st, const CombatFixture& t, Rng& rng, co
     HandShot shot;
     shot.severity = attackSeverity(st, 1, 0, fp, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
                                    SeverityInputs{.preparedCoverEligible = true});
-    applyCasualtySeverity(st, 1, shot.severity, &shot.menLost, /*arrivalHexOrSentinel=*/-1, false, t.unitTypes, rng);
+    applyCasualtySeverity(st, 1, shot.severity, &shot.menLost, /*arrivalHexOrSentinel=*/-1, false, t.unitTypes, t.weapons, rng);
     return shot;
 }
 
@@ -95,7 +95,7 @@ TEST_CASE("resolveAttack: the attacker's shot takes the scale-down flag in 0048c
         refreshUnitMorale(st, 1, tables);  // CR 0x1d on the unbroken defender
         const bool rear = reason != MeleeDispatchReason::kOrdinary;
         if (!rear) {
-            applyCasualtySeverity(st, 0, 0.0, nullptr, -1, false, t.unitTypes, rng);  // the floor: one man
+            applyCasualtySeverity(st, 0, 0.0, nullptr, -1, false, t.unitTypes, t.weapons, rng);  // the floor: one man
             refreshUnitMorale(st, 0, tables);
             applyTerrainStatDamage(st, 1, TerrainDamageClass::kDefend, t.unitTypes, t.map, t.tileInfo, t.terrFx,
                                    t.transFx, kBeginnerNoLog);

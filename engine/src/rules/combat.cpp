@@ -631,9 +631,21 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     return std::max(severity, 0.0);
 }
 
+void captureWeaponCost(BattleState& state, int unitIdx, int men, WeaponCapture mode, const SpreadTable& weapons) {
+    const BattleUnit& victim = state.units[size_t(unitIdx)];
+    const int cost = weaponIntCol(victim, weapons, "Weapon Cost", 0);  // W.+0x70, W = g_WeaponTable[+0x68]
+    int captured = 0;
+    switch (mode) {  // jump table 0x494870
+        case WeaponCapture::kHalfMen: captured = cost * (men / 2); break;    // trunc (cdq; sub; sar 1)
+        case WeaponCapture::kEighthMen: captured = cost * (men / 8); break;  // trunc (cdq; and edx,7; add; sar 3)
+        case WeaponCapture::kMenLost: captured = cost * men; break;
+    }
+    state.losses.weaponCostCaptured[victim.side == 0 ? 1 : 0] += captured;  // 49476a cmp,1; sbb; neg
+}
+
 CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, int* roleCasualties,
                                      int arrivalHexOrSentinel, bool rearAttack, const SpreadTable& unitTypes,
-                                     Rng& rng) {
+                                     const SpreadTable& weapons, Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     // CURRENT men (roster +0xbc), not origMen -- Task 15 item 10 (see
     // firePowerCore's own citation): casualties scale off current strength.
@@ -666,6 +678,9 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
     const int wounded = roundHalfAway(menKilled * 0.666667);
     state.losses.killed[size_t(unit.side)] += killed;
     state.losses.wounded[size_t(unit.side)] += wounded;
+    // 462b3a: 00494750(unit, men lost, 0, 4, 0) -- the clamped menKilled above, the value the role
+    // accumulator gets.
+    captureWeaponCost(state, unitIdx, menKilled, WeaponCapture::kMenLost, weapons);
 
     CasualtyResult result;
     result.menKilled = menKilled;

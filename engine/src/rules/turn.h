@@ -233,16 +233,14 @@ struct BattleGrade {
 };
 
 // The early-finish (turn-efficiency) ±1 tier nudge campaign_ComputeBattleOutcome
-// applies. The ORIGINAL derives the DIRECTION from two FUN_00475680 calls
-// whose integer side arguments Ghidra could not recover (the decompile shows
-// them as denormal-double stack writes; FUN_00475680 itself is a trivial
-// "does side X have any roster unit" scan, 00475680 -- pinning its two args
-// to the instruction level is a bounded T15 item). What IS pinned: the nudge
-// fires only when the battle finished early (g_CurrentTurn < totalTurns - 1)
-// and shifts the graded side's tier by exactly one step, clamped [1,5]. This
-// enum lets the CALLER -- which knows WHY the battle ended (an early enemy
-// elimination favours the survivor) -- supply the direction explicitly rather
-// than this port inventing FUN_00475680's arguments.
+// applies. The ORIGINAL derives the DIRECTION from FUN_00475680 ("does side X
+// have any unit in the table") called with 0 and then 1 (bytes 430e94 push 0,
+// 430ea1 push 1; pins-armory-logic §1.3): any side-0 unit favours side 0, else
+// any side-1 unit favours side 1. The nudge fires only when the battle finished
+// early (g_CurrentTurn < totalTurns - 1) and shifts the graded side's tier by
+// exactly one step, clamped [1,5]. This enum lets the CALLER -- which knows WHY
+// the battle ended (an early enemy elimination favours the survivor) -- supply
+// the direction; where the two readings differ is #211.
 enum class EarlyFinish { kNotEarly, kFavorsSide, kFavorsEnemy };
 
 // Ports campaign_ComputeBattleOutcome's (00430da0) grading arithmetic for
@@ -267,5 +265,13 @@ enum class EarlyFinish { kNotEarly, kFavorsSide, kFavorsEnemy };
 // un-ported state_ShowBattleResultScreen backdrop-picker (state.md).
 BattleGrade computeBattleOutcome(const std::array<int, 2>& vpBySide, int side, int currentTurn,
                                    int totalTurns, EarlyFinish earlyFinish);
+
+// 00430da0's tail (pins-armory-logic §1.3, bytes 430ec8..430f6a), run after the grade on every battle,
+// campaign or not. On the same early finish computeBattleOutcome nudges (state.turn < totalTurns - 1),
+// the favoured side's weaponCostCaptured becomes roundHalfAway(x 1.25) and the other's roundHalfAway(x
+// 0.75). Then each side's leftover supplyPool is added (430f59..430f6a). `side` and `earlyFinish` are
+// computeBattleOutcome's: kFavorsSide favours `side`. The original takes the direction from 00475680
+// (any unit of side 0, else of side 1); the port uses gradeBattle's EarlyFinish (#211).
+void settleCapturedWeapons(BattleState& state, int side, int totalTurns, EarlyFinish earlyFinish);
 
 }  // namespace cwg2

@@ -135,11 +135,10 @@ void ReportScreen::buildRows() {
     // fourth counter"), so the member is named for the mechanism (`eliminated`)
     // while THIS report row is its pinned "Men Surrendered" consumer.
     rows_.push_back({"Men Surrendered", l.eliminated[0], l.eliminated[1]});
-    // Supply Captured / Weapon Cost Captured: HONEST ZERO-PLACEHOLDERS --
-    // state.md's Task 4 pass "NOT LOCATED" for either accumulator's writer
-    // (battle_state.h's supplyCaptured/weaponCostCaptured are unwritten by any
-    // Stage 6 task). Rendered faithfully as 0, flagged in state.md's T15
-    // backlog -- NOT fabricated.
+    // Supply Captured (0x7d0fa0) and Weapon Cost Captured (0x7d0fa8; pins-armory-logic §1.1). The weapon
+    // row is live: captureWeaponCost in battle (00494750's weapon arm), and in the endgame report the
+    // settled pair (settleCapturedWeapons, 00430da0's tail). Supply Captured has no port writer: 00494750's
+    // supply arm is not ported (#210), so it reads 0.
     rows_.push_back({"Supply Captured", l.supplyCaptured[0], l.supplyCaptured[1]});         // id 228
     rows_.push_back({"Weapon Cost Captured", l.weaponCostCaptured[0], l.weaponCostCaptured[1]});  // id 229
 

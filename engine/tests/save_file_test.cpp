@@ -265,7 +265,7 @@ TEST_CASE("combat destruction stays off-board through save, restore and subseque
     save.state.units[0].men = 1;
     save.state.units[0].stat7 = 99;
     save.state.units[0].stat8 = 99;
-    applyCasualtySeverity(save.state, 0, 0.5, nullptr, -1, false, {}, rng);
+    applyCasualtySeverity(save.state, 0, 0.5, nullptr, -1, false, {}, {}, rng);
     REQUIRE(save.state.units[0].men == 0);
     REQUIRE(save.state.unitsAt(606) == std::vector<int>{2});
     REQUIRE(save.state.hasValidUnitIndex());
