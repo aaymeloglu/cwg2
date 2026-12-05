@@ -1,0 +1,27 @@
+# Run on a scratch tree: stage44-c at b269ac7 merged with stage44-a at 4dd32f0, with lane A's floodFleeRange
+# moved to the seam's `const FleeAttackHexes*` signature (scratch commit c37b600, since removed).
+== 2026-12-05 14:54 at c37b600 (lane C)
+baseline [stage44],[stage43],[stage15],[oracle-replay],sweepRoutedUnitsForRally*,commitManualRally*,harness*: 205 test cases pass
+sweep-rally-keeps-mode: killed by attrition_test.cpp
+manual-rally-keeps-mode: killed by attrition_test.cpp
+in-attack-delete-not-deferred: killed by rout_flight_test.cpp
+early-delete-test-skipped: killed by combat_morale_test.cpp, rout_flight_test.cpp
+early-delete-capture-half: killed by rout_flight_test.cpp
+latch-restored: killed by rout_flight_test.cpp
+supply-ties-take-last: killed by rout_flight_test.cpp
+tally-on-roster-side: killed by rout_flight_test.cpp
+flight-mp-full: killed by rout_flight_test.cpp
+supply-credited-outside-attack: killed by rout_flight_test.cpp
+no-path-removal-in-attack: killed by combat_invariants.h, combat_morale_test.cpp, indirect_fire_test.cpp, retreat_search_test.cpp, rout_flight_test.cpp
+block-d-any-mode: killed by rout_flight_test.cpp
+block-c-owner-dropped: killed by rout_flight_test.cpp
+tail-mode1-not-restored: killed by rout_flight_test.cpp
+tail-partner-live-hex: killed by rout_flight_test.cpp
+attack-fallback-dropped: killed by rout_flight_test.cpp
+flight-keeps-history: killed by retreat_search_test.cpp, rout_flight_test.cpp
+notice-255-ungated: killed by rout_flight_test.cpp
+notice-167-ungated: killed by rout_flight_test.cpp
+notice-257-audience: killed by rout_flight_test.cpp
+site-record-dropped: killed by combat_morale_test.cpp
+site-men-before-removal-dropped: killed by combat_morale_test.cpp
+sweep-no-path-not-destroyed: killed by attrition_test.cpp
