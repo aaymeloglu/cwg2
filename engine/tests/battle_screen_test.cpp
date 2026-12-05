@@ -27,6 +27,7 @@
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/org_chart.h"
 #include "rules/stat_roller.h"
 #include "shell/battle_restore.h"
 #include "shell/combat_log.h"
@@ -2092,6 +2093,59 @@ TEST_CASE("Stage 44: the rally sweep's 00497760 notices show after the handover 
     // Shown once: the next half without a sweep notice has the handover alone.
     BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {});
     CHECK(drainTitledModals(h, s).size() == 1);
+}
+
+TEST_CASE("Stage 44: End Turn's rally sweep presents a failed rally's flight (camera, Rout voice) and queues its "
+          "257 after the handover [RE 00497f60 497fb9; 00497760 497d68; 45c3f3; 004b7660]",
+          "[stage44]") {
+    // UNITTYPE's MP column (5): the executor's own flood budget (0045d5d0(-1), UNITTYPE full MP) reads it.
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal (turn 1, side 0)
+
+    // The Union's unit: routed and failing the rally (stat9 1), on open ground at 2525 with its side's supply
+    // hex at 2523. Uniform Grass Flee 3 and flight MP round(5 x 0.6667) = 3: one step, to 2524, next to the
+    // target, so the flight raises 257. The Confederate unit stays at 505: the battle goes on.
+    BattleModel& m = BattleScreenTestApi::modelForTest(s);
+    const int u = *m.state.stateIndexForRoster(1);
+    REQUIRE(m.state.units[size_t(u)].side == 1);
+    m.state.moveUnit(u, /*toHexId=*/2525);
+    MapHex& supply = rules_test::hexRef(m.set.map, 2523);
+    supply.list18 = {0, 1};
+    m.state.units[size_t(u)].outcomeCode = kOutcomeRouted;
+    m.state.units[size_t(u)].stat9 = 1;
+    // No HQ partner (0044acf0 returns none when the org one echelon up is the unit's own): the fixture's
+    // org chart names no ancestor, and 00408b70's 0 would resolve to org 0, the Confederate one.
+    OrgState& org = m.state.orgs[size_t(m.state.units[size_t(u)].orgIdx)];
+    org.ancestorIds[0] = org.ancestorIds[1] = org.id;
+    REQUIRE(commandingHqUnit(m.state, m.state.units[size_t(u)]) == nullptr);
+    const auto scroll = [&] { return std::pair{s.camera()->scrollCol(), s.camera()->scrollRow()}; };
+    const auto before = scroll();
+    REQUIRE(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> the sweep
+    REQUIRE_FALSE(s.overlayOpen());
+    REQUIRE(m.state.currentSide == 1);
+    CHECK(m.state.units[size_t(u)].hexId == 2524);  // the flight moved it (the stop was not its own hex)
+    CHECK(m.state.units[size_t(u)].fleeMode == 2);
+    CHECK(m.state.units[size_t(u)].fleeTargetHexId == 2523);
+
+    // Presented: the executor ran, so the Rout voice played once, and the camera sits centred on the
+    // from-hex (2524 is in view of it), which presenting a centre on 2525 leaves unchanged.
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == 1);
+    const auto after = scroll();
+    CHECK(after != before);
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{u, RoutExit::kFled, 2525, kNoFleeTarget, 2525}});
+    CHECK(scroll() == after);
+
+    // The handover, then the flight's 257.
+    const auto modals = drainTitledModals(h, s);
+    REQUIRE(modals.size() == 2);
+    CHECK(modals[0].second == s.turnModalMessage());
+    CHECK(modals[1] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
 }
 
 TEST_CASE("Stage 44: a sweep that empties the new side shows its notice before the endgame report (#83)",
