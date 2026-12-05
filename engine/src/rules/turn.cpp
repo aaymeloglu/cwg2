@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "gamedata/turn_schedule.h"
+#include "rules/combat_basics.h"  // roundHalfAway (00475250)
 #include "rules/movement.h"  // hexColRow/hexIdOf/hexNeighbors
 #include "rules/retreat.h"   // admitsUnit (004dca30)
 #include "rules/vp_accrual.h"  // accrueHeldHexVp (0045a8a0)
@@ -310,6 +311,19 @@ BattleGrade computeBattleOutcome(const std::array<int, 2>& vpBySide, int side, i
         out.headline = (isUnion ? "The Union has suffered a " : "The Confederacy has suffered a ") + out.label;
     }
     return out;
+}
+
+void settleCapturedWeapons(BattleState& state, int side, int totalTurns, EarlyFinish earlyFinish) {
+    constexpr double kEarlyFinishFavouredScale = 1.25;  // [0x4ea100]
+    constexpr double kEarlyFinishOtherScale = 0.75;     // [0x4ea108]
+    std::array<int, 2>& money = state.losses.weaponCostCaptured;  // 0x7d0fa8 / 0x7d0fac
+    if (state.turn < totalTurns - 1 && earlyFinish != EarlyFinish::kNotEarly) {
+        const size_t favoured = size_t(earlyFinish == EarlyFinish::kFavorsSide ? side : 1 - side);
+        money[favoured] = roundHalfAway(money[favoured] * kEarlyFinishFavouredScale);  // 00475250
+        money[1 - favoured] = roundHalfAway(money[1 - favoured] * kEarlyFinishOtherScale);
+    }
+    money[0] += state.supplyPool[0];  // [0x4ec194]
+    money[1] += state.supplyPool[1];  // [0x4ec198]
 }
 
 }  // namespace cwg2

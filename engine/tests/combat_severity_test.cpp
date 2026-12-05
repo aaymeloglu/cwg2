@@ -304,7 +304,7 @@ TEST_CASE("applyCasualtySeverity: decrements men, splits killed/wounded, increme
     int roleCasualties = 0;
     FixedRng rng(50);  // >= any pctWound this test's severity produces -- leader roll (if any) always misses
     const CasualtyResult r = applyCasualtySeverity(st, 0, /*severity=*/0.5, &roleCasualties,
-                                                   /*arrivalHexOrSentinel=*/0, /*rearAttack=*/false, unitTypes, rng);
+                                                   /*arrivalHexOrSentinel=*/0, /*rearAttack=*/false, unitTypes, weapons, rng);
     CHECK(r.menKilled == 3);
     CHECK(st.units[0].men == 97);
     CHECK(roleCasualties == 3);
@@ -332,7 +332,7 @@ TEST_CASE("applyCasualtySeverity: zeroing a unit's men evicts it from its hex --
     int roleCasualties = 0;
     FixedRng rng(50);  // >= any pctWound this severity produces -- no leader roll interferes
     applyCasualtySeverity(st, /*unitIdx=*/0, /*severity=*/1.0, &roleCasualties, /*arrivalHexOrSentinel=*/0,
-                          /*rearAttack=*/false, unitTypes, rng);
+                          /*rearAttack=*/false, unitTypes, weapons, rng);
 
     REQUIRE(st.units[0].men == 0);
     // Mutation tooth: dropping the evictUnit call makes this fail -- the

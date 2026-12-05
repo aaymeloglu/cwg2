@@ -1014,7 +1014,9 @@ private:
     std::optional<BattleGrade> endGrade_;
     int endTotalTurns_ = 1;
     int endYearIndex_ = 0;
+    EarlyFinish endEarlyFinish_ = EarlyFinish::kNotEarly;  // gradeBattle's, for settleCapturedWeapons
     bool campaignRecorded_ = false;
+    bool capturedWeaponsSettled_ = false;  // 00430da0's tail, once per battle (openResultScreen)
     CampaignCalls campaignCalls_ = defaultCampaignCalls();
     static CampaignCalls defaultCampaignCalls();
     std::array<Color, 256> battlePalette_{};

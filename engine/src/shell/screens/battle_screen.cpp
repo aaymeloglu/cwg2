@@ -523,6 +523,7 @@ void BattleScreen::gradeBattle(const GameDataPaths& paths, const BattleEndResult
                                                     : EarlyFinish::kFavorsEnemy;
     endGrade_ = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide, model_.state.turn, totalTurns, ef);
     endTotalTurns_ = totalTurns;
+    endEarlyFinish_ = ef;
 }
 
 BattleScreen::CampaignBattleResult BattleScreen::campaignBattleResult() const {
@@ -550,9 +551,16 @@ EndedBattle BattleScreen::endedBattle() const {
 }
 
 void BattleScreen::openResultScreen(AppContext& ctx) {
-    // 0042d020 WM_CREATE runs 00430da0, whose campaign branch accumulates the totals and writes the
-    // history row (004aa710) -- after the 651 save, so the save holds the run before this battle.
-    // Once per battle (endGrade_'s battle): a second open does not record again.
+    // 0042d020 WM_CREATE runs 00430da0. Its tail settles the captured weapon cost, campaign or not, before
+    // its campaign branch and before WM_PAINT's 004306e0 draws the pair (pins-armory-logic §1.3). Once
+    // per battle, and after the 651 save, so a resume at the result screen settles once.
+    if (!capturedWeaponsSettled_) {
+        capturedWeaponsSettled_ = true;
+        settleCapturedWeapons(model_.state, model_.playerSide, endTotalTurns_, endEarlyFinish_);
+    }
+    // The campaign branch accumulates the totals and writes the history row (004aa710) -- after the 651
+    // save, so the save holds the run before this battle. Once per battle (endGrade_'s battle): a second
+    // open does not record again.
     int column = 3;
     if (ctx.campaign) {
         const CampaignBattleResult r = campaignBattleResult();

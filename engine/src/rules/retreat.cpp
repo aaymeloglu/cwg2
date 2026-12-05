@@ -228,6 +228,21 @@ void applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, cons
     if (unitClass == 2 || unitClass == 4 || unitClass == 7 || unitClass == 8) unit.formation = 0;
 }
 
+// The weapon-cost mode 00494750 is called with when a unit is removed with no retreat (captureWeaponCost):
+// - 00498be0 (a wrapper): 498dc8 passes 2, surrendered, when 004748a0(g_ComboDefenderHex,
+//   g_ComboAttackerHex) holds (498d0a; the string-31 branch), else 3, destroyed (498daf).
+// - The half-start stand-in for 00497760: 00497760 removes a unit at two sites (bytes, decomp).
+//   - 497c21 (mode 2) is the surrender when the flee finds no path. It is entered only with
+//     g_AttackInProgress [0x4f2794] 0 (497b38), so only from the half-start sweep: the stand-in's
+//     empty search. Its [0x4f9ef8] == 0 gate reads the last attack's friendly-fire flag, which the
+//     port does not keep (port bound: taken as 0).
+//   - 497829 (mode 3) is the deletion of a unit that has reached its flee target (00497eb0, org
+//     +0x10/+0x14). The port has no flee target, so it is not carried.
+WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex, bool wrapper) {
+    if (!wrapper) return WeaponCapture::kHalfMen;
+    return directionToward(targetHex, attackFromHex) ? WeaponCapture::kHalfMen : WeaponCapture::kEighthMen;
+}
+
 // The search and its two outcomes. `wrapperRolls` (the found branch's roll inputs) is
 // non-null on the wrappers' 00498be0 path (resolveMoraleOutcome) and null for the
 // half-start stand-in, whose original counterpart is 00497760, not 00498be0 (WATCH S15-B5).
@@ -275,6 +290,8 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
+    captureWeaponCost(state, unitIdx, unit.men, trappedCaptureMode(targetHex, attackFromHex, wrapperRolls != nullptr),
+                      t.weapons);  // on the men before the zero below
     unit.men = 0;
     unit.outcomeCode = kOutcomeRemoved;
     state.evictUnit(unitIdx);

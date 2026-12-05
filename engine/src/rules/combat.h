@@ -319,6 +319,8 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
 // resolveAttack always does; the sentinel value is a signpost for a future
 // caller (e.g. reinforcement-arrival combat, if that ever exists) more than
 // something Task 10 itself exercises differently.
+// It also credits the victim's enemy with `menKilled` x its Weapon Cost (00494750 mode 4 at 462b3a;
+// captureWeaponCost).
 struct CasualtyResult {
     int menKilled = 0;
     bool leaderRolled = false;
@@ -326,7 +328,16 @@ struct CasualtyResult {
 };
 CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, int* roleCasualties,
                                      int arrivalHexOrSentinel, bool rearAttack, const SpreadTable& unitTypes,
-                                     Rng& rng);
+                                     const SpreadTable& weapons, Rng& rng);
+
+// combat_DrlUpdateSupplyPools' (`00494750`) weapon arm (pins-armory-logic §1.2, bytes 494750..49486e): the
+// victim's enemy (`side == 0 ? 1 : 0`, 49476a) gains the victim's WEAPON "Weapon Cost" (+0x70) x
+// trunc(men / 2) (mode 2), x trunc(men / 8) (mode 3) or x men lost (mode 4), into
+// `state.losses.weaponCostCaptured` (0x7d0fa8, 494865). Modes 0 and 1 add nothing, so their callers have no
+// counterpart. `men` is the victim's men at the call (+0xbc), before any removal, or the men lost for mode
+// 4. The supply arm (supply flag != 0) is not ported (#210).
+enum class WeaponCapture { kHalfMen = 2, kEighthMen = 3, kMenLost = 4 };
+void captureWeaponCost(BattleState& state, int unitIdx, int men, WeaponCapture mode, const SpreadTable& weapons);
 
 // combat_DrlAccumulateComboMoraleAndVp (`00462190`, combat.md's own full
 // unpack section, Stage 8 W1-B/W2-A): the aggregate feeding the attack-result
