@@ -241,7 +241,7 @@ void removeFromField(BattleState& state, int unitIdx) {
 
 }  // namespace
 
-RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, const FleeAttackHexes* attack,
+RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optional<FleeAttackHexes> attack,
                                    const RuleTables& t) {
     RoutFlightResult out;
     BattleUnit& unit = state.units[size_t(unitIdx)];  // nothing below adds a unit

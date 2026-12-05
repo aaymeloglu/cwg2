@@ -3860,6 +3860,11 @@ TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndT
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> endHalf -> sweep
     CHECK(m.state.units[u].outcomeCode == kOutcomeRemoved);
+    // 00497760's no-path removal raised notice 167 (the swept side is [0x4ed15c]'s): it shows first.
+    REQUIRE(s.turnModalOpen());
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(BattleScreenTestApi::turnModalTitle(s) == "NOTICE");
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.overlayOpen());  // the endgame report, not the handover modal
     CHECK_FALSE(s.turnModalOpen());
 

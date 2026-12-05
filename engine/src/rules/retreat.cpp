@@ -240,7 +240,7 @@ int applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, const
 // 00497760 at an in-attack site: the flight's supply credit joins the resolution's.
 void runRoutFlight(BattleState& state, int unitIdx, FleeAttackHexes attack, const RuleTables& t,
                    MoraleOutcomeResult& out) {
-    out.flight = executeRoutFlight(state, unitIdx, &attack, t);
+    out.flight = executeRoutFlight(state, unitIdx, attack, t);
     out.supplyCaptured += out.flight->supplyCaptured;
 }
 

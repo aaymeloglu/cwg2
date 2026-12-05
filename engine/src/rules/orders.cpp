@@ -727,7 +727,7 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
         } else {
             // 00497760(u, 0) (497fb9) for a failed rally, outside any attack.
             RoutFlightResult flight =
-                executeRoutFlight(state, unitIdx, nullptr, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
+                executeRoutFlight(state, unitIdx, std::nullopt, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
             result.routFlights.push_back(flight.record);
             result.routNotices.insert(result.routNotices.end(), flight.notices.begin(), flight.notices.end());
             ++result.forcedRetreat;

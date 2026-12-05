@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -100,10 +101,10 @@ struct RoutFlightResult {
     std::vector<RoutNotice> notices;
 };
 // 00497760(unit, mode). `attack` is the attack it runs inside (g_AttackInProgress [0x4f2794] set, and
-// the flood's two combat hexes); nullptr at half start (00497f60). `mode` (p2) has one live effect,
+// the flood's two combat hexes); std::nullopt at half start (00497f60). `mode` (p2) has one live effect,
 // the Supply cell 497dad credits (body headline 6), so it is the caller's: it adds supplyCaptured to
 // that cell.
-RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, const FleeAttackHexes* attack,
+RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optional<FleeAttackHexes> attack,
                                    const RuleTables& tables);
 
 // ---- The stop hex (pins-rout-target.md §3) ----

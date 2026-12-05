@@ -314,7 +314,7 @@ struct BodyBoard : FleeBoard {
         return u;
     }
     BattleUnit& at(int u) { return state.units[size_t(u)]; }
-    RoutFlightResult run(int u, const FleeAttackHexes* attack = nullptr) {
+    RoutFlightResult run(int u, std::optional<FleeAttackHexes> attack = std::nullopt) {
         return executeRoutFlight(state, u, attack, tables());
     }
 };
@@ -398,7 +398,7 @@ TEST_CASE("00497760 early delete inside an attack: deferred to the attack's tail
     b.at(u).fleeTargetHexId = 1015;
     b.state.aiControlled = {true, false};  // [0x4ed15c] is the human's side, 1
     const FleeAttackHexes attack{1213, 1113};
-    const RoutFlightResult r = b.run(u, &attack);
+    const RoutFlightResult r = b.run(u, attack);
     CHECK(r.record.exit == RoutExit::kEarlyDelete);
     CHECK(r.notices.empty());  // 4977c9..4977e4: in an attack, only for [0x4ed15c]'s side
     CHECK(r.menBeforeRemoval == 400);
@@ -412,7 +412,7 @@ TEST_CASE("00497760 early delete inside an attack: deferred to the attack's tail
     b.state.aiControlled = {false, true};
     b.at(after).fleeMode = 2;
     b.at(after).fleeTargetHexId = 808;
-    CHECK(b.run(after, &attack).notices.size() == 1);
+    CHECK(b.run(after, attack).notices.size() == 1);
 }
 
 TEST_CASE("00497760 no-path removal at half start: notice 167 for [0x4ed15c]'s side, supply and men/2 captured, "
@@ -458,7 +458,7 @@ TEST_CASE("00497760 with no path inside an attack takes the flight: no move, his
     b.at(u).supply = 5;
     b.at(u).mp = 0;
     const FleeAttackHexes attack{1213, 1113};
-    const RoutFlightResult r = b.run(u, &attack);
+    const RoutFlightResult r = b.run(u, attack);
     CHECK(r.record.exit == RoutExit::kFled);
     CHECK(b.at(u).hexId == 1010);
     CHECK(b.at(u).mp == 3);  // round(5 x 0.6667), and no move spent it
@@ -498,7 +498,7 @@ TEST_CASE("Ruling 5 through the body: a partner trapped earlier in the attack se
         b.state.removalsPendingThisAttack.push_back(hqIdx);
         b.state.evictUnit(hqIdx);
         const FleeAttackHexes attack{1213, 1113};
-        b.run(u, &attack);
+        b.run(u, attack);
         return std::pair{b.at(u).hexId, b.at(u).fleeMode};
     };
     const auto [end, mode] = flee(1013);
