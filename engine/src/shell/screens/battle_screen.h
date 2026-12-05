@@ -574,7 +574,7 @@ private:
     void openObjectivesReport(AppContext& ctx,
                               OverlayTransition returnTo = OverlayTransition::kOpenTent);
     // Stage 42: the mid-battle, view-only Armory (pins-armory-screen.md §6.2-6.3), over a copy of the
-    // battle's org table with its fight marks rebuilt (armoryFightMarks, plan ruling 7). From the tent
+    // battle's org table with its fight marks rebuilt (rebuildFightFlags, plan ruling 7). From the tent
     // its done returns to the tent; from Ctrl-W (kWeaponPurchase) to the battle.
     void openArmory(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
     // Battle end (finishEndTurn's checkBattleEnd, a board exit that empties a side): grades the

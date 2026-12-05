@@ -21,6 +21,7 @@
 #include "gamedata/turn_schedule.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_run.h"
+#include "rules/campaign_writeback.h"
 #include "shell/confirm_modal.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -497,6 +498,12 @@ TEST_CASE("armory: a purchase flashes, then pays the trade-in from the parked ba
     REQUIRE(f.fake.purchases.size() == 1);
     CHECK(f.fake.purchases[0] == std::pair<int, int>{111, 12});
     CHECK(f.money() == 400);
+    // The painter's other inputs between battles: the carried leaders, the army tables' ranks.
+    IndexedFramebuffer fb;
+    s->render(f.ctx, fb);
+    CHECK(s->view().leaderRecords == &f.ctx.campaign->army.leaders);
+    CHECK(s->view().ranks != nullptr);
+    CHECK(s->view().money == 400);
     CHECK(f.ctx.campaign->army.orgs[5].weaponId == 12);
     CHECK_FALSE(f.rec.noticeShown);
 }
@@ -949,6 +956,8 @@ TEST_CASE("armory: the tent's Armory opens the view-only overlay, and its done r
     CHECK(armory->view().midBattle);
     CHECK(armory->view().money == 850);
     CHECK(armory->view().leaders == &BattleScreenTestApi::modelForTest(s).state);
+    CHECK(armory->view().leaderRecords == &BattleScreenTestApi::modelForTest(s).set.roster.leaders);
+    CHECK(armory->view().ranks == &BattleScreenTestApi::modelForTest(s).set.ranks);
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // done: the flash, no 399
     CHECK(armoryOverlay(s) != nullptr);
@@ -1028,18 +1037,22 @@ TEST_CASE("corpus: over BULL1's own army the open selects a brigade and the firs
     ctx.prefs = &prefs;
     const ScenarioSet set = loadScenarioSet(ctx.paths, findScenarioManifestByStem(ctx.paths, "BULL1"));
     const BattleModel model = cwg2::test::buildFixtureModel(set, 0);
+    // As BattleScreen::openArmory builds it.
     ArmoryMidBattle in;
     in.orgs = set.roster.orgs;
-    std::vector<int> unitOrg;
-    for (const auto* units : {&model.state.units, &model.state.pendingReinforcements})
-        for (const BattleUnit& u : *units) unitOrg.push_back(u.orgIdx);
-    armoryFightMarks(in.orgs, unitOrg, model.state.scenarioLevel);
-    if (armoryCorps(in.orgs, 0).empty()) SKIP("[stage42-merge] lane A's rules/armory.cpp is still the seam's stub");
+    rebuildFightFlags(in.orgs, model.state, model.state.scenarioLevel);
+    REQUIRE_FALSE(armoryCorps(in.orgs, 0).empty());
     in.state = &model.state;
     in.yearIndex = yearIndexAtTurn(ctx.paths, set.info, model.state.turn);
+    in.leaderRecords = &set.roster.leaders;
+    in.ranks = &set.ranks;
     ArmoryScreen s(std::move(in));
     s.enter(ctx);
     const ArmoryView& v = s.view();
+    IndexedFramebuffer fb;
+    s.render(ctx, fb);
+    CHECK(v.leaderRecords == &set.roster.leaders);
+    CHECK(v.ranks == &set.ranks);
     REQUIRE(v.brigadeOrg >= 0);
     REQUIRE_FALSE(v.cards.empty());
     CHECK(v.selectedCard == 0);

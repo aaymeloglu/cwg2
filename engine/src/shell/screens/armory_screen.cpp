@@ -117,13 +117,6 @@ const char* helpString(int id) {
     return "";
 }
 
-// 00408b70 resolves an ancestor id to the last org holding it (PG §1.2). -1 when none does.
-int lastOrgWithId(const std::vector<OrgRecord>& orgs, int id) {
-    for (int i = int(orgs.size()) - 1; i >= 0; --i)
-        if (orgs[size_t(i)].id == id) return i;
-    return -1;
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------------
@@ -245,6 +238,8 @@ ArmoryScreen::Sources ArmoryScreen::sources(AppContext& ctx) {
         s.money = &mid_.money;
         s.side = mid_.side;
         s.yearIndex = mid_.yearIndex;
+        s.leaderRecords = mid_.leaderRecords;
+        s.ranks = mid_.ranks;
         return s;
     }
     if (!ctx.campaign || !ctx.campaign->endedBattle) return s;
@@ -258,6 +253,8 @@ ArmoryScreen::Sources ArmoryScreen::sources(AppContext& ctx) {
     s.deltas = &run.report;
     s.run = &run;
     s.yearIndex = ended.yearIndex;  // plan ruling 5
+    s.leaderRecords = &run.army.leaders;
+    s.ranks = &ranks_;
     return s;
 }
 
@@ -319,9 +316,9 @@ void ArmoryScreen::selectBrigade(const Sources& s, int i) {
     rebuildCards(s);
     if (view_.filter != ArmoryFilter::kChain && view_.brigadeOrg >= 0) {
         // A filtered brigade shows its own chain: corps +0x94 and division +0x9c, the ancestor indices.
-        const OrgRecord& b = (*s.orgs)[size_t(view_.brigadeOrg)];
-        view_.corpsOrg = lastOrgWithId(*s.orgs, b.corpsOrgId);
-        view_.divisionOrg = lastOrgWithId(*s.orgs, b.divisionOrgId);
+        const std::array<int, 3> chain = orgAncestorIndices(*s.orgs)[size_t(view_.brigadeOrg)];
+        view_.corpsOrg = chain[0];
+        view_.divisionOrg = chain[1];
         steppers_[0].setMax(0);
         steppers_[1].setMax(0);
     }
@@ -367,9 +364,11 @@ void ArmoryScreen::enter(AppContext& ctx) {
         ArmyTables t = loadArmyTables(ctx.paths);
         unitTypes_ = std::move(t.unitTypes);
         weaponTable_ = std::move(t.weapons);
+        ranks_ = std::move(t.ranks);
     } catch (const std::exception&) {
         unitTypes_ = SpreadTable{};
         weaponTable_ = SpreadTable{};
+        ranks_ = RankTable{};
     }
     weapons_ = compactWeapons(weaponTable_);
     try {
@@ -753,6 +752,8 @@ void ArmoryScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     view_.weaponTable = &weaponTable_;
     view_.unitTypes = &unitTypes_;
     view_.deltas = s.deltas;
+    view_.leaderRecords = s.leaderRecords;
+    view_.ranks = s.ranks;
     for (size_t i = 0; i < 3; ++i) {
         view_.thumbPos[i] = steppers_[i].pos();
         view_.thumbMax[i] = steppers_[i].max();

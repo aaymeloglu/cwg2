@@ -14,6 +14,7 @@
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_run.h"
+#include "rules/campaign_writeback.h"
 #include "rules/vp_accrual.h"
 #include "shell/campaign_flow.h"
 #include "shell/combat_log.h"
@@ -626,16 +627,14 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
 }
 
 void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
-    // AL §11: the lists come from 004ae240's marks over every unit in the table, pending reinforcements
-    // included (the port keeps a removed unit's slot, so 0046c670's marks are among them), the money is
+    // AL §11: the lists come from 004ae240's marks over every unit slot (rebuildFightFlags), the money is
     // this battle's 7d0fa8 for the human side, and the stock's year is the current turn's.
     ArmoryMidBattle in;
     in.orgs = model_.set.roster.orgs;
-    std::vector<int> unitOrgIdx;
-    for (const auto* units : {&model_.state.units, &model_.state.pendingReinforcements})
-        for (const BattleUnit& u : *units) unitOrgIdx.push_back(u.orgIdx);
-    armoryFightMarks(in.orgs, unitOrgIdx, model_.state.scenarioLevel);
+    rebuildFightFlags(in.orgs, model_.state, model_.state.scenarioLevel);
     in.state = &model_.state;
+    in.leaderRecords = &model_.set.roster.leaders;
+    in.ranks = &model_.set.ranks;
     in.side = model_.playerSide;
     in.money = model_.state.losses.weaponCostCaptured[size_t(model_.playerSide)];
     in.yearIndex = yearIndexAtTurn(ctx.paths, model_.set.info, model_.state.turn);

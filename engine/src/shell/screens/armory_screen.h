@@ -101,7 +101,7 @@ struct ArmoryCalls {
 };
 
 // The mid-battle Armory's inputs (plan ruling 7; AS §6.3): a copy of the battle's org table whose
-// f24 the opener rebuilt (armoryFightMarks), the live battle for the leader rows, this battle's
+// f24 the opener rebuilt (rebuildFightFlags), the live battle for the leader rows, this battle's
 // captured weapon cost so far, the current turn's year, and the human side.
 struct ArmoryMidBattle {
     std::vector<OrgRecord> orgs;
@@ -109,6 +109,8 @@ struct ArmoryMidBattle {
     int money = 0;
     int yearIndex = 0;
     int side = 0;
+    const std::vector<LeaderRecord>* leaderRecords = nullptr;  // the battle's roster.leaders
+    const RankTable* ranks = nullptr;                          // the battle's set.ranks
 };
 
 // The Armory (phase 0x3da). Between battles it is GamePhase::Armory over ctx.campaign: the carried
@@ -186,6 +188,8 @@ private:
         CampaignRun* run = nullptr;
         int side = 0;
         int yearIndex = 0;
+        const std::vector<LeaderRecord>* leaderRecords = nullptr;
+        const RankTable* ranks = nullptr;
     };
     Sources sources(AppContext& ctx);
 
@@ -222,6 +226,7 @@ private:
     // The game tables, loaded at enter().
     SpreadTable unitTypes_;
     SpreadTable weaponTable_;
+    RankTable ranks_;  // the army tables' ranks, between battles
     std::vector<CompactWeapon> weapons_;
     SoundFxTable soundFx_;
     std::vector<OrgRecord> noOrgs_;  // the lists' input when there is nothing to show
