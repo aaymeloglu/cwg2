@@ -1,6 +1,7 @@
 // Stage 42 (docs/superpowers/plans/2026-12-05-stage42-armory.md), lane A: the Armory's logic
 // (re/export/stage42-evidence/pins-armory-logic.md, "AL").
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -317,11 +318,12 @@ OrgRecord dismissOrg(int id, int level, std::array<int, 3> ancestors, int comman
 
 // A parked battle over hand-built orgs and leaders, the army seeded from the same records (army index
 // == state index), one unit in each brigade.
-CampaignRun parkedRun(std::vector<OrgRecord> orgs, std::vector<LeaderRecord> leaders, uint32_t seed = 7) {
+CampaignRun parkedRun(std::vector<OrgRecord> orgs, std::vector<LeaderRecord> leaders, uint32_t seed = 7,
+                      int unitlessOrgId = kNoneId) {
     std::vector<UnitRecord> units;
     int id = 1;
     for (const OrgRecord& o : orgs)
-        if (o.orgLevel == 2) {
+        if (o.orgLevel == 2 && o.id != unitlessOrgId) {
             UnitRecord u = makeUnit(id, 0, 100 + id, 0, 1001);
             u.orgNodeId = o.id;
             u.leaderId = o.leaderId;
@@ -383,17 +385,20 @@ TEST_CASE("a dismissal that reaches the mint: never the incumbent, one roll(0,19
     CHECK_FALSE(armoryDismiss(run, 1));
 }
 
-TEST_CASE("a dismissal from the pool draws nothing", "[stage42]") {
+TEST_CASE("a dismissal from the pool draws nothing, and leaves an empty f18 empty", "[stage42]") {
     std::vector<OrgRecord> orgs{dismissOrg(100, 0, {100, kNoneId, kNoneId}, 5100),
                                 dismissOrg(120, 2, {100, kNoneId, 120}, 5120)};
     orgs[0].leaderPool = {5101, kNoneId, kNoneId, kNoneId};
-    CampaignRun run = parkedRun(orgs, {dismissLeader(5100, 1006), dismissLeader(5101, 1007), dismissLeader(5120, 1008)});
+    const bool emptyF18 = GENERATE(false, true);
+    if (emptyF18) orgs[0].u18 = kNoneId;
+    CampaignRun run =
+        parkedRun(orgs, {dismissLeader(5100, 1006), dismissLeader(5101, 1007), dismissLeader(5120, 1008)});
     const std::string before = run.endedBattle->rng.serializeState();
     REQUIRE(armoryDismiss(run, 0));
     CHECK(run.endedBattle->rng.serializeState() == before);
     CHECK(run.army.orgs[0].leaderId == 5101);
     CHECK(run.army.orgs[0].leaderPool[0] == kNoneId);
-    CHECK(run.army.orgs[0].u18 == 5100);
+    CHECK(run.army.orgs[0].u18 == (emptyF18 ? kNoneId : 5100));  // 00463600 never writes f18
     CHECK(run.army.leaders.size() == 3);
 }
 
@@ -401,8 +406,9 @@ TEST_CASE("a dismissal skips the incumbent at tier 2 too: his home org is the di
           "[stage42]") {
     // 5110 commands division 110 and, listed earlier, brigade 120 under it: the last naming org,
     // 110, is his home, so tier 2 does not promote him from 120 into 110.
-    CampaignRun run = parkedRun({dismissOrg(120, 2, {100, 110, 120}, 5110), dismissOrg(110, 1, {100, 110, kNoneId}, 5110)},
-                                {dismissLeader(5110, 1007)});
+    CampaignRun run = parkedRun(
+        {dismissOrg(120, 2, {100, 110, 120}, 5110), dismissOrg(110, 1, {100, 110, kNoneId}, 5110)},
+        {dismissLeader(5110, 1007)});
     REQUIRE(armoryDismiss(run, 1));
     CHECK(run.army.orgs[1].leaderId != 5110);
     CHECK(run.army.leaders.size() == 2);
@@ -466,3 +472,4 @@ TEST_CASE("a dismissal after growth keeps growth's u6..u8", "[stage42][corpus]")
         CHECK(run.army.leaders[i].u8 == grown.leaders[i].u8);
     }
 }
+

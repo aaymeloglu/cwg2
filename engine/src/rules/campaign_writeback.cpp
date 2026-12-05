@@ -187,7 +187,8 @@ void rebuildFightFlags(std::vector<OrgRecord>& orgs, const BattleState& state, i
         for (const BattleUnit& u : *units) unitOrgIdx.push_back(u.orgIdx);  // +0x08, the .UDT f1 org
     armoryFightMarks(orgs, unitOrgIdx, scenarioLevel);
     for (const BattleUnit& u : state.units)
-        if (state.removedFromRoster(u) && u.orgIdx >= 0 && size_t(u.orgIdx) < orgs.size()) orgs[size_t(u.orgIdx)].f24 = 1;
+        if (state.removedFromRoster(u) && u.orgIdx >= 0 && size_t(u.orgIdx) < orgs.size())
+            orgs[size_t(u.orgIdx)].f24 = 1;
 }
 
 void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen) {

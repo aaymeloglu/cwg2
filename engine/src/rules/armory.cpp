@@ -215,7 +215,8 @@ bool armoryDismiss(CampaignRun& run, int orgIdx) {
     if (run.report.orgDeltas.size() < run.army.orgs.size()) run.report.orgDeltas.resize(run.army.orgs.size());
     run.report.orgDeltas[size_t(orgIdx)].dismissed = true;
     // The ratings box indexes the leader deltas by leader row, so a mint gets its (zero) row.
-    if (run.report.leaderDeltas.size() < run.army.leaders.size()) run.report.leaderDeltas.resize(run.army.leaders.size());
+    if (run.report.leaderDeltas.size() < run.army.leaders.size())
+        run.report.leaderDeltas.resize(run.army.leaders.size());
     return true;
 }
 
