@@ -8,6 +8,7 @@
 #include "combat_test_util.h"
 #include "gamedata/map.h"
 #include "rules/battle_state.h"
+#include "rules/combat.h"
 #include "rules/movement.h"
 #include "rules/org_chart.h"
 #include "rules/retreat.h"
@@ -457,10 +458,18 @@ TEST_CASE("00497760 with no path inside an attack takes the flight: no move, his
     const int u = b.routed(1010, 0, 400);
     b.at(u).supply = 5;
     b.at(u).mp = 0;
+    b.at(u).stat9 = 1;  // stale
+    // 004b7660's draw-time store (#103) refreshes stat9 before the walk, on the supply and history still held.
+    BattleState expected = b.state;
+    expected.units[size_t(u)].mp = 3;
+    refreshUnitMorale(expected, u, b.tables());
+    REQUIRE(expected.units[size_t(u)].stat9 != 1);
     const FleeAttackHexes attack{1213, 1113};
     const RoutFlightResult r = b.run(u, attack);
     CHECK(r.record.exit == RoutExit::kFled);
+    CHECK(r.record.stopHexId == 1010);
     CHECK(b.at(u).hexId == 1010);
+    CHECK(b.at(u).stat9 == expected.units[size_t(u)].stat9);
     CHECK(b.at(u).mp == 3);  // round(5 x 0.6667), and no move spent it
     CHECK(b.at(u).attackedFromDir == std::array<bool, 6>{});
     CHECK(b.at(u).supply == 0);

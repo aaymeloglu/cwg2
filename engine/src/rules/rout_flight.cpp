@@ -297,6 +297,12 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
                                       : fleeBuffer(reach, unit.hexId, decision.pathTarget);
     const int stop = fleeStopHex(state, unitIdx, path, unit.mp, t);  // 497cf6
     out.record.stopHexId = stop;
+    // 497d00..497d3d: the selection globals ([0x5e1730] or [0x5f4d60] = unit), then 004b7660(-1, unit), the
+    // camera: 4b77ba 0049de60 -> 00478950 -> 0049afd0 -> 0047a5c0 -> 0049d120 / 0049c5e0, whose draw-time
+    // store (49d31b / 49c6e3, #103) refreshes this unit's stat9 before the walk. It is the only refresh when
+    // the walk does not run. Port bound: 004b7660's gate (4b7672) takes Auto-Select Next Unit ([0x5f3e05],
+    // #165) at its default 1, and the fog test (4b76f6..4b772c) as passing.
+    refreshUnitMorale(state, unitIdx, t);
     // 497d68: the executor's own budget-F re-search is not ported; the walk takes the decision path
     // (ruling 1, port bound: the two floods' ZOC operands can differ on a first step).
     if (stop != kNoFleeTarget && stop != unit.hexId) walkFleePath(state, unitIdx, reach, stop, t);
