@@ -404,6 +404,8 @@ struct RoutedRallyResult {
     bool sideEliminated = false;
     // 00497760's notices raised by the sweep, in roster order (Stage 44, #45).
     std::vector<RoutNotice> routNotices;
+    // One entry per 00497760 call, in call order (presentation).
+    std::vector<RoutFlight> routFlights;
 };
 RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
                                            const SpreadTable& weapons, const ScenarioMap& map,
