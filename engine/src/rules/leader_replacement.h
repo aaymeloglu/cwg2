@@ -30,7 +30,10 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 // this entry. Callers: the hospital pass (on the parked BattleState, units present) and the
 // reload's fillVacancies (a transient BattleState with no units). Returns false only for an
 // invalid org. Throws std::logic_error on a tier-2 refill cycle, as selectAndReplaceLeader.
-bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng);
+// Stage 42: `writeF18` false is the Armory's dismissal, 00462e60(org, -1) (pins-armory-logic.md
+// §6.2): the same tiers, applied by 00463600 with no unit, which never writes f18, in the refill
+// recursion too.
+bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng, bool writeF18 = true);
 
 // Leader +0x88: the first org whose id is the leader's +0x84 (LeaderState::homeOrgId), or -1.
 // The chain and the interlude read it only for leaders some org names.

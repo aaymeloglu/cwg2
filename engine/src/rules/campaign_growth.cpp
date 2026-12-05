@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <unordered_map>
 
 #include "rules/combat_basics.h"       // roundHalfAway
 #include "rules/leader_replacement.h"  // leaderOrgIdx, orgHasUnit, validLeader
@@ -23,9 +22,7 @@ constexpr std::array<int, 10> kQualityTarget{60, 53, 46, 39, 32, 55, 53, 51, 49,
 constexpr int kMaxRolls = 20;
 // Fewer total turns than this select the tight step clamp (PI §3.3, §3.4).
 constexpr int kShortBattleTurns = 30;
-// The scales (.SCF level=, [0x4ec18c]) and the org levels (+0xd4) growth tests.
-constexpr int kBrigadeScale = 2, kRegimentScale = 3;
-constexpr int kCorps = 0, kDivision = 1, kBrigade = 2, kRegiment = 3;
+using namespace org_level;  // kCorps..kRegiment (campaign_army.h)
 
 // 00475250 on an x87 quotient: a non-finite value rounds to 0 (PI §0.9: fistp of inf/NaN under the
 // masked invalid exception, low dword 0).
@@ -66,7 +63,7 @@ public:
         : army_(army), s_(s), men_(men), in_(in), rng_(rng), report_(report) {
         if (report_.leaderDeltas.size() < army_.leaders.size()) report_.leaderDeltas.resize(army_.leaders.size());
         if (report_.orgDeltas.size() < army_.orgs.size()) report_.orgDeltas.resize(army_.orgs.size());
-        resolveAncestors();
+        ancestors_ = orgAncestorIndices(army_.orgs);  // 00408b70, last match (PG §1.2)
         for (int j = 0; size_t(j) < army_.orgs.size(); ++j) hasUnit_.push_back(validOrg(s_, j) && orgHasUnit(s_, j));
     }
 
@@ -92,7 +89,7 @@ private:
     Rng& rng_;
     InterludeReport& report_;
     // Org +0x94/+0x9c/+0xa4: the resolved corps, division and brigade indices of .ORG f15/f16/f17,
-    // -1 when the id names no org.
+    // -1 when the id names no org (orgAncestorIndices).
     std::vector<std::array<int, 3>> ancestors_;
     // Org +0xd0 != 99999 at the interlude (orgHasUnit), by army index.
     std::vector<bool> hasUnit_;
@@ -101,20 +98,6 @@ private:
     int corpsOf(int j) const { return ancestors_[size_t(j)][0]; }
     int divisionOf(int j) const { return ancestors_[size_t(j)][1]; }
     int brigadeOf(int j) const { return ancestors_[size_t(j)][2]; }
-
-    // 00408b70 resolves each ancestor id by the last org holding it (decomp lines 174-181: no
-    // break; PG §1.2). Port bound: an id naming no org leaves the original's index as it was; here
-    // it is -1, and every reader skips it. Every shipped ancestor resolves (PI §3.1, corpus).
-    void resolveAncestors() {
-        std::unordered_map<int, int> last;
-        for (int j = 0; size_t(j) < army_.orgs.size(); ++j) last[army_.orgs[size_t(j)].id] = j;
-        const auto find = [&](int id) {
-            const auto it = last.find(id);
-            return it == last.end() ? -1 : it->second;
-        };
-        for (const OrgRecord& o : army_.orgs)
-            ancestors_.push_back({find(o.corpsOrgId), find(o.divisionOrgId), find(o.brigadeOrgId)});
-    }
 
     // --- 3.1: propagation (4aab80..4aac4d, bytes), one pass in table order -----------------------------
 
@@ -261,6 +244,17 @@ void growEndedBattle(CampaignRun& run) {
     EndedBattle& ended = *run.endedBattle;
     // The parked battle stays: the reload draws from the same Rng after growth (PG §1.1).
     growArmy(run.army, ended.state, ended.growthMen, ended.inputs, ended.rng, run.report);
+    // Stage 42 (plan ruling 3): the original has one leader table, so the Armory's dismissals run on
+    // the grown leaders. Growth's only leader writes are u6/u7/u8, so mirroring them into the parked
+    // state keeps a re-fold (foldBattleIntoArmy copies leaders whole) from undoing them. The fold
+    // before growth left every other leader field equal on both sides.
+    for (size_t i = 0; i < run.army.leaders.size() && i < ended.state.leaders.size(); ++i) {
+        const LeaderRecord& grown = run.army.leaders[i];
+        LeaderState& l = ended.state.leaders[i];
+        l.u6 = grown.u6;
+        l.u7 = grown.u7;
+        l.u8 = grown.u8;
+    }
 }
 
 }  // namespace cwg2

@@ -228,6 +228,22 @@ void applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, cons
     if (unitClass == 2 || unitClass == 4 || unitClass == 7 || unitClass == 8) unit.formation = 0;
 }
 
+// The weapon-cost mode 00494750 is called with when a unit is removed with no retreat (captureWeaponCost):
+// - 00498be0 (a wrapper): 498dc8 passes 2, surrendered, when 004748a0(g_ComboDefenderHex,
+//   g_ComboAttackerHex) holds (498d0a; the string-31 branch), else 3, destroyed (498daf).
+// - The half-start stand-in for 00497760: 00497760 removes a unit at two sites (bytes, decomp).
+//   - 497c21 (mode 2) is the surrender when the flee finds no path. Its block needs g_AttackInProgress
+//     [0x4f2794] == 0 (bytes, 497b38), so it is the half-start sweep's (inferred): the stand-in's empty
+//     search. Its [0x4f9ef8] == 0 gate reads the last attack's friendly-fire flag, which the port does
+//     not keep (port bound: taken as 0).
+//   - 497829 (mode 3) is the deletion of a unit that has reached its flee target (00497eb0: +0xe4 flee
+//     state, +0xe8 target hex; bytes 497ece/497ef6). The port has no flee target, so it is not carried
+//     (#45, the 00497760 port).
+WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex, bool wrapper) {
+    if (!wrapper) return WeaponCapture::kHalfMen;
+    return directionToward(targetHex, attackFromHex) ? WeaponCapture::kHalfMen : WeaponCapture::kEighthMen;
+}
+
 // The search and its two outcomes. `wrapperRolls` (the found branch's roll inputs) is
 // non-null on the wrappers' 00498be0 path (resolveMoraleOutcome) and null for the
 // half-start stand-in, whose original counterpart is 00497760, not 00498be0 (WATCH S15-B5).
@@ -271,10 +287,13 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // back on the map undeleted; 0048c510's exchange-2 tail (48dd0a) also skips a flagged
     // trapped slot and never deletes it. The port zeroes the men here, the slot sits out
     // exchange 2 (melee_resolution.cpp resolveDefenders) and the tail always deletes it. 00462190 still reads the men (menBeforeRemoval). Until the tail, its
-    // +0x8c reads -1 (BattleState::recordHexId, #91).
+    // +0x8c reads -1 (BattleState::recordHexId, #91). The original's re-resolved slot can be trapped
+    // again and credit its weapon cost a second time at 498dc8; the port credits it once (below).
     // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
+    captureWeaponCost(state, unitIdx, unit.men, trappedCaptureMode(targetHex, attackFromHex, wrapperRolls != nullptr),
+                      t.weapons);  // on the men before the zero below
     unit.men = 0;
     unit.outcomeCode = kOutcomeRemoved;
     state.evictUnit(unitIdx);

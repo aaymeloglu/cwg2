@@ -319,9 +319,10 @@ int nextMintedLeaderId(std::span<const LeaderState> leaders, int side) {
     return counter + 1;                                         // 0041de3e / 0041de54
 }
 
-bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng) {
+bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng, bool writeF18) {
     if (!validOrg(state, orgIdx)) return false;
-    replaceOrgLeader(state, orgIdx, -1, rng, 0, Apply::kCommanderAndEmptyF18);
+    // 004ad5b0 with 004ad510, or 00462e60(org, -1) with 00463600 and unit -1 (no unit write).
+    replaceOrgLeader(state, orgIdx, -1, rng, 0, writeF18 ? Apply::kCommanderAndEmptyF18 : Apply::kCommanderAndUnit);
     return true;
 }
 

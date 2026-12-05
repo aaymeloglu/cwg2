@@ -35,6 +35,12 @@ struct OrgGrowthMen {
 // army.orgs. Runs first in closeEndedBattle.
 std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState& state, int scenarioLevel);
 
+// Stage 42: 004ae240's fight flags (re/export/stage42-evidence/pins-armory-logic.md §7) over `orgs`
+// from every unit slot of `state` (units, removed or not, and pending reinforcements: the original's
+// whole table at the load) through armoryFightMarks. `orgs` is indexed as state's. Its one caller is
+// closeEndedBattle, on the army before the write-back; the mid-battle screen calls armoryFightMarks.
+void rebuildFightFlags(std::vector<OrgRecord>& orgs, const BattleState& state, int scenarioLevel);
+
 // 004ae0a0 at scale 3 (pins-writeback §3): every level-2 org's f13/f14 become the sums over its
 // level-3 orgs, f23 their rounded mean, f24 their OR; the men pair sums the same rows.
 void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen);
