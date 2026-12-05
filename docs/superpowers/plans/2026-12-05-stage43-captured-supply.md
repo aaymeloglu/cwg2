@@ -21,7 +21,11 @@ Pins:
    - `kTurnLimit` keeps `kNotEarly`.
 3. **The after-combat "Supply" row** shows the per-attack captured pair (`0048fb20`), not `-supplyCost` (SP §0.2, dump evidence). `supplyCost` stays for the combat log and the attacker's own ammo.
 4. **`497c21`** (the half-start sweep's no-path surrender) credits the pool and Supply Captured. It writes no per-attack pair, because the original's write there is dead. The unit's supply zero is optional, since the unit is evicted.
-5. **`[0x4f9ef8]`**, the same-side gate, stays the constant 0 bound (`retreat.cpp:236-238`).
+5. **`[0x4f9ef8]`, the same-side gate (amended by the coordinator during lane A).**
+   - The port does keep this flag, as `AttackResult::friendlyFire`: an indirect miss that scatters onto a friendly hex (Stage 14, #10).
+   - `498f0d` is gated on it (`498efd`), so the found branch credits nothing under friendly fire.
+   - `498dc8` and the rout stand-ins are ungated.
+   - `497c21` reads the previous attack's flag, which the port does not keep. It stays the constant-0 bound (`retreat.cpp:236-238`).
 
 ## Seam (on `stage43-supply` before the lanes branch)
 
