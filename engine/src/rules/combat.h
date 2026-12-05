@@ -10,6 +10,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
+#include "rules/rout_flight.h"
 #include "rules/combat_basics.h"
 #include "rules/combat_eligibility.h"
 #include "rules/indirect_fire.h"
@@ -995,6 +996,8 @@ struct AttackResult {
     // every slot trapped this attack (+0xac 5), already included in the two totals above.
     int defenderTrappedStrength = 0;
     int attackerTrappedStrength = 0;
+    // 00497760's notices raised during this attack, in order (Stage 44, #45).
+    std::vector<RoutNotice> routNotices;
     // count of leader-casualty rolls that landed at all, INCLUDING the 61-99
     // "no effect, no notice" band (combat.md's leader-replacement section) --
     // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS

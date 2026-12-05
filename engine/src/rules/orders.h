@@ -10,6 +10,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/movement.h"
+#include "rules/rout_flight.h"
 #include "rules/rule_tables.h"
 #include "rules/stat_roller.h"  // StatRollInputs
 
@@ -401,6 +402,8 @@ struct RoutedRallyResult {
     int destroyed = 0;
     // A destroy left the swept side with no living unit (#83): the battle ends.
     bool sideEliminated = false;
+    // 00497760's notices raised by the sweep, in roster order (Stage 44, #45).
+    std::vector<RoutNotice> routNotices;
 };
 RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
                                            const SpreadTable& weapons, const ScenarioMap& map,

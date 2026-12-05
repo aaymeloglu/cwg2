@@ -600,4 +600,31 @@ OrderResult executeMovePath(BattleState&, int unitIdx, std::span<const int> path
 
 OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const RuleTables& tables, UndoStack* undo);
 
+// ---- The rout flight's movement (Stage 44, #45; pins-rout-target.md §3-§4) ----
+//
+// 0045e520(unit, 0, budget, 0, flee=1): the flee flood. Dense tables indexed by hexId (col*100+row),
+// like the original's 0x529350: cost 99999 = unreachable, pred -1 = none. `budget` is 1000 for
+// 00497760's decision flood or -1 for the executor's own (UNITTYPE full MP).
+struct FleeReach {
+    std::vector<int> cost;
+    std::vector<int> pred;
+    int costAt(int hexId) const {
+        return hexId >= 0 && size_t(hexId) < cost.size() ? cost[size_t(hexId)] : 99999;
+    }
+};
+FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables);
+// 00414e30(U, D=to, S=from, 0)'s Flee (+0x1c) and Attack (+0x18) entries for one step, as 00498000
+// reads them; `mp` is the live MP the ZOC test reads (00498000 debits it as it walks).
+struct FleeStepCost {
+    int flee = 0;
+    int attack = 0;
+};
+FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int mp,
+                          const RuleTables& tables);
+// 0045d650 over a FleeReach: the path from the unit's hex to `toHexId`, start excluded; empty = none.
+std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId);
+// 0045c1e0(unit, stop, 0, useFlee=1, 0): walk toward `stopHexId` with the executor's flee step rules.
+// Returns the hex the unit ends on. No undo, no dugIn clear (not 0044d4e0), no movedThisHalf.
+int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables);
+
 }  // namespace cwg2
