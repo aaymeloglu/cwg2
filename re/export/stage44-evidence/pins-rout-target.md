@@ -299,3 +299,84 @@ a −1 partner as no partner, mode 2).
    order (FIFO); `floodFillMoveRange` ranks (cost, hexId). An equal-cost route can differ, and with it the hexes a
    move steps through (owner writes, 'N'). Pin `0045e340` in bytes and align the shared core.
 4. **Notes:** fold headline 1 into orders.md:233 and combat.md:1329 (the coordinator's commit, not an issue).
+
+## Addendum (lane A, bytes): the tie order, and the flee step's tail
+
+**A0. `0045e340`'s insertion walk** (bytes `45e340..45e3e9`). Open-list records are 5 dwords at `0x550450 + i*0x14`:
+`+0` hex, `+4` cost, `+8` predecessor, `+0xc` previous link, `+0x10` next link. `0045e300` makes record 0 the sentinel
+(hex 99999, cost `0x15b38` = 88888) and the head `[0x4f40f0]` = 0.
+```
+ebx = [0x4f40f0]; ebp = cost                         45e343, 45e34a
+loop: cmp [ebx*0x14 + 0x550454], ebp; jg insert      45e355..45e35f   (stop at the first cost > new)
+      ebx = [ebx*0x14 + 0x550460]; jmp loop          45e361..45e367
+insert: new record before ebx; head = new when ebx was the head (45e3b8, 45e3d8..45e3da)
+```
+The walk passes every entry with cost `<=` the new cost (`jg` exits only on strictly greater), so a new entry goes after
+all its equals: FIFO among equal costs. The flood pops the head (`0045e3f0(.., [0x4f40f0])`, decomp `45e520`). A
+strictly cheaper relaxation of a queued hex removes it (`0045e3f0`) and inserts it again, so it queues behind the
+entries already at its new cost; an equal or dearer one is ignored; a popped hex (reach != 99999) is never queued
+again. Equivalent: a min-queue on (cost, insertion sequence), a relaxation taking a fresh sequence number.
+
+**The flee step's tail** (`raw-45c1e0.txt`, stage16; for A4).
+- **No VP capture, no board exit.** The one VP path in the step is the board-exit offer at the last step (`45c975..45ca5c`):
+  it needs `+0xac == 0` (`45c9ca`), which a routed unit fails, and with `useFlee` set the modal is skipped (`45ca35 jne
+  45ca59`, esi stays 7, not Yes 6). The owner write (`45c7b1` / `45c951`) and the 'N' test before it (`45c736..45c784`,
+  `45c8d8..45c924`) run for every step, flee or not.
+- **The debit** (`45c5f5..45c652`): `useFlee` and `[0x4f2794]` (g_AttackInProgress) == 0 → plain debit (`45c617`);
+  otherwise march fatigue `0045e100` / `0045df00` then the debit (#112). Then MP 1 → 0 (`45c665`). MP 0 after the debit
+  (`45c675`) takes the `45c68b` arm, which writes MP 0 again and continues; any later step with a cost > 0 then
+  stops at `MP − cost < 0` (`45c5ef`).
+- **A zero-cost step is skipped, not a stop** (correcting §4's "cost 0 → stop" and its "every ZOC-to-ZOC step stops the
+  flight"). Cost 0 (`45c5ab test edi, edi; jne 45c5d7`) plays the refusal sound and jumps to `45c975` (`45c5d2`),
+  which for a step short of the destination goes to `45ca62`, increments i and loops (`45ca8a jg 45c42f`) without
+  calling `0045cdd0` or writing the owner. The next pair is (`path[i+1]`, `path[i+2]`) while the unit is still on
+  `path[i]`; if it costs > 0 the unit is moved straight onto `path[i+2]`. Only `MP − cost < 0` (`45c5ef js 45cac7`)
+  leaves the loop early.
+- **The ZOC zero** (`45c52f..45c5a9`): both hexes ZOC (`0045d7c0` on `path[i]` and `path[i+1]`) and MP < UNITTYPE MP
+  → cost 0. `0045cdd0` moves the unit's `+0x8c` onto each stepped hex, so the 00414e30 call of a step measures its ZOC
+  distance from the unit's live hex: 1 after a taken step, 2 after a skipped one (which zeroes a ZOC-to-ZOC Flee
+  whatever the MP).
+- **A zero cannot occur on the executor's own path** (corrected in lane A's review; this replaced "When a zero can
+  occur on the decision path", which assumed the walk followed the decision flood's path). The executor walks the path
+  from its own flood (`45c296..45c2b9`: `0045d600` → `0045d5d0(unit, 0, −1, 0, 1)`), whose edges are priced by the
+  same `00414e30` for the same S and D. That flood's ZOC operand is the stored MP less the cost so far, never above
+  the walk's MP at that step (equal unless a 1 → 0 collapse, and a collapse leaves no budget for a further step). Its
+  distance test is from the origin, never nearer than the walk's live hex (one hex behind D after a taken step). So
+  every step the loop would zero, the flood has already refused; the skip is the loop's rule but unreachable here.
+  No path to the stop (`0045d650` gives n ≤ 1, a stop above the budget among them): `45c37f jle 45cb36`, which zeroes
+  a local, skips two network-only stores (`[0x5e069c]`) and joins `45cb64`, the tail (stat9 store), with no step.
+  `0045cc20` between (`45c2e6`) returns its n argument either way; `45c2f2..45c37c` runs only in a networked game
+  (`[0x5f4e58]`) or when attacking.
+- **The stat9 tail store** (`45cbaf` / `45cbc7`) is the join of every return through `45cb64` (the loop's exits at
+  `45ca90`, `45cac7`, `45cad1`, `45cade`), so a flee move stores `00467860` at the hex it ends on, as any move does. The
+  entry store (`45c218` / `45c22d`) is #112's, as for an ordinary move (movement_flow.cpp).
+- **`0045cdd0`, the per-step move** (decomp, read in full with its callees `00434500`, `00434610`, `0045d0c0`,
+  `0045d430`, `0045d4f0`, `0045d540`): it sets the unit's `+0x8c` and placement to D, takes it out of S's occupant list
+  and into D's, refreshes visibility, zeroes `[0x4f40ec]` and returns 0 (so `45c7c0` / `45c960` never fire). Under fog
+  (no-fog byte `[0x5f3dfb]` != 0) a step that spots a new enemy (`00434500`) onto a hex `004dca30(…, 0)` admits submits an
+  'N' sync and sets `[0x4f40ec]` = 1, and the loop leaves at the next pair (`45c438`). The port's all-visible model
+  (orders.md, `4b79b0` row) has the byte at 0, so that exit never fires. Nothing else is written: there is no
+  "org capture" in the step, and none in `executeMovePath`.
+- **Not ported, ordinary moves too (issue draft):** `0045d430` puts a mover whose UNITTYPE class is 2 (Engineer) at
+  the front of D's occupant list (swapping the old front to the back); `moveUnit` appends. This changes a stack's
+  order (return fire, the slot setup) after an engineer moves or flees onto an occupied hex.
+
+**`00415520(U, D, S)`, the hexside test** (bytes `415520..41567f`; for A1). 00414e30 calls it at `414e9e`, before
+`00415680`; a refusal zeroes Move and Flee (`414ea3 → 4151dc`).
+- Naval flag = UNITTYPE class 11 or 12 (`415544..415552`).
+- D's `+0x94` (.TMD index) != 99999 with .TMD col 1 (`[0x7d05d4 + idx*0x14]`) > 0: a land unit passes, a naval one is
+  refused (`41555b..4155ab`).
+- Otherwise d = the direction from D toward S (`00474650` loop, `4155dc..415613`; none asserts `0x5f0`). D's `+0x78`
+  (MapHex::u12) split into seven digits (`00499de0`), and the pair at `0x4edc48 + d*8` = (6,1), (1,2), (2,3), (3,4),
+  (4,5), (5,6), i.e. sides d−1 and d: refused when neither digit equals the naval flag (`415636..415672`).
+- **Corpus census** (scratch, class-1 formation-0 unit, every hexside of every hex on the original map that
+  `00415680(…, 0)` admits): 213 scenarios, 3,302,817 hexsides, **6,242 refused, on 106 scenarios** (the river maps:
+  227 on each CHAT, 153 on each VICKS). `moveCost` does not apply it: flee and ordinary moves disagree there (issue
+  draft).
+
+**The road loop's Abatis fold** (decomp `00414b30`, bytes `414f09..415099`; for A1). With a road from `00415200`, Move
+and Flee are zeroed, then over the ids of D's word without Stream (0x20) and River (0x40): a row that is the road's
+with Contig ∉ {0, 888} adds Contig; **any** row with Contig 888 (Abatis) adds 2; a total below 1 restores the seed.
+An abatis on a road costs Contig + 2. `moveCost` reads only the road row and gives seed + 2 for an 888 road row (issue
+draft). `fleeStepCost` folds as the original. Scratch census over 213 scenarios, classes 1/3/5/7 in both formations:
+1,122,696 admitted road steps with Contig ∉ {0, 888}, and the fold gives Contig (+2 with the Abatis bit) on every one.
