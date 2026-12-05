@@ -18,7 +18,8 @@ namespace cwg2 {
 
 namespace {
 
-// [0x4fe53c]: the tips modal shows once per run of the program (AS §5.1). Not saved.
+// The original's once-per-run flag for the tips modal, [0x4fe53c] (AS §5.1): set at the first open,
+// never saved, so the tips can show again only in a new run of the program.
 bool g_tipsShown = false;
 
 // 0x4fe748: the three widgets' rects (AS §2.1).

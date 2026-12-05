@@ -632,7 +632,14 @@ void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
     in.money = model_.state.losses.weaponCostCaptured[size_t(model_.playerSide)];
     in.yearIndex = yearIndexAtTurn(ctx.paths, model_.set.info, model_.state.turn);
     auto armory = std::make_unique<ArmoryScreen>(std::move(in));
-    armory->setOnDone([this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
+    armory->setOnDone([this, returnTo](AppContext& c) {
+        // ArmoryPainter::load installs WEAP_BIG's CMAP over entries 10..245, the battle's cycle range
+        // included. Either way out restores the battle's own palette first; the tent then installs its
+        // backdrop's over it, as it does on every open.
+        c.palette.setMaster(battlePalette_);
+        c.style.resolve(c.palette.master());
+        pendingOverlay_ = returnTo;
+    });
     armory->enter(ctx);
     overlay_ = std::move(armory);
 }

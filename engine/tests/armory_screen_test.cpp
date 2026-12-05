@@ -820,6 +820,45 @@ TEST_CASE("armory: Weapon Purchase Screen (Ctrl-W) opens the Armory over the bat
     CHECK_FALSE(ai.overlayOpen());
 }
 
+namespace {
+bool samePalette(const std::array<Color, 256>& a, const std::array<Color, 256>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(),
+                      [](const Color& x, const Color& y) { return x.r == y.r && x.g == y.g && x.b == y.b; });
+}
+}  // namespace
+
+TEST_CASE("armory: closing the mid-battle Armory, to the battle or to the tent, restores the battle palette",
+          "[stage42]") {
+    for (const bool fromTent : {false, true}) {
+        INFO((fromTent ? "from the tent" : "from Ctrl-W"));
+        Harness h;
+        installMenuFont(h.ctx);
+        Prefs prefs;
+        std::unique_ptr<BattleScreen> holder;
+        BattleScreen& s = openBattle(h, holder, prefs);
+        const std::array<Color, 256> battle = h.ctx.palette.master();
+        if (fromTent) {
+            s.devOpenCommandTent(h.ctx);
+            const Rect a = CommandTentScreen::hotspotRect(TentHotspot::kArmory);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(a.x + a.w / 2, a.y + a.h / 2));
+        } else {
+            openWeaponPurchase(s, h.ctx);
+        }
+        REQUIRE(armoryOverlay(s) != nullptr);
+        // What ArmoryPainter::load does: WEAP_BIG's CMAP over 10..245.
+        std::array<Color, 256> weapBig = battle;
+        for (int i = 10; i < 246; ++i) weapBig[size_t(i)] = Color{uint8_t(i), 1, 2};
+        h.ctx.palette.setRange(weapBig, 10, 0xec);
+        REQUIRE_FALSE(samePalette(h.ctx.palette.master(), battle));
+
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // done
+        s.update(h.ctx, 0.13);
+        CHECK(armoryOverlay(s) == nullptr);
+        CHECK(s.overlayOpen() == fromTent);
+        CHECK(samePalette(h.ctx.palette.master(), battle));  // the harness tent has no art to install over it
+    }
+}
+
 // --- With lane A's rules ----------------------------------------------------------------------------
 
 TEST_CASE("corpus: over BULL1's own army the open selects a brigade and the first mouse event its current weapon",
