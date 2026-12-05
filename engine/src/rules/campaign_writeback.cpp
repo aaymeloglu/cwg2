@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "rules/armory.h"
 #include "rules/combat_basics.h"
 
 namespace cwg2 {
@@ -178,6 +179,15 @@ std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState& 
     // reads or writes, so running every aggregate before vacateStandIns is the same.
     if (scenarioLevel == 3) aggregateBrigade(army, growthMen);
     return growthMen;
+}
+
+void rebuildFightFlags(std::vector<OrgRecord>& orgs, const BattleState& state, int scenarioLevel) {
+    std::vector<int> unitOrgIdx;
+    for (const auto* units : {&state.units, &state.pendingReinforcements})
+        for (const BattleUnit& u : *units) unitOrgIdx.push_back(u.orgIdx);  // +0x08, the .UDT f1 org
+    armoryFightMarks(orgs, unitOrgIdx, scenarioLevel);
+    for (const BattleUnit& u : state.units)
+        if (state.removedFromRoster(u) && u.orgIdx >= 0 && size_t(u.orgIdx) < orgs.size()) orgs[size_t(u.orgIdx)].f24 = 1;
 }
 
 void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen) {

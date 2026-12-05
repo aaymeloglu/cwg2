@@ -2,17 +2,30 @@
 // (re/export/stage42-evidence/pins-armory-logic.md, "AL").
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <string>
 #include <vector>
 
+#include "combat_test_util.h"
 #include "corpus_util.h"
+#include "rules_test_util.h"
+#include "spread_fixture_text.h"
 
+#include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/scenario.h"
 #include "gamedata/turn_schedule.h"
+#include "rules/armory.h"
+#include "rules/battle_state.h"
+#include "rules/campaign_army.h"
+#include "rules/campaign_growth.h"
+#include "rules/campaign_run.h"
+#include "rules/campaign_writeback.h"
 
 using namespace cwg2;
+using namespace cwg2::rules_test;
 
 namespace {
 
@@ -41,4 +54,415 @@ TEST_CASE("yearIndexAtTurn walks STONES across Dec 31 1862 and keeps BULL1 in 18
     // BULL1: July 21 1861, ftime 8, 48 turns, one day boundary and no month end.
     const ScenarioInfo bull = loadScenarioInfo(paths.scenarioDir() / "BULL1.SCF");
     for (const int turn : {1, 22, 48}) CHECK(yearIndexAtTurn(paths, bull, turn) == 0);
+}
+
+// --- A3: the stock, lists, cards and prices against capture 47 (AL §12) ----------------------------
+
+namespace {
+
+struct Bull1 {
+    ScenarioSet set;
+    SpreadTable weaponTable, unitTypes;
+    std::vector<CompactWeapon> weapons;
+};
+
+Bull1 loadBull1(const GameDataPaths& paths) {
+    Bull1 b;
+    b.set = loadScenarioSet(paths, findScenarioManifestByStem(paths, "BULL1"));
+    b.weaponTable = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    b.unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    b.weapons = compactWeapons(b.weaponTable);
+    return b;
+}
+
+// Every .UDT row's org (+0x08, the last org with the id), as 004ae240 walks the whole unit table.
+std::vector<int> unitOrgIndices(const Roster& roster) {
+    const auto last = lastOrgIndexById(roster.orgs);
+    std::vector<int> out;
+    for (const UnitRecord& u : roster.units) {
+        const auto it = last.find(u.orgNodeId);
+        out.push_back(it == last.end() ? -1 : it->second);
+    }
+    return out;
+}
+
+int orgNamed(const std::vector<OrgRecord>& orgs, const std::string& name) {
+    for (size_t i = 0; i < orgs.size(); ++i)
+        if (orgs[i].name == name) return int(i);
+    return -1;
+}
+
+// Capture 47 (BULL1, Confederate, 1861, Bonham's Bde): the twelve cards' "Avail:" in grid order, the
+// trade-in for US '55-Hrprs Ferry (card 10, $188518 in red) and its full supply ($14883).
+void checkCapture47(const Bull1& b, const std::vector<OrgRecord>& orgs) {
+    const std::vector<int> stock = armoryStock(orgs, b.weapons, b.unitTypes, /*side=*/0, /*yearIndex=*/0);
+    const int bonham = orgNamed(orgs, "Bonham's Bde");
+    REQUIRE(bonham >= 0);
+    const OrgRecord& brigade = orgs[size_t(bonham)];
+    const std::vector<int> cards = armoryCards(brigade, stock, b.weapons);
+    REQUIRE(cards.size() >= 12);
+    std::vector<int> avail;
+    for (size_t k = 0; k < 12; ++k) avail.push_back(stock[size_t(cards[k])]);
+    CHECK(avail == std::vector<int>{13, 10, 8, 1, 10, 2, 2, 6, 5, 4, 7, 10});
+    CHECK(cards[0] == armoryCurrentWeapon(brigade, b.weapons));  // .69 Farmer SB Musket
+    const int us55 = cards[10];
+    CHECK(cellStringAt(b.weaponTable, b.weapons[size_t(us55)].tableRow, findColumn(b.weaponTable, "Weapon Name"), "") ==
+          "US '55-Hrprs Ferry");
+    CHECK(armoryTradeIn(brigade, us55, b.weapons) == -188518);
+    CHECK(armoryFullSupplyCost(brigade, us55, b.weapons) == 14883);
+}
+
+}  // namespace
+
+TEST_CASE("the Armory reproduces capture 47 from BULL1's own files", "[stage42][corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    const GameDataPaths paths{corpusRoot()};
+    const Bull1 b = loadBull1(paths);
+    REQUIRE(b.set.info.level == 2);
+
+    SECTION("004ae240's marks over the .UDT") {
+        std::vector<OrgRecord> orgs = b.set.roster.orgs;
+        armoryFightMarks(orgs, unitOrgIndices(b.set.roster), b.set.info.level);
+        checkCapture47(b, orgs);
+        // The chain of command reaches Bonham's Bde, and the infantry filter lists the 13 brigades.
+        const int bonham = orgNamed(orgs, "Bonham's Bde");
+        const std::vector<int> infantry =
+            armoryBrigades(orgs, b.unitTypes, 0, -1, static_cast<ArmoryFilter>(1));
+        CHECK(infantry.size() == 13);
+        CHECK(std::find(infantry.begin(), infantry.end(), bonham) != infantry.end());
+        bool reached = false;
+        for (const int corps : armoryCorps(orgs, 0))
+            for (const int div : armoryDivisions(orgs, corps)) {
+                const auto chain = armoryBrigades(orgs, b.unitTypes, 0, div, ArmoryFilter::kChain);
+                reached = reached || std::find(chain.begin(), chain.end(), bonham) != chain.end();
+            }
+        CHECK(reached);
+    }
+    SECTION("rebuildFightFlags over the built battle gives the same marks") {
+        std::vector<OrgRecord> orgs = b.set.roster.orgs;
+        rebuildFightFlags(orgs, buildBattleState(b.set), b.set.info.level);
+        checkCapture47(b, orgs);
+    }
+}
+
+namespace {
+
+// UNITTYPE ids by class: 1001 Infantry (1), 1003 Specialist (3), 1004 Cavalry (5), 1006 Artillery (7).
+SpreadTable listUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "Description", "class"};
+    t.rows = {{"1001", "Infantry", "1"}, {"1003", "Specialist", "3"}, {"1004", "Cavalry", "5"},
+              {"1006", "Artillery", "7"}};
+    return t;
+}
+
+OrgRecord listOrg(int id, int level, std::array<int, 3> ancestors, int f24 = 0, int type = 1001, int side = 0) {
+    OrgRecord o;
+    o.id = id;
+    o.orgLevel = level;
+    o.corpsOrgId = ancestors[0];
+    o.divisionOrgId = ancestors[1];
+    o.brigadeOrgId = ancestors[2];
+    o.f24 = f24;
+    o.unitTypeId = type;
+    o.side = side;
+    o.men = 100;
+    return o;
+}
+
+// Corps 100 -> division 110 -> brigades 120 (fought), 130 (not), 140 (artillery, fought); corps 200
+// -> division 210 -> brigade 220 (not fought); a Union corps 300 -> 310 -> 320 (fought).
+std::vector<OrgRecord> listOrgs() {
+    return {listOrg(100, 0, {100, kNoneId, kNoneId}),       listOrg(110, 1, {100, 110, kNoneId}),
+            listOrg(120, 2, {100, 110, 120}, 1),            listOrg(130, 2, {100, 110, 130}, 0),
+            listOrg(140, 2, {100, 110, 140}, 1, 1006),      listOrg(200, 0, {200, kNoneId, kNoneId}),
+            listOrg(210, 1, {200, 210, kNoneId}),           listOrg(220, 2, {200, 210, 220}, 0),
+            listOrg(300, 0, {300, kNoneId, kNoneId}, 0, 1001, 1), listOrg(310, 1, {300, 310, kNoneId}, 0, 1001, 1),
+            listOrg(320, 2, {300, 310, 320}, 1, 1001, 1)};
+}
+
+CompactWeapon weapon(int id, int side, int type, int cost, int bulletCost, int avail1861) {
+    CompactWeapon w;
+    w.id = id;
+    w.side = side;
+    w.unitTypeId = type;
+    w.cost = cost;
+    w.bulletCost = bulletCost;
+    w.avail = {avail1861, 0, 0, 0, 0};
+    return w;
+}
+
+}  // namespace
+
+TEST_CASE("the org lists keep only the side's fought brigades and their chain (004ae6f0/790/830)", "[stage42]") {
+    const std::vector<OrgRecord> orgs = listOrgs();
+    const SpreadTable types = listUnitTypes();
+    CHECK(armoryCorps(orgs, 0) == std::vector<int>{0});  // corps 200 has no fought brigade
+    CHECK(armoryCorps(orgs, 1) == std::vector<int>{8});
+    CHECK(armoryDivisions(orgs, 0) == std::vector<int>{1});
+    CHECK(armoryDivisions(orgs, 5).empty());
+    CHECK(armoryBrigades(orgs, types, 0, 1, ArmoryFilter::kChain) == std::vector<int>{2, 4});
+    CHECK(armoryBrigades(orgs, types, 0, 6, ArmoryFilter::kChain).empty());
+    // The modes by number: 1 class 1, 2 class 5, 3 class 3, 4 class 7 (jump table 0x4ae928).
+    CHECK(armoryBrigades(orgs, types, 0, -1, static_cast<ArmoryFilter>(1)) == std::vector<int>{2});
+    CHECK(armoryBrigades(orgs, types, 0, -1, static_cast<ArmoryFilter>(2)).empty());
+    CHECK(armoryBrigades(orgs, types, 0, -1, static_cast<ArmoryFilter>(3)).empty());
+    CHECK(armoryBrigades(orgs, types, 0, -1, static_cast<ArmoryFilter>(4)) == std::vector<int>{4});
+    CHECK(armoryBrigades(orgs, types, 1, -1, static_cast<ArmoryFilter>(1)) == std::vector<int>{10});
+}
+
+TEST_CASE("004ae240's marks: zeroed, then the unit's org at brigade scale or its brigade at regiment scale",
+          "[stage42]") {
+    // Brigade 120 with regiments 121 and 122; brigade 130 with regiment 131 and a unit of its own.
+    std::vector<OrgRecord> orgs{listOrg(120, 2, {100, 110, 120}, 1), listOrg(121, 3, {100, 110, 120}, 1),
+                                listOrg(122, 3, {100, 110, 120}, 1), listOrg(130, 2, {100, 110, 130}, 0),
+                                listOrg(131, 3, {100, 110, 130}, 0), listOrg(140, 2, {100, 110, 140}, 1)};
+    const std::vector<int> units{1, 4, 3, -1, 99};
+    SECTION("brigade scale") {
+        armoryFightMarks(orgs, units, 2);
+        std::vector<int> f24;
+        for (const OrgRecord& o : orgs) f24.push_back(o.f24);
+        CHECK(f24 == std::vector<int>{0, 1, 0, 1, 1, 0});
+    }
+    SECTION("regiment scale") {
+        armoryFightMarks(orgs, units, 3);
+        std::vector<int> f24;
+        for (const OrgRecord& o : orgs) f24.push_back(o.f24);
+        CHECK(f24 == std::vector<int>{1, 0, 0, 1, 0, 0});  // 130's own unit marks nothing
+    }
+}
+
+TEST_CASE("stock counts the side's fought brigades by type and takes the ceiling (004ae460)", "[stage42]") {
+    const std::vector<OrgRecord> orgs = listOrgs();
+    const SpreadTable types = listUnitTypes();
+    // One fought Confederate infantry brigade (120), one artillery (140); 130 and 220 sat out.
+    const std::vector<CompactWeapon> weapons{weapon(1, 0, 1001, 8, 1, 70), weapon(2, 0, 1006, 50, 5, 150),
+                                             weapon(3, 1, 1001, 8, 1, 100), weapon(4, 0, 1004, 9, 1, 100),
+                                             weapon(5, 0, 1001, 9, 1, 0)};
+    CHECK(armoryStock(orgs, weapons, types, 0, 0) == std::vector<int>{1, 2, 0, 0, 0});  // 0.7 -> 1, 1.5 -> 2
+    CHECK(armoryStock(orgs, weapons, types, 1, 0) == std::vector<int>{0, 0, 1, 0, 0});
+    CHECK(armoryStock(orgs, weapons, types, 0, 1) == std::vector<int>{0, 0, 0, 0, 0});  // 1862 column 0
+}
+
+TEST_CASE("the cards list the type's weapons in stock, and the current weapon at any stock (004cde90)",
+          "[stage42]") {
+    OrgRecord brigade = listOrg(120, 2, {100, 110, 120}, 1);
+    brigade.weaponId = 5;
+    const std::vector<CompactWeapon> weapons{weapon(1, 0, 1001, 8, 1, 70), weapon(2, 0, 1006, 50, 5, 150),
+                                             weapon(3, 1, 1001, 8, 1, 100), weapon(4, 0, 1001, 9, 1, 100),
+                                             weapon(5, 0, 1001, 9, 1, 0)};
+    // Weapon 3 is Union, 2 another type, 4 out of stock; 5, the current one, has none either.
+    CHECK(armoryCards(brigade, {1, 2, 4, 0, 0}, weapons) == std::vector<int>{0, 4});
+    CHECK(armoryCurrentWeapon(brigade, weapons) == 4);
+}
+
+TEST_CASE("a purchase: 681 mid-battle, 220 below zero, exactly zero allowed; f4 and the stock move (004cf560)",
+          "[stage42]") {
+    const std::vector<CompactWeapon> weapons{weapon(1, 0, 1001, 8, 1, 70), weapon(2, 0, 1001, 20, 2, 70)};
+    OrgRecord brigade = listOrg(120, 2, {100, 110, 120}, 1);
+    brigade.weaponId = 1;
+    brigade.men = 100;  // trade-in to weapon 2: (8 - 20) x 100 = -1200
+    std::vector<int> stock{3, 2};
+    REQUIRE(armoryTradeIn(brigade, 1, weapons) == -1200);
+    CHECK(armoryFullSupplyCost(brigade, 1, weapons) == 200);
+
+    int money = 5000;
+    CHECK(armoryPurchase(brigade, 1, stock, money, weapons, /*midBattle=*/true) == ArmoryPurchase::kRefusedMidBattle);
+    money = 1199;
+    CHECK(armoryPurchase(brigade, 1, stock, money, weapons, false) == ArmoryPurchase::kRefusedFunds);
+    CHECK(money == 1199);
+    CHECK(brigade.weaponId == 1);
+    CHECK(stock == std::vector<int>{3, 2});
+
+    money = 1200;
+    CHECK(armoryPurchase(brigade, 1, stock, money, weapons, false) == ArmoryPurchase::kDone);
+    CHECK(money == 0);
+    CHECK(brigade.weaponId == 2);
+    CHECK(stock == std::vector<int>{4, 1});
+    // Back to weapon 1: a refund of 1200, and buying the current weapon nets the stock to itself.
+    CHECK(armoryPurchase(brigade, 0, stock, money, weapons, false) == ArmoryPurchase::kDone);
+    CHECK(money == 1200);
+    CHECK(stock == std::vector<int>{3, 2});
+    CHECK(armoryPurchase(brigade, 0, stock, money, weapons, false) == ArmoryPurchase::kDone);
+    CHECK(money == 1200);
+    CHECK(stock == std::vector<int>{3, 2});
+}
+
+// --- A4: dismissal (AL §6, plan ruling 3) ----------------------------------------------------------
+
+namespace {
+
+SpreadTable dismissUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "class", "Branch"};
+    t.rows = {{"1001", "1", "1001"}};
+    return t;
+}
+
+LeaderRecord dismissLeader(int id, int rankId) {
+    LeaderRecord l;
+    l.id = id;
+    l.rankId = rankId;
+    l.branchId = 1001;
+    l.u6 = l.u7 = l.u8 = 60;
+    return l;
+}
+
+OrgRecord dismissOrg(int id, int level, std::array<int, 3> ancestors, int commander) {
+    OrgRecord o = listOrg(id, level, ancestors, 1);
+    o.leaderId = o.u18 = commander;
+    o.weaponId = 501;
+    return o;
+}
+
+// A parked battle over hand-built orgs and leaders, the army seeded from the same records (army index
+// == state index), one unit in each brigade.
+CampaignRun parkedRun(std::vector<OrgRecord> orgs, std::vector<LeaderRecord> leaders, uint32_t seed = 7) {
+    std::vector<UnitRecord> units;
+    int id = 1;
+    for (const OrgRecord& o : orgs)
+        if (o.orgLevel == 2) {
+            UnitRecord u = makeUnit(id, 0, 100 + id, 0, 1001);
+            u.orgNodeId = o.id;
+            u.leaderId = o.leaderId;
+            u.weaponId = 501;
+            units.push_back(u);
+            ++id;
+        }
+    ScenarioSet set;
+    set.roster = resolveRoster(units, leaders, orgs, dismissUnitTypes(), makeWeapons());
+    set.branches = test::infantryBranchTable();
+    set.ranks = test::shippedRankTable();
+    set.info.level = 2;
+    CampaignRun run;
+    run.army = seedArmy(set.roster);
+    run.endedBattle = EndedBattle{buildBattleState(set), StdRng(seed),
+                                  InterludeInputs{2, set.branches, set.ranks, 0, 0}, {}, 0};
+    return run;
+}
+
+// Corps 100 (5100, a General: inside the Confederate corps band 1005..1007, so tier 5 would take
+// him were he free) over brigade 120 (5120). No pool, no division: the chain reaches the mint.
+CampaignRun lonelyCorps(uint32_t seed = 7) {
+    return parkedRun({dismissOrg(100, 0, {100, kNoneId, kNoneId}, 5100), dismissOrg(120, 2, {100, kNoneId, 120}, 5120)},
+                     {dismissLeader(5100, 1006), dismissLeader(5120, 1008)}, seed);
+}
+
+}  // namespace
+
+TEST_CASE("a dismissal that reaches the mint: never the incumbent, one roll(0,19) from the parked Rng, f18 kept",
+          "[stage42]") {
+    CampaignRun run = lonelyCorps();
+    StdRng expected = run.endedBattle->rng;
+    const int portrait = expected.roll(0, 19);
+    REQUIRE(armoryCanDismiss(run, 0, /*midBattle=*/false));
+    CHECK_FALSE(armoryCanDismiss(run, 0, /*midBattle=*/true));
+    REQUIRE(armoryDismiss(run, 0));
+
+    REQUIRE(run.army.leaders.size() == 3);
+    const LeaderRecord& mint = run.army.leaders[2];
+    CHECK(mint.minted);
+    CHECK(mint.portraitGfxId == portrait);
+    CHECK(run.endedBattle->rng.serializeState() == expected.serializeState());
+    CHECK(run.army.orgs[0].leaderId == mint.id);  // tier 5 skipped 5100: his commander slot references him
+    CHECK(run.army.orgs[0].u18 == 5100);          // 00463600 never writes f18
+    CHECK(run.army.orgs[1].leaderId == 5120);
+    CHECK(run.report.orgDeltas.size() == 2);
+    CHECK(run.report.orgDeltas[0].dismissed);
+    CHECK(run.report.leaderDeltas.size() == 3);  // the ratings box indexes the mint's row
+
+    // The gate: once per org per interlude, and never without a parked battle.
+    CHECK_FALSE(armoryCanDismiss(run, 0, false));
+    CHECK_FALSE(armoryDismiss(run, 0));
+    CHECK(run.army.leaders.size() == 3);
+    CHECK(armoryCanDismiss(run, 1, false));
+    CHECK_FALSE(armoryCanDismiss(run, -1, false));
+    CHECK_FALSE(armoryCanDismiss(run, 2, false));
+    run.endedBattle.reset();
+    CHECK_FALSE(armoryCanDismiss(run, 1, false));
+    CHECK_FALSE(armoryDismiss(run, 1));
+}
+
+TEST_CASE("a dismissal from the pool draws nothing", "[stage42]") {
+    std::vector<OrgRecord> orgs{dismissOrg(100, 0, {100, kNoneId, kNoneId}, 5100),
+                                dismissOrg(120, 2, {100, kNoneId, 120}, 5120)};
+    orgs[0].leaderPool = {5101, kNoneId, kNoneId, kNoneId};
+    CampaignRun run = parkedRun(orgs, {dismissLeader(5100, 1006), dismissLeader(5101, 1007), dismissLeader(5120, 1008)});
+    const std::string before = run.endedBattle->rng.serializeState();
+    REQUIRE(armoryDismiss(run, 0));
+    CHECK(run.endedBattle->rng.serializeState() == before);
+    CHECK(run.army.orgs[0].leaderId == 5101);
+    CHECK(run.army.orgs[0].leaderPool[0] == kNoneId);
+    CHECK(run.army.orgs[0].u18 == 5100);
+    CHECK(run.army.leaders.size() == 3);
+}
+
+TEST_CASE("a dismissal skips the incumbent at tier 2 too: his home org is the dismissing org (4635ba)",
+          "[stage42]") {
+    // 5110 commands division 110 and, listed earlier, brigade 120 under it: the last naming org,
+    // 110, is his home, so tier 2 does not promote him from 120 into 110.
+    CampaignRun run = parkedRun({dismissOrg(120, 2, {100, 110, 120}, 5110), dismissOrg(110, 1, {100, 110, kNoneId}, 5110)},
+                                {dismissLeader(5110, 1007)});
+    REQUIRE(armoryDismiss(run, 1));
+    CHECK(run.army.orgs[1].leaderId != 5110);
+    CHECK(run.army.leaders.size() == 2);
+    CHECK(run.army.leaders[1].minted);
+}
+
+namespace {
+
+// Battle 1 of LEES2ND (Chance2h), parked with every unit's combat counter and its org's f23 at 10, so
+// growth rolls, then the battle end and growth.
+CampaignRun grownLees(const GameDataPaths& paths) {
+    const ScenarioSet set = loadScenarioSet(paths, findScenarioManifestByStem(paths, "Chance2h"));
+    CampaignRun run;
+    run.army = seedArmy(set.roster);
+    EndedBattle ended{buildBattleState(set), StdRng(1), InterludeInputs{set.info.level, set.branches, set.ranks, 0, 0},
+                      {}, 0};
+    for (auto* units : {&ended.state.units, &ended.state.pendingReinforcements})
+        for (BattleUnit& u : *units) {
+            u.combatCounter = 10;
+            if (u.orgIdx >= 0 && size_t(u.orgIdx) < run.army.orgs.size()) run.army.orgs[size_t(u.orgIdx)].f23 = 10;
+        }
+    run.endedBattle = std::move(ended);
+    closeEndedBattle(run);
+    growEndedBattle(run);
+    return run;
+}
+
+bool anyLeaderGrew(const InterludeReport& r) {
+    return std::any_of(r.leaderDeltas.begin(), r.leaderDeltas.end(),
+                       [](const LeaderDelta& d) { return d.u6 != 0 || d.u7 != 0 || d.u8 != 0; });
+}
+
+}  // namespace
+
+TEST_CASE("growth's u6..u8 are mirrored into the parked state, so a re-fold changes nothing", "[stage42][corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    CampaignRun run = grownLees(GameDataPaths{corpusRoot()});
+    REQUIRE(anyLeaderGrew(run.report));  // otherwise the re-fold could not tell
+    const CampaignArmy grown = run.army;
+    foldBattleIntoArmy(run.army, run.endedBattle->state);
+    CHECK(run.army == grown);
+}
+
+TEST_CASE("a dismissal after growth keeps growth's u6..u8", "[stage42][corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    CampaignRun run = grownLees(GameDataPaths{corpusRoot()});
+    REQUIRE(anyLeaderGrew(run.report));
+    const CampaignArmy grown = run.army;
+    // The first commanded corps on the run's side.
+    int corps = -1;
+    for (size_t i = 0; i < run.army.orgs.size() && corps < 0; ++i)
+        if (run.army.orgs[i].orgLevel == 0 && run.army.orgs[i].side == run.side && run.army.orgs[i].leaderId != kNoneId)
+            corps = int(i);
+    REQUIRE(corps >= 0);
+    REQUIRE(armoryDismiss(run, corps));
+    CHECK(run.army.orgs[size_t(corps)].leaderId != grown.orgs[size_t(corps)].leaderId);
+    for (size_t i = 0; i < grown.leaders.size(); ++i) {
+        INFO(i);
+        CHECK(run.army.leaders[i].u6 == grown.leaders[i].u6);
+        CHECK(run.army.leaders[i].u7 == grown.leaders[i].u7);
+        CHECK(run.army.leaders[i].u8 == grown.leaders[i].u8);
+    }
 }

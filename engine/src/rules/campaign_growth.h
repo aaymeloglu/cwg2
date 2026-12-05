@@ -18,7 +18,8 @@ namespace cwg2 {
 // (004aae70). It writes run.army and adds each applied step to run.report's deltas, and draws from
 // run.endedBattle->rng. Deviations: #190 (only formations that fought), #194 (ii) (a senior
 // commander's roll count is the per-formation average), #206 (the loss is measured with the
-// write-back's men pair). A run with no parked battle is left alone.
+// write-back's men pair). A run with no parked battle is left alone. Stage 42: the grown u6..u8
+// are mirrored into the parked state's leaders, so the Armory's dismissal re-fold keeps them.
 void growEndedBattle(CampaignRun& run);
 
 // growEndedBattle's body, on its parts: `state` is the parked battle after the hospital pass and the

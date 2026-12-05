@@ -246,6 +246,17 @@ void growEndedBattle(CampaignRun& run) {
     EndedBattle& ended = *run.endedBattle;
     // The parked battle stays: the reload draws from the same Rng after growth (PG §1.1).
     growArmy(run.army, ended.state, ended.growthMen, ended.inputs, ended.rng, run.report);
+    // Stage 42 (plan ruling 3): the original has one leader table, so the Armory's dismissals run on
+    // the grown leaders. Growth's only leader writes are u6/u7/u8, so mirroring them into the parked
+    // state keeps a re-fold (foldBattleIntoArmy copies leaders whole) from undoing them. The fold
+    // before growth left every other leader field equal on both sides.
+    for (size_t i = 0; i < run.army.leaders.size() && i < ended.state.leaders.size(); ++i) {
+        const LeaderRecord& grown = run.army.leaders[i];
+        LeaderState& l = ended.state.leaders[i];
+        l.u6 = grown.u6;
+        l.u7 = grown.u7;
+        l.u8 = grown.u8;
+    }
 }
 
 }  // namespace cwg2

@@ -1009,6 +1009,34 @@ TEST_CASE("fillOrgCommand: the tier-2 refill recurses through 004ad5b0, so it fi
     CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 19}});  // the mint's one draw
 }
 
+TEST_CASE("fillOrgCommand with writeF18 false (00462e60(org, -1), 00463600): an empty f18 stays empty, in the "
+          "tier-2 refill too",
+          "[stage42][leaders]") {
+    SECTION("the org's own apply") {
+        Command c;
+        c.leaders.push_back(leaderRec(5201, 1012));
+        c.setPool(121, poolOf(5201));
+        c.org(121).u18 = kNoneId;
+        Chain ch = build(c);
+        ScriptedRng rng({});
+        REQUIRE(fillOrgCommand(ch.st, 2, rng, /*writeF18=*/false));
+        CHECK(ch.org(121).commanderIdx == ch.leader(5201));
+        CHECK(ch.org(121).u18LeaderIdx == -1);
+        CHECK(ch.st.units[kRegimentUnit].leaderIdx == ch.leader(5121));  // unit -1: no unit write
+    }
+    SECTION("the refill recursion") {
+        Command c;
+        c.org(121).u18 = kNoneId;
+        Chain ch = build(c);
+        ScriptedRng rng({4});
+        REQUIRE(fillOrgCommand(ch.st, 5, rng, /*writeF18=*/false));  // brigade 120: 5121 promoted, 121 refilled
+        CHECK(ch.org(120).commanderIdx == ch.leader(5121));
+        CHECK(ch.org(121).commanderIdx == 7);  // the mint
+        CHECK(ch.org(121).u18LeaderIdx == -1);
+        CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 19}});
+    }
+}
+
 TEST_CASE("fillOrgCommand on a state without units: tiers 3 and 4 find no org with a unit", "[stage40][leaders]") {
     Command c;
     c.leaders.push_back(leaderRec(5303, 1008));
