@@ -20,6 +20,9 @@ MUTANTS = {
     # 004ae460: the 00475280 ceiling, not a truncation (capture 47's 9.1 -> 10)
     "stock-truncates": (F, [(ARM, "stock[i] = ceilAwaySlack(n * w.avail[size_t(yearIndex)] * kAvailScale);",
                              "stock[i] = int(n * w.avail[size_t(yearIndex)] * kAvailScale);")]),
+    # the filters' classes, by name
+    "filters-swap-classes": (F, [(ARM, "case ArmoryFilter::kSpecialist: return orgClass(orgs[i], unitTypes) == 3;",
+                                  "case ArmoryFilter::kSpecialist: return orgClass(orgs[i], unitTypes) == 7;")]),
     # the f24 test in the lists and the stock count
     "lists-ignore-f24": (F, [(ARM, "return o.orgLevel == kBrigade && o.f24 != 0;", "return o.orgLevel == kBrigade;")]),
     # 004cf560's refusal is money + t < 0 (jns): exactly 0 is allowed
