@@ -612,7 +612,15 @@ struct FleeReach {
         return hexId >= 0 && size_t(hexId) < cost.size() ? cost[size_t(hexId)] : 99999;
     }
 };
-FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables);
+// The two combat hexes the flood prices at 99999 while g_AttackInProgress ([0x4f2794]) is set
+// (45e7c0..45e7d9): g_ComboAttackerHex 0x519e74 and g_ComboDefenderHex 0x519e70. nullptr = no
+// attack in progress (the half-start sweep).
+struct FleeAttackHexes {
+    int attackerHex = -1;
+    int defenderHex = -1;
+};
+FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
+                         const FleeAttackHexes* attack = nullptr);
 // 00414e30(U, D=to, S=from, 0)'s Flee (+0x1c) and Attack (+0x18) entries for one step, as 00498000
 // reads them; `mp` is the live MP the ZOC test reads (00498000 debits it as it walks).
 struct FleeStepCost {
@@ -623,8 +631,10 @@ FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, 
                           const RuleTables& tables);
 // 0045d650 over a FleeReach: the path from the unit's hex to `toHexId`, start excluded; empty = none.
 std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId);
-// 0045c1e0(unit, stop, 0, useFlee=1, 0): walk toward `stopHexId` with the executor's flee step rules.
+// 0045c1e0(unit, stop, 0, useFlee=1, 0): walk fleePath(decisionReach, unit hex, stopHexId) with the
+// executor's flee step rules (port bound: the decision path, not the executor's own budget-F re-search).
 // Returns the hex the unit ends on. No undo, no dugIn clear (not 0044d4e0), no movedThisHalf.
-int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables);
+int walkFleePath(BattleState& state, int unitIdx, const FleeReach& decisionReach, int stopHexId,
+                 const RuleTables& tables);
 
 }  // namespace cwg2
