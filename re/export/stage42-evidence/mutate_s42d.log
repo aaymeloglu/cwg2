@@ -1,0 +1,7 @@
+== 2026-12-04 20:18 at 72100a9 (lane D, seam stubs)
+baseline [stage42]: 16 test cases pass
+dev23-reverted: killed by armory_paint_test.cpp
+outline-red-over-white: killed by armory_paint_test.cpp
+pips-left-to-right: killed by armory_paint_test.cpp
+trade-in-zero-orange: killed by armory_paint_test.cpp
+sabre-no-health: killed by armory_paint_test.cpp
