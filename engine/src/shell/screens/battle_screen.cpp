@@ -1026,12 +1026,12 @@ std::optional<RoutNoticeText> routNoticeText(const RoutNotice& n) {
 bool BattleScreen::openSweepNoticesBeforeEnd(const BattleEndResult& end) {
     // 00497760 shows its notice (255 or 167) before the delete that ends the battle, so the notices come
     // first and their dismissal opens the report (onTurnModalDismissed).
-    if (sweepRoutNotices_.empty()) return false;
     modalQueue_.clear();
-    modalQueuePurpose_ = ModalQueuePurpose::kSweepBattleEnd;
-    pendingSweepBattleEnd_ = end;
     queueRoutNotices(sweepRoutNotices_);
     sweepRoutNotices_.clear();
+    if (modalQueue_.empty()) return false;
+    modalQueuePurpose_ = ModalQueuePurpose::kSweepBattleEnd;
+    pendingSweepBattleEnd_ = end;
     openNextModal();
     return true;
 }
@@ -2453,7 +2453,9 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     }
     if (!camera_) return;
     if (openModal_ == ModalKind::kTurn) {
-        if (!aiControlsCurrentSide()) return;
+        // The sweep-end notices open the endgame report when dismissed, so the AI driver must not answer
+        // them as a handover and go on to plan a half of an ended battle.
+        if (!aiControlsCurrentSide() || modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd) return;
     } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
         // The board-exit modal opens with the move (the original asks after the last step's relocation)
         // and lets the walk finish under it; opening it at the walk's end instead is QUALITY-LEDGER S38-6.

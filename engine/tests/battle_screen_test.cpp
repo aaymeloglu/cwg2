@@ -2085,6 +2085,22 @@ TEST_CASE("Stage 44: a sweep that empties the new side shows its notice before t
     CHECK_FALSE(s.turnModalOpen());
     CHECK(s.overlayOpen());  // the result screen, after the notice
 
+    // An AI-controlled swept side: the driver does not answer the notice as a handover and plan a half.
+    Harness ha;
+    BattleScreen ai(makeTestModel());
+    BattleScreenTestApi::setAiSide(ai, 0, true);
+    ai.enter(ha.ctx);
+    ai.handleEvent(ha.ctx, UiEvent::key(UiKey::Enter));
+    const int turn = ai.model().state.turn;
+    BattleScreenTestApi::beginHalfAfterSweepForTest(ai, ha.ctx, {routNotice(255, 382, 3, 0)}, {}, end);
+    for (int i = 0; i < 5; ++i) ai.update(ha.ctx, 1.0);
+    CHECK(ai.turnModalOpen());
+    CHECK_FALSE(ai.overlayOpen());
+    CHECK(ai.model().state.turn == turn);
+    CHECK(ai.model().state.currentSide == 0);
+    ai.handleEvent(ha.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(ai.overlayOpen());
+
     // No notice: the report opens at once, as before.
     Harness h2;
     BattleScreen s2(makeTestModel());
