@@ -2138,6 +2138,85 @@ TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terr
           VideoTerrain::kGrass);
 }
 
+TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the flight exit inside the attack "
+          "[RE 497cdc; pins-rout-body.md §4 step 2, §5]",
+          "[stage44]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    REQUIRE(s.model().state.units.size() >= 2);
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    r.defenderOutcomeKind = CombatOutcomeKind::kRout;
+    const auto kinds = [&](const AttackResult& a) {
+        const CombatPresentationInput in = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, a);
+        return std::pair{in.attackerOutcome.kind, in.defenderOutcome.kind};
+    };
+    // No flight recorded: neither role queues the clip.
+    CHECK(kinds(r) == std::pair{CombatOutcomeKind::kNone, CombatOutcomeKind::kNone});
+    // The defender fled, the attacker was deleted early: only the defender's clip.
+    r.routFlights = {RoutFlight{1, RoutExit::kFled, 102, 104, 104}, RoutFlight{0, RoutExit::kEarlyDelete, 101}};
+    CHECK(kinds(r) == std::pair{CombatOutcomeKind::kNone, CombatOutcomeKind::kRout});
+    // A flight whose stop hex is its own still queued the clip (497cdc precedes 00498000).
+    r.routFlights = {RoutFlight{0, RoutExit::kFled, 101, 101, 101}};
+    CHECK(kinds(r) == std::pair{CombatOutcomeKind::kRout, CombatOutcomeKind::kNone});
+    // Other outcome kinds are left alone.
+    r.routFlights.clear();
+    r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    CHECK(kinds(r).second == CombatOutcomeKind::kRetreat);
+}
+
+TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout voice and follows the unit "
+          "only when the executor ran; removals present nothing [RE 497d45..497d68, 45c3f3, 004b7660]",
+          "[stage44]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const auto scroll = [&] { return std::pair{s.camera()->scrollCol(), s.camera()->scrollRow()}; };
+    const auto voices = [&] { return BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout); };
+    const int far = 2828, start = 505;
+
+    // The reference scrolls: centring on `start`, and on `far`.
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, far, kNoFleeTarget, far}});
+    const auto onFar = scroll();
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, kNoFleeTarget, start}});
+    const auto onStart = scroll();
+    REQUIRE(onStart != onFar);
+    CHECK(voices() == 0);  // no stop hex: 0045c1e0 never ran
+
+    // Removals: no camera, no voice.
+    BattleScreenTestApi::presentRoutFlightsForTest(
+        s, {RoutFlight{0, RoutExit::kEarlyDelete, far}, RoutFlight{0, RoutExit::kNoPathRemoval, far}});
+    CHECK(scroll() == onStart);
+    CHECK(voices() == 0);
+
+    // A stop hex equal to the unit's own: the camera moves, the executor does not run.
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, far, far, far}});
+    CHECK(scroll() == onFar);
+    CHECK(voices() == 0);
+
+    // The executor ran: the voice once, and the camera follows a walk that leaves the view.
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, far, far}});
+    CHECK(voices() == 1);
+    CHECK(scroll() == onFar);
+    // ... and stays put for a walk that ends inside it.
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, 506, 506}});
+    CHECK(voices() == 2);
+    CHECK(scroll() == onStart);
+
+    // The attack path presents its flights too.
+    AttackResult r;
+    r.ok = true;
+    r.defenderCasualties = 1;
+    r.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
+    s.presentAttackResult(h.ctx, r);
+    CHECK(voices() == 3);
+}
+
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
          "each arm audio_PlayMusicId's (004aff50) sentinel-0x13 remap would choose") {
     // Night overrides both sides for every OTHER music-mode pref

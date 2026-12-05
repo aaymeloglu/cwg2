@@ -783,6 +783,12 @@ private:
     // the last, not a separate MP-exhaustion-specific or final-step-
     // specific event.
     void recenterCameraIfHexOutsideViewport(int hexId);
+    // FUN_004b7660's scroll for `hexId` (the formula centerCameraOnFirstPlayerUnit uses).
+    void centerCameraOnHex(int hexId);
+    // 00497760's flights (Stage 44): per RoutExit::kFled entry, the camera on the unit (004b7660) and, when
+    // the executor ran, the rout voice (45c3f3) and the executor's viewport re-centre. Removals present
+    // nothing.
+    void presentRoutFlights(const std::vector<RoutFlight>& flights);
 
     // Stage 7 Task 9: the AttackResult -> CombatPresentationInput bridge
     // (rules/presentation.h's own citation on why this conversion lives in

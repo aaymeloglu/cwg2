@@ -267,8 +267,13 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     // BULL2H (#147): its unit 1015 (69,46) scrolls to (63,43), the shots'
     // "Lookout Hill" framing (columns as measured; the measured top row is
     // 1-1.7 rows lower, battlefield.md). BULL1's 1003 (61,34) gives (55,31).
-    camera_->scrollTo(HexGeometry::colOf(u.hexId) - (Camera::kHalfSpanX / 2),
-                      HexGeometry::rowOf(u.hexId) - (Camera::kHalfSpanY / 2));
+    centerCameraOnHex(u.hexId);
+}
+
+void BattleScreen::centerCameraOnHex(int hexId) {
+    if (!camera_) return;
+    camera_->scrollTo(HexGeometry::colOf(hexId) - (Camera::kHalfSpanX / 2),
+                      HexGeometry::rowOf(hexId) - (Camera::kHalfSpanY / 2));
 }
 
 void BattleScreen::selectFirstPlayerUnit() {
@@ -359,15 +364,20 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
     sweepRoutNotices_.clear();
+    std::vector<RoutFlight> sweepRoutFlights;
     const EndHalfResult result = TurnController::startNextHalf(
         model_.state, input_.ruleTables(), std::move(endingSideArrivals),
-        [this](BattleState& state) {
+        [this, &sweepRoutFlights](BattleState& state) {
             RoutedRallyResult sweep = sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_,
                                                                model_.set.map, tileInfo_, terrFx_, transFx_,
                                                                input_.statRollInputsForRules());
             sweepRoutNotices_ = std::move(sweep.routNotices);
+            sweepRoutFlights = std::move(sweep.routFlights);
             return sweep.sideEliminated;
         });
+    // The sweep's flights move as the port's other automatic moves do (no animation), with their own
+    // camera and rout voice.
+    presentRoutFlights(sweepRoutFlights);
     // #83: the sweep deleted the new side's last unit. The state is post-flip, and post-turn++ only
     // when the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then
     // reads the advanced turn). The report reads only playerSide, turn and the tallies.
@@ -1073,10 +1083,20 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     input.attackerLeaderKilled = result.attackerLeaderReplaced;
     input.defenderLeaderKilled = result.defenderLeaderReplaced;
 
-    input.attackerOutcome.kind = result.attackerOutcomeKind;
-    // The Rout clip is 00497760's flight clip, 00403650(unit, [0x519e70], 3) (497cdc): it takes the
-    // combat's defender hex (e70) for either role (av.md's coda), so a routed attacker's clip reads the
-    // defender's hex terrain, not its own.
+    // The Rout clip is 00497760's flight clip, 00403650(unit, [0x519e70], 3) (497cdc, pins-rout-body.md §4
+    // step 2): queued only on the flight exit, never on the early delete. A role whose rout did not take
+    // that exit queues no Rout clip.
+    const auto fled = [&](int unitIdx) {
+        return std::any_of(result.routFlights.begin(), result.routFlights.end(), [&](const RoutFlight& f) {
+            return f.exit == RoutExit::kFled && f.unitIdx == unitIdx;
+        });
+    };
+    const auto clipKind = [&](CombatOutcomeKind kind, int unitIdx) {
+        return kind == CombatOutcomeKind::kRout && !fled(unitIdx) ? CombatOutcomeKind::kNone : kind;
+    };
+    input.attackerOutcome.kind = clipKind(result.attackerOutcomeKind, result.attackerIdx);
+    // The clip takes the combat's defender hex (e70) for either role (av.md:411's coda; pins-rout-body.md
+    // §4 step 2), so a routed attacker's clip reads the defender's hex terrain, not its own.
     input.attackerOutcome.ownHexTerrain = terrainAt(
         model_.set.map, result.attackerOutcomeKind == CombatOutcomeKind::kRout ? result.defenderHexIdAtStart
                                                                                : result.attackerHexIdAtStart);
@@ -1086,7 +1106,7 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
 
-    input.defenderOutcome.kind = result.defenderOutcomeKind;
+    input.defenderOutcome.kind = clipKind(result.defenderOutcomeKind, result.defenderIdx);
     input.defenderOutcome.ownHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
     if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat)
         input.defenderOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.defenderRetreatHexId);
@@ -1174,6 +1194,8 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // finalizeAttack (battle_screen_input.cpp, BEFORE this call), and this
     // runs before any modal is queued below (av.md's own sound-then-clips-
     // then-modal ordering, av.md's video-mode contract).
+    // The flights run inside the wrappers, before 0048e740/the wrapper tail plays the queued clips.
+    presentRoutFlights(result.routFlights);
     playCombatClips(ctx, result);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
     // Attacker-fires clip only; 00462190/0048f7a0 (Morale/VPs, after-combat
@@ -1413,8 +1435,26 @@ void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {
     const int col = HexGeometry::colOf(hexId);
     const int row = HexGeometry::rowOf(hexId);
     const VisibleHexRange vis = camera_->visibleHexRange();
-    if (col < vis.colLo || col > vis.colHi || row < vis.rowLo || row > vis.rowHi)
-        camera_->scrollTo(col - (Camera::kHalfSpanX / 2), row - (Camera::kHalfSpanY / 2));
+    if (col < vis.colLo || col > vis.colHi || row < vis.rowLo || row > vis.rowHi) centerCameraOnHex(hexId);
+}
+
+void BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
+    for (const RoutFlight& f : flights) {
+        // The early delete and the no-path removal have no camera or voice of their own (pins-rout-body.md
+        // §5); only the flight does.
+        if (f.exit != RoutExit::kFled || f.unitIdx < 0 || size_t(f.unitIdx) >= model_.state.units.size()) continue;
+        // 004b7660(-1, unit) centres on the unit's hex before the walk (pins-rout-body.md §4 step 4).
+        centerCameraOnHex(f.fromHexId);
+        // 497d45..497d68: the executor runs only for a stop hex that is neither 99999 nor the unit's own.
+        if (f.stopHexId == kNoFleeTarget || f.stopHexId == f.fromHexId) continue;
+        // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit
+        // is visible (004b79b0; every unit is, in the port's no-fog model).
+        input_.playUnitVoice(f.unitIdx, SoundFxAction::kRout);
+        // The executor re-centres on every step that leaves the viewport. Port bound: RoutFlight keeps the
+        // end hex, not the walked path, so only the end hex is tested; the port snaps an automatic move
+        // (retreats and arrivals too) rather than animating it.
+        recenterCameraIfHexOutsideViewport(f.toHexId);
+    }
 }
 
 // ---- Stage 11 Task 5a: one modal-owner fold (ledger S10-5) ----------------
