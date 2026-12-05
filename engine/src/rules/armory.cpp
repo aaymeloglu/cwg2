@@ -117,19 +117,24 @@ std::vector<int> armoryDivisions(const std::vector<OrgRecord>& orgs, int corpsId
 std::vector<int> armoryBrigades(const std::vector<OrgRecord>& orgs, const SpreadTable& unitTypes, int side,
                                 int divisionIdx, ArmoryFilter filter) {
     // 004ae830 (bytes 4ae830..4ae925): the side's fought brigades, then by mode (jump table 0x4ae928):
-    // 0 the division's (+0x9c); 1..4 the type row's class 1, 5, 3, 7. A mode above 4 takes every
-    // brigade (4ae88a ja); the screen never passes one.
-    static constexpr std::array<int, 5> kModeClass{0, 1, 5, 3, 7};
-    const int mode = static_cast<int>(filter);
-    const std::vector<std::array<int, 3>> ancestors = orgAncestorIndices(orgs);
+    // 0 the division's (+0x9c); 1 infantry, class 1; 2 cavalry, class 5; 3 specialist, class 3;
+    // 4 artillery, class 7 (the type row's +0x2c). A mode above 4 takes every brigade (4ae88a ja);
+    // the screen never passes one. Keyed by the enumerator's name, not its value.
+    const std::vector<std::array<int, 3>> ancestors =
+        filter == ArmoryFilter::kChain ? orgAncestorIndices(orgs) : std::vector<std::array<int, 3>>{};
+    const auto keeps = [&](size_t i) {
+        switch (filter) {
+            case ArmoryFilter::kChain: return ancestors[i][1] == divisionIdx;
+            case ArmoryFilter::kInfantry: return orgClass(orgs[i], unitTypes) == 1;
+            case ArmoryFilter::kCavalry: return orgClass(orgs[i], unitTypes) == 5;
+            case ArmoryFilter::kSpecialist: return orgClass(orgs[i], unitTypes) == 3;
+            case ArmoryFilter::kArtillery: return orgClass(orgs[i], unitTypes) == 7;
+        }
+        return true;
+    };
     std::vector<int> out;
-    for (size_t i = 0; i < orgs.size(); ++i) {
-        const OrgRecord& o = orgs[i];
-        if (o.side != side || !foughtBrigade(o)) continue;
-        if (mode == 0 && ancestors[i][1] != divisionIdx) continue;
-        if (mode >= 1 && mode <= 4 && orgClass(o, unitTypes) != kModeClass[size_t(mode)]) continue;
-        out.push_back(int(i));
-    }
+    for (size_t i = 0; i < orgs.size(); ++i)
+        if (orgs[i].side == side && foughtBrigade(orgs[i]) && keeps(i)) out.push_back(int(i));
     return out;
 }
 

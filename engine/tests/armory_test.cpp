@@ -127,8 +127,7 @@ TEST_CASE("the Armory reproduces capture 47 from BULL1's own files", "[stage42][
         checkCapture47(b, orgs);
         // The chain of command reaches Bonham's Bde, and the infantry filter lists the 13 brigades.
         const int bonham = orgNamed(orgs, "Bonham's Bde");
-        const std::vector<int> infantry =
-            armoryBrigades(orgs, b.unitTypes, 0, -1, static_cast<ArmoryFilter>(1));
+        const std::vector<int> infantry = armoryBrigades(orgs, b.unitTypes, 0, -1, ArmoryFilter::kInfantry);
         CHECK(infantry.size() == 13);
         CHECK(std::find(infantry.begin(), infantry.end(), bonham) != infantry.end());
         bool reached = false;
@@ -172,14 +171,22 @@ OrgRecord listOrg(int id, int level, std::array<int, 3> ancestors, int f24 = 0, 
 }
 
 // Corps 100 -> division 110 -> brigades 120 (fought), 130 (not), 140 (artillery, fought); corps 200
-// -> division 210 -> brigade 220 (not fought); a Union corps 300 -> 310 -> 320 (fought).
+// -> division 210 -> brigade 220 (not fought); a Union corps 300 -> 310 -> 320 (fought); then fought
+// cavalry 150 and specialist 160 brigades under division 110.
 std::vector<OrgRecord> listOrgs() {
-    return {listOrg(100, 0, {100, kNoneId, kNoneId}),       listOrg(110, 1, {100, 110, kNoneId}),
-            listOrg(120, 2, {100, 110, 120}, 1),            listOrg(130, 2, {100, 110, 130}, 0),
-            listOrg(140, 2, {100, 110, 140}, 1, 1006),      listOrg(200, 0, {200, kNoneId, kNoneId}),
-            listOrg(210, 1, {200, 210, kNoneId}),           listOrg(220, 2, {200, 210, 220}, 0),
-            listOrg(300, 0, {300, kNoneId, kNoneId}, 0, 1001, 1), listOrg(310, 1, {300, 310, kNoneId}, 0, 1001, 1),
-            listOrg(320, 2, {300, 310, 320}, 1, 1001, 1)};
+    return {listOrg(100, 0, {100, kNoneId, kNoneId}),
+            listOrg(110, 1, {100, 110, kNoneId}),
+            listOrg(120, 2, {100, 110, 120}, 1),
+            listOrg(130, 2, {100, 110, 130}, 0),
+            listOrg(140, 2, {100, 110, 140}, 1, 1006),
+            listOrg(200, 0, {200, kNoneId, kNoneId}),
+            listOrg(210, 1, {200, 210, kNoneId}),
+            listOrg(220, 2, {200, 210, 220}, 0),
+            listOrg(300, 0, {300, kNoneId, kNoneId}, 0, 1001, 1),
+            listOrg(310, 1, {300, 310, kNoneId}, 0, 1001, 1),
+            listOrg(320, 2, {300, 310, 320}, 1, 1001, 1),
+            listOrg(150, 2, {100, 110, 150}, 1, 1004),
+            listOrg(160, 2, {100, 110, 160}, 1, 1003)};
 }
 
 CompactWeapon weapon(int id, int side, int type, int cost, int bulletCost, int avail1861) {
@@ -202,14 +209,14 @@ TEST_CASE("the org lists keep only the side's fought brigades and their chain (0
     CHECK(armoryCorps(orgs, 1) == std::vector<int>{8});
     CHECK(armoryDivisions(orgs, 0) == std::vector<int>{1});
     CHECK(armoryDivisions(orgs, 5).empty());
-    CHECK(armoryBrigades(orgs, types, 0, 1, ArmoryFilter::kChain) == std::vector<int>{2, 4});
+    CHECK(armoryBrigades(orgs, types, 0, 1, ArmoryFilter::kChain) == std::vector<int>{2, 4, 11, 12});
     CHECK(armoryBrigades(orgs, types, 0, 6, ArmoryFilter::kChain).empty());
-    // The modes by number: 1 class 1, 2 class 5, 3 class 3, 4 class 7 (jump table 0x4ae928).
-    CHECK(armoryBrigades(orgs, types, 0, -1, static_cast<ArmoryFilter>(1)) == std::vector<int>{2});
-    CHECK(armoryBrigades(orgs, types, 0, -1, static_cast<ArmoryFilter>(2)).empty());
-    CHECK(armoryBrigades(orgs, types, 0, -1, static_cast<ArmoryFilter>(3)).empty());
-    CHECK(armoryBrigades(orgs, types, 0, -1, static_cast<ArmoryFilter>(4)) == std::vector<int>{4});
-    CHECK(armoryBrigades(orgs, types, 1, -1, static_cast<ArmoryFilter>(1)) == std::vector<int>{10});
+    // The filters by class (jump table 0x4ae928): infantry 1, cavalry 5, specialist 3, artillery 7.
+    CHECK(armoryBrigades(orgs, types, 0, -1, ArmoryFilter::kInfantry) == std::vector<int>{2});
+    CHECK(armoryBrigades(orgs, types, 0, -1, ArmoryFilter::kCavalry) == std::vector<int>{11});
+    CHECK(armoryBrigades(orgs, types, 0, -1, ArmoryFilter::kSpecialist) == std::vector<int>{12});
+    CHECK(armoryBrigades(orgs, types, 0, -1, ArmoryFilter::kArtillery) == std::vector<int>{4});
+    CHECK(armoryBrigades(orgs, types, 1, -1, ArmoryFilter::kInfantry) == std::vector<int>{10});
 }
 
 TEST_CASE("004ae240's marks: zeroed, then the unit's org at brigade scale or its brigade at regiment scale",
@@ -236,11 +243,12 @@ TEST_CASE("004ae240's marks: zeroed, then the unit's org at brigade scale or its
 TEST_CASE("stock counts the side's fought brigades by type and takes the ceiling (004ae460)", "[stage42]") {
     const std::vector<OrgRecord> orgs = listOrgs();
     const SpreadTable types = listUnitTypes();
-    // One fought Confederate infantry brigade (120), one artillery (140); 130 and 220 sat out.
+    // One fought Confederate brigade each of infantry (120), artillery (140) and cavalry (150); 130 and
+    // 220 sat out.
     const std::vector<CompactWeapon> weapons{weapon(1, 0, 1001, 8, 1, 70), weapon(2, 0, 1006, 50, 5, 150),
                                              weapon(3, 1, 1001, 8, 1, 100), weapon(4, 0, 1004, 9, 1, 100),
                                              weapon(5, 0, 1001, 9, 1, 0)};
-    CHECK(armoryStock(orgs, weapons, types, 0, 0) == std::vector<int>{1, 2, 0, 0, 0});  // 0.7 -> 1, 1.5 -> 2
+    CHECK(armoryStock(orgs, weapons, types, 0, 0) == std::vector<int>{1, 2, 0, 1, 0});  // 0.7 -> 1, 1.5 -> 2
     CHECK(armoryStock(orgs, weapons, types, 1, 0) == std::vector<int>{0, 0, 1, 0, 0});
     CHECK(armoryStock(orgs, weapons, types, 0, 1) == std::vector<int>{0, 0, 0, 0, 0});  // 1862 column 0
 }
@@ -488,6 +496,5 @@ TEST_CASE("the battle end rebuilds the army's fight flags: a brigade that sat th
     CHECK(run.army.orgs[0].f24 == 0);
     CHECK(run.army.orgs[1].f24 == 1);
     CHECK(run.army.orgs[2].f24 == 0);
-    CHECK(armoryBrigades(run.army.orgs, dismissUnitTypes(), 0, -1, static_cast<ArmoryFilter>(1)) ==
-          std::vector<int>{1});
+    CHECK(armoryBrigades(run.army.orgs, dismissUnitTypes(), 0, -1, ArmoryFilter::kInfantry) == std::vector<int>{1});
 }
