@@ -151,10 +151,11 @@ struct MoraleOutcomeResult {
 };
 // The found branch's stat rolls (004671a0/00467340 through 00466b80) take the
 // attack's difficulty, its 00466610 time-of-day boost and its decrement log (kind 5).
-// `routCheckRuns` as moraleCheckWithRoutStore's.
+// `routCheckRuns` as moraleCheckWithRoutStore's; `sameSide` as resolveDefenderSlotOutcome's.
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const RuleTables& tables, const StatRollInputs& rolls, Rng& rng,
-                                         bool coverRearState = false, bool routCheckRuns = true);
+                                         bool coverRearState = false, bool routCheckRuns = true,
+                                         bool sameSide = false);
 
 // The resolver half of resolveMoraleOutcome, for a slot outcome the caller already has
 // (spec "New and changed types"): 0 is a no-op; any other value goes through 00498be0's
@@ -162,13 +163,15 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
 // found branch or the trapped removal. A 2 that found a hex then hands the enemy the rest of its
 // supply: the 00497760 stand-in (497dad, #45). Returns the slot outcome after it (5 when trapped,
 // 498e3b; otherwise unchanged) and the presentation result. `targetHex` (g_ComboDefenderHex) is the
-// search origin, and a result equal to it is trapped (498c6b..498cab).
+// search origin, and a result equal to it is trapped (498c6b..498cab). `sameSide` is [0x4f9ef8]
+// (AttackResult::friendlyFire): when set, the found branch credits no supply (498efd).
 struct DefenderSlotResolution {
     int slotOutcome = 0;
     MoraleOutcomeResult morale;
 };
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
-                                                  int targetHex, const RuleTables& tables, const StatRollInputs& rolls);
+                                                  int targetHex, const RuleTables& tables, const StatRollInputs& rolls,
+                                                  bool sameSide = false);
 
 // 00498990's destination for a broken attacker (Q6, Q8; the attacker never goes
 // through 00498be0, and 00498990 never removes it -- an outcome-2 attacker then

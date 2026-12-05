@@ -291,6 +291,32 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
     CHECK(f.state.moralePool[0] - poolBefore == -16);
 }
 
+// #210 (Stage 43 ruling 5): 00498be0's found-branch supply credit (498f0d) is skipped when [0x4f9ef8] is set
+// (498efd), so a friendly unit that retreats from a scatter onto its hex loses the 2 but nobody gains them.
+TEST_CASE("Friendly fire: a retreating friend's found branch credits no supply (498efd gates 498f0d)",
+          "[stage43][indirect]") {
+    auto f = fx(202, {{205, 1}, {106, 0}});
+    BattleUnit& friendUnit = f.state.units[2];
+    friendUnit.stat7 = 10;  // retreatCheck gives way; routCheck stands
+    friendUnit.stat8 = 80;
+    friendUnit.stat10 = friendUnit.stat11 = 100;
+    f.state.supplyPool = {1000, 2000};
+    StdRng rng(1);
+    AttackOptions opts;
+    opts.indirect = IndirectShot{205, false, 106, true, 2};
+    const AttackResult r = resolveAttack(f.state, 0, 205,
+                                         {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+                                         rng, nullptr, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.friendlyFire);
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRetreat);
+    REQUIRE(f.state.units[2].men * 2 / 8 > 0);  // what 498f0d would credit side 1 (501: Supply Cost 1, Full 8)
+    CHECK(f.state.units[2].supply == 6);        // the found branch's -2 still applies (498ee2..498ef7)
+    CHECK(r.supplyCaptured == std::array<int, 2>{0, 0});
+    CHECK(f.state.supplyPool == std::array<int, 2>{1000, 2000});
+    CHECK(f.state.losses.supplyCaptured == std::array<int, 2>{0, 0});
+}
+
 TEST_CASE("Friendly fire skips 0048e740's attacker +0xd4 step but not its cap [RE 48f663..48f698]",
           "[stage41][counter][indirect]") {
     const auto gunCounter = [](const IndirectShot& shot, int seed) {

@@ -218,12 +218,14 @@ void rollFoundBranchStats(BattleState& state, int unitIdx, const RuleTables& t, 
 }
 
 // Returns the supply 498f0d credited.
-int applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls) {
+int applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, const StatRollInputs& rolls,
+                     bool sameSide) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int taken = std::min(unit.supply, 2);  // 498ee2..498ef7: 2, or all of it when 2 or less
     unit.supply -= taken;
-    // 498f0d, after the store. Its [0x4f9ef8] same-side gate (498efd) is taken as 0 (Stage 43 ruling 5).
-    const int captured = captureSupply(state, unitIdx, taken, t.weapons);
+    // 498f0d, after the store, skipped when [0x4f9ef8] is set (498efd): 0048e740's same-side flag, the
+    // port's AttackResult::friendlyFire (an indirect scatter onto a friendly hex; Stage 43 ruling 5).
+    const int captured = sameSide ? 0 : captureSupply(state, unitIdx, taken, t.weapons);
     rollFoundBranchStats(state, unitIdx, t, rolls);
     // 498f90. Always overwritten, unread, by the retreat move's tail store at the destination (#104).
     refreshUnitMorale(state, unitIdx, t);
@@ -266,9 +268,10 @@ WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex, bool wrapper)
 // half-start stand-in, whose original counterpart is 00497760, not 00498be0 (WATCH S15-B5).
 // `targetHex` is g_ComboDefenderHex (0x519e70): 00498be0 searches from it, not from the unit's
 // hex (498c6b..498c87: 0048ab80(unit, [0x519e70], [0x519e74], mode)). The two differ only for a
-// defender resolved again in exchange 2 after it moved in exchange 1 (audit F5).
+// defender resolved again in exchange 2 after it moved in exchange 1 (audit F5). `sameSide` gates
+// the found branch's supply credit (applyFoundBranch).
 RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex, int targetHex,
-                                   const RuleTables& t, const StatRollInputs* wrapperRolls) {
+                                   const RuleTables& t, const StatRollInputs* wrapperRolls, bool sameSide) {
     RetreatResolution result;
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const std::optional<int> hex = topLevelSearch(state, unitIdx, targetHex, attackFromHex, attackFromHex, t);
@@ -277,7 +280,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // by the caller.
     if (hex && *hex != unit.hexId && *hex != targetHex) {
         unit.attackedFromDir = {};  // 4946c0 and 498f94..498fa9
-        if (wrapperRolls) result.supplyCaptured = applyFoundBranch(state, unitIdx, t, *wrapperRolls);
+        if (wrapperRolls) result.supplyCaptured = applyFoundBranch(state, unitIdx, t, *wrapperRolls, sameSide);
         state.moveUnit(unitIdx, *hex);  // 0044d710 -> 0045c1e0
         // 0045c1e0's tail stores a refreshed stat9 for the mover at the hex it ends on (45cbaf /
         // 45cbc7, #104), whichever caller: 44d78b (this retreat) and 497d68 (00497760's flee) too.
@@ -312,7 +315,8 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     captureWeaponCost(state, unitIdx, unit.men, trappedCaptureMode(targetHex, attackFromHex, wrapperRolls != nullptr),
                       t.weapons);  // on the men before the zero below
     // 00494750(unit, supply, 1, mode, 0): the whole supply, on the men before the zero. 498dc8 (ungated) leaves
-    // the supply as it is; 497c21 (gated on [0x4f9ef8], 0 here) zeroes it first (497bc3/497bc5), which an
+    // the supply as it is; 497c21 (gated on [0x4f9ef8], the last 0048e740's flag, taken as 0: see
+    // trappedCaptureMode) zeroes it first (497bc3/497bc5), which an
     // evicted unit cannot show. The half-start's credit reaches no report cell: the next attack's CR 1 zeroes
     // [0x6026cc] before anything reads it.
     result.supplyCaptured = captureSupply(state, unitIdx, unit.supply, t.weapons);
@@ -331,11 +335,13 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
                                           MoraleOutcome outcome, const RuleTables& t) {
     if (outcome == MoraleOutcome::kStandFast) return {};
-    return retreatOrDestroy(state, unitIdx, attackFromHex, state.units[size_t(unitIdx)].hexId, t, nullptr);
+    return retreatOrDestroy(state, unitIdx, attackFromHex, state.units[size_t(unitIdx)].hexId, t, nullptr,
+                            /*sameSide=*/false);
 }
 
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
-                                                  int targetHex, const RuleTables& t, const StatRollInputs& rolls) {
+                                                  int targetHex, const RuleTables& t, const StatRollInputs& rolls,
+                                                  bool sameSide) {
     DefenderSlotResolution out;
     out.slotOutcome = slotOutcome;
     if (slotOutcome == 0) return out;
@@ -344,7 +350,7 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
     // the trapped branch alike (Q6). In the ranged port this still precedes the port's
     // return round, which the original does not have: accepted, WATCH S15-B3.
     if (slotOutcome == 2) collapseRoutedUnit(state.units[size_t(unitIdx)]);
-    const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, &rolls);
+    const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, &rolls, sameSide);
     out.morale.retreat = retreat;
     out.morale.supplyCaptured = retreat.supplyCaptured;
     if (retreat.destroyed) {
@@ -382,7 +388,7 @@ MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int oppo
 
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const RuleTables& t, const StatRollInputs& rolls, Rng& rng,
-                                         bool coverRearState, bool routCheckRuns) {
+                                         bool coverRearState, bool routCheckRuns, bool sameSide) {
     // 0048dee0 runs its 00463df0 loop (and so the 48e3db store) only when the attacker's entry +0xac is 0
     // (48e387); a unit with a non-zero +0xac can open a ranged or short attack (#86, combat.md Stage 29), and
     // resolveFireExchange passes routCheckRuns false for one. With the loop skipped the original's defender
@@ -392,7 +398,8 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                                            /*slotBefore=*/0, routCheckRuns);
     // The ranged and short wrappers resolve a defender still on the target hex.
     const int targetHex = state.units[size_t(unitIdx)].hexId;
-    return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, targetHex, t, rolls)
+    return resolveDefenderSlotOutcome(state, unitIdx, static_cast<int>(outcome), awayFromHex, targetHex, t, rolls,
+                                      sameSide)
         .morale;
 }
 
