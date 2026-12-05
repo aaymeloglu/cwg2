@@ -117,7 +117,8 @@ SaveGame makeFixtureSave() {
     confedUnit.stat9 = 77;
     confedUnit.mp = 3;
     confedUnit.dugIn = true;
-    confedUnit.fleeing = true;
+    confedUnit.fleeMode = 2;            // +0xe4 (Stage 44)
+    confedUnit.fleeTargetHexId = 1923;  // +0xe8
     confedUnit.fired = true;
     confedUnit.outcomeCode = 2;
     confedUnit.historyStat = -6;
@@ -1389,4 +1390,78 @@ TEST_CASE("save parsing rejects a negative combat counter or recorded men; menat
     INFO(err);
     REQUIRE(parsed);
     CHECK(parsed->state.units[0].menAtRemoval == -1);
+}
+
+TEST_CASE("Stage 44: fleemode= and fleetarget= round-trip, reinforcements too, and restoreBattle keeps them; "
+          "fleeing= is gone",
+          "[stage44][save]") {
+    SaveGame sg = makeFixtureSave();
+    sg.state.pendingReinforcements[0].fleeMode = 1;
+    sg.state.pendingReinforcements[0].fleeTargetHexId = 0;  // hex 0000 is in 0..9999
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("version=7\n") != std::string::npos);  // no bump (save_file.h)
+    for (const char* line : {"fleemode=2\nfleetarget=1923\n", "fleemode=1\nfleetarget=0\n",
+                             "fleemode=0\nfleetarget=99999\n"})
+        CHECK(text.find(line) != std::string::npos);
+    CHECK(text.find("fleeing=") == std::string::npos);
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(*parsed == sg);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    CHECK(restored.model.state.units[0].fleeMode == 2);
+    CHECK(restored.model.state.units[0].fleeTargetHexId == 1923);
+    CHECK(restored.model.state.pendingReinforcements[0].fleeMode == 1);
+    CHECK(restored.model.state.pendingReinforcements[0].fleeTargetHexId == 0);
+}
+
+TEST_CASE("Stage 44: a file without fleemode=/fleetarget= reads (0, 99999); an old fleeing=1 is ignored",
+          "[stage44][save]") {
+    std::istringstream in(writeSaveText(makeFixtureSave()));
+    std::string line, old;
+    while (std::getline(in, line)) {
+        if (line.rfind("fleemode=", 0) == 0 || line.rfind("fleetarget=", 0) == 0) continue;
+        old += line + "\n";
+        if (line.rfind("dugin=", 0) == 0) old += "fleeing=1\n";  // what a pre-Stage-44 file carried
+    }
+    std::string err;
+    const auto parsed = parseSaveText(old, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    const BattleState& st = restored.model.state;
+    REQUIRE_FALSE(st.pendingReinforcements.empty());
+    for (const auto* units : {&st.units, &st.pendingReinforcements})
+        for (const BattleUnit& u : *units) {
+            CAPTURE(u.rosterIndex);
+            CHECK(u.fleeMode == 0);
+            CHECK(u.fleeTargetHexId == kNoFleeTarget);
+        }
+}
+
+TEST_CASE("Stage 44: save parsing rejects a flee mode outside 0..2 or a target outside 0..9999 and 99999",
+          "[stage44][save]") {
+    const std::string source = writeSaveText(makeFixtureSave());
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"fleemode=2\n", "fleemode=3\n"},
+             {"fleemode=2\n", "fleemode=-1\n"},
+             {"fleetarget=1923\n", "fleetarget=10000\n"},
+             {"fleetarget=1923\n", "fleetarget=-1\n"}}) {
+        INFO(to);
+        std::string text = source;
+        const auto pos = text.find(from);
+        REQUIRE(pos != std::string::npos);
+        text.replace(pos, from.size(), to);
+        std::string err;
+        CHECK_FALSE(parseSaveText(text, &err));
+        CHECK_FALSE(err.empty());
+    }
+    for (const char* edge : {"fleetarget=9999\n", "fleetarget=0\n"}) {
+        INFO(edge);
+        std::string text = source;
+        text.replace(text.find("fleetarget=1923\n"), 16, edge);
+        std::string err;
+        CHECK(parseSaveText(text, &err));
+    }
 }

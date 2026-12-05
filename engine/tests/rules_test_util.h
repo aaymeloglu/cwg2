@@ -104,6 +104,7 @@ inline std::vector<std::string> makeRawStats(int stat9, int stat10, int stat11, 
     raw[11] = std::to_string(stat11);
     raw[14] = std::to_string(supply);
     raw[25] = dugIn ? "1" : "0";  // .UDT f25 -> +0xd0 (#205)
+    raw[34] = "99999";            // .UDT f34 -> +0xe8, no flee target: the shipped rows' usual value
     return raw;
 }
 

@@ -1978,6 +1978,150 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
     CHECK(std::find(silentModals.begin(), silentModals.end(), kDesertedText) == silentModals.end());
 }
 
+namespace {
+// 00497760's notice texts (string_16/11/17.txt, pins-rout-body.md §5), with the tables' line breaks.
+const std::string kRoutEarlyDeleteText =
+    "A brigade done run back to their farms, General.\nWe'll not see them again for this battle.";
+const std::string kRoutNoPathText = "Sorry, General. We love our country so much, we are running back to it!";
+const std::string kRoutFledText =
+    "General, the brigade has fled to the supply train.\nIf we do not get control of them quick, they'll\n"
+    "run all the way back to their farms.";
+RoutNotice routNotice(int body, int title, int audience, int side) { return {body, title, audience, side}; }
+
+// Every modal the queue shows, with its title, dismissing each.
+std::vector<std::pair<std::string, std::string>> drainTitledModals(Harness& h, BattleScreen& s) {
+    std::vector<std::pair<std::string, std::string>> seen;
+    int guard = 0;
+    while (s.turnModalOpen() && guard++ < 12) {
+        seen.emplace_back(BattleScreenTestApi::turnModalTitle(s), BattleScreenTestApi::turnModalText(s));
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    }
+    return seen;
+}
+}  // namespace
+
+TEST_CASE("Stage 44: an attack's 00497760 notices show with their titles, the defenders' after 00498be0's "
+          "notices and the attacker's in the withdrawal's place [RE pins-rout-body.md §5, §7]",
+          "[stage44]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+    REQUIRE(s.model().state.currentSide == 0);           // the attacker's side (attackerIdx unset)
+
+    AttackResult r;
+    r.ok = true;
+    r.defenderCasualties = 30;
+    r.defenderTrappedDestroyed = true;  // 00498be0's 31/33 for one slot
+    r.attackerHexIdAtStart = 1010;
+    r.defenderHexIdAtStart = 1011;
+    // Recorded in call order; the attacker's (side 0) first here, to show the display orders by role.
+    r.routNotices = {routNotice(255, 382, 3, /*side=*/0), routNotice(257, 383, 2, /*side=*/1),
+                     routNotice(255, 382, 3, /*side=*/1)};
+    s.presentAttackResult(h.ctx, r);
+    const auto modals = drainTitledModals(h, s);
+    REQUIRE(modals.size() == 5);
+    CHECK(modals[0] == std::pair<std::string, std::string>{"", kTrappedSurrenderedText});
+    CHECK(modals[1] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
+    CHECK(modals[2] == std::pair<std::string, std::string>{"NOTICE", kRoutEarlyDeleteText});
+    CHECK(modals[3] == std::pair<std::string, std::string>{"NOTICE", kRoutEarlyDeleteText});
+    CHECK(modals[4].second == BattleScreen::formatAttackResultModal(r));
+    CHECK(modals[4].first.empty());
+
+    // The withdrawal (00498990's notice 29) and the attacker's own flight never share an attack, but the
+    // queue keeps the withdrawal ahead of the attacker's notices and after the defenders'.
+    AttackResult w = r;
+    w.defenderTrappedDestroyed = false;
+    w.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    w.routNotices = {routNotice(257, 383, 3, /*side=*/0), routNotice(257, 383, 2, /*side=*/1)};
+    s.presentAttackResult(h.ctx, w);
+    const auto withdrew = drainTitledModals(h, s);
+    REQUIRE(withdrew.size() == 4);
+    CHECK(withdrew[0] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
+    CHECK(withdrew[1].second == std::string(kAttackersWithdrewText));
+    CHECK(withdrew[2] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
+}
+
+TEST_CASE("Stage 44: the rally sweep's 00497760 notices show after the handover and before the new side's "
+          "arrivals, every audience alike [RE 004bf710 4bfede; pins-rout-body.md §5]",
+          "[stage44]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    // Audience 2 (167's) and 3 (255's) both show: the port shows every notice (#228 routes them).
+    BattleScreenTestApi::beginHalfAfterSweepForTest(
+        s, h.ctx, {routNotice(167, 382, 2, 0), routNotice(255, 382, 3, 0), routNotice(257, 383, 2, 0)});
+    const auto modals = drainTitledModals(h, s);
+    REQUIRE(modals.size() == 4);
+    CHECK(modals[0].second == s.turnModalMessage());  // the handover first
+    CHECK(modals[0].first.empty());
+    CHECK(modals[1] == std::pair<std::string, std::string>{"NOTICE", kRoutNoPathText});
+    CHECK(modals[2] == std::pair<std::string, std::string>{"NOTICE", kRoutEarlyDeleteText});
+    CHECK(modals[3] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
+
+    // Shown once: the next half without a sweep notice has the handover alone.
+    BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {});
+    CHECK(drainTitledModals(h, s).size() == 1);
+}
+
+TEST_CASE("Stage 44: a sweep that empties the new side shows its notice before the endgame report (#83)",
+          "[stage44]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    BattleEndResult end;
+    end.over = true;
+    end.reason = BattleEndReason::kOwnEliminated;
+    BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {routNotice(167, 382, 2, 0)}, {}, end);
+    REQUIRE(s.turnModalOpen());
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(BattleScreenTestApi::turnModalTitle(s) == "NOTICE");
+    CHECK(s.arrivalModalMessage() == kRoutNoPathText);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.overlayOpen());  // the result screen, after the notice
+
+    // No notice: the report opens at once, as before.
+    Harness h2;
+    BattleScreen s2(makeTestModel());
+    s2.enter(h2.ctx);
+    s2.handleEvent(h2.ctx, UiEvent::key(UiKey::Enter));
+    BattleScreenTestApi::beginHalfAfterSweepForTest(s2, h2.ctx, {}, {}, end);
+    CHECK(s2.overlayOpen());
+}
+
+TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terrain (e70); its retreat and "
+          "surrender keep their own [RE 497cdc 00403650(unit, [0x519e70], 3); av.md coda]",
+          "[stage44]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    ScenarioMap& map = BattleScreenTestApi::modelForTest(s).set.map;
+    MapHex* woods = hexAt(map, 102);
+    REQUIRE(woods);
+    REQUIRE(hexAt(map, 101));
+    woods->u2 |= 0x8000;  // the defender's hex is Woods, the attacker's stays Grass
+    REQUIRE(videoTerrainBucket(hexAt(map, 101)->u2) == VideoTerrain::kGrass);
+
+    AttackResult r;
+    r.ok = true;
+    r.attackerHexIdAtStart = 101;
+    r.defenderHexIdAtStart = 102;
+    r.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    r.defenderOutcomeKind = CombatOutcomeKind::kRout;
+    const CombatPresentationInput rout = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
+    CHECK(rout.attackerOutcome.ownHexTerrain == VideoTerrain::kWoods);
+    CHECK(rout.defenderOutcome.ownHexTerrain == VideoTerrain::kWoods);
+
+    r.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).attackerOutcome.ownHexTerrain ==
+          VideoTerrain::kGrass);
+}
+
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
          "each arm audio_PlayMusicId's (004aff50) sentinel-0x13 remap would choose") {
     // Night overrides both sides for every OTHER music-mode pref
