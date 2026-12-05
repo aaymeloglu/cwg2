@@ -20,3 +20,25 @@ column-melee-defender: killed by combat_invariants.h, melee_oracle_test.cpp
 column-melee-attacker: killed by combat_invariants.h
 column-ranged-defender: killed by combat_morale_test.cpp
 column-ranged-attacker: killed by combat_morale_test.cpp
+== 2026-12-05 10:01 at bf3f265 (lane A)
+baseline [stage43],[stage42],[oracle-replay],[stage15],harness*: 229 test cases pass
+men-before-casualties: killed by combat_morale_test.cpp, melee_oracle_test.cpp
+rounding: killed by armory_money_test.cpp, combat_morale_test.cpp, melee_oracle_test.cpp, retreat_search_test.cpp
+capturer-is-victim: killed by armory_money_test.cpp, combat_morale_test.cpp, melee_oracle_test.cpp, retreat_search_test.cpp
+supply-captured-store-dropped: killed by armory_money_test.cpp, combat_invariants.h, combat_morale_test.cpp, melee_oracle_test.cpp, retreat_search_test.cpp
+pool-store-dropped: killed by armory_money_test.cpp, combat_invariants.h, combat_morale_test.cpp, melee_oracle_test.cpp, retreat_search_test.cpp
+found-count-after-store: killed by combat_morale_test.cpp, melee_oracle_test.cpp, retreat_search_test.cpp
+withdraw-count-after-store: killed by combat_morale_test.cpp, retreat_search_test.cpp
+found-site-dropped: killed by combat_morale_test.cpp, melee_oracle_test.cpp, retreat_search_test.cpp
+friendly-fire-gate-dropped: killed by indirect_fire_test.cpp
+friendly-fire-not-threaded: killed by indirect_fire_test.cpp
+wrapper-trapped-site-dropped: killed by armory_money_test.cpp, retreat_search_test.cpp
+halfstart-trapped-site-dropped: killed by armory_money_test.cpp
+withdraw-site-dropped: killed by combat_morale_test.cpp, retreat_search_test.cpp
+trapped-men-after-zero: killed by armory_money_test.cpp, retreat_search_test.cpp
+defender-rout-standin-dropped: killed by combat_invariants.h, combat_morale_test.cpp, retreat_search_test.cpp
+attacker-rout-standin-dropped: killed by combat_invariants.h, retreat_search_test.cpp
+column-melee-defender: killed by combat_invariants.h, melee_oracle_test.cpp
+column-melee-attacker: killed by combat_invariants.h
+column-ranged-defender: killed by combat_morale_test.cpp
+column-ranged-attacker: killed by combat_morale_test.cpp

@@ -20,7 +20,7 @@ F = "[stage43],[stage42],[oracle-replay],[stage15],harness*"
 FORMULA = "    const int captured = w.supplyCost * victim.men * count / w.fullSupply;  // imul, imul, cdq, idiv\n"
 SC = "    state.losses.supplyCaptured[capturerOf(victim)] += captured;  // 4947a8\n"
 POOL = "    state.supplyPool[capturerOf(victim)] += captured;             // 4947af\n"
-FOUND = "    const int captured = captureSupply(state, unitIdx, taken, t.weapons);\n"
+FOUND = "    const int captured = sameSide ? 0 : captureSupply(state, unitIdx, taken, t.weapons);\n"
 TRAPPED = "    result.supplyCaptured = captureSupply(state, unitIdx, unit.supply, t.weapons);\n"
 ZERO = "    unit.men = 0;\n"
 DEF_ROUT = "        if (slotOutcome == 2) out.morale.supplyCaptured += surrenderRoutedSupply(state, unitIdx, t);\n"
@@ -43,6 +43,9 @@ MUTANTS = {
     "withdraw-count-after-store": (F, [(RETREAT, WITHDRAW, WITHDRAW.replace("taken,", "attacker.supply,"))]),
     # the sites
     "found-site-dropped": (F, [(RETREAT, FOUND, "    const int captured = 0;\n")]),                      # 498f0d
+    # 498efd: [0x4f9ef8] (AttackResult::friendlyFire) gates 498f0d
+    "friendly-fire-gate-dropped": (F, [(RETREAT, FOUND, FOUND.replace("sameSide ? 0 : ", ""))]),
+    "friendly-fire-not-threaded": (F, [(STEPS, "/*sameSide=*/result.friendlyFire", "/*sameSide=*/false")]),
     "wrapper-trapped-site-dropped": (F, [(RETREAT, TRAPPED, "    if (!wrapperRolls)\n" + TRAPPED)]),       # 498dc8
     "halfstart-trapped-site-dropped": (F, [(RETREAT, TRAPPED, "    if (wrapperRolls)\n" + TRAPPED)]),      # 497c21
     "withdraw-site-dropped": (F, [(RETREAT, WITHDRAW, "")]),                                              # 498bac
