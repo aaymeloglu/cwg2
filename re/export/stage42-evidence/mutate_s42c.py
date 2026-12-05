@@ -1,8 +1,8 @@
 """Mutation check for Stage 42 lane C: the Armory screen's gates.
 Each mutant must fail a test under its filter.
 Usage: mutate_s42c.py <tree> [mutant-name ...]   (no names: every mutant)
-<tree> is a worktree with its own build/ (lane C's branch: lane A's rules are seam stubs, and the
-screen's tests drive it over fake ArmoryCalls). Results append to mutate_s42c.log. Run with CWG2_DATA
+<tree> is a worktree with its own build/ on lane C's branch, merged with lanes A and B (the screen's
+tests drive it over fake ArmoryCalls; the BULL1 case runs lane A's rules). Run it in a scratch worktree. Results append to mutate_s42c.log. Run with CWG2_DATA
 set: the corpus cases must not skip."""
 import datetime, pathlib, re, subprocess, sys
 
@@ -12,10 +12,10 @@ only = args
 
 SCREEN = "engine/src/shell/screens/armory_screen.cpp"
 BATTLE = "engine/src/shell/screens/battle_screen.cpp"
-F = "[stage42]~[stage42-merge]"
+F = "[stage42]"  # lanes A and B are merged in: the [stage42-merge] case runs
 MUTANTS = {
     # AS §1's port rule: no cascade while a stepper is held
-    "cascade-while-held": (F, [(SCREEN, "    if (held == steppers_.end()) cascadeCheck(s);\n", "    cascadeCheck(s);\n")]),
+    "cascade-while-held": (F, [(SCREEN, "    if (held == steppers_.end() && !endedHold) cascadeCheck(s);\n", "    cascadeCheck(s);\n")]),
     # 004cf560: 681 refuses every purchase mid-battle
     "mid-battle-purchase-allowed": (F, [(SCREEN, "    if (midBattle_) {\n        if (ctx.screens) ctx.screens->showNotice(ctx, kMidBattleRefusalText);",
                                          "    if (false) {\n        if (ctx.screens) ctx.screens->showNotice(ctx, kMidBattleRefusalText);")]),
@@ -29,6 +29,13 @@ MUTANTS = {
     "tips-no-pref-write": (F, [(SCREEN, "                ctx.prefs->hideWPInstructions = true;\n", "")]),
     # the mid-battle close restores the battle palette WEAP_BIG overwrote (lane D's load)
     "armory-close-keeps-palette": (F, [(BATTLE, "        c.palette.setMaster(battlePalette_);\n", "")]),
+    # the fix round: a left button-up ends every hold, a right one none; a tap steps once; the replay
+    # queue survives a replayed flash
+    "button-up-under-modal-keeps-hold": (F, [(SCREEN, "    if (e.type == UiEvent::MouseUp && !e.rightButton)\n        for (ArmoryStepper& st",
+                                              "    if (e.type == UiEvent::MouseUp && !e.rightButton && !tips_ && !confirm399_)\n        for (ArmoryStepper& st")]),
+    "right-button-up-releases": (F, [(SCREEN, "    if (e.type == UiEvent::MouseUp && !e.rightButton)\n", "    if (e.type == UiEvent::MouseUp)\n")]),
+    "tap-no-step": (F, [(SCREEN, "    if (captured_ && !steppedSincePress_) step(px, py, nowMs);\n", "")]),
+    "replay-drops-queue": (F, [(SCREEN, "            if (done_) break;\n            handleEvent(ctx, q);", "            if (done_ || flash_) break;\n            handleEvent(ctx, q);")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
@@ -55,7 +62,7 @@ def baseline(filt):
 results = {}
 try:
     head = git("rev-parse", "--short", "HEAD").stdout.strip()
-    say(f"== {datetime.datetime.now():%Y-%m-%d %H:%M} at {head} (lane C, seam stubs)")
+    say(f"== {datetime.datetime.now():%Y-%m-%d %H:%M} at {head} (lane C merged with A and B)")
     subprocess.run(build, check=True, capture_output=True)
     for filt in dict.fromkeys(MUTANTS[n][0] for n in names): baseline(filt)
     for name in names:
