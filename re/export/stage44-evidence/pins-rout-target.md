@@ -299,3 +299,50 @@ a −1 partner as no partner, mode 2).
    order (FIFO); `floodFillMoveRange` ranks (cost, hexId). An equal-cost route can differ, and with it the hexes a
    move steps through (owner writes, 'N'). Pin `0045e340` in bytes and align the shared core.
 4. **Notes:** fold headline 1 into orders.md:233 and combat.md:1329 (the coordinator's commit, not an issue).
+
+## Addendum (lane A, bytes): the tie order, and the flee step's tail
+
+**A0. `0045e340`'s insertion walk** (bytes `45e340..45e3e9`). Open-list records are 5 dwords at `0x550450 + i*0x14`:
+`+0` hex, `+4` cost, `+8` predecessor, `+0xc` previous link, `+0x10` next link. `0045e300` makes record 0 the sentinel
+(hex 99999, cost `0x15b38` = 88888) and the head `[0x4f40f0]` = 0.
+```
+ebx = [0x4f40f0]; ebp = cost                         45e343, 45e34a
+loop: cmp [ebx*0x14 + 0x550454], ebp; jg insert      45e355..45e35f   (stop at the first cost > new)
+      ebx = [ebx*0x14 + 0x550460]; jmp loop          45e361..45e367
+insert: new record before ebx; head = new when ebx was the head (45e3b8, 45e3d8..45e3da)
+```
+The walk passes every entry with cost `<=` the new cost (`jg` exits only on strictly greater), so a new entry goes after
+all its equals: FIFO among equal costs. The flood pops the head (`0045e3f0(.., [0x4f40f0])`, decomp `45e520`). A
+strictly cheaper relaxation of a queued hex removes it (`0045e3f0`) and inserts it again, so it queues behind the
+entries already at its new cost; an equal or dearer one is ignored; a popped hex (reach != 99999) is never queued
+again. Equivalent: a min-queue on (cost, insertion sequence), a relaxation taking a fresh sequence number.
+
+**The flee step's tail** (`raw-45c1e0.txt`, stage16; for A4).
+- **No VP capture, no board exit.** The one VP path in the step is the board-exit offer at the last step (`45c975..45ca5c`):
+  it needs `+0xac == 0` (`45c9ca`), which a routed unit fails, and with `useFlee` set the modal is skipped (`45ca35 jne
+  45ca59`, esi stays 7, not Yes 6). The owner write (`45c7b1` / `45c951`) and the 'N' test before it (`45c736..45c784`,
+  `45c8d8..45c924`) run for every step, flee or not.
+- **The debit** (`45c5f5..45c652`): `useFlee` and `[0x4f2794]` (g_AttackInProgress) == 0 → plain debit (`45c617`);
+  otherwise march fatigue `0045e100` / `0045df00` then the debit (#112). Then MP 1 → 0 (`45c665`). MP 0 after the debit
+  (`45c675`) takes the `45c68b` arm, which writes MP 0 again and continues; any later step with a cost > 0 then
+  stops at `MP − cost < 0` (`45c5ef`).
+- **A zero-cost step is skipped, not a stop** (correcting §4's "cost 0 → stop" and its "every ZOC-to-ZOC step stops the
+  flight"). Cost 0 (`45c5ab test edi, edi; jne 45c5d7`) plays the refusal sound and jumps to `45c975` (`45c5d2`),
+  which for a step short of the destination goes to `45ca62`, increments i and loops (`45ca8a jg 45c42f`) without
+  calling `0045cdd0` or writing the owner. The next pair is (`path[i+1]`, `path[i+2]`) while the unit is still on
+  `path[i]`; if it costs > 0 the unit is moved straight onto `path[i+2]`. Only `MP − cost < 0` (`45c5ef js 45cac7`)
+  leaves the loop early.
+- **The ZOC zero** (`45c52f..45c5a9`): both hexes ZOC (`0045d7c0` on `path[i]` and `path[i+1]`) and MP < UNITTYPE MP
+  → cost 0. `0045cdd0` moves the unit's `+0x8c` onto each stepped hex, so the 00414e30 call of a step measures its ZOC
+  distance from the unit's live hex: 1 after a taken step, 2 after a skipped one (which zeroes a ZOC-to-ZOC Flee
+  whatever the MP).
+- **When a zero can occur on the decision path.** The flood refuses every ZOC-to-ZOC step except a first one taken with
+  MP ≥ UNITTYPE MP (its operand is MP − cost so far, and its distance test is from the origin). The flight MP is below
+  UNITTYPE MP for any MP ≥ 2, so only such a first step can be zeroed in the walk, and `00498000` then charges its
+  Attack entry (0 on most formation-0 rows → stop 99999 → no move). With a non-zero Attack entry the walk skips the
+  first step and, if the second costs > 0, the unit lands on `path[2]`, two hexes from its origin.
+- **The stat9 tail store** (`45cbaf` / `45cbc7`) is the join of every return through `45cb64` (the loop's exits at
+  `45ca90`, `45cac7`, `45cad1`, `45cade`), so a flee move stores `00467860` at the hex it ends on, as any move does. The
+  entry store (`45c218` / `45c22d`) is #112's, as for an ordinary move (movement_flow.cpp).
+- `0045cdd0` returns 0 and zeroes `[0x4f40ec]` (decomp; `board_exit.h`), so the loop's other exits (`45c438`, `45c7c0`,
+  `45c960`) never fire.
