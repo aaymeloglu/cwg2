@@ -6,3 +6,11 @@ no-399-between-battles: killed by armory_screen_test.cpp
 dismiss-no-sfx4: killed by armory_screen_test.cpp
 tips-every-open: killed by armory_screen_test.cpp
 tips-no-pref-write: killed by armory_screen_test.cpp
+== 2026-12-04 20:14 at c049753 (lane C, seam stubs)
+baseline [stage42]~[stage42-merge]: 29 test cases pass
+cascade-while-held: killed by armory_screen_test.cpp
+mid-battle-purchase-allowed: killed by armory_screen_test.cpp
+no-399-between-battles: killed by armory_screen_test.cpp
+dismiss-no-sfx4: killed by armory_screen_test.cpp
+tips-every-open: killed by armory_screen_test.cpp
+tips-no-pref-write: killed by armory_screen_test.cpp
