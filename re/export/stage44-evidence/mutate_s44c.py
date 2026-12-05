@@ -12,6 +12,7 @@ only = args
 ROUT = "engine/src/rules/rout_flight.cpp"
 ORDERS = "engine/src/rules/orders.cpp"
 STEPS = "engine/src/rules/attack_steps.cpp"
+MELEE = "engine/src/rules/melee_resolution.cpp"
 
 # The rout cases (stage44), the supply credits (stage43), the found branch and relocation (stage15), the
 # rally sweep and manual rally, the a2-a5 replay, and the harness cases, which run combat_invariants.
@@ -72,6 +73,11 @@ MUTANTS = {
                                 "        out.notices.push_back({kRoutNoPathId")]),
     "notice-257-audience": (F, [(ROUT, "side == state.currentSide ? 3 : 2", "3")]),
     # the in-attack sites: the record, and the men 00462190 reads at the tail
+    # DEVIATION #224: a melee defender early-deleted in exchange 1 sits out exchange 2 (its broke flag)
+    "melee-early-delete-not-flagged": (F, [(MELEE, "if (recordRoutFlight(in, result, d, r.morale.flight) && exchange == 1) broke[i] = true;",
+                                            "recordRoutFlight(in, result, d, r.morale.flight);")]),
+    # decideAfterExchange: the melee attacker's own 00497760 run is recorded
+    "melee-attacker-flight-unrecorded": (F, [(MELEE, "        recordRoutFlight(in, result, att, moved.flight);\n", "")]),
     "site-record-dropped": (F, [(STEPS, "    result.routFlights.push_back(flight->record);\n", "")]),
     "site-men-before-removal-dropped": (F, [(STEPS, "    in.menBeforeRemoval.emplace_back(unitIdx, flight->menBeforeRemoval);\n", "")]),
     # 0048dee0's defenders retreat and flee with the attacker lifted (48e440..48e54c)
