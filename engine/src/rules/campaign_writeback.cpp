@@ -177,7 +177,7 @@ std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState& 
     // 004adf70's org pass calls 004ae0a0 for each level-2 org when [0x4ec18c] (the .SCF level=)
     // is 3 (4ae04b..4ae068; pins-writeback §1). That pass's vacate touches no field the aggregate
     // reads or writes, so running every aggregate before vacateStandIns is the same.
-    if (scenarioLevel == 3) aggregateBrigade(army, growthMen);
+    if (scenarioLevel == kRegimentScale) aggregateBrigade(army, growthMen);
     return growthMen;
 }
 
@@ -185,10 +185,11 @@ void rebuildFightFlags(std::vector<OrgRecord>& orgs, const BattleState& state, i
     std::vector<int> unitOrgIdx;
     for (const auto* units : {&state.units, &state.pendingReinforcements})
         for (const BattleUnit& u : *units) unitOrgIdx.push_back(u.orgIdx);  // +0x08, the .UDT f1 org
+    // The port keeps removed units as slots in state.units, so the marks above cover them. The
+    // original's delete-time mark (0046c670 -> 004ae1d0, f24 := 1 on the unit's own org) is not
+    // repeated: no Armory reader can see it, since between battles the write-back makes the same
+    // mark for every slot, and mid-battle the screen marks the battle's orgs with armoryFightMarks.
     armoryFightMarks(orgs, unitOrgIdx, scenarioLevel);
-    for (const BattleUnit& u : state.units)
-        if (state.removedFromRoster(u) && u.orgIdx >= 0 && size_t(u.orgIdx) < orgs.size())
-            orgs[size_t(u.orgIdx)].f24 = 1;
 }
 
 void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen) {
