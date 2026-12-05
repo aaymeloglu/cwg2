@@ -205,6 +205,24 @@ private:
 
 }  // namespace
 
+std::unordered_map<int, int> lastOrgIndexById(const std::vector<OrgRecord>& orgs) {
+    std::unordered_map<int, int> last;
+    for (size_t j = 0; j < orgs.size(); ++j) last[orgs[j].id] = int(j);
+    return last;
+}
+
+std::vector<std::array<int, 3>> orgAncestorIndices(const std::vector<OrgRecord>& orgs) {
+    const std::unordered_map<int, int> last = lastOrgIndexById(orgs);
+    const auto find = [&last](int id) {
+        const auto it = last.find(id);
+        return it == last.end() ? -1 : it->second;
+    };
+    std::vector<std::array<int, 3>> out;
+    out.reserve(orgs.size());
+    for (const OrgRecord& o : orgs) out.push_back({find(o.corpsOrgId), find(o.divisionOrgId), find(o.brigadeOrgId)});
+    return out;
+}
+
 CampaignArmy seedArmy(const Roster& roster) { return CampaignArmy{roster.orgs, roster.leaders}; }
 
 ArmyTables loadArmyTables(const GameDataPaths& paths) {
@@ -310,8 +328,7 @@ std::vector<int> regenerateRegiments(CampaignArmy& army, const std::vector<Compa
     // 00408b70's +0xa4: the LAST org whose id is f17 (no break). An unresolved f17 keeps the
     // original's previous index; the port counts it under no brigade (corpus: never on a regiment,
     // pins-reload §10).
-    std::unordered_map<int, int> lastById;
-    for (size_t j = 0; j < orgs.size(); ++j) lastById[orgs[j].id] = int(j);
+    const std::unordered_map<int, int> lastById = lastOrgIndexById(orgs);
     // 0046c0f0's n per brigade index, and 4ace28's collected list per brigade id (+0xa0 == id, no
     // level test), both in table order. Regeneration writes no id, level or f17, so both hold for
     // the whole pass.
@@ -432,8 +449,7 @@ void copyOrgToUnits(const CampaignArmy& army, const std::vector<int>& orgWeapons
     ReloadCounts scratch;
     ReloadCounts& c = counts ? *counts : scratch;
     // The unit's org +0x08: 00408b70's unit join, the LAST org with the id (no break).
-    std::unordered_map<int, int> lastById;
-    for (size_t j = 0; j < army.orgs.size(); ++j) lastById[army.orgs[j].id] = int(j);
+    const std::unordered_map<int, int> lastById = lastOrgIndexById(army.orgs);
     for (UnitRecord& u : units) {
         ++c.units;
         const auto it = lastById.find(u.orgNodeId);

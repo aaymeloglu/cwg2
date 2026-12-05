@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <unordered_map>
 #include <vector>
 
 #include "gamedata/branch_rank.h"
@@ -40,6 +41,14 @@ struct ArmyTables {
     RankTable ranks;
 };
 ArmyTables loadArmyTables(const GameDataPaths& paths);
+
+// 00408b70's org joins by id (unit +0x08; org +0x94/+0x9c/+0xa4): the LAST org with the id, as its
+// loops have no break. Shared by the reload, growth and the Armory.
+std::unordered_map<int, int> lastOrgIndexById(const std::vector<OrgRecord>& orgs);
+// Each org's resolved corps, division and brigade indices (+0x94, +0x9c, +0xa4) from f15/f16/f17
+// through lastOrgIndexById. Port bound: an id naming no org leaves the original's index as it was;
+// here it is -1, and every reader skips it. Every shipped ancestor resolves (pins-interlude §3.1).
+std::vector<std::array<int, 3>> orgAncestorIndices(const std::vector<OrgRecord>& orgs);
 
 // One row of g_WeaponTable: the WEAPON.TXT rows whose atoi is 1..9999, compacted in file order
 // (00406960; pins-reload §5 item 8). Its index is not the port's SpreadTable row index.
