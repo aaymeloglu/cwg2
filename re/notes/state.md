@@ -378,21 +378,18 @@ with three corrections to the pin above:**
    branch also loads: `_DAT_004ea100` = **1.25** (`…f4 3f`), `_DAT_004ea108` =
    **0.75** (`…e8 3f`).
 
-3. **The ±1 early-finish DIRECTION is bounded.** The nudge fires only when
-   `g_CurrentTurn < ui_ComputeTotalTurns() - 1` (an early finish) and moves the
-   tier one step, clamped [1,5]. Its direction comes from two `FUN_00475680`
-   calls whose integer side arguments Ghidra could not recover (rendered as
-   denormal-double stack writes). `FUN_00475680(side)` itself is trivial —
-   returns 1 iff any roster unit has `side == param_1` (a bare presence scan,
-   `00475680`). Pinning the two args to the instruction level is a **bounded
-   T15 item**; the port models the direction as an explicit `EarlyFinish`
-   caller input (an early enemy-elimination favours the survivor), not by
-   re-deriving `FUN_00475680`. The same branch ALSO scales the per-side
-   "Supply Captured" totals `DAT_007d0fa8`/`fac` by 1.25/0.75, and the tail
-   (`00430da0`:107-108) ADDS the leftover supply pool (`g_SupplyPoolConfederate`/
-   `Union`) into them — a genuine "Supply Captured = base accumulator +
-   leftover pool ±25%" connection for Task 13's report row (the base
-   accumulator's own writer stays NOT LOCATED, so this scales zeros for now).
+3. **The ±1 early-finish DIRECTION — PINNED (Stage 43, #211/#212; `re/export/stage43-evidence/pins-early-finish.md`).**
+   The nudge fires only when `g_CurrentTurn < ui_ComputeTotalTurns() - 1` (an early finish) and moves the tier one
+   step, clamped [1,5]. Its direction is `00475680(0)` (`430e94 push 0`) first, then `00475680(1)` (`430ea1 push 1`):
+   side 0 is favoured if it has any record, else side 1, else neither. `00475680(s)` (bytes `475680..4756b5`) scans
+   `g_UnitDataTable` `7d0fc0` up to `g_NumUnits` `7d0bd8`, stride 0xf8, for `+0xb4 == s`, with no status filter. It
+   equals `!004c08b0(s, 1)`, because `+0xac == 3` is never stored. The only live entry to 0x3d7 is an elimination or
+   the turn limit, so on an early end the favoured side is the survivor; when both rosters are empty there is no nudge.
+   The same branch scales the per-side **Weapon Cost Captured** pair `7d0fa8`/`7d0fac` (the Armory's money, not
+   Supply Captured, which is `7d0fa0`/`7d0fa4`) by `roundHalfAway` (`00475250`) of ×1.25 for the favoured side and
+   ×0.75 for the other. This is not campaign-gated. The tail then adds the leftover supply pool
+   `[0x4ec194]`/`[0x4ec198]`, unscaled. The in-battle writer is `00494750`'s weapon arm
+   (`re/export/stage42-evidence/pins-armory-logic.md` §1.1–§1.3; ported in Stage 42, `settleCapturedWeapons`).
 
 **VP accrual mechanism — CORRECTED (Stage 38, #108; `re/export/stage38-evidence/pins-vp.md` §2-§4).** The
 Task 12 reading ("capture-driven, no per-turn passive tick") was wrong. `0045a8a0(side)` runs once per half for the
