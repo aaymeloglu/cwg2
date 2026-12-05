@@ -205,6 +205,24 @@ private:
 
 }  // namespace
 
+std::unordered_map<int, int> lastOrgIndexById(const std::vector<OrgRecord>& orgs) {
+    std::unordered_map<int, int> last;
+    for (size_t j = 0; j < orgs.size(); ++j) last[orgs[j].id] = int(j);
+    return last;
+}
+
+std::vector<std::array<int, 3>> orgAncestorIndices(const std::vector<OrgRecord>& orgs) {
+    const std::unordered_map<int, int> last = lastOrgIndexById(orgs);
+    const auto find = [&last](int id) {
+        const auto it = last.find(id);
+        return it == last.end() ? -1 : it->second;
+    };
+    std::vector<std::array<int, 3>> out;
+    out.reserve(orgs.size());
+    for (const OrgRecord& o : orgs) out.push_back({find(o.corpsOrgId), find(o.divisionOrgId), find(o.brigadeOrgId)});
+    return out;
+}
+
 CampaignArmy seedArmy(const Roster& roster) { return CampaignArmy{roster.orgs, roster.leaders}; }
 
 ArmyTables loadArmyTables(const GameDataPaths& paths) {
@@ -219,12 +237,20 @@ ArmyTables loadArmyTables(const GameDataPaths& paths) {
 std::vector<CompactWeapon> compactWeapons(const SpreadTable& weapons) {
     const int id = findColumn(weapons, "ID"), side = findColumn(weapons, "Side");
     const int type = findColumn(weapons, "UnitType"), supply = findColumn(weapons, "Full Supply");
+    const int bullet = findColumn(weapons, "Supply Cost"), cost = findColumn(weapons, "Weapon Cost");
+    std::array<int, 5> year{};
+    for (int y = 0; y < 5; ++y) year[size_t(y)] = findColumn(weapons, std::to_string(1861 + y).c_str());
     std::vector<CompactWeapon> out;
     for (size_t r = 0; r < weapons.rows.size(); ++r) {
         if (!legendGatedRowKey(weapons.rows[r], 10000)) continue;  // 00406960: atoi 1..9999
         const int row = int(r);
-        out.push_back({cellIntAt(weapons, row, id, 0), cellIntAt(weapons, row, side, 0),
-                       cellIntAt(weapons, row, type, 0), cellIntAt(weapons, row, supply, 0)});
+        CompactWeapon w{cellIntAt(weapons, row, id, 0), cellIntAt(weapons, row, side, 0),
+                        cellIntAt(weapons, row, type, 0), cellIntAt(weapons, row, supply, 0)};
+        w.bulletCost = cellIntAt(weapons, row, bullet, 0);
+        w.cost = cellIntAt(weapons, row, cost, 0);
+        for (size_t y = 0; y < 5; ++y) w.avail[y] = cellIntAt(weapons, row, year[y], 0);
+        w.tableRow = row;
+        out.push_back(w);
     }
     return out;
 }
@@ -282,15 +308,16 @@ void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng) {
         if (unresolvedU18[i] != kNoneId) army.orgs[i].u18 = unresolvedU18[i];
 }
 
+int firstWeaponRowById(const std::vector<CompactWeapon>& weapons, int id) {
+    for (size_t w = 0; w < weapons.size(); ++w)
+        if (weapons[w].id == id) return int(w);
+    return -1;
+}
+
 std::vector<int> resolveOrgWeapons(const CampaignArmy& army, const std::vector<CompactWeapon>& weapons) {
-    std::unordered_map<int, int> firstRow;
-    for (size_t w = 0; w < weapons.size(); ++w) firstRow.emplace(weapons[w].id, int(w));
     std::vector<int> out;
     out.reserve(army.orgs.size());
-    for (const OrgRecord& o : army.orgs) {
-        const auto it = firstRow.find(o.weaponId);
-        out.push_back(it == firstRow.end() ? -1 : it->second);
-    }
+    for (const OrgRecord& o : army.orgs) out.push_back(firstWeaponRowById(weapons, o.weaponId));
     return out;
 }
 
@@ -302,8 +329,7 @@ std::vector<int> regenerateRegiments(CampaignArmy& army, const std::vector<Compa
     // 00408b70's +0xa4: the LAST org whose id is f17 (no break). An unresolved f17 keeps the
     // original's previous index; the port counts it under no brigade (corpus: never on a regiment,
     // pins-reload §10).
-    std::unordered_map<int, int> lastById;
-    for (size_t j = 0; j < orgs.size(); ++j) lastById[orgs[j].id] = int(j);
+    const std::unordered_map<int, int> lastById = lastOrgIndexById(orgs);
     // 0046c0f0's n per brigade index, and 4ace28's collected list per brigade id (+0xa0 == id, no
     // level test), both in table order. Regeneration writes no id, level or f17, so both hold for
     // the whole pass.
@@ -424,8 +450,7 @@ void copyOrgToUnits(const CampaignArmy& army, const std::vector<int>& orgWeapons
     ReloadCounts scratch;
     ReloadCounts& c = counts ? *counts : scratch;
     // The unit's org +0x08: 00408b70's unit join, the LAST org with the id (no break).
-    std::unordered_map<int, int> lastById;
-    for (size_t j = 0; j < army.orgs.size(); ++j) lastById[army.orgs[j].id] = int(j);
+    const std::unordered_map<int, int> lastById = lastOrgIndexById(army.orgs);
     for (UnitRecord& u : units) {
         ++c.units;
         const auto it = lastById.find(u.orgNodeId);

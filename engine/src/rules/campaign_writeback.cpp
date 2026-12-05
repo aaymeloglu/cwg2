@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "rules/armory.h"
 #include "rules/combat_basics.h"
 
 namespace cwg2 {
@@ -124,26 +125,34 @@ void foldBattleIntoArmy(CampaignArmy& army, const BattleState& state) {
 
 namespace {
 
+// The men 004ae1d0 stores for a slot. A deleted slot's are its men at 0046c670, where the port keeps
+// the slot but zeroes men (the board exit, the 48cd74 attacker-5 delete; #172). DEVIATION (#191): a
+// trapped slot (and a surrendered one, once #45 lands) stores no menAtRemoval and its men are already
+// 0 (DEVIATION #64, retreat.cpp), so it reports 0; the original's trap path stores no +0xbc and
+// records its full men.
+int menRecorded(const BattleUnit& u) { return u.menAtRemoval >= 0 ? u.menAtRemoval : u.men; }
+
 // 004ae1d0 (bytes 4ae1d0..4ae23f; pins-writeback §3): org[unit +0x08] f14 <- +0xbc, f23 <- +0xd4,
 // f24 <- 1, ungated. +0x08 is the .UDT f1 org (BattleUnit::orgIdx), not the f22 attachment. The
 // original has no bounds check; the port skips an index that names no org (none in the corpus,
-// pins-writeback finding 7).
-// DEVIATION (#206): the port-only pair gains the same unit's starting men and the men written to
-// f14, so growth's loss for the org is measured over the units that fought it.
-void recordUnitInOrg(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen, std::vector<bool>& named,
-                     const BattleUnit& u) {
-    if (u.orgIdx < 0 || size_t(u.orgIdx) >= army.orgs.size()) return;
-    const size_t o = size_t(u.orgIdx);
-    // The men a deleted slot had at 0046c670, where the port keeps the slot but zeroes men (the
-    // board exit, the 48cd74 attacker-5 delete; #172). DEVIATION (#191): a trapped slot (and a
-    // surrendered one, once #45 lands) stores no menAtRemoval and its men are already 0
-    // (DEVIATION #64, retreat.cpp), so it reports 0; the original's trap path stores no +0xbc and
-    // records its full men.
-    const int men = u.menAtRemoval >= 0 ? u.menAtRemoval : u.men;
-    OrgRecord& r = army.orgs[o];
-    r.f14 = men;
+// pins-writeback finding 7). Returns whether the org resolved.
+bool storeUnitInOrg(std::vector<OrgRecord>& orgs, const BattleUnit& u) {
+    if (u.orgIdx < 0 || size_t(u.orgIdx) >= orgs.size()) return false;
+    OrgRecord& r = orgs[size_t(u.orgIdx)];
+    r.f14 = menRecorded(u);
     r.f23 = u.combatCounter;
     r.f24 = 1;
+    return true;
+}
+
+// The battle-end pass's 004ae1d0, plus the port-only pair.
+// DEVIATION (#206): the pair gains the same unit's starting men and the men written to f14, so
+// growth's loss for the org is measured over the units that fought it.
+void recordUnitInOrg(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen, std::vector<bool>& named,
+                     const BattleUnit& u) {
+    if (!storeUnitInOrg(army.orgs, u)) return;
+    const size_t o = size_t(u.orgIdx);
+    const int men = menRecorded(u);
     growthMen[o].start += u.menAtStart;
     growthMen[o].end += men;
     named[o] = true;
@@ -176,8 +185,27 @@ std::vector<OrgGrowthMen> writeBackUnits(CampaignArmy& army, const BattleState& 
     // 004adf70's org pass calls 004ae0a0 for each level-2 org when [0x4ec18c] (the .SCF level=)
     // is 3 (4ae04b..4ae068; pins-writeback §1). That pass's vacate touches no field the aggregate
     // reads or writes, so running every aggregate before vacateStandIns is the same.
-    if (scenarioLevel == 3) aggregateBrigade(army, growthMen);
+    if (scenarioLevel == kRegimentScale) aggregateBrigade(army, growthMen);
     return growthMen;
+}
+
+void rebuildFightFlags(std::vector<OrgRecord>& orgs, const BattleState& state, int scenarioLevel) {
+    std::vector<int> unitOrgIdx;
+    for (const auto* units : {&state.units, &state.pendingReinforcements})
+        for (const BattleUnit& u : *units) unitOrgIdx.push_back(u.orgIdx);  // +0x08, the .UDT f1 org
+    // The port keeps removed units as slots in state.units, so the marks above cover them. The
+    // delete-time stores (0046c670 -> 004ae1d0) are recordMidBattleDeletes', which the mid-battle
+    // Armory runs after this; at closeEndedBattle the write-back repeats them for every slot.
+    armoryFightMarks(orgs, unitOrgIdx, scenarioLevel);
+}
+
+void recordMidBattleDeletes(std::vector<OrgRecord>& orgs, const BattleState& state) {
+    // 0046c670 calls 004ae1d0 at each in-play delete when g_EditorMode == 0 (bytes 46c6e4..46c6f3), so
+    // by a mid-battle Armory open every deleted unit's org holds its f14 (the men at the delete), f23
+    // and f24 = 1. The Armory's strip, expanded block and underline cap read f14 (pins-armory-paint
+    // §7; Stage 42 audit S1). Slot order stands in for the delete order (as writeBackUnits).
+    for (const BattleUnit& u : state.units)
+        if (state.removedFromRoster(u)) storeUnitInOrg(orgs, u);
 }
 
 void aggregateBrigade(CampaignArmy& army, std::vector<OrgGrowthMen>& growthMen) {

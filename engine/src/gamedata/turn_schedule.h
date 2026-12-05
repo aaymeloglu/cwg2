@@ -49,6 +49,11 @@ int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info);
 // do not duplicate" contract.
 int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
 
+// Stage 42: 004704a0(turn)'s year as an index from 1861 (pins-armory-logic.md §3), the Armory's
+// availability column: the first turn's date stepped once per turn through TURNTIME's slots and
+// the month lengths. Only the five STONES battles cross a year (Dec 31 1862, turn 26 is 1863).
+int yearIndexAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
+
 // The per-turn-advance ambience CUE row: TURNTIME.TXT's own column-2 raw
 // value (0..3) at `scheduleIndex`, translated into a gamedata/soundfx.h
 // SoundFxTable row index (Stage 7 Task 10 [RE]). state_AdvanceTurnCampaign

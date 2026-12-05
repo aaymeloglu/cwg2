@@ -126,10 +126,26 @@ void FontAtlas::drawText(IndexedFramebuffer& fb, int x, int y,
 
 void FontAtlas::drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
                                  std::string_view s, bool kern) const {
+    drawPreserve(fb, x, y, s, kern, nullptr);
+}
+
+void FontAtlas::drawTextPreserveClipped(IndexedFramebuffer& fb, int x, int y,
+                                        std::string_view s, int clipRight) const {
+    // 004d5760: `clip.right < cellW + x - 1` returns before any glyph (param_7 == 0).
+    if (clipRight < cellWidth_ + x - 1) return;
+    drawPreserve(fb, x, y, s, /*kern=*/true, &clipRight);
+}
+
+void FontAtlas::drawPreserve(IndexedFramebuffer& fb, int x, int y, std::string_view s,
+                             bool kern, const int* clipRight) const {
     int penX = x;
+    bool first = true;
     for (unsigned char c : s) {
         const Glyph& g = glyphs_[c];
         if (g.width == 0) continue;  // absent glyph: nothing drawn, no advance
+        // 004d5760's loop test, on the next glyph after an advance: width + pen - 1 <= clip.right.
+        if (clipRight && !first && g.width + penX - 1 > *clipRight) return;
+        first = false;
         // Before-blit kerning (guarded on pen x > 2, as the original).
         if (kern && penX > 2) penX -= kernBefore(c);
         // Blit the full cell (cellWidth wide), keeping each ink pixel's index.

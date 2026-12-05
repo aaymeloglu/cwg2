@@ -68,6 +68,7 @@ const char* phaseMusic(GamePhase p) {
         case GamePhase::Intro:    // intro movies carry their own soundtrack
         case GamePhase::Options:  // modal over a select screen — keep playing
         case GamePhase::CampaignEnd:  // Stage 39 lane C sets its track (pins-screens §3)
+        case GamePhase::Armory:       // id 13 is a four-tune list: ArmoryScreen::enter plays it
         case GamePhase::Battle:   // BattleScreen::enter() picks its own track
                                   // directly — the choice depends on side/
                                   // night (MUSIC.TXT's scroll-tune rows),

@@ -433,3 +433,48 @@ TEST_CASE("[INV, verified against the real FONTS.LBM] kSmallFontSpec's and "
     CHECK(cMatchesO(small, kSmallFontSpec.cellWidth));
     CHECK(cMatchesO(nameplate, kNameplateFontSpec.cellWidth));
 }
+
+// FUN_004d5760 with a clip rect (Stage 42, pins-armory-paint.md §3.1): the Armory's card names stop at the
+// last glyph whose width + pen - 1 fits the clip's right edge; capture 47 shows ".69 Farmer SB Musk".
+TEST_CASE("drawTextPreserveClipped [RE 004d5760] stops before the first glyph past the clip edge",
+          "[stage42]") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    FontAtlas f = FontAtlas::carve(sheet, kSmallFontSpec);
+    // Card 0: name at (0x18 + 5, 0x12 + 0x1e), clip right 0x18 + 0x71.
+    const int x = 0x1d, y = 0x30, right = 0x89;
+    IndexedFramebuffer clipped, expected;
+    clipped.clear(0);
+    expected.clear(0);
+    f.drawTextPreserveClipped(clipped, x, y, ".69 Farmer SB Musket", right);
+    f.drawTextPreserve(expected, x, y, ".69 Farmer SB Musk");
+    int differing = 0, inkPastEdge = 0;
+    for (int yy = 0; yy < IndexedFramebuffer::kHeight; ++yy)
+        for (int xx = 0; xx < IndexedFramebuffer::kWidth; ++xx) {
+            differing += clipped.pixel(xx, yy) != expected.pixel(xx, yy);
+            inkPastEdge += xx > right + f.glyphWidth('k') && clipped.pixel(xx, yy) != 0;
+        }
+    CHECK(differing == 0);
+    CHECK(inkPastEdge == 0);
+    // The width rule, not a pixel crop: 'e' would fit only if its width + pen - 1 <= right.
+    CHECK(x + f.textWidthPreserve(".69 Farmer SB Musk") + f.glyphWidth('e') - 1 > right);
+    CHECK(x + f.textWidthPreserve(".69 Farmer SB Mus") + f.glyphWidth('k') - 1 <= right);
+}
+
+TEST_CASE("drawTextPreserveClipped [RE 004d5760] draws nothing when the clip is narrower than one cell",
+          "[stage42]") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    FontAtlas f = FontAtlas::carve(sheet, kMenuFontSpec);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    // clip.right < cellW (10) + x - 1: returns before any glyph, even one that would fit.
+    f.drawTextPreserveClipped(fb, 100, 50, "i", 108);
+    int ink = 0;
+    for (int yy = 0; yy < IndexedFramebuffer::kHeight; ++yy)
+        for (int xx = 0; xx < IndexedFramebuffer::kWidth; ++xx) ink += fb.pixel(xx, yy) != 0;
+    CHECK(ink == 0);
+    // At clip.right == cellW + x - 1 the first glyph draws.
+    f.drawTextPreserveClipped(fb, 100, 50, "i", 109);
+    for (int yy = 0; yy < IndexedFramebuffer::kHeight; ++yy)
+        for (int xx = 0; xx < IndexedFramebuffer::kWidth; ++xx) ink += fb.pixel(xx, yy) != 0;
+    CHECK(ink > 0);
+}

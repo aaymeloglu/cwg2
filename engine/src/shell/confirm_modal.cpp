@@ -39,7 +39,6 @@ void ConfirmModal::layout(AppContext& ctx) {
     laidOut_ = true;
     const FontAtlas& font = *ctx.menuFont;
 
-    constexpr int kMinPanelW = 360;
     const int lineH = linePitch(font);
     constexpr int kMinBtnW = 72, kBtnH = 22, kGap = 12, kBtnGap = 16, kBtnTextPad = 12;
     // Wave 5 Task M: custom labels (e.g. "Just Artillery") can run longer
@@ -48,11 +47,11 @@ void ConfirmModal::layout(AppContext& ctx) {
     // button pair), and the panel widens to fit the pair if that would
     // otherwise overflow it. Every pre-existing "No"/"Yes" caller keeps the
     // exact prior 72px/360px geometry (both labels comfortably under the
-    // kMinBtnW floor).
+    // kMinBtnW floor; 360 is minPanelW_'s default).
     const int btnW = std::max({kMinBtnW, font.textWidth(leftLabel_) + kBtnTextPad,
                                font.textWidth(rightLabel_) + kBtnTextPad});
     const int pairW = 2 * btnW + kBtnGap;
-    const int panelW = std::max(kMinPanelW, pairW + 2 * kPad);
+    const int panelW = std::max(minPanelW_, pairW + 2 * kPad);
     const int textW = panelW - 2 * kPad;
     lines_ = wrapText(font, message_, textW);  // shared helper, font_atlas.h
 

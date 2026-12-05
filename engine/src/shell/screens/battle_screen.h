@@ -499,7 +499,7 @@ private:
     // keeps an unloadable, unidentified save from ever reaching disk.
     std::optional<std::string> requireScenarioStem(AppContext& ctx) const;
     // The overlay route a callback requests (pendingOverlay_; see the overlay section below).
-    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives, kOpenResult };
+    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives, kOpenResult, kOpenArmory };
     // Stage 9 Task 4: Save As AND the unnamed-quick-save fallback both land
     // here -- builds the live SaveGame snapshot (buildSaveGame() +
     // scenarioStem), then opens LoadSaveShellScreen in Save mode as this
@@ -573,6 +573,10 @@ private:
     void openCasualtyReport(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
     void openObjectivesReport(AppContext& ctx,
                               OverlayTransition returnTo = OverlayTransition::kOpenTent);
+    // Stage 42: the mid-battle, view-only Armory (pins-armory-screen.md §6.2-6.3), over a copy of the
+    // battle's org table with its fight marks rebuilt (rebuildFightFlags, plan ruling 7). From the tent
+    // its done returns to the tent; from Ctrl-W (kWeaponPurchase) to the battle.
+    void openArmory(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
     // Battle end (finishEndTurn's checkBattleEnd, a board exit that empties a side): grades the
     // battle, then, in a campaign, the string-651 save prompt (004c0800, pins-screens.md §2.11), else
     // the result screen directly. `end` supplies the win/lose reason for the turn-efficiency nudge;
@@ -583,7 +587,8 @@ private:
     // standalone, the second click returns to the main menu.
     void openResultScreen(AppContext& ctx);
     // Sets endGrade_/endTotalTurns_ for `end` (00430da0's grade, the human's perspective).
-    void gradeBattle(const BattleEndResult& end, int totalTurns);
+    // Stage 42: also endYearIndex_, the Armory's year at this turn (yearIndexAtTurn).
+    void gradeBattle(const GameDataPaths& paths, const BattleEndResult& end, int totalTurns);
     // The campaign record of the graded battle (endGrade_ must be set).
     CampaignBattleResult campaignBattleResult() const;
     // Assembles the 10-row report's inputs from the live BattleState (the
@@ -1012,7 +1017,10 @@ private:
     // the original's possible re-accumulation on a re-entry to 0x3d7 is not ported, pins-flow.md §2).
     std::optional<BattleGrade> endGrade_;
     int endTotalTurns_ = 1;
+    int endYearIndex_ = 0;
+    EarlyFinish endEarlyFinish_ = EarlyFinish::kNotEarly;  // gradeBattle's, for settleCapturedWeapons
     bool campaignRecorded_ = false;
+    bool capturedWeaponsSettled_ = false;  // 00430da0's tail, once per battle (openResultScreen)
     CampaignCalls campaignCalls_ = defaultCampaignCalls();
     static CampaignCalls defaultCampaignCalls();
     std::array<Color, 256> battlePalette_{};

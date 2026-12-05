@@ -60,7 +60,8 @@ int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const Fir
 CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double severity, int leaderArg,
                                    bool leaderRearBonus, int* casualtyAccumulator) {
     return applyCasualtySeverity(in.state, victimIdx, severity, casualtyAccumulator,
-                                 leaderArgFor(in.testSeam, leaderArg), leaderRearBonus, in.tables.unitTypes, in.rng);
+                                 leaderArgFor(in.testSeam, leaderArg), leaderRearBonus, in.tables.unitTypes,
+                                 in.tables.weapons, in.rng);
 }
 
 ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,

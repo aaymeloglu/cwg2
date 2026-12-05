@@ -1,0 +1,25 @@
+== 2026-12-04 20:02 at 5652da5 (lane B)
+baseline [stage42]: 11 test cases pass
+casualty-site-dropped: killed by armory_money_test.cpp
+wrapper-site-dropped: killed by armory_money_test.cpp
+standin-site-dropped: killed by armory_money_test.cpp
+men-after-removal: killed by armory_money_test.cpp
+wrapper-mode-ignores-adjacency: killed by armory_money_test.cpp
+capturer-is-victim: killed by armory_money_test.cpp
+scale-factors-swapped: killed by armory_money_test.cpp
+pool-add-dropped: killed by armory_money_test.cpp
+settle-once-guard-removed: killed by armory_money_test.cpp
+settle-loses-early-finish: killed by armory_money_test.cpp
+== 2026-12-04 20:13 at 2cd0d45 (lane B)
+baseline [stage42]: 11 test cases pass
+casualty-site-dropped: killed by armory_money_test.cpp
+wrapper-site-dropped: killed by armory_money_test.cpp
+standin-site-dropped: killed by armory_money_test.cpp
+men-after-removal: killed by armory_money_test.cpp
+wrapper-mode-ignores-adjacency: killed by armory_money_test.cpp
+capturer-is-victim: killed by armory_money_test.cpp
+scale-factors-swapped: killed by armory_money_test.cpp
+pool-add-dropped: killed by armory_money_test.cpp
+settle-once-guard-removed: killed by armory_money_test.cpp
+settle-loses-early-finish: killed by armory_money_test.cpp
+settle-after-report-inputs: killed by armory_money_test.cpp

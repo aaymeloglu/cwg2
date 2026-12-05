@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <unordered_map>
 #include <vector>
 
 #include "gamedata/branch_rank.h"
@@ -40,6 +42,21 @@ struct ArmyTables {
 };
 ArmyTables loadArmyTables(const GameDataPaths& paths);
 
+// The .ORG f20 echelon levels (org +0xd4). In their own namespace: tests use these names for org indices.
+namespace org_level {
+inline constexpr int kCorps = 0, kDivision = 1, kBrigade = 2, kRegiment = 3;
+}  // namespace org_level
+// The .SCF level= scales ([0x4ec18c]): brigade-scale and regiment-scale battles.
+inline constexpr int kBrigadeScale = 2, kRegimentScale = 3;
+
+// 00408b70's org joins by id (unit +0x08; org +0x94/+0x9c/+0xa4): the LAST org with the id, as its
+// loops have no break. Shared by the reload, growth and the Armory.
+std::unordered_map<int, int> lastOrgIndexById(const std::vector<OrgRecord>& orgs);
+// Each org's resolved corps, division and brigade indices (+0x94, +0x9c, +0xa4) from f15/f16/f17
+// through lastOrgIndexById. Port bound: an id naming no org leaves the original's index as it was;
+// here it is -1, and every reader skips it. Every shipped ancestor resolves (pins-interlude §3.1).
+std::vector<std::array<int, 3>> orgAncestorIndices(const std::vector<OrgRecord>& orgs);
+
 // One row of g_WeaponTable: the WEAPON.TXT rows whose atoi is 1..9999, compacted in file order
 // (00406960; pins-reload §5 item 8). Its index is not the port's SpreadTable row index.
 struct CompactWeapon {
@@ -47,6 +64,11 @@ struct CompactWeapon {
     int side = 0;        // +0x04 Side
     int unitTypeId = 0;  // +0x08 UnitType (col 2)
     int fullSupply = 0;  // +0x68 Full Supply (col 8)
+    // Stage 42 (pins-armory-logic.md §2): the Armory's columns.
+    int bulletCost = 0;         // +0x6c Supply Cost (col 9)
+    int cost = 0;               // +0x70 Weapon Cost (col 10)
+    std::array<int, 5> avail{}; // +0x78.. the 1861..1865 columns (cols 12..16), percent
+    int tableRow = -1;          // this weapon's row in SPREAD/WEAPON.TXT, for the painter's other columns
 };
 std::vector<CompactWeapon> compactWeapons(const SpreadTable& weapons);
 
@@ -89,6 +111,9 @@ void mergeLeaders(CampaignArmy& army, const std::vector<LeaderRecord>& next, Rel
 // built over the army with no units, so no org has a unit; then folded back through
 // foldBattleIntoArmy (rules/campaign_writeback.h). An f18 id naming no leader row stays occupied.
 void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng);
+
+// 00408b70's weapon join by id: the first compactWeapons row with the id (it breaks), or -1.
+int firstWeaponRowById(const std::vector<CompactWeapon>& weapons, int id);
 
 // Org +0x60, each org's index into compactWeapons: 00408b70's weapon join by f4, first match (it
 // breaks); -1 when f4 names no row. The original re-derives it at every resolve. Regeneration

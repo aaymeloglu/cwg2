@@ -1,0 +1,40 @@
+== 2026-12-04 20:11 at 20be449 (lane C, seam stubs)
+baseline [stage42]~[stage42-merge]: 29 test cases pass
+cascade-while-held: killed by armory_screen_test.cpp
+mid-battle-purchase-allowed: killed by armory_screen_test.cpp
+no-399-between-battles: killed by armory_screen_test.cpp
+dismiss-no-sfx4: killed by armory_screen_test.cpp
+tips-every-open: killed by armory_screen_test.cpp
+tips-no-pref-write: killed by armory_screen_test.cpp
+== 2026-12-04 20:14 at c049753 (lane C, seam stubs)
+baseline [stage42]~[stage42-merge]: 29 test cases pass
+cascade-while-held: killed by armory_screen_test.cpp
+mid-battle-purchase-allowed: killed by armory_screen_test.cpp
+no-399-between-battles: killed by armory_screen_test.cpp
+dismiss-no-sfx4: killed by armory_screen_test.cpp
+tips-every-open: killed by armory_screen_test.cpp
+tips-no-pref-write: killed by armory_screen_test.cpp
+== 2026-12-04 20:17 at 2c85b83 (lane C, seam stubs)
+baseline [stage42]~[stage42-merge]: 30 test cases pass
+cascade-while-held: killed by armory_screen_test.cpp
+mid-battle-purchase-allowed: killed by armory_screen_test.cpp
+no-399-between-battles: killed by armory_screen_test.cpp
+dismiss-no-sfx4: killed by armory_screen_test.cpp
+tips-every-open: killed by armory_screen_test.cpp
+tips-no-pref-write: killed by armory_screen_test.cpp
+armory-close-keeps-palette: killed by armory_screen_test.cpp
+== 2026-12-04 20:36 at 13363e3 (lane C merged with A and B)
+baseline [stage42]: 58 test cases pass
+== 2026-12-04 20:36 at 13363e3 (lane C merged with A and B)
+baseline [stage42]: 58 test cases pass
+cascade-while-held: killed by armory_screen_test.cpp
+mid-battle-purchase-allowed: killed by armory_screen_test.cpp
+no-399-between-battles: killed by armory_screen_test.cpp
+dismiss-no-sfx4: killed by armory_screen_test.cpp
+tips-every-open: killed by armory_screen_test.cpp
+tips-no-pref-write: killed by armory_screen_test.cpp
+armory-close-keeps-palette: killed by armory_screen_test.cpp
+button-up-under-modal-keeps-hold: killed by armory_screen_test.cpp
+right-button-up-releases: killed by armory_screen_test.cpp
+tap-no-step: killed by armory_screen_test.cpp
+replay-drops-queue: killed by armory_screen_test.cpp

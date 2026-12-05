@@ -48,6 +48,10 @@ struct Prefs {
     int scrollSpeed = 0;
     int moveSpeed = 0;
 
+    // Stage 42: civilwar.ini [main] hideWPInstructions (pins-armory-screen.md §5.1). The Armory's tips
+    // modal (string 721) shows while this is false; answering No sets it (00486b50's write).
+    bool hideWPInstructions = false;
+
     // ~/Library/Application Support/CWG2/prefs.ini (macOS-idiomatic). Falls back
     // to "prefs.ini" in the cwd if $HOME is unset.
     static std::filesystem::path defaultPath();

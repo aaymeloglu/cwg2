@@ -30,6 +30,7 @@ void checkCapturedDefaults(const Prefs& p) {
     CHECK(p.autoResolutionSwitching);
     CHECK(p.scrollSpeed == 0);
     CHECK(p.moveSpeed == 0);
+    CHECK_FALSE(p.hideWPInstructions);  // Stage 42: the Armory's tips show until answered No
 }
 
 }  // namespace
@@ -64,6 +65,7 @@ TEST_CASE("save then load round-trips every field") {
     w.autoResolutionSwitching = false;
     w.scrollSpeed = 75;
     w.moveSpeed = 150;
+    w.hideWPInstructions = true;
     REQUIRE(w.save(path));
 
     const Prefs r = Prefs::load(path);
@@ -81,6 +83,7 @@ TEST_CASE("save then load round-trips every field") {
     CHECK_FALSE(r.autoResolutionSwitching);
     CHECK(r.scrollSpeed == 75);
     CHECK(r.moveSpeed == 150);
+    CHECK(r.hideWPInstructions);
 }
 
 TEST_CASE("save creates missing parent directories") {

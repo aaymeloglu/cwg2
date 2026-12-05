@@ -71,10 +71,6 @@ const char* CommandTentScreen::backdropArtName(int side) {
     return side == 1 ? "UCOMMAND.LBM" : "CCOMMAND.LBM";
 }
 
-const char* CommandTentScreen::armoryNotice() {
-    return "The Armory is not yet implemented in this port.";
-}
-
 CommandTentScreen::CommandTentScreen(int playerSide) : side_(playerSide) {}
 
 void CommandTentScreen::enter(AppContext& ctx) {
@@ -106,9 +102,7 @@ void CommandTentScreen::route(AppContext& ctx, TentHotspot h) {
             if (onCasualty_) onCasualty_(ctx);
             break;
         case TentHotspot::kArmory:
-            // Andy's scope ruling: Armory DEFERRED -- a visible not-implemented
-            // notice, not silent.
-            if (ctx.screens) ctx.screens->showNotice(ctx, armoryNotice());
+            if (onArmory_) onArmory_(ctx);
             break;
         case TentHotspot::kNone:
             break;

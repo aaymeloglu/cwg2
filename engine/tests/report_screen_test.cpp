@@ -31,8 +31,8 @@ LossTotals makeLosses() {
     l.leadersWounded = {5, 4};
     l.deserted = {6, 7};
     l.eliminated = {9, 10};        // "Men Surrendered" row source
-    l.supplyCaptured = {0, 0};     // honest zero-placeholder
-    l.weaponCostCaptured = {0, 0}; // honest zero-placeholder
+    l.supplyCaptured = {11, 12};
+    l.weaponCostCaptured = {1041, 26877};  // capture 60's endgame pair
     return l;
 }
 
@@ -92,8 +92,10 @@ TEST_CASE("report row values come from the right accumulator and side column") {
     CHECK(r[3].conf == 5);   // Leaders Wounded
     CHECK(r[4].conf == 6);   // Men Deserted
     CHECK(r[5].conf == 9);   // Men Surrendered <- eliminated set
-    CHECK(r[6].conf == 0);   // Supply Captured: honest zero
-    CHECK(r[7].conf == 0);   // Weapon Cost Captured: honest zero
+    CHECK(r[6].conf == 11);  // Supply Captured
+    CHECK(r[6].uni == 12);
+    CHECK(r[7].conf == 1041);  // Weapon Cost Captured
+    CHECK(r[7].uni == 26877);
 }
 
 TEST_CASE("the VP row is two distinct sources across mid-battle vs endgame") {

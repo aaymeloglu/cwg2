@@ -22,6 +22,7 @@
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
 #include "ui/leader_portrait.h"
+#include "ui/unit_panel_art.h"
 
 namespace cwg2 {
 
@@ -65,6 +66,8 @@ UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const Spre
 }
 
 namespace {
+
+using namespace unit_panel_art;
 
 // Stage 11 Task 5: the mode/orders icon's own SCRNPART.LBM cells (orders.md
 // "1b. Charge" §2's own pin, sheet_'s coordinate space) -- all 0x4a x 0x19
@@ -346,93 +349,11 @@ constexpr uint8_t kInkGold = 126;
 // Draw offsets are relative to the stat sub-rect origin (0049d120); index
 // [0]/[1] = left (Confederate) / right (Union) panel.
 
-// Panel digits: render_BuildFontFixed(FONTS.LBM, x, 0x19, 6, 8), digits 0-9
-// then a blank cell. Three strips share the glyph shapes (0049fa20:24-25): black
-// at x 0 (DAT_005e0640), olive at 0x92 (DAT_005f44dc) and red at 0xdb
-// (DAT_005f4d64), the last two for the leader box's deltas.
-constexpr int kDigitSrcY = 0x19, kDigitW = 6, kDigitH = 8, kDigitBlankCell = 10;
-constexpr int kDigitStripX = 0, kOliveDigitStripX = 0x92, kRedDigitStripX = 0xdb;
+// The strip's, expanded block's, leader box's and sabres' cuts and helpers live in
+// ui/unit_panel_art.h (hoisted for the Armory, Stage 42).
 
-// WEAPPART.LBM (FUN_00455140): opaque 20x52 cells; night rows sit below day.
-constexpr int kWeapCellW = 20, kWeapCellH = 52;
-constexpr int kFigurineDayY = 0xbb, kFigurineNightY = 0xf0;
-constexpr int kCardDayY = 0x139, kCardNightY = 0x16e;
-constexpr int kCardsPerRow = 13;
-enum Figurine { kOrgFig, kHealthFig, kMoraleFig };
-// DAT_004f2d18/10/08 (panel 0), DAT_004f2d50/48/40 (panel 1).
-constexpr int kFigurineGroupX[2][3] = {{0, 80, 160}, {240, 320, 400}};
-constexpr int kCardBaseX[2] = {0, 0x104};  // DAT_004f2d20 / DAT_004f2d58
-
-// SCRNPART.LBM cells (FUN_004554b0), all opaque except the supply pips.
-// Stat-block plate, [side][state - 1]: DAT_004f2cb4[base + state], base 0 left,
-// 3 right; state 1 compact, 2 expanded. Opaque.
-struct CellXY { int x, y; };
-constexpr CellXY kPlateSrc[2][2] = {{{0x91, 0x99}, {0x122, 0x99}}, {{0, 0xd5}, {0x91, 0xd5}}};
-constexpr int kPlateW = 0x91, kPlateH = 0x3c;
-constexpr int kIconSrcX[2] = {0x228, 0x244};  // DAT_004f2ce4.. / DAT_004f2cf0..
-constexpr int kIconW = 28;
-struct IconCell { int srcY, h, dstY; };
-constexpr IconCell kIconCells[3] = {{0x5f, 18, 4}, {0x71, 17, 0x16}, {0x82, 17, 0x27}};  // boot, supply, rifleman
-constexpr int kStripCellSrcY = 0x5f;
-constexpr int kMeterFrameSrcX = 0x260, kMeterFrameW = 3, kMeterFrameH = 52;  // DAT_004f2cfc/d00
-constexpr int kMeterFillSrcX = 0x266;  // + 3 * tier: DAT_004f2d74/d78/d7c, 3x1
-constexpr int kStrengthEffSrcX = 0x270, kStrengthMenSrcX = 0x274, kStrengthW = 4;  // DAT_004f2d80/d84
-constexpr int kPipSrcY = 0x60, kPipW = 5, kPipH = 12;
-constexpr int kPipFullSrcX[2] = {0x266, 0x273};    // DAT_004f2d9c / DAT_004f2da0
-constexpr int kPipSingleSrcX[2] = {0x26b, 0x278};  // DAT_004f2d98 / DAT_004f2da4
-
-// ui_DrawUnitStatBlock draw list.
-constexpr int kIconDstX = 3;
-constexpr int kMpX = 0, kMpY = 7, kFpX = 10, kFpY = 0x2f;
-constexpr int kCardX = 0x73, kCardY = 4, kStrengthNumX = 0x73, kStrengthNumY = 0x30;
-constexpr int kFigurineX[3] = {0x20, 0x3c, 0x58};  // org, health, morale
-constexpr int kFigurineY = 4;
-constexpr int kPipX = 7, kPipY = 0x1a, kPipFullStep = 5, kPipSingleStep = 3;
-constexpr int kMeterX[3] = {0x35, 0x51, 0x6d};  // org, health, morale (FUN_0049c3f0)
-constexpr int kMeterFrameY = 4, kMeterBaseY = 0x37;
-constexpr int kStrengthBarX = 0x88, kStrengthBarBaseY = 0x2e;  // FUN_0049c310
-constexpr int kStrengthBarFull = 84;
-constexpr int kMovePointsHidden = 20000;  // MP draws only below this
-
-// ui_DrawUnitStatBlockExpanded (0049c5e0) draw list, unit-panel-strip.md
-// "Expanded view (Stage 32 pins)". WEAP_SML.LBM (ui_LoadWeaponPortraits
-// 0049a820): 63 cells of 128x19, cell i at (128*(i/21), 19*(i%21)), colour 0 keyed.
-constexpr int kWeapSmlCellW = 128, kWeapSmlCellH = 19, kWeapSmlRows = 21, kWeapSmlCells = 63;
-constexpr int kWeapPicX = 3, kWeapPicY = 4;
-constexpr int kWeapNameX = 0x26, kWeapUpperY = 5, kWeapLowerY = 0xe;
-constexpr int kWeapNumX = 0x8d;  // align 2
-// Labels (STRINGTABLE ids 425, 427-434; small font, align 0) and values (panel
-// digits, right-aligned in `width` cells).
-struct ExpandedStat {
-    const char* label;  // string id in the comment
-    int labelX, labelY, valueX, width;
-};
-constexpr ExpandedStat kOrgStat{"Org", 6, 0x1b, 0x1e, 2};           // 425, stat7
-constexpr ExpandedStat kHlthStat{"Hlth", 6, 0x25, 0x1e, 2};         // 427, stat8
-constexpr ExpandedStat kMorStat{"Mor", 6, 0x2f, 0x1e, 2};           // 428, stat9
-constexpr ExpandedStat kQualStat{"Qual", 0x2e, 0x1b, 0x49, 2};      // 429, stat10
-constexpr ExpandedStat kExpStat{"Exp", 0x61, 0x1b, 0x77, 2};        // 430, stat11
-constexpr ExpandedStat kMenStat{"#Men", 0x2e, 0x25, 0x4f, 4};       // 431, origMen
-constexpr int kMenNowX = 0x73;                                      //      then men
-constexpr ExpandedStat kMpStat{"MP", 0x2e, 0x2f, 0x3f, 2};          // 432, movePoints < 20000
-constexpr ExpandedStat kSpStat{"SP", 0x51, 0x2f, 0x5f, 2};          // 433, supply
-constexpr ExpandedStat kFpStat{"FP", 0x71, 0x2f, 0x7f, 2};          // 434, fire estimate
-// Underlines: the value's digit count in '-' at (+0x1d, value y + 4).
-constexpr int kUnderlineX = 0x1d, kUnderlineDy = 4;
-
-// Portrait row plate, [side][state - 1]: SCRNPART 69x58 opaque cells at x 0x45*i,
-// y 0x5f (004554b0, DAT_004f2cac), base 0 left / 3 right, drawn by FUN_0049afd0
-// at the sub-rect origin. State 1 (cells 1/4) sits under the compact portrait,
-// which FUN_0049c080 blits at +2,+2; state 2 (cells 2/5) under the leader box.
-constexpr CellXY kPortraitPlateSrc[2][2] = {{{0x45, 0x5f}, {0x8a, 0x5f}}, {{0x114, 0x5f}, {0x159, 0x5f}}};
-constexpr int kPortraitPlateW = 0x45, kPortraitPlateH = 0x3a;
 constexpr int kCellInset = 2;  // the portrait and the terrain thumbnail (FUN_0049b890) sit at +2,+2
-// Leader box (FUN_0049ba10), relative to the portrait rect origin. Labels are
-// strings 424-427, align 2 at +0x20; values w2 at +0x22; Hlth has no delta.
-constexpr int kLeaderBoxLabelX = 0x20, kLeaderBoxValueX = 0x22;
-constexpr int kLeaderBoxRowY[4] = {5, 0x10, 0x1b, 0x26};  // Infl, Org, Loyl, Hlth
-constexpr const char* kLeaderBoxLabels[4] = {"Infl", "Org", "Loyl", "Hlth"};
-// Its pips (FUN_0049bf60, pins-gaps §2.2; unit-panel-strip.md "Leader box"): 8x8 SCRNPART cells,
+// The leader box's pips (FUN_0049bf60, pins-gaps §2.2; unit-panel-strip.md "Leader box"): 8x8 SCRNPART cells,
 // colour 0 keyed, the same for both panels. Big (0x19f, 0x60), id DAT_004f2db8, from +10 stepping 8
 // (49bfbd, 49bffb); then the cursor backs up 2 (49c017) and small (0x1a7, 0x60), id DAT_004f2dbc,
 // step 7 (49c053). All at y +0x2e (49bff3, 49c04b).
@@ -447,14 +368,9 @@ constexpr int kLeaderPipBigStep = 8, kLeaderPipBackUp = 2, kLeaderPipSmallStep =
 constexpr CellXY kTerrainPlateSrc[2][2] = {{{0x4b, 0x111}, {0x96, 0x111}}, {{0x12c, 0x111}, {0x177, 0x111}}};
 constexpr int kTerrainPlateW = 0x4b, kTerrainPlateH = 0x22;
 
-// Leader-rating sabres (FUN_0049d7e0), relative to the portrait rect origin:
-// 18x10 SCRNPART cells, colour 0 keyed (004554b0:91-94 flag 1), [side] = full /
-// half (DAT_004f2d88/8c left, DAT_004f2d90/94 right). Drawn at x +0x30 from
-// y +0x2e upward, 0xb apart: full marks first, then the half.
-constexpr CellXY kSabreFullSrc[2] = {{0x1f0, 0x5f}, {0x216, 0x5f}};
-constexpr CellXY kSabreHalfSrc[2] = {{0x1de, 0x5f}, {0x204, 0x5f}};
-constexpr int kSabreW = 0x12, kSabreH = 10;
-constexpr int kSabreX = 0x30, kSabreFirstY = 0x2e, kSabreStepY = 0xb;
+// Leader-rating sabres (FUN_0049d7e0), relative to the portrait rect origin: drawn at x +0x30
+// from y +0x2e upward, 0xb apart (kSabreStepY): full marks first, then the half.
+constexpr int kSabreX = 0x30, kSabreFirstY = 0x2e;
 
 // Expanded terrain view (FUN_0049b420), relative to the terrain rect origin:
 // FUN_004d5760 (preserve ink, kerned) at x +7, lines at y +4 / +0xc / +0x14.
@@ -496,41 +412,6 @@ void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
     for (int y = y0; y < y1; ++y) {
         for (int x = x0 + ((x0 + y) & 1); x < x1; x += 2) fb.putPixel(x, y, 0);
     }
-}
-
-// FUN_004d6520: pads `width - len` blank cells on the left, then one cell per
-// character; non-digits take the blank cell. Colour 0 is transparent (the
-// oracle shows the icon art between the strokes).
-// `stripX` picks the digit strip (kDigitStripX and siblings).
-void drawPanelNumber(IndexedFramebuffer& fb, const FontAtlas& digits, int x, int y, int value,
-                     int width, int stripX = kDigitStripX) {
-    const std::string text = std::to_string(value);
-    int penX = x + std::max(0, width - int(text.size())) * kDigitW;
-    for (const char c : text) {
-        const int cell = std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : kDigitBlankCell;
-        digits.drawSheetRect(fb, stripX + cell * kDigitW, kDigitSrcY, kDigitW, kDigitH, penX, y);
-        penX += kDigitW;
-    }
-}
-
-// FUN_004d5bc0 align 2 (FUN_004d5cb0): the right bound is x - 1 and the pen
-// starts at bound - the glyph-width sum; preserve ink, no kerning.
-void drawTextRightAligned(IndexedFramebuffer& fb, const FontAtlas& font, int x, int y, const std::string& s) {
-    font.drawTextPreserve(fb, x - 1 - font.textWidth(s), y, s, /*kern=*/false);
-}
-
-// FUN_00479fd0 with step -1: (value+1)/2 one-row stamps of a fill cell,
-// bottom-up from baseY. Nothing for value <= 0.
-void stampVerticalBar(IndexedFramebuffer& fb, const IndexedImage& sheet, int srcX, int w,
-                      int value, int x, int baseY) {
-    if (value <= 0) return;
-    const int rows = (value + 1) / 2;
-    for (int i = 0; i < rows; ++i) blitImageRect(fb, sheet, srcX, kStripCellSrcY, w, 1, x, baseY - i);
-}
-
-// FUN_0049c310's scale: value * 84 / origMen, 84 when origMen == 0.
-int strengthBarValue(int value, int origMen) {
-    return origMen == 0 ? kStrengthBarFull : value * kStrengthBarFull / origMen;
 }
 
 // Shared shape of the three figurine ladders: tier by inclusive upper bound,
@@ -607,7 +488,10 @@ LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit) 
 LeaderRatingMarks leaderRatingMarks(const LeaderBoxStats& box) {
     // fmul [0x4ea558] (0.1), __ftol (truncates), * 10, clamp 0..1000.
     const int sum = 4 * box.value[0] + 3 * (box.value[1] + box.value[2]);
-    const int v = std::clamp(int(double(sum) * 0.1) * 10, 0, 1000);
+    return ratingMarksOf(std::clamp(int(double(sum) * 0.1) * 10, 0, 1000));
+}
+
+LeaderRatingMarks ratingMarksOf(int v) {
     LeaderRatingMarks marks;
     marks.full = v * 10 / 2000;
     marks.half = v - 200 * marks.full > 99;

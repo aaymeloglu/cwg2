@@ -923,7 +923,7 @@ TEST_CASE("resolveAttack: a Specialist attacking a hex holding a DEAD artillery 
     int dummyRoleCasualties = 0;
     FixedRng rngKill(50);
     applyCasualtySeverity(st, /*unitIdx=*/1, /*severity=*/1.0, &dummyRoleCasualties, /*arrivalHexOrSentinel=*/0,
-                          /*rearAttack=*/false, unitTypes, rngKill);
+                          /*rearAttack=*/false, unitTypes, weapons, rngKill);
     REQUIRE(st.units[1].men == 0);
 
     // PRE-FIX-FAIL (evictUnit reverted): unitsAt(1) still returns [artillery,

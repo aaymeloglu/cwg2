@@ -1,0 +1,29 @@
+== 2026-12-04 20:18 at 72100a9 (lane D, seam stubs)
+baseline [stage42]: 16 test cases pass
+dev23-reverted: killed by armory_paint_test.cpp
+outline-red-over-white: killed by armory_paint_test.cpp
+pips-left-to-right: killed by armory_paint_test.cpp
+trade-in-zero-orange: killed by armory_paint_test.cpp
+sabre-no-health: killed by armory_paint_test.cpp
+== 2026-12-04 20:21 at d7543b4 (lane D, seam stubs)
+baseline [stage42]: 19 test cases pass
+dev23-reverted: killed by armory_paint_test.cpp
+outline-red-over-white: killed by armory_paint_test.cpp
+pips-left-to-right: killed by armory_paint_test.cpp
+trade-in-zero-orange: killed by armory_paint_test.cpp
+sabre-no-health: killed by armory_paint_test.cpp
+== 2026-12-04 20:24 at 6307d35 (lane D, seam stubs)
+baseline [stage42]: 19 test cases pass
+dev23-reverted: killed by armory_paint_test.cpp
+outline-red-over-white: killed by armory_paint_test.cpp
+pips-left-to-right: killed by armory_paint_test.cpp
+trade-in-zero-orange: killed by armory_paint_test.cpp
+sabre-no-health: killed by armory_paint_test.cpp
+== 2026-12-04 20:46 at bf4093a (lane D, seam stubs)
+baseline [stage42]: 24 test cases pass
+dev23-reverted: killed by armory_paint_test.cpp
+outline-red-over-white: killed by armory_paint_test.cpp
+pips-left-to-right: killed by armory_paint_test.cpp
+trade-in-zero-orange: killed by armory_paint_test.cpp
+strips-in-every-mode: killed by armory_paint_test.cpp
+sabre-no-health: killed by armory_paint_test.cpp

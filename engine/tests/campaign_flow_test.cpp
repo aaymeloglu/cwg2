@@ -96,8 +96,8 @@ TEST_CASE("campaign flow: not found shows a notice, clears the campaign and retu
     CHECK(screens.lastRequested == GamePhase::MainMenu);
 }
 
-TEST_CASE("campaign flow: a next battle that cannot be loaded ends the campaign at the hospital report's done",
-          "[stage39-c][stage40]") {
+TEST_CASE("campaign flow: a next battle that cannot be loaded ends the campaign at the Armory's done",
+          "[stage39-c][stage40][stage42]") {
     AppContext ctx{};  // no corpus: every stem lookup misses
     RecordingScreenManager screens;
     ctx.screens = &screens;
@@ -111,7 +111,12 @@ TEST_CASE("campaign flow: a next battle that cannot be loaded ends the campaign 
     CHECK(screens.lastRequested == GamePhase::HospitalReport);
     CHECK_FALSE(screens.noticeShown);
 
-    continueAfterHospitalReport(ctx);  // the reload's file read finds no such battle
+    continueAfterHospitalReport(ctx);  // growth, then the Armory: the reload has not run yet
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(screens.lastRequested == GamePhase::Armory);
+    CHECK_FALSE(screens.noticeShown);
+
+    leaveArmory(ctx);  // 399's Yes: the reload's file read finds no such battle
     CHECK_FALSE(ctx.campaign.has_value());
     CHECK(ctx.pendingBattle == nullptr);
     CHECK(screens.noticeShown);
@@ -139,6 +144,16 @@ TEST_CASE("campaign flow: the hospital report's done on a run with nothing to co
             CHECK(screens.noticeShown);
             CHECK(screens.noticeText.find("no ended battle") != std::string::npos);
             CHECK(screens.lastRequested == GamePhase::MainMenu);
+
+            // The Armory's done on such a run: the same (Stage 42).
+            RecordingScreenManager screens2;
+            ctx.screens = &screens2;
+            ctx.campaign = handRun(0, stem);
+            leaveArmory(ctx);
+            CHECK_FALSE(ctx.campaign.has_value());
+            CHECK(ctx.pendingBattle == nullptr);
+            CHECK(screens2.noticeText.find("no ended battle") != std::string::npos);
+            CHECK(screens2.lastRequested == GamePhase::MainMenu);
         }
     }
 }
@@ -257,6 +272,8 @@ TEST_CASE("campaign flow: a choice commit runs the battle end; an unloadable ste
     CHECK_FALSE(screens.noticeShown);
 
     continueAfterHospitalReport(ctx);
+    CHECK(screens.lastRequested == GamePhase::Armory);
+    leaveArmory(ctx);
     CHECK_FALSE(ctx.campaign.has_value());
     CHECK(screens.noticeShown);
     CHECK(screens.lastRequested == GamePhase::MainMenu);
@@ -301,8 +318,8 @@ TEST_CASE("campaign flow: battle 1 seats the human on the run's side and seeds t
     }
 }
 
-TEST_CASE("campaign flow: the hospital report's done stages the next battle over the carried army",
-          "[corpus][stage40]") {
+TEST_CASE("campaign flow: the Armory's done stages the next battle over the carried army",
+          "[corpus][stage40][stage42]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     AppContext ctx{};
     ctx.paths = GameDataPaths{corpusRoot()};
@@ -314,7 +331,12 @@ TEST_CASE("campaign flow: the hospital report's done stages the next battle over
     ctx.campaign->army.leaders[0].health = 37;
     const int carriedId = ctx.campaign->army.leaders[0].id;
 
-    continueAfterHospitalReport(ctx);
+    continueAfterHospitalReport(ctx);  // growth, then the Armory
+    CHECK(screens.lastRequested == GamePhase::Armory);
+    REQUIRE(ctx.campaign.has_value());
+    CHECK(ctx.campaign->endedBattle.has_value());  // parked until the reload
+    CHECK(ctx.pendingBattle == nullptr);
+    leaveArmory(ctx);
     INFO(screens.noticeText);
     CHECK_FALSE(screens.noticeShown);
     CHECK(screens.lastRequested == GamePhase::Briefing);
@@ -467,6 +489,8 @@ TEST_CASE("campaign flow: the battle end, then growth at the done, then the relo
     routeCampaignAdvance(ctx, adv);
     REQUIRE(screens.lastRequested == GamePhase::HospitalReport);
     continueAfterHospitalReport(ctx);
+    REQUIRE(screens.lastRequested == GamePhase::Armory);
+    leaveArmory(ctx);
     INFO(screens.noticeText);
     REQUIRE_FALSE(screens.noticeShown);
     REQUIRE(ctx.campaign.has_value());

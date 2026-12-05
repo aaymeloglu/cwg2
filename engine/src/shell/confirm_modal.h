@@ -50,6 +50,13 @@ public:
         styleOverride_ = style;
         bodyInk_ = bodyInk;
     }
+    // Stage 42: a wider panel for a long prompt that carries its own line breaks (the Armory's
+    // 26-line tips text, string 721; pins-armory-screen.md §5.1). The default is 360 px. Set before
+    // the first render.
+    void setPanelWidth(int width) { minPanelW_ = width; }
+    // The laid-out panel (empty before the first render), for tests.
+    Rect panelRect() const { return panel_; }
+    size_t lineCount() const { return lines_.size(); }
 
 private:
     void layout(AppContext&);
@@ -67,6 +74,7 @@ private:
     bool confirmed_ = false;
     const WidgetStyle* styleOverride_ = nullptr;
     uint8_t bodyInk_ = 0;
+    int minPanelW_ = 360;
 };
 
 }  // namespace cwg2

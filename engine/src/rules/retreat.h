@@ -57,8 +57,9 @@ bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexI
 // this function never collapses a unit (resolveMoraleOutcome collapses a rout
 // before calling it; the half-start sweep's units are already routed).
 // Otherwise findRetreatHex; a result that is the unit's own hex, or none,
-// means trapped: the unit's men go to losses.eliminated, it is removed from
-// the board and its outcome code becomes 5 (498e1f). A found hex moves the
+// means trapped: the unit's men go to losses.eliminated, its enemy is credited
+// their weapon cost (captureWeaponCost, mode 2 for this stand-in), it is removed
+// from the board and its outcome code becomes 5 (498e1f). A found hex moves the
 // unit and clears its facing history; nothing else -- this public entry is the
 // half-start sweep's stand-in for 00497760 (WATCH S15-B5). The 00498be0 found
 // branch proper (supply, morale refresh, dug-in, class formation rule) runs
