@@ -55,6 +55,8 @@ int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int 
     return ((info.firstTurn.hour + steps) % numTurns + numTurns) % numTurns;
 }
 
+int yearIndexAtTurn(const GameDataPaths&, const ScenarioInfo& info, int) { return info.firstTurn.year - 1861; }
+
 std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int scheduleIndex) {
     switch (turnSchedulePeriod(paths, scheduleIndex).value_or(0)) {
         case 1: return kSoundFxNightRow;

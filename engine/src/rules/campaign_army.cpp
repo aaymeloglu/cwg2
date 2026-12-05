@@ -219,12 +219,20 @@ ArmyTables loadArmyTables(const GameDataPaths& paths) {
 std::vector<CompactWeapon> compactWeapons(const SpreadTable& weapons) {
     const int id = findColumn(weapons, "ID"), side = findColumn(weapons, "Side");
     const int type = findColumn(weapons, "UnitType"), supply = findColumn(weapons, "Full Supply");
+    const int bullet = findColumn(weapons, "Supply Cost"), cost = findColumn(weapons, "Weapon Cost");
+    std::array<int, 5> year{};
+    for (int y = 0; y < 5; ++y) year[size_t(y)] = findColumn(weapons, std::to_string(1861 + y).c_str());
     std::vector<CompactWeapon> out;
     for (size_t r = 0; r < weapons.rows.size(); ++r) {
         if (!legendGatedRowKey(weapons.rows[r], 10000)) continue;  // 00406960: atoi 1..9999
         const int row = int(r);
-        out.push_back({cellIntAt(weapons, row, id, 0), cellIntAt(weapons, row, side, 0),
-                       cellIntAt(weapons, row, type, 0), cellIntAt(weapons, row, supply, 0)});
+        CompactWeapon w{cellIntAt(weapons, row, id, 0), cellIntAt(weapons, row, side, 0),
+                        cellIntAt(weapons, row, type, 0), cellIntAt(weapons, row, supply, 0)};
+        w.bulletCost = cellIntAt(weapons, row, bullet, 0);
+        w.cost = cellIntAt(weapons, row, cost, 0);
+        for (size_t y = 0; y < 5; ++y) w.avail[y] = cellIntAt(weapons, row, year[y], 0);
+        w.tableRow = row;
+        out.push_back(w);
     }
     return out;
 }

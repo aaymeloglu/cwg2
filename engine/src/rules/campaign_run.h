@@ -41,6 +41,9 @@ struct EndedBattle {
     InterludeInputs inputs;
     // Stage 41: the write-back's per-org men pair (writeBackUnits), read by growth.
     std::vector<OrgGrowthMen> growthMen;
+    // Stage 42: the Armory's year index, 004704a0(g_CurrentTurn)'s year - 1861 at the battle's end
+    // (yearIndexAtTurn), captured here because the run's stem has moved on by the Armory.
+    int yearIndex = 0;
 };
 
 struct CampaignRun {

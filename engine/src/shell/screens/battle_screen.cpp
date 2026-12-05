@@ -497,7 +497,7 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
 }
 
 void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end, int totalTurns) {
-    gradeBattle(end, totalTurns);
+    gradeBattle(ctx.paths, end, totalTurns);
 
     // No endgame movie: video_PlayEndgameSmk (00458ec0) is called only from campaign_FinishBattle
     // (00458d30), which no battle reaches -- its callers run 004c4050 with no battle loaded; live
@@ -512,7 +512,8 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
     openResultScreen(ctx);
 }
 
-void BattleScreen::gradeBattle(const BattleEndResult& end, int totalTurns) {
+void BattleScreen::gradeBattle(const GameDataPaths& paths, const BattleEndResult& end, int totalTurns) {
+    endYearIndex_ = yearIndexAtTurn(paths, model_.set.info, model_.state.turn);
     // The turn-efficiency ±1 nudge direction (turn.h's EarlyFinish): an
     // elimination end favours the survivor; a turn-limit end is not "early".
     // Keyed off the player's own perspective (winningSide == playerSide).
@@ -544,7 +545,8 @@ EndedBattle BattleScreen::endedBattle() const {
     return EndedBattle{model_.state, rng_,
                        InterludeInputs{model_.set.info.level, model_.set.branches, model_.set.ranks,
                                        model_.set.info.lastTurn.year - kScfYearBase, endTotalTurns_},
-                       {}};
+                       {},
+                       endYearIndex_};
 }
 
 void BattleScreen::openResultScreen(AppContext& ctx) {
@@ -1914,7 +1916,7 @@ void BattleScreen::enter(AppContext& ctx) {
         const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
         BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
         if (!end.over) end = BattleEndResult{true, BattleEndReason::kTurnLimit, -1};  // defensive: VP-graded
-        gradeBattle(end, totalTurns);
+        gradeBattle(ctx.paths, end, totalTurns);
         openResultScreen(ctx);  // sets the result screen's own cursor
         return;
     }

@@ -583,7 +583,8 @@ private:
     // standalone, the second click returns to the main menu.
     void openResultScreen(AppContext& ctx);
     // Sets endGrade_/endTotalTurns_ for `end` (00430da0's grade, the human's perspective).
-    void gradeBattle(const BattleEndResult& end, int totalTurns);
+    // Stage 42: also endYearIndex_, the Armory's year at this turn (yearIndexAtTurn).
+    void gradeBattle(const GameDataPaths& paths, const BattleEndResult& end, int totalTurns);
     // The campaign record of the graded battle (endGrade_ must be set).
     CampaignBattleResult campaignBattleResult() const;
     // Assembles the 10-row report's inputs from the live BattleState (the
@@ -1012,6 +1013,7 @@ private:
     // the original's possible re-accumulation on a re-entry to 0x3d7 is not ported, pins-flow.md §2).
     std::optional<BattleGrade> endGrade_;
     int endTotalTurns_ = 1;
+    int endYearIndex_ = 0;
     bool campaignRecorded_ = false;
     CampaignCalls campaignCalls_ = defaultCampaignCalls();
     static CampaignCalls defaultCampaignCalls();

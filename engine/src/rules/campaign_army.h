@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include "gamedata/branch_rank.h"
@@ -47,6 +48,11 @@ struct CompactWeapon {
     int side = 0;        // +0x04 Side
     int unitTypeId = 0;  // +0x08 UnitType (col 2)
     int fullSupply = 0;  // +0x68 Full Supply (col 8)
+    // Stage 42 (pins-armory-logic.md §2): the Armory's columns.
+    int bulletCost = 0;         // +0x6c Supply Cost (col 9)
+    int cost = 0;               // +0x70 Weapon Cost (col 10)
+    std::array<int, 5> avail{}; // +0x78.. the 1861..1865 columns (cols 12..16), percent
+    int tableRow = -1;          // this weapon's row in SPREAD/WEAPON.TXT, for the painter's other columns
 };
 std::vector<CompactWeapon> compactWeapons(const SpreadTable& weapons);
 
