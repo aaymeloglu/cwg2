@@ -265,9 +265,9 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
                 // unit. For the DEFENDER it is also possible (not
                 // distinguished here) for kSurrenderDestroy to arise from a
                 // REAL routCheck/retreatCheck outcome that then found no
-                // legal retreat hex (resolveRetreatOrDestroy's "trapped"
-                // branch); the port never removes the attacker by morale (00498990
-                // cannot; the unported 00497760 could).
+                // legal retreat hex (00498be0's trapped arm); the attacker is
+                // removed by morale only through 00497760's early delete, which
+                // reports outcome kRout, not kSurrenderDestroy (#224).
                 via = "destroyed by casualties -- no morale check ran";
             } else {
                 // kRout/kRetreat only ever come from moraleCheckWithRoutStore's

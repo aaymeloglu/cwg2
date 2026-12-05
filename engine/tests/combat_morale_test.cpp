@@ -1018,7 +1018,7 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
     const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(st.units[1].men == 0);          // the 1-man defender was wiped outright
-    CHECK_FALSE(r.defenderRetreated);        // never reached resolveRetreatOrDestroy at all
+    CHECK_FALSE(r.defenderRetreated);        // never reached 00498be0 at all
     CHECK(r.defenderDestroyed);
     CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
     // Wave 5 Task C corpse-eviction fix: a casualties-alone kill gets the
@@ -3323,11 +3323,40 @@ TEST_CASE("resolveAttack: 0048dee0's defender flees with the attacker lifted, so
     // From 1012 toward 1005 round the two combat hexes (99999 in the flood), the flight ends on 1110, next to
     // the attacker: with it on the board, its ZOC would have sent the path wide (1210).
     CHECK(r.routFlights[0].fromHexId == 1012);
+    CHECK(r.routFlights[0].stopHexId == 1110);  // the decision flood also floods with the attack's hexes
     CHECK(r.routFlights[0].toHexId == 1110);
     CHECK(hexDistance(1110, 1010) == 1);
     CHECK(f.st.units[1].hexId == 1110);
     CHECK(f.st.units[0].hexId == 1010);  // re-placed on its hex
     CHECK(f.st.unitsAt(1010) == std::vector<int>{0});
+}
+
+TEST_CASE("resolveAttack: 0048e740 never lifts its attacker, so a routed defender's flight goes round its ZOC",
+          "[stage44]") {
+    // The 0048dee0 board above with Range 5 weapons: the same adjacent attack is kRangedMutual, whose defender
+    // flees with the attacker on the board.
+    RangedDuel f(20, 20, 1010, 1011);
+    f.unitTypes.header.push_back("ZOC");
+    for (auto& row : f.unitTypes.rows) row.push_back("1");
+    for (auto& row : f.unitTypes.rows)
+        if (row[0] == "9002") row[1] = "15";
+    BattleUnit& a = f.st.units[0];
+    a.formation = 1;
+    a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
+    BattleUnit& d = f.st.units[1];
+    d.stat7 = d.stat8 = 5;
+    d.stat10 = d.stat11 = 0;
+    MapHex& supply = hexRef(f.map, 1005);
+    supply.list18 = {0, 1};
+    const AttackResult r = f.attack(1011);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+    REQUIRE(r.routFlights.size() == 1);
+    CHECK(r.routFlights[0].fromHexId == 1012);
+    CHECK(r.routFlights[0].toHexId == 1210);  // lifted, it would end on 1110 next to the attacker
+    CHECK(f.st.units[1].hexId == 1210);
+    CHECK(f.st.units[0].hexId == 1010);
 }
 
 TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker at its flee target is early-deleted at the attack's tail; "

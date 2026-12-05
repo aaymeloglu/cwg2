@@ -8,7 +8,7 @@
 #include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 #include "rules/org_chart.h"      // commandingHqUnit (0044acf0)
 #include "rules/presentation.h"   // the notices' string ids (pins-rout-body.md §5)
-#include "rules/retreat.h"        // admitsUnit (004dca30)
+#include "rules/retreat.h"        // admitsAt (004dca30), removeFromField
 
 // The rout flight, 00497760, and its helpers. Declarations and the pins are in rout_flight.h.
 namespace cwg2 {
@@ -19,11 +19,6 @@ int originalNeighbour(int hexId, int d, const ScenarioMap& map) {
     const auto [col, row] = hexColRow(hexId);
     const auto [nc, nr] = hexNeighbors(col, row)[size_t(d)];
     return originalHexOnMap(map, nc, nr) ? hexIdOf(nc, nr) : -1;
-}
-
-// 004dca30(col, row, unit, flag) for a board unit.
-bool admitsAt(const BattleState& state, int unitIdx, int col, int row, const RuleTables& t, bool fleeFlag) {
-    return admitsUnit(state, state.units[size_t(unitIdx)], unitIdx, col, row, t, fleeFlag);
 }
 
 }  // namespace
@@ -208,7 +203,6 @@ constexpr int kDecisionFloodBudget = 1000;  // 0045d5d0(unit, 0, 1000, 0, 1) at 
 // [0x4ea540], the double 0x3fe5559b3d07c84b (497cb5): 0.6667, not 2/3.
 constexpr double kFlightMpFraction = 0.6667;
 
-
 // [0x4ed15c]: the human's side, or in hotseat the side whose half it is (pins-rout-body.md §5,
 // `4bf856..4bf864`). Port bound: with both seats the computer's (no human side), the current side.
 int noticeSide(const BattleState& state) {
@@ -222,16 +216,6 @@ std::vector<int> fleeBuffer(const FleeReach& reach, int fromHexId, int toHexId) 
     const std::vector<int> steps = fleePath(reach, fromHexId, toHexId);
     buffer.insert(buffer.end(), steps.begin(), steps.end());
     return buffer;
-}
-
-// 004974c0 (the lift) and +0xac = 5, the shared tail of both removals. The men go to 0 at once:
-// DEVIATION (#191) row 20, as for a trapped unit (the original keeps +0xbc until 0046c670 and its
-// 004ae1d0 records them).
-void removeFromField(BattleState& state, int unitIdx) {
-    BattleUnit& unit = state.units[size_t(unitIdx)];
-    state.evictUnit(unitIdx);
-    unit.outcomeCode = kOutcomeRemoved;
-    unit.men = 0;
 }
 
 }  // namespace
@@ -272,8 +256,9 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
         // DEVIATION (#226, original defect, not ported): 497c03 adds roster record `side`'s men
         // (unit[side].+0xbc); the port adds this unit's, to 00498be0's tally.
         state.losses.eliminated[size_t(side)] += unit.men;
-        // 497c21, behind [0x4f9ef8] == 0: friendlyFire is 0 at half start. 00494750(unit, supply, 1, 2,
-        // mode): the supply, and Weapon Cost x trunc(men/2), on the men before the zero.
+        // 497c21, behind [0x4f9ef8] == 0. Port bound: [0x4f9ef8] is the last 0048e740's stale friendly-fire
+        // flag, taken as 0 at half start. 00494750(unit, supply, 1, 2, mode): the supply, and Weapon Cost x
+        // trunc(men/2), on the men before the zero.
         out.supplyCaptured = captureSupply(state, unitIdx, supply, t.weapons);
         captureWeaponCost(state, unitIdx, unit.men, WeaponCapture::kHalfMen, t.weapons);
         removeFromField(state, unitIdx);  // 497c6d, 497c7a; 00497f60 deletes it (497fd5)

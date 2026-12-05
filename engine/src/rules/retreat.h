@@ -26,6 +26,15 @@ bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const
 // board), `fleeFlag` selects 00415680's Flee (1, retreat) or Move (0, arrival) column.
 bool admitsUnit(const BattleState& state, const BattleUnit& unit, int selfIdx, int col, int row,
                 const RuleTables& tables, bool fleeFlag);
+// 004dca30(col, row, unit, flag) for a board unit. Every 0048a490 and 00498990 probe uses flag 1.
+inline bool admitsAt(const BattleState& state, int unitIdx, int col, int row, const RuleTables& tables,
+                     bool fleeFlag) {
+    return admitsUnit(state, state.units[size_t(unitIdx)], unitIdx, col, row, tables, fleeFlag);
+}
+// 004974c0 (the lift) and +0xac = 5, the shared tail of 00498be0's trapped arm and 00497760's two
+// removals. The men go to 0 at once: DEVIATION (#191) row 20 (the original keeps +0xbc until 0046c670
+// and its 004ae1d0 records them). The roster removal is the caller's.
+void removeFromField(BattleState& state, int unitIdx);
 
 // combat_DrlFindRetreatHexSearch, 0048a490 mode 0, as 00498be0 calls it (#38):
 // origin = the unit's hex, away = and excluded = `awayFromHex` (g_ComboAttackerHex).

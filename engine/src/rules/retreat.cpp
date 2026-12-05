@@ -55,11 +55,6 @@ bool admitsUnit(const BattleState& state, const BattleUnit& unit, int selfIdx, i
 
 namespace {
 
-// 004dca30(col, row, unit, 1). Every 0048a490 and 00498990 probe goes through here.
-bool admits(const BattleState& state, int unitIdx, int col, int row, const RuleTables& t) {
-    return admitsUnit(state, state.units[size_t(unitIdx)], unitIdx, col, row, t, /*fleeFlag=*/true);
-}
-
 // One top-level search's results (one 0048ab80 call), keyed by (origin, away, budget).
 using RetreatSearchMemo = std::unordered_map<std::int64_t, std::optional<int>>;
 
@@ -83,7 +78,7 @@ std::optional<int> expandMode0(const BattleState& state, int unitIdx, int origin
         if (!inMapBounds(t.map, nc, nr)) continue;
         const int hex = hexIdOf(nc, nr);
         if (hex == excludedHex) continue;
-        if (admits(state, unitIdx, nc, nr, t)) return hex;
+        if (admitsAt(state, unitIdx, nc, nr, t, /*fleeFlag=*/true)) return hex;
         // A fallback root holds exactly one same-side unit (48a7a6..48a7f4). The
         // original's root test has no 00475620 call: 00474650 bounds the probe to
         // [0,xsize) x [0,ysize) only. The on-map test here is a PORT ADDITION: the
@@ -160,19 +155,19 @@ void collapseRoutedUnit(BattleUnit& unit) {
 
 bool admitsOnOriginalMap(const BattleState& state, int unitIdx, int hexId, const RuleTables& t) {
     const auto [col, row] = hexColRow(hexId);
-    return admits(state, unitIdx, col, row, t);
+    return admitsAt(state, unitIdx, col, row, t, /*fleeFlag=*/true);
 }
 
 bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexId, int targetHexId,
                          const RuleTables& t) {
     const auto [targetCol, targetRow] = hexColRow(targetHexId);
-    if (admits(state, attackerIdx, targetCol, targetRow, t)) return true;  // 48a5cf
+    if (admitsAt(state, attackerIdx, targetCol, targetRow, t, /*fleeFlag=*/true)) return true;  // 48a5cf
     const auto [col, row] = hexColRow(fromHexId);
     const auto neighbours = hexNeighbors(col, row);
     const int d = hexFacingDirection(fromHexId, targetHexId, t.map);
     for (const int k : kMode1FlankOffsets) {
         const auto [nc, nr] = neighbours[size_t((d + k) % 6)];
-        if (admits(state, attackerIdx, nc, nr, t)) return true;
+        if (admitsAt(state, attackerIdx, nc, nr, t, /*fleeFlag=*/true)) return true;
     }
     return false;
 }
@@ -303,9 +298,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // 00494750(unit, supply, 1, mode, 0) (498dc8, ungated): the whole supply, on the men before the zero; the
     // supply itself is left as it is.
     result.supplyCaptured = captureSupply(state, unitIdx, unit.supply, t.weapons);
-    unit.men = 0;
-    unit.outcomeCode = kOutcomeRemoved;
-    state.evictUnit(unitIdx);
+    removeFromField(state, unitIdx);
     // A wrapper deletes the unit only at its tail (0046c670, 48b7da/48b7e4 and the
     // matching sites), after every leader roll; resolveAttack clears this at its end.
     state.removalsPendingThisAttack.push_back(unitIdx);
@@ -314,6 +307,13 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
 }
 
 }  // namespace
+
+void removeFromField(BattleState& state, int unitIdx) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    state.evictUnit(unitIdx);
+    unit.outcomeCode = kOutcomeRemoved;
+    unit.men = 0;
+}
 
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
                                                   int targetHex, const RuleTables& t, const StatRollInputs& rolls,
@@ -391,7 +391,7 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
                                             int defenderHex, const RuleTables& t) {
     const auto [col, row] = hexColRow(attackerHex);
     AttackerRelocation out;
-    if (admits(state, attackerIdx, col, row, t)) {  // 4989d9
+    if (admitsAt(state, attackerIdx, col, row, t, /*fleeFlag=*/true)) {  // 4989d9
         out.hexId = attackerHex;
         return out;
     }
@@ -401,7 +401,7 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
         if (!originalHexOnMap(t.map, nc, nr)) continue;
         const int hex = hexIdOf(nc, nr);
         if (!directionToward(defenderHex, hex)) continue;  // 004748a0(g_ComboDefenderHex, hex)
-        if (admits(state, attackerIdx, nc, nr, t)) {
+        if (admitsAt(state, attackerIdx, nc, nr, t, /*fleeFlag=*/true)) {
             out.hexId = hex;
             return out;
         }

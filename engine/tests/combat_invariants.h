@@ -389,6 +389,17 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     }
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         CHECK(result.attackerRetreatHexId == after.units[size_t(attackerIdx)].hexId);
+    // [INV] a kRout attacker's 00497760 starts where 00498990 left it; a flight ends on its final hex, an
+    // early delete removes it.
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRout) {
+        const auto flight = std::find_if(result.routFlights.begin(), result.routFlights.end(),
+                                         [&](const RoutFlight& f) { return f.unitIdx == attackerIdx; });
+        REQUIRE(flight != result.routFlights.end());
+        CHECK(flight->fromHexId == result.attackerRetreatHexId);
+        const BattleUnit& attacker = after.units[size_t(attackerIdx)];
+        if (flight->exit == RoutExit::kFled) CHECK(flight->toHexId == attacker.hexId);
+        if (flight->exit == RoutExit::kEarlyDelete) CHECK(attacker.outcomeCode == kOutcomeRemoved);
+    }
     // Return-fire casualties zeroed it: the port's relocation never removes the attacker
     // (00498990 cannot; 00497760's early delete can, and is outcome 5, #224).
     if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)

@@ -303,7 +303,7 @@ struct MeleeExchange {
     // block a hex for D1 (pins-rout-body.md §7). A defender at 0 men left the board when its men
     // reached 0 (port bound 4): a destroy with no check. The found branch's supply credit is gated on
     // [0x4f9ef8] (498efd), which only 0048e740 writes; a melee reads the last ranged attack's flag. Port bound:
-    // taken as 0, as for 497c21 (retreat.cpp trappedCaptureMode).
+    // taken as 0, as for 497c21 (rout_flight.cpp, the no-path removal).
     void resolveDefenders() {
         const int primary = def(0);
         for (size_t i = 0; i < n; ++i) {

@@ -149,6 +149,14 @@ TEST_CASE("DEVIATION #225: 00498810 takes the cheapest reachable supply hex of t
     CHECK(supplyFleeTarget(b.state, u, reachOf({{1205, 1}}), b.tables()) == kNoFleeTarget);
 }
 
+TEST_CASE("00498810: a supply hex off 00475620's map is never scanned", "[stage44]") {
+    FleeBoard b;
+    const int u = b.add(1010, 0);
+    b.supplyHex(1019, 0);  // row 19 = H-1: off the original map, though the port's map holds it
+    b.supplyHex(305, 0);
+    CHECK(supplyFleeTarget(b.state, u, reachOf({{1019, 1}, {1018, 1}, {305, 50}}), b.tables()) == 305);
+}
+
 TEST_CASE("00498810: a refused supply hex is scored at its first admitting neighbour", "[stage44]") {
     FleeBoard b;
     const int u = b.add(1010, 0);

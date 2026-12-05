@@ -81,6 +81,18 @@ MUTANTS = {
                                                       "if (recordRoutFlight(in, result, d, r.morale.flight)) broke[i] = true;")]),
     # decideAfterExchange: the melee attacker's own 00497760 run is recorded
     "melee-attacker-flight-unrecorded": (F, [(MELEE, "        recordRoutFlight(in, result, att, moved.flight);\n", "")]),
+    # 497865: the decision flood floods with the attack's hexes too
+    "decision-flood-no-attack-hexes": (F, [(ROUT, "floodFleeRange(state, unitIdx, kDecisionFloodBudget, t, attack);",
+                                            "floodFleeRange(state, unitIdx, kDecisionFloodBudget, t, std::nullopt);")]),
+    # 00498810: only supply hexes on 00475620's map are scanned
+    "supply-scan-off-map": (F, [(ROUT, "            if (!originalHexOnMap(t.map, col, row)) continue;\n            const MapHex* hex",
+                                 "            const MapHex* hex")]),
+    # #84 / #83: the sweep counts an early delete as a delete too
+    "sweep-early-delete-not-counted": (F, [(ORDERS, "if (flight.record.exit != RoutExit::kFled) {",
+                                            "if (flight.record.exit == RoutExit::kNoPathRemoval) {")]),
+    # 0048e740 never lifts its attacker (only 0048dee0 does)
+    "lift-every-dispatch": (F, [(STEPS, "const int lifted = result.dispatch == CombatDispatch::kShortNoReturn ? attackerIdx : -1;",
+                                 "const int lifted = attackerIdx;")]),
     "site-record-dropped": (F, [(STEPS, "    result.routFlights.push_back(flight->record);\n", "")]),
     "site-men-before-removal-dropped": (F, [(STEPS, "    in.menBeforeRemoval.emplace_back(unitIdx, flight->menBeforeRemoval);\n", "")]),
     # 0048dee0's defenders retreat and flee with the attacker lifted (48e440..48e54c)

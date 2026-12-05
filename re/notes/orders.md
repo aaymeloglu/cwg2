@@ -3150,13 +3150,18 @@ and the close-out section at the end of `combat.md`.
 - **Attacker (`00498990`, `0048e740` only).** `relocateBrokenAttacker`: formation 0 and code 2
   on a rout (`48f450`, `48f46c`); then `chooseAttackerRelocation` — step 1 the attacker's own
   hex, step 2 the first neighbour d = 0..5 that is adjacent to the defender and admitted,
-  step 3 the mode-0 search from the attacker's hex away from the defender (code 2). The
-  attacker is never removed. A withdrawal (`498b21`, slot outcome 1) shows string 29 and
-  loses min(2, supply). Facing history is cleared only for a routed attacker (stand-in for
-  `00497760` `497d71`). The flat attack cost −1 is charged before the relocation.
-- **Half-start sweep.** `sweepRoutedUnitsForRally` (`orders.cpp`) still sends a failed-rally
-  unit through `resolveRetreatOrDestroy` with away = its own hex (d = 0) as a stand-in for
-  the unported `00497760` (WATCH S15-B5).
+  step 3 the mode-0 search from the attacker's hex away from the defender (code 2). 00498990
+  never removes the attacker; a routed attacker's `00497760` (`498bc6`) then flees or
+  early-deletes it. A withdrawal (`498b21`, slot outcome 1) shows string 29 and loses
+  min(2, supply). The flat attack cost −1 is charged before the relocation.
+- **The rout flight (`00497760`, Stage 44).** `executeRoutFlight` (`rules/rout_flight.cpp`) runs
+  after every rout's `00498be0`/`00498990` inside an attack, and for each failed rally in the
+  half-start sweep (`00497f60` `497fb9`). Three exits: the early delete at the flee target
+  (notice 255, `497829`'s capture; inside an attack the roster removal waits for the tail,
+  DEVIATION #224), the no-path removal (half start only: notice 167, supply and half-men
+  capture, DEVIATION #226) and the flight (MP × 0.6667 toward the flee target, `497d71`'s facing
+  clear, the supply to the enemy inside an attack, notice 257). The sweep counts both removals
+  as destroyed and skips the next record (#84). See pins-rout-body.md and deviations rows 24-26.
 - **Flank probe (`0048a490` mode 1, melee rung 9).** `flankFallbackExists` admits the target
   hex itself first (`48a5cf`), then the d+1 and d+5 neighbours of the attack-from hex, through
   the same admission. Rung 9 runs when no strict-stacking approach reaches the target

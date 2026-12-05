@@ -1880,7 +1880,7 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     // Non-adjacent (ranged/artillery) trapped destroy -> the "deserted"
     // flavor (string_3.txt id 33), the g_BattleDestroyedBySide branch.
     // defenderTrappedDestroyed=true is the review-round narrowing signal --
-    // resolveMoraleOutcome's own resolveRetreatOrDestroy call actually fired
+    // resolveMoraleOutcome's own 00498be0 trapped arm actually fired
     // (not just the coarser kSurrenderDestroy outcome kind, which the
     // casualties-alone site below ALSO sets).
     AttackResult ranged;
@@ -1958,7 +1958,7 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
 
     // Narrowing tooth (review round): a defender wiped to 0 men by
     // casualties ALONE (kSurrenderDestroy set, but defenderTrappedDestroyed
-    // left at its default false -- resolveRetreatOrDestroy never ran, per
+    // left at its default false -- 00498be0 never ran, per
     // combat.cpp's own men<=0 short-circuit) stays SILENT -- no RE evidence
     // the original announces that case (combat_DrlApplyCasualtySeverity has
     // no modal/removal of its own). Only the morale-driven trapped path

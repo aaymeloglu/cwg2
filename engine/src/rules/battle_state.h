@@ -322,15 +322,18 @@ struct BattleState {
     // +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching sites in each
     // wrapper). The port keeps the slot (kOutcomeRemoved). A unit destroyed by casualties alone (men 0,
     // outcome unchanged) stays, as in the original: 00462a60 only decrements men and no 0046c670 call
-    // is gated on men. A unit trapped by the attack still being resolved (removalsPendingThisAttack) is
-    // not deleted yet: the wrapper tail runs after every leader roll of that attack.
+    // is gated on men. A unit trapped or early-deleted (00497760, DEVIATION #224) by the attack still
+    // being resolved (removalsPendingThisAttack) is not deleted yet: the wrapper tail runs after every
+    // leader roll of that attack.
     // The other 0046c670 callers (#55; re/export/stage28-evidence/pins-55.md):
     //   - 0046bca2, 0046c5ba, 004dc089: the org editor's dialogs (0x8d, 0x8f, 0x9e). Not ported; in
     //     play they are reachable only through the Alt+U accelerator (#106).
     //   - 004bc5f5: the engineer unit consumed by its case-0 work (#87).
     //   - 0044d075: the unit exits the board for VP (the 'E' command, #76): kOutcomeExited, below.
-    //   - 00497832: 00497760's own delete (flee-or-surrender, run after a rout and from the half-start
-    //     sweep), #45. 00497fd5: the half-start sweep 00497f60; its slot skip is ported (#84, orders.cpp).
+    //   - 00497832: 00497760's early delete at the flee target (executeRoutFlight, rout_flight.cpp; #45):
+    //     immediate at half start, at the attack's tail inside an attack (DEVIATION #224).
+    //   - 00497fd5: the half-start sweep 00497f60 deletes 00497760's no-path removal (497c6d lifts it).
+    //     Both sweep deletes skip the next record (#84, orders.cpp sweepRoutedUnitsForRally).
     // An exited unit (#76, kOutcomeExited) is gone too; it is not a casualty, and its men are set to 0 so
     // that menRatio (0043b250, ai_planner.cpp), which sums men over every slot with no gate, drops it as
     // the original's delete does. Caution for #87 (the consumed engineer): the same shape applies.

@@ -1269,6 +1269,26 @@ TEST_CASE("sweepRoutedUnitsForRally: the unit after a destroyed one is not visit
     CHECK(b.byRoster(1).outcomeCode == 2);  // skipped: still routed
 }
 
+TEST_CASE("sweepRoutedUnitsForRally: 00497760's early delete (497832) skips the next record too (#84)",
+          "[stage44]") {
+    // Roster 0 fails its rally (stat9 1) at its flee target (mode 2, target its own hex): 00497760 deletes it
+    // on entry. Roster 1, routed and healthy, is never visited: no settle, no rally roll, no flight.
+    SweepBoard b({{0, false}, {0, false}});
+    BattleUnit& a = b.byRoster(0);
+    a.stat9 = 1;
+    a.fleeMode = 2;
+    a.fleeTargetHexId = a.hexId;
+    const BattleUnit next = b.byRoster(1);
+    const RoutedRallyResult result = b.sweep();
+    CHECK(result.destroyed == 1);
+    CHECK(result.rallied == 0);
+    REQUIRE(result.routFlights.size() == 1);
+    CHECK(result.routFlights[0].exit == RoutExit::kEarlyDelete);
+    CHECK(result.routFlights[0].unitIdx == *b.st.stateIndexForRoster(0));
+    CHECK(b.byRoster(0).outcomeCode == kOutcomeRemoved);
+    CHECK(b.byRoster(1) == next);  // untouched, still routed
+}
+
 TEST_CASE("sweepRoutedUnitsForRally: two deletes in one sweep each skip their own next record (#84)") {
     SweepBoard b({{0, true}, {0, false}, {0, true}, {0, false}});
     const RoutedRallyResult result = b.sweep();
@@ -1378,6 +1398,20 @@ TEST_CASE("endHalf: a sweep delete that empties the new side ends the battle and
         CHECK(b.st.currentSide == 0);
         CHECK(r.turnAdvanced == (firstPlayer == 0));
     }
+}
+
+TEST_CASE("endHalf: an early delete (00497760 497832) that empties the new side ends the battle (#83)",
+          "[stage44]") {
+    SweepBoard b({{0, false}, {1, false, 0, 505}});
+    BattleUnit& a = b.byRoster(0);
+    a.stat9 = 1;
+    a.fleeMode = 2;
+    a.fleeTargetHexId = a.hexId;
+    const EndHalfResult r = endHalfWithSweep(b, 0);
+    CHECK(b.byRoster(0).outcomeCode == kOutcomeRemoved);
+    CHECK(r.battleEnd.over);
+    CHECK(r.battleEnd.reason == BattleEndReason::kOwnEliminated);
+    CHECK(otherSideFired(b));  // no resets
 }
 
 TEST_CASE("endHalf: the deleted unit being the last roster record still ends the battle (#83)") {

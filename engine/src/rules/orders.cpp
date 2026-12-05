@@ -730,6 +730,7 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
                 executeRoutFlight(state, unitIdx, std::nullopt, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
             result.routFlights.push_back(flight.record);
             result.routNotices.insert(result.routNotices.end(), flight.notices.begin(), flight.notices.end());
+            // flight.supplyCaptured is not reported: the next attack's CR 1 zeroes [0x6026cc] before any read.
             ++result.forcedRetreat;
             // Both removals delete the unit: the early delete inside 00497760 (497832), the no-path removal
             // here (497fd5: v == 0 and +0x8c == -1 after its lift).
