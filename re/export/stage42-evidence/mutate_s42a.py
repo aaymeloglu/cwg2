@@ -46,6 +46,11 @@ MUTANTS = {
     "year-walk-day-late": (F, [(TS, "if (++day < (month >= 0", "if (++day <= (month >= 0")]),
     # the fight flags rebuilt at the battle end (A2's site)
     "close-skips-fight-flags": (F, [(RUN, "    rebuildFightFlags(run.army.orgs, ended.state, ended.inputs.scenarioLevel);\n", "")]),
+    # ... and before the write-back's 004ae1d0 and the scale-3 OR (zero -> marks -> write-back -> OR)
+    "fight-flags-after-writeback": (F, [(RUN, "    rebuildFightFlags(run.army.orgs, ended.state, ended.inputs.scenarioLevel);\n"
+                                              "    ended.growthMen = writeBackUnits(run.army, ended.state, ended.inputs.scenarioLevel);  // 004adf70 units\n",
+                                         "    ended.growthMen = writeBackUnits(run.army, ended.state, ended.inputs.scenarioLevel);  // 004adf70 units\n"
+                                         "    rebuildFightFlags(run.army.orgs, ended.state, ended.inputs.scenarioLevel);\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
