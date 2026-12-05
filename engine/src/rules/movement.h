@@ -636,10 +636,11 @@ FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, 
 // 0045d650 over a FleeReach: the path from `fromHexId` to `toHexId`, start excluded; empty = none, or
 // `toHexId == fromHexId` (the original's n == 1, path[0] the start).
 std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId);
-// 0045c1e0(unit, stop, 0, useFlee=1, 0): walk the decision flood's path to `stopHexId`
-// (fleePath(decisionReach, unit hex, stop)) with the executor's flee step rules. Returns the hex the
-// unit ends on. No undo, no dugIn clear (not 0044d4e0), no movedThisHalf, no board exit.
-int walkFleePath(BattleState& state, int unitIdx, const FleeReach& decisionReach, int stopHexId,
-                 const RuleTables& tables);
+// 0045c1e0(unit, stop, 0, useFlee=1, 0): the executor's own flee flood (budget -1, UNITTYPE MP; the
+// ZOC operand is the unit's MP as stored, the flight MP), the path to `stopHexId` from it, walked with
+// the executor's flee step rules. `attack` as for floodFleeRange. Returns the hex the unit ends on. No
+// undo, no dugIn clear (not 0044d4e0), no movedThisHalf, no board exit.
+int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables,
+                 std::optional<FleeAttackHexes> attack);
 
 }  // namespace cwg2

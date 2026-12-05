@@ -182,7 +182,7 @@ TEST_CASE("walkFleePath: MP 9 over Flee 2,2,2,2,1 ends on the fourth hex", "[sta
     f.state.units[0].dugIn = true;
     const FleeReach reach = f.flood();
     REQUIRE(fleePath(reach, 201, 206) == std::vector<int>{202, 203, 204, 205, 206});
-    CHECK(walkFleePath(f.state, 0, reach, 206, f.tables()) == 205);
+    CHECK(walkFleePath(f.state, 0, 206, f.tables(), std::nullopt) == 205);
     const BattleUnit& unit = f.state.units[0];
     CHECK(unit.hexId == 205);
     CHECK(unit.mp == 0);
@@ -194,32 +194,44 @@ TEST_CASE("walkFleePath: MP 9 over Flee 2,2,2,2,1 ends on the fourth hex", "[sta
     CHECK(f.state.ownerAt(206) == kUnownedHex);
 }
 
-TEST_CASE("walkFleePath skips a ZOC-to-ZOC step below full MP instead of stopping", "[stage44][flee]") {
-    // An enemy line unit at 303 puts 202 and 203 in ZOC, not 204. The decision flood ran with MP 9 = UNITTYPE
-    // MP, so its first step 202 -> 203 is allowed; the flight walks with MP 6. The executor zeroes that step
-    // and goes on (45c5ab -> 45c975): 203 -> 204 costs 2 and the unit lands on 204 from 202.
+TEST_CASE("walkFleePath re-floods with the flight MP and routes around a ZOC-to-ZOC step", "[stage44][flee]") {
+    // An enemy line unit at 303 puts 202, 203 and 302 in ZOC, not 204. With MP 9 = UNITTYPE MP the decision
+    // flood takes 202 -> 203 (a first ZOC-to-ZOC step). The flight's MP is 6: the executor's own flood
+    // (0045d600 -> 0045d5d0(unit, 0, -1, 0, 1), operand the stored MP) refuses that step, so its path to 205
+    // is 103, 203, 204, 205, and MP 6 runs out on 204. Walking the decision path would have ended on 205.
     FleeFixture f;
     f.add(303, 1, 1);
-    const FleeReach reach = f.flood();
-    REQUIRE(fleePath(reach, 202, 205) == std::vector<int>{203, 204, 205});
+    REQUIRE(fleePath(f.flood(), 202, 205) == std::vector<int>{203, 204, 205});
     f.state.units[0].mp = 6;
-    CHECK(f.flood().costAt(203) > 2);  // with MP 6 the flood itself refuses that first step
-    CHECK(walkFleePath(f.state, 0, reach, 205, f.tables()) == 205);
-    CHECK(f.state.units[0].mp == 2);
-    CHECK(f.state.ownerAt(203) == kUnownedHex);  // the skipped step is never entered
-    CHECK(f.state.ownerAt(204) == 0);
-    CHECK(f.state.ownerAt(205) == 0);
+    REQUIRE(fleePath(f.flood(-1), 202, 205) == std::vector<int>{103, 203, 204, 205});
+    CHECK(walkFleePath(f.state, 0, 205, f.tables(), std::nullopt) == 204);
+    CHECK(f.state.units[0].mp == 0);
+    for (int hex : {103, 203, 204}) CHECK(f.state.ownerAt(hex) == 0);
+    CHECK(f.state.ownerAt(205) == kUnownedHex);
 }
 
 TEST_CASE("walkFleePath's trivial destinations and an unreached stop leave the unit in place", "[stage44][flee]") {
+    // 707 is off the original map. 207 costs 10 > UNITTYPE MP 9: the decision flood (1000) reaches it, the
+    // executor's own flood does not, so there is no path (n <= 1, 45c37f -> 45cb36) and no step.
     FleeFixture f;
-    const FleeReach reach = f.flood();
-    for (int stop : {202, -1, 99999, 707}) {  // 707 is off the original map: the flood never reaches it
-        CHECK(walkFleePath(f.state, 0, reach, stop, f.tables()) == 202);
+    REQUIRE(f.flood().costAt(207) == 10);
+    for (int stop : {202, -1, 99999, 707, 207}) {
+        CHECK(walkFleePath(f.state, 0, stop, f.tables(), std::nullopt) == 202);
         CHECK(f.state.units[0].hexId == 202);
         CHECK(f.state.units[0].mp == 9);
         CHECK(f.state.vpOwner.empty());
     }
+}
+
+TEST_CASE("walkFleePath's own flood excludes the attack's combat hexes", "[stage44][flee]") {
+    // Straight down, 202 -> 205 runs through 203. With 203 the attacker's setup hex, the executor's flood
+    // routes round it: 303, 304, 305, 205 (8; 303 is queued before 103, 305 before 204), and MP 9 pays 2, 2, 2, 2 (the last
+    // remainder 1 collapsing to 0).
+    FleeFixture f;
+    CHECK(walkFleePath(f.state, 0, 205, f.tables(), FleeAttackHexes{203, -1}) == 205);
+    CHECK(f.state.units[0].mp == 0);
+    CHECK(f.state.ownerAt(203) == kUnownedHex);
+    for (int hex : {303, 304, 305, 205}) CHECK(f.state.ownerAt(hex) == 0);
 }
 
 TEST_CASE("The flee flood's ZOC operand is the MP less the cost so far", "[stage44][flee]") {
