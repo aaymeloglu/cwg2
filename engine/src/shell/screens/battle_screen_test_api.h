@@ -183,6 +183,34 @@ struct BattleScreenTestApi {
     static std::string orderNoticeText(const BattleScreen& s) {
         return orderNoticeOpen(s) ? s.turnModal_->message() : std::string();
     }
+    // Stage 44: the half-start sweep's flight presentation, as finishEndTurn runs it.
+    static void presentRoutFlightsForTest(BattleScreen& s, const std::vector<RoutFlight>& flights) {
+        s.presentRoutFlights(flights);
+    }
+    // The AttackResult -> clip-builder bridge playCombatClips feeds.
+    static CombatPresentationInput combatPresentationInputForTest(const BattleScreen& s, AppContext& ctx,
+                                                                  const AttackResult& r) {
+        return s.buildCombatPresentationInput(ctx, r);
+    }
+    // The open turn modal's title and text ("" when none is open; an untitled modal's title is "").
+    static std::string turnModalTitle(const BattleScreen& s) {
+        return isOpen(s, BattleScreen::ModalKind::kTurn) ? s.turnModal_->title() : std::string();
+    }
+    static std::string turnModalText(const BattleScreen& s) {
+        return isOpen(s, BattleScreen::ModalKind::kTurn) ? s.turnModal_->message() : std::string();
+    }
+    // Stage 44: the half-start sequence as finishEndTurn runs it after a rally sweep that raised `notices`
+    // (RoutedRallyResult::routNotices), without an End Turn; with `end`, the sweep emptied the new side.
+    static void beginHalfAfterSweepForTest(BattleScreen& s, AppContext& ctx, std::vector<RoutNotice> notices,
+                                           const EndHalfResult& result = {},
+                                           std::optional<BattleEndResult> end = std::nullopt) {
+        s.sweepRoutNotices_ = std::move(notices);
+        if (end) {
+            if (!s.openSweepNoticesBeforeEnd(*end)) s.openEndgameReport(ctx, *end, 1);
+            return;
+        }
+        s.beginHalfModalSequence(ctx, result);
+    }
     // P-14: inject an already-rolled shot for `unitIdx` (no seed search) and
     // run the same pending dispatch a real order does.
     static AttackResult devFinishIndirectShot(BattleScreen& s, AppContext& ctx, int unitIdx,

@@ -301,8 +301,7 @@ TEST_CASE("Ordinary ZOC does not gate retreat displacement", "[stage13][zoc]") {
     CHECK_FALSE(previewMovePath(f.state, 0, path, f.types, f.map, f.tiles, f.terrain, f.trans).result.ok);
     CHECK(findRetreatHex(f.state, 0, 201, {f.types, SpreadTable{}, f.map, f.tiles, f.terrain, f.trans}) == 102);
     CHECK(f.state == before);
-    resolveRetreatOrDestroy(f.state, 0, 201, MoraleOutcome::kRetreat,
-                            {f.types, SpreadTable{}, f.map, f.tiles, f.terrain, f.trans});
+    rules_test::resolveRetreat(f.state, 0, 201, {f.types, SpreadTable{}, f.map, f.tiles, f.terrain, f.trans});
     CHECK(f.state.units[0].hexId == 102);
     CHECK(f.state.units[0].mp == 3);
     CHECK(f.state.units[0].attackedFromDir == std::array<bool, 6>{});

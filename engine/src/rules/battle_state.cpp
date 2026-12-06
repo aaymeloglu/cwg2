@@ -6,6 +6,7 @@
 #include "assets/parse_util.h"
 #include "gamedata/branch_rank.h"
 #include "rules/movement.h"
+#include "rules/rout_flight.h"
 
 namespace cwg2 {
 
@@ -24,6 +25,15 @@ constexpr size_t kStat11Field = 11;
 constexpr size_t kSupplyField = 14;
 constexpr size_t kDugInFlagsField = 25;
 constexpr size_t kCombatCounterField = 26;
+// The rout flight's persistent state (pins-rout-target.md headline 1): 00405ff0 stores f30 at +0xe4 and
+// f34 at +0xe8, then clamps both after the row parse (decomp: piVar6 = rec+0x90, [0x15] and [0x16]).
+constexpr size_t kFleeModeField = 30;
+constexpr size_t kFleeTargetField = 34;
+
+// +0xe4: a mode outside 0..2 loads as 0.
+int loadedFleeMode(int raw) { return raw >= 0 && raw <= 2 ? raw : 0; }
+// +0xe8: a hex outside 0..9999 loads as 99999 (no target).
+int loadedFleeTarget(int raw) { return raw >= 0 && raw <= 9999 ? raw : kNoFleeTarget; }
 
 BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterIndex) {
     BattleUnit bu;
@@ -48,8 +58,9 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.menAtStart = bu.men;  // port-only: the start of growth's loss ratio (DEVIATION #206)
     // .UDT column 18 -> roster +0xb0; loader and oracle agree (43/43).
     bu.formation = u.formation;
-    // fleeing/fired: no build-time source (see battle_state.h's per-field
-    // citations) -- left at their false default-member initializers.
+    bu.fleeMode = loadedFleeMode(rawIntAt(u.raw, kFleeModeField, 0));
+    bu.fleeTargetHexId = loadedFleeTarget(rawIntAt(u.raw, kFleeTargetField, kNoFleeTarget));
+    // fired: no build-time source (battle_state.h) -- left at its false default.
     bu.weaponIdx = roster.weaponIndex(u);
     bu.leaderIdx = roster.leaderIndex(u);
     bu.unitTypeIdx = roster.unitTypeIndex(u);

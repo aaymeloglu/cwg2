@@ -164,15 +164,17 @@ int mpAfterDebit(int mp, int cost) {
     return remaining == 1 ? 0 : remaining;
 }
 
+bool enemyOccupied(const BattleState& state, int side, int hexId) {
+    const std::vector<int>& occupants = state.unitsAt(hexId);
+    return !occupants.empty() && occupants.front() >= 0 && size_t(occupants.front()) < state.units.size() &&
+           state.units[size_t(occupants.front())].side != side;
+}
+
 bool isZocHex(const BattleState& state, int side, int hexId,
               const SpreadTable& types, const ScenarioMap& map) {
     if (side < 0 || side > 1 || !hexAt(map, hexId)) return false;
     const auto validIndex = [&](int idx) { return idx >= 0 && size_t(idx) < state.units.size(); };
-    const auto enemyOwns = [&](const std::vector<int>& occupants) {
-        return !occupants.empty() && validIndex(occupants.front()) &&
-               state.units[size_t(occupants.front())].side != side;
-    };
-    if (enemyOwns(state.unitsAt(hexId))) return true;
+    if (enemyOccupied(state, side, hexId)) return true;
     const int zocColumn = findColumn(types, "ZOC");
     const int formColumn = findColumn(types, "Form Change");
     const auto [col, row] = hexColRow(hexId);
@@ -181,9 +183,8 @@ bool isZocHex(const BattleState& state, int side, int hexId,
         if (!inMapBounds(map, nc, nr)) continue;
         const int neighbor = hexIdOf(nc, nr);
         if (!hexAt(map, neighbor)) continue;
-        const auto& occupants = state.unitsAt(neighbor);
-        if (!enemyOwns(occupants)) continue;
-        for (int idx : occupants) {
+        if (!enemyOccupied(state, side, neighbor)) continue;
+        for (int idx : state.unitsAt(neighbor)) {
             if (!validIndex(idx)) continue;
             const auto& unit = state.units[size_t(idx)];
             if (cellIntAt(types, unit.unitTypeIdx, zocColumn, 0) != 0 &&

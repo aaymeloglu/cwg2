@@ -108,6 +108,16 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
     return hexDistance(shooter.hexId, state.units[size_t(targetIdx)].hexId) <= defenderReach;
 }
 
+bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
+                      const std::optional<RoutFlightResult>& flight) {
+    if (!flight) return false;
+    result.routFlights.push_back(flight->record);
+    result.routNotices.insert(result.routNotices.end(), flight->notices.begin(), flight->notices.end());
+    if (flight->record.exit != RoutExit::kEarlyDelete) return false;
+    in.menBeforeRemoval.emplace_back(unitIdx, flight->menBeforeRemoval);
+    return true;
+}
+
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
                                         int attackerIdx, int awayFromHex, bool coverRearState,
                                         int primaryDefenderIdx, bool routCheckRuns) {
@@ -125,9 +135,13 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
     bool thisTrappedDestroyed = false;
     if (state.units[size_t(defenderIdx)].men > 0) {
         // 0048e740's [0x4f9ef8]; 0048dee0 (kShortNoReturn) reads the last 0048e740's flag, taken as 0 there.
+        // 0048dee0 lifts the attacker (004974c0, 48e440..48e454) before its defender loop and re-places it only
+        // in 00498990 (498b19), so each defender's 00498be0 and 00497760 run without it: no ZOC from it in the
+        // flee flood or 00414e30. Its check (00463f20) sees it on its hex (DEVIATION #51). 0048e740 never lifts.
+        const int lifted = result.dispatch == CombatDispatch::kShortNoReturn ? attackerIdx : -1;
         const MoraleOutcomeResult morale =
             resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
-                                 coverRearState, routCheckRuns, /*sameSide=*/result.friendlyFire);
+                                 coverRearState, routCheckRuns, /*sameSide=*/result.friendlyFire, lifted);
         result.supplyCaptured[0] += morale.supplyCaptured;  // counter 0: 6026cc
         result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
         result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
@@ -135,6 +149,7 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
         thisRetreatHex = morale.retreatHexId;
         thisTrappedDestroyed = morale.retreat.destroyed;
         if (morale.retreat.destroyed) in.menBeforeRemoval.emplace_back(defenderIdx, morale.retreat.menBeforeRemoval);
+        recordRoutFlight(in, result, defenderIdx, morale.flight);
     } else {
         result.defenderDestroyed = true;
         thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;

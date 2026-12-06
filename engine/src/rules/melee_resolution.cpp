@@ -299,10 +299,11 @@ struct MeleeExchange {
     // Per defender in slot order (48b4c0.. / 48ce50..): a slot still 0 takes 00463f20 (against the attacker
     // on its hex, the #125 deviation above); a non-zero slot goes through 00498be0 (a 2 collapses first)
     // and may become 5. Each defender is resolved before the next is checked. A routed defender's
-    // 00497760 is the Stage 15 stand-in (port bound 1). A defender at 0 men left the board when its men
+    // 00497760 runs inside resolveDefenderSlotOutcome, with the attacker lifted, so a fled D0 can free or
+    // block a hex for D1 (pins-rout-body.md §7). A defender at 0 men left the board when its men
     // reached 0 (port bound 4): a destroy with no check. The found branch's supply credit is gated on
     // [0x4f9ef8] (498efd), which only 0048e740 writes; a melee reads the last ranged attack's flag. Port bound:
-    // taken as 0, as for 497c21 (retreat.cpp trappedCaptureMode).
+    // taken as 0, as for 497c21 (rout_flight.cpp, the no-path removal).
     void resolveDefenders() {
         const int primary = def(0);
         for (size_t i = 0; i < n; ++i) {
@@ -327,6 +328,9 @@ struct MeleeExchange {
                 retreatHex = r.morale.retreatHexId;
                 trapped = r.morale.retreat.destroyed;
                 if (trapped) in.menBeforeRemoval.emplace_back(d, r.morale.retreat.menBeforeRemoval);
+                // DEVIATION (#224): an early delete (00497760 at the slot's flee target) leaves the field now
+                // and the roster at the tail; like a trapped slot it sits out exchange 2.
+                if (recordRoutFlight(in, result, d, r.morale.flight) && exchange == 1) broke[i] = true;
                 // DEVIATION (#64): a slot trapped in exchange 1 sits out exchange 2 as a flagged slot does
                 // (no shot, no prediction, no fire taken, no supply; the split and "every defender broke"
                 // read its non-zero slot). The original leaves it unflagged and fights it at full men. In
@@ -412,6 +416,7 @@ struct MeleeExchange {
         const MoraleOutcomeResult moved =
             relocateBrokenAttacker(state, att, attackerOutcome, ctx.attackerHex, ctx.targetHex, t);
         result.supplyCaptured[1] += moved.supplyCaptured;  // counter 1: 6026d0
+        recordRoutFlight(in, result, att, moved.flight);
         if (moved.kind != CombatOutcomeKind::kNone) {
             result.attackerOutcomeKind = moved.kind;
             result.attackerRetreatHexId = moved.retreatHexId;

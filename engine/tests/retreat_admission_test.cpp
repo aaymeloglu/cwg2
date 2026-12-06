@@ -145,8 +145,7 @@ TEST_CASE("A genuinely surrounded unit is still destroyed", "[stage14][retreat]"
     BattleState state;
     state.addUnit(unitOf(2, 1, 202, 1));
     state.addUnit(unitOf(0, 1, 302, 0));
-    const RetreatResolution r = resolveRetreatOrDestroy(state, 0, 302, MoraleOutcome::kRetreat,
-                                                        {types, SpreadTable{}, map, tiles, terrain, trans});
+    const RetreatResolution r = resolveRetreat(state, 0, 302, {types, SpreadTable{}, map, tiles, terrain, trans});
     CHECK(r.destroyed);
     CHECK_FALSE(r.retreated);
     CHECK(state.units[0].men == 0);

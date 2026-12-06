@@ -212,9 +212,10 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker pays the
     // flat cost, then a withdrawal takes min(2, what is left); in melee every defender slot
     // pays 1 when it has any (48afd9 / 48cc57, Stage 16 T5); a unit that retreated then
-    // loses 00498be0's found-branch 2 (> 2 loses 2, else 0). A routed unit's 00497760 stand-in
-    // (Stage 43 ruling 1, 497dad) then takes the rest: a routed attacker, and a moved defender now
-    // routed (a defender already routed before the attack may have withdrawn on a slot 1 instead).
+    // loses 00498be0's found-branch 2 (> 2 loses 2, else 0). A routed unit's 00497760 (497dad) then
+    // takes the rest: a routed attacker, and a moved defender now routed (a defender already routed
+    // before the attack may have withdrawn on a slot 1 instead). 00497760's early delete (a unit at its
+    // flee target, outcome 5, DEVIATION #224) takes none: the unit leaves with what it had.
     const bool melee = isMeleeDispatch(result.dispatch);
     const std::vector<int>& targetOccupants =
         result.defenderHexIdAtStart >= 0 ? before.unitsAt(result.defenderHexIdAtStart) : std::vector<int>{};
@@ -231,10 +232,11 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         if (int(i) == attackerIdx) {
             expected = b - result.supplyCost;
             if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
-            if (result.attackerOutcomeKind == CombatOutcomeKind::kRout) expected = 0;
-            // A seeded-2 0048dee0 attacker keeps its presentation kind but takes the 00497760 stand-in too.
-            if (result.dispatch == CombatDispatch::kShortNoReturn && before.units[i].outcomeCode == kOutcomeRouted)
-                expected = 0;
+            // A seeded-2 0048dee0 attacker keeps its presentation kind but runs 00497760 too.
+            const bool fled = result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
+                              (result.dispatch == CombatDispatch::kShortNoReturn &&
+                               before.units[i].outcomeCode == kOutcomeRouted);
+            if (fled && after.units[i].outcomeCode != kOutcomeRemoved) expected = 0;
         } else {
             // Exchange 2 charges each unflagged defender again (48bb7e / 48d881); which were flagged is
             // not in the result, so a two-exchange melee's defenders only keep the >= 0 check above.
@@ -243,7 +245,9 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
                 expected -= 1;
                 ++defenderSupplyPaid;
             }
-            if (after.units[i].men > 0 && after.units[i].hexId != before.units[i].hexId) {
+            // A removed unit keeps its last hex: a trapped one its own, an early-deleted one (#224) the hex
+            // 00498be0 moved it to.
+            if (after.units[i].hexId != before.units[i].hexId) {
                 expected = expected > 2 ? expected - 2 : 0;
                 // For a defender routed before the attack, either value passes (the slot is not in the result).
                 if (after.units[i].outcomeCode == kOutcomeRouted &&
@@ -371,21 +375,33 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         result.defenderOutcomeKind == CombatOutcomeKind::kRout)
         CHECK(result.defenderRetreated);
     // [INV] a retreat clip needs a real destination -- kRetreat always carries
-    // a resolved hex (resolveRetreatOrDestroy only reports retreated==true
-    // with a legal `hex`, echoed verbatim as defenderRetreatHexId).
+    // a resolved hex (00498be0 only reports retreated==true with a legal `hex`,
+    // echoed verbatim as defenderRetreatHexId).
     if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.defenderRetreatHexId >= 0);
     // [INV] a kRout/kRetreat attacker outcome comes from 0048e740's attacker slot
     // (kRangedMutual) or a melee wrapper's attacker slot (Stage 16 T7), never from
     // kShortNoReturn, and the reported hex is where 00498990 left the attacker --
-    // usually its own hex.
+    // usually its own hex. A routed attacker's 00497760 may then move it on.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
         result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) {
         CHECK(result.dispatch != CombatDispatch::kShortNoReturn);
-        CHECK(result.attackerRetreatHexId == after.units[size_t(attackerIdx)].hexId);
+        CHECK(result.attackerRetreatHexId >= 0);
     }
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.attackerRetreatHexId >= 0);
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
+        CHECK(result.attackerRetreatHexId == after.units[size_t(attackerIdx)].hexId);
+    // [INV] a kRout attacker's 00497760 starts where 00498990 left it; a flight ends on its final hex, an
+    // early delete removes it.
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRout) {
+        const auto flight = std::find_if(result.routFlights.begin(), result.routFlights.end(),
+                                         [&](const RoutFlight& f) { return f.unitIdx == attackerIdx; });
+        REQUIRE(flight != result.routFlights.end());
+        CHECK(flight->fromHexId == result.attackerRetreatHexId);
+        const BattleUnit& attacker = after.units[size_t(attackerIdx)];
+        if (flight->exit == RoutExit::kFled) CHECK(flight->toHexId == attacker.hexId);
+        if (flight->exit == RoutExit::kEarlyDelete) CHECK(attacker.outcomeCode == kOutcomeRemoved);
+    }
     // Return-fire casualties zeroed it: the port's relocation never removes the attacker
-    // (00498990 cannot; the unported 00497760 could).
+    // (00498990 cannot; 00497760's early delete can, and is outcome 5, #224).
     if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
         CHECK(after.units[size_t(attackerIdx)].men == 0);
 

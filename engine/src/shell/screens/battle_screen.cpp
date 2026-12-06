@@ -267,8 +267,13 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     // BULL2H (#147): its unit 1015 (69,46) scrolls to (63,43), the shots'
     // "Lookout Hill" framing (columns as measured; the measured top row is
     // 1-1.7 rows lower, battlefield.md). BULL1's 1003 (61,34) gives (55,31).
-    camera_->scrollTo(HexGeometry::colOf(u.hexId) - (Camera::kHalfSpanX / 2),
-                      HexGeometry::rowOf(u.hexId) - (Camera::kHalfSpanY / 2));
+    centerCameraOnHex(u.hexId);
+}
+
+void BattleScreen::centerCameraOnHex(int hexId) {
+    if (!camera_) return;
+    camera_->scrollTo(HexGeometry::colOf(hexId) - (Camera::kHalfSpanX / 2),
+                      HexGeometry::rowOf(hexId) - (Camera::kHalfSpanY / 2));
 }
 
 void BattleScreen::selectFirstPlayerUnit() {
@@ -358,18 +363,26 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // after the flip and before 004c02d0's arrivals and resets, the original's order (#80).
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
+    sweepRoutNotices_.clear();
+    std::vector<RoutFlight> sweepRoutFlights;
     const EndHalfResult result = TurnController::startNextHalf(
         model_.state, input_.ruleTables(), std::move(endingSideArrivals),
-        [this](BattleState& state) {
-            return sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_, model_.set.map,
-                                            tileInfo_, terrFx_, transFx_, input_.statRollInputsForRules())
-                .sideEliminated;
+        [this, &sweepRoutFlights](BattleState& state) {
+            RoutedRallyResult sweep = sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_,
+                                                               model_.set.map, tileInfo_, terrFx_, transFx_,
+                                                               input_.statRollInputsForRules());
+            sweepRoutNotices_ = std::move(sweep.routNotices);
+            sweepRoutFlights = std::move(sweep.routFlights);
+            return sweep.sideEliminated;
         });
+    // The sweep's flights move as the port's other automatic moves do (no animation), with their own
+    // camera and rout voice.
+    presentRoutFlights(sweepRoutFlights);
     // #83: the sweep deleted the new side's last unit. The state is post-flip, and post-turn++ only
     // when the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then
     // reads the advanced turn). The report reads only playerSide, turn and the tallies.
     if (result.battleEnd.over) {
-        openEndgameReport(ctx, result.battleEnd, totalTurns);
+        if (!openSweepNoticesBeforeEnd(result.battleEnd)) openEndgameReport(ctx, result.battleEnd, totalTurns);
         return;
     }
     if (combatLog_) {
@@ -921,6 +934,11 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
                         std::to_string(battleTurnCount(ctx.paths, model_.set.info));
     modalQueue_.push_back(turnModalMessage_);
 
+    // The new side's rally sweep (00497f60 at 4bfede) runs after the flip and before (3)'s arrivals
+    // (004c02d0), so its 00497760 notices go here.
+    queueRoutNotices(sweepRoutNotices_);
+    sweepRoutNotices_.clear();
+
     // (3) the NEW side's own start-half arrivals.
     if (const std::string msg = buildArrivalMessage(result.arrivals); !msg.empty())
         modalQueue_.push_back(msg);
@@ -943,14 +961,16 @@ void BattleScreen::openNextModal() {
         }
         return;
     }
-    const std::string msg = modalQueue_.front();
+    const QueuedModal next = modalQueue_.front();
     modalQueue_.pop_front();
     // turnModalMessage_ already tracks the handover text on its own (set at
     // beginHalfModalSequence's build time, independent of queue position,
     // per its own documented "before AND after dismiss" contract) -- this
-    // only needs to catch the arrival-modal case.
-    if (msg != turnModalMessage_) arrivalModalMessage_ = msg;
-    openTurnModal(std::make_unique<NoticeBox>(msg));
+    // only needs to catch the others.
+    if (next.text != turnModalMessage_) lastQueuedModalMessage_ = next.text;
+    auto box = std::make_unique<NoticeBox>(next.text);
+    if (!next.title.empty()) box->setTitle(next.title);
+    openTurnModal(std::move(box));
     // Pass-4 item 3: the terminal modal of a kAttackResult sequence renders as
     // an aligned table. That entry is always the LAST one queued (any retreat /
     // leader-replacement modals precede it), so the queue being empty right
@@ -985,7 +1005,31 @@ VideoTerrain terrainAt(const ScenarioMap& map, int hexId) {
 // P-4: 0048e740 with g_ComboDefenderCount == 0 -- only an indirect order whose
 // final hex is empty resolves with no defender (AttackResult::defenderIdx).
 bool zeroDefenderShot(const AttackResult& r) { return r.ok && r.indirect && r.defenderIdx < 0; }
+
 }  // namespace
+
+bool BattleScreen::openSweepNoticesBeforeEnd(const BattleEndResult& end) {
+    // 00497760 shows its notice (255 or 167) before the delete that ends the battle, so the notices come
+    // first and their dismissal opens the report (onTurnModalDismissed).
+    modalQueue_.clear();
+    queueRoutNotices(sweepRoutNotices_);
+    sweepRoutNotices_.clear();
+    if (modalQueue_.empty()) return false;
+    modalQueuePurpose_ = ModalQueuePurpose::kSweepBattleEnd;
+    pendingSweepBattleEnd_ = end;
+    openNextModal();
+    return true;
+}
+
+void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices) {
+    // Shown whatever RoutNotice::audience says: the port shows every notice, and 00483e50's audience
+    // routing is #228.
+    for (const RoutNotice& n : notices) {
+        const char* title = routNoticeTitle(n.titleStringId);
+        const char* body = routNoticeBody(n.bodyStringId);
+        if (title && body) modalQueue_.push_back({body, title});
+    }
+}
 
 CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& ctx,
                                                                     const AttackResult& result) const {
@@ -1017,15 +1061,30 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     input.attackerLeaderKilled = result.attackerLeaderReplaced;
     input.defenderLeaderKilled = result.defenderLeaderReplaced;
 
-    input.attackerOutcome.kind = result.attackerOutcomeKind;
-    input.attackerOutcome.ownHexTerrain = terrainAt(model_.set.map, result.attackerHexIdAtStart);
+    // The Rout clip is 00497760's flight clip, 00403650(unit, [0x519e70], 3) (497cdc, pins-rout-body.md §4
+    // step 2): queued only on the flight exit, never on the early delete. A role whose rout did not take
+    // that exit queues no Rout clip.
+    const auto fled = [&](int unitIdx) {
+        return std::any_of(result.routFlights.begin(), result.routFlights.end(), [&](const RoutFlight& f) {
+            return f.exit == RoutExit::kFled && f.unitIdx == unitIdx;
+        });
+    };
+    const auto clipKind = [&](CombatOutcomeKind kind, int unitIdx) {
+        return kind == CombatOutcomeKind::kRout && !fled(unitIdx) ? CombatOutcomeKind::kNone : kind;
+    };
+    input.attackerOutcome.kind = clipKind(result.attackerOutcomeKind, result.attackerIdx);
+    // The clip takes the combat's defender hex (e70) for either role (av.md:411's coda; pins-rout-body.md
+    // §4 step 2), so a routed attacker's clip reads the defender's hex terrain, not its own.
+    input.attackerOutcome.ownHexTerrain = terrainAt(
+        model_.set.map, result.attackerOutcomeKind == CombatOutcomeKind::kRout ? result.defenderHexIdAtStart
+                                                                               : result.attackerHexIdAtStart);
     // A kRetreat attacker (0048e740's attacker slot, AttackResult::
     // attackerOutcomeKind) takes the Retreat clip's terrain from the hex
     // 00498990 left it on, as the defender does from its retreat hex below.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
 
-    input.defenderOutcome.kind = result.defenderOutcomeKind;
+    input.defenderOutcome.kind = clipKind(result.defenderOutcomeKind, result.defenderIdx);
     input.defenderOutcome.ownHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
     if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat)
         input.defenderOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.defenderRetreatHexId);
@@ -1113,6 +1172,8 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // finalizeAttack (battle_screen_input.cpp, BEFORE this call), and this
     // runs before any modal is queued below (av.md's own sound-then-clips-
     // then-modal ordering, av.md's video-mode contract).
+    // The flights run inside the wrappers, before 0048e740/the wrapper tail plays the queued clips.
+    presentRoutFlights(result.routFlights);
     playCombatClips(ctx, result);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
     // Attacker-fires clip only; 00462190/0048f7a0 (Morale/VPs, after-combat
@@ -1120,13 +1181,11 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     if (zeroDefenderShot(result)) return;
 
     // Retreat notices BEFORE the result modal (gameplay.md §2), in the original's
-    // order: a defender's retreat (00498be0, string 28), then the 0048e740
-    // attacker's withdrawal (00498990 498b21..498b53, string 29, only when its
-    // slot outcome is still 1 = kind kRetreat). An attacker rout shows neither:
-    // 00498990 skips the notice for outcome 2; port bound, the unported 00497760
-    // it then calls has a notice of its own.
+    // order: the defenders' (00498be0: string 28, or the trapped 31/33) and their
+    // 00497760 notices, then 00498990's for the attacker: the withdrawal (498b21..
+    // 498b53, string 29, only when its slot outcome is still 1 = kind kRetreat),
+    // or for outcome 2 its 00497760 notice instead (AttackResult::routNotices).
     if (result.defenderRetreated) modalQueue_.push_back(kDefenderRetreatedText);
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);
 
     // The trapped-destroy NOTICE: `combat_DrlResolveRetreatOrDestroy` (`00498be0`)
     // on its "no legal retreat hex" branch always shows a modal, picking the
@@ -1139,6 +1198,15 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         const bool adjacentAttack = hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1;
         modalQueue_.push_back(adjacentAttack ? kTrappedSurrenderedText : kTrappedDesertedText);
     }
+
+    // 00497760's notices (Stage 44), in call order: the wrappers run it per routed defender slot, after that
+    // slot's 00498be0 (BODY §7), and every wrapper runs 00498990 after its whole defender loop (48b6cb,
+    // 48c2cf, 48d063, 48dc76, 48e54c, 48f4bd), where a routed attacker's (498bc6) comes last. The
+    // withdrawal (29, attacker outcome 1) never shares an attack with the attacker's 00497760 (outcome 2),
+    // so it follows them all. Port bound: AttackResult keeps 00498be0's notices as flags, so across several
+    // defender slots they all come first rather than interleaved per slot.
+    queueRoutNotices(result.routNotices);
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);
 
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
     // pins it appearing DURING the battle-animation phase -- i.e. AFTER the
@@ -1159,7 +1227,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
 
     // The terminal result modal. Its aligned ModalTable (item 3) is stashed for
     // openNextModal to attach; the string here is the queue fallback + the
-    // arrivalModalMessage_ seam's tracked text (unchanged behavior).
+    // lastQueuedModalMessage_ seam's tracked text (unchanged behavior).
     pendingAttackTable_ = buildAttackResultModal(result);
     modalQueue_.push_back(formatAttackResultModal(result));
     openNextModal();
@@ -1341,8 +1409,26 @@ void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {
     const int col = HexGeometry::colOf(hexId);
     const int row = HexGeometry::rowOf(hexId);
     const VisibleHexRange vis = camera_->visibleHexRange();
-    if (col < vis.colLo || col > vis.colHi || row < vis.rowLo || row > vis.rowHi)
-        camera_->scrollTo(col - (Camera::kHalfSpanX / 2), row - (Camera::kHalfSpanY / 2));
+    if (col < vis.colLo || col > vis.colHi || row < vis.rowLo || row > vis.rowHi) centerCameraOnHex(hexId);
+}
+
+void BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
+    for (const RoutFlight& f : flights) {
+        // The early delete and the no-path removal have no camera or voice of their own (pins-rout-body.md
+        // §5); only the flight does.
+        if (f.exit != RoutExit::kFled || f.unitIdx < 0 || size_t(f.unitIdx) >= model_.state.units.size()) continue;
+        // 004b7660(-1, unit) centres on the unit's hex before the walk (pins-rout-body.md §4 step 4).
+        centerCameraOnHex(f.fromHexId);
+        // 497d45..497d68: the executor runs only for a stop hex that is neither 99999 nor the unit's own.
+        if (f.stopHexId == kNoFleeTarget || f.stopHexId == f.fromHexId) continue;
+        // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit
+        // is visible (004b79b0; every unit is, in the port's no-fog model).
+        input_.playUnitVoice(f.unitIdx, SoundFxAction::kRout);
+        // The executor re-centres on every step that leaves the viewport. Port bound: RoutFlight keeps the
+        // end hex, not the walked path, so only the end hex is tested; the port snaps an automatic move
+        // (retreats and arrivals too) rather than animating it.
+        recenterCameraIfHexOutsideViewport(f.toHexId);
+    }
 }
 
 // ---- Stage 11 Task 5a: one modal-owner fold (ledger S10-5) ----------------
@@ -1428,6 +1514,13 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice) {
         modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
         dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now
+        return;
+    }
+    if (modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd && modalQueue_.empty()) {
+        modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
+        const BattleEndResult end = *pendingSweepBattleEnd_;
+        pendingSweepBattleEnd_.reset();
+        openEndgameReport(ctx, end, battleTurnCount(ctx.paths, model_.set.info));
         return;
     }
     openNextModal();
@@ -2374,7 +2467,9 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     }
     if (!camera_) return;
     if (openModal_ == ModalKind::kTurn) {
-        if (!aiControlsCurrentSide()) return;
+        // The sweep-end notices open the endgame report when dismissed, so the AI driver must not answer
+        // them as a handover and go on to plan a half of an ended battle.
+        if (!aiControlsCurrentSide() || modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd) return;
     } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
         // The board-exit modal opens with the move (the original asks after the last step's relocation)
         // and lets the walk finish under it; opening it at the walk's end instead is QUALITY-LEDGER S38-6.

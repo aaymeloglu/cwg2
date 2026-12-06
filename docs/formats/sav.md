@@ -96,6 +96,14 @@ counter 0, `menatremoval` -1 and `menatstart` equal to the saved `men=`. The res
 over the scenario's seed. An older version-7 build ignores the keys and loses the counts; there is no
 version bump.
 
+Stage 44 adds two more unit keys under version 7, again with no bump: `fleemode=` (roster `+0xe4`, the rout
+flight's mode: 0 none begun, 1 toward the HQ partner, 2 toward a supply hex) and `fleetarget=` (roster `+0xe8`,
+the mode-2 target hex, 99999 for none). The original's `.SAF` writes them as `.udt` f30 and f34 (`00407be0`
+`407ed8`, `407ef8`), and its loader clamps them (`00405ff0`): a mode outside 0..2 reads 0 and a hex outside
+0..9999 reads 99999. The port's file rejects a value outside those domains. A file without the keys reads
+(0, 99999). The same stage drops the per-unit `fleeing=` key, a flag nothing ever set; an older file's key is
+ignored as unknown.
+
 `[session] night=` records the day/night art flag at save time. Since Stage 36 (#146)
 the file parser still reads it into `SaveGame::night`, but the restore does not use it:
 the battle takes its art from the saved turn's TURNTIME row, so an older save whose key

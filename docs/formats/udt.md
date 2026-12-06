@@ -37,11 +37,11 @@
 | 27 | `u27` | int | unknown, signed modifier | range -100..100, 21 distinct |
 | 28 | `u28` | int | unknown | range 0-2, 3 distinct |
 | 29 | `u29` | int | unknown flag | {0,1} |
-| 30 | `u30` | int | unknown, loader-clamped to [0,2] | range 0-2, 3 distinct; the loader forces any out-of-range value to 0 after the row parse (`00405ff0`) |
+| 30 | `fleeMode` | int | **pinned Stage 44.** The rout flight's mode, record `+0xe4`: 0 none begun, 1 toward the HQ partner, 2 toward a supply hex; loader-clamped to [0,2] | range 0-2, 3 distinct; the loader forces any out-of-range value to 0 after the row parse (`00405ff0`: `piVar6 = rec+0x90`, `[0x15]`); the save writer `00407be0` emits it (`407ed8`). Read by `00497760` and `00497eb0` (re/export/stage44-evidence/pins-rout-target.md headline 1). `SAVEGAME/TUTOR2.UDT` row 23 (unit 1002, routed) holds 2 |
 | 31 | `u31` | int (always 0) | unknown, unused in shipped data | always `0` |
 | 32 | `u32` | int (always 0) | unknown, unused in shipped data | always `0` |
 | 33 | `u33` | int | unknown flag | {0,1} |
-| 34 | `u34` | int | unknown, sentinel-heavy; loader-clamped | `99999` (12,198×), `0` (3,653×), `10025464` (130×, single constant), `1923` (1×, outlier). The loader forces any value outside [0,9999] to `99999` after the row parse (`00405ff0`) — so the `10025464` constant (and `99999` itself) load as the sentinel; only `0`..`9999` values (`0`, `1923`) survive as-is |
+| 34 | `fleeTargetHexId` | int | **pinned Stage 44.** The rout flight's mode-2 target hex, record `+0xe8` (`99999` none); loader-clamped | `99999` (12,198×), `0` (3,653×), `10025464` (130×, single constant), `1923` (1×, `TUTOR2.UDT` row 23, a side-0 supply hex). The loader forces any value outside [0,9999] to `99999` after the row parse (`00405ff0`, `[0x16]`) — so the `10025464` constant (and `99999` itself) load as the sentinel; only `0`..`9999` values (`0`, `1923`) survive as-is. The save writer emits it (`407ef8`). `00497eb0` reads it only in mode 2 (pins-rout-target.md headline 2), so a mode-0 row's 0 is inert |
 
 ## Pinned this stage: `weaponId` (field 5)
 

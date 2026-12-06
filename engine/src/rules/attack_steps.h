@@ -108,6 +108,12 @@ inline bool payOneSupply(BattleUnit& unit) {
 // defender fires back only if the attacker's hex is within the defender's OWN weapon reach, max(Range, 1).
 bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int targetIdx);
 
+// 00497760 at an in-attack site (pins-rout-body.md §7): its record and notices join the attack's, in order; an early
+// delete's men join menBeforeRemoval, since the port leaves that removal for the attack's tail (DEVIATION
+// #224) and 00462190 reads the record there. Returns true for an early delete. A null `flight` is a no-op.
+bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
+                      const std::optional<RoutFlightResult>& flight);
+
 // resolveAttack's per-defender morale step (moraleCheckWithRoutStore -> resolveDefenderSlotOutcome) folded
 // into the result: defenderRetreated / defenderDestroyed for every defender; the outcome kind, retreat hex
 // and trapped flag for the primary one. A defender at 0 men is a destroy with no morale check. Returns this

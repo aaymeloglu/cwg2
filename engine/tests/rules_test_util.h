@@ -12,6 +12,7 @@
 #include "combat_test_util.h"  // makeUniformMap -- shared uniform-map builder
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
+#include "rules/retreat.h"
 #include "rules/stat_roller.h"
 #include "gamedata/scenario.h"
 #include "gamedata/spread.h"
@@ -26,6 +27,14 @@ inline constexpr int kBeginner = 0;
 // The 00466b80 inputs of a Beginner (difficulty 0, p = 65), day-phase (boost 0) roll that records
 // nothing: the common case of the rules tests (Stage 16 T2b).
 inline constexpr StatRollInputs kBeginnerNoLog{kBeginner, /*timeOfDayBonus=*/0, /*log=*/nullptr};
+
+// 00498be0 for a retreating (slot 1) unit, as the wrappers run it: the search from the unit's hex, away from
+// and excluding `awayHex`, then the found branch or the trapped removal.
+inline RetreatResolution resolveRetreat(BattleState& state, int unitIdx, int awayHex, const RuleTables& tables) {
+    return resolveDefenderSlotOutcome(state, unitIdx, /*slotOutcome=*/1, awayHex, state.units[size_t(unitIdx)].hexId,
+                                      tables, kBeginnerNoLog)
+        .morale.retreat;
+}
 
 // Shared scaffolding for the rules-layer tests (battle_state_test.cpp,
 // turn_test.cpp, movement_test.cpp) -- Stage 6 Task 8's own quality-review
@@ -104,6 +113,7 @@ inline std::vector<std::string> makeRawStats(int stat9, int stat10, int stat11, 
     raw[11] = std::to_string(stat11);
     raw[14] = std::to_string(supply);
     raw[25] = dugIn ? "1" : "0";  // .UDT f25 -> +0xd0 (#205)
+    raw[34] = "99999";            // .UDT f34 -> +0xe8, no flee target: the shipped rows' usual value
     return raw;
 }
 

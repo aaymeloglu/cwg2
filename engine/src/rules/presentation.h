@@ -259,4 +259,23 @@ inline constexpr const char* kCaughtLimberedUpText = "We have caught them limber
 const char* ladderNoticeTitle(int stringId);  // 382 / 385, else nullptr
 const char* ladderNoticeBody(int stringId);   // 20 / 21 / 48, else nullptr
 
+// 00497760's notices (Stage 44, pins-rout-body.md §5; RoutNotice's ids): 00483e50 with title 382 "NOTICE" or
+// 383 "WARNING" (string_24.txt) and body 255 (string_16.txt, the early delete), 167 (string_11.txt, the
+// no-path removal) or 257 (string_17.txt, fled to the supply train), with the tables' line breaks.
+inline constexpr int kWarningTitleId = 383;     // string_24.txt
+inline constexpr int kRoutEarlyDeleteId = 255;  // slot 0x0ff, 0x5e0eac
+inline constexpr int kRoutNoPathId = 167;       // slot 0x0a7, 0x5e0d4c
+inline constexpr int kRoutFledId = 257;         // slot 0x101, 0x5e0eb4
+inline constexpr const char* kWarningTitleText = "WARNING";
+inline constexpr const char* kRoutEarlyDeleteText =
+    "A brigade done run back to their farms, General.\nWe'll not see them again for this battle.";
+inline constexpr const char* kRoutFledText =
+    "General, the brigade has fled to the supply train.\nIf we do not get control of them quick, they'll\n"
+    "run all the way back to their farms.";
+const char* routNoticeTitle(int stringId);  // 382 / 383, else nullptr
+// 255 / 167 / 257, else nullptr. 167 is the routed move refusal's string (movement.h kRoutedMoveRefusal):
+// string_11.txt breaks it before " we are running", and the port keeps it on one line, the space the table
+// already carries standing for the break, so the refusal and the notice show the same text.
+const char* routNoticeBody(int stringId);
+
 }  // namespace cwg2

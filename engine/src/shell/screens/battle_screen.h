@@ -27,6 +27,7 @@
 #include "rules/movement.h"
 #include "rules/orders.h"
 #include "rules/presentation.h"
+#include "rules/rout_flight.h"
 #include "rules/rng.h"
 #include "rules/turn.h"
 #include "shell/confirm_modal.h"
@@ -106,10 +107,10 @@ public:
     // Thin wrapper over the S10-5 fold's single owner (openModal_) -- kept so
     // no existing test call site needs to change.
     bool turnModalOpen() const { return openModal_ == ModalKind::kTurn; }
-    // The most recently shown reinforcement-arrival modal's text (gameplay.md
-    // §6b), cached the same way turnModalMessage_ is -- readable before AND
+    // The most recently shown queued modal's text other than the handover (an arrival, a retreat or
+    // rout notice, the result modal), cached the same way turnModalMessage_ is -- readable before AND
     // after that modal dismisses. Empty until the first one ever shows.
-    const std::string& arrivalModalMessage() const { return arrivalModalMessage_; }
+    const std::string& lastQueuedModalMessage() const { return lastQueuedModalMessage_; }
     // The combat-result modal BODY, as an aligned ModalTable (Pass-4 item 3 /
     // oracle 33): headers Attacker|Defender, rows Firepower / Casualties /
     // Morale-VPs / Supply, + a per-side "Leaders Killed A/D" footnote when a
@@ -608,8 +609,14 @@ private:
     // openNextModal(). Shared by enter() (turn 1's opening modal, an
     // EndHalfResult{} default -- no arrivals possible before any half has
     // run, so the queue is just the one handover message) and endTurn()
-    // (every subsequent half).
+    // (every subsequent half). The half-start rally sweep's 00497760 notices (sweepRoutNotices_) go
+    // between (2) and (3): the sweep runs after the flip and before the new side's arrivals (#80).
     void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
+    // Queues 00497760's notices, in order, with their titles (rules/presentation.h routNoticeTitle/Body).
+    void queueRoutNotices(const std::vector<RoutNotice>& notices);
+    // The sweep emptied the new side (#83): opens sweepRoutNotices_ ahead of the endgame report, which
+    // their dismissal opens. False, opening nothing, when the sweep raised none.
+    bool openSweepNoticesBeforeEnd(const BattleEndResult& end);
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,
     // joined one-per-line into ONE combined modal (orders.md §5c's own
     // note: Ghidra-ambiguous whether the original shows one modal per
@@ -625,8 +632,8 @@ private:
     // attack-result sequence does nothing further (presentAttackResult's own
     // citation covers why re-selecting/re-centering after every single
     // attack would be a UX regression nobody asked for). Tracks
-    // arrivalModalMessage_ (the test seam) whenever the popped message is an
-    // arrival one rather than the cached handover text.
+    // lastQueuedModalMessage_ (the test seam) whenever the popped message is
+    // not the cached handover text.
     void openNextModal();
 
     // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
@@ -776,6 +783,12 @@ private:
     // the last, not a separate MP-exhaustion-specific or final-step-
     // specific event.
     void recenterCameraIfHexOutsideViewport(int hexId);
+    // FUN_004b7660's scroll for `hexId` (the formula centerCameraOnFirstPlayerUnit uses).
+    void centerCameraOnHex(int hexId);
+    // 00497760's flights (Stage 44): per RoutExit::kFled entry, the camera on the unit (004b7660) and, when
+    // the executor ran, the rout voice (45c3f3) and the executor's viewport re-centre. Removals present
+    // nothing.
+    void presentRoutFlights(const std::vector<RoutFlight>& flights);
 
     // Stage 7 Task 9: the AttackResult -> CombatPresentationInput bridge
     // (rules/presentation.h's own citation on why this conversion lives in
@@ -955,7 +968,15 @@ private:
     // new side's arrival modal (any of the two arrival slots may be
     // absent). Empty queue = nothing left to show -> openNextModal() runs
     // the tail `modalQueuePurpose_` selects instead of opening a modal.
-    std::deque<std::string> modalQueue_;
+    // An entry may carry a title (00483e50's title argument, e.g. 00497760's 382 "NOTICE" and 383
+    // "WARNING"); an empty title keeps the untitled layout.
+    struct QueuedModal {
+        std::string text;
+        std::string title;
+        QueuedModal(std::string t, std::string ti = {}) : text(std::move(t)), title(std::move(ti)) {}
+        QueuedModal(const char* t) : text(t) {}
+    };
+    std::deque<QueuedModal> modalQueue_;
     // Stage 6 Task 10 Commit D: which drain tail openNextModal() runs once
     // modalQueue_ empties -- kHalfTransition (the original, default
     // behavior: auto-select + camera-center) or kAttackResult
@@ -963,8 +984,15 @@ private:
     // player's selection/camera stay exactly where they were).
     // kOrderNotice: the ladder's NOTICE / SURPRISE box shown before an attack resolves
     // (openOrderNotice); its dismissal runs the pending attack.
-    enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kOrderNotice };
+    // kSweepBattleEnd: the rally sweep's 00497760 notices when the sweep emptied the new side (#83); the
+    // original shows them before the delete ends the battle, so their dismissal opens the endgame report
+    // (pendingSweepBattleEnd_).
+    enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kOrderNotice, kSweepBattleEnd };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
+    // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by
+    // finishEndTurn's sweep hook for the half's modal sequence.
+    std::vector<RoutNotice> sweepRoutNotices_;
+    std::optional<BattleEndResult> pendingSweepBattleEnd_;
     // Pass-4 item 3: the aligned ModalTable for the TERMINAL (result) modal of a
     // kAttackResult sequence -- presentAttackResult builds it, and openNextModal
     // attaches it (NoticeBox::setTable) to the last queued entry, which is always
@@ -973,14 +1001,12 @@ private:
     std::optional<ModalTable> pendingAttackTable_;
     // Set by openNextModal() whenever the message it just opened ISN'T the
     // cached handover text (turnModalMessage_ already tracks that one) --
-    // i.e. this is "the last ARRIVAL modal shown" (arrivalModalMessage()
+    // i.e. the last other queued modal shown (lastQueuedModalMessage()
     // test seam, above), readable before AND after that modal dismisses.
-    // Empty until the first one ever shows; overwritten by a second arrival
-    // modal in the same half-transition (the ending-side and new-side
-    // arrival texts are never both needed simultaneously by a test -- each
-    // is checked right when it becomes current, matching the existing
+    // Empty until the first one ever shows; overwritten by the next queued
+    // modal (each is checked right when it becomes current, matching the
     // per-modal-step assertion pattern this file's tests already use).
-    std::string arrivalModalMessage_;
+    std::string lastQueuedModalMessage_;
 
     // Stage 6 Task 8.5: the shared supply-ladder modal (rest order + end-
     // turn bulk pass, orders.h's own "same ladder widget, build it once"

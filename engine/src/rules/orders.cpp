@@ -8,7 +8,7 @@
                            // for prepareAttackFormation's gate reads
 #include "rules/org_chart.h"           // commandingHqNearInLine
 #include "rules/presentation.h"  // kPortGateFallbackText
-#include "rules/retreat.h"        // resolveRetreatOrDestroy (the half-start rout sweep)
+#include "rules/rout_flight.h"    // executeRoutFlight (00497760, the half-start rout sweep)
 #include "rules/stat_roller.h"
 #include "rules/turn.h"  // sideHasLivingUnits
 
@@ -718,28 +718,25 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             // GH #20's reset (battle_state.h outcomeCode writers; the manual
             // 'Y' path below is the other rally writer).
             state.units[i].outcomeCode = kOutcomeActive;
+            state.units[i].fleeMode = 0;  // 44c904; the target +0xe8 stays (pins-rout-body.md headline 8)
             // The 'Y' handler (input_ApplyRallyCommand) this success also routes through zeroes
             // movePoints. Not ported: 004c02d0's state_ResetUnitsForNewTurn runs right after
             // this sweep (endHalf's hook, #80) and refills mp for every unit, so the zero
             // can never be observed.
             ++result.rallied;
         } else {
-            // Forced retreat/surrender -- 00497f60's own real target
-            // (combat_DrlExecuteRetreatOrSurrender) is a still-unported
-            // sibling of the already-ported combat_DrlResolveRetreatOrDestroy;
-            // reusing the latter here is the disclosed, bounded
-            // approximation orders.h's own citation names. `awayFromHex` is
-            // the unit's own hex (no live opponent at half-start), so the
-            // mode-0 search takes 00434230's count == 0 value d = 0 and never
-            // probes N (PORT BOUND, WATCH S15-B5).
-            const RetreatResolution retreat = resolveRetreatOrDestroy(
-                state, unitIdx, state.units[i].hexId, MoraleOutcome::kRout,
-                {unitTypes, weapons, map, tileInfo, terrFx, transFx});
+            // 00497760(u, 0) (497fb9) for a failed rally, outside any attack.
+            RoutFlightResult flight =
+                executeRoutFlight(state, unitIdx, std::nullopt, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
+            result.routFlights.push_back(flight.record);
+            result.routNotices.insert(result.routNotices.end(), flight.notices.begin(), flight.notices.end());
+            // flight.supplyCaptured is not reported: the next attack's CR 1 zeroes [0x6026cc] before any read.
             ++result.forcedRetreat;
-            if (retreat.destroyed) {
+            // Both removals delete the unit: the early delete inside 00497760 (497832), the no-path removal
+            // here (497fd5: v == 0 and +0x8c == -1 after its lift).
+            if (flight.record.exit != RoutExit::kFled) {
                 ++result.destroyed;
-                // #84: a deleted unit (0046c670 at 497fd5, or 00497760's own delete at 497832)
-                // shifts every later record down one slot, and the loop still steps
+                // #84: a deleted unit shifts every later record down one slot, and the loop still steps
                 // `add esi, 0xf8; inc ebx` (497fdd..497fe3), so the next record is never visited:
                 // no settle, no rally roll, none of its draws.
                 skipRoster = nextRosterRecordAfter(state, state.units[i].rosterIndex);
@@ -858,10 +855,10 @@ OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRally
     unit.mp = 0;  // unconditional on either outcome
     if (plan.succeeded) {
         // 'Y' -- the manual rally writer of outcomeCode 0 (battle_state.h
-        // outcomeCode writers). The roster +0xe4 retreat-scratch flag 'Y' also zeroes is
-        // NOT modeled here (orders.md's own "not a state the port needs to
-        // model" verdict).
+        // outcomeCode writers). It also zeroes the flee mode +0xe4 (44c904) and leaves the
+        // target +0xe8 (pins-rout-body.md headline 8).
         unit.outcomeCode = kOutcomeActive;
+        unit.fleeMode = 0;
     }
     // Rally never takes the undo-snapshot path (param_4 constant 1 at all 3
     // builder call sites) -- grouped with Attack/Dig-in/Rest as an undo
