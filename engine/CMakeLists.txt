@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.24)
 project(cwg2 C CXX)
 
+# An unset build type compiles with no -O flag, which runs the game 5 to 10 times slower (AI-half
+# ticks of 40-400 ms, a 93 ms unit select; Stage 45 scale measurements). Default to an optimized
+# build with symbols, also for a build directory configured before this default existed (FORCE over
+# the empty cache entry). Pass -DCMAKE_BUILD_TYPE=Debug for an unoptimized one.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
