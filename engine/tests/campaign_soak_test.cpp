@@ -9,6 +9,9 @@
 //   SOAK_OUT       output directory: soak.log, and one save directory per context (kept as repro)
 //   SOAK_RESUME    a .sav to load instead of starting the campaign (a checkpoint from a budget stop)
 //   SOAK_RENDER    0 to skip the once-per-half render
+//   SOAK_TOUR      0 to skip the mid-battle overlay tour (tent, reports, view-only Armory)
+//   SOAK_INPLACE   0 to load every save into a fresh context (default: the mid-battle save of
+//                  battle 2+ loads into a used context by its in-battle File > Load Game)
 //
 // `ai` seats the AI on both sides (as playBattleToEnd does). `passive` keeps the human seat human: it
 // dismisses what appears and ends its turn (Cmd-T, the HUD button and the menu item in rotation).
@@ -56,6 +59,7 @@
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/campaign_end_screen.h"
 #include "shell/screens/campaign_select_screen.h"
+#include "shell/screens/command_tent_screen.h"
 #include "shell/screens/hospital_report_screen.h"
 #include "shell/screens/list_skins.h"
 #include "shell/screens/load_save_screen.h"
@@ -94,6 +98,7 @@ struct Soak {
         int orgIdx = -1, orgId = 0, before = 0, after = 0;
     };
     std::vector<Purchase> purchases;
+    bool tour = true, inPlace = true;
 
     bool enterFirst() const { return mode == "ai"; }
     bool overBudget() const { return since(t0) > budget; }
@@ -580,21 +585,52 @@ std::optional<fs::path> writeFromPanel(Proc& p, const std::string& name) {
     return file;
 }
 
+// Clicks the battle menu's entry for `command` (showing the bar first). False when the bar or the
+// entry is not there.
+bool menuCommand(Proc& p, int command) {
+    BattleScreen* b = p.battle();
+    if (!b) return false;
+    if (!b->menuBar().barVisible()) p.down(BattleHud::buttonRect(BattleHud::kMenuButtonIndex, b->model().state.currentSide));
+    if (!b->menuBar().barVisible()) return false;
+    const auto& cols = b->menuBar().columns();
+    for (int c = 0; c < int(cols.size()); ++c)
+        for (int e = 0; e < int(cols[size_t(c)].entries.size()); ++e)
+            if (cols[size_t(c)].entries[size_t(e)].command == command) {
+                p.down(b->menuBar().headerRect(c));
+                p.down(b->menuBar().entryRect(c, e));
+                return true;
+            }
+    return false;
+}
+
+// File > Save Game over the battle's current save name (no panel): the quick save.
+std::optional<fs::path> quickSave(Proc& p) {
+    BattleScreen* b = p.battle();
+    const std::string name = BattleScreenTestApi::currentSaveNameForTest(*b);
+    const fs::path file = p.ctx.userSaveDir / (name + ".sav");
+    const auto before = fs::exists(file) ? fs::last_write_time(file) : fs::file_time_type{};
+    const Clock::time_point t = Clock::now();
+    if (!menuCommand(p, menu_cmd::kSaveGame) || b->overlayOpen() || p.screens->noticeOpen()) {
+        DEFECT("File > Save Game (quick save over '" << name << "') did not save silently: " << describeBlock(p));
+        if (p.screens->noticeOpen()) p.key(UiKey::Enter);
+        if (b->overlayOpen()) p.key(UiKey::Escape);
+        return std::nullopt;
+    }
+    if (!fs::exists(file) || fs::last_write_time(file) == before) {
+        DEFECT("File > Save Game did not rewrite " << file.string());
+        return std::nullopt;
+    }
+    SAY("  quick save over " << file.string() << ": " << fs::file_size(file) / 1024 << " KiB, " << int(since(t) * 1000) << " ms");
+    return file;
+}
+
 // File > Save As from the battle, as a player would.
 std::optional<fs::path> saveViaMenu(Proc& p, const std::string& name) {
     BattleScreen* b = p.battle();
-    const int side = b->model().state.currentSide;
-    if (!b->menuBar().barVisible()) p.down(BattleHud::buttonRect(BattleHud::kMenuButtonIndex, side));
-    const auto& entries = b->menuBar().columns()[0].entries;
-    int entry = -1;
-    for (int i = 0; i < int(entries.size()); ++i)
-        if (entries[size_t(i)].command == menu_cmd::kSaveAs) entry = i;
-    if (!b->menuBar().barVisible() || entry < 0) {
+    if (!menuCommand(p, menu_cmd::kSaveAs)) {
         DEFECT("the menu bar did not open for Save As: " << describeBlock(p));
         return std::nullopt;
     }
-    p.down(b->menuBar().headerRect(0));
-    p.down(b->menuBar().entryRect(0, entry));
     if (!dynamic_cast<LoadSaveShellScreen*>(BattleScreenTestApi::overlayForTest(*b))) {
         DEFECT("Save As did not open the save panel: " << describeBlock(p));
         if (p.screens->noticeOpen()) p.key(UiKey::Enter);
@@ -607,6 +643,8 @@ std::optional<fs::path> saveViaMenu(Proc& p, const std::string& name) {
     }
     return file;
 }
+
+bool selectAndLoad(Proc& p, LoadSaveShellScreen& load, const fs::path& file);
 
 // The main menu's LOAD SAVED GAME in `p`, of `file` copied into its (otherwise empty) save directory.
 bool loadThroughMenu(Proc& p, const fs::path& file) {
@@ -621,6 +659,29 @@ bool loadThroughMenu(Proc& p, const fs::path& file) {
         DEFECT("the main menu's LOAD did not open the load screen (phase " << p.phase() << ")");
         return false;
     }
+    return selectAndLoad(p, *load, file);
+}
+
+// File > Load Game from inside a battle in progress (the abort confirm, then the load panel).
+bool loadInBattle(Proc& p, const fs::path& file) {
+    const fs::path local = p.ctx.userSaveDir / file.filename();
+    if (local != file) fs::copy_file(file, local, fs::copy_options::overwrite_existing);
+    BattleScreen* b = p.battle();
+    if (!menuCommand(p, menu_cmd::kLoadGame) || !BattleScreenTestApi::confirmModalOpen(*b)) {
+        DEFECT("File > Load Game did not raise the abort confirm: " << describeBlock(p));
+        return false;
+    }
+    p.key(UiKey::Enter);  // Yes
+    auto* load = dynamic_cast<LoadSaveShellScreen*>(BattleScreenTestApi::overlayForTest(*b));
+    if (!load) {
+        DEFECT("the abort confirm's Yes did not open the load panel: " << describeBlock(p));
+        return false;
+    }
+    return selectAndLoad(p, *load, file);
+}
+
+bool selectAndLoad(Proc& p, LoadSaveShellScreen& loadRef, const fs::path& file) {
+    LoadSaveShellScreen* load = &loadRef;
     const std::string stem = file.stem().string();
     const auto& names = load->saves();
     const auto it = std::find(names.begin(), names.end(), stem);
@@ -684,21 +745,98 @@ void checkPurchases(Proc& p, const std::string& where) {
     }
 }
 
+// Opens and closes what a player can open mid-battle (the Command Tent, its casualty report, its
+// objectives report and its view-only Armory, where a purchase is refused), and checks that each
+// closes and that the battle is untouched.
+void overlayTour(Proc& p) {
+    BattleScreen* b = p.battle();
+    const BattleState before = b->model().state;
+    using T = BattleScreenTestApi;
+    const auto is = [&](const char* what, bool ok) {
+        if (!ok) DEFECT("overlay tour: expected " << what << "; " << describeBlock(p));
+        return ok;
+    };
+    const auto tent = [&] { return dynamic_cast<CommandTentScreen*>(T::overlayForTest(*b)) != nullptr; };
+    if (!menuCommand(p, menu_cmd::kCommandTent) || !is("the Command Tent after its menu item", tent())) return;
+    p.renderOnce();
+    p.down(CommandTentScreen::hotspotRect(TentHotspot::kCasualty));
+    if (is("the casualty report from the tent", dynamic_cast<ReportScreen*>(T::overlayForTest(*b)) != nullptr)) {
+        p.renderOnce();
+        p.key(UiKey::Enter);
+        is("the tent after the casualty report", tent());
+    }
+    if (tent()) {
+        p.down(CommandTentScreen::hotspotRect(TentHotspot::kObjectives));
+        if (is("the objectives report from the tent", dynamic_cast<BriefingScreen*>(T::overlayForTest(*b)) != nullptr)) {
+            p.renderOnce();
+            p.key(UiKey::Enter);
+            if (!tent()) p.key(UiKey::Escape);
+            is("the tent after the objectives report", tent());
+        }
+    }
+    if (tent()) {
+        p.down(CommandTentScreen::hotspotRect(TentHotspot::kArmory));
+        auto* armory = dynamic_cast<ArmoryScreen*>(T::overlayForTest(*b));
+        if (is("the view-only Armory from the tent", armory != nullptr)) {
+            if (armory->tipsOpen()) p.key(UiKey::Enter);
+            p.ev(UiEvent::mouseMove(320, 200));
+            p.renderOnce();
+            const Rect card{24, 18, 180, 67}, buy{509, 367, 62, 58};  // card 0 and the purchase control
+            p.ev(UiEvent::mouseDown(card.x + 2, card.y + 2));
+            p.ev(UiEvent::mouseUp(card.x + 2, card.y + 2));
+            p.ev(UiEvent::mouseDown(buy.x + 2, buy.y + 2));
+            p.ev(UiEvent::mouseUp(buy.x + 2, buy.y + 2));
+            if (p.screens->noticeOpen()) p.key(UiKey::Enter);  // 681: no purchases mid-battle
+            p.key(UiKey::Enter);                               // done: the flash, then back
+            p.screens->update(p.ctx, 0.2);
+            is("the tent after the Armory's done", tent());
+        }
+    }
+    for (int i = 0; i < 6 && b->overlayOpen(); ++i) {
+        if (p.screens->noticeOpen()) p.key(UiKey::Enter);
+        p.key(UiKey::Escape);
+    }
+    is("the battle after the tour", !b->overlayOpen() && !p.screens->noticeOpen());
+    if (!(b->model().state == before))
+        DEFECT("overlay tour: opening the tent, the reports and the Armory changed the battle" << diffStates(before, b->model().state));
+}
+
 // Saves from `live`, loads into a fresh context, compares, and makes the loaded context the live one
 // (the saver becomes the lockstep shadow). False when the save or the load failed.
-bool fork(std::unique_ptr<Proc>& live, std::unique_ptr<Proc>& shadow, const std::string& name) {
+//
+// With `variant` (the mid-battle point): the save is the quick save when the battle has a save name,
+// and the load goes into the veteran, a context left mid-way through an earlier battle, by its own
+// File > Load Game. That is the player who reloads without quitting.
+std::unique_ptr<Proc> gVeteran;
+
+bool fork(std::unique_ptr<Proc>& live, std::unique_ptr<Proc>& shadow, const std::string& name, bool variant = false) {
+    if (variant && g->tour) overlayTour(*live);
     const BattleState before = live->battle()->model().state;
-    const std::optional<fs::path> file = saveViaMenu(*live, name);
+    const bool quick = variant && !BattleScreenTestApi::currentSaveNameForTest(*live->battle()).empty();
+    const std::optional<fs::path> file = quick ? quickSave(*live) : saveViaMenu(*live, name);
     if (!file) return false;
     if (!(live->battle()->model().state == before))
         DEFECT("saving '" << name << "' changed the live battle" << diffStates(before, live->battle()->model().state));
-    auto fresh = std::make_unique<Proc>();
+    std::unique_ptr<Proc> fresh;
     try {
-        if (!loadThroughMenu(*fresh, *file)) return false;
+        BattleScreen* vb = gVeteran ? gVeteran->battle() : nullptr;
+        if (variant && g->inPlace && vb && !vb->overlayOpen() && !vb->turnModalOpen() && !gVeteran->screens->noticeOpen() &&
+            !BattleScreenTestApi::campaignSaveModal(*vb)) {
+            SAY("  loading into " << gVeteran->label << ", a used context in battle "
+                                  << (gVeteran->ctx.campaign ? gVeteran->ctx.campaign->battleNum + 1 : 0) << " ("
+                                  << vb->model().set.manifestPath.stem().string() << ") turn " << vb->model().state.turn
+                                  << ", by its File > Load Game");
+            fresh = std::move(gVeteran);
+            if (!loadInBattle(*fresh, *file)) return false;
+        } else {
+            fresh = std::make_unique<Proc>();
+            if (!loadThroughMenu(*fresh, *file)) return false;
+        }
     } catch (const std::exception& e) {
         DEFECT("loading " << file->string() << " threw: " << e.what());
         return false;
     }
+    if (shadow && shadow->battle()) gVeteran = std::move(shadow);  // the outgoing saver, mid-battle
     compareBattle(*live, *fresh, "right after loading " + name);
     checkPurchases(*fresh, "after loading " + name);
     shadow = std::move(live);
@@ -759,7 +897,7 @@ BattleEnd playBattle(std::unique_ptr<Proc>& live, BattleStats& st) {
             // The name field holds 8 characters: B<battle><F|M|C><turn>.
             const std::string name = "B" + std::to_string(n + 1) + why.substr(0, 1) + std::to_string(turn);
             SAY(" save point " << name << " (turn " << turn << "/" << total << ", side " << side << ")");
-            const bool forked = fork(live, shadow, name);
+            const bool forked = fork(live, shadow, name, /*variant=*/why == "MID");
             if (why == "CKPT" && forked) {
                 SAY("RESUME " << (live->ctx.userSaveDir / (name + ".sav")).string());
                 return BattleEnd::kBudget;
@@ -1144,6 +1282,8 @@ TEST_CASE("soak: a campaign through the real shell, with saves, reloads and purc
     soak.choice = envOr("SOAK_CHOICE", "first");
     soak.budget = std::atof(envOr("SOAK_BUDGET_S", "420").c_str());
     soak.render = envOr("SOAK_RENDER", "1") != "0";
+    soak.tour = envOr("SOAK_TOUR", "1") != "0";
+    soak.inPlace = envOr("SOAK_INPLACE", "1") != "0";
     {
         std::istringstream in(envOr("SOAK_SAVES", "first,mid"));
         for (std::string tok; std::getline(in, tok, ',');) soak.saves.insert(tok);
@@ -1259,6 +1399,7 @@ TEST_CASE("soak: a campaign through the real shell, with saves, reloads and purc
     SAY("== done " << soak.campaign << " side " << soak.side << " mode " << soak.mode << ": " << outcome << ", "
                    << soak.defects << " defects, wall " << since(soak.t0) << " s");
     if (soak.log) std::fclose(soak.log);
+    gVeteran.reset();
     g = nullptr;
     CHECK(soak.defects == 0);
 }
