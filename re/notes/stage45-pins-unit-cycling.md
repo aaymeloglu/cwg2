@@ -108,13 +108,14 @@ What §5 sized is ported, add-ons included except the #165 camera half. Where ea
   units off the roster changes; nothing else rebuilds (N6). It is called at the top of every event and
   update, so the half-start build precedes the half's first order. The Corps-level org rule is unchanged
   (#42): `level=3` scenarios cycle in Corps order.
+- **Deletes.** Every port equivalent of `0046c670` goes through `removeFromField` or the board exit, and an attack's removals are released before `resolveAttack` returns, so the tail sees them (`BattleState::removedFromRoster`). A unit at 0 men by casualties alone stays in the roster, as in the original.
 - **Kill rebuild.** The original rebuilds inside the attack wrapper, before the Attack tail zeroes the
   attacker's MP; the port's `resolveAttack` has zeroed it by then. `sync(orderedUnit)` therefore keeps the
   slot of the unit whose order is closing, if it had one. Port bound: whether the original's attacker
   still had MP at the delete is not tracked.
 - **Next / Previous / Skip / Centre.** `BattleScreen::cycleSelection`, `skipUnit`, and the four
   `dispatchMenuCommand` cases; keys in `routeEvent`'s `TextChar` branch (numpad plus and minus arrive as
-  `+` and `-`). Gates: `panelClicksRefused()` (Skip: `aiControlsCurrentSide()`), and `anyModalOpen()`.
+  `+` and `-`). Gates: `aiControlsCurrentSide()` for Next, Previous and Skip (N4's `g_AiAutoPlay`, which also covers side 0's half of a computer-vs-computer game), `panelClicksRefused()` for Centre, and `anyModalOpen()` for all four.
 - **Done marking and the MP write.** `rules::unitCanStillAct` (`0044a670`) and `rules::closeUnitOrder`
   (`rules/movement.h`); `BattleScreenInput::closeOrder` at each executed order's end. Only the Move and
   Formation tails gain an MP write: the port's Attack, Rest, Dig In and Rally already zero the MP. The

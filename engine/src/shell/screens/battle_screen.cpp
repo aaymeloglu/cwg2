@@ -219,6 +219,9 @@ void BattleScreen::selectFirstPlayerUnit() {
 
 void BattleScreen::cycleSelection(UnitCycle::Step step) {
     // 004b7120 / 004b70b0 -> 004b6cd0 / 004b6f00 (N3..N12). No sound on a pick (N10).
+    // N4: under g_AiAutoPlay the pick is the current selection. This also holds N1's 004869b0(1), which
+    // refuses every AI half but side 0's in a computer-vs-computer game (panelClicksRefused).
+    if (aiControlsCurrentSide()) return;
     unitCycle_.sync(model_, unitTypes_);
     const std::optional<int> pick = unitCycle_.pick(model_.selectedUnit, step);
     // Nothing to pick (an empty queue, or a selection outside it with every entry done): the selection
@@ -786,9 +789,10 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
         case menu_cmd::kSelectNextUnit:
         case menu_cmd::kSelectPreviousUnit:
             // 0x9c77 / 0x9c78 (N1, N2): refused on the AI's half (004869b0(1), silent: sfx 0x41b is a dead
-            // row). The original's other gate, the leader-reassign mode DAT_004ffa08, is not ported. A
-            // key cannot arrive under a modal; a menu click can, under the resupply ladder (anyModalOpen).
-            if (panelClicksRefused() || anyModalOpen()) break;
+            // row); cycleSelection's own N4 test covers that and more. The original's other gate, the
+            // leader-reassign mode DAT_004ffa08, is not ported. A key cannot arrive under a modal; a menu
+            // click can, under the resupply ladder (anyModalOpen).
+            if (anyModalOpen()) break;
             cycleSelection(command == menu_cmd::kSelectNextUnit ? UnitCycle::Step::kNext
                                                                 : UnitCycle::Step::kPrevious);
             break;

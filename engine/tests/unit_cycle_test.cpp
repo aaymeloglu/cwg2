@@ -306,6 +306,11 @@ TEST_CASE("Next and Previous are refused on the AI's half and under a modal", "[
     CHECK(press(s, h, "=-nP") == std::vector<int>{kA, kA, kA, kA});
     clickMenu(s, h, menu_cmd::kSelectNextUnit);
     CHECK(selected(s) == kA);
+    // Computer against computer: 004869b0(1) passes side 0's half, and the pick itself returns the
+    // selection it was given (N4, g_AiAutoPlay).
+    BattleScreenTestApi::setAiSide(s, 1, true);
+    CHECK(press(s, h, "=-") == std::vector<int>{kA, kA});
+    BattleScreenTestApi::setAiSide(s, 1, false);
     BattleScreenTestApi::setAiSide(s, 0, false);
     CHECK(press(s, h, "=") == std::vector<int>{kD});
 
@@ -445,6 +450,34 @@ TEST_CASE("the Attack tail flags the attacker", "[stage45][tail]") {
     cwg2::test::selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(s.devIssueAttack(h.ctx, 5, 6).ok);
     CHECK(done(s, kA));
+}
+
+TEST_CASE("an attack that removes its defender rebuilds the queue: older flags go, the attacker keeps its slot "
+          "and its flag, and Skip moves on from it", "[stage45][tail]") {
+    ManualHarness h;
+    BattleModel m = cycleModel();
+    m.state.moveUnit(kUnion, 506);
+    // The defender has nowhere to go: every neighbour but the attacker's hex is impassable.
+    for (const auto& [col, row] : hexNeighbors(5, 6))
+        if (col * 100 + row != 505)
+            cwg2::test::setHarnessHexTerrain(rules_test::hexRef(m.set.map, col * 100 + row), -1);
+    for (BattleUnit& u : m.state.units) u.supply = 8;
+    m.state.units[kUnion].stat9 = 1;
+    m.state.units[kUnion].men = 20;
+    rules_test::passWorthiness(m.state.units[kA]);
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    cwg2::test::selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
+    BattleScreenTestApi::unitCycleForTest(s).setDone(kC, true);
+    REQUIRE(s.devIssueAttack(h.ctx, 5, 6).ok);
+    const BattleState& st = s.model().state;
+    REQUIRE(st.removedFromRoster(st.units[kUnion]));  // a real 0046c670, visible at the attack's tail
+    REQUIRE(st.units[kA].mp == 0);
+    CHECK(queueOf(s) == std::vector<int>{kA, kD, kC, kB});
+    CHECK(done(s, kA));
+    CHECK_FALSE(done(s, kC));
+    for (int i = 0; i < 8 && s.turnModalOpen(); ++i) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(press(s, h, "s") == std::vector<int>{kD});
 }
 
 TEST_CASE("on the AI's half a tail zeroes the MP and flags nothing (0044a630 under g_AiAutoPlay)",

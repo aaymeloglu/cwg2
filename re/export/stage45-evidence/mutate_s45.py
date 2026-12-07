@@ -25,8 +25,9 @@ ADMIT = "    const int admit = sameHalf && contains(orderedUnit) ? orderedUnit :
 DIR = "    const int dir = step == Step::kNext ? 1 : -1;\n"
 HEAD = "        at = dir > 0 ? n - 1 : 1 % n;  // one step short of the head\n"
 DONE = "        if (!e.done) return e.unitIdx;\n"
-NEXT_GATE = ("            if (panelClicksRefused() || anyModalOpen()) break;\n"
+NEXT_GATE = ("            if (anyModalOpen()) break;\n"
              "            cycleSelection(")
+NEXT_AI = "    if (aiControlsCurrentSide()) return;\n    unitCycle_.sync(model_, unitTypes_);\n"
 CENTRE_PICK = "    centerCameraOnHex(model_.state.units[size_t(*pick)].hexId);\n"
 SKIP_GATE = "            if (aiControlsCurrentSide() || anyModalOpen()) break;\n            skipUnit(ctx);\n"
 SKIP_FLAG = "    if (model_.selectedUnit) unitCycle_.setDone(*model_.selectedUnit, true);\n"
@@ -78,8 +79,9 @@ MUTANTS = {
     "pick-outside-queue-from-second": (F, [(CYCLE, HEAD, "        at = 0;\n")]),
     "pick-outside-queue-dead": (F, [(CYCLE, HEAD, "        return std::nullopt;\n")]),
     # Next / Previous (0x9c77 / 0x9c78): gates, camera, keys, menu, the half start's head
-    "next-on-ai-half": (F, [(BATTLE, NEXT_GATE, NEXT_GATE.replace("panelClicksRefused() || ", ""))]),
-    "next-under-modal": (F, [(BATTLE, NEXT_GATE, NEXT_GATE.replace(" || anyModalOpen()", ""))]),
+    "next-on-ai-half": (F, [(BATTLE, NEXT_AI, NEXT_AI.replace("aiControlsCurrentSide()", "false"))]),
+    "next-in-computer-vs-computer": (F, [(BATTLE, NEXT_AI, NEXT_AI.replace("aiControlsCurrentSide()", "panelClicksRefused()"))]),
+    "next-under-modal": (F, [(BATTLE, NEXT_GATE, NEXT_GATE.replace("if (anyModalOpen()) break;", ";"))]),
     "next-not-centred": (F, [(BATTLE, CENTRE_PICK, "")]),
     "next-keys-no-plus": (F, [(BATTLE, KEYS_NEXT, "            case '=': case 'n': case 'N':\n")]),
     "next-keys-no-N": (F, [(BATTLE, KEYS_NEXT, "            case '=': case '+': case 'n':\n")]),
