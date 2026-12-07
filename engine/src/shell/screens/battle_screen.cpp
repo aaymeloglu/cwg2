@@ -1766,16 +1766,32 @@ void BattleScreen::openBoardExitModal() {
 void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
     const bool yes = confirmModal_->confirmed();
     closeModal();
+    // #175, 0044cfa0 (44d05c..44d0cf, X1): the next unit is taken from the queue before the delete, with
+    // the exiting unit as the selection; a pick that is the exiting unit itself is none.
+    std::optional<int> next;
+    if (yes && input_.pendingBoardExit()) {
+        const int exiting = input_.pendingBoardExit()->unitIdx;
+        unitCycle_.sync(model_, unitTypes_);
+        next = unitCycle_.pick(exiting, UnitCycle::Step::kNext);
+        if (next == exiting) next.reset();
+    }
     const std::optional<BoardExitResult> exited = input_.resolvePendingBoardExit(yes);
     if (!exited) return;
     moveAnim_.reset();  // its unit has left the board
-    // 0044cfa0 then selects the next unit of 0044a3e0's queue (004175e0), or none (00455050). The port
-    // has no next-unit queue: a selection or a side panel naming the exited unit is cleared.
     const int side = exited->side;
     if (model_.selectedUnit == exited->unitIdx) model_.selectedUnit.reset();
     if (hud_.lastSelected(side) == exited->unitIdx) hud_.noteSelection(side, -1);
     input_.resetCharge(side);
-    input_.recomputeMoveRange();
+    // The delete rebuilds the queue (44d07e), which forgets every done flag (X2). The port's unit
+    // indices do not shift, so the pick needs none of 004a7890's fix-up.
+    unitCycle_.sync(model_, unitTypes_);
+    if (next) {
+        // 004175e0(-1, next) and 004b7660(hex, next): the next unit is selected and centred on.
+        selectUnit(*next);
+        centerCameraOnHex(model_.state.units[size_t(*next)].hexId);
+    } else {
+        input_.recomputeMoveRange();  // none (00455050): the selection stays cleared
+    }
     // 0046c670's tail (46c810): the exit emptied the side, which loses. DEVIATION (#83, deviations.md
     // row 3): the original tests the side of the roster record after the deleted one (46c7e4..46c7fb), so
     // it sees this only when the exiting unit was the last record; otherwise the half goes on and the

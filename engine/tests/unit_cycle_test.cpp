@@ -563,3 +563,65 @@ TEST_CASE("Centre on Current Unit recentres on the selection; C, and the menu it
     s.handleEvent(h.ctx, UiEvent::text('c'));
     CHECK(scrollOf(s) == away);
 }
+
+// ---- #175: the board exit selects the next unit (0044cfa0, X1, X2) ----
+
+namespace {
+// cycleModel() with 506 the Confederate exit hex (field 18 {1, 0}, value 40), already held.
+BattleModel exitCycleModel() {
+    BattleModel m = cycleModel();
+    MapHex& exitHex = m.set.map.hexes[size_t(5 * 30 + 6)];
+    exitHex.list8 = {40, 0};
+    exitHex.list18 = {1, 0};
+    m.state.vpOwner[506] = 0;
+    return m;
+}
+}  // namespace
+
+TEST_CASE("#175 a board exit selects the unit Next would have picked, centres on it, and the rebuild "
+          "forgets the done flags", "[stage45][exit]") {
+    Harness h;
+    BattleScreen s(exitCycleModel());
+    enterPastModal(s, h);
+    BattleScreenTestApi::unitCycleForTest(s).setDone(kD, true);  // Next from A passes D by
+    REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
+    CHECK(selected(s) == kA);  // the move's tail waits for the answer
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    const BattleState& st = s.model().state;
+    REQUIRE(st.units[kA].outcomeCode == kOutcomeExited);
+    CHECK(selected(s) == kC);
+    CHECK(s.hud().lastSelected(0) == kC);
+    CHECK(scrollOf(s) == centredScroll(s, st.units[kC].hexId));
+    CHECK(scrollOf(s) != centredScroll(s, 506));
+    CHECK(queueOf(s) == std::vector<int>{kD, kC, kB});  // rebuilt without the exited unit
+    CHECK_FALSE(done(s, kD));                           // 44d07e clears every flag
+    CHECK(s.devMoveRangePtr() != nullptr);              // the new selection is shaded
+}
+
+TEST_CASE("#175 with no other unit to pick, the board exit leaves nothing selected", "[stage45][exit]") {
+    Harness h;
+    BattleScreen s(exitCycleModel());
+    enterPastModal(s, h);
+    for (const int u : {kB, kC, kD}) BattleScreenTestApi::unitCycleForTest(s).setDone(u, true);
+    REQUIRE(s.devIssueMove(5, 6).ok);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes: 0044a3e0 returns the exiting unit itself
+    REQUIRE(s.model().state.units[kA].outcomeCode == kOutcomeExited);
+    CHECK_FALSE(s.model().selectedUnit);
+    CHECK(s.hud().lastSelected(0).value_or(-1) < 0);
+    CHECK(s.devMoveRangePtr() == nullptr);
+}
+
+TEST_CASE("#175 No on the board-exit modal keeps the selection and runs the move's tail", "[stage45][exit]") {
+    Harness h;
+    BattleModel m = exitCycleModel();
+    m.state.units[kA].mp = 1;  // the step spends it
+    BattleScreen s(std::move(m));
+    enterPastModal(s, h);
+    REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
+    CHECK_FALSE(done(s, kA));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    CHECK(selected(s) == kA);
+    CHECK(done(s, kA));
+}
