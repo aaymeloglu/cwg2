@@ -7,6 +7,7 @@
 // PaletteManager::applyTo, IndexedFramebuffer::toRGBA. SDL_UpdateTexture and the present are not.
 #include <catch2/catch_test_macros.hpp>
 
+#include <mach-o/dyld.h>
 #include <mach/mach.h>
 
 #include <algorithm>
@@ -93,6 +94,15 @@ double footprintMb() {
 
 fs::path corpusRoot() { return test::corpusDataRoot() / "CWG2DATA"; }
 
+// The executable's directory, where the build puts aiprefs.txt and Civilwar.ini (main.cpp's resolveGamePaths).
+// Without it the AI plays with unset prefs and the VP constants are defaults: a different game from the shell's.
+fs::path execDir() {
+    char buf[4096];
+    uint32_t size = sizeof buf;
+    if (_NSGetExecutablePath(buf, &size) != 0) return {};
+    return fs::canonical(buf).parent_path();
+}
+
 // The shell as main.cpp builds it, minus SDL: fonts and prefs as the --screenshot runner sets them,
 // the save dir and prefs file in a temp dir, and a clip seam that counts the clips and their length.
 struct Shell {
@@ -123,7 +133,7 @@ struct Shell {
         ctx.prefsPath = dir / "prefs.ini";
         ctx.userSaveDir = dir / "SAVEGAME";
         fs::create_directories(ctx.userSaveDir);
-        ctx.paths = GameDataPaths{corpusRoot()};
+        ctx.paths = GameDataPaths{corpusRoot(), execDir()};
         ctx.screens = &screens;
         const auto sheet = loadLbm(ctx.paths.picsDir() / "FONTS.LBM");
         ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
@@ -316,6 +326,16 @@ TEST_CASE("perf: a headless campaign with per-phase timers", "[.perf][perf-reach
     const int side = envInt("PERF_SIDE", 1), maxBattles = envInt("PERF_MAX", 16);
     const int saveFrom = envInt("PERF_SAVE_FROM", 14);
     const std::string outDir = envStr("PERF_OUT", "");
+    // PERF_NO_CLIPS=1 / PERF_NO_PREFS=1: drop the clip seam / the prefs, as the --campaign CLI's context has neither.
+    if (envInt("PERF_NO_CLIPS", 0)) ctx.playClip = nullptr;
+    if (envInt("PERF_NO_PREFS", 0)) ctx.prefs = nullptr;
+    if (envInt("PERF_NO_FONTS", 0)) {
+        ctx.menuFont.reset();
+        ctx.smallFont.reset();
+        ctx.nameplateFont.reset();
+        ctx.terrainDataFont.reset();
+    }
+    if (envInt("PERF_NO_SCREENS", 0)) ctx.screens = nullptr;
 
     CampaignFiles files = loadCampaignFiles(ctx.paths.campaignDir() / (stem + ".CMP"));
     CampaignRun run = startCampaign(std::move(files.info), std::move(files.table), side);
@@ -409,9 +429,10 @@ TEST_CASE("perf: a headless campaign with per-phase timers", "[.perf][perf-reach
             }
         }
         std::printf("b%d %s: %zu units + %zu pending; army %zu orgs %zu leaders; load %.1f ms, play %.1f s "
-                    "(%d halves, turn %d), close %.1f ms, grow %.1f ms; footprint %.1f MB\n",
+                    "(%d halves, turn %d, column %d, vp %d/%d), close %.1f ms, grow %.1f ms; footprint %.1f MB\n",
                     n + 1, battleStem.c_str(), units, pending, run.army.orgs.size(), run.army.leaders.size(), loadMs,
-                    playMs / 1000.0, result.halves, result.turn, closeMs, growMs, footprintMb());
+                    playMs / 1000.0, result.halves, result.turn, result.column, result.vp[0], result.vp[1], closeMs, growMs,
+                    footprintMb());
         std::fflush(stdout);
         if (!goesOn) break;
     }
