@@ -3,7 +3,7 @@
 // a gate: hidden ([.soak]), one campaign per invocation, parameterised by environment variables:
 //
 //   SOAK_CAMPAIGN  the .CMP stem (BULLRUN)              SOAK_SIDE    0 Confederate, 1 Union
-//   SOAK_MODE      ai | passive                         SOAK_SEED    battle n is seeded seed+2n, seed+2n+1
+//   SOAK_MODE      ai | passive | active                        SOAK_SEED    battle n is seeded seed+2n, seed+2n+1
 //   SOAK_SAVES     comma list of first,mid,midai (default first,mid); none for no mid-battle saves
 //   SOAK_CHOICE    first | last (the choice screen)     SOAK_BUDGET_S  wall budget (default 420)
 //   SOAK_OUT       output directory: soak.log, and one save directory per context (kept as repro)
@@ -15,6 +15,9 @@
 //
 // `ai` seats the AI on both sides (as playBattleToEnd does). `passive` keeps the human seat human: it
 // dismisses what appears and ends its turn (Cmd-T, the HUD button and the menu item in rotation).
+// `active` is passive plus orders: each human unit attacks what it can or closes on the enemy, through
+// the order paths a click takes, answering every prompt; its mid-battle save is made part-way through
+// the human's own orders.
 //
 // At a save point the live context saves through File > Save As, a fresh context (fonts, prefs, its
 // own ScreenManager, as a new process would have) loads the file through the main menu's load screen,
@@ -46,6 +49,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/turn_schedule.h"
 #include "rules/armory.h"
+#include "rules/movement.h"
 #include "rules/campaign_run.h"
 #include "shell/campaign_flow.h"
 #include "shell/prefs.h"
@@ -441,16 +445,109 @@ bool pressEndTurn(Proc& p, int path) {
 
 enum class Half { kEnded, kBattleEnd, kStuck, kPaused };
 
+// `active` mode: the human seat gives orders through the order paths a click takes (devIssueAttack and
+// devIssueMove present every modal a click would) and answers what they raise. Each unit attacks the
+// lowest-numbered hex it can attack, else moves to the reachable hex nearest an enemy. The choices
+// read only the battle state, so the saved-from and loaded battles make the same ones.
+struct HumanTally {
+    int attacks = 0, attacksRefused = 0, moves = 0, confirms = 0, orderModals = 0;
+};
+HumanTally gHuman;
+
+// Answers what an order raised until nothing is open. False when it never clears.
+bool drainOrderModals(Proc& p, BattleStats* st) {
+    using T = BattleScreenTestApi;
+    for (int guard = 0; guard < 400; ++guard) {
+        p.apply();
+        BattleScreen* b = p.battle();
+        if (!b) return true;
+        if (p.screens->noticeOpen()) {
+            if (st) st->note("[shell notice] " + p.lastNotice());
+            p.key(UiKey::Enter);
+        } else if (T::campaignSaveModal(*b) || b->overlayOpen()) {
+            return true;  // the battle ended
+        } else if (b->turnModalOpen()) {
+            if (st) st->note(T::turnModalText(*b));
+            ++gHuman.orderModals;
+            p.key(UiKey::Enter);
+        } else if (T::boardExitModalOpen(*b)) {
+            ++gHuman.confirms;
+            p.key(UiKey::Escape);  // No: keep the unit on the board
+        } else if (T::stackChoiceModalOpen(*b) || T::chargeModalOpen(*b) || T::indirectFireModalOpen(*b) ||
+                   T::flankWarningModalOpen(*b) || T::rallyModalOpen(*b) || T::confirmModalOpen(*b)) {
+            ++gHuman.confirms;
+            p.key(UiKey::Enter);  // Yes / the right-hand answer
+        } else if (b->resupplyModalOpen()) {
+            p.key(UiKey::Enter);
+        } else if (b->moveAnimating()) {
+            p.screens->update(p.ctx, 1000.0);
+        } else {
+            return true;
+        }
+    }
+    return false;
+}
+
+enum class Orders { kDone, kPaused, kStuck, kBattleEnd };
+
+// One pass over the human side's units. With `pauseAfter` >= 0, stops after that many orders took.
+Orders humanOrders(Proc& p, BattleStats* st, int pauseAfter) {
+    BattleScreen* b = p.battle();
+    const int side = b->model().state.currentSide;
+    int took = 0;
+    for (size_t i = 0; i < b->model().state.units.size(); ++i) {
+        const BattleState& s = b->model().state;
+        const BattleUnit& u = s.units[i];
+        if (u.side != side || !BattleState::occupiesBoard(u)) continue;
+        if (!b->aiSelectUnit(int(i))) continue;
+        bool ordered = false;
+        if (const auto* range = b->devAttackRangePtr(); range && !range->empty()) {
+            const int target = *std::min_element(range->begin(), range->end());
+            const AttackResult r = b->devIssueAttack(p.ctx, target / 100, target % 100);
+            ++(r.ok ? gHuman.attacks : gHuman.attacksRefused);
+            ordered = true;
+        } else if (const auto* reach = b->devMoveRangePtr(); reach && !reach->empty()) {
+            int nearestEnemy = -1, best = -1, bestDist = 1 << 30;
+            for (const BattleUnit& e : s.units)
+                if (e.side != side && BattleState::occupiesBoard(e) &&
+                    (nearestEnemy < 0 || hexDistance(u.hexId, e.hexId) < hexDistance(u.hexId, nearestEnemy)))
+                    nearestEnemy = e.hexId;
+            if (nearestEnemy >= 0) {
+                const int here = hexDistance(u.hexId, nearestEnemy);
+                for (const auto& [hex, cost] : *reach) {
+                    const int d = hexDistance(hex, nearestEnemy);
+                    if (d < here && (d < bestDist || (d == bestDist && hex < best))) {
+                        bestDist = d;
+                        best = hex;
+                    }
+                }
+            }
+            if (best >= 0) {
+                if (b->devIssueMove(best / 100, best % 100).ok) ++gHuman.moves;
+                ordered = true;
+            }
+        }
+        if (!ordered) continue;
+        if (!drainOrderModals(p, st)) return Orders::kStuck;
+        b = p.battle();
+        if (!b) return Orders::kStuck;
+        if (BattleScreenTestApi::campaignSaveModal(*b) || b->overlayOpen()) return Orders::kBattleEnd;
+        if (b->model().state.currentSide != side) return Orders::kDone;
+        if (pauseAfter >= 0 && ++took >= pauseAfter) return Orders::kPaused;
+    }
+    return Orders::kDone;
+}
+
 // Plays the current half to its end (the next half's start settled), to the battle end (the 651
 // prompt), or, with `pauseAfterUpdates` >= 0, to a pause mid AI half with nothing open.
-Half playHalf(Proc& p, BattleStats* st, int pauseAfterUpdates = -1) {
+Half playHalf(Proc& p, BattleStats* st, int pauseAfterUpdates = -1, int pauseAfterOrders = -1) {
     BattleScreen* b = p.battle();
     if (!b) return Half::kStuck;
     const int side0 = b->model().state.currentSide, turn0 = b->model().state.turn;
     const bool ai = b->aiControlled(side0);
     const Clock::time_point t = Clock::now();
     int modalsThisHalf = 0, updates = 0, endTurnTries = 0, confirms = 0;
-    bool triedUpdate = false;
+    bool triedUpdate = false, humanDone = g->mode != "active";
     Half result = Half::kStuck;
     std::string stuck = "the guard ran out";
     for (int iter = 0; iter < 400000; ++iter) {
@@ -522,6 +619,19 @@ Half playHalf(Proc& p, BattleStats* st, int pauseAfterUpdates = -1) {
             }
             p.screens->update(p.ctx, 1000.0);
             ++updates;
+            continue;
+        }
+        if (!humanDone) {
+            const Orders o = humanOrders(p, st, pauseAfterOrders);
+            if (o == Orders::kPaused) {
+                result = Half::kPaused;
+                break;
+            }
+            if (o == Orders::kStuck) {
+                stuck = "a modal raised by a human order never cleared";
+                break;
+            }
+            humanDone = true;
             continue;
         }
         if (endTurnTries >= 9) {
@@ -886,7 +996,7 @@ BattleEnd playBattle(std::unique_ptr<Proc>& live, BattleStats& st) {
             if (!firstDone && st.halves >= 1) {
                 why = "FIRST";
                 firstDone = true;
-            } else if (!midDone && turn >= std::max(2, (total + 1) / 2)) {
+            } else if (!midDone && g->mode != "active" && turn >= std::max(2, (total + 1) / 2)) {
                 why = "MID";
                 midDone = true;
             } else if (g->overBudget()) {
@@ -906,15 +1016,20 @@ BattleEnd playBattle(std::unique_ptr<Proc>& live, BattleStats& st) {
         }
         const std::string where = "battle " + std::to_string(n + 1) + " turn " + std::to_string(turn) + " side " +
                                   std::to_string(side) + " end of half";
-        const int pause = (!midAiDone && st.halves >= 2 && b->aiControlled(side)) ? 3 : -1;
-        Half r = playHalf(*live, &st, pause);
-        Half r2 = shadow ? playHalf(*shadow, nullptr, pause) : r;
+        const bool aiHalf = b->aiControlled(side);
+        const int pause = (!midAiDone && st.halves >= 2 && aiHalf) ? 3 : -1;
+        // active mode: the mid-battle save is made part-way through the human's own orders.
+        const int pauseOrders =
+            (!midDone && g->mode == "active" && !aiHalf && turn >= std::max(2, (total + 1) / 2)) ? 4 : -1;
+        Half r = playHalf(*live, &st, pause, pauseOrders);
+        Half r2 = shadow ? playHalf(*shadow, nullptr, pause, pauseOrders) : r;
         if (r == Half::kPaused) {
-            midAiDone = true;
-            lockstep(r, r2, where + " (paused mid AI half)");
-            const std::string name = "B" + std::to_string(n + 1) + "A" + std::to_string(turn);
-            SAY(" save point " << name << " (mid AI half, turn " << turn << "/" << total << ", side " << side << ")");
-            fork(live, shadow, name);
+            (aiHalf ? midAiDone : midDone) = true;
+            lockstep(r, r2, where + " (paused mid half)");
+            const std::string name = "B" + std::to_string(n + 1) + (aiHalf ? "A" : "H") + std::to_string(turn);
+            SAY(" save point " << name << " (mid " << (aiHalf ? "AI" : "human") << " half, turn " << turn << "/" << total
+                               << ", side " << side << ")");
+            fork(live, shadow, name, /*variant=*/!aiHalf);
             r = playHalf(*live, &st);
             r2 = shadow ? playHalf(*shadow, nullptr) : r;
         }
@@ -952,6 +1067,10 @@ void reportBattle(Proc& p, const BattleStats& st, const std::string& stem, doubl
       << "); longest run of one text " << st.maxRun << " (\"" << st.maxRunText << "\"); top:";
     for (size_t i = 0; i < std::min<size_t>(5, top.size()); ++i) m << " " << top[i].first << "x \"" << top[i].second << "\"";
     SAY(m.str());
+    if (g->mode == "active")
+        SAY("  human orders so far: " << gHuman.attacks << " attacks, " << gHuman.attacksRefused << " refused, "
+                                      << gHuman.moves << " moves, " << gHuman.confirms << " confirm prompts answered, "
+                                      << gHuman.orderModals << " result/notice modals");
 }
 
 // --- the interlude ----------------------------------------------------------------------------------
