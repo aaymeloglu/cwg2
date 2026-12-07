@@ -458,6 +458,21 @@ TEST_CASE("on the AI's half a tail zeroes the MP and flags nothing (0044a630 und
     CHECK_FALSE(done(s, kA));
 }
 
+TEST_CASE("an order whose own delete rebuilt the queue still flags its unit", "[stage45][tail]") {
+    ManualHarness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    BattleScreenTestApi::unitCycleForTest(s).setDone(kC, true);
+    // A unit leaves the roster while A's order runs (a kill, in play), and the order spends A.
+    BattleScreenTestApi::modelForTest(s).state.units[kUnion].outcomeCode = kOutcomeRemoved;
+    REQUIRE(s.devIssueDigIn().ok);
+    REQUIRE(s.model().state.units[kA].mp == 0);
+    CHECK(queueOf(s) == std::vector<int>{kA, kD, kC, kB});  // A keeps its slot
+    CHECK(done(s, kA));
+    CHECK_FALSE(done(s, kC));  // the rebuild forgot the older flag
+    CHECK(press(s, h, "=") == std::vector<int>{kD});  // and Next goes on from A's place
+}
+
 TEST_CASE("a delete during an order rebuilds the queue with the ordered unit still in its slot",
           "[stage45][tail]") {
     // 0046c670 rebuilds inside the attack wrapper, before 0044d2b0's tail zeroes the attacker's MP; the
