@@ -485,3 +485,81 @@ TEST_CASE("a delete during an order rebuilds the queue with the ordered unit sti
         CHECK(unitsOf(fresh) == std::vector<int>{kA, kC});
     }
 }
+
+// ---- Skip (0x9c9e) and Centre (0x9c8c) ----
+
+TEST_CASE("Skip flags the selection done and selects the next unit; S, and the menu item", "[stage45][skip]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    CHECK(s.menuBar().enabled(menu_cmd::kSkipUnit));
+    CHECK(press(s, h, "s") == std::vector<int>{kD});
+    CHECK(done(s, kA));
+    CHECK(scrollOf(s) == centredScroll(s, s.model().state.units[kD].hexId));
+    CHECK(press(s, h, "S") == std::vector<int>{kC});
+    CHECK(done(s, kD));
+    clickMenu(s, h, menu_cmd::kSkipUnit);
+    CHECK(selected(s) == kB);
+    CHECK(done(s, kC));
+    CHECK(press(s, h, "s") == std::vector<int>{kB});  // the last one: flagged, and nothing left to pick
+    CHECK(done(s, kB));
+    CHECK(press(s, h, "=-") == std::vector<int>{kB, kB});
+}
+
+TEST_CASE("Skip with a selection outside the queue flags nothing and starts from the head (row 27); "
+          "on the AI's half and under a modal it does nothing", "[stage45][skip]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    REQUIRE(s.devSelectHex(1010));
+    CHECK(press(s, h, "s") == std::vector<int>{kA});
+    for (const int u : {kA, kB, kC, kD}) CHECK_FALSE(done(s, u));
+
+    BattleScreenTestApi::setAiSide(s, 0, true);  // 0044a5d0 under g_AiAutoPlay
+    CHECK(press(s, h, "sS") == std::vector<int>{kA, kA});
+    clickMenu(s, h, menu_cmd::kSkipUnit);
+    CHECK(selected(s) == kA);
+    CHECK_FALSE(done(s, kA));
+    BattleScreenTestApi::setAiSide(s, 0, false);
+
+    s.handleEvent(h.ctx, UiEvent::text('r'));
+    REQUIRE(s.resupplyModalOpen());
+    clickMenu(s, h, menu_cmd::kSkipUnit);
+    CHECK(selected(s) == kA);
+    CHECK_FALSE(done(s, kA));
+}
+
+TEST_CASE("Centre on Current Unit recentres on the selection; C, and the menu item", "[stage45][skip]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    CHECK(s.menuBar().enabled(menu_cmd::kCenterOnUnit));
+    REQUIRE(press(s, h, "=") == std::vector<int>{kD});
+    const std::pair<int, int> centred = centredScroll(s, s.model().state.units[kD].hexId);
+    const auto scrollAway = [&] {
+        for (int i = 0; i < 4; ++i) s.handleEvent(h.ctx, UiEvent::key(UiKey::Down));
+        REQUIRE(scrollOf(s) != centred);
+    };
+    for (const char key : {'c', 'C'}) {
+        scrollAway();
+        s.handleEvent(h.ctx, UiEvent::text(key));
+        CHECK(scrollOf(s) == centred);
+    }
+    scrollAway();
+    clickMenu(s, h, menu_cmd::kCenterOnUnit);
+    CHECK(scrollOf(s) == centred);
+    CHECK(selected(s) == kD);  // no selection change
+
+    scrollAway();
+    const std::pair<int, int> away = scrollOf(s);
+    BattleScreenTestApi::setAiSide(s, 0, true);  // 004869b0
+    s.handleEvent(h.ctx, UiEvent::text('c'));
+    CHECK(scrollOf(s) == away);
+    BattleScreenTestApi::setAiSide(s, 0, false);
+    BattleScreenTestApi::modelForTest(s).selectedUnit.reset();  // no selection: nothing
+    s.handleEvent(h.ctx, UiEvent::text('c'));
+    CHECK(scrollOf(s) == away);
+}

@@ -238,6 +238,15 @@ void BattleScreen::selectUnit(int unitIdx) {
     input_.recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
 }
 
+void BattleScreen::skipUnit(AppContext& ctx) {
+    // 0044a5d0 (44a5d0..44a620): flag the current selection done, then send Select Next Unit (0x9c77,
+    // with its own gates). A selection outside the queue has no flag to set; the original then does
+    // nothing at all, and the port's Next starts from the head (deviations.md row 27).
+    unitCycle_.sync(model_, unitTypes_);
+    if (model_.selectedUnit) unitCycle_.setDone(*model_.selectedUnit, true);
+    dispatchMenuCommand(ctx, menu_cmd::kSelectNextUnit);
+}
+
 void BattleScreen::endTurn(AppContext& ctx) {
     (void)ctx;  // finishEndTurn() (called once the bulk-resupply modal confirms) is the real ctx consumer
     if (!camera_) return;  // enter() failed to load -- nothing to advance
@@ -769,6 +778,17 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             if (panelClicksRefused() || anyModalOpen()) break;
             cycleSelection(command == menu_cmd::kSelectNextUnit ? UnitCycle::Step::kNext
                                                                 : UnitCycle::Step::kPrevious);
+            break;
+        case menu_cmd::kSkipUnit:
+            // 0x9c9e (U5): no 004869b0 gate of its own; 0044a5d0 does nothing under g_AiAutoPlay.
+            if (aiControlsCurrentSide() || anyModalOpen()) break;
+            skipUnit(ctx);
+            break;
+        case menu_cmd::kCenterOnUnit:
+            // 0x9c8c (U6): 004869b0 and a selection, then 004b7660 with [0x5f4e98] = 1.
+            if (panelClicksRefused() || anyModalOpen() || !model_.selectedUnit) break;
+            if (const BattleUnit& u = model_.state.units[size_t(*model_.selectedUnit)]; BattleState::occupiesBoard(u))
+                centerCameraOnHex(u.hexId);
             break;
         default:
             // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
@@ -1861,7 +1881,8 @@ void BattleScreen::enter(AppContext& ctx) {
                     // Stage 9 Task 4: Save Game / Save As / Load Saved Game.
                     menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame,
                     // Stage 45: never greyed in the original (U4); the handlers carry the gates.
-                    menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit})
+                    menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit, menu_cmd::kSkipUnit,
+                    menu_cmd::kCenterOnUnit})
         menuBar_.setEnabled(cmd, true);
     menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
 
@@ -2135,14 +2156,20 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // TextChar does anything here).
     if (e.type == UiEvent::TextChar) {
         // Accelerator table 107 (U2), unmodified keys: Next is `=`, N and numpad plus; Previous is `-`, P
-        // and numpad minus. The numpad keys arrive as the characters `+` and `-`. Each is its menu
-        // command, gates included.
+        // and numpad minus; Skip is S and Centre is C. The numpad keys arrive as the characters `+` and
+        // `-`. Each is its menu command, gates included.
         switch (e.ch) {
             case '=': case '+': case 'n': case 'N':
                 dispatchMenuCommand(ctx, menu_cmd::kSelectNextUnit);
                 return;
             case '-': case 'p': case 'P':
                 dispatchMenuCommand(ctx, menu_cmd::kSelectPreviousUnit);
+                return;
+            case 's': case 'S':
+                dispatchMenuCommand(ctx, menu_cmd::kSkipUnit);
+                return;
+            case 'c': case 'C':
+                dispatchMenuCommand(ctx, menu_cmd::kCenterOnUnit);
                 return;
             default:
                 break;

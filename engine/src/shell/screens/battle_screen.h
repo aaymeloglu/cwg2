@@ -442,6 +442,8 @@ private:
     void selectFirstPlayerUnit();
     // Select Next / Previous Unit (0x9c77 / 0x9c78): the queue's pick, selected and centred.
     void cycleSelection(UnitCycle::Step step);
+    // Skip Unit (0x9c9e, 0044a5d0): flags the selection done, then Select Next Unit.
+    void skipUnit(AppContext& ctx);
     // Select `unitIdx` as the shell's funnel does: model selection, panel (noteSelection), move shading.
     void selectUnit(int unitIdx);
 
