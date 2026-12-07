@@ -37,22 +37,6 @@ constexpr const char* kCampaignSavePromptText =
     "The smoke has cleared, General.\nDo you wish to save the game\nbefore proceeding to the campaign "
     "screens\nand re-equipping your army?";
 
-// state_AdvanceTurnCampaign (004bf710) -> FUN_00449cb0(g_CurrentPlayer):
-// walks g_OrgTable outer-to-inner; for the first org matching the acting
-// side (and an echelon filter -- see findFirstPlayerUnit's own citation),
-// scans that org's descendant units in this FIXED, hardcoded UNITTYPE.TXT
-// class-priority order (00449cb0.c lines 25-243) -- class 4 ("Infantry HQ")
-// first, then 11, 12, the combined set {7,8,9,10} (one shared scan pass,
-// first hit in roster/file order within the group wins, same as every other
-// group), then 2, 3, 6, 5, 1. re/notes/battlefield.md "SELECTION LOGIC --
-// ANSWERED".
-const std::vector<std::vector<int>>& classPriorityGroups() {
-    static const std::vector<std::vector<int>> kGroups = {
-        {4}, {11}, {12}, {7, 8, 9, 10}, {2}, {3}, {6}, {5}, {1},
-    };
-    return kGroups;
-}
-
 // UNPINNED: SpriteCursor (ui/cursor.h) exposes 46 raw mouse02.lbm frames with
 // no semantic shape table yet (that indirection is a Task 15+ concern per the
 // header's own note) — no capture or RE work has identified which raw frame
@@ -175,65 +159,10 @@ BattleScreen::CampaignCalls BattleScreen::defaultCampaignCalls() {
 }
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
-    const Roster& roster = model_.set.roster;
-    const std::vector<UnitRecord>& units = roster.units;
-    const int classCol = findColumn(unitTypes_, "class");
-
-    // FUN_00449cb0's outer org-table walk also filters on echelon level, chosen by
-    // DAT_004ec18c, the scenario's `level=` key (00471f80 stores atoi at struct
-    // +0x834, 0x4eb958 + 0x834 = 0x4ec18c; BULL1 is 2). The port fixes the search to
-    // Corps level (orgLevel == 0): the pinned selection, "Potomac Army" (the oracle
-    // shots' BULL2H unit 1015; BULL1's 1003, attached to Corps-level org 1000, BULL1.ORG
-    // row 168, whose divisionOrgId is 99999), matches only there. Port deviation pending #42: how 00449cb0 maps the
-    // key's value to a level is not re-derived. A side with no Corps-level org falls
-    // through to std::nullopt, as "no at-start units for this side" does.
-    for (const OrgRecord& org : roster.orgs) {
-        if (org.side != side || org.orgLevel != 0) continue;
-
-        for (const std::vector<int>& classGroup : classPriorityGroups()) {
-            for (size_t i = 0; i < units.size(); ++i) {
-                const UnitRecord& u = units[i];
-                // Stage 6 Task 7: reads the LIVE on-board unit (BattleUnit),
-                // not the static roster UnitRecord -- a reinforcement that
-                // has since arrived must pass this gate exactly like an
-                // at-start unit does, and the roster's own arrivalTurn/
-                // movePoints fields never change (rules/ never writes back
-                // to ScenarioSet). nullopt from stateIndexForRoster means
-                // "never on the map, or still a pending reinforcement" --
-                // skip either way, matching the original's own on-board-
-                // struct-only read (00449cb0.c never touches an off-board
-                // unit's fields at all).
-                const std::optional<int> stateIdx = model_.state.stateIndexForRoster(int(i));
-                if (!stateIdx) continue;
-                const BattleUnit& bu = model_.state.units[size_t(*stateIdx)];
-                // 00449cb0.c's per-class-block condition, disassembly-exact
-                // (arrivalTurn +0x98 < 1, movePoints +0xa0 > 0, side +0xb4 ==
-                // acting side): arrivalTurn is the LIVE field, zeroed on
-                // arrival (orders.md §5c; rules/turn.cpp's
-                // arriveReinforcements does the same zeroing this port's own
-                // BattleUnit::arrivalTurn mirror).
-                if (bu.arrivalTurn >= 1) continue;
-                if (model_.state.removedFromRoster(bu)) continue;  // deleted from the original's roster
-                if (bu.mp <= 0) continue;
-                if (bu.side != side) continue;
-
-                const int typeIdx = roster.unitTypeIndex(u);
-                const int unitClass = cellIntAt(unitTypes_, typeIdx, classCol, -1);
-                if (std::find(classGroup.begin(), classGroup.end(), unitClass) == classGroup.end())
-                    continue;
-
-                // FUN_0044a350's org-membership test, Corps-level branch:
-                // does this unit's OWN org record's corpsOrgId ancestor equal
-                // the candidate corps org's id (self-inclusive, so directly-
-                // attached HQ units match their own corps too).
-                const int orgIdx = roster.orgIndex(u);
-                if (orgIdx < 0 || roster.orgs[size_t(orgIdx)].corpsOrgId != org.id) continue;
-
-                return static_cast<int>(i);
-            }
-        }
-    }
-    return std::nullopt;
+    // The front of 00449cb0's queue (UnitCycle::order), as a roster index.
+    const std::vector<int> queue = UnitCycle::order(model_, unitTypes_, side);
+    if (queue.empty()) return std::nullopt;
+    return model_.state.units[size_t(queue.front())].rosterIndex;
 }
 
 void BattleScreen::centerCameraOnFirstPlayerUnit() {
@@ -277,19 +206,28 @@ void BattleScreen::centerCameraOnHex(int hexId) {
 }
 
 void BattleScreen::selectFirstPlayerUnit() {
-    // findFirstPlayerUnit returns a ROSTER index (see its own doc); selection
-    // lives in state.units' own index space (Task 6), so convert -- nullopt
-    // if the roster-level pick somehow isn't on the board (see
-    // centerCameraOnFirstPlayerUnit's identical guard). currentSide, not
-    // playerSide -- see centerCameraOnFirstPlayerUnit's own citation.
-    const std::optional<int> rosterIdx = findFirstPlayerUnit(model_.state.currentSide);
-    const std::optional<int> unitIdx = rosterIdx ? model_.state.stateIndexForRoster(*rosterIdx) : std::nullopt;
-    if (unitIdx) {
+    // The half start builds the queue and selects its head (4bff05, then [0x5e1730] = queue[0] at
+    // 4bff0e). currentSide, not playerSide -- see centerCameraOnFirstPlayerUnit's own citation.
+    unitCycle_.sync(model_, unitTypes_);
+    if (const std::optional<int> unitIdx = unitCycle_.front()) {
         selectUnit(*unitIdx);
     } else {
         model_.selectedUnit.reset();
         input_.recomputeMoveRange();
     }
+}
+
+void BattleScreen::cycleSelection(UnitCycle::Step step) {
+    // 004b7120 / 004b70b0 -> 004b6cd0 / 004b6f00 (N3..N12). No sound on a pick (N10).
+    unitCycle_.sync(model_, unitTypes_);
+    const std::optional<int> pick = unitCycle_.pick(model_.selectedUnit, step);
+    // Nothing to pick (an empty queue, or a selection outside it with every entry done): the selection
+    // stays. The original's -1 here is deviations.md row 27.
+    if (!pick || !unitCycle_.contains(*pick)) return;
+    // N7, N8: the selection, its panel and stat9 store, the Charge row reset (0042af20, also N12) and
+    // the move shading, all selectUnit's. N9: 004b7660 always recentres, on screen or not.
+    selectUnit(*pick);
+    centerCameraOnHex(model_.state.units[size_t(*pick)].hexId);
 }
 
 void BattleScreen::selectUnit(int unitIdx) {
@@ -822,6 +760,15 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             confirmModalCommand_ = command;
             openConfirmModal(ModalKind::kConfirm,
                               std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?"));
+            break;
+        case menu_cmd::kSelectNextUnit:
+        case menu_cmd::kSelectPreviousUnit:
+            // 0x9c77 / 0x9c78 (N1, N2): refused on the AI's half (004869b0(1), silent: sfx 0x41b is a dead
+            // row). The original's other gate, the leader-reassign mode DAT_004ffa08, is not ported. A
+            // key cannot arrive under a modal; a menu click can, under the resupply ladder (anyModalOpen).
+            if (panelClicksRefused() || anyModalOpen()) break;
+            cycleSelection(command == menu_cmd::kSelectNextUnit ? UnitCycle::Step::kNext
+                                                                : UnitCycle::Step::kPrevious);
             break;
         default:
             // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
@@ -1888,6 +1835,7 @@ void BattleScreen::enter(AppContext& ctx) {
     hud_.setUndoEnabled(false);
     // Stage 6 Task 8.5: no resupply order is pending at battle start.
     pendingResupply_ = PendingResupply::kNone;
+    unitCycle_.reset();  // a load or a new battle rebuilds the queue (40c4dd)
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
     pendingOverlay_ = OverlayTransition::kNone;
@@ -1909,7 +1857,9 @@ void BattleScreen::enter(AppContext& ctx) {
                     menu_cmd::kShowVpLocations, menu_cmd::kCommandTent,
                     menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport, menu_cmd::kWeaponPurchase,
                     // Stage 9 Task 4: Save Game / Save As / Load Saved Game.
-                    menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame})
+                    menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame,
+                    // Stage 45: never greyed in the original (U4); the handlers carry the gates.
+                    menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit})
         menuBar_.setEnabled(cmd, true);
     menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
 
@@ -2078,6 +2028,13 @@ void BattleScreen::enter(AppContext& ctx) {
 }
 
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // The queue is built at the half start, before the half's first order (4bff05): membership is the
+    // MP each unit had then (Q5, N6).
+    unitCycle_.sync(model_, unitTypes_);
+    routeEvent(ctx, e);
+}
+
+void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // Stage 6 Task 13: a mid-battle/endgame overlay swallows every event while
     // open (the same "modal owns input" contract as turnModal_). Its route
     // callbacks set pendingOverlay_; applyOverlayTransition runs it AFTER the
@@ -2175,6 +2132,19 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // citation). Falls through to the shared `return` either way (no other
     // TextChar does anything here).
     if (e.type == UiEvent::TextChar) {
+        // Accelerator table 107 (U2), unmodified keys: Next is `=`, N and numpad plus; Previous is `-`, P
+        // and numpad minus. The numpad keys arrive as the characters `+` and `-`. Each is its menu
+        // command, gates included.
+        switch (e.ch) {
+            case '=': case '+': case 'n': case 'N':
+                dispatchMenuCommand(ctx, menu_cmd::kSelectNextUnit);
+                return;
+            case '-': case 'p': case 'P':
+                dispatchMenuCommand(ctx, menu_cmd::kSelectPreviousUnit);
+                return;
+            default:
+                break;
+        }
         if (!aiControlsCurrentSide()) {
             if (e.ch == 'f' || e.ch == 'F') {
                 input_.issueFormationToggle();
@@ -2466,6 +2436,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         return;
     }
     if (!camera_) return;
+    unitCycle_.sync(model_, unitTypes_);  // handleEvent's citation
     if (openModal_ == ModalKind::kTurn) {
         // The sweep-end notices open the endgame report when dismissed, so the AI driver must not answer
         // them as a handover and go on to plan a half of an ended battle.

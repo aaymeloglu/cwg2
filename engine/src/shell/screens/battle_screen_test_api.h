@@ -144,6 +144,8 @@ struct BattleScreenTestApi {
     }
     // BattleScreen::findFirstPlayerUnit (00449cb0's walk): a roster index.
     static std::optional<int> findFirstPlayerUnit(const BattleScreen& s, int side) { return s.findFirstPlayerUnit(side); }
+    // The unit queue (unit_cycle.h), for reading its entries and setting a done flag directly.
+    static UnitCycle& unitCycleForTest(BattleScreen& s) { return s.unitCycle_; }
     // #76: the board-exit offer (modal 0x76, string 406).
     static bool boardExitModalOpen(const BattleScreen& s) { return isOpen(s, BattleScreen::ModalKind::kBoardExit); }
     static const ConfirmModal* boardExitModal(const BattleScreen& s) {

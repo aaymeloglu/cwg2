@@ -1,0 +1,328 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <set>
+#include <vector>
+
+#include "battle_screen_test_util.h"
+#include "corpus_util.h"
+#include "gamedata/game_set.h"
+#include "rules/battle_state.h"
+#include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
+#include "shell/screens/unit_cycle.h"
+#include "shell_test_util.h"
+#include "ui/menu_bar.h"
+
+// Stage 45 (#164, #165, #175): the unit queue and Select Next / Previous / Skip / Centre.
+// re/notes/stage45-pins-unit-cycling.md.
+
+using namespace cwg2;
+using cwg2::test::Harness;
+using cwg2::test::installMenuFont;
+using cwg2::test::makeSet;
+
+namespace {
+
+// State indices of cycleModel()'s units (roster order).
+constexpr int kA = 0;      // Confederate infantry (class 4) at 505
+constexpr int kUnion = 1;  // Union infantry at 1010
+constexpr int kB = 2;      // Confederate cavalry (class 1) at 2020
+constexpr int kC = 3;      // Confederate specialist (class 3) at 808
+constexpr int kD = 4;      // Confederate infantry (class 4) at 1505
+
+// makeSet()'s two corps plus three more Confederate units of the one corps. 00449cb0's class passes
+// (4 ... 3 ... 1), roster order within a class, queue them A, D, C, B.
+BattleModel cycleModel(int firstPlayer = 0) {
+    ScenarioSet set = makeSet();
+    std::vector<UnitRecord> units = set.roster.units;
+    const auto add = [&](int id, int typeId, int hexId) {
+        UnitRecord u = units[0];
+        u.id = id;
+        u.unitTypeId = typeId;
+        u.hexId = hexId;
+        units.push_back(u);
+    };
+    add(3, 9002, 2020);
+    add(4, 9004, 808);
+    add(5, 9001, 1505);
+    set.roster = cwg2::test::resolveTestRoster(units, set.roster.orgs);
+    set.info.firstPlayer = firstPlayer;
+    return cwg2::test::buildFixtureModel(std::move(set));
+}
+
+void enterPastModal(BattleScreen& s, Harness& h) {
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+}
+
+int selected(const BattleScreen& s) { return s.model().selectedUnit.value_or(-1); }
+
+// The selection after each of `keys`, in order.
+std::vector<int> press(BattleScreen& s, Harness& h, const std::string& keys) {
+    std::vector<int> seen;
+    for (const char c : keys) {
+        s.handleEvent(h.ctx, UiEvent::text(c));
+        seen.push_back(selected(s));
+    }
+    return seen;
+}
+
+std::vector<int> queueOf(BattleScreen& s) {
+    std::vector<int> q;
+    for (const UnitCycle::Entry& e : BattleScreenTestApi::unitCycleForTest(s).entries()) q.push_back(e.unitIdx);
+    return q;
+}
+
+// Where 004b7660's formula puts the camera for `hexId`.
+std::pair<int, int> centredScroll(const BattleScreen& s, int hexId) {
+    Camera c = *s.camera();
+    c.scrollTo(hexId / 100 - Camera::kHalfSpanX / 2, hexId % 100 - Camera::kHalfSpanY / 2);
+    return {c.scrollCol(), c.scrollRow()};
+}
+std::pair<int, int> scrollOf(const BattleScreen& s) { return {s.camera()->scrollCol(), s.camera()->scrollRow()}; }
+
+// Clicks the Game Controls entry for `cmd` through the shown menu bar.
+void clickMenu(BattleScreen& s, Harness& h, int cmd) {
+    if (!s.menuBar().barVisible()) {
+        const Rect b = BattleHud::buttonRect(BattleHud::kMenuButtonIndex, /*side=*/0);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(b.x + b.w / 2, b.y + b.h / 2));
+    }
+    const MenuBar& bar = s.menuBar();
+    for (int col = 0; col < int(bar.columns().size()); ++col) {
+        const auto& entries = bar.columns()[size_t(col)].entries;
+        for (int i = 0; i < int(entries.size()); ++i) {
+            if (entries[size_t(i)].command != cmd) continue;
+            const Rect head = bar.headerRect(col);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(head.x + head.w / 2, head.y + head.h / 2));
+            const Rect r = bar.entryRect(col, i);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+            return;
+        }
+    }
+    FAIL("no menu entry for the command");
+}
+
+}  // namespace
+
+TEST_CASE("the queue is org, then class pass, then roster order, and the half start selects its head",
+          "[stage45][cycle]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    CHECK(queueOf(s) == std::vector<int>{kA, kD, kC, kB});
+    CHECK(selected(s) == kA);
+    CHECK(BattleScreenTestApi::findFirstPlayerUnit(s, 0) == kA);  // the front of the same walk
+}
+
+TEST_CASE("Next walks the queue forward and wraps, Previous backward, each centring on the pick",
+          "[stage45][cycle]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    const BattleState& st = s.model().state;
+    for (const int unit : press(s, h, "=")) {
+        CHECK(unit == kD);
+        CHECK(scrollOf(s) == centredScroll(s, st.units[kD].hexId));
+    }
+    CHECK(s.hud().lastSelected(0) == kD);  // the panel follows (selectUnit's funnel)
+    CHECK(press(s, h, "===") == std::vector<int>{kC, kB, kA});  // wraps
+    CHECK(scrollOf(s) == centredScroll(s, st.units[kA].hexId));
+    CHECK(press(s, h, "-") == std::vector<int>{kB});            // wraps backward
+    CHECK(scrollOf(s) == centredScroll(s, st.units[kB].hexId));
+    CHECK(scrollOf(s) != centredScroll(s, st.units[kA].hexId));  // the fixture's hexes centre apart
+    CHECK(press(s, h, "--") == std::vector<int>{kC, kD});
+}
+
+TEST_CASE("accelerator table 107: = N and numpad plus are Next, - P and numpad minus Previous",
+          "[stage45][cycle]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    CHECK(press(s, h, "=nN+") == std::vector<int>{kD, kC, kB, kA});
+    CHECK(press(s, h, "-pP") == std::vector<int>{kB, kC, kD});
+}
+
+TEST_CASE("the menu's Select Next / Previous Unit are enabled and dispatch", "[stage45][cycle]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    for (const int cmd : {menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit}) CHECK(s.menuBar().enabled(cmd));
+    clickMenu(s, h, menu_cmd::kSelectNextUnit);
+    CHECK(selected(s) == kD);
+    clickMenu(s, h, menu_cmd::kSelectNextUnit);
+    CHECK(selected(s) == kC);
+    clickMenu(s, h, menu_cmd::kSelectPreviousUnit);
+    CHECK(selected(s) == kD);
+}
+
+TEST_CASE("Next and Previous skip entries flagged done; with every other entry done the selection stays",
+          "[stage45][cycle]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    UnitCycle& cycle = BattleScreenTestApi::unitCycleForTest(s);
+    cycle.setDone(kD, true);
+    CHECK(press(s, h, "=") == std::vector<int>{kC});
+    CHECK(press(s, h, "-") == std::vector<int>{kA});
+    cycle.setDone(kC, true);
+    cycle.setDone(kB, true);
+    cycle.setDone(kA, true);  // the selection itself: 0044a3e0 returns it, done or not
+    CHECK(press(s, h, "=-") == std::vector<int>{kA, kA});
+}
+
+TEST_CASE("membership is fixed at the build: a unit that runs out of MP mid-half stays in the cycle (N6)",
+          "[stage45][cycle]") {
+    Harness h;
+    BattleModel m = cycleModel();
+    m.state.units[kC].mp = 0;  // no MP at the half start: never queued (Q5)
+    BattleScreen s(std::move(m));
+    enterPastModal(s, h);
+    CHECK(queueOf(s) == std::vector<int>{kA, kD, kB});
+    BattleScreenTestApi::modelForTest(s).state.units[kD].mp = 0;
+    CHECK(press(s, h, "==") == std::vector<int>{kD, kB});
+}
+
+TEST_CASE("DEVIATION row 27: a selection outside the queue, or none, starts from the head", "[stage45][cycle]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    REQUIRE(s.devSelectHex(1010));  // the enemy: never in the queue
+    CHECK(press(s, h, "=") == std::vector<int>{kA});  // the original deselects and goes dead
+    REQUIRE(s.devSelectHex(1010));
+    CHECK(press(s, h, "-") == std::vector<int>{kA});
+    BattleScreenTestApi::modelForTest(s).selectedUnit.reset();
+    CHECK(press(s, h, "=") == std::vector<int>{kA});
+
+    UnitCycle& cycle = BattleScreenTestApi::unitCycleForTest(s);
+    cycle.setDone(kA, true);
+    REQUIRE(s.devSelectHex(1010));
+    CHECK(press(s, h, "=") == std::vector<int>{kD});  // the first not done from the head
+    REQUIRE(s.devSelectHex(1010));
+    CHECK(press(s, h, "-") == std::vector<int>{kB});  // backward from the head
+    for (const int u : {kD, kC, kB}) cycle.setDone(u, true);
+    REQUIRE(s.devSelectHex(1010));
+    CHECK(press(s, h, "=-") == std::vector<int>{kUnion, kUnion});  // nothing to pick: never deselected
+}
+
+TEST_CASE("an empty queue leaves the selection alone", "[stage45][cycle]") {
+    Harness h;
+    BattleModel m = cycleModel();
+    for (const int u : {kA, kB, kC, kD}) m.state.units[size_t(u)].mp = 0;
+    BattleScreen s(std::move(m));
+    enterPastModal(s, h);
+    CHECK(queueOf(s).empty());
+    REQUIRE(s.devSelectHex(808));
+    CHECK(press(s, h, "=-") == std::vector<int>{kC, kC});
+}
+
+TEST_CASE("a unit leaving the roster rebuilds the queue for the current player and forgets every done flag",
+          "[stage45][cycle]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    UnitCycle& cycle = BattleScreenTestApi::unitCycleForTest(s);
+    BattleState& st = BattleScreenTestApi::modelForTest(s).state;
+    cycle.setDone(kD, true);
+    st.units[kB].mp = 0;  // spent since the build
+    SECTION("one of the player's own") {
+        st.units[kC].outcomeCode = kOutcomeRemoved;
+        CHECK(press(s, h, "=") == std::vector<int>{kD});  // D's flag is gone (ruling 2: ported)
+        CHECK(queueOf(s) == std::vector<int>{kA, kD});   // without C, and without B, now out of MP
+    }
+    SECTION("DEVIATION row 28: an enemy's delete still builds the current player's queue") {
+        st.units[kUnion].outcomeCode = kOutcomeRemoved;
+        CHECK(press(s, h, "=") == std::vector<int>{kD});
+        CHECK(queueOf(s) == std::vector<int>{kA, kD, kC});
+    }
+}
+
+TEST_CASE("the next half builds the new side's queue", "[stage45][cycle]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    BattleScreenTestApi::unitCycleForTest(s).setDone(kD, true);
+    BattleState& st = BattleScreenTestApi::modelForTest(s).state;
+    st.currentSide = 1;  // the flip, as TurnController::startNextHalf leaves it
+    s.handleEvent(h.ctx, UiEvent::mouseMove(5, 5));
+    CHECK(queueOf(s) == std::vector<int>{kUnion});
+    st.currentSide = 0;
+    ++st.turn;
+    s.handleEvent(h.ctx, UiEvent::mouseMove(5, 5));
+    CHECK(queueOf(s) == std::vector<int>{kA, kD, kC, kB});
+    CHECK(press(s, h, "=") == std::vector<int>{kD});  // the old half's flag did not carry
+}
+
+TEST_CASE("Next and Previous are refused on the AI's half and under a modal", "[stage45][cycle]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(cycleModel());
+    s.enter(h.ctx);
+    const int before = selected(s);
+    CHECK(press(s, h, "=-") == std::vector<int>{before, before});  // the opening modal owns the keys
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(selected(s) == kA);
+
+    // 004869b0(1): the computer's half.
+    BattleScreenTestApi::setAiSide(s, 0, true);
+    CHECK(press(s, h, "=-nP") == std::vector<int>{kA, kA, kA, kA});
+    clickMenu(s, h, menu_cmd::kSelectNextUnit);
+    CHECK(selected(s) == kA);
+    BattleScreenTestApi::setAiSide(s, 0, false);
+    CHECK(press(s, h, "=") == std::vector<int>{kD});
+
+    // The resupply ladder does not block the menu bar: the command refuses itself.
+    s.handleEvent(h.ctx, UiEvent::text('r'));
+    REQUIRE(s.resupplyModalOpen());
+    clickMenu(s, h, menu_cmd::kSelectNextUnit);
+    CHECK(selected(s) == kD);
+}
+
+TEST_CASE("corpus: BULL1's Next cycle visits every Confederate unit with MP once, from Potomac Army, and wraps",
+          "[stage45][cycle][corpus]") {
+    namespace fs = std::filesystem;
+    const fs::path root = cwg2::test::corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    AppContext ctx;
+    const GameDataPaths paths{root};
+    ctx.paths = paths;
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    const BattleState& st = s.model().state;
+    const Roster& roster = s.model().set.roster;
+    const auto idOf = [&](int unitIdx) { return roster.units[size_t(st.units[size_t(unitIdx)].rosterIndex)].id; };
+
+    std::set<int> expected;  // Q5, and Q7: at level=2 every such unit is queued
+    for (size_t i = 0; i < st.units.size(); ++i) {
+        const BattleUnit& u = st.units[i];
+        if (u.side == 0 && u.arrivalTurn < 1 && u.mp > 0 && !st.removedFromRoster(u)) expected.insert(int(i));
+    }
+    REQUIRE(expected.size() > 10);
+    REQUIRE(idOf(selected(s)) == 1003);  // the head: Potomac Army (the oracle's opening selection)
+
+    std::vector<int> walk{selected(s)};
+    for (size_t i = 1; i < expected.size(); ++i) {
+        s.handleEvent(ctx, UiEvent::text('='));
+        walk.push_back(selected(s));
+    }
+    CHECK(std::set<int>(walk.begin(), walk.end()) == expected);  // each once
+    CHECK(walk == queueOf(s));
+    // Org order first: a corps' units are contiguous, Beauregard's own corps leading.
+    std::vector<int> corps;
+    for (const int unitIdx : walk) {
+        const UnitRecord& rec = roster.units[size_t(st.units[size_t(unitIdx)].rosterIndex)];
+        const int c = roster.orgs[size_t(roster.orgIndex(rec))].corpsOrgId;
+        if (corps.empty() || corps.back() != c) corps.push_back(c);
+    }
+    CHECK(std::set<int>(corps.begin(), corps.end()).size() == corps.size());
+    CHECK(corps.front() == 1000);
+    s.handleEvent(ctx, UiEvent::text('='));
+    CHECK(idOf(selected(s)) == 1003);  // wraps
+    s.handleEvent(ctx, UiEvent::text('-'));
+    CHECK(selected(s) == walk.back());
+}
