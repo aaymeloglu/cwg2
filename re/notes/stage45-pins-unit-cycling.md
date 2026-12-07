@@ -24,9 +24,9 @@ index. Next / Previous start at the current selection, wrap, and skip entries fl
 | Q6 | `0044a350`: take the unit's own org (record `+8`). `f == 0`: false if that org's level is 1, else its Corps ancestor (`+0x90`) == the outer org's id. `f == 1`: false if that org's level is 2, else its Division ancestor (`+0x98`) == the id. | `44a350..44a3c9` | B |
 | Q7 | Corpus, 213 scenarios, 15,943 units, each at its own `level=`: Q6 excludes 3 units in total ("Campbell's Brigade" in MCDL1, MCDL2, MCDL4H, a unit on a Brigade-level org in a `level=3` file). Everywhere else every unit passes, so in practice Q3/Q6 set the **order**, not membership. | scratch count over `iso/CWG2DATA/SCENARIO` | C |
 | Q8 | Build sites: half start (`4bff05`, then `[0x5e1730] = queue[0]` at `4bff0e`); any unit delete `0046c670` (`46c7df`, `g_CurrentPlayer`); board exit `0044cfa0` (`44d07e`, the exiting unit's side); the immediate rout delete in `00497760` (`497848`, side read from the record now in the deleted slot, `49783a..497847`); load (`40c4dd`); the leader-reassign map click (`41665a`, inside the `DAT_004ffa08` mode); org dialog `0046ad40` (`46bd0e`) and `004d9920` (`4d9c1c`); two sites in `0046ed60` (`46f106`, `46f1fe`: an org-name rebuild, not read further). No other caller (xref scan). `0046c670` itself is called from the eleven attack-wrapper sites (`48b7e4 48b869 48c3dd 48c462 48d185 48d20a 48dd9b 48de20 48e634 48f622 48f6b7`, in `0048aba0`..`0048e740`), the rout paths (`497832`, `497fd5`), board exit (`44d075`), `004bc390` (`4bc5f5`), the org dialog and `004db850`: every unit destroyed, captured or removed in a half rebuilds the queue. | sites B; the conditions around each D | B / D |
-| Q9 | Done flag set by `0044a630(unit)` (find the unit, flag = 1; nothing when `g_AiAutoPlay [0x5f4e58] != 0`) and by Skip (`0044a5d0`, the current selection). Cleared by a build (Q2) and by Undo `0x9cc3` for the selected unit (`4d1d9f..4d1dac`). | `44a630..44a664`, `44a618` | B / D |
-| Q10 | `0044a630` callers: the tail of Move `0044d4e0`, Attack `0044d2b0`, Rest `0044cbf0`, Dig In `0044cda0`, Formation `0044cee0`, Rally `0044c850`, Rally-fail `0044ca90`, each only when `0044a670(unit) == 0` (and each zeroes the unit's MP there); the two Rally handlers also call it unconditionally at entry; `004bc390:96` (Dig In's helper, PC_BBAR1.C; its delete branch also takes `0044a3e0()` before and after its `0046c670` at `:90-92`, the same shape as board exit, not read further). **The marking does not depend on the Auto-Select option.** | D (`0044d4e0:26-29` and siblings) | D |
-| Q11 | `0044a670(unit)` "can it still do anything": 0 if MP == 0; 1 if, on its own hex, the Attack cost (`state_BuildTerrainEffects` `00414c40` result `+0x18`) or the Form cost (`+0x14`) is in `1..MP`; 1 if any of the six neighbours' Move cost (`state_ComputeHexMoveCost` `00414e30(unit, neighbour, own hex, 0)` result `+0x10`) is in `1..MP`; else 0. Both helpers are ported (`terrainEffectSum`, `evaluateMoveStep`, `rules/movement.h`). | D (`0044a670`) | D |
+| Q9 | Done flag set by `0044a630(unit)` (find the unit, flag = 1; nothing when `g_AiAutoPlay [0x5f4e58] != 0`) and by Skip (`0044a5d0`, the current selection). Cleared by a build (Q2) and by Undo `0x9cc3`. Undo first makes the restored unit the selection (`[0x5e1730] = g_UndoUnitIndex`, `input_SelectUnitAndSync`), then clears that unit's flag (`4d1d9f..4d1dac`), then recentres on it (`004b7660` under `[0x5f4e98] = 1`), so the flag cleared is the undone unit's even when Auto-Select has moved the selection on (implementer's read of `004d03b0:801-829`, D). | `44a630..44a664`, `44a618`; `004d03b0:801-829` | B / D |
+| Q10 | `0044a630` callers: the tail of Move `0044d4e0`, Attack `0044d2b0`, Rest `0044cbf0`, Dig In `0044cda0`, Formation `0044cee0`, Rally `0044c850`, Rally-fail `0044ca90`, each only when `0044a670(unit) == 0` (and each zeroes the unit's MP there; the MP write is outside any `g_AiAutoPlay` test, so it holds for the AI's orders too; Dig In's tail runs even when `004bb9d0` refused the order); the two Rally handlers also call it unconditionally at entry; `004bc390:96` (Dig In's helper, PC_BBAR1.C; its delete branch also takes `0044a3e0()` before and after its `0046c670` at `:90-92`, the same shape as board exit, not read further). **The marking does not depend on the Auto-Select option.** | D (`0044d4e0:26-29` and siblings) | D |
+| Q11 | `0044a670(unit)` "can it still do anything": 0 if MP == 0; 1 if, on its own hex, the Attack cost (`state_BuildTerrainEffects` `00414c40` result `+0x18`) or the Form cost (`+0x14`) is in `1..MP`; 1 if any of the six neighbours' Move cost (`state_ComputeHexMoveCost` `00414e30(unit, neighbour, own hex, 0)` result `+0x10`) is in `1..MP`; else 0. `terrainEffectSum` is `00414c40` (it needs the unit's own weapon Range for the `.TMD` Attack term, which `00414c40` reads itself). `evaluateMoveStep` (`rules/movement.h`) is **stricter** than `00414e30`: `00414e30` holds the terrain, road, ZOC, enemy-occupation and climb terms (decompile, implementer's read), while `evaluateMoveStep` also applies `0045e900`'s two-unit cap and the stack-pair rule (the latter only downgrades to transit-only, which still counts). So a unit whose only affordable neighbours are full friendly stacks is "spent" in the port and not in the original: a port bound, recorded at `rules::unitCanStillAct`. | D (`0044a670`, `00414e30`) | D |
 | Q12 | A delete fixes the selection up: `004a7890(deleted)` (from `0046c670` when not in the editor, before its rebuild) sets `[0x5e1730]` to -1 if it was the deleted unit and decrements it if it was above; the same for `g_DefendingUnitNum [0x5f4d60]`. A deleted selection therefore leaves -1, which is N11's dead state. | `4a790e..4a7957`, `4a7957..` | B |
 
 ### Next / Previous (item 1)
@@ -98,38 +98,46 @@ index. Next / Previous start at the current selection, wrap, and skip entries fl
    the enemy's units and case 1 follows on the next `+`. Same family; recommend rebuilding for the
    current player.
 
-## 4. Port today
+## 4. The port (Stage 45)
 
-- **Menu.** `engine/src/ui/menu_bar.cpp:47-50` lists Next, Previous, Centre and Skip. None has a
-  `menu_cmd` constant (`ui/menu_bar.h`), none is in the enabled list in `BattleScreen::enter`
-  (`battle_screen.cpp`, the `setEnabled` loop), so all four draw greyed and `dispatchMenuCommand` never
-  sees them.
-- **Keys.** `BattleScreen::handleEvent` handles bare letters in its `TextChar` branch (`f`, `r` only) and
-  Ctrl-T as `UiKey::T`. No `=`, `-`, `n`, `p`, `s`, `c`; numpad `+`/`-` should arrive as
-  `TextChar` `+`/`-` through `SDL_TEXTINPUT` (`main.cpp`), to be checked when wiring.
-- **HUD.** `BattleHud` has the original's nine buttons (`battle_hud.h` `kButtonCount = 9`): dig-in, rest,
-  formation, tent, menu, flag, undo, zoom, end turn. No unit buttons, matching the original (U3). Nothing
-  to add there.
-- **Selection helper to reuse.** `BattleScreen::selectUnit(unitIdx)` (`battle_screen.cpp`): sets
-  `model_.selectedUnit`, calls `BattleScreenInput::noteSelection` (the #103 funnel: side panel, stat9
-  store, `resetCharge` = `0042af20`) and `recomputeMoveRange`. Camera: `BattleScreen::centerCameraOnHex`
-  (`004b7660`'s formula). AI-half gate: `BattleScreen::panelClicksRefused()` (`004869b0(1)`).
-- **Queue.** None. `BattleScreen::findFirstPlayerUnit(side)` is `00449cb0`'s walk stopped at the first
-  hit, with the same class order (`classPriorityGroups`) and Q5's three unit tests, but with two recorded
-  gaps against Q3/Q6: the org level is fixed to Corps (the scenario `level` is loaded,
-  `gamedata/scenario.cpp:56`, but not read here), and the own-org-level exclusion of Q6 is absent.
-- **"Has acted" state.** None per unit beyond `BattleUnit::mp`. `0044a670` is not ported (`rules/
-  combat.cpp` records that the attack path zeroes MP unconditionally instead). There is no done flag and
-  no Skip.
-- **Undo.** `UndoStack::undoLast` at the HUD button (`battle_screen.cpp`, "Undo 0x9cc3"); no menu or key
-  route, no done-flag clear (nothing to clear yet).
-- **Board exit.** `BattleScreen::onBoardExitModalDismissed` clears the selection (#175).
-- **Option.** `Prefs::autoSelectNextUnit` (`shell/prefs.h`), default false, shown in the Options screen,
-  read by nothing.
+What §5 sized is ported, add-ons included except the #165 camera half. Where each piece lives:
+
+- **Queue.** `shell/screens/unit_cycle.{h,cpp}` (`UnitCycle`): `order` is `00449cb0`'s walk, generalised from
+  `BattleScreen::findFirstPlayerUnit`, which remains as the front of the same walk. `sync` rebuilds for the
+  current player when the half changes, on a load (`BattleScreen::enter` resets it) and when the number of
+  units off the roster changes; nothing else rebuilds (N6). It is called at the top of every event and
+  update, so the half-start build precedes the half's first order. The Corps-level org rule is unchanged
+  (#42): `level=3` scenarios cycle in Corps order.
+- **Kill rebuild.** The original rebuilds inside the attack wrapper, before the Attack tail zeroes the
+  attacker's MP; the port's `resolveAttack` has zeroed it by then. `sync(orderedUnit)` therefore keeps the
+  slot of the unit whose order is closing, if it had one. Port bound: whether the original's attacker
+  still had MP at the delete is not tracked.
+- **Next / Previous / Skip / Centre.** `BattleScreen::cycleSelection`, `skipUnit`, and the four
+  `dispatchMenuCommand` cases; keys in `routeEvent`'s `TextChar` branch (numpad plus and minus arrive as
+  `+` and `-`). Gates: `panelClicksRefused()` (Skip: `aiControlsCurrentSide()`), and `anyModalOpen()`.
+- **Done marking and the MP write.** `rules::unitCanStillAct` (`0044a670`) and `rules::closeUnitOrder`
+  (`rules/movement.h`); `BattleScreenInput::closeOrder` at each executed order's end. Only the Move and
+  Formation tails gain an MP write: the port's Attack, Rest, Dig In and Rally already zero the MP. The
+  attack-time reform and the attack's approach move have no tail of their own. Dig In's tail after a
+  refused order (Q10) is not ported: the port's tail runs on executed orders only.
+- **Undo.** Reselects the restored unit, clears its flag, recentres (Q9).
+- **Board exit (#175).** `BattleScreen::onBoardExitModalDismissed`. The move's own tail waits for the
+  modal's answer: No runs it; Yes takes X1's pick instead.
+- **Auto-Select (#165, selection half).** `Prefs::autoSelectNextUnit` defaults on. The tail records the
+  unit (`BattleScreenInput::pendingAutoSkip`) and `BattleScreen::settleAutoSelect` issues the Skip once no
+  modal or move animation is in the way, and only if the unit is still the selection. Port bound: the
+  original sends the Skip from inside the tail; the port applies an order before its presentation, hence
+  the wait. A Rally's success notice (the screen manager's) does not hold it back.
+- **Deviations.** Rulings 1 and 3 are deviations.md rows 27 and 28 (coordinator rulings, Andy to confirm);
+  ruling 2 is ported faithfully.
+- **Headless.** `--campaign BULLRUN --side 1` and `--campaign 62_EAST --side 1` print the same lines
+  before and after; the MP write fires 19 times in the BULLRUN run.
+- **Not ported.** HUD buttons (none exist, U3); the #165 camera half (A4); the scenario `level` rule
+  (#42); the leader-reassign mode gate `DAT_004ffa08`.
 
 ## 5. Sizing
 
-**Smallest correct port: the queue, Next, Previous, their keys.** No HUD work.
+**Smallest correct port: the queue, Next, Previous, their keys.** No HUD work. (As sized before the port; §4 has what was done.)
 
 1. Turn `findFirstPlayerUnit` into a queue builder returning the ordered roster indices, and keep
    `findFirstPlayerUnit` as "front of the queue". Option, to be decided with #42: port Q3/Q6's real

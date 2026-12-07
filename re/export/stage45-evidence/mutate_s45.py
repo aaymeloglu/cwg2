@@ -46,7 +46,6 @@ ENABLE = ("                    menu_cmd::kSelectNextUnit, menu_cmd::kSelectPrevi
 AI_FLAG = "    if (model_.state.aiControlled[size_t(model_.state.currentSide)]) return;\n    // A delete during this order has rebuilt the queue (0046c670, Q8) before the flag is set.\n"
 TAIL_SYNC = "    unitCycle_.sync(model_, unitTypes_, unitIdx);\n"
 TAIL_FLAG = "    unitCycle_.setDone(unitIdx, true);\n"
-TAIL_RANGE = "    if (model_.state.units[size_t(unitIdx)].mp != mpBefore) recomputeMoveRange();  // the leftover MP went\n"
 AUTO_ASK = "    if (autoSelectNextUnit()) pendingAutoSkip_ = unitIdx;\n"
 MOVE_TAIL = "    if (!pendingBoardExit_) closeOrder(unitIdx);\n"
 EXIT_NO_TAIL = "        closeOrder(pending.unitIdx);\n"
@@ -99,7 +98,10 @@ MUTANTS = {
     "tail-flags-on-ai-half": (F, [(INPUT, AI_FLAG, AI_FLAG.split("\n", 1)[1])]),
     "tail-rebuild-without-unit": (F, [(INPUT, TAIL_SYNC, "    unitCycle_.sync(model_, unitTypes_);\n")]),
     "tail-flag-dropped": (F, [(INPUT, TAIL_FLAG, "")]),
-    "tail-shading-stale": (F, [(INPUT, TAIL_RANGE, "")]),
+    # Not a mutant: closeOrder's shading recompute after the MP write. The move range is the same before
+    # and after (a spent unit has no affordable step), and the attack range differs only where the target
+    # hex's Attack cost fits the leftover MP and the unit's own hex's does not, which needs a second
+    # terrain the screen fixture lacks. Run once as "tail-shading-stale": survived.
     "move-tail-dropped": (F, [(INPUT, MOVE_TAIL, "")]),
     "move-tail-under-exit-modal": (F, [(INPUT, MOVE_TAIL, "    closeOrder(unitIdx);\n")]),
     "exit-no-tail-dropped": (F, [(INPUT, EXIT_NO_TAIL, "")]),

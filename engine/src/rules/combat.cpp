@@ -1959,7 +1959,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // observed behavior, and the former "owner-preferred deviation" label no
     // longer applies.
     //
-    // RE trivia retained (mechanism, not ported): the original's MP write itself
+    // RE trivia retained (mechanism, not ported here; Stage 45 ports FUN_0044a670 as
+    // unitCanStillAct for the other order tails, movement.h): the original's MP write itself
     // is CONDITIONAL -- input_ApplyAttackCommand (0044d2b0:52-58) zeroes the MP
     // field (unk_0x9c+4 == record +0xa0, the same field state_ValidateMoveOrder
     // 0045bd70:34 reads as the move budget) only when FUN_0044a670 returns 0

@@ -673,8 +673,9 @@ TEST_CASE("#165 with Auto-Select on, an order that spends the unit skips to the 
     CHECK(selected(s) == kD);  // Skip: the next unit, centred on
     CHECK(done(s, kA));
     CHECK(scrollOf(s) == centredScroll(s, st.units[kD].hexId));
+    REQUIRE(s.devSelectHex(509));  // back to A by hand
     s.update(h.ctx, 0.01);
-    CHECK(selected(s) == kD);  // one Skip per order
+    CHECK(selected(s) == kA);  // one Skip per order
 }
 
 TEST_CASE("#165 an order that leaves the unit able to act advances nothing (A3)", "[stage45][auto]") {
