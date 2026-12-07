@@ -263,7 +263,7 @@ TEST_CASE("every field toggled through the dialog lands in ctx.prefs on Confirm"
     clickDu(s, h.ctx, 23, 123, 51, 10);   // Line of Fire     on -> off
     clickDu(s, h.ctx, 119, 148, 61, 10);  // Sound Effects    on -> off
     clickDu(s, h.ctx, 184, 148, 51, 10);  // Video Clips      on -> off
-    clickDu(s, h.ctx, 184, 161, 84, 10);  // Auto-Select      off -> on
+    clickDu(s, h.ctx, 184, 161, 84, 10);  // Auto-Select      on -> off
     clickDu(s, h.ctx, 119, 174, 99, 10);  // Auto-Resolution  on -> off
     clickDu(s, h.ctx, 19, 222, 81, 12);   // Scrolling Speed  0 -> +page
     clickDu(s, h.ctx, 117, 222, 81, 12);  // Movement Speed   0 -> +page
@@ -279,7 +279,7 @@ TEST_CASE("every field toggled through the dialog lands in ctx.prefs on Confirm"
     CHECK_FALSE(p.lineOfFire);
     CHECK_FALSE(p.soundFx);
     CHECK_FALSE(p.videoClips);
-    CHECK(p.autoSelectNextUnit);
+    CHECK_FALSE(p.autoSelectNextUnit);
     CHECK_FALSE(p.autoResolutionSwitching);
     CHECK(p.scrollSpeed > 0);
     CHECK(p.moveSpeed > 0);

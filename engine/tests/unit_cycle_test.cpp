@@ -11,6 +11,7 @@
 #include "rules/battle_state.h"
 #include "rules/movement.h"
 #include "rules_test_util.h"
+#include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/unit_cycle.h"
@@ -53,6 +54,15 @@ BattleModel cycleModel(int firstPlayer = 0) {
     set.info.firstPlayer = firstPlayer;
     return cwg2::test::buildFixtureModel(std::move(set));
 }
+
+// The Auto-Select Next Unit option off, for the cases that read what an order alone does.
+struct ManualHarness : Harness {
+    Prefs prefs;
+    ManualHarness() {
+        prefs.autoSelectNextUnit = false;
+        ctx.prefs = &prefs;
+    }
+};
 
 void enterPastModal(BattleScreen& s, Harness& h) {
     s.enter(h.ctx);
@@ -357,7 +367,7 @@ TEST_CASE("corpus: BULL1's Next cycle visits every Confederate unit with MP once
 
 TEST_CASE("a move that spends the unit flags it done and Next passes it by; a move that leaves it able "
           "to act does not", "[stage45][tail]") {
-    Harness h;
+    ManualHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
     REQUIRE(s.devIssueMove(5, 7).ok);  // two steps: MP 3, a step is still affordable
@@ -373,7 +383,7 @@ TEST_CASE("a move that spends the unit flags it done and Next passes it by; a mo
 
 TEST_CASE("the Move tail zeroes leftover MP the unit cannot use, and Undo gives it back and clears the flag",
           "[stage45][tail]") {
-    Harness h;
+    ManualHarness h;
     BattleScreen s(deadEndModel());
     enterPastModal(s, h);
     REQUIRE(s.devIssueMove(5, 8).ok);
@@ -397,7 +407,7 @@ TEST_CASE("the Move tail zeroes leftover MP the unit cannot use, and Undo gives 
 }
 
 TEST_CASE("the Formation, Dig In and Rest tails flag a spent unit", "[stage45][tail]") {
-    Harness h;
+    ManualHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
     BattleState& st = BattleScreenTestApi::modelForTest(s).state;
@@ -425,7 +435,7 @@ TEST_CASE("the Formation, Dig In and Rest tails flag a spent unit", "[stage45][t
 }
 
 TEST_CASE("the Attack tail flags the attacker", "[stage45][tail]") {
-    Harness h;
+    ManualHarness h;
     BattleModel m = cycleModel();
     m.state.moveUnit(kUnion, 506);  // adjacent to A
     for (BattleUnit& u : m.state.units) u.supply = 8;
@@ -613,7 +623,7 @@ TEST_CASE("#175 with no other unit to pick, the board exit leaves nothing select
 }
 
 TEST_CASE("#175 No on the board-exit modal keeps the selection and runs the move's tail", "[stage45][exit]") {
-    Harness h;
+    ManualHarness h;
     BattleModel m = exitCycleModel();
     m.state.units[kA].mp = 1;  // the step spends it
     BattleScreen s(std::move(m));
@@ -624,4 +634,107 @@ TEST_CASE("#175 No on the board-exit modal keeps the selection and runs the move
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
     CHECK(selected(s) == kA);
     CHECK(done(s, kA));
+}
+
+// ---- #165, the selection half of Auto-Select Next Unit (A1..A3) ----
+
+TEST_CASE("#165 with Auto-Select on, an order that spends the unit skips to the next one once its walk is over",
+          "[stage45][auto]") {
+    Harness h;
+    Prefs prefs;  // the default: on
+    REQUIRE(prefs.autoSelectNextUnit);
+    SECTION("the option read from the prefs") { h.ctx.prefs = &prefs; }
+    SECTION("no prefs in the context: the same default") {}
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    REQUIRE(s.devIssueMove(5, 9).ok);  // four steps: MP 0
+    const BattleState& st = s.model().state;
+    s.handleEvent(h.ctx, UiEvent::mouseMove(5, 5));
+    REQUIRE(s.moveAnimating());
+    CHECK(selected(s) == kA);  // not under the walk
+    s.update(h.ctx, 10.0);     // the walk ends
+    REQUIRE_FALSE(s.moveAnimating());
+    s.update(h.ctx, 0.01);
+    CHECK(selected(s) == kD);  // Skip: the next unit, centred on
+    CHECK(done(s, kA));
+    CHECK(scrollOf(s) == centredScroll(s, st.units[kD].hexId));
+    s.update(h.ctx, 0.01);
+    CHECK(selected(s) == kD);  // one Skip per order
+}
+
+TEST_CASE("#165 an order that leaves the unit able to act advances nothing (A3)", "[stage45][auto]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    REQUIRE(s.devIssueMove(5, 7).ok);
+    s.update(h.ctx, 10.0);
+    s.update(h.ctx, 0.01);
+    CHECK(selected(s) == kA);
+    s.handleEvent(h.ctx, UiEvent::text('f'));  // Form 3 of MP 3: spent, no walk and no modal
+    CHECK(selected(s) == kD);
+}
+
+TEST_CASE("#165 with Auto-Select off, a spent unit is flagged and stays selected", "[stage45][auto]") {
+    ManualHarness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    s.handleEvent(h.ctx, clickButton(BattleHud::kDigInButtonIndex));
+    REQUIRE(s.model().state.units[kA].dugIn);
+    s.update(h.ctx, 0.01);
+    CHECK(selected(s) == kA);
+    CHECK(done(s, kA));
+    h.prefs.autoSelectNextUnit = true;  // the option is read at each order's tail
+    REQUIRE(press(s, h, "=") == std::vector<int>{kD});
+    s.handleEvent(h.ctx, clickButton(BattleHud::kDigInButtonIndex));
+    CHECK(selected(s) == kC);
+}
+
+TEST_CASE("#165 the Rest and Attack tails skip once their modals are gone", "[stage45][auto]") {
+    Harness h;
+    BattleModel m = cycleModel();
+    m.state.moveUnit(kUnion, 506);
+    for (BattleUnit& u : m.state.units) u.supply = 8;
+    rules_test::passWorthiness(m.state.units[kA]);
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    cwg2::test::selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
+    s.handleEvent(h.ctx, cwg2::test::leftClickHex(*s.camera(), 5, 6));  // A attacks
+    REQUIRE(s.model().state.units[kA].fired);
+    REQUIRE(s.turnModalOpen());  // the result
+    CHECK(selected(s) == kA);
+    s.update(h.ctx, 0.01);
+    CHECK(selected(s) == kA);  // not under the modal
+    for (int i = 0; i < 8 && s.turnModalOpen(); ++i) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE_FALSE(s.turnModalOpen());
+    CHECK(selected(s) == kD);
+
+    s.handleEvent(h.ctx, UiEvent::text('r'));
+    REQUIRE(s.resupplyModalOpen());
+    BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
+    REQUIRE(s.model().state.units[kD].mp == 0);
+    CHECK(selected(s) == kC);
+}
+
+TEST_CASE("#165 a selection the player changed during the walk is left alone", "[stage45][auto]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    REQUIRE(s.devIssueMove(5, 9).ok);
+    REQUIRE(s.devSelectHex(808));  // C, picked while A walks
+    s.update(h.ctx, 10.0);
+    s.update(h.ctx, 0.01);
+    CHECK(selected(s) == kC);
+    CHECK(done(s, kA));
+    CHECK_FALSE(done(s, kC));
+}
+
+TEST_CASE("#165 nothing advances on the AI's half", "[stage45][auto]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    BattleScreenTestApi::setAiSide(s, 0, true);
+    REQUIRE(s.devIssueDigIn().ok);
+    BattleScreenTestApi::setAiSide(s, 0, false);  // were a Skip pending, it would fire now
+    s.handleEvent(h.ctx, UiEvent::mouseMove(5, 5));
+    CHECK(selected(s) == kA);
 }

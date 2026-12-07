@@ -390,6 +390,12 @@ public:
     // does not depend on the Auto-Select option (Q10). The Rest and Rally orders are applied on
     // BattleScreen, which calls this for them.
     void closeOrder(int unitIdx);
+    // Auto-Select Next Unit's selection half (#165, A2): inside the tail's spent-unit block,
+    // `if ([0x5f3e05] && g_AiAutoPlay == 0) SendMessage(main, WM_COMMAND, 0x9c9e)`. The port's order has
+    // presentation still to play (the walk, the result modals), so closeOrder records the unit and
+    // BattleScreen issues the Skip once that is over (settleAutoSelect).
+    std::optional<int> pendingAutoSkip() const { return pendingAutoSkip_; }
+    void clearPendingAutoSkip() { pendingAutoSkip_.reset(); }
     // Dig-in (button index BattleHud::kDigInButtonIndex): immediate, no
     // modal (gameplay.md §4: no ladder shown for dig-in, unlike rest) --
     // CLEARS undo_ on success (orders.h's own citation), recomputes
@@ -600,6 +606,7 @@ private:
     // difficulty-blind caller already had.
     int difficultyForRules() const { return rulesDifficulty(prefs_); }
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
+    bool autoSelectNextUnit() const { return prefs_ ? prefs_->autoSelectNextUnit : Prefs{}.autoSelectNextUnit; }
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
     // TurnController::isNight for the live turn (TURNTIME column 2 == 1) -- the
     // per-turn rule, read from TURNTIME rather than BattleModel::night (the art flag
@@ -681,6 +688,7 @@ private:
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
     std::optional<PendingBoardExit> pendingBoardExit_;
+    std::optional<int> pendingAutoSkip_;
     std::optional<PendingIndirectFire> pendingIndirectFire_;
     // The charge flag (`DAT_004f4924`), per side since each side's own panel
     // arms it; and the charge row's state 2 (`DAT_005286c8[3|7] == 2`). At

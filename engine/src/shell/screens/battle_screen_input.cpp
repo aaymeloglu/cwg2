@@ -106,6 +106,7 @@ void BattleScreenInput::closeOrder(int unitIdx) {
     // A delete during this order has rebuilt the queue (0046c670, Q8) before the flag is set.
     unitCycle_.sync(model_, unitTypes_, unitIdx);
     unitCycle_.setDone(unitIdx, true);
+    if (autoSelectNextUnit()) pendingAutoSkip_ = unitIdx;
 }
 
 OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection) {

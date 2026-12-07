@@ -444,6 +444,9 @@ private:
     void cycleSelection(UnitCycle::Step step);
     // Skip Unit (0x9c9e, 0044a5d0): flags the selection done, then Select Next Unit.
     void skipUnit(AppContext& ctx);
+    // #165: issues the Skip an order's tail asked for (BattleScreenInput::pendingAutoSkip) once no
+    // modal or move animation is in the way.
+    void settleAutoSelect(AppContext& ctx);
     // Select `unitIdx` as the shell's funnel does: model selection, panel (noteSelection), move shading.
     void selectUnit(int unitIdx);
 

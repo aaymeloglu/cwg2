@@ -26,7 +26,9 @@ void checkCapturedDefaults(const Prefs& p) {
     CHECK(p.soundFx);
     CHECK(p.videoClips);
     CHECK_FALSE(p.turnSeparators);
-    CHECK_FALSE(p.autoSelectNextUnit);
+    // Not the screenshot's (its box is unticked): the binary's first-run default, [0x5f3e05] = 1 at
+    // 49f44d (stage45-pins-unit-cycling.md A1).
+    CHECK(p.autoSelectNextUnit);
     CHECK(p.autoResolutionSwitching);
     CHECK(p.scrollSpeed == 0);
     CHECK(p.moveSpeed == 0);
@@ -61,7 +63,7 @@ TEST_CASE("save then load round-trips every field") {
     w.soundFx = false;
     w.videoClips = false;
     w.turnSeparators = true;
-    w.autoSelectNextUnit = true;
+    w.autoSelectNextUnit = false;  // a file that says 0 keeps 0 against the default of 1
     w.autoResolutionSwitching = false;
     w.scrollSpeed = 75;
     w.moveSpeed = 150;
@@ -79,7 +81,7 @@ TEST_CASE("save then load round-trips every field") {
     CHECK_FALSE(r.soundFx);
     CHECK_FALSE(r.videoClips);
     CHECK(r.turnSeparators);
-    CHECK(r.autoSelectNextUnit);
+    CHECK_FALSE(r.autoSelectNextUnit);
     CHECK_FALSE(r.autoResolutionSwitching);
     CHECK(r.scrollSpeed == 75);
     CHECK(r.moveSpeed == 150);
@@ -125,4 +127,19 @@ TEST_CASE("out-of-range and non-numeric values fall back per key") {
     CHECK(p.soundFx);                              // "maybe" -> default true
     CHECK(p.scrollSpeed == Prefs::kMaxSpeed);      // clamped to 150
     CHECK(p.moveSpeed == 0);                       // clamped up to 0
+}
+
+TEST_CASE("Stage 45: Auto-Select Next Unit defaults on, and a file that already says 0 keeps 0", "[stage45][auto]") {
+    TempDir tmp{"prefs_autoselect"};
+    const auto loadText = [&](const char* name, const char* text) {
+        const auto path = tmp / name;
+        {
+            std::ofstream out(path);
+            out << text;
+        }
+        return Prefs::load(path);
+    };
+    CHECK(loadText("absent.ini", "soundFx=1\n").autoSelectNextUnit);  // the key missing: the first-run default
+    CHECK_FALSE(loadText("off.ini", "autoSelectNextUnit=0\n").autoSelectNextUnit);
+    CHECK(loadText("on.ini", "autoSelectNextUnit=1\n").autoSelectNextUnit);
 }

@@ -247,6 +247,19 @@ void BattleScreen::skipUnit(AppContext& ctx) {
     dispatchMenuCommand(ctx, menu_cmd::kSelectNextUnit);
 }
 
+void BattleScreen::settleAutoSelect(AppContext& ctx) {
+    const std::optional<int> unit = input_.pendingAutoSkip();
+    if (!unit) return;
+    // The original sends the Skip from the order's tail, after the order's own modals and its walk. The
+    // port's order is applied before its presentation, so the Skip waits for that to finish.
+    if (anyModalOpen() || !modalQueue_.empty() || moveAnim_ || input_.pendingBoardExit()) return;
+    input_.clearPendingAutoSkip();
+    // The half has moved on, or the player has picked another unit meanwhile: nothing to skip.
+    if (aiControlsCurrentSide() || model_.state.units[size_t(*unit)].side != model_.state.currentSide) return;
+    if (model_.selectedUnit && *model_.selectedUnit != *unit) return;
+    skipUnit(ctx);
+}
+
 void BattleScreen::endTurn(AppContext& ctx) {
     (void)ctx;  // finishEndTurn() (called once the bulk-resupply modal confirms) is the real ctx consumer
     if (!camera_) return;  // enter() failed to load -- nothing to advance
@@ -1874,6 +1887,7 @@ void BattleScreen::enter(AppContext& ctx) {
     // Stage 6 Task 8.5: no resupply order is pending at battle start.
     pendingResupply_ = PendingResupply::kNone;
     unitCycle_.reset();  // a load or a new battle rebuilds the queue (40c4dd)
+    input_.clearPendingAutoSkip();
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
     pendingOverlay_ = OverlayTransition::kNone;
@@ -2071,6 +2085,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // MP each unit had then (Q5, N6).
     unitCycle_.sync(model_, unitTypes_);
     routeEvent(ctx, e);
+    settleAutoSelect(ctx);
 }
 
 void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
@@ -2491,6 +2506,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     }
     if (!camera_) return;
     unitCycle_.sync(model_, unitTypes_);  // handleEvent's citation
+    settleAutoSelect(ctx);
     if (openModal_ == ModalKind::kTurn) {
         // The sweep-end notices open the endgame report when dismissed, so the AI driver must not answer
         // them as a handover and go on to plan a half of an ended battle.

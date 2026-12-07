@@ -71,7 +71,7 @@ Prefs Prefs::load(const fs::path& path) {
     p.soundFx = readBool(doc, "soundFx", true);
     p.videoClips = readBool(doc, "videoClips", true);
     p.turnSeparators = readBool(doc, "turnSeparators", false);
-    p.autoSelectNextUnit = readBool(doc, "autoSelectNextUnit", false);
+    p.autoSelectNextUnit = readBool(doc, "autoSelectNextUnit", true);
     p.autoResolutionSwitching = readBool(doc, "autoResolutionSwitching", true);
     p.scrollSpeed =
         std::clamp(parseInt(doc.optValue("scrollSpeed", ""), 0), 0, kMaxSpeed);

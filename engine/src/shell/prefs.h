@@ -38,7 +38,9 @@ struct Prefs {
     bool soundFx = true;
     bool videoClips = true;
     bool turnSeparators = false;
-    bool autoSelectNextUnit = false;
+    // The original's first-run default is on ([0x5f3e05] = 1 at 49f44d). Stage 45 reads its selection
+    // half: an order that leaves the unit nothing more to do issues Skip Unit (BattleScreen).
+    bool autoSelectNextUnit = true;
     bool autoResolutionSwitching = true;
 
     // Arrow-slider speeds, 0 = Fastest (left end) .. kMaxSpeed = Slowest. The
