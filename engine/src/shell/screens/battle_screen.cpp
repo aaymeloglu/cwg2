@@ -100,7 +100,7 @@ BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSe
       // variantRng_ above.
       aiChanceRng_(aiRngSeed),
       input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, soundFx_, camera_, moveAnim_,
-             rng_) {
+             rng_, unitCycle_) {
     if (restore) {
         if (!rng_.deserializeState(restore->rngState) ||
             !aiChanceRng_.deserializeState(restore->aiRngState))
@@ -1550,6 +1550,7 @@ void BattleScreen::onRallyModalDismissed(AppContext& ctx) {
                                      req->unitName, req->plan.succeeded, req->plan.rollsUsed,
                                      req->plan.cost);
             }
+            input_.closeOrder(req->unitIdx);  // 0044c850 / 0044ca90's tail (and their 0044a630 at entry)
             if (req->plan.succeeded) {
                 char buf[512];
                 std::snprintf(buf, sizeof(buf), kRallySuccessFormat, req->unitName.c_str());
@@ -1583,6 +1584,7 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
             input_.recomputeMoveRange();           // MP just zeroed
             // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
             input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
+            input_.closeOrder(unitIdx);  // 0044cbf0's tail
         }
     } else if (confirmed && pending == PendingResupply::kBulk) {
         // Stage 8 W3 fix round (quality review CRITICAL catch): this used to
@@ -2252,12 +2254,21 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         }
         if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
             input_.playRow(kSoundFxButpressRow);
+            const std::optional<int> undone = undo_.lastUnit();
             if (undo_.undoLast(model_.state)) {
                 moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
-                // Undo 0x9cc3 (004d03b0:801-812) -> input_SelectUnitAndSync -> 0042af20.
+                // Undo 0x9cc3 (004d03b0:801-829): the restored unit becomes the selection
+                // ([0x5e1730] = g_UndoUnitIndex, input_SelectUnitAndSync -> 0042af20), its done flag
+                // clears (4d1d9f..4d1dac) and the camera centres on it (004b7660 under [0x5f4e98] = 1).
                 input_.resetCharge(model_.state.currentSide);
                 hud_.setUndoEnabled(!undo_.empty());
-                input_.recomputeMoveRange();
+                if (undone && *undone >= 0 && size_t(*undone) < model_.state.units.size()) {
+                    selectUnit(*undone);
+                    unitCycle_.setDone(*undone, false);
+                    centerCameraOnHex(model_.state.units[size_t(*undone)].hexId);
+                } else {
+                    input_.recomputeMoveRange();
+                }
             }
             return;
         }

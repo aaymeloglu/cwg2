@@ -329,6 +329,7 @@ public:
             hud_.setUndoEnabled(!undo_.empty());
             input_.recomputeMoveRange();
             input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
+            input_.closeOrder(unitIdx);
         }
         return r;
     }

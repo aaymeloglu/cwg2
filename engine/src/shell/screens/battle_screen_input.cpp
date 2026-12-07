@@ -98,6 +98,16 @@ void BattleScreenInput::recomputeMoveRange() {
     }
 }
 
+void BattleScreenInput::closeOrder(int unitIdx) {
+    const int mpBefore = model_.state.units[size_t(unitIdx)].mp;
+    if (!closeUnitOrder(model_.state, unitIdx, ruleTables())) return;  // it can still act: nothing (A3)
+    if (model_.state.units[size_t(unitIdx)].mp != mpBefore) recomputeMoveRange();  // the leftover MP went
+    if (model_.state.aiControlled[size_t(model_.state.currentSide)]) return;
+    // A delete during this order has rebuilt the queue (0046c670, Q8) before the flag is set.
+    unitCycle_.sync(model_, unitTypes_, unitIdx);
+    unitCycle_.setDone(unitIdx, true);
+}
+
 OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection) {
     if (!model_.selectedUnit) return {false, ""};
     const int unitIdx = *model_.selectedUnit;
@@ -166,6 +176,9 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
             pendingBoardExit_ = PendingBoardExit{unitIdx, *value};
     }
     finishMove(unitIdx, path, originHex, outcomeCodeBefore, /*voice=*/!pendingBoardExit_);
+    // 0044d4e0's tail. With the exit modal up it waits for the answer: No runs it; on Yes the unit
+    // leaves, and what the tail would select is 0044cfa0's pick (BattleScreen::onBoardExitModalDismissed).
+    if (!pendingBoardExit_) closeOrder(unitIdx);
     return result;
 }
 
@@ -176,6 +189,7 @@ std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool y
     if (!yes) {
         // Answer 7: the move tail runs, 4b0850 the movement voice included (45ca62 onward).
         playUnitVoice(pending.unitIdx, SoundFxAction::kMovement);
+        closeOrder(pending.unitIdx);
         return std::nullopt;
     }
     // Answer 6: 'E' is submitted (45caf3, 45cb1e) and applied after the 'M' (§6.7), which has
@@ -230,6 +244,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     // Read AFTER applyFormationToggle -- the voice matches the unit's NEW
     // (post-toggle) formation, the state a live player just switched into.
     playUnitVoice(unitIdx, SoundFxAction::kFormationChange);
+    closeOrder(unitIdx);  // 0044cee0's tail; the attack-time reform (prepareAttackFormation) has none
     return result;
 }
 
@@ -252,6 +267,7 @@ OrderResult BattleScreenInput::issueDigIn() {
     recomputeMoveRange();  // MP just zeroed -> everything shades
     // input_ApplyDigInCommand (0044cda0, av.md): Action 5=Digin.
     playUnitVoice(unitIdx, SoundFxAction::kDigin);
+    closeOrder(unitIdx);  // 0044cda0's tail
     return result;
 }
 

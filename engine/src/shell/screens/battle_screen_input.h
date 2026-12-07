@@ -25,6 +25,7 @@
 #include "rules/turn.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_hud.h"
+#include "shell/screens/unit_cycle.h"
 
 namespace cwg2 {
 
@@ -83,8 +84,10 @@ public:
     BattleScreenInput(BattleModel& model, UndoStack& undo, BattleHud& hud, const SpreadTable& unitTypes,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                       const SpreadTable& weapons, const SoundFxTable& soundFx,
-                      const std::optional<Camera>& camera, std::optional<MoveAnimation>& moveAnim, Rng& rng)
+                      const std::optional<Camera>& camera, std::optional<MoveAnimation>& moveAnim, Rng& rng,
+                      UnitCycle& unitCycle)
         : model_(model),
+          unitCycle_(unitCycle),
           undo_(undo),
           hud_(hud),
           unitTypes_(unitTypes),
@@ -379,6 +382,14 @@ public:
     // a move; recomputes moveRange_ (orders.md §3b: formation shifts the
     // terrain-cost table) and the undo button's enabled state.
     OrderResult issueFormationToggle();
+
+    // The tail every executed order ends with (Move 0044d4e0:26-34, Attack 0044d2b0, Rest 0044cbf0,
+    // Dig In 0044cda0, Formation 0044cee0, Rally 0044c850 / 0044ca90): when 0044a670 says the unit can
+    // do nothing more, its leftover MP goes to 0 (rules::closeUnitOrder, every seat) and, on a human
+    // half, the unit queue flags it done (0044a630, which does nothing under g_AiAutoPlay). The marking
+    // does not depend on the Auto-Select option (Q10). The Rest and Rally orders are applied on
+    // BattleScreen, which calls this for them.
+    void closeOrder(int unitIdx);
     // Dig-in (button index BattleHud::kDigInButtonIndex): immediate, no
     // modal (gameplay.md §4: no ladder shown for dig-in, unlike rest) --
     // CLEARS undo_ on success (orders.h's own citation), recomputes
@@ -560,6 +571,7 @@ public:
 
 private:
     BattleModel& model_;
+    UnitCycle& unitCycle_;
     UndoStack& undo_;
     BattleHud& hud_;
     const SpreadTable& unitTypes_;

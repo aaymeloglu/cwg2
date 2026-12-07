@@ -562,10 +562,28 @@ public:
     // greys out on empty() rather than ever calling this with nothing to
     // undo, but this stays defensive regardless.
     bool undoLast(BattleState& state);
+    // The unit undoLast would restore (g_UndoUnitIndex), or nullopt when empty.
+    std::optional<int> lastUnit() const {
+        return entries_.empty() ? std::nullopt : std::optional<int>(entries_.back().unitIdx);
+    }
 
 private:
     std::vector<UndoEntry> entries_;
 };
+
+// 0044a670, "can this unit still do anything" (stage45-pins-unit-cycling.md Q11): false at MP 0; true
+// when, on its own hex, the Attack cost (state_BuildTerrainEffects 00414c40 +0x18, with the unit's own
+// weapon Range for the .TMD term) or the Form cost (+0x14) lies in 1..MP, or a step onto one of the six
+// neighbours costs 1..MP (state_ComputeHexMoveCost 00414e30(unit, neighbour, own hex, 0) +0x10: terrain,
+// road, ZOC, enemy occupation, climb). No test of the Form Change capability or of routed state.
+// Port bound: the neighbour test is evaluateMoveStep, which also applies 0045e900's two-unit cap, so a
+// unit whose only affordable neighbours are full friendly stacks reads as spent here and not there.
+bool unitCanStillAct(const BattleState& state, int unitIdx, const RuleTables& tables);
+
+// The block the order tails share (Move 0044d4e0, Attack 0044d2b0, Rest 0044cbf0, Dig In 0044cda0,
+// Formation 0044cee0, Rally 0044c850 / 0044ca90; Q10): a unit that can do nothing more loses its
+// leftover MP. For every seat: the write is not under g_AiAutoPlay. Returns true when the unit is spent.
+bool closeUnitOrder(BattleState& state, int unitIdx, const RuleTables& tables);
 
 // Left-click move order: validates via legalMoves (rejects immediately, no
 // state change, if `toHexId` isn't reachable -- the "No, sir" rejection

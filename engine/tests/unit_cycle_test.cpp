@@ -9,6 +9,8 @@
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "rules/battle_state.h"
+#include "rules/movement.h"
+#include "rules_test_util.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/unit_cycle.h"
@@ -102,6 +104,30 @@ void clickMenu(BattleScreen& s, Harness& h, int cmd) {
         }
     }
     FAIL("no menu entry for the command");
+}
+
+bool done(BattleScreen& s, int unitIdx) {
+    for (const UnitCycle::Entry& e : BattleScreenTestApi::unitCycleForTest(s).entries())
+        if (e.unitIdx == unitIdx) return e.done;
+    FAIL("unit " << unitIdx << " is not in the queue");
+    return false;
+}
+
+UiEvent clickButton(int button) {
+    const Rect r = BattleHud::buttonRect(button, /*side=*/0);
+    return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+
+// cycleModel() with a dead end at 508 for A (505, MP 5): the column 505..507 stands 5 higher than 508,
+// and 508's other neighbours do not resolve. Three steps down leave MP 2, short of the climb back (1 + 5),
+// of Form (3) and of Attack (0, never affordable): 0044a670 says spent.
+BattleModel deadEndModel() {
+    BattleModel m = cycleModel();
+    const auto hex = [&](int col, int row) -> MapHex& { return m.set.map.hexes[size_t(col * 30 + row)]; };
+    for (const auto& [col, row] : hexNeighbors(5, 8))
+        if (!(col == 5 && row == 7)) hex(col, row).u2 = 0;
+    for (const int row : {5, 6, 7}) hex(5, row).elevGrid = 5;
+    return m;
 }
 
 }  // namespace
@@ -325,4 +351,137 @@ TEST_CASE("corpus: BULL1's Next cycle visits every Confederate unit with MP once
     CHECK(idOf(selected(s)) == 1003);  // wraps
     s.handleEvent(ctx, UiEvent::text('-'));
     CHECK(selected(s) == walk.back());
+}
+
+// ---- Done marking: 0044a670 at each order's tail (Q9..Q11) ----
+
+TEST_CASE("a move that spends the unit flags it done and Next passes it by; a move that leaves it able "
+          "to act does not", "[stage45][tail]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    REQUIRE(s.devIssueMove(5, 7).ok);  // two steps: MP 3, a step is still affordable
+    CHECK(s.model().state.units[kA].mp == 3);
+    CHECK_FALSE(done(s, kA));
+    REQUIRE(s.devIssueMove(5, 9).ok);  // two more: 2, then the remainder of 1 collapses to 0
+    CHECK(s.model().state.units[kA].mp == 0);
+    CHECK(done(s, kA));
+    CHECK(selected(s) == kA);  // the marking alone moves no selection (auto-select is its own option)
+    CHECK(press(s, h, "====") == std::vector<int>{kD, kC, kB, kD});
+    CHECK(press(s, h, "-") == std::vector<int>{kB});
+}
+
+TEST_CASE("the Move tail zeroes leftover MP the unit cannot use, and Undo gives it back and clears the flag",
+          "[stage45][tail]") {
+    Harness h;
+    BattleScreen s(deadEndModel());
+    enterPastModal(s, h);
+    REQUIRE(s.devIssueMove(5, 8).ok);
+    const BattleState& st = s.model().state;
+    CHECK(st.units[kA].hexId == 508);
+    CHECK(st.units[kA].mp == 0);  // 2 left by the move, nothing it could pay for
+    CHECK(done(s, kA));
+    CHECK(s.devMoveRangePtr()->size() == 1);  // the shading follows the write: only its own hex
+
+    CHECK(press(s, h, "=") == std::vector<int>{kD});
+    s.update(h.ctx, 10.0);  // the walk ends
+    // Undo 0x9cc3: the unit is restored, selected again and centred on, and its flag clears.
+    s.handleEvent(h.ctx, clickButton(BattleHud::kUndoButtonIndex));
+    CHECK(st.units[kA].hexId == 505);
+    CHECK(st.units[kA].mp == 5);
+    CHECK(selected(s) == kA);
+    CHECK(s.hud().lastSelected(0) == kA);
+    CHECK_FALSE(done(s, kA));
+    CHECK(scrollOf(s) == centredScroll(s, 505));
+    CHECK(scrollOf(s) != centredScroll(s, st.units[kD].hexId));
+}
+
+TEST_CASE("the Formation, Dig In and Rest tails flag a spent unit", "[stage45][tail]") {
+    Harness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    BattleState& st = BattleScreenTestApi::modelForTest(s).state;
+
+    s.handleEvent(h.ctx, UiEvent::text('f'));  // Form 3 of MP 5: 2 left, a step still affordable
+    CHECK(st.units[kA].mp == 2);
+    CHECK_FALSE(done(s, kA));
+    st.units[kA].mp = 3;
+    s.handleEvent(h.ctx, UiEvent::text('f'));
+    CHECK(st.units[kA].mp == 0);
+    CHECK(done(s, kA));
+
+    REQUIRE(press(s, h, "=") == std::vector<int>{kD});
+    s.handleEvent(h.ctx, clickButton(BattleHud::kDigInButtonIndex));
+    REQUIRE(st.units[kD].dugIn);
+    CHECK(done(s, kD));
+
+    REQUIRE(press(s, h, "=") == std::vector<int>{kC});
+    s.handleEvent(h.ctx, UiEvent::text('r'));
+    REQUIRE(s.resupplyModalOpen());
+    BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
+    REQUIRE(st.units[kC].mp == 0);
+    CHECK(done(s, kC));
+    CHECK_FALSE(done(s, kB));
+}
+
+TEST_CASE("the Attack tail flags the attacker", "[stage45][tail]") {
+    Harness h;
+    BattleModel m = cycleModel();
+    m.state.moveUnit(kUnion, 506);  // adjacent to A
+    for (BattleUnit& u : m.state.units) u.supply = 8;
+    rules_test::passWorthiness(m.state.units[kA]);
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    cwg2::test::selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
+    REQUIRE(s.devIssueAttack(h.ctx, 5, 6).ok);
+    CHECK(done(s, kA));
+}
+
+TEST_CASE("on the AI's half a tail zeroes the MP and flags nothing (0044a630 under g_AiAutoPlay)",
+          "[stage45][tail]") {
+    Harness h;
+    BattleScreen s(deadEndModel());
+    enterPastModal(s, h);
+    BattleScreenTestApi::setAiSide(s, 0, true);
+    REQUIRE(s.devIssueMove(5, 8).ok);
+    CHECK(s.model().state.units[kA].mp == 0);
+    CHECK_FALSE(done(s, kA));
+}
+
+TEST_CASE("a delete during an order rebuilds the queue with the ordered unit still in its slot",
+          "[stage45][tail]") {
+    // 0046c670 rebuilds inside the attack wrapper, before 0044d2b0's tail zeroes the attacker's MP; the
+    // port's attack has zeroed it already.
+    const BattleModel base = cycleModel();
+    const SpreadTable unitTypes = parseSpreadTable(reinterpret_cast<const uint8_t*>(cwg2::test::kUnitTypeText.data()),
+                                                   cwg2::test::kUnitTypeText.size(), "UNITTYPE.TXT");
+    const auto unitsOf = [](const UnitCycle& c) {
+        std::vector<int> q;
+        for (const UnitCycle::Entry& e : c.entries()) q.push_back(e.unitIdx);
+        return q;
+    };
+    BattleModel m = base;
+    UnitCycle cycle;
+    cycle.sync(m, unitTypes);
+    cycle.setDone(kC, true);
+    m.state.units[kD].mp = 0;                         // the attacker, spent by its attack
+    m.state.units[kB].mp = 0;                         // another unit out of MP since the build
+    m.state.units[kUnion].outcomeCode = kOutcomeRemoved;  // its kill
+    SECTION("the order's unit keeps its slot") {
+        cycle.sync(m, unitTypes, kD);
+        CHECK(unitsOf(cycle) == std::vector<int>{kA, kD, kC});
+        CHECK_FALSE(cycle.entries()[2].done);  // and the rebuild forgot the flags
+    }
+    SECTION("no order in flight: the build's own MP test") {
+        cycle.sync(m, unitTypes);
+        CHECK(unitsOf(cycle) == std::vector<int>{kA, kC});
+    }
+    SECTION("a unit that was not queued is not admitted") {
+        UnitCycle fresh;
+        m.state.units[kUnion].outcomeCode = 0;
+        fresh.sync(m, unitTypes);  // built with D at MP 0
+        m.state.units[kUnion].outcomeCode = kOutcomeRemoved;
+        fresh.sync(m, unitTypes, kD);
+        CHECK(unitsOf(fresh) == std::vector<int>{kA, kC});
+    }
 }
