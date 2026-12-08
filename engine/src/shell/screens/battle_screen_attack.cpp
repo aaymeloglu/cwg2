@@ -146,7 +146,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
             }
         }
         // 0044d2b0's tail, every attack kind. resolveAttack has zeroed the MP, so the attacker is spent.
-        // DEVIATION (issue pending, Stage 45; deviations.md row 29): the original's tail re-reads a stale
+        // DEVIATION (#241; deviations.md row 29): the original's tail re-reads a stale
         // index after a kill earlier in the roster and judges whichever unit slid into this slot.
         closeOrder(unitIdx);
     } else {

@@ -87,7 +87,7 @@ void UnitCycle::sync(const BattleModel& model, const SpreadTable& unitTypes, int
     // has zeroed the MP by the time the tail runs, so the unit whose order is closing keeps the slot it
     // had. (Whether the original's attacker still had MP at the delete is not tracked: port bound.)
     const int admit = sameHalf && contains(orderedUnit) ? orderedUnit : -1;
-    // DEVIATION (issue pending, Stage 45; deviations.md row 28): every rebuild is for the current
+    // DEVIATION (#240; deviations.md row 28): every rebuild is for the current
     // player. The original's immediate rout delete (497848) rebuilds for the side of the record that
     // slid into the deleted slot, which can be the enemy's.
     entries_.clear();
@@ -120,7 +120,7 @@ std::optional<int> UnitCycle::pick(std::optional<int> selected, Step step) const
     int at = selected ? find(*selected) : -1;
     int tries = n - 1;  // the other entries (44a4bb..44a4c7 tests only the done flag, N6)
     if (at < 0) {
-        // DEVIATION (issue pending, Stage 45; deviations.md row 27): a selection that is not in the
+        // DEVIATION (#239; deviations.md row 27): a selection that is not in the
         // queue, or none, starts from the head of the queue. The original returns -1 (44a475): the
         // caller deselects, and Next, Previous and Skip then find nothing until the player right-clicks
         // a queued unit (N4, N11).
