@@ -5,7 +5,7 @@
 # executable reads it), else iso/CWG2DATA beside this script. A fresh build/ is configured with Ninja.
 #
 # The MacOSX27.0 SDK's .tbd stubs list an arm64e.x1 architecture the current linker rejects, so when SDKROOT
-# is unset and the 26.5 SDK is installed, build against that (CLAUDE.md "Environment").
+# is unset and the 26.5 SDK is installed, build against that (AGENTS.md "Environment").
 set -euo pipefail
 sdk26=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
 if [[ -z "${SDKROOT:-}" && -d $sdk26 ]]; then export SDKROOT=$sdk26; fi

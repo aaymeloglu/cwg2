@@ -1,0 +1,130 @@
+# CWG2
+
+A native macOS port (C++20, SDL2) of Civil War Generals 2 (1997), with the
+game logic recovered from the original binary. Andy owns the game; Ghidra
+decompilation of it is the sanctioned method. Layout and build basics are in
+`README.md`.
+
+This file is the process of record. Older stage specs, plans and progress
+notes are history: where they disagree with this file, this file wins.
+
+## Where things are
+
+- `re/notes/`: what is known about the original, with addresses. Start at
+  `implementation.md`. Stage pins live here too.
+- `re/notes/deviations.md`: every original bug the port fixes instead of
+  reproducing.
+- `re/export/`: stage evidence (pins drafts, sweep and mutation logs). It is
+  gitignored, so commit from it with `git add -f`.
+- `docs/formats/`: the game's file formats.
+- `docs/superpowers/QUALITY-LEDGER.md`: refactors deferred by reviewers.
+
+## Stage shape
+
+A stage has a fixed scope, agreed with Andy before work starts. Scale the
+steps to the work; a few-file fix does not need lanes.
+
+1. **Pins.** One pass over the disassembly per function, written to
+   `re/notes/`. Each pin cites the addresses it rests on.
+2. **Plan.** A task list, the pinned facts each task depends on, and the lane
+   each task belongs to. A few hundred lines at most. No pre-written code, no
+   expected test counts, no line-number references into source.
+3. **Implement by lane.** Tasks that do not share files form separate lanes
+   and run at the same time, each in its own worktree. Tasks inside a lane run
+   in order.
+4. **Review per lane.** One reviewer per lane, once the lane is complete,
+   covering both fidelity and code quality.
+5. **Whole-stage audit.** One fidelity audit of the finished stage against the
+   binary. Per-lane reviews miss unported branches that this catches.
+6. **PR.** Andy squash-merges.
+
+## Scope and rulings
+
+- A finding outside the agreed scope becomes an issue. It is ported in the
+  current stage only when the stage cannot be correct without it.
+- When research shows the scope is larger than agreed, stop and give Andy the
+  smaller options. Do not absorb the growth.
+- File issues without asking. Ask Andy before pushing or opening a PR.
+- A genuine bug in the original (broken play, or a contradiction of the game's
+  intent) is not ported once Andy rules on it: port the intended behaviour, put
+  a `DEVIATION (#issue)` comment at the site, and add a row to
+  `re/notes/deviations.md`. Harmless quirks are ported faithfully.
+- A deviation's issue is a record, not open work. Close it once the deviation
+  is ported and its row is recorded (`Closes #n` in the PR body). An issue
+  stays open only for work still owed; the goal is no open issues when the
+  port is done.
+- When asking Andy for a ruling, explain the behaviour in player terms with a
+  worked example, not only addresses.
+- Committing artifacts derived from oracle dumps is always fine.
+
+## Verifying fidelity
+
+- A claim about the original's behaviour is derived from bytes once, then
+  checked once by someone who did not write it. Not more.
+- Prefer executable evidence over a second reading. The recorded oracle dumps
+  in `re/dumps/` and the replay fixture in `engine/tests/` settle questions
+  that repeated reading does not; use them first when they cover the case.
+- Where a differential test against the original covers a behaviour, that test
+  is the fidelity review for it. The reviewer checks the test, not the bytes.
+- Andy's oracle sessions are for what code inspection cannot settle. Exhaust
+  the decompilation, raw bytes and corpus first, and say what was tried.
+- Mutation checks are for the gate a change introduces: a handful per task,
+  run by a script, in parallel (pattern: `re/export/stage45-evidence/mutate_s45.py`).
+
+## Checking behaviour without the GUI
+
+Andy uses this machine while agents work. Do not open the game window or inject
+mouse and keyboard input unless he agrees. These cover the same ground:
+
+- `./build/cwg2 --data <root>/iso/CWG2DATA --campaign <CMP stem> --side <0|1> --max-battles 64`
+  plays a campaign headless, both seats AI, one line per battle. Run it for
+  every `.CMP` and both sides and diff against the latest
+  `re/export/stage*-evidence/headless_sweep_s*.log`: an unintended outcome
+  change shows up there.
+- `--play-to-end --scenario <stem>` plays one battle; `--screenshot` renders a
+  frame. The other dev flags are documented beside their resolvers in
+  `engine/src/main.cpp`.
+- `engine/tests/menu_flow_e2e_test.cpp` drives the real screens through
+  `ScreenManager`. The hidden `[.soak]` test (`campaign_soak_test.cpp`) runs
+  whole campaigns through them with saves, reloads and Armory purchases; its
+  environment variables are documented at the top of the file.
+
+## Code quality
+
+- Reuse before adding. Name the sibling helper in the brief and use it.
+- A refactor a reviewer defers goes in `docs/superpowers/QUALITY-LEDGER.md` and
+  is folded in at the next touch of that file.
+- No line-count budgets for files. Split a file when it has two jobs.
+- Comments state current behaviour, the original's addresses, and the
+  evidence; delete superseded explanations.
+
+## Running agents
+
+- The coordinator may make small edits itself (comments, renames, a fix of a
+  few lines) instead of sending them back for a fix round.
+- One fix round per review. If a second is needed, the coordinator reads the
+  disagreement and rules.
+- Briefs point at files; they do not restate them.
+- Builds and tests run in the foreground. Never background a run and wait for a
+  notification. Wait on a PID or a file with a timeout, never on `pgrep -f`.
+- Keep progress notes short: current state, open rulings, next step. Git
+  history holds the rest.
+
+## Environment
+
+- Configure with
+  `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk cmake -S engine -B build -G Ninja`
+  (the 27.0 SDK breaks the link). The default build type is `RelWithDebInfo`.
+- A fresh worktree needs an untracked `gamefiles` symlink to the root
+  checkout's `gamefiles`, and `CWG2_DATA` set to the root checkout's `iso`
+  (absolute path), or corpus tests skip.
+- Each worktree has its own build directory. Do not copy another worktree's
+  `_deps`.
+- Run `ctest --test-dir build -j8` (about 10 s).
+- Before pushing, also run CI's annotation checks, which ctest does not cover:
+  `python3 -m unittest discover -s re/scripts`,
+  `python3 re/scripts/LintAnnotations.py re/annotations`, and
+  `python3 re/scripts/CheckCoverage.py <re/functions.txt | re/functions-promoted.txt> re/annotations --strict`.
+- The Mac sleeps with the lid closed, and runs then slow about 16 times. Hold
+  it awake for any long run, and tell Andy if the hold drops.
+- Remove a stage's worktrees and merged branches after its PR merges.
