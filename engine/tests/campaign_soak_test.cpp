@@ -10,6 +10,7 @@
 //   SOAK_RESUME    a .sav to load instead of starting the campaign (a checkpoint from a budget stop)
 //   SOAK_RENDER    0 to skip the once-per-half render
 //   SOAK_TOUR      0 to skip the mid-battle overlay tour (tent, reports, view-only Armory)
+//   SOAK_AUTOSELECT 1 to turn on the Auto-Select Next Unit option in every context (default off, as shipped)
 //   SOAK_INPLACE   0 to load every save into a fresh context (default: the mid-battle save of
 //                  battle 2+ loads into a used context by its in-battle File > Load Game)
 //
@@ -162,6 +163,7 @@ struct Proc {
         label = "p" + std::to_string(g->procs++);
         const fs::path dir = g->out / label;
         fs::create_directories(dir);
+        prefs.autoSelectNextUnit = envOr("SOAK_AUTOSELECT", std::string("0")) == "1";
         ctx.prefs = &prefs;
         ctx.prefsPath = dir / "prefs.ini";
         ctx.userSaveDir = dir;
