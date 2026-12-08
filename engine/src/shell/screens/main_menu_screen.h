@@ -20,19 +20,17 @@ enum MenuButtonId {
     kBtnQuit,
 };
 
-// Cursor frame indices into the 46-frame MOUSE02.LBM sheet (see ui/cursor.h).
-// Identified by decoding each frame to a colour PNG through the sheet palette
-// (2026-07-08): frame 0 is the gauntleted pointing HAND (the armoured hand
-// cursor_test also pins as the default, its tip index 111 at cell (0,0)); frame
-// 1 is the cavalry SABRE (a thin diagonal blade with a gold hilt). The sheet
-// pairs the two by parity — even = hand tint, odd = sword tint — so 0/1 are the
-// resting/hover pair under any reading; the id→frame authority if a specific
-// tint is ever needed is g_CursorShapeDefs (input_DefineCursorShape 0044f7d0).
-// (Frames 12/13 are a wagon and 40/41 a paint palette + brush — editor/other
-// icons, NOT shell cursors.) shellflow.md row 9: HAND is the menu default,
-// SWORD appears while hovering a menu button.
-constexpr int kCursorHand = 0;
-constexpr int kCursorSword = 1;
+// Cursor frames of the 46-frame MOUSE02.LBM sheet (see ui/cursor.h). The 0x3d6 case of
+// state_BuildPhaseControls (0043d060) registers the six button rects as cursor id 10 and the
+// whole screen as id 9; input_LoadCursors (0044f3f0) maps id 9 to frame 8 and id 10 to frame 9.
+// The sheet pairs frames by parity (even = gauntlet, odd = sabre), and each pair is drawn for one
+// screen's palette: through TITLE.LBM's palette frames 8/9 are a clean gauntlet and sabre, while
+// frame 0 is a garbled gauntlet (re/export/stage46-evidence/cursor_frames_title.png, #214).
+// shellflow.md row 9: the gauntlet is the menu default, the sabre shows over a menu button.
+constexpr int kCursorHand = 8;
+constexpr int kCursorSword = 9;
+// Cursor id 0 (frame 0), the hand every other screen starts from; exit() restores it.
+constexpr int kCursorDefault = 0;
 
 // The shell hub: the TITLE.LBM burning-city painting overlaid with six buttons
 // in two rows of three across the lower third (shellflow.md row 3 / the
@@ -46,9 +44,10 @@ class MainMenuScreen : public Screen {
 public:
     GamePhase phase() const override { return GamePhase::MainMenu; }
     void enter(AppContext&) override;
-    // Resets the sprite cursor to the hand on the way out: a routing click always
-    // fires while the sword is armed (the pointer is over the button), so without
-    // this the sword would leak into the next screen. The select screens default
+    // Resets the sprite cursor to kCursorDefault on the way out: a routing click
+    // always fires while the sword is armed (the pointer is over the button), and
+    // the menu's own frames are drawn for TITLE.LBM's palette, so without this
+    // they would leak into the next screen. The select screens default
     // to the hand (shellflow.md row 9). This is a courtesy for screens that don't
     // yet set their own cursor; the owning contract is Screen::enter() (screen.h)
     // — each screen sets its own cursor default and must not rely on the previous.

@@ -77,8 +77,8 @@ void MainMenuScreen::enter(AppContext& ctx) {
 
 void MainMenuScreen::exit(AppContext& ctx) {
     // A routing click fires with the sword armed (pointer over the button); reset
-    // to the hand so it doesn't leak into the next screen. See the header note.
-    if (ctx.cursor) ctx.cursor->setShape(kCursorHand);
+    // to the default hand so neither menu frame leaks into the next screen. See the header note.
+    if (ctx.cursor) ctx.cursor->setShape(kCursorDefault);
 }
 
 void MainMenuScreen::buildButtons() {

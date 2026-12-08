@@ -41,11 +41,10 @@ constexpr const char* kCampaignSavePromptText =
 // no semantic shape table yet (that indirection is a Task 15+ concern per the
 // header's own note) — no capture or RE work has identified which raw frame
 // is the "sword over the map" cursor battlefield.md describes. Frames 1/0 are
-// placeholders, not arbitrary: every other screen's own hand/sword split
-// (main_menu_screen.h's kCursorHand=0/kCursorSword=1) already uses these same
-// two indices, so reusing them here is consistent with the rest of the port
-// rather than a fresh guess; Task 13's fidelity pass should correct both if
-// the real battle-screen cursor sheet turns out to differ.
+// placeholders: cursor ids 0/1 map to frame 0 (input_LoadCursors 0044f3f0), the
+// hand most screens use, and frame 1 is its sabre. Each screen's real pair comes
+// from its state_BuildPhaseControls (0043d060) cursor ids, as the main menu's
+// 8/9 do (main_menu_screen.h).
 constexpr int kPlaceholderSwordCursorFrame = 1;
 constexpr int kPlaceholderHandCursorFrame = 0;
 
