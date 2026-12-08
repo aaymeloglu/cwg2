@@ -261,12 +261,7 @@ TEST_CASE("Stage 46: No Music stops instead of starting, for every phase track a
         CHECK(list.enabled() == (mode == MusicMode::None));
     }
 
-    // An empty list stops; no player is a no-op.
-    prefs.music = MusicMode::Historical;
-    MusicPlayer empty(missing);
-    ctx.music = &empty;
-    playMusicList(ctx, {});
-    CHECK(empty.enabled());
+    // No player is a no-op.
     ctx.music = nullptr;
     playMusic(ctx, "TAPS.WAV");
     playMusicList(ctx, {"TAPS.WAV"});

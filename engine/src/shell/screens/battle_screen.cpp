@@ -454,7 +454,6 @@ void BattleScreen::playBattleMusic(AppContext& ctx, bool night) {
     // via playList() (battleMusicList's own citation). GamePhase::Battle has no phaseMusic row
     // (screen_manager.cpp) because the choice needs side, night and pref. Keyed on playerSide, the
     // HUMAN's army, not currentSide (the opening side, which may be either army).
-    // battleMusicList is empty under No Music, and playMusicList stops on an empty list.
     const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
     playMusicList(ctx, battleMusicList(night, model_.playerSide, music));
 }

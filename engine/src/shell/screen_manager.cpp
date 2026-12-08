@@ -95,7 +95,7 @@ void playMusic(AppContext& ctx, const std::string& track) {
 
 void playMusicList(AppContext& ctx, const std::vector<std::string>& tracks) {
     if (!ctx.music) return;
-    if (musicOff(ctx) || tracks.empty())
+    if (musicOff(ctx))
         ctx.music->stop();
     else if (ctx.music->playlist() != tracks)
         ctx.music->playList(tracks);

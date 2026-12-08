@@ -25,8 +25,7 @@ const char* phaseMusic(GamePhase p);
 // Under No Music audio_PlayMusicFile (004b0060) starts nothing, and audio_StreamService (004afa10) stops
 // refilling the track already playing, so it runs dry: both are modelled as stop(). Otherwise they start
 // `track` (looped) or `tracks` (MUSIC.TXT's multi-tune rows), and leave a track or list already playing
-// alone (004aff71 returns on an unchanged music id). An empty list stops the music. No-ops without a
-// player.
+// alone (004aff71 returns on an unchanged music id). No-ops without a player.
 void playMusic(AppContext& ctx, const std::string& track);
 void playMusicList(AppContext& ctx, const std::vector<std::string>& tracks);
 
