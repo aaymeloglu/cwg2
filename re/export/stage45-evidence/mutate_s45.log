@@ -1,5 +1,5 @@
-== 2026-12-07 17:39 at e2181ff: queue-mp-test-dropped queue-admit-ignored queue-admit-unqueued queue-no-rebuild-on-delete queue-no-rebuild-on-half queue-rebuild-every-sync pick-direction-swapped pick-done-not-skipped pick-outside-queue-from-second pick-outside-queue-dead next-on-ai-half next-under-modal next-not-centred next-keys-no-plus next-keys-no-N previous-keys-no-p menu-items-greyed skip-on-ai-half skip-under-modal skip-flags-nothing centre-on-ai-half undo-no-reselect undo-keeps-done undo-not-centred tail-flags-on-ai-half tail-rebuild-without-unit tail-flag-dropped tail-shading-stale
-baseline [stage45]: 38 test cases pass
+== 2026-12-07 17:56 at fc1e0b4: every mutant
+baseline [stage45]: 39 test cases pass
 queue-mp-test-dropped: killed by unit_cycle_test.cpp
 queue-admit-ignored: killed by unit_cycle_test.cpp
 queue-admit-unqueued: killed by unit_cycle_test.cpp
@@ -11,6 +11,7 @@ pick-done-not-skipped: killed by unit_cycle_test.cpp
 pick-outside-queue-from-second: killed by unit_cycle_test.cpp
 pick-outside-queue-dead: killed by unit_cycle_test.cpp
 next-on-ai-half: killed by unit_cycle_test.cpp
+next-in-computer-vs-computer: killed by unit_cycle_test.cpp
 next-under-modal: killed by unit_cycle_test.cpp
 next-not-centred: killed by unit_cycle_test.cpp
 next-keys-no-plus: killed by unit_cycle_test.cpp
@@ -27,9 +28,6 @@ undo-not-centred: killed by unit_cycle_test.cpp
 tail-flags-on-ai-half: killed by unit_cycle_test.cpp
 tail-rebuild-without-unit: killed by unit_cycle_test.cpp
 tail-flag-dropped: killed by unit_cycle_test.cpp
-tail-shading-stale: SURVIVED
-== 2026-12-07 17:41 at e2181ff: move-tail-dropped move-tail-under-exit-modal exit-no-tail-dropped formation-tail-dropped digin-tail-dropped attack-tail-dropped rest-tail-dropped rally-tail-dropped afford-zero-cost afford-strictly-below-mp attack-cost-unread attack-cost-no-weapon-range form-cost-unread neighbour-step-unread mp-not-zeroed mp-zeroed-always exit-picks-previous exit-selects-itself exit-no-rebuild exit-not-centred auto-ignores-option auto-never-asks auto-under-walk auto-under-modal auto-repeats auto-overrides-new-selection pref-file-default-off pref-struct-default-off
-baseline [stage45]: 38 test cases pass
 move-tail-dropped: killed by unit_cycle_test.cpp
 move-tail-under-exit-modal: killed by unit_cycle_test.cpp
 exit-no-tail-dropped: killed by unit_cycle_test.cpp
@@ -54,10 +52,7 @@ auto-ignores-option: killed by unit_cycle_test.cpp
 auto-never-asks: killed by unit_cycle_test.cpp
 auto-under-walk: killed by unit_cycle_test.cpp
 auto-under-modal: killed by unit_cycle_test.cpp
-auto-repeats: SURVIVED
+auto-repeats: killed by unit_cycle_test.cpp
 auto-overrides-new-selection: killed by unit_cycle_test.cpp
 pref-file-default-off: killed by prefs_test.cpp
 pref-struct-default-off: killed by unit_cycle_test.cpp
-== 2026-12-07 17:43 at e2181ff: auto-repeats
-baseline [stage45]: 38 test cases pass
-auto-repeats: killed by unit_cycle_test.cpp
