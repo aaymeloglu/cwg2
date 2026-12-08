@@ -11,7 +11,7 @@ deviations; they stay in the stage notes.
 **Adding one:** add a row when Andy rules a behaviour an original defect. Cite the addresses. Put a
 `DEVIATION (#issue)` comment at the port site, and keep the full analysis in the stage notes.
 The issue only records the ruling: close it once the deviation is ported and its row is here (see
-`CLAUDE.md`, Scope). It stays open only if work on it is still owed.
+`AGENTS.md`, Scope). It stays open only if work on it is still owed.
 
 | # | The original does | The port does | Evidence | Port site | Ruling |
 |---|---|---|---|---|---|
