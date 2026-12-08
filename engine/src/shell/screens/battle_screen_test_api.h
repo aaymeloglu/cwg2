@@ -159,6 +159,10 @@ struct BattleScreenTestApi {
     static const ConfirmModal* campaignSaveModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kCampaignSave);
     }
+    // Stage 45 perf harness: a menu command as the menu bar dispatches it (the overlays' open paths).
+    static void dispatchMenuCommandForTest(BattleScreen& s, AppContext& ctx, int command) {
+        s.dispatchMenuCommand(ctx, command);
+    }
     // The open overlay (the save panel or the result screen), for a dynamic_cast.
     static Screen* overlayForTest(const BattleScreen& s) { return s.overlay_.get(); }
     // Replaces recordBattle / continueCampaign with observers.
