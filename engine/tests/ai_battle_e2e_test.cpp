@@ -305,7 +305,7 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
     }
 
     // Both sides AI: update() ticks are the ONLY thing that ever runs --
-    // this test sends no UiKey::T at all, so if the battle still reaches a
+    // this test sends no Ctrl-T at all, so if the battle still reaches a
     // graded outcome, the wiring (not a human simulating anything) did it.
     BattleModel m(makeShortSchedule());
     m.state.aiControlled = {true, true};

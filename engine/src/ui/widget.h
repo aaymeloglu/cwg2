@@ -28,15 +28,14 @@ Rect fitRectDownscale(int srcW, int srcH, const Rect& box);
 
 // Keyboard keys the shell cares about — decoupled from SDL keycodes; the app
 // loop translates. Extend only when a widget needs a key.
-// `T`: Stage 6 Task 7's Cmd/Ctrl-T end-turn accelerator (gameplay.md §11,
-// "Cmd-T observed as an end-turn accelerator"). This value is ONLY ever
-// produced with Ctrl or Cmd held — main.cpp's mapKey gates it on the
-// modifier itself, since every other 'T' keypress flows through
-// SDL_TEXTINPUT/UiEvent::TextChar like any other printable key, not through
-// this KeyDown path.
+// `Ctrl`: a letter pressed with Ctrl or Cmd held, the letter (uppercase) in
+// UiEvent::ch — the original's FCONTROL accelerators (table 107, e.g. Ctrl+T
+// End Turn, Ctrl+W Weapon Purchase; #219). main.cpp's mapKey produces it only
+// with the modifier held; a bare letter flows through SDL_TEXTINPUT as
+// UiEvent::TextChar like any other printable key.
 enum class UiKey {
     None, Tab, Enter, Escape, Space, Left, Right, Up, Down,
-    Home, End, PageUp, PageDown, Backspace, Delete, Char, T,
+    Home, End, PageUp, PageDown, Backspace, Delete, Char, Ctrl,
 };
 
 struct UiEvent {
@@ -49,7 +48,7 @@ struct UiEvent {
     bool shift = false;
     bool isDouble = false;     // MouseDown: double-click (SDL clicks>=2)
     bool isRepeat = false;     // KeyDown: SDL key auto-repeat (held key)
-    char ch = 0;               // TextChar: printable ASCII
+    char ch = 0;               // TextChar: printable ASCII; KeyDown Ctrl: the uppercase letter
     // MouseWheel notches along the vertical axis: SDL's wheel.y, +up / -down.
     // Carried on (x,y) = the cursor position at the time (SDL wheel events have
     // no position of their own; the app loop fills it from the mouse state) so a
@@ -86,6 +85,13 @@ struct UiEvent {
         return e;
     }
     static UiEvent text(char c) { UiEvent e{TextChar}; e.ch = c; return e; }
+    // Ctrl/Cmd + `letter` (uppercase A-Z).
+    static UiEvent ctrl(char letter, bool isRepeat = false) {
+        UiEvent e = key(UiKey::Ctrl, false, isRepeat);
+        e.ch = letter;
+        return e;
+    }
+    bool isCtrl(char letter) const { return type == KeyDown && keycode == UiKey::Ctrl && ch == letter; }
 };
 
 class Widget {

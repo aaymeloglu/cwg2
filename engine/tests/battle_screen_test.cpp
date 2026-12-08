@@ -2124,7 +2124,7 @@ TEST_CASE("Stage 44: End Turn's rally sweep presents a failed rally's flight (ca
     const auto before = scroll();
     REQUIRE(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == 0);
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));      // end turn -> bulk-resupply modal
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> the sweep
     REQUIRE_FALSE(s.overlayOpen());
@@ -2544,7 +2544,7 @@ TEST_CASE("Task 7: Cmd/Ctrl-T ends the half -- modal, auto-select, and HUD strip
     REQUIRE(*s.model().selectedUnit == 0);
     CHECK(s.hud().currentSide() == 0);
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // the accelerator itself
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // the accelerator itself
     // Stage 6 Task 8.5: end-turn opens the bulk-resupply modal FIRST
     // (gameplay.md §6) -- confirm it (Full, the default) the same way a
     // real player's Enter/OK would, before endHalf() itself runs.
@@ -2592,12 +2592,12 @@ TEST_CASE("Task 7: the turn counter advances once per FULL turn (both halves), n
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 1 out of 2");
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate ends -> Union begins
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // Confederate ends -> Union begins
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm the bulk-resupply modal (Full, default)
     CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Union ends -> Confederate begins, turn++
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // Union ends -> Confederate begins, turn++
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm the bulk-resupply modal
     CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 2 out of 2");
 }
@@ -2648,7 +2648,7 @@ TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained aft
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
     REQUIRE_FALSE(s.turnModalOpen());  // no arrivals due on Confederate's own opening half
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate ends -> Union begins, turn stays 1
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // Confederate ends -> Union begins, turn stays 1
     REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.turnModalOpen());
@@ -2731,7 +2731,7 @@ TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end
     REQUIRE_FALSE(s.turnModalOpen());
     REQUIRE(*s.model().selectedUnit == 0);  // the at-start Confederate unit
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate's half ends
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // Confederate's half ends
     REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     // The ARRIVAL modal opens FIRST -- before the "Union Commander..."
@@ -3157,7 +3157,7 @@ TEST_CASE("Task 8.5: end-turn's bulk-resupply modal actually debits the pool and
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
     REQUIRE(s.model().state.units[0].supply == 0);  // BattleUnit's default in this fixture
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
     CHECK(s.resupplyModal()->selectedTier() == SupplyTier::kFull);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full
@@ -3199,7 +3199,7 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
     const int stat7Before = s.model().state.units[0].stat7;
     const int stat8Before = s.model().state.units[0].stat8;
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // the SAME menu/hotkey path a human player uses
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // the SAME menu/hotkey path a human player uses
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full -- the human's own modal confirm
     CHECK_FALSE(s.resupplyModalOpen());
@@ -3219,7 +3219,7 @@ TEST_CASE("Task 8.5: cancelling the end-turn bulk modal (Escape) does NOT advanc
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     CHECK(s.hud().currentSide() == 0);
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
     CHECK_FALSE(s.resupplyModalOpen());
@@ -3922,7 +3922,7 @@ TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then t
     // shows the handover modal (dismiss with Enter). The terminal half (Union
     // ending at turn 2 of 2) opens the endgame report overlay instead.
     auto endNonTerminalHalf = [&] {
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::T));       // end turn -> bulk-resupply modal
+        s.handleEvent(h.ctx, UiEvent::ctrl('T'));       // end turn -> bulk-resupply modal
         REQUIRE(s.resupplyModalOpen());
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));   // confirm resupply -> finishEndTurn
         REQUIRE_FALSE(s.overlayOpen());
@@ -3934,7 +3934,7 @@ TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then t
     REQUIRE(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 2 out of 2");
 
     // Union ends at turn 2 of 2 -> the battle is over.
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm resupply -> checkBattleEnd -> over
     REQUIRE(s.overlayOpen());          // endgame report is up
@@ -3965,7 +3965,7 @@ TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndT
     m.state.units[u].outcomeCode = kOutcomeRouted;
     m.state.units[u].stat9 = 1;
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));      // end turn -> bulk-resupply modal
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> endHalf -> sweep
     CHECK(m.state.units[u].outcomeCode == kOutcomeRemoved);
@@ -4008,7 +4008,7 @@ TEST_CASE("#108: ending a half accrues the ending side's held VP hexes once, aft
     Harness h;
     BattleScreen s(vpAccrualModel());
     enterPastOpeningModal(s, h);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));      // end turn -> bulk-resupply modal
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
     const BattleState& st = s.model().state;
@@ -4033,7 +4033,7 @@ TEST_CASE("#108: the last half's accrual lands before the battle-end check, on t
         if (aiPath) {
             s.devFinishEndTurn(h.ctx);  // AiTurnDriver::endHalf's path
         } else {
-            s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+            s.handleEvent(h.ctx, UiEvent::ctrl('T'));
             REQUIRE(s.resupplyModalOpen());
             s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
         }
@@ -4084,7 +4084,7 @@ TEST_CASE("End Turn clears undo: the 'T' command's input_SubmitCommand flushes t
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // move the Confederate unit
     REQUIRE(s.model().state.units[0].hexId == 506);
     REQUIRE_FALSE(s.undoEmpty());
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
     REQUIRE(s.model().state.currentSide == 1);
@@ -4711,7 +4711,7 @@ TEST_CASE("Stage 8 W1-C [INV]: an end-turn transition writes one TURN line stamp
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
     REQUIRE(*s.model().selectedUnit == 0);
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirms bulk resupply -> finishEndTurn()
     REQUIRE(s.turnModalOpen());  // the handover modal -- TURN must already be written by now
@@ -4903,7 +4903,7 @@ TEST_CASE("Task 4: a named quick-save writes straight to the current name, no ov
     // citation): a second unconditional toggle would turn the bar back OFF,
     // silently making the click below a no-op that this test's own weaker
     // first draft (T4 quality pass) failed to catch.
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm bulk resupply -> endHalf
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the handover modal
@@ -4942,7 +4942,7 @@ TEST_CASE("Task 4 [INV]: Save/Save As are refused with a notice while a modal is
     // overlay_, which all swallow-and-return earlier) -- the case
     // anyModalOpen()'s own citation calls out as load-bearing, not merely
     // defensive.
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
 
     clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs, /*showBar=*/false);
@@ -5008,7 +5008,7 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
     // requirement as the Save/Save As gate test above (clickFileMenuEntry's
     // own showBar citation).
     s.handleEvent(h.ctx, clickMenuButton());
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
 
     clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame, /*showBar=*/false);
@@ -5306,7 +5306,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: a panel click while another modal is already 
     enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // opens resupplyModal_
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // opens resupplyModal_
     REQUIRE(s.resupplyModalOpen());
 
     clickConfedModeIcon(s, h.ctx);
@@ -5981,7 +5981,7 @@ TEST_CASE("Stage 39: a campaign battle ending at the turn limit through finishEn
     enterObservedBattle(h, s, log);
 
     auto endHalf = [&] {
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::T));      // end turn -> bulk-resupply modal
+        s.handleEvent(h.ctx, UiEvent::ctrl('T'));      // end turn -> bulk-resupply modal
         REQUIRE(s.resupplyModalOpen());
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn
     };

@@ -419,7 +419,7 @@ bool pressEndTurn(Proc& p, int path) {
     const int side = b->model().state.currentSide, turn = b->model().state.turn;
     const char* names[] = {"Cmd-T", "the HUD End Turn button", "the menu's End Turn"};
     if (path == 0) {
-        p.key(UiKey::T);
+        p.ev(UiEvent::ctrl('T'));
     } else if (path == 1) {
         p.click(BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, side));
     } else {

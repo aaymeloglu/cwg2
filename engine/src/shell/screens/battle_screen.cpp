@@ -2225,14 +2225,24 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
-    // Stage 6 Task 7: Cmd/Ctrl-T end-turn accelerator (gameplay.md §11).
-    // UiKey::T only ever arrives with Ctrl/Cmd held -- main.cpp's mapKey
-    // gates it on the modifier itself, so no modifier re-check is needed
-    // here. Stage 7 Task 15 fix round: also order-issuing (ends the AI's
-    // OWN half early) -- inert during an AI-controlled half, same as the
-    // End Turn HUD button below.
-    if (e.type == UiEvent::KeyDown && e.keycode == UiKey::T) {
-        if (!aiControlsCurrentSide()) endTurn(ctx);
+    // Accelerator table 107, the Ctrl rows the port wires (UiKey::Ctrl only ever
+    // arrives with Ctrl/Cmd held -- main.cpp's mapKey):
+    if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Ctrl) {
+        switch (e.ch) {
+            case 'T':
+                // Ctrl+T, End Turn (gameplay.md §11). Stage 7 Task 15 fix round: also
+                // order-issuing (ends the AI's OWN half early) -- inert during an
+                // AI-controlled half, same as the End Turn HUD button below.
+                if (!aiControlsCurrentSide()) endTurn(ctx);
+                break;
+            case 'W':
+                // Ctrl+W, 0x9cd8 Weapon Purchase Screen (#219): the menu item's own
+                // command, AI-half refusal included.
+                dispatchMenuCommand(ctx, menu_cmd::kWeaponPurchase);
+                break;
+            default:
+                break;
+        }
         return;
     }
 

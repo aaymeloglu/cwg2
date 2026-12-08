@@ -239,7 +239,7 @@ TEST_CASE("Stage 7 Task 15 fix round: the AI driver silently clears its own "
         int guard = 0;
         while (battle->turnModalOpen() && guard++ < 8)
             battle->handleEvent(ctx, UiEvent::key(UiKey::Enter));
-        battle->handleEvent(ctx, UiEvent::key(UiKey::T));
+        battle->handleEvent(ctx, UiEvent::ctrl('T'));
         guard = 0;
         while (battle->resupplyModalOpen() && guard++ < 8)
             battle->handleEvent(ctx, UiEvent::key(UiKey::Enter));

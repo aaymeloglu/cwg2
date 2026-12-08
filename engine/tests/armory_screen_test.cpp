@@ -985,6 +985,26 @@ TEST_CASE("armory: Weapon Purchase Screen (Ctrl-W) opens the Armory over the bat
     CHECK_FALSE(ai.overlayOpen());
 }
 
+TEST_CASE("armory: the Ctrl-W key is the Weapon Purchase command, AI-half refusal included (accelerator table "
+          "107: VK 'W' + FCONTROL -> 0x9cd8; #219)",
+          "[stage46]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    Prefs prefs;
+    std::unique_ptr<BattleScreen> holder;
+    BattleScreen& s = openBattle(h, holder, prefs);
+    s.handleEvent(h.ctx, UiEvent::text('w'));  // a bare W is not the accelerator
+    CHECK_FALSE(s.overlayOpen());
+    s.handleEvent(h.ctx, UiEvent::ctrl('W'));
+    CHECK(armoryOverlay(s) != nullptr);
+
+    std::unique_ptr<BattleScreen> holder2;
+    BattleScreen& ai = openBattle(h, holder2, prefs);
+    BattleScreenTestApi::setAiSide(ai, BattleScreenTestApi::modelForTest(ai).state.currentSide, true);
+    ai.handleEvent(h.ctx, UiEvent::ctrl('W'));
+    CHECK_FALSE(ai.overlayOpen());
+}
+
 namespace {
 bool samePalette(const std::array<Color, 256>& a, const std::array<Color, 256>& b) {
     return std::equal(a.begin(), a.end(), b.begin(),
