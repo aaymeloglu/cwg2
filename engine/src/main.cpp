@@ -199,7 +199,8 @@ GameDataPaths resolveGamePaths(int argc, char** argv, const fs::path& root) {
         exeDir = base;
         SDL_free(base);
     }
-    return GameDataPaths{root, cwg2::resolveExecDir(argc, argv, std::getenv("CWG2_EXEC_DIR"), exeDir)};
+    return GameDataPaths{root, cwg2::resolveExecDir(argc, argv, std::getenv("CWG2_EXEC_DIR"), exeDir),
+                         exeDir};
 }
 
 // Validates the root and its required subdirs. Returns exit code 2 (and prints)
@@ -1115,7 +1116,8 @@ int main(int argc, char** argv) {
             // duplicate that one byte-for-byte).
             auto pollSkip = [&ctx]() -> bool { return cwg2::pollSkipEvents(ctx.quitRequested); };
 
-            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, /*scale=*/1);
+            cwg2::playSmk(resolved, ctx.paths.hdVideoFor(resolved), ctx.renderer, pollSkip,
+                          /*nativeSize=*/true, /*scale=*/1);
 
             if (ctx.music) ctx.music->resume();
         };

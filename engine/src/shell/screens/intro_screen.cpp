@@ -30,7 +30,8 @@ void IntroScreen::update(AppContext& ctx, double /*dtSeconds*/) {
     // silently without counting as a user skip.
     for (const char* name : {"INTRO1.SMK", "INTRO2.SMK"}) {
         if (ctx.quitRequested) break;
-        const SmkPlayResult r = playSmk(ctx.paths.videoDir() / name, ctx.renderer, pollSkip);
+        const std::filesystem::path smk = ctx.paths.videoDir() / name;
+        const SmkPlayResult r = playSmk(smk, ctx.paths.hdVideoFor(smk), ctx.renderer, pollSkip);
         if (r.skipped) break;  // user skip (or quit) ends the sequence here
     }
 

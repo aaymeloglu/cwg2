@@ -52,12 +52,14 @@ inline RendererPtr createRenderer(SDL_Window* w) {
     return RendererPtr(p);
 }
 
-// Streaming RGBA32 texture with nearest-neighbor scaling (crisp game pixels).
-inline TexturePtr createStreamingTexture(SDL_Renderer* r, int w, int h) {
-    SDL_Texture* p =
-        SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, w, h);
+// Streaming texture: RGBA32 with nearest-neighbor scaling (crisp game pixels) unless the caller asks
+// for another format or scale mode.
+inline TexturePtr createStreamingTexture(SDL_Renderer* r, int w, int h,
+                                         Uint32 format = SDL_PIXELFORMAT_RGBA32,
+                                         SDL_ScaleMode scale = SDL_ScaleModeNearest) {
+    SDL_Texture* p = SDL_CreateTexture(r, format, SDL_TEXTUREACCESS_STREAMING, w, h);
     if (!p) throw std::runtime_error(std::string("SDL_CreateTexture failed: ") + SDL_GetError());
-    SDL_SetTextureScaleMode(p, SDL_ScaleModeNearest);
+    SDL_SetTextureScaleMode(p, scale);
     return TexturePtr(p);
 }
 

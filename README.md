@@ -18,7 +18,8 @@ gitignored.
 
 ## Build & run
 
-    brew install cmake ninja sdl2
+    brew install cmake ninja sdl2 git-lfs
+    git lfs install && git lfs pull   # the HD videos (engine/data/video_hd, 1.1 GB)
     cmake -S engine -B build -G Ninja
     cmake --build build
     ctest --test-dir build --output-on-failure
@@ -32,6 +33,11 @@ the executable's own directory, where the build copies `engine/data/aiprefs.txt`
 file, with LF line endings). `--exec-dir <dir>` (or `CWG2_EXEC_DIR`) overrides it; a directory without the file
 gives the no-file defaults (attack threshold 0, change chances 0). The other dev flags are documented
 beside their resolvers in `engine/src/main.cpp`.
+
+The intro and combat movies show HD pictures: `engine/data/video_hd/<STEM>.mp4` holds a Topaz
+Starlight upscale of every `VIDEO/<STEM>.SMK` (same frame count), which the build links beside the
+executable. The SMK still supplies the sound, timing and on-screen size. A video that is still a
+Git LFS pointer is skipped with a message on stderr; `git lfs pull` fetches them.
 
 ## Asset toolkit
 

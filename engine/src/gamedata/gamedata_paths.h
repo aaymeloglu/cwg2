@@ -24,6 +24,10 @@ struct GameDataPaths {
     // executable fills it with resolveExecDir below (#119).
     std::filesystem::path execDir;
 
+    // The port executable's own directory, whatever --exec-dir says: the build links
+    // engine/data/video_hd (Git LFS) here. The executable fills it from SDL_GetBasePath.
+    std::filesystem::path binDir;
+
     std::filesystem::path scenarioDir() const { return root / "SCENARIO"; }
     std::filesystem::path campaignDir() const { return root / "CAMPAIGN"; }
     std::filesystem::path saveDir() const { return root / "SAVEGAME"; }
@@ -32,6 +36,13 @@ struct GameDataPaths {
     std::filesystem::path musicDir() const { return root / "MUSIC"; }
     std::filesystem::path soundDir() const { return root / "SOUND"; }
     std::filesystem::path videoDir() const { return root / "VIDEO"; }
+
+    // The HD replacement for a VIDEO/<STEM>.SMK: <binDir>/video_hd/<STEM>.mp4. Every SMK has one,
+    // with the same stem and frame count.
+    std::filesystem::path hdVideoDir() const { return binDir / "video_hd"; }
+    std::filesystem::path hdVideoFor(const std::filesystem::path& smk) const {
+        return hdVideoDir() / smk.stem().concat(".mp4");
+    }
 };
 
 // The exec dir for GameDataPaths::execDir (#119): `--exec-dir <dir>`, else `envValue` (the caller passes

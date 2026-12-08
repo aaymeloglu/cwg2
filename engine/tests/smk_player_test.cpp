@@ -8,7 +8,7 @@ using namespace cwg2;
 TEST_CASE("playSmk on a nonexistent path returns fileMissing without throwing") {
     // No SDL, null renderer: SmkVideo's open fails first, so playSmk returns
     // before it touches the device — the intro's silent-skip path.
-    SmkPlayResult r = playSmk("/no/such/file.smk", nullptr, [] { return false; });
+    SmkPlayResult r = playSmk("/no/such/file.smk", "/no/such/file.mp4", nullptr, [] { return false; });
     REQUIRE(r.fileMissing);
     REQUIRE_FALSE(r.skipped);
 }

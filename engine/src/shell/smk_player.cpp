@@ -5,11 +5,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <memory>
-#include <vector>
 
 #include "assets/smk_video.h"
 #include "platform/audio_output.h"
-#include "platform/framebuffer.h"  // Color, packRgba
+#include "platform/hd_video_reader.h"
 #include "platform/sdl_raii.h"
 
 namespace cwg2 {
@@ -47,11 +46,10 @@ SDL_Rect letterbox(SDL_Renderer* renderer, int vw, int vh) {
     return SDL_Rect{(ow - dw) / 2, (oh - dh) / 2, dw, dh};
 }
 
-// av.md's combat-clip contract: centered at the clip's OWN size, no scaling
-// at all (not even a "shrink to fit" — the original never shrinks either,
-// every shipped combat clip is far smaller than the play area) — `scale`
-// (Wave 4 fix, smk_player.h's own citation) reinterprets "own size" as native
-// to the port's 640x480 LOGICAL content rather than raw output pixels.
+// av.md's combat-clip contract: centered at a size from the clip's OWN SMK
+// size, never fitted to the screen (the original never shrinks either; every
+// shipped combat clip is far smaller than the play area). The size is in the
+// port's 640x480 logical units, times `scale` and the owner-ruled 3/2 below.
 SDL_Rect centeredNative(SDL_Renderer* renderer, int vw, int vh, int scale) {
     int ow = 0, oh = 0;
     SDL_RenderGetLogicalSize(renderer, &ow, &oh);
@@ -76,8 +74,9 @@ Rect centeredNativeRect(int outW, int outH, int vw, int vh, int scale) {
     return Rect{(outW - dw) / 2, (outH - dh) / 2, dw, dh};
 }
 
-SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
-                      std::function<bool()> pollSkip, bool nativeSize, int scale) {
+SmkPlayResult playSmk(const std::filesystem::path& file, const std::filesystem::path& hdFile,
+                      SDL_Renderer* renderer, std::function<bool()> pollSkip, bool nativeSize,
+                      int scale) {
     SmkPlayResult result;
 
     std::unique_ptr<SmkVideo> video;
@@ -91,17 +90,26 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
     }
 
     const int vw = video->width();
-    const int vh = video->height();        // stored height — the texture/pixel size
     const int dh = video->displayHeight(); // presentation height (Y-scale honored)
 
+    // The pictures come from the HD replacement; the SMK keeps sound, pacing and size.
+    std::unique_ptr<HdVideoReader> hd;
     sdl::TexturePtr texture;
     SDL_Rect dst{};
     if (renderer) {
-        texture = sdl::createStreamingTexture(renderer, vw, vh);
-        // Fit the DISPLAY size, not the stored size: SDL stretches the vh-tall
-        // texture into a dh-tall rect, applying the Smacker Y-doubling that the
-        // original honors (INTRO2 stored 400x148, shown 400x296 — without this
-        // it renders vertically squished, shellflow.md port bug 1).
+        try {
+            hd = std::make_unique<HdVideoReader>(hdFile);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "smk: %s — skipping\n", e.what());
+            result.fileMissing = true;
+            return result;
+        }
+        texture = sdl::createStreamingTexture(renderer, hd->width(), hd->height(),
+                                              SDL_PIXELFORMAT_BGRA32, SDL_ScaleModeLinear);
+        // Size from the SMK's DISPLAY size, not the HD frame: the clip keeps its
+        // original place on screen (combat clips stay small, nativeSize) and the
+        // Smacker Y-doubling the original honors (INTRO2 stored 400x148, shown
+        // 400x296, shellflow.md port bug 1).
         dst = nativeSize ? centeredNative(renderer, vw, dh, scale) : letterbox(renderer, vw, dh);
         // Letterbox bars come from RenderClear, so pin the clear color to opaque
         // black rather than inheriting whatever the ambient draw color was.
@@ -126,7 +134,7 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
     const uint64_t start = SDL_GetTicks64();
     long audioQueued = 0;  // total bytes handed to the device, for the drain clock
     long frame = 0;
-    std::vector<uint32_t> rgba;
+    bool hdShort = false;  // reported the MP4 running out once already
 
     while (video->nextFrame()) {
         if (pollSkip && pollSkip()) {
@@ -142,12 +150,15 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
             if (frame == 0) audio->pause(false);
         }
         if (renderer && texture) {
-            const auto pal = video->palette();
-            const uint8_t* px = video->pixels();
-            const size_t count = size_t(vw) * vh;
-            rgba.resize(count);
-            for (size_t i = 0; i < count; ++i) rgba[i] = packRgba(pal[px[i]]);
-            SDL_UpdateTexture(texture.get(), nullptr, rgba.data(), vw * 4);
+            // Same frame count by construction; should the MP4 run short, its last frame holds.
+            if (hd->nextFrame()) {
+                SDL_UpdateTexture(texture.get(), nullptr, hd->pixels(), hd->pitch());
+            } else if (!hdShort) {
+                std::fprintf(stderr, "smk: %s ran out at frame %ld of %ld (%s) — holding the last\n",
+                             hdFile.string().c_str(), frame, video->frameCount(),
+                             hd->failure().empty() ? "ended" : hd->failure().c_str());
+                hdShort = true;
+            }
             SDL_RenderClear(renderer);
             SDL_RenderCopy(renderer, texture.get(), nullptr, &dst);
             SDL_RenderPresent(renderer);
