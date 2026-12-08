@@ -1,4 +1,4 @@
-# Stage 46 tip 1cfe5b7 (-ffp-contract=off #166, shell-only fixes): every campaign, both sides, --max-battles 64, both seats AI. Line-identical to headless_sweep_s45.log except BIGWEST_0 from battle 3 (2Vicks5) on: no fused multiply-adds moves an attack-number rounding, battle 3 keeps its grade with other VP, and battles 6 (Kennes5) and 7 (Cheat4H) go from Minor Defeat to Draw.
+# Stage 46 tip 4a53621 (-ffp-contract=off #166, shell-only fixes): every campaign, both sides, --max-battles 64, both seats AI. Line-identical to headless_sweep_s45.log except BIGWEST_0 from battle 3 (2Vicks5) on: no fused multiply-adds moves an attack-number rounding, battle 3 keeps its grade with other VP, and battles 6 (Kennes5) and 7 (Cheat4H) go from Minor Defeat to Draw.
 == 62_EAST_0
 battle 1 KernH: turn 23, column 1 (Major Victory), vp 1528/181 -> next McDl1; army 231 orgs, 249 leaders; interlude: max counter 16, 20 leaders (129), 8 orgs (f10 2, f9 -48)
 battle 2 McDl1: turn 17, column 3 (Draw), vp 872/1083 -> next FtRoy2H; army 266 orgs, 293 leaders; interlude: max counter 18, 23 leaders (153), 18 orgs (f10 13, f9 -21)

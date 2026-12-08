@@ -18,3 +18,30 @@ overlay-close-keeps-music: killed by battle_screen_test.cpp
 ctrl-w-unwired: killed by armory_screen_test.cpp
 ctrl-w-skips-ai-refusal: killed by armory_screen_test.cpp
 string-33-space: killed by presentation_test.cpp
+== 2026-12-08 00:03 at 4a53621: every mutant
+baseline [#main_menu_test]: 10 test cases pass
+baseline [#screen_manager_test]: 11 test cases pass
+baseline [#report_screen_test]: 15 test cases pass
+baseline [#battle_screen_test]: 165 test cases pass
+baseline [#armory_screen_test]: 31 test cases pass
+baseline [#music_player_test]: 19 test cases pass
+baseline [#presentation_test]: 12 test cases pass
+menu-rest-frame-0: killed by main_menu_test.cpp
+menu-hover-frame-1: killed by main_menu_test.cpp
+menu-exit-keeps-menu-frame: killed by main_menu_test.cpp
+no-music-gate-dropped: killed by screen_manager_test.cpp
+phase-music-bypasses-gate: killed by screen_manager_test.cpp
+casualty-art-hospital: killed by report_screen_test.cpp
+casualty-no-taps: killed by report_screen_test.cpp
+tent-no-music: killed by battle_screen_test.cpp
+tent-sides-swapped: killed by battle_screen_test.cpp
+overlay-close-keeps-music: killed by battle_screen_test.cpp
+ctrl-w-unwired: killed by armory_screen_test.cpp
+ctrl-w-skips-ai-refusal: killed by armory_screen_test.cpp
+play-music-none-no-stop: killed by screen_manager_test.cpp
+play-list-none-no-stop: killed by screen_manager_test.cpp
+armory-mid-battle-silent: killed by armory_screen_test.cpp
+objectives-silent: killed by battle_screen_test.cpp
+list-not-remembered-on-play: killed by music_player_test.cpp
+list-not-remembered-on-stop: killed by music_player_test.cpp
+string-33-space: killed by presentation_test.cpp
