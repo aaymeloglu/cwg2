@@ -53,7 +53,7 @@ inline RendererPtr createRenderer(SDL_Window* w) {
 }
 
 // Streaming texture: RGBA32 with nearest-neighbor scaling (crisp game pixels) unless the caller asks
-// for another format or scale mode (the HD videos: BGRA32, linear).
+// for another format or scale mode.
 inline TexturePtr createStreamingTexture(SDL_Renderer* r, int w, int h,
                                          Uint32 format = SDL_PIXELFORMAT_RGBA32,
                                          SDL_ScaleMode scale = SDL_ScaleModeNearest) {

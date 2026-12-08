@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string>
 
 namespace cwg2 {
 
@@ -23,10 +24,12 @@ public:
     int width() const;
     int height() const;
 
-    // Decodes the next frame; false once the video has no more.
+    // Decodes the next frame; false once the video has no more. A decode error, or a frame whose size
+    // differs from the first, also ends it, with the reason in failure().
     bool nextFrame();
     const uint8_t* pixels() const;
     int pitch() const;  // bytes per row of pixels()
+    const std::string& failure() const;  // why nextFrame() stopped early; empty at a clean end
 
 private:
     struct Impl;

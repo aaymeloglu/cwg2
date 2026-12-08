@@ -14,7 +14,7 @@ namespace cwg2 {
 
 struct SmkPlayResult {
     bool skipped = false;      // pollSkip returned true before the video ended
-    bool fileMissing = false;  // open/decode failed — caller skips or notices
+    bool fileMissing = false;  // the SMK, or (with a renderer) its HD file, failed to open
 };
 
 // Wall-clock tick (ms) by which `framesShown` frames should be on screen.
@@ -43,26 +43,19 @@ uint64_t videoFrameDeadline(long framesShown, double msPerFrame, uint64_t startT
 //
 // `nativeSize`: false (default, the intro's own contract) letterbox-FITS the
 // clip to the renderer's output, scaling UP a smaller clip to fill the screen
-// (IntroScreen's own use — INTRO1/2 are authored to fill it). true renders the
-// clip at its own native pixel size (SmkVideo::width()/displayHeight()),
-// centered, unscaled — av.md's own combat-clip contract ("video_PlaySmkFile
-// plays at its native resolution, centered, unscaled... an exact center-blit
-// at the clip's own native size, not a fixed fraction of the screen"). Combat
-// clips (272x204) are far smaller than the intro's own 400x300 and must NOT
-// be stretched to fill a 640x480 output the way the intro is — Task 9's own
-// shell wiring passes true for combat-clip playback.
+// (IntroScreen's own use — INTRO1/2 are authored to fill it). true centers the
+// clip at a size taken from its own SMK size (SmkVideo::width()/displayHeight(),
+// times `scale` and the owner-ruled 3/2 below), not from the screen: av.md's
+// combat-clip contract is "video_PlaySmkFile plays at its native resolution,
+// centered, unscaled... not a fixed fraction of the screen". Combat clips
+// (272x204) are far smaller than the intro's 400x300 and are not stretched to
+// fill a 640x480 output the way the intro is; the combat-clip wiring in
+// main.cpp passes true.
 //
-// `scale` (nativeSize path only; Wave 4 fix): the port sets NO SDL logical
-// size on the shared renderer (main.cpp's own citation there), so its 640x480
-// LOGICAL content is displayed at `scale`x real output pixels everywhere else
-// on screen (main.cpp's integerScaleFactor). "Native size" per the pin above
-// means native to that logical content, not to raw output pixels — so a
-// combat clip must ALSO be drawn at `scale`x or it reads too small relative
-// to the rest of the UI (owner bug: the clip was the only on-screen element
-// missing the multiplier). Ignored on the letterbox path (letterbox already
-// fills the real output at whatever size that is). Default 1 keeps
-// IntroScreen's own nativeSize=false call, and any nativeSize=true call that
-// doesn't pass one, byte-identical to pre-fix behavior.
+// `scale` (nativeSize path only) multiplies the clip's size before centering.
+// The shell sets a 640x480 logical size on the shared renderer, so the rect is
+// in logical units and SDL scales it to the window; main.cpp passes 1.
+// Ignored on the letterbox path.
 //
 // A missing/corrupt SMK, or (with a renderer) an HD file that won't open — a
 // Git LFS pointer before `git lfs pull` — returns {.fileMissing=true} without
@@ -84,9 +77,9 @@ SmkPlayResult playSmk(const std::filesystem::path& file, const std::filesystem::
 // video_PlaySmkFile pin: centered, unscaled, at the clip's own size —
 // `centeredNativeRect`'s own header citation above has the `scale` rationale)
 // — extracted so it's testable without an SDL renderer, the same shape as
-// ui/widget.h's own fitRectDownscale. `outW`/`outH` is the destination
-// surface size (real renderer output pixels); `vw`/`vh` the clip's own
-// stored size; `scale` multiplies vw/vh before centering.
+// ui/widget.h's own fitRectDownscale. `outW`/`outH` is the destination size
+// (the renderer's logical size, else its output size); `vw`/`vh` the clip's
+// SMK width and display height; `scale` multiplies vw/vh before centering.
 //
 // OWNER RULING (binding, documented deviation, Wave 6 Task A): Andy
 // playtested the Wave 4 native-size combat clip and ruled it still too

@@ -199,7 +199,8 @@ GameDataPaths resolveGamePaths(int argc, char** argv, const fs::path& root) {
         exeDir = base;
         SDL_free(base);
     }
-    return GameDataPaths{root, cwg2::resolveExecDir(argc, argv, std::getenv("CWG2_EXEC_DIR"), exeDir)};
+    return GameDataPaths{root, cwg2::resolveExecDir(argc, argv, std::getenv("CWG2_EXEC_DIR"), exeDir),
+                         exeDir};
 }
 
 // Validates the root and its required subdirs. Returns exit code 2 (and prints)

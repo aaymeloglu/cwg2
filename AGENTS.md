@@ -118,6 +118,10 @@ mouse and keyboard input unless he agrees. These cover the same ground:
 - A fresh worktree needs an untracked `gamefiles` symlink to the root
   checkout's `gamefiles`, and `CWG2_DATA` set to the root checkout's `iso`
   (absolute path), or corpus tests skip.
+- A worktree checks out the HD videos (`engine/data/video_hd`, Git LFS, 1.1 GB)
+  from the local LFS cache. Create it with `GIT_LFS_SKIP_SMUDGE=1` to leave
+  them as pointers when the lane doesn't touch video: movies are then skipped
+  in a window and the `[hdvideo]` tests skip.
 - Each worktree has its own build directory. Do not copy another worktree's
   `_deps`.
 - Run `ctest --test-dir build -j8` (about 10 s).

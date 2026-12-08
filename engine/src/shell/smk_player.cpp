@@ -46,11 +46,10 @@ SDL_Rect letterbox(SDL_Renderer* renderer, int vw, int vh) {
     return SDL_Rect{(ow - dw) / 2, (oh - dh) / 2, dw, dh};
 }
 
-// av.md's combat-clip contract: centered at the clip's OWN size, no scaling
-// at all (not even a "shrink to fit" — the original never shrinks either,
-// every shipped combat clip is far smaller than the play area) — `scale`
-// (Wave 4 fix, smk_player.h's own citation) reinterprets "own size" as native
-// to the port's 640x480 LOGICAL content rather than raw output pixels.
+// av.md's combat-clip contract: centered at a size from the clip's OWN SMK
+// size, never fitted to the screen (the original never shrinks either; every
+// shipped combat clip is far smaller than the play area). The size is in the
+// port's 640x480 logical units, times `scale` and the owner-ruled 3/2 below.
 SDL_Rect centeredNative(SDL_Renderer* renderer, int vw, int vh, int scale) {
     int ow = 0, oh = 0;
     SDL_RenderGetLogicalSize(renderer, &ow, &oh);
@@ -135,6 +134,7 @@ SmkPlayResult playSmk(const std::filesystem::path& file, const std::filesystem::
     const uint64_t start = SDL_GetTicks64();
     long audioQueued = 0;  // total bytes handed to the device, for the drain clock
     long frame = 0;
+    bool hdShort = false;  // reported the MP4 running out once already
 
     while (video->nextFrame()) {
         if (pollSkip && pollSkip()) {
@@ -151,7 +151,14 @@ SmkPlayResult playSmk(const std::filesystem::path& file, const std::filesystem::
         }
         if (renderer && texture) {
             // Same frame count by construction; should the MP4 run short, its last frame holds.
-            if (hd->nextFrame()) SDL_UpdateTexture(texture.get(), nullptr, hd->pixels(), hd->pitch());
+            if (hd->nextFrame()) {
+                SDL_UpdateTexture(texture.get(), nullptr, hd->pixels(), hd->pitch());
+            } else if (!hdShort) {
+                std::fprintf(stderr, "smk: %s ran out at frame %ld of %ld (%s) — holding the last\n",
+                             hdFile.string().c_str(), frame, video->frameCount(),
+                             hd->failure().empty() ? "ended" : hd->failure().c_str());
+                hdShort = true;
+            }
             SDL_RenderClear(renderer);
             SDL_RenderCopy(renderer, texture.get(), nullptr, &dst);
             SDL_RenderPresent(renderer);
