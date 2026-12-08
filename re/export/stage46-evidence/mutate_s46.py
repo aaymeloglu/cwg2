@@ -1,6 +1,7 @@
 """Mutation check for Stage 46: the main-menu cursor frames (#214), the No Music gate (#184), the casualty
 report's art and Taps and the tent's tune (#182), Ctrl-W (#219) and string 33 (#150). Each mutant must fail a
-test under its filter. #166 (-ffp-contract=off) is a build flag; its evidence is the headless sweep.
+test under its filter. Not covered: playList starting a remembered list after its index (the start needs a
+real audio device; the remembering and nextPlaylistIndex are tested). #166 (-ffp-contract=off) is a build flag; its evidence is the headless sweep.
 Usage: mutate_s46.py <tree> [mutant-name ...]   (no names: every mutant)
 <tree> is a worktree with its own build/. Results append to mutate_s46.log. Run with CWG2_DATA set."""
 import datetime, pathlib, re, subprocess, sys
@@ -35,6 +36,15 @@ TENT_PLAY = "    if (const char* track = musicTrack(side_)) playMusic(ctx, track
 TENT_ID = "    return musicFileForId(side == 0 ? 4 : 3);\n"
 CLOSE = "            ctx.style.resolve(ctx.palette.master());\n            playBattleMusic(ctx, model_.night);\n            return;\n"
 CTRL_W = "                dispatchMenuCommand(ctx, menu_cmd::kWeaponPurchase);\n"
+PLAY_STOP = "    if (musicOff(ctx))\n        ctx.music->stop();\n    else\n        ctx.music->play(track);"
+LIST_STOP = "    if (musicOff(ctx))\n        ctx.music->stop();\n    else if"
+ARMORY = "engine/src/shell/screens/armory_screen.cpp"
+ARMORY_MID = "    playMusicList(ctx, kArmoryMusic);\n"
+OBJ = "    playMusic(ctx, musicFileForId(2));\n"
+MP = "engine/src/shell/music_player.cpp"
+MP_T = "[#music_player_test]"
+REM_PLAY = "    rememberPlaylist();\n    playlist_.clear();\n"
+REM_STOP = "    rememberPlaylist();\n    out_.reset();"
 STR33 = "\"That unit's men could not take any more.\\nThey have all deserted.\""
 
 MUTANTS = {
@@ -50,6 +60,12 @@ MUTANTS = {
     "overlay-close-keeps-music": (BATTLE_T, [(BATTLE, CLOSE, CLOSE.replace("            playBattleMusic(ctx, model_.night);\n", ""))]),
     "ctrl-w-unwired": (ARMORY_T, [(BATTLE, CTRL_W, "")]),
     "ctrl-w-skips-ai-refusal": (ARMORY_T, [(BATTLE, CTRL_W, "                openArmory(ctx, OverlayTransition::kClose);\n")]),
+    "play-music-none-no-stop": (SM_T, [(SM, PLAY_STOP, PLAY_STOP.replace("ctx.music->stop();", "return;"))]),
+    "play-list-none-no-stop": (SM_T, [(SM, LIST_STOP, LIST_STOP.replace("ctx.music->stop();", "return;"))]),
+    "armory-mid-battle-silent": (ARMORY_T, [(ARMORY, ARMORY_MID, "    if (!midBattle_) playMusicList(ctx, kArmoryMusic);\n")]),
+    "objectives-silent": (BATTLE_T, [(BATTLE, OBJ, "")]),
+    "list-not-remembered-on-play": (MP_T, [(MP, REM_PLAY, "    playlist_.clear();\n")]),
+    "list-not-remembered-on-stop": (MP_T, [(MP, REM_STOP, "    out_.reset();")]),
     "string-33-space": (PRES_T, [(PRES, STR33, STR33.replace("\\n", " "))]),
 }
 
