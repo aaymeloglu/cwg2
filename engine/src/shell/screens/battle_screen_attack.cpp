@@ -145,6 +145,10 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
                                       model_.state.moralePool[size_t(model_.state.units[size_t(unitIdx)].side)]);
             }
         }
+        // 0044d2b0's tail, every attack kind. resolveAttack has zeroed the MP, so the attacker is spent.
+        // DEVIATION (#241; deviations.md row 29): the original's tail re-reads a stale
+        // index after a kill earlier in the roster and judges whichever unit slid into this slot.
+        closeOrder(unitIdx);
     } else {
         // The rejection's sound by refusal code (the 00490330 table). Complete
         // feasibility has already run before any approach movement.
