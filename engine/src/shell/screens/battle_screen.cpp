@@ -262,8 +262,8 @@ void BattleScreen::settleAutoSelect(AppContext& ctx) {
     if (aiControlsCurrentSide() || model_.state.units[size_t(*unit)].side != model_.state.currentSide) return;
     if (!unitCycle_.isDone(*unit)) return;
     if (model_.selectedUnit && *model_.selectedUnit != *unit) return;
-    // With nothing selected (the attacker removed by its own attack) the Skip still goes out, and picks
-    // from the head of the queue (deviations.md row 27).
+    // An attacker removed by its own attack is never in the rebuilt queue, so isDone above drops its
+    // Skip: as in the original, where 0044a5d0 does nothing with no selection.
     skipUnit(ctx);
 }
 
