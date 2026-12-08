@@ -1115,7 +1115,8 @@ int main(int argc, char** argv) {
             // duplicate that one byte-for-byte).
             auto pollSkip = [&ctx]() -> bool { return cwg2::pollSkipEvents(ctx.quitRequested); };
 
-            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, /*scale=*/1);
+            cwg2::playSmk(resolved, ctx.paths.hdVideoFor(resolved), ctx.renderer, pollSkip,
+                          /*nativeSize=*/true, /*scale=*/1);
 
             if (ctx.music) ctx.music->resume();
         };

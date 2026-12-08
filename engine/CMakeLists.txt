@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(cwg2 C CXX)
+project(cwg2 C CXX OBJCXX)
 
 # An unset build type compiles with no -O flag, which runs the game 5 to 10 times slower (AI-half
 # ticks of 40-400 ms, a 93 ms unit select; Stage 45 scale measurements). Default to an optimized
@@ -71,6 +71,13 @@ target_include_directories(cwg2_battle PUBLIC src)
 target_compile_options(cwg2_battle PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_battle PUBLIC cwg2_render cwg2_gamedata cwg2_ui cwg2_rules)
 
+# The HD replacement videos (engine/data/video_hd, Git LFS) decode through AVFoundation; ARC owns the
+# Objective-C objects. No SDL here, so tests can use it without a renderer.
+add_library(cwg2_video src/platform/hd_video_reader.mm)
+target_include_directories(cwg2_video PUBLIC src)
+target_compile_options(cwg2_video PRIVATE -Wall -Wextra -fobjc-arc)
+target_link_libraries(cwg2_video PUBLIC "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation")
+
 add_library(cwg2_sdl src/platform/audio_output.cpp)
 target_include_directories(cwg2_sdl PUBLIC src)
 target_compile_options(cwg2_sdl PRIVATE -Wall -Wextra)
@@ -79,7 +86,7 @@ target_link_libraries(cwg2_sdl PUBLIC SDL2::SDL2)
 add_library(cwg2_shell src/shell/screen_manager.cpp src/shell/music_player.cpp src/shell/sfx_player.cpp src/shell/notice.cpp src/shell/confirm_modal.cpp src/shell/resupply_modal.cpp src/shell/prefs.cpp src/shell/save_file.cpp src/shell/battle_restore.cpp src/shell/smk_player.cpp src/shell/input_util.cpp src/shell/combat_log.cpp src/shell/attack_grind.cpp src/shell/screens/intro_screen.cpp src/shell/screens/credits_screen.cpp src/shell/screens/main_menu_screen.cpp src/shell/screens/select_common.cpp src/shell/screens/list_skins.cpp src/shell/screens/scenario_select_screen.cpp src/shell/screens/campaign_select_screen.cpp src/shell/screens/options_screen.cpp src/shell/screens/load_save_screen.cpp src/shell/screens/battle_screen.cpp src/shell/screens/battle_screen_input.cpp src/shell/screens/battle_screen_attack.cpp src/shell/screens/unit_cycle.cpp src/shell/screens/battle_hud.cpp src/shell/screens/briefing_screen.cpp src/shell/screens/battle_handoff.cpp src/shell/screens/report_screen.cpp src/shell/screens/command_tent_screen.cpp src/shell/screens/ai_turn_driver.cpp src/shell/campaign_flow.cpp src/shell/headless_battle.cpp src/shell/screens/campaign_end_screen.cpp src/shell/screens/hospital_report_screen.cpp src/shell/screens/armory_screen.cpp src/shell/screens/armory_paint.cpp)
 target_include_directories(cwg2_shell PUBLIC src)
 target_compile_options(cwg2_shell PRIVATE -Wall -Wextra)
-target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl cwg2_battle cwg2_rules)
+target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl cwg2_video cwg2_battle cwg2_rules)
 
 add_executable(cwg2 src/main.cpp)
 # aiprefs.txt beside the binary, as the original reads it beside Cwg2.exe (resolveExecDir's fallback;
@@ -89,6 +96,8 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/aiprefs.txt ${CMAKE_CURRENT_BINA
 # Civilwar.ini beside it too: 0045ab90 reads the [main] VP constants from the cwd's civilwar.ini
 # (gamedata/vp_rules.h). engine/data/Civilwar.ini is gamefiles/WIN95/Civilwar.ini with LF line endings.
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/Civilwar.ini ${CMAKE_CURRENT_BINARY_DIR}/Civilwar.ini COPYONLY)
+# The HD videos beside the binary too (GameDataPaths::hdVideoDir), linked rather than copied: they are 1.1 GB.
+file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/data/video_hd ${CMAKE_CURRENT_BINARY_DIR}/video_hd SYMBOLIC)
 target_compile_options(cwg2 PRIVATE -Wall -Wextra)
 # Crash-handler backtraces (src/main.cpp crashHandler): keep debug symbols and,
 # on non-Apple, export the dynamic symbol table so backtrace_symbols_fd() can
@@ -127,6 +136,8 @@ add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests
 target_sources(cwg2_tests PRIVATE tests/flee_movement_test.cpp)
 # Stage 45: the campaign soak through the real shell (hidden, [.soak]; see the file head).
 target_sources(cwg2_tests PRIVATE tests/campaign_soak_test.cpp)
+# The HD replacement videos: the reader against a committed fixture, and the 141 videos against their SMKs.
+target_sources(cwg2_tests PRIVATE tests/hd_video_test.cpp)
 # cwg2_shell is the top-level lib the shell tests need; it PUBLIC-links cwg2_ui
 # (which pulls cwg2_render) and cwg2_gamedata, both over cwg2_assets/cwg2_platform,
 # plus cwg2_sdl. Naming it alone (with Catch2) keeps ld from warning about

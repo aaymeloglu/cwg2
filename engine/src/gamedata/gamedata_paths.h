@@ -32,6 +32,13 @@ struct GameDataPaths {
     std::filesystem::path musicDir() const { return root / "MUSIC"; }
     std::filesystem::path soundDir() const { return root / "SOUND"; }
     std::filesystem::path videoDir() const { return root / "VIDEO"; }
+
+    // The HD replacement for a VIDEO/<STEM>.SMK: <execDir>/video_hd/<STEM>.mp4. The build links
+    // engine/data/video_hd (Git LFS) beside the binary; every SMK has one, same stem and frame count.
+    std::filesystem::path hdVideoDir() const { return execDir / "video_hd"; }
+    std::filesystem::path hdVideoFor(const std::filesystem::path& smk) const {
+        return hdVideoDir() / smk.stem().concat(".mp4");
+    }
 };
 
 // The exec dir for GameDataPaths::execDir (#119): `--exec-dir <dir>`, else `envValue` (the caller passes

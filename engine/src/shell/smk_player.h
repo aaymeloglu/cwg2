@@ -26,12 +26,16 @@ struct SmkPlayResult {
 uint64_t videoFrameDeadline(long framesShown, double msPerFrame, uint64_t startTick,
                             uint64_t nowTick, long playedBytes, int bytesPerSec);
 
-// Plays one SMK to `renderer` — own streaming texture at the video's stored
-// frame size, presented at its Y-scale display height (SmkVideo::displayHeight
-// doubles the Smacker Y-scaled modes; INTRO2 is stored 400×148, shown 400×296)
-// centered at the renderer's output size, pacing off the audio
-// clock when the file has a track (videoFrameDeadline) else the
-// file's fps() wall-clock. pollSkip is called between and within frames;
+// Plays one SMK to `renderer`, showing the pictures of its HD replacement
+// `hdFile` (GameDataPaths::hdVideoFor: a Topaz upscale with the same frame
+// count, decoded by HdVideoReader). The SMK still supplies everything else:
+// the sound, the frame count and pacing, and the on-screen size. Frame N of
+// the SMK shows frame N of the MP4, drawn with linear filtering into the rect
+// the SMK's own size gives: its stored width at its Y-scale display height
+// (SmkVideo::displayHeight doubles the Smacker Y-scaled modes; INTRO2 is
+// stored 400×148, shown 400×296), centered at the renderer's output size.
+// Pacing follows the audio clock when the file has a track
+// (videoFrameDeadline), else the file's fps() wall-clock. pollSkip is called between and within frames;
 // returning true stops playback (the caller decides what counts as a skip —
 // typically any key or mouse click). Blocking is intentional: it mirrors the
 // original's private pump (video_EnterVideoMode 00403aa0), and the shell's app
@@ -60,18 +64,21 @@ uint64_t videoFrameDeadline(long framesShown, double msPerFrame, uint64_t startT
 // IntroScreen's own nativeSize=false call, and any nativeSize=true call that
 // doesn't pass one, byte-identical to pre-fix behavior.
 //
-// A missing/corrupt file returns {.fileMissing=true} without throwing — the
-// intro skips such videos silently (the original tolerates missing videos,
-// av.md). If the audio device won't open, playback continues muted on the
-// wall clock (audio is optional in the shell). Palette bracket: each frame's
-// palette lives on the video's own texture; the caller's framebuffer palette is
+// A missing/corrupt SMK, or (with a renderer) an HD file that won't open — a
+// Git LFS pointer before `git lfs pull` — returns {.fileMissing=true} without
+// throwing, with a line on stderr; the intro skips such videos silently (the
+// original tolerates missing videos, av.md). If the audio device won't open,
+// playback continues muted on the wall clock (audio is optional in the shell).
+// The movie draws to its own texture, so the caller's framebuffer palette is
 // untouched (video_ExitVideoMode 004040f0 semantics fall out of the design —
 // the next screen's enter() reinstalls its own palette).
 //
-// renderer == nullptr is decode-only: every frame is decoded (audio still
-// queued/paced) but nothing is drawn, for headless "does it decode" checks.
-SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
-                      std::function<bool()> pollSkip, bool nativeSize = false, int scale = 1);
+// renderer == nullptr is decode-only: every SMK frame is decoded (audio still
+// queued/paced) but nothing is drawn and `hdFile` is not opened, for headless
+// "does it decode" checks.
+SmkPlayResult playSmk(const std::filesystem::path& file, const std::filesystem::path& hdFile,
+                      SDL_Renderer* renderer, std::function<bool()> pollSkip,
+                      bool nativeSize = false, int scale = 1);
 
 // Pure center-rect math for the nativeSize combat-clip path (av.md's
 // video_PlaySmkFile pin: centered, unscaled, at the clip's own size —
