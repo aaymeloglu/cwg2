@@ -22,7 +22,7 @@ struct ZocFixture {
     TerrFxTable terrain;
     BattleState state;
 
-    explicit ZocFixture(int move2 = 1) {
+    explicit ZocFixture(int move2 = 1, int form = 1, int attack = 2) {
         types.header = {"ID", "Class", "MP", "Stack", "Form Change", "ZOC", "Charge?"};
         types.rows = {{"9001","1","4","1","1","0","1"},
                       {"9002","1","4","1","1","1","1"},
@@ -43,7 +43,8 @@ struct ZocFixture {
             row[0] = std::to_string(id); row[1] = "Terrain";
             row[2] = std::to_string(cls); row[3] = std::to_string(formation);
             row[4] = "Terrain"; row[6] = std::to_string(id == 2 ? move2 : 1);
-            row[7] = "1"; row[8] = "2"; row[9] = "3"; row[10] = "1"; row[11] = "1";
+            row[7] = std::to_string(form); row[8] = std::to_string(attack);
+            row[9] = "3"; row[10] = "1"; row[11] = "1";
             row[27] = "Terrain"; row[28] = "Terrain";
             for (size_t i = 0; i < row.size(); ++i) tsv += row[i] + (i + 1 == row.size() ? "\n" : "\t");
         }
@@ -444,4 +445,94 @@ TEST_CASE("Movement preserves ordered origin stack on undo and validates terrain
         CHECK(evaluateMoveStep(invalid.state, 0, invalid.types, invalid.map, invalid.tiles, invalid.terrain,
                                invalid.trans, {101,102,101,30}).admission == MoveAdmission::blocked);
     }
+}
+
+// ---- Stage 45: 0044a670 and the order tails' MP write (stage45-pins-unit-cycling.md Q10, Q11) ----
+
+namespace {
+RuleTables tablesOf(const ZocFixture& f, const SpreadTable& weapons = rules_test::emptyWeaponTable()) {
+    return {f.types, weapons, f.map, f.tiles, f.terrain, f.trans};
+}
+bool canAct(ZocFixture& f, int mp) {
+    f.state.units[0].mp = mp;
+    return unitCanStillAct(f.state, 0, tablesOf(f));
+}
+}  // namespace
+
+TEST_CASE("0044a670: a unit with no MP can do nothing; one with MP and nothing in reach cannot either",
+          "[stage45][tail]") {
+    ZocFixture f(/*move2=*/1, /*form=*/0, /*attack=*/0);
+    f.corridor({101});  // every neighbour unresolved
+    CHECK_FALSE(canAct(f, 0));
+    CHECK_FALSE(canAct(f, 4));
+    f.corridor({101, 102});
+    CHECK_FALSE(canAct(f, 0));  // MP 0 returns before any cost is read
+    CHECK(canAct(f, 4));
+}
+
+TEST_CASE("0044a670: the Attack and Form costs on the unit's own hex count when they lie in 1..MP",
+          "[stage45][tail]") {
+    SECTION("Attack (+0x18)") {
+        ZocFixture f(1, /*form=*/0, /*attack=*/3);
+        f.corridor({101});
+        CHECK(canAct(f, 3));
+        CHECK_FALSE(canAct(f, 2));
+    }
+    SECTION("Form (+0x14), with no Form Change capability test") {
+        ZocFixture f(1, /*form=*/3, /*attack=*/0);
+        f.corridor({101});
+        f.state.units[0].unitTypeIdx = 2;  // "Form Change" 0
+        f.state.units[0].formation = 0;
+        CHECK(canAct(f, 3));
+        CHECK_FALSE(canAct(f, 2));
+    }
+}
+
+TEST_CASE("0044a670: the Attack cost carries the hex's .TMD term for the unit's own weapon Range",
+          "[stage45][tail]") {
+    ZocFixture f(1, /*form=*/0, /*attack=*/1);
+    f.corridor({101});
+    f.map.terrainMods = {TerrainMod{{0, 0, 2, 0, 0}}};  // Attack +2, for a Range 0 weapon only (00414bc0)
+    f.hex(101).terrModIdx = 0;
+    f.state.units[0].mp = 2;
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range"};
+    weapons.rows = {{"1", "0"}, {"2", "5"}};
+    f.state.units[0].weaponIdx = 0;
+    CHECK_FALSE(unitCanStillAct(f.state, 0, tablesOf(f, weapons)));  // 1 + 2 > MP 2
+    f.state.units[0].weaponIdx = 1;
+    CHECK(unitCanStillAct(f.state, 0, tablesOf(f, weapons)));        // no term: 1 <= 2
+}
+
+TEST_CASE("0044a670: a neighbour counts when the step onto it costs 1..MP (00414e30: terrain, climb, enemy)",
+          "[stage45][tail]") {
+    ZocFixture f(/*move2=*/3, /*form=*/0, /*attack=*/0);
+    f.corridor({101, 102});
+    f.setTile(102, 2);  // Move 3
+    CHECK(canAct(f, 3));
+    CHECK_FALSE(canAct(f, 2));
+    f.hex(102).elevGrid = 1;  // the climb adds the rise
+    CHECK_FALSE(canAct(f, 3));
+    CHECK(canAct(f, 4));
+    f.add(102);  // an enemy on it: 00414e30 zeroes the cost
+    CHECK_FALSE(canAct(f, 4));
+}
+
+TEST_CASE("the order tails zero the leftover MP of a unit that can do nothing more, and only then",
+          "[stage45][tail]") {
+    ZocFixture f(/*move2=*/3, /*form=*/0, /*attack=*/0);
+    f.corridor({101, 102});
+    f.setTile(102, 2);
+    f.state.units[0].mp = 3;
+    BattleState before = f.state;
+    CHECK_FALSE(closeUnitOrder(f.state, 0, tablesOf(f)));  // the step is affordable
+    CHECK(f.state == before);
+    f.state.units[0].mp = 2;
+    before = f.state;
+    CHECK(closeUnitOrder(f.state, 0, tablesOf(f)));
+    CHECK(f.state.units[0].mp == 0);
+    f.state.units[0].mp = 2;
+    CHECK(f.state == before);  // nothing but the MP
+    f.state.units[0].mp = 0;
+    CHECK(closeUnitOrder(f.state, 0, tablesOf(f)));  // already at 0: spent
 }

@@ -358,6 +358,36 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     return {true, ""};
 }
 
+bool unitCanStillAct(const BattleState& state, int unitIdx, const RuleTables& tables) {
+    const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int mp = unit.mp;
+    if (mp == 0) return false;
+    const auto affordable = [mp](int cost) { return cost > 0 && cost <= mp; };
+    const auto ownHex = [&](int TerrFxRow::*field, TerrainModContext ctx) {
+        return terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, field, ctx).total;
+    };
+    if (affordable(ownHex(&TerrFxRow::attack, TerrainModContext{weaponIntCol(unit, weapons, "Range", 0)}))) return true;
+    if (affordable(ownHex(&TerrFxRow::form, {}))) return true;
+    const auto [col, row] = hexColRow(unit.hexId);
+    for (const auto& [nCol, nRow] : hexNeighbors(col, row)) {
+        if (nCol < 0 || nRow < 0) continue;  // 00474650 refuses an off-map neighbour
+        const MoveStepContext step{unit.hexId, hexIdOf(nCol, nRow), unit.hexId, mp};
+        if (evaluateMoveStep(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, step).admission !=
+            MoveAdmission::blocked)
+            return true;
+    }
+    return false;
+}
+
+bool closeUnitOrder(BattleState& state, int unitIdx, const RuleTables& tables) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
+    if (unitCanStillAct(state, unitIdx, tables)) return false;
+    state.units[size_t(unitIdx)].mp = 0;
+    return true;
+}
+
 // ---- The rout flight's movement (Stage 44, #45; pins-rout-target.md §4 and its addendum) ----
 
 namespace {

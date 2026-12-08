@@ -39,6 +39,7 @@
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
 #include "shell/screens/report_screen.h"
+#include "shell/screens/unit_cycle.h"
 #include "shell/screens/battle_screen_input.h"
 #include "ui/menu_bar.h"
 #include "ui/wood_style.h"
@@ -328,6 +329,7 @@ public:
             hud_.setUndoEnabled(!undo_.empty());
             input_.recomputeMoveRange();
             input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
+            input_.closeOrder(unitIdx);
         }
         return r;
     }
@@ -438,6 +440,13 @@ private:
     std::optional<int> findFirstPlayerUnit(int side) const;
     void centerCameraOnFirstPlayerUnit();
     void selectFirstPlayerUnit();
+    // Select Next / Previous Unit (0x9c77 / 0x9c78): the queue's pick, selected and centred.
+    void cycleSelection(UnitCycle::Step step);
+    // Skip Unit (0x9c9e, 0044a5d0): flags the selection done, then Select Next Unit.
+    void skipUnit(AppContext& ctx);
+    // #165: issues the Skip an order's tail asked for (BattleScreenInput::pendingAutoSkip) once no
+    // modal or move animation is in the way.
+    void settleAutoSelect(AppContext& ctx);
     // Select `unitIdx` as the shell's funnel does: model selection, panel (noteSelection), move shading.
     void selectUnit(int unitIdx);
 
@@ -482,6 +491,8 @@ private:
     // dispatch switch stays out of handleEvent's already-long body.
     void toggleMenuBar();
     void dispatchMenuCommand(AppContext& ctx, int command);
+    // The body of handleEvent: the modal, menu, key and mouse routing.
+    void routeEvent(AppContext& ctx, const UiEvent& e);
     // Stage 9 Task 4: true while ANY modal/overlay owns input -- the belt-
     // and-suspenders gate save/save-as/load's own dispatch cases check
     // before acting. Most of these (turnModal_/confirmModal_/
@@ -880,6 +891,8 @@ private:
     // reset are all BattleScreen-only concerns the extraction didn't touch).
     UndoStack undo_;
     std::optional<MoveAnimation> moveAnim_;
+    // The unit queue Select Next / Previous / Skip walk (unit_cycle.h). Not saved.
+    UnitCycle unitCycle_;
 
     // Stage 6 Task 10 Commit D: the combat lane's own RNG seam (this
     // class's own constructor citation covers why it's a concrete StdRng,

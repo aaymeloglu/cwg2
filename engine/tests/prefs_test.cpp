@@ -26,6 +26,8 @@ void checkCapturedDefaults(const Prefs& p) {
     CHECK(p.soundFx);
     CHECK(p.videoClips);
     CHECK_FALSE(p.turnSeparators);
+    // 49f44d sets [0x5f3e05] = 1, then 004855a0 reads the shipped flags.cfg over it: byte 0x15 = 0
+    // (stage45-pins-unit-cycling.md A1).
     CHECK_FALSE(p.autoSelectNextUnit);
     CHECK(p.autoResolutionSwitching);
     CHECK(p.scrollSpeed == 0);
@@ -125,4 +127,19 @@ TEST_CASE("out-of-range and non-numeric values fall back per key") {
     CHECK(p.soundFx);                              // "maybe" -> default true
     CHECK(p.scrollSpeed == Prefs::kMaxSpeed);      // clamped to 150
     CHECK(p.moveSpeed == 0);                       // clamped up to 0
+}
+
+TEST_CASE("Stage 45: Auto-Select Next Unit defaults off, and a file's own value survives", "[stage45][auto]") {
+    TempDir tmp{"prefs_autoselect"};
+    const auto loadText = [&](const char* name, const char* text) {
+        const auto path = tmp / name;
+        {
+            std::ofstream out(path);
+            out << text;
+        }
+        return Prefs::load(path);
+    };
+    CHECK_FALSE(loadText("absent.ini", "soundFx=1\n").autoSelectNextUnit);  // the key missing: off, as shipped
+    CHECK_FALSE(loadText("off.ini", "autoSelectNextUnit=0\n").autoSelectNextUnit);
+    CHECK(loadText("on.ini", "autoSelectNextUnit=1\n").autoSelectNextUnit);
 }

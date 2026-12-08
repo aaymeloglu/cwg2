@@ -89,7 +89,7 @@ TEST_CASE("#76 No keeps the unit and its undoable move, then plays the move voic
     CHECK(movementVoices(s) == voices + 1);
 }
 
-TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, selection cleared", "[stage38-c]") {
+TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, the next unit selected", "[stage38-c]") {
     Harness h;
     BattleScreen s(makeExitModel(true));
     enterAndSelect(s, h, 505);
@@ -108,8 +108,8 @@ TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, selection c
     CHECK(st.vpAccrued[0] == vp[0] + 40);
     CHECK(st.vpHexValue[0] == st.vpAccrued[0]);
     CHECK(s.undoEmpty());
-    CHECK_FALSE(s.model().selectedUnit);
-    CHECK(s.hud().lastSelected(0).value_or(-1) < 0);
+    CHECK(s.model().selectedUnit == 2);  // #175: the queue's next unit, the one at 808
+    CHECK(s.hud().lastSelected(0) == 2);
     CHECK_FALSE(s.moveAnimating());
     CHECK(movementVoices(s) == voices);  // 45cb26: no tail voice
     CHECK_FALSE(s.overlayOpen());        // the side still has a unit

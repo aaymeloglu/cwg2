@@ -5132,6 +5132,26 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a FAILING confirm commits 'B' -- outco
     CHECK_FALSE(rec.noticeShown);  // 'B' has no result modal (orders.md's own effects table)
 }
 
+TEST_CASE("Stage 45: the Rally tail flags the unit done in the unit queue, rallied or not", "[stage45][tail]") {
+    for (const int stat9 : {99, 1}) {  // the ladder succeeds ('Y', 0044c850) or fails ('B', 0044ca90)
+        CAPTURE(stat9);
+        Harness h(kWeaponText, kUnitTypeTextWithMp);
+        RecordingScreenManager rec;
+        h.ctx.screens = &rec;
+        BattleScreen s(makeRoutedRallyModel());
+        enterAndSelectRoutedUnit(s, h.ctx, stat9, /*mp=*/5, /*moralePool=*/1000);
+        const auto& entries = BattleScreenTestApi::unitCycleForTest(s).entries();
+        REQUIRE(entries.size() == 1);
+        REQUIRE(entries[0].unitIdx == 0);
+        clickConfedModeIcon(s, h.ctx);
+        REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
+        CHECK_FALSE(entries[0].done);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+        REQUIRE(s.model().state.units[0].mp == 0);
+        CHECK(entries[0].done);
+    }
+}
+
 TEST_CASE("Stage 10 Task 12 [INV]: No on the confirm modal leaves state byte-unchanged and logs "
           "nothing") {
     Harness h(kWeaponText, kUnitTypeTextWithMp);
