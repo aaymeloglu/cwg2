@@ -56,7 +56,7 @@ ATTACK_TAIL = "        closeOrder(unitIdx);\n"
 REST_TAIL = "            input_.closeOrder(unitIdx);  // 0044cbf0's tail\n"
 RALLY_TAIL = "            input_.closeOrder(req->unitIdx);  // 0044c850 / 0044ca90's tail (and their 0044a630 at entry)\n"
 SETTLE_WAIT = "    if (anyModalOpen() || !modalQueue_.empty() || moveAnim_ || input_.pendingBoardExit()) return;\n    input_.clearPendingAutoSkip();\n"
-SETTLE_OTHER = "    if (model_.selectedUnit && *model_.selectedUnit != *unit) return;\n    skipUnit(ctx);\n"
+SETTLE_OTHER = "    if (model_.selectedUnit && *model_.selectedUnit != *unit) return;\n"
 AFFORD = "    const auto affordable = [mp](int cost) { return cost > 0 && cost <= mp; };\n"
 ATTACK_COST = '    if (affordable(ownHex(&TerrFxRow::attack, TerrainModContext{weaponIntCol(unit, weapons, "Range", 0)}))) return true;\n'
 FORM_COST = "    if (affordable(ownHex(&TerrFxRow::form, {}))) return true;\n"
@@ -135,7 +135,7 @@ MUTANTS = {
     "auto-under-walk": (F, [(BATTLE, SETTLE_WAIT, SETTLE_WAIT.replace(" || moveAnim_", ""))]),
     "auto-under-modal": (F, [(BATTLE, SETTLE_WAIT, SETTLE_WAIT.replace("anyModalOpen() || ", ""))]),
     "auto-repeats": (F, [(BATTLE, SETTLE_WAIT, SETTLE_WAIT.replace("    input_.clearPendingAutoSkip();\n", ""))]),
-    "auto-overrides-new-selection": (F, [(BATTLE, SETTLE_OTHER, "    skipUnit(ctx);\n")]),
+    "auto-overrides-new-selection": (F, [(BATTLE, SETTLE_OTHER, "")]),
     # Undo's clear and settleAutoSelect's done test each cover an undone order, so each alone survives
     # (run once: both did); the pair is the gate.
     "auto-survives-undo": (F, [(BATTLE, UNDO_SKIP, ""), (BATTLE, SETTLE_DONE, "")]),
