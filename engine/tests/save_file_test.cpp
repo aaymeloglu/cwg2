@@ -321,6 +321,36 @@ TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
     }
 }
 
+// Stage 45: the numbered sections ("[unit 1]") are looked up through one index per record kind, not a
+// scan of the file per record (a late-campaign load was quadratic). The lookup keeps IniDoc::section's
+// answers: headers match without case, and a missing record is refused. A duplicate never reaches it.
+TEST_CASE("numbered save sections: case-blind headers; a duplicate or a missing one is refused") {
+    const SaveGame sg = makeFixtureSave();
+    const std::string source = writeSaveText(sg);
+    std::string error;
+
+    std::string upper = source;
+    const auto unit1 = upper.find("[unit 1]");
+    REQUIRE(unit1 != std::string::npos);
+    upper.replace(unit1, 8, "[UNIT 1]");
+    const auto fromUpper = parseSaveText(upper, &error);
+    INFO(error);
+    REQUIRE(fromUpper.has_value());
+    CHECK(*fromUpper == sg);
+
+    // A second [unit 1] is refused before the lookup (the parser's duplicate-section check).
+    const auto unit0 = source.find("[unit 0]");
+    REQUIRE(unit0 != std::string::npos);
+    const std::string body0 = source.substr(unit0 + 8, unit1 - (unit0 + 8));
+    CHECK_FALSE(parseSaveText(source + "\n[unit 1]" + body0, &error));
+    CHECK(error.find("duplicate") != std::string::npos);
+
+    std::string missing = source;
+    missing.replace(unit1, 8, "[unix 1]");
+    CHECK_FALSE(parseSaveText(missing, &error));
+    CHECK(error.find("unit 1") != std::string::npos);
+}
+
 TEST_CASE("shared restore validates references and complete RNG before publishing a battle") {
     const SaveGame valid = makeFixtureSave();
     REQUIRE_NOTHROW(restoreBattle(valid, makeFixtureScenarioSet(), kFixtureTileInfo));

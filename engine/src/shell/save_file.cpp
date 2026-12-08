@@ -140,6 +140,12 @@ bool hasSection(const IniDoc& root, const std::string& name) {
     return !root.sections(name).empty();
 }
 
+// ASCII lower-case, the fold equalsIgnoreCase (parse_util.h) compares under.
+std::string toLowerAscii(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
 // The numbered-section shape every repeated record uses: "[<prefix> <i>]".
 template <typename T, typename WriteFn>
 void writeNumberedSections(std::ostringstream& out, const std::string& prefix, const std::vector<T>& items,
@@ -151,7 +157,21 @@ template <typename T, typename ParseFn>
 std::vector<T> parseNumberedSections(const IniDoc& root, const std::string& prefix, int count, ParseFn parse) {
     std::vector<T> out;
     out.reserve(static_cast<size_t>(std::max(count, 0)));
-    for (int i = 0; i < count; ++i) out.push_back(parse(root.section(prefix + " " + std::to_string(i))));
+    // One pass over the file's sections, then a lookup per record. IniDoc::section scans every
+    // section per call, which made a late-campaign load quadratic: a 3.8 MB save (3,067 army orgs,
+    // 6,281 leaders) took over 5 s to parse. Same answer as section(): the first section of a name,
+    // matched without case; a missing one throws there.
+    std::unordered_map<std::string, const IniDoc*> byName;
+    const std::string lead = toLowerAscii(prefix) + " ";
+    for (const IniDoc& c : root.children) {
+        std::string name = toLowerAscii(c.sectionName);
+        if (name.compare(0, lead.size(), lead) == 0) byName.emplace(std::move(name), &c);  // emplace keeps the first
+    }
+    for (int i = 0; i < count; ++i) {
+        const std::string name = prefix + " " + std::to_string(i);
+        const auto it = byName.find(toLowerAscii(name));
+        out.push_back(parse(it != byName.end() ? *it->second : root.section(name)));
+    }
     return out;
 }
 
