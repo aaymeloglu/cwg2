@@ -596,8 +596,9 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
     brief->setObjectivesReportMode(
         [this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
     brief->enter(ctx);
-    // The tent's hotspot 0x67 (004caeb0) and menu command 0x9ca1 (004d03b0) enter 0x3e0 through
-    // state_ChangePhase, which plays id 2 (Batcry_F) there as before the battle (0043cce0; #185).
+    // The tent's hotspot 0x67 (004caeb0) and menu command 0x9ca1 (004d03b0, push 0x3e0 at 4d141d) enter
+    // 0x3e0 through state_ChangePhase, which plays id 2 (Batcry_F) there as before the battle (0043cce0;
+    // #185).
     playMusic(ctx, musicFileForId(2));
     overlay_ = std::move(brief);
 }

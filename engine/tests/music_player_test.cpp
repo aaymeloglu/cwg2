@@ -256,8 +256,12 @@ TEST_CASE("Stage 46: a list keeps the index it was left at, so the battle's tune
     CHECK(l.resumeIndexForTest(battle) == 0);
     CHECK_FALSE(l.resumeIndexForTest(armory));
 
-    // The restart point is the entry after the one left (nextPlaylistIndex from it).
+    // The restart point is the entry after the one left (nextPlaylistIndex from it). On MUSIC.TXT's
+    // Union scroll row (id 15) a tent visit during the first tune resumes on its Silence entry, as the
+    // original's one bump on re-entering the battle does.
+    const std::vector<std::string> union15{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV",
+                                           "SILENCE.WAV",  "JOHNY.WAV",   "SILENCE.WAV"};
     const auto ok = [](const std::string&) { return MusicPlayer::LoadResult::kOk; };
-    CHECK(MusicPlayer::nextPlaylistIndex(battle, std::size_t{2}, ok) == 0u);
-    CHECK(MusicPlayer::nextPlaylistIndex(battle, std::size_t{0}, ok) == 1u);
+    CHECK(MusicPlayer::nextPlaylistIndex(union15, std::size_t{0}, ok) == 1u);
+    CHECK(MusicPlayer::nextPlaylistIndex(union15, std::size_t{5}, ok) == 0u);
 }

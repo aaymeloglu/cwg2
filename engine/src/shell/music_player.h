@@ -38,11 +38,14 @@ namespace cwg2 {
 //     3rd tune and having a LATER, unrelated id's rotation pick up from that
 //     same stale index -- is an emergent quirk of sharing one counter across
 //     every music id, not a design worth replicating. JUDGED divergence,
-//     cited here. Within one list the original's counter does carry over:
-//     each audio_PlayMusicId call bumps it, so a battle's scroll tunes go on
-//     with the next tune after a tent or report visit. The player keeps each
-//     list's last index when it leaves the list (resumeIndex_), and playList
-//     starts a list it has played before at the entry after it.
+//     cited here. Within one list the counter does carry over: 004aff50 bumps
+//     it only for a multi-tune id, so a single-tune overlay (the tent's 3/4,
+//     Taps 6, the objectives' 2) leaves it alone, and re-entering the battle
+//     bumps it once. The battle's list therefore goes on at the entry after
+//     the one it left, which after a tune is the Silence.wav that follows it
+//     (as in the original; a harmless quirk). The player keeps each list's
+//     index when it leaves the list (resumeIndex_), and playList starts a
+//     list it has played before at the entry after it.
 //
 // Constructible without SDL — the audio device is created only on the first
 // successful play()/playList(), so tests can exercise the missing-file path
