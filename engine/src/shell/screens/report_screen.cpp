@@ -7,8 +7,6 @@
 #include "platform/framebuffer.h"
 #include "render/blit.h"
 #include "render/palette.h"
-#include "shell/music_player.h"
-#include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
@@ -78,9 +76,9 @@ Rect ReportScreen::doneButtonRect() { return kDoneRect; }
 
 std::string ReportScreen::backdropArtName(ReportMode mode, const std::optional<BattleGrade>& grade, int side,
                                           bool secondStage) {
-    // Mid-battle casualty report: hospital.lbm (state.md:485). The original's 0x3dc loads gameover.lbm
-    // instead (pins-screens.md D4, filed, not ported here).
-    if (mode == ReportMode::kMidBattle) return "HOSPITAL.LBM";
+    // Mid-battle casualty report: 0x3dc's wndproc 0042cdd0 decodes gameover.lbm on WM_CREATE (capture 45
+    // matches it; pins-screens.md D4, #182). HOSPITAL.LBM is the 0x3d8 Field Hospital Recovery Report's.
+    if (mode == ReportMode::kMidBattle) return "GAMEOVER.LBM";
 
     // 0042d020 WM_CREATE (pins-screens.md §2.2): outcome 3 -> draw.lbm; a Confederate win -> rebwin.lbm
     // for a Confederate player, unondef.lbm for a Union one; a Union win -> rebdef.lbm / unonwin.lbm.
@@ -98,8 +96,9 @@ std::string ReportScreen::backdropArtName(ReportMode mode, const std::optional<B
 }
 
 const char* ReportScreen::musicTrack(ReportMode mode, const std::optional<BattleGrade>& grade, int side) {
-    // The casualty report's id 6 (Taps.wav) is not wired (pins-screens.md D3; issue draft).
-    if (mode == ReportMode::kMidBattle) return nullptr;
+    // The casualty report: state_ChangePhase (0043cce0) plays id 6, Taps.wav, on entering 0x3dc
+    // (pins-screens.md §3, #182). Leaving it re-enters the tent or the battle, which play their own.
+    if (mode == ReportMode::kMidBattle) return musicFileForId(6);
     // 0042d020 WM_CREATE: a draw plays 11; otherwise by side and outcome, 8 Dixie (Rebel Victory) / 10
     // (Rebel Defeat) for a Confederate player, 7 Batlhymn (Union Victory) / 9 (Union Defeat) for a Union
     // one. MUSIC.TXT maps 9, 10 and 11 all to Johnysad.wav.
@@ -189,16 +188,9 @@ void ReportScreen::enter(AppContext& ctx) {
     ctx.style.resolve(ctx.palette.master());
     loadBackdrop(ctx, backdropArtName(inputs_.mode, inputs_.grade, inputs_.side));
 
-    // The result screen starts its own music (0042d020 WM_CREATE; 0043cce0 skips 0x3d7). "No Music" is
-    // silence, the audio_PlayMusicFile (004b0060) gate BattleScreen::playBattleMusic also follows.
-    if (ctx.music) {
-        if (const char* track = musicTrack(inputs_.mode, inputs_.grade, inputs_.side)) {
-            if (ctx.prefs && ctx.prefs->music == MusicMode::None)
-                ctx.music->stop();
-            else
-                ctx.music->play(track);
-        }
-    }
+    // The result screen starts its own music (0042d020 WM_CREATE; 0043cce0 skips 0x3d7); the casualty
+    // report's is 0043cce0's id 6.
+    if (const char* track = musicTrack(inputs_.mode, inputs_.grade, inputs_.side)) playMusic(ctx, track);
 
     if (ctx.cursor) ctx.cursor->setShape(0);  // hand cursor, select-screen convention
 }

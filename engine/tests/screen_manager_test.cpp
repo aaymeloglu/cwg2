@@ -3,7 +3,10 @@
 #include <string>
 #include <vector>
 
+#include "shell/music_player.h"
+#include "shell/prefs.h"
 #include "shell/screen_manager.h"
+#include "shell_test_util.h"
 
 using namespace cwg2;
 
@@ -222,4 +225,49 @@ TEST_CASE("Stage 39: musicFileForId reads MUSIC.TXT's one-tune rows; list ids an
     CHECK(std::string(musicFileForId(12)) == "GRACE.WAV");
     CHECK(std::string(musicFileForId(14)) == "NIGHT.WAV");
     for (int id : {-1, 13, 15, 18, 19}) CHECK(musicFileForId(id) == nullptr);
+}
+
+TEST_CASE("Stage 46: No Music stops instead of starting, for every phase track and screen tune (004b0060, "
+          "004afa10; #184)") {
+    // A player over an empty directory self-disables when asked to play (the file load fails before any
+    // audio device), and stays enabled after a stop().
+    cwg2::test::TempDir dir("stage46_no_music");
+    const auto missing = dir.path() / "no-such-music-subdir";
+    Prefs prefs;
+    AppContext ctx{};
+    ctx.prefs = &prefs;
+
+    // The menu phases: ScreenManager's phase track.
+    for (MusicMode mode : {MusicMode::Historical, MusicMode::None}) {
+        prefs.music = mode;
+        MusicPlayer music(missing);
+        ctx.music = &music;
+        ScreenManager sm = makeStubManager();
+        sm.requestPhase(GamePhase::MainMenu);
+        sm.applyPending(ctx);
+        CHECK(music.enabled() == (mode == MusicMode::None));
+        CHECK(music.playing().empty());
+    }
+
+    // The screens' own tunes go through the same gate.
+    for (MusicMode mode : {MusicMode::Alternate, MusicMode::None}) {
+        prefs.music = mode;
+        MusicPlayer one(missing), list(missing);
+        ctx.music = &one;
+        playMusic(ctx, musicFileForId(6));
+        CHECK(one.enabled() == (mode == MusicMode::None));
+        ctx.music = &list;
+        playMusicList(ctx, {"INTMUSIC.WAV", "BATLCRY.WAV"});
+        CHECK(list.enabled() == (mode == MusicMode::None));
+    }
+
+    // An empty list stops; no player is a no-op.
+    prefs.music = MusicMode::Historical;
+    MusicPlayer empty(missing);
+    ctx.music = &empty;
+    playMusicList(ctx, {});
+    CHECK(empty.enabled());
+    ctx.music = nullptr;
+    playMusic(ctx, "TAPS.WAV");
+    playMusicList(ctx, {"TAPS.WAV"});
 }

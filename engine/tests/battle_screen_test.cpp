@@ -3854,6 +3854,61 @@ TEST_CASE("Task 13: the tent's casualty and objectives hotspots swap the overlay
     CHECK_FALSE(mgr.lastRequested.has_value());
 }
 
+TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casualty report; closing "
+          "back to the battle re-picks the battle music (0043cce0 cases 0x3d2/0x3dc, 004ddd40; #182)") {
+    CHECK(std::string(CommandTentScreen::musicTrack(0)) == "DIXIE_C.WAV");  // id 4, Rebel Command Tent
+    CHECK(std::string(CommandTentScreen::musicTrack(1)) == "BATCRY_C.WAV");  // id 3, Union Command Tent
+
+    // As the W1-D music cases above: a player over an empty directory self-disables on any play, and
+    // stays enabled when nothing is asked of it. Each step swaps in a fresh player.
+    Harness h;
+    Prefs prefs;
+    prefs.music = MusicMode::Historical;
+    h.ctx.prefs = &prefs;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    TempDir dir("stage46_overlay_music");
+    auto fresh = [&] { return std::make_unique<MusicPlayer>(dir / "no-such-music-subdir"); };
+
+    auto tentMusic = fresh();
+    h.ctx.music = tentMusic.get();
+    const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.overlayOpen());
+    CHECK_FALSE(tentMusic->enabled());  // the tent started its tune
+
+    auto taps = fresh();
+    h.ctx.music = taps.get();
+    const Rect cas = CommandTentScreen::hotspotRect(TentHotspot::kCasualty);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
+    CHECK_FALSE(taps->enabled());  // the casualty report started Taps
+
+    auto backToTent = fresh();
+    h.ctx.music = backToTent.get();
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the report: back to the tent
+    REQUIRE(s.overlayOpen());
+    CHECK_FALSE(backToTent->enabled());  // the tent's tune again
+
+    auto battle = fresh();
+    h.ctx.music = battle.get();
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // the tent's "return to game"
+    REQUIRE_FALSE(s.overlayOpen());
+    CHECK_FALSE(battle->enabled());  // the battle's scroll tunes again
+
+    // Under No Music none of them plays: each stops instead, which leaves the player enabled.
+    prefs.music = MusicMode::None;
+    auto silent = fresh();
+    h.ctx.music = silent.get();
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(silent->enabled());
+    h.ctx.music = nullptr;
+}
+
 TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then the main menu") {
     Harness h;
     RecordingScreenManager mgr;

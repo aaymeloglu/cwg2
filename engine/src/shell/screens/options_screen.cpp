@@ -216,9 +216,11 @@ void OptionsScreen::commit(AppContext& ctx) {
         *ctx.prefs = work_;
         ctx.prefs->save(ctx.prefsPath);  // best-effort; a save failure is silent
     }
-    // Music-safe: we do NOT restart the menu track here (Options keeps whatever
-    // is playing — phaseMusic returns nullptr for Options). Applying the music
-    // *choice* live is a Task 21+ concern; committing it to Prefs is enough now.
+    // The music choice takes effect on the way back: the select screen's phaseMusic goes
+    // through playMusic, which stops the music under No Music and otherwise restarts id 1
+    // (Johny). ui_OptionsDlgProc (004d3150) does the same outside a battle as each radio
+    // is clicked: 0x4ee only clears the flag, so the stream pump starves; 0x4ef/0x4f1/0x4f2
+    // play id 1 (id 0x13 in a battle, unreachable here: Options opens from the select screens).
     if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
 }
 

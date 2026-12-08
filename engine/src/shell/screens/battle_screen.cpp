@@ -454,16 +454,9 @@ void BattleScreen::playBattleMusic(AppContext& ctx, bool night) {
     // via playList() (battleMusicList's own citation). GamePhase::Battle has no phaseMusic row
     // (screen_manager.cpp) because the choice needs side, night and pref. Keyed on playerSide, the
     // HUMAN's army, not currentSide (the opening side, which may be either army).
+    // battleMusicList is empty under No Music, and playMusicList stops on an empty list.
     const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
-    const std::vector<std::string> list = battleMusicList(night, model_.playerSide, music);
-    // An empty list (MusicMode::None) is TOTAL SILENCE (audio_PlayMusicFile 004b0060's gate): an
-    // explicit stop(), since playList({}) is a no-op that would leave the briefing's music running.
-    // A list already playing is left alone, as 004aff71 returns on an unchanged music id.
-    if (list.empty()) {
-        ctx.music->stop();
-    } else if (ctx.music->playlist() != list) {
-        ctx.music->playList(list);
-    }
+    playMusicList(ctx, battleMusicList(night, model_.playerSide, music));
 }
 
 ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) const {
@@ -853,10 +846,14 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
             return;
         case OverlayTransition::kClose:
             // Back to the battle: drop the overlay and restore the battle's
-            // own palette (the overlay installed its backdrop's).
+            // own palette (the overlay installed its backdrop's). The original
+            // leaves the tent and the reports through 004ddd40, which re-enters
+            // 0x3a0/0x3a1: state_ChangePhase (0043cce0) re-picks the battle
+            // music there, replacing the tent's tune or Taps (#182).
             overlay_.reset();
             ctx.palette.setMaster(battlePalette_);
             ctx.style.resolve(ctx.palette.master());
+            playBattleMusic(ctx, model_.night);
             return;
         case OverlayTransition::kOpenTent:
             openCommandTent(ctx);

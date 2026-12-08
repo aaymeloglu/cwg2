@@ -4,6 +4,7 @@
 
 #include "shell/music_player.h"
 #include "shell/notice.h"
+#include "shell/prefs.h"
 
 namespace cwg2 {
 
@@ -80,6 +81,26 @@ const char* phaseMusic(GamePhase p) {
     return nullptr;
 }
 
+namespace {
+bool musicOff(const AppContext& ctx) { return ctx.prefs && ctx.prefs->music == MusicMode::None; }
+}  // namespace
+
+void playMusic(AppContext& ctx, const std::string& track) {
+    if (!ctx.music) return;
+    if (musicOff(ctx))
+        ctx.music->stop();
+    else
+        ctx.music->play(track);  // no-op when this track is already playing
+}
+
+void playMusicList(AppContext& ctx, const std::vector<std::string>& tracks) {
+    if (!ctx.music) return;
+    if (musicOff(ctx) || tracks.empty())
+        ctx.music->stop();
+    else if (ctx.music->playlist() != tracks)
+        ctx.music->playList(tracks);
+}
+
 ScreenManager::ScreenManager(Factory f) : factory_(std::move(f)) {}
 
 ScreenManager::~ScreenManager() = default;
@@ -116,11 +137,7 @@ void ScreenManager::applyPending(AppContext& ctx) {
 
     // Music trigger fires after enter(): switch only if the phase names a track
     // different from what is already playing (nullptr = keep playing).
-    if (ctx.music) {
-        if (const char* track = phaseMusic(p)) {
-            if (ctx.music->playing() != track) ctx.music->play(track);
-        }
-    }
+    if (const char* track = phaseMusic(p)) playMusic(ctx, track);
 }
 
 Screen* ScreenManager::current() { return current_.get(); }

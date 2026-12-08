@@ -55,6 +55,8 @@ public:
     // ui_CommandTentIdleHandler (004caeb0) loads this painted phase-0x3d2
     // backdrop; cmdmap.lbm belongs to the separate phase-0x3d5 handler.
     static const char* backdropArtName(int side);
+    // The tent's music: MUSIC.TXT id 4 for the Confederates, 3 for the Union.
+    static const char* musicTrack(int side);
     // The code-exact shared 0x3d* "next/done" button (id 0x367, menu.md).
     static Rect doneButtonRect();
 
