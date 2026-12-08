@@ -26,9 +26,9 @@ void checkCapturedDefaults(const Prefs& p) {
     CHECK(p.soundFx);
     CHECK(p.videoClips);
     CHECK_FALSE(p.turnSeparators);
-    // Not the screenshot's (its box is unticked): the binary's first-run default, [0x5f3e05] = 1 at
-    // 49f44d (stage45-pins-unit-cycling.md A1).
-    CHECK(p.autoSelectNextUnit);
+    // 49f44d sets [0x5f3e05] = 1, then 004855a0 reads the shipped flags.cfg over it: byte 0x15 = 0
+    // (stage45-pins-unit-cycling.md A1).
+    CHECK_FALSE(p.autoSelectNextUnit);
     CHECK(p.autoResolutionSwitching);
     CHECK(p.scrollSpeed == 0);
     CHECK(p.moveSpeed == 0);
@@ -63,7 +63,7 @@ TEST_CASE("save then load round-trips every field") {
     w.soundFx = false;
     w.videoClips = false;
     w.turnSeparators = true;
-    w.autoSelectNextUnit = false;  // a file that says 0 keeps 0 against the default of 1
+    w.autoSelectNextUnit = true;
     w.autoResolutionSwitching = false;
     w.scrollSpeed = 75;
     w.moveSpeed = 150;
@@ -81,7 +81,7 @@ TEST_CASE("save then load round-trips every field") {
     CHECK_FALSE(r.soundFx);
     CHECK_FALSE(r.videoClips);
     CHECK(r.turnSeparators);
-    CHECK_FALSE(r.autoSelectNextUnit);
+    CHECK(r.autoSelectNextUnit);
     CHECK_FALSE(r.autoResolutionSwitching);
     CHECK(r.scrollSpeed == 75);
     CHECK(r.moveSpeed == 150);
@@ -129,7 +129,7 @@ TEST_CASE("out-of-range and non-numeric values fall back per key") {
     CHECK(p.moveSpeed == 0);                       // clamped up to 0
 }
 
-TEST_CASE("Stage 45: Auto-Select Next Unit defaults on, and a file that already says 0 keeps 0", "[stage45][auto]") {
+TEST_CASE("Stage 45: Auto-Select Next Unit defaults off, and a file's own value survives", "[stage45][auto]") {
     TempDir tmp{"prefs_autoselect"};
     const auto loadText = [&](const char* name, const char* text) {
         const auto path = tmp / name;
@@ -139,7 +139,7 @@ TEST_CASE("Stage 45: Auto-Select Next Unit defaults on, and a file that already 
         }
         return Prefs::load(path);
     };
-    CHECK(loadText("absent.ini", "soundFx=1\n").autoSelectNextUnit);  // the key missing: the first-run default
+    CHECK_FALSE(loadText("absent.ini", "soundFx=1\n").autoSelectNextUnit);  // the key missing: off, as shipped
     CHECK_FALSE(loadText("off.ini", "autoSelectNextUnit=0\n").autoSelectNextUnit);
     CHECK(loadText("on.ini", "autoSelectNextUnit=1\n").autoSelectNextUnit);
 }

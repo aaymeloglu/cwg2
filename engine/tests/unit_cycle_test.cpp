@@ -14,6 +14,7 @@
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
+#include "shell/screens/load_save_screen.h"
 #include "shell/screens/unit_cycle.h"
 #include "shell_test_util.h"
 #include "ui/menu_bar.h"
@@ -60,6 +61,15 @@ struct ManualHarness : Harness {
     Prefs prefs;
     ManualHarness() {
         prefs.autoSelectNextUnit = false;
+        ctx.prefs = &prefs;
+    }
+};
+
+// The option on (it ships off: Prefs).
+struct AutoHarness : Harness {
+    Prefs prefs;
+    AutoHarness() {
+        prefs.autoSelectNextUnit = true;
         ctx.prefs = &prefs;
     }
 };
@@ -688,11 +698,7 @@ TEST_CASE("#175 No on the board-exit modal keeps the selection and runs the move
 
 TEST_CASE("#165 with Auto-Select on, an order that spends the unit skips to the next one once its walk is over",
           "[stage45][auto]") {
-    Harness h;
-    Prefs prefs;  // the default: on
-    REQUIRE(prefs.autoSelectNextUnit);
-    SECTION("the option read from the prefs") { h.ctx.prefs = &prefs; }
-    SECTION("no prefs in the context: the same default") {}
+    AutoHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
     REQUIRE(s.devIssueMove(5, 9).ok);  // four steps: MP 0
@@ -712,7 +718,7 @@ TEST_CASE("#165 with Auto-Select on, an order that spends the unit skips to the 
 }
 
 TEST_CASE("#165 an order that leaves the unit able to act advances nothing (A3)", "[stage45][auto]") {
-    Harness h;
+    AutoHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
     REQUIRE(s.devIssueMove(5, 7).ok);
@@ -739,7 +745,7 @@ TEST_CASE("#165 with Auto-Select off, a spent unit is flagged and stays selected
 }
 
 TEST_CASE("#165 the Rest and Attack tails skip once their modals are gone", "[stage45][auto]") {
-    Harness h;
+    AutoHarness h;
     BattleModel m = cycleModel();
     m.state.moveUnit(kUnion, 506);
     for (BattleUnit& u : m.state.units) u.supply = 8;
@@ -765,7 +771,7 @@ TEST_CASE("#165 the Rest and Attack tails skip once their modals are gone", "[st
 }
 
 TEST_CASE("#165 a selection the player changed during the walk is left alone", "[stage45][auto]") {
-    Harness h;
+    AutoHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
     REQUIRE(s.devIssueMove(5, 9).ok);
@@ -778,7 +784,7 @@ TEST_CASE("#165 a selection the player changed during the walk is left alone", "
 }
 
 TEST_CASE("#165 nothing advances on the AI's half", "[stage45][auto]") {
-    Harness h;
+    AutoHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
     BattleScreenTestApi::setAiSide(s, 0, true);
@@ -786,4 +792,57 @@ TEST_CASE("#165 nothing advances on the AI's half", "[stage45][auto]") {
     BattleScreenTestApi::setAiSide(s, 0, false);  // were a Skip pending, it would fire now
     s.handleEvent(h.ctx, UiEvent::mouseMove(5, 5));
     CHECK(selected(s) == kA);
+}
+
+TEST_CASE("#165 the option ships off: with no prefs in the context a spent unit stays selected", "[stage45][auto]") {
+    Harness h;
+    REQUIRE_FALSE(Prefs{}.autoSelectNextUnit);
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    s.handleEvent(h.ctx, clickButton(BattleHud::kDigInButtonIndex));
+    s.update(h.ctx, 0.01);
+    CHECK(selected(s) == kA);
+    CHECK(done(s, kA));
+}
+
+TEST_CASE("#165 Undo during the walk takes the order's Skip with it", "[stage45][auto]") {
+    AutoHarness h;
+    BattleScreen s(cycleModel());
+    enterPastModal(s, h);
+    REQUIRE(s.devIssueMove(5, 9).ok);  // spends A
+    s.handleEvent(h.ctx, UiEvent::mouseMove(5, 5));
+    REQUIRE(s.moveAnimating());
+    REQUIRE(done(s, kA));
+    s.handleEvent(h.ctx, clickButton(BattleHud::kUndoButtonIndex));
+    REQUIRE(s.model().state.units[kA].hexId == 505);
+    CHECK(selected(s) == kA);
+    CHECK_FALSE(done(s, kA));
+    s.update(h.ctx, 0.01);
+    CHECK(selected(s) == kA);
+    CHECK_FALSE(done(s, kA));
+}
+
+TEST_CASE("the cycling keys typed into the Save As name field cycle nothing", "[stage45][cycle]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    cwg2::test::RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleModel m = cycleModel();
+    m.set.manifestPath = "SCENARIO/TESTBTL.NSC";
+    BattleScreen s(std::move(m));
+    enterPastModal(s, h);
+    BattleScreenTestApi::unitCycleForTest(s).setDone(kC, true);
+    clickMenu(s, h, menu_cmd::kSaveAs);
+    REQUIRE(s.overlayOpen());
+    const auto* save = dynamic_cast<LoadSaveShellScreen*>(BattleScreenTestApi::overlayForTest(s));
+    REQUIRE(save);
+    const std::string before = save->nameText();
+    CHECK(press(s, h, "npsc=-") == std::vector<int>(6, kA));
+    CHECK(save->nameText() == before + "npsc=-");
+    CHECK(queueOf(s) == std::vector<int>{kA, kD, kC, kB});
+    CHECK_FALSE(done(s, kA));
+    CHECK_FALSE(done(s, kD));
+    CHECK(done(s, kC));
+    CHECK_FALSE(done(s, kB));
 }

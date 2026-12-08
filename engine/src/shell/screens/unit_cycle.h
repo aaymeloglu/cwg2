@@ -39,6 +39,7 @@ public:
     std::optional<int> pick(std::optional<int> selected, Step step) const;
 
     bool contains(int unitIdx) const { return find(unitIdx) >= 0; }
+    bool isDone(int unitIdx) const;
     // 0044a630 / Skip set the flag, Undo clears it (Q9). Nothing for a unit outside the queue.
     void setDone(int unitIdx, bool done);
     const std::vector<Entry>& entries() const { return entries_; }

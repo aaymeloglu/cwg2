@@ -62,8 +62,10 @@ ATTACK_COST = '    if (affordable(ownHex(&TerrFxRow::attack, TerrainModContext{w
 FORM_COST = "    if (affordable(ownHex(&TerrFxRow::form, {}))) return true;\n"
 STEP = "            MoveAdmission::blocked)\n            return true;\n    }\n    return false;\n}\n\nbool closeUnitOrder("
 ZERO = "    if (unitCanStillAct(state, unitIdx, tables)) return false;\n    state.units[size_t(unitIdx)].mp = 0;\n"
-LOAD = '    p.autoSelectNextUnit = readBool(doc, "autoSelectNextUnit", true);'
-DEFAULT = "    bool autoSelectNextUnit = true;\n"
+LOAD = '    p.autoSelectNextUnit = readBool(doc, "autoSelectNextUnit", false);'
+DEFAULT = "    bool autoSelectNextUnit = false;\n"
+UNDO_SKIP = "                input_.clearPendingAutoSkip();  // the undone order's Auto-Select Skip goes with it\n"
+SETTLE_DONE = "    if (!unitCycle_.isDone(*unit)) return;\n"
 
 MUTANTS = {
     # The queue (00449cb0): membership, the rebuild triggers, the kept slot
@@ -134,8 +136,11 @@ MUTANTS = {
     "auto-under-modal": (F, [(BATTLE, SETTLE_WAIT, SETTLE_WAIT.replace("anyModalOpen() || ", ""))]),
     "auto-repeats": (F, [(BATTLE, SETTLE_WAIT, SETTLE_WAIT.replace("    input_.clearPendingAutoSkip();\n", ""))]),
     "auto-overrides-new-selection": (F, [(BATTLE, SETTLE_OTHER, "    skipUnit(ctx);\n")]),
-    "pref-file-default-off": (F, [(PREFS, LOAD, LOAD.replace("true", "false"))]),
-    "pref-struct-default-off": (F, [(PREFS_H, DEFAULT, "    bool autoSelectNextUnit = false;\n")]),
+    # Undo's clear and settleAutoSelect's done test each cover an undone order, so each alone survives
+    # (run once: both did); the pair is the gate.
+    "auto-survives-undo": (F, [(BATTLE, UNDO_SKIP, ""), (BATTLE, SETTLE_DONE, "")]),
+    "pref-file-default-on": (F, [(PREFS, LOAD, LOAD.replace("false", "true"))]),
+    "pref-struct-default-on": (F, [(PREFS_H, DEFAULT, "    bool autoSelectNextUnit = true;\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

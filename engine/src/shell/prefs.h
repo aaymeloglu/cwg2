@@ -38,9 +38,11 @@ struct Prefs {
     bool soundFx = true;
     bool videoClips = true;
     bool turnSeparators = false;
-    // The original's first-run default is on ([0x5f3e05] = 1 at 49f44d). Stage 45 reads its selection
-    // half: an order that leaves the unit nothing more to do issues Skip Unit (BattleScreen).
-    bool autoSelectNextUnit = true;
+    // Off as shipped: startup 0041a250 runs 0049f370 ([0x5f3e05] = 1 at 49f44d) and then 004855a0, which
+    // reads flags.cfg's 0x1f bytes over 0x5f3df0; the shipped WIN95/flags.cfg has byte 0x15 = 0, the
+    // unticked box of re/oracle/06-options.png. Stage 45 reads its selection half: an order that leaves
+    // the unit nothing more to do issues Skip Unit (BattleScreen).
+    bool autoSelectNextUnit = false;
     bool autoResolutionSwitching = true;
 
     // Arrow-slider speeds, 0 = Fastest (left end) .. kMaxSpeed = Slowest. The

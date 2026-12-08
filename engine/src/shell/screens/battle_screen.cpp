@@ -257,9 +257,13 @@ void BattleScreen::settleAutoSelect(AppContext& ctx) {
     // port's order is applied before its presentation, so the Skip waits for that to finish.
     if (anyModalOpen() || !modalQueue_.empty() || moveAnim_ || input_.pendingBoardExit()) return;
     input_.clearPendingAutoSkip();
-    // The half has moved on, or the player has picked another unit meanwhile: nothing to skip.
+    // The half has moved on, the order was undone, or the player has picked another unit meanwhile:
+    // nothing to skip.
     if (aiControlsCurrentSide() || model_.state.units[size_t(*unit)].side != model_.state.currentSide) return;
+    if (!unitCycle_.isDone(*unit)) return;
     if (model_.selectedUnit && *model_.selectedUnit != *unit) return;
+    // With nothing selected (the attacker removed by its own attack) the Skip still goes out, and picks
+    // from the head of the queue (deviations.md row 27).
     skipUnit(ctx);
 }
 
@@ -284,6 +288,9 @@ void BattleScreen::endTurn(AppContext& ctx) {
 }
 
 void BattleScreen::finishEndTurn(AppContext& ctx) {
+    // No order's Skip outlives its half. A guard only: settleAutoSelect already drops a Skip whose side
+    // is not up, at the first idle moment of the next half.
+    input_.clearPendingAutoSkip();
     // 004bf710 closes the ending side's half first: its arrivals, then the held-hex VP accrual and
     // drift (0045a8a0 at 4bf7bf, #108), both ahead of the flip and the battle-end check, so the last
     // half's accrual counts in the grade. The day test reads the ending half's schedule row.
@@ -2319,6 +2326,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             const std::optional<int> undone = undo_.lastUnit();
             if (undo_.undoLast(model_.state)) {
                 moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
+                input_.clearPendingAutoSkip();  // the undone order's Auto-Select Skip goes with it
                 // Undo 0x9cc3 (004d03b0:801-829): the restored unit becomes the selection
                 // ([0x5e1730] = g_UndoUnitIndex, input_SelectUnitAndSync -> 0042af20), its done flag
                 // clears (4d1d9f..4d1dac) and the camera centres on it (004b7660 under [0x5f4e98] = 1).

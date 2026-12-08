@@ -104,6 +104,11 @@ int UnitCycle::find(int unitIdx) const {
     return -1;
 }
 
+bool UnitCycle::isDone(int unitIdx) const {
+    const int at = find(unitIdx);
+    return at >= 0 && entries_[size_t(at)].done;
+}
+
 void UnitCycle::setDone(int unitIdx, bool done) {
     if (const int at = find(unitIdx); at >= 0) entries_[size_t(at)].done = done;
 }

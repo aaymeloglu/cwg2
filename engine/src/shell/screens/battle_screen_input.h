@@ -605,8 +605,9 @@ private:
     // 0 (Beginner) when prefs_ is unset -- the SAME degrade every
     // difficulty-blind caller already had.
     int difficultyForRules() const { return rulesDifficulty(prefs_); }
-    // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
+    // Auto-Select Next Unit, [0x5f3e05] (Prefs::autoSelectNextUnit).
     bool autoSelectNextUnit() const { return prefs_ ? prefs_->autoSelectNextUnit : Prefs{}.autoSelectNextUnit; }
+    // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
     // TurnController::isNight for the live turn (TURNTIME column 2 == 1) -- the
     // per-turn rule, read from TURNTIME rather than BattleModel::night (the art flag

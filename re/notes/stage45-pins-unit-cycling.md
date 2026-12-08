@@ -61,7 +61,7 @@ index. Next / Previous start at the current selection, wrap, and skip entries fl
 
 | # | Fact | Addresses | Conf |
 |---|---|---|---|
-| A1 | Option byte `[0x5f3e05]`, default 1 (`49f44d`), toggled by `0x9ca8` (`004d2610`) and the Options dialog. | imm scan | B |
+| A1 | Option byte `[0x5f3e05]`, toggled by `0x9ca8` (`004d2610`) and the Options dialog. **Off as shipped**: startup `0041a250` calls `0049f370` (sets it to 1 at `49f44d`) and then `004855a0`, which reads `flags.cfg`'s 0x1f bytes over `0x5f3df0`; the shipped `gamefiles/WIN95/flags.cfg` has byte 0x15 = 0, the unticked box of `re/oracle/06-options.png` (coordinator's correction, fix round). | imm scan; `flags.cfg` bytes | B |
 | A2 | The selection half is one line in seven tails (Move `44d5d4`, Attack `44d494`, Rest `44cd0f`, Dig In `44ce92`, Formation `44cf66`, Rally `44ca57`, Rally-fail `44cbb4`): inside the `0044a670(unit) == 0` block of Q10, `if ([0x5f3e05] && g_AiAutoPlay == 0) SendMessage(main, WM_COMMAND, 0x9c9e)`. That is Skip (U5), which is Next (N1..N12). Rest adds `unit side == current player` and its payload word 2 == 0. So: "the unit just ordered can do nothing more -> Skip". Nothing else. | sites as listed; D for the conditions | B / D |
 | A3 | When the unit can still act, no tail advances: Move leaves the selection, Attack re-selects the attacker (`004175e0(-1, sel)`). | D | D |
 | A4 | The camera half is separate: `004b7660`'s early return (`4b7672..4b7693`) skips every camera-follow call that does not set `[0x5f4e98]` when the option is off (order starts in the seven tails' heads, rout flight, reinforcement arrival). `00460370` has the same test but is legacy (`g_ScenarioLoaded == 0`). | B | B |
@@ -124,7 +124,7 @@ What §5 sized is ported, add-ons included except the #165 camera half. Where ea
 - **Undo.** Reselects the restored unit, clears its flag, recentres (Q9).
 - **Board exit (#175).** `BattleScreen::onBoardExitModalDismissed`. The move's own tail waits for the
   modal's answer: No runs it; Yes takes X1's pick instead.
-- **Auto-Select (#165, selection half).** `Prefs::autoSelectNextUnit` defaults on. The tail records the
+- **Auto-Select (#165, selection half).** `Prefs::autoSelectNextUnit` defaults off, as shipped (A1). An Undo and the half's end drop a pending Skip. The tail records the
   unit (`BattleScreenInput::pendingAutoSkip`) and `BattleScreen::settleAutoSelect` issues the Skip once no
   modal or move animation is in the way, and only if the unit is still the selection. Port bound: the
   original sends the Skip from inside the tail; the port applies an order before its presentation, hence
