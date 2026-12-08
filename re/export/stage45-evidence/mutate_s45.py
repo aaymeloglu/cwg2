@@ -136,8 +136,8 @@ MUTANTS = {
     "auto-under-modal": (F, [(BATTLE, SETTLE_WAIT, SETTLE_WAIT.replace("anyModalOpen() || ", ""))]),
     "auto-repeats": (F, [(BATTLE, SETTLE_WAIT, SETTLE_WAIT.replace("    input_.clearPendingAutoSkip();\n", ""))]),
     "auto-overrides-new-selection": (F, [(BATTLE, SETTLE_OTHER, "")]),
-    # Undo's clear and settleAutoSelect's done test each cover an undone order, so each alone survives
-    # (run once: both did); the pair is the gate.
+    # Undo's clear and settleAutoSelect's done test each cover an undone order on their own (Undo also
+    # clears the flag the done test reads), so removing one changes nothing; the pair is the gate.
     "auto-survives-undo": (F, [(BATTLE, UNDO_SKIP, ""), (BATTLE, SETTLE_DONE, "")]),
     "pref-file-default-on": (F, [(PREFS, LOAD, LOAD.replace("false", "true"))]),
     "pref-struct-default-on": (F, [(PREFS_H, DEFAULT, "    bool autoSelectNextUnit = true;\n")]),

@@ -1,5 +1,5 @@
-== 2026-12-07 17:56 at fc1e0b4: every mutant
-baseline [stage45]: 39 test cases pass
+== 2026-12-07 18:21 at 9282dbc: every mutant
+baseline [stage45]: 42 test cases pass
 queue-mp-test-dropped: killed by unit_cycle_test.cpp
 queue-admit-ignored: killed by unit_cycle_test.cpp
 queue-admit-unqueued: killed by unit_cycle_test.cpp
@@ -27,7 +27,7 @@ undo-keeps-done: killed by unit_cycle_test.cpp
 undo-not-centred: killed by unit_cycle_test.cpp
 tail-flags-on-ai-half: killed by unit_cycle_test.cpp
 tail-rebuild-without-unit: killed by unit_cycle_test.cpp
-tail-flag-dropped: killed by unit_cycle_test.cpp
+tail-flag-dropped: killed by battle_screen_test.cpp, unit_cycle_test.cpp
 move-tail-dropped: killed by unit_cycle_test.cpp
 move-tail-under-exit-modal: killed by unit_cycle_test.cpp
 exit-no-tail-dropped: killed by unit_cycle_test.cpp
@@ -54,5 +54,6 @@ auto-under-walk: killed by unit_cycle_test.cpp
 auto-under-modal: killed by unit_cycle_test.cpp
 auto-repeats: killed by unit_cycle_test.cpp
 auto-overrides-new-selection: killed by unit_cycle_test.cpp
-pref-file-default-off: killed by prefs_test.cpp
-pref-struct-default-off: killed by unit_cycle_test.cpp
+auto-survives-undo: killed by unit_cycle_test.cpp
+pref-file-default-on: killed by prefs_test.cpp
+pref-struct-default-on: killed by unit_cycle_test.cpp
