@@ -18,7 +18,6 @@
 #include "rules/vp_accrual.h"
 #include "shell/campaign_flow.h"
 #include "shell/combat_log.h"
-#include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/sfx_player.h"
@@ -448,7 +447,6 @@ void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
 }
 
 void BattleScreen::playBattleMusic(AppContext& ctx, bool night) {
-    if (!ctx.music) return;
     // SPREAD/MUSIC.TXT's per-side/per-night SCROLL TUNE rows (14 = night, overriding both sides;
     // 15 = Union; 16 = Rebel; 17/18 = Alternate/Random per the Options "Music" pref), the FULL list
     // via playList() (battleMusicList's own citation). GamePhase::Battle has no phaseMusic row
@@ -598,6 +596,9 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
     brief->setObjectivesReportMode(
         [this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
     brief->enter(ctx);
+    // The tent's hotspot 0x67 (004caeb0) and menu command 0x9ca1 (004d03b0) enter 0x3e0 through
+    // state_ChangePhase, which plays id 2 (Batcry_F) there as before the battle (0043cce0; #185).
+    playMusic(ctx, musicFileForId(2));
     overlay_ = std::move(brief);
 }
 
@@ -1237,10 +1238,8 @@ std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSid
     // day scroll tunes. (The remap's own arithmetic incidentally sends
     // None(0) and Random(3) both to id 18 internally -- `0x12 -
     // (DAT_005f3e02==2)`, 004aff50:34 -- but that's moot once the file-level
-    // gate is closed; nothing downstream of it ever streams.) An empty list
-    // here is the port's own stand-in for that gate: playBattleMusic
-    // turns it into an explicit stop(), not a playList({}) no-op (which
-    // would leave whatever WAS already playing running).
+    // gate is closed; nothing downstream of it ever streams.) playMusicList
+    // (screen_manager.h) applies that gate as a stop().
     if (music == MusicMode::None) return {};
 
     if (night) return {"NIGHT.WAV"};  // MUSIC.TXT row 37, id 14: 1 tune
@@ -2229,10 +2228,8 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Ctrl) {
         switch (e.ch) {
             case 'T':
-                // Ctrl+T, End Turn (gameplay.md §11). Stage 7 Task 15 fix round: also
-                // order-issuing (ends the AI's OWN half early) -- inert during an
-                // AI-controlled half, same as the End Turn HUD button below.
-                if (!aiControlsCurrentSide()) endTurn(ctx);
+                // Ctrl+T, 0x9c96 End Turn (gameplay.md §11), AI-half guard included.
+                dispatchMenuCommand(ctx, menu_cmd::kEndTurn);
                 break;
             case 'W':
                 // Ctrl+W, 0x9cd8 Weapon Purchase Screen (#219): the menu item's own

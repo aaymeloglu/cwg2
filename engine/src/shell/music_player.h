@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,7 +38,11 @@ namespace cwg2 {
 //     3rd tune and having a LATER, unrelated id's rotation pick up from that
 //     same stale index -- is an emergent quirk of sharing one counter across
 //     every music id, not a design worth replicating. JUDGED divergence,
-//     cited here.
+//     cited here. Within one list the original's counter does carry over:
+//     each audio_PlayMusicId call bumps it, so a battle's scroll tunes go on
+//     with the next tune after a tent or report visit. The player keeps each
+//     list's last index when it leaves the list (resumeIndex_), and playList
+//     starts a list it has played before at the entry after it.
 //
 // Constructible without SDL — the audio device is created only on the first
 // successful play()/playList(), so tests can exercise the missing-file path
@@ -152,6 +157,12 @@ public:
     }
     std::size_t cursorBytesForTest() const { return cursorBytes_; }
     std::size_t playlistIndexForTest() const { return playlistIndex_; }
+    // The index a list was left at, if it has played.
+    std::optional<std::size_t> resumeIndexForTest(const std::vector<std::string>& list) const {
+        const auto it = resumeIndex_.find(list);
+        if (it == resumeIndex_.end()) return std::nullopt;
+        return it->second;
+    }
 
 private:
     // Shared load-and-open core of play()/playList(): loads `wavName` under
@@ -166,6 +177,9 @@ private:
     // must never leave a stale device-level pause behind (stop() doesn't
     // need this: out_.reset() destroys the device outright).
     void clearPaused();
+    // Records the running list's index in resumeIndex_ (no-op outside playlist mode); every path that
+    // leaves a list calls it first.
+    void rememberPlaylist();
 
     std::filesystem::path dir_;
     std::string playing_;
@@ -175,6 +189,7 @@ private:
     bool enabled_ = true;
     std::vector<std::string> playlist_;   // empty when not in playlist mode
     std::size_t playlistIndex_ = 0;
+    std::map<std::vector<std::string>, std::size_t> resumeIndex_;  // list -> index it was left at
     bool paused_ = false;
 };
 

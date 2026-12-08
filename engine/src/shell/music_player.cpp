@@ -58,6 +58,7 @@ void MusicPlayer::play(const std::string& wavName) {
     // from playlist mode to single-track play() of a name that happens to
     // match the currently-loaded entry is still a real mode change.
     if (out_ && playlist_.empty() && wavName == playing_) return;
+    rememberPlaylist();
     playlist_.clear();
     playlistIndex_ = 0;
 
@@ -100,11 +101,16 @@ void MusicPlayer::playList(const std::vector<std::string>& tracks) {
     if (tracks.empty()) return;  // nothing to play; defensive no-op
     if (!playlist_.empty() && tracks == playlist_) return;  // already running this list
 
+    rememberPlaylist();
     playlist_ = tracks;
-    const auto first = nextPlaylistIndex(playlist_, std::nullopt,
+    const auto left = resumeIndex_.find(tracks);
+    const std::optional<std::size_t> from =
+        left == resumeIndex_.end() ? std::nullopt : std::optional<std::size_t>(left->second);
+    const auto first = nextPlaylistIndex(playlist_, from,
                                          [this](const std::string& name) { return loadAndOpen(name); });
     if (!first) {
         std::fprintf(stderr, "music: disabling -- no entry in the playlist could be played\n");
+        playlist_.clear();  // never started, so nothing to remember
         setEnabled(false);
         return;
     }
@@ -112,7 +118,12 @@ void MusicPlayer::playList(const std::vector<std::string>& tracks) {
     if (out_) pump();  // prime the queue, same as play()
 }
 
+void MusicPlayer::rememberPlaylist() {
+    if (!playlist_.empty()) resumeIndex_[playlist_] = playlistIndex_;
+}
+
 void MusicPlayer::stop() {
+    rememberPlaylist();
     out_.reset();  // destroys the device outright -- no need to un-pause it first
     playing_.clear();
     cursorBytes_ = 0;

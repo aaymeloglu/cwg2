@@ -230,7 +230,8 @@ TEST_CASE("Stage 39: musicFileForId reads MUSIC.TXT's one-tune rows; list ids an
 TEST_CASE("Stage 46: No Music stops instead of starting, for every phase track and screen tune (004b0060, "
           "004afa10; #184)") {
     // A player over an empty directory self-disables when asked to play (the file load fails before any
-    // audio device), and stays enabled after a stop().
+    // audio device). Each player is seeded as if a track were playing, so a stop() shows as an emptied
+    // playing() on a still-enabled player, and doing nothing as the seeded name left in place.
     cwg2::test::TempDir dir("stage46_no_music");
     const auto missing = dir.path() / "no-such-music-subdir";
     Prefs prefs;
@@ -241,24 +242,29 @@ TEST_CASE("Stage 46: No Music stops instead of starting, for every phase track a
     for (MusicMode mode : {MusicMode::Historical, MusicMode::None}) {
         prefs.music = mode;
         MusicPlayer music(missing);
+        music.seedPlaybackStateForTest("JOHNY.WAV", {}, 0, 0);
         ctx.music = &music;
         ScreenManager sm = makeStubManager();
         sm.requestPhase(GamePhase::MainMenu);
         sm.applyPending(ctx);
         CHECK(music.enabled() == (mode == MusicMode::None));
-        CHECK(music.playing().empty());
+        CHECK(music.playing().empty());  // stopped, or the failed play cleared it
     }
 
     // The screens' own tunes go through the same gate.
     for (MusicMode mode : {MusicMode::Alternate, MusicMode::None}) {
         prefs.music = mode;
         MusicPlayer one(missing), list(missing);
+        one.seedPlaybackStateForTest("JOHNY.WAV", {}, 0, 0);
+        list.seedPlaybackStateForTest("JOHNY.WAV", {}, 0, 0);
         ctx.music = &one;
         playMusic(ctx, musicFileForId(6));
         CHECK(one.enabled() == (mode == MusicMode::None));
+        CHECK(one.playing().empty());
         ctx.music = &list;
         playMusicList(ctx, {"INTMUSIC.WAV", "BATLCRY.WAV"});
         CHECK(list.enabled() == (mode == MusicMode::None));
+        CHECK(list.playing().empty());
     }
 
     // No player is a no-op.

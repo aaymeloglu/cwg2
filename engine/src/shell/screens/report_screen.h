@@ -109,14 +109,14 @@ public:
     // True while the report text is drawn: always for the mid-battle report, stage 2 for the endgame.
     bool showsReport() const { return inputs_.mode == ReportMode::kMidBattle || dismissClicks_ >= 1; }
 
-    // The backdrop LBM. Mid-battle: HOSPITAL.LBM (D4: the original's 0x3dc uses gameover.lbm). Endgame:
+    // The backdrop LBM. Mid-battle: GAMEOVER.LBM (0042cdd0, D4, #182). Endgame:
     // the outcome art 0042d020 picks by the human's side and the outcome (pins-screens.md §2.2), with
     // the "2" suffix (00474f20 + "2.lbm", 0x4f0ee0) for stage 2. Static so a test can assert the
     // selection without loading the art.
     static std::string backdropArtName(ReportMode mode, const std::optional<BattleGrade>& grade, int side,
                                        bool secondStage = false);
     // The result screen's music, MUSIC.TXT ids 7-11 (0042d020 WM_CREATE, pins-screens.md §2.2/§3);
-    // nullptr for the mid-battle report, which this port leaves silent.
+    // the mid-battle casualty report's is id 6, Taps (0043cce0 case 0x3dc).
     static const char* musicTrack(ReportMode mode, const std::optional<BattleGrade>& grade, int side);
     // The bottom-right `done` button (gameplay.md §4/§11). Reuses the shared
     // 0x3d* "next/done" rect id 0x367 (0x24e,0x1b7)-(0x271,0x1c9) that

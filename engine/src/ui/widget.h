@@ -91,7 +91,6 @@ struct UiEvent {
         e.ch = letter;
         return e;
     }
-    bool isCtrl(char letter) const { return type == KeyDown && keycode == UiKey::Ctrl && ch == letter; }
 };
 
 class Widget {

@@ -47,9 +47,8 @@ const char* musicFileForId(int musicId) {
 // menu → battle/campaign select. MUSIC.TXT is the authoritative source and
 // splits menu (0) from select (1), so we follow it; the two martial tunes may
 // simply have sounded alike. TODO(fidelity: ear-check at Task 22 to reconcile).
-// MusicPlayer::play() no-ops when the named track is already playing, and
-// applyPending() only calls play() when playing() != track, so the credits →
-// menu transition (both BATLCRY.WAV) never restarts the track.
+// MusicPlayer::play() no-ops when the named track is already playing, so the
+// credits → menu transition (both BATLCRY.WAV) never restarts the track.
 const char* phaseMusic(GamePhase p) {
     switch (p) {
         case GamePhase::Credits:

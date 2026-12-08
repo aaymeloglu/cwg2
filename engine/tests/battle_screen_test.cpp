@@ -3855,7 +3855,8 @@ TEST_CASE("Task 13: the tent's casualty and objectives hotspots swap the overlay
 }
 
 TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casualty report; closing "
-          "back to the battle re-picks the battle music (0043cce0 cases 0x3d2/0x3dc, 004ddd40; #182)") {
+          "back to the battle re-picks the battle music; the objectives overlay plays id 2 (0043cce0 cases "
+          "0x3d2/0x3dc/0x3e0, 004ddd40; #182, #185)") {
     CHECK(std::string(CommandTentScreen::musicTrack(0)) == "DIXIE_C.WAV");  // id 4, Rebel Command Tent
     CHECK(std::string(CommandTentScreen::musicTrack(1)) == "BATCRY_C.WAV");  // id 3, Union Command Tent
 
@@ -3890,21 +3891,40 @@ TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casu
     REQUIRE(s.overlayOpen());
     CHECK_FALSE(backToTent->enabled());  // the tent's tune again
 
+    auto objectives = fresh();
+    h.ctx.music = objectives.get();
+    const Rect obj = CommandTentScreen::hotspotRect(TentHotspot::kObjectives);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(obj.x + obj.w / 2, obj.y + obj.h / 2));
+    REQUIRE(s.overlayOpen());
+    CHECK_FALSE(objectives->enabled());  // 0x3e0's id 2 (#185)
+
     auto battle = fresh();
+    h.ctx.music = battle.get();
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // objectives -> the tent
+    REQUIRE(s.overlayOpen());
+    battle = fresh();
     h.ctx.music = battle.get();
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // the tent's "return to game"
     REQUIRE_FALSE(s.overlayOpen());
     CHECK_FALSE(battle->enabled());  // the battle's scroll tunes again
 
-    // Under No Music none of them plays: each stops instead, which leaves the player enabled.
+    // Under No Music none of them plays: each stops instead. The player is seeded as if a tune were
+    // playing, so a stop shows as an emptied playing() on a still-enabled player.
     prefs.music = MusicMode::None;
     auto silent = fresh();
     h.ctx.music = silent.get();
-    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
-    s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    for (const Rect& r : {btn, cas}) {
+        silent->seedPlaybackStateForTest("BATLHYMN.WAV", {}, 0, 0);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+        CHECK(silent->playing().empty());
+    }
+    silent->seedPlaybackStateForTest("BATLHYMN.WAV", {}, 0, 0);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the report -> the tent
+    CHECK(silent->playing().empty());
+    silent->seedPlaybackStateForTest("BATLHYMN.WAV", {}, 0, 0);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // the tent -> the battle
     CHECK_FALSE(s.overlayOpen());
+    CHECK(silent->playing().empty());
     CHECK(silent->enabled());
     h.ctx.music = nullptr;
 }
