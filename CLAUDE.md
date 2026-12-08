@@ -42,10 +42,14 @@ A stage has a fixed scope, agreed with Andy before work starts.
   the current stage only when the stage cannot be correct without it.
 - When research shows the scope is larger than agreed, stop and give Andy the
   smaller options before continuing. Do not absorb the growth.
-- Ask Andy before filing issues, pushing, or opening a PR.
+- File issues without asking. Ask Andy before pushing or opening a PR.
 - A genuine bug in the original (broken play, or a contradiction of the game's intent) is not ported once
   Andy rules on it: port the intended behaviour, put a `DEVIATION (#issue)` comment at the site, and add a
   row to `re/notes/deviations.md`. Harmless quirks are ported faithfully.
+- A deviation's issue is a record, not open work. Once the deviation is ported and its row is in
+  `deviations.md`, close the issue, citing the row and the PR (put `Closes #n` in the PR body so the
+  merge does it). An issue stays open only for work still owed. The goal is no open issues when the
+  port is done.
 - Committing artifacts derived from oracle dumps is always fine.
 
 ## Verifying fidelity
