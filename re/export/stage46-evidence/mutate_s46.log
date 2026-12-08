@@ -45,3 +45,11 @@ objectives-silent: killed by battle_screen_test.cpp
 list-not-remembered-on-play: killed by music_player_test.cpp
 list-not-remembered-on-stop: killed by music_player_test.cpp
 string-33-space: killed by presentation_test.cpp
+== 2026-12-08 00:12 at ae0c63a: list-not-remembered-on-play list-not-remembered-on-stop objectives-silent armory-mid-battle-silent
+baseline [#music_player_test]: 19 test cases pass
+baseline [#battle_screen_test]: 165 test cases pass
+baseline [#armory_screen_test]: 31 test cases pass
+list-not-remembered-on-play: killed by music_player_test.cpp
+list-not-remembered-on-stop: killed by music_player_test.cpp
+objectives-silent: killed by battle_screen_test.cpp
+armory-mid-battle-silent: killed by armory_screen_test.cpp
