@@ -4,6 +4,7 @@
 
 #include "shell/music_player.h"
 #include "shell/notice.h"
+#include "shell/prefs.h"
 
 namespace cwg2 {
 
@@ -46,9 +47,8 @@ const char* musicFileForId(int musicId) {
 // menu → battle/campaign select. MUSIC.TXT is the authoritative source and
 // splits menu (0) from select (1), so we follow it; the two martial tunes may
 // simply have sounded alike. TODO(fidelity: ear-check at Task 22 to reconcile).
-// MusicPlayer::play() no-ops when the named track is already playing, and
-// applyPending() only calls play() when playing() != track, so the credits →
-// menu transition (both BATLCRY.WAV) never restarts the track.
+// MusicPlayer::play() no-ops when the named track is already playing, so the
+// credits → menu transition (both BATLCRY.WAV) never restarts the track.
 const char* phaseMusic(GamePhase p) {
     switch (p) {
         case GamePhase::Credits:
@@ -78,6 +78,26 @@ const char* phaseMusic(GamePhase p) {
             return nullptr;
     }
     return nullptr;
+}
+
+namespace {
+bool musicOff(const AppContext& ctx) { return ctx.prefs && ctx.prefs->music == MusicMode::None; }
+}  // namespace
+
+void playMusic(AppContext& ctx, const std::string& track) {
+    if (!ctx.music) return;
+    if (musicOff(ctx))
+        ctx.music->stop();
+    else
+        ctx.music->play(track);  // no-op when this track is already playing
+}
+
+void playMusicList(AppContext& ctx, const std::vector<std::string>& tracks) {
+    if (!ctx.music) return;
+    if (musicOff(ctx))
+        ctx.music->stop();
+    else if (ctx.music->playlist() != tracks)
+        ctx.music->playList(tracks);
 }
 
 ScreenManager::ScreenManager(Factory f) : factory_(std::move(f)) {}
@@ -116,11 +136,7 @@ void ScreenManager::applyPending(AppContext& ctx) {
 
     // Music trigger fires after enter(): switch only if the phase names a track
     // different from what is already playing (nullptr = keep playing).
-    if (ctx.music) {
-        if (const char* track = phaseMusic(p)) {
-            if (ctx.music->playing() != track) ctx.music->play(track);
-        }
-    }
+    if (const char* track = phaseMusic(p)) playMusic(ctx, track);
 }
 
 Screen* ScreenManager::current() { return current_.get(); }

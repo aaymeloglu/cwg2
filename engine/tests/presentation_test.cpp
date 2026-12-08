@@ -286,3 +286,8 @@ TEST_CASE("buildCombatPresentation with zero defenders: Attacker-fires only, no 
     in.enabled = false;
     CHECK(buildCombatPresentation(in, video, rng).empty());  // no trailing kModal (00462190/0048f7a0 gated)
 }
+
+TEST_CASE("Stage 46: the trapped-unit notices are strings 31 and 33 verbatim, 33's line break included (#150)") {
+    CHECK(std::string(kTrappedSurrenderedText) == "The brigade had no choice but to surrender.");
+    CHECK(std::string(kTrappedDesertedText) == "That unit's men could not take any more.\nThey have all deserted.");
+}

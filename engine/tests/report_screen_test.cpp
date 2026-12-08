@@ -133,9 +133,9 @@ TEST_CASE("turn-of-total footer line") {
 }
 
 TEST_CASE("backdrop art selection by mode/side/outcome") {
-    // Mid-battle: hospital.
+    // Mid-battle: 0x3dc's gameover.lbm (0042cdd0 WM_CREATE, #182), not the hospital report's art.
     CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kMidBattle, std::nullopt, 0)) ==
-          "HOSPITAL.LBM");
+          "GAMEOVER.LBM");
     // Confederate defeat (gameplay.md §11 capture 59): the clean no-suffix
     // per-battle scene, NOT the "3" campaign-summary art (which bakes its own
     // headline -- see backdropArtName's citation).
@@ -168,7 +168,7 @@ TEST_CASE("Stage 39 B3: the result screen's stage-2 art is the outcome art with 
     CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, def, 1, true) == "UNONDEF2.LBM");
     CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, draw, 1, true) == "DRAW2.LBM");
     // The casualty report has one stage.
-    CHECK(ReportScreen::backdropArtName(ReportMode::kMidBattle, std::nullopt, 0, true) == "HOSPITAL.LBM");
+    CHECK(ReportScreen::backdropArtName(ReportMode::kMidBattle, std::nullopt, 0, true) == "GAMEOVER.LBM");
 }
 
 TEST_CASE("Stage 39 B3: the result screen's music is MUSIC.TXT ids 7-11 by side and outcome (0042d020 "
@@ -186,7 +186,8 @@ TEST_CASE("Stage 39 B3: the result screen's music is MUSIC.TXT ids 7-11 by side 
     CHECK(track(def, 1) == "JOHNYSAD.WAV");   // id 9, Union Defeat
     CHECK(track(draw, 0) == "JOHNYSAD.WAV");  // id 11, Draw
     CHECK(track(draw, 1) == "JOHNYSAD.WAV");
-    CHECK(ReportScreen::musicTrack(ReportMode::kMidBattle, std::nullopt, 0) == nullptr);
+    // The casualty report: 0043cce0 case 0x3dc plays id 6 (#182).
+    CHECK(std::string(ReportScreen::musicTrack(ReportMode::kMidBattle, std::nullopt, 0)) == "TAPS.WAV");
 }
 
 TEST_CASE("Stage 39 B3: the result screen starts its music on enter; No Music stops instead") {
@@ -218,7 +219,7 @@ TEST_CASE("Stage 39 B3: the result screen starts its music on enter; No Music st
         ctx.music = &music;
         ReportScreen s(midInputs());
         s.enter(ctx);
-        CHECK(music.enabled());  // the casualty report leaves the music alone
+        CHECK_FALSE(music.enabled());  // the casualty report starts Taps (0043cce0 case 0x3dc, #182)
     }
 }
 

@@ -3042,7 +3042,7 @@ them:
    string_2.txt id 31 ("The brigade had no choice but to surrender."),
    ALWAYS class 3. `iVar2==0` (not adjacent — a ranged/artillery attack)
    takes the `g_BattleDestroyedBySide` branch, string_3.txt id 33 ("That
-   unit's men could not take any more. They have all deserted."), class 2
+   unit's men could not take any more.\nThey have all deserted."), class 2
    or 3 by a `side==g_CampaignSideFlag && g_CampaignSideFlag!=g_CurrentPlayer`
    check (not re-derived for the port — see below). Both branches call
    `FUN_00483e50` unconditionally; there is no silent trapped-destroy path

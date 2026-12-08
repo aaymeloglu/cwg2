@@ -7,8 +7,6 @@
 
 #include "assets/lbm.h"
 #include "render/blit.h"
-#include "shell/music_player.h"
-#include "shell/prefs.h"
 #include "shell/screen_manager.h"
 
 namespace cwg2 {
@@ -153,14 +151,7 @@ void CampaignEndScreen::enter(AppContext& ctx) {
     } catch (const std::exception&) {
         arrows_.reset();
     }
-    // audio_PlayMusicFile 004b0060 plays nothing under No Music (DAT_005f3e02 == 0), as on the result
-    // screen just before this one.
-    if (ctx.music) {
-        if (const char* track = musicTrack(inputs_.grade, inputs_.side)) {
-            if (ctx.prefs && ctx.prefs->music == MusicMode::None) ctx.music->stop();
-            else ctx.music->play(track);
-        }
-    }
+    if (const char* track = musicTrack(inputs_.grade, inputs_.side)) playMusic(ctx, track);
     if (ctx.cursor) ctx.cursor->setShape(0);
 }
 

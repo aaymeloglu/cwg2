@@ -251,10 +251,12 @@ itself is not in the loop):
   would garble neighboring glyphs too, not just one; it doesn't, so the
   carve is faithfully copying whatever the sheet actually contains at that
   cell.
-- **Corroborated by a real screenshot of the original game**:
-  `re/oracle/47-armory-weapons-report.png`'s "Purchase:" label — this exact
-  UI-text font, in actual 1997 gameplay, not a synthetic test — shows the
-  same closed 'c'. The original ships this art as-is.
+- **No capture of the original yet shows a lowercase 'c' in this font.**
+  Capture 47's (`re/oracle/47-armory-weapons-report.png`) "Purchase:" label is
+  `kMenuFontSpec` (row 0, `5f28d4`; a 1.0 pixel match, row `0x23` 0.0), whose
+  'c' is open, and that capture's cards have no lowercase 'c'
+  (`re/export/stage42-evidence/pins-armory-paint.md`, `verify_strip47.py`;
+  #215). The defect rests on the `FONTS.LBM` bytes alone.
 - **Why the original never exposed it**: the Options dialog itself
   (`dialog_190`, this issue's screen) is a genuine Win32 GDI dialog (`DS_SETFONT`,
   8pt MS Sans Serif — see `resources.md`) in the original — it never routes

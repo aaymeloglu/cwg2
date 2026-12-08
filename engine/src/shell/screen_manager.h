@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "shell/screen.h"
 
@@ -19,6 +20,14 @@ const char* musicFileForId(int musicId);
 // The WAV ScreenManager starts on entering `p` (MUSIC.TXT screen rows), or nullptr to keep the current
 // track. Phases whose music depends on more than the phase (Battle, the result screen) pick their own.
 const char* phaseMusic(GamePhase p);
+
+// Every screen starts its music through these two, which apply the No Music preference once (#184).
+// Under No Music audio_PlayMusicFile (004b0060) starts nothing, and audio_StreamService (004afa10) stops
+// refilling the track already playing, so it runs dry: both are modelled as stop(). Otherwise they start
+// `track` (looped) or `tracks` (MUSIC.TXT's multi-tune rows), and leave a track or list already playing
+// alone (004aff71 returns on an unchanged music id). No-ops without a player.
+void playMusic(AppContext& ctx, const std::string& track);
+void playMusicList(AppContext& ctx, const std::vector<std::string>& tracks);
 
 // Owns the single active screen plus an optional modal notice box. Phase
 // transitions are deferred to applyPending() (called once per frame) so a

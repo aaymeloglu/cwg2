@@ -87,7 +87,15 @@ void CommandTentScreen::enter(AppContext& ctx) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }
 
+    if (const char* track = musicTrack(side_)) playMusic(ctx, track);
     if (ctx.cursor) ctx.cursor->setShape(0);  // hand cursor
+}
+
+const char* CommandTentScreen::musicTrack(int side) {
+    // state_ChangePhase (0043cce0) case 0x3d2: id 4 (Dixie_C, "Rebel Command Tent") when g_CurrentPlayer
+    // is 0, else id 3 (Batcry_C, "Union Command Tent"). The backdrop is keyed on the same global, and the
+    // port keys both on side_ (#182).
+    return musicFileForId(side == 0 ? 4 : 3);
 }
 
 void CommandTentScreen::route(AppContext& ctx, TentHotspot h) {

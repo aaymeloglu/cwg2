@@ -543,7 +543,7 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
             if (!battle || !battle->turnModalOpen()) break;
             screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
         }
-        screens.handleEvent(ctx, UiEvent::key(UiKey::T));
+        screens.handleEvent(ctx, UiEvent::ctrl('T'));
         for (int guard = 0; guard < 4; ++guard) {
             auto* battle = dynamic_cast<BattleScreen*>(screens.current());
             if (!battle || (!battle->turnModalOpen() && !battle->resupplyModalOpen())) break;
@@ -691,12 +691,13 @@ struct BlankScreen : Screen {
 
 // SDL keysym -> UiKey for the keys the shell widgets consume; UiKey::None for
 // everything else (those flow through SDL_TEXTINPUT as characters instead).
-// `mod` is the live SDL modifier mask (e.key.keysym.mod) — needed for
-// exactly one case: 'T' only becomes UiKey::T (Stage 6 Task 7's Cmd/Ctrl-T
-// end-turn accelerator) when Ctrl or Cmd (SDL's "GUI" key) is held; a bare
-// 't' keypress stays UiKey::None so it still reaches edit boxes via
-// SDL_TEXTINPUT like every other printable key, unaffected by this table.
+// `mod` is the live SDL modifier mask (e.key.keysym.mod): a letter becomes
+// UiKey::Ctrl (the original's FCONTROL accelerators; keyEvent puts the letter
+// in UiEvent::ch) only when Ctrl or Cmd (SDL's "GUI" key) is held. A bare
+// letter stays UiKey::None so it still reaches edit boxes via SDL_TEXTINPUT
+// like every other printable key, unaffected by this table.
 UiKey mapKey(SDL_Keycode k, Uint16 mod) {
+    if (k >= SDLK_a && k <= SDLK_z) return (mod & (KMOD_CTRL | KMOD_GUI)) ? UiKey::Ctrl : UiKey::None;
     switch (k) {
         case SDLK_TAB: return UiKey::Tab;
         case SDLK_RETURN:
@@ -713,7 +714,6 @@ UiKey mapKey(SDL_Keycode k, Uint16 mod) {
         case SDLK_PAGEDOWN: return UiKey::PageDown;
         case SDLK_BACKSPACE: return UiKey::Backspace;
         case SDLK_DELETE: return UiKey::Delete;
-        case SDLK_t: return (mod & (KMOD_CTRL | KMOD_GUI)) ? UiKey::T : UiKey::None;
         default: return UiKey::None;
     }
 }
@@ -1244,8 +1244,11 @@ int main(int argc, char** argv) {
                         // skip-poll filters via isAdvanceKey on its own SDL drain.
                         if (UiKey k = mapKey(e.key.keysym.sym, e.key.keysym.mod); k != UiKey::None) {
                             bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+                            const bool repeat = e.key.repeat != 0;
                             screens.handleEvent(
-                                ctx, UiEvent::key(k, shift, e.key.repeat != 0));
+                                ctx, k == UiKey::Ctrl
+                                         ? UiEvent::ctrl(char('A' + (e.key.keysym.sym - SDLK_a)), repeat)
+                                         : UiEvent::key(k, shift, repeat));
                         }
                         break;
                     default:

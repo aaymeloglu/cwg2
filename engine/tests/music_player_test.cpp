@@ -233,3 +233,35 @@ TEST_CASE("playList self-disables when every entry in the list fails to load (no
     REQUIRE_FALSE(m.enabled());
     REQUIRE(m.playlist().empty());
 }
+
+TEST_CASE("Stage 46: a list keeps the index it was left at, so the battle's tunes go on after an overlay's own "
+          "tune (004aff50's counter carries over within one list)") {
+    const std::vector<std::string> battle{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV"};
+    const std::vector<std::string> armory{"INTMUSIC.WAV", "BATLCRY.WAV"};
+    MusicPlayer m(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    CHECK_FALSE(m.resumeIndexForTest(battle));
+
+    m.seedPlaybackStateForTest("BATLCRY.WAV", battle, 2, 0);
+    m.play("TAPS.WAV");  // a single tune (fails here, after the list is left)
+    CHECK(m.resumeIndexForTest(battle) == 2);
+
+    MusicPlayer s(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    s.seedPlaybackStateForTest("SILENCE.WAV", battle, 1, 0);
+    s.stop();
+    CHECK(s.resumeIndexForTest(battle) == 1);
+
+    MusicPlayer l(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    l.seedPlaybackStateForTest("BATLHYMN.WAV", battle, 0, 0);
+    l.playList(armory);  // another list (fails here: never started, so not remembered)
+    CHECK(l.resumeIndexForTest(battle) == 0);
+    CHECK_FALSE(l.resumeIndexForTest(armory));
+
+    // The restart point is the entry after the one left (nextPlaylistIndex from it). On MUSIC.TXT's
+    // Union scroll row (id 15) a tent visit during the first tune resumes on its Silence entry, as the
+    // original's one bump on re-entering the battle does.
+    const std::vector<std::string> union15{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV",
+                                           "SILENCE.WAV",  "JOHNY.WAV",   "SILENCE.WAV"};
+    const auto ok = [](const std::string&) { return MusicPlayer::LoadResult::kOk; };
+    CHECK(MusicPlayer::nextPlaylistIndex(union15, std::size_t{0}, ok) == 1u);
+    CHECK(MusicPlayer::nextPlaylistIndex(union15, std::size_t{5}, ok) == 0u);
+}

@@ -226,8 +226,10 @@ TEST_CASE("corpus: main menu loads TITLE.LBM and hover swaps hand and sword",
     // check alone passed even when the indices named the wrong frames (a wagon
     // and a paint palette). Draw the current shape at (100,100) over a sentinel
     // fill (254 — no cursor frame uses it) and probe the sheet-measured pixels
-    // that separate the gauntleted hand (frame 0, 437 ink px) from the sabre
-    // (frame 1, 97 ink px). Values from MOUSE02.LBM (scratch scan, 2026-07-08).
+    // that separate the gauntleted hand (frame 8, 437 ink px) from the sabre
+    // (frame 9, 97 ink px). Frames 8/9 have frame 0/1's silhouettes in other ink
+    // indices (TITLE.LBM's palette range), so the ink values tell the pairs apart.
+    // Values from MOUSE02.LBM (re/export/stage42-evidence/cursor_frames.py's cell layout).
     const int kSentinel = 254;
     auto inkCount = [&](const IndexedFramebuffer& fb, int ox, int oy) {
         int n = 0;
@@ -237,19 +239,19 @@ TEST_CASE("corpus: main menu loads TITLE.LBM and hover swaps hand and sword",
         return n;
     };
 
-    // Menu resting cursor: the gauntleted pointing hand (frame 0).
+    // Menu resting cursor: the gauntleted pointing hand (cursor id 9 = frame 8, #214).
     CHECK(ctx.cursor->shape() == kCursorHand);
     {
         IndexedFramebuffer fb;
         fb.clear(kSentinel);
         ctx.cursor->draw(fb, 100, 100);
         CHECK(inkCount(fb, 100, 100) == 437);  // dense hand silhouette
-        CHECK(fb.pixel(100, 100) == 111);      // gauntlet tip at cell (0,0)
-        CHECK(fb.pixel(119, 114) == 49);       // hand ink where the sabre is blank
+        CHECK(fb.pixel(100, 100) == 45);       // gauntlet tip at cell (0,0); frame 0's is 111
+        CHECK(fb.pixel(119, 114) == 83);       // hand ink where the sabre is blank; frame 0's is 49
         CHECK(fb.pixel(102, 108) == kSentinel);  // sabre-only cell: clear for the hand
     }
 
-    // Hover an enabled button → the cavalry sabre (frame 1): a sparse, clearly
+    // Hover an enabled button → the cavalry sabre (cursor id 10 = frame 9): a sparse, clearly
     // different silhouette.
     const Rect b = MainMenuScreen::buttonRect(kBtnBattles);
     screen.handleEvent(ctx, UiEvent::mouseMove(b.x + b.w / 2, b.y + b.h / 2));
@@ -259,8 +261,8 @@ TEST_CASE("corpus: main menu loads TITLE.LBM and hover swaps hand and sword",
         fb.clear(kSentinel);
         ctx.cursor->draw(fb, 100, 100);
         CHECK(inkCount(fb, 100, 100) == 97);   // thin blade, far fewer ink px
-        CHECK(fb.pixel(100, 100) == 56);       // blade tip at cell (0,0)
-        CHECK(fb.pixel(102, 108) == 35);       // sabre ink where the hand is blank
+        CHECK(fb.pixel(100, 100) == 232);      // blade tip at cell (0,0); frame 1's is 56
+        CHECK(fb.pixel(102, 108) == 112);      // sabre ink where the hand is blank; frame 1's is 35
         CHECK(fb.pixel(119, 114) == kSentinel);  // hand-only cell: clear for the sabre
     }
 
@@ -277,10 +279,10 @@ TEST_CASE("corpus: main menu loads TITLE.LBM and hover swaps hand and sword",
     IndexedFramebuffer fb;
     REQUIRE_NOTHROW(screen.render(ctx, fb));
 
-    // exit() resets the cursor to the hand so the sword doesn't leak into the
-    // next screen: arm the sword by hovering, then leave.
+    // exit() resets the cursor to the default hand (frame 0) so neither menu
+    // frame leaks into the next screen: arm the sword by hovering, then leave.
     screen.handleEvent(ctx, UiEvent::mouseMove(b.x + b.w / 2, b.y + b.h / 2));
     REQUIRE(ctx.cursor->shape() == kCursorSword);
     screen.exit(ctx);
-    CHECK(ctx.cursor->shape() == kCursorHand);
+    CHECK(ctx.cursor->shape() == kCursorDefault);
 }

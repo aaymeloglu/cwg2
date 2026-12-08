@@ -283,7 +283,7 @@ inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, App
 inline void humanNoopHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 8) {
     int i = 0;
     while (s.turnModalOpen() && i++ < guardTicks) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    s.handleEvent(ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(ctx, UiEvent::ctrl('T'));
     while ((s.turnModalOpen() || s.resupplyModalOpen()) && i++ < guardTicks) {
         s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
     }

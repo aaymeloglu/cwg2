@@ -873,7 +873,8 @@ TEST_CASE("corpus: the tips text keeps its own 26 lines in the wider panel", "[c
 
 // --- The entries (AS §6) ----------------------------------------------------------------------------
 
-TEST_CASE("armory: between battles the screen is GamePhase::Armory and plays the id-13 list", "[stage42]") {
+TEST_CASE("armory: the screen is GamePhase::Armory between battles, and plays the id-13 list there and mid-battle",
+          "[stage42]") {
     Fixture f;
     auto screen = makeArmoryScreen(f.ctx);
     CHECK(screen->phase() == GamePhase::Armory);
@@ -894,13 +895,13 @@ TEST_CASE("armory: between battles the screen is GamePhase::Armory and plays the
     CHECK(silent.enabled());
     CHECK(silent.playlist().empty());
 
-    // Mid-battle the battle's music carries on: neither call.
+    // Mid-battle too: the tent and 0x9cd8 enter 0x3da through state_ChangePhase (#185).
     MusicPlayer battle(dir / "no-such-music-subdir");
     f.ctx.music = &battle;
     f.prefs.music = MusicMode::Historical;
     int done = 0;
     f.midBattle(&done);
-    CHECK(battle.enabled());
+    CHECK_FALSE(battle.enabled());
 }
 
 namespace {
@@ -982,6 +983,26 @@ TEST_CASE("armory: Weapon Purchase Screen (Ctrl-W) opens the Armory over the bat
     BattleScreen& ai = openBattle(h, holder2, prefs);
     BattleScreenTestApi::setAiSide(ai, BattleScreenTestApi::modelForTest(ai).state.currentSide, true);
     openWeaponPurchase(ai, h.ctx);
+    CHECK_FALSE(ai.overlayOpen());
+}
+
+TEST_CASE("armory: the Ctrl-W key is the Weapon Purchase command, AI-half refusal included (accelerator table "
+          "107: VK 'W' + FCONTROL -> 0x9cd8; #219)",
+          "[stage46]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    Prefs prefs;
+    std::unique_ptr<BattleScreen> holder;
+    BattleScreen& s = openBattle(h, holder, prefs);
+    s.handleEvent(h.ctx, UiEvent::text('w'));  // a bare W is not the accelerator
+    CHECK_FALSE(s.overlayOpen());
+    s.handleEvent(h.ctx, UiEvent::ctrl('W'));
+    CHECK(armoryOverlay(s) != nullptr);
+
+    std::unique_ptr<BattleScreen> holder2;
+    BattleScreen& ai = openBattle(h, holder2, prefs);
+    BattleScreenTestApi::setAiSide(ai, BattleScreenTestApi::modelForTest(ai).state.currentSide, true);
+    ai.handleEvent(h.ctx, UiEvent::ctrl('W'));
     CHECK_FALSE(ai.overlayOpen());
 }
 

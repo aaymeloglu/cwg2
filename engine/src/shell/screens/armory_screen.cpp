@@ -8,7 +8,6 @@
 #include "rules/campaign_interlude.h"
 #include "rules/campaign_run.h"
 #include "shell/campaign_flow.h"
-#include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/sfx_player.h"
@@ -397,13 +396,10 @@ void ArmoryScreen::enter(AppContext& ctx) {
     view_.brigadeExpanded = false;
     lastSeen_ = {-17, -17, -17};  // 0xffffffef: the first hit-test runs the whole cascade
 
-    if (!midBattle_ && ctx.music) {
-        // Entering 0x3da plays music id 13 (0043cce0, AS §7); "No Music" is silence (004b0060's gate).
-        if (ctx.prefs && ctx.prefs->music == MusicMode::None)
-            ctx.music->stop();
-        else if (ctx.music->playlist() != kArmoryMusic)
-            ctx.music->playList(kArmoryMusic);
-    }
+    // Entering 0x3da plays music id 13 (0043cce0, AS §7), between battles and mid-battle alike: the tent's
+    // hotspot 0x69 (004caeb0) and menu command 0x9cd8 (004d03b0, push 0x3da at 4d2332) both enter 0x3da through state_ChangePhase.
+    // Leaving mid-battle re-enters the tent or the battle, which play their own (#185, pins R3).
+    playMusicList(ctx, kArmoryMusic);
     if (ctx.cursor) ctx.cursor->setShape(kCursorHand);
 
     // The tips, string 721, after the first paint: once per run, unless hideWPInstructions is set

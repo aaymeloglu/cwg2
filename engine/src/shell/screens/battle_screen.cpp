@@ -18,7 +18,6 @@
 #include "rules/vp_accrual.h"
 #include "shell/campaign_flow.h"
 #include "shell/combat_log.h"
-#include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/sfx_player.h"
@@ -41,11 +40,10 @@ constexpr const char* kCampaignSavePromptText =
 // no semantic shape table yet (that indirection is a Task 15+ concern per the
 // header's own note) — no capture or RE work has identified which raw frame
 // is the "sword over the map" cursor battlefield.md describes. Frames 1/0 are
-// placeholders, not arbitrary: every other screen's own hand/sword split
-// (main_menu_screen.h's kCursorHand=0/kCursorSword=1) already uses these same
-// two indices, so reusing them here is consistent with the rest of the port
-// rather than a fresh guess; Task 13's fidelity pass should correct both if
-// the real battle-screen cursor sheet turns out to differ.
+// placeholders: cursor ids 0/1 map to frame 0 (input_LoadCursors 0044f3f0), the
+// hand most screens use, and frame 1 is its sabre. Each screen's real pair comes
+// from its state_BuildPhaseControls (0043d060) cursor ids, as the main menu's
+// 8/9 do (main_menu_screen.h).
 constexpr int kPlaceholderSwordCursorFrame = 1;
 constexpr int kPlaceholderHandCursorFrame = 0;
 
@@ -449,22 +447,13 @@ void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
 }
 
 void BattleScreen::playBattleMusic(AppContext& ctx, bool night) {
-    if (!ctx.music) return;
     // SPREAD/MUSIC.TXT's per-side/per-night SCROLL TUNE rows (14 = night, overriding both sides;
     // 15 = Union; 16 = Rebel; 17/18 = Alternate/Random per the Options "Music" pref), the FULL list
     // via playList() (battleMusicList's own citation). GamePhase::Battle has no phaseMusic row
     // (screen_manager.cpp) because the choice needs side, night and pref. Keyed on playerSide, the
     // HUMAN's army, not currentSide (the opening side, which may be either army).
     const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
-    const std::vector<std::string> list = battleMusicList(night, model_.playerSide, music);
-    // An empty list (MusicMode::None) is TOTAL SILENCE (audio_PlayMusicFile 004b0060's gate): an
-    // explicit stop(), since playList({}) is a no-op that would leave the briefing's music running.
-    // A list already playing is left alone, as 004aff71 returns on an unchanged music id.
-    if (list.empty()) {
-        ctx.music->stop();
-    } else if (ctx.music->playlist() != list) {
-        ctx.music->playList(list);
-    }
+    playMusicList(ctx, battleMusicList(night, model_.playerSide, music));
 }
 
 ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) const {
@@ -607,6 +596,10 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
     brief->setObjectivesReportMode(
         [this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
     brief->enter(ctx);
+    // The tent's hotspot 0x67 (004caeb0) and menu command 0x9ca1 (004d03b0, push 0x3e0 at 4d141d) enter
+    // 0x3e0 through state_ChangePhase, which plays id 2 (Batcry_F) there as before the battle (0043cce0;
+    // #185).
+    playMusic(ctx, musicFileForId(2));
     overlay_ = std::move(brief);
 }
 
@@ -854,10 +847,14 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
             return;
         case OverlayTransition::kClose:
             // Back to the battle: drop the overlay and restore the battle's
-            // own palette (the overlay installed its backdrop's).
+            // own palette (the overlay installed its backdrop's). The original
+            // leaves the tent and the reports through 004ddd40, which re-enters
+            // 0x3a0/0x3a1: state_ChangePhase (0043cce0) re-picks the battle
+            // music there, replacing the tent's tune or Taps (#182).
             overlay_.reset();
             ctx.palette.setMaster(battlePalette_);
             ctx.style.resolve(ctx.palette.master());
+            playBattleMusic(ctx, model_.night);
             return;
         case OverlayTransition::kOpenTent:
             openCommandTent(ctx);
@@ -1242,10 +1239,8 @@ std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSid
     // day scroll tunes. (The remap's own arithmetic incidentally sends
     // None(0) and Random(3) both to id 18 internally -- `0x12 -
     // (DAT_005f3e02==2)`, 004aff50:34 -- but that's moot once the file-level
-    // gate is closed; nothing downstream of it ever streams.) An empty list
-    // here is the port's own stand-in for that gate: playBattleMusic
-    // turns it into an explicit stop(), not a playList({}) no-op (which
-    // would leave whatever WAS already playing running).
+    // gate is closed; nothing downstream of it ever streams.) playMusicList
+    // (screen_manager.h) applies that gate as a stop().
     if (music == MusicMode::None) return {};
 
     if (night) return {"NIGHT.WAV"};  // MUSIC.TXT row 37, id 14: 1 tune
@@ -2229,14 +2224,22 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
-    // Stage 6 Task 7: Cmd/Ctrl-T end-turn accelerator (gameplay.md §11).
-    // UiKey::T only ever arrives with Ctrl/Cmd held -- main.cpp's mapKey
-    // gates it on the modifier itself, so no modifier re-check is needed
-    // here. Stage 7 Task 15 fix round: also order-issuing (ends the AI's
-    // OWN half early) -- inert during an AI-controlled half, same as the
-    // End Turn HUD button below.
-    if (e.type == UiEvent::KeyDown && e.keycode == UiKey::T) {
-        if (!aiControlsCurrentSide()) endTurn(ctx);
+    // Accelerator table 107, the Ctrl rows the port wires (UiKey::Ctrl only ever
+    // arrives with Ctrl/Cmd held -- main.cpp's mapKey):
+    if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Ctrl) {
+        switch (e.ch) {
+            case 'T':
+                // Ctrl+T, 0x9c96 End Turn (gameplay.md §11), AI-half guard included.
+                dispatchMenuCommand(ctx, menu_cmd::kEndTurn);
+                break;
+            case 'W':
+                // Ctrl+W, 0x9cd8 Weapon Purchase Screen (#219): the menu item's own
+                // command, AI-half refusal included.
+                dispatchMenuCommand(ctx, menu_cmd::kWeaponPurchase);
+                break;
+            default:
+                break;
+        }
         return;
     }
 

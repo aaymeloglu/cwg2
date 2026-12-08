@@ -522,7 +522,7 @@ TEST_CASE("#142 [RE 004c4050:276 -> 0042af20, after the player flip]: the half c
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     if (s.resupplyModalOpen()) BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
     CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
 }
@@ -672,7 +672,7 @@ TEST_CASE("finishEndTurn clears the armed flag") {
     clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // End Turn accelerator -- opens the bulk-resupply modal
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // End Turn accelerator -- opens the bulk-resupply modal
     // Drain the bulk-resupply modal with a straight tier-kNo confirm so the
     // half actually advances (devApplyBulkResupply's own idle-sweep runs, an
     // ordinary end-turn side effect unrelated to Charge).
@@ -1324,7 +1324,7 @@ TEST_CASE("[INV] drawUnitPanel blits the Union row's own charge-on cell for the 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn 1's modal -- auto-selects the Confederate
     REQUIRE(*s.model().selectedUnit == 0);
 
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // End Turn -- opens the bulk-resupply modal
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // End Turn -- opens the bulk-resupply modal
     REQUIRE(s.resupplyModalOpen());
     BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
     REQUIRE(s.turnModalOpen());  // the Union handover modal
