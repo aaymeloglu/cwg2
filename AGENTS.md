@@ -7,10 +7,6 @@ This file is the process of record. Where it disagrees with an older stage
 spec, plan, or progress note, this file wins. The older documents are history,
 not instructions.
 
-Claude Code reads this file directly (v2.1.277 or later, with no `CLAUDE.md`
-in the tree). Do not add a `CLAUDE.md` or `CLAUDE.local.md`: either one stops
-it reading this file. Plans and notes from before the rename call it `CLAUDE.md`.
-
 ## Why this file exists
 
 Stage 15 took 46.5 hours of wall time to land 2,699 lines of engine source.
