@@ -9,6 +9,12 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
 endif()
 
+# No fused multiply-adds (#166). The original's x87 code at 53-bit precision (_controlfp(0x10000,
+# 0x30000), 4dee20 -> 4e2440) rounds each multiply and add separately. On arm64 clang contracts
+# a*b-c into one fnmsub (one rounding) by default, and the attack numbers (00464f70, 00465100) are
+# compared against strict thresholds, so one ulp can flip a gate.
+add_compile_options(-ffp-contract=off)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
