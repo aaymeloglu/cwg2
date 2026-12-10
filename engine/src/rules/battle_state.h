@@ -118,7 +118,7 @@ struct BattleUnit {
     // `historyTerm` citation has the full trail): the melee CR 0x18 site,
     // the manual Rally 'Y'/'B' pair (`orders::commitManualRally`), and, as
     // of Stage 11 Task 4, the Charge attack option (`resolveAttack`'s own
-    // `AttackOptions::charge` path). NOT ported: the per-attack writer
+    // the accepted Charge (`AttackOptions::eligibility.charge == ChargeIntent::kAccepted`) path). NOT ported: the per-attack writer
     // 00467c80/00467a60 and the per-turn decay 00467bf0 (#42).
     int historyStat = 0;
 

@@ -537,7 +537,7 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // confirmed-dead status); by `orders::commitManualRally`'s own 'Y'/'B' pair
 // (`+= rollsUsed*4`, `input_ApplyRallyCommand`/`input_ApplyRallyFailCommand`'s
 // shared effect, orders.md's own citation, Stage 10 Task 11); and, as of
-// Stage 11 Task 4, by `resolveAttack`'s own `AttackOptions::charge` path
+// Stage 11 Task 4, by `resolveAttack`'s own the accepted Charge (`AttackOptions::eligibility.charge == ChargeIntent::kAccepted`) path
 // (`+= opts.chargeRolls` on `units[0]`, `0044d2b0:29-30`'s own attack-command
 // subtype-3/HTHCF writer -- the unit-zero pricing quirk lands here too, per
 // that field's own citation). Those three writers are ported. Stage 14 T1
@@ -1145,10 +1145,10 @@ struct AttackResult {
     // corrected cross-term derivation); both can land positive at once.
     int attackerMoraleChange = 0;
     int defenderMoraleChange = 0;
-    // Stage 11 Task 4: echo of `AttackOptions::charge`, but only ever true
-    // when the charge actually applied its own debit -- a ranged/short
-    // dispatch clears the flag at wrapper entry (`0048e740:38-39`/
-    // `0048dee0:34-35`, `AttackOptions::charge`'s own citation), so a
+    // Stage 11 Task 4: echo of the accepted Charge (`AttackOptions::eligibility.charge ==
+    // ChargeIntent::kAccepted`), but only ever true when the charge actually applied its own
+    // debit -- a ranged/short dispatch clears the flag at wrapper entry (`0048e740:38-39`/
+    // `0048dee0:34-35`, AttackOptions' own Charge citation), so a
     // charge requested against a Range>1/Range==1 attacker leaves this
     // false with no side effects, matching the original's own unconditional
     // zero. `chargeCost` is the POSITIVE magnitude debited from
@@ -1219,46 +1219,44 @@ struct AttackTestSeam;  // rules/attack_test_seam.h: the oracle replay's test-on
 // (`shell/attack_grind.cpp`) deliberately keeps the literal-0 defaults --
 // a fixed-condition test tool, not a real player-facing surface.
 //
-// `AttackOptions` holds `choice`, `timeOfDayBonus`, `charge`, `chargeRolls`,
-// `indirect` and `eligibility` (the ladder inputs, difficulty included): callers
-// build it with named-field assignment or C++20 designated initializers, and the
-// trailing default `= {}` serves callers that need none.
+// `AttackOptions` holds `choice`, `timeOfDayBonus`, `chargeRolls`, `indirect`
+// and `eligibility` (the ladder inputs, the Charge intent and difficulty included):
+// callers build it with named-field assignment or C++20 designated initializers,
+// and the trailing default `= {}` serves callers that need none.
 //
-// `charge`/`chargeRolls`: the melee/rear-attack Charge option (`orders.md`
-// "1b. Charge (Stage 11 Task 2 pin)", `orders::planCharge`'s own citation
-// has the full gate ladder a caller runs BEFORE setting these -- resolveAttack
-// itself only applies the option's OWN effects once the attack is otherwise
-// legal, it does not re-run the affordability/readiness gates). `charge`
-// mirrors `input_HandleAttackClick`'s own `DAT_004f4924` toggle
-// (`00416c10:186-213`, orders.md's own citation); `chargeRolls` is
-// `ChargePlan::rollsUsed` (`payload[8]` in the original's own attack
-// command, `0044d2b0:24-27`/`0044d2b0:29-30`) -- the roll count the
-// affordability ladder cleared on, used here for BOTH the pool debit's own
-// multiplier and the historyStat credit. Applies when `charge` is true AND
-// the dispatch resolves to melee OR rear-attack (`0048aba0`'s own domain --
-// it forwards a rear attack to `0048c510` with `param_4` still intact,
-// combat.cpp's own charge-debit citation has the trail) -- a Range>1/
-// Range==1 attacker zeroes the option at wrapper entry in the original
-// (`0048e740:38-39`/`0048dee0:34-35`) and this port matches that: no debit,
-// no historyStat credit, `AttackResult::charged` stays false. See this
-// file's own debit call site and resolveMeleeAttack for the option's effects
-// (the pool debit + historyStat credit; the melee wrappers' exchange 2 for a
-// held Charge on a still-held hex, spec B10, `g_HthcfMode` = param_4 == 3; the
-// extra supply point is the melee ladder's rung 8, run by resolveAttack's
-// preflight through `ChargeIntent::kAccepted`).
+// The Charge: `eligibility.charge` is its one spelling. `ChargeIntent::kAccepted`
+// is a charged attack (00464a70 already returned 0 for this order: the caller ran
+// `orders::planCharge`'s gate ladder, `orders.md` "1b. Charge (Stage 11 Task 2
+// pin)", and any 0x70 confirm), `kNone` an ordinary one. `kArmed` (00464a70 not yet
+// run) is refused (ok=false, empty reason, state untouched): resolveAttack never
+// runs 00464a70 itself. A charged attack mirrors `DAT_004f4924` at the command
+// (`00416c10:186-213`); the preflight still runs rung 8 (the extra supply point,
+// code 6). `chargeRolls` is `ChargePlan::rollsUsed` (`payload[8]` in the
+// original's own attack command, `0044d2b0:24-27`/`0044d2b0:29-30`) -- the roll
+// count the affordability ladder cleared on, used for BOTH the pool debit's own
+// multiplier and the historyStat credit. The Charge's effects apply when the
+// dispatch resolves to melee OR rear-attack (`0048aba0`'s own domain -- it
+// forwards a rear attack to `0048c510` with `param_4` still intact, combat.cpp's
+// own charge-debit citation has the trail) -- a Range>1/Range==1 attacker zeroes
+// the option at wrapper entry in the original (`0048e740:38-39`/`0048dee0:34-35`)
+// and this port matches that: no debit, no historyStat credit,
+// `AttackResult::charged` stays false. See this file's own debit call site and
+// resolveMeleeAttack for the effects (the pool debit + historyStat credit; the
+// melee wrappers' exchange 2 for a held Charge on a still-held hex, spec B10,
+// `g_HthcfMode` = param_4 == 3).
 //
-// `eligibility`: the ladder inputs (Line of Fire, night, difficulty) the
-// preflight passes to attackEligibilityFrom / indirectTargetEligibility.
-// The shell fills it from eligibilityOptionsForRules(); attack_grind fills every
-// field explicitly. Its `charge` field is ignored: resolveAttack derives the
-// intent from `charge` (kAccepted when set, else kNone). `eligibility.difficulty` is
-// also the per-attack decrement package's difficulty (Prefs::difficulty, one field).
+// `eligibility`: the ladder inputs (Line of Fire, night, difficulty, the Charge)
+// the preflight passes to attackEligibilityFrom / indirectTargetEligibility. The
+// shell fills it from eligibilityOptionsForRules() and sets the Charge; attack_grind
+// fills every field explicitly. `eligibility.difficulty` is also the per-attack
+// decrement package's difficulty (Prefs::difficulty, one field).
 struct AttackOptions {
     StackTargetChoice choice = StackTargetChoice::kNone;
     int timeOfDayBonus = 0;
-    bool charge = false;
     int chargeRolls = 0;
     AttackEligibilityOptions eligibility;
+    // A charged attack (eligibility.charge == kAccepted).
+    bool chargeAccepted() const { return eligibility.charge == ChargeIntent::kAccepted; }
     // Stage 14 #10: the caller's already-rolled indirect order (rollIndirectShot).
     // `aimedHexId` must equal resolveAttack's `targetHexId` (a mismatch is
     // rejected: ok=false, empty reason, state untouched). Legality is

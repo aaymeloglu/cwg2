@@ -194,8 +194,7 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         grindOpts.eligibility.difficulty = 0;
         grindOpts.eligibility.night = false;
         grindOpts.eligibility.lineOfFire = false;
-        grindOpts.eligibility.charge = ChargeIntent::kNone;
-        grindOpts.charge = request.charge;  // resolveAttack derives ChargeIntent::kAccepted from it
+        grindOpts.eligibility.charge = request.charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         grindOpts.chargeRolls = 0;
         const AttackResult result =
             resolveAttack(model.state, *attackerIdx, defUnit.hexId, tables, rng, /*undo=*/nullptr, grindOpts);

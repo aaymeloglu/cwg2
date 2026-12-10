@@ -1,0 +1,27 @@
+== 2026-12-09 18:50 at de1a443: every mutant
+baseline #246*: 3 test cases pass
+baseline campaign end:*: 7 test cases pass
+menu-ungated: killed by battle_screen_test.cpp
+button-ungated: killed by battle_screen_test.cpp
+button-takes-menu-gate: killed by battle_screen_test.cpp
+menu-no-side-flag: killed by battle_screen_test.cpp
+menu-no-004869b0: killed by battle_screen_test.cpp
+menu-hotseat-uses-picked-side: killed by battle_screen_test.cpp
+tent-shows-picked-side: killed by battle_screen_test.cpp
+up-drawn-when-disabled: killed by campaign_end_screen_test.cpp
+down-drawn-when-disabled: killed by campaign_end_screen_test.cpp
+== 2026-12-09 19:31 at 14c38ea: every mutant
+baseline #246*: 3 test cases pass
+baseline campaign end:*: 7 test cases pass
+menu-ungated: killed by battle_screen_test.cpp
+button-ungated: killed by battle_screen_test.cpp
+button-takes-menu-gate: killed by battle_screen_test.cpp
+menu-no-side-flag: killed by battle_screen_test.cpp
+menu-no-004869b0: killed by battle_screen_test.cpp
+menu-hotseat-uses-picked-side: killed by battle_screen_test.cpp
+tent-shows-picked-side: killed by battle_screen_test.cpp
+up-drawn-when-disabled: killed by campaign_end_screen_test.cpp
+down-drawn-when-disabled: killed by campaign_end_screen_test.cpp
+== 2026-12-09 19:46 at c527891: ctrl-c-unwired
+baseline #246*: 3 test cases pass
+ctrl-c-unwired: killed by battle_screen_test.cpp

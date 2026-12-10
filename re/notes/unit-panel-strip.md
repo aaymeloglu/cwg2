@@ -750,14 +750,18 @@ refuse = audio_PlaySfx(0x41b, 1); return 0
 ```
 
 The first case is a modem game. In a single-machine game the second case
-refuses exactly the AI's half (ai.md "Seat encoding": `g_AiAutoPlay` is 1 only
-for an AI half, and the local side is the human's). In hotseat
+refuses only side 1's AI half: `g_AiAutoPlay` is 1 only for an AI half (ai.md
+"Seat encoding"), but the local side stays 0. Its only writers are modem and net
+code (`0041ea90` behind `[0x5e069c]`, `00457200`, `00458250`), the binary-save
+load (`0049ea13`/`0049ea23`, by game type) and menu ids `0x9cac`/`0x9cad`, which
+nothing posts (Stage 47 review, #252). The port refuses every AI half instead:
+deviation 30 (Andy, #252). In hotseat
 (`g_GameType` 3) `g_AiAutoPlay` is never 1, so nothing is refused. In
 computer-vs-computer games `g_AiAutoPlay` is always 1, and the local side keeps
 its .bss value 0 (confirmed by the audit's byte scan for `e4 3d 5f 00`: no
 computer-vs-computer writer). So side 0's half is not refused. The port's
-panel gate (`BattleScreen::panelClicksRefused`) follows that: an AI half is
-refused unless both sides are AI and side 0 is playing. The other ported
+panel gate (`BattleScreen::panelClicksRefused`): an AI half is refused unless
+both sides are AI and side 0 is playing. The other ported
 `004869b0(1)` sites (the map click) still use `aiControlsCurrentSide()`. `0x41b` is outside the SOUNDFX table and plays
 nothing (av.md), so the refusal is silent.
 

@@ -149,7 +149,7 @@ question in §6).
 
 The 19-function head module (base `00401000`, §1) is the **after-action /
 battle report writer** (state-tagged): formatter `state_FormatBattleReport`
-`00401c40`, result screen `004019b0`, report-file writer `004013b0`, driver
+`00401c40`, result screen `004019b0`, report-file reader `004013b0`, driver
 `state_ShowAfterActionReport` `004015f0`. Its two top-level entries
 (`state_BuildCasualtyReport` `00401000` and `state_ShowAfterActionReport`
 `004015f0`) have no direct call edge — reached through phase click-area
@@ -177,7 +177,7 @@ and currently empty — see §9).
 | util | 77 | 6 | 2 / 4 / 71 | SUPPORT.C helpers absorbed by callers; `util_AssertFail` `004842c0` (sink of every leaked `__FILE__` assert) |
 | save | 62 | 40 | 14 / 23 / 25 | two save families ([campaign.md](../../re/notes/campaign.md)): INI save-set `save_WriteGameIniSet` `0040b510` / `save_ReadGameIniSet` `0040bfa0`; binary `.scn`/`.sav` container `save_WriteScnFile` `0041e200` / `save_ReadScnFile` `0041e500` |
 | audio | 42 | 42 | 29 / 7 / 6 | Miles Sound System wrappers ([av.md](../../re/notes/av.md)); `audio_PlaySfx` `004af790`, `audio_PlayEventWav` `004afb20`, init `audio_MssStartup` `004af260` |
-| campaign | 41 | 29 | 13 / 12 / 16 | campaign sequencing + army carryover (Stage 8 input; [campaign.md](../../re/notes/campaign.md)); `campaign_FinishBattle` `00458d30`, carryover `campaign_CarryoverBattleStats` `00458f60` |
+| campaign | 41 | 29 | 13 / 12 / 16 | campaign sequencing + army carryover ([campaign.md](../../re/notes/campaign.md)); the live `.CMP` carryover runs `004adf70` → `004ab480` → `004aab80` → the Armory → `004aa7d0`; `campaign_FinishBattle` `00458d30` and `campaign_CarryoverBattleStats` `00458f60` are a vestige behind `campaign_IsCampaignGame` `00486960` |
 | thunk | 14 | 0 | 14 / 0 / 0 | import jump-thunks (`004dde96`–`004dded2` block + 3 stragglers) |
 | video | 13 | 13 | 9 / 4 / 0 | Smacker player ([av.md](../../re/notes/av.md)); `video_PlaySmkFile` `00403d50`, combat-clip queue `video_QueueCombatClip` `00403650` |
 | sprite | 12 | 8 | 5 / 6 / 1 | shared IFF image decoder + cell blitter; `sprite_DecodeImage` `004b2e40` (39 call sites), `sprite_PutSprite` `004b4530` |

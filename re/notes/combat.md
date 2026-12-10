@@ -6700,6 +6700,11 @@ of `00491760`), `491420` (2), `491447` (2), `491471` (result of `00464a70`),
 | 8 | `49149d..4914b2` | `supply - DAT_004f4924 - 1 < 0`: equals rung 7 for an ordinary attack, supply ≤ 1 for an armed charge | 6 | — |
 | 9 | `4914b7..4914e7` | only if `local_4 == 1` and code 0: `r = 0048ab80(unit, DAT_004f9ed4, target, 1)` (mode 1, Q4); `r == -1` or `004748a0(r, target) == 0` | −1 | — |
 
+The four `DAT_004f4924` clears (rungs 1, 4, 5, 6) are the only refusal writes of the flag; codes 1, 3,
+6 and −1 (a −1 reaches 00490330 only once its 0x65 prompt is declined) keep it armed for the retry. Ported (Stage 47, #153)
+as `refusalDisarmsCharge`, applied by the shell's `rejectLadderRefusal`; the port-only gates and stale
+rejections keep it too.
+
 Tail, after the code is final:
 
 - `4914ec..491564`, for **every code that reaches the tail** (all but the
@@ -7599,8 +7604,8 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
 - Retreat bounds S15-B1..B5, S15-B14, S15-B16 (the difficulty-2 +15 term of the found-branch
   rolls, and their draw position inside the defender loop) and S15-B17 (the on-map
   test on fallback roots is a port addition); see `orders.md` close-out.
-- The armed Charge flag is cleared by every attack order (S15-D27); the trapped notice is shown
-  for the primary defender only (S15-D31).
+- The trapped notice is shown for the primary defender only (S15-D31). (S15-D27, the armed Charge
+  flag cleared by every attack order, is fixed by Stage 47, #153: see Q1's rung table.)
 - Spec Lane C design item 2 asked for tier functions named for their addresses; the T9 quality
   review dropped the address suffixes on purpose (the addresses stay in the comments).
 - `canAttackHex` and `checkAttackMpCost` were deleted in the audit round (`761e799`; S15-A2).
@@ -9303,8 +9308,8 @@ Audit findings, none needed for #50/#52/#53 (1D, the auditor's reading of `my_48
 - **C3.** The ranged tails also call `0040c920` (the abatis strip): `0048dee0` `48e68a..48e699` when every
   defender slot broke, `0048e740` `48f4d5..48f541` when either side all broke. (Addition to #61.)
 - **C4.** `0x4f4924` (the armed Charge flag) is zeroed on entry to both ranged wrappers (`48e7c7`,
-  `48df69`), so the port's clear on every ranged order is faithful; ledger S15-D27's "only at the four
-  ladder sites" is wrong.
+  `48df69`), i.e. by an executed ranged attack only: `00490430` never writes it, so a refused ranged
+  or indirect order keeps it (Stage 47, #153; `refusalDisarmsCharge`).
 
 ## Stage 18 — the ranged wrappers' remaining order fixes (#70, #71, #72, #73) (2026-11-22)
 

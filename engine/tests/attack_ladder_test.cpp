@@ -585,14 +585,24 @@ TEST_CASE("resolveAttack's preflight reads every AttackOptions::eligibility fiel
         CHECK(resolve(f, opts, 205).refusal == AttackRefusal::kLineOfFire);
     }
     {
-        // `charge` (not eligibility.charge) decides the intent: kAccepted runs rung 8 only.
+        // eligibility.charge is the intent: kAccepted runs rung 8 only; kArmed (00464a70 not
+        // yet run) is refused with no reason and the state untouched.
         auto f = infantryVsInfantry();
         f.state.units[0].supply = 1;
         AttackOptions opts;
-        opts.charge = true;
+        opts.eligibility.charge = ChargeIntent::kAccepted;
         CHECK(resolve(f, opts, 203).refusal == AttackRefusal::kChargeNoSupply);
-        opts.charge = false;
-        opts.eligibility.charge = ChargeIntent::kArmed;  // ignored: pool 0 would refuse code 5
+        f.state.units[0].supply = 8;
+        const BattleState before = f.state;
+        opts.eligibility.charge = ChargeIntent::kArmed;
+        FixedRng rng(0);
+        const AttackResult armed = resolveAttack(f.state, 0, 203, {f.types, f.weapons, f.map, f.tiles, f.terrFx,
+                                                 f.trans}, rng, nullptr, opts);
+        CHECK_FALSE(armed.ok);
+        CHECK(armed.reason.empty());
+        CHECK(armed.refusal == AttackRefusal::kNone);
+        CHECK(f.state == before);
+        opts.eligibility.charge = ChargeIntent::kNone;
         CHECK(resolve(f, opts, 203).ok);
     }
 }
@@ -807,5 +817,21 @@ TEST_CASE("00464ca0: the hex-free head of 00464a70, readiness gate then threshol
         CHECK(ready(3, 0, 221, 297));        // c 225, n 301
         CHECK_FALSE(ready(3, 0, 220, 297));  // c 224
         CHECK_FALSE(ready(3, 0, 221, 296));  // n 300: 1.2, not above
+    }
+}
+
+// #153: every refusal code on both ladders. Only 00491260's four stores to [0x4f4924] disarm
+// (4912c9 night, 491416 / 49143d code 2, 491477 codes 5 and 7); 00490430 never writes it.
+TEST_CASE("#153: refusalDisarmsCharge, every code on both ladders", "[charge-153]") {
+    using R = AttackRefusal;
+    const R all[] = {R::kNone,     R::kNoPath,        R::kNotWorthy,  R::kNoSupply,   R::kChargeRefused,
+                     R::kChargeNoSupply, R::kChargeLosingHeart, R::kLimbered, R::kOutOfReach,
+                     R::kLineOfFire, R::kNight,       R::kNoSafeFallback};
+    for (const R code : all) {
+        CAPTURE(int(code));
+        const bool melee = code == R::kNight || code == R::kNotWorthy || code == R::kChargeRefused ||
+                           code == R::kChargeLosingHeart;
+        CHECK(refusalDisarmsCharge(LadderKind::kMelee, code) == melee);
+        CHECK_FALSE(refusalDisarmsCharge(LadderKind::kRanged, code));
     }
 }

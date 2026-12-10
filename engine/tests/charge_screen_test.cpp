@@ -507,7 +507,7 @@ TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the 
         s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
         REQUIRE_FALSE(s.model().state.units[0].fired);
         while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // the Stage 11 clear (S15-D27)
+        CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // 00491260:74 clears on code 7 (#153)
         CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
         clickConfedModeIcon(s, h.ctx);  // row 2: the disarm branch, nothing armed
         CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
@@ -701,21 +701,124 @@ TEST_CASE("a refused Charge plan clears the armed flag") {
     CHECK(s.hud().messageText() == hintBefore);              // modal only, strip untouched
 }
 
-TEST_CASE("any attack by the unit clears the armed flag, even an ordinary (non-charge) one") {
+// ---------------------------------------------------------------------------
+// #153: which refusals keep the armed flag [RE 00491260:24,52,58,74; 00490430]
+// ---------------------------------------------------------------------------
+
+namespace {
+// Enters at night: Harness TURNTIME row 2 (20:00, column 2 == 1) is turn 3.
+void enterAtNight(BattleScreen& s, AppContext& ctx) {
+    s.enter(ctx);
+    selectKeepingStat9(s, [&] {
+        while (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.devSelectHex(505));
+    });
+}
+void dismissModals(BattleScreen& s, AppContext& ctx) {
+    while (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+}
+}  // namespace
+
+TEST_CASE("#153 [RE 00491260 rung 8, 49149d..4914b2]: code 6 keeps the armed flag, so every retry is refused "
+          "until the player disarms; then the attack goes in uncharged", "[charge-153]") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
-    // A Range>1 weapon so the armed flag never even reaches planCharge --
-    // proves the clear is unconditional, not just a side effect of the
-    // charge-decision branch.
-    Harness h2("ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t5\r\n", kUnitTypeTextWithCharge);
-    BattleModel m = makeChargeableAttackModel();
-    m.state.units[0].weaponIdx = 0;  // resolve to WEAPON.TXT row 501, now Range=5
-    BattleScreen s(std::move(m));
-    enterAndDismissTurnModal(s, h2.ctx);
-    clickConfedModeIcon(s, h2.ctx);
+    // stat9=90: a free Charge on 00464a70 alone; supply 1 fails rung 8 for an armed Charge only.
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/1),
+                   /*rngSeed=*/42);
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
-    s.handleEvent(h2.ctx, leftClickHex(*s.camera(), 5, 6));
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        CAPTURE(attempt);
+        const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+        CHECK(r.refusal == AttackRefusal::kChargeNoSupply);
+        CHECK(s.lastQueuedModalMessage() == kChargeNotEnoughSupplyText);
+        CHECK_FALSE(s.model().state.units[0].fired);
+        CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+        CHECK(s.hud().chargeArmed(0));  // the icon stays lit
+        CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        dismissModals(s, h.ctx);
+    }
+    clickConfedModeIcon(s, h.ctx);  // row 2: disarms
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK_FALSE(s.hud().chargeArmed(0));
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.ok);
+    CHECK_FALSE(r.charged);
+    CHECK(s.model().state.units[0].fired);
+}
+
+TEST_CASE("#153 [RE 00491260 rungs 2/3, code 1]: a no-path refusal keeps the flag; the next icon click "
+          "disarms", "[charge-153]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    BattleScreenTestApi::modelForTest(s).state.units[1].hexId = 2020;  // nothing in reach
+    BattleScreenTestApi::modelForTest(s).state.rebuildUnitIndex();
+    const AttackResult r = s.devIssueAttack(h.ctx, 20, 20);
+    REQUIRE_FALSE(r.ok);
+    CHECK(r.refusal == AttackRefusal::kNoPath);
+    CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    dismissModals(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+}
+
+TEST_CASE("#153 [RE 00491260:24, 4912b1..4912d9]: the melee ladder's night refusal clears the flag and "
+          "leaves the row set", "[charge-153]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    m.state.turn = 3;
+    BattleScreen s(std::move(m));
+    enterAtNight(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.refusal == AttackRefusal::kNight);
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK_FALSE(s.hud().chargeArmed(0));
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+}
+
+TEST_CASE("#153 [RE 00491260:52, 491409..491420]: the melee ladder's code 2 (004651c0) clears the flag and "
+          "leaves the row set", "[charge-153]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    // stat7 20 fails Beginner's 004651c0 gate (stat7 > 24).
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/99, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000, /*attackerStat7=*/20));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.refusal == AttackRefusal::kNotWorthy);
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+}
+
+TEST_CASE("#153 [RE 00490430, 0048e740:39]: a refused ranged or indirect order keeps the armed flag, even on "
+          "a code the melee ladder would clear on", "[charge-153]") {
+    for (const char* indirect : {"0", "2"}) {
+        DYNAMIC_SECTION("Indirect?=" << indirect) {
+            Harness h(std::string("ID\tFull Supply\tSupply Cost\tRange\tIndirect?\r\n501\t8\t5\t5\t") + indirect +
+                          "\r\n",
+                      kUnitTypeTextWithCharge);
+            BattleModel m = makeChargeableAttackModel();
+            m.state.units[0].weaponIdx = 0;  // WEAPON.TXT row 501, now Range=5
+            m.state.turn = 3;
+            BattleScreen s(std::move(m));
+            enterAtNight(s, h.ctx);
+            clickConfedModeIcon(s, h.ctx);
+            REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+            const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+            CHECK(r.refusal == AttackRefusal::kNight);  // 00490430 rung 1
+            CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+            CHECK(s.hud().chargeArmed(0));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -821,6 +924,19 @@ TEST_CASE("[RE 00464a70] a plan needing confirm opens the charge modal with form
     CHECK(BattleScreenTestApi::chargeModal(s)->message() == expected);
 }
 
+TEST_CASE("#246: Ctrl-C does not open the tent under the 0x70 Charge confirm; the modal swallows it") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
+    s.handleEvent(h.ctx, UiEvent::ctrl('C'));
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(BattleScreenTestApi::chargeModalOpen(s));
+}
+
 TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credited by rollsUsed, a "
           "CHARGE| log line with the right cost, flag cleared") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
@@ -860,7 +976,7 @@ TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credi
     CHECK(charge.back().find("cost=60") != std::string::npos);
 }
 
-TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged and logs nothing") {
+TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged, logs nothing and clears the armed flag", "[charge-153]") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     TempDir logDir("charge_screen_no");
     const fs::path logPath = logDir / "combat.log";
@@ -877,8 +993,10 @@ TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged and logs n
     REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
 
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // armed while the confirm is open (#153)
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
     CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // code 5 clears (00491260:74)
     CHECK(s.model().state == before);
     // 00464a70 returns 5 on a declined confirm: 00490330's default arm (No_sir), no modal.
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);
@@ -1785,7 +1903,8 @@ TEST_CASE("Ordinary shading is not Charge consent", "[stage13][charge-integratio
             const bool undo = s.undoEmpty();
             const std::string hintBefore = s.hud().messageText();
             s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-            CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+            // #153: code 6 keeps the flag (no 00491260 write); code 5 clears it (:74).
+            CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0) == supplyRefusal);
             CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
             // The 00490330 table: code 6 (string 44) or code 5 (00464a70's string 36), modal only.
             CHECK_FALSE(manager.noticeShown);
@@ -1901,7 +2020,7 @@ TEST_CASE("Rejected Charge plans are pure before commit", "[stage13][charge-inte
             const auto saved = s.buildSaveGame();
             const bool undo = s.undoEmpty();
             s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
-            CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+            CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // code 1 keeps the flag (#153)
             CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
             checkChargePurity(s, before, saved, logPath, undo);
         }

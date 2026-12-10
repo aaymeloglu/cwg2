@@ -281,7 +281,7 @@ TEST_CASE("resolveAttack fills the Stage 16 melee result fields", "[stage16][log
     SECTION("a Charge the defender stands against: one exchange here, since the broken attacker relocates") {
         BattleState st = standingFixture();
         AttackOptions opts;
-        opts.charge = true;
+        opts.eligibility.charge = ChargeIntent::kAccepted;
         const AttackResult r = attack(st, t, 0, kDefenderHex, opts);
         REQUIRE(r.ok);
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);

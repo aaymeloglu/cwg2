@@ -4194,6 +4194,91 @@ TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
     CHECK_FALSE(s.menuBar().menuOpen());  // dispatch closed the dropdown
 }
 
+// #246: menu command 0x9c74 opens the tent when g_CampaignSideFlag == g_CurrentPlayer and
+// 004869b0(1) passes (004d03b0, 4d0a7e..4d0a9b); the HUD button (0048a110, zone 0x35a) tests
+// 004869b0(1) alone, which the port reads as panelClicksRefused(). The tent shows the current
+// player's side (004caeb0:62). The button on the Confederate AI's half while the human plays the
+// Union is refused by deviation 30 (#252); the original would open it.
+namespace {
+struct TentOpen {
+    bool menu = false, button = false, ctrlC = false;
+    int menuSide = -1;
+};
+enum class TentRoute { kMenu, kButton, kCtrlC };
+TentOpen tentOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
+    TentOpen out;
+    for (const TentRoute route : {TentRoute::kMenu, TentRoute::kButton, TentRoute::kCtrlC}) {
+        Harness h;
+        RecordingScreenManager mgr;
+        h.ctx.screens = &mgr;
+        BattleModel m = makeTestModel(playerSide);
+        m.state.aiControlled = ai;
+        m.state.currentSide = currentSide;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+        REQUIRE_FALSE(s.turnModalOpen());
+        REQUIRE(s.model().state.currentSide == currentSide);
+        if (route == TentRoute::kCtrlC) {
+            s.handleEvent(h.ctx, UiEvent::ctrl('C'));  // accelerator table 107: Ctrl-C -> 0x9c74
+            out.ctrlC = s.overlayOpen();
+        } else if (route == TentRoute::kMenu) {
+            BattleScreenTestApi::dispatchMenuCommandForTest(s, h.ctx, menu_cmd::kCommandTent);
+            out.menu = s.overlayOpen();
+            if (const auto* tent = dynamic_cast<const CommandTentScreen*>(BattleScreenTestApi::overlayForTest(s)))
+                out.menuSide = tent->side();
+        } else {
+            const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, currentSide);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+            out.button = s.overlayOpen();
+        }
+    }
+    CHECK(out.ctrlC == out.menu);  // Ctrl-C is the menu command, its gates included
+    return out;
+}
+}  // namespace
+
+TEST_CASE("#246: Ctrl-C does not open the tent under the opening handover modal", "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    REQUIRE(s.turnModalOpen());
+    s.handleEvent(h.ctx, UiEvent::ctrl('C'));
+    CHECK_FALSE(s.overlayOpen());
+}
+
+TEST_CASE("#246: vs the AI, neither the menu nor the HUD button opens the tent on the AI's half",
+          "[battle_screen]") {
+    const TentOpen aiHalf = tentOpens({true, false}, /*playerSide=*/1, /*currentSide=*/0);
+    CHECK_FALSE(aiHalf.menu);
+    CHECK_FALSE(aiHalf.button);
+    const TentOpen ownHalf = tentOpens({true, false}, /*playerSide=*/1, /*currentSide=*/1);
+    CHECK(ownHalf.menu);
+    CHECK(ownHalf.button);
+    CHECK(ownHalf.menuSide == 1);
+}
+
+TEST_CASE("#246: in hotseat the tent opens on either half, showing the current player's side",
+          "[battle_screen]") {
+    for (const int current : {0, 1}) {
+        CAPTURE(current);
+        const TentOpen t = tentOpens({false, false}, /*playerSide=*/0, current);
+        CHECK(t.menu);
+        CHECK(t.button);
+        CHECK(t.menuSide == current);
+    }
+}
+
+TEST_CASE("#246: with both sides AI the button passes on side 0's half; the menu also needs the picked side",
+          "[battle_screen]") {
+    CHECK(tentOpens({true, true}, 0, 0).menu);
+    CHECK(tentOpens({true, true}, 0, 0).button);
+    CHECK_FALSE(tentOpens({true, true}, 1, 0).menu);  // g_CampaignSideFlag 1 != g_CurrentPlayer 0
+    CHECK(tentOpens({true, true}, 1, 0).button);
+    CHECK_FALSE(tentOpens({true, true}, 1, 1).menu);  // 004869b0(1): g_LocalPlayerSide stays 0
+    CHECK_FALSE(tentOpens({true, true}, 1, 1).button);
+}
+
 // Opens the File menu and clicks the entry whose command is `cmd` (New or Exit),
 // leaving its confirm modal up. Shared by the three T15 abort-routing cases.
 namespace {

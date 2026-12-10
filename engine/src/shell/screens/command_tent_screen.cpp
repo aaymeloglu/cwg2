@@ -71,7 +71,7 @@ const char* CommandTentScreen::backdropArtName(int side) {
     return side == 1 ? "UCOMMAND.LBM" : "CCOMMAND.LBM";
 }
 
-CommandTentScreen::CommandTentScreen(int playerSide) : side_(playerSide) {}
+CommandTentScreen::CommandTentScreen(int side) : side_(side) {}
 
 void CommandTentScreen::enter(AppContext& ctx) {
     artLoaded_ = false;
