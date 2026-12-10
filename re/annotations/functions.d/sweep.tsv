@@ -444,7 +444,7 @@ address	name	subsystem	confidence	evidence
 004ab390		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
 004ab3e0		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
 004ab430		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
-004ab480		loader	probable	database.c module assert (__FILE__ string ref in decomp); loader cluster tag, not individually characterized
+004ab480		loader	probable	database.c module assert (__FILE__ string ref in decomp). The between-battles leader pass and hospital report writer, called after 004adf70 at 42d60c (0x3d7 advance) and 45a6f8 (battle choice): zeroes the leader/org delta tables, opens '%s%d.txt' (004eb26c) with mode `wt` (004ed24c) for sides 0 and 1 (4ab568..4ab59d), then runs heal rolls (004acc40), promotions (004ac990), returns to duty, temporary commands, deaths and retirements, and new hospitalisations, writing each side's report lines; state_WriteReportFile (004013b0) reads them back on the 0x3d8 screen (re/export/stage40-evidence/pins-interlude.md 2)
 004ac790		loader	tentative	database.c module span (between database.c assert pins 004ab480/004acd40); loader cluster tag, not individually characterized
 004ac990		loader	tentative	database.c module span (between database.c assert pins 004ab480/004acd40); loader cluster tag, not individually characterized
 004acac0		loader	tentative	database.c module span (between database.c assert pins 004ab480/004acd40); loader cluster tag, not individually characterized

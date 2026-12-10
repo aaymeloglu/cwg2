@@ -209,10 +209,10 @@ set. Named entries:
 |---|---|---|
 | `00401c40` | `state_FormatBattleReport` | builds the report text: Battles Fought / Victory Level, per-battle losses, CONFEDERATE/UNION LOSSES (Killed/Wounded), Confederate/Union Victory Points (from `DAT_004ed170`–`17c`, `180`/`184`) |
 | `004019b0` | `state_ShowBattleResultScreen` | win/defeat screen: `unonwin3.lbm`/`unondef3.lbm` via `sprite_DecodeImage`, then calls the formatter |
-| `00401300` | `state_LoadHospitalScreen` | loads `hospital.lbm` (casualty screen); calls the file writer |
-| `004013b0` | `state_WriteReportFile` | filename `%s%d.txt`; writes the report file |
+| `00401300` | `state_LoadHospitalScreen` | loads `hospital.lbm` (the 0x3d8 Field Hospital Recovery Report); calls the file reader `004013b0` |
+| `004013b0` | `state_WriteReportFile` | despite the name, **reads** `%s%d.txt`, the hospital report text `004ab480` writes |
 | `004015f0` | `state_ShowAfterActionReport` | top-level driver; calls the result screen + `00401910` |
-| `00401000` | `state_BuildCasualtyReport` | tentative top-level entry; tabulates casualty/VP data |
+| `00401000` | `state_BuildCasualtyReport` | despite the name, the 0x3d8 hospital report wndproc (scroll, done) |
 
 The remaining 13 head functions are tag-only `state` (report helpers). The two
 top-level entries (`00401000`, `004015f0`) have **no direct call edge** in the
@@ -227,16 +227,16 @@ both bodies directly (not just their names) shows `state_FormatBattleReport`
 CONFEDERATE/UNION LOSSES and Victory Points (`g_CampaignKilledBySide`/
 `g_CampaignWoundedBySide` `004ed170`/`178`, `g_CampaignVpBySide` `004ed180`) —
 this is the multi-battle wrap-up screen, reached from `state_ShowBattleResultScreen`
-(`004019b0`). `state_WriteReportFile` (`004013b0`) does not compute or write
-casualty numbers at all despite its name: it builds the filename `"%s%d.txt"`
-(campaign battle-name stem + `g_CampaignSideFlag`) and **READS** that
-pre-existing text file line-by-line into a display buffer, then word-wraps it
-for the casualty-report window's scrollable text panel — the SAME mechanism
-`state_FormatBattleReport`'s own campaign text uses downstream (both funnel
-through the shared word-wrap engine `FUN_004d63b0`). The single-battle
-casualty/endgame report gameplay.md captured (`45-casualty-report.png`,
-`59/60-endgame-report.png` — "Men Killed"/"Men Wounded"/.../"Turn %d of %d")
-is a **third, separate text artifact** — see "Report writer" below.
+(`004019b0`). `state_WriteReportFile` (`004013b0`) writes nothing despite its name: it
+builds `"%s%d.txt"` (campaign `.BTL` stem + `g_CampaignSideFlag`), **reads**
+that file (mode `rt`, `4eb268`) into a display buffer and word-wraps it
+(`FUN_004d63b0`) for the 0x3d8 hospital report's scrolling panel. The file is
+the between-battles leader report that `004ab480` writes for both sides just
+before 0x3d8 (`fopen` mode `wt` `4ed24c`, loop `4ab568..4ab59d`; campaign.md
+"Army carryover", step 2). The single-battle casualty/endgame report
+gameplay.md captured (`45-casualty-report.png`, `59/60-endgame-report.png` —
+"Men Killed"/"Men Wounded"/.../"Turn %d of %d") is a third text, painted by
+`004306e0` — see "Report writer" below.
 
 ## Battle end, victory grading, VP accrual, and the report writer (Stage 6 Task 4)
 
@@ -470,35 +470,30 @@ by-product finding while tracing this struct's neighbors).
 
 ### Report writer + screens
 
-**Structural finding: the mid-battle casualty report and the endgame report
-are NOT one shared field-by-field builder — they share a lower-level TEXT
-PANEL mechanism, but the actual 10-row content comes from a pre-written text
-file whose writer was not located this pass.**
+Three screens show report text. None builds its rows from a file except the
+hospital report, whose file `004ab480` writes.
 
-- **Mid-battle casualty report**: `state_LoadHospitalScreen` (`00401300`)
-  loads `"hospital.lbm"` (verbatim strings.txt, sole real caller — the
-  literal art behind gameplay.md's "sepia photo-montage backdrop"), then
-  calls `state_WriteReportFile` (`004013b0`) which — despite its name —
-  READS a pre-existing `"%s%d.txt"` file (campaign battle-name stem +
-  `g_CampaignSideFlag`) into a display buffer and word-wraps it
+- **Casualty report (0x3dc, mid-battle) and per-battle result (0x3d7)**: their
+  wndprocs `0042cdd0` and `0042d020` paint the rows with `004306e0`
+  (decomp: `0042cdd0`, `0042d020` WM_PAINT), which draws the cached row labels
+  and the `0x7d0f70..0x7d0fbc` per-side accumulators. 0x3dc's backdrop is
+  `gameover.lbm` (`re/export/stage39-evidence/pins-screens.md` §0, D4).
+- **Field Hospital Recovery Report (0x3d8)**: `state_LoadHospitalScreen`
+  (`00401300`) loads `"hospital.lbm"`, then `state_WriteReportFile`
+  (`004013b0`) reads `"%s%d.txt"` for the human side and word-wraps it
   (`FUN_004d63b0`) for a scrollable text panel drawn every `WM_PAINT`
-  (`FUN_00401560`). Its own WndProc, `state_BuildCasualtyReport` (`00401000`),
-  handles scroll-button clicks (`FUN_004012d0`/`004012e0`, up/down) and a
-  two-branch OK/done command (`param_3==3`): one branch checks a flag
-  (`DAT_004fe538`) and either transitions `state_ChangePhase(0x3da)` or calls
-  a generic close helper (`FUN_004ddd40`) — the mechanism behind the
-  two-stage dismissal pattern this stage's live captures observed elsewhere.
-- **Endgame report**: `state_ShowBattleResultScreen` (`004019b0`) decodes the
-  win/defeat/draw backdrop per the grading tier (above), then calls a
-  DIFFERENT inner builder (`FUN_00401c10`) → `state_FormatBattleReport`
-  (`00401c40`) — but per the correction above, THIS is the CAMPAIGN
-  multi-battle summary text, not the per-battle 10-row report gameplay.md
-  captured. The genuinely single-battle endgame report's own field-by-field
-  text (the "Men Killed"/"Turn %d of %d" content) was not traced to a
-  specific writer function this pass — **BOUNDED DEAD END**, see below.
-- **Confirmed SHARED layer**: both screens call the SAME generic UI-widget
-  constructor, `state_BuildReportWidgetGroup` (`004d8b90`, widget-kind 5) —
-  the casualty screen ALSO calls its sibling `state_BuildCasualtyPanelWidgetGroup`
+  (`FUN_00401560`). The wndproc `00401000` handles the scroll buttons
+  (`FUN_004012d0`/`004012e0`) and done (`param_3==3`): with `DAT_004fe538`
+  clear (the campaign interlude) it runs growth `004aab80` and enters 0x3da;
+  set (opened from the battle menu's "Hospital Report", 0x9cd9) it closes
+  (`FUN_004ddd40`) back to the battle (pins-screens §2.5).
+- **Campaign end (0x3db)**: `004015f0` → `state_ShowBattleResultScreen`
+  (`004019b0`), which decodes the backdrop per the campaign grade, then
+  `FUN_00401c10` → `state_FormatBattleReport` (`00401c40`), the multi-battle
+  summary (pins-screens §0; pins-flow finding 6).
+- **Confirmed SHARED layer**: the hospital and campaign-end screens both
+  call the SAME generic UI-widget constructor, `state_BuildReportWidgetGroup`
+  (`004d8b90`, widget-kind 5) — the hospital screen ALSO calls its sibling `state_BuildCasualtyPanelWidgetGroup`
   (`004d8830`, widget-kind 0) for a second control group. Each builds exactly
   TWO generic controls from a 10-dword-stride table, NOT the report's ten
   text rows (those are plain word-wrapped prose inside the text panel, not
@@ -508,8 +503,8 @@ file whose writer was not located this pass.**
   the report out that way. The backdrop art + one shared text-panel rect +
   font is the entire "layout").
 
-**Data-source table (row → accumulator), best evidence available without the
-missing writer:**
+**Data-source table (row → accumulator).** These sources predate the
+`004306e0` finding above and were not re-checked against its reads:
 
 | row | confidence | source |
 |---|---|---|
@@ -551,22 +546,14 @@ observations (funeral music on casualty-report entry, sad music on the
 endgame report) and `state_ShowBattleResultScreen`'s own tier-keyed
 `audio_PlayMusicId` calls (id 8/9/10/0xb by tier, already read above).
 
-**BOUNDED DEAD END — the single-battle report-content WRITER.** Extensive
-search this pass (instruction-level scalar scan across all ~278k
-instructions for the ten row-label string addresses; a data-xref scan for a
-pointer-to-string table; tracing every function that touches the accumulator
-globals above) did not surface the function that formats "Men Killed: 24"
-etc. into the `"%s%d.txt"` file `state_WriteReportFile` reads back. **Key
-finding that explains the dead end and should save the next pass real time:
-these ten row-label strings (and the grading labels above) are Win32
-STRINGTABLE resources loaded by numeric id, not raw string addresses embedded
-in code** — see the "String-cache correction" note immediately below.
-Whoever picks this up next should search by resource ID (`re/export-resources/string_*.txt`
-already has the id→text map: "Men Killed"=223 in bundle 14,
-"Supply Captured"=228/"Weapon Cost Captured"=229/"Turn %d of %d"=231/"Ending
-Time : %s on %s"=232 in bundle 15, "Value of Controlled Victory Hexes"=650 in
-bundle 41, "Victory Points from Victory Hexes"=666 in bundle 42) — trace the
-string-id CACHE TABLE's consumers by id, not by address.
+**Row labels are cached string resources.** The report's row labels (and the
+grading labels above) are Win32 STRINGTABLE resources loaded by numeric id,
+not string addresses in code, so an address xref search does not find their
+users — see the "String-cache correction" note below. The id→text map is in
+`re/export-resources/string_*.txt`: "Men Killed"=223 in bundle 14, "Supply
+Captured"=228/"Weapon Cost Captured"=229/"Turn %d of %d"=231/"Ending Time :
+%s on %s"=232 in bundle 15, "Value of Controlled Victory Hexes"=650 in bundle
+41, "Victory Points from Victory Hexes"=666 in bundle 42.
 
 **String-cache correction (a genuine finding, not a guess): `0041a570` is not
 simply noise.** Prior stages' CAUTION note (orders.md, combat.md) correctly

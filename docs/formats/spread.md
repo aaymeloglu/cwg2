@@ -71,6 +71,55 @@ move-allowance range, never boolean/fractional-shaped). This is the field
 (`00417d20`) compares the unit's CURRENT `movePoints` against — see
 `re/notes/orders.md`'s "Manual Rally (Stage 10 Task 10 pin)" section.
 
+## `WEAPON.TXT` in-memory record offsets (Stage 47, #217)
+
+`loader_ReadWeaponTable` (`Cwg2.exe` `00406960`) parses each data row into a
+fixed 0xdc-byte (0x37-dword) `g_WeaponTable` (`007d0fc8`) record: the pointer
+steps `add ebx, 0xdc` per row (`406d14`). A row is data iff `atoi(line)` is in
+1..9999, so the table is the numeric rows compacted in file order (182 rows;
+`g_NumWeapons` `007d24ec`). **The table index is that compacted index, not a
+`SpreadTable` row index**, which counts comment rows too
+(`re/export/stage40-evidence/pins-reload.md` §5.8).
+
+Fields are `strtok` tokens; switch case N stores token N, and `strtok`
+collapses an empty field, shifting every later token left. So case N is
+header column N only while columns 0..N−1 are non-empty. Corpus (the 182
+numeric rows): columns 0..18 are never empty (0..16 also checked in
+`re/export/stage42-evidence/pins-armory-logic.md` §2), so cases 0..0x12 are
+exact. Columns 19..36 (`CanSee`, `Can't See`, the range bands `0`..`15`) are
+empty in 118..173 rows each, so cases 0x13..0x24 hold "token N", which is
+column N only in a row with no earlier empty cell. Stores read from the
+bytes:
+
+| Offset | Case | Header | Store |
+|---|---|---|---|
+| `+0x00` | 0 | `ID` | `406a0c` |
+| `+0x04` | 1 | `Side` | `406a55` |
+| `+0x08` | 2 | `UnitType` (joins `UNITTYPE.TXT`) | `406a66` |
+| `+0x0c` | 3 | `Weapon Name` (string copy) | decomp |
+| `+0x34` | 4 | `Nickname` (string copy) | decomp |
+| `+0x5c` | 5 | `Power` | `406ac5` |
+| `+0x60` | 6 | `HandtoHand` | `406ad6` |
+| `+0x64` | 7 | `Morale effect` | `406ae7` |
+| `+0x68` | 8 | `Full Supply` | `406af8` |
+| `+0x6c` | 9 | `Supply Cost` | `406b09` |
+| `+0x70` | 10 | `Weapon Cost` | `406b1a` |
+| `+0x74` | 0xb | `Graphic ID`, stored **minus 1** (`dec eax`, `406b2b`) | `406b2c` |
+| `+0x78 + 4y` | 0xc..0x10 | `1861`..`1865` availability, y = 0..4 | `406b3d`..`406b87` |
+| `+0x8c` | 0x11 | `Range` | `406b9b` |
+| `+0x90` | 0x12 | `Indirect?` | `406baf` |
+| `+0x94 + 4k` | 0x13..0x24 | tokens 19..36, one dword each, to `+0xd8` (see above) | `406bc3`.. |
+
+Column 37, `Notes`, would be token 37; there is no case for it, so it is never
+stored.
+
+The availability columns end at `+0x88`, abutting `Range` at `+0x8c`. That
+agrees with the independent reader `00491260`, which tests
+`weapon * 0xdc + 0x8c + g_WeaponTable` as the range class (decomp, three
+reads). Readers of the cost fields: the Armory's trade-in `004ae690` (`+0x70`)
+and full-supply price `004ae650` (`+0x6c`) (pins-armory-logic §2); the reload's
+regeneration and org→unit copy read `+0x68` (pins-reload §5–§6).
+
 ## `SOUNDFX.TXT` semantics — record layout and id→filename rule (Stage 7 Task 5)
 
 Unlike the other 12 files, `SOUNDFX.TXT` is loaded by a dedicated

@@ -149,7 +149,7 @@ question in §6).
 
 The 19-function head module (base `00401000`, §1) is the **after-action /
 battle report writer** (state-tagged): formatter `state_FormatBattleReport`
-`00401c40`, result screen `004019b0`, report-file writer `004013b0`, driver
+`00401c40`, result screen `004019b0`, report-file reader `004013b0`, driver
 `state_ShowAfterActionReport` `004015f0`. Its two top-level entries
 (`state_BuildCasualtyReport` `00401000` and `state_ShowAfterActionReport`
 `004015f0`) have no direct call edge — reached through phase click-area

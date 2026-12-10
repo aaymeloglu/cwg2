@@ -7,28 +7,36 @@ only; no decompiled bodies.
 
 ## The campaign flow
 
+Only the `.CMP` flow below is live. The `Data.dat`/`.scn` campaign family
+(`g_GameType` 10..15) is a vestige: see "The vestige" under Army carryover.
+
 ```
 campaign select (Pc_games/Pc_choice, ui lane)
   └─ campaign_StartSelectedGame 004d72d0: chdir campaign dir,
      g_IsCampaignGame=1, battlenum=0, loader_ReadCmpCampaign → g_CampaignInfo (00517a70),
      campaign_ReadBtlFirstBattle 004a6810 (first "#Battle" row of the .BTL),
-     read that battle's .SCF metadata
+     read that battle's .SCF metadata → phase 0x3e2
+battle 1: loader_ReadNscScenario 00405080 ("<stem>.nsc")
 battle plays out (state/combat lanes)
-  └─ state_AdvanceTurnLocal 004c4050 → campaign_FinishBattle 00458d30
-       ├─ campaign_CarryoverBattleStats 00458f60   (army carryover, below)
-       ├─ campaign_AutosaveCampaign 00459a10 → camp%04d.sav (binary autosave)
-       └─ phase 0x3d7 (campaign summary, state.md's 0x3d* range)
-victory screen (0042d020, Pc_gener.c wndproc — ui lane, campaign logic plated)
+  └─ battle end 004bf710 → 004c0750 → 004c0800: campaign → modal string 651
+     (Yes: save_WriteGameIniSet, the only campaign checkpoint) → phase 0x3d7
+victory screen 0x3d7 (0042d020, Pc_gener.c wndproc — ui lane, campaign logic plated)
   ├─ battlenum++ ; campaign_ReadBtlNextBattle 004a6590 (outcome 1..5 → next stem + value col)
   ├─ value ≠ 99999 → campaign_ReadEndBattleText 004aa330 (campaign .TXT id lookup)
   ├─ campaign_PickNextBattleName 004aa150 → g_NextBattleName 005178d0
-  └─ sentinel → phase 0x3db (campaign end) | >1 token → 0x3e3 (battle choice) | else 0x3d8
-next-battle interlude (0042d6a0 ui driver)
-  └─ campaign_RunNextBattleInterlude 00459790:
-     campaign_SetupNextBattle 004804a0 / campaign_SelectBattle 00480210
-     (data.dat battle table → "scenario\<file>.scn"), phase 0x3e0 screens,
-     then 0042c4a0 → save_ReadScnFile 0041e500 loads the battle → phase 0x3a0
+  └─ EC/LC/WC → 0x3db (campaign end, no write-back)
+     | >1 token → 0x3e3 (battle choice; 0045a550 then runs the next line)
+     | else → 004adf70 → 004ab480 → 0x3d8   (army carryover, below)
+0x3d8 hospital report 00401000, done → 004aab80 → 0x3da Armory 004cb650
+  └─ command 0 → loader_ReloadRosterDatabase 004aa7d0(&g_NextBattleName) → 0x3e2
+battle 2+: 00449ba0 → 004057a0 ("<stem>.nsc", map parts only; the roster is kept)
 ```
+
+`campaign_FinishBattle` 00458d30 (called from `state_AdvanceTurnLocal`
+004c4050, `0042b030` and the modem code) runs its carryover `00458f60`, battle
+index `++[0x5f3170]` and autosave `00459a10` only behind
+`campaign_IsCampaignGame` 00486960, so none of them runs in a `.CMP` campaign
+(`re/export/stage39-evidence/pins-flow.md` G1 and finding 2).
 
 **Resuming a saved campaign/game:** binary family — the load path
 (Pc_games `004ddb60`, ui lane) calls save_LoadGameBinary `0049e070` →
@@ -38,13 +46,13 @@ INI family — the game-select confirm handler `004d6cb0` (also `004dcee0`/
 `004dd9f0`, Pc_games) calls save_ReadGameIniSet `0040bfa0` and then expects
 g_CurrentPhase back in 0x3a0/0x3a1 (state.md's in-battle turn phases).
 
-Two sequencing data sources coexist and are **both** live:
-- the campaign's `.BTL` names the *next battle stem* per outcome
-  (campaign_ReadBtlNextBattle / campaign_ReadBtlFirstBattle);
-- `data.dat`'s `[Campaign]`/`[Battle]` tables (loader_ReadDataDat 0047f660,
-  Task 10) map a battle id/stem to its `.scn` **DataFile** and date
-  (campaign_SelectBattle 00480210, campaign_FindBattleById 004803e0, with the
-  `campaign_battle_info` asserts naming the original symbol).
+The next battle's stem comes from the campaign's `.BTL` (campaign_ReadBtlNextBattle /
+campaign_ReadBtlFirstBattle). `data.dat`'s `[Campaign]`/`[Battle]` tables
+(loader_ReadDataDat 0047f660, campaign_SelectBattle 00480210,
+campaign_FindBattleById 004803e0, with the `campaign_battle_info` asserts
+naming the original symbol) map a battle to a `.scn` **DataFile**, but they
+serve only the vestigial family: `data.dat` has no row for any `.CMP` battle
+stem, and no `.scn` ships (pins-army finding 3).
 
 ### btl.md cross-checks (two open questions resolved)
 
@@ -64,64 +72,104 @@ Two sequencing data sources coexist and are **both** live:
   is campaign_PickNextBattleName (loser side via g_CampaignSideFlag ⨯
   g_BattleOutcome <3/>3).
 
-## Army carryover (Stage 8's core) — it is NOT .MRT
+## Army carryover
 
-The task brief assumed a ".MRT roster read/write pair"; **mrt.md already
-pinned `.MRT` as the 640×480 campaign-overview image** (IFF PBM), and nothing
-in this lane touches it as data (loadsave.mrt/default.mrt at 004d7ba0 are the
-load/save screen backdrops, state lane). The real carryover mechanism:
+The campaign army is the roster family's org table `g_OrgTable` (`[0x7d0fc4]`,
+0xe8/rec) and leader table `g_LeaderTable` (`[0x7d0d04]`, 0xa0/rec). Battle 1
+seeds them in loader_ReadNscScenario 00405080, which in a campaign allocates
+them at capacity (3000 orgs, 7000 leaders; `004052ea`/`004053be`). They are
+never reloaded: each next battle's `.ORG`/`.LDR` is **merged into them by
+id** (org f0, leader f0). Units (`[0x7d0fc0]`, 0xf8/rec) do not carry; they
+are re-read from the next `.UDT` and take some fields from their org. `.MRT`
+plays no part (it is the overview image, mrt.md). Money does not carry: both
+battle loaders zero 0x14 dwords from `0x7d0f70`, which holds the Armory funds
+`[0x7d0fa8]` (`4054fc..405510`, `4059b4..4059c8`).
 
-1. **In-battle tables** g_UnitBattleData (0xc8/rec, combat.md) and
-   g_CombatLeaderTable (0x68/rec) hold the campaign army during play.
-   **UNTESTED against Stage 6 Task 4.6's dyntrace finding (2026-07-11,
-   cross-link)**: that pass found Combat.c's attack-RESOLUTION engine (the
-   one thing that would read g_UnitBattleData's own combat-stat fields) is
-   dead code for a real STANDALONE battle — see combat.md's "Dyntrace
-   2026-07-11" section, SCOPE note. That dyntrace session never exercised a
-   campaign battle, so this line's "hold the campaign army during play"
-   claim is NEITHER contradicted NOR independently re-confirmed — it may
-   still be exactly right for campaign mode specifically (a real, distinct
-   code path from the standalone-scenario one that dyntrace pass tested),
-   or campaign battles may turn out to route through the same live
-   DRL/roster engine standalone battles do, with THIS line's "in-battle
-   tables" framing being the one that's stale. **Stage 8 must retest this
-   assumption against a real campaign battle before relying on it** — do
-   not assume either the old campaign.md reading or the new combat.md
-   dead-code verdict carries over without checking.
-2. **Carryover copies** g_CarryUnitTable/g_CarryLeaderTable/g_CarryWeaponTable
-   (004f39d4/d8/dc + counts 004f39c8/cc/d0) shadow them; battle events that
-   must persist write both (e.g. leader replacement 0042dba0 mirrors every
-   store).
-3. **At battle end** campaign_CarryoverBattleStats 00458f60 mutates the army:
-   - unit XP: one d100 per casualty tick vs XP byte (+0x60), +1 on success,
-     **budget 3 per battle (5 once DAT_005f4f1a ≥ 30)**, cap 99
-     (campaign_RollUnitExperience 00459080);
-   - leader stats +0x2e/+0x33/+0x35: d100 roll of 1/2 *lowers* the stat,
-     roll ≥ stat raises it under the same budget (00459100);
-   - leader fate roll on +0x3c: wounded (severity negated), or killed/removed
-     (0xff/0xfe + flag +0x3f, removal via 00429310) (campaign_RollLeaderFate);
-   - fallen leaders' placeholder names replaced from the default-name table
-     PTR_004f38b0..c4 (00459320/00459510).
-   These are rng_RandGame consumers 00459080/00459100/00459590 — the
-   Campaign.c game-stream callers rng.md flagged.
-4. **Persistence** is the binary autosave: campaign_AutosaveCampaign 00459a10 →
-   `common\savegame\camp%04d.sav` (first free index, campaign_BuildNextCampSavePath).
-   On loading the next battle, save_ReadScnFile restores the carryover tables
-   from the container and campaign_RestoreBattleTables 004598d0 copies them
-   over the live tables (counts → g_NumLeadersInDb 005f290c /
-   g_NumWeaponsInDb 005f4150).
+Evidence: `re/export/stage39-evidence/pins-army.md` (where the army lives),
+`re/export/stage40-evidence/pins-writeback.md`, `pins-interlude.md` and
+`pins-reload.md` (each step, from the bytes). Where pins-army and the Stage 40
+pins differ, the Stage 40 pins hold.
 
-A **third unit record layout** surfaced here: the campaign unit DB
-g_UnitDbTable 005f3e1c (0x66-byte records, count g_NumUnitsInDb 005f4148,
-"in db" assert family) — distinct from the loader roster (0xf8, 007d0fc0) and
-the on-board table (0xc8, 005e067c). combat.md's DRL twin hazard extends to a
-triple for Stage 8. **Cross-link (Stage 6 Task 4.6, 2026-07-11)**: combat.md's
-"Dyntrace 2026-07-11" section found the on-board table (0xc8) dead for a
-standalone battle's attack resolution specifically — see that section's SCOPE
-note and this file's own §1 note above. Whether that carries into campaign
-play, where this section's own text treats the on-board table as live army
-storage, is exactly the retest Stage 8 needs to do first, before extending
-either verdict to the third (campaign DB) layout.
+The route, in order:
+
+1. **Write-back `004adf70`**, called at `42d607` (0x3d7 advance) or `45a6f3`
+   (`0045a550`, after a battle choice). For every roster unit `004ae1d0` sets
+   org f23 `+0xe0` := unit `+0xd4` (the combat counter), f24 `+0xe4` := 1 and
+   f14 `+0x8c` := unit men `+0xbc`. A unit deleted in battle wrote its org at
+   the delete (`46c6e4`). Then, per org, a commander, f18 or pool id held by a
+   minted leader (`+0x98 != 0`) becomes 99999, and in a regiment-scale battle
+   (`[0x4ec18c] == 3`) `004ae0a0` re-aggregates each brigade from its
+   regiments. No RNG draw, no resolver (pins-writeback §0–§1).
+2. **Leader pass `004ab480`** (`42d60c` / `45a6f8`). It re-allocates and zeroes
+   the leader delta table `[0x516da0]` (7000 × 0x14) and the org delta table
+   `[0x516f40]` (3000 × 0xc), and opens `"%s%d.txt"` (`4eb26c`) with mode `wt`
+   (`4ed24c`) for sides 0 and 1 in the campaign directory (`4ab568..4ab59d`).
+   Then, in order: heal rolls (`004acc40`: leaders with health 1..98 get
+   `rand()%100 − 25`; below 61 a leader goes out of action and `004ad5b0`
+   refills his org); the Name/Health/Condition table; promotions (org loop,
+   `004ac990`, nine `rand()%3` rating draws per promoted leader); returns to
+   duty; temporary commands; deaths and retirements (the org's acting
+   commander becomes permanent, and a generically named org is renamed);
+   new hospitalisations. Every leader's `+0x94` is cleared on exit (`4ac747`).
+   Each section writes report lines to the leader's side's file
+   (pins-interlude §2).
+3. **Phase 0x3d8**, the Field Hospital Recovery Report (`00401000`;
+   `state_WriteReportFile` 004013b0 reads back the human side's file). Done
+   (command 3) with `[0x4fe538] == 0` runs growth and enters 0x3da (push at
+   `401239`).
+4. **Growth `004aab80`**: f23 is added up the org tree (`+=`, never cleared);
+   then every org commander's ratings grow (`004ab0f0`: u7, u8, u6), then every
+   org's f10 and f9 (`004aae70`), each with a draw count from f23, capped at 20
+   (pins-interlude §3).
+5. **The Armory** `ui_WeaponsWndProc` 004cb650 (0x3da). Purchases (`004cf560`)
+   set the org weapon `+0x5c/+0x60`; dismissals go through `004cea00`. Its
+   effects reach the reload only through `g_OrgTable`. Command 0, unless
+   `[0x4fe538]` is set and after prompt 399, calls the reload (pins-reload §9).
+6. **Reload `loader_ReloadRosterDatabase` 004aa7d0(&g_NextBattleName)**, single
+   caller `4cba8b` (pins-reload §1–§6):
+   - next `.org` → **org merge `004ad770`**: same id and type → the update
+     arm refreshes f6, f7, f13, f14, f15–f17, f21, and f4 for the non-player
+     side, keeping the rest; same id, new type → whole-record replace; new id →
+     append. Each arm relinks the commander (and f18) and the pool;
+   - next `.ldr` → **leader merge `004ad6b0`**: a minted leader's row is
+     replaced by the file's, a real one is kept as is, a new id is appended;
+   - resolve; **vacancy fill `004ad4d0`**: every org with commander 99999 goes
+     through `004ad5b0`, with no units loaded;
+   - free the units, read the next `.udt`; **regeneration `004acd00`**: each
+     brigade's regiments are drawn around its carried values (6n − 1 draws
+     for n ≥ 2 regiments; none for n ≤ 1);
+   - **org→unit copy `004ad3b0`**: weapon, leader, cols 7/8 and 10/11 from the
+     unit's org; supply := the weapon's Full Supply. Men, col 9, formation and
+     position stay the `.UDT`'s;
+   - next `.scf` → `[0x4f6178]`; phase 0x3e2.
+7. **Battle 2+ load** (`00449ba0`, campaign and battle number ≠ 0) →
+   `004057a0`, which reads only `.SCF`, `.MPF`, `.MHX`, `.MLB` and `.TMD`. The
+   merged tables, including orgs and leaders absent from this battle, are the
+   roster. `004ae240` rebuilds org f24 (pins-reload §7–§8).
+
+Every draw on this route is `rng_RandCrt` 004df000; the order is
+pins-interlude §5 and pins-reload §5.
+
+Port: `rules/campaign_writeback.*` (1), `rules/campaign_interlude.*` (2),
+`shell/screens/hospital_report_screen.cpp` (3), `rules/campaign_growth.*`
+(4), `shell/screens/armory_screen.cpp` (5), `rules/campaign_army.*`
+`reloadRoster` (6), sequenced by `shell/campaign_flow.cpp`.
+
+**The vestige.** `campaign_CarryoverBattleStats` 00458f60 (unit XP and leader
+stat and fate rolls on the 0xc8 on-board table), the carry tables
+`g_CarryUnitTable`/`g_CarryLeaderTable`/`g_CarryWeaponTable`
+(004f39d4/d8/dc, counts 004f39c8/cc/d0), the interlude set A
+(004f39bc/c0/c4, counts 004f39b0/b4/b8), `campaign_RestoreBattleTables`
+004598d0, the autosave `00459a10` and the campaign unit DB `g_UnitDbTable`
+005f3e1c (0x66/rec) belong to the `Data.dat`/`.scn` family. None runs in a
+`.CMP` campaign (pins-army findings 1–3):
+- `00458f60` and the autosave sit behind `campaign_IsCampaignGame` 00486960
+  (`g_GameType` 10..15), which only loads write;
+- even if called, `00458f60` loops over `g_NumUnitsOnBoard` `[0x5f4e60]`,
+  which only the binary `.scn` loader raises (`45f16e`);
+- a full-file literal scan finds only reads, frees and zero stores for the
+  carry and A sets, so both are always empty;
+- `004598d0` is reached only through the dead 0x3d9 screen's `00459790`.
 
 ## Save/load — TWO families
 
@@ -165,10 +213,11 @@ saved game**; saved games append the Saveload.c session block
 globals, AI block, hex-flag grid).
 
 This is the **`.scn` format data-dat.md left open** ("manassa1.scn ... not
-found anywhere in the corpus"): the campaign flow loads battles *only* through
-this loader (0042c4a0 → 0041e500 mode 0), never through the `.NSC` text
-family. Campaign (`camp%04d.sav`) and modem (`modm%04d.sav`, 00458960)
-checkpoints use the saved-game mode. The File-menu save/load dialog
+found anywhere in the corpus"): the vestigial `Data.dat` campaign family
+loads its battles through this loader (0042c4a0 → 0041e500 mode 0). The live
+`.CMP` flow never does; it uses the `.NSC` text family ("The campaign flow"
+above). The vestige's autosave (`camp%04d.sav`) and the modem checkpoint
+(`modm%04d.sav`, 00458960) use the saved-game mode. The File-menu save/load dialog
 (save_ShowFileDialog 00420050, filter "Save Games(*.sav)", from
 state_ProcessMenuCommand) also feeds this family.
 
@@ -198,17 +247,16 @@ state_ProcessMenuCommand) also feeds this family.
 **Format docs deliberately not updated:** the btl.md (value column, #BattleN
 markers) and data-dat.md (`.scn`) resolutions are recorded here only; the
 `docs/formats/` edits are deferred to Task 19's formalization pass (unlike
-Task 10's in-commit tmd.md fix, these touch multiple docs and the .scn
-finding needs the install-tree verification below first).
+Task 10's in-commit tmd.md fix, these touch multiple docs).
 
 ## Open questions / handoffs
 
-- **Where do `.scn` files come from?** None ship in the iso capture; the
-  campaign flow requires them (`scenario\<DataFile>` paths). Either the CD
-  layout (`common\` tree, install-path config 004a0c60:
-  ScenarioPath/CampaignPath/SaveGamePath/CDRootPath) holds them, or the
-  in-game editor writes them ("Saving scenario" mode of 0041e200). Stage 8
-  blocker-grade question: **verify against a real install tree.**
+- **Where do `.scn` files come from?** None ship, and the `.CMP` flow never
+  reads one: only the vestigial `Data.dat` family names them, and `data.dat`
+  has no row for any `.CMP` battle stem (pins-army finding 3, pins-flow G1).
+  Whether the CD layout (`common\` tree, install-path config 004a0c60) or the
+  editor ("Saving scenario" mode of 0041e200) produced them matters only for
+  that family.
 - **00486250 triage (worklist `savegame\` referencer):** SUPPORT.C
   type-indexed path resolver — maps a file-type code to its subdir
   (data/savegame/speech/cdpics/cdsound/cdspeech/cdvideo/cdmusic...,
@@ -220,11 +268,6 @@ finding needs the install-tree verification below first).
 - Unidentified .scn sections: 0041f030 (0x44/rec, 005f4e3c), 0041ed70
   (0xd/rec, 005f4e54), 0041f170 block, readers 0041ef10/0041efe0/0041f130/
   0041f1e0/0041f3c0/0041f6c0 — table identities for Task 19 types work.
-- DAT_005f4f1a (carryover budget threshold, <30 → budget 3 else 5): which
-  counter is it — battles played? Not pinned.
-- The interlude snapshot **A** set (004f39bc/c0/c4 + counts 004f39b0/b4/b8,
-  freed by campaign_FreeInterludeTablesA) — who fills it was not located;
-  the carryover (B) set 004f39d4.. is the load-bearing one.
 - g_CampaignSideFlag 004ed15c semantics (side vs historical-variant flag) —
   tentative; affects only the multi-token pick order.
 - Echelon 99999 sentinel (00408b70) untouched here — Phase 3/Task 19 as
