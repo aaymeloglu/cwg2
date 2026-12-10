@@ -23,13 +23,14 @@ constexpr Rect kDone{590, 439, 42, 19};
 
 // 0x4eb0b8: the six cuts 00401300 makes from the 0x5f3dc4 sheet (MOUSE01.LBM), x, y, w, h (bytes, stride
 // 5 dwords): up, up pressed, down, down pressed, done, done pressed. The arrows name sprites 0 and 2 and
-// done names 4; +0x24 selects the pressed cut between WM_LBUTTONDOWN and the button-up or leave
-// (004484d0, 00448400). The port draws no pressed state. A disabled widget is not drawn from the sheet:
-// 00448210 → 00448380 copies its rect back from the hospital.lbm backbuffer [0x5f4164], so it shows
-// the painting.
+// done names 4; 00448210 draws the next cut while the widget is pressed (UiWidgetList::sprite). A
+// disabled widget is not drawn from the sheet: 00448210 → 00448380 copies its rect back from the
+// hospital.lbm backbuffer [0x5f4164], so it shows the painting, pressed or not.
 constexpr Rect kSprites[6] = {{302, 1, 27, 35},  {358, 1, 27, 35},  {329, 1, 27, 35},
                               {385, 1, 27, 35},  {302, 37, 35, 17}, {338, 37, 35, 17}};
 constexpr int kUpSprite = 0, kDownSprite = 2, kDoneSprite = 4;
+// The widgets' indices in the UiWidgetList, in 00401360's list order (enter()).
+enum { kDoneWidget, kDownWidget, kUpWidget };
 
 // 0x4eb248: the text rect (71,45)-(622,429) (bytes).
 constexpr Rect kTextRect{71, 45, 622 - 71, 429 - 45};
@@ -58,6 +59,12 @@ void HospitalReportScreen::enter(AppContext& ctx) {
     doneCount_ = 0;
     samples_.clear();
     lines_.clear();
+    // 00401360: the arrows (004d8b90, kind 5), then done (004d8830, kind 0), each linked in front, so
+    // the list runs done, down, up. None overlap.
+    widgets_ = UiWidgetList{};
+    widgets_.add(UiWidgetList::Kind::kButton, kDone, 3, kDoneSprite);       // kDoneWidget
+    widgets_.add(UiWidgetList::Kind::kArrow, kDownArrow, 2, kDownSprite);  // kDownWidget
+    widgets_.add(UiWidgetList::Kind::kArrow, kUpArrow, 1, kUpSprite);      // kUpWidget
     ctx.style.resolve(ctx.palette.master());
     try {
         art_ = loadLbm(ctx.paths.picsDir() / "HOSPITAL.LBM");
@@ -118,14 +125,27 @@ void HospitalReportScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
     // Only the widgets act, on the left button. 00401000 has no click handler of its own, so a click
-    // elsewhere, or on a disabled arrow, does nothing.
-    if (e.type != UiEvent::MouseDown || e.rightButton) return;
-    if (kUpArrow.contains(e.x, e.y)) {
-        if (canScrollUp()) --scroll_;  // cmd 1
-    } else if (kDownArrow.contains(e.x, e.y)) {
-        if (canScrollDown()) ++scroll_;  // cmd 2
-    } else if (kDone.contains(e.x, e.y)) {
-        done(ctx);  // cmd 3
+    // elsewhere does nothing.
+    command(ctx, widgets_.handleEvent(e));
+}
+
+void HospitalReportScreen::update(AppContext& ctx, double dtSeconds) { command(ctx, widgets_.update(dtSeconds)); }
+
+void HospitalReportScreen::command(AppContext& ctx, int id) {
+    // 00401000's 0x508. The arrows' commands gate on the scroll (004012d0 / 004012e0), so a disabled
+    // arrow, which still takes the press, does nothing.
+    switch (id) {
+        case 1:
+            if (canScrollUp()) --scroll_;
+            break;
+        case 2:
+            if (canScrollDown()) ++scroll_;
+            break;
+        case 3:
+            done(ctx);
+            break;
+        default:
+            break;
     }
 }
 
@@ -135,16 +155,17 @@ void HospitalReportScreen::render(AppContext&, IndexedFramebuffer& fb) {
     else
         fb.clear(0);
 
-    // 004480f0: the arrows while they can scroll (a disabled one shows the art beneath it, 00448380; with
-    // 27 lines or fewer both are disabled, 00401260), and done.
+    // 004480f0: done, and the arrows while they can scroll (a disabled one shows the art beneath it,
+    // 00448380; with 27 lines or fewer both are disabled, 00401260), each in its pressed cut while held.
     if (sprites_) {
-        const auto put = [&](int sprite, const Rect& at) {
-            const Rect& c = kSprites[sprite];
+        const auto put = [&](int w) {
+            const Rect& c = kSprites[widgets_.sprite(w)];
+            const Rect& at = widgets_.rect(w);
             blitImageRect(fb, *sprites_, c.x, c.y, c.w, c.h, at.x, at.y, true);
         };
-        if (canScrollUp()) put(kUpSprite, kUpArrow);
-        if (canScrollDown()) put(kDownSprite, kDownArrow);
-        put(kDoneSprite, kDone);
+        put(kDoneWidget);
+        if (canScrollDown()) put(kDownWidget);
+        if (canScrollUp()) put(kUpWidget);
     }
     if (!font_) return;
 

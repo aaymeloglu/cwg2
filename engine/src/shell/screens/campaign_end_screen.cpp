@@ -17,12 +17,14 @@ namespace {
 constexpr Rect kUpArrow{22, 78, 27, 35};
 constexpr Rect kDownArrow{22, 386, 27, 35};
 // 0x4eb278: the arrow sprites cut from the 0x5f3dc4 sheet (MOUSE01.LBM, re/notes/av.md), 25x33 each:
-// up, up pressed, down, down pressed. The widgets name sprites 0 and 2; +0x24 selects the pressed cut
-// between WM_LBUTTONDOWN and the button-up (kind 5's handler 004484d0), which the port does not draw.
-// A disabled widget is not drawn from the sheet: 00448210 -> 00448380 copies its rect back from the
-// backbuffer [0x5f4164] the art was decoded into (00401c10, 004d8b90), so it shows the painting (#198).
-constexpr Rect kUpSprite{17, 314, 25, 33};
-constexpr Rect kDownSprite{46, 314, 25, 33};
+// up, up pressed, down, down pressed. The widgets name sprites 0 and 2; 00448210 draws the next cut
+// while the arrow is pressed (UiWidgetList::sprite). A disabled widget is not drawn from the sheet:
+// 00448210 -> 00448380 copies its rect back from the backbuffer [0x5f4164] the art was decoded into
+// (00401c10, 004d8b90), so it shows the painting, pressed or not (#198).
+constexpr Rect kSprites[4] = {{17, 314, 25, 33}, {17, 351, 25, 33}, {46, 314, 25, 33}, {46, 351, 25, 33}};
+constexpr int kUpSprite = 0, kDownSprite = 2;
+// The arrows' indices in the UiWidgetList, in 00401c10's list order (each linked in front).
+enum { kDownWidget, kUpWidget };
 
 // 0x4eb430: the summary's paint rect (83,100)-(527,454).
 constexpr Rect kTextRect{83, 100, 527 - 83, 454 - 100};
@@ -125,6 +127,9 @@ void CampaignEndScreen::enter(AppContext& ctx) {
     left_ = false;
     scroll_ = 0;
     lines_.clear();
+    widgets_ = UiWidgetList{};
+    widgets_.add(UiWidgetList::Kind::kArrow, kDownArrow, 2, kDownSprite);  // kDownWidget
+    widgets_.add(UiWidgetList::Kind::kArrow, kUpArrow, 1, kUpSprite);      // kUpWidget
     ctx.style.resolve(ctx.palette.master());
     try {
         art_ = loadLbm(ctx.paths.picsDir() / artName(inputs_.grade, inputs_.side));
@@ -177,23 +182,26 @@ void CampaignEndScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             leave(ctx);
         return;
     }
+    // 00447d60 gives the arrows the left press first; it returns 0, so the window's own 0x201 below
+    // still runs on a click an arrow took.
+    command(widgets_.handleEvent(e));
     if (e.type != UiEvent::MouseDown) return;
-    // The arrow widgets fire commands 1/2 when enabled (00401910 enables them). A disabled arrow
-    // takes no click, which then meets 004015a0's test below like any other.
-    if (kUpArrow.contains(e.x, e.y) && canScrollUp()) {
-        --scroll_;
-        return;
-    }
-    if (kDownArrow.contains(e.x, e.y) && canScrollDown()) {
-        ++scroll_;
-        return;
-    }
     // 004015a0 keeps a click off the exit when it lands "on" an arrow, but its bottom bound compares
     // y+h with the mouse x, and its other bounds are strict. So any click with 22 < x < 49 below
-    // y = 78 stays (pins-screens §2.8 quirk, ported as is).
+    // y = 78 stays (pins-screens §2.8 quirk, ported as is), and a click on an enabled arrow's edge
+    // (x = 22 or 49, or its top row) both scrolls and leaves.
     for (const Rect& r : {kUpArrow, kDownArrow})
         if (e.x > r.x && e.y > r.y && e.x < r.x + r.w && e.x < r.y + r.h) return;
     leave(ctx);
+}
+
+void CampaignEndScreen::update(AppContext&, double dtSeconds) { command(widgets_.update(dtSeconds)); }
+
+void CampaignEndScreen::command(int id) {
+    // 004015f0's 0x508: the arrows' commands gate on the scroll (00401980 / 00401990), so a disabled
+    // arrow, which still takes the press, does nothing.
+    if (id == 1 && canScrollUp()) --scroll_;
+    if (id == 2 && canScrollDown()) ++scroll_;
 }
 
 void CampaignEndScreen::render(AppContext&, IndexedFramebuffer& fb) {
@@ -204,11 +212,13 @@ void CampaignEndScreen::render(AppContext&, IndexedFramebuffer& fb) {
 
     // 004480f0: the arrows while they can scroll; a disabled one shows the art beneath it (00448380).
     if (arrows_) {
-        const auto put = [&](const Rect& c, const Rect& at) {
+        const auto put = [&](int w) {
+            const Rect& c = kSprites[widgets_.sprite(w)];
+            const Rect& at = widgets_.rect(w);
             blitImageRect(fb, *arrows_, c.x, c.y, c.w, c.h, at.x, at.y, true);
         };
-        if (canScrollUp()) put(kUpSprite, kUpArrow);
-        if (canScrollDown()) put(kDownSprite, kDownArrow);
+        if (canScrollDown()) put(kDownWidget);
+        if (canScrollUp()) put(kUpWidget);
     }
     if (!font_) return;
 

@@ -11,6 +11,7 @@
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/sfx_player.h"
+#include "shell/ui_widget_list.h"
 #include "ui/font_atlas.h"
 
 namespace cwg2 {
@@ -121,9 +122,7 @@ const char* helpString(int id) {
 // ---------------------------------------------------------------------------------------------------
 // ArmoryStepper (AS §2.2; bytes 448b00..448e40)
 
-bool ArmoryStepper::contains(int px, int py) const {
-    return px >= x_ && px <= x_ + kW && py >= y_ && py <= y_ + kH;
-}
+bool ArmoryStepper::contains(int px, int py) const { return widgetHit(Rect{x_, y_, kW, kH}, px, py); }
 
 int ArmoryStepper::partAt(int px, int py) const {
     if (!contains(px, py)) return kNone;
@@ -152,8 +151,7 @@ void ArmoryStepper::press(int px, int py) {
 
 void ArmoryStepper::step(int px, int py, double nowMs) {
     if (!captured_) return;
-    if (!(nowMs - lastStepMs_ > kRepeatMs)) return;  // 004485b0
-    lastStepMs_ = nowMs;
+    if (!widgetRepeatDue(lastStepMs_, nowMs, kRepeatMs)) return;  // 004485b0
     steppedSincePress_ = true;
     if (part_ != kThumb) part_ = partAt(px, py);
     if (part_ != kNone && part_ != pressedPart_) part_ = kNone;

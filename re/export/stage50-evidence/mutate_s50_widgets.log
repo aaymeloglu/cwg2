@@ -1,0 +1,19 @@
+== 2026-12-09 21:57 at e3f7f62: every mutant
+baseline [s50-widgets],[hospital],[stage39-c]: 45 test cases pass
+hit-right-exclusive: killed by campaign_end_screen_test.cpp, hospital_report_screen_test.cpp
+hit-bottom-exclusive: killed by campaign_end_screen_test.cpp, hospital_report_screen_test.cpp
+repeat-gate-ge: killed by hospital_report_screen_test.cpp
+press-stamps-timer: killed by campaign_end_screen_test.cpp, hospital_report_screen_test.cpp
+arrow-no-post-on-press: killed by campaign_end_screen_test.cpp, hospital_report_screen_test.cpp
+repeat-gated-on-pointer: killed by campaign_end_screen_test.cpp, hospital_report_screen_test.cpp
+no-tap-idle-pass: killed by campaign_end_screen_test.cpp, hospital_report_screen_test.cpp
+idle-look-not-following: SURVIVED
+button-posts-on-press: killed by hospital_report_screen_test.cpp
+button-up-anywhere: killed by hospital_report_screen_test.cpp
+move-look-not-following: killed by hospital_report_screen_test.cpp
+right-button-captures: killed by hospital_report_screen_test.cpp
+no-pressed-cut: killed by campaign_end_screen_test.cpp, hospital_report_screen_test.cpp
+campaign-end-arrow-swallows-click: killed by campaign_end_screen_test.cpp
+campaign-end-no-idle: killed by campaign_end_screen_test.cpp
+hospital-no-idle: killed by hospital_report_screen_test.cpp
+hospital-down-ungated: killed by hospital_report_screen_test.cpp
