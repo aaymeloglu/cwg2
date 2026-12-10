@@ -57,15 +57,17 @@ Sources: Ghidra decompilations under `re/export/decomp/` (root checkout) and raw
   any move, the fog test. Under the port's approved all-visible model that test is always true
   (orders.md, the `4b79b0` row), so a retreat move follows the unit.
 
-## §3 Port choices (coordinator rulings: loop plus stop; the snapped-walk bound)
+## §3 Port choices (coordinator rulings: loop plus stop; the snapped-walk bound; the flight's per-step camera)
 
 - The M order's voice loops (`SfxPlayer::playLooped`). `BattleScreen::endMoveAnimation` ends it at the
-  animation's end, at Undo, at the board exit's Yes and at re-entry; it is also bounded at path x
-  kMoveStepSeconds.
+  animation's end, at Undo, at the board exit's Yes and at re-entry. A new move's `finishMove` ends a walk
+  still in flight. A screen destroyed mid-walk relies on the bound at path x kMoveStepSeconds.
 - Retreat moves and flights are snapped. Their Rout voice loops for stepped hexes x kMoveStepSeconds: the
-  port's own step time standing in for the animated walk (V6). The retreat uses the hexes it already carries for
-  #260; the flight carries only a step count (`RoutFlight::steps`) and keeps Stage 44's end-hex camera bound.
-  A walk with no stepped hex is silent, as is the original's voice when it starts and stops on the same step.
+  port's own step time standing in for the animated walk (V6; the slider is #296).
+- A walk of no stepped hex presents only the stop (45cb64 runs on every exit): no voice starts.
+- `RetreatMove::hexes` and `RoutFlight::hexes` carry the stepped hexes. Both walks re-centre per stepped hex
+  (C1 has no fleeing gate), so Stage 44's end-hex-only flight bound is gone; the voice bound is
+  hexes.size().
 - Port bound: an approach move's walk is animated after its attack has resolved, so its voice overlaps the
   attack's sounds. In the original, 45cb64 ends the walk's voice before the 'A' runs.
 - Port bound: slots are keyed by filename rather than row id, so `stop` also ends a voice from another row

@@ -22,8 +22,14 @@ void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
 }
 
 std::optional<std::string> BattleScreenInput::startWalkVoice(int unitIdx, SoundFxAction action, size_t steps) {
-    ++unitVoicePlays_[int(action)];
     const std::optional<std::string> wav = voiceForUnit(unitIdx, action);
+    // No step taken: 45c3f3's voice would end on the same step at 45cb64 (which runs on every exit, the
+    // no-path arm included), so only the stop is presented.
+    if (steps == 0) {
+        stopWalkVoice(wav);
+        return std::nullopt;
+    }
+    ++unitVoicePlays_[int(action)];
     if (!wav) return wav;
     const double seconds = double(steps) * kMoveStepSeconds;
     lastWalkVoice_ = std::pair{*wav, seconds};
@@ -225,11 +231,14 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     // call's `fleeing_unit` argument is set (45c3e0..45c3f3), only when the path has a step (45c37f).
     // Three callers reach it (orders.md): the M order (44d55f) passes 0; 00498be0's retreat move
     // (0044d710, 44d78b) and 00497760's flight (497d68) pass 1, and their voices belong to the attack's
-    // presentation (BattleScreen::presentAttackResult). This is an order, so always Movement. The voice
-    // plays with a pending board exit too: it starts with the walk and stops before the modal (45c9ed).
-    // It ends with the animation (BattleScreen::endMoveAnimation). Port bound: an approach move's walk is
+    // presentation (BattleScreen::presentAttackResult). This is an order, so always Movement. It ends with
+    // the animation (BattleScreen::endMoveAnimation). With a pending board exit the voice plays too: the
+    // original stops it at the last step before the modal (45c9ed); the port opens the modal at once and
+    // the voice ends with the walk under it (QUALITY-LEDGER S38-6). Port bound: an approach move's walk is
     // animated after its attack has resolved, so its voice overlaps the attack's sounds; in the original
     // the walk, and its voice, end first (45cb64 runs before the 'A').
+    // A walk still in flight (an approach move whose attack did not wait for it) ends here first.
+    if (moveAnim_) stopWalkVoice(moveAnim_->voice);
     if (!path.empty())
         moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex,
                                   startWalkVoice(unitIdx, SoundFxAction::kMovement, path.size())};

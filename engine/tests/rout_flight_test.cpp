@@ -344,7 +344,7 @@ TEST_CASE("00497760 flight at half start: 2/3 of full MP toward the cheapest sup
     CHECK(b.at(u).fleeTargetHexId == 1015);
     CHECK(b.at(u).hexId == 1011);
     CHECK(r.record.toHexId == 1011);
-    CHECK(r.record.steps == 1);  // #262: the walk voice's length
+    CHECK(r.record.hexes == std::vector<int>{1011});  // #260 #262: the stepped hexes, for presentation
     CHECK(b.at(u).mp == 0);
     CHECK(b.at(u).supply == 6);                                 // 497d79: only inside an attack
     CHECK(b.at(u).attackedFromDir == std::array<bool, 6>{});   // 004946c0 (497d71)
@@ -479,7 +479,7 @@ TEST_CASE("00497760 with no path inside an attack takes the flight: no move, his
     const RoutFlightResult r = b.run(u, attack);
     CHECK(r.record.exit == RoutExit::kFled);
     CHECK(r.record.stopHexId == 1010);
-    CHECK(r.record.steps == 0);  // the executor did not run
+    CHECK(r.record.hexes.empty());  // the executor did not run
     CHECK(b.at(u).hexId == 1010);
     CHECK(b.at(u).stat9 == expected.units[size_t(u)].stat9);
     CHECK(b.at(u).mp == 3);  // round(5 x 0.6667), and no move spent it

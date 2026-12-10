@@ -2333,11 +2333,11 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     CHECK(voices() == 0);
 
     // The executor ran: the voice once, and the camera follows a walk that leaves the view.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, far, far}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, far, far, {far}}});
     CHECK(voices() == 1);
     CHECK(scroll() == onFar);
     // ... and stays put for a walk that ends inside it.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, 506, 506}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, 506, 506, {506}}});
     CHECK(voices() == 2);
     CHECK(scroll() == onStart);
 
@@ -2345,7 +2345,7 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     AttackResult r;
     r.ok = true;
     r.defenderCasualties = 1;
-    r.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
+    r.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507, {507}}};
     s.presentAttackResult(h.ctx, r);
     CHECK(voices() == 3);
 
@@ -2357,7 +2357,7 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     moved.retreatMoves = {RetreatMove{1, {506}}};
     s.presentAttackResult(h.ctx, moved);
     CHECK(voices() == 4);
-    moved.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
+    moved.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507, {507}}};
     s.presentAttackResult(h.ctx, moved);
     CHECK(voices() == 6);
 }
@@ -2389,12 +2389,21 @@ TEST_CASE("#262: an M order's walk voice loops for the walk and stops when the w
     s.update(h.ctx, kMoveStepSeconds);
     CHECK(stops() == before + 1);  // once
 
+
     // Undo mid-walk ends the walk, and its voice with it.
     REQUIRE(s.devIssueMove(5, 8).ok);
     REQUIRE(s.moveAnimating());
     REQUIRE(pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
     CHECK_FALSE(s.moveAnimating());
     CHECK(stops() == before + 2);
+
+    // A move issued while a walk is still in flight ends that walk's voice before starting its own.
+    REQUIRE(s.devIssueMove(5, 8).ok);
+    REQUIRE(s.moveAnimating());
+    REQUIRE(s.devIssueMove(5, 9).ok);
+    CHECK(stops() == before + 3);
+    s.update(h.ctx, 10 * kMoveStepSeconds);
+    CHECK(stops() == before + 4);
 }
 
 TEST_CASE("#262: a retreat move's and a flight's Rout voice is bounded at their stepped hexes "
@@ -2414,10 +2423,17 @@ TEST_CASE("#262: a retreat move's and a flight's Rout voice is bounded at their 
     CHECK(voice->first == "Inf_Rt.wav");
     CHECK(voice->second == 3 * kMoveStepSeconds);
 
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, 505, 507, 507, 2}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, 505, 507, 507, {506, 507}}});
     voice = BattleScreenTestApi::devLastWalkVoice(s);
     REQUIRE(voice);
     CHECK(voice->second == 2 * kMoveStepSeconds);
+
+    // A flight that ran the executor but stepped into no hex: 45cb64's stop only, no voice.
+    const int plays = BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout);
+    const int stops = BattleScreenTestApi::devWalkVoiceStopCount(s);
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, 505, 507, 505}});
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == plays);
+    CHECK(BattleScreenTestApi::devWalkVoiceStopCount(s) == stops + 1);
 }
 
 TEST_CASE("#260: a retreat move re-centres on each stepped hex that leaves the view, with no centre before "
@@ -2453,6 +2469,11 @@ TEST_CASE("#260: a retreat move re-centres on each stepped hex that leaves the v
     // An end-hex-only follow would have centred on `nearFar`.
     centreOn(start);
     CHECK(retreat({506, far, nearFar}) == onFar);
+    // A flight follows its stepped hexes the same way (the step arms have no fleeing gate).
+    centreOn(start);
+    BattleScreenTestApi::presentRoutFlightsForTest(
+        s, {RoutFlight{0, RoutExit::kFled, start, nearFar, nearFar, {506, far, nearFar}}});
+    CHECK(scroll() == onFar);
 }
 
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "

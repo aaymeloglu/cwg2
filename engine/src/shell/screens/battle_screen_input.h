@@ -32,6 +32,14 @@ namespace cwg2 {
 class SfxPlayer;
 class CombatLog;  // Stage 8 W1-C
 
+// The per-hex step time of the move-order animation and of every walk voice's bound. OWNER-TUNED (playtest
+// pass 4: halved from 0.15 s to 0.075 s, "spend half as much time on each hex"). It stands in for the
+// original's slider-driven per-hex time: 004c4d00 slides the figure over 15-16 points per hex with
+// util_DelayMs([0x5f3df3]) after each drawn point, [0x5f3df3] being the Options move-speed slider, 0..150 ms
+// (re/export/stage53-evidence/pins-s53-move.md V6; wiring the slider is #296). 0.075 s matches a slider
+// value of about 5 ms.
+inline constexpr double kMoveStepSeconds = 0.075;
+
 // Stage 6 Task 8's own move-order camera animation state (BattleScreen::
 // update() drives it -- see that method's own citation on why the unit
 // sprite itself doesn't visually interpolate, only the camera pans through
@@ -39,21 +47,9 @@ class CombatLog;  // Stage 8 W1-C
 // nested struct) so issueMoveOrder/handleMapLeftClick -- now here -- can
 // still start it exactly as they did before this split; BattleScreen keeps
 // OWNING the `std::optional<MoveAnimation>` itself (passed by reference,
-// same as moveRange_ used to be) since update()/moveAnimating()/the undo
-// button's `moveAnim_.reset()` are all BattleScreen-only concerns this
-// extraction doesn't touch.
-// Stage 6 Task 8: the per-hex "slide" cadence for the move-order camera
-// animation (see BattleScreen::update's own citation on why the unit
-// sprite itself doesn't visually interpolate, only the camera pans through
-// the path). orders.md never pinned the original's own per-step timing
-// (state_ExecuteMoveOrder's per-step recenter has no associated delay/frame
-// count in the traced disassembly) -- so this is OWNER-TUNED, not pinned.
-// Playtest pass 4: halved from the original 0.15s kEdgeScrollPeriod
-// placeholder to 0.075s per the owner's "spend half as much time on each hex"
-// note (the hex-by-hex slide felt too slow). TUNED-NOT-PINNED: no
-// disassembled per-step delay exists to match against.
-inline constexpr double kMoveStepSeconds = 0.075;
-
+// same as moveRange_ used to be) since update()/moveAnimating()/
+// endMoveAnimation() are all BattleScreen-only concerns this extraction
+// doesn't touch.
 struct MoveAnimation {
     std::vector<int> path;  // computeMovePath's own result, hex-by-hex
     size_t step = 0;
@@ -178,9 +174,10 @@ public:
     // deployed indirect battery's empty-hex click validates the move with the
     // feedback flag cleared -- a failed move shows no hint and plays no No_sir.
     // #76: a completed move that passes boardExitOffer (rules/board_exit.h) on a human seat stashes
-    // pendingBoardExit() for BattleScreen's modal 0x76. The walk voice plays as for any move: 45c9ed
-    // stops it before the modal, and nothing sounds after either answer (#262). An AI seat never asks:
-    // 00477660 answers 7.
+    // pendingBoardExit() for BattleScreen's modal 0x76. The walk voice plays as for any move. The original
+    // stops it at the last step before the modal (45c9ed); the port opens the modal at once and the voice
+    // ends with the walk, which finishes under it (QUALITY-LEDGER S38-6). Nothing sounds after either
+    // answer (#262). An AI seat never asks: 00477660 answers 7.
     // A hotseat game (no AI) asks on both sides' moves (§6.2).
     OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
     struct PendingBoardExit {
@@ -537,7 +534,8 @@ public:
     // it with the walk (45cb64, or 45c9ed before the board-exit modal). The port also bounds it at `steps`
     // x kMoveStepSeconds: the port's own step time standing in for 0045c1e0's animated walk, whose per-hex
     // time is the move-speed slider's (pins-s53-move.md V6). So a walk the port snaps (a retreat move, a
-    // flight) still sounds for its steps, and no voice outlives its walk. Counted as playUnitVoice.
+    // flight) still sounds for its steps, and no voice outlives its walk. Counted as playUnitVoice. A walk
+    // of no steps only stops the voice and returns nullopt.
     // Returns the file started, for stopWalkVoice.
     std::optional<std::string> startWalkVoice(int unitIdx, SoundFxAction action, size_t steps);
     void stopWalkVoice(const std::optional<std::string>& wav);
