@@ -121,9 +121,10 @@ The route, in order:
    battle with `[0x4fe538] = 1`: the same file, and done returns to the battle
    through `004ddd40`. The port keeps the text in `CampaignRun::report` and
    saves it (Stage 51, #193; `re/export/stage51-evidence/pins-s51-reports.md` §2).
-   Port bound: the original's file is on disk outside its save, so in battle 1
-   it shows whatever `%s%d.txt` an earlier campaign left for the same .BTL;
-   the port shows an empty panel, and a load shows the text saved with it.
+   DEVIATION (#287, deviations.md row 31): the original's file is on disk
+   outside its save, so in battle 1 it shows whatever `%s%d.txt` an earlier
+   run of the same .BTL left, and after a load the latest file written; the
+   port shows an empty panel in battle 1, and a load shows the text saved with it.
 4. **Growth `004aab80`**: f23 is added up the org tree (`+=`, never cleared);
    then every org commander's ratings grow (`004ab0f0`: u7, u8, u6), then every
    org's f10 and f9 (`004aae70`), each with a draw count from f23, capped at 20
