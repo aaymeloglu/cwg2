@@ -157,6 +157,12 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
 
 // Which order ladder a notice belongs to (00416c10: Range >= 2 -> 00490430, else 00491260).
 enum class LadderKind { kRanged, kMelee };
+// Whether a ladder refusal zeroes the armed Charge (DAT_004f4924). Only the melee ladder
+// 00491260 writes it, on four rungs: night, code 0xd (:24); 004651c0 == 0 and 00464e50 == 0,
+// code 2 (:52, :58); 00464a70 != 0, codes 5 and 7 (:74; a "No" on its 0x70 confirm is code 5).
+// Every other refusal keeps the flag: melee codes 1, 3, 6 and -1 (the declined flank prompt),
+// every 00490430 refusal (it never writes the flag), and the port-only gates (refusal kNone).
+bool refusalDisarmsCharge(LadderKind ladder, AttackRefusal code);
 // One success-path notice: title and body string ids (presentation.h ladderNoticeTitle/Body).
 struct LadderNotice {
     int titleId = 0;

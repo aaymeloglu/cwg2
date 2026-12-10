@@ -45,6 +45,11 @@ void BattleScreenInput::presentRefusalCue(AttackRefusal refusal) {
     }
 }
 
+AttackResult BattleScreenInput::rejectLadderRefusal(int side, LadderKind ladder, const OrderResult& result) {
+    if (refusalDisarmsCharge(ladder, result.refusal)) clearChargeArmed(side);  // the flag only; the row stays
+    return rejectAttackPlan(result);
+}
+
 AttackResult BattleScreenInput::rejectAttackPlan(const OrderResult& result) {
     presentRefusalCue(result.refusal);
     AttackResult rejected;
@@ -63,10 +68,13 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
     if (!pendingChargeAttack_) return {};
     const PendingChargeAttack pending = std::move(*pendingChargeAttack_);
     pendingChargeAttack_.reset();
-    // 00464a70: a declined confirm returns 5 -> 00490330's default arm (No_sir).
-    if (!yes) return rejectAttackPlan(attackRefusal(AttackRefusal::kChargeRefused));
+    // 00464a70: a declined confirm returns 5 -> 00490330's default arm (No_sir); 491477 disarms.
+    if (!yes)
+        return rejectLadderRefusal(pending.attackerAtRequest.side, LadderKind::kMelee,
+                                   attackRefusal(AttackRefusal::kChargeRefused));
     const auto fresh = planAttack(model_.state, pending.unitIdx, pending.toHexId, unitTypes_, weapons_,
                                  model_.set.map, tileInfo_, terrFx_, transFx_, eligibilityOptionsWithCharge(true));
+    // Port-only: the original has no stale refusal. It keeps the armed flag (no 00491260 rung ran).
     const auto stale = [&] { return rejectAttackPlan({false, kAttackChangedReason}); };
     if (!fresh.result.ok || !equivalentAttackPlan(pending.attackPlan, *fresh.plan)) return stale();
     const auto charge = planCharge(model_.state, pending.unitIdx, pending.toHexId, fresh.plan->fromHexId,
@@ -233,7 +241,8 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
 
 AttackResult BattleScreenInput::issueIndirectFireOrder(int unitIdx, int toHexId) {
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
-    clearChargeArmed(sel.side);  // "any attack by the unit clears" (issueAttackOrderWithChoice)
+    // 00490430 never writes DAT_004f4924: a refused order keeps an armed Charge; an executed
+    // one resets it in finalizeAttack (0048e740's entry zero).
     const OrderResult legal = indirectTargetEligibility(model_.state, unitIdx, toHexId, unitTypes_, weapons_,
                                                         model_.set.map, tileInfo_, terrFx_, transFx_,
                                                         eligibilityOptionsForRules());
@@ -312,25 +321,26 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     const int side = sel.side;
     if (side != model_.state.currentSide) return {};
-    const int range = weaponIntCol(sel, weapons_, "Range", 0);
+    const LadderKind ladder = attackUsesRangedLadder(sel, weapons_) ? LadderKind::kRanged : LadderKind::kMelee;
+    const bool melee = ladder == LadderKind::kMelee;
 
-    // orders.md "1b. Charge": read the arm BEFORE clearing -- "any attack by the unit
-    // clears", even an unrelated or Range>1 one.
-    const bool wasArmed = chargeArmed(side);
-    clearChargeArmed(side);
+    // orders.md "1b. Charge": the order reads DAT_004f4924 and does not clear it. 00491260
+    // zeroes it on four refusal rungs (refusalDisarmsCharge), 00490430 never; an executed
+    // attack resets it (finalizeAttack). A kept flag stays armed for the retry.
+    const bool armed = chargeArmed(side);
     // orders.md "AI verdict": ai_DrlShouldCharge (004373d0) sets DAT_004f4924 before
     // 00416c10 -- the AI's analog of the arm gesture. Melee only (0048e740/0048dee0
-    // clear the Charge mode at entry for Range > 1).
-    const bool aiWantsCharge = !wasArmed && model_.state.aiControlled[size_t(side)] && range <= 1 &&
+    // clear the Charge mode at entry for Range > 1). The port keeps it a local.
+    const bool aiWantsCharge = !armed && model_.state.aiControlled[size_t(side)] && melee &&
         aiShouldCharge(model_.state, unitIdx, toHexId, unitTypes_, weapons_, difficultyForRules());
-    const bool charge = (wasArmed || aiWantsCharge) && range <= 1;
+    const bool charge = (armed || aiWantsCharge) && melee;
 
     // The armed Charge is a ladder input: rung 6 (00464a70, codes 7/5) and rung 8 (code 6)
     // sit at their 00491260 positions, so a Charge refusal refuses the attack -- for the
     // AI too, silently (Q1 rung 6 returns the code; Q12).
     const auto planned = planAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, model_.set.map,
                                     tileInfo_, terrFx_, transFx_, eligibilityOptionsWithCharge(charge));
-    if (!planned.result.ok) return rejectAttackPlan(planned.result);
+    if (!planned.result.ok) return rejectLadderRefusal(side, ladder, planned.result);
     const AttackPlan& attackPlan = *planned.plan;
     if (!charge) return proceedWithPlan(attackPlan, choice, /*charge=*/false, /*chargeRolls=*/0);
 
@@ -344,7 +354,7 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
         // DAT_004fd4cc). A No makes 00464a70 return 5: the attack is refused, silently.
         if (plan.cost < (model_.state.moralePool[0] >> 2))
             return proceedWithPlan(attackPlan, choice, /*charge=*/true, plan.rollsUsed);
-        return rejectAttackPlan(attackRefusal(AttackRefusal::kChargeRefused));
+        return rejectLadderRefusal(side, ladder, attackRefusal(AttackRefusal::kChargeRefused));
     }
     // A human armed it (the AI branch returned above): the 0x70 confirm, format 37.
     pendingChargeAttack_ = PendingChargeAttack{unitIdx, toHexId, choice, plan, attackPlan, sel,
@@ -384,7 +394,8 @@ AttackResult BattleScreenInput::resolvePendingFlankConfirm(bool yes) {
     if (!pendingFlankConfirm_) return {};
     const PendingFlankConfirm pending = std::move(*pendingFlankConfirm_);
     pendingFlankConfirm_.reset();
-    if (!yes) return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));  // 416d9f -> 00490330 default
+    // 416d9f -> 00490330 default arm. Code -1 keeps an armed Charge (00491260 does not clear it).
+    if (!yes) return rejectAttackPlan(attackRefusal(AttackRefusal::kNoSafeFallback));
     // Port-only defensive path, the Charge/indirect precedent: nothing can intervene while
     // the modal is open, but stale consent never executes.
     if (!orderStateUnchanged(pending.plan.attackerIdx, pending.plan.targetHexId, pending.attackerAtRequest,
