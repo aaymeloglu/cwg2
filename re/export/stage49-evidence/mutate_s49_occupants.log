@@ -1,0 +1,10 @@
+== 2026-12-09 20:54 at 515b807: every mutant
+baseline [occupants]: 6 test cases pass
+swap-dropped: killed by occupant_order_test.cpp
+class-test-infantry: killed by occupant_order_test.cpp
+class-test-any: killed by occupant_order_test.cpp
+front-insert-not-swap: killed by occupant_order_test.cpp
+same-hex-guard-dropped: killed by occupant_order_test.cpp
+move-appends: killed by occupant_order_test.cpp
+flee-appends: killed by occupant_order_test.cpp
+retreat-appends: killed by occupant_order_test.cpp

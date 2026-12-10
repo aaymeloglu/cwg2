@@ -240,7 +240,11 @@ struct LossTotals {
 // positions must be changed through moveUnit, destruction through evictUnit.
 // Bulk construction/deserialization must rebuild the occupancy index once.
 // Occupants are living, arrived units with an on-board hex. Their vector
-// order is arrival order and determines return fire (00463840, combat.md).
+// order is the original's cell list order (0x636390, slot 0 first): a move
+// appends, an Engineer's move swaps to the front (stepUnit), a re-place sorts
+// by roster (placeUnitInRosterOrder). Readers of slot 0: the rear-attack
+// check (00463840 at 48ac87), the Charge opponent and the hex's top unit;
+// the defender slots start from this order before fixupDefenderSet's sort.
 struct BattleState {
     std::vector<BattleUnit> units;
     std::vector<BattleUnit> pendingReinforcements;
@@ -348,6 +352,12 @@ struct BattleState {
     int recordHexId(const BattleUnit& u) const { return pendingRemovalThisAttack(u) ? -1 : u.hexId; }
     int addUnit(BattleUnit unit);
     void moveUnit(int unitIdx, int toHexId);
+    // 0045cdd0, the move executor's place (the ordinary move, the retreat and the rout flight all reach it
+    // through 0045c1e0's step loop): moveUnit, whose append is 0045d430's (45d463..45d471), then for a
+    // mover of UNITTYPE class 2 (Engineer) entering an occupied hex, the old slot 0 and the mover swap
+    // (45d492..45d4b6), so the Engineer becomes the hex's first occupant. Under the two-unit cap that is a
+    // front insert. Not the lift, the put-back, Undo or a re-place, which never reach 0045d430.
+    void stepUnit(int unitIdx, int toHexId, const SpreadTable& unitTypes);
     // 00497550: moveUnit, then the destination cell's occupant list in roster (rosterIndex) order, as
     // 00412950 rebuilds it (task-time pin B9; the dispatch and the slot setup read that order).
     // The rebuild also stores each occupant's side in the cell's owner byte (412b1d, #63): an
@@ -357,7 +367,7 @@ struct BattleState {
     // its stable slot/last hex for reports but excludes it from occupancy.
     void evictUnit(int unitIdx);
 
-    // Rebuilds membership in slot order; cannot recover arrival order.
+    // Rebuilds membership in slot order; cannot recover the move order.
     // Save parsing applies explicit stack orders after this operation.
     void rebuildUnitIndex();
     bool hasValidUnitIndex() const;
