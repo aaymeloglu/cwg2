@@ -38,6 +38,11 @@ Pushes, last first: ecx = arg 3, edx = arg 4, buf, &n, stop, from, unit. So:
 
     0045d600(unit, from, stop, &n, buf, arg4, arg3)
 
+0045cc20 (45c2e6) sits between the flood and the `n <= 1` test and returns its n argument whatever the
+mode (decomp: both arms return the same stack argument; pins-rout-target.md §4, "0045cc20 between"), and
+45c2f2..45c37c runs only in a networked game or when attacking (arg 2, 0 here), so 45c37f reads
+0045d650's count.
+
 0045d600 (45d600..45d64d): `eax = -1; if (p6 != 0) eax = 0x1e` (45d601..45d610), then
 `0045d5d0(unit, 0, eax, p6, p7)` -> `0045e520(unit, 0, budget, mode = p6, flee = p7)`, then
 0045d650 with the same arguments (0045d650 reads neither p6 nor p7).
@@ -66,14 +71,17 @@ each step is costed in the same mode as the flood. Then:
 - 45c5f5..45c652: every debit (`sub [unit+0xa0], edi` at 45c617 and 45c652) sits behind
   `cmp [esp+0x63c], 0; jne 45c659`. No debit.
 - 45c659..45c66a: `if (MP == 1) MP = 0`, NOT gated. A retreating unit with 1 MP left ends with 0.
-- The step itself (0045cdd0, the owner write at 45c7b1 / 45c951) runs on both MP arms.
+- The step itself (0045cdd0, the owner write at 45c7b1 / 45c951) runs on both MP arms. 0045cdd0 zeroes
+  `[0x4f40ec]` except under fog, where a step that spots a new enemy sets it and the loop leaves at the next
+  pair (45c438); the port's all-visible model keeps it 0 (pins-rout-target.md §4, "0045cdd0"), in both modes.
 - The board-exit / VP modal needs arg 3 == 0 (45ca54 region); arg 3 is 1 here.
 - The Rout voice (45c3e0..45c3f3) sits after the `n <= 1 -> 45cb36` test (45c37f), so a retreat with no
   path plays no voice and takes no step; the tail stat9 store (45cbaf / 45cbc7) still runs.
 
 ## P6. Attack hexes
 
-00498be0 runs inside an attack (g_AttackInProgress set), so the flood refuses a step into
+00498be0 runs inside an attack: `[0x4f2794]` (g_AttackInProgress) is 1 around the wrappers in 0044d2b0
+(pins-rout-body.md §1, citing pins-supply.md and the 0044d2b0 decomp), so the flood refuses a step into
 g_ComboAttackerHex or g_ComboDefenderHex (45e7c0..45e7d9), as for the rout flight at the same wrapper
 sites. The port passes the same `{awayFromHex, targetHex}` pair runRoutFlight uses.
 

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <utility>
 #include <string>
 #include <vector>
@@ -224,6 +225,13 @@ TEST_CASE("[corpus] CHAT1: hex 35 (u12 1011111) is refused to a land unit from 3
     BattleUnit unit = st.units[size_t(landIdx)];
     unit.hexId = 34;
     unit.formation = 0;
+    // Only the ladder refuses: Move is in range, and 35's two digits facing 34 hold its one land side.
+    const TerrainEffectSum move =
+        terrainEffectSum(unit, t.unitTypes, set.map, t.tileInfo, t.terrFx, t.transFx, 35, &TerrFxRow::move);
+    REQUIRE(move.resolved);
+    REQUIRE(move.total >= 1);
+    REQUIRE(move.total <= 19);
+    REQUIRE(directionToward(35, 34) == std::optional<int>{0});  // digits 6 and 1: 1 and 0
     CHECK(moveCost(unit, t.unitTypes, set.map, t.tileInfo, t.terrFx, t.transFx, 34, 35) == kBlockedMoveCost);
     CHECK_FALSE(arrivalTerrainAdmits(unit, t.unitTypes, set.map, t.tileInfo, t.terrFx, t.transFx, 35));
 }

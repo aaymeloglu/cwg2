@@ -35,6 +35,7 @@ MUTANTS = {
     "ladder-dropped": (F, [(COST, LADDER, "    return toHex && hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) && rangeAdmits(range);\n")]),
     "movecost-legality-hexside-and-range-only": (F, [(COST, MOVE_LEGAL,
         "    if (!hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) || !rangeAdmits(s)) return kBlockedMoveCost;\n")]),
+    "ladder-dropped-corpus-only": ("[stage51][corpus]", [(COST, LADDER, "    return toHex && hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) && rangeAdmits(range);\n")]),
     "hexside-dropped": (F, [(COST, LADDER, "    return toHex && rangeAdmits(range) &&\n"
                                            "           coastLadderAdmits(unitClassOf(unit, unitTypes), map, *toHex);\n")]),
     # #266: 0045c1e0's fifth argument
