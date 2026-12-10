@@ -284,8 +284,10 @@ namespace cwg2 {
 // nullopt if none. Equally near hexes go to the one nearest `tieHex`, then to the lowest hex id (#267), so
 // the pick does not depend on the map's iteration order. A stable stand-in until #230: the two driver
 // fallbacks that use it (closestReachableHexToward, tryRelocate) have no scan order in the original to
-// copy. The DRL funnel walks toward its target through 00498000 (#230) and repositions through 00435700;
-// FUN_004c3570's ring scan belongs to the legacy executor 004c0be0 (it reads g_UnitBattleData). The hex id
+// copy. The DRL funnel walks toward its target through 00498000 (#230) and repositions through 00435700.
+// The executor's 0x75 follow-up ai_DrlFindFallbackHex (004780d0, a ring scan in direction order) is dead:
+// g_AiOrderResult's only writer 00477660 is called only from 00483e50 (4841e7) with its message id, and no
+// 00483e50 call passes 0x75; FUN_004c3570 is the legacy executor 004c0be0's twin. The hex id
 // alone is no neutral key: a one-hex ring tie then always goes one column west, and the AI's armies drift
 // apart (Stage 54 evidence, re/export/stage54-evidence/).
 std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,

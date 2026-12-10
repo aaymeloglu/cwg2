@@ -344,7 +344,7 @@ constants). Pinned this pass:
 |---|---|---|
 | `0x71` | RETRY | non-Drl dig-in (action 4) only: re-trace as 0x48 then re-issue action 4 again |
 | `0x72` | NEXT | target hex rejected: `ai_DrlFindAdjacentFreeHex`/`FUN_004c37e0` finds an adjacent alternate; re-issue as Attack(3) there |
-| `0x75` | ABORT-and-relocate | unit judged "too weak" at its current hex (leaked string `'Ai unit (%d) in hexnum (%d) is too w...'`); `ai_DrlFindFallbackHex`/`FUN_004c3570` rings outward (1-2 hexes) for a free legal hex; re-issue as Attack(3) there |
+| `0x75` | ABORT-and-relocate | unit judged "too weak" at its current hex (leaked string `'Ai unit (%d) in hexnum (%d) is too w...'`); `ai_DrlFindFallbackHex`/`FUN_004c3570` rings outward (1-2 hexes) for a free legal hex; re-issue as Attack(3) there. **Dead in the DRL engine (Stage 54):** no `00483e50` call passes 0x75, and `00477660` is reached only from `00483e50` (`4841e7`), so `g_AiOrderResult` never reads 0x75 (`re/export/stage54-evidence/pins-s54-ai.md` P1) |
 
 ## Half-turn pacing (Stage 7 Task 11)
 

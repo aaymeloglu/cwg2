@@ -8,10 +8,17 @@ for rel32 calls and abs32 references. Ghidra decompiles under `re/export/decomp/
 - P1. The port's two fallbacks have no live counterpart in the original with a scan order to copy.
   `closestReachableHexToward` stands in for the funnel's walk toward its target (`00476e60` case 3:
   `state_RecomputeMoveRange` → `state_ExtractMovePath` → `00498000`, `00476e60.c:296-346`), which is #230.
-  `tryRelocate` stands in for ai.md's 0x75 "rings outward" (`FUN_004c3570`). `004c3570`'s only caller is
-  `004c0be0` (`ai_ExecuteOrder`, the non-DRL executor; callgraph line `004c0be0 004c3570`), and it reads
-  `g_UnitBattleData` (the legacy table). The DRL funnel instead queues order 8 after an attack when
-  MP > 1 (`0x477473`), which repositions through `ai_DrlSelfRepositionUnit` `00435700`, one of #230's movers.
+  `tryRelocate` stands in for ai.md's 0x75 "rings outward". Its DRL form is `ai_DrlFindFallbackHex`
+  `004780d0`, reached from `ai_DrlExecuteOrder` only when `g_AiOrderResult == 0x75` (`00475b00.c:574-577`):
+  a ring scan around the unit in `FUN_00481e40` direction order 1..6, then each ring hex's own ring, returning
+  the first second-ring hex `00475a20` admits, else the last free first-ring hex. That branch is dead:
+  `g_AiOrderResult`'s only writer `00477660` (default arm `4777d1` for 0x71/0x72/0x75, jump table `477828`
+  decoded) has one caller, `00483e50` at `4841e7`, passing `00483e50`'s own message id; of the 218 calls to
+  `00483e50` none pushes 0x75 (every first argument is an immediate in 0x63..0x78 without 0x75, bar one
+  register push that is 0x66 at `498b51`; a byte scan finds no `6a 75` within 0x30 before any of them).
+  `FUN_004c3570` is the legacy executor `004c0be0`'s twin (it reads `g_UnitBattleData`). The DRL funnel
+  instead queues order 8 after an attack when MP > 1 (`0x477473`), which repositions through
+  `ai_DrlSelfRepositionUnit` `00435700`, one of #230's movers.
 - Ruling taken (issue text): ties go to the lowest hex id. That is `nearestHexInRange` in
   `ai_turn_driver.cpp`.
 
@@ -39,11 +46,12 @@ for rel32 calls and abs32 references. Ghidra decompiles under `re/export/decomp/
   `combat_DrlAttemptRally(unit, 0)`, up to 5 rolls, modal 0x70).
 - P6. `004758a0` (`ai_DrlSelectAndSyncUnit`) sends the funnel a 0x4a copy (4758c6, 4758f8): select and
   `audio_MusicIdlePump`, nothing else.
-- P7. The AI's answer to modal 0x70: `00477660` case 0x70 (477799..4777cd): 6 (Yes) when
+- P7. The AI's answer to modal 0x70: `00477660` case 0x70 (jump table `477828` entry 0x70 → 477799; 477799..4777cd): 6 (Yes) when
   `[0x4ec19c] >> 2 > [0x4fd4cc]`, else 7. `[0x4fd4cc]` is the rally cost just computed (writers 463c6b,
   463d48 in `00463b40`). The `cmp [unit+0xb4], 0` at 4777ab is dead: `sar` at 4777b8 sets the flags the
   `jle` reads. So the pool compared is always `g_SideMoralePool[0]` (Confederate), whichever side the
-  computer plays. Case 0x66 (the "already tried" / "too low" notices) answers 1, no window (combat.md
+  computer plays. (Case 0x6f, 47775d, has the same shape with its dead side test at 47776f; the coordinator's
+  first report cited 47776f for 0x70 by mistake.) Case 0x66 (the "already tried" / "too low" notices) answers 1, no window (combat.md
   "`00483e50` audience 3").
 - P8. The 15 callers of `00476e60` (raw `--xref 476e60`: 84 call sites, all inside these functions; no abs32
   references):
