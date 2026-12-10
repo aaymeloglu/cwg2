@@ -3,6 +3,7 @@
 // §2.5).
 #include <catch2/catch_test_macros.hpp>
 
+#include <SDL_mouse.h>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -15,6 +16,7 @@
 #include "render/blit.h"
 #include "rules/campaign_run.h"
 #include "shell/screen.h"
+#include "shell/input_util.h"
 #include "shell/screens/hospital_report_screen.h"
 #include "shell/ui_widget_list.h"
 #include "shell_test_util.h"
@@ -535,6 +537,22 @@ TEST_CASE("ui.c widgets: the first widget hit takes the capture; right presses a
     CHECK(w.handleEvent(UiEvent::mouseDown(10, 5)) == 1);  // the shared edge column: the first in the list
     CHECK(w.pressed(a));
     CHECK_FALSE(w.pressed(b));
+}
+
+TEST_CASE("Stage 52 #271: a held arrow survives the right button's press and release; the left release lets go",
+          "[stage52]") {
+    UiWidgetList w;
+    const int a = w.add(UiWidgetList::Kind::kArrow, Rect{0, 0, 10, 10}, 1, 0);
+    CHECK(w.handleEvent(UiEvent::mouseDown(5, 5)) == 1);
+    // The right click as the app loop delivers it (mouseButtonEvent): each event carries the button.
+    w.handleEvent(*mouseButtonEvent(true, SDL_BUTTON_RIGHT, 5, 5, 1));
+    w.handleEvent(*mouseButtonEvent(false, SDL_BUTTON_RIGHT, 5, 5, 1));
+    CHECK(w.captured());
+    CHECK(w.pressed(a));
+    CHECK(w.update(0.0) == 1);  // still auto-repeating (#199)
+    w.handleEvent(*mouseButtonEvent(false, SDL_BUTTON_LEFT, 5, 5, 1));
+    CHECK_FALSE(w.captured());
+    CHECK_FALSE(w.pressed(a));
 }
 
 TEST_CASE("hospital report: held widgets draw their pressed cut; a held arrow repeats", "[corpus][stage40][hospital][s50-widgets]") {

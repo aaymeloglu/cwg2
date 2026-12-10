@@ -770,9 +770,10 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
     }
 
     if (e.type == UiEvent::MouseDown) {
-        // The minimap window takes a right press but does nothing with it: the title drag is the frame's
-        // WM_NCLBUTTONDOWN (004a8690 0xa1) and the recenter WM_LBUTTONDOWN (004317e0 0x201). A right drag
-        // would never end, since only the left release ends a drag (#271).
+        // The minimap window takes a right press but does nothing with it. The recenter is WM_LBUTTONDOWN
+        // (004317e0 0x201); the title drag is WM_NCLBUTTONDOWN, which 004317e0 passes to 004a8690 and that
+        // to DefWindowProc for the caption (0xa1); WM_NCRBUTTONDOWN has no case and does not drag. A right
+        // drag would never end anyway, since only the left release ends a drag (#271).
         const Rect titleBar{minimapRect_.x, minimapRect_.y, minimapRect_.w, kMinimapTitleH};
         if (e.rightButton && minimapRect_.contains(e.x, e.y)) {
             minimapFocused_ = true;
