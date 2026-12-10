@@ -68,6 +68,20 @@ TEST_CASE("takeLooped wraps a looping voice to its start and spends a bounded bu
     CHECK(SfxPlayer::takeLooped({}, c0, b0, 4).empty());
 }
 
+TEST_CASE("stop ends every voice of that name and leaves the others (#262)", "[stage53]") {
+    // [RE 004af080 -> 004af5f0] the stop ends each slot holding the row; the port keys slots by filename.
+    SfxPlayer p(std::filesystem::path{});
+    p.startForTest("Inf_Mv_N.wav", {1, 2, 3}, /*loop=*/true);
+    p.startForTest("Inf_Mv_N.wav", {1, 2, 3}, /*loop=*/false);
+    p.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    REQUIRE(p.activeForTest("Inf_Mv_N.wav"));
+    p.stop("Inf_Mv_N.wav");
+    CHECK_FALSE(p.activeForTest("Inf_Mv_N.wav"));
+    CHECK(p.activeForTest("Atk.wav"));
+    p.stop("Missing.wav");  // no such voice: nothing happens
+    CHECK(p.activeForTest("Atk.wav"));
+}
+
 TEST_CASE("resample decimates by an integer downsample ratio") {
     // [RE corpus scan, iso/CWG2DATA/SOUND/*.wav] 62/63 files are 11025 Hz mono
     // 8-bit; the one outlier (PLACE.WAV) is 22050 Hz -- an exact 2x ratio, so

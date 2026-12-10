@@ -99,6 +99,19 @@ public:
     static std::vector<uint8_t> takeLooped(const std::vector<uint8_t>& samples, std::size_t& cursor,
                                            std::size_t& budgetBytes, std::size_t chunkBytes);
 
+    // Test seams, no device needed: start a decoded voice directly (play()'s slot step), and ask whether
+    // a voice of that name is still playing.
+    void startForTest(const std::string& wavName, std::vector<uint8_t> samples, bool loop) {
+        WavSound sound;
+        sound.samples = std::move(samples);
+        start(wavName, std::move(sound), loop, loop ? kUnbounded : 0);
+    }
+    bool activeForTest(const std::string& wavName) const {
+        for (const Voice& v : voices_)
+            if (v.name == wavName && v.active()) return true;
+        return false;
+    }
+
 private:
     // Logs a per-file failure once, remembers `wavName` in failedNames_ so
     // repeat play() calls for it stay silent, and returns (player stays

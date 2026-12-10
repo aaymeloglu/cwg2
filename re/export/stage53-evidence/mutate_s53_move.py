@@ -35,6 +35,7 @@ MUTANTS = {
     "bound-one-step": (F, [(INPUT, BOUND, "    const double seconds = 1.0 * kMoveStepSeconds;\n")]),
     "loop-no-wrap": (F, [(SFX, WRAP, "        if (cursor >= samples.size()) break;\n        out.push_back(samples[cursor++]);\n")]),
     "stop-not-counted": (F, [(INPUT, STOP, "    if (!wav) return;\n")]),
+    "player-stop-empty": (F, [(SFX, "        if (v.name == wavName) v = Voice{};\n", "        (void)v;\n")]),
     # #262: every end of the M order's walk stops its voice
     "walk-end-no-stop": (F, [(BATTLE, END_STEP, END_STEP.replace("endMoveAnimation()", "moveAnim_.reset()"))]),
     "undo-no-stop": (F, [(BATTLE, UNDO, UNDO.replace("endMoveAnimation()", "moveAnim_.reset()"))]),

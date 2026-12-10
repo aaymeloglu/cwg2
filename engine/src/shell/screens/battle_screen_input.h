@@ -178,8 +178,9 @@ public:
     // deployed indirect battery's empty-hex click validates the move with the
     // feedback flag cleared -- a failed move shows no hint and plays no No_sir.
     // #76: a completed move that passes boardExitOffer (rules/board_exit.h) on a human seat stashes
-    // pendingBoardExit() for BattleScreen's modal 0x76 and holds the move voice (45cb26 skips the
-    // tail's 4b0850 on Yes; the No path plays it). An AI seat never asks: 00477660 answers 7.
+    // pendingBoardExit() for BattleScreen's modal 0x76. The walk voice plays as for any move: 45c9ed
+    // stops it before the modal, and nothing sounds after either answer (#262). An AI seat never asks:
+    // 00477660 answers 7.
     // A hotseat game (no AI) asks on both sides' moves (§6.2).
     OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
     struct PendingBoardExit {
@@ -188,7 +189,7 @@ public:
     };
     const std::optional<PendingBoardExit>& pendingBoardExit() const { return pendingBoardExit_; }
     // The answer to modal 0x76. Yes applies 'E' (applyBoardExit, which clears the undo stack) and
-    // returns its result; No plays the held move voice and returns nullopt. Clears the pending exit.
+    // returns its result; No runs the move's tail and returns nullopt. Clears the pending exit.
     std::optional<BoardExitResult> resolvePendingBoardExit(bool yes);
 
     // Stage 6 Task 10 Commit D: the attack order, hex-id addressed

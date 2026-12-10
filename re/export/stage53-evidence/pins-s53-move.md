@@ -11,8 +11,8 @@ Sources: Ghidra decompilations under `re/export/decomp/` (root checkout) and raw
   (audio_PlayUnitSfx), then `004afef0` (audio_MusicIdlePump). It runs once, before the step loop.
 - **V2. Loop count 0.** `004aeff0(unit, action, loop)` finds the first SOUNDFX row for (type or 9999, formation
   or 9, action) and calls `004af510(row, loop)`, which ends any slot already playing that row (`004af5f0`),
-  loads it and calls `AIL_set_sample_loop_count(slot, loop)`. In Miles a loop count of 0 loops until the sample
-  is ended. Every other `004aeff0` caller passes 1 (av.md caller census), and `004af7c0` sets the count to
+  loads it and calls `AIL_set_sample_loop_count(slot, loop)`. That 0 means "loop until the sample is ended" comes from
+  the Miles API contract, not from Cwg2.exe's bytes. Every other `004aeff0` caller passes 1 (av.md caller census), and `004af7c0` sets the count to
   1 before `AIL_end_sample`. So the Movement or Rout voice repeats for as long as the walk lasts. The
   movement clips are short (Inf_Mv_N 0.59 s, HQ_Mv 1.06 s, Cav_Mv_R 1.2 s, Art_Mv_H 1.38 s).
 - **V3. The stop, `004af080(unit, action)`.** It runs the same row scan as `004aeff0` and calls
@@ -30,10 +30,17 @@ Sources: Ghidra decompilations under `re/export/decomp/` (root checkout) and raw
   `audio_StopLoopingSfx(0x3e9.., 1)` on the dead id family (av.md), so it does nothing. Then 45cb64 stops the
   already-stopped voice. No live sound follows the modal on either answer. This corrects Stage 38's reading
   (held voice, replayed on No, "4b0850 the movement voice").
-- **V6. Steps.** In the step loop (45c42f..45ca8a), `0045cdd0` moves the unit one hex per stepped path entry
-  (45c6e6 / 45c884), only on a cost != 0 step. For a fleeing walk the voice therefore lasts as long as the
-  stepped hexes take to walk. The original's per-step time is not pinned; the port's kMoveStepSeconds
-  (0.075 s) is owner-tuned.
+- **V6. Steps and their time.** In the step loop (45c42f..45ca8a), `0045cdd0` moves the unit one hex per
+  stepped path entry (45c6e6 / 45c884), only on a cost != 0 step, so the voice lasts as long as the stepped
+  hexes take to walk. `0045cdd0` -> `0045d0c0` -> `render_RedrawDispatch` (004c4d00) slides the figure:
+  `004c5ce0` puts a point every 4 px along the longer axis between the two hex origins, which gives
+  (d + 7) >> 2 points for a pixel distance d. That is 15 for a column step (53 px) and 16 for a row step
+  (60 px) at full zoom. The loop draws every (2 x [0x5f3e06] + 1)th point and calls
+  `util_DelayMs([0x5f3df3])` after each one. [0x5f3df3] is the Options and Game Speed move-speed slider,
+  0..150 ms (ui.md; the port's `Prefs::moveSpeed`, default 0, not wired into the walk). [0x5f3e06] was not
+  read. If it is 0, one hex takes 15-16 frames x the slider's ms plus drawing: drawing time alone at 0
+  (fastest), about 2.3 s at 150. The port's fixed kMoveStepSeconds (0.075 s, owner-tuned) matches a slider
+  value of about 5 ms.
 
 ## §2 #260: the per-step centre
 
