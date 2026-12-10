@@ -2,6 +2,7 @@
 
 #include <filesystem>
 
+#include "shell/audio_chunk.h"
 #include "shell/music_player.h"
 
 using namespace cwg2;
@@ -20,11 +21,11 @@ TEST_CASE("bytesPerSecond is rate * channels * bytes-per-sample") {
     REQUIRE(MusicPlayer::bytesPerSecond(mono8) == 11025u);
 }
 
-TEST_CASE("chunkSpan clamps to the buffer end and never overruns") {
-    REQUIRE(MusicPlayer::chunkSpan(1000, 0, 256) == 256);
-    REQUIRE(MusicPlayer::chunkSpan(1000, 900, 256) == 100);  // clipped at end
-    REQUIRE(MusicPlayer::chunkSpan(1000, 1000, 256) == 0);   // at/past end
-    REQUIRE(MusicPlayer::chunkSpan(1000, 1200, 256) == 0);   // past end
+TEST_CASE("audioChunkSpan clamps to the buffer end and never overruns") {
+    REQUIRE(audioChunkSpan(1000, 0, 256) == 256);
+    REQUIRE(audioChunkSpan(1000, 900, 256) == 100);  // clipped at end
+    REQUIRE(audioChunkSpan(1000, 1000, 256) == 0);   // at/past end
+    REQUIRE(audioChunkSpan(1000, 1200, 256) == 0);   // past end
 }
 
 TEST_CASE("a missing music file self-disables without throwing (no SDL)") {
@@ -264,4 +265,54 @@ TEST_CASE("Stage 46: a list keeps the index it was left at, so the battle's tune
     const auto ok = [](const std::string&) { return MusicPlayer::LoadResult::kOk; };
     CHECK(MusicPlayer::nextPlaylistIndex(union15, std::size_t{0}, ok) == 1u);
     CHECK(MusicPlayer::nextPlaylistIndex(union15, std::size_t{5}, ok) == 0u);
+}
+
+TEST_CASE("#159: continueWithList swaps a same-shape list without cutting the playing entry; the next advance "
+          "reads the new list (004afef0 re-asks the id at a tune's end, 004aff50's one counter)",
+          "[stage48]") {
+    const std::vector<std::string> rebel{"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV"};
+    const std::vector<std::string> unionList{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV"};
+    MusicPlayer m(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    m.seedPlaybackStateForTest("BONN.WAV", rebel, /*playlistIndex=*/2, /*cursorBytes=*/321);
+    m.continueWithList(unionList);
+    CHECK(m.enabled());
+    CHECK(m.playlist() == unionList);
+    CHECK(m.playing() == "BONN.WAV");  // the tune in progress plays on
+    CHECK(m.playlistIndexForTest() == 2u);
+    CHECK(m.cursorBytesForTest() == 321u);
+    CHECK(m.resumeIndexForTest(rebel) == 2);  // the list left is remembered, as playList does
+
+    m.continueWithList(unionList);  // the same list: nothing changes
+    CHECK(m.playlistIndexForTest() == 2u);
+
+    // Another shape is a new id: playList, which fails here (no files) and disables.
+    m.continueWithList({"NIGHT.WAV"});
+    CHECK_FALSE(m.enabled());
+
+    // Outside playlist mode too.
+    MusicPlayer single(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    single.seedPlaybackStateForTest("TAPS.WAV", {}, 0, 0);
+    single.continueWithList(unionList);
+    CHECK_FALSE(single.enabled());
+}
+
+TEST_CASE("#159: the two day families share one index across the night, as 004aff50's one counter 004fbb20 does "
+          "(night, id 0xe, is one tune and does not bump it)",
+          "[stage48]") {
+    // MUSIC.TXT ids 16 (Rebel) and 15 (Union).
+    const std::vector<std::string> rebel{"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV", "SILENCE.WAV", "TRAMP.WAV", "SILENCE.WAV"};
+    const std::vector<std::string> unionList{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV",
+                                             "SILENCE.WAV",  "JOHNY.WAV",   "SILENCE.WAV"};
+    MusicPlayer m(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    // Hotseat: the Rebels hand over at index 2; the Union's family plays on to index 4.
+    m.seedPlaybackStateForTest("BONN.WAV", rebel, 2, 0);
+    m.continueWithList(unionList);
+    m.seedPlaybackStateForTest("JOHNY.WAV", unionList, 4, 0);
+    // Night: a one-tune list (fails here, after the day list is left).
+    m.playList({"NIGHT.WAV"});
+    // Dawn re-picks the Rebels at the entry after 4: index 5 (Silence), then DIXIE. Not 3 (from the stale 2).
+    CHECK(m.resumeIndexForTest(unionList) == 4);
+    CHECK(m.resumeIndexForTest(rebel) == 4);
+    const auto ok = [](const std::string&) { return MusicPlayer::LoadResult::kOk; };
+    CHECK(MusicPlayer::nextPlaylistIndex(rebel, m.resumeIndexForTest(rebel), ok) == 5u);
 }

@@ -2148,26 +2148,29 @@ TEST_CASE("Stage 44: End Turn's rally sweep presents a failed rally's flight (ca
     CHECK(modals[1] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
 }
 
-TEST_CASE("Stage 44: a sweep that empties the new side shows its notice before the endgame report (#83)",
-          "[stage44]") {
+TEST_CASE("Stage 44/48: a sweep that empties the new side shows the handover on a human half, then its notice, "
+          "then the endgame report (#83, #236) [RE 004bf710 4bfd64..4bfe9c, 4bfede]",
+          "[stage44][stage48]") {
+    BattleEndResult end;
+    end.over = true;
+    end.reason = BattleEndReason::kOwnEliminated;
+
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
-
-    BattleEndResult end;
-    end.over = true;
-    end.reason = BattleEndReason::kOwnEliminated;
     BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {routNotice(kRoutNoPathId, kNoticeTitleId, 2, 0)}, {}, end);
     REQUIRE(s.turnModalOpen());
     CHECK_FALSE(s.overlayOpen());
-    CHECK(BattleScreenTestApi::turnModalTitle(s) == "NOTICE");
-    CHECK(s.lastQueuedModalMessage() == kRoutedMoveRefusal);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const auto modals = drainTitledModals(h, s);
+    REQUIRE(modals.size() == 2);
+    CHECK(modals[0].second == s.turnModalMessage());  // the handover first (4bfe9c)
+    CHECK(modals[1] == std::pair<std::string, std::string>{"NOTICE", kRoutedMoveRefusal});  // then 00497f60's
     CHECK_FALSE(s.turnModalOpen());
     CHECK(s.overlayOpen());  // the result screen, after the notice
 
-    // An AI-controlled swept side: the driver does not answer the notice as a handover and plan a half.
+    // An AI-controlled swept side: no handover (autoplay, 4bfd7a..4bfd8a), and the driver does not answer
+    // the notice as a handover and plan a half.
     Harness ha;
     BattleScreen ai(makeTestModel());
     BattleScreenTestApi::setAiSide(ai, 0, true);
@@ -2176,20 +2179,34 @@ TEST_CASE("Stage 44: a sweep that empties the new side shows its notice before t
     const int turn = ai.model().state.turn;
     BattleScreenTestApi::beginHalfAfterSweepForTest(ai, ha.ctx, {routNotice(kRoutEarlyDeleteId, kNoticeTitleId, 3, 0)}, {}, end);
     for (int i = 0; i < 5; ++i) ai.update(ha.ctx, 1.0);
-    CHECK(ai.turnModalOpen());
+    REQUIRE(ai.turnModalOpen());
+    CHECK(BattleScreenTestApi::turnModalTitle(ai) == "NOTICE");
     CHECK_FALSE(ai.overlayOpen());
     CHECK(ai.model().state.turn == turn);
     CHECK(ai.model().state.currentSide == 0);
     ai.handleEvent(ha.ctx, UiEvent::key(UiKey::Enter));
     CHECK(ai.overlayOpen());
 
-    // No notice: the report opens at once, as before.
+    // No notice: the handover alone on a human half, then the report.
     Harness h2;
     BattleScreen s2(makeTestModel());
     s2.enter(h2.ctx);
     s2.handleEvent(h2.ctx, UiEvent::key(UiKey::Enter));
     BattleScreenTestApi::beginHalfAfterSweepForTest(s2, h2.ctx, {}, {}, end);
+    REQUIRE(s2.turnModalOpen());
+    CHECK_FALSE(s2.overlayOpen());
+    s2.handleEvent(h2.ctx, UiEvent::key(UiKey::Enter));
     CHECK(s2.overlayOpen());
+
+    // ... and on an AI half the report at once.
+    Harness h3;
+    BattleScreen s3(makeTestModel());
+    BattleScreenTestApi::setAiSide(s3, 0, true);
+    s3.enter(h3.ctx);
+    s3.handleEvent(h3.ctx, UiEvent::key(UiKey::Enter));
+    BattleScreenTestApi::beginHalfAfterSweepForTest(s3, h3.ctx, {}, {}, end);
+    CHECK_FALSE(s3.turnModalOpen());
+    CHECK(s3.overlayOpen());
 }
 
 TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terrain (e70); its retreat and "
@@ -2297,6 +2314,18 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     r.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
     s.presentAttackResult(h.ctx, r);
     CHECK(voices() == 3);
+
+    // #235: 00498be0's retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice (45c3e0..45c3f3)
+    // for each defender it moved, a routed one again for its flight.
+    AttackResult moved;
+    moved.ok = true;
+    moved.defenderCasualties = 1;
+    moved.retreatMoves = {1};
+    s.presentAttackResult(h.ctx, moved);
+    CHECK(voices() == 4);
+    moved.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
+    s.presentAttackResult(h.ctx, moved);
+    CHECK(voices() == 6);
 }
 
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
@@ -2304,23 +2333,23 @@ TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL 
     // Night overrides both sides for every OTHER music-mode pref
     // (state_ChangePhase dispatches id 14 for a night turn, bypassing the
     // scroll-tune remap entirely) -- but NOT MusicMode::None, checked below.
-    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/0, MusicMode::Historical) ==
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*side=*/0, MusicMode::Historical) ==
           std::vector<std::string>{"NIGHT.WAV"});
-    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/1, MusicMode::Random) ==
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*side=*/1, MusicMode::Random) ==
           std::vector<std::string>{"NIGHT.WAV"});
 
-    // Historical (id 15/16): playerSide-keyed Union/Rebel scroll, ALL 6 tunes
-    // each -- not just the first, superseding the old first-tune-only pick.
-    CHECK(BattleScreen::battleMusicList(false, /*playerSide=*/1, MusicMode::Historical) ==
+    // Historical (id 15/16): the Union/Rebel scroll by side (the caller passes
+    // campaignSideFlag(), #159), ALL 6 tunes each.
+    CHECK(BattleScreen::battleMusicList(false, /*side=*/1, MusicMode::Historical) ==
           std::vector<std::string>{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV", "SILENCE.WAV",
                                     "JOHNY.WAV", "SILENCE.WAV"});
-    CHECK(BattleScreen::battleMusicList(false, /*playerSide=*/0, MusicMode::Historical) ==
+    CHECK(BattleScreen::battleMusicList(false, /*side=*/0, MusicMode::Historical) ==
           std::vector<std::string>{"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV", "SILENCE.WAV",
                                     "TRAMP.WAV", "SILENCE.WAV"});
 
     // Alternate (id 17) and Random (id 18) key on the Options "Music" pref
     // alone (MusicMode, already ported from DAT_005f3e02) -- NOT on side or
-    // game type, so both arms are reachable regardless of playerSide.
+    // game type, so both arms are reachable regardless of side.
     CHECK(BattleScreen::battleMusicList(false, 0, MusicMode::Alternate) ==
           std::vector<std::string>{"JOHNYALT.WAV", "SILENCE.WAV", "BATCYALT.WAV", "SILENCE.WAV",
                                     "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
@@ -2342,6 +2371,48 @@ TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL 
     CHECK(BattleScreen::battleMusicList(false, 1, MusicMode::None).empty());
     CHECK(BattleScreen::battleMusicList(false, 0, MusicMode::None).empty());
     CHECK(BattleScreen::battleMusicList(/*night=*/true, 1, MusicMode::None).empty());
+}
+
+// #159: the Historical day remap keys on g_CurrentPlayer in hotseat and g_CampaignSideFlag otherwise (004aff50),
+// and the music pump re-asks the id at every tune's end (004afef0), so a half start in the same period hands the
+// next tune to the new current player's family without cutting the one playing (pins-s48-shell.md §3).
+TEST_CASE("#159: the day tunes follow the current player in hotseat, the human's side vs the AI", "[stage48]") {
+    const auto rebel = BattleScreen::battleMusicList(false, 0, MusicMode::Historical);
+    const auto unionList = BattleScreen::battleMusicList(false, 1, MusicMode::Historical);
+    TempDir dir("s48_music");
+    for (const bool vsAi : {false, true}) {
+        INFO((vsAi ? "vs the AI" : "hotseat"));
+        Harness h;
+        BattleModel m = makeTestModel(/*side=*/0);
+        if (vsAi) m.state.aiControlled[1] = true;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the opening handover
+        MusicPlayer music(dir / "no-such-music-subdir");     // a playList() here would disable it
+        music.seedPlaybackStateForTest("BONN.WAV", rebel, /*playlistIndex=*/2, /*cursorBytes=*/99);
+        h.ctx.music = &music;
+        REQUIRE_FALSE(BattleScreenTestApi::modelForTest(s).night);
+        s.handleEvent(h.ctx, UiEvent::ctrl('T'));          // end turn -> bulk resupply
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // -> finishEndTurn: the Union's half, still day
+        REQUIRE(s.model().state.currentSide == 1);
+        REQUIRE_FALSE(s.model().night);
+        CHECK(music.enabled());
+        CHECK(music.playlist() == (vsAi ? rebel : unionList));
+        CHECK(music.playing() == "BONN.WAV");
+        CHECK(music.playlistIndexForTest() == 2u);
+    }
+
+    // Entering on the Union's half in hotseat starts the Union family (the list already playing stays).
+    Harness h;
+    BattleModel m = makeTestModel(/*side=*/0);
+    m.state.currentSide = 1;
+    MusicPlayer music(dir / "no-such-music-subdir");
+    music.seedPlaybackStateForTest("JOHNY.WAV", unionList, 4, 0);
+    h.ctx.music = &music;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    CHECK(music.enabled());
+    CHECK(music.playlist() == unionList);
 }
 
 TEST_CASE("Stage 8 W1-D: enter() actually calls ctx.music->playList(), not just play()") {
@@ -3985,16 +4056,31 @@ TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndT
     m.state.units[u].outcomeCode = kOutcomeRouted;
     m.state.units[u].stat9 = 1;
 
+    // The half start runs before the handover (4bfc9c's music among it): in hotseat the next tune is the
+    // Union's (#159, #236).
+    TempDir dir("s48_sweep_music");
+    MusicPlayer music(dir / "no-such-music-subdir");
+    music.seedPlaybackStateForTest("BONN.WAV", BattleScreen::battleMusicList(false, 0, MusicMode::Historical), 2, 0);
+    h.ctx.music = &music;
+
     s.handleEvent(h.ctx, UiEvent::ctrl('T'));      // end turn -> bulk-resupply modal
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> endHalf -> sweep
     CHECK(m.state.units[u].outcomeCode == kOutcomeRemoved);
-    // 00497760's no-path removal raised notice 167 (the swept side is [0x4ed15c]'s): it shows first.
+    CHECK(music.playlist() == BattleScreen::battleMusicList(false, 1, MusicMode::Historical));
+    h.ctx.music = nullptr;
+    // The Union's handover (4bfe9c, #236), then 00497760's no-path removal notice 167 (the swept side is
+    // [0x4ed15c]'s), then the endgame report.
     REQUIRE(s.turnModalOpen());
     CHECK_FALSE(s.overlayOpen());
+    CHECK(s.model().state.currentSide == 1);
+    CHECK(BattleScreenTestApi::turnModalTitle(s) != "NOTICE");
+    CHECK(s.turnModalMessage().rfind("Union Commander", 0) == 0);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.turnModalOpen());
     CHECK(BattleScreenTestApi::turnModalTitle(s) == "NOTICE");
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.overlayOpen());  // the endgame report, not the handover modal
+    REQUIRE(s.overlayOpen());  // the endgame report, with no arrivals or second handover
     CHECK_FALSE(s.turnModalOpen());
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
@@ -4237,6 +4323,32 @@ TentOpen tentOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
     return out;
 }
 }  // namespace
+
+// #253 audit: 00486980(1), the tent's menu gate, also refuses Casualty Report 0x9c95 (4d0e41),
+// Objectives Report 0x9ca1 (4d13b4) and New 0x9c47 (4d072a), silently. Exit is ungated.
+TEST_CASE("#253: vs the AI, the report and New menu items are refused on the AI's half", "[battle_screen]") {
+    for (const int current : {0, 1}) {
+        const bool ownHalf = current == 1;  // the human plays side 1
+        for (const int cmd : {menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport, menu_cmd::kNew,
+                              menu_cmd::kExit}) {
+            Harness h;
+            installMenuFont(h.ctx);
+            RecordingScreenManager mgr;
+            h.ctx.screens = &mgr;
+            BattleModel m = makeTestModel(/*playerSide=*/1);
+            m.state.aiControlled = {true, false};
+            m.state.currentSide = current;
+            BattleScreen s(std::move(m));
+            s.enter(h.ctx);
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+            REQUIRE_FALSE(s.turnModalOpen());
+            BattleScreenTestApi::dispatchMenuCommandForTest(s, h.ctx, cmd);
+            const bool opened = s.overlayOpen() || BattleScreenTestApi::confirmModalOpen(s);
+            CAPTURE(current, cmd);
+            CHECK(opened == (ownHalf || cmd == menu_cmd::kExit));
+        }
+    }
+}
 
 TEST_CASE("#246: Ctrl-C does not open the tent under the opening handover modal", "[battle_screen]") {
     Harness h;

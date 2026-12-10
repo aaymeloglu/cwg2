@@ -208,13 +208,10 @@ struct BattleScreenTestApi {
     // Stage 44: the half-start sequence as finishEndTurn runs it after a rally sweep that raised `notices`
     // (RoutedRallyResult::routNotices), without an End Turn; with `end`, the sweep emptied the new side.
     static void beginHalfAfterSweepForTest(BattleScreen& s, AppContext& ctx, std::vector<RoutNotice> notices,
-                                           const EndHalfResult& result = {},
+                                           EndHalfResult result = {},
                                            std::optional<BattleEndResult> end = std::nullopt) {
         s.sweepRoutNotices_ = std::move(notices);
-        if (end) {
-            if (!s.openSweepNoticesBeforeEnd(*end)) s.openEndgameReport(ctx, *end, 1);
-            return;
-        }
+        if (end) result.battleEnd = *end;
         s.beginHalfModalSequence(ctx, result);
     }
     // P-14: inject an already-rolled shot for `unitIdx` (no seed search) and

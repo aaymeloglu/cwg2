@@ -209,8 +209,8 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     // state_ExecuteMoveOrder (0045c1e0, av.md's caller census): action 0 Movement, or 2 Rout when the
     // call's `fleeing_unit` argument is set (45c3e0..45c3f3). Three callers reach it (orders.md): the M
     // order (44d55f) passes 0; 00498be0's retreat move (0044d710, 44d78b) and 00497760's flight (497d68)
-    // pass 1, and their voices belong to their own presentation (BattleScreen::presentRoutFlights for the
-    // flight). This is an order, so always Movement.
+    // pass 1, and their voices belong to the attack's presentation (BattleScreen::presentAttackResult's
+    // retreatMoves, presentRoutFlights). This is an order, so always Movement.
     if (voice) playUnitVoice(unitIdx, SoundFxAction::kMovement);
     // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
     // outcomeCode above already read the post-move values, sel being a live

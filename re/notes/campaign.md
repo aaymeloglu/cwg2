@@ -244,10 +244,9 @@ state_ProcessMenuCommand) also feeds this family.
   replaced (they are shared misc utils, Phase 3 triage; done in Task 21 —
   re-tagged util).
 
-**Format docs deliberately not updated:** the btl.md (value column, #BattleN
-markers) and data-dat.md (`.scn`) resolutions are recorded here only; the
-`docs/formats/` edits are deferred to Task 19's formalization pass (unlike
-Task 10's in-commit tmd.md fix, these touch multiple docs).
+**Format docs:** btl.md carries the value-column and `#BattleN` marker
+resolutions; data-dat.md carries the `.scn` resolution and its vestige status
+(Stage 48, #250).
 
 ## Open questions / handoffs
 
