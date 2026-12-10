@@ -466,6 +466,9 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
     in.vpAccrued = model_.state.vpAccrued;
     in.turn = model_.state.turn;
     in.totalTurns = totalTurns;
+    // Only the endgame reads the side (its art and music). The mid-battle casualty report reads none:
+    // 004306e0's one g_CampaignSideFlag read (430ba3) sits behind the 0x3d7 test at 430b93, and
+    // 0042cdd0 reads none (pins-s48-shell.md §2).
     in.side = model_.playerSide;
     return in;
 }
@@ -607,8 +610,9 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
 
 void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
     // AL §11: the lists come from 004ae240's marks over every unit slot (rebuildFightFlags) and the
-    // delete-time stores since (recordMidBattleDeletes), the money is
-    // this battle's 7d0fa8 for the human side, and the stock's year is the current turn's.
+    // delete-time stores since (recordMidBattleDeletes), the money is this battle's 7d0fa8, and the
+    // stock's year is the current turn's. Side and money key on g_CampaignSideFlag (4cc30c, 4cdf71,
+    // 4cf5bf; pins-s48-shell.md §2): the current player in hotseat (#253).
     ArmoryMidBattle in;
     in.orgs = model_.set.roster.orgs;
     rebuildFightFlags(in.orgs, model_.state, model_.state.scenarioLevel);
@@ -616,8 +620,8 @@ void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
     in.state = &model_.state;
     in.leaderRecords = &model_.set.roster.leaders;
     in.ranks = &model_.set.ranks;
-    in.side = model_.playerSide;
-    in.money = model_.state.losses.weaponCostCaptured[size_t(model_.playerSide)];
+    in.side = campaignSideFlag();
+    in.money = model_.state.losses.weaponCostCaptured[size_t(in.side)];
     in.yearIndex = yearIndexAtTurn(ctx.paths, model_.set.info, model_.state.turn);
     auto armory = std::make_unique<ArmoryScreen>(std::move(in));
     armory->setOnDone([this, returnTo](AppContext& c) {
@@ -734,7 +738,7 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
         case menu_cmd::kCommandTent:
             // Refused silently otherwise (004869b0's sfx 0x41b is a dead row). The tent
             // returns to battle on close (kClose), unlike the two reports below.
-            if (!commandTentMenuRefused()) openCommandTent(ctx);
+            if (!campaignSideMenuRefused()) openCommandTent(ctx);
             break;
         case menu_cmd::kCasualtyReport:
             // Entered DIRECTLY from the menu: dismiss returns to BATTLE, not the
@@ -745,9 +749,9 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             openObjectivesReport(ctx, OverlayTransition::kClose);
             break;
         case menu_cmd::kWeaponPurchase:
-            // 0x9cd8 (004d03b0, bytes 4d22e4..4d233c): refused on the AI's half (00486980(1)), silently
-            // (004869b0's SFX 0x41b is a dead row). Done returns to the battle (AS §6.2).
-            if (!aiControlsCurrentSide()) openArmory(ctx, OverlayTransition::kClose);
+            // 0x9cd8 (004d03b0, bytes 4d22e4..4d233c): 00486980(1) refuses it as the tent's command is
+            // refused, silently (004869b0's SFX 0x41b is a dead row). Done returns to the battle (AS §6.2).
+            if (!campaignSideMenuRefused()) openArmory(ctx, OverlayTransition::kClose);
             break;
         case menu_cmd::kSaveGame:
             // spec M1: quick-save to the battle's current name; falls into

@@ -474,15 +474,22 @@ private:
         if (!aiControlsCurrentSide()) return false;
         return !(ai[0] && ai[1] && model_.state.currentSide == 0);
     }
-    // #246, menu command 0x9c74 (004d03b0, 4d0a7e..4d0a9b): g_CampaignSideFlag == g_CurrentPlayer,
-    // then 004869b0(1) (panelClicksRefused, deviation 30). The flag is the side picked at
-    // setup (playerSide), except in hotseat, where 004bf710:72-74 sets it to the current player at
-    // every half. So the menu opens the tent on the human's half only (side 0's half with both sides
-    // AI) and on every half in hotseat. Vs the AI the flag test alone refuses the AI's half.
-    bool commandTentMenuRefused() const {
+    // Both seats human: the original's game type 3.
+    bool hotseat() const {
         const auto& ai = model_.state.aiControlled;
-        const bool hotseat = !ai[0] && !ai[1];
-        return (!hotseat && model_.state.currentSide != model_.playerSide) || panelClicksRefused();
+        return !ai[0] && !ai[1];
+    }
+    // g_CampaignSideFlag [0x4ed15c]: the side picked at setup (004d72d0, 004d7fb0; a campaign's side,
+    // 0045a550), except in hotseat, where 004bf710 sets it to the current player at every half start
+    // (4bf856..4bf864), the load's first one included. The Armory, the day music and the two menu
+    // gates below key on it (pins-s48-shell.md §1).
+    int campaignSideFlag() const { return hotseat() ? model_.state.currentSide : model_.playerSide; }
+    // Menu commands 0x9c74 Command Tent (004d03b0, 4d0a7e..4d0a9b, #246) and 0x9cd8 Weapon Purchase
+    // (4d22f3: 00486980(1), 486980..486994): g_CampaignSideFlag == g_CurrentPlayer, then 004869b0(1)
+    // (panelClicksRefused, deviation 30). So they open on the human's half only vs the AI, on the
+    // picked side's half with both sides AI when that side is 0, and on every half in hotseat.
+    bool campaignSideMenuRefused() const {
+        return model_.state.currentSide != campaignSideFlag() || panelClicksRefused();
     }
 
     // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
