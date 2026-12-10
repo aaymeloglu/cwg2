@@ -47,9 +47,9 @@ public:
         objectivesOnClose_ = std::move(onClose);
     }
 
-    // What the briefing names: the title, both leaders and the .FTD. The scenario's .SCF fields,
-    // except on a campaign's first battle, where the original shows the .CMP's (briefingShown in
-    // briefing_screen.cpp has the addresses).
+    // What the briefing names: the title, both leaders, the .FTD and the description= drawn when the
+    // .FTD fails to load. The scenario's .SCF fields, except on a campaign's first battle, where the
+    // original shows the .CMP's (briefingShown in briefing_screen.cpp has the addresses).
     struct Shown {
         std::string title;
         std::string rebLeaderName;
@@ -58,6 +58,9 @@ public:
         int unionLeaderGfxId = 0;
         std::filesystem::path ftdDir;
         std::string ftdName;
+        // The .CMP's text= (00471a30), read even when empty; the .SCF's is skipped when empty.
+        bool campaignText = false;
+        std::string description;
     };
 
     // --- Test seams ---
@@ -65,7 +68,7 @@ public:
     const Shown& shown() const { return shown_; }
     // The word-wrapped .FTD text (ftd.md's raw blob, paragraph-split on '\n'
     // after stripping '\r' -- see briefing_screen.cpp's wrapFtd for the
-    // corpus evidence). Empty if the .FTD failed to load.
+    // corpus evidence), or the wrapped description= when the .FTD did not load.
     const std::vector<std::string>& textLines() const { return lines_; }
     bool ftdLoaded() const { return ftdLoaded_; }
     int scrollLine() const { return scrollLine_; }

@@ -188,9 +188,9 @@ inline const FontAtlas* preferMenuFont(const AppContext& ctx) {
 }
 
 // One shell screen (title, main menu, scenario select, ...). Screens set the
-// cursor shape by raw frame index for now (ctx.cursor->setShape); the id->frame
-// semantic layer (g_CursorShapeDefs) becomes a Task 17+ need only if a screen
-// wants mode-based cursors.
+// cursor shape by raw frame index (ctx.cursor->setShape); a screen that stores
+// one of the original's cursor ids resolves it with
+// SpriteCursor::frameForCursorId (g_CursorShapeDefs).
 class Screen {
 public:
     virtual ~Screen() = default;

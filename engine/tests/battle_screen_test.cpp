@@ -2482,6 +2482,29 @@ TEST_CASE("Stage 39 B2: a battle end plays no movie before the result screen (pi
     CHECK(s.overlayOpen());  // the result screen opens directly
 }
 
+TEST_CASE("corpus: Stage 50 #183: over the battle, the result screen's cursor survives mouse moves (the overlay "
+          "takes every event before the battle's hover cursor)",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    Harness h;
+    h.ctx.cursor = SpriteCursor::load(GameDataPaths{root}.picsDir());
+    BattleModel m = makeTestModel();
+    m.state.vpAccrued = {5, 1};  // a Confederate victory for the side-0 human -> rebwin, cursor 0x19
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.devOpenEndgameReport(h.ctx);
+    REQUIRE(s.overlayOpen());
+    const int sabre = SpriteCursor::frameForCursorId(0x19);
+    CHECK(h.ctx.cursor->shape() == sabre);
+    s.handleEvent(h.ctx, UiEvent::mouseMove(50, 200));   // the open map: the battle's sword
+    s.handleEvent(h.ctx, UiEvent::mouseMove(10, 400));   // the bottom bar: the battle's hand
+    CHECK(h.ctx.cursor->shape() == sabre);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));  // stage 2
+    s.handleEvent(h.ctx, UiEvent::mouseMove(50, 200));
+    CHECK(h.ctx.cursor->shape() == sabre);
+}
+
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
          "spends MP, enables undo, and shrinks the shading",
          "[battle_screen]") {

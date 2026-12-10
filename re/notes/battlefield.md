@@ -68,6 +68,15 @@ inside `g_CurrentPhase` `0x3e0`/`0x3e2`, never its own phase. The port models
 it as its own `GamePhase::Briefing`/`Screen` anyway (matches every other
 screen's shape); `game_phase.h`'s `Briefing` comment has the short version.
 
+**No-.FTD fallback (Stage 50, #187).** `00449550` reads the .FTD into `+0x82c`: a campaign's first
+battle always through `00471a30` (the .CMP's text=, even when empty), otherwise through `00471b30` only
+when the .SCF's text= is non-empty (`4495dd..4495e9`). A failed open shows `00483a60`'s Abort/Retry/Ignore
+"File not found" box (string `0x4eb8fc`; the port shows a notice). `+0x82c` was cleared beforehand
+(`00471c30` `471c82`, `00471f80` `471fd2`), so `004496e0` then draws description= (`+0x46`, the .CMP's on
+a campaign's first battle) in the text panel, and the zero line count `[0x5026f8]` disables both scroll
+arrows (`00449340`). A present 0-byte .FTD is a blank panel, not the fallback.
+Evidence: `re/export/stage50-evidence/pins-s50-screens.md` §2.
+
 **Backdrop: `FULL_A.LBM`** (`FUN_004493b0`, `loader_ResolveDataFile(s_full_a_lbm_004f2738, 4)` — the string
 `full_a.lbm` @`004f2738` in strings.txt, single caller). Decoded and viewed
 directly (`cwg2tool info` confirms 640x480; a scratch PPM dump matches the

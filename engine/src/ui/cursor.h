@@ -37,15 +37,21 @@ namespace cwg2 {
 //   the frame's top-left. (If a fidelity pass ever recovers per-shape hotspots,
 //   re-adding a parallel offset table and subtracting it in draw() is trivial.)
 //
-//   A separate semantic layer (input_DefineCursorShape 0044f7d0 into
-//   g_CursorShapeDefs, and input_ShapeCursor 0044f350) maps UI-mode "shape ids"
-//   onto these raw frame indices. That id->frame indirection is a caller concern
-//   (the app loop / Task 15); this class exposes the 0x2e raw frames directly.
+//   A separate semantic layer maps the game's cursor ids onto these raw frames:
+//   input_LoadCursors registers 45 {id, frame} defs into g_CursorShapeDefs
+//   (input_DefineCursorShape 0044f7d0), and input_CursorIdForUiMode (0044e6c0)
+//   resolves a screen's id through it (frameForCursorId). setShape() takes the
+//   raw frame.
 class SpriteCursor {
 public:
     // Loads mouse02.lbm from picsDir and cuts the 0x2e frames. Throws
     // std::runtime_error (naming the file) on missing or malformed art.
     static SpriteCursor load(const std::filesystem::path& picsDir);
+
+    // The raw frame the original draws for cursor id `id` (an id a screen stores, such as the
+    // result screen's [0x583b40]): the first g_CursorShapeDefs entry with that id, or entry 0's
+    // frame when none matches (cursor.cpp has the table and addresses).
+    static int frameForCursorId(int id);
 
     int frameCount() const { return static_cast<int>(frames_.size()); }
     void setShape(int index);  // clamps to [0, frameCount())

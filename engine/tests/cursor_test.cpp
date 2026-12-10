@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <stdexcept>
+#include <vector>
 
 #include "corpus_util.h"
 #include "ui/cursor.h"
@@ -123,4 +124,57 @@ TEST_CASE("load throws when the cursor art is missing") {
     fs::create_directories(empty);
     fs::remove(empty / "MOUSE02.LBM");  // ensure absent
     REQUIRE_THROWS_AS(SpriteCursor::load(empty), std::runtime_error);
+}
+
+// --- Stage 50 (#183): cursor id -> frame (g_CursorShapeDefs) ---------------
+
+TEST_CASE("Stage 50 #183: frameForCursorId follows input_LoadCursors' def table (0044f3f0), first match, def 0 "
+          "otherwise (0044e8b0)") {
+    // The result screen's five ids (0042d020 [0x583b40]).
+    CHECK(SpriteCursor::frameForCursorId(0x17) == 22);
+    CHECK(SpriteCursor::frameForCursorId(0x19) == 24);
+    CHECK(SpriteCursor::frameForCursorId(0x1f) == 30);
+    CHECK(SpriteCursor::frameForCursorId(0x21) == 32);
+    CHECK(SpriteCursor::frameForCursorId(0x27) == 38);
+    // The irregular head of the table: ids 0 and 1 share frame 0, 0x0e/0x0d are swapped, 0x0d/0x0f/0x10
+    // draw frame 0, and 0x11/0x12 are registered twice (the first wins).
+    CHECK(SpriteCursor::frameForCursorId(0x00) == 0);
+    CHECK(SpriteCursor::frameForCursorId(0x01) == 0);
+    CHECK(SpriteCursor::frameForCursorId(0x02) == 1);
+    CHECK(SpriteCursor::frameForCursorId(0x0c) == 0x0b);
+    CHECK(SpriteCursor::frameForCursorId(0x0e) == 0x0c);
+    CHECK(SpriteCursor::frameForCursorId(0x0d) == 0);
+    CHECK(SpriteCursor::frameForCursorId(0x0f) == 0);
+    CHECK(SpriteCursor::frameForCursorId(0x10) == 0);
+    CHECK(SpriteCursor::frameForCursorId(0x11) == 0x0e);
+    CHECK(SpriteCursor::frameForCursorId(0x12) == 0x0f);
+    CHECK(SpriteCursor::frameForCursorId(0x13) == 0x12);
+    CHECK(SpriteCursor::frameForCursorId(0x2a) == 0x29);
+    // An id no def carries resolves to def 0's frame.
+    CHECK(SpriteCursor::frameForCursorId(0x2b) == 0);
+    CHECK(SpriteCursor::frameForCursorId(-1) == 0);
+}
+
+TEST_CASE("corpus: Stage 50 #183: the result screen's five cursor frames are one sabre drawn in palette indices "
+          "192..196") {
+    auto cur = SpriteCursor::load(corpusPicsDirOrSkip());
+    const auto drawn = [&](int frame) {
+        IndexedFramebuffer fb;
+        fb.clear(0);
+        cur.setShape(frame);
+        cur.draw(fb, 0, 0);
+        std::vector<uint8_t> px;
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x) px.push_back(fb.pixel(x, y));
+        return px;
+    };
+    const std::vector<uint8_t> sabre = drawn(22);
+    int ink = 0;
+    for (uint8_t p : sabre) {
+        if (p == 0) continue;
+        ++ink;
+        CHECK((p >= 192 && p <= 196));
+    }
+    CHECK(ink > 50);
+    for (int f : {24, 30, 32, 38}) CHECK(drawn(f) == sabre);
 }

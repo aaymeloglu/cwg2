@@ -652,3 +652,126 @@ TEST_CASE("Stage 39 F1 [corpus]: Bull Run battle 1 (Blackburn's Ford) renders th
             if (secondFb.pixel(x, y) != plainFb.pixel(x, y)) ++differsFromStandalone;
     CHECK(differsFromStandalone == 0);
 }
+
+// ---- Stage 50 #187: the description fallback and "File not found" when the .FTD does not load ----------
+// (00449550 reads the .FTD; 004496e0 draws +0x46 when +0x82c == 0; 00471a30/00471b30 -> 00483a60.)
+
+namespace {
+
+// Enough words to wrap past one page of kTextRect, so a scroll that should not happen would show.
+std::string longDescription() {
+    std::string out;
+    for (int i = 0; i < 400; ++i) out += "word" + std::to_string(i) + " ";
+    return out;
+}
+
+BattleModel missingFtdModel(const std::string& ftdName) {
+    BattleModel m = makeTestModel();
+    m.set.info.fullDescription = ftdName;
+    m.set.info.shortDescription = "Scenario synopsis here.";
+    return m;
+}
+
+void checkDoesNotScroll(BriefingScreen& s, AppContext& ctx) {
+    clickAt(s, ctx, BriefingScreen::scrollButtonRect());
+    s.handleEvent(ctx, UiEvent::key(UiKey::PageDown));
+    s.handleEvent(ctx, UiEvent::mouseWheel(0, 0, -1));
+    CHECK(s.scrollLine() == 0);
+}
+
+}  // namespace
+
+TEST_CASE("Stage 50 #187: a standalone briefing whose .FTD is missing shows File not found and draws the "
+          ".SCF description=, unscrolled",
+          "[briefing]") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BriefingScreen s(missingFtdModel("MISSING.FTD"));
+    s.enter(h.ctx);
+    CHECK_FALSE(s.ftdLoaded());
+    CHECK(rec.noticeShown);
+    CHECK(rec.noticeText == "File not found: MISSING.FTD");
+    REQUIRE(s.textLines().size() == 1);
+    CHECK(s.textLines()[0] == "Scenario synopsis here.");
+
+    BattleModel longer = missingFtdModel("MISSING.FTD");
+    longer.set.info.shortDescription = longDescription();
+    BriefingScreen l(std::move(longer));
+    l.enter(h.ctx);
+    REQUIRE(l.textLines().size() > 60);  // more than a page
+    checkDoesNotScroll(l, h.ctx);
+}
+
+TEST_CASE("Stage 50 #187: a scenario with an empty text= reads nothing: no notice, the description", "[briefing]") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BriefingScreen s(missingFtdModel(""));
+    s.enter(h.ctx);
+    CHECK_FALSE(s.ftdLoaded());
+    CHECK_FALSE(rec.noticeShown);
+    REQUIRE(s.textLines().size() == 1);
+    CHECK(s.textLines()[0] == "Scenario synopsis here.");
+}
+
+TEST_CASE("Stage 50 #187: a present but empty .FTD loads: a blank panel, no notice, no description",
+          "[briefing]") {
+    Harness h;
+    writeTextFile(h.dir / "SCENARIO" / "EMPTY.FTD", "");
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BriefingScreen s(missingFtdModel("EMPTY.FTD"));
+    s.enter(h.ctx);
+    CHECK(s.ftdLoaded());
+    CHECK_FALSE(rec.noticeShown);
+    for (const std::string& line : s.textLines()) CHECK(line.empty());
+}
+
+TEST_CASE("Stage 50 #187: a campaign's first briefing with its .CMP .FTD missing draws the .CMP description=; "
+          "the Objectives reuse draws the scenario's",
+          "[briefing]") {
+    Harness h;
+    fs::create_directories(h.dir / "CAMPAIGN");  // no CAMP.FTD in it
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    CampaignRun run = syntheticCampaign(0);
+    run.info.description = "Campaign synopsis here.";
+
+    SECTION("battle 1") {
+        h.ctx.campaign = run;
+        BriefingScreen s(makeTestModel());  // the scenario's TEST.FTD exists; the .CMP's is read instead
+        s.enter(h.ctx);
+        CHECK_FALSE(s.ftdLoaded());
+        CHECK(rec.noticeText == "File not found: camp.ftd");
+        REQUIRE(s.textLines().size() == 1);
+        CHECK(s.textLines()[0] == "Campaign synopsis here.");
+        checkDoesNotScroll(s, h.ctx);
+    }
+    SECTION("battle 1 with an empty .CMP text=: 00471a30 is still called, so the box shows") {
+        run.info.text.clear();
+        h.ctx.campaign = run;
+        BriefingScreen s(makeTestModel());
+        s.enter(h.ctx);
+        CHECK_FALSE(s.ftdLoaded());
+        CHECK(rec.noticeShown);
+        CHECK(s.textLines()[0] == "Campaign synopsis here.");
+    }
+    SECTION("the battle-menu Objectives reuse during battle 1, scenario .FTD missing") {
+        h.ctx.campaign = run;
+        BriefingScreen s(missingFtdModel("MISSING.FTD"));
+        s.setObjectivesReportMode([](AppContext&) {});
+        s.enter(h.ctx);
+        CHECK_FALSE(s.ftdLoaded());
+        CHECK(rec.noticeText == "File not found: MISSING.FTD");
+        CHECK(s.textLines()[0] == "Scenario synopsis here.");
+    }
+    SECTION("battle 2, scenario .FTD missing") {
+        run.battleNum = 1;
+        h.ctx.campaign = run;
+        BriefingScreen s(missingFtdModel("MISSING.FTD"));
+        s.enter(h.ctx);
+        CHECK(rec.noticeText == "File not found: MISSING.FTD");
+        CHECK(s.textLines()[0] == "Scenario synopsis here.");
+    }
+}
