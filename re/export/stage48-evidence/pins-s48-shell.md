@@ -85,8 +85,9 @@ handover when the swept side is not AI-controlled, then the notices, then the re
 ## 5. The Rout voice on 00498be0's retreat move (#235)
 
 - `00498be0` found branch -> `0044d710` (call at `498fc0`) -> `0045c1e0(unit, dest, 0, 1, 1, &tmp)`
-  (`44d780..44d78b`: `push eax(&tmp); push 1; push 1; push 0; push ecx(dest); push edx(unit)`), so param_4
-  `fleeing_unit` = 1.
+  (`44d780..44d78b`: `push eax(&tmp)` param_6; `44d783 push 1` param_5, the no-MP-debit flag; `44d785 push 1`
+  param_4; `44d787 push 0` param_3; `push ecx(dest); push edx(unit)`), so param_4 `fleeing_unit`
+  (`[esp+0x638]`, read at `45c38a` and `45c3e0`) = 1, pushed at `44d785`.
 - `0045c1e0`: `45c2b9` `0045d600` builds the path, count at `[esp+0x10]`; `45c37f cmp [esp+0x10], 1; jle 45cb36`
   skips everything below for a path of one entry or none. `45c38a`: fleeing != 0 skips the attacking-an-enemy
   branch. `45c3d4` `004b79b0(unit)` (visibility); `45c3e0..45c3f3`: `push 0; push (fleeing ? 2 : 0); push unit;

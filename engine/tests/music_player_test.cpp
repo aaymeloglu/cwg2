@@ -2,6 +2,7 @@
 
 #include <filesystem>
 
+#include "shell/audio_chunk.h"
 #include "shell/music_player.h"
 
 using namespace cwg2;
@@ -20,11 +21,11 @@ TEST_CASE("bytesPerSecond is rate * channels * bytes-per-sample") {
     REQUIRE(MusicPlayer::bytesPerSecond(mono8) == 11025u);
 }
 
-TEST_CASE("chunkSpan clamps to the buffer end and never overruns") {
-    REQUIRE(MusicPlayer::chunkSpan(1000, 0, 256) == 256);
-    REQUIRE(MusicPlayer::chunkSpan(1000, 900, 256) == 100);  // clipped at end
-    REQUIRE(MusicPlayer::chunkSpan(1000, 1000, 256) == 0);   // at/past end
-    REQUIRE(MusicPlayer::chunkSpan(1000, 1200, 256) == 0);   // past end
+TEST_CASE("audioChunkSpan clamps to the buffer end and never overruns") {
+    REQUIRE(audioChunkSpan(1000, 0, 256) == 256);
+    REQUIRE(audioChunkSpan(1000, 900, 256) == 100);  // clipped at end
+    REQUIRE(audioChunkSpan(1000, 1000, 256) == 0);   // at/past end
+    REQUIRE(audioChunkSpan(1000, 1200, 256) == 0);   // past end
 }
 
 TEST_CASE("a missing music file self-disables without throwing (no SDL)") {
@@ -293,4 +294,25 @@ TEST_CASE("#159: continueWithList swaps a same-shape list without cutting the pl
     single.seedPlaybackStateForTest("TAPS.WAV", {}, 0, 0);
     single.continueWithList(unionList);
     CHECK_FALSE(single.enabled());
+}
+
+TEST_CASE("#159: the two day families share one index across the night, as 004aff50's one counter 004fbb20 does "
+          "(night, id 0xe, is one tune and does not bump it)",
+          "[stage48]") {
+    // MUSIC.TXT ids 16 (Rebel) and 15 (Union).
+    const std::vector<std::string> rebel{"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV", "SILENCE.WAV", "TRAMP.WAV", "SILENCE.WAV"};
+    const std::vector<std::string> unionList{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV",
+                                             "SILENCE.WAV",  "JOHNY.WAV",   "SILENCE.WAV"};
+    MusicPlayer m(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    // Hotseat: the Rebels hand over at index 2; the Union's family plays on to index 4.
+    m.seedPlaybackStateForTest("BONN.WAV", rebel, 2, 0);
+    m.continueWithList(unionList);
+    m.seedPlaybackStateForTest("JOHNY.WAV", unionList, 4, 0);
+    // Night: a one-tune list (fails here, after the day list is left).
+    m.playList({"NIGHT.WAV"});
+    // Dawn re-picks the Rebels at the entry after 4: index 5 (Silence), then DIXIE. Not 3 (from the stale 2).
+    CHECK(m.resumeIndexForTest(unionList) == 4);
+    CHECK(m.resumeIndexForTest(rebel) == 4);
+    const auto ok = [](const std::string&) { return MusicPlayer::LoadResult::kOk; };
+    CHECK(MusicPlayer::nextPlaylistIndex(rebel, m.resumeIndexForTest(rebel), ok) == 5u);
 }

@@ -5,6 +5,7 @@
 #include <exception>
 
 #include "platform/audio_output.h"
+#include "shell/audio_chunk.h"
 
 namespace cwg2 {
 
@@ -16,12 +17,6 @@ MusicPlayer::~MusicPlayer() = default;  // AudioOutput complete here
 std::size_t MusicPlayer::bytesPerSecond(const WavSound& w) {
     return static_cast<std::size_t>(w.sampleRate) * w.channels *
            (w.bitsPerSample / 8);
-}
-
-std::size_t MusicPlayer::chunkSpan(std::size_t total, std::size_t cursor,
-                                   std::size_t maxChunk) {
-    if (cursor >= total) return 0;
-    return std::min(maxChunk, total - cursor);
 }
 
 MusicPlayer::LoadResult MusicPlayer::loadAndOpen(const std::string& wavName) {
@@ -123,13 +118,20 @@ void MusicPlayer::continueWithList(const std::vector<std::string>& tracks) {
         playList(tracks);
         return;
     }
-    if (!enabled_ || tracks == playlist_) return;
+    // No enabled_ test: a disabled player has no list (setEnabled(false) stops), so it took playList above.
+    if (tracks == playlist_) return;
+    sharedIndexLists_.insert(playlist_);
+    sharedIndexLists_.insert(tracks);
     rememberPlaylist();
     playlist_ = tracks;  // playlistIndex_ and the entry playing stay; advancePlaylist reads the new list
 }
 
 void MusicPlayer::rememberPlaylist() {
-    if (!playlist_.empty()) resumeIndex_[playlist_] = playlistIndex_;
+    if (playlist_.empty()) return;
+    resumeIndex_[playlist_] = playlistIndex_;
+    // 004aff50's one counter (004fbb20): the lists continueWithList has swapped between are left together.
+    if (sharedIndexLists_.count(playlist_))
+        for (const auto& list : sharedIndexLists_) resumeIndex_[list] = playlistIndex_;
 }
 
 void MusicPlayer::stop() {
@@ -195,7 +197,7 @@ void MusicPlayer::pump() {
         std::size_t chunk = (target / 4 / frame) * frame;
         if (chunk == 0) chunk = frame;
 
-        const std::size_t span = chunkSpan(total, cursorBytes_, chunk);
+        const std::size_t span = audioChunkSpan(total, cursorBytes_, chunk);
         out_->queue(sound_.samples.data() + cursorBytes_, span);
         cursorBytes_ += span;
     }

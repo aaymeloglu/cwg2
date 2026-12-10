@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,7 +46,9 @@ namespace cwg2 {
 //     the one it left, which after a tune is the Silence.wav that follows it
 //     (as in the original; a harmless quirk). The player keeps each list's
 //     index when it leaves the list (resumeIndex_), and playList starts a
-//     list it has played before at the entry after it.
+//     list it has played before at the entry after it. Lists continueWithList
+//     has swapped between share one index (sharedIndexLists_), as the hotseat
+//     day families share 004fbb20.
 //
 // Constructible without SDL — the audio device is created only on the first
 // successful play()/playList(), so tests can exercise the missing-file path
@@ -77,8 +80,9 @@ public:
     // Replaces the list in progress with `tracks` without cutting the entry playing: when it ends,
     // the player goes on at the next index of `tracks`. That is 004aff50's rotation over its one
     // shared counter when the music pump (004afef0) re-asks a remapped id at a tune's end and the
-    // remap now picks the other family of the same shape (the hotseat day tunes, BattleScreen). Outside
-    // playlist mode, or for a list of another length, it is playList.
+    // remap now picks the other family of the same shape (the hotseat day tunes, BattleScreen). The two
+    // lists share one index from then on (sharedIndexLists_). Outside playlist mode, or for a list of
+    // another length, it is playList.
     void continueWithList(const std::vector<std::string>& tracks);
     void stop();
 
@@ -112,13 +116,8 @@ public:
     const std::vector<std::string>& playlist() const { return playlist_; }
     void pump();  // call once per frame: refill the queue, looping/advancing
 
-    // Exposed for unit tests (pure arithmetic, no SDL):
-    //   bytesPerSecond: PCM bytes for one second of `w`.
-    //   chunkSpan: bytes to copy from `cursor` in one queue without crossing
-    //     `total` (the caller wraps cursor to 0 when it reaches total).
+    // Exposed for unit tests (pure arithmetic, no SDL): PCM bytes for one second of `w`.
     static std::size_t bytesPerSecond(const WavSound& w);
-    static std::size_t chunkSpan(std::size_t total, std::size_t cursor,
-                                 std::size_t maxChunk);
 
     // The three outcomes one track load can produce -- shared vocabulary
     // between the real IO (loadAndOpen, private, wraps loadWav + AudioOutput)
@@ -199,6 +198,10 @@ private:
     std::vector<std::string> playlist_;   // empty when not in playlist mode
     std::size_t playlistIndex_ = 0;
     std::map<std::vector<std::string>, std::size_t> resumeIndex_;  // list -> index it was left at
+    // The lists continueWithList has swapped between (the hotseat day families). They share one index, as
+    // 004aff50's one counter 004fbb20 does: leaving any of them leaves them all at that index, so a family
+    // swapped out at a half start resumes, after the night, where the other left off.
+    std::set<std::vector<std::string>> sharedIndexLists_;
     bool paused_ = false;
 };
 

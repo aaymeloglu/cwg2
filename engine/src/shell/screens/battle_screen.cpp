@@ -1178,7 +1178,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // runs before any modal is queued below (av.md's own sound-then-clips-
     // then-modal ordering, av.md's video-mode contract).
     // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
-    // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d783): the Rout voice
+    // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice
     // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
     // path has more than one entry (45c37f: a move to another hex; the port computes no path). Port bound:
     // across several defender slots the moves' voices all come before the flights', not interleaved per slot.
@@ -2550,8 +2550,9 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     unitCycle_.sync(model_, unitTypes_);  // handleEvent's citation
     settleAutoSelect(ctx);
     if (openModal_ == ModalKind::kTurn) {
-        // The sweep-end notices open the endgame report when dismissed, so the AI driver must not answer
-        // them as a handover and go on to plan a half of an ended battle.
+        // A sweep-end queue (the ending side's arrivals, the sweep's notices; #83, #236) opens the endgame
+        // report when dismissed, so the AI driver must not answer it as a handover and go on to plan a
+        // half of an ended battle.
         if (!aiControlsCurrentSide() || modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd) return;
     } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
         // The board-exit modal opens with the move (the original asks after the last step's relocation)

@@ -29,6 +29,8 @@ SAME = "    if (sameId)\n"
 SAME_ARG = "    playBattleMusic(ctx, model_.night, /*sameId=*/model_.night == nightBefore);\n"
 KEEP = ("    rememberPlaylist();\n"
         "    playlist_ = tracks;  // playlistIndex_ and the entry playing stay; advancePlaylist reads the new list\n")
+SHARED = "        for (const auto& list : sharedIndexLists_) resumeIndex_[list] = playlistIndex_;\n"
+LINK = "    sharedIndexLists_.insert(playlist_);\n" 
 SHAPE = "    if (playlist_.empty() || tracks.size() != playlist_.size()) {\n"
 HANDOVER = "    if (!sweepEnded || !aiControlsCurrentSide()) modalQueue_.push_back(turnModalMessage_);\n"
 LOG = "    if (combatLog_ && !result.battleEnd.over) {"
@@ -54,6 +56,8 @@ MUTANTS = {
     "music-crossing-continues": (SHELL, [(BATTLE, SAME_ARG, SAME_ARG.replace("model_.night == nightBefore", "true"))]),
     "continue-restarts-index": (SHELL, [(MUSIC, KEEP, "    playlistIndex_ = 0;\n    playlist_ = tracks;\n")]),
     "continue-any-shape": (SHELL, [(MUSIC, SHAPE, "    if (playlist_.empty()) {\n")]),
+    "day-index-not-shared": (SHELL, [(MUSIC, SHARED, "        ;\n")]),
+    "day-index-left-list-unlinked": (SHELL, [(MUSIC, LINK, "")]),
     # #236
     "handover-dropped-on-sweep-end": (SHELL, [(BATTLE, HANDOVER, HANDOVER.replace(" || !aiControlsCurrentSide()", ""))]),
     "handover-on-ai-sweep-end": (SHELL, [(BATTLE, HANDOVER, "    modalQueue_.push_back(turnModalMessage_);\n")]),

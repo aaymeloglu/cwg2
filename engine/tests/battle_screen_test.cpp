@@ -2315,7 +2315,7 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     s.presentAttackResult(h.ctx, r);
     CHECK(voices() == 3);
 
-    // #235: 00498be0's retreat move is 0045c1e0 with fleeing_unit 1 (44d783): the Rout voice (45c3e0..45c3f3)
+    // #235: 00498be0's retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice (45c3e0..45c3f3)
     // for each defender it moved, a routed one again for its flight.
     AttackResult moved;
     moved.ok = true;
@@ -2333,23 +2333,23 @@ TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL 
     // Night overrides both sides for every OTHER music-mode pref
     // (state_ChangePhase dispatches id 14 for a night turn, bypassing the
     // scroll-tune remap entirely) -- but NOT MusicMode::None, checked below.
-    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/0, MusicMode::Historical) ==
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*side=*/0, MusicMode::Historical) ==
           std::vector<std::string>{"NIGHT.WAV"});
-    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/1, MusicMode::Random) ==
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*side=*/1, MusicMode::Random) ==
           std::vector<std::string>{"NIGHT.WAV"});
 
-    // Historical (id 15/16): playerSide-keyed Union/Rebel scroll, ALL 6 tunes
-    // each -- not just the first, superseding the old first-tune-only pick.
-    CHECK(BattleScreen::battleMusicList(false, /*playerSide=*/1, MusicMode::Historical) ==
+    // Historical (id 15/16): the Union/Rebel scroll by side (the caller passes
+    // campaignSideFlag(), #159), ALL 6 tunes each.
+    CHECK(BattleScreen::battleMusicList(false, /*side=*/1, MusicMode::Historical) ==
           std::vector<std::string>{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV", "SILENCE.WAV",
                                     "JOHNY.WAV", "SILENCE.WAV"});
-    CHECK(BattleScreen::battleMusicList(false, /*playerSide=*/0, MusicMode::Historical) ==
+    CHECK(BattleScreen::battleMusicList(false, /*side=*/0, MusicMode::Historical) ==
           std::vector<std::string>{"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV", "SILENCE.WAV",
                                     "TRAMP.WAV", "SILENCE.WAV"});
 
     // Alternate (id 17) and Random (id 18) key on the Options "Music" pref
     // alone (MusicMode, already ported from DAT_005f3e02) -- NOT on side or
-    // game type, so both arms are reachable regardless of playerSide.
+    // game type, so both arms are reachable regardless of side.
     CHECK(BattleScreen::battleMusicList(false, 0, MusicMode::Alternate) ==
           std::vector<std::string>{"JOHNYALT.WAV", "SILENCE.WAV", "BATCYALT.WAV", "SILENCE.WAV",
                                     "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",

@@ -6,6 +6,7 @@
 
 #include "gamedata/resolve_sibling.h"
 #include "platform/audio_output.h"
+#include "shell/audio_chunk.h"
 
 namespace cwg2 {
 
@@ -166,7 +167,7 @@ void SfxPlayer::pump() {
             if (!v.active()) continue;
             anyActive = true;
             const std::size_t total = v.sound.samples.size();
-            const std::size_t span = std::min(chunk, total - v.cursorBytes);
+            const std::size_t span = audioChunkSpan(total, v.cursorBytes, chunk);
             voiceChunks.emplace_back(v.sound.samples.begin() + static_cast<std::ptrdiff_t>(v.cursorBytes),
                                      v.sound.samples.begin() +
                                          static_cast<std::ptrdiff_t>(v.cursorBytes + span));
