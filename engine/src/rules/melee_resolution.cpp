@@ -149,7 +149,7 @@ struct MeleeExchange {
         for (size_t i = 0; i < n; ++i) {
             if (!active(i)) continue;
             defenderOutcome[i] = static_cast<int>(predictDefenderPreFire(state, def(i), att, t, in.rolls.difficulty,
-                                                                         ctx.opts.charge, spec.coverRearState));
+                                                                         ctx.opts.chargeAccepted(), spec.coverRearState));
             if (exchange == 1) result.defenderPreFireOutcome[i] = defenderOutcome[i];
         }
     }
@@ -409,7 +409,7 @@ struct MeleeExchange {
             result.captured = true;
             return false;
         }
-        if (attackerOutcome == 0 && allowExchange2 && ctx.opts.charge) {
+        if (attackerOutcome == 0 && allowExchange2 && ctx.opts.chargeAccepted()) {
             state.placeUnitInRosterOrder(att, ctx.attackerHex);
             return true;
         }

@@ -88,14 +88,17 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     // internal prepareAttackFormation call, combat.cpp) the melee-reform
     // formation-fatigue decrement.
     // Callers set the order's own decisions (choice, the ALREADY-DECIDED
-    // Charge outcome -- issueAttackOrderWithChoice's own citation -- and an
-    // indirect order's rolled shot); this method fills the shell-owned rest.
+    // Charge outcome in eligibility.charge -- issueAttackOrderWithChoice's own
+    // citation -- and an indirect order's rolled shot); this method fills the
+    // shell-owned rest.
     opts.timeOfDayBonus = dayPhaseBonusForRules();
     // The ladder inputs (Line of Fire, night, difficulty -- also the decrement package's;
-    // P-5: AI attacks share this seam).
+    // P-5: AI attacks share this seam); the caller's Charge stays.
     // Cannot differ from the ladder's: every entry re-runs the ladder with the builder in the
     // same call, and the resumed modals block end-turn and update() while they are open.
+    const ChargeIntent charge = opts.eligibility.charge;
     opts.eligibility = eligibilityOptionsForRules();
+    opts.eligibility.charge = charge;
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, liveRuleTables(), rng_, &undo_, opts);
     if (result.ok) {
         // The wrappers' 00490290 and input_SelectUnitAndSync (0048aba0:407,760)
@@ -127,10 +130,10 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
         // Stage 11 Task 5: one CHARGE| line per COMMITTED charge (mirroring
         // logRally's own "only executed orders reach here" posture,
         // combat_log.h's own logCharge citation) -- gated on
-        // `result.charged`, NOT the `charge` parameter above, so a charge
+        // `result.charged`, NOT the requested Charge above, so a charge
         // requested against a Range>1/short-no-return dispatch (which
-        // resolveAttack silently ignores, AttackOptions::charge's own
-        // citation) never logs. `opts.chargeRolls` is the caller's value
+        // resolveAttack silently ignores, AttackOptions' Charge citation)
+        // never logs. `opts.chargeRolls` is the caller's value
         // -- the ONE place both the free-charge path (issueAttackOrderWithChoice,
         // rollsUsed=0) and the confirmed-Yes replay (resolvePendingChargeAttack,
         // rollsUsed=plan.rollsUsed) already have the right value in scope,
@@ -433,7 +436,7 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
     }
     AttackOptions opts;
     opts.choice = choice;
-    opts.charge = charge;
+    opts.eligibility.charge = charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;  // 00464a70 returned 0
     opts.chargeRolls = chargeRolls;
     const AttackResult result = finalizeAttack(plan.attackerIdx, plan.targetHexId, opts);
     // Port-only: the second ladder refused after the move committed. The original has no such

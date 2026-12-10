@@ -585,14 +585,24 @@ TEST_CASE("resolveAttack's preflight reads every AttackOptions::eligibility fiel
         CHECK(resolve(f, opts, 205).refusal == AttackRefusal::kLineOfFire);
     }
     {
-        // `charge` (not eligibility.charge) decides the intent: kAccepted runs rung 8 only.
+        // eligibility.charge is the intent: kAccepted runs rung 8 only; kArmed (00464a70 not
+        // yet run) is refused with no reason and the state untouched.
         auto f = infantryVsInfantry();
         f.state.units[0].supply = 1;
         AttackOptions opts;
-        opts.charge = true;
+        opts.eligibility.charge = ChargeIntent::kAccepted;
         CHECK(resolve(f, opts, 203).refusal == AttackRefusal::kChargeNoSupply);
-        opts.charge = false;
-        opts.eligibility.charge = ChargeIntent::kArmed;  // ignored: pool 0 would refuse code 5
+        f.state.units[0].supply = 8;
+        const BattleState before = f.state;
+        opts.eligibility.charge = ChargeIntent::kArmed;
+        FixedRng rng(0);
+        const AttackResult armed = resolveAttack(f.state, 0, 203, {f.types, f.weapons, f.map, f.tiles, f.terrFx,
+                                                 f.trans}, rng, nullptr, opts);
+        CHECK_FALSE(armed.ok);
+        CHECK(armed.reason.empty());
+        CHECK(armed.refusal == AttackRefusal::kNone);
+        CHECK(f.state == before);
+        opts.eligibility.charge = ChargeIntent::kNone;
         CHECK(resolve(f, opts, 203).ok);
     }
 }

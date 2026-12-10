@@ -539,7 +539,7 @@ OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRally
 // order, so this file offers the SAME split shape `planManualRally`/
 // `commitManualRally` above do: a pure plan here, with the actual attack
 // (and its pool debit / historyStat credit) left for `resolveAttack`'s own
-// `AttackOptions{charge=true, ...}` path (Task 4, not this one) to apply --
+// accepted-Charge path (`AttackOptions::eligibility.charge` = kAccepted) to apply --
 // `planCharge` itself never mutates `state`.
 //
 // Four binding UI strings (string_3.txt ids 36/37/39/44, re/export-

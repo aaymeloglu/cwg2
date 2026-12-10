@@ -47,9 +47,9 @@ struct AttackEligibilityOptions {
     // refuse): the melee ladder's 004651c0 rung (combat.md Q3). The shell passes
     // difficultyForRules() (the headless runner sets Beginner); attack_grind passes 0.
     int difficulty = 0;
-    // The armed Charge (melee only; 00490430 never reads DAT_004f4924). The shell sets kArmed
-    // from the arm gesture or the AI's own decision; shading leaves kNone; resolveAttack
-    // replaces it with kAccepted / kNone from AttackOptions::charge.
+    // The armed Charge (melee only; 00490430 never reads DAT_004f4924). The shell plans with
+    // kArmed from the arm gesture or the AI's own decision; shading leaves kNone. resolveAttack
+    // takes kAccepted (a charged attack) or kNone, and refuses kArmed (AttackOptions).
     ChargeIntent charge = ChargeIntent::kNone;
 };
 

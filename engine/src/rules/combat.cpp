@@ -1748,10 +1748,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // ONE ladder decides legality and precedence, before any mutation
     // (00416c10 runs 00490430 / 00491260 before it builds the command). An indirect
     // order's ladder runs at its AIMED hex; resolution runs at its final hex.
-    // The Charge intent comes from `charge` alone: an accepted Charge replays rung 8
-    // (supply minus Charge, code 6) without re-running 00464a70 (ChargeIntent::kAccepted).
-    AttackEligibilityOptions eligibilityOpts = opts.eligibility;
-    eligibilityOpts.charge = opts.charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
+    // An accepted Charge replays rung 8 (supply minus Charge, code 6) without re-running
+    // 00464a70; kArmed (00464a70 not yet run) is refused (AttackOptions).
+    if (opts.eligibility.charge == ChargeIntent::kArmed) return result;
+    const AttackEligibilityOptions& eligibilityOpts = opts.eligibility;
+    const bool charge = opts.chargeAccepted();
     const BattleUnit& attackerBefore = state.units[size_t(attackerIdx)];
     const OrderResult legality =
         shot ? indirectTargetEligibility(state, attackerIdx, shot->aimedHexId, unitTypes, weapons, map, tileInfo,
@@ -1849,14 +1850,14 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // Charge price is sampled before casualties: input_ApplyAttackCommand
     // reads unit-zero +0xbc at 0044d35e, debits at 0044d36c, then calls the
     // exchange wrapper at 0044d3c2. Movement/reform never change strength.
-    const int chargeCost = opts.charge &&
+    const int chargeCost = charge &&
         isMeleeDispatch(result.dispatch)
         ? state.units[0].men * opts.chargeRolls / 5 : 0;
     // Charge pool debit + historyStat credit (Stage 11 Task 4, FIX ROUND --
     // team-lead spec review) [RE 0044d2b0:24-32, input_ApplyAttackCommand's
     // payload[2]==3 case]: applies when the charge reaches a melee OR
     // rear-attack dispatch (a ranged/short attacker zeroes the option at
-    // wrapper entry in the original, `AttackOptions::charge`'s own citation
+    // wrapper entry in the original, `AttackOptions`' Charge citation
     // -- `charged` stays false, no debit, no credit).
     //
     // CORRECTED (fix round): the prior version gated this on `dispatch ==
@@ -1891,7 +1892,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // exchange 2, the tail refreshes) see the credited value. Unit zero is roster slot 0
     // (DAT_005f3168 is never stored), not the charger: it reaches the refresh only when it is in the
     // attack's slots.
-    if (opts.charge && isMeleeDispatch(result.dispatch)) {
+    if (charge && isMeleeDispatch(result.dispatch)) {
         result.charged = true;
         BattleUnit& pricingUnit = state.units[0];
         result.chargeCost = chargeCost;
