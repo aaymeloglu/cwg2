@@ -1519,6 +1519,13 @@ TEST_CASE("#300: a snapped retreat's and flight's Rout voices sound before the c
     REQUIRE(holds.size() == 1);
     CHECK(holds[0] == 3 * kMoveStepSeconds);
     CHECK(events[1].rfind("clip ", 0) == 0);
+    // The retreat move the longer walk.
+    holds.clear();
+    r.retreatMoves = {RetreatMove{1, {507, 508, 509, 510}}};
+    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    s.presentAttackResult(h.ctx, r);
+    REQUIRE(holds.size() == 1);
+    CHECK(holds[0] == 4 * kMoveStepSeconds);
 
     // No walk: no hold, and the clip queue still ends the Attack voice.
     events.clear();

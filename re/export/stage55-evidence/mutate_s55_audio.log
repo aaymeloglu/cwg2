@@ -1,0 +1,12 @@
+== 2026-12-10 17:50 at 1e4c690: every mutant
+baseline [stage55],[stage53]: 13 test cases pass
+start-no-stop: killed by sfx_player_test.cpp
+start-stops-only-loops: killed by sfx_player_test.cpp
+stopall-empty: killed by battle_screen_test.cpp, sfx_player_test.cpp
+no-stopall: killed by battle_screen_test.cpp
+stopall-before-hold: killed by battle_screen_test.cpp
+no-hold: killed by battle_screen_test.cpp
+hold-sums-walks: killed by battle_screen_test.cpp
+hold-ignores-flights: killed by battle_screen_test.cpp
+hold-ignores-moves: killed by battle_screen_test.cpp
+stops-with-clips-off: killed by battle_screen_test.cpp
