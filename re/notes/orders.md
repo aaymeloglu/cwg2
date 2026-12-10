@@ -2460,7 +2460,12 @@ for one step S→D:
    touches Dig In?/Rest — Stage 10 Task 4's own column-to-field mapping
    (`docs/formats/tmd.md`) covers exactly which six fields it writes;
    not duplicated here.
-2. **Legality** `FUN_00415680(col,row, unit, fleeFlag, seed)`: the seed's
+2. **Hexside, then legality.** First `00415520(U, D, S)` at `414e9e`: a land
+   unit may not cross a side of D whose two `u12` digits facing S
+   (table `0x4edc48[d]`) are both water, unless D's `.TMD` col 1 > 0
+   (bytes in the addendum to `re/export/stage44-evidence/pins-rout-target.md`;
+   ported for Flee in Stage 44 and for Move in Stage 49, #232, `hexsideAdmits`).
+   Then `FUN_00415680(col,row, unit, fleeFlag, seed)`: the seed's
    Move (or Flee when fleeing) must be in **[1, 19]**, else blocked; then a
    coast/water 7-digit-pattern rule (hex `+0x78` = `MapHex::u12`, MHX field
    12, digit-split by `FUN_00499de0`).
@@ -2496,8 +2501,10 @@ for one step S→D:
    `Flee += Contig` (Contig = row dword 3 = the TERRFX **"Contig?"**
    column — the layout is ID/Class/Formation/Contig?/Move… 25 dwords, Move
    at +0x10 as terrfx.h already had, so dword 3 is Contig? by
-   construction, not inference); Contig == 888 (Abatis) → flat +2 either
-   way; O-Move/H-Move `+=` unconditionally. After the loop: `if Move < 1:
+   construction, not inference); **any** row whose Contig is 888 (Abatis),
+   the road's or not, adds 2 instead (bytes `414f09..415099`; Stage 49,
+   #233: an abatis on a road costs Contig + 2, a road row whose own Contig
+   is 888 gives 2); O-Move/H-Move `+=` unconditionally. After the loop: `if Move < 1:
    Move = saved seed Move` (same for Flee). Net effect: **a step that
    follows a road costs that road row's Contig? value INSTEAD of the
    summed terrain Move** (Cavalry mounted: 2 on Road/Major Road/Sunken

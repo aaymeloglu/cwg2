@@ -69,10 +69,10 @@ struct TerrFxRow {
     // 2026-09-08)" step 4: when a step follows a road/rail (movement.cpp's
     // own road/rail-id resolution finds a match), the step costs THIS row's
     // Contig value INSTEAD of the summed terrain Move (e.g. Cavalry mounted:
-    // 2 on Road/Major Road/Sunken Road, 3 on Rail); Contig == 888 (Abatis)
-    // is a flat +2 special case either way; Contig == 0 means "no
-    // road-following override" (the seed Move applies, same as never
-    // resolving a road/rail id). Layout-derived, not inferred: TERRFX.TXT's
+    // 2 on Road/Major Road/Sunken Road, 3 on Rail); any of D's rows whose
+    // Contig is 888 (Abatis) adds 2 on top (#233, movement_cost.cpp
+    // roadFoldedCost); Contig == 0 means "no road-following override" (the
+    // seed Move applies, same as never resolving a road/rail id). Layout-derived, not inferred: TERRFX.TXT's
     // dword layout is ID/Class/Formation/Contig?/Move/... (25 dwords, Move
     // at +0x10 as terrfx.h already established), so dword 3 (this column)
     // is Contig? by construction.

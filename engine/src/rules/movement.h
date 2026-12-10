@@ -122,16 +122,15 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     now CONFIRMED correct for the seed step -- pin Headline 2 point 1:
 //     "Move/Form/Attack/Flee/... all +=" for every resolved id), then
 //     clamped to `max(seed, 0)`.
-//  2. LEGALITY (pin step 2, `FUN_00415680`'s own Move range check): seed
-//     must be in [1, 19] inclusive, else kBlockedMoveCost -- narrower than
-//     the pre-Stage-10 "> 0" gate (a seed of 20+ is real shipped data too,
-//     e.g. some Unlimbered-formation rows, and is blocked exactly like a
-//     non-positive one). The coast/water 7-digit pattern gate
-//     `FUN_00415680` also runs here in the original (MapHex::u12, digit-
-//     split by `FUN_00499de0`, mainly gating naval classes 11/12). Stage 14
-//     T1 traced its digit semantics and #37 ports it in `retreatAdmits`
-//     (below) for RETREAT admission only; moveCost still does not apply it
-//     (bounded: this port has no naval-movement consumer yet).
+//  2. LEGALITY: first 00415520, the hexside test (414e9e; hexsideAdmits,
+//     shared with fleeStepCost, #232): a land unit may not cross a side of D
+//     whose two digits of MapHex::u12 facing S are both water, unless D's
+//     .TMD row has column 1 > 0. Then `FUN_00415680`'s Move range check: the
+//     seed must be in [1, 19] inclusive, else kBlockedMoveCost (a seed of
+//     20+ is real shipped data too, e.g. some Unlimbered-formation rows).
+//     `FUN_00415680`'s coast ladder (the 7-digit u12 pattern, mainly gating
+//     naval classes 11/12) is ported in `retreatAdmits`/`arrivalTerrainAdmits`
+//     and `fleeStepCost`; moveCost still does not apply it.
 //  3. ROAD-FOLLOWING (pin step 3, `FUN_00415200(D, S)`): `directionToward
 //     (toHexId, fromHexId)` finds the direction FROM D TOWARD S (nullopt if
 //     the two hexes aren't adjacent -- no road-following applies). Read D's
@@ -143,13 +142,12 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     Road -> Sunken Road -> City (`kTerrFxRoadBit` etc., gamedata/
 //     terrfx.h); else the same probe over `MapHex::railCode` with Rail ->
 //     Un-Rail; else no road/rail id -- cost stays the seed.
-//  4. CONTIG OVERRIDE (pin step 4): when a road/rail id resolved AND
-//     `terrFx.find(id, class, formation)` has a row, that row's
-//     `TerrFxRow::contig` REPLACES the seed as the step cost (Contig==0
-//     means "no override", the seed applies; Contig==888/Abatis is a flat
-//     seed+2 special case either way). A resolved id with no table row is
-//     treated as "no road" (moveCost's own "never invent a missing row's
-//     cost" contract, unchanged) -- the seed applies.
+//  4. THE ROAD LOOP (414f09..415099, 00414b30; #233): with a road/rail id,
+//     the cost is rebuilt over the ids of D's word without Stream and
+//     River: the road's own row adds its Contig (unless 0 or 888), and any
+//     row whose Contig is 888 (Abatis) adds 2. A total below 1 restores
+//     the seed. So an abatis on a road costs Contig + 2. Shared with
+//     fleeStepCost (roadFoldedCost).
 //  5. ZOC is enforced by evaluateMoveStep (00414e30; Stage 13 T1 pin):
 //     both endpoints in ZOC require configured full MP and destination
 //     distance <= 1 from the fixed command origin.
@@ -164,9 +162,8 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //
 // Retreat-candidate ADMISSION reads Flee via `retreatAdmits` (#37), never
 // this function. The Flee column's PARALLEL treatment in 00414e30 (the
-// executor's useFlee slot) is `fleeStepCost` (Stage 44), which also ports
-// two things this function lacks: the hexside test 00415520 and the road
-// loop's +2 for an Abatis (Contig 888) row on a road hex.
+// executor's useFlee slot) is `fleeStepCost` (Stage 44); the two share the
+// hexside test and the road loop, and only fleeStepCost applies the coast ladder.
 //
 // Final result: `cost > 0 ? cost : kBlockedMoveCost` -- kBlockedMoveCost
 // semantics are preserved everywhere a prior stage's caller already relied

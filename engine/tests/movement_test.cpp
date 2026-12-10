@@ -1225,9 +1225,8 @@ std::vector<TerrainMod> makeTerrainMods(int idx, std::vector<int> cols) {
 
 }  // namespace
 
-TEST_CASE("moveCost: Contig==0 on a road row means 'no override' (the seed stands); Contig==888 "
-         "(Abatis) is a flat seed+2 regardless of the seed's own value [RE orders.md: STATIC PIN "
-         "step 4, TerrFxRow::contig]") {
+TEST_CASE("moveCost: Contig==0 on a road row folds to 0, so the seed stands; a road row whose Contig "
+         "is 888 (Abatis) folds to 2 whatever the seed (00414b30, #233)") {
     const SpreadTable unitTypes = makeUnitTypes();
 
     {
@@ -1242,7 +1241,7 @@ TEST_CASE("moveCost: Contig==0 on a road row means 'no override' (the seed stand
         ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
         BattleState st = buildBattleState(set);
         CHECK(moveCost(st.units[0], unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, /*fromHexId=*/0,
-                      /*toHexId=*/1) == 5);
+                      /*toHexId=*/1) == 2);
     }
 }
 

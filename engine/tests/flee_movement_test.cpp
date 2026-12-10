@@ -12,7 +12,9 @@ using namespace cwg2;
 
 // The rout flight's movement (Stage 44 lane A, #45): fleeStepCost (00414e30's Flee arm), floodFleeRange
 // (0045e520 flee 1), fleePath (0045d650) and walkFleePath (0045c1e0 useFlee 1). Pins:
-// re/export/stage44-evidence/pins-rout-target.md §4 and its addendum.
+// re/export/stage44-evidence/pins-rout-target.md §4 and its addendum. Stage 49 (#231-#233) adds the ordinary
+// moves' share of the same 00414e30 / 0045e520 rules on this fixture: moveCost's road loop and hexside test,
+// and the move flood's tie order (re/export/stage49-evidence/pins-s49-movement.md).
 
 namespace {
 
@@ -126,6 +128,50 @@ TEST_CASE("fleeStepCost refuses a land unit across a hexside 00415520 marks", "[
     f.map.terrainMods[0].raw = {0, 1, 0, 0, 0};
     f.hex(203).terrModIdx = 0;
     CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 3);  // the seed's 2 plus .TMD col 1
+}
+
+TEST_CASE("moveCost's road loop folds as fleeStepCost's: Contig, the Abatis +2, the seed below 1", "[stage49][move]") {
+    FleeFixture f;
+    const auto cost = [&](int from, int to) {
+        return moveCost(f.state.units[0], f.types, f.map, f.tiles, f.terrain, f.trans, from, to);
+    };
+    f.hex(203).u2 = kGrass | kRoad;
+    f.hex(203).roadCode = 1100000;
+    CHECK(cost(202, 203) == 1);  // the road's Contig, not the seed's Grass 3
+    CHECK(cost(303, 203) == 3);  // no road on the side facing 303: the seed
+    // An abatis on the road adds 2 to the road's Contig (00414b30: any Contig-888 row), whatever the seed.
+    f.hex(203).u2 = kGrass | kRoad | kAbatis;
+    CHECK(cost(202, 203) == 3);
+    CHECK(cost(303, 203) == 3);  // off the road the abatis row's Move (0) is only summed into the seed
+    // A road row whose own Contig is 888 folds to 2, not the seed + 2.
+    for (auto& row : f.terrain.rows)
+        if (row.id == 6) row.contig = 888;
+    f.hex(203).u2 = kGrass | kRoad;
+    CHECK(cost(202, 203) == 2);
+    // A road row whose Contig is 0 folds to 0, below 1: the seed comes back.
+    for (auto& row : f.terrain.rows)
+        if (row.id == 6) row.contig = 0;
+    CHECK(cost(202, 203) == 3);
+}
+
+TEST_CASE("moveCost refuses a land unit across a hexside 00415520 marks; the move goes round", "[stage49][move]") {
+    FleeFixture f;
+    const auto cost = [&](int from, int to) {
+        return moveCost(f.state.units[0], f.types, f.map, f.tiles, f.terrain, f.trans, from, to);
+    };
+    // From 203 toward 202 is direction 0, digit pair (6, 1): sides 5 and 0, both water.
+    f.hex(203).u12 = 100001;
+    CHECK(cost(202, 203) == kBlockedMoveCost);
+    CHECK(cost(303, 203) == 3);  // direction 1: digits 1 and 2, one land side
+    CHECK(cost(103, 203) == 3);  // direction 5: digits 5 and 6
+    const auto reach = legalMoves(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans);
+    CHECK(reach.at(203) == 6);  // round by 303 or 103
+    CHECK(computeMovePath(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, 203).size() == 2);
+    // A .TMD row with col 1 > 0 on the hex admits a land unit whatever the digits.
+    f.map.terrainMods.resize(1);
+    f.map.terrainMods[0].raw = {0, 1, 0, 0, 0};
+    f.hex(203).terrModIdx = 0;
+    CHECK(cost(202, 203) == 4);  // the seed's Grass 3 plus .TMD col 1
 }
 
 TEST_CASE("The flee flood refuses enemy hexes and runs for a routed unit", "[stage44][flee]") {
