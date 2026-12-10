@@ -668,13 +668,10 @@ TEST_CASE("rejection follow-up: an attack with no reachable target relocates or 
     assertStateInvariants(before, s.model().state);
 }
 
-TEST_CASE("rejection follow-up: a Dig-In rejection is handled without corrupting state "
-          "[RE ai.md g_AiOrderResult 0x71]") {
-    // TERRFX.TXT's own Dig In? column is 1 (legal) everywhere in this
-    // fixture, so a genuine rejection needs a different cause -- an
-    // out-of-bounds unitNum exercises dispatchDigIn's own defensive path
-    // (the same code the 0x71 retry sits behind) without needing a
-    // terrain-level rejection this fixture can't otherwise produce.
+TEST_CASE("rejection follow-up: a second Dig-In order for a dug-in unit is handled without corrupting state "
+          "[RE 00475b00 case 4]") {
+    // The second order finds the unit dug in and becomes Rest (00475b00 case 4). The 0x71 retry this
+    // test once covered belongs to the non-Drl executor, which battles never run (ai.md, Half-turn pacing).
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
@@ -686,8 +683,7 @@ TEST_CASE("rejection follow-up: a Dig-In rejection is handled without corrupting
     AiOrder digIn;
     digIn.unitNum = 0;
     digIn.action = AiAction::kDigIn;
-    plan.orders = {digIn, digIn};  // two Dig-In orders for the same unit -- the second is a real no-op
-                                    // once the first succeeds, exercising the "already handled" path.
+    plan.orders = {digIn, digIn};  // the second asks Rest, which the first's spent MP refuses
     AiOrder term;
     term.action = AiAction::kTerminator;
     plan.orders.push_back(term);
@@ -1507,4 +1503,17 @@ TEST_CASE("the AI's Dig In fallback after a failed move runs the same chain "
     r.run(atk);
     CHECK(r.unit().formation == 1);
     CHECK_FALSE(r.unit().dugIn);
+}
+
+TEST_CASE("the move tail's Dig In order for a dug-in unit rests: the queued action-4 order passes through "
+          "the executor [RE 00475740, 00475b00 case 4, 477574]", "[stage54][ai]") {
+    DigInChainRun r(digInTerrFx(0, 1, /*move=*/99), /*dugIn=*/true);
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = 19 * 100 + 19;
+    r.run(atk);
+    CHECK(r.unit().formation == 0);
+    CHECK(r.unit().dugIn);
+    CHECK(r.unit().mp == 0);
 }

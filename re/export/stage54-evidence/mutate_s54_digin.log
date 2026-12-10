@@ -68,3 +68,7 @@ ai-flip-ignores-terrain: killed by ai_turn_test.cpp
 ai-no-flip: killed by ai_turn_test.cpp
 ai-no-rest-fallback: killed by ai_turn_test.cpp
 ai-move-tail-old-digin: killed by ai_turn_test.cpp
+== 2026-12-10 17:45 at ec9c1b7: ai-no-dug-in-redirect ai-move-tail-old-digin
+baseline [stage54]: 18 test cases pass
+ai-no-dug-in-redirect: killed by ai_turn_test.cpp
+ai-move-tail-old-digin: killed by ai_turn_test.cpp
