@@ -358,9 +358,9 @@ with three corrections to the pin above:**
    from the Confederate `007d0fb0`). Proof: (a) the function's campaign-
    accumulation loop iterates offsets 0 AND 4 of `g_BattleVpBySide`, adding
    BOTH into `g_CampaignVpBySide`'s two per-side slots — treating `007d0fb4` as
-   Union's accrued VP; (b) `input_ApplyOrgCaptureCommand` (`0044cfa0`) DOES
-   increment `g_BattleVpBySide[side]`, i.e. `007d0fb4` for a Union capture, so
-   "never seen incremented" simply missed that writer; (c) decisively, the four
+   Union's accrued VP; (b) the board exit `input_ApplyOrgCaptureCommand` (`0044cfa0`,
+   pins-vp.md §6) DOES increment `g_BattleVpBySide[side]`, i.e. `007d0fb4` for a Union
+   exit, so "never seen incremented" simply missed that writer; (c) decisively, the four
    raw-PE thresholds are `4.0`/`2.0`/`0.5`/`0.25` — the two `>1` values are
    unreachable for an own/TOTAL share (which is bounded [0,1]) and only make
    sense as an own/ENEMY ratio symmetric about 1. So the grade is
@@ -422,41 +422,6 @@ OfTurn == 1` (the port: `currentSide == 1`, Confederate opens) AND
 erases). **NO VP-threshold/sudden-death early-out** anywhere — a VP lead never
 ends a battle; the port asserts this negatively.
 
-**Per-turn VP accrual + the TWO distinct report quantities — resolved via the
-org/HQ-hex-capture writer, `input_ApplyOrgCaptureCommand` (`0044cfa0`, the
-`'E'` command tag orders.md §1 already named but left "not fully
-disambiguated").** Reading its body: on entering a hex carrying an org
-marker (orders.md's own established `'E'`-tag trigger), it reads a per-side
-VP-value pair straight out of the hex's `.MHX` data —
-`g_MapHexGrid[hex].unk_0x30 + side*4 + 0x10` — which is exactly the runtime
-slot the loader (`loader_ReadMhxHexGrid` `00413d10` case 8) fills from
-**`.MHX` field 8** (`list8`, `docs/formats/mhx.md`) at scenario load. This
-value is added to BOTH `g_VpHexValueBySide[side]` (`004ec1a4`) and
-`g_BattleVpBySide[side]` (`007d0fb0`) in the same two lines. **This resolves
-`mhx.md`'s field-8 "signed percentage-style terrain modifier" hypothesis as
-WRONG** — the values are per-side VP POINT AWARDS for capturing that specific
-hex (99.6% zero; a corpus cross-check against field 10's org-id occupancy
-list found ~50% direct overlap on the nonzero rows — real enrichment over
-field 10's own ~1.8% baseline, but not a clean one-to-one identity with
-"org-marker hex"), not a terrain percentage. [SUPERSEDED (Stage 38): see the corrected VP accrual paragraph and the report table below.] Working hypothesis for the
-plan's "two distinct
-quantities" ask (not consumer-confirmed against the report-row PAINTER this
-pass, since that painter wasn't located — see "Report writer" below):
-`g_VpHexValueBySide` = **"Value of Controlled Victory Hexes"** (mid-battle,
-current holding — the accumulator most directly named "controlled") and
-`g_BattleVpBySide` = **"Victory Points"** / **"Victory Points from Victory
-Hexes"** (accrued total — the SAME accumulator `campaign_ComputeBattleOutcome`
-grades on). **No separate PER-TURN passive accrual mechanism was located**
-(a recurring award for hexes already held, independent of a fresh capture
-event) — the leading hypothesis is that gameplay.md's "Victory Points changes
-turn to turn on its own" observation is fully explained by NEW org/HQ-hex
-captures landing on different turns as the battle progresses, without a
-second mechanism; not proven, flagged for Task 12's implementation to
-re-derive if exactness matters. Combat.md's own "Morale/VPs" coupled
-accumulator (CR 0x1a/0x1b, `_DAT_005f4e74`/`78` scaled by `DAT_004ee83c`/`840`
-percent) is a THIRD, independent VP-adjacent accumulator (combat-morale-linked,
-not hex-capture-linked) — three VP-touching mechanisms coexist, not one.
-
 **VP hex ownership writer (closes Stage 5's polarity conflict):** already
 pinned by orders.md §3 — `state_ExecuteMoveOrder` (`0045c1e0`) writes
 `g_MapHexGrid[hex].unk_0x30+0xc = unit.side` unconditionally on every hex a
@@ -503,43 +468,46 @@ hospital report, whose file `004ab480` writes.
   the report out that way. The backdrop art + one shared text-panel rect +
   font is the entire "layout").
 
-**Data-source table (row → accumulator).** These sources predate the
-`004306e0` finding above and were not re-checked against its reads:
+**Data-source table (row → accumulator), from `004306e0` (Stage 48, #250).** `004306e0(target, outcome)` paints
+both reports from their wndprocs' `WM_PAINT` (`0042cdd0` for 0x3dc, passing `g_FrameBuffer` and outcome 0; `0042d020` for 0x3d7). Each label is a
+`g_ResourceStringCache` slot drawn at x `0xaf` (`004d5760`); its id comes from `0041a570`'s slot/id pairs
+(`re/export/stage39-evidence/string_slot.py`). Each value pair is drawn by `00430d00` with the Confederate value
+at x `0x181` and the Union value at x `0x1b3`, under the column heads "Conf." (221, x `0x16f`) and "Union" (222,
+x `0x1a5`) at y `0x64`. The writer sites below are the ones a scan of absolute operands in
+`0x7d0f6c..0x7d0fc0` finds (a walked-pointer write would not show). For the six loss tallies `0x7d0f70..0x7d0f9c`
+the scan finds, besides the listed sites, only the battle loaders' zeroing from `0x7d0f70` (`4054fc`, `4059b4`) and
+the `.SAF` save and restore (`save_WriteSafState` from `40a2d0`, `save_ReadSafState` `40b242..40b45e`). Evidence: `re/export/stage48-evidence/pins-s48-notes.md` §1.
 
-| row | confidence | source |
-|---|---|---|
-| Men Killed / Men Wounded | CONFIRMED | combat.md's per-side battle totals, set 2 (`_DAT_005f413c`/`5e1754` Confed, `_DAT_005f4140`/`5e1758` Union) |
-| Leaders Killed / Leaders Wounded | CORRECTED, Stage 6 Task 5 spec review — see note below | one combined tally CONFIRMED (`_DAT_005f416c`/`4174`); which report row (if either) it feeds is OPEN |
-| Men Deserted | CONFIRMED | combat.md set 4, `_DAT_005e066c`/`0670` (`combat_DefenderDesertionCheck`) |
-| Men Surrendered | CONFIRMED | combat.md set 3, `_DAT_005f4184`/`4188` (also catches eliminated-attacker strength) |
-| Supply Captured / Weapon Cost Captured | CONFIRMED (Stages 42, 43) | `[0x7d0fa0]`/`[0x7d0fa8]` pairs. The in-battle writer of both is `00494750` (supply arm `4947a8`, weapon arm `494865`); `00430da0`'s tail scales the weapon pair on an early finish and adds the leftover pool (`re/export/stage42-evidence/pins-armory-logic.md` §1, `re/export/stage43-evidence/pins-supply.md`) |
-| Value of Controlled Victory Hexes (mid-battle) | CONFIRMED (Stage 38) | `00430c70(side)`, a live scan of own non-supply VP hexes, not an accumulator (`004306e0` `4306ec..4306fd`; pins-vp.md §4.3) |
-| Victory Points from Victory Hexes (endgame) | CONFIRMED (Stage 38) | `[0x7d0fb8]` pts_from_VPs, the held-hex accrual alone (`430a00..430a31`) |
-| Victory Points (both reports) | CONFIRMED (Stage 38) | `g_BattleVpBySide` `[0x7d0fb0]` (`430a42..430a6a`), `campaign_ComputeBattleOutcome`'s grading input |
-| Turn X of Y | CONFIRMED | `g_CurrentTurn` / `ui_ComputeTotalTurns()` — the same pair `state_CheckBattleEnd` grades on |
-| Ending Time | NOT TRACED | presumably the `g_TurnScheduleIndex`-indexed `TURNTIME.TXT` row string (scf.md), not independently confirmed this pass |
+| y | row (string id) | value pair, read at | in-battle writers |
+|---|---|---|---|
+| `0x82` | Men Killed (223) | `[0x7d0f70]` (`4308a1..4308c4`) | `combat_DrlApplyCasualtySeverity` `00462a60` `462b18`: a third of each casualty, rounded (combat.md "`FUN_00462a60`") |
+| `0x96` | Men Wounded (224) | `[0x7d0f78]` (`4308cc..4308f0`) | `00462a60` `462b2c`: two thirds, rounded |
+| `0xaa` | Leaders Killed (225) | `[0x7d0f80]` (`4308f8..43091c`) | `combat_DrlRollLeaderCasualty` `00462b80` `462ca4`: a leader hit that leaves health 0 (combat.md "`00462a60` → `00462b80`") |
+| `0xbe` | Leaders Wounded (405, cache slot 406) | `[0x7d0f88]` (`430924..430948`) | `00462b80` `462cc3`: a hit that leaves health above 0 |
+| `0xd2` | Men Deserted (226) | `[0x7d0f90]` (`430950..430974`) | `00497760` `497c03`, `00498be0` `498dbd` |
+| `0xe6` | Men Surrendered (227) | `[0x7d0f98]` (`43097c..4309a0`) | `00497760` `497be8`, `00498be0` `498d4b` |
+| `0xfa` | Supply Captured (228) | `[0x7d0fa0]` (`4309a8..4309cc`) | `00494750` supply arm `4947a8` (`re/export/stage43-evidence/pins-supply.md`) |
+| `0x10e` | Weapon Cost Captured (229) | `[0x7d0fa8]` (`4309d4..4309f8`) | `00494750` weapon arm `494865`; `00430da0`'s tail scales the pair on an early finish and adds the leftover pool (`re/export/stage42-evidence/pins-armory-logic.md` §1); `4cf633` also adds to it (not attributed here) |
+| `0x122` | 0x3dc: Value of Controlled Victory Hexes (650); 0x3d7: Victory Points from Victory Hexes (666) (label choice `430852..430875`) | 0x3dc: `00430c70(side)`, a live scan of own non-supply VP hexes, not an accumulator (`4306ec..4306fd`); 0x3d7: `[0x7d0fb8]` pts_from_VPs (`430a00..430a3a`) | `[0x7d0fb8]`: the held-hex accrual `0045a8a0` alone (pins-vp.md §4.3) |
+| `0x136` | Victory Points (230) | `g_BattleVpBySide` `[0x7d0fb0]` (`430a42..430a65`), `campaign_ComputeBattleOutcome`'s grading input | the `.SCF` seed, the held-hex accrual, the board exit `0044cfa0` and combat VP `00462190` ("VP accrual mechanism" above) |
+| `0x15e` | 0x3dc only: Turn %d of %d (231) | `g_CurrentTurn` `[0x5f291c]` and `ui_ComputeTotalTurns()` `00470410` (`430a9f..430ad7`), the pair `state_CheckBattleEnd` tests | — |
+| `0x17c` | 0x3dc only: Ending Time : %s on %s (232) | the last turn's time and date (`430aaf..430b5d`), below | — |
 
-**Leaders Killed/Wounded row — CORRECTED (Stage 6 Task 5 spec review,
-2026-07-11).** The original entry above read both "Leaders Killed" and
-"Leaders Wounded" as CONFIRMED against the same `_DAT_005f416c`/`4174`
-pair; that overstated the evidence. A direct read of
-`combat_CheckForAndReplaceLeader` (`00423ee0`) at this review shows
-`_DAT_005f416c`/`4174` is **ONE combined per-side tally**, incremented
-from BOTH the `<=0` (dead) and `1-40` (badly-wounded) health bands
-(combat.md "Leader replacement") — the `41-60` (mortally-wounded, the
-"replaced by his second-in-command" confirm-modal band) does NOT
-increment it, and no second accumulator exists anywhere in that function.
-So the tally itself is CONFIRMED, but WHICH report row it feeds — "Leaders
-Killed" alone, "Leaders Wounded" alone, or a single row this port's report
-screen should just label to match the data (rather than split into two
-rows the original data can't actually support) — is OPEN, unchanged from
-before this correction. `rules/battle_state.h`'s `LossTotals::leadersLost`
-models the single combined tally directly; Task 13's report screen must
-not invent a killed/wounded leader split when wiring this field. (The Men
-Killed/Wounded split, `combat.md`'s "Killed-vs-wounded split" section, is
-a separate, fully-confirmed, unrelated 6-way roll and is NOT affected by
-this correction — Task 13's own test brief citing "the killed/wounded
-split pin" refers to that formula, not the leader tally.)
+Ending Time is the scenario's last turn, not the current one. `004704a0(&block, ui_ComputeTotalTurns())` copies the
+`.SCF` start block `0x4ec1ac` and steps it `total − 1` turns with `00470510`. That steps the turn index at block
+`+0x18` and wraps it at `g_NumTurns` into the day `+4`, the month `+0` (lengths at `0x4ed108`) and the year index
+`+8`. The time text is the `TURNTIME.TXT` row at `0x7d0d10 + 0x14 × [+0x18]`. The date is `"%s %d, %d"` (`0x4f10d0`)
+of the month name at `0x4ed018 + 0x14 × [+0]`, day `[+4] + 1` and year `[0x4ed138 + 4 × [+8]]` (1861..1865).
+
+Other differences between the two reports: 0x3dc uses the fonts `[0x5f4128]`/`[0x5f4144]` and 0x3d7 uses
+`[0x5f2904]`/`[0x5e05fc]` (`4306ff..43071f`). Only 0x3d7 draws the outcome sentence, at y `0x46` (`430b93..430c4b`,
+picked by `outcome` and `g_CampaignSideFlag`), and it stores `outcome` to `g_BattleOutcome` (`430c53`).
+
+**Port status, for the open items.** Men Deserted and Men Surrendered: the port's report reads
+`LossTotals::deserted` / `eliminated`, which the notes once tied to the `0x5e066c` and `0x5f4184` pairs. The
+original reads `0x7d0f90` / `0x7d0f98`; which port tally matches each is #227. Ending Time: the port omits the row
+(T15-BACKLOG below). The older `_DAT_005f416c`/`4174` combined leader tally (`combat_CheckForAndReplaceLeader`
+`00423ee0`, combat.md "Leader replacement") feeds no report row.
 
 **Music cues**: not re-verified this pass beyond gameplay.md's own live
 observations (funeral music on casualty-report entry, sad music on the
@@ -646,9 +614,10 @@ faithfully rather than invented, for a future RE/fidelity pass to close:
   `00494750` in battle and settled by `00430da0`'s tail; see the data-source table.]
 - **"Victory Points" grand-total row** [RESOLVED (Stage 38): it is `[0x7d0fb0]` (seed, accrual, exit, combat VP);
   the endgame hex row is `[0x7d0fb8]`, the accrual alone, so the two differ as in the captures.]
-- **"Ending Time : %s on %s" (string id 232)** is OMITTED — its source is NOT
-  TRACED (a `g_TurnScheduleIndex`-indexed TURNTIME.TXT row, unconfirmed). The
-  port does not fabricate a timestamp.
+- **"Ending Time : %s on %s" (string id 232)** is OMITTED by the port. Its
+  source is now pinned (Stage 48): the mid-battle report only, the scenario's
+  last turn's TURNTIME.TXT time and date from `004704a0` (the data-source table
+  above). Porting the row is open work.
 - **Funeral / endgame music cue** is NOT wired. gameplay.md observes funeral
   music on the casualty report and sad music on the endgame report; the looping
   `MusicPlayer::play` seam exists, but the track filename is unpinned (only the
