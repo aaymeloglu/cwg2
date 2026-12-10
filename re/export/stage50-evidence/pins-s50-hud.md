@@ -89,6 +89,10 @@ cut, and a pressed cut drawn at the normal cut's offset replaces it exactly.
   pressed cut goes; at 120 ms the action runs, then the held input. The F and R keys take the same path.
   The cut table in `battle_hud.cpp` places each pressed cut at its normal cut's strip offset; the corpus
   test `corpus #255` checks both cuts per button and side.
+- Before Stage 50 the port played Butpress on every strip click before asking the order: a refused Dig In
+  (terrain, or nothing selected), an empty Undo, and Rest with nothing selected all sounded. The original's
+  gates come first, so those clicks are silent and unflashed; the port's are now too (the [hud-255]
+  refusal cases; mutants `digin-terrain-refusal-flashes` and `empty-undo-flashes`).
 - #254: `issueAttackOrderWithChoice` lights the computer's Charge at the decision
   (`BattleHud::showComputerCharge`, with the charger and its mode then); `finalizeAttack` lights it again
   after its reset for an accepted computer Charge, since the port presents the melee after resolving it.
