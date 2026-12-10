@@ -10,7 +10,8 @@ Readers on the result screen (0x3d7):
 - `0042d020` WM_CREATE: `42d0ad` `00430da0` (the grade), then music `42d0cc` (ids 8/10 for flag 0, 9/7 for flag 1,
   11 a draw), art and cursor `42d14c`, `42d1ce` (`[0x583b40]` 0x19/0x17 flag 0, 0x1f/0x21 flag 1, 0x27 a draw).
 - `004306e0` WM_PAINT, `430ba3` (behind `430b93 cmp [0x5f3dc0], 0x3d7`): the outcome sentence.
-- `00430fc0` (the outcome label, called from `004306e0`): `430fde`, `431047`, `4310e0`. Case 1 / 5 give "Major
+- `00430fc0` (the outcome label, called from `004306e0`): `430fde`, `431047`, `4310e0`,
+  `431149` (case 5, `cmp [0x4ed15c], 1`). Case 1 / 5 give "Major
   Victory" (`[0x5e0e70]`) or "Major Defeat" (`[0x5e12a0]`) by flag, cases 2 / 4 "Minor Victory" (`[0x5e0e68]`) or
   "Minor Defeat" (`[0x5e129c]`): the label is the flag side's.
 - `00430da0` itself reads no side: it grades side 0's VP (`g_BattleVpBySide`, the first of the pair). Its early-finish

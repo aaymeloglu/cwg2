@@ -6246,6 +6246,7 @@ TEST_CASE("Stage 39 B1: a campaign battle end asks 651; No records the battle on
     h.ctx.screens = &rec;
     h.ctx.campaign = CampaignRun{};
     BattleScreen s(makeSaveableTestModel(/*side=*/1));
+    BattleScreenTestApi::setAiSide(s, 0, true);  // a campaign battle is against the computer
     CampaignCallLog log;
     enterObservedBattle(h, s, log);
 
@@ -6474,9 +6475,12 @@ TEST_CASE("Stage 39: a campaign battle ending at the turn limit through finishEn
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
     REQUIRE(resultScreenOpen(s));
     REQUIRE(log.records.size() == 1);
-    // Both seats human here: the grade is the second-half player's (#259); the column is side-absolute.
+    // Both seats human here: the grade is the second-half player's (#259), the Union's tier 5 of VP 5/1;
+    // the column is side-absolute, the Confederates' Major Victory.
     CHECK(s.endSide() == 1);
-    CHECK(log.records[0].column == outcomeColumn(s.endGrade()->tier, 1));
+    CHECK(log.records[0].vp == std::array<int, 2>{5, 1});
+    CHECK(s.endGrade()->tier == 5);
+    CHECK(log.records[0].column == 1);
     s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
     s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
     REQUIRE(log.advances.size() == 1);
@@ -6637,7 +6641,7 @@ TEST_CASE("#261: the half-start sweep's flight voice and camera wait behind the 
         CHECK(rouVoices(s) == 0);
         s.update(h.ctx, 0.001);  // the driver plans the half: dismissIncomingHandoverModal
         CHECK_FALSE(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
-        CHECK(rouVoices(s) >= 1);
+        CHECK(rouVoices(s) == 1);
     }
     SECTION("a sweep end with the handover: its dismissal plays the flight, then the report opens") {
         Harness h;

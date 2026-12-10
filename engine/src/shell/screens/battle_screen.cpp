@@ -1,6 +1,7 @@
 #include "shell/screens/battle_screen.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdio>
 #include <stdexcept>
 
@@ -1128,6 +1129,9 @@ void BattleScreen::openNextModal() {
         }
         return;
     }
+    // runQueuedFlights takes a flights entry before any box opens (its two callers); one here would open
+    // an empty box.
+    assert(!modalQueue_.front().isFlights());
     const QueuedModal next = modalQueue_.front();
     modalQueue_.pop_front();
     // turnModalMessage_ already tracks the handover text on its own (set at
