@@ -537,7 +537,8 @@ while it's set. This is a developer/debug flag, not a player-facing option.
 
 `campaign_FinishBattle` (`00458d30`) calls `video_PlayEndgameSmk` (`00458ec0`,
 no arguments — objdump-confirmed, no push before the `call 0x458ec0` at
-`458e75`) unconditionally at battle end. Inside:
+`458e75`) unconditionally. `00458d30` itself is off the live battle end
+(`004bf710 → 004c0750 → 004c0800`; pins-flow headline 2). Inside:
 - **SIDE family is cleanly pinned**: `g_LocalPlayerSide == 0` selects the
   confederate pair (`winc.smk`/`losec.smk`); else the union pair
   (`winu.smk`/`loseu.smk`).
@@ -548,8 +549,13 @@ no arguments — objdump-confirmed, no push before the `call 0x458ec0` at
   **never writes** before reading it via `subl (%esp),%ecx`. This is either
   a latent bug/UB in the shipped 1997 binary (the value is whatever
   happened to be left on the stack by `campaign_FinishBattle`'s own
-  preceding calls — `campaign_CarryoverBattleStats`/`campaign_AutosaveCampaign`
-  in campaign games, something earlier in non-campaign games — genuinely
+  preceding calls — `004d2d10` (`458d4a`), the Win32 import `[0x7e1854]`
+  (`458d5c`) and `campaign_IsCampaignGame` `00486960` (`458d62`), whose zero
+  in every `.CMP` campaign and standalone battle jumps (`458d69 je 0x458e75`)
+  past `campaign_CarryoverBattleStats` (`458e65`) and
+  `campaign_AutosaveCampaign` (`458e70`); those two run only in the
+  vestigial `Data.dat` family, campaign.md "The vestige" and
+  `re/export/stage39-evidence/pins-flow.md` headline 2 — genuinely
   path-dependent, not a fixed contract) or evidence the decompiler's stack
   model is wrong here in a way this pass couldn't resolve without runtime
   tracing. **Recommendation for Task 10**: do NOT replicate this read;
@@ -841,8 +847,9 @@ VIDEO/` (141 files, none of the 4) nor in a fresh mount of the retail
 `CivilWarGeneral2.ISO` (also exactly 141 `.smk` files, byte-identical
 filename set). They are out-of-VIDEO.TXT-table hardcoded strings (this
 doc's own "endgame trigger (video)" module-span row, above), so — unlike
-the event WAVs — the TRIGGER is genuinely live (`campaign_FinishBattle`
-calls `video_PlayEndgameSmk()` unconditionally at every battle end); only
+the event WAVs — the TRIGGER is real code (`campaign_FinishBattle`
+calls `video_PlayEndgameSmk()` unconditionally, though `00458d30` itself is off
+the live battle end, pins-flow headline 2); only
 the four asset files themselves are missing. The port's call site is wired
 regardless (same skip-continue-on-missing-file defense every other clip
 already has) — silently inert in this corpus today, not fabricated.
