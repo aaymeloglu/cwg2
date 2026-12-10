@@ -73,4 +73,4 @@ for rel32 calls and abs32 references. Ghidra decompiles under `re/export/decomp/
   column west (BlackH: (-1,-1) 195, (-1,0) 174 of 376 tie picks), both armies drifted apart, BlackH lost all
   contact on every seed and no-contact battles doubled (11 of 233 to 23 of 232; with (b) 6 of 262).
 - #116 (b): every computer order of a routed unit only selects it (the selection P5's 47727c does); the
-  computer's Rally (P5, P7) is to be filed. The planner's Stage 10 move-only filter folds into the gate.
+  computer's Rally (P5, P7) is #302. The planner's Stage 10 move-only filter folds into the gate.

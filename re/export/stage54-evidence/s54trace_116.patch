@@ -34,7 +34,7 @@ index 0898e02..4fdac1b 100644
  
 @@ -208,8 +210,12 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
      // its Rally (0047b6f0 -> input_HandleUnitActionClick 00417d20). The computer's Rally is not ported
-     // (#AI-RALLY): the unit is selected and does nothing else.
+     // (#302): the unit is selected and does nothing else.
      if (isRouted(*unit)) {
 +        static const bool kOld116 = std::getenv("CWG2_S54_OLD116") != nullptr;  // S54TRACE
 +        if (std::getenv("CWG2_S54_TRACE")) std::fprintf(stderr, "ROUTED t%d s%d u%d action=0x%x hex=%d target=%d\n", state.turn, state.currentSide, order.unitNum, order.action, unit->hexId, order.targetHex);  // S54TRACE

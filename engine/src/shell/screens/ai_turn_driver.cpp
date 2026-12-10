@@ -206,7 +206,7 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
     // ai_DrlRedirectOrder 436274: both gates sit ahead of every move, attack, rest and dig-in; the 0x49
     // terminator is the only order past them). The funnel's case 0x47 selects the unit (47727c) and clicks
     // its Rally (0047b6f0 -> input_HandleUnitActionClick 00417d20). The computer's Rally is not ported
-    // (#AI-RALLY): the unit is selected and does nothing else.
+    // (#302): the unit is selected and does nothing else.
     if (isRouted(*unit)) {
         screen_.aiSelectUnit(order.unitNum);
         return;
