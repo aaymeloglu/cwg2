@@ -761,7 +761,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // but this fixture's own fallback chain still reaches a REAL rejection
     // downstream: tryAdjacentAttack finds no other enemy, tryRelocate finds
     // nowhere to go (limbered artillery, no move range fixture-wide), so
-    // the driver falls through to devIssueDigIn() -- which THIS unit's own
+    // the driver falls through to its Dig In order -- which THIS unit's own
     // limbered (formation 0) state genuinely rejects ("Cannot dig in
     // here"). That rejection funnels through the SAME rejectHint() this
     // whole test class exists to check (battle_screen_input.cpp's own
@@ -781,7 +781,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // Well under kMaxAiOrders (5200) -- a genuine "no hang", not merely
     // "eventually rescued by the defensive cap" (Test #849's own citation).
     // This 2-order plan (attack, terminator) plus a small fallback-chain
-    // budget (tryAdjacentAttack/tryRelocate/devIssueDigIn, all inline within
+    // budget (tryAdjacentAttack/tryRelocate/issueDigInOrder, all inline within
     // ONE tick per ai_turn_driver.cpp's own citation) never approaches that
     // cap if the driver isn't stuck retrying the same rejected order.
     CHECK(ticks < 20);
@@ -1414,4 +1414,97 @@ TEST_CASE("#116: every computer order for a routed unit does nothing but select 
             }
         }
     }
+}
+
+
+namespace {
+
+// TERRFX.TXT for the AI Dig In chain: Grass, class 1, with Dig In? per formation and one Move cost for both.
+std::string digInTerrFx(int digInFormation0, int digInFormation1, int move = 1) {
+    std::string text =
+        " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+        "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+        "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
+    for (const int formation : {0, 1}) {
+        text += "1\tGrass\t1\t" + std::to_string(formation) + "\tTest\t0\t" + std::to_string(move) + "\t3\t0\t3\t" +
+                std::to_string(formation == 0 ? digInFormation0 : digInFormation1) +
+                "\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+    }
+    return text;
+}
+
+// Runs one AI order for Confederate unit 0 (formation 0, 5 MP) through a fresh driver, and stops there: the
+// half's end would rest an unmoved unit anyway (004c00b0).
+struct DigInChainRun {
+    Harness h;
+    BattleScreen s;
+    explicit DigInChainRun(const std::string& terrFx, bool dugIn = false)
+        : h(terrFx), s(makeCombatModel()) {
+        s.enter(h.ctx);
+        dismissEnterModal(s, h.ctx);
+        BattleScreenTestApi::modelForTest(s).state.units[0].dugIn = dugIn;
+        REQUIRE(s.model().state.units[0].formation == 0);
+    }
+    const BattleUnit& unit() { return s.model().state.units[0]; }
+    void run(const AiOrder& order) {
+        Deps deps(h.ctx.paths);
+        AiTurnDriver driver = makeDriver(s, deps);
+        AiPlan plan;
+        AiOrder term;
+        term.action = AiAction::kTerminator;
+        plan.orders = {order, term};
+        driver.setPlanForTest(plan);
+        driver.tick(h.ctx);
+    }
+    void runDigIn() {
+        AiOrder digIn;
+        digIn.unitNum = 0;
+        digIn.action = AiAction::kDigIn;
+        run(digIn);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("an AI Dig In order the terrain refuses changes formation when the other formation may dig in "
+          "[RE 00476e60 case 4, 476fe8..4770f1]", "[stage54][ai]") {
+    DigInChainRun r(digInTerrFx(/*formation 0*/ 0, /*formation 1*/ 1));
+    r.runDigIn();
+    CHECK(r.unit().formation == 1);
+    CHECK_FALSE(r.unit().dugIn);
+}
+
+TEST_CASE("an AI Dig In order neither formation may carry out rests at Full instead "
+          "[RE 00476e60 case 4, 4770fc]", "[stage54][ai]") {
+    DigInChainRun r(digInTerrFx(0, 0));
+    BattleState& state = BattleScreenTestApi::modelForTest(r.s).state;
+    state.units[0].supply = 3;
+    state.supplyPool[0] = 1000;
+    r.runDigIn();
+    CHECK(r.unit().formation == 0);
+    CHECK_FALSE(r.unit().dugIn);
+    CHECK(r.unit().mp == 0);
+    CHECK(r.unit().supply == 8);  // Full Supply, the 0x411 tier
+}
+
+TEST_CASE("an AI Dig In order for a dug-in unit rests, without trying the formation change "
+          "[RE 00475b00 case 4]", "[stage54][ai]") {
+    DigInChainRun r(digInTerrFx(0, 1), /*dugIn=*/true);
+    r.runDigIn();
+    CHECK(r.unit().formation == 0);
+    CHECK(r.unit().dugIn);
+    CHECK(r.unit().mp == 0);
+}
+
+TEST_CASE("the AI's Dig In fallback after a failed move runs the same chain "
+          "[RE 00476e60 477574]", "[stage54][ai]") {
+    // Move costs more than the unit has, so neither the move nor a step toward the target can go.
+    DigInChainRun r(digInTerrFx(0, 1, /*move=*/99));
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = 19 * 100 + 19;  // empty: the move branch
+    r.run(atk);
+    CHECK(r.unit().formation == 1);
+    CHECK_FALSE(r.unit().dugIn);
 }

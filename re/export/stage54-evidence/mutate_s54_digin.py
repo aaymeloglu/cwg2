@@ -13,6 +13,7 @@ ORDERS = "engine/src/rules/orders.cpp"
 INPUT = "engine/src/shell/screens/battle_screen_input.cpp"
 BATTLE = "engine/src/shell/screens/battle_screen.cpp"
 BATTLE_H = "engine/src/shell/screens/battle_screen.h"
+DRIVER = "engine/src/shell/screens/ai_turn_driver.cpp"
 
 F = "[stage54]"
 
@@ -30,6 +31,11 @@ DIG_TIER = "    applyResupplyToUnit(state, unitIdx, weapon, map, tier);\n\n    /
 ENABLE = "                    menu_cmd::kDigIn, menu_cmd::kRestAndResupply, menu_cmd::kChangeFormation})\n"
 D_KEY = "            case 'd': case 'D':\n                dispatchMenuCommand(ctx, menu_cmd::kDigIn);\n                return;\n"
 MENU_GUARD = "            if (aiControlsCurrentSide() || anyModalOpen()) break;\n            pressButtonBar1("
+REDIRECT = "    if (unit->dugIn) {  // 00475b00 case 4"
+FLIPPED = "unit->formation == 1 ? 0 : 1, unitTypes_"
+FLIP = "    if (otherFormationDigs && screen_.devIssueFormationToggle().ok) return;\n"
+REST_TAIL = "    if (otherFormationDigs && screen_.devIssueFormationToggle().ok) return;\n    screen_.devIssueRest(ctx, SupplyTier::kFull);\n"
+MOVE_TAIL = "    if (screen_.aiSelectUnit(unitIdx)) issueDigInOrder(ctx, unitIdx);\n}"
 ZONE = "                            : command == menu_cmd::kRestAndResupply ? BattleHud::kRestButtonIndex\n"
 
 MUTANTS = {
@@ -55,6 +61,13 @@ MUTANTS = {
     "no-d-key": (F, [(BATTLE, D_KEY, "")]),
     "menu-ai-half": (F, [(BATTLE, MENU_GUARD, MENU_GUARD.replace("aiControlsCurrentSide() || ", ""))]),
     "menu-rest-digs-in": (F, [(BATTLE, ZONE, ZONE.replace("kRestButtonIndex", "kDigInButtonIndex"))]),
+    # ruling (b): the AI's action-4 chain (00475b00 case 4, 00476e60 case 4)
+    "ai-no-dug-in-redirect": (F, [(DRIVER, REDIRECT, "    if (false) {  // 00475b00 case 4")]),
+    "ai-flip-tests-own-formation": (F, [(DRIVER, FLIPPED, "unit->formation, unitTypes_")]),
+    "ai-flip-ignores-terrain": (F, [(DRIVER, FLIP, FLIP.replace("otherFormationDigs && ", "(void)otherFormationDigs, "))]),
+    "ai-no-flip": (F, [(DRIVER, FLIP, "")]),
+    "ai-no-rest-fallback": (F, [(DRIVER, REST_TAIL, FLIP)]),
+    "ai-move-tail-old-digin": (F, [(DRIVER, MOVE_TAIL, "    if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();\n}")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

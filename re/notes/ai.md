@@ -307,9 +307,10 @@ becomes a submitted game command:
   (Engineer works) → the 'D' command with flag 1 (dead in practice: `004bb9d0` already returned
   `004bbf30` for class 2); else, if the type can change formation (UNITTYPE `+0x4c`) and a copy of
   the unit with its formation flipped can dig in at this hex (`00414c40` `+0x20`) and `0045d9c0`
-  passes → the formation change (`0044c200`); else `004bb500` → Rest at `0x411`. The port's
-  `AiTurnDriver::dispatchDigIn` runs only the first step (and retries it once); the gates are
-  ported in rules (`checkDigIn`/`checkRest`, Stage 54 #272).
+  passes → the formation change (`0044c200`); else `004bb500` → Rest at `0x411`. The executor
+  (`00475b00` case 4) sends a dug-in unit's action-4 order to Rest (action 5) before the funnel.
+  Port: `AiTurnDriver::issueDigInOrder` (Stage 54), for action-4 orders and the move tail's Dig In
+  fallback (`0x477574`); the Engineer step is #87's; the gates are `checkDigIn`/`checkRest` (#272).
 - **Formation/select-only (0x46/0x47, 0x48, 0x4a):** thin
   select-and-sync or formation-toggle paths, no combat/move submission.
 - **Default:** `'Got unknown ai order of (%d)'`.

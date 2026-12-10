@@ -6,6 +6,7 @@
 
 #include "rules/combat.h"    // hexDistance
 #include "rules/movement.h"  // hexNeighbors
+#include "rules/orders.h"    // terrainAllowsDigIn
 
 namespace cwg2 {
 
@@ -277,15 +278,27 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
 }
 
 void AiTurnDriver::dispatchDigIn(AppContext& ctx, const AiOrder& order) {
-    (void)ctx;
     if (!screen_.aiSelectUnit(order.unitNum)) return;
-    const OrderResult r = screen_.devIssueDigIn();
-    if (!r.ok) {
-        // 0x71 RETRY analog [RE ai.md: "non-Drl dig-in (action 4) only:
-        // re-trace as 0x48 then re-issue action 4 again"] -- one bounded
-        // re-attempt, not an unbounded loop.
-        screen_.devIssueDigIn();
+    issueDigInOrder(ctx, order.unitNum);
+}
+
+void AiTurnDriver::issueDigInOrder(AppContext& ctx, int unitIdx) {
+    const BattleUnit* unit = liveUnit(screen_.model().state, unitIdx);
+    if (!unit) return;
+    if (unit->dugIn) {  // 00475b00 case 4, dugInFlags != 0: re-traced as action 5
+        screen_.devIssueRest(ctx, SupplyTier::kFull);
+        return;
     }
+    if (screen_.devIssueDigIn().ok) return;
+    // 004bbf30 -> 'D' with works flag 1 is #87's. It cannot pass here: 004bb9d0 returns 004bbf30's result for
+    // class 2, and 004bbf30 refuses every other class.
+    const bool otherFormationDigs =
+        mapCtx_.map && mapCtx_.tileInfo && mapCtx_.terrFx && mapCtx_.transFx &&
+        terrainAllowsDigIn(*unit, unit->formation == 1 ? 0 : 1, unitTypes_, *mapCtx_.map, *mapCtx_.tileInfo,
+                           *mapCtx_.terrFx, *mapCtx_.transFx);  // 47702e..47709b
+    // checkFormationToggle inside carries UNITTYPE +0x4c (476fff) and 0045d9c0 (4770a5).
+    if (otherFormationDigs && screen_.devIssueFormationToggle().ok) return;
+    screen_.devIssueRest(ctx, SupplyTier::kFull);
 }
 
 void AiTurnDriver::dispatchRest(AppContext& ctx, const AiOrder& order) {
@@ -361,7 +374,7 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
         }
         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
         if (tryRelocate(ctx, unitIdx, targetHex)) return;
-        if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
+        if (screen_.aiSelectUnit(unitIdx)) issueDigInOrder(ctx, unitIdx);
         return;
     }
 
@@ -370,7 +383,7 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
     if (issueMove(targetHex / 100, targetHex % 100).ok) return;
     if (const std::optional<int> step = closestReachableHexToward(targetHex, unit->hexId))
         if (issueMove(*step / 100, *step % 100).ok) return;
-    if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
+    if (screen_.aiSelectUnit(unitIdx)) issueDigInOrder(ctx, unitIdx);
 }
 
 bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex) {

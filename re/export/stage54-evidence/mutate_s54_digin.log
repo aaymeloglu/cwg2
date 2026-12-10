@@ -24,3 +24,19 @@ baseline [stage54]: 13 test cases pass
 mp-short-passes: killed by battle_screen_test.cpp, orders_test.cpp
 mp-over-passes: killed by orders_test.cpp
 # note: in the 17:03 run above, mp-short-passes and mp-over-passes carried each other's names (the mutants were the same); the run above this note uses the corrected names.
+== 2026-12-10 17:24 at c5667ae: ai-no-dug-in-redirect ai-flip-tests-own-formation ai-flip-ignores-terrain ai-no-flip ai-no-rest-fallback ai-move-tail-old-digin
+baseline [stage54]: 17 test cases pass
+ai-no-dug-in-redirect: killed by ai_turn_test.cpp
+ai-flip-tests-own-formation: killed by ai_turn_test.cpp
+ai-flip-ignores-terrain: killed by ai_turn_test.cpp
+ai-no-flip: killed by ai_turn_test.cpp
+ai-no-rest-fallback: SURVIVED
+ai-move-tail-old-digin: killed by ai_turn_test.cpp
+== 2026-12-10 17:25 at c5667ae: ai-no-dug-in-redirect ai-flip-tests-own-formation ai-flip-ignores-terrain ai-no-flip ai-no-rest-fallback ai-move-tail-old-digin
+baseline [stage54]: 17 test cases pass
+ai-no-dug-in-redirect: killed by ai_turn_test.cpp
+ai-flip-tests-own-formation: killed by ai_turn_test.cpp
+ai-flip-ignores-terrain: killed by ai_turn_test.cpp
+ai-no-flip: killed by ai_turn_test.cpp
+ai-no-rest-fallback: killed by ai_turn_test.cpp
+ai-move-tail-old-digin: killed by ai_turn_test.cpp

@@ -15,6 +15,10 @@ Sources: decompiles under the root checkout's `re/export/decomp/`, raw bytes via
   `0044c200` (4770be).
 - Else `004bb500` (4770fc) → 'R' with tier 0x411 (47710c).
 - Case 5 (477166..): select, `004bb500` (47717b), 'R' at 0x411 (47718b).
+- `00475b00` case 4: an order for a unit with `dugInFlags` != 0 is re-issued as action 5 (Rest),
+  so a dug-in unit never reaches case 4's chain. The move tail's Dig In fallback queues an action-4
+  order (`0x477574`), which runs the same way. Ported (ruling (b)) as `AiTurnDriver::issueDigInOrder`;
+  the Engineer step stays with #87.
 - The handlers ask again: `0044cda0` → `004bb9d0`; `0044cbf0` → `004bb690`. A refused 'D' still runs
   the handler's `0044a670` tail (MP 0, unit-queue done), but no path submits a 'D' that fails its gate
   except an Engineer button press on a routed or dug-in Engineer (P4).

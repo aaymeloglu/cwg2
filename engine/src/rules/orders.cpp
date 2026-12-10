@@ -553,11 +553,18 @@ OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable&
     // own `TerrainEffectSum::allRowsNonZero` citation]. The `.TMD` overlay
     // (Stage 10 Task 4) never touches Dig In? -- `terrainEffectSum`'s own
     // citation, FUN_00414bc0 writes no such record offset.
-    const TerrainEffectSum gate =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::digIn);
-    if (!terrainAllRowsNonZero(gate)) return {false, "Cannot dig in here"};
+    if (!terrainAllowsDigIn(unit, unit.formation, unitTypes, map, tileInfo, terrFx, transFx))
+        return {false, "Cannot dig in here"};
     if (!mpUntouchedThisHalf(unit, unitTypes)) return {false, "Not enough movement points"};
     return {true, ""};
+}
+
+bool terrainAllowsDigIn(const BattleUnit& unit, int formation, const SpreadTable& unitTypes, const ScenarioMap& map,
+                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    BattleUnit asFormed = unit;
+    asFormed.formation = formation;
+    return terrainAllRowsNonZero(
+        terrainEffectSum(asFormed, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::digIn));
 }
 
 OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,

@@ -1,0 +1,14 @@
+# every campaign x side, the AI's Dig In / Rest applies by gate result (count, order, result)
+221301 REST -> ok
+10791 DIGIN -> ok
+8504 DIGIN -> Cannot dig in here
+ 861 DIGIN -> Cannot dig in while routed
+ 826 REST -> Cannot rest while routed
+ 560 REST -> Cannot rest here
+# the AI's action-4 chain steps (AICHAIN, none in a CWG2_S54_NOCHAIN build) and every formation change
+39945 AICHAIN redirect
+6203 AICHAIN rest
+3162 AICHAIN flip
+4228 FORM -> ok
+# of which Dig In refused 'Already dug in' on a unit not routed (the original's executor, 00475b00 case 4, turns a dug-in unit's Dig In into Rest before the gate)
+0

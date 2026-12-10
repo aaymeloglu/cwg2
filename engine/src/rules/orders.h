@@ -258,6 +258,11 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
 // handler again before applying (0044cda0). The refusal is silent: the reason is for tests and logs.
 OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
+// checkDigIn's terrain test alone, for `unit` as if in `formation`: the Dig In? column folded over every
+// row of its hex (00414c40 record +0x20, all rows nonzero). The AI's Dig In fallback asks it for the other
+// formation (00476e60 case 4, 47700a..47709b, on a copy of the unit with +0xb0 flipped).
+bool terrainAllowsDigIn(const BattleUnit& unit, int formation, const SpreadTable& unitTypes, const ScenarioMap& map,
+                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
 // applyRest's gate alone (no mutation): 004bb500 / its silent twin 004bb690. Refused when routed, on
 // terrain whose Rest is 0, at MP 0, or with MP short of the type's full MP. Asked by the Rest button
 // (004bad20), the AI (00476e60 case 5, 47717b) and the 'R' handler (0044cbf0, which the idle-unit

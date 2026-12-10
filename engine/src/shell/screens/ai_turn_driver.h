@@ -62,10 +62,9 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 // but does not build the redirect tree's own unopened per-type target
 // selectors -- JUDGED, cited here rather than silently narrowed):
 //   - kNoop(1)              -> no-op (confirmed dead in both original switches)
-//   - kDigIn(4)             -> devIssueDigIn(); one bounded retry on
-//                              rejection (0x71 RETRY analog, ai.md: "non-Drl
-//                              dig-in (action 4) only: re-trace... re-issue
-//                              action 4 again")
+//   - kDigIn(4)             -> issueDigInOrder (00475b00 case 4 + 00476e60
+//                              case 4: Rest if dug in, else Dig In, else a
+//                              formation flip, else Rest)
 //   - kRest(5)               -> devIssueRest(kFull) (bypasses the modal --
 //                              "AI halves never block", ai.md's 0x411-literal
 //                              citation for the tier)
@@ -101,8 +100,8 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 //     0x75 relocation (ai_DrlFindFallbackHex 004780d0) is dead (ai.md 0x75
 //     row, Stage 54).
 // If NEITHER follow-up finds a legal action, the order falls back to
-// devIssueDigIn() (ai.md: the funnel's own move-path-failure fallback
-// "queues a fresh Dig-In(4) order").
+// issueDigInOrder() (ai.md: the funnel's own move-path-failure fallback
+// "queues a fresh Dig-In(4) order", 0x477574).
 // If targetHex is NOT a live-enemy hex (the move-to-combat-line/move-
 // adjacent/no-target cases), the tail instead tries devIssueMove(targetHex)
 // directly, then -- on rejection (target outside this turn's move range) --
@@ -419,6 +418,13 @@ private:
     void endHalf(AppContext& ctx);
     void dispatchOrder(AppContext& ctx, const AiOrder& order);
     void dispatchDigIn(AppContext& ctx, const AiOrder& order);
+    // An action-4 (Dig In) order for the selected `unitIdx`, as the original executes it. 00475b00 case 4:
+    // a dug-in unit's order becomes Rest (action 5). Otherwise 00476e60 case 4 submits the first that passes:
+    // Dig In at Full (004bb9d0, 476f16); the Engineer's works (004bbf30, #87, not ported); a formation change
+    // when the type can change formation, the other formation may dig in on this hex and 0045d9c0 passes
+    // (476fe8..4770f1); else Rest at Full (004bb500, 4770fc). Also the move/attack tail's Dig In fallback
+    // (the original queues an action-4 order there, 477574).
+    void issueDigInOrder(AppContext& ctx, int unitIdx);
     void dispatchRest(AppContext& ctx, const AiOrder& order);
     // The shared move/attack tail (see this header's own "DISPATCH MAP").
     // `selected`: the caller already selected the unit (the original's cases that select before their
