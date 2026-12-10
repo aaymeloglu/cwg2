@@ -52,3 +52,23 @@ retreat-centres-first: killed by battle_screen_test.cpp
 retreat-no-follow: killed by battle_screen_test.cpp
 walk-records-nothing: killed by flee_movement_test.cpp, rout_flight_test.cpp
 flight-records-nothing: killed by rout_flight_test.cpp
+== 2026-12-10 16:11 at 22b49e9: every mutant
+baseline [stage53]: 6 test cases pass
+baseline [stage53],[stage38-c]: 23 test cases pass
+baseline [stage53],[stage44]: 71 test cases pass
+bound-one-step: killed by battle_screen_test.cpp
+loop-no-wrap: killed by sfx_player_test.cpp
+stop-not-counted: killed by battle_screen_test.cpp
+zero-steps-plays: killed by battle_screen_test.cpp
+move-overwrites-voice: killed by battle_screen_test.cpp
+player-stop-empty: killed by sfx_player_test.cpp
+walk-end-no-stop: killed by battle_screen_test.cpp
+undo-no-stop: killed by battle_screen_test.cpp
+exit-yes-no-stop: killed by board_exit_screen_test.cpp
+exit-no-replays-voice: killed by board_exit_screen_test.cpp
+follow-end-hex-only: killed by battle_screen_test.cpp
+retreat-centres-first: killed by battle_screen_test.cpp
+retreat-no-follow: killed by battle_screen_test.cpp
+flight-end-hex-only: killed by battle_screen_test.cpp
+walk-records-nothing: killed by battle_screen_test.cpp, flee_movement_test.cpp, rout_flight_test.cpp
+flight-records-nothing: killed by battle_screen_test.cpp, rout_flight_test.cpp
