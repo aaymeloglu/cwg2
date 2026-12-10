@@ -1,0 +1,26 @@
+== 2026-12-10 10:00 at ce0bcd9 plus the uncommitted #193 tree (committed as 7df8dd4): every mutant
+baseline [stage51],[stage44]: 68 test cases pass
+baseline [stage51]: 3 test cases pass
+baseline [stage51],[save]: 42 test cases pass
+trapped-always-surrendered: killed by retreat_search_test.cpp
+trapped-always-deserted: killed by retreat_search_test.cpp
+trapped-split-inverted: killed by retreat_search_test.cpp
+nopath-to-surrendered: killed by rout_flight_test.cpp
+nopath-other-side: killed by rout_flight_test.cpp
+menu-no-campaign-gate: killed by armory_screen_test.cpp
+menu-no-side-gate: killed by armory_screen_test.cpp
+menu-always-enabled: killed by armory_screen_test.cpp
+menu-never-enabled: killed by armory_screen_test.cpp
+text-other-side: killed by armory_screen_test.cpp
+no-ctrl-h: killed by armory_screen_test.cpp
+done-continues-interlude: killed by armory_screen_test.cpp
+save-text0-not-written: killed by save_file_test.cpp
+save-newline-not-escaped: killed by save_file_test.cpp
+save-newline-not-unescaped: killed by save_file_test.cpp
+resume-drops-text: SURVIVED
+saveof-drops-text: SURVIVED
+== 2026-12-10 10:01 at ce0bcd9 plus the uncommitted #193 tree (committed as 7df8dd4): resume-drops-text saveof-drops-text save-text0-not-written
+baseline [stage51],[save],[stage39]: 60 test cases pass
+resume-drops-text: killed by save_file_test.cpp
+saveof-drops-text: killed by save_file_test.cpp
+save-text0-not-written: killed by save_file_test.cpp

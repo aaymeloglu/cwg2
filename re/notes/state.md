@@ -487,7 +487,7 @@ the `.SAF` save and restore (`save_WriteSafState` from `40a2d0`, `save_ReadSafSt
 | `0xaa` | Leaders Killed (225) | `[0x7d0f80]` (`4308f8..43091c`) | `combat_DrlRollLeaderCasualty` `00462b80` `462ca4`: a leader hit that leaves health 0 (combat.md "`00462a60` → `00462b80`") |
 | `0xbe` | Leaders Wounded (405, cache slot 406) | `[0x7d0f88]` (`430924..430948`) | `00462b80` `462cc3`: a hit that leaves health above 0 |
 | `0xd2` | Men Deserted (226) | `[0x7d0f90]` (`430950..430974`) | `00497760` `497c03`, `00498be0` `498dbd` |
-| `0xe6` | Men Surrendered (227) | `[0x7d0f98]` (`43097c..4309a0`) | `00497760` `497be8`, `00498be0` `498d4b` |
+| `0xe6` | Men Surrendered (227) | `[0x7d0f98]` (`43097c..4309a0`) | `00498be0` `498d4b`; `00497760` `497be8` is dead (below) |
 | `0xfa` | Supply Captured (228) | `[0x7d0fa0]` (`4309a8..4309cc`) | `00494750` supply arm `4947a8` (`re/export/stage43-evidence/pins-supply.md`) |
 | `0x10e` | Weapon Cost Captured (229) | `[0x7d0fa8]` (`4309d4..4309f8`) | `00494750` weapon arm `494865`; `00430da0`'s tail scales the pair on an early finish and adds the leftover pool (`re/export/stage42-evidence/pins-armory-logic.md` §1); `4cf633` also adds to it (not attributed here) |
 | `0x122` | 0x3dc: Value of Controlled Victory Hexes (650); 0x3d7: Victory Points from Victory Hexes (666) (label choice `430852..430875`) | 0x3dc: `00430c70(side)`, a live scan of own non-supply VP hexes, not an accumulator (`4306ec..4306fd`); 0x3d7: `[0x7d0fb8]` pts_from_VPs (`430a00..430a3a`) | `[0x7d0fb8]`: the held-hex accrual `0045a8a0` alone (pins-vp.md §4.3) |
@@ -507,9 +507,15 @@ Other differences between the two reports: 0x3dc uses the fonts `[0x5f4128]`/`[0
 `[0x5f2904]`/`[0x5e05fc]` (`4306ff..43071f`). Only 0x3d7 draws the outcome sentence, at y `0x46` (`430b93..430c4b`,
 picked by `outcome` and `g_CampaignSideFlag`), and it stores `outcome` to `g_BattleOutcome` (`430c53`).
 
-**Port status, for the open items.** Men Deserted and Men Surrendered: the port's report reads
-`LossTotals::deserted` / `eliminated`, which the notes once tied to the `0x5e066c` and `0x5f4184` pairs. The
-original reads `0x7d0f90` / `0x7d0f98`; which port tally matches each is #227. Ending Time: the port omits the row
+**Men Deserted and Men Surrendered** (Stage 51, #227; `re/export/stage51-evidence/pins-s51-reports.md` §1). The
+trapped branch of `00498be0` tests `004748a0([0x519e70], [0x519e74])` (`498d0a`): with the attack from an adjacent
+hex it shows string 31 and adds the unit's men to Surrendered (`498d4b`), otherwise string 33 and Deserted
+(`498dbd`). `00497760`'s no-path removal runs only with g_AttackInProgress `[0x4f2794]` clear (`497b38`), so its
+test at `497bcd` always takes the Deserted add (`497c03`) and the Surrendered add (`497be8`) is dead. The port
+keeps the pairs in `LossTotals::deserted` (Deserted) and `LossTotals::eliminated` (Surrendered); the older
+`0x5e066c` / `0x5f4184` ties were wrong.
+
+**Port status, for the open items.** Ending Time: the port omits the row
 (T15-BACKLOG below). The older `_DAT_005f416c`/`4174` combined leader tally (`combat_CheckForAndReplaceLeader`
 `00423ee0`, combat.md "Leader replacement") feeds no report row.
 

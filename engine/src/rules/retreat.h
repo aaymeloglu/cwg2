@@ -63,10 +63,12 @@ bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexI
                          const RuleTables& tables);
 
 // combat_DrlResolveRetreatOrDestroy, 00498be0 (Q8), as resolveDefenderSlotOutcome runs it: findRetreatHex;
-// a result that is the unit's own hex, or none, means trapped: the unit's men go to losses.eliminated,
-// its enemy is credited their weapon cost (captureWeaponCost) and its supply, it is removed from the
-// board and its outcome code becomes 5 (498e1f). A found hex runs the found branch and moves the unit.
-// The surrender (31) vs desertion (33) text is the presenter's, keyed on start-hex adjacency (004748a0).
+// a result that is the unit's own hex, or none, means trapped: the unit's men go to losses.eliminated
+// (Men Surrendered) with the attack from an adjacent hex, else losses.deserted (Men Deserted), its enemy
+// is credited their weapon cost (captureWeaponCost) and its supply, it is removed from the board and its
+// outcome code becomes 5 (498e1f). A found hex runs the found branch and moves the unit. The surrender (31)
+// vs desertion (33) text is the presenter's: it compares the attacker's and defender's start hexes, not
+// 004748a0([0x519e70], [0x519e74]) as the tally does (#285).
 struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;

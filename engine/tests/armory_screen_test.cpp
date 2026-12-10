@@ -31,6 +31,7 @@
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/command_tent_screen.h"
+#include "shell/screens/hospital_report_screen.h"
 #include "shell_test_util.h"
 #include "ui/font_atlas.h"
 #include "ui/menu_bar.h"
@@ -1156,4 +1157,52 @@ TEST_CASE("corpus: over BULL1's own army the open selects a brigade and the firs
     const int expected = it == v.cards.end() ? -1 : int(it - v.cards.begin());
     CHECK(v.selectedCard == expected);
     CHECK(v.page == expected - expected % 12);
+}
+
+// #193: the battle menu's Hospital Report (0x9cd9, Ctrl-H) beside Weapon Purchase (0x9cd8), which shares
+// its shape (004d03b0 4d234b..4d23b1): g_IsCampaignGame, then 00486980(1); [0x4fe538] = 1 and 0x3d8.
+TEST_CASE("hospital report from the battle menu: campaign only (0041f880 greys it), the menu gates, the side's "
+          "text, and done back to the battle with no growth (00401000 cmd 3, [0x4fe538] set; #193)",
+          "[stage51][hospital]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    Prefs prefs;
+    {
+        std::unique_ptr<BattleScreen> holder;
+        BattleScreen& s = openBattle(h, holder, prefs);
+        CHECK_FALSE(s.menuBar().enabled(menu_cmd::kHospitalReport));
+        s.handleEvent(h.ctx, UiEvent::ctrl('H'));  // the handler's own g_IsCampaignGame test (4d234b)
+        CHECK_FALSE(s.overlayOpen());
+    }
+    for (const int side : {0, 1}) {
+        INFO("player side " << side);
+        h.ctx.campaign = CampaignRun{};
+        h.ctx.campaign->side = side;
+        h.ctx.campaign->report.text = {"Confederate report\n", "Union report\n"};
+        BattleModel m = makeTestModel(side);
+        m.state.currentSide = side;
+        std::unique_ptr<BattleScreen> holder;
+        BattleScreen& s = openBattle(h, holder, prefs, std::move(m));
+        CHECK(s.menuBar().enabled(menu_cmd::kHospitalReport));
+        s.handleEvent(h.ctx, UiEvent::text('h'));  // a bare H is not the accelerator
+        CHECK_FALSE(s.overlayOpen());
+        s.handleEvent(h.ctx, UiEvent::ctrl('H'));
+        auto* report = dynamic_cast<HospitalReportScreen*>(BattleScreenTestApi::overlayForTest(s));
+        REQUIRE(report != nullptr);
+        CHECK(report->text() == h.ctx.campaign->report.text[size_t(side)]);
+        // Done: no growth and no Armory. continueAfterHospitalReport would find no parked battle here and
+        // abandon the campaign.
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK_FALSE(s.overlayOpen());
+        CHECK(h.ctx.campaign.has_value());
+    }
+    {
+        h.ctx.campaign = CampaignRun{};
+        std::unique_ptr<BattleScreen> holder;
+        BattleScreen& ai = openBattle(h, holder, prefs);
+        BattleScreenTestApi::setAiSide(ai, BattleScreenTestApi::modelForTest(ai).state.currentSide, true);
+        ai.handleEvent(h.ctx, UiEvent::ctrl('H'));  // 00486980(1) refuses it on the computer's half
+        CHECK_FALSE(ai.overlayOpen());
+    }
+    h.ctx.campaign.reset();
 }

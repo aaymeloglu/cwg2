@@ -181,7 +181,7 @@ int campaignGrade(const CampaignRun& run) {
 
 CampaignSave campaignSaveOf(const CampaignRun& run) {
     return CampaignSave{run.info.fileName, run.side, run.battleNum, run.currentStem, run.history, run.killed,
-                        run.wounded,       run.vp,   false,         run.army};
+                        run.wounded,       run.vp,   false,         run.army,        run.report.text};
 }
 
 CampaignRun resumeCampaign(CampaignFiles files, const CampaignSave& saved) {
@@ -197,6 +197,7 @@ CampaignRun resumeCampaign(CampaignFiles files, const CampaignSave& saved) {
     run.vp = saved.vp;
     run.resumeAtResult = saved.atBattleEnd;
     run.army = saved.army;
+    run.report.text = saved.reportText;
     return run;
 }
 

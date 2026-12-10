@@ -25,6 +25,7 @@
 #include "shell/screens/armory_screen.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/command_tent_screen.h"
+#include "shell/screens/hospital_report_screen.h"
 #include "shell/screens/load_save_screen.h"
 
 namespace cwg2 {
@@ -641,6 +642,21 @@ void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
     overlay_ = std::move(armory);
 }
 
+void BattleScreen::openHospitalReport(AppContext& ctx) {
+    // 0x9cd9 sets [0x4fe538] = 1 and enters 0x3d8 (4d238f..4d2399). 004013b0 reads g_CampaignSideFlag's
+    // "%s%d.txt", the file the last interlude's 004ab480 wrote; the port keeps that text in
+    // CampaignRun::report, which the campaign save carries. Before the first interlude it is empty.
+    const std::string& text = ctx.campaign->report.text[size_t(campaignSideFlag())];
+    auto report = std::make_unique<HospitalReportScreen>(text);
+    // Done (00401000 cmd 3 with [0x4fe538] set) leaves through 004ddd40 back to the battle: kClose
+    // restores the battle's palette and music.
+    report->setOnDone([this](AppContext&) { pendingOverlay_ = OverlayTransition::kClose; });
+    report->enter(ctx);
+    // state_ChangePhase(0x3d8) plays id 12 (Grace), as in the interlude (0043cce0).
+    playMusic(ctx, musicFileForId(12));
+    overlay_ = std::move(report);
+}
+
 std::optional<std::string> BattleScreen::requireScenarioStem(AppContext& ctx) const {
     std::string stem = model_.set.manifestPath.stem().string();
     if (stem.empty()) {
@@ -863,6 +879,11 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             // 0x9cd8 (004d03b0, bytes 4d22e4..4d233c): 00486980(1) refuses it as the tent's command is
             // refused, silently (004869b0's SFX 0x41b is a dead row). Done returns to the battle (AS §6.2).
             if (!campaignSideMenuRefused()) openArmory(ctx, OverlayTransition::kClose);
+            break;
+        case menu_cmd::kHospitalReport:
+            // 0x9cd9 (004d03b0, 4d234b..4d23b1): the handler's own g_IsCampaignGame test (4d234b), then
+            // 00486980(1) (4d2358) as 0x9cd8.
+            if (ctx.campaign && !campaignSideMenuRefused()) openHospitalReport(ctx);
             break;
         case menu_cmd::kSaveGame:
             // spec M1: quick-save to the battle's current name; falls into
@@ -2046,6 +2067,8 @@ void BattleScreen::enter(AppContext& ctx) {
                     menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit, menu_cmd::kSkipUnit,
                     menu_cmd::kCenterOnUnit})
         menuBar_.setEnabled(cmd, true);
+    // 0041f880: EnableMenuItem(0x9cd9, g_IsCampaignGame == 0) greys Hospital Report outside a campaign.
+    menuBar_.setEnabled(menu_cmd::kHospitalReport, ctx.campaign.has_value());
     menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
 
     // Screens invariant: resolve against whatever palette the caller left
@@ -2372,6 +2395,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
                 // Ctrl+W, 0x9cd8 Weapon Purchase Screen (#219): the menu item's own
                 // command, AI-half refusal included.
                 dispatchMenuCommand(ctx, menu_cmd::kWeaponPurchase);
+                break;
+            case 'H':
+                // Ctrl+H, 0x9cd9 Hospital Report (#193; accel_107): the menu item's own gates.
+                dispatchMenuCommand(ctx, menu_cmd::kHospitalReport);
                 break;
             default:
                 break;

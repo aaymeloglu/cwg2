@@ -393,6 +393,7 @@ TEST_CASE("00497760 early delete at half start: notice 255, off the field, Weapo
     CHECK(b.state.losses.weaponCostCaptured == std::array<int, 2>{0, 7 * (400 / 8)});
     CHECK(b.state.losses.supplyCaptured == std::array<int, 2>{});
     CHECK(b.state.losses.eliminated == std::array<int, 2>{});
+    CHECK(b.state.losses.deserted == std::array<int, 2>{});
     CHECK(b.at(u).supply == 6);
     CHECK(b.at(u).mp == 4);  // the early delete stores no MP
 }
@@ -425,7 +426,7 @@ TEST_CASE("00497760 early delete inside an attack: deferred to the attack's tail
 }
 
 TEST_CASE("00497760 no-path removal at half start: notice 167 for [0x4ed15c]'s side, supply and men/2 captured, "
-          "its own men tallied (DEVIATION #226)", "[stage44]") {
+          "its own men tallied as Men Deserted (497c03, #227; DEVIATION #226)", "[stage44]") {
     for (const int side : {0, 1}) {
         INFO("side " << side);
         BodyBoard b;
@@ -444,11 +445,12 @@ TEST_CASE("00497760 no-path removal at half start: notice 167 for [0x4ed15c]'s s
             CHECK(r.notices[0].titleStringId == 382);
             CHECK(r.notices[0].audience == 2);
         }
-        std::array<int, 2> eliminated{}, supply{}, cost{};
-        eliminated[size_t(side)] = 400;
+        std::array<int, 2> deserted{}, supply{}, cost{};
+        deserted[size_t(side)] = 400;
         supply[size_t(1 - side)] = supplyCredit(400, 5);
         cost[size_t(1 - side)] = 7 * (400 / 2);
-        CHECK(b.state.losses.eliminated == eliminated);
+        CHECK(b.state.losses.deserted == deserted);
+        CHECK(b.state.losses.eliminated == std::array<int, 2>{});  // 497be8 is dead
         CHECK(b.state.losses.supplyCaptured == supply);
         CHECK(r.supplyCaptured == supplyCredit(400, 5));
         CHECK(b.state.losses.weaponCostCaptured == cost);
@@ -485,6 +487,7 @@ TEST_CASE("00497760 with no path inside an attack takes the flight: no move, his
     CHECK(b.state.losses.supplyCaptured == std::array<int, 2>{0, supplyCredit(400, 5)});
     CHECK(b.at(u).outcomeCode == kOutcomeRouted);
     CHECK(b.state.losses.eliminated == std::array<int, 2>{});
+    CHECK(b.state.losses.deserted == std::array<int, 2>{});
 }
 
 TEST_CASE("00497760 tail: a mode-1 unit next to its partner after the flight drops to mode 2 with no target", "[stage44]") {

@@ -277,9 +277,10 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
 
     // Trapped (Q8): removed (004974c0), +0xac 5 (498e1f; slot outcome 5 at 498e3b
     // keeps 00497760 from running). The presenter picks string 31 (adjacent) or 33
-    // from the start hexes (battle_screen.cpp trapped-notice block). Both tallies
-    // stay in losses.eliminated: Q8's 0x7d0f98 / 0x7d0f90 are not the accumulators
-    // state.md maps to the report rows.
+    // from the start hexes (battle_screen.cpp trapped-notice block). The men go to the
+    // report's Men Surrendered when 004748a0([0x519e70], [0x519e74]) finds the attack hex
+    // adjacent (498d4b, 0x7d0f98: losses.eliminated), else to Men Deserted (498dbd,
+    // 0x7d0f90: losses.deserted); the same test picks the capture mode (trappedCaptureMode).
     // DEVIATION (#64, original defect, not ported): the trapped path has no +0xbc store
     // and sets no out flag, so in a held Charge's exchange 2 the original has the unit
     // fight again at full men, be resolved again and, with slot 2 and a found hex, come
@@ -289,10 +290,11 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // +0x8c reads -1 (BattleState::recordHexId, #91). The original's re-resolved slot can be trapped
     // again and credit its weapon cost and its supply a second time at 498dc8; the port credits both once (below).
     // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
-    state.losses.eliminated[size_t(unit.side)] += unit.men;
+    const WeaponCapture captureMode = trappedCaptureMode(targetHex, attackFromHex);
+    auto& tally = captureMode == WeaponCapture::kHalfMen ? state.losses.eliminated : state.losses.deserted;
+    tally[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
-    captureWeaponCost(state, unitIdx, unit.men, trappedCaptureMode(targetHex, attackFromHex),
-                      t.weapons);  // on the men before the zero below
+    captureWeaponCost(state, unitIdx, unit.men, captureMode, t.weapons);  // on the men before the zero below
     // 00494750(unit, supply, 1, mode, 0) (498dc8, ungated): the whole supply, on the men before the zero; the
     // supply itself is left as it is.
     result.supplyCaptured = captureSupply(state, unitIdx, unit.supply, t.weapons);

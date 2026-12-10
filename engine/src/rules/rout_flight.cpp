@@ -253,9 +253,11 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
         if (side == noticeSide(state)) out.notices.push_back({kRoutNoPathId, kNoticeTitleId, 2, side});
         const int supply = unit.supply;  // 497bc3 / 497bc5
         unit.supply = 0;
+        // Men Deserted (497c03, 0x7d0f90): g_AttackInProgress is clear here (497b38), so 497bcd always
+        // skips the Men Surrendered add (497be8).
         // DEVIATION (#226, original defect, not ported): 497c03 adds roster record `side`'s men
-        // (unit[side].+0xbc); the port adds this unit's, to 00498be0's tally.
-        state.losses.eliminated[size_t(side)] += unit.men;
+        // (unit[side].+0xbc); the port adds this unit's.
+        state.losses.deserted[size_t(side)] += unit.men;
         // 497c21, behind [0x4f9ef8] == 0. Port bound: [0x4f9ef8] is the last 0048e740's stale friendly-fire
         // flag, taken as 0 at half start. 00494750(unit, supply, 1, 2, mode): the supply, and Weapon Cost x
         // trunc(men/2), on the men before the zero.
