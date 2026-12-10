@@ -1,4 +1,4 @@
-== 2026-12-10 10:00 at ce0bcd9: every mutant
+== 2026-12-10 10:00 at ce0bcd9 plus the uncommitted #193 tree (committed as 7df8dd4): every mutant
 baseline [stage51],[stage44]: 68 test cases pass
 baseline [stage51]: 3 test cases pass
 baseline [stage51],[save]: 42 test cases pass
@@ -19,7 +19,7 @@ save-newline-not-escaped: killed by save_file_test.cpp
 save-newline-not-unescaped: killed by save_file_test.cpp
 resume-drops-text: SURVIVED
 saveof-drops-text: SURVIVED
-== 2026-12-10 10:01 at ce0bcd9: resume-drops-text saveof-drops-text save-text0-not-written
+== 2026-12-10 10:01 at ce0bcd9 plus the uncommitted #193 tree (committed as 7df8dd4): resume-drops-text saveof-drops-text save-text0-not-written
 baseline [stage51],[save],[stage39]: 60 test cases pass
 resume-drops-text: killed by save_file_test.cpp
 saveof-drops-text: killed by save_file_test.cpp

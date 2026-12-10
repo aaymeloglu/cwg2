@@ -1171,7 +1171,7 @@ TEST_CASE("hospital report from the battle menu: campaign only (0041f880 greys i
         std::unique_ptr<BattleScreen> holder;
         BattleScreen& s = openBattle(h, holder, prefs);
         CHECK_FALSE(s.menuBar().enabled(menu_cmd::kHospitalReport));
-        s.handleEvent(h.ctx, UiEvent::ctrl('H'));  // the accelerator bypasses the greyed item
+        s.handleEvent(h.ctx, UiEvent::ctrl('H'));  // the handler's own g_IsCampaignGame test (4d234b)
         CHECK_FALSE(s.overlayOpen());
     }
     for (const int side : {0, 1}) {

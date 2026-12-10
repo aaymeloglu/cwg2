@@ -881,8 +881,8 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             if (!campaignSideMenuRefused()) openArmory(ctx, OverlayTransition::kClose);
             break;
         case menu_cmd::kHospitalReport:
-            // 0x9cd9 (004d03b0, 4d234b..4d23b1): g_IsCampaignGame, then 00486980(1) as 0x9cd8; Ctrl-H
-            // reaches here with the item greyed, so the handler tests the campaign itself.
+            // 0x9cd9 (004d03b0, 4d234b..4d23b1): the handler's own g_IsCampaignGame test (4d234b), then
+            // 00486980(1) (4d2358) as 0x9cd8.
             if (ctx.campaign && !campaignSideMenuRefused()) openHospitalReport(ctx);
             break;
         case menu_cmd::kSaveGame:
