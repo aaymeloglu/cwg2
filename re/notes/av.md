@@ -51,7 +51,14 @@ Three playback channels:
    `g_MusicDescTable` (`00516d3c`, loaded by `audio_LoadMusicTable 004aec30`),
    round-robins multi-tune entries, streams via `audio_PlayMusicFile`
    (`004b0060`, same timer pump). `audio_MusicIdlePump` (`004afef0`, ~40 idle
-   /wait-loop callers) restarts music when the stream channel goes idle.
+   /wait-loop callers) restarts music when the stream channel goes idle: it
+   resets `g_CurrentMusicId` to 99999 and re-asks the same id, so a remapped
+   id is remapped again at every tune's end. `004aff50` returns early for an
+   id equal to `g_CurrentMusicId`, before the remap. The day id 0x13 remaps
+   (Historical) on `g_CurrentPlayer` in hotseat, else `g_CampaignSideFlag`:
+   in hotseat a half start in the same period lets the tune finish and the
+   next comes from the new current player's family (Stage 48, #159; port:
+   `MusicPlayer::continueWithList`).
    `audio_PauseMusic`/`audio_ResumeMusic` (`004b0d30`/`004b0d80`) bracket
    video playback.
 
