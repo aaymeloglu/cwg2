@@ -1,0 +1,8 @@
+== 2026-12-09 19:02 at 9b24fa3: every mutant
+baseline [charge-153]: 5 test cases pass
+ranged-ladder-clears: killed by charge_screen_test.cpp (#153 [RE 00490430, 0048e740:39]: a refused ranged or indirec)
+night-keeps: killed by charge_screen_test.cpp (#153 [RE 00491260:24, 4912b1..4912d9]: the melee ladder's ni)
+code6-clears: killed by charge_screen_test.cpp (#153 [RE 00491260 rung 8, 49149d..4914b2]: code 6 keeps the )
+order-entry-clear-restored: killed by charge_screen_test.cpp (#153 [RE 00490430, 0048e740:39]: a refused ranged or indirec; #153 [RE 00491260 rung 8, 49149d..4914b2]: code 6 keeps the ; #153 [RE 00491260 rungs 2/3, code 1]: a no-path refusal keep; [INV] No on the charge confirm leaves state byte-unchanged, )
+indirect-entry-clear-restored: killed by charge_screen_test.cpp (#153 [RE 00490430, 0048e740:39]: a refused ranged or indirec)
+declined-confirm-keeps: killed by charge_screen_test.cpp ([INV] No on the charge confirm leaves state byte-unchanged, )

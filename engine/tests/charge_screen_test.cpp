@@ -720,7 +720,7 @@ void dismissModals(BattleScreen& s, AppContext& ctx) {
 }  // namespace
 
 TEST_CASE("#153 [RE 00491260 rung 8, 49149d..4914b2]: code 6 keeps the armed flag, so every retry is refused "
-          "until the player disarms; then the attack goes in uncharged") {
+          "until the player disarms; then the attack goes in uncharged", "[charge-153]") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     // stat9=90: a free Charge on 00464a70 alone; supply 1 fails rung 8 for an armed Charge only.
     BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/1),
@@ -750,7 +750,7 @@ TEST_CASE("#153 [RE 00491260 rung 8, 49149d..4914b2]: code 6 keeps the armed fla
 }
 
 TEST_CASE("#153 [RE 00491260 rungs 2/3, code 1]: a no-path refusal keeps the flag; the next icon click "
-          "disarms") {
+          "disarms", "[charge-153]") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     BattleScreen s(makeChargeableAttackModel());
     enterAndDismissTurnModal(s, h.ctx);
@@ -769,7 +769,7 @@ TEST_CASE("#153 [RE 00491260 rungs 2/3, code 1]: a no-path refusal keeps the fla
 }
 
 TEST_CASE("#153 [RE 00491260:24, 4912b1..4912d9]: the melee ladder's night refusal clears the flag and "
-          "leaves the row set") {
+          "leaves the row set", "[charge-153]") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     BattleModel m = makeChargeableAttackModel();
     m.state.turn = 3;
@@ -785,7 +785,7 @@ TEST_CASE("#153 [RE 00491260:24, 4912b1..4912d9]: the melee ladder's night refus
 }
 
 TEST_CASE("#153 [RE 00490430, 0048e740:39]: a refused ranged or indirect order keeps the armed flag, even on "
-          "a code the melee ladder would clear on") {
+          "a code the melee ladder would clear on", "[charge-153]") {
     for (const char* indirect : {"0", "2"}) {
         DYNAMIC_SECTION("Indirect?=" << indirect) {
             Harness h(std::string("ID\tFull Supply\tSupply Cost\tRange\tIndirect?\r\n501\t8\t5\t5\t") + indirect +
@@ -948,7 +948,7 @@ TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credi
     CHECK(charge.back().find("cost=60") != std::string::npos);
 }
 
-TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged, logs nothing and clears the armed flag") {
+TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged, logs nothing and clears the armed flag", "[charge-153]") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     TempDir logDir("charge_screen_no");
     const fs::path logPath = logDir / "combat.log";
