@@ -57,14 +57,20 @@ public:
     SfxPlayer(const SfxPlayer&) = delete;
     SfxPlayer& operator=(const SfxPlayer&) = delete;
 
-    void play(const std::string& wavName);  // fire-and-forget; no-op if disabled
+    // 004af510 with loop count 1: ends `wavName`'s voices first (004af510's own 004af5f0 call, 4af545), so a
+    // restart cuts the earlier copy off. Fire-and-forget; no-op if disabled.
+    void play(const std::string& wavName);
     // 004af510 with loop count 0 (AIL_set_sample_loop_count: repeat until ended), the executor's walk voice
-    // (0045c1e0 45c3e8): ends `wavName`'s voices first (004af510's own 004af5f0 call), then repeats it
-    // until stop(wavName), or for at most `maxSeconds` when given.
+    // (0045c1e0 45c3e8): ends `wavName`'s voices first, as play() does, then repeats it until stop(wavName),
+    // or for at most `maxSeconds` when given.
     void playLooped(const std::string& wavName, std::optional<double> maxSeconds = std::nullopt);
-    // 004af5f0: ends every voice playing `wavName`. The original keys slots by SOUNDFX row id; the port keys
-    // them by filename, so two rows sharing a file (HQ_Mv.wav for 2001..2004) count as one here.
+    // 004af5f0: ends every voice playing `wavName`. Port bound: the original keys slots by SOUNDFX row id; the
+    // port keys them by filename, so rows sharing a file (21 files do, e.g. HQ_Mv.wav for 2001..2004) count as
+    // one here, and a start of one cuts a copy of another.
     void stop(const std::string& wavName);
+    // 004af7b0 -> 004af630 (audio_StopSfxAll): ends every voice. video_EnterVideoMode (00403aa0) calls it as
+    // a clip queue starts (403d37).
+    void stopAll();
     void pump();  // call once per frame: mix active voices into the device queue
     void setEnabled(bool on);
     bool enabled() const { return enabled_; }
@@ -99,17 +105,19 @@ public:
     static std::vector<uint8_t> takeLooped(const std::vector<uint8_t>& samples, std::size_t& cursor,
                                            std::size_t& budgetBytes, std::size_t chunkBytes);
 
-    // Test seams, no device needed: start a decoded voice directly (play()'s slot step), and ask whether
-    // a voice of that name is still playing.
+    // Test seams, no device needed: start a decoded voice directly (play()'s slot step, stop-first
+    // included), and ask whether, or how many, voices of that name are still playing.
     void startForTest(const std::string& wavName, std::vector<uint8_t> samples, bool loop) {
         WavSound sound;
         sound.samples = std::move(samples);
         start(wavName, std::move(sound), loop, loop ? kUnbounded : 0);
     }
-    bool activeForTest(const std::string& wavName) const {
+    bool activeForTest(const std::string& wavName) const { return activeCountForTest(wavName) > 0; }
+    int activeCountForTest(const std::string& wavName) const {
+        int n = 0;
         for (const Voice& v : voices_)
-            if (v.name == wavName && v.active()) return true;
-        return false;
+            if (v.name == wavName && v.active()) ++n;
+        return n;
     }
 
 private:
@@ -119,6 +127,9 @@ private:
     void skipFile(const std::string& wavName, const std::string& reason);
     // play()'s load/convert/device steps: the decoded sound, or nullopt (logged; skipped or disabled).
     std::optional<WavSound> load(const std::string& wavName);
+    // The slot step of 004af510, shared by play() and playLooped(): ends `wavName`'s voices (004af5f0), then
+    // takes a free slot or steals the oldest. The original stops before its load; a voice of a name exists
+    // here only after that name loaded, so stopping after the load ends the same voices.
     void start(const std::string& wavName, WavSound sound, bool loop, std::size_t loopBudgetBytes);
 
     struct Voice {

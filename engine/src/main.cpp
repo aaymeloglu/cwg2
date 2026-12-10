@@ -1060,16 +1060,9 @@ int main(int argc, char** argv) {
         //     cursor across the clip, matching the original's instant
         //     audio_PauseMusic/audio_ResumeMusic bracket (av.md's
         //     video-mode contract) instead of merely approximating it.
-        //   - SFX quiet: no explicit stop-all call exists (SfxPlayer's own
-        //     interface is play()/setEnabled(), no "stop every active
-        //     voice"). playSmk blocks the WHOLE app loop for the clip's
-        //     duration (this function's own header citation), so
-        //     ctx.sfx->pump() never runs while it plays -- already-queued
-        //     SFX bytes drain from the device and go quiet on their own
-        //     within one refill window (~250ms, music_player.h), without
-        //     this seam needing to invent a new stop-all primitive. Music
-        //     itself no longer relies on this drain -- pause() halts its
-        //     device outright (music_player.h's own citation).
+        //   - SFX quiet: BattleScreen::playCombatClips calls SfxPlayer::
+        //     stopAll() before the first clip (00403aa0 403d37,
+        //     audio_StopSfxAll), so no voice resumes after the clip.
         //   - palette snapshot/grayscale/bezel-composite: NOT replicated.
         //     The original paints its video window over a live 8bpp indexed
         //     framebuffer it must snapshot, grayscale, and restore
@@ -1120,6 +1113,18 @@ int main(int argc, char** argv) {
                           /*nativeSize=*/true, /*scale=*/1);
 
             if (ctx.music) ctx.music->resume();
+        };
+
+        // The hold before a clip queue (#300, screen.h): the music and SFX
+        // keep pumping, at the main loop's own pump order, while nothing is
+        // drawn.
+        ctx.holdAudio = [&music, &sfx](double seconds) {
+            const Uint64 end = SDL_GetTicks64() + Uint64(std::max(0.0, seconds) * 1000.0);
+            while (SDL_GetTicks64() < end) {
+                music.pump();
+                sfx.pump();
+                SDL_Delay(5);
+            }
         };
 
         // Load persisted options (missing/malformed -> captured defaults); the

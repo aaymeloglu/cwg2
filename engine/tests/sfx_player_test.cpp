@@ -68,11 +68,10 @@ TEST_CASE("takeLooped wraps a looping voice to its start and spends a bounded bu
     CHECK(SfxPlayer::takeLooped({}, c0, b0, 4).empty());
 }
 
-TEST_CASE("stop ends every voice of that name and leaves the others (#262)", "[stage53]") {
+TEST_CASE("stop ends the voice of that name and leaves the others (#262)", "[stage53]") {
     // [RE 004af080 -> 004af5f0] the stop ends each slot holding the row; the port keys slots by filename.
     SfxPlayer p(std::filesystem::path{});
     p.startForTest("Inf_Mv_N.wav", {1, 2, 3}, /*loop=*/true);
-    p.startForTest("Inf_Mv_N.wav", {1, 2, 3}, /*loop=*/false);
     p.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
     REQUIRE(p.activeForTest("Inf_Mv_N.wav"));
     p.stop("Inf_Mv_N.wav");
@@ -80,6 +79,34 @@ TEST_CASE("stop ends every voice of that name and leaves the others (#262)", "[s
     CHECK(p.activeForTest("Atk.wav"));
     p.stop("Missing.wav");  // no such voice: nothing happens
     CHECK(p.activeForTest("Atk.wav"));
+}
+
+TEST_CASE("#298: a start ends the copy of the same sound already playing, one-shot or looped", "[stage55]") {
+    // [RE 004af510 4af544..4af545] audio_StartSample calls 004af5f0(row) before it loads and starts the row,
+    // so one row never sounds twice at once. The port keys by filename.
+    SfxPlayer p(std::filesystem::path{});
+    p.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    p.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);  // two attacks back to back: the voice restarts
+    CHECK(p.activeCountForTest("Atk.wav") == 1);
+    p.startForTest("Inf_Rt.wav", {1, 2, 3}, /*loop=*/true);
+    p.startForTest("Inf_Rt.wav", {1, 2, 3}, /*loop=*/true);
+    CHECK(p.activeCountForTest("Inf_Rt.wav") == 1);
+    // Another sound is left alone, and four starts of one sound never fill the four slots.
+    CHECK(p.activeCountForTest("Atk.wav") == 1);
+    for (int i = 0; i < 4; ++i) p.startForTest("Butpress.wav", {1, 2, 3}, /*loop=*/false);
+    CHECK(p.activeCountForTest("Butpress.wav") == 1);
+    CHECK(p.activeCountForTest("Atk.wav") == 1);
+    CHECK(p.activeCountForTest("Inf_Rt.wav") == 1);
+}
+
+TEST_CASE("#300: stopAll ends every voice, as video-mode entry does", "[stage55]") {
+    // [RE 00403aa0 403d37 -> 004af7b0 -> 004af630] audio_StopSfxAll ends all four slots.
+    SfxPlayer p(std::filesystem::path{});
+    p.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    p.startForTest("Inf_Rt.wav", {1, 2, 3}, /*loop=*/true);
+    p.stopAll();
+    CHECK_FALSE(p.activeForTest("Atk.wav"));
+    CHECK_FALSE(p.activeForTest("Inf_Rt.wav"));
 }
 
 TEST_CASE("resample decimates by an integer downsample ratio") {

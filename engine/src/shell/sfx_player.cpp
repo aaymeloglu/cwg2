@@ -77,7 +77,7 @@ void SfxPlayer::setEnabled(bool on) {
     enabled_ = on;
     if (!on) {
         out_.reset();
-        for (auto& v : voices_) v = Voice{};
+        stopAll();
     }
 }
 
@@ -139,6 +139,7 @@ std::optional<WavSound> SfxPlayer::load(const std::string& wavName) {
 }
 
 void SfxPlayer::start(const std::string& wavName, WavSound sound, bool loop, std::size_t loopBudgetBytes) {
+    stop(wavName);  // 004af510 4af545: 004af5f0 before the slot is taken
     std::array<bool, kVoiceSlots> busy{};
     std::array<std::uint64_t, kVoiceSlots> age{};
     for (std::size_t i = 0; i < kVoiceSlots; ++i) {
@@ -159,7 +160,6 @@ void SfxPlayer::play(const std::string& wavName) {
 }
 
 void SfxPlayer::playLooped(const std::string& wavName, std::optional<double> maxSeconds) {
-    stop(wavName);
     std::optional<WavSound> sound = load(wavName);
     if (!sound) return;
     const std::size_t budget =
@@ -170,6 +170,10 @@ void SfxPlayer::playLooped(const std::string& wavName, std::optional<double> max
 void SfxPlayer::stop(const std::string& wavName) {
     for (Voice& v : voices_)
         if (v.name == wavName) v = Voice{};
+}
+
+void SfxPlayer::stopAll() {
+    for (Voice& v : voices_) v = Voice{};
 }
 
 std::vector<uint8_t> SfxPlayer::takeLooped(const std::vector<uint8_t>& samples, std::size_t& cursor,
