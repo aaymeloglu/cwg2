@@ -1315,9 +1315,14 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
     // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice
     // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
-    // path has more than one entry (45c37f: a move to another hex; the port computes no path). Port bound:
-    // across several defender slots the moves' voices all come before the flights', not interleaved per slot.
-    for (const int unitIdx : result.retreatMoves) input_.playUnitVoice(unitIdx, SoundFxAction::kRout);
+    // path has more than one entry (45c37f: a move to another hex). Then each step that leaves the viewport
+    // re-centres on its hex (45c68b / 45c829: 00451d30 and 004b79b0, the fog test, which passes for every unit
+    // here; #260); 0044d710 has no centre before the walk. Port bound: across several defender slots the
+    // moves come before the flights, not interleaved per slot.
+    for (const RetreatMove& move : result.retreatMoves) {
+        input_.playUnitVoice(move.unitIdx, SoundFxAction::kRout);
+        for (const int hexId : move.hexes) recenterCameraIfHexOutsideViewport(hexId);
+    }
     presentRoutFlights(result.routFlights);
     playCombatClips(ctx, result);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's

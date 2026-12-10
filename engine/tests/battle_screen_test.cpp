@@ -2354,12 +2354,47 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     AttackResult moved;
     moved.ok = true;
     moved.defenderCasualties = 1;
-    moved.retreatMoves = {1};
+    moved.retreatMoves = {RetreatMove{1, {506}}};
     s.presentAttackResult(h.ctx, moved);
     CHECK(voices() == 4);
     moved.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
     s.presentAttackResult(h.ctx, moved);
     CHECK(voices() == 6);
+}
+
+TEST_CASE("#260: a retreat move re-centres on each stepped hex that leaves the view, with no centre before "
+          "the walk [RE 45c68b..45c6c7, 45c829..45c865, 0044d710]",
+          "[stage53]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const auto scroll = [&] { return std::pair{s.camera()->scrollCol(), s.camera()->scrollRow()}; };
+    const int far = 1818, nearFar = 1717, start = 505;
+    const auto centreOn = [&](int hex) {  // a flight with no stop hex only centres (497d3d)
+        BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, hex, kNoFleeTarget, hex}});
+        return scroll();
+    };
+    const auto onFar = centreOn(far);
+    const auto onNearFar = centreOn(nearFar);
+    REQUIRE(onNearFar != onFar);
+    const auto onStart = centreOn(start);
+    REQUIRE(onStart != onFar);
+
+    const auto retreat = [&](std::vector<int> hexes) {
+        AttackResult r;
+        r.ok = true;
+        r.defenderCasualties = 1;
+        r.retreatMoves = {RetreatMove{1, std::move(hexes)}};
+        s.presentAttackResult(h.ctx, r);
+        return scroll();
+    };
+    // A walk that stays inside the view: no centre (0044d710 has none of its own before the walk).
+    CHECK(retreat({506}) == onStart);
+    // Each step is tested in turn: `far` leaves the view and is centred on; `nearFar` is then inside it.
+    // An end-hex-only follow would have centred on `nearFar`.
+    centreOn(start);
+    CHECK(retreat({506, far, nearFar}) == onFar);
 }
 
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "

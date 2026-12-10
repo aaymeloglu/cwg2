@@ -269,7 +269,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
         // found-branch effects above, and the Rout voice (45c3e0, inside the n >= 2 arm) does not play.
         const int origin = unit.hexId;
         result.walked = walkFleePath(state, unitIdx, *hex, t, FleeAttackHexes{attackFromHex, targetHex},
-                                     FleeMode::kRetreat) != origin;
+                                     FleeMode::kRetreat, &result.walkedHexes) != origin;
         result.retreated = true;
         result.destinationHexId = *hex;
         return result;

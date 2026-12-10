@@ -949,6 +949,14 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
 MoraleOutcome predictDefenderPreFire(const BattleState& state, int unitIdx, int opponentIdx, const RuleTables& tables,
                                      int difficulty, bool charge, bool coverRearState);
 
+// One 00498be0 found-branch move (0044d710 -> 0045c1e0, 44d785), for presentation: the unit and the hexes
+// it stepped into, in order (RetreatResolution::walkedHexes).
+struct RetreatMove {
+    int unitIdx = -1;
+    std::vector<int> hexes;
+    bool operator==(const RetreatMove&) const = default;
+};
+
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
 // Order: (1) rear-attack determination; (2) for EACH defender occupying the
@@ -1002,8 +1010,8 @@ struct AttackResult {
     std::vector<RoutFlight> routFlights;
     // The defenders 00498be0's found branch moved this attack, in call order: its 0044d710 runs 0045c1e0
     // with fleeing_unit 1 (44d785), which plays the Rout voice (45c3e0..45c3f3; #235) when its flee flood
-    // has a path (#266). Presentation.
-    std::vector<int> retreatMoves;
+    // has a path (#266) and re-centres on each stepped hex that is off screen (#260). Presentation.
+    std::vector<RetreatMove> retreatMoves;
     // count of leader-casualty rolls that landed at all, INCLUDING the 61-99
     // "no effect, no notice" band (combat.md's leader-replacement section) --
     // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS
