@@ -51,14 +51,16 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
 }  // namespace
 
 std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
-                                     int maxDist) {
-    int best = -1, bestDist = INT_MAX;
+                                     int maxDist, int tieHex) {
+    int best = -1, bestDist = INT_MAX, bestTie = INT_MAX;
     for (const auto& [hex, cost] : range) {
         (void)cost;
         const int d = hexDistance(hex, toHex);
         if (d < minDist || d > maxDist) continue;
-        if (d < bestDist || (d == bestDist && hex < best)) {
+        const int t = hexDistance(hex, tieHex);
+        if (d < bestDist || (d == bestDist && (t < bestTie || (t == bestTie && hex < best)))) {
             bestDist = d;
+            bestTie = t;
             best = hex;
         }
     }
@@ -347,7 +349,7 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
             if (r.ok) return;
         }
         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
-        if (tryRelocate(ctx, unitIdx)) return;
+        if (tryRelocate(ctx, unitIdx, targetHex)) return;
         if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
         return;
     }
@@ -355,7 +357,7 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
     // Not an attack target -- move toward it (the "shared move/attack tail"'s
     // OTHER half, ai.md's own "walk toward the target" framing).
     if (issueMove(targetHex / 100, targetHex % 100).ok) return;
-    if (const std::optional<int> step = closestReachableHexToward(targetHex))
+    if (const std::optional<int> step = closestReachableHexToward(targetHex, unit->hexId))
         if (issueMove(*step / 100, *step % 100).ok) return;
     if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
 }
@@ -387,7 +389,7 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
     return false;
 }
 
-bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
+bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx, int targetHex) {
     (void)ctx;
     const BattleState& state = screen_.model().state;
     const BattleUnit* unit = liveUnit(state, unitIdx);
@@ -398,8 +400,9 @@ bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
     if (!range) return false;
 
     // The nearest reachable hex 1 or 2 hexes out [RE ai.md 0x75: "rings outward (1-2 hexes) for a free
-    // legal hex"]; ties to the lowest hex id (nearestHexInRange, #267).
-    const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2);
+    // legal hex"]; ties to the one nearest the order's target, then the lowest hex id (nearestHexInRange,
+    // #267).
+    const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2, targetHex);
     return best && issueMove(*best / 100, *best % 100).ok;
 }
 
@@ -446,10 +449,11 @@ int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
     return best >= 0 ? best : targetHex;
 }
 
-std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex) const {
+std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex, int fromHex) const {
     const auto* range = screen_.devMoveRangePtr();
     if (!range) return std::nullopt;
-    return nearestHexInRange(*range, targetHex, 0, INT_MAX);  // ties to the lowest hex id (#267)
+    // Ties to the hex nearest the unit's own, then the lowest hex id (nearestHexInRange, #267).
+    return nearestHexInRange(*range, targetHex, 0, INT_MAX, fromHex);
 }
 
 void AiTurnDriver::dismissIncomingHandoverModal(AppContext& ctx) {

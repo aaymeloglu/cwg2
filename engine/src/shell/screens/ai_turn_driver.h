@@ -281,13 +281,15 @@ namespace cwg2 {
 // is itself gated on `!aiControlsCurrentSide()` so it never stomps this
 // hint back mid-half in the other direction).
 // The hex of `range` (a move range: hex id -> cost) nearest `toHex`, at a distance in [minDist, maxDist];
-// nullopt if none. Equally near hexes go to the lowest hex id (#267), so the pick does not depend on the
-// map's iteration order. The two driver fallbacks that use it (closestReachableHexToward, tryRelocate) are
-// port stand-ins with no live counterpart in the original's scan order: the DRL funnel walks toward its
-// target through 00498000 (#230) and repositions through 00435700; FUN_004c3570's ring scan belongs to the
-// legacy executor 004c0be0 (it reads g_UnitBattleData), not the DRL one.
+// nullopt if none. Equally near hexes go to the one nearest `tieHex`, then to the lowest hex id (#267), so
+// the pick does not depend on the map's iteration order. A stable stand-in until #230: the two driver
+// fallbacks that use it (closestReachableHexToward, tryRelocate) have no scan order in the original to
+// copy. The DRL funnel walks toward its target through 00498000 (#230) and repositions through 00435700;
+// FUN_004c3570's ring scan belongs to the legacy executor 004c0be0 (it reads g_UnitBattleData). The hex id
+// alone is no neutral key: a one-hex ring tie then always goes one column west, and the AI's armies drift
+// apart (Stage 54 evidence, re/export/stage54-evidence/).
 std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
-                                     int maxDist);
+                                     int maxDist, int tieHex);
 
 class AiTurnDriver {
 public:
@@ -424,14 +426,15 @@ private:
     void dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex, bool selected = false);
     // 0x72 analog: try attacking one of targetHex's own 6 neighbors.
     bool tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex);
-    // 0x75 analog: ring outward from the unit's own hex for a reachable move.
-    bool tryRelocate(AppContext& ctx, int unitIdx);
+    // 0x75 analog: ring outward from the unit's own hex for a reachable move; ties toward targetHex.
+    bool tryRelocate(AppContext& ctx, int unitIdx, int targetHex);
     // ai.md's own 0x4c shape: -1 (no-op) if already at targetHex, else the
     // least-distant free candidate among {targetHex} + its 6 neighbors.
     int resolveMoveAdjacentTarget(int unitIdx, int targetHex) const;
     // The closest devMoveRangePtr() hex to `targetHex` -- this port's "walk
-    // toward the target" fallback. nullopt if nothing's selected/reachable.
-    std::optional<int> closestReachableHexToward(int targetHex) const;
+    // toward the target" fallback; ties to the hex nearest `fromHex` (the
+    // unit's own). nullopt if nothing's selected/reachable.
+    std::optional<int> closestReachableHexToward(int targetHex, int fromHex) const;
     // str-663 pin (this header's own "MESSAGE-BAR AI STATUS" section): the
     // ONE call point every devIssueMove() call site in this file goes
     // through, so "Enemy Troops Moving" fires wherever a move is actually

@@ -1332,12 +1332,12 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
     CHECK(it->targetHex == vpHex);
 }
 
-TEST_CASE("#267: the driver's move fallbacks break distance ties by the lowest hex id, whatever the range's "
-          "insertion order or bucket count",
+TEST_CASE("#267: the driver's move fallbacks break distance ties toward a second hex, then by the lowest hex "
+          "id, whatever the range's insertion order or bucket count",
           "[stage54]") {
     // PRep2 turn 1 (Stage 51's trace): unit 19 at 5758 relocates one hex; 5858, 5857, 5757 and 5657 tie.
     const std::vector<int> tied = {5858, 5857, 5757, 5657};
-    const std::vector<int> farther = {5956, 6058, 5556};
+    const std::vector<int> farther = {5956, 6058, 5556};  // three out
     for (const bool reversed : {false, true}) {
         for (const size_t buckets : {size_t(1), size_t(7), size_t(64), size_t(1024)}) {
             std::unordered_map<int, int> range;
@@ -1347,18 +1347,23 @@ TEST_CASE("#267: the driver's move fallbacks break distance ties by the lowest h
             all.push_back(5758);  // the unit's own hex
             if (reversed) std::reverse(all.begin(), all.end());
             for (const int h : all) range[h] = 3;
-            // tryRelocate's ring: 1 or 2 hexes from the unit's own hex.
-            CHECK(nearestHexInRange(range, 5758, 1, 2) == std::optional<int>(5657));
+            // tryRelocate: 1 or 2 hexes from the unit's own hex, ties toward the attack's target.
+            // Toward 6256 (the trace's target) 5858 and 5857 are both 4 away: the lower id, 5857.
+            CHECK(nearestHexInRange(range, 5758, 1, 2, 6256) == std::optional<int>(5857));
+            CHECK(nearestHexInRange(range, 5758, 1, 2, 5258) == std::optional<int>(5657));  // 4; the others 5, 6
+            CHECK(nearestHexInRange(range, 5758, 1, 2, 5755) == std::optional<int>(5757));  // 2; the others 3, 4
             // closestReachableHexToward: nearest the target at any distance; the own hex wins outright.
-            CHECK(nearestHexInRange(range, 5758, 0, INT_MAX) == std::optional<int>(5758));
-            range.erase(5758);
-            CHECK(nearestHexInRange(range, 5758, 0, INT_MAX) == std::optional<int>(5657));
+            CHECK(nearestHexInRange(range, 5758, 0, INT_MAX, 5758) == std::optional<int>(5758));
         }
     }
+    // closestReachableHexToward's tie goes to the hex nearest the unit's own: 5757 and 5556 are both 2 from
+    // 5755, but 5757 is 1 from the unit at 5758 and 5556 is 3 (the lower id would pick 5556).
+    CHECK(nearestHexInRange({{5556, 1}, {5757, 1}}, 5755, 0, INT_MAX, 5758) == std::optional<int>(5757));
+    CHECK(nearestHexInRange({{5757, 1}, {5556, 1}}, 5755, 0, INT_MAX, 5758) == std::optional<int>(5757));
     // Out-of-band and empty ranges give nothing: the unit's own hex, or a hex three out, is no relocation.
-    CHECK_FALSE(nearestHexInRange({{5758, 0}}, 5758, 1, 2));
+    CHECK_FALSE(nearestHexInRange({{5758, 0}}, 5758, 1, 2, 6256));
     REQUIRE(hexDistance(5758, 6058) == 3);
-    CHECK_FALSE(nearestHexInRange({{5758, 0}, {6058, 0}}, 5758, 1, 2));
-    CHECK(nearestHexInRange({{6058, 0}}, 5758, 0, INT_MAX) == std::optional<int>(6058));
-    CHECK_FALSE(nearestHexInRange({}, 5758, 0, INT_MAX));
+    CHECK_FALSE(nearestHexInRange({{5758, 0}, {6058, 0}}, 5758, 1, 2, 6256));
+    CHECK(nearestHexInRange({{6058, 0}}, 5758, 0, INT_MAX, 5758) == std::optional<int>(6058));
+    CHECK_FALSE(nearestHexInRange({}, 5758, 0, INT_MAX, 5758));
 }
