@@ -74,10 +74,13 @@ shared counter is the shared index). A period change, entry and overlay return k
   that empties the side (`0046c670` -> `004bf710` re-entry, which ends the battle without a second handover: the
   `iVar7 != 0` path skips `LAB_004bfbe6`'s body).
 
-So with a human swept side: the reload, music and cue, the handover, the sweep's notices, then the end. With an AI
-swept side: no handover, the notices, the end. The port's #83 path returned before the period art, music, cue and
-handover; it now runs them, queues the handover when the swept side is not AI-controlled, then the notices, then the
-report.
+Before all of this, at the top of the same call, the ending side's `004c0070` arrivals ran (`4bf72d`: `[0x4ed160]`
+is still 0 then; the sweep's delete sets it later).
+
+So with a human swept side: the ending side's arrivals, the reload, music and cue, the handover, the sweep's notices,
+then the end. With an AI swept side: no handover. The port's #83 path returned before the period art, music, cue,
+the ending side's arrival notice and the handover; it now runs the same half start and queues the arrivals, the
+handover when the swept side is not AI-controlled, then the notices, then the report.
 
 ## 5. The Rout voice on 00498be0's retreat move (#235)
 

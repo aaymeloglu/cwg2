@@ -2148,26 +2148,29 @@ TEST_CASE("Stage 44: End Turn's rally sweep presents a failed rally's flight (ca
     CHECK(modals[1] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
 }
 
-TEST_CASE("Stage 44: a sweep that empties the new side shows its notice before the endgame report (#83)",
-          "[stage44]") {
+TEST_CASE("Stage 44/48: a sweep that empties the new side shows the handover on a human half, then its notice, "
+          "then the endgame report (#83, #236) [RE 004bf710 4bfd64..4bfe9c, 4bfede]",
+          "[stage44][stage48]") {
+    BattleEndResult end;
+    end.over = true;
+    end.reason = BattleEndReason::kOwnEliminated;
+
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
-
-    BattleEndResult end;
-    end.over = true;
-    end.reason = BattleEndReason::kOwnEliminated;
     BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {routNotice(kRoutNoPathId, kNoticeTitleId, 2, 0)}, {}, end);
     REQUIRE(s.turnModalOpen());
     CHECK_FALSE(s.overlayOpen());
-    CHECK(BattleScreenTestApi::turnModalTitle(s) == "NOTICE");
-    CHECK(s.lastQueuedModalMessage() == kRoutedMoveRefusal);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const auto modals = drainTitledModals(h, s);
+    REQUIRE(modals.size() == 2);
+    CHECK(modals[0].second == s.turnModalMessage());  // the handover first (4bfe9c)
+    CHECK(modals[1] == std::pair<std::string, std::string>{"NOTICE", kRoutedMoveRefusal});  // then 00497f60's
     CHECK_FALSE(s.turnModalOpen());
     CHECK(s.overlayOpen());  // the result screen, after the notice
 
-    // An AI-controlled swept side: the driver does not answer the notice as a handover and plan a half.
+    // An AI-controlled swept side: no handover (autoplay, 4bfd7a..4bfd8a), and the driver does not answer
+    // the notice as a handover and plan a half.
     Harness ha;
     BattleScreen ai(makeTestModel());
     BattleScreenTestApi::setAiSide(ai, 0, true);
@@ -2176,20 +2179,34 @@ TEST_CASE("Stage 44: a sweep that empties the new side shows its notice before t
     const int turn = ai.model().state.turn;
     BattleScreenTestApi::beginHalfAfterSweepForTest(ai, ha.ctx, {routNotice(kRoutEarlyDeleteId, kNoticeTitleId, 3, 0)}, {}, end);
     for (int i = 0; i < 5; ++i) ai.update(ha.ctx, 1.0);
-    CHECK(ai.turnModalOpen());
+    REQUIRE(ai.turnModalOpen());
+    CHECK(BattleScreenTestApi::turnModalTitle(ai) == "NOTICE");
     CHECK_FALSE(ai.overlayOpen());
     CHECK(ai.model().state.turn == turn);
     CHECK(ai.model().state.currentSide == 0);
     ai.handleEvent(ha.ctx, UiEvent::key(UiKey::Enter));
     CHECK(ai.overlayOpen());
 
-    // No notice: the report opens at once, as before.
+    // No notice: the handover alone on a human half, then the report.
     Harness h2;
     BattleScreen s2(makeTestModel());
     s2.enter(h2.ctx);
     s2.handleEvent(h2.ctx, UiEvent::key(UiKey::Enter));
     BattleScreenTestApi::beginHalfAfterSweepForTest(s2, h2.ctx, {}, {}, end);
+    REQUIRE(s2.turnModalOpen());
+    CHECK_FALSE(s2.overlayOpen());
+    s2.handleEvent(h2.ctx, UiEvent::key(UiKey::Enter));
     CHECK(s2.overlayOpen());
+
+    // ... and on an AI half the report at once.
+    Harness h3;
+    BattleScreen s3(makeTestModel());
+    BattleScreenTestApi::setAiSide(s3, 0, true);
+    s3.enter(h3.ctx);
+    s3.handleEvent(h3.ctx, UiEvent::key(UiKey::Enter));
+    BattleScreenTestApi::beginHalfAfterSweepForTest(s3, h3.ctx, {}, {}, end);
+    CHECK_FALSE(s3.turnModalOpen());
+    CHECK(s3.overlayOpen());
 }
 
 TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terrain (e70); its retreat and "
@@ -4031,12 +4048,18 @@ TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndT
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> endHalf -> sweep
     CHECK(m.state.units[u].outcomeCode == kOutcomeRemoved);
-    // 00497760's no-path removal raised notice 167 (the swept side is [0x4ed15c]'s): it shows first.
+    // The Union's handover (4bfe9c, #236), then 00497760's no-path removal notice 167 (the swept side is
+    // [0x4ed15c]'s), then the endgame report.
     REQUIRE(s.turnModalOpen());
     CHECK_FALSE(s.overlayOpen());
+    CHECK(s.model().state.currentSide == 1);
+    CHECK(BattleScreenTestApi::turnModalTitle(s) != "NOTICE");
+    CHECK(s.turnModalMessage().rfind("Union Commander", 0) == 0);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.turnModalOpen());
     CHECK(BattleScreenTestApi::turnModalTitle(s) == "NOTICE");
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    REQUIRE(s.overlayOpen());  // the endgame report, not the handover modal
+    REQUIRE(s.overlayOpen());  // the endgame report, with no arrivals or second handover
     CHECK_FALSE(s.turnModalOpen());
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));

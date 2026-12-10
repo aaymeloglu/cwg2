@@ -346,14 +346,10 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // The sweep's flights move as the port's other automatic moves do (no animation), with their own
     // camera and rout voice.
     presentRoutFlights(sweepRoutFlights);
-    // #83: the sweep deleted the new side's last unit. The state is post-flip, and post-turn++ only
-    // when the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then
-    // reads the advanced turn). The report reads only playerSide, turn and the tallies.
-    if (result.battleEnd.over) {
-        if (!openSweepNoticesBeforeEnd(result.battleEnd)) openEndgameReport(ctx, result.battleEnd, totalTurns);
-        return;
-    }
-    if (combatLog_) {
+    // #83: when the sweep deleted the new side's last unit, result.battleEnd is set and the half start
+    // below still runs up to the handover, as 004bf710 does before its sweep at 4bfede (#236);
+    // beginHalfModalSequence then ends the battle.
+    if (combatLog_ && !result.battleEnd.over) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
     }
@@ -931,16 +927,35 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
         modalQueue_.push_back(msg);
 
     // (2) the handover modal for the NOW-current side/turn.
+    const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
     turnModalMessage_ = sideName(model_.state.currentSide) +
                         " Commander: Prepare to issue orders.\nTurn " +
-                        std::to_string(model_.state.turn) + " out of " +
-                        std::to_string(battleTurnCount(ctx.paths, model_.set.info));
-    modalQueue_.push_back(turnModalMessage_);
+                        std::to_string(model_.state.turn) + " out of " + std::to_string(totalTurns);
+    // 004bf710 shows it (4bfe9c) on the human's half vs the AI and on every half in hotseat
+    // (4bfd64..4bfda0); on an AI half the AI driver dismisses it unseen. When the sweep below ends the
+    // battle the driver no longer runs (update's kSweepBattleEnd gate), so it is queued only where shown.
+    const bool sweepEnded = result.battleEnd.over;
+    if (!sweepEnded || !aiControlsCurrentSide()) modalQueue_.push_back(turnModalMessage_);
 
-    // The new side's rally sweep (00497f60 at 4bfede) runs after the flip and before (3)'s arrivals
+    // The new side's rally sweep (00497f60 at 4bfede) runs after the handover and before (3)'s arrivals
     // (004c02d0), so its 00497760 notices go here.
     queueRoutNotices(sweepRoutNotices_);
     sweepRoutNotices_.clear();
+
+    // #83: the sweep deleted the new side's last unit, so 004c02d0 never ran and the delete's re-entry of
+    // 004bf710 ends the battle with no second handover. The state is post-flip, and post-turn++ only when
+    // the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then reads the
+    // advanced turn). The report opens once the queue is dismissed (onTurnModalDismissed).
+    if (sweepEnded) {
+        if (modalQueue_.empty()) {
+            openEndgameReport(ctx, result.battleEnd, totalTurns);
+            return;
+        }
+        modalQueuePurpose_ = ModalQueuePurpose::kSweepBattleEnd;
+        pendingSweepBattleEnd_ = result.battleEnd;
+        openNextModal();
+        return;
+    }
 
     // (3) the NEW side's own start-half arrivals.
     if (const std::string msg = buildArrivalMessage(result.arrivals); !msg.empty())
@@ -1010,19 +1025,6 @@ VideoTerrain terrainAt(const ScenarioMap& map, int hexId) {
 bool zeroDefenderShot(const AttackResult& r) { return r.ok && r.indirect && r.defenderIdx < 0; }
 
 }  // namespace
-
-bool BattleScreen::openSweepNoticesBeforeEnd(const BattleEndResult& end) {
-    // 00497760 shows its notice (255 or 167) before the delete that ends the battle, so the notices come
-    // first and their dismissal opens the report (onTurnModalDismissed).
-    modalQueue_.clear();
-    queueRoutNotices(sweepRoutNotices_);
-    sweepRoutNotices_.clear();
-    if (modalQueue_.empty()) return false;
-    modalQueuePurpose_ = ModalQueuePurpose::kSweepBattleEnd;
-    pendingSweepBattleEnd_ = end;
-    openNextModal();
-    return true;
-}
 
 void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices) {
     // Shown whatever RoutNotice::audience says: the port shows every notice, and 00483e50's audience

@@ -638,12 +638,12 @@ private:
     // run, so the queue is just the one handover message) and endTurn()
     // (every subsequent half). The half-start rally sweep's 00497760 notices (sweepRoutNotices_) go
     // between (2) and (3): the sweep runs after the flip and before the new side's arrivals (#80).
+    // When the sweep emptied the new side (`result.battleEnd`, #83) there is no (3): the queue (the
+    // handover only on a human half, #236) opens the endgame report when dismissed, or the report
+    // opens at once when it is empty.
     void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
     // Queues 00497760's notices, in order, with their titles (rules/presentation.h routNoticeTitle/Body).
     void queueRoutNotices(const std::vector<RoutNotice>& notices);
-    // The sweep emptied the new side (#83): opens sweepRoutNotices_ ahead of the endgame report, which
-    // their dismissal opens. False, opening nothing, when the sweep raised none.
-    bool openSweepNoticesBeforeEnd(const BattleEndResult& end);
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,
     // joined one-per-line into ONE combined modal (orders.md §5c's own
     // note: Ghidra-ambiguous whether the original shows one modal per
@@ -1013,9 +1013,9 @@ private:
     // player's selection/camera stay exactly where they were).
     // kOrderNotice: the ladder's NOTICE / SURPRISE box shown before an attack resolves
     // (openOrderNotice); its dismissal runs the pending attack.
-    // kSweepBattleEnd: the rally sweep's 00497760 notices when the sweep emptied the new side (#83); the
-    // original shows them before the delete ends the battle, so their dismissal opens the endgame report
-    // (pendingSweepBattleEnd_).
+    // kSweepBattleEnd: the half start whose rally sweep emptied the new side (#83): the ending side's
+    // arrivals, the handover (#236) and the sweep's 00497760 notices, which the original shows before the
+    // delete ends the battle, so their dismissal opens the endgame report (pendingSweepBattleEnd_).
     enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kOrderNotice, kSweepBattleEnd };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by
