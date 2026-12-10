@@ -51,3 +51,9 @@ retreat-move-on-trapped: killed by melee_volley_test.cpp
 ranged-site-no-move: killed by combat_morale_test.cpp
 melee-site-no-move: killed by combat_morale_test.cpp
 note: music-crossing-continues stays equivalent (see above).
+
+# Coordinator, audit fold (#253): 00486980(1) also gates 0x9c95 (4d0e41), 0x9ca1 (4d13b4), 0x9c47 (4d072a).
+# Test "#253: vs the AI, the report and New menu items are refused on the AI's half"; baseline passes (16 assertions).
+KILLED  new-ungated          (if (campaignSideMenuRefused()) break; -> if (false) break;)
+KILLED  casualty-ungated     (drop the gate on openCasualtyReport)
+KILLED  objectives-ungated   (drop the gate on openObjectivesReport)

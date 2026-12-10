@@ -700,8 +700,12 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
     // Only the WIRED items reach here (MenuBar consumes greyed items inert);
     // every case reuses an existing lane rather than forking a parallel path.
     switch (command) {
-        case menu_cmd::kExit:
         case menu_cmd::kNew:
+            // 0x9c47 (004d03b0, 4d072a): 00486980(1) refuses New silently, as it does the tent
+            // (#253 audit); Exit has no such gate.
+            if (campaignSideMenuRefused()) break;
+            [[fallthrough]];
+        case menu_cmd::kExit:
             // menu.md: both gate on the SAME confirm modal (FUN_00483e50) before
             // abandoning the battle. RESOLVED in the T15 live-oracle session
             // (owner at keyboard, screenshots of the original):
@@ -746,12 +750,13 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             if (!campaignSideMenuRefused()) openCommandTent(ctx);
             break;
         case menu_cmd::kCasualtyReport:
-            // Entered DIRECTLY from the menu: dismiss returns to BATTLE, not the
+            // 0x9c95 (4d0e41) and 0x9ca1 (4d13b4): 00486980(1) refuses both silently, as it does the
+            // tent. Entered DIRECTLY from the menu: dismiss returns to BATTLE, not the
             // tent (Task 13 return-target coupling -- see openCasualtyReport).
-            openCasualtyReport(ctx, OverlayTransition::kClose);
+            if (!campaignSideMenuRefused()) openCasualtyReport(ctx, OverlayTransition::kClose);
             break;
         case menu_cmd::kObjectivesReport:
-            openObjectivesReport(ctx, OverlayTransition::kClose);
+            if (!campaignSideMenuRefused()) openObjectivesReport(ctx, OverlayTransition::kClose);
             break;
         case menu_cmd::kWeaponPurchase:
             // 0x9cd8 (004d03b0, bytes 4d22e4..4d233c): 00486980(1) refuses it as the tent's command is
@@ -942,7 +947,7 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     queueRoutNotices(sweepRoutNotices_);
     sweepRoutNotices_.clear();
 
-    // #83: the sweep deleted the new side's last unit, so 004c02d0 never ran and the delete's re-entry of
+    // #83: the sweep deleted the new side's last unit, so 004c02d0 skipped its arrivals ([0x4ed160] set) and the delete's re-entry of
     // 004bf710 ends the battle with no second handover. The state is post-flip, and post-turn++ only when
     // the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then reads the
     // advanced turn). The report opens once the queue is dismissed (onTurnModalDismissed).

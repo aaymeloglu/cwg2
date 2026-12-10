@@ -4324,6 +4324,32 @@ TentOpen tentOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
 }
 }  // namespace
 
+// #253 audit: 00486980(1), the tent's menu gate, also refuses Casualty Report 0x9c95 (4d0e41),
+// Objectives Report 0x9ca1 (4d13b4) and New 0x9c47 (4d072a), silently. Exit is ungated.
+TEST_CASE("#253: vs the AI, the report and New menu items are refused on the AI's half", "[battle_screen]") {
+    for (const int current : {0, 1}) {
+        const bool ownHalf = current == 1;  // the human plays side 1
+        for (const int cmd : {menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport, menu_cmd::kNew,
+                              menu_cmd::kExit}) {
+            Harness h;
+            installMenuFont(h.ctx);
+            RecordingScreenManager mgr;
+            h.ctx.screens = &mgr;
+            BattleModel m = makeTestModel(/*playerSide=*/1);
+            m.state.aiControlled = {true, false};
+            m.state.currentSide = current;
+            BattleScreen s(std::move(m));
+            s.enter(h.ctx);
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+            REQUIRE_FALSE(s.turnModalOpen());
+            BattleScreenTestApi::dispatchMenuCommandForTest(s, h.ctx, cmd);
+            const bool opened = s.overlayOpen() || BattleScreenTestApi::confirmModalOpen(s);
+            CAPTURE(current, cmd);
+            CHECK(opened == (ownHalf || cmd == menu_cmd::kExit));
+        }
+    }
+}
+
 TEST_CASE("#246: Ctrl-C does not open the tent under the opening handover modal", "[battle_screen]") {
     Harness h;
     BattleScreen s(makeTestModel());
