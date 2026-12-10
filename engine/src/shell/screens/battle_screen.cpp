@@ -1580,6 +1580,10 @@ void BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
     // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit is
     // visible (004b79b0; every unit is, in the port's no-fog model). It loops until 45cb64 ends it with the
     // walk, which the port bounds at the stepped hexes (startWalkVoice).
+    // Port bound: every snapped walk of one batch starts in the same frame, and playLooped's stop-first
+    // (004af510 → 004af5f0) ends an earlier walk's voice of the same file. The original's walks are
+    // sequential, each ended at 45cb64 before the next starts. So a routed defender's retreat voice is cut
+    // by its own flight's, and in a sweep only the last same-file flight's bound is heard (#296).
     input_.startWalkVoice(unitIdx, SoundFxAction::kRout, hexes.size());
     // Each step that leaves the viewport re-centres on its hex before the unit steps in (45c68b / 45c829:
     // 00451d30 and the 004b79b0 fog test; no fleeing or retreat-mode gate, #260). The port snaps the walk

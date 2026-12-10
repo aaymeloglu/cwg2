@@ -59,6 +59,11 @@ Sources: Ghidra decompilations under `re/export/decomp/` (root checkout) and raw
 
 ## §3 Port choices (coordinator rulings: loop plus stop; the snapped-walk bound; the flight's per-step camera)
 
+- (Stage 53 audit) Snapped walks of one batch start in the same frame, so `playLooped`'s stop-first ends an
+  earlier same-file walk voice: a routed defender's retreat voice is replaced by its flight's (heard for the
+  flight's steps only), and a sweep's same-type flights leave only the last bound. The original's walks are
+  sequential (each stopped at `45cb64`). Removed by animating the walks (#296).
+
 - The M order's voice loops (`SfxPlayer::playLooped`). `BattleScreen::endMoveAnimation` ends it at the
   animation's end, at Undo, at the board exit's Yes and at re-entry. A new move's `finishMove` ends a walk
   still in flight. A screen destroyed mid-walk relies on the bound at path x kMoveStepSeconds.

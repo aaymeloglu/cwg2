@@ -32,3 +32,20 @@ flights-after-notices: killed by battle_screen_test.cpp
 flights-dropped: killed by battle_screen_test.cpp
 no-drain-at-sweep-end: killed by battle_screen_test.cpp
 no-drain-on-dismiss: killed by battle_screen_test.cpp
+== 2026-12-10 16:34 at 097a7bf: every mutant
+baseline [stage53],Stage 39*: 32 test cases pass
+baseline [stage53]: 10 test cases pass
+side-current-player: killed by battle_screen_test.cpp
+side-picked-in-hotseat: killed by battle_screen_test.cpp
+side-first-player: killed by battle_screen_test.cpp
+side-hotseat-vs-ai: killed by battle_screen_test.cpp, menu_flow_e2e_test.cpp
+grade-picked-side: killed by battle_screen_test.cpp
+nudge-picked-side: killed by battle_screen_test.cpp
+column-picked-side: killed by battle_screen_test.cpp
+settle-picked-side: killed by battle_screen_test.cpp
+report-picked-side: killed by battle_screen_test.cpp
+flights-before-handover: killed by battle_screen_test.cpp
+flights-after-notices: killed by battle_screen_test.cpp
+flights-dropped: killed by battle_screen_test.cpp
+no-drain-at-sweep-end: killed by battle_screen_test.cpp
+no-drain-on-dismiss: killed by battle_screen_test.cpp

@@ -1042,7 +1042,7 @@ private:
     // An entry may carry a title (00483e50's title argument, e.g. 00497760's 382 "NOTICE" and 383
     // "WARNING"); an empty title keeps the untitled layout.
     // An entry with `flights` and no text is not a box: the half-start sweep's flights (#261), presented
-    // when the box before it is dismissed (runQueuedFlights).
+    // when the box before it is dismissed, or at once at a sweep end with no box before it (runQueuedFlights).
     struct QueuedModal {
         std::string text;
         std::string title;
