@@ -4238,6 +4238,15 @@ TentOpen tentOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
 }
 }  // namespace
 
+TEST_CASE("#246: Ctrl-C does not open the tent under the opening handover modal", "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    REQUIRE(s.turnModalOpen());
+    s.handleEvent(h.ctx, UiEvent::ctrl('C'));
+    CHECK_FALSE(s.overlayOpen());
+}
+
 TEST_CASE("#246: vs the AI, neither the menu nor the HUD button opens the tent on the AI's half",
           "[battle_screen]") {
     const TentOpen aiHalf = tentOpens({true, false}, /*playerSide=*/1, /*currentSide=*/0);

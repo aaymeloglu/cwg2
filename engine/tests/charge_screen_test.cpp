@@ -924,6 +924,19 @@ TEST_CASE("[RE 00464a70] a plan needing confirm opens the charge modal with form
     CHECK(BattleScreenTestApi::chargeModal(s)->message() == expected);
 }
 
+TEST_CASE("#246: Ctrl-C does not open the tent under the 0x70 Charge confirm; the modal swallows it") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    REQUIRE(BattleScreenTestApi::chargeModalOpen(s));
+    s.handleEvent(h.ctx, UiEvent::ctrl('C'));
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(BattleScreenTestApi::chargeModalOpen(s));
+}
+
 TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credited by rollsUsed, a "
           "CHARGE| log line with the right cost, flag cleared") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
