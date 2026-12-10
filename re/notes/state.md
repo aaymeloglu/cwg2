@@ -511,7 +511,7 @@ picked by `outcome` and `g_CampaignSideFlag`), and it stores `outcome` to `g_Bat
 side 0's VP share; `0042d020` (music `42d0cc`, art and cursor `42d14c`/`42d1ce`), `004306e0` (`430ba3`) and `00430fc0`
 (the outcome label, `430fde`, `431047`, `4310e0`) read it through `g_CampaignSideFlag`. Against the computer the flag
 is the picked side. In hotseat `004bf710` writes it to the current player at `4bf864` on every call, and every battle
-end runs `004c0800` from `004bf710` with the second-half player current: `004c0750` (`4bf80f`) runs only in the
+end in a 0x3a0/0x3a1 phase runs `004c0800` from `004bf710` with the second-half player current: `004c0750` (`4bf80f`) runs only in the
 `0x3a1` arm, before the flip; the other call, `4bf88a`, follows the `0x3a0` arm's flip (`4bf7f0`/`4bf7f7`) and the
 flag write, and after a `0x3a1` advance it cannot fire because `004c0750` has just found both sides present. So a
 hotseat result screen is always the second-half player's, whoever ended the battle: a first player who destroys the

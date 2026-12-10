@@ -37,8 +37,8 @@ have records and `4bf869` cannot fire. Hence every end runs `004c0800` with curr
 hotseat the flag was written to that player (by this call at `4bf864`, or by the half start before it). The 0x3a1
 re-entry from a sweep delete (`46c810` -> `004bf710(0)`) is the same: `004c0750` with the swept side current, which
 is the second-half player. The 0x3a0 re-entry (deviation 2) flips to the survivor, the second-half player, and
-writes the flag before handing the half on; the port ends the battle there, so the survivor's flag is the one the
-original holds at that point.
+writes the flag before handing the half on. The original does not end there (deviation 2); the port does, and takes
+the flag the original holds at that point, the survivor's: a port choice inside the deviation.
 
 Result. Vs the computer (and with both sides AI): the picked side, `playerSide`. Hotseat: `1 - firstPlayer` for
 every end. The port's own end points do not all have that side current: `finishEndTurn` tests before its flip
@@ -51,6 +51,13 @@ settlement are side-absolute, so only the screen changes.
 Player example (hotseat, Confederates first, VP 5/1): the Confederates destroy the last Union unit. The original's
 End Turn flips to the Union, writes the flag, finds the Union empty and ends: UNONDEF.LBM, music 9, cursor 0x1f,
 "The Union has suffered a Major Defeat". Before this stage the port showed the Confederate win (`playerSide` 0).
+
+`004019b0` (named on the issue) is not this screen: its one caller is `004016ac` in `004015f0`, the campaign end
+(0x3db, `re/notes/state.md` "Campaign end"), reached only in a campaign, which is never hotseat. No change.
+
+Port bound: a `004bf710` call in a phase that is neither 0x3a0 nor 0x3a1 (`4bf803 ... jne 4bf856`) flips nothing and
+can still reach `4bf88a` with the flag the current player. The port has no such call (its end points are End Turn,
+the sweep and the board exit), so it is not modelled.
 
 Other `g_CampaignSideFlag` readers listed on the issue (`004b7a40`, `004d9180`, `00434300`, `00432570`,
 `0044c7e0`, `004c4860`) do not feed 0x3d7.
