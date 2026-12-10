@@ -473,6 +473,15 @@ private:
         if (!aiControlsCurrentSide()) return false;
         return !(ai[0] && ai[1] && model_.state.currentSide == 0);
     }
+    // #246, menu command 0x9c74 (004d03b0, 4d0a7e..4d0a9b): g_CampaignSideFlag == g_CurrentPlayer,
+    // then 004869b0(1). The flag is the side picked at setup (playerSide), except in hotseat, where
+    // 004bf710:72-74 sets it to the current player at every half. So the menu opens the tent on the
+    // human's half only (side 0's half with both sides AI) and on every half in hotseat.
+    bool commandTentMenuRefused() const {
+        const auto& ai = model_.state.aiControlled;
+        const bool hotseat = !ai[0] && !ai[1];
+        return (!hotseat && model_.state.currentSide != model_.playerSide) || panelClicksRefused();
+    }
 
     // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
     // -> TurnController::endHalf() -> a modal sequence of up to three

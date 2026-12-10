@@ -17,9 +17,12 @@ namespace {
 constexpr Rect kUpArrow{22, 78, 27, 35};
 constexpr Rect kDownArrow{22, 386, 27, 35};
 // 0x4eb278: the arrow sprites cut from the 0x5f3dc4 sheet (MOUSE01.LBM, re/notes/av.md), 25x33 each:
-// up, up dimmed, down, down dimmed. Each widget names its first sprite (0 and 2); drawing the next
-// one while the widget is disabled is inferred from the sheet, whose second cut is the dimmed art.
-constexpr Rect kArrowSprites[4] = {{17, 314, 25, 33}, {17, 351, 25, 33}, {46, 314, 25, 33}, {46, 351, 25, 33}};
+// up, up pressed, down, down pressed. The widgets name sprites 0 and 2; +0x24 selects the pressed cut
+// between WM_LBUTTONDOWN and the button-up or leave (004484d0, 00448400), which the port does not draw.
+// A disabled widget is not drawn from the sheet: 00448210 -> 00448380 copies its rect back from the
+// backbuffer [0x5f4164] the art was decoded into (00401c10, 004d8b90), so it shows the painting (#198).
+constexpr Rect kUpSprite{17, 314, 25, 33};
+constexpr Rect kDownSprite{46, 314, 25, 33};
 
 // 0x4eb430: the summary's paint rect (83,100)-(527,454).
 constexpr Rect kTextRect{83, 100, 527 - 83, 454 - 100};
@@ -199,12 +202,13 @@ void CampaignEndScreen::render(AppContext&, IndexedFramebuffer& fb) {
     else
         fb.clear(0);
 
-    // 004480f0: the two arrows, each dimmed while it cannot scroll.
+    // 004480f0: the arrows while they can scroll; a disabled one shows the art beneath it (00448380).
     if (arrows_) {
-        const Rect up = kArrowSprites[canScrollUp() ? 0 : 1];
-        const Rect down = kArrowSprites[canScrollDown() ? 2 : 3];
-        blitImageRect(fb, *arrows_, up.x, up.y, up.w, up.h, kUpArrow.x, kUpArrow.y, true);
-        blitImageRect(fb, *arrows_, down.x, down.y, down.w, down.h, kDownArrow.x, kDownArrow.y, true);
+        const auto put = [&](const Rect& c, const Rect& at) {
+            blitImageRect(fb, *arrows_, c.x, c.y, c.w, c.h, at.x, at.y, true);
+        };
+        if (canScrollUp()) put(kUpSprite, kUpArrow);
+        if (canScrollDown()) put(kDownSprite, kDownArrow);
     }
     if (!font_) return;
 

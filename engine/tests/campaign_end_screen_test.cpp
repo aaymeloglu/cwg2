@@ -154,10 +154,9 @@ bool cutDrawnAt(const IndexedFramebuffer& fb, const IndexedImage& img, const Rec
 
 }  // namespace
 
-TEST_CASE("campaign end: renders the *3 art, the headline, the summary and dimmed arrows", "[corpus][stage39-c]") {
+TEST_CASE("campaign end: renders the *3 art, the headline, the summary, and no disabled arrows", "[corpus][stage39-c]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
-    const IndexedImage mouse = loadLbm(corpusRoot() / "PICS" / "MOUSE01.LBM");
     for (int grade : {1, 3}) {
         CAPTURE(grade);
         AppContext ctx{};
@@ -177,10 +176,10 @@ TEST_CASE("campaign end: renders the *3 art, the headline, the summary and dimme
         // The summary paints inside (83,100)-(527,454): its first text line is the third (two "\n").
         CHECK_FALSE(regionEquals(fb, art, Rect{83, 128, 444, 14}));
         CHECK(regionEquals(fb, art, Rect{83, 100, 0xc6 - 83, 28}));  // left of the headline
-        // A short summary fits one page: both arrows dimmed (sprites 1 and 3).
+        // A short summary fits one page: both arrows are disabled and show the painting (00448380, #198).
         CHECK(s.lineCount() <= CampaignEndScreen::visibleLines());
-        CHECK(cutDrawnAt(fb, mouse, Rect{17, 351, 25, 33}, 22, 78));
-        CHECK(cutDrawnAt(fb, mouse, Rect{46, 351, 25, 33}, 22, 386));
+        CHECK(regionEquals(fb, art, CampaignEndScreen::upArrowRect()));
+        CHECK(regionEquals(fb, art, CampaignEndScreen::downArrowRect()));
     }
 }
 
@@ -212,5 +211,13 @@ TEST_CASE("campaign end: a long campaign scrolls a line per arrow click, bounded
     IndexedFramebuffer fb;
     s.render(ctx, fb);
     CHECK(cutDrawnAt(fb, mouse, Rect{17, 314, 25, 33}, 22, 78));   // both live mid-way
+    CHECK(cutDrawnAt(fb, mouse, Rect{46, 314, 25, 33}, 22, 386));
+
+    // Back at the top: the up arrow is disabled and shows the painting, the down arrow is drawn.
+    for (int i = 0; i < extra; ++i) s.handleEvent(ctx, UiEvent::mouseDown(up.x + 5, up.y + 5));
+    REQUIRE(s.scrollLine() == 0);
+    s.render(ctx, fb);
+    const IndexedImage art = loadLbm(corpusRoot() / "PICS" / CampaignEndScreen::artName(in.grade, in.side));
+    CHECK(regionEquals(fb, art, up));
     CHECK(cutDrawnAt(fb, mouse, Rect{46, 314, 25, 33}, 22, 386));
 }

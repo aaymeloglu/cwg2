@@ -27,8 +27,9 @@ enum class TentHotspot { kNone, kReturn, kObjectives, kCasualty, kArmory };
 // the independently recovered message-window path (menu.md).
 class CommandTentScreen : public Screen {
 public:
-    // `playerSide` (0=Confederate, 1=Union) selects the side-keyed backdrop art.
-    explicit CommandTentScreen(int playerSide);
+    // `side` (0=Confederate, 1=Union), the current player's, selects the side-keyed art and tune.
+    explicit CommandTentScreen(int side);
+    int side() const { return side_; }
 
     // Route callbacks, wired by BattleScreen.
     void setOnReturn(std::function<void(AppContext&)> cb) { onReturn_ = std::move(cb); }

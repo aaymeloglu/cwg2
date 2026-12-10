@@ -564,7 +564,9 @@ void BattleScreen::openResultScreen(AppContext& ctx) {
 }
 
 void BattleScreen::openCommandTent(AppContext& ctx) {
-    auto tent = std::make_unique<CommandTentScreen>(model_.playerSide);
+    // The tent's art (004caeb0:62) and tune (0043cce0 case 0x3d2) key on g_CurrentPlayer. Both
+    // entries open it only on a half the flag allows, so in hotseat that is either side.
+    auto tent = std::make_unique<CommandTentScreen>(model_.state.currentSide);
     // Routes DEFER their transition through pendingOverlay_ (applied once the
     // tent's own handleEvent has returned) -- never reassign overlay_ from
     // inside a callback the running overlay dispatched.
@@ -730,9 +732,9 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
             break;
         case menu_cmd::kCommandTent:
-            // The tent already returns to battle on close (kClose) -- no return
-            // parameterization needed, unlike the two reports below.
-            openCommandTent(ctx);
+            // Refused silently otherwise (004869b0's sfx 0x41b is a dead row). The tent
+            // returns to battle on close (kClose), unlike the two reports below.
+            if (!commandTentMenuRefused()) openCommandTent(ctx);
             break;
         case menu_cmd::kCasualtyReport:
             // Entered DIRECTLY from the menu: dismiss returns to BATTLE, not the
@@ -2249,7 +2251,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // row toggles, the mode icon, anywhere (panelClicksRefused). Silent: the
     // refusal's sfx 0x41b is outside the SOUNDFX table (av.md). Hover, right
     // clicks, the minimap and the button bars are other messages or other
-    // windows and pass.
+    // windows and pass here; the button bars carry their own gates below.
     if (e.type == UiEvent::MouseDown && !e.rightButton && panelClicksRefused() && hud_.panelWindowAt(e.x, e.y))
         return;
     // Task 11: minimap drag/click-recenter and button hover all need a live
@@ -2388,11 +2390,12 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             if (!handleManualRallyClick(ctx)) input_.toggleCharge();
             return;
         }
-        // Stage 6 Task 13: the Command Tent button opens the tent overlay.
-        // Read-only (casualty/objectives reports) -- stays live during an AI
-        // half; opening it also sets overlay_, which independently pauses
-        // the AI's own tick (update()'s overlay_ gate) until closed.
+        // The Command Tent button, ButtonBar2's zone 0x35a (0048a110): 004869b0(1) heads the
+        // window's WM_LBUTTONDOWN, so during an AI half the click is refused silently, before the
+        // button sound (#246). It does not test g_CampaignSideFlag, unlike menu command 0x9c74.
+        // An open tent pauses the AI's tick (update()'s overlay_ gate) until closed.
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
+            if (panelClicksRefused()) return;
             input_.playRow(kSoundFxButpressRow);
             openCommandTent(ctx);
             return;
