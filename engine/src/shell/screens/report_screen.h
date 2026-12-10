@@ -118,6 +118,10 @@ public:
     // The result screen's music, MUSIC.TXT ids 7-11 (0042d020 WM_CREATE, pins-screens.md §2.2/§3);
     // the mid-battle casualty report's is id 6, Taps (0043cce0 case 0x3dc).
     static const char* musicTrack(ReportMode mode, const std::optional<BattleGrade>& grade, int side);
+    // The sprite-cursor frame enter() sets: the result screen's cursor id [0x583b40] by side and outcome
+    // (0042d020 WM_CREATE, pins-screens.md §2.2), resolved through SpriteCursor::frameForCursorId; the
+    // casualty report's hand (frame 0).
+    static int cursorFrame(ReportMode mode, const std::optional<BattleGrade>& grade, int side);
     // The bottom-right `done` button (gameplay.md §4/§11). Reuses the shared
     // 0x3d* "next/done" rect id 0x367 (0x24e,0x1b7)-(0x271,0x1c9) that
     // battlefield.md's Task 10.5 already flagged (menu.md's Command Tent

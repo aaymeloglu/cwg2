@@ -190,6 +190,53 @@ TEST_CASE("Stage 39 B3: the result screen's music is MUSIC.TXT ids 7-11 by side 
     CHECK(std::string(ReportScreen::musicTrack(ReportMode::kMidBattle, std::nullopt, 0)) == "TAPS.WAV");
 }
 
+TEST_CASE("Stage 50 #183: the result screen's cursor is [0x583b40] by side and outcome (0042d020 WM_CREATE), "
+          "through g_CursorShapeDefs") {
+    BattleGrade win, def, draw;
+    win.category = OutcomeCategory::kVictory;
+    def.category = OutcomeCategory::kDefeat;
+    draw.category = OutcomeCategory::kDraw;
+    const auto frame = [](const std::optional<BattleGrade>& g, int side) {
+        return ReportScreen::cursorFrame(ReportMode::kEndgame, g, side);
+    };
+    CHECK(frame(win, 0) == SpriteCursor::frameForCursorId(0x19));  // rebwin
+    CHECK(frame(def, 0) == SpriteCursor::frameForCursorId(0x17));  // rebdef
+    CHECK(frame(win, 1) == SpriteCursor::frameForCursorId(0x21));  // unonwin
+    CHECK(frame(def, 1) == SpriteCursor::frameForCursorId(0x1f));  // unondef
+    CHECK(frame(draw, 0) == SpriteCursor::frameForCursorId(0x27));
+    CHECK(frame(draw, 1) == SpriteCursor::frameForCursorId(0x27));
+    CHECK(frame(std::nullopt, 1) == SpriteCursor::frameForCursorId(0x27));  // ungraded: the draw art
+    // The raw frames, so a wrong table entry shows here too.
+    CHECK(frame(win, 0) == 24);
+    CHECK(frame(def, 0) == 22);
+    CHECK(frame(win, 1) == 32);
+    CHECK(frame(def, 1) == 30);
+    CHECK(frame(draw, 0) == 38);
+    // The casualty report keeps the hand.
+    CHECK(ReportScreen::cursorFrame(ReportMode::kMidBattle, std::nullopt, 0) == 0);
+}
+
+TEST_CASE("corpus: Stage 50 #183: the result screen sets its cursor on enter and keeps it through stage 2") {
+    const auto pics = cwg2::test::corpusDataRoot() / "CWG2DATA" / "PICS";
+    if (!std::filesystem::exists(pics / "MOUSE02.LBM")) SKIP("game data not present at " + pics.string());
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{pics.parent_path()};
+    ctx.cursor = SpriteCursor::load(pics);
+    ctx.cursor->setShape(9);  // whatever the battle left
+
+    ReportScreen s(endgameInputs());  // side 0, Major Defeat -> rebdef, cursor 0x17
+    s.enter(ctx);
+    CHECK(ctx.cursor->shape() == 22);
+    s.handleEvent(ctx, UiEvent::mouseMove(100, 100));
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+    REQUIRE(s.showsReport());
+    CHECK(ctx.cursor->shape() == 22);
+
+    ReportScreen mid(midInputs());
+    mid.enter(ctx);
+    CHECK(ctx.cursor->shape() == 0);
+}
+
 TEST_CASE("Stage 39 B3: the result screen starts its music on enter; No Music stops instead") {
     // A MusicPlayer over a directory with no WAVs self-disables when play() is called (the file load
     // fails before any audio device), so enabled() tells whether enter() asked for a track.

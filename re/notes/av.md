@@ -661,6 +661,14 @@ the sheet's transparency flag is set). **No hotspot table**:
 position; the per-shape record fields it reads (+8/+0xc) are cell width/height
 for edge clipping, not a hotspot offset — every shape anchors at (0,0).
 
+**Cursor ids (Stage 50, #183).** A screen stores a cursor *id*, not a frame. `input_LoadCursors` registers
+45 `{id, frame}` defs (`44f4cf..44f78f`; ids 0x11/0x12 twice, ids 0x0d/0x0f/0x10 on frame 0);
+`input_FindCursorDefIndex` (`0044e8b0`) takes the first match or def 0, and `input_OnMouseMove`
+(`44e516..44e527`) draws that def's frame. The port's table is `SpriteCursor::frameForCursorId`. The
+result screen's ids 0x17/0x19/0x1f/0x21/0x27 (`0042d020`, `[0x583b40]` under UI mode 7) are frames
+22/24/30/32/38, one sabre drawn in indices 192..196, so it takes each outcome art's colours (steel and
+gold; near-black on REBDEF). Evidence: `re/export/stage50-evidence/pins-s50-screens.md` §1.
+
 ### Corrections / handoffs to other lanes
 
 - **`mouse.clk` is NOT cursor data** (clusters.md listed it as an input

@@ -221,9 +221,9 @@ std::vector<std::string> wrapFtd(const FontAtlas& font, const std::string& raw, 
 // .CMP has no filename=/full_filename=, so those keep the scenario's. Under the same gate 00449550
 // (4495a4..4495b4) reads the .CMP's text= (CInfo+0xb0) through 00471a30, which opens it in the
 // campaign directory (dir id 3), and 00449750 (449759..449797) draws the title from the campaign
-// fullname (CInfo+0xc4) instead of full_filename (info+0x14). The description is drawn only when
-// no .FTD text loaded (004496e0: the file is missing, or on the scenario path an empty text=), a
-// fallback the port has for no briefing (#187), so it is not carried.
+// fullname (CInfo+0xc4) instead of full_filename (info+0x14). The description= (+0x46) is drawn
+// only when no .FTD text loaded (004496e0; enter() has the gate), so it is the .CMP's on the first
+// battle and the .SCF's otherwise.
 // Display only: the model's ScenarioInfo is untouched.
 BriefingScreen::Shown briefingShown(const AppContext& ctx, const ScenarioInfo& info,
                                     bool objectivesReuse) {
@@ -231,11 +231,11 @@ BriefingScreen::Shown briefingShown(const AppContext& ctx, const ScenarioInfo& i
         const CampaignInfo& c = ctx.campaign->info;
         return {c.fullName,        c.rebLeaderName,    c.rebLeaderGfxId,
                 c.unionLeaderName, c.unionLeaderGfxId, ctx.paths.campaignDir(),
-                c.text};
+                c.text,            /*campaignText=*/true, c.description};
     }
     return {info.fullName,        info.rebLeaderName,    info.rebLeaderGfxId,
             info.unionLeaderName, info.unionLeaderGfxId, ctx.paths.scenarioDir(),
-            info.fullDescription};
+            info.fullDescription, /*campaignText=*/false, info.shortDescription};
 }
 
 }  // namespace
@@ -276,11 +276,10 @@ void BriefingScreen::enter(AppContext& ctx) {
     // installed (backdrop's on success, the caller's on the art-failure path).
     startStyle_.resolve(ctx.palette.master());
 
-    // Portraits, .FTD, and .OVW are each best-effort: a missing one just
-    // means that element is skipped at render time, never a blocked screen
-    // (BattleScreen::hudBackground_ precedent) -- a hand-edited scenario
-    // missing its .FTD/.OVW shouldn't strand the player behind a notice with
-    // no way past it.
+    // Portraits and the .OVW are best-effort: a missing one just means that
+    // element is skipped at render time, never a blocked screen
+    // (BattleScreen::hudBackground_ precedent). A missing .FTD has the
+    // original's notice and description fallback (below).
     try {
         confedPortraits_ = loadLbm(ctx.paths.picsDir() / "CLEADER.LBM");
         confedPortraitLoaded_ = true;
@@ -306,13 +305,26 @@ void BriefingScreen::enter(AppContext& ctx) {
         ovwLoaded_ = false;
     }
 
-    try {
-        const std::string raw = loadFtd(shown_.ftdDir, shown_.ftdName);
-        ftdLoaded_ = true;
-        if (ctx.menuFont) lines_ = wrapFtd(*ctx.menuFont, raw, kTextRect.w);
-    } catch (const std::exception&) {
+    // The .FTD (00449550). The scenario path reads it only when text= is non-empty (4495dd..4495e9); a
+    // campaign's first battle always reads the .CMP's (4495a4..4495af, 00471a30). A failed read shows 00483a60's "File not found"
+    // box with the name (0x4eb8fc); the port shows it as a notice, as campaign_flow does for 00483a60's
+    // "Next Battle not found", in place of the original's Abort/Retry/Ignore. The text panel then draws
+    // the description= instead (004496e0: +0x82c == 0 -> +0x46), and does not scroll (maxScrollLine).
+    // A present but empty .FTD loads: a blank panel, no fallback.
+    std::string text;
+    if (shown_.ftdName.empty() && !shown_.campaignText) {
         ftdLoaded_ = false;
+    } else {
+        try {
+            text = loadFtd(shown_.ftdDir, shown_.ftdName);
+            ftdLoaded_ = true;
+        } catch (const std::exception&) {
+            ftdLoaded_ = false;
+            if (ctx.screens) ctx.screens->showNotice(ctx, "File not found: " + shown_.ftdName);
+        }
     }
+    if (!ftdLoaded_) text = shown_.description;
+    if (ctx.menuFont) lines_ = wrapFtd(*ctx.menuFont, text, kTextRect.w);
 
     if (ctx.cursor) ctx.cursor->setShape(0);  // hand cursor, select-screen convention
 }
@@ -324,6 +336,9 @@ int BriefingScreen::visibleLineCount(const AppContext& ctx) const {
 }
 
 int BriefingScreen::maxScrollLine(const AppContext& ctx) const {
+    // The description fallback does not scroll: with no .FTD blob 00449550 leaves the line count
+    // [0x5026f8] at 0, so 00449340 disables both arrows.
+    if (!ftdLoaded_) return 0;
     return std::max(0, static_cast<int>(lines_.size()) - visibleLineCount(ctx));
 }
 
