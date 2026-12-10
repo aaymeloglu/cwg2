@@ -217,8 +217,8 @@ void BattleScreen::selectFirstPlayerUnit() {
 
 void BattleScreen::cycleSelection(UnitCycle::Step step) {
     // 004b7120 / 004b70b0 -> 004b6cd0 / 004b6f00 (N3..N12). No sound on a pick (N10).
-    // N4: under g_AiAutoPlay the pick is the current selection. This also holds N1's 004869b0(1), which
-    // refuses every AI half but side 0's in a computer-vs-computer game (panelClicksRefused).
+    // N4: under g_AiAutoPlay the pick is the current selection, so nothing happens on any AI half; N1's
+    // 004869b0(1) (panelClicksRefused, deviation 30) refuses a subset of those halves.
     if (aiControlsCurrentSide()) return;
     unitCycle_.sync(model_, unitTypes_);
     const std::optional<int> pick = unitCycle_.pick(model_.selectedUnit, step);
@@ -2396,8 +2396,8 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         }
         // The Command Tent button, ButtonBar2's zone 0x35a (0048a110): 004869b0(1) heads the
         // window's WM_LBUTTONDOWN, so a refused click is silent and plays no button sound (#246).
-        // The port reads 004869b0(1) as panelClicksRefused(), every AI half; the original's
-        // g_LocalPlayerSide stays 0 in single-player, so it refuses only side 1's (#252, a ruling).
+        // panelClicksRefused() refuses every AI half; the original refuses only side 1's
+        // (DEVIATION #252, deviations.md row 30).
         // It does not test g_CampaignSideFlag, unlike menu command 0x9c74.
         // An open tent pauses the AI's tick (update()'s overlay_ gate) until closed.
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {

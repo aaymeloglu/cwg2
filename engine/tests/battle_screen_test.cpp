@@ -4198,7 +4198,7 @@ TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
 // 004869b0(1) passes (004d03b0, 4d0a7e..4d0a9b); the HUD button (0048a110, zone 0x35a) tests
 // 004869b0(1) alone, which the port reads as panelClicksRefused(). The tent shows the current
 // player's side (004caeb0:62). The button on the Confederate AI's half while the human plays the
-// Union is the port's reading: the original would open it (#252).
+// Union is refused by deviation 30 (#252); the original would open it.
 namespace {
 struct TentOpen {
     bool menu = false, button = false, ctrlC = false;

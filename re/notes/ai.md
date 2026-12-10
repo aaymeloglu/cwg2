@@ -443,7 +443,9 @@ counterparts):
 (004d03b0) sets both fields together from the player's setup-screen choice:
 command `0x9cac` → `g_GameType=0; g_LocalPlayerSide=0` ("play side 0");
 `0x9cad` → `g_GameType=1; g_LocalPlayerSide=1` ("play side 1"); `0x9cab` →
-`g_GameType=3` (hotseat, no `g_LocalPlayerSide` write). **First write of
+`g_GameType=3` (hotseat, no `g_LocalPlayerSide` write). **Correction (Stage 47, #252):** no menu,
+accelerator or code posts `0x9cac`/`0x9cad`; the live side pick (`004d7fb0`, `004d72d0`, `004d8290`)
+writes `[0x506f04]` and `g_CampaignSideFlag` only, so in single-player `g_LocalPlayerSide` stays 0. **First write of
 `g_AiAutoPlay`** happens at scenario load, `FUN_0042c4a0` (calls
 `save_ReadScnFile` then `state_ChangePhase(0x3a0)`): if `g_GameType` is in
 `{1,2,0xb,0xc}` it sets `g_AiAutoPlay=1` before the first `state_StartSideHalf`

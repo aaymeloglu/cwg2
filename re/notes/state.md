@@ -52,7 +52,7 @@ PHASECHG `switch` arms (`0043d060`) are the ground truth for what each builds.
 | `00518338` | `g_ModemGameActive` | probable | gates the play-mode packet pump (see below) |
 | `004ec244` | `g_ScenarioLoaded` | tentative | set on "New Scenario"; gates in-battle commands |
 | `004ec248` | `g_EditorMode` | tentative | scenario-editor mode (menu 0x66↔0x67 swap) |
-| `005f3de4` | `g_LocalPlayerSide` | tentative | local human's side; `== g_CurrentPlayer` is the "my turn" test |
+| `005f3de4` | `g_LocalPlayerSide` | tentative | the local side in a modem or net game; stays 0 in single-player (#252, deviations.md row 30) |
 
 `DAT_005e069c` (main-loop quit / game-over flag) is documented by the skeleton
 lane and left with that lane; state code reads it as "battle over" (e.g. the

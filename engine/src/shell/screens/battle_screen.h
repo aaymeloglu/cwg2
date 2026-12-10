@@ -465,17 +465,17 @@ private:
         return model_.state.aiControlled[size_t(model_.state.currentSide)];
     }
     // #137, input_CanHumanAct (004869b0(1)): refuses an AI half unless it is
-    // the half of g_LocalPlayerSide. The port reads that as the human's side in
-    // a vs-AI game; but only modem, net and binary-save-load code write it, so
-    // in single-player it stays 0 and the original refuses only side 1's AI
-    // half (#252, awaiting a ruling). With both sides AI, side 0's half passes.
+    // the half of g_LocalPlayerSide. DEVIATION (#252; deviations.md row 30): only
+    // modem, net and binary-save-load code write that side, so in single-player
+    // it stays 0 and the original refuses only side 1's AI half. The port refuses
+    // every AI half. With both sides AI, side 0's half passes, as in the original.
     bool panelClicksRefused() const {
         const auto& ai = model_.state.aiControlled;
         if (!aiControlsCurrentSide()) return false;
         return !(ai[0] && ai[1] && model_.state.currentSide == 0);
     }
     // #246, menu command 0x9c74 (004d03b0, 4d0a7e..4d0a9b): g_CampaignSideFlag == g_CurrentPlayer,
-    // then 004869b0(1) (panelClicksRefused, the port's reading: #252). The flag is the side picked at
+    // then 004869b0(1) (panelClicksRefused, deviation 30). The flag is the side picked at
     // setup (playerSide), except in hotseat, where 004bf710:72-74 sets it to the current player at
     // every half. So the menu opens the tent on the human's half only (side 0's half with both sides
     // AI) and on every half in hotseat. Vs the AI the flag test alone refuses the AI's half.
