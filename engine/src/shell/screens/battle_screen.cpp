@@ -760,11 +760,12 @@ void BattleScreen::pressButtonBar1(int index) {
         // 0x355: class 2 runs 004bbf30 and flashes 5812da (4baed9), the others 004bb9d0 and 58300b.
         if (!input_.checkDigIn().ok) return;
         const BattleUnit& unit = model_.state.units[size_t(*input_.ownSideSelection())];
-        startButtonPress(index, [this](AppContext&) { input_.issueDigIn(); }, unitClassOf(unit, unitTypes_) == 2);
+        startButtonPress(index, [this](AppContext&) { orderWithResupply(PendingResupply::kDigIn); },
+                         unitClassOf(unit, unitTypes_) == 2);
     } else if (index == BattleHud::kRestButtonIndex) {
         // 0x356 (004bb500).
         if (!input_.checkRest().ok) return;
-        startButtonPress(index, [this](AppContext&) { openRestModal(); });
+        startButtonPress(index, [this](AppContext&) { orderWithResupply(PendingResupply::kRest); });
     } else if (index == BattleHud::kFormationButtonIndex) {
         // 0x357 (0045d9c0). 00485090 skips the sound for this zone alone (485108); the order's own
         // FormationChange voice follows.
@@ -1787,24 +1788,8 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
     const PendingResupply pending = pendingResupply_;
     closeModal();
     pendingResupply_ = PendingResupply::kNone;
-    if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
-        const int unitIdx = *model_.selectedUnit;
-        // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule day-phase
-        // boost (the full 0/4/2 reading) AND the real Prefs::difficulty
-        // (BattleScreenInput::statRollInputsForRules).
-        const OrderResult r =
-            applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                     transFx_, weapons_, tier, input_.statRollInputsForRules(), &undo_);
-        if (!r.ok) {
-            input_.rejectHint(r.reason, "");
-        } else {
-            hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
-            input_.resetCharge(model_.state.currentSide);  // 0044cbf0:29 -> 004175e0 -> 0042af20
-            input_.recomputeMoveRange();           // MP just zeroed
-            // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
-            input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
-            input_.closeOrder(unitIdx);  // 0044cbf0's tail
-        }
+    if (confirmed && (pending == PendingResupply::kRest || pending == PendingResupply::kDigIn)) {
+        applyResupplyOrder(pending, tier);
     } else if (confirmed && pending == PendingResupply::kBulk) {
         // Stage 8 W3 fix round (quality review CRITICAL catch): this used to
         // call endTurnBulkResupply directly, bypassing devApplyBulkResupply's
@@ -1818,15 +1803,50 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
         devApplyBulkResupply(ctx, tier);
         finishEndTurn(ctx);
     }
-    // Escape-cancelled: no order applied (rest) / no turn advance (bulk) --
-    // the player genuinely backed out of the action.
+    // Escape-cancelled: no order applied (rest, dig in) / no turn advance (bulk). The original's ladder
+    // (004bc930) has no cancel; the port's Escape is its own.
 }
 
-void BattleScreen::openRestModal() {
+void BattleScreen::orderWithResupply(PendingResupply order) {
+    const std::optional<int> unitIdx = input_.ownSideSelection();
+    if (!unitIdx) return;
+    const BattleUnit& unit = model_.state.units[size_t(*unitIdx)];
+    const bool engineerWorks = order == PendingResupply::kDigIn && unitClassOf(unit, unitTypes_) == 2;
+    if (!engineerWorks && resupplyLadderAsked(unit, weaponSupplyInfo(unit, weapons_)))
+        openUnitResupplyModal(order);
+    else
+        applyResupplyOrder(order, SupplyTier::kNo);
+}
+
+void BattleScreen::applyResupplyOrder(PendingResupply order, SupplyTier tier) {
+    if (order == PendingResupply::kDigIn) {
+        input_.issueDigIn(tier);
+        return;
+    }
+    if (!model_.selectedUnit) return;
+    const int unitIdx = *model_.selectedUnit;
+    // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule day-phase
+    // boost (the full 0/4/2 reading) AND the real Prefs::difficulty
+    // (BattleScreenInput::statRollInputsForRules).
+    const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_,
+                                    weapons_, tier, input_.statRollInputsForRules(), &undo_);
+    if (!r.ok) {
+        input_.rejectHint(r.reason, "");  // only an unaffordable tier reaches here: the button pre-checked
+        return;
+    }
+    hud_.setUndoEnabled(!undo_.empty());           // applyRest CLEARS undo_ on success
+    input_.resetCharge(model_.state.currentSide);  // 0044cbf0:29 -> 004175e0 -> 0042af20
+    input_.recomputeMoveRange();                   // MP just zeroed
+    // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
+    input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
+    input_.closeOrder(unitIdx);  // 0044cbf0's tail
+}
+
+void BattleScreen::openUnitResupplyModal(PendingResupply order) {
     const std::optional<BattleScreenInput::RestModalRequest> req = input_.prepareRestModal();
     if (!req) return;
 
-    pendingResupply_ = PendingResupply::kRest;
+    pendingResupply_ = order;
     openResupplyModal(
         std::make_unique<ResupplyModal>(req->poolAvailable, "Enter amount to resupply:", req->ladder));
 }

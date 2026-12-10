@@ -531,6 +531,10 @@ bool mpUntouchedThisHalf(const BattleUnit& unit, const SpreadTable& unitTypes) {
 
 }  // namespace
 
+bool resupplyLadderAsked(const BattleUnit& unit, const WeaponSupplyInfo& weapon) {
+    return unit.supply < weapon.fullSupply + 2;  // 4baf8e..4baf9c: `cmp full+2, supply; jle -> 0x414`
+}
+
 OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
@@ -574,19 +578,15 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& 
 
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                       const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo) {
+                       const SpreadTable& weapons, SupplyTier tier, const StatRollInputs& rolls, UndoStack* undo) {
     const OrderResult legal = checkDigIn(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
     if (!legal.ok) return legal;
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    // Automatic Full-tier resupply attempt -- orders.h's own citation: not
-    // decompiled-confirmed at ui_ApplyDigInEffects's own call site (an
-    // unread interior), this port's documented assumption for "dig-in AND
-    // resupply" with no visible tier choice. Opportunistic: an unaffordable
-    // pool does NOT block the dig-in itself (entrenchment is the primary
-    // effect), it just yields no supply this time.
+    // 004bc690: ui_ConsumeSupplyPool(unit, tier) first. An unaffordable pool does not block the dig-in
+    // (the port's applyResupplyToUnit refuses the resupply alone).
     const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
-    applyResupplyToUnit(state, unitIdx, weapon, map, SupplyTier::kFull);
+    applyResupplyToUnit(state, unitIdx, weapon, map, tier);
 
     // Stat buff (Task 15): dig-in reads the O-digin/H-digin recovery columns.
     applyRestDigInStatBuff(state, unitIdx, /*digIn=*/true, unitTypes, map, tileInfo, terrFx, transFx,

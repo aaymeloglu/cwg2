@@ -240,20 +240,18 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
 // on stat7/stat8 from the O-digin/H-digin TERRFX columns, then a stat9
 // fire-estimate recompute -- Stage 6 Task 15, orders.md §9's own
 // now-RESOLVED "Per-unit dig-in/rest stat effects" dead-end), `dugIn` set,
-// `mp` zeroed (gameplay.md §4: "ENDS the unit's movement"), and an AUTOMATIC
-// Full-tier resupply from the shared supply-pool arithmetic below (dig-in
-// shows NO ladder UI, unlike rest -- "dig-in AND RESUPPLY" is this port's own
-// reading of what tier an un-choosable action defaults to; NOT decompiled-
-// confirmed at the ui_ApplyDigInEffects call site itself, which orders.md
-// flags as an unread interior -- flagged here as an assumption, not a pin).
-// CLEARS the undo stack on success (gameplay.md §5: "Dig in and resupply...
+// `mp` zeroed (gameplay.md §4: "ENDS the unit's movement"), and a resupply
+// at `tier` (004bc690 hands its tier to ui_ConsumeSupplyPool 004bdc60, which
+// does nothing for 0x414 = kNo). The tier comes from the command: the Dig In
+// button asks the ladder (resupplyLadderAsked) or takes kNo; the AI passes
+// 0x411 = kFull (00476e60 476f22). CLEARS the undo stack on success (gameplay.md §5: "Dig in and resupply...
 // CLEAR the undo stack"), never pushes an entry (dig-in is not itself
 // undoable). The recovery is 00466b80's fixed f(N, p) (stat_roller.h): no stream draws.
 // `rolls`: the player's difficulty and the turn's day-phase boost (no log: rest
 // and dig-in print no DEC| line).
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                       const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo);
+                       const SpreadTable& weapons, SupplyTier tier, const StatRollInputs& rolls, UndoStack* undo);
 // applyDigIn's gate alone (no mutation): 004bb9d0. Refused when routed, already dug in, on terrain
 // whose Dig In? is 0, at MP 0, or with MP short of the type's full MP. The Dig In button asks it before
 // its feedback (004bad20's pre-check), the AI before it submits (00476e60 case 4, 476f16), and the 'D'
@@ -288,6 +286,12 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                       const SpreadTable& weapons, SupplyTier chosenTier, const StatRollInputs& rolls,
                       UndoStack* undo);
+
+// Whether the Dig In and Rest buttons ask the "Enter amount to resupply" ladder (004bc7c0 with -1) for
+// `unit`: when its supply is below the weapon's Full Supply + 2 (004bad20 4baf75..4bafa8 and
+// 4bb11c..4bb145: `tier = 0x414; if (weapon+0x68 + 2 > unit+0x9c) tier = 004bc7c0(...)`). Otherwise the
+// order takes tier No (0x414) without asking. The AI never asks (it passes 0x411).
+bool resupplyLadderAsked(const BattleUnit& unit, const WeaponSupplyInfo& weapon);
 
 // The rest/dig-in leader/strength cap (FUN_00466640; orders.cpp's
 // applyRestDigInCap carries the RE trail): clamp(round(leaderU7 *

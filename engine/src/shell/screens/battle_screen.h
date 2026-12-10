@@ -226,8 +226,9 @@ public:
     const std::unordered_set<int>* devAttackRangePtr() const { return input_.attackRangePtr(); }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
-    OrderResult devIssueDigIn() { return input_.issueDigIn(); }
-    void devOpenRestModal() { openRestModal(); }
+    // The AI's Dig In: 00476e60 case 4 submits tier 0x411 (Full) with no ladder (476f22).
+    OrderResult devIssueDigIn() { return input_.issueDigIn(SupplyTier::kFull); }
+    void devOpenRestModal() { openUnitResupplyModal(PendingResupply::kRest); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
     // and needs to pick a SPECIFIC unit (e.g. a cavalry unit for the
@@ -698,14 +699,19 @@ private:
     // dismissal (onTurnModalDismissed) and that sweep end (beginHalfModalSequence).
     void runQueuedFlights();
 
-    // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
-    // input_.prepareRestModal() (Task 10 Step 0's extraction) validates the
-    // selection and computes the pool/ladder; this wrapper turns that into
-    // the shared ResupplyModal widget (resupplyModal_/resupplyModalStyle_/
-    // pendingResupply_ stay BattleScreen-owned since endTurn()'s own bulk-
-    // resupply path builds the SAME widget type). No-op (no modal opened) if
-    // prepareRestModal() returns nullopt (no own-side unit selected).
-    void openRestModal();
+    // The Rest or Dig In button's order after its feedback (004bad20, #281): the "Enter amount to
+    // resupply" ladder (004bc7c0 with -1) when rules::resupplyLadderAsked, else the order at tier No
+    // (0x414) at once. A class-2 Dig In asks no ladder (4baed2..4baf22: tier 0, works flag 1; #87).
+    // `order` is kRest or kDigIn. PendingResupply also names the end turn's bulk ladder (pendingResupply_).
+    enum class PendingResupply { kNone, kRest, kDigIn, kBulk };
+    void orderWithResupply(PendingResupply order);
+    // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through rules::applyRest with
+    // the human side's bookkeeping (0044cbf0: the Charge reset at :29, the voice, the tail).
+    void applyResupplyOrder(PendingResupply order, SupplyTier tier);
+    // The ladder for `order`: input_.prepareRestModal() validates the selection and computes the
+    // pool/ladder; this wraps them in the shared ResupplyModal widget (also endTurn's bulk ladder).
+    // No-op if no own-side unit is selected.
+    void openUnitResupplyModal(PendingResupply order);
     // Wave 5 Task M: builds stackChoiceModal_ from input_.pendingStackChoiceAttack()
     // (no-op if unset). string_2 entries 23/24 (verbatim, re/export-resources/
     // string_2.txt) and string_16 entries 247-250 (button labels) -- the
@@ -1093,7 +1099,6 @@ private:
     // above. `pendingResupply_` says which order to actually apply once the
     // modal confirms (handleEvent's own dismiss branch) -- kNone when no
     // modal is open.
-    enum class PendingResupply { kNone, kRest, kBulk };
     WoodStyle resupplyModalStyle_;
     std::unique_ptr<ResupplyModal> resupplyModal_;
     PendingResupply pendingResupply_ = PendingResupply::kNone;

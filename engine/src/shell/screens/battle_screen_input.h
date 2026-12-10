@@ -420,14 +420,12 @@ public:
     // BattleScreen issues the Skip once that is over (settleAutoSelect).
     std::optional<int> pendingAutoSkip() const { return pendingAutoSkip_; }
     void clearPendingAutoSkip() { pendingAutoSkip_.reset(); }
-    // Dig-in (button index BattleHud::kDigInButtonIndex): immediate, no
-    // modal (gameplay.md §4: no ladder shown for dig-in, unlike rest) --
-    // CLEARS undo_ on success (orders.h's own citation), recomputes
-    // moveRange_ (MP just zeroed).
-    OrderResult issueDigIn();
+    // Dig In at `tier` (the 'D' command, 0044cda0): rules::applyDigIn, which CLEARS undo_ on success,
+    // then the voice and the order's tail. The Dig In button picks the tier (BattleScreen::orderWithResupply);
+    // the AI passes kFull.
+    OrderResult issueDigIn(SupplyTier tier);
 
-    // Rest ('R' hotkey, button index BattleHud::kRestButtonIndex): the
-    // PREVIEW half of the rest order -- validates a same-side selection and
+    // The resupply ladder's inputs for the Rest and Dig In buttons: validates a same-side selection and
     // computes the supply-pool/ladder inputs the resupply modal needs.
     // nullopt if no own-side unit is selected (no modal should open).
     // Deliberately does NOT build the ResupplyModal itself: that widget

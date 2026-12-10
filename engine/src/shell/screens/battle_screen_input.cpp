@@ -301,7 +301,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     return result;
 }
 
-OrderResult BattleScreenInput::issueDigIn() {
+OrderResult BattleScreenInput::issueDigIn(SupplyTier tier) {
     const std::optional<int> selected = ownSideSelection();
     if (!selected) return {false, ""};
     const int unitIdx = *selected;
@@ -309,7 +309,7 @@ OrderResult BattleScreenInput::issueDigIn() {
     // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
     // boost (statRollInputsForRules), not literal-0 defaults.
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
-                                          terrFx_, transFx_, weapons_, statRollInputsForRules(), &undo_);
+                                          terrFx_, transFx_, weapons_, tier, statRollInputsForRules(), &undo_);
     if (!result.ok) return result;  // silent, as the pre-check (#272)
 
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success

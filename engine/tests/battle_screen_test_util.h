@@ -247,6 +247,13 @@ inline bool pressHudButton(BattleScreen& s, AppContext& ctx, int index) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
     return BattleScreenTestApi::finishButtonPress(s, ctx);
 }
+// The Dig In button's whole order: the press, then the resupply ladder answered with `tier` when it asks
+// (supply below Full Supply + 2, #281).
+inline bool pressDigIn(BattleScreen& s, AppContext& ctx, SupplyTier tier = SupplyTier::kNo) {
+    if (!pressHudButton(s, ctx, BattleHud::kDigInButtonIndex)) return false;
+    if (s.resupplyModalOpen()) BattleScreenTestApi::devConfirmResupply(s, ctx, tier);
+    return true;
+}
 // The R and F keys reach ButtonBar1's handler as its buttons do (accelerator ids 0x9c98/0x9c99 post the
 // zone, 004d03b0:422-438), so their action also waits out the flash.
 inline bool typeOrderKey(BattleScreen& s, AppContext& ctx, char ch) {

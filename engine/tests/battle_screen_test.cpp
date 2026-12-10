@@ -71,6 +71,7 @@ using cwg2::test::makeSet;
 using cwg2::test::makeTestModel;
 using cwg2::test::confedModeIcon;
 using cwg2::test::clickConfedModeIcon;
+using cwg2::test::pressDigIn;
 using cwg2::test::pressHudButton;
 using cwg2::test::typeOrderKey;
 using cwg2::test::installMenuFont;
@@ -3080,7 +3081,7 @@ TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx, SupplyTier::kFull));
     CHECK(s.model().state.units[0].dugIn);
     CHECK(s.model().state.units[0].mp == 0);
     CHECK(s.undoEmpty());  // applyDigIn CLEARS undo, never pushes
@@ -3321,6 +3322,70 @@ TEST_CASE("#272 [RE 004bad20 0x356, 004bb500]: Rest at full MP passes the pre-ch
     mouseDownOn(s, h.ctx, BattleHud::kRestButtonIndex);
     CHECK(BattleScreenTestApi::buttonPressActive(s));
     CHECK(butpresses(s) == before + 1);
+}
+
+TEST_CASE("#281 [RE 004bad20 4baf75..4bafa8 / 4bb11c..4bb145, 004bc7c0]: Dig In and Rest open the ladder after "
+          "their flash below Full Supply + 2, and take tier No without asking at or above it", "[stage54]") {
+    for (const bool digIn : {true, false}) {
+        for (const int supply : {3, 10}) {  // Full Supply 8 (kWeaponText)
+            CAPTURE(digIn, supply);
+            Harness h;
+            BattleModel m = makeTestModel();
+            m.state.units[0].supply = supply;
+            BattleScreen s(std::move(m));
+            s.enter(h.ctx);
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+            mouseDownOn(s, h.ctx, digIn ? BattleHud::kDigInButtonIndex : BattleHud::kRestButtonIndex);
+            CHECK_FALSE(s.resupplyModalOpen());  // the ladder follows the feedback
+            REQUIRE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+            if (supply == 3) {
+                REQUIRE(s.resupplyModalOpen());
+                CHECK(s.model().state.units[0].mp == 5);
+                BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kFull);
+                CHECK(s.model().state.units[0].supply == 8);
+                CHECK(s.model().state.supplyPool[0] < 10000);
+            } else {
+                CHECK_FALSE(s.resupplyModalOpen());
+                CHECK(s.model().state.units[0].supply == 10);
+                CHECK(s.model().state.supplyPool[0] == 10000);
+            }
+            CHECK(s.model().state.units[0].mp == 0);
+            CHECK(s.model().state.units[0].dugIn == digIn);
+        }
+    }
+}
+
+TEST_CASE("#281 [RE 004bad20 4baed2..4baf22]: a class-2 Dig In asks no ladder (its command carries tier 0)",
+          "[stage54]") {
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+                           "9001\t1\t2\t1\t0\tEngineer\t1\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\r\n");
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
+                  kTerrFxText + "1\tGrass\t2\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+                                "1\tGrass\t2\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
+    BattleModel m = makeTestModel();
+    m.state.units[0].supply = 0;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].dugIn);  // the works themselves are #87
+    CHECK(s.model().state.units[0].supply == 0);
+}
+
+TEST_CASE("#281 [RE 00476e60 476f22]: the computer's Dig In takes tier Full with no ladder", "[stage54]") {
+    Harness h;
+    BattleModel m = makeTestModel();
+    m.state.units[0].supply = 3;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+    REQUIRE(s.devIssueDigIn().ok);
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].supply == 8);
 }
 
 // --- Stage 9 Task 11: difficulty/day-phase shell wiring -------------------

@@ -25,6 +25,7 @@
 using namespace cwg2;
 using cwg2::test::Harness;
 using cwg2::test::installMenuFont;
+using cwg2::test::pressDigIn;
 using cwg2::test::pressHudButton;
 using cwg2::test::typeOrderKey;
 using cwg2::test::makeSet;
@@ -430,7 +431,7 @@ TEST_CASE("the Formation, Dig In and Rest tails flag a spent unit", "[stage45][t
     CHECK(done(s, kA));
 
     REQUIRE(press(s, h, "=") == std::vector<int>{kD});
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx));
     REQUIRE(st.units[kD].dugIn);
     CHECK(done(s, kD));
 
@@ -727,14 +728,14 @@ TEST_CASE("#165 with Auto-Select off, a spent unit is flagged and stays selected
     ManualHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx));
     REQUIRE(s.model().state.units[kA].dugIn);
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);
     CHECK(done(s, kA));
     h.prefs.autoSelectNextUnit = true;  // the option is read at each order's tail
     REQUIRE(press(s, h, "=") == std::vector<int>{kD});
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx));
     CHECK(selected(s) == kC);
 }
 
@@ -793,7 +794,7 @@ TEST_CASE("#165 the option ships off: with no prefs in the context a spent unit 
     REQUIRE_FALSE(Prefs{}.autoSelectNextUnit);
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx));
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);
     CHECK(done(s, kA));

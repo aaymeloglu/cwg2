@@ -426,7 +426,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     auto tryDigIn = [&](int unitIdx) {
         if (unitIdx < 0) return;
         const BattleState before = st;
-        applyDigIn(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, weapons, stat, &undo);
+        applyDigIn(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, stat, &undo);
         assertStateInvariants(before, st);
     };
     auto tryRest = [&](int unitIdx) {
