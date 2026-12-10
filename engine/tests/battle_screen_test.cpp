@@ -6614,7 +6614,7 @@ const ReportInputs* resultInputs(const BattleScreen& s) {
 // A flight of `unit` one hex on from where it stands, the executor run (so it plays the Rout voice).
 RoutFlight oneHexFlight(const BattleScreen& s, int unit) {
     const int from = s.model().state.units[size_t(unit)].hexId;
-    return RoutFlight{unit, RoutExit::kFled, from, from + 1, from + 1};
+    return RoutFlight{unit, RoutExit::kFled, from, from + 1, from + 1, {from + 1}};  // one stepped hex
 }
 
 }  // namespace
