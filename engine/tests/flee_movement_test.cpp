@@ -11,7 +11,9 @@
 #include "gamedata/gamedata_paths.h"
 #include "rules/battle_state.h"
 #include "rules/combat_basics.h"
+#include "rules/attack_steps.h"
 #include "rules/movement.h"
+#include "rules/retreat.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;
@@ -456,4 +458,112 @@ TEST_CASE("fleeStepCost's Attack entry adds .TMD col 2 for a Range 0 weapon only
     f.weapons.header = {"ID", "Range"};
     f.weapons.rows = {{"1", "2"}};
     CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).attack == 4);
+}
+
+
+// ---- Stage 51 (#266): 00498be0's retreat walks 0045c1e0(unit, hex, 0, 1, 1), the flee flood in retreat mode
+// (re/export/stage51-evidence/pins-s51-rules.md P4, P5) ----
+
+TEST_CASE("The retreat's flee walk ignores ZOC and keeps the MP, but an MP of 1 still collapses", "[stage51][flee]") {
+    // An enemy line unit at 303 puts 202 and 203 in ZOC. With MP 8 < UNITTYPE MP 9 the flight refuses the
+    // ZOC-to-ZOC step 202 -> 203 (00414e30's ZOC arm); the retreat's mode skips that arm (41509e), so it walks
+    // straight down, debits nothing (45c5d7, 45c608) and writes the owner on each hex.
+    FleeFixture f;
+    f.add(303, 1, 1);
+    f.state.units[0].mp = 8;
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 8, f.tables()).flee == 0);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 8, f.tables(), FleeMode::kRetreat).flee == 2);
+    CHECK(walkFleePath(f.state, 0, 205, f.tables(), std::nullopt, FleeMode::kRetreat) == 205);
+    CHECK(f.state.units[0].mp == 8);
+    for (int hex : {203, 204, 205}) CHECK(f.state.ownerAt(hex) == 0);
+    // 45c659..45c66a is not gated: a retreating unit with 1 MP left ends with 0.
+    FleeFixture g;
+    g.state.units[0].mp = 1;
+    CHECK(walkFleePath(g.state, 0, 203, g.tables(), std::nullopt, FleeMode::kRetreat) == 203);
+    CHECK(g.state.units[0].mp == 0);
+}
+
+TEST_CASE("The retreat's flee flood has budget 30, not UNITTYPE MP", "[stage51][flee]") {
+    // Rough everywhere (Flee 5): 200 -> 206 is six steps, 30, kept (45e7ec keeps total <= budget); 207 is
+    // seven, 35, so no path and the unit stays (45c37f). The flight's own flood (UNITTYPE MP 9) does not even
+    // reach 202 (10).
+    FleeFixture f;
+    for (MapHex& hex : f.map.hexes) hex.u2 = kRough;
+    f.state.moveUnit(0, 200);
+    CHECK(walkFleePath(f.state, 0, 207, f.tables(), std::nullopt, FleeMode::kRetreat) == 200);
+    CHECK(f.state.vpOwner.empty());
+    CHECK(walkFleePath(f.state, 0, 206, f.tables(), std::nullopt, FleeMode::kRetreat) == 206);
+    CHECK(f.state.units[0].mp == 9);
+    FleeFixture g;
+    for (MapHex& hex : g.map.hexes) hex.u2 = kRough;
+    g.state.moveUnit(0, 200);
+    CHECK(walkFleePath(g.state, 0, 202, g.tables(), std::nullopt) == 200);
+}
+
+TEST_CASE("The retreat's flee steps test 00415680 on Flee, the flight's on Move", "[stage51][flee]") {
+    // Light with Move 0 for the land class (as an HQ's formation rows have): 00415680 flag 0 refuses it, flag 1
+    // (the retreat's mode, 414ea9..414ec8) reads Flee 1 and admits it.
+    FleeFixture f;
+    for (auto& row : f.terrain.rows)
+        if (row.id == 4 && row.unitClass == 1) row.move = 0;
+    f.hex(203).u2 = kLight;
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 0);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRetreat).flee == 1);
+    // ...and the coast ladder still refuses a water hex in either mode.
+    f.hex(203).u12 = 1011111;
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRetreat).flee == 0);
+}
+
+TEST_CASE("A retreat goes round a hexside the flee flood refuses, or stays when it cannot (#266)", "[stage51][flee]") {
+    // The attacker at 201; the search from 202 finds 203 straight away. 203's side facing 202 is water
+    // (u12 0100001, digits 6 and 1), so 00415520 refuses the direct step; the search never tests a hexside.
+    FleeFixture f;
+    f.add(201, 1, 1);
+    f.state.units[0].supply = 5;
+    f.hex(203).u12 = 100001;
+    const auto r = resolveDefenderSlotOutcome(f.state, 0, 1, 201, 202, f.tables(), rules_test::kBeginnerNoLog, false);
+    REQUIRE(r.morale.retreat.retreated);
+    CHECK(r.morale.retreat.destinationHexId == 203);
+    CHECK(r.morale.retreat.walked);
+    CHECK(f.state.units[0].hexId == 203);
+    CHECK(f.state.ownerAt(303) == 0);  // the detour's hex takes the owner write too (#63)
+    CHECK(f.state.ownerAt(203) == 0);
+    CHECK(f.state.units[0].mp == 9);
+    SECTION("no way round: the found-branch effects, then the unit stays") {
+        FleeFixture g;
+        g.add(201, 1, 1);
+        g.state.units[0].supply = 5;
+        g.state.units[0].dugIn = true;
+        for (MapHex& hex : g.map.hexes) hex.u2 = 0;  // unresolved terrain: no step anywhere
+        for (int hex : {201, 202, 203}) g.hex(hex).u2 = kGrass;
+        g.hex(203).u12 = 100001;
+        const auto s = resolveDefenderSlotOutcome(g.state, 0, 1, 201, 202, g.tables(), rules_test::kBeginnerNoLog, false);
+        REQUIRE(s.morale.retreat.retreated);
+        CHECK(s.morale.retreat.destinationHexId == 203);
+        CHECK_FALSE(s.morale.retreat.walked);
+        CHECK(g.state.units[0].hexId == 202);
+        CHECK(g.state.units[0].supply == 3);  // 498ee2: the found branch still takes 2
+        CHECK_FALSE(g.state.units[0].dugIn);
+        CHECK(g.state.ownerAt(203) == kUnownedHex);
+        // The found branch still counts as a retreat for the notices, but 0045c1e0 never reaches the Rout
+        // voice (45c3e0 is inside the n >= 2 arm), so the move is not listed.
+        AttackResult result;
+        recordDefenderRetreat(result, 0, s.morale.retreat);
+        CHECK(result.defenderRetreated);
+        CHECK(result.retreatMoves.empty());
+    }
+    SECTION("the attacker's hex, empty while it is lifted, is not a way round (45e7c0..45e7d9)") {
+        // 0048dee0 lifts its attacker (004974c0) before the defender loop, so 201 is empty. 202's other
+        // neighbours are unresolved and 203's side facing 202 is water: the only way round starts at 201,
+        // which the flood refuses as g_ComboAttackerHex. The unit stays.
+        FleeFixture g;
+        for (int hex : {102, 302, 103, 303}) g.hex(hex).u2 = 0;
+        g.hex(203).u12 = 100001;
+        const auto s = resolveDefenderSlotOutcome(g.state, 0, 1, 201, 202, g.tables(), rules_test::kBeginnerNoLog, false);
+        REQUIRE(s.morale.retreat.retreated);
+        REQUIRE(s.morale.retreat.destinationHexId == 203);
+        CHECK_FALSE(s.morale.retreat.walked);
+        CHECK(g.state.units[0].hexId == 202);
+        CHECK(g.state.ownerAt(201) == kUnownedHex);
+    }
 }

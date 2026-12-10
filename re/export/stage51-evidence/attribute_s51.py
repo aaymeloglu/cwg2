@@ -7,7 +7,8 @@ Usage: attribute_s51.py OLDENV CAMPAIGN SIDE N"""
 import os, re, subprocess, sys
 oldenv, camp, side, n = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 data = '/Users/aaymeloglu/git/cwg2/iso/CWG2DATA'
-KEEP = ('MOVE', 'RETREAT', 'COLLAPSE', 'AI ', 'RANGE')
+KEEP = ('MOVE', 'RETREAT', 'RSTEP', 'AI ', 'RANGE')
+SIDE = ('RANGE', 'RETREAT!', 'RSTEP')  # reported, not compared
 def run(extra):
     env = dict(os.environ, CWG2_S51_TRACE='1', CWG2_S51_DUMP='1', **extra)
     p = subprocess.run(['./build/cwg2', '--data', data, '--campaign', camp, '--side', side, '--max-battles', n],
@@ -15,20 +16,32 @@ def run(extra):
     return [l for l in p.stderr.splitlines() if l.startswith(KEEP)]
 def norm(l): return re.sub(r' range=\d+ refused=\d+', '', l.replace('!LADDER', ''))
 old, new = run({oldenv: '1'}), run({})
-O = [l for l in old if not l.startswith('RANGE')]
-N = [l for l in new if not l.startswith('RANGE')]
+O = [l for l in old if not l.startswith(SIDE)]
+N = [l for l in new if not l.startswith(SIDE)]
 i = 0
 while i < min(len(O), len(N)) and norm(O[i]) == norm(N[i]): i += 1
 print(f'{camp}_{side} battles={n}: first difference at event {i}')
 print('  old:', O[i] if i < len(O) else '<end>')
 print('  new:', N[i] if i < len(N) else '<end>')
-flagged = [l for l in O[:i + 1] if '!' in l or l.startswith(('RETREAT', 'COLLAPSE'))]
+flagged = [l for l in O[:i + 1] if '!' in l or ('refused=' in l and 'refused=0' not in l)]
+# new-run retreats that did not take exactly one step to the found hex with the MP unchanged (#266)
+steps, odd, k = 0, [], 0
+for l in new:
+    if l.startswith('RSTEP'): steps += 1; continue
+    if l.startswith('RETREAT!'): odd.append(l); continue
+    if l.startswith('RETREAT '):
+        if steps != 1 and not (odd and odd[-1].split()[2] == l.split()[2]): odd.append(l + f' steps={steps}')
+        steps = 0
+    if not l.startswith(SIDE):
+        k += 1
+        if k > i + 1: break
+print('  new-run retreats off the one-step path up to it:', len(odd), *(['   ' + l for l in odd[-3:]]), sep='\n')
 print('  old flagged events up to it:', len(flagged), *(['   ' + l for l in flagged[-2:]]), sep='\n')
 # the AI decision governing the differing event, with both move ranges
 def decision(lines, k):
     nonr = -1
     for j, l in enumerate(lines):
-        if l.startswith('RANGE'): continue
+        if l.startswith(SIDE): continue
         nonr += 1
         if nonr == k: break
     for a in range(j, -1, -1):

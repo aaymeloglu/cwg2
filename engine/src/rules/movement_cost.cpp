@@ -307,19 +307,21 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     return cost > 0 ? cost : kBlockedMoveCost;
 }
 
-// 00414e30(U, D, S, 0), its Flee (+0x1c) and Attack (+0x18) entries (pins-rout-target.md §4; decomp
+// 00414e30(U, D, S, mode), its Flee (+0x1c) and Attack (+0x18) entries (pins-rout-target.md §4; decomp
 // and bytes). The seed is 00414c40's record for D: every field summed over D's terrain ids, with the
 // .TMD overlay (col 1 on Flee; col 2 on Attack only for a unit whose own weapon Range is 0, 00414c40
-// reading the weapon's +0x8c). Then, in order:
-//   - 00415520 (414e9e) and 00415680 with flag 0 (414ec8, Move in 1..19 plus the coast ladder) must
-//     admit D, else Move and Flee are 0 (414ea3 / 414ed2 -> 4151dc..4151e6). Attack keeps the seed whatever happens.
+// reading the weapon's +0x8c). `mode` is 00414e30's fourth argument (FleeMode). Then, in order:
+//   - stepAdmits: 00415520 (414e9e) and 00415680 with the mode as its flag (414ec8; Move in 1..19 for the
+//     flight, Flee for the retreat, then the coast ladder) must admit D, else Move and Flee are 0
+//     (414ea3 / 414ed2 -> 4151dc..4151e6). Attack keeps the seed whatever happens.
 //   - The road loop when 00415200 (414ee8) finds a road (roadFoldedCost, shared with moveCost).
-//   - ZOC (fourth argument 0, 41509e..41515d): both S and D enemy ZOC, and the live MP below UNITTYPE
-//     MP or D more than one hex from the unit's own hex (00434080 from +0x8c, 4150c4; 415148..415154), zero Flee.
-//   - An enemy on D zeroes Flee (41517a..41518d).
+//   - ZOC, the flight only (41509e skips it for a nonzero mode; 4150ac..41515d): both S and D enemy ZOC,
+//     and the live MP below UNITTYPE MP or D more than one hex from the unit's own hex (00434080 from
+//     +0x8c, 4150c4; 415148..415154), zero Flee.
+//   - An enemy on D zeroes Flee (41517a..41518d), either mode.
 // Flee has no negative clamp and no climb: both touch Move only (415192..4151c6).
 FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int mp,
-                          const RuleTables& tables) {
+                          const RuleTables& tables, FleeMode mode) {
     const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {};
     const BattleUnit& unit = state.units[size_t(unitIdx)];
@@ -329,13 +331,16 @@ FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, 
     if (attack.resolved) out.attack = attack.total;
     const TerrainEffectSum seed =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::flee);
-    const TerrainEffectSum move =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);
-    if (!seed.resolved || !stepAdmits(unit, unitTypes, map, fromHexId, toHexId, move)) return out;
+    if (!seed.resolved) return out;
+    const bool retreat = mode == FleeMode::kRetreat;
+    const TerrainEffectSum range =
+        retreat ? seed : terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);
+    if (!stepAdmits(unit, unitTypes, map, fromHexId, toHexId, range)) return out;
 
     int flee = roadFoldedCost(unit, unitTypes, map, terrFx, transFx, fromHexId, toHexId, seed.total);
 
-    if (isZocHex(state, unit.side, fromHexId, unitTypes, map) && isZocHex(state, unit.side, toHexId, unitTypes, map)) {
+    if (!retreat && isZocHex(state, unit.side, fromHexId, unitTypes, map) &&
+        isZocHex(state, unit.side, toHexId, unitTypes, map)) {
         const std::optional<int> fullMp = configuredUnitFullMp(unit, unitTypes);
         if (!fullMp || mp < *fullMp || hexDistance(toHexId, unit.hexId) > 1) flee = 0;
     }

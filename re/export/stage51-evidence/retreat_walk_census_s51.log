@@ -1,0 +1,10 @@
+# Stage 51 #266: every 00498be0 found-branch walk in the full sweep (all campaigns, both sides), by kind
+{'one step': 7164, 'detour (2 steps)': 48, 'detour (3 steps)': 4}
+detour (2 steps)
+    ALLEAST_1.txt: RETREAT t10 u3 622 found 421 steps=2
+    ALLEAST_1.txt: RETREAT t6 u4 2215 found 2217 steps=2
+    ALLEAST_1.txt: RETREAT t38 u141 5053 found 5054 steps=2
+detour (3 steps)
+    ALLEAST_1.txt: RETREAT t25 u8 1621 found 1618 steps=3
+    ATLANTA_0.txt: RETREAT t2 u6 7156 found 7258 steps=3
+    WILDERN_0.txt: RETREAT t35 u26 400 found 101 steps=3

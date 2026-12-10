@@ -428,12 +428,13 @@ bool closeUnitOrder(BattleState& state, int unitIdx, const RuleTables& tables) {
 
 namespace {
 
-// 0045e900(S, D, unit, mode 0, flee 1) (decomp; orders.md Stage 7 re-read): both hexes on the original map
+// 0045e900(S, D, unit, mode, flee 1) (decomp; orders.md Stage 7 re-read): both hexes on the original map
 // (45e90e, 45e928); a naval mover refused by a friendly occupant (the strict-stacking flag [0x4f40f8] is
 // 0 outside 00491260's probe); occupancy 2 refused; with flee set an enemy hex refused; then 00414e30's
-// Flee entry, 99999 unless > 0. `zocMp` is the MP 0045e520 puts in +0xa0 for the call.
+// Flee entry with `mode` as its fourth argument, 99999 unless > 0. `zocMp` is the MP 0045e520 puts in
+// +0xa0 for the call.
 int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int zocMp,
-                 const RuleTables& tables) {
+                 const RuleTables& tables, FleeMode mode) {
     for (const int hex : {toHexId, fromHexId}) {
         const auto [col, row] = hexColRow(hex);
         if (!originalHexOnMap(tables.map, col, row)) return kBlockedMoveCost;
@@ -445,13 +446,13 @@ int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHex
     if (enemyOccupied(state, unit.side, toHexId)) return kBlockedMoveCost;
     if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty()) return kBlockedMoveCost;
     if (occupants.size() > 1) return kBlockedMoveCost;
-    const int cost = fleeStepCost(state, unitIdx, fromHexId, toHexId, zocMp, tables).flee;
+    const int cost = fleeStepCost(state, unitIdx, fromHexId, toHexId, zocMp, tables, mode).flee;
     return cost > 0 ? cost : kBlockedMoveCost;
 }
 
 }  // namespace
 
-// 0045e520(unit, 0, budget, mode 0, flee 1) (decomp; bytes 45e612..45e8ce). Not floodFillMoveRange's core:
+// 0045e520(unit, 0, budget, mode, flee 1) (decomp; bytes 45e612..45e8ce). Not floodFillMoveRange's core:
 // that one refuses a routed unit, costs Move, labels each hex with its post-debit MP (stopping at a
 // collapsed 1) and applies the port's stack-pair transit rule, none of which the flee flood has. The
 // two share the open list (FloodOpenList).
@@ -464,7 +465,7 @@ int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHex
 //     queued again) only by a strictly lower cost (45e81e); an unqueued one is queued only if never
 //     popped (45e883).
 FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
-                         std::optional<FleeAttackHexes> attack) {
+                         std::optional<FleeAttackHexes> attack, FleeMode mode) {
     constexpr size_t kHexIds = 100 * 100;
     FleeReach reach;
     reach.cost.assign(kHexIds, kBlockedMoveCost);
@@ -486,7 +487,7 @@ FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, cons
         for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (!inMapBounds(tables.map, ncol, nrow)) continue;  // 00474650 -1; 0045e900 refuses it
             const int next = hexIdOf(ncol, nrow);
-            int step = fleeEdgeCost(state, unitIdx, hexId, next, unit.mp - cost, tables);
+            int step = fleeEdgeCost(state, unitIdx, hexId, next, unit.mp - cost, tables, mode);
             if (attack && (next == attack->attackerHex || next == attack->defenderHex)) step = kBlockedMoveCost;
             const int total = cost + step;
             if (total > budget) continue;
@@ -513,23 +514,25 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
     return path;
 }
 
-// 0045c1e0(unit, stop, attacking 0, useFlee 1, suppress 0) (raw-45c1e0.txt; addendum).
+// 0045c1e0(unit, stop, attacking 0, useFlee 1, mode) (raw-45c1e0.txt; addendum; Stage 51 pins P4, P5).
 //   - A stop equal to the unit's hex, -1 or 99999 returns at once (45c250..45c267 -> 45cc0a).
-//   - Its own path (45c296..45c2b9): 0045d600(unit, from, stop, &n, buf, 0, 1), which floods
-//     0045d5d0(unit, 0, -1, 0, 1) (budget UNITTYPE MP, the stored MP as ZOC operand, the attack's combat
-//     hexes excluded) and extracts the path (0045d650). No path to the stop (n <= 1, 45c37f) goes to
-//     45cb36 and the tail: no step, the stat9 store.
-//   - Per step i, S = path[i] and D = path[i+1]: cost = 00414e30's Flee entry (45c505, 45c51b). The loop's
-//     own zero, both S and D ZOC and MP < UNITTYPE MP (45c52f..45c5a9), is not repeated here: 00414e30 has
-//     already zeroed Flee for the same S, D and MP. A zero-cost step is skipped, not a stop: the
-//     refusal sound, then the loop goes on to the next pair (45c5ab..45c5d2 -> 45c975 -> 45ca62 ->
-//     45ca8a), with the unit left behind on its hex. On the executor's own path it cannot happen (the
-//     flood has refused every step the walk would zero; addendum), but it is the loop's rule.
-//     MP - cost < 0 stops (45c5d7..45c5ef). Otherwise the MP is debited and 1 collapses to 0 (45c617,
-//     45c665), 0045cdd0 moves the unit onto D (its +0x8c, which the next 00414e30 measures ZOC distance
-//     from), and D takes the owner write (takeStepHex).
-//   - Not ported: march fatigue inside an attack (0045e100 / 0045df00 at 45c633 / 45c644, #112); the
-//     AI's MP stash restore 0045d060 (45c2c2), which the port's AI does not keep.
+//   - Its own path (45c296..45c2b9): 0045d600(unit, from, stop, &n, buf, mode, 1), which floods
+//     0045d5d0(unit, 0, budget, mode, 1) with budget -1 (UNITTYPE MP) for the flight and 30 for the retreat
+//     (45d601..45d610), the stored MP as ZOC operand, the attack's combat hexes excluded, and extracts the
+//     path (0045d650). No path to the stop (n <= 1, 45c37f) goes to 45cb36 and the tail: no step, the stat9
+//     store.
+//   - Per step i, S = path[i] and D = path[i+1]: cost = 00414e30's Flee entry in `mode` (45c4b7..45c51b).
+//     The loop's own zero, both S and D ZOC and MP < UNITTYPE MP (45c52f..45c5a9, the flight only), is not
+//     repeated here: 00414e30 has already zeroed Flee for the same S, D and MP. A zero-cost step is skipped,
+//     not a stop: the refusal sound, then the loop goes on to the next pair (45c5ab..45c5d2 -> 45c975 ->
+//     45ca62 -> 45ca8a), with the unit left behind on its hex. On the executor's own path it cannot happen
+//     (the flood has refused every step the walk would zero; addendum), but it is the loop's rule.
+//   - The flight: MP - cost < 0 stops (45c5d7..45c5ef); otherwise the MP is debited (45c617). The retreat
+//     skips both (45c5d7, 45c608 / 45c620 on the fifth argument). Either way an MP of 1 then collapses to 0
+//     (45c659..45c66a), 0045cdd0 moves the unit onto D (its +0x8c, which the next 00414e30 measures ZOC
+//     distance from), and D takes the owner write (takeStepHex).
+//   - Not ported: march fatigue inside an attack (0045e100 / 0045df00 at 45c633 / 45c644, #112; the flight
+//     only); the AI's MP stash restore 0045d060 (45c2c2), which the port's AI does not keep.
 //   - The 'N' sync's one port effect is to flush the undo stack (executeMovePath); a flight pushes no
 //     undo entry, so the result is not used.
 //   - stat9: 00467860 is stored at entry (45c218 / 45c22d) and at the tail (45cbaf / 45cbc7), the join of
@@ -538,19 +541,27 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 //     march fatigue's difficulty-2 arm (#112).
 //   - No board exit: it needs +0xac == 0 (45c9ca), and useFlee skips the modal.
 int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables,
-                 std::optional<FleeAttackHexes> attack) {
+                 std::optional<FleeAttackHexes> attack, FleeMode mode) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return -1;
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int origin = unit.hexId;
+    const bool retreat = mode == FleeMode::kRetreat;
     std::vector<int> path;
-    if (stopHexId != origin && stopHexId != -1 && stopHexId != kBlockedMoveCost)
-        path = fleePath(floodFleeRange(state, unitIdx, -1, tables, attack), origin, stopHexId);
+    if (stopHexId != origin && stopHexId != -1 && stopHexId != kBlockedMoveCost) {
+        constexpr int kRetreatBudget = 30;  // 0x1e, 45d610
+        const FleeReach reach = floodFleeRange(state, unitIdx, retreat ? kRetreatBudget : -1, tables, attack, mode);
+        path = fleePath(reach, origin, stopHexId);
+    }
     int from = origin;
     for (const int to : path) {
-        const int cost = fleeStepCost(state, unitIdx, from, to, unit.mp, tables).flee;
+        const int cost = fleeStepCost(state, unitIdx, from, to, unit.mp, tables, mode).flee;
         if (cost != 0) {
-            if (unit.mp - cost < 0) break;
-            unit.mp = mpAfterDebit(unit.mp, cost);
+            if (retreat) {
+                if (unit.mp == 1) unit.mp = 0;  // 45c665, ungated
+            } else {
+                if (unit.mp - cost < 0) break;
+                unit.mp = mpAfterDebit(unit.mp, cost);
+            }
             state.stepUnit(unitIdx, to, tables.unitTypes);  // 0045cdd0 (45c6e6 / 45c884)
             takeStepHex(state, tables.map, to, unit.side, nullptr);
         }

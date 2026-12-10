@@ -3838,4 +3838,17 @@ Pins: re/export/stage51-evidence/pins-s51-rules.md.
   for ordinary moves and the rout flight, 1 (Flee in 1..19 plus the ladder) for a caller passing a
   nonzero mode. The same fourth argument skips the ZOC zero (41509e `jne 415162`). Ported as
   `stepAdmits` (movement_cost.cpp), shared by `moveCost` (#258) and `fleeStepCost`.
+- **The retreat's walk (#266).** 00498be0's found branch moves the unit through 0044d710 ->
+  `0045c1e0(unit, hex, 0, 1, 1)` (44d785). The fifth argument goes to 0045d600 as its sixth
+  (45c296..45c2b9), which sets budget 30 (45d601..45d610) and is 0045e520's mode, hence 0045e900's
+  and the walk's 00414e30 fourth argument (45c4b7): legality on Flee, no ZOC. In the walk the same
+  argument skips the loop's ZOC zero (45c52f), the `MP - cost < 0` stop (45c5d7) and every debit
+  (45c608 / 45c620); the `MP == 1 -> 0` collapse (45c659..45c66a) is not gated. The attack's two
+  hexes are excluded (g_AttackInProgress). No path (n <= 1, 45c37f): no step and no Rout voice (the
+  voice at 45c3e0 is inside the n >= 2 arm); the found-branch effects before 0044d710 stand. The
+  00497760 flight passes 0 (budget -1, Move legality, ZOC on, debits). Ported as `FleeMode`
+  (movement.h) through `fleeStepCost`, `floodFleeRange` and `walkFleePath`; `retreatOrDestroy`
+  walks with `FleeMode::kRetreat`. In the Stage 51 sweep, 52 of 7216 retreats took more than one
+  step: a found hex two or three hexes off, or a road that makes the two-hex way round cheaper than
+  the direct step; each crossed hex takes the owner write.
 

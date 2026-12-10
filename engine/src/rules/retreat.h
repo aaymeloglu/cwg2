@@ -70,11 +70,13 @@ bool flankFallbackExists(const BattleState& state, int attackerIdx, int fromHexI
 struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;
-    // The hex the unit moved to whenever `retreated` is true, else -1. The
-    // Retreat clip reads its terrain (av.md: "0048be0's retreat clip uses...
-    // the freshly-computed retreat hex"; Rout/Surrender/Destroy use the
-    // static pre-combat hex).
+    // The hex 00498be0's search found whenever `retreated` is true, else -1; the unit walks toward it
+    // (`walked`). The Retreat clip reads its terrain (av.md: "0048be0's retreat clip uses... the
+    // freshly-computed retreat hex"; Rout/Surrender/Destroy use the static pre-combat hex).
     int destinationHexId = -1;
+    // The found branch's 0045c1e0 had a path and moved the unit (#266). False when the flee flood found no
+    // path to `destinationHexId`: the unit keeps its hex and no Rout voice plays (45c3e0).
+    bool walked = false;
     // Trapped: the men the port zeroes at once; the original keeps them until the wrapper tail's 0046c670
     // (498cc1..498e53 has no +0xbc store), so 00462190 reads them.
     int menBeforeRemoval = 0;
