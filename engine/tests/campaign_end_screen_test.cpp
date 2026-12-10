@@ -102,10 +102,11 @@ TEST_CASE("campaign end: any click off the arrows ends the campaign at the main 
         bool leaves;
     };
     // 004015a0: x and y strictly inside, but the bottom bound compares y+h with the mouse x, so the
-    // whole column 22 < x < 49 below y = 78 keeps the screen.
+    // whole column 22 < x < 49 below y = 78 keeps the screen. (22, 80) is on the disabled up arrow's
+    // edge: the arrow takes the press but cannot scroll, and 004015a0 exits.
     const Click clicks[] = {{300, 300, true}, {30, 300, false}, {30, 470, false}, {30, 60, true},
                             {22, 300, true},  {49, 300, true},  {48, 79, false}, {23, 77, true},
-                            {22, 80, true}};  // on the disabled up arrow's edge: no widget, so 004015a0 exits
+                            {22, 80, true}};
     for (const Click& c : clicks) {
         CAPTURE(c.x, c.y);
         AppContext ctx{};
@@ -183,41 +184,146 @@ TEST_CASE("campaign end: renders the *3 art, the headline, the summary, and no d
     }
 }
 
-TEST_CASE("campaign end: a long campaign scrolls a line per arrow click, bounded at both ends", "[corpus][stage39-c]") {
-    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
-
-    CampaignEndInputs in = bullRun(1, 4);
-    for (int i = 0; i < 14; ++i) in.history.push_back({"Battle " + std::to_string(i), 3});
+// A long campaign's screen, entered (the summary needs the corpus font to wrap).
+struct LongCampaign {
     AppContext ctx{};
-    ctx.paths = GameDataPaths{corpusRoot()};
     RecordingScreenManager rec;
-    ctx.screens = &rec;
-    CampaignEndScreen s(in);
-    s.enter(ctx);
-    const int extra = s.lineCount() - CampaignEndScreen::visibleLines();
-    REQUIRE(extra > 0);
+    CampaignEndScreen s{longInputs()};
+    int extra = 0;  // lines past the first page
+
+    static CampaignEndInputs longInputs() {
+        CampaignEndInputs in = bullRun(1, 4);
+        for (int i = 0; i < 14; ++i) in.history.push_back({"Battle " + std::to_string(i), 3});
+        return in;
+    }
+    LongCampaign() {
+        ctx.paths = GameDataPaths{corpusRoot()};
+        ctx.screens = &rec;
+        s.enter(ctx);
+        extra = s.lineCount() - CampaignEndScreen::visibleLines();
+    }
+    void down(int x, int y) { s.handleEvent(ctx, UiEvent::mouseDown(x, y)); }
+    void up(int x, int y) { s.handleEvent(ctx, UiEvent::mouseUp(x, y)); }
+    // A press and release batched into one frame, then a tenth of a second before the next.
+    void click(int x, int y) {
+        down(x, y);
+        up(x, y);
+        s.update(ctx, 0.1);
+    }
+};
+
+TEST_CASE("campaign end: an arrow click scrolls two lines (the press and the first idle pass), bounded at both ends",
+          "[corpus][stage39-c][s50-widgets]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    LongCampaign c;
+    CampaignEndScreen& s = c.s;
+    const int extra = c.extra;
+    REQUIRE(extra >= 3);
 
     const Rect up = CampaignEndScreen::upArrowRect();
     const Rect down = CampaignEndScreen::downArrowRect();
-    s.handleEvent(ctx, UiEvent::mouseDown(up.x + 5, up.y + 5));
+    c.click(up.x + 5, up.y + 5);
     CHECK(s.scrollLine() == 0);  // already at the top
-    for (int i = 0; i < extra + 3; ++i) s.handleEvent(ctx, UiEvent::mouseDown(down.x + 5, down.y + 5));
+    // 004484d0 posts on the press, and the first 0x505 after it posts again at once (+0x2c is not
+    // stamped by the press). A click batched into one frame gets that idle pass at the release.
+    c.click(down.x + 5, down.y + 5);
+    CHECK(s.scrollLine() == 2);
+    for (int i = 0; i < extra; ++i) c.click(down.x + 5, down.y + 5);
     CHECK(s.scrollLine() == extra);  // stops with the last line on the page
-    s.handleEvent(ctx, UiEvent::mouseDown(up.x + 5, up.y + 5));
-    CHECK(s.scrollLine() == extra - 1);
-    CHECK_FALSE(rec.lastRequested.has_value());  // arrow clicks never leave
+    c.click(up.x + 5, up.y + 5);
+    CHECK(s.scrollLine() == extra - 2);
+    CHECK_FALSE(c.rec.lastRequested.has_value());  // arrow clicks never leave
 
     const IndexedImage mouse = loadLbm(corpusRoot() / "PICS" / "MOUSE01.LBM");
     IndexedFramebuffer fb;
-    s.render(ctx, fb);
+    s.render(c.ctx, fb);
     CHECK(cutDrawnAt(fb, mouse, Rect{17, 314, 25, 33}, 22, 78));   // both live mid-way
     CHECK(cutDrawnAt(fb, mouse, Rect{46, 314, 25, 33}, 22, 386));
 
     // Back at the top: the up arrow is disabled and shows the painting, the down arrow is drawn.
-    for (int i = 0; i < extra; ++i) s.handleEvent(ctx, UiEvent::mouseDown(up.x + 5, up.y + 5));
+    for (int i = 0; i < extra; ++i) c.click(up.x + 5, up.y + 5);
     REQUIRE(s.scrollLine() == 0);
-    s.render(ctx, fb);
-    const IndexedImage art = loadLbm(corpusRoot() / "PICS" / CampaignEndScreen::artName(in.grade, in.side));
+    s.render(c.ctx, fb);
+    const IndexedImage art = loadLbm(corpusRoot() / "PICS" / CampaignEndScreen::artName(4, 1));
     CHECK(regionEquals(fb, art, up));
     CHECK(cutDrawnAt(fb, mouse, Rect{46, 314, 25, 33}, 22, 386));
+}
+
+TEST_CASE("campaign end: a held arrow repeats every 32 ms and draws its pressed cut while the pointer is on it",
+          "[corpus][stage39-c][s50-widgets]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    LongCampaign c;
+    REQUIRE(c.extra >= 6);
+    const IndexedImage mouse = loadLbm(corpusRoot() / "PICS" / "MOUSE01.LBM");
+    const IndexedImage art = loadLbm(corpusRoot() / "PICS" / CampaignEndScreen::artName(4, 1));
+    const Rect down = CampaignEndScreen::downArrowRect();
+    const Rect up = CampaignEndScreen::upArrowRect();
+    IndexedFramebuffer fb;
+
+    c.down(down.x + 5, down.y + 5);
+    CHECK(c.s.scrollLine() == 1);  // the press posts (4484fd..44851e)
+    c.s.update(c.ctx, 0.0);
+    CHECK(c.s.scrollLine() == 2);  // the first idle pass posts at once
+    c.s.update(c.ctx, 0.020);
+    CHECK(c.s.scrollLine() == 2);  // 20 ms: not yet (004485b0, > 0x1f)
+    c.s.update(c.ctx, 0.020);
+    CHECK(c.s.scrollLine() == 3);  // 40 ms since the last
+    c.s.render(c.ctx, fb);
+    CHECK(cutDrawnAt(fb, mouse, Rect{46, 351, 25, 33}, 22, 386));  // 00448210: sprite + 1 while pressed
+
+    // Dragged off, it keeps repeating (the post at 44856e is not gated on the pointer); only the look
+    // follows the pointer.
+    c.s.handleEvent(c.ctx, UiEvent::mouseMove(300, 300));
+    c.s.update(c.ctx, 0.040);
+    CHECK(c.s.scrollLine() == 4);
+    c.s.render(c.ctx, fb);
+    CHECK(cutDrawnAt(fb, mouse, Rect{46, 314, 25, 33}, 22, 386));
+    c.up(300, 300);  // the release outside: no command, the arrow lets go
+    c.s.update(c.ctx, 0.040);
+    CHECK(c.s.scrollLine() == 4);
+    CHECK_FALSE(c.rec.lastRequested.has_value());  // the press was the arrow's; the release is no click
+
+    // A held disabled arrow shows the painting (00448380), pressed or not, and its posts do nothing.
+    c.click(up.x + 5, up.y + 5);
+    c.click(up.x + 5, up.y + 5);
+    REQUIRE(c.s.scrollLine() == 0);
+    c.down(up.x + 5, up.y + 5);
+    c.s.update(c.ctx, 0.040);
+    CHECK(c.s.scrollLine() == 0);
+    c.s.render(c.ctx, fb);
+    CHECK(regionEquals(fb, art, up));
+    CHECK_FALSE(c.rec.lastRequested.has_value());
+}
+
+TEST_CASE("campaign end: the arrows' rects are inclusive, and 004015a0 still runs on a click they took",
+          "[corpus][stage39-c][s50-widgets]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    struct Edge {
+        int x, y;
+        int scroll;  // after one click from line 4
+        bool leaves;
+    };
+    const Edge edges[] = {
+        {30, 113, 2, false},  // the up arrow's bottom row (78 + 35, 00447d00 is inclusive): scrolls, stays
+        {30, 78, 2, true},    // its top row: scrolls, and 004015a0's y > 78 fails
+        {30, 386, 6, false},  // the down arrow's top row: scrolls; 004015a0's up-arrow entry keeps it
+        {49, 90, 2, true},    // its right column (22 + 27): scrolls, and 004015a0's x < 49 fails, so it leaves
+        {22, 400, 6, true},   // the down arrow's left column: scrolls, and 004015a0's x > 22 fails
+        {30, 421, 6, false},  // the down arrow's bottom row (386 + 35): scrolls; 004015a0's up-arrow
+                              // test (x < y + h compares x) keeps any 22 < x < 49 below y = 78
+        {50, 90, 4, true},    // one pixel right of the up arrow: no widget, leaves
+        {30, 422, 4, false},  // one pixel below the down arrow: no widget, 004015a0 keeps it (x < y + h)
+    };
+    for (const Edge& e : edges) {
+        CAPTURE(e.x, e.y);
+        LongCampaign c;
+        REQUIRE(c.extra >= 6);
+        const Rect down = CampaignEndScreen::downArrowRect();
+        c.click(down.x + 5, down.y + 5);
+        c.click(down.x + 5, down.y + 5);
+        REQUIRE(c.s.scrollLine() == 4);
+        c.click(e.x, e.y);
+        CHECK(c.s.scrollLine() == e.scroll);
+        CHECK(c.rec.lastRequested.has_value() == e.leaves);
+    }
 }

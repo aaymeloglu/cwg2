@@ -1,0 +1,85 @@
+== 2026-12-09 22:13 at e3f7f62: sound-dropped formation-sounds action-at-60ms pressed-cut-for-120ms input-not-held held-input-dropped formation-refusal-flashes
+baseline [hud-255]: 4 test cases pass
+sound-dropped: killed by battle_screen_test.cpp
+formation-sounds: killed by battle_screen_test.cpp
+action-at-60ms: SURVIVED
+pressed-cut-for-120ms: killed by battle_screen_test.cpp
+input-not-held: killed by battle_screen_test.cpp
+held-input-dropped: killed by battle_screen_test.cpp
+formation-refusal-flashes: killed by battle_screen_test.cpp
+== 2026-12-09 22:14 at e3f7f62: action-at-60ms empty-undo-flashes ai-half-tent-flashes digin-terrain-refusal-flashes class-two-never cut-offset-dropped class-two-cut-ignored cut-slot-unmirrored
+baseline [hud-255]: 4 test cases pass
+baseline corpus #255*: 1 test cases pass
+action-at-60ms: killed by battle_screen_test.cpp
+empty-undo-flashes: killed by battle_screen_test.cpp
+ai-half-tent-flashes: killed by battle_screen_test.cpp
+digin-terrain-refusal-flashes: killed by battle_screen_test.cpp
+class-two-never: killed by battle_screen_test.cpp
+cut-offset-dropped: killed by battle_hud_test.cpp
+class-two-cut-ignored: killed by battle_hud_test.cpp
+cut-slot-unmirrored: killed by battle_hud_test.cpp
+== 2026-12-09 22:15 at e3f7f62: no-light-at-decision not-held-past-resolve human-charge-held live-mode-drawn other-side-selection-keeps
+baseline [charge-254]: 2 test cases pass
+== 2026-12-09 22:16 at e3f7f62: no-light-at-decision not-held-past-resolve human-charge-held live-mode-drawn other-side-selection-keeps
+baseline [charge-254]: 2 test cases pass
+baseline #142*: 9 test cases pass
+no-light-at-decision: killed by charge_screen_test.cpp
+not-held-past-resolve: killed by charge_screen_test.cpp
+human-charge-held: killed by charge_screen_test.cpp
+live-mode-drawn: killed by charge_screen_test.cpp
+other-side-selection-keeps: SURVIVED
+== 2026-12-09 22:17 at e3f7f62: other-side-selection-keeps
+baseline [charge-254]: 2 test cases pass
+other-side-selection-keeps: killed by charge_screen_test.cpp
+== 2026-12-09 22:17 at e3f7f62: every mutant
+baseline [hud-255]: 4 test cases pass
+baseline corpus #255*: 1 test cases pass
+baseline [charge-254]: 2 test cases pass
+baseline #142*: 9 test cases pass
+sound-dropped: killed by battle_screen_test.cpp
+formation-sounds: killed by battle_screen_test.cpp
+action-at-60ms: killed by battle_screen_test.cpp
+pressed-cut-for-120ms: killed by battle_screen_test.cpp
+input-not-held: killed by battle_screen_test.cpp
+held-input-dropped: killed by battle_screen_test.cpp
+formation-refusal-flashes: killed by battle_screen_test.cpp
+digin-terrain-refusal-flashes: killed by battle_screen_test.cpp
+empty-undo-flashes: killed by battle_screen_test.cpp
+ai-half-tent-flashes: killed by battle_screen_test.cpp
+class-two-never: killed by battle_screen_test.cpp
+cut-offset-dropped: killed by battle_hud_test.cpp
+class-two-cut-ignored: killed by battle_hud_test.cpp
+cut-slot-unmirrored: killed by battle_hud_test.cpp
+no-light-at-decision: killed by charge_screen_test.cpp
+not-held-past-resolve: killed by charge_screen_test.cpp
+human-charge-held: killed by charge_screen_test.cpp
+live-mode-drawn: killed by charge_screen_test.cpp
+other-side-selection-keeps: killed by charge_screen_test.cpp
+== 2026-12-09 22:36 at 8e23cf3: every mutant
+baseline [hud-255]: 5 test cases pass
+baseline armory*: 32 test cases pass
+baseline corpus #255*: 1 test cases pass
+baseline [charge-254]: 2 test cases pass
+baseline #142*: 9 test cases pass
+sound-dropped: killed by battle_screen_test.cpp
+formation-sounds: killed by battle_screen_test.cpp
+action-at-60ms: killed by battle_screen_test.cpp
+pressed-cut-for-120ms: killed by battle_screen_test.cpp
+input-not-held: killed by battle_screen_test.cpp
+held-input-dropped: killed by battle_screen_test.cpp
+held-input-before-action: killed by battle_screen_test.cpp
+armory-pressed-for-120ms: killed by armory_screen_test.cpp
+armory-input-not-held: killed by armory_screen_test.cpp
+formation-refusal-flashes: killed by battle_screen_test.cpp
+digin-terrain-refusal-flashes: killed by battle_screen_test.cpp
+empty-undo-flashes: killed by battle_screen_test.cpp
+ai-half-tent-flashes: killed by battle_screen_test.cpp
+class-two-never: killed by battle_screen_test.cpp
+cut-offset-dropped: killed by battle_hud_test.cpp
+class-two-cut-ignored: killed by battle_hud_test.cpp
+cut-slot-unmirrored: killed by battle_hud_test.cpp
+no-light-at-decision: killed by charge_screen_test.cpp
+not-held-past-resolve: killed by charge_screen_test.cpp
+human-charge-held: killed by charge_screen_test.cpp
+live-mode-drawn: killed by charge_screen_test.cpp
+other-side-selection-keeps: killed by charge_screen_test.cpp

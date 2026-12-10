@@ -211,37 +211,36 @@ weapon-reassignment-rejected cases) and `audio_PlaySfx(3,1)` (row 3 =
 resolved: the sample exists and plays, just not from the order-rejection
 call sites that look like the obvious source.
 
-**Butpress.wav's own exclusion rule (Stage 7 Task 6 fix round, spec
-review)**: the click-area feedback helper `FUN_00485090` gates the
-`audio_PlaySfx(3,1)` call itself — `if (param_6 != 0x357) { audio_PlaySfx
-(3,1); }` (`00485090.c:24-26`) — so Butpress plays for every button-strip
-click EXCEPT literal click-code `0x357`. `ui_ButtonBar1WndProc`
-(`004bad20`) is the caller that supplies `param_6`; its own three-way
-`input_HitTestClickAreas` dispatch (`004bad20.c`) resolves the ButtonBar1
-trio's click codes: `0x355` = Dig In, `0x356` = Rest, `0x357` = Change
-Formation — independently corroborated by menu.md:158's own code mapping.
-`0x355`'s own LIVE-gameplay sub-path (`:239-289`, gated `g_EditorMode==0`)
-is where the two `FUN_00485090` calls for this button actually live
-(`:248` class-2 case, `:278` else case) — it builds and submits a queued
-command (`input_SubmitCommand`) rather than mutating state directly,
-matching `input_ApplyDigInCommand`'s (`0044cda0`) own already-pinned
-command-queue mechanism above. (A SEPARATE `g_EditorMode!=0` sub-path,
-`:291-301`, toggles `g_UnitDataTable[...].dugInFlags` directly — real
-corroboration that `0x355` is Dig-In, but it's the scenario EDITOR's own
-simplified bypass, mutually exclusive with the live-gameplay sub-path
-above and reached by NEITHER of `0x355`'s two `FUN_00485090` calls; not
-itself Butpress evidence.) `0x356`'s branch (`:127-180`) compares the
-unit's own supply against a `WEAPON.TXT`-cost threshold at `:145-149` (the
-resupply-ladder shape); the SAME comparison idiom recurs at `:280-284`
-inside `0x355`'s own else sub-case — a shared pattern between the two
-handlers, not evidence unique to Rest. `0x357`'s branch (`:181-227`) runs
-a legality check (`:195`) then builds a formation command (`:204`). Net:
-the original STACKS Butpress + the action's own unit-voice for Dig-In
-(0x355) and Rest (0x356); only Formation's click (0x357) is silent,
-relying on its own FormationChange voice as the click's sole feedback. End
-Turn/Undo/Command-Tent/Menu-toggle carry no click-code from this family at
-all, so they fall under the same "not 0x357" default and play Butpress
-too.
+**Button press feedback, `audio_PlayButtonFeedback` (`00485090`; Stage 50, #255).** Args: pressed
+sprite, normal sprite, sprite set, x, y, zone, click-area index. In order: `audio_PlaySfx(3,1)` (Butpress)
+unless zone == 0x357 (485108..48511b); the pressed sprite, present, `util_DelayMs(0x3c)` (a GetTickCount
+spin, 485980); the normal sprite, present, another 60 ms; return. The caller's action runs after, about
+120 ms after the click, and no message is pumped meanwhile. The sprites are MOUSE01.LBM cuts from
+00453f70's table (`DAT_00583010`), colour 0 keyed. The pressed/normal pairs, the strip offsets the port
+draws them at, and every caller with its gate are in `re/export/stage50-evidence/pins-s50-hud.md`. The
+callers:
+
+- ButtonBar1 (`004bad20`): Dig In 0x355 (class 2 4baed2, else 4baf37), Rest 0x356, Formation 0x357
+  (pressed and normal, no sound). Each only past the zone's pre-check: no unit selected returns
+  silently; then `004869b0`; then 0x355 `004bbf30` (class 2) or `004bb9d0`, 0x356 `004bb500`, 0x357
+  `0045d9c0`. A refusal is silent, with no flash and no text: each pre-check first calls a silent twin
+  that returns 0 for the same conditions (`004bb9d0` -> `004bb8b0` at 4bb9d9, `004bb500` -> `004bb690`
+  at 4bb506, `0045d9c0` -> `0045db30` at 45d9d8, `004bbf30` -> `004bbbc0`), so the pre-checks' own
+  0x66 / 0x71 notices (`00483e50`) and `0x41b` never run. The 0x503 repaint greys a button from the
+  same twins (#274). The menu ids
+  0x9c97/8/9 (accelerators D, R, F) post the zone here (004d03b0:413-438), so they flash too.
+- ButtonBar2 (`0048a110`, under `004869b0(1)`): Menu 0x359 and Tent 0x35a.
+- TurnDisplay (`004c3ca0`): End Turn 0x367 and Zoom 0x37f; Undo 0x380 only when
+  `g_UndoSnapshotPending` (4c3f72), else the dead 0x41b. The menu's End Turn (0x9c96) and Undo (0x9cc3)
+  do not flash.
+- Outside the HUD (not ported, #280): the Generals panel `0042c8b0` (0x365, 0x366, 0x379); `0048fb20` and
+  `00429a10` (done 0x367); `0042d6a0` (0x366, 0x367); and the per-unit and bulk resupply ladders
+  `004bc930` / `004bde40` (OK 0x367). The Armory's buttons flash through `004cf760` (Stage 42, now on the
+  same `ButtonPressFlash`).
+
+The port (`BattleScreen::pressHudButton`, `ButtonPressFlash`) plays Butpress and shows the pressed cut at
+the click, the normal cut at 60 ms, and runs the action at 120 ms, holding input and the frame's other
+work until then. The action's own unit voice follows (Dig In, Rest, Formation's FormationChange voice).
 
 **Combat-sound timing** (gameplay.md §2's sound-plays-first pin, confirmed):
 in `FUN_0048aba0` the sequence is `combat_DrlDoCombatRule(1,...)` →
@@ -669,6 +668,16 @@ the sheet's transparency flag is set). **No hotspot table**:
 `input_DrawCursorSprite` (0044ef60) blits with the cell top-left AT the mouse
 position; the per-shape record fields it reads (+8/+0xc) are cell width/height
 for edge clipping, not a hotspot offset — every shape anchors at (0,0).
+
+**Cursor ids (Stage 50, #183).** A screen stores a cursor *id*, not a frame. `input_LoadCursors` registers
+45 `{id, frame}` defs (`44f4cf..44f78f`; ids 0x11/0x12 twice, ids 0x0d/0x0f/0x10 on frame 0);
+`input_FindCursorDefIndex` (`0044e8b0`) takes the first match or def 0, and `input_OnMouseMove`
+(`44e516..44e527`) draws that def's frame. The port's table is `SpriteCursor::frameForCursorId`. The
+result screen's ids 0x17/0x19/0x1f/0x21/0x27 (`0042d020`, `[0x583b40]` under UI mode 7) are frames
+22/24/30/32/38, one sabre drawn in indices 192..196, so it takes each outcome art's colours (steel and
+gold; near-black on REBDEF). The campaign end's `004019b0` writes the same five ids by grade and side
+(`401a7a..401ae5`), and `004015f0` hides the sprite cursor at WM_CREATE (`40168a`) until its first
+WM_PAINT (`4016ca`). Evidence: `re/export/stage50-evidence/pins-s50-screens.md` §1.
 
 ### Corrections / handoffs to other lanes
 

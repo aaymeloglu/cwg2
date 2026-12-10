@@ -19,6 +19,7 @@
 #include "shell/screen.h"
 #include "shell/screens/armory_paint.h"
 #include "shell/screens/armory_view.h"
+#include "shell/screens/button_press_flash.h"
 #include "ui/wood_style.h"
 
 namespace cwg2 {
@@ -147,7 +148,7 @@ public:
     bool tipsOpen() const { return tips_ != nullptr; }
     bool confirmOpen() const { return confirm399_ != nullptr; }
     const ConfirmModal* tips() const { return tips_.get(); }
-    bool flashing() const { return flash_.has_value(); }
+    bool flashing() const { return flash_.active(); }
     bool done() const { return done_; }
     // The SOUNDFX rows played, in order (recorded whether or not ctx.sfx is attached).
     const std::vector<size_t>& sfxRows() const { return sfxRows_; }
@@ -239,13 +240,7 @@ private:
     double clockMs_ = 0;
     int mouseX_ = 0, mouseY_ = 0;
 
-    struct Flash {
-        int control = -1;
-        double startMs = 0;
-        std::function<void(AppContext&)> effect;
-    };
-    std::optional<Flash> flash_;
-    std::vector<UiEvent> deferred_;  // input that arrived during the flash (the original blocks)
+    ButtonPressFlash flash_;  // 004cf760's press: a control index, its effect, and the input it holds
 
     std::unique_ptr<ConfirmModal> tips_;
     std::unique_ptr<ConfirmModal> confirm399_;

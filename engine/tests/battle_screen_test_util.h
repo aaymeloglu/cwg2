@@ -239,6 +239,20 @@ inline void clickConfedModeIcon(BattleScreen& s, AppContext& ctx) {
     s.handleEvent(ctx, UiEvent::mouseDown(icon.x + icon.w / 2, icon.y + icon.h / 2));
 }
 
+// A HUD strip button, clicked at its centre in the current side's layout, then the press's flash run out
+// (#255: 00485090's action follows its 120 ms). True when the press took (sound, flash, action).
+inline bool pressHudButton(BattleScreen& s, AppContext& ctx, int index) {
+    const Rect r = BattleHud::buttonRect(index, s.hud().currentSide());
+    s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    return BattleScreenTestApi::finishButtonPress(s, ctx);
+}
+// The R and F keys reach ButtonBar1's handler as its buttons do (accelerator ids 0x9c98/0x9c99 post the
+// zone, 004d03b0:422-438), so their action also waits out the flash.
+inline bool typeOrderKey(BattleScreen& s, AppContext& ctx, char ch) {
+    s.handleEvent(ctx, UiEvent::text(ch));
+    return BattleScreenTestApi::finishButtonPress(s, ctx);
+}
+
 // A solid-ink menu font so BattleScreen::enter() lays the bar out (its
 // hit-test rects need real text metrics) -- the same synthetic-sheet trick
 // the WoodStyle test in battle_screen_test.cpp uses. Also needed by any

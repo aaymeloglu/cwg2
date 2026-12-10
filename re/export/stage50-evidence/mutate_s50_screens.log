@@ -1,0 +1,21 @@
+== 2026-12-09 22:36 at 7cfe898: every mutant
+baseline *Stage 50*: 11 test cases pass
+def-0x17-wrong-frame: killed by cursor_test.cpp, report_screen_test.cpp
+def-duplicate-second-wins: killed by cursor_test.cpp
+lookup-miss-returns-id: killed by cursor_test.cpp
+cursor-side-swapped: killed by battle_screen_test.cpp, report_screen_test.cpp
+cursor-conf-win-defeat-swapped: killed by battle_screen_test.cpp, report_screen_test.cpp
+cursor-union-win-defeat-swapped: killed by report_screen_test.cpp
+cursor-draw-id: killed by report_screen_test.cpp
+result-outcome-inverted: killed by battle_screen_test.cpp, report_screen_test.cpp
+cursor-casualty-report-sabre: killed by report_screen_test.cpp
+cursor-not-set: killed by battle_screen_test.cpp, report_screen_test.cpp
+campaign-end-keeps-hand: killed by report_screen_test.cpp
+fallback-dropped: killed by briefing_screen_test.cpp
+fallback-on-empty-ftd: killed by briefing_screen_test.cpp
+fallback-scrolls: killed by briefing_screen_test.cpp
+fallback-cmp-uses-scf-description: killed by briefing_screen_test.cpp
+notice-dropped: killed by briefing_screen_test.cpp
+notice-not-on-failed-open: killed by briefing_screen_test.cpp
+empty-scf-text-read: killed by briefing_screen_test.cpp
+empty-cmp-text-skipped: killed by briefing_screen_test.cpp

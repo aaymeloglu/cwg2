@@ -11,6 +11,7 @@
 #include "assets/indexed_image.h"
 #include "rules/campaign_run.h"
 #include "shell/screen.h"
+#include "shell/ui_widget_list.h"
 #include "ui/font_atlas.h"
 #include "ui/widget.h"
 
@@ -31,7 +32,8 @@ CampaignEndInputs campaignEndInputs(const CampaignRun& run);
 // GamePhase::CampaignEnd (g_CurrentPhase 0x3db, 004015f0). WM_CREATE (004019b0) grades the
 // campaign, picks the `*3` art and the music, and builds the summary (00401c40). WM_PAINT draws the
 // art, the scroll arrows, the uppercase "<side> <outcome>" headline (grade != 3) and the summary
-// (00402010 → 004d6130). Any left click off the arrows, or done, leaves for the main menu, which
+// (00402010 → 004d6130). The arrows (kind 5, UiWidgetList) step the summary on the press and repeat
+// while held. Any click off the arrows (004015a0's test), or done, leaves for the main menu, which
 // ends the campaign.
 class CampaignEndScreen : public Screen {
 public:
@@ -41,6 +43,7 @@ public:
     void enter(AppContext&) override;
     void exit(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
+    void update(AppContext&, double dtSeconds) override;
     void render(AppContext&, IndexedFramebuffer&) override;
 
     // --- Pure pieces (tests) ---
@@ -69,12 +72,14 @@ private:
     bool canScrollUp() const { return scroll_ != 0; }                              // 00401980
     bool canScrollDown() const { return scroll_ + visibleLines() < lineCount(); }  // 00401990
     void leave(AppContext&);
+    void command(int id);  // the WndProc's 0x508 for the arrows
 
     CampaignEndInputs inputs_;
     std::string text_;
     std::vector<std::string> lines_;  // text_ wrapped to the paint rect (004d6130's breaks)
     int scroll_ = 0;                  // [0x501708], lines skipped from the top
     bool left_ = false;
+    UiWidgetList widgets_;
 
     bool artLoaded_ = false;
     IndexedImage art_;

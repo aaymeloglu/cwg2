@@ -310,6 +310,7 @@ public:
     // unchanged unit writes the same value (00467860 does not read +0x7c).
     void noteSelection(int side, int unitIdx) {
         hud_.noteSelection(side, unitIdx);
+        hud_.endComputerCharge();
         resetCharge(side);
         refreshUnitMorale(model_.state, unitIdx, ruleTables());
     }
@@ -383,6 +384,15 @@ public:
     // a move; recomputes moveRange_ (orders.md §3b: formation shifts the
     // terrain-cost table) and the undo button's enabled state.
     OrderResult issueFormationToggle();
+    // The Formation and Dig In buttons' pre-checks (004bad20 runs 0045d9c0 / 004bb9d0 before the button's
+    // feedback, 00485090): the same-side selection, then the order's own gates (rules checkFormationToggle /
+    // checkDigIn). Nothing changes. The original's refusal is silent with no text: each pre-check first
+    // calls a silent twin (004bb8b0 at 4bb9d9, 0045db30 at 45d9d8), so its own 0x66 / 0x71 notices never
+    // fire. The port still shows its hint here (#272, #274).
+    OrderResult checkFormationToggle();
+    OrderResult checkDigIn();
+    // The selected unit when it belongs to the side playing the half (the orders' common gate).
+    std::optional<int> ownSideSelection() const;
 
     // The tail every executed order ends with (Move 0044d4e0:26-34, Attack 0044d2b0, Rest 0044cbf0,
     // Dig In 0044cda0, Formation 0044cee0, Rally 0044c850 / 0044ca90): when 0044a670 says the unit can

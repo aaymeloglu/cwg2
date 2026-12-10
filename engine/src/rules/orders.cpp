@@ -426,10 +426,9 @@ FormationToggleCost computeFormationToggleCost(int hexId, int formation, int uni
     return {sum.resolved, sum.total};
 }
 
-OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
-                                 const StatRollInputs& fatigue) {
+OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const RuleTables& tables, int* costOut) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
-    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
 
     // Capability gate: UNITTYPE.TXT's own "Form Change" column (spread.md's
     // record +0x4c, orders.md §3b's citation) must be nonzero.
@@ -448,6 +447,16 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTabl
     // this pass.
     if (cost.total < 1) return {false, "Cannot change formation here"};
     if (cost.total > unit.mp) return {false, "Not enough movement points"};
+    if (costOut) *costOut = cost.total;
+    return {true, ""};
+}
+
+OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
+                                 const StatRollInputs& fatigue) {
+    int cost = 0;
+    const OrderResult legal = checkFormationToggle(state, unitIdx, tables, &cost);
+    if (!legal.ok) return legal;
+    BattleUnit& unit = state.units[size_t(unitIdx)];
 
     UndoEntry entry;
     entry.unitIdx = unitIdx;
@@ -466,7 +475,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTabl
     refreshUnitMorale(state, unitIdx, tables);
 
     unit.formation = unit.formation == 0 ? 1 : 0;
-    unit.mp = mpAfterDebit(unit.mp, cost.total); // 0045dc00 also collapses remainder 1 to 0
+    unit.mp = mpAfterDebit(unit.mp, cost); // 0045dc00 also collapses remainder 1 to 0
     // A formation change clears dug-in (Stage 6 playtest pass 5 item 4):
     // state_ApplyFormationChange (0045dc00:90) writes `dugInFlags = 0` on the
     // reforming unit -- re-forming breaks entrenchment. Captured in `entry.before`
@@ -511,11 +520,10 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
     return options;
 }
 
-OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
-                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                       const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo) {
+OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
-    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
 
     // ALL-ROWS BOOLEAN, not a sum [RE 00414c40: the default record is
     // all-zero at raw PE file offset 0xebf10, then `_DAT_00501fd8` (Dig In?)
@@ -527,6 +535,15 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     const TerrainEffectSum gate =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::digIn);
     if (!terrainAllRowsNonZero(gate)) return {false, "Cannot dig in here"};
+    return {true, ""};
+}
+
+OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                       const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo) {
+    const OrderResult legal = checkDigIn(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
+    if (!legal.ok) return legal;
+    BattleUnit& unit = state.units[size_t(unitIdx)];
 
     // Automatic Full-tier resupply attempt -- orders.h's own citation: not
     // decompiled-confirmed at ui_ApplyDigInEffects's own call site (an

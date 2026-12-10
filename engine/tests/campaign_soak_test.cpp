@@ -217,6 +217,11 @@ struct Proc {
         ev(UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
         ev(UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
     }
+    // A HUD strip button: the click, then the 120 ms its action waits for (#255, 00485090).
+    void hudButton(int index, int side) {
+        click(BattleHud::buttonRect(index, side));
+        screens->update(ctx, 0.13);
+    }
     void apply() { screens->applyPending(ctx); }
     BattleScreen* battle() { return dynamic_cast<BattleScreen*>(screens->current()); }
     int phase() { return screens->current() ? int(screens->current()->phase()) : -1; }
@@ -421,9 +426,9 @@ bool pressEndTurn(Proc& p, int path) {
     if (path == 0) {
         p.ev(UiEvent::ctrl('T'));
     } else if (path == 1) {
-        p.click(BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, side));
+        p.hudButton(BattleHud::kEndTurnButtonIndex, side);
     } else {
-        if (!b->menuBar().barVisible()) p.down(BattleHud::buttonRect(BattleHud::kMenuButtonIndex, side));
+        if (!b->menuBar().barVisible()) p.hudButton(BattleHud::kMenuButtonIndex, side);
         const auto& cols = b->menuBar().columns();
         bool found = false;
         for (int c = 0; c < int(cols.size()) && !found; ++c)
@@ -702,7 +707,7 @@ std::optional<fs::path> writeFromPanel(Proc& p, const std::string& name) {
 bool menuCommand(Proc& p, int command) {
     BattleScreen* b = p.battle();
     if (!b) return false;
-    if (!b->menuBar().barVisible()) p.down(BattleHud::buttonRect(BattleHud::kMenuButtonIndex, b->model().state.currentSide));
+    if (!b->menuBar().barVisible()) p.hudButton(BattleHud::kMenuButtonIndex, b->model().state.currentSide);
     if (!b->menuBar().barVisible()) return false;
     const auto& cols = b->menuBar().columns();
     for (int c = 0; c < int(cols.size()); ++c)

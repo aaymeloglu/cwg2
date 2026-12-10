@@ -696,6 +696,107 @@ void BattleScreen::toggleMenuBar() {
     if (camera_) camera_->setContentTopY(show ? MenuBar::kHeight : 0);
 }
 
+bool BattleScreen::pressHudButton(const UiEvent& e) {
+    // End Turn, Undo and ButtonBar1's three issue orders for the side playing the half, so a computer
+    // half refuses them (Stage 7 Task 15). The Tent (panelClicksRefused) and the menu toggle (#249) are
+    // gated separately below.
+    const bool aiTurn = aiControlsCurrentSide();
+    // TurnDisplay (004c3ca0) zone 0x367: the feedback, then the turn advance.
+    if (hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
+        if (!aiTurn) startButtonPress(BattleHud::kEndTurnButtonIndex, [this](AppContext& c) { endTurn(c); });
+        return true;
+    }
+    // Zone 0x380: only with an undo pending (g_UndoSnapshotPending, 4c3f72); otherwise
+    // audio_PlaySfx(0x41b), which plays nothing (4c3fdd). Then it posts 0x9cc3 (004d03b0:801-829).
+    if (hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
+        if (!aiTurn && !undo_.empty())
+            startButtonPress(BattleHud::kUndoButtonIndex, [this](AppContext&) { undoLastOrder(); });
+        return true;
+    }
+    for (const int index : {BattleHud::kDigInButtonIndex, BattleHud::kRestButtonIndex,
+                            BattleHud::kFormationButtonIndex}) {
+        if (!hud_.buttonClicked(e, index)) continue;
+        if (!aiTurn) pressButtonBar1(index);
+        return true;
+    }
+    // ButtonBar2 (0048a110) zone 0x35a, the Command Tent: 004869b0(1) heads the window's
+    // WM_LBUTTONDOWN, so a refused click is silent and unflashed (#246). panelClicksRefused() refuses
+    // every AI half; the original refuses only side 1's (DEVIATION #252, deviations.md row 30). It
+    // does not test g_CampaignSideFlag, unlike menu command 0x9c74. An open tent pauses the AI's tick
+    // (update()'s overlay_ gate) until closed.
+    if (hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
+        if (!panelClicksRefused())
+            startButtonPress(BattleHud::kTentButtonIndex, [this](AppContext& c) { openCommandTent(c); });
+        return true;
+    }
+    // Zone 0x359, the menu toggle (FUN_004d2d10): shows/hides the top menu strip. The original refuses it on
+    // the computer's half (004869b0(1) heads 0048a110); the port does not yet (#249).
+    if (hud_.buttonClicked(e, BattleHud::kMenuButtonIndex)) {
+        startButtonPress(BattleHud::kMenuButtonIndex, [this](AppContext&) { toggleMenuBar(); });
+        return true;
+    }
+    return false;
+}
+
+void BattleScreen::pressButtonBar1(int index) {
+    // No selected unit of the side playing returns silently (004bad20: DAT_005e1730 == -1); then each
+    // zone's pre-check, whose refusal returns silently with no text (its silent twin runs first; av.md).
+    if (index == BattleHud::kDigInButtonIndex) {
+        // 0x355: class 2 runs 004bbf30 and flashes 5812da (4baed9), the others 004bb9d0 and 58300b.
+        if (!input_.checkDigIn().ok) return;
+        const BattleUnit& unit = model_.state.units[size_t(*input_.ownSideSelection())];
+        startButtonPress(index, [this](AppContext&) { input_.issueDigIn(); }, unitClassOf(unit, unitTypes_) == 2);
+    } else if (index == BattleHud::kRestButtonIndex) {
+        // 0x356 (004bb500): the port's Rest asks its legality at the modal's confirm (applyRest), so
+        // the selection is the whole gate here.
+        if (!input_.prepareRestModal()) return;
+        startButtonPress(index, [this](AppContext&) { openRestModal(); });
+    } else if (index == BattleHud::kFormationButtonIndex) {
+        // 0x357 (0045d9c0). 00485090 skips the sound for this zone alone (485108); the order's own
+        // FormationChange voice follows.
+        if (!input_.checkFormationToggle().ok) return;
+        startButtonPress(index, [this](AppContext&) { input_.issueFormationToggle(); });
+    }
+}
+
+void BattleScreen::startButtonPress(int index, ButtonPressFlash::Effect effect, bool classTwoDigIn) {
+    if (index != BattleHud::kFormationButtonIndex) input_.playRow(kSoundFxButpressRow);  // 485108..48511b
+    hud_.setPressedButton(index, classTwoDigIn);
+    buttonPress_.start(index, std::move(effect));
+}
+
+void BattleScreen::advanceButtonPress(AppContext& ctx, double dtSeconds) {
+    std::optional<ButtonPressFlash::Finished> done = buttonPress_.advance(dtSeconds);
+    if (!buttonPress_.pressedShowing()) hud_.setPressedButton(std::nullopt);
+    if (!done) return;
+    // The action, wrapped as handleEvent wraps an event (the unit queue, then Auto-Select's Skip).
+    unitCycle_.sync(model_, unitTypes_);
+    done->effect(ctx);
+    settleAutoSelect(ctx);
+    // What arrived during the flash, now (the original's queued messages). A replayed click that
+    // starts another press queues the rest behind it again.
+    for (const UiEvent& q : done->queued) handleEvent(ctx, q);
+}
+
+void BattleScreen::undoLastOrder() {
+    const std::optional<int> undone = undo_.lastUnit();
+    if (!undo_.undoLast(model_.state)) return;
+    moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
+    input_.clearPendingAutoSkip();  // the undone order's Auto-Select Skip goes with it
+    // Undo 0x9cc3 (004d03b0:801-829): the restored unit becomes the selection
+    // ([0x5e1730] = g_UndoUnitIndex, input_SelectUnitAndSync -> 0042af20), its done flag
+    // clears (4d1d9f..4d1dac) and the camera centres on it (004b7660 under [0x5f4e98] = 1).
+    input_.resetCharge(model_.state.currentSide);
+    hud_.setUndoEnabled(!undo_.empty());
+    if (undone && *undone >= 0 && size_t(*undone) < model_.state.units.size()) {
+        selectUnit(*undone);
+        unitCycle_.setDone(*undone, false);
+        centerCameraOnHex(model_.state.units[size_t(*undone)].hexId);
+    } else {
+        input_.recomputeMoveRange();
+    }
+}
+
 void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
     // Only the WIRED items reach here (MenuBar consumes greyed items inert);
     // every case reuses an existing lane rather than forking a parallel path.
@@ -2112,6 +2213,12 @@ void BattleScreen::enter(AppContext& ctx) {
 }
 
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // 00485090 holds the thread for its 120 ms; what arrives meanwhile is handled after the button's
+    // action (advanceButtonPress).
+    if (buttonPress_.active()) {
+        buttonPress_.defer(e);
+        return;
+    }
     // The queue is built at the half start, before the half's first order (4bff05): membership is the
     // MP each unit had then (Q5, N6).
     unitCycle_.sync(model_, unitTypes_);
@@ -2238,11 +2345,11 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         }
         if (!aiControlsCurrentSide()) {
             if (e.ch == 'f' || e.ch == 'F') {
-                input_.issueFormationToggle();
+                pressButtonBar1(BattleHud::kFormationButtonIndex);
                 return;
             }
             if (e.ch == 'r' || e.ch == 'R') {
-                openRestModal();
+                pressButtonBar1(BattleHud::kRestButtonIndex);
                 return;
             }
         }
@@ -2315,85 +2422,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     }
 
     // battlefield.md "Selection model": RIGHT-click selects (friendly or
-    // enemy); left-click on the map is Stage 6's order gesture (Task 8
-    // wires movement; the button strip's own dig-in/rest/formation/tent/
-    // menu/zoom stay inert until their own tasks).
+    // enemy); left-click on the map is the order gesture.
     if (e.type == UiEvent::MouseDown) {
-        // Stage 7 Task 6 (fix round -- spec review): Butpress.wav. PINNED,
-        // not a judgment call: `ui_ButtonBar1WndProc`'s (004bad20) own click-
-        // area feedback helper `FUN_00485090` (00485090.c:24-26) is
-        // `if (param_6 != 0x357) { audio_PlaySfx(3,1); }` -- Butpress plays
-        // for EVERY button-strip click EXCEPT literal click-code 0x357.
-        // ui_ButtonBar1WndProc's own three-way dispatch (004bad20.c) pushes
-        // 0x355=Dig In (its own branch mutates `dugInFlags` directly,
-        // :294-298), 0x356=Rest (its branch compares supply against a
-        // WEAPON.TXT-cost threshold, :145-149/:280-284 -- the resupply-ladder
-        // shape), 0x357=Change Formation (its branch runs a legality check
-        // then builds a formation command, :195/:204) -- corroborated by
-        // menu.md:158's independent code-mapping. So the original stacks
-        // Butpress + the action's own unit-voice for Dig-In AND Rest; ONLY
-        // Formation's click is silent (its own FormationChange voice is the
-        // sole feedback). End Turn/Undo/Tent/Menu have no click-code in this
-        // family at all, so they fall under the SAME "!= 0x357" default and
-        // play Butpress too. kFormationButtonIndex below is the one
-        // deliberate exclusion.
-        // Stage 7 Task 15 fix round: the owner's playtest bug ("I'm still
-        // controlling the union") is a human hijacking the AI-controlled
-        // side's OWN half through these SAME order-issuing paths, once
-        // aiDriver_ actually starts ticking (the sibling deadlock fix
-        // above). End Turn/Undo/Dig In/Rest/Formation and the map left-click
-        // move/attack gesture all MUTATE game state on the current side's
-        // behalf, so each is gated on !aiControlsCurrentSide() below.
-        // Right-click (selection) and the Tent/Menu buttons (read-only
-        // overlays) are NOT order-issuing and stay live -- a human watching
-        // a vs-AI battle can still look around, just not act for it.
-        const bool aiTurn = aiControlsCurrentSide();
-        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
-            input_.playRow(kSoundFxButpressRow);
-            endTurn(ctx);
-            return;
-        }
-        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
-            input_.playRow(kSoundFxButpressRow);
-            const std::optional<int> undone = undo_.lastUnit();
-            if (undo_.undoLast(model_.state)) {
-                moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
-                input_.clearPendingAutoSkip();  // the undone order's Auto-Select Skip goes with it
-                // Undo 0x9cc3 (004d03b0:801-829): the restored unit becomes the selection
-                // ([0x5e1730] = g_UndoUnitIndex, input_SelectUnitAndSync -> 0042af20), its done flag
-                // clears (4d1d9f..4d1dac) and the camera centres on it (004b7660 under [0x5f4e98] = 1).
-                input_.resetCharge(model_.state.currentSide);
-                hud_.setUndoEnabled(!undo_.empty());
-                if (undone && *undone >= 0 && size_t(*undone) < model_.state.units.size()) {
-                    selectUnit(*undone);
-                    unitCycle_.setDone(*undone, false);
-                    centerCameraOnHex(model_.state.units[size_t(*undone)].hexId);
-                } else {
-                    input_.recomputeMoveRange();
-                }
-            }
-            return;
-        }
-        // Stage 6 Task 8.5: ButtonBar1's own trio (battle_hud.h's own
-        // kDigInButtonIndex/kRestButtonIndex/kFormationButtonIndex
-        // citation).
-        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kDigInButtonIndex)) {
-            input_.playRow(kSoundFxButpressRow);  // 0x355 != 0x357 -- FUN_00485090 plays it
-            input_.issueDigIn();
-            return;
-        }
-        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kRestButtonIndex)) {
-            input_.playRow(kSoundFxButpressRow);
-            openRestModal();
-            return;
-        }
-        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kFormationButtonIndex)) {
-            // 0x357 -- the ONE click-code FUN_00485090's own gate excludes;
-            // issueFormationToggle's own FormationChange voice is the
-            // click's sole audio feedback in the original.
-            input_.issueFormationToggle();
-            return;
-        }
+        // The HUD strip's buttons (pressHudButton: their gates, then 00485090's feedback).
+        if (pressHudButton(e)) return;
         // Stage 10 Task 12: PC_UNIT1 -> input_HandleUnitActionClick (00417d20)
         // -- a click on the CURRENTLY ACTING side's own mode icon (battle_hud.h's
         // modeIconClicked: 0043d060's zone 0x35d is the left panel's icon for
@@ -2417,30 +2449,12 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             if (!handleManualRallyClick(ctx)) input_.toggleCharge();
             return;
         }
-        // The Command Tent button, ButtonBar2's zone 0x35a (0048a110): 004869b0(1) heads the
-        // window's WM_LBUTTONDOWN, so a refused click is silent and plays no button sound (#246).
-        // panelClicksRefused() refuses every AI half; the original refuses only side 1's
-        // (DEVIATION #252, deviations.md row 30).
-        // It does not test g_CampaignSideFlag, unlike menu command 0x9c74.
-        // An open tent pauses the AI's tick (update()'s overlay_ gate) until closed.
-        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
-            if (panelClicksRefused()) return;
-            input_.playRow(kSoundFxButpressRow);
-            openCommandTent(ctx);
-            return;
-        }
-        // Stage 6 Task 14: ButtonBar2's "Toggle the Menu Bar" button shows/hides
-        // the top menu strip (and shifts the map content to match).
-        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kMenuButtonIndex)) {
-            input_.playRow(kSoundFxButpressRow);
-            toggleMenuBar();
-            return;
-        }
         if (camera_ && e.rightButton && !hudConsumed) {
             input_.handleMapRightClick(e.x, e.y);
             return;
         }
-        if (!aiTurn && camera_ && !e.rightButton && !hudConsumed) {
+        // The map order gesture issues orders for the side playing, so a computer half refuses it.
+        if (!aiControlsCurrentSide() && camera_ && !e.rightButton && !hudConsumed) {
             const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
             if (input_.pendingBoardExit()) {  // a move, never an attack, stashed it (#76)
                 openBoardExitModal();
@@ -2549,6 +2563,11 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (overlay_) {
         overlay_->update(ctx, dtSeconds);
         applyOverlayTransition(ctx);
+        return;
+    }
+    // A HUD button's press holds everything else, the AI's tick included, as 00485090's spin does.
+    if (buttonPress_.active()) {
+        advanceButtonPress(ctx, dtSeconds);
         return;
     }
     if (!camera_) return;

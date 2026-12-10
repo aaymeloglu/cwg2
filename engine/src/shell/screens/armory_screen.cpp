@@ -11,6 +11,7 @@
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/sfx_player.h"
+#include "shell/ui_widget_list.h"
 #include "ui/font_atlas.h"
 
 namespace cwg2 {
@@ -28,9 +29,6 @@ constexpr int kStepperY = 371;
 // MOUSE02 frames (AS §4.2): cursor id 6 is frame 5, a white sabre; elsewhere id 0, frame 0, the hand.
 constexpr int kCursorHand = 0;
 constexpr int kCursorSabre = 5;
-
-// 004cf760's two 60 ms waits (AP §8).
-constexpr double kFlashFrameMs = 60;
 
 // The message bar, MessageBarClass 0x348 at (301,439); input_DrawMsgBarText draws at +(20,6) (AS §4.1).
 constexpr int kHelpTextX = 321, kHelpTextY = 445;
@@ -121,9 +119,7 @@ const char* helpString(int id) {
 // ---------------------------------------------------------------------------------------------------
 // ArmoryStepper (AS §2.2; bytes 448b00..448e40)
 
-bool ArmoryStepper::contains(int px, int py) const {
-    return px >= x_ && px <= x_ + kW && py >= y_ && py <= y_ + kH;
-}
+bool ArmoryStepper::contains(int px, int py) const { return widgetHit(Rect{x_, y_, kW, kH}, px, py); }
 
 int ArmoryStepper::partAt(int px, int py) const {
     if (!contains(px, py)) return kNone;
@@ -152,8 +148,7 @@ void ArmoryStepper::press(int px, int py) {
 
 void ArmoryStepper::step(int px, int py, double nowMs) {
     if (!captured_) return;
-    if (!(nowMs - lastStepMs_ > kRepeatMs)) return;  // 004485b0
-    lastStepMs_ = nowMs;
+    if (!widgetRepeatDue(lastStepMs_, nowMs, kRepeatMs)) return;  // 004485b0
     steppedSincePress_ = true;
     if (part_ != kThumb) part_ = partAt(px, py);
     if (part_ != kNone && part_ != pressedPart_) part_ = kNone;
@@ -347,8 +342,7 @@ void ArmoryScreen::cascadeCheck(const Sources& s) {
 
 void ArmoryScreen::enter(AppContext& ctx) {
     done_ = false;
-    flash_.reset();
-    deferred_.clear();
+    flash_ = {};
     tips_.reset();
     confirm399_.reset();
     clockMs_ = 0;
@@ -423,8 +417,9 @@ void ArmoryScreen::playSfx(AppContext& ctx, size_t row) {
 }
 
 void ArmoryScreen::startFlash(AppContext& ctx, int control, std::function<void(AppContext&)> effect) {
+    // 004cf760's two 60 ms waits (AP §8), 00485090's shape: the sound, then the pressed and normal cuts.
     playSfx(ctx, kSoundFxButpressRow);
-    flash_ = Flash{control, clockMs_, std::move(effect)};
+    flash_.start(control, std::move(effect));
 }
 
 int ArmoryScreen::slotOrg(int slot) const {
@@ -472,9 +467,9 @@ void ArmoryScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         }
         return;
     }
-    if (flash_) {
+    if (flash_.active()) {
         // 004cf760 blocks the thread for 120 ms; what arrives meanwhile is handled after it.
-        deferred_.push_back(e);
+        flash_.defer(e);
         return;
     }
 
@@ -530,16 +525,13 @@ void ArmoryScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 void ArmoryScreen::update(AppContext& ctx, double dtSeconds) {
     clockMs_ += dtSeconds * 1000.0;
     if (done_) return;
-    if (flash_) {
-        if (clockMs_ - flash_->startMs < 2 * kFlashFrameMs) return;
-        std::function<void(AppContext&)> effect = std::move(flash_->effect);
-        flash_.reset();
-        effect(ctx);
-        // What arrived during the flash, now (the original's queued messages).
-        std::vector<UiEvent> queued = std::move(deferred_);
-        deferred_.clear();
-        // A replayed click that starts another flash queues the rest behind it again.
-        for (const UiEvent& q : queued) {
+    if (flash_.active()) {
+        std::optional<ButtonPressFlash::Finished> finished = flash_.advance(dtSeconds);
+        if (!finished) return;
+        finished->effect(ctx);
+        // What arrived during the flash, now (the original's queued messages). A replayed click that
+        // starts another flash queues the rest behind it again.
+        for (const UiEvent& q : finished->queued) {
             if (done_) break;
             handleEvent(ctx, q);
         }
@@ -754,7 +746,7 @@ void ArmoryScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         view_.thumbPos[i] = steppers_[i].pos();
         view_.thumbMax[i] = steppers_[i].max();
     }
-    view_.pressedControl = (flash_ && clockMs_ - flash_->startMs < kFlashFrameMs) ? flash_->control : -1;
+    view_.pressedControl = flash_.pressedShowing() ? flash_.button() : -1;
 
     if (painterLoaded_)
         painter_.paint(view_, fb);

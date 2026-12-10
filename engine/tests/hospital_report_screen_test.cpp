@@ -16,6 +16,7 @@
 #include "rules/campaign_run.h"
 #include "shell/screen.h"
 #include "shell/screens/hospital_report_screen.h"
+#include "shell/ui_widget_list.h"
 #include "shell_test_util.h"
 #include "ui/font_atlas.h"
 
@@ -66,8 +67,13 @@ struct Fixture {
     }
 };
 
+// A press and release at the rect's centre, batched into one frame, then a tenth of a second.
 void click(HospitalReportScreen& s, AppContext& ctx, const Rect& r, bool right = false) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2, right));
+    UiEvent up = UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2);
+    up.rightButton = right;
+    s.handleEvent(ctx, up);
+    s.update(ctx, 0.1);
 }
 
 bool regionEquals(const IndexedFramebuffer& fb, const IndexedImage& art, const Rect& r) {
@@ -93,10 +99,12 @@ bool cutDrawnAt(const IndexedFramebuffer& fb, const IndexedImage& img, const Rec
     return true;
 }
 
-// The 0x4eb0b8 cuts (MOUSE01.LBM) the screen draws: up, down, done.
+// The 0x4eb0b8 cuts (MOUSE01.LBM) the screen draws: up, down, done, and their pressed cuts.
 constexpr Rect kUpLive{302, 1, 27, 35};
 constexpr Rect kDownLive{329, 1, 27, 35};
 constexpr Rect kDoneCut{302, 37, 35, 17};
+constexpr Rect kUpPressed{358, 1, 27, 35};
+constexpr Rect kDonePressed{338, 37, 35, 17};
 
 }  // namespace
 
@@ -130,7 +138,7 @@ TEST_CASE("hospital report: widget and text geometry (0x4eb1f8, 0x4eb1d0, 0x4eb2
     CHECK(HospitalReportScreen::kTabStep == 180);
 }
 
-TEST_CASE("hospital report: done is a left click on its rect, or a key, and fires once", "[stage40][hospital]") {
+TEST_CASE("hospital report: done is a left button-up on its rect, or a key, and fires once", "[stage40][hospital]") {
     const Rect done = HospitalReportScreen::doneButtonRect();
     SECTION("a left click on done") {
         Fixture f(false);
@@ -142,16 +150,45 @@ TEST_CASE("hospital report: done is a left click on its rect, or a key, and fire
         s.handleEvent(f.ctx, UiEvent::key(UiKey::Enter));
         CHECK(s.doneCount() == 1);  // the phase is already leaving
     }
-    SECTION("the corners of the rect count; one pixel outside does not") {
-        for (const auto& [x, y, hit] : {std::tuple{590, 439, true}, std::tuple{631, 457, true},
-                                        std::tuple{589, 445, false}, std::tuple{600, 438, false}}) {
+    SECTION("the rect is inclusive (00447d00): x 590..632, y 439..458; one pixel outside does not count") {
+        for (const auto& [x, y, hit] :
+             {std::tuple{590, 439, true}, std::tuple{632, 458, true}, std::tuple{632, 439, true},
+              std::tuple{589, 445, false}, std::tuple{600, 438, false}, std::tuple{633, 450, false},
+              std::tuple{600, 459, false}}) {
             CAPTURE(x, y);
             Fixture f(false);
             HospitalReportScreen s("text");
             s.enter(f.ctx);
             s.handleEvent(f.ctx, UiEvent::mouseDown(x, y));
+            s.handleEvent(f.ctx, UiEvent::mouseUp(x, y));
             CHECK(s.doneCount() == (hit ? 1 : 0));
         }
+    }
+    SECTION("done acts on the button-up inside it, not on the press (00448400, 448456..44847b)") {
+        Fixture f(false);
+        HospitalReportScreen s("text");
+        s.enter(f.ctx);
+        s.handleEvent(f.ctx, UiEvent::mouseDown(600, 445));
+        CHECK(s.doneCount() == 0);
+        s.handleEvent(f.ctx, UiEvent::mouseMove(300, 300));  // dragged off: a release here is no click
+        s.handleEvent(f.ctx, UiEvent::mouseUp(300, 300));
+        CHECK(s.doneCount() == 0);
+        s.handleEvent(f.ctx, UiEvent::mouseDown(600, 445));
+        s.handleEvent(f.ctx, UiEvent::mouseMove(300, 300));
+        s.handleEvent(f.ctx, UiEvent::mouseMove(610, 450));  // and back on before the release
+        s.update(f.ctx, 0.1);                                 // the idle pass does nothing to a button
+        CHECK(s.doneCount() == 0);
+        s.handleEvent(f.ctx, UiEvent::mouseUp(610, 450));
+        CHECK(s.doneCount() == 1);
+    }
+    SECTION("a press off done and a release on it is no click") {
+        Fixture f(false);
+        HospitalReportScreen s("text");
+        s.enter(f.ctx);
+        s.handleEvent(f.ctx, UiEvent::mouseDown(300, 300));
+        s.handleEvent(f.ctx, UiEvent::mouseMove(600, 445));
+        s.handleEvent(f.ctx, UiEvent::mouseUp(600, 445));
+        CHECK(s.doneCount() == 0);
     }
     SECTION("a right click on done, a left click elsewhere, a mouse-up and a disabled arrow do nothing") {
         Fixture f(false);
@@ -403,4 +440,141 @@ TEST_CASE("hospital report: an empty report paints the bare art and widgets", "[
     s.render(f.ctx, fb);
     const IndexedImage art = loadLbm(corpusRoot() / "PICS" / "HOSPITAL.LBM");
     CHECK(regionEquals(fb, art, HospitalReportScreen::textRect()));
+}
+
+// --- #199: the ui.c widget list the two report screens share (UiWidgetList) ----------------------
+
+TEST_CASE("ui.c widgets: the hit test is inclusive on every edge (00447d00)", "[s50-widgets]") {
+    const Rect r{22, 78, 27, 35};
+    for (const auto& [x, y, hit] :
+         {std::tuple{22, 78, true}, std::tuple{49, 113, true}, std::tuple{49, 78, true}, std::tuple{22, 113, true},
+          std::tuple{21, 90, false}, std::tuple{50, 90, false}, std::tuple{30, 77, false}, std::tuple{30, 114, false}}) {
+        CAPTURE(x, y);
+        CHECK(widgetHit(r, x, y) == hit);
+    }
+}
+
+TEST_CASE("ui.c widgets: the repeat gate passes only after more than the gap (004485b0)", "[s50-widgets]") {
+    double last = 0;
+    CHECK_FALSE(widgetRepeatDue(last, 31, 31));
+    CHECK(last == 0);
+    CHECK(widgetRepeatDue(last, 32, 31));
+    CHECK(last == 32);
+    CHECK_FALSE(widgetRepeatDue(last, 32, 31));
+}
+
+TEST_CASE("ui.c widgets: an arrow posts on the press and repeats while held (004484d0)", "[s50-widgets]") {
+    UiWidgetList w;
+    const Rect r{22, 78, 27, 35};
+    const int arrow = w.add(UiWidgetList::Kind::kArrow, r, 7, 2);
+    CHECK(w.sprite(arrow) == 2);
+    CHECK(w.handleEvent(UiEvent::mouseDown(30, 90)) == 7);
+    CHECK(w.captured());
+    CHECK(w.pressed(arrow));
+    CHECK(w.sprite(arrow) == 3);  // 00448210: first + 1 while pressed
+    // The press leaves +0x2c alone, so the first idle pass after it posts at once.
+    CHECK(w.update(0.0) == 7);
+    CHECK(w.update(0.020) == UiWidgetList::kNone);  // 20 ms
+    CHECK(w.update(0.020) == 7);                    // 40 ms since the last
+    // Off the arrow it still repeats; the pressed look follows the pointer (0x200 and 0x505).
+    CHECK(w.handleEvent(UiEvent::mouseMove(300, 300)) == UiWidgetList::kNone);
+    CHECK_FALSE(w.pressed(arrow));
+    CHECK(w.update(0.040) == 7);
+    CHECK_FALSE(w.pressed(arrow));
+    CHECK(w.handleEvent(UiEvent::mouseMove(40, 100)) == UiWidgetList::kNone);
+    CHECK(w.pressed(arrow));
+    // The release posts nothing (an idle pass already ran) and lets go.
+    CHECK(w.handleEvent(UiEvent::mouseUp(40, 100)) == UiWidgetList::kNone);
+    CHECK_FALSE(w.pressed(arrow));
+    CHECK_FALSE(w.captured());
+    CHECK(w.update(1.0) == UiWidgetList::kNone);
+    // The timer is the widget's own and outlives the press: a press 10 ms after a repeat posts, but
+    // the idle pass after it waits for the gap.
+    CHECK(w.handleEvent(UiEvent::mouseDown(30, 90)) == 7);
+    CHECK(w.update(0.0) == 7);  // more than 31 ms since the last repeat
+    CHECK(w.handleEvent(UiEvent::mouseUp(30, 90)) == UiWidgetList::kNone);
+    CHECK(w.update(0.010) == UiWidgetList::kNone);
+    CHECK(w.handleEvent(UiEvent::mouseDown(30, 90)) == 7);
+    CHECK(w.update(0.0) == UiWidgetList::kNone);  // 10 ms
+}
+
+TEST_CASE("ui.c widgets: a press and release in one frame still gets the arrow's idle pass", "[s50-widgets]") {
+    UiWidgetList w;
+    w.add(UiWidgetList::Kind::kArrow, Rect{22, 78, 27, 35}, 1, 0);
+    CHECK(w.handleEvent(UiEvent::mouseDown(30, 90)) == 1);
+    CHECK(w.handleEvent(UiEvent::mouseUp(30, 90)) == 1);
+    CHECK_FALSE(w.captured());
+}
+
+TEST_CASE("ui.c widgets: a button posts on the button-up inside it (00448400)", "[s50-widgets]") {
+    UiWidgetList w;
+    const int button = w.add(UiWidgetList::Kind::kButton, Rect{590, 439, 42, 19}, 3, 4);
+    CHECK(w.handleEvent(UiEvent::mouseDown(632, 458)) == UiWidgetList::kNone);
+    CHECK(w.sprite(button) == 5);
+    CHECK(w.update(1.0) == UiWidgetList::kNone);  // 0x505 is not a button's
+    CHECK(w.handleEvent(UiEvent::mouseMove(633, 458)) == UiWidgetList::kNone);
+    CHECK(w.sprite(button) == 4);
+    CHECK(w.handleEvent(UiEvent::mouseUp(633, 458)) == UiWidgetList::kNone);
+    CHECK_FALSE(w.captured());
+    CHECK(w.handleEvent(UiEvent::mouseDown(600, 440)) == UiWidgetList::kNone);
+    CHECK(w.handleEvent(UiEvent::mouseUp(632, 458)) == 3);
+    CHECK(w.sprite(button) == 4);
+}
+
+TEST_CASE("ui.c widgets: the first widget hit takes the capture; right presses and misses take nothing",
+          "[s50-widgets]") {
+    UiWidgetList w;
+    const int a = w.add(UiWidgetList::Kind::kArrow, Rect{0, 0, 10, 10}, 1, 0);
+    const int b = w.add(UiWidgetList::Kind::kArrow, Rect{10, 0, 10, 10}, 2, 2);
+    CHECK(w.handleEvent(UiEvent::mouseDown(10, 5, /*right=*/true)) == UiWidgetList::kNone);
+    CHECK_FALSE(w.captured());
+    CHECK(w.handleEvent(UiEvent::mouseDown(50, 50)) == UiWidgetList::kNone);
+    CHECK_FALSE(w.captured());
+    CHECK(w.update(1.0) == UiWidgetList::kNone);
+    CHECK(w.handleEvent(UiEvent::mouseUp(5, 5)) == UiWidgetList::kNone);
+    CHECK(w.handleEvent(UiEvent::mouseDown(10, 5)) == 1);  // the shared edge column: the first in the list
+    CHECK(w.pressed(a));
+    CHECK_FALSE(w.pressed(b));
+}
+
+TEST_CASE("hospital report: held widgets draw their pressed cut; a held arrow repeats", "[corpus][stage40][hospital][s50-widgets]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    const IndexedImage mouse = loadLbm(corpusRoot() / "PICS" / "MOUSE01.LBM");
+    const Rect done = HospitalReportScreen::doneButtonRect();
+    const Rect up = HospitalReportScreen::upArrowRect();
+    const Rect down = HospitalReportScreen::downArrowRect();
+    Fixture f(true);
+    HospitalReportScreen s(rows(40));
+    s.enter(f.ctx);
+    REQUIRE(s.lineCount() == 40);
+    IndexedFramebuffer fb;
+
+    s.handleEvent(f.ctx, UiEvent::mouseDown(done.x + 5, done.y + 5));
+    s.render(f.ctx, fb);
+    CHECK(cutDrawnAt(fb, mouse, kDonePressed, 590, 439));
+    s.handleEvent(f.ctx, UiEvent::mouseMove(300, 300));
+    s.render(f.ctx, fb);
+    CHECK(cutDrawnAt(fb, mouse, kDoneCut, 590, 439));
+    s.handleEvent(f.ctx, UiEvent::mouseUp(300, 300));
+    CHECK(s.doneCount() == 0);
+
+    // Down held: the press, the first idle pass at once, then one per > 31 ms, to the last page.
+    s.handleEvent(f.ctx, UiEvent::mouseDown(down.x + 5, down.y + 5));
+    CHECK(s.scrollLine() == 1);
+    s.update(f.ctx, 0.0);
+    CHECK(s.scrollLine() == 2);
+    for (int i = 0; i < 10; ++i) s.update(f.ctx, 0.016);  // 60 fps frames: every other one repeats
+    CHECK(s.scrollLine() == 7);
+    for (int i = 0; i < 40; ++i) s.update(f.ctx, 0.016);
+    CHECK(s.scrollLine() == 40 - HospitalReportScreen::visibleLines());  // bounded by 004012e0
+    s.handleEvent(f.ctx, UiEvent::mouseUp(down.x + 5, down.y + 5));
+
+    s.handleEvent(f.ctx, UiEvent::mouseDown(up.x + 5, up.y + 5));
+    s.render(f.ctx, fb);
+    CHECK(cutDrawnAt(fb, mouse, kUpPressed, 22, 78));
+    s.handleEvent(f.ctx, UiEvent::mouseUp(up.x + 5, up.y + 5));
+    s.render(f.ctx, fb);
+    CHECK(cutDrawnAt(fb, mouse, kUpLive, 22, 78));
+    CHECK(s.doneCount() == 0);
+    CHECK_FALSE(f.rec.lastRequested.has_value());
 }

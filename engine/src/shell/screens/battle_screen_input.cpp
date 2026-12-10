@@ -223,10 +223,34 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     }
 }
 
-OrderResult BattleScreenInput::issueFormationToggle() {
-    if (!model_.selectedUnit) return {false, ""};
+std::optional<int> BattleScreenInput::ownSideSelection() const {
+    if (!model_.selectedUnit) return std::nullopt;
     const int unitIdx = *model_.selectedUnit;
-    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
+    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return std::nullopt;
+    return unitIdx;
+}
+
+OrderResult BattleScreenInput::checkFormationToggle() {
+    const std::optional<int> unitIdx = ownSideSelection();
+    if (!unitIdx) return {false, ""};
+    const OrderResult result = cwg2::checkFormationToggle(model_.state, *unitIdx, ruleTables());
+    if (!result.ok) rejectHint(result.reason, "");
+    return result;
+}
+
+OrderResult BattleScreenInput::checkDigIn() {
+    const std::optional<int> unitIdx = ownSideSelection();
+    if (!unitIdx) return {false, ""};
+    const OrderResult result =
+        cwg2::checkDigIn(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
+    if (!result.ok) rejectHint(result.reason, "");
+    return result;
+}
+
+OrderResult BattleScreenInput::issueFormationToggle() {
+    const std::optional<int> selected = ownSideSelection();
+    if (!selected) return {false, ""};
+    const int unitIdx = *selected;
 
     // 0045dc00's kind-2 fatigue at the player's difficulty and the turn's day-phase boost (orders.h).
     const OrderResult result =
@@ -250,9 +274,9 @@ OrderResult BattleScreenInput::issueFormationToggle() {
 }
 
 OrderResult BattleScreenInput::issueDigIn() {
-    if (!model_.selectedUnit) return {false, ""};
-    const int unitIdx = *model_.selectedUnit;
-    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
+    const std::optional<int> selected = ownSideSelection();
+    if (!selected) return {false, ""};
+    const int unitIdx = *selected;
 
     // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
     // boost (statRollInputsForRules), not literal-0 defaults.
@@ -273,10 +297,9 @@ OrderResult BattleScreenInput::issueDigIn() {
 }
 
 std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRestModal() const {
-    if (!model_.selectedUnit) return std::nullopt;
-    const int unitIdx = *model_.selectedUnit;
-    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
-    if (unit.side != model_.state.currentSide) return std::nullopt;
+    const std::optional<int> unitIdx = ownSideSelection();
+    if (!unitIdx) return std::nullopt;
+    const BattleUnit& unit = model_.state.units[size_t(*unitIdx)];
 
     const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons_);
     const auto ladder = resupplyLadder(model_.state, unit, model_.set.map, weapon);

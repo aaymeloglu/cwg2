@@ -28,6 +28,7 @@ using cwg2::test::corpusDataRoot;
 using cwg2::test::Harness;
 using cwg2::test::humanNoopHalf;
 using cwg2::test::makeTestModel;
+using cwg2::test::pressHudButton;
 
 namespace {
 
@@ -178,8 +179,7 @@ TEST_CASE("corpus: after dusk, closing an overlay restores the night palette (#1
     s.enter(c.ctx);
     playToTurn(s, c.ctx, 6);
     while (s.turnModalOpen()) s.handleEvent(c.ctx, UiEvent::key(UiKey::Enter));
-    const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, s.model().state.currentSide);
-    s.handleEvent(c.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(pressHudButton(s, c.ctx, BattleHud::kTentButtonIndex));
     REQUIRE(s.overlayOpen());
     const auto night = installedPalette(c.ctx.paths, true);
     REQUIRE_FALSE(samePalette(c.ctx.palette.master(), night));  // the tent installed its own backdrop's

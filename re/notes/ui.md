@@ -286,6 +286,28 @@ Panels: `ui_Unit1WndProc`/`ui_Unit2WndProc`, `ui_MessageBarWndProc`,
 `ui_ButtonBar1ClassProc`/`ui_ButtonBar2WndProc`, `ui_TurnDisplayWndProc`,
 `ui_CommandTentWndProc`, `ui_InfoPanelDlgProc` (004b5770, 0x7f, 7 statics).
 
+## The ui.c widget class (`00447d00`..`00448e80`)
+
+The original's owner-drawn widgets: a linked list per window, each record 0x48 bytes (004d88d0:
++4 kind, +8..+0x14 rect, +0x24 pressed, +0x28 enabled, +0x2c last repeat, +0x38 command), kind
+vtable at `0x4f2488` (handler, draw, hit test, destroy). Kinds: 0 button (`00448400`), 1 (`00448660`),
+2 list (`00448850`), 3 scroller (`00448b00`), 4 (`00448e80`), 5 repeating arrow (`004484d0`).
+Full pin: `re/export/stage50-evidence/pins-s50-widgets.md`.
+
+- Hit test `00447d00` is inclusive on all four edges and ignores +0x28 (a disabled widget takes the
+  press; the WndProc's 0x508 handler gates the command).
+- `00447d60` (each owning WndProc calls it first) captures on 0x201 and returns 0, so the window's own
+  0x201 still runs. Only 0x201/0x202 (left) reach widgets.
+- Kind 0 posts its command on 0x202 if the pointer is still inside; kind 5 posts on 0x201 and on each
+  idle pass's 0x505 (`main_IdleTick` → `004480c0`) when `004485b0` finds more than 31 ms since its
+  last repeat, wherever the pointer is. The press does not stamp the timer, so a click moves two steps.
+- Draw `00448210`: the first sprite + the pressed flag; disabled copies the backbuffer (`00448380`).
+
+Port: `UiWidgetList` (shell/ui_widget_list.h) for the campaign end and hospital report (#199);
+`ArmoryStepper` for the Armory's kind 3. Not on it yet: the briefing (`00449030`, kind 5 + 0),
+campaign select (`00459b30`), load/save (`004d4580`), scenario select (`004d6cb0`), Command Tent
+(`004caeb0`, kind 4); their buttons have not been checked against the button-up and inclusive rect.
+
 ## Render-lane DIB handoff — RESOLVED
 
 render.md asked for the roles of the two unconfirmed WinG DIBs. The ui call
