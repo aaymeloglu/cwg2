@@ -40,6 +40,19 @@ One pass over the disassembly per function; decomp used for structure only where
   turns steel on REBDEF2 after the first click.
 - Port before: the hand (frame 0) on the result screen.
 
+### 1.4 Campaign end (`004015f0` → `004019b0`, disasm; fix round)
+
+- `004015f0` WM_CREATE: `40168a` `input_HideSpriteCursor` (0044f200), `4016ac` `004019b0`, `4016b1`
+  `[0x5f4e48] = 7`. WM_PAINT: `4016ca` `input_ShowSpriteCursor` (0044f1d0).
+- `004019b0` on the grade (`esi`) and `[0x4ed15c]`: `401a6e` == 3 → `401a7a` 0x27; side 0: `401a92` ≤ 2 →
+  `401a9e` 0x19, else `401ab4` 0x17; side ≠ 0: `401ac3` ≥ 4 → `401ac8` 0x21, else `401ae5` 0x1f. The same
+  mapping as `0042d020` (side 1 tests `< 4`, equal once 3 is out). The port shares
+  `ReportScreen::resultCursorId`.
+- Hide/show: 0044f200 clears g_SpriteCursorActive and restores the pixels under the cursor; 0044f1d0 sets
+  it again at the first WM_PAINT. The cursor is therefore off between WM_CREATE and the first paint, and
+  reappears at the next cursor draw. Not ported (the port draws the cursor every frame), unasserted: when
+  the first draw after the paint happens was not traced.
+
 ## 2. Briefing description fallback (#187)
 
 ### 2.1 Reads (`00449550`, disasm)

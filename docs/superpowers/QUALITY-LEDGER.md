@@ -596,3 +596,11 @@ to #153), S15-Q6 (the pending structs are unchanged; only their rejections now r
 
 Stage 48 lane A paid S7-3: `audioChunkSpan` (`shell/audio_chunk.h`) is the one span helper for both audio
 players' pumps; S7-4 stays WATCH (neither `play()` changed).
+
+## Stage 50 deferred refactors (open; fold in at the next touch of the file)
+
+- S50-C1: `SpriteCursor::frameForCursorId` (`ui/cursor.{h,cpp}`, g_CursorShapeDefs) now resolves the original's
+  cursor ids, but three screens still carry hand-translated frames: `armory_screen.cpp` `kCursorSabre = 5`
+  (id 6), `main_menu_screen.h` `kCursorHand = 8` / `kCursorSword = 9` (ids 9 / 0x0a), and `battle_screen.cpp`'s
+  `kPlaceholderSwordCursorFrame` / `kPlaceholderHandCursorFrame`. Make `frameForCursorId` constexpr and name
+  each site by its cursor id at the next touch of that file.

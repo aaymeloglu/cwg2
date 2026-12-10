@@ -306,23 +306,24 @@ void BriefingScreen::enter(AppContext& ctx) {
     }
 
     // The .FTD (00449550). The scenario path reads it only when text= is non-empty (4495dd..4495e9); a
-    // campaign's first battle always reads the .CMP's (4495a4..4495af, 00471a30). A failed read shows 00483a60's "File not found"
-    // box with the name (0x4eb8fc); the port shows it as a notice, as campaign_flow does for 00483a60's
-    // "Next Battle not found", in place of the original's Abort/Retry/Ignore. The text panel then draws
-    // the description= instead (004496e0: +0x82c == 0 -> +0x46), and does not scroll (maxScrollLine).
-    // A present but empty .FTD loads: a blank panel, no fallback.
+    // campaign's first battle always reads the .CMP's (4495a4..4495af, 00471a30), so an empty .CMP
+    // text= fails the open. A failed read shows 00483a60's "File not found" box with the name
+    // (0x4eb8fc); the port shows it as a notice, as campaign_flow does for 00483a60's "Next Battle not
+    // found", in place of the original's Abort/Retry/Ignore. The text panel then draws the description=
+    // instead (004496e0: +0x82c == 0 -> +0x46), and does not scroll (maxScrollLine). A present but empty
+    // .FTD loads: a blank panel, no fallback.
     std::string text;
-    if (shown_.ftdName.empty() && !shown_.campaignText) {
-        ftdLoaded_ = false;
-    } else {
+    ftdLoaded_ = false;
+    bool notFound = shown_.campaignText && shown_.ftdName.empty();
+    if (!shown_.ftdName.empty()) {
         try {
             text = loadFtd(shown_.ftdDir, shown_.ftdName);
             ftdLoaded_ = true;
         } catch (const std::exception&) {
-            ftdLoaded_ = false;
-            if (ctx.screens) ctx.screens->showNotice(ctx, "File not found: " + shown_.ftdName);
+            notFound = true;
         }
     }
+    if (notFound && ctx.screens) ctx.screens->showNotice(ctx, "File not found: " + shown_.ftdName);
     if (!ftdLoaded_) text = shown_.description;
     if (ctx.menuFont) lines_ = wrapFtd(*ctx.menuFont, text, kTextRect.w);
 

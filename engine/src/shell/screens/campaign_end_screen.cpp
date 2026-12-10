@@ -8,6 +8,7 @@
 #include "assets/lbm.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/report_screen.h"
 
 namespace cwg2 {
 
@@ -160,7 +161,12 @@ void CampaignEndScreen::enter(AppContext& ctx) {
         arrows_.reset();
     }
     if (const char* track = musicTrack(inputs_.grade, inputs_.side)) playMusic(ctx, track);
-    if (ctx.cursor) ctx.cursor->setShape(0);
+    // 004019b0 sets the cursor id [0x583b40] as the result screen does (ReportScreen::resultCursorId) and
+    // 004015f0 then UI mode 7 (4016b1), under which 0044e6c0 shows it for the whole screen.
+    if (ctx.cursor) {
+        const int cursorId = ReportScreen::resultCursorId(inputs_.grade, inputs_.side);
+        ctx.cursor->setShape(SpriteCursor::frameForCursorId(cursorId));
+    }
 }
 
 void CampaignEndScreen::exit(AppContext& ctx) {

@@ -11,20 +11,24 @@ only = args
 CURSOR = "engine/src/ui/cursor.cpp"
 REPORT = "engine/src/shell/screens/report_screen.cpp"
 BRIEF = "engine/src/shell/screens/briefing_screen.cpp"
+END = "engine/src/shell/screens/campaign_end_screen.cpp"
 
 F = "*Stage 50*"
 
 DEF17 = "{0x17, 0x16}"
 DEF11 = "{0x11, 0x0e},"
 MISS = "    return kCursorShapeDefs[0].frame;\n"
-SIDE = "    if (side == 0) return win ?"
-CONF = 'win ? ResultLook{"REBWIN", 0x19} : ResultLook{"REBDEF", 0x17}'
-DRAW = 'return {"DRAW", 0x27};'
+SIDE = "    if (side == 0) return outcome < 3 ? 0x19 : 0x17;\n"
+UNION = "    return outcome < 3 ? 0x1f : 0x21;\n"
+DRAW = "    if (outcome == 3) return 0x27;\n"
+CONFREL = "    return confWon ? 1 : 5;\n"
 MID = "    if (mode == ReportMode::kMidBattle) return 0;\n    // 0042d020"
 SET = "ctx.cursor->setShape(cursorFrame(inputs_.mode, inputs_.grade, inputs_.side));"
+END_SET = "        ctx.cursor->setShape(SpriteCursor::frameForCursorId(cursorId));\n"
 CMP_DESC = "/*campaignText=*/true, c.description}"
-GATE = "    if (shown_.ftdName.empty() && !shown_.campaignText) {\n"
-NOTICE = '            if (ctx.screens) ctx.screens->showNotice(ctx, "File not found: " + shown_.ftdName);\n'
+EMPTY_CMP = "    bool notFound = shown_.campaignText && shown_.ftdName.empty();\n"
+CATCH = "            notFound = true;\n"
+NOTICE = "    if (notFound && ctx.screens) ctx.screens->showNotice("
 FALLBACK = "    if (!ftdLoaded_) text = shown_.description;\n"
 NOSCROLL = "    if (!ftdLoaded_) return 0;\n"
 
@@ -33,20 +37,24 @@ MUTANTS = {
     "def-0x17-wrong-frame": (F, [(CURSOR, DEF17, "{0x17, 0x15}")]),
     "def-duplicate-second-wins": (F, [(CURSOR, DEF11, "")]),
     "lookup-miss-returns-id": (F, [(CURSOR, MISS, "    return id;\n")]),
-    # 0042d020 WM_CREATE: [0x583b40] by side and outcome
-    "cursor-side-swapped": (F, [(REPORT, SIDE, "    if (side == 1) return win ?")]),
-    "cursor-conf-win-defeat-swapped": (F, [(REPORT, CONF, 'win ? ResultLook{"REBWIN", 0x17} : ResultLook{"REBDEF", 0x19}')]),
-    "cursor-draw-id": (F, [(REPORT, DRAW, 'return {"DRAW", 0x26};')]),
+    # [0x583b40] by outcome and side (0042d020, 004019b0)
+    "cursor-side-swapped": (F, [(REPORT, SIDE, SIDE.replace("side == 0", "side == 1"))]),
+    "cursor-conf-win-defeat-swapped": (F, [(REPORT, SIDE, SIDE.replace("0x19 : 0x17", "0x17 : 0x19"))]),
+    "cursor-union-win-defeat-swapped": (F, [(REPORT, UNION, UNION.replace("0x1f : 0x21", "0x21 : 0x1f"))]),
+    "cursor-draw-id": (F, [(REPORT, DRAW, DRAW.replace("0x27", "0x26"))]),
+    "result-outcome-inverted": (F, [(REPORT, CONFREL, CONFREL.replace("1 : 5", "5 : 1"))]),
     "cursor-casualty-report-sabre": (F, [(REPORT, MID, "    // 0042d020")]),
     "cursor-not-set": (F, [(REPORT, SET, "ctx.cursor->setShape(0);")]),
+    "campaign-end-keeps-hand": (F, [(END, END_SET, "        (void)cursorId;\n        ctx.cursor->setShape(0);\n")]),
     # 00449550 / 004496e0 / 00483a60
     "fallback-dropped": (F, [(BRIEF, FALLBACK, "")]),
     "fallback-on-empty-ftd": (F, [(BRIEF, FALLBACK, "    if (!ftdLoaded_ || text.empty()) text = shown_.description;\n")]),
     "fallback-scrolls": (F, [(BRIEF, NOSCROLL, "")]),
     "fallback-cmp-uses-scf-description": (F, [(BRIEF, CMP_DESC, "/*campaignText=*/true, info.shortDescription}")]),
-    "notice-dropped": (F, [(BRIEF, NOTICE, "")]),
-    "empty-scf-text-read": (F, [(BRIEF, GATE, "    if (false) {\n")]),
-    "empty-cmp-text-skipped": (F, [(BRIEF, GATE, "    if (shown_.ftdName.empty()) {\n")]),
+    "notice-dropped": (F, [(BRIEF, NOTICE, NOTICE.replace("notFound &&", "false &&"))]),
+    "notice-not-on-failed-open": (F, [(BRIEF, CATCH, "            ;\n")]),
+    "empty-scf-text-read": (F, [(BRIEF, EMPTY_CMP, "    bool notFound = shown_.ftdName.empty();\n")]),
+    "empty-cmp-text-skipped": (F, [(BRIEF, EMPTY_CMP, "    bool notFound = false;\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
