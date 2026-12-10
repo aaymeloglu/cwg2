@@ -620,6 +620,9 @@ private:
     // battle's org table with its fight marks rebuilt (rebuildFightFlags, plan ruling 7). From the tent
     // its done returns to the tent; from Ctrl-W (kWeaponPurchase) to the battle.
     void openArmory(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
+    // Stage 51 (#193): the battle menu's Hospital Report (0x9cd9, Ctrl-H), campaign only: the 0x3d8
+    // report over the battle, showing the last interlude's text; done returns to the battle.
+    void openHospitalReport(AppContext& ctx);
     // Battle end (finishEndTurn's checkBattleEnd, a board exit that empties a side): grades the
     // battle, then, in a campaign, the string-651 save prompt (004c0800, pins-screens.md §2.11), else
     // the result screen directly. `end` supplies the win/lose reason for the turn-efficiency nudge;

@@ -1067,9 +1067,37 @@ SaveGame makeCampaignSave() {
     sg.campaign = CampaignSave{"AllWest.cmp", 1, 9, "2Vicks5",
                                {{"Shiloh, Day 1", 5}, {"Vicksburg: the Siege", 3}}, {100, 200}, {30, 40}, {7, -2}};
     sg.campaign->army = makeArmy();
+    // 004ab480's text has tabs and line breaks; the rest are the INI reader's hazards (trim, comment and
+    // section lines, '=', quotes, a backslash, a high-bit byte).
+    sg.campaign->reportText = {"Name\tHealth\tCondition\n\n; [x] a=b \"q\" C:\\dir\\ \xe9 \n  trailing  ", ""};
     return sg;
 }
 }  // namespace
+
+TEST_CASE("the campaign block carries both sides' hospital report text, escaped; absent reads empty (#193)",
+          "[stage51][save]") {
+    const SaveGame sg = makeCampaignSave();
+    const std::string text = writeSaveText(sg);
+    CHECK(text.find("\nreporttext1=\"\"\n") != std::string::npos);
+    const size_t at = text.find("\nreporttext0=");
+    REQUIRE(at != std::string::npos);
+    CHECK(text.find('\n', at + 1) == text.find("\nreporttext1="));  // one line
+    std::string err;
+    const auto parsed = parseSaveText(text, &err);
+    INFO(err);
+    REQUIRE(parsed);
+    CHECK(parsed->campaign->reportText == sg.campaign->reportText);
+
+    // An older version-7 save has neither key (Stage 51 added them with no bump).
+    std::string old = text;
+    for (const char* key : {"reporttext0=", "reporttext1="}) {
+        const size_t b = old.find(key);
+        old.erase(b, old.find('\n', b) + 1 - b);
+    }
+    const auto older = parseSaveText(old, &err);
+    REQUIRE(older);
+    CHECK(older->campaign->reportText == std::array<std::string, 2>{});
+}
 
 TEST_CASE("version 7: the campaign block and its army round-trip; no block, no campaign",
           "[stage39][save][stage40-c]") {

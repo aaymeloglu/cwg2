@@ -101,20 +101,25 @@ void HospitalReportScreen::enter(AppContext& ctx) {
     } catch (const std::exception&) {
         soundFx_ = SoundFxTable{};
     }
-    // The music (id 12, Grace) is phaseMusic's for GamePhase::HospitalReport.
+    // The music (id 12, Grace): phaseMusic's for GamePhase::HospitalReport; the battle's in-battle open
+    // plays it itself (BattleScreen::openHospitalReport).
     if (ctx.cursor) ctx.cursor->setShape(0);
 }
 
 void HospitalReportScreen::done(AppContext& ctx) {
     if (doneCount_ > 0) return;  // the phase is already leaving
     ++doneCount_;
-    // cmd 3: audio_StartSample(3,1) (row 3, Butpress.wav; re/notes/av.md), then the interlude's
-    // continue: growth (004aab80), then the Armory (0x3da), through continueAfterHospitalReport.
+    // cmd 3: audio_StartSample(3,1) (row 3, Butpress.wav; re/notes/av.md) on either branch. With
+    // [0x4fe538] clear, the interlude's continue: growth (004aab80), then the Armory (0x3da), through
+    // continueAfterHospitalReport. Set (the battle menu's open), back to the battle (onDone_).
     if (const std::string* wav = soundFx_.rowFilename(kSoundFxButpressRow)) {
         samples_.push_back(*wav);
         if (ctx.sfx) ctx.sfx->play(*wav);
     }
-    continueAfterHospitalReport(ctx);
+    if (onDone_)
+        onDone_(ctx);
+    else
+        continueAfterHospitalReport(ctx);
 }
 
 void HospitalReportScreen::handleEvent(AppContext& ctx, const UiEvent& e) {

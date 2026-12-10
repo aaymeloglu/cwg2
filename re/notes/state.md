@@ -487,7 +487,7 @@ the `.SAF` save and restore (`save_WriteSafState` from `40a2d0`, `save_ReadSafSt
 | `0xaa` | Leaders Killed (225) | `[0x7d0f80]` (`4308f8..43091c`) | `combat_DrlRollLeaderCasualty` `00462b80` `462ca4`: a leader hit that leaves health 0 (combat.md "`00462a60` → `00462b80`") |
 | `0xbe` | Leaders Wounded (405, cache slot 406) | `[0x7d0f88]` (`430924..430948`) | `00462b80` `462cc3`: a hit that leaves health above 0 |
 | `0xd2` | Men Deserted (226) | `[0x7d0f90]` (`430950..430974`) | `00497760` `497c03`, `00498be0` `498dbd` |
-| `0xe6` | Men Surrendered (227) | `[0x7d0f98]` (`43097c..4309a0`) | `00497760` `497be8`, `00498be0` `498d4b` |
+| `0xe6` | Men Surrendered (227) | `[0x7d0f98]` (`43097c..4309a0`) | `00498be0` `498d4b`; `00497760` `497be8` is dead (below) |
 | `0xfa` | Supply Captured (228) | `[0x7d0fa0]` (`4309a8..4309cc`) | `00494750` supply arm `4947a8` (`re/export/stage43-evidence/pins-supply.md`) |
 | `0x10e` | Weapon Cost Captured (229) | `[0x7d0fa8]` (`4309d4..4309f8`) | `00494750` weapon arm `494865`; `00430da0`'s tail scales the pair on an early finish and adds the leftover pool (`re/export/stage42-evidence/pins-armory-logic.md` §1); `4cf633` also adds to it (not attributed here) |
 | `0x122` | 0x3dc: Value of Controlled Victory Hexes (650); 0x3d7: Victory Points from Victory Hexes (666) (label choice `430852..430875`) | 0x3dc: `00430c70(side)`, a live scan of own non-supply VP hexes, not an accumulator (`4306ec..4306fd`); 0x3d7: `[0x7d0fb8]` pts_from_VPs (`430a00..430a3a`) | `[0x7d0fb8]`: the held-hex accrual `0045a8a0` alone (pins-vp.md §4.3) |

@@ -69,7 +69,9 @@ struct CampaignRun {
     // Transient (not saved): the ended battle, from the result screen's second click until the next
     // battle's reload has drawn from its Rng. Nothing saves between the 651 prompt and the next battle.
     std::optional<EndedBattle> endedBattle;
-    // Transient (not saved): the hospital pass's report, shown by the 0x3d8 screen.
+    // The hospital pass's report, shown by the 0x3d8 screen at the interlude and from the battle menu's
+    // Hospital Report (0x9cd9) during the next battle. Its text is saved (CampaignSave::reportText, the
+    // original's two "%s%d.txt" files); the deltas live for one interlude and are not.
     InterludeReport report;
 };
 
@@ -133,6 +135,8 @@ struct CampaignSave {
     // Stage 40: the army as of this battle's load (pins-reload §13). A battle-2+ save restores its
     // battle from it; the fold at the battle end reads it.
     CampaignArmy army;
+    // Stage 51 (#193): CampaignRun::report.text, by side, for the in-battle Hospital Report.
+    std::array<std::string, 2> reportText;
     bool operator==(const CampaignSave&) const = default;
 };
 

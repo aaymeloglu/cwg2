@@ -116,7 +116,11 @@ The route, in order:
 3. **Phase 0x3d8**, the Field Hospital Recovery Report (`00401000`;
    `state_WriteReportFile` 004013b0 reads back the human side's file). Done
    (command 3) with `[0x4fe538] == 0` runs growth and enters 0x3da (push at
-   `401239`).
+   `401239`). The battle menu's Hospital Report (`0x9cd9`, Ctrl-H; campaign
+   only, then `00486980(1)`, `4d234b..4d2399`) re-opens 0x3d8 during the next
+   battle with `[0x4fe538] = 1`: the same file, and done returns to the battle
+   through `004ddd40`. The port keeps the text in `CampaignRun::report` and
+   saves it (Stage 51, #193; `re/export/stage51-evidence/pins-s51-reports.md` §2).
 4. **Growth `004aab80`**: f23 is added up the org tree (`+=`, never cleared);
    then every org commander's ratings grow (`004ab0f0`: u7, u8, u6), then every
    org's f10 and f9 (`004aae70`), each with a draw count from f23, capped at 20
