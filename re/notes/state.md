@@ -270,10 +270,12 @@ path (state.md's existing transition graph):
   4. Any of the above firing → `state_EndBattleAndAdvancePhase` (`004c0800`):
      resets `g_CurrentPlayer`/AI-autoplay, rebuilds chrome, and (for
      standalone/non-campaign battles, `g_IsCampaignGame==0`) calls
-     `state_ChangePhase(0x3d7)` unconditionally — the SAME landing phase
-     `campaign_FinishBattle` (`00458d30`) uses for campaign battles. Campaign
-     battles get an extra save-before-continuing confirm first (`FUN_00483e50`)
-     that can short-circuit the phase change to post a Save-As command instead.
+     `state_ChangePhase(0x3d7)` unconditionally. A campaign battle first gets
+     the save-before-continuing modal `0x66` (string id 651, `FUN_00483e50`):
+     Yes posts `WM_COMMAND 0x9ccf` (`save_WriteGameIniSet`, then 0x3d7), No enters
+     0x3d7 directly (`re/export/stage39-evidence/pins-flow.md` headline 3). This
+     is the live campaign battle end; `campaign_FinishBattle` (`00458d30`) is off
+     it (pins-flow headline 2).
   - **What does NOT exist**: no VP-threshold/VP-sudden-death early-out
     anywhere in this chain — the only conditions that end a battle are
     all-units-eliminated (either side) and the turn limit. Explicitly
