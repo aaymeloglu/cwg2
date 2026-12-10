@@ -3207,9 +3207,9 @@ and the close-out section at the end of `combat.md`.
     owner changes on a cell with `+0x40` non-zero, which awards nothing. The VP capture `'E'`
     (`0044c260` at `45caf3`) runs only at the final hex, when cell `+0x40[side]` ≠ 0, cell
     `+0x98[side]` ≠ 0, unit `+0xac` = 0, and modal `0x76` returns 6; the modal is asked only when
-    `fleeing_unit` = 0, else the result stays 7. A retreat passes 1: owner only. Port bound: the port
-    moves straight to the destination, so a multi-step flee path (exchange 2 after a move, audit F5)
-    claims only the destination.
+    `fleeing_unit` = 0, else the result stays 7. A retreat passes 1: owner only. The port walks the
+    flee flood's path and writes the owner on every stepped hex (Stage 51, #266: see "Stage 51:
+    00414e30's legality and the retreat's flee walk" below).
 - **#49, `0045e900` and `00475620`.** Both endpoints are tested first (`45e90e`, `45e928`; 99999 on
   failure). `evaluateMoveStep` applies `originalHexOnMap` to both, so legal moves, paths, the
   approach flood, the executor and the HUD's reachable shading all refuse them.

@@ -242,14 +242,20 @@ bool coastLadderAdmits(int unitClass, const ScenarioMap& map, const MapHex& hex)
     return water < 3;
 }
 
+// 00415680 on a seed record already built: `range` (the flag's column of D's record) in 1..19, then D's
+// coast ladder. False for an unresolved hex.
+bool rangeAndLadderAdmit(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map, int hexId,
+                         const TerrainEffectSum& range) {
+    const MapHex* hex = hexAt(map, hexId);
+    return hex && rangeAdmits(range) && coastLadderAdmits(unitClassOf(unit, unitTypes), map, *hex);
+}
+
 // 00415680 in full: `rangeField` is the flag's column (flag 1 Flee, flag 0 Move), then the ladder.
 bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
                    int TerrFxRow::*rangeField) {
-    const MapHex* hex = hexAt(map, hexId);
-    if (!hex) return false;
-    return rangeAdmits(terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, rangeField)) &&
-           coastLadderAdmits(unitClassOf(unit, unitTypes), map, *hex);
+    return rangeAndLadderAdmit(unit, unitTypes, map, hexId,
+                               terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, rangeField));
 }
 
 // 00414e30's legality for the step S -> D (414e99..414ed2): 00415520 (414e9e), then 00415680 (414ec8) on
@@ -258,9 +264,8 @@ bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const S
 // 00498be0's retreat. Either refusal zeroes Move and Flee (4151dc); the road loop runs only after both.
 bool stepAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map, int fromHexId,
                 int toHexId, const TerrainEffectSum& range) {
-    const MapHex* toHex = hexAt(map, toHexId);
-    return toHex && hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) && rangeAdmits(range) &&
-           coastLadderAdmits(unitClassOf(unit, unitTypes), map, *toHex);
+    return hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) &&
+           rangeAndLadderAdmit(unit, unitTypes, map, toHexId, range);
 }
 
 }  // namespace

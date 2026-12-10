@@ -32,3 +32,22 @@ retreat-straight-to-found: killed by flee_movement_test.cpp
 no-path-steps-anyway: killed by flee_movement_test.cpp
 attack-hexes-not-excluded: killed by flee_movement_test.cpp
 voice-on-every-found-branch: killed by flee_movement_test.cpp
+== 2026-12-10 09:57 at 96a0bb7: every mutant
+baseline [stage51]: 7 test cases pass
+baseline [stage51][corpus]: 1 test cases pass
+ladder-dropped: killed by flee_movement_test.cpp
+movecost-legality-hexside-and-range-only: killed by flee_movement_test.cpp
+ladder-dropped-corpus-only: killed by flee_movement_test.cpp
+hexside-dropped: killed by flee_movement_test.cpp
+retreat-legality-on-move: killed by flee_movement_test.cpp
+flight-legality-on-flee: killed by flee_movement_test.cpp
+retreat-zoc-on: killed by flee_movement_test.cpp
+retreat-budget-unittype-mp: killed by flee_movement_test.cpp
+retreat-debits-like-flight: killed by flee_movement_test.cpp
+retreat-stops-at-mp-0: killed by flee_movement_test.cpp
+retreat-no-collapse: killed by flee_movement_test.cpp
+owner-write-dropped: killed by flee_movement_test.cpp
+retreat-straight-to-found: killed by flee_movement_test.cpp
+no-path-steps-anyway: killed by flee_movement_test.cpp
+attack-hexes-not-excluded: killed by flee_movement_test.cpp
+voice-on-every-found-branch: killed by flee_movement_test.cpp

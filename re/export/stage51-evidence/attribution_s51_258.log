@@ -1,3 +1,5 @@
+# #258: 24 diverging runs. 5 are ladder refusals (an executed step onto a refused hex: 63_TENN_1, VICKS_0/1,
+# WILDERN_0/1); 19 are AI tie-breaks between equally near hexes flipped by the move range losing refused hexes.
 62_EAST_0 battles=6: first difference at event 5480
   old: MOVE t1 s0 u19 5758 5858
   new: MOVE t1 s0 u19 5758 5757

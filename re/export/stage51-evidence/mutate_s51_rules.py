@@ -15,8 +15,9 @@ STEPS = "engine/src/rules/attack_steps.cpp"
 
 F = "[stage51]"
 
-LADDER = ("    return toHex && hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) && rangeAdmits(range) &&\n"
-          "           coastLadderAdmits(unitClassOf(unit, unitTypes), map, *toHex);\n")
+LADDER = "    return hex && rangeAdmits(range) && coastLadderAdmits(unitClassOf(unit, unitTypes), map, *hex);\n"
+HEXSIDE = ("    return hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) &&\n"
+           "           rangeAndLadderAdmit(unit, unitTypes, map, toHexId, range);\n")
 MOVE_LEGAL = "    if (!stepAdmits(unit, unitTypes, map, fromHexId, toHexId, s)) return kBlockedMoveCost;\n"
 FLAG = "        retreat ? seed : terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);\n"
 ZOC = "    if (!retreat && isZocHex(state, unit.side, fromHexId, unitTypes, map) &&\n"
@@ -32,18 +33,18 @@ VOICE = "    if (retreat.walked) result.retreatMoves.push_back(unitIdx);\n"
 
 MUTANTS = {
     # #258: 00414e30's legality (414e99..414ed2)
-    "ladder-dropped": (F, [(COST, LADDER, "    return toHex && hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) && rangeAdmits(range);\n")]),
+    "ladder-dropped": (F, [(COST, LADDER, "    return hex && rangeAdmits(range);\n")]),
     "movecost-legality-hexside-and-range-only": (F, [(COST, MOVE_LEGAL,
         "    if (!hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) || !rangeAdmits(s)) return kBlockedMoveCost;\n")]),
-    "ladder-dropped-corpus-only": ("[stage51][corpus]", [(COST, LADDER, "    return toHex && hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) && rangeAdmits(range);\n")]),
-    "hexside-dropped": (F, [(COST, LADDER, "    return toHex && rangeAdmits(range) &&\n"
-                                           "           coastLadderAdmits(unitClassOf(unit, unitTypes), map, *toHex);\n")]),
+    "ladder-dropped-corpus-only": ("[stage51][corpus]", [(COST, LADDER, "    return hex && rangeAdmits(range);\n")]),
+    "hexside-dropped": (F, [(COST, HEXSIDE, "    return rangeAndLadderAdmit(unit, unitTypes, map, toHexId, range);\n")]),
     # #266: 0045c1e0's fifth argument
     "retreat-legality-on-move": (F, [(COST, FLAG, "        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);\n")]),
     "flight-legality-on-flee": (F, [(COST, FLAG, "        seed;\n")]),
     "retreat-zoc-on": (F, [(COST, ZOC, "    if (isZocHex(state, unit.side, fromHexId, unitTypes, map) &&\n")]),
     "retreat-budget-unittype-mp": (F, [(FLOW, BUDGET, "-1")]),
     "retreat-debits-like-flight": (F, [(FLOW, DEBIT, "            {\n")]),
+    "retreat-stops-at-mp-0": (F, [(FLOW, COLLAPSE, COLLAPSE + "                if (unit.mp == 0) break;\n")]),
     "retreat-no-collapse": (F, [(FLOW, COLLAPSE, "")]),
     "owner-write-dropped": (F, [(FLOW, OWNER, "")]),
     "retreat-straight-to-found": (F, [(RETREAT, WALK,

@@ -87,7 +87,7 @@ struct FleeFixture {
         return state.addUnit(unit);
     }
     FleeReach flood(int budget = 1000, std::optional<FleeAttackHexes> attack = std::nullopt) const {
-        return floodFleeRange(state, 0, budget, tables(), attack);
+        return floodFleeRange(state, 0, budget, tables(), attack, FleeMode::kRoutFlight);
     }
 };
 
@@ -96,10 +96,10 @@ struct FleeFixture {
 TEST_CASE("fleeStepCost charges the Flee column, not Move, and returns Attack alongside", "[stage44][flee]") {
     FleeFixture f;
     f.hex(203).u2 = kRough;
-    const auto rough = fleeStepCost(f.state, 0, 202, 203, 9, f.tables());
+    const auto rough = fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight);
     CHECK(rough.flee == 5);
     CHECK(moveCost(f.state.units[0], f.types, f.map, f.tiles, f.terrain, f.trans, 202, 203) == 2);
-    const auto grass = fleeStepCost(f.state, 0, 202, 302, 9, f.tables());
+    const auto grass = fleeStepCost(f.state, 0, 202, 302, 9, f.tables(), FleeMode::kRoutFlight);
     CHECK(grass.flee == 2);
     CHECK(grass.attack == 4);
     // The flood prices the edge by Flee too.
@@ -112,15 +112,15 @@ TEST_CASE("fleeStepCost's road loop: the road's Contig, the Abatis +2, and the s
     // 203's side 0 faces 202 (directionToward(203, 202) == 0): roadCode type 1, side 0 at 10^5.
     f.hex(203).u2 = kGrass | kRoad;
     f.hex(203).roadCode = 1100000;
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 1);  // Contig, not the seed's 2
-    CHECK(fleeStepCost(f.state, 0, 303, 203, 9, f.tables()).flee == 2);  // no road on the side facing 303
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 1);  // Contig, not the seed's 2
+    CHECK(fleeStepCost(f.state, 0, 303, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 2);  // no road on the side facing 303
     f.hex(203).u2 = kGrass | kRoad | kAbatis;
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 3);  // 1 + 2
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 3);  // 1 + 2
     // A road row whose Contig is 0 folds to 0, below 1: the seed comes back.
     for (auto& row : f.terrain.rows)
         if (row.id == 6) row.contig = 0;
     f.hex(203).u2 = kGrass | kRoad;
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 2);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 2);
 }
 
 TEST_CASE("fleeStepCost refuses a land unit across a hexside 00415520 marks", "[stage44][flee]") {
@@ -128,15 +128,15 @@ TEST_CASE("fleeStepCost refuses a land unit across a hexside 00415520 marks", "[
     // From 203 toward 202 is direction 0, whose digit pair is (6, 1): sides 5 and 0, both water here.
     f.hex(203).u12 = 100001;
     CHECK(arrivalTerrainAdmits(f.state.units[0], f.types, f.map, f.tiles, f.terrain, f.trans, 203));
-    const auto refused = fleeStepCost(f.state, 0, 202, 203, 9, f.tables());
+    const auto refused = fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight);
     CHECK(refused.flee == 0);
     CHECK(refused.attack == 4);
-    CHECK(fleeStepCost(f.state, 0, 303, 203, 9, f.tables()).flee == 2);  // direction 1: sides 0 and 1
+    CHECK(fleeStepCost(f.state, 0, 303, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 2);  // direction 1: sides 0 and 1
     // A .TMD row with col 1 > 0 on the hex admits a land unit whatever the digits.
     f.map.terrainMods.resize(1);
     f.map.terrainMods[0].raw = {0, 1, 0, 0, 0};
     f.hex(203).terrModIdx = 0;
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 3);  // the seed's 2 plus .TMD col 1
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 3);  // the seed's 2 plus .TMD col 1
 }
 
 TEST_CASE("moveCost's road loop folds as fleeStepCost's: Contig, the Abatis +2, the seed below 1", "[stage49][move]") {
@@ -264,8 +264,8 @@ TEST_CASE("The flee flood refuses enemy hexes and runs for a routed unit", "[sta
     FleeFixture f;
     f.state.units[0].outcomeCode = kOutcomeRouted;
     f.add(204, 1, 0);  // formation 0 with Form Change 1: projects no ZOC, so 203 is not ZOC and only the enemy arm refuses
-    CHECK(fleeStepCost(f.state, 0, 203, 204, 9, f.tables()).flee == 0);
-    CHECK(fleeStepCost(f.state, 0, 203, 204, 9, f.tables()).attack == 4);
+    CHECK(fleeStepCost(f.state, 0, 203, 204, 9, f.tables(), FleeMode::kRoutFlight).flee == 0);
+    CHECK(fleeStepCost(f.state, 0, 203, 204, 9, f.tables(), FleeMode::kRoutFlight).attack == 4);
     const FleeReach reach = f.flood();
     CHECK(reach.costAt(202) == 0);
     CHECK(reach.predAt(202) == 202);
@@ -320,7 +320,7 @@ TEST_CASE("walkFleePath: MP 9 over Flee 2,2,2,2,1 ends on the fourth hex", "[sta
     f.state.units[0].dugIn = true;
     const FleeReach reach = f.flood();
     REQUIRE(fleePath(reach, 201, 206) == std::vector<int>{202, 203, 204, 205, 206});
-    CHECK(walkFleePath(f.state, 0, 206, f.tables(), std::nullopt) == 205);
+    CHECK(walkFleePath(f.state, 0, 206, f.tables(), std::nullopt, FleeMode::kRoutFlight) == 205);
     const BattleUnit& unit = f.state.units[0];
     CHECK(unit.hexId == 205);
     CHECK(unit.mp == 0);
@@ -342,7 +342,7 @@ TEST_CASE("walkFleePath re-floods with the flight MP and routes around a ZOC-to-
     REQUIRE(fleePath(f.flood(), 202, 205) == std::vector<int>{203, 204, 205});
     f.state.units[0].mp = 6;
     REQUIRE(fleePath(f.flood(-1), 202, 205) == std::vector<int>{103, 203, 204, 205});
-    CHECK(walkFleePath(f.state, 0, 205, f.tables(), std::nullopt) == 204);
+    CHECK(walkFleePath(f.state, 0, 205, f.tables(), std::nullopt, FleeMode::kRoutFlight) == 204);
     CHECK(f.state.units[0].mp == 0);
     for (int hex : {103, 203, 204}) CHECK(f.state.ownerAt(hex) == 0);
     CHECK(f.state.ownerAt(205) == kUnownedHex);
@@ -354,7 +354,7 @@ TEST_CASE("walkFleePath's trivial destinations and an unreached stop leave the u
     FleeFixture f;
     REQUIRE(f.flood().costAt(207) == 10);
     for (int stop : {202, -1, 99999, 707, 207}) {
-        CHECK(walkFleePath(f.state, 0, stop, f.tables(), std::nullopt) == 202);
+        CHECK(walkFleePath(f.state, 0, stop, f.tables(), std::nullopt, FleeMode::kRoutFlight) == 202);
         CHECK(f.state.units[0].hexId == 202);
         CHECK(f.state.units[0].mp == 9);
         CHECK(f.state.vpOwner.empty());
@@ -366,7 +366,7 @@ TEST_CASE("walkFleePath's own flood excludes the attack's combat hexes", "[stage
     // routes round it: 303, 304, 305, 205 (8; 303 is queued before 103, 305 before 204), and MP 9 pays 2, 2, 2, 2 (the last
     // remainder 1 collapsing to 0).
     FleeFixture f;
-    CHECK(walkFleePath(f.state, 0, 205, f.tables(), FleeAttackHexes{203, -1}) == 205);
+    CHECK(walkFleePath(f.state, 0, 205, f.tables(), FleeAttackHexes{203, -1}, FleeMode::kRoutFlight) == 205);
     CHECK(f.state.units[0].mp == 0);
     CHECK(f.state.ownerAt(203) == kUnownedHex);
     for (int hex : {303, 304, 305, 205}) CHECK(f.state.ownerAt(hex) == 0);
@@ -380,7 +380,7 @@ TEST_CASE("The flee flood's ZOC operand is the MP less the cost so far", "[stage
     f.add(304, 1, 1);
     f.hex(303).u2 = kRough | kRoad;
     f.hex(303).roadCode = 1000010;  // side 4 faces 203
-    CHECK(fleeStepCost(f.state, 0, 203, 303, 9, f.tables()).flee == 1);
+    CHECK(fleeStepCost(f.state, 0, 203, 303, 9, f.tables(), FleeMode::kRoutFlight).flee == 1);
     const FleeReach reach = f.flood();
     CHECK(reach.costAt(203) == 2);
     CHECK(reach.costAt(303) == 5);
@@ -391,7 +391,7 @@ TEST_CASE("walkFleePath spends the MP to exactly 0", "[stage44][flee]") {
     // MP 4 over Flee 2, 2: 4 - 2 - 2 == 0 is affordable (45c5ef stops only below 0).
     FleeFixture f;
     f.state.units[0].mp = 4;
-    CHECK(walkFleePath(f.state, 0, 204, f.tables(), std::nullopt) == 204);
+    CHECK(walkFleePath(f.state, 0, 204, f.tables(), std::nullopt, FleeMode::kRoutFlight) == 204);
     CHECK(f.state.units[0].mp == 0);
 }
 
@@ -412,9 +412,9 @@ TEST_CASE("fleeStepCost zeroes a ZOC-to-ZOC step more than one hex from the unit
     for (int hex : {202, 203, 304}) REQUIRE(isZocHex(f.state, 0, hex, f.types, f.map));
     REQUIRE(hexDistance(203, 202) == 1);
     REQUIRE(hexDistance(304, 202) == 2);
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, t).flee == 2);  // adjacent, full MP: allowed
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 8, t).flee == 0);  // below full MP
-    CHECK(fleeStepCost(f.state, 0, 203, 304, 9, t).flee == 0);  // full MP, but two hexes from the unit
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, t, FleeMode::kRoutFlight).flee == 2);  // adjacent, full MP: allowed
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 8, t, FleeMode::kRoutFlight).flee == 0);  // below full MP
+    CHECK(fleeStepCost(f.state, 0, 203, 304, 9, t, FleeMode::kRoutFlight).flee == 0);  // full MP, but two hexes from the unit
 }
 
 TEST_CASE("walkFleePath refreshes stat9 after a walk and on a trivial stop", "[stage44][flee]") {
@@ -422,7 +422,7 @@ TEST_CASE("walkFleePath refreshes stat9 after a walk and on a trivial stop", "[s
     for (int stop : {204, 202}) {
         FleeFixture f;
         f.state.units[0].stat9 = -7;
-        walkFleePath(f.state, 0, stop, f.tables(), std::nullopt);
+        walkFleePath(f.state, 0, stop, f.tables(), std::nullopt, FleeMode::kRoutFlight);
         BattleState expected = f.state;
         expected.units[0].stat9 = -7;
         refreshUnitMorale(expected, 0, f.tables());
@@ -449,11 +449,11 @@ TEST_CASE("00415520 reads the naval flag: a frigate crosses water hexsides and n
     FleeFixture f;
     f.state.units[0].unitTypeIdx = 1;
     f.hex(203).u12 = 1111111;  // every digit 1, the naval flag; 00415680 admits class 11 here outright (415730)
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 2);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 2);
     f.map.terrainMods.resize(1);
     f.map.terrainMods[0].raw = {0, 1, 0, 0, 0};
     f.hex(203).terrModIdx = 0;
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 0);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 0);
 }
 
 TEST_CASE("fleeStepCost's Attack entry adds .TMD col 2 for a Range 0 weapon only", "[stage44][flee]") {
@@ -462,10 +462,10 @@ TEST_CASE("fleeStepCost's Attack entry adds .TMD col 2 for a Range 0 weapon only
     f.map.terrainMods.resize(1);
     f.map.terrainMods[0].raw = {0, 0, 7, 0, 0};
     f.hex(203).terrModIdx = 0;
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).attack == 11);  // empty table: Range 0
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).attack == 11);  // empty table: Range 0
     f.weapons.header = {"ID", "Range"};
     f.weapons.rows = {{"1", "2"}};
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).attack == 4);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).attack == 4);
 }
 
 
@@ -479,7 +479,7 @@ TEST_CASE("The retreat's flee walk ignores ZOC and keeps the MP, but an MP of 1 
     FleeFixture f;
     f.add(303, 1, 1);
     f.state.units[0].mp = 8;
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 8, f.tables()).flee == 0);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 8, f.tables(), FleeMode::kRoutFlight).flee == 0);
     CHECK(fleeStepCost(f.state, 0, 202, 203, 8, f.tables(), FleeMode::kRetreat).flee == 2);
     CHECK(walkFleePath(f.state, 0, 205, f.tables(), std::nullopt, FleeMode::kRetreat) == 205);
     CHECK(f.state.units[0].mp == 8);
@@ -489,6 +489,19 @@ TEST_CASE("The retreat's flee walk ignores ZOC and keeps the MP, but an MP of 1 
     g.state.units[0].mp = 1;
     CHECK(walkFleePath(g.state, 0, 203, g.tables(), std::nullopt, FleeMode::kRetreat) == 203);
     CHECK(g.state.units[0].mp == 0);
+}
+
+TEST_CASE("A retreat walk at MP 0 or 1 keeps stepping to the end of its path", "[stage51][flee]") {
+    // With the fifth argument set nothing in the loop reads the MP (no stop, no debit; 45c5d7, 45c608 / 45c620).
+    // MP 0 takes the 45c68b..45c824 arm, which steps and loops on; MP 1 collapses to 0 first (45c665).
+    for (int mp : {0, 1}) {
+        INFO("mp=" << mp);
+        FleeFixture f;
+        f.state.units[0].mp = mp;
+        CHECK(walkFleePath(f.state, 0, 205, f.tables(), std::nullopt, FleeMode::kRetreat) == 205);
+        CHECK(f.state.units[0].mp == 0);
+        for (int hex : {203, 204, 205}) CHECK(f.state.ownerAt(hex) == 0);
+    }
 }
 
 TEST_CASE("The retreat's flee flood has budget 30, not UNITTYPE MP", "[stage51][flee]") {
@@ -505,7 +518,7 @@ TEST_CASE("The retreat's flee flood has budget 30, not UNITTYPE MP", "[stage51][
     FleeFixture g;
     for (MapHex& hex : g.map.hexes) hex.u2 = kRough;
     g.state.moveUnit(0, 200);
-    CHECK(walkFleePath(g.state, 0, 202, g.tables(), std::nullopt) == 200);
+    CHECK(walkFleePath(g.state, 0, 202, g.tables(), std::nullopt, FleeMode::kRoutFlight) == 200);
 }
 
 TEST_CASE("The retreat's flee steps test 00415680 on Flee, the flight's on Move", "[stage51][flee]") {
@@ -515,7 +528,7 @@ TEST_CASE("The retreat's flee steps test 00415680 on Flee, the flight's on Move"
     for (auto& row : f.terrain.rows)
         if (row.id == 4 && row.unitClass == 1) row.move = 0;
     f.hex(203).u2 = kLight;
-    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables()).flee == 0);
+    CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRoutFlight).flee == 0);
     CHECK(fleeStepCost(f.state, 0, 202, 203, 9, f.tables(), FleeMode::kRetreat).flee == 1);
     // ...and the coast ladder still refuses a water hex in either mode.
     f.hex(203).u12 = 1011111;

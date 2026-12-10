@@ -191,7 +191,7 @@ int stopHexAlongPath(const BattleState& state, int unitIdx, std::span<const int>
 // 00498000(unit, path, n, 1): c = Flee, else Attack when Flee is 0 (4980fa..49810d).
 int fleeStopHex(const BattleState& state, int unitIdx, std::span<const int> path, int mp, const RuleTables& t) {
     const PathStepCost cost = [&](int from, int to, int live) {
-        const FleeStepCost e = fleeStepCost(state, unitIdx, from, to, live, t);
+        const FleeStepCost e = fleeStepCost(state, unitIdx, from, to, live, t, FleeMode::kRoutFlight);
         return e.flee != 0 ? e.flee : e.attack;
     };
     return stopHexAlongPath(state, unitIdx, path, mp, cost, /*fleeFlag=*/true, t);
@@ -244,7 +244,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
         return out;
     }
 
-    const FleeReach reach = floodFleeRange(state, unitIdx, kDecisionFloodBudget, t, attack);  // 497865
+    const FleeReach reach = floodFleeRange(state, unitIdx, kDecisionFloodBudget, t, attack, FleeMode::kRoutFlight);  // 497865
     const FleeDecision decision = decideFleeTarget(state, unitIdx, reach, t);       // C..F
 
     // The no-path removal (497b45..497c91), half start only (497b38): inside an attack a unit with no
@@ -284,7 +284,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     // #165) at its default 1, and the fog test (4b76f6..4b772c) as passing.
     refreshUnitMorale(state, unitIdx, t);
     // 497d68: 0045c1e0(unit, stop, 0, 1, 0) re-floods from the flight MP and walks its own path to the stop.
-    if (stop != kNoFleeTarget && stop != unit.hexId) walkFleePath(state, unitIdx, stop, t, attack);
+    if (stop != kNoFleeTarget && stop != unit.hexId) walkFleePath(state, unitIdx, stop, t, attack, FleeMode::kRoutFlight);  // 497d68
     unit.attackedFromDir = {};  // 004946c0 (497d71)
     if (attack) {
         // 497d98..497dad: the whole supply to the enemy, not gated on [0x4f9ef8].
