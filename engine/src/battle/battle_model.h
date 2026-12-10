@@ -15,7 +15,7 @@ struct BattleModel {
     explicit BattleModel(ScenarioSet s) : set(std::move(s)), state(buildBattleState(set)) {}
 
     // Restoration preserves the state's validated membership AND stack order.
-    // Rebuilding here would discard arrival order and change return fire.
+    // Rebuilding here would discard the move order (stepUnit) and change the rear-attack check's unit.
     BattleModel(ScenarioSet s, BattleState restored)
         : set(std::move(s)), state(std::move(restored)) {
         if (!state.hasValidUnitIndex())

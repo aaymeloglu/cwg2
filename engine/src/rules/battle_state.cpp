@@ -5,6 +5,7 @@
 
 #include "assets/parse_util.h"
 #include "gamedata/branch_rank.h"
+#include "rules/combat_basics.h"  // unitClassOf
 #include "rules/movement.h"
 #include "rules/rout_flight.h"
 
@@ -195,6 +196,14 @@ void BattleState::moveUnit(int unitIdx, int toHexId) {
     evictUnit(unitIdx);
     unit.hexId = toHexId;
     if (occupiesBoard(unit)) unitsByHex_[toHexId].push_back(unitIdx);
+}
+
+void BattleState::stepUnit(int unitIdx, int toHexId, const SpreadTable& unitTypes) {
+    if (units[size_t(unitIdx)].hexId == toHexId) return;
+    moveUnit(unitIdx, toHexId);
+    const auto it = unitsByHex_.find(toHexId);
+    if (it == unitsByHex_.end() || it->second.size() < 2 || it->second.back() != unitIdx) return;
+    if (unitClassOf(units[size_t(unitIdx)], unitTypes) == 2) std::swap(it->second.front(), it->second.back());
 }
 
 void BattleState::placeUnitInRosterOrder(int unitIdx, int toHexId) {

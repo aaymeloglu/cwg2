@@ -357,9 +357,9 @@ again. Equivalent: a min-queue on (cost, insertion sequence), a relaxation takin
   'N' sync and sets `[0x4f40ec]` = 1, and the loop leaves at the next pair (`45c438`). The port's all-visible model
   (orders.md, `4b79b0` row) has the byte at 0, so that exit never fires. Nothing else is written: there is no
   "org capture" in the step, and none in `executeMovePath`.
-- **Not ported, ordinary moves too (issue draft):** `0045d430` puts a mover whose UNITTYPE class is 2 (Engineer) at
-  the front of D's occupant list (swapping the old front to the back); `moveUnit` appends. This changes a stack's
-  order (return fire, the slot setup) after an engineer moves or flees onto an occupied hex.
+- `0045d430` puts a mover whose UNITTYPE class is 2 (Engineer) at the front of D's occupant list (swapping the old
+  front to the back). Ported in Stage 49 (#234) as `BattleState::stepUnit`; pins in
+  `re/export/stage49-evidence/pins-s49-occupants.md`.
 
 **`00415520(U, D, S)`, the hexside test** (bytes `415520..41567f`; for A1). 00414e30 calls it at `414e9e`, before
 `00415680`; a refusal zeroes Move and Flee (`414ea3 → 4151dc`).

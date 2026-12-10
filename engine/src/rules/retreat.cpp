@@ -262,7 +262,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     if (hex && *hex != unit.hexId && *hex != targetHex) {
         unit.attackedFromDir = {};  // 4946c0 and 498f94..498fa9
         result.supplyCaptured = applyFoundBranch(state, unitIdx, t, rolls, sameSide);
-        state.moveUnit(unitIdx, *hex);  // 0044d710 -> 0045c1e0
+        state.stepUnit(unitIdx, *hex, t.unitTypes);  // 0044d710 -> 0045c1e0 -> 0045cdd0
         // 0045c1e0's tail stores a refreshed stat9 for the mover at the hex it ends on (45cbaf /
         // 45cbc7, #104), whichever caller: 44d78b (this retreat) and 497d68 (00497760's flee) too.
         refreshUnitMorale(state, unitIdx, t);
@@ -270,7 +270,8 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
         // Its VP capture (44c260 at 45caf3) needs modal 0x76's answer, asked only when
         // fleeing_unit == 0; a retreat passes 1 (44d78b), so no VP. Port bound: the port moves
         // straight to the destination, so a multi-step flee path (a defender resolved again in
-        // exchange 2 after it moved) claims only the destination.
+        // exchange 2 after it moved) claims only the destination, and a hexside 00415520 refuses
+        // on the direct step (the flee flood walks round it, or leaves the unit; #266) is crossed.
         state.vpOwner[*hex] = unit.side;
         result.retreated = true;
         result.destinationHexId = *hex;

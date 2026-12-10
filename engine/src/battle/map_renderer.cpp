@@ -498,9 +498,9 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             }
 
             // Occupants: BattleState's own hex index (Task 6 -- previously
-            // game_set.h's Placement, the load-time-only view). Same
-            // roster-order-stable contract, now sourced from live battle
-            // state instead of the immutable roster.
+            // game_set.h's Placement, the load-time-only view). Drawn in
+            // the cell's list order: moves append, an Engineer's move swaps
+            // to the front (0045d430), re-places sort by roster.
             const std::vector<int>& occupants = model.state.unitsAt(hexId);
             const int occCount = static_cast<int>(occupants.size());
             // state_CountHexUnitMatches (004dce70) just counts this hex's

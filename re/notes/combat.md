@@ -9471,10 +9471,11 @@ seeded 2) moves to #45 with the flee.
   `kShortNoReturn` retreat check reads the attacker's real hex. The melee port already has it
   (`melee_resolution.cpp` `liftAttacker`, `kLiftedHexId`).
 - **Stack order:** the move executor appends an entering unit (`45d471`; a class-2 unit goes to the front,
-  `45d492..45d4b6`), and the re-place rebuilds in roster order, so a stacked Specialist's hex is re-sorted by
-  a short-range attack. The port keeps arrival order there. A non-roster order only lasts until the next
-  rebuild of that cell: `00412b90` redoes every cell on each unit deletion (`46c7d0`), Undo and load
-  (Stage 26 pins), which the port's `unitsAt` does not follow either (issue draft).
+  `45d492..45d4b6`, ported as `BattleState::stepUnit` in Stage 49, #234), and the re-place rebuilds in roster
+  order, so a stacked Specialist's hex is re-sorted by a short-range attack. The port re-places in roster order too (`placeUnitInRosterOrder`), after each
+  defender rather than once (DEVIATION #51). A non-roster order only lasts until the next rebuild of that cell:
+  `00412b90` redoes every cell on each unit deletion (`46c7d0`), Undo and load (Stage 26 pins); the port does
+  not (#101).
 - **Seed** (`496024`/`49602a`, bytes): unchanged from Q14/Q17. An attacker entering with `+0xac` 1 or 2 takes
   the matching `00498990` tail even though step 1 admits; whether such a unit can attack is still U.
 - **Port change (not written):** in `resolveFireExchange` (`rules/combat.cpp`), `kShortNoReturn` only: rout

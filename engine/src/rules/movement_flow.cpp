@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <map>
-#include <queue>
 #include <unordered_set>
 #include <utility>
 
@@ -64,10 +63,52 @@ MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
 
 namespace {
 
-// Dijkstra ranks raw cost then hex ID, relaxing strictly cheaper paths.
-// Actual MP travels with each label; zero never expands. Transit-only
-// membership is recorded only on accepted relaxation, so the origin's
-// cost-zero label cannot be reclassified by a reverse edge.
+// The move flood's open list, 0045e300 / 0045e340 / 0045e3f0 / 0045e490 (bytes 45e300..45e4ce; addendum A0
+// to re/export/stage44-evidence/pins-rout-target.md, rechecked for Stage 49). Records are kept sorted by
+// cost; 0045e340's walk (45e34e..45e367) passes every record whose cost is <= the new one (`jg` exits only
+// on strictly greater), so a new entry goes after all its equals, and the flood (0045e520) pops the head
+// (0045e3f0 on [0x4f40f0]). Equal costs therefore leave in insertion order. Re-queueing a hex (a strictly
+// cheaper relaxation: 0045e3f0 then 0045e340) puts it behind the entries already at its new cost. Here: a
+// min-queue on (cost, insertion sequence).
+class FloodOpenList {
+public:
+    struct Entry {
+        int hexId;
+        int cost;
+        int pred;
+    };
+    bool empty() const { return open_.empty(); }
+    // 0045e490: the queued cost of `hexId`, if it is queued.
+    std::optional<int> queuedCost(int hexId) const {
+        const auto it = queued_.find(hexId);
+        return it == queued_.end() ? std::nullopt : std::optional<int>(it->second.first);
+    }
+    // 0045e340, after 0045e3f0 removes `hexId` when it is already queued.
+    void push(int hexId, int cost, int pred) {
+        if (const auto it = queued_.find(hexId); it != queued_.end()) open_.erase(it->second);
+        const std::pair<int, int> key{cost, sequence_++};
+        open_.emplace(key, std::pair{hexId, pred});
+        queued_[hexId] = key;
+    }
+    // 0045e3f0 on the head.
+    Entry pop() {
+        const auto head = open_.begin();
+        const Entry e{head->second.first, head->first.first, head->second.second};
+        open_.erase(head);
+        queued_.erase(e.hexId);
+        return e;
+    }
+
+private:
+    std::map<std::pair<int, int>, std::pair<int, int>> open_;  // (cost, sequence) -> (hex, predecessor)
+    std::unordered_map<int, std::pair<int, int>> queued_;      // hex -> its key in open_
+    int sequence_ = 0;
+};
+
+// Dijkstra over FloodOpenList (#231: equal costs in insertion order, the 0..5 neighbour order of each
+// expansion), relaxing strictly cheaper paths. Actual MP travels with each label; zero never expands.
+// Transit-only membership is recorded only on accepted relaxation, so the origin's cost-zero label
+// cannot be reclassified by a reverse edge.
 struct FloodFillResult {
     std::unordered_map<int, int> reached;
     std::unordered_set<int> transitOnly;
@@ -97,16 +138,11 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
     std::unordered_map<int, int>& remainingMp = result.remainingMp;
     remainingMp[unit.hexId] = unit.mp;
 
-    using QItem = std::pair<int, int>;  // (cost, hexId), min-heap via greater<>
-    std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> pq;
-    pq.push({0, unit.hexId});
+    FloodOpenList open;
+    open.push(unit.hexId, 0, unit.hexId);
 
-    while (!pq.empty()) {
-        const auto [cost, hexId] = pq.top();
-        pq.pop();
-        const auto it = result.reached.find(hexId);
-        if (it != result.reached.end() && cost > it->second) continue;  // stale queue entry
-
+    while (!open.empty()) {
+        const auto [hexId, cost, pred] = open.pop();
         const int mp = remainingMp.at(hexId);
         if (mp == 0) continue;
         const auto [col, row] = hexColRow(hexId);
@@ -126,7 +162,7 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
                 result.reached[neighborHex] = newCost;
                 remainingMp[neighborHex] = ev.resultMp;
                 if (prev) (*prev)[neighborHex] = hexId;
-                pq.push({newCost, neighborHex});
+                open.push(neighborHex, newCost, hexId);
                 if (ev.admission == MoveAdmission::transitOnly) result.transitOnly.insert(neighborHex);
             }
         }
@@ -312,7 +348,7 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
         submitsN |= takeStepHex(state, map, stepHex, unit.side, &entry.vpOwnerBefore);
 
     state.units[size_t(unitIdx)].mp = preview.resultMp;
-    state.moveUnit(unitIdx, preview.destinationHexId);
+    state.stepUnit(unitIdx, preview.destinationHexId, unitTypes);  // 0045cdd0's place (0045d430)
     // BattleUnit::movedThisHalf's own citation (battle_state.h, Task 8.5):
     // gates the end-turn bulk-resupply pass.
     state.units[size_t(unitIdx)].movedThisHalf = true;
@@ -417,11 +453,9 @@ int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHex
 
 // 0045e520(unit, 0, budget, mode 0, flee 1) (decomp; bytes 45e612..45e8ce). Not floodFillMoveRange's core:
 // that one refuses a routed unit, costs Move, labels each hex with its post-debit MP (stopping at a
-// collapsed 1), ranks ties by hex id and applies the port's stack-pair transit rule, none of which the
-// flee flood has. Sharing it would change ordinary moves; their tie order is #231.
+// collapsed 1) and applies the port's stack-pair transit rule, none of which the flee flood has. The
+// two share the open list (FloodOpenList).
 //   - Budget -1 is UNITTYPE MP when flee is set (45e612..45e659).
-//   - The open list is 0045e340's: sorted by cost, a new entry after all its equals, the head popped
-//     first (addendum A0), so equal costs leave in insertion order. Here: (cost, insertion sequence).
 //   - A popped hex takes its cost and predecessor (45e70d, 45e713). An enemy-occupied one is not
 //     expanded (45e742).
 //   - Each direction 0..5 (00474650): +0xa0 holds MP - cost so far for the 0045e900 call (45e785..45e794,
@@ -440,21 +474,10 @@ FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, cons
     if (!hexAt(tables.map, unit.hexId)) return reach;
     if (budget == -1) budget = configuredUnitFullMp(unit, tables.unitTypes).value_or(0);
 
-    std::map<std::pair<int, int>, std::pair<int, int>> open;  // (cost, sequence) -> (hex, predecessor)
-    std::unordered_map<int, std::pair<int, int>> queuedKey;   // hex -> its open-list key (0045e490)
-    int sequence = 0;
-    const auto enqueue = [&](int hexId, int cost, int pred) {
-        const std::pair<int, int> key{cost, sequence++};
-        open.emplace(key, std::pair{hexId, pred});
-        queuedKey[hexId] = key;
-    };
-    enqueue(unit.hexId, 0, unit.hexId);  // 45e68a
+    FloodOpenList open;
+    open.push(unit.hexId, 0, unit.hexId);  // 45e68a
     while (!open.empty()) {
-        const auto head = open.begin();
-        const int cost = head->first.first;
-        const auto [hexId, pred] = head->second;
-        open.erase(head);
-        queuedKey.erase(hexId);
+        const auto [hexId, cost, pred] = open.pop();
         reach.cost[size_t(hexId)] = cost;
         reach.pred[size_t(hexId)] = pred;
         if (enemyOccupied(state, unit.side, hexId)) continue;
@@ -467,14 +490,11 @@ FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, cons
             if (attack && (next == attack->attackerHex || next == attack->defenderHex)) step = kBlockedMoveCost;
             const int total = cost + step;
             if (total > budget) continue;
-            if (const auto queued = queuedKey.find(next); queued != queuedKey.end()) {
-                if (total < queued->second.first) {
-                    open.erase(queued->second);
-                    enqueue(next, total, hexId);
-                }
+            if (const std::optional<int> queued = open.queuedCost(next)) {
+                if (total < *queued) open.push(next, total, hexId);
                 continue;
             }
-            if (reach.cost[size_t(next)] == kBlockedMoveCost) enqueue(next, total, hexId);
+            if (reach.cost[size_t(next)] == kBlockedMoveCost) open.push(next, total, hexId);
         }
     }
     return reach;
@@ -531,7 +551,7 @@ int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTable
         if (cost != 0) {
             if (unit.mp - cost < 0) break;
             unit.mp = mpAfterDebit(unit.mp, cost);
-            state.moveUnit(unitIdx, to);
+            state.stepUnit(unitIdx, to, tables.unitTypes);  // 0045cdd0 (45c6e6 / 45c884)
             takeStepHex(state, tables.map, to, unit.side, nullptr);
         }
         from = to;

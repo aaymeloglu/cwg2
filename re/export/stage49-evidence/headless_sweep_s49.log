@@ -1,0 +1,269 @@
+# Stage 49 final (001c559, lanes A+B, main e3f7f62 merged): every campaign, both sides, --max-battles 64, both seats AI.
+== 62_EAST_0
+battle 1 KernH: turn 23, column 1 (Major Victory), vp 1758/146 -> next McDl1; army 231 orgs, 249 leaders; interlude: max counter 22, 17 leaders (138), 10 orgs (f10 10, f9 -13)
+battle 2 McDl1: turn 17, column 3 (Draw), vp 899/933 -> next FtRoy2H; army 266 orgs, 293 leaders; interlude: max counter 8, 24 leaders (149), 15 orgs (f10 4, f9 -16)
+battle 3 FtRoy2H: turn 23, column 1 (Major Victory), vp 1867/426 -> next Winc1; army 309 orgs, 357 leaders; interlude: max counter 8, 10 leaders (49), 10 orgs (f10 0, f9 -16)
+battle 4 Winc1: turn 24, column 3 (Draw), vp 1705/2560 -> next Cross2H; army 309 orgs, 357 leaders; interlude: max counter 34, 65 leaders (321), 61 orgs (f10 28, f9 -195)
+battle 5 Cross2H: turn 19, column 2 (Minor Victory), vp 2352/607 -> next PRep2; army 344 orgs, 414 leaders; interlude: max counter 14, 15 leaders (91), 11 orgs (f10 6, f9 -3)
+battle 6 PRep2: turn 15, column 3 (Draw), vp 801/959 -> next 7Pines; army 357 orgs, 431 leaders; interlude: max counter 18, 21 leaders (70), 21 orgs (f10 8, f9 -2)
+battle 7 7Pines: turn 30, column 5 (Major Defeat), vp 498/2899 -> campaign end
+== 62_EAST_1
+battle 1 KernH: turn 23, column 1 (Major Defeat), vp 1758/146 -> next McDl1; army 231 orgs, 249 leaders; interlude: max counter 22, 17 leaders (138), 10 orgs (f10 10, f9 -13)
+battle 2 McDl1: turn 17, column 3 (Draw), vp 902/927 -> next FtRoy2H; army 266 orgs, 293 leaders; interlude: max counter 8, 24 leaders (149), 13 orgs (f10 4, f9 -19)
+battle 3 FtRoy2H: turn 23, column 1 (Major Defeat), vp 1867/426 -> next Winc1; army 309 orgs, 357 leaders; interlude: max counter 8, 10 leaders (49), 10 orgs (f10 0, f9 -16)
+battle 4 Winc1: turn 24, column 3 (Draw), vp 1421/1782 -> next Cross2H; army 309 orgs, 357 leaders; interlude: max counter 31, 62 leaders (337), 57 orgs (f10 27, f9 -194)
+battle 5 Cross2H: turn 19, column 2 (Minor Defeat), vp 2376/725 -> next PRep2; army 344 orgs, 414 leaders; interlude: max counter 14, 17 leaders (95), 12 orgs (f10 5, f9 -4)
+battle 6 PRep2: turn 15, column 3 (Draw), vp 819/953 -> next 7Pines; army 357 orgs, 431 leaders; interlude: max counter 16, 20 leaders (79), 23 orgs (f10 15, f9 -5)
+battle 7 7Pines: turn 30, column 5 (Major Victory), vp 330/2755 -> next Mech5; army 535 orgs, 661 leaders; interlude: max counter 32, 53 leaders (434), 23 orgs (f10 10, f9 -53)
+battle 8 Mech5: turn 15, column 3 (Draw), vp 268/306 -> next Gain4; army 883 orgs, 1225 leaders; interlude: max counter 14, 29 leaders (143), 22 orgs (f10 8, f9 -47)
+battle 9 Gain4: turn 13, column 3 (Draw), vp 810/812 -> next Savage3; army 883 orgs, 1225 leaders; interlude: max counter 9, 70 leaders (601), 9 orgs (f10 2, f9 10)
+battle 10 Savage3: turn 15, column 5 (Major Victory), vp 82/788 -> next Glen5; army 883 orgs, 1225 leaders; interlude: max counter 28, 24 leaders (120), 20 orgs (f10 8, f9 -22)
+battle 11 Glen5: turn 15, column 3 (Draw), vp 551/1013 -> next Malver4; army 883 orgs, 1225 leaders; interlude: max counter 24, 38 leaders (163), 38 orgs (f10 19, f9 -122)
+battle 12 Malver4: turn 17, column 1 (Major Defeat), vp 879/194 -> next 2man3; army 890 orgs, 1235 leaders; interlude: max counter 15, 69 leaders (523), 36 orgs (f10 19, f9 6)
+battle 13 2man3: turn 44, column 4 (Minor Victory), vp 4839/14729 -> next Harp3; army 1050 orgs, 1516 leaders; interlude: max counter 38, 160 leaders (1162), 77 orgs (f10 36, f9 -186)
+battle 14 Harp3: turn 57, column 3 (Draw), vp 3117/1793 -> next Anti3; army 1438 orgs, 3089 leaders; interlude: max counter 29, 62 leaders (504), 14 orgs (f10 -2, f9 -55)
+battle 15 Anti3: turn 22, column 3 (Draw), vp 3320/3081 -> next Fred3H; army 1438 orgs, 3089 leaders; interlude: max counter 26, 146 leaders (1131), 66 orgs (f10 33, f9 -59)
+battle 16 Fred3H: turn 26, column 3 (Draw), vp 3887/3023 -> campaign end
+== 63_TENN_0
+battle 1 Stones3h: turn 81, column 3 (Draw), vp 23598/14211 -> next Chick3h; army 1076 orgs, 1408 leaders; interlude: max counter 40, 158 leaders (1170), 76 orgs (f10 28, f9 -265)
+battle 2 Chick3h: turn 52, column 3 (Draw), vp 4011/4705 -> next Chat3; army 1309 orgs, 1925 leaders; interlude: max counter 24, 199 leaders (1633), 66 orgs (f10 23, f9 -134)
+battle 3 Chat3: turn 52, column 2 (Minor Victory), vp 21593/9345 -> campaign end
+== 63_TENN_1
+battle 1 Stones3h: turn 81, column 3 (Draw), vp 23598/14211 -> next Chick3h; army 1076 orgs, 1408 leaders; interlude: max counter 40, 158 leaders (1170), 76 orgs (f10 28, f9 -265)
+battle 2 Chick3h: turn 52, column 4 (Minor Victory), vp 2861/5976 -> next Chat4; army 1309 orgs, 1925 leaders; interlude: max counter 24, 191 leaders (1591), 59 orgs (f10 19, f9 -84)
+battle 3 Chat4: turn 52, column 2 (Minor Defeat), vp 3252/1102 -> campaign end
+== ALL_WAR_0
+battle 1 BlackH: turn 21, column 3 (Draw), vp 115/140 -> next Bull3; army 178 orgs, 193 leaders; interlude: max counter 18, 7 leaders (51), 5 orgs (f10 5, f9 -1)
+battle 2 Bull3: turn 50, column 2 (Minor Victory), vp 1990/991 -> choice Shiloh2 KernH, took Shiloh2; army 178 orgs, 193 leaders; interlude: max counter 39, 50 leaders (422), 18 orgs (f10 12, f9 -18)
+battle 3 Shiloh2: turn 55, column 2 (Minor Victory), vp 5731/1467 -> choice VNav3h Stones2 7Pines, took VNav3h; army 542 orgs, 632 leaders; interlude: max counter 38, 125 leaders (1046), 49 orgs (f10 23, f9 -96)
+battle 4 VNav3h: turn 25, column 3 (Draw), vp 0/0 -> next Ggulf3h; army 973 orgs, 1176 leaders; interlude: max counter 0, 13 leaders (117), 0 orgs (f10 0, f9 0)
+battle 5 Ggulf3h: turn 11, column 1 (Major Victory), vp 237/-6 -> next Ray1; army 1854 orgs, 3423 leaders; interlude: max counter 10, 13 leaders (65), 14 orgs (f10 2, f9 -31)
+battle 6 Ray1: turn 14, column 1 (Major Victory), vp 375/0 -> next Jack1; army 1854 orgs, 3424 leaders; interlude: max counter 0, 15 leaders (135), 0 orgs (f10 0, f9 0)
+battle 7 Jack1: turn 26, column 1 (Major Victory), vp 1121/170 -> next Champ1; army 1854 orgs, 3433 leaders; interlude: max counter 32, 37 leaders (182), 30 orgs (f10 6, f9 -37)
+battle 8 Champ1: turn 25, column 3 (Draw), vp 793/514 -> next Vicks2; army 1858 orgs, 3440 leaders; interlude: max counter 17, 54 leaders (391), 24 orgs (f10 12, f9 -23)
+battle 9 Vicks2: turn 15, column 1 (Major Victory), vp 4874/-10 -> next 2Vicks1; army 1858 orgs, 3440 leaders; interlude: max counter 10, 44 leaders (337), 14 orgs (f10 3, f9 -9)
+battle 10 2Vicks1: turn 18, column 1 (Major Victory), vp 3481/231 -> next 3Vicks1; army 1858 orgs, 3440 leaders; interlude: max counter 32, 121 leaders (785), 77 orgs (f10 38, f9 -167)
+battle 11 3Vicks1: turn 25, column 3 (Draw), vp 3025/4641 -> next Chat2h; army 1858 orgs, 3440 leaders; interlude: max counter 36, 71 leaders (433), 55 orgs (f10 17, f9 -88)
+battle 12 Chat2h: turn 53, column 3 (Draw), vp 19079/18012 -> next Dalton3; army 1860 orgs, 3444 leaders; interlude: max counter 40, 175 leaders (1432), 61 orgs (f10 9, f9 -314)
+battle 13 Dalton3: turn 50, column 3 (Draw), vp 26654/21442 -> next Resaca3; army 1872 orgs, 3453 leaders; interlude: max counter 40, 163 leaders (1199), 91 orgs (f10 20, f9 -554)
+battle 14 Resaca3: turn 57, column 3 (Draw), vp 3214/1766 -> next Allato3; army 1883 orgs, 3467 leaders; interlude: max counter 22, 115 leaders (747), 69 orgs (f10 24, f9 -78)
+battle 15 Allato3: turn 26, column 3 (Draw), vp 780/1436 -> next Nhope3h; army 1883 orgs, 3467 leaders; interlude: max counter 25, 58 leaders (312), 37 orgs (f10 7, f9 -22)
+battle 16 Nhope3h: turn 54, column 3 (Draw), vp 18709/17213 -> next Kennes3; army 1883 orgs, 3467 leaders; interlude: max counter 40, 127 leaders (834), 92 orgs (f10 23, f9 -28)
+battle 17 Kennes3: turn 25, column 1 (Major Victory), vp 309/58 -> next Peach1; army 1883 orgs, 3471 leaders; interlude: max counter 9, 26 leaders (170), 23 orgs (f10 8, f9 -8)
+battle 18 Peach1: turn 15, column 3 (Draw), vp 145/166 -> next Hardee2; army 1883 orgs, 3471 leaders; interlude: max counter 0, 12 leaders (108), 0 orgs (f10 0, f9 0)
+battle 19 Hardee2: turn 15, column 3 (Draw), vp 879/1329 -> next Cheat3; army 1886 orgs, 3478 leaders; interlude: max counter 24, 35 leaders (139), 42 orgs (f10 16, f9 -36)
+battle 20 Cheat3: turn 12, column 4 (Minor Defeat), vp 1396/3016 -> next Ezra4h; army 1886 orgs, 3478 leaders; interlude: max counter 22, 88 leaders (487), 71 orgs (f10 21, f9 -98)
+battle 21 Ezra4h: turn 19, column 3 (Draw), vp 996/643 -> next Jones3; army 1886 orgs, 3482 leaders; interlude: max counter 14, 33 leaders (214), 19 orgs (f10 9, f9 1)
+battle 22 Jones3: turn 38, column 1 (Major Victory), vp 3308/671 -> campaign end
+== ALL_WAR_1
+battle 1 BlackH: turn 21, column 3 (Draw), vp 115/140 -> next Bull3; army 178 orgs, 193 leaders; interlude: max counter 18, 7 leaders (51), 5 orgs (f10 5, f9 -1)
+battle 2 Bull3: turn 50, column 2 (Minor Defeat), vp 1990/991 -> next Shiloh2; army 178 orgs, 193 leaders; interlude: max counter 39, 50 leaders (422), 18 orgs (f10 12, f9 -18)
+battle 3 Shiloh2: turn 55, column 2 (Minor Defeat), vp 5731/1467 -> next VNav3h; army 542 orgs, 632 leaders; interlude: max counter 38, 125 leaders (1046), 49 orgs (f10 23, f9 -96)
+battle 4 VNav3h: turn 25, column 3 (Draw), vp 0/0 -> next Ggulf3h; army 973 orgs, 1176 leaders; interlude: max counter 0, 13 leaders (117), 0 orgs (f10 0, f9 0)
+battle 5 Ggulf3h: turn 11, column 1 (Major Defeat), vp 237/-6 -> next Ray1; army 1854 orgs, 3423 leaders; interlude: max counter 10, 13 leaders (65), 14 orgs (f10 2, f9 -31)
+battle 6 Ray1: turn 14, column 1 (Major Defeat), vp 375/0 -> campaign end
+== ALLEAST_0
+battle 1 BlackH: turn 21, column 3 (Draw), vp 115/140 -> next Bull3; army 178 orgs, 193 leaders; interlude: max counter 18, 7 leaders (51), 5 orgs (f10 5, f9 -1)
+battle 2 Bull3: turn 50, column 2 (Minor Victory), vp 1990/991 -> next KernH; army 178 orgs, 193 leaders; interlude: max counter 39, 50 leaders (422), 18 orgs (f10 12, f9 -18)
+battle 3 KernH: turn 23, column 1 (Major Victory), vp 1640/197 -> next McDl1; army 231 orgs, 250 leaders; interlude: max counter 14, 18 leaders (125), 12 orgs (f10 9, f9 -14)
+battle 4 McDl1: turn 17, column 3 (Draw), vp 1023/1458 -> next FtRoy2H; army 266 orgs, 294 leaders; interlude: max counter 16, 27 leaders (166), 20 orgs (f10 10, f9 -19)
+battle 5 FtRoy2H: turn 23, column 1 (Major Victory), vp 2139/472 -> next Winc1; army 309 orgs, 358 leaders; interlude: max counter 12, 10 leaders (57), 9 orgs (f10 1, f9 -29)
+battle 6 Winc1: turn 24, column 3 (Draw), vp 1812/1930 -> next Cross2H; army 309 orgs, 358 leaders; interlude: max counter 36, 71 leaders (365), 67 orgs (f10 29, f9 -241)
+battle 7 Cross2H: turn 19, column 3 (Draw), vp 1976/1570 -> next PRep3; army 344 orgs, 415 leaders; interlude: max counter 6, 14 leaders (75), 10 orgs (f10 2, f9 -1)
+battle 8 PRep3: turn 25, column 3 (Draw), vp 1624/2548 -> next 7Pines; army 357 orgs, 432 leaders; interlude: max counter 28, 28 leaders (109), 23 orgs (f10 16, f9 -33)
+battle 9 7Pines: turn 30, column 5 (Major Defeat), vp 283/2490 -> campaign end
+== ALLEAST_1
+battle 1 BlackH: turn 21, column 3 (Draw), vp 115/140 -> next Bull3; army 178 orgs, 193 leaders; interlude: max counter 18, 7 leaders (51), 5 orgs (f10 5, f9 -1)
+battle 2 Bull3: turn 50, column 2 (Minor Defeat), vp 1990/991 -> next KernH; army 178 orgs, 193 leaders; interlude: max counter 39, 50 leaders (422), 18 orgs (f10 12, f9 -18)
+battle 3 KernH: turn 23, column 1 (Major Defeat), vp 1640/197 -> next McDl1; army 231 orgs, 250 leaders; interlude: max counter 14, 18 leaders (125), 12 orgs (f10 9, f9 -14)
+battle 4 McDl1: turn 17, column 3 (Draw), vp 921/1454 -> next FtRoy2H; army 266 orgs, 294 leaders; interlude: max counter 12, 27 leaders (165), 21 orgs (f10 15, f9 -17)
+battle 5 FtRoy2H: turn 23, column 1 (Major Defeat), vp 2254/443 -> next Winc1; army 309 orgs, 358 leaders; interlude: max counter 14, 12 leaders (60), 11 orgs (f10 0, f9 -32)
+battle 6 Winc1: turn 24, column 3 (Draw), vp 1557/1421 -> next Cross2H; army 309 orgs, 358 leaders; interlude: max counter 40, 61 leaders (313), 57 orgs (f10 25, f9 -216)
+battle 7 Cross2H: turn 19, column 3 (Draw), vp 1977/1571 -> next PRep3; army 344 orgs, 415 leaders; interlude: max counter 6, 14 leaders (75), 12 orgs (f10 1, f9 -4)
+battle 8 PRep3: turn 25, column 3 (Draw), vp 1626/2548 -> next 7Pines; army 357 orgs, 433 leaders; interlude: max counter 28, 26 leaders (116), 28 orgs (f10 13, f9 -28)
+battle 9 7Pines: turn 30, column 5 (Major Victory), vp 479/2330 -> next Mech5; army 535 orgs, 663 leaders; interlude: max counter 24, 48 leaders (401), 20 orgs (f10 16, f9 -52)
+battle 10 Mech5: turn 15, column 3 (Draw), vp 268/307 -> next Gain4; army 883 orgs, 1227 leaders; interlude: max counter 13, 23 leaders (139), 19 orgs (f10 7, f9 -38)
+battle 11 Gain4: turn 13, column 3 (Draw), vp 870/804 -> next Savage3; army 883 orgs, 1227 leaders; interlude: max counter 10, 71 leaders (616), 15 orgs (f10 3, f9 6)
+battle 12 Savage3: turn 15, column 3 (Draw), vp 159/220 -> next Glen3; army 883 orgs, 1227 leaders; interlude: max counter 24, 21 leaders (100), 18 orgs (f10 6, f9 -18)
+battle 13 Glen3: turn 15, column 5 (Major Victory), vp 282/1143 -> next Malver5; army 883 orgs, 1227 leaders; interlude: max counter 29, 37 leaders (153), 40 orgs (f10 22, f9 -73)
+battle 14 Malver5: turn 19, column 2 (Minor Defeat), vp 2253/942 -> next 2man5h; army 890 orgs, 1237 leaders; interlude: max counter 22, 76 leaders (560), 46 orgs (f10 24, f9 -56)
+battle 15 2man5h: turn 44, column 3 (Draw), vp 2008/1530 -> next Harp3; army 1050 orgs, 1517 leaders; interlude: max counter 26, 128 leaders (980), 42 orgs (f10 19, f9 -34)
+battle 16 Harp3: turn 57, column 3 (Draw), vp 2619/3680 -> next Anti3; army 1438 orgs, 3090 leaders; interlude: max counter 26, 71 leaders (502), 19 orgs (f10 -5, f9 -57)
+battle 17 Anti3: turn 22, column 3 (Draw), vp 3226/2996 -> next Fred3H; army 1438 orgs, 3090 leaders; interlude: max counter 25, 146 leaders (1064), 66 orgs (f10 41, f9 -43)
+battle 18 Fred3H: turn 26, column 3 (Draw), vp 3997/3007 -> next Chance3; army 1438 orgs, 3093 leaders; interlude: max counter 30, 180 leaders (1173), 105 orgs (f10 22, f9 -230)
+battle 19 Chance3: turn 34, column 5 (Major Victory), vp 635/3817 -> next 2fred5; army 1438 orgs, 3094 leaders; interlude: max counter 32, 73 leaders (592), 24 orgs (f10 0, f9 -8)
+battle 20 2fred5: turn 17, column 2 (Minor Defeat), vp 3814/1406 -> next Getty3; army 1438 orgs, 3094 leaders; interlude: max counter 32, 99 leaders (430), 83 orgs (f10 36, f9 -172)
+battle 21 Getty3: turn 78, column 2 (Minor Defeat), vp 1964/970 -> next Wilder2H; army 1438 orgs, 3094 leaders; interlude: max counter 14, 135 leaders (1201), 12 orgs (f10 2, f9 -13)
+battle 22 Wilder2H: turn 50, column 3 (Draw), vp 2255/4028 -> campaign end
+== ALLWEST_0
+battle 1 ShiloD1: turn 26, column 3 (Draw), vp 944/1056 -> next ShiloD2; army 364 orgs, 437 leaders; interlude: max counter 18, 103 leaders (903), 23 orgs (f10 7, f9 -15)
+battle 2 ShiloD2: turn 25, column 5 (Major Defeat), vp -140/672 -> next VNav3h; army 364 orgs, 438 leaders; interlude: max counter 32, 38 leaders (230), 25 orgs (f10 14, f9 -13)
+battle 3 VNav3h: turn 25, column 3 (Draw), vp 0/0 -> next Ggulf3h; army 795 orgs, 982 leaders; interlude: max counter 0, 13 leaders (117), 0 orgs (f10 0, f9 0)
+battle 4 Ggulf3h: turn 11, column 1 (Major Victory), vp 243/-4 -> next Ray1; army 1676 orgs, 3229 leaders; interlude: max counter 13, 14 leaders (69), 14 orgs (f10 3, f9 -28)
+battle 5 Ray1: turn 14, column 1 (Major Victory), vp 303/0 -> next Jack1; army 1676 orgs, 3230 leaders; interlude: max counter 0, 14 leaders (126), 0 orgs (f10 0, f9 0)
+battle 6 Jack1: turn 26, column 1 (Major Victory), vp 735/166 -> next Champ1; army 1676 orgs, 3239 leaders; interlude: max counter 22, 24 leaders (161), 19 orgs (f10 13, f9 -17)
+battle 7 Champ1: turn 25, column 5 (Major Defeat), vp 201/963 -> next Vicks4h; army 1680 orgs, 3246 leaders; interlude: max counter 20, 44 leaders (373), 17 orgs (f10 0, f9 -54)
+battle 8 Vicks4h: turn 15, column 1 (Major Victory), vp 4374/-9 -> next 2Vicks2; army 1680 orgs, 3246 leaders; interlude: max counter 16, 44 leaders (336), 12 orgs (f10 3, f9 -2)
+battle 9 2Vicks2: turn 18, column 3 (Draw), vp 4603/2706 -> next 3Vicks3h; army 1680 orgs, 3246 leaders; interlude: max counter 28, 124 leaders (770), 79 orgs (f10 26, f9 -308)
+battle 10 3Vicks3h: turn 15, column 2 (Minor Victory), vp 2488/654 -> next Chat2h; army 1680 orgs, 3246 leaders; interlude: max counter 24, 48 leaders (265), 31 orgs (f10 18, f9 -34)
+battle 11 Chat2h: turn 53, column 3 (Draw), vp 19654/12314 -> next Dalton3; army 1682 orgs, 3250 leaders; interlude: max counter 40, 171 leaders (1417), 53 orgs (f10 22, f9 -227)
+battle 12 Dalton3: turn 50, column 3 (Draw), vp 27301/30655 -> next Resaca3; army 1694 orgs, 3259 leaders; interlude: max counter 40, 167 leaders (1196), 100 orgs (f10 18, f9 -783)
+battle 13 Resaca3: turn 57, column 2 (Minor Victory), vp 7787/2839 -> next Allato2; army 1705 orgs, 3273 leaders; interlude: max counter 27, 117 leaders (808), 57 orgs (f10 38, f9 -91)
+battle 14 Allato2: turn 26, column 2 (Minor Victory), vp 2821/924 -> next Nhope2; army 1705 orgs, 3273 leaders; interlude: max counter 19, 58 leaders (276), 52 orgs (f10 15, f9 -61)
+battle 15 Nhope2: turn 54, column 3 (Draw), vp 26863/25063 -> next Kennes3; army 1705 orgs, 3273 leaders; interlude: max counter 40, 152 leaders (988), 108 orgs (f10 52, f9 -5)
+battle 16 Kennes3: turn 25, column 1 (Major Victory), vp 380/47 -> next Peach1; army 1705 orgs, 3277 leaders; interlude: max counter 12, 34 leaders (221), 22 orgs (f10 8, f9 12)
+battle 17 Peach1: turn 15, column 3 (Draw), vp 145/156 -> next Hardee2; army 1705 orgs, 3277 leaders; interlude: max counter 0, 12 leaders (108), 0 orgs (f10 0, f9 0)
+battle 18 Hardee2: turn 15, column 5 (Major Defeat), vp 121/2363 -> next Cheat4H; army 1708 orgs, 3284 leaders; interlude: max counter 22, 42 leaders (189), 46 orgs (f10 15, f9 -42)
+battle 19 Cheat4H: turn 12, column 5 (Major Defeat), vp 674/3807 -> next Ezra5; army 1708 orgs, 3284 leaders; interlude: max counter 18, 92 leaders (492), 69 orgs (f10 35, f9 -31)
+battle 20 Ezra5: turn 19, column 5 (Major Defeat), vp 137/673 -> campaign end
+== ALLWEST_1
+battle 1 ShiloD1: turn 26, column 3 (Draw), vp 944/1056 -> next ShiloD2; army 364 orgs, 437 leaders; interlude: max counter 18, 103 leaders (903), 23 orgs (f10 7, f9 -15)
+battle 2 ShiloD2: turn 25, column 5 (Major Victory), vp -140/672 -> choice VNav3h Stones5, took VNav3h; army 364 orgs, 438 leaders; interlude: max counter 32, 38 leaders (230), 25 orgs (f10 14, f9 -13)
+battle 3 VNav3h: turn 25, column 3 (Draw), vp 0/0 -> next Ggulf3h; army 795 orgs, 982 leaders; interlude: max counter 0, 13 leaders (117), 0 orgs (f10 0, f9 0)
+battle 4 Ggulf3h: turn 11, column 1 (Major Defeat), vp 243/-4 -> next Ray1; army 1676 orgs, 3229 leaders; interlude: max counter 13, 14 leaders (69), 14 orgs (f10 3, f9 -28)
+battle 5 Ray1: turn 14, column 1 (Major Defeat), vp 303/0 -> campaign end
+== ATLANTA_0
+battle 1 Dalton4h: turn 50, column 3 (Draw), vp 21815/11561 -> next Resaca3; army 1608 orgs, 3138 leaders; interlude: max counter 40, 194 leaders (1397), 90 orgs (f10 11, f9 -658)
+battle 2 Resaca3: turn 57, column 2 (Minor Victory), vp 6018/2436 -> next Allato2; army 1619 orgs, 3152 leaders; interlude: max counter 40, 139 leaders (922), 75 orgs (f10 24, f9 -101)
+battle 3 Allato2: turn 26, column 1 (Major Victory), vp 3536/543 -> next Nhope1; army 1619 orgs, 3152 leaders; interlude: max counter 16, 69 leaders (348), 48 orgs (f10 10, f9 -39)
+battle 4 Nhope1: turn 54, column 3 (Draw), vp 29500/27134 -> next Kennes2; army 1631 orgs, 3170 leaders; interlude: max counter 40, 156 leaders (991), 120 orgs (f10 24, f9 -198)
+battle 5 Kennes2: turn 25, column 3 (Draw), vp 334/192 -> next Peach3; army 1631 orgs, 3174 leaders; interlude: max counter 20, 39 leaders (230), 37 orgs (f10 16, f9 -22)
+battle 6 Peach3: turn 15, column 4 (Minor Defeat), vp 79/274 -> next Hardee4h; army 1631 orgs, 3178 leaders; interlude: max counter 10, 20 leaders (144), 9 orgs (f10 2, f9 4)
+battle 7 Hardee4h: turn 15, column 4 (Minor Defeat), vp 183/384 -> next Cheat4H; army 1634 orgs, 3185 leaders; interlude: max counter 16, 21 leaders (79), 34 orgs (f10 8, f9 -26)
+battle 8 Cheat4H: turn 12, column 3 (Draw), vp 2731/1994 -> next Ezra3; army 1634 orgs, 3185 leaders; interlude: max counter 24, 84 leaders (467), 68 orgs (f10 35, f9 -83)
+battle 9 Ezra3: turn 19, column 3 (Draw), vp 715/589 -> next Jones3; army 1634 orgs, 3189 leaders; interlude: max counter 16, 27 leaders (230), 12 orgs (f10 2, f9 3)
+battle 10 Jones3: turn 38, column 2 (Minor Victory), vp 2509/895 -> campaign end
+== ATLANTA_1
+battle 1 Dalton4h: turn 50, column 3 (Draw), vp 21815/11561 -> next Resaca3; army 1608 orgs, 3138 leaders; interlude: max counter 40, 194 leaders (1397), 90 orgs (f10 11, f9 -658)
+battle 2 Resaca3: turn 57, column 1 (Major Defeat), vp 6425/1399 -> next Allato1; army 1619 orgs, 3152 leaders; interlude: max counter 30, 149 leaders (942), 83 orgs (f10 24, f9 -134)
+battle 3 Allato1: turn 26, column 3 (Draw), vp 3740/2528 -> next Nhope2; army 1619 orgs, 3152 leaders; interlude: max counter 34, 77 leaders (364), 59 orgs (f10 21, f9 -139)
+battle 4 Nhope2: turn 54, column 3 (Draw), vp 27783/16219 -> next Kennes3; army 1631 orgs, 3170 leaders; interlude: max counter 36, 144 leaders (875), 100 orgs (f10 41, f9 -69)
+battle 5 Kennes3: turn 25, column 1 (Major Defeat), vp 490/-25 -> next Peach1; army 1631 orgs, 3174 leaders; interlude: max counter 14, 39 leaders (195), 33 orgs (f10 9, f9 -20)
+battle 6 Peach1: turn 15, column 3 (Draw), vp 145/167 -> next Hardee2; army 1631 orgs, 3178 leaders; interlude: max counter 0, 14 leaders (126), 0 orgs (f10 0, f9 0)
+battle 7 Hardee2: turn 15, column 1 (Major Defeat), vp 1891/454 -> next Cheat1; army 1634 orgs, 3185 leaders; interlude: max counter 23, 40 leaders (133), 42 orgs (f10 15, f9 -103)
+battle 8 Cheat1: turn 12, column 2 (Minor Defeat), vp 2608/976 -> next Ezra2; army 1634 orgs, 3185 leaders; interlude: max counter 26, 82 leaders (465), 61 orgs (f10 29, f9 -105)
+battle 9 Ezra2: turn 19, column 1 (Major Defeat), vp 3444/764 -> next Jones1; army 1634 orgs, 3189 leaders; interlude: max counter 18, 54 leaders (361), 28 orgs (f10 17, f9 -52)
+battle 10 Jones1: turn 38, column 1 (Major Defeat), vp 1454/324 -> campaign end
+== BIGEAST_0
+battle 1 Bull2H: turn 48, column 3 (Draw), vp 4195/4176 -> next Cross3; army 178 orgs, 193 leaders; interlude: max counter 2, 47 leaders (416), 7 orgs (f10 0, f9 -1)
+battle 2 Cross3: turn 19, column 4 (Minor Defeat), vp 1824/6640 -> next Mech4; army 343 orgs, 413 leaders; interlude: max counter 18, 40 leaders (235), 34 orgs (f10 19, f9 -25)
+battle 3 Mech4: turn 15, column 3 (Draw), vp 270/256 -> next Malver3H; army 881 orgs, 1226 leaders; interlude: max counter 14, 22 leaders (134), 14 orgs (f10 1, f9 -30)
+battle 4 Malver3H: turn 15, column 4 (Minor Defeat), vp 226/843 -> next 2man5h; army 888 orgs, 1236 leaders; interlude: max counter 16, 113 leaders (1019), 6 orgs (f10 2, f9 -3)
+battle 5 2man5h: turn 44, column 3 (Draw), vp 2139/2718 -> next Anti3; army 1048 orgs, 1516 leaders; interlude: max counter 24, 135 leaders (1066), 46 orgs (f10 24, f9 -35)
+battle 6 Anti3: turn 22, column 3 (Draw), vp 4100/3161 -> next Fred3H; army 1121 orgs, 1640 leaders; interlude: max counter 28, 130 leaders (900), 66 orgs (f10 24, f9 -49)
+battle 7 Fred3H: turn 26, column 3 (Draw), vp 3260/3719 -> next Chance3; army 1237 orgs, 2098 leaders; interlude: max counter 30, 185 leaders (1260), 90 orgs (f10 -2, f9 -230)
+battle 8 Chance3: turn 34, column 5 (Major Defeat), vp 818/3452 -> next Getty5; army 1288 orgs, 2456 leaders; interlude: max counter 26, 76 leaders (650), 20 orgs (f10 4, f9 -7)
+battle 9 Getty5: turn 80, column 3 (Draw), vp 6544/12109 -> next Wilder4; army 1345 orgs, 2828 leaders; interlude: max counter 34, 189 leaders (1586), 52 orgs (f10 -3, f9 -190)
+battle 10 Wilder4: turn 50, column 5 (Major Defeat), vp -62/1903 -> campaign end
+== BIGEAST_1
+battle 1 Bull2H: turn 48, column 3 (Draw), vp 4195/4176 -> next Cross3; army 178 orgs, 193 leaders; interlude: max counter 2, 47 leaders (416), 7 orgs (f10 0, f9 -1)
+battle 2 Cross3: turn 19, column 4 (Minor Victory), vp 1825/6639 -> next Mech4; army 343 orgs, 413 leaders; interlude: max counter 18, 40 leaders (235), 34 orgs (f10 19, f9 -25)
+battle 3 Mech4: turn 15, column 3 (Draw), vp 270/256 -> next Malver3H; army 881 orgs, 1226 leaders; interlude: max counter 14, 22 leaders (134), 14 orgs (f10 1, f9 -30)
+battle 4 Malver3H: turn 15, column 4 (Minor Victory), vp 226/843 -> next 2man5h; army 888 orgs, 1236 leaders; interlude: max counter 16, 113 leaders (1019), 6 orgs (f10 2, f9 -3)
+battle 5 2man5h: turn 44, column 3 (Draw), vp 2147/2841 -> next Anti3; army 1048 orgs, 1516 leaders; interlude: max counter 26, 133 leaders (1054), 40 orgs (f10 12, f9 -73)
+battle 6 Anti3: turn 22, column 3 (Draw), vp 3533/3007 -> next Fred3H; army 1121 orgs, 1640 leaders; interlude: max counter 22, 121 leaders (885), 57 orgs (f10 32, f9 -34)
+battle 7 Fred3H: turn 26, column 2 (Minor Defeat), vp 5381/2433 -> next Chance2h; army 1237 orgs, 2098 leaders; interlude: max counter 30, 191 leaders (1297), 101 orgs (f10 -2, f9 -283)
+battle 8 Chance2h: turn 34, column 5 (Major Victory), vp -67/3790 -> next Getty4; army 1288 orgs, 2456 leaders; interlude: max counter 34, 79 leaders (657), 16 orgs (f10 2, f9 11)
+battle 9 Getty4: turn 80, column 4 (Minor Victory), vp 2071/4774 -> next Wilder4; army 1345 orgs, 2828 leaders; interlude: max counter 35, 146 leaders (1247), 29 orgs (f10 -1, f9 -50)
+battle 10 Wilder4: turn 50, column 5 (Major Victory), vp 694/3146 -> campaign end
+== BIGWAR_0
+battle 1 Bull2H: turn 48, column 3 (Draw), vp 4195/4176 -> choice Shiloh3 Cross3, took Shiloh3; army 178 orgs, 193 leaders; interlude: max counter 2, 47 leaders (416), 7 orgs (f10 0, f9 -1)
+battle 2 Shiloh3: turn 55, column 2 (Minor Victory), vp 1922/635 -> choice Champ2 Stones2, took Champ2; army 542 orgs, 630 leaders; interlude: max counter 18, 117 leaders (995), 36 orgs (f10 13, f9 -34)
+battle 3 Champ2: turn 25, column 1 (Major Victory), vp 2410/546 -> next 2Vicks1; army 1820 orgs, 3411 leaders; interlude: max counter 20, 67 leaders (446), 34 orgs (f10 9, f9 -75)
+battle 4 2Vicks1: turn 18, column 2 (Minor Victory), vp 3814/1005 -> next Chat2h; army 1858 orgs, 3436 leaders; interlude: max counter 24, 137 leaders (899), 77 orgs (f10 44, f9 -172)
+battle 5 Chat2h: turn 53, column 3 (Draw), vp 20458/14535 -> next Resaca3; army 1860 orgs, 3441 leaders; interlude: max counter 40, 181 leaders (1452), 63 orgs (f10 20, f9 -284)
+battle 6 Resaca3: turn 57, column 2 (Minor Victory), vp 6762/2496 -> next Kennes2; army 1872 orgs, 3457 leaders; interlude: max counter 24, 155 leaders (1103), 69 orgs (f10 25, f9 -131)
+battle 7 Kennes2: turn 25, column 1 (Major Victory), vp 357/45 -> next Cheat1; army 1872 orgs, 3461 leaders; interlude: max counter 13, 75 leaders (567), 28 orgs (f10 11, f9 -10)
+battle 8 Cheat1: turn 12, column 3 (Draw), vp 2166/1819 -> campaign end
+== BIGWAR_1
+battle 1 Bull2H: turn 48, column 3 (Draw), vp 4195/4176 -> choice Shiloh3 Cross3, took Shiloh3; army 178 orgs, 193 leaders; interlude: max counter 2, 47 leaders (416), 7 orgs (f10 0, f9 -1)
+battle 2 Shiloh3: turn 55, column 2 (Minor Defeat), vp 1922/635 -> next Champ2; army 542 orgs, 630 leaders; interlude: max counter 18, 117 leaders (995), 36 orgs (f10 13, f9 -34)
+battle 3 Champ2: turn 25, column 1 (Major Defeat), vp 2402/374 -> next 2Vicks1; army 1820 orgs, 3411 leaders; interlude: max counter 20, 62 leaders (439), 34 orgs (f10 12, f9 -70)
+battle 4 2Vicks1: turn 18, column 1 (Major Defeat), vp 4147/291 -> campaign end
+== BIGWEST_0
+battle 1 Shiloh4h: turn 55, column 2 (Minor Victory), vp 7125/2421 -> choice Champ2 Stones2, took Champ2; army 364 orgs, 438 leaders; interlude: max counter 40, 116 leaders (984), 35 orgs (f10 12, f9 -70)
+battle 2 Champ2: turn 25, column 1 (Major Victory), vp 1938/247 -> next 2Vicks1; army 1642 orgs, 3219 leaders; interlude: max counter 20, 66 leaders (442), 36 orgs (f10 8, f9 -94)
+battle 3 2Vicks1: turn 18, column 1 (Major Victory), vp 3326/526 -> next Chat1; army 1680 orgs, 3244 leaders; interlude: max counter 24, 129 leaders (874), 73 orgs (f10 35, f9 -139)
+battle 4 Chat1: turn 53, column 2 (Minor Victory), vp 16088/4699 -> next Resaca2; army 1682 orgs, 3249 leaders; interlude: max counter 38, 189 leaders (1551), 55 orgs (f10 32, f9 -140)
+battle 5 Resaca2: turn 57, column 4 (Minor Defeat), vp 306/1050 -> next Kennes3; army 1694 orgs, 3265 leaders; interlude: max counter 18, 132 leaders (1034), 35 orgs (f10 16, f9 -13)
+battle 6 Kennes3: turn 25, column 1 (Major Victory), vp 449/-13 -> next Cheat1; army 1694 orgs, 3269 leaders; interlude: max counter 16, 68 leaders (552), 31 orgs (f10 6, f9 -4)
+battle 7 Cheat1: turn 12, column 2 (Minor Victory), vp 1711/835 -> campaign end
+== BIGWEST_1
+battle 1 Shiloh4h: turn 55, column 2 (Minor Defeat), vp 7125/2421 -> next Champ2; army 364 orgs, 438 leaders; interlude: max counter 40, 116 leaders (984), 35 orgs (f10 12, f9 -70)
+battle 2 Champ2: turn 25, column 1 (Major Defeat), vp 2081/198 -> next 2Vicks1; army 1642 orgs, 3219 leaders; interlude: max counter 20, 69 leaders (446), 38 orgs (f10 7, f9 -94)
+battle 3 2Vicks1: turn 18, column 1 (Major Defeat), vp 3653/328 -> campaign end
+== BULLRUN_0
+battle 1 BlackH: turn 21, column 3 (Draw), vp 115/140 -> next Bull3; army 178 orgs, 193 leaders; interlude: max counter 18, 7 leaders (51), 5 orgs (f10 5, f9 -1)
+battle 2 Bull3: turn 50, column 2 (Minor Victory), vp 1990/991 -> campaign end
+== BULLRUN_1
+battle 1 BlackH: turn 21, column 3 (Draw), vp 115/140 -> next Bull3; army 178 orgs, 193 leaders; interlude: max counter 18, 7 leaders (51), 5 orgs (f10 5, f9 -1)
+battle 2 Bull3: turn 50, column 2 (Minor Defeat), vp 1990/991 -> campaign end
+== LEES1ST_0
+battle 1 2man5h: turn 44, column 3 (Draw), vp 3059/1828 -> next Harp3; army 1036 orgs, 1499 leaders; interlude: max counter 18, 170 leaders (1353), 46 orgs (f10 13, f9 -42)
+battle 2 Harp3: turn 57, column 3 (Draw), vp 3088/2549 -> next Anti3; army 1434 orgs, 3084 leaders; interlude: max counter 34, 78 leaders (596), 22 orgs (f10 -9, f9 -81)
+battle 3 Anti3: turn 22, column 3 (Draw), vp 3031/2615 -> next Fred3H; army 1434 orgs, 3084 leaders; interlude: max counter 16, 168 leaders (1257), 71 orgs (f10 37, f9 -49)
+battle 4 Fred3H: turn 26, column 3 (Draw), vp 3694/2861 -> campaign end
+== LEES1ST_1
+battle 1 2man5h: turn 44, column 3 (Draw), vp 3059/1828 -> next Harp3; army 1036 orgs, 1499 leaders; interlude: max counter 18, 170 leaders (1353), 46 orgs (f10 13, f9 -42)
+battle 2 Harp3: turn 57, column 3 (Draw), vp 2177/2529 -> next Anti3; army 1434 orgs, 3084 leaders; interlude: max counter 29, 73 leaders (585), 16 orgs (f10 -5, f9 -60)
+battle 3 Anti3: turn 22, column 3 (Draw), vp 3740/1892 -> next Fred3H; army 1434 orgs, 3084 leaders; interlude: max counter 28, 165 leaders (1273), 66 orgs (f10 36, f9 -47)
+battle 4 Fred3H: turn 26, column 2 (Minor Defeat), vp 5617/2092 -> campaign end
+== LEES2ND_0
+battle 1 Chance2h: turn 34, column 5 (Major Defeat), vp -47/3885 -> next 2Fred5; army 1275 orgs, 2430 leaders; interlude: max counter 36, 95 leaders (817), 19 orgs (f10 4, f9 10)
+battle 2 2Fred5: turn 17, column 3 (Draw), vp 2101/3572 -> next Getty4; army 1275 orgs, 2430 leaders; interlude: max counter 30, 89 leaders (392), 81 orgs (f10 42, f9 -59)
+battle 3 Getty4: turn 80, column 3 (Draw), vp 5017/4103 -> campaign end
+== LEES2ND_1
+battle 1 Chance2h: turn 34, column 5 (Major Victory), vp -47/3885 -> next 2Fred5; army 1275 orgs, 2430 leaders; interlude: max counter 36, 95 leaders (817), 19 orgs (f10 4, f9 10)
+battle 2 2Fred5: turn 17, column 3 (Draw), vp 3845/2406 -> next Getty4; army 1275 orgs, 2430 leaders; interlude: max counter 30, 96 leaders (422), 86 orgs (f10 36, f9 -68)
+battle 3 Getty4: turn 80, column 3 (Draw), vp 4421/5183 -> campaign end
+== PENINSU_0
+battle 1 7Pines: turn 30, column 5 (Major Defeat), vp 656/2751 -> next Mech5; army 530 orgs, 656 leaders; interlude: max counter 34, 55 leaders (415), 26 orgs (f10 19, f9 -42)
+battle 2 Mech5: turn 15, column 3 (Draw), vp 271/303 -> next Gain4; army 878 orgs, 1221 leaders; interlude: max counter 13, 25 leaders (143), 21 orgs (f10 6, f9 -43)
+battle 3 Gain4: turn 13, column 3 (Draw), vp 831/830 -> next Savage3; army 878 orgs, 1221 leaders; interlude: max counter 11, 76 leaders (680), 14 orgs (f10 4, f9 11)
+battle 4 Savage3: turn 15, column 5 (Major Defeat), vp -48/920 -> next Glen5; army 878 orgs, 1221 leaders; interlude: max counter 32, 24 leaders (108), 18 orgs (f10 10, f9 -23)
+battle 5 Glen5: turn 15, column 3 (Draw), vp 614/966 -> next Malver4; army 878 orgs, 1221 leaders; interlude: max counter 24, 36 leaders (148), 35 orgs (f10 15, f9 -119)
+battle 6 Malver4: turn 17, column 2 (Minor Victory), vp 1042/314 -> campaign end
+== PENINSU_1
+battle 1 7Pines: turn 30, column 5 (Major Victory), vp 656/2751 -> next Mech5; army 530 orgs, 656 leaders; interlude: max counter 34, 55 leaders (415), 26 orgs (f10 19, f9 -42)
+battle 2 Mech5: turn 15, column 3 (Draw), vp 271/303 -> next Gain4; army 878 orgs, 1221 leaders; interlude: max counter 13, 24 leaders (141), 20 orgs (f10 3, f9 -44)
+battle 3 Gain4: turn 13, column 3 (Draw), vp 833/815 -> next Savage3; army 878 orgs, 1221 leaders; interlude: max counter 10, 78 leaders (678), 14 orgs (f10 6, f9 11)
+battle 4 Savage3: turn 15, column 4 (Minor Victory), vp 244/594 -> next Glen4; army 878 orgs, 1221 leaders; interlude: max counter 34, 21 leaders (110), 20 orgs (f10 11, f9 -11)
+battle 5 Glen4: turn 15, column 3 (Draw), vp 388/700 -> next Malver3H; army 878 orgs, 1221 leaders; interlude: max counter 27, 24 leaders (98), 20 orgs (f10 12, f9 -54)
+battle 6 Malver3H: turn 15, column 5 (Major Victory), vp 118/870 -> campaign end
+== SHILOH_0
+battle 1 ShiloD1: turn 26, column 3 (Draw), vp 944/1056 -> next ShiloD2; army 364 orgs, 437 leaders; interlude: max counter 18, 103 leaders (903), 23 orgs (f10 7, f9 -15)
+battle 2 ShiloD2: turn 25, column 5 (Major Defeat), vp -140/672 -> campaign end
+== SHILOH_1
+battle 1 ShiloD1: turn 26, column 3 (Draw), vp 944/1056 -> next ShiloD2; army 364 orgs, 437 leaders; interlude: max counter 18, 103 leaders (903), 23 orgs (f10 7, f9 -15)
+battle 2 ShiloD2: turn 25, column 5 (Major Victory), vp -140/672 -> campaign end
+== VALLEY_0
+battle 1 KernH: turn 23, column 1 (Major Victory), vp 1758/146 -> next McDl1; army 231 orgs, 249 leaders; interlude: max counter 22, 17 leaders (138), 10 orgs (f10 10, f9 -13)
+battle 2 McDl1: turn 17, column 3 (Draw), vp 899/933 -> next FtRoy2H; army 266 orgs, 293 leaders; interlude: max counter 8, 24 leaders (149), 15 orgs (f10 4, f9 -16)
+battle 3 FtRoy2H: turn 23, column 1 (Major Victory), vp 1867/426 -> next Winc1; army 309 orgs, 357 leaders; interlude: max counter 8, 10 leaders (49), 10 orgs (f10 0, f9 -16)
+battle 4 Winc1: turn 24, column 3 (Draw), vp 1705/2560 -> next Cross2H; army 309 orgs, 357 leaders; interlude: max counter 34, 65 leaders (321), 61 orgs (f10 28, f9 -195)
+battle 5 Cross2H: turn 19, column 2 (Minor Victory), vp 2352/607 -> next PRep2; army 344 orgs, 414 leaders; interlude: max counter 14, 15 leaders (91), 11 orgs (f10 6, f9 -3)
+battle 6 PRep2: turn 15, column 3 (Draw), vp 801/959 -> campaign end
+== VALLEY_1
+battle 1 KernH: turn 23, column 1 (Major Defeat), vp 1758/146 -> next McDl1; army 231 orgs, 249 leaders; interlude: max counter 22, 17 leaders (138), 10 orgs (f10 10, f9 -13)
+battle 2 McDl1: turn 17, column 3 (Draw), vp 902/927 -> next FtRoy2H; army 266 orgs, 293 leaders; interlude: max counter 8, 24 leaders (149), 13 orgs (f10 4, f9 -19)
+battle 3 FtRoy2H: turn 23, column 1 (Major Defeat), vp 1867/426 -> next Winc1; army 309 orgs, 357 leaders; interlude: max counter 8, 10 leaders (49), 10 orgs (f10 0, f9 -16)
+battle 4 Winc1: turn 24, column 3 (Draw), vp 1421/1782 -> next Cross2H; army 309 orgs, 357 leaders; interlude: max counter 31, 62 leaders (337), 57 orgs (f10 27, f9 -194)
+battle 5 Cross2H: turn 19, column 2 (Minor Defeat), vp 2376/725 -> next PRep2; army 344 orgs, 414 leaders; interlude: max counter 14, 17 leaders (95), 12 orgs (f10 5, f9 -4)
+battle 6 PRep2: turn 15, column 3 (Draw), vp 819/953 -> campaign end
+== VICKS_0
+battle 1 VNav3h: turn 25, column 3 (Draw), vp 0/0 -> next Ggulf3h; army 786 orgs, 953 leaders; interlude: max counter 0, 20 leaders (180), 0 orgs (f10 0, f9 0)
+battle 2 Ggulf3h: turn 11, column 1 (Major Victory), vp 236/-6 -> next Ray1; army 1667 orgs, 3202 leaders; interlude: max counter 11, 15 leaders (76), 16 orgs (f10 4, f9 -36)
+battle 3 Ray1: turn 14, column 1 (Major Victory), vp 383/0 -> next Jack1; army 1667 orgs, 3203 leaders; interlude: max counter 0, 14 leaders (126), 0 orgs (f10 0, f9 0)
+battle 4 Jack1: turn 26, column 2 (Minor Victory), vp 853/413 -> next Champ2; army 1667 orgs, 3212 leaders; interlude: max counter 22, 26 leaders (148), 21 orgs (f10 9, f9 -26)
+battle 5 Champ2: turn 25, column 3 (Draw), vp 919/1083 -> next Vicks3; army 1671 orgs, 3219 leaders; interlude: max counter 20, 69 leaders (450), 39 orgs (f10 9, f9 -117)
+battle 6 Vicks3: turn 15, column 1 (Major Victory), vp 5263/872 -> next 2Vicks1; army 1671 orgs, 3219 leaders; interlude: max counter 12, 49 leaders (351), 17 orgs (f10 10, f9 -2)
+battle 7 2Vicks1: turn 18, column 1 (Major Victory), vp 3966/894 -> next 3Vicks1; army 1671 orgs, 3219 leaders; interlude: max counter 28, 118 leaders (693), 71 orgs (f10 30, f9 -183)
+battle 8 3Vicks1: turn 25, column 4 (Minor Defeat), vp 2176/5760 -> campaign end
+== VICKS_1
+battle 1 VNav3h: turn 25, column 3 (Draw), vp 0/0 -> next Ggulf3h; army 786 orgs, 953 leaders; interlude: max counter 0, 20 leaders (180), 0 orgs (f10 0, f9 0)
+battle 2 Ggulf3h: turn 11, column 1 (Major Defeat), vp 236/-6 -> next Ray1; army 1667 orgs, 3202 leaders; interlude: max counter 11, 15 leaders (76), 16 orgs (f10 4, f9 -36)
+battle 3 Ray1: turn 14, column 1 (Major Defeat), vp 383/0 -> campaign end
+== WILDERN_0
+battle 1 Wilder2H: turn 50, column 3 (Draw), vp 3143/4484 -> campaign end
+== WILDERN_1
+battle 1 Wilder2H: turn 50, column 3 (Draw), vp 3143/4484 -> campaign end

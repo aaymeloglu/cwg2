@@ -155,12 +155,31 @@ int roadFollowId(const ScenarioMap& map, const TransFxTable& transFx, int fromHe
     return 0;
 }
 
-// 00415520(U, D, S), the hexside test 00414e30 runs before 00415680 (414e9e; bytes 415520..41567f). A
-// .TMD row with col 1 > 0 on D admits a land unit and refuses a naval one (41555b..4155ab). Otherwise,
-// with d the direction from D toward S (00474650 order), D's +0x78 code (MapHex::u12) is split into
-// its seven digits and the two at the table 0x4edc48[d] = {(6,1), (1,2), (2,3), (3,4), (4,5), (5,6)}
-// are read: the step is refused when neither equals the mover's naval flag (1 naval, 0 land; 415636..
-// 415672). Not adjacent: the original asserts (0x5f0); here it refuses. Flee only for now; moveCost lacks it (#232).
+// 00414e30's road loop (414ee8..415099), the same arithmetic on Move (+0x10) and Flee (+0x1c): when
+// 00415200 (roadFollowId) finds a road or rail id, the column is zeroed and, over the ids of D's word
+// without Stream (0x20) and River (0x40) (414f09..414f49), 00414b30 (41505c) adds the row's Contig when
+// the row is the road's and its Contig is neither 0 nor 888, or 2 for any row whose Contig is 888 (the
+// Abatis overlay). A total below 1 restores `seed` (41508c..415099). So an abatis on a road costs the
+// road's Contig + 2, and a road row whose own Contig is 888 gives 2. No road id: `seed`.
+int roadFoldedCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TerrFxTable& terrFx, const TransFxTable& transFx, int fromHexId, int toHexId, int seed) {
+    const int roadId = roadFollowId(map, transFx, fromHexId, toHexId);
+    if (roadId <= 0) return seed;
+    constexpr uint32_t kStreamBit = 0x20, kRiverBit = 0x40;
+    const MapHex* toHex = hexAt(map, toHexId);
+    const int unitClass = unitClassOf(unit, unitTypes);
+    int folded = 0;
+    for (const int id : terrFxIdsForMask(uint32_t(toHex->u2) & ~(kStreamBit | kRiverBit), transFx)) {
+        const TerrFxRow* row = terrFx.find(id, unitClass, unit.formation);
+        if (!row) continue;  // the original asserts on a missing row (0x560)
+        if (id == roadId && row->contig != 0 && row->contig != 888)
+            folded += row->contig;
+        else if (row->contig == 888)
+            folded += 2;
+    }
+    return folded < 1 ? seed : folded;
+}
+
 // The hex's .TMD row has column 1 > 0: 00415520 admits only a land unit (41555b..4155ab), 00415680
 // refuses a naval one and admits a land one.
 bool terrainModBarsNaval(const ScenarioMap& map, const MapHex& hex) {
@@ -170,6 +189,12 @@ bool terrainModBarsNaval(const ScenarioMap& map, const MapHex& hex) {
     return mod.size() > 1 && mod[1] > 0;
 }
 
+// 00415520(U, D, S), the hexside test 00414e30 runs before 00415680 (414e9e; bytes 415520..41567f). A
+// .TMD row with col 1 > 0 on D admits a land unit and refuses a naval one (41555b..4155ab). Otherwise,
+// with d the direction from D toward S (00474650 order), D's +0x78 code (MapHex::u12) is split into
+// its seven digits and the two at the table 0x4edc48[d] = {(6,1), (1,2), (2,3), (3,4), (4,5), (5,6)}
+// are read: the step is refused when neither equals the mover's naval flag (1 naval, 0 land; 415636..
+// 415672). Not adjacent: the original asserts (0x5f0); here it refuses.
 bool hexsideAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map, int fromHexId,
                    int toHexId) {
     const MapHex* toHex = hexAt(map, toHexId);
@@ -245,55 +270,21 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     const TerrainEffectSum s =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);
     if (!s.resolved) return kBlockedMoveCost;
+    // 00414e30 runs the hexside test 00415520 (414e9e) before 00415680; a refusal zeroes Move (#232).
+    if (!hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId)) return kBlockedMoveCost;
 
-    // Pin step 1's own `Move = max(Move, 0)` clamp, then step 2's [1,19]
-    // legality gate (FUN_00415680's Move-range check) -- narrower than the
-    // pre-Stage-10 "> 0 or blocked" reading this function carried through
-    // Stage 9 (movement.h's own citation on both): a seed of 20+ is real
-    // shipped data too and is blocked exactly like a non-positive one.
+    // 00415680's Move range check (004156cd..004156f3): the seed must be in [1, 19]. Its coast ladder is
+    // not applied to ordinary moves (movement.h, step 2).
     const int seed = std::max(s.total, 0);
     if (seed < 1 || seed > 19) return kBlockedMoveCost;
-    // Not ported here (#232): 00414e30 runs the hexside test 00415520 before this range check
-    // (hexsideAdmits; fleeStepCost applies it).
 
-    int cost = seed;
+    // The road loop (#233), shared with fleeStepCost.
+    int cost = roadFoldedCost(unit, unitTypes, map, terrFx, transFx, fromHexId, toHexId, seed);
+
+    // Climb (415192..4151c6): when Move is nonzero and D is higher than S, the difference is added;
+    // descending is free. An unresolved hex skips the term.
     const MapHex* toHex = hexAt(map, toHexId);
     const MapHex* fromHex = hexAt(map, fromHexId);
-
-    // Pin steps 3-4: road-following only applies between two hexes
-    // `directionToward` actually finds adjacent (roadFollowId returns 0 otherwise -- e.g.
-    // executeMove's very first step, whose `fromHexId` IS the unit's real
-    // origin and so is always adjacent to the first path hex; a caller that
-    // passes an unrelated `fromHexId` simply gets no road term, matching
-    // the original's own D/S-adjacency precondition for FUN_00415200).
-    if (const int roadId = roadFollowId(map, transFx, fromHexId, toHexId); roadId > 0) {
-        // Same (id, class, formation) lookup terrainEffectSum's own
-        // resolution walk uses (unitClassOf). A
-        // resolved id with no row here is "never invent a missing
-        // row's cost" (moveCost's longstanding contract, unchanged)
-        // -- treated as no road, the seed stands.
-        const int unitClass = unitClassOf(unit, unitTypes);
-        if (unitClass >= 0) {
-            if (const TerrFxRow* row = terrFx.find(roadId, unitClass, unit.formation)) {
-                // Pin step 4: Contig REPLACES the seed (0 = "no
-                // override", seed stands; 888/Abatis = flat seed+2
-                // either way, TerrFxRow::contig's own citation).
-                // #233: the original's loop (00414b30) also adds 2 for ANY Abatis (888) row of D, so an
-                // abatis on a road costs Contig + 2, and an 888 road row gives 2, not seed + 2. fleeStepCost
-                // folds as the original; this function does not yet.
-                if (row->contig == 888)
-                    cost = seed + 2;
-                else if (row->contig != 0)
-                    cost = row->contig;
-            }
-        }
-    }
-
-    // Pin step 7: climb, applied AFTER any road override (the pin's own
-    // ordering -- "if Move != 0 && D.elev > S.elev"). Descending is free.
-    // Both hexes must resolve; an unresolved fromHex (synthetic-test
-    // placeholder, out-of-bounds) skips the term rather than inventing an
-    // elevation delta.
     if (cost != 0 && toHex && fromHex && toHex->elevGrid > fromHex->elevGrid) {
         cost += toHex->elevGrid - fromHex->elevGrid;
     }
@@ -312,10 +303,7 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
 // reading the weapon's +0x8c). Then, in order:
 //   - 00415520 (414e9e) and 00415680 with flag 0 (414ec8, Move in 1..19 plus the coast ladder) must
 //     admit D, else Move and Flee are 0 (414ea3 / 414ed2 -> 4151dc..4151e6). Attack keeps the seed whatever happens.
-//   - The road loop when 00415200 (414ee8) finds a road: Flee is zeroed, then for each id of
-//     D's word without Stream and River (414f09..414f49) 00414b30 (41505c) adds that row's Contig to Flee when the
-//     row is the road's and Contig is neither 0 nor 888, or 2 when Contig is 888 (any row: the Abatis
-//     overlay on a road). A total below 1 restores the seed (41508c..415099).
+//   - The road loop when 00415200 (414ee8) finds a road (roadFoldedCost, shared with moveCost).
 //   - ZOC (fourth argument 0, 41509e..41515d): both S and D enemy ZOC, and the live MP below UNITTYPE
 //     MP or D more than one hex from the unit's own hex (00434080 from +0x8c, 4150c4; 415148..415154), zero Flee.
 //   - An enemy on D zeroes Flee (41517a..41518d).
@@ -335,22 +323,7 @@ FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, 
         !arrivalTerrainAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId))
         return out;
 
-    int flee = seed.total;
-    if (const int roadId = roadFollowId(map, transFx, fromHexId, toHexId); roadId > 0) {
-        constexpr uint32_t kStreamBit = 0x20, kRiverBit = 0x40;  // stripped at 414f09..414f40
-        const MapHex* toHex = hexAt(map, toHexId);
-        const int unitClass = unitClassOf(unit, unitTypes);
-        int folded = 0;
-        for (const int id : terrFxIdsForMask(uint32_t(toHex->u2) & ~(kStreamBit | kRiverBit), transFx)) {
-            const TerrFxRow* row = terrFx.find(id, unitClass, unit.formation);
-            if (!row) continue;  // the original asserts on a missing row (0x560)
-            if (id == roadId && row->contig != 0 && row->contig != 888)
-                folded += row->contig;
-            else if (row->contig == 888)
-                folded += 2;
-        }
-        flee = folded < 1 ? seed.total : folded;
-    }
+    int flee = roadFoldedCost(unit, unitTypes, map, terrFx, transFx, fromHexId, toHexId, seed.total);
 
     if (isZocHex(state, unit.side, fromHexId, unitTypes, map) && isZocHex(state, unit.side, toHexId, unitTypes, map)) {
         const std::optional<int> fullMp = configuredUnitFullMp(unit, unitTypes);
