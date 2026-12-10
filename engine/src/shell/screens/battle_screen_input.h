@@ -279,8 +279,9 @@ public:
     bool chargeRowSet(int side) const {
         return (side == 0 || side == 1) && chargeRowSet_[size_t(side)];
     }
-    // Drops the armed flag for `side` and nothing else, the row included: the
-    // melee ladder's disarming refusal rungs (rejectLadderRefusal, #153). Also
+    // Drops the armed flag for `side` and nothing else; the row keeps its state.
+    // Callers: the melee ladder's disarming refusal rungs (rejectLadderRefusal,
+    // #153), toggleCharge's disarm, and resetCharge. Also
     // pushes the cleared state into hud_ (the mode icon's render mirror,
     // battle_hud.h's setChargeArmed).
     void clearChargeArmed(int side) {

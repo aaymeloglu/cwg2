@@ -2391,8 +2391,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             return;
         }
         // The Command Tent button, ButtonBar2's zone 0x35a (0048a110): 004869b0(1) heads the
-        // window's WM_LBUTTONDOWN, so during an AI half the click is refused silently, before the
-        // button sound (#246). It does not test g_CampaignSideFlag, unlike menu command 0x9c74.
+        // window's WM_LBUTTONDOWN, so a refused click is silent and plays no button sound (#246).
+        // The port reads 004869b0(1) as panelClicksRefused(), every AI half; the original's
+        // g_LocalPlayerSide stays 0 in single-player, so it refuses only side 1's (#252, a ruling).
+        // It does not test g_CampaignSideFlag, unlike menu command 0x9c74.
         // An open tent pauses the AI's tick (update()'s overlay_ gate) until closed.
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
             if (panelClicksRefused()) return;

@@ -6701,7 +6701,7 @@ of `00491760`), `491420` (2), `491447` (2), `491471` (result of `00464a70`),
 | 9 | `4914b7..4914e7` | only if `local_4 == 1` and code 0: `r = 0048ab80(unit, DAT_004f9ed4, target, 1)` (mode 1, Q4); `r == -1` or `004748a0(r, target) == 0` | −1 | — |
 
 The four `DAT_004f4924` clears (rungs 1, 4, 5, 6) are the only refusal writes of the flag; codes 1, 3,
-6 and −1 (and a −1 whose 0x65 prompt is declined) keep it armed for the retry. Ported (Stage 47, #153)
+6 and −1 (a −1 reaches 00490330 only once its 0x65 prompt is declined) keep it armed for the retry. Ported (Stage 47, #153)
 as `refusalDisarmsCharge`, applied by the shell's `rejectLadderRefusal`; the port-only gates and stale
 rejections keep it too.
 

@@ -87,8 +87,10 @@ header column N only while columns 0..N−1 are non-empty. Corpus (the 182
 numeric rows): columns 0..18 are never empty (0..16 also checked in
 `re/export/stage42-evidence/pins-armory-logic.md` §2), so cases 0..0x12 are
 exact. Columns 19..36 (`CanSee`, `Can't See`, the range bands `0`..`15`) are
-empty in 118..173 rows each, so cases 0x13..0x24 hold "token N", which is
-column N only in a row with no earlier empty cell. Stores read from the
+empty in 118..176 rows each, so cases 0x13..0x24 hold "token N", which is
+column N only in a row with no earlier empty cell. Only truly empty cells
+collapse: a space-only cell (columns 20 and 27..33 have some) is a token and
+keeps its place. Stores read from the
 bytes:
 
 | Offset | Case | Header | Store |

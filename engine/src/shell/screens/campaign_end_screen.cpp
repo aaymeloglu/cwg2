@@ -18,7 +18,7 @@ constexpr Rect kUpArrow{22, 78, 27, 35};
 constexpr Rect kDownArrow{22, 386, 27, 35};
 // 0x4eb278: the arrow sprites cut from the 0x5f3dc4 sheet (MOUSE01.LBM, re/notes/av.md), 25x33 each:
 // up, up pressed, down, down pressed. The widgets name sprites 0 and 2; +0x24 selects the pressed cut
-// between WM_LBUTTONDOWN and the button-up or leave (004484d0, 00448400), which the port does not draw.
+// between WM_LBUTTONDOWN and the button-up (kind 5's handler 004484d0), which the port does not draw.
 // A disabled widget is not drawn from the sheet: 00448210 -> 00448380 copies its rect back from the
 // backbuffer [0x5f4164] the art was decoded into (00401c10, 004d8b90), so it shows the painting (#198).
 constexpr Rect kUpSprite{17, 314, 25, 33};

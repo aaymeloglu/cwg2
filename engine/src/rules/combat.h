@@ -537,7 +537,7 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // confirmed-dead status); by `orders::commitManualRally`'s own 'Y'/'B' pair
 // (`+= rollsUsed*4`, `input_ApplyRallyCommand`/`input_ApplyRallyFailCommand`'s
 // shared effect, orders.md's own citation, Stage 10 Task 11); and, as of
-// Stage 11 Task 4, by `resolveAttack`'s own `AttackOptions::charge` path
+// Stage 11 Task 4, by `resolveAttack`'s own the accepted Charge (`AttackOptions::eligibility.charge == ChargeIntent::kAccepted`) path
 // (`+= opts.chargeRolls` on `units[0]`, `0044d2b0:29-30`'s own attack-command
 // subtype-3/HTHCF writer -- the unit-zero pricing quirk lands here too, per
 // that field's own citation). Those three writers are ported. Stage 14 T1
@@ -1145,10 +1145,10 @@ struct AttackResult {
     // corrected cross-term derivation); both can land positive at once.
     int attackerMoraleChange = 0;
     int defenderMoraleChange = 0;
-    // Stage 11 Task 4: echo of `AttackOptions::charge`, but only ever true
-    // when the charge actually applied its own debit -- a ranged/short
-    // dispatch clears the flag at wrapper entry (`0048e740:38-39`/
-    // `0048dee0:34-35`, `AttackOptions::charge`'s own citation), so a
+    // Stage 11 Task 4: echo of the accepted Charge (`AttackOptions::eligibility.charge ==
+    // ChargeIntent::kAccepted`), but only ever true when the charge actually applied its own
+    // debit -- a ranged/short dispatch clears the flag at wrapper entry (`0048e740:38-39`/
+    // `0048dee0:34-35`, AttackOptions' own Charge citation), so a
     // charge requested against a Range>1/Range==1 attacker leaves this
     // false with no side effects, matching the original's own unconditional
     // zero. `chargeCost` is the POSITIVE magnitude debited from

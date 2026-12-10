@@ -819,3 +819,19 @@ TEST_CASE("00464ca0: the hex-free head of 00464a70, readiness gate then threshol
         CHECK_FALSE(ready(3, 0, 221, 296));  // n 300: 1.2, not above
     }
 }
+
+// #153: every refusal code on both ladders. Only 00491260's four stores to [0x4f4924] disarm
+// (4912c9 night, 491416 / 49143d code 2, 491477 codes 5 and 7); 00490430 never writes it.
+TEST_CASE("#153: refusalDisarmsCharge, every code on both ladders", "[charge-153]") {
+    using R = AttackRefusal;
+    const R all[] = {R::kNone,     R::kNoPath,        R::kNotWorthy,  R::kNoSupply,   R::kChargeRefused,
+                     R::kChargeNoSupply, R::kChargeLosingHeart, R::kLimbered, R::kOutOfReach,
+                     R::kLineOfFire, R::kNight,       R::kNoSafeFallback};
+    for (const R code : all) {
+        CAPTURE(int(code));
+        const bool melee = code == R::kNight || code == R::kNotWorthy || code == R::kChargeRefused ||
+                           code == R::kChargeLosingHeart;
+        CHECK(refusalDisarmsCharge(LadderKind::kMelee, code) == melee);
+        CHECK_FALSE(refusalDisarmsCharge(LadderKind::kRanged, code));
+    }
+}

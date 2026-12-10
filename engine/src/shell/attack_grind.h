@@ -89,7 +89,7 @@ struct GrindRequest {
     std::optional<int> attackerRosterId;  // nullopt: the nearest living enemy
     int attacks = 1;
     uint32_t seed = 1;
-    // --grind-charge: every attack is a Charge (AttackOptions::charge, chargeRolls 0, so the
+    // --grind-charge: every attack is a Charge (eligibility.charge = kAccepted, chargeRolls 0, so the
     // unit-zero price is 0); the supply bypass covers the melee ladder's rung 8.
     bool charge = false;
 };

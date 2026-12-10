@@ -69,7 +69,7 @@ ScenarioSet makeChargeSet(Fixture& fx, int chargerMen, int defenderMen) {
     return set;
 }
 
-// Three-unit setup for `resolveAttack`'s own `AttackOptions::charge` tests
+// Three-unit setup for `resolveAttack`'s own the accepted Charge (`AttackOptions::eligibility.charge == ChargeIntent::kAccepted`) tests
 // below (Stage 11 Task 4): index 0 is the PRICING-REFERENCE unit (side/
 // position irrelevant to combat -- `resolveAttack` debits/credits THIS
 // unit's own `men`/`historyStat`, never the actual charger, per the
@@ -491,7 +491,7 @@ TEST_CASE("[INV] planCharge is pure -- state is byte-identical before/after, and
 }
 
 // ---------------------------------------------------------------------------
-// resolveAttack -- AttackOptions::charge [RE 0044d2b0:24-32, 00491260:78-84,
+// resolveAttack -- the accepted Charge (eligibility.charge == kAccepted) [RE 0044d2b0:24-32, 00491260:78-84,
 // 0048e740:38-39, 0048dee0:34-35; the melee exchange-2 gate is spec B10]
 // (Stage 11 Task 4)
 // ---------------------------------------------------------------------------
