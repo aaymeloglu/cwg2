@@ -73,8 +73,8 @@ struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;
     // The hex 00498be0's search found whenever `retreated` is true, else -1; the unit walks toward it
-    // (`walked`). The Retreat clip reads its terrain (av.md: "0048be0's retreat clip uses... the
-    // freshly-computed retreat hex"; Rout/Surrender/Destroy use the static pre-combat hex).
+    // (`walked`). The port's Retreat clip reads its terrain; the original's (498f58..498f61) reads
+    // g_ComboDefenderHex [0x519e70] instead (#279).
     int destinationHexId = -1;
     // The found branch's 0045c1e0 had a path and moved the unit (#266). False when the flee flood found no
     // path to `destinationHexId`: the unit keeps its hex and no Rout voice plays (45c3e0).
