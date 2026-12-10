@@ -515,7 +515,7 @@ test at `497bcd` always takes the Deserted add (`497c03`) and the Surrendered ad
 keeps the pairs in `LossTotals::deserted` (Deserted) and `LossTotals::eliminated` (Surrendered); the older
 `0x5e066c` / `0x5f4184` ties were wrong.
 
-**Port status.** Ending Time is ported (Stage 52, #257): `endingTimeLine` (`gamedata/turn_schedule.h`)
+**Port status.** Ending Time is ported (Stage 52, #257): `turnDateText` (`gamedata/turn_schedule.h`)
 steps the date with `turnDateAtTurn`, the one port of `004704a0`/`00470510`, which the Armory's year also reads.
 The Turn and Ending Time rows are drawn on the casualty report only. The stepped date is a day past the .SCF's
 last date in 7PINES, JONES1-5 and STONES1-5, which cross a month end

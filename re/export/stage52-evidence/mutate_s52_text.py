@@ -32,11 +32,15 @@ MUTANTS = {
     "month-wrap-day-0": (A, [(TS, "        d.day = 1;\n", "        d.day = 0;\n")]),
     "step-total-times": (A, [(TS, "    for (int n = turn - 1; n > 0; --n) {\n", "    for (int n = turn; n > 0; --n) {\n")]),
     "day-not-plus-1": (F, [(TS, "std::to_string(d.day + 1)", "std::to_string(d.day)")]),
-    "year-base-1860": (F, [(TS, "std::to_string(1861 + d.yearIndex)", "std::to_string(1860 + d.yearIndex)")]),
+    "year-table-shifted": (F, [(TS, "std::to_string(kYears[d.yearIndex])", "std::to_string(kYears[d.yearIndex] - 1)")]),
+    "year-unbounded-index": (F, [(TS, "d.yearIndex >= 0 && d.yearIndex < 6", "d.yearIndex >= 1 && d.yearIndex < 6")]),
     "time-wrong-column": (F, [(TS, "fieldStr(t, size_t(d.slot), 0)", "fieldStr(t, size_t(d.slot), 1)")]),
     "footer-both-modes": (F, [(REP, "    if (inputs_.mode == ReportMode::kMidBattle) {\n", "    if (true) {\n")]),
-    "casualty-report-no-ending": (F, [(BATTLE, "    in.endingTime = endingTimeLine(ctx.paths, model_.set.info, totalTurns);\n", "")]),
-    "ending-not-drawn": (F, [(REP, "    f.drawText(fb, kLabelX, y + kRowPitch / 2 + kRowPitch, endingTimeLine_, ink);\n", "")]),
+    "casualty-report-no-date": (F, [(BATTLE, "    in.endingDate = ending.date;\n", "")]),
+    "casualty-report-no-time": (F, [(BATTLE, "    in.endingTime = ending.time;\n", "")]),
+    "ending-not-drawn": (F, [(REP, "    f.drawText(fb, kLabelX, y + kRowPitch / 2 + kRowPitch * 3 / 2, endingTimeLine_, ink);\n", "")]),
+    "ending-gap-one-pitch": (F, [(REP, "y + kRowPitch / 2 + kRowPitch * 3 / 2,", "y + kRowPitch / 2 + kRowPitch,")]),
+    "ending-label-wording": (F, [(REP, '"Ending Time : " + inputs_.endingTime + " on "', '"Ending Time: " + inputs_.endingTime + " on "')]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

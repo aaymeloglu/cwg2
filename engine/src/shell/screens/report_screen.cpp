@@ -190,7 +190,7 @@ void ReportScreen::buildRows() {
     // unless the phase is 0x3dc; gameplay.md §4's capture shows them, §11's endgame capture does not).
     if (inputs_.mode == ReportMode::kMidBattle) {
         turnLine_ = "Turn " + std::to_string(inputs_.turn) + " of " + std::to_string(inputs_.totalTurns);
-        endingTimeLine_ = inputs_.endingTime;
+        endingTimeLine_ = "Ending Time : " + inputs_.endingTime + " on " + inputs_.endingDate;
     }
 
     // The endgame headline is the grade's own perspective-correct sentence
@@ -307,7 +307,8 @@ void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     // The casualty report's footer: Turn X of Y, then Ending Time (both "" on the endgame report).
     f.drawText(fb, kLabelX, y + kRowPitch / 2, turnLine_, ink);
-    f.drawText(fb, kLabelX, y + kRowPitch / 2 + kRowPitch, endingTimeLine_, ink);
+    // 004306e0 draws Turn at y 0x15e and Ending Time at 0x17c: 30 px, a row pitch (0x14) and a half.
+    f.drawText(fb, kLabelX, y + kRowPitch / 2 + kRowPitch * 3 / 2, endingTimeLine_, ink);
 }
 
 }  // namespace cwg2

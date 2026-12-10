@@ -590,7 +590,9 @@ void BattleScreen::openCommandTent(AppContext& ctx) {
 void BattleScreen::openCasualtyReport(AppContext& ctx, OverlayTransition returnTo) {
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
     ReportInputs in = buildReportInputs(ReportMode::kMidBattle, totalTurns);
-    in.endingTime = endingTimeLine(ctx.paths, model_.set.info, totalTurns);
+    const TurnDateText ending = turnDateText(ctx.paths, model_.set.info, totalTurns);
+    in.endingTime = ending.time;
+    in.endingDate = ending.date;
     auto rep = std::make_unique<ReportScreen>(std::move(in));
     // `returnTo`: the tent entry route (gameplay.md §4: reached FROM the tent)
     // reopens the tent; the menu-bar entry passes kClose to return to battle.

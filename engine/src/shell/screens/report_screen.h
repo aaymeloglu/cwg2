@@ -58,9 +58,10 @@ struct ReportInputs {
     // ui_ComputeTotalTurns(), the same pair state_CheckBattleEnd grades on.
     int turn = 1;
     int totalTurns = 1;
-    // "Ending Time : %s on %s" (string id 232), the last turn's time and date
-    // (gamedata/turn_schedule.h endingTimeLine). Mid-battle only.
+    // "Ending Time : %s on %s" (string id 232): the last turn's time and date
+    // (gamedata/turn_schedule.h turnDateText). Mid-battle only.
     std::string endingTime;
+    std::string endingDate;
 
     // The graded SIDE (0=Confederate, 1=Union) -- the player's own
     // perspective. Selects the endgame win/defeat backdrop art; the row

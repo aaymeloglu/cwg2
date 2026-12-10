@@ -55,13 +55,14 @@ int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int 
     return ((info.firstTurn.hour + steps) % numTurns + numTurns) % numTurns;
 }
 
-TurnDate turnDateAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, int turn) {
+namespace {
+
+// 004704a0 / 00470510 over a loaded TURNTIME (its row count is g_NumTurns [0x7d0cec]).
+TurnDate stepTurnDate(const ScenarioInfo& info, int turn, int numTurns) {
     // 004704a0 (bytes 4704a0..470507) copies the first date [0x4ec1ac] and steps it turn - 1 times with
-    // 00470510 (bytes 470510..470570): slot + 1; at g_NumTurns ([0x7d0cec], TURNTIME's rows) slot 0 and
-    // day + 1; when day reaches monthDays[month] ([0x4ed108]) day := 1, not 0 (47053f), and month + 1;
-    // past 11 month 0 and year + 1.
+    // 00470510 (bytes 470510..470570): slot + 1; at g_NumTurns slot 0 and day + 1; when day reaches
+    // monthDays[month] ([0x4ed108]) day := 1, not 0 (47053f), and month + 1; past 11 month 0 and year + 1.
     static constexpr int kMonthDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    const int numTurns = static_cast<int>(loadTurnTimeTable(paths).rows.size());
     TurnDate d{.month = info.firstTurn.month - 1,
                .day = info.firstTurn.day - 1,
                .yearIndex = info.firstTurn.year - 1861,  // gamedata/scenario.cpp toYear's base
@@ -80,22 +81,34 @@ TurnDate turnDateAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, in
     return d;
 }
 
+}  // namespace
+
+TurnDate turnDateAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, int turn) {
+    return stepTurnDate(info, turn, static_cast<int>(loadTurnTimeTable(paths).rows.size()));
+}
+
 int yearIndexAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, int turn) {
     return turnDateAtTurn(paths, info, turn).yearIndex;
 }
 
-std::string endingTimeLine(const GameDataPaths& paths, const ScenarioInfo& info, int totalTurns) {
+TurnDateText turnDateText(const GameDataPaths& paths, const ScenarioInfo& info, int turn) {
+    // The month names at 0x4ed018 (0x14-byte rows) and the years at 0x4ed138, both read in 004306e0
+    // (430b0a..430b2a). An index off either table reads neighbouring data in the original; no .SCF reaches
+    // one, and the port leaves that part blank.
     static constexpr const char* kMonthNames[12] = {"January", "February", "March",     "April",
                                                     "May",     "June",     "July",      "August",
                                                     "September", "October", "November", "December"};
-    const TurnDate d = turnDateAtTurn(paths, info, totalTurns);
+    static constexpr int kYears[6] = {1861, 1862, 1863, 1864, 1865, 40000};
     const Table t = loadTurnTimeTable(paths);
-    // An index off either table reads neighbouring data in the original; no .SCF reaches one (port bound).
-    const std::string time =
-        d.slot >= 0 && static_cast<size_t>(d.slot) < t.rows.size() ? fieldStr(t, size_t(d.slot), 0) : "";
+    const TurnDate d = stepTurnDate(info, turn, static_cast<int>(t.rows.size()));
+    TurnDateText out;
+    // The time is the TURNTIME row's text column (0x7d0d10 + 0x14 * slot).
+    if (d.slot >= 0 && static_cast<size_t>(d.slot) < t.rows.size()) out.time = fieldStr(t, size_t(d.slot), 0);
+    // "%s %d, %d" (0x4f10d0): month name, day + 1, year.
     const std::string month = d.month >= 0 && d.month < 12 ? kMonthNames[d.month] : "";
-    return "Ending Time : " + time + " on " + month + " " + std::to_string(d.day + 1) + ", " +
-           std::to_string(1861 + d.yearIndex);
+    const std::string year = d.yearIndex >= 0 && d.yearIndex < 6 ? std::to_string(kYears[d.yearIndex]) : "";
+    out.date = month + " " + std::to_string(d.day + 1) + ", " + year;
+    return out;
 }
 
 std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int scheduleIndex) {

@@ -50,8 +50,9 @@ cross-references (unit→org/unittype/weapon/leader) into array indices.
 | `SPREAD/*.TXT` | `loader_ReadSpreadTables` `004a0de0` (+ `004a10e0` tileinfo) | confirmed | reads all 13 tables; per-table parsers named below (spread.md) |
 | `Data.dat` | `loader_ReadDataDat` `0047f660` | confirmed | Parse.c; `[Campaign]`/`[Battle]` sections (data-dat.md) |
 
-**Key matching and `description=` (Stage 52, #278).** The INI readers match each key case-sensitively at
-column 0 of an `fgets` line from a file opened `"rt"`, and take the value as the rest of the line, untrimmed.
+**Key matching and `description=` (Stage 52, #278).** The `.SCF`, `.CMP` and `.MPF` readers (`00471f80`,
+`00471c30`, `004a6980`, `004a08f0`) match each key case-sensitively at column 0 of an `fgets` line from a file
+opened `"rt"`, and take the value as the rest of the line, untrimmed (`Data.dat`'s `0047f660` is not pinned).
 `description=` is the one repeated key: `00471f80` (`4720b2..472101`, into `+0x46`), `00471c30` (`471d62..`,
 `+0x46`) and `004a6980` (`4a6b6a..4a6bbf`, `+0xec`) strcat each value with no separator and then strip `\n`.
 The shipped lines are fixed-width chunks that split words ("35,000 poo" + "rly-trained"), so the port

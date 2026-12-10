@@ -67,11 +67,14 @@ TurnDate turnDateAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, in
 // five STONES battles cross a year (Dec 31 1862, turn 26 is 1863).
 int yearIndexAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
 
-// The casualty report's "Ending Time : %s on %s" (string 232; 004306e0 430a9f..430b5d): the date of the
-// last turn, turnDateAtTurn(totalTurns), as the TURNTIME row's time text (0x7d0d10 + 0x14 * slot) and
-// "%s %d, %d" (0x4f10d0) of the month name, day + 1 and the year. BULL1: "Ending Time : 19:00 on July 22,
-// 1861".
-std::string endingTimeLine(const GameDataPaths& paths, const ScenarioInfo& info, int totalTurns);
+// turnDateAtTurn as 004306e0 prints it for the casualty report's Ending Time (430aaf..430b5d, with turn =
+// the total): the TURNTIME row's time text and "%s %d, %d" of the month name, day + 1 and the year (table
+// 0x4ed138). BULL1's last turn: {"19:00", "July 22, 1861"}.
+struct TurnDateText {
+    std::string time;
+    std::string date;
+};
+TurnDateText turnDateText(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
 
 // The per-turn-advance ambience CUE row: TURNTIME.TXT's own column-2 raw
 // value (0..3) at `scheduleIndex`, translated into a gamedata/soundfx.h
