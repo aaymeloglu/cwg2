@@ -644,8 +644,10 @@ void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
 
 void BattleScreen::openHospitalReport(AppContext& ctx) {
     // 0x9cd9 sets [0x4fe538] = 1 and enters 0x3d8 (4d238f..4d2399). 004013b0 reads g_CampaignSideFlag's
-    // "%s%d.txt", the file the last interlude's 004ab480 wrote; the port keeps that text in
-    // CampaignRun::report, which the campaign save carries. Before the first interlude it is empty.
+    // "%s%d.txt", the file the last interlude's 004ab480 wrote. DEVIATION (#287, deviations.md row 31):
+    // that file is outside the original's save, so it can be another playthrough's report; the port keeps
+    // the text in CampaignRun::report, which the campaign save carries. Before the first interlude it is
+    // empty.
     const std::string& text = ctx.campaign->report.text[size_t(campaignSideFlag())];
     auto report = std::make_unique<HospitalReportScreen>(text);
     // Done (00401000 cmd 3 with [0x4fe538] set) leaves through 004ddd40 back to the battle: kClose
