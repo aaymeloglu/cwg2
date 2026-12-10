@@ -14,6 +14,7 @@ WIDGET = "engine/src/ui/widget.cpp"
 HUD = "engine/src/shell/screens/battle_hud.cpp"
 END = "engine/src/shell/screens/campaign_end_screen.cpp"
 BATTLE = "engine/src/shell/screens/battle_screen.cpp"
+LIST = "engine/src/shell/ui_widget_list.cpp"
 
 F = "[stage52]"
 
@@ -37,6 +38,7 @@ MUTANTS = {
     "group-right-release-delivered": (F, [(WIDGET, GROUP_UP, GROUP_UP.replace("            if (e.rightButton) return false;\n", ""))]),
     "hud-right-release-ends-drag": (F, [(HUD, HUD_UP, "    if (e.type == UiEvent::MouseUp) {\n")]),
     "hud-right-press-drags": (F, [(HUD, HUD_RPRESS, "        if (false && minimapRect_.contains(e.x, e.y)) {\n")]),
+    "list-right-release-delivered": (F, [(LIST, "    if (e.rightButton) return kNone;\n", "")]),
     # #270: 004015f0 0x201 only
     "end-right-click-leaves": (F, [(END, END_GATE, "    if (e.type != UiEvent::MouseDown) return;\n")]),
     # #279: 498f58 queues the defender's clip on [0x519e70]; 498b38 the attacker's on the placed hex
