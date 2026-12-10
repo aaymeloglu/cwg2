@@ -34,6 +34,36 @@ std::string readQuotedStr(const IniDoc& sec, const std::string& key) {
     return v.size() >= 2 && v.front() == '"' && v.back() == '"' ? v.substr(1, v.size() - 2) : v;
 }
 
+// A multi-line text as one INI value (the reader is line-based and trims): quoted, with backslash, line
+// breaks and tabs escaped. readEscapedStr inverts it; an unknown escape keeps its character.
+std::string escapedStr(const std::string& s) {
+    std::string out = "\"";
+    for (char ch : s) {
+        switch (ch) {
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default: out += ch; break;
+        }
+    }
+    return out + "\"";
+}
+std::string readEscapedStr(const IniDoc& sec, const std::string& key) {
+    const std::string v = readQuotedStr(sec, key);
+    std::string out;
+    out.reserve(v.size());
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i] != '\\' || i + 1 == v.size()) {
+            out += v[i];
+            continue;
+        }
+        const char e = v[++i];
+        out += e == 'n' ? '\n' : e == 'r' ? '\r' : e == 't' ? '\t' : e;
+    }
+    return out;
+}
+
 // Versions 1 and 2 load too: version 1's removed keys are ignored as unknown keys, and
 // restoreBattle completes what either lacks.
 bool supportedSaveVersion(int version) {
@@ -521,7 +551,9 @@ void writeCampaign(std::ostringstream& out, const CampaignSave& c) {
         << "vp=" << c.vp[0] << "," << c.vp[1] << "\n"
         << "atbattleend=" << boolStr(c.atBattleEnd) << "\n"
         << "armyorgs=" << c.army.orgs.size() << "\n"
-        << "armyleaders=" << c.army.leaders.size() << "\n";
+        << "armyleaders=" << c.army.leaders.size() << "\n"
+        << "reporttext0=" << escapedStr(c.reportText[0]) << "\n"
+        << "reporttext1=" << escapedStr(c.reportText[1]) << "\n";
     writeNumberedSections(out, "campaignbattle", c.history, writeCampaignBattle);
     writeNumberedSections(out, "armyorg", c.army.orgs, writeArmyOrg);
     writeNumberedSections(out, "armyleader", c.army.leaders, writeArmyLeader);
@@ -540,6 +572,9 @@ CampaignSave parseCampaign(const IniDoc& root) {
     readPairInto(sec, "wounded", c.wounded);
     readPairInto(sec, "vp", c.vp);
     c.atBattleEnd = readBool(sec, "atbattleend", false);
+    // Stage 51 (#193), under version 7 with no bump: absent in an older file, read as empty.
+    c.reportText[0] = readEscapedStr(sec, "reporttext0");
+    c.reportText[1] = readEscapedStr(sec, "reporttext1");
     c.army.orgs = parseNumberedSections<OrgRecord>(root, "armyorg", readCount(root, sec, "armyorgs"), parseArmyOrg);
     c.army.leaders =
         parseNumberedSections<LeaderRecord>(root, "armyleader", readCount(root, sec, "armyleaders"), parseArmyLeader);

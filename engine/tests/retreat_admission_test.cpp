@@ -265,6 +265,9 @@ TEST_CASE("Shipped HQ 2001/550 deployed on open Grass retreats, not surrenders",
         CHECK(out.retreat.retreated);
         CHECK_FALSE(out.retreat.destroyed);
         CHECK(out.retreat.destinationHexId == 103);  // d = 1, first probe SW 103
+        // #266: the retreat's flee walk tests 00415680 on Flee too (mode 1), so Move 0 does not stop it.
+        CHECK(out.retreat.walked);
+        CHECK(state.units[0].hexId == 103);
         CHECK(state.units[0].men == 100);
     }
 }

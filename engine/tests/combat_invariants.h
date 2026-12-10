@@ -168,11 +168,15 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]
 
     // ---- A1 conservation: every man removed is fully accounted for ----
+    // A removed unit's residual strength lands in losses.eliminated (Men Surrendered) or losses.deserted
+    // (Men Deserted): 00498be0's trapped branch picks by adjacency (498d4b / 498dbd).
     const long elimDelta = long(after.losses.eliminated[0] - before.losses.eliminated[0]) +
-                           (after.losses.eliminated[1] - before.losses.eliminated[1]);
+                           (after.losses.eliminated[1] - before.losses.eliminated[1]) +
+                           (after.losses.deserted[0] - before.losses.deserted[0]) +
+                           (after.losses.deserted[1] - before.losses.deserted[1]);
     // [INV] men lost == casualty ROLE totals (applyCasualtySeverity decrements, which feed
-    // defender/attackerCasualties one-for-one) + a destroyed unit's residual strength (which
-    // lands in losses.eliminated). Dropping any casualty breaks this equality.
+    // defender/attackerCasualties one-for-one) + a destroyed unit's residual strength (above).
+    // Dropping any casualty breaks this equality.
     // The totals also hold 0048f7a0's trapped-strength add (#93), which removes no men; take it out.
     const long shotLosses = long(result.defenderCasualties - result.defenderTrappedStrength) +
                             (result.attackerCasualties - result.attackerTrappedStrength);
@@ -427,6 +431,7 @@ inline void assertStateInvariants(const BattleState& before, const BattleState& 
     CHECK(ge2(after.losses.killed, before.losses.killed));                  // [INV] cumulative totals only grow
     CHECK(ge2(after.losses.wounded, before.losses.wounded));                // [INV]
     CHECK(ge2(after.losses.eliminated, before.losses.eliminated));          // [INV]
+    CHECK(ge2(after.losses.deserted, before.losses.deserted));              // [INV]
     CHECK(ge2(after.losses.leadersKilled, before.losses.leadersKilled));    // [INV]
     CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]
     for (const LeaderState& l : after.leaders) {

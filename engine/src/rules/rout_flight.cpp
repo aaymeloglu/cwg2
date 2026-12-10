@@ -191,7 +191,7 @@ int stopHexAlongPath(const BattleState& state, int unitIdx, std::span<const int>
 // 00498000(unit, path, n, 1): c = Flee, else Attack when Flee is 0 (4980fa..49810d).
 int fleeStopHex(const BattleState& state, int unitIdx, std::span<const int> path, int mp, const RuleTables& t) {
     const PathStepCost cost = [&](int from, int to, int live) {
-        const FleeStepCost e = fleeStepCost(state, unitIdx, from, to, live, t);
+        const FleeStepCost e = fleeStepCost(state, unitIdx, from, to, live, t, FleeMode::kRoutFlight);
         return e.flee != 0 ? e.flee : e.attack;
     };
     return stopHexAlongPath(state, unitIdx, path, mp, cost, /*fleeFlag=*/true, t);
@@ -244,7 +244,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
         return out;
     }
 
-    const FleeReach reach = floodFleeRange(state, unitIdx, kDecisionFloodBudget, t, attack);  // 497865
+    const FleeReach reach = floodFleeRange(state, unitIdx, kDecisionFloodBudget, t, attack, FleeMode::kRoutFlight);  // 497865
     const FleeDecision decision = decideFleeTarget(state, unitIdx, reach, t);       // C..F
 
     // The no-path removal (497b45..497c91), half start only (497b38): inside an attack a unit with no
@@ -253,9 +253,11 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
         if (side == noticeSide(state)) out.notices.push_back({kRoutNoPathId, kNoticeTitleId, 2, side});
         const int supply = unit.supply;  // 497bc3 / 497bc5
         unit.supply = 0;
+        // Men Deserted (497c03, 0x7d0f90): g_AttackInProgress is clear here (497b38), so 497bcd always
+        // skips the Men Surrendered add (497be8).
         // DEVIATION (#226, original defect, not ported): 497c03 adds roster record `side`'s men
-        // (unit[side].+0xbc); the port adds this unit's, to 00498be0's tally.
-        state.losses.eliminated[size_t(side)] += unit.men;
+        // (unit[side].+0xbc); the port adds this unit's.
+        state.losses.deserted[size_t(side)] += unit.men;
         // 497c21, behind [0x4f9ef8] == 0. Port bound: [0x4f9ef8] is the last 0048e740's stale friendly-fire
         // flag, taken as 0 at half start. 00494750(unit, supply, 1, 2, mode): the supply, and Weapon Cost x
         // trunc(men/2), on the men before the zero.
@@ -284,7 +286,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     // #165) at its default 1, and the fog test (4b76f6..4b772c) as passing.
     refreshUnitMorale(state, unitIdx, t);
     // 497d68: 0045c1e0(unit, stop, 0, 1, 0) re-floods from the flight MP and walks its own path to the stop.
-    if (stop != kNoFleeTarget && stop != unit.hexId) walkFleePath(state, unitIdx, stop, t, attack);
+    if (stop != kNoFleeTarget && stop != unit.hexId) walkFleePath(state, unitIdx, stop, t, attack, FleeMode::kRoutFlight);  // 497d68
     unit.attackedFromDir = {};  // 004946c0 (497d71)
     if (attack) {
         // 497d98..497dad: the whole supply to the enemy, not gated on [0x4f9ef8].

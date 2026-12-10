@@ -120,17 +120,16 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     MapHex::u2 (hex +0xc; Stage 14 Lane D),
 //     sums every decomposed id's own Move (the port's pre-Stage-10 model,
 //     now CONFIRMED correct for the seed step -- pin Headline 2 point 1:
-//     "Move/Form/Attack/Flee/... all +=" for every resolved id), then
-//     clamped to `max(seed, 0)`.
-//  2. LEGALITY: first 00415520, the hexside test (414e9e; hexsideAdmits,
-//     shared with fleeStepCost, #232): a land unit may not cross a side of D
+//     "Move/Form/Attack/Flee/... all +=" for every resolved id).
+//  2. LEGALITY (stepAdmits, shared with fleeStepCost): first 00415520, the
+//     hexside test (414e9e; #232): a land unit may not cross a side of D
 //     whose two digits of MapHex::u12 facing S are both water, unless D's
-//     .TMD row has column 1 > 0. Then `FUN_00415680`'s Move range check: the
-//     seed must be in [1, 19] inclusive, else kBlockedMoveCost (a seed of
-//     20+ is real shipped data too, e.g. some Unlimbered-formation rows).
-//     `FUN_00415680`'s coast ladder (the 7-digit u12 pattern, mainly gating
-//     naval classes 11/12) is ported in `retreatAdmits`/`arrivalTerrainAdmits`
-//     and `fleeStepCost`; moveCost still does not apply it.
+//     .TMD row has column 1 > 0. Then 00415680 (414ec8) with flag 0: the
+//     seed's Move must be in [1, 19] inclusive (a seed of 20+ is real
+//     shipped data too, e.g. some Unlimbered-formation rows), and D must
+//     pass the coast ladder on its 7-digit u12 (#258; coastLadderAdmits,
+//     4156fd..): every step refuses ENTERING a hex the ladder refuses, not
+//     just stopping on it. Either refusal gives kBlockedMoveCost.
 //  3. ROAD-FOLLOWING (pin step 3, `FUN_00415200(D, S)`): `directionToward
 //     (toHexId, fromHexId)` finds the direction FROM D TOWARD S (nullopt
 //     for a non-adjacent pair: no road-following then; step 2's hexside test
@@ -165,7 +164,7 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 // Retreat-candidate ADMISSION reads Flee via `retreatAdmits` (#37), never
 // this function. The Flee column's PARALLEL treatment in 00414e30 (the
 // executor's useFlee slot) is `fleeStepCost` (Stage 44); the two share the
-// hexside test and the road loop, and only fleeStepCost applies the coast ladder.
+// legality (stepAdmits) and the road loop.
 //
 // Final result: `cost > 0 ? cost : kBlockedMoveCost` -- kBlockedMoveCost
 // semantics are preserved everywhere a prior stage's caller already relied
@@ -623,11 +622,21 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Rule
 
 // ---- The rout flight's movement (Stage 44, #45; pins-rout-target.md §3-§4) ----
 //
-// 0045e520(unit, 0, budget, 0, flee=1): the flee flood. Dense tables indexed by hexId (col*100+row),
+// Which 0045c1e0 caller a flee walk is (pins: re/export/stage51-evidence/pins-s51-rules.md P4, P5). The
+// value is 0045c1e0's fifth argument; 0045d600 passes it on as 0045e520's mode, 0045e900 and the walk as
+// 00414e30's fourth argument.
+//   - kRoutFlight (0): 00497760's flight (497d68) and its decision flood (497865). Budget -1 (UNITTYPE
+//     MP), 00415680 on Move, ZOC zero on, the walk stops at MP - cost < 0 and debits.
+//   - kRetreat (1): 00498be0's retreat through 0044d710 (44d785). Budget 30 (45d608..45d610), 00415680
+//     on Flee (414ea9..414ec8), no ZOC zero (41509e; 45c52f), no MP stop or debit (45c5d7, 45c608 /
+//     45c620); the 1 -> 0 MP collapse (45c659..45c66a) still runs.
+enum class FleeMode { kRoutFlight, kRetreat };
+
+// 0045e520(unit, 0, budget, mode, flee=1): the flee flood. Dense tables indexed by hexId (col*100+row),
 // like the original's 0x529350 (+0 cost, +0xc predecessor): cost 99999 = unreachable, pred -1 = none.
 // The origin's entry is cost 0 with itself as predecessor (0045e340's sixth argument for the seed is
-// the origin, 45e68a). `budget` is 1000 for 00497760's decision flood or -1 for the executor's own
-// (UNITTYPE full MP).
+// the origin, 45e68a). `budget` is 1000 for 00497760's decision flood, -1 for the flight's executor
+// (UNITTYPE full MP), or 30 for the retreat's executor (0045d600, 45d610).
 struct FleeReach {
     std::vector<int> cost;
     std::vector<int> pred;
@@ -644,24 +653,25 @@ struct FleeAttackHexes {
     int defenderHex = -1;
 };
 FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
-                         std::optional<FleeAttackHexes> attack);
-// 00414e30(U, D=to, S=from, 0)'s Flee (+0x1c) and Attack (+0x18) entries for one step, as 00498000
+                         std::optional<FleeAttackHexes> attack, FleeMode mode);
+// 00414e30(U, D=to, S=from, mode)'s Flee (+0x1c) and Attack (+0x18) entries for one step, as 00498000
 // reads them; `mp` is the live MP the ZOC test reads (00498000 debits it as it walks). The ZOC
-// distance is measured from the unit's own hex (+0x8c).
+// distance is measured from the unit's own hex (+0x8c). kRetreat: 00415680 on Flee and no ZOC test.
 struct FleeStepCost {
     int flee = 0;
     int attack = 0;
 };
 FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int mp,
-                          const RuleTables& tables);
+                          const RuleTables& tables, FleeMode mode);
 // 0045d650 over a FleeReach: the path from `fromHexId` to `toHexId`, start excluded; empty = none, or
 // `toHexId == fromHexId` (the original's n == 1, path[0] the start).
 std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId);
-// 0045c1e0(unit, stop, 0, useFlee=1, 0): the executor's own flee flood (budget -1, UNITTYPE MP; the
-// ZOC operand is the unit's MP as stored, the flight MP), the path to `stopHexId` from it, walked with
-// the executor's flee step rules. `attack` as for floodFleeRange. Returns the hex the unit ends on. No
-// undo, no dugIn clear (not 0044d4e0), no movedThisHalf, no board exit.
+// 0045c1e0(unit, stop, 0, useFlee=1, mode): the executor's own flee flood (the flight: budget -1,
+// UNITTYPE MP, the ZOC operand the unit's MP as stored; the retreat: budget 30), the path to `stopHexId`
+// from it, walked with the executor's flee step rules in `mode`. `attack` as for floodFleeRange. Returns
+// the hex the unit ends on: its own when there is no path. No undo, no dugIn clear (not 0044d4e0), no
+// movedThisHalf, no board exit.
 int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables,
-                 std::optional<FleeAttackHexes> attack);
+                 std::optional<FleeAttackHexes> attack, FleeMode mode);
 
 }  // namespace cwg2

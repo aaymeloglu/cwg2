@@ -40,6 +40,8 @@ namespace cwg2 {
 // saved men as the start.
 // Stage 44 adds fleemode= (+0xe4) and fleetarget= (+0xe8) the same way and drops the never-set fleeing=;
 // a file without them reads (0, 99999), and an older build ignores them.
+// Stage 51 adds [campaign] reporttext0=/reporttext1= (CampaignSave::reportText) the same way: a file
+// without them shows an empty in-battle Hospital Report.
 inline constexpr int kSaveFormatVersion = 7;
 inline constexpr int kFirstArmySaveVersion = 7;
 inline constexpr int kFirstSaveFormatVersion = 1;

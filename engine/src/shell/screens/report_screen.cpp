@@ -157,14 +157,13 @@ void ReportScreen::buildRows() {
     // DEAD CR pipeline's single combined leadersLost tally -- battle_state.h's
     // own directive ("Task 13's report screen should prefer these two").
     rows_.push_back({"Leaders Killed", l.leadersKilled[0], l.leadersKilled[1]});   // id 225
-    rows_.push_back({"Leaders Wounded", l.leadersWounded[0], l.leadersWounded[1]});  // id 649
-    rows_.push_back({"Men Deserted", l.deserted[0], l.deserted[1]});         // id 226, CONFIRMED
-    // "Men Surrendered" (id 227): a CONFIRMED source, not a proxy -- combat
-    // set 3 (LossTotals::eliminated, _DAT_005f4184/4188, state.md:525) is the
-    // per-side surrender tally. The original bookkeeps surrender AS a form of
-    // elimination in this same counter (battle_state.h / combat.md: "not a
-    // fourth counter"), so the member is named for the mechanism (`eliminated`)
-    // while THIS report row is its pinned "Men Surrendered" consumer.
+    rows_.push_back({"Leaders Wounded", l.leadersWounded[0], l.leadersWounded[1]});  // id 405 (cache slot 406)
+    // Men Deserted (226) reads [0x7d0f90] and Men Surrendered (227) [0x7d0f98] (004306e0, 430950..4309a0).
+    // Their live writers (state.md report table; pins-s51-reports.md §1): 00498be0's trapped branch adds the
+    // unit's men to Surrendered when the attack came from an adjacent hex (498d4b) and to Deserted otherwise
+    // (498dbd); 00497760's no-path removal adds to Deserted (497c03; its Surrendered add 497be8 is dead).
+    // The port keeps them in LossTotals::deserted and LossTotals::eliminated.
+    rows_.push_back({"Men Deserted", l.deserted[0], l.deserted[1]});
     rows_.push_back({"Men Surrendered", l.eliminated[0], l.eliminated[1]});
     // Supply Captured (0x7d0fa0) and Weapon Cost Captured (0x7d0fa8; pins-armory-logic §1.1). Both are
     // written in battle by 00494750: the supply arm (4947a8, Stage 43 #210; pins-supply.md §3.1) and the

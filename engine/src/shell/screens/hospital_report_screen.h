@@ -3,6 +3,7 @@
 // Stage 40 (campaign PR 2) lane D: the Field Hospital Recovery Report, 0x3d8 (re/export/stage40-evidence/
 // pins-interlude.md §4; re/export/stage39-evidence/pins-screens.md §2.5).
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,8 +23,8 @@ namespace cwg2 {
 // WM_PAINT draws the art, the enabled widgets (004480f0) and the human side's report text (00401560 →
 // 004d5ee0) from the scroll line down. The arrows (kind 5) step the text one line (cmds 1/2) on the
 // press and repeat while held; done (kind 0, cmd 3) acts on the button-up inside it, playing sample 3
-// and calling continueAfterHospitalReport (UiWidgetList). The window has no click handler of its own:
-// a click off the widgets does nothing.
+// and calling continueAfterHospitalReport (UiWidgetList), or the in-battle open's callback (setOnDone).
+// The window has no click handler of its own: a click off the widgets does nothing.
 class HospitalReportScreen : public Screen {
 public:
     explicit HospitalReportScreen(std::string text);
@@ -35,6 +36,10 @@ public:
     void render(AppContext&, IndexedFramebuffer&) override;
 
     const std::string& text() const { return text_; }
+    // The battle menu's open (0x9cd9, [0x4fe538] = 1): done (00401000 cmd 3) clears the flag and leaves
+    // through 004ddd40 back to the battle, with no growth and no Armory. The callback replaces
+    // continueAfterHospitalReport.
+    void setOnDone(std::function<void(AppContext&)> cb) { onDone_ = std::move(cb); }
 
     // The widgets (0x4eb1f8 arrows, 0x4eb1d0 done) and the text's paint rect 0x4eb248, (71,45)-(622,429).
     static Rect upArrowRect();
@@ -72,6 +77,7 @@ private:
     std::optional<IndexedImage> sprites_;  // MOUSE01.LBM (the 0x5f3dc4 sheet)
     std::optional<FontAtlas> font_;        // [0x5f4128]
     SoundFxTable soundFx_;                 // SOUNDFX.TXT, for sample 3 (Butpress)
+    std::function<void(AppContext&)> onDone_;
 };
 
 // The GamePhase::HospitalReport factory case (main.cpp and the menu-flow e2e share it): the human

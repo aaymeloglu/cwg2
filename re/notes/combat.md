@@ -1212,20 +1212,24 @@ different things and coexist:
    and set 3 (its side elimination tally) at once. **The same set 3 globals
    also receive a defender's SURRENDERED strength** (Stage 6 Task 3 —
    `combat_DefenderSurrenderCheck`, see below): surrender is bookkept as a
-   form of elimination, not a fourth counter.
-4. **Per-side desertion tally — NEW (Stage 6 Task 3, ANSWERED).**
-   Confederate `_DAT_005e066c`, Union `_DAT_005e0670`. Written only by
-   `combat_DefenderDesertionCheck` (CR 0x23), keyed by side, the whole
-   deserting unit's remaining strength. This is almost certainly the
-   casualty report's dedicated "Men Deserted" row (gameplay.md) — distinct
-   from set 3's "Men Surrendered"-feeding elimination tally, even though
-   both surrender and desertion share one trigger function (below).
+   form of elimination, not a fourth counter. No report row reads it.
+4. **Per-side desertion tally.** Confederate `_DAT_005e066c`, Union
+   `_DAT_005e0670`. Written only by `combat_DefenderDesertionCheck` (CR 0x23,
+   dead on the live path, below), keyed by side, the whole deserting unit's
+   remaining strength. No report row reads it.
+
+The casualty report's Men Deserted and Men Surrendered rows read `0x7d0f90` and
+`0x7d0f98` (`004306e0`), not sets 3 and 4. Their live writers are `00498be0`'s
+trapped branch (Surrendered from an adjacent attack hex, `498d4b`; Deserted
+otherwise, `498dbd`) and `00497760`'s no-path removal (Deserted, `497c03`); the
+port keeps them in `LossTotals::eliminated` and `LossTotals::deserted` (Stage 51,
+#227; state.md report table).
 
 So: set 1 = this-attack role totals (rowed), set 2 = per-side battle report
-totals (killed/wounded, ANSWERED), set 3 = per-side "units wiped out"
-subset of set 2 that ALSO catches surrendered units, set 4 = per-side
-desertion tally (NEW). Only set 1 is a per-combat counter; sets 2-4 are
-cumulative per-side.
+totals (killed/wounded, ANSWERED), set 3 = per-side "units wiped out" subset
+of set 2 that also catches surrendered units, set 4 = per-side desertion
+tally. Only set 1 is a per-combat counter; sets 2-4 are cumulative per-side.
+Sets 3 and 4 feed no report row.
 
 ## Surrender & desertion — one shared trigger, ANSWERED (Stage 6 Task 3)
 

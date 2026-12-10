@@ -104,6 +104,13 @@ the mode-2 target hex, 99999 for none). The original's `.SAF` writes them as `.u
 (0, 99999). The same stage drops the per-unit `fleeing=` key, a flag nothing ever set; an older file's key is
 ignored as unknown.
 
+Stage 51 adds `reporttext0=` and `reporttext1=` to `[campaign]` under version 7, with no bump: each side's text
+of the last hospital report (`004ab480`'s `%s%d.txt`), which the battle menu's Hospital Report (`0x9cd9`)
+shows during the next battle. Each is one line in double quotes with `\\`, `\n`, `\r` and `\t` escaped. A file
+without them reads empty texts, as an older build that ignores them shows an empty report; nothing else reads
+the text. The same stage splits trapped and fleeing losses between `men_deserted=` and `men_surrendered=`
+(#227); an older file's `men_surrendered=` holds both and loads as it is.
+
 `[session] night=` records the day/night art flag at save time. Since Stage 36 (#146)
 the file parser still reads it into `SaveGame::night`, but the restore does not use it:
 the battle takes its art from the saved turn's TURNTIME row, so an older save whose key

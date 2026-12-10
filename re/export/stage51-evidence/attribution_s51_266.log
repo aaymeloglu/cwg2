@@ -1,0 +1,13 @@
+ATLANTA_0 battles=4: first difference at event 18020
+  old: <end>
+  new: <end>
+  new-run retreats off the one-step path up to it:
+1
+   RETREAT t49 u98 3418 found 3518 steps=2
+  old flagged events up to it:
+633
+   AI t54 s1 u101 3120 -> 3523 range=1 refused=1
+   AI t54 s1 u103 3518 -> 3722 range=1 refused=1
+  decision old: AI t54 s1 u111 4502 -> 4101 range=15 refused=0
+  decision new: AI t54 s1 u111 4502 -> 4101 range=15 refused=0
+  range only old: []  only new: []  cost changed: []
