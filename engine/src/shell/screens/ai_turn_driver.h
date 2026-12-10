@@ -14,6 +14,19 @@
 
 namespace cwg2 {
 
+// The hex of `range` (a move range: hex id -> cost) nearest `toHex`, at a distance in [minDist, maxDist];
+// nullopt if none. Equally near hexes go to the one nearest `tieHex`, then to the lowest hex id (#267), so
+// the pick does not depend on the map's iteration order. A stable stand-in until #230: the two driver
+// fallbacks that use it (closestReachableHexToward, tryRelocate) have no scan order in the original to
+// copy. The DRL funnel walks toward its target through 00498000 (#230) and repositions through 00435700.
+// The executor's 0x75 follow-up ai_DrlFindFallbackHex (004780d0, a ring scan in direction order) is dead:
+// g_AiOrderResult's only writer 00477660 is called only from 00483e50 (4841e7) with its message id, and no
+// 00483e50 call passes 0x75; FUN_004c3570 is the legacy executor 004c0be0's twin. The hex id
+// alone is no neutral key: a one-hex ring tie then always goes one column west, and the AI's armies drift
+// apart (Stage 54 evidence, re/export/stage54-evidence/).
+std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
+                                     int maxDist, int tieHex);
+
 // Stage 7 Task 14: the AI turn driver. Ports ai.md's two nested loops --
 // `ai_ProcessTurn`/`ai_DrlProcessTurn`'s ONE-order-per-idle-tick executor
 // (`ai.md "Entry points"/"Half-turn pacing"`) sitting on top of Task 13's
@@ -81,14 +94,12 @@ namespace cwg2 {
 //     "adjacent to the target", the reading `ai_DrlFindAdjacentFreeHex`'s own
 //     name and the 0x4c executor-arm's IDENTICAL "5 candidate hexes around
 //     the (blocked) target" shape both support. JUDGED, cited.
-//   - 0x75 (abort-and-relocate): ring outward (radius 1, then 2) from the
-//     UNIT'S OWN current hex for a reachable (devMoveRangePtr) hex and MOVE
-//     there. ai.md's own text says this ALSO "re-issue[s] as Attack(3)
-//     there", which this port does NOT replicate literally -- blindly
-//     re-attacking from an unverified hex would defeat "abort", and the
-//     trigger condition ("unit judged too weak") reads as a genuine
-//     retreat/reposition, not a second attack attempt. JUDGED, cited
-//     divergence, not a silent narrowing.
+//   - tryRelocate, a port stand-in with no live counterpart: move to a
+//     reachable (devMoveRangePtr) hex 1-2 out from the UNIT'S OWN current
+//     hex. On this path the original walks toward the target through
+//     00498000 or queues a Dig-In (00476e60 case 3; #230); the executor's
+//     0x75 relocation (ai_DrlFindFallbackHex 004780d0) is dead (ai.md 0x75
+//     row, Stage 54).
 // If NEITHER follow-up finds a legal action, the order falls back to
 // devIssueDigIn() (ai.md: the funnel's own move-path-failure fallback
 // "queues a fresh Dig-In(4) order").
@@ -280,19 +291,6 @@ namespace cwg2 {
 // map recomputes it (handleEvent's own MouseMove branch, battle_screen.cpp,
 // is itself gated on `!aiControlsCurrentSide()` so it never stomps this
 // hint back mid-half in the other direction).
-// The hex of `range` (a move range: hex id -> cost) nearest `toHex`, at a distance in [minDist, maxDist];
-// nullopt if none. Equally near hexes go to the one nearest `tieHex`, then to the lowest hex id (#267), so
-// the pick does not depend on the map's iteration order. A stable stand-in until #230: the two driver
-// fallbacks that use it (closestReachableHexToward, tryRelocate) have no scan order in the original to
-// copy. The DRL funnel walks toward its target through 00498000 (#230) and repositions through 00435700.
-// The executor's 0x75 follow-up ai_DrlFindFallbackHex (004780d0, a ring scan in direction order) is dead:
-// g_AiOrderResult's only writer 00477660 is called only from 00483e50 (4841e7) with its message id, and no
-// 00483e50 call passes 0x75; FUN_004c3570 is the legacy executor 004c0be0's twin. The hex id
-// alone is no neutral key: a one-hex ring tie then always goes one column west, and the AI's armies drift
-// apart (Stage 54 evidence, re/export/stage54-evidence/).
-std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
-                                     int maxDist, int tieHex);
-
 class AiTurnDriver {
 public:
     // MAX_AI_ORDERS, ai.md line ~41/74 ("assert num_of_ai_orders <=
@@ -428,7 +426,8 @@ private:
     void dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex, bool selected = false);
     // 0x72 analog: try attacking one of targetHex's own 6 neighbors.
     bool tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex);
-    // 0x75 analog: ring outward from the unit's own hex for a reachable move; ties toward targetHex.
+    // Port stand-in (no live counterpart; the original walks through 00498000 or digs in, #230; 0x75 is
+    // dead): move to a reachable hex 1-2 out from the unit's own; ties toward targetHex.
     bool tryRelocate(AppContext& ctx, int unitIdx, int targetHex);
     // ai.md's own 0x4c shape: -1 (no-op) if already at targetHex, else the
     // least-distant free candidate among {targetHex} + its 6 neighbors.

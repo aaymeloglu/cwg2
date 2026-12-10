@@ -410,9 +410,10 @@ bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx, int targetHex) {
     const auto* range = screen_.devMoveRangePtr();
     if (!range) return false;
 
-    // The nearest reachable hex 1 or 2 hexes out [RE ai.md 0x75: "rings outward (1-2 hexes) for a free
-    // legal hex"]; ties to the one nearest the order's target, then the lowest hex id (nearestHexInRange,
-    // #267).
+    // A port stand-in with no live counterpart: on this path the original walks toward the target through
+    // 00498000 or queues a Dig-In (00476e60 case 3, 00476e60.c:296-357; #230), and the executor's 0x75
+    // relocation (004780d0) is dead (ai.md 0x75 row). Moves to the nearest reachable hex 1 or 2 hexes out;
+    // ties to the one nearest the order's target, then the lowest hex id (nearestHexInRange, #267).
     const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2, targetHex);
     return best && issueMove(*best / 100, *best % 100).ok;
 }

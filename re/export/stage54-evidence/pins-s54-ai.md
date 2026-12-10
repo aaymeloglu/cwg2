@@ -14,13 +14,13 @@ for rel32 calls and abs32 references. Ghidra decompiles under `re/export/decomp/
   the first second-ring hex `00475a20` admits, else the last free first-ring hex. That branch is dead:
   `g_AiOrderResult`'s only writer `00477660` (default arm `4777d1` for 0x71/0x72/0x75, jump table `477828`
   decoded) has one caller, `00483e50` at `4841e7`, passing `00483e50`'s own message id; of the 218 calls to
-  `00483e50` none pushes 0x75 (every first argument is an immediate in 0x63..0x78 without 0x75, bar one
-  register push that is 0x66 at `498b51`; a byte scan finds no `6a 75` within 0x30 before any of them).
+  `00483e50` none pushes 0x75 (every first argument is an immediate in 0x63..0x78 without 0x75; the one site
+  the windowed scan misdecoded, `498b53`, pushes `6a66` at `498b51`; a byte scan finds no `6a 75` within 0x30 before any of them).
   `FUN_004c3570` is the legacy executor `004c0be0`'s twin (it reads `g_UnitBattleData`). The DRL funnel
   instead queues order 8 after an attack when MP > 1 (`0x477473`), which repositions through
   `ai_DrlSelfRepositionUnit` `00435700`, one of #230's movers.
-- Ruling taken (issue text): ties go to the lowest hex id. That is `nearestHexInRange` in
-  `ai_turn_driver.cpp`.
+- The tie-break is the coordinator's ruling (b) below, not the issue text's hex id alone:
+  `nearestHexInRange` in `ai_turn_driver.cpp`.
 
 ## #116: order 0x47 and the 15 callers of `00476e60`
 
