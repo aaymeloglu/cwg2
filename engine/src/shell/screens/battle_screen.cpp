@@ -944,6 +944,18 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             if (const BattleUnit& u = model_.state.units[size_t(*model_.selectedUnit)]; BattleState::occupiesBoard(u))
                 centerCameraOnHex(u.hexId);
             break;
+        case menu_cmd::kDigIn:
+        case menu_cmd::kRestAndResupply:
+        case menu_cmd::kChangeFormation:
+            // 0x9c97 / 0x9c98 / 0x9c99 (004d03b0:413-438): 004869b0 and a selection, then the zone posted to
+            // ButtonBar1 (DAT_004feca0 = 0x355 / 0x356 / 0x357, WM_LBUTTONDOWN), so the item is its button:
+            // the same pre-check, feedback and order. The ladder's own message loop (004bc7c0) lets no
+            // menu command through, hence anyModalOpen.
+            if (aiControlsCurrentSide() || anyModalOpen()) break;
+            pressButtonBar1(command == menu_cmd::kDigIn             ? BattleHud::kDigInButtonIndex
+                            : command == menu_cmd::kRestAndResupply ? BattleHud::kRestButtonIndex
+                                                                    : BattleHud::kFormationButtonIndex);
+            break;
         default:
             // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
             break;
@@ -2118,7 +2130,9 @@ void BattleScreen::enter(AppContext& ctx) {
                     menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame,
                     // Stage 45: never greyed in the original (U4); the handlers carry the gates.
                     menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit, menu_cmd::kSkipUnit,
-                    menu_cmd::kCenterOnUnit})
+                    menu_cmd::kCenterOnUnit,
+                    // #273: likewise never greyed (only 004d03b0 names 0x9c97-0x9c99).
+                    menu_cmd::kDigIn, menu_cmd::kRestAndResupply, menu_cmd::kChangeFormation})
         menuBar_.setEnabled(cmd, true);
     // 0041f880: EnableMenuItem(0x9cd9, g_IsCampaignGame == 0) greys Hospital Report outside a campaign.
     menuBar_.setEnabled(menu_cmd::kHospitalReport, ctx.campaign.has_value());
@@ -2401,8 +2415,8 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // TextChar does anything here).
     if (e.type == UiEvent::TextChar) {
         // Accelerator table 107 (U2), unmodified keys: Next is `=`, N and numpad plus; Previous is `-`, P
-        // and numpad minus; Skip is S and Centre is C. The numpad keys arrive as the characters `+` and
-        // `-`. Each is its menu command, gates included.
+        // and numpad minus; Skip is S and Centre is C; Dig In D, Rest R, Change Formation F (#273). The
+        // numpad keys arrive as the characters `+` and `-`. Each is its menu command, gates included.
         switch (e.ch) {
             case '=': case '+': case 'n': case 'N':
                 dispatchMenuCommand(ctx, menu_cmd::kSelectNextUnit);
@@ -2416,18 +2430,17 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             case 'c': case 'C':
                 dispatchMenuCommand(ctx, menu_cmd::kCenterOnUnit);
                 return;
+            case 'd': case 'D':
+                dispatchMenuCommand(ctx, menu_cmd::kDigIn);
+                return;
+            case 'r': case 'R':
+                dispatchMenuCommand(ctx, menu_cmd::kRestAndResupply);
+                return;
+            case 'f': case 'F':
+                dispatchMenuCommand(ctx, menu_cmd::kChangeFormation);
+                return;
             default:
                 break;
-        }
-        if (!aiControlsCurrentSide()) {
-            if (e.ch == 'f' || e.ch == 'F') {
-                pressButtonBar1(BattleHud::kFormationButtonIndex);
-                return;
-            }
-            if (e.ch == 'r' || e.ch == 'R') {
-                pressButtonBar1(BattleHud::kRestButtonIndex);
-                return;
-            }
         }
         return;
     }

@@ -24,6 +24,7 @@
 
 using namespace cwg2;
 using cwg2::test::Harness;
+using cwg2::test::clickMenuItem;
 using cwg2::test::installMenuFont;
 using cwg2::test::pressDigIn;
 using cwg2::test::pressHudButton;
@@ -109,22 +110,7 @@ std::pair<int, int> centredScroll(const BattleScreen& s, int hexId) {
 std::pair<int, int> scrollOf(const BattleScreen& s) { return {s.camera()->scrollCol(), s.camera()->scrollRow()}; }
 
 // Clicks the Game Controls entry for `cmd` through the shown menu bar.
-void clickMenu(BattleScreen& s, Harness& h, int cmd) {
-    if (!s.menuBar().barVisible()) REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
-    const MenuBar& bar = s.menuBar();
-    for (int col = 0; col < int(bar.columns().size()); ++col) {
-        const auto& entries = bar.columns()[size_t(col)].entries;
-        for (int i = 0; i < int(entries.size()); ++i) {
-            if (entries[size_t(i)].command != cmd) continue;
-            const Rect head = bar.headerRect(col);
-            s.handleEvent(h.ctx, UiEvent::mouseDown(head.x + head.w / 2, head.y + head.h / 2));
-            const Rect r = bar.entryRect(col, i);
-            s.handleEvent(h.ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
-            return;
-        }
-    }
-    FAIL("no menu entry for the command");
-}
+void clickMenu(BattleScreen& s, Harness& h, int cmd) { REQUIRE(clickMenuItem(s, h.ctx, cmd)); }
 
 bool done(BattleScreen& s, int unitIdx) {
     for (const UnitCycle::Entry& e : BattleScreenTestApi::unitCycleForTest(s).entries())

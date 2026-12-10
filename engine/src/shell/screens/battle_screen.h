@@ -523,8 +523,8 @@ private:
     // (ButtonPressFlash). A refused press is silent and unflashed.
     // pressHudButton: the strip's click dispatch; false when the click is on no wired button.
     bool pressHudButton(const UiEvent& e);
-    // ButtonBar1's zone 0x355 / 0x356 / 0x357 (004bad20), from a click or the R and F keys (the
-    // accelerators' menu ids 0x9c97/8/9 post the zone to ButtonBar1, 004d03b0:413-438).
+    // ButtonBar1's zone 0x355 / 0x356 / 0x357 (004bad20), from a click, or from the menu items and the
+    // D, R and F keys (menu ids 0x9c97/8/9 post the zone to ButtonBar1, 004d03b0:413-438).
     void pressButtonBar1(int index);
     void startButtonPress(int index, ButtonPressFlash::Effect effect, bool classTwoDigIn = false);
     // update()'s share while a press is in flight: the clock, the sprite, then the action and the

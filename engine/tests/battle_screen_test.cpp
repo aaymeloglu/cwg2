@@ -74,6 +74,7 @@ using cwg2::test::clickConfedModeIcon;
 using cwg2::test::pressDigIn;
 using cwg2::test::pressHudButton;
 using cwg2::test::typeOrderKey;
+using cwg2::test::clickMenuItem;
 using cwg2::test::installMenuFont;
 using cwg2::test::readLines;
 using cwg2::test::linesWithPrefix;
@@ -3386,6 +3387,61 @@ TEST_CASE("#281 [RE 00476e60 476f22]: the computer's Dig In takes tier Full with
     REQUIRE(s.devIssueDigIn().ok);
     CHECK_FALSE(s.resupplyModalOpen());
     CHECK(s.model().state.units[0].supply == 8);
+}
+
+TEST_CASE("#273 [RE 004d03b0:413-438]: Game Controls > Dig In / Rest / Change Formation are enabled and each is "
+          "its ButtonBar1 button: the same flash and the same order", "[stage54]") {
+    for (const int cmd : {menu_cmd::kDigIn, menu_cmd::kRestAndResupply, menu_cmd::kChangeFormation}) {
+        CAPTURE(cmd);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel();
+        m.state.units[0].supply = 10;  // at Full Supply + 2: Dig In and Rest take tier No without the ladder
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(s.menuBar().enabled(cmd));
+        REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // the bar, and its own Butpress
+        const int before = butpresses(s);
+        REQUIRE(clickMenuItem(s, h.ctx, cmd));
+        const int button = cmd == menu_cmd::kDigIn             ? BattleHud::kDigInButtonIndex
+                           : cmd == menu_cmd::kRestAndResupply ? BattleHud::kRestButtonIndex
+                                                               : BattleHud::kFormationButtonIndex;
+        CHECK(s.hud().pressedButton() == button);
+        CHECK(butpresses(s) == before + (cmd == menu_cmd::kChangeFormation ? 0 : 1));
+        REQUIRE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+        const BattleUnit& u = s.model().state.units[0];
+        CHECK(u.dugIn == (cmd == menu_cmd::kDigIn));
+        CHECK(u.formation == (cmd == menu_cmd::kChangeFormation ? 1 : 0));
+        CHECK(u.mp == (cmd == menu_cmd::kChangeFormation ? 2 : 0));  // Form costs 3 of 5
+    }
+}
+
+TEST_CASE("#273 [RE accelerator table 107, 004d03b0:413-420]: D digs in the selected unit; the items and keys "
+          "do nothing on the computer's half", "[stage54]") {
+    {
+        Harness h;
+        BattleModel m = makeTestModel();
+        m.state.units[0].supply = 10;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(typeOrderKey(s, h.ctx, 'd'));
+        CHECK(s.model().state.units[0].dugIn);
+    }
+    {
+        Harness h;
+        BattleModel m = makeTestModel();
+        m.state.aiControlled = {true, false};
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        BattleScreenTestApi::modelForTest(s).selectedUnit = 0;
+        for (const char key : {'d', 'D', 'r', 'f'}) s.handleEvent(h.ctx, UiEvent::text(key));
+        CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+        CHECK_FALSE(s.model().state.units[0].dugIn);
+        CHECK(s.model().state.units[0].formation == 0);
+    }
 }
 
 // --- Stage 9 Task 11: difficulty/day-phase shell wiring -------------------

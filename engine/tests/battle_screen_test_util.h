@@ -254,8 +254,26 @@ inline bool pressDigIn(BattleScreen& s, AppContext& ctx, SupplyTier tier = Suppl
     if (s.resupplyModalOpen()) BattleScreenTestApi::devConfirmResupply(s, ctx, tier);
     return true;
 }
-// The R and F keys reach ButtonBar1's handler as its buttons do (accelerator ids 0x9c98/0x9c99 post the
-// zone, 004d03b0:422-438), so their action also waits out the flash.
+// Clicks the menu entry for `cmd` through the menu bar, showing the bar first (the Menu button) if it is
+// hidden. False if no entry carries `cmd`.
+inline bool clickMenuItem(BattleScreen& s, AppContext& ctx, int cmd) {
+    if (!s.menuBar().barVisible() && !pressHudButton(s, ctx, BattleHud::kMenuButtonIndex)) return false;
+    const MenuBar& bar = s.menuBar();
+    for (int col = 0; col < int(bar.columns().size()); ++col) {
+        const auto& entries = bar.columns()[size_t(col)].entries;
+        for (int i = 0; i < int(entries.size()); ++i) {
+            if (entries[size_t(i)].command != cmd) continue;
+            const Rect head = bar.headerRect(col);
+            s.handleEvent(ctx, UiEvent::mouseDown(head.x + head.w / 2, head.y + head.h / 2));
+            const Rect r = bar.entryRect(col, i);
+            s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+            return true;
+        }
+    }
+    return false;
+}
+// The D, R and F keys reach ButtonBar1's handler as its buttons do (accelerator ids 0x9c97/8/9 post the
+// zone, 004d03b0:413-438), so their action also waits out the flash.
 inline bool typeOrderKey(BattleScreen& s, AppContext& ctx, char ch) {
     s.handleEvent(ctx, UiEvent::text(ch));
     return BattleScreenTestApi::finishButtonPress(s, ctx);
