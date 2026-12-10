@@ -2099,7 +2099,7 @@ TEST_CASE("Stage 44: the rally sweep's 00497760 notices show after the handover 
 
 TEST_CASE("Stage 44: End Turn's rally sweep presents a failed rally's flight (camera, Rout voice) and queues its "
           "257 after the handover [RE 00497f60 497fb9; 00497760 497d68; 45c3f3; 004b7660]",
-          "[stage44]") {
+          "[stage44][stage53]") {
     // UNITTYPE's MP column (5): the executor's own flood budget (0045d5d0(-1), UNITTYPE full MP) reads it.
     Harness h(kWeaponText, kUnitTypeTextWithMp);
     BattleScreen s(makeTestModel());
@@ -2135,6 +2135,14 @@ TEST_CASE("Stage 44: End Turn's rally sweep presents a failed rally's flight (ca
     CHECK(m.state.units[size_t(u)].fleeMode == 2);
     CHECK(m.state.units[size_t(u)].fleeTargetHexId == 2523);
 
+    // #261: the handover comes first (4bfea1); the flight's camera and Rout voice wait for its dismissal
+    // (00497f60 at 4bfede).
+    REQUIRE(s.turnModalOpen());
+    CHECK(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == 0);
+    CHECK(scroll() == before);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the handover
+
     // Presented: the executor ran, so the Rout voice played once, and the camera sits centred on the
     // from-hex (2524 is in view of it), which presenting a centre on 2525 leaves unchanged.
     CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == 1);
@@ -2143,11 +2151,11 @@ TEST_CASE("Stage 44: End Turn's rally sweep presents a failed rally's flight (ca
     BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{u, RoutExit::kFled, 2525, kNoFleeTarget, 2525}});
     CHECK(scroll() == after);
 
-    // The handover, then the flight's 257.
+    // Then the flight's 257.
     const auto modals = drainTitledModals(h, s);
-    REQUIRE(modals.size() == 2);
-    CHECK(modals[0].second == s.turnModalMessage());
-    CHECK(modals[1] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
+    REQUIRE(modals.size() == 1);
+    CHECK(modals[0] == std::pair<std::string, std::string>{"WARNING", kRoutFledText});
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == 1);  // played once
 }
 
 TEST_CASE("Stage 44/48: a sweep that empties the new side shows the handover on a human half, then its notice, "
@@ -2525,6 +2533,7 @@ TEST_CASE("corpus: Stage 50 #183: over the battle, the result screen's cursor su
     h.ctx.cursor = SpriteCursor::load(GameDataPaths{root}.picsDir());
     BattleModel m = makeTestModel();
     m.state.vpAccrued = {5, 1};  // a Confederate victory for the side-0 human -> rebwin, cursor 0x19
+    m.state.aiControlled[1] = true;  // vs the computer: the flag is the picked side (#259)
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.devOpenEndgameReport(h.ctx);
@@ -6213,6 +6222,7 @@ TEST_CASE("Stage 39 B1: a standalone battle end opens the result screen at once 
     RecordingScreenManager rec;
     h.ctx.screens = &rec;
     BattleScreen s(makeSaveableTestModel());
+    BattleScreenTestApi::setAiSide(s, 1, true);  // vs the computer: the grade is the picked side's (#259)
     CampaignCallLog log;
     enterObservedBattle(h, s, log);
 
@@ -6354,6 +6364,7 @@ TEST_CASE("Stage 39: a campaign battle restored from a 651 save resumes into the
     h.ctx.screens = &rec;
     h.ctx.campaign = CampaignRun{};
     BattleScreen s(makeSaveableTestModel());
+    BattleScreenTestApi::setAiSide(s, 1, true);  // a campaign battle is against the computer
     CampaignCallLog log;
     log.resumeAtResult = true;
     // The saved state is the ended battle's: an empty Union side ends it (checkBattleEnd reproduces it).
@@ -6388,6 +6399,7 @@ TEST_CASE("Stage 43 (#211): an early end with both rosters empty gives no nudge 
     h.ctx.screens = &rec;
     h.ctx.campaign = CampaignRun{};
     BattleScreen s(makeSaveableTestModel());
+    BattleScreenTestApi::setAiSide(s, 1, true);  // a campaign battle is against the computer
     CampaignCallLog log;
     log.resumeAtResult = true;
     BattleState& state = BattleScreenTestApi::modelForTest(s).state;
@@ -6424,6 +6436,7 @@ TEST_CASE("Stage 39: a resume whose saved state checkBattleEnd does not call ove
     h.ctx.screens = &rec;
     h.ctx.campaign = CampaignRun{};
     BattleScreen s(makeSaveableTestModel());
+    BattleScreenTestApi::setAiSide(s, 1, true);  // a campaign battle is against the computer
     CampaignCallLog log;
     log.resumeAtResult = true;
     BattleScreenTestApi::modelForTest(s).set.info.lastTurn.hour += 8;  // 10 turns: a nudge could apply
@@ -6461,10 +6474,217 @@ TEST_CASE("Stage 39: a campaign battle ending at the turn limit through finishEn
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
     REQUIRE(resultScreenOpen(s));
     REQUIRE(log.records.size() == 1);
-    CHECK(log.records[0].column == outcomeColumn(s.endGrade()->tier, 0));
+    // Both seats human here: the grade is the second-half player's (#259); the column is side-absolute.
+    CHECK(s.endSide() == 1);
+    CHECK(log.records[0].column == outcomeColumn(s.endGrade()->tier, 1));
     s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
     s.handleEvent(h.ctx, UiEvent::mouseDown(320, 240));
     REQUIRE(log.advances.size() == 1);
     CHECK(log.advances[0] == log.records[0].column);
     CHECK_FALSE(rec.lastRequested.has_value());
+}
+
+// ---- Stage 53: the result screen's side in hotseat (#259) and the sweep's flights behind the handover (#261) --
+
+namespace {
+
+const ReportInputs* resultInputs(const BattleScreen& s) {
+    const auto* rep = dynamic_cast<const ReportScreen*>(BattleScreenTestApi::overlayForTest(s));
+    return rep ? &rep->inputs() : nullptr;
+}
+
+// A flight of `unit` one hex on from where it stands, the executor run (so it plays the Rout voice).
+RoutFlight oneHexFlight(const BattleScreen& s, int unit) {
+    const int from = s.model().state.units[size_t(unit)].hexId;
+    return RoutFlight{unit, RoutExit::kFled, from, from + 1, from + 1};
+}
+
+}  // namespace
+
+TEST_CASE("#259: in hotseat the result screen is the second-half player's, whoever ended the battle; vs the "
+          "computer the picked side's [RE 004bf710 4bf7f0, 4bf80f, 4bf864, 4bf88a; 0042d020; 004306e0 430ba3]",
+          "[stage53]") {
+    // The first player (the Confederates) destroys the last Union unit on turn 1 of 10, so the port ends the
+    // battle at the Confederate End Turn, before any flip. The original flips to the Union first (4bf7f0),
+    // writes the flag (4bf864) and then finds the Union empty (4bf869 -> 4bf88a): the Union's defeat screen.
+    // VP 3/1 is the Confederates' tier 2 (the Union's 4); the early finish favours the survivor, the
+    // Confederates, so it is their tier 1 (the Union's 5), and their weapon money takes the x1.25.
+    std::optional<std::array<int, 2>> money;
+    for (const bool vsAi : {false, true}) {
+        INFO((vsAi ? "vs the computer" : "hotseat"));
+        Harness h;
+        BattleModel m = makeTestModel(/*side=*/0);
+        m.state.vpAccrued = {3, 1};
+        m.state.units[1].men = 0;
+        m.state.losses.weaponCostCaptured = {100, 100};
+        m.set.info.lastTurn.hour += 8;  // 10 turns: turn 1 finishes early
+        if (vsAi) m.state.aiControlled[1] = true;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the opening handover
+        REQUIRE(s.model().state.currentSide == 0);
+        s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+        REQUIRE(s.resupplyModalOpen());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // finishEndTurn: the Union is gone
+        const ReportInputs* in = resultInputs(s);
+        REQUIRE(in != nullptr);
+        REQUIRE(s.endGrade().has_value());
+        const int side = vsAi ? 0 : 1;
+        CHECK(s.endSide() == side);
+        CHECK(in->side == side);
+        CHECK(in->grade->tier == s.endGrade()->tier);
+        if (vsAi) {
+            CHECK(s.endGrade()->tier == 1);
+            CHECK(s.endGrade()->headline == "A Major Victory for the Confederate player");
+            CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, in->grade, in->side) == "REBWIN.LBM");
+            CHECK(ReportScreen::cursorFrame(ReportMode::kEndgame, in->grade, in->side) ==
+                  SpriteCursor::frameForCursorId(0x19));
+        } else {
+            CHECK(s.endGrade()->tier == 5);
+            CHECK(s.endGrade()->headline == "The Union has suffered a Major Defeat");
+            CHECK(ReportScreen::backdropArtName(ReportMode::kEndgame, in->grade, in->side) == "UNONDEF.LBM");
+            CHECK(ReportScreen::cursorFrame(ReportMode::kEndgame, in->grade, in->side) ==
+                  SpriteCursor::frameForCursorId(0x1f));
+        }
+        // The same battle in either seat lands in the same .BTL column, and settles the same money: both
+        // are side-absolute.
+        CHECK(outcomeColumn(s.endGrade()->tier, s.endSide()) == outcomeColumn(1, 0));
+        const std::array<int, 2> settled = s.model().state.losses.weaponCostCaptured;
+        CHECK(settled[0] - s.model().state.supplyPool[0] == 125);
+        if (money) CHECK(settled == *money);
+        money = settled;
+    }
+}
+
+TEST_CASE("#259: the result side at any end: hotseat 1 - firstPlayer, vs the computer the picked side "
+          "[RE 004bf710 4bf803..4bf864; 004c0750 4c07f0]",
+          "[stage53]") {
+    for (const int firstPlayer : {0, 1}) {
+        for (const int picked : {0, 1}) {
+            for (const bool vsAi : {false, true}) {
+                INFO("firstPlayer " << firstPlayer << " picked " << picked << (vsAi ? " vs the computer" : " hotseat"));
+                Harness h;
+                BattleModel m = makeTestModel(picked);
+                m.state.firstPlayer = firstPlayer;
+                m.state.currentSide = firstPlayer;  // campaignSideFlag() here would name the first player
+                m.state.aiControlled = {false, false};
+                if (vsAi) m.state.aiControlled[size_t(1 - picked)] = true;
+                BattleScreen s(std::move(m));
+                s.enter(h.ctx);
+                s.devOpenEndgameReport(h.ctx);
+                REQUIRE(resultInputs(s) != nullptr);
+                const int side = vsAi ? picked : 1 - firstPlayer;
+                CHECK(s.endSide() == side);
+                CHECK(resultInputs(s)->side == side);
+            }
+        }
+    }
+
+    // A sweep end in hotseat whose swept side is the first player (the 0x3a0 arm, deviation 2): the
+    // nested advance flips to the survivor and writes the flag before the end, so the report is the
+    // survivor's.
+    BattleEndResult end;
+    end.over = true;
+    end.reason = BattleEndReason::kOwnEliminated;
+    end.winningSide = 1;
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().state.currentSide == 0);
+    BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {}, {}, end);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the handover
+    REQUIRE(resultInputs(s) != nullptr);
+    CHECK(s.endSide() == 1);
+}
+
+TEST_CASE("#261: the half-start sweep's flight voice and camera wait behind the handover, and play before its "
+          "notices [RE 004bf710 4bfea1 before 00497f60 at 4bfede; 00497760 497d45..497d68]",
+          "[stage53]") {
+    BattleEndResult end;
+    end.over = true;
+    end.reason = BattleEndReason::kOwnEliminated;
+    const auto rouVoices = [](const BattleScreen& s) {
+        return BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout);
+    };
+
+    SECTION("a human half: the handover, then the voice, then the notice") {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {routNotice(kRoutFledId, kWarningTitleId, 2, 0)},
+                                                        {}, std::nullopt, {oneHexFlight(s, 0)});
+        REQUIRE(s.turnModalOpen());
+        CHECK(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
+        CHECK(rouVoices(s) == 0);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the handover
+        CHECK(rouVoices(s) == 1);
+        CHECK(BattleScreenTestApi::turnModalTitle(s) == "WARNING");
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(rouVoices(s) == 1);
+    }
+    SECTION("an AI half: the driver's unseen dismissal of the handover plays it") {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        BattleScreenTestApi::setAiSide(s, 1, true);
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        BattleScreenTestApi::modelForTest(s).state.currentSide = 1;  // the computer's half starts
+        BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {}, {}, std::nullopt, {oneHexFlight(s, 1)});
+        REQUIRE(s.turnModalOpen());
+        CHECK(rouVoices(s) == 0);
+        s.update(h.ctx, 0.001);  // the driver plans the half: dismissIncomingHandoverModal
+        CHECK_FALSE(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
+        CHECK(rouVoices(s) >= 1);
+    }
+    SECTION("a sweep end with the handover: its dismissal plays the flight, then the report opens") {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {}, {}, end, {oneHexFlight(s, 0)});
+        REQUIRE(s.turnModalOpen());
+        CHECK_FALSE(s.overlayOpen());
+        CHECK(rouVoices(s) == 0);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(rouVoices(s) == 1);
+        CHECK(s.overlayOpen());
+    }
+    SECTION("a sweep end on an AI half, no handover: the flight plays at once, then the report") {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        BattleScreenTestApi::setAiSide(s, 0, true);
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {}, {}, end, {oneHexFlight(s, 0)});
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(rouVoices(s) == 1);
+        CHECK(s.overlayOpen());
+    }
+    SECTION("ending-side arrivals before a sweep end on an AI half: the flight follows their box") {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        BattleScreenTestApi::setAiSide(s, 0, true);
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        EndHalfResult half;
+        half.endingSideArrivals = {ArrivalInfo{/*stateIndex=*/1}};
+        BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {}, half, end, {oneHexFlight(s, 0)});
+        REQUIRE(s.turnModalOpen());
+        CHECK(rouVoices(s) == 0);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(rouVoices(s) == 1);
+        CHECK(s.overlayOpen());
+    }
+    SECTION("no flight: the handover alone, nothing presented") {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {});
+        CHECK(drainTitledModals(h, s).size() == 1);
+        CHECK(rouVoices(s) == 0);
+    }
 }

@@ -333,20 +333,19 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
     sweepRoutNotices_.clear();
-    std::vector<RoutFlight> sweepRoutFlights;
+    sweepRoutFlights_.clear();
     const EndHalfResult result = TurnController::startNextHalf(
         model_.state, input_.ruleTables(), std::move(endingSideArrivals),
-        [this, &sweepRoutFlights](BattleState& state) {
+        [this](BattleState& state) {
             RoutedRallyResult sweep = sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_,
                                                                model_.set.map, tileInfo_, terrFx_, transFx_,
                                                                input_.statRollInputsForRules());
             sweepRoutNotices_ = std::move(sweep.routNotices);
-            sweepRoutFlights = std::move(sweep.routFlights);
+            sweepRoutFlights_ = std::move(sweep.routFlights);
             return sweep.sideEliminated;
         });
-    // The sweep's flights move as the port's other automatic moves do (no animation), with their own
-    // camera and rout voice.
-    presentRoutFlights(sweepRoutFlights);
+    // The sweep's flights move now, as the port's other automatic moves do (no animation). Their camera
+    // and rout voice wait behind the handover with the notices (beginHalfModalSequence, #261).
     // #83: when the sweep deleted the new side's last unit, result.battleEnd is set and the half start
     // below still runs up to the handover, as 004bf710 does before its sweep at 4bfede (#236);
     // beginHalfModalSequence then ends the battle.
@@ -472,10 +471,9 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
     in.vpAccrued = model_.state.vpAccrued;
     in.turn = model_.state.turn;
     in.totalTurns = totalTurns;
-    // Only the endgame reads the side (its art and music). The mid-battle casualty report reads none:
-    // 004306e0's one g_CampaignSideFlag read (430ba3) sits behind the 0x3d7 test at 430b93, and
+    // Only the endgame reads the side (openResultScreen sets it). The mid-battle casualty report reads
+    // none: 004306e0's one g_CampaignSideFlag read (430ba3) sits behind the 0x3d7 test at 430b93, and
     // 0042cdd0 reads none (pins-s48-shell.md §2).
-    in.side = model_.playerSide;
     return in;
 }
 
@@ -497,15 +495,20 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
 
 void BattleScreen::gradeBattle(const GameDataPaths& paths, const BattleEndResult& end, int totalTurns) {
     endYearIndex_ = yearIndexAtTurn(paths, model_.set.info, model_.state.turn);
-    // The turn-efficiency ±1 nudge direction, from the player's perspective: 00430da0's 00475680 test
+    // 00430da0 grades side 0's VP share; 0042d020 (music, art, cursor), 004306e0 and 00430fc0 (the text)
+    // read it through g_CampaignSideFlag. The port grades from the flag's side, so the tier, its label and
+    // the art agree: resultSideFlag(), the picked side vs the computer, the second-half player in hotseat
+    // (#259). The column and the weapon settlement take the same side, so they are side-independent.
+    endSide_ = resultSideFlag();
+    // The turn-efficiency ±1 nudge direction, from endSide_'s perspective: 00430da0's 00475680 test
     // (earlyFinishDirection, #211), which favours the survivor of an elimination end and nobody when both
     // rosters are empty. A turn-limit end is never early. Both sides are present there, which
     // earlyFinishDirection would read as side 0, and devOpenEndgameReport and enter()'s resume
     // fallback pass kTurnLimit on any turn (pins-early-finish.md §8).
     const EarlyFinish ef = end.reason == BattleEndReason::kTurnLimit
                                ? EarlyFinish::kNotEarly
-                               : earlyFinishDirection(model_.state, model_.playerSide);
-    endGrade_ = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide, model_.state.turn, totalTurns, ef);
+                               : earlyFinishDirection(model_.state, endSide_);
+    endGrade_ = computeBattleOutcome(model_.state.vpAccrued, endSide_, model_.state.turn, totalTurns, ef);
     endTotalTurns_ = totalTurns;
     endEarlyFinish_ = ef;
 }
@@ -513,7 +516,7 @@ void BattleScreen::gradeBattle(const GameDataPaths& paths, const BattleEndResult
 BattleScreen::CampaignBattleResult BattleScreen::campaignBattleResult() const {
     CampaignBattleResult r;
     r.fullName = model_.set.info.fullName;
-    r.column = outcomeColumn(endGrade_ ? endGrade_->tier : 3, model_.playerSide);
+    r.column = outcomeColumn(endGrade_ ? endGrade_->tier : 3, endSide_);
     r.killed = model_.state.losses.killed;
     r.wounded = model_.state.losses.wounded;
     r.vp = model_.state.vpAccrued;
@@ -540,7 +543,7 @@ void BattleScreen::openResultScreen(AppContext& ctx) {
     // per battle, and after the 651 save, so a resume at the result screen settles once.
     if (!capturedWeaponsSettled_) {
         capturedWeaponsSettled_ = true;
-        settleCapturedWeapons(model_.state, model_.playerSide, endTotalTurns_, endEarlyFinish_);
+        settleCapturedWeapons(model_.state, endSide_, endTotalTurns_, endEarlyFinish_);
     }
     // The campaign branch accumulates the totals and writes the history row (004aa710) -- after the 651
     // save, so the save holds the run before this battle. Once per battle (endGrade_'s battle): a second
@@ -557,6 +560,7 @@ void BattleScreen::openResultScreen(AppContext& ctx) {
 
     ReportInputs in = buildReportInputs(ReportMode::kEndgame, endTotalTurns_);
     in.grade = endGrade_;
+    in.side = endSide_;
     auto rep = std::make_unique<ReportScreen>(std::move(in));
     // The second click: standalone -> main menu; campaign -> park the ended battle, then the .BTL advance
     // (0042d020, pins-flow.md §3.1; pins-interlude §1).
@@ -1069,8 +1073,12 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     const bool sweepEnded = result.battleEnd.over;
     if (!sweepEnded || !aiControlsCurrentSide()) modalQueue_.push_back(turnModalMessage_);
 
-    // The new side's rally sweep (00497f60 at 4bfede) runs after the handover and before (3)'s arrivals
-    // (004c02d0), so its 00497760 notices go here.
+    // The new side's rally sweep (00497f60 at 4bfede) runs after the handover (4bfea1) and before (3)'s
+    // arrivals (004c02d0), so its flights' camera and Rout voice (presentRoutFlights, 00497760's 004b7660 and
+    // 0045c1e0) play once the handover is dismissed (#261), then its 00497760 notices show. Port bound: the
+    // flights all come before the notices, not interleaved per unit (as in presentAttackResult).
+    if (!sweepRoutFlights_.empty()) modalQueue_.emplace_back(std::move(sweepRoutFlights_));
+    sweepRoutFlights_.clear();
     queueRoutNotices(sweepRoutNotices_);
     sweepRoutNotices_.clear();
 
@@ -1079,6 +1087,7 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     // the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then reads the
     // advanced turn). The report opens once the queue is dismissed (onTurnModalDismissed).
     if (sweepEnded) {
+        runQueuedFlights();  // no handover on an AI half: the flights play now
         if (modalQueue_.empty()) {
             openEndgameReport(ctx, result.battleEnd, totalTurns);
             return;
@@ -1094,6 +1103,14 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
         modalQueue_.push_back(msg);
 
     openNextModal();
+}
+
+void BattleScreen::runQueuedFlights() {
+    while (!modalQueue_.empty() && modalQueue_.front().isFlights()) {
+        const std::vector<RoutFlight> flights = std::move(modalQueue_.front().flights);
+        modalQueue_.pop_front();
+        presentRoutFlights(flights);
+    }
 }
 
 void BattleScreen::openNextModal() {
@@ -1652,6 +1669,7 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     // between enter()'s own centering call and this dismiss) and a real
     // handover re-center on every half after.
     closeModal();
+    runQueuedFlights();  // the handover's dismissal plays the sweep's flights (#261)
     if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice) {
         modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
         dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now

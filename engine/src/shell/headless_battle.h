@@ -28,7 +28,7 @@ bool pumpAiHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 20000);
 struct HeadlessBattleResult {
     bool ended = false;  // false: `error` says why (a hung half or the half limit)
     std::string error;
-    BattleGrade grade;   // the player's (model.playerSide) grade, as the endgame report shows it
+    BattleGrade grade;   // from BattleScreen::endSide() (both seats AI: playerSide), as the report shows it
     int column = 3;      // side-absolute .BTL column (outcomeColumn)
     int turn = 0;        // the turn the battle ended on
     int halves = 0;      // halves played

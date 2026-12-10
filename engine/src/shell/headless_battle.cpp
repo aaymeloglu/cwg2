@@ -54,7 +54,7 @@ HeadlessBattleResult playBattleToEnd(AppContext& ctx, BattleModel model, uint32_
     out.ended = true;
     out.endedBattle = s.endedBattle();
     out.grade = *s.endGrade();
-    out.column = outcomeColumn(out.grade.tier, s.model().playerSide);
+    out.column = outcomeColumn(out.grade.tier, s.endSide());
     return out;
 }
 

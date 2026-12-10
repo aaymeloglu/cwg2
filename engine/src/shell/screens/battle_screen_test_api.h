@@ -214,11 +214,14 @@ struct BattleScreenTestApi {
         return isOpen(s, BattleScreen::ModalKind::kTurn) ? s.turnModal_->message() : std::string();
     }
     // Stage 44: the half-start sequence as finishEndTurn runs it after a rally sweep that raised `notices`
-    // (RoutedRallyResult::routNotices), without an End Turn; with `end`, the sweep emptied the new side.
+    // and `flights` (RoutedRallyResult::routNotices, routFlights), without an End Turn; with `end`, the
+    // sweep emptied the new side.
     static void beginHalfAfterSweepForTest(BattleScreen& s, AppContext& ctx, std::vector<RoutNotice> notices,
                                            EndHalfResult result = {},
-                                           std::optional<BattleEndResult> end = std::nullopt) {
+                                           std::optional<BattleEndResult> end = std::nullopt,
+                                           std::vector<RoutFlight> flights = {}) {
         s.sweepRoutNotices_ = std::move(notices);
+        s.sweepRoutFlights_ = std::move(flights);
         if (end) result.battleEnd = *end;
         s.beginHalfModalSequence(ctx, result);
     }
