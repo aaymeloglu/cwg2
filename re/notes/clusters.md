@@ -380,7 +380,7 @@ Not a blocker — flagged so it is not mistaken for an omission.
 - **Head report module `00401000`–`0040204f` (19 funcs).** Source path stripped
   (no `__FILE__` assert). Strings show it is the **after-action / battle report
   writer**: `Confederate/Union Victory Points`, `Killed`/`Wounded`,
-  `CONFEDERATE LOSSES`, `Battles Fought`, `Victory Level`, writes `%s%d.txt`;
+  `CONFEDERATE LOSSES`, `Battles Fought`, `Victory Level`, reads `%s%d.txt`;
   also loads `hospital.lbm`. Tentatively `state` (casualty/VP reporting) or
   `campaign`; **the state lane (Task 13) should claim and confirm it.** Seed
   `00401c40` (the 891-byte report formatter).

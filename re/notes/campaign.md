@@ -213,10 +213,11 @@ saved game**; saved games append the Saveload.c session block
 globals, AI block, hex-flag grid).
 
 This is the **`.scn` format data-dat.md left open** ("manassa1.scn ... not
-found anywhere in the corpus"): the campaign flow loads battles *only* through
-this loader (0042c4a0 → 0041e500 mode 0), never through the `.NSC` text
-family. Campaign (`camp%04d.sav`) and modem (`modm%04d.sav`, 00458960)
-checkpoints use the saved-game mode. The File-menu save/load dialog
+found anywhere in the corpus"): the vestigial `Data.dat` campaign family
+loads its battles through this loader (0042c4a0 → 0041e500 mode 0). The live
+`.CMP` flow never does; it uses the `.NSC` text family ("The campaign flow"
+above). The vestige's autosave (`camp%04d.sav`) and the modem checkpoint
+(`modm%04d.sav`, 00458960) use the saved-game mode. The File-menu save/load dialog
 (save_ShowFileDialog 00420050, filter "Save Games(*.sav)", from
 state_ProcessMenuCommand) also feeds this family.
 
@@ -246,8 +247,7 @@ state_ProcessMenuCommand) also feeds this family.
 **Format docs deliberately not updated:** the btl.md (value column, #BattleN
 markers) and data-dat.md (`.scn`) resolutions are recorded here only; the
 `docs/formats/` edits are deferred to Task 19's formalization pass (unlike
-Task 10's in-commit tmd.md fix, these touch multiple docs and the .scn
-finding needs the install-tree verification below first).
+Task 10's in-commit tmd.md fix, these touch multiple docs).
 
 ## Open questions / handoffs
 

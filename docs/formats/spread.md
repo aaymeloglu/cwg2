@@ -81,10 +81,14 @@ steps `add ebx, 0xdc` per row (`406d14`). A row is data iff `atoi(line)` is in
 `SpreadTable` row index**, which counts comment rows too
 (`re/export/stage40-evidence/pins-reload.md` §5.8).
 
-Fields are `strtok` tokens; switch case N stores token N. Case N is header
-column N only because columns 0..16 are never empty in any numeric row
-(`strtok` would collapse an empty field and shift the rest; corpus check in
-`re/export/stage42-evidence/pins-armory-logic.md` §2). Stores read from the
+Fields are `strtok` tokens; switch case N stores token N, and `strtok`
+collapses an empty field, shifting every later token left. So case N is
+header column N only while columns 0..N−1 are non-empty. Corpus (the 182
+numeric rows): columns 0..18 are never empty (0..16 also checked in
+`re/export/stage42-evidence/pins-armory-logic.md` §2), so cases 0..0x12 are
+exact. Columns 19..36 (`CanSee`, `Can't See`, the range bands `0`..`15`) are
+empty in 118..173 rows each, so cases 0x13..0x24 hold "token N", which is
+column N only in a row with no earlier empty cell. Stores read from the
 bytes:
 
 | Offset | Case | Header | Store |
@@ -103,7 +107,11 @@ bytes:
 | `+0x74` | 0xb | `Graphic ID`, stored **minus 1** (`dec eax`, `406b2b`) | `406b2c` |
 | `+0x78 + 4y` | 0xc..0x10 | `1861`..`1865` availability, y = 0..4 | `406b3d`..`406b87` |
 | `+0x8c` | 0x11 | `Range` | `406b9b` |
-| `+0x90 + 4k` | 0x12..0x24 | the remaining columns, one dword each, to `+0xd8` | `406baf`.. |
+| `+0x90` | 0x12 | `Indirect?` | `406baf` |
+| `+0x94 + 4k` | 0x13..0x24 | tokens 19..36, one dword each, to `+0xd8` (see above) | `406bc3`.. |
+
+Column 37, `Notes`, would be token 37; there is no case for it, so it is never
+stored.
 
 The availability columns end at `+0x88`, abutting `Range` at `+0x8c`. That
 agrees with the independent reader `00491260`, which tests
