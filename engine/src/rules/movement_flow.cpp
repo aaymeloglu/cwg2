@@ -541,7 +541,7 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 //     march fatigue's difficulty-2 arm (#112).
 //   - No board exit: it needs +0xac == 0 (45c9ca), and useFlee skips the modal.
 int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables,
-                 std::optional<FleeAttackHexes> attack, FleeMode mode) {
+                 std::optional<FleeAttackHexes> attack, FleeMode mode, std::vector<int>* stepped) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return -1;
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int origin = unit.hexId;
@@ -564,6 +564,7 @@ int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTable
             }
             state.stepUnit(unitIdx, to, tables.unitTypes);  // 0045cdd0 (45c6e6 / 45c884)
             takeStepHex(state, tables.map, to, unit.side, nullptr);
+            if (stepped) stepped->push_back(to);
         }
         from = to;
     }

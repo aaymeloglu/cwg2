@@ -506,7 +506,8 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
     REQUIRE(r.ok);
     REQUIRE(r.defenderRetreated);
     REQUIRE(st.units[1].hexId == 201);  // the forced lateral escape hex (F2's own citation)
-    CHECK(r.retreatMoves == std::vector<int>{1});  // #235: the found branch's 0044d710 move (the melee site)
+    // #235: the found branch's 0044d710 move (the melee site); #260: the hex it stepped into.
+    CHECK(r.retreatMoves == std::vector<RetreatMove>{RetreatMove{1, {201}}});
     // kRout OR kRetreat, never kNone/kSurrenderDestroy -- the unit fled to a
     // legal hex, it wasn't trapped or reduced to 0 men by casualties alone.
     CHECK((r.defenderOutcomeKind == CombatOutcomeKind::kRout ||
@@ -1272,7 +1273,8 @@ TEST_CASE("resolveAttack: kRangedMutual credits a routed defender's supply to th
         const AttackResult r = f.attack(104);
         REQUIRE(r.ok);
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
-        CHECK(r.retreatMoves == std::vector<int>{1});  // #235: the found branch's 0044d710 move (the ranged site)
+        // #235: the found branch's 0044d710 move (the ranged site); #260: the hexes it stepped into.
+        CHECK(r.retreatMoves == std::vector<RetreatMove>{RetreatMove{1, {204}}});
         const int men = f.st.units[1].men;
         const int credit = men * 2 / 8 + men * 6 / 8;  // supply 8: 2 taken, then 6
         CHECK(f.st.units[1].supply == 0);

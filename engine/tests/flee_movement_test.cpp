@@ -332,6 +332,22 @@ TEST_CASE("walkFleePath: MP 9 over Flee 2,2,2,2,1 ends on the fourth hex", "[sta
     CHECK(f.state.ownerAt(206) == kUnownedHex);
 }
 
+TEST_CASE("walkFleePath reports the hexes it stepped into, not the path's unaffordable tail (#260)", "[stage53][flee]") {
+    // The presentation record of 0045c1e0's step loop: one entry per 0045cdd0 step (45c6e6 / 45c884), each
+    // the hex the executor's off-screen centre tests first (45c68b / 45c829). The MP stop (45c5ef) ends it.
+    FleeFixture f;
+    f.state.moveUnit(0, 201);
+    f.hex(206).u2 = kLight;
+    std::vector<int> stepped;
+    CHECK(walkFleePath(f.state, 0, 206, f.tables(), std::nullopt, FleeMode::kRoutFlight, &stepped) == 205);
+    CHECK(stepped == std::vector<int>{202, 203, 204, 205});
+    // No path: nothing stepped.
+    FleeFixture g;
+    stepped.clear();
+    CHECK(walkFleePath(g.state, 0, 207, g.tables(), std::nullopt, FleeMode::kRoutFlight, &stepped) == 202);
+    CHECK(stepped.empty());
+}
+
 TEST_CASE("walkFleePath re-floods with the flight MP and routes around a ZOC-to-ZOC step", "[stage44][flee]") {
     // An enemy line unit at 303 puts 202, 203 and 302 in ZOC, not 204. With MP 9 = UNITTYPE MP the decision
     // flood takes 202 -> 203 (a first ZOC-to-ZOC step). The flight's MP is 6: the executor's own flood

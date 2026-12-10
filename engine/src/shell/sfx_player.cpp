@@ -88,16 +88,16 @@ void SfxPlayer::skipFile(const std::string& wavName, const std::string& reason) 
     failedNames_.insert(wavName);
 }
 
-void SfxPlayer::play(const std::string& wavName) {
-    if (!enabled_) return;
-    if (failedNames_.count(wavName)) return;  // already logged; stay quiet on repeats
+std::optional<WavSound> SfxPlayer::load(const std::string& wavName) {
+    if (!enabled_) return std::nullopt;
+    if (failedNames_.count(wavName)) return std::nullopt;  // already logged; stay quiet on repeats
 
     WavSound sound;
     try {
         sound = loadWav(resolveSiblingCaseInsensitive(dir_, wavName));
     } catch (const std::exception& e) {
         skipFile(wavName, e.what());
-        return;
+        return std::nullopt;
     }
 
     // The corpus (iso/CWG2DATA/SOUND/*.wav) is entirely mono 8-bit unsigned
@@ -108,7 +108,7 @@ void SfxPlayer::play(const std::string& wavName) {
         skipFile(wavName, std::to_string(sound.bitsPerSample) + "-bit/" +
                               std::to_string(sound.channels) +
                               "-channel (only 8-bit mono supported)");
-        return;
+        return std::nullopt;
     }
 
     if (sound.sampleRate != kDeviceSampleRate) {
@@ -116,7 +116,7 @@ void SfxPlayer::play(const std::string& wavName) {
             sound.samples = resample(sound.samples, sound.sampleRate, kDeviceSampleRate);
         } catch (const std::exception& e) {
             skipFile(wavName, e.what());
-            return;
+            return std::nullopt;
         }
         sound.sampleRate = kDeviceSampleRate;
     }
@@ -131,21 +131,60 @@ void SfxPlayer::play(const std::string& wavName) {
         } catch (const std::exception& e) {
             std::fprintf(stderr, "sfx: cannot open audio device: %s — sfx disabled\n", e.what());
             setEnabled(false);
-            return;
+            return std::nullopt;
         }
         out_->pause(false);
     }
+    return sound;
+}
 
+void SfxPlayer::start(const std::string& wavName, WavSound sound, bool loop, std::size_t loopBudgetBytes) {
     std::array<bool, kVoiceSlots> busy{};
     std::array<std::uint64_t, kVoiceSlots> age{};
     for (std::size_t i = 0; i < kVoiceSlots; ++i) {
         busy[i] = voices_[i].active();
         age[i] = voices_[i].age;
     }
-    const std::size_t slot = chooseSlot(busy, age);
-    voices_[slot].sound = std::move(sound);
-    voices_[slot].cursorBytes = 0;
-    voices_[slot].age = nextAge_++;
+    Voice& v = voices_[chooseSlot(busy, age)];
+    v.name = wavName;
+    v.sound = std::move(sound);
+    v.cursorBytes = 0;
+    v.age = nextAge_++;
+    v.loop = loop;
+    v.loopBudgetBytes = loopBudgetBytes;
+}
+
+void SfxPlayer::play(const std::string& wavName) {
+    if (std::optional<WavSound> sound = load(wavName)) start(wavName, std::move(*sound), false, 0);
+}
+
+void SfxPlayer::playLooped(const std::string& wavName, std::optional<double> maxSeconds) {
+    stop(wavName);
+    std::optional<WavSound> sound = load(wavName);
+    if (!sound) return;
+    const std::size_t budget =
+        maxSeconds ? static_cast<std::size_t>(std::max(0.0, *maxSeconds) * kDeviceSampleRate) : kUnbounded;
+    start(wavName, std::move(*sound), true, budget);
+}
+
+void SfxPlayer::stop(const std::string& wavName) {
+    for (Voice& v : voices_)
+        if (v.name == wavName) v = Voice{};
+}
+
+std::vector<uint8_t> SfxPlayer::takeLooped(const std::vector<uint8_t>& samples, std::size_t& cursor,
+                                           std::size_t& budgetBytes, std::size_t chunkBytes) {
+    std::vector<uint8_t> out;
+    if (samples.empty()) return out;
+    const std::size_t n = std::min(chunkBytes, budgetBytes);
+    out.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        cursor %= samples.size();
+        out.push_back(samples[cursor++]);
+    }
+    cursor %= samples.size();
+    if (budgetBytes != kUnbounded) budgetBytes -= n;
+    return out;
 }
 
 void SfxPlayer::pump() {
@@ -166,6 +205,10 @@ void SfxPlayer::pump() {
         for (auto& v : voices_) {
             if (!v.active()) continue;
             anyActive = true;
+            if (v.loop) {
+                voiceChunks.push_back(takeLooped(v.sound.samples, v.cursorBytes, v.loopBudgetBytes, chunk));
+                continue;
+            }
             const std::size_t total = v.sound.samples.size();
             const std::size_t span = audioChunkSpan(total, v.cursorBytes, chunk);
             voiceChunks.emplace_back(v.sound.samples.begin() + static_cast<std::ptrdiff_t>(v.cursorBytes),

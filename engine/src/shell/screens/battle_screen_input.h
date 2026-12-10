@@ -32,6 +32,14 @@ namespace cwg2 {
 class SfxPlayer;
 class CombatLog;  // Stage 8 W1-C
 
+// The per-hex step time of the move-order animation and of every walk voice's bound. OWNER-TUNED (playtest
+// pass 4: halved from 0.15 s to 0.075 s, "spend half as much time on each hex"). It stands in for the
+// original's slider-driven per-hex time: 004c4d00 slides the figure over 15-16 points per hex with
+// util_DelayMs([0x5f3df3]) after each drawn point, [0x5f3df3] being the Options move-speed slider, 0..150 ms
+// (re/export/stage53-evidence/pins-s53-move.md V6; wiring the slider is #296). 0.075 s matches a slider
+// value of about 5 ms.
+inline constexpr double kMoveStepSeconds = 0.075;
+
 // Stage 6 Task 8's own move-order camera animation state (BattleScreen::
 // update() drives it -- see that method's own citation on why the unit
 // sprite itself doesn't visually interpolate, only the camera pans through
@@ -39,9 +47,9 @@ class CombatLog;  // Stage 8 W1-C
 // nested struct) so issueMoveOrder/handleMapLeftClick -- now here -- can
 // still start it exactly as they did before this split; BattleScreen keeps
 // OWNING the `std::optional<MoveAnimation>` itself (passed by reference,
-// same as moveRange_ used to be) since update()/moveAnimating()/the undo
-// button's `moveAnim_.reset()` are all BattleScreen-only concerns this
-// extraction doesn't touch.
+// same as moveRange_ used to be) since update()/moveAnimating()/
+// endMoveAnimation() are all BattleScreen-only concerns this extraction
+// doesn't touch.
 struct MoveAnimation {
     std::vector<int> path;  // computeMovePath's own result, hex-by-hex
     size_t step = 0;
@@ -54,6 +62,8 @@ struct MoveAnimation {
     // camera-recenter loop stepped it into) -- see BattleScreen::render.
     int unitIdx = -1;
     int originHex = -1;
+    // The walk voice (BattleScreenInput::startWalkVoice), ended with the walk (004af080 at 45cb64).
+    std::optional<std::string> voice;
 };
 
 // Stage 6 Task 10 Step 0 -- the plan's own extraction trigger (Task 8.5's
@@ -164,8 +174,10 @@ public:
     // deployed indirect battery's empty-hex click validates the move with the
     // feedback flag cleared -- a failed move shows no hint and plays no No_sir.
     // #76: a completed move that passes boardExitOffer (rules/board_exit.h) on a human seat stashes
-    // pendingBoardExit() for BattleScreen's modal 0x76 and holds the move voice (45cb26 skips the
-    // tail's 4b0850 on Yes; the No path plays it). An AI seat never asks: 00477660 answers 7.
+    // pendingBoardExit() for BattleScreen's modal 0x76. The walk voice plays as for any move. The original
+    // stops it at the last step before the modal (45c9ed); the port opens the modal at once and the voice
+    // ends with the walk, which finishes under it (QUALITY-LEDGER S38-6). Nothing sounds after either
+    // answer (#262). An AI seat never asks: 00477660 answers 7.
     // A hotseat game (no AI) asks on both sides' moves (§6.2).
     OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
     struct PendingBoardExit {
@@ -174,7 +186,7 @@ public:
     };
     const std::optional<PendingBoardExit>& pendingBoardExit() const { return pendingBoardExit_; }
     // The answer to modal 0x76. Yes applies 'E' (applyBoardExit, which clears the undo stack) and
-    // returns its result; No plays the held move voice and returns nullopt. Clears the pending exit.
+    // returns its result; No runs the move's tail and returns nullopt. Clears the pending exit.
     std::optional<BoardExitResult> resolvePendingBoardExit(bool yes);
 
     // Stage 6 Task 10 Commit D: the attack order, hex-id addressed
@@ -517,6 +529,19 @@ public:
     // ladder widget" framing) reuses the SAME lookup rather than a second
     // copy.
     void playUnitVoice(int unitIdx, SoundFxAction action);
+    // 0045c1e0's walk voice (#262): 45c3f3 plays the Movement (0) or, for a fleeing unit, the Rout (2) row
+    // with loop count 0 (45c3e8, 004af510 -> AIL_set_sample_loop_count), so it repeats until 004af080 ends
+    // it with the walk (45cb64, or 45c9ed before the board-exit modal). The port also bounds it at `steps`
+    // x kMoveStepSeconds: the port's own step time standing in for 0045c1e0's animated walk, whose per-hex
+    // time is the move-speed slider's (pins-s53-move.md V6). So a walk the port snaps (a retreat move, a
+    // flight) still sounds for its steps, and no voice outlives its walk. Counted as playUnitVoice. A walk
+    // of no steps only stops the voice and returns nullopt.
+    // Returns the file started, for stopWalkVoice.
+    std::optional<std::string> startWalkVoice(int unitIdx, SoundFxAction action, size_t steps);
+    void stopWalkVoice(const std::optional<std::string>& wav);
+    int walkVoiceStopCountForTest() const { return walkVoiceStops_; }
+    // The last walk voice started: its file and its bound in seconds.
+    std::optional<std::pair<std::string, double>> lastWalkVoiceForTest() const { return lastWalkVoice_; }
     // The SAME lookup playUnitVoice performs (unitTypeIdOf + selectVoice),
     // minus the play() side effect -- the testable "decision" seam this
     // class's SFX wiring reduces to (SfxPlayer::play is fire-and-forget and
@@ -697,9 +722,7 @@ private:
     // (selected, in range, the acting side's).
     AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
     // Shared successful-move presentation, in ordinary move ordering.
-    // `voice` false holds the move voice for a pending board exit (issueMoveOrder).
-    void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore,
-                    bool voice = true);
+    void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
     std::optional<PendingBoardExit> pendingBoardExit_;
@@ -720,6 +743,8 @@ private:
     std::optional<std::unordered_set<int>> indirectBlind_;
     std::unordered_map<size_t, int> rowPlays_;  // rowPlayCountForTest
     std::unordered_map<int, int> unitVoicePlays_;  // unitVoiceCountForTest, keyed by SoundFxAction
+    int walkVoiceStops_ = 0;                       // walkVoiceStopCountForTest
+    std::optional<std::pair<std::string, double>> lastWalkVoice_;  // lastWalkVoiceForTest
     std::function<void(BattleState&)> afterApproachMoveForTest_;
 };
 

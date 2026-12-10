@@ -3851,4 +3851,12 @@ Pins: re/export/stage51-evidence/pins-s51-rules.md.
   walks with `FleeMode::kRetreat`. In the Stage 51 sweep, 52 of 7216 retreats took more than one
   step: a found hex two or three hexes off, or a road that makes the two-hex way round cheaper than
   the direct step; each crossed hex takes the owner write.
+- **The retreat's camera (#260, Stage 53).** Both step arms (45c68b..45c6c7, 45c829..45c865) test
+  `00451d30(D) == 0 && 004b79b0(unit)` and then call `004b7660(D, -1)` under `[0x5f4e98] = 1`, before
+  `0045cdd0`. No param_5 (or param_4) compare sits in between, so the retreat walk follows the unit like
+  any move; `004b79b0` is the fog test (always true here, all-visible). Only a cost != 0 step reaches the
+  centre (a zero step jumps 45c5ab -> 45c975; the flight's MP stop exits at 45c5ef), so the centred hexes
+  are the stepped ones. 0044d710 centres nothing before the walk (00497760 does, 497d3d). Ported:
+  `walkFleePath`'s `stepped` -> `RetreatResolution::walkedHexes` -> `AttackResult::retreatMoves`, and
+  `BattleScreen::presentAttackResult` re-centres per stepped hex (`recenterCameraIfHexOutsideViewport`).
 

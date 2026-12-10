@@ -1,6 +1,7 @@
 #include "shell/screens/battle_screen.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdio>
 #include <stdexcept>
 
@@ -62,17 +63,6 @@ constexpr int kCornerBand = 20;
 // should replace it with the real Prefs-driven value.
 constexpr double kEdgeScrollPeriod = 0.15;
 
-// Stage 6 Task 8: the per-hex "slide" cadence for the move-order camera
-// animation (see BattleScreen::update's own citation on why the unit
-// sprite itself doesn't visually interpolate, only the camera pans through
-// the path). orders.md never pinned the original's own per-step timing
-// (state_ExecuteMoveOrder's per-step recenter has no associated delay/frame
-// count in the traced disassembly) -- so this is OWNER-TUNED, not pinned.
-// Playtest pass 4: halved from the original 0.15s kEdgeScrollPeriod
-// placeholder to 0.075s per the owner's "spend half as much time on each hex"
-// note (the hex-by-hex slide felt too slow). TUNED-NOT-PINNED: no
-// disassembled per-step delay exists to match against.
-constexpr double kMoveStepSeconds = 0.075;
 
 std::string sideName(int side) {
     // docs/formats/scf.md "first_player side assignment": 0 = Confederate,
@@ -333,20 +323,19 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // The roll inputs are read inside the hook, after the turn++ (Stage 9 Task 11: real
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
     sweepRoutNotices_.clear();
-    std::vector<RoutFlight> sweepRoutFlights;
+    sweepRoutFlights_.clear();
     const EndHalfResult result = TurnController::startNextHalf(
         model_.state, input_.ruleTables(), std::move(endingSideArrivals),
-        [this, &sweepRoutFlights](BattleState& state) {
+        [this](BattleState& state) {
             RoutedRallyResult sweep = sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_,
                                                                model_.set.map, tileInfo_, terrFx_, transFx_,
                                                                input_.statRollInputsForRules());
             sweepRoutNotices_ = std::move(sweep.routNotices);
-            sweepRoutFlights = std::move(sweep.routFlights);
+            sweepRoutFlights_ = std::move(sweep.routFlights);
             return sweep.sideEliminated;
         });
-    // The sweep's flights move as the port's other automatic moves do (no animation), with their own
-    // camera and rout voice.
-    presentRoutFlights(sweepRoutFlights);
+    // The sweep's flights move now, as the port's other automatic moves do (no animation). Their camera
+    // and rout voice wait behind the handover with the notices (beginHalfModalSequence, #261).
     // #83: when the sweep deleted the new side's last unit, result.battleEnd is set and the half start
     // below still runs up to the handover, as 004bf710 does before its sweep at 4bfede (#236);
     // beginHalfModalSequence then ends the battle.
@@ -472,10 +461,9 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
     in.vpAccrued = model_.state.vpAccrued;
     in.turn = model_.state.turn;
     in.totalTurns = totalTurns;
-    // Only the endgame reads the side (its art and music). The mid-battle casualty report reads none:
-    // 004306e0's one g_CampaignSideFlag read (430ba3) sits behind the 0x3d7 test at 430b93, and
+    // Only the endgame reads the side (openResultScreen sets it). The mid-battle casualty report reads
+    // none: 004306e0's one g_CampaignSideFlag read (430ba3) sits behind the 0x3d7 test at 430b93, and
     // 0042cdd0 reads none (pins-s48-shell.md §2).
-    in.side = model_.playerSide;
     return in;
 }
 
@@ -497,15 +485,20 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
 
 void BattleScreen::gradeBattle(const GameDataPaths& paths, const BattleEndResult& end, int totalTurns) {
     endYearIndex_ = yearIndexAtTurn(paths, model_.set.info, model_.state.turn);
-    // The turn-efficiency ±1 nudge direction, from the player's perspective: 00430da0's 00475680 test
+    // 00430da0 grades side 0's VP share; 0042d020 (music, art, cursor), 004306e0 and 00430fc0 (the text)
+    // read it through g_CampaignSideFlag. The port grades from the flag's side, so the tier, its label and
+    // the art agree: resultSideFlag(), the picked side vs the computer, the second-half player in hotseat
+    // (#259). The column and the weapon settlement take the same side, so they are side-independent.
+    endSide_ = resultSideFlag();
+    // The turn-efficiency ±1 nudge direction, from endSide_'s perspective: 00430da0's 00475680 test
     // (earlyFinishDirection, #211), which favours the survivor of an elimination end and nobody when both
     // rosters are empty. A turn-limit end is never early. Both sides are present there, which
     // earlyFinishDirection would read as side 0, and devOpenEndgameReport and enter()'s resume
     // fallback pass kTurnLimit on any turn (pins-early-finish.md §8).
     const EarlyFinish ef = end.reason == BattleEndReason::kTurnLimit
                                ? EarlyFinish::kNotEarly
-                               : earlyFinishDirection(model_.state, model_.playerSide);
-    endGrade_ = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide, model_.state.turn, totalTurns, ef);
+                               : earlyFinishDirection(model_.state, endSide_);
+    endGrade_ = computeBattleOutcome(model_.state.vpAccrued, endSide_, model_.state.turn, totalTurns, ef);
     endTotalTurns_ = totalTurns;
     endEarlyFinish_ = ef;
 }
@@ -513,7 +506,7 @@ void BattleScreen::gradeBattle(const GameDataPaths& paths, const BattleEndResult
 BattleScreen::CampaignBattleResult BattleScreen::campaignBattleResult() const {
     CampaignBattleResult r;
     r.fullName = model_.set.info.fullName;
-    r.column = outcomeColumn(endGrade_ ? endGrade_->tier : 3, model_.playerSide);
+    r.column = outcomeColumn(endGrade_ ? endGrade_->tier : 3, endSide_);
     r.killed = model_.state.losses.killed;
     r.wounded = model_.state.losses.wounded;
     r.vp = model_.state.vpAccrued;
@@ -540,7 +533,7 @@ void BattleScreen::openResultScreen(AppContext& ctx) {
     // per battle, and after the 651 save, so a resume at the result screen settles once.
     if (!capturedWeaponsSettled_) {
         capturedWeaponsSettled_ = true;
-        settleCapturedWeapons(model_.state, model_.playerSide, endTotalTurns_, endEarlyFinish_);
+        settleCapturedWeapons(model_.state, endSide_, endTotalTurns_, endEarlyFinish_);
     }
     // The campaign branch accumulates the totals and writes the history row (004aa710) -- after the 651
     // save, so the save holds the run before this battle. Once per battle (endGrade_'s battle): a second
@@ -557,6 +550,7 @@ void BattleScreen::openResultScreen(AppContext& ctx) {
 
     ReportInputs in = buildReportInputs(ReportMode::kEndgame, endTotalTurns_);
     in.grade = endGrade_;
+    in.side = endSide_;
     auto rep = std::make_unique<ReportScreen>(std::move(in));
     // The second click: standalone -> main menu; campaign -> park the ended battle, then the .BTL advance
     // (0042d020, pins-flow.md §3.1; pins-interlude §1).
@@ -802,7 +796,7 @@ void BattleScreen::advanceButtonPress(AppContext& ctx, double dtSeconds) {
 void BattleScreen::undoLastOrder() {
     const std::optional<int> undone = undo_.lastUnit();
     if (!undo_.undoLast(model_.state)) return;
-    moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
+    endMoveAnimation();  // a stale in-flight animation would reference a reverted state
     input_.clearPendingAutoSkip();  // the undone order's Auto-Select Skip goes with it
     // Undo 0x9cc3 (004d03b0:801-829): the restored unit becomes the selection
     // ([0x5e1730] = g_UndoUnitIndex, input_SelectUnitAndSync -> 0042af20), its done flag
@@ -1069,8 +1063,12 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     const bool sweepEnded = result.battleEnd.over;
     if (!sweepEnded || !aiControlsCurrentSide()) modalQueue_.push_back(turnModalMessage_);
 
-    // The new side's rally sweep (00497f60 at 4bfede) runs after the handover and before (3)'s arrivals
-    // (004c02d0), so its 00497760 notices go here.
+    // The new side's rally sweep (00497f60 at 4bfede) runs after the handover (4bfea1) and before (3)'s
+    // arrivals (004c02d0), so its flights' camera and Rout voice (presentRoutFlights, 00497760's 004b7660 and
+    // 0045c1e0) play once the handover is dismissed (#261), then its 00497760 notices show. Port bound: the
+    // flights all come before the notices, not interleaved per unit (as in presentAttackResult).
+    if (!sweepRoutFlights_.empty()) modalQueue_.emplace_back(std::move(sweepRoutFlights_));
+    sweepRoutFlights_.clear();
     queueRoutNotices(sweepRoutNotices_);
     sweepRoutNotices_.clear();
 
@@ -1079,6 +1077,7 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     // the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then reads the
     // advanced turn). The report opens once the queue is dismissed (onTurnModalDismissed).
     if (sweepEnded) {
+        runQueuedFlights();  // no handover on an AI half: the flights play now
         if (modalQueue_.empty()) {
             openEndgameReport(ctx, result.battleEnd, totalTurns);
             return;
@@ -1096,6 +1095,14 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     openNextModal();
 }
 
+void BattleScreen::runQueuedFlights() {
+    while (!modalQueue_.empty() && modalQueue_.front().isFlights()) {
+        const std::vector<RoutFlight> flights = std::move(modalQueue_.front().flights);
+        modalQueue_.pop_front();
+        presentRoutFlights(flights);
+    }
+}
+
 void BattleScreen::openNextModal() {
     if (modalQueue_.empty()) {
         // Every modal in this sequence has been shown and dismissed --
@@ -1111,6 +1118,9 @@ void BattleScreen::openNextModal() {
         }
         return;
     }
+    // runQueuedFlights takes a flights entry before any box opens (its two callers); one here would open
+    // an empty box.
+    assert(!modalQueue_.front().isFlights());
     const QueuedModal next = modalQueue_.front();
     modalQueue_.pop_front();
     // turnModalMessage_ already tracks the handover text on its own (set at
@@ -1315,9 +1325,9 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
     // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice
     // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
-    // path has more than one entry (45c37f: a move to another hex; the port computes no path). Port bound:
-    // across several defender slots the moves' voices all come before the flights', not interleaved per slot.
-    for (const int unitIdx : result.retreatMoves) input_.playUnitVoice(unitIdx, SoundFxAction::kRout);
+    // path has more than one entry (45c37f: a move to another hex). 0044d710 has no centre before the walk.
+    // Port bound: across several defender slots the moves come before the flights, not interleaved per slot.
+    for (const RetreatMove& move : result.retreatMoves) presentFleeWalk(move.unitIdx, move.hexes);
     presentRoutFlights(result.routFlights);
     playCombatClips(ctx, result);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
@@ -1562,14 +1572,29 @@ void BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
         centerCameraOnHex(f.fromHexId);
         // 497d45..497d68: the executor runs only for a stop hex that is neither 99999 nor the unit's own.
         if (f.stopHexId == kNoFleeTarget || f.stopHexId == f.fromHexId) continue;
-        // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit
-        // is visible (004b79b0; every unit is, in the port's no-fog model).
-        input_.playUnitVoice(f.unitIdx, SoundFxAction::kRout);
-        // The executor re-centres on every step that leaves the viewport. Port bound: RoutFlight keeps the
-        // end hex, not the walked path, so only the end hex is tested; the port snaps an automatic move
-        // (retreats and arrivals too) rather than animating it.
-        recenterCameraIfHexOutsideViewport(f.toHexId);
+        presentFleeWalk(f.unitIdx, f.hexes);
     }
+}
+
+void BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
+    // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit is
+    // visible (004b79b0; every unit is, in the port's no-fog model). It loops until 45cb64 ends it with the
+    // walk, which the port bounds at the stepped hexes (startWalkVoice).
+    // Port bound: every snapped walk of one batch starts in the same frame, and playLooped's stop-first
+    // (004af510 → 004af5f0) ends an earlier walk's voice of the same file. The original's walks are
+    // sequential, each ended at 45cb64 before the next starts. So a routed defender's retreat voice is cut
+    // by its own flight's, and in a sweep only the last same-file flight's bound is heard (#296).
+    input_.startWalkVoice(unitIdx, SoundFxAction::kRout, hexes.size());
+    // Each step that leaves the viewport re-centres on its hex before the unit steps in (45c68b / 45c829:
+    // 00451d30 and the 004b79b0 fog test; no fleeing or retreat-mode gate, #260). The port snaps the walk
+    // rather than animating it, so the re-centres run back to back.
+    for (const int hexId : hexes) recenterCameraIfHexOutsideViewport(hexId);
+}
+
+void BattleScreen::endMoveAnimation() {
+    if (!moveAnim_) return;
+    input_.stopWalkVoice(moveAnim_->voice);
+    moveAnim_.reset();
 }
 
 // ---- Stage 11 Task 5a: one modal-owner fold (ledger S10-5) ----------------
@@ -1652,6 +1677,7 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     // between enter()'s own centering call and this dismiss) and a real
     // handover re-center on every half after.
     closeModal();
+    runQueuedFlights();  // the handover's dismissal plays the sweep's flights (#261)
     if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice) {
         modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
         dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now
@@ -1951,7 +1977,7 @@ void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
     }
     const std::optional<BoardExitResult> exited = input_.resolvePendingBoardExit(yes);
     if (!exited) return;
-    moveAnim_.reset();  // its unit has left the board
+    endMoveAnimation();  // its unit has left the board
     const int side = exited->side;
     if (model_.selectedUnit == exited->unitIdx) model_.selectedUnit.reset();
     if (hud_.lastSelected(side) == exited->unitIdx) hud_.noteSelection(side, -1);
@@ -2043,7 +2069,7 @@ void BattleScreen::enter(AppContext& ctx) {
     // Stage 6 Task 8: a fresh battle has no orders issued yet.
     undo_.clear();
     input_.resetMoveRange();
-    moveAnim_.reset();
+    endMoveAnimation();
     hud_.setUndoEnabled(false);
     // Stage 6 Task 8.5: no resupply order is pending at battle start.
     pendingResupply_ = PendingResupply::kNone;
@@ -2639,7 +2665,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
             recenterCameraIfHexOutsideViewport(moveAnim_->path[moveAnim_->step]);
             ++moveAnim_->step;
         }
-        if (moveAnim_->step >= moveAnim_->path.size()) moveAnim_.reset();
+        if (moveAnim_->step >= moveAnim_->path.size()) endMoveAnimation();
         return;
     }
 

@@ -69,11 +69,13 @@ TEST_CASE("#76 a human move onto the side's VP supply hex asks modal 0x76 with t
     CHECK(modal->message() == "Do you wish to exit the board for 45 victory points?");
     CHECK(modal->leftLabel() == "No");
     CHECK(modal->rightLabel() == "Yes");
-    CHECK(movementVoices(s) == voices);  // 45cb26 skips the tail's voice on Yes, so it waits for the answer
+    // #262: the walk voice starts with the walk (45c3f3), not after the answer; 45c9ed stops it before the
+    // modal, which the port's walk finishes under (QUALITY-LEDGER S38-6).
+    CHECK(movementVoices(s) == voices + 1);
     CHECK(s.model().state.units[0].hexId == 506);
 }
 
-TEST_CASE("#76 No keeps the unit and its undoable move, then plays the move voice", "[stage38-c]") {
+TEST_CASE("#76 No keeps the unit and its undoable move, and plays no voice", "[stage38-c]") {
     Harness h;
     BattleScreen s(makeExitModel(true));
     enterAndSelect(s, h, 505);
@@ -86,6 +88,8 @@ TEST_CASE("#76 No keeps the unit and its undoable move, then plays the move voic
     CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
     CHECK(s.model().state == moved);
     CHECK_FALSE(s.undoEmpty());
+    // #262: the move's walk voice only. No (45ca62) runs the loop to its end and 45ca90's 4b0850(unit, 0),
+    // a stop of the dead 0x3e9.. ids (av.md): nothing sounds after the answer.
     CHECK(movementVoices(s) == voices + 1);
 }
 
@@ -95,6 +99,7 @@ TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, the next un
     enterAndSelect(s, h, 505);
     BattleScreenTestApi::modelForTest(s).state.vpOwner[506] = 0;  // already held: no 'N' sync
     const int voices = movementVoices(s);
+    const int stops = BattleScreenTestApi::devWalkVoiceStopCount(s);
     const std::array<int, 2> vp = s.model().state.vpAccrued;
     REQUIRE(s.devIssueMove(5, 6).ok);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
@@ -111,7 +116,8 @@ TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, the next un
     CHECK(s.model().selectedUnit == 2);  // #175: the queue's next unit, the one at 808
     CHECK(s.hud().lastSelected(0) == 2);
     CHECK_FALSE(s.moveAnimating());
-    CHECK(movementVoices(s) == voices);  // 45cb26: no tail voice
+    CHECK(movementVoices(s) == voices + 1);  // #262: the walk's voice; 45cb26 returns with no other sound
+    CHECK(BattleScreenTestApi::devWalkVoiceStopCount(s) == stops + 1);  // the walk ends with its unit (45c9ed)
     CHECK_FALSE(s.overlayOpen());        // the side still has a unit
 
     // The next half-start auto-select (00449cb0's walk) skips it, though the reset refills its MP.

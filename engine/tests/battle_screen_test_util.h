@@ -94,7 +94,8 @@ inline const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
 inline const std::string kSoundFxText =
     "Infantry = 9001\t\t\r\n"
     "9001\t0\t0\tInf_Mv_N.wav\tInfantry, movement mode\r\n"
-    "9001\t1\t0\tInf_Mv_C.wav\tInfantry, combat mode\r\n";
+    "9001\t1\t0\tInf_Mv_C.wav\tInfantry, combat mode\r\n"
+    "9001\t9\t2\tInf_Rt.wav\tInfantry\r\n";
 
 // VIDEO.TXT (Stage 7 Task 9): two data rows (Confederate, UNITTYPE wildcard
 // 9, Attacker-fires, Grass or Woods) -- see battle_screen_test.cpp's own
