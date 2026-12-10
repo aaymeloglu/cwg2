@@ -10,6 +10,7 @@
 #include "platform/framebuffer.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
+#include "shell/screens/campaign_end_screen.h"
 #include "shell/screens/report_screen.h"
 #include "shell/screen.h"
 #include "shell_test_util.h"
@@ -214,6 +215,41 @@ TEST_CASE("Stage 50 #183: the result screen's cursor is [0x583b40] by side and o
     CHECK(frame(draw, 0) == 38);
     // The casualty report keeps the hand.
     CHECK(ReportScreen::cursorFrame(ReportMode::kMidBattle, std::nullopt, 0) == 0);
+}
+
+TEST_CASE("Stage 50 #183: resultCursorId maps a Confederate-relative outcome and side as 0042d020 and 004019b0 "
+          "do") {
+    for (int side : {0, 1}) CHECK(ReportScreen::resultCursorId(3, side) == 0x27);
+    for (int outcome : {1, 2}) {
+        CHECK(ReportScreen::resultCursorId(outcome, 0) == 0x19);
+        CHECK(ReportScreen::resultCursorId(outcome, 1) == 0x1f);
+    }
+    for (int outcome : {4, 5}) {
+        CHECK(ReportScreen::resultCursorId(outcome, 0) == 0x17);
+        CHECK(ReportScreen::resultCursorId(outcome, 1) == 0x21);
+    }
+}
+
+TEST_CASE("corpus: Stage 50 #183: the campaign end sets the result screen's cursor by grade and side (004019b0)") {
+    const auto pics = cwg2::test::corpusDataRoot() / "CWG2DATA" / "PICS";
+    if (!std::filesystem::exists(pics / "MOUSE02.LBM")) SKIP("game data not present at " + pics.string());
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{pics.parent_path()};
+    ctx.cursor = SpriteCursor::load(pics);
+    const auto shapeFor = [&](int grade, int side) {
+        CampaignEndInputs in;
+        in.grade = grade;
+        in.side = side;
+        CampaignEndScreen s(in);
+        ctx.cursor->setShape(9);
+        s.enter(ctx);
+        return ctx.cursor->shape();
+    };
+    CHECK(shapeFor(1, 0) == 24);  // 0x19
+    CHECK(shapeFor(5, 0) == 22);  // 0x17
+    CHECK(shapeFor(2, 1) == 30);  // 0x1f
+    CHECK(shapeFor(4, 1) == 32);  // 0x21
+    CHECK(shapeFor(3, 1) == 38);  // 0x27
 }
 
 TEST_CASE("corpus: Stage 50 #183: the result screen sets its cursor on enter and keeps it through stage 2") {

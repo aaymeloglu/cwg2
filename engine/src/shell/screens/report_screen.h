@@ -122,6 +122,9 @@ public:
     // (0042d020 WM_CREATE, pins-screens.md §2.2), resolved through SpriteCursor::frameForCursorId; the
     // casualty report's hand (frame 0).
     static int cursorFrame(ReportMode mode, const std::optional<BattleGrade>& grade, int side);
+    // The cursor id [0x583b40] for a Confederate-relative outcome (1..5, 3 a draw) and the human's side
+    // (g_CampaignSideFlag), shared by the result screen (0042d020) and the campaign end (004019b0).
+    static int resultCursorId(int outcome, int side);
     // The bottom-right `done` button (gameplay.md §4/§11). Reuses the shared
     // 0x3d* "next/done" rect id 0x367 (0x24e,0x1b7)-(0x271,0x1c9) that
     // battlefield.md's Task 10.5 already flagged (menu.md's Command Tent

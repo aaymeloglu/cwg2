@@ -676,7 +676,9 @@ for edge clipping, not a hotspot offset — every shape anchors at (0,0).
 (`44e516..44e527`) draws that def's frame. The port's table is `SpriteCursor::frameForCursorId`. The
 result screen's ids 0x17/0x19/0x1f/0x21/0x27 (`0042d020`, `[0x583b40]` under UI mode 7) are frames
 22/24/30/32/38, one sabre drawn in indices 192..196, so it takes each outcome art's colours (steel and
-gold; near-black on REBDEF). Evidence: `re/export/stage50-evidence/pins-s50-screens.md` §1.
+gold; near-black on REBDEF). The campaign end's `004019b0` writes the same five ids by grade and side
+(`401a7a..401ae5`), and `004015f0` hides the sprite cursor at WM_CREATE (`40168a`) until its first
+WM_PAINT (`4016ca`). Evidence: `re/export/stage50-evidence/pins-s50-screens.md` §1.
 
 ### Corrections / handoffs to other lanes
 

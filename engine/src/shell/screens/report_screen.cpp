@@ -76,22 +76,22 @@ Rect ReportScreen::doneButtonRect() { return kDoneRect; }
 
 namespace {
 
-// The result screen's art stem and cursor id, which 0042d020 WM_CREATE sets together from the outcome
-// and g_CampaignSideFlag [0x4ed15c] (42d104..42d245, pins-screens.md §2.2):
-//   outcome 3:  draw.lbm, cursor 0x27
-//   outcome <3 (a Confederate win):  rebwin.lbm 0x19 (side 0) / unondef.lbm 0x1f (side 1)
-//   outcome >3 (a Union win):        rebdef.lbm 0x17 (side 0) / unonwin.lbm 0x21 (side 1)
-// The grade is the human's own, so its category with the side selects the same row.
-struct ResultLook {
-    const char* artStem;
-    int cursorId;  // [0x583b40]
-};
+// The Confederate-relative outcome (1..5, below 3 a Confederate win) the human's grade stands for. Only
+// its side of 3 is read here (art, cursor), so the category suffices: 1, 3 or 5.
+int confRelativeOutcome(const std::optional<BattleGrade>& grade, int side) {
+    if (!grade || grade->category == OutcomeCategory::kDraw) return 3;
+    const bool confWon = (grade->category == OutcomeCategory::kVictory) == (side == 0);
+    return confWon ? 1 : 5;
+}
 
-ResultLook resultLook(const std::optional<BattleGrade>& grade, int side) {
-    if (!grade || grade->category == OutcomeCategory::kDraw) return {"DRAW", 0x27};
-    const bool win = grade->category == OutcomeCategory::kVictory;
-    if (side == 0) return win ? ResultLook{"REBWIN", 0x19} : ResultLook{"REBDEF", 0x17};
-    return win ? ResultLook{"UNONWIN", 0x21} : ResultLook{"UNONDEF", 0x1f};
+// The result screen's art stem, which 0042d020 WM_CREATE picks with the cursor (resultCursorId) from the
+// outcome and g_CampaignSideFlag [0x4ed15c] (42d104..42d245, pins-screens.md §2.2): outcome 3 draw.lbm;
+// <3 rebwin.lbm (side 0) / unondef.lbm (side 1); >3 rebdef.lbm / unonwin.lbm.
+const char* resultArtStem(const std::optional<BattleGrade>& grade, int side) {
+    const int outcome = confRelativeOutcome(grade, side);
+    if (outcome == 3) return "DRAW";
+    if (side == 0) return outcome < 3 ? "REBWIN" : "REBDEF";
+    return outcome < 3 ? "UNONDEF" : "UNONWIN";
 }
 
 }  // namespace
@@ -102,10 +102,10 @@ std::string ReportScreen::backdropArtName(ReportMode mode, const std::optional<B
     // matches it; pins-screens.md D4, #182). HOSPITAL.LBM is the 0x3d8 Field Hospital Recovery Report's.
     if (mode == ReportMode::kMidBattle) return "GAMEOVER.LBM";
 
-    // The outcome art (resultLook). The first click re-decodes the name with "2" before the extension
+    // The outcome art (resultArtStem). The first click re-decodes the name with "2" before the extension
     // (REBDEF2.LBM, the faded copy capture 60 shows); the "3" family is the campaign end's
     // (pins-screens.md §2.8).
-    return std::string(resultLook(grade, side).artStem) + (secondStage ? "2.LBM" : ".LBM");
+    return std::string(resultArtStem(grade, side)) + (secondStage ? "2.LBM" : ".LBM");
 }
 
 int ReportScreen::cursorFrame(ReportMode mode, const std::optional<BattleGrade>& grade, int side) {
@@ -115,7 +115,16 @@ int ReportScreen::cursorFrame(ReportMode mode, const std::optional<BattleGrade>&
     // 44e714) reads the cursor id [0x583b40] for the whole screen; both stay until the second click
     // clears them (42d3ca..). Every id here maps to the same sabre drawing (frames 22/24/30/32/38),
     // drawn in palette indices 192..196, so its colours are the outcome art's.
-    return SpriteCursor::frameForCursorId(resultLook(grade, side).cursorId);
+    return SpriteCursor::frameForCursorId(resultCursorId(confRelativeOutcome(grade, side), side));
+}
+
+int ReportScreen::resultCursorId(int outcome, int side) {
+    // [0x583b40]: 0042d020 WM_CREATE (42d129 0x27; side 0: 42d18d 0x19 / 42d20f 0x17; side 1: 42d1bc
+    // 0x1f / 42d23b 0x21) and the campaign end's 004019b0 (401a7a 0x27; side 0: 401a9e 0x19 / 401ab4
+    // 0x17; side 1: 401ae5 0x1f / 401ac8 0x21) map the outcome and g_CampaignSideFlag the same way.
+    if (outcome == 3) return 0x27;
+    if (side == 0) return outcome < 3 ? 0x19 : 0x17;
+    return outcome < 3 ? 0x1f : 0x21;
 }
 
 const char* ReportScreen::musicTrack(ReportMode mode, const std::optional<BattleGrade>& grade, int side) {
