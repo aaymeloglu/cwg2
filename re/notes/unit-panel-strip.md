@@ -741,6 +741,29 @@ Undo, and the half change each reset the row and the flag together. The port's
 existing clear of the flag on every attack attempt stays as it is (Stage 11),
 and the row is not reset there.
 
+**The computer's Charge (#254, Stage 50).** `00476e60` sets `DAT_004f4924 = 1`
+at 477436 when `004373d0` decides to charge, before `input_HandleAttackClick`
+(`416c10`). The icon therefore lights for the computer's charger as for the
+human's arm: the wrapper's `00490290` (`0048aba0:58`) repaints the panel, and
+`0049af00` draws the lit cell while the live mode is 2 (the attacker's MP is
+zeroed only by the order's tail). The wrapper's tail (`0048aba0:407,760`,
+`004175e0` -> `0042af20`) clears it after the combat's clips and notices; with
+the attacker gone `004175e0` returns first and the next selection clears it
+(the computer's next order selects first, 4773b1). The refusal rungs clear it
+or keep it as for the human (`refusalDisarmsCharge`); a kept flag also lasts
+to the next selection.
+
+Port: the HUD holds the computer's Charge apart from the human's arm
+(`BattleHud::showComputerCharge`), with the charger and its panel mode at the
+decision. `finalizeAttack` sets it again after its reset when the accepted
+Charge was the computer's, because the port resolves the melee before
+presenting it: the panel keeps the decision's mode while the attacker's MP is
+already 0, and the presentation's end has no hook, so the flag lasts to the
+next selection (the computer's next order, which waits for the presentation).
+Any selection, of either side, ends it (the flag is one global), as does a
+disarming refusal and the half change. The human's input-layer flag stays
+clear throughout.
+
 ### AI-half gate (#137): `input_CanHumanAct` `004869b0`
 
 ```

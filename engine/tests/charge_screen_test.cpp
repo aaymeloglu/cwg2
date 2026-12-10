@@ -42,6 +42,8 @@ using cwg2::test::Harness;
 using cwg2::test::selectKeepingStat9;
 using cwg2::test::makeBareMap;
 using cwg2::test::clickConfedModeIcon;
+using cwg2::test::pressHudButton;
+using cwg2::test::typeOrderKey;
 using cwg2::test::installMenuFont;
 using cwg2::test::countIndex;
 using cwg2::test::leftClickHex;
@@ -394,9 +396,8 @@ TEST_CASE("#142 [RE 0045dc00:85 -> 0042af20]: a formation change resets the row 
     clickConfedModeIcon(s, h.ctx);
     REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
-    const Rect btn = BattleHud::buttonRect(BattleHud::kFormationButtonIndex, /*side=*/0);
     const int formationBefore = s.model().state.units[0].formation;
-    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + 2, btn.y + 2));
+    pressHudButton(s, h.ctx, BattleHud::kFormationButtonIndex);
     REQUIRE(s.model().state.units[0].formation != formationBefore);
     CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
@@ -412,8 +413,7 @@ TEST_CASE("#142 [RE Undo 0x9cc3, 004d03b0:801-812 -> 004175e0 -> 0042af20]: a mo
     CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
     CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
-    const Rect undo = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, /*side=*/0);
-    s.handleEvent(h.ctx, UiEvent::mouseDown(undo.x + 2, undo.y + 2));
+    pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex);
     REQUIRE(s.model().state.units[0].hexId == 505);
     CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
@@ -470,7 +470,7 @@ TEST_CASE("#142 [RE 0044cbf0:29 / 0044cda0:25 -> 0042af20]: the Rest and Dig In 
         BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
         clickConfedModeIcon(s, h.ctx);
         REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
-        s.handleEvent(h.ctx, UiEvent::text('R'));
+        typeOrderKey(s, h.ctx, 'R');
         REQUIRE(s.resupplyModalOpen());
         BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kFull);
         REQUIRE(s.model().state.units[0].mp == 0);
@@ -498,6 +498,7 @@ TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the 
         s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
         REQUIRE(s.model().state.units[0].fired);
         CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        CHECK_FALSE(s.hud().chargeArmed(0));  // the human's Charge is not held as a computer one is (#254)
     }
     SECTION("refused (code 7, kLosingHeart)") {
         BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/99, /*attackerSupply=*/8,
@@ -1365,6 +1366,88 @@ TEST_CASE("[INV] drawUnitPanel blits the charge-off cell when eligible-but-unarm
     IndexedFramebuffer fbArmed;
     s.render(h.ctx, fbArmed);
     CHECK(sampleConfedModeIcon(fbArmed) == kFillConfedOn);
+}
+
+// #254: the computer's Charge lights the panel's icon (00476e60 sets the shared flag at 477436; 0049af00
+// draws from it) from the decision through the melee's presentation, until the next selection resets it
+// (0042af20). The attack zeroes the charger's MP, so the icon keeps the decision's mode, not the live one.
+TEST_CASE("#254 [RE 00476e60:477436, 0049af00, 0048aba0:43]: an executed computer Charge lights the icon "
+          "until the computer's next selection", "[charge-254]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    writeChargeIconSheet(h.dir / "PICS" / "SCRNPART.LBM");
+    installSmallFont(h.ctx);
+    // The "AI charges here" fixture above: a free Charge (stat9 90) the AI decides on.
+    BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/8,
+                                              /*moralePool=*/1000);
+    m.state.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
+    IndexedFramebuffer before;
+    s.render(h.ctx, before);
+    REQUIRE(sampleConfedModeIcon(before) == kFillConfedOff);
+
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    REQUIRE(r.ok);
+    REQUIRE(r.charged);
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // not the human's arm
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    REQUIRE(selectedUnitMode(s.model().state, 0, unitTypes) == UnitPanelMode::kNone);  // the live mode
+    IndexedFramebuffer during;
+    s.render(h.ctx, during);
+    CHECK(sampleConfedModeIcon(during) == kFillConfedOn);
+
+    SECTION("the computer's next order selects (4773b1 -> 0042af20)") { s.aiSelectUnit(0); }
+    SECTION("any selection, the other side's too: the flag is one global") {
+        const int defenderHex = s.model().state.units[1].hexId;
+        REQUIRE(s.model().state.unitsAt(defenderHex).front() == 1);
+        REQUIRE(s.devSelectHex(defenderHex));
+        REQUIRE(s.hud().lastSelected(1) == 1);
+    }
+    CHECK_FALSE(s.hud().chargeArmed(0));
+    IndexedFramebuffer after;
+    s.render(h.ctx, after);
+    CHECK(sampleConfedModeIcon(after) == kFillNone);  // the live mode again: MP 0
+}
+
+TEST_CASE("#254 [RE 00491260 rungs 2/3, code 1 / 491477, code 5]: a computer Charge's refusal keeps the "
+          "icon lit where the flag stays, and clears it where the rung clears the flag", "[charge-254]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    writeChargeIconSheet(h.dir / "PICS" / "SCRNPART.LBM");
+    installSmallFont(h.ctx);
+    SECTION("code 1 (no path) keeps it until the next selection") {
+        BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/8,
+                                                  /*moralePool=*/1000);
+        m.state.aiControlled[0] = true;
+        m.state.units[1].hexId = 2020;  // nothing in reach
+        m.state.rebuildUnitIndex();
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
+        const AttackResult r = s.devIssueAttack(h.ctx, 20, 20);
+        REQUIRE(r.refusal == AttackRefusal::kNoPath);
+        CHECK(s.hud().chargeArmed(0));
+        CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+        s.aiSelectUnit(0);
+        CHECK_FALSE(s.hud().chargeArmed(0));
+    }
+    SECTION("code 5 (the auto-answer's No) clears it") {
+        // stat9 85: a paid Charge (cost 60); moralePool[0] 200 >> 2 = 50 < 60, so the auto-answer says No.
+        BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
+                                                  /*moralePool=*/200);
+        m.state.aiControlled[0] = true;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
+        const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+        REQUIRE(r.refusal == AttackRefusal::kChargeRefused);
+        CHECK_FALSE(s.hud().chargeArmed(0));
+        IndexedFramebuffer fb;
+        s.render(h.ctx, fb);
+        CHECK(sampleConfedModeIcon(fb) == kFillConfedOff);
+    }
 }
 
 TEST_CASE("[INV] drawUnitPanel blits the blank 'none' cell for an ineligible unit (Charge?==0)") {

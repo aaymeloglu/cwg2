@@ -80,6 +80,10 @@ namespace cwg2 {
 // at 45de26..45de2c; refreshUnitMorale), which an undo restores too (Stage 16 T2c).
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
                                  const StatRollInputs& fatigue);
+// applyFormationToggle's gates alone (no mutation); `costOut` gets the Form cost when they pass. The
+// Formation button asks this before its feedback, the place of 004bad20's pre-check 0045d9c0.
+OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const RuleTables& tables,
+                                 int* costOut = nullptr);
 
 // Pure cost half of applyFormationToggle (Wave 6 Task C, attack-eligibility
 // centralization): the SAME "Form" terrainEffectSum resolution
@@ -255,6 +259,10 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                        const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo);
+// applyDigIn's gate alone (no mutation). The Dig In button asks this before its feedback, the place of
+// 004bad20's pre-check 004bb9d0 / 004bbf30.
+OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
 
 // input_ApplyRestCommand ('R', 0044cbf0) -> ui_ApplyRestEffects (004bb760,
 // orders.md §3c): same terrain legality gate as applyDigIn (TerrFxRow's
