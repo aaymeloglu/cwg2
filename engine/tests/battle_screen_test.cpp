@@ -4579,6 +4579,24 @@ TEST_CASE("#253: vs the AI, the report and New menu items are refused on the AI'
     }
 }
 
+TEST_CASE("#257: the casualty report carries the last turn's Ending Time", "[battle_screen][stage52]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleModel m = makeTestModel();
+    // A date the original's tables hold: July 3, 1863, slot 0 to slot 1.
+    m.set.info.firstTurn = GameDate{/*month=*/7, /*day=*/3, /*year=*/1863, /*hour=*/0};
+    m.set.info.lastTurn = GameDate{/*month=*/7, /*day=*/3, /*year=*/1863, /*hour=*/1};
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    BattleScreenTestApi::dispatchMenuCommandForTest(s, h.ctx, menu_cmd::kCasualtyReport);
+    const auto* report = dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(s));
+    REQUIRE(report != nullptr);
+    // Two turns over kTurnTimeText's three rows, the last at row 1 ("10:00").
+    CHECK(report->turnLine() == "Turn 1 of 2");
+    CHECK(report->endingTimeLine() == "Ending Time : 10:00 on July 3, 1863");
+}
+
 TEST_CASE("#246: Ctrl-C does not open the tent under the opening handover modal", "[battle_screen]") {
     Harness h;
     BattleScreen s(makeTestModel());

@@ -35,7 +35,7 @@ struct GameDate {
 // unit-size level, first/last turn datetimes, per-side VP/supply/morale.
 struct ScenarioInfo {
     std::string fullName;          // full_filename
-    std::string shortDescription;  // description= lines, joined
+    std::string shortDescription;  // description= lines, concatenated verbatim (00471f80)
     std::string fullDescription;   // text= lines, joined
     int firstPlayer = 0;
     int historical = 0;  // f_historical

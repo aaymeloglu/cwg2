@@ -38,6 +38,13 @@ TEST_CASE("repeated keys preserve order (wrapped description lines)") {
     CHECK(doc.joined("description") == "part one part two");
 }
 
+TEST_CASE("concatenated() appends the raw values verbatim (00471f80 strcat, #278)", "[stage52]") {
+    auto b = bytes("description=35,000 poo\r\ndescription=rly-trained  \r\nother=x\r\ndescription= men\n");
+    IniDoc doc = parseIni(b.data(), b.size(), "t.scf");
+    CHECK(doc.concatenated("description") == "35,000 poorly-trained   men");
+    CHECK(doc.values("description")[1] == "rly-trained");  // value stays trimmed
+}
+
 TEST_CASE("sections partition keys; sectionless keys live in the empty section") {
     auto b = bytes("top=1\r\n[Campaign]\r\nname=A\r\n[Battle]\r\nname=B\r\n");
     IniDoc doc = parseIni(b.data(), b.size(), "t.dat");

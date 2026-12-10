@@ -24,7 +24,7 @@ struct CampaignInfo {
     int rebLeaderGfxId = 0;
     std::string unionLeaderName;
     int unionLeaderGfxId = 0;
-    std::string description;    // joined
+    std::string description;    // description= lines, concatenated verbatim (004a6980)
     std::string text;           // single value in shipped data (.FTD reference)
     // End_battle_text (.TXT reference). Empty in 16 of 17 shipped campaigns;
     // CAMPAIGN/63_TENN.TXT is the one exception — two tab-separated

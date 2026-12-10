@@ -49,7 +49,8 @@ ScenarioInfo parseScenarioInfo(const uint8_t* data, size_t size, const std::stri
     const IniDoc doc = parseIni(data, size, name);
     ScenarioInfo s;
     s.fullName = doc.value("full_filename");
-    s.shortDescription = doc.joined("description");
+    // 00471f80 strcats each description= line verbatim (4720b2..472101; pins-s52-text.md §1).
+    s.shortDescription = doc.concatenated("description");
     s.fullDescription = doc.joined("text");
     s.firstPlayer = parseInt(doc.value("first_player"), name + " first_player");
     s.historical = parseInt(doc.value("f_historical"), name + " f_historical");

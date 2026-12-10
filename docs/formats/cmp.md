@@ -13,7 +13,7 @@
 | `r_leader_gfx_id` | `rebLeaderGfxId` | int | Confederate commander's portrait/graphic id | same convention as `.SCF` |
 | `u_leader_name` | `unionLeaderName` | string | Union supreme commander's name | same convention as `.SCF` |
 | `u_leader_gfx_id` | `unionLeaderGfxId` | int | Union commander's portrait/graphic id | same convention as `.SCF` |
-| `description` (repeated) | `description` | string | campaign synopsis, wrapped/joined | same convention as `.SCF`'s `description` |
+| `description` (repeated) | `description` | string | campaign synopsis, wrapped; concatenated verbatim (`004a6980` strcats each line) | same convention as `.SCF`'s `description` |
 | `text` | `text` | string | single value in shipped data — points at the sibling `.FTD` (long-form campaign text) | see ftd.md |
 | `End_battle_text` | `endBattleText` | string | points at a sibling `.TXT` in `CAMPAIGN/` | see below — **not always empty** |
 

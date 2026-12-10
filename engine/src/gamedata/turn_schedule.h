@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string>
 
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/scenario.h"
@@ -49,10 +50,31 @@ int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info);
 // do not duplicate" contract.
 int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
 
-// Stage 42: 004704a0(turn)'s year as an index from 1861 (pins-armory-logic.md §3), the Armory's
-// availability column: the first turn's date stepped once per turn through TURNTIME's slots and
-// the month lengths. Only the five STONES battles cross a year (Dec 31 1862, turn 26 is 1863).
+// 004704a0(turn)'s date block: the .SCF's first date [0x4ec1ac] stepped turn - 1 times by 00470510.
+// The fields are the original's raw values: month and day 0-based, the year an index from 1861, the
+// slot a TURNTIME.TXT row. A month end resets the day to 1, not 0 (47053f), so a battle that crosses one
+// shows a day later than the calendar from then on (7PINES, JONES1-5, STONES1-5 end a day after their
+// .SCF's last date; pins-s52-text.md §2). Ported as is.
+struct TurnDate {
+    int month = 0;      // 0-based, the month-name row (0x4ed018)
+    int day = 0;        // 0-based; printed + 1
+    int yearIndex = 0;  // from 1861 (0x4ed138)
+    int slot = 0;       // TURNTIME.TXT row
+};
+TurnDate turnDateAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
+
+// Stage 42: turnDateAtTurn's year, the Armory's availability column (pins-armory-logic.md §3). Only the
+// five STONES battles cross a year (Dec 31 1862, turn 26 is 1863).
 int yearIndexAtTurn(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
+
+// turnDateAtTurn as 004306e0 prints it for the casualty report's Ending Time (430aaf..430b5d, with turn =
+// the total): the TURNTIME row's time text and "%s %d, %d" of the month name, day + 1 and the year (table
+// 0x4ed138). BULL1's last turn: {"19:00", "July 22, 1861"}.
+struct TurnDateText {
+    std::string time;
+    std::string date;
+};
+TurnDateText turnDateText(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
 
 // The per-turn-advance ambience CUE row: TURNTIME.TXT's own column-2 raw
 // value (0..3) at `scheduleIndex`, translated into a gamedata/soundfx.h
