@@ -1,0 +1,13 @@
+== 2026-12-09 20:38 at 082835b: every mutant
+baseline [stage49],[approach],[flee]: 36 test cases pass
+fold-abatis-road-row-only: killed by flee_movement_test.cpp
+fold-abatis-ignored: killed by flee_movement_test.cpp
+fold-seed-not-restored: killed by flee_movement_test.cpp
+movecost-no-road-loop: killed by attack_plan_test.cpp, flee_movement_test.cpp
+movecost-no-hexside: killed by flee_movement_test.cpp
+flood-ties-by-hex-id: killed by attack_plan_test.cpp, flee_movement_test.cpp
+flood-ties-lifo: killed by attack_plan_test.cpp, flee_movement_test.cpp
+flood-requeue-keeps-place: killed by flee_movement_test.cpp
+== 2026-12-09 20:47 at c45e251: movecost-old-single-row-arm
+baseline [stage49]: 4 test cases pass
+movecost-old-single-row-arm: killed by flee_movement_test.cpp
