@@ -38,6 +38,7 @@
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
+#include "shell/screens/button_press_flash.h"
 #include "shell/screens/report_screen.h"
 #include "shell/screens/unit_cycle.h"
 #include "shell/screens/battle_screen_input.h"
@@ -506,6 +507,20 @@ private:
     // dispatch switch stays out of handleEvent's already-long body.
     void toggleMenuBar();
     void dispatchMenuCommand(AppContext& ctx, int command);
+    // The HUD's buttons (#255). Each caller's gate first, then audio_PlayButtonFeedback (00485090):
+    // Butpress (not for Formation, zone 0x357), the pressed sprite, and the action 120 ms later
+    // (ButtonPressFlash). A refused press is silent and unflashed.
+    // pressHudButton: the strip's click dispatch; false when the click is on no wired button.
+    bool pressHudButton(const UiEvent& e);
+    // ButtonBar1's zone 0x355 / 0x356 / 0x357 (004bad20), from a click or the R and F keys (the
+    // accelerators' menu ids 0x9c97/8/9 post the zone to ButtonBar1, 004d03b0:413-438).
+    void pressButtonBar1(int index);
+    void startButtonPress(int index, ButtonPressFlash::Effect effect, bool classTwoDigIn = false);
+    // update()'s share while a press is in flight: the clock, the sprite, then the action and the
+    // input that arrived meanwhile.
+    void advanceButtonPress(AppContext& ctx, double dtSeconds);
+    // Undo, 0x9cc3 (the Undo button's action).
+    void undoLastOrder();
     // The body of handleEvent: the modal, menu, key and mouse routing.
     void routeEvent(AppContext& ctx, const UiEvent& e);
     // Stage 9 Task 4: true while ANY modal/overlay owns input -- the belt-
@@ -1057,6 +1072,7 @@ private:
     // driven delay this port doesn't wire up yet).
     int mouseX_ = -1, mouseY_ = -1;
     double edgeScrollAccum_ = 0.0;
+    ButtonPressFlash buttonPress_;  // see pressHudButton()
 
     // Stage 6 Task 13: the active mid-battle/endgame overlay (nullptr = normal
     // battle). `pendingOverlay_` is the deferred transition a route callback

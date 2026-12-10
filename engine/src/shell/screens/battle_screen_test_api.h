@@ -39,6 +39,14 @@ struct BattleScreenTestApi {
     // author a field (e.g. supply/fired) the synthetic roster fixtures don't
     // set before re-running recomputeMoveRange via devSelectHex.
     static BattleModel& modelForTest(BattleScreen& s) { return s.model_; }
+    // #255: a HUD button's action waits out 00485090's 120 ms flash (ButtonPressFlash). Runs it now when
+    // a press is in flight, as the frame loop's update would; false when none is.
+    static bool finishButtonPress(BattleScreen& s, AppContext& ctx) {
+        if (!s.buttonPress_.active()) return false;
+        s.advanceButtonPress(ctx, 1.0);
+        return true;
+    }
+    static bool buttonPressActive(const BattleScreen& s) { return s.buttonPress_.active(); }
     // The report's inputs as the casualty/endgame overlays receive them (#108's VP rows).
     static ReportInputs reportInputsForTest(const BattleScreen& s, ReportMode mode) {
         return s.buildReportInputs(mode, /*totalTurns=*/1);

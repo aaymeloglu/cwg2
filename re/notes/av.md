@@ -211,37 +211,28 @@ weapon-reassignment-rejected cases) and `audio_PlaySfx(3,1)` (row 3 =
 resolved: the sample exists and plays, just not from the order-rejection
 call sites that look like the obvious source.
 
-**Butpress.wav's own exclusion rule (Stage 7 Task 6 fix round, spec
-review)**: the click-area feedback helper `FUN_00485090` gates the
-`audio_PlaySfx(3,1)` call itself — `if (param_6 != 0x357) { audio_PlaySfx
-(3,1); }` (`00485090.c:24-26`) — so Butpress plays for every button-strip
-click EXCEPT literal click-code `0x357`. `ui_ButtonBar1WndProc`
-(`004bad20`) is the caller that supplies `param_6`; its own three-way
-`input_HitTestClickAreas` dispatch (`004bad20.c`) resolves the ButtonBar1
-trio's click codes: `0x355` = Dig In, `0x356` = Rest, `0x357` = Change
-Formation — independently corroborated by menu.md:158's own code mapping.
-`0x355`'s own LIVE-gameplay sub-path (`:239-289`, gated `g_EditorMode==0`)
-is where the two `FUN_00485090` calls for this button actually live
-(`:248` class-2 case, `:278` else case) — it builds and submits a queued
-command (`input_SubmitCommand`) rather than mutating state directly,
-matching `input_ApplyDigInCommand`'s (`0044cda0`) own already-pinned
-command-queue mechanism above. (A SEPARATE `g_EditorMode!=0` sub-path,
-`:291-301`, toggles `g_UnitDataTable[...].dugInFlags` directly — real
-corroboration that `0x355` is Dig-In, but it's the scenario EDITOR's own
-simplified bypass, mutually exclusive with the live-gameplay sub-path
-above and reached by NEITHER of `0x355`'s two `FUN_00485090` calls; not
-itself Butpress evidence.) `0x356`'s branch (`:127-180`) compares the
-unit's own supply against a `WEAPON.TXT`-cost threshold at `:145-149` (the
-resupply-ladder shape); the SAME comparison idiom recurs at `:280-284`
-inside `0x355`'s own else sub-case — a shared pattern between the two
-handlers, not evidence unique to Rest. `0x357`'s branch (`:181-227`) runs
-a legality check (`:195`) then builds a formation command (`:204`). Net:
-the original STACKS Butpress + the action's own unit-voice for Dig-In
-(0x355) and Rest (0x356); only Formation's click (0x357) is silent,
-relying on its own FormationChange voice as the click's sole feedback. End
-Turn/Undo/Command-Tent/Menu-toggle carry no click-code from this family at
-all, so they fall under the same "not 0x357" default and play Butpress
-too.
+**Button press feedback, `audio_PlayButtonFeedback` (`00485090`; Stage 50, #255).** Args: pressed
+sprite, normal sprite, sprite set, x, y, zone, click-area index. In order: `audio_PlaySfx(3,1)` (Butpress)
+unless zone == 0x357 (485108..48511b); the pressed sprite, present, `util_DelayMs(0x3c)` (a GetTickCount
+spin, 485980); the normal sprite, present, another 60 ms; return. The caller's action runs after, about
+120 ms after the click, and no message is pumped meanwhile. The sprites are MOUSE01.LBM cuts from
+00453f70's table (`DAT_00583010`), colour 0 keyed. The pressed/normal pairs, the strip offsets the port
+draws them at, and every caller with its gate are in `re/export/stage50-evidence/pins-s50-hud.md`. The
+callers:
+
+- ButtonBar1 (`004bad20`): Dig In 0x355 (class 2 4baed2, else 4baf37), Rest 0x356, Formation 0x357
+  (pressed and normal, no sound). Each only past the zone's pre-check: no unit selected returns
+  silently; then `004869b0`; then 0x355 `004bbf30` (class 2) or `004bb9d0`, 0x356 `004bb500`, 0x357
+  `0045d9c0`. A refusal posts its message-bar text and the dead `0x41b`: no sound, no flash. The menu ids
+  0x9c97/8/9 (accelerators D, R, F) post the zone here (004d03b0:413-438), so they flash too.
+- ButtonBar2 (`0048a110`, under `004869b0(1)`): Menu 0x359 and Tent 0x35a.
+- TurnDisplay (`004c3ca0`): End Turn 0x367 and Zoom 0x37f; Undo 0x380 only when
+  `g_UndoSnapshotPending` (4c3f72), else the dead 0x41b. The menu's End Turn (0x9c96) and Undo (0x9cc3)
+  do not flash.
+
+The port (`BattleScreen::pressHudButton`, `ButtonPressFlash`) plays Butpress and shows the pressed cut at
+the click, the normal cut at 60 ms, and runs the action at 120 ms, holding input and the frame's other
+work until then. The action's own unit voice follows (Dig In, Rest, Formation's FormationChange voice).
 
 **Combat-sound timing** (gameplay.md §2's sound-plays-first pin, confirmed):
 in `FUN_0048aba0` the sequence is `combat_DrlDoCombatRule(1,...)` →

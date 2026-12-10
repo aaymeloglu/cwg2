@@ -302,6 +302,30 @@ constexpr Rect kBbGroupSrc{450, kStripSrcY, kStripBlockW, kButtonStripH};
 constexpr int kLeftSlotX = 3;
 constexpr int kRightSlotX = 450;
 
+// audio_PlayButtonFeedback's (00485090) pressed cuts, MOUSE01.LBM (00453f70; pins-s50-hud.md), 19 rows,
+// colour 0 keyed. `dx` places each over its button's resting icon in the strip blocks above: every normal
+// cut its caller passes is found byte-exact in SCRNPART's strip row at that block offset, top row
+// (re/export/stage50-evidence/hud_cut_match.py). Zoom (7) is cut but the port has no zoom.
+struct PressedCut {
+    int srcX, srcY, w;
+    bool turnGroup;  // TurnDisplay's block (kTurnGroupSrc), else the ButtonBar block (kBbGroupSrc)
+    int dx;
+};
+constexpr int kPressedCutH = 0x13;
+constexpr std::array<std::optional<PressedCut>, BattleHud::kButtonCount> kPressedCuts = {{
+    PressedCut{0x61, 0x52, 0x24, false, 2},    // 0 Dig In 0x355: 58300b (4baf3e)
+    PressedCut{0x85, 0x52, 0x24, false, 39},   // 1 Rest 0x356: 5815c1 (4bb0e5)
+    PressedCut{0xa9, 0x52, 0x24, false, 76},   // 2 Formation 0x357: 5815c4 (4bb258)
+    PressedCut{0xcd, 0x52, 0x24, false, 113},  // 3 Tent 0x35a: 58300e (0048a110)
+    PressedCut{0xf1, 0x52, 0x24, false, 150},  // 4 Menu 0x359: 58373c (0048a110)
+    std::nullopt,                              // 5 the flag: no button
+    PressedCut{0xeb, 0x101, 0x22, true, 33},   // 6 Undo 0x380: 582110 (4c3fa1)
+    PressedCut{0x10f, 0x101, 0x22, true, 70},  // 7 Zoom 0x37f: 5815c5 (4c3eb3)
+    PressedCut{0x115, 0x52, 0x24, true, 155},  // 8 End Turn 0x367: 5811f1 (4c3e0b)
+}};
+// Dig In for a class-2 unit: 5812da (4baed9), drawn at the same place.
+constexpr PressedCut kClassTwoDigInCut{0xed, 0x11b, 0x22, false, 2};
+
 // Panel body background art (fidelity fix, live-session finding #2: "unit
 // panel body is a solid maroon fill instead of real art"). Pixel-dumped
 // SCRNPART.LBM (scratch `dump_lbm`, this task) and scanned every column of
@@ -551,6 +575,14 @@ void BattleHud::load(const GameDataPaths& paths) {
         weapSmlLoaded_ = true;
     } catch (const std::exception&) {
         weapSmlLoaded_ = false;
+    }
+    // input_LoadCursors (0044f3f0) loads mouse01.lbm as DAT_005f3dc4, the sheet 00453f70 cuts the
+    // buttons' sprites from.
+    try {
+        mouse01_ = loadLbm(paths.picsDir() / "MOUSE01.LBM");
+        mouse01Loaded_ = true;
+    } catch (const std::exception&) {
+        mouse01Loaded_ = false;
     }
 
     // CLEADER.LBM/ULEADER.LBM: no N-prefixed night siblings ship in the
@@ -867,6 +899,19 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
                      kButtonStripY);
     }
 
+    // 00485090's pressed sprite (setPressedButton), over the button's resting icon.
+    if (pressedButton_ && *pressedButton_ >= 0 && *pressedButton_ < kButtonCount && mouse01Loaded_) {
+        const std::optional<PressedCut>& listed = kPressedCuts[size_t(*pressedButton_)];
+        const std::optional<PressedCut> cut =
+            *pressedButton_ == kDigInButtonIndex && pressedClassTwoDigIn_ ? kClassTwoDigInCut : listed;
+        if (cut) {
+            const bool turnOnLeft = currentSide_ == 1;
+            const int slotX = cut->turnGroup == turnOnLeft ? kLeftSlotX : kRightSlotX;
+            blitImageRect(fb, mouse01_, cut->srcX, cut->srcY, cut->w, kPressedCutH, slotX + cut->dx, kButtonStripY,
+                          /*colorKey0=*/true);
+        }
+    }
+
     // Stage 6 Task 8: undo button greys out when UndoStack::empty() --
     // see setUndoEnabled's own citation and drawDisabledStipple's honest
     // placeholder-visual caveat.
@@ -1148,8 +1193,11 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // matching every other best-effort art degrade in this file.
     const Rect modeIconRect = offsetBy(layout.modeIcon, panel.x, panel.y);
     if (sheetLoaded_ && unitTypes_) {
-        const UnitPanelMode mode = selectedUnitMode(model.state, idx, *unitTypes_);
-        const Rect src = modeIconSrcRect(mode, chargeArmed_[size_t(side)], side);
+        const std::optional<ComputerCharge>& computer = computerCharge_[size_t(side)];
+        const bool latched = computer && computer->unitIdx == idx;
+        const UnitPanelMode mode = latched ? computer->mode : selectedUnitMode(model.state, idx, *unitTypes_);
+        const bool armed = computer ? latched : chargeArmed_[size_t(side)];
+        const Rect src = modeIconSrcRect(mode, armed, side);
         blitImageRect(fb, sheet_, src.x, src.y, src.w, src.h, modeIconRect.x, modeIconRect.y);
     } else {
         drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);

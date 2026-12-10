@@ -496,6 +496,82 @@ TEST_CASE("render composes the button strip MIRRORED per side: BB left/Turn righ
     CHECK(fb2.pixel(bbSlotUnion.x + 2, bbSlotUnion.y + 2) == kBbSrcFill);
 }
 
+// #255: 00485090 draws the pressed MOUSE01 cut (00453f70's table) over the button for 60 ms. The strip's
+// resting art is the normal cut (re/export/stage50-evidence/hud_cut_match.py), so the pressed cut sits at
+// the normal cut's offset. Each case checks both: the unpressed frame shows the normal cut there, the
+// pressed frame the pressed cut, keyed on colour 0, on both sides of the mirror.
+TEST_CASE("corpus #255 [RE 00485090, 00453f70]: a pressed strip button shows its MOUSE01 pressed cut over "
+          "its normal cut",
+          "[corpus][battle_hud]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    Harness h;
+    h.ctx.paths = GameDataPaths{root};
+    const IndexedImage mouse = loadLbm(h.ctx.paths.picsDir() / "MOUSE01.LBM");
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    hud.setUndoEnabled(true);
+    Camera cam(10, 10);
+    struct Case {
+        int button;
+        bool classTwo;
+        int pressedX, pressedY, normalX, normalY, w;
+        bool turnGroup;
+        int dx;
+    };
+    constexpr bool kBB = false, kTurn = true;
+    const Case cases[] = {
+        {BattleHud::kDigInButtonIndex, false, 0x61, 0x52, 0x61, 0x3d, 0x24, kBB, 2},
+        {BattleHud::kDigInButtonIndex, true, 0xed, 0x11b, 0x111, 0x11b, 0x22, kBB, 2},
+        {BattleHud::kRestButtonIndex, false, 0x85, 0x52, 0x85, 0x3d, 0x24, kBB, 39},
+        {BattleHud::kFormationButtonIndex, false, 0xa9, 0x52, 0xa9, 0x3d, 0x24, kBB, 76},
+        {BattleHud::kTentButtonIndex, false, 0xcd, 0x52, 0xcd, 0x3d, 0x24, kBB, 113},
+        {BattleHud::kMenuButtonIndex, false, 0xf1, 0x52, 0xf1, 0x3d, 0x24, kBB, 150},
+        {BattleHud::kUndoButtonIndex, false, 0xeb, 0x101, 0xeb, 0xec, 0x22, kTurn, 33},
+        {7 /* Zoom, unwired */, false, 0x10f, 0x101, 0x10f, 0xec, 0x22, kTurn, 70},
+        {BattleHud::kEndTurnButtonIndex, false, 0x115, 0x52, 0x115, 0x3d, 0x24, kTurn, 155},
+    };
+    // End Turn's cut runs one column past the port's 190-px block (offset 155, width 36): the port's strip
+    // does not draw that column, and on side 0 it is off the screen.
+    constexpr int kCutH = 0x13, kStripY = 458, kBlockW = 190;
+    for (int side = 0; side < 2; ++side) {
+        hud.setCurrentSide(side);
+        const BattleModel m = makeModel(side, {});
+        for (const Case& c : cases) {
+            CAPTURE(side, c.button, c.classTwo);
+            // The strip's two blocks swap with the side: BB left for side 0, the turn group left for side 1.
+            const int slotX = (c.turnGroup == (side == 1)) ? 3 : 450;
+            const int x0 = slotX + c.dx;
+            hud.setPressedButton(std::nullopt);
+            IndexedFramebuffer resting;
+            hud.render(h.ctx, resting, m, cam);
+            hud.setPressedButton(c.button, c.classTwo);
+            IndexedFramebuffer pressed;
+            hud.render(h.ctx, pressed, m, cam);
+            // The cut lies on the button it belongs to.
+            const Rect r = BattleHud::buttonRect(c.button, side);
+            CHECK(x0 < r.x + r.w);
+            CHECK(x0 + c.w > r.x);
+            int restingDiffs = 0, pressedDiffs = 0, inked = 0;
+            for (int y = 0; y < kCutH; ++y)
+                for (int x = 0; x < c.w && c.dx + x < kBlockW; ++x) {
+                    const uint8_t want = mouse.pixels[size_t(c.pressedY + y) * size_t(mouse.width) + size_t(c.pressedX + x)];
+                    const uint8_t rest = mouse.pixels[size_t(c.normalY + y) * size_t(mouse.width) + size_t(c.normalX + x)];
+                    if (rest != 0 && resting.pixel(x0 + x, kStripY + y) != rest) ++restingDiffs;
+                    if (want == 0) continue;
+                    ++inked;
+                    if (pressed.pixel(x0 + x, kStripY + y) != want) ++pressedDiffs;
+                }
+            CHECK(inked > 0);
+            CHECK(pressedDiffs == 0);
+            // The class-2 Dig In normal cut is not the strip's art (the port does not draw the class-2 and
+            // disabled icons, a finding), and Menu matches to 10 pixels (hud_cut_match.py).
+            if (!c.classTwo) CHECK(restingDiffs <= (c.button == BattleHud::kMenuButtonIndex ? 10 : 0));
+        }
+    }
+}
+
 TEST_CASE("undo button greys out when disabled, follows the button strip's side mirror, "
          "and stays clean when enabled",
          "[battle_hud]") {

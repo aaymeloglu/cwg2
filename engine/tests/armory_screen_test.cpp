@@ -40,6 +40,7 @@ using namespace cwg2;
 using cwg2::test::corpusDataRoot;
 using cwg2::test::Harness;
 using cwg2::test::installMenuFont;
+using cwg2::test::pressHudButton;
 using cwg2::test::makeTestModel;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
@@ -921,8 +922,7 @@ ArmoryScreen* armoryOverlay(const BattleScreen& s) {
 }
 
 void openWeaponPurchase(BattleScreen& s, AppContext& ctx) {
-    const Rect menuBtn = BattleHud::buttonRect(BattleHud::kMenuButtonIndex, /*side=*/0);
-    s.handleEvent(ctx, UiEvent::mouseDown(menuBtn.x + menuBtn.w / 2, menuBtn.y + menuBtn.h / 2));
+    pressHudButton(s, ctx, BattleHud::kMenuButtonIndex);
     const Rect col = s.menuBar().headerRect(3);  // Officer's Reports
     s.handleEvent(ctx, UiEvent::mouseDown(col.x + col.w / 2, col.y + col.h / 2));
     const auto& entries = s.menuBar().columns()[3].entries;

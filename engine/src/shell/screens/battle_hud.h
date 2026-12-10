@@ -397,6 +397,18 @@ public:
     // fresh-battle button does.
     void setUndoEnabled(bool enabled) { undoEnabled_ = enabled; }
 
+    // audio_PlayButtonFeedback's (00485090) pressed sprite: the MOUSE01.LBM
+    // cut its caller names (00453f70's table) drawn over button `index` in
+    // place of the strip's resting icon, until cleared (nullopt). Dig In has
+    // two: `classTwoDigIn` picks ButtonBar1's class-2 cut (004bad20, 4baed9).
+    // BattleScreen's ButtonPressFlash owns the timing; this is render state.
+    void setPressedButton(std::optional<int> index, bool classTwoDigIn = false) {
+        pressedButton_ = index;
+        pressedClassTwoDigIn_ = classTwoDigIn;
+    }
+    std::optional<int> pressedButton() const { return pressedButton_; }
+    bool pressedClassTwoDigIn() const { return pressedButton_ && pressedClassTwoDigIn_; }
+
     // True iff this MouseDown lands on button `index` in the CURRENT side's
     // mirrored layout -- i.e. buttonRect(index, currentSide_).contains(e.x,
     // e.y), without the caller re-deriving the side-mirror math itself.
@@ -473,11 +485,29 @@ public:
     // "push, don't pull" convention setUndoEnabled() already establishes for
     // UndoStack's own emptiness. Per side (the arm gesture is scoped to
     // whichever unit that side's own panel currently shows).
+    // Any set ends that side's latched computer Charge (showComputerCharge).
     void setChargeArmed(int side, bool armed) {
-        if (side == 0 || side == 1) chargeArmed_[size_t(side)] = armed;
+        if (side != 0 && side != 1) return;
+        chargeArmed_[size_t(side)] = armed;
+        computerCharge_[size_t(side)].reset();
     }
     bool chargeArmed(int side) const {
         return (side == 0 || side == 1) && chargeArmed_[size_t(side)];
+    }
+    // #254: the computer's Charge. 00476e60 sets the shared flag at 477436 before the attack order, so the
+    // icon lights as the human's arm does, without the human's arm (BattleScreenInput's flag stays clear).
+    // `mode` is the charger's panel mode at the decision, held while the flag is: the original paints the
+    // panel at 0048aba0:58 before the combat zeroes the attacker's MP, while the port resolves the melee
+    // first and presents it after. It shows only while that side's panel shows `unitIdx`.
+    void showComputerCharge(int side, int unitIdx, UnitPanelMode mode) {
+        if (side != 0 && side != 1) return;
+        chargeArmed_[size_t(side)] = true;
+        computerCharge_[size_t(side)] = ComputerCharge{unitIdx, mode};
+    }
+    // The original's flag is one global, so any selection (0042af20) ends it, whichever side selects.
+    void endComputerCharge() {
+        for (size_t side = 0; side < 2; ++side)
+            if (computerCharge_[side]) setChargeArmed(int(side), false);
     }
 
 private:
@@ -538,8 +568,12 @@ private:
     const TileInfoTable* tileInfo_ = nullptr;  // borrowed; see attachTerrainTables()
     const TerrFxTable* terrFx_ = nullptr;
     const TransFxTable* transFx_ = nullptr;
+    bool mouse01Loaded_ = false;
+    IndexedImage mouse01_;  // MOUSE01.LBM (the buttons' pressed cuts)
     int currentSide_ = 0;             // see setCurrentSide()
     bool undoEnabled_ = false;        // see setUndoEnabled()
+    std::optional<int> pressedButton_;  // see setPressedButton()
+    bool pressedClassTwoDigIn_ = false;
 
     // Round-3 deferred-art promotions -- see load()'s own citation.
     bool confedPortraitLoaded_ = false;
@@ -552,6 +586,11 @@ private:
     std::array<std::optional<int>, 2> lastSelected_{};
     // See setChargeArmed()'s own citation -- pushed render-state, not truth.
     std::array<bool, 2> chargeArmed_{};
+    struct ComputerCharge {
+        int unitIdx;
+        UnitPanelMode mode;
+    };
+    std::array<std::optional<ComputerCharge>, 2> computerCharge_{};  // see showComputerCharge()
     // See rowExpanded()'s citation: [side][row], true = row state 2.
     std::array<std::array<bool, kPanelRows>, 2> rowExpanded_{};
     std::string mapHint_;
