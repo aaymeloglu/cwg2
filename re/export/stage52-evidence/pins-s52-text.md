@@ -22,15 +22,15 @@ Shipped data depends on this:
   spaces after "th America."
 - BULLRUN.CMP: "...would change with the" + " Bull Run Campaign".
 
-Corpus scan (all 213 .SCF, 10 .CMP, SAVEGAME): no `description` line in another case or with leading
-whitespace; no lone CR; the longest concatenation is 448 bytes, well under the 2000-byte buffer
+Corpus scan (all 213 .SCF, 17 .CMP, SAVEGAME): no `description` line in another case or with leading
+whitespace; no lone CR; no 0x1A byte (which would end an "rt" read early), so bytes minus CR/LF is exact; the longest concatenation is 448 bytes, well under the 2000-byte buffer
 (`+0x46..+0x816`). The port's case-insensitive, trimmed key match therefore picks the same lines.
 
 Not changed (same port result on the corpus):
 - `.SCF` `text=` (`00471f80` → `+0x816`), `.CMP` `text=` (`004a6980` → `+0xb0`) and `.MPF` `description=`
   (`loader_ReadMpfMapInfo` `004a08f0` `4a09e4..` → `+8`) are strcpy'd, so the last line wins, untrimmed. Every
   shipped file has one such line with no edge whitespace, so the port's `joined()` gives the same string.
-- `End_battle_text=` has no reader in the binary (no string in `strings.txt`).
+- `End_battle_text=` has no reader: no `end_battle` (any case) anywhere in the bytes of `Cwg2.exe`.
 
 ## 2. Ending Time and Turn on the casualty report (#257)
 

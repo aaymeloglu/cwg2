@@ -50,7 +50,7 @@ void drawParagraph(IndexedFramebuffer& fb, const FontAtlas& font,
                    int hInset) {
     const int maxW = panel.w - 2 * hInset;
     // Greedy word wrap. Splitting on any whitespace also folds the source's own
-    // line breaks (descriptions arrive as joined key= lines) into a clean reflow.
+    // line breaks and the runs of spaces a verbatim description= concatenation carries into a clean reflow.
     std::vector<std::string> lines;
     std::istringstream iss(text);
     std::string word, cur;
