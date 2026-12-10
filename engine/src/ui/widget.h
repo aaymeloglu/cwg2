@@ -54,12 +54,13 @@ struct UiEvent {
     // no position of their own; the app loop fills it from the mouse state) so a
     // WidgetGroup can route the wheel to the widget under the cursor.
     int wheel = 0;
-    // MouseDown/MouseUp: true for the right button. Stage 5 Task 12 (battle
-    // selection is RIGHT-click, battlefield.md "Selection model") is the
-    // first caller that needs button distinction; every other event stays
-    // left-button-shaped (default false) so existing call sites compile
-    // unchanged. WidgetGroup::handleEvent routes a right MouseDown to the
-    // screen instead of widget focus/capture (see its own comment).
+    // MouseDown/MouseUp: true for the right button, false for the left (the
+    // default, so the 2-argument factories make a left press or release).
+    // These are the only two buttons the shell sees: main.cpp drops the
+    // others (mouseButtonEvent, input_util.h). Battle selection is the right
+    // press (battlefield.md "Selection model"); the widget layer acts on the
+    // left pair only (00447d60's 0x201/0x202), so WidgetGroup::handleEvent
+    // passes a right press and release to the screen (see its own comment).
     bool rightButton = false;
 
     static UiEvent mouseMove(int x, int y) { return {MouseMove, x, y}; }
@@ -72,6 +73,11 @@ struct UiEvent {
         return e;
     }
     static UiEvent mouseUp(int x, int y) { return {MouseUp, x, y}; }
+    static UiEvent mouseUp(int x, int y, bool right) {
+        UiEvent e{MouseUp, x, y};
+        e.rightButton = right;
+        return e;
+    }
     static UiEvent mouseWheel(int x, int y, int wheel) {
         UiEvent e{MouseWheel, x, y};
         e.wheel = wheel;

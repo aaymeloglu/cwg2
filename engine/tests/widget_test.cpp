@@ -2,6 +2,7 @@
 
 #include <memory>
 
+#include "ui/button.h"
 #include "ui/widget.h"
 
 using namespace cwg2;
@@ -91,6 +92,22 @@ TEST_CASE("right-click MouseDown is not dispatched to widgets") {
     // A plain left-click at the same point still reaches the widget.
     g.handleEvent(UiEvent::mouseDown(5, 5));
     REQUIRE(a->downs == 1);
+}
+
+TEST_CASE("Stage 52 #271: a right release during a left hold keeps the capture; the left release still fires",
+          "[stage52]") {
+    WidgetGroup g;
+    int clicks = 0;
+    auto* b = g.add(std::make_unique<Button>(Rect{0, 0, 10, 10}, "x", [&] { ++clicks; }));
+    REQUIRE(g.handleEvent(UiEvent::mouseDown(5, 5)));
+    REQUIRE(b->pressed());
+    CHECK_FALSE(g.handleEvent(UiEvent::mouseDown(5, 5, /*right=*/true)));
+    CHECK_FALSE(g.handleEvent(UiEvent::mouseUp(5, 5, /*right=*/true)));
+    CHECK(b->pressed());  // still held: 00447d60 acts on 0x202 only
+    CHECK(clicks == 0);
+    CHECK(g.handleEvent(UiEvent::mouseUp(5, 5)));
+    CHECK_FALSE(b->pressed());
+    CHECK(clicks == 1);
 }
 
 TEST_CASE("topmost widget wins when two overlap") {

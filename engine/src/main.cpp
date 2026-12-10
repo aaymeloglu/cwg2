@@ -1194,19 +1194,14 @@ int main(int argc, char** argv) {
                         mouseY = e.motion.y;
                         screens.handleEvent(ctx, UiEvent::mouseMove(mouseX, mouseY));
                         break;
-                    case SDL_MOUSEBUTTONDOWN: {
-                        mouseX = e.button.x;
-                        mouseY = e.button.y;
-                        UiEvent ev = UiEvent::mouseDown(mouseX, mouseY,
-                                                        e.button.button == SDL_BUTTON_RIGHT);
-                        ev.isDouble = e.button.clicks >= 2;
-                        screens.handleEvent(ctx, ev);
-                        break;
-                    }
+                    case SDL_MOUSEBUTTONDOWN:
                     case SDL_MOUSEBUTTONUP:
                         mouseX = e.button.x;
                         mouseY = e.button.y;
-                        screens.handleEvent(ctx, UiEvent::mouseUp(mouseX, mouseY));
+                        // Left and right only, each release carrying its button (#271).
+                        if (const auto ev = cwg2::mouseButtonEvent(e.type == SDL_MOUSEBUTTONDOWN, e.button.button,
+                                                                   mouseX, mouseY, e.button.clicks))
+                            screens.handleEvent(ctx, *ev);
                         break;
                     case SDL_MOUSEWHEEL: {
                         // SDL wheel events carry no position of their own, so

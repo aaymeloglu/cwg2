@@ -1,6 +1,20 @@
 #pragma once
 
+#include <optional>
+
+#include "ui/widget.h"
+
 namespace cwg2 {
+
+// The shell event for an SDL mouse button press (`down`) or release, or none. Only the left and right
+// buttons map (UiEvent::rightButton); the middle and X buttons are dropped. No window procedure in the
+// original handles 0x207..0x209 (WM_MBUTTON*): they go to DefWindowProc, so a middle click does nothing
+// anywhere (pins-s52-input.md §1). A press carries isDouble from SDL's click count. Takes the raw SDL
+// button index as an int so this header stays SDL-free.
+std::optional<UiEvent> mouseButtonEvent(bool down, int sdlButton, int x, int y, int clicks);
+
+// Whether an SDL button index is one the shell sees (left or right); mouseButtonEvent's filter.
+bool isShellMouseButton(int sdlButton);
 
 // Whether an SDL_KEYDOWN counts as a genuine "advance/skip" keypress — the one
 // rule shared by the intro movie skip-poll (smk_player via IntroScreen) and

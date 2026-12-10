@@ -770,9 +770,16 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
     }
 
     if (e.type == UiEvent::MouseDown) {
+        // The minimap window takes a right press but does nothing with it. The recenter is WM_LBUTTONDOWN
+        // (004317e0 0x201); the title drag is WM_NCLBUTTONDOWN, which 004317e0 passes to 004a8690 and that
+        // to DefWindowProc for the caption (0xa1); WM_NCRBUTTONDOWN has no case and does not drag. A right
+        // drag would never end anyway, since only the left release ends a drag (#271).
+        // Any press inside the window focuses it, as Windows activates a window on any click (not pinned
+        // against the binary).
         const Rect titleBar{minimapRect_.x, minimapRect_.y, minimapRect_.w, kMinimapTitleH};
+        if (minimapRect_.contains(e.x, e.y)) minimapFocused_ = true;
+        if (e.rightButton && minimapRect_.contains(e.x, e.y)) return true;
         if (titleBar.contains(e.x, e.y)) {
-            minimapFocused_ = true;
             minimapDragging_ = true;
             dragOffsetX_ = e.x - minimapRect_.x;
             dragOffsetY_ = e.y - minimapRect_.y;
@@ -780,7 +787,6 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         }
         const Rect content = minimapContentRect();
         if (content.contains(e.x, e.y)) {
-            minimapFocused_ = true;
             const int col = std::clamp((e.x - content.x) / kMinimapHexPx, 0, std::max(0, mapCols_ - 1));
             const int row = std::clamp((e.y - content.y) / kMinimapHexPx, 0, std::max(0, mapRows_ - 1));
             cam.scrollTo(col, row);
@@ -820,7 +826,8 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         return bottomBarRect().contains(e.x, e.y);
     }
 
-    if (e.type == UiEvent::MouseUp) {
+    // A right release does not end a minimap drag; only the left one does (#271).
+    if (e.type == UiEvent::MouseUp && !e.rightButton) {
         const bool wasDragging = minimapDragging_;
         minimapDragging_ = false;
         return wasDragging || coversPoint(e.x, e.y);

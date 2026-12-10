@@ -48,6 +48,20 @@ found while mapping the cluster:
 | `004bad20` | `ui_ButtonBar1WndProc` | PC_BBAR1.C — button-bar panel (registered class wndproc `ui_ButtonBar1ClassProc` 004bac90 **confirmed** to thunk here — Task 6) |
 | `004cb650` | `ui_WeaponsWndProc` | pc_weap.c — weapons display panel; dispatches weapon sub-handlers |
 
+### Mouse buttons by window procedure (Stage 52, #271)
+
+No window or dialog procedure handles 0x207..0x209 (WM_MBUTTON*): a middle click goes to DefWindowProc
+and does nothing anywhere. Only `main_MainWindowProc` (`0045eae0`: 0x204, 0x206, the map selection) and
+`004d3b60` (0x201 and 0x204 together) act on a right press; `ui_OverviewWndProc` swallows 0x202, 0x204 and
+0x205 (its `switch (param_2 - 0x201)`). Every other procedure acts on 0x201 at most, the widget class
+`00447d60` on 0x201/0x202, and nothing acts on 0x205. The live minimap recenters on 0x201 only (`004317e0`)
+and is dragged by WM_NCLBUTTONDOWN (0xa1) on its caption: `004317e0` passes it to `004a8690`, which hands
+a caption hit to DefWindowProc. `004a8690` has no 0xa4 case, so a right press on the caption does not drag.
+That covers the press only: `004a8690`'s 0x84 hit test returns 2 (HTCAPTION) on its drawn caption and 3
+(HTSYSMENU), 8 or 9 on its boxes, so a right release there reaches DefWindowProc as WM_NCRBUTTONUP and may
+open the system menu (unchecked; the port has no window menus). Search method and table:
+`re/export/stage52-evidence/pins-s52-input.md` §1.
+
 ## Screen / dialog inventory (Stage 4 targets)
 
 ### Win32 dialogs — named control-owning functions
