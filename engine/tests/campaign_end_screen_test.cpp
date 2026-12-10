@@ -123,6 +123,22 @@ TEST_CASE("campaign end: any click off the arrows ends the campaign at the main 
     }
 }
 
+TEST_CASE("Stage 52 #270: campaign end: a right click stays, a left click leaves (004015f0 handles 0x201 only)",
+          "[stage52]") {
+    AppContext ctx{};
+    ctx.campaign = CampaignRun{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    CampaignEndScreen s(bullRun(0, 1));
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::mouseDown(300, 300, /*right=*/true));
+    s.handleEvent(ctx, UiEvent::mouseUp(300, 300, /*right=*/true));
+    CHECK_FALSE(rec.lastRequested.has_value());
+    s.handleEvent(ctx, UiEvent::mouseDown(300, 300));
+    CHECK(rec.lastRequested == GamePhase::MainMenu);
+    s.exit(ctx);
+}
+
 TEST_CASE("campaign end: Enter leaves like done", "[stage39-c]") {
     AppContext ctx{};
     RecordingScreenManager rec;

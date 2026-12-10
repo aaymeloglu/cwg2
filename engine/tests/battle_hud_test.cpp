@@ -1040,6 +1040,37 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
     CHECK_FALSE(hud.minimapFocused());
 }
 
+TEST_CASE("Stage 52 #271: only the left button drags or recenters the minimap; a right release does not end a drag "
+          "[RE 004a8690 0xa1, 004317e0 0x201]",
+          "[stage52][battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(20, 20);
+    Camera cam(20, 20);
+    const Rect start = hud.minimapRect();
+
+    // A right press on the title bar is taken but starts no drag.
+    CHECK(hud.handleEvent(UiEvent::mouseDown(start.x + 5, start.y + 2, /*right=*/true), cam));
+    CHECK(hud.minimapFocused());
+    hud.handleEvent(UiEvent::mouseMove(start.x - 5, start.y - 3), cam);
+    CHECK(hud.minimapRect().x == start.x);
+    // A right press on the content is taken but does not recenter.
+    const Rect content = hud.minimapContentRect();
+    CHECK(hud.handleEvent(UiEvent::mouseDown(content.x + 6, content.y + 9, /*right=*/true), cam));
+    CHECK(cam.scrollCol() == 0);
+    CHECK(cam.scrollRow() == 0);
+
+    // A left drag survives a right release and ends on the left one.
+    hud.handleEvent(UiEvent::mouseDown(start.x + 5, start.y + 2), cam);
+    hud.handleEvent(UiEvent::mouseUp(start.x + 5, start.y + 2, /*right=*/true), cam);
+    hud.handleEvent(UiEvent::mouseMove(start.x - 5, start.y - 3), cam);
+    CHECK(hud.minimapRect().x == start.x - 10);
+    hud.handleEvent(UiEvent::mouseUp(start.x - 5, start.y - 3), cam);
+    hud.handleEvent(UiEvent::mouseMove(start.x - 15, start.y - 3), cam);
+    CHECK(hud.minimapRect().x == start.x - 10);
+}
+
 // --- Round-3: leader portrait + terrain thumbnail --------------------------
 
 // terrain.lbm/nterrain.lbm fixture: the real 9-col/71x30 grid, each of the

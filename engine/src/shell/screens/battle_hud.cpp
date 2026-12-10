@@ -770,7 +770,14 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
     }
 
     if (e.type == UiEvent::MouseDown) {
+        // The minimap window takes a right press but does nothing with it: the title drag is the frame's
+        // WM_NCLBUTTONDOWN (004a8690 0xa1) and the recenter WM_LBUTTONDOWN (004317e0 0x201). A right drag
+        // would never end, since only the left release ends a drag (#271).
         const Rect titleBar{minimapRect_.x, minimapRect_.y, minimapRect_.w, kMinimapTitleH};
+        if (e.rightButton && minimapRect_.contains(e.x, e.y)) {
+            minimapFocused_ = true;
+            return true;
+        }
         if (titleBar.contains(e.x, e.y)) {
             minimapFocused_ = true;
             minimapDragging_ = true;
@@ -820,7 +827,8 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         return bottomBarRect().contains(e.x, e.y);
     }
 
-    if (e.type == UiEvent::MouseUp) {
+    // A right release does not end a minimap drag; only the left one does (#271).
+    if (e.type == UiEvent::MouseUp && !e.rightButton) {
         const bool wasDragging = minimapDragging_;
         minimapDragging_ = false;
         return wasDragging || coversPoint(e.x, e.y);

@@ -191,7 +191,8 @@ void CampaignEndScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // 00447d60 gives the arrows the left press first; it returns 0, so the window's own 0x201 below
     // still runs on a click an arrow took.
     command(widgets_.handleEvent(e));
-    if (e.type != UiEvent::MouseDown) return;
+    // 004015f0 leaves on WM_LBUTTONDOWN (0x201) only; a right press goes to DefWindowProc (#270).
+    if (e.type != UiEvent::MouseDown || e.rightButton) return;
     // 004015a0 keeps a click off the exit when it lands "on" an arrow, but its bottom bound compares
     // y+h with the mouse x, and its other bounds are strict. So any click with 22 < x < 49 below
     // y = 78 stays (pins-screens §2.8 quirk, ported as is), and a click on an enabled arrow's edge
