@@ -2239,6 +2239,38 @@ TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terr
           VideoTerrain::kGrass);
 }
 
+TEST_CASE("Stage 52 #279: a defender's Retreat clip takes the terrain of the hex it broke on, an attacker's the "
+          "hex 00498990 placed it on [RE 498f58..498f61 00403650(unit, [0x519e70], 2); 498b38 00403650(A, edi, 2)]",
+          "[stage52]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    ScenarioMap& map = BattleScreenTestApi::modelForTest(s).set.map;
+    MapHex* woods = hexAt(map, 102);
+    REQUIRE(woods);
+    REQUIRE(hexAt(map, 101));
+    REQUIRE(hexAt(map, 103));
+    woods->u2 |= 0x8000;  // the defender's start hex is Woods; 101 and 103 stay Grass
+    REQUIRE(videoTerrainBucket(hexAt(map, 101)->u2) == VideoTerrain::kGrass);
+    REQUIRE(videoTerrainBucket(hexAt(map, 103)->u2) == VideoTerrain::kGrass);
+
+    AttackResult r;
+    r.ok = true;
+    r.attackerHexIdAtStart = 101;
+    r.defenderHexIdAtStart = 102;
+    r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    r.defenderRetreatHexId = 103;  // the search found an open hex behind it
+    CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).defenderOutcome.retreatHexTerrain ==
+          VideoTerrain::kWoods);
+
+    // The attacker's clip is not symmetric: it reads the hex it was placed on, not its start hex.
+    r.defenderOutcomeKind = CombatOutcomeKind::kNone;
+    r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    r.attackerRetreatHexId = 102;
+    CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).attackerOutcome.retreatHexTerrain ==
+          VideoTerrain::kWoods);
+}
+
 TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the flight exit inside the attack "
           "[RE 497cdc; pins-rout-body.md §4 step 2, §5]",
           "[stage44]") {
@@ -4545,6 +4577,24 @@ TEST_CASE("#253: vs the AI, the report and New menu items are refused on the AI'
             CHECK(opened == (ownHalf || cmd == menu_cmd::kExit));
         }
     }
+}
+
+TEST_CASE("#257: the casualty report carries the last turn's Ending Time", "[battle_screen][stage52]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleModel m = makeTestModel();
+    // A date the original's tables hold: July 3, 1863, slot 0 to slot 1.
+    m.set.info.firstTurn = GameDate{/*month=*/7, /*day=*/3, /*year=*/1863, /*hour=*/0};
+    m.set.info.lastTurn = GameDate{/*month=*/7, /*day=*/3, /*year=*/1863, /*hour=*/1};
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    BattleScreenTestApi::dispatchMenuCommandForTest(s, h.ctx, menu_cmd::kCasualtyReport);
+    const auto* report = dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(s));
+    REQUIRE(report != nullptr);
+    // Two turns over kTurnTimeText's three rows, the last at row 1 ("10:00").
+    CHECK(report->turnLine() == "Turn 1 of 2");
+    CHECK(report->endingTimeLine() == "Ending Time : 10:00 on July 3, 1863");
 }
 
 TEST_CASE("#246: Ctrl-C does not open the tent under the opening handover modal", "[battle_screen]") {

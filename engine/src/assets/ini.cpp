@@ -47,6 +47,13 @@ std::string IniDoc::joined(const std::string& key) const {
     return out;
 }
 
+std::string IniDoc::concatenated(const std::string& key) const {
+    std::string out;
+    for (const Entry& e : entries)
+        if (equalsIgnoreCase(e.key, key)) out += e.raw;
+    return out;
+}
+
 const IniDoc& IniDoc::section(const std::string& name) const {
     for (const IniDoc& c : children)
         if (equalsIgnoreCase(c.sectionName, name)) return c;
@@ -89,7 +96,9 @@ IniDoc parseIni(const uint8_t* data, size_t size, const std::string& name) {
         if (eq == std::string::npos)
             throw std::runtime_error(name + " line " + std::to_string(lineNo) +
                                      ": expected key=value, got '" + t + "'");
-        current->entries.push_back({trim(t.substr(0, eq)), trim(t.substr(eq + 1))});
+        // Leading whitespace holds no '=', so the first '=' of `line` is the one found in `t`.
+        current->entries.push_back(
+            {trim(t.substr(0, eq)), trim(t.substr(eq + 1)), line.substr(line.find('=') + 1)});
     }
     return root;
 }

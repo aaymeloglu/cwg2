@@ -588,8 +588,11 @@ void BattleScreen::openCommandTent(AppContext& ctx) {
 }
 
 void BattleScreen::openCasualtyReport(AppContext& ctx, OverlayTransition returnTo) {
-    ReportInputs in =
-        buildReportInputs(ReportMode::kMidBattle, battleTurnCount(ctx.paths, model_.set.info));
+    const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
+    ReportInputs in = buildReportInputs(ReportMode::kMidBattle, totalTurns);
+    const TurnDateText ending = turnDateText(ctx.paths, model_.set.info, totalTurns);
+    in.endingTime = ending.time;
+    in.endingDate = ending.date;
     auto rep = std::make_unique<ReportScreen>(std::move(in));
     // `returnTo`: the tent entry route (gameplay.md §4: reached FROM the tent)
     // reopens the tent; the menu-bar entry passes kClose to return to battle.
@@ -1212,16 +1215,19 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     input.attackerOutcome.ownHexTerrain = terrainAt(
         model_.set.map, result.attackerOutcomeKind == CombatOutcomeKind::kRout ? result.defenderHexIdAtStart
                                                                                : result.attackerHexIdAtStart);
-    // A kRetreat attacker (0048e740's attacker slot, AttackResult::
-    // attackerOutcomeKind) takes the Retreat clip's terrain from the hex
-    // 00498990 left it on, as the defender does from its retreat hex below.
+    // The two roles' Retreat clips are queued by different functions and read different hexes. A kRetreat
+    // attacker's comes from 00498990 after the re-place: 00403650(attacker, edi, 2) at 498b38, where edi is
+    // the hex 00475510 returned (498abf..498ac7) and 00497550 placed the unit on (498b19), i.e.
+    // attackerRetreatHexId.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
 
     input.defenderOutcome.kind = clipKind(result.defenderOutcomeKind, result.defenderIdx);
     input.defenderOutcome.ownHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
+    // A defender's comes from 00498be0 before the move: 00403650(unit, [0x519e70], 2) at 498f58..498f61, the
+    // defender's own hex where it broke, not the hex the search found (#279).
     if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat)
-        input.defenderOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.defenderRetreatHexId);
+        input.defenderOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
 
     // g_VideoClipsEnabled (av.md's `&Video Clips` toggle, default ON) --
     // Prefs::videoClips is the port's own live-reachable toggle surface (the

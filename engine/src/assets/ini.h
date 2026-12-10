@@ -9,7 +9,7 @@ namespace cwg2 {
 
 // Key=value reader for the game's metadata formats (SCF/MPF/NSC/SAV/CMP,
 // Data.dat). Keys are matched case-insensitively and whitespace-trimmed;
-// values are trimmed but keep their case. Repeated keys keep file order
+// values are trimmed but keep their case (Entry::raw keeps the untrimmed text). Repeated keys keep file order
 // (wrapped description lines, repeated id lists). '[section]' headers start a
 // new section; keys before any header live in the unnamed section. ';' lines
 // and blank lines are skipped. Throws std::runtime_error with file + line.
@@ -18,6 +18,7 @@ public:
     struct Entry {
         std::string key;    // as written
         std::string value;  // trimmed
+        std::string raw;    // everything after the first '=', untrimmed (line terminator removed)
     };
 
     // All values for `key` (case-insensitive), in file order, this section only.
@@ -27,6 +28,10 @@ public:
     std::string optValue(const std::string& key, const std::string& fallback) const;
     // All values for `key` concatenated with single spaces (wrapped text).
     std::string joined(const std::string& key) const;
+    // All raw values for `key` concatenated verbatim: no separator, no trimming. The original's
+    // description= readers strcat each line's text after the '=' (00471f80 4720b2, 004a6980 4a6b6a),
+    // and the shipped lines are fixed-width chunks that split words and carry their own spaces.
+    std::string concatenated(const std::string& key) const;
 
     // First section with this name; throws if absent. sections() returns all
     // (Data.dat has 20 [Battle] sections).

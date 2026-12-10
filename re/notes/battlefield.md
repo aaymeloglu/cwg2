@@ -567,8 +567,9 @@ each oracle PNG to 640×480 and does patch-level SSD/cross-correlation
 against the render for automated camera-position search. **Gotcha
 worth recording**: a synthetic right-click computed at the FINAL desired
 scroll can land under the floating minimap window (default `{300,40,...}`)
-and get silently eaten as a minimap recenter-click instead of a unit
-select — the harness scrolls the TARGET hex to near the screen origin
+and get silently eaten by the minimap window instead of a unit select
+(since Stage 52 a right press there neither recenters nor drags, #271,
+but the minimap still takes it) — the harness scrolls the TARGET hex to near the screen origin
 before clicking it, then scrolls to the final composition afterward.
 
 **TILE LAYER — MATCH.** Terrain/stagger parity (Task 7's own "PARITY

@@ -1059,10 +1059,10 @@ struct AttackResult {
     // attack resolution, before any Charge/retreat notionally moves either
     // unit (av.md's "e74"/"e70" notation) -- snapshotted up front since a
     // retreat/destroy mutates hexId (retreat) or removes hex occupancy
-    // (destroy) by the time this result is read. Rout/Surrender/Destroy
-    // clips use this STATIC pre-combat hex (av.md: "0048be0's retreat clip
-    // uses... the STATIC pre-combat hex e70"); only the Retreat clip itself
-    // uses the freshly-computed destination (defenderRetreatHexId, below).
+    // (destroy) by the time this result is read. The defender's Rout,
+    // Surrender, Destroy and Retreat clips all use this STATIC pre-combat hex
+    // e70 (00498be0 queues its Retreat clip at 498f58 before the move, #279);
+    // only the attacker's Retreat clip reads attackerRetreatHexId.
     int attackerHexIdAtStart = -1;
     int defenderHexIdAtStart = -1;
     // The primary defender's own post-combat resolution outcome, in
@@ -1082,8 +1082,8 @@ struct AttackResult {
     // presentation-equivalent even though this port reaches them differently.
     CombatOutcomeKind defenderOutcomeKind = CombatOutcomeKind::kNone;
     // Only meaningful when defenderOutcomeKind==kRetreat: the hex the
-    // defender actually retreated to (RetreatResolution::destinationHexId's
-    // own echo). -1 otherwise.
+    // retreat search found (RetreatResolution::destinationHexId's own echo;
+    // the combat log's toHex). Not the Retreat clip's hex (#279). -1 otherwise.
     int defenderRetreatHexId = -1;
     // Stage 8 (owner report fix round, review narrowing): distinguishes
     // defenderOutcomeKind==kSurrenderDestroy's TWO origins -- true only when

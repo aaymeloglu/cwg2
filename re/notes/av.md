@@ -414,7 +414,7 @@ defenders).
 | `0048c510` rear attack (reached only via `0048aba0`'s internal `combat_DrlCheckRearAttack` redirect, never dispatched directly — but LIVE-reachable for a charge: raw disasm at `48ac93`-`48ac97` shows the redirect forwards all four of `0048aba0`'s own parameters, including `param_4`/the charge selector, unmodified to `0048c510`) | — | **Attacker-fires FIRST** (`attacker, e74, 0`) → per-defender firepower loop (no clip) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **Defender-fires** (`defender, e70, 1`) → optional **leaderkilled** (`attacker, e74, 6`) → **Charge**, unconditional (`attacker, e70, 5`) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **handtohand** (`defender, e70, 9`) → optional **leaderkilled** (`attacker, e70, 6`) — **note the Charge/handtohand order is REVERSED from `0048aba0`** (Charge before handtohand here, handtohand before Charge there); a rear-attack charge plays its charge clip before the handtohand clip, not after |
 | `0048dee0` short/no-return-fire | weapon range-class `1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) |
 | `0048e740` ranged/artillery, mutual return-fire | weapon range-class `>1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **counter-fire "Attacker-fires"** (`defender[i], e70, 0` — the RETURNING defender takes the "Attacker fires" role for its own counter-shot) → optional **leaderkilled** (`attacker, e74, 6`) |
-| `00497760`/`00498990`/`00498be0` retreat/destroy resolution (called by ALL four wrappers, once per unit whose post-combat outcome came back nonzero — confirmed LIVE via callgraph.txt, not the dead Combat.c engine) | — | on no legal retreat hex: **surrender** (`unit, e70, 8`) then **destroyenemyunit** (`unit, e70 or e74, 7`, role-selected); on a legal hex: **Rout** (`unit, e70, 3`) or **Retreat** (`unit, newHex, 2`) |
+| `00497760`/`00498990`/`00498be0` retreat/destroy resolution (called by ALL four wrappers, once per unit whose post-combat outcome came back nonzero — confirmed LIVE via callgraph.txt, not the dead Combat.c engine) | — | on no legal retreat hex: **surrender** (`unit, e70, 8`) then **destroyenemyunit** (`unit, e70 or e74, 7`, role-selected); on a legal hex: **Rout** (`unit, e70, 3`) or **Retreat** (`unit, hex, 2`), whose hex depends on the role (see the Stage 52 note below) |
 
 > **Superseded in part by Stage 16 T1 pins (2026-11-20), combat.md Q2/Q16:** `0048c510` runs for
 > the surprise attack (`00463840` result 2) as well as the rear attack. `0048e740` has no ordinary
@@ -422,6 +422,18 @@ defenders).
 > (`48f0d9`, `(attacker, e74, 6)`) are inside the counter-battery block, which runs only after the defending side's Yes to modal `0x6b`
 > (`[0x4f9ee4] != 0`) and only for a defender with Range > 1; the clip sequences above are
 > otherwise unchanged.
+
+> **Stage 52 (#279), the Retreat clip's hex by role.** The two roles reach the Retreat clip through
+> different functions. A **defender**'s is queued by `00498be0` on `g_ComboDefenderHex` before the move
+> (`498f58..498f61`: `push 2; push [0x519e70]; push esi; call 00403650`), so its terrain is the hex the
+> defender broke on, not the hex the search found. `00403650` reads the terrain of the hex it is given.
+> Every caller of `00498be0` (the six sites `48b585`, `48c194`, `48cf1c`, `48db35`, `48e51f`, `48f3f0`)
+> passes a unit from `g_ComboDefenderUnits` and `param_3 = 1`, so the attacker never reaches it.
+> An **attacker**'s is queued by `00498990` after the re-place: `edi` is `00475510(col, row)`
+> (`498abf..498ac7`), `00497550(attacker, edi)` places it there (`498b19`), and
+> `00403650(attacker, edi, 2)` (`498b38`) follows only when the attacker's slot is still 1 (`498b21`).
+> The port keys the defender's clip on `AttackResult::defenderHexIdAtStart` and the attacker's on
+> `attackerRetreatHexId`.
 
 This confirms gameplay.md §2's observed order (sound → **defender** animation
 → **attacker** animation → result modal) for the common melee case, and

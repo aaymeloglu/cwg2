@@ -603,3 +603,52 @@ TEST_CASE("corpus: every FTD is a readable blob", "[corpus]") {
         CHECK(!bytes.empty());
     }
 }
+
+namespace {
+
+// The original's description=: every line that starts with exactly "description=" (00471f80 4720b2 and
+// 004a6980 4a6b6a compare 12 bytes at column 0), its text after the '=' appended with no separator and no
+// trimming, each line's terminator dropped ("rt" fopen, then util_StripChar '\n'). Computed from the bytes
+// here, independent of IniDoc.
+std::string verbatimDescription(const fs::path& f) {
+    const std::vector<uint8_t> b = readFileBytes(f);
+    const std::string s(b.begin(), b.end());
+    std::string out;
+    size_t pos = 0;
+    while (pos < s.size()) {
+        size_t nl = s.find('\n', pos);
+        if (nl == std::string::npos) nl = s.size();
+        std::string line = s.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("description=", 0) == 0) out += line.substr(12);
+        pos = nl + 1;
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("corpus: description= is the verbatim concatenation of its lines (#278)", "[corpus][stage52]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const auto scfs = collect(root, ".scf");
+    CHECK(scfs.size() >= 213);
+    for (const auto& f : scfs) {
+        INFO(f.string());
+        CHECK(loadScenarioInfo(f).shortDescription == verbatimDescription(f));
+    }
+    const auto cmps = collect(root, ".cmp");
+    CHECK(cmps.size() == 17);
+    for (const auto& f : cmps) {
+        INFO(f.string());
+        CHECK(loadCampaignInfo(f).description == verbatimDescription(f));
+    }
+
+    // The shipped lines split words and carry their own spaces: the original reads these whole.
+    const fs::path scn = root / "CWG2DATA" / "SCENARIO";
+    const std::string bull2h = loadScenarioInfo(scn / "BULL2H.SCF").shortDescription;
+    CHECK(bull2h.find("35,000 poorly-trained") != std::string::npos);
+    CHECK(bull2h.find("the first major battle of") != std::string::npos);
+    const std::string bullrun = loadCampaignInfo(root / "CWG2DATA" / "CAMPAIGN" / "BULLRUN.CMP").description;
+    CHECK(bullrun.find("would change with the Bull Run Campaign") != std::string::npos);
+}

@@ -515,8 +515,11 @@ test at `497bcd` always takes the Deserted add (`497c03`) and the Surrendered ad
 keeps the pairs in `LossTotals::deserted` (Deserted) and `LossTotals::eliminated` (Surrendered); the older
 `0x5e066c` / `0x5f4184` ties were wrong.
 
-**Port status, for the open items.** Ending Time: the port omits the row
-(T15-BACKLOG below). The older `_DAT_005f416c`/`4174` combined leader tally (`combat_CheckForAndReplaceLeader`
+**Port status.** Ending Time is ported (Stage 52, #257): `turnDateText` (`gamedata/turn_schedule.h`)
+steps the date with `turnDateAtTurn`, the one port of `004704a0`/`00470510`, which the Armory's year also reads.
+The Turn and Ending Time rows are drawn on the casualty report only. The stepped date is a day past the .SCF's
+last date in 7PINES, JONES1-5 and STONES1-5, which cross a month end
+(`re/export/stage52-evidence/pins-s52-text.md` §2). The older `_DAT_005f416c`/`4174` combined leader tally (`combat_CheckForAndReplaceLeader`
 `00423ee0`, combat.md "Leader replacement") feeds no report row.
 
 **Music cues**: not re-verified this pass beyond gameplay.md's own live
@@ -624,10 +627,7 @@ faithfully rather than invented, for a future RE/fidelity pass to close:
   `00494750` in battle and settled by `00430da0`'s tail; see the data-source table.]
 - **"Victory Points" grand-total row** [RESOLVED (Stage 38): it is `[0x7d0fb0]` (seed, accrual, exit, combat VP);
   the endgame hex row is `[0x7d0fb8]`, the accrual alone, so the two differ as in the captures.]
-- **"Ending Time : %s on %s" (string id 232)** is OMITTED by the port. Its
-  source is now pinned (Stage 48): the mid-battle report only, the scenario's
-  last turn's TURNTIME.TXT time and date from `004704a0` (the data-source table
-  above). Porting the row is open work.
+- **"Ending Time : %s on %s" (string id 232)** [RESOLVED (Stage 52, #257): ported; see "Port status" above.]
 - **Funeral / endgame music cue** is NOT wired. gameplay.md observes funeral
   music on the casualty report and sad music on the endgame report; the looping
   `MusicPlayer::play` seam exists, but the track filename is unpinned (only the

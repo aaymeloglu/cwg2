@@ -64,8 +64,9 @@ struct CombatOutcome {
     // (av.md: "unit, e70, ..." in every one of those three cases -- the
     // unit's own hex, not the opposing unit's).
     VideoTerrain ownHexTerrain = VideoTerrain::kGrass;
-    // The RETREAT DESTINATION's terrain bucket -- only read when
-    // kind==kRetreat (av.md: "Retreat (unit, newHex, 2)").
+    // The Retreat clip's terrain bucket, only read when kind==kRetreat. Its hex differs by role (av.md's
+    // retreat-coda rows): the defender's own hex where it broke (00498be0, [0x519e70]; #279), the attacker's
+    // hex 00498990 placed it on (498b38).
     VideoTerrain retreatHexTerrain = VideoTerrain::kGrass;
 };
 
