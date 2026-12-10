@@ -1355,7 +1355,10 @@ TEST_CASE("#267: the driver's move fallbacks break distance ties by the lowest h
             CHECK(nearestHexInRange(range, 5758, 0, INT_MAX) == std::optional<int>(5657));
         }
     }
-    // Out-of-band and empty ranges give nothing.
+    // Out-of-band and empty ranges give nothing: the unit's own hex, or a hex three out, is no relocation.
     CHECK_FALSE(nearestHexInRange({{5758, 0}}, 5758, 1, 2));
+    REQUIRE(hexDistance(5758, 6058) == 3);
+    CHECK_FALSE(nearestHexInRange({{5758, 0}, {6058, 0}}, 5758, 1, 2));
+    CHECK(nearestHexInRange({{6058, 0}}, 5758, 0, INT_MAX) == std::optional<int>(6058));
     CHECK_FALSE(nearestHexInRange({}, 5758, 0, INT_MAX));
 }

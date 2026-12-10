@@ -130,7 +130,7 @@ provisional (Task 13/14 own the actual port mapping):
 | `2` | Move to Combat Line | `ai_DrlBuildCombatLine` (00477b90) picks a group staging hex (from `groupIndex`) before an attack; falls into the shared move/attack tail below |
 | `3` | Attack | direct; target = `targetHex` (+0x14); shared move/attack tail |
 | `4` | Dig-In | branches on `unit.dugInFlags`: not dug in → move to `auxTarget` (+0x10) then re-trace as a continuation; already dug in → issue Rest(5) instead, clear dug-in via `FUN_004816f0` (order-status bit setter, `state`-owned) |
-| `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 mid-flight when the unit's `unk_0x9c+0x10` field reads 2 ("dug-in status" gate), and the move tail below re-issues itself as 0x48 for a next step — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
+| `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 when the unit's outcome code `+0xac` reads 2, routed (`475c36`; Ghidra's `unk_0x9c+0x10`, earlier misread as a dug-in status; see "Order 0x47: a routed unit's Rally" below), and the move tail below re-issues itself as 0x48 for a next step — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
 | `6`, `7` | **planner-intent codes — redirected before the switch, DEAD in-switch** | `ai_DrlExecuteOrder`'s own body opens with an *unconditional* gate, BEFORE the switch (00475b00, action∈{6,7,9,10} → `ai_DrlRedirectOrder()`, return): every order queued with action 6 or 7 is intercepted there and never reaches the switch's own case 6/7 arm. See "6/7/9/10: the real handler" below |
 | `9`, `10` | **planner-intent codes, gate-only** | same unconditional top-of-function gate as 6/7 — caught before the switch, which doesn't even declare cases for these two. `9` is confirmed queued by the planner (newai.c sub-handlers, several sites — see below); `10` was not found queued at any directly-readable call site this pass (bounded check, see below) |
 | `8` | **executor: deliberate no-op; LIVE handler is the funnel, not the executor** | `ai_DrlExecuteOrder`'s switch has no case for 8 (falls to `default: return;`) — but `ai_DrlProcessOrderMessage`'s own switch has a real `case 0x8` (00476e60.c:359-389): calls `ai_DrlSelfRepositionUnit` (0x435700) — a SELF-DIRECTED heuristic that takes only the unit number and computes its own destination (it never reads this order's own `targetHex` field at all) — and if the result isn't the "no candidate" sentinel (99999 / `0x1869f`), builds and submits a real move command to that self-chosen hex (`input_BuildMoveCommand`→`input_SubmitCommand`). Queued exclusively by the funnel's own case-6/7 follow-up insert (`0x477473`, fix-round pin — the record this creates is a self-contained "reposition" order, never round-tripped through `ai_DrlExecuteOrder`'s switch at all since nothing there handles it) |
@@ -319,6 +319,18 @@ orders.md/state.tsv. **AUTOMOVE.C is human-interactive-only** (the
 double-click "auto-move to this hex" convenience feature) and can be left
 opaque for the port — no separate AI pathfinding formula needs porting; AI
 moves reuse the human movement-range/path system exactly.
+
+### Order 0x47: a routed unit's Rally (Stage 54, #116)
+
+Pins: `re/export/stage54-evidence/pins-s54-ai.md`. Every AI order for a unit routed when the order is
+dispatched (`+0xac == 2`) becomes 0x47, except the 0x49 terminator: `ai_DrlExecuteOrder` at `475c36` and
+`ai_DrlRedirectOrder` at `436274`, the two gates ahead of every move, attack, rest and dig-in (all 15
+callers of `00476e60` closed in the pins). The turn loop `00475740` calls the executor (`47577f`), then
+the funnel through `00476e50` (`47578d`) with the same record. The funnel's case 0x47 selects the unit and
+calls `0047b6f0(row 3 | 7, zone 0x35d | 0x35e)`, which in a battle goes to `input_HandleUnitActionClick`
+`00417d20`. For a routed unit that is the manual Rally (orders.md §1a). The AI answers the Rally question
+0x70 in `00477660` (`477799..4777cd`): Yes when `g_SideMoralePool[0] >> 2 > cost` (`[0x4fd4cc]`). The
+side test at `4777ab` is dead (`sar` resets the flags), so the Confederate pool is used for either side.
 
 ### Follow-up semantics: `g_AiOrderResult`
 
@@ -1019,9 +1031,10 @@ grind per the owner's ruling (approximate, no dig).
 
 1. Copies the 9-dword order record into a local buffer; reads the unit's
    type-class (`uVar1`, `g_UnitTypeTable[...+0x2c]`).
-2. Gate: if the unit's dug-in-status field (`unk_0x9c+0x10`) `==2`,
-   rewrites the order's action to `0x47` (self-sync, matches the executor's
-   known 0x47/0x48 collision) and returns.
+2. Gate: if the unit is routed (`+0xac == 2`, `436274..43628b`; Ghidra's
+   `unk_0xa4+8`), rewrites the order's action to `0x47` and returns. The turn
+   loop then hands the record to the funnel, which makes it a Rally attempt
+   (see "Order 0x47: a routed unit's Rally").
 3. Gate: `ai_DrlIsUnitSelectable` (`00475930`) — if the unit isn't
    selectable, the action is forced to `1` (the confirmed no-op) and the
    function returns.

@@ -1,0 +1,7 @@
+== 2026-12-10 16:37 at 5efb15e: every mutant
+baseline [stage54]: 1 test cases pass
+tie-iteration-order: killed by ai_turn_test.cpp
+tie-highest-id: killed by ai_turn_test.cpp
+tie-last-seen: killed by ai_turn_test.cpp
+band-no-min: killed by ai_turn_test.cpp
+band-no-max: killed by ai_turn_test.cpp
