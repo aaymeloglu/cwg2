@@ -19,19 +19,25 @@ Sources: Ghidra decompilations under `re/export/decomp/` (root checkout) and raw
 
 ## §2 #300: the clips stop every sound; the walks come first
 
-- **V1. Order inside the wrappers.** `0048aba0` plays the Attack voice (`audio_PlayUnitSfx(attacker, 3, 1)`)
-  before the resolution; the defenders' retreats run inside the wrapper (`00498be0` ->
-  `0044d710` -> `0045c1e0`, flights `00497760`), and the wrapper's tail calls `video_PlayQueuedClips`
-  (`00404260`). Each walk's looped Rout voice starts at 45c3f3 and ends at 45cb64 (pins-s53-move.md V1-V4),
+- **V1. Order inside the wrappers.** In all four live wrappers the defenders' retreats
+  (`combat_DrlResolveRetreatOrDestroy` `00498be0` -> `0044d710` -> `0045c1e0`) and flights
+  (`combat_DrlExecuteRetreatOrSurrender` `00497760`) run before the tail's `video_PlayQueuedClips` (`00404260`):
+  decomp lines `0048aba0` 308/310 then 341 (and 662/664 then 695), `0048c510` 309/311 then 342 (669/671, 705),
+  `0048dee0` 177/179 then 187, `0048e740` 377/380 then 440. The Attack voice
+  (`audio_PlayUnitSfx(attacker, 3, 1)`) comes first in `0048aba0` / `0048c510` / `0048dee0`; `0048e740` has
+  none (av.md). None of the four calls `00483e50` or `004b55a0` itself between the voice and `00404260`; the
+  nested callees other than `00498be0` / `00497760` were not walked. Each walk's looped Rout voice starts at 45c3f3 and ends at 45cb64 (pins-s53-move.md V1-V4),
   so it is over before the clip queue runs.
 - **V2. Video-mode entry ends every sample.** `00404260` returns at once (queue cleared) when
   `g_VideoClipsEnabled` is off or video is force-disabled; otherwise it calls `video_EnterVideoMode(1)`
+  before it tests `g_QueuedClipCount` (so with clips on and an empty queue it still stops every sample, and
+  never calls `video_ExitVideoMode`; port bound: the port stops only when a clip will play)
   (`00403aa0`), which on success ends with `call 004b0d30` (audio_PauseMusic, 403d32) then `call 004af7b0`
   (audio_StopSfxAll, 403d37). `004af7b0` tail-jumps to `004af630` (audio_StopAllSamples) when sound is on,
   which ends all 4 slots (AIL_end_sample, in-use cleared). `video_ExitVideoMode` (`004040f0`) calls only
   `audio_ResumeMusic`; no sample is restarted.
 - **V3. Consequence for the Attack voice.** With clips on it sounds from the attack until the clip queue
-  starts, and is then cut. Nothing in the port's terms blocks in between when no unit walks; the original
+  starts, and is then cut. When no unit walks, nothing found blocks in between (V1); the original
   spends only EnterVideoMode's setup time there (copying and greyscaling the frame, loading vidfram1.lbm,
   creating the window). With clips off nothing stops it.
 - **V4. Not in scope, found here.** `00498be0` shows its notice (`00483e50(0x66, 3, 0, ...)`, the strings at

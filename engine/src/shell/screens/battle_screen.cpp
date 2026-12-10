@@ -1256,7 +1256,9 @@ void BattleScreen::playCombatClips(AppContext& ctx, const AttackResult& result, 
     const CombatPresentationInput input = buildCombatPresentationInput(ctx, result);
     const std::vector<PresentationStep> steps = buildCombatPresentation(input, videoTable_, variantRng_);
     const auto isClip = [](const PresentationStep& step) { return step.kind == PresentationStepKind::kClip; };
-    // 00404260 enters video mode only when clips are on (an empty queue here); with none, nothing is stopped.
+    // 00404260 enters video mode (and so stops every sound) only when clips are on; with them off the queue is
+    // empty here and nothing is stopped. Port bound: 00404260 enters before it tests the queue count, so with
+    // clips on and an empty queue the original still stops every sound; the port does not.
     if (std::none_of(steps.begin(), steps.end(), isClip)) return;
     // The retreat moves and flights walk, Rout voice and all (45c3f3 .. 45cb64), before the wrapper tail plays
     // the queue. The port snaps them, so it lets their voices sound for the longest walk's time first.
