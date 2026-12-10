@@ -148,6 +148,31 @@ TEST_CASE("A rout flight ending on a friendly Artillery hex puts the Engineer in
     CHECK(b.state.unitsAt(304) == std::vector<int>{eng, art});
 }
 
+TEST_CASE("A rout flight through an occupied hex leaves its order as it was", "[stage49][occupants]") {
+    // walkFleePath steps hex by hex: 0045cdd0 inserts into D (45cfd4) before removing from S (45d03e), and
+    // 0045d540 keeps the rest in order, so passing through a hex leaves it as it was.
+    SECTION("an Engineer passing a lone Artillery") {
+        OccupantBoard b;
+        const int art = b.add(kArtillery, 303);
+        const int eng = b.add(kEngineer, 302);
+        REQUIRE(fleePath(floodFleeRange(b.state, eng, -1, b.tables(), std::nullopt), 302, 304) ==
+                std::vector<int>{303, 304});
+        CHECK(walkFleePath(b.state, eng, 304, b.tables(), std::nullopt) == 304);
+        CHECK(b.state.unitsAt(303) == std::vector<int>{art});
+        CHECK(b.state.unitsAt(304) == std::vector<int>{eng});
+    }
+    SECTION("an Artillery passing a lone Engineer") {
+        OccupantBoard b;
+        const int eng = b.add(kEngineer, 303);
+        const int art = b.add(kArtillery, 302);
+        REQUIRE(fleePath(floodFleeRange(b.state, art, -1, b.tables(), std::nullopt), 302, 304) ==
+                std::vector<int>{303, 304});
+        CHECK(walkFleePath(b.state, art, 304, b.tables(), std::nullopt) == 304);
+        CHECK(b.state.unitsAt(303) == std::vector<int>{eng});
+        CHECK(b.state.unitsAt(304) == std::vector<int>{art});
+    }
+}
+
 TEST_CASE("A retreat onto a friendly Artillery hex puts the Engineer in front", "[stage49][occupants]") {
     // Attacker N of 303 (d = 0); every neighbour but S (304) is closed, and 304 holds a stack-compatible
     // friend, so 004dca30 admits it (retreat_search_test's "compatible friend" board).

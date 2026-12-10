@@ -67,9 +67,11 @@ Every `unitsAt` reader in `engine/src` was classified (unfiltered grep).
   occupant's facing log); the Charge opponent (`orders.cpp`, occupants[0]); the ladders' notice walk (first matching
   occupant, `combat_eligibility.cpp`); the top unit for a click (`battle_screen_input.cpp`, `devSelectHex`) and the
   drawing order (`map_renderer.cpp`).
-- The defender slots do not change for an Engineer stack: `fixupDefenderSet` (`combat.cpp`) puts a Stack-2 slot 0
-  behind a non-Stack-2 slot 1, and an Engineer (Stack 1) can only stack with a Stack-2 unit (Artillery, Horse
-  Artillery, Heavy Mortar; Stack 1 pairs are refused by 004dca30), so the slots are [Engineer, partner] either way.
+- The defender slots start from this order. For an Engineer and a Stack-2 partner (the only pair a move or a
+  retreat can end on: 004dca30 refuses two Stack-1 units) `fixupDefenderSet` gives [Engineer, partner] either way.
+  A rout flight's walk can stop short on a transit hex (the flee flood has no stack-pair test), so an Engineer can
+  end on a Stack-1 unit's hex; there the slots follow the list, and `stepUnit` gives the original's
+  [Engineer, partner].
 - Order-free: the fire estimates and return fire (sums: `fire_estimate.cpp`, `combat.cpp` shooter loop,
   `ai_planner.cpp` hexFireEstimate), occupancy counts (stacking cap, the Specialist-alone constants, the stack modal),
   and every side-only test (`enemyOccupied`, strict stacking, VP accrual, attack eligibility, the support count, the

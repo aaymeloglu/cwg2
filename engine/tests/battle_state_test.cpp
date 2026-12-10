@@ -250,7 +250,7 @@ TEST_CASE("stacking cap: third unit in a hex is rejected at build") {
     REQUIRE_THROWS_AS(buildBattleState(set), std::runtime_error);
 }
 
-TEST_CASE("unitsAt returns roster-order-stable indices into units, matching Placement's contract") {
+TEST_CASE("unitsAt starts in roster order at load, matching Placement's contract") {
     ScenarioSet set = makeSet({
         makeUnitWithStats(1000, 0, /*hexId=*/707, 0, 50, 50),
         makeUnitWithStats(1001, 0, /*hexId=*/808, 0, 50, 50),
