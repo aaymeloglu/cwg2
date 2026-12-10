@@ -118,6 +118,16 @@ void MusicPlayer::playList(const std::vector<std::string>& tracks) {
     if (out_) pump();  // prime the queue, same as play()
 }
 
+void MusicPlayer::continueWithList(const std::vector<std::string>& tracks) {
+    if (playlist_.empty() || tracks.size() != playlist_.size()) {
+        playList(tracks);
+        return;
+    }
+    if (!enabled_ || tracks == playlist_) return;
+    rememberPlaylist();
+    playlist_ = tracks;  // playlistIndex_ and the entry playing stay; advancePlaylist reads the new list
+}
+
 void MusicPlayer::rememberPlaylist() {
     if (!playlist_.empty()) resumeIndex_[playlist_] = playlistIndex_;
 }

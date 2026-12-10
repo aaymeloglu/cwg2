@@ -2344,6 +2344,48 @@ TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL 
     CHECK(BattleScreen::battleMusicList(/*night=*/true, 1, MusicMode::None).empty());
 }
 
+// #159: the Historical day remap keys on g_CurrentPlayer in hotseat and g_CampaignSideFlag otherwise (004aff50),
+// and the music pump re-asks the id at every tune's end (004afef0), so a half start in the same period hands the
+// next tune to the new current player's family without cutting the one playing (pins-s48-shell.md §3).
+TEST_CASE("#159: the day tunes follow the current player in hotseat, the human's side vs the AI", "[stage48]") {
+    const auto rebel = BattleScreen::battleMusicList(false, 0, MusicMode::Historical);
+    const auto unionList = BattleScreen::battleMusicList(false, 1, MusicMode::Historical);
+    TempDir dir("s48_music");
+    for (const bool vsAi : {false, true}) {
+        INFO((vsAi ? "vs the AI" : "hotseat"));
+        Harness h;
+        BattleModel m = makeTestModel(/*side=*/0);
+        if (vsAi) m.state.aiControlled[1] = true;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the opening handover
+        MusicPlayer music(dir / "no-such-music-subdir");     // a playList() here would disable it
+        music.seedPlaybackStateForTest("BONN.WAV", rebel, /*playlistIndex=*/2, /*cursorBytes=*/99);
+        h.ctx.music = &music;
+        REQUIRE_FALSE(BattleScreenTestApi::modelForTest(s).night);
+        s.handleEvent(h.ctx, UiEvent::ctrl('T'));          // end turn -> bulk resupply
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // -> finishEndTurn: the Union's half, still day
+        REQUIRE(s.model().state.currentSide == 1);
+        REQUIRE_FALSE(s.model().night);
+        CHECK(music.enabled());
+        CHECK(music.playlist() == (vsAi ? rebel : unionList));
+        CHECK(music.playing() == "BONN.WAV");
+        CHECK(music.playlistIndexForTest() == 2u);
+    }
+
+    // Entering on the Union's half in hotseat starts the Union family (the list already playing stays).
+    Harness h;
+    BattleModel m = makeTestModel(/*side=*/0);
+    m.state.currentSide = 1;
+    MusicPlayer music(dir / "no-such-music-subdir");
+    music.seedPlaybackStateForTest("JOHNY.WAV", unionList, 4, 0);
+    h.ctx.music = &music;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    CHECK(music.enabled());
+    CHECK(music.playlist() == unionList);
+}
+
 TEST_CASE("Stage 8 W1-D: enter() actually calls ctx.music->playList(), not just play()") {
     // Most enter() tests leave ctx.music null (battle_screen.cpp only calls
     // it once every risky load succeeds, and this screen's own missing-PICS

@@ -100,6 +100,14 @@ void playMusicList(AppContext& ctx, const std::vector<std::string>& tracks) {
         ctx.music->playList(tracks);
 }
 
+void continueMusicList(AppContext& ctx, const std::vector<std::string>& tracks) {
+    if (!ctx.music) return;
+    if (musicOff(ctx))
+        ctx.music->stop();
+    else
+        ctx.music->continueWithList(tracks);
+}
+
 ScreenManager::ScreenManager(Factory f) : factory_(std::move(f)) {}
 
 ScreenManager::~ScreenManager() = default;

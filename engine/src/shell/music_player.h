@@ -74,6 +74,12 @@ public:
     // playlist() itself, the same way callers already compare against
     // playing() before calling play().
     void playList(const std::vector<std::string>& tracks);
+    // Replaces the list in progress with `tracks` without cutting the entry playing: when it ends,
+    // the player goes on at the next index of `tracks`. That is 004aff50's rotation over its one
+    // shared counter when the music pump (004afef0) re-asks a remapped id at a tune's end and the
+    // remap now picks the other family of the same shape (the hotseat day tunes, BattleScreen). Outside
+    // playlist mode, or for a list of another length, it is playList.
+    void continueWithList(const std::vector<std::string>& tracks);
     void stop();
 
     // Pauses playback in place -- no-op if nothing is playing (playing_

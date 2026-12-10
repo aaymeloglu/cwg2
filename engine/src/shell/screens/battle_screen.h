@@ -137,11 +137,8 @@ public:
     // already ported verbatim as `MusicMode` (prefs.h) -- NOT `g_GameType`;
     // only WITHIN the Historical family does an inner pick (`g_GameType==3`
     // ? `g_CurrentPlayer` : `g_CampaignSideFlag`) choose Union(15) vs
-    // Rebel(16) by whichever side is CURRENTLY at turn -- both of which
-    // just mean "the active side," so this port's existing, deliberate
-    // playerSide-keyed choice (enter()'s own "Deliberately playerSide, NOT
-    // currentSide" citation, unrevisited by this task) stands in for it
-    // unchanged. `MusicMode::Alternate`/`::Random` therefore need no
+    // Rebel(16); the caller passes campaignSideFlag(), which is both
+    // (playBattleMusic, #159). `MusicMode::Alternate`/`::Random` therefore need no
     // vsAI/hotseat/game-type distinction at all -- they're reachable today
     // via the Options screen alone, so no "unreachable in port" fallback
     // was needed for Task W1-D's 17/18 arm.
@@ -163,7 +160,7 @@ public:
     // pre-existing, still out-of-scope gap this task does NOT fix is a
     // DIFFERENT surface: `phaseMusic()` (screen_manager.cpp) ignores `music`
     // entirely for the menu/select-screen tracks, regardless of pref value.
-    static std::vector<std::string> battleMusicList(bool night, int playerSide, MusicMode music);
+    static std::vector<std::string> battleMusicList(bool night, int side, MusicMode music);
     // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
     // input_.handleMapLeftClick's own attack-gesture branch) into the modal
     // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
@@ -578,10 +575,11 @@ private:
     // assigns the members in place, so renderer_'s and hud_'s references stay valid.
     // Needs tileInfo_. Called by enter() and at a day/night crossing (finishEndTurn).
     void loadPeriodArt(AppContext& ctx, bool night);
-    // The battle music for `night`, the side and the Options pref (battleMusicList).
-    // An unchanged list keeps playing (004aff71). Called by enter() and on every
-    // advance that does not end the battle (004bfc96), after any art reload.
-    void playBattleMusic(AppContext& ctx, bool night);
+    // The battle music for `night`, campaignSideFlag() and the Options pref (battleMusicList).
+    // An unchanged list keeps playing (004aff71). Called by enter(), on an overlay's close and on
+    // every advance (004bfc96), after any art reload. `sameId`: the advance stayed in the period, so
+    // a changed list takes over at the playing tune's end (MusicPlayer::continueWithList).
+    void playBattleMusic(AppContext& ctx, bool night, bool sameId = false);
 
     // Stage 6 Task 13: the mid-battle / endgame overlay screens (Command Tent,
     // casualty report, endgame report, objectives briefing). Owned here rather

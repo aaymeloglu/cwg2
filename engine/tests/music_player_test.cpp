@@ -265,3 +265,32 @@ TEST_CASE("Stage 46: a list keeps the index it was left at, so the battle's tune
     CHECK(MusicPlayer::nextPlaylistIndex(union15, std::size_t{0}, ok) == 1u);
     CHECK(MusicPlayer::nextPlaylistIndex(union15, std::size_t{5}, ok) == 0u);
 }
+
+TEST_CASE("#159: continueWithList swaps a same-shape list without cutting the playing entry; the next advance "
+          "reads the new list (004afef0 re-asks the id at a tune's end, 004aff50's one counter)",
+          "[stage48]") {
+    const std::vector<std::string> rebel{"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV"};
+    const std::vector<std::string> unionList{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV"};
+    MusicPlayer m(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    m.seedPlaybackStateForTest("BONN.WAV", rebel, /*playlistIndex=*/2, /*cursorBytes=*/321);
+    m.continueWithList(unionList);
+    CHECK(m.enabled());
+    CHECK(m.playlist() == unionList);
+    CHECK(m.playing() == "BONN.WAV");  // the tune in progress plays on
+    CHECK(m.playlistIndexForTest() == 2u);
+    CHECK(m.cursorBytesForTest() == 321u);
+    CHECK(m.resumeIndexForTest(rebel) == 2);  // the list left is remembered, as playList does
+
+    m.continueWithList(unionList);  // the same list: nothing changes
+    CHECK(m.playlistIndexForTest() == 2u);
+
+    // Another shape is a new id: playList, which fails here (no files) and disables.
+    m.continueWithList({"NIGHT.WAV"});
+    CHECK_FALSE(m.enabled());
+
+    // Outside playlist mode too.
+    MusicPlayer single(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    single.seedPlaybackStateForTest("TAPS.WAV", {}, 0, 0);
+    single.continueWithList(unionList);
+    CHECK_FALSE(single.enabled());
+}

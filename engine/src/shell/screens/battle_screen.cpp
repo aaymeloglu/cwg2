@@ -367,6 +367,7 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // night flag differs from the previous row's (004c0910), the day/night sheets reload. The
     // previous row's flag is the one last loaded, model_.night. Only the advancing half moves the
     // schedule index, so only it reads TURNTIME.
+    const bool nightBefore = model_.night;
     if (result.turnAdvanced) {
         const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
         if (night != model_.night) {
@@ -382,9 +383,10 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // 004bfc55 render_LoadMainScreen(0) runs on every advance, crossing or not: it re-installs
     // entries 10..245 (004a13ec) from the period's CMAP, which resets the 0x48-0x4b colour cycle.
     ctx.palette.setRange(battlePalette_, 10, 0xec);
-    // 004bfc96 -> state_ChangePhase 0043cce0: the music is re-picked on every advance, after the
-    // reload above, so a crossing's half already plays the new period's music.
-    playBattleMusic(ctx, model_.night);
+    // 004bfc96 -> state_ChangePhase 0043cce0 asks for the period's music id on every advance, after the
+    // reload above: a crossing's half starts the new period's music at once. In the same period the id is
+    // unchanged and 004aff50 returns, so the tune goes on (#159).
+    playBattleMusic(ctx, model_.night, /*sameId=*/model_.night == nightBefore);
     playTurnScheduleCue(ctx, result);
     beginHalfModalSequence(ctx, result);
 }
@@ -446,14 +448,21 @@ void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
     model_.night = night;
 }
 
-void BattleScreen::playBattleMusic(AppContext& ctx, bool night) {
+void BattleScreen::playBattleMusic(AppContext& ctx, bool night, bool sameId) {
     // SPREAD/MUSIC.TXT's per-side/per-night SCROLL TUNE rows (14 = night, overriding both sides;
     // 15 = Union; 16 = Rebel; 17/18 = Alternate/Random per the Options "Music" pref), the FULL list
     // via playList() (battleMusicList's own citation). GamePhase::Battle has no phaseMusic row
-    // (screen_manager.cpp) because the choice needs side, night and pref. Keyed on playerSide, the
-    // HUMAN's army, not currentSide (the opening side, which may be either army).
+    // (screen_manager.cpp) because the choice needs side, night and pref. The day remap keys on
+    // g_CurrentPlayer in hotseat and g_CampaignSideFlag otherwise (004aff50), both campaignSideFlag().
+    // The music pump (004afef0) re-asks the id at every tune's end, so the remap runs again then: with
+    // the id unchanged (`sameId`), the playing tune ends and the next comes from the current family
+    // (continueMusicList; pins-s48-shell.md §3).
     const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
-    playMusicList(ctx, battleMusicList(night, model_.playerSide, music));
+    const std::vector<std::string> list = battleMusicList(night, campaignSideFlag(), music);
+    if (sameId)
+        continueMusicList(ctx, list);
+    else
+        playMusicList(ctx, list);
 }
 
 ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) const {
@@ -1227,7 +1236,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     openNextModal();
 }
 
-std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSide, MusicMode music) {
+std::vector<std::string> BattleScreen::battleMusicList(bool night, int side, MusicMode music) {
     // Hardcoded from SPREAD/MUSIC.TXT's own rows -- the same
     // corpus-data-is-hardcodable precedent phaseMusic() (screen_manager.cpp)
     // already follows, not a runtime parse. Filenames verbatim (uppercase,
@@ -1269,11 +1278,9 @@ std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSid
         case MusicMode::None:  // unreachable (handled above); keeps the switch exhaustive
         default:
             // MUSIC.TXT rows 38/39, ids 15/16 (Union/Rebel Scroll Tunes): 6
-            // tunes each. playerSide==1 is Union (scf.md's own 0/1 =
-            // Confederate/Union mapping, scenario_select_screen.cpp's own
-            // citation) -- the SAME side test enter()'s pre-existing
-            // (unrevisited) playerSide-keyed pick already used.
-            if (playerSide == 1) {
+            // tunes each, the same shape (MusicPlayer::continueWithList relies on
+            // it). side 1 is Union: 004aff50 picks 15 for side != 0.
+            if (side == 1) {
                 return {"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV",
                         "SILENCE.WAV",  "JOHNY.WAV",   "SILENCE.WAV"};
             }
