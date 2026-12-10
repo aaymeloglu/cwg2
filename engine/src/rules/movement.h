@@ -132,9 +132,10 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     naval classes 11/12) is ported in `retreatAdmits`/`arrivalTerrainAdmits`
 //     and `fleeStepCost`; moveCost still does not apply it.
 //  3. ROAD-FOLLOWING (pin step 3, `FUN_00415200(D, S)`): `directionToward
-//     (toHexId, fromHexId)` finds the direction FROM D TOWARD S (always
-//     present here: step 2's hexside test already returned kBlockedMoveCost
-//     for a non-adjacent pair). Read D's
+//     (toHexId, fromHexId)` finds the direction FROM D TOWARD S (nullopt
+//     for a non-adjacent pair: no road-following then; step 2's hexside test
+//     refuses such a pair except on its .TMD col-1 arm, and evaluateMoveStep
+//     requires adjacency before calling). Read D's
 //     `MapHex::roadCode` 7-digit field at that side (leading digit = road
 //     TYPE, not a side; side k = digit at 10^(5-k) of the trailing six); if
 //     that digit is nonzero, resolve the TERRFX id via the first bit

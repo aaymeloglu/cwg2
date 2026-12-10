@@ -270,7 +270,8 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
         // Its VP capture (44c260 at 45caf3) needs modal 0x76's answer, asked only when
         // fleeing_unit == 0; a retreat passes 1 (44d78b), so no VP. Port bound: the port moves
         // straight to the destination, so a multi-step flee path (a defender resolved again in
-        // exchange 2 after it moved) claims only the destination.
+        // exchange 2 after it moved) claims only the destination, and a hexside 00415520 refuses
+        // on the direct step (the flee flood walks round it, or leaves the unit; #266) is crossed.
         state.vpOwner[*hex] = unit.side;
         result.retreated = true;
         result.destinationHexId = *hex;

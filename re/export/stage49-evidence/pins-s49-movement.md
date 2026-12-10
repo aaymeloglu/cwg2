@@ -114,3 +114,10 @@ No difference was found that these three changes do not explain.
   - Example (CHAT1): hex 35 has `u12` 1011111, a water centre with five water sides, and `u2` 129. A land
     brigade at 34 crosses its one land side, and the hexside test admits the step (Move 3). The original then
     refuses the hex as water, where the port lets the brigade stand in the river.
+
+## Audit note: 00415200's default road/rail id (not ported, no effect today)
+Bytes `415318..41536c` start esi = 0x100 (rail: 0x400) and keep it when the hex has none of 0x100/0x200/0x4000/2
+(rail: 0x400/0x800), so a road/rail side digit on a hex without the bit still resolves to the Road (Rail) id; the
+port's `probeTerrFxId` returns 0 there. Census of all 213 .MHX: 6 such edges (TUTORIAL 1914 from 2014; WINC1..5
+1707 from 1806), none with an Abatis, so the fold is 0, the seed comes back, and the cost is identical
+(Stage 49 audit).
