@@ -1,6 +1,6 @@
-# Temporary trace instrumentation for attribute_s54_ai.py (git apply on top of 5efb15e; lines marked S54TRACE; not for merge). CWG2_S54_TRACE prints TIE/AI/MV lines; CWG2_S54_OLD returns the iteration-order pick; CWG2_S54_KEYB breaks relocate ties toward the order's target (toward-ties toward the unit's own hex) before the hex id.
+# Temporary trace instrumentation for attribute_s54_ai.py (git apply on top of 44b589c; lines marked S54TRACE; not for merge). CWG2_S54_TRACE prints TIE and AI lines; CWG2_S54_OLD returns the pre-#267 iteration-order pick.
 diff --git a/engine/src/shell/screens/ai_turn_driver.cpp b/engine/src/shell/screens/ai_turn_driver.cpp
-index d95d330..9cd5033 100644
+index 3d04b2e..5800cce 100644
 --- a/engine/src/shell/screens/ai_turn_driver.cpp
 +++ b/engine/src/shell/screens/ai_turn_driver.cpp
 @@ -1,6 +1,8 @@
@@ -12,107 +12,43 @@ index d95d330..9cd5033 100644
  #include <iostream>
  #include <vector>
  
-@@ -51,17 +53,28 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
- }  // namespace
- 
+@@ -53,10 +55,12 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
  std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
--                                     int maxDist) {
-+                                     int maxDist, int tieHex) {
-+    static const bool kKeyB = std::getenv("CWG2_S54_KEYB") != nullptr;  // S54TRACE
-+    if (!kKeyB) tieHex = -1;  // S54TRACE
-+    int bestTie = INT_MAX;  // S54TRACE
-     int best = -1, bestDist = INT_MAX;
+                                      int maxDist, int tieHex) {
+     int best = -1, bestDist = INT_MAX, bestTie = INT_MAX;
 +    int bestOld = -1, bestDistOld = INT_MAX;  // S54TRACE
      for (const auto& [hex, cost] : range) {
          (void)cost;
          const int d = hexDistance(hex, toHex);
          if (d < minDist || d > maxDist) continue;
--        if (d < bestDist || (d == bestDist && hex < best)) {
 +        if (d < bestDistOld) bestDistOld = d, bestOld = hex;  // S54TRACE
-+        const int t = tieHex >= 0 ? hexDistance(hex, tieHex) : 0;  // S54TRACE
-+        if (d < bestDist || (d == bestDist && (t < bestTie || (t == bestTie && hex < best)))) {
+         const int t = hexDistance(hex, tieHex);
+         if (d < bestDist || (d == bestDist && (t < bestTie || (t == bestTie && hex < best)))) {
              bestDist = d;
-+            bestTie = t;  // S54TRACE
+@@ -64,6 +68,10 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range,
              best = hex;
          }
      }
 +    static const bool kOld = std::getenv("CWG2_S54_OLD") != nullptr;  // S54TRACE
 +    if (std::getenv("CWG2_S54_TRACE") && bestOld != best)  // S54TRACE
-+        std::fprintf(stderr, "TIE to=%d band=%d..%d d=%d old=%d new=%d\n", toHex, minDist, maxDist == INT_MAX ? -1 : maxDist, bestDist, bestOld, best);  // S54TRACE
++        std::fprintf(stderr, "TIE to=%d band=%d..%d tie=%d d=%d old=%d new=%d\n", toHex, minDist, maxDist == INT_MAX ? -1 : maxDist, tieHex, bestDist, bestOld, best);  // S54TRACE
 +    if (kOld) best = bestOld;  // S54TRACE
      return best >= 0 ? std::optional<int>(best) : std::nullopt;
  }
  
-@@ -347,7 +360,7 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
-             if (r.ok) return;
-         }
-         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
--        if (tryRelocate(ctx, unitIdx)) return;
-+        if (tryRelocate(ctx, unitIdx, targetHex)) return;
-         if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
-         return;
-     }
-@@ -387,7 +400,7 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
-     return false;
- }
- 
--bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
-+bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx, int targetHex) {
-     (void)ctx;
-     const BattleState& state = screen_.model().state;
-     const BattleUnit* unit = liveUnit(state, unitIdx);
-@@ -399,7 +412,8 @@ bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
- 
+@@ -402,6 +410,7 @@ bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx, int targetHex) {
      // The nearest reachable hex 1 or 2 hexes out [RE ai.md 0x75: "rings outward (1-2 hexes) for a free
-     // legal hex"]; ties to the lowest hex id (nearestHexInRange, #267).
--    const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2);
-+    if (std::getenv("CWG2_S54_TRACE")) std::fprintf(stderr, "AI relocate t%d s%d u%d %d\n", state.turn, state.currentSide, unitIdx, fromHex);  // S54TRACE
-+    const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2, targetHex);
+     // legal hex"]; ties to the one nearest the order's target, then the lowest hex id (nearestHexInRange,
+     // #267).
++    if (std::getenv("CWG2_S54_TRACE")) std::fprintf(stderr, "AI relocate t%d s%d u%d %d -> %d\n", state.turn, state.currentSide, unitIdx, fromHex, targetHex);  // S54TRACE
+     const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2, targetHex);
      return best && issueMove(*best / 100, *best % 100).ok;
  }
- 
-@@ -410,7 +424,9 @@ OrderResult AiTurnDriver::issueMove(int col, int row) {
-     // succeeding (see that citation's own note on the resulting cosmetic
-     // edge case).
-     screen_.devSetAiStatusHint("Enemy Troops Moving");
--    return screen_.devIssueMove(col, row);
-+    const OrderResult r = screen_.devIssueMove(col, row);  // S54TRACE
-+    if (std::getenv("CWG2_S54_TRACE")) std::fprintf(stderr, "MV t%d s%d -> %d ok=%d\n", screen_.model().state.turn, screen_.model().state.currentSide, col * 100 + row, int(r.ok));  // S54TRACE
-+    return r;  // S54TRACE
- }
- 
- int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
-@@ -449,7 +465,10 @@ int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
- std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex) const {
+@@ -453,6 +462,7 @@ std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex, int fr
      const auto* range = screen_.devMoveRangePtr();
      if (!range) return std::nullopt;
--    return nearestHexInRange(*range, targetHex, 0, INT_MAX);  // ties to the lowest hex id (#267)
-+    if (std::getenv("CWG2_S54_TRACE")) std::fprintf(stderr, "AI toward t%d s%d -> %d\n", screen_.model().state.turn, screen_.model().state.currentSide, targetHex);  // S54TRACE
-+    const auto& sel = screen_.model().selectedUnit;  // S54TRACE
-+    const BattleUnit* u = sel ? &screen_.model().state.units[size_t(*sel)] : nullptr;  // S54TRACE
-+    return nearestHexInRange(*range, targetHex, 0, INT_MAX, u ? u->hexId : -1);  // ties to the lowest hex id (#267)
+     // Ties to the hex nearest the unit's own, then the lowest hex id (nearestHexInRange, #267).
++    if (std::getenv("CWG2_S54_TRACE")) std::fprintf(stderr, "AI toward t%d s%d %d -> %d\n", screen_.model().state.turn, screen_.model().state.currentSide, fromHex, targetHex);  // S54TRACE
+     return nearestHexInRange(*range, targetHex, 0, INT_MAX, fromHex);
  }
  
- void AiTurnDriver::dismissIncomingHandoverModal(AppContext& ctx) {
-diff --git a/engine/src/shell/screens/ai_turn_driver.h b/engine/src/shell/screens/ai_turn_driver.h
-index be4d595..6c95175 100644
---- a/engine/src/shell/screens/ai_turn_driver.h
-+++ b/engine/src/shell/screens/ai_turn_driver.h
-@@ -287,7 +287,7 @@ namespace cwg2 {
- // target through 00498000 (#230) and repositions through 00435700; FUN_004c3570's ring scan belongs to the
- // legacy executor 004c0be0 (it reads g_UnitBattleData), not the DRL one.
- std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
--                                     int maxDist);
-+                                     int maxDist, int tieHex = -1);
- 
- class AiTurnDriver {
- public:
-@@ -425,7 +425,7 @@ private:
-     // 0x72 analog: try attacking one of targetHex's own 6 neighbors.
-     bool tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex);
-     // 0x75 analog: ring outward from the unit's own hex for a reachable move.
--    bool tryRelocate(AppContext& ctx, int unitIdx);
-+    bool tryRelocate(AppContext& ctx, int unitIdx, int targetHex);
-     // ai.md's own 0x4c shape: -1 (no-op) if already at targetHex, else the
-     // least-distant free candidate among {targetHex} + its 6 neighbors.
-     int resolveMoveAdjacentTarget(int unitIdx, int targetHex) const;

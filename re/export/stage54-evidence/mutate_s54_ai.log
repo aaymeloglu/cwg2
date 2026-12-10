@@ -5,3 +5,18 @@ tie-highest-id: killed by ai_turn_test.cpp
 tie-last-seen: killed by ai_turn_test.cpp
 band-no-min: killed by ai_turn_test.cpp
 band-no-max: killed by ai_turn_test.cpp
+# rerun after the #267 ruling (b) and #116
+== 2026-12-10 17:11 at 39784fa: every mutant
+baseline [stage54]: 3 test cases pass
+tie-iteration-order: killed by ai_turn_test.cpp
+tie-hex-id-only: killed by ai_turn_test.cpp
+tie-farthest-from-tie-hex: killed by ai_turn_test.cpp
+tie-highest-id: killed by ai_turn_test.cpp
+tie-last-seen: killed by ai_turn_test.cpp
+band-no-min: killed by ai_turn_test.cpp
+band-no-max: killed by ai_turn_test.cpp
+routed-gate-gone: killed by ai_turn_test.cpp
+routed-gate-no-select: killed by ai_turn_test.cpp
+routed-gate-moves-only: killed by ai_turn_test.cpp
+routed-gate-attacks-only: killed by ai_turn_test.cpp
+planner-drops-routed-moves: killed by ai_planner_test.cpp

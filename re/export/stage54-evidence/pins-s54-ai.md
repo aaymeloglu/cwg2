@@ -58,9 +58,11 @@ for rel32 calls and abs32 references. Ghidra decompiles under `re/export/decomp/
   So no AI path lets a unit routed at its order's dispatch move, attack, rest or dig in. Each of its
   orders (but 0x49) becomes a Rally attempt (P5), answered by P7.
 
-## Scope (reported to the coordinator, ruling pending)
+## Rulings (coordinator, 2026-12-10)
 
-#116 as filed asks for an attack gate. P5 shows the original's diversion is an AI Rally, a new AI
-behaviour (pool debits, rout cleared on success), not a gate. Options given: (a) port the AI Rally with
-P7's answer (and a ruling on the Confederate-pool quirk), (b) every order of a routed unit is a no-op,
-with the AI Rally filed, (c) the attack-only gate.
+- #267 (b): ties go to the hex nearest a second hex (tryRelocate: the order's target; closestReachableHexToward:
+  the unit's own hex), then the lowest hex id. The hex id alone stepped every one-hex relocation tie one
+  column west (BlackH: (-1,-1) 195, (-1,0) 174 of 376 tie picks), both armies drifted apart, BlackH lost all
+  contact on every seed and no-contact battles doubled (11 of 233 to 23 of 232; with (b) 6 of 262).
+- #116 (b): every computer order of a routed unit only selects it (the selection P5's 47727c does); the
+  computer's Rally (P5, P7) is to be filed. The planner's Stage 10 move-only filter folds into the gate.

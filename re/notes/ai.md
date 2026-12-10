@@ -331,6 +331,8 @@ calls `0047b6f0(row 3 | 7, zone 0x35d | 0x35e)`, which in a battle goes to `inpu
 `00417d20`. For a routed unit that is the manual Rally (orders.md §1a). The AI answers the Rally question
 0x70 in `00477660` (`477799..4777cd`): Yes when `g_SideMoralePool[0] >> 2 > cost` (`[0x4fd4cc]`). The
 side test at `4777ab` is dead (`sar` resets the flags), so the Confederate pool is used for either side.
+Port (Stage 54, ruled): `AiTurnDriver::dispatchOrder` selects a routed unit and stops; the computer's
+Rally is not ported (filed as an issue).
 
 ### Follow-up semantics: `g_AiOrderResult`
 

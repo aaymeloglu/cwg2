@@ -1,4 +1,5 @@
-"""Mutation check for Stage 54 lane ai: the AI move fallbacks' distance tie-break (#267).
+"""Mutation check for Stage 54 lane ai: the AI move fallbacks' distance tie-break (#267) and the routed
+unit's order gate (#116).
 Each mutant must fail a test under its filter.
 Usage: mutate_s54_ai.py <tree> [mutant-name ...]   (no names: every mutant)
 <tree> is a worktree with its own build/. Results append to mutate_s54_ai.log. Run with CWG2_DATA set."""
@@ -9,18 +10,32 @@ root = pathlib.Path(args.pop(0)).resolve()
 only = args
 
 DRIVER = "engine/src/shell/screens/ai_turn_driver.cpp"
+PLANNER = "engine/src/rules/ai_planner.cpp"
 F = "[stage54]"
-TIE = "        if (d < bestDist || (d == bestDist && hex < best)) {\n"
+TIE = "        if (d < bestDist || (d == bestDist && (t < bestTie || (t == bestTie && hex < best)))) {\n"
+GATE = "    if (isRouted(*unit)) {\n"
+SELECT = "    if (isRouted(*unit)) {\n        screen_.aiSelectUnit(order.unitNum);\n"
+EMIT = "        // runs (#116, ai_turn_driver.cpp dispatchOrder).\n"
+def gate_for(*acts):
+    return "    if (isRouted(*unit) && (" + " || ".join(f"order.action == AiAction::{a}" for a in acts) + ")) {\n"
 BAND = "        if (d < minDist || d > maxDist) continue;\n"
 
 MUTANTS = {
-    # #267: equally near hexes go to the lowest hex id, not the map's iteration order
+    # #267: equally near hexes go to the one nearest the tie hex, then the lowest hex id
     "tie-iteration-order": (F, [(DRIVER, TIE, "        if (d < bestDist) {\n")]),
+    "tie-hex-id-only": (F, [(DRIVER, TIE, "        if (d < bestDist || (d == bestDist && hex < best)) {\n")]),
+    "tie-farthest-from-tie-hex": (F, [(DRIVER, TIE, TIE.replace("t < bestTie", "t > bestTie"))]),
     "tie-highest-id": (F, [(DRIVER, TIE, TIE.replace("hex < best", "hex > best"))]),
-    "tie-last-seen": (F, [(DRIVER, TIE, "        if (d <= bestDist) {\n")]),
+    "tie-last-seen": (F, [(DRIVER, TIE, "        if (d < bestDist || (d == bestDist && t <= bestTie)) {\n")]),
     # the band: tryRelocate never picks the unit's own hex, and stays within two hexes
     "band-no-min": (F, [(DRIVER, BAND, "        if (d > maxDist) continue;\n")]),
     "band-no-max": (F, [(DRIVER, BAND, "        if (d < minDist) continue;\n")]),
+    # #116: every order of a routed unit only selects it
+    "routed-gate-gone": (F, [(DRIVER, GATE, "    if (false) {\n")]),
+    "routed-gate-no-select": (F, [(DRIVER, SELECT, "    if (isRouted(*unit)) {\n")]),
+    "routed-gate-moves-only": (F, [(DRIVER, GATE, gate_for("kMoveToCombatLine", "kMoveToScoredHex", "kMoveAdjacent"))]),
+    "routed-gate-attacks-only": (F, [(DRIVER, GATE, gate_for("kAttack", "kAttackVariant", "kAttackAtScoredHex", "kAttackNearbyTarget"))]),
+    "planner-drops-routed-moves": (F, [(PLANNER, EMIT, EMIT + "        if (isRouted(state.units[size_t(unitIdx)]) && order->action == AiAction::kMoveToScoredHex) continue;\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

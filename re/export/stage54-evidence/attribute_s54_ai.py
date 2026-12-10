@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Attribute the #267 sweep difference (Stage 54 lane ai). Needs the build with s54trace.patch applied
-(lines marked S54TRACE): nearestHexInRange computes both the new pick (lowest hex id among the nearest) and
+(lines marked S54TRACE): nearestHexInRange computes both the new pick (#267: nearest, then nearest the tie hex, then lowest id) and
 the old one (first in unordered_map iteration order), prints a TIE line whenever they differ, and returns
 the old pick when CWG2_S54_OLD is set. With CWG2_S54_OLD the full sweep reproduces the Stage 53 baseline
 byte for byte (checked separately), so the only behavioural difference between the two rules is the value
