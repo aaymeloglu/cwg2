@@ -760,8 +760,13 @@ Charge was the computer's, because the port resolves the melee before
 presenting it: the panel keeps the decision's mode while the attacker's MP is
 already 0, and the presentation's end has no hook, so the flag lasts to the
 next selection (the computer's next order, which waits for the presentation).
-Any selection, of either side, ends it (the flag is one global), as does a
-disarming refusal and the half change. The human's input-layer flag stays
+Any selection, of either side, ends it, as does a disarming refusal and the
+half change. Ending it on the other side's selection is the port's choice: the
+original clears the flag only on the playing side's selection (`00417010:141`
+-> `004175e0`); the other side's (`00417010:115-124`, `0044a790`) never reaches
+`0042af20`, and during the computer's half the original takes no selection
+click at all (`ai_IsCurrentOrderUnitSelectable`), while the port takes
+right-clicks then. The human's input-layer flag stays
 clear throughout.
 
 ### AI-half gate (#137): `input_CanHumanAct` `004869b0`

@@ -179,7 +179,7 @@ TEST_CASE("corpus: after dusk, closing an overlay restores the night palette (#1
     s.enter(c.ctx);
     playToTurn(s, c.ctx, 6);
     while (s.turnModalOpen()) s.handleEvent(c.ctx, UiEvent::key(UiKey::Enter));
-    pressHudButton(s, c.ctx, BattleHud::kTentButtonIndex);
+    REQUIRE(pressHudButton(s, c.ctx, BattleHud::kTentButtonIndex));
     REQUIRE(s.overlayOpen());
     const auto night = installedPalette(c.ctx.paths, true);
     REQUIRE_FALSE(samePalette(c.ctx.palette.master(), night));  // the tent installed its own backdrop's

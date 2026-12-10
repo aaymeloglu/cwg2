@@ -109,7 +109,7 @@ std::pair<int, int> scrollOf(const BattleScreen& s) { return {s.camera()->scroll
 
 // Clicks the Game Controls entry for `cmd` through the shown menu bar.
 void clickMenu(BattleScreen& s, Harness& h, int cmd) {
-    if (!s.menuBar().barVisible()) pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex);
+    if (!s.menuBar().barVisible()) REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
     const MenuBar& bar = s.menuBar();
     for (int col = 0; col < int(bar.columns().size()); ++col) {
         const auto& entries = bar.columns()[size_t(col)].entries;
@@ -319,7 +319,7 @@ TEST_CASE("Next and Previous are refused on the AI's half and under a modal", "[
     CHECK(press(s, h, "=") == std::vector<int>{kD});
 
     // The resupply ladder does not block the menu bar: the command refuses itself.
-    typeOrderKey(s, h.ctx, 'r');
+    REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     clickMenu(s, h, menu_cmd::kSelectNextUnit);
     CHECK(selected(s) == kD);
@@ -405,7 +405,7 @@ TEST_CASE("the Move tail zeroes leftover MP the unit cannot use, and Undo gives 
     CHECK(press(s, h, "=") == std::vector<int>{kD});
     s.update(h.ctx, 10.0);  // the walk ends
     // Undo 0x9cc3: the unit is restored, selected again and centred on, and its flag clears.
-    pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
     CHECK(st.units[kA].hexId == 505);
     CHECK(st.units[kA].mp == 5);
     CHECK(selected(s) == kA);
@@ -421,21 +421,21 @@ TEST_CASE("the Formation, Dig In and Rest tails flag a spent unit", "[stage45][t
     enterPastModal(s, h);
     BattleState& st = BattleScreenTestApi::modelForTest(s).state;
 
-    typeOrderKey(s, h.ctx, 'f');  // Form 3 of MP 5: 2 left, a step still affordable
+    REQUIRE(typeOrderKey(s, h.ctx, 'f'));  // Form 3 of MP 5: 2 left, a step still affordable
     CHECK(st.units[kA].mp == 2);
     CHECK_FALSE(done(s, kA));
     st.units[kA].mp = 3;
-    typeOrderKey(s, h.ctx, 'f');
+    REQUIRE(typeOrderKey(s, h.ctx, 'f'));
     CHECK(st.units[kA].mp == 0);
     CHECK(done(s, kA));
 
     REQUIRE(press(s, h, "=") == std::vector<int>{kD});
-    pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
     REQUIRE(st.units[kD].dugIn);
     CHECK(done(s, kD));
 
     REQUIRE(press(s, h, "=") == std::vector<int>{kC});
-    typeOrderKey(s, h.ctx, 'r');
+    REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
     REQUIRE(st.units[kC].mp == 0);
@@ -586,7 +586,7 @@ TEST_CASE("Skip with a selection outside the queue flags nothing and starts from
     CHECK_FALSE(done(s, kA));
     BattleScreenTestApi::setAiSide(s, 0, false);
 
-    typeOrderKey(s, h.ctx, 'r');
+    REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     clickMenu(s, h, menu_cmd::kSkipUnit);
     CHECK(selected(s) == kA);
@@ -719,7 +719,7 @@ TEST_CASE("#165 an order that leaves the unit able to act advances nothing (A3)"
     s.update(h.ctx, 10.0);
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);
-    typeOrderKey(s, h.ctx, 'f');  // Form 3 of MP 3: spent, no walk and no modal
+    REQUIRE(typeOrderKey(s, h.ctx, 'f'));  // Form 3 of MP 3: spent, no walk and no modal
     CHECK(selected(s) == kD);
 }
 
@@ -727,14 +727,14 @@ TEST_CASE("#165 with Auto-Select off, a spent unit is flagged and stays selected
     ManualHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
-    pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
     REQUIRE(s.model().state.units[kA].dugIn);
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);
     CHECK(done(s, kA));
     h.prefs.autoSelectNextUnit = true;  // the option is read at each order's tail
     REQUIRE(press(s, h, "=") == std::vector<int>{kD});
-    pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
     CHECK(selected(s) == kC);
 }
 
@@ -757,7 +757,7 @@ TEST_CASE("#165 the Rest and Attack tails skip once their modals are gone", "[st
     REQUIRE_FALSE(s.turnModalOpen());
     CHECK(selected(s) == kD);
 
-    typeOrderKey(s, h.ctx, 'r');
+    REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
     REQUIRE(s.model().state.units[kD].mp == 0);
@@ -793,7 +793,7 @@ TEST_CASE("#165 the option ships off: with no prefs in the context a spent unit 
     REQUIRE_FALSE(Prefs{}.autoSelectNextUnit);
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
-    pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);
     CHECK(done(s, kA));
@@ -807,7 +807,7 @@ TEST_CASE("#165 Undo during the walk takes the order's Skip with it", "[stage45]
     s.handleEvent(h.ctx, UiEvent::mouseMove(5, 5));
     REQUIRE(s.moveAnimating());
     REQUIRE(done(s, kA));
-    pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
     REQUIRE(s.model().state.units[kA].hexId == 505);
     CHECK(selected(s) == kA);
     CHECK_FALSE(done(s, kA));

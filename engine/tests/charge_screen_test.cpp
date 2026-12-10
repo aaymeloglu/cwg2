@@ -397,7 +397,7 @@ TEST_CASE("#142 [RE 0045dc00:85 -> 0042af20]: a formation change resets the row 
     REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
     const int formationBefore = s.model().state.units[0].formation;
-    pressHudButton(s, h.ctx, BattleHud::kFormationButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kFormationButtonIndex));
     REQUIRE(s.model().state.units[0].formation != formationBefore);
     CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
@@ -413,7 +413,7 @@ TEST_CASE("#142 [RE Undo 0x9cc3, 004d03b0:801-812 -> 004175e0 -> 0042af20]: a mo
     CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
     CHECK(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 
-    pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
     REQUIRE(s.model().state.units[0].hexId == 505);
     CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
@@ -470,7 +470,7 @@ TEST_CASE("#142 [RE 0044cbf0:29 / 0044cda0:25 -> 0042af20]: the Rest and Dig In 
         BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
         clickConfedModeIcon(s, h.ctx);
         REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
-        typeOrderKey(s, h.ctx, 'R');
+        REQUIRE(typeOrderKey(s, h.ctx, 'R'));
         REQUIRE(s.resupplyModalOpen());
         BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kFull);
         REQUIRE(s.model().state.units[0].mp == 0);
@@ -1400,7 +1400,9 @@ TEST_CASE("#254 [RE 00476e60:477436, 0049af00, 0048aba0:43]: an executed compute
     CHECK(sampleConfedModeIcon(during) == kFillConfedOn);
 
     SECTION("the computer's next order selects (4773b1 -> 0042af20)") { s.aiSelectUnit(0); }
-    SECTION("any selection, the other side's too: the flag is one global") {
+    // The port's choice (BattleHud::endComputerCharge): the original never reaches 0042af20 from the other
+    // side's selection (00417010:115-124) and takes no selection click during the computer's half.
+    SECTION("any selection, the other side's too (the port's choice)") {
         const int defenderHex = s.model().state.units[1].hexId;
         REQUIRE(s.model().state.unitsAt(defenderHex).front() == 1);
         REQUIRE(s.devSelectHex(defenderHex));

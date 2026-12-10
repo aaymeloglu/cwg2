@@ -55,8 +55,11 @@ cut, and a pressed cut drawn at the normal cut's offset replaces it exactly.
   - 0x355: class 2 `004bbf30`, else `004bb9d0` (the 0x355 feedback sits inside `g_EditorMode == 0`).
   - 0x356: `004bb500`.
   - 0x357: `0045d9c0`.
-  A failed pre-check posts its message-bar text (`FUN_00483e50`) and `audio_PlaySfx(0x41b)`, which plays
-  nothing (av.md), and returns: no Butpress, no flash.
+  A failed pre-check returns before the feedback: no Butpress, no flash, and no text. Each pre-check
+  first calls a silent twin returning 0 for the same conditions (`004bb9d0` -> `004bb8b0` at 4bb9d9,
+  `004bb500` -> `004bb690` at 4bb506, `0045d9c0` -> `0045db30` at 45d9d8, `004bbf30` -> `004bbbc0`), so
+  its own `00483e50` notices (0x66, 0x71) and `audio_PlaySfx(0x41b)` are dead. (Corrected in the lane
+  review; the first draft said the refusal posts its message.)
 - ButtonBar2 `0048a110`, WM_LBUTTONDOWN: `004869b0(1)` at the head, hit test; 0x359: feedback, then
   `FUN_004d2d10(1, 0)` (menu toggle). 0x35a: `g_EditorMode == 0 && 004869b0(1)`, feedback, then the tent
   (`state_ChangePhase(0x3d2)`).
@@ -97,8 +100,11 @@ cut, and a pressed cut drawn at the normal cut's offset replaces it exactly.
   (`BattleHud::showComputerCharge`, with the charger and its mode then); `finalizeAttack` lights it again
   after its reset for an accepted computer Charge, since the port presents the melee after resolving it.
   Any selection (`noteSelection` -> `endComputerCharge`), a disarming refusal and the half change end it.
+  The other side's selection ending it is the port's choice: the original clears the flag only on the
+  playing side's selection (00417010:141 -> 004175e0); the other side's (00417010:115-124, 0044a790)
+  never reaches 0042af20, and the computer's half takes no selection click (ai_IsCurrentOrderUnitSelectable).
   Residual: the original clears it at the wrapper's tail, after the clips and notices; the port at the
   next selection, which for the computer is its next order (after the presentation) or the half change.
-- Evidence: `mutate_s50_hud.py` (19 mutants, all killed, `mutate_s50_hud.log`);
+- Evidence: `mutate_s50_hud.py` (22 mutants after the review round, all killed, `mutate_s50_hud.log`);
   `headless_sweep_s50_hud.log` identical to `stage48-evidence/headless_sweep_s48.log` below its header;
   soak BULLRUN side 0 passive and side 1 active: 0 defects.

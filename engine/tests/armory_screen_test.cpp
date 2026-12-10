@@ -922,7 +922,7 @@ ArmoryScreen* armoryOverlay(const BattleScreen& s) {
 }
 
 void openWeaponPurchase(BattleScreen& s, AppContext& ctx) {
-    pressHudButton(s, ctx, BattleHud::kMenuButtonIndex);
+    REQUIRE(pressHudButton(s, ctx, BattleHud::kMenuButtonIndex));
     const Rect col = s.menuBar().headerRect(3);  // Officer's Reports
     s.handleEvent(ctx, UiEvent::mouseDown(col.x + col.w / 2, col.y + col.h / 2));
     const auto& entries = s.menuBar().columns()[3].entries;

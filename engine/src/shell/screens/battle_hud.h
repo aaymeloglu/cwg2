@@ -504,7 +504,10 @@ public:
         chargeArmed_[size_t(side)] = true;
         computerCharge_[size_t(side)] = ComputerCharge{unitIdx, mode};
     }
-    // The original's flag is one global, so any selection (0042af20) ends it, whichever side selects.
+    // The port ends it on any selection, of either side. That is the port's choice: the original clears the
+    // flag only on the playing side's selection (00417010:141 -> 004175e0 -> 0042af20); the other side's
+    // (00417010:115-124, 0044a790) leaves it, and during the computer's half the original takes no
+    // selection click at all (ai_IsCurrentOrderUnitSelectable). The port does take right-clicks then.
     void endComputerCharge() {
         for (size_t side = 0; side < 2; ++side)
             if (computerCharge_[side]) setChargeArmed(int(side), false);
