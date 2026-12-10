@@ -1,0 +1,16 @@
+== 2026-12-10 15:04 at feed1c4: every mutant
+baseline [stage52]: 6 test cases pass
+baseline [stage52],[stage42]: 85 test cases pass
+concat-space-separated: killed by corpus_gamedata_test.cpp, ini_test.cpp
+concat-trimmed: killed by corpus_gamedata_test.cpp, ini_test.cpp
+raw-keeps-cr: killed by corpus_gamedata_test.cpp, ini_test.cpp
+scf-joined: killed by corpus_gamedata_test.cpp
+cmp-joined: killed by corpus_gamedata_test.cpp
+month-wrap-day-0: killed by report_screen_test.cpp
+step-total-times: killed by armory_test.cpp, battle_screen_test.cpp, report_screen_test.cpp
+day-not-plus-1: killed by battle_screen_test.cpp, report_screen_test.cpp
+year-base-1860: killed by battle_screen_test.cpp, report_screen_test.cpp
+time-wrong-column: killed by battle_screen_test.cpp, report_screen_test.cpp
+footer-both-modes: killed by report_screen_test.cpp
+casualty-report-no-ending: killed by battle_screen_test.cpp
+ending-not-drawn: killed by report_screen_test.cpp
