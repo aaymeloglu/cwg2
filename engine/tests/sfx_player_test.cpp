@@ -49,6 +49,25 @@ TEST_CASE("chooseSlot steals the oldest slot when all four are busy") {
     REQUIRE(SfxPlayer::chooseSlot(busy, age) == 1);
 }
 
+TEST_CASE("takeLooped wraps a looping voice to its start and spends a bounded budget (#262)", "[stage53]") {
+    // [RE 0045c1e0 45c3e8 -> 004af510] the walk voice's loop count 0: the sample repeats until 004af080.
+    const std::vector<uint8_t> s = {1, 2, 3};
+    std::size_t cursor = 2, budget = SfxPlayer::kUnbounded;
+    CHECK(SfxPlayer::takeLooped(s, cursor, budget, 5) == std::vector<uint8_t>{3, 1, 2, 3, 1});
+    CHECK(cursor == 1);
+    CHECK(budget == SfxPlayer::kUnbounded);  // unbounded: only stop() ends it
+    // A bounded loop (a snapped walk) stops after its budget, mid-chunk.
+    budget = 4;
+    CHECK(SfxPlayer::takeLooped(s, cursor, budget, 3) == std::vector<uint8_t>{2, 3, 1});
+    CHECK(budget == 1);
+    CHECK(SfxPlayer::takeLooped(s, cursor, budget, 3) == std::vector<uint8_t>{2});
+    CHECK(budget == 0);
+    CHECK(SfxPlayer::takeLooped(s, cursor, budget, 3).empty());
+    // An empty sample yields nothing and never divides by zero.
+    std::size_t c0 = 0, b0 = SfxPlayer::kUnbounded;
+    CHECK(SfxPlayer::takeLooped({}, c0, b0, 4).empty());
+}
+
 TEST_CASE("resample decimates by an integer downsample ratio") {
     // [RE corpus scan, iso/CWG2DATA/SOUND/*.wav] 62/63 files are 11025 Hz mono
     // 8-bit; the one outlier (PLACE.WAV) is 22050 Hz -- an exact 2x ratio, so

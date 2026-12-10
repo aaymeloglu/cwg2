@@ -42,6 +42,18 @@ class CombatLog;  // Stage 8 W1-C
 // same as moveRange_ used to be) since update()/moveAnimating()/the undo
 // button's `moveAnim_.reset()` are all BattleScreen-only concerns this
 // extraction doesn't touch.
+// Stage 6 Task 8: the per-hex "slide" cadence for the move-order camera
+// animation (see BattleScreen::update's own citation on why the unit
+// sprite itself doesn't visually interpolate, only the camera pans through
+// the path). orders.md never pinned the original's own per-step timing
+// (state_ExecuteMoveOrder's per-step recenter has no associated delay/frame
+// count in the traced disassembly) -- so this is OWNER-TUNED, not pinned.
+// Playtest pass 4: halved from the original 0.15s kEdgeScrollPeriod
+// placeholder to 0.075s per the owner's "spend half as much time on each hex"
+// note (the hex-by-hex slide felt too slow). TUNED-NOT-PINNED: no
+// disassembled per-step delay exists to match against.
+inline constexpr double kMoveStepSeconds = 0.075;
+
 struct MoveAnimation {
     std::vector<int> path;  // computeMovePath's own result, hex-by-hex
     size_t step = 0;
@@ -54,6 +66,8 @@ struct MoveAnimation {
     // camera-recenter loop stepped it into) -- see BattleScreen::render.
     int unitIdx = -1;
     int originHex = -1;
+    // The walk voice (BattleScreenInput::startWalkVoice), ended with the walk (004af080 at 45cb64).
+    std::optional<std::string> voice;
 };
 
 // Stage 6 Task 10 Step 0 -- the plan's own extraction trigger (Task 8.5's
@@ -517,6 +531,17 @@ public:
     // ladder widget" framing) reuses the SAME lookup rather than a second
     // copy.
     void playUnitVoice(int unitIdx, SoundFxAction action);
+    // 0045c1e0's walk voice (#262): 45c3f3 plays the Movement (0) or, for a fleeing unit, the Rout (2) row
+    // with loop count 0 (45c3e8, 004af510 -> AIL_set_sample_loop_count), so it repeats until 004af080 ends
+    // it with the walk (45cb64, or 45c9ed before the board-exit modal). The port also bounds it at `steps`
+    // x kMoveStepSeconds, the walk's length here: a walk the port snaps (a retreat move, a flight) still
+    // sounds for as long as its steps take, and no voice outlives its walk. Counted as playUnitVoice.
+    // Returns the file started, for stopWalkVoice.
+    std::optional<std::string> startWalkVoice(int unitIdx, SoundFxAction action, size_t steps);
+    void stopWalkVoice(const std::optional<std::string>& wav);
+    int walkVoiceStopCountForTest() const { return walkVoiceStops_; }
+    // The last walk voice started: its file and its bound in seconds.
+    std::optional<std::pair<std::string, double>> lastWalkVoiceForTest() const { return lastWalkVoice_; }
     // The SAME lookup playUnitVoice performs (unitTypeIdOf + selectVoice),
     // minus the play() side effect -- the testable "decision" seam this
     // class's SFX wiring reduces to (SfxPlayer::play is fire-and-forget and
@@ -697,9 +722,7 @@ private:
     // (selected, in range, the acting side's).
     AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
     // Shared successful-move presentation, in ordinary move ordering.
-    // `voice` false holds the move voice for a pending board exit (issueMoveOrder).
-    void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore,
-                    bool voice = true);
+    void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
     std::optional<PendingBoardExit> pendingBoardExit_;
@@ -720,6 +743,8 @@ private:
     std::optional<std::unordered_set<int>> indirectBlind_;
     std::unordered_map<size_t, int> rowPlays_;  // rowPlayCountForTest
     std::unordered_map<int, int> unitVoicePlays_;  // unitVoiceCountForTest, keyed by SoundFxAction
+    int walkVoiceStops_ = 0;                       // walkVoiceStopCountForTest
+    std::optional<std::pair<std::string, double>> lastWalkVoice_;  // lastWalkVoiceForTest
     std::function<void(BattleState&)> afterApproachMoveForTest_;
 };
 

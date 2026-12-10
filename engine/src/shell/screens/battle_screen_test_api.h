@@ -111,6 +111,11 @@ struct BattleScreenTestApi {
     static int devUnitVoiceCount(const BattleScreen& s, SoundFxAction action) {
         return s.input_.unitVoiceCountForTest(action);
     }
+    // How many walk voices have been ended (BattleScreenInput::stopWalkVoice; 004af080, #262).
+    static int devWalkVoiceStopCount(const BattleScreen& s) { return s.input_.walkVoiceStopCountForTest(); }
+    static std::optional<std::pair<std::string, double>> devLastWalkVoice(const BattleScreen& s) {
+        return s.input_.lastWalkVoiceForTest();
+    }
     // BattleScreenInput::setAfterApproachMoveForTest: runs between an approach move and its attack.
     static void setAfterApproachMoveForTest(BattleScreen& s, std::function<void(BattleState&)> hook) {
         s.input_.setAfterApproachMoveForTest(std::move(hook));

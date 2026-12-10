@@ -78,7 +78,8 @@ FleeDecision decideFleeTarget(BattleState& state, int unitIdx, const FleeReach& 
 // clip action 3 (00403650, 497cdc) plays only for kFled inside an attack; the rout voice (45c3f3)
 // only when the executor ran (stopHexId != kNoFleeTarget && stopHexId != fromHexId, 497d45..497d68);
 // the camera (004b7660) centres on the unit before the walk. stopHexId is 00498000's result, toHexId
-// the hex after walkFleePath. Appended once per call, in call order.
+// the hex after walkFleePath, `hexes` the hexes that walk stepped into (walkFleePath's `stepped`: the
+// executor's per-step centre and the walk voice's length, #260 #262). Appended once per call, in call order.
 enum class RoutExit { kFled, kEarlyDelete, kNoPathRemoval };
 struct RoutFlight {
     int unitIdx = -1;
@@ -86,6 +87,7 @@ struct RoutFlight {
     int fromHexId = -1;
     int stopHexId = kNoFleeTarget;
     int toHexId = -1;
+    std::vector<int> hexes;
 };
 
 // 00497760's three exits: kEarlyDelete returns -1 (at its flee target on entry: off the field,

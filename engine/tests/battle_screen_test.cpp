@@ -2333,11 +2333,11 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     CHECK(voices() == 0);
 
     // The executor ran: the voice once, and the camera follows a walk that leaves the view.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, far, far}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, far, far, {far}}});
     CHECK(voices() == 1);
     CHECK(scroll() == onFar);
     // ... and stays put for a walk that ends inside it.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, 506, 506}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, 506, 506, {506}}});
     CHECK(voices() == 2);
     CHECK(scroll() == onStart);
 
@@ -2360,6 +2360,64 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     moved.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
     s.presentAttackResult(h.ctx, moved);
     CHECK(voices() == 6);
+}
+
+TEST_CASE("#262: an M order's walk voice loops for the walk and stops when the walk ends, or at Undo "
+          "[RE 45c3e8..45c3f3, 004af080 at 45cb64]",
+          "[stage53]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    const auto stops = [&] { return BattleScreenTestApi::devWalkVoiceStopCount(s); };
+    const int before = stops();
+
+    REQUIRE(s.devIssueMove(5, 7).ok);  // 505 -> 507: two steps
+    REQUIRE(s.moveAnimating());
+    // Movement (action 0), looped (loop count 0) and bounded at the walk's two steps.
+    const auto voice = BattleScreenTestApi::devLastWalkVoice(s);
+    REQUIRE(voice);
+    CHECK(voice->first == "Inf_Mv_N.wav");
+    CHECK(voice->second == 2 * kMoveStepSeconds);
+    s.update(h.ctx, kMoveStepSeconds * 1.01);  // the first step: still walking
+    CHECK(s.moveAnimating());
+    CHECK(stops() == before);
+    s.update(h.ctx, kMoveStepSeconds * 1.01);  // the last step: the walk and its voice end together
+    CHECK_FALSE(s.moveAnimating());
+    CHECK(stops() == before + 1);
+    s.update(h.ctx, kMoveStepSeconds);
+    CHECK(stops() == before + 1);  // once
+
+    // Undo mid-walk ends the walk, and its voice with it.
+    REQUIRE(s.devIssueMove(5, 8).ok);
+    REQUIRE(s.moveAnimating());
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
+    CHECK_FALSE(s.moveAnimating());
+    CHECK(stops() == before + 2);
+}
+
+TEST_CASE("#262: a retreat move's and a flight's Rout voice is bounded at their stepped hexes "
+          "[RE 45c3e8..45c3f3, 004af080 at 45cb64]",
+          "[stage53]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    AttackResult r;
+    r.ok = true;
+    r.defenderCasualties = 1;
+    r.retreatMoves = {RetreatMove{1, {1009, 1008, 1007}}};
+    s.presentAttackResult(h.ctx, r);
+    auto voice = BattleScreenTestApi::devLastWalkVoice(s);
+    REQUIRE(voice);
+    CHECK(voice->first == "Inf_Rt.wav");
+    CHECK(voice->second == 3 * kMoveStepSeconds);
+
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, 505, 507, 507, {506, 507}}});
+    voice = BattleScreenTestApi::devLastWalkVoice(s);
+    REQUIRE(voice);
+    CHECK(voice->second == 2 * kMoveStepSeconds);
 }
 
 TEST_CASE("#260: a retreat move re-centres on each stepped hex that leaves the view, with no centre before "

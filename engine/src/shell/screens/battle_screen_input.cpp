@@ -21,6 +21,22 @@ void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
     if (const auto wav = voiceForUnit(unitIdx, action)) sfx_->play(*wav);
 }
 
+std::optional<std::string> BattleScreenInput::startWalkVoice(int unitIdx, SoundFxAction action, size_t steps) {
+    ++unitVoicePlays_[int(action)];
+    const std::optional<std::string> wav = voiceForUnit(unitIdx, action);
+    if (!wav) return wav;
+    const double seconds = double(steps) * kMoveStepSeconds;
+    lastWalkVoice_ = std::pair{*wav, seconds};
+    if (sfx_) sfx_->playLooped(*wav, seconds);
+    return wav;
+}
+
+void BattleScreenInput::stopWalkVoice(const std::optional<std::string>& wav) {
+    if (!wav) return;
+    ++walkVoiceStops_;
+    if (sfx_) sfx_->stop(*wav);
+}
+
 void BattleScreenInput::playRow(size_t rowIndex) {
     ++rowPlays_[rowIndex];
     if (!sfx_) return;
@@ -176,7 +192,7 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
         if (const std::optional<int> value = boardExitOffer(model_.state, unitIdx, path, ruleTables()))
             pendingBoardExit_ = PendingBoardExit{unitIdx, *value};
     }
-    finishMove(unitIdx, path, originHex, outcomeCodeBefore, /*voice=*/!pendingBoardExit_);
+    finishMove(unitIdx, path, originHex, outcomeCodeBefore);
     // 0044d4e0's tail. With the exit modal up it waits for the answer: No runs it; on Yes the unit
     // leaves, and what the tail would select is 0044cfa0's pick (BattleScreen::onBoardExitModalDismissed).
     if (!pendingBoardExit_) closeOrder(unitIdx);
@@ -188,8 +204,8 @@ std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool y
     const PendingBoardExit pending = *pendingBoardExit_;
     pendingBoardExit_.reset();
     if (!yes) {
-        // Answer 7: the move tail runs, 4b0850 the movement voice included (45ca62 onward).
-        playUnitVoice(pending.unitIdx, SoundFxAction::kMovement);
+        // Answer 7: the move tail runs (45ca62 onward). No sound: the walk voice already stopped before
+        // the modal (45c9ed), and 4b0850(unit, 0) at 45ca90 is a stop of the dead 0x3e9.. ids (av.md).
         closeOrder(pending.unitIdx);
         return std::nullopt;
     }
@@ -201,17 +217,22 @@ std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool y
 }
 
 void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, int originHex,
-                                   int outcomeCodeBefore, bool voice) {
+                                   int outcomeCodeBefore) {
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     hud_.setUndoEnabled(!undo_.empty());
     recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
-    if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex};
     // state_ExecuteMoveOrder (0045c1e0, av.md's caller census): action 0 Movement, or 2 Rout when the
-    // call's `fleeing_unit` argument is set (45c3e0..45c3f3). Three callers reach it (orders.md): the M
-    // order (44d55f) passes 0; 00498be0's retreat move (0044d710, 44d78b) and 00497760's flight (497d68)
-    // pass 1, and their voices belong to the attack's presentation (BattleScreen::presentAttackResult's
-    // retreatMoves, presentRoutFlights). This is an order, so always Movement.
-    if (voice) playUnitVoice(unitIdx, SoundFxAction::kMovement);
+    // call's `fleeing_unit` argument is set (45c3e0..45c3f3), only when the path has a step (45c37f).
+    // Three callers reach it (orders.md): the M order (44d55f) passes 0; 00498be0's retreat move
+    // (0044d710, 44d78b) and 00497760's flight (497d68) pass 1, and their voices belong to the attack's
+    // presentation (BattleScreen::presentAttackResult). This is an order, so always Movement. The voice
+    // plays with a pending board exit too: it starts with the walk and stops before the modal (45c9ed).
+    // It ends with the animation (BattleScreen::endMoveAnimation). Port bound: an approach move's walk is
+    // animated after its attack has resolved, so its voice overlaps the attack's sounds; in the original
+    // the walk, and its voice, end first (45cb64 runs before the 'A').
+    if (!path.empty())
+        moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex,
+                                  startWalkVoice(unitIdx, SoundFxAction::kMovement, path.size())};
     // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
     // outcomeCode above already read the post-move values, sel being a live
     // reference into model_.state.units) -- only executed orders reach here,
