@@ -538,16 +538,15 @@ TEST_CASE("Attack(0), far from the scenario's last turn, is NOT forced to "
 }
 
 // ---------------------------------------------------------------------
-// Stage 10 Task 9: the rout move-block's AI-planner-side filter. [RE
-// 0045bd70:30] state_ValidateMoveOrder hard-blocks ANY move order for a
-// routed unit; input_HandleAttackClick/00416c10 has no such gate (Decision
-// 6, spec). ai_planner.cpp's emitForGroup drops any MOVE-family order
-// (kMoveToCombatLine/kMoveToScoredHex/kMoveAdjacent) it would otherwise
-// queue for an outcomeCode==2 unit -- attack-family orders stay eligible.
+// #116 (Stage 54): the planner emits a routed unit's orders like any other.
+// The original diverts them when they run (ai_DrlExecuteOrder 475c36,
+// ai_DrlRedirectOrder 436274 -> order 0x47), which the driver ports
+// (ai_turn_test.cpp's [stage54] case). The Stage 10 Task 9 planner filter
+// on move orders is folded into that gate.
 // ---------------------------------------------------------------------
 
-TEST_CASE("planAiTurn never queues a MOVE order for a routed unit, but a routed unit's own group "
-          "may still be assigned an attack [INV, Stage 10 Task 9]") {
+TEST_CASE("planAiTurn queues a routed unit's move and attack orders alike; the driver diverts them (#116)",
+          "[stage54]") {
     // Group 1 (unit 0, org key 1): stat9=90 (the BULL1 corpus anchor other
     // tests in this file use to escape the closing clamp) keeps its
     // Attack(0)-assigned group order -> decision 6 -> attackNearbyTargetOr
@@ -558,8 +557,7 @@ TEST_CASE("planAiTurn never queues a MOVE order for a routed unit, but a routed 
     // clamp (avg stat9 < 50) forces Defend(8) regardless of globalStrategy
     // -> case 8's moveToScoredHexOr ALWAYS finds a candidate
     // (findNearbyFriendlyHexes unconditionally includes the unit's own
-    // hex) -- ordinarily a MOVE-family order, which this task's own fix
-    // must suppress since unit 2 is routed.
+    // hex) -- a MOVE-family order, queued although unit 2 is routed.
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, /*orgNodeId=*/1, /*men=*/50, /*origMen=*/50, /*stat9=*/90),
          makeAiUnit(2000, 1, 102, 9001, 501, /*orgNodeId=*/2),
@@ -574,19 +572,20 @@ TEST_CASE("planAiTurn never queues a MOVE order for a routed unit, but a routed 
     AiPlan plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
     REQUIRE(plan.globalStrategy == 0);
 
-    bool sawUnit0Attack = false;
+    bool sawUnit0Attack = false, sawUnit2Move = false;
     for (const auto& o : plan.orders) {
         if (o.action == AiAction::kTerminator) continue;
-        // Unit 2 is routed and (per this fixture's own design above) its
-        // ONLY possible order was MOVE-family -- the fix drops it from the
-        // plan entirely rather than queuing a doomed move.
-        CHECK(o.unitNum != 2);
+        if (o.unitNum == 2) {
+            CHECK(o.action == AiAction::kMoveToScoredHex);
+            sawUnit2Move = true;
+        }
         if (o.unitNum == 0) {
-            CHECK(o.action == AiAction::kAttackNearbyTarget);  // routed, but the attack survives
+            CHECK(o.action == AiAction::kAttackNearbyTarget);
             sawUnit0Attack = true;
         }
     }
     CHECK(sawUnit0Attack);
+    CHECK(sawUnit2Move);
 }
 
 // ---------------------------------------------------------------------

@@ -1367,3 +1367,51 @@ TEST_CASE("#267: the driver's move fallbacks break distance ties toward a second
     CHECK(nearestHexInRange({{6058, 0}}, 5758, 0, INT_MAX, 5758) == std::optional<int>(6058));
     CHECK_FALSE(nearestHexInRange({}, 5758, 0, INT_MAX, 5758));
 }
+
+TEST_CASE("#116: every computer order for a routed unit does nothing but select it (475c36 / 436274 -> order "
+          "0x47); the same orders act for a unit that is not routed",
+          "[stage54]") {
+    struct Snap {
+        int hexId, mp, supply, formation, men, enemyMen;
+        bool dugIn, fired;
+        bool operator==(const Snap&) const = default;
+    };
+    const auto snap = [](const BattleState& st) {
+        const BattleUnit& u = st.units[0];
+        return Snap{u.hexId, u.mp, u.supply, u.formation, u.men, st.units[2].men, u.dugIn, u.fired};
+    };
+    for (const int action : {AiAction::kAttack, AiAction::kDigIn, AiAction::kRest, AiAction::kMoveToScoredHex}) {
+        for (const bool routed : {false, true}) {
+            CAPTURE(action, routed);
+            Harness h;
+            BattleModel combat = makeCombatModel();
+            combat.state.units[0].outcomeCode = routed ? kOutcomeRouted : 0;
+            BattleScreen s(std::move(combat));
+            s.enter(h.ctx);
+            dismissEnterModal(s, h.ctx);
+            BattleScreenTestApi::modelForTest(s).selectedUnit = 1;  // so the order's own selection shows
+            Deps deps(h.ctx.paths);
+            AiTurnDriver driver = makeDriver(s, deps);
+            AiPlan plan;
+            AiOrder order;
+            order.unitNum = 0;
+            order.action = action;
+            // The attack goes at the adjacent Union unit; the move at a hex two out, inside one half's MP.
+            order.targetHex = action == AiAction::kAttack ? s.model().state.units[2].hexId : 5 * 100 + 3;
+            order.groupIndex = 0;
+            AiOrder term;
+            term.action = AiAction::kTerminator;
+            plan.orders = {order, term};
+            driver.setPlanForTest(plan);
+            const Snap before = snap(s.model().state);
+            REQUIRE(driver.tick(h.ctx));  // the order, not yet the terminator
+            CHECK(s.model().selectedUnit == std::optional<int>(0));
+            if (routed) {
+                CHECK(snap(s.model().state) == before);
+                CHECK_FALSE(s.turnModalOpen());
+            } else if (action != AiAction::kRest) {  // this board's Rest is refused anyway (nothing to draw on)
+                CHECK_FALSE(snap(s.model().state) == before);  // the fixture's order does act
+            }
+        }
+    }
+}
