@@ -22,3 +22,6 @@ menu-hotseat-uses-picked-side: killed by battle_screen_test.cpp
 tent-shows-picked-side: killed by battle_screen_test.cpp
 up-drawn-when-disabled: killed by campaign_end_screen_test.cpp
 down-drawn-when-disabled: killed by campaign_end_screen_test.cpp
+== 2026-12-09 19:46 at c527891: ctrl-c-unwired
+baseline #246*: 3 test cases pass
+ctrl-c-unwired: killed by battle_screen_test.cpp

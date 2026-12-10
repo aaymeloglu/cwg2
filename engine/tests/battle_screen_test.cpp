@@ -4201,12 +4201,13 @@ TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
 // Union is the port's reading: the original would open it (#252).
 namespace {
 struct TentOpen {
-    bool menu = false, button = false;
+    bool menu = false, button = false, ctrlC = false;
     int menuSide = -1;
 };
+enum class TentRoute { kMenu, kButton, kCtrlC };
 TentOpen tentOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
     TentOpen out;
-    for (const bool viaMenu : {true, false}) {
+    for (const TentRoute route : {TentRoute::kMenu, TentRoute::kButton, TentRoute::kCtrlC}) {
         Harness h;
         RecordingScreenManager mgr;
         h.ctx.screens = &mgr;
@@ -4218,7 +4219,10 @@ TentOpen tentOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
         REQUIRE_FALSE(s.turnModalOpen());
         REQUIRE(s.model().state.currentSide == currentSide);
-        if (viaMenu) {
+        if (route == TentRoute::kCtrlC) {
+            s.handleEvent(h.ctx, UiEvent::ctrl('C'));  // accelerator table 107: Ctrl-C -> 0x9c74
+            out.ctrlC = s.overlayOpen();
+        } else if (route == TentRoute::kMenu) {
             BattleScreenTestApi::dispatchMenuCommandForTest(s, h.ctx, menu_cmd::kCommandTent);
             out.menu = s.overlayOpen();
             if (const auto* tent = dynamic_cast<const CommandTentScreen*>(BattleScreenTestApi::overlayForTest(s)))
@@ -4229,6 +4233,7 @@ TentOpen tentOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
             out.button = s.overlayOpen();
         }
     }
+    CHECK(out.ctrlC == out.menu);  // Ctrl-C is the menu command, its gates included
     return out;
 }
 }  // namespace

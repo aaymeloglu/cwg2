@@ -19,6 +19,7 @@ MENU_GATE = "            if (!commandTentMenuRefused()) openCommandTent(ctx);\n"
 BUTTON_GATE = "            if (panelClicksRefused()) return;\n            input_.playRow(kSoundFxButpressRow);\n            openCommandTent(ctx);\n"
 FLAG = "        return (!hotseat && model_.state.currentSide != model_.playerSide) || panelClicksRefused();\n"
 TENT_SIDE = "    auto tent = std::make_unique<CommandTentScreen>(model_.state.currentSide);\n"
+CTRL_C = "            case 'C':\n                // Ctrl+C, 0x9c74 Command Tent (#246): the menu item's own gates.\n                dispatchMenuCommand(ctx, menu_cmd::kCommandTent);\n                break;\n"
 UP = "        if (canScrollUp()) put(kUpSprite, kUpArrow);\n"
 DOWN = "        if (canScrollDown()) put(kDownSprite, kDownArrow);\n"
 
@@ -30,6 +31,7 @@ MUTANTS = {
     "menu-no-004869b0": (TENT, [(BATTLE_H, FLAG, FLAG.replace(" || panelClicksRefused()", ""))]),
     "menu-hotseat-uses-picked-side": (TENT, [(BATTLE_H, FLAG, FLAG.replace("!hotseat && ", ""))]),
     "tent-shows-picked-side": (TENT, [(BATTLE, TENT_SIDE, TENT_SIDE.replace("model_.state.currentSide", "model_.playerSide"))]),
+    "ctrl-c-unwired": (TENT, [(BATTLE, CTRL_C, "")]),
     "up-drawn-when-disabled": (ARROWS, [(END, UP, "        put(kUpSprite, kUpArrow);\n")]),
     "down-drawn-when-disabled": (ARROWS, [(END, DOWN, "        put(kDownSprite, kDownArrow);\n")]),
 }

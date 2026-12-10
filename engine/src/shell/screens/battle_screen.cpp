@@ -2234,6 +2234,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
                 // Ctrl+T, 0x9c96 End Turn (gameplay.md §11), AI-half guard included.
                 dispatchMenuCommand(ctx, menu_cmd::kEndTurn);
                 break;
+            case 'C':
+                // Ctrl+C, 0x9c74 Command Tent (#246): the menu item's own gates.
+                dispatchMenuCommand(ctx, menu_cmd::kCommandTent);
+                break;
             case 'W':
                 // Ctrl+W, 0x9cd8 Weapon Purchase Screen (#219): the menu item's own
                 // command, AI-half refusal included.
