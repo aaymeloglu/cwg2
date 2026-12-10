@@ -143,6 +143,19 @@ bool attackUsesRangedLadder(const BattleUnit& unit, const SpreadTable& weapons) 
     return weaponIntCol(unit, weapons, "Range", 0) >= 2;  // 416c48..416c52: cmp ebx,2; jl melee
 }
 
+bool refusalDisarmsCharge(LadderKind ladder, AttackRefusal code) {
+    if (ladder != LadderKind::kMelee) return false;  // 00490430 never writes DAT_004f4924
+    switch (code) {
+        case AttackRefusal::kNight:               // 4912c9
+        case AttackRefusal::kNotWorthy:           // 491416 (004651c0), 49143d (00464e50)
+        case AttackRefusal::kChargeRefused:       // 491477 (00464a70 != 0)
+        case AttackRefusal::kChargeLosingHeart:   // 491477
+            return true;
+        default:
+            return false;
+    }
+}
+
 OrderResult attackRefusal(AttackRefusal code) {
     const AttackRefusalFeedback feedback = attackRefusalFeedback(code);
     return {false, feedback.text ? feedback.text : "", code};

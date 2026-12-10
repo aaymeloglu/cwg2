@@ -280,9 +280,9 @@ public:
         return (side == 0 || side == 1) && chargeRowSet_[size_t(side)];
     }
     // Drops the armed flag for `side` and nothing else, the row included: the
-    // attack paths' "any attack by the unit clears" (issueAttackOrderWithChoice;
-    // ledger S15-D27). Also pushes the cleared state into hud_ (the mode
-    // icon's render mirror, battle_hud.h's setChargeArmed).
+    // melee ladder's disarming refusal rungs (rejectLadderRefusal, #153). Also
+    // pushes the cleared state into hud_ (the mode icon's render mirror,
+    // battle_hud.h's setChargeArmed).
     void clearChargeArmed(int side) {
         if (side == 0 || side == 1) chargeArmed_[size_t(side)] = false;
         hud_.setChargeArmed(side, false);
@@ -672,6 +672,9 @@ private:
     // WARNING modal (pendingFlankConfirm_) and the AI's 00477660 answer 7 refuses, silently.
     AttackResult proceedWithPlan(const AttackPlan& plan, StackTargetChoice choice, bool charge, int chargeRolls);
     AttackResult rejectAttackPlan(const OrderResult& result);
+    // rejectAttackPlan for a ladder verdict: first zeroes `side`'s armed Charge when that
+    // ladder's rung does (refusalDisarmsCharge). Other rejections keep the flag.
+    AttackResult rejectLadderRefusal(int side, LadderKind ladder, const OrderResult& result);
     // finishIndirect after the notice: the fish-in-barrel check, then finalizeAttack.
     AttackResult finishIndirectStackChoice(int unitIdx, const IndirectShot& shot);
     // Whether the state an order was accepted in still holds (the pending modals' port-only

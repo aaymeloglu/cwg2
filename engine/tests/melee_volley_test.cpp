@@ -572,7 +572,7 @@ BattleModel heldChargePair(const CombatFixture& t, bool rear, int attackerType =
 
 AttackOptions chargeOptions() {
     AttackOptions opts;
-    opts.charge = true;
+    opts.eligibility.charge = ChargeIntent::kAccepted;
     opts.chargeRolls = 0;
     return opts;
 }
@@ -1549,10 +1549,10 @@ TEST_CASE("The Charge credit reaches CR 1 setup: a Charge of 5 rolls from histor
                                        t.map, FirePowerContext{}, kBeginner));
 
         AttackOptions rolled;
-        rolled.charge = true;
+        rolled.eligibility.charge = ChargeIntent::kAccepted;
         rolled.chargeRolls = 5;
         AttackOptions free;
-        free.charge = true;
+        free.eligibility.charge = ChargeIntent::kAccepted;
         free.chargeRolls = 0;
         const AttackResult r = attackOnce(atZero.state, t, rolled);
         const AttackResult f = attackOnce(atFive.state, t, free);

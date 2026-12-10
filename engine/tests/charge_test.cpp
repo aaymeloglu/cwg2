@@ -502,11 +502,11 @@ TEST_CASE("[INV] AttackOptions{} default-constructs to the pre-fold three-parame
     CHECK(opts.choice == StackTargetChoice::kNone);
     CHECK(opts.eligibility.difficulty == 0);
     CHECK(opts.timeOfDayBonus == 0);
-    CHECK_FALSE(opts.charge);
+    CHECK(opts.eligibility.charge == ChargeIntent::kNone);
     CHECK(opts.chargeRolls == 0);
 }
 
-TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moralePool via units[0] "
+TEST_CASE("resolveAttack: an accepted Charge with chargeRolls=3 debits moralePool via units[0] "
           "(NOT the attacker), credits units[0].historyStat by the roll count, and leaves the "
           "supply debit at the existing flat -1 (the two-supply rule is a GATE, not an extra "
           "consumer) [RE 0044d2b0:24-32]") {
@@ -539,7 +539,7 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
 
         FixedRng rng(0);
         AttackOptions opts;
-        opts.charge = charge;
+        opts.eligibility.charge = charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102,
@@ -604,7 +604,7 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
         const int historyBefore = st.units[0].historyStat;
         FixedRng rng(0);
         AttackOptions opts;
-        opts.charge = true;
+        opts.eligibility.charge = ChargeIntent::kAccepted;
         opts.chargeRolls = rollsUsed;
         const AttackResult r = resolveAttack(st, 1, 1,
                                              {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
@@ -641,7 +641,7 @@ TEST_CASE("resolveAttack: the Charge credit lands before CR 1 setup, so every st
 
     FixedRng rng(0);
     AttackOptions opts;
-    opts.charge = true;
+    opts.eligibility.charge = ChargeIntent::kAccepted;
     opts.chargeRolls = 5;
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1,
                                          {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
@@ -660,7 +660,7 @@ TEST_CASE("resolveAttack: the Charge credit lands before CR 1 setup, so every st
     CHECK(st.units[0].stat9 == consistent);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker at supply==1 is "
+TEST_CASE("resolveAttack: an accepted Charge with a MELEE (Range 0) attacker at supply==1 is "
           "rejected kChargeNotEnoughSupplyText, leaving state untouched [RE combat_DrlCanWeAttack "
           "00491260:78-84, input_HandleAttackClick 00416c10:29-40]") {
     Fixture fx;
@@ -673,7 +673,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker a
 
     FixedRng rng(32767);
     AttackOptions opts;
-    opts.charge = true;
+    opts.eligibility.charge = ChargeIntent::kAccepted;
     opts.chargeRolls = 3;
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
                                          {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
@@ -684,7 +684,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker a
     CHECK(st == before);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at EXACTLY supply==2 (the gate's "
+TEST_CASE("resolveAttack: an accepted Charge with the attacker at EXACTLY supply==2 (the gate's "
           "own boundary) proceeds -- charged==true, supply ends at 1 (the ordinary flat -1, not an "
           "extra charge-specific consumption) [RE 00491260:83]") {
     Fixture fx;
@@ -695,7 +695,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at EXACTLY supp
 
     FixedRng rng(32767);
     AttackOptions opts;
-    opts.charge = true;
+    opts.eligibility.charge = ChargeIntent::kAccepted;
     opts.chargeRolls = 3;
     passMeleeLadder(st.units[1]);
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
@@ -707,7 +707,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at EXACTLY supp
     CHECK(r.supplyCost == 1);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) attacker at "
+TEST_CASE("resolveAttack: an accepted Charge with a Range==1 (kShortNoReturn) attacker at "
           "supply==1 is ALSO rejected kChargeNotEnoughSupplyText -- the gate is keyed on Range<=1, "
           "not on melee dispatch specifically [RE combat_DrlCanWeAttack 00491260:78-84, "
           "input_HandleAttackClick 00416c10:29-40 (Range<=1 dispatches through CanWeAttack too)]") {
@@ -721,7 +721,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) 
 
     FixedRng rng(32767);
     AttackOptions opts;
-    opts.charge = true;
+    opts.eligibility.charge = ChargeIntent::kAccepted;
     opts.chargeRolls = 3;
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
                                          {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
@@ -732,7 +732,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) 
     CHECK(st == before);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge with a RANGED (Range>1) attacker at supply==1 "
+TEST_CASE("resolveAttack: an accepted Charge with a RANGED (Range>1) attacker at supply==1 "
           "PROCEEDS instead of being gated -- 00416c10:29-40's own `range<=1` assertion means a "
           "Range>1 attacker never reaches combat_DrlCanWeAttack's supply-2 demand at all "
           "[RE input_HandleAttackClick 00416c10:29-40]") {
@@ -745,7 +745,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a RANGED (Range>1) attacker 
 
     FixedRng rng(32767);
     AttackOptions opts;
-    opts.charge = true;
+    opts.eligibility.charge = ChargeIntent::kAccepted;
     opts.chargeRolls = 3;
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
                                          {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
@@ -762,7 +762,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a RANGED (Range>1) attacker 
     CHECK(r.chargeCost == 0);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge on a ranged (Range>1) attack is ignored -- no "
+TEST_CASE("resolveAttack: an accepted Charge on a ranged (Range>1) attack is ignored -- no "
           "debit, no historyStat credit, charged=false [RE 0048e740:38-39]") {
     // Compared against a charge=false run at the SAME seed rather than an
     // absolute post-attack value (this attack's own comboMoraleAndVp
@@ -782,7 +782,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a ranged (Range>1) attack is i
 
         FixedRng rng(32767);
         AttackOptions opts;
-        opts.charge = charge;
+        opts.eligibility.charge = charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         opts.chargeRolls = charge ? 3 : 0;
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
                                              {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
@@ -800,7 +800,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a ranged (Range>1) attack is i
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"medium\"/"
+TEST_CASE("resolveAttack: an accepted Charge on a Range==1 (0048dee0's own \"medium\"/"
           "short-no-return) attack is ALSO ignored, the same as a truly ranged one [RE "
           "0048dee0:34-35]") {
     Fixture fx;
@@ -813,7 +813,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"m
 
         FixedRng rng(32767);
         AttackOptions opts;
-        opts.charge = charge;
+        opts.eligibility.charge = charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
@@ -832,7 +832,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"m
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge against a defender that stands, with the hex still held, "
+TEST_CASE("resolveAttack: an accepted Charge against a defender that stands, with the hex still held, "
           "compared against the SAME seed with charge=false [RE 0048aba0 48b5ea..48b6aa, spec B10]") {
     Fixture fx;
     auto run = [&](bool charge) {
@@ -849,7 +849,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge against a defender that stands, w
 
         FixedRng rng(0);  // 0 < every difficulty-0 stat-damage probability (65) -- every trial succeeds
         AttackOptions opts;
-        opts.charge = charge;
+        opts.eligibility.charge = charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
@@ -914,7 +914,7 @@ TEST_CASE("resolveAttack: a Charge whose defender retreats off the hex runs no e
 
         FixedRng rng(0);
         AttackOptions opts;
-        opts.charge = charge;
+        opts.eligibility.charge = charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         opts.chargeRolls = charge ? 3 : 0;
         passWorthiness(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102,
@@ -956,7 +956,7 @@ TEST_CASE("resolveAttack: a Charge whose casualties alone destroy the defender r
 
         FixedRng rng(0);  // overwhelming strength still kills; every terrain-fatigue trial succeeds
         AttackOptions opts;
-        opts.charge = charge;
+        opts.eligibility.charge = charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         opts.chargeRolls = charge ? 3 : 0;
         passWorthiness(st.units[1]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1,
@@ -983,7 +983,7 @@ TEST_CASE("resolveAttack: a Charge whose casualties alone destroy the defender r
     CHECK(charged.second == plain.second);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO debits/credits, and takes "
+TEST_CASE("resolveAttack: an accepted Charge on a rear-attack dispatch ALSO debits/credits, and takes "
           "0048c510's same post-exchange gate [RE 0048c510:41-42, 48cf82]") {
     Fixture fx;
     auto run = [&](bool charge) {
@@ -1004,7 +1004,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
 
         FixedRng rng(0);
         AttackOptions opts;
-        opts.charge = charge;
+        opts.eligibility.charge = charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         opts.chargeRolls = charge ? 3 : 0;
         passMeleeLadder(st.units[1]);
         // CR 1 setup refreshes the attacker's stat9 from its other stats (#99); left as it was, this
