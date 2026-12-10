@@ -19,3 +19,8 @@ menu-items-greyed: killed by battle_screen_test.cpp
 no-d-key: killed by battle_screen_test.cpp
 menu-ai-half: killed by battle_screen_test.cpp
 menu-rest-digs-in: killed by battle_screen_test.cpp
+== 2026-12-10 17:20 at 70554d2: mp-short-passes mp-over-passes
+baseline [stage54]: 13 test cases pass
+mp-short-passes: killed by battle_screen_test.cpp, orders_test.cpp
+mp-over-passes: killed by orders_test.cpp
+# note: in the 17:03 run above, mp-short-passes and mp-over-passes carried each other's names (the mutants were the same); the run above this note uses the corrected names.

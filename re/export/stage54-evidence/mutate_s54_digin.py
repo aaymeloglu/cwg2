@@ -36,8 +36,8 @@ MUTANTS = {
     # #272: each conjunct of 004bb9d0 / 004bb500, the appliers re-asking them, the Rest button's pre-check, silence
     "digin-routed-passes": (F, [(ORDERS, DIG_ROUTED, "")]),
     "digin-dug-in-passes": (F, [(ORDERS, DIG_DUG, "")]),
-    "mp-short-passes": (F, [(ORDERS, MP, "    return unit.mp != 0 && unit.mp >= unitFullMp(unit, unitTypes);\n")]),
-    "mp-over-passes": (F, [(ORDERS, MP, "    return unit.mp != 0 && unit.mp <= unitFullMp(unit, unitTypes);\n")]),
+    "mp-over-passes": (F, [(ORDERS, MP, "    return unit.mp != 0 && unit.mp >= unitFullMp(unit, unitTypes);\n")]),
+    "mp-short-passes": (F, [(ORDERS, MP, "    return unit.mp != 0 && unit.mp <= unitFullMp(unit, unitTypes);\n")]),
     "rest-routed-passes": (F, [(ORDERS, REST_ROUTED, "")]),
     "rest-refuses-dug-in": (F, [(ORDERS, REST_ROUTED, REST_ROUTED + '    if (unit.dugIn) return {false, ""};\n')]),
     "rest-apply-skips-gate": (F, [(ORDERS, REST_GATE, REST_GATE.replace("if (!legal.ok) return legal;", "(void)legal;"))]),

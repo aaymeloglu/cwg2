@@ -270,9 +270,9 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& 
 // stat buff (applyRestDigInStatBuff, discriminant rest=0: the fixed f(N, p)
 // recovery on stat7/stat8 from the O-Rest/H-Rest TERRFX columns, then a stat9
 // fire-estimate recompute -- Stage 6 Task 15), same undo-CLEARING contract --
-// but `chosenTier` comes from the player's own radio-ladder pick
-// (gameplay.md's `36-resupply-modal.png`), matching the UI this order DOES
-// show (unlike dig-in). Rejected (no state change) if the resolved cost for
+// but `chosenTier` comes from the command: the ladder pick (gameplay.md's
+// `36-resupply-modal.png`) when resupplyLadderAsked, else kNo; the AI and the
+// idle-unit sweep pass their own. Rejected (no state change) if the resolved cost for
 // the chosen tier (after the SAME friendly-neighbor/pool-affordability
 // gates resupplyLadder's own preview already reflects) exceeds
 // `state.supplyPool[unit.side]` -- orders.md's own "insufficient pool"

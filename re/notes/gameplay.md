@@ -130,7 +130,8 @@ right, plus a plain arrow for the minimap window.)
 - **"Dig in and resupply"**: plays a dig sound, ENDS the unit's movement
   (MP→0), shovel marker appears at the upper right of the hex immediately,
   and "ups the stats" (which stats exactly = RE-prep; supply/org
-  candidates). Clears/greys the undo button.
+  candidates). Clears/greys the undo button. (Stage 54: it opens the same resupply
+  ladder as Rest whenever the unit's supply is below Full Supply + 2; orders.md "Stage 54".)
 - **"Rest and resupply"**: opens a wood modal (`36-resupply-modal.png`):
   "Supply Points Available = 2105" / "Enter amount to resupply:" with
   radio choices "Over Supply - Full Supply required", "Full Supply - 157",

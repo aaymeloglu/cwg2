@@ -1310,7 +1310,8 @@ seen at the two call sites; the Full/Half/Qrtr/No tiers gameplay.md's modal
 shows are almost certainly more values of this same encoding, not
 individually enumerated this pass) to `FUN_004bd870`/`FUN_004bda70` (the
 per-unit stat-buff appliers common to both surfaces below), then subtracts
-the returned cost from the acting unit's side's pool.
+the returned cost from the acting unit's side's pool. (The tier codes, which surfaces ask the
+ladder, and `0x414` doing nothing: "Stage 54" at the end of this file.)
 
 **Three resupply surfaces, one shared writer pair**:
 
