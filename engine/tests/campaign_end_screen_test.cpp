@@ -305,6 +305,8 @@ TEST_CASE("campaign end: the arrows' rects are inclusive, and 004015a0 still run
     };
     const Edge edges[] = {
         {30, 113, 2, false},  // the up arrow's bottom row (78 + 35, 00447d00 is inclusive): scrolls, stays
+        {30, 78, 2, true},    // its top row: scrolls, and 004015a0's y > 78 fails
+        {30, 386, 6, false},  // the down arrow's top row: scrolls; 004015a0's up-arrow entry keeps it
         {49, 90, 2, true},    // its right column (22 + 27): scrolls, and 004015a0's x < 49 fails, so it leaves
         {22, 400, 6, true},   // the down arrow's left column: scrolls, and 004015a0's x > 22 fails
         {30, 421, 6, false},  // the down arrow's bottom row (386 + 35): scrolls; 004015a0's up-arrow

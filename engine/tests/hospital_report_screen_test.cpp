@@ -138,7 +138,7 @@ TEST_CASE("hospital report: widget and text geometry (0x4eb1f8, 0x4eb1d0, 0x4eb2
     CHECK(HospitalReportScreen::kTabStep == 180);
 }
 
-TEST_CASE("hospital report: done is a left click on its rect, or a key, and fires once", "[stage40][hospital]") {
+TEST_CASE("hospital report: done is a left button-up on its rect, or a key, and fires once", "[stage40][hospital]") {
     const Rect done = HospitalReportScreen::doneButtonRect();
     SECTION("a left click on done") {
         Fixture f(false);

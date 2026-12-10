@@ -13,7 +13,7 @@ bool widgetRepeatDue(double& lastMs, double nowMs, double gapMs) {
 }
 
 int UiWidgetList::add(Kind kind, const Rect& rect, int command, int firstSprite) {
-    widgets_.push_back(Widget{kind, rect, command, firstSprite});
+    widgets_.push_back(Entry{kind, rect, command, firstSprite});
     return static_cast<int>(widgets_.size()) - 1;
 }
 
@@ -27,7 +27,7 @@ int UiWidgetList::handleEvent(const UiEvent& e) {
         case UiEvent::MouseDown:
             // 00447eb0 0x201: the first widget hit takes the capture and the press.
             for (size_t i = 0; i < widgets_.size(); ++i) {
-                Widget& w = widgets_[i];
+                Entry& w = widgets_[i];
                 if (!widgetHit(w.rect, e.x, e.y)) continue;
                 captured_ = static_cast<int>(i);
                 idledSincePress_ = false;
@@ -38,14 +38,14 @@ int UiWidgetList::handleEvent(const UiEvent& e) {
         case UiEvent::MouseMove:
             // 0x200 to the captured widget: the pressed look follows the pointer (44841c, 448582).
             if (captured()) {
-                Widget& w = widgets_[static_cast<size_t>(captured_)];
+                Entry& w = widgets_[static_cast<size_t>(captured_)];
                 w.pressed = widgetHit(w.rect, e.x, e.y);
             }
             return kNone;
         default: {  // MouseUp: 0x202 to the captured widget, then the capture clears
             if (!captured()) return kNone;
             int posted = kNone;
-            Widget& w = widgets_[static_cast<size_t>(captured_)];
+            Entry& w = widgets_[static_cast<size_t>(captured_)];
             // The original's pump ran its idle pass between a real button-down and button-up, so an
             // arrow always had that one 0x505. A press and release batched into one port frame (a
             // trackpad tap) would otherwise lose it: a port artifact, not a quirk (as
@@ -69,7 +69,7 @@ int UiWidgetList::update(double dtSeconds) {
 int UiWidgetList::idle() {
     // 00447eb0 0x505 goes to the captured widget only; a button (00448400) ignores it.
     if (!captured()) return kNone;
-    Widget& w = widgets_[static_cast<size_t>(captured_)];
+    Entry& w = widgets_[static_cast<size_t>(captured_)];
     if (w.kind != Kind::kArrow) return kNone;
     idledSincePress_ = true;
     // 44855b..4485a6: the repeat is not gated on the pointer, only the pressed look is.

@@ -80,7 +80,8 @@ copies the rect back from the backbuffer (+0x30), so the painting shows, pressed
 - Both WndProcs gate the scroll in their 0x508 handler (004012d0/004012e0, 00401980/00401990), so a
   disabled arrow's posted command does nothing. Campaign end's own 0x201 (004015f0) runs 004015a0
   after the widgets on every left click, so an enabled arrow's edge pixels (x = 22, x = 49, or the
-  top row) scroll and then leave.
+  up arrow's top row y = 78) scroll and then leave. The down arrow's top row stays: 004015a0's
+  up-arrow entry (bottom bound compared with x) keeps any 22 < x < 49 below y = 78.
 
 ## W8. The other 00447d60 users (not converted in this lane)
 

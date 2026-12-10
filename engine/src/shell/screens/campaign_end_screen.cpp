@@ -189,7 +189,7 @@ void CampaignEndScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // 004015a0 keeps a click off the exit when it lands "on" an arrow, but its bottom bound compares
     // y+h with the mouse x, and its other bounds are strict. So any click with 22 < x < 49 below
     // y = 78 stays (pins-screens §2.8 quirk, ported as is), and a click on an enabled arrow's edge
-    // (x = 22 or 49, or its top row) both scrolls and leaves.
+    // (x = 22 or 49, or the up arrow's top row y = 78) both scrolls and leaves.
     for (const Rect& r : {kUpArrow, kDownArrow})
         if (e.x > r.x && e.y > r.y && e.x < r.x + r.w && e.x < r.y + r.h) return;
     leave(ctx);

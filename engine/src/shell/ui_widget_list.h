@@ -49,7 +49,7 @@ public:
     bool captured() const { return captured_ != kNone; }
 
 private:
-    struct Widget {
+    struct Entry {
         Kind kind;
         Rect rect;
         int command;
@@ -59,7 +59,7 @@ private:
     };
     int idle();  // 0x505 to the captured widget
 
-    std::vector<Widget> widgets_;
+    std::vector<Entry> widgets_;
     int captured_ = kNone;  // [0x5024d8]
     int mouseX_ = 0, mouseY_ = 0;  // the cached pointer [0x5f3e14], [0x5f3e18]
     double nowMs_ = 0;
