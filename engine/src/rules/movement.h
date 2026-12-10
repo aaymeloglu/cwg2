@@ -120,17 +120,17 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 //     MapHex::u2 (hex +0xc; Stage 14 Lane D),
 //     sums every decomposed id's own Move (the port's pre-Stage-10 model,
 //     now CONFIRMED correct for the seed step -- pin Headline 2 point 1:
-//     "Move/Form/Attack/Flee/... all +=" for every resolved id), then
-//     clamped to `max(seed, 0)`.
-//  2. LEGALITY: first 00415520, the hexside test (414e9e; hexsideAdmits,
-//     shared with fleeStepCost, #232): a land unit may not cross a side of D
+//     "Move/Form/Attack/Flee/... all +=" for every resolved id).
+//  2. LEGALITY (stepAdmits, shared with fleeStepCost): first 00415520, the
+//     hexside test (414e9e; #232): a land unit may not cross a side of D
 //     whose two digits of MapHex::u12 facing S are both water, unless D's
-//     .TMD row has column 1 > 0. Then `FUN_00415680`'s Move range check: the
-//     seed must be in [1, 19] inclusive, else kBlockedMoveCost (a seed of
-//     20+ is real shipped data too, e.g. some Unlimbered-formation rows).
-//     `FUN_00415680`'s coast ladder (the 7-digit u12 pattern, mainly gating
-//     naval classes 11/12) is ported in `retreatAdmits`/`arrivalTerrainAdmits`
-//     and `fleeStepCost`; moveCost still does not apply it.
+//     .TMD row has column 1 > 0. Then 00415680 (414ec8) with flag 0: the
+//     seed's Move must be in [1, 19] inclusive (a seed of 20+ is real
+//     shipped data too, e.g. some Unlimbered-formation rows), and D must
+//     pass the coast ladder on its 7-digit u12 (#258): a land unit may not
+//     stop on a water hex (centre 1 with two or more water sides and no
+//     adjacent pair of them, or three or more water sides), a naval unit
+//     only on water. Either refusal gives kBlockedMoveCost.
 //  3. ROAD-FOLLOWING (pin step 3, `FUN_00415200(D, S)`): `directionToward
 //     (toHexId, fromHexId)` finds the direction FROM D TOWARD S (nullopt
 //     for a non-adjacent pair: no road-following then; step 2's hexside test
@@ -165,7 +165,7 @@ MovePathPreview previewMovePath(const BattleState&, int unitIdx,
 // Retreat-candidate ADMISSION reads Flee via `retreatAdmits` (#37), never
 // this function. The Flee column's PARALLEL treatment in 00414e30 (the
 // executor's useFlee slot) is `fleeStepCost` (Stage 44); the two share the
-// hexside test and the road loop, and only fleeStepCost applies the coast ladder.
+// legality (stepAdmits) and the road loop.
 //
 // Final result: `cost > 0 ? cost : kBlockedMoveCost` -- kBlockedMoveCost
 // semantics are preserved everywhere a prior stage's caller already relied

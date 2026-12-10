@@ -1,10 +1,16 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <filesystem>
 #include <utility>
 #include <string>
 #include <vector>
 
+#include "corpus_util.h"
+#include "gamedata/game_set.h"
+#include "gamedata/gamedata_paths.h"
+#include "rules/battle_state.h"
+#include "rules/combat_basics.h"
 #include "rules/movement.h"
 #include "rules_test_util.h"
 
@@ -172,6 +178,52 @@ TEST_CASE("moveCost refuses a land unit across a hexside 00415520 marks; the mov
     f.map.terrainMods[0].raw = {0, 1, 0, 0, 0};
     f.hex(203).terrModIdx = 0;
     CHECK(cost(202, 203) == 4);  // the seed's Grass 3 plus .TMD col 1
+}
+
+TEST_CASE("moveCost applies 00415680's coast ladder after the hexside test (#258)", "[stage51][move]") {
+    FleeFixture f;
+    const auto cost = [&](const BattleUnit& unit, int from, int to) {
+        return moveCost(unit, f.types, f.map, f.tiles, f.terrain, f.trans, from, to);
+    };
+    const BattleUnit& land = f.state.units[0];
+    // 1011111: a water centre with five water sides. Side 0 (facing 202) is land, so the hexside test admits
+    // the step; the ladder refuses the hex (centre 1, five water sides). Refused from every side, so the flood
+    // does not reach it either.
+    f.hex(203).u12 = 1011111;
+    CHECK(cost(land, 202, 203) == kBlockedMoveCost);
+    CHECK(cost(land, 303, 203) == kBlockedMoveCost);
+    CHECK_FALSE(legalMoves(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans).contains(203));
+    // 0100000: a land centre with one water side, the one facing 202. A land unit stands there; a frigate
+    // crosses the water side (hexside admits naval on a 1) but the ladder refuses it a land hex.
+    f.hex(203).u12 = 100000;
+    CHECK(cost(land, 202, 203) == 3);
+    BattleUnit frigate = land;
+    frigate.unitTypeIdx = 1;
+    CHECK(cost(frigate, 202, 203) == kBlockedMoveCost);
+    // ...and admits it onto the water hex.
+    f.hex(203).u12 = 1011111;
+    CHECK(cost(frigate, 202, 203) == 3);
+}
+
+TEST_CASE("[corpus] CHAT1: hex 35 (u12 1011111) is refused to a land unit from 34 (#258)", "[stage51][move][corpus]") {
+    namespace fs = std::filesystem;
+    const fs::path root = cwg2::test::corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "CHAT1.NSC");
+    const cwg2::test::CorpusRuleTables t = cwg2::test::loadCorpusRuleTables(paths);
+    const BattleState st = buildBattleState(set);
+    REQUIRE(hexAt(set.map, 35));
+    REQUIRE(hexAt(set.map, 35)->u12 == 1011111);
+    int landIdx = -1;
+    for (size_t i = 0; i < st.units.size() && landIdx < 0; ++i)
+        if (!isNavalClass(unitClassOf(st.units[i], t.unitTypes))) landIdx = int(i);
+    REQUIRE(landIdx >= 0);
+    BattleUnit unit = st.units[size_t(landIdx)];
+    unit.hexId = 34;
+    unit.formation = 0;
+    CHECK(moveCost(unit, t.unitTypes, set.map, t.tileInfo, t.terrFx, t.transFx, 34, 35) == kBlockedMoveCost);
+    CHECK_FALSE(arrivalTerrainAdmits(unit, t.unitTypes, set.map, t.tileInfo, t.terrFx, t.transFx, 35));
 }
 
 TEST_CASE("Equal move costs leave the move flood in insertion order, not by hex id", "[stage49][move]") {
