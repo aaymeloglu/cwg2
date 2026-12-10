@@ -11,6 +11,7 @@
 #include "assets/indexed_image.h"
 #include "gamedata/soundfx.h"
 #include "shell/screen.h"
+#include "shell/ui_widget_list.h"
 #include "ui/font_atlas.h"
 #include "ui/widget.h"
 
@@ -19,9 +20,10 @@ namespace cwg2 {
 // GamePhase::HospitalReport (g_CurrentPhase 0x3d8, WndProc 00401000). WM_CREATE (00401300) loads
 // hospital.lbm, cuts the six MOUSE01 widget sprites (0x4eb0b8) and builds the two arrows and done.
 // WM_PAINT draws the art, the enabled widgets (004480f0) and the human side's report text (00401560 →
-// 004d5ee0) from the scroll line down. The arrows step the text one line (cmds 1/2); done (cmd 3)
-// plays sample 3 and calls continueAfterHospitalReport. The window has no click handler of its own:
-// a click off the enabled widgets does nothing.
+// 004d5ee0) from the scroll line down. The arrows (kind 5) step the text one line (cmds 1/2) on the
+// press and repeat while held; done (kind 0, cmd 3) acts on the button-up inside it, playing sample 3
+// and calling continueAfterHospitalReport (UiWidgetList). The window has no click handler of its own:
+// a click off the widgets does nothing.
 class HospitalReportScreen : public Screen {
 public:
     explicit HospitalReportScreen(std::string text);
@@ -29,6 +31,7 @@ public:
     GamePhase phase() const override { return GamePhase::HospitalReport; }
     void enter(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
+    void update(AppContext&, double dtSeconds) override;
     void render(AppContext&, IndexedFramebuffer&) override;
 
     const std::string& text() const { return text_; }
@@ -54,6 +57,7 @@ public:
     const std::vector<std::string>& samples() const { return samples_; }
 
 private:
+    void command(AppContext&, int id);  // the WndProc's 0x508
     void done(AppContext&);
 
     std::string text_;
@@ -61,6 +65,7 @@ private:
     int scroll_ = 0;                  // [0x5014f0], lines skipped from the top
     int doneCount_ = 0;
     std::vector<std::string> samples_;
+    UiWidgetList widgets_;
 
     bool artLoaded_ = false;
     IndexedImage art_;
