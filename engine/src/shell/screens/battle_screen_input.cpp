@@ -51,9 +51,10 @@ void BattleScreenInput::playRow(size_t rowIndex) {
 
 void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
     // A complete no-op while the acting side is AI-controlled (Q12; currentSide is
-    // read fresh every call). The move, formation and dig-in rejection lanes funnel
-    // here, the AI driver's tryRelocate/devIssueDigIn fallbacks included; attack
-    // rejections go through presentRefusalCue, which carries the same gate.
+    // read fresh every call). The move rejections and an unaffordable Rest tier funnel
+    // here, the AI driver's tryRelocate fallback included; the Dig In / Formation / Rest
+    // pre-check refusals are silent (#272); attack rejections go through
+    // presentRefusalCue, which carries the same gate.
     if (model_.state.aiControlled[size_t(model_.state.currentSide)]) return;
     hud_.setMapHint(reason.empty() ? fallback : reason);
     playRow(kSoundFxNoSirRow);
