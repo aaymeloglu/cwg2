@@ -1,0 +1,59 @@
+== 2026-12-09 20:21 at 0ea29cc: flag-ignores-hotseat flag-always-current armory-side-picked armory-money-picked ctrlw-ai-gate-only menu-gate-no-flag-test
+baseline [stage48],[stage44],#83*: 70 test cases pass
+flag-ignores-hotseat: killed by armory_screen_test.cpp, battle_screen_test.cpp
+flag-always-current: killed by armory_screen_test.cpp, battle_screen_test.cpp
+armory-side-picked: killed by armory_screen_test.cpp
+armory-money-picked: killed by armory_screen_test.cpp
+ctrlw-ai-gate-only: killed by armory_screen_test.cpp
+menu-gate-no-flag-test: killed by armory_screen_test.cpp
+== 2026-12-09 20:22 at 0ea29cc: music-keyed-on-picked music-half-restarts music-crossing-continues continue-restarts-index continue-any-shape handover-dropped-on-sweep-end handover-on-ai-sweep-end sweep-end-skips-half-start retreat-voice-dropped retreat-move-unrecorded retreat-move-on-trapped ranged-site-no-move melee-site-no-move
+baseline [stage48],[stage44],#83*: 70 test cases pass
+baseline resolveAttack: defenderOutcomeKind*,resolveAttack: kRangedMutual credits*,00462190 reads each unit's men before*: 4 test cases pass
+music-keyed-on-picked: killed by battle_screen_test.cpp
+music-half-restarts: killed by battle_screen_test.cpp
+music-crossing-continues: SURVIVED
+continue-restarts-index: killed by battle_screen_test.cpp, music_player_test.cpp
+continue-any-shape: killed by music_player_test.cpp
+handover-dropped-on-sweep-end: killed by battle_screen_test.cpp
+handover-on-ai-sweep-end: killed by battle_screen_test.cpp
+sweep-end-skips-half-start: SURVIVED
+retreat-voice-dropped: killed by battle_screen_test.cpp
+retreat-move-unrecorded: killed by combat_morale_test.cpp
+retreat-move-on-trapped: killed by melee_volley_test.cpp
+ranged-site-no-move: killed by combat_morale_test.cpp
+melee-site-no-move: killed by combat_morale_test.cpp
+== 2026-12-09 20:23 at 0ea29cc: sweep-end-skips-half-start
+baseline [stage48],[stage44],#83*: 70 test cases pass
+sweep-end-skips-half-start: killed by battle_screen_test.cpp
+note: music-crossing-continues is equivalent: a crossing swaps the night list (1 entry) and a day list (6, 10 or 22), so continueWithList's shape test falls back to playList; sameId keeps the id test explicit.
+== 2026-12-09 21:20 at 6ade6a7: every mutant
+baseline [stage48],[stage44],#83*: 71 test cases pass
+baseline resolveAttack: defenderOutcomeKind*,resolveAttack: kRangedMutual credits*,00462190 reads each unit's men before*: 4 test cases pass
+flag-ignores-hotseat: killed by armory_screen_test.cpp, battle_screen_test.cpp
+flag-always-current: killed by armory_screen_test.cpp, battle_screen_test.cpp
+armory-side-picked: killed by armory_screen_test.cpp
+armory-money-picked: killed by armory_screen_test.cpp
+ctrlw-ai-gate-only: killed by armory_screen_test.cpp
+menu-gate-no-flag-test: killed by armory_screen_test.cpp
+music-keyed-on-picked: killed by battle_screen_test.cpp
+music-half-restarts: killed by battle_screen_test.cpp
+music-crossing-continues: SURVIVED
+continue-restarts-index: killed by battle_screen_test.cpp, music_player_test.cpp
+continue-any-shape: killed by music_player_test.cpp
+day-index-not-shared: killed by music_player_test.cpp
+day-index-left-list-unlinked: killed by music_player_test.cpp
+handover-dropped-on-sweep-end: killed by battle_screen_test.cpp
+handover-on-ai-sweep-end: killed by battle_screen_test.cpp
+sweep-end-skips-half-start: killed by battle_screen_test.cpp
+retreat-voice-dropped: killed by battle_screen_test.cpp
+retreat-move-unrecorded: killed by combat_morale_test.cpp
+retreat-move-on-trapped: killed by melee_volley_test.cpp
+ranged-site-no-move: killed by combat_morale_test.cpp
+melee-site-no-move: killed by combat_morale_test.cpp
+note: music-crossing-continues stays equivalent (see above).
+
+# Coordinator, audit fold (#253): 00486980(1) also gates 0x9c95 (4d0e41), 0x9ca1 (4d13b4), 0x9c47 (4d072a).
+# Test "#253: vs the AI, the report and New menu items are refused on the AI's half"; baseline passes (16 assertions).
+KILLED  new-ungated          (if (campaignSideMenuRefused()) break; -> if (false) break;)
+KILLED  casualty-ungated     (drop the gate on openCasualtyReport)
+KILLED  objectives-ungated   (drop the gate on openObjectivesReport)

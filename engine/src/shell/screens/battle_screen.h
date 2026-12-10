@@ -137,11 +137,8 @@ public:
     // already ported verbatim as `MusicMode` (prefs.h) -- NOT `g_GameType`;
     // only WITHIN the Historical family does an inner pick (`g_GameType==3`
     // ? `g_CurrentPlayer` : `g_CampaignSideFlag`) choose Union(15) vs
-    // Rebel(16) by whichever side is CURRENTLY at turn -- both of which
-    // just mean "the active side," so this port's existing, deliberate
-    // playerSide-keyed choice (enter()'s own "Deliberately playerSide, NOT
-    // currentSide" citation, unrevisited by this task) stands in for it
-    // unchanged. `MusicMode::Alternate`/`::Random` therefore need no
+    // Rebel(16); the caller passes campaignSideFlag(), which is both
+    // (playBattleMusic, #159). `MusicMode::Alternate`/`::Random` therefore need no
     // vsAI/hotseat/game-type distinction at all -- they're reachable today
     // via the Options screen alone, so no "unreachable in port" fallback
     // was needed for Task W1-D's 17/18 arm.
@@ -163,7 +160,7 @@ public:
     // pre-existing, still out-of-scope gap this task does NOT fix is a
     // DIFFERENT surface: `phaseMusic()` (screen_manager.cpp) ignores `music`
     // entirely for the menu/select-screen tracks, regardless of pref value.
-    static std::vector<std::string> battleMusicList(bool night, int playerSide, MusicMode music);
+    static std::vector<std::string> battleMusicList(bool night, int side, MusicMode music);
     // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
     // input_.handleMapLeftClick's own attack-gesture branch) into the modal
     // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
@@ -474,15 +471,22 @@ private:
         if (!aiControlsCurrentSide()) return false;
         return !(ai[0] && ai[1] && model_.state.currentSide == 0);
     }
-    // #246, menu command 0x9c74 (004d03b0, 4d0a7e..4d0a9b): g_CampaignSideFlag == g_CurrentPlayer,
-    // then 004869b0(1) (panelClicksRefused, deviation 30). The flag is the side picked at
-    // setup (playerSide), except in hotseat, where 004bf710:72-74 sets it to the current player at
-    // every half. So the menu opens the tent on the human's half only (side 0's half with both sides
-    // AI) and on every half in hotseat. Vs the AI the flag test alone refuses the AI's half.
-    bool commandTentMenuRefused() const {
+    // Both seats human: the original's game type 3.
+    bool hotseat() const {
         const auto& ai = model_.state.aiControlled;
-        const bool hotseat = !ai[0] && !ai[1];
-        return (!hotseat && model_.state.currentSide != model_.playerSide) || panelClicksRefused();
+        return !ai[0] && !ai[1];
+    }
+    // g_CampaignSideFlag [0x4ed15c]: the side picked at setup (004d72d0, 004d7fb0; a campaign's side,
+    // 0045a550), except in hotseat, where 004bf710 sets it to the current player at every half start
+    // (4bf856..4bf864), the load's first one included. The Armory, the day music and the two menu
+    // gates below key on it (pins-s48-shell.md §1).
+    int campaignSideFlag() const { return hotseat() ? model_.state.currentSide : model_.playerSide; }
+    // Menu commands 0x9c74 Command Tent (004d03b0, 4d0a7e..4d0a9b, #246) and 0x9cd8 Weapon Purchase
+    // (4d22f3: 00486980(1), 486980..486994): g_CampaignSideFlag == g_CurrentPlayer, then 004869b0(1)
+    // (panelClicksRefused, deviation 30). So they open on the human's half only vs the AI, on the
+    // picked side's half with both sides AI when that side is 0, and on every half in hotseat.
+    bool campaignSideMenuRefused() const {
+        return model_.state.currentSide != campaignSideFlag() || panelClicksRefused();
     }
 
     // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
@@ -571,10 +575,11 @@ private:
     // assigns the members in place, so renderer_'s and hud_'s references stay valid.
     // Needs tileInfo_. Called by enter() and at a day/night crossing (finishEndTurn).
     void loadPeriodArt(AppContext& ctx, bool night);
-    // The battle music for `night`, the side and the Options pref (battleMusicList).
-    // An unchanged list keeps playing (004aff71). Called by enter() and on every
-    // advance that does not end the battle (004bfc96), after any art reload.
-    void playBattleMusic(AppContext& ctx, bool night);
+    // The battle music for `night`, campaignSideFlag() and the Options pref (battleMusicList).
+    // An unchanged list keeps playing (004aff71). Called by enter(), on an overlay's close and on
+    // every advance (004bfc96), after any art reload. `sameId`: the advance stayed in the period, so
+    // a changed list takes over at the playing tune's end (MusicPlayer::continueWithList).
+    void playBattleMusic(AppContext& ctx, bool night, bool sameId = false);
 
     // Stage 6 Task 13: the mid-battle / endgame overlay screens (Command Tent,
     // casualty report, endgame report, objectives briefing). Owned here rather
@@ -633,12 +638,12 @@ private:
     // run, so the queue is just the one handover message) and endTurn()
     // (every subsequent half). The half-start rally sweep's 00497760 notices (sweepRoutNotices_) go
     // between (2) and (3): the sweep runs after the flip and before the new side's arrivals (#80).
+    // When the sweep emptied the new side (`result.battleEnd`, #83) there is no (3): the queue (the
+    // handover only on a human half, #236) opens the endgame report when dismissed, or the report
+    // opens at once when it is empty.
     void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
     // Queues 00497760's notices, in order, with their titles (rules/presentation.h routNoticeTitle/Body).
     void queueRoutNotices(const std::vector<RoutNotice>& notices);
-    // The sweep emptied the new side (#83): opens sweepRoutNotices_ ahead of the endgame report, which
-    // their dismissal opens. False, opening nothing, when the sweep raised none.
-    bool openSweepNoticesBeforeEnd(const BattleEndResult& end);
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,
     // joined one-per-line into ONE combined modal (orders.md §5c's own
     // note: Ghidra-ambiguous whether the original shows one modal per
@@ -1008,9 +1013,9 @@ private:
     // player's selection/camera stay exactly where they were).
     // kOrderNotice: the ladder's NOTICE / SURPRISE box shown before an attack resolves
     // (openOrderNotice); its dismissal runs the pending attack.
-    // kSweepBattleEnd: the rally sweep's 00497760 notices when the sweep emptied the new side (#83); the
-    // original shows them before the delete ends the battle, so their dismissal opens the endgame report
-    // (pendingSweepBattleEnd_).
+    // kSweepBattleEnd: the half start whose rally sweep emptied the new side (#83): the ending side's
+    // arrivals, the handover (#236) and the sweep's 00497760 notices, which the original shows before the
+    // delete ends the battle, so their dismissal opens the endgame report (pendingSweepBattleEnd_).
     enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kOrderNotice, kSweepBattleEnd };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by

@@ -346,14 +346,10 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // The sweep's flights move as the port's other automatic moves do (no animation), with their own
     // camera and rout voice.
     presentRoutFlights(sweepRoutFlights);
-    // #83: the sweep deleted the new side's last unit. The state is post-flip, and post-turn++ only
-    // when the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then
-    // reads the advanced turn). The report reads only playerSide, turn and the tallies.
-    if (result.battleEnd.over) {
-        if (!openSweepNoticesBeforeEnd(result.battleEnd)) openEndgameReport(ctx, result.battleEnd, totalTurns);
-        return;
-    }
-    if (combatLog_) {
+    // #83: when the sweep deleted the new side's last unit, result.battleEnd is set and the half start
+    // below still runs up to the handover, as 004bf710 does before its sweep at 4bfede (#236);
+    // beginHalfModalSequence then ends the battle.
+    if (combatLog_ && !result.battleEnd.over) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
     }
@@ -367,6 +363,7 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // night flag differs from the previous row's (004c0910), the day/night sheets reload. The
     // previous row's flag is the one last loaded, model_.night. Only the advancing half moves the
     // schedule index, so only it reads TURNTIME.
+    const bool nightBefore = model_.night;
     if (result.turnAdvanced) {
         const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
         if (night != model_.night) {
@@ -382,9 +379,10 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // 004bfc55 render_LoadMainScreen(0) runs on every advance, crossing or not: it re-installs
     // entries 10..245 (004a13ec) from the period's CMAP, which resets the 0x48-0x4b colour cycle.
     ctx.palette.setRange(battlePalette_, 10, 0xec);
-    // 004bfc96 -> state_ChangePhase 0043cce0: the music is re-picked on every advance, after the
-    // reload above, so a crossing's half already plays the new period's music.
-    playBattleMusic(ctx, model_.night);
+    // 004bfc96 -> state_ChangePhase 0043cce0 asks for the period's music id on every advance, after the
+    // reload above: a crossing's half starts the new period's music at once. In the same period the id is
+    // unchanged and 004aff50 returns, so the tune goes on (#159).
+    playBattleMusic(ctx, model_.night, /*sameId=*/model_.night == nightBefore);
     playTurnScheduleCue(ctx, result);
     beginHalfModalSequence(ctx, result);
 }
@@ -446,14 +444,21 @@ void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
     model_.night = night;
 }
 
-void BattleScreen::playBattleMusic(AppContext& ctx, bool night) {
+void BattleScreen::playBattleMusic(AppContext& ctx, bool night, bool sameId) {
     // SPREAD/MUSIC.TXT's per-side/per-night SCROLL TUNE rows (14 = night, overriding both sides;
     // 15 = Union; 16 = Rebel; 17/18 = Alternate/Random per the Options "Music" pref), the FULL list
     // via playList() (battleMusicList's own citation). GamePhase::Battle has no phaseMusic row
-    // (screen_manager.cpp) because the choice needs side, night and pref. Keyed on playerSide, the
-    // HUMAN's army, not currentSide (the opening side, which may be either army).
+    // (screen_manager.cpp) because the choice needs side, night and pref. The day remap keys on
+    // g_CurrentPlayer in hotseat and g_CampaignSideFlag otherwise (004aff50), both campaignSideFlag().
+    // The music pump (004afef0) re-asks the id at every tune's end, so the remap runs again then: with
+    // the id unchanged (`sameId`), the playing tune ends and the next comes from the current family
+    // (continueMusicList; pins-s48-shell.md §3).
     const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
-    playMusicList(ctx, battleMusicList(night, model_.playerSide, music));
+    const std::vector<std::string> list = battleMusicList(night, campaignSideFlag(), music);
+    if (sameId)
+        continueMusicList(ctx, list);
+    else
+        playMusicList(ctx, list);
 }
 
 ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) const {
@@ -466,6 +471,9 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
     in.vpAccrued = model_.state.vpAccrued;
     in.turn = model_.state.turn;
     in.totalTurns = totalTurns;
+    // Only the endgame reads the side (its art and music). The mid-battle casualty report reads none:
+    // 004306e0's one g_CampaignSideFlag read (430ba3) sits behind the 0x3d7 test at 430b93, and
+    // 0042cdd0 reads none (pins-s48-shell.md §2).
     in.side = model_.playerSide;
     return in;
 }
@@ -607,8 +615,9 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
 
 void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
     // AL §11: the lists come from 004ae240's marks over every unit slot (rebuildFightFlags) and the
-    // delete-time stores since (recordMidBattleDeletes), the money is
-    // this battle's 7d0fa8 for the human side, and the stock's year is the current turn's.
+    // delete-time stores since (recordMidBattleDeletes), the money is this battle's 7d0fa8, and the
+    // stock's year is the current turn's. Side and money key on g_CampaignSideFlag (4cc30c, 4cdf71,
+    // 4cf5bf; pins-s48-shell.md §2): the current player in hotseat (#253).
     ArmoryMidBattle in;
     in.orgs = model_.set.roster.orgs;
     rebuildFightFlags(in.orgs, model_.state, model_.state.scenarioLevel);
@@ -616,8 +625,8 @@ void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
     in.state = &model_.state;
     in.leaderRecords = &model_.set.roster.leaders;
     in.ranks = &model_.set.ranks;
-    in.side = model_.playerSide;
-    in.money = model_.state.losses.weaponCostCaptured[size_t(model_.playerSide)];
+    in.side = campaignSideFlag();
+    in.money = model_.state.losses.weaponCostCaptured[size_t(in.side)];
     in.yearIndex = yearIndexAtTurn(ctx.paths, model_.set.info, model_.state.turn);
     auto armory = std::make_unique<ArmoryScreen>(std::move(in));
     armory->setOnDone([this, returnTo](AppContext& c) {
@@ -691,8 +700,12 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
     // Only the WIRED items reach here (MenuBar consumes greyed items inert);
     // every case reuses an existing lane rather than forking a parallel path.
     switch (command) {
-        case menu_cmd::kExit:
         case menu_cmd::kNew:
+            // 0x9c47 (004d03b0, 4d072a): 00486980(1) refuses New silently, as it does the tent
+            // (#253 audit); Exit has no such gate.
+            if (campaignSideMenuRefused()) break;
+            [[fallthrough]];
+        case menu_cmd::kExit:
             // menu.md: both gate on the SAME confirm modal (FUN_00483e50) before
             // abandoning the battle. RESOLVED in the T15 live-oracle session
             // (owner at keyboard, screenshots of the original):
@@ -734,20 +747,21 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
         case menu_cmd::kCommandTent:
             // Refused silently otherwise (004869b0's sfx 0x41b is a dead row). The tent
             // returns to battle on close (kClose), unlike the two reports below.
-            if (!commandTentMenuRefused()) openCommandTent(ctx);
+            if (!campaignSideMenuRefused()) openCommandTent(ctx);
             break;
         case menu_cmd::kCasualtyReport:
-            // Entered DIRECTLY from the menu: dismiss returns to BATTLE, not the
+            // 0x9c95 (4d0e41) and 0x9ca1 (4d13b4): 00486980(1) refuses both silently, as it does the
+            // tent. Entered DIRECTLY from the menu: dismiss returns to BATTLE, not the
             // tent (Task 13 return-target coupling -- see openCasualtyReport).
-            openCasualtyReport(ctx, OverlayTransition::kClose);
+            if (!campaignSideMenuRefused()) openCasualtyReport(ctx, OverlayTransition::kClose);
             break;
         case menu_cmd::kObjectivesReport:
-            openObjectivesReport(ctx, OverlayTransition::kClose);
+            if (!campaignSideMenuRefused()) openObjectivesReport(ctx, OverlayTransition::kClose);
             break;
         case menu_cmd::kWeaponPurchase:
-            // 0x9cd8 (004d03b0, bytes 4d22e4..4d233c): refused on the AI's half (00486980(1)), silently
-            // (004869b0's SFX 0x41b is a dead row). Done returns to the battle (AS §6.2).
-            if (!aiControlsCurrentSide()) openArmory(ctx, OverlayTransition::kClose);
+            // 0x9cd8 (004d03b0, bytes 4d22e4..4d233c): 00486980(1) refuses it as the tent's command is
+            // refused, silently (004869b0's SFX 0x41b is a dead row). Done returns to the battle (AS §6.2).
+            if (!campaignSideMenuRefused()) openArmory(ctx, OverlayTransition::kClose);
             break;
         case menu_cmd::kSaveGame:
             // spec M1: quick-save to the battle's current name; falls into
@@ -918,16 +932,35 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
         modalQueue_.push_back(msg);
 
     // (2) the handover modal for the NOW-current side/turn.
+    const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
     turnModalMessage_ = sideName(model_.state.currentSide) +
                         " Commander: Prepare to issue orders.\nTurn " +
-                        std::to_string(model_.state.turn) + " out of " +
-                        std::to_string(battleTurnCount(ctx.paths, model_.set.info));
-    modalQueue_.push_back(turnModalMessage_);
+                        std::to_string(model_.state.turn) + " out of " + std::to_string(totalTurns);
+    // 004bf710 shows it (4bfe9c) on the human's half vs the AI and on every half in hotseat
+    // (4bfd64..4bfda0); on an AI half the AI driver dismisses it unseen. When the sweep below ends the
+    // battle the driver no longer runs (update's kSweepBattleEnd gate), so it is queued only where shown.
+    const bool sweepEnded = result.battleEnd.over;
+    if (!sweepEnded || !aiControlsCurrentSide()) modalQueue_.push_back(turnModalMessage_);
 
-    // The new side's rally sweep (00497f60 at 4bfede) runs after the flip and before (3)'s arrivals
+    // The new side's rally sweep (00497f60 at 4bfede) runs after the handover and before (3)'s arrivals
     // (004c02d0), so its 00497760 notices go here.
     queueRoutNotices(sweepRoutNotices_);
     sweepRoutNotices_.clear();
+
+    // #83: the sweep deleted the new side's last unit, so 004c02d0 skipped its arrivals ([0x4ed160] set) and the delete's re-entry of
+    // 004bf710 ends the battle with no second handover. The state is post-flip, and post-turn++ only when
+    // the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then reads the
+    // advanced turn). The report opens once the queue is dismissed (onTurnModalDismissed).
+    if (sweepEnded) {
+        if (modalQueue_.empty()) {
+            openEndgameReport(ctx, result.battleEnd, totalTurns);
+            return;
+        }
+        modalQueuePurpose_ = ModalQueuePurpose::kSweepBattleEnd;
+        pendingSweepBattleEnd_ = result.battleEnd;
+        openNextModal();
+        return;
+    }
 
     // (3) the NEW side's own start-half arrivals.
     if (const std::string msg = buildArrivalMessage(result.arrivals); !msg.empty())
@@ -997,19 +1030,6 @@ VideoTerrain terrainAt(const ScenarioMap& map, int hexId) {
 bool zeroDefenderShot(const AttackResult& r) { return r.ok && r.indirect && r.defenderIdx < 0; }
 
 }  // namespace
-
-bool BattleScreen::openSweepNoticesBeforeEnd(const BattleEndResult& end) {
-    // 00497760 shows its notice (255 or 167) before the delete that ends the battle, so the notices come
-    // first and their dismissal opens the report (onTurnModalDismissed).
-    modalQueue_.clear();
-    queueRoutNotices(sweepRoutNotices_);
-    sweepRoutNotices_.clear();
-    if (modalQueue_.empty()) return false;
-    modalQueuePurpose_ = ModalQueuePurpose::kSweepBattleEnd;
-    pendingSweepBattleEnd_ = end;
-    openNextModal();
-    return true;
-}
 
 void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices) {
     // Shown whatever RoutNotice::audience says: the port shows every notice, and 00483e50's audience
@@ -1162,7 +1182,12 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // finalizeAttack (battle_screen_input.cpp, BEFORE this call), and this
     // runs before any modal is queued below (av.md's own sound-then-clips-
     // then-modal ordering, av.md's video-mode contract).
-    // The flights run inside the wrappers, before 0048e740/the wrapper tail plays the queued clips.
+    // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
+    // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice
+    // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
+    // path has more than one entry (45c37f: a move to another hex; the port computes no path). Port bound:
+    // across several defender slots the moves' voices all come before the flights', not interleaved per slot.
+    for (const int unitIdx : result.retreatMoves) input_.playUnitVoice(unitIdx, SoundFxAction::kRout);
     presentRoutFlights(result.routFlights);
     playCombatClips(ctx, result);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
@@ -1223,7 +1248,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     openNextModal();
 }
 
-std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSide, MusicMode music) {
+std::vector<std::string> BattleScreen::battleMusicList(bool night, int side, MusicMode music) {
     // Hardcoded from SPREAD/MUSIC.TXT's own rows -- the same
     // corpus-data-is-hardcodable precedent phaseMusic() (screen_manager.cpp)
     // already follows, not a runtime parse. Filenames verbatim (uppercase,
@@ -1265,11 +1290,9 @@ std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSid
         case MusicMode::None:  // unreachable (handled above); keeps the switch exhaustive
         default:
             // MUSIC.TXT rows 38/39, ids 15/16 (Union/Rebel Scroll Tunes): 6
-            // tunes each. playerSide==1 is Union (scf.md's own 0/1 =
-            // Confederate/Union mapping, scenario_select_screen.cpp's own
-            // citation) -- the SAME side test enter()'s pre-existing
-            // (unrevisited) playerSide-keyed pick already used.
-            if (playerSide == 1) {
+            // tunes each, the same shape (MusicPlayer::continueWithList relies on
+            // it). side 1 is Union: 004aff50 picks 15 for side != 0.
+            if (side == 1) {
                 return {"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV",
                         "SILENCE.WAV",  "JOHNY.WAV",   "SILENCE.WAV"};
             }
@@ -2532,8 +2555,9 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     unitCycle_.sync(model_, unitTypes_);  // handleEvent's citation
     settleAutoSelect(ctx);
     if (openModal_ == ModalKind::kTurn) {
-        // The sweep-end notices open the endgame report when dismissed, so the AI driver must not answer
-        // them as a handover and go on to plan a half of an ended battle.
+        // A sweep-end queue (the ending side's arrivals, the sweep's notices; #83, #236) opens the endgame
+        // report when dismissed, so the AI driver must not answer it as a handover and go on to plan a
+        // half of an ended battle.
         if (!aiControlsCurrentSide() || modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd) return;
     } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
         // The board-exit modal opens with the move (the original asks after the last step's relocation)

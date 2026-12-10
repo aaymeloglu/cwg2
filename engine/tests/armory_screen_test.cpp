@@ -906,10 +906,11 @@ TEST_CASE("armory: the screen is GamePhase::Armory between battles, and plays th
 
 namespace {
 
-BattleScreen& openBattle(Harness& h, std::unique_ptr<BattleScreen>& s, Prefs& prefs) {
+BattleScreen& openBattle(Harness& h, std::unique_ptr<BattleScreen>& s, Prefs& prefs,
+                         BattleModel model = makeTestModel()) {
     prefs.hideWPInstructions = true;
     h.ctx.prefs = &prefs;
-    s = std::make_unique<BattleScreen>(makeTestModel());
+    s = std::make_unique<BattleScreen>(std::move(model));
     s->enter(h.ctx);
     s->handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the opening modal
     return *s;
@@ -1004,6 +1005,76 @@ TEST_CASE("armory: the Ctrl-W key is the Weapon Purchase command, AI-half refusa
     BattleScreenTestApi::setAiSide(ai, BattleScreenTestApi::modelForTest(ai).state.currentSide, true);
     ai.handleEvent(h.ctx, UiEvent::ctrl('W'));
     CHECK_FALSE(ai.overlayOpen());
+}
+
+// #253: the Armory keys its side and money on g_CampaignSideFlag (4cc30c, 4cdf71, 4cf5bf), and Ctrl-W's
+// 00486980(1) refuses it unless that flag is the current player (486980..486994), then 004869b0(1). The flag
+// is the picked side, or in hotseat the current player (004bf710 4bf856..4bf864; pins-s48-shell.md §1-2).
+namespace {
+struct ArmoryOpen {
+    bool tent = false, ctrlW = false;
+    int side = -1, money = -1;
+};
+ArmoryOpen armoryOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
+    ArmoryOpen out;
+    for (const bool viaTent : {true, false}) {
+        Harness h;
+        installMenuFont(h.ctx);
+        Prefs prefs;
+        BattleModel m = makeTestModel(playerSide);
+        m.state.aiControlled = ai;
+        m.state.currentSide = currentSide;
+        m.state.losses.weaponCostCaptured = {850, 3};
+        std::unique_ptr<BattleScreen> holder;
+        BattleScreen& s = openBattle(h, holder, prefs, std::move(m));
+        REQUIRE(s.model().state.currentSide == currentSide);
+        if (viaTent) {
+            s.devOpenCommandTent(h.ctx);
+            const Rect a = CommandTentScreen::hotspotRect(TentHotspot::kArmory);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(a.x + a.w / 2, a.y + a.h / 2));
+        } else {
+            s.handleEvent(h.ctx, UiEvent::ctrl('W'));
+        }
+        ArmoryScreen* armory = armoryOverlay(s);
+        (viaTent ? out.tent : out.ctrlW) = armory != nullptr;
+        if (!armory) continue;
+        IndexedFramebuffer fb;
+        s.render(h.ctx, fb);
+        const int side = armory->view().side, money = int(armory->view().money);
+        if (out.side >= 0) {  // both routes show the same army
+            CHECK(side == out.side);
+            CHECK(money == out.money);
+        }
+        out.side = side;
+        out.money = money;
+    }
+    return out;
+}
+}  // namespace
+
+TEST_CASE("#253: in hotseat the Armory shows the current player's army and money, from the tent and Ctrl-W",
+          "[stage48]") {
+    // Set up as the Confederates; the Union's half.
+    const ArmoryOpen unionHalf = armoryOpens({false, false}, /*playerSide=*/0, /*currentSide=*/1);
+    CHECK(unionHalf.tent);
+    CHECK(unionHalf.ctrlW);
+    CHECK(unionHalf.side == 1);
+    CHECK(unionHalf.money == 3);
+    const ArmoryOpen rebelHalf = armoryOpens({false, false}, /*playerSide=*/0, /*currentSide=*/0);
+    CHECK(rebelHalf.side == 0);
+    CHECK(rebelHalf.money == 850);
+}
+
+TEST_CASE("#253: vs the AI the Armory keeps the human's army; Ctrl-W follows the tent's menu gate", "[stage48]") {
+    const ArmoryOpen human = armoryOpens({false, true}, /*playerSide=*/0, /*currentSide=*/0);
+    CHECK(human.ctrlW);
+    CHECK(human.side == 0);
+    CHECK(human.money == 850);
+    CHECK_FALSE(armoryOpens({true, false}, /*playerSide=*/1, /*currentSide=*/0).ctrlW);  // the AI's half
+    // Both sides AI: the flag is the picked side, and 004869b0(1) passes side 0's half only.
+    CHECK(armoryOpens({true, true}, /*playerSide=*/0, /*currentSide=*/0).ctrlW);
+    CHECK_FALSE(armoryOpens({true, true}, /*playerSide=*/1, /*currentSide=*/0).ctrlW);
+    CHECK_FALSE(armoryOpens({true, true}, /*playerSide=*/1, /*currentSide=*/1).ctrlW);
 }
 
 namespace {

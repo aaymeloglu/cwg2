@@ -28,6 +28,9 @@ const char* phaseMusic(GamePhase p);
 // alone (004aff71 returns on an unchanged music id). No-ops without a player.
 void playMusic(AppContext& ctx, const std::string& track);
 void playMusicList(AppContext& ctx, const std::vector<std::string>& tracks);
+// The same, through MusicPlayer::continueWithList: a list of the playing list's shape takes over at the
+// next entry instead of cutting the one playing.
+void continueMusicList(AppContext& ctx, const std::vector<std::string>& tracks);
 
 // Owns the single active screen plus an optional modal notice box. Phase
 // transitions are deferred to applyPending() (called once per frame) so a
