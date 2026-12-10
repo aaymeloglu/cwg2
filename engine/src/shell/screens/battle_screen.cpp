@@ -322,8 +322,8 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // on why checkBattleEnd already reads state at this same point).
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
-    // The half change resets the charge (state_AdvanceTurnLocal 004c4050:276 ->
-    // input_ResetSelectionUiState, after the player flip), both panels.
+    // The half change resets the charge (state_AdvanceTurnCampaign 004bf710:204 ->
+    // input_ResetSelectionUiState, after the player flip; the live half advance), both panels.
     input_.resetCharge(0);
     input_.resetCharge(1);
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
