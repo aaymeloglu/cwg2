@@ -180,12 +180,6 @@ int roadFoldedCost(const BattleUnit& unit, const SpreadTable& unitTypes, const S
     return folded < 1 ? seed : folded;
 }
 
-// 00415520(U, D, S), the hexside test 00414e30 runs before 00415680 (414e9e; bytes 415520..41567f). A
-// .TMD row with col 1 > 0 on D admits a land unit and refuses a naval one (41555b..4155ab). Otherwise,
-// with d the direction from D toward S (00474650 order), D's +0x78 code (MapHex::u12) is split into
-// its seven digits and the two at the table 0x4edc48[d] = {(6,1), (1,2), (2,3), (3,4), (4,5), (5,6)}
-// are read: the step is refused when neither equals the mover's naval flag (1 naval, 0 land; 415636..
-// 415672). Not adjacent: the original asserts (0x5f0); here it refuses.
 // The hex's .TMD row has column 1 > 0: 00415520 admits only a land unit (41555b..4155ab), 00415680
 // refuses a naval one and admits a land one.
 bool terrainModBarsNaval(const ScenarioMap& map, const MapHex& hex) {
@@ -195,6 +189,12 @@ bool terrainModBarsNaval(const ScenarioMap& map, const MapHex& hex) {
     return mod.size() > 1 && mod[1] > 0;
 }
 
+// 00415520(U, D, S), the hexside test 00414e30 runs before 00415680 (414e9e; bytes 415520..41567f). A
+// .TMD row with col 1 > 0 on D admits a land unit and refuses a naval one (41555b..4155ab). Otherwise,
+// with d the direction from D toward S (00474650 order), D's +0x78 code (MapHex::u12) is split into
+// its seven digits and the two at the table 0x4edc48[d] = {(6,1), (1,2), (2,3), (3,4), (4,5), (5,6)}
+// are read: the step is refused when neither equals the mover's naval flag (1 naval, 0 land; 415636..
+// 415672). Not adjacent: the original asserts (0x5f0); here it refuses.
 bool hexsideAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map, int fromHexId,
                    int toHexId) {
     const MapHex* toHex = hexAt(map, toHexId);
