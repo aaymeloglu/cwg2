@@ -3,6 +3,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 #include "gamedata/aiprefs.h"
 #include "gamedata/roster.h"
@@ -279,6 +280,15 @@ namespace cwg2 {
 // map recomputes it (handleEvent's own MouseMove branch, battle_screen.cpp,
 // is itself gated on `!aiControlsCurrentSide()` so it never stomps this
 // hint back mid-half in the other direction).
+// The hex of `range` (a move range: hex id -> cost) nearest `toHex`, at a distance in [minDist, maxDist];
+// nullopt if none. Equally near hexes go to the lowest hex id (#267), so the pick does not depend on the
+// map's iteration order. The two driver fallbacks that use it (closestReachableHexToward, tryRelocate) are
+// port stand-ins with no live counterpart in the original's scan order: the DRL funnel walks toward its
+// target through 00498000 (#230) and repositions through 00435700; FUN_004c3570's ring scan belongs to the
+// legacy executor 004c0be0 (it reads g_UnitBattleData), not the DRL one.
+std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
+                                     int maxDist);
+
 class AiTurnDriver {
 public:
     // MAX_AI_ORDERS, ai.md line ~41/74 ("assert num_of_ai_orders <=

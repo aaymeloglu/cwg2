@@ -50,6 +50,21 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
 
 }  // namespace
 
+std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
+                                     int maxDist) {
+    int best = -1, bestDist = INT_MAX;
+    for (const auto& [hex, cost] : range) {
+        (void)cost;
+        const int d = hexDistance(hex, toHex);
+        if (d < minDist || d > maxDist) continue;
+        if (d < bestDist || (d == bestDist && hex < best)) {
+            bestDist = d;
+            best = hex;
+        }
+    }
+    return best >= 0 ? std::optional<int>(best) : std::nullopt;
+}
+
 bool AiTurnDriver::tick(AppContext& ctx) {
     // Mid-half pause: an attack-result modal (retreat notice/leader-death
     // confirm/casualty table) is a REAL blocking window even during the AI's
@@ -380,23 +395,12 @@ bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
     const int fromHex = unit->hexId;
     if (!screen_.aiSelectUnit(unitIdx)) return false;
     const auto* range = screen_.devMoveRangePtr();
-    if (!range || range->empty()) return false;
+    if (!range) return false;
 
-    // Ring outward, radius 1 then 2 [RE ai.md 0x75: "rings outward (1-2
-    // hexes) for a free legal hex"].
-    for (int radius = 1; radius <= 2; ++radius) {
-        int best = -1, bestDist = INT_MAX;
-        for (const auto& [hex, cost] : *range) {
-            (void)cost;
-            const int d = hexDistance(fromHex, hex);
-            if (d != 0 && d <= radius && d < bestDist) {
-                bestDist = d;
-                best = hex;
-            }
-        }
-        if (best >= 0) return issueMove(best / 100, best % 100).ok;
-    }
-    return false;
+    // The nearest reachable hex 1 or 2 hexes out [RE ai.md 0x75: "rings outward (1-2 hexes) for a free
+    // legal hex"]; ties to the lowest hex id (nearestHexInRange, #267).
+    const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2);
+    return best && issueMove(*best / 100, *best % 100).ok;
 }
 
 OrderResult AiTurnDriver::issueMove(int col, int row) {
@@ -444,17 +448,8 @@ int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
 
 std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex) const {
     const auto* range = screen_.devMoveRangePtr();
-    if (!range || range->empty()) return std::nullopt;
-    int best = -1, bestDist = INT_MAX;
-    for (const auto& [hex, cost] : *range) {
-        (void)cost;
-        const int d = hexDistance(hex, targetHex);
-        if (d < bestDist) {
-            bestDist = d;
-            best = hex;
-        }
-    }
-    return best >= 0 ? std::optional<int>(best) : std::nullopt;
+    if (!range) return std::nullopt;
+    return nearestHexInRange(*range, targetHex, 0, INT_MAX);  // ties to the lowest hex id (#267)
 }
 
 void AiTurnDriver::dismissIncomingHandoverModal(AppContext& ctx) {

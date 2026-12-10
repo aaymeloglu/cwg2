@@ -7,6 +7,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <climits>
+#include <optional>
+#include <unordered_map>
+#include <vector>
 #include <string>
 
 #include "combat_invariants.h"
@@ -1326,4 +1330,32 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
     // `(kAttack, vpHex)` -- confirmed by actually reverting and re-running.
     CHECK(it->action == AiAction::kAttack);
     CHECK(it->targetHex == vpHex);
+}
+
+TEST_CASE("#267: the driver's move fallbacks break distance ties by the lowest hex id, whatever the range's "
+          "insertion order or bucket count",
+          "[stage54]") {
+    // PRep2 turn 1 (Stage 51's trace): unit 19 at 5758 relocates one hex; 5858, 5857, 5757 and 5657 tie.
+    const std::vector<int> tied = {5858, 5857, 5757, 5657};
+    const std::vector<int> farther = {5956, 6058, 5556};
+    for (const bool reversed : {false, true}) {
+        for (const size_t buckets : {size_t(1), size_t(7), size_t(64), size_t(1024)}) {
+            std::unordered_map<int, int> range;
+            range.rehash(buckets);
+            std::vector<int> all = tied;
+            all.insert(all.end(), farther.begin(), farther.end());
+            all.push_back(5758);  // the unit's own hex
+            if (reversed) std::reverse(all.begin(), all.end());
+            for (const int h : all) range[h] = 3;
+            // tryRelocate's ring: 1 or 2 hexes from the unit's own hex.
+            CHECK(nearestHexInRange(range, 5758, 1, 2) == std::optional<int>(5657));
+            // closestReachableHexToward: nearest the target at any distance; the own hex wins outright.
+            CHECK(nearestHexInRange(range, 5758, 0, INT_MAX) == std::optional<int>(5758));
+            range.erase(5758);
+            CHECK(nearestHexInRange(range, 5758, 0, INT_MAX) == std::optional<int>(5657));
+        }
+    }
+    // Out-of-band and empty ranges give nothing.
+    CHECK_FALSE(nearestHexInRange({{5758, 0}}, 5758, 1, 2));
+    CHECK_FALSE(nearestHexInRange({}, 5758, 0, INT_MAX));
 }
