@@ -16,6 +16,7 @@ F = "[charge-153]"
 
 RANGED = "    if (ladder != LadderKind::kMelee) return false;  // 00490430 never writes DAT_004f4924\n"
 NIGHT = "        case AttackRefusal::kNight:               // 4912c9\n"
+NOT_WORTHY = "        case AttackRefusal::kNotWorthy:           // 491416 (004651c0), 49143d (00464e50)\n"
 CLEARS = "        case AttackRefusal::kChargeLosingHeart:   // 491477\n"
 ARMED = "    const bool armed = chargeArmed(side);\n"
 INDIRECT = "    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];\n    // 00490430 never writes DAT_004f4924"
@@ -26,6 +27,7 @@ MUTANTS = {
     # refusalDisarmsCharge: the ladder test and the code table
     "ranged-ladder-clears": (F, [(ELIG, RANGED, "")]),
     "night-keeps": (F, [(ELIG, NIGHT, "")]),
+    "notworthy-keeps": (F, [(ELIG, NOT_WORTHY, "")]),
     "code6-clears": (F, [(ELIG, CLEARS, CLEARS + "        case AttackRefusal::kChargeNoSupply:\n")]),
     # The shell: the old entry clears, and the declined 0x70 confirm
     "order-entry-clear-restored": (F, [(ATTACK, ARMED, ARMED + "    clearChargeArmed(side);\n")]),

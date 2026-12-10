@@ -784,6 +784,21 @@ TEST_CASE("#153 [RE 00491260:24, 4912b1..4912d9]: the melee ladder's night refus
     CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
 }
 
+TEST_CASE("#153 [RE 00491260:52, 491409..491420]: the melee ladder's code 2 (004651c0) clears the flag and "
+          "leaves the row set", "[charge-153]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    // stat7 20 fails Beginner's 004651c0 gate (stat7 > 24).
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/99, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000, /*attackerStat7=*/20));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.refusal == AttackRefusal::kNotWorthy);
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+}
+
 TEST_CASE("#153 [RE 00490430, 0048e740:39]: a refused ranged or indirect order keeps the armed flag, even on "
           "a code the melee ladder would clear on", "[charge-153]") {
     for (const char* indirect : {"0", "2"}) {
