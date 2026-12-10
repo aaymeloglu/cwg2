@@ -364,7 +364,9 @@ bool stackPairAllowed(int moverStack, int occStack);
 // from the unit's own hex, budget = its CURRENT `mp`. Returns hexId -> the
 // cheapest total cost to reach it (the origin hex is always included, cost
 // 0, even though the original never "moves" onto it -- callers that need
-// "destinations excluding the origin" filter that out themselves).
+// "destinations excluding the origin" filter that out themselves). Equal
+// costs leave the open list in insertion order (0045e340, #231), so an
+// equal-cost route takes the predecessor expanded first (movement_flow.cpp).
 //
 // STAGE 10 TASK 2b -- TRANSIT vs. ENDPOINT, corrected wiring: a hex already
 // at the 2-unit stacking cap (state.unitsAt().size() >= 2, all-friendly

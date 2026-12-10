@@ -165,13 +165,37 @@ TEST_CASE("moveCost refuses a land unit across a hexside 00415520 marks; the mov
     CHECK(cost(303, 203) == 3);  // direction 1: digits 1 and 2, one land side
     CHECK(cost(103, 203) == 3);  // direction 5: digits 5 and 6
     const auto reach = legalMoves(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans);
-    CHECK(reach.at(203) == 6);  // round by 303 or 103
-    CHECK(computeMovePath(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, 203).size() == 2);
+    CHECK(reach.at(203) == 6);  // round by 303 or 103: 303 (direction 2 from 202) is queued first (#231)
+    CHECK(computeMovePath(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, 203) == std::vector<int>{303, 203});
     // A .TMD row with col 1 > 0 on the hex admits a land unit whatever the digits.
     f.map.terrainMods.resize(1);
     f.map.terrainMods[0].raw = {0, 1, 0, 0, 0};
     f.hex(203).terrModIdx = 0;
     CHECK(cost(202, 203) == 4);  // the seed's Grass 3 plus .TMD col 1
+}
+
+TEST_CASE("Equal move costs leave the move flood in insertion order, not by hex id", "[stage49][move]") {
+    // As the flee flood's: from 202, 303 (direction 2) is queued before 203 (direction 3), both at Move 3,
+    // and both border 304; the original pops 303 first (0045e340), a (cost, hexId) heap would pop 203.
+    FleeFixture f;
+    CHECK(computeMovePath(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, 304) == std::vector<int>{303, 304});
+}
+
+TEST_CASE("A cheaper relaxation re-queues a hex behind the entries already at its new cost", "[stage49][move]") {
+    // 201 is queued first from 202 at its seed 3, then reached for 2 by the road through 102 (Contig 1 twice).
+    // 302 (Rough, Move 2) was queued at 2 before that, so it pops before 201 and is 301's predecessor. Keeping
+    // 201's old place, or ranking by hex id, would pop 201 first and route 301 through 102 and 201.
+    FleeFixture f;
+    f.hex(102).u2 = kGrass | kRoad;
+    f.hex(102).roadCode = 1001000;  // side 2, facing 202
+    f.hex(201).u2 = kGrass | kRoad;
+    f.hex(201).roadCode = 1000010;  // side 4, facing 102
+    f.hex(302).u2 = kRough;
+    const auto reach = legalMoves(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans);
+    CHECK(reach.at(201) == 2);
+    CHECK(reach.at(302) == 2);
+    CHECK(reach.at(301) == 5);
+    CHECK(computeMovePath(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, 301) == std::vector<int>{302, 301});
 }
 
 TEST_CASE("The flee flood refuses enemy hexes and runs for a routed unit", "[stage44][flee]") {

@@ -260,7 +260,9 @@ TEST_CASE("Stage 16 T2c: the formation change refreshes stat9 after the fatigue 
 TEST_CASE("Planner skips cheaper infeasible endpoint", "[stage13][approach]") {
     const auto f = alternatives(false);
     const auto p = requirePlan(f, 303);
-    checkPlan(p, 303, 203, {102,103,203}, 3, 3, 3, true, 1, 1, 2, 2, 0);
+    // The approach path: 201 (direction 2 from 101) is queued before 102 (direction 3) at the same cost, so
+    // the flood expands it first and 202, then 203, take their predecessors through it (0045e340, #231).
+    checkPlan(p, 303, 203, {201,202,203}, 3, 3, 3, true, 1, 1, 2, 2, 0);
     const auto range = legalMoves(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans);
     CHECK(range.at(202) == 2); CHECK(range.at(203) == 3);
 }
@@ -268,7 +270,7 @@ TEST_CASE("Planner skips cheaper infeasible endpoint", "[stage13][approach]") {
 TEST_CASE("Planner feasible ties use hex ID", "[stage13][approach]") {
     const auto f = alternatives(true);
     const auto p = requirePlan(f, 303);
-    checkPlan(p, 303, 202, {102,202}, 3, 3, 3, true, 1, 1, 2, 2, 0);
+    checkPlan(p, 303, 202, {201,202}, 3, 3, 3, true, 1, 1, 2, 2, 0);  // path: insertion order (#231)
 }
 
 TEST_CASE("Planner terrain road climb prices remain distinct", "[stage13][approach]") {
@@ -314,7 +316,7 @@ TEST_CASE("Repeated plans preserve complete state and semantic fields", "[stage1
     const auto first = requirePlan(f, 303);
     for (int i = 0; i < 3; ++i) {
         auto p = requirePlan(f, 303);
-        checkPlan(p, 303, 203, {102,103,203}, 3, 3, 3, true, 1, 1, 2, 2, 0);
+        checkPlan(p, 303, 203, {201,202,203}, 3, 3, 3, true, 1, 1, 2, 2, 0);
         CHECK(equivalentAttackPlan(first, p)); CHECK(f.state == before);
     }
 }

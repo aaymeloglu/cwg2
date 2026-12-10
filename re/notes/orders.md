@@ -1164,7 +1164,10 @@ move-range/selection code).
 
 **The real mechanism**: `state_FloodFillMoveRange` (`0045e520`, drlmove.c) —
 a Dijkstra/priority-queue flood-fill from the selected unit's current hex,
-budget = remaining MP or a class-derived allowance. Per-hex step cost via
+budget = remaining MP or a class-derived allowance. Its open list (`0045e340`)
+keeps equal costs in insertion order, so ties go to the hex queued first
+(addendum A0 to `re/export/stage44-evidence/pins-rout-target.md`; ported for
+ordinary moves in Stage 49, #231). Per-hex step cost via
 `state_MoveStepLegalCost` (the Stacking gate rule above lives here too). Writes an
 accumulated-cost grid AND marks each reached hex's
 `g_MapHexGrid[hex].unk_0x6c+0x20` **"reached" flag** (a 4-byte record,
