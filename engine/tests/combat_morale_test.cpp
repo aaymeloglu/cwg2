@@ -1262,7 +1262,8 @@ TEST_CASE("resolveAttack: kRangedMutual credits a routed defender's supply to th
           "00497760's 497dad) and a withdrawing attacker's 2 to the Defender cell (498bac)",
           "[stage43][relocation]") {
     SECTION("defender rout: the found branch's 2, then the rest (counter 0)") {
-        RangedDuel f(4, 5, 101, 104);
+        // Six rows, so 104 is on the original map (rows 0..4) and the retreat's flee flood can leave it (#266).
+        RangedDuel f(4, 6, 101, 104);
         BattleUnit& a = f.st.units[0];
         a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
         BattleUnit& d = f.st.units[1];

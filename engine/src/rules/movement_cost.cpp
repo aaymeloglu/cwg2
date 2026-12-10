@@ -1,6 +1,5 @@
 #include "rules/movement.h"
 
-#include <algorithm>
 #include <array>
 
 #include "gamedata/spread.h"
@@ -209,21 +208,15 @@ bool hexsideAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const S
     return d[a] == naval || d[b] == naval;
 }
 
-// 00415680 in full: `rangeField` is the flag's column (flag 1 Flee, flag 0 Move), then the shared tail.
-bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
-                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
-                   int TerrFxRow::*rangeField) {
-    const MapHex* hex = hexAt(map, hexId);
-    if (!hex) return false;
-    const TerrainEffectSum range =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, rangeField);
-    if (!range.resolved || range.total < 1 || range.total > 19) return false;  // 004156cd..004156f3
+// 00415680's range test (4156c5..4156f3): the flag's column of D's seed record in 1..19.
+bool rangeAdmits(const TerrainEffectSum& range) { return range.resolved && range.total >= 1 && range.total <= 19; }
 
-    const int unitClass = unitClassOf(unit, unitTypes);
+// 00415680's coast ladder (4156fd..), the shared tail after its range test.
+bool coastLadderAdmits(int unitClass, const ScenarioMap& map, const MapHex& hex) {
     constexpr int kAllWaterCode = 1111111;  // 0x10f447, 415730
-    if (unitClass == 11 && hex->u12 == kAllWaterCode) return true;
+    if (unitClass == 11 && hex.u12 == kAllWaterCode) return true;
 
-    const std::array<int, 7> d = mhxCodeDigits(hex->u12);
+    const std::array<int, 7> d = mhxCodeDigits(hex.u12);
     const int centre = d[0];
     const bool binaryCentre = centre == 0 || centre == 1;
     int water = 0;
@@ -234,7 +227,7 @@ bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const S
     }
     if (!pair && binaryCentre && d[6] == centre && d[1] == centre) pair = true;  // 4157d0..41580c wrap
 
-    const bool mod = terrainModBarsNaval(map, *hex);
+    const bool mod = terrainModBarsNaval(map, hex);
     if (isNavalClass(unitClass)) {
         if (mod) return false;
         if (centre == 0 && water < 5 && !pair) return false;
@@ -247,6 +240,32 @@ bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const S
     if (centre == 0 && water < 4) return true;
     if (centre == 0 && water < 5 && !pair) return true;
     return water < 3;
+}
+
+// 00415680 on a seed record already built: `range` (the flag's column of D's record) in 1..19, then D's
+// coast ladder. False for an unresolved hex.
+bool rangeAndLadderAdmit(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map, int hexId,
+                         const TerrainEffectSum& range) {
+    const MapHex* hex = hexAt(map, hexId);
+    return hex && rangeAdmits(range) && coastLadderAdmits(unitClassOf(unit, unitTypes), map, *hex);
+}
+
+// 00415680 in full: `rangeField` is the flag's column (flag 1 Flee, flag 0 Move), then the ladder.
+bool terrainAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
+                   int TerrFxRow::*rangeField) {
+    return rangeAndLadderAdmit(unit, unitTypes, map, hexId,
+                               terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, rangeField));
+}
+
+// 00414e30's legality for the step S -> D (414e99..414ed2): 00415520 (414e9e), then 00415680 (414ec8) on
+// the seed record 00414c40 built for D (0x5020f0). `range` is that record's column for 00415680's flag,
+// which is 00414e30's own fourth argument: Move (0) for an ordinary move and the rout flight, Flee (1) for
+// 00498be0's retreat. Either refusal zeroes Move and Flee (4151dc); the road loop runs only after both.
+bool stepAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map, int fromHexId,
+                int toHexId, const TerrainEffectSum& range) {
+    return hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) &&
+           rangeAndLadderAdmit(unit, unitTypes, map, toHexId, range);
 }
 
 }  // namespace
@@ -269,14 +288,10 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
             int fromHexId, int toHexId) {
     const TerrainEffectSum s =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);
-    if (!s.resolved) return kBlockedMoveCost;
-    // 00414e30 runs the hexside test 00415520 (414e9e) before 00415680; a refusal zeroes Move (#232).
-    if (!hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId)) return kBlockedMoveCost;
-
-    // 00415680's Move range check (004156cd..004156f3): the seed must be in [1, 19]. Its coast ladder is
-    // not applied to ordinary moves (movement.h, step 2).
-    const int seed = std::max(s.total, 0);
-    if (seed < 1 || seed > 19) return kBlockedMoveCost;
+    // 00414e30's legality with fourth argument 0: the hexside test (#232), then 00415680 on Move, its range
+    // and its coast ladder (#258).
+    if (!stepAdmits(unit, unitTypes, map, fromHexId, toHexId, s)) return kBlockedMoveCost;
+    const int seed = s.total;  // in 1..19
 
     // The road loop (#233), shared with fleeStepCost.
     int cost = roadFoldedCost(unit, unitTypes, map, terrFx, transFx, fromHexId, toHexId, seed);
@@ -297,19 +312,21 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     return cost > 0 ? cost : kBlockedMoveCost;
 }
 
-// 00414e30(U, D, S, 0), its Flee (+0x1c) and Attack (+0x18) entries (pins-rout-target.md §4; decomp
+// 00414e30(U, D, S, mode), its Flee (+0x1c) and Attack (+0x18) entries (pins-rout-target.md §4; decomp
 // and bytes). The seed is 00414c40's record for D: every field summed over D's terrain ids, with the
 // .TMD overlay (col 1 on Flee; col 2 on Attack only for a unit whose own weapon Range is 0, 00414c40
-// reading the weapon's +0x8c). Then, in order:
-//   - 00415520 (414e9e) and 00415680 with flag 0 (414ec8, Move in 1..19 plus the coast ladder) must
-//     admit D, else Move and Flee are 0 (414ea3 / 414ed2 -> 4151dc..4151e6). Attack keeps the seed whatever happens.
+// reading the weapon's +0x8c). `mode` is 00414e30's fourth argument (FleeMode). Then, in order:
+//   - stepAdmits: 00415520 (414e9e) and 00415680 with the mode as its flag (414ec8; Move in 1..19 for the
+//     flight, Flee for the retreat, then the coast ladder) must admit D, else Move and Flee are 0
+//     (414ea3 / 414ed2 -> 4151dc..4151e6). Attack keeps the seed whatever happens.
 //   - The road loop when 00415200 (414ee8) finds a road (roadFoldedCost, shared with moveCost).
-//   - ZOC (fourth argument 0, 41509e..41515d): both S and D enemy ZOC, and the live MP below UNITTYPE
-//     MP or D more than one hex from the unit's own hex (00434080 from +0x8c, 4150c4; 415148..415154), zero Flee.
-//   - An enemy on D zeroes Flee (41517a..41518d).
+//   - ZOC, the flight only (41509e skips it for a nonzero mode; 4150ac..41515d): both S and D enemy ZOC,
+//     and the live MP below UNITTYPE MP or D more than one hex from the unit's own hex (00434080 from
+//     +0x8c, 4150c4; 415148..415154), zero Flee.
+//   - An enemy on D zeroes Flee (41517a..41518d), either mode.
 // Flee has no negative clamp and no climb: both touch Move only (415192..4151c6).
 FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int mp,
-                          const RuleTables& tables) {
+                          const RuleTables& tables, FleeMode mode) {
     const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {};
     const BattleUnit& unit = state.units[size_t(unitIdx)];
@@ -319,13 +336,16 @@ FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, 
     if (attack.resolved) out.attack = attack.total;
     const TerrainEffectSum seed =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::flee);
-    if (!seed.resolved || !hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) ||
-        !arrivalTerrainAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId))
-        return out;
+    if (!seed.resolved) return out;
+    const bool retreat = mode == FleeMode::kRetreat;
+    const TerrainEffectSum range =
+        retreat ? seed : terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);
+    if (!stepAdmits(unit, unitTypes, map, fromHexId, toHexId, range)) return out;
 
     int flee = roadFoldedCost(unit, unitTypes, map, terrFx, transFx, fromHexId, toHexId, seed.total);
 
-    if (isZocHex(state, unit.side, fromHexId, unitTypes, map) && isZocHex(state, unit.side, toHexId, unitTypes, map)) {
+    if (!retreat && isZocHex(state, unit.side, fromHexId, unitTypes, map) &&
+        isZocHex(state, unit.side, toHexId, unitTypes, map)) {
         const std::optional<int> fullMp = configuredUnitFullMp(unit, unitTypes);
         if (!fullMp || mp < *fullMp || hexDistance(toHexId, unit.hexId) > 1) flee = 0;
     }

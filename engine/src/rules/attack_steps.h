@@ -111,7 +111,7 @@ inline bool payOneSupply(BattleUnit& unit) {
 bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int targetIdx);
 
 // 00498be0's resolution of one defender slot, into the result: defenderRetreated / defenderDestroyed (the
-// notices' flags) and, for the found branch, its move in retreatMoves (the Rout voice, #235).
+// notices' flags) and, for a found branch that walked, its move in retreatMoves (the Rout voice, #235).
 void recordDefenderRetreat(AttackResult& result, int unitIdx, const RetreatResolution& retreat);
 
 // 00497760 at an in-attack site (pins-rout-body.md §7): its record and notices join the attack's, in order; an early

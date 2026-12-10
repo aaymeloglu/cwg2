@@ -2480,8 +2480,8 @@ for one step S→D:
    `0011110` refuses via the 5/0 wrap pair, `1101010` refuses). The whole
    routine is pinned in "Stage 14 T1: retreat-candidate admission
    (`00415680`, flag 1)" below and is PORTED for the retreat search only
-   (Stage 14 T2 `retreatAdmits`); the ordinary-movement use (flag 0) stays
-   unported (spec boundary).
+   (Stage 14 T2 `retreatAdmits`); the ordinary-movement use (flag 0) is
+   ported in `moveCost` since Stage 51 (#258, `stepAdmits`).
 3. **Road-following** (`FUN_00415200(D, S)` 00415200): find the direction
    `dir` ∈ 0..5 such that `neighbor(D, dir) == S` (`FUN_00474650`, the
    same 18-int parity table as `FUN_004747e0`). Split D's `.MHX` **field
@@ -3039,7 +3039,7 @@ goes only through a hex holding **exactly one** friendly occupant. The original
 rout wrappers also collapse formation before calling the resolver. **Ported in
 Stage 15 T6** (#38), replacing the Stage 14 away-sorted BFS; see "Stage 15
 close-out (T10)" below. The `00415680` coast guard on ordinary movement (flag
-0) stays unported.
+0) is ported since Stage 51 (#258).
 
 **Lane D (T2B `eed7722`, review fold `50c8e0c`; added by Andy
 2026-09-30).** Every rule now reads the hex terrain word `MapHex::u2`.
@@ -3207,9 +3207,9 @@ and the close-out section at the end of `combat.md`.
     owner changes on a cell with `+0x40` non-zero, which awards nothing. The VP capture `'E'`
     (`0044c260` at `45caf3`) runs only at the final hex, when cell `+0x40[side]` ≠ 0, cell
     `+0x98[side]` ≠ 0, unit `+0xac` = 0, and modal `0x76` returns 6; the modal is asked only when
-    `fleeing_unit` = 0, else the result stays 7. A retreat passes 1: owner only. Port bound: the port
-    moves straight to the destination, so a multi-step flee path (exchange 2 after a move, audit F5)
-    claims only the destination.
+    `fleeing_unit` = 0, else the result stays 7. A retreat passes 1: owner only. The port walks the
+    flee flood's path and writes the owner on every stepped hex (Stage 51, #266: see "Stage 51:
+    00414e30's legality and the retreat's flee walk" below).
 - **#49, `0045e900` and `00475620`.** Both endpoints are tested first (`45e90e`, `45e928`; 99999 on
   failure). `evaluateMoveStep` applies `originalHexOnMap` to both, so legal moves, paths, the
   approach flood, the executor and the HUD's reachable shading all refuse them.
@@ -3827,4 +3827,28 @@ Pins: `re/export/stage29-evidence/pins-77.md` (not re-derived here). Scope: #77 
   baseline, with the baseline over the save, or without the stamp. R2 (6): an entry count, the other
   side's value, unowned hexes counted for the other side, `(a + 1) / (b + 1)`, 1.0 for a zero sum, the
   arguments swapped.
+
+## Stage 51: 00414e30's legality and the retreat's flee walk (#258, #266)
+
+Pins: re/export/stage51-evidence/pins-s51-rules.md.
+
+- **Legality order (414e99..414ed2).** 00414e30 runs 00415520 (hexside), then
+  `00415680(col, row, unit, flag, 0x5020f0)` on D's seed record, then the road probe 00415200. The
+  flag is 00414e30's own fourth argument, not a constant: 0 (Move in 1..19 plus the coast ladder)
+  for ordinary moves and the rout flight, 1 (Flee in 1..19 plus the ladder) for a caller passing a
+  nonzero mode. The same fourth argument skips the ZOC zero (41509e `jne 415162`). Ported as
+  `stepAdmits` (movement_cost.cpp), shared by `moveCost` (#258) and `fleeStepCost`.
+- **The retreat's walk (#266).** 00498be0's found branch moves the unit through 0044d710 ->
+  `0045c1e0(unit, hex, 0, 1, 1)` (44d785). The fifth argument goes to 0045d600 as its sixth
+  (45c296..45c2b9), which sets budget 30 (45d601..45d610) and is 0045e520's mode, hence 0045e900's
+  and the walk's 00414e30 fourth argument (45c4b7): legality on Flee, no ZOC. In the walk the same
+  argument skips the loop's ZOC zero (45c52f), the `MP - cost < 0` stop (45c5d7) and every debit
+  (45c608 / 45c620); the `MP == 1 -> 0` collapse (45c659..45c66a) is not gated. The attack's two
+  hexes are excluded (g_AttackInProgress). No path (n <= 1, 45c37f): no step and no Rout voice (the
+  voice at 45c3e0 is inside the n >= 2 arm); the found-branch effects before 0044d710 stand. The
+  00497760 flight passes 0 (budget -1, Move legality, ZOC on, debits). Ported as `FleeMode`
+  (movement.h) through `fleeStepCost`, `floodFleeRange` and `walkFleePath`; `retreatOrDestroy`
+  walks with `FleeMode::kRetreat`. In the Stage 51 sweep, 52 of 7216 retreats took more than one
+  step: a found hex two or three hexes off, or a road that makes the two-hex way round cheaper than
+  the direct step; each crossed hex takes the owner write.
 

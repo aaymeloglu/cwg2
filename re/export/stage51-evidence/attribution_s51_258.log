@@ -1,0 +1,199 @@
+# #258: 24 diverging runs. 5 are ladder refusals (an executed step onto a refused hex: 63_TENN_1, VICKS_0/1,
+# WILDERN_0/1); 19 are AI tie-breaks between equally near hexes flipped by the move range losing refused hexes.
+62_EAST_0 battles=6: first difference at event 5480
+  old: MOVE t1 s0 u19 5758 5858
+  new: MOVE t1 s0 u19 5758 5757
+  old flagged events up to it:
+0
+  decision old: AI t1 s0 u19 5758 -> 6256 range=40 refused=2
+  decision new: AI t1 s0 u19 5758 -> 6256 range=37 refused=0
+  range only old: [5455, 5555, 5556]  only new: []  cost changed: []
+62_EAST_1 battles=6: first difference at event 5462
+  old: MOVE t1 s0 u19 5758 5858
+  new: MOVE t1 s0 u19 5758 5757
+  old flagged events up to it:
+0
+  decision old: AI t1 s0 u19 5758 -> 6256 range=40 refused=2
+  decision new: AI t1 s0 u19 5758 -> 6256 range=37 refused=0
+  range only old: [5455, 5555, 5556]  only new: []  cost changed: []
+63_TENN_0 battles=3: first difference at event 12590
+  old: MOVE t1 s1 u53 3720 3620
+  new: MOVE t1 s1 u53 3720 3719
+  old flagged events up to it:
+0
+  decision old: AI t1 s1 u53 3720 -> 5436 range=48 refused=2
+  decision new: AI t1 s1 u53 3720 -> 5436 range=46 refused=0
+  range only old: [3921, 3922]  only new: []  cost changed: []
+63_TENN_1 battles=3: first difference at event 12459
+  old: MOVE t3 s1 u31 3946 3945!LADDER
+  new: MOVE t3 s1 u31 3946 4045
+  old flagged events up to it:
+1
+   MOVE t3 s1 u31 3946 3945!LADDER
+  decision old: AI t3 s1 u31 3946 -> 6537 range=26 refused=3
+  decision new: AI t3 s1 u31 3946 -> 6537 range=22 refused=0
+  range only old: [3645, 3646, 3845, 3945]  only new: []  cost changed: [(3746, 8, 9), (4044, 8, 9), (4144, 12, 13)]
+ALL_WAR_0 battles=3: first difference at event 2382
+  old: MOVE t2 s1 u52 5326 5327
+  new: MOVE t2 s1 u52 5326 5325
+  old flagged events up to it:
+0
+  decision old: AI t2 s1 u52 5326 -> 4754 range=53 refused=8
+  decision new: AI t2 s1 u52 5326 -> 4754 range=45 refused=0
+  range only old: [5621, 5622, 5623, 5624, 5625, 5626, 5627, 5628]  only new: []  cost changed: []
+ALL_WAR_1 battles=3: first difference at event 2382
+  old: MOVE t2 s1 u52 5326 5327
+  new: MOVE t2 s1 u52 5326 5325
+  old flagged events up to it:
+0
+  decision old: AI t2 s1 u52 5326 -> 4754 range=53 refused=8
+  decision new: AI t2 s1 u52 5326 -> 4754 range=45 refused=0
+  range only old: [5621, 5622, 5623, 5624, 5625, 5626, 5627, 5628]  only new: []  cost changed: []
+ALLEAST_0 battles=8: first difference at event 6917
+  old: MOVE t11 s1 u10 5749 5848 5948 6047 6046 6045 6044 6043
+  new: MOVE t11 s1 u10 5749 5848 5948 6047 6046 6045 6145 6144 6243 6242
+  old flagged events up to it:
+0
+  decision old: AI t11 s1 u10 5749 -> 6033 range=123 refused=3
+  decision new: AI t11 s1 u10 5749 -> 6033 range=119 refused=0
+  range only old: [5554, 5653, 5654, 5754]  only new: []  cost changed: []
+ALLEAST_1 battles=8: first difference at event 6881
+  old: MOVE t11 s1 u10 5749 5848 5948 6047 6046 6045 6044 6043
+  new: MOVE t11 s1 u10 5749 5848 5948 6047 6046 6045 6145 6144 6243 6242
+  old flagged events up to it:
+0
+  decision old: AI t11 s1 u10 5749 -> 6033 range=123 refused=3
+  decision new: AI t11 s1 u10 5749 -> 6033 range=119 refused=0
+  range only old: [5554, 5653, 5654, 5754]  only new: []  cost changed: []
+ALLWEST_0 battles=4: first difference at event 63
+  old: MOVE t1 s1 u0 5822 5821 5820 5819 5818 5817 5717
+  new: MOVE t1 s1 u0 5822 5821 5820 5819 5818 5817 5816
+  old flagged events up to it:
+0
+  decision old: AI t1 s1 u0 5822 -> 2600 range=47 refused=12
+  decision new: AI t1 s1 u0 5822 -> 2600 range=35 refused=0
+  range only old: [5917, 5918, 5919, 5920, 5921, 5922, 5923, 5924, 5925, 5926, 5927, 5928]  only new: []  cost changed: []
+ALLWEST_1 battles=4: first difference at event 63
+  old: MOVE t1 s1 u0 5822 5821 5820 5819 5818 5817 5717
+  new: MOVE t1 s1 u0 5822 5821 5820 5819 5818 5817 5816
+  old flagged events up to it:
+0
+  decision old: AI t1 s1 u0 5822 -> 2600 range=47 refused=12
+  decision new: AI t1 s1 u0 5822 -> 2600 range=35 refused=0
+  range only old: [5917, 5918, 5919, 5920, 5921, 5922, 5923, 5924, 5925, 5926, 5927, 5928]  only new: []  cost changed: []
+ATLANTA_0 battles=7: first difference at event 20996
+  old: MOVE t9 s0 u4 7557 7556
+  new: MOVE t9 s0 u4 7557 7457
+  old flagged events up to it:
+0
+  decision old: AI t9 s0 u4 7557 -> 7254 range=13 refused=1
+  decision new: AI t9 s0 u4 7557 -> 7254 range=12 refused=0
+  range only old: [7657]  only new: []  cost changed: []
+ATLANTA_1 battles=7: first difference at event 20297
+  old: MOVE t1 s0 u4 7557 7556
+  new: MOVE t1 s0 u4 7557 7457
+  old flagged events up to it:
+0
+  decision old: AI t1 s0 u4 7557 -> 7254 range=13 refused=1
+  decision new: AI t1 s0 u4 7557 -> 7254 range=12 refused=0
+  range only old: [7657]  only new: []  cost changed: []
+BIGWAR_0 battles=2: first difference at event 1695
+  old: MOVE t2 s1 u52 5326 5327
+  new: MOVE t2 s1 u52 5326 5325
+  old flagged events up to it:
+0
+  decision old: AI t2 s1 u52 5326 -> 4655 range=53 refused=8
+  decision new: AI t2 s1 u52 5326 -> 4655 range=45 refused=0
+  range only old: [5621, 5622, 5623, 5624, 5625, 5626, 5627, 5628]  only new: []  cost changed: []
+BIGWAR_1 battles=2: first difference at event 1695
+  old: MOVE t2 s1 u52 5326 5327
+  new: MOVE t2 s1 u52 5326 5325
+  old flagged events up to it:
+0
+  decision old: AI t2 s1 u52 5326 -> 4655 range=53 refused=8
+  decision new: AI t2 s1 u52 5326 -> 4655 range=45 refused=0
+  range only old: [5621, 5622, 5623, 5624, 5625, 5626, 5627, 5628]  only new: []  cost changed: []
+BIGWEST_0 battles=1: first difference at event 335
+  old: MOVE t4 s1 u52 5326 5327
+  new: MOVE t4 s1 u52 5326 5325
+  old flagged events up to it:
+0
+  decision old: AI t4 s1 u52 5326 -> 4338 range=50 refused=8
+  decision new: AI t4 s1 u52 5326 -> 4338 range=42 refused=0
+  range only old: [5621, 5622, 5623, 5624, 5625, 5626, 5627, 5628]  only new: []  cost changed: []
+BIGWEST_1 battles=1: first difference at event 335
+  old: MOVE t4 s1 u52 5326 5327
+  new: MOVE t4 s1 u52 5326 5325
+  old flagged events up to it:
+0
+  decision old: AI t4 s1 u52 5326 -> 4338 range=50 refused=8
+  decision new: AI t4 s1 u52 5326 -> 4338 range=42 refused=0
+  range only old: [5621, 5622, 5623, 5624, 5625, 5626, 5627, 5628]  only new: []  cost changed: []
+LEES1ST_0 battles=2: first difference at event 6072
+  old: MOVE t1 s0 u110 5521 5421
+  new: MOVE t1 s0 u110 5521 5620
+  old flagged events up to it:
+0
+  decision old: AI t1 s0 u110 5521 -> 4451 range=46 refused=3
+  decision new: AI t1 s0 u110 5521 -> 4451 range=43 refused=0
+  range only old: [5120, 5219, 5319]  only new: []  cost changed: []
+LEES1ST_1 battles=2: first difference at event 6072
+  old: MOVE t1 s0 u110 5521 5421
+  new: MOVE t1 s0 u110 5521 5620
+  old flagged events up to it:
+0
+  decision old: AI t1 s0 u110 5521 -> 4451 range=46 refused=3
+  decision new: AI t1 s0 u110 5521 -> 4451 range=43 refused=0
+  range only old: [5120, 5219, 5319]  only new: []  cost changed: []
+VALLEY_0 battles=6: first difference at event 5480
+  old: MOVE t1 s0 u19 5758 5858
+  new: MOVE t1 s0 u19 5758 5757
+  old flagged events up to it:
+0
+  decision old: AI t1 s0 u19 5758 -> 6256 range=40 refused=2
+  decision new: AI t1 s0 u19 5758 -> 6256 range=37 refused=0
+  range only old: [5455, 5555, 5556]  only new: []  cost changed: []
+VALLEY_1 battles=6: first difference at event 5462
+  old: MOVE t1 s0 u19 5758 5858
+  new: MOVE t1 s0 u19 5758 5757
+  old flagged events up to it:
+0
+  decision old: AI t1 s0 u19 5758 -> 6256 range=40 refused=2
+  decision new: AI t1 s0 u19 5758 -> 6256 range=37 refused=0
+  range only old: [5455, 5555, 5556]  only new: []  cost changed: []
+VICKS_0 battles=2: first difference at event 3
+  old: MOVE t1 s1 u14 142 143 144 145 146 147!LADDER 148!LADDER
+  new: MOVE t1 s1 u14 142 143 144 145 146 46 47
+  old flagged events up to it:
+1
+   MOVE t1 s1 u14 142 143 144 145 146 147!LADDER 148!LADDER
+  decision old: AI t1 s1 u14 142 -> 862 range=42 refused=13
+  decision new: AI t1 s1 u14 142 -> 862 range=29 refused=0
+  range only old: [41, 139, 147, 148, 237, 245, 337, 345, 442, 443, 541, 542, 639]  only new: []  cost changed: []
+VICKS_1 battles=2: first difference at event 3
+  old: MOVE t1 s1 u14 142 143 144 145 146 147!LADDER 148!LADDER
+  new: MOVE t1 s1 u14 142 143 144 145 146 46 47
+  old flagged events up to it:
+1
+   MOVE t1 s1 u14 142 143 144 145 146 147!LADDER 148!LADDER
+  decision old: AI t1 s1 u14 142 -> 862 range=42 refused=13
+  decision new: AI t1 s1 u14 142 -> 862 range=29 refused=0
+  range only old: [41, 139, 147, 148, 237, 245, 337, 345, 442, 443, 541, 542, 639]  only new: []  cost changed: []
+WILDERN_0 battles=1: first difference at event 3471
+  old: MOVE t33 s0 u36 2907 2906!LADDER
+  new: MOVE t33 s0 u36 2907 2807
+  old flagged events up to it:
+1
+   MOVE t33 s0 u36 2907 2906!LADDER
+  decision old: AI t33 s0 u36 2907 -> 3306 range=19 refused=1
+  decision new: AI t33 s0 u36 2907 -> 3306 range=18 refused=0
+  range only old: [2906]  only new: []  cost changed: []
+WILDERN_1 battles=1: first difference at event 3471
+  old: MOVE t33 s0 u36 2907 2906!LADDER
+  new: MOVE t33 s0 u36 2907 2807
+  old flagged events up to it:
+1
+   MOVE t33 s0 u36 2907 2906!LADDER
+  decision old: AI t33 s0 u36 2907 -> 3306 range=19 refused=1
+  decision new: AI t33 s0 u36 2907 -> 3306 range=18 refused=0
+  range only old: [2906]  only new: []  cost changed: []

@@ -567,10 +567,10 @@ TEST_CASE("00498000(flee 1): a step whose Flee entry is 0 pays its Attack entry 
     b.add(enemyHex, 1);
     const RuleTables t = b.tables();
     const int mp = unitFullMp(b.state.units[size_t(u)], t.unitTypes) - 1;
-    const FleeStepCost first = fleeStepCost(b.state, u, 1010, 1011, mp, t);
+    const FleeStepCost first = fleeStepCost(b.state, u, 1010, 1011, mp, t, FleeMode::kRoutFlight);
     REQUIRE(first.flee == 0);
     REQUIRE(first.attack >= 1);
-    const FleeStepCost second = fleeStepCost(b.state, u, 1011, 1012, mp - first.attack, t);
+    const FleeStepCost second = fleeStepCost(b.state, u, 1011, 1012, mp - first.attack, t, FleeMode::kRoutFlight);
     REQUIRE(second.flee >= 1);
     REQUIRE(first.attack + second.flee <= mp);
     CHECK(fleeStopHex(b.state, u, std::vector<int>{1010, 1011, 1012}, mp, t) == 1012);

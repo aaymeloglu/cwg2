@@ -144,7 +144,7 @@ TEST_CASE("A rout flight ending on a friendly Artillery hex puts the Engineer in
     OccupantBoard b;
     const int art = b.add(kArtillery, 304);
     const int eng = b.add(kEngineer, 302);
-    CHECK(walkFleePath(b.state, eng, 304, b.tables(), std::nullopt) == 304);
+    CHECK(walkFleePath(b.state, eng, 304, b.tables(), std::nullopt, FleeMode::kRoutFlight) == 304);
     CHECK(b.state.unitsAt(304) == std::vector<int>{eng, art});
 }
 
@@ -155,9 +155,9 @@ TEST_CASE("A rout flight through an occupied hex leaves its order as it was", "[
         OccupantBoard b;
         const int art = b.add(kArtillery, 303);
         const int eng = b.add(kEngineer, 302);
-        REQUIRE(fleePath(floodFleeRange(b.state, eng, -1, b.tables(), std::nullopt), 302, 304) ==
+        REQUIRE(fleePath(floodFleeRange(b.state, eng, -1, b.tables(), std::nullopt, FleeMode::kRoutFlight), 302, 304) ==
                 std::vector<int>{303, 304});
-        CHECK(walkFleePath(b.state, eng, 304, b.tables(), std::nullopt) == 304);
+        CHECK(walkFleePath(b.state, eng, 304, b.tables(), std::nullopt, FleeMode::kRoutFlight) == 304);
         CHECK(b.state.unitsAt(303) == std::vector<int>{art});
         CHECK(b.state.unitsAt(304) == std::vector<int>{eng});
     }
@@ -165,9 +165,9 @@ TEST_CASE("A rout flight through an occupied hex leaves its order as it was", "[
         OccupantBoard b;
         const int eng = b.add(kEngineer, 303);
         const int art = b.add(kArtillery, 302);
-        REQUIRE(fleePath(floodFleeRange(b.state, art, -1, b.tables(), std::nullopt), 302, 304) ==
+        REQUIRE(fleePath(floodFleeRange(b.state, art, -1, b.tables(), std::nullopt, FleeMode::kRoutFlight), 302, 304) ==
                 std::vector<int>{303, 304});
-        CHECK(walkFleePath(b.state, art, 304, b.tables(), std::nullopt) == 304);
+        CHECK(walkFleePath(b.state, art, 304, b.tables(), std::nullopt, FleeMode::kRoutFlight) == 304);
         CHECK(b.state.unitsAt(303) == std::vector<int>{eng});
         CHECK(b.state.unitsAt(304) == std::vector<int>{art});
     }
