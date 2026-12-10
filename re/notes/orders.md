@@ -3860,3 +3860,30 @@ Pins: re/export/stage51-evidence/pins-s51-rules.md.
   `walkFleePath`'s `stepped` -> `RetreatResolution::walkedHexes` -> `AttackResult::retreatMoves`, and
   `BattleScreen::presentAttackResult` re-centres per stepped hex (`recenterCameraIfHexOutsideViewport`).
 
+## Stage 54 — the Dig In / Rest pre-checks and the ladder's supply gate (#272 #281, 2026-12-10)
+
+**Pre-checks.** `004bb9d0` (Dig In; silent twin `004bb8b0`) refuses, in order: the leader-reassign
+mode `DAT_004ffa08`; routed (`+0xac` == 2); dug in (`+0xd0` != 0); then class 2 hands over to
+`004bbf30` (Engineer works; its works probe in `004bbbc0` is #87's); the terrain's Dig In?
+(`00414c40` `+0x20`) 0; MP 0; MP != the type's full MP (UNITTYPE `+0x30`, so any MP spent refuses).
+`004bb500` (Rest; twin `004bb690`) is the same without the dug-in test, on Rest (`+0x24`). The
+`0x66`/`0x71` notices and the `0x41b` cue never fire from the buttons: each pre-check calls its twin
+first. The 'D' handler `0044cda0` asks `004bb9d0` again, the 'R' handler `0044cbf0` asks `004bb690`,
+and the AI asks them before submitting (`00476e60` case 4 at 476f16, case 5 at 47717b). Port:
+`rules::checkDigIn` / `checkRest`, asked by `applyDigIn` / `applyRest`.
+
+**Tiers.** The ladder codes are `0x410` Over, `0x411` Full, `0x412` Half, `0x413` Qrtr, `0x414` No
+(`SupplyTier`). `004bad20` sets `tier = 0x414` and asks the ladder (`004bc7c0(unit, 0x40|0x80, -1)`;
+the second argument is not read) only when the weapon's Full Supply (`WEAPON +0x68`) + 2 exceeds the
+unit's supply (`+0x9c`): Dig In 4baf75..4bafa8, Rest 4bb11c..4bb145 (`cmp full+2, supply; jle`).
+A class-2 Dig In carries tier 0 with works flag 1 (4baed2..4baf22) and asks nothing. The AI passes
+`0x411` for both orders. `ui_ApplyDigInEffects` (`004bc690`) and `ui_ApplyRestEffects` (`004bb760`)
+hand the tier to `ui_ConsumeSupplyPool` (`004bdc60`), which does nothing for `0x414` and otherwise
+debits `004bd870`'s cost and writes `004bda70`'s new supply. `004bda70` has no other caller, so its
+congestion branch that grants Half for a No request (`0x412 < param_2`) is unreachable. Port:
+`resupplyLadderAsked`, `BattleScreen::orderWithResupply`.
+
+**The ladder (`004bc930`).** Enter and Space are OK; there is no cancel. Its default rung is the last
+affordable rung with a nonzero cost in the order Over, No, Qrtr, Half, Full; when no rung qualifies it
+closes at once and returns `0x414`.
+

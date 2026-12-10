@@ -301,7 +301,16 @@ becomes a submitted game command:
   (`g_AiCurrentOrderNum+1 < g_AiNumOrders`), inserts a housekeeping order via
   `ai_DrlAppendOrder`; **otherwise this is where the AI half ends** — see
   Pacing.
-- **Formation/select-only (case 4, 0x46/0x47, 0x48, 0x4a):** thin
+- **Case 4 (Dig In), corrected Stage 54 from raw bytes 476f01..477161:** select and sync, then the
+  first that passes: `004bb9d0` (the Dig In button's pre-check) → the 'D' command, tier `0x411`
+  (Full), works flag 0 (`0044c2c0` pushes: unit, tier, flag, 1; 476f22..476f44); else `004bbf30`
+  (Engineer works) → the 'D' command with flag 1 (dead in practice: `004bb9d0` already returned
+  `004bbf30` for class 2); else, if the type can change formation (UNITTYPE `+0x4c`) and a copy of
+  the unit with its formation flipped can dig in at this hex (`00414c40` `+0x20`) and `0045d9c0`
+  passes → the formation change (`0044c200`); else `004bb500` → Rest at `0x411`. The port's
+  `AiTurnDriver::dispatchDigIn` runs only the first step (and retries it once); the gates are
+  ported in rules (`checkDigIn`/`checkRest`, Stage 54 #272).
+- **Formation/select-only (0x46/0x47, 0x48, 0x4a):** thin
   select-and-sync or formation-toggle paths, no combat/move submission.
 - **Default:** `'Got unknown ai order of (%d)'`.
 
@@ -887,22 +896,14 @@ harmlessly `99999` anyway.
 
 ### Case-5 (Rest) interiors — opened this pass, closing Task 11's item (c)
 
-- **`FUN_004bb500` (eligibility gate, PC_BBAR1.C — ui.tsv, not this
-  lane's module, cross-referenced here).** Rejects (returns 0) if a
-  selection-state precheck `FUN_004bb690` fails, if a global mode flag
-  `DAT_004ffa08` is set, or if the unit's own dug-in-status field
-  (`unk_0x9c+0x10`, the SAME field the executor's action-4/Dig-In gate
-  already reads — Task 11's Executor-arms table) reads `2` (already dug
-  in — can't Rest while dug in). Otherwise computes
-  `state_BuildTerrainEffects` at the unit's *placement* hex (not current
-  hex) and rejects — with an audio cue (`audio_PlaySfx(0x41b,1)`, only
-  when not in AI auto-play) plus a `FUN_00483e50` message — if the
-  result's `+0x24` field is zero, if `unk_0x9c+4` is zero, or if a
-  unit-type-table lookup keyed off `unk_0x4+0x5c` doesn't match
-  `unk_0x9c+4`. Reads as a multi-condition "can this unit resupply/rest
-  here" gate (terrain eligibility + a per-unit-type resource/depot-type
-  match); `unk_0x9c+4`/`unk_0x4+0x5c`'s exact semantics not traced beyond
-  this.
+- **`FUN_004bb500` (eligibility gate, PC_BBAR1.C; corrected Stage 54).** The Rest button's
+  pre-check. First its silent twin `004bb690` (same conditions, no notice) must pass; then, in
+  order: refused if the leader-reassign mode `DAT_004ffa08` is set, if the unit is routed (roster
+  `+0xac` == 2, written `unk_0xa4+8`), if the terrain record built by `state_BuildTerrainEffects`
+  for the unit's own hex (`+0x90`/`+0x94` are the col/row decode of `+0x8c`) has Rest (`+0x24`)
+  0 (notice 0x71), at MP 0 (0x66), or when MP differs from the type's full MP (UNITTYPE `+0x30`,
+  0x66). There is no dug-in test. The notices never show: the twin refuses first. Ported as
+  `rules::checkRest` (#272).
 - **`FUN_0044c330` (command builder, unitsel.c — av.tsv, cross-referenced
   here).** Builds a fixed 25-dword command record tagged `'R'` (0x52) at
   offset 0 — one of the already-known reseed-triggering command-queue

@@ -1,0 +1,134 @@
+# 33 of 34 runs changed
+62_EAST_0: first changed sweep line 3 (battle 4); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #594
+  old: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> ok
+  new: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> Cannot rest while routed
+  ATTRIBUTED
+62_EAST_1: first changed sweep line 3 (battle 4); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #594
+  old: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> ok
+  new: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> Cannot rest while routed
+  ATTRIBUTED
+63_TENN_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #6
+  old: DIGIN t1 s0 u5 hex=1626 mp=13 full=13 routed=0 dug=1 -> ok
+  new: DIGIN t1 s0 u5 hex=1626 mp=13 full=13 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+63_TENN_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #6
+  old: DIGIN t1 s0 u5 hex=1626 mp=13 full=13 routed=0 dug=1 -> ok
+  new: DIGIN t1 s0 u5 hex=1626 mp=13 full=13 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+ALL_WAR_0: first changed sweep line 1 (battle 2); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #37
+  old: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+ALL_WAR_1: first changed sweep line 1 (battle 2); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #37
+  old: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+ALLEAST_0: first changed sweep line 1 (battle 2); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #37
+  old: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+ALLEAST_1: first changed sweep line 1 (battle 2); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #37
+  old: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+ALLWEST_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #107
+  old: DIGIN t2 s1 u16 hex=1945 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s1 u16 hex=1945 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+ALLWEST_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #107
+  old: DIGIN t2 s1 u16 hex=1945 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s1 u16 hex=1945 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+ATLANTA_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #46
+  old: DIGIN t1 s0 u8 hex=1112 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t1 s0 u8 hex=1112 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+ATLANTA_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #46
+  old: DIGIN t1 s0 u8 hex=1112 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t1 s0 u8 hex=1112 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+BIGEAST_0: first changed sweep line 4 (battle 5); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #195
+  old: DIGIN t6 s0 u20 hex=4126 mp=13 full=13 routed=0 dug=1 -> ok
+  new: DIGIN t6 s0 u20 hex=4126 mp=13 full=13 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+BIGEAST_1: first changed sweep line 4 (battle 5); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #195
+  old: DIGIN t6 s0 u20 hex=4126 mp=13 full=13 routed=0 dug=1 -> ok
+  new: DIGIN t6 s0 u20 hex=4126 mp=13 full=13 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+BIGWAR_0: first changed sweep line 3 (battle 4); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #195
+  old: DIGIN t6 s0 u20 hex=4126 mp=13 full=13 routed=0 dug=1 -> ok
+  new: DIGIN t6 s0 u20 hex=4126 mp=13 full=13 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+BIGWAR_1: first changed sweep line 3 (battle 4); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #195
+  old: DIGIN t6 s0 u20 hex=4126 mp=13 full=13 routed=0 dug=1 -> ok
+  new: DIGIN t6 s0 u20 hex=4126 mp=13 full=13 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+BIGWEST_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #103
+  old: DIGIN t2 s1 u39 hex=1945 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s1 u39 hex=1945 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+BIGWEST_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #103
+  old: DIGIN t2 s1 u39 hex=1945 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s1 u39 hex=1945 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+BULLRUN_0: first changed sweep line 1 (battle 2); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #37
+  old: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+BULLRUN_1: first changed sweep line 1 (battle 2); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #37
+  old: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t3 s0 u4 hex=7344 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+LEES1ST_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #137
+  old: DIGIN t2 s0 u54 hex=1918 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s0 u54 hex=1918 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+LEES1ST_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #137
+  old: DIGIN t2 s0 u54 hex=1918 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s0 u54 hex=1918 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+LEES2ND_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #74
+  old: DIGIN t1 s1 u38 hex=2632 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t1 s1 u38 hex=2632 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+LEES2ND_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #74
+  old: DIGIN t1 s1 u38 hex=2632 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t1 s1 u38 hex=2632 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+PENINSU_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #41
+  old: DIGIN t2 s0 u7 hex=813 mp=15 full=15 routed=0 dug=1 -> ok
+  new: DIGIN t2 s0 u7 hex=813 mp=15 full=15 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+PENINSU_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #41
+  old: DIGIN t2 s0 u7 hex=813 mp=15 full=15 routed=0 dug=1 -> ok
+  new: DIGIN t2 s0 u7 hex=813 mp=15 full=15 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+SHILOH_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #107
+  old: DIGIN t2 s1 u16 hex=1945 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s1 u16 hex=1945 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+SHILOH_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #107
+  old: DIGIN t2 s1 u16 hex=1945 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s1 u16 hex=1945 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+VALLEY_0: first changed sweep line 3 (battle 4); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #594
+  old: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> ok
+  new: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> Cannot rest while routed
+  ATTRIBUTED
+VALLEY_1: first changed sweep line 3 (battle 4); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #594
+  old: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> ok
+  new: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> Cannot rest while routed
+  ATTRIBUTED
+VICKS_0: first changed sweep line 3 (battle 4); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #14
+  old: DIGIN t1 s0 u0 hex=2946 mp=6 full=6 routed=0 dug=1 -> ok
+  new: DIGIN t1 s0 u0 hex=2946 mp=6 full=6 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+WILDERN_0: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #59
+  old: DIGIN t2 s0 u29 hex=319 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s0 u29 hex=319 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+WILDERN_1: first changed sweep line 0 (battle 1); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #59
+  old: DIGIN t2 s0 u29 hex=319 mp=12 full=12 routed=0 dug=1 -> ok
+  new: DIGIN t2 s0 u29 hex=319 mp=12 full=12 routed=0 dug=1 -> Already dug in
+  ATTRIBUTED
+# attributed: 33 of 33

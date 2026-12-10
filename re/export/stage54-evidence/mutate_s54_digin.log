@@ -1,0 +1,21 @@
+== 2026-12-10 17:03 at 8624361: every mutant
+baseline [stage54]: 13 test cases pass
+digin-routed-passes: killed by orders_test.cpp
+digin-dug-in-passes: killed by orders_test.cpp
+mp-short-passes: killed by orders_test.cpp
+mp-over-passes: killed by battle_screen_test.cpp, orders_test.cpp
+rest-routed-passes: killed by orders_test.cpp
+rest-refuses-dug-in: killed by orders_test.cpp
+rest-apply-skips-gate: killed by orders_test.cpp
+digin-apply-skips-gate: killed by orders_test.cpp
+rest-button-no-precheck: killed by battle_screen_test.cpp
+digin-refusal-hint: killed by battle_screen_test.cpp
+ladder-plus-one: killed by orders_test.cpp
+ladder-at-or-below: killed by battle_screen_test.cpp, orders_test.cpp
+engineer-asks-ladder: killed by battle_screen_test.cpp
+ai-digin-tier-no: killed by battle_screen_test.cpp
+digin-ignores-tier: killed by orders_test.cpp
+menu-items-greyed: killed by battle_screen_test.cpp
+no-d-key: killed by battle_screen_test.cpp
+menu-ai-half: killed by battle_screen_test.cpp
+menu-rest-digs-in: killed by battle_screen_test.cpp

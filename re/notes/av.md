@@ -245,7 +245,9 @@ callers:
   at 4bb506, `0045d9c0` -> `0045db30` at 45d9d8, `004bbf30` -> `004bbbc0`), so the pre-checks' own
   0x66 / 0x71 notices (`00483e50`) and `0x41b` never run. The 0x503 repaint greys a button from the
   same twins (#274). The menu ids
-  0x9c97/8/9 (accelerators D, R, F) post the zone here (004d03b0:413-438), so they flash too.
+  0x9c97/8/9 (accelerators D, R, F) post the zone here (004d03b0:413-438), so they flash too. The
+  port asks the same pre-checks silently (rules `checkDigIn`/`checkRest`/`checkFormationToggle`, #272)
+  and routes the three ids and keys to `pressButtonBar1` (#273).
 - ButtonBar2 (`0048a110`, under `004869b0(1)`): Menu 0x359 and Tent 0x35a.
 - TurnDisplay (`004c3ca0`): End Turn 0x367 and Zoom 0x37f; Undo 0x380 only when
   `g_UndoSnapshotPending` (4c3f72), else the dead 0x41b. The menu's End Turn (0x9c96) and Undo (0x9cc3)

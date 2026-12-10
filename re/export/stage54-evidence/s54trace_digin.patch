@@ -1,0 +1,117 @@
+diff --git a/engine/src/rules/combat.cpp b/engine/src/rules/combat.cpp
+index 2c7e311..52a8bf7 100644
+--- a/engine/src/rules/combat.cpp
++++ b/engine/src/rules/combat.cpp
+@@ -1,3 +1,5 @@
++#include <cstdio>  // S54TRACE
++#include <cstdlib>  // S54TRACE
+ #include "rules/combat.h"
+ 
+ #include <algorithm>
+@@ -1723,6 +1725,9 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
+ 
+ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const LiveRuleTables& liveTables, Rng& rng,
+                            UndoStack* undo, const AttackOptions& opts) {
++    if (std::getenv("CWG2_S54_TRACE"))  // S54TRACE
++        std::fprintf(stderr, "ATTACK t%d s%d u%d %d -> %d\n", state.turn, state.currentSide, attackerIdx,
++                     state.units[size_t(attackerIdx)].hexId, targetHexId);  // S54TRACE
+     const RuleTables tables = liveTables;
+     const SpreadTable& unitTypes = tables.unitTypes;
+     const SpreadTable& weapons = tables.weapons;
+diff --git a/engine/src/rules/movement_flow.cpp b/engine/src/rules/movement_flow.cpp
+index 92d538d..bc45c1d 100644
+--- a/engine/src/rules/movement_flow.cpp
++++ b/engine/src/rules/movement_flow.cpp
+@@ -1,3 +1,5 @@
++#include <cstdio>  // S54TRACE
++#include <cstdlib>  // S54TRACE
+ #include "rules/movement.h"
+ 
+ #include <algorithm>
+@@ -331,6 +333,12 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Rule
+ 
+ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int> path, const RuleTables& tables,
+                             UndoStack* undo) {
++    if (std::getenv("CWG2_S54_TRACE")) {  // S54TRACE
++        std::fprintf(stderr, "MOVE t%d s%d u%d %d", state.turn, state.currentSide, unitIdx,
++                     state.units[size_t(unitIdx)].hexId);
++        for (const int h : path) std::fprintf(stderr, " %d", h);
++        std::fprintf(stderr, "\n");
++    }  // S54TRACE
+     const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
+     // Preview the entire supplied path before owner, unit, or undo writes. No
+     // path search here: attack preflight can later commit the same route.
+diff --git a/engine/src/rules/orders.cpp b/engine/src/rules/orders.cpp
+index 70cf65d..6f670a1 100644
+--- a/engine/src/rules/orders.cpp
++++ b/engine/src/rules/orders.cpp
+@@ -1,4 +1,6 @@
+ #include "rules/orders.h"
++#include <cstdio>  // S54TRACE
++#include <cstdlib>  // S54TRACE
+ 
+ #include <algorithm>
+ #include <cstdlib>
+@@ -455,6 +457,9 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTabl
+                                  const StatRollInputs& fatigue) {
+     int cost = 0;
+     const OrderResult legal = checkFormationToggle(state, unitIdx, tables, &cost);
++    if (std::getenv("CWG2_S54_TRACE"))  // S54TRACE
++        std::fprintf(stderr, "FORM t%d s%d u%d -> %s\n", state.turn, state.currentSide, unitIdx,
++                     legal.ok ? "ok" : legal.reason.c_str());  // S54TRACE
+     if (!legal.ok) return legal;
+     BattleUnit& unit = state.units[size_t(unitIdx)];
+ 
+@@ -526,6 +531,7 @@ namespace {
+ // 004bb8b0 / 004bb690): refused at MP 0, then unless MP equals the type's full MP (UNITTYPE +0x30, the
+ // "MP" column; `!=`, so a unit that has spent any MP this half is refused).
+ bool mpUntouchedThisHalf(const BattleUnit& unit, const SpreadTable& unitTypes) {
++    if (std::getenv("CWG2_S54_OLD")) return true;  // S54TRACE
+     return unit.mp != 0 && unit.mp == unitFullMp(unit, unitTypes);
+ }
+ 
+@@ -540,8 +546,9 @@ OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable&
+     // (+0xd0 != 0). Class 2 (Engineer) then hands over to 004bbf30, whose terrain and MP tests below
+     // are the same; its works probe (004bbbc0's per-case 00410550/00410760/004100d0/004102b0/0040d710
+     // calls with argument 0) is #87's and not ported, so an Engineer passing these digs in plainly.
+-    if (isRouted(unit)) return {false, "Cannot dig in while routed"};
+-    if (unit.dugIn) return {false, "Already dug in"};
++    const bool kOld = std::getenv("CWG2_S54_OLD") != nullptr;  // S54TRACE
++    if (!kOld && isRouted(unit)) return {false, "Cannot dig in while routed"};  // S54TRACE
++    if (!kOld && unit.dugIn) return {false, "Already dug in"};  // S54TRACE
+     // Terrain: ALL-ROWS BOOLEAN, not a sum [RE 00414c40: the default record is
+     // all-zero at raw PE file offset 0xebf10, then `_DAT_00501fd8` (Dig In?)
+     // is set to 1 by the builder; RE 004149e0: each folded row zeroes it
+@@ -564,7 +571,7 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable&
+     // 004bb500 (silent twin 004bb690), in its order: routed; the terrain's Rest column (record +0x24,
+     // `_DAT_00501fdc` set to 1 in 00414c40 and zeroed by 004149e0's Rest row test, the same all-rows
+     // boolean as Dig In?); then the MP conjuncts. No dug-in test: a dug-in unit may rest.
+-    if (isRouted(unit)) return {false, "Cannot rest while routed"};
++    if (!std::getenv("CWG2_S54_OLD") && isRouted(unit)) return {false, "Cannot rest while routed"};  // S54TRACE
+     const TerrainEffectSum gate =
+         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::rest);
+     if (!terrainAllRowsNonZero(gate)) return {false, "Cannot rest here"};
+@@ -576,6 +583,11 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
+                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                        const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo) {
+     const OrderResult legal = checkDigIn(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
++    if (std::getenv("CWG2_S54_TRACE"))  // S54TRACE
++        std::fprintf(stderr, "DIGIN t%d s%d u%d hex=%d mp=%d full=%d routed=%d dug=%d -> %s\n", state.turn,
++                     state.currentSide, unitIdx, state.units[size_t(unitIdx)].hexId, state.units[size_t(unitIdx)].mp,
++                     unitFullMp(state.units[size_t(unitIdx)], unitTypes), int(isRouted(state.units[size_t(unitIdx)])),
++                     int(state.units[size_t(unitIdx)].dugIn), legal.ok ? "ok" : legal.reason.c_str());  // S54TRACE
+     if (!legal.ok) return legal;
+     BattleUnit& unit = state.units[size_t(unitIdx)];
+ 
+@@ -605,6 +617,11 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
+                       UndoStack* undo) {
+     // 0044cbf0 asks 004bb690 (checkRest) before applying; a refusal changes nothing.
+     const OrderResult legal = checkRest(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
++    if (std::getenv("CWG2_S54_TRACE"))  // S54TRACE
++        std::fprintf(stderr, "REST t%d s%d u%d hex=%d mp=%d full=%d routed=%d -> %s\n", state.turn,
++                     state.currentSide, unitIdx, state.units[size_t(unitIdx)].hexId, state.units[size_t(unitIdx)].mp,
++                     unitFullMp(state.units[size_t(unitIdx)], unitTypes), int(isRouted(state.units[size_t(unitIdx)])),
++                     legal.ok ? "ok" : legal.reason.c_str());  // S54TRACE
+     if (!legal.ok) return legal;
+     BattleUnit& unit = state.units[size_t(unitIdx)];
+ 
