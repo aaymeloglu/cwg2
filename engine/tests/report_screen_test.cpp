@@ -7,6 +7,9 @@
 
 #include "assets/lbm.h"
 #include "corpus_util.h"
+#include "gamedata/gamedata_paths.h"
+#include "gamedata/scenario.h"
+#include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -131,6 +134,35 @@ TEST_CASE("endgame report shows the grading headline; mid-battle has none") {
 TEST_CASE("turn-of-total footer line") {
     ReportScreen s(midInputs());
     CHECK(s.turnLine() == "Turn 5 of 48");
+}
+
+TEST_CASE("#257: Turn and Ending Time are the casualty report's alone (004306e0 430a6d..430a77)", "[stage52]") {
+    ReportInputs mid = midInputs();
+    mid.endingTime = "Ending Time : 19:00 on July 22, 1861";
+    ReportInputs end = mid;
+    end.mode = ReportMode::kEndgame;
+    const ReportScreen m(mid), e(end);
+    CHECK(m.turnLine() == "Turn 5 of 48");
+    CHECK(m.endingTimeLine() == "Ending Time : 19:00 on July 22, 1861");
+    CHECK(e.turnLine().empty());
+    CHECK(e.endingTimeLine().empty());
+}
+
+TEST_CASE("#257: endingTimeLine steps the first date to the last turn, month-end quirk included", "[stage52][corpus]") {
+    const std::filesystem::path root = test::corpusDataRoot() / "CWG2DATA";
+    if (!std::filesystem::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+    auto line = [&](const char* stem) {
+        const ScenarioInfo info = loadScenarioInfo(paths.scenarioDir() / (std::string(stem) + ".SCF"));
+        return endingTimeLine(paths, info, battleTurnCount(paths, info));
+    };
+    // gameplay.md §4's capture 45 (BULL1, mid-battle): "Ending Time : 19:00 on July 22, 1861".
+    CHECK(line("BULL1") == "Ending Time : 19:00 on July 22, 1861");
+    // 7PINES runs May 31 -> June 1 1862 (lday=0): the month end sets the 0-based day to 1 (47053f), so the
+    // original shows June 2.
+    CHECK(line("7PINES") == "Ending Time : 13:00 on June 2, 1862");
+    // STONES1 runs Dec 31 1862 -> Jan 2 1863: the year rolls, and the month end shifts the day to Jan 3.
+    CHECK(line("STONES1") == "Ending Time : 19:00 on January 3, 1863");
 }
 
 TEST_CASE("backdrop art selection by mode/side/outcome") {
@@ -366,6 +398,44 @@ TEST_CASE("corpus: Stage 39 B3: result stage 1 paints only the outcome art, no b
     s.setOnDismiss([&](AppContext&) { fired = true; });
     s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
     CHECK(fired);
+}
+
+TEST_CASE("corpus: #257: the Ending Time line draws below the Turn line and above the wood band", "[corpus][stage52]") {
+    const auto pics = cwg2::test::corpusDataRoot() / "CWG2DATA" / "PICS";
+    for (const char* file : {"FONTS.LBM", "GAMEOVER.LBM"})
+        if (!std::filesystem::exists(pics / file)) SKIP("game data not present at " + (pics / file).string());
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{pics.parent_path()};
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(loadLbm(pics / "FONTS.LBM"), kMenuFontSpec));
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    // The rows each footer line occupies: the pixels that change when only that line's text changes.
+    auto rowsChanged = [&](const ReportInputs& a, const ReportInputs& b) {
+        IndexedFramebuffer fa, fb;
+        ReportScreen sa(a), sb(b);
+        sa.enter(ctx);
+        sa.render(ctx, fa);
+        sb.enter(ctx);
+        sb.render(ctx, fb);
+        std::set<int> rows;
+        for (int y = 0; y < 480; ++y)
+            for (int x = 0; x < 640; ++x)
+                if (fa.pixel(x, y) != fb.pixel(x, y)) rows.insert(y);
+        return rows;
+    };
+    ReportInputs base = midInputs();
+    base.endingTime = "Ending Time : 19:00 on July 22, 1861";
+    ReportInputs noEnding = base;
+    noEnding.endingTime.clear();
+    ReportInputs otherTurn = base;
+    otherTurn.turn = 47;
+    const std::set<int> ending = rowsChanged(base, noEnding);
+    const std::set<int> turn = rowsChanged(base, otherTurn);
+    REQUIRE_FALSE(ending.empty());
+    REQUIRE_FALSE(turn.empty());
+    CHECK(*turn.rbegin() < *ending.begin());
+    CHECK(*ending.rbegin() < 433);  // kChromeBandTop: the wood band and `done` start here
+    CHECK_FALSE(rec.noticeShown);
 }
 
 TEST_CASE("mid-battle report dismisses on a single click and fires the callback") {

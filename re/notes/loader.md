@@ -50,6 +50,14 @@ cross-references (unit→org/unittype/weapon/leader) into array indices.
 | `SPREAD/*.TXT` | `loader_ReadSpreadTables` `004a0de0` (+ `004a10e0` tileinfo) | confirmed | reads all 13 tables; per-table parsers named below (spread.md) |
 | `Data.dat` | `loader_ReadDataDat` `0047f660` | confirmed | Parse.c; `[Campaign]`/`[Battle]` sections (data-dat.md) |
 
+**Key matching and `description=` (Stage 52, #278).** The INI readers match each key case-sensitively at
+column 0 of an `fgets` line from a file opened `"rt"`, and take the value as the rest of the line, untrimmed.
+`description=` is the one repeated key: `00471f80` (`4720b2..472101`, into `+0x46`), `00471c30` (`471d62..`,
+`+0x46`) and `004a6980` (`4a6b6a..4a6bbf`, `+0xec`) strcat each value with no separator and then strip `\n`.
+The shipped lines are fixed-width chunks that split words ("35,000 poo" + "rly-trained"), so the port
+concatenates the raw values (`IniDoc::concatenated`). `.MPF` `description=` and `text=` are strcpy'd (last
+line wins). Evidence: `re/export/stage52-evidence/pins-s52-text.md` §1.
+
 **Acceptance:** every INDEX.md format has a row. 12 formats have a confirmed
 loader-lane byte parser; `.SAF` reuses the `.SCF` parser; `.BTL`/`.SAV` are
 located but left to the campaign/save lane (Task 18); `.OVW`/`.MRT` are image

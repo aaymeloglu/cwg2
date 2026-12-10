@@ -186,17 +186,16 @@ void ReportScreen::buildRows() {
     // battle-time writer (held-hex accrual, board exit, combat VP), so it exceeds the hex rows.
     rows_.push_back({"Victory Points", inputs_.vpAccrued[0], inputs_.vpAccrued[1]});
 
-    turnLine_ = "Turn " + std::to_string(inputs_.turn) + " of " + std::to_string(inputs_.totalTurns);
+    // Turn (231) and Ending Time (232) are the casualty report's alone (004306e0 430a6d..430a77 skips both
+    // unless the phase is 0x3dc; gameplay.md §4's capture shows them, §11's endgame capture does not).
+    if (inputs_.mode == ReportMode::kMidBattle) {
+        turnLine_ = "Turn " + std::to_string(inputs_.turn) + " of " + std::to_string(inputs_.totalTurns);
+        endingTimeLine_ = inputs_.endingTime;
+    }
 
     // The endgame headline is the grade's own perspective-correct sentence
     // (turn.h's BattleGrade::headline). Mid-battle has none.
     if (inputs_.mode == ReportMode::kEndgame && inputs_.grade) headline_ = inputs_.grade->headline;
-
-    // NOTE (T15 backlog, honest deferral): gameplay.md's captures also show an
-    // "Ending Time : 19:00 on July 22, 1861" line (string id 232). state.md
-    // marks its data source NOT TRACED (a g_TurnScheduleIndex-indexed
-    // TURNTIME.TXT row, unconfirmed). This port does NOT fabricate a timestamp
-    // -- the line is omitted until a future RE pass pins the source.
 }
 
 void ReportScreen::loadBackdrop(AppContext& ctx, const std::string& name) {
@@ -306,8 +305,9 @@ void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         y += kRowPitch;
     }
 
-    // Turn X of Y footer.
+    // The casualty report's footer: Turn X of Y, then Ending Time (both "" on the endgame report).
     f.drawText(fb, kLabelX, y + kRowPitch / 2, turnLine_, ink);
+    f.drawText(fb, kLabelX, y + kRowPitch / 2 + kRowPitch, endingTimeLine_, ink);
 }
 
 }  // namespace cwg2

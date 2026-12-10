@@ -4547,6 +4547,21 @@ TEST_CASE("#253: vs the AI, the report and New menu items are refused on the AI'
     }
 }
 
+TEST_CASE("#257: the casualty report carries the last turn's Ending Time", "[battle_screen][stage52]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    BattleScreenTestApi::dispatchMenuCommandForTest(s, h.ctx, menu_cmd::kCasualtyReport);
+    const auto* report = dynamic_cast<ReportScreen*>(BattleScreenTestApi::overlayForTest(s));
+    REQUIRE(report != nullptr);
+    // The fixture runs Jan 1 2000 slot 0 to slot 1 over kTurnTimeText's three rows: two turns, the last at
+    // row 1 ("10:00").
+    CHECK(report->turnLine() == "Turn 1 of 2");
+    CHECK(report->endingTimeLine() == "Ending Time : 10:00 on January 1, 2000");
+}
+
 TEST_CASE("#246: Ctrl-C does not open the tent under the opening handover modal", "[battle_screen]") {
     Harness h;
     BattleScreen s(makeTestModel());

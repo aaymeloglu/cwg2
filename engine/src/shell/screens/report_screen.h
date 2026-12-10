@@ -58,6 +58,9 @@ struct ReportInputs {
     // ui_ComputeTotalTurns(), the same pair state_CheckBattleEnd grades on.
     int turn = 1;
     int totalTurns = 1;
+    // "Ending Time : %s on %s" (string id 232), the last turn's time and date
+    // (gamedata/turn_schedule.h endingTimeLine). Mid-battle only.
+    std::string endingTime;
 
     // The graded SIDE (0=Confederate, 1=Union) -- the player's own
     // perspective. Selects the endgame win/defeat backdrop art; the row
@@ -97,8 +100,11 @@ public:
     const std::vector<ReportRow>& rows() const { return rows_; }
     // The endgame headline (grade->headline); "" for the mid-battle report.
     const std::string& headline() const { return headline_; }
-    // "Turn X of Y" footer line (string id 231).
+    // The footer lines "Turn X of Y" (string id 231) and "Ending Time : ..." (232). Both are drawn on the
+    // mid-battle casualty report (0x3dc) only: 004306e0 skips them for the result screen 0x3d7 (430a6d
+    // cmp g_CurrentPhase, 0x3dc; 430a77 jne). "" for the endgame report.
     const std::string& turnLine() const { return turnLine_; }
+    const std::string& endingTimeLine() const { return endingTimeLine_; }
     ReportMode mode() const { return inputs_.mode; }
     // The endgame report is the per-battle result screen 0x3d7 (0042d020, pins-screens.md §2.2): stage 1
     // paints only the outcome art; the first click swaps to the faded `<art>2.LBM` and draws the report;
@@ -141,6 +147,7 @@ private:
     std::vector<ReportRow> rows_;
     std::string headline_;
     std::string turnLine_;
+    std::string endingTimeLine_;
     int dismissClicks_ = 0;
     bool dismissed_ = false;
     std::function<void(AppContext&)> onDismiss_;
