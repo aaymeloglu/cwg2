@@ -233,6 +233,10 @@ callers:
 - TurnDisplay (`004c3ca0`): End Turn 0x367 and Zoom 0x37f; Undo 0x380 only when
   `g_UndoSnapshotPending` (4c3f72), else the dead 0x41b. The menu's End Turn (0x9c96) and Undo (0x9cc3)
   do not flash.
+- Outside the HUD (not ported, #280): the Generals panel `0042c8b0` (0x365, 0x366, 0x379); `0048fb20` and
+  `00429a10` (done 0x367); `0042d6a0` (0x366, 0x367); and the per-unit and bulk resupply ladders
+  `004bc930` / `004bde40` (OK 0x367). The Armory's buttons flash through `004cf760` (Stage 42, now on the
+  same `ButtonPressFlash`).
 
 The port (`BattleScreen::pressHudButton`, `ButtonPressFlash`) plays Butpress and shows the pressed cut at
 the click, the normal cut at 60 ms, and runs the action at 120 ms, holding input and the frame's other
