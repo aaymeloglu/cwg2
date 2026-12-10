@@ -1069,6 +1069,15 @@ TEST_CASE("Stage 52 #271: only the left button drags or recenters the minimap; a
     hud.handleEvent(UiEvent::mouseUp(start.x - 5, start.y - 3), cam);
     hud.handleEvent(UiEvent::mouseMove(start.x - 15, start.y - 3), cam);
     CHECK(hud.minimapRect().x == start.x - 10);
+
+    // Any press inside the window focuses it, the frame included (not pinned: Windows activates on any click).
+    const Rect frame = hud.minimapRect();
+    const Rect inner = hud.minimapContentRect();
+    REQUIRE_FALSE(inner.contains(frame.x + frame.w - 1, frame.y + frame.h - 1));
+    hud.handleEvent(UiEvent::mouseDown(10, 10), cam);
+    REQUIRE_FALSE(hud.minimapFocused());
+    CHECK(hud.handleEvent(UiEvent::mouseDown(frame.x + frame.w - 1, frame.y + frame.h - 1), cam));
+    CHECK(hud.minimapFocused());
 }
 
 // --- Round-3: leader portrait + terrain thumbnail --------------------------

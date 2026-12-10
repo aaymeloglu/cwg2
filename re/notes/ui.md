@@ -56,7 +56,10 @@ and does nothing anywhere. Only `main_MainWindowProc` (`0045eae0`: 0x204, 0x206,
 0x205 (its `switch (param_2 - 0x201)`). Every other procedure acts on 0x201 at most, the widget class
 `00447d60` on 0x201/0x202, and nothing acts on 0x205. The live minimap recenters on 0x201 only (`004317e0`)
 and is dragged by WM_NCLBUTTONDOWN (0xa1) on its caption: `004317e0` passes it to `004a8690`, which hands
-a caption hit to DefWindowProc. `004a8690` has no 0xa4 case, so a right press on the caption does not drag. Search method and table:
+a caption hit to DefWindowProc. `004a8690` has no 0xa4 case, so a right press on the caption does not drag.
+That covers the press only: `004a8690`'s 0x84 hit test returns 2 (HTCAPTION) on its drawn caption and 3
+(HTSYSMENU), 8 or 9 on its boxes, so a right release there reaches DefWindowProc as WM_NCRBUTTONUP and may
+open the system menu (unchecked; the port has no window menus). Search method and table:
 `re/export/stage52-evidence/pins-s52-input.md` §1.
 
 ## Screen / dialog inventory (Stage 4 targets)

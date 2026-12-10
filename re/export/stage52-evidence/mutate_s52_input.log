@@ -26,3 +26,19 @@ list-right-release-delivered: killed by hospital_report_screen_test.cpp
 end-right-click-leaves: killed by campaign_end_screen_test.cpp
 defender-clip-found-hex: killed by battle_screen_test.cpp
 attacker-clip-symmetric: killed by battle_screen_test.cpp
+== 2026-12-10 15:15 at 5ad6891: every mutant
+baseline [stage52]: 6 test cases pass
+== 2026-12-10 15:15 at 5ad6891: every mutant
+baseline [stage52]: 6 test cases pass
+middle-maps-as-left: killed by input_util_test.cpp
+middle-allowed-not-right: killed by input_util_test.cpp
+release-loses-button: killed by hospital_report_screen_test.cpp, input_util_test.cpp
+press-loses-double: killed by input_util_test.cpp
+group-right-release-delivered: killed by widget_test.cpp
+hud-right-release-ends-drag: killed by battle_hud_test.cpp
+hud-right-press-drags: killed by battle_hud_test.cpp
+list-right-release-delivered: killed by hospital_report_screen_test.cpp
+hud-frame-press-no-focus: killed by battle_hud_test.cpp
+end-right-click-leaves: killed by campaign_end_screen_test.cpp
+defender-clip-found-hex: killed by battle_screen_test.cpp
+attacker-clip-symmetric: killed by battle_screen_test.cpp

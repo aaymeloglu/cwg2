@@ -30,8 +30,11 @@ button messages (0x201..0x209 as `==`/`<` compares, `case` labels, and `switch (
   `004a8690`, whose `case 0xa1` (WM_NCLBUTTONDOWN) handles hit codes 3, 8 and 9 itself and passes the rest,
   the caption included, to DefWindowProc, which drags. `004a8690` has no 0xa4 (WM_NCRBUTTONDOWN) case, so a
   right press on the caption gets DefWindowProc's default and no drag. A right press on the minimap window
-  does nothing there. Unpinned: the port sets the minimap's focus on a right press as on a left one
-  (window activation is on any button in Windows, not checked against the binary).
+  does nothing there. That covers the press only: `004a8690`'s 0x84 hit test (lines 93..127) returns 2
+  (HTCAPTION) on its drawn caption and 3 (HTSYSMENU), 8 or 9 on its boxes, so a right release there reaches
+  DefWindowProc as WM_NCRBUTTONUP and may open the system menu (unchecked; the port has no window menus).
+  Unpinned: the port focuses the minimap on any press inside its window (Windows activates a window on any
+  click; not checked against the binary).
 
 ### Release consumers, before and after
 

@@ -13,6 +13,9 @@ namespace cwg2 {
 // button index as an int so this header stays SDL-free.
 std::optional<UiEvent> mouseButtonEvent(bool down, int sdlButton, int x, int y, int clicks);
 
+// Whether an SDL button index is one the shell sees (left or right); mouseButtonEvent's filter.
+bool isShellMouseButton(int sdlButton);
+
 // Whether an SDL_KEYDOWN counts as a genuine "advance/skip" keypress — the one
 // rule shared by the intro movie skip-poll (smk_player via IntroScreen) and
 // main()'s event translation, so both filter the same things:

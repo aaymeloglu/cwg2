@@ -23,8 +23,10 @@ bool isAdvanceKey(int sdlKeycode, bool isRepeat) {
     }
 }
 
+bool isShellMouseButton(int sdlButton) { return sdlButton == SDL_BUTTON_LEFT || sdlButton == SDL_BUTTON_RIGHT; }
+
 std::optional<UiEvent> mouseButtonEvent(bool down, int sdlButton, int x, int y, int clicks) {
-    if (sdlButton != SDL_BUTTON_LEFT && sdlButton != SDL_BUTTON_RIGHT) return std::nullopt;
+    if (!isShellMouseButton(sdlButton)) return std::nullopt;
     const bool right = sdlButton == SDL_BUTTON_RIGHT;
     if (!down) return UiEvent::mouseUp(x, y, right);
     UiEvent ev = UiEvent::mouseDown(x, y, right);
@@ -48,7 +50,7 @@ bool pollSkipEvents(bool& quitRequested) {
                 break;
             case SDL_MOUSEBUTTONDOWN:
                 // Middle and X presses are dropped as in the app loop (mouseButtonEvent).
-                if (mouseButtonEvent(true, e.button.button, 0, 0, 1)) skip = true;
+                if (isShellMouseButton(e.button.button)) skip = true;
                 break;
             default:
                 break;
