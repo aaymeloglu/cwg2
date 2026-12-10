@@ -670,8 +670,9 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId);
 // UNITTYPE MP, the ZOC operand the unit's MP as stored; the retreat: budget 30), the path to `stopHexId`
 // from it, walked with the executor's flee step rules in `mode`. `attack` as for floodFleeRange. Returns
 // the hex the unit ends on: its own when there is no path. No undo, no dugIn clear (not 0044d4e0), no
-// movedThisHalf, no board exit.
+// movedThisHalf, no board exit. `stepped`, when given, receives the hexes the unit stepped into, in
+// order: the steps 0045cdd0 ran, each one preceded by the executor's off-screen centre (45c68b / 45c829).
 int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables,
-                 std::optional<FleeAttackHexes> attack, FleeMode mode);
+                 std::optional<FleeAttackHexes> attack, FleeMode mode, std::vector<int>* stepped = nullptr);
 
 }  // namespace cwg2

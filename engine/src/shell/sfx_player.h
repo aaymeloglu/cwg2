@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -57,6 +58,13 @@ public:
     SfxPlayer& operator=(const SfxPlayer&) = delete;
 
     void play(const std::string& wavName);  // fire-and-forget; no-op if disabled
+    // 004af510 with loop count 0 (AIL_set_sample_loop_count: repeat until ended), the executor's walk voice
+    // (0045c1e0 45c3e8): ends `wavName`'s voices first (004af510's own 004af5f0 call), then repeats it
+    // until stop(wavName), or for at most `maxSeconds` when given.
+    void playLooped(const std::string& wavName, std::optional<double> maxSeconds = std::nullopt);
+    // 004af5f0: ends every voice playing `wavName`. The original keys slots by SOUNDFX row id; the port keys
+    // them by filename, so two rows sharing a file (HQ_Mv.wav for 2001..2004) count as one here.
+    void stop(const std::string& wavName);
     void pump();  // call once per frame: mix active voices into the device queue
     void setEnabled(bool on);
     bool enabled() const { return enabled_; }
@@ -84,17 +92,45 @@ public:
     static std::vector<uint8_t> resample(const std::vector<uint8_t>& samples, int fromRate,
                                          int toRate);
 
+    // One pump chunk of a looping voice: up to `chunkBytes` (and at most `budgetBytes`) from `cursor`,
+    // wrapping to the start of `samples`. Advances `cursor` (mod size) and, unless it is kUnbounded,
+    // spends `budgetBytes`. Empty for empty samples or a spent budget.
+    static constexpr std::size_t kUnbounded = static_cast<std::size_t>(-1);
+    static std::vector<uint8_t> takeLooped(const std::vector<uint8_t>& samples, std::size_t& cursor,
+                                           std::size_t& budgetBytes, std::size_t chunkBytes);
+
+    // Test seams, no device needed: start a decoded voice directly (play()'s slot step), and ask whether
+    // a voice of that name is still playing.
+    void startForTest(const std::string& wavName, std::vector<uint8_t> samples, bool loop) {
+        WavSound sound;
+        sound.samples = std::move(samples);
+        start(wavName, std::move(sound), loop, loop ? kUnbounded : 0);
+    }
+    bool activeForTest(const std::string& wavName) const {
+        for (const Voice& v : voices_)
+            if (v.name == wavName && v.active()) return true;
+        return false;
+    }
+
 private:
     // Logs a per-file failure once, remembers `wavName` in failedNames_ so
     // repeat play() calls for it stay silent, and returns (player stays
     // enabled() — see the class comment's two-tier resilience contract).
     void skipFile(const std::string& wavName, const std::string& reason);
+    // play()'s load/convert/device steps: the decoded sound, or nullopt (logged; skipped or disabled).
+    std::optional<WavSound> load(const std::string& wavName);
+    void start(const std::string& wavName, WavSound sound, bool loop, std::size_t loopBudgetBytes);
 
     struct Voice {
+        std::string name;
         WavSound sound;
         std::size_t cursorBytes = 0;
         std::uint64_t age = 0;
-        bool active() const { return cursorBytes < sound.samples.size(); }
+        bool loop = false;
+        std::size_t loopBudgetBytes = 0;  // a looping voice's bytes left, or kUnbounded
+        bool active() const {
+            return loop ? loopBudgetBytes > 0 && !sound.samples.empty() : cursorBytes < sound.samples.size();
+        }
     };
 
     std::filesystem::path dir_;

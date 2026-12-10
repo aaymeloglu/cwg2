@@ -848,9 +848,16 @@ private:
     // FUN_004b7660's scroll for `hexId` (the formula centerCameraOnFirstPlayerUnit uses).
     void centerCameraOnHex(int hexId);
     // 00497760's flights (Stage 44): per RoutExit::kFled entry, the camera on the unit (004b7660) and, when
-    // the executor ran, the rout voice (45c3f3) and the executor's viewport re-centre. Removals present
-    // nothing.
+    // the executor ran, its walk (presentFleeWalk). Removals present nothing.
     void presentRoutFlights(const std::vector<RoutFlight>& flights);
+    // A walk 0045c1e0 runs with fleeing_unit 1 (a retreat move or a flight), which the port snaps: the Rout
+    // walk voice for the stepped hexes (45c3f3; #262) and the per-step re-centre on each stepped hex that is
+    // off screen (45c68b / 45c829; #260).
+    void presentFleeWalk(int unitIdx, const std::vector<int>& hexes);
+    // Ends the M order's walk (004af080 at 45cb64): stops its voice and drops the animation. The walk's
+    // end, Undo, the board exit and a battle re-entry come through here; a screen destroyed mid-walk relies
+    // on the voice's finite bound (startWalkVoice).
+    void endMoveAnimation();
 
     // Stage 7 Task 9: the AttackResult -> CombatPresentationInput bridge
     // (rules/presentation.h's own citation on why this conversion lives in

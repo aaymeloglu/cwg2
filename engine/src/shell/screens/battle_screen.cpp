@@ -63,17 +63,6 @@ constexpr int kCornerBand = 20;
 // should replace it with the real Prefs-driven value.
 constexpr double kEdgeScrollPeriod = 0.15;
 
-// Stage 6 Task 8: the per-hex "slide" cadence for the move-order camera
-// animation (see BattleScreen::update's own citation on why the unit
-// sprite itself doesn't visually interpolate, only the camera pans through
-// the path). orders.md never pinned the original's own per-step timing
-// (state_ExecuteMoveOrder's per-step recenter has no associated delay/frame
-// count in the traced disassembly) -- so this is OWNER-TUNED, not pinned.
-// Playtest pass 4: halved from the original 0.15s kEdgeScrollPeriod
-// placeholder to 0.075s per the owner's "spend half as much time on each hex"
-// note (the hex-by-hex slide felt too slow). TUNED-NOT-PINNED: no
-// disassembled per-step delay exists to match against.
-constexpr double kMoveStepSeconds = 0.075;
 
 std::string sideName(int side) {
     // docs/formats/scf.md "first_player side assignment": 0 = Confederate,
@@ -807,7 +796,7 @@ void BattleScreen::advanceButtonPress(AppContext& ctx, double dtSeconds) {
 void BattleScreen::undoLastOrder() {
     const std::optional<int> undone = undo_.lastUnit();
     if (!undo_.undoLast(model_.state)) return;
-    moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
+    endMoveAnimation();  // a stale in-flight animation would reference a reverted state
     input_.clearPendingAutoSkip();  // the undone order's Auto-Select Skip goes with it
     // Undo 0x9cc3 (004d03b0:801-829): the restored unit becomes the selection
     // ([0x5e1730] = g_UndoUnitIndex, input_SelectUnitAndSync -> 0042af20), its done flag
@@ -1336,9 +1325,9 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
     // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice
     // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
-    // path has more than one entry (45c37f: a move to another hex; the port computes no path). Port bound:
-    // across several defender slots the moves' voices all come before the flights', not interleaved per slot.
-    for (const int unitIdx : result.retreatMoves) input_.playUnitVoice(unitIdx, SoundFxAction::kRout);
+    // path has more than one entry (45c37f: a move to another hex). 0044d710 has no centre before the walk.
+    // Port bound: across several defender slots the moves come before the flights, not interleaved per slot.
+    for (const RetreatMove& move : result.retreatMoves) presentFleeWalk(move.unitIdx, move.hexes);
     presentRoutFlights(result.routFlights);
     playCombatClips(ctx, result);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
@@ -1583,14 +1572,25 @@ void BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
         centerCameraOnHex(f.fromHexId);
         // 497d45..497d68: the executor runs only for a stop hex that is neither 99999 nor the unit's own.
         if (f.stopHexId == kNoFleeTarget || f.stopHexId == f.fromHexId) continue;
-        // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit
-        // is visible (004b79b0; every unit is, in the port's no-fog model).
-        input_.playUnitVoice(f.unitIdx, SoundFxAction::kRout);
-        // The executor re-centres on every step that leaves the viewport. Port bound: RoutFlight keeps the
-        // end hex, not the walked path, so only the end hex is tested; the port snaps an automatic move
-        // (retreats and arrivals too) rather than animating it.
-        recenterCameraIfHexOutsideViewport(f.toHexId);
+        presentFleeWalk(f.unitIdx, f.hexes);
     }
+}
+
+void BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
+    // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit is
+    // visible (004b79b0; every unit is, in the port's no-fog model). It loops until 45cb64 ends it with the
+    // walk, which the port bounds at the stepped hexes (startWalkVoice).
+    input_.startWalkVoice(unitIdx, SoundFxAction::kRout, hexes.size());
+    // Each step that leaves the viewport re-centres on its hex before the unit steps in (45c68b / 45c829:
+    // 00451d30 and the 004b79b0 fog test; no fleeing or retreat-mode gate, #260). The port snaps the walk
+    // rather than animating it, so the re-centres run back to back.
+    for (const int hexId : hexes) recenterCameraIfHexOutsideViewport(hexId);
+}
+
+void BattleScreen::endMoveAnimation() {
+    if (!moveAnim_) return;
+    input_.stopWalkVoice(moveAnim_->voice);
+    moveAnim_.reset();
 }
 
 // ---- Stage 11 Task 5a: one modal-owner fold (ledger S10-5) ----------------
@@ -1973,7 +1973,7 @@ void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
     }
     const std::optional<BoardExitResult> exited = input_.resolvePendingBoardExit(yes);
     if (!exited) return;
-    moveAnim_.reset();  // its unit has left the board
+    endMoveAnimation();  // its unit has left the board
     const int side = exited->side;
     if (model_.selectedUnit == exited->unitIdx) model_.selectedUnit.reset();
     if (hud_.lastSelected(side) == exited->unitIdx) hud_.noteSelection(side, -1);
@@ -2065,7 +2065,7 @@ void BattleScreen::enter(AppContext& ctx) {
     // Stage 6 Task 8: a fresh battle has no orders issued yet.
     undo_.clear();
     input_.resetMoveRange();
-    moveAnim_.reset();
+    endMoveAnimation();
     hud_.setUndoEnabled(false);
     // Stage 6 Task 8.5: no resupply order is pending at battle start.
     pendingResupply_ = PendingResupply::kNone;
@@ -2661,7 +2661,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
             recenterCameraIfHexOutsideViewport(moveAnim_->path[moveAnim_->step]);
             ++moveAnim_->step;
         }
-        if (moveAnim_->step >= moveAnim_->path.size()) moveAnim_.reset();
+        if (moveAnim_->step >= moveAnim_->path.size()) endMoveAnimation();
         return;
     }
 

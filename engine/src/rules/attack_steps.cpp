@@ -111,7 +111,7 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
 void recordDefenderRetreat(AttackResult& result, int unitIdx, const RetreatResolution& retreat) {
     result.defenderRetreated = result.defenderRetreated || retreat.retreated;
     result.defenderDestroyed = result.defenderDestroyed || retreat.destroyed;
-    if (retreat.walked) result.retreatMoves.push_back(unitIdx);
+    if (retreat.walked) result.retreatMoves.push_back(RetreatMove{unitIdx, retreat.walkedHexes});
 }
 
 bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
