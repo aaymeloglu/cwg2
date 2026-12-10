@@ -244,9 +244,11 @@ public:
     // Stage 6 Task 13: a mid-battle/endgame overlay (Command Tent, casualty or
     // endgame report, objectives briefing) is open over the battle.
     bool overlayOpen() const { return overlay_ != nullptr; }
-    // Stage 39: the battle's grade from openEndgameReport (the human's perspective); nullopt until the
+    // Stage 39: the battle's grade from openEndgameReport, from endSide()'s perspective; nullopt until the
     // battle ends. Lane A's headless driver (#176) reads it.
     const std::optional<BattleGrade>& endGrade() const { return endGrade_; }
+    // The side the grade is from (resultSideFlag() at the end), valid once endGrade() is set.
+    int endSide() const { return endSide_; }
     // Stage 40: the ended battle as the campaign parks it at the result screen's second click
     // (pins-interlude §1): the state, a copy of the gameplay Rng, and the hospital pass's inputs from
     // this battle's scenario. The headless driver (#176) parks the same.
@@ -482,6 +484,14 @@ private:
     // (4bf856..4bf864), the load's first one included. The Armory, the day music and the two menu
     // gates below key on it (pins-s48-shell.md §1).
     int campaignSideFlag() const { return hotseat() ? model_.state.currentSide : model_.playerSide; }
+    // g_CampaignSideFlag when the result screen (0042d020, 004306e0, 00430fc0) reads it. Every end runs
+    // 004c0800 from 004bf710 with the second-half player current and the flag written: 004c0750 (4bf80f)
+    // only in the 0x3a1 arm, before the flip; 4bf88a only after the 0x3a0 arm's flip (4bf7f0/4bf7f7) and the
+    // flag write (4bf864), since after a 0x3a1 advance 004c0750 has just found both sides alive. So in
+    // hotseat it is the second-half player whoever ended the battle, which campaignSideFlag() at the port's
+    // own end points (a first half's End Turn or board exit, before any flip) is not (#259;
+    // pins-s53-result.md §1).
+    int resultSideFlag() const { return hotseat() ? 1 - model_.state.firstPlayer : model_.playerSide; }
     // Menu commands 0x9c74 Command Tent (004d03b0, 4d0a7e..4d0a9b, #246) and 0x9cd8 Weapon Purchase
     // (4d22f3: 00486980(1), 486980..486994): g_CampaignSideFlag == g_CurrentPlayer, then 004869b0(1)
     // (panelClicksRefused, deviation 30). So they open on the human's half only vs the AI, on the
@@ -632,7 +642,8 @@ private:
     // WM_CREATE runs 00430da0, after the 651 save) and its second click continues the campaign;
     // standalone, the second click returns to the main menu.
     void openResultScreen(AppContext& ctx);
-    // Sets endGrade_/endTotalTurns_ for `end` (00430da0's grade, the human's perspective).
+    // Sets endSide_ (resultSideFlag()) and endGrade_/endTotalTurns_ for `end` (00430da0's grade, from
+    // endSide_'s perspective, which the result screen's art, music, cursor and text key on).
     // Stage 42: also endYearIndex_, the Armory's year at this turn (yearIndexAtTurn).
     void gradeBattle(const GameDataPaths& paths, const BattleEndResult& end, int totalTurns);
     // The campaign record of the graded battle (endGrade_ must be set).
@@ -654,8 +665,9 @@ private:
     // openNextModal(). Shared by enter() (turn 1's opening modal, an
     // EndHalfResult{} default -- no arrivals possible before any half has
     // run, so the queue is just the one handover message) and endTurn()
-    // (every subsequent half). The half-start rally sweep's 00497760 notices (sweepRoutNotices_) go
-    // between (2) and (3): the sweep runs after the flip and before the new side's arrivals (#80).
+    // (every subsequent half). The half-start rally sweep's flights (sweepRoutFlights_: voice and camera)
+    // and 00497760 notices (sweepRoutNotices_) go between (2) and (3): the sweep runs after the handover
+    // and before the new side's arrivals (#80, #261).
     // When the sweep emptied the new side (`result.battleEnd`, #83) there is no (3): the queue (the
     // handover only on a human half, #236) opens the endgame report when dismissed, or the report
     // opens at once when it is empty.
@@ -680,6 +692,11 @@ private:
     // lastQueuedModalMessage_ (the test seam) whenever the popped message is
     // not the cached handover text.
     void openNextModal();
+    // Presents and pops the flight entries at modalQueue_'s front (#261), so the queue's front is a box
+    // or the queue is empty. A flight entry is never first in a sequence (the handover or the ending
+    // side's arrivals precede it) except on a sweep end with no handover, so the two callers are the box's
+    // dismissal (onTurnModalDismissed) and that sweep end (beginHalfModalSequence).
+    void runQueuedFlights();
 
     // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
     // input_.prepareRestModal() (Task 10 Step 0's extraction) validates the
@@ -1017,11 +1034,16 @@ private:
     // the tail `modalQueuePurpose_` selects instead of opening a modal.
     // An entry may carry a title (00483e50's title argument, e.g. 00497760's 382 "NOTICE" and 383
     // "WARNING"); an empty title keeps the untitled layout.
+    // An entry with `flights` and no text is not a box: the half-start sweep's flights (#261), presented
+    // when the box before it is dismissed (runQueuedFlights).
     struct QueuedModal {
         std::string text;
         std::string title;
+        std::vector<RoutFlight> flights;
         QueuedModal(std::string t, std::string ti = {}) : text(std::move(t)), title(std::move(ti)) {}
         QueuedModal(const char* t) : text(t) {}
+        explicit QueuedModal(std::vector<RoutFlight> f) : flights(std::move(f)) {}
+        bool isFlights() const { return !flights.empty(); }
     };
     std::deque<QueuedModal> modalQueue_;
     // Stage 6 Task 10 Commit D: which drain tail openNextModal() runs once
@@ -1039,6 +1061,8 @@ private:
     // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by
     // finishEndTurn's sweep hook for the half's modal sequence.
     std::vector<RoutNotice> sweepRoutNotices_;
+    // Its flights (RoutedRallyResult::routFlights), queued behind the handover with the notices (#261).
+    std::vector<RoutFlight> sweepRoutFlights_;
     std::optional<BattleEndResult> pendingSweepBattleEnd_;
     // Pass-4 item 3: the aligned ModalTable for the TERMINAL (result) modal of a
     // kAttackResult sequence -- presentAttackResult builds it, and openNextModal
@@ -1093,6 +1117,7 @@ private:
     int endTotalTurns_ = 1;
     int endYearIndex_ = 0;
     EarlyFinish endEarlyFinish_ = EarlyFinish::kNotEarly;  // gradeBattle's, for settleCapturedWeapons
+    int endSide_ = 0;  // gradeBattle's resultSideFlag(): the grade's side, and the result screen's
     bool campaignRecorded_ = false;
     bool capturedWeaponsSettled_ = false;  // 00430da0's tail, once per battle (openResultScreen)
     CampaignCalls campaignCalls_ = defaultCampaignCalls();

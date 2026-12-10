@@ -63,9 +63,10 @@ struct ReportInputs {
     std::string endingTime;
     std::string endingDate;
 
-    // The graded SIDE (0=Confederate, 1=Union) -- the player's own
-    // perspective. Selects the endgame win/defeat backdrop art; the row
-    // VALUES stay per-side ([0]=Conf, [1]=Union) regardless.
+    // The graded side (0=Confederate, 1=Union): g_CampaignSideFlag at the
+    // battle's end (BattleScreen::resultSideFlag). Endgame only: selects the
+    // win/defeat art, music and cursor; the row values stay per-side
+    // ([0]=Conf, [1]=Union) regardless.
     int side = 0;
 
     // Endgame only: the graded outcome from turn.h's computeBattleOutcome. Its
@@ -115,9 +116,10 @@ public:
     bool dismissed() const { return dismissed_; }
     // True while the report text is drawn: always for the mid-battle report, stage 2 for the endgame.
     bool showsReport() const { return inputs_.mode == ReportMode::kMidBattle || dismissClicks_ >= 1; }
+    const ReportInputs& inputs() const { return inputs_; }
 
     // The backdrop LBM. Mid-battle: GAMEOVER.LBM (0042cdd0, D4, #182). Endgame:
-    // the outcome art 0042d020 picks by the human's side and the outcome (pins-screens.md §2.2), with
+    // the outcome art 0042d020 picks by g_CampaignSideFlag and the outcome (pins-screens.md §2.2), with
     // the "2" suffix (00474f20 + "2.lbm", 0x4f0ee0) for stage 2. Static so a test can assert the
     // selection without loading the art.
     static std::string backdropArtName(ReportMode mode, const std::optional<BattleGrade>& grade, int side,
@@ -129,7 +131,7 @@ public:
     // (0042d020 WM_CREATE, pins-screens.md §2.2), resolved through SpriteCursor::frameForCursorId; the
     // casualty report's hand (frame 0).
     static int cursorFrame(ReportMode mode, const std::optional<BattleGrade>& grade, int side);
-    // The cursor id [0x583b40] for a Confederate-relative outcome (1..5, 3 a draw) and the human's side
+    // The cursor id [0x583b40] for a Confederate-relative outcome (1..5, 3 a draw) and the side
     // (g_CampaignSideFlag), shared by the result screen (0042d020) and the campaign end (004019b0).
     static int resultCursorId(int outcome, int side);
     // The bottom-right `done` button (gameplay.md §4/§11). Reuses the shared
