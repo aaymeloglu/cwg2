@@ -322,8 +322,7 @@ struct MeleeExchange {
                                                in.rolls, /*sameSide=*/false);
                 defenderOutcome[i] = r.slotOutcome;
                 result.supplyCaptured[0] += r.morale.supplyCaptured;  // counter 0: 6026cc
-                result.defenderRetreated = result.defenderRetreated || r.morale.retreat.retreated;
-                result.defenderDestroyed = result.defenderDestroyed || r.morale.retreat.destroyed;
+                recordDefenderRetreat(result, d, r.morale.retreat);
                 kind = r.morale.kind;
                 retreatHex = r.morale.retreatHexId;
                 trapped = r.morale.retreat.destroyed;

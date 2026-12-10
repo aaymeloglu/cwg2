@@ -911,6 +911,7 @@ TEST_CASE("00462190 reads each unit's men before the port's early removal: a tra
         REQUIRE(r.ok);
         REQUIRE(r.defenderTrappedDestroyed);
         REQUIRE(r.defenderSlotOutcome[0] == 5);
+        CHECK(r.retreatMoves.empty());  // #235: trapped, so no 0044d710 move and no Rout voice
         const auto [held, zeroed] = expect(before, model.state, r, 0, 1, meleeSlotOutcomeKind(r.attackerSlotOutcome),
                                            CombatOutcomeKind::kSurrenderDestroy);
         REQUIRE(held.defenderDelta != zeroed.defenderDelta);

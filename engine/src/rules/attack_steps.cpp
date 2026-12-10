@@ -108,6 +108,12 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
     return hexDistance(shooter.hexId, state.units[size_t(targetIdx)].hexId) <= defenderReach;
 }
 
+void recordDefenderRetreat(AttackResult& result, int unitIdx, const RetreatResolution& retreat) {
+    result.defenderRetreated = result.defenderRetreated || retreat.retreated;
+    result.defenderDestroyed = result.defenderDestroyed || retreat.destroyed;
+    if (retreat.retreated) result.retreatMoves.push_back(unitIdx);
+}
+
 bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
                       const std::optional<RoutFlightResult>& flight) {
     if (!flight) return false;
@@ -143,8 +149,7 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
             resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
                                  coverRearState, routCheckRuns, /*sameSide=*/result.friendlyFire, lifted);
         result.supplyCaptured[0] += morale.supplyCaptured;  // counter 0: 6026cc
-        result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
-        result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
+        recordDefenderRetreat(result, defenderIdx, morale.retreat);
         thisOutcomeKind = morale.kind;
         thisRetreatHex = morale.retreatHexId;
         thisTrappedDestroyed = morale.retreat.destroyed;

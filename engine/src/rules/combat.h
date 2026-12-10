@@ -1000,6 +1000,9 @@ struct AttackResult {
     std::vector<RoutNotice> routNotices;
     // One entry per 00497760 call, in call order (presentation).
     std::vector<RoutFlight> routFlights;
+    // The defenders 00498be0's found branch moved this attack, in call order: its 0044d710 runs 0045c1e0
+    // with fleeing_unit 1 (44d783), which plays the Rout voice (45c3e0..45c3f3; #235). Presentation.
+    std::vector<int> retreatMoves;
     // count of leader-casualty rolls that landed at all, INCLUDING the 61-99
     // "no effect, no notice" band (combat.md's leader-replacement section) --
     // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS

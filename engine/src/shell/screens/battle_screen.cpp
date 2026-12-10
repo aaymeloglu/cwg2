@@ -1177,7 +1177,12 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // finalizeAttack (battle_screen_input.cpp, BEFORE this call), and this
     // runs before any modal is queued below (av.md's own sound-then-clips-
     // then-modal ordering, av.md's video-mode contract).
-    // The flights run inside the wrappers, before 0048e740/the wrapper tail plays the queued clips.
+    // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
+    // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d783): the Rout voice
+    // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
+    // path has more than one entry (45c37f: a move to another hex; the port computes no path). Port bound:
+    // across several defender slots the moves' voices all come before the flights', not interleaved per slot.
+    for (const int unitIdx : result.retreatMoves) input_.playUnitVoice(unitIdx, SoundFxAction::kRout);
     presentRoutFlights(result.routFlights);
     playCombatClips(ctx, result);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's

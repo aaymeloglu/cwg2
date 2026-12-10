@@ -2314,6 +2314,18 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     r.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
     s.presentAttackResult(h.ctx, r);
     CHECK(voices() == 3);
+
+    // #235: 00498be0's retreat move is 0045c1e0 with fleeing_unit 1 (44d783): the Rout voice (45c3e0..45c3f3)
+    // for each defender it moved, a routed one again for its flight.
+    AttackResult moved;
+    moved.ok = true;
+    moved.defenderCasualties = 1;
+    moved.retreatMoves = {1};
+    s.presentAttackResult(h.ctx, moved);
+    CHECK(voices() == 4);
+    moved.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507}};
+    s.presentAttackResult(h.ctx, moved);
+    CHECK(voices() == 6);
 }
 
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
