@@ -19,9 +19,11 @@ button messages (0x201..0x209 as `==`/`<` compares, `case` labels, and `switch (
 | `004b1910` message box | 0x201, 0x202 |
 | every other window procedure (about 35, incl. `004015f0`, `00404510`, `00431240`, `004cac30`, `004caeb0`, `0042d020`, `0048fb20`) | 0x201 at most |
 
-- **M1.** No function (the 2422 decompiled, which include every promoted window and dialog procedure) compares with or switches on 0x207, 0x208 or 0x209 (WM_MBUTTON*). The only hits for
-  those values in the decomp are an assert line number (`00434230`) and a string registration table
-  (`0041a570`). A raw scan of the text section for `cmp`/`sub`/`add` immediates 0x207..0x209 finds only stack
+- **M1.** No function (the 2422 decompiled, which include every promoted window and dialog procedure) compares with or switches on 0x207, 0x208 or 0x209 (WM_MBUTTON*). The other hits for
+  those values in the decomp are an assert line number (`00434230`), a string registration table
+  (`0041a570`), PeekMessage(0x200, 0x209) bounds in the drains `00486e70` and `004a8f30` (the minimap
+  box-button loop, which discards everything until 0x202), and return codes 0x207..0x209 in
+  input_PickUnitAtPixel `00417870` (corrected by the Stage 52 audit). A raw scan of the text section for `cmp`/`sub`/`add` immediates 0x207..0x209 finds only stack
   adjustments. So a middle press or release goes to DefWindowProc everywhere and does nothing. Port:
   `mouseButtonEvent` (input_util) drops middle, X1 and X2 for the app loop and the movie skip poll.
 - **M2.** 0x205 (WM_RBUTTONUP) is handled nowhere except `00419110`, which swallows it. No original

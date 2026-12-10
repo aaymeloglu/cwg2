@@ -49,8 +49,8 @@ void drawParagraph(IndexedFramebuffer& fb, const FontAtlas& font,
                    const Rect& panel, const std::string& text, uint8_t ink,
                    int hInset) {
     const int maxW = panel.w - 2 * hInset;
-    // Greedy word wrap. Splitting on any whitespace also folds the source's own
-    // line breaks and the runs of spaces a verbatim description= concatenation carries into a clean reflow.
+    // Greedy word wrap. Splitting on any whitespace folds runs of spaces to one, which
+    // the original's 004d5cb0 painter does not: it keeps them (#293).
     std::vector<std::string> lines;
     std::istringstream iss(text);
     std::string word, cur;
