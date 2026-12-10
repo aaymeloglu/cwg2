@@ -1,0 +1,129 @@
+# Temporary trace instrumentation for attribute_s51.py (git apply on top of the Stage 51 lane A commits; not for merge).
+diff --git a/engine/src/rules/movement_cost.cpp b/engine/src/rules/movement_cost.cpp
+index 8877897..d695f46 100644
+--- a/engine/src/rules/movement_cost.cpp
++++ b/engine/src/rules/movement_cost.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>  // S51TRACE
+ #include "rules/movement.h"
+ 
+ #include <array>
+@@ -285,7 +286,9 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
+         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);
+     // 00414e30's legality with fourth argument 0: the hexside test (#232), then 00415680 on Move, its range
+     // and its coast ladder (#258).
+-    if (!stepAdmits(unit, unitTypes, map, fromHexId, toHexId, s)) return kBlockedMoveCost;
++    static const bool kOld = std::getenv("CWG2_S51_OLD") != nullptr;  // S51TRACE
++    if (kOld ? !(hexsideAdmits(unit, unitTypes, map, fromHexId, toHexId) && rangeAdmits(s))  // S51TRACE
++             : !stepAdmits(unit, unitTypes, map, fromHexId, toHexId, s)) return kBlockedMoveCost;  // S51TRACE
+     const int seed = s.total;  // in 1..19
+ 
+     // The road loop (#233), shared with fleeStepCost.
+diff --git a/engine/src/rules/movement_flow.cpp b/engine/src/rules/movement_flow.cpp
+index d6e5641..e2ef5c6 100644
+--- a/engine/src/rules/movement_flow.cpp
++++ b/engine/src/rules/movement_flow.cpp
+@@ -1,3 +1,5 @@
++#include <cstdio>  // S51TRACE
++#include <cstdlib>  // S51TRACE
+ #include "rules/movement.h"
+ 
+ #include <algorithm>
+@@ -343,6 +345,15 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
+     entry.originOrderBefore = state.unitsAt(entry.before.hexId);
+ 
+     const BattleUnit& unit = state.units[size_t(unitIdx)];
++    if (std::getenv("CWG2_S51_TRACE")) {  // S51TRACE
++        std::fprintf(stderr, "MOVE t%d s%d u%d %d", state.turn, state.currentSide, unitIdx, unit.hexId);
++        for (const int h : preview.path)
++            std::fprintf(stderr, " %d%s", h,
++                         arrivalTerrainAdmits(unit, unitTypes, map, tileInfo, terrFx, transFx, h) ? "" : "!LADDER"),
++                std::fprintf(stderr, "(u12=%07d cls=%d)", hexAt(map, h) ? hexAt(map, h)->u12 : -1,
++                             unitClassOf(unit, unitTypes));
++        std::fprintf(stderr, "\n");
++    }
+     bool submitsN = false;
+     for (const int stepHex : preview.path)
+         submitsN |= takeStepHex(state, map, stepHex, unit.side, &entry.vpOwnerBefore);
+@@ -564,6 +575,7 @@ int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTable
+             }
+             state.stepUnit(unitIdx, to, tables.unitTypes);  // 0045cdd0 (45c6e6 / 45c884)
+             takeStepHex(state, tables.map, to, unit.side, nullptr);
++            if (retreat && std::getenv("CWG2_S51_TRACE")) std::fprintf(stderr, "RSTEP %d u12=%07d vp0=%d vp1=%d dirFromPrev=%d\n", to, hexAt(tables.map, to)->u12, state.vpValueAt(tables.map, to, 0), state.vpValueAt(tables.map, to, 1), directionToward(to, from).value_or(-1));  // S51TRACE
+         }
+         from = to;
+     }
+diff --git a/engine/src/rules/retreat.cpp b/engine/src/rules/retreat.cpp
+index 361151e..9d410ff 100644
+--- a/engine/src/rules/retreat.cpp
++++ b/engine/src/rules/retreat.cpp
+@@ -1,3 +1,5 @@
++#include <cstdio>  // S51TRACE
++#include <cstdlib>  // S51TRACE
+ #include "rules/retreat.h"
+ 
+ #include <algorithm>
+@@ -268,8 +270,27 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
+         // No VP capture: modal 0x76 needs useFlee 0. No path (n < 2, 45c37f): the unit stays, after the
+         // found-branch effects above, and the Rout voice (45c3e0, inside the n >= 2 arm) does not play.
+         const int origin = unit.hexId;
++        if (std::getenv("CWG2_S51_OLD266")) {  // S51TRACE
++            state.stepUnit(unitIdx, *hex, t.unitTypes);
++            refreshUnitMorale(state, unitIdx, t);
++            state.vpOwner[*hex] = unit.side;
++            result.walked = true;
++        } else {  // S51TRACE
++        const int mpBefore = unit.mp;  // S51TRACE
+         result.walked = walkFleePath(state, unitIdx, *hex, t, FleeAttackHexes{attackFromHex, targetHex},
+                                      FleeMode::kRetreat) != origin;
++        if (std::getenv("CWG2_S51_TRACE") && unitIdx == 98 && state.turn == 49)  // S51TRACE
++            std::fprintf(stderr, "COSTS direct %d via3417 %d + %d roadA %d roadB %d\n",
++                fleeStepCost(state, unitIdx, origin, *hex, 0, t, FleeMode::kRetreat).flee,
++                fleeStepCost(state, unitIdx, origin, 3417, 0, t, FleeMode::kRetreat).flee,
++                fleeStepCost(state, unitIdx, 3417, *hex, 0, t, FleeMode::kRetreat).flee,
++                hexAt(t.map, 3417)->roadCode, hexAt(t.map, 3518)->roadCode);  // S51TRACE
++        if (std::getenv("CWG2_S51_TRACE") && (unit.hexId != *hex || mpBefore != unit.mp))  // S51TRACE
++            std::fprintf(stderr, "RETREAT! t%d u%d %d found %d ended %d mp %d->%d\n", state.turn, unitIdx, origin,
++                         *hex, unit.hexId, mpBefore, unit.mp);
++        }  // S51TRACE
++        if (std::getenv("CWG2_S51_TRACE"))  // S51TRACE
++            std::fprintf(stderr, "RETREAT t%d u%d %d found %d\n", state.turn, unitIdx, origin, *hex);
+         result.retreated = true;
+         result.destinationHexId = *hex;
+         return result;
+diff --git a/engine/src/shell/screens/ai_turn_driver.cpp b/engine/src/shell/screens/ai_turn_driver.cpp
+index c18aa96..38d34b3 100644
+--- a/engine/src/shell/screens/ai_turn_driver.cpp
++++ b/engine/src/shell/screens/ai_turn_driver.cpp
+@@ -1,3 +1,7 @@
++#include <algorithm>  // S51TRACE
++#include <cstdio>  // S51TRACE
++#include <cstdlib>  // S51TRACE
++#include "rules/movement.h"  // S51TRACE
+ #include "shell/screens/ai_turn_driver.h"
+ 
+ #include <climits>
+@@ -279,6 +283,23 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
+     if (targetHex < 0 || targetHex == unit->hexId) return;  // no real target, or already there
+ 
+     if (!selected && !screen_.aiSelectUnit(unitIdx)) return;
++    if (std::getenv("CWG2_S51_TRACE")) {  // S51TRACE
++        const auto* rg = screen_.devMoveRangePtr();
++        int refused = 0;
++        if (rg && mapCtx_.map)
++            for (const auto& [h, c] : *rg)
++                if (!arrivalTerrainAdmits(*unit, unitTypes_, *mapCtx_.map, *mapCtx_.tileInfo, *mapCtx_.terrFx,
++                                          *mapCtx_.transFx, h)) ++refused;
++        std::fprintf(stderr, "AI t%d s%d u%d %d -> %d range=%zu refused=%d\n", state.turn, state.currentSide,
++                     unitIdx, unit->hexId, targetHex, rg ? rg->size() : 0, refused);
++        if (std::getenv("CWG2_S51_DUMP") && rg) {  // S51TRACE
++            std::vector<std::pair<int, int>> v(rg->begin(), rg->end());
++            std::sort(v.begin(), v.end());
++            std::fprintf(stderr, "RANGE");
++            for (const auto& [h, c] : v) std::fprintf(stderr, " %d:%d", h, c);
++            std::fprintf(stderr, "\n");
++        }
++    }
+ 
+     if (hexHasLiveEnemy(state, targetHex, unit->side)) {
+         // Wave 8 Task R pre-filter: skip a doomed attack instead of issuing

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Attribute a sweep difference (Stage 51 lane A). Runs one campaign/side up to its first diverging battle twice
-in a temporarily instrumented build (lines marked S51TRACE, not committed): once with the old rule (env OLDENV
+in a temporarily instrumented build (s51trace.patch beside this script, lines marked S51TRACE; apply it,
+build, run, then revert): once with the old rule (env OLDENV
 set) and once with the new, tracing every AI dispatch (with its move range) and every executed move or retreat.
 Reports the first differing trace line, the AI decision it belongs to, and how that decision's move range differs.
-Usage: attribute_s51.py OLDENV CAMPAIGN SIDE N"""
+OLDENV is CWG2_S51_OLD (moveCost without the ladder, #258) or CWG2_S51_OLD266 (the retreat steps straight
+to the found hex, #266). Usage: attribute_s51.py OLDENV CAMPAIGN SIDE N"""
 import os, re, subprocess, sys
 oldenv, camp, side, n = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 data = '/Users/aaymeloglu/git/cwg2/iso/CWG2DATA'
