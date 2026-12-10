@@ -4056,10 +4056,19 @@ TEST_CASE("#83: a rally-sweep delete that empties the new side routes finishEndT
     m.state.units[u].outcomeCode = kOutcomeRouted;
     m.state.units[u].stat9 = 1;
 
+    // The half start runs before the handover (4bfc9c's music among it): in hotseat the next tune is the
+    // Union's (#159, #236).
+    TempDir dir("s48_sweep_music");
+    MusicPlayer music(dir / "no-such-music-subdir");
+    music.seedPlaybackStateForTest("BONN.WAV", BattleScreen::battleMusicList(false, 0, MusicMode::Historical), 2, 0);
+    h.ctx.music = &music;
+
     s.handleEvent(h.ctx, UiEvent::ctrl('T'));      // end turn -> bulk-resupply modal
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm -> finishEndTurn -> endHalf -> sweep
     CHECK(m.state.units[u].outcomeCode == kOutcomeRemoved);
+    CHECK(music.playlist() == BattleScreen::battleMusicList(false, 1, MusicMode::Historical));
+    h.ctx.music = nullptr;
     // The Union's handover (4bfe9c, #236), then 00497760's no-path removal notice 167 (the swept side is
     // [0x4ed15c]'s), then the endgame report.
     REQUIRE(s.turnModalOpen());
