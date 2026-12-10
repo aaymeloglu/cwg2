@@ -50,7 +50,8 @@ and sfx 0x41b sit behind the silent twin, so never show from the buttons.
 - `004bc690` → `ui_ConsumeSupplyPool(unit, tier)`: 0x414 → cost 0, nothing written; else 0x410 also
   logs, `004bd870` cost, `004bda70` new supply; pool debited unconditionally.
 - `004bda70`'s only caller is `004bdc60`, so its "No with 2+ friendly neighbours grants Half" branch is
-  unreachable (port `resolveGrantTier` reaches it: To file).
+  unreachable. The port reached it through `resolveGrantTier`; fixed in this lane (`resolveTier` returns
+  first for No, as `004bdc60` does; the idle sweep 004c00b0 reaches 004bdc60 through 'R' too).
 
 ## P4. Engineer (class 2), the part left to #87
 Button: `004bbf30` alone (no routed/dug-in test), then 'D' flag 1 → `0044cda0` asks `004bb9d0`

@@ -2015,9 +2015,11 @@ DIFFERENT ORDERS, against DIFFERENT values:
 Net, real, shipped-game behavior at exactly 2 same-side neighbors: request
 Full → PRICED at Half's deficit but GRANTED Full's own target (a genuine
 bargain — the congestion check never fires for a Full request in the
-writer). Request Qrtr or No → PRICED at that cheap/free rate but GRANTED
+writer). Request Qrtr → PRICED at that cheap rate but GRANTED
 Half's own target anyway (an even better bargain — the writer's floor
-kicks in regardless of how little was asked for). Not previously surfaced
+kicks in regardless of how little was asked for). A No request never gets
+here: the only caller, `004bdc60`, skips both functions for `0x414`
+(corrected Stage 54; the port's `resolveTier` returns first for No). Not previously surfaced
 anywhere in this file — a genuinely new mechanic, and evidently not a
 clean "congestion is bad" rule at all: the two functions' checks were
 seemingly written independently and never reconciled by the original
@@ -3882,7 +3884,8 @@ A class-2 Dig In carries tier 0 with works flag 1 (4baed2..4baf22) and asks noth
 hand the tier to `ui_ConsumeSupplyPool` (`004bdc60`), which does nothing for `0x414` and otherwise
 debits `004bd870`'s cost and writes `004bda70`'s new supply. `004bda70` has no other caller, so its
 congestion branch that grants Half for a No request (`0x412 < param_2`) is unreachable. Port:
-`resupplyLadderAsked`, `BattleScreen::orderWithResupply`.
+`resupplyLadderAsked`, `BattleScreen::orderWithResupply`; `resolveTier` grants and charges nothing for
+No, for every caller (the Dig In and Rest appliers, the end-of-half sweep, the ladder's preview).
 
 **The ladder (`004bc930`).** Enter and Space are OK; there is no cancel. Its default rung is the last
 affordable rung with a nonzero cost in the order Over, No, Qrtr, Half, Full; when no rung qualifies it

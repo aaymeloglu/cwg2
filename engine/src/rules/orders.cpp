@@ -90,12 +90,13 @@ SupplyTier resolvePriceTier(SupplyTier requested, int current, int capacity, int
 // to Half; it does NOT touch Over/Full (0x412 < 0x410/0x411 is false).
 // ONLY AFTER that does the Over-downgrade run: `if ((iVar4 == 0x410) &&
 // (iVar1 < iVar2)) iVar4 = 0x411;`, on whatever the congestion step left.
+// (A No request never reaches this function: resolveTier returns first, as 004bdc60 does.)
 // Net divergence from the price fn: requesting Full with exactly 2
 // same-side neighbors prices at Half (resolvePriceTier caps it) but GRANTS
 // Full in full (this check never fires for a Full request) -- a real
 // "bargain" the shipped game has, not a bug this port invented; the
-// mirror case (requesting Qrtr/No with 2 neighbors) grants Half's target
-// while pricing at the cheap Qrtr/No rate -- an even better bargain.
+// mirror case (requesting Qrtr with 2 neighbors) grants Half's target
+// while pricing at the cheap Qrtr rate -- an even better bargain.
 SupplyTier resolveGrantTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
     SupplyTier eff = requested;
     if (friendlyNeighbors >= 3) {
@@ -141,6 +142,11 @@ ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int fr
     // was requested -- the one piece of this function genuinely shared
     // between the two originals.
     if (current >= capacity + 2) return {requested, requested, current, 0};
+    // ui_ConsumeSupplyPool (004bdc60), the only caller of both functions above, does nothing for a No
+    // request (0x414): no cost, no write. Every resupply reaches it (the Dig In and Rest appliers
+    // 004bc690 / 004bb760, and the idle sweep 004c00b0 through 'R'), so 004bda70's raise of a congested
+    // No to Half is unreachable and No grants nothing.
+    if (requested == SupplyTier::kNo) return {requested, requested, current, 0};
 
     const SupplyTier priceTier = resolvePriceTier(requested, current, capacity, friendlyNeighbors);
     const SupplyTier grantTier = resolveGrantTier(requested, current, capacity, friendlyNeighbors);

@@ -72,3 +72,6 @@ ai-move-tail-old-digin: killed by ai_turn_test.cpp
 baseline [stage54]: 18 test cases pass
 ai-no-dug-in-redirect: killed by ai_turn_test.cpp
 ai-move-tail-old-digin: killed by ai_turn_test.cpp
+== 2026-12-10 17:46 at bf39518: no-tier-reaches-grant
+baseline [stage54]: 19 test cases pass
+no-tier-reaches-grant: killed by orders_test.cpp

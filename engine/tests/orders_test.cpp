@@ -1126,8 +1126,8 @@ TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a Full request prices at H
     CHECK(spent == (5 * 4 * strength) / 8);
 }
 
-TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a No-Supply request still PRICES at "
-         "No Supply's own (free) rate but GRANTS Half's target -- the mirror asymmetry") {
+TEST_CASE("applyRest: a No-Supply request grants nothing, even with EXACTLY 2 same-side neighbors "
+          "[RE 004bdc60 skips 0x414; 004bda70's raise to Half is unreachable]", "[stage54]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -1148,12 +1148,7 @@ TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a No-Supply request still 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
                                     SupplyTier::kNo, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
-    // GRANTED Half's own target (capacity>>1 = 4) even though No Supply was
-    // requested -- resolveGrantTier's own citation: `0x412 < param_2` is
-    // true for No(0x414), raising the grant floor to Half when congested.
-    CHECK(st.units[0].supply == 4);
-    // PRICED at No Supply's own rate (deficit forced to 0 -- resolvePriceTier
-    // never re-checks Qrtr/No against the congestion cap) -- free.
+    CHECK(st.units[0].supply == 0);
     CHECK(st.supplyPool[0] == 10000);
 }
 

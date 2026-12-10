@@ -36,6 +36,7 @@ FLIPPED = "unit->formation == 1 ? 0 : 1, unitTypes_"
 FLIP = "    if (otherFormationDigs && screen_.devIssueFormationToggle().ok) return;\n"
 REST_TAIL = "    if (otherFormationDigs && screen_.devIssueFormationToggle().ok) return;\n    screen_.devIssueRest(ctx, SupplyTier::kFull);\n"
 MOVE_TAIL = "    if (screen_.aiSelectUnit(unitIdx)) issueDigInOrder(ctx, unitIdx);\n}"
+NO_TIER = "    if (requested == SupplyTier::kNo) return {requested, requested, current, 0};\n"
 ZONE = "                            : command == menu_cmd::kRestAndResupply ? BattleHud::kRestButtonIndex\n"
 
 MUTANTS = {
@@ -61,6 +62,8 @@ MUTANTS = {
     "no-d-key": (F, [(BATTLE, D_KEY, "")]),
     "menu-ai-half": (F, [(BATTLE, MENU_GUARD, MENU_GUARD.replace("aiControlsCurrentSide() || ", ""))]),
     "menu-rest-digs-in": (F, [(BATTLE, ZONE, ZONE.replace("kRestButtonIndex", "kDigInButtonIndex"))]),
+    # to-file 2: a No request grants nothing (004bdc60 skips 0x414)
+    "no-tier-reaches-grant": (F, [(ORDERS, NO_TIER, "")]),
     # ruling (b): the AI's action-4 chain (00475b00 case 4, 00476e60 case 4)
     "ai-no-dug-in-redirect": (F, [(DRIVER, REDIRECT, "    if (false) {  // 00475b00 case 4")]),
     "ai-flip-tests-own-formation": (F, [(DRIVER, FLIPPED, "unit->formation, unitTypes_")]),
