@@ -535,8 +535,9 @@ public:
     // 0045c1e0's walk voice (#262): 45c3f3 plays the Movement (0) or, for a fleeing unit, the Rout (2) row
     // with loop count 0 (45c3e8, 004af510 -> AIL_set_sample_loop_count), so it repeats until 004af080 ends
     // it with the walk (45cb64, or 45c9ed before the board-exit modal). The port also bounds it at `steps`
-    // x kMoveStepSeconds, the walk's length here: a walk the port snaps (a retreat move, a flight) still
-    // sounds for as long as its steps take, and no voice outlives its walk. Counted as playUnitVoice.
+    // x kMoveStepSeconds: the port's own step time standing in for 0045c1e0's animated walk, whose per-hex
+    // time is the move-speed slider's (pins-s53-move.md V6). So a walk the port snaps (a retreat move, a
+    // flight) still sounds for its steps, and no voice outlives its walk. Counted as playUnitVoice.
     // Returns the file started, for stopWalkVoice.
     std::optional<std::string> startWalkVoice(int unitIdx, SoundFxAction action, size_t steps);
     void stopWalkVoice(const std::optional<std::string>& wav);

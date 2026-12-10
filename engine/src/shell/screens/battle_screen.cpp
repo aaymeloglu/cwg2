@@ -1306,7 +1306,14 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
     // path has more than one entry (45c37f: a move to another hex). 0044d710 has no centre before the walk.
     // Port bound: across several defender slots the moves come before the flights, not interleaved per slot.
-    for (const RetreatMove& move : result.retreatMoves) presentFleeWalk(move.unitIdx, move.hexes);
+    // The voice loops until 45cb64 ends it with the walk; the port bounds it at the stepped hexes (startWalkVoice).
+    // Each step that leaves the viewport re-centres on its hex before the unit steps in (45c68b / 45c829:
+    // 00451d30 and the 004b79b0 fog test; no fleeing or retreat-mode gate, #260). The port snaps the walk,
+    // so the re-centres run back to back.
+    for (const RetreatMove& move : result.retreatMoves) {
+        input_.startWalkVoice(move.unitIdx, SoundFxAction::kRout, move.hexes.size());
+        for (const int hexId : move.hexes) recenterCameraIfHexOutsideViewport(hexId);
+    }
     presentRoutFlights(result.routFlights);
     playCombatClips(ctx, result);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
@@ -1551,19 +1558,15 @@ void BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
         centerCameraOnHex(f.fromHexId);
         // 497d45..497d68: the executor runs only for a stop hex that is neither 99999 nor the unit's own.
         if (f.stopHexId == kNoFleeTarget || f.stopHexId == f.fromHexId) continue;
-        presentFleeWalk(f.unitIdx, f.hexes);
+        // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit
+        // is visible (004b79b0; every unit is, in the port's no-fog model), looped until 45cb64 ends it with
+        // the walk; the port bounds it at the flight's steps (startWalkVoice).
+        input_.startWalkVoice(f.unitIdx, SoundFxAction::kRout, size_t(f.steps));
+        // The executor re-centres on every step that leaves the viewport. Port bound: RoutFlight keeps the
+        // end hex, not the walked path, so only the end hex is tested; the port snaps an automatic move
+        // (retreats and arrivals too) rather than animating it.
+        recenterCameraIfHexOutsideViewport(f.toHexId);
     }
-}
-
-void BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
-    // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit is
-    // visible (004b79b0; every unit is, in the port's no-fog model). It loops until 45cb64 ends it with the
-    // walk, which the port bounds at the stepped hexes' length (startWalkVoice).
-    input_.startWalkVoice(unitIdx, SoundFxAction::kRout, hexes.size());
-    // Each step that leaves the viewport re-centres on its hex before the unit steps in (45c68b / 45c829:
-    // 00451d30 and the 004b79b0 fog test; no fleeing or retreat-mode gate, #260). The port snaps the walk
-    // rather than animating it, so the re-centres run back to back.
-    for (const int hexId : hexes) recenterCameraIfHexOutsideViewport(hexId);
 }
 
 void BattleScreen::endMoveAnimation() {

@@ -191,7 +191,9 @@ stop branch on the dead `0x3e9..` ids, so Stage 38's reading of it as "the movem
 Port: `SfxPlayer::playLooped`/`stop` (keyed by filename, not row id) and
 `BattleScreenInput::startWalkVoice`/`stopWalkVoice`. The M order's voice ends with its animation
 (`BattleScreen::endMoveAnimation`). The port snaps retreat moves and flights, so their voice is bounded
-at stepped hexes x `kMoveStepSeconds` (`presentFleeWalk`). Pins: `re/export/stage53-evidence/pins-s53-move.md`.
+at stepped hexes x `kMoveStepSeconds` (`RetreatMove::hexes`, `RoutFlight::steps`): the port's own step
+time standing in for the animated walk, whose per-hex time is 15-16 frames x the move-speed slider
+`[0x5f3df3]` ms (`004c4d00`). Coordinator ruling, Stage 53: loop plus stop, and this bound. Pins: `re/export/stage53-evidence/pins-s53-move.md`.
 
 **`FUN_004b79b0`'s predicate** (gates the move/rout voice above) — read
 directly from its own decompiled body, not the `alive/selectable` framing

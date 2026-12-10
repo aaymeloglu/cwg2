@@ -286,8 +286,11 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     // #165) at its default 1, and the fog test (4b76f6..4b772c) as passing.
     refreshUnitMorale(state, unitIdx, t);
     // 497d68: 0045c1e0(unit, stop, 0, 1, 0) re-floods from the flight MP and walks its own path to the stop.
-    if (stop != kNoFleeTarget && stop != unit.hexId)
-        walkFleePath(state, unitIdx, stop, t, attack, FleeMode::kRoutFlight, &out.record.hexes);  // 497d68
+    if (stop != kNoFleeTarget && stop != unit.hexId) {
+        std::vector<int> stepped;
+        walkFleePath(state, unitIdx, stop, t, attack, FleeMode::kRoutFlight, &stepped);  // 497d68
+        out.record.steps = int(stepped.size());
+    }
     unit.attackedFromDir = {};  // 004946c0 (497d71)
     if (attack) {
         // 497d98..497dad: the whole supply to the enemy, not gated on [0x4f9ef8].

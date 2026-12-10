@@ -25,10 +25,10 @@ NO_ANSWER = "is a stop of the dead 0x3e9.. ids (av.md).\n        closeOrder(pend
 END_STEP = "        if (moveAnim_->step >= moveAnim_->path.size()) endMoveAnimation();\n"
 UNDO = "    endMoveAnimation();  // a stale in-flight animation would reference a reverted state\n"
 EXITED = "    endMoveAnimation();  // its unit has left the board\n"
-FOLLOW = "    for (const int hexId : hexes) recenterCameraIfHexOutsideViewport(hexId);\n"
-RETREATS = "    for (const RetreatMove& move : result.retreatMoves) presentFleeWalk(move.unitIdx, move.hexes);\n"
+RETREATS = "    for (const RetreatMove& move : result.retreatMoves) {\n"
+RETREAT_FOLLOW = "        for (const int hexId : move.hexes) recenterCameraIfHexOutsideViewport(hexId);\n"
 STEPPED = "            if (stepped) stepped->push_back(to);\n"
-FLIGHT_WALK = "        walkFleePath(state, unitIdx, stop, t, attack, FleeMode::kRoutFlight, &out.record.hexes);  // 497d68\n"
+FLIGHT_WALK = "        out.record.steps = int(stepped.size());\n"
 
 MUTANTS = {
     # #262: the bound is the walk's steps; the loop wraps; the stop reaches the player
@@ -43,12 +43,12 @@ MUTANTS = {
     # #262 (V5): No plays nothing after the board-exit modal (Stage 38's held voice)
     "exit-no-replays-voice": (FB, [(INPUT, NO_ANSWER, NO_ANSWER.replace("        closeOrder", "        playUnitVoice(pending.unitIdx, SoundFxAction::kMovement);\n        closeOrder"))]),
     # #260: each stepped hex is tested, not only the last; no centre before the walk
-    "follow-end-hex-only": (F, [(BATTLE, FOLLOW, "    if (!hexes.empty()) recenterCameraIfHexOutsideViewport(hexes.back());\n")]),
-    "retreat-centres-first": (F, [(BATTLE, RETREATS, "    for (const RetreatMove& move : result.retreatMoves) {\n        centerCameraOnHex(model_.state.units[size_t(move.unitIdx)].hexId);\n        presentFleeWalk(move.unitIdx, move.hexes);\n    }\n")]),
-    "retreat-no-follow": (F, [(BATTLE, RETREATS, "    for (const RetreatMove& move : result.retreatMoves) presentFleeWalk(move.unitIdx, {});\n")]),
+    "follow-end-hex-only": (F, [(BATTLE, RETREAT_FOLLOW, "        if (!move.hexes.empty()) recenterCameraIfHexOutsideViewport(move.hexes.back());\n")]),
+    "retreat-centres-first": (F, [(BATTLE, RETREATS, RETREATS + "        centerCameraOnHex(model_.state.units[size_t(move.unitIdx)].hexId);\n")]),
+    "retreat-no-follow": (F, [(BATTLE, RETREAT_FOLLOW, "")]),
     # #260 #262: the stepped hexes are recorded for the retreat and the flight
     "walk-records-nothing": (FR, [(FLOW, STEPPED, "")]),
-    "flight-records-nothing": (FR, [(ROUT, FLIGHT_WALK, FLIGHT_WALK.replace(", &out.record.hexes", ""))]),
+    "flight-records-nothing": (FR, [(ROUT, FLIGHT_WALK, "        out.record.steps = 0;\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

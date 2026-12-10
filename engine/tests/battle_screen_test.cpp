@@ -2333,11 +2333,11 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     CHECK(voices() == 0);
 
     // The executor ran: the voice once, and the camera follows a walk that leaves the view.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, far, far, {far}}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, far, far}});
     CHECK(voices() == 1);
     CHECK(scroll() == onFar);
     // ... and stays put for a walk that ends inside it.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, 506, 506, {506}}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, 506, 506}});
     CHECK(voices() == 2);
     CHECK(scroll() == onStart);
 
@@ -2414,7 +2414,7 @@ TEST_CASE("#262: a retreat move's and a flight's Rout voice is bounded at their 
     CHECK(voice->first == "Inf_Rt.wav");
     CHECK(voice->second == 3 * kMoveStepSeconds);
 
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, 505, 507, 507, {506, 507}}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, 505, 507, 507, 2}});
     voice = BattleScreenTestApi::devLastWalkVoice(s);
     REQUIRE(voice);
     CHECK(voice->second == 2 * kMoveStepSeconds);
