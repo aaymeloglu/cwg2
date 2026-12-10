@@ -507,9 +507,15 @@ Other differences between the two reports: 0x3dc uses the fonts `[0x5f4128]`/`[0
 `[0x5f2904]`/`[0x5e05fc]` (`4306ff..43071f`). Only 0x3d7 draws the outcome sentence, at y `0x46` (`430b93..430c4b`,
 picked by `outcome` and `g_CampaignSideFlag`), and it stores `outcome` to `g_BattleOutcome` (`430c53`).
 
-**Port status, for the open items.** Men Deserted and Men Surrendered: the port's report reads
-`LossTotals::deserted` / `eliminated`, which the notes once tied to the `0x5e066c` and `0x5f4184` pairs. The
-original reads `0x7d0f90` / `0x7d0f98`; which port tally matches each is #227. Ending Time: the port omits the row
+**Men Deserted and Men Surrendered** (Stage 51, #227; `re/export/stage51-evidence/pins-s51-reports.md` §1). The
+trapped branch of `00498be0` tests `004748a0([0x519e70], [0x519e74])` (`498d0a`): with the attack from an adjacent
+hex it shows string 31 and adds the unit's men to Surrendered (`498d4b`), otherwise string 33 and Deserted
+(`498dbd`). `00497760`'s no-path removal runs only with g_AttackInProgress `[0x4f2794]` clear (`497b38`), so its
+test at `497bcd` always takes the Deserted add (`497c03`) and the Surrendered add (`497be8`) is dead. The port
+keeps the pairs in `LossTotals::deserted` (Deserted) and `LossTotals::eliminated` (Surrendered); the older
+`0x5e066c` / `0x5f4184` ties were wrong.
+
+**Port status, for the open items.** Ending Time: the port omits the row
 (T15-BACKLOG below). The older `_DAT_005f416c`/`4174` combined leader tally (`combat_CheckForAndReplaceLeader`
 `00423ee0`, combat.md "Leader replacement") feeds no report row.
 

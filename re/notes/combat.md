@@ -1221,6 +1221,10 @@ different things and coexist:
    from set 3's "Men Surrendered"-feeding elimination tally, even though
    both surrender and desertion share one trigger function (below).
 
+**Correction (Stage 51, #227):** sets 3 and 4 feed no report row. The casualty report's Men Deserted and Men
+Surrendered rows read `0x7d0f90` and `0x7d0f98`, written by `00498be0`'s trapped branch and `00497760`'s no-path
+removal (state.md report table, "Men Deserted and Men Surrendered").
+
 So: set 1 = this-attack role totals (rowed), set 2 = per-side battle report
 totals (killed/wounded, ANSWERED), set 3 = per-side "units wiped out"
 subset of set 2 that ALSO catches surrendered units, set 4 = per-side

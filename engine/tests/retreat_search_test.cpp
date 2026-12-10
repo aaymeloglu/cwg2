@@ -1303,3 +1303,23 @@ TEST_CASE("A retreat onto an enemy-owned empty hex takes its ownership and award
     CHECK(b.state.vpAccrued == std::array<int, 2>{0, 0});
     CHECK(b.state.vpHexValue == std::array<int, 2>{0, 0});
 }
+
+TEST_CASE("00498be0 trapped branch: the men go to Men Surrendered from an adjacent attack hex, else to Men "
+          "Deserted (004748a0 at 498d0a; 498d4b / 498dbd; #227)", "[stage51][retreat-search]") {
+    SECTION("adjacent attack hex: Men Surrendered (losses.eliminated)") {
+        SearchBoard b;
+        const int d = b.enclosedAt2020();
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(), kBeginnerNoLog);
+        REQUIRE(r.slotOutcome == 5);
+        CHECK(b.state.losses.eliminated == std::array<int, 2>{0, 100});
+        CHECK(b.state.losses.deserted == std::array<int, 2>{});
+    }
+    SECTION("attack hex two hexes off (ranged fire): Men Deserted (losses.deserted)") {
+        SearchBoard b;
+        const int d = b.enclosedAt2020();
+        const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2018, 2020, b.tables(), kBeginnerNoLog);
+        REQUIRE(r.slotOutcome == 5);
+        CHECK(b.state.losses.deserted == std::array<int, 2>{0, 100});
+        CHECK(b.state.losses.eliminated == std::array<int, 2>{});
+    }
+}
