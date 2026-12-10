@@ -312,7 +312,7 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
         submitsN |= takeStepHex(state, map, stepHex, unit.side, &entry.vpOwnerBefore);
 
     state.units[size_t(unitIdx)].mp = preview.resultMp;
-    state.moveUnit(unitIdx, preview.destinationHexId);
+    state.stepUnit(unitIdx, preview.destinationHexId, unitTypes);  // 0045cdd0's place (0045d430)
     // BattleUnit::movedThisHalf's own citation (battle_state.h, Task 8.5):
     // gates the end-turn bulk-resupply pass.
     state.units[size_t(unitIdx)].movedThisHalf = true;
@@ -531,7 +531,7 @@ int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTable
         if (cost != 0) {
             if (unit.mp - cost < 0) break;
             unit.mp = mpAfterDebit(unit.mp, cost);
-            state.moveUnit(unitIdx, to);
+            state.stepUnit(unitIdx, to, tables.unitTypes);  // 0045cdd0 (45c6e6 / 45c884)
             takeStepHex(state, tables.map, to, unit.side, nullptr);
         }
         from = to;
