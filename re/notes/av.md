@@ -179,6 +179,20 @@ Action code 0–7 now has at least one confirmed live call site:
 | `FUN_00490430` (drlcmbt.c, combat lane — not renamed, out of this lane's ownership) | `(DAT_005e1730, 3, 1)` then `(DAT_005e1730, 7, 1)` (two symmetric branches) | 3=Attack, 7=ArtyShellImpact | long-range/artillery duel animation: draws a shell sprite from firer to target, plays Attack at the firing frame, then draws the impact tile and plays ArtyShellImpact |
 | `combat_DrlMoveUnitUpToBattleHex` (`00496490`) | same `(unit,3,1)` then `(unit,7,1)` pattern, twice | 3=Attack, 7=ArtyShellImpact | already named, combat.tsv |
 
+**The executor's walk voice and its stop (Stage 53, #262).** The `0045c1e0` row's third argument is
+0 (`45c3e8 push 0`), which `004af510` passes to `AIL_set_sample_loop_count`. In Miles, 0 repeats
+the sample until it is ended. It is the only `004aeff0` caller that does not pass 1, and `004af7c0`
+sets a count of 1 before `AIL_end_sample`. So the Movement or Rout voice loops for the whole walk.
+`audio_StopUnitSfx` (`004af080(unit, action)`) runs the same row scan and calls `004af5f0(row)`, which
+ends every one of the 4 slots holding that row. The executor calls it with `fleeing ? 2 : 0` at
+`45cb64` (the tail every exit reaches except the board exit's Yes) and at `45c9ed` (the destination
+step, before modal 0x76). Nothing sounds after the modal: `45ca90`'s `4b0850(unit, 0)` is that function's
+stop branch on the dead `0x3e9..` ids, so Stage 38's reading of it as "the movement voice" was wrong.
+Port: `SfxPlayer::playLooped`/`stop` (keyed by filename, not row id) and
+`BattleScreenInput::startWalkVoice`/`stopWalkVoice`. The M order's voice ends with its animation
+(`BattleScreen::endMoveAnimation`). The port snaps retreat moves and flights, so their voice is bounded
+at stepped hexes x `kMoveStepSeconds` (`presentFleeWalk`). Pins: `re/export/stage53-evidence/pins-s53-move.md`.
+
 **`FUN_004b79b0`'s predicate** (gates the move/rout voice above) — read
 directly from its own decompiled body, not the `alive/selectable` framing
 orders.md/sweep.tsv use for its OTHER call sites: `if DAT_005f3dfb==0 return
