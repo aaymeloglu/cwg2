@@ -776,6 +776,112 @@ TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any 
 
 // ---- Resupply ladder preview ----
 
+// ---- #272: the Dig In and Rest pre-checks (004bb9d0 / 004bb500 and their silent twins) ----
+
+namespace {
+struct DigInRestFixture {
+    SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    ScenarioMap map = makeUniformMap(3, 3);
+    TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx;
+    TransFxTable transFx = makeUniformTransFx();
+    BattleState st;
+    explicit DigInRestFixture(int digIn = 1, int rest = 1) : terrFx(makeTerrFx(3, digIn, rest)) {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
+        st = buildBattleState(set);
+        st.supplyPool[0] = 10000;
+        REQUIRE(st.units[0].mp == 18);  // the type's full MP
+    }
+    OrderResult digIn() { return checkDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx); }
+    OrderResult rest() { return checkRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx); }
+};
+}  // namespace
+
+TEST_CASE("#272 [RE 004bb9d0, 004bb8b0]: Dig In refuses a routed unit, a dug-in unit, terrain with Dig In? 0, "
+          "MP 0 and MP short of the type's full MP; it passes at full MP", "[stage54]") {
+    {
+        DigInRestFixture f;
+        CHECK(f.digIn().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].outcomeCode = kOutcomeRouted;  // roster +0xac == 2
+        CHECK_FALSE(f.digIn().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].dugIn = true;  // +0xd0 != 0
+        CHECK_FALSE(f.digIn().ok);
+    }
+    {
+        DigInRestFixture f(/*digIn=*/0);
+        CHECK_FALSE(f.digIn().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].mp = 0;
+        CHECK_FALSE(f.digIn().ok);
+    }
+    for (const int mp : {17, 19}) {  // `!=`: neither short nor over the type's MP passes
+        CAPTURE(mp);
+        DigInRestFixture f;
+        f.st.units[0].mp = mp;
+        CHECK_FALSE(f.digIn().ok);
+    }
+}
+
+TEST_CASE("#272 [RE 004bb500, 004bb690]: Rest refuses a routed unit, terrain with Rest 0, MP 0 and MP short "
+          "of full; a dug-in unit may rest", "[stage54]") {
+    {
+        DigInRestFixture f;
+        CHECK(f.rest().ok);
+        f.st.units[0].dugIn = true;  // 004bb500 has no dug-in test
+        CHECK(f.rest().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].outcomeCode = kOutcomeRouted;
+        CHECK_FALSE(f.rest().ok);
+    }
+    {
+        DigInRestFixture f(/*digIn=*/1, /*rest=*/0);
+        CHECK_FALSE(f.rest().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].mp = 0;
+        CHECK_FALSE(f.rest().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].mp = 12;
+        CHECK_FALSE(f.rest().ok);
+    }
+}
+
+TEST_CASE("#272 [RE 0044cda0 -> 004bb9d0, 0044cbf0 -> 004bb690]: the appliers re-ask the gate; a brigade that "
+          "has moved can neither dig in nor rest, and nothing changes", "[stage54]") {
+    DigInRestFixture f;
+    f.st.units[0].mp = 16;  // moved one hex
+    const BattleUnit before = f.st.units[0];
+    UndoStack undo;
+    UndoEntry stale;
+    stale.unitIdx = 0;
+    stale.before = before;
+    undo.push(stale);
+    CHECK_FALSE(applyDigIn(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, f.weapons, kBeginnerNoLog,
+                           &undo).ok);
+    CHECK_FALSE(applyRest(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, f.weapons,
+                          SupplyTier::kFull, kBeginnerNoLog, &undo).ok);
+    CHECK_FALSE(f.st.units[0].dugIn);
+    CHECK(f.st.units[0].mp == 16);
+    CHECK(f.st.units[0].supply == before.supply);
+    CHECK(f.st.units[0].stat7 == before.stat7);
+    CHECK(f.st.supplyPool[0] == 10000);
+    CHECK_FALSE(undo.empty());  // a refusal leaves the undo stack alone
+}
+
 TEST_CASE("resupplyLadder: Half/Qrtr cost 0 once current supply already meets that threshold "
          "(gameplay.md's own 'Half Supply - 0' / 'Qrtr Supply - 0' observation)") {
     const SpreadTable weapons = makeWeapons();

@@ -762,9 +762,8 @@ void BattleScreen::pressButtonBar1(int index) {
         const BattleUnit& unit = model_.state.units[size_t(*input_.ownSideSelection())];
         startButtonPress(index, [this](AppContext&) { input_.issueDigIn(); }, unitClassOf(unit, unitTypes_) == 2);
     } else if (index == BattleHud::kRestButtonIndex) {
-        // 0x356 (004bb500): the port's Rest asks its legality at the modal's confirm (applyRest), so
-        // the selection is the whole gate here.
-        if (!input_.prepareRestModal()) return;
+        // 0x356 (004bb500).
+        if (!input_.checkRest().ok) return;
         startButtonPress(index, [this](AppContext&) { openRestModal(); });
     } else if (index == BattleHud::kFormationButtonIndex) {
         // 0x357 (0045d9c0). 00485090 skips the sound for this zone alone (485108); the order's own

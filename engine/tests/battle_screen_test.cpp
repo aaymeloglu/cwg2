@@ -3271,6 +3271,58 @@ TEST_CASE("#255 [RE 004bad20, 004c3ca0 4c3f72, 0048a110 004869b0(1)]: a click th
     }
 }
 
+TEST_CASE("#272 [RE 004bad20; 004bb9d0 -> 004bb8b0, 004bb500 -> 004bb690, 0045d9c0 -> 0045db30]: a brigade "
+          "that has moved is refused Dig In and Rest silently -- no flash, no hint, no No Sir, no ladder",
+          "[stage54]") {
+    // kUnitTypeText with an MP column (unitFullMp reads the current MP when the column is missing).
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+                           "9001\t1\t4\t1\t0\tInfantry\t1\t5\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n");
+    BattleModel m = makeTestModel();
+    const int fullMp = 5;
+    REQUIRE(m.state.units[0].mp == fullMp);
+    m.state.units[0].mp = fullMp - 2;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit == 0);
+    const int before = butpresses(s);
+    const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const std::string message = s.hud().messageText();
+
+    mouseDownOn(s, h.ctx, BattleHud::kDigInButtonIndex);
+    mouseDownOn(s, h.ctx, BattleHud::kRestButtonIndex);
+    typeOrderKey(s, h.ctx, 'R');
+    CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+    CHECK(butpresses(s) == before);
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK_FALSE(s.model().state.units[0].dugIn);
+    CHECK(s.model().state.units[0].mp == fullMp - 2);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSir);
+    CHECK(s.hud().messageText() == message);
+
+    // Formation the unit cannot afford: refused the same way, with no "Not enough movement points".
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp = 0;
+    mouseDownOn(s, h.ctx, BattleHud::kFormationButtonIndex);
+    typeOrderKey(s, h.ctx, 'F');
+    CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSir);
+    CHECK(s.hud().messageText() == message);
+}
+
+TEST_CASE("#272 [RE 004bad20 0x356, 004bb500]: Rest at full MP passes the pre-check and flashes", "[stage54]") {
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+                           "9001\t1\t4\t1\t0\tInfantry\t1\t5\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n");
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const int before = butpresses(s);
+    mouseDownOn(s, h.ctx, BattleHud::kRestButtonIndex);
+    CHECK(BattleScreenTestApi::buttonPressActive(s));
+    CHECK(butpresses(s) == before + 1);
+}
+
 // --- Stage 9 Task 11: difficulty/day-phase shell wiring -------------------
 //
 // The rules-layer consumers (statDamageSuccessProbability's difficulty arms,

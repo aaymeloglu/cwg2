@@ -234,13 +234,8 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
                                                const ScenarioMap& map, const WeaponSupplyInfo& weapon);
 
 // input_ApplyDigInCommand ('D', 0044cda0) -> ui_ApplyDigInEffects (004bc690,
-// orders.md §3c): gates on TerrFxRow's own "Dig In?" column (the current
-// hex/class/formation triple, via terrainEffectSum) being nonzero --
-// orders.md's own "assert move_cost==1" framing, ported here as "resolved
-// && total != 0" (terrainEffectSum's own tolerance for the rare multi-bit-
-// hex case, where a strict ==1 could miss a legitimately-summed multi-id
-// hex; the overwhelming common single-terrain-id case reduces to a clean
-// 0/1 read either way). On success: the SHARED rest/dig-in stat buff
+// orders.md §3c): gated by checkDigIn (below; 0044cda0 asks 004bb9d0 before
+// applying, and a refusal changes nothing). On success: the SHARED rest/dig-in stat buff
 // (applyRestDigInStatBuff, discriminant dig-in=1: the fixed f(N, p) recovery
 // on stat7/stat8 from the O-digin/H-digin TERRFX columns, then a stat9
 // fire-estimate recompute -- Stage 6 Task 15, orders.md §9's own
@@ -259,14 +254,21 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                        const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo);
-// applyDigIn's gate alone (no mutation). The Dig In button asks this before its feedback, the place of
-// 004bad20's pre-check 004bb9d0 / 004bbf30.
+// applyDigIn's gate alone (no mutation): 004bb9d0. Refused when routed, already dug in, on terrain
+// whose Dig In? is 0, at MP 0, or with MP short of the type's full MP. The Dig In button asks it before
+// its feedback (004bad20's pre-check), the AI before it submits (00476e60 case 4, 476f16), and the 'D'
+// handler again before applying (0044cda0). The refusal is silent: the reason is for tests and logs.
 OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
+// applyRest's gate alone (no mutation): 004bb500 / its silent twin 004bb690. Refused when routed, on
+// terrain whose Rest is 0, at MP 0, or with MP short of the type's full MP. Asked by the Rest button
+// (004bad20), the AI (00476e60 case 5, 47717b) and the 'R' handler (0044cbf0, which the idle-unit
+// auto-rest sweep's commands also reach). Silent, as checkDigIn.
+OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
 
 // input_ApplyRestCommand ('R', 0044cbf0) -> ui_ApplyRestEffects (004bb760,
-// orders.md §3c): same terrain legality gate as applyDigIn (TerrFxRow's
-// "Rest" column instead of "Dig In?"), same MP-zeroing effect, same SHARED
+// orders.md §3c): gated by checkRest (below); same MP-zeroing effect, same SHARED
 // stat buff (applyRestDigInStatBuff, discriminant rest=0: the fixed f(N, p)
 // recovery on stat7/stat8 from the O-Rest/H-Rest TERRFX columns, then a stat9
 // fire-estimate recompute -- Stage 6 Task 15), same undo-CLEARING contract --

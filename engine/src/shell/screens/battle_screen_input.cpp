@@ -263,18 +263,19 @@ std::optional<int> BattleScreenInput::ownSideSelection() const {
 OrderResult BattleScreenInput::checkFormationToggle() {
     const std::optional<int> unitIdx = ownSideSelection();
     if (!unitIdx) return {false, ""};
-    const OrderResult result = cwg2::checkFormationToggle(model_.state, *unitIdx, ruleTables());
-    if (!result.ok) rejectHint(result.reason, "");
-    return result;
+    return cwg2::checkFormationToggle(model_.state, *unitIdx, ruleTables());
 }
 
 OrderResult BattleScreenInput::checkDigIn() {
     const std::optional<int> unitIdx = ownSideSelection();
     if (!unitIdx) return {false, ""};
-    const OrderResult result =
-        cwg2::checkDigIn(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
-    if (!result.ok) rejectHint(result.reason, "");
-    return result;
+    return cwg2::checkDigIn(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
+}
+
+OrderResult BattleScreenInput::checkRest() {
+    const std::optional<int> unitIdx = ownSideSelection();
+    if (!unitIdx) return {false, ""};
+    return cwg2::checkRest(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
 }
 
 OrderResult BattleScreenInput::issueFormationToggle() {
@@ -285,10 +286,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     // 0045dc00's kind-2 fatigue at the player's difficulty and the turn's day-phase boost (orders.h).
     const OrderResult result =
         applyFormationToggle(model_.state, unitIdx, ruleTables(), &undo_, statRollInputsForRules());
-    if (!result.ok) {
-        rejectHint(result.reason, "");
-        return result;
-    }
+    if (!result.ok) return result;  // silent, as the pre-check (#272)
     resetCharge(model_.state.currentSide);  // 0045dc00:85 -> input_SelectUnitAndSync -> 0042af20
 
     hud_.setUndoEnabled(!undo_.empty());
@@ -312,10 +310,7 @@ OrderResult BattleScreenInput::issueDigIn() {
     // boost (statRollInputsForRules), not literal-0 defaults.
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
                                           terrFx_, transFx_, weapons_, statRollInputsForRules(), &undo_);
-    if (!result.ok) {
-        rejectHint(result.reason, "");
-        return result;
-    }
+    if (!result.ok) return result;  // silent, as the pre-check (#272)
 
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
     resetCharge(model_.state.currentSide);  // 0044cda0:25 -> input_SelectUnitAndSync -> 0042af20
