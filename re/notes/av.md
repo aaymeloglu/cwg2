@@ -223,7 +223,11 @@ callers:
 - ButtonBar1 (`004bad20`): Dig In 0x355 (class 2 4baed2, else 4baf37), Rest 0x356, Formation 0x357
   (pressed and normal, no sound). Each only past the zone's pre-check: no unit selected returns
   silently; then `004869b0`; then 0x355 `004bbf30` (class 2) or `004bb9d0`, 0x356 `004bb500`, 0x357
-  `0045d9c0`. A refusal posts its message-bar text and the dead `0x41b`: no sound, no flash. The menu ids
+  `0045d9c0`. A refusal is silent, with no flash and no text: each pre-check first calls a silent twin
+  that returns 0 for the same conditions (`004bb9d0` -> `004bb8b0` at 4bb9d9, `004bb500` -> `004bb690`
+  at 4bb506, `0045d9c0` -> `0045db30` at 45d9d8, `004bbf30` -> `004bbbc0`), so the pre-checks' own
+  0x66 / 0x71 notices (`00483e50`) and `0x41b` never run. The 0x503 repaint greys a button from the
+  same twins (#274). The menu ids
   0x9c97/8/9 (accelerators D, R, F) post the zone here (004d03b0:413-438), so they flash too.
 - ButtonBar2 (`0048a110`, under `004869b0(1)`): Menu 0x359 and Tent 0x35a.
 - TurnDisplay (`004c3ca0`): End Turn 0x367 and Zoom 0x37f; Undo 0x380 only when

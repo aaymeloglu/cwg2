@@ -39,6 +39,11 @@ HUMAN = "    const bool computerCharge = charge == ChargeIntent::kAccepted && mo
 MODE = "        const UnitPanelMode mode = latched ? computer->mode : selectedUnitMode(model.state, idx, *unitTypes_);\n"
 END_ANY = "        hud_.endComputerCharge();\n"
 
+EFFECT = "    done->effect(ctx);\n"
+ARMORY = "engine/src/shell/screens/armory_screen.cpp"
+ARMORY_PRESSED = "    view_.pressedControl = flash_.pressedShowing() ? flash_.button() : -1;\n"
+ARMORY_HOLD = "        flash_.defer(e);\n        return;\n"
+
 MUTANTS = {
     # #255: 00485090's order and timing
     "sound-dropped": (PRESS, [(BATTLE, SOUND, "")]),
@@ -47,6 +52,10 @@ MUTANTS = {
     "pressed-cut-for-120ms": (PRESS, [(FLASH, SHOWING, "    bool pressedShowing() const { return active(); }\n")]),
     "input-not-held": (PRESS, [(BATTLE, DEFER, "")]),
     "held-input-dropped": (PRESS, [(BATTLE, REPLAY, "")]),
+    "held-input-before-action": (PRESS, [(BATTLE, EFFECT, ""), (BATTLE, REPLAY, REPLAY + EFFECT)]),
+    # The Armory's 004cf760 flash, now on ButtonPressFlash
+    "armory-pressed-for-120ms": ("armory*", [(ARMORY, ARMORY_PRESSED, "    view_.pressedControl = flash_.active() ? flash_.button() : -1;\n")]),
+    "armory-input-not-held": ("armory*", [(ARMORY, ARMORY_HOLD, "")]),
     # #255: the handlers' gates come before the feedback
     "formation-refusal-flashes": (PRESS, [(BATTLE, FORM_GATE, "")]),
     "digin-terrain-refusal-flashes": (PRESS, [(BATTLE, DIG_GATE, "        if (!input_.ownSideSelection()) return;\n")]),
@@ -62,6 +71,7 @@ MUTANTS = {
     "not-held-past-resolve": (CHARGE, [(ATTACK, RELATCH, "")]),
     "human-charge-held": (CHARGE_HUMAN, [(ATTACK, HUMAN, "    const bool computerCharge = charge == ChargeIntent::kAccepted;\n")]),
     "live-mode-drawn": (CHARGE, [(HUD, MODE, "        const UnitPanelMode mode = selectedUnitMode(model.state, idx, *unitTypes_);\n")]),
+    # The port's choice, not the original's: the other side's selection ends it too (endComputerCharge).
     "other-side-selection-keeps": (CHARGE, [(INPUT_H, END_ANY, "")]),
 }
 names = only or list(MUTANTS)

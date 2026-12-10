@@ -386,7 +386,9 @@ public:
     OrderResult issueFormationToggle();
     // The Formation and Dig In buttons' pre-checks (004bad20 runs 0045d9c0 / 004bb9d0 before the button's
     // feedback, 00485090): the same-side selection, then the order's own gates (rules checkFormationToggle /
-    // checkDigIn). Nothing changes; a refusal shows its hint here, as the pre-check posts its message.
+    // checkDigIn). Nothing changes. The original's refusal is silent with no text: each pre-check first
+    // calls a silent twin (004bb8b0 at 4bb9d9, 0045db30 at 45d9d8), so its own 0x66 / 0x71 notices never
+    // fire. The port still shows its hint here (#272, #274).
     OrderResult checkFormationToggle();
     OrderResult checkDigIn();
     // The selected unit when it belongs to the side playing the half (the orders' common gate).

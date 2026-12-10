@@ -698,7 +698,8 @@ void BattleScreen::toggleMenuBar() {
 
 bool BattleScreen::pressHudButton(const UiEvent& e) {
     // End Turn, Undo and ButtonBar1's three issue orders for the side playing the half, so a computer
-    // half refuses them (Stage 7 Task 15). The Tent and the menu toggle stay live.
+    // half refuses them (Stage 7 Task 15). The Tent (panelClicksRefused) and the menu toggle (#249) are
+    // gated separately below.
     const bool aiTurn = aiControlsCurrentSide();
     // TurnDisplay (004c3ca0) zone 0x367: the feedback, then the turn advance.
     if (hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
@@ -728,7 +729,8 @@ bool BattleScreen::pressHudButton(const UiEvent& e) {
             startButtonPress(BattleHud::kTentButtonIndex, [this](AppContext& c) { openCommandTent(c); });
         return true;
     }
-    // Zone 0x359, the menu toggle (FUN_004d2d10): shows/hides the top menu strip.
+    // Zone 0x359, the menu toggle (FUN_004d2d10): shows/hides the top menu strip. The original refuses it on
+    // the computer's half (004869b0(1) heads 0048a110); the port does not yet (#249).
     if (hud_.buttonClicked(e, BattleHud::kMenuButtonIndex)) {
         startButtonPress(BattleHud::kMenuButtonIndex, [this](AppContext&) { toggleMenuBar(); });
         return true;
@@ -738,7 +740,7 @@ bool BattleScreen::pressHudButton(const UiEvent& e) {
 
 void BattleScreen::pressButtonBar1(int index) {
     // No selected unit of the side playing returns silently (004bad20: DAT_005e1730 == -1); then each
-    // zone's pre-check, whose refusal posts its message and stays silent (0x41b plays nothing).
+    // zone's pre-check, whose refusal returns silently with no text (its silent twin runs first; av.md).
     if (index == BattleHud::kDigInButtonIndex) {
         // 0x355: class 2 runs 004bbf30 and flashes 5812da (4baed9), the others 004bb9d0 and 58300b.
         if (!input_.checkDigIn().ok) return;

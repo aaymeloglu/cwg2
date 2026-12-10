@@ -2520,7 +2520,7 @@ TEST_CASE("Stage 6 Task 8: the undo button reverts the most recent move and grey
     REQUIRE_FALSE(s.undoEmpty());
     REQUIRE(s.hud().messageText() == "");  // sanity: no stale hint before the click below
 
-    pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
 
     CHECK(s.model().state.units[0].hexId == 505);
     CHECK(s.model().state.units[0].mp == 5);
@@ -2638,7 +2638,7 @@ TEST_CASE("Task 7: the End This Turn button click ends the half the same way the
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
 
-    pressHudButton(s, h.ctx, BattleHud::kEndTurnButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kEndTurnButtonIndex));
     REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.turnModalOpen());
@@ -2836,7 +2836,7 @@ TEST_CASE("Task 8.5: the Change Formations button toggles the selected unit's fo
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].formation == 0);
 
-    pressHudButton(s, h.ctx, BattleHud::kFormationButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kFormationButtonIndex));
     CHECK(s.model().state.units[0].formation == 1);
     CHECK_FALSE(s.undoEmpty());  // formation toggle IS undoable (gameplay.md §5)
 }
@@ -2856,7 +2856,7 @@ TEST_CASE("Task 8.5: the 'F' hotkey does the same thing as the formation button,
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
         REQUIRE(s.model().state.units[0].formation == 0);
 
-        typeOrderKey(s, h.ctx, c);
+        REQUIRE(typeOrderKey(s, h.ctx, c));
         CHECK(s.model().state.units[0].formation == 1);
     }
 }
@@ -2883,12 +2883,12 @@ TEST_CASE("Stage 16 T2b: the human formation toggle pays 0045dc00's kind-2 fatig
         }
         const BattleUnit before = s.model().state.units[0];
         REQUIRE(before.formation == 0);
-        typeOrderKey(s, h.ctx, 'F');
+        REQUIRE(typeOrderKey(s, h.ctx, 'F'));
         REQUIRE(s.model().state.units[0].formation == 1);
         CHECK(s.model().state.units[0].stat7 == (advanced ? before.stat7 : before.stat7 - 3));
         CHECK(s.model().state.units[0].stat8 == (advanced ? before.stat8 : before.stat8 - 1));
 
-        pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex);
+        REQUIRE(pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
         CHECK(s.model().state.units[0].formation == 0);
         CHECK(s.model().state.units[0].stat7 == before.stat7);
         CHECK(s.model().state.units[0].stat8 == before.stat8);
@@ -2902,7 +2902,7 @@ TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
-    pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
     CHECK(s.model().state.units[0].dugIn);
     CHECK(s.model().state.units[0].mp == 0);
     CHECK(s.undoEmpty());  // applyDigIn CLEARS undo, never pushes
@@ -2945,6 +2945,36 @@ TEST_CASE("#255 [RE 00485090, 4c3e02..4c3e23]: End Turn sounds and shows its pre
     // The action ran (the bulk-resupply modal), then the queued Enter answered it.
     CHECK_FALSE(s.resupplyModalOpen());
     CHECK(s.turnModalOpen());
+}
+
+TEST_CASE("#255 [RE 00485090]: a click held during one press starts its own press after the first action, "
+          "and a key held behind it reaches the screen that action opened", "[hud-255]") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const int before = butpresses(s);
+
+    mouseDownOn(s, h.ctx, BattleHud::kMenuButtonIndex);
+    mouseDownOn(s, h.ctx, BattleHud::kTentButtonIndex);  // held
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // held
+    REQUIRE_FALSE(s.menuBar().barVisible());
+
+    s.update(h.ctx, 0.13);  // the menu toggles; the held click starts the tent's press, the key waits again
+    CHECK(s.menuBar().barVisible());
+    CHECK(BattleScreenTestApi::buttonPressActive(s));
+    CHECK(s.hud().pressedButton() == BattleHud::kTentButtonIndex);
+    CHECK(butpresses(s) == before + 2);
+    CHECK_FALSE(s.overlayOpen());
+
+    // The tent opens, then the Escape reaches it and closes it. Had the key gone to the battle first, the
+    // tent would still be open.
+    s.update(h.ctx, 0.13);
+    CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(s.menuBar().barVisible());
 }
 
 TEST_CASE("#255 [RE 004bad20 0x357, 4bb251..4bb271]: Formation flashes without the sound; the F key is the "
@@ -3334,7 +3364,7 @@ TEST_CASE("Task 8.5: the 'R' hotkey opens the rest-and-resupply ladder modal") {
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
     CHECK_FALSE(s.resupplyModalOpen());
 
-    typeOrderKey(s, h.ctx, 'R');
+    REQUIRE(typeOrderKey(s, h.ctx, 'R'));
     REQUIRE(s.resupplyModalOpen());
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full (the default)
@@ -3350,7 +3380,7 @@ TEST_CASE("Task 8.5: the Rest button opens the SAME modal the hotkey does, via a
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
-    pressHudButton(s, h.ctx, BattleHud::kRestButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kRestButtonIndex));
     REQUIRE(s.resupplyModalOpen());
     CHECK(s.resupplyModal()->selectedTier() == SupplyTier::kFull);  // default
 }
@@ -3363,7 +3393,7 @@ TEST_CASE("Task 8.5: cancelling the rest modal (Escape) applies nothing") {
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
     const int mpBefore = s.model().state.units[0].mp;
 
-    typeOrderKey(s, h.ctx, 'R');
+    REQUIRE(typeOrderKey(s, h.ctx, 'R'));
     REQUIRE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
     CHECK_FALSE(s.resupplyModalOpen());
@@ -4025,7 +4055,7 @@ TEST_CASE("Task 13: the Command Tent button opens the tent overlay") {
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
     CHECK_FALSE(s.overlayOpen());
 
-    pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex));
     CHECK(s.overlayOpen());
     // The battle underneath is paused (its own events are swallowed) but not
     // torn down -- no phase change was requested.
@@ -4037,7 +4067,7 @@ TEST_CASE("Task 13: Escape out of the Command Tent returns to the battle") {
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex));
     REQUIRE(s.overlayOpen());
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // tent "return to game"
@@ -4051,7 +4081,7 @@ TEST_CASE("Task 13: the tent's casualty and objectives hotspots swap the overlay
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex));
     REQUIRE(s.overlayOpen());
 
     // Click the tent's casualty-report hotspot -> the overlay stays open
@@ -4093,7 +4123,7 @@ TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casu
 
     auto tentMusic = fresh();
     h.ctx.music = tentMusic.get();
-    pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex));
     REQUIRE(s.overlayOpen());
     CHECK_FALSE(tentMusic->enabled());  // the tent started its tune
 
@@ -4132,7 +4162,7 @@ TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casu
     auto silent = fresh();
     h.ctx.music = silent.get();
     silent->seedPlaybackStateForTest("BATLHYMN.WAV", {}, 0, 0);
-    pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex));
     CHECK(silent->playing().empty());
     silent->seedPlaybackStateForTest("BATLHYMN.WAV", {}, 0, 0);
     s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
@@ -4396,13 +4426,13 @@ TEST_CASE("Task 14: the HUD menu button toggles the bar and shifts map content")
 
     // Click the "Toggle the Menu Bar" button -> bar visible, content shifted
     // down by exactly the bar height (the first map row y moves down kHeight).
-    pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
     CHECK(s.menuBar().barVisible());
     CHECK(s.camera()->contentTopY() == MenuBar::kHeight);
     CHECK(hexToScreen(*s.camera(), 0, 0).y - yBefore == MenuBar::kHeight);
 
     // Toggle off -> content shifts back.
-    pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
     CHECK_FALSE(s.menuBar().barVisible());
     CHECK(s.camera()->contentTopY() == 0);
     CHECK(hexToScreen(*s.camera(), 0, 0).y == yBefore);
@@ -4414,7 +4444,7 @@ TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex);  // show the bar
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // show the bar
 
     // Officer's Reports (column 3) > Command Tent (entry 0).
     s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 3));
@@ -4458,8 +4488,9 @@ TentOpen tentOpens(std::array<bool, 2> ai, int playerSide, int currentSide) {
             if (const auto* tent = dynamic_cast<const CommandTentScreen*>(BattleScreenTestApi::overlayForTest(s)))
                 out.menuSide = tent->side();
         } else {
-            pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex);
+            const bool pressed = pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex);
             out.button = s.overlayOpen();
+            CHECK(pressed == out.button);  // a refused click starts no press (004869b0(1) heads 0048a110)
         }
     }
     CHECK(out.ctrlC == out.menu);  // Ctrl-C is the menu command, its gates included
@@ -4540,7 +4571,7 @@ namespace {
 void openAbortConfirm(BattleScreen& s, AppContext& ctx, int cmd) {
     s.enter(ctx);
     s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
-    pressHudButton(s, ctx, BattleHud::kMenuButtonIndex);           // show the bar
+    REQUIRE(pressHudButton(s, ctx, BattleHud::kMenuButtonIndex));           // show the bar
     s.handleEvent(ctx, clickHeaderOf(s.menuBar(), 0));  // File (column 0)
     const int entry = entryIndexOf(s.menuBar(), 0, cmd);
     REQUIRE(entry >= 0);
@@ -4610,7 +4641,7 @@ TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its 
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
 
     // Default: shown/checked (battle_screen.h's showVpLocations_ citation).
     REQUIRE(s.menuBar().checked(menu_cmd::kShowVpLocations));
@@ -4647,7 +4678,7 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     REQUIRE(s.model().state.currentSide == 0);
     REQUIRE(s.aiControlled(0));
 
-    pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex);  // show the bar
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // show the bar
     CHECK_FALSE(s.menuBar().enabled(menu_cmd::kEndTurn));  // greyed for the AI's own half
 
     s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));  // "Game Controls"
@@ -5141,7 +5172,7 @@ BattleModel makeSaveableTestModel(int side = 0) {
 // event that a later-opened resupplyModal_ would swallow the same as any
 // other, so toggling it on AFTER can never reach the bar at all).
 void clickFileMenuEntry(BattleScreen& s, AppContext& ctx, int cmd, bool showBar = true) {
-    if (showBar) pressHudButton(s, ctx, BattleHud::kMenuButtonIndex);  // show the bar
+    if (showBar) REQUIRE(pressHudButton(s, ctx, BattleHud::kMenuButtonIndex));  // show the bar
     s.handleEvent(ctx, clickHeaderOf(s.menuBar(), 0));   // File (column 0)
     const int entry = entryIndexOf(s.menuBar(), 0, cmd);
     REQUIRE(entry >= 0);
@@ -5293,7 +5324,7 @@ TEST_CASE("Task 4 [INV]: Save/Save As are refused with a notice while a modal is
     // Bar" HUD button click is itself an ordinary event a subsequently-open
     // resupplyModal_ would swallow just like any other (clickFileMenuEntry's
     // own citation on showBar).
-    pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
 
     // The bulk-resupply modal (Task 8.5's own end-turn-opens-it-first
     // behavior) is the ONE modal that does NOT structurally block a menu-bar
@@ -5367,7 +5398,7 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
     // Show the bar BEFORE opening the resupply modal -- same ordering
     // requirement as the Save/Save As gate test above (clickFileMenuEntry's
     // own showBar citation).
-    pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
     s.handleEvent(h.ctx, UiEvent::ctrl('T'));
     REQUIRE(s.resupplyModalOpen());
 
