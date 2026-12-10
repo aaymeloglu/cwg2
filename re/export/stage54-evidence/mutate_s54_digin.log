@@ -40,3 +40,31 @@ ai-flip-ignores-terrain: killed by ai_turn_test.cpp
 ai-no-flip: killed by ai_turn_test.cpp
 ai-no-rest-fallback: killed by ai_turn_test.cpp
 ai-move-tail-old-digin: killed by ai_turn_test.cpp
+# note: the 17:24 run used uncommitted chain code; ai-no-rest-fallback survived because those tests ran the whole half, whose end rests an unmoved unit anyway (004c00b0); the tests now stop after the order's tick.
+== 2026-12-10 17:39 at 424050b: every mutant
+baseline [stage54]: 17 test cases pass
+digin-routed-passes: killed by orders_test.cpp
+digin-dug-in-passes: killed by orders_test.cpp
+mp-over-passes: killed by orders_test.cpp
+mp-short-passes: killed by battle_screen_test.cpp, orders_test.cpp
+rest-routed-passes: killed by orders_test.cpp
+rest-refuses-dug-in: killed by ai_turn_test.cpp, orders_test.cpp
+rest-apply-skips-gate: killed by orders_test.cpp
+digin-apply-skips-gate: killed by ai_turn_test.cpp, orders_test.cpp
+rest-button-no-precheck: killed by battle_screen_test.cpp
+digin-refusal-hint: killed by battle_screen_test.cpp
+ladder-plus-one: killed by orders_test.cpp
+ladder-at-or-below: killed by battle_screen_test.cpp, orders_test.cpp
+engineer-asks-ladder: killed by battle_screen_test.cpp
+ai-digin-tier-no: killed by battle_screen_test.cpp
+digin-ignores-tier: killed by orders_test.cpp
+menu-items-greyed: killed by battle_screen_test.cpp
+no-d-key: killed by battle_screen_test.cpp
+menu-ai-half: killed by battle_screen_test.cpp
+menu-rest-digs-in: killed by battle_screen_test.cpp
+ai-no-dug-in-redirect: killed by ai_turn_test.cpp
+ai-flip-tests-own-formation: killed by ai_turn_test.cpp
+ai-flip-ignores-terrain: killed by ai_turn_test.cpp
+ai-no-flip: killed by ai_turn_test.cpp
+ai-no-rest-fallback: killed by ai_turn_test.cpp
+ai-move-tail-old-digin: killed by ai_turn_test.cpp

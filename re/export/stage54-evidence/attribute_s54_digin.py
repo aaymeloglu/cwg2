@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Attribute the digin lane's sweep differences (Stage 54, #272). Needs a build with s54trace_digin.patch
-(beside this script, lines marked S54TRACE; it applies at 70554d2; the attribution log was taken at 5057565, where
+(beside this script, lines marked S54TRACE; it applies at 424050b; the attribution log was taken at 5057565, where
 #272 alone was in) applied: env CWG2_S54_OLD drops the gate conjuncts #272 added
 (routed, dug in, MP 0 / MP short of full) and keeps the terrain test the port had; CWG2_S54_TRACE prints every
 Dig In / Rest / Formation apply with its gate result, and every move and attack.
