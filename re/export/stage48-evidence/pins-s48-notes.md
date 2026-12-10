@@ -55,8 +55,8 @@ the day into the month (lengths `0x4ed108`: 31 28 31 30 31 30 31 31 30 31 30 31)
 | `7d0f98` | `497be8 add [ebx*4+0x7d0f98], ebp`; `498d4b add [edx*4+0x7d0f98], ebp` |
 | `7d0fa0` | `4947a8` |
 | `7d0fa8` | `494865`; also `4cf633` |
-| `7d0fb0` | `44d045` (board exit), `46248e`, `4626dc` (`00462190`), `0045a8a0` via `45a905 mov ebp, 0x7d0fb0` |
-| `7d0fb8` | `0045a8a0` via `45a913 mov ebp, 0x7d0fb8` |
+| `7d0fb0` | `44d045` (board exit), `46248e`, `4626dc` (`00462190`), `0045a8a0` via `45a903 add [edi*4+0x7d0fb0], eax` |
+| `7d0fb8` | `0045a8a0` via `45a911 add [edi*4+0x7d0fb8], eax` |
 
 Others: zeroing from `0x7d0f70` at `4054fc`, `4059b4` (`mov edi, 0x7d0f70`; battle loaders, campaign.md); seeds of
 `7d0fb0/b4` at `40551d`, `4059d5`; `.SAF` write in `save_WriteSafState` from `40a2d0`; `.SAF` read in

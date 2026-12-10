@@ -1,3 +1,6 @@
+# Lists every absolute 32-bit operand in [lo, hi). The containing instruction is found by a backward
+# search and can be misdecoded (e.g. 45a903's `add [edi*4+0x7d0fb0], eax` showed as `45a905 mov ebp`):
+# check each hit's site with disasm.py.
 import sys, struct
 sys.path.insert(0, "/Users/aaymeloglu/git/cwg2/re/export/stage15-evidence")
 import disasm

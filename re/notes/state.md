@@ -272,7 +272,7 @@ path (state.md's existing transition graph):
      standalone/non-campaign battles, `g_IsCampaignGame==0`) calls
      `state_ChangePhase(0x3d7)` unconditionally. A campaign battle first gets
      the save-before-continuing modal `0x66` (string id 651, `FUN_00483e50`):
-     Yes posts `WM_COMMAND 0x9ccf` (`save_WriteGameIniSet`, then 0x3d7), No enters
+     Yes sends `WM_COMMAND 0x9ccf` (SendMessageA `[0x7e1708]` at `4c088d`) (`save_WriteGameIniSet`, then 0x3d7), No enters
      0x3d7 directly (`re/export/stage39-evidence/pins-flow.md` headline 3). This
      is the live campaign battle end; `campaign_FinishBattle` (`00458d30`) is off
      it (pins-flow headline 2).
@@ -477,7 +477,7 @@ both reports from their wndprocs' `WM_PAINT` (`0042cdd0` for 0x3dc, passing `g_F
 at x `0x181` and the Union value at x `0x1b3`, under the column heads "Conf." (221, x `0x16f`) and "Union" (222,
 x `0x1a5`) at y `0x64`. The writer sites below are the ones a scan of absolute operands in
 `0x7d0f6c..0x7d0fc0` finds (a walked-pointer write would not show). For the six loss tallies `0x7d0f70..0x7d0f9c`
-the scan finds, besides the listed sites, only the battle loaders' zeroing from `0x7d0f70` (`4054fc`, `4059b4`) and
+the only other writers the scan finds are the battle loaders' zeroing from `0x7d0f70` (`4054fc`, `4059b4`) and
 the `.SAF` save and restore (`save_WriteSafState` from `40a2d0`, `save_ReadSafState` `40b242..40b45e`). Evidence: `re/export/stage48-evidence/pins-s48-notes.md` §1.
 
 | y | row (string id) | value pair, read at | in-battle writers |
@@ -500,6 +500,8 @@ Ending Time is the scenario's last turn, not the current one. `004704a0(&block, 
 `+0x18` and wraps it at `g_NumTurns` into the day `+4`, the month `+0` (lengths at `0x4ed108`) and the year index
 `+8`. The time text is the `TURNTIME.TXT` row at `0x7d0d10 + 0x14 × [+0x18]`. The date is `"%s %d, %d"` (`0x4f10d0`)
 of the month name at `0x4ed018 + 0x14 × [+0]`, day `[+4] + 1` and year `[0x4ed138 + 4 × [+8]]` (1861..1865).
+A month wrap resets the 0-based day to 1, not 0 (`47053f`), so a last turn that crosses into a new month shows
+the 2nd: a battle running from July 31 into August reads "August 2" (a harmless quirk, #257).
 
 Other differences between the two reports: 0x3dc uses the fonts `[0x5f4128]`/`[0x5f4144]` and 0x3d7 uses
 `[0x5f2904]`/`[0x5e05fc]` (`4306ff..43071f`). Only 0x3d7 draws the outcome sentence, at y `0x46` (`430b93..430c4b`,
