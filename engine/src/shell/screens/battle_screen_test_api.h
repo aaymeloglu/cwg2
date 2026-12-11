@@ -248,11 +248,12 @@ struct BattleScreenTestApi {
         return pending ? pending->toHexId : -1;
     }
     // Drives the open resupply modal's own tier selection then confirms
-    // (Enter) -- a test has no pixel coordinates to click with.
+    // (Enter, then the OK's whole press flash) -- a test has no pixel coordinates to click with.
     static void devConfirmResupply(BattleScreen& s, AppContext& ctx, SupplyTier tier) {
         if (!s.resupplyModal_) return;
         s.resupplyModal_->selectTier(tier);
         s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        if (s.resupplyModal_ && s.resupplyModal_->okPressActive()) s.advanceResupplyOkPress(ctx, 1.0);
     }
 
     // ---- shell wiring observers --------------------------------------------

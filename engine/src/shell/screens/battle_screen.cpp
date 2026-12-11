@@ -1633,6 +1633,7 @@ void BattleScreen::openTurnModal(std::unique_ptr<NoticeBox> modal) {
 void BattleScreen::openResupplyModal(std::unique_ptr<ResupplyModal> modal) {
     resupplyModal_ = std::move(modal);
     resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+    resupplyModal_->setPressSound([this]() { input_.playRow(kSoundFxButpressRow); });
     openModal_ = ModalKind::kResupply;
 }
 
@@ -1819,6 +1820,17 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
     }
     // Escape-cancelled: no order applied (rest, dig in) / no turn advance (bulk). The original's ladder
     // (004bc930) has no cancel; the port's Escape is its own.
+}
+
+void BattleScreen::advanceResupplyOkPress(AppContext& ctx, double dtSeconds) {
+    std::optional<std::vector<UiEvent>> queued = resupplyModal_->advanceOkPress(ctx, dtSeconds);
+    if (!queued) return;
+    // The confirm, wrapped as handleEvent wraps an event (the unit queue, then Auto-Select's Skip).
+    unitCycle_.sync(model_, unitTypes_);
+    onResupplyModalDismissed(ctx);
+    settleAutoSelect(ctx);
+    // What arrived during the flash, now (the original's queued messages).
+    for (const UiEvent& q : *queued) handleEvent(ctx, q);
 }
 
 void BattleScreen::orderWithResupply(PendingResupply order) {
@@ -2658,6 +2670,10 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (overlay_) {
         overlay_->update(ctx, dtSeconds);
         applyOverlayTransition(ctx);
+        return;
+    }
+    if (openModal_ == ModalKind::kResupply && resupplyModal_->okPressActive()) {
+        advanceResupplyOkPress(ctx, dtSeconds);
         return;
     }
     // A HUD button's press holds everything else, the AI's tick included, as 00485090's spin does.

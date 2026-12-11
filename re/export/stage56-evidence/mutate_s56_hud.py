@@ -1,5 +1,5 @@
 """Mutation check for Stage 56 lane hud: ButtonBar1's per-unit icons and Undo's disabled cut (#274), and
-Formation's routed refusal (#306). Each mutant must fail a test under its filter.
+Formation's routed refusal (#306), the resupply ladder's OK flash (#280). Each mutant must fail a test under its filter.
 Usage: mutate_s56_hud.py <tree> [mutant-name ...]   (no names: every mutant)
 <tree> is a worktree with its own build/. Results append to mutate_s56_hud.log. Run with CWG2_DATA set."""
 import datetime, pathlib, re, subprocess, sys
@@ -12,6 +12,7 @@ ORDERS = "engine/src/rules/orders.cpp"
 INPUT = "engine/src/shell/screens/battle_screen_input.cpp"
 HUD = "engine/src/shell/screens/battle_hud.cpp"
 BATTLE = "engine/src/shell/screens/battle_screen.cpp"
+MODAL = "engine/src/shell/resupply_modal.cpp"
 
 T = "[stage56]"
 
@@ -54,6 +55,14 @@ MUTANTS = {
     "formation-cut-inverted": (T, [(HUD, FORMCUT, FORMCUT.replace("? 1 : 0", "? 0 : 1"))]),
     "undo-disabled-cut-missing": (T, [(HUD, UNDO, "")]),
     "undo-disabled-cut-inverted": (T, [(HUD, UNDO, UNDO.replace("!undoEnabled_", "undoEnabled_"))]),
+    # #280: the ladder's OK runs 00485090 (004bc930 0x367) on a click, Enter or Space
+    "ladder-enter-no-flash": (T, [(MODAL, "            pressOk();\n", "            confirm();\n")]),
+    "ladder-click-no-flash": (T, [(MODAL, "[this]() { pressOk(); }", "[this]() { confirm(); }")]),
+    "ladder-no-sound": (T, [(MODAL, "    if (pressSound_) pressSound_();  // 00485090's audio_PlaySfx(3,1): Butpress\n", "")]),
+    "ladder-ok-not-drawn-pressed": (T, [(MODAL, "    ok_->setHeld(okPress_.pressedShowing());\n", "")]),
+    "ladder-input-not-held": (T, [(MODAL, "        okPress_.defer(e);\n        return;\n", "")]),
+    "ladder-held-input-dropped": (T, [(BATTLE, "    for (const UiEvent& q : *queued) handleEvent(ctx, q);\n", "")]),
+    "ladder-screen-no-sound": (T, [(BATTLE, "    resupplyModal_->setPressSound([this]() { input_.playRow(kSoundFxButpressRow); });\n", "")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

@@ -792,6 +792,9 @@ private:
     void onStackChoiceModalDismissed(AppContext& ctx);
     void onRallyModalDismissed(AppContext& ctx);
     void onResupplyModalDismissed(AppContext& ctx);
+    // Ticks the ladder's OK flash (#280); once it confirms, closes the ladder and handles the input held
+    // during the flash.
+    void advanceResupplyOkPress(AppContext& ctx, double dtSeconds);
     // Stage 11 Task 5: the Charge confirm (orders.md "1b. Charge" §5, string
     // id 37/title 387) -- opened when input_.pendingChargeAttack() is set
     // (handleMapLeftClick/onStackChoiceModalDismissed/devIssueAttack's own

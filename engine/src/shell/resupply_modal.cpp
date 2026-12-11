@@ -45,14 +45,31 @@ void ResupplyModal::confirm() {
     dismissed_ = true;
 }
 
+void ResupplyModal::pressOk() {
+    if (pressSound_) pressSound_();  // 00485090's audio_PlaySfx(3,1): Butpress
+    okPress_.start(0, [this](AppContext&) { confirm(); });
+}
+
+std::optional<std::vector<UiEvent>> ResupplyModal::advanceOkPress(AppContext& ctx, double dtSeconds) {
+    std::optional<ButtonPressFlash::Finished> done = okPress_.advance(dtSeconds);
+    if (!done) return std::nullopt;
+    done->effect(ctx);
+    return std::move(done->queued);
+}
+
 void ResupplyModal::handleEvent(AppContext& ctx, const UiEvent& e) {
+    if (okPress_.active()) {
+        okPress_.defer(e);
+        return;
+    }
     if (e.type == UiEvent::KeyDown) {
         // Same discrete-action guard NoticeBox::handleEvent documents: a
         // held key from whatever opened this modal must not immediately
         // dismiss it.
         if (e.isRepeat) return;
         if (e.keycode == UiKey::Enter || e.keycode == UiKey::Space) {
-            confirm();
+            // 004bc930 posts 0x201 with the override 0x367 (DAT_004fd2f0), so the keys flash the OK too.
+            pressOk();
             return;
         }
         if (e.keycode == UiKey::Escape) {
@@ -101,7 +118,7 @@ void ResupplyModal::layout(AppContext& ctx) {
     if (styleOverride_) radios->setLabelInk(bodyInk_);
 
     okRect_ = {panel_.x + (kPanelW - kBtnW) / 2, panel_.y + panel_.h - kPad - kBtnH, kBtnW, kBtnH};
-    widgets_.add(std::make_unique<Button>(okRect_, "OK", [this]() { confirm(); }));
+    ok_ = widgets_.add(std::make_unique<Button>(okRect_, "OK", [this]() { pressOk(); }));
     widgets_.setFocus(radios);
     radios_ = radios;
 }
@@ -140,6 +157,7 @@ void ResupplyModal::render(AppContext& ctx, IndexedFramebuffer& fb) {
         ty += lineH;
     }
 
+    ok_->setHeld(okPress_.pressedShowing());
     widgets_.render(fb, style, font);
 }
 

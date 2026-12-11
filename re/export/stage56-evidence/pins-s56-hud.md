@@ -98,17 +98,21 @@ and `ui_ApplyRestEffects` 004bb760. The port reads the pre-checks at every paint
 - `004bc930` and `0048fb20` act on WM_LBUTTONDOWN (0x201); Enter and Space post 0x201 with the override
   0x367 (`DAT_004fd2f0`, `DAT_004f9f04`), so all three confirm routes flash. The OK cuts are MOUSE01
   (0x195,0x89) pressed and (0x172,0x89) normal, 0x23 x 0x12.
-- The port's two modals draw a style Button that fires on mouse-up. Held for a scope ruling (reported to the
-  coordinator): not implemented in this lane.
+- `00485090` plays Butpress itself (`audio_PlaySfx(3,1)`, skipped only for 0x357), then the two 60 ms frames;
+  `004bc930` confirms after it returns (0x367 case: `DAT_004f6d48 = 0`, re-enables the main window).
+- Ruled (a), ladders only: `ResupplyModal` flashes on the OK click, Enter and Space, with the style's pressed
+  face, and confirms at 120 ms; input in between is held and handled after the ladder closes. The port's OK
+  still fires on mouse-up and draws the style face, not the MOUSE01 cuts (to file). The combat report's
+  flash and the Reinforcements Report are to file.
 
 ## #275 Zoom
 
 The port has no map zoom: camera, map_bits, unit_sprites and modifier_cells are full zoom only, and none of the
-half-zoom art loads. The original's 0x37f (and menu 0x9cc4, Z) always zooms after its flash. Held for a scope
-ruling: not implemented.
+half-zoom art loads. The original's 0x37f (and menu 0x9cc4, Z) always zooms after its flash. Ruled: nothing
+ported; the coordinator comments on the issue.
 
 ## Evidence
 
-- `mutate_s56_hud.py`: 18 mutants, all killed (`mutate_s56_hud.log`, the last run; an earlier full run logged
+- `mutate_s56_hud.py`: 25 mutants, all killed (the seven #280 mutants in a separate run) (`mutate_s56_hud.log`, the last run; an earlier full run logged
   one kill by the wrong file, which a rerun alone and a clean full rerun did not repeat).
-- `headless_sweep_s56_hud.log` identical to `stage54-evidence/headless_sweep_s54.log` below its header.
+- `headless_sweep_s56_hud.log` (rerun after #280) identical to `stage54-evidence/headless_sweep_s54.log` below its header.

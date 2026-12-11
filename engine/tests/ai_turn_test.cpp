@@ -40,6 +40,7 @@ using cwg2::harness::assertStateInvariants;
 using cwg2::test::corpusDataRoot;
 using cwg2::test::dismissEnterModal;
 using cwg2::test::humanNoopHalf;
+using cwg2::test::pressEnter;
 using cwg2::test::runFullHalfSimulatingHuman;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
@@ -1066,7 +1067,7 @@ TEST_CASE("Wave 8 Task S: str-656 is NEVER shown -- not at battle start (vs-AI o
         REQUIRE(s.turnModalOpen());
         CHECK(s.turnModalMessage().rfind("Confederate Commander: Prepare to issue orders.", 0) ==
               0);
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        pressEnter(s, h.ctx);
         CHECK_FALSE(s.turnModalOpen());
     }
 
@@ -1081,7 +1082,7 @@ TEST_CASE("Wave 8 Task S: str-656 is NEVER shown -- not at battle start (vs-AI o
         BattleScreen s(std::move(hotseat));
         s.enter(h.ctx);
         REQUIRE(s.turnModalOpen());
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        pressEnter(s, h.ctx);
         CHECK_FALSE(s.turnModalOpen());
     }
 
