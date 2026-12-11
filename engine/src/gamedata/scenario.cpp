@@ -51,7 +51,7 @@ ScenarioInfo parseScenarioInfo(const uint8_t* data, size_t size, const std::stri
     s.fullName = doc.value("full_filename");
     // 00471f80 strcats each description= line verbatim (4720b2..472101; pins-s52-text.md §1).
     s.shortDescription = doc.concatenated("description");
-    s.fullDescription = doc.joined("text");
+    s.fullDescription = doc.lastRaw("text");
     s.firstPlayer = parseInt(doc.value("first_player"), name + " first_player");
     s.historical = parseInt(doc.value("f_historical"), name + " f_historical");
     s.level = parseInt(doc.value("level"), name + " level");
@@ -87,7 +87,7 @@ MapInfo parseMapInfo(const uint8_t* data, size_t size, const std::string& name) 
     MapInfo m;
     m.xsize = parseInt(doc.value("xsize"), name + " xsize");
     m.ysize = parseInt(doc.value("ysize"), name + " ysize");
-    m.description = doc.joined("description");
+    m.description = doc.lastRaw("description");
     return m;
 }
 

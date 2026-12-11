@@ -46,7 +46,7 @@ CampaignInfo parseCampaignInfo(const uint8_t* data, size_t size, const std::stri
     c.unionLeaderGfxId = parseInt(doc.value("u_leader_gfx_id"), name + " u_leader_gfx_id");
     // 004a6980 strcats each description= line verbatim (4a6b6a..4a6bbf; pins-s52-text.md §1).
     c.description = doc.concatenated("description");
-    c.text = doc.joined("text");
+    c.text = doc.lastRaw("text");
     c.endBattleText = doc.joined("End_battle_text");
     return c;
 }

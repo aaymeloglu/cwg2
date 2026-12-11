@@ -11,7 +11,7 @@ It lists battle and campaign entries with a short/full description, each battle 
 |---|---|---|---|
 | `idOfBattle` / `IdOfBattle` (repeated, mixed case) | `[Campaign]` | ids of the battles composing this campaign entry | case varies within the same file (`idOfBattle` and `IdOfBattle` both appear) — `IniDoc`'s case-insensitive key lookup (`assets/ini.h`) handles this without special-casing |
 | `ShortDescription` | both | menu-list label | e.g. `Campaign 1`, `1st Manassas` |
-| `FullDescription` (repeated) | both | wrapped multi-line blurb, joined like `.SCF`'s `description`/`text` | e.g. a several-paragraph historical summary for `b_id_Manassa1` |
+| `FullDescription` (repeated) | both | separate strings in file order (0047f660 campaign array at 0052450c, 0047fcb0 battle case 5) | e.g. a several-paragraph historical summary for `b_id_Manassa1` |
 | `DataFile` | `[Battle]` | a `.scn` filename — the binary scenario **container** (SCENARIO.C family), a different format from the `.NSC` text manifests. The live `.CMP` flow never loads it | e.g. `manassa1.scn`; see "The `.scn` question — resolved," below |
 | `Directory` | `[Battle]` | subdirectory the battle's assets live in | e.g. `manassa1` |
 | `idOfBattle` | `[Battle]` | this battle's own id, referenced by `[Campaign]` sections' `IdOfBattle` lists | e.g. `b_id_Manassa1` |

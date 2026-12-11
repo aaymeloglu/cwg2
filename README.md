@@ -26,8 +26,8 @@ gitignored.
     ./run.sh                 # builds if needed, then runs ./build/cwg2 --data iso/CWG2DATA
     ./oracle.sh              # the original under Wine (paths for this machine; docs/oracle/setup.md)
 
-`--data` is the CWG2DATA directory (the executable's `CWG2_DATA` fallback is at that level too; the
-corpus tests read `CWG2_DATA` one level up, at `iso/`). `aiprefs.txt`, the computer opponent's
+`--data` takes the CWG2DATA directory and overrides `CWG2_DATA`. Both the executable and
+corpus tests accept the absolute path to either iso/ or iso/CWG2DATA in that variable. `aiprefs.txt`, the computer opponent's
 settings, is read from the directory that stands in for the one beside `Cwg2.exe`. That defaults to
 the executable's own directory, where the build copies `engine/data/aiprefs.txt` (the shipped
 file, with LF line endings). `--exec-dir <dir>` (or `CWG2_EXEC_DIR`) overrides it; a directory without the file

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "gamedata/aiprefs.h"
+#include "gamedata/data_root.h"
 #include "shell_test_util.h"
 
 using namespace cwg2;
@@ -171,4 +172,18 @@ TEST_CASE("an exec dir resolved to gamefiles/WIN95 loads the shipped aiprefs.txt
         loadAiPrefs(GameDataPaths{dataRoot.path(), resolveExecDir(1, argv, nullptr, dataRoot.path())});
     CHECK(none.attackThreshold == 0.0f);
     CHECK(none.changeChance == 0);
+}
+
+TEST_CASE("CWG2_DATA resolves either directory level for the executable and corpus") {
+    TempDir tmp{"data_root"};
+    const auto data = tmp.path() / "CWG2DATA";
+    std::filesystem::create_directory(data);
+    CHECK(gameDataRoot(tmp.path()) == data);
+    CHECK(gameDataRoot(data) == data);
+    CHECK(gameDataRoot("").empty());
+    CHECK(discRoot(tmp.path()) == tmp.path());
+    CHECK(discRoot(data) == data);
+    std::filesystem::create_directory(tmp.path() / "HISTORY");
+    CHECK(discRoot(data / "") == tmp.path());
+    CHECK(discRoot(data / "missing/CWG2DATA") == data / "missing/CWG2DATA");
 }

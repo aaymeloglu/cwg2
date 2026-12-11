@@ -36,7 +36,7 @@ TEST_CASE("manifest with a missing entry throws naming the key") {
 TEST_CASE("parses SCF metadata: names, wrapped description, dates, sides") {
     auto b = bytes(
         "full_filename=Test Battle\r\ndescription=one \r\ndescription=two\r\n"
-        "text=long one \r\ntext=long two\r\n"
+        "text=long one \r\ntext= long two \r\n"
         "first_player=0\r\nf_historical=1\r\nlevel=1\r\n"
         "fmonth=4\r\nfday=2\r\nfyear=2\r\nftime=10\r\n"
         "lmonth=4\r\nlday=2\r\nlyear=2\r\nltime=18\r\n"
@@ -46,7 +46,7 @@ TEST_CASE("parses SCF metadata: names, wrapped description, dates, sides") {
     ScenarioInfo s = parseScenarioInfo(b.data(), b.size(), "t.scf");
     CHECK(s.fullName == "Test Battle");
     CHECK(s.shortDescription == "one two");
-    CHECK(s.fullDescription == "long one long two");
+    CHECK(s.fullDescription == " long two ");
     CHECK(s.firstPlayer == 0);
     CHECK(s.historical == 1);
     CHECK(s.firstTurn.month == 5);
@@ -61,11 +61,11 @@ TEST_CASE("parses SCF metadata: names, wrapped description, dates, sides") {
 }
 
 TEST_CASE("parses MPF map metadata; xsize/ysize/description") {
-    auto b = bytes("xsize=30\r\nysize=40\r\ndescription=SECOND FREDERICKSBURG\r\n");
+    auto b = bytes("xsize=30\r\nysize=40\r\ndescription=old\r\ndescription= SECOND FREDERICKSBURG \r\n");
     MapInfo m = parseMapInfo(b.data(), b.size(), "t.mpf");
     CHECK(m.xsize == 30);
     CHECK(m.ysize == 40);
-    CHECK(m.description == "SECOND FREDERICKSBURG");
+    CHECK(m.description == " SECOND FREDERICKSBURG ");
 }
 
 TEST_CASE("parses MHX hex rows: 21 canonical fields, comma sub-lists split") {
@@ -289,7 +289,7 @@ TEST_CASE("parses CMP campaign metadata") {
         "campaign=62_East.cmp\r\nr_leader_name=Robert E Lee\r\nu_leader_name=George "
         "McClellan\r\nr_leader_gfx_id=38\r\nu_leader_gfx_id=37\t\r\nfullname=1862 "
         "Eastern Campaign\r\ndatabase=62_EAST.BTL\r\nportrait=62_EAST.MRT\r\n"
-        "description=d1 \r\ndescription=d2\r\ntext=t\r\nEnd_battle_text=e\r\n";
+        "description=d1 \r\ndescription=d2\r\ntext=t\r\ntext= final.ftd \r\nEnd_battle_text=e\r\n";
     std::vector<uint8_t> b(s.begin(), s.end());
     CampaignInfo c = parseCampaignInfo(b.data(), b.size(), "t.cmp");
     CHECK(c.fullName == "1862 Eastern Campaign");
@@ -297,6 +297,7 @@ TEST_CASE("parses CMP campaign metadata") {
     CHECK(c.portrait == "62_EAST.MRT");
     CHECK(c.rebLeaderName == "Robert E Lee");
     CHECK(c.description == "d1 d2");
+    CHECK(c.text == " final.ftd ");
 }
 
 TEST_CASE("parses BTL branching table with validated header") {
