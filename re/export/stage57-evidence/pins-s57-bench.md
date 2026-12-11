@@ -19,12 +19,16 @@ Evidence:
   `CWG2_S57_OLD201=1` (`s57trace_201.patch`), byte-identical to `stage56-evidence/headless_sweep_s56.log` below the
   header (and the unmodified build reproduced it before the change).
 - `attribute_s57_bench.log` (`attribute_s57_bench.sh`): per run, the number of orgs whose f18 the step changed at each
-  reload, and the first differing battle. Every changed run's first difference follows a releasing reload; 0
-  unattributed. Unchanged: ALL_WAR_1, BULLRUN, SHILOH, VALLEY, VICKS_1, WILDERN.
+  reload, and the first differing battle. The proof is the switch: the release only writes f18s, and with it off
+  the sweep is byte-identical to s56. "Every changed run's first difference follows a releasing reload" (0
+  unattributed) is a consistency check that follows from it. 24 of 34 runs change (review recount); unchanged:
+  ALL_WAR_1, BULLRUN, SHILOH, VALLEY, VICKS_1, WILDERN.
 - `bench_count.log` (`bench_count.sh` over `bench_instrument_s57.patch`): 0 benched leaders after every reload in
   every campaign and side, and 0 newly benched (Stage 56: 1342 newly benched; ATLANTA 133/127, ALL_WAR 144,
   ALLWEST 118 after the last reload). The instrument's predicate is the release's gate and the release runs just
-  before the fill, so this shows the gate has no hole, not that every released leader serves again: how many
-  tier 5 places was not counted. That the freed leader is placed rests on the `[stage57]` tests.
+  before the fill, so this shows the gate has no hole. Re-service, counted by the lane review with a temporary
+  instrument sampled at each reload: of 1244 leaders released across the 34 runs, 961 commanded an org again at a
+  later reload (474 placed by a reload's fill); ATLANTA_0 112 of 123, ALL_WAR_0 111 of 129, ALLWEST_0 120 of 135.
+  The rest were released at the last reload or benched again by the faithful tier-2 path.
 - `mutate_s57_bench.py` / `.log`: 9 mutants (each gate conjunct, the new f18 value, the call and its order), all
   killed by `[stage57]`.
