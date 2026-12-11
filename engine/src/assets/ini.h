@@ -28,6 +28,8 @@ public:
     std::string optValue(const std::string& key, const std::string& fallback) const;
     // All values for `key` concatenated with single spaces (wrapped text).
     std::string joined(const std::string& key) const;
+    // Last occurrence, preserving whitespace. Missing keys return an empty string.
+    std::string lastRaw(const std::string& key) const;
     // All raw values for `key` concatenated verbatim: no separator, no trimming. The original's
     // description= readers strcat each line's text after the '=' (00471f80 4720b2, 004a6980 4a6b6a),
     // and the shipped lines are fixed-width chunks that split words and carry their own spaces.

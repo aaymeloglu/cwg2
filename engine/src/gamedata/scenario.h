@@ -36,7 +36,7 @@ struct GameDate {
 struct ScenarioInfo {
     std::string fullName;          // full_filename
     std::string shortDescription;  // description= lines, concatenated verbatim (00471f80)
-    std::string fullDescription;   // text= lines, joined
+    std::string fullDescription;   // last text= value (.FTD filename)
     int firstPlayer = 0;
     int historical = 0;  // f_historical
     int level = 0;       // unit size: brigade/regiment selector

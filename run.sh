@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Build the port (incrementally) and launch it. Usage: ./run.sh [cwg2 arguments...]
 #
-# Game data: --data <CWG2DATA dir> among the arguments, else $CWG2_DATA (the CWG2DATA directory, as the
-# executable reads it), else iso/CWG2DATA beside this script. A fresh build/ is configured with Ninja.
+# Game data: --data <CWG2DATA dir> among the arguments, else $CWG2_DATA (iso/ or iso/CWG2DATA), else iso/CWG2DATA beside this script. A fresh build/ is configured with Ninja.
 #
 # The MacOSX27.0 SDK's .tbd stubs list an arm64e.x1 architecture the current linker rejects, so when SDKROOT
 # is unset and the 26.5 SDK is installed, build against that (AGENTS.md "Environment").

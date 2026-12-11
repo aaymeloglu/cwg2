@@ -47,6 +47,12 @@ std::string IniDoc::joined(const std::string& key) const {
     return out;
 }
 
+std::string IniDoc::lastRaw(const std::string& key) const {
+    for (auto it = entries.rbegin(); it != entries.rend(); ++it)
+        if (equalsIgnoreCase(it->key, key)) return it->raw;
+    return {};
+}
+
 std::string IniDoc::concatenated(const std::string& key) const {
     std::string out;
     for (const Entry& e : entries)

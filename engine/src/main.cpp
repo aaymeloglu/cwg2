@@ -21,6 +21,7 @@
 #include "assets/parse_util.h"
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
+#include "gamedata/data_root.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/resolve_sibling.h"
 #include "gamedata/terrfx.h"
@@ -184,7 +185,7 @@ std::string resolveDataArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--data") == 0 && i + 1 < argc) return argv[i + 1];
     }
-    if (const char* env = std::getenv("CWG2_DATA")) return env;
+    if (const char* env = std::getenv("CWG2_DATA")) return cwg2::gameDataRoot(env).string();
     return {};
 }
 
