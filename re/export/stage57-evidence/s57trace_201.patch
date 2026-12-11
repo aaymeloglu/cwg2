@@ -1,0 +1,29 @@
+# Temporary trace instrumentation for the Stage 57 bench lane (git apply on top of 0d5028a; lines marked S57TRACE; not for merge). CWG2_S57_OLD201 skips releaseBenchedF18, restoring the pre-#201 reload; CWG2_S57_TRACE prints RELEASE <orgs whose f18 the step changed> at every reload.
+diff --git a/engine/src/rules/campaign_army.cpp b/engine/src/rules/campaign_army.cpp
+index 190d6d6..a5fc86a 100644
+--- a/engine/src/rules/campaign_army.cpp
++++ b/engine/src/rules/campaign_army.cpp
+@@ -1,6 +1,8 @@
+ #include "rules/campaign_army.h"
+ 
+ #include <algorithm>
++#include <cstdio>  // S57TRACE
++#include <cstdlib>  // S57TRACE
+ #include <optional>
+ #include <set>
+ #include <unordered_map>
+@@ -509,7 +511,14 @@ std::vector<UnitRecord> reloadRoster(CampaignArmy& army, const RosterRecords& ne
+     // org->unit copy. The resolves and file reads between them draw nothing (§12 item 1).
+     mergeOrgs(army, next.orgs, playerSide);
+     mergeLeaders(army, next.leaders);
++    const CampaignArmy s57pre = army;  // S57TRACE
++    if (!std::getenv("CWG2_S57_OLD201"))  // S57TRACE
+     releaseBenchedF18(army);  // DEVIATION (#201): not in 004aa7d0; frees benched leaders for the fill
++    if (std::getenv("CWG2_S57_TRACE")) {  // S57TRACE
++        int released = 0;  // S57TRACE
++        for (size_t i = 0; i < army.orgs.size(); ++i) released += army.orgs[i].u18 != s57pre.orgs[i].u18;  // S57TRACE
++        std::fprintf(stderr, "RELEASE %d\n", released);  // S57TRACE
++    }  // S57TRACE
+     fillVacancies(army, tables, rng);
+     std::vector<UnitRecord> units = next.units;
+     const std::vector<CompactWeapon> weapons = compactWeapons(tables.weapons);

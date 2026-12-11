@@ -202,7 +202,8 @@ private:
                 leader(i).outOfAction = true;
                 delta(i).newlyOut = true;
                 // 004ad5b0(+0x88) with no check (pins-interlude §11 draft 4: a wounded pool leader
-                // refills the pool's org). Port bound: an unresolved +0x88 fills nothing.
+                // refills the pool's org). Port bound: an unresolved +0x88 fills nothing. The healthy
+                // commander this displaces is left f18 only; the next reload frees him (DEVIATION #201).
                 fillOrgCommand(s_, leaderOrgIdx(s_, i), rng_);
             }
         }

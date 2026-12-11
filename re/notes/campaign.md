@@ -141,6 +141,9 @@ The route, in order:
      append. Each arm relinks the commander (and f18) and the pool;
    - next `.ldr` → **leader merge `004ad6b0`**: a minted leader's row is
      replaced by the file's, a real one is kept as is, a new id is appended;
+   - port only, DEVIATION #201 (deviations row 32): an available leader who is
+     some org's f18 but commands no org and is in no pool gives that f18 up
+     (to the org's commander, or 99999), so the fill's tier 5 can place him;
    - resolve; **vacancy fill `004ad4d0`**: every org with commander 99999 goes
      through `004ad5b0`, with no units loaded;
    - free the units, read the next `.udt`; **regeneration `004acd00`**: each
