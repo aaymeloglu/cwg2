@@ -318,7 +318,7 @@ void releaseBenchedF18(CampaignArmy& army) {
         named.insert(o.leaderId);
         named.insert(o.leaderPool.begin(), o.leaderPool.end());
     }
-    std::unordered_map<int, size_t> byId;  // first match, as 004adbf0's lookup
+    std::unordered_map<int, size_t> byId;  // first match, as the merge's id lookup (004addd0)
     for (size_t k = 0; k < army.leaders.size(); ++k) byId.emplace(army.leaders[k].id, k);
     for (OrgRecord& o : army.orgs) {
         if (o.u18 == kNoneId || named.count(o.u18)) continue;
