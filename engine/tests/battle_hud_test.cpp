@@ -496,6 +496,40 @@ TEST_CASE("render composes the button strip MIRRORED per side: BB left/Turn righ
     CHECK(fb2.pixel(bbSlotUnion.x + 2, bbSlotUnion.y + 2) == kBbSrcFill);
 }
 
+TEST_CASE("TurnDisplay uses the current army and TURNTIME flag (#158)", "[corpus][battle_hud]") {
+    const auto root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("missing data");
+    Harness h;
+    h.ctx.paths = GameDataPaths{root};
+    const auto sheet = loadLbm(h.ctx.paths.picsDir() / "SCRNPART.LBM");
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    constexpr int turns[] = {2, 3, 27, 28};
+    for (int cell = 0; cell < 8; ++cell) {
+        const int side = cell / 4, origin = side ? 3 : 451;
+        CAPTURE(cell);
+        hud.setCurrentSide(side);
+        IndexedFramebuffer fb;
+        auto model = makeModel(side, {});
+        model.set.info.firstTurn.hour = 0;
+        model.state.turn = turns[cell % 4];
+        hud.render(h.ctx, fb, model, cam);
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 28; ++x) {
+                const auto pixel = sheet.pixels[size_t((213 + y) * sheet.width + 290 + cell * 28 + x)];
+                if (pixel) CHECK(fb.pixel(origin + 3 + x, 458 + y) == pixel);
+            }
+        const Rect end = BattleHud::buttonRect(8, side);
+        CHECK(end.x == origin + 0x8f);
+        CHECK(end.contains(origin + 0xb2, 472));
+        CHECK_FALSE(end.contains(origin + 0xb3, 472));
+        CHECK_FALSE(end.contains(origin + 0x8f, 473));
+        CHECK(fb.pixel(origin + 184, 458) == sheet.pixels[size_t(52 * sheet.width + origin + 184)]);
+    }
+}
+
 // #255: 00485090 draws the pressed MOUSE01 cut (00453f70's table) over the button for 60 ms. The strip's
 // resting art is the normal cut (re/export/stage50-evidence/hud_cut_match.py), so the pressed cut sits at
 // the normal cut's offset. Each case checks both: the unpressed frame shows the normal cut there, the
@@ -528,12 +562,10 @@ TEST_CASE("corpus #255 [RE 00485090, 00453f70]: a pressed strip button shows its
         {BattleHud::kFormationButtonIndex, false, 0xa9, 0x52, 0xa9, 0x3d, 0x24, kBB, 76},
         {BattleHud::kTentButtonIndex, false, 0xcd, 0x52, 0xcd, 0x3d, 0x24, kBB, 113},
         {BattleHud::kMenuButtonIndex, false, 0xf1, 0x52, 0xf1, 0x3d, 0x24, kBB, 150},
-        {BattleHud::kUndoButtonIndex, false, 0xeb, 0x101, 0xeb, 0xec, 0x22, kTurn, 33},
-        {7 /* Zoom, unwired */, false, 0x10f, 0x101, 0x10f, 0xec, 0x22, kTurn, 70},
-        {BattleHud::kEndTurnButtonIndex, false, 0x115, 0x52, 0x115, 0x3d, 0x24, kTurn, 155},
+        {BattleHud::kUndoButtonIndex, false, 0xeb, 0x101, 0xeb, 0xec, 0x22, kTurn, 36},
+        {7 /* Zoom, unwired */, false, 0x10f, 0x101, 0x10f, 0xec, 0x22, kTurn, 73},
+        {BattleHud::kEndTurnButtonIndex, false, 0x115, 0x52, 0x115, 0x3d, 0x24, kTurn, 143},
     };
-    // End Turn's cut runs one column past the port's 190-px block (offset 155, width 36): the port's strip
-    // does not draw that column, and on side 0 it is off the screen.
     constexpr int kCutH = 0x13, kStripY = 458, kBlockW = 190;
     for (int side = 0; side < 2; ++side) {
         hud.setCurrentSide(side);
@@ -541,7 +573,7 @@ TEST_CASE("corpus #255 [RE 00485090, 00453f70]: a pressed strip button shows its
         for (const Case& c : cases) {
             CAPTURE(side, c.button, c.classTwo);
             // The strip's two blocks swap with the side: BB left for side 0, the turn group left for side 1.
-            const int slotX = (c.turnGroup == (side == 1)) ? 3 : 450;
+            const int slotX = c.turnGroup ? (side == 1 ? 3 : 451) : (side == 1 ? 450 : 3);
             const int x0 = slotX + c.dx;
             // A press follows a passed pre-check, so ButtonBar1 rests on its normal cuts (#274).
             hud.setButtonBar1Art(BattleHud::ButtonBar1Art{c.classTwo, true, true, true});
@@ -597,12 +629,12 @@ TEST_CASE("#274 [RE 004c4bb0, 00453f70]: Undo shows its disabled cut 5812e2 with
     hud.load(h.ctx.paths);
     hud.resetMinimap(10, 10);
     Camera cam(10, 10);
-    constexpr int kStripY = 458, kUndoDx = 33;
+    constexpr int kStripY = 458, kUndoDx = 36;
     for (int side = 0; side < 2; ++side) {
         CAPTURE(side);
         hud.setCurrentSide(side);
         const BattleModel m = makeModel(side, {});
-        const int x0 = (side == 1 ? 3 : 450) + kUndoDx;  // the turn group's block
+        const int x0 = (side == 1 ? 3 : 451) + kUndoDx;  // the turn group's block
         hud.setUndoEnabled(false);
         IndexedFramebuffer off;
         hud.render(h.ctx, off, m, cam);
