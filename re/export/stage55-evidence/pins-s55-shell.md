@@ -75,7 +75,8 @@ The phase router `ui_GenericPanelWndProc` (`0042c660`) switches on `g_CurrentPha
   `ChangePhase` at `4bfc9c`); not traced further.
 - Flows checked for an event that must arrive after a phase change: the dev screenshot path (main.cpp's
   `--screenshot` battle driver with `--end-turn`, `--ai-ticks` and friends) calls `applyPending` before
-  each scripted `handleEvent` and never with a request pending; `--play-to-end` and `--campaign` go
+  each scripted `handleEvent`, so a request is pending only if a battle ends during `--ai-ticks` (later Enters are then
+  dropped until the settle frames' `applyPending`; dev-only, harmless; Stage 55 audit); `--play-to-end` and `--campaign` go
   through `playBattleToEnd` / `headless_battle.cpp`, which drives a BattleScreen directly, not
   ScreenManager; the menu_flow e2e test
   and the soak test send a press (plus a release) and then call `applyPending`; the release after a
