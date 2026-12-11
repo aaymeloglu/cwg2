@@ -121,3 +121,15 @@ TEST_CASE("corpus: the CREDIT*.LBM family matches kCreditsPageCount and decodes"
         CHECK(pages.count(i) == 1);
     }
 }
+
+TEST_CASE("Stage 55 #290: a right press does not end the credits (00431240 acts on 0x201 only)", "[stage55]") {
+    RecordingScreenManager rec;
+    AppContext ctx{};
+    ctx.screens = &rec;
+    CreditsScreen s;
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240, /*right=*/true));
+    CHECK_FALSE(rec.lastRequested.has_value());
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+    REQUIRE(rec.lastRequested.has_value());
+    CHECK(*rec.lastRequested == GamePhase::MainMenu);
+}

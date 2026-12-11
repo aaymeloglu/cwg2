@@ -64,6 +64,16 @@ public:
     virtual void showNotice(AppContext&, const std::string& message);
     bool noticeOpen() const;
 
+    // The phase change's input drain (#294). state_ChangePhase (0043cce0) discards queued mouse messages
+    // 0x200..0x209 (00486e70) and key messages 0x100..0x108 (00486e30) on entry, before state_ExitPhase,
+    // and again after the new phase's setup and music. Two halves here:
+    //   - handleEvent drops button presses and releases, keys and text while a phase request is pending
+    //     (the rest of the batch that held the click; the original drained it inside that click);
+    //   - applyPending calls this hook before exit() and after enter() and the music, for what queued up
+    //     meanwhile (main installs discardQueuedInput, input_util.h). Unset in headless runs and tests.
+    // Motion and the wheel are kept: the cursor stays current, and 0x20a is outside 00486e70's range.
+    void setInputDrain(std::function<void()> drain) { drainInput_ = std::move(drain); }
+
     void handleEvent(AppContext&, const UiEvent&);
     void update(AppContext&, double dt);
     void render(AppContext&, IndexedFramebuffer&);
@@ -75,6 +85,7 @@ private:
     GamePhase previous_ = GamePhase::MainMenu;
     bool hasPending_ = false;
     std::unique_ptr<NoticeBox> notice_;
+    std::function<void()> drainInput_;
 };
 
 }  // namespace cwg2

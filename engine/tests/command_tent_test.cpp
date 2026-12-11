@@ -205,3 +205,22 @@ TEST_CASE("corpus: Command Tent captions use original panel and ink",
         CHECK(tentPixels(fb) == baseline);
     }
 }
+
+TEST_CASE("Stage 55 #290: a right press on a hotspot does nothing (004caeb0's widgets take 0x201 only)",
+          "[stage55]") {
+    CommandTentScreen s(0);
+    int fired = 0;
+    s.setOnReturn([&](AppContext&) { ++fired; });
+    s.setOnObjectives([&](AppContext&) { ++fired; });
+    s.setOnCasualty([&](AppContext&) { ++fired; });
+    s.setOnArmory([&](AppContext&) { ++fired; });
+    AppContext ctx{};
+    for (TentHotspot h : {TentHotspot::kReturn, TentHotspot::kObjectives, TentHotspot::kCasualty,
+                          TentHotspot::kArmory}) {
+        const UiEvent left = clickCenter(h);
+        s.handleEvent(ctx, UiEvent::mouseDown(left.x, left.y, /*right=*/true));
+    }
+    CHECK(fired == 0);
+    s.handleEvent(ctx, clickCenter(TentHotspot::kArmory));
+    CHECK(fired == 1);
+}

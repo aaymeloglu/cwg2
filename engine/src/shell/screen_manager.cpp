@@ -134,7 +134,9 @@ void ScreenManager::applyPending(AppContext& ctx) {
     }
 
     // Exit-before-enter, matching state_ChangePhase (0043cce0): the outgoing
-    // screen's exit() runs fully before the incoming screen's enter().
+    // screen's exit() runs fully before the incoming screen's enter(). The input
+    // drain runs first and last (43cce6/43cceb, 43cded/43cdf2; setInputDrain).
+    if (drainInput_) drainInput_();
     if (current_) {
         previous_ = current_->phase();  // the caller Options returns to
         current_->exit(ctx);
@@ -145,6 +147,7 @@ void ScreenManager::applyPending(AppContext& ctx) {
     // Music trigger fires after enter(): switch only if the phase names a track
     // different from what is already playing (nullptr = keep playing).
     if (const char* track = phaseMusic(p)) playMusic(ctx, track);
+    if (drainInput_) drainInput_();
 }
 
 Screen* ScreenManager::current() { return current_.get(); }
@@ -156,6 +159,8 @@ void ScreenManager::showNotice(AppContext&, const std::string& message) {
 bool ScreenManager::noticeOpen() const { return notice_ != nullptr; }
 
 void ScreenManager::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // A requested phase change has, in the original, already drained the rest of the queue (setInputDrain).
+    if (hasPending_ && e.type != UiEvent::MouseMove && e.type != UiEvent::MouseWheel) return;
     // A modal notice swallows everything until dismissed; the screen never sees
     // the event.
     if (notice_) {

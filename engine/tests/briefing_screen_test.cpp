@@ -775,3 +775,19 @@ TEST_CASE("Stage 50 #187: a campaign's first briefing with its .CMP .FTD missing
         CHECK(s.textLines()[0] == "Scenario synopsis here.");
     }
 }
+
+TEST_CASE("Stage 55 #290: a right press on the scroll arrow or START does nothing (00449030's widgets, 0x201 only)",
+          "[stage55]") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BriefingScreen s(makeLongTestModel());
+    s.enter(h.ctx);
+    for (const Rect& r : {BriefingScreen::scrollButtonRect(), BriefingScreen::startButtonRect()})
+        s.handleEvent(h.ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2, /*right=*/true));
+    CHECK(s.scrollLine() == 0);
+    CHECK_FALSE(s.started());
+    CHECK_FALSE(rec.lastRequested.has_value());
+    clickAt(s, h.ctx, BriefingScreen::scrollButtonRect());
+    CHECK(s.scrollLine() == 1);
+}

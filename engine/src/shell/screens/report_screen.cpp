@@ -250,8 +250,9 @@ void ReportScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
     if (e.type != UiEvent::MouseDown) return;
-    // 0042d020 advances on WM_LBUTTONDOWN (0x201) only; a right click does nothing on the result screen.
-    if (e.rightButton && inputs_.mode == ReportMode::kEndgame) return;
+    // Both procedures act on WM_LBUTTONDOWN (0x201) only, so a right click does nothing: the result
+    // screen 0042d020 and the mid-battle casualty report 0042cdd0 (#290).
+    if (e.rightButton) return;
     advanceDismiss(ctx);
 }
 
