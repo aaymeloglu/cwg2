@@ -63,15 +63,11 @@ std::unordered_map<int, int> buildSpreadIdIndex(const SpreadTable& t) {
     return out;
 }
 
-enum class DuplicateId { kFirstWins, kLastWins };
-
+// A duplicated id resolves to its LAST row: 00408b70's joins have no break.
 template <typename Record>
-std::unordered_map<int, int> buildRecordIdIndex(const std::vector<Record>& records, DuplicateId duplicates) {
+std::unordered_map<int, int> buildRecordIdIndex(const std::vector<Record>& records) {
     std::unordered_map<int, int> out;
-    for (size_t i = 0; i < records.size(); ++i) {
-        if (duplicates == DuplicateId::kLastWins) out[records[i].id] = static_cast<int>(i);
-        else out.emplace(records[i].id, static_cast<int>(i));
-    }
+    for (size_t i = 0; i < records.size(); ++i) out[records[i].id] = static_cast<int>(i);
     return out;
 }
 
@@ -104,10 +100,11 @@ Roster resolveRoster(std::vector<UnitRecord> units, std::vector<LeaderRecord> le
         for (const auto& [typeId, row] : r.unitTypeIdToIndex_)
             r.unitTypeIdToBranchId_.emplace(typeId, cellIntAt(unitTypes, row, branchCol, -1));
     r.weaponIdToIndex_ = buildSpreadIdIndex(weapons);
-    // 00408b70 has no break in its leader loops (units 408c92..408caf, orgs 408d3e/408d60/
-    // 408d93, back-edge 408dc5): a duplicated .LDR id resolves to its LAST row.
-    r.leaderIdToIndex_ = buildRecordIdIndex(r.leaders, DuplicateId::kLastWins);
-    r.orgIdToIndex_ = buildRecordIdIndex(r.orgs, DuplicateId::kFirstWins);
+    // 00408b70's leader loops (units 408c92..408caf, orgs 408d3e/408d60/408d93, back-edge 408dc5)
+    // and its unit-to-org loop (.UDT f1 and f22, 408bfc..408c2e) have no break. The corpus repeats
+    // no .ORG id (re/export/stage56-evidence/scan_org_ids.py), so the org rule shows only in tests.
+    r.leaderIdToIndex_ = buildRecordIdIndex(r.leaders);
+    r.orgIdToIndex_ = buildRecordIdIndex(r.orgs);
     return r;
 }
 
