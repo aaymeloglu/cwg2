@@ -505,7 +505,7 @@ TEST_CASE("#307 [RE 0044cbf0 44cc41 / 44cc9e, 0044cda0]: a computer half's Rest 
         BattleScreenTestApi::setAiSide(s, 0, computerHalf);
         BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;  // the type's full MP (004bb500, #272)
         REQUIRE(s.devIssueRest(h.ctx, SupplyTier::kFull).ok);
-        CHECK(s.model().state.units[0].mp == 0);  // the rest and its tail run on every seat
+        CHECK(s.model().state.units[0].mp == 0);  // the rest applies on every seat (004bb760)
         CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRest) == (computerHalf ? 0 : 1));
         CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0) == computerHalf);
         CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kDigin) == 0);

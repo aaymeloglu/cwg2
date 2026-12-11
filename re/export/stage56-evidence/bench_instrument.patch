@@ -1,0 +1,65 @@
+diff --git a/engine/src/rules/campaign_army.cpp b/engine/src/rules/campaign_army.cpp
+index 3f6e506..a738747 100644
+--- a/engine/src/rules/campaign_army.cpp
++++ b/engine/src/rules/campaign_army.cpp
+@@ -1,6 +1,8 @@
+ #include "rules/campaign_army.h"
+ 
+ #include <algorithm>
++#include <cstdio>
++#include <cstdlib>
+ #include <optional>
+ #include <set>
+ #include <unordered_map>
+@@ -483,9 +485,51 @@ std::vector<UnitRecord> reloadRoster(CampaignArmy& army, const RosterRecords& ne
+     // 004aa7d0's call list (§1): the org merge, then the leader merge (so the org relinks read the
+     // leader table before it), the vacancy fill with no units, the next .UDT, regeneration and the
+     // org->unit copy. The resolves and file reads between them draw nothing (§12 item 1).
++    // TEMP instrument (#201, Stage 56 rules lane): not for commit; saved as bench_instrument.patch.
++    const bool bench = std::getenv("CWG2_BENCH") != nullptr;
++    const auto benchedIds = [](const std::vector<OrgRecord>& orgs, const std::vector<LeaderRecord>& leaders) {
++        std::vector<int> out;
++        for (const LeaderRecord& l : leaders) {
++            if (l.outOfAction || l.health <= 0) continue;
++            bool f18 = false, named = false;
++            for (const OrgRecord& o : orgs) {
++                f18 |= o.u18 == l.id;
++                named |= o.leaderId == l.id;
++                for (const int p : o.leaderPool) named |= p == l.id;
++            }
++            if (f18 && !named) out.push_back(l.id);
++        }
++        return out;
++    };
++    const auto commands = [](const std::vector<OrgRecord>& orgs, int id) {
++        for (const OrgRecord& o : orgs) if (o.leaderId == id) return o.id;
++        return kNoneId;
++    };
++    const std::vector<int> before = bench ? benchedIds(army.orgs, army.leaders) : std::vector<int>{};
++    const CampaignArmy pre = army;
+     mergeOrgs(army, next.orgs, playerSide);
+     mergeLeaders(army, next.leaders);
+     fillVacancies(army, tables, rng);
++    if (bench) {
++        const std::vector<int> after = benchedIds(army.orgs, army.leaders);
++        std::fprintf(stderr, "BENCH file=%zu before=%zu after=%zu\n", benchedIds(next.orgs, next.leaders).size(),
++                     before.size(), after.size());
++        for (const int id : after) {
++            if (std::find(before.begin(), before.end(), id) != before.end()) continue;
++            int f18Org = kNoneId, f18OrgCmdr = kNoneId, f18OrgCmdrPre = kNoneId, fileCmdr = kNoneId;
++            for (const OrgRecord& o : army.orgs) if (o.u18 == id) { f18Org = o.id; f18OrgCmdr = o.leaderId; break; }
++            for (const OrgRecord& o : pre.orgs) if (o.id == f18Org) f18OrgCmdrPre = o.leaderId;
++            for (const OrgRecord& o : next.orgs) if (o.id == f18Org) fileCmdr = o.leaderId;
++            const int preCmd = commands(pre.orgs, id);
++            int preCmdFileCmdr = kNoneId;
++            for (const OrgRecord& o : next.orgs) if (o.id == preCmd) preCmdFileCmdr = o.leaderId;
++            std::fprintf(stderr,
++                         "NEWBENCH leader=%d f18org=%d f18orgCmdrNow=%d f18orgCmdrPre=%d f18orgFileCmdr=%d "
++                         "preCommanded=%d preCommandedNow=%d preCommandedFileCmdr=%d\n",
++                         id, f18Org, f18OrgCmdr, f18OrgCmdrPre, fileCmdr, preCmd, commands(army.orgs, id) == kNoneId ? kNoneId : preCmd,
++                         preCmdFileCmdr);
++        }
++    }
+     std::vector<UnitRecord> units = next.units;
+     const std::vector<CompactWeapon> weapons = compactWeapons(tables.weapons);
+     std::vector<int> orgWeapons = resolveOrgWeapons(army, weapons);

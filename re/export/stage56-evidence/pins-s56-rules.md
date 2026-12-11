@@ -12,7 +12,7 @@ three words at `44c359..44c374`).
 | `44cc15` | `004bb690(unit)` pre-check; 0 skips to the end (`44cd37`). |
 | `44cc2f..44cc51` | Voice `audio_PlayUnitSfx(unit, 6, 1)` only when `004b79b0(unit)` (visible) && `[esi+8] == 0` && `004c0a10() == 0` (ai_IsAutoPlayEnabled). |
 | `44cc60` | `004bb760(unit, tier)` applies the rest, on every seat. |
-| `44cc88..44ccc1` | When the selection is visible: `[esi+8] != 0` goes to the end; else, only if autoplay == 0, `004175e0(-1, sel)` (select-and-sync, reaches 0042af20: the Charge reset) and `00485680(300)` (the pause). |
+| `44cc88..44ccc1` | When the selection is visible: `[esi+8] != 0` goes to the end; else, only if autoplay == 0, `004175e0(-1, sel)` (select-and-sync, reaches 0042af20: the Charge reset) and `00485680(300)` (a 300 ms busy wait: `00485980` loops on timeGetTime, pumping `004afef0` every 50 ms). |
 | `44ccc4..44cd05` | The tail, when `[esi+8] == 0`: `0044a670(unit) == 0` and unit side == current side, MP := 0 and `0044a630` (no autoplay test; 0044a630 itself does nothing under autoplay). |
 | `44cd0d..44cd31` | Auto-select: `[0x5f3e05] && [0x5f4e58] == 0` then WM_COMMAND 0x9c9e. |
 
@@ -53,28 +53,17 @@ Paths (bytes from #201 and pins-interlude; nothing new needed to state them):
    chain on his pool's org and displaces its healthy commander C, who is that org's f18. The next reload's
    relink takes the same `4ad91a` self hit.
 
-Corpus count on this tree (temporary stderr counter in reloadRoster, reverted; benched = available, f18 of some
-org, no org's commander, in no pool; both armies summed; the most over the run's reloads; columns are the
-`--side` the headless run was given):
+Corpus count (`bench_count.sh` over a build with `bench_instrument.patch`, reverted after; `bench_count.log`).
+Benched = available (not out of action, health > 0), f18 of some org, no org's commander, in no pool; both
+armies summed. The next battle's own .ORG/.LDR records hold 0 benched leaders in every campaign (`file_max=0`),
+so every count is made by the campaign. Each of the 1342 leaders newly benched at a reload commanded, before
+that reload, an org other than his f18 org, and lost that command at the reload: the stale-f18 path.
 
-| campaign | --side 0 | --side 1 |
-|---|---|---|
-| 62_EAST | 17 | 18 |
-| 63_TENN | 20 | 19 |
-| ALL_WAR | 144 | 5 |
-| ALLEAST | 44 | 47 |
-| ALLWEST | 118 | 9 |
-| ATLANTA | 133 | 127 |
-| BIGEAST | 43 | 42 |
-| BIGWAR | 57 | 52 |
-| BIGWEST | 54 | 59 |
-| BULLRUN | 0 | 0 |
-| LEES1ST | 8 | 11 |
-| LEES2ND | 12 | 12 |
-| PENINSU | 14 | 10 |
-| SHILOH | 1 | 1 |
-| VALLEY | 0 | 0 |
-| VICKS | 8 | 1 |
-| WILDERN | (no reload) | (no reload) |
-
-ALLWEST --side 0, both armies, per reload: 1 4 4 9 11 13 13 18 25 22 27 38 54 70 94 116 118.
+Worked case (ALLWEST --side 0, the reload into VNav3h, battle 3): E.P. Wood (60025), colonel and f18 of the
+17th IL (60016), was promoted by tier 2 to Raith's Bde (60015) when Raith fell; F.M. Smith (60026, the 17th IL's
+pool) took the regiment. VNAV3H.ORG names J. Raith for the brigade and Smith as the 17th IL's commander and f18;
+Wood is not in VNav3h's files. The merge's update arm keeps the army's f18 (Wood); Raith, available again, takes
+his brigade back (free arm); Smith's relink is a self hit. Wood ends healthy, f18 of the 17th IL, commanding
+nothing and in no pool. Being f18 keeps him referenced, so tier 5 never frees him: benched for the campaign.
+The 17th IL is not vacant (Smith holds it), contrary to #201's "leaves that org vacant" for this case; where the
+battle-end vacate (#189) emptied the f18 org, the vacancy fill gives it to someone else (e.g. 20025's org 20016).
