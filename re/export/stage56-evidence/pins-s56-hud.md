@@ -34,6 +34,11 @@
   `58373e` (0xcd,0x3d) at (+3, +2) and the Menu `5811f0` (0xf1,0x3d) at (+0x28, +2). No phase or selection
   gate. `0049de60`, `state_ExecuteMoveOrder`, `004b70b0` and `004b7120` send 0x503 to `5f28f4` (ButtonBar1)
   first, then `5f28fc`, then `5f4d7c`.
+- `4f2dc4`'s 0x50 columns from 0x236 end at 646, 6 past SCRNPART's 640. The port's blitImageRect clips them
+  (those 6 columns keep the strip's pixels). What the cutter `00455ce0` does past the sheet is unread; not
+  ported either way.
+- This is all of #282's Work: the wood cell from the `5815d0` set (SCRNPART) by phase, the Tent `58373e` and
+  the Menu `5811f0`, drawn by the port's ButtonBar2 repaint.
 - ButtonBar1's window is 0x6f wide (side 0) and Formation's normal cut (36 wide at +0x4d) runs two columns
   past it, into ButtonBar2's window, whose wood then covers them. After a ButtonBar1-only repaint (Dig In,
   Rest effects) the two columns show until the next broadcast; the port paints both every frame, in the
@@ -95,8 +100,9 @@ and `ui_ApplyRestEffects` 004bb760. The port reads the pre-checks at every paint
 | `004bc930` | per-unit resupply ladder | OK 0x367: `5815cb` / `5815c7` | ResupplyModal |
 | `004bde40` | bulk resupply ladder | OK 0x367 | ResupplyModal |
 
-- `004bc930` and `0048fb20` act on WM_LBUTTONDOWN (0x201); Enter and Space post 0x201 with the override
-  0x367 (`DAT_004fd2f0`, `DAT_004f9f04`), so all three confirm routes flash. The OK cuts are MOUSE01
+- `004bc930` and `0048fb20` act on WM_LBUTTONDOWN (0x201); Enter and Space send 0x201 through SendMessageA
+  (4bd4b1 per-unit, 4be7a2 bulk) with the override 0x367 (`DAT_004fd2f0`; the bulk ladder's `DAT_004fd308`,
+  set at 4be790; `DAT_004f9f04` for 0048fb20), so all three confirm routes flash. The OK cuts are MOUSE01
   (0x195,0x89) pressed and (0x172,0x89) normal, 0x23 x 0x12.
 - `00485090` plays Butpress itself (`audio_PlaySfx(3,1)`, skipped only for 0x357), then the two 60 ms frames;
   `004bc930` confirms after it returns (0x367 case: `DAT_004f6d48 = 0`, re-enables the main window).
@@ -113,6 +119,9 @@ ported; the coordinator comments on the issue.
 
 ## Evidence
 
-- `mutate_s56_hud.py`: 26 mutants, all killed in one full run after #280 (`mutate_s56_hud.log`, the last run; an earlier full run logged
-  one kill by the wrong file, which a rerun alone and a clean full rerun did not repeat).
+- `mutate_s56_hud.py`: 26 mutants, all killed in the fix round's full run (`mutate_s56_hud.log`, the last run).
+  An earlier run's kill by the wrong file, and a rare crash of the `[stage56]` run, came from the #274 screen
+  test's `noteSelection(0, -1)`, which read and refreshed `units[-1]`'s morale (ASan: heap-buffer-overflow in
+  refreshUnitMorale). The test now clears the panel unit as a board exit does. A full ASan ctest is clean; it
+  also needed `buildMinimapPage` to skip cells a fixture's small HEX sheet lacks (21 render tests read past it).
 - `headless_sweep_s56_hud.log` (rerun after #280) identical to `stage54-evidence/headless_sweep_s54.log` below its header.

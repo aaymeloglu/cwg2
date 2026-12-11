@@ -3126,7 +3126,7 @@ TEST_CASE("#255 [RE 00485090, 4c3e02..4c3e23]: End Turn sounds and shows its pre
     // The action ran (the bulk-resupply modal), then the queued Enter pressed its OK (#280), whose own
     // flash confirms it.
     REQUIRE(s.resupplyModalOpen());
-    CHECK(s.resupplyModal()->okPressActive());
+    CHECK(s.resupplyOkFlashing());
     s.update(h.ctx, 0.13);
     CHECK_FALSE(s.resupplyModalOpen());
     CHECK(s.turnModalOpen());
@@ -3157,7 +3157,7 @@ TEST_CASE("#280 [RE 004bc930 OK 0x367, 00485090]: the Rest ladder's Enter sounds
     CHECK(s.model().state.units[0].mp == 0);  // the rest applied
     // Then the held Ctrl-T ended the half: the bulk ladder, with no flash of its own yet.
     REQUIRE(s.resupplyModalOpen());
-    CHECK_FALSE(s.resupplyModal()->okPressActive());
+    CHECK_FALSE(s.resupplyOkFlashing());
     CHECK(butpresses(s) == before + 1);
 }
 
@@ -3425,7 +3425,7 @@ TEST_CASE("#274 [RE 004bad20 0x503: 004bb8b0, 004bb690, 0045db30]: each paint pi
     REQUIRE(art);
     CHECK(*art == *ownArt);
     // No selection on the side playing: bare wood.
-    BattleScreenTestApi::input(s).noteSelection(0, -1);
+    BattleScreenTestApi::clearPanelSelection(s, 0);
     CHECK_FALSE(paintedArt());
 }
 

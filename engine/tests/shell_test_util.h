@@ -246,7 +246,7 @@ inline FontAtlas narrowSyntheticFont() {
 // runs the flash out and confirms, as the 120 ms would.
 inline void pressEnter(BattleScreen& s, AppContext& ctx) {
     s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    if (s.resupplyModalOpen() && s.resupplyModal()->okPressActive()) s.update(ctx, 1.0);
+    if (s.resupplyOkFlashing()) s.update(ctx, 1.0);
 }
 
 inline void dismissEnterModal(BattleScreen& s, AppContext& ctx) {

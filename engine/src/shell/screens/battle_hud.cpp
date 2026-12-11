@@ -345,6 +345,8 @@ constexpr Rect kBb1WoodSrc[2] = {{3, 0x32, 0x6f, 0x17}, {0x1c3, 0x32, 0x72, 0x17
 // DAT_004f2dac (0x72, 0x32) 0x50 x 0x17 in phase 0x3a0, else DAT_004f2dc4 (0x236, 0x32), then the Tent 58373e
 // at +3, +2 and the Menu 5811f0 at +0x28, +2, unconditionally. Its window starts where ButtonBar1's 0x6f
 // ends, so its wood covers the two columns Formation's 36-wide normal cut runs past ButtonBar1's window.
+// DAT_004f2dc4's 0x50 columns from 0x236 run 6 past SCRNPART's 640; blitImageRect clips them, leaving the
+// strip's own pixels there. What the cutter (00455ce0) does past the sheet is unread.
 constexpr int kBb2WindowDx = 110;
 constexpr Rect kBb2WoodSrc[2] = {{0x72, 0x32, 0x50, 0x17}, {0x236, 0x32, 0x50, 0x17}};
 constexpr StripCut kTentCut{0xcd, 0x3d, 0x24, false, 113};

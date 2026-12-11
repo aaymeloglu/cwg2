@@ -61,8 +61,8 @@ MUTANTS = {
     "ladder-no-sound": (T, [(MODAL, "    if (pressSound_) pressSound_();  // 00485090's audio_PlaySfx(3,1): Butpress\n", "")]),
     "ladder-ok-not-drawn-pressed": (T, [(MODAL, "    ok_->setHeld(okPress_.pressedShowing());\n", "")]),
     "ladder-input-not-held": (T, [(MODAL, "        okPress_.defer(e);\n        return;\n", "")]),
-    "ladder-held-input-dropped": (T, [(BATTLE, "    for (const UiEvent& q : *queued) handleEvent(ctx, q);\n", "")]),
-    "ladder-menu-bar-not-held": (T, [(BATTLE, "    if (openModal_ == ModalKind::kResupply && resupplyModal_->okPressActive()) {\n        resupplyModal_->handleEvent(ctx, e);\n        return;\n    }\n", "")]),
+    "ladder-held-input-dropped": (T, [(BATTLE, "onResupplyModalDismissed(c); }, *queued);", "onResupplyModalDismissed(c); }, {});")]),
+    "ladder-menu-bar-not-held": (T, [(BATTLE, "    if (resupplyOkFlashing()) {\n        resupplyModal_->handleEvent(ctx, e);\n        return;\n    }\n", "")]),
     "ladder-screen-no-sound": (T, [(BATTLE, "    resupplyModal_->setPressSound([this]() { input_.playRow(kSoundFxButpressRow); });\n", "")]),
 }
 names = only or list(MUTANTS)

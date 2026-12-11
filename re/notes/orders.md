@@ -3892,8 +3892,9 @@ congestion branch that grants Half for a No request (`0x412 < param_2`) is unrea
 `resupplyLadderAsked`, `BattleScreen::orderWithResupply`; `resolveTier` grants and charges nothing for
 No, for every caller (the Dig In and Rest appliers, the end-of-half sweep, the ladder's preview).
 
-**The ladder (`004bc930`).** Enter and Space are OK, through the OK's press flash (`00485090`, av.md,
-#280); there is no cancel. Its default rung is the last
+**The ladder (`004bc930`).** Enter and Space are OK: they SendMessageA 0x201 with the override 0x367
+(`DAT_004fd2f0`, 4bd4b1; the bulk ladder `004bde40` uses `DAT_004fd308`, 4be790..4be7a2), so they too run
+the OK's press flash (`00485090`, av.md, #280); there is no cancel. Its default rung is the last
 affordable rung with a nonzero cost in the order Over, No, Qrtr, Half, Full; when no rung qualifies it
 closes at once and returns `0x414`.
 

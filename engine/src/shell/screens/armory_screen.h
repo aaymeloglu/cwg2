@@ -19,7 +19,7 @@
 #include "shell/screen.h"
 #include "shell/screens/armory_paint.h"
 #include "shell/screens/armory_view.h"
-#include "shell/screens/button_press_flash.h"
+#include "shell/button_press_flash.h"
 #include "ui/wood_style.h"
 
 namespace cwg2 {

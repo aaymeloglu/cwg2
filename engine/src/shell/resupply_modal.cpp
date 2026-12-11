@@ -47,7 +47,7 @@ void ResupplyModal::confirm() {
 
 void ResupplyModal::pressOk() {
     if (pressSound_) pressSound_();  // 00485090's audio_PlaySfx(3,1): Butpress
-    okPress_.start(0, [this](AppContext&) { confirm(); });
+    okPress_.start(kOkButtonId, [this](AppContext&) { confirm(); });
 }
 
 std::optional<std::vector<UiEvent>> ResupplyModal::advanceOkPress(AppContext& ctx, double dtSeconds) {
@@ -58,6 +58,7 @@ std::optional<std::vector<UiEvent>> ResupplyModal::advanceOkPress(AppContext& ct
 }
 
 void ResupplyModal::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // BattleScreen already holds input during the flash; this keeps the modal correct on its own (its tests).
     if (okPress_.active()) {
         okPress_.defer(e);
         return;

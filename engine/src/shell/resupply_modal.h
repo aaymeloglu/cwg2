@@ -8,7 +8,7 @@
 
 #include "rules/orders.h"
 #include "shell/screen.h"
-#include "shell/screens/button_press_flash.h"
+#include "shell/button_press_flash.h"
 #include "ui/radiogroup.h"
 #include "ui/widget.h"
 
@@ -53,6 +53,7 @@ public:
     // 60 ms, then confirms. Input that arrives meanwhile is held. The owner plays the sound
     // (`setPressSound`) and ticks the flash: advanceOkPress returns, once it has confirmed, the input
     // held during it, for the owner to handle after closing the modal.
+    static constexpr int kOkButtonId = 0x367;  // the OK's control id in 004bc930 / 004bde40
     void setPressSound(std::function<void()> sound) { pressSound_ = std::move(sound); }
     bool okPressActive() const { return okPress_.active(); }
     bool okPressedShowing() const { return okPress_.pressedShowing(); }

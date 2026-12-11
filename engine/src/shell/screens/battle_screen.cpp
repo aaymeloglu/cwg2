@@ -784,13 +784,18 @@ void BattleScreen::advanceButtonPress(AppContext& ctx, double dtSeconds) {
     std::optional<ButtonPressFlash::Finished> done = buttonPress_.advance(dtSeconds);
     if (!buttonPress_.pressedShowing()) hud_.setPressedButton(std::nullopt);
     if (!done) return;
+    finishPress(ctx, done->effect, done->queued);
+}
+
+void BattleScreen::finishPress(AppContext& ctx, const ButtonPressFlash::Effect& action,
+                               const std::vector<UiEvent>& held) {
     // The action, wrapped as handleEvent wraps an event (the unit queue, then Auto-Select's Skip).
     unitCycle_.sync(model_, unitTypes_);
-    done->effect(ctx);
+    action(ctx);
     settleAutoSelect(ctx);
     // What arrived during the flash, now (the original's queued messages). A replayed click that
     // starts another press queues the rest behind it again.
-    for (const UiEvent& q : done->queued) handleEvent(ctx, q);
+    for (const UiEvent& q : held) handleEvent(ctx, q);
 }
 
 void BattleScreen::undoLastOrder() {
@@ -1825,12 +1830,7 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
 void BattleScreen::advanceResupplyOkPress(AppContext& ctx, double dtSeconds) {
     std::optional<std::vector<UiEvent>> queued = resupplyModal_->advanceOkPress(ctx, dtSeconds);
     if (!queued) return;
-    // The confirm, wrapped as handleEvent wraps an event (the unit queue, then Auto-Select's Skip).
-    unitCycle_.sync(model_, unitTypes_);
-    onResupplyModalDismissed(ctx);
-    settleAutoSelect(ctx);
-    // What arrived during the flash, now (the original's queued messages).
-    for (const UiEvent& q : *queued) handleEvent(ctx, q);
+    finishPress(ctx, [this](AppContext& c) { onResupplyModalDismissed(c); }, *queued);
 }
 
 void BattleScreen::orderWithResupply(PendingResupply order) {
@@ -2325,7 +2325,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     }
     // The ladder's OK flash (#280) holds everything, the menu bar included (routeEvent consults the bar
     // before the ladder): the modal queues it for after the confirm.
-    if (openModal_ == ModalKind::kResupply && resupplyModal_->okPressActive()) {
+    if (resupplyOkFlashing()) {
         resupplyModal_->handleEvent(ctx, e);
         return;
     }
@@ -2678,7 +2678,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         applyOverlayTransition(ctx);
         return;
     }
-    if (openModal_ == ModalKind::kResupply && resupplyModal_->okPressActive()) {
+    if (resupplyOkFlashing()) {
         advanceResupplyOkPress(ctx, dtSeconds);
         return;
     }
