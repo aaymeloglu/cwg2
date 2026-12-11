@@ -113,6 +113,6 @@ ported; the coordinator comments on the issue.
 
 ## Evidence
 
-- `mutate_s56_hud.py`: 25 mutants, all killed (the seven #280 mutants in a separate run) (`mutate_s56_hud.log`, the last run; an earlier full run logged
+- `mutate_s56_hud.py`: 26 mutants, all killed in one full run after #280 (`mutate_s56_hud.log`, the last run; an earlier full run logged
   one kill by the wrong file, which a rerun alone and a clean full rerun did not repeat).
 - `headless_sweep_s56_hud.log` (rerun after #280) identical to `stage54-evidence/headless_sweep_s54.log` below its header.

@@ -485,7 +485,8 @@ bool drainOrderModals(Proc& p, BattleStats* st) {
             ++gHuman.confirms;
             p.key(UiKey::Enter);  // Yes / the right-hand answer
         } else if (b->resupplyModalOpen()) {
-            p.key(UiKey::Enter);
+            if (b->resupplyModal()->okPressActive()) p.screens->update(p.ctx, 1.0);  // the OK's flash (#280)
+            else p.key(UiKey::Enter);
         } else if (b->moveAnimating()) {
             p.screens->update(p.ctx, 1000.0);
         } else {
@@ -605,7 +606,8 @@ Half playHalf(Proc& p, BattleStats* st, int pauseAfterUpdates = -1, int pauseAft
         }
         triedUpdate = false;
         if (b->resupplyModalOpen()) {
-            p.key(UiKey::Enter);
+            if (b->resupplyModal()->okPressActive()) p.screens->update(p.ctx, 1.0);  // the OK's flash (#280)
+            else p.key(UiKey::Enter);
             continue;
         }
         using T = BattleScreenTestApi;

@@ -3161,6 +3161,30 @@ TEST_CASE("#280 [RE 004bc930 OK 0x367, 00485090]: the Rest ladder's Enter sounds
     CHECK(butpresses(s) == before + 1);
 }
 
+TEST_CASE("#280 [RE 00485090]: during the ladder OK's flash a menu-bar click waits too", "[stage56]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
+    REQUIRE(s.menuBar().barVisible());
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);  // lays the bar out
+    REQUIRE(typeOrderKey(s, h.ctx, 'R'));
+    REQUIRE(s.resupplyModalOpen());
+    const Rect header = s.menuBar().headerRect(0);
+    REQUIRE(header.w > 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(header.x + header.w / 2, header.y + header.h / 2));
+    CHECK_FALSE(s.menuBar().menuOpen());  // held behind the flash
+    s.update(h.ctx, 0.13);
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.menuBar().menuOpen());  // then handled
+}
+
 TEST_CASE("#255 [RE 00485090]: a click held during one press starts its own press after the first action, "
           "and a key held behind it reaches the screen that action opened", "[hud-255]") {
     Harness h;

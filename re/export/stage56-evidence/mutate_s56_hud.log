@@ -68,3 +68,31 @@ ladder-ok-not-drawn-pressed: killed by resupply_modal_test.cpp
 ladder-input-not-held: killed by battle_screen_test.cpp, resupply_modal_test.cpp
 ladder-held-input-dropped: killed by battle_screen_test.cpp
 ladder-screen-no-sound: killed by battle_screen_test.cpp
+== 2026-12-10 19:23 at 2ddf193: every mutant
+baseline [stage56]: 8 test cases pass
+formation-no-routed-refusal: killed by battle_screen_test.cpp, orders_test.cpp
+art-digin-always-on: killed by battle_screen_test.cpp
+art-rest-always-on: killed by battle_screen_test.cpp
+art-formation-always-on: killed by battle_screen_test.cpp
+art-never-class-two: killed by battle_screen_test.cpp
+art-always-class-two: killed by battle_screen_test.cpp
+art-not-pushed: killed by battle_screen_test.cpp
+wood-other-side: killed by battle_hud_test.cpp
+no-wood: killed by battle_hud_test.cpp
+art-keys-on-current-selection: killed by battle_screen_test.cpp
+no-bb2-wood: killed by battle_hud_test.cpp
+no-bb2-tent: killed by battle_hud_test.cpp
+digin-cut-inverted: killed by battle_hud_test.cpp
+engineer-cuts-ignored: killed by battle_hud_test.cpp
+rest-cut-inverted: killed by battle_hud_test.cpp
+formation-cut-inverted: killed by battle_hud_test.cpp
+undo-disabled-cut-missing: killed by battle_hud_test.cpp
+undo-disabled-cut-inverted: killed by battle_hud_test.cpp
+ladder-enter-no-flash: killed by battle_screen_test.cpp
+ladder-click-no-flash: killed by resupply_modal_test.cpp
+ladder-no-sound: killed by battle_screen_test.cpp, resupply_modal_test.cpp
+ladder-ok-not-drawn-pressed: killed by resupply_modal_test.cpp
+ladder-input-not-held: killed by battle_screen_test.cpp, resupply_modal_test.cpp
+ladder-held-input-dropped: killed by battle_screen_test.cpp
+ladder-menu-bar-not-held: killed by battle_screen_test.cpp
+ladder-screen-no-sound: killed by battle_screen_test.cpp

@@ -2323,6 +2323,12 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         buttonPress_.defer(e);
         return;
     }
+    // The ladder's OK flash (#280) holds everything, the menu bar included (routeEvent consults the bar
+    // before the ladder): the modal queues it for after the confirm.
+    if (openModal_ == ModalKind::kResupply && resupplyModal_->okPressActive()) {
+        resupplyModal_->handleEvent(ctx, e);
+        return;
+    }
     // The queue is built at the half start, before the half's first order (4bff05): membership is the
     // MP each unit had then (Q5, N6).
     unitCycle_.sync(model_, unitTypes_);
