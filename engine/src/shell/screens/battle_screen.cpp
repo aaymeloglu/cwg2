@@ -950,7 +950,9 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             // 0x9c97 / 0x9c98 / 0x9c99 (004d03b0:413-438): 004869b0 and a selection, then the zone posted to
             // ButtonBar1 (DAT_004feca0 = 0x355 / 0x356 / 0x357, WM_LBUTTONDOWN), so the item is its button:
             // the same pre-check, feedback and order. The ladder's own message loop (004bc7c0) lets no
-            // menu command through, hence anyModalOpen.
+            // menu command through, hence anyModalOpen. DEVIATION (#252): 004869b0(1) (4d0f26) refuses only side
+            // 1's computer half in single-player; the port refuses every computer half, as for ButtonBar1's
+            // own clicks (deviation 30).
             if (aiControlsCurrentSide() || anyModalOpen()) break;
             pressButtonBar1(command == menu_cmd::kDigIn             ? BattleHud::kDigInButtonIndex
                             : command == menu_cmd::kRestAndResupply ? BattleHud::kRestButtonIndex

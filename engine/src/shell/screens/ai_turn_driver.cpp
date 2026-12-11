@@ -296,7 +296,9 @@ void AiTurnDriver::issueDigInOrder(AppContext& ctx, int unitIdx) {
         mapCtx_.map && mapCtx_.tileInfo && mapCtx_.terrFx && mapCtx_.transFx &&
         terrainAllowsDigIn(*unit, unit->formation == 1 ? 0 : 1, unitTypes_, *mapCtx_.map, *mapCtx_.tileInfo,
                            *mapCtx_.terrFx, *mapCtx_.transFx);  // 47702e..47709b
-    // checkFormationToggle inside carries UNITTYPE +0x4c (476fff) and 0045d9c0 (4770a5).
+    // checkFormationToggle inside carries UNITTYPE +0x4c (476fff) and 0045d9c0's MP and cost tests (4770a5),
+    // but not 0045db30's routed refusal (+0xac == 2): the chain relies on dispatchOrder's #116 gate having
+    // already turned a routed unit's order into a select.
     if (otherFormationDigs && screen_.devIssueFormationToggle().ok) return;
     screen_.devIssueRest(ctx, SupplyTier::kFull);
 }

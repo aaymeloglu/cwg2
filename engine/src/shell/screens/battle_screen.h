@@ -308,7 +308,7 @@ public:
     // ai_DrlProcessOrderMessage's state_RecomputeMoveRange/ExtractMovePath
     // "walk toward the target" machinery, ai.md's own citation).
     const std::unordered_map<int, int>* devMoveRangePtr() const { return input_.moveRangePtr(); }
-    // Rest, applied DIRECTLY (bypasses the resupply-ladder MODAL openRestModal
+    // Rest, applied DIRECTLY (bypasses the resupply-ladder MODAL openUnitResupplyModal
     // builds) -- reuses the EXACT SAME applyRest call + bookkeeping the
     // modal's own confirm-handler runs (handleEvent's resupplyModal_ branch),
     // just triggered without a widget in between. ai.md's own "AI halves
