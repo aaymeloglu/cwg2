@@ -11,6 +11,8 @@
 #include "assets/lbm.h"
 #include "corpus_util.h"
 #include "ui/font_atlas.h"
+#include "assets/ini.h"
+#include "shell/screens/select_common.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -477,4 +479,42 @@ TEST_CASE("drawTextPreserveClipped [RE 004d5760] draws nothing when the clip is 
     for (int yy = 0; yy < IndexedFramebuffer::kHeight; ++yy)
         for (int xx = 0; xx < IndexedFramebuffer::kWidth; ++xx) ink += fb.pixel(xx, yy) != 0;
     CHECK(ink > 0);
+}
+
+TEST_CASE("report painting measures a hidden space that scrolling discards (#200)") {
+    const auto f = syntheticFont();
+    const std::string s = "one  a-b";
+    const auto paint = wrapCentered(f, s, 33);
+    const auto count = wrapCentered(f, s, 33, WrapMode::Count);
+    REQUIRE(count.size() == 2);
+    REQUIRE(paint.size() == 2);
+    CHECK(paint[1].text == "a-b");
+    CHECK(paint[1].width == 33);
+    CHECK(count[1].width == 30);
+    CHECK(wrapCentered(f, "one  ", 33, WrapMode::Count).size() == 2);
+    const auto extra = wrapCentered(f, "one   a-b", 33);
+    REQUIRE(extra.size() == 3);
+    CHECK(extra[1].text == "a-");
+    CHECK(extra[2].text == "b");
+    CHECK(wrapCentered(f, "one   a-b", 33, WrapMode::Count).size() == 2);
+}
+
+TEST_CASE("Manassas description follows oracle capture 10 (#293)", "[corpus]") {
+    const auto font = FontAtlas::carve(loadLbm(corpusFontsLbmOrSkip()), kNameplateFontSpec);
+    const auto scf = loadIni(corpusDataRoot() / "CWG2DATA/SCENARIO/BULL2H.SCF");
+    const auto lines = wrapCentered(font, scf.concatenated("description"), 415);
+    REQUIRE(lines.size() >= 5);
+    CHECK(lines[0].text.ends_with("battle "));
+    CHECK(lines[1].text.starts_with("of the Civil War.  The Union"));
+    CHECK(lines[1].text.ends_with("Brigadier "));
+    CHECK(lines[2].text.ends_with("ill-"));
+    CHECK(lines[3].text.ends_with("was "));
+    CHECK(lines[4].text.starts_with("the largest army"));
+    IndexedFramebuffer expected, actual;
+    parchment::drawDescription(actual, font, scf.concatenated("description"));
+    for (int i = 0; i < 5; ++i)
+        font.drawTextPreserve(expected, 111, 274 + 9 * i, lines[size_t(i)].text, false);
+    for (int y = 267; y < 346; ++y)
+        for (int x = 104; x < 536; ++x)
+            REQUIRE(actual.pixel(x, y) == expected.pixel(x, y));
 }

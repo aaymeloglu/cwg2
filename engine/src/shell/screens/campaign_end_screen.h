@@ -65,7 +65,7 @@ public:
 
     // --- Test seams ---
     int scrollLine() const { return scroll_; }
-    int lineCount() const { return static_cast<int>(lines_.size()); }
+    int lineCount() const { return scrollLineCount_; }
     static int visibleLines();
 
 private:
@@ -76,7 +76,8 @@ private:
 
     CampaignEndInputs inputs_;
     std::string text_;
-    std::vector<std::string> lines_;  // text_ wrapped to the paint rect (004d6130's breaks)
+    int scrollLineCount_ = 0;  // 004d63b0
+    std::vector<std::string> lines_;  // painted lines may break earlier (#200)
     int scroll_ = 0;                  // [0x501708], lines skipped from the top
     bool left_ = false;
     UiWidgetList widgets_;

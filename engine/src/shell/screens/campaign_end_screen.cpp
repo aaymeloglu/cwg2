@@ -128,6 +128,7 @@ void CampaignEndScreen::enter(AppContext& ctx) {
     left_ = false;
     scroll_ = 0;
     lines_.clear();
+    scrollLineCount_ = 0;
     widgets_ = UiWidgetList{};
     widgets_.add(UiWidgetList::Kind::kArrow, kDownArrow, 2, kDownSprite);  // kDownWidget
     widgets_.add(UiWidgetList::Kind::kArrow, kUpArrow, 1, kUpSprite);      // kUpWidget
@@ -149,8 +150,7 @@ void CampaignEndScreen::enter(AppContext& ctx) {
     // on a click.
     try {
         font_ = FontAtlas::carve(loadLbm(ctx.paths.picsDir() / "FONT5.LBM"), kCampaignSummaryFontSpec);
-        // 004d63b0 counts the lines 004d6130 will paint: the same break rules as 004d5cb0's scan,
-        // which wrapCentered ports (the width snapshot is unused here: the summary is left-aligned).
+        scrollLineCount_ = static_cast<int>(wrapCentered(*font_, text_, kTextRect.w, WrapMode::Count).size());
         for (const CenteredLine& l : wrapCentered(*font_, text_, kTextRect.w)) lines_.push_back(l.text);
     } catch (const std::exception&) {
         font_.reset();
@@ -236,7 +236,7 @@ void CampaignEndScreen::render(AppContext&, IndexedFramebuffer& fb) {
     // 004d6130 with ink -1: preserve ink, glyph-width advance, no kerning; lines from the scroll
     // position down while the line's bottom fits the rect.
     int y = kTextRect.y;
-    for (int i = scroll_; i < lineCount() && y + font_->height() <= kTextRect.y + kTextRect.h; ++i) {
+    for (int i = scroll_; i < static_cast<int>(lines_.size()) && y + font_->height() <= kTextRect.y + kTextRect.h; ++i) {
         const std::string_view line = lines_[static_cast<size_t>(i)];
         int lineStart = kTextRect.x;
         int pen = lineStart;

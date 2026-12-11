@@ -487,13 +487,9 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                 kBtnStartRect.y + 10, "START", kInkDark);
         parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
                                 kInkLight);
-        // Gold panel: the selected campaign's description once one is chosen
-        // (FIX: description-update — the original pairs an EdtDescription with the
-        // campaign list; ui.md ui_ScenSelectDlg), else the static welcome text.
         const int sel = list_.selected();
-        if (sel >= 0 && sel < static_cast<int>(descriptions_.size()) &&
-            !descriptions_[sel].empty()) {
-            parchment::drawParagraph(fb, f, kInstrPanel, descriptions_[sel], kInkDark);
+        if (sel >= 0 && sel < static_cast<int>(descriptions_.size())) {
+            parchment::drawDescription(fb, ctx.nameplateFont ? *ctx.nameplateFont : f, descriptions_[sel]);
         } else if (choice_) {
             drawInstructions(fb, f, kChoiceInstructions);
         } else {

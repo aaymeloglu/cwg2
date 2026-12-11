@@ -56,15 +56,8 @@ struct InstructionLayout {
 };
 InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount);
 
-// Word-wrap `text` to the panel width (minus hInset px of horizontal padding on
-// each side) and draw it in `panel`, vertically centred via instructionLayout.
-// Lines past what the panel height can hold are dropped and the last shown line
-// gets a trailing ellipsis. Used to show a selected battle/campaign's
-// description in the gold instruction panel in place of the static welcome text
-// (Task 22 FIX: description-update).
-void drawParagraph(IndexedFramebuffer& fb, const FontAtlas& font,
-                   const Rect& panel, const std::string& text, uint8_t ink,
-                   int hInset = 12);
+// The selected battle or campaign description, top left in the gold panel.
+void drawDescription(IndexedFramebuffer& fb, const FontAtlas& font, const std::string& text);
 
 // The two flag pickers, shared by battle select (0x3e1), campaign select (0x3e3) and the
 // battle-choice screen (bytes; pins-screens §2.1). The screen slots are 0043d060's hover rects,

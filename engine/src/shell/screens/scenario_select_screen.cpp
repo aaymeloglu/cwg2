@@ -412,14 +412,11 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                 kBtnStartRect.y + 10, "START", kInkDark);
         parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
                                 kInkLight);
-        // Gold panel: the selected battle's description once one is chosen (FIX:
-        // description-update — the original pairs an EdtDescription with the
-        // LstFullName list; ui.md ui_ScenSelectDlg), else the static welcome text.
         const int sel = activeList().selected();
         const std::vector<std::string>& descs =
             selectedHistorical_ ? histDesc_ : altDesc_;
-        if (sel >= 0 && sel < static_cast<int>(descs.size()) && !descs[sel].empty()) {
-            parchment::drawParagraph(fb, f, kInstrPanel, descs[sel], kInkDark);
+        if (sel >= 0 && sel < static_cast<int>(descs.size())) {
+            parchment::drawDescription(fb, ctx.nameplateFont ? *ctx.nameplateFont : f, descs[sel]);
         } else {
             const int lines = static_cast<int>(std::size(kInstructions));
             const parchment::InstructionLayout lay =

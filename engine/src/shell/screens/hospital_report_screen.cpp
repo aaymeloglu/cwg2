@@ -59,6 +59,7 @@ void HospitalReportScreen::enter(AppContext& ctx) {
     doneCount_ = 0;
     samples_.clear();
     lines_.clear();
+    scrollLineCount_ = 0;
     // 00401360: the arrows (004d8b90, kind 5), then done (004d8830, kind 0), each linked in front, so
     // the list runs done, down, up. None overlap.
     widgets_ = UiWidgetList{};
@@ -85,8 +86,7 @@ void HospitalReportScreen::enter(AppContext& ctx) {
     // leaves (by key, or by a click on its rect).
     try {
         font_ = FontAtlas::carve(loadLbm(ctx.paths.picsDir() / "FONTS.LBM"), kHospitalReportFontSpec);
-        // 004d63b0 counts the lines 004d5ee0 paints: the 004d5cb0 break rules (space or '-', '\n',
-        // glyph advance only, a tab measuring 0) that wrapCentered ports (pins-interlude §4).
+        scrollLineCount_ = static_cast<int>(wrapCentered(*font_, text_, kTextRect.w, WrapMode::Count).size());
         for (const CenteredLine& l : wrapCentered(*font_, text_, kTextRect.w)) lines_.push_back(l.text);
     } catch (const std::exception&) {
         font_.reset();
@@ -179,7 +179,7 @@ void HospitalReportScreen::render(AppContext&, IndexedFramebuffer& fb) {
     // moves the line's anchor 180 px right and puts the pen on it, whatever the text before it covered
     // (4d60e8..4d60fe).
     int y = kTextRect.y;
-    for (int i = scroll_; i < lineCount() && y + kLineAdvance <= kTextRect.y + kTextRect.h; ++i) {
+    for (int i = scroll_; i < static_cast<int>(lines_.size()) && y + kLineAdvance <= kTextRect.y + kTextRect.h; ++i) {
         const std::string_view line = lines_[static_cast<size_t>(i)];
         int anchor = kTextRect.x;
         size_t from = 0;
