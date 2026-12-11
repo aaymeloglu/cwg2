@@ -496,10 +496,13 @@ TEST_CASE("armory: a purchase flashes, then pays the trade-in from the parked ba
     click(*s, f.ctx, 10);
     REQUIRE(s->flashing());
     CHECK(f.fake.purchases.empty());
+    f.ctx.campaign->info.fullName = "Eastern";
+    CHECK(s->windowTitle(f.ctx) == "Civil War Generals II     Eastern    Army Supply = 500");
     s->update(f.ctx, 0.13);
     REQUIRE(f.fake.purchases.size() == 1);
     CHECK(f.fake.purchases[0] == std::pair<int, int>{111, 12});
     CHECK(f.money() == 400);
+    CHECK(s->windowTitle(f.ctx) == "Civil War Generals II     Eastern    Army Supply = 400");
     // The painter's other inputs between battles: the carried leaders, the army tables' ranks.
     IndexedFramebuffer fb;
     s->render(f.ctx, fb);
@@ -918,6 +921,32 @@ BattleScreen& openBattle(Harness& h, std::unique_ptr<BattleScreen>& s, Prefs& pr
     return *s;
 }
 
+TEST_CASE("Battle title follows the current turn, seat and pools (#213, #222)") {
+    Harness h;
+    Prefs prefs;
+    std::unique_ptr<BattleScreen> holder;
+    auto model = makeTestModel();
+    model.set.info.firstTurn.year = 1863;
+    auto& screen = openBattle(h, holder, prefs, std::move(model));
+    auto& state = BattleScreenTestApi::modelForTest(screen).state;
+    state.currentSide = -1;
+    CHECK(screen.windowTitle(h.ctx) == Screen::kDefaultTitle);
+    state.currentSide = 0;
+    state.supplyPool = {21, 34};
+    state.moralePool = {56, 78};
+    CHECK(screen.windowTitle(h.ctx) == "CWG 2   January 1, 1863   7:00   Supply = 21, Army Morale = 56 ");
+    state.currentSide = 1;
+    CHECK(screen.windowTitle(h.ctx) == "CWG 2   January 1, 1863   7:00   Supply = 34, Army Morale = 78 ");
+    ++state.turn;
+    state.supplyPool[1] = -4;
+    CHECK(screen.windowTitle(h.ctx) == "CWG 2   January 1, 1863   10:00   Supply = -4, Army Morale = 78 ");
+    state.aiControlled[1] = true;
+    CHECK(screen.windowTitle(h.ctx) == "Civil War Generals II");
+    state.aiControlled[1] = false;
+    screen.devOpenCommandTent(h.ctx);
+    CHECK(screen.windowTitle(h.ctx) == "Civil War Generals II");
+}
+
 ArmoryScreen* armoryOverlay(const BattleScreen& s) {
     return dynamic_cast<ArmoryScreen*>(BattleScreenTestApi::overlayForTest(s));
 }
@@ -945,7 +974,9 @@ TEST_CASE("armory: the tent's Armory opens the view-only overlay, and its done r
     h.ctx.screens = &rec;
     std::unique_ptr<BattleScreen> holder;
     BattleScreen& s = openBattle(h, holder, prefs);
-    BattleScreenTestApi::modelForTest(s).state.losses.weaponCostCaptured = {850, 3};
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    model.state.losses.weaponCostCaptured = {850, 3};
+    model.set.info.fullName = "Manassas";
     s.devOpenCommandTent(h.ctx);
     const Rect a = CommandTentScreen::hotspotRect(TentHotspot::kArmory);
     s.handleEvent(h.ctx, UiEvent::mouseDown(a.x + a.w / 2, a.y + a.h / 2));
@@ -958,6 +989,7 @@ TEST_CASE("armory: the tent's Armory opens the view-only overlay, and its done r
     s.render(h.ctx, fb);
     CHECK(armory->view().midBattle);
     CHECK(armory->view().money == 850);
+    CHECK(s.windowTitle(h.ctx) == "Civil War Generals II     Manassas    Army Supply = 850");
     CHECK(armory->view().leaders == &BattleScreenTestApi::modelForTest(s).state);
     CHECK(armory->view().leaderRecords == &BattleScreenTestApi::modelForTest(s).set.roster.leaders);
     CHECK(armory->view().ranks == &BattleScreenTestApi::modelForTest(s).set.ranks);

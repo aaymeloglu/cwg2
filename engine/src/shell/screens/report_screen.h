@@ -62,6 +62,7 @@ struct ReportInputs {
     // (gamedata/turn_schedule.h turnDateText). Mid-battle only.
     std::string endingTime;
     std::string endingDate;
+    std::string title = Screen::kDefaultTitle;  // 0x3dc inherits battle status, 0x3d7 resets
 
     // The graded side (0=Confederate, 1=Union): g_CampaignSideFlag at the
     // battle's end (BattleScreen::resultSideFlag). Endgame only: selects the
@@ -107,6 +108,7 @@ public:
     // cmp g_CurrentPhase, 0x3dc; 430a77 jne). "" for the endgame report.
     const std::string& turnLine() const { return turnLine_; }
     const std::string& endingTimeLine() const { return endingTimeLine_; }
+    std::string windowTitle(AppContext&) override { return inputs_.title; }
     ReportMode mode() const { return inputs_.mode; }
     // The endgame report is the per-battle result screen 0x3d7 (0042d020, pins-screens.md §2.2): stage 1
     // paints only the outcome art; the first click swaps to the faded `<art>2.LBM` and draws the report;

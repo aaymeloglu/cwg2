@@ -36,6 +36,7 @@
 #include "shell/resupply_modal.h"
 #include "shell/save_file.h"  // SaveGame, AiPlan -- buildSaveGame()/BattleScreenRestore (Stage 9 Task 3)
 #include "shell/screen.h"
+#include "shell/screens/battle_title.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
 #include "shell/button_press_flash.h"
@@ -88,6 +89,10 @@ public:
     ~BattleScreen() override;
 
     GamePhase phase() const override { return GamePhase::Battle; }
+    std::string windowTitle(AppContext& ctx) override {
+        if (overlay_) return overlay_->windowTitle(ctx);
+        return title_.format(ctx.paths, model_);
+    }
     void enter(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void update(AppContext&, double dtSeconds) override;
@@ -886,6 +891,7 @@ private:
     // audio_StopSfxAll), before the first clip (#300).
     void playCombatClips(AppContext& ctx, const AttackResult& result, double holdSeconds);
 
+    BattleTitle title_;
     BattleModel model_;
     // Stage 9 Task 4: see BattleScreenTestApi::currentSaveNameForTest --
     // set on a successful Save/Save As write (openSaveAs's onDismiss
