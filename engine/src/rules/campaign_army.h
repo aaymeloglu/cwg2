@@ -112,6 +112,11 @@ void mergeLeaders(CampaignArmy& army, const std::vector<LeaderRecord>& next, Rel
 // foldBattleIntoArmy (rules/campaign_writeback.h). An f18 id naming no leader row stays occupied.
 void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng);
 
+// DEVIATION (#201, deviations row 32): run between mergeLeaders and fillVacancies. Every org whose f18
+// names an available leader (004adbf0: not out of action, health > 0) who is no org's commander and in
+// no org's pool takes its current commander as f18 (99999 when vacant), so tier 5 can place him.
+void releaseBenchedF18(CampaignArmy& army);
+
 // 00408b70's weapon join by id: the first compactWeapons row with the id (it breaks), or -1.
 int firstWeaponRowById(const std::vector<CompactWeapon>& weapons, int id);
 
