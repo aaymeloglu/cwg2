@@ -7137,7 +7137,7 @@ were read from the bytes in plan part C (F3) and the T8/T9 reviews):
 
 | Table | Offset | Meaning | Source |
 |---|---|---|---|
-| roster | `+0x08` | org index (from `.UDT` f1) | 408b70 (D); read at 462e80 (B) |
+| roster | `+0x08` | org index (from `.UDT` f1; LAST org with the id, no break in `408bfc..408c2e`; `+0xc4` from f22 `+0xc0` the same, `408c0d..408c15`. No corpus `.ORG` repeats an id; #218, Stage 56) | 408b70 (B); read at 462e80 (B) |
 | roster | `+0x6c` / `+0x70` | leader id (`.UDT` f6) / resolved leader index | 463600 writes `+0x6c` (B); 462b80 reads `+0x70` (B) |
 | org | `+0x00` | org id | B |
 | org | `+0x58` | resolved UNITTYPE index (`.ORG` f3 — the port's `OrgRecord::parentOrgId` is this unittype id; every BULL1 row holds 1001 etc.) | 408b70 (D) |
@@ -7145,7 +7145,7 @@ were read from the bytes in plan part C (F3) and the T8/T9 reviews):
 | org | `+0x84` | side (`.ORG` f12) | B |
 | org | `+0x90` / `+0x98` / `+0xa0` | corps / division / brigade ancestor ids (`.ORG` f15-17) | B |
 | org | `+0xb0..+0xbc` / `+0xc0..+0xcc` | 4 pool leader ids (`.ORG` f19) / resolved indices | B |
-| org | `+0xd0` | unit index that maps to this org (99999 if none) | 408b70 (B, `408c05`/`408c1b`, F3) |
+| org | `+0xd0` | unit index that maps to this org (99999 if none); written on EVERY org whose id matches, so a duplicated org id marks each copy (not ported: the corpus repeats no id) | 408b70 (B, `408c05`/`408c1b`, F3) |
 | org | `+0xd4` | level 0 corps … 3 regiment (`.ORG` f20) | B |
 | unittype | `+0x44` / `+0x48` | Branch id / resolved BRANCH row index | `004a11e0` writes `+0x48` (B, below) |
 | leader | `+0x54` `+0x58` `+0x60` | side / branch id / rank id (`.LDR` f3/f4/f5) | B (407040) |

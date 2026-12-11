@@ -302,6 +302,23 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     return result;
 }
 
+OrderResult BattleScreenInput::issueRest(SupplyTier tier) {
+    const std::optional<int> selected = ownSideSelection();
+    if (!selected) return {false, ""};
+    const int unitIdx = *selected;
+    const OrderResult result = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                                         transFx_, weapons_, tier, statRollInputsForRules(), &undo_);
+    if (!result.ok) return result;
+
+    hud_.setUndoEnabled(!undo_.empty());
+    const bool humanHalf = !model_.state.aiControlled[size_t(model_.state.currentSide)];  // 004c0a10() == 0
+    if (humanHalf) resetCharge(model_.state.currentSide);  // 44ccaf: 004175e0 -> 0042af20
+    recomputeMoveRange();                                   // MP just zeroed
+    if (humanHalf) playUnitVoice(unitIdx, SoundFxAction::kRest);  // 44cc51: Action 6 = Rest
+    closeOrder(unitIdx);                                          // 44ccc4: the tail
+    return result;
+}
+
 OrderResult BattleScreenInput::issueDigIn(SupplyTier tier) {
     const std::optional<int> selected = ownSideSelection();
     if (!selected) return {false, ""};

@@ -610,11 +610,3 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
 - S51-B1: `LossTotals::eliminated` (`rules/battle_state.h`) is now only the Men Surrendered tally (`0x7d0f98`;
   writer `retreat.cpp`'s trapped branch, adjacent arm). Rename it `surrendered` across `retreat.cpp`,
   `save_file.cpp` (`men_surrendered=` stays the key), `report_screen.cpp` and the tests at the next touch.
-
-## Stage 54 deferred refactors (open; fold in at the next touch of the file)
-
-- S54-D1: `BattleScreen::devIssueRest` (`battle_screen.h`, the AI's Rest) and `applyResupplyOrder`'s Rest branch
-  (`battle_screen.cpp`, the button's) repeat the same `applyRest` call and bookkeeping (undo button, move range,
-  voice, `closeOrder`), and only the latter calls `resetCharge` (0044cbf0:29). Both are the 'R' handler
-  `0044cbf0`; fold them into one Rest applier (keeping the button's refusal hint) at the next touch, and check
-  whether the AI's Rest should reset Charge too.
