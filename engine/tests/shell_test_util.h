@@ -242,6 +242,13 @@ inline FontAtlas narrowSyntheticFont() {
 // pre-existing modal itself first -- otherwise tick()'s own mid-half pause
 // check (ai_turn_driver.h's own "MODALS (FIX ROUND)" citation) finds it
 // still open and refuses to dispatch anything.
+// Enter on the open modal. On the resupply ladder it starts the OK's press flash (#280); one update then
+// runs the flash out and confirms, as the 120 ms would.
+inline void pressEnter(BattleScreen& s, AppContext& ctx) {
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    if (s.resupplyOkFlashing()) s.update(ctx, 1.0);
+}
+
 inline void dismissEnterModal(BattleScreen& s, AppContext& ctx) {
     if (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
 }
@@ -284,9 +291,7 @@ inline void humanNoopHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 8) 
     int i = 0;
     while (s.turnModalOpen() && i++ < guardTicks) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
     s.handleEvent(ctx, UiEvent::ctrl('T'));
-    while ((s.turnModalOpen() || s.resupplyModalOpen()) && i++ < guardTicks) {
-        s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    }
+    while ((s.turnModalOpen() || s.resupplyModalOpen()) && i++ < guardTicks) pressEnter(s, ctx);
 }
 
 // --- Battle fixture model builder ---------------------------------------

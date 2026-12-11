@@ -38,7 +38,7 @@
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
-#include "shell/screens/button_press_flash.h"
+#include "shell/button_press_flash.h"
 #include "shell/screens/report_screen.h"
 #include "shell/screens/unit_cycle.h"
 #include "shell/screens/battle_screen_input.h"
@@ -272,6 +272,8 @@ public:
     void devOpenObjectivesReport(AppContext& ctx);
     bool resupplyModalOpen() const { return openModal_ == ModalKind::kResupply; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
+    // The ladder is open and its OK is flashing (#280): input is held, and update() finishes the flash.
+    bool resupplyOkFlashing() const { return resupplyModalOpen() && resupplyModal_->okPressActive(); }
 
     // ---- Stage 7 Task 14/15: AI turn driver seams --------------------------
     // Which side(s) the computer plays (BattleScreenTestApi::setAiSide is
@@ -308,32 +310,10 @@ public:
     // ai_DrlProcessOrderMessage's state_RecomputeMoveRange/ExtractMovePath
     // "walk toward the target" machinery, ai.md's own citation).
     const std::unordered_map<int, int>* devMoveRangePtr() const { return input_.moveRangePtr(); }
-    // Rest, applied DIRECTLY (bypasses the resupply-ladder MODAL openUnitResupplyModal
-    // builds) -- reuses the EXACT SAME applyRest call + bookkeeping the
-    // modal's own confirm-handler runs (handleEvent's resupplyModal_ branch),
-    // just triggered without a widget in between. ai.md's own "AI halves
-    // never block on modals" verdict (FUN_00483e50's silent auto-answer)
-    // means AiTurnDriver must never open a REAL resupply ladder and wait on
-    // it; this is that silent path, not a parallel apply mechanism -- same
-    // rules::applyRest call, same undo_/hud_/recomputeMoveRange/voice
-    // bookkeeping, only the widget is skipped. `tier` is caller-chosen
-    // (AiTurnDriver cites its own SupplyTier::kFull default, ai.md's "0x411
-    // literal" pin for the Rest arm).
-    OrderResult devIssueRest(AppContext& /*ctx*/, SupplyTier tier) {
-        if (!model_.selectedUnit) return OrderResult{false, ""};
-        const int unitIdx = *model_.selectedUnit;
-        // Stage 9 Task 11: real Prefs::difficulty + the full turn-schedule
-        // day-phase boost (BattleScreenInput::statRollInputsForRules).
-        const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                                        transFx_, weapons_, tier, input_.statRollInputsForRules(), &undo_);
-        if (r.ok) {
-            hud_.setUndoEnabled(!undo_.empty());
-            input_.recomputeMoveRange();
-            input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
-            input_.closeOrder(unitIdx);
-        }
-        return r;
-    }
+    // The computer's Rest (AiTurnDriver; ai.md's Rest arm, tier 0x411): the 'R' command without the
+    // ladder, which a computer half never opens (FUN_00483e50's silent auto-answer). `tier` is the
+    // caller's (kFull for the AI).
+    OrderResult devIssueRest(AppContext& /*ctx*/, SupplyTier tier) { return input_.issueRest(tier); }
     // The bulk end-turn resupply pass, applied DIRECTLY -- the SAME
     // endTurnBulkResupply call endTurn()'s own modal confirm-handler makes,
     // without ever building/showing that modal. AiTurnDriver's own
@@ -530,6 +510,9 @@ private:
     // update()'s share while a press is in flight: the clock, the sprite, then the action and the
     // input that arrived meanwhile.
     void advanceButtonPress(AppContext& ctx, double dtSeconds);
+    // A finished flash's tail, shared by the HUD buttons and the ladder's OK: the action, wrapped as
+    // handleEvent wraps an event, then the input held during the flash.
+    void finishPress(AppContext& ctx, const ButtonPressFlash::Effect& action, const std::vector<UiEvent>& held);
     // Undo, 0x9cc3 (the Undo button's action).
     void undoLastOrder();
     // The body of handleEvent: the modal, menu, key and mouse routing.
@@ -705,8 +688,8 @@ private:
     // `order` is kRest or kDigIn. PendingResupply also names the end turn's bulk ladder (pendingResupply_).
     enum class PendingResupply { kNone, kRest, kDigIn, kBulk };
     void orderWithResupply(PendingResupply order);
-    // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through rules::applyRest with
-    // the human side's bookkeeping (0044cbf0: the Charge reset at :29, the voice, the tail).
+    // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through input_.issueRest. A refused
+    // Rest (only an unaffordable tier: the button pre-checked) shows its hint.
     void applyResupplyOrder(PendingResupply order, SupplyTier tier);
     // The ladder for `order`: input_.prepareRestModal() validates the selection and computes the
     // pool/ladder; this wraps them in the shared ResupplyModal widget (also endTurn's bulk ladder).
@@ -792,6 +775,9 @@ private:
     void onStackChoiceModalDismissed(AppContext& ctx);
     void onRallyModalDismissed(AppContext& ctx);
     void onResupplyModalDismissed(AppContext& ctx);
+    // Ticks the ladder's OK flash (#280); once it confirms, closes the ladder and handles the input held
+    // during the flash.
+    void advanceResupplyOkPress(AppContext& ctx, double dtSeconds);
     // Stage 11 Task 5: the Charge confirm (orders.md "1b. Charge" §5, string
     // id 37/title 387) -- opened when input_.pendingChargeAttack() is set
     // (handleMapLeftClick/onStackChoiceModalDismissed/devIssueAttack's own

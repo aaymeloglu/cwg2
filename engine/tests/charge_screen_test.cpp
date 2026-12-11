@@ -403,6 +403,50 @@ TEST_CASE("#142 [RE 0045dc00:85 -> 0042af20]: a formation change resets the row 
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
 }
 
+TEST_CASE("#280 #281 [RE 004bad20 0x356, 004bc930 OK 0x367 -> 00485090, 0044cbf0 44cc51 44ccaf]: the human "
+          "Rest through the ladder: the press, the ladder, Enter's flash, then the rest, its voice and the row "
+          "reset", "[stage56]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/5, /*attackerStat9=*/99, /*attackerSupply=*/3),
+                   /*rngSeed=*/42);
+    enterAndDismissTurnModal(s, h.ctx);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    const auto butpresses = [&] { return BattleScreenTestApi::devRowPlayCount(s, kSoundFxButpressRow); };
+    const auto restVoices = [&] { return BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRest); };
+    const int mpBefore = s.model().state.units[0].mp;
+    REQUIRE(mpBefore > 0);
+
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kRestButtonIndex));  // the press, its flash run out
+    REQUIRE(s.resupplyModalOpen());  // supply 3, below Full Supply + 2 (#281)
+    const int pressesBefore = butpresses();
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(butpresses() == pressesBefore + 1);
+
+    s.update(h.ctx, 0.05);  // inside the flash
+    CHECK(s.resupplyOkFlashing());
+    CHECK(s.model().state.units[0].mp == mpBefore);
+    CHECK(restVoices() == 0);
+    CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+
+    s.update(h.ctx, 0.2);
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].mp == 0);
+    CHECK(s.model().state.units[0].supply > 3);
+    CHECK(restVoices() == 1);
+    CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+    s.update(h.ctx, 0.2);
+    CHECK(restVoices() == 1);
+    CHECK(butpresses() == pressesBefore + 1);
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    REQUIRE(s.hud().buttonBar1Art());
+    CHECK_FALSE(s.hud().buttonBar1Art()->rest);
+    CHECK_FALSE(s.hud().buttonBar1Art()->formation);
+}
+
 TEST_CASE("#142 [RE Undo 0x9cc3, 004d03b0:801-812 -> 004175e0 -> 0042af20]: a move keeps the row; Undo "
           "resets the row and the flag") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
@@ -487,6 +531,39 @@ TEST_CASE("#142 [RE 0044cbf0:29 / 0044cda0:25 -> 0042af20]: the Rest and Dig In 
         REQUIRE(s.devIssueDigIn().ok);
         CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
         CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    }
+}
+
+TEST_CASE("#307 [RE 0044cbf0 44cc41 / 44cc9e, 0044cda0]: a computer half's Rest plays no Rest voice and "
+          "leaves the Charge row; a human half's plays it and resets the row; the computer's Dig In keeps "
+          "its voice",
+          "[stage56]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        BattleScreen s(makeChargeableAttackModel());
+        enterAndDismissTurnModal(s, h.ctx);
+        BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+        clickConfedModeIcon(s, h.ctx);  // selects unit 0 and sets the row (the human's gesture)
+        REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        // In play the computer's Rest order selects first (00476e60 case 5 -> 004175e0), which resets Charge
+        // before the handler runs; this case tests the handler (0044cbf0) alone.
+        BattleScreenTestApi::setAiSide(s, 0, computerHalf);
+        BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;  // the type's full MP (004bb500, #272)
+        REQUIRE(s.devIssueRest(h.ctx, SupplyTier::kFull).ok);
+        CHECK(s.model().state.units[0].mp == 0);  // the rest applies on every seat (004bb760)
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRest) == (computerHalf ? 0 : 1));
+        CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0) == computerHalf);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kDigin) == 0);
+    }
+    SECTION("the computer's Dig In voice (0044cda0 has no autoplay test)") {
+        BattleScreen s(makeChargeableAttackModel());
+        enterAndDismissTurnModal(s, h.ctx);
+        clickConfedModeIcon(s, h.ctx);
+        BattleScreenTestApi::setAiSide(s, 0, true);
+        BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;
+        REQUIRE(s.devIssueDigIn().ok);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kDigin) == 1);
     }
 }
 
@@ -721,6 +798,27 @@ void dismissModals(BattleScreen& s, AppContext& ctx) {
     while (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
 }
 }  // namespace
+
+TEST_CASE("#306 [RE 00416c10 416e31..416e7c, 0044cee0 44cf29 -> 0045dc00]: a routed unit in column still "
+          "reforms for its attack and fires; only the Formation pre-check 0045db30 refuses a routed unit",
+          "[stage56]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    m.state.units[0].outcomeCode = kOutcomeRouted;  // every rout leaves formation 0
+    m.state.units[0].formation = 0;
+    BattleScreen s(std::move(m), /*rngSeed=*/42);
+    enterAndDismissTurnModal(s, h.ctx);
+    CHECK_FALSE(BattleScreenTestApi::input(s).checkFormationToggle().ok);  // the button's pre-check
+    CHECK_FALSE(s.devIssueFormationToggle().ok);  // the human toggle comes through 0045d9c0 too
+    CHECK(s.model().state.units[0].formation == 0);
+
+    // Weapon 501 has Range 0, so the attack reforms first. Its outcome then decides the formation (this seed
+    // routs the attacker again, which writes formation 0), so the reform itself is checked in orders_test.
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.ok);
+    CHECK(r.reason.empty());
+    CHECK(s.model().state.units[0].fired);
+}
 
 TEST_CASE("#153 [RE 00491260 rung 8, 49149d..4914b2]: code 6 keeps the armed flag, so every retry is refused "
           "until the player disarms; then the attack goes in uncharged", "[charge-153]") {

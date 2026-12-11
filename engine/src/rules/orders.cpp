@@ -432,7 +432,12 @@ FormationToggleCost computeFormationToggleCost(int hexId, int formation, int uni
     return {sum.resolved, sum.total};
 }
 
-OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const RuleTables& tables, int* costOut) {
+namespace {
+
+// The applier 0045dc00's own gates (+0x4c, the Form cost resolved, at least 1, within MP). It has no routed
+// test: the attack click's reform (00416c10, 416e31..416e7c) and the 'F' handler (0044cee0, 44cf29) call it
+// without one, so a routed unit's attack still reforms (#306).
+OrderResult formationApplierGates(const BattleState& state, int unitIdx, const RuleTables& tables, int* costOut) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     const BattleUnit& unit = state.units[size_t(unitIdx)];
 
@@ -457,10 +462,21 @@ OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const Ru
     return {true, ""};
 }
 
+}  // namespace
+
+OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const RuleTables& tables, int* costOut) {
+    // 0045d9c0's silent twin 0045db30 (called at 45d9d8, and by ButtonBar1's repaint at 4bb485) refuses a
+    // routed unit first (roster +0xac == 2, 45db58) (#306). Its leader-reassign test (DAT_004ffa08) is not
+    // ported. Then the applier's own gates.
+    if (unitIdx >= 0 && size_t(unitIdx) < state.units.size() && isRouted(state.units[size_t(unitIdx)]))
+        return {false, "Cannot change formation while routed"};
+    return formationApplierGates(state, unitIdx, tables, costOut);
+}
+
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
                                  const StatRollInputs& fatigue) {
     int cost = 0;
-    const OrderResult legal = checkFormationToggle(state, unitIdx, tables, &cost);
+    const OrderResult legal = formationApplierGates(state, unitIdx, tables, &cost);
     if (!legal.ok) return legal;
     BattleUnit& unit = state.units[size_t(unitIdx)];
 

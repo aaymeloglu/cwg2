@@ -80,7 +80,7 @@ struct Roster {
     int unitTypeIndex(const UnitRecord&) const;  // vs the loaded SPREAD/UNITTYPE.TXT rows
     int weaponIndex(const UnitRecord&) const;    // vs the loaded SPREAD/WEAPON.TXT rows
     int leaderIndex(const UnitRecord&) const;    // vs this->leaders, last row with the id
-    int orgIndex(const UnitRecord&) const;       // vs this->orgs
+    int orgIndex(const UnitRecord&) const;       // vs this->orgs, last row with the id (00408b70, #218)
     // The same leaderId->index join as leaderIndex, by raw id: the org commander,
     // f18 and pool joins. A duplicated .LDR id resolves to its last row, as in
     // 00408b70 (no break in any of its leader loops).

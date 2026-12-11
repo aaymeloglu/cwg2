@@ -39,6 +39,10 @@ struct BattleScreenTestApi {
     // author a field (e.g. supply/fired) the synthetic roster fixtures don't
     // set before re-running recomputeMoveRange via devSelectHex.
     static BattleModel& modelForTest(BattleScreen& s) { return s.model_; }
+    // The order layer, for asking its pre-checks directly (#274's paint-time icons against them).
+    static BattleScreenInput& input(BattleScreen& s) { return s.input_; }
+    // Leaves `side` with no panel unit, as a board exit of its selected unit does (hud_.noteSelection(side, -1)).
+    static void clearPanelSelection(BattleScreen& s, int side) { s.hud_.noteSelection(side, -1); }
     // #255: a HUD button's action waits out 00485090's 120 ms flash (ButtonPressFlash). Runs it now when
     // a press is in flight, as the frame loop's update would; false when none is.
     static bool finishButtonPress(BattleScreen& s, AppContext& ctx) {
@@ -246,11 +250,12 @@ struct BattleScreenTestApi {
         return pending ? pending->toHexId : -1;
     }
     // Drives the open resupply modal's own tier selection then confirms
-    // (Enter) -- a test has no pixel coordinates to click with.
+    // (Enter, then the OK's whole press flash) -- a test has no pixel coordinates to click with.
     static void devConfirmResupply(BattleScreen& s, AppContext& ctx, SupplyTier tier) {
         if (!s.resupplyModal_) return;
         s.resupplyModal_->selectTier(tier);
         s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        if (s.resupplyOkFlashing()) s.advanceResupplyOkPress(ctx, 1.0);
     }
 
     // ---- shell wiring observers --------------------------------------------

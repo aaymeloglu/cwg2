@@ -261,28 +261,39 @@ std::optional<int> BattleScreenInput::ownSideSelection() const {
     return unitIdx;
 }
 
-OrderResult BattleScreenInput::checkFormationToggle() {
-    const std::optional<int> unitIdx = ownSideSelection();
+OrderResult BattleScreenInput::checkFormationToggle(std::optional<int> unitIdx) const {
     if (!unitIdx) return {false, ""};
     return cwg2::checkFormationToggle(model_.state, *unitIdx, ruleTables());
 }
 
-OrderResult BattleScreenInput::checkDigIn() {
-    const std::optional<int> unitIdx = ownSideSelection();
+OrderResult BattleScreenInput::checkDigIn(std::optional<int> unitIdx) const {
     if (!unitIdx) return {false, ""};
     return cwg2::checkDigIn(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
 }
 
-OrderResult BattleScreenInput::checkRest() {
-    const std::optional<int> unitIdx = ownSideSelection();
+OrderResult BattleScreenInput::checkRest(std::optional<int> unitIdx) const {
     if (!unitIdx) return {false, ""};
     return cwg2::checkRest(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
+}
+
+std::optional<BattleHud::ButtonBar1Art> BattleScreenInput::buttonBar1Art() const {
+    const std::optional<int> unitIdx = resolvePanelUnit(model_.state.currentSide);
+    if (!unitIdx) return std::nullopt;
+    BattleHud::ButtonBar1Art art;
+    art.classTwoDigIn = unitClassOf(model_.state.units[size_t(*unitIdx)], unitTypes_) == 2;  // 4bb3c3
+    art.digIn = checkDigIn(unitIdx).ok;
+    art.rest = checkRest(unitIdx).ok;
+    art.formation = checkFormationToggle(unitIdx).ok;
+    return art;
 }
 
 OrderResult BattleScreenInput::issueFormationToggle() {
     const std::optional<int> selected = ownSideSelection();
     if (!selected) return {false, ""};
     const int unitIdx = *selected;
+    // Both callers (the button, devIssueFormationToggle) come through the pre-check 0045d9c0, whose routed
+    // refusal the applier lacks (#306).
+    if (const OrderResult pre = checkFormationToggle(unitIdx); !pre.ok) return pre;
 
     // 0045dc00's kind-2 fatigue at the player's difficulty and the turn's day-phase boost (orders.h).
     const OrderResult result =
@@ -299,6 +310,23 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     // (post-toggle) formation, the state a live player just switched into.
     playUnitVoice(unitIdx, SoundFxAction::kFormationChange);
     closeOrder(unitIdx);  // 0044cee0's tail; the attack-time reform (prepareAttackFormation) has none
+    return result;
+}
+
+OrderResult BattleScreenInput::issueRest(SupplyTier tier) {
+    const std::optional<int> selected = ownSideSelection();
+    if (!selected) return {false, ""};
+    const int unitIdx = *selected;
+    const OrderResult result = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                                         transFx_, weapons_, tier, statRollInputsForRules(), &undo_);
+    if (!result.ok) return result;
+
+    hud_.setUndoEnabled(!undo_.empty());
+    const bool humanHalf = !model_.state.aiControlled[size_t(model_.state.currentSide)];  // 004c0a10() == 0
+    if (humanHalf) resetCharge(model_.state.currentSide);  // 44ccaf: 004175e0 -> 0042af20
+    recomputeMoveRange();                                   // MP just zeroed
+    if (humanHalf) playUnitVoice(unitIdx, SoundFxAction::kRest);  // 44cc51: Action 6 = Rest
+    closeOrder(unitIdx);                                          // 44ccc4: the tail
     return result;
 }
 

@@ -1,9 +1,12 @@
 // ResupplyModal (shell/resupply_modal.h, Stage 6 Task 8.5): the shared
 // per-unit-rest/end-turn-bulk radio-choice modal. Discrete-action dismiss
 // keys (same convention as notice_test.cpp), OK/Enter confirms with the
-// selected tier, Escape cancels without confirming, mouse selection of a
+// selected tier once the OK's press flash ends (#280), Escape cancels without confirming, mouse selection of a
 // radio row changes the confirmed tier.
 #include <catch2/catch_test_macros.hpp>
+
+#include <optional>
+#include <vector>
 
 #include "render/palette.h"
 #include "shell/resupply_modal.h"
@@ -53,6 +56,7 @@ TEST_CASE("Enter confirms with the DEFAULT selection (Full, matching gameplay.md
     AppContext ctx{};
     ResupplyModal m(2105, "Enter amount to resupply:", sampleLadder());
     m.handleEvent(ctx, UiEvent::key(UiKey::Enter, false, false));
+    REQUIRE(m.advanceOkPress(ctx, 0.12));
     CHECK(m.dismissed());
     CHECK(m.confirmed());
     CHECK(m.selectedTier() == SupplyTier::kFull);
@@ -75,6 +79,7 @@ TEST_CASE("clicking a different radio row changes the tier OK/Enter later confir
     m.handleEvent(ctx, UiEvent::mouseUp(row.x + 5, row.y + row.h / 2));
 
     m.handleEvent(ctx, UiEvent::key(UiKey::Enter, false, false));
+    REQUIRE(m.advanceOkPress(ctx, 0.12));
     CHECK(m.dismissed());
     CHECK(m.confirmed());
     CHECK(m.selectedTier() == SupplyTier::kQrtr);
@@ -95,6 +100,7 @@ TEST_CASE("clicking the OK button confirms with whatever tier is currently selec
     REQUIRE(ok.w > 0);
     m.handleEvent(ctx, UiEvent::mouseDown(ok.x + ok.w / 2, ok.y + ok.h / 2));
     m.handleEvent(ctx, UiEvent::mouseUp(ok.x + ok.w / 2, ok.y + ok.h / 2));
+    REQUIRE(m.advanceOkPress(ctx, 0.12));
     CHECK(m.dismissed());
     CHECK(m.confirmed());
     CHECK(m.selectedTier() == SupplyTier::kFull);  // default, unchanged
@@ -157,4 +163,74 @@ TEST_CASE("wood-styled radio row labels render in the gold body ink, not the dar
     REQUIRE(row.w > 0);
     const int h = ctx.menuFont->height();
     CHECK(fb.pixel(row.x + 15, row.y + (row.h - h) / 2 + 1) == 9);
+}
+
+// #280: 004bc930 / 004bde40 run audio_PlayButtonFeedback (00485090) for OK 0x367 before confirming:
+// Butpress, the pressed OK for 60 ms, the normal OK for 60 ms, then the confirm, with input held meanwhile.
+TEST_CASE("#280 [RE 004bc930 OK 0x367, 00485090]: OK, Enter and Space sound, show the pressed OK for 60 ms, "
+          "then the normal OK, and confirm after 120 ms; input in between is held",
+          "[stage56]") {
+    AppContext ctx{};
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
+    std::array<Color, 256> pal{};
+    for (int i = 0; i < 256; ++i) pal[size_t(i)] = Color{uint8_t(i), uint8_t(255 - i), uint8_t(i / 2)};
+    WoodStyle wood;
+    wood.resolve(pal);
+
+    const auto okPixels = [](const IndexedFramebuffer& fb, Rect r) {
+        std::vector<uint8_t> px;
+        for (int y = r.y; y < r.y + r.h; ++y)
+            for (int x = r.x; x < r.x + r.w; ++x) px.push_back(fb.pixel(x, y));
+        return px;
+    };
+    const auto press = [](ResupplyModal& m, AppContext& c, int route) {
+        const Rect ok = m.okButtonRect();
+        if (route == 0) {
+            m.handleEvent(c, UiEvent::mouseDown(ok.x + ok.w / 2, ok.y + ok.h / 2));
+            m.handleEvent(c, UiEvent::mouseUp(ok.x + ok.w / 2, ok.y + ok.h / 2));
+        } else {
+            m.handleEvent(c, UiEvent::key(route == 1 ? UiKey::Enter : UiKey::Space, false, false));
+        }
+    };
+
+    for (int route = 0; route < 3; ++route) {
+        CAPTURE(route);  // 0 the OK click, 1 Enter, 2 Space
+        ResupplyModal m(2105, "Enter amount to resupply:", sampleLadder());
+        m.setStyle(&wood, wood.bodyTextInk());
+        int sounds = 0;
+        m.setPressSound([&] { ++sounds; });
+        IndexedFramebuffer fb;
+        m.render(ctx, fb);
+        const Rect ok = m.okButtonRect();
+        const std::vector<uint8_t> resting = okPixels(fb, ok);
+
+        press(m, ctx, route);
+        CHECK(sounds == 1);  // 00485090's audio_PlaySfx(3,1) comes first
+        CHECK(m.okPressActive());
+        CHECK(m.okPressedShowing());
+        CHECK_FALSE(m.dismissed());
+        m.render(ctx, fb);
+        CHECK(okPixels(fb, ok) != resting);  // the pressed OK
+
+        // Escape and a radio click arrive during the flash: held, not acted on.
+        m.handleEvent(ctx, UiEvent::key(UiKey::Escape, false, false));
+        const Rect row = m.optionRect(4);
+        m.handleEvent(ctx, UiEvent::mouseDown(row.x + 5, row.y + row.h / 2));
+        CHECK_FALSE(m.dismissed());
+        CHECK(m.selectedTier() == SupplyTier::kFull);
+
+        CHECK_FALSE(m.advanceOkPress(ctx, 0.07));
+        CHECK_FALSE(m.okPressedShowing());
+        m.render(ctx, fb);
+        CHECK(okPixels(fb, ok) == resting);  // the normal OK's 60 ms
+        CHECK_FALSE(m.dismissed());
+
+        const std::optional<std::vector<UiEvent>> held = m.advanceOkPress(ctx, 0.05);
+        REQUIRE(held);
+        CHECK(held->size() == 2);
+        CHECK(m.dismissed());
+        CHECK(m.confirmed());  // the held Escape did not cancel
+        CHECK(m.selectedTier() == SupplyTier::kFull);
+        CHECK(sounds == 1);
+    }
 }

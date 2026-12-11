@@ -44,10 +44,11 @@ bool Button::handleEvent(const UiEvent& e) {
 void Button::render(IndexedFramebuffer& fb, const WidgetStyle& style,
                     const FontAtlas& font) const {
     if (!visible) return;
-    style.drawButtonFace(fb, bounds, pressed_, focused, enabled);
+    const bool down = pressed_ || held_;
+    style.drawButtonFace(fb, bounds, down, focused, enabled);
     int tx = bounds.x + (bounds.w - font.textWidth(label_)) / 2;
     int ty = bounds.y + (bounds.h - font.height()) / 2;
-    if (pressed_) { ++tx; ++ty; }  // sunken content follows the inverted bevel
+    if (down) { ++tx; ++ty; }  // sunken content follows the inverted bevel
     font.drawText(fb, tx, ty, label_, style.textColor(enabled));
 }
 
