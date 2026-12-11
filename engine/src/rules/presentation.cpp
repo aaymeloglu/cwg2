@@ -13,9 +13,7 @@ void tryAddClip(std::vector<PresentationStep>& steps, const VideoTable& video, V
     steps.push_back(PresentationStep{PresentationStepKind::kClip, *clip});
 }
 
-// av.md's shared `00497760`/`00498990`/`00498be0` coda, applied to one role
-// (attacker or defender): "on no legal retreat hex: surrender then
-// destroyenemyunit; on a legal hex: Rout or Retreat."
+// Final clip(s) for one role. The defender's earlier found-hex clip is queued separately.
 void appendOutcome(std::vector<PresentationStep>& steps, const VideoTable& video, VariantRng& variantRng,
                    VideoSide side, int unitType, const CombatOutcome& outcome) {
     switch (outcome.kind) {
@@ -165,6 +163,9 @@ std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationIn
     // Coda: defender's outcome resolves before the attacker's, matching the
     // port's own resolveAttack order (combat.h: "for EACH defender... a
     // RETURN-FIRE round" -- defender processing comes first structurally).
+    if (input.defenderRetreatBeforeRout)
+        tryAddClip(steps, video, variantRng, input.defenderSide, input.defenderUnitType,
+                   VideoAction::kRetreat, input.defenderOutcome.ownHexTerrain);
     appendOutcome(steps, video, variantRng, input.defenderSide, input.defenderUnitType, input.defenderOutcome);
     appendOutcome(steps, video, variantRng, input.attackerSide, input.attackerUnitType, input.attackerOutcome);
 

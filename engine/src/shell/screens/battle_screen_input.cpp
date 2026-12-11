@@ -313,7 +313,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     return result;
 }
 
-OrderResult BattleScreenInput::issueRest(SupplyTier tier) {
+OrderResult BattleScreenInput::issueRest(SupplyTier tier, const std::function<void(double)>& holdAudio) {
     const std::optional<int> selected = ownSideSelection();
     if (!selected) return {false, ""};
     const int unitIdx = *selected;
@@ -325,7 +325,10 @@ OrderResult BattleScreenInput::issueRest(SupplyTier tier) {
     const bool humanHalf = !model_.state.aiControlled[size_t(model_.state.currentSide)];  // 004c0a10() == 0
     if (humanHalf) resetCharge(model_.state.currentSide);  // 44ccaf: 004175e0 -> 0042af20
     recomputeMoveRange();                                   // MP just zeroed
-    if (humanHalf) playUnitVoice(unitIdx, SoundFxAction::kRest);  // 44cc51: Action 6 = Rest
+    if (humanHalf) {
+        playUnitVoice(unitIdx, SoundFxAction::kRest);  // 44cc51
+        if (holdAudio) holdAudio(0.300);  // 44ccbc, after the select and before the order tail
+    }
     closeOrder(unitIdx);                                          // 44ccc4: the tail
     return result;
 }

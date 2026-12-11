@@ -550,7 +550,15 @@ TEST_CASE("#307 [RE 0044cbf0 44cc41 / 44cc9e, 0044cda0]: a computer half's Rest 
         // before the handler runs; this case tests the handler (0044cbf0) alone.
         BattleScreenTestApi::setAiSide(s, 0, computerHalf);
         BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;  // the type's full MP (004bb500, #272)
+        std::vector<double> holds;
+        h.ctx.holdAudio = [&](double seconds) {
+            CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRest) == 1);
+            holds.push_back(seconds);
+        };
         REQUIRE(s.devIssueRest(h.ctx, SupplyTier::kFull).ok);
+        CHECK_FALSE(s.devIssueRest(h.ctx, SupplyTier::kFull).ok);
+        CHECK(holds == (computerHalf ? std::vector<double>{} : std::vector<double>{0.300}));
+        h.ctx.holdAudio = {};
         CHECK(s.model().state.units[0].mp == 0);  // the rest applies on every seat (004bb760)
         CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRest) == (computerHalf ? 0 : 1));
         CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0) == computerHalf);

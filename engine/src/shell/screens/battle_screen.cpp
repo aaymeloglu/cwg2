@@ -762,12 +762,12 @@ void BattleScreen::pressButtonBar1(int index) {
         // 0x355: class 2 runs 004bbf30 and flashes 5812da (4baed9), the others 004bb9d0 and 58300b.
         if (!input_.checkDigIn().ok) return;
         const BattleUnit& unit = model_.state.units[size_t(*input_.ownSideSelection())];
-        startButtonPress(index, [this](AppContext&) { orderWithResupply(PendingResupply::kDigIn); },
+        startButtonPress(index, [this](AppContext& c) { orderWithResupply(c, PendingResupply::kDigIn); },
                          unitClassOf(unit, unitTypes_) == 2);
     } else if (index == BattleHud::kRestButtonIndex) {
         // 0x356 (004bb500).
         if (!input_.checkRest().ok) return;
-        startButtonPress(index, [this](AppContext&) { orderWithResupply(PendingResupply::kRest); });
+        startButtonPress(index, [this](AppContext& c) { orderWithResupply(c, PendingResupply::kRest); });
     } else if (index == BattleHud::kFormationButtonIndex) {
         // 0x357 (0045d9c0). 00485090 skips the sound for this zone alone (485108); the order's own
         // FormationChange voice follows.
@@ -1253,6 +1253,10 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
 
+    // 00498be0 queues Retreat on finding a hex, even if 00497760 then deletes the unit
+    // before it can queue Rout (498eb3, 498f61, 497cdc).
+    input.defenderRetreatBeforeRout =
+        result.defenderOutcomeKind == CombatOutcomeKind::kRout && result.defenderRetreatHexId >= 0;
     input.defenderOutcome.kind = clipKind(result.defenderOutcomeKind, result.defenderIdx);
     input.defenderOutcome.ownHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
     // A defender's comes from 00498be0 before the move: 00403650(unit, [0x519e70], 2) at 498f58..498f61, the
@@ -1862,7 +1866,7 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
     closeModal();
     pendingResupply_ = PendingResupply::kNone;
     if (confirmed && (pending == PendingResupply::kRest || pending == PendingResupply::kDigIn)) {
-        applyResupplyOrder(pending, tier);
+        applyResupplyOrder(ctx, pending, tier);
     } else if (confirmed && pending == PendingResupply::kBulk) {
         // Stage 8 W3 fix round (quality review CRITICAL catch): this used to
         // call endTurnBulkResupply directly, bypassing devApplyBulkResupply's
@@ -1886,7 +1890,7 @@ void BattleScreen::advanceResupplyOkPress(AppContext& ctx, double dtSeconds) {
     finishPress(ctx, [this](AppContext& c) { onResupplyModalDismissed(c); }, *queued);
 }
 
-void BattleScreen::orderWithResupply(PendingResupply order) {
+void BattleScreen::orderWithResupply(AppContext& ctx, PendingResupply order) {
     const std::optional<int> unitIdx = input_.ownSideSelection();
     if (!unitIdx) return;
     const BattleUnit& unit = model_.state.units[size_t(*unitIdx)];
@@ -1894,16 +1898,16 @@ void BattleScreen::orderWithResupply(PendingResupply order) {
     if (!engineerWorks && resupplyLadderAsked(unit, weaponSupplyInfo(unit, weapons_)))
         openUnitResupplyModal(order);
     else
-        applyResupplyOrder(order, SupplyTier::kNo);
+        applyResupplyOrder(ctx, order, SupplyTier::kNo);
 }
 
-void BattleScreen::applyResupplyOrder(PendingResupply order, SupplyTier tier) {
+void BattleScreen::applyResupplyOrder(AppContext& ctx, PendingResupply order, SupplyTier tier) {
     if (order == PendingResupply::kDigIn) {
         input_.issueDigIn(tier);
         return;
     }
     if (!model_.selectedUnit) return;
-    if (const OrderResult r = input_.issueRest(tier); !r.ok) input_.rejectHint(r.reason, "");
+    if (const OrderResult r = input_.issueRest(tier, ctx.holdAudio); !r.ok) input_.rejectHint(r.reason, "");
 }
 
 void BattleScreen::openUnitResupplyModal(PendingResupply order) {

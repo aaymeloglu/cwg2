@@ -97,6 +97,7 @@ struct AppContext {
     // Blocks for `seconds` of wall time while the music and SFX keep playing, drawing nothing. main() binds
     // it; tests and headless paths leave it null (guard every call). BattleScreen::playCombatClips uses it to
     // let a snapped retreat's Rout voice sound before the clips stop every sound (#300).
+    // Human Rest also uses this for its post-selection pause (#311).
     std::function<void(double seconds)> holdAudio;
 
     // Stage 5 Task 10: a fully-loaded battle set, staged here by whichever
