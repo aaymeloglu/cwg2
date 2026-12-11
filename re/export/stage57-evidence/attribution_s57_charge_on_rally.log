@@ -1,0 +1,16 @@
+# charge: re/export/stage57-evidence/headless_sweep_s57_rally_only.log -> re/export/stage57-evidence/headless_sweep_s57_rally.log (switches: none)
+14 of 34 runs differ
+62_EAST_0 first differing battle 7: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Seven Pines t24 s1 u21 cost=2069 pool=5802/13134 own=Y conf=N result=chargediff
+63_TENN_0 first differing battle 2: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Chickamauga t23 s1 u50 cost=1748 pool=6993/18280 own=Y conf=N result=chargediff
+63_TENN_1 first differing battle 2: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Chickamauga t5 s1 u51 cost=2022 pool=7952/10440 own=Y conf=N result=chargediff
+ALL_WAR_0 first differing battle 11: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Vicksburg (3rd Assault) t6 s1 u10 cost=1836 pool=16404/3648 own=N conf=Y result=chargediff
+ALLEAST_0 first differing battle 18: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Fredericksburg, Alt 2 t21 s1 u35 cost=1562 pool=28770/4363 own=N conf=Y result=chargediff
+ALLWEST_0 first differing battle 10: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Vicksburg (3rd Assault) t3 s1 u7 cost=1471 pool=14952/4710 own=N conf=Y result=chargediff
+ATLANTA_0 first differing battle 1: before it 0 effective (chargediff 0); in it 2 (chargediff 2); first: CHARGE070 Dalton t42 s1 u66 cost=17 pool=-1925/55856 own=Y conf=N result=chargediff
+ATLANTA_1 first differing battle 1: before it 0 effective (chargediff 0); in it 2 (chargediff 2); first: CHARGE070 Dalton t42 s1 u66 cost=17 pool=-1925/55856 own=Y conf=N result=chargediff
+BIGEAST_0 first differing battle 8: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Chancellorsville, Alt 3 t27 s1 u37 cost=1124 pool=3983/12496 own=Y conf=N result=chargediff
+BIGEAST_1 first differing battle 8: before it 0 effective (chargediff 0); in it 5 (chargediff 5); first: CHARGE070 Chancellorsville t28 s1 u14 cost=1155 pool=4078/21007 own=Y conf=N result=chargediff
+BIGWAR_0 first differing battle 5: before it 0 effective (chargediff 0); in it 9 (chargediff 9); first: CHARGE070 Chattanooga t14 s1 u50 cost=329 pool=900/22298 own=Y conf=N result=chargediff
+BIGWEST_0 first differing battle 4: before it 0 effective (chargediff 0); in it 10 (chargediff 10); first: CHARGE070 Chattanooga t29 s1 u52 cost=450 pool=313/28011 own=Y conf=N result=chargediff
+LEES2ND_0 first differing battle 1: before it 0 effective (chargediff 0); in it 2 (chargediff 2); first: CHARGE070 Chancellorsville t30 s1 u7 cost=1327 pool=2165/23248 own=Y conf=N result=chargediff
+LEES2ND_1 first differing battle 1: before it 0 effective (chargediff 0); in it 2 (chargediff 2); first: CHARGE070 Chancellorsville t30 s1 u7 cost=1327 pool=2165/23248 own=Y conf=N result=chargediff

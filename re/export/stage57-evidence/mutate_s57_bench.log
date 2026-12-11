@@ -1,0 +1,22 @@
+== 2026-12-10 23:07 at 0d5028a: every mutant
+baseline [stage57]: 4 test cases pass
+commander-not-named: killed by campaign_army_test.cpp
+pool-not-named: killed by campaign_army_test.cpp
+wounded-released: killed by campaign_army_test.cpp
+dead-released: killed by campaign_army_test.cpp
+unresolved-released: killed by campaign_army_test.cpp
+always-99999: killed by campaign_army_test.cpp
+vacant-skipped: killed by campaign_army_test.cpp
+no-call: killed by campaign_army_test.cpp
+call-after-fill: killed by campaign_army_test.cpp
+== 2026-12-10 23:12 at e812948: every mutant
+baseline [stage57]: 4 test cases pass
+commander-not-named: killed by campaign_army_test.cpp
+pool-not-named: killed by campaign_army_test.cpp
+wounded-released: killed by campaign_army_test.cpp
+dead-released: killed by campaign_army_test.cpp
+unresolved-released: killed by campaign_army_test.cpp
+always-99999: killed by campaign_army_test.cpp
+vacant-skipped: killed by campaign_army_test.cpp
+no-call: killed by campaign_army_test.cpp
+call-after-fill: killed by campaign_army_test.cpp

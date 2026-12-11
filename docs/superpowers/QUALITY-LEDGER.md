@@ -610,3 +610,11 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
 - S51-B1: `LossTotals::eliminated` (`rules/battle_state.h`) is now only the Men Surrendered tally (`0x7d0f98`;
   writer `retreat.cpp`'s trapped branch, adjacent arm). Rename it `surrendered` across `retreat.cpp`,
   `save_file.cpp` (`men_surrendered=` stays the key), `report_screen.cpp` and the tests at the next touch.
+
+## Stage 57 deferred refactors (open; fold in at the next touch of the file)
+
+- S57-R1: `redirectsBeforeSelectable` (`shell/screens/ai_turn_driver.cpp`, the 475b6f..475bce action/class
+  table) and `BattleScreen::aiUnitSelectable` (`ai_DrlIsUnitSelectable` 00475930: side plus
+  `unitCanStillAct`) are pure rules predicates living in the shell. Move both to `rules/` (beside
+  `ai_planner.h` or `movement.h`, taking `BattleState` and `RuleTables`), and have the driver and BattleScreen
+  call them there.

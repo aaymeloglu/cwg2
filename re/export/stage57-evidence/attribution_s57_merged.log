@@ -1,0 +1,9 @@
+# Stage 57 merged sweep attribution: is headless_sweep_s57.log exactly the composition of the bench lane (#201) and the rally lane (#302 rally + Charge)?
+# Build: scratch worktree at 781d90b (stage57 integration) with s57trace_201.patch and s57trace_302.patch applied together (both applied cleanly).
+# Switches: CWG2_S57_OLD201 (skip the f18 release), CWG2_S57_OLD302 (select-only rally gate), CWG2_S57_OLD302C (Confederate-pool Charge 0x70).
+# Comparisons ignore the header line.
+1. OLD201 + OLD302 + OLD302C vs stage56-evidence/headless_sweep_s56.log: EQUAL
+2. OLD201 only (rally lane's changes on) vs the rally lane's headless_sweep_s57_rally.log: EQUAL
+3. OLD302 + OLD302C (bench lane's change on) vs the bench lane's headless_sweep_s57_bench.log: EQUAL
+4. no switch vs headless_sweep_s57.log (the clean merged build): EQUAL
+# Each lane attributes its own changes: attribute_s57_bench.log (#201), attribution_s57_{rally,charge,charge_on_rally}.log (#302).

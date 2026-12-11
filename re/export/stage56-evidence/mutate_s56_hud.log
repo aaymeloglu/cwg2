@@ -154,3 +154,8 @@ ladder-input-not-held: killed by battle_screen_test.cpp, resupply_modal_test.cpp
 ladder-held-input-dropped: killed by battle_screen_test.cpp
 ladder-menu-bar-not-held: killed by battle_screen_test.cpp
 ladder-screen-no-sound: killed by battle_screen_test.cpp, charge_screen_test.cpp
+== 2026-12-10 20:23 at 388fe19: formation-no-routed-refusal applier-refuses-routed issue-formation-skips-precheck
+baseline [stage56]: 12 test cases pass
+formation-no-routed-refusal: killed by battle_screen_test.cpp, charge_screen_test.cpp, orders_test.cpp
+applier-refuses-routed: killed by charge_screen_test.cpp, orders_test.cpp
+issue-formation-skips-precheck: killed by charge_screen_test.cpp

@@ -6108,6 +6108,28 @@ TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed,
     CHECK(BattleScreenTestApi::rallyModal(s)->message() == expected);
 }
 
+TEST_CASE("#302 [RE 463c7b / 463d58]: the Rally question shows the rounded cost it stores at [0x4fd4cc], not "
+          "the truncated 00463aa0 estimate", "[stage57]") {
+    // 105 men succeeding on roll 1 ask round(10.5) = 11 (estimate 10); 15 men failing ask round(7.5) = 8
+    // (estimate 7).
+    for (const bool succeeds : {true, false}) {
+        CAPTURE(succeeds);
+        Harness h(kWeaponText, kUnitTypeTextWithMp);
+        BattleScreen s(makeRoutedRallyModel());
+        enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/succeeds ? 99 : 1, /*mp=*/5, /*moralePool=*/1000);
+        BattleScreenTestApi::modelForTest(s).state.units[0].men = succeeds ? 105 : 15;
+
+        clickConfedModeIcon(s, h.ctx);
+        REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
+        char expected[512];
+        if (succeeds)
+            std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, 11);
+        else
+            std::snprintf(expected, sizeof(expected), kRallyConfirmFailureFormat, "Radford's Cavalry", 8);
+        CHECK(BattleScreenTestApi::rallyModal(s)->message() == expected);
+    }
+}
+
 TEST_CASE("Stage 10 Task 12 [INV]: Yes on a SUCCEEDING confirm commits 'Y' -- outcomeCode "
           "cleared, mp zeroed, undo cleared, a Rally combat-log line, and the format-203 result "
           "notice naming the unit") {

@@ -1,0 +1,105 @@
+== 2026-12-10 23:01 at b35b936: every mutant
+baseline [stage57]: 8 test cases pass
+selectable-ignored: killed by ai_turn_test.cpp
+redirect-ignored: killed by ai_turn_test.cpp
+redirect-no-6: killed by ai_turn_test.cpp
+redirect-no-9: killed by ai_turn_test.cpp
+redirect-no-0xa: killed by ai_turn_test.cpp
+redirect-3-no-class-5: killed by ai_turn_test.cpp
+redirect-3-every-class: killed by ai_turn_test.cpp
+side-check-dropped: killed by ai_turn_test.cpp
+no-rally: killed by ai_turn_test.cpp
+pool-confederate: killed by ai_turn_test.cpp
+answer-ge: killed by ai_turn_test.cpp
+answer-quarter-dropped: killed by ai_turn_test.cpp
+asked-is-estimate: killed by ai_turn_test.cpp
+asked-truncated: killed by ai_turn_test.cpp
+always-yes: killed by ai_turn_test.cpp
+result-notice-shown: killed by ai_turn_test.cpp
+== 2026-12-10 23:18 at 4384b90: every mutant
+baseline [stage57]: 9 test cases pass
+selectable-ignored: killed by ai_turn_test.cpp
+redirect-ignored: killed by ai_turn_test.cpp
+redirect-no-6: killed by ai_turn_test.cpp
+redirect-no-9: killed by ai_turn_test.cpp
+redirect-no-0xa: killed by ai_turn_test.cpp
+redirect-3-no-class-5: killed by ai_turn_test.cpp
+redirect-3-every-class: killed by ai_turn_test.cpp
+side-check-dropped: killed by ai_turn_test.cpp
+no-rally: killed by ai_turn_test.cpp
+pool-confederate: killed by ai_turn_test.cpp, charge_screen_test.cpp
+rally-pool-confederate: killed by ai_turn_test.cpp
+charge-pool-confederate: killed by charge_screen_test.cpp
+answer-ge: killed by ai_turn_test.cpp
+answer-quarter-dropped: killed by ai_turn_test.cpp, charge_screen_test.cpp
+asked-is-estimate: killed by ai_turn_test.cpp
+asked-truncated: killed by ai_turn_test.cpp
+always-yes: killed by ai_turn_test.cpp
+result-notice-shown: killed by ai_turn_test.cpp
+== 2026-12-10 23:19 at fac26a7: every mutant
+baseline [stage57]: 9 test cases pass
+selectable-ignored: killed by ai_turn_test.cpp
+redirect-ignored: killed by ai_turn_test.cpp
+redirect-no-6: killed by ai_turn_test.cpp
+redirect-no-9: killed by ai_turn_test.cpp
+redirect-no-0xa: killed by ai_turn_test.cpp
+redirect-3-no-class-5: killed by ai_turn_test.cpp
+redirect-3-every-class: killed by ai_turn_test.cpp
+side-check-dropped: killed by ai_turn_test.cpp
+no-rally: killed by ai_turn_test.cpp
+pool-confederate: killed by ai_turn_test.cpp, charge_screen_test.cpp
+rally-pool-confederate: killed by ai_turn_test.cpp
+charge-pool-confederate: killed by charge_screen_test.cpp
+answer-ge: killed by ai_turn_test.cpp
+answer-quarter-dropped: killed by ai_turn_test.cpp, charge_screen_test.cpp
+asked-is-estimate: killed by ai_turn_test.cpp
+asked-truncated: killed by ai_turn_test.cpp
+always-yes: killed by ai_turn_test.cpp
+result-notice-shown: killed by ai_turn_test.cpp
+== 2026-12-10 23:40 at 5af52bb: every mutant
+baseline [stage57]: 10 test cases pass
+selectable-ignored: killed by ai_turn_test.cpp
+redirect-ignored: killed by ai_turn_test.cpp
+redirect-no-6: killed by ai_turn_test.cpp
+redirect-no-9: killed by ai_turn_test.cpp
+redirect-no-0xa: killed by ai_turn_test.cpp
+redirect-3-no-class-5: killed by ai_turn_test.cpp
+redirect-3-every-class: killed by ai_turn_test.cpp
+side-check-dropped: killed by ai_turn_test.cpp
+no-rally: killed by ai_turn_test.cpp
+pool-confederate: killed by ai_turn_test.cpp, charge_screen_test.cpp
+rally-pool-confederate: killed by ai_turn_test.cpp
+charge-pool-confederate: killed by charge_screen_test.cpp
+answer-ge: killed by ai_turn_test.cpp
+answer-quarter-dropped: killed by ai_turn_test.cpp, charge_screen_test.cpp
+asked-is-estimate: killed by ai_turn_test.cpp
+asked-truncated: killed by ai_turn_test.cpp, battle_screen_test.cpp
+question-shows-estimate: killed by battle_screen_test.cpp
+failure-question-shows-estimate: killed by battle_screen_test.cpp
+always-yes: killed by ai_turn_test.cpp
+result-notice-shown: killed by ai_turn_test.cpp
+== 2026-12-11 00:02 at a4dd66f: every mutant
+baseline [stage57]: 11 test cases pass
+selectable-ignored: killed by ai_turn_test.cpp
+redirect-ignored: killed by ai_turn_test.cpp
+redirect-no-6: killed by ai_turn_test.cpp
+redirect-no-9: killed by ai_turn_test.cpp
+redirect-no-0xa: killed by ai_turn_test.cpp
+redirect-no-7: killed by ai_turn_test.cpp
+redirect-3-no-class-0xb: killed by ai_turn_test.cpp
+redirect-3-no-class-2: killed by ai_turn_test.cpp
+redirect-3-no-class-5: killed by ai_turn_test.cpp
+redirect-3-every-class: killed by ai_turn_test.cpp
+side-check-dropped: killed by ai_turn_test.cpp
+no-rally: killed by ai_turn_test.cpp
+pool-confederate: killed by ai_turn_test.cpp, charge_screen_test.cpp
+rally-pool-confederate: killed by ai_turn_test.cpp
+charge-pool-confederate: killed by charge_screen_test.cpp
+answer-ge: killed by ai_turn_test.cpp
+answer-quarter-dropped: killed by ai_turn_test.cpp, charge_screen_test.cpp
+asked-is-estimate: killed by ai_turn_test.cpp
+asked-truncated: killed by ai_turn_test.cpp, battle_screen_test.cpp
+question-shows-estimate: killed by battle_screen_test.cpp
+failure-question-shows-estimate: killed by battle_screen_test.cpp
+always-yes: killed by ai_turn_test.cpp
+result-notice-shown: killed by ai_turn_test.cpp

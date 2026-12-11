@@ -1363,85 +1363,94 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer says YES when the charge i
     CHECK(charge.back().find("cost=60") != std::string::npos);
 }
 
-TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer reads moralePool[0] (the Confederate slot) "
-         "even when the attacker is Union -- the original's own disclosed quirk, port-verified "
-         "NOT to read a stale global (orders.md's own 'Auto-answer verdict' pin)") {
-    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+TEST_CASE("#302 DEVIATION [RE 00477660 case 0x70, 4777ab]: the AI auto-answer reads the attacker's own "
+         "side's pool, not the Confederate one the original reads for either side (deviations.md row 33)",
+         "[stage57]") {
+    for (const bool ownPoolRich : {false, true}) {
+        CAPTURE(ownPoolRich);
+        Harness h(kWeaponText, kUnitTypeTextWithCharge);
 
-    // A hand-built mirror of makeChargeableAttackModel with sides SWAPPED --
-    // idx0 (hex 505, the attacker) is now UNION, idx1 (hex 506, the
-    // defender) is now CONFEDERATE. stat9=85 is the SAME "clears at roll 3"
-    // derivation this file's own confirm-modal tests use (cost = 100*3/5 =
-    // 60), so this attack needs a confirm rather than free-charging or
-    // refusing outright -- the ONLY outcome shape where the auto-answer
-    // logic actually runs.
-    OrgRecord unionOrg;
-    unionOrg.id = 100;
-    unionOrg.side = 1;
-    unionOrg.corpsOrgId = 100;
-    OrgRecord confedOrg;
-    confedOrg.id = 200;
-    confedOrg.side = 0;
-    confedOrg.corpsOrgId = 200;
+        // A hand-built mirror of makeChargeableAttackModel with sides SWAPPED --
+        // idx0 (hex 505, the attacker) is now UNION, idx1 (hex 506, the
+        // defender) is now CONFEDERATE. stat9=85 is the SAME "clears at roll 3"
+        // derivation this file's own confirm-modal tests use (cost = 100*3/5 =
+        // 60), so this attack needs a confirm rather than free-charging or
+        // refusing outright -- the ONLY outcome shape where the auto-answer
+        // logic actually runs.
+        OrgRecord unionOrg;
+        unionOrg.id = 100;
+        unionOrg.side = 1;
+        unionOrg.corpsOrgId = 100;
+        OrgRecord confedOrg;
+        confedOrg.id = 200;
+        confedOrg.side = 0;
+        confedOrg.corpsOrgId = 200;
 
-    UnitRecord unionAttacker;
-    unionAttacker.id = 1;
-    unionAttacker.side = 1;
-    unionAttacker.hexId = 505;
-    unionAttacker.arrivalTurn = 0;
-    unionAttacker.movePoints = 10;
-    unionAttacker.unitTypeId = 9002;  // Cavalry -- class 1, Charge?=1 (kUnitTypeTextWithCharge)
-    unionAttacker.orgNodeId = unionOrg.id;
-    unionAttacker.weaponId = 501;
-    unionAttacker.origMen = 100;
-    unionAttacker.men = 100;
-    unionAttacker.u7 = 0;
-    unionAttacker.u8 = 85;
+        UnitRecord unionAttacker;
+        unionAttacker.id = 1;
+        unionAttacker.side = 1;
+        unionAttacker.hexId = 505;
+        unionAttacker.arrivalTurn = 0;
+        unionAttacker.movePoints = 10;
+        unionAttacker.unitTypeId = 9002;  // Cavalry -- class 1, Charge?=1 (kUnitTypeTextWithCharge)
+        unionAttacker.orgNodeId = unionOrg.id;
+        unionAttacker.weaponId = 501;
+        unionAttacker.origMen = 100;
+        unionAttacker.men = 100;
+        unionAttacker.u7 = 0;
+        unionAttacker.u8 = 85;
 
-    UnitRecord confedDefender;
-    confedDefender.id = 2;
-    confedDefender.side = 0;
-    confedDefender.hexId = 506;
-    confedDefender.arrivalTurn = 0;
-    confedDefender.movePoints = 5;
-    confedDefender.unitTypeId = 9001;
-    confedDefender.orgNodeId = confedOrg.id;
-    confedDefender.weaponId = 501;
-    confedDefender.origMen = 100;
-    confedDefender.men = 100;
-    confedDefender.u7 = 82;
-    confedDefender.u8 = 85;
+        UnitRecord confedDefender;
+        confedDefender.id = 2;
+        confedDefender.side = 0;
+        confedDefender.hexId = 506;
+        confedDefender.arrivalTurn = 0;
+        confedDefender.movePoints = 5;
+        confedDefender.unitTypeId = 9001;
+        confedDefender.orgNodeId = confedOrg.id;
+        confedDefender.weaponId = 501;
+        confedDefender.origMen = 100;
+        confedDefender.men = 100;
+        confedDefender.u7 = 82;
+        confedDefender.u8 = 85;
 
-    ScenarioSet set = makeBareMap();
-    set.roster = resolveChargeRoster({unionAttacker, confedDefender}, {unionOrg, confedOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/1, /*supply=*/8);
-    m.state.currentSide = 1;  // the Union attacker's own half -- issueAttackOrder gates on this
-    m.state.units[0].mp = 10;
-    m.state.units[0].stat7 = 100;
-    m.state.units[0].stat9 = 85;  // clears at roll 3 -> cost = 100*3/5 = 60
-    m.state.units[1].stat7 = 50;
-    m.state.units[1].stat8 = 50;  // troopsInHex(506) nonzero divisor, same convention as makeChargeableAttackModel
-    m.state.aiControlled[1] = true;     // the attacker's OWN side (Union)
-    // planCharge's own "pool[unit.side] < cost" gate (step 9) reads the
-    // ATTACKER's real side (moralePool[1]) -- ample here so it resolves to
-    // needsConfirm==true rather than refusing outright, which is what puts
-    // the auto-answer decision in play at all.
-    m.state.moralePool[1] = 1000;  // 1000>>2=250 > 60 -- would WRONGLY auto-yes if this slot were read
-    m.state.moralePool[0] = 100;   // 100>>2=25 < 60 -- the CORRECT slot to read -> auto-NO
+        ScenarioSet set = makeBareMap();
+        set.roster = resolveChargeRoster({unionAttacker, confedDefender}, {unionOrg, confedOrg});
+        set.placement = buildPlacement(set.roster.units);
+        BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/1, /*supply=*/8);
+        m.state.currentSide = 1;  // the Union attacker's own half -- issueAttackOrder gates on this
+        m.state.units[0].mp = 10;
+        m.state.units[0].stat7 = 100;
+        m.state.units[0].stat9 = 85;  // clears at roll 3 -> cost = 100*3/5 = 60
+        m.state.units[1].stat7 = 50;
+        m.state.units[1].stat8 = 50;  // troopsInHex(506) nonzero divisor, same convention as makeChargeableAttackModel
+        m.state.aiControlled[1] = true;     // the attacker's OWN side (Union)
+        // planCharge's own "pool[unit.side] < cost" gate (step 9) reads the
+        // ATTACKER's real side (moralePool[1]) -- ample here so it resolves to
+        // needsConfirm==true rather than refusing outright, which is what puts
+        // the auto-answer decision in play at all.
+        // The Union attacker's own pool decides: 1000 >> 2 = 250 > 60 says Yes, 100 >> 2 = 25 says No. The
+        // Confederate pool is the other way round each time, so reading it (the original) flips the answer.
+        // planCharge's own pool gate (pool[side] >= cost) passes at 100 too.
+        m.state.moralePool[1] = ownPoolRich ? 1000 : 100;
+        m.state.moralePool[0] = ownPoolRich ? 100 : 1000;
 
-    BattleScreen s(std::move(m));
-    s.enter(h.ctx);
-    selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
-    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
-    // If the port wrongly read moralePool[side]==moralePool[1]==1000, this
-    // would charge (1000>>2=250 > cost 60). Reading moralePool[0]==100
-    // (100>>2=25 < 60) says no: 00464a70 returns 5 and the attack is refused
-    // (00491260 rung 6 returns the code; silently, Q12).
-    CHECK_FALSE(r.ok);
-    CHECK(r.refusal == AttackRefusal::kChargeRefused);
-    CHECK_FALSE(r.charged);
+        const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+        if (ownPoolRich) {
+            CHECK(r.ok);
+            CHECK(r.charged);
+            CHECK(r.chargeCost == 60);
+        } else {
+            // No: 00464a70 returns 5 and the attack is refused (00491260 rung 6; silently, Q12).
+            CHECK_FALSE(r.ok);
+            CHECK(r.refusal == AttackRefusal::kChargeRefused);
+            CHECK_FALSE(r.charged);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -871,7 +871,7 @@ TEST_CASE("#306 [RE 0045d9c0 -> 0045db30 45db58, 0045dc00]: the pre-check refuse
     UndoStack undo;
     CHECK(applyFormationToggle(f.st, 0, tables, &undo, kBeginnerNoLog).ok);
     CHECK(f.st.units[0].formation == 1);
-    CHECK(f.st.units[0].mp < 18);
+    CHECK(f.st.units[0].mp == 18 - 3);  // the Form cost at formation 0
     CHECK_FALSE(undo.empty());
 
     // The attack click's reform (00416c10, 416e31..416e7c) calls the applier with no routed test either.

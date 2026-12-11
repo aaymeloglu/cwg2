@@ -14,6 +14,12 @@
 
 namespace cwg2 {
 
+// True when ai_DrlExecuteOrder 00475b00 sends `action` (for a unit of type class `unitClass`) to
+// ai_DrlRedirectOrder 00436230: actions 6/7/9/0xa (475b6f..475ba0), and action 3 for classes
+// 2/3/4/5/6/0xb/0xc (475ba6..475bce). Its routed rewrite (436274) comes before any selectable test. The
+// port's kAttackNearbyTarget (6) and kMoveToScoredHex (9) carry the original's own action numbers.
+bool redirectsBeforeSelectable(int action, int unitClass);
+
 // The hex of `range` (a move range: hex id -> cost) nearest `toHex`, at a distance in [minDist, maxDist];
 // nullopt if none. Equally near hexes go to the one nearest `tieHex`, then to the lowest hex id (#267), so
 // the pick does not depend on the map's iteration order. A stable stand-in until #230: the two driver
@@ -61,8 +67,10 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 // for forward-compatibility with a future pass that opens those escalations,
 // but does not build the redirect tree's own unopened per-type target
 // selectors -- JUDGED, cited here rather than silently narrowed):
-//   - any order of a unit routed when it runs -> select only (#116; 475c36 /
-//                              436274 rewrite it to 0x47, whose Rally is #302)
+//   - any order of a unit routed when it runs -> order 0x47: select, then the
+//                              panel's Rally with the computer's answers
+//                              (#116, #302; 436274 rewrites first, 475c36
+//                              only after the 475bf2 selectable test)
 //   - kNoop(1)              -> no-op (confirmed dead in both original switches)
 //   - kDigIn(4)             -> issueDigInOrder (00475b00 case 4 + 00476e60
 //                              case 4: Rest if dug in, else Dig In, else a

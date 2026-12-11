@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "corpus_util.h"
+#include "spread_fixture_text.h"
 
 #include "gamedata/game_set.h"
 #include "rules/campaign_army.h"
@@ -882,4 +883,115 @@ TEST_CASE("[stage40-merge] fillVacancies keeps an f18 id that names no leader ro
     fillVacancies(a, armyTables(), rng);
     CHECK(a.orgs[1].leaderId == 40001);
     CHECK(a.orgs[1].u18 == 4343);
+}
+
+namespace {
+
+// #201's worked example (pins-s56-rules.md, ALLWEST side 0 into VNav3h), in miniature: brigade 100
+// under Raith (5000); regiment 101 under Smith (5001) with Wood (5003) still its f18; regiment 102
+// under 5002. Wood, a Confederate infantry colonel, commands nothing and is in no pool.
+constexpr int kRaith = 5000, kSmith = 5001, kWood = 5003;
+
+CampaignArmy benchedWood() {
+    CampaignArmy a = brigadeOf(2);
+    for (int id = 5000; id <= 5003; ++id) {
+        LeaderRecord l = leader(id);
+        l.branchId = 1001;
+        l.rankId = 1009;  // Colonel: inside the Confederate regiment band (Brig Gen .. Lieutenant)
+        a.leaders.push_back(l);
+    }
+    a.orgs[1].u18 = kWood;
+    return a;
+}
+
+// The tables a real tier 5 needs: org type 1001 is Infantry, with the shipped BRANCH and RANK rows.
+ArmyTables bandTables() {
+    ArmyTables t = armyTables();
+    t.unitTypes.header = {"ID", "Branch"};
+    t.unitTypes.rows = {{"1001", "1001"}};
+    t.branches = test::infantryBranchTable();
+    t.ranks = test::shippedRankTable();
+    return t;
+}
+
+}  // namespace
+
+TEST_CASE("releaseBenchedF18: a benched f18 goes to the org's commander, and the fill places the leader (#201)",
+          "[stage57][army][fill]") {
+    CampaignArmy a = benchedWood();
+    a.orgs[2].leaderId = kNoneId;  // a vacant regiment: 5002 fell
+    a.orgs[2].u18 = kNoneId;
+    a.leaders[2].health = 0;
+    releaseBenchedF18(a);
+    CHECK(a.orgs[1].leaderId == kSmith);
+    CHECK(a.orgs[1].u18 == kSmith);
+    CHECK(a.orgs[2].u18 == kNoneId);
+    CrtRng rng(1);
+    fillVacancies(a, bandTables(), rng);
+    CHECK(a.orgs[2].leaderId == kWood);  // tier 5: the first free in-band leader, no mint
+    CHECK(a.orgs[2].u18 == kWood);       // 004ad510 fills the empty f18
+    CHECK(a.leaders.size() == 4);
+    CHECK(rng.draws() == 0);
+    CHECK(a.orgs[0].leaderId == kRaith);
+}
+
+TEST_CASE("releaseBenchedF18: a vacant org's benched f18 becomes 99999, and the fill gives the org back (#201)",
+          "[stage57][army][fill]") {
+    CampaignArmy a = benchedWood();
+    a.orgs[1].leaderId = kNoneId;  // Smith fell
+    a.leaders[1].health = 0;
+    releaseBenchedF18(a);
+    CHECK(a.orgs[1].u18 == kNoneId);
+    CrtRng rng(1);
+    fillVacancies(a, bandTables(), rng);
+    CHECK(a.orgs[1].leaderId == kWood);
+    CHECK(a.orgs[1].u18 == kWood);
+    CHECK(a.leaders.size() == 4);
+    CHECK(rng.draws() == 0);
+}
+
+TEST_CASE("releaseBenchedF18 keeps an f18 whose leader serves, waits, is unavailable or names no row (#201)",
+          "[stage57][army][fill]") {
+    const auto kept = [](CampaignArmy a) {
+        const CampaignArmy before = a;
+        releaseBenchedF18(a);
+        return a == before;
+    };
+    CampaignArmy commands = benchedWood();
+    commands.orgs[2].leaderId = kWood;  // commands another org
+    commands.orgs[2].u18 = kWood;
+    CHECK(kept(commands));
+    CampaignArmy pooled = benchedWood();
+    pooled.orgs[2].leaderPool = {kNoneId, kNoneId, kWood, kNoneId};  // waits in a pool
+    CHECK(kept(pooled));
+    CampaignArmy dead = benchedWood();
+    dead.leaders[3].health = 0;
+    CHECK(kept(dead));
+    CampaignArmy wounded = benchedWood();
+    wounded.leaders[3].outOfAction = true;  // the interlude's return reads his f18 when he recovers
+    CHECK(kept(wounded));
+    CampaignArmy unresolved = benchedWood();
+    unresolved.orgs[1].u18 = 4343;  // names no leader row
+    CHECK(kept(unresolved));
+    CampaignArmy own = benchedWood();
+    own.orgs[1].u18 = kSmith;  // the usual case: the commander is his own org's f18
+    CHECK(kept(own));
+}
+
+TEST_CASE("reloadRoster releases a benched f18 between the leader merge and the fill (#201)", "[stage57][army]") {
+    CampaignArmy a = benchedWood();
+    a.orgs[2].leaderId = kNoneId;
+    a.orgs[2].u18 = kNoneId;
+    RosterRecords next;
+    next.orgs = a.orgs;
+    next.orgs[1].u18 = kSmith;  // the file names Smith; the update arm keeps the army's f18 (Wood)
+    next.orgs[2].leaderId = 5002;  // the vacant regiment's file commander is unavailable: still vacant
+    next.orgs[2].u18 = 5002;
+    a.leaders[2].health = 0;
+    next.leaders = a.leaders;
+    CrtRng rng(1);
+    reloadRoster(a, next, 0, bandTables(), rng);
+    CHECK(a.orgs[1].u18 == kSmith);
+    CHECK(a.orgs[2].leaderId == kWood);
+    CHECK(a.leaders.size() == 4);
 }

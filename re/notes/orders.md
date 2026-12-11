@@ -545,34 +545,25 @@ hex. Confirmed verbatim (the design spec's Task 6 brief cites this same
 function family as `fireEstimateBaseTerm` — this pass supplies the real
 names).
 
-**Auto-answer verdict, a THIRD finding (a genuine original-game quirk, not
-a brainstorm error since the brainstorm didn't examine this).**
-`FUN_00477660` case `0x70` (`:55-60`, read whole) auto-answers AI-autoplay's
-confirm modal via `DAT_004fd4cc < g_SideMoralePool[0]>>2` (Confederate
-slot, hardcoded — matches the existing `g_SideMoralePool` annotation's own
-citation of this quirk). But `combat_DrlCheckAttackMoraleAffordable`
-(`00464a70`) — the function that raises the Charge confirm modal via THIS
-SAME opcode `0x70` — **never writes `DAT_004fd4cc` anywhere in its own
-body.** A corpus-wide grep for every writer of `DAT_004fd4cc` finds exactly
-three: `combat_DrlAttemptRally` (`00463b40:29,57`, Rally's own cost, the
-value the existing annotation attributes this global to), the
-design-time-only dead branch of `input_HandleUnitBoxClick` (`0047b6f0:81`,
-never reached once `g_ScenarioLoaded!=0`), and `FUN_00427070` (the OLD,
-dead `Combat.c`-engine "check for morale boost" twin of `00464a70` — same
-two modal ids 36/37/382/387, same `_atoi`/`strength*ratio` shape, superseded
-per the Stage 6 dyntrace verdict — its own `:37` DOES write
-`DAT_004fd4cc=iVar4` right before its own `0x70` modal, a write that
-appears to have been dropped when the mechanic was carried over into the
-live `combatrl.c` engine's `00464a70`). **Net effect: under AI auto-play, a
-Charge confirm is auto-answered against whatever `DAT_004fd4cc` last held
-from the most recent Rally cost check (or 0, if none this session) — not
-the charge's own just-computed cost.** Disclosed as a genuine original-game
-quirk; the port's `aiShouldCharge`/auto-answer (Task 6) should NOT
-replicate this staleness (there is no port-side equivalent of
-`DAT_004fd4cc` to accidentally desync) — port `plan.cost <
-state.moralePool[0]>>2` using the CHARGE's own just-computed cost, per the
-design spec's own Task 6 brief; this note exists so nobody "fixes" the port
-to match a byte-for-byte replay of the original's bug.
+**Auto-answer verdict (the computer's answer to the Charge confirm 0x70).**
+`FUN_00477660` case `0x70` (`477799..4777cd`) answers Yes when
+`g_SideMoralePool[0] >> 2 > DAT_004fd4cc`. The side test at `4777ab` is
+dead, so the Confederate pool decides for either side. The Rally and the
+Charge share this answer. `combat_DrlCheckAttackMoraleAffordable`
+(`00464a70`), which raises the Charge's 0x70, never writes `DAT_004fd4cc`.
+Its writers are `combat_DrlAttemptRally` (`463c6b`, `463d48`, the Rally
+question's cost), `0047b6f0`'s `g_ScenarioLoaded == 0` branch (`47b8b4`,
+never reached in a battle) and `FUN_00427070` (`42719c`, the dead
+`Combat.c` twin of `00464a70`, whose own 0x70 does write it). So the
+original answers a computer's Charge against the STALE cost of the last
+Rally question asked by either side (0 if none this session), not the
+Charge's own cost.
+
+Port: `BattleScreenInput::issueAttackOrderWithChoice` answers with
+`computerAcceptsMoraleSpend(state, attacker side, plan.cost)`. That uses the
+attacker's own pool, a deviation (#302, deviations.md row 33, shared with
+the computer's Rally), and the Charge's own just-computed cost, a
+substitution awaiting Andy's ruling (#319).
 
 **`combat_DrlCalcChargeReadiness`'s first term IS `stat7` (Organization) —
 confirmed, brainstorm's citation correct.** `FUN_00465100` (read whole):

@@ -18,6 +18,9 @@ namespace cwg2 {
 
 namespace {
 
+// 004adbf0: not out of action, health above 0.
+bool leaderAvailable(const LeaderRecord& l) { return !l.outOfAction && l.health > 0; }
+
 // The org merge's working view of the army (§2.2's helpers). Every lookup the original makes by a
 // linear scan is first match in table order; `namedBy_` indexes, per leader id, the orgs naming him
 // as commander, f18 or in the pool, so 004addd0's scan stays first-org-first without walking the
@@ -86,11 +89,7 @@ private:
         return it == leaderById_.end() ? std::nullopt : std::optional<int>(it->second);
     }
 
-    // 004adbf0.
-    bool available(int k) const {
-        const LeaderRecord& l = army_.leaders[size_t(k)];
-        return !l.outOfAction && l.health > 0;
-    }
+    bool available(int k) const { return leaderAvailable(army_.leaders[size_t(k)]); }
 
     // 004addd0 over orgs [0, limit): the first org naming L; per org its commander, f18, then pool.
     Naming findNaming(int L, int limit) const {
@@ -308,6 +307,29 @@ void fillVacancies(CampaignArmy& army, const ArmyTables& tables, Rng& rng) {
         if (unresolvedU18[i] != kNoneId) army.orgs[i].u18 = unresolvedU18[i];
 }
 
+void releaseBenchedF18(CampaignArmy& army) {
+    // DEVIATION (#201): the original has no such step (004aa7d0 runs the leader merge 004ad6b0 straight
+    // into the fill 004ad4d0). A leader the stale-f18 path leaves behind (an in-battle tier-2 promotion,
+    // 00463600, writes only the commander 463630; the relink's 004addd0 self hit at 4ad91a) or the
+    // interlude's heal fill (pins-interlude §11 draft 4) stays f18 of an org he does not command, so
+    // 00408b70 marks him referenced and tier 5 (46322b) never frees him. Here he gives that claim up.
+    std::set<int> named;  // commanders and pool slots, the places a leader serves or waits
+    for (const OrgRecord& o : army.orgs) {
+        named.insert(o.leaderId);
+        named.insert(o.leaderPool.begin(), o.leaderPool.end());
+    }
+    std::unordered_map<int, size_t> byId;  // first match, as the merge's id lookup (004addd0)
+    for (size_t k = 0; k < army.leaders.size(); ++k) byId.emplace(army.leaders[k].id, k);
+    for (OrgRecord& o : army.orgs) {
+        if (o.u18 == kNoneId || named.count(o.u18)) continue;
+        const auto it = byId.find(o.u18);
+        if (it == byId.end()) continue;  // an f18 naming no leader row stays occupied, as in fillVacancies
+        // A wounded leader keeps his f18, which a later interlude's return (004ac790) reads.
+        if (!leaderAvailable(army.leaders[it->second])) continue;
+        o.u18 = o.leaderId;  // the current commander; 99999 at a vacant org, which the fill then gives f18
+    }
+}
+
 int firstWeaponRowById(const std::vector<CompactWeapon>& weapons, int id) {
     for (size_t w = 0; w < weapons.size(); ++w)
         if (weapons[w].id == id) return int(w);
@@ -485,6 +507,7 @@ std::vector<UnitRecord> reloadRoster(CampaignArmy& army, const RosterRecords& ne
     // org->unit copy. The resolves and file reads between them draw nothing (§12 item 1).
     mergeOrgs(army, next.orgs, playerSide);
     mergeLeaders(army, next.leaders);
+    releaseBenchedF18(army);  // DEVIATION (#201): not in 004aa7d0; frees benched leaders for the fill
     fillVacancies(army, tables, rng);
     std::vector<UnitRecord> units = next.units;
     const std::vector<CompactWeapon> weapons = compactWeapons(tables.weapons);
