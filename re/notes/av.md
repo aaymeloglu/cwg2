@@ -250,8 +250,8 @@ callers:
   `0045d9c0`. A refusal is silent, with no flash and no text: each pre-check first calls a silent twin
   that returns 0 for the same conditions (`004bb9d0` -> `004bb8b0` at 4bb9d9, `004bb500` -> `004bb690`
   at 4bb506, `0045d9c0` -> `0045db30` at 45d9d8, `004bbf30` -> `004bbbc0`), so the pre-checks' own
-  0x66 / 0x71 notices (`00483e50`) and `0x41b` never run. The 0x503 repaint greys a button from the
-  same twins (#274). The menu ids
+  0x66 / 0x71 notices (`00483e50`) and `0x41b` never run. The 0x503 repaint picks each button's normal
+  or disabled cut from the same twins (battlefield.md "Button art", #274). The menu ids
   0x9c97/8/9 (accelerators D, R, F) post the zone here (004d03b0:413-438), so they flash too. The
   port asks the same pre-checks silently (rules `checkDigIn`/`checkRest`/`checkFormationToggle`, #272)
   and routes the three ids and keys to `pressButtonBar1` (#273).
@@ -259,10 +259,16 @@ callers:
 - TurnDisplay (`004c3ca0`): End Turn 0x367 and Zoom 0x37f; Undo 0x380 only when
   `g_UndoSnapshotPending` (4c3f72), else the dead 0x41b. The menu's End Turn (0x9c96) and Undo (0x9cc3)
   do not flash.
-- Outside the HUD (not ported, #280): the Generals panel `0042c8b0` (0x365, 0x366, 0x379); `0048fb20` and
-  `00429a10` (done 0x367); `0042d6a0` (0x366, 0x367); and the per-unit and bulk resupply ladders
-  `004bc930` / `004bde40` (OK 0x367). The Armory's buttons flash through `004cf760` (Stage 42, now on the
-  same `ButtonPressFlash`).
+- The per-unit and bulk resupply ladders `004bc930` / `004bde40` flash their OK 0x367 (pressed `5815cb`,
+  normal `5815c7`). They act on WM_LBUTTONDOWN, and Enter and Space send 0x201 to themselves through SendMessageA
+  (4bd4b1, 4be7a2) with the override 0x367 (`DAT_004fd2f0`; the bulk ladder's `DAT_004fd308`, set at
+  4be790), so every confirm route flashes. Ported (#280): `ResupplyModal` runs the same
+  `ButtonPressFlash` on an OK click, Enter or Space, with the style's pressed face for the MOUSE01 cut;
+  `BattleScreen` plays Butpress, ticks it and handles the held input after the confirm.
+- Not ported: the Reinforcements Report `0042c8b0` (0x365, 0x366, 0x379, 0x37a; the screen is not
+  ported); the after-combat report `0048fb20` and `00429a10` (done 0x367; the port's NoticeBox does not
+  flash); `0042d6a0` (0x366, 0x367; dead screen). The Armory's buttons flash through `004cf760` (Stage 42,
+  now on the same `ButtonPressFlash`).
 
 The port (`BattleScreen::pressHudButton`, `ButtonPressFlash`) plays Butpress and shows the pressed cut at
 the click, the normal cut at 60 ms, and runs the action at 120 ms, holding input and the frame's other

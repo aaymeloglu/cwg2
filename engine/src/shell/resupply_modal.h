@@ -1,14 +1,20 @@
 #pragma once
 
 #include <array>
+#include <functional>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "rules/orders.h"
 #include "shell/screen.h"
+#include "shell/button_press_flash.h"
 #include "ui/radiogroup.h"
 #include "ui/widget.h"
 
 namespace cwg2 {
+
+class Button;
 
 // The resupply ladder's shared modal (Stage 6 Task 8.5): a radio-choice
 // dialog reproducing gameplay.md's `36-resupply-modal.png`/`48-…png` --
@@ -19,8 +25,9 @@ namespace cwg2 {
 // parameterized by `prompt`) / five radio rows ("Over Supply - Full Supply
 // required" / "Full Supply - 157" / "Half Supply - 0" / ...) / a gold OK
 // button. Modal like NoticeBox (shell/notice.h): swallows every event while
-// open, ENTER/click-OK confirms, ESCAPE cancels (NoticeBox has no cancel
-// path since its only action is dismissal; this widget adds one because
+// open, ENTER/Space/click-OK confirm after the OK's press flash, ESCAPE
+// cancels (NoticeBox has no cancel path since its only action is
+// dismissal; this widget adds one because
 // picking a supply tier is a real choice the player can back out of, unlike
 // an acknowledgement box).
 //
@@ -38,8 +45,19 @@ public:
     void render(AppContext&, IndexedFramebuffer&);
     bool dismissed() const { return dismissed_; }
     // False when Escape cancelled -- the caller must not apply any order in
-    // that case. True after OK (click, Enter, or Space).
+    // that case. True after OK (click, Enter, or Space) once its flash ends.
     bool confirmed() const { return confirmed_; }
+
+    // The OK press (#280): 004bc930 / 004bde40 call audio_PlayButtonFeedback (00485090) for OK 0x367,
+    // so a click, Enter or Space plays Butpress, shows the pressed OK for 60 ms and the normal OK for
+    // 60 ms, then confirms. Input that arrives meanwhile is held. The owner plays the sound
+    // (`setPressSound`) and ticks the flash: advanceOkPress returns, once it has confirmed, the input
+    // held during it, for the owner to handle after closing the modal.
+    static constexpr int kOkButtonId = 0x367;  // the OK's control id in 004bc930 / 004bde40
+    void setPressSound(std::function<void()> sound) { pressSound_ = std::move(sound); }
+    bool okPressActive() const { return okPress_.active(); }
+    bool okPressedShowing() const { return okPress_.pressedShowing(); }
+    std::optional<std::vector<UiEvent>> advanceOkPress(AppContext&, double dtSeconds);
     SupplyTier selectedTier() const { return options_[size_t(selectedIndex_)].tier; }
 
     // --- Dev/test seam --- forces the selection to `tier` (SupplyTier's own
@@ -73,6 +91,7 @@ private:
     void layout(AppContext&);
     const WidgetStyle& activeStyle(AppContext& ctx) const;
     void confirm();
+    void pressOk();
 
     int poolAvailable_ = 0;
     std::string prompt_;
@@ -83,6 +102,9 @@ private:
     std::array<Rect, 5> optionRects_{};  // populated by layout(); optionRect()'s own backing store
     Rect okRect_{};                       // populated by layout(); okButtonRect()'s own backing store
     RadioGroup* radios_ = nullptr;        // owned by widgets_; selectTier()'s own backing handle
+    Button* ok_ = nullptr;                // owned by widgets_; drawn pressed during the flash
+    ButtonPressFlash okPress_;
+    std::function<void()> pressSound_;
     int selectedIndex_ = 1;  // defaults to Full -- resupplyLadder's own
                              // citation: Full is available whenever the
                              // unit isn't already at capacity, the common

@@ -543,6 +543,8 @@ TEST_CASE("corpus #255 [RE 00485090, 00453f70]: a pressed strip button shows its
             // The strip's two blocks swap with the side: BB left for side 0, the turn group left for side 1.
             const int slotX = (c.turnGroup == (side == 1)) ? 3 : 450;
             const int x0 = slotX + c.dx;
+            // A press follows a passed pre-check, so ButtonBar1 rests on its normal cuts (#274).
+            hud.setButtonBar1Art(BattleHud::ButtonBar1Art{c.classTwo, true, true, true});
             hud.setPressedButton(std::nullopt);
             IndexedFramebuffer resting;
             hud.render(h.ctx, resting, m, cam);
@@ -565,58 +567,136 @@ TEST_CASE("corpus #255 [RE 00485090, 00453f70]: a pressed strip button shows its
                 }
             CHECK(inked > 0);
             CHECK(pressedDiffs == 0);
-            // The class-2 Dig In normal cut is not the strip's art (the port does not draw the class-2 and
-            // disabled icons, a finding), and Menu matches to 10 pixels (hud_cut_match.py).
-            if (!c.classTwo) CHECK(restingDiffs <= (c.button == BattleHud::kMenuButtonIndex ? 10 : 0));
+            // Formation's resting cut loses its last two columns to ButtonBar2's wood (0048a110 repaints after).
+            CHECK(restingDiffs <= (c.button == BattleHud::kFormationButtonIndex ? 2 * 0x13 : 0));
         }
     }
 }
 
-TEST_CASE("undo button greys out when disabled, follows the button strip's side mirror, "
-         "and stays clean when enabled",
-         "[battle_hud]") {
-    // Stage 6 Task 8: setUndoEnabled/kUndoButtonIndex. Defaults to false
-    // (see setUndoEnabled's own citation), so this also exercises the
-    // "never called setUndoEnabled" default without an explicit false call.
+namespace {
+// One MOUSE01 cut against the frame at (x0, y0): the pixels that differ.
+int cutDiffs(const IndexedImage& mouse, const IndexedFramebuffer& fb, int srcX, int srcY, int w, int x0, int y0) {
+    int diffs = 0;
+    for (int y = 0; y < 0x13; ++y)
+        for (int x = 0; x < w; ++x)
+            if (fb.pixel(x0 + x, y0 + y) != mouse.pixels[size_t(srcY + y) * size_t(mouse.width) + size_t(srcX + x)])
+                ++diffs;
+    return diffs;
+}
+}  // namespace
+
+TEST_CASE("#274 [RE 004c4bb0, 00453f70]: Undo shows its disabled cut 5812e2 with nothing to undo and the strip's "
+          "normal cut 583008 otherwise, on both sides",
+          "[corpus][battle_hud][stage56]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     Harness h;
+    h.ctx.paths = GameDataPaths{root};
+    const IndexedImage mouse = loadLbm(h.ctx.paths.picsDir() / "MOUSE01.LBM");
     BattleHud hud;
     hud.load(h.ctx.paths);
     hud.resetMinimap(10, 10);
     Camera cam(10, 10);
-    BattleModel m = makeModel(0, {});
+    constexpr int kStripY = 458, kUndoDx = 33;
+    for (int side = 0; side < 2; ++side) {
+        CAPTURE(side);
+        hud.setCurrentSide(side);
+        const BattleModel m = makeModel(side, {});
+        const int x0 = (side == 1 ? 3 : 450) + kUndoDx;  // the turn group's block
+        hud.setUndoEnabled(false);
+        IndexedFramebuffer off;
+        hud.render(h.ctx, off, m, cam);
+        CHECK(cutDiffs(mouse, off, 200, 0xec, 0x22, x0, kStripY) == 0);
+        hud.setUndoEnabled(true);
+        IndexedFramebuffer on;
+        hud.render(h.ctx, on, m, cam);
+        CHECK(cutDiffs(mouse, on, 0xeb, 0xec, 0x22, x0, kStripY) == 0);
+        CHECK(cutDiffs(mouse, on, 200, 0xec, 0x22, x0, kStripY) > 0);
+    }
+}
 
-    hud.setCurrentSide(0);
-    const Rect undoConfed = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 0);
-    IndexedFramebuffer fbDisabled;
-    hud.render(h.ctx, fbDisabled, m, cam);
-    // The stipple punches every-other-pixel to index 0 -- the source fill
-    // (kTurnSrcFill, since the undo button lives in the Turn content block)
-    // must NOT survive untouched at every sampled point inside the rect.
-    bool sawBackground = false;
-    for (int dy = 0; dy < undoConfed.h; ++dy)
-        for (int dx = 0; dx < undoConfed.w; ++dx)
-            if (fbDisabled.pixel(undoConfed.x + dx, undoConfed.y + dy) == 0) sawBackground = true;
-    CHECK(sawBackground);
+TEST_CASE("#274 [RE 004bad20 4bb2fc..4bb4d5, 0048a110, 00453f70, 004554b0]: ButtonBar1 shows bare wood with no "
+          "unit selected, and each button's normal or disabled cut for the selected unit, the Engineer's for Dig In; "
+          "ButtonBar2 repaints after it",
+          "[corpus][battle_hud][stage56]") {
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    Harness h;
+    h.ctx.paths = GameDataPaths{root};
+    const IndexedImage mouse = loadLbm(h.ctx.paths.picsDir() / "MOUSE01.LBM");
+    const IndexedImage scrnpart = loadLbm(h.ctx.paths.picsDir() / "SCRNPART.LBM");
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    constexpr int kStripY = 458, kWindowY = kStripY - 2, kWindowH = 0x17;
+    struct Cut {
+        int x, y, w;
+    };
+    // [button][enabled], and the Engineer's Dig In.
+    constexpr Cut kCuts[3][2] = {{{0x11, 0xcd, 0x22}, {0x61, 0x3d, 0x24}},
+                                 {{0x35, 0xcd, 0x22}, {0x85, 0x3d, 0x24}},
+                                 {{0x59, 0xcd, 0x22}, {0xa9, 0x3d, 0x24}}};
+    constexpr Cut kEngineer[2] = {{0xc9, 0x11b, 0x22}, {0x111, 0x11b, 0x22}};
+    constexpr int kDx[3] = {2, 39, 76};
+    constexpr int kBb2Dx = 110;  // ButtonBar2's window, where ButtonBar1's 0x6f ends on side 0
+    for (int side = 0; side < 2; ++side) {
+        CAPTURE(side);
+        hud.setCurrentSide(side);
+        const BattleModel m = makeModel(side, {});
+        const int slotX = side == 1 ? 450 : 3;  // the ButtonBar block
+        // The windows' wood: ButtonBar1 SCRNPART (3, 0x32) on side 0's half, (0x1c3, 0x32) on side 1's, from one
+        // column left of the block; ButtonBar2 (0x72, 0x32) / (0x236, 0x32) from block column 110; both from two
+        // rows above the strip. ButtonBar2 paints second.
+        const int bb1X = side == 1 ? 0x1c3 : 3, bb2X = side == 1 ? 0x236 : 0x72;
+        const auto woodAt = [&](int x, int y) {
+            const bool bb2 = x >= slotX + kBb2Dx;
+            const int sx = bb2 ? bb2X + x - (slotX + kBb2Dx) : bb1X + x - (slotX - 1);
+            return scrnpart.pixels[size_t(0x32 + y - kWindowY) * size_t(scrnpart.width) + size_t(sx)];
+        };
+        const auto checkBb2 = [&](const IndexedFramebuffer& fb) {
+            CHECK(cutDiffs(mouse, fb, 0xcd, 0x3d, 0x24, slotX + 113, kStripY) == 0);  // Tent 58373e
+            CHECK(cutDiffs(mouse, fb, 0xf1, 0x3d, 0x24, slotX + 150, kStripY) == 0);  // Menu 5811f0
+            int woodDiffs = 0;
+            for (int y = kWindowY; y < kWindowY + kWindowH; ++y)
+                for (const int dx : {0, 1, 2, 39}) woodDiffs += fb.pixel(slotX + kBb2Dx + dx, y) != woodAt(slotX + kBb2Dx + dx, y);
+            CHECK(woodDiffs == 0);
+        };
 
-    hud.setUndoEnabled(true);
-    IndexedFramebuffer fbEnabled;
-    hud.render(h.ctx, fbEnabled, m, cam);
-    CHECK(fbEnabled.pixel(undoConfed.x + 2, undoConfed.y + 2) == kTurnSrcFill);  // untouched real art
+        hud.setButtonBar1Art(std::nullopt);
+        IndexedFramebuffer bare;
+        hud.render(h.ctx, bare, m, cam);
+        int woodDiffs = 0;
+        for (int y = kWindowY; y < kWindowY + kWindowH; ++y)
+            for (int x = slotX - 1; x < slotX + kBb2Dx; ++x) woodDiffs += bare.pixel(x, y) != woodAt(x, y);
+        CHECK(woodDiffs == 0);
+        checkBb2(bare);
 
-    // Side-mirror: the grey overlay must follow the button strip's own
-    // relocation, not stay pinned to Confederate's screen slot.
-    hud.setUndoEnabled(false);
-    hud.setCurrentSide(1);
-    BattleModel unionM = makeModel(1, {});
-    const Rect undoUnion = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 1);
-    REQUIRE(undoUnion.x != undoConfed.x);
-    IndexedFramebuffer fbUnion;
-    hud.render(h.ctx, fbUnion, unionM, cam);
-    bool sawBackgroundUnion = false;
-    for (int dy = 0; dy < undoUnion.h; ++dy)
-        for (int dx = 0; dx < undoUnion.w; ++dx)
-            if (fbUnion.pixel(undoUnion.x + dx, undoUnion.y + dy) == 0) sawBackgroundUnion = true;
-    CHECK(sawBackgroundUnion);
+        for (int mask = 0; mask < 8; ++mask)
+            for (const bool engineer : {false, true}) {
+                const bool on[3] = {(mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0};
+                CAPTURE(mask, engineer);
+                hud.setButtonBar1Art(BattleHud::ButtonBar1Art{engineer, on[0], on[1], on[2]});
+                IndexedFramebuffer fb;
+                hud.render(h.ctx, fb, m, cam);
+                for (int b = 0; b < 3; ++b) {
+                    CAPTURE(b);
+                    const Cut c = b == 0 && engineer ? kEngineer[on[0]] : kCuts[b][on[b]];
+                    const int x0 = slotX + kDx[b];
+                    CHECK(cutDiffs(mouse, fb, c.x, c.y, std::min(c.w, kBb2Dx - kDx[b]), x0, kStripY) == 0);
+                    // A 34-column cut leaves wood in the two columns a 36-column one covers: ButtonBar1's, or for
+                    // Formation ButtonBar2's.
+                    if (c.w == 0x22)
+                        for (int x = x0 + 0x22; x < x0 + 0x24; ++x)
+                            for (int y = kStripY; y < kStripY + 0x13; ++y) CHECK(fb.pixel(x, y) == woodAt(x, y));
+                }
+                // Formation's 36-column normal cut runs two columns into ButtonBar2's window, whose wood covers them.
+                if (on[2])
+                    for (int y = kStripY; y < kStripY + 0x13; ++y)
+                        CHECK(fb.pixel(slotX + kBb2Dx, y) == woodAt(slotX + kBb2Dx, y));
+                checkBb2(fb);
+            }
+    }
 }
 
 TEST_CASE("render fills the WHOLE bar height with real art -- strip flush with the screen bottom",

@@ -38,7 +38,7 @@
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
-#include "shell/screens/button_press_flash.h"
+#include "shell/button_press_flash.h"
 #include "shell/screens/report_screen.h"
 #include "shell/screens/unit_cycle.h"
 #include "shell/screens/battle_screen_input.h"
@@ -272,6 +272,8 @@ public:
     void devOpenObjectivesReport(AppContext& ctx);
     bool resupplyModalOpen() const { return openModal_ == ModalKind::kResupply; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
+    // The ladder is open and its OK is flashing (#280): input is held, and update() finishes the flash.
+    bool resupplyOkFlashing() const { return resupplyModalOpen() && resupplyModal_->okPressActive(); }
 
     // ---- Stage 7 Task 14/15: AI turn driver seams --------------------------
     // Which side(s) the computer plays (BattleScreenTestApi::setAiSide is
@@ -508,6 +510,9 @@ private:
     // update()'s share while a press is in flight: the clock, the sprite, then the action and the
     // input that arrived meanwhile.
     void advanceButtonPress(AppContext& ctx, double dtSeconds);
+    // A finished flash's tail, shared by the HUD buttons and the ladder's OK: the action, wrapped as
+    // handleEvent wraps an event, then the input held during the flash.
+    void finishPress(AppContext& ctx, const ButtonPressFlash::Effect& action, const std::vector<UiEvent>& held);
     // Undo, 0x9cc3 (the Undo button's action).
     void undoLastOrder();
     // The body of handleEvent: the modal, menu, key and mouse routing.
@@ -770,6 +775,9 @@ private:
     void onStackChoiceModalDismissed(AppContext& ctx);
     void onRallyModalDismissed(AppContext& ctx);
     void onResupplyModalDismissed(AppContext& ctx);
+    // Ticks the ladder's OK flash (#280); once it confirms, closes the ladder and handles the input held
+    // during the flash.
+    void advanceResupplyOkPress(AppContext& ctx, double dtSeconds);
     // Stage 11 Task 5: the Charge confirm (orders.md "1b. Charge" §5, string
     // id 37/title 387) -- opened when input_.pendingChargeAttack() is set
     // (handleMapLeftClick/onStackChoiceModalDismissed/devIssueAttack's own

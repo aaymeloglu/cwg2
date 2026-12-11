@@ -1242,6 +1242,11 @@ this is the unit-flavored sample player, distinct from the plain
 `audio_PlaySfx(0x41b,1)` rejection sound `state_ApplyFormationChange` itself
 plays on any of its three rejection branches below).
 
+- **Pre-check** (`0045d9c0`, asked by the Formation button, 'F' and menu 0x9c99): it calls its silent
+  twin `0045db30` first (45d9d8), which returns 0 for the leader-reassign mode (`DAT_004ffa08`), a routed
+  unit (`+0xac == 2`), the type's `+0x4c` 0, a terrain Form below 1, MP 0, or MP short of the Form cost.
+  ButtonBar1's repaint asks the same twin for the button's icon (4bb485). The port's `checkFormationToggle`
+  has every test but the leader-reassign one (routed added in Stage 56, #306).
 - **Capability gate**: unit-type column `+0x4c` ("can change formation")
   must be nonzero, else a rejection modal (no MP spent).
 - **MP cost**: `state_BuildTerrainEffects`'s own `+0x14` field —
@@ -3887,7 +3892,9 @@ congestion branch that grants Half for a No request (`0x412 < param_2`) is unrea
 `resupplyLadderAsked`, `BattleScreen::orderWithResupply`; `resolveTier` grants and charges nothing for
 No, for every caller (the Dig In and Rest appliers, the end-of-half sweep, the ladder's preview).
 
-**The ladder (`004bc930`).** Enter and Space are OK; there is no cancel. Its default rung is the last
+**The ladder (`004bc930`).** Enter and Space are OK: they SendMessageA 0x201 with the override 0x367
+(`DAT_004fd2f0`, 4bd4b1; the bulk ladder `004bde40` uses `DAT_004fd308`, 4be790..4be7a2), so they too run
+the OK's press flash (`00485090`, av.md, #280); there is no cancel. Its default rung is the last
 affordable rung with a nonzero cost in the order Over, No, Qrtr, Half, Full; when no rung qualifies it
 closes at once and returns `0x414`.
 

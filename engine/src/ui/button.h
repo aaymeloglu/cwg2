@@ -18,11 +18,14 @@ public:
     void render(IndexedFramebuffer&, const WidgetStyle&,
                 const FontAtlas&) const override;
     bool pressed() const { return pressed_; }
+    // Draws the pressed face whatever the mouse does: an owner's press flash (ResupplyModal's OK).
+    void setHeld(bool held) { held_ = held; }
 
 private:
     std::string label_;
     std::function<void()> onClick_;
     bool pressed_ = false;
+    bool held_ = false;
 };
 
 }  // namespace cwg2

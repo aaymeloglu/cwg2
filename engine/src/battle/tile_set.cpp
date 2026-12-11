@@ -39,6 +39,8 @@ cwg2::IndexedImage buildMinimapPage(const cwg2::IndexedImage& full) {
                 for (int ox = 0; ox < kPx; ++ox) {
                     const int sx =
                         gx * cwg2::HexGeometry::kCellW + centerSample(ox, kPx, cwg2::HexGeometry::kCellW);
+                    // A sheet smaller than the 9x8 grid (a test fixture's) leaves the cells it lacks at 0.
+                    if (sx >= full.width || sy >= full.height) continue;
                     const uint8_t idx = full.pixels[size_t(sy) * size_t(full.width) + size_t(sx)];
                     mini.pixels[size_t(gy * kPx + oy) * size_t(mini.width) + size_t(gx * kPx + ox)] = idx;
                 }

@@ -396,6 +396,23 @@ group). Hover shows the button's hint in the message strip. Left to right:
 | 7 | "Zoom" |
 | 8 | "End This Turn" (labeled `turn`) |
 
+**Button art (Stage 56, #274; `re/export/stage56-evidence/pins-s56-hud.md`).** The windows paint their
+buttons from MOUSE01.LBM cuts (00453f70) over their own SCRNPART wood. ButtonBar1's 0x503 repaint
+(`004bad20` 4bb2fc..4bb4d5) draws its wood first (`DAT_004f2da8` (3,0x32) 0x6f x 0x17 in phase 0x3a0, else
+`DAT_004f2dc0` (0x1c3,0x32) 0x72 x 0x17), then, only in phases 0x3a0/0x3a1 with `DAT_005e1730` a valid unit,
+one cut per button at +3/+0x28/+0x4d, +2. Each cut is the normal or disabled one by the pre-check's
+silent twin: Dig In `004bb8b0` (58300f / 582112), or for class 2 `004bbbc0` with the Engineer's cuts
+(5812df / 5812e5); Rest `004bb690` (5815c3 / 5815cc); Formation `0045db30(unit, 0)` (5815c8 / 5812db). The
+normal cuts are 36 wide and the disabled and Engineer cuts 34, all opaque. With no unit selected the three
+buttons are bare wood (oracle 12); an inspected enemy leaves them on the own unit (`DAT_005e1730` is the
+playing side's selection; oracle 16). ButtonBar2's repaint (`0048a110`) follows on the same events: its wood
+`DAT_004f2dac` (0x72,0x32) / `DAT_004f2dc4` (0x236,0x32) 0x50 x 0x17, the Tent 58373e at +3 and the Menu
+5811f0 at +0x28; its wood covers the two columns Formation's normal cut runs past ButtonBar1's 0x6f. TurnDisplay's paint (`004c4bb0`) draws Undo as 583008 when
+`g_UndoSnapshotPending` is set and the disabled cut 5812e2 (200,0xec) when it is not, at +0x24,+2. The
+0x503 is sent on selection (`input_SelectUnit` → `0049de60`), after a move (`state_ExecuteMoveOrder`), after
+Dig In and Rest (`004bc690`, `004bb760`) and from `004b70b0` / `004b7120`; the port paints from live state
+every frame.
+
 **Message strip contents observed:** "LC - Move selected unit to this
 location" (friendly unit selected, hovering open ground); "LC Attack unit,
 RC Select unit" (hovering an enemy unit); "LC for Data, RC Select stacked

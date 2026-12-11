@@ -784,13 +784,18 @@ void BattleScreen::advanceButtonPress(AppContext& ctx, double dtSeconds) {
     std::optional<ButtonPressFlash::Finished> done = buttonPress_.advance(dtSeconds);
     if (!buttonPress_.pressedShowing()) hud_.setPressedButton(std::nullopt);
     if (!done) return;
+    finishPress(ctx, done->effect, done->queued);
+}
+
+void BattleScreen::finishPress(AppContext& ctx, const ButtonPressFlash::Effect& action,
+                               const std::vector<UiEvent>& held) {
     // The action, wrapped as handleEvent wraps an event (the unit queue, then Auto-Select's Skip).
     unitCycle_.sync(model_, unitTypes_);
-    done->effect(ctx);
+    action(ctx);
     settleAutoSelect(ctx);
     // What arrived during the flash, now (the original's queued messages). A replayed click that
     // starts another press queues the rest behind it again.
-    for (const UiEvent& q : done->queued) handleEvent(ctx, q);
+    for (const UiEvent& q : held) handleEvent(ctx, q);
 }
 
 void BattleScreen::undoLastOrder() {
@@ -1664,6 +1669,7 @@ void BattleScreen::openTurnModal(std::unique_ptr<NoticeBox> modal) {
 void BattleScreen::openResupplyModal(std::unique_ptr<ResupplyModal> modal) {
     resupplyModal_ = std::move(modal);
     resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+    resupplyModal_->setPressSound([this]() { input_.playRow(kSoundFxButpressRow); });
     openModal_ = ModalKind::kResupply;
 }
 
@@ -1850,6 +1856,12 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
     }
     // Escape-cancelled: no order applied (rest, dig in) / no turn advance (bulk). The original's ladder
     // (004bc930) has no cancel; the port's Escape is its own.
+}
+
+void BattleScreen::advanceResupplyOkPress(AppContext& ctx, double dtSeconds) {
+    std::optional<std::vector<UiEvent>> queued = resupplyModal_->advanceOkPress(ctx, dtSeconds);
+    if (!queued) return;
+    finishPress(ctx, [this](AppContext& c) { onResupplyModalDismissed(c); }, *queued);
 }
 
 void BattleScreen::orderWithResupply(PendingResupply order) {
@@ -2327,6 +2339,12 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         buttonPress_.defer(e);
         return;
     }
+    // The ladder's OK flash (#280) holds everything, the menu bar included (routeEvent consults the bar
+    // before the ladder): the modal queues it for after the confirm.
+    if (resupplyOkFlashing()) {
+        resupplyModal_->handleEvent(ctx, e);
+        return;
+    }
     // The queue is built at the half start, before the half's first order (4bff05): membership is the
     // MP each unit had then (Q5, N6).
     unitCycle_.sync(model_, unitTypes_);
@@ -2676,6 +2694,10 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         applyOverlayTransition(ctx);
         return;
     }
+    if (resupplyOkFlashing()) {
+        advanceResupplyOkPress(ctx, dtSeconds);
+        return;
+    }
     // A HUD button's press holds everything else, the AI's tick included, as 00485090's spin does.
     if (buttonPress_.active()) {
         advanceButtonPress(ctx, dtSeconds);
@@ -2829,7 +2851,10 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // Task 11: the real HUD -- needs a live camera for the minimap's
     // viewport-rect math, so it draws only once camera_ is set (matching
     // renderer_'s own guard above; "never half-enters").
-    if (camera_) hud_.render(ctx, fb, model_, *camera_);
+    if (camera_) {
+        hud_.setButtonBar1Art(input_.buttonBar1Art());  // read at paint time, as the mode icon (#274)
+        hud_.render(ctx, fb, model_, *camera_);
+    }
 
     // Stage 6 Task 14: the menu strip (and any open dropdown) paints over the
     // top of the map/HUD, under the modals below. Needs the live font.
