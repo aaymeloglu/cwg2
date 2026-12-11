@@ -46,7 +46,7 @@ asked 2.
 
 - `00477660` case 0x70 (`477799..4777cd`): `mov eax,[0x4ec19c]; sar eax,2; esi = 7; cmp eax,[0x4fd4cc];
   jle 477824; esi = 6`. Yes (6) when `pool[0] >> 2 > [0x4fd4cc]` (signed), else No (7). The side test at
-  `4777ab` is dead (#302 body). Ruled (Andy, 2026-12-11): the port compares the computer's own side's pool.
+  `4777ab` is dead (#302 body). Ruled (Andy, 2026-12-11): the port compares the computer's own side's pool. The paid Charge's confirm reaches the same case 0x70, so the ruling covers it too (coordinator, Stage 57).
 - `463cb4..463cc3` (failure) and `463d85..463d94` (success): `fild result; fcomp 6.0; test ah,0x40; je`
   → return 0 with no command (`463d19`, `463de2`). So a No leaves the unit routed with its MP.
 - Yes on failure → 'B' (`0044c430`, payload 5); Yes on success → 'Y' (`0044c3d0`, payload r): the port's

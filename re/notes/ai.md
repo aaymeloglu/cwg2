@@ -358,7 +358,8 @@ computer's turn. `[0x4fd4cc]`'s other writers, `0042719c` (`FUN_00427070`, dead)
 Port (Stage 57): `AiTurnDriver::dispatchOrder` applies the split (`redirectsBeforeSelectable`,
 `BattleScreen::aiUnitSelectable`), selects, and calls `BattleScreen::aiRally`: the panel click's
 `manualRallyRequest` / `commitRally` with `computerAcceptsRally` (orders.h) for 0x70. Ruled a deviation
-(#302, deviations.md row 33): the answer reads the computer's own side's pool.
+(#302, deviations.md row 33): the answer reads the computer's own side's pool. The paid Charge's confirm
+uses the same 0x70 answer, so it reads the attacker's own pool too (`computerAcceptsMoraleSpend`).
 
 ### Follow-up semantics: `g_AiOrderResult`
 

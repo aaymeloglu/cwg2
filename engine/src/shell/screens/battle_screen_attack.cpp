@@ -359,10 +359,11 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
                                        terrFx_, transFx_, tileInfo_, model_.set.map);
     if (!plan.needsConfirm) return proceedWithPlan(attackPlan, choice, /*charge=*/true, /*chargeRolls=*/0);
     if (aiWantsCharge) {
-        // 00477660 case 0x70 (orders.md "Auto-answer verdict"): cost < moralePool[0] >> 2 --
-        // the Confederate slot for either side, with the charge's own cost (not the stale
-        // DAT_004fd4cc). A No makes 00464a70 return 5: the attack is refused, silently.
-        if (plan.cost < (model_.state.moralePool[0] >> 2))
+        // 00477660 case 0x70 (orders.md "Auto-answer verdict"), with the charge's own cost (not the
+        // stale DAT_004fd4cc). DEVIATION (#302): the attacker's own side's pool, not the Confederate
+        // one the original reads for either side (computerAcceptsMoraleSpend). A No makes 00464a70
+        // return 5: the attack is refused, silently.
+        if (computerAcceptsMoraleSpend(model_.state, side, plan.cost))
             return proceedWithPlan(attackPlan, choice, /*charge=*/true, plan.rollsUsed);
         return rejectLadderRefusal(side, ladder, attackRefusal(AttackRefusal::kChargeRefused));
     }

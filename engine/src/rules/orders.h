@@ -532,10 +532,15 @@ ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const Spr
                                 const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                                 const TileInfoTable& tileInfo, const ScenarioMap& map);
 
-// The computer's answer to a resolved plan's 0x70 question (00477660 case 0x70, 477799..4777cd): Yes when
-// the pool >> 2 (sar, signed) exceeds `plan.askedCost`. A No (463d19 / 463de2) builds no command: the unit
-// stays routed and keeps its MP. DEVIATION (#302): the original reads the Confederate pool [0x4ec19c] for
-// either side (the side test at 4777ab is dead); this reads the unit's own side's pool.
+// The computer's answer to the 0x70 morale question, the one answer the Rally and the paid Charge share
+// (00477660 case 0x70, 477799..4777cd): Yes when the pool >> 2 (sar, signed) exceeds `cost`.
+// DEVIATION (#302): the original reads the Confederate pool [0x4ec19c] for either side (the side test at
+// 4777ab is dead); this reads `side`'s own pool. Callers: computerAcceptsRally and the computer's paid-Charge
+// confirm (BattleScreenInput::issueAttackOrderWithChoice).
+bool computerAcceptsMoraleSpend(const BattleState& state, int side, int cost);
+
+// A resolved Rally plan's 0x70 answer: computerAcceptsMoraleSpend against `plan.askedCost`. A No (463d19 /
+// 463de2) builds no command: the unit stays routed and keeps its MP.
 bool computerAcceptsRally(const BattleState& state, int unitIdx, const ManualRallyPlan& plan);
 
 // Applies an UNREFUSED plan's 'Y' (succeeded) or 'B' (failed) apply-handler

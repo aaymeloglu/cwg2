@@ -908,10 +908,14 @@ ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const Spr
     return plan;
 }
 
+bool computerAcceptsMoraleSpend(const BattleState& state, int side, int cost) {
+    // DEVIATION (#302): the side's own pool, not g_SideMoralePool[0] (deviations.md row 33).
+    const int pool = state.moralePool[size_t(side)];
+    return (pool >> 2) > cost;
+}
+
 bool computerAcceptsRally(const BattleState& state, int unitIdx, const ManualRallyPlan& plan) {
-    // DEVIATION (#302): the unit's own side's pool, not g_SideMoralePool[0] (deviations.md row 33).
-    const int pool = state.moralePool[size_t(state.units[size_t(unitIdx)].side)];
-    return (pool >> 2) > plan.askedCost;
+    return computerAcceptsMoraleSpend(state, state.units[size_t(unitIdx)].side, plan.askedCost);
 }
 
 OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo) {

@@ -1,6 +1,6 @@
 """Mutation check for Stage 57 lane rally: the computer's Rally of a routed unit (#302): the 475bf2 / 436274
-gate split, the 0x70 answer (own pool, DEVIATION; the rounded asked cost; strictly greater), and the silent
-result notice. Each mutant must fail a test under its filter.
+gate split, the 0x70 answer shared with the computer's paid Charge (own pool, DEVIATION; the rounded asked
+cost; strictly greater), and the silent result notice. Each mutant must fail a test under its filter.
 Usage: mutate_s57_rally.py <tree> [mutant-name ...]   (no names: every mutant)
 <tree> is a worktree with its own build/. Results append to mutate_s57_rally.log. Run with CWG2_DATA set."""
 import datetime, pathlib, re, subprocess, sys
@@ -12,6 +12,7 @@ only = args
 DRIVER = "engine/src/shell/screens/ai_turn_driver.cpp"
 BATTLE = "engine/src/shell/screens/battle_screen.cpp"
 ORD = "engine/src/rules/orders.cpp"
+ATTACK = "engine/src/shell/screens/battle_screen_attack.cpp"
 F = "[stage57]"
 
 MUTANTS = {
@@ -32,12 +33,16 @@ MUTANTS = {
     # #116's select-only gate (the old behaviour)
     "no-rally": (F, [(DRIVER, "        if (screen_.aiSelectUnit(order.unitNum)) screen_.aiRally(ctx, order.unitNum);",
                               "        screen_.aiSelectUnit(order.unitNum);")]),
-    # 477799..4777cd, ruled: the own side's pool, sar 2, strictly greater, the asked cost
-    "pool-confederate": (F, [(ORD, "    const int pool = state.moralePool[size_t(state.units[size_t(unitIdx)].side)];",
+    # 477799..4777cd, ruled: the own side's pool, sar 2, strictly greater; the Rally asks the rounded cost
+    "pool-confederate": (F, [(ORD, "    const int pool = state.moralePool[size_t(side)];",
                                    "    const int pool = state.moralePool[0];")]),
-    "answer-ge": (F, [(ORD, "    return (pool >> 2) > plan.askedCost;", "    return (pool >> 2) >= plan.askedCost;")]),
-    "answer-quarter-dropped": (F, [(ORD, "    return (pool >> 2) > plan.askedCost;", "    return pool > plan.askedCost;")]),
-    "asked-is-estimate": (F, [(ORD, "    return (pool >> 2) > plan.askedCost;", "    return (pool >> 2) > plan.cost;")]),
+    "rally-pool-confederate": (F, [(ORD, "    return computerAcceptsMoraleSpend(state, state.units[size_t(unitIdx)].side, plan.askedCost);",
+                                         "    return computerAcceptsMoraleSpend(state, 0, plan.askedCost);")]),
+    "charge-pool-confederate": (F, [(ATTACK, "        if (computerAcceptsMoraleSpend(model_.state, side, plan.cost))",
+                                             "        if (computerAcceptsMoraleSpend(model_.state, 0, plan.cost))")]),
+    "answer-ge": (F, [(ORD, "    return (pool >> 2) > cost;", "    return (pool >> 2) >= cost;")]),
+    "answer-quarter-dropped": (F, [(ORD, "    return (pool >> 2) > cost;", "    return pool > cost;")]),
+    "asked-is-estimate": (F, [(ORD, "state.units[size_t(unitIdx)].side, plan.askedCost);", "state.units[size_t(unitIdx)].side, plan.cost);")]),
     "asked-truncated": (F, [(ORD, "    plan.askedCost = roundHalfAway(double(unit.men * plan.rollsUsed) * 0.1);",
                                   "    plan.askedCost = unit.men * plan.rollsUsed / 10;")]),
     "always-yes": (F, [(BATTLE, "    if (!computerAcceptsRally(model_.state, unitIdx, req->plan)) return;", "")]),
