@@ -48,9 +48,10 @@ The phase router `ui_GenericPanelWndProc` (`0042c660`) switches on `g_CurrentPha
 
 ## §3 #294: the phase-change drain
 
-- `state_ChangePhase` (`0043cce0`) calls `00486e70` then `00486e30` first (`43cce6`, `43cceb`), before
-  `state_ExitPhase`, and again at its end (`43cded`, `43cdf2`), after `state_ActivatePhaseScreen` and
-  the music call.
+- `state_ChangePhase` (`0043cce0`) calls `audio_MusicIdlePump` (`004afef0`, `43cce1`), then `00486e70`
+  and `00486e30` (`43cce6`, `43cceb`), before `state_ExitPhase`. It calls them again near its end
+  (`43cded`, `43cdf2`), after `state_ActivatePhaseScreen` and the music call, followed by a second
+  `audio_MusicIdlePump` (`43cdf7`).
 - `00486e70`: `PeekMessageA(&msg, 0, 0x200, 0x209, PM_REMOVE)` until empty, at most 51 messages.
   `00486e30`: the same over 0x100..0x108. So mouse moves and button presses and releases (left, right,
   middle) and WM_KEYDOWN/KEYUP/CHAR/DEADCHAR/SYS* are discarded; WM_MOUSEWHEEL (0x20a) is outside the
@@ -62,7 +63,9 @@ The phase router `ui_GenericPanelWndProc` (`0042c660`) switches on `g_CurrentPha
   KeyDown and TextChar while a phase request is pending (the rest of the SDL batch after the click, the
   entry drain); (b) `applyPending` discards queued SDL button, key and text events before `exit()` and
   after `enter()` and the music (both drains). Motion is kept so the cursor stays current (the issue's
-  ruling); wheel is kept as in the original.
+  ruling). The wheel is kept too, but not quite as in the original: a wheel event in the same batch as
+  the phase-changing click reaches the outgoing screen in the port, while the original's drain leaves
+  0x20a queued and the new screen receives it.
 - Not every port switch is a `0043cce0` call. OPTIONS is a dialog box (`004d6cb0` 0x508 case 1,
   `DialogBoxParamA(0xbe, ui_OptionsDlgProc)`), and the main menu's load (`004dcee0` case 0x375) runs
   `004dd9f0` → `004d4f90` and calls `state_ExitPhase` itself, not `0043cce0`. The port drains on its
@@ -78,4 +81,5 @@ The phase router `ui_GenericPanelWndProc` (`0042c660`) switches on `g_CurrentPha
   and the soak test send a press (plus a release) and then call `applyPending`; the release after a
   phase-changing press is now dropped. The e2e test passes unchanged, and the soak (BULLRUN side 0
   passive, BULLRUN side 1 active, ATLANTA side 0 active, seed 7) logs the same lines before and after
-  once timings are masked.
+  once timings are masked (the masked logs: `soak_s55_shell_{before,after}_{bull0p,bull1a,atl0a}.log`;
+  `ms` and decimal values read F/N, and the slowest AI half's turn, which follows wall time, is masked).

@@ -71,7 +71,9 @@ public:
     //     (the rest of the batch that held the click; the original drained it inside that click);
     //   - applyPending calls this hook before exit() and after enter() and the music, for what queued up
     //     meanwhile (main installs discardQueuedInput, input_util.h). Unset in headless runs and tests.
-    // Motion and the wheel are kept: the cursor stays current, and 0x20a is outside 00486e70's range.
+    // Motion and the wheel are kept so the cursor stays current. 0x20a is outside 00486e70's range, so the
+    // original leaves a queued wheel for the new screen; a wheel in the click's own batch here still
+    // reaches the outgoing screen.
     void setInputDrain(std::function<void()> drain) { drainInput_ = std::move(drain); }
 
     void handleEvent(AppContext&, const UiEvent&);

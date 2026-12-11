@@ -1,0 +1,209 @@
+== soak ATLANTA side 0 mode active seed 7 saves first,mid choice first out <out>/atl0a/run0
+battle 1 DALTON4H 'Dalton': 50 turns, 74 units on board, 12 pending, 1608 orgs, 3138 leaders; enter N ms, seats AI 0/1 (p0)
+ save point B1F1 (turn 1/50, side 0)
+  save <out>/atl0a/run0/p0/B1F1.sav: 1952 KiB, write N ms
+  load B1F1.sav into p1: N ms
+ save point B1H25 (mid human half, turn 25/50, side 0)
+  quick save over <out>/atl0a/run0/p1/B1F1.sav: 1956 KiB, N ms
+  load B1F1.sav into p2: N ms
+ battle end DALTON4H: 100 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 50, vp 46260/43103, killed 5736/3768, grade Draw (tier 3)
+  modals dismissed: 1384; most in one half 25 (turn 6 side 1); longest run of one text 9 ("               Attacker Defender"); top: 715x "               Attacker Defender" 395x "Sir, the defender's men have given up their ground." 72x "We have caught them limbered up!" 61x "The defensive volley was too much," 52x "Confederate Commander: Prepare to issue orders."
+  human orders so far: 658 attacks, 236 refused, 718 moves, 10 confirm prompts answered, 1650 result/notice modals
+  save <out>/atl0a/run0/p2/B1END.sav: 1955 KiB, write N ms
+  Armory: bought weapon id 108 (was 107) for org 20003 (idx 2, 61 f9); trade-in -3870, money 1262234 -> 1258364
+  interlude (p2): next Resaca3; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B1END.sav into p3: N ms
+  Armory: bought weapon id 108 (was 107) for org 20003 (idx 2, 61 f9); trade-in -3870, money 1262234 -> 1258364
+  interlude (p3): next Resaca3; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20003 weapon 107 -> 108, on its unit
+battle 2 RESACA3 'Resaca, Alt 3': 57 turns, 69 units on board, 19 pending, 1619 orgs, 3152 leaders; enter N ms, seats AI 0/1 (p3)
+  purchase kept (in the next battle): org 20003 weapon 107 -> 108, on its unit
+ save point B2F1 (turn 1/57, side 0)
+  save <out>/atl0a/run0/p3/B2F1.sav: 1968 KiB, write N ms
+  load B2F1.sav into p4: N ms
+  purchase kept (after loading B2F1): org 20003 weapon 107 -> 108, on its unit
+ save point B2H29 (mid human half, turn 29/57, side 0)
+  quick save over <out>/atl0a/run0/p4/B2F1.sav: 1974 KiB, N ms
+  loading into p0, a used context in battle 1 (DALTON4H) turn 25, by its File > Load Game
+  load B2F1.sav into p0: N ms
+  purchase kept (after loading B2H29): org 20003 weapon 107 -> 108, on its unit
+ battle end RESACA3: 114 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 57, vp 17414/6289, killed 4175/4646, grade Minor Victory (tier 2)
+  modals dismissed: 1068; most in one half 13 (turn 57 side 1); longest run of one text 6 ("               Attacker Defender"); top: 488x "               Attacker Defender" 208x "We have caught 'em with their britches down boys, have at 'em!" 201x "Sir, the defender's men have given up their ground." 59x "Confederate Commander: Prepare to issue orders." 47x "We have caught them limbered up!"
+  human orders so far: 936 attacks, 758 refused, 2992 moves, 32 confirm prompts answered, 3340 result/notice modals
+  save <out>/atl0a/run0/p0/B2END.sav: 1974 KiB, write N ms
+  Armory: bought weapon id 109 (was 108) for org 20003 (idx 2, 60 f9); trade-in -6625, money 1299000 -> 1292375
+  interlude (p0): next Allato2; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B2END.sav into p5: N ms
+  Armory: bought weapon id 109 (was 108) for org 20003 (idx 2, 60 f9); trade-in -6625, money 1299000 -> 1292375
+  interlude (p5): next Allato2; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20003 weapon 108 -> 109, org has no unit in this battle
+battle 3 ALLATO2 'Allatoona Pass, Alt 2': 26 turns, 45 units on board, 6 pending, 1619 orgs, 3152 leaders; enter N ms, seats AI 0/1 (p5)
+  purchase kept (in the next battle): org 20003 weapon 108 -> 109, org has no unit in this battle
+ save point B3F2 (turn 2/26, side 0)
+  save <out>/atl0a/run0/p5/B3F2.sav: 1953 KiB, write N ms
+  load B3F2.sav into p6: N ms
+  purchase kept (after loading B3F2): org 20003 weapon 108 -> 109, org has no unit in this battle
+ save point B3H13 (mid human half, turn 13/26, side 0)
+  quick save over <out>/atl0a/run0/p6/B3F2.sav: 1954 KiB, N ms
+  loading into p3, a used context in battle 2 (RESACA3) turn 29, by its File > Load Game
+  load B3F2.sav into p3: N ms
+  purchase kept (after loading B3H13): org 20003 weapon 108 -> 109, org has no unit in this battle
+ battle end ALLATO2: 52 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 26, vp 6012/7503, killed 1970/1126, grade Draw (tier 3)
+  modals dismissed: 489; most in one half 13 (turn 5 side 1); longest run of one text 5 ("               Attacker Defender"); top: 239x "               Attacker Defender" 127x "Sir, the defender's men have given up their ground." 28x "We have caught them limbered up!" 28x "Confederate Commander: Prepare to issue orders." 26x "The defensive volley was too much,"
+  human orders so far: 1172 attacks, 856 refused, 3148 moves, 50 confirm prompts answered, 3950 result/notice modals
+  save <out>/atl0a/run0/p3/B3END.sav: 1954 KiB, write N ms
+  Armory: bought weapon id 107 (was 106) for org 20009 (idx 7, 53 f9); trade-in -11096, money 318568 -> 307472
+  interlude (p3): next Nhope3h; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B3END.sav into p7: N ms
+  Armory: bought weapon id 107 (was 106) for org 20009 (idx 7, 53 f9); trade-in -11096, money 318568 -> 307472
+  interlude (p7): next Nhope3h; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20009 weapon 106 -> 107, on its unit
+battle 4 NHOPE3H 'New Hope Church': 54 turns, 125 units on board, 0 pending, 1631 orgs, 3170 leaders; enter N ms, seats AI 0/1 (p7)
+  purchase kept (in the next battle): org 20009 weapon 106 -> 107, on its unit
+ save point B4F2 (turn 2/54, side 0)
+  save <out>/atl0a/run0/p7/B4F2.sav: 1998 KiB, write N ms
+  load B4F2.sav into p8: N ms
+  purchase kept (after loading B4F2): org 20009 weapon 106 -> 107, on its unit
+ save point B4H27 (mid human half, turn 27/54, side 0)
+  quick save over <out>/atl0a/run0/p8/B4F2.sav: 2005 KiB, N ms
+  loading into p5, a used context in battle 3 (ALLATO2) turn 13, by its File > Load Game
+  load B4F2.sav into p5: N ms
+  purchase kept (after loading B4H27): org 20009 weapon 106 -> 107, on its unit
+ battle end NHOPE3H: 108 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 54, vp 87395/23712, killed 6256/5452, grade Minor Victory (tier 2)
+  modals dismissed: 2359; most in one half 22 (turn 38 side 1); longest run of one text 8 ("               Attacker Defender"); top: 1187x "               Attacker Defender" 665x "Sir, the defender's men have given up their ground." 142x "We have caught them limbered up!" 121x "We have caught 'em with their britches down boys, have at 'em!" 115x "The defensive volley was too much,"
+  human orders so far: 2381 attacks, 1447 refused, 5163 moves, 83 confirm prompts answered, 7500 result/notice modals
+  save <out>/atl0a/run0/p5/B4END.sav: 2007 KiB, write N ms
+  Armory: bought weapon id 110 (was 109) for org 20003 (idx 2, 61 f9); trade-in -6430, money 1557873 -> 1551443
+  interlude (p5): next Kennes2; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B4END.sav into p9: N ms
+  Armory: bought weapon id 110 (was 109) for org 20003 (idx 2, 61 f9); trade-in -6430, money 1557873 -> 1551443
+  interlude (p9): next Kennes2; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20003 weapon 109 -> 110, on its unit
+battle 5 KENNES2 'Kennesaw Mountain, Alt 2': 25 turns, 65 units on board, 4 pending, 1631 orgs, 3174 leaders; enter N ms, seats AI 0/1 (p9)
+  purchase kept (in the next battle): org 20003 weapon 109 -> 110, on its unit
+ save point B5F1 (turn 1/25, side 0)
+  save <out>/atl0a/run0/p9/B5F1.sav: 1980 KiB, write N ms
+  load B5F1.sav into p10: N ms
+  purchase kept (after loading B5F1): org 20003 weapon 109 -> 110, on its unit
+ save point B5H13 (mid human half, turn 13/25, side 0)
+  quick save over <out>/atl0a/run0/p10/B5F1.sav: 1982 KiB, N ms
+  loading into p7, a used context in battle 4 (NHOPE3H) turn 27, by its File > Load Game
+  load B5F1.sav into p7: N ms
+  purchase kept (after loading B5H13): org 20003 weapon 109 -> 110, on its unit
+ battle end KENNES2: 50 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 25, vp 7567/-594, killed 719/1594, grade Major Victory (tier 1)
+  modals dismissed: 669; most in one half 9 (turn 6 side 1); longest run of one text 5 ("               Attacker Defender"); top: 311x "               Attacker Defender" 145x "We have caught 'em with their britches down boys, have at 'em!" 134x "Sir, the defender's men have given up their ground." 36x "We have caught them limbered up!" 27x "Confederate Commander: Prepare to issue orders."
+  human orders so far: 2585 attacks, 1813 refused, 5821 moves, 93 confirm prompts answered, 8708 result/notice modals
+  save <out>/atl0a/run0/p7/B5END.sav: 1982 KiB, write N ms
+  Armory: bought weapon id 111 (was 110) for org 20003 (idx 2, 58 f9); trade-in -3507, money 484646 -> 481139
+  interlude (p7): next Peach1; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B5END.sav into p11: N ms
+  Armory: bought weapon id 111 (was 110) for org 20003 (idx 2, 58 f9); trade-in -3507, money 484646 -> 481139
+  interlude (p11): next Peach1; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20003 weapon 110 -> 111, on its unit
+battle 6 PEACH1 'Peach Tree Creek,  Alt 1': 15 turns, 43 units on board, 12 pending, 1631 orgs, 3178 leaders; enter N ms, seats AI 0/1 (p11)
+  purchase kept (in the next battle): org 20003 weapon 110 -> 111, on its unit
+ save point B6F1 (turn 1/15, side 0)
+  save <out>/atl0a/run0/p11/B6F1.sav: 1968 KiB, write N ms
+  load B6F1.sav into p12: N ms
+  purchase kept (after loading B6F1): org 20003 weapon 110 -> 111, on its unit
+ save point B6H8 (mid human half, turn 8/15, side 0)
+  quick save over <out>/atl0a/run0/p12/B6F1.sav: 1971 KiB, N ms
+  loading into p9, a used context in battle 5 (KENNES2) turn 13, by its File > Load Game
+  load B6F1.sav into p9: N ms
+  purchase kept (after loading B6H8): org 20003 weapon 110 -> 111, on its unit
+ battle end PEACH1: 30 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 15, vp 3875/1078, killed 684/688, grade Minor Victory (tier 2)
+  modals dismissed: 247; most in one half 9 (turn 7 side 1); longest run of one text 5 ("               Attacker Defender"); top: 129x "               Attacker Defender" 64x "Sir, the defender's men have given up their ground." 17x "Confederate Commander: Prepare to issue orders." 13x "The defensive volley was too much," 12x "We have caught them limbered up!"
+  human orders so far: 2717 attacks, 1851 refused, 6131 moves, 99 confirm prompts answered, 9016 result/notice modals
+  save <out>/atl0a/run0/p9/B6END.sav: 1971 KiB, write N ms
+  Armory: bought weapon id 112 (was 111) for org 20003 (idx 2, 57 f9); trade-in -4668, money 220205 -> 215537
+  interlude (p9): next Hardee2; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B6END.sav into p13: N ms
+  Armory: bought weapon id 112 (was 111) for org 20003 (idx 2, 57 f9); trade-in -4668, money 220205 -> 215537
+  interlude (p13): next Hardee2; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20003 weapon 111 -> 112, on its unit
+battle 7 HARDEE2 'Atlanta, Hardee's Attack, alt 2': 15 turns, 46 units on board, 0 pending, 1634 orgs, 3185 leaders; enter N ms, seats AI 0/1 (p13)
+  purchase kept (in the next battle): org 20003 weapon 111 -> 112, on its unit
+ save point B7F2 (turn 2/15, side 0)
+  save <out>/atl0a/run0/p13/B7F2.sav: 1968 KiB, write N ms
+  load B7F2.sav into p14: N ms
+  purchase kept (after loading B7F2): org 20003 weapon 111 -> 112, on its unit
+ save point B7H8 (mid human half, turn 8/15, side 0)
+  quick save over <out>/atl0a/run0/p14/B7F2.sav: 1969 KiB, N ms
+  loading into p11, a used context in battle 6 (PEACH1) turn 8, by its File > Load Game
+  load B7F2.sav into p11: N ms
+  purchase kept (after loading B7H8): org 20003 weapon 111 -> 112, on its unit
+ battle end HARDEE2: 30 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 15, vp 2591/1582, killed 876/880, grade Draw (tier 3)
+  modals dismissed: 293; most in one half 7 (turn 3 side 1); longest run of one text 4 ("               Attacker Defender"); top: 155x "               Attacker Defender" 61x "Sir, the defender's men have given up their ground." 30x "We have caught 'em with their britches down boys, have at 'em!" 17x "The defensive volley was too much," 17x "Confederate Commander: Prepare to issue orders."
+  human orders so far: 2852 attacks, 1949 refused, 6276 moves, 131 confirm prompts answered, 9447 result/notice modals
+  save <out>/atl0a/run0/p11/B7END.sav: 1969 KiB, write N ms
+  Armory: bought weapon id 108 (was 107) for org 20009 (idx 7, 50 f9); trade-in -3906, money 410797 -> 406891
+  interlude (p11): next Cheat3; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B7END.sav into p15: N ms
+  Armory: bought weapon id 108 (was 107) for org 20009 (idx 7, 50 f9); trade-in -3906, money 410797 -> 406891
+  interlude (p15): next Cheat3; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20009 weapon 107 -> 108, on its unit
+battle 8 CHEAT3 'Atlanta, Cheatham's Attack, alt 3': 12 turns, 68 units on board, 0 pending, 1634 orgs, 3185 leaders; enter N ms, seats AI 0/1 (p15)
+  purchase kept (in the next battle): org 20009 weapon 107 -> 108, on its unit
+ save point B8F2 (turn 2/12, side 0)
+  save <out>/atl0a/run0/p15/B8F2.sav: 1977 KiB, write N ms
+  load B8F2.sav into p16: N ms
+  purchase kept (after loading B8F2): org 20009 weapon 107 -> 108, on its unit
+ save point B8H6 (mid human half, turn 6/12, side 0)
+  quick save over <out>/atl0a/run0/p16/B8F2.sav: 1977 KiB, N ms
+  loading into p13, a used context in battle 7 (HARDEE2) turn 8, by its File > Load Game
+  load B8F2.sav into p13: N ms
+  purchase kept (after loading B8H6): org 20009 weapon 107 -> 108, on its unit
+ battle end CHEAT3: 24 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 12, vp 4161/2282, killed 1434/1181, grade Draw (tier 3)
+  modals dismissed: 330; most in one half 20 (turn 2 side 1); longest run of one text 7 ("               Attacker Defender"); top: 188x "               Attacker Defender" 93x "Sir, the defender's men have given up their ground." 14x "Confederate Commander: Prepare to issue orders." 13x "The defensive volley was too much," 9x "We have caught them limbered up!"
+  human orders so far: 3038 attacks, 1991 refused, 6549 moves, 153 confirm prompts answered, 9839 result/notice modals
+  save <out>/atl0a/run0/p13/B8END.sav: 1978 KiB, write N ms
+  Armory: bought weapon id 109 (was 108) for org 20009 (idx 7, 49 f9); trade-in -6510, money 481732 -> 475222
+  interlude (p13): next Ezra3; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B8END.sav into p17: N ms
+  Armory: bought weapon id 109 (was 108) for org 20009 (idx 7, 49 f9); trade-in -6510, money 481732 -> 475222
+  interlude (p17): next Ezra3; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20009 weapon 108 -> 109, org has no unit in this battle
+battle 9 EZRA3 'Atlanta, Ezra Church, Alt 3': 19 turns, 28 units on board, 0 pending, 1634 orgs, 3189 leaders; enter N ms, seats AI 0/1 (p17)
+  purchase kept (in the next battle): org 20009 weapon 108 -> 109, org has no unit in this battle
+ save point B9F1 (turn 1/19, side 0)
+  save <out>/atl0a/run0/p17/B9F1.sav: 1961 KiB, write N ms
+  load B9F1.sav into p18: N ms
+  purchase kept (after loading B9F1): org 20009 weapon 108 -> 109, org has no unit in this battle
+ save point B9H10 (mid human half, turn 10/19, side 0)
+  quick save over <out>/atl0a/run0/p18/B9F1.sav: 1962 KiB, N ms
+  loading into p15, a used context in battle 8 (CHEAT3) turn 6, by its File > Load Game
+  load B9F1.sav into p15: N ms
+  purchase kept (after loading B9H10): org 20009 weapon 108 -> 109, org has no unit in this battle
+ battle end EZRA3: 38 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 19, vp 3223/2795, killed 758/507, grade Draw (tier 3)
+  modals dismissed: 200; most in one half 7 (turn 4 side 1); longest run of one text 6 ("               Attacker Defender"); top: 103x "               Attacker Defender" 62x "Sir, the defender's men have given up their ground." 21x "Confederate Commander: Prepare to issue orders." 7x "The defensive volley was too much," 4x "We have caught them limbered up!"
+  human orders so far: 3136 attacks, 2007 refused, 6669 moves, 155 confirm prompts answered, 10045 result/notice modals
+  save <out>/atl0a/run0/p15/B9END.sav: 1962 KiB, write N ms
+  Armory: bought weapon id 110 (was 109) for org 20054 (idx 44, 41 f9); trade-in -7515, money 130021 -> 122506
+  interlude (p15): next Jones3; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B9END.sav into p19: N ms
+  Armory: bought weapon id 110 (was 109) for org 20054 (idx 44, 41 f9); trade-in -7515, money 130021 -> 122506
+  interlude (p19): next Jones3; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 20054 weapon 109 -> 110, on its unit
+battle 10 JONES3 'Jonesboro, Alt 3': 38 turns, 41 units on board, 18 pending, 1634 orgs, 3199 leaders; enter N ms, seats AI 0/1 (p19)
+  purchase kept (in the next battle): org 20054 weapon 109 -> 110, on its unit
+ save point B10F1 (turn 1/38, side 0)
+  save <out>/atl0a/run0/p19/B10F1.sav: 1976 KiB, write N ms
+  load B10F1.sav into p20: N ms
+  purchase kept (after loading B10F1): org 20054 weapon 109 -> 110, on its unit
+ save point B10H19 (mid human half, turn 19/38, side 0)
+  quick save over <out>/atl0a/run0/p20/B10F1.sav: 1979 KiB, N ms
+  loading into p17, a used context in battle 9 (EZRA3) turn 10, by its File > Load Game
+  load B10F1.sav into p17: N ms
+  purchase kept (after loading B10H19): org 20054 weapon 109 -> 110, on its unit
+ battle end JONES3: 76 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 38, vp 10122/3347, killed 749/1028, grade Minor Victory (tier 2)
+  modals dismissed: 389; most in one half 6 (turn 38 side 1); longest run of one text 4 ("               Attacker Defender"); top: 187x "               Attacker Defender" 97x "Sir, the defender's men have given up their ground." 40x "Confederate Commander: Prepare to issue orders." 26x "We have caught them limbered up!" 20x "We have caught 'em with their britches down boys, have at 'em!"
+  human orders so far: 3314 attacks, 2099 refused, 7093 moves, 159 confirm prompts answered, 10563 result/notice modals
+  save <out>/atl0a/run0/p17/B10END.sav: 1980 KiB, write N ms
+  interlude (p17): end; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B10END.sav into p21: N ms
+  interlude (p21): end; result clicks N ms, hospital done N ms, Armory done N ms, total F
+campaign end: 10 battles, grade 2, killed 23357/20870, vp 188620/91097
+battle 1 DALTON4H 'Dalton': 50 turns, 74 units on board, 12 pending, 1608 orgs, 3138 leaders; enter N ms, seats AI 0/1 (p21)
+battle 1 DALTON4H 'Dalton': 50 turns, 74 units on board, 12 pending, 1608 orgs, 3138 leaders; enter N ms, seats AI 0/1 (p22)
+leak check: a new campaign after the end matches a fresh context's; 4 halves played in lockstep
+== done ATLANTA side 0 mode active: campaign end, 0 defects, wall F
