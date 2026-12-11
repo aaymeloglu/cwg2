@@ -1,0 +1,25 @@
+# Stage 54 merged sweep attribution: is headless_sweep_s54.log exactly the composition of the ai lane (#267, #116) and the digin lane (#272 gate, AI action-4 chain)?
+# Build: scratch worktree at 0fa7a5f (stage54-small-fixes), own build (SDKROOT MacOSX26.5, Ninja, RelWithDebInfo), with
+#   s54trace_digin.patch, s54trace_116.patch and s54trace.patch applied together. Fix-ups after the merge:
+#   - the include hunks of s54trace_116.patch and s54trace.patch in ai_turn_driver.cpp were dropped (s54trace_digin.patch adds the same includes);
+#   - s54trace.patch's "AI relocate" trace line was re-anchored before nearestHexInRange in tryRelocate (the function moved);
+#   - both s54trace.patch (#267) and s54trace_digin.patch (#272) used CWG2_S54_OLD: renamed CWG2_S54_OLD267 and CWG2_S54_OLD272.
+#   Switches: CWG2_S54_OLD267 (pre-#267 iteration-order pick), CWG2_S54_OLD116 (pre-#116: planner drops a routed unit's
+#   move orders, driver runs its other orders), CWG2_S54_OLD272 (drops #272's routed / dug-in / MP conjuncts),
+#   CWG2_S54_NOCHAIN (gate-only AI Dig In: Dig In plus the 0x71 retry). CWG2_S54_TRACE unset for all sweeps.
+#   The combined patch is s54trace_merged.patch beside this log.
+# Sweep: re/export/stage52-evidence/sweep_s52.sh run from the scratch root, every .CMP x side 0/1, --max-battles 64.
+# Comparison: diff of the two logs with '#' header lines removed (grep -v '^#'); byte-equal means 0 differing lines.
+# Reference logs: re/export/stage53-evidence/headless_sweep_s53.log and re/export/stage54-evidence/headless_sweep_s54*.log at 0fa7a5f.
+# Smoke check first: 62_EAST side 0 battle 1 gives vp 1758/146, 1948/681, 1814/218, 2003/678 under configs 1-4, the
+#   reference logs' four distinct values, so every switch is live and mapped.
+
+1. OLD267 OLD116 OLD272 NOCHAIN (all old)  vs headless_sweep_s53.log:            267/267 lines, 0 differing  -> EQUAL
+2. OLD272 NOCHAIN (digin old, ai new)      vs headless_sweep_s54_ai.log:         296/296 lines, 0 differing  -> EQUAL
+3. OLD267 OLD116 (ai old, digin new)       vs headless_sweep_s54_digin_chain.log: 274/274 lines, 0 differing  -> EQUAL
+4. no switch                               vs headless_sweep_s54.log:            290/290 lines, 0 differing  -> EQUAL
+
+# Comparison 3 is byte-equal, so it needs no trace explanation: with OLD116 set the routed gate in dispatchOrder is off and
+# routed units reach issueDigInOrder exactly as in the digin lane. The routed formation flips and Rest refusals the gate
+# removes are a difference between configurations 3 and 4, already covered by comparisons 2 and 4 together.
+# Result: the merged sweep is exactly the composition of the two attributed changes; nothing unexplained.
