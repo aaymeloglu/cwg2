@@ -491,6 +491,9 @@ public:
         ManualRallyPlan plan;
     };
     std::optional<ManualRallyRequest> prepareManualRally() const;
+    // The same request for `unitIdx` directly: the panel click's resolution above, and the computer's
+    // Rally (order 0x47's funnel case, which clicks the selected unit's panel; BattleScreen::aiRally).
+    std::optional<ManualRallyRequest> manualRallyRequest(int unitIdx) const;
 
     // The message-strip hint for hovering (x,y) on the map, per
     // battlefield.md's verbatim table -- "" for contexts the oracle never

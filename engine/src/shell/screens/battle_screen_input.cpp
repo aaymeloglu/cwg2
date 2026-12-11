@@ -389,7 +389,11 @@ std::optional<int> BattleScreenInput::resolvePanelUnit(int side) const {
 std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::prepareManualRally() const {
     const std::optional<int> shown = resolvePanelUnit(model_.state.currentSide);
     if (!shown) return std::nullopt;
-    const int unitIdx = *shown;
+    return manualRallyRequest(*shown);
+}
+
+std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::manualRallyRequest(int unitIdx) const {
+    if (unitIdx < 0 || size_t(unitIdx) >= model_.state.units.size()) return std::nullopt;
     const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
     // input_HandleUnitActionClick's own outcomeCode==2 top-level branch: a
     // routed panel unit is this gesture (Rally); a NON-routed one is the

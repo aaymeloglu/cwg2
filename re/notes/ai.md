@@ -330,9 +330,9 @@ double-click "auto-move to this hex" convenience feature) and can be left
 opaque for the port — no separate AI pathfinding formula needs porting; AI
 moves reuse the human movement-range/path system exactly.
 
-### Order 0x47: a routed unit's Rally (Stage 54, #116)
+### Order 0x47: a routed unit's Rally (Stage 54, #116; Stage 57, #302)
 
-Pins: `re/export/stage54-evidence/pins-s54-ai.md`. Every AI order for a unit routed when the order is
+Pins: `re/export/stage54-evidence/pins-s54-ai.md`, `re/export/stage57-evidence/pins-s57-rally.md`. Every AI order for a unit routed when the order is
 dispatched (`+0xac == 2`) becomes 0x47, except the 0x49 terminator: `ai_DrlExecuteOrder` at `475c36` and
 `ai_DrlRedirectOrder` at `436274`, the two gates ahead of every move, attack, rest and dig-in (all 15
 callers of `00476e60` closed in the pins). The turn loop `00475740` calls the executor (`47577f`), then
@@ -341,8 +341,24 @@ calls `0047b6f0(row 3 | 7, zone 0x35d | 0x35e)`, which in a battle goes to `inpu
 `00417d20`. For a routed unit that is the manual Rally (orders.md §1a). The AI answers the Rally question
 0x70 in `00477660` (`477799..4777cd`): Yes when `g_SideMoralePool[0] >> 2 > cost` (`[0x4fd4cc]`). The
 side test at `4777ab` is dead (`sar` resets the flags), so the Confederate pool is used for either side.
-Port (Stage 54, ruled): `AiTurnDriver::dispatchOrder` selects a routed unit and stops; the computer's
-Rally is not ported (#302).
+
+The two gates differ (Stage 57). Actions 6/7/9/0xa, and 3 for type classes 2/3/4/5/6/0xb/0xc, go to
+`00436230` (`475b6f..475bce`), which rewrites first thing (`436274`): such a routed unit always rallies.
+Every other order meets `ai_DrlIsUnitSelectable` `00475930` at `475bf2` first (current side, on the board,
+`0044a670` says it can still act); failing it, the order becomes action 1 (`475c10`): no select, no Rally.
+Only past it does `475c36` rewrite to 0x47. The funnel's prologue refuses a unit not of `g_CurrentPlayer`
+on either path. The cost the AI compares is the one the question names, `[0x4fd4cc] =
+roundHalfAway(men * k * 0.1)` (k = the winning roll, or 5 on failure; `463c4d..463c6b`, `463d25..463d48`),
+not the truncated `00463aa0` estimate the "too low" gate uses. A No builds no command (`463d19`, `463de2`):
+the unit keeps its MP and stays routed. Nothing is shown: the 0x66 refusals are audience 3 (`483f55`) and
+the 'Y' result notice (`0044c850`) audience 0 (`483f28..483f3e`), both answered silently on the
+computer's turn. `[0x4fd4cc]`'s other writers, `0042719c` (`FUN_00427070`, dead) and `0047b8b4`
+(`0047b6f0`'s `g_ScenarioLoaded == 0` branch), are not on this path.
+
+Port (Stage 57): `AiTurnDriver::dispatchOrder` applies the split (`redirectsBeforeSelectable`,
+`BattleScreen::aiUnitSelectable`), selects, and calls `BattleScreen::aiRally`: the panel click's
+`manualRallyRequest` / `commitRally` with `computerAcceptsRally` (orders.h) for 0x70. Ruled a deviation
+(#302, deviations.md row 33): the answer reads the computer's own side's pool.
 
 ### Follow-up semantics: `g_AiOrderResult`
 

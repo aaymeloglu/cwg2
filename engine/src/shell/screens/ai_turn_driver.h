@@ -61,8 +61,10 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 // for forward-compatibility with a future pass that opens those escalations,
 // but does not build the redirect tree's own unopened per-type target
 // selectors -- JUDGED, cited here rather than silently narrowed):
-//   - any order of a unit routed when it runs -> select only (#116; 475c36 /
-//                              436274 rewrite it to 0x47, whose Rally is #302)
+//   - any order of a unit routed when it runs -> order 0x47: select, then the
+//                              panel's Rally with the computer's answers
+//                              (#116, #302; 436274 rewrites first, 475c36
+//                              only after the 475bf2 selectable test)
 //   - kNoop(1)              -> no-op (confirmed dead in both original switches)
 //   - kDigIn(4)             -> issueDigInOrder (00475b00 case 4 + 00476e60
 //                              case 4: Rest if dug in, else Dig In, else a

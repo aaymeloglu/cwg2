@@ -7,7 +7,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <climits>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -39,6 +41,7 @@ using namespace cwg2;
 using cwg2::harness::assertStateInvariants;
 using cwg2::test::corpusDataRoot;
 using cwg2::test::dismissEnterModal;
+using cwg2::test::RecordingScreenManager;
 using cwg2::test::humanNoopHalf;
 using cwg2::test::pressEnter;
 using cwg2::test::runFullHalfSimulatingHuman;
@@ -1352,9 +1355,10 @@ TEST_CASE("#267: the driver's move fallbacks break distance ties toward a second
     CHECK_FALSE(nearestHexInRange({}, 5758, 0, INT_MAX, 5758));
 }
 
-TEST_CASE("#116: every computer order for a routed unit does nothing but select it (475c36 / 436274 -> order "
-          "0x47); the same orders act for a unit that is not routed",
-          "[stage54]") {
+TEST_CASE("#116 / #302: a routed unit's computer order becomes its Rally (475c36 / 436274 -> order 0x47), "
+          "which an empty pool refuses silently, so the unit is only selected; the same orders act for a unit "
+          "that is not routed",
+          "[stage54][stage57]") {
     struct Snap {
         int hexId, mp, supply, formation, men, enemyMen;
         bool dugIn, fired;
@@ -1370,6 +1374,7 @@ TEST_CASE("#116: every computer order for a routed unit does nothing but select 
             Harness h;
             BattleModel combat = makeCombatModel();
             combat.state.units[0].outcomeCode = routed ? kOutcomeRouted : 0;
+            combat.state.moralePool = {0, 0};  // 00417d20: the Rally's cost is above the pool ("too low")
             BattleScreen s(std::move(combat));
             s.enter(h.ctx);
             dismissEnterModal(s, h.ctx);
@@ -1506,4 +1511,220 @@ TEST_CASE("the move tail's Dig In order for a dug-in unit rests: the queued acti
     CHECK(r.unit().formation == 0);
     CHECK(r.unit().dugIn);
     CHECK(r.unit().mp == 0);
+}
+
+namespace {
+
+// UNITTYPE.TXT with an MP column (the Rally's full-MP test, 00417d20) of 5 for every type; same rows and
+// classes as kUnitTypeText. With the default TERRFX a unit with 5 MP can still step (0044a670: selectable).
+const std::string kUnitTypeTextMp5 =
+    "ID\tGfx id#\tclass\tMP\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+    "9001\t1\t1\t5\t0\t0\tInfantry\t1\r\n"
+    "9002\t1\t7\t5\t0\t0\tArtillery\t1\r\n"
+    "9003\t1\t5\t5\t0\t0\tCavalry\t1\r\n";
+
+// kTerrFxText with Move and Form 9 on Grass: a 5-MP unit buys no step, no Form and (Attack 0) no Attack, so
+// 0044a670 says it can do nothing.
+std::string costlyTerrFx() {
+    std::string text = kTerrFxText;
+    for (size_t at = 0; (at = text.find("\tTest\t0\t1\t3\t0\t", at)) != std::string::npos;)
+        text.replace(at, 17, "\tTest\t0\t9\t9\t0\t");
+    return text;
+}
+
+// One computer half on makeCombatModel's board, the Union unit moved away from the Confederates, the computer
+// playing `aiSide`. `unit` is routed with full MP (5) and morale `stat9` (99 rallies on roll 1, 1 fails all five
+// rolls).
+struct RallyRun {
+    Harness h;
+    BattleScreen s;
+    RecordingScreenManager rec;
+    std::optional<AiTurnDriver> driver;
+    std::unique_ptr<Deps> deps;
+    int unit;
+    RallyRun(int aiSide, int unitIdx, int stat9, std::array<int, 2> pools,
+             const std::string& terrFx = kTerrFxText)
+        : h(terrFx), s(makeCombatModel(aiSide)), unit(unitIdx) {
+        writeTextFile(h.dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeTextMp5);
+        s.enter(h.ctx);
+        dismissEnterModal(s, h.ctx);
+        h.ctx.screens = &rec;
+        BattleModel& m = BattleScreenTestApi::modelForTest(s);
+        m.state.currentSide = aiSide;
+        m.state.moralePool = pools;
+        m.state.moveUnit(2, 15 * 100 + 15);  // the Union unit away: no enemy next to either side's rallier
+        BattleUnit& u = m.state.units[size_t(unitIdx)];
+        u.outcomeCode = kOutcomeRouted;
+        // The select refreshes stat9 (#103, refreshUnitMorale) from these four: set them all.
+        u.stat7 = u.stat8 = u.stat10 = u.stat11 = u.stat9 = stat9;
+        u.mp = 5;
+        m.selectedUnit = unitIdx == 1 ? 0 : 1;  // another unit, so the order's own selection shows
+        deps = std::make_unique<Deps>(h.ctx.paths);
+        driver.emplace(makeDriver(s, *deps));
+    }
+    BattleState& state() { return BattleScreenTestApi::modelForTest(s).state; }
+    const BattleUnit& u() const { return s.model().state.units[size_t(unit)]; }
+    void plan(std::vector<int> actions) {
+        AiPlan p;
+        for (const int action : actions) {
+            AiOrder o;
+            o.unitNum = unit;
+            o.action = action;
+            o.targetHex = s.model().state.units[unit == 2 ? 0 : 2].hexId;  // an enemy
+            o.groupIndex = -1;
+            p.orders.push_back(o);
+        }
+        AiOrder term;
+        term.action = AiAction::kTerminator;
+        p.orders.push_back(term);
+        driver->setPlanForTest(p);
+    }
+    void tick() { REQUIRE(driver->tick(h.ctx)); }  // an order, never the terminator
+};
+
+}  // namespace
+
+TEST_CASE("#302: a selectable routed unit's computer order rallies it: select, 'Y' on Yes, no window "
+          "[RE 475c36, 47727c, 00417d20, 00463b40, 00477660 case 0x70]",
+          "[stage57]") {
+    RallyRun r(/*aiSide=*/0, /*unit=*/0, /*stat9=*/99, {1000, 0});
+    REQUIRE(r.s.aiUnitSelectable(0));
+    r.plan({AiAction::kDigIn});
+    r.tick();
+    CHECK(r.s.model().selectedUnit == std::optional<int>(0));
+    CHECK(r.u().outcomeCode == 0);  // 'Y'
+    CHECK(r.u().mp == 0);
+    CHECK(r.s.model().state.moralePool[0] == 1000 - 10);  // 100 men * roll 1 / -10
+    CHECK(r.s.model().state.moralePool[1] == 0);
+    CHECK_FALSE(r.s.turnModalOpen());
+    CHECK_FALSE(r.rec.noticeShown);  // 0044c850's result notice is audience 0: not on the computer's half
+}
+
+TEST_CASE("#302: the gate split -- an unselectable routed unit rallies only on the orders ai_DrlRedirectOrder "
+          "rewrites (6/9/0xa, and 3 for classes 2-6/0xb/0xc); every other order becomes action 1, no select "
+          "[RE 475b6f..475bce, 436274, 475bf2, 475c10]",
+          "[stage57]") {
+    struct Case {
+        int action;
+        int unitTypeIdx;  // 0 infantry (class 1), 2 cavalry (class 5)
+        bool rallies;
+    };
+    for (const Case c : {Case{AiAction::kNoop, 0, false}, Case{AiAction::kMoveToCombatLine, 0, false},
+                         Case{AiAction::kAttack, 0, false}, Case{AiAction::kDigIn, 0, false},
+                         Case{AiAction::kRest, 0, false}, Case{AiAction::kAttackVariant, 0, false},
+                         Case{AiAction::kMoveAdjacent, 0, false}, Case{AiAction::kDigIn, 2, false},
+                         Case{AiAction::kAttackNearbyTarget, 0, true}, Case{AiAction::kMoveToScoredHex, 0, true},
+                         Case{AiAction::kAttackAtScoredHex, 0, true}, Case{AiAction::kAttack, 2, true}}) {
+        CAPTURE(c.action, c.unitTypeIdx);
+        RallyRun r(/*aiSide=*/0, /*unit=*/0, /*stat9=*/99, {1000, 0}, costlyTerrFx());
+        r.state().units[0].unitTypeIdx = c.unitTypeIdx;
+        REQUIRE_FALSE(r.s.aiUnitSelectable(0));
+        r.plan({c.action});
+        r.tick();
+        if (c.rallies) {
+            CHECK(r.s.model().selectedUnit == std::optional<int>(0));
+            CHECK(r.u().outcomeCode == 0);
+            CHECK(r.u().mp == 0);
+            CHECK(r.s.model().state.moralePool[0] == 1000 - 10);
+        } else {
+            CHECK(r.s.model().selectedUnit == std::optional<int>(1));  // action 1: not even selected
+            CHECK(r.u().outcomeCode == kOutcomeRouted);
+            CHECK(r.u().mp == 5);
+            CHECK(r.s.model().state.moralePool[0] == 1000);
+        }
+        CHECK_FALSE(r.s.turnModalOpen());
+    }
+}
+
+TEST_CASE("#302 DEVIATION: the computer answers 0x70 against its own side's pool, not the Confederate one "
+          "[RE 477799..4777cd; deviations.md row 33]",
+          "[stage57]") {
+    // The Union computer (side 1) rallies its routed unit 2: 100 men, roll 1, the question asks 10.
+    SECTION("own pool 400 >> 2 = 100 > 10: Yes, though the Confederates have none") {
+        RallyRun r(/*aiSide=*/1, /*unit=*/2, /*stat9=*/99, {0, 400});
+        r.plan({AiAction::kDigIn});
+        r.tick();
+        CHECK(r.u().outcomeCode == 0);
+        CHECK(r.s.model().state.moralePool[1] == 400 - 10);
+        CHECK(r.s.model().state.moralePool[0] == 0);
+    }
+    SECTION("own pool 40 >> 2 = 10, not > 10: No, though the Confederates have 400; nothing changes") {
+        RallyRun r(/*aiSide=*/1, /*unit=*/2, /*stat9=*/99, {400, 40});
+        r.plan({AiAction::kDigIn});
+        r.tick();
+        CHECK(r.s.model().selectedUnit == std::optional<int>(2));
+        CHECK(r.u().outcomeCode == kOutcomeRouted);
+        CHECK(r.u().mp == 5);  // 463de2: no command
+        CHECK(r.s.model().state.moralePool[0] == 400);
+        CHECK(r.s.model().state.moralePool[1] == 40);
+        CHECK_FALSE(r.rec.noticeShown);
+    }
+}
+
+TEST_CASE("#302: the computer compares the rounded cost the question names (00475250 at 463d43 / 463c66), not "
+          "the truncated 00463aa0 estimate",
+          "[stage57]") {
+    // 105 men, roll 1: the estimate is 10, the question asks round(10.5) = 11. Pool 44: 11 > 11 is No.
+    for (const int pool : {44, 48}) {
+        CAPTURE(pool);
+        RallyRun r(/*aiSide=*/0, /*unit=*/0, /*stat9=*/99, {pool, 0});
+        r.state().units[0].men = 105;
+        r.plan({AiAction::kDigIn});
+        r.tick();
+        CHECK(r.u().outcomeCode == (pool == 48 ? 0 : kOutcomeRouted));
+        CHECK(r.s.model().state.moralePool[0] == (pool == 48 ? pool - 10 : pool));  // 105 * 1 / -10
+    }
+    // Failure: 15 men ask round(15 * 5.0 * 0.1) = 8 against an estimate of 7. Pool 32: 8 > 8 is No.
+    for (const int pool : {32, 36}) {
+        CAPTURE(pool);
+        RallyRun r(/*aiSide=*/0, /*unit=*/0, /*stat9=*/1, {pool, 0});
+        r.state().units[0].men = 15;
+        r.plan({AiAction::kDigIn});
+        r.tick();
+        CHECK(r.u().mp == (pool == 36 ? 0 : 5));
+        CHECK(r.s.model().state.moralePool[0] == (pool == 36 ? pool - 7 : pool));  // 15 * 5 / -10
+    }
+}
+
+TEST_CASE("#302: a failed computer Rally answered Yes commits 'B' (MP ends, the pool pays 5 rolls, +20 history, "
+          "still routed); then its later orders that half do nothing ('already tried')",
+          "[stage57]") {
+    // 100 men failing all five rolls: the question asks 50. Pool 204 >> 2 = 51 > 50: Yes.
+    RallyRun r(/*aiSide=*/0, /*unit=*/0, /*stat9=*/1, {204, 0});
+    const int history = r.u().historyStat;
+    r.plan({AiAction::kDigIn, AiAction::kDigIn, AiAction::kAttackNearbyTarget});
+    r.tick();
+    CHECK(r.u().outcomeCode == kOutcomeRouted);
+    CHECK(r.u().mp == 0);
+    CHECK(r.s.model().state.moralePool[0] == 204 - 50);  // 100 * 5 / -10
+    CHECK(r.u().historyStat == history + 20);             // 5 * 4
+    CHECK_FALSE(r.rec.noticeShown);
+
+    // The executor path: 0 MP fails 0044a670, so action 1 -- not selected, nothing changes.
+    BattleScreenTestApi::modelForTest(r.s).selectedUnit = 1;
+    const BattleUnit afterFail = r.u();
+    r.tick();
+    CHECK(r.s.model().selectedUnit == std::optional<int>(1));
+    CHECK(r.u() == afterFail);
+    CHECK(r.s.model().state.moralePool[0] == 154);
+
+    // The redirect path: selected and rallied, and 00417d20's MP test answers 0x66 "already tried" silently.
+    // The select itself refreshes stat9 (#103); nothing else changes.
+    r.tick();
+    CHECK(r.s.model().selectedUnit == std::optional<int>(0));
+    BattleUnit expected = afterFail;
+    expected.stat9 = r.u().stat9;
+    CHECK(r.u() == expected);
+    CHECK(r.s.model().state.moralePool[0] == 154);
+    CHECK_FALSE(r.s.turnModalOpen());
+    CHECK_FALSE(r.rec.noticeShown);
+}
+
+TEST_CASE("#302: a failed computer Rally answered No changes nothing (pool 200 >> 2 = 50, not > 50)", "[stage57]") {
+    RallyRun r(/*aiSide=*/0, /*unit=*/0, /*stat9=*/1, {200, 0});
+    r.plan({AiAction::kDigIn});
+    r.tick();
+    CHECK(r.u().outcomeCode == kOutcomeRouted);
+    CHECK(r.u().mp == 5);
+    CHECK(r.s.model().state.moralePool[0] == 200);
 }
