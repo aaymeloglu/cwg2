@@ -1,0 +1,18 @@
+== 2026-12-10 23:01 at b35b936: every mutant
+baseline [stage57]: 8 test cases pass
+selectable-ignored: killed by ai_turn_test.cpp
+redirect-ignored: killed by ai_turn_test.cpp
+redirect-no-6: killed by ai_turn_test.cpp
+redirect-no-9: killed by ai_turn_test.cpp
+redirect-no-0xa: killed by ai_turn_test.cpp
+redirect-3-no-class-5: killed by ai_turn_test.cpp
+redirect-3-every-class: killed by ai_turn_test.cpp
+side-check-dropped: killed by ai_turn_test.cpp
+no-rally: killed by ai_turn_test.cpp
+pool-confederate: killed by ai_turn_test.cpp
+answer-ge: killed by ai_turn_test.cpp
+answer-quarter-dropped: killed by ai_turn_test.cpp
+asked-is-estimate: killed by ai_turn_test.cpp
+asked-truncated: killed by ai_turn_test.cpp
+always-yes: killed by ai_turn_test.cpp
+result-notice-shown: killed by ai_turn_test.cpp

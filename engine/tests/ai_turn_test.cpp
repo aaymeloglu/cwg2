@@ -1728,3 +1728,15 @@ TEST_CASE("#302: a failed computer Rally answered No changes nothing (pool 200 >
     CHECK(r.u().mp == 5);
     CHECK(r.s.model().state.moralePool[0] == 200);
 }
+
+TEST_CASE("#302: an order naming the other side's routed unit does nothing, even on the redirect path "
+          "[RE 00476e60 prologue]",
+          "[stage57]") {
+    // The Confederate computer's half; the routed unit is the Union's.
+    RallyRun r(/*aiSide=*/0, /*unit=*/2, /*stat9=*/99, {1000, 1000});
+    r.plan({AiAction::kAttackNearbyTarget});
+    r.tick();
+    CHECK(r.s.model().selectedUnit == std::optional<int>(1));
+    CHECK(r.u().outcomeCode == kOutcomeRouted);
+    CHECK(r.s.model().state.moralePool[1] == 1000);
+}
