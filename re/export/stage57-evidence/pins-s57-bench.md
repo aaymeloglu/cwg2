@@ -23,6 +23,8 @@ Evidence:
   unattributed. Unchanged: ALL_WAR_1, BULLRUN, SHILOH, VALLEY, VICKS_1, WILDERN.
 - `bench_count.log` (`bench_count.sh` over `bench_instrument_s57.patch`): 0 benched leaders after every reload in
   every campaign and side, and 0 newly benched (Stage 56: 1342 newly benched; ATLANTA 133/127, ALL_WAR 144,
-  ALLWEST 118 after the last reload).
+  ALLWEST 118 after the last reload). The instrument's predicate is the release's gate and the release runs just
+  before the fill, so this shows the gate has no hole, not that every released leader serves again: how many
+  tier 5 places was not counted. That the freed leader is placed rests on the `[stage57]` tests.
 - `mutate_s57_bench.py` / `.log`: 9 mutants (each gate conjunct, the new f18 value, the call and its order), all
   killed by `[stage57]`.

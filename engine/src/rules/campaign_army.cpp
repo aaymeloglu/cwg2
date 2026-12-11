@@ -18,6 +18,9 @@ namespace cwg2 {
 
 namespace {
 
+// 004adbf0: not out of action, health above 0.
+bool leaderAvailable(const LeaderRecord& l) { return !l.outOfAction && l.health > 0; }
+
 // The org merge's working view of the army (§2.2's helpers). Every lookup the original makes by a
 // linear scan is first match in table order; `namedBy_` indexes, per leader id, the orgs naming him
 // as commander, f18 or in the pool, so 004addd0's scan stays first-org-first without walking the
@@ -86,11 +89,7 @@ private:
         return it == leaderById_.end() ? std::nullopt : std::optional<int>(it->second);
     }
 
-    // 004adbf0.
-    bool available(int k) const {
-        const LeaderRecord& l = army_.leaders[size_t(k)];
-        return !l.outOfAction && l.health > 0;
-    }
+    bool available(int k) const { return leaderAvailable(army_.leaders[size_t(k)]); }
 
     // 004addd0 over orgs [0, limit): the first org naming L; per org its commander, f18, then pool.
     Naming findNaming(int L, int limit) const {
@@ -325,9 +324,8 @@ void releaseBenchedF18(CampaignArmy& army) {
         if (o.u18 == kNoneId || named.count(o.u18)) continue;
         const auto it = byId.find(o.u18);
         if (it == byId.end()) continue;  // an f18 naming no leader row stays occupied, as in fillVacancies
-        const LeaderRecord& l = army.leaders[it->second];
-        // 004adbf0's test: a wounded leader keeps his f18, which a later interlude's return (004ac790) reads.
-        if (l.outOfAction || l.health <= 0) continue;
+        // A wounded leader keeps his f18, which a later interlude's return (004ac790) reads.
+        if (!leaderAvailable(army.leaders[it->second])) continue;
         o.u18 = o.leaderId;  // the current commander; 99999 at a vacant org, which the fill then gives f18
     }
 }

@@ -18,8 +18,10 @@ MUTANTS = {
     # the gate's conjuncts
     "commander-not-named": (F, [(ARMY, "        named.insert(o.leaderId);\n", "")]),
     "pool-not-named": (F, [(ARMY, "        named.insert(o.leaderPool.begin(), o.leaderPool.end());\n", "")]),
-    "wounded-released": (F, [(ARMY, "if (l.outOfAction || l.health <= 0) continue;", "if (l.health <= 0) continue;")]),
-    "dead-released": (F, [(ARMY, "if (l.outOfAction || l.health <= 0) continue;", "if (l.outOfAction) continue;")]),
+    "wounded-released": (F, [(ARMY, "if (!leaderAvailable(army.leaders[it->second])) continue;",
+        "if (army.leaders[it->second].health <= 0) continue;")]),
+    "dead-released": (F, [(ARMY, "if (!leaderAvailable(army.leaders[it->second])) continue;",
+        "if (army.leaders[it->second].outOfAction) continue;")]),
     "unresolved-released": (F, [(ARMY, "if (it == byId.end()) continue;", "if (it == byId.end()) { o.u18 = o.leaderId; continue; }")]),
     # the new f18
     "always-99999": (F, [(ARMY, "        o.u18 = o.leaderId;", "        o.u18 = kNoneId;")]),
