@@ -359,8 +359,9 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
                                        terrFx_, transFx_, tileInfo_, model_.set.map);
     if (!plan.needsConfirm) return proceedWithPlan(attackPlan, choice, /*charge=*/true, /*chargeRolls=*/0);
     if (aiWantsCharge) {
-        // 00477660 case 0x70 (orders.md "Auto-answer verdict"), with the charge's own cost (not the
-        // stale DAT_004fd4cc). DEVIATION (#302): the attacker's own side's pool, not the Confederate
+        // 00477660 case 0x70 (orders.md "Auto-answer verdict"), with the charge's own cost where the
+        // original compares the stale DAT_004fd4cc (the last Rally question's cost; ruling pending, #319).
+        // DEVIATION (#302): the attacker's own side's pool, not the Confederate
         // one the original reads for either side (computerAcceptsMoraleSpend). A No makes 00464a70
         // return 5: the attack is refused, silently.
         if (computerAcceptsMoraleSpend(model_.state, side, plan.cost))

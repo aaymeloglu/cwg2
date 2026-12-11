@@ -332,10 +332,11 @@ moves reuse the human movement-range/path system exactly.
 
 ### Order 0x47: a routed unit's Rally (Stage 54, #116; Stage 57, #302)
 
-Pins: `re/export/stage54-evidence/pins-s54-ai.md`, `re/export/stage57-evidence/pins-s57-rally.md`. Every AI order for a unit routed when the order is
-dispatched (`+0xac == 2`) becomes 0x47, except the 0x49 terminator: `ai_DrlExecuteOrder` at `475c36` and
-`ai_DrlRedirectOrder` at `436274`, the two gates ahead of every move, attack, rest and dig-in (all 15
-callers of `00476e60` closed in the pins). The turn loop `00475740` calls the executor (`47577f`), then
+Pins: `re/export/stage54-evidence/pins-s54-ai.md`, `re/export/stage57-evidence/pins-s57-rally.md`. An AI order for a unit routed when the order is
+dispatched (`+0xac == 2`) becomes 0x47 at one of two gates ahead of every move, attack, rest and dig-in
+(all 15 callers of `00476e60` closed in the pins): `ai_DrlRedirectOrder` at `436274`, or
+`ai_DrlExecuteOrder` at `475c36`, which only an order that passed the selectable test at `475bf2` reaches
+(one that fails becomes action 1, see below). The 0x49 terminator passes both. The turn loop `00475740` calls the executor (`47577f`), then
 the funnel through `00476e50` (`47578d`) with the same record. The funnel's case 0x47 selects the unit and
 calls `0047b6f0(row 3 | 7, zone 0x35d | 0x35e)`, which in a battle goes to `input_HandleUnitActionClick`
 `00417d20`. For a routed unit that is the manual Rally (orders.md §1a). The AI answers the Rally question

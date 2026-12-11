@@ -1740,3 +1740,19 @@ TEST_CASE("#302: an order naming the other side's routed unit does nothing, even
     CHECK(r.u().outcomeCode == kOutcomeRouted);
     CHECK(r.s.model().state.moralePool[1] == 1000);
 }
+
+TEST_CASE("#302: redirectsBeforeSelectable over every action and class -- 6/7/9/0xa always, 3 only for classes "
+          "2/3/4/5/6/0xb/0xc [RE 475b6f..475bce]",
+          "[stage57]") {
+    const std::vector<int> redirectClasses = {2, 3, 4, 5, 6, 0xb, 0xc};
+    for (int action = 0; action <= 0x4c; ++action) {
+        for (int unitClass = -1; unitClass <= 0x10; ++unitClass) {
+            CAPTURE(action, unitClass);
+            const bool expected =
+                action == 6 || action == 7 || action == 9 || action == 0xa ||
+                (action == 3 && std::find(redirectClasses.begin(), redirectClasses.end(), unitClass) !=
+                                    redirectClasses.end());
+            CHECK(redirectsBeforeSelectable(action, unitClass) == expected);
+        }
+    }
+}
