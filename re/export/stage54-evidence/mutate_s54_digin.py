@@ -70,6 +70,7 @@ MUTANTS = {
     "ai-flip-ignores-terrain": (F, [(DRIVER, FLIP, FLIP.replace("otherFormationDigs && ", "(void)otherFormationDigs, "))]),
     "ai-no-flip": (F, [(DRIVER, FLIP, "")]),
     "ai-no-rest-fallback": (F, [(DRIVER, REST_TAIL, FLIP)]),
+    "reject-hint-speaks-for-ai": (F, [(INPUT, "    if (model_.state.aiControlled[size_t(model_.state.currentSide)]) return;\n    hud_.setMapHint(", "    hud_.setMapHint(")]),
     "ai-move-tail-old-digin": (F, [(DRIVER, MOVE_TAIL, "    if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();\n}")]),
 }
 names = only or list(MUTANTS)

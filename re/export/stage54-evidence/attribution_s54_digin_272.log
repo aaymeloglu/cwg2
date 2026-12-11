@@ -1,3 +1,4 @@
+# scope: each changed run is replayed only up to and including its first changed battle; later battles of that run are not compared.
 # 33 of 34 runs changed
 62_EAST_0: first changed sweep line 3 (battle 4); old run reproduces baseline=True, new run reproduces new sweep=True; first differing event #594
   old: REST t21 s1 u3 hex=1707 mp=13 full=13 routed=1 -> ok

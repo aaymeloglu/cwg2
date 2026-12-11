@@ -34,7 +34,8 @@ Order: `DAT_004ffa08` (leader-reassign mode, not ported); routed `*(unk_0xa4+8) 
 `+0xac` = `BattleUnit::outcomeCode`; Dig In only: `dugInFlags` (`+0xd0`) != 0; class 2 → `004bbf30`;
 `00414c40` on `g_MapHexGrid[placementCol*100+placementRow]` (`+0x90/+0x94` = decode of `+0x8c`, the
 current hex; combat.md) `+0x20` (Dig In?) / `+0x24` (Rest) == 0; `movePoints` (`+0xa0`) == 0;
-UNITTYPE `+0x30` (MP) != `movePoints`. `g_EditorMode` returns 1 early (not ported). Notices 0x71/0x66
+UNITTYPE `+0x30` (MP) != `movePoints`. `g_EditorMode` (`0x4ec248`, not ported) differs per twin: `004bb8b0` returns 1 only after
+the terrain test (4bb97b, before the MP tests); `004bb690` refuses at once (4bb6a9, before routed). Notices 0x71/0x66
 and sfx 0x41b sit behind the silent twin, so never show from the buttons.
 
 ## P3. Tiers (`004bc7c0`, `004bad20`, `004bc690`, `004bdc60`)
@@ -56,7 +57,7 @@ and sfx 0x41b sit behind the silent twin, so never show from the buttons.
 ## P4. Engineer (class 2), the part left to #87
 Button: `004bbf30` alone (no routed/dug-in test), then 'D' flag 1 → `0044cda0` asks `004bb9d0`
 (routed, dug in, then `004bbf30`) → `004bc390` (works). `004bbf30`/`004bbbc0` = the shared terrain and
-MP conjuncts + a per-works-case probe (`00410550`/`00410760`/`004100d0`/`004102b0`/`0040d710`
+MP conjuncts + a per-works-case probe (`00410550`/`00410760`/`004100d0`/`004102b0`/`0040d710`/`0040ca10` (4bbe5e)
 called with 0, restored by `00499cb0`); the classification always yields a case (99999 unreachable).
 Ported: the shared conjuncts (port checks them through `checkDigIn` for every class). Not ported:
 the works probe and the works (#87); a routed or dug-in Engineer's button press (original: flash,
@@ -66,3 +67,11 @@ then the handler refuses but its tail zeroes MP; port: silent refusal).
 0x9c97/8/9: `004869b0` and `DAT_005e1730 >= 0`, then `DAT_004feca0 = 0x355/0x356/0x357` and
 `SendMessage(ButtonBar1, WM_LBUTTONDOWN)`. No `EnableMenuItem` names these ids anywhere in the
 decompile (grep of all shards: only `004d03b0`), so they are never greyed.
+
+## Sweep evidence
+- `headless_sweep_s54_digin.log` (gate, #272; #281 and #273 leave it unchanged) against s53, attributed in
+  `attribution_s54_digin_272.log`; `headless_sweep_s54_digin_chain.log` (the AI's action-4 chain, the
+  lane's final sweep; the No-tier fix leaves it unchanged) against the gate sweep, attributed in
+  `attribution_s54_digin_chain.log`. Both attributions replay each changed run only up to and including
+  its first changed battle: they show the first change is the lane's, not that every later battle's
+  difference is.

@@ -47,6 +47,8 @@ def attribute(key):
             f'new run reproduces new sweep={ok_new}; first differing event #{i}\n  old: {o}\n  new: {m}\n  {verdict}')
 with ThreadPoolExecutor(10) as ex:
     out = list(ex.map(attribute, changed))
+print('# scope: each changed run is replayed only up to and including its first changed battle; later '
+      'battles of that run are not compared.')
 print(f'# {len(changed)} of {len(base)} runs changed')
 for l in out: print(l)
 print('# attributed:', sum('ATTRIBUTED' in l and 'UNATTRIBUTED' not in l for l in out), 'of', len(out))

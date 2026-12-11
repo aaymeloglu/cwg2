@@ -750,26 +750,13 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // ever calling devIssueAttack here too -- either gate alone would
     // already make this pass).
     CHECK_FALSE(s.turnModalOpen());
-    // Wave 8 Task S: the dispatch-tick hint (str-664 "Opponent Issuing
-    // Orders") fires unconditionally for EVERY dispatched order. Per the
-    // citation just above, devIssueAttack/rejectHint() are never reached AT
-    // ALL for the attack itself (the pre-filter skips straight past it) --
-    // but this fixture's own fallback chain still reaches a REAL rejection
-    // downstream: tryAdjacentAttack finds no other enemy, tryRelocate finds
-    // nowhere to go (limbered artillery, no move range fixture-wide), so
-    // the driver falls through to its Dig In order -- which THIS unit's own
-    // limbered (formation 0) state genuinely rejects ("Cannot dig in
-    // here"). That rejection funnels through the SAME rejectHint() this
-    // whole test class exists to check (battle_screen_input.cpp's own
-    // citation on why it gates ALL FOUR order lanes, not just attack) --
-    // so this assertion genuinely re-verifies Wave 8 Task R's own
-    // guarantee: str-664 survives as the LAST value only because
-    // rejectHint() stayed silent for that Dig-In rejection too. Confirmed
-    // by deliberately breaking rejectHint()'s own AI-controlled gate during
-    // review: this assertion catches it (fails with "Cannot dig in here"
-    // instead), the sibling Attack-MP-cost test below does NOT (its own
-    // fallback chain never reaches a rejection at all -- see its own
-    // citation).
+    // Wave 8 Task S: the dispatch-tick hint (str-664 "Opponent Issuing Orders") fires for every
+    // dispatched order. The attack itself never reaches devIssueAttack (the pre-filter above skips it);
+    // tryAdjacentAttack and tryRelocate find nothing, so the driver gives its Dig In order, and the
+    // limbered piece's Dig In, formation change and Rest are refused by their pre-checks, which are
+    // silent (#272) whoever is acting. So str-664 is still the last hint. A broken AI gate in
+    // rejectHint is caught by "the AI's Dig In fallback after a failed move" instead, whose refused
+    // move does reach rejectHint.
     CHECK(s.hud().messageText() == "Opponent Issuing Orders");
 
     int ticks = 1;
@@ -1503,6 +1490,8 @@ TEST_CASE("the AI's Dig In fallback after a failed move runs the same chain "
     r.run(atk);
     CHECK(r.unit().formation == 1);
     CHECK_FALSE(r.unit().dugIn);
+    // The refused move went through rejectHint, which stays silent on the computer's half.
+    CHECK(r.s.hud().messageText() == "Enemy Troops Moving");
 }
 
 TEST_CASE("the move tail's Dig In order for a dug-in unit rests: the queued action-4 order passes through "
