@@ -1,6 +1,6 @@
 """Mutation check for Stage 57 lane rally: the computer's Rally of a routed unit (#302): the 475bf2 / 436274
 gate split, the 0x70 answer shared with the computer's paid Charge (own pool, DEVIATION; the rounded asked
-cost; strictly greater), and the silent result notice. Each mutant must fail a test under its filter.
+cost; strictly greater), the silent result notice, and the human question's shown cost. Each mutant must fail a test under its filter.
 Usage: mutate_s57_rally.py <tree> [mutant-name ...]   (no names: every mutant)
 <tree> is a worktree with its own build/. Results append to mutate_s57_rally.log. Run with CWG2_DATA set."""
 import datetime, pathlib, re, subprocess, sys
@@ -45,6 +45,9 @@ MUTANTS = {
     "asked-is-estimate": (F, [(ORD, "state.units[size_t(unitIdx)].side, plan.askedCost);", "state.units[size_t(unitIdx)].side, plan.cost);")]),
     "asked-truncated": (F, [(ORD, "    plan.askedCost = roundHalfAway(double(unit.men * plan.rollsUsed) * 0.1);",
                                   "    plan.askedCost = unit.men * plan.rollsUsed / 10;")]),
+    # 463c7b / 463d58: the human question shows the asked cost
+    "question-shows-estimate": (F, [(BATTLE, "kRallyConfirmSuccessFormat, req->plan.askedCost);", "kRallyConfirmSuccessFormat, req->plan.cost);")]),
+    "failure-question-shows-estimate": (F, [(BATTLE, "req->unitName.c_str(), req->plan.askedCost);", "req->unitName.c_str(), req->plan.cost);")]),
     "always-yes": (F, [(BATTLE, "    if (!computerAcceptsRally(model_.state, unitIdx, req->plan)) return;", "")]),
     # 0044c850's notice is audience 0: silent on the computer's turn
     "result-notice-shown": (F, [(BATTLE, "    commitRally(ctx, *req, /*showResult=*/false);", "    commitRally(ctx, *req, /*showResult=*/true);")]),

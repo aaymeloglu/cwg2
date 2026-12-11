@@ -1970,12 +1970,13 @@ bool BattleScreen::handleManualRallyClick(AppContext& ctx) {
     // original, which this port's ConfirmModal has no separate title field
     // for (every other confirmModal_/stackChoiceModal_ caller in this file
     // folds its own RE-pinned title the same way: documented here, not
-    // rendered as a second widget element).
+    // rendered as a second widget element). The cost shown is the rounded one the question pushes
+    // ([0x4fd4cc], 463c7b / 463d58: plan.askedCost), not the truncated estimate the pool gate reads.
     pendingManualRally_ = *req;
     if (req->plan.succeeded) {
-        std::snprintf(buf, sizeof(buf), kRallyConfirmSuccessFormat, req->plan.cost);
+        std::snprintf(buf, sizeof(buf), kRallyConfirmSuccessFormat, req->plan.askedCost);
     } else {
-        std::snprintf(buf, sizeof(buf), kRallyConfirmFailureFormat, req->unitName.c_str(), req->plan.cost);
+        std::snprintf(buf, sizeof(buf), kRallyConfirmFailureFormat, req->unitName.c_str(), req->plan.askedCost);
     }
     openConfirmModal(ModalKind::kRally, std::make_unique<ConfirmModal>(buf));
     return true;
