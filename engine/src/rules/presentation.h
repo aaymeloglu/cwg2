@@ -44,11 +44,7 @@ inline bool isMeleeDispatch(CombatDispatch d) {
     return d == CombatDispatch::kMelee || d == CombatDispatch::kRearAttack;
 }
 
-// A unit's post-combat resolution outcome (av.md's shared
-// `00497760`/`00498990`/`00498be0` coda: "on no legal retreat hex:
-// surrender then destroyenemyunit; on a legal hex: Rout or Retreat"). kNone
-// = the unit stood fast (combat.h's `RetreatResolution` kStandFast analog)
-// -- no clip queued for this role at all.
+// A routed defender with a found hex queues Retreat before its flight outcome (#291).
 enum class CombatOutcomeKind {
     kNone,
     kRout,
@@ -118,18 +114,10 @@ struct CombatPresentationInput {
     bool attackerLeaderKilled = false;
     bool defenderLeaderKilled = false;
 
-    // Post-combat resolution, one slot per role (av.md's coda applies
-    // per-unit, "once per unit whose post-combat outcome came back
-    // nonzero" -- either role, or both, can have a real outcome in the same
-    // resolution, e.g. a return-fire round routing the attacker while the
-    // defender is separately destroyed). kNone in either slot when that
-    // role stood fast -- note the port's own CURRENT AttackResult
-    // (combat.h) only ever populates a defender-side outcome today
-    // (`defenderRetreated`/`defenderDestroyed`, no attacker equivalent);
-    // `attackerOutcome` is here for forward-compatibility with whatever
-    // Task 9 (or a later task) adds, not because it's populated yet.
+    // The port records the attacker and the primary defender. Either can have an outcome.
     CombatOutcome attackerOutcome;
     CombatOutcome defenderOutcome;
+    bool defenderRetreatBeforeRout = false;  // 498f61, independent of the flight exit (#291)
 
     // g_VideoClipsEnabled (av.md's `&Video Clips` toggle). false -> empty
     // clip list, modal only (matching video_PlayQueuedClips's own toggle

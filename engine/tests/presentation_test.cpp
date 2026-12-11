@@ -267,6 +267,28 @@ TEST_CASE("buildCombatPresentation: outcome coda -- retreat uses destination ter
     CHECK(clips == want);
 }
 
+TEST_CASE("buildCombatPresentation queues Retreat before a routed defender flees (#291)") {
+    VideoTable video = makeFullVideoTable();
+    addRow(video, kDef, VideoAction::kRout, VideoTerrain::kWoods);
+    auto in = baseInput();
+    in.dispatch = CombatDispatch::kShortNoReturn;
+    in.defenderOutcome.ownHexTerrain = VideoTerrain::kWoods;
+    in.defenderOutcome.kind = CombatOutcomeKind::kRout;
+    in.defenderRetreatBeforeRout = true;
+    FixedVariantRng rng(0);
+    auto clips = [&] { return clipsOnly(buildCombatPresentation(in, video, rng)); };
+    std::vector<std::string> want{
+        clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),
+        clipName(kDef, VideoAction::kRetreat, VideoTerrain::kWoods),
+        clipName(kDef, VideoAction::kRout, VideoTerrain::kWoods)};
+    CHECK(clips() == want);
+    in.defenderOutcome.kind = CombatOutcomeKind::kNone;  // early deletion
+    want.pop_back();
+    CHECK(clips() == want);
+    in.enabled = false;
+    CHECK(clips().empty());
+}
+
 TEST_CASE("buildCombatPresentation: kNone outcome queues nothing for that role") {
     const VideoTable video = makeFullVideoTable();
     CombatPresentationInput in = baseInput();

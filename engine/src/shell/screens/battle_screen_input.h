@@ -445,7 +445,7 @@ public:
     // (0044c330's flag: 0 from the button, 004bb17e, and the AI, 47712e/4771ad; only the idle-unit sweep's
     // 4c024c passes 1, and the port's sweepIdleUnitsForAutoRest has no voice). A refusal is returned
     // silently; the button shows its hint (BattleScreen::applyResupplyOrder).
-    OrderResult issueRest(SupplyTier tier);
+    OrderResult issueRest(SupplyTier tier, const std::function<void(double)>& holdAudio);
 
     // The resupply ladder's inputs for the Rest and Dig In buttons: validates a same-side selection and
     // computes the supply-pool/ladder inputs the resupply modal needs.

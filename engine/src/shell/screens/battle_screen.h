@@ -323,7 +323,7 @@ public:
     // The computer's Rest (AiTurnDriver; ai.md's Rest arm, tier 0x411): the 'R' command without the
     // ladder, which a computer half never opens (FUN_00483e50's silent auto-answer). `tier` is the
     // caller's (kFull for the AI).
-    OrderResult devIssueRest(AppContext& /*ctx*/, SupplyTier tier) { return input_.issueRest(tier); }
+    OrderResult devIssueRest(AppContext& ctx, SupplyTier tier) { return input_.issueRest(tier, ctx.holdAudio); }
     // The bulk end-turn resupply pass, applied DIRECTLY -- the SAME
     // endTurnBulkResupply call endTurn()'s own modal confirm-handler makes,
     // without ever building/showing that modal. AiTurnDriver's own
@@ -697,10 +697,10 @@ private:
     // (0x414) at once. A class-2 Dig In asks no ladder (4baed2..4baf22: tier 0, works flag 1; #87).
     // `order` is kRest or kDigIn. PendingResupply also names the end turn's bulk ladder (pendingResupply_).
     enum class PendingResupply { kNone, kRest, kDigIn, kBulk };
-    void orderWithResupply(PendingResupply order);
+    void orderWithResupply(AppContext& ctx, PendingResupply order);
     // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through input_.issueRest. A refused
     // Rest (only an unaffordable tier: the button pre-checked) shows its hint.
-    void applyResupplyOrder(PendingResupply order, SupplyTier tier);
+    void applyResupplyOrder(AppContext& ctx, PendingResupply order, SupplyTier tier);
     // The ladder for `order`: input_.prepareRestModal() validates the selection and computes the
     // pool/ladder; this wraps them in the shared ResupplyModal widget (also endTurn's bulk ladder).
     // No-op if no own-side unit is selected.

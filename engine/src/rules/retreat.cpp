@@ -333,8 +333,7 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
         out.morale.kind = CombatOutcomeKind::kSurrenderDestroy;
         out.slotOutcome = 5;  // 498e3b
     } else if (retreat.retreated) {
-        // A legal-hex rout moves like a retreat but is a different VIDEO.TXT action
-        // (av.md: action 3 Rout vs action 2 Retreat).
+        // Both queue Retreat. A routed defender can also queue Rout on flight (#291).
         out.morale.kind = slotOutcome == 2 ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
         out.morale.retreatHexId = retreat.destinationHexId;
         // A routed defender's 00497760(D, 0) follows its 00498be0 at every wrapper site (48b598, 48c1a6,

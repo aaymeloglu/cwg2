@@ -1089,9 +1089,8 @@ struct AttackResult {
     // Surrender+DestroyEnemyUnit pair either way, so the two paths are
     // presentation-equivalent even though this port reaches them differently.
     CombatOutcomeKind defenderOutcomeKind = CombatOutcomeKind::kNone;
-    // Only meaningful when defenderOutcomeKind==kRetreat: the hex the
-    // retreat search found (RetreatResolution::destinationHexId's own echo;
-    // the combat log's toHex). Not the Retreat clip's hex (#279). -1 otherwise.
+    // Search destination on kRetreat or kRout, -1 if none. Both use the start hex for
+    // the defender's Retreat clip (#279, #291).
     int defenderRetreatHexId = -1;
     // Stage 8 (owner report fix round, review narrowing): distinguishes
     // defenderOutcomeKind==kSurrenderDestroy's TWO origins -- true only when

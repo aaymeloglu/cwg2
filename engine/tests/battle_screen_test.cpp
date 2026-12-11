@@ -2398,9 +2398,18 @@ TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the
     };
     // No flight recorded: neither role queues the clip.
     CHECK(kinds(r) == std::pair{CombatOutcomeKind::kNone, CombatOutcomeKind::kNone});
+    const auto retreatFirst = [&] {
+        return BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).defenderRetreatBeforeRout;
+    };
+    CHECK_FALSE(retreatFirst());
+    r.defenderRetreatHexId = 103;
     // The defender fled, the attacker was deleted early: only the defender's clip.
     r.routFlights = {RoutFlight{1, RoutExit::kFled, 102, 104, 104}, RoutFlight{0, RoutExit::kEarlyDelete, 101}};
     CHECK(kinds(r) == std::pair{CombatOutcomeKind::kNone, CombatOutcomeKind::kRout});
+    CHECK(retreatFirst());
+    r.routFlights = {RoutFlight{1, RoutExit::kEarlyDelete, 103}};
+    CHECK(retreatFirst());
+    CHECK(kinds(r).second == CombatOutcomeKind::kNone);
     // A flight whose stop hex is its own still queued the clip (497cdc precedes 00498000).
     r.routFlights = {RoutFlight{0, RoutExit::kFled, 101, 101, 101}};
     CHECK(kinds(r) == std::pair{CombatOutcomeKind::kRout, CombatOutcomeKind::kNone});
@@ -2408,6 +2417,7 @@ TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the
     r.routFlights.clear();
     r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
     CHECK(kinds(r).second == CombatOutcomeKind::kRetreat);
+    CHECK_FALSE(retreatFirst());
 }
 
 TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout voice and follows the unit "
