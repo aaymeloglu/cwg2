@@ -39,6 +39,8 @@ struct BattleScreenTestApi {
     // author a field (e.g. supply/fired) the synthetic roster fixtures don't
     // set before re-running recomputeMoveRange via devSelectHex.
     static BattleModel& modelForTest(BattleScreen& s) { return s.model_; }
+    // The order layer, for asking its pre-checks directly (#274's paint-time icons against them).
+    static BattleScreenInput& input(BattleScreen& s) { return s.input_; }
     // #255: a HUD button's action waits out 00485090's 120 ms flash (ButtonPressFlash). Runs it now when
     // a press is in flight, as the frame loop's update would; false when none is.
     static bool finishButtonPress(BattleScreen& s, AppContext& ctx) {

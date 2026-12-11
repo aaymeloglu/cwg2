@@ -279,6 +279,17 @@ OrderResult BattleScreenInput::checkRest() {
     return cwg2::checkRest(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
 }
 
+std::optional<BattleHud::ButtonBar1Art> BattleScreenInput::buttonBar1Art() {
+    const std::optional<int> unitIdx = ownSideSelection();
+    if (!unitIdx) return std::nullopt;
+    BattleHud::ButtonBar1Art art;
+    art.classTwoDigIn = unitClassOf(model_.state.units[size_t(*unitIdx)], unitTypes_) == 2;  // 4bb3c3
+    art.digIn = checkDigIn().ok;
+    art.rest = checkRest().ok;
+    art.formation = checkFormationToggle().ok;
+    return art;
+}
+
 OrderResult BattleScreenInput::issueFormationToggle() {
     const std::optional<int> selected = ownSideSelection();
     if (!selected) return {false, ""};

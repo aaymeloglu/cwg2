@@ -3312,6 +3312,51 @@ TEST_CASE("#272 [RE 004bad20; 004bb9d0 -> 004bb8b0, 004bb500 -> 004bb690, 0045d9
     CHECK(s.hud().messageText() == message);
 }
 
+TEST_CASE("#274 [RE 004bad20 0x503: 004bb8b0, 004bb690, 0045db30]: each paint picks ButtonBar1's icons from the "
+          "pre-checks for the selected unit, and none with no unit of the side playing selected",
+          "[stage56]") {
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+                           "9001\t1\t4\t1\t0\tInfantry\t1\t5\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n");
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit == 0);
+    IndexedFramebuffer fb;
+    const auto paintedArt = [&] {
+        s.render(h.ctx, fb);
+        return s.hud().buttonBar1Art();
+    };
+    const auto checksArt = [&] {
+        BattleScreenInput& in = BattleScreenTestApi::input(s);
+        return BattleHud::ButtonBar1Art{false, in.checkDigIn().ok, in.checkRest().ok, in.checkFormationToggle().ok};
+    };
+    // Full MP: Rest and Formation pass (Dig In follows the fixture's terrain, whatever it is).
+    std::optional<BattleHud::ButtonBar1Art> art = paintedArt();
+    REQUIRE(art);
+    CHECK(*art == checksArt());
+    CHECK(art->rest);
+    CHECK(art->formation);
+    CHECK_FALSE(art->classTwoDigIn);  // class 4
+    // Moved: Dig In and Rest grey (MP short of full); the same paint, no event in between.
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp -= 2;
+    art = paintedArt();
+    REQUIRE(art);
+    CHECK_FALSE(art->digIn);
+    CHECK_FALSE(art->rest);
+    CHECK(*art == checksArt());
+    // Routed: Formation greys too (0045db30, #306).
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp += 2;
+    BattleScreenTestApi::modelForTest(s).state.units[0].outcomeCode = kOutcomeRouted;
+    art = paintedArt();
+    REQUIRE(art);
+    CHECK_FALSE(art->formation);
+    CHECK_FALSE(art->rest);
+    // No selection: bare wood.
+    BattleScreenTestApi::modelForTest(s).selectedUnit.reset();
+    CHECK_FALSE(paintedArt());
+}
+
 TEST_CASE("#272 [RE 004bad20 0x356, 004bb500]: Rest at full MP passes the pre-check and flashes", "[stage54]") {
     Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
                            "9001\t1\t4\t1\t0\tInfantry\t1\t5\r\n"

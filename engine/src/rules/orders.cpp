@@ -436,6 +436,10 @@ OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const Ru
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     const BattleUnit& unit = state.units[size_t(unitIdx)];
 
+    // 0045d9c0's silent twin 0045db30 (called at 45d9d8, and by ButtonBar1's repaint at 4bb485) refuses a
+    // routed unit first (roster +0xac == 2) (#306). Its leader-reassign test (DAT_004ffa08) is not ported.
+    if (isRouted(unit)) return {false, "Cannot change formation while routed"};
+
     // Capability gate: UNITTYPE.TXT's own "Form Change" column (spread.md's
     // record +0x4c, orders.md §3b's citation) must be nonzero.
     if (!unitCanChangeFormation(unit, tables.unitTypes)) return {false, "This unit cannot change formation"};

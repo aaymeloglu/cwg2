@@ -860,6 +860,20 @@ TEST_CASE("#272 [RE 004bb500, 004bb690]: Rest refuses a routed unit, terrain wit
     }
 }
 
+TEST_CASE("#306 [RE 0045d9c0 -> 0045db30]: Formation refuses a routed unit, and applying it changes nothing",
+          "[stage56]") {
+    DigInRestFixture f;
+    const RuleTables tables{f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx};
+    CHECK(checkFormationToggle(f.st, 0, tables).ok);
+    f.st.units[0].outcomeCode = kOutcomeRouted;  // roster +0xac == 2
+    CHECK_FALSE(checkFormationToggle(f.st, 0, tables).ok);
+    UndoStack undo;
+    CHECK_FALSE(applyFormationToggle(f.st, 0, tables, &undo, kBeginnerNoLog).ok);
+    CHECK(f.st.units[0].formation == 0);
+    CHECK(f.st.units[0].mp == 18);
+    CHECK(undo.empty());
+}
+
 TEST_CASE("#272 [RE 0044cda0 -> 004bb9d0, 0044cbf0 -> 004bb690]: the appliers re-ask the gate; a brigade that "
           "has moved can neither dig in nor rest, and nothing changes", "[stage54]") {
     DigInRestFixture f;

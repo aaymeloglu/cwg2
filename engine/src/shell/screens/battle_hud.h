@@ -386,16 +386,27 @@ public:
     // the top drop-down menu strip.
     static constexpr int kMenuButtonIndex = 4;
 
-    // Stage 6 Task 8: BattleScreen calls this whenever its UndoStack's
-    // empty() state might have changed (after a move, an undo, or a
-    // barrier-order clear() in a later task) -- orders.md §4's own
-    // "ui_DrawTurnDisplayButtons... reads g_UndoSnapshotPending directly, so
-    // the port can drive its own undo-button enable state off one boolean"
-    // citation, ported here as this one setter. Defaults to false (grey):
-    // a screen that never calls this (or hasn't yet, before its first
-    // order) shows the same "nothing to undo" state the original's own
-    // fresh-battle button does.
+    // BattleScreen calls this whenever its UndoStack's empty() state might have changed (orders.md §4:
+    // the TurnDisplay paint reads g_UndoSnapshotPending directly). TurnDisplay's paint (004c4bb0) draws
+    // Undo's normal cut 583008 when it is set and the disabled cut 5812e2 (MOUSE01 (200,0xec)) when it is
+    // not (#274). Defaults to false, the fresh battle's state.
     void setUndoEnabled(bool enabled) { undoEnabled_ = enabled; }
+
+    // ButtonBar1's resting icons, as its 0x503 repaint (004bad20, 4bb2fc..4bb4d5) picks them. The window's
+    // SCRNPART wood comes first (4bb30a..4bb32a); with no unit of the playing side selected
+    // (DAT_005e1730 out of range, 4bb350..4bb374) nothing else is drawn, so the three buttons are bare wood
+    // (nullopt). Otherwise each button gets its normal or disabled MOUSE01 cut from its pre-check's
+    // silent twin: Dig In 004bb8b0, or 004bbbc0 for class 2 with the Engineer's cuts (4bb3c3); Rest
+    // 004bb690; Formation 0045db30 (#274). BattleScreen pushes it before every paint.
+    struct ButtonBar1Art {
+        bool classTwoDigIn = false;
+        bool digIn = false;
+        bool rest = false;
+        bool formation = false;
+        bool operator==(const ButtonBar1Art&) const = default;
+    };
+    void setButtonBar1Art(std::optional<ButtonBar1Art> art) { buttonBar1Art_ = art; }
+    const std::optional<ButtonBar1Art>& buttonBar1Art() const { return buttonBar1Art_; }
 
     // audio_PlayButtonFeedback's (00485090) pressed sprite: the MOUSE01.LBM
     // cut its caller names (00453f70's table) drawn over button `index` in
@@ -572,11 +583,12 @@ private:
     const TerrFxTable* terrFx_ = nullptr;
     const TransFxTable* transFx_ = nullptr;
     bool mouse01Loaded_ = false;
-    IndexedImage mouse01_;  // MOUSE01.LBM (the buttons' pressed cuts)
+    IndexedImage mouse01_;  // MOUSE01.LBM (the buttons' cuts, 00453f70)
     int currentSide_ = 0;             // see setCurrentSide()
     bool undoEnabled_ = false;        // see setUndoEnabled()
     std::optional<int> pressedButton_;  // see setPressedButton()
     bool pressedClassTwoDigIn_ = false;
+    std::optional<ButtonBar1Art> buttonBar1Art_;  // see setButtonBar1Art()
 
     // Round-3 deferred-art promotions -- see load()'s own citation.
     bool confedPortraitLoaded_ = false;

@@ -2813,7 +2813,10 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // Task 11: the real HUD -- needs a live camera for the minimap's
     // viewport-rect math, so it draws only once camera_ is set (matching
     // renderer_'s own guard above; "never half-enters").
-    if (camera_) hud_.render(ctx, fb, model_, *camera_);
+    if (camera_) {
+        hud_.setButtonBar1Art(input_.buttonBar1Art());  // read at paint time, as the mode icon (#274)
+        hud_.render(ctx, fb, model_, *camera_);
+    }
 
     // Stage 6 Task 14: the menu strip (and any open dropdown) paints over the
     // top of the map/HUD, under the modals below. Needs the live font.

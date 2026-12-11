@@ -400,10 +400,13 @@ public:
     // feedback, 00485090): the same-side selection, then the order's own gates (rules
     // checkFormationToggle / checkDigIn / checkRest). Nothing changes. The refusal is silent with no
     // text: each pre-check first calls a silent twin (0045db30 at 45d9d8, 004bb8b0 at 4bb9d9, 004bb690
-    // at 4bb506), so its own 0x66 / 0x71 notices never fire (#272). The button is drawn greyed (#274).
+    // at 4bb506), so its own 0x66 / 0x71 notices never fire (#272).
     OrderResult checkFormationToggle();
     OrderResult checkDigIn();
     OrderResult checkRest();
+    // ButtonBar1's icons from the same three checks (the 0x503 repaint asks the silent twins; #274);
+    // nullopt with no own-side selection.
+    std::optional<BattleHud::ButtonBar1Art> buttonBar1Art();
     // The selected unit when it belongs to the side playing the half (the orders' common gate).
     std::optional<int> ownSideSelection() const;
 

@@ -81,7 +81,9 @@ namespace cwg2 {
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
                                  const StatRollInputs& fatigue);
 // applyFormationToggle's gates alone (no mutation); `costOut` gets the Form cost when they pass. The
-// Formation button asks this before its feedback, the place of 004bad20's pre-check 0045d9c0.
+// Formation button asks this before its feedback, the place of 004bad20's pre-check 0045d9c0, and ButtonBar1's
+// repaint asks it to pick the button's icon (its silent twin 0045db30 at 4bb485). Refused when routed, when
+// the type has no Form Change, when the Form cost is unresolved or below 1, or exceeds MP.
 OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const RuleTables& tables,
                                  int* costOut = nullptr);
 

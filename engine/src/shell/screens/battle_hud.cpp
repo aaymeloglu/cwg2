@@ -302,29 +302,48 @@ constexpr Rect kBbGroupSrc{450, kStripSrcY, kStripBlockW, kButtonStripH};
 constexpr int kLeftSlotX = 3;
 constexpr int kRightSlotX = 450;
 
-// audio_PlayButtonFeedback's (00485090) pressed cuts, MOUSE01.LBM (00453f70; pins-s50-hud.md), 19 rows,
-// colour 0 keyed. `dx` places each over its button's resting icon in the strip blocks above: every normal
-// cut its caller passes is found byte-exact in SCRNPART's strip row at that block offset, top row
-// (re/export/stage50-evidence/hud_cut_match.py). Zoom (7) is cut but the port has no zoom.
-struct PressedCut {
+// The strip buttons' MOUSE01.LBM cuts (00453f70; pins-s50-hud.md, pins-s56-hud.md), 19 rows, colour 0 keyed
+// (none of the cuts below has a keyed pixel). `dx` places each over its button in the strip blocks above:
+// every normal cut is found byte-exact in SCRNPART's strip row at that block offset, top row
+// (re/export/stage50-evidence/hud_cut_match.py), and the original draws each button's cuts, normal, pressed or
+// disabled, at the same window point. Zoom (7) is cut but the port has no zoom.
+struct StripCut {
     int srcX, srcY, w;
     bool turnGroup;  // TurnDisplay's block (kTurnGroupSrc), else the ButtonBar block (kBbGroupSrc)
     int dx;
 };
-constexpr int kPressedCutH = 0x13;
-constexpr std::array<std::optional<PressedCut>, BattleHud::kButtonCount> kPressedCuts = {{
-    PressedCut{0x61, 0x52, 0x24, false, 2},    // 0 Dig In 0x355: 58300b (4baf3e)
-    PressedCut{0x85, 0x52, 0x24, false, 39},   // 1 Rest 0x356: 5815c1 (4bb0e5)
-    PressedCut{0xa9, 0x52, 0x24, false, 76},   // 2 Formation 0x357: 5815c4 (4bb258)
-    PressedCut{0xcd, 0x52, 0x24, false, 113},  // 3 Tent 0x35a: 58300e (0048a110)
-    PressedCut{0xf1, 0x52, 0x24, false, 150},  // 4 Menu 0x359: 58373c (0048a110)
-    std::nullopt,                              // 5 the flag: no button
-    PressedCut{0xeb, 0x101, 0x22, true, 33},   // 6 Undo 0x380: 582110 (4c3fa1)
-    PressedCut{0x10f, 0x101, 0x22, true, 70},  // 7 Zoom 0x37f: 5815c5 (4c3eb3)
-    PressedCut{0x115, 0x52, 0x24, true, 155},  // 8 End Turn 0x367: 5811f1 (4c3e0b)
+constexpr int kStripCutH = 0x13;
+// audio_PlayButtonFeedback's (00485090) pressed cuts.
+constexpr std::array<std::optional<StripCut>, BattleHud::kButtonCount> kPressedCuts = {{
+    StripCut{0x61, 0x52, 0x24, false, 2},    // 0 Dig In 0x355: 58300b (4baf3e)
+    StripCut{0x85, 0x52, 0x24, false, 39},   // 1 Rest 0x356: 5815c1 (4bb0e5)
+    StripCut{0xa9, 0x52, 0x24, false, 76},   // 2 Formation 0x357: 5815c4 (4bb258)
+    StripCut{0xcd, 0x52, 0x24, false, 113},  // 3 Tent 0x35a: 58300e (0048a110)
+    StripCut{0xf1, 0x52, 0x24, false, 150},  // 4 Menu 0x359: 58373c (0048a110)
+    std::nullopt,                            // 5 the flag: no button
+    StripCut{0xeb, 0x101, 0x22, true, 33},   // 6 Undo 0x380: 582110 (4c3fa1)
+    StripCut{0x10f, 0x101, 0x22, true, 70},  // 7 Zoom 0x37f: 5815c5 (4c3eb3)
+    StripCut{0x115, 0x52, 0x24, true, 155},  // 8 End Turn 0x367: 5811f1 (4c3e0b)
 }};
 // Dig In for a class-2 unit: 5812da (4baed9), drawn at the same place.
-constexpr PressedCut kClassTwoDigInCut{0xed, 0x11b, 0x22, false, 2};
+constexpr StripCut kClassTwoDigInCut{0xed, 0x11b, 0x22, false, 2};
+
+// ButtonBar1's resting cuts, [enabled] = {disabled, normal}, as its 0x503 repaint picks them (#274). The window
+// draws them at +3/+0x28/+0x4d, +2 (4bb40a..4bb4a6); the normal cuts' strip offsets put the window's origin one
+// column left of the block and two rows above the strip.
+constexpr StripCut kDigInCuts[2] = {{0x11, 0xcd, 0x22, false, 2}, {0x61, 0x3d, 0x24, false, 2}};  // 582112, 58300f
+constexpr StripCut kClassTwoDigInCuts[2] = {{0xc9, 0x11b, 0x22, false, 2},
+                                            {0x111, 0x11b, 0x22, false, 2}};                       // 5812e5, 5812df
+constexpr StripCut kRestCuts[2] = {{0x35, 0xcd, 0x22, false, 39}, {0x85, 0x3d, 0x24, false, 39}};  // 5815cc, 5815c3
+constexpr StripCut kFormationCuts[2] = {{0x59, 0xcd, 0x22, false, 76},
+                                        {0xa9, 0x3d, 0x24, false, 76}};  // 5812db, 5815c8
+constexpr int kBb1WindowDx = -1, kBb1WindowDy = -2;
+// The window's wood, SCRNPART (cut set 005815d0, 004554b0): DAT_004f2da8 (3, 0x32) 0x6f x 0x17 in phase 0x3a0
+// (side 0's half, ButtonBar1 on the left), else DAT_004f2dc0 (0x1c3, 0x32) 0x72 x 0x17 (4bb2fc..4bb321).
+constexpr Rect kBb1WoodSrc[2] = {{3, 0x32, 0x6f, 0x17}, {0x1c3, 0x32, 0x72, 0x17}};
+// TurnDisplay's disabled Undo, 5812e2 (200, 0xec), drawn by its paint 004c4bb0 when g_UndoSnapshotPending is 0
+// (#274); the normal 583008 is the strip's own art.
+constexpr StripCut kUndoDisabledCut{200, 0xec, 0x22, true, 33};
 
 // Panel body background art (fidelity fix, live-session finding #2: "unit
 // panel body is a solid maroon fill instead of real art"). Pixel-dumped
@@ -416,26 +435,6 @@ Rect clampInside(const Rect& outer, Rect r) {
     r.x = std::clamp(r.x, outer.x, outer.x + outer.w - r.w);
     r.y = std::clamp(r.y, outer.y, outer.y + outer.h - r.h);
     return r;
-}
-
-// Stage 6 Task 8: a "greyed" overlay for the undo button when
-// UndoStack::empty(). No baked disabled-state art exists for SCRNPART.LBM's
-// pre-composed button-strip row (unlike the widget-style dialogs' own
-// ctx.style.drawButtonFace(enabled=false) path -- this HUD strip is a
-// straight sub-blit of the sheet, with no per-button state overlay
-// mechanism to hook), and orders.md's own citation only pins the ORIGINAL's
-// behavior at the boolean level ("the button greys"), not the exact pixel
-// treatment. This punches every other pixel of the button's rect to
-// framebuffer index 0 (background) -- a modest, honestly-labeled
-// placeholder dim effect, not a pinned recreation of the original's own
-// greyed art; Task 15's fidelity pass should replace it if the oracle
-// capture pins the real look.
-void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
-    const int y0 = std::max(0, r.y), y1 = std::min(IndexedFramebuffer::kHeight, r.y + r.h);
-    const int x0 = std::max(0, r.x), x1 = std::min(IndexedFramebuffer::kWidth, r.x + r.w);
-    for (int y = y0; y < y1; ++y) {
-        for (int x = x0 + ((x0 + y) & 1); x < x1; x += 2) fb.putPixel(x, y, 0);
-    }
 }
 
 // Shared shape of the three figurine ladders: tier by inclusive upper bound,
@@ -906,23 +905,36 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
                      kButtonStripY);
     }
 
-    // 00485090's pressed sprite (setPressedButton), over the button's resting icon.
-    if (pressedButton_ && *pressedButton_ >= 0 && *pressedButton_ < kButtonCount && mouse01Loaded_) {
-        const std::optional<PressedCut>& listed = kPressedCuts[size_t(*pressedButton_)];
-        const std::optional<PressedCut> cut =
-            *pressedButton_ == kDigInButtonIndex && pressedClassTwoDigIn_ ? kClassTwoDigInCut : listed;
-        if (cut) {
-            const bool turnOnLeft = currentSide_ == 1;
-            const int slotX = cut->turnGroup == turnOnLeft ? kLeftSlotX : kRightSlotX;
-            blitImageRect(fb, mouse01_, cut->srcX, cut->srcY, cut->w, kPressedCutH, slotX + cut->dx, kButtonStripY,
-                          /*colorKey0=*/true);
+    // The cuts the original's windows paint over their wood (#274; the cut tables above). MOUSE01 missing
+    // leaves the strip's own art.
+    const bool turnOnLeft = currentSide_ == 1;
+    const auto stripSlotX = [&](bool turnGroup) { return turnGroup == turnOnLeft ? kLeftSlotX : kRightSlotX; };
+    const auto drawCut = [&](const StripCut& cut) {
+        blitImageRect(fb, mouse01_, cut.srcX, cut.srcY, cut.w, kStripCutH, stripSlotX(cut.turnGroup) + cut.dx,
+                      kButtonStripY, /*colorKey0=*/true);
+    };
+    if (mouse01Loaded_ && sheetLoaded_) {
+        // ButtonBar1's 0x503 repaint: the window's wood, then, for a selected unit, each button's cut.
+        const Rect& wood = kBb1WoodSrc[currentSide_ == 1 ? 1 : 0];
+        blitImageRect(fb, sheet_, wood.x, wood.y, wood.w, wood.h, stripSlotX(false) + kBb1WindowDx,
+                      kButtonStripY + kBb1WindowDy);
+        if (buttonBar1Art_) {
+            const ButtonBar1Art& art = *buttonBar1Art_;
+            drawCut((art.classTwoDigIn ? kClassTwoDigInCuts : kDigInCuts)[art.digIn ? 1 : 0]);
+            drawCut(kRestCuts[art.rest ? 1 : 0]);
+            drawCut(kFormationCuts[art.formation ? 1 : 0]);
         }
     }
+    // TurnDisplay's paint (004c4bb0): Undo's disabled cut when there is nothing to undo.
+    if (mouse01Loaded_ && !undoEnabled_) drawCut(kUndoDisabledCut);
 
-    // Stage 6 Task 8: undo button greys out when UndoStack::empty() --
-    // see setUndoEnabled's own citation and drawDisabledStipple's honest
-    // placeholder-visual caveat.
-    if (!undoEnabled_) drawDisabledStipple(fb, buttonRect(kUndoButtonIndex, currentSide_));
+    // 00485090's pressed sprite (setPressedButton), over the button's resting icon.
+    if (pressedButton_ && *pressedButton_ >= 0 && *pressedButton_ < kButtonCount && mouse01Loaded_) {
+        const std::optional<StripCut>& listed = kPressedCuts[size_t(*pressedButton_)];
+        const std::optional<StripCut> cut =
+            *pressedButton_ == kDigInButtonIndex && pressedClassTwoDigIn_ ? kClassTwoDigInCut : listed;
+        if (cut) drawCut(*cut);
+    }
 
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
     // Fidelity fix, live-session finding #4 (gold-ink half -- see
