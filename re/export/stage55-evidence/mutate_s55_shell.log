@@ -15,3 +15,7 @@ no-final-drain: killed by screen_manager_test.cpp
 flush-keeps-keys: killed by input_util_test.cpp
 flush-keeps-buttons: killed by input_util_test.cpp
 flush-drops-motion: killed by input_util_test.cpp
+== 2026-12-10 18:07 at b03f321: poll-uses-shell-buttons movie-right-skips
+baseline [stage55]: 12 test cases pass
+poll-uses-shell-buttons: killed by input_util_test.cpp
+movie-right-skips: killed by input_util_test.cpp

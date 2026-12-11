@@ -63,9 +63,18 @@ The phase router `ui_GenericPanelWndProc` (`0042c660`) switches on `g_CurrentPha
   entry drain); (b) `applyPending` discards queued SDL button, key and text events before `exit()` and
   after `enter()` and the music (both drains). Motion is kept so the cursor stays current (the issue's
   ruling); wheel is kept as in the original.
-- Flows checked for an event that must arrive after a phase change: the headless `--play-to-end`/
-  screenshot path calls `applyPending` before each scripted `handleEvent` and never with a request
-  pending; `headless_battle.cpp` drives a BattleScreen directly, not ScreenManager; the menu_flow e2e test
+- Not every port switch is a `0043cce0` call. OPTIONS is a dialog box (`004d6cb0` 0x508 case 1,
+  `DialogBoxParamA(0xbe, ui_OptionsDlgProc)`), and the main menu's load (`004dcee0` case 0x375) runs
+  `004dd9f0` → `004d4f90` and calls `state_ExitPhase` itself, not `0043cce0`. The port drains on its
+  Options and LoadSaveShell switches as on every other (uniform, as the issue asked), so a quick second
+  click on OPTIONS is dropped where the original's dialog would receive it. A loaded save probably reaches
+  `0043cce0` through `save_ReadGameIniSet` (`0040bfa0`) → `state_AdvanceTurnCampaign(0)` (its computed
+  `ChangePhase` at `4bfc9c`); not traced further.
+- Flows checked for an event that must arrive after a phase change: the dev screenshot path (main.cpp's
+  `--screenshot` battle driver with `--end-turn`, `--ai-ticks` and friends) calls `applyPending` before
+  each scripted `handleEvent` and never with a request pending; `--play-to-end` and `--campaign` go
+  through `playBattleToEnd` / `headless_battle.cpp`, which drives a BattleScreen directly, not
+  ScreenManager; the menu_flow e2e test
   and the soak test send a press (plus a release) and then call `applyPending`; the release after a
   phase-changing press is now dropped. The e2e test passes unchanged, and the soak (BULLRUN side 0
   passive, BULLRUN side 1 active, ATLANTA side 0 active, seed 7) logs the same lines before and after

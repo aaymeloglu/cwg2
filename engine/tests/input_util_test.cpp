@@ -88,3 +88,22 @@ TEST_CASE("Stage 55 #294: discardQueuedInput drops queued key and button events 
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     CHECK(left == std::vector<Uint32>{SDL_MOUSEMOTION, SDL_MOUSEWHEEL});
 }
+
+TEST_CASE("Stage 55 #290: pollSkipEvents skips on a left press and not on a right or middle one", "[stage55]") {
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_EVENTS) == 0);
+    SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+    auto pressSkips = [](Uint8 button) {
+        SDL_Event e{};
+        e.type = SDL_MOUSEBUTTONDOWN;
+        e.button.button = button;
+        REQUIRE(SDL_PushEvent(&e) == 1);
+        bool quit = false;
+        const bool skip = pollSkipEvents(quit);
+        CHECK_FALSE(quit);
+        return skip;
+    };
+    CHECK_FALSE(pressSkips(SDL_BUTTON_RIGHT));
+    CHECK_FALSE(pressSkips(SDL_BUTTON_MIDDLE));
+    CHECK(pressSkips(SDL_BUTTON_LEFT));
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
+}

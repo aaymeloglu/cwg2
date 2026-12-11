@@ -121,7 +121,9 @@ copied from skeleton.md:
 0x100..0x108 (keys and WM_CHAR), at most 51 each. The wheel (0x20a) survives. The net packet paths
 `0047d650` and `0047e270` drain the same way. Port: `ScreenManager` drops buttons, keys and text while a
 phase request is pending and calls `discardQueuedInput` before `exit()` and after `enter()`; motion is
-kept so the cursor stays current. In-battle phases that the port runs as BattleScreen overlays (the turn
+kept so the cursor stays current. The port drains on every switch, including Options (a dialog box in
+the original, `004d6cb0` 0x508 case 1) and the shell load screen (`004dd9f0`/`004d4f90`, no `0043cce0`).
+In-battle phases that the port runs as BattleScreen overlays (the turn
 halves 0x3a0/0x3a1, the tent, the reports) are not covered. Pins:
 `re/export/stage55-evidence/pins-s55-shell.md` §3.
 

@@ -28,6 +28,7 @@ MUTANTS = {
     "campaign-right-acts": (T, [(CAMP, "MouseDown && !e.rightButton) {", "MouseDown) {")]),
     "loadsave-right-acts": (T, [(LOAD, "MouseDown && !e.rightButton) onClick", "MouseDown) onClick")]),
     "movie-right-skips": (T, [(UTIL, "return sdlButton == SDL_BUTTON_LEFT; }", "return sdlButton == SDL_BUTTON_LEFT || sdlButton == SDL_BUTTON_RIGHT; }")]),
+    "poll-uses-shell-buttons": (T, [(UTIL, "if (isMovieSkipButton(e.button.button)) skip = true;", "if (isShellMouseButton(e.button.button)) skip = true;")]),
     # #294: the pending drop, the two drains, the flush ranges
     "no-pending-drop": (T, [(MGR, PENDING, "")]),
     "pending-drops-motion": (T, [(MGR, PENDING, "    if (hasPending_ && e.type != UiEvent::MouseWheel) return;\n")]),
