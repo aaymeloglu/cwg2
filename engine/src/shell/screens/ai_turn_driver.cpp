@@ -40,10 +40,17 @@ bool selectsBeforeChecks(int action) {
     }
 }
 
-// ai_DrlExecuteOrder 00475b00 sends actions 6/7/9/0xa (475b6f..475ba0), and action 3 for type classes
-// 2/3/4/5/6/0xb/0xc (475ba6..475bce), to ai_DrlRedirectOrder 00436230, whose routed rewrite (436274) comes
-// before any selectable test. The port's kAttackNearbyTarget (6) and kMoveToScoredHex (9) carry the
-// original's own action numbers.
+bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
+    if (hexId < 0) return false;
+    for (int idx : state.unitsAt(hexId)) {
+        const BattleUnit* u = liveUnit(state, idx);
+        if (u && u->side != mySide) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 bool redirectsBeforeSelectable(int action, int unitClass) {
     switch (action) {
         case 6: case 7: case 9: case 0xa:
@@ -59,17 +66,6 @@ bool redirectsBeforeSelectable(int action, int unitClass) {
             return false;
     }
 }
-
-bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
-    if (hexId < 0) return false;
-    for (int idx : state.unitsAt(hexId)) {
-        const BattleUnit* u = liveUnit(state, idx);
-        if (u && u->side != mySide) return true;
-    }
-    return false;
-}
-
-}  // namespace
 
 std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
                                      int maxDist, int tieHex) {

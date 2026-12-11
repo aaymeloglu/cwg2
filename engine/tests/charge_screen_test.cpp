@@ -1364,8 +1364,8 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer says YES when the charge i
 }
 
 TEST_CASE("#302 DEVIATION [RE 00477660 case 0x70, 4777ab]: the AI auto-answer reads the attacker's own "
-         "side's pool, not the Confederate one the original reads for either side, and not a stale global "
-         "(deviations.md row 33)", "[stage57]") {
+         "side's pool, not the Confederate one the original reads for either side (deviations.md row 33)",
+         "[stage57]") {
     for (const bool ownPoolRich : {false, true}) {
         CAPTURE(ownPoolRich);
         Harness h(kWeaponText, kUnitTypeTextWithCharge);
