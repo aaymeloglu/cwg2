@@ -385,7 +385,8 @@ void LoadSaveShellScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // Press-fire (MouseDown), matching the select screens: list selection wants
     // press semantics and the plates draw no pressed state yet. TODO(fidelity,
     // Task 22): depress the plates and fire on release.
-    if (e.type == UiEvent::MouseDown) onClick(ctx, e.x, e.y);
+    // ui_LoadSaveWndProc 004d4580 acts only through ui.c widgets (00447d60), left button only (#290).
+    if (e.type == UiEvent::MouseDown && !e.rightButton) onClick(ctx, e.x, e.y);
 }
 
 void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {

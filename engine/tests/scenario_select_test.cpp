@@ -518,3 +518,20 @@ TEST_CASE("corpus: selecting a battle loads its .OVW preview", "[corpus]") {
     IndexedFramebuffer fb;
     REQUIRE_NOTHROW(s.render(ctx, fb));  // .OVW decode + blit doesn't throw
 }
+
+TEST_CASE("Stage 55 #290: a right press on BACK or OPTIONS does nothing (004d6cb0's widgets, 0x201 only)",
+          "[stage55]") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+    rec.lastRequested.reset();
+    for (int id : {kBtnBack, kBtnOptions}) {
+        const Rect r = ScenarioSelectScreen::buttonRect(id);
+        s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2, /*right=*/true));
+    }
+    CHECK_FALSE(rec.lastRequested.has_value());
+    clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnBack));
+    CHECK(rec.lastRequested == GamePhase::MainMenu);
+}

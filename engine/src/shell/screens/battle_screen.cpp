@@ -1265,13 +1265,27 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     return input;
 }
 
-void BattleScreen::playCombatClips(AppContext& ctx, const AttackResult& result) {
+void BattleScreen::playCombatClips(AppContext& ctx, const AttackResult& result, double holdSeconds) {
     if (!ctx.playClip) return;  // headless/tests -- the seam's own null-safe contract (screen.h)
     const CombatPresentationInput input = buildCombatPresentationInput(ctx, result);
     const std::vector<PresentationStep> steps = buildCombatPresentation(input, videoTable_, variantRng_);
-    for (const PresentationStep& step : steps) {
-        if (step.kind == PresentationStepKind::kClip) ctx.playClip(step.clipFilename);
-    }
+    const auto isClip = [](const PresentationStep& step) { return step.kind == PresentationStepKind::kClip; };
+    // 00404260 enters video mode (and so stops every sound) only when clips are on; with them off the queue is
+    // empty here and nothing is stopped. 00404260 enters before it tests the queue count, so with clips on an
+    // empty queue would stop every sound and, never reaching video_ExitVideoMode (004040f0), leave the music
+    // paused. That is unreachable with the shipped VIDEO.TXT and WEAPON.TXT (presentation_test.cpp's corpus
+    // case): every wrapper's unconditional lookups hit, and no HQ weapon has a Range above 0.
+    if (std::none_of(steps.begin(), steps.end(), isClip)) return;
+    // What the original sounds before the wrapper tail plays the queue (presentAttackResult's holdSeconds: the
+    // snapped walks' Rout voices, 00490430's fire and impact, an approach walk) gets that long first.
+    // Port bound: the frame on screen during the hold is the last one drawn.
+    if (holdSeconds > 0 && ctx.holdAudio) ctx.holdAudio(holdSeconds);
+    // video_EnterVideoMode (00403aa0) 403d37: audio_StopSfxAll as the clip queue starts. Whatever is left of
+    // the Attack voice (finalizeAttack) is cut here and does not resume after the clips (004040f0 resumes
+    // only the music).
+    if (ctx.sfx) ctx.sfx->stopAll();
+    for (const PresentationStep& step : steps)
+        if (isClip(step)) ctx.playClip(step.clipFilename);
 }
 
 void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& result) {
@@ -1341,9 +1355,23 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
     // path has more than one entry (45c37f: a move to another hex). 0044d710 has no centre before the walk.
     // Port bound: across several defender slots the moves come before the flights, not interleaved per slot.
-    for (const RetreatMove& move : result.retreatMoves) presentFleeWalk(move.unitIdx, move.hexes);
-    presentRoutFlights(result.routFlights);
-    playCombatClips(ctx, result);
+    double holdSeconds = 0;
+    for (const RetreatMove& move : result.retreatMoves)
+        holdSeconds = std::max(holdSeconds, presentFleeWalk(move.unitIdx, move.hexes));
+    holdSeconds = std::max(holdSeconds, presentRoutFlights(result.routFlights));
+    // 00416c10 sends every attack with weapon Range > 1 (416c48..416c52) through 00490430, whose accepted
+    // arm (code 0, 490875) plays the Attack voice (4909b5), waits 00485680(300) (490a24), plays the shell
+    // impact (490b84) and waits 300 again (490bc1), before 0048e740's tail reaches 00404260. A Yes to the
+    // counter-battery question 0x6b ([0x4f9ee4], 490e4d) adds a second pair (490f9b..4911c7); the port asks no
+    // such question (#11), so it holds for the one pair. Port bounds: the impact voice starts with the Attack
+    // voice (finalizeAttack), not 300 ms after it, and the shell sprite is not drawn.
+    if (result.dispatch == CombatDispatch::kRangedMutual) holdSeconds = std::max(holdSeconds, kRangedFireSeconds);
+    // An approach walk still in flight (#299: the port animates it after the attack): the original walks it,
+    // Movement voice and all, before the attack, so its remaining bound joins the hold.
+    if (moveAnim_)
+        holdSeconds = std::max(holdSeconds, double(moveAnim_->path.size() - moveAnim_->step) * kMoveStepSeconds -
+                                                moveAnim_->elapsed);
+    playCombatClips(ctx, result, holdSeconds);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
     // Attacker-fires clip only; 00462190/0048f7a0 (Morale/VPs, after-combat
     // report) both need a defender, so nothing is queued.
@@ -1577,7 +1605,8 @@ void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {
     if (col < vis.colLo || col > vis.colHi || row < vis.rowLo || row > vis.rowHi) centerCameraOnHex(hexId);
 }
 
-void BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
+double BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
+    double longest = 0;
     for (const RoutFlight& f : flights) {
         // The early delete and the no-path removal have no camera or voice of their own (pins-rout-body.md
         // §5); only the flight does.
@@ -1586,11 +1615,12 @@ void BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
         centerCameraOnHex(f.fromHexId);
         // 497d45..497d68: the executor runs only for a stop hex that is neither 99999 nor the unit's own.
         if (f.stopHexId == kNoFleeTarget || f.stopHexId == f.fromHexId) continue;
-        presentFleeWalk(f.unitIdx, f.hexes);
+        longest = std::max(longest, presentFleeWalk(f.unitIdx, f.hexes));
     }
+    return longest;
 }
 
-void BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
+double BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
     // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit is
     // visible (004b79b0; every unit is, in the port's no-fog model). It loops until 45cb64 ends it with the
     // walk, which the port bounds at the stepped hexes (startWalkVoice).
@@ -1603,6 +1633,7 @@ void BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
     // 00451d30 and the 004b79b0 fog test; no fleeing or retreat-mode gate, #260). The port snaps the walk
     // rather than animating it, so the re-centres run back to back.
     for (const int hexId : hexes) recenterCameraIfHexOutsideViewport(hexId);
+    return double(hexes.size()) * kMoveStepSeconds;
 }
 
 void BattleScreen::endMoveAnimation() {

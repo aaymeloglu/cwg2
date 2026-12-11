@@ -126,7 +126,9 @@ void CommandTentScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         route(ctx, TentHotspot::kReturn);  // Escape = back to the game
         return;
     }
-    if (e.type == UiEvent::MouseDown) route(ctx, hitTest(e.x, e.y));
+    // The hotspots are ui.c widgets (004caeb0 calls 00447d60 first, then acts on their 0x508 commands),
+    // which take the left button only: a right press does nothing (#290).
+    if (e.type == UiEvent::MouseDown && !e.rightButton) route(ctx, hitTest(e.x, e.y));
 }
 
 void CommandTentScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {

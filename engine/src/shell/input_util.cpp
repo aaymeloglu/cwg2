@@ -25,6 +25,8 @@ bool isAdvanceKey(int sdlKeycode, bool isRepeat) {
 
 bool isShellMouseButton(int sdlButton) { return sdlButton == SDL_BUTTON_LEFT || sdlButton == SDL_BUTTON_RIGHT; }
 
+bool isMovieSkipButton(int sdlButton) { return sdlButton == SDL_BUTTON_LEFT; }
+
 std::optional<UiEvent> mouseButtonEvent(bool down, int sdlButton, int x, int y, int clicks) {
     if (!isShellMouseButton(sdlButton)) return std::nullopt;
     const bool right = sdlButton == SDL_BUTTON_RIGHT;
@@ -32,6 +34,12 @@ std::optional<UiEvent> mouseButtonEvent(bool down, int sdlButton, int x, int y, 
     UiEvent ev = UiEvent::mouseDown(x, y, right);
     ev.isDouble = clicks >= 2;
     return ev;
+}
+
+void discardQueuedInput() {
+    SDL_PumpEvents();  // SDL_FlushEvents removes only what is already queued
+    SDL_FlushEvents(SDL_KEYDOWN, SDL_TEXTINPUT);
+    SDL_FlushEvents(SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP);
 }
 
 bool pollSkipEvents(bool& quitRequested) {
@@ -49,8 +57,7 @@ bool pollSkipEvents(bool& quitRequested) {
                 if (isAdvanceKey(e.key.keysym.sym, e.key.repeat)) skip = true;
                 break;
             case SDL_MOUSEBUTTONDOWN:
-                // Middle and X presses are dropped as in the app loop (mouseButtonEvent).
-                if (isShellMouseButton(e.button.button)) skip = true;
+                if (isMovieSkipButton(e.button.button)) skip = true;
                 break;
             default:
                 break;

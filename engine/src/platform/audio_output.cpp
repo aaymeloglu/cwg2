@@ -36,6 +36,8 @@ void AudioOutput::queue(const uint8_t* data, size_t bytes) {
 
 size_t AudioOutput::queuedBytes() const { return SDL_GetQueuedAudioSize(dev_); }
 
+void AudioOutput::clearQueued() { SDL_ClearQueuedAudio(dev_); }
+
 void AudioOutput::pause(bool paused) { SDL_PauseAudioDevice(dev_, paused ? 1 : 0); }
 
 }  // namespace cwg2::sdl

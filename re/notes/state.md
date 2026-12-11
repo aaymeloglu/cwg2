@@ -100,6 +100,7 @@ copied from skeleton.md:
         ▼
   state_ChangePhase (0043cce0)  ◄──────────────── 39 call sites (Task 22
         │   the phase-transition hub:            callgraph recount; was "~38")
+        ├─ drain queued input (00486e70, 00486e30)
         ├─ state_ExitPhase (0043cf70)          tear down old phase resources
         ├─ g_CurrentPhase = new                (also written at 0043ce90)
         ├─ audio_PlayMusicId(set) (004aff50)        install phase's mouse-click areas
@@ -107,11 +108,24 @@ copied from skeleton.md:
                  ├─ ui_RegisterUiWindows (00440270, ui lane)
                  ├─ state_BuildPhaseControls (0043d060)   per-phase click regions + rects
                  └─ FUN_0043ffe0 / FUN_0043fec0            per-phase setup helpers
+        └─ drain queued input again (43cded, 43cdf2)
 
   TURN ADVANCE (0x3a0 ⇄ 0x3a1, rotate side, bump turn, reload map, → state_ChangePhase)
      state_AdvanceTurnLocal    (004c4050)   local/hotseat: side 0/1, idx % 0x1d
      state_AdvanceTurnCampaign (004bf710)   campaign/net:  side from g_ScenFirstPlayer (004ec188), idx % g_NumTurns
 ```
+
+**Input drain (Stage 55, #294).** `0043cce0` discards queued input on entry, before `state_ExitPhase`
+(`43cce6`, `43cceb`), and again after the new phase's setup and music (`43cded`, `43cdf2`):
+`00486e70` PeekMessage-removes 0x200..0x209 (moves and every button press and release) and `00486e30`
+0x100..0x108 (keys and WM_CHAR), at most 51 each. The wheel (0x20a) survives. The net packet paths
+`0047d650` and `0047e270` drain the same way. Port: `ScreenManager` drops buttons, keys and text while a
+phase request is pending and calls `discardQueuedInput` before `exit()` and after `enter()`; motion is
+kept so the cursor stays current. The port drains on every switch, including Options (a dialog box in
+the original, `004d6cb0` 0x508 case 1) and the shell load screen (`004dd9f0`/`004d4f90`, no `0043cce0`).
+In-battle phases that the port runs as BattleScreen overlays (the turn
+halves 0x3a0/0x3a1, the tent, the reports) are not covered. Pins:
+`re/export/stage55-evidence/pins-s55-shell.md` §3.
 
 **ADDED (Stage 6 Task 2) — end-turn is order-queue-dispatched, not a direct
 call.** The player-facing END TURN button (TurnDisplay strip hit-area

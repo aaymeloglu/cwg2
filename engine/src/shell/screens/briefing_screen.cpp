@@ -403,7 +403,9 @@ void BriefingScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
-    if (e.type != UiEvent::MouseDown) return;
+    // 00449030's scroll arrow and START are ui.c widgets (00447d60, then 0x508 commands 2 and 3), which
+    // take the left button only: a right press does nothing (#290).
+    if (e.type != UiEvent::MouseDown || e.rightButton) return;
 
     if (kScrollRect.contains(e.x, e.y)) {
         // One line per click -- FUN_00449030's own WM_COMMAND wParam==2
