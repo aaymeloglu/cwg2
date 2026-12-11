@@ -9,6 +9,7 @@
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
 #include "shell/screen.h"
+#include "shell/screens/battle_title.h"
 #include "ui/widget.h"
 #include "ui/wood_style.h"
 
@@ -31,6 +32,9 @@ public:
     explicit BriefingScreen(BattleModel model);
 
     GamePhase phase() const override { return GamePhase::Briefing; }
+    std::string windowTitle(AppContext& ctx) override {
+        return title_.format(ctx.paths, model_);
+    }
     void enter(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void render(AppContext&, IndexedFramebuffer&) override;
@@ -98,6 +102,7 @@ private:
     int maxScrollLine(const AppContext&) const;
     void clampScroll(const AppContext&);
 
+    BattleTitle title_;
     BattleModel model_;
     Shown shown_;  // chosen in enter()
     bool started_ = false;

@@ -197,6 +197,8 @@ inline const FontAtlas* preferMenuFont(const AppContext& ctx) {
 // SpriteCursor::frameForCursorId (g_CursorShapeDefs).
 class Screen {
 public:
+    static constexpr const char* kDefaultTitle = "Civil War Generals II";  // 004c4860, string 376
+    virtual std::string windowTitle(AppContext&) { return kDefaultTitle; }
     virtual ~Screen() = default;
     virtual GamePhase phase() const = 0;
     // enter() loads backgrounds, patches the palette, resolves style colors,

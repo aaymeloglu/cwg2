@@ -585,6 +585,7 @@ void BattleScreen::openCasualtyReport(AppContext& ctx, OverlayTransition returnT
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
     ReportInputs in = buildReportInputs(ReportMode::kMidBattle, totalTurns);
     const TurnDateText ending = turnDateText(ctx.paths, model_.set.info, totalTurns);
+    in.title = title_.format(ctx.paths, model_);
     in.endingTime = ending.time;
     in.endingDate = ending.date;
     auto rep = std::make_unique<ReportScreen>(std::move(in));
@@ -617,6 +618,7 @@ void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
     // stock's year is the current turn's. Side and money key on g_CampaignSideFlag (4cc30c, 4cdf71,
     // 4cf5bf; pins-s48-shell.md §2): the current player in hotseat (#253).
     ArmoryMidBattle in;
+    in.scenarioName = model_.set.info.fullName;
     in.orgs = model_.set.roster.orgs;
     rebuildFightFlags(in.orgs, model_.state, model_.state.scenarioLevel);
     recordMidBattleDeletes(in.orgs, model_.state);  // 0046c670's 004ae1d0 since the load

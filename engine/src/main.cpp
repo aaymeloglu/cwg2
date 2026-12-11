@@ -977,7 +977,8 @@ int main(int argc, char** argv) {
         // Leave headroom for the menu bar and dock (matches the demo tweak).
         if (scale > 1 && IndexedFramebuffer::kHeight * scale > dm.h * 9 / 10) --scale;
 
-        auto window = cwg2::sdl::createWindow("Civil War General 2",
+        std::string windowTitle = cwg2::Screen::kDefaultTitle;
+        auto window = cwg2::sdl::createWindow(windowTitle.c_str(),
                                               IndexedFramebuffer::kWidth * scale,
                                               IndexedFramebuffer::kHeight * scale);
         auto renderer = cwg2::sdl::createRenderer(window.get());
@@ -1290,6 +1291,14 @@ int main(int argc, char** argv) {
 
             screens.applyPending(ctx);
             screens.render(ctx, fb);
+
+            if (auto* screen = screens.current()) {
+                const std::string title = screen->windowTitle(ctx);
+                if (title != windowTitle) {
+                    SDL_SetWindowTitle(window.get(), title.c_str());
+                    windowTitle = title;
+                }
+            }
 
             // Cursor drawn LAST, at the last remapped mouse position.
             if (ctx.cursor) ctx.cursor->draw(fb, mouseX, mouseY);

@@ -105,6 +105,7 @@ struct ArmoryCalls {
 // f24 the opener rebuilt (rebuildFightFlags), the live battle for the leader rows, this battle's
 // captured weapon cost so far, the current turn's year, and the human side.
 struct ArmoryMidBattle {
+    std::string scenarioName;
     std::vector<OrgRecord> orgs;
     const BattleState* state = nullptr;
     int money = 0;
@@ -127,6 +128,7 @@ public:
     void setOnDone(std::function<void(AppContext&)> cb) { onDone_ = std::move(cb); }
     void setCalls(ArmoryCalls calls) { calls_ = std::move(calls); }
 
+    std::string windowTitle(AppContext&) override;
     GamePhase phase() const override { return midBattle_ ? GamePhase::Battle : GamePhase::Armory; }
     void enter(AppContext&) override;
     void exit(AppContext&) override;

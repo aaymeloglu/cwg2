@@ -223,6 +223,13 @@ ArmoryScreen::ArmoryScreen(ArmoryMidBattle inputs) : midBattle_(true), mid_(std:
 
 std::unique_ptr<Screen> makeArmoryScreen(const AppContext&) { return std::make_unique<ArmoryScreen>(); }
 
+std::string ArmoryScreen::windowTitle(AppContext& ctx) {
+    const auto s = sources(ctx);
+    if (!s.money) return kDefaultTitle;
+    const auto& name = ctx.campaign ? ctx.campaign->info.fullName : mid_.scenarioName;
+    return "Civil War Generals II     " + name + "    Army Supply = " + std::to_string(*s.money);
+}
+
 ArmoryScreen::Sources ArmoryScreen::sources(AppContext& ctx) {
     Sources s;
     s.orgs = &noOrgs_;
