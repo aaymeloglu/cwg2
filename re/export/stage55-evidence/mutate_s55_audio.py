@@ -14,7 +14,7 @@ BATTLE = "engine/src/shell/screens/battle_screen.cpp"
 F = "[stage55],[stage53]"
 
 STARTSTOP = "    stop(wavName);  // 004af510 4af545: 004af5f0 before the slot is taken\n"
-STOPALL_BODY = "void SfxPlayer::stopAll() {\n    for (Voice& v : voices_) v = Voice{};\n}\n"
+STOPALL_BODY = "void SfxPlayer::stopAll() {\n    for (Voice& v : voices_) v = Voice{};\n"
 HOLD = "    if (walkSeconds > 0 && ctx.holdAudio) ctx.holdAudio(walkSeconds);\n"
 STOPALL = "    if (ctx.sfx) ctx.sfx->stopAll();\n"
 NOCLIP = "    if (std::none_of(steps.begin(), steps.end(), isClip)) return;\n"
@@ -26,7 +26,7 @@ MUTANTS = {
     "start-no-stop": (F, [(SFX, STARTSTOP, "")]),
     "start-stops-only-loops": (F, [(SFX, STARTSTOP, "    if (loop) stop(wavName);\n")]),
     # #300: 00403aa0 403d37 (audio_StopSfxAll), the walks before 00404260, 00404260's clips-on gate
-    "stopall-empty": (F, [(SFX, STOPALL_BODY, "void SfxPlayer::stopAll() {}\n")]),
+    "stopall-empty": (F, [(SFX, STOPALL_BODY, "void SfxPlayer::stopAll() {\n")]),
     "no-stopall": (F, [(BATTLE, STOPALL, "")]),
     "stopall-before-hold": (F, [(BATTLE, HOLD, STOPALL + HOLD)]),
     "no-hold": (F, [(BATTLE, HOLD, "")]),

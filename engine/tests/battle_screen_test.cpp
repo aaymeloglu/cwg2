@@ -1481,8 +1481,8 @@ TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat c
     CHECK(s.turnModalOpen());  // the clip callback returned BEFORE this modal opened (presentAttackResult's own order)
 }
 
-TEST_CASE("#300: a snapped retreat's and flight's Rout voices sound before the clips, and the clip queue ends "
-          "every sound [RE 45c3f3..45cb64 before 00404260; 00403aa0 403d37 -> 004af7b0]",
+TEST_CASE("#300: the clip queue first holds for the longest snapped retreat or flight walk, then ends every "
+          "sound [RE 45c3f3..45cb64 before 00404260; 00403aa0 403d37 -> 004af7b0]",
           "[stage55]") {
     Harness h;
     SfxPlayer sfx(std::filesystem::path{});  // no device: voices are started through the test seam

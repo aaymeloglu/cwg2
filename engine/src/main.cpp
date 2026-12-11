@@ -1117,12 +1117,18 @@ int main(int argc, char** argv) {
 
         // The hold before a clip queue (#300, screen.h): the music and SFX
         // keep pumping, at the main loop's own pump order, while nothing is
-        // drawn.
+        // drawn. Its length is the longest snapped walk's stepped hexes x
+        // kMoveStepSeconds (0.075 s), so it is bounded by a flight's MP and
+        // the retreat budget of 30. SDL_PumpEvents keeps the window
+        // responsive but reads no event. Port bound: a click during the hold
+        // stays queued, and the first clip's pollSkipEvents takes it as a
+        // skip of that clip.
         ctx.holdAudio = [&music, &sfx](double seconds) {
             const Uint64 end = SDL_GetTicks64() + Uint64(std::max(0.0, seconds) * 1000.0);
             while (SDL_GetTicks64() < end) {
                 music.pump();
                 sfx.pump();
+                SDL_PumpEvents();
                 SDL_Delay(5);
             }
         };

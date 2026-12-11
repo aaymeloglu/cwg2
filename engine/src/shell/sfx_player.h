@@ -64,12 +64,13 @@ public:
     // (0045c1e0 45c3e8): ends `wavName`'s voices first, as play() does, then repeats it until stop(wavName),
     // or for at most `maxSeconds` when given.
     void playLooped(const std::string& wavName, std::optional<double> maxSeconds = std::nullopt);
-    // 004af5f0: ends every voice playing `wavName`. Port bound: the original keys slots by SOUNDFX row id; the
+    // 004af5f0: ends every voice playing `wavName`; up to ~0.1 s already mixed into the device queue still
+    // plays out (stopAll clears it; a per-name clear would cut the other voices too). Port bound: the original keys slots by SOUNDFX row id; the
     // port keys them by filename, so rows sharing a file (21 files do, e.g. HQ_Mv.wav for 2001..2004) count as
     // one here, and a start of one cuts a copy of another.
     void stop(const std::string& wavName);
-    // 004af7b0 -> 004af630 (audio_StopSfxAll): ends every voice. video_EnterVideoMode (00403aa0) calls it as
-    // a clip queue starts (403d37).
+    // 004af7b0 -> 004af630 (audio_StopSfxAll): ends every voice and drops the device's queued audio.
+    // video_EnterVideoMode (00403aa0) calls it as a clip queue starts (403d37).
     void stopAll();
     void pump();  // call once per frame: mix active voices into the device queue
     void setEnabled(bool on);

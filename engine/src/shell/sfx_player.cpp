@@ -174,6 +174,10 @@ void SfxPlayer::stop(const std::string& wavName) {
 
 void SfxPlayer::stopAll() {
     for (Voice& v : voices_) v = Voice{};
+    // AIL_end_sample is immediate; up to ~0.1 s of mixed audio (pump's window) would still sound from the
+    // device queue, so it is dropped too. Only here: the queue is one mix of every voice, so the per-name
+    // stop() cannot clear it without cutting the other voices; it leaves that tail to play out.
+    if (out_) out_->clearQueued();
 }
 
 std::vector<uint8_t> SfxPlayer::takeLooped(const std::vector<uint8_t>& samples, std::size_t& cursor,
