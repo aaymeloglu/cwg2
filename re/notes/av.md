@@ -522,9 +522,16 @@ exact contract the port must mirror:
 - `audio_PauseMusic` + `audio_StopSfxAll` on enter (`403d32`, `403d37`; `004af7b0` jumps to
   `004af630`, which ends all 4 slots); `audio_ResumeMusic` on exit, which restarts no sample. So the Attack
   voice is cut as the clip queue starts, and the walks inside the wrapper (retreat moves, flights) finish,
-  Rout voice and all, before it. `00404260` enters video mode only when clips are on. Port (Stage 55, #300):
-  `BattleScreen::playCombatClips`, when a clip will play, holds for the longest snapped walk's bound
-  (`AppContext::holdAudio`, the audio pumping, nothing drawn), then `SfxPlayer::stopAll`, then the clips.
+  Rout voice and all, before it. For a Range > 1 attack `00490430` (from `00416c10`, 416c89) plays the
+  Attack voice, waits 300 ms (`00485680`), plays the shell impact, waits 300 ms (4909b5..490bc1), and a second
+  pair on a Yes to the counter-battery question 0x6b (`[0x4f9ee4]`, 490f9b..4911c7), all before `0048e740`'s
+  tail. `00404260` enters video mode only when clips are on, but before it tests the queue count; an empty
+  queue is unreachable with the shipped VIDEO.TXT and WEAPON.TXT. Port (Stage 55, #300):
+  `BattleScreen::playCombatClips`, when a clip will play, holds (`AppContext::holdAudio`, the audio pumping,
+  nothing drawn) for the longest of the snapped walks' bound, 0.6 s for a Range > 1 attack (no 0x6b in the
+  port, #11) and an approach walk still in flight, then `SfxPlayer::stopAll`, then the clips. Port bounds: the
+  impact voice starts with the Attack voice, the shell sprite is not drawn, and a left press or an advance key
+  during the hold stays queued and skips the first clip. Pins: `re/export/stage55-evidence/pins-s55-audio.md`.
 
 **`video_PlaySmkFile` (`00403d50`) — render position and click-skip**: the
 clip plays at its **native resolution, centered, unscaled** —

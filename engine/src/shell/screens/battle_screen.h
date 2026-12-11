@@ -878,11 +878,12 @@ private:
     // (headless/tests -- the seam's own null-safe contract, screen.h's
     // citation) -- every call site must still be reachable without a
     // renderer for the existing headless test suite to stay green.
-    // `walkSeconds` is the longest snapped walk of this attack (presentFleeWalk): the original's walks run
-    // before the wrapper tail's video_PlayQueuedClips (00404260), so when a clip will play the port first
-    // holds that long with the audio pumping (ctx.holdAudio), and then ends every sound, as
-    // video_EnterVideoMode does (403d37, audio_StopSfxAll), before the first clip (#300).
-    void playCombatClips(AppContext& ctx, const AttackResult& result, double walkSeconds);
+    // `holdSeconds` is how long the original sounds before the wrapper tail's video_PlayQueuedClips (00404260):
+    // the longest snapped walk (presentFleeWalk), 00490430's fire-and-impact delays for a Range > 1 attack
+    // (kRangedFireSeconds), an approach walk still in flight. When a clip will play the port first holds that
+    // long with the audio pumping (ctx.holdAudio), then ends every sound, as video_EnterVideoMode does (403d37,
+    // audio_StopSfxAll), before the first clip (#300).
+    void playCombatClips(AppContext& ctx, const AttackResult& result, double holdSeconds);
 
     BattleModel model_;
     // Stage 9 Task 4: see BattleScreenTestApi::currentSaveNameForTest --

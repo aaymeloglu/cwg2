@@ -15,11 +15,13 @@ F = "[stage55],[stage53]"
 
 STARTSTOP = "    stop(wavName);  // 004af510 4af545: 004af5f0 before the slot is taken\n"
 STOPALL_BODY = "void SfxPlayer::stopAll() {\n    for (Voice& v : voices_) v = Voice{};\n"
-HOLD = "    if (walkSeconds > 0 && ctx.holdAudio) ctx.holdAudio(walkSeconds);\n"
+HOLD = "    if (holdSeconds > 0 && ctx.holdAudio) ctx.holdAudio(holdSeconds);\n"
 STOPALL = "    if (ctx.sfx) ctx.sfx->stopAll();\n"
 NOCLIP = "    if (std::none_of(steps.begin(), steps.end(), isClip)) return;\n"
-FLIGHTS = "    walkSeconds = std::max(walkSeconds, presentRoutFlights(result.routFlights));\n"
-MOVES = "        walkSeconds = std::max(walkSeconds, presentFleeWalk(move.unitIdx, move.hexes));\n"
+FLIGHTS = "    holdSeconds = std::max(holdSeconds, presentRoutFlights(result.routFlights));\n"
+MOVES = "        holdSeconds = std::max(holdSeconds, presentFleeWalk(move.unitIdx, move.hexes));\n"
+RANGED = "    if (result.dispatch == CombatDispatch::kRangedMutual) holdSeconds = std::max(holdSeconds, kRangedFireSeconds);\n"
+APPROACH = "    if (moveAnim_)\n        holdSeconds = std::max("
 
 MUTANTS = {
     # #298: 004af510's 004af5f0 call (4af545)
@@ -30,10 +32,15 @@ MUTANTS = {
     "no-stopall": (F, [(BATTLE, STOPALL, "")]),
     "stopall-before-hold": (F, [(BATTLE, HOLD, STOPALL + HOLD)]),
     "no-hold": (F, [(BATTLE, HOLD, "")]),
-    "hold-sums-walks": (F, [(BATTLE, FLIGHTS, "    walkSeconds += presentRoutFlights(result.routFlights);\n")]),
+    "hold-sums-walks": (F, [(BATTLE, FLIGHTS, "    holdSeconds += presentRoutFlights(result.routFlights);\n")]),
     "hold-ignores-flights": (F, [(BATTLE, FLIGHTS, "    presentRoutFlights(result.routFlights);\n")]),
     "hold-ignores-moves": (F, [(BATTLE, MOVES, "        presentFleeWalk(move.unitIdx, move.hexes);\n")]),
     "stops-with-clips-off": (F, [(BATTLE, NOCLIP, "")]),
+    # Whole-stage audit: 00490430's 3 / 300 / 7 / 300 (4909b5..490bc1) and the approach walk (#299)
+    "no-ranged-hold": (F, [(BATTLE, RANGED, "")]),
+    "ranged-hold-any-dispatch": (F, [(BATTLE, RANGED, RANGED.replace("result.dispatch == CombatDispatch::kRangedMutual", "true"))]),
+    "ranged-hold-one-delay": (F, [(BATTLE, RANGED, RANGED.replace("kRangedFireSeconds", "kRangedFireSeconds / 2"))]),
+    "no-approach-hold": (F, [(BATTLE, APPROACH, "    if (false)\n        holdSeconds = std::max(")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

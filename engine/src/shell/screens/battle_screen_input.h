@@ -39,6 +39,9 @@ class CombatLog;  // Stage 8 W1-C
 // (re/export/stage53-evidence/pins-s53-move.md V6; wiring the slider is #296). 0.075 s matches a slider
 // value of about 5 ms.
 inline constexpr double kMoveStepSeconds = 0.075;
+// 00490430's accepted Range > 1 attack: the Attack voice, util_DelayMs(300) (00485680 at 490a24), the shell
+// impact voice, util_DelayMs(300) again (490bc1).
+inline constexpr double kRangedFireSeconds = 2 * 0.300;
 
 // Stage 6 Task 8's own move-order camera animation state (BattleScreen::
 // update() drives it -- see that method's own citation on why the unit

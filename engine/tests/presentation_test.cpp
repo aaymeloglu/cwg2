@@ -4,9 +4,14 @@
 // sequences) plus the shared retreat/destroy-resolution coda.
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "corpus_util.h"
+#include "gamedata/gamedata_paths.h"
+#include "gamedata/spread.h"
 #include "gamedata/videotable.h"
 #include "rules/presentation.h"
 
@@ -290,4 +295,64 @@ TEST_CASE("buildCombatPresentation with zero defenders: Attacker-fires only, no 
 TEST_CASE("Stage 46: the trapped-unit notices are strings 31 and 33 verbatim, 33's line break included (#150)") {
     CHECK(std::string(kTrappedSurrenderedText) == "The brigade had no choice but to surrender.");
     CHECK(std::string(kTrappedDesertedText) == "That unit's men could not take any more.\nThey have all deserted.");
+}
+
+TEST_CASE("corpus: with the shipped VIDEO.TXT and WEAPON.TXT every live wrapper queues at least one clip "
+          "[RE 00404260 enters video mode before its count test]",
+          "[corpus][stage55]") {
+    // 00404260 calls video_EnterVideoMode (sounds stopped, music paused) before it tests g_QueuedClipCount, and
+    // an empty queue never reaches video_ExitVideoMode. This checks that branch cannot be reached in play: every
+    // dispatch's unconditional lookups (no leader killed, no retreat) hit a row for every side, unit class and
+    // terrain, except an HQ (class 4) attacking by the Range 1 or Range > 1 wrappers or the no-defender shot,
+    // and no HQ weapon has a Range above 0, so an HQ attacks only by 0048aba0 / 0048c510.
+    namespace fs = std::filesystem;
+    const fs::path root = cwg2::test::corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const VideoTable video = loadVideoTable(paths.spreadDir() / "VIDEO.TXT");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+
+    std::set<int> classes, hqTypes;
+    const int idCol = findColumn(unitTypes, "ID"), classCol = findColumn(unitTypes, "class");
+    for (int r = 0; r < int(unitTypes.rows.size()); ++r) {
+        const int cls = cellIntAt(unitTypes, r, classCol, -1);
+        if (cls < 0) continue;
+        classes.insert(cls);
+        if (cls == 4) hqTypes.insert(cellIntAt(unitTypes, r, idCol, -1));
+    }
+    REQUIRE(hqTypes.size() == 4);
+    const int wTypeCol = findColumn(weapons, "UnitType"), rangeCol = findColumn(weapons, "Range");
+    int hqWeapons = 0;
+    for (int r = 0; r < int(weapons.rows.size()); ++r) {
+        if (!hqTypes.count(cellIntAt(weapons, r, wTypeCol, -1))) continue;
+        ++hqWeapons;
+        CHECK(cellIntAt(weapons, r, rangeCol, -1) == 0);
+    }
+    CHECK(hqWeapons > 0);
+
+    StdVariantRng rng(0);
+    const VideoTerrain terrains[] = {VideoTerrain::kGrass, VideoTerrain::kWoods, VideoTerrain::kFort};
+    const CombatDispatch dispatches[] = {CombatDispatch::kMelee, CombatDispatch::kRearAttack,
+                                         CombatDispatch::kShortNoReturn, CombatDispatch::kRangedMutual};
+    int empty = 0;
+    for (const int atkSide : {0, 1})
+        for (const int atkClass : classes)
+            for (const int defClass : classes)
+                for (const VideoTerrain at : terrains)
+                    for (const VideoTerrain dt : terrains)
+                        for (int d = 0; d < 5; ++d) {
+                            const bool hqRanged = atkClass == 4 && d >= 2;  // d 4: the no-defender shot
+                            CombatPresentationInput in;
+                            in.dispatch = dispatches[d < 4 ? d : 3];
+                            in.hasDefender = d < 4;
+                            in.attackerSide = VideoSide(atkSide);
+                            in.defenderSide = VideoSide(1 - atkSide);
+                            in.attackerUnitType = int(*videoUnitTypeBucket(atkClass));
+                            in.defenderUnitType = int(*videoUnitTypeBucket(defClass));
+                            in.attackerHexTerrain = at;
+                            in.defenderHexTerrain = dt;
+                            if (buildCombatPresentation(in, video, rng).empty() && !hqRanged) ++empty;
+                        }
+    CHECK(empty == 0);
 }

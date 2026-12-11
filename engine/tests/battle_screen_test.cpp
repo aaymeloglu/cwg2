@@ -1481,8 +1481,9 @@ TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat c
     CHECK(s.turnModalOpen());  // the clip callback returned BEFORE this modal opened (presentAttackResult's own order)
 }
 
-TEST_CASE("#300: the clip queue first holds for the longest snapped retreat or flight walk, then ends every "
-          "sound [RE 45c3f3..45cb64 before 00404260; 00403aa0 403d37 -> 004af7b0]",
+TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks, a Range > 1 attack's fire and "
+          "impact, and an approach walk, then ends every sound [RE 45c3f3..45cb64 and 4909b5..490bc1 before "
+          "00404260; 00403aa0 403d37 -> 004af7b0]",
           "[stage55]") {
     Harness h;
     SfxPlayer sfx(std::filesystem::path{});  // no device: voices are started through the test seam
@@ -1537,6 +1538,32 @@ TEST_CASE("#300: the clip queue first holds for the longest snapped retreat or f
     REQUIRE_FALSE(events.empty());
     CHECK(events[0].rfind("clip ", 0) == 0);
     CHECK(holds.empty());
+
+    // A Range > 1 attack: 00490430's Attack voice, 300 ms, impact, 300 ms (4909b5..490bc1) come before
+    // 0048e740's clips.
+    r.dispatch = CombatDispatch::kRangedMutual;
+    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    s.presentAttackResult(h.ctx, r);
+    REQUIRE(holds.size() == 1);
+    CHECK(holds[0] == kRangedFireSeconds);
+    CHECK(kRangedFireSeconds == 0.6);
+    r.dispatch = CombatDispatch::kMelee;
+
+    // An approach walk still in flight (#299): its remaining bound. A fresh screen, as the result modals
+    // above are still open.
+    {
+        BattleScreen w(makeAdjacentAttackModel());
+        w.enter(h.ctx);
+        w.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(*w.model().selectedUnit == 0);
+        REQUIRE(w.devIssueMove(5, 3).ok);  // 505 -> 503: two steps
+        REQUIRE(w.moveAnimating());
+        holds.clear();
+        sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+        w.presentAttackResult(h.ctx, r);
+        REQUIRE(holds.size() == 1);
+        CHECK(holds[0] == 2 * kMoveStepSeconds);
+    }
 
     // Clips off: 00404260 enters no video mode, so nothing waits and nothing is stopped.
     Prefs prefs;
