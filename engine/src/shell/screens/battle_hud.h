@@ -397,7 +397,8 @@ public:
     // (DAT_005e1730 out of range, 4bb350..4bb374) nothing else is drawn, so the three buttons are bare wood
     // (nullopt). Otherwise each button gets its normal or disabled MOUSE01 cut from its pre-check's
     // silent twin: Dig In 004bb8b0, or 004bbbc0 for class 2 with the Engineer's cuts (4bb3c3); Rest
-    // 004bb690; Formation 0045db30 (#274). BattleScreen pushes it before every paint.
+    // 004bb690; Formation 0045db30 (#274). ButtonBar2's repaint (0048a110: its wood, Tent, Menu) follows.
+    // BattleScreen pushes it before every paint (BattleScreenInput::buttonBar1Art).
     struct ButtonBar1Art {
         bool classTwoDigIn = false;
         bool digIn = false;

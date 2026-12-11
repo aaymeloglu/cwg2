@@ -261,32 +261,29 @@ std::optional<int> BattleScreenInput::ownSideSelection() const {
     return unitIdx;
 }
 
-OrderResult BattleScreenInput::checkFormationToggle() {
-    const std::optional<int> unitIdx = ownSideSelection();
+OrderResult BattleScreenInput::checkFormationToggle(std::optional<int> unitIdx) const {
     if (!unitIdx) return {false, ""};
     return cwg2::checkFormationToggle(model_.state, *unitIdx, ruleTables());
 }
 
-OrderResult BattleScreenInput::checkDigIn() {
-    const std::optional<int> unitIdx = ownSideSelection();
+OrderResult BattleScreenInput::checkDigIn(std::optional<int> unitIdx) const {
     if (!unitIdx) return {false, ""};
     return cwg2::checkDigIn(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
 }
 
-OrderResult BattleScreenInput::checkRest() {
-    const std::optional<int> unitIdx = ownSideSelection();
+OrderResult BattleScreenInput::checkRest(std::optional<int> unitIdx) const {
     if (!unitIdx) return {false, ""};
     return cwg2::checkRest(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
 }
 
-std::optional<BattleHud::ButtonBar1Art> BattleScreenInput::buttonBar1Art() {
-    const std::optional<int> unitIdx = ownSideSelection();
+std::optional<BattleHud::ButtonBar1Art> BattleScreenInput::buttonBar1Art() const {
+    const std::optional<int> unitIdx = resolvePanelUnit(model_.state.currentSide);
     if (!unitIdx) return std::nullopt;
     BattleHud::ButtonBar1Art art;
     art.classTwoDigIn = unitClassOf(model_.state.units[size_t(*unitIdx)], unitTypes_) == 2;  // 4bb3c3
-    art.digIn = checkDigIn().ok;
-    art.rest = checkRest().ok;
-    art.formation = checkFormationToggle().ok;
+    art.digIn = checkDigIn(unitIdx).ok;
+    art.rest = checkRest(unitIdx).ok;
+    art.formation = checkFormationToggle(unitIdx).ok;
     return art;
 }
 

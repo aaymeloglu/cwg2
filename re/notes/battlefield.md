@@ -404,7 +404,10 @@ one cut per button at +3/+0x28/+0x4d, +2. Each cut is the normal or disabled one
 silent twin: Dig In `004bb8b0` (58300f / 582112), or for class 2 `004bbbc0` with the Engineer's cuts
 (5812df / 5812e5); Rest `004bb690` (5815c3 / 5815cc); Formation `0045db30(unit, 0)` (5815c8 / 5812db). The
 normal cuts are 36 wide and the disabled and Engineer cuts 34, all opaque. With no unit selected the three
-buttons are bare wood (oracle 12). TurnDisplay's paint (`004c4bb0`) draws Undo as 583008 when
+buttons are bare wood (oracle 12); an inspected enemy leaves them on the own unit (`DAT_005e1730` is the
+playing side's selection; oracle 16). ButtonBar2's repaint (`0048a110`) follows on the same events: its wood
+`DAT_004f2dac` (0x72,0x32) / `DAT_004f2dc4` (0x236,0x32) 0x50 x 0x17, the Tent 58373e at +3 and the Menu
+5811f0 at +0x28; its wood covers the two columns Formation's normal cut runs past ButtonBar1's 0x6f. TurnDisplay's paint (`004c4bb0`) draws Undo as 583008 when
 `g_UndoSnapshotPending` is set and the disabled cut 5812e2 (200,0xec) when it is not, at +0x24,+2. The
 0x503 is sent on selection (`input_SelectUnit` → `0049de60`), after a move (`state_ExecuteMoveOrder`), after
 Dig In and Rest (`004bc690`, `004bb760`) and from `004b70b0` / `004b7120`; the port paints from live state

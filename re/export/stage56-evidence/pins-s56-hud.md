@@ -24,7 +24,22 @@
   `hud_cut_match.py`), and 0x503 draws them at window +3/+0x28/+0x4d, +2, so the window's origin is one column
   left of the strip block and two rows above it. A composite of wood + normal cuts at that origin matches every
   icon pixel of the strip row (`bb1_compose.py`, this dir); the wood itself differs from the strip's.
-- Oracle 23 (a leader selected) shows Dig In with the disabled cut and Rest and Formation normal.
+- Oracle 23 (a leader selected) shows Dig In with the disabled cut and Rest and Formation normal. Oracle 16
+  (an enemy selected, the own unit still in the left panel) shows all three icons: picking an enemy leaves
+  `DAT_005e1730` alone.
+
+### ButtonBar2's 0x503 (0048a110)
+
+- Its wood `4f2dac` (0x72, 0x32) 0x50 x 0x17 in phase 0x3a0, else `4f2dc4` (0x236, 0x32); then the Tent
+  `58373e` (0xcd,0x3d) at (+3, +2) and the Menu `5811f0` (0xf1,0x3d) at (+0x28, +2). No phase or selection
+  gate. `0049de60`, `state_ExecuteMoveOrder`, `004b70b0` and `004b7120` send 0x503 to `5f28f4` (ButtonBar1)
+  first, then `5f28fc`, then `5f4d7c`.
+- ButtonBar1's window is 0x6f wide (side 0) and Formation's normal cut (36 wide at +0x4d) runs two columns
+  past it, into ButtonBar2's window, whose wood then covers them. After a ButtonBar1-only repaint (Dig In,
+  Rest effects) the two columns show until the next broadcast; the port paints both every frame, in the
+  broadcast order.
+- The Tent's normal cut sits at strip block offset 113 (Stage 50), so ButtonBar2's window starts at block
+  column 110, exactly where ButtonBar1's 0x6f ends on side 0.
 
 ### The twins against the port's checks
 
@@ -56,8 +71,15 @@ and `ui_ApplyRestEffects` 004bb760. The port reads the pre-checks at every paint
 ### The port (as built)
 
 - `BattleHud::setButtonBar1Art(optional<ButtonBar1Art>)`, pushed before each HUD paint. `drawBottomBar` blits
-  the window's wood (`kBb1WoodSrc`, by side) at the block origin (-1, -2), then the chosen cuts; nothing when
-  nullopt. With MOUSE01 or SCRNPART missing it leaves the strip's own art.
+  ButtonBar1's wood (`kBb1WoodSrc`, by side) at the block origin (-1, -2), then the chosen cuts (nothing when
+  nullopt), then ButtonBar2's wood at block column 110 and its Tent and Menu cuts. With MOUSE01 or SCRNPART
+  missing it leaves the strip's own art. The Menu is now MOUSE01's cut, which differs from the strip's in
+  10 pixels (Stage 50).
+- The unit: `BattleScreenInput::buttonBar1Art` keys on `hud_.lastSelected(currentSide)` (`resolvePanelUnit`),
+  the port's `DAT_005e1730`: the playing side's panel unit, kept when an enemy is inspected. The press path
+  (`pressButtonBar1`, D/R/F, menu 0x9c97..9) still keys on `ownSideSelection()`, so after inspecting an enemy
+  the icons show the own unit but a press does nothing; in the original it acts on `DAT_005e1730`. Out of
+  this lane (to file).
 - Undo: the disabled cut replaces the old stipple (`drawDisabledStipple`, deleted).
 - `checkFormationToggle` refuses a routed unit first (#306), which the Formation press, 'F', menu 0x9c99, the
   icon and the AI's Dig In chain all ask.
@@ -87,5 +109,6 @@ ruling: not implemented.
 
 ## Evidence
 
-- `mutate_s56_hud.py`: 15 mutants, all killed (`mutate_s56_hud.log`).
+- `mutate_s56_hud.py`: 18 mutants, all killed (`mutate_s56_hud.log`, the last run; an earlier full run logged
+  one kill by the wrong file, which a rerun alone and a clean full rerun did not repeat).
 - `headless_sweep_s56_hud.log` identical to `stage54-evidence/headless_sweep_s54.log` below its header.

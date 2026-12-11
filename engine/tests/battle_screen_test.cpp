@@ -3352,8 +3352,22 @@ TEST_CASE("#274 [RE 004bad20 0x503: 004bb8b0, 004bb690, 0045db30]: each paint pi
     REQUIRE(art);
     CHECK_FALSE(art->formation);
     CHECK_FALSE(art->rest);
-    // No selection: bare wood.
-    BattleScreenTestApi::modelForTest(s).selectedUnit.reset();
+    // An enemy inspected: the icons stay the playing side's selection's (0044a790 keeps DAT_005e1730 and puts
+    // the enemy in g_DefendingUnitNum; the port's is the side's panel unit).
+    BattleScreenTestApi::modelForTest(s).state.units[0].outcomeCode = 0;
+    const std::optional<BattleHud::ButtonBar1Art> ownArt = paintedArt();
+    REQUIRE(ownArt);
+    const BattleState& st = s.model().state;
+    const auto enemy = std::find_if(st.units.begin(), st.units.end(), [](const BattleUnit& u) { return u.side == 1; });
+    REQUIRE(enemy != st.units.end());
+    const int enemyIdx = int(enemy - st.units.begin());
+    BattleScreenTestApi::modelForTest(s).selectedUnit = enemyIdx;
+    BattleScreenTestApi::input(s).noteSelection(1, enemyIdx);
+    art = paintedArt();
+    REQUIRE(art);
+    CHECK(*art == *ownArt);
+    // No selection on the side playing: bare wood.
+    BattleScreenTestApi::input(s).noteSelection(0, -1);
     CHECK_FALSE(paintedArt());
 }
 

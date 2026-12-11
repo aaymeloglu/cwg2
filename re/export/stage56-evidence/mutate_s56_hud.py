@@ -16,12 +16,15 @@ BATTLE = "engine/src/shell/screens/battle_screen.cpp"
 T = "[stage56]"
 
 ROUTED = "    if (isRouted(unit)) return {false, \"Cannot change formation while routed\"};\n"
-DIG = "    art.digIn = checkDigIn().ok;\n"
-REST = "    art.rest = checkRest().ok;\n"
-FORM = "    art.formation = checkFormationToggle().ok;\n"
+DIG = "    art.digIn = checkDigIn(unitIdx).ok;\n"
+REST = "    art.rest = checkRest(unitIdx).ok;\n"
+FORM = "    art.formation = checkFormationToggle(unitIdx).ok;\n"
 CLASS2 = "    art.classTwoDigIn = unitClassOf(model_.state.units[size_t(*unitIdx)], unitTypes_) == 2;  // 4bb3c3\n"
-WOOD = "        const Rect& wood = kBb1WoodSrc[currentSide_ == 1 ? 1 : 0];\n"
-WOODBLIT = "        blitImageRect(fb, sheet_, wood.x, wood.y, wood.w, wood.h, stripSlotX(false) + kBb1WindowDx,\n"
+WOOD = "        const int woodSide = currentSide_ == 1 ? 1 : 0;\n"
+WOODBLIT = "        drawWood(kBb1WoodSrc[woodSide], kBb1WindowDx);\n"
+BB2WOOD = "        drawWood(kBb2WoodSrc[woodSide], kBb2WindowDx);\n"
+TENT = "        drawCut(kTentCut);\n"
+KEY = "    const std::optional<int> unitIdx = resolvePanelUnit(model_.state.currentSide);\n"
 DIGCUT = "            drawCut((art.classTwoDigIn ? kClassTwoDigInCuts : kDigInCuts)[art.digIn ? 1 : 0]);\n"
 RESTCUT = "            drawCut(kRestCuts[art.rest ? 1 : 0]);\n"
 FORMCUT = "            drawCut(kFormationCuts[art.formation ? 1 : 0]);\n"
@@ -40,7 +43,11 @@ MUTANTS = {
     "art-not-pushed": (T, [(BATTLE, PUSH, "")]),
     # #274: the paint (the window's wood 4bb30a..4bb32a, the cut picks 4bb3d0..4bb4a1, 004c4bb0's Undo)
     "wood-other-side": (T, [(HUD, WOOD, WOOD.replace("? 1 : 0", "? 0 : 1"))]),
-    "no-wood": (T, [(HUD, WOODBLIT, "        if (false) blitImageRect(fb, sheet_, wood.x, wood.y, wood.w, wood.h, stripSlotX(false) + kBb1WindowDx,\n")]),
+    "no-wood": (T, [(HUD, WOODBLIT, "")]),
+    "art-keys-on-current-selection": (T, [(INPUT, KEY, "    const std::optional<int> unitIdx = ownSideSelection();\n")]),
+    # ButtonBar2's 0x503 (0048a110), painted after ButtonBar1's
+    "no-bb2-wood": (T, [(HUD, BB2WOOD, "")]),
+    "no-bb2-tent": (T, [(HUD, TENT, "")]),
     "digin-cut-inverted": (T, [(HUD, DIGCUT, DIGCUT.replace("? 1 : 0", "? 0 : 1"))]),
     "engineer-cuts-ignored": (T, [(HUD, DIGCUT, "            drawCut(kDigInCuts[art.digIn ? 1 : 0]);\n")]),
     "rest-cut-inverted": (T, [(HUD, RESTCUT, RESTCUT.replace("? 1 : 0", "? 0 : 1"))]),

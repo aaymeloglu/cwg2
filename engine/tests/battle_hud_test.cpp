@@ -567,8 +567,8 @@ TEST_CASE("corpus #255 [RE 00485090, 00453f70]: a pressed strip button shows its
                 }
             CHECK(inked > 0);
             CHECK(pressedDiffs == 0);
-            // Menu's normal cut matches the strip's art to 10 pixels (hud_cut_match.py).
-            CHECK(restingDiffs <= (c.button == BattleHud::kMenuButtonIndex ? 10 : 0));
+            // Formation's resting cut loses its last two columns to ButtonBar2's wood (0048a110 repaints after).
+            CHECK(restingDiffs <= (c.button == BattleHud::kFormationButtonIndex ? 2 * 0x13 : 0));
         }
     }
 }
@@ -615,8 +615,9 @@ TEST_CASE("#274 [RE 004c4bb0, 00453f70]: Undo shows its disabled cut 5812e2 with
     }
 }
 
-TEST_CASE("#274 [RE 004bad20 4bb2fc..4bb4d5, 00453f70, 004554b0]: ButtonBar1 shows bare wood with no unit "
-          "selected, and each button's normal or disabled cut for the selected unit, the Engineer's for Dig In",
+TEST_CASE("#274 [RE 004bad20 4bb2fc..4bb4d5, 0048a110, 00453f70, 004554b0]: ButtonBar1 shows bare wood with no "
+          "unit selected, and each button's normal or disabled cut for the selected unit, the Engineer's for Dig In; "
+          "ButtonBar2 repaints after it",
           "[corpus][battle_hud][stage56]") {
     const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
@@ -628,7 +629,7 @@ TEST_CASE("#274 [RE 004bad20 4bb2fc..4bb4d5, 00453f70, 004554b0]: ButtonBar1 sho
     hud.load(h.ctx.paths);
     hud.resetMinimap(10, 10);
     Camera cam(10, 10);
-    constexpr int kStripY = 458;
+    constexpr int kStripY = 458, kWindowY = kStripY - 2, kWindowH = 0x17;
     struct Cut {
         int x, y, w;
     };
@@ -638,27 +639,38 @@ TEST_CASE("#274 [RE 004bad20 4bb2fc..4bb4d5, 00453f70, 004554b0]: ButtonBar1 sho
                                  {{0x59, 0xcd, 0x22}, {0xa9, 0x3d, 0x24}}};
     constexpr Cut kEngineer[2] = {{0xc9, 0x11b, 0x22}, {0x111, 0x11b, 0x22}};
     constexpr int kDx[3] = {2, 39, 76};
+    constexpr int kBb2Dx = 110;  // ButtonBar2's window, where ButtonBar1's 0x6f ends on side 0
     for (int side = 0; side < 2; ++side) {
         CAPTURE(side);
         hud.setCurrentSide(side);
         const BattleModel m = makeModel(side, {});
         const int slotX = side == 1 ? 450 : 3;  // the ButtonBar block
-        // The window's wood: SCRNPART (3, 0x32) on side 0's half, (0x1c3, 0x32) on side 1's, from one column
-        // left of the block and two rows above the strip.
-        const int woodX = side == 1 ? 0x1c3 : 3, woodW = side == 1 ? 0x72 : 0x6f;
+        // The windows' wood: ButtonBar1 SCRNPART (3, 0x32) on side 0's half, (0x1c3, 0x32) on side 1's, from one
+        // column left of the block; ButtonBar2 (0x72, 0x32) / (0x236, 0x32) from block column 110; both from two
+        // rows above the strip. ButtonBar2 paints second.
+        const int bb1X = side == 1 ? 0x1c3 : 3, bb2X = side == 1 ? 0x236 : 0x72;
         const auto woodAt = [&](int x, int y) {
-            return scrnpart.pixels[size_t(0x32 + y - (kStripY - 2)) * size_t(scrnpart.width) +
-                                   size_t(woodX + x - (slotX - 1))];
+            const bool bb2 = x >= slotX + kBb2Dx;
+            const int sx = bb2 ? bb2X + x - (slotX + kBb2Dx) : bb1X + x - (slotX - 1);
+            return scrnpart.pixels[size_t(0x32 + y - kWindowY) * size_t(scrnpart.width) + size_t(sx)];
+        };
+        const auto checkBb2 = [&](const IndexedFramebuffer& fb) {
+            CHECK(cutDiffs(mouse, fb, 0xcd, 0x3d, 0x24, slotX + 113, kStripY) == 0);  // Tent 58373e
+            CHECK(cutDiffs(mouse, fb, 0xf1, 0x3d, 0x24, slotX + 150, kStripY) == 0);  // Menu 5811f0
+            int woodDiffs = 0;
+            for (int y = kWindowY; y < kWindowY + kWindowH; ++y)
+                for (const int dx : {0, 1, 2, 39}) woodDiffs += fb.pixel(slotX + kBb2Dx + dx, y) != woodAt(slotX + kBb2Dx + dx, y);
+            CHECK(woodDiffs == 0);
         };
 
         hud.setButtonBar1Art(std::nullopt);
         IndexedFramebuffer bare;
         hud.render(h.ctx, bare, m, cam);
         int woodDiffs = 0;
-        for (int y = kStripY - 2; y < kStripY - 2 + 0x17; ++y)
-            for (int x = slotX - 1; x < slotX - 1 + woodW; ++x)
-                if (bare.pixel(x, y) != woodAt(x, y)) ++woodDiffs;
+        for (int y = kWindowY; y < kWindowY + kWindowH; ++y)
+            for (int x = slotX - 1; x < slotX + kBb2Dx; ++x) woodDiffs += bare.pixel(x, y) != woodAt(x, y);
         CHECK(woodDiffs == 0);
+        checkBb2(bare);
 
         for (int mask = 0; mask < 8; ++mask)
             for (const bool engineer : {false, true}) {
@@ -670,13 +682,19 @@ TEST_CASE("#274 [RE 004bad20 4bb2fc..4bb4d5, 00453f70, 004554b0]: ButtonBar1 sho
                 for (int b = 0; b < 3; ++b) {
                     CAPTURE(b);
                     const Cut c = b == 0 && engineer ? kEngineer[on[0]] : kCuts[b][on[b]];
-                    CHECK(cutDiffs(mouse, fb, c.x, c.y, c.w, slotX + kDx[b], kStripY) == 0);
-                    // A 34-column cut leaves the window's wood beside it, not the normal icon's edge (where
-                    // the window reaches: side 0's is 0x6f wide, side 1's 0x72).
-                    const int besideX = slotX + kDx[b] + 0x22;
-                    if (c.w == 0x22 && besideX < slotX - 1 + woodW)
-                        for (int y = 0; y < 0x13; ++y) CHECK(fb.pixel(besideX, kStripY + y) == woodAt(besideX, kStripY + y));
+                    const int x0 = slotX + kDx[b];
+                    CHECK(cutDiffs(mouse, fb, c.x, c.y, std::min(c.w, kBb2Dx - kDx[b]), x0, kStripY) == 0);
+                    // A 34-column cut leaves wood in the two columns a 36-column one covers: ButtonBar1's, or for
+                    // Formation ButtonBar2's.
+                    if (c.w == 0x22)
+                        for (int x = x0 + 0x22; x < x0 + 0x24; ++x)
+                            for (int y = kStripY; y < kStripY + 0x13; ++y) CHECK(fb.pixel(x, y) == woodAt(x, y));
                 }
+                // Formation's 36-column normal cut runs two columns into ButtonBar2's window, whose wood covers them.
+                if (on[2])
+                    for (int y = kStripY; y < kStripY + 0x13; ++y)
+                        CHECK(fb.pixel(slotX + kBb2Dx, y) == woodAt(slotX + kBb2Dx, y));
+                checkBb2(fb);
             }
     }
 }

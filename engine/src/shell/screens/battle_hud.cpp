@@ -341,6 +341,14 @@ constexpr int kBb1WindowDx = -1, kBb1WindowDy = -2;
 // The window's wood, SCRNPART (cut set 005815d0, 004554b0): DAT_004f2da8 (3, 0x32) 0x6f x 0x17 in phase 0x3a0
 // (side 0's half, ButtonBar1 on the left), else DAT_004f2dc0 (0x1c3, 0x32) 0x72 x 0x17 (4bb2fc..4bb321).
 constexpr Rect kBb1WoodSrc[2] = {{3, 0x32, 0x6f, 0x17}, {0x1c3, 0x32, 0x72, 0x17}};
+// ButtonBar2's 0x503 repaint (0048a110), sent with ButtonBar1's on the same events and after it: its wood,
+// DAT_004f2dac (0x72, 0x32) 0x50 x 0x17 in phase 0x3a0, else DAT_004f2dc4 (0x236, 0x32), then the Tent 58373e
+// at +3, +2 and the Menu 5811f0 at +0x28, +2, unconditionally. Its window starts where ButtonBar1's 0x6f
+// ends, so its wood covers the two columns Formation's 36-wide normal cut runs past ButtonBar1's window.
+constexpr int kBb2WindowDx = 110;
+constexpr Rect kBb2WoodSrc[2] = {{0x72, 0x32, 0x50, 0x17}, {0x236, 0x32, 0x50, 0x17}};
+constexpr StripCut kTentCut{0xcd, 0x3d, 0x24, false, 113};
+constexpr StripCut kMenuCut{0xf1, 0x3d, 0x24, false, 150};
 // TurnDisplay's disabled Undo, 5812e2 (200, 0xec), drawn by its paint 004c4bb0 when g_UndoSnapshotPending is 0
 // (#274); the normal 583008 is the strip's own art.
 constexpr StripCut kUndoDisabledCut{200, 0xec, 0x22, true, 33};
@@ -914,16 +922,23 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
                       kButtonStripY, /*colorKey0=*/true);
     };
     if (mouse01Loaded_ && sheetLoaded_) {
+        const int woodSide = currentSide_ == 1 ? 1 : 0;
+        const auto drawWood = [&](const Rect& wood, int windowDx) {
+            blitImageRect(fb, sheet_, wood.x, wood.y, wood.w, wood.h, stripSlotX(false) + windowDx,
+                          kButtonStripY + kBb1WindowDy);
+        };
         // ButtonBar1's 0x503 repaint: the window's wood, then, for a selected unit, each button's cut.
-        const Rect& wood = kBb1WoodSrc[currentSide_ == 1 ? 1 : 0];
-        blitImageRect(fb, sheet_, wood.x, wood.y, wood.w, wood.h, stripSlotX(false) + kBb1WindowDx,
-                      kButtonStripY + kBb1WindowDy);
+        drawWood(kBb1WoodSrc[woodSide], kBb1WindowDx);
         if (buttonBar1Art_) {
             const ButtonBar1Art& art = *buttonBar1Art_;
             drawCut((art.classTwoDigIn ? kClassTwoDigInCuts : kDigInCuts)[art.digIn ? 1 : 0]);
             drawCut(kRestCuts[art.rest ? 1 : 0]);
             drawCut(kFormationCuts[art.formation ? 1 : 0]);
         }
+        // Then ButtonBar2's.
+        drawWood(kBb2WoodSrc[woodSide], kBb2WindowDx);
+        drawCut(kTentCut);
+        drawCut(kMenuCut);
     }
     // TurnDisplay's paint (004c4bb0): Undo's disabled cut when there is nothing to undo.
     if (mouse01Loaded_ && !undoEnabled_) drawCut(kUndoDisabledCut);

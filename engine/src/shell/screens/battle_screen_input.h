@@ -401,12 +401,18 @@ public:
     // checkFormationToggle / checkDigIn / checkRest). Nothing changes. The refusal is silent with no
     // text: each pre-check first calls a silent twin (0045db30 at 45d9d8, 004bb8b0 at 4bb9d9, 004bb690
     // at 4bb506), so its own 0x66 / 0x71 notices never fire (#272).
-    OrderResult checkFormationToggle();
-    OrderResult checkDigIn();
-    OrderResult checkRest();
-    // ButtonBar1's icons from the same three checks (the 0x503 repaint asks the silent twins; #274);
-    // nullopt with no own-side selection.
-    std::optional<BattleHud::ButtonBar1Art> buttonBar1Art();
+    OrderResult checkFormationToggle() const { return checkFormationToggle(ownSideSelection()); }
+    OrderResult checkDigIn() const { return checkDigIn(ownSideSelection()); }
+    OrderResult checkRest() const { return checkRest(ownSideSelection()); }
+    // The same three for a given unit (refused for nullopt).
+    OrderResult checkFormationToggle(std::optional<int> unitIdx) const;
+    OrderResult checkDigIn(std::optional<int> unitIdx) const;
+    OrderResult checkRest(std::optional<int> unitIdx) const;
+    // ButtonBar1's icons (#274). The 0x503 repaint keys on DAT_005e1730, the playing side's selection, which
+    // input_SelectUnit keeps when an enemy is picked (0044a790: the other side's unit goes to
+    // g_DefendingUnitNum): the port's is that side's panel unit, hud_.lastSelected(currentSide)
+    // (resolvePanelUnit). Each icon asks the check above for it; nullopt with none.
+    std::optional<BattleHud::ButtonBar1Art> buttonBar1Art() const;
     // The selected unit when it belongs to the side playing the half (the orders' common gate).
     std::optional<int> ownSideSelection() const;
 
