@@ -731,6 +731,21 @@ TEST_CASE("org leader joins take the LAST leader row with a duplicated id [RE 00
     CHECK(st.orgs[0].poolIdx == std::array<int, 4>{1, -1, -1, -1});
 }
 
+TEST_CASE("#218 a unit's org and attached-org joins take the LAST org row with a duplicated id "
+          "[RE 00408b70 408bfc..408c2e]",
+          "[stage56]") {
+    OrgRecord first;
+    first.id = 120;
+    OrgRecord second = first;  // the same .ORG id on a later row
+    UnitRecord u;
+    u.orgNodeId = 120;      // .UDT f1 -> unit +8 (408c02)
+    u.attachedOrgId = 120;  // .UDT f22 -> unit +0xc4 (408c15)
+    const Roster roster = resolveRoster({u}, {}, {first, second}, cwg2::rules_test::idOnlyTable(),
+                                        cwg2::rules_test::idOnlyTable());
+    CHECK(roster.orgIndex(roster.units[0]) == 1);
+    CHECK(roster.orgIndexById(120) == 1);
+}
+
 TEST_CASE("corpus: CHAMP1 org 98's pool resolves the duplicated .LDR id 21012 to its last row [RE 00408b70 408d93]",
           "[stage15][leader-data][corpus]") {
     const std::filesystem::path root = cwg2::test::corpusDataRoot();

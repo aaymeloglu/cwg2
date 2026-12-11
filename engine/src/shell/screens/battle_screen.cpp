@@ -1850,22 +1850,7 @@ void BattleScreen::applyResupplyOrder(PendingResupply order, SupplyTier tier) {
         return;
     }
     if (!model_.selectedUnit) return;
-    const int unitIdx = *model_.selectedUnit;
-    // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule day-phase
-    // boost (the full 0/4/2 reading) AND the real Prefs::difficulty
-    // (BattleScreenInput::statRollInputsForRules).
-    const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_,
-                                    weapons_, tier, input_.statRollInputsForRules(), &undo_);
-    if (!r.ok) {
-        input_.rejectHint(r.reason, "");  // only an unaffordable tier reaches here: the button pre-checked
-        return;
-    }
-    hud_.setUndoEnabled(!undo_.empty());           // applyRest CLEARS undo_ on success
-    input_.resetCharge(model_.state.currentSide);  // 0044cbf0:29 -> 004175e0 -> 0042af20
-    input_.recomputeMoveRange();                   // MP just zeroed
-    // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
-    input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
-    input_.closeOrder(unitIdx);  // 0044cbf0's tail
+    if (const OrderResult r = input_.issueRest(tier); !r.ok) input_.rejectHint(r.reason, "");
 }
 
 void BattleScreen::openUnitResupplyModal(PendingResupply order) {
