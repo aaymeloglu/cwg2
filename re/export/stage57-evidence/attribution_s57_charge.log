@@ -1,0 +1,11 @@
+# charge: /Users/aaymeloglu/git/cwg2/re/export/stage56-evidence/headless_sweep_s56.log -> re/export/stage57-evidence/headless_sweep_s57_charge_only.log (switches: CWG2_S57_OLD302=1)
+9 of 34 runs differ
+62_EAST_1 first differing battle 16: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Fredericksburg, Alt 2 t10 s1 u41 cost=999 pool=22773/3178 own=N conf=Y result=chargediff
+63_TENN_0 first differing battle 3: before it 0 effective (chargediff 0); in it 8 (chargediff 8); first: CHARGE070 Chattanooga, Alt 3 t30 s1 u26 cost=526 pool=-1175/48103 own=Y conf=N result=chargediff
+ALL_WAR_0 first differing battle 12: before it 0 effective (chargediff 0); in it 15 (chargediff 15); first: CHARGE070 Chattanooga t18 s1 u50 cost=801 pool=2107/23351 own=Y conf=N result=chargediff
+ALLEAST_0 first differing battle 19: before it 0 effective (chargediff 0); in it 2 (chargediff 2); first: CHARGE070 Chancellorsville, Alt 3 t27 s1 u3 cost=1958 pool=6008/24613 own=Y conf=N result=chargediff
+ALLWEST_0 first differing battle 14: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Allatoona Pass, Alt 3 t26 s1 u34 cost=6 pool=-789/24550 own=Y conf=N result=chargediff
+BIGEAST_1 first differing battle 7: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Fredericksburg t11 s1 u0 cost=1572 pool=31663/2373 own=N conf=Y result=chargediff
+BIGWAR_0 first differing battle 5: before it 0 effective (chargediff 0); in it 15 (chargediff 15); first: CHARGE070 Chattanooga, Alt 3 t30 s1 u45 cost=209 pool=626/43392 own=Y conf=N result=chargediff
+BIGWAR_1 first differing battle 8: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Atlanta, Cheatham's Attack, alt 2 t7 s1 u58 cost=1831 pool=22763/6254 own=N conf=Y result=chargediff
+VICKS_0 first differing battle 8: before it 0 effective (chargediff 0); in it 1 (chargediff 1); first: CHARGE070 Vicksburg (3rd Assault) t2 s1 u8 cost=1466 pool=13889/5151 own=N conf=Y result=chargediff

@@ -1,4 +1,4 @@
-# Temporary trace instrumentation for attribute_s57_rally.py (git apply on top of a5df863; lines marked S57TRACE; not for merge). CWG2_S57_TRACE prints a RALLY line for every computer Rally (its result: Y, B, no, refused) and for every routed order the 475bf2 test now turns into action 1 (noselect); CWG2_S57_OLD302 restores the #116 select-only gate.
+# Temporary trace instrumentation for attribute_s57_rally.py (git apply on top of fac26a7; lines marked S57TRACE; not for merge). CWG2_S57_TRACE prints a RALLY line for every computer Rally (result Y, B, no, refused) and for every routed order the 475bf2 test now turns into action 1 (noselect), and a CHARGE070 line for every computer paid-Charge 0x70 answer (result=chargediff when the own-pool and Confederate-pool answers differ). CWG2_S57_OLD302 restores the #116 select-only gate; CWG2_S57_OLD302C restores the Charge's Confederate-pool read.
 diff --git a/engine/src/shell/screens/ai_turn_driver.cpp b/engine/src/shell/screens/ai_turn_driver.cpp
 index 72882a1..9ab2aaa 100644
 --- a/engine/src/shell/screens/ai_turn_driver.cpp
@@ -48,3 +48,29 @@ index 7f26466..319fc28 100644
      if (!req || req->plan.refusal != ManualRallyRefusal::kNone) return;
      if (!computerAcceptsRally(model_.state, unitIdx, req->plan)) return;  // No: 463d19 / 463de2, no command
      commitRally(ctx, *req, /*showResult=*/false);
+diff --git a/engine/src/shell/screens/battle_screen_attack.cpp b/engine/src/shell/screens/battle_screen_attack.cpp
+index 4465f61..189cb72 100644
+--- a/engine/src/shell/screens/battle_screen_attack.cpp
++++ b/engine/src/shell/screens/battle_screen_attack.cpp
+@@ -1,5 +1,8 @@
+ #include "shell/screens/battle_screen_input.h"
+ 
++#include <cstdio>  // S57TRACE
++#include <cstdlib>  // S57TRACE
++
+ #include "rules/ai_planner.h"  // aiShouldCharge -- Stage 11 Task 6's own AI charge decision
+ #include "rules/presentation.h"  // attackRefusalFeedback -- presentRefusalCue
+ #include "shell/combat_log.h"
+@@ -363,7 +366,11 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
+         // stale DAT_004fd4cc). DEVIATION (#302): the attacker's own side's pool, not the Confederate
+         // one the original reads for either side (computerAcceptsMoraleSpend). A No makes 00464a70
+         // return 5: the attack is refused, silently.
+-        if (computerAcceptsMoraleSpend(model_.state, side, plan.cost))
++        static const bool kOld302C = std::getenv("CWG2_S57_OLD302C") != nullptr;  // S57TRACE
++        const bool ownYes = computerAcceptsMoraleSpend(model_.state, side, plan.cost);  // S57TRACE
++        const bool confYes = computerAcceptsMoraleSpend(model_.state, 0, plan.cost);  // S57TRACE
++        if (std::getenv("CWG2_S57_TRACE")) std::fprintf(stderr, "CHARGE070 %s t%d s%d u%d cost=%d pool=%d/%d own=%c conf=%c%s\n", model_.set.info.fullName.c_str(), model_.state.turn, side, unitIdx, plan.cost, model_.state.moralePool[0], model_.state.moralePool[1], ownYes ? 'Y' : 'N', confYes ? 'Y' : 'N', ownYes != confYes ? " result=chargediff" : "");  // S57TRACE
++        if (kOld302C ? confYes : ownYes)  // S57TRACE (was: computerAcceptsMoraleSpend(model_.state, side, plan.cost))
+             return proceedWithPlan(attackPlan, choice, /*charge=*/true, plan.rollsUsed);
+         return rejectLadderRefusal(side, ladder, attackRefusal(AttackRefusal::kChargeRefused));
+     }

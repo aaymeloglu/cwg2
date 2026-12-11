@@ -1,3 +1,4 @@
+# rally: /Users/aaymeloglu/git/cwg2/re/export/stage56-evidence/headless_sweep_s56.log -> re/export/stage57-evidence/headless_sweep_s57_rally_only.log (switches: CWG2_S57_OLD302C=1)
 34 of 34 runs differ
 62_EAST_0 first differing battle 1: before it 0 effective (Y 0, B 0, noselect 0); in it 7 (Y 4, B 3, noselect 0); first: RALLY Kernstown t18 s0 u8 path=0x47 result=Y refusal=0 cost=5 asked=5 pool=12717/7791
 62_EAST_1 first differing battle 1: before it 0 effective (Y 0, B 0, noselect 0); in it 7 (Y 4, B 3, noselect 0); first: RALLY Kernstown t18 s0 u8 path=0x47 result=Y refusal=0 cost=5 asked=5 pool=12717/7791
