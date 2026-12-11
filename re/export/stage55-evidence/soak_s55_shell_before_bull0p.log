@@ -1,0 +1,39 @@
+== soak BULLRUN side 0 mode passive seed 7 saves first,mid choice first out <out>/bull0p/run0
+battle 1 BLACKH 'Blackburn's Ford': 21 turns, 13 units on board, 20 pending, 178 orgs, 193 leaders; enter N ms, seats AI 0/1 (p0)
+ save point B1F1 (turn 1/21, side 0)
+  save <out>/bull0p/run0/p0/B1F1.sav: 175 KiB, write N ms
+  load B1F1.sav into p1: N ms
+ save point B1M11 (turn 11/21, side 0)
+  quick save over <out>/bull0p/run0/p1/B1F1.sav: 176 KiB, N ms
+  load B1F1.sav into p2: N ms
+ battle end BLACKH: 42 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 21, vp 122/0, killed 0/0, grade Major Victory (tier 1)
+  modals dismissed: 27; most in one half 1 (turn 1 side 0); longest run of one text 12 ("Confederate Commander: Prepare to issue orders."); top: 23x "Confederate Commander: Prepare to issue orders." 1x "3rd SC Reg (3rd SC Reg), Infantry has arrived." 1x "2nd SC Reg (2nd SC Reg), Infantry has arrived." 1x "13th MS Reg (13th MS Reg), Infantry has arrived." 1x "11th NC Reg (11th NC Reg), Infantry has arrived."
+  save <out>/bull0p/run0/p2/B1END.sav: 177 KiB, write N ms
+  Armory: bought weapon id 302 (was 300) for org 1041 (idx 45, 74 f9); trade-in -3360, money 4000 -> 640
+  interlude (p2): next Bull1; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B1END.sav into p3: N ms
+  Armory: bought weapon id 302 (was 300) for org 1041 (idx 45, 74 f9); trade-in -3360, money 4000 -> 640
+  interlude (p3): next Bull1; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  purchase kept (at the next briefing): org 1041 weapon 300 -> 302, on its unit
+battle 2 BULL1 'Bull Run, Alt 1': 48 turns, 29 units on board, 14 pending, 178 orgs, 193 leaders; enter N ms, seats AI 0/1 (p3)
+  purchase kept (in the next battle): org 1041 weapon 300 -> 302, on its unit
+ save point B2F2 (turn 2/48, side 0)
+  save <out>/bull0p/run0/p3/B2F2.sav: 181 KiB, write N ms
+  load B2F2.sav into p4: N ms
+  purchase kept (after loading B2F2): org 1041 weapon 300 -> 302, on its unit
+ save point B2M24 (turn 24/48, side 0)
+  quick save over <out>/bull0p/run0/p4/B2F2.sav: 183 KiB, N ms
+  loading into p0, a used context in battle 1 (BLACKH) turn 11, by its File > Load Game
+  load B2F2.sav into p0: N ms
+  purchase kept (after loading B2M24): org 1041 weapon 300 -> 302, on its unit
+ battle end BULL1: 96 halves, wall F (live pump F), slowest AI half F (turn T side S), AI halves over 20 s: 0; turn 48, vp 171/2161, killed 0/0, grade Major Defeat (tier 5)
+  modals dismissed: 56; most in one half 1 (turn 2 side 0); longest run of one text 39 ("Confederate Commander: Prepare to issue orders."); top: 50x "Confederate Commander: Prepare to issue orders." 1x "Stuart's CavBde (Stuart's CavBde), Cavalry has arrived." 1x "Shenandoah Army (Shenandoah Army), Infantry HQ has arrived." 1x "Pendleton's Bn (Pendleton's Bn), Artillery has arrived." 1x "Ewell's Brigade (Ewell's Brigade), Infantry has arrived."
+  save <out>/bull0p/run0/p0/B2END.sav: 183 KiB, write N ms
+  interlude (p0): end; result clicks N ms, hospital done N ms, Armory done N ms, total F
+  load B2END.sav into p5: N ms
+  interlude (p5): end; result clicks N ms, hospital done N ms, Armory done N ms, total F
+campaign end: 2 battles, grade 3, killed 0/0, vp 293/2161
+battle 1 BLACKH 'Blackburn's Ford': 21 turns, 13 units on board, 20 pending, 178 orgs, 193 leaders; enter N ms, seats AI 0/1 (p5)
+battle 1 BLACKH 'Blackburn's Ford': 21 turns, 13 units on board, 20 pending, 178 orgs, 193 leaders; enter N ms, seats AI 0/1 (p6)
+leak check: a new campaign after the end matches a fresh context's; 4 halves played in lockstep
+== done BULLRUN side 0 mode passive: campaign end, 0 defects, wall F

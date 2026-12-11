@@ -516,3 +516,15 @@ TEST_CASE("Enter dismisses like a click (ENTER = OK everywhere)") {
     s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
     CHECK(fired);
 }
+
+TEST_CASE("Stage 55 #290: a right press does not dismiss the mid-battle casualty report (0042cdd0, 0x201 only)",
+          "[stage55]") {
+    ReportScreen s(midInputs());
+    int fired = 0;
+    s.setOnDismiss([&](AppContext&) { ++fired; });
+    AppContext ctx{};
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240, /*right=*/true));
+    CHECK(fired == 0);
+    s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+    CHECK(fired == 1);
+}

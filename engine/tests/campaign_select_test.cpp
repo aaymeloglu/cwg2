@@ -624,3 +624,20 @@ TEST_CASE("campaign choice: renders START only, the run's side full and the othe
     CHECK(cutDrawnAt(fb, startj, Rect{473, 20, 84, 72}, 473, 20));  // Union (the run) full
     CHECK(cutDrawnAt(fb, mrt, Rect{0, 0, 388, 155}, 241, 98));
 }
+
+TEST_CASE("Stage 55 #290: campaign: a right press on BACK or OPTIONS does nothing (004d6cb0, 0x201 only)",
+          "[stage55]") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    CampaignSelectScreen s;
+    s.enter(ctx);
+    rec.lastRequested.reset();
+    for (int id : {kBtnBack, kBtnOptions}) {
+        const Rect r = CampaignSelectScreen::buttonRect(id);
+        s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2, /*right=*/true));
+    }
+    CHECK_FALSE(rec.lastRequested.has_value());
+    clickAt(s, ctx, CampaignSelectScreen::buttonRect(kBtnBack));
+    CHECK(rec.lastRequested == GamePhase::MainMenu);
+}

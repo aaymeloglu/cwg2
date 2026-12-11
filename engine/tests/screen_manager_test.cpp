@@ -272,3 +272,50 @@ TEST_CASE("Stage 46: No Music stops instead of starting, for every phase track a
     playMusic(ctx, "TAPS.WAV");
     playMusicList(ctx, {"TAPS.WAV"});
 }
+
+TEST_CASE("Stage 55 #294: a press or key queued behind a phase change is discarded; motion and the wheel are not",
+          "[stage55]") {
+    calls.clear();
+    AppContext ctx{};
+    ScreenManager sm = makeStubManager();
+    sm.setInputDrain([] { calls.push_back("drain"); });
+    sm.requestPhase(GamePhase::Credits);
+    sm.applyPending(ctx);
+    calls.clear();
+
+    // The click that changed the phase was the last event the old screen gets: 0043cce0 drains the rest of
+    // the queue before state_ExitPhase.
+    sm.requestPhase(GamePhase::MainMenu);
+    for (const UiEvent& e : {UiEvent::mouseDown(1, 1), UiEvent::mouseUp(1, 1), UiEvent::mouseDown(1, 1, true),
+                             UiEvent::key(UiKey::Enter), UiEvent::text('a')})
+        sm.handleEvent(ctx, e);
+    CHECK(calls.empty());
+    sm.handleEvent(ctx, UiEvent::mouseMove(2, 2));
+    sm.handleEvent(ctx, UiEvent::mouseWheel(2, 2, 1));
+    CHECK(calls == std::vector<std::string>{"event", "event"});
+
+    // Both drains: on entry (before exit) and after the new phase's setup.
+    calls.clear();
+    sm.applyPending(ctx);
+    CHECK(calls == std::vector<std::string>{"drain", "exit", "enter", "drain"});
+
+    // Once the switch is done, input reaches the new screen again.
+    calls.clear();
+    sm.handleEvent(ctx, UiEvent::mouseDown(1, 1));
+    sm.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    CHECK(calls == std::vector<std::string>{"event", "event"});
+}
+
+TEST_CASE("Stage 55 #294: the drain does not hold back an open notice's input once the switch is done", "[stage55]") {
+    AppContext ctx{};
+    ScreenManager sm = makeStubManager();
+    sm.requestPhase(GamePhase::Credits);
+    sm.applyPending(ctx);
+    sm.showNotice(ctx, "x");
+    sm.requestPhase(GamePhase::MainMenu);
+    sm.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // queued behind the change: discarded
+    CHECK(sm.noticeOpen());
+    sm.applyPending(ctx);
+    sm.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(sm.noticeOpen());
+}

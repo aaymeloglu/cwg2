@@ -415,7 +415,9 @@ void CampaignSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // from the original's depress-then-act plates as battle select. List-row
     // selection wants press semantics, and the screen draws no pressed-plate
     // state yet. TODO(fidelity, Task 22): pressed frame + fire on release.
-    if (e.type == UiEvent::MouseDown) {
+    // 004d6cb0 (0x3e3) and the choice screen's ui_ChoiceWndProc 00459b30 act only through ui.c widgets
+    // (00447d60), left button only: a right press does nothing (#290).
+    if (e.type == UiEvent::MouseDown && !e.rightButton) {
         onClick(ctx, e.x, e.y);
         syncSelection(ctx);
     }

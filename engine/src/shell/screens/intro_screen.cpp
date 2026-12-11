@@ -13,7 +13,7 @@ void IntroScreen::update(AppContext& ctx, double /*dtSeconds*/) {
     played_ = true;
 
     // pollSkip drains SDL's event queue directly (the app loop is paused while a
-    // movie blocks): a keydown or mouse-button press skips the current movie;
+    // movie blocks): a keydown or left press skips the current movie;
     // a window close quits the app and aborts the rest of the sequence. Shared
     // with main()'s own combat/endgame-clip skip-poll (input_util.h's
     // pollSkipEvents, Stage 7 Task 10 DRY fold -- this lambda used to

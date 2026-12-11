@@ -62,6 +62,14 @@ That covers the press only: `004a8690`'s 0x84 hit test returns 2 (HTCAPTION) on 
 open the system menu (unchecked; the port has no window menus). Search method and table:
 `re/export/stage52-evidence/pins-s52-input.md` §1.
 
+Port screens by procedure (Stage 55, #290), all left-only: Command Tent `004caeb0` (widgets), credits
+`00431240` (0x201), movie skip `00404510` (0x201; the Smacker window is full-screen, `00403aa0`),
+casualty report `0042cdd0` and result screen `0042d020` (0x201), briefing `00449030`, scenario and
+campaign select `004d6cb0`, campaign choice `00459b30` and load/save `004d4580` (widgets only). `004d3b60`
+(phase 0x3e4, end1/end2/introscr.lbm) is unreachable in this build: no 0x3e4 reaches `0043cce0`, its
+mode `[0x514ae0]` has no writer, and the LBMs are not on the disc. Table:
+`re/export/stage55-evidence/pins-s55-shell.md` §1, §2.
+
 ## Screen / dialog inventory (Stage 4 targets)
 
 ### Win32 dialogs — named control-owning functions
@@ -178,7 +186,7 @@ The window class → wndproc → panel mapping:
 | ButtonBar1Class | `ui_ButtonBar1ClassProc` | 004bac90 | button bar 1 — **confirmed** thunks into `ui_ButtonBar1WndProc` (004bad20) |
 | ButtonBar2Class | `ui_ButtonBar2WndProc` | 0048a080 | button bar 2 (PC_BBAR2.C) |
 | TurnDisplayClass | `ui_TurnDisplayWndProc` | 004c3c10 | turn display (PC_TURND.C) |
-| CommandTentClass | `ui_CommandTentWndProc` | 004cabf0 | command tent (phase 0x3d5) |
+| CommandTentClass | `ui_CommandTentWndProc` | 004cabf0 | command tent: phase 0x3d5 (the command map, cmdmap.lbm) goes to `004cac30`, every other phase to the hotspot tent `004caeb0` |
 | GenericWindowClass / WithCursor | `ui_GenericPanelWndProc` | 0042c660 | phase→screen router (see behavior notes) |
 | LoadSaveClass | `ui_LoadSaveWndProc` | 004d4580 | load/save window (paired with ui_LoadSaveCreate) |
 | MyMsgBoxWindowClass | `ui_MsgBoxWndProc` | 0047c2b0 | message box (paired with ui_MsgBoxCreate) |

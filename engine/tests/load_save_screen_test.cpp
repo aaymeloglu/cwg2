@@ -794,3 +794,21 @@ TEST_CASE("corpus: Load resumes a campaign save's campaign and clears it for a s
     load("SOLO");
     CHECK_FALSE(h.ctx.campaign.has_value());
 }
+
+TEST_CASE("Stage 55 #290: a right press on a row or Back does nothing (004d4580's widgets, 0x201 only)",
+          "[stage55]") {
+    Harness h;
+    TempDir dir("loadsave_right");
+    seedSaves(h, dir);
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    h.rec.lastRequested.reset();
+    for (UiEvent e : {rowClick(1), btnClick(kBackButton)}) {
+        e.rightButton = true;
+        s.handleEvent(h.ctx, e);
+    }
+    CHECK(s.selectedRow() != 1);
+    CHECK_FALSE(h.rec.lastRequested.has_value());
+    s.handleEvent(h.ctx, rowClick(1));
+    CHECK(s.selectedRow() == 1);
+}

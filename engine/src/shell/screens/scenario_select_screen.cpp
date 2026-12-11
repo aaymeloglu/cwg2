@@ -330,7 +330,8 @@ void ScenarioSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // for Stage 4: list-row selection wants press semantics anyway, and the
     // screen draws no pressed-plate state yet. TODO(fidelity, Task 22): give the
     // three plates a pressed frame and fire them on release.
-    if (e.type == UiEvent::MouseDown) onClick(ctx, e.x, e.y);
+    // 004d6cb0's plates, flags and lists are ui.c widgets (00447d60), left button only (#290).
+    if (e.type == UiEvent::MouseDown && !e.rightButton) onClick(ctx, e.x, e.y);
 }
 
 void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {

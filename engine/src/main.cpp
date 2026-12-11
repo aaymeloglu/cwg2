@@ -1181,6 +1181,7 @@ int main(int argc, char** argv) {
             }
         });
         ctx.screens = &screens;
+        screens.setInputDrain(cwg2::discardQueuedInput);  // state_ChangePhase's drains (#294)
         screens.requestPhase(ctx.pendingBattle ? GamePhase::Battle : GamePhase::Intro);
 
         IndexedFramebuffer fb;

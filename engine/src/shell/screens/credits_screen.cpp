@@ -65,8 +65,9 @@ void CreditsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // arrives, but it now DOES forward key auto-repeat (Task 21 repeat-gate) —
     // so filter a held key here, where the semantics are "advance/skip", to keep
     // the screenshot chord and a leaned-on key from ending the credits.
+    // A right press does nothing: 00431240 ends the credits on 0x201 and the keys only (#290).
     const bool keyAdvance = e.type == UiEvent::KeyDown && !e.isRepeat;
-    if (keyAdvance || e.type == UiEvent::MouseDown)
+    if (keyAdvance || (e.type == UiEvent::MouseDown && !e.rightButton))
         ctx.screens->requestPhase(GamePhase::MainMenu);
 }
 
