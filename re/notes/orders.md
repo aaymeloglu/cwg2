@@ -563,7 +563,7 @@ Port: `BattleScreenInput::issueAttackOrderWithChoice` answers with
 `computerAcceptsMoraleSpend(state, attacker side, plan.cost)`. That uses the
 attacker's own pool, a deviation (#302, deviations.md row 33, shared with
 the computer's Rally), and the Charge's own just-computed cost, a
-substitution awaiting Andy's ruling (#319).
+deviation (#319, deviations.md row 34).
 
 **`combat_DrlCalcChargeReadiness`'s first term IS `stat7` (Organization) —
 confirmed, brainstorm's citation correct.** `FUN_00465100` (read whole):
