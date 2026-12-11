@@ -58,6 +58,12 @@
   `checkRest` has these but `DAT_004ffa08`.
 - `0045db30`: `DAT_004ffa08`, routed (+0xac == 2), out of range, +0x4c 0, then (editor 0) Form (+0x14) < 1,
   MP 0, MP - Form < 0. Port `checkFormationToggle` lacked the routed test (#306); added, ahead of the rest.
+- The applier `0045dc00` tests only +0x4c and the Form cost (resolved, >= 1, <= MP); only the twin reads +0xac
+  (45db58). 'F' (0044cee0) calls the applier at 44cf29, and the attack click's reform (00416c10,
+  416e31..416e7c) has no routed test. So the routed test lives in the pre-check alone: `applyFormationToggle`
+  (and `prepareAttackFormation` through it) keeps the applier's gates, and `issueFormationToggle` asks the
+  pre-check first. Found by the stage audit: with the test in the shared gate, a routed infantry unit
+  (formation 0 after every rout, weapon Range 0) had its attack refused.
 
 ### TurnDisplay's paint (004c4bb0)
 
@@ -87,7 +93,7 @@ and `ui_ApplyRestEffects` 004bb760. The port reads the pre-checks at every paint
   this lane (to file).
 - Undo: the disabled cut replaces the old stipple (`drawDisabledStipple`, deleted).
 - `checkFormationToggle` refuses a routed unit first (#306), which the Formation press, 'F', menu 0x9c99, the
-  icon and the AI's Dig In chain all ask.
+  icon, `issueFormationToggle` and the AI's Dig In chain all ask; the applier and the attack's reform do not.
 
 ## #280 audio_PlayButtonFeedback's other callers
 
@@ -119,7 +125,7 @@ ported; the coordinator comments on the issue.
 
 ## Evidence
 
-- `mutate_s56_hud.py`: 26 mutants, all killed in the fix round's full run (`mutate_s56_hud.log`, the last run).
+- `mutate_s56_hud.py`: 28 mutants, all killed in the audit fix's full run (`mutate_s56_hud.log`, the last run).
   An earlier run's kill by the wrong file, and a rare crash of the `[stage56]` run, came from the #274 screen
   test's `noteSelection(0, -1)`, which read and refreshed `units[-1]`'s morale (ASan: heap-buffer-overflow in
   refreshUnitMorale). The test now clears the panel unit as a board exit does. A full ASan ctest is clean; it

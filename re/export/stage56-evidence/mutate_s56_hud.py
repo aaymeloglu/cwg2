@@ -16,7 +16,11 @@ MODAL = "engine/src/shell/resupply_modal.cpp"
 
 T = "[stage56]"
 
-ROUTED = "    if (isRouted(unit)) return {false, \"Cannot change formation while routed\"};\n"
+APPLIER_GATE = "    const BattleUnit& unit = state.units[size_t(unitIdx)];\n\n    // Capability gate:"
+ISSUE_PRE = "    if (const OrderResult pre = checkFormationToggle(unitIdx); !pre.ok) return pre;\n"
+
+ROUTED = ("    if (unitIdx >= 0 && size_t(unitIdx) < state.units.size() && isRouted(state.units[size_t(unitIdx)]))\n"
+          "        return {false, \"Cannot change formation while routed\"};\n")
 DIG = "    art.digIn = checkDigIn(unitIdx).ok;\n"
 REST = "    art.rest = checkRest(unitIdx).ok;\n"
 FORM = "    art.formation = checkFormationToggle(unitIdx).ok;\n"
@@ -35,6 +39,10 @@ PUSH = "        hud_.setButtonBar1Art(input_.buttonBar1Art());  // read at paint
 MUTANTS = {
     # #306: 0045db30's routed refusal
     "formation-no-routed-refusal": (T, [(ORDERS, ROUTED, "")]),
+    # #306: the applier 0045dc00 has no routed test (the attack's reform 416e31..416e7c, 'F' at 44cf29)
+    "applier-refuses-routed": (T, [(ORDERS, APPLIER_GATE, APPLIER_GATE.replace(
+        "\n\n    // Capability gate:", "\n    if (isRouted(unit)) return {false, \"routed\"};\n\n    // Capability gate:"))]),
+    "issue-formation-skips-precheck": (T, [(INPUT, ISSUE_PRE, "")]),
     # #274: the art follows the pre-checks (0x503's twins 004bb8b0 / 004bb690 / 0045db30, class 2 at 4bb3c3)
     "art-digin-always-on": (T, [(INPUT, DIG, "    art.digIn = true;\n")]),
     "art-rest-always-on": (T, [(INPUT, REST, "    art.rest = true;\n")]),
